@@ -7,6 +7,9 @@ const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const SiteData = preload("res://scripts/ui/SiteOverlayData.gd")
 const SitePaint = preload("res://scripts/ui/SiteOverlayPainter.gd")
+const SiteInteraction = preload("res://scripts/ui/SiteInteractionData.gd")
+const SiteCard = preload("res://scripts/ui/BuildingInfoPanel.gd")
+const SiteBar = preload("res://scripts/ui/SiteActionBar.gd")
 const Dossier = preload("res://scripts/ui/UnitDossierData.gd")
 const Inspector = preload("res://scripts/ui/InspectionData.gd")
 const Board = preload("res://scripts/ui/TouchBoard.gd")
@@ -134,6 +137,9 @@ func _run() -> void:
     _check_targeted_projection()
     _check_factory_inspection_text()
     _check_capture_index()
+    _check_marker_presentation_phase()
+    _check_typed_site_authority()
+    _check_shared_site_widget_authority()
     print("PASS map site overlays: owner visibility, city income, end-turn capture, true factory status, classic and iso render")
     quit(0)
 
@@ -383,3 +389,245 @@ func _check_capture_index() -> void:
         malformed_containers+=1
     assert(checked>0 and witnessed>0 and closed==40 and malformed==32 and malformed_containers==4)
     print("PASS site capture index: %d exact public markers, %d capture witnesses, 40 closed phases, 32 invalid factions, 9 malformed containers, no mutation"%[checked,witnessed])
+
+# Ownership flags survive review; actionable badges and future income
+# captions do not. Both map renderers use the same pure symbol helper.
+func _check_marker_presentation_phase() -> void:
+    var count: int = 0
+    for side in [0,1]:
+        var own := Vector2i(0 if side==0 else 9,3)
+        var city := Vector2i(3,4)
+        for fog in [false,true]:
+            var state: Dictionary = Session.start([
+                Roles.make_unit("A",side,city,"line"),
+                Roles.make_unit("X",1-side,Vector2i(5,6),"line")
+            ],Scenarios.terrain(0),side,fog,false,true)
+            for winner in [-1,0,1,2,"-1",false]:
+                var copy: Dictionary = state.duplicate(true)
+                copy["winner"] = winner
+                var frozen: Dictionary = copy.duplicate(true)
+                var phase: String = "active" if winner is int and winner==-1 else ("review" if winner is int and winner in [0,1] else "unavailable")
+                for cell in [own,city]:
+                    var marker: Dictionary=SiteData.snapshot_at(copy,cell,side)
+                    assert(not marker.is_empty() and marker["action_phase"]==phase)
+                    assert(marker["owner_known"])
+                    var symbol: String=SitePaint.status_symbol(marker)
+                    var caption: String=SitePaint.selected_caption(marker)
+                    if phase=="active":
+                        assert(not symbol.is_empty())
+                    else:
+                        assert(symbol.is_empty())
+                        assert(caption==("Solo revisión" if phase=="review" else "Acciones no disponibles"))
+                    assert(marker==_at(SiteData.snapshots(copy,side),cell))
+                    count+=1
+                assert(copy==frozen)
+    # A stale status and capture flag cannot override an explicit closed phase.
+    for phase in ["review","unavailable","invalid"]:
+        for kind in ["city","factory"]:
+            var marker: Dictionary={"kind":kind,"status":"ready","capture_pending":true,"action_phase":phase,"income":100}
+            assert(SitePaint.status_symbol(marker).is_empty())
+            assert(not SitePaint.selected_caption(marker).contains("turno"))
+            count+=1
+    assert(count==54)
+    var invalid_rosters: int=0
+    var selected_rosters: int=0
+    for side in [0,1]:
+        var own := Vector2i(0 if side==0 else 9,3)
+        var city := Vector2i(3,4)
+        for fog in [false,true]:
+            var base: Dictionary=Session.start([
+                Roles.make_unit("A",side,city,"line"),
+                Roles.make_unit("X",1-side,Vector2i(5,6),"line")
+            ],Scenarios.terrain(0),side,fog,false,true)
+            for invalid in [null,{},false,"army"]:
+                for winner in [-1,side]:
+                    var bad: Dictionary=base.duplicate(true)
+                    bad["units"]=invalid
+                    bad["winner"]=winner
+                    var frozen: Dictionary=bad.duplicate(true)
+                    var phase: String="unavailable" if winner==-1 else "review"
+                    assert(SiteData.action_phase(bad)==phase)
+                    for cell in [own,city]:
+                        var marker: Dictionary=SiteData.snapshot_at(bad,cell,side)
+                        assert(not marker.is_empty() and marker["action_phase"]==phase)
+                        assert(not marker["capture_pending"] and SitePaint.status_symbol(marker).is_empty())
+                        assert(SitePaint.selected_caption(marker)==("Solo revisión" if phase=="review" else "Acciones no disponibles"))
+                        assert(marker==_at(SiteData.snapshots(bad,side),cell))
+                        var selected: Dictionary=SiteInteraction.describe(bad,cell,side)
+                        assert(selected["valid"] and selected["action_phase"]==phase)
+                        assert(selected["owner"]==marker["owner"] and selected["status"]==marker["status"])
+                        assert(not selected["production"] and not selected["capture_pending"])
+                        assert(selected["capturers"].is_empty() and selected["capturer_count"]==0)
+                        if cell==city:
+                            assert(str(selected["detail"]).contains("Ingreso base:"))
+                            assert(not str(selected["detail"]).contains("al iniciar turno"))
+                        invalid_rosters+=1
+                        selected_rosters+=1
+                    assert(bad==frozen)
+    assert(invalid_rosters==64 and selected_rosters==64)
+    print("PASS site marker presentation phase: 48 public markers, 6 contradictory glyphs denied, 64 malformed-roster markers, ownership preserved")
+    print("PASS shared selected site phase: 64 malformed-roster projections, read-only income and no action authority")
+
+# A malformed owner cannot masquerade as allied and bypass unexplored
+# fog. Keep known map locations but never disclose a fabricated owner.
+func _check_typed_site_authority() -> void:
+    var owner_cases: int=0
+    var capture_cases: int=0
+    var production_cases: int=0
+    var geometry_cases: int=0
+    for side in [0,1]:
+        var own := Vector2i(0 if side==0 else 9,3)
+        var rival := Vector2i(9 if side==0 else 0,3)
+        var city := Vector2i(3,4)
+        var state: Dictionary=Session.start([
+            Roles.make_unit("A",side,own+Vector2i(1 if side==0 else -1,0),"line"),
+            Roles.make_unit("X",1-side,rival+Vector2i(-1 if side==0 else 1,0),"line")
+        ],Scenarios.terrain(0),side,true,false,true)
+        assert(not Visibility.visible_cells(state,side).has(rival))
+        assert(not Visibility.explored_cells(state,side).has(rival))
+        for invalid in [str(side),float(side),bool(side),null,2,-3]:
+            var bad: Dictionary=state.duplicate(true)
+            Economy.site_at(bad["economy"],rival)["owner"]=invalid
+            var frozen: Dictionary=bad.duplicate(true)
+            assert(SiteData.snapshot_at(bad,rival,side).is_empty())
+            assert(_at(SiteData.snapshots(bad,side),rival).is_empty())
+            assert(SiteInteraction.describe(bad,rival,side).is_empty())
+            assert(SiteData.owned_factory_status(bad,rival,side)=="unknown")
+            assert(bad==frozen)
+            bad["explored"][str(side)].append(rival)
+            frozen=bad.duplicate(true)
+            var remembered: Dictionary=SiteData.snapshot_at(bad,rival,side)
+            assert(remembered["owner"]==-2 and not remembered["owner_known"])
+            assert(not remembered["capture_pending"] and remembered["status"]=="unknown")
+            assert(remembered==_at(SiteData.snapshots(bad,side),rival))
+            var remembered_info: Dictionary=SiteInteraction.describe(bad,rival,side)
+            assert(remembered_info["owner"]==-2 and not remembered_info["owner_known"])
+            assert(not remembered_info["friendly"] and not remembered_info["production"] and not remembered_info["capture_pending"])
+            assert(bad==frozen)
+            bad["fog_enabled"]=false
+            bad["units"][0]["pos"]=rival
+            frozen=bad.duplicate(true)
+            var occupied: Dictionary=SiteData.snapshot_at(bad,rival,side)
+            assert(occupied["owner"]==-2 and not occupied["owner_known"])
+            assert(not occupied["capture_pending"] and occupied["status"]=="unknown")
+            assert(occupied==_at(SiteData.snapshots(bad,side),rival))
+            var occupied_info: Dictionary=SiteInteraction.describe(bad,rival,side)
+            assert(occupied_info["owner"]==-2 and not occupied_info["owner_known"])
+            assert(not occupied_info["friendly"] and not occupied_info["production"] and not occupied_info["capture_pending"])
+            assert(bad==frozen)
+            owner_cases+=3
+        var capture: Dictionary=state.duplicate(true)
+        capture["fog_enabled"]=false
+        capture["units"][0]["pos"]=city
+        assert(SiteData.snapshot_at(capture,city,side)["capture_pending"])
+        var live: Dictionary=SiteInteraction.describe(capture,city,side)
+        assert(live["capture_pending"] and live["capturer_count"]==1 and live["capturers"][0]["id"]=="A")
+        for invalid in [["faction",str(side)],["faction",bool(side)],["faction",float(side)],["hp","10"],["hp",true],["hp",0],["hp",10001],["role",null],["id",null],["id",""],["id",17],["id","X".repeat(65)],["pos",Vector2i(-1,4)],["pos",Vector2i(10,4)]]:
+            var bad: Dictionary=capture.duplicate(true)
+            bad["units"][0][invalid[0]]=invalid[1]
+            var frozen: Dictionary=bad.duplicate(true)
+            var marker: Dictionary=SiteData.snapshot_at(bad,city,side)
+            assert(not marker["capture_pending"] and marker["status"]=="city")
+            assert(marker==_at(SiteData.snapshots(bad,side),city))
+            var info: Dictionary=SiteInteraction.describe(bad,city,side)
+            assert(not info["capture_pending"] and info["capturer_count"]==0 and info["capturers"].is_empty())
+            assert(bad==frozen)
+            capture_cases+=1
+        var base: Dictionary=state.duplicate(true)
+        base["fog_enabled"]=false
+        assert(SiteData.owned_factory_status(base,own,side)=="ready")
+        for invalid in [["credits",null],["credits",{}],["credits",["1","1"]],["credits",[-1,-1]],["turn","0"],["turn",true]]:
+            var bad: Dictionary=base.duplicate(true)
+            bad["economy"][invalid[0]]=invalid[1]
+            var frozen: Dictionary=bad.duplicate(true)
+            assert(SiteData.owned_factory_status(bad,own,side)=="blocked")
+            var marker: Dictionary=SiteData.snapshot_at(bad,own,side)
+            assert(marker["status"]=="blocked" and marker==_at(SiteData.snapshots(bad,side),own))
+            assert(bad==frozen)
+            production_cases+=1
+        for invalid in [null,"0",false,100001]:
+            var bad: Dictionary=base.duplicate(true)
+            Economy.site_at(bad["economy"],own)["produced_turn"]=invalid
+            var frozen: Dictionary=bad.duplicate(true)
+            assert(SiteData.owned_factory_status(bad,own,side)=="blocked")
+            assert(SiteData.snapshot_at(bad,own,side)["status"]=="blocked")
+            assert(bad==frozen)
+            production_cases+=1
+        for cell in [Vector2i(-1,3),Vector2i(10,3),Vector2i(0,8)]:
+            var bad: Dictionary=base.duplicate(true)
+            bad["economy"]["sites"].append({"pos":cell,"kind":"factory","owner":side,"produced_turn":-1})
+            var frozen: Dictionary=bad.duplicate(true)
+            assert(SiteData.snapshot_at(bad,cell,side).is_empty())
+            assert(_at(SiteData.snapshots(bad,side),cell).is_empty())
+            assert(SiteData.owned_factory_status(bad,cell,side)=="unknown")
+            assert(bad==frozen)
+            geometry_cases+=1
+    assert(owner_cases==36 and capture_cases==28 and production_cases==20 and geometry_cases==6)
+    print("PASS typed site authority: 36 owner privacy projections, 28 invalid capturers, 20 invalid production states, 6 out-of-bounds markers")
+
+# Integration: consume the shared projection in the actual native card
+# and action bar, including a live-to-malformed-to-live transition.
+func _check_shared_site_widget_authority() -> void:
+    var host := Control.new()
+    root.add_child(host)
+    var card: Control=SiteCard.new()
+    var bar: Control=SiteBar.new()
+    host.add_child(card)
+    host.add_child(bar)
+    var requests: Array=[]
+    card.production_requested.connect(func(pos: Vector2i): requests.append(["card",pos]))
+    bar.production_requested.connect(func(pos: Vector2i): requests.append(["bar",pos]))
+    bar.capturer_requested.connect(func(uid: String,pos: Vector2i): requests.append(["unit",uid,pos]))
+    var projections: int=0
+    var blocked: int=0
+    var recovered: int=0
+    for side in [0,1]:
+        var own:=Vector2i(0 if side==0 else 9,3)
+        var city:=Vector2i(3,4)
+        for fog in [false,true]:
+            var base: Dictionary=Session.start([
+                Roles.make_unit("A",side,own+Vector2i(1 if side==0 else -1,0),"line"),
+                Roles.make_unit("B",side,city,"line"),
+                Roles.make_unit("X",1-side,Vector2i(5,6),"line")
+            ],Scenarios.terrain(0),side,fog,false,true)
+            var live: Dictionary=SiteInteraction.describe(base,own,side)
+            assert(live["production"] and live["capturer_count"]==2)
+            for invalid in [null,{},false,"army"]:
+                for winner in [-1,side]:
+                    var bad: Dictionary=base.duplicate(true)
+                    bad["units"]=invalid
+                    bad["winner"]=winner
+                    var frozen: Dictionary=bad.duplicate(true)
+                    for cell in [own,city]:
+                        card.bind_site(live,true)
+                        bar.bind_site(live)
+                        assert(card.production_button.visible and bar.production_button.visible and bar.capturer_menu.visible)
+                        var projection: Dictionary=SiteInteraction.describe(bad,cell,side)
+                        card.bind_site(projection,true)
+                        bar.bind_site(projection)
+                        assert(card.visible and bar.visible)
+                        assert(not card.production_button.visible and card.production_button.disabled)
+                        assert(not bar.production_button.visible and bar.production_button.disabled)
+                        assert(not bar.capturer_menu.visible and bar.capturer_menu.disabled)
+                        assert(bar.capturer_menu.get_popup().item_count==0)
+                        var before: int=requests.size()
+                        card.production_button.pressed.emit()
+                        bar.production_button.pressed.emit()
+                        bar.capturer_menu.get_popup().id_pressed.emit(0)
+                        assert(requests.size()==before)
+                        projections+=1
+                        blocked+=3
+                    assert(bad==frozen)
+            card.bind_site(live,true)
+            bar.bind_site(live)
+            var before: int=requests.size()
+            card.production_button.pressed.emit()
+            bar.production_button.pressed.emit()
+            bar.capturer_menu.get_popup().id_pressed.emit(0)
+            assert(requests.size()==before+3)
+            assert(requests[before]==["card",own] and requests[before+1]==["bar",own])
+            assert(requests[before+2]==["unit",str(live["capturers"][0]["id"]),own])
+            recovered+=3
+    assert(projections==64 and blocked==192 and recovered==12)
+    host.queue_free()
+    print("PASS shared site widget authority: 64 read-only binds, 192 stale callbacks denied, 12 recovered actions")

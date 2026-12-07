@@ -22,11 +22,11 @@ static func compare(state: Dictionary, unit_id: String, candidates: Array,
         return empty
     if not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]) or not state.get("units") is Array:
         return empty
-    if int(state.get("winner",-1)) != -1 or int(state.get("faction",-1)) != viewer or (vs_ai and viewer != 0):
+    if not state.get("winner") is int or state["winner"] != -1 or not state.get("faction") is int or state["faction"] != viewer or (vs_ai and viewer != 0):
         return empty
     var friendly: Dictionary = {}
     for unit in state["units"]:
-        if unit is Dictionary and str(unit.get("id","")) == unit_id and int(unit.get("hp",0)) > 0 and int(unit.get("faction",-1)) == viewer:
+        if unit is Dictionary and unit.get("id") is String and unit["id"] == unit_id and unit.get("hp") is int and unit["hp"] > 0 and unit.get("faction") is int and unit["faction"] == viewer:
             friendly = unit
             break
     if friendly.is_empty() or not Turns.can_act(friendly,viewer):

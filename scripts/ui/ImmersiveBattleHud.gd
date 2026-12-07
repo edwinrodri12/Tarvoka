@@ -29,6 +29,8 @@ const TacticalHints = preload("res://scripts/core/TacticalHints.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const MiniMap = preload("res://scripts/ui/BattleMinimap.gd")
 const ArtIcon = preload("res://scripts/ui/UnitArtIcon.gd")
+const MoveRisk = preload("res://scripts/ui/MoveRiskComparison.gd")
+const CombatQuote = preload("res://scripts/ui/CombatPreviewData.gd")
 
 var board: Control
 var top_bar: PanelContainer
@@ -52,6 +54,10 @@ var idle_label: Label
 var order_panel: PanelContainer
 var order_title: Label
 var order_detail: Label
+var order_advisory: Label
+var _advisory_state_ref: Dictionary = {}
+var _advisory_order_ref: Dictionary = {}
+var _advisory_order_snapshot: Dictionary = {}
 var order_cancel: Button
 var end_turn_button: Button
 var supply_button: Button
@@ -263,6 +269,11 @@ func _build() -> void:
     order_row.add_child(order_words)
     order_title = _label(order_words,"",14,Chrome.GOLD)
     order_detail = _label(order_words,"",12,Chrome.TEXT)
+    order_advisory = _label(order_words,"",11,Chrome.GOLD)
+    for line in [order_title,order_detail,order_advisory]:
+        line.clip_text = true
+        line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+    order_advisory.hide()
     order_cancel = Button.new()
     order_cancel.name = "CancelarOrdenSobreMapa"
     order_cancel.text = "×"
@@ -326,10 +337,12 @@ func _on_unit_card_input(event: InputEvent) -> void:
     if board == null or str(board.selected_id).is_empty():
         return
     var state: Dictionary = board.state
-    var viewer: int = 0 if bool(board.ai_enabled) else int(state.get("faction",-1))
-    for unit in state.get("units",[]):
-        if unit is Dictionary and str(unit.get("id","")) == str(board.selected_id) and (
-                int(unit.get("faction",-1)) == viewer) and int(unit.get("hp",0)) > 0:
+    if not _valid_view_authority(state):
+        return
+    var viewer: int = 0 if bool(board.ai_enabled) else state["faction"]
+    for unit in state["units"]:
+        if unit is Dictionary and unit.get("id") is String and unit["id"] == str(board.selected_id) and (
+                unit.get("faction") is int and unit["faction"] == viewer) and unit.get("hp") is int and unit["hp"] > 0:
             unit_details_requested.emit(str(board.selected_id))
             accept_event()
             return
@@ -341,14 +354,93 @@ func attach_board(next_board: Control) -> void:
         radar.call("set_board",board)
         radar.custom_minimum_size = Vector2.ZERO
 
+# An untrusted or incomplete snapshot must not select a viewer or
+# manufacture a live turn by coercing strings/bools into faction IDs.
+func _valid_view_authority(state: Dictionary) -> bool:
+    return state.get("faction") is int and state["faction"] in [0,1] and state.get("winner") is int and state["winner"] in [-1,0,1] and state.get("units") is Array
+
+func _clear_unavailable_projection() -> void:
+    last_viewer = -1
+    faction_crest.texture = null
+    turn_label.text = "ESTADO NO DISPONIBLE"
+    turn_label.tooltip_text = "La partida no tiene una autoridad de turno válida."
+    credits_label.text = ""
+    weather_label.text = ""
+    weather_label.tooltip_text = ""
+    unit_panel.hide()
+    unit_name.text = ""
+    unit_stats.text = ""
+    unit_panel.tooltip_text = ""
+    idle_label.show()
+    idle_label.text = "Acciones no disponibles"
+    idle_label.tooltip_text = ""
+    camp_action_button.hide()
+    camp_action_button.disabled = true
+    attack_target_button.hide()
+    attack_target_button.disabled = true
+    camp_confirm_button.hide()
+    camp_confirm_button.disabled = true
+    supply_button.hide()
+    supply_button.disabled = true
+    end_turn_button.disabled = true
+    end_turn_button.tooltip_text = "Estado de turno no válido"
+    # Cancellation remains available; never silently discard a prepared order.
+    order_panel.visible = not board.pending_order.is_empty()
+    order_title.text = "ORDEN NO DISPONIBLE"
+    order_detail.text = "Cancela la orden pendiente"
+    order_detail.tooltip_text = ""
+
+func _clear_order_advisory() -> void:
+    if order_advisory != null:
+        order_advisory.text = ""
+        order_advisory.tooltip_text = ""
+        order_advisory.hide()
+        order_panel.tooltip_text = ""
+
+# Only the exact pending order from the immediately refreshed public
+# context may reuse the two already-computed presentation quotes.
+func bind_order_advisory(order: Dictionary, move: Dictionary, attack: Dictionary) -> void:
+    _clear_order_advisory()
+    if board == null or not pending_order_available or order.is_empty() or not is_same(order,_advisory_order_ref) or not is_same(order,board.pending_order) or not is_same(board.state,_advisory_state_ref) or order!=_advisory_order_snapshot:
+        return
+    if not _valid_view_authority(board.state) or board.state["winner"]!=-1 or board.state["faction"]!=last_viewer or board.campaign_locked or board._ai_running or board.compare_mode or order.get("unit_id")!=board.selected_id:
+        return
+    var tint: Color = Chrome.GOLD
+    if order.get("kind")=="move":
+        if MoveRisk.valid_public_quote(move) and move.get("unit_id")==order["unit_id"] and move["to"]==order.get("cell"):
+            order_advisory.text = "Riesgo teór. %d→%d · Cob +%d→+%d" % [move["threat_before"],move["threat_after"],move["cover_before"],move["cover_after"]]
+            order_advisory.tooltip_text = move["headline"]+" · "+move["caveat"]
+            if move["tier"] in ["higher","cover_down"]:
+                tint = Color("#FF8981")
+            elif move["tier"] in ["lower","cover_up"]:
+                tint = Color("#81D8A6")
+        else:
+            order_advisory.text = "Riesgo sin estimación visible"
+            order_advisory.tooltip_text = "No se dispone de una comparación pública válida. No garantiza seguridad."
+    elif order.get("kind")=="attack" and CombatQuote.valid_public_quote(attack) and attack["attacker_id"]==order["unit_id"] and attack["defender_id"]==order.get("target_id"):
+        order_advisory.text = "PV rival %d→%d · %s" % [attack["defender_hp"],attack["defender_after"],"Un solo uso" if attack["consumed"] else "Aliado ≥%d" % attack["attacker_after_min"]]
+        order_advisory.tooltip_text = attack["explanation"]+" · "+attack["counter_note"]
+    else:
+        return
+    order_advisory.add_theme_color_override("font_color",tint)
+    order_panel.tooltip_text = order_advisory.tooltip_text
+    order_advisory.show()
+
 func refresh_from_board() -> void:
     pending_order_available=false
+    _advisory_state_ref={}
+    _advisory_order_ref={}
+    _advisory_order_snapshot={}
+    _clear_order_advisory()
     if board == null or faction_crest == null:
         return
     var state: Dictionary = board.state
-    var side: int = int(state.get("faction",0))
+    if not _valid_view_authority(state):
+        _clear_unavailable_projection()
+        return
+    var side: int = state["faction"]
     var viewer: int = 0 if bool(board.ai_enabled) else side
-    var winner: int = int(state.get("winner",-1))
+    var winner: int = state["winner"]
     var campaign_locked: bool = bool(board.get("campaign_locked"))
     var ai_running: bool = bool(board.get("_ai_running"))
     var control_locked: bool = campaign_locked or ai_running
@@ -359,17 +451,17 @@ func refresh_from_board() -> void:
         state,str(board.selected_id),board.pending_order,bool(board.ai_enabled))
     turn_label.text = str(reading.get("title","TURNO"))
     turn_label.tooltip_text = str(reading.get("title","TURNO")) + " · " + str(reading.get("detail",""))
-    var economy: Dictionary = state.get("economy",{})
-    var credits: Array = economy.get("credits",[])
+    var economy: Dictionary = state["economy"] if state.get("economy") is Dictionary else {}
+    var credits: Array = economy["credits"] if economy.get("credits") is Array else []
     credits_label.text = (
-        "%d CR." % int(credits[viewer])
-        if viewer >= 0 and credits.size() > viewer else "")
+        "%d CR." % credits[viewer]
+        if credits.size() == 2 and credits[viewer] is int and credits[viewer] >= 0 else "")
     weather_label.text = Weather.label(Weather.from_state(state))
     weather_label.tooltip_text = "Clima actual de la batalla"
 
     var selected: Dictionary = {}
     for candidate in state.get("units",[]):
-        if candidate is Dictionary and not str(board.selected_id).is_empty() and str(candidate.get("id","")) == str(board.selected_id) and int(candidate.get("faction",-1)) == viewer and int(candidate.get("hp",0)) > 0:
+        if candidate is Dictionary and not str(board.selected_id).is_empty() and candidate.get("id") is String and candidate["id"] == str(board.selected_id) and candidate.get("faction") is int and candidate["faction"] == viewer and candidate.get("hp") is int and candidate["hp"] > 0:
             selected = candidate
             break
     var has_unit: bool = not selected.is_empty()
@@ -382,6 +474,8 @@ func refresh_from_board() -> void:
             idle_label.text = "Batalla finalizada"
         "opening_finished":
             idle_label.text = "Apertura completada"
+        "inactive":
+            idle_label.text = "Acciones no disponibles"
         _:
             idle_label.text = "Selecciona una unidad para actuar"
     # The classic HUD already owns the board inspection cell. The 3D
@@ -395,7 +489,9 @@ func refresh_from_board() -> void:
     if has_unit:
         var role: String = str(selected.get("role","line"))
         unit_name.text = Roles.label(role)
-        unit_icon.call("configure",role,Identity.color_for(state,viewer))
+        var tint: Color = Identity.color_for(state,viewer)
+        if unit_icon.get("role") != role or unit_icon.get("faction_tint") != tint:
+            unit_icon.call("configure",role,tint)
         unit_stats.text = "PV %d  ·  ATQ %d  ·  DEF %d" % [
             int(selected.get("hp",0)),int(selected.get("attack",0)),
             int(selected.get("defense",0))]
@@ -475,6 +571,10 @@ func refresh_from_board() -> void:
                     pending_order_available=true
                     order_title.text="TOCA OTRA VEZ PARA MOVER"
                     order_detail.text="Casilla (%d,%d) · Coste %d" % [cell.x+1,cell.y+1,int(hints["moves"][cell])]
+    if pending_order_available:
+        _advisory_state_ref=state
+        _advisory_order_ref=board.pending_order
+        _advisory_order_snapshot=board.pending_order.duplicate(true)
     end_turn_button.disabled = (
         winner != -1 or control_locked or not order.is_empty() or
         (bool(board.ai_enabled) and side != 0))

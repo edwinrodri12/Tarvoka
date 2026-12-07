@@ -160,6 +160,17 @@ static func _legacy_sites(state: Dictionary, viewer: int = 0) -> Array:
     var modern: bool = bool(economy.get("modern",false))
     var grid_size: Vector2i = Rules.map_size(state.get("terrain",[]))
     var revenue: int = Economy.MODERN_CITY_INCOME if modern else Economy.CITY_INCOME
+    # Independent reference for the explicit presentation field. Preserve
+    # the per-site scan and exact whole-dictionary parity; do not copy
+    # the candidate's phase or ignore keys to make the oracle pass.
+    var winner: Variant = state.get("winner",-1)
+    var turn_side: Variant = state.get("faction",-1)
+    var phase: String = "unavailable"
+    if winner is int:
+        if winner in [0,1]:
+            phase = "review"
+        elif winner==-1 and turn_side is int and turn_side in [0,1] and state.get("units") is Array:
+            phase = "active"
     for site in economy.get("sites",[]):
         if not site is Dictionary or not site.get("pos") is Vector2i:
             continue
@@ -171,7 +182,7 @@ static func _legacy_sites(state: Dictionary, viewer: int = 0) -> Array:
         var public_owner: int = real_owner if owner_known else -2
         var kind: String = str(site.get("kind",""))
         var item: Dictionary = {
-            "pos":cell, "kind":kind, "owner":public_owner,
+            "pos":cell, "kind":kind, "owner":public_owner, "action_phase":phase,
             "owner_known":owner_known,"income":revenue if kind == "city" else 0,
             "status":"city" if kind == "city" else "unknown",
             "caption":"", "capture_pending":false,
@@ -179,7 +190,7 @@ static func _legacy_sites(state: Dictionary, viewer: int = 0) -> Array:
             "visual_infantry_barracks":kind=="factory",
             "visual_level":clampi(int(site.get("visual_level",1)),1,3)
         }
-        if ReviewVisibility.finished(state):
+        if phase!="active":
             item["status"] = "city" if kind == "city" else "wait"
             result.append(item)
             continue

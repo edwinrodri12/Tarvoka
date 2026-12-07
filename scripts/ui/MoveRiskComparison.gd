@@ -11,29 +11,30 @@ const Threat = preload("res://scripts/ui/ThreatAwarenessData.gd")
 static func evaluate(state: Dictionary, pending: Dictionary,
         viewer: int = 0, vs_ai: bool = false) -> Dictionary:
     var invalid: Dictionary = {"valid":false}
-    if str(pending.get("kind","")) != "move" or viewer not in [0,1]:
+    if not pending.get("kind") is String or pending["kind"] != "move" or not Threat.active_view(state,viewer,vs_ai):
         return invalid
-    if not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]):
+    if not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]) or not state.get("units") is Array:
         return invalid
-    if int(state.get("winner",-1)) != -1 or int(state.get("faction",-1)) != viewer:
+    if not pending.get("unit_id") is String:
         return invalid
-    if vs_ai and viewer != 0:
-        return invalid
-    var unit_id: String = str(pending.get("unit_id",""))
+    var unit_id: String = pending["unit_id"]
     var destination = pending.get("cell",null)
     if unit_id.is_empty() or not destination is Vector2i or not Rules.inside(destination,state["terrain"]):
+        return invalid
+    # Check actor identity and position before invoking the core hints.
+    var source: Vector2i = Vector2i(-1,-1)
+    for unit in state["units"]:
+        if unit is Dictionary and unit.get("id") is String and unit["id"] == unit_id and unit.get("faction") is int and unit["faction"] == viewer and unit.get("hp") is int and unit["hp"] > 0:
+            if not unit.get("pos") is Vector2i:
+                return invalid
+            source = unit["pos"]
+            break
+    if not Rules.inside(source,state["terrain"]) or source == destination:
         return invalid
     # Confirmations can become stale after a restored save or another action.
     # Never describe an illegal destination as if it were reachable.
     var legal_moves: Dictionary = Hints.for_unit(state,unit_id).get("moves",{})
     if not legal_moves.has(destination):
-        return invalid
-    var source: Vector2i = Vector2i(-1,-1)
-    for unit in state.get("units",[]):
-        if unit is Dictionary and str(unit.get("id","")) == unit_id and int(unit.get("faction",-1)) == viewer and int(unit.get("hp",0)) > 0:
-            source = unit.get("pos",Vector2i(-1,-1))
-            break
-    if not Rules.inside(source,state["terrain"]) or source == destination:
         return invalid
     # This calculation intentionally works without enabling the optional
     # full-map "Riesgo" overlay. The panel is shown only for a pending move.
@@ -76,3 +77,27 @@ static func evaluate(state: Dictionary, pending: Dictionary,
         "contacts":int(risk.get("contacts",0)),
         "fog":bool(risk.get("fog",false))
     }
+
+# Validate the complete public quote before publishing a single metric.
+# A contradictory/partial projection cannot retain a stale tactical warning.
+static func valid_public_quote(value: Dictionary) -> bool:
+    if not value.get("valid") is bool or not value["valid"] or not value.get("to") is Vector2i:
+        return false
+    var dest: Vector2i = value["to"]
+    if dest.x < 0 or dest.y < 0:
+        return false
+    for field in ["threat_before","threat_after","threat_delta","cover_before","cover_after","cover_delta"]:
+        if not value.get(field) is int:
+            return false
+    for field in ["threat_before","threat_after","cover_before","cover_after"]:
+        if value[field] < 0:
+            return false
+    if value["threat_after"]-value["threat_before"] != value["threat_delta"] or value["cover_after"]-value["cover_before"] != value["cover_delta"]:
+        return false
+    var tier: String = "same"
+    if value["threat_delta"] != 0:
+        tier = "higher" if value["threat_delta"] > 0 else "lower"
+    elif value["cover_delta"] != 0:
+        tier = "cover_up" if value["cover_delta"] > 0 else "cover_down"
+    return value.get("tier") is String and value["tier"] == tier and value.get("headline") is String and not value["headline"].is_empty() and value.get("caveat") is String and not value["caveat"].is_empty()
+

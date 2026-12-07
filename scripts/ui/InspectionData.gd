@@ -25,13 +25,20 @@ static func _card(kind: String, title: String, body: String) -> Dictionary:
 
 # Presentation only: never advertise an available action after a win,
 # on another faction's turn, or with malformed authority fields.
-static func own_action_phase(state: Dictionary, unit: Dictionary) -> String:
+static func battle_action_phase(state: Dictionary) -> String:
     if ReviewVisibility.finished(state):
-        return "Partida finalizada · solo consulta"
+        return "review"
     var winner: Variant = state.get("winner",-1)
     var turn_side: Variant = state.get("faction",-1)
+    return "active" if winner is int and winner == -1 and turn_side is int and turn_side in [0,1] else "unavailable"
+
+static func own_action_phase(state: Dictionary, unit: Dictionary) -> String:
+    var phase: String = battle_action_phase(state)
+    if phase == "review":
+        return "Partida finalizada · solo consulta"
+    var turn_side: Variant = state.get("faction",-1)
     var owner: Variant = unit.get("faction",-1)
-    if not (winner is int and winner == -1 and turn_side is int and turn_side in [0,1] and owner is int and owner in [0,1]):
+    if phase != "active" or not (owner is int and owner in [0,1]):
         return "Acciones no disponibles"
     if turn_side != owner:
         return "Esperando turno"
@@ -103,21 +110,27 @@ static func _installation(state: Dictionary, site: Dictionary, position: Vector2
     var title: String = "%s · %s" % [str(SITE_NAMES.get(type,"Instalacion")),owner_text]
     var urban_cover := "Cobertura urbana +1 para tropas terrestres" if type == "city" else "Cobertura según terreno; sin bonificación urbana adicional"
     var body: String = "Casilla %d,%d  ·  %s" % [position.x+1,position.y+1,urban_cover]
+    var phase: String = battle_action_phase(state)
     if type == "city":
         var income: int = Economy.MODERN_CITY_INCOME if bool(state.get("economy",{}).get("modern",false)) else Economy.CITY_INCOME
-        body += "\nIngreso: +%d creditos por turno de su propietario" % income
-        body += "\nCaptura: infanteria al finalizar el turno"
-    elif owned_by_viewer:
-        if ReviewVisibility.finished(state):
-            body += "\nPartida terminada · Producción cerrada"
+        if phase == "active":
+            body += "\nIngreso: +%d creditos por turno de su propietario" % income
+            body += "\nCaptura: infanteria al finalizar el turno"
         else:
-            var status: String = SiteOverlays.owned_factory_status(state,position,viewer)
-            var descriptions := {"ready":"Lista para producir · elige unidad en Opciones",
-                "used":"Ya produjo este turno","wait":"Esperando turno",
-                "funds":"Fondos insuficientes","blocked":"Producción bloqueada"}
-            body += "\n" + str(descriptions.get(status,"Producción no disponible"))
+            body += "\nIngreso base: +%d creditos por turno (solo consulta)" % income
+            body += "\nCaptura cerrada" if phase == "review" else "\nCaptura no disponible"
+    elif phase != "active":
+        body += "\nPartida terminada · Producción cerrada" if phase == "review" else "\nProducción no disponible"
+    elif owned_by_viewer:
+        var status: String = SiteOverlays.owned_factory_status(state,position,viewer)
+        var descriptions := {"ready":"Lista para producir · elige unidad en Opciones",
+            "used":"Ya produjo este turno","wait":"Esperando turno",
+            "funds":"Fondos insuficientes","blocked":"Producción bloqueada"}
+        body += "\n" + str(descriptions.get(status,"Producción no disponible"))
     else:
         body += "\nProduce unidades para su propietario"
+    if type == "city" and phase != "active":
+        body += "\nPartida terminada · solo consulta" if phase == "review" else "\nAcciones no disponibles"
     return _card("building",title,body)
 
 static func _land(kind: String, cell: Vector2i) -> Dictionary:
@@ -158,7 +171,9 @@ static func inspect(state: Dictionary, friendly_id: String, enemy_id: String,
     var revealed: Dictionary = sight.get("explored",{})
     var visible: Dictionary = sight.get("visible",{})
     if fogged and not revealed.has(cell):
-        return _card("unknown","Area sin explorar","Envia un explorador para descubrir esta casilla.")
+        var phase: String = battle_action_phase(state)
+        var message: String = "Envia un explorador para descubrir esta casilla." if phase == "active" else ("Casilla no explorada durante la partida." if phase == "review" else "Casilla no explorada · acciones no disponibles.")
+        return _card("unknown","Area sin explorar",message)
     var economy: Dictionary = state.get("economy",{})
     var site: Dictionary = Economy.site_at(economy,cell)
     if not site.is_empty():

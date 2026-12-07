@@ -12,6 +12,9 @@ const FullUnit = preload("res://scripts/ui/UnitDetailData.gd")
 const SiteData = preload("res://scripts/ui/SiteInteractionData.gd")
 const UnitPanel = preload("res://scripts/ui/UnitDetailPanel.gd")
 const SitePanel = preload("res://scripts/ui/BuildingInfoPanel.gd")
+const CompactDossier = preload("res://scripts/ui/UnitDossierView.gd")
+const Identity = preload("res://scripts/ui/FactionIdentity.gd")
+const Style = preload("res://scripts/ui/VisualStyle.gd")
 const ThemeFactory = preload("res://scripts/ui/GameUiTheme.gd")
 const MainLayout = preload("res://scripts/ui/Main.gd")
 const BattleLayout3D = preload("res://scripts/ui/Battle3DMapView.gd")
@@ -165,6 +168,7 @@ func _check_3d_viewport_size_owner() -> void:
 
 func _run() -> void:
     _check_own_action_phase()
+    _check_compact_dossier_identity()
     var terrain: Array = Scenarios.terrain(3)
     var modern: Dictionary = Session.start(Roles.modern_armies(),terrain,0,false,false,true,true)
     var saved: Dictionary = modern.duplicate(true)
@@ -363,3 +367,62 @@ func _check_own_action_phase() -> void:
                 checks+=1
     assert(checks==48 and privacy==24)
     print("PASS own unit action phase: 48 status projections, 24 hidden enemies, three presenters and no mutation")
+
+
+# The allegiance label is relative to the viewer, not an engine side or
+# visual faction index. Validate all approved palettes and one retained
+# native fill resource, even when health crosses both tint thresholds.
+func _check_compact_dossier_identity() -> void:
+    var host := Control.new()
+    root.add_child(host)
+    var compact = CompactDossier.new()
+    compact.compact=true
+    host.add_child(compact)
+    var expanded = CompactDossier.new()
+    host.add_child(expanded)
+    var invalid:=Vector2i(-1,-1)
+    var variants:int=0
+    var refreshes:int=0
+    for card in [compact,expanded]:
+        var fill: StyleBoxFlat = card._health.get_theme_stylebox("fill") as StyleBoxFlat
+        assert(fill != null)
+        for index in range(Style.FACTIONS.size()):
+            var state:Dictionary=Session.start([
+                Roles.make_unit("A",0,Vector2i(1,2),"line"),
+                Roles.make_unit("B",1,Vector2i(2,2),"line")
+            ],Scenarios.terrain(0),0,false,false,true)
+            state[Identity.STATE_FIELD]={"0":Style.FACTIONS[index]["key"],"1":Style.FACTIONS[(index+1)%Style.FACTIONS.size()]["key"]}
+            var frozen:Dictionary=state.duplicate(true)
+            for side in [0,1]:
+                var uid:String="A" if side==0 else "B"
+                for viewer in [0,1]:
+                    var data:Dictionary=Dossier.inspect(state,uid if viewer==side else "",uid if viewer!=side else "",invalid,invalid,viewer)
+                    assert(data["kind"]==("friendly" if viewer==side else "enemy"))
+                    assert(data["faction"]==side)
+                    var tint:Color=Identity.color_for(state,side)
+                    card.bind_dossier(data,tint)
+                    assert(card.visible and card._icon.visible and card._icon.faction_tint==tint)
+                    assert(card._health.get_theme_stylebox("fill")==fill)
+                    variants+=1
+            assert(state==frozen)
+        var sample:Dictionary={"kind":"friendly","faction":1,"role":"line","name":"Guardia","hp":10,"max_hp":10,"stats":[]}
+        var snapshot:Dictionary=sample.duplicate(true)
+        for hp in [10,9,6,5,4,3,2,1,0,10]:
+            var changed:Dictionary=sample.duplicate(true)
+            changed["hp"]=hp
+            card.bind_dossier(changed)
+            assert(card._icon.faction_tint==Style.faction_color(1))
+            assert(card._health.get_theme_stylebox("fill")==fill and card._health.value==float(hp))
+            var expected:Color=Color("#2DD793") if hp>5 else (Color("#F4C33C") if hp>2 else Color("#ED5963"))
+            assert(fill.bg_color==expected)
+            refreshes+=1
+        card.bind_dossier({"kind":"building","name":"Ciudad","owner":"Neutral","stats":[]})
+        assert(card.visible and not card._icon.visible and not card._health.visible)
+        card.bind_dossier({})
+        assert(not card.visible)
+        card.bind_dossier(sample)
+        assert(card.visible and card._icon.visible and card._health.visible)
+        assert(card._health.get_theme_stylebox("fill")==fill and sample==snapshot)
+    assert(variants==64 and refreshes==20)
+    host.queue_free()
+    print("PASS compact dossier identity: 64 faction/viewer/layout projections, 20 health transitions, retained fill identity, no mutation")

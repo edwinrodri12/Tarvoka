@@ -3,6 +3,8 @@ extends SceneTree
 const Board = preload("res://scripts/ui/TouchBoard.gd")
 const Iso = preload("res://scripts/ui/IsoProjection.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
+const Session = preload("res://scripts/core/BattleSession.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -51,6 +53,7 @@ func _check_short_landscape_hud() -> void:
 
 func _run() -> void:
     await _check_short_landscape_hud()
+    _check_immersive_phase_authority()
     var board := Board.new()
     board.ai_enabled = false
     board.size = Vector2(900,580)
@@ -168,3 +171,64 @@ func _run() -> void:
     view.queue_free()
     print("PASS battle HUD: mobile fullscreen action bar, menu restore, battle safety and 24x18/40x30 army camera")
     quit(0)
+
+
+# Bind the native overlay directly to avoid running unrelated board drawing
+# on intentionally malformed snapshots. A stale quote must remain cancellable
+# but no old army/credits/forecast should be visible.
+func _check_immersive_phase_authority() -> void:
+    var board := Board.new()
+    board.ai_enabled=false
+    board.autosave_enabled=false
+    root.add_child(board)
+    var hud=preload("res://scripts/ui/ImmersiveBattleHud.gd").new()
+    root.add_child(hud)
+    hud.attach_board(board)
+    hud.show()
+    var map:Array=[]
+    for y in range(8):
+        var row:Array=[]
+        for x in range(10):
+            row.append("plain")
+        map.append(row)
+    var denied:int=0
+    var recovered:int=0
+    for side in [0,1]:
+        var base:Dictionary=Session.start([
+            Roles.make_unit("A",0,Vector2i(1,2),"line"),
+            Roles.make_unit("X",1,Vector2i(8,2),"line")
+        ],map,side,false,false,true)
+        board.selected_id="A" if side==0 else "X"
+        var dest:=Vector2i(2 if side==0 else 7,2)
+        board.pending_order={"kind":"move","unit_id":board.selected_id,"cell":dest,"target_id":""}
+        var pending:Dictionary=board.pending_order.duplicate(true)
+        for field in ["winner","faction"]:
+            for value in [null,false,"0",2,-2]:
+                board.state=base.duplicate(true)
+                hud.refresh_from_board()
+                assert(hud.unit_panel.visible and hud.pending_order_available)
+                assert(hud.faction_crest.texture!=null and not hud.credits_label.text.is_empty())
+                board.state[field]=value
+                var frozen:Dictionary=board.state.duplicate(true)
+                hud.refresh_from_board()
+                assert(hud.last_viewer==-1 and hud.faction_crest.texture==null)
+                assert(hud.credits_label.text.is_empty() and hud.unit_name.text.is_empty())
+                assert(not hud.unit_panel.visible and not hud.pending_order_available)
+                assert(hud.order_panel.visible and hud.order_title.text=="ORDEN NO DISPONIBLE")
+                assert(hud.order_cancel.visible and hud.end_turn_button.disabled)
+                assert(hud.supply_button.disabled and not hud.supply_button.visible)
+                assert(hud.attack_target_button.disabled and hud.camp_confirm_button.disabled)
+                assert(board.state==frozen and board.pending_order==pending)
+                denied+=1
+                board.state=base.duplicate(true)
+                hud.refresh_from_board()
+                assert(hud.last_viewer==side and hud.pending_order_available and hud.unit_panel.visible)
+                assert(hud.order_title.text.contains("MOVER") and board.pending_order==pending)
+                recovered+=1
+        board.pending_order.clear()
+        hud.refresh_from_board()
+        assert(not hud.end_turn_button.disabled and not hud.order_panel.visible)
+    assert(denied==20 and recovered==20)
+    hud.queue_free()
+    board.queue_free()
+    print("PASS immersive phase authority: 20 invalid projections, 20 recoveries, no stale crest/credits or pending mutation")

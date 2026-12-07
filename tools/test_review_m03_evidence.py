@@ -48,10 +48,25 @@ class ProofTests(unittest.TestCase):
         self.assertEqual(frame_inventory('1.29'),frame_inventory('1.28'))
         self.assertEqual(frame_inventory('1.30'),frame_inventory('1.29'))
         self.assertEqual(frame_inventory('1.31'),frame_inventory('1.30'))
+        self.assertEqual(frame_inventory('1.32'),frame_inventory('1.31'))
+        self.assertEqual(frame_inventory('1.33'),frame_inventory('1.32'))
         with self.assertRaisesRegex(ValueError,'unsupported'):
             frame_inventory('999')
     def test_budget(self):
         self.assertEqual(len(budget(fixture(),'1.0')),3)
+    def test_v133_strict_inspection_and_tactical_budgets(self):
+        r=fixture()
+        r['revision']='1.33'
+        for row in r['states']:
+            row['allocated_triangles']={6:1332,8:1532,13:6496}[row['lod']]
+        self.assertEqual(budget(r,'1.33')['13']['allocated_triangles'],6496)
+        for lod,invalid,message in ((13,6500,'geometry budget invalid'),(13,6501,'geometry budget invalid'),(6,1333,'tactical budget changed'),(8,1533,'tactical budget changed')):
+            changed=copy.deepcopy(r)
+            for row in changed['states']:
+                if row['lod']==lod:
+                    row['allocated_triangles']=invalid
+            with self.subTest(lod=lod,invalid=invalid), self.assertRaisesRegex(ValueError,message):
+                budget(changed,'1.33')
     def test_duplicate(self):
         r=fixture(); r['states'][-1]=copy.deepcopy(r['states'][0])
         with self.assertRaisesRegex(ValueError,'duplicate'):

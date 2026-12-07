@@ -27,6 +27,7 @@ func _run() -> void:
     var unseen: Dictionary = Roles.make_unit("Y",1,Vector2i(9,7),"tank")
     unseen["move_points"] = 0
     var terrain: Array = _plain()
+    _check_threat_authority(terrain)
     var match_state: Dictionary = Session.start([own,foe,unseen],terrain,0,false,false,false,false)
     var city: Vector2i = Vector2i(2,3)
     match_state["economy"] = {"sites":[{"pos":city,"kind":"city","owner":0}],"credits":[0,0]}
@@ -152,3 +153,43 @@ func _run() -> void:
     main.queue_free()
     print("PASS threat awareness: real legal destinations, visible enemy potential, city/mountain cover, air domains, 3 map surfaces, fog and no mutations")
     quit(0)
+
+
+func _check_threat_authority(terrain: Array) -> void:
+    var phase_denied: int=0
+    var actor_denied: int=0
+    var recoveries: int=0
+    for side in [0,1]:
+        for fog in [false,true]:
+            var base: Dictionary=Session.start([
+                Roles.make_unit("A",0,Vector2i(3,3),"line"),
+                Roles.make_unit("X",1,Vector2i(6,3),"line")
+            ],terrain,side,fog)
+            var uid: String="A" if side==0 else "X"
+            var expected: Dictionary=Threat.preview(base,uid,side)
+            assert(expected["valid"] and expected["fog"]==fog)
+            for field in ["winner","faction"]:
+                for bad in [null,false,"0",2,-2,"missing"]:
+                    var state: Dictionary=base.duplicate(true)
+                    if bad is String and bad=="missing":
+                        state.erase(field)
+                    else:
+                        state[field]=bad
+                    var frozen: Dictionary=state.duplicate(true)
+                    var denied: Dictionary=Threat.preview(state,uid,side)
+                    assert(not denied["valid"] and denied["cells"].is_empty() and denied["contacts"]==0)
+                    assert(state==frozen)
+                    phase_denied+=1
+            for field in ["id","hp","faction","pos"]:
+                var state: Dictionary=base.duplicate(true)
+                for unit in state["units"]:
+                    if unit["id"]==uid:
+                        unit[field]={"id":7,"hp":"10","faction":str(side),"pos":"3,3"}[field]
+                var frozen: Dictionary=state.duplicate(true)
+                var denied: Dictionary=Threat.preview(state,uid,side)
+                assert(not denied["valid"] and denied["cells"].is_empty() and state==frozen)
+                actor_denied+=1
+            assert(Threat.preview(base,uid,side)==expected)
+            recoveries+=1
+    assert(phase_denied==48 and actor_denied==16 and recoveries==4)
+    print("PASS threat public authority: 48 invalid phases, 16 invalid actors, 4 exact recoveries, no mutation")

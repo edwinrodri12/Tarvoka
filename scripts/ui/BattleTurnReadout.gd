@@ -17,13 +17,13 @@ const MUTED := Color("#A5BBCB")
 
 static func snapshot(state: Dictionary, selected_id: String,
         pending: Dictionary, vs_ai: bool) -> Dictionary:
-    var side: int = int(state.get("faction",-1))
-    var winner: int = int(state.get("winner",-1))
+    var side: Variant = state.get("faction")
+    var winner: Variant = state.get("winner")
     var result := {
         "title":"ESPERANDO PARTIDA", "detail":"", "turn_text":"", "tint":MUTED,
         "ready":0, "total":0, "selected":"", "state":"inactive"
     }
-    if side not in [0,1] or not state.get("units") is Array:
+    if not side is int or side not in [0,1] or not winner is int or winner not in [-1,0,1] or not state.get("units") is Array:
         return result
     if winner in [0,1]:
         result["title"] = "BATALLA FINALIZADA"
@@ -50,12 +50,12 @@ static func snapshot(state: Dictionary, selected_id: String,
     var can_order: bool = Opening.can_order(state)
     var chosen: Dictionary = {}
     for candidate in state["units"]:
-        if not candidate is Dictionary or int(candidate.get("faction",-1)) != side or int(candidate.get("hp",0)) <= 0:
+        if not candidate is Dictionary or not candidate.get("faction") is int or candidate["faction"] != side or not candidate.get("hp") is int or candidate["hp"] <= 0 or not candidate.get("id") is String or candidate["id"].is_empty():
             continue
         result["total"] = int(result["total"]) + 1
         if can_order and Turns.can_act(candidate,side):
             result["ready"] = int(result["ready"]) + 1
-        if str(candidate.get("id","")) == selected_id:
+        if not selected_id.is_empty() and candidate["id"] == selected_id:
             chosen = candidate
     var count_text := "%d/%d unidades listas" % [int(result["ready"]),int(result["total"])]
     if not can_order:

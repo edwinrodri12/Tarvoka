@@ -24,7 +24,7 @@ permissions:
 jobs:
   replay:
     runs-on: ubuntu-22.04
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -45,10 +45,9 @@ jobs:
           set -euo pipefail
           [[ "$BROWSER_ID" =~ ^[1-9][0-9]*$ && "$PAGES_ID" =~ ^[1-9][0-9]*$ ]]
           [[ "$BROWSER_HASH" =~ ^[a-f0-9]{64}$ && "$PAGES_HASH" =~ ^[a-f0-9]{64}$ ]]
-          gh api --method GET "repos/$REPO/actions/artifacts/$BROWSER_ID/zip" >/tmp/m03-browser.zip
-          gh api --method GET "repos/$REPO/actions/artifacts/$PAGES_ID/zip" >/tmp/m03-pages.zip
-          printf '%s  %s\n' "$BROWSER_HASH" /tmp/m03-browser.zip | sha256sum -c -
-          printf '%s  %s\n' "$PAGES_HASH" /tmp/m03-pages.zip | sha256sum -c -
+          python3 -B -m unittest discover -s tools -p 'test_download_m03_archive.py' -v
+          python3 -B tools/download_m03_archive.py "$REPO" "$BROWSER_ID" "$BROWSER_HASH" /tmp/m03-browser.zip
+          python3 -B tools/download_m03_archive.py "$REPO" "$PAGES_ID" "$PAGES_HASH" /tmp/m03-pages.zip
           PYTHONPATH=tools python3 -B - <<'PY'
           import os, json, shutil, tarfile, zipfile
           from pathlib import Path
@@ -58,7 +57,7 @@ jobs:
           web=read_zip('/tmp/m03-browser.zip')
           manifest=browser_sources(web,{})
           assert commit(manifest['source_commit']) and digest(manifest['bundle_sha256'])
-          assert manifest['m03'] in ('V1.29','V1.30','V1.31')
+          assert manifest['m03'] in ('V1.29','V1.30','V1.31','V1.32','V1.33')
           verify_bundle('/tmp/m03-pages.zip',manifest)
           with zipfile.ZipFile('/tmp/m03-pages.zip') as archive:
               with archive.open('artifact.tar') as stream, tarfile.open(fileobj=stream,mode='r|') as tar:

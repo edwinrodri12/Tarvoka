@@ -1,6 +1,8 @@
 extends PanelContainer
 class_name TarvokaMoveRiskCard
 
+const Risk = preload("res://scripts/ui/MoveRiskComparison.gd")
+
 # Compact comparison card displayed only while a move is awaiting approval.
 # It has no buttons/input and never reads or mutates the actual battle state.
 var compact := false
@@ -39,10 +41,13 @@ func _make_label(parent: Container, font_size: int, tint: Color) -> Label:
     return label
 
 func bind_comparison(value: Dictionary) -> void:
-    if not bool(value.get("valid",false)):
+    if not Risk.valid_public_quote(value):
+        heading_label.text = ""
+        metrics_label.text = ""
+        note_label.text = ""
         hide()
         return
-    var dest: Vector2i = value.get("to",Vector2i(-1,-1))
+    var dest: Vector2i = value["to"]
     var risk_delta: int = int(value["threat_delta"])
     var cover_delta: int = int(value["cover_delta"])
     heading_label.text = "ANTES DE MOVER · (%d,%d) · %s" % [

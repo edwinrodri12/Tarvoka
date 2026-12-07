@@ -70,10 +70,27 @@ func _bar(parent: Container) -> ProgressBar:
     parent.add_child(progress)
     return progress
 
-func update_forecast(state: Dictionary, pending: Dictionary) -> void:
+# Reset the previous quote before hiding it. The next valid target
+# gets fresh values; no stale HP or target ID survives a rejected quote.
+func clear_forecast() -> void:
+    for label in [title_text,attacker,defender,exchange,effects,warning]:
+        label.text = ""
+    own_bar.value = 0.0
+    own_bar.max_value = 1.0
+    enemy_bar.value = 0.0
+    enemy_bar.max_value = 1.0
+    hide()
+
+# Both Main panels consume the same exact pure forecast. No second
+# traversal of the observed roster or attack options is needed.
+func update_forecast(state: Dictionary, pending: Dictionary) -> Dictionary:
     var forecast: Dictionary = Preview.estimate(state,pending)
-    if not bool(forecast.get("valid",false)):
-        hide()
+    bind_forecast(forecast)
+    return forecast
+
+func bind_forecast(forecast: Dictionary) -> void:
+    if not Preview.valid_public_quote(forecast):
+        clear_forecast()
         return
     title_text.text = "ATAQUE PREPARADO  ·  %s vs %s" % [forecast["attacker_id"],forecast["defender_id"]]
     attacker.text = "%s  %d → %d HP*" % [

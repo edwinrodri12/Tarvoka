@@ -1508,6 +1508,15 @@ func _build_battle_hud() -> void:
         func(): board.frame_player_force())
     immersive_battle_hud.resupply_requested.connect(_resupply_unit)
     immersive_battle_hud.unit_details_requested.connect(_open_unit_detail)
+    # The active map-first HUD must own its actual comparison controls.
+    # Keep the old command stack hidden; only move these two controls.
+    compact_compare_button.reparent(immersive_battle_hud,false)
+    compact_compare_panel.reparent(immersive_battle_hud,false)
+    compact_compare_button.z_index = 5
+    compact_compare_panel.z_index = 5
+    compact_compare_button.hide()
+    compact_compare_panel.hide()
+    immersive_battle_hud.resized.connect(_layout_compact_comparison)
     battle_hud_commands.hide()
     compact_center.hide()
     compact_iso.hide()
@@ -1615,6 +1624,26 @@ func _set_compact_hud(compact: bool) -> void:
     battle_hud_toggle.visible = not compact
     battle_hud_toggle.text = "Ampliar mapa"
     layout_for_size(get_viewport_rect().size)
+    if board != null and compact_compare_button != null:
+        _update_comparison_buttons()
+
+# Fit the comparison in the map space above the existing bottom actions.
+# The compact list scrolls instead of expanding across those controls.
+func _layout_compact_comparison() -> void:
+    if not is_instance_valid(immersive_battle_hud) or not is_instance_valid(compact_compare_panel):
+        return
+    var dims: Vector2 = immersive_battle_hud.size
+    compact_compare_button.position = Vector2(maxf(8.0,dims.x-118.0),65.0)
+    compact_compare_button.size = Vector2(109.0,44.0)
+    if dims.x >= 520.0:
+        # Side by side with the toggle, clear of the minimap and bottom card.
+        var panel_width: float = minf(390.0,dims.x-292.0)
+        compact_compare_panel.position = Vector2(dims.x-panel_width-125.0,65.0)
+        compact_compare_panel.size = Vector2(panel_width,maxf(100.0,dims.y-175.0))
+    else:
+        # Portrait: use the available width below the camera shortcuts.
+        compact_compare_panel.position = Vector2(9.0,210.0)
+        compact_compare_panel.size = Vector2(maxf(150.0,dims.x-18.0),maxf(100.0,dims.y-320.0))
 
 func _toggle_battle_hud() -> void:
     var current_cell: Vector2i = board.screen_cell(board.size * 0.5)
@@ -1653,6 +1682,7 @@ func layout_for_size(view_size: Vector2) -> void:
         immersive_battle_hud.reflow_for_size(view_size)
     _layout_building_info()
     _layout_unit_detail()
+    _layout_compact_comparison()
 
 func _on_viewport_resized() -> void:
     # Camera offsets from the previous orientation can place the entire
@@ -1778,8 +1808,10 @@ func _process(_delta: float) -> void:
         _update_text(compact_info_body,str(info.get("body","")))
         var dossier: Dictionary = DossierData.inspect(board.state,board.selected_id,board.inspected_enemy_id,
             board.selected_factory_pos,board.inspected_cell,viewer)
-        sidebar_dossier.bind_dossier(dossier)
-        compact_dossier.bind_dossier(dossier)
+        var dossier_side: Variant = dossier.get("faction")
+        var dossier_tint: Color = Identity.color_for(board.state,dossier_side) if dossier_side is int and dossier_side in [0,1] else Color.WHITE
+        sidebar_dossier.bind_dossier(dossier,dossier_tint)
+        compact_dossier.bind_dossier(dossier,dossier_tint)
         # Only a real inspected tile gets the compact domain-cost card.
         # A selected unit or enemy always takes precedence over that tile.
         var context: Dictionary = {}
@@ -1849,14 +1881,16 @@ func _process(_delta: float) -> void:
         if visible_order.is_empty() and not board.pending_order.is_empty():
             order_text="Orden no disponible. Cancela la selección."
         _update_text(order_preview_label,order_text)
-        sidebar_combat_preview.update_forecast(board.state,visible_order)
-        compact_combat_preview.update_forecast(board.state,visible_order)
+        var combat_quote: Dictionary = sidebar_combat_preview.update_forecast(board.state,visible_order)
+        compact_combat_preview.bind_forecast(combat_quote)
         # This card is evaluated once per changed state/selection/order,
         # regardless of whether the optional full-map Risk overlay is active.
         _last_move_risk_snapshot = MoveRiskData.evaluate(
             board.state,visible_order,_radar_viewer(),board.ai_enabled)
         sidebar_move_risk_card.bind_comparison(_last_move_risk_snapshot)
         compact_move_risk_card.bind_comparison(_last_move_risk_snapshot)
+        if is_instance_valid(immersive_battle_hud):
+            immersive_battle_hud.bind_order_advisory(visible_order,_last_move_risk_snapshot,combat_quote)
         if board.compare_mode or str(board.pending_order.get("kind","")) in ["attack","move"]:
             compact_info_panel.hide() # Avoid stacking redundant cards on small phones.
         var action_kind := str(board.pending_order.get("kind", ""))
@@ -2108,6 +2142,8 @@ func _update_comparison_buttons() -> void:
     var count:int=board.comparison_cells().size()
     var active:bool=board.compare_mode
     var legal:bool=active or board.can_compare_destinations()
+    if compact_compare_button != null:
+        compact_compare_button.visible = battle_hud_compact and legal
     for button in [sidebar_compare_button,compact_compare_button,expanded_compare_button]:
         if button == null:
             continue

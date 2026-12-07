@@ -15,6 +15,7 @@ func _run() -> void:
     var state: Dictionary = Session.start([ally,enemy],Scenarios.terrain(0),0,true,false,true,true)
     state[Identity.STATE_FIELD] = {"0":"union_verde","1":"orden_onix"}
     var before: Dictionary = state.duplicate(true)
+    _check_readout_authority(before)
     var idle: Dictionary = Readout.snapshot(state,"",{},true)
     assert(idle["state"] == "active")
     assert(idle["title"] == "TU TURNO")
@@ -94,3 +95,38 @@ func _run() -> void:
     main.queue_free()
     print("PASS turn/selection HUD: legal unit statuses, hotseat, safe fog, pending orders, turn cue and battery saver")
     quit(0)
+
+
+func _check_readout_authority(fixture:Dictionary)->void:
+    var phases:int=0
+    var malformed_rows:int=0
+    for side in [0,1]:
+        var base:Dictionary=fixture.duplicate(true)
+        base["faction"]=side
+        var uid:String="A" if side==0 else "X"
+        var enemy_id:String="X" if side==0 else "A"
+        for field in ["winner","faction"]:
+            for value in [null,false,"0",2,-2]:
+                var state:Dictionary=base.duplicate(true)
+                state[field]=value
+                var frozen:Dictionary=state.duplicate(true)
+                var report:Dictionary=Readout.snapshot(state,uid,{},false)
+                assert(report["state"]=="inactive" and report["ready"]==0 and report["total"]==0)
+                assert(report["selected"]=="" and report["turn_text"]=="")
+                assert(state==frozen)
+                phases+=1
+        for field in ["faction","hp","id"]:
+            var state:Dictionary=base.duplicate(true)
+            for unit in state["units"]:
+                if unit["id"]==uid:
+                    unit[field]={"faction":str(side),"hp":"10","id":7}[field]
+            var frozen:Dictionary=state.duplicate(true)
+            var report:Dictionary=Readout.snapshot(state,uid,{},false)
+            assert(report["state"]=="active" and report["total"]==0 and report["ready"]==0)
+            assert(report["selected"]=="" and not report["detail"].contains(enemy_id+" ·"))
+            assert(state==frozen)
+            malformed_rows+=1
+        var legal:Dictionary=Readout.snapshot(base,uid,{},false)
+        assert(legal["state"]=="selected" and legal["selected"]==uid and legal["total"]==1 and legal["ready"]==1)
+    assert(phases==20 and malformed_rows==6)
+    print("PASS turn readout authority: 20 invalid phases, 6 malformed own rows ignored, 2 legal recoveries")
