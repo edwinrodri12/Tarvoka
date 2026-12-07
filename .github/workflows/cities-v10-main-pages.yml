@@ -590,7 +590,7 @@ jobs:
               const png=new PNG({width,height});
               for(let y=0;y<height;y++)for(let x=0;x<width;x++){
                 const i=(y*width+x)*4;
-                const n=kind==='uniform'?0:kind==='few'?x%4:kind==='dominant'?(x<4?(y%128):0):((x*13+y*7)%128);
+                const n=kind==='uniform'?0:kind==='few'?x%4:kind==='dominant'?((x>=80&&x<96&&y>=60&&y<68)?((x-80)*8+y-60+1)%128:0):((x*13+y*7)%128);
                 png.data[i]=n;png.data[i+1]=n*2;png.data[i+2]=n*7%256;
                 png.data[i+3]=kind==='transparent'?0:255;
               }
