@@ -276,7 +276,7 @@ static func friendly_weapon_coverage(state: Dictionary, unit_id: String) -> Dict
 
 # The private summary only tests existence. Preserve the public full-map
 # API and validation; an origin witness makes movement projection redundant.
-static func _friendly_weapon_coverage(state:Dictionary,unit_id:String,first_only:bool)->Dictionary:
+static func _friendly_weapon_coverage(state:Dictionary,unit_id:String,first_only:bool,shared_sight:Variant=null,shared_moves:Variant=null)->Dictionary:
     var coverage: Dictionary = {}
     if unit_id.is_empty() or not _valid_order_phase(state):
         return coverage
@@ -303,13 +303,14 @@ static func _friendly_weapon_coverage(state:Dictionary,unit_id:String,first_only
         return coverage
     var positions: Array[Vector2i] = [origin]
     var fogged: bool = Visibility.enabled(state)
-    var visible: Dictionary = Visibility.visible_cells(state,faction) if fogged else {}
+    # Shared inputs are private, synchronous and from this exact phase.
+    var visible:Dictionary=shared_sight if shared_sight is Dictionary else (Visibility.visible_cells(state,faction) if fogged else {})
     if first_only:
         var witness:Dictionary=_weapon_footprint(terrain,positions,low,high,targets,fogged,visible,true)
         if not witness.is_empty():
             return witness
     if Turns.can_move(firing,faction):
-        var movement:Dictionary=_unit_hints(state,unit_id,faction,fogged,visible,false)["moves"]
+        var movement:Dictionary=shared_moves if shared_moves is Dictionary else _unit_hints(state,unit_id,faction,fogged,visible,false)["moves"]
         for endpoint in movement:
             positions.append(endpoint)
     return _weapon_footprint(terrain,positions,low,high,targets,fogged,visible,first_only)
@@ -357,7 +358,13 @@ static func unit_summary(state: Dictionary, unit_id: String, viewer:int=-1) -> S
     if not Roster.valid_fields(selected):
         return "Unidad no disponible."
     for unit in [selected]:
-        var hints: Dictionary = for_unit(state, unit_id)
+        var hints:Dictionary={"moves":{},"attacks":{}}
+        var shared_sight:Dictionary={}
+        if _valid_order_phase(state):
+            var active_side:int=state["faction"]
+            var fogged:bool=Visibility.enabled(state)
+            shared_sight=Visibility.visible_cells(state,active_side) if fogged else {}
+            hints=_unit_hints(state,unit_id,active_side,fogged,shared_sight,true)
         var availability: String = "Actuo" if bool(unit.get("acted", false)) else ("Movio; puede atacar" if bool(unit.get("moved", false)) else "Disponible")
         var text: String = "%s | Vida %d | Ataque %d | Defensa %d | Movimiento %d | %s | %d destinos / %d objetivos" % [
             unit_id, int(unit.get("hp", 0)), int(unit.get("attack", 0)),
@@ -366,7 +373,7 @@ static func unit_summary(state: Dictionary, unit_id: String, viewer:int=-1) -> S
         ]
         text += " | Alcance ataque %d-%d" % [int(unit.get("attack_min_range", 1)), int(unit.get("attack_range", 1))]
         text += " | Clima: %s" % Weather.label(Weather.from_state(state))
-        var weapon_area: Dictionary = _friendly_weapon_coverage(state,unit_id,true)
+        var weapon_area: Dictionary = _friendly_weapon_coverage(state,unit_id,true,shared_sight,hints["moves"])
         if not weapon_area.is_empty():
             text += "\nAzul: movimiento legal | Naranja: cobertura del arma tras mover o desde esta casilla | Rojo: objetivo atacable ahora."
         elif int(unit.get("attack",0)) <= 0 or Domains.targets(unit).is_empty():
@@ -415,28 +422,24 @@ static func unit_summary(state: Dictionary, unit_id: String, viewer:int=-1) -> S
             text += " | Dominio: %s | Objetivos: %s" % [Domains.domain(unit), ", ".join(Domains.targets(unit))]
         if Visibility.enabled(state):
             text += " | Vision %d" % int(unit.get("vision", Visibility.DEFAULT_VISION))
-        # The selected own unit is necessarily in the player's sight.
-        # In fog we never reveal terrain from another unrevealed coordinate.
-        var location = unit.get("pos", null)
-        if location is Vector2i and Rules.inside(location,state.get("terrain",[])) and state.get("terrain") is Array:
-            var own_faction: int = viewer
-            var is_friendly: bool = int(unit.get("faction", -1)) == own_faction
-            var visible: bool = not Visibility.enabled(state) or Visibility.visible_cells(state, own_faction).has(location)
-            if is_friendly or visible:
-                var terrain: Array = state["terrain"]
-                if Rules.valid_terrain(terrain):
-                    var kind: String = str(terrain[location.y][location.x])
-                    var entry_half: int = Rules.entry_cost_half(kind, Domains.domain(unit),
-                        Logistics.road_fast(unit),Weather.from_state(state),Weather.traction(unit))
-                    if entry_half >= 0:
-                        var role: String = Roles.label(str(unit.get("role", ""))) if unit.has("role") else ("Explorador" if int(unit.get("vision", Visibility.DEFAULT_VISION)) >= 5 else "Soldado")
-                        var cost_label: String = str(entry_half / 2) if entry_half % 2 == 0 else "%.1f" % (float(entry_half) / 2.0)
-                        text += "\nRol: %s | Terreno: %s (entrar cuesta %s) | Cobertura unidad: %d" % [
-                            role, terrain_name(kind), cost_label, int(unit.get("cover", 0))
-                        ]
-                        if kind == "road" and Logistics.road_fast(unit) and Weather.penalty(Weather.from_state(state),kind,Weather.traction(unit)) == 0:
-                            text += " | Vehiculo motorizado: 2 casillas por punto en carretera despejada"
-                        text += "\n" + TerrainTactics.defensive_description(unit,terrain,state.get("economy",{}))
+        # The selected unit already passed viewer ownership and the
+        # terrain was validated at entry. No additional sight scan is
+        # needed for its own tile, even during the opposing phase.
+        var location=unit.get("pos",null)
+        if location is Vector2i and Rules.inside(location,state["terrain"]):
+            var terrain:Array=state["terrain"]
+            var kind: String = str(terrain[location.y][location.x])
+            var entry_half: int = Rules.entry_cost_half(kind, Domains.domain(unit),
+                Logistics.road_fast(unit),Weather.from_state(state),Weather.traction(unit))
+            if entry_half >= 0:
+                var role: String = Roles.label(str(unit.get("role", ""))) if unit.has("role") else ("Explorador" if int(unit.get("vision", Visibility.DEFAULT_VISION)) >= 5 else "Soldado")
+                var cost_label: String = str(entry_half / 2) if entry_half % 2 == 0 else "%.1f" % (float(entry_half) / 2.0)
+                text += "\nRol: %s | Terreno: %s (entrar cuesta %s) | Cobertura unidad: %d" % [
+                    role, terrain_name(kind), cost_label, int(unit.get("cover", 0))
+                ]
+                if kind == "road" and Logistics.road_fast(unit) and Weather.penalty(Weather.from_state(state),kind,Weather.traction(unit)) == 0:
+                    text += " | Vehiculo motorizado: 2 casillas por punto en carretera despejada"
+                text += "\n" + TerrainTactics.defensive_description(unit,terrain,state.get("economy",{}))
         if Roles.valid(str(unit.get("role", ""))):
             text += "\n" + Roles.counter_description(str(unit["role"]))
         if not hints["attacks"].is_empty():
