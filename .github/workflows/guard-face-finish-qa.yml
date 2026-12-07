@@ -1,5 +1,12 @@
 name: TARVOKA isolated Guard facial protection QA
 on:
+  push:
+    branches: ['integration/guard-reconciled-main-20261206']
+    paths:
+      - 'scripts/ui/BastionStudioAdapter.gd'
+      - 'tests/test_guard_grip_shared_studio.gd'
+      - 'scripts/ui/InfantryGuardFaceFinish.gd'
+      - '.github/workflows/guard-face-finish-qa.yml'
   pull_request:
     paths:
       - 'scripts/ui/InfantryGuardFaceFinish.gd'
@@ -45,9 +52,21 @@ jobs:
           for angle in ('front','side'):
               assert (p/(angle+'_previous.png')).read_bytes()!=(p/(angle+'_candidate.png')).read_bytes()
           PY
+      - name: Verify candidate in actual shared Studio and retain older variants
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/guard-grip-studio
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_guard_grip_shared_studio.gd 2>&1 | tee build/qa/guard-grip-studio/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/guard-grip-studio/native.log; then exit 1; fi
+          grep -Fq 'PASS GUARD GRIP SHARED STUDIO' build/qa/guard-grip-studio/native.log
+          test -s build/qa/guard-grip-studio/frame_1280x720_proteccion.png
+          test -s build/qa/guard-grip-studio/frame_844x390_proteccion.png
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: guard-face-finish
-          path: build/qa/guard-face-finish/
+          path: |
+            build/qa/guard-face-finish/
+            build/qa/guard-grip-studio/
           if-no-files-found: warn

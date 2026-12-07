@@ -1,5 +1,13 @@
 name: Guard WebGL audit unit contracts
 on:
+  push:
+    branches: ['integration/guard-reconciled-main-20261206']
+    paths:
+      - 'tools/review_guard_webgl_evidence.py'
+      - 'tools/test_review_guard_webgl_evidence.py'
+      - 'tools/audit_guard_webgl_provenance.py'
+      - 'tools/test_audit_guard_webgl_provenance.py'
+      - '.github/workflows/guard-webgl-audit-contracts.yml'
   pull_request:
     paths:
       - 'tools/review_guard_webgl_evidence.py'

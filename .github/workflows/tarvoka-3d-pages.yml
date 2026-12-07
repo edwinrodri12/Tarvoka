@@ -468,6 +468,7 @@ jobs:
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardHelmetTrim.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardArmorFinish.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardPackFinish.gd
+          copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardFaceFinish.gd
           copy_infantry_dependency InfantryGuardPackFinish.gd InfantryGuardHelmetTrim.gd
           copy_infantry_dependency InfantryGuardArmorFinish.gd InfantryGuardHelmetTrim.gd
           copy_infantry_dependency InfantryGuardHelmetTrim.gd InfantryGuardBootFinish.gd
@@ -3640,6 +3641,8 @@ jobs:
             if(armorEnabled)assert.ok(trimEnabled,'armor requires trim provenance');
             const packEnabled=typeof manifest.guard_pack_sha256==='string';
             if(packEnabled)assert.ok(armorEnabled,'pack requires armor provenance');
+            const faceEnabled=typeof manifest.guard_face_sha256==='string';
+            if(faceEnabled)assert.ok(packEnabled,'face requires pack provenance');
             if(trimEnabled)assert.ok(boot,'trim requires boot provenance');
             try {
               const scopeMatrix=scoped?await checkScopeMatrix(browser):undefined;
@@ -3652,7 +3655,8 @@ jobs:
                 ...(framed?[['mobile-finish',844,390,'?unidad=guardia&arte=acabado',true]]:[]),
                 ...(boot?[['detail',1280,720,'?unidad=g01&arte=detalle',true],['mobile-detail',844,390,'?unidad=guardia&arte=detalle',true]]:[]),
                 ...(trimEnabled?[['trim',1280,720,'?unidad=g01&arte=insignia',true],['mobile-trim',844,390,'?unidad=guardia&arte=insignia',true]]:[]),
-                ...(armorEnabled?[['armor',1280,720,'?unidad=g01&arte=armadura',true],['mobile-armor',844,390,'?unidad=guardia&arte=armadura',true]]:[])
+                ...(armorEnabled?[['armor',1280,720,'?unidad=g01&arte=armadura',true],['mobile-armor',844,390,'?unidad=guardia&arte=armadura',true]]:[]),
+                ...(faceEnabled?[['face',1280,720,'?unidad=g01&arte=proteccion',true],['mobile-face',844,390,'?unidad=guardia&arte=proteccion',true]]:[])
               ]){
                 const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,hasTouch:name.startsWith('mobile')});
                 const errors=[];
@@ -3660,12 +3664,13 @@ jobs:
                 page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render|Program linking failed|Shader compilation failed/i.test(m.text()))errors.push(m.text());});
                 try{
                   await page.goto(new URL(query,base).href,{waitUntil:'domcontentloaded',timeout:60000});
-                  const armor=name.endsWith('armor');
+                  const face=name.endsWith('face');
+                  const armor=name.endsWith('armor')||face;
                   const pack=armor&&packEnabled;
                   const trim=name.endsWith('trim')||armor;
                   const detail=name.endsWith('detail')||trim;
                   const finish=name.endsWith('finish')||detail;
-                  await page.waitForFunction(({physical,finish,detail,trim,armor,pack})=>window.__tarvokaGuardEntry?.role==='line'&&window.__tarvokaGuardEntry.physical===physical&&window.__tarvokaGuardEntry.curved_shoulders===finish&&Boolean(window.__tarvokaGuardEntry.boot_finish?.soles?.length)===detail&&Boolean(window.__tarvokaGuardEntry.helmet_trim?.triangles)===trim&&Boolean(window.__tarvokaGuardEntry.armor_finish?.parts?.length)===armor&&Boolean(window.__tarvokaGuardEntry.pack_finish?.panel_triangles)===pack,{physical,finish,detail,trim,armor,pack},{timeout:180000});
+                  await page.waitForFunction(({physical,finish,detail,trim,armor,pack,face})=>window.__tarvokaGuardEntry?.role==='line'&&window.__tarvokaGuardEntry.physical===physical&&window.__tarvokaGuardEntry.curved_shoulders===finish&&Boolean(window.__tarvokaGuardEntry.boot_finish?.soles?.length)===detail&&Boolean(window.__tarvokaGuardEntry.helmet_trim?.triangles)===trim&&Boolean(window.__tarvokaGuardEntry.armor_finish?.parts?.length)===armor&&Boolean(window.__tarvokaGuardEntry.pack_finish?.panel_triangles)===pack&&Boolean(window.__tarvokaGuardEntry.face_finish?.parts?.length)===face,{physical,finish,detail,trim,armor,pack,face},{timeout:180000});
                   const info=await page.evaluate(()=>window.__tarvokaGuardEntry);
                   assert.equal(info.role,'line');
                   assert.equal(info.physical,physical);
@@ -3675,7 +3680,8 @@ jobs:
                   if(physical){
                     assert.equal(info.curved_shoulders,finish);
                     assert.equal(info.visible_meshes,pack?68:trim?69:finish?70:72);
-                    assert.equal(info.visible_triangles,pack?5700:armor?5576:trim?5448:detail?5332:finish?5228:5180);
+                    assert.equal(info.visible_triangles,face?5508:pack?5700:armor?5576:trim?5448:detail?5332:finish?5228:5180);
+                    if(face){const parts=info.face_finish.parts;assert.equal(parts.length,4);assert.deepEqual(parts.map(x=>x.name).sort(),['V2_BordeFrontalCasco','V2_OrejeraMoldeada_-1','V2_OrejeraMoldeada_1','V2_VisorOpacoPBR']);assert.ok(parts.every(x=>x.visible&&x.opaque&&x.triangles===(x.name.startsWith('V2_OrejeraMoldeada_')?160:44)));}
                     if(pack){const p=info.pack_finish;assert.equal(p.panel_triangles,176);assert.equal(p.clasp_triangles,56);assert.ok(p.panel_visible&&p.clasp_visible&&p.legacy_hidden&&p.same_material&&p.opaque);}
                     if(armor){const parts=info.armor_finish.parts;assert.equal(parts.length,4);assert.deepEqual(parts.map(x=>x.name).sort(),['Hombrera_-1','Hombrera_1','V3_IdentidadRodillaMapa_-1','V3_IdentidadRodillaMapa_1']);assert.ok(parts.every(x=>x.triangles===44&&x.visible&&x.opaque));}
                     if(trim){const t=info.helmet_trim;assert.equal(t.triangles,176);assert.ok(t.visible&&t.legacy_hidden&&t.same_material&&t.opaque);}
@@ -3784,7 +3790,7 @@ jobs:
                   rows.push({name,query,info,errors,nav:navProof,canvas:{width:png.width,height:png.height,colors:colors.size}});
                 }finally{await page.close();}
               }
-              fs.writeFileSync(path.join(out,'report.json'),JSON.stringify({source_commit:manifest.source_commit,helper_sha256:manifest.guard_grip_sha256,studio_sha256:manifest.guard_studio_sha256,studio_source_sha256:manifest.guard_studio_source_sha256,shoulder_sha256:manifest.guard_shoulder_sha256,navigation_sha256:manifest.guard_navigation_sha256,boot_sha256:manifest.guard_boot_sha256,trim_sha256:manifest.guard_trim_sha256,armor_sha256:manifest.guard_armor_sha256,pack_sha256:manifest.guard_pack_sha256,scope_matrix:scopeMatrix,rows},null,2));
+              fs.writeFileSync(path.join(out,'report.json'),JSON.stringify({source_commit:manifest.source_commit,helper_sha256:manifest.guard_grip_sha256,studio_sha256:manifest.guard_studio_sha256,studio_source_sha256:manifest.guard_studio_source_sha256,shoulder_sha256:manifest.guard_shoulder_sha256,navigation_sha256:manifest.guard_navigation_sha256,boot_sha256:manifest.guard_boot_sha256,trim_sha256:manifest.guard_trim_sha256,armor_sha256:manifest.guard_armor_sha256,pack_sha256:manifest.guard_pack_sha256,face_sha256:manifest.guard_face_sha256,scope_matrix:scopeMatrix,rows},null,2));
             }finally{await browser.close();}
           })().catch(e=>{console.error(e);process.exitCode=1;});
           JS

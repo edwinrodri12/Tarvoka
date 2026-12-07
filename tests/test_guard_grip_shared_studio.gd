@@ -44,7 +44,7 @@ func _run()->void:
         await process_frame
         studio.call("_display_role","line")
         await process_frame
-        for variant in ["agarre","acabado","detalle","insignia","armadura"]:
+        for variant in ["agarre","acabado","detalle","insignia","armadura","proteccion"]:
             check(studio.call("_studio_apply_guard_entry",variant),"direct link "+variant)
             await process_frame
             var label: String="%dx%d_%s"%[size.x,size.y,variant]
@@ -154,6 +154,23 @@ func _run()->void:
     studio.call("_studio_run_animation","damage_3")
     studio.call("_studio_run_animation","damage_0")
     check(studio.call("_guard_entry_evidence").get("visible_triangles",0)==5700,"armor and pack damage roundtrip")
+    check(studio.call("_studio_apply_guard_entry","proteccion"),"explicit face protection variant")
+    for faction in range(8):
+        studio.call("_on_faction",faction)
+        evidence=studio.call("_guard_entry_evidence")
+        var face: Dictionary=evidence.get("face_finish",{})
+        check(face.get("parts",[]).size()==4 and evidence.get("visible_triangles",0)==5508 and evidence.get("visible_meshes",0)==68,"actual reduced face geometry")
+        for part in face.get("parts",[]):
+            check(part.get("triangles",0)==(160 if str(part.get("name","")).begins_with("V2_OrejeraMoldeada_") else 44) and part.get("visible",false) and part.get("opaque",false),"actual closed face piece")
+        check(_error(studio.model_root).get("wrist",1.0)<1e-5,"face does not disturb grip")
+    studio.call("_studio_run_animation","damage_3")
+    studio.call("_studio_run_animation","damage_0")
+    check(studio.call("_guard_entry_evidence").get("visible_triangles",0)==5508,"face D0 roundtrip")
+    studio.call("_infantry_review_lod",13)
+    check(studio.call("_guard_entry_evidence").get("face_finish",{}).is_empty(),"face excluded on original hero")
+    studio.call("_infantry_review_lod",8)
+    check(not studio.call("_guard_entry_evidence").get("face_finish",{}).is_empty(),"face restored on LOD8")
+    check(studio.call("_studio_apply_guard_entry","armadura") and studio.call("_guard_entry_evidence").get("face_finish",{}).is_empty() and studio.call("_guard_entry_evidence").get("visible_triangles",0)==5700,"original armor comparison retained")
     check(studio.call("_studio_apply_guard_entry","insignia") and studio.call("_guard_entry_evidence").get("armor_finish",{}).is_empty() and studio.call("_guard_entry_evidence").get("pack_finish",{}).is_empty(),"previous insignia available")
     check(studio.call("_studio_apply_guard_entry","detalle") and studio.call("_guard_entry_evidence").get("helmet_trim",{}).is_empty(),"previous detail available")
     check(studio.call("_studio_apply_guard_entry","acabado") and studio.call("_guard_entry_evidence").get("boot_finish",{}).is_empty(),"previous finish still available")

@@ -30,6 +30,10 @@ ARMOR_CASES = {
     'armor': ('?unidad=g01&arte=armadura', 1280, 720, True, True),
     'mobile-armor': ('?unidad=guardia&arte=armadura', 844, 390, True, True),
 }
+FACE_CASES = {
+    'face': ('?unidad=g01&arte=proteccion', 1280, 720, True, True),
+    'mobile-face': ('?unidad=guardia&arte=proteccion', 844, 390, True, True),
+}
 FIELDS = {'helper_sha256':'guard_grip_sha256', 'studio_sha256':'guard_studio_sha256',
           'studio_source_sha256':'guard_studio_source_sha256', 'shoulder_sha256':'guard_shoulder_sha256'}
 
@@ -174,6 +178,9 @@ def audit(source, commit, bundle=None, legacy=False):
     if armor_enabled: cases.update(ARMOR_CASES)
     pack_enabled='guard_pack_sha256' in preview
     require(not pack_enabled or armor_enabled,'pack requires armor provenance')
+    face_enabled='guard_face_sha256' in preview
+    require(not face_enabled or pack_enabled,'face requires pack provenance')
+    if face_enabled: cases.update(FACE_CASES)
     files,archive_hash=load_files(source, ['report.json','studio-version.json']+[n+'.png' for n in cases])
     manifest=json.loads(files['studio-version.json']); report=json.loads(files['report.json'])
     require(manifest.get('source_commit')==report.get('source_commit')==commit,'wrong source commit')
@@ -183,6 +190,7 @@ def audit(source, commit, bundle=None, legacy=False):
     if trim_enabled: fields['trim_sha256']='guard_trim_sha256'
     if armor_enabled: fields['armor_sha256']='guard_armor_sha256'
     if pack_enabled: fields['pack_sha256']='guard_pack_sha256'
+    if face_enabled: fields['face_sha256']='guard_face_sha256'
     for a,b in fields.items():
         require(valid_hash(report.get(a)) and report[a]==manifest.get(b),'source proof mismatch: '+a)
     require(valid_hash(manifest.get('bundle_sha256')),'invalid bundle hash')
@@ -198,7 +206,14 @@ def audit(source, commit, bundle=None, legacy=False):
     for row in rows:
         name=row['name']; query,width,height,physical,finish=cases[name]
         info=row.get('info',{}); canvas=row.get('canvas',{})
-        armor=name in ARMOR_CASES
+        face=name in FACE_CASES
+        face_info=info.get('face_finish',{})
+        require(bool(face_info)==face,'wrong face finish state')
+        if face:
+            parts=face_info.get('parts',[])
+            expected={'V2_BordeFrontalCasco':44,'V2_VisorOpacoPBR':44,'V2_OrejeraMoldeada_-1':160,'V2_OrejeraMoldeada_1':160}
+            require(isinstance(parts,list) and len(parts)==4 and {x.get('name') for x in parts}==set(expected) and all(x.get('triangles')==expected[x['name']] and x.get('visible') is True and x.get('opaque') is True for x in parts),'wrong actual facial protection')
+        armor=name in ARMOR_CASES or face
         pack=armor and pack_enabled
         pack_info=info.get('pack_finish',{})
         require(bool(pack_info)==pack,'wrong pack finish state')
@@ -225,7 +240,7 @@ def audit(source, commit, bundle=None, legacy=False):
         require(info.get('physical') is physical and info.get('curved_shoulders') is finish and info.get('seated_damage') is physical and info.get('lod')==(8 if physical else 13) and info.get('damage_stage')==0 and info.get('transparent_surfaces')==0,'wrong native model: '+name)
         contacts=info.get('contacts',[])
         if physical:
-            require(info.get('visible_meshes')==(68 if pack else 69 if trim else 70 if finish else 72) and info.get('visible_triangles')==(5700 if pack else 5576 if armor else 5448 if trim else 5332 if detail else 5228 if finish else 5180),'wrong physical geometry')
+            require(info.get('visible_meshes')==(68 if pack else 69 if trim else 70 if finish else 72) and info.get('visible_triangles')==(5508 if face else 5700 if pack else 5576 if armor else 5448 if trim else 5332 if detail else 5228 if finish else 5180),'wrong physical geometry')
             require(len(contacts)==2 and {c.get('side') for c in contacts}=={-1,1},'missing two contacts')
             for c in contacts:
                 require(c.get('inside_grip') is True and c.get('visible') is True and all(number(c.get(k)) and 0<=c[k]<1e-5 for k in ('palm_error','wrist_error','elbow_error')),'invalid physical contact')
@@ -251,7 +266,7 @@ def audit(source, commit, bundle=None, legacy=False):
     require(count_difference(images['hero'],images['invalid'])==0,'invalid route changed original hero')
     require(count_difference(images['hero'],images['desktop'])>0,'physical route did not alter real raster')
     changed={}
-    for a,b in [('desktop','finish')]+([] if legacy else [('mobile','mobile-finish')])+([('finish','detail'),('mobile-finish','mobile-detail')] if detail_enabled else [])+([('detail','trim'),('mobile-detail','mobile-trim')] if trim_enabled else [])+([('trim','armor'),('mobile-trim','mobile-armor')] if armor_enabled else []):
+    for a,b in [('desktop','finish')]+([] if legacy else [('mobile','mobile-finish')])+([('finish','detail'),('mobile-finish','mobile-detail')] if detail_enabled else [])+([('detail','trim'),('mobile-detail','mobile-trim')] if trim_enabled else [])+([('trim','armor'),('mobile-trim','mobile-armor')] if armor_enabled else [])+([('armor','face'),('mobile-armor','mobile-face')] if face_enabled else []):
         rect=None
         if not legacy:
             ra,rb=projected[a],projected[b]; rect=(min(ra[0],rb[0]),min(ra[1],rb[1]),max(ra[2],rb[2]),max(ra[3],rb[3]))

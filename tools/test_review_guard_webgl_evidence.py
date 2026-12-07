@@ -117,6 +117,34 @@ class EvidenceTest(unittest.TestCase):
         self.row('mobile-armor')['info']['pack_finish']['clasp_triangles']=12
         self.save()
         self.assertRaisesRegex(ValueError,'wrong actual pack finish',self.run_audit)
+        self.row('mobile-armor')['info']['pack_finish']['clasp_triangles']=56
+        self.manifest['guard_face_sha256']=self.report['face_sha256']='f'*64
+        self.save()
+        self.assertRaisesRegex(ValueError,'missing or unexpected',self.run_audit)
+        for name,(query,w,h,physical,finish) in audit.FACE_CASES.items():
+            source='mobile-armor' if name.startswith('mobile') else 'armor'
+            row=copy.deepcopy(self.row(source))
+            row.update(name=name,query=query)
+            row['info']['visible_triangles']=5508
+            row['info']['face_finish']={'parts':[{'name':key,'triangles':triangles,'visible':True,'opaque':True} for key,triangles in {'V2_BordeFrontalCasco':44,'V2_VisorOpacoPBR':44,'V2_OrejeraMoldeada_-1':160,'V2_OrejeraMoldeada_1':160}.items()]}
+            with Image.open(self.root/(source+'.png')) as raw: im=raw.convert('RGB')
+            ImageDraw.Draw(im).rectangle((int(w*.32),int(h*.40),int(w*.34),int(h*.44)),fill=(90,215,210))
+            im.save(self.root/(name+'.png'))
+            row['canvas']['colors']=len({(r>>3)*1024+(g>>3)*32+(b>>3) for r,g,b in (im.getpixel((x,y)) for y in range(0,h,5) for x in range(0,w,5))})
+            self.report['rows'].append(row)
+        self.save()
+        self.assertEqual(len(self.run_audit()['views']),14)
+        self.row('mobile-face')['info']['face_finish']['parts'][2]['triangles']=12
+        self.save()
+        self.assertRaisesRegex(ValueError,'wrong actual facial protection',self.run_audit)
+        self.row('mobile-face')['info']['face_finish']['parts'][2]['triangles']=160
+        self.report['face_sha256']='0'*64
+        self.save()
+        self.assertRaisesRegex(ValueError,'source proof mismatch: face',self.run_audit)
+    def test_face_requires_pack_provenance(self):
+        self.manifest['guard_face_sha256']=self.report['face_sha256']='f'*64
+        self.save()
+        self.assertRaisesRegex(ValueError,'face requires pack provenance',self.run_audit)
     def test_wrong_bundle(self):
         self.bundle.write_bytes(b'wrong'); self.assertRaisesRegex(ValueError,'bundle mismatch',self.run_audit)
     def test_wrong_hash(self):

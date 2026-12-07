@@ -12,6 +12,7 @@ const GuardBootFinish = preload("res://scripts/ui/InfantryGuardBootFinish.gd")
 const GuardHelmetTrim = preload("res://scripts/ui/InfantryGuardHelmetTrim.gd")
 const GuardArmorFinish = preload("res://scripts/ui/InfantryGuardArmorFinish.gd")
 const GuardPackFinish = preload("res://scripts/ui/InfantryGuardPackFinish.gd")
+const GuardFaceFinish = preload("res://scripts/ui/InfantryGuardFaceFinish.gd")
 const GuardLod8Review = preload("res://scripts/ui/InfantryGuardLod8Review.gd")
 const MedicFaceReview = preload("res://scripts/ui/MedicStudioSculptReview.gd")
 const LogisticPackReview = preload("res://scripts/ui/LogisticStudioPackReview.gd")
@@ -324,6 +325,7 @@ var _guard_finish_requested: bool = false
 var _guard_detail_requested: bool = false
 var _guard_trim_requested: bool = false
 var _guard_armor_requested: bool = false
+var _guard_face_requested: bool = false
 var _guard_inspection_frame: bool = false
 var _guard_grip_panel: VBoxContainer
 var _logistic_v95_requested: bool = false
@@ -730,7 +732,7 @@ func _guard_entry_evidence()->Dictionary:
         "visible_meshes":visible_meshes,"visible_triangles":triangles,"transparent_surfaces":transparent,
         "contacts":contacts,"curved_shoulders":bool(model_root.get_meta(GuardShoulderReview.FLAG,false)),
         "seated_damage":bool(model_root.get_meta("tarvoka_guard_damage_seated",false)),
-        "framing":_guard_framing_evidence(),"boot_finish":_guard_boot_evidence(),"helmet_trim":_guard_trim_evidence(),"armor_finish":_guard_armor_evidence(),"pack_finish":_guard_pack_evidence()}
+        "framing":_guard_framing_evidence(),"boot_finish":_guard_boot_evidence(),"helmet_trim":_guard_trim_evidence(),"armor_finish":_guard_armor_evidence(),"pack_finish":_guard_pack_evidence(),"face_finish":_guard_face_evidence()}
 
 func _guard_boot_evidence()->Dictionary:
     if not is_instance_valid(model_root) or not bool(model_root.get_meta(GuardBootFinish.FLAG,false)):
@@ -786,6 +788,19 @@ func _guard_pack_evidence()->Dictionary:
         "panel_visible":panel.is_visible_in_tree(),"clasp_visible":clasp.is_visible_in_tree(),
         "legacy_hidden":not legacy.visible,"same_material":panel.material_override==legacy.material_override,
         "opaque":GuardPackFinish._opaque(panel) and GuardPackFinish._opaque(clasp)}
+
+func _guard_face_evidence()->Dictionary:
+    if not is_instance_valid(model_root) or not bool(model_root.get_meta(GuardFaceFinish.FLAG,false)):
+        return {}
+    var parts: Array[Dictionary]=[]
+    for label in [GuardFaceFinish.BROW,GuardFaceFinish.VISOR,GuardFaceFinish.EAR%-1,GuardFaceFinish.EAR%1]:
+        var part: MeshInstance3D=model_root.find_child(label,true,false) as MeshInstance3D
+        if part==null or not part.mesh is ArrayMesh or not part.material_override is StandardMaterial3D:
+            return {}
+        var material: StandardMaterial3D=part.material_override as StandardMaterial3D
+        parts.append({"name":label,"triangles":int(part.mesh.get_faces().size()/3),"visible":part.is_visible_in_tree(),
+            "opaque":material.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and material.albedo_color.a>=0.999})
+    return {"parts":parts}
 
 func _guard_web_entry_report()->void:
     if not OS.has_feature("web"):
@@ -1424,6 +1439,8 @@ func _studio_apply_guard_entry(value: String)->bool:
             return _guard_grip_compare(true,true,true,true)
         "armadura":
             return _guard_grip_compare(true,true,true,true,true)
+        "proteccion":
+            return _guard_grip_compare(true,true,true,true,true,true)
         _:
             return false
 
@@ -1648,6 +1665,7 @@ func _install_unified_studio_navigation() -> void:
     _button(_guard_grip_panel,"Casco y botas · revisión",func(): _guard_grip_compare(true,true,true))
     _button(_guard_grip_panel,"Insignia curva · revisión",func(): _guard_grip_compare(true,true,true,true))
     _button(_guard_grip_panel,"Blindaje y mochila · revisión",func(): _guard_grip_compare(true,true,true,true,true))
+    _button(_guard_grip_panel,"Protección facial · revisión",func(): _guard_grip_compare(true,true,true,true,true,true))
     _guard_grip_panel.hide()
     _engineer_history_panel=VBoxContainer.new()
     _engineer_history_panel.name="IngenieroHistorialInspeccion"
@@ -2790,6 +2808,8 @@ func _infantry_review_edition() -> String:
     if not infantry_review_v2:
         return "V1"
     if _role=="line" and is_instance_valid(model_root) and bool(model_root.get_meta(GuardGripReview.FLAG,false)):
+        if model_root.has_meta(GuardFaceFinish.FLAG):
+            return "V2 LOD8 · protección facial (revisión)"
         if model_root.has_meta(GuardArmorFinish.FLAG):
             return "V2 LOD8 · blindaje y mochila (revisión)"
         if model_root.has_meta(GuardHelmetTrim.FLAG):
@@ -3136,6 +3156,9 @@ func _build_infantry_review(role: String,faction: int,lod: int)->Node3D:
         if _guard_armor_requested and (not GuardArmorFinish.apply(art) or not GuardPackFinish.apply(art)):
             art.free()
             return null
+        if _guard_face_requested and not GuardFaceFinish.apply(art):
+            art.free()
+            return null
     if role=="infantry_logistic" and lod==13 and _logistic_v95_requested:
         if art==null or not LogisticCanteenReview.apply_candidate(art):
             if art!=null:
@@ -3143,7 +3166,7 @@ func _build_infantry_review(role: String,faction: int,lod: int)->Node3D:
             return null
     return art
 
-func _guard_grip_compare(enabled: bool,finish: bool=false,detail: bool=false,trim: bool=false,armor: bool=false)->bool:
+func _guard_grip_compare(enabled: bool,finish: bool=false,detail: bool=false,trim: bool=false,armor: bool=false,face: bool=false)->bool:
     if _role!="line" or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
         return false
     var previous: bool=_guard_grip_requested
@@ -3151,6 +3174,7 @@ func _guard_grip_compare(enabled: bool,finish: bool=false,detail: bool=false,tri
     var previous_detail: bool=_guard_detail_requested
     var previous_trim: bool=_guard_trim_requested
     var previous_armor: bool=_guard_armor_requested
+    var previous_face: bool=_guard_face_requested
     var previous_frame: bool=_guard_inspection_frame
     var previous_focus: bool=_infantry_helmet_focus
     var previous_zoom: float=_zoom
@@ -3160,6 +3184,7 @@ func _guard_grip_compare(enabled: bool,finish: bool=false,detail: bool=false,tri
     _guard_detail_requested=enabled and finish and detail
     _guard_trim_requested=enabled and finish and detail and trim
     _guard_armor_requested=enabled and finish and detail and trim and armor
+    _guard_face_requested=_guard_armor_requested and face
     _guard_inspection_frame=true
     if not was_tactical or (not previous_frame and is_equal_approx(previous_zoom,0.38)):
         # Entering inspection from the explicit tactical preset resets that
@@ -3172,6 +3197,7 @@ func _guard_grip_compare(enabled: bool,finish: bool=false,detail: bool=false,tri
         _guard_detail_requested=previous_detail
         _guard_trim_requested=previous_trim
         _guard_armor_requested=previous_armor
+        _guard_face_requested=previous_face
         _guard_inspection_frame=previous_frame
         _infantry_helmet_focus=previous_focus
         _zoom=previous_zoom
@@ -6674,6 +6700,7 @@ func _display_role(role: String) -> void:
         _guard_detail_requested=false
         _guard_trim_requested=false
         _guard_armor_requested=false
+        _guard_face_requested=false
     if role!="infantry_logistic":
         _logistic_v95_requested=false
     if _role=="infantry_logistic":
