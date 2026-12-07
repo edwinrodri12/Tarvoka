@@ -2,12 +2,10 @@ extends RefCounted
 class_name TarvokaSiteInteractionData
 
 const SiteOverlays = preload("res://scripts/ui/SiteOverlayData.gd")
-const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Hints = preload("res://scripts/core/TacticalHints.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
-const ReviewVisibility = preload("res://scripts/ui/BattleReviewVisibility.gd")
 
 # This is an intelligence-limited, read-only view of a selected site.
 # It only lists friendly capturers; never schedules movement or spends money.
@@ -35,10 +33,9 @@ static func describe(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dict
             owner_label = "aliado" if viewer == 1 else "enemigo"
         -1:
             owner_label = "neutral"
-    var winner: Variant = state.get("winner",-1)
     var turn_side: Variant = state.get("faction",-1)
-    var active: bool = winner is int and winner == -1 and turn_side is int and turn_side in [0,1]
-    var phase: String = "active" if active else ("review" if ReviewVisibility.finished(state) else "unavailable")
+    var phase: String = SiteOverlays.action_phase(state)
+    var active: bool = phase == "active"
     var detail: String = "Propietario %s." % owner_label
     if site_kind == "city":
         detail += (" +%d créditos para su propietario al iniciar turno." if active else " Ingreso base: +%d créditos por turno (solo consulta).") % int(marker.get("income",0))
@@ -54,12 +51,10 @@ static func describe(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dict
         detail += " Acciones no disponibles."
     var cap_units: Array = []
     for unit in (state.get("units",[]) if active else []):
-        if not unit is Dictionary or int(unit.get("faction",-1)) != viewer:
+        if not SiteOverlays.is_friendly_capturer(unit,viewer):
             continue
-        if not Economy.can_capture(unit):
-            continue
-        var position = unit.get("pos",null)
-        if not position is Vector2i:
+        var position: Vector2i = unit["pos"]
+        if not Rules.inside(position,state["terrain"]):
             continue
         cap_units.append({
             "id":str(unit.get("id","")),
