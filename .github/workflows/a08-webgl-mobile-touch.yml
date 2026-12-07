@@ -1,7 +1,7 @@
 name: TARVOKA A08 mobile landscape native touch QA
 on:
   push:
-    branches: ['qa/a08-structural-touch-replay-20261207']
+    branches: ['qa/a08-structural-touch-public-20261207']
     paths:
       - 'tools/check_a08_webgl_mobile_touch.cjs'
       - '.github/workflows/a08-webgl-mobile-touch.yml'
@@ -41,7 +41,7 @@ permissions:
 jobs:
   mobile_touch:
     runs-on: ubuntu-22.04
-    timeout-minutes: 16
+    timeout-minutes: 26
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -55,16 +55,27 @@ jobs:
           node --check tools/check_a08_webgl_mobile_touch.cjs
           node tools/check_a08_webgl_mobile_touch.cjs --self-test
       - name: Test real mobile touch controls on the exact archived native WebGL build
-        if: github.event_name == 'push' && github.ref_name == 'qa/a08-structural-touch-replay-20261207'
+        if: github.event_name == 'push' && github.ref_name == 'qa/a08-structural-touch-public-20261207'
         env:
           A08_EXTENDED_TOUCH: 'true'
-          A08_POINTER_PUBLIC: 'false'
+          A08_POINTER_PUBLIC: 'true'
           A08_POINTER_REVIEW: structural
-          PAGES_RUN: '47717995373'
-          A08_POINTER_SOURCE: '4dc6910bbd97c9641f4c4396b5122332f6a0d017'
+          PAGES_RUN: '47721521370'
+          A08_POINTER_SOURCE: 'faaf79625b498c210e48abbc60086220806dd8b8'
         run: |
           set -euo pipefail
           [[ "$PAGES_RUN" =~ ^[0-9]+$ && "$A08_POINTER_SOURCE" =~ ^[0-9a-f]{40}$ ]]
+          # Wait only for this already-running exact deployment. No guessing
+          # a successful release from the presence of a public web page.
+          for attempt in $(seq 1 30); do
+            status=$(gh run view "$PAGES_RUN" --json status,conclusion,headSha)
+            test "$(jq -r .headSha <<< "$status")" = "$A08_POINTER_SOURCE"
+            if [[ "$(jq -r .status <<< "$status")" == completed ]]; then
+              test "$(jq -r .conclusion <<< "$status")" = success
+              break
+            fi
+            sleep 10
+          done
           meta=$(gh run view "$PAGES_RUN" --json headSha,conclusion,workflowName)
           test "$(jq -r .headSha <<< "$meta")" = "$A08_POINTER_SOURCE"
           test "$(jq -r .conclusion <<< "$meta")" = success
@@ -87,10 +98,10 @@ jobs:
           mkdir -p /tmp/a08-pointer-archive /tmp/a08-pointer-web build/qa/a08-webgl-touch
           meta=$(gh api "repos/$GH_REPO/actions/runs/$PAGES_RUN/artifacts?per_page=100" --jq '[.artifacts[] | select(.name=="github-pages" and .expired==false)]')
           test "$(jq length <<< "$meta")" = 1
-          test "$(jq -r '.[0].id' <<< "$meta")" = 16018005293
-          test "$(jq -r '.[0].digest' <<< "$meta")" = sha256:a8e8cf2919976980f9863f48665a9c8ba3dfb36d1a9334376aada918dff9f000
-          gh api "repos/$GH_REPO/actions/artifacts/16018005293/zip" >/tmp/a08-pages.zip
-          echo 'a8e8cf2919976980f9863f48665a9c8ba3dfb36d1a9334376aada918dff9f000  /tmp/a08-pages.zip' | sha256sum -c -
+          test "$(jq -r '.[0].id' <<< "$meta")" = 16018583329
+          test "$(jq -r '.[0].digest' <<< "$meta")" = sha256:2a51613e69224131786028b1e14f5d29a54718d9c3c60e4917fa3b8a26bd9db6
+          gh api "repos/$GH_REPO/actions/artifacts/16018583329/zip" >/tmp/a08-pages.zip
+          echo '2a51613e69224131786028b1e14f5d29a54718d9c3c60e4917fa3b8a26bd9db6  /tmp/a08-pages.zip' | sha256sum -c -
           unzip -tq /tmp/a08-pages.zip
           unzip -q /tmp/a08-pages.zip -d /tmp/a08-pointer-archive
           python3 - <<'PY'
@@ -146,18 +157,18 @@ jobs:
 
   audit_replay:
     needs: mobile_touch
-    if: github.event_name == 'push' && github.ref_name == 'qa/a08-structural-touch-replay-20261207'
+    if: github.event_name == 'push' && github.ref_name == 'qa/a08-structural-touch-public-20261207'
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       TOUCH_RUN: ${{ github.run_id }}
-      PAGES_RUN: '47717995373'
-      SOURCE: '4dc6910bbd97c9641f4c4396b5122332f6a0d017'
+      PAGES_RUN: '47721521370'
+      SOURCE: 'faaf79625b498c210e48abbc60086220806dd8b8'
       EXTENDED: 'true'
-      PUBLIC: 'false'
-      REQUIRE_LOADED: 'false'
+      PUBLIC: 'true'
+      REQUIRE_LOADED: 'true'
       REVIEW: structural
     steps:
       - uses: actions/checkout@v4
