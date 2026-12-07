@@ -923,14 +923,7 @@ func refresh() -> void:
             production_funds_label = Label.new()
             var used_this_turn: bool = (
                 int(site.get("produced_turn",-1)) == int(economy.get("turn",-2)))
-            var status_text: String = (
-                "YA PRODUJO ESTE TURNO" if used_this_turn else
-                ("TURNO RIVAL" if int(state.get("faction",-1)) != viewer
-                else "LISTA PARA PRODUCIR"))
-            production_funds_label.text = "%d CRÉDITOS · %s" % [funds,status_text]
             production_funds_label.add_theme_font_size_override("font_size",14)
-            production_funds_label.add_theme_color_override("font_color",
-                Chrome.MUTED if used_this_turn else Chrome.GOLD)
             production_funds_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
             shop_summary.add_child(production_funds_label)
             var modern: bool = bool(economy.get("modern",false))
@@ -971,6 +964,21 @@ func refresh() -> void:
                 if bool(candidate_data.get("available",false)):
                     availability += 1
             production_available_count = availability
+            var status_text:String="SIN MODELOS DISPONIBLES"
+            if int(state.get("winner",-1))!=-1:
+                status_text="BATALLA FINALIZADA"
+            elif board.campaign_locked:
+                status_text="PASO DE CAMPAÑA PENDIENTE"
+            elif board._ai_running or int(state.get("faction",-1))!=viewer:
+                status_text="TURNO RIVAL"
+            elif not board.pending_order.is_empty():
+                status_text="ORDEN PENDIENTE"
+            elif used_this_turn:
+                status_text="YA PRODUJO ESTE TURNO"
+            elif availability>0:
+                status_text="LISTA PARA PRODUCIR"
+            production_funds_label.text="%d CRÉDITOS · %s" % [funds,status_text]
+            production_funds_label.add_theme_color_override("font_color",Chrome.GOLD if availability>0 else Chrome.MUTED)
             production_filter_picker = OptionButton.new()
             production_filter_picker.name = "FiltrarCatalogoDeProduccion"
             production_filter_picker.custom_minimum_size.y = 48

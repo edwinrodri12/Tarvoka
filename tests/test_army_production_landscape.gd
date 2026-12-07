@@ -156,6 +156,44 @@ func _run() -> void:
     for role in menu.production_purchase_buttons:
         assert(menu.production_purchase_buttons[role].disabled)
     assert(main.board.state == poor)
+    assert(menu.production_available_count==0 and menu.production_funds_label.text.contains("SIN MODELOS DISPONIBLES"))
+    # The installation headline must reflect the same authoritative count
+    # as the catalog. Exercise truly available and temporarily locked cases.
+    var board:Control=main.board
+    board.state=before_production.duplicate(true)
+    board.selected_factory_pos=old_pos
+    menu.open_for(board,"Produccion")
+    assert(menu.production_available_count>0 and menu.production_funds_label.text.contains("LISTA PARA PRODUCIR"))
+    var legal_state:Dictionary=board.state.duplicate(true)
+    var checked:=0
+    for mode in ["campaign","ai","pending","terminal","used"]:
+        board.state=legal_state.duplicate(true)
+        board.selected_factory_pos=old_pos
+        board.campaign_locked=mode=="campaign"
+        board._ai_running=mode=="ai"
+        board.pending_order={"kind":"unknown"} if mode=="pending" else {}
+        if mode=="terminal":
+            board.state["winner"]=0
+        elif mode=="used":
+            for site in board.state["economy"]["sites"]:
+                if site["pos"]==old_pos:
+                    site["produced_turn"]=board.state["economy"]["turn"]
+        var expected_status:String={"campaign":"PASO DE CAMPAÑA PENDIENTE","ai":"TURNO RIVAL","pending":"ORDEN PENDIENTE","terminal":"BATALLA FINALIZADA","used":"YA PRODUJO ESTE TURNO"}[mode]
+        var snapshot:Dictionary=board.state.duplicate(true)
+        menu.refresh()
+        assert(menu.production_available_count==0 and menu.production_funds_label.text.contains(expected_status))
+        assert(not menu.production_funds_label.text.contains("LISTA PARA PRODUCIR"))
+        for role in menu.production_purchase_buttons:
+            assert(menu.production_purchase_buttons[role].disabled)
+        assert(board.state==snapshot)
+        checked+=1
+    board.campaign_locked=false
+    board._ai_running=false
+    board.pending_order={}
+    board.state=legal_state
+    menu.refresh()
+    assert(checked==5 and menu.production_available_count>0 and menu.production_funds_label.text.contains("LISTA PARA PRODUCIR"))
+    print("PASS production availability headline: six blocked states and legal recovery match the catalog")
 
     # Screen selection is read-only, and the original match was never saved
     # or changed by the previews.

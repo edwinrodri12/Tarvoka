@@ -158,6 +158,7 @@ jobs:
                 grep -Fxq 'PASS landscape dashboards: battle commands, live settings toggles, horizontal truth-only results and unchanged battle' "/tmp/${test}.log"
                 ;;
               test_army_production_landscape)
+                grep -Fxq 'PASS production availability headline: six blocked states and legal recovery match the catalog' "/tmp/${test}.log"
                 grep -Fxq 'PASS army and production: 2-column 35+ roster, real unit stats, legal purchase gating, actual costs and no combat mutations' "/tmp/${test}.log"
                 ;;
               test_building_info_menu)
