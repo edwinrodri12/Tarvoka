@@ -1,0 +1,19 @@
+name: TARVOKA A08 exact export provenance fixtures
+on:
+  pull_request:
+    paths: ['.github/workflows/tarvoka-3d-pages.yml','tools/check_a08_shared_webgl.cjs','tools/test_a08_export_finish_identity.py','.github/workflows/a08-four-mode-provenance.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check embedded manifest and exact browser contracts
+        run: |
+          set -euo pipefail
+          node --check tools/check_a08_shared_webgl.cjs
+          python3 tools/test_a08_export_finish_identity.py

@@ -458,6 +458,10 @@ func _ready() -> void:
     if launch_role=="fighter":
         _fighter_queue_web_report()
     if launch_role=="bomber":
+        if OS.has_feature("web") and _a08_exhaust_requested:
+            var a08_view:Variant=JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('vista') || ''",true)
+            if str(a08_view).strip_edges().to_lower()=="motores":
+                _a08_look("engines")
         _a08_web_entry_report.call_deferred()
 
 # A07 publication evidence comes from the loaded native model, never the
@@ -8432,6 +8436,8 @@ func _a08_play(kind: String) -> void:
     if _role!="bomber" or not A08PreviewArt.has_model(model_root) or kind not in ["move","attack","impact","destroy"]:
         return
     _a08_stop()
+    if _a08_focus=="engines":
+        _a08_look("rear")
     var art: Node3D=model_root
     var stage: int=A08PreviewArt.stage(art)
     if stage==4 and kind!="destroy":
@@ -8465,14 +8471,41 @@ func _a08_release_camera() -> void:
     _a08_focus="general"
 
 func _a08_look(focus: String) -> void:
-    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or focus not in ["general","front","rear","left","right","top","bottom"]:
+    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or focus not in ["general","front","rear","left","right","top","bottom","engines"]:
         return
+    if focus=="engines":
+        if not _a08_exhaust_requested or not model_root.has_meta(A08ExhaustReview.FLAG) or A08PreviewArt.stage(model_root)!=0:
+            return
+        _a08_stop()
     _a08_stop_spin()
     _a08_focus=focus
     _yaw=-32.0 if focus=="general" else 0.0
     _zoom=1.0
     model_root.rotation_degrees.y=_yaw
     _a08_camera_update()
+    _a08_web_entry_report.call_deferred()
+
+# Focus only on the two existing nacelle assemblies; all geometry remains
+# visible, and the full-model camera is restored before actions/tactical LOD.
+func _a08_engine_bounds() -> Rect2:
+    var inverse:Transform3D=camera.global_transform.affine_inverse()
+    var low:=Vector2(INF,INF)
+    var high:=Vector2(-INF,-INF)
+    for side in [-1,1]:
+        var engine:=model_root.get_node_or_null("Airframe/Nacelle_%d"%side) as Node3D
+        if engine==null:return Rect2()
+        for name in ["RecessedExhaust","V1101_ExhaustLiner","ReviewExhaustHub","ReviewExhaustSegments"]:
+            var part:=engine.get_node_or_null(name) as MeshInstance3D
+            if part==null or part.mesh==null or not part.is_visible_in_tree():return Rect2()
+            var xf:Transform3D=inverse*part.global_transform
+            var bounds:AABB=part.get_aabb()
+            for corner in range(8):
+                var point:Vector3=xf*bounds.get_endpoint(corner)
+                low.x=minf(low.x,point.x)
+                low.y=minf(low.y,point.y)
+                high.x=maxf(high.x,point.x)
+                high.y=maxf(high.y,point.y)
+    return Rect2(low,high-low)
 
 func _a08_camera_update(conservative: bool=false) -> void:
     if _role!="bomber" or not A08PreviewArt.has_model(model_root) or not is_instance_valid(camera) or not is_instance_valid(preview):
@@ -8480,12 +8513,18 @@ func _a08_camera_update(conservative: bool=false) -> void:
     if not _a08_camera_owned:
         _a08_saved_camera=camera.global_transform
         _a08_camera_owned=true
+    if _a08_focus=="engines" and (conservative or not _a08_exhaust_requested or not model_root.has_meta(A08ExhaustReview.FLAG) or A08PreviewArt.stage(model_root)!=0):
+        _a08_focus="rear"
+        _yaw=0.0
+        _zoom=1.0
+        model_root.rotation_degrees.y=0.0
     var target: Vector3=model_root.global_position
     var offset:=Vector3(5.3,4.2,-6.3)
     var up:=Vector3.UP
     match _a08_focus:
         "front": offset=Vector3(0,0,-7)
         "rear": offset=Vector3(0,0,7)
+        "engines": offset=model_root.global_transform.basis.z.normalized()*7.0
         "left": offset=Vector3(-7,0,0)
         "right": offset=Vector3(7,0,0)
         "top":
@@ -8498,7 +8537,11 @@ func _a08_camera_update(conservative: bool=false) -> void:
     camera.look_at(target,up)
     # Reuse the pure projection helper: it reads any active visible mesh,
     # not A07 metadata, and never changes the fighter's camera state.
-    var bounds: Rect2=_fighter_projected_bounds()
+    var bounds: Rect2=_a08_engine_bounds() if _a08_focus=="engines" else _fighter_projected_bounds()
+    if _a08_focus=="engines" and not bounds.has_area():
+        _a08_focus="rear"
+        _a08_camera_update()
+        return
     var aspect: float=maxf(0.15,float(preview.size.x)/maxf(1.0,float(preview.size.y)))
     var height: float=5.7
     if conservative or (_a08_spin!=null and _a08_spin.is_running()):
@@ -8514,7 +8557,7 @@ func _a08_camera_update(conservative: bool=false) -> void:
         var center: Vector2=bounds.get_center()
         camera.global_position+=camera.global_transform.basis.x*center.x+camera.global_transform.basis.y*center.y
         height=maxf(bounds.size.y/0.78,bounds.size.x/(0.82*aspect))
-    camera.size=maxf(0.8,height*(aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else 1.0)/maxf(0.65,_zoom))
+    camera.size=maxf(0.8,height*(aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else 1.0)/maxf(0.65,1.0 if _a08_focus=="engines" else _zoom))
     if _a08_focus=="bottom":
         if not is_instance_valid(_a08_fill):
             _a08_fill=DirectionalLight3D.new()
@@ -8564,7 +8607,7 @@ func _a08_entry_evidence() -> Dictionary:
         var mat:=part.material_override as StandardMaterial3D
         if mat==null or mat.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED:
             transparent+=1
-    var bounds: Rect2=_fighter_projected_bounds()
+    var bounds: Rect2=_a08_engine_bounds() if _a08_focus=="engines" else _fighter_projected_bounds()
     var aspect: float=float(preview.size.x)/maxf(1.0,float(preview.size.y))
     var h: float=camera.size/maxf(0.15,aspect) if camera.keep_aspect==Camera3D.KEEP_WIDTH else camera.size
     var actions: Array[String]=[]
@@ -8572,6 +8615,10 @@ func _a08_entry_evidence() -> Dictionary:
         if spec.has("action"):
             actions.append(str(spec["action"]))
     var result:Dictionary={"role":_role,"revision":str(model_root.get_meta("a08_revision","")),"same_selector":role_picker.selected==P06Models.ROLES.find("bomber"),"lod":int(model_root.get_meta("a08_lod",0)),"stage":A08PreviewArt.stage(model_root),"factions":faction_picker.item_count,"damage_states":damage_picker.item_count,"visible_meshes":meshes,"triangles":triangles,"transparent":transparent,"actions":actions,"width_ratio":bounds.size.x/maxf(0.001,h*aspect),"height_ratio":bounds.size.y/maxf(0.001,h)}
+    if _a08_focus=="engines":
+        result["focus"]="engines"
+        result["center_x_ratio"]=bounds.get_center().x/maxf(0.001,h*aspect)
+        result["center_y_ratio"]=bounds.get_center().y/maxf(0.001,h)
     if _a08_review_requested:
         result["review"]="exhaust" if _a08_exhaust_requested else ("cockpit" if _a08_cockpit_requested else "structural")
         result["review_active"]=model_root.has_meta(A08ExhaustReview.FLAG if _a08_exhaust_requested else (A08ReviewFinish.COCKPIT_FLAG if _a08_cockpit_requested else A08ReviewFinish.STRUCTURE_FLAG))

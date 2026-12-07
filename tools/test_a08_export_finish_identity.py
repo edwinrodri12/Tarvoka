@@ -54,7 +54,7 @@ class FinishIdentityTests(unittest.TestCase):
         m=dict(a08='V1.10.3 EN REVISION',a08_source_sha256='b'*64)
         if served is not None: m['a08_finish_source_sha256']=served
         if served_exhaust is not None: m['a08_exhaust_source_sha256']=served_exhaust
-        exec(PUBLIC,dict(a08_exhaust=expected_exhaust,a08=m['a08'],a08_source=m['a08_source_sha256'],a08_finish=expected,manifest=m,page='href="?unidad=a08" '+m['a08']))
+        exec(PUBLIC,dict(a08_engine_macro='',a08_exhaust_review='',a08_exhaust=expected_exhaust,a08=m['a08'],a08_source=m['a08_source_sha256'],a08_finish=expected,manifest=m,page='href="?unidad=a08" '+m['a08']))
     def test_public_legacy_and_modern(self):
         self.public('',None); self.public(DIGEST,DIGEST)
     def test_public_wrong_or_missing(self):
@@ -123,7 +123,51 @@ class FinishIdentityTests(unittest.TestCase):
             self.assertNotEqual(run(bad,bad).returncode,0)
         bad=dict(base);del bad['a08_exhaust_review']
         self.assertNotEqual(run(base,bad).returncode,0)
+    def test_required_fourth_browser_capability(self):
+        base=dict(a08='V1.10.3 EN REVISION',a08_source_sha256='b'*64,source_commit='a'*40,bundle_sha256='d'*64,a08_finish_source_sha256=DIGEST,a08_exhaust_source_sha256='f'*64,a08_optional_review='structural-v1',a08_cockpit_review='conformal-v1',a08_exhaust_review='conformal-v1')
+        env=dict(os.environ,EXPECTED_A08_FINISH=DIGEST,EXPECTED_A08_EXHAUST='f'*64,EXPECTED_A08_EXHAUST_REVIEW='conformal-v1')
+        def run(m):
+            return subprocess.run(['node','-e','const manifest='+json.dumps(m)+';const served='+json.dumps(m)+';\n'+JS_LOCAL+'\n'+JS_SERVED],env=env,capture_output=True,text=True)
+        self.assertEqual(run(base).returncode,0)
+        bad=dict(base);del bad['a08_exhaust_review']
+        self.assertNotEqual(run(bad).returncode,0)
+        env['EXPECTED_A08_EXHAUST_REVIEW']=''
+        self.assertNotEqual(run(base).returncode,0)
+        self.assertEqual(run(bad).returncode,0)
+
+    def test_macro_source_contract(self):
+        adapter=Path('scripts/ui/BastionStudioAdapter.gd')
+        finish=b'const STRUCTURE_FLAG:String="a08_structural_panel_review"\nconst COCKPIT_FLAG:String="a08_cockpit_intake_review"'
+        exhaust=b'const FLAG:String="a08_exhaust_conformal_review"'
+        prior=b'func _a08_review_key(\nfunc _a08_set_review_mode(\nrevision-cabina\nrevision-motores\n_a08_exhaust_requested'
+        macro=b'\nfunc _a08_engine_bounds()\nvar a08_view:Variant=\n_a08_look("engines")\nresult["focus"]="engines"'
+        adapter.write_bytes(prior)
+        self.assertNotIn('a08_engine_macro',self.manifest(finish=finish,exhaust_dependency=True,exhaust=exhaust))
+        adapter.write_bytes(prior+macro.split(b'\nvar a08_view')[0])
+        with self.assertRaisesRegex(AssertionError,'Incomplete A08 macro camera'):
+            self.manifest(finish=finish,exhaust_dependency=True,exhaust=exhaust)
+        adapter.write_bytes(prior+macro)
+        self.assertEqual(self.manifest(finish=finish,exhaust_dependency=True,exhaust=exhaust)['a08_engine_macro'],'rear-pair-v1')
+
+    def test_macro_browser_contract(self):
+        base=dict(a08='V1.10.3 EN REVISION',a08_source_sha256='b'*64,source_commit='a'*40,bundle_sha256='d'*64,a08_finish_source_sha256=DIGEST,a08_exhaust_source_sha256='f'*64,a08_optional_review='structural-v1',a08_cockpit_review='conformal-v1',a08_exhaust_review='conformal-v1',a08_engine_macro='rear-pair-v1')
+        env=dict(os.environ,EXPECTED_A08_FINISH=DIGEST,EXPECTED_A08_EXHAUST='f'*64,EXPECTED_A08_ENGINE_MACRO='rear-pair-v1')
+        def run(left,right):
+            return subprocess.run(['node','-e','const manifest='+json.dumps(left)+';const served='+json.dumps(right)+';\n'+JS_LOCAL+'\n'+JS_SERVED],env=env,capture_output=True,text=True)
+        result=run(base,base)
+        self.assertEqual(result.returncode,0,result.stderr)
+        bad=dict(base);del bad['a08_engine_macro']
+        self.assertNotEqual(run(bad,bad).returncode,0)
+        self.assertNotEqual(run(base,bad).returncode,0)
+        wrong=dict(base,a08_engine_macro='other')
+        self.assertNotEqual(run(wrong,wrong).returncode,0)
+        no_exhaust=dict(base);del no_exhaust['a08_exhaust_review']
+        self.assertNotEqual(run(no_exhaust,no_exhaust).returncode,0)
+
     def test_workflow_wiring(self):
+        self.assertEqual(WORKFLOW.count('a08_engine_macro: ${{ steps.studio_identity.outputs.a08_engine_macro }}'),1)
+        self.assertEqual(WORKFLOW.count('EXPECTED_A08_ENGINE_MACRO: ${{ steps.studio_identity.outputs.a08_engine_macro }}'),1)
+        self.assertEqual(WORKFLOW.count('EXPECTED_A08_ENGINE_MACRO: ${{ needs.build.outputs.a08_engine_macro }}'),2)
         self.assertEqual(WORKFLOW.count('a08_finish_source_sha256: ${{ steps.studio_identity.outputs.a08_finish_source_sha256 }}'),1)
         self.assertEqual(WORKFLOW.count('EXPECTED_A08_FINISH: ${{ steps.studio_identity.outputs.a08_finish_source_sha256 }}'),1)
         self.assertEqual(WORKFLOW.count('EXPECTED_A08_FINISH: ${{ needs.build.outputs.a08_finish_source_sha256 }}'),2)
