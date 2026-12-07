@@ -1498,6 +1498,11 @@ func finish_turn() -> void:
     # Human cannot manually skip the computer faction.
     if ai_enabled and int(state.get("faction", -1)) != 0:
         return
+    # This is the shared UI authority, not just a button handler. Never
+    # consume a turn or discard another caller's unconfirmed preview.
+    if not pending_order.is_empty():
+        message="Confirma o cancela la orden antes de terminar turno."
+        return
     var previous: Dictionary = state.duplicate(true)
     var result: Dictionary = Session.end_turn(state)
     if not result.get("valid", false):

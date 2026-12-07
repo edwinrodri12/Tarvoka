@@ -3,6 +3,9 @@ config_version=5
 
 [application]
 config/name="TARVOKA"
+; Approved in-game emblem as interim internal debug launcher identity.
+; Final lossless/adaptive store artwork remains a separate release gate.
+config/icon="res://assets/branding/tarvoka_emblem_fictional_planet_512.webp"
 run/main_scene="res://scenes/Main.tscn"
 
 [display]

@@ -3,12 +3,15 @@ extends SceneTree
 const Board = preload("res://scripts/ui/TouchBoard.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const SaveStore = preload("res://scripts/core/SaveStore.gd")
+const Orders = preload("res://scripts/ui/Battle3DOrders.gd")
+const Hints = preload("res://scripts/core/TacticalHints.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
 
 func _run() -> void:
     assert(ProjectSettings.get_setting("input_devices/pointing/emulate_mouse_from_touch") == true) # Enables Android UI buttons; board filters synthetic mouse
+    _check_direct_pending_turn_boundary()
     var board = Board.new()
     board.size = Vector2(800, 640)
     board.ai_enabled = false
@@ -378,3 +381,65 @@ func _run() -> void:
     board.queue_free()
     print("PASS touch board: touch/mouse dedup setting, selection, movement, consumed action, deselect, turn ownership")
     quit(0)
+
+# Both hotseat owners exercise the real pending ticket and the stale-order
+# path. Direct finish_turn must not silently cancel either kind of preview.
+func _check_direct_pending_turn_boundary()->void:
+    var board:Control=Board.new()
+    board.autosave_enabled=false
+    board.ai_enabled=false
+    board.size=Vector2(800,640)
+    root.add_child(board)
+    board.require_order_confirmation=true
+    var phases:Array=[]
+    var listener:Callable=func(side:int): phases.append(side)
+    board.tactical_phase_completed.connect(listener)
+    var denied:=0
+    for side in [0,1]:
+        assert(int(board.state["faction"])==side and board.pending_order.is_empty())
+        var chosen:String=""
+        var cell:=Vector2i(-1,-1)
+        for unit in board.state["units"]:
+            if int(unit.get("faction",-1))!=side:
+                continue
+            var moves:Dictionary=Hints.for_unit(board.state,str(unit["id"]))["moves"]
+            if not moves.is_empty():
+                chosen=str(unit["id"])
+                cell=moves.keys()[0]
+                break
+        assert(not chosen.is_empty())
+        board.selected_id=chosen
+        var quote:Dictionary=Orders.request_preview(board,Orders.legal_intent(board.state,chosen,cell))
+        assert(Orders.owns_preview(board,quote))
+        var state_ref:Dictionary=board.state
+        var snapshot:Dictionary=state_ref.duplicate(true)
+        var pending_ref:Dictionary=board.pending_order
+        var pending_snapshot:Dictionary=pending_ref.duplicate(true)
+        var phase_count:int=phases.size()
+        var selected:String=board.selected_id
+        var pan:Vector2=board.view_pan
+        board.finish_turn()
+        assert(board.state==snapshot and is_same(board.state,state_ref))
+        assert(is_same(board.pending_order,pending_ref) and board.pending_order==pending_snapshot)
+        assert(Orders.owns_preview(board,quote) and phases.size()==phase_count and board.selected_id==selected and board.view_pan==pan)
+        denied+=1
+        Orders.cancel_preview(board,quote)
+        assert(board.pending_order.is_empty() and not Orders.owns_preview(board,quote))
+        board.pending_order={"kind":"unknown","cell":"malformed"}
+        pending_ref=board.pending_order
+        pending_snapshot=pending_ref.duplicate(true)
+        board.finish_turn()
+        assert(board.state==snapshot and is_same(board.state,state_ref) and phases.size()==phase_count)
+        assert(is_same(board.pending_order,pending_ref) and board.pending_order==pending_snapshot)
+        assert(board.selected_id==selected and board.view_pan==pan)
+        denied+=1
+        board.cancel_prepared_order()
+        var expected:Dictionary=Session.end_turn(snapshot)
+        assert(expected.get("valid",false))
+        board.finish_turn()
+        assert(board.state==expected["state"] and board.pending_order.is_empty())
+        assert(phases.size()==phase_count+1 and int(phases.back())==side)
+    assert(denied==4 and phases==[0,1])
+    board.tactical_phase_completed.disconnect(listener)
+    board.free()
+    print("PASS board pending turn boundary: four direct denials, exact tickets and two legal hotseat transitions")

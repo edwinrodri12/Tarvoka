@@ -30,6 +30,11 @@ jobs:
       GODOT_STATUS: "stable"
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Verify public Android identity parser fixtures
+        run: python3 tools/test_verify_android_debug_identity.py
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -126,11 +131,22 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build
-          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --quit
-          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --export-debug Android build/TARVOKA-debug.apk
+          git rev-parse HEAD
+          timeout 300s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/tarvoka-android-import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/tarvoka-android-import.log; then exit 1; fi
+          timeout 300s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --export-debug Android build/TARVOKA-debug.apk 2>&1 | tee /tmp/tarvoka-android-export.log
+          if grep -E 'ERROR:|Assertion failed|Parse Error:|Failed to convert resized icon' /tmp/tarvoka-android-export.log; then exit 1; fi
           test -s build/TARVOKA-debug.apk
           file build/TARVOKA-debug.apk
           sha256sum build/TARVOKA-debug.apk
+
+      - name: Verify actual APK launcher identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 60s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_android_debug_launcher.gd 2>&1 | tee /tmp/tarvoka-android-icon.log
+          if grep -E 'ERROR:|Assertion failed|Parse Error:' /tmp/tarvoka-android-icon.log; then exit 1; fi
+          grep -Fxq 'PASS Android debug launcher: 12 packaged PNGs, six densities and exact approved-emblem pixels' /tmp/tarvoka-android-icon.log
 
       - name: Verify APK is signed
         shell: bash
@@ -141,14 +157,34 @@ jobs:
           # Fail closed if export silently changes to a non-ARM64 package.
           unzip -Z1 build/TARVOKA-debug.apk | grep -Eq "^lib/arm64-v8a/[^/]+\\.so$"
           # Record public certificate fingerprint only; never upload keystore/private key.
-          "${ANDROID_HOME}/build-tools/34.0.0/apksigner" verify --print-certs build/TARVOKA-debug.apk | grep -E "Signer #1 certificate SHA-256 digest:"
+          "${ANDROID_HOME}/build-tools/34.0.0/apksigner" verify --print-certs build/TARVOKA-debug.apk | grep -E "Signer #1 certificate SHA-256 digest:" | tee /tmp/tarvoka-cert.txt
           echo "Debug signing identity mode: ${TARVOKA_SIGNING_MODE}"
+
+      - name: Verify manifest identity and create public build receipt
+        shell: bash
+        run: |
+          set -euo pipefail
+          "${ANDROID_HOME}/build-tools/34.0.0/aapt" dump badging build/TARVOKA-debug.apk > /tmp/tarvoka-badging.txt
+          "${ANDROID_HOME}/build-tools/34.0.0/aapt" dump xmltree build/TARVOKA-debug.apk AndroidManifest.xml > /tmp/tarvoka-xmltree.txt
+          python3 tools/verify_android_debug_identity.py \
+            --apk build/TARVOKA-debug.apk --preset export_presets.cfg \
+            --badging /tmp/tarvoka-badging.txt --xmltree /tmp/tarvoka-xmltree.txt \
+            --certificate /tmp/tarvoka-cert.txt --output build/TARVOKA-debug.identity.json
+          test -s build/TARVOKA-debug.identity.json
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: TARVOKA-Android-debug-arm64
           path: build/TARVOKA-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload public APK build identity
+        uses: actions/upload-artifact@v4
+        with:
+          name: TARVOKA-Android-debug-identity
+          path: build/TARVOKA-debug.identity.json
           if-no-files-found: error
           retention-days: 14
 

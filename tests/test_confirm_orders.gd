@@ -73,13 +73,31 @@ func _run() -> void:
     assert(board.state == before_reject)
     assert(board.pending_order.is_empty())
 
-    # Turn transition clears any unconfirmed order (the AI is not involved).
+    # Turn transition is denied until the player explicitly resolves the
+    # prepared order. Retain the exact reference, not just equal contents.
     board.new_game()
     board._tap(Vector2(120, 200))
     board._tap(Vector2(200, 200))
     assert(not board.pending_order.is_empty())
+    var staged_ref:Dictionary=board.pending_order
+    var staged_snapshot:Dictionary=staged_ref.duplicate(true)
+    var turn_ref:Dictionary=board.state
+    var turn_snapshot:Dictionary=turn_ref.duplicate(true)
+    var actor:String=board.selected_id
+    var inspected:Vector2i=board.inspected_cell
     board.finish_turn()
-    assert(board.pending_order.is_empty())
+    assert(is_same(board.state,turn_ref) and board.state==turn_snapshot)
+    assert(is_same(board.pending_order,staged_ref) and board.pending_order==staged_snapshot)
+    assert(board.selected_id==actor and board.inspected_cell==inspected)
+    assert(board.message.contains("Confirma o cancela"))
+    board.cancel_prepared_order()
+    assert(board.pending_order.is_empty() and board.state==turn_snapshot)
+    var expected:Dictionary=Session.end_turn(turn_snapshot)
+    assert(expected.get("valid",false))
+    board.finish_turn()
+    assert(board.pending_order.is_empty() and board.state==expected["state"])
+    assert(board.selected_id.is_empty())
+    print("PASS staged order turn boundary: exact pending identity, explicit cancellation and legal turn")
 
     board.queue_free()
     print("PASS staged orders: movement, same-target confirm, attack, cancel, stale target and turn reset")
