@@ -6,6 +6,7 @@ quality score. Both original archives and reference identities are required.
 import argparse
 import json
 from pathlib import Path
+from review_m01_evidence import _smoke_rgb_samples
 from review_m03_cross_proof import action_rgb, action_delta, digest, commit, need, read_zip, sha
 
 ART='scripts/ui/M03CorvetteV1.gd'
@@ -106,6 +107,17 @@ FACTION_FRAMES=['clean.png',*[f'faction_{i}.png' for i in range(1,8)]]
 
 EFFECT_FRAMES=('damage_1.png','damage_2.png','damage_3.png','move.png','attack.png','bullet.png','explosion.png','sink_half.png','sunk.png')
 
+def native_frame_rgb(name,data):
+    # A fully submerged native model must leave only its opaque background.
+    # The browser decoder correctly rejects uniform *live* framebuffers.
+    if name!='sunk.png':
+        return action_rgb(data)
+    pixels=_smoke_rgb_samples(data,step=1)
+    need(len(pixels)==NATIVE_SIZE[0]*NATIVE_SIZE[1],'sunk raster size')
+    background=pixels[0]
+    need(all(pixel==background for pixel in pixels),'sunk framebuffer contains visible geometry')
+    return bytes(background)*len(pixels)
+
 def native_faction_inputs(path,expected,comparison,frame_names=FACTION_FRAMES):
     """Read the exact native receipt of the same authored comparison art."""
     need(digest(expected) and sha(path.read_bytes())==expected,'native ZIP hash')
@@ -122,7 +134,7 @@ def native_faction_inputs(path,expected,comparison,frame_names=FACTION_FRAMES):
         need(digest(value) and sha(raw)==value and raw[:8]==b'\x89PNG\r\n\x1a\n','native PNG hash '+name)
         need((int.from_bytes(raw[16:20],'big'),int.from_bytes(raw[20:24],'big'))==NATIVE_SIZE,'native PNG dimensions')
     need(archive['clean.png']==archive['repaired.png'],'native repair differs')
-    return proof,{name:action_rgb(archive[name]) for name in frame_names}
+    return proof,{name:native_frame_rgb(name,archive[name]) for name in frame_names}
 
 def faction_region_stats(before_base,after_base,before_variant,after_variant):
     """Strict cosmetic-only policy: preserve faction contrast support.
