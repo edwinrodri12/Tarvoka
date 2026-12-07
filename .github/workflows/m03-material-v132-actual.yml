@@ -1,0 +1,35 @@
+name: TARVOKA M03 V1.32 actual material comparison
+on:
+  push:
+    branches: [qa/m03-material-v132-actual-20261207]
+    paths:
+      - 'tools/review_m03_material_delta.py'
+      - 'tools/test_review_m03_material_delta.py'
+      - '.github/workflows/m03-material-v132-actual.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify actual V1.31 to V1.32 same-camera material change
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s tools -p 'test_review_m03_material_delta.py' -v
+          gh api --method GET "repos/${{ github.repository }}/actions/artifacts/16033358329/zip" >/tmp/m03-before.zip
+          gh api --method GET "repos/${{ github.repository }}/actions/artifacts/16035409571/zip" >/tmp/m03-after.zip
+          python3 -B tools/review_m03_material_delta.py /tmp/m03-before.zip /tmp/m03-after.zip --before-sha d3a5d4a51b98291c06c0256fcfea45fe89a2164b424e734d15d75e886a3f0fc6 --after-sha 9e791a2c91c171c2ecae5563ca17cd45d0855aa61d99b48f2f11190f5fcc39e6 --before-revision 1.31 --after-revision 1.32 | tee /tmp/m03-material-v132.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-material-v132-proof
+          path: /tmp/m03-material-v132.json
+          if-no-files-found: warn
+          retention-days: 14
