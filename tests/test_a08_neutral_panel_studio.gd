@@ -95,8 +95,11 @@ func _run()->void:
     await process_frame
     await process_frame
     check(studio.call("_a08_review_key","revision-paneles")==true and studio.call("_a08_review_key","paneles")==false,"explicit URL only")
+    var shared_camera:=studio.get("camera") as Camera3D
+    var shared_clip:=Vector2(shared_camera.near,shared_camera.far)
     select_role(studio,"bomber")
     await process_frame
+    check(Vector2(shared_camera.near,shared_camera.far)==Vector2(0.5,24.0),"scoped A08 clip planes")
     var baseline:Dictionary=mode_receipt(studio,"standard",13,0)
     var initial_factions:=studio.get("faction_picker") as OptionButton
     initial_factions.select(0)
@@ -115,6 +118,8 @@ func _run()->void:
         var camera:=studio.get("camera") as Camera3D
         var baseline_camera:Transform3D=camera.global_transform
         var baseline_size:float=camera.size
+        var baseline_clip:=Vector2(camera.near,camera.far)
+        check(baseline_clip==Vector2(0.5,24.0),"precise inspection depth interval")
         var controls:Array[String]=[]
         for i in range(3):
             check(studio.call("_a08_set_review_mode","exhaust")==true,"same-mode control rebuild")
@@ -161,12 +166,14 @@ func _run()->void:
         var restored_digest:String=state_digest(studio)
         check(restored_digest==baseline_digest,"restored geometry/material bytes exactly equal")
         check(camera.global_transform.is_equal_approx(baseline_camera) and is_equal_approx(camera.size,baseline_size),"restored camera exact")
-        reports[suffix]={"native":selected,"baseline_digest":baseline_digest,"control_digests":controls,"restored_digest":restored_digest,"depth_samples":diagnose_restore(studio,folder+"/exhaust_"+suffix+".png",folder+"/restored_"+suffix+".png")}
+        check(Vector2(camera.near,camera.far)==baseline_clip,"restored clip planes exact")
+        reports[suffix]={"clip":[camera.near,camera.far],"native":selected,"baseline_digest":baseline_digest,"control_digests":controls,"restored_digest":restored_digest,"depth_samples":diagnose_restore(studio,folder+"/exhaust_"+suffix+".png",folder+"/restored_"+suffix+".png")}
         check(studio.call("_a08_set_review_mode","standard")==true,"standard reset")
         mode_receipt(studio,"standard",13,0)
     check(studio.call("_a08_set_review_mode","neutral")==true,"activate before role exit")
     select_role(studio,"fighter")
     await process_frame
+    check(Vector2(shared_camera.near,shared_camera.far)==shared_clip,"other role inherits original clip planes")
     check(not studio.get("_a08_neutral_requested") and not studio.get("_a08_review_requested") and not studio.get("_a08_cockpit_requested") and not studio.get("_a08_exhaust_requested"),"all mode flags reset")
     select_role(studio,"bomber")
     await process_frame
