@@ -55,6 +55,58 @@ func _assert_variant(studio: Control,variant: int,stage: int)->void:
     var e: Dictionary=_error(art)
     check(e.get("wrist",1.0)<1e-5 and e.get("elbow",1.0)<1e-5,"physical grip")
 
+func _cache_probe(studio: Control)->Dictionary:
+    check(studio.call("_studio_apply_guard_entry","proteccion"),"cache probe starts certified")
+    var actor: Node3D=studio.model_root
+    var first: Dictionary={}
+    var labels: Array[String]=[Jaw.CHEEK%-1,Jaw.CHEEK%1,Jaw.CHIN]
+    for variant in [1,2,0]:
+        check(studio.call("_guard_grip_compare",true,true,true,true,true,true,variant),"warm variant")
+        check(studio.model_root==actor,"cache same live actor")
+        var ids: Array[int]=[]
+        for label in labels:
+            var part: MeshInstance3D=actor.find_child(label,true,false) as MeshInstance3D
+            ids.append(part.mesh.get_instance_id())
+        first[variant]=ids
+    check(studio._guard_face_cache.size()==3 and studio._guard_face_cache_builds==2 and studio._guard_face_cache_hits==1,"only two cold donor builds")
+    var started: int=Time.get_ticks_usec()
+    var swaps: int=0
+    for cycle in range(8):
+        for variant in [1,2,0]:
+            check(studio.call("_guard_grip_compare",true,true,true,true,true,true,variant),"warm cached switch")
+            check(studio.model_root==actor,"preserve live actor")
+            _assert_variant(studio,variant,0)
+            var ids: Array[int]=[]
+            for label in labels:
+                var part: MeshInstance3D=actor.find_child(label,true,false) as MeshInstance3D
+                ids.append(part.mesh.get_instance_id())
+            check(ids==first[variant],"same exact cached meshes")
+            swaps+=1
+    var elapsed: int=Time.get_ticks_usec()-started
+    check(studio._guard_face_cache.size()==3 and studio._guard_face_cache_builds==2 and studio._guard_face_cache_hits==25,"bounded cache no new full donor")
+    var stale: MeshInstance3D=actor.find_child(Jaw.CHEEK%1,true,false) as MeshInstance3D
+    var old: Mesh=stale.mesh
+    stale.mesh=BoxMesh.new()
+    var malformed: Dictionary=_state(actor)
+    check(not studio.call("_guard_grip_compare",true,true,true,true,true,true,1) and _state(actor)==malformed and studio._guard_lower_face_review==0,"reject stale cache atomically")
+    stale.mesh=old
+    old=null
+    # Weak refs to the inactive ArrayMeshes; no live scene or caller
+    # intentionally retains them once the owner leaves the tree.
+    var refs: Array[WeakRef]=[]
+    for variant in [1,2]:
+        for row in studio._guard_face_cache[variant]:
+            refs.append(weakref(row["mesh"]))
+    studio.call("_display_role","infantry_engineer")
+    await process_frame
+    await process_frame
+    var retained: int=0
+    for item in refs:
+        if item.get_ref()!=null:
+            retained+=1
+    check(studio._guard_face_cache.is_empty() and studio._guard_face_cache_owner_id==0 and retained==0,"owner exit releases inactive mesh bank")
+    return {"swaps":swaps,"cold_builds":2,"hits":25,"elapsed_us":elapsed,"retained":retained}
+
 func _run()->void:
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(LOWER_FACE_STUDIO_OUT))==OK,"output")
     root.size=Vector2i(1280,720)
@@ -131,12 +183,13 @@ func _run()->void:
             check(studio.model_root==engineer and not engineer.has_meta(Jaw.FLAG) and not engineer.has_meta(Mask.FLAG),"hidden control cannot mutate specialist")
     studio.call("_display_role","line")
     check(studio.call("_studio_apply_guard_entry","proteccion") and not studio.model_root.has_meta(Jaw.FLAG),"role switch resets experimental selection")
+    var cache: Dictionary=await _cache_probe(studio)
     studio.free()
     var file: FileAccess=FileAccess.open(LOWER_FACE_STUDIO_OUT+"/receipt.json",FileAccess.WRITE)
     if file==null:
         check(false,"receipt")
     else:
-        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"factions":8,"connected_control_checks":8,"failures":failures},"  "))
+        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"factions":8,"connected_control_checks":8,"cache":cache,"failures":failures},"  "))
         file.close()
     if failures>0:
         quit(1)

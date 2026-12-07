@@ -330,6 +330,11 @@ var _guard_trim_requested: bool = false
 var _guard_armor_requested: bool = false
 var _guard_face_requested: bool = false
 var _guard_lower_face_review: int = 0
+# One live actor, at most three variants; no global resource pool.
+var _guard_face_cache_owner_id: int = 0
+var _guard_face_cache: Dictionary = {}
+var _guard_face_cache_builds: int = 0
+var _guard_face_cache_hits: int = 0
 var _guard_control_clock: float = 0.0
 var _guard_control_last: String = ""
 var _guard_inspection_frame: bool = false
@@ -3253,38 +3258,94 @@ func _build_infantry_review(role: String,faction: int,lod: int)->Node3D:
 # surfaces or refit the camera: it is a three-resource transaction.
 # Build a validated donor off-tree, then transfer only the actual jaw
 # geometry/materials. Retain the live rig, current pose, damage and viewport.
+func _guard_face_cache_clear(owner_id: int)->void:
+    if _guard_face_cache_owner_id!=owner_id:
+        return
+    _guard_face_cache.clear()
+    _guard_face_cache_owner_id=0
+    _guard_face_cache_builds=0
+    _guard_face_cache_hits=0
+
+func _guard_face_rows(actor: Node3D)->Array[Dictionary]:
+    var rows: Array[Dictionary]=[]
+    if not is_instance_valid(actor):
+        return rows
+    var head: Node3D=actor.find_child("CabezaRig",true,false) as Node3D
+    if head==null:
+        return rows
+    for label in [GuardJawReview.CHEEK%-1,GuardJawReview.CHEEK%1,GuardJawReview.CHIN]:
+        var part: MeshInstance3D=head.get_node_or_null(NodePath(label)) as MeshInstance3D
+        if not GuardFaceFinish._valid(part,head):
+            return []
+        rows.append({"mesh":part.mesh,"material":part.material_override,"transform":part.transform})
+    return rows
+
 func _guard_swap_lower_face()->bool:
     if not is_instance_valid(model_root) or not model_root.has_meta(GuardFaceFinish.FLAG):
         return false
-    var donor: Node3D=_build_infantry_review("line",_faction,8)
-    if donor==null:
+    var owner_id: int=model_root.get_instance_id()
+    var previous_variant: int=2 if model_root.has_meta(GuardMaskReview.FLAG) else (1 if model_root.has_meta(GuardJawReview.FLAG) else 0)
+    var current: Array[Dictionary]=_guard_face_rows(model_root)
+    if current.size()!=3:
         return false
-    var edits: Array[Dictionary]=[]
-    for label in [GuardJawReview.CHEEK%-1,GuardJawReview.CHEEK%1,GuardJawReview.CHIN]:
-        var live: MeshInstance3D=model_root.find_child(label,true,false) as MeshInstance3D
-        var next: MeshInstance3D=donor.find_child(label,true,false) as MeshInstance3D
-        if live==null or next==null or live.mesh==null or next.mesh==null or next.material_override==null or not GuardFaceFinish._same_bounds(live.mesh.get_aabb(),next.mesh.get_aabb()) or live.transform!=next.transform:
-            donor.free()
+    var same_owner: bool=_guard_face_cache_owner_id==owner_id
+    if same_owner and _guard_face_cache.has(previous_variant) and _guard_face_cache[previous_variant]!=current:
+        # A changed live resource is not silently replaced from stale cache.
+        return false
+    var cached: bool=same_owner and _guard_face_cache.has(_guard_lower_face_review)
+    var target: Array[Dictionary]=[]
+    if cached:
+        target.assign(_guard_face_cache[_guard_lower_face_review])
+    else:
+        var donor: Node3D=_build_infantry_review("line",_faction,8)
+        if donor==null:
             return false
-        edits.append({"part":live,"mesh":next.mesh,"material":next.material_override})
-    for edit in edits:
-        var part: MeshInstance3D=edit["part"] as MeshInstance3D
-        part.mesh=edit["mesh"]
-        # Keep identical material references on an existing live mesh when
-        # their visual values do not need to change. Only cheeks change
-        # material entering/leaving the lower mask.
-        if str(part.name)!=GuardJawReview.CHIN:
-            var chin: MeshInstance3D=model_root.find_child(GuardJawReview.CHIN,true,false) as MeshInstance3D
+        target=_guard_face_rows(donor)
+        donor.free()
+    if target.size()!=3:
+        return false
+    var live_parts: Array[MeshInstance3D]=[]
+    var labels: Array[String]=[GuardJawReview.CHEEK%-1,GuardJawReview.CHEEK%1,GuardJawReview.CHIN]
+    for index in range(3):
+        var live: MeshInstance3D=model_root.find_child(labels[index],true,false) as MeshInstance3D
+        var mesh: Mesh=target[index]["mesh"] as Mesh
+        var old: Mesh=current[index]["mesh"] as Mesh
+        if live==null or mesh==null or old==null or not target[index]["material"] is StandardMaterial3D or target[index]["transform"]!=current[index]["transform"] or not GuardFaceFinish._same_bounds(mesh.get_aabb(),old.get_aabb()):
+            return false
+        var expected: int=44 if index==2 else (80 if _guard_lower_face_review==2 else 120)
+        if _guard_lower_face_review==0:
+            if not mesh is SphereMesh:
+                return false
+        elif not mesh is ArrayMesh or mesh.get_faces().size()!=expected*3:
+            return false
+        live_parts.append(live)
+    # Commit only after all three candidates and their envelopes are valid.
+    if not same_owner:
+        _guard_face_cache_clear(_guard_face_cache_owner_id)
+        _guard_face_cache_owner_id=owner_id
+        model_root.tree_exiting.connect(_guard_face_cache_clear.bind(owner_id),CONNECT_ONE_SHOT)
+    _guard_face_cache[previous_variant]=current
+    for index in range(3):
+        var part: MeshInstance3D=live_parts[index]
+        part.mesh=target[index]["mesh"] as Mesh
+        if index<2:
             if _guard_lower_face_review==2:
-                part.material_override=chin.material_override
-            elif model_root.has_meta(GuardMaskReview.FLAG):
-                part.material_override=edit["material"]
-    for flag in [GuardJawReview.FLAG,GuardMaskReview.FLAG]:
-        if donor.has_meta(flag):
-            model_root.set_meta(flag,true)
-        elif model_root.has_meta(flag):
-            model_root.remove_meta(flag)
-    donor.free()
+                part.material_override=live_parts[2].material_override
+            elif previous_variant==2:
+                part.material_override=target[index]["material"] as Material
+    if _guard_lower_face_review>=1:
+        model_root.set_meta(GuardJawReview.FLAG,true)
+    elif model_root.has_meta(GuardJawReview.FLAG):
+        model_root.remove_meta(GuardJawReview.FLAG)
+    if _guard_lower_face_review==2:
+        model_root.set_meta(GuardMaskReview.FLAG,true)
+    elif model_root.has_meta(GuardMaskReview.FLAG):
+        model_root.remove_meta(GuardMaskReview.FLAG)
+    _guard_face_cache[_guard_lower_face_review]=_guard_face_rows(model_root)
+    if cached:
+        _guard_face_cache_hits+=1
+    else:
+        _guard_face_cache_builds+=1
     _update_details()
     if OS.has_feature("web"):
         _guard_web_entry_report.call_deferred()

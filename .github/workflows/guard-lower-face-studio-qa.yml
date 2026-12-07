@@ -43,6 +43,7 @@ jobs:
           r=json.loads((p/'receipt.json').read_text())
           assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
           assert len(r['rows'])==4 and r['factions']==8 and r['connected_control_checks']==8
+          assert r['cache']['swaps']==24 and r['cache']['cold_builds']==2 and r['cache']['hits']==25 and r['cache']['retained']==0
           for row in r['rows']:
               w,h=row['size']
               v=row['variant']
