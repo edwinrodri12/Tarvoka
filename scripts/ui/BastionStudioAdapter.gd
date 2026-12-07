@@ -237,6 +237,7 @@ var _g16_tween: Tween
 const A08PreviewArt=preload("res://scripts/ui/A08BomberV1.gd")
 const A08ReviewFinish=preload("res://scripts/ui/A08InspectionFinishV110.gd")
 var _a08_review_requested:bool=false
+var _a08_cockpit_requested:bool=false
 var _a08_tween: Tween
 var _a08_lod: int=13
 var _a08_camera_owned: bool=false
@@ -416,6 +417,7 @@ func _ready() -> void:
     if OS.has_feature("web") and launch_role=="bomber":
         var a08_art:Variant=JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('arte') || ''",true)
         _a08_review_requested=_a08_review_key(str(a08_art))
+        _a08_cockpit_requested=str(a08_art).strip_edges().to_lower()=="revision-cabina"
     var launch_index: int=P06Models.ROLES.find(launch_role)
     if launch_index>=0:
         role_picker.select(launch_index)
@@ -6711,6 +6713,7 @@ func _display_role(role: String) -> void:
     _a08_stop_spin()
     if role!="bomber":
         _a08_review_requested=false
+        _a08_cockpit_requested=false
         _a08_release_camera()
     elif _role!="bomber":
         _a08_focus="general"
@@ -7851,7 +7854,12 @@ func _update_details() -> void:
         detail_label.text="A08 V%s EN REVISIÓN · LOD%d · %d mallas · D%d/4"%[A08PreviewArt.REVISION,int(model_root.get_meta("a08_lod")),P06Models.inspect_meshes(model_root),A08PreviewArt.stage(model_root)]
         status_label.text="A08 · %s · modelo y acciones visuales"%str(Factions.FACTIONS[_faction]["name"])
         if _a08_review_requested:
-            status_label.text+=" · CANDIDATO ESTRUCTURAL NO FINAL" if model_root.has_meta(A08ReviewFinish.STRUCTURE_FLAG) else " · revisión suspendida en LOD táctico"
+            if model_root.has_meta(A08ReviewFinish.COCKPIT_FLAG):
+                status_label.text+=" · CANDIDATO CABINA NO FINAL"
+            elif model_root.has_meta(A08ReviewFinish.STRUCTURE_FLAG):
+                status_label.text+=" · CANDIDATO ESTRUCTURAL NO FINAL"
+            else:
+                status_label.text+=" · revisión suspendida en LOD táctico"
         return
     if _role=="fighter" and model_root!=null and detail_label!=null and status_label!=null:
         if fighter_lod_readout!=null:
@@ -8114,14 +8122,20 @@ func _a08_stop() -> void:
 
 # Explicit opt-in only. Standard URLs and all tactical builds stay V1.10.3.
 func _a08_review_key(key:String) -> bool:
-    return key.strip_edges().to_lower()=="revision-estructural"
+    return key.strip_edges().to_lower() in ["revision-estructural","revision-cabina"]
 
 func _a08_set_review(enabled:bool) -> bool:
-    if _role!="bomber" or not A08PreviewArt.has_model(model_root):
+    return _a08_set_review_mode("structural" if enabled else "standard")
+
+func _a08_set_review_mode(mode:String) -> bool:
+    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or mode not in ["standard","structural","cockpit"]:
         return false
-    _a08_review_requested=enabled
+    _a08_review_requested=mode!="standard"
+    _a08_cockpit_requested=mode=="cockpit"
     _a08_rebuild(_a08_lod,A08PreviewArt.stage(model_root))
-    return _a08_review_requested==enabled and model_root.has_meta(A08ReviewFinish.STRUCTURE_FLAG)==(enabled and _a08_lod==13)
+    return (_a08_review_requested==(mode!="standard") and _a08_cockpit_requested==(mode=="cockpit")
+        and model_root.has_meta(A08ReviewFinish.STRUCTURE_FLAG)==(mode!="standard" and _a08_lod==13)
+        and model_root.has_meta(A08ReviewFinish.COCKPIT_FLAG)==(mode=="cockpit" and _a08_lod==13))
 
 func _a08_rebuild(lod: int,stage: int) -> void:
     if _role!="bomber" or lod not in [6,8,13]:
@@ -8129,11 +8143,13 @@ func _a08_rebuild(lod: int,stage: int) -> void:
     _a08_stop()
     var replacement:Node3D
     if _a08_review_requested and lod==13:
-        replacement=A08PreviewArt.build(_faction,lod,true,true,true,true,true,true,true,true,true)
-        if not A08PreviewArt.has_model(replacement) or not replacement.has_meta(A08ReviewFinish.STRUCTURE_FLAG):
+        replacement=A08PreviewArt.build(_faction,lod,true,true,true,true,true,true,true,true,true,_a08_cockpit_requested)
+        if (not A08PreviewArt.has_model(replacement) or not replacement.has_meta(A08ReviewFinish.STRUCTURE_FLAG)
+                or (_a08_cockpit_requested and not replacement.has_meta(A08ReviewFinish.COCKPIT_FLAG))):
             if is_instance_valid(replacement): replacement.free()
             _a08_review_requested=false
-            push_error("A08 structural candidate failed; restoring published default")
+            _a08_cockpit_requested=false
+            push_error("A08 optional candidate failed; restoring published default")
             replacement=P06Models.build("bomber",_faction,true,lod)
     else:
         replacement=P06Models.build("bomber",_faction,true,lod)
@@ -8298,9 +8314,9 @@ func _a08_entry_evidence() -> Dictionary:
             actions.append(str(spec["action"]))
     var result:Dictionary={"role":_role,"revision":str(model_root.get_meta("a08_revision","")),"same_selector":role_picker.selected==P06Models.ROLES.find("bomber"),"lod":int(model_root.get_meta("a08_lod",0)),"stage":A08PreviewArt.stage(model_root),"factions":faction_picker.item_count,"damage_states":damage_picker.item_count,"visible_meshes":meshes,"triangles":triangles,"transparent":transparent,"actions":actions,"width_ratio":bounds.size.x/maxf(0.001,h*aspect),"height_ratio":bounds.size.y/maxf(0.001,h)}
     if _a08_review_requested:
-        result["review"]="structural"
-        result["review_active"]=model_root.has_meta(A08ReviewFinish.STRUCTURE_FLAG)
-        result["review_extra_triangles"]=int(model_root.get_meta("a08_structure_triangles",0))
+        result["review"]="cockpit" if _a08_cockpit_requested else "structural"
+        result["review_active"]=model_root.has_meta(A08ReviewFinish.COCKPIT_FLAG if _a08_cockpit_requested else A08ReviewFinish.STRUCTURE_FLAG)
+        result["review_extra_triangles"]=int(model_root.get_meta("a08_structure_triangles",0))+int(model_root.get_meta("a08_cockpit_triangles",0))
     return result
 
 func _a08_web_entry_report() -> void:
