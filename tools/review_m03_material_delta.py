@@ -101,6 +101,68 @@ def compare(a,b,same_art=False):
         need(any(x['changed_over_3'] for x in angles),'no visible material change')
     return {'mode':'same-art-control' if same_art else 'material-only-comparison','before':{k:a[k] for k in ('revision','checkout','sha256')},'after':{k:b[k] for k in ('revision','checkout','sha256')},'reference_rgb_sha256':reference,'angles':angles,'compact':b['compact']}
 
+NATIVE_SIZE=(900,650)
+FACTION_FRAMES=['clean.png',*[f'faction_{i}.png' for i in range(1,8)]]
+
+def native_faction_inputs(path,expected,comparison):
+    """Read the exact native receipt of the same authored comparison art."""
+    need(digest(expected) and sha(path.read_bytes())==expected,'native ZIP hash')
+    archive=read_zip(path)
+    proof=json.loads(archive['native-proof.json'])
+    need(proof['revision']==comparison['revision'] and commit(proof['checkout']) and proof['checkout']==archive['checkout.txt'].decode().strip(),'native revision or checkout')
+    need(proof['schema']==1 and proof['states']==135 and proof['frames']==24,'native state inventory')
+    sources=receipts(archive['source-sha256.txt'])
+    need(sources==proof['source_sha256'] and sources[ART]==comparison['sources'][ART],'native comparison art identity')
+    hashes=proof['png_sha256']
+    need(len(hashes)==24 and {name for name in archive if name.endswith('.png')}==set(hashes),'native PNG inventory')
+    for name,value in hashes.items():
+        raw=archive[name]
+        need(digest(value) and sha(raw)==value and raw[:8]==b'\x89PNG\r\n\x1a\n','native PNG hash '+name)
+        need((int.from_bytes(raw[16:20],'big'),int.from_bytes(raw[20:24],'big'))==NATIVE_SIZE,'native PNG dimensions')
+    need(archive['clean.png']==archive['repaired.png'],'native repair differs')
+    return proof,{name:action_rgb(archive[name]) for name in FACTION_FRAMES}
+
+def faction_region_stats(before_base,after_base,before_variant,after_variant):
+    """Strict cosmetic-only policy: preserve faction contrast support.
+
+    A cosmetic change is a >3 level RGB delta in the faction-zero model.
+    Faction contrast is a >3 level RGB delta relative to faction zero in
+    the same revision. Require the exact same contrast mask and no overlap
+    with cosmetic-change pixels. Allow at most 0.1% (minimum one pixel) of
+    the contrast area to differ in signed RGB contrast by >3 levels.
+    This is a raster contract for material-only changes, not a universal
+    color-design or accessibility score.
+    """
+    length=len(before_base)
+    need(length>0 and length%3==0 and all(len(x)==length for x in (after_base,before_variant,after_variant)),'faction RGB buffer size')
+    result={'before_contrast':0,'after_contrast':0,'contrast_mask_xor':0,'material_overlap':0,'contrast_delta_over_3':0}
+    for i in range(0,length,3):
+        old=tuple(before_variant[i+k]-before_base[i+k] for k in range(3))
+        new=tuple(after_variant[i+k]-after_base[i+k] for k in range(3))
+        om=max(map(abs,old))>3
+        nm=max(map(abs,new))>3
+        result['before_contrast']+=int(om)
+        result['after_contrast']+=int(nm)
+        result['contrast_mask_xor']+=int(om!=nm)
+        if nm:
+            result['material_overlap']+=int(any(abs(before_base[i+k]-after_base[i+k])>3 for k in range(3)))
+        result['contrast_delta_over_3']+=int(any(abs(old[k]-new[k])>3 for k in range(3)))
+    result['contrast_delta_limit']=max(1,result['before_contrast']//1000)
+    need(result['before_contrast']>0,'missing faction contrast')
+    need(result['contrast_mask_xor']==0,'faction contrast region changed')
+    need(result['material_overlap']==0,'cosmetic material overlaps faction contrast')
+    need(result['contrast_delta_over_3']<=result['contrast_delta_limit'],'faction signed contrast changed')
+    return result
+
+def verify_native_factions(before_path,before_sha,after_path,after_sha,a,b):
+    old,old_rgb=native_faction_inputs(before_path,before_sha,a)
+    new,new_rgb=native_faction_inputs(after_path,after_sha,b)
+    need(old['budgets']==new['budgets'],'native material-only geometry budget changed')
+    need(old['unique_resources']==new['unique_resources'],'native material-only resource inventory changed')
+    return {'before_checkout':old['checkout'],'after_checkout':new['checkout'],'before_sha256':before_sha,'after_sha256':after_sha,'frames':8,'faction_regions':[
+        {'faction':i,**faction_region_stats(old_rgb['clean.png'],new_rgb['clean.png'],old_rgb[f'faction_{i}.png'],new_rgb[f'faction_{i}.png'])}
+        for i in range(1,8)]}
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('before',type=Path)
@@ -110,9 +172,19 @@ def main():
     p.add_argument('--before-revision',required=True)
     p.add_argument('--after-revision',required=True)
     p.add_argument('--same-art',action='store_true')
+    p.add_argument('--native-before',type=Path)
+    p.add_argument('--native-after',type=Path)
+    p.add_argument('--native-before-sha')
+    p.add_argument('--native-after-sha')
     args=p.parse_args()
+    native_args=(args.native_before,args.native_after,args.native_before_sha,args.native_after_sha)
+    if any(native_args) and not all(native_args):
+        p.error('all four native archive and SHA options are required together')
     a=open_proof(args.before,args.before_sha,args.before_revision)
     b=open_proof(args.after,args.after_sha,args.after_revision)
-    print(json.dumps(compare(a,b,args.same_art),sort_keys=True))
+    result=compare(a,b,args.same_art)
+    if all(native_args):
+        result['native_faction_parity']=verify_native_factions(args.native_before,args.native_before_sha,args.native_after,args.native_after_sha,a,b)
+    print(json.dumps(result,sort_keys=True))
 if __name__=='__main__':
     main()
