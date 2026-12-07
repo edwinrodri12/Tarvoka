@@ -130,8 +130,8 @@ function bodyParts(e,active){
 }
 function rgbaDelta(a,b,r){
   assert.equal(a.width,b.width);assert.equal(a.height,b.height);assert.ok(inside(r));
-  const x0=Math.ceil(r[0]*a.width),x1=Math.floor(r[2]*a.width);
-  const y0=Math.ceil(r[1]*a.height),y1=Math.floor(r[3]*a.height);
+  const x0=Math.max(0,Math.ceil(r[0]*a.width)),x1=Math.min(a.width,Math.floor(r[2]*a.width));
+  const y0=Math.max(0,Math.ceil(r[1]*a.height)),y1=Math.min(a.height,Math.floor(r[3]*a.height));
   let count=0;
   assert.ok(x1>x0&&y1>y0,'empty holder raster');
   for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){

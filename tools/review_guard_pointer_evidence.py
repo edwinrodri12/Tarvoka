@@ -48,15 +48,15 @@ def changed(a,b):
 def inventory(names):
     return set(names) in (FILES,FILES|ARCHIVED_PROOF)
 
-def read(source):
+def read(source, check_inventory=inventory):
     if source.is_dir():
         names={p.name for p in source.iterdir()}
-        require(inventory(names),"incomplete or unexpected evidence files")
+        require(check_inventory(names),"incomplete or unexpected evidence files")
         result={n:(source/n).read_bytes() for n in names}
     else:
         with zipfile.ZipFile(source) as z:
             names=z.namelist()
-            require(len(names)==len(set(names)) and inventory(names),"incomplete or duplicate ZIP entries")
+            require(len(names)==len(set(names)) and check_inventory(names),"incomplete or duplicate ZIP entries")
             require(all(0<i.file_size<=16*1024*1024 for i in z.infolist()),"invalid ZIP member size")
             require(z.testzip() is None,"ZIP CRC failure")
             result={n:z.read(n) for n in names}
@@ -146,9 +146,139 @@ def audit(source,commit,bundle=None,legacy=False):
         require(proof=={**result,"strict":True,"bundle_checked":True},"archived independent receipt differs")
     return result
 
+# The optional lower-body report is an independent artifact. Never relax
+# the already certified facial evidence inventory or its legacy contract.
+BODY_PARTS={"FaccionCinturon","BolsilloPierna_-1","BolsilloPierna_1","Rodillera_-1","Rodillera_1"}
+BODY_FILES={f"{w}x{h}_{i}.png" for w,h,_ in VIEWS for i in range(5)}
+BODY_FILES|={"report.json","studio-version.json","pointer.log",SCRIPT,SCRIPT.removesuffix(".cjs")+".sha256"}
+BODY_ARCHIVE={"guard-lower-body-pointer-independent.json","tarvoka-guard-pointer-audit.py"}
+
+def body_inventory(names):
+    names=set(names)
+    return (BODY_FILES <= names <= BODY_FILES|BODY_ARCHIVE|{"mobile-scroll.jsonl"}
+            and (not names&BODY_ARCHIVE or BODY_ARCHIVE<=names))
+
+def rgba_changed(a,b):
+    channels=ImageChops.difference(a,b).split()
+    mask=channels[0]
+    for channel in channels[1:]:
+        mask=ImageChops.lighter(mask,channel)
+    return sum(mask.histogram()[1:])
+
+def body_parts(parts,active):
+    require(isinstance(parts,list) and len(parts)==5,"invalid body part inventory")
+    result={}
+    for part in parts:
+        name=part["name"]
+        require(name in BODY_PARTS and name not in result,"unknown or duplicate body part")
+        require(part["visible"] is True and part["opaque"] is True and
+                type(part["triangles"]) is int and part["triangles"]==(44 if active else 12),
+                "invalid live body geometry")
+        require(all(integer(part[k],1) and part[k]<=2**53-1 for k in ("mesh_id","material_id")),
+                "invalid live resource identity")
+        result[name]=(part["mesh_id"],part["material_id"])
+    if active:
+        require(len({x[0] for x in result.values()})==3,"candidate meshes not shared")
+    return result
+
+def audit_body(source,commit,bundle=None):
+    data=read(source,body_inventory)
+    report=json.loads(data["report.json"]); manifest=json.loads(data["studio-version.json"])
+    require(re.fullmatch("[0-9a-f]{40}",commit) and report["source_commit"]==manifest["source_commit"]==commit,"source mismatch")
+    digest=manifest.get("bundle_sha256")
+    body_digest=manifest.get("guard_lower_body_sha256")
+    require(all(isinstance(x,str) and re.fullmatch("[0-9a-f]{64}",x) for x in (digest,body_digest)),
+            "invalid bundle or body helper provenance")
+    require(report.get("bundle_sha256")==digest and report.get("guard_lower_body_sha256")==body_digest,
+            "bundle/body receipt mismatch")
+    if bundle is not None:
+        require(sha(bundle.read_bytes())==digest,"bundle bytes mismatch")
+    replay=data[SCRIPT.removesuffix(".cjs")+".sha256"].decode().split()
+    require(len(replay)==2 and replay[0]==sha(data[SCRIPT]) and Path(replay[1]).name==SCRIPT and
+            manifest.get("guard_pointer_replay_sha256")==replay[0],"replay digest mismatch")
+    require(manifest.get("guard_pointer_audit_sha256")==sha(Path(__file__).read_bytes()),"auditor digest mismatch")
+    require(b"PASS GUARD LOWER BODY REAL WEBGL POINTER" in data["pointer.log"],"missing runtime PASS")
+    rows=report["rows"]
+    require(isinstance(rows,list) and len(rows)==2,"wrong device inventory")
+    summaries=[]; mobile_scrolls=0; touch_moves=0
+    for row,(w,h,mobile) in zip(rows,VIEWS):
+        require((row["width"],row["height"])==(w,h) and row["mobile"] is mobile,"wrong device identity")
+        region=crop_rect(row["holder"],w,h)
+        frames=row["frames"]
+        require(isinstance(frames,list) and len(frames)==5,"wrong body frame inventory")
+        original=None; candidate=None; images=[]; scrolls=0
+        for i,frame in enumerate(frames):
+            active=bool(i%2); name=f"{w}x{h}_{i}.png"
+            require(frame["active"] is active and frame["file"]==name and
+                    (frame["width"],frame["height"])==(w,h),"wrong body frame identity")
+            require(integer(frame["changed"]) and integer(frame["scrolls"]),"invalid body frame counters")
+            scrolls+=frame["scrolls"]
+            receipt=frame["receipt"]
+            if i:
+                require(isinstance(receipt,dict) and set(receipt)=={"serial","requested","accepted","active","same_actor"}
+                        and integer(receipt["serial"],1) and receipt["serial"]==i and
+                        receipt["requested"] is active and receipt["active"] is active and
+                        receipt["accepted"] is True and receipt["same_actor"] is True,
+                        "invalid actual body activation receipt")
+            else:
+                require(receipt is None and frame["scrolls"]==0,"unexpected initial body activation")
+            parts=body_parts(frame["parts"],active)
+            if i==0:
+                original=parts
+            elif active:
+                require(all(parts[k][0]!=original[k][0] and parts[k][1]==original[k][1] for k in BODY_PARTS),
+                        "candidate changed material or retained original mesh")
+                if candidate is None:
+                    candidate=parts
+                else:
+                    require(parts==candidate,"warm candidate resource identity changed")
+            else:
+                require(parts==original,"original resource identity not restored")
+            require(frame["sha256"]==sha(data[name]),"body PNG digest mismatch")
+            with Image.open(io.BytesIO(data[name])) as im:
+                require(im.format=="PNG" and im.size==(w,h),"invalid decoded body PNG")
+                image=im.convert("RGBA")
+                colors=image.getcolors(w*h)
+                require(colors is not None and len(colors)>=32,"blank body render")
+                images.append(image.crop(region))
+        deltas=[rgba_changed(images[0],x) for x in images]
+        require(deltas[0]==deltas[2]==deltas[4]==0 and deltas[1]>=16 and deltas[3]>=16 and
+                rgba_changed(images[1],images[3])==0,"body raster not restored or no visible delta")
+        require([f["changed"] for f in frames]==deltas,"reported body raster count differs")
+        inputs=row["input"]
+        require(isinstance(inputs,list) and all(e["trusted"] is True and e["target"]=="CANVAS" for e in inputs),
+                "untrusted or noncanvas body input")
+        kind="touchstart" if mobile else "pointerdown"
+        require(sum(e["kind"]==kind for e in inputs)>=4,"missing actual body input")
+        if mobile:
+            mobile_scrolls=scrolls; touch_moves=sum(e["kind"]=="touchmove" for e in inputs)
+            require(touch_moves>=mobile_scrolls,"missing mobile body drag events")
+        summaries.append({"width":w,"height":h,"changed_pixels":deltas,"exact_return":True,
+                          "warm_reuse":True,"activations":4,"scrolls":scrolls})
+    traces=[json.loads(line) for line in data.get("mobile-scroll.jsonl",b"").splitlines()]
+    require(len(traces)==mobile_scrolls,"body scroll receipt count differs")
+    for t in traces:
+        d=t["dir"]; a,b=t["before"],t["after"]
+        require(type(d) is int and d in (-1,1) and all(number(x["value"]) and rect(x["rect"]) for x in (a,b)),
+                "invalid body scrollbar")
+        require(d*(b["value"]-a["value"])>.1 and rect(t["buttonBefore"]) and rect(t["buttonAfter"]) and
+                d*(t["buttonBefore"][1]-t["buttonAfter"][1])>0,"body scrollbar did not move target")
+        require(t["key"]=="lower_body" and t["last"]["role"]=="line" and t["last"]["tab"]==1,"wrong body scroll target")
+    result={"source_commit":commit,"bundle_sha256":digest,"guard_lower_body_sha256":body_digest,
+            "bundle_checked":bundle is not None,"strict":bundle is not None,"views":summaries,
+            "touch_moves":touch_moves,"mobile_scrolls":mobile_scrolls}
+    if BODY_ARCHIVE<=data.keys():
+        require(sha(data["tarvoka-guard-pointer-audit.py"])==manifest["guard_pointer_audit_sha256"],"archived body auditor differs")
+        require(json.loads(data["guard-lower-body-pointer-independent.json"])=={**result,"strict":True,"bundle_checked":True},
+                "archived body independent receipt differs")
+    return result
+
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("source",type=Path); p.add_argument("--commit",required=True); p.add_argument("--bundle",type=Path)
-    p.add_argument("--legacy-region",action="store_true")
+    modes=p.add_mutually_exclusive_group()
+    modes.add_argument("--legacy-region",action="store_true")
+    modes.add_argument("--lower-body",action="store_true")
     a=p.parse_args()
-    print(json.dumps(audit(a.source,a.commit,a.bundle,a.legacy_region),indent=2))
+    result=audit_body(a.source,a.commit,a.bundle) if a.lower_body else audit(a.source,a.commit,a.bundle,a.legacy_region)
+    print(json.dumps(result,indent=2))
