@@ -5,11 +5,18 @@ const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
 const {PNG}=require(process.cwd()+'/node_modules/pngjs');
 const base='http://127.0.0.1:8139/';
 const out='build/qa/guard-lower-face-webgl';
+const focusOut='build/qa/guard-face-focus-webgl';
 const manifest=JSON.parse(fs.readFileSync('build/web/studio-version.json','utf8'));
 const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
 assert.match(manifest.source_commit,/^[a-f0-9]{40}$/);
 assert.equal(sha(fs.readFileSync('build/web/index.pck')),manifest.bundle_sha256);
 fs.mkdirSync(out,{recursive:true});
+const bodyOut='build/qa/guard-lower-body-webgl';
+const bodyEnabled=Object.prototype.hasOwnProperty.call(manifest,'guard_lower_body_sha256');
+if(bodyEnabled){
+  assert.match(manifest.guard_lower_body_sha256,/^[a-f0-9]{64}$/);
+  fs.mkdirSync(bodyOut,{recursive:true});
+}
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 function valid(r){return Array.isArray(r)&&r.length===4&&r.every(Number.isFinite)&&r[2]>r[0]&&r[3]>r[1]}
 function center(r,b){assert.ok(valid(r));return {x:b.x+b.width*(r[0]+r[2])/2,y:b.y+b.height*(r[1]+r[3])/2}}
@@ -59,7 +66,7 @@ async function dragScrollbar(client,bar,b,dir){
   }finally{await touch('touchEnd',end);}
   return {x,start,end};
 }
-async function select(page,canvas,client,mobile,key){
+async function select(page,canvas,client,mobile,key,traceOut=out){
   for(let attempt=0;attempt<35;attempt++){
     const c=await snapshot(page), item=c?.buttons?.[key], b=await canvas.boundingBox();
     assert.ok(item&&valid(item.full)&&inside(c.scroll)&&b,'missing actual control or scroll evidence '+key);
@@ -82,16 +89,16 @@ async function select(page,canvas,client,mobile,key){
         assert.ok(dir*(item.full[1]-trace.buttonAfter[1])>0,'native scrollbar changed but button did not move in expected direction');
       }finally{
         trace.last=await snapshot(page);
-        fs.appendFileSync(path.join(out,'mobile-scroll.jsonl'),JSON.stringify(trace)+'\n');
+        fs.appendFileSync(path.join(traceOut,'mobile-scroll.jsonl'),JSON.stringify(trace)+'\n');
       }
     }else {await page.mouse.move(p.x,p.y);await page.mouse.wheel(0,dir*100);await wait(450);}
 
   }
   throw Error('actual control never became reachable: '+key);
 }
-async function selectWithReceipt(page,canvas,client,mobile,key){
+async function selectWithReceipt(page,canvas,client,mobile,key,traceOut=out){
   const before=(await snapshot(page))?.last_face_selection?.serial||0;
-  const scrolls=await select(page,canvas,client,mobile,key);
+  const scrolls=await select(page,canvas,client,mobile,key,traceOut);
   const variant={protection:0,jaw:1,mask:2}[key];
   await page.waitForFunction(({before})=>(window.__tarvokaGuardControls?.last_face_selection?.serial||0)>before,{before},{timeout:15000});
   const receipt=(await snapshot(page)).last_face_selection;
@@ -111,9 +118,126 @@ async function evidence(page,key,triangles){
   if(key!=='protection')assert.equal(e.lower_face_review.parts.length,3);
   return e;
 }
+async function focusProof(page,canvas,client,mobile,width,height){
+  fs.mkdirSync(focusOut,{recursive:true});
+  const prefix=width+'x'+height;
+  const startInput=await page.evaluate(()=>window.__guardPointerLog.length);
+  const initial=(await snapshot(page)).face_camera;
+  assert.ok(initial?.available&&!initial.active&&initial.lod===8,'missing actual LOD8 body camera');
+  const capture=async(name)=>{
+    await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+    const file=prefix+'_'+name+'.png';
+    const raw=await canvas.screenshot({path:path.join(focusOut,file)});
+    return {file,sha256:sha(raw),png:PNG.sync.read(raw)};
+  };
+  const bodyEvidence=await evidence(page,'protection',5508);
+  const body=await capture('body_before');
+  const enterScrolls=await select(page,canvas,client,mobile,'face_closeup',focusOut);
+  await page.waitForFunction(()=>window.__tarvokaGuardControls?.face_camera?.active===true&&window.__tarvokaGuardEntry?.framing?.face_focus===true,null,{timeout:15000});
+  const close=(await snapshot(page)).face_camera;
+  assert.equal(close.actor,initial.actor);assert.equal(close.viewport,initial.viewport);assert.equal(close.lod,8);
+  assert.ok(close.size<initial.size*.65,'camera did not magnify actual LOD8 head');
+  const firstEvidence=await evidence(page,'protection',5508);
+  assert.ok(firstEvidence.framing.height_ratio>=.30&&Math.abs(firstEvidence.framing.center_y_ratio)+firstEvidence.framing.height_ratio/2<=.49,'actual head clipped');
+  const first=await capture('face_protection');
+  const holder=firstEvidence.framing.holder_normalized;
+  assert.deepEqual(holder,bodyEvidence.framing.holder_normalized);
+  assert.ok(compare(body.png,first.png,holder)>=64,'close-up did not change actual raster');
+  const frames=[{key:'protection',file:first.file,sha256:first.sha256,changed:0}];
+  let last=first;
+  for(const [key,triangles] of [['jaw',4928],['mask',4848],['protection',5508]]){
+    const selection=await selectWithReceipt(page,canvas,client,mobile,key,focusOut);
+    assert.equal(selection.receipt.same_actor,true);assert.equal(selection.receipt.same_variant,false);
+    assert.equal(selection.receipt.build_delta,0);assert.equal(selection.receipt.hit_delta,1);
+    const e=await evidence(page,key,triangles);
+    assert.equal(e.framing.face_focus,true);
+    assert.deepEqual((await snapshot(page)).face_camera,close,'face swap changed actual focus camera');
+    const now=await capture('face_'+key+'_'+frames.length);
+    const changed=compare(last.png,now.png,holder);
+    assert.ok(changed>=64,'close-up geometry not visibly distinct '+key);
+    frames.push({key,file:now.file,sha256:now.sha256,changed,selection});last=now;
+  }
+  assert.equal(compare(first.png,last.png,holder),0,'close-up protection not exactly restored');
+  const exitScrolls=await select(page,canvas,client,mobile,'body',focusOut);
+  await page.waitForFunction(()=>window.__tarvokaGuardControls?.face_camera?.active===false&&window.__tarvokaGuardEntry?.framing?.face_focus===false,null,{timeout:15000});
+  assert.deepEqual((await snapshot(page)).face_camera,initial,'body camera not exactly restored');
+  const afterEvidence=await evidence(page,'protection',5508);
+  assert.deepEqual(afterEvidence,bodyEvidence,'body native evidence changed');
+  const after=await capture('body_after');
+  assert.equal(compare(body.png,after.png,holder),0,'body raster not exactly restored');
+  const input=await page.evaluate(i=>window.__guardPointerLog.slice(i),startInput);
+  assert.ok(input.filter(e=>e.kind===(mobile?'touchstart':'pointerdown')&&e.trusted&&e.target==='CANVAS').length>=5,'missing real focus inputs');
+  return {width,height,mobile,holder,initial,close,restored:(await snapshot(page)).face_camera,
+    enterScrolls,exitScrolls,frames,body:[{file:body.file,sha256:body.sha256},{file:after.file,sha256:after.sha256}],input};
+}
+// Isolated optional proof; preserve the exact inventory of the certified
+// lower-face artifact and its independent auditor.
+function bodyResourceId(value){
+  return typeof value==='string'&&/^-?[1-9][0-9]{0,18}$/.test(value)&&BigInt(value)>=-(2n**63n)&&BigInt(value)<2n**63n;
+}
+function bodyParts(e,active){
+  const b=e.lower_body_review;
+  assert.equal(b?.active,active,'unexpected live body state');
+  assert.equal(b.parts.length,5);
+  assert.deepEqual(b.parts.map(p=>p.name).sort(),['BolsilloPierna_-1','BolsilloPierna_1','FaccionCinturon','Rodillera_-1','Rodillera_1']);
+  assert.ok(b.parts.every(p=>p.visible===true&&p.opaque===true&&p.triangles===(active?44:12)&&bodyResourceId(p.mesh_id)&&bodyResourceId(p.material_id)));
+  if(active)assert.equal(new Set(b.parts.map(p=>p.mesh_id)).size,3,'candidate resources not shared');
+  return b.parts;
+}
+function rgbaDelta(a,b,r){
+  assert.equal(a.width,b.width);assert.equal(a.height,b.height);assert.ok(inside(r));
+  const x0=Math.max(0,Math.ceil(r[0]*a.width)),x1=Math.min(a.width,Math.floor(r[2]*a.width));
+  const y0=Math.max(0,Math.ceil(r[1]*a.height)),y1=Math.min(a.height,Math.floor(r[3]*a.height));
+  let count=0;
+  assert.ok(x1>x0&&y1>y0,'empty holder raster');
+  for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){
+    const i=(y*a.width+x)*4;
+    if(a.data[i]!==b.data[i]||a.data[i+1]!==b.data[i+1]||a.data[i+2]!==b.data[i+2]||a.data[i+3]!==b.data[i+3])count++;
+  }
+  return count;
+}
+async function bodyProof(page,canvas,client,mobile,width,height){
+  const inputStart=await page.evaluate(()=>window.__guardPointerLog.length);
+  const initial=await evidence(page,'protection',5508);
+  const original=bodyParts(initial,false),holder=initial.framing.holder_normalized;
+  const frames=[];
+  let baseline=null,candidate=null,candidateParts=null;
+  for(let i=0;i<5;i++){
+    const active=i%2===1;
+    let receipt=null,scrolls=0;
+    if(i){
+      const before=(await snapshot(page))?.last_lower_body_selection?.serial||0;
+      scrolls=await select(page,canvas,client,mobile,'lower_body',bodyOut);
+      await page.waitForFunction(({before})=>(window.__tarvokaGuardControls?.last_lower_body_selection?.serial||0)>before,{before},{timeout:15000});
+      receipt=(await snapshot(page)).last_lower_body_selection;
+      assert.deepEqual(receipt,{serial:before+1,requested:active,accepted:true,active,same_actor:true});
+    }
+    const e=await evidence(page,'protection',5508+(active?160:0)),parts=bodyParts(e,active);
+    assert.deepEqual(e.framing.holder_normalized,holder,'comparison changed camera holder');
+    assert.deepEqual(parts.map(p=>p.material_id),original.map(p=>p.material_id),'material identity changed');
+    if(active){
+      assert.ok(parts.every((p,j)=>p.mesh_id!==original[j].mesh_id),'original mesh retained in active candidate');
+      if(candidateParts)assert.deepEqual(parts,candidateParts,'warm selection allocated different resources');
+      else candidateParts=parts;
+    }else assert.deepEqual(parts,original,'exact original resources not restored');
+    await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+    const file=width+'x'+height+'_'+i+'.png',raw=await canvas.screenshot({path:path.join(bodyOut,file)}),png=PNG.sync.read(raw);
+    if(!baseline)baseline=png;
+    const changed=rgbaDelta(baseline,png,holder);
+    if(active){
+      assert.ok(changed>=16,'candidate produced no visible body delta');
+      if(candidate)assert.equal(rgbaDelta(candidate,png,holder),0,'warm candidate raster changed');
+      else candidate=png;
+    }else assert.equal(changed,0,'original holder raster did not restore');
+    frames.push({active,receipt,scrolls,parts,changed,file,sha256:sha(raw),width:png.width,height:png.height});
+  }
+  const input=await page.evaluate(start=>window.__guardPointerLog.slice(start),inputStart);
+  assert.ok(input.filter(x=>x.trusted&&x.target==='CANVAS'&&x.kind===(mobile?'touchstart':'pointerdown')).length>=4,'missing real native button input');
+  return {width,height,mobile,holder,frames,input};
+}
 (async()=>{
   const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-  const rows=[];
+  const rows=[],focusRows=[],bodyRows=[];
   try{
     for(const [width,height,mobile] of [[1280,720,false],[844,390,true]]){
       const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,hasTouch:mobile});
@@ -163,7 +287,15 @@ async function evidence(page,key,triangles){
           assert.ok(fs.existsSync(path.join(out,'mobile-scroll.jsonl')),'missing actual scroll receipts');
         }
         assert.equal(errors.length,0,errors.join('\n'));
-        rows.push({width,height,mobile,frames,repeats,input,errors});
+        rows.push({width,height,mobile,frames,repeats,input,errors:[...errors]});
+        if((await snapshot(page)).face_camera?.available){
+          focusRows.push(await focusProof(page,canvas,client,mobile,width,height));
+          assert.equal(errors.length,0,errors.join('\n'));
+        }
+        if(bodyEnabled){
+          bodyRows.push(await bodyProof(page,canvas,client,mobile,width,height));
+          assert.equal(errors.length,0,errors.join('\n'));
+        }
       }catch(error){
         try{
           const last=await snapshot(page);
@@ -175,6 +307,16 @@ async function evidence(page,key,triangles){
       }finally{await page.close();}
     }
     fs.writeFileSync(path.join(out,'report.json'),JSON.stringify({source_commit:manifest.source_commit,bundle_sha256:manifest.bundle_sha256,rows},null,2));
+    if(bodyEnabled){
+      assert.equal(bodyRows.length,2);
+      fs.writeFileSync(path.join(bodyOut,'report.json'),JSON.stringify({source_commit:manifest.source_commit,bundle_sha256:manifest.bundle_sha256,guard_lower_body_sha256:manifest.guard_lower_body_sha256,rows:bodyRows},null,2));
+      console.log('PASS GUARD LOWER BODY REAL WEBGL POINTER');
+    }
     console.log('PASS GUARD LOWER FACE REAL WEBGL POINTER');
+    if(focusRows.length){
+      assert.equal(focusRows.length,2,'missing device focus evidence');
+      fs.writeFileSync(path.join(focusOut,'report.json'),JSON.stringify({source_commit:manifest.source_commit,bundle_sha256:manifest.bundle_sha256,rows:focusRows},null,2));
+      console.log('PASS GUARD REAL LOD8 FACIAL FOCUS');
+    }
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

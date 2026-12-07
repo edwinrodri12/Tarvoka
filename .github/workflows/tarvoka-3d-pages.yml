@@ -488,6 +488,16 @@ jobs:
           copy_infantry_dependency BattleTerrain3D.gd InfantryGuardFaceFinish.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardJawReview.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardLowerMaskReview.gd
+          copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardHeadComparison.gd
+          copy_infantry_dependency InfantryGuardHeadComparison.gd InfantryGuardCurvedVisorReview.gd
+          copy_infantry_dependency InfantryGuardHeadComparison.gd InfantryGuardEarSurfaceReview.gd
+          copy_infantry_dependency InfantryGuardHeadComparison.gd InfantryGuardFaceFinish.gd
+          copy_infantry_dependency InfantryGuardCurvedVisorReview.gd InfantryGuardFaceFinish.gd
+          copy_infantry_dependency InfantryGuardEarSurfaceReview.gd InfantryGuardFaceFinish.gd
+          copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardLowerBodyReview.gd
+          copy_infantry_dependency InfantryGuardLowerBodyReview.gd InfantryGuardFaceFinish.gd
+          copy_infantry_dependency InfantryGuardLowerBodyReview.gd InfantryGuardArmorFinish.gd
+          copy_infantry_dependency InfantryGuardLowerBodyReview.gd InfantryGuardPackFinish.gd
           copy_infantry_dependency InfantryGuardLowerMaskReview.gd InfantryGuardJawReview.gd
           copy_infantry_dependency InfantryGuardLowerMaskReview.gd InfantryGuardFaceFinish.gd
           copy_infantry_dependency InfantryGuardJawReview.gd InfantryGuardFaceFinish.gd
@@ -3893,6 +3903,21 @@ jobs:
           curl -fsS http://127.0.0.1:8139/studio-version.json -o /dev/null
           node /tmp/tarvoka-guard-lower-face-webgl.cjs 2>&1 | tee build/qa/guard-lower-face-webgl/pointer.log
           grep -Fq 'PASS GUARD LOWER FACE REAL WEBGL POINTER' build/qa/guard-lower-face-webgl/pointer.log
+          if grep -Fq 'result["face_camera"]=' scripts/ui/BastionStudioAdapter.gd; then
+            grep -Fq 'PASS GUARD REAL LOD8 FACIAL FOCUS' build/qa/guard-lower-face-webgl/pointer.log
+            test -s build/qa/guard-face-focus-webgl/report.json
+            cp build/web/studio-version.json build/qa/guard-face-focus-webgl/
+          fi
+          if grep -Fq '"guard_lower_body_sha256"' build/web/studio-version.json; then
+            grep -Fq 'PASS GUARD LOWER BODY REAL WEBGL POINTER' build/qa/guard-lower-face-webgl/pointer.log
+            test -s build/qa/guard-lower-body-webgl/report.json
+            cp /tmp/tarvoka-guard-lower-face-webgl.cjs /tmp/tarvoka-guard-lower-face-webgl.sha256 build/web/studio-version.json build/qa/guard-lower-body-webgl/
+            cp build/qa/guard-lower-face-webgl/pointer.log build/qa/guard-lower-body-webgl/
+            test -s /tmp/tarvoka-guard-pointer-audit.py
+            test -x /tmp/tarvoka-guard-audit-venv/bin/python
+            /tmp/tarvoka-guard-audit-venv/bin/python /tmp/tarvoka-guard-pointer-audit.py build/qa/guard-lower-body-webgl --lower-body --commit "$(cat /tmp/tarvoka-studio-source-sha)" --bundle build/web/index.pck > /tmp/guard-lower-body-pointer-independent.json
+            cp /tmp/guard-lower-body-pointer-independent.json /tmp/tarvoka-guard-pointer-audit.py build/qa/guard-lower-body-webgl/
+          fi
           if test -s /tmp/tarvoka-guard-pointer-audit.py; then
             test -x /tmp/tarvoka-guard-audit-venv/bin/python
             /tmp/tarvoka-guard-audit-venv/bin/python /tmp/tarvoka-guard-pointer-audit.py build/qa/guard-lower-face-webgl --commit "$(cat /tmp/tarvoka-studio-source-sha)" --bundle build/web/index.pck > /tmp/guard-pointer-independent.json
@@ -3914,6 +3939,22 @@ jobs:
         with:
           name: tarvoka-guard-lower-face-webgl
           path: build/qa/guard-lower-face-webgl/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Archive real Guard facial focus WebGL evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-face-focus-webgl
+          path: build/qa/guard-face-focus-webgl/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Archive real Guard lower-body WebGL comparison
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-lower-body-webgl
+          path: build/qa/guard-lower-body-webgl/
           if-no-files-found: ignore
           retention-days: 14
       - name: Preserve tested Guard browser replay for public deployment
