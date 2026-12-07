@@ -29,6 +29,43 @@ const STRUCTURE_FLAG:String="a08_structural_panel_review"
 const STRUCTURE_TRIANGLE_BUDGET:int=476
 const COCKPIT_FLAG:String="a08_cockpit_intake_review"
 const COCKPIT_TRIANGLE_BUDGET:int=440
+# Cache only immutable optional inspection geometry. Never retain Node3D or
+# material references. Exact serialized faces/transform/parameters guard
+# against instance-ID reuse, changed supports and hash collisions.
+const MAX_REVIEW_GEOMETRY:int=32
+static var _review_geometry:Dictionary={}
+static var _review_hits:int=0
+static var _review_misses:int=0
+
+static func review_geometry_cache_stats() -> Dictionary:
+    return {"entries":_review_geometry.size(),"hits":_review_hits,"misses":_review_misses}
+
+static func clear_review_geometry_cache() -> void:
+    _review_geometry.clear()
+    _review_hits=0
+    _review_misses=0
+
+static func _review_geometry_payload(support:MeshInstance3D,kind:String,parameters:Array) -> PackedByteArray:
+    if not is_instance_valid(support) or support.mesh==null:
+        return PackedByteArray()
+    return var_to_bytes([kind,parameters,support.transform,support.mesh.get_faces()])
+
+static func _review_geometry_lookup(payload:PackedByteArray) -> ArrayMesh:
+    if payload.is_empty(): return null
+    var key:String=payload.hex_encode().sha256_text()
+    var entry:Variant=_review_geometry.get(key)
+    if entry is Array and entry.size()==2 and entry[0]==payload:
+        _review_hits+=1
+        return entry[1] as ArrayMesh
+    _review_misses+=1
+    return null
+
+static func _review_geometry_store(payload:PackedByteArray,mesh:ArrayMesh) -> ArrayMesh:
+    if mesh!=null and not payload.is_empty() and _review_geometry.size()<MAX_REVIEW_GEOMETRY:
+        var key:String=payload.hex_encode().sha256_text()
+        if not _review_geometry.has(key):
+            _review_geometry[key]=[payload,mesh]
+    return mesh
 static var _hardware_albedo:ImageTexture
 static var _hardware_roughness:ImageTexture
 static var _satin_albedo:ImageTexture
@@ -803,6 +840,13 @@ static func structural_surface_y(support:MeshInstance3D,x:float,z:float,side:flo
     return farthest*side if is_finite(farthest) else -INF
 
 static func _structural_panel_mesh(support:MeshInstance3D,center:Vector2,size:Vector2,side:float) -> ArrayMesh:
+    var payload:PackedByteArray=_review_geometry_payload(support,"panel",[center,size,side])
+    if payload.is_empty(): return null
+    var cached:=_review_geometry_lookup(payload)
+    if cached!=null: return cached
+    return _review_geometry_store(payload,_build_structural_panel_mesh(support,center,size,side))
+
+static func _build_structural_panel_mesh(support:MeshInstance3D,center:Vector2,size:Vector2,side:float) -> ArrayMesh:
     var low:=PackedVector3Array()
     var high:=PackedVector3Array()
     var outline:=PackedVector2Array([Vector2(-0.72,-1),Vector2(0.72,-1),Vector2(1,-0.72),Vector2(1,0.72),
@@ -917,6 +961,13 @@ static func _intake_prism(st:SurfaceTool,support:MeshInstance3D,outline:PackedVe
     return true
 
 static func _intake_detail(support:MeshInstance3D) -> ArrayMesh:
+    var payload:PackedByteArray=_review_geometry_payload(support,"intake",[])
+    if payload.is_empty(): return null
+    var cached:=_review_geometry_lookup(payload)
+    if cached!=null: return cached
+    return _review_geometry_store(payload,_build_intake_detail(support))
+
+static func _build_intake_detail(support:MeshInstance3D) -> ArrayMesh:
     # Stylized fixed inlet vanes, not a new moving mechanical subsystem.
     # All eight closed vanes fit inside the existing opaque intake face.
     var st:=SurfaceTool.new()
@@ -963,6 +1014,13 @@ static func canopy_radius(support:MeshInstance3D,z:float,direction:Vector3) -> f
     return radius
 
 static func _conformal_canopy_frame(support:MeshInstance3D,z:float) -> ArrayMesh:
+    var payload:PackedByteArray=_review_geometry_payload(support,"canopy",[z])
+    if payload.is_empty(): return null
+    var cached:=_review_geometry_lookup(payload)
+    if cached!=null: return cached
+    return _review_geometry_store(payload,_build_conformal_canopy_frame(support,z))
+
+static func _build_conformal_canopy_frame(support:MeshInstance3D,z:float) -> ArrayMesh:
     var sections:Array[PackedVector3Array]=[]
     # Nine cross-sections, continuous down to both visible shoulders.
     # All 36 vertices are independently seated on the original canopy.

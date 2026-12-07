@@ -1,0 +1,47 @@
+name: TARVOKA A08 bounded inspection geometry reuse
+on:
+  push:
+    branches: ['perf/a08-inspection-geometry-cache-20261207']
+    paths: ['scripts/ui/A08InspectionFinishV110.gd','tests/test_a08_review_geometry_cache.gd','.github/workflows/a08-review-geometry-cache.yml']
+permissions:
+  contents: read
+jobs:
+  cache:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri unzip
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Import project
+        run: |
+          set -euo pipefail
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/a08-cache-import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/a08-cache-import.log; then exit 1; fi
+      - name: Verify cache, original closed meshes and three-mode Studio
+        run: |
+          set -euo pipefail
+          for test in test_a08_review_geometry_cache test_a08_structural_panel_review test_a08_cockpit_intake_review test_a08_cockpit_studio; do
+            timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/$test.gd" 2>&1 | tee "/tmp/$test.log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "/tmp/$test.log"; then exit 1; fi
+          done
+          grep -F 'PASS A08 REVIEW GEOMETRY CACHE:' /tmp/test_a08_review_geometry_cache.log
+          grep -F 'PASS A08 STRUCTURAL REVIEW:' /tmp/test_a08_structural_panel_review.log
+          grep -F 'PASS A08 COCKPIT REVIEW:' /tmp/test_a08_cockpit_intake_review.log
+          grep -F 'PASS A08 COCKPIT STUDIO:' /tmp/test_a08_cockpit_studio.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a08-review-geometry-cache
+          path: |
+            /tmp/a08-cache-import.log
+            /tmp/test_a08_*.log
+            build/qa/a08-cockpit-studio/
+          retention-days: 14
