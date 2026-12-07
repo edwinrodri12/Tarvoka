@@ -92,7 +92,7 @@ func _ready() -> void:
     close_button.text = "✕"
     close_button.custom_minimum_size = Vector2(44,44)
     close_button.tooltip_text = "Cerrar ficha"
-    close_button.pressed.connect(func(): close_requested.emit())
+    close_button.pressed.connect(_request_close)
     top.add_child(close_button)
 
     var separator := HSeparator.new()
@@ -212,6 +212,13 @@ func bind_site(data: Dictionary, can_open_catalog: bool) -> void:
     show()
 
 func _request_production() -> void:
-    if not is_visible_in_tree() or site_pos == Vector2i(-1,-1) or not production_button.visible or production_button.disabled:
+    if not is_visible_in_tree() or site_pos == Vector2i(-1,-1) or not production_button.is_visible_in_tree() or production_button.disabled:
         return
     production_requested.emit(site_pos)
+
+func _request_close() -> void:
+    # A stale hidden card must not mark a newly inspected site dismissed.
+    # Closing is legal in review as well as in an active battle.
+    if not is_visible_in_tree() or site_pos == Vector2i(-1,-1) or not close_button.is_visible_in_tree() or close_button.disabled:
+        return
+    close_requested.emit()
