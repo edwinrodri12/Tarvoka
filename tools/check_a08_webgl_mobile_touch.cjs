@@ -25,18 +25,19 @@ function thumb(png){
 }
 const PUBLIC_BASE='https://edwinrodri12.github.io/Tarvoka/';
 function reviewKey(mode){
-  need(['','structural','cockpit'].includes(mode),'Invalid independent review mode');
-  return mode==='cockpit'?'revision-cabina':mode==='structural'?'revision-estructural':'';
+  need(['','structural','cockpit','exhaust'].includes(mode),'Invalid independent review mode');
+  return mode==='exhaust'?'revision-motores':mode==='cockpit'?'revision-cabina':mode==='structural'?'revision-estructural':'';
 }
 function checkReview(v,mode,lod,stage,manifest){
   reviewKey(mode);
   if(mode){
     need(manifest.a08_optional_review==='structural-v1','Missing structural review capability');
-    if(mode==='cockpit')need(manifest.a08_cockpit_review==='conformal-v1','Missing conformal cockpit capability');
-    need(v.review===mode&&v.review_active===(lod===13)&&v.review_extra_triangles===(lod===13?(mode==='cockpit'?916:476):0),'Wrong optional review state');
+    if(['cockpit','exhaust'].includes(mode))need(manifest.a08_cockpit_review==='conformal-v1','Missing conformal cockpit capability');
+    if(mode==='exhaust')need(manifest.a08_exhaust_review==='conformal-v1'&&/^[0-9a-f]{64}$/.test(manifest.a08_exhaust_source_sha256||''),'Missing conformal exhaust capability');
+    need(v.review===mode&&v.review_active===(lod===13)&&v.review_extra_triangles===(lod===13?(mode==='exhaust'?1164:mode==='cockpit'?916:476):0),'Wrong optional review state');
   }else need(!Object.keys(v).some(k=>k.startsWith('review')),'Unexpected optional review state');
   if(manifest.a08_optional_review==='structural-v1'&&stage===0){
-    const expected=lod===6?[37,1412]:lod===8?[46,2016]:mode==='cockpit'?[106,4572]:mode?[100,4132]:[83,3656];
+    const expected=lod===6?[37,1412]:lod===8?[46,2016]:mode==='exhaust'?[110,4820]:mode==='cockpit'?[106,4572]:mode?[100,4132]:[83,3656];
     need(v.visible_meshes===expected[0]&&v.triangles===expected[1],'Wrong exact review topology');
   }
 }
@@ -170,6 +171,13 @@ async function selfTest(){
   assert.throws(()=>checkReview(third,'structural',13,0,three),/review state/);
   assert.throws(()=>checkReview({...third,triangles:4132},'cockpit',13,0,three),/topology/);
   assert.equal(publicUrls(PUBLIC_BASE,source,expected,'cockpit').page,urls.page+'&arte=revision-cabina');
+  const fourth={...third,review:'exhaust',review_extra_triangles:1164,visible_meshes:110,triangles:4820};
+  const four={...three,a08_exhaust_review:'conformal-v1',a08_exhaust_source_sha256:'f'.repeat(64)};
+  checkReview(fourth,'exhaust',13,0,four);
+  checkReview({...fourth,review_active:false,review_extra_triangles:0,visible_meshes:46,triangles:2016},'exhaust',8,0,four);
+  assert.throws(()=>checkReview(fourth,'exhaust',13,0,three),/capability/);
+  assert.throws(()=>checkReview({...fourth,triangles:4572},'exhaust',13,0,four),/topology/);
+  assert.equal(publicUrls(PUBLIC_BASE,source,expected,'exhaust').page,urls.page+'&arte=revision-motores');
   console.log('PASS A08 public touch package contract');
 }
 if(process.argv.includes('--self-test')){
@@ -202,7 +210,10 @@ if(process.argv.includes('--self-test')){
   need(manifest.source_commit===source&&manifest.a08_source_sha256===model&&manifest.a08==='V'+revision+' EN REVISION','Wrong archived build');
   need(modern ? manifest.a08_finish_source_sha256===finish : !Object.hasOwn(manifest,'a08_finish_source_sha256'),'Wrong inspection finish identity');
   if(mode)need(manifest.a08_optional_review==='structural-v1','Missing structural review capability');
-  if(mode==='cockpit')need(manifest.a08_cockpit_review==='conformal-v1','Missing conformal cockpit capability');
+  if(['cockpit','exhaust'].includes(mode))need(manifest.a08_cockpit_review==='conformal-v1','Missing conformal cockpit capability');
+    if(mode==='exhaust')need(manifest.a08_exhaust_review==='conformal-v1'&&/^[0-9a-f]{64}$/.test(manifest.a08_exhaust_source_sha256||''),'Missing conformal exhaust capability');
+  const exhaustSource=process.env.A08_POINTER_EXHAUST||'';
+  need(exhaustSource ? /^[0-9a-f]{64}$/.test(exhaustSource)&&manifest.a08_exhaust_source_sha256===exhaustSource : !Object.hasOwn(manifest,'a08_exhaust_source_sha256'),'Wrong exhaust source identity');
   let publicProof;
   if(publicMode){
     need(manifest.bundle_sha256===expectedBundle,'Public manifest differs from tested package');
@@ -341,7 +352,7 @@ if(process.argv.includes('--self-test')){
       const final=await fetch(manifestUrl,{redirect:'error',headers:{'Cache-Control':'no-cache'}});
       need(final.status===200,'Missing final public manifest');
       const after=await final.json();
-      for(const key of ['source_commit','bundle_sha256','a08','a08_source_sha256','a08_finish_source_sha256','a08_optional_review','a08_cockpit_review'])
+      for(const key of ['source_commit','bundle_sha256','a08','a08_source_sha256','a08_finish_source_sha256','a08_optional_review','a08_cockpit_review','a08_exhaust_source_sha256','a08_exhaust_review'])
         need(after[key]===manifest[key],'Public manifest changed during touch proof: '+key);
       publicProof.after=await publicPackDigest(urls.pack,expectedBundle);
       report.publicProof=publicProof;
