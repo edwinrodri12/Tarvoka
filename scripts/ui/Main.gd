@@ -1665,13 +1665,22 @@ func _on_viewport_resized() -> void:
         else:
             call_deferred("_recenter_camera_after_layout",previous_center)
 
+# Single canonical key for Main's tactical refresh and the independent
+# 3D lifecycle. Tests can force a real cache hit without copying its schema.
+func _battle_summary_key()->int:
+    return hash([board.state,board.ai_enabled,board._ai_running,
+        board.campaign_locked,board.require_order_confirmation,
+        board.selected_id,board.inspected_enemy_id,board.selected_factory_pos,
+        board.inspected_cell,board.pending_order,board.threat_preview_enabled,
+        board.compare_mode,board.compare_candidates])
+
 func _process(_delta: float) -> void:
     if board == null or status_label == null or unit_label == null:
         return
     # The previous implementation recalculated Dijkstra movement ranges on
     # every rendered frame (~60 times/second), even with no player input.
     # A battle-state snapshot hash updates the tactical summary only on change.
-    var summary_key: int = hash([board.state, board.ai_enabled, board._ai_running, board.campaign_locked, board.require_order_confirmation, board.selected_id, board.inspected_enemy_id, board.selected_factory_pos, board.inspected_cell, board.pending_order,board.threat_preview_enabled,board.compare_mode,board.compare_candidates])
+    var summary_key: int = _battle_summary_key()
     var minimap_key: int = hash([summary_key,board.iso_enabled,board.iso_zoom,board.iso_pan,
         board.view_zoom,board.view_pan,board.size,board.map_dimensions(),board.battery_saver])
     if minimap_key != _minimap_view_key:

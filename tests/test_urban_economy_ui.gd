@@ -81,9 +81,15 @@ func _run() -> void:
     var locked_ref:Dictionary=board.state
     var blocked:=0
     for lock in ["campaign","ai"]:
+        var old_key:int=view._battle_summary_key()
+        var old_refreshes:int=view.unit_summary_refresh_count
         board.campaign_locked=lock=="campaign"
         board._ai_running=lock=="ai"
+        assert(view._battle_summary_key()!=old_key)
         view._process(0.0)
+        assert(view.unit_summary_refresh_count==old_refreshes+1)
+        view._process(0.0)
+        assert(view.unit_summary_refresh_count==old_refreshes+1)
         assert(buy.disabled and not board.can_purchase_selected("line"))
         assert(view.end_button.disabled and view.compact_end_turn.disabled and view.expanded_end_turn.disabled)
         assert(view.immersive_battle_hud.end_turn_button.disabled)
@@ -98,6 +104,13 @@ func _run() -> void:
     view._process(0.0)
     assert(blocked==2 and not buy.disabled and board.can_purchase_selected("line"))
     assert(not view.end_button.disabled and not view.immersive_battle_hud.end_turn_button.disabled)
+    var active_key:int=view._battle_summary_key()
+    var previous_confirmation:bool=board.require_order_confirmation
+    board.require_order_confirmation=not previous_confirmation
+    assert(view._battle_summary_key()!=active_key)
+    board.require_order_confirmation=previous_confirmation
+    assert(view._battle_summary_key()==active_key and board.state==baseline)
+    print("PASS economy UI summary key: both locks invalidate once, stable frames cached and confirmation flag included")
     print("PASS economy UI command locks: two forced purchase denials, four turn controls and recovery")
     buy.pressed.emit()
     assert(board.state["economy"]["credits"][0] == 100)
