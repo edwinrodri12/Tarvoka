@@ -6,6 +6,14 @@ const Session = preload("res://scripts/core/BattleSession.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const Terrain = preload("res://scripts/core/TerrainTactics.gd")
+const Economy = preload("res://scripts/core/UrbanEconomy.gd")
+const Weather = preload("res://scripts/core/Weather.gd")
+const Domains = preload("res://scripts/core/Domains.gd")
+const Hints = preload("res://scripts/core/TacticalHints.gd")
+const SiteOverlay = preload("res://scripts/ui/SiteOverlayData.gd")
+const SiteOverlays = SiteOverlay
+const Inspect = preload("res://scripts/ui/InspectionData.gd")
+const Dossier = preload("res://scripts/ui/UnitDossierData.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -130,5 +138,259 @@ func _run() -> void:
     assert(main.board.state == pristine)
 
     main.queue_free()
+    _check_local_cards()
     print("PASS terrain/site UI: true domain costs, city-only cover, fog-safe ownership, hotseat actions and responsive cards")
     quit(0)
+
+# Frozen pre-change card queries (9d0da00d); common text/terrain and unit
+# helpers remain identical. No production caller uses these reference paths.
+static func _legacy_inspection(state: Dictionary, friendly_id: String, enemy_id: String,
+        selected_site: Vector2i, inspected_cell: Vector2i, viewer: int = 0) -> Dictionary:
+    var empty: Dictionary = Inspect._card("none","","")
+    if viewer not in [0,1] or not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]):
+        return empty
+    for unit in state.get("units",[]):
+        if unit is Dictionary and str(unit.get("id","")) == friendly_id and int(unit.get("faction",-1)) == viewer and int(unit.get("hp",0)) > 0 and not friendly_id.is_empty():
+            return Inspect._own_unit(state,unit)
+    if not enemy_id.is_empty():
+        var result: Dictionary = Inspect._enemy_unit(state,enemy_id,viewer)
+        if result["kind"] != "none":
+            return result
+    var cell: Vector2i = selected_site if Rules.inside(selected_site,state["terrain"]) else inspected_cell
+    if not Rules.inside(cell,state["terrain"]):
+        return empty
+    var fogged: bool = Visibility.enabled(state)
+    var revealed: Dictionary = Visibility.explored_cells(state,viewer) if fogged else {}
+    var visible: Dictionary = Visibility.visible_cells(state,viewer) if fogged else {}
+    if fogged and not revealed.has(cell):
+        return Inspect._card("unknown","Area sin explorar","Envia un explorador para descubrir esta casilla.")
+    var economy: Dictionary = state.get("economy",{})
+    var site: Dictionary = Economy.site_at(economy,cell)
+    if not site.is_empty():
+        var owner_known: bool = not fogged or visible.has(cell) or int(site.get("owner",-1)) == viewer
+        return Inspect._installation(state,site,cell,owner_known,viewer)
+    return Inspect._land(Terrain.tile_at(state["terrain"],cell),cell)
+
+static func _legacy_dossier(state: Dictionary, friendly_id: String, enemy_id: String,
+        selected_site: Vector2i, selected_cell: Vector2i, viewer: int = 0) -> Dictionary:
+    var base: Dictionary = _legacy_inspection(state,friendly_id,enemy_id,selected_site,selected_cell,viewer)
+    var kind: String = str(base.get("kind","none"))
+    if kind == "friendly":
+        for unit in state.get("units",[]):
+            if unit is Dictionary and str(unit.get("id","")) == friendly_id and int(unit.get("faction",-1)) == viewer and int(unit.get("hp",0)) > 0:
+                return Dossier._unit_data(unit,state,true)
+    if kind == "enemy":
+        var observed: Dictionary = Visibility.observed_state(state,viewer)
+        for unit in observed.get("units",[]):
+            if unit is Dictionary and str(unit.get("id","")) == enemy_id and int(unit.get("faction",-1)) != viewer and int(unit.get("hp",0)) > 0:
+                return Dossier._unit_data(unit,observed,false)
+    if kind == "building":
+        var cell: Vector2i = selected_site if Rules.inside(selected_site,state["terrain"]) else selected_cell
+        var site: Dictionary = Economy.site_at(state.get("economy",{}),cell)
+        if site.is_empty():
+            return {}
+        var overlay: Dictionary = {}
+        for marker in SiteOverlay.snapshots(state,viewer):
+            if marker is Dictionary and marker.get("pos") == cell:
+                overlay = marker
+                break
+        var sight: Dictionary = Visibility.visible_cells(state,viewer) if Visibility.enabled(state) else {}
+        var known_owner: bool = not Visibility.enabled(state) or sight.has(cell) or int(site.get("owner",-1)) == viewer
+        var owner: int = int(site.get("owner",-1))
+        var owner_label: String = "Sin confirmar"
+        if known_owner:
+            owner_label = "Neutral" if owner == -1 else ("Aliado" if owner == viewer else "Rival")
+        var kind_name: String = str(site.get("kind",""))
+        var economy: Dictionary = state.get("economy",{})
+        var data := {
+            "kind":"building","name":str(base.get("title","")),
+            "owner":owner_label,"position":cell,"site_kind":kind_name,
+            "stats":[],"note":str(base.get("body",""))
+        }
+        if kind_name == "city":
+            var revenue: int = Economy.MODERN_CITY_INCOME if bool(economy.get("modern",false)) else Economy.CITY_INCOME
+            var pending: bool = bool(overlay.get("capture_pending",false))
+            data["stats"] = [
+                {"name":"INGRESO","value":"+%d/turno" % revenue},
+                {"name":"CAPTURA","value":"Al fin de turno" if pending else "Infantería"}
+            ]
+            if pending:
+                data["note"] = "Captura pendiente: se resuelve al terminar este turno, no al entrar en la ciudad."
+        elif bool(overlay.get("capture_pending",false)):
+            data["stats"] = [{"name":"CAPTURA","value":"Al fin de turno"}]
+            data["note"] = "Captura de base pendiente. La producción pasará a tu bando después de finalizar este turno."
+        elif known_owner and owner == viewer:
+            var production_state: String = str(overlay.get("status","unknown"))
+            var status_text := {
+                "ready":"Lista","used":"Usada","wait":"Otro turno",
+                "funds":"Sin créditos","blocked":"Bloqueada"
+            }
+            data["stats"] = [{"name":"PRODUCCIÓN","value":str(status_text.get(production_state,"No disponible"))}]
+            data["note"] = str(overlay.get("caption","")) + " · Centro de mando > Producción."
+        else:
+            data["stats"] = [{"name":"PRODUCCIÓN","value":"Propietario"}]
+        return data
+    return {} # Unknown terrain is shown by the existing safe text presenter.
+
+static func _legacy_context(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dictionary:
+    var empty := {"kind":"none"}
+    if viewer not in [0,1] or not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]) or not Rules.inside(cell,state["terrain"]):
+        return empty
+    var fog: bool = Visibility.enabled(state)
+    if fog and not Visibility.explored_cells(state,viewer).has(cell):
+        return {
+            "kind":"unknown","title":"ZONA SIN EXPLORAR",
+            "location":"%d,%d" % [cell.x+1,cell.y+1],
+            "movement":"Movimiento: sin datos","defense":"Cobertura: sin datos",
+            "status":"El terreno permanece oculto. Envia una unidad exploradora.",
+            "owner":"Sin confirmar","production":false,"capture_pending":false
+        }
+    var kind: String = Terrain.tile_at(state["terrain"],cell)
+    var marker: Dictionary = {}
+    # Source-of-truth redaction: unknown hostile owners cannot leak production
+    # status, even when the terrain beneath the site has been explored before.
+    for candidate in SiteOverlays.snapshots(state,viewer):
+        if candidate is Dictionary and candidate.get("pos",null) == cell:
+            marker = candidate
+            break
+    var climate: String = Weather.from_state(state)
+    var movement: String = "INF %s  ·  VEH %s  ·  ORU %s  ·  AIR %s  ·  MAR %s" % [
+        Context._cost(kind,Domains.GROUND,climate,Weather.FOOT),
+        Context._cost(kind,Domains.GROUND,climate,Weather.WHEELED,true),
+        Context._cost(kind,Domains.GROUND,climate,Weather.TRACKED,true),
+        Context._cost(kind,Domains.AIR,climate,Weather.AIR),
+        Context._cost(kind,Domains.NAVAL,climate,Weather.NAVAL)]
+    var cover: int = int(Terrain.COVER.get(kind,0))
+    if str(marker.get("kind","")) == "city":
+        cover += Terrain.CITY_COVER
+    var altitude: int = Terrain.height_of(kind)
+    var defense: String = "Cobertura terrestre +%d  ·  Altura %d" % [cover,altitude]
+    if altitude > 0:
+        defense += "  ·  ATQ +/-1 por desnivel"
+    var title: String = Hints.terrain_name(kind).to_upper()
+    var status: String = "Clima %s · costes de entrada por casilla, carretera más rápida para motor." % Weather.label(climate)
+    var owner := ""
+    var production := false
+    var capture_pending := false
+    var category := "terrain"
+    if not marker.is_empty():
+        category = "building"
+        title = str(Inspect.SITE_NAMES.get(str(marker.get("kind","")),"Instalacion")).to_upper()
+        var known: bool = bool(marker.get("owner_known",false))
+        var side: int = int(marker.get("owner",-2))
+        owner = "Sin confirmar"
+        if known:
+            owner = "Neutral" if side == -1 else ("Aliado" if side == viewer else "Rival")
+        capture_pending = bool(marker.get("capture_pending",false))
+        production = known and side == viewer and str(marker.get("kind","")) != "city"
+        var site_type: String = str(marker.get("kind",""))
+        if site_type == "city":
+            status = "Ingresos: +%d creditos por turno del propietario." % int(marker.get("income",0))
+        elif production:
+            var producer_text: Dictionary = {
+                "ready":"Produccion disponible","used":"Ya produjo este turno",
+                "wait":"Espera tu turno","funds":"Creditos insuficientes",
+                "blocked":"Produccion bloqueada"
+            }
+            status = str(producer_text.get(str(marker.get("status","")),"Sin produccion disponible"))
+        else:
+            status = "Instalacion militar. Propiedad %s." % owner.to_lower()
+        if capture_pending:
+            status += " Captura pendiente al finalizar turno."
+    return {
+        "kind":category,"title":title,
+        "location":"%d,%d" % [cell.x+1,cell.y+1],
+        "movement":movement,"defense":defense,
+        "status":status,"owner":owner,
+        "production":production,"capture_pending":capture_pending
+    }
+
+func _median(values:Array[float])->float:
+    values.sort()
+    return (values[values.size()/2-1]+values[values.size()/2])*0.5
+
+func _check_local_cards()->void:
+    var comparisons:int=0
+    var pairs:int=0
+    var invalid:=Vector2i(-1,-1)
+    for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
+        var map:Array=[]
+        for y in range(dims.y):
+            var row:Array=[]
+            for x in range(dims.x):
+                row.append("water" if y==0 else "plain")
+            map.append(row)
+        var economic:Dictionary=Economy.create(map,true)
+        assert(economic["sites"].size()==16)
+        var reserved:Dictionary={}
+        var probes:Array=[]
+        for site in economic["sites"]:
+            reserved[site["pos"]]=true
+            probes.append(site["pos"])
+        probes.append(Vector2i(1,0))
+        probes.append(invalid)
+        var count:int=48 if dims.x==10 else (128 if dims.x==24 else 248)
+        var army:Array=[]
+        for y in range(1,dims.y):
+            for x in range(dims.x):
+                var cell:=Vector2i(x,y)
+                if reserved.has(cell) or army.size()>=count:
+                    continue
+                var unit:Dictionary=Roles.make_unit("U%d"%army.size(),army.size()%2,cell,"line")
+                unit["vision"]=1
+                army.append(unit)
+        assert(army.size()==count)
+        var before:Array[float]=[]
+        var after:Array[float]=[]
+        for side in [0,1]:
+            var base:Dictionary=Session.start(army,map,side,true,true,true,true)
+            var own:=Vector2i(0 if side==0 else dims.x-1,0)
+            var remote:=Vector2i(dims.x-1 if side==0 else 0,0)
+            for mode in range(4):
+                var state:Dictionary=base.duplicate(true)
+                if mode==1:
+                    state["fog_enabled"]=false
+                elif mode==2:
+                    state["winner"]=1-side
+                elif mode==3:
+                    state["explored"][str(side)].append(remote)
+                var frozen:Dictionary=state.duplicate(true)
+                for cell in probes:
+                    var expected:Dictionary=_legacy_context(state,cell,side)
+                    var actual:Dictionary=Context.snapshot(state,cell,side)
+                    assert(actual==expected)
+                    var text_ref:Dictionary=_legacy_inspection(state,"","",invalid,cell,side)
+                    assert(Inspect.inspect(state,"","",invalid,cell,side)==text_ref)
+                    var dossier_ref:Dictionary=_legacy_dossier(state,"","",invalid,cell,side)
+                    assert(Dossier.inspect(state,"","",invalid,cell,side)==dossier_ref)
+                    comparisons+=3
+                if mode in [0,1]:
+                    for repeat in range(4):
+                        var old_ticks:int=0
+                        var new_ticks:int=0
+                        var reference:Array=[]
+                        var candidate:Array=[]
+                        for arm in ([0,1,1,0] if repeat%2==0 else [1,0,0,1]):
+                            var started:int=Time.get_ticks_usec()
+                            var result:Array=[]
+                            for cell in [own,remote,Vector2i(1,0)]:
+                                if arm==0:
+                                    result.append(_legacy_context(state,cell,side))
+                                    result.append(_legacy_dossier(state,"","",invalid,cell,side))
+                                else:
+                                    result.append(Context.snapshot(state,cell,side))
+                                    result.append(Dossier.inspect(state,"","",invalid,cell,side))
+                            if arm==0:
+                                old_ticks+=Time.get_ticks_usec()-started
+                                reference=result
+                            else:
+                                new_ticks+=Time.get_ticks_usec()-started
+                                candidate=result
+                        assert(reference==candidate)
+                        before.append(old_ticks/2.0)
+                        after.append(new_ticks/2.0)
+                        pairs+=1
+                assert(state==frozen)
+        print("LOCAL_CARDS_AB "+JSON.stringify({"map":str(dims),"units":count,"pairs":before.size(),"reference_median_us":_median(before),"local_median_us":_median(after)}))
+    assert(comparisons==1296 and pairs==48)
+    print("PASS local inspection cards: 1296 exact projections, 48 paired samples and immutable states")

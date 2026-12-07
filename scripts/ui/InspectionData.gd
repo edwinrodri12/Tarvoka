@@ -130,8 +130,9 @@ static func inspect(state: Dictionary, friendly_id: String, enemy_id: String,
     if not Rules.inside(cell,state["terrain"]):
         return empty
     var fogged: bool = Visibility.enabled(state)
-    var revealed: Dictionary = Visibility.explored_cells(state,viewer) if fogged else {}
-    var visible: Dictionary = Visibility.visible_cells(state,viewer) if fogged else {}
+    var sight: Dictionary = Visibility.sight_snapshot(state,viewer) if fogged else {}
+    var revealed: Dictionary = sight.get("explored",{})
+    var visible: Dictionary = sight.get("visible",{})
     if fogged and not revealed.has(cell):
         return _card("unknown","Area sin explorar","Envia un explorador para descubrir esta casilla.")
     var economy: Dictionary = state.get("economy",{})
