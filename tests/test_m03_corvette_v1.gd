@@ -83,7 +83,7 @@ func variant(faction:int,lod:int)->int:
     closed(hull,200 if lod>=13 else 96,0.25)
     check(hull.get_aabb().size.z>3.4 and hull.get_aabb().size.x<1.4,"long narrow escort hull")
     for label in ["Superestructura","Puente","Techo","SoporteMastil","PlataformaProa"]:
-        var expected:int=96 if lod>=13 and label=="Superestructura" else (80 if lod>=13 and label in ["SoporteMastil","Techo"] else 64)
+        var expected:int=(92 if label=="Superestructura" else (76 if label in ["SoporteMastil","Techo"] else 60)) if lod>=13 else 64
         closed(m.get_node("Buque/"+label) as MeshInstance3D,expected,0.001)
     var steel_mat:StandardMaterial3D=primary_material(hull)
     check((steel_mat.albedo_texture!=null)==(lod>=13),"inspection-only hull texture")
@@ -95,7 +95,7 @@ func variant(faction:int,lod:int)->int:
         var normal_image:Image=steel_mat.normal_texture.get_image()
         check(normal_image.get_width()==256 and normal_image.get_pixel(3,5)!=normal_image.get_pixel(14,9),"normal map contains relief, not a flat colour")
         var turret_body:MeshInstance3D=m.get_node("Buque/TorreProa/Carcasa")
-        closed(turret_body,96,0.002)
+        closed(turret_body,92,0.002)
         var turret_material:=turret_body.material_override as StandardMaterial3D
         check(turret_material.normal_texture!=steel_mat.normal_texture and turret_material.normal_texture!=null and turret_material.albedo_color!=steel_mat.albedo_color,"independent hull UV and turret microrelief")
         var turret_detail:Node3D=m.get_node("Buque/TorreProa/AcabadoTorreV16")
@@ -273,7 +273,7 @@ func variant(faction:int,lod:int)->int:
     check((deck_mat.albedo_texture!=null)==(lod>=8),"deck grain only LOD8/13")
     if lod>=8:
         var tex:Texture2D=deck_mat.albedo_texture
-        check(tex.get_width()==64 and tex.get_height()==64 and tex.get_image().has_mipmaps() and deck_mat.uv1_triplanar,"shared mipmapped deck grain")
+        check(tex.get_width()==(128 if lod>=13 else 64) and tex.get_height()==tex.get_width() and tex.get_image().has_mipmaps() and deck_mat.uv1_triplanar,"shared mipmapped deck grain")
     var color:Color=Style.faction_color(faction) if faction>=0 else Art.STEEL
     var bridge:MeshInstance3D=m.get_node("Buque/Puente") as MeshInstance3D
     check((bridge.material_override as StandardMaterial3D).albedo_color.is_equal_approx(Art.STEEL.lerp(color,0.60 if lod>=13 else 0.38)),"faction bridge paint by LOD")
@@ -285,7 +285,7 @@ func variant(faction:int,lod:int)->int:
         check(cabin.albedo_texture.get_width()==128 and cabin.albedo_texture.get_image().has_mipmaps() and cabin.normal_scale<0.25,"restrained cabin grain")
         var hatch:MeshInstance3D=m.get_node("Buque/TapaTecho")
         var frame:MeshInstance3D=m.get_node("Buque/MarcoTecho")
-        closed(hatch,32,0.0001)
+        closed(hatch,28,0.0001)
         check(hatch.position.y+hatch.get_aabb().position.y<frame.position.y+frame.get_aabb().end.y,"hatch physically seated on frame")
         for side in [-1,1]:
             var hinge:MeshInstance3D=m.get_node("Buque/BisagraTecho_%d"%side)
@@ -305,6 +305,24 @@ func variant(faction:int,lod:int)->int:
     if lod>=13:
         check(hull.mesh.get_surface_count()==3 and hull.material_override==null and steel_mat.vertex_color_use_as_albedo,"single closed hull with two real material surfaces")
         check(steel_mat.albedo_color.is_equal_approx(Art.STEEL.lightened(0.25).lerp(color,0.55)),"integrated faction coating")
+        var aft_deck:MeshInstance3D=m.get_node("Buque/CubiertaPopa")
+        var deck_image:Image=deck_mat.albedo_texture.get_image()
+        check(deck_image.get_pixel(64,12).v<deck_image.get_pixel(56,12).v,"authored deck tile seam")
+        var shared_drain:Texture2D=null
+        for side in [-1,1]:
+            closed(m.get_node("Buque/CajonServicio_%d"%side),60,0.001)
+            closed(m.get_node("Buque/AcabadoNavalV16/TapaServicio_%d"%side),60,0.0001)
+            var drain:MeshInstance3D=m.get_node("Buque/AcabadoCubiertaV113/DrenajePopa_%d"%side)
+            closed(drain,12,0.000001)
+            var bounds:AABB=drain.get_aabb()
+            check(drain.position.y+bounds.position.y<=aft_deck.position.y+aft_deck.get_aabb().end.y and drain.position.y+bounds.end.y>aft_deck.position.y+aft_deck.get_aabb().end.y,"drain cover intersects deck mounting plane")
+            var mat:=drain.material_override as StandardMaterial3D
+            check(mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and mat.albedo_texture.get_width()==192 and mat.albedo_texture.get_image().has_mipmaps(),"opaque textured drain cover")
+            if shared_drain!=null:
+                check(shared_drain==mat.albedo_texture,"shared drain texture")
+            shared_drain=mat.albedo_texture
+            var im:Image=shared_drain.get_image()
+            check(im.get_pixel(32,32).v<im.get_pixel(32,26).v,"dark slot and metal bar contrast")
         var deck_surface:StandardMaterial3D=hull.get_surface_override_material(1) as StandardMaterial3D
         check(deck_surface==deck_mat and deck_surface!=steel_mat and deck_surface.albedo_color==Art.DECK and deck_surface.roughness>0.85 and deck_surface.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"neutral matte deck not tinted by hull faction")
         check(deck_surface.normal_enabled and deck_surface.normal_texture!=null and deck_surface.normal_texture!=steel_mat.normal_texture and deck_surface.normal_texture.get_image().has_mipmaps(),"independent anti-slip normal map")
@@ -534,7 +552,7 @@ func _run()->void:
         var low:int=variant(faction,6)
         var mid:int=variant(faction,8)
         var high:int=variant(faction,13)
-        check(low==1332 and mid==1532 and high==6492,"exact tactical and bounded refined inspection allocations")
+        check(low==1332 and mid==1532 and high==6472,"exact tactical and optimized deck inspection allocations")
     check(workload.size()==135 and resources.size()*3<instances,"135 states and immutable mesh reuse")
     var first:Node3D=Art.build(0,13)
     var second:Node3D=Art.build(1,13)
@@ -615,7 +633,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.25","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.26","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -674,5 +692,5 @@ func _run()->void:
     await frame(view,folder,"inspection_aft")
     view.free()
     if failures==0:
-        print("PASS M03 V1.25: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.26: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)

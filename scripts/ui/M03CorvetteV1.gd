@@ -11,6 +11,8 @@ const GLASS:=Color("#31586b")
 const SAFETY:=Color("#b9a66d")
 static var _geometry:Dictionary={}
 static var _deck_texture:ImageTexture
+static var _deck_inspection_texture:ImageTexture
+static var _drain_texture:ImageTexture
 static var _steel_texture:ImageTexture
 static var _roughness_texture:ImageTexture
 static var _steel_normal:ImageTexture
@@ -156,7 +158,11 @@ static func _face(tool:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,outward:Vector3
         _vertex(tool,b,paint_hull)
         _vertex(tool,c,paint_hull)
 
-static func _loft(key:String,rings:Array[PackedVector3Array],paint_hull:bool=false)->ArrayMesh:
+static func _loft(key:String,rings:Array[PackedVector3Array],paint_hull:bool=false,compact_caps:bool=false)->ArrayMesh:
+    # Convex eight-sided end planes require six triangles, not eight.
+    # Only explicit inspection-only calls use this alternative topology.
+    if compact_caps:
+        key+=":compact_caps"
     if _geometry.has(key):
         return _geometry[key] as ArrayMesh
     var t:=SurfaceTool.new()
@@ -176,11 +182,15 @@ static func _loft(key:String,rings:Array[PackedVector3Array],paint_hull:bool=fal
             _face(t,a,c,d,outward,paint_hull)
     for i in [0,rings.size()-1]:
         var ring:PackedVector3Array=rings[i]
-        var center:=Vector3.ZERO
-        for p in ring:
-            center+=p/8.0
-        for k in range(8):
-            _face(t,center,ring[k],ring[(k+1)%8],Vector3.BACK if i>0 else Vector3.FORWARD,paint_hull)
+        if compact_caps:
+            for k in range(1,7):
+                _face(t,ring[0],ring[k],ring[k+1],Vector3.BACK if i>0 else Vector3.FORWARD,paint_hull)
+        else:
+            var center:=Vector3.ZERO
+            for p in ring:
+                center+=p/8.0
+            for k in range(8):
+                _face(t,center,ring[k],ring[(k+1)%8],Vector3.BACK if i>0 else Vector3.FORWARD,paint_hull)
     t.generate_normals()
     var mesh:ArrayMesh=t.commit()
     _geometry[key]=mesh
@@ -336,7 +346,7 @@ static func _cabin_profile()->ArrayMesh:
         p.z=lerpf(-0.65,-0.58,(p.y+0.205)/0.377)
         front[i]=p
     rings[0]=front
-    return _loft("cabin_raked_v119",rings)
+    return _loft("cabin_raked_v119",rings,false,true)
 
 # Six real longitudinal armour sections: a broad lower turret body,
 # tapered upper front and rear and a chamfered shoulder.
@@ -348,7 +358,7 @@ static func _turret_profile()->ArrayMesh:
         _ring(0.070,0.175,-0.095,0.095),
         _ring(0.128,0.156,-0.095,0.086),
         _ring(0.155,0.128,-0.095,0.068)]
-    return _loft("turret_sculpt_v114",rings)
+    return _loft("turret_sculpt_v114",rings,false,true)
 
 # Lower roof edge remains attached to the bridge; the roof is an authored
 # curved crown, with a distinct chamfer rather than a thick flat box.
@@ -359,7 +369,7 @@ static func _roof_profile()->ArrayMesh:
         _ring(-0.130,0.390,-0.0375,0.0375),
         _ring(0.180,0.388,-0.0375,0.0375),
         _ring(0.300,0.324,-0.0375,0.022)]
-    return _loft("roof_sculpt_v114",rings)
+    return _loft("roof_sculpt_v114",rings,false,true)
 
 static func _mast_profile()->ArrayMesh:
     var key:String="mast_profile_v110"
@@ -371,7 +381,7 @@ static func _mast_profile()->ArrayMesh:
         _ring(-0.02,0.135,-0.13,0.13),
         _ring(0.16,0.116,-0.118,0.118),
         _ring(0.325,0.085,-0.085,0.085)]
-    var raw:ArrayMesh=_loft("mast_profile_local_v110",rings)
+    var raw:ArrayMesh=_loft("mast_profile_local_v110",rings,false,true)
     var arrays:Array=raw.surface_get_arrays(0)
     var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
     var normals:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
@@ -389,7 +399,7 @@ static func _mast_profile()->ArrayMesh:
     _geometry[key]=result
     return result
 
-static func _block(parent:Node3D,label:String,where:Vector3,size:Vector3,mat:Material)->MeshInstance3D:
+static func _block(parent:Node3D,label:String,where:Vector3,size:Vector3,mat:Material,compact_caps:bool=false)->MeshInstance3D:
     var w:float=size.x*0.5
     var h:float=size.y*0.5
     var z:float=size.z*0.5
@@ -397,7 +407,7 @@ static func _block(parent:Node3D,label:String,where:Vector3,size:Vector3,mat:Mat
     var rings:Array[PackedVector3Array]=[
         _ring(-z,w*0.84,-h,h*0.82),_ring(-z*0.77,w,-h,h),
         _ring(z*0.77,w,-h,h),_ring(z,w*0.84,-h,h*0.82)]
-    return _put(parent,label,_loft(key,rings),mat,where)
+    return _put(parent,label,_loft(key,rings,false,compact_caps),mat,where)
 
 # Original deterministic deck grain, no imported asset or runtime randomness.
 static func _deck_grain()->ImageTexture:
@@ -414,6 +424,45 @@ static func _deck_grain()->ImageTexture:
     image.generate_mipmaps()
     _deck_texture=ImageTexture.create_from_image(image)
     return _deck_texture
+
+# Inspection-only nonslip deck tiles with diagonal grip and drainage seams.
+# Keep the neutral deck material tint, LOD8 grain and shared resources.
+static func _deck_inspection_grain()->ImageTexture:
+    if _deck_inspection_texture!=null:
+        return _deck_inspection_texture
+    var image:=Image.create(128,128,false,Image.FORMAT_RGB8)
+    for y in range(128):
+        for x in range(128):
+            var u:float=float(x)
+            var v:float=float(y)
+            var seam:float=maxf(1.0-smoothstep(0.0,1.9,minf(fposmod(u,64.0),64.0-fposmod(u,64.0))),1.0-smoothstep(0.0,1.9,minf(fposmod(v,64.0),64.0-fposmod(v,64.0))))
+            var grip:float=pow(maxf(0.0,cos((u+v)*TAU/16.0)*cos(v*TAU/16.0)),6.0)
+            var grain:float=0.016*sin(u*1.7+v*2.1)+0.012*cos(u*2.4-v*0.9)
+            var value:float=clampf(0.91+0.035*grip+grain-0.11*seam,0.74,0.98)
+            image.set_pixel(x,y,Color(value,value,value))
+    image.generate_mipmaps()
+    _deck_inspection_texture=ImageTexture.create_from_image(image)
+    return _deck_inspection_texture
+
+# Opaque recessed-looking drain slots in an actual mounted cover plate.
+# This is a surface texture, not a perforation through the hull.
+static func _drain_grain()->ImageTexture:
+    if _drain_texture!=null:
+        return _drain_texture
+    var image:=Image.create(192,128,false,Image.FORMAT_RGB8)
+    for y in range(128):
+        for x in range(192):
+            var u:float=(float(x%64)+0.5)/64.0
+            var v:float=(float(y%64)+0.5)/64.0
+            var edge:float=minf(minf(u,1.0-u),minf(v,1.0-v))
+            var slot:float=(1.0-smoothstep(0.14,0.20,absf(fposmod(v*5.0,1.0)-0.5)))*smoothstep(0.18,0.24,u)*(1.0-smoothstep(0.76,0.82,u))
+            slot*=smoothstep(0.13,0.23,edge)
+            var value:float=lerpf(0.66,0.17,slot)
+            value=lerpf(0.86,value,smoothstep(0.025,0.10,edge))
+            image.set_pixel(x,y,Color(value,value,value))
+    image.generate_mipmaps()
+    _drain_texture=ImageTexture.create_from_image(image)
+    return _drain_texture
 
 # Fine opaque mottling for the close inspection model. The tactical materials
 # stay byte-identical and no per-instance textures or shader variants are made.
@@ -1086,7 +1135,7 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.25")
+    root.set_meta("m03_art_revision","1.26")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -1123,6 +1172,7 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
         _superstructure_finish(bridge_paint,false)
         _inspection_steel(painted)
         _inspection_steel(dark)
+        deck.albedo_texture=_deck_inspection_grain()
         deck.normal_enabled=true
         deck.normal_texture=_finish_normal(true)
         deck.normal_scale=0.90
@@ -1173,14 +1223,14 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
         hull.set_surface_override_material(2,lower_finish)
         hull.set_meta("m03_hull_surface_finish",true)
     _box(ship,"CubiertaPopa",Vector3(0,0.455,1.08),Vector3(0.83,0.026,0.91),deck)
-    _block(ship,"PlataformaProa",Vector3(0,0.461,-1.04),Vector3(0.60,0.034,0.48),deck)
+    _block(ship,"PlataformaProa",Vector3(0,0.461,-1.04),Vector3(0.60,0.034,0.48),deck,lod>=13)
     if lod>=13:
         var cabin_finish:=_mat(STEEL.lerp(paint,0.42),0.59,0.27)
         _superstructure_finish(cabin_finish,false)
         _put(ship,"Superestructura",_cabin_profile(),cabin_finish,Vector3(0,0.63,-0.12))
     else:
         _block(ship,"Superestructura",Vector3(0,0.63,-0.12),Vector3(0.91,0.41,1.25),steel)
-    _block(ship,"Puente",Vector3(0,0.94,-0.41),Vector3(0.72,0.25,0.55),bridge_paint)
+    _block(ship,"Puente",Vector3(0,0.94,-0.41),Vector3(0.72,0.25,0.55),bridge_paint,lod>=13)
     if lod>=13:
         var roof_finish:=_mat(STEEL.darkened(0.04),0.72,0.16)
         _superstructure_finish(roof_finish,true)
@@ -1194,7 +1244,7 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
         _box(ship,"PanelFaccion_%d"%side,Vector3(s*0.654,0.27,0.05),Vector3(0.020,0.10,0.87),painted).rotation.y=s*0.037
         _box(ship,"CristalLateral_%d"%side,Vector3(s*0.356,0.95,-0.42),Vector3(0.019,0.105,0.26),glass)
         _box(ship,"Pasillo_%d"%side,Vector3(s*0.50,0.457,0.00),Vector3(0.09,0.025,1.18),deck)
-        _block(ship,"CajonServicio_%d"%side,Vector3(s*0.31,0.57,0.66),Vector3(0.23,0.24,0.31),dark)
+        _block(ship,"CajonServicio_%d"%side,Vector3(s*0.31,0.57,0.66),Vector3(0.23,0.24,0.31),dark,lod>=13)
         _round(ship,"Escape_%d"%side,Vector3(s*0.16,0.93,0.33),0.087,0.24,8,dark,0.85)
     var turret:=_node(ship,"TorreProa",Vector3(0,0.472,-1.02))
     _round(turret,"Base",Vector3(0,0.035,0),0.185,0.07,10,dark)
@@ -1256,7 +1306,7 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
             _ring(0.13,0.20,-0.009,0.011)]
         var hatch_finish:=_mat(STEEL.lerp(paint,0.22),0.82,0.16)
         _superstructure_finish(hatch_finish,true)
-        _put(ship,"TapaTecho",_loft("roof_hatch_v125",hatch_rings),hatch_finish,Vector3(0,1.150,-0.41))
+        _put(ship,"TapaTecho",_loft("roof_hatch_v125",hatch_rings,false,true),hatch_finish,Vector3(0,1.150,-0.41))
         for side in [-1,1]:
             _box(ship,"BisagraTecho_%d"%side,Vector3(float(side)*0.125,1.153,-0.28),Vector3(0.036,0.023,0.044),dark)
         for side in [-1,1]:
@@ -1335,7 +1385,7 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
             _hull_plate(fittings,side,"Identificador_%d"%side,-0.56,0.249,0.078,0.074,enamel)
             # Sculpted deck access and a capped ventilator housing.
             _box(fittings,"PedestalServicio_%d"%side,Vector3(s*0.31,0.452,0.66),Vector3(0.25,0.022,0.34),edge_metal)
-            _block(fittings,"TapaServicio_%d"%side,Vector3(s*0.31,0.699,0.66),Vector3(0.24,0.028,0.32),panel)
+            _block(fittings,"TapaServicio_%d"%side,Vector3(s*0.31,0.699,0.66),Vector3(0.24,0.028,0.32),panel,true)
             for i in range(4):
                 _box(fittings,"RejillaServicio_%d_%d"%[side,i],Vector3(s*0.31,0.716,0.56+0.063*i),Vector3(0.17,0.011,0.018),dark)
             # Anchor fairlead inset into the foredeck, closed flared cap.
@@ -1381,6 +1431,8 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
         _box(radar_finish,"VigaPosterior",Vector3(0,0.15,0.05),Vector3(0.34,0.04,0.018),dark)
         _round(fittings,"BalizaMastil",Vector3(0,1.409,0.10),0.032,0.026,6,enamel)
         var deck_detail:=_node(ship,"AcabadoCubiertaV113")
+        var drain_finish:=_mat(Color("#a2adb0"),0.79,0.32)
+        drain_finish.albedo_texture=_drain_grain()
         # Foredeck rails sit on the existing platform, not on air.
         for side in [-1,1]:
             var s:float=float(side)
@@ -1388,6 +1440,7 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
                 _box(deck_detail,"PieProa_%d_%d"%[side,i],Vector3(s*0.235,0.507,-1.16+0.20*i),Vector3(0.024,0.065,0.024),edge_metal)
             _box(deck_detail,"PasamanosProa_%d"%side,Vector3(s*0.235,0.535,-1.06),Vector3(0.024,0.022,0.225),steel)
             _box(deck_detail,"FranjaAntideslizante_%d"%side,Vector3(s*0.245,0.471,1.03),Vector3(0.062,0.008,0.34),rubber)
+            _box(deck_detail,"DrenajePopa_%d"%side,Vector3(s*0.33,0.471,1.18),Vector3(0.080,0.009,0.105),drain_finish)
             _box(deck_detail,"MarcoEscotilla_%d"%side,Vector3(s*0.115,0.472,1.37),Vector3(0.020,0.014,0.175),edge_metal)
             _box(deck_detail,"MarcoEscotillaExtremo_%d"%side,Vector3(0,0.472,1.37+s*0.087),Vector3(0.235,0.014,0.018),edge_metal)
         var cabin_detail:=_node(ship,"AcabadoSuperestructuraV110")
