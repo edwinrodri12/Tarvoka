@@ -20,6 +20,8 @@ static var _deck_normal:ImageTexture
 static var _hull_finish_maps:Dictionary={}
 static var _superstructure_maps:Dictionary={}
 static var _glass_finish:ImageTexture
+static var _service_maps:Dictionary={}
+static var _cabin_maps:Array[ImageTexture]=[]
 static var _smoke_texture:ImageTexture
 static var _flame_texture:ImageTexture
 static var _flash_texture:ImageTexture
@@ -346,7 +348,36 @@ static func _cabin_profile()->ArrayMesh:
         p.z=lerpf(-0.65,-0.58,(p.y+0.205)/0.377)
         front[i]=p
     rings[0]=front
-    return _loft("cabin_raked_v119",rings,false,true)
+    return _cabin_uv_shell(_loft("cabin_raked_v119",rings,false,true))
+
+# Project onto the dominant face plane, not a generic triplanar grain.
+# Every triangle retains the original vertices, winding and flat normals.
+# Three padded atlas zones: flanks, fore/aft bulkheads, upper/lower planes.
+static func _cabin_uv_shell(raw:ArrayMesh)->ArrayMesh:
+    var key:String="cabin_uv_shell_v128"
+    if _geometry.has(key):
+        return _geometry[key] as ArrayMesh
+    var arrays:Array=raw.surface_get_arrays(0)
+    var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+    var normals:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+    var bounds:AABB=raw.get_aabb()
+    var t:=SurfaceTool.new()
+    t.begin(Mesh.PRIMITIVE_TRIANGLES)
+    for i in range(0,vertices.size(),3):
+        var direction:Vector3=(vertices[i+1]-vertices[i]).cross(vertices[i+2]-vertices[i]).abs()
+        var zone:int=0 if direction.x>=direction.y and direction.x>=direction.z else (1 if direction.z>=direction.y else 2)
+        for j in range(3):
+            var p:Vector3=vertices[i+j]
+            var q:Vector3=(p-bounds.position)/bounds.size
+            var uv:=Vector2(q.z,1.0-q.y) if zone==0 else (Vector2(q.x,1.0-q.y) if zone==1 else Vector2(q.x,q.z))
+            t.set_normal(normals[i+j])
+            t.set_color(Color.WHITE)
+            t.set_uv(Vector2((float(zone)*128.0+4.0+120.0*uv.x)/384.0,(4.0+120.0*uv.y)/128.0))
+            t.add_vertex(p)
+    t.generate_tangents()
+    var mesh:ArrayMesh=t.commit()
+    _geometry[key]=mesh
+    return mesh
 
 # Six real longitudinal armour sections: a broad lower turret body,
 # tapered upper front and rear and a chamfered shoulder.
@@ -630,6 +661,107 @@ static func _glazing_finish()->ImageTexture:
     image.generate_mipmaps()
     _glass_finish=ImageTexture.create_from_image(image)
     return _glass_finish
+
+# Closed vent and access-door geometry already exists. Give the inspection
+# version a dedicated opaque, mipmapped relief atlas rather than adding
+# more coplanar meshes. Each BoxMesh face uses the same 64px tile.
+static func _service_relief(u:float,v:float,vent:bool)->Vector2:
+    var edge:float=minf(minf(u,1.0-u),minf(v,1.0-v))
+    var seam:float=1.0-smoothstep(0.012,0.028,absf(edge-0.14))
+    if vent:
+        var inner:float=smoothstep(0.09,0.16,edge)
+        var phase:float=fposmod(v*6.0,1.0)
+        var slot:float=(1.0-smoothstep(0.13,0.29,absf(phase-0.23)))*inner
+        var lip:float=(1.0-smoothstep(0.05,0.17,absf(phase-0.53)))*inner
+        return Vector2(slot,0.15*lip-0.18*slot)
+    var bolt:float=0.0
+    for x in [0.08,0.92]:
+        for y in [0.08,0.92]:
+            bolt=maxf(bolt,1.0-smoothstep(0.019,0.039,Vector2(u-x,v-y).length()))
+    return Vector2(seam,0.13*smoothstep(0.15,0.21,edge)-0.09*seam+0.12*bolt)
+
+static func _service_finish(vent:bool)->StandardMaterial3D:
+    if not _service_maps.has(vent):
+        var albedo:=Image.create(192,128,false,Image.FORMAT_RGB8)
+        var normal:=Image.create(192,128,false,Image.FORMAT_RGB8)
+        var step:float=1.0/64.0
+        for y in range(128):
+            for x in range(192):
+                var u:float=(float(x%64)+0.5)*step
+                var v:float=(float(y%64)+0.5)*step
+                var detail:Vector2=_service_relief(u,v,vent)
+                var base:Color=Color("#53666f") if vent else Color("#76868d")
+                var recess:Color=Color("#17242d") if vent else Color("#394b54")
+                var tone:Color=base.lerp(recess,detail.x*0.92)
+                tone=tone.lightened(maxf(0.0,detail.y)*0.65)
+                albedo.set_pixel(x,y,tone)
+                var dx:float=_service_relief(clampf(u+step,0.0,1.0),v,vent).y-_service_relief(clampf(u-step,0.0,1.0),v,vent).y
+                var dy:float=_service_relief(u,clampf(v+step,0.0,1.0),vent).y-_service_relief(u,clampf(v-step,0.0,1.0),vent).y
+                var n:Vector3=Vector3(-dx*1.25,-dy*1.25,1.0).normalized()
+                normal.set_pixel(x,y,Color(n.x*0.5+0.5,n.y*0.5+0.5,n.z*0.5+0.5))
+        var maps:Array[ImageTexture]=[]
+        for image in [albedo,normal]:
+            image.generate_mipmaps()
+            maps.append(ImageTexture.create_from_image(image))
+        _service_maps[vent]=maps
+    var maps:Array=_service_maps[vent]
+    var mat:=_mat(Color.WHITE,0.82 if vent else 0.72,0.12 if vent else 0.18)
+    mat.albedo_texture=maps[0]
+    mat.normal_enabled=true
+    mat.normal_texture=maps[1]
+    mat.normal_scale=0.55
+    mat.texture_repeat=false
+    return mat
+
+# Large-scale panel placement is specific to each shell face. Longitudinal
+# welds, a lower splash band and restrained weathering use the actual UVs,
+# preserving the original faction tint and leaving the hull watertight.
+static func _cabin_panel(u:float,v:float,zone:int)->Vector3:
+    var count:float=4.0 if zone==0 else (2.0 if zone==1 else 3.0)
+    var local:float=u*count
+    var sx:float=1.0-smoothstep(0.006,0.017,absf(local-roundf(local))/count)
+    var sy:float=1.0-smoothstep(0.006,0.018,minf(absf(v-0.18),absf(v-0.82)))
+    var seam:float=maxf(sx,sy)
+    var drip:float=pow(maxf(0.0,cos(u*TAU*count)),14.0)*smoothstep(0.18,0.42,v)*(1.0-smoothstep(0.78,0.98,v))
+    var bolt:float=(1.0-smoothstep(0.008,0.018,absf(local-roundf(local))/count))*(1.0-smoothstep(0.009,0.021,minf(absf(v-0.14),absf(v-0.86))))
+    var grain:float=0.009*sin(u*311.0+v*219.0)+0.006*cos(u*193.0-v*367.0)
+    var splash:float=smoothstep(0.80,0.98,v) if zone!=2 else 0.0
+    var tone:float=0.97-0.15*seam-0.05*drip-0.085*splash+0.08*bolt+grain
+    if zone==2:
+        tone-=0.035
+    return Vector3(clampf(tone,0.0,1.0),clampf(0.84+0.11*seam+0.035*drip+grain,0.0,1.0),-0.12*seam+0.09*bolt+grain*0.20)
+
+static func _cabin_shell_finish(mat:StandardMaterial3D)->void:
+    if _cabin_maps.is_empty():
+        var albedo:=Image.create(384,128,false,Image.FORMAT_RGB8)
+        var rough:=Image.create(384,128,false,Image.FORMAT_RGB8)
+        var normal:=Image.create(384,128,false,Image.FORMAT_RGB8)
+        var step:float=1.0/120.0
+        for y in range(128):
+            for x in range(384):
+                var zone:int=int(x/128)
+                var u:float=clampf((float(x%128)-3.5)*step,0.0,1.0)
+                var v:float=clampf((float(y)-3.5)*step,0.0,1.0)
+                var detail:Vector3=_cabin_panel(u,v,zone)
+                albedo.set_pixel(x,y,Color(detail.x,detail.x,detail.x))
+                rough.set_pixel(x,y,Color(detail.y,detail.y,detail.y))
+                var dx:float=_cabin_panel(clampf(u+step,0.0,1.0),v,zone).z-_cabin_panel(clampf(u-step,0.0,1.0),v,zone).z
+                var dy:float=_cabin_panel(u,clampf(v+step,0.0,1.0),zone).z-_cabin_panel(u,clampf(v-step,0.0,1.0),zone).z
+                var n:Vector3=Vector3(-dx*1.35,-dy*1.35,1.0).normalized()
+                normal.set_pixel(x,y,Color(n.x*0.5+0.5,n.y*0.5+0.5,n.z*0.5+0.5))
+        for image in [albedo,rough,normal]:
+            image.generate_mipmaps()
+            _cabin_maps.append(ImageTexture.create_from_image(image))
+    mat.albedo_texture=_cabin_maps[0]
+    mat.roughness_texture=_cabin_maps[1]
+    mat.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
+    mat.normal_enabled=true
+    mat.normal_texture=_cabin_maps[2]
+    mat.normal_scale=0.38
+    mat.texture_repeat=false
+    mat.roughness=0.94
+    mat.metallic=0.10
+    mat.metallic_specular=0.30
 
 static func _inspection_steel(mat:StandardMaterial3D)->void:
     mat.normal_enabled=true
@@ -1135,7 +1267,7 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.26")
+    root.set_meta("m03_art_revision","1.28")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -1226,7 +1358,7 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
     _block(ship,"PlataformaProa",Vector3(0,0.461,-1.04),Vector3(0.60,0.034,0.48),deck,lod>=13)
     if lod>=13:
         var cabin_finish:=_mat(STEEL.lerp(paint,0.42),0.59,0.27)
-        _superstructure_finish(cabin_finish,false)
+        _cabin_shell_finish(cabin_finish)
         _put(ship,"Superestructura",_cabin_profile(),cabin_finish,Vector3(0,0.63,-0.12))
     else:
         _block(ship,"Superestructura",Vector3(0,0.63,-0.12),Vector3(0.91,0.41,1.25),steel)
@@ -1271,10 +1403,11 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
     for side in [-1,1]:
         _box(ship,"MarcaLateral_%d"%side,Vector3(float(side)*0.28,0.474,1.17),Vector3(0.018,0.009,0.35),safety)
     if lod>=8:
+        var vent_finish:StandardMaterial3D=_service_finish(true) if lod>=13 else dark
         for side in [-1,1]:
             var s:float=float(side)
             for i in range(3):
-                _box(ship,"Respiradero_%d_%d"%[side,i],Vector3(s*0.46,0.69,0.05+0.11*i),Vector3(0.025,0.105,0.052),dark)
+                _box(ship,"Respiradero_%d_%d"%[side,i],Vector3(s*0.46,0.69,0.05+0.11*i),Vector3(0.025,0.105,0.052),vent_finish)
             _round(ship,"Amarra_%d"%side,Vector3(s*0.28,0.49,1.52),0.043,0.075,8,steel)
             _box(ship,"Luz_%d"%side,Vector3(s*0.354,1.015,-0.37),Vector3(0.045,0.055,0.08),safety)
         _box(ship,"BarraPopa",Vector3(0,0.53,1.57),Vector3(0.68,0.035,0.035),steel)
@@ -1444,6 +1577,7 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
             _box(deck_detail,"MarcoEscotilla_%d"%side,Vector3(s*0.115,0.472,1.37),Vector3(0.020,0.014,0.175),edge_metal)
             _box(deck_detail,"MarcoEscotillaExtremo_%d"%side,Vector3(0,0.472,1.37+s*0.087),Vector3(0.235,0.014,0.018),edge_metal)
         var cabin_detail:=_node(ship,"AcabadoSuperestructuraV110")
+        var service_door:=_service_finish(false)
         var mast_panel:=_mat(Color("#35454e"),0.67,0.32)
         _inspection_steel(mast_panel)
         # Access grille mounted onto the actual inclined forward bulkhead.
@@ -1473,7 +1607,7 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
             # Rear access doors flank the original ladder; depth intersects
             # the real transom of the new six-station cabin.
             _box(cabin_detail,"MarcoServicioPopa_%d"%side,Vector3(s*0.225,0.61,0.511),Vector3(0.19,0.205,0.022),mast_panel)
-            _box(cabin_detail,"PuertaServicioPopa_%d"%side,Vector3(s*0.225,0.61,0.524),Vector3(0.158,0.173,0.018),steel)
+            _box(cabin_detail,"PuertaServicioPopa_%d"%side,Vector3(s*0.225,0.61,0.524),Vector3(0.158,0.173,0.018),service_door)
             _box(cabin_detail,"TiradorServicioPopa_%d"%side,Vector3(s*0.18,0.61,0.538),Vector3(0.019,0.047,0.016),edge_metal)
             for i in [-1,1]:
                 _box(cabin_detail,"BisagraServicio_%d_%d"%[side,i],Vector3(s*0.302,0.61+float(i)*0.058,0.531),Vector3(0.021,0.029,0.019),edge_metal)
