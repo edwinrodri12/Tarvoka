@@ -64,9 +64,11 @@ func counts(model:Node3D,all_meshes:Array[MeshInstance3D])->Vector4i:
             result.z+=1
             result.w+=triangles
         var mat:=primary_material(n)
-        if n.get_meta("m03_smoke_billboard",false) or n.get_meta("m03_flame_billboard",false):
+        if n.get_meta("m03_smoke_billboard",false) or n.get_meta("m03_flame_billboard",false) or n.get_meta("m03_impact_billboard",false):
             var path:String=str(model.get_path_to(n))
             var allowed:bool=path.begins_with("Buque/Dano/Humo/NubeSuave_") if n.get_meta("m03_smoke_billboard",false) else path.begins_with("Buque/Dano/Fuego/LlamaSuave_")
+            if n.get_meta("m03_impact_billboard",false):
+                allowed=path in ["Buque/TorreProa/DestelloProa/Luz","Buque/Impacto/Destello","Buque/Impacto/Onda","Buque/Impacto/NubeImpacto"] or path.begins_with("Buque/Impacto/NubesExplosionV117/Lobulo_")
             check(allowed and mat!=null and mat.transparency==BaseMaterial3D.TRANSPARENCY_ALPHA and mat.billboard_mode==BaseMaterial3D.BILLBOARD_ENABLED and mat.billboard_keep_scale and mat.albedo_color.a>0.0 and mat.albedo_color.a<1.0,"only explicit soft FX may be transparent")
         else:
             check(mat!=null and mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and is_equal_approx(mat.albedo_color.a,1.0),"opaque physical material")
@@ -78,7 +80,7 @@ func variant(faction:int,lod:int)->int:
     var list:Array[MeshInstance3D]=[]
     meshes(m,list)
     var hull:MeshInstance3D=m.get_node("Buque/Casco") as MeshInstance3D
-    closed(hull,160 if lod>=13 else 96,0.25)
+    closed(hull,200 if lod>=13 else 96,0.25)
     check(hull.get_aabb().size.z>3.4 and hull.get_aabb().size.x<1.4,"long narrow escort hull")
     for label in ["Superestructura","Puente","Techo","SoporteMastil","PlataformaProa"]:
         var expected:int=96 if lod>=13 and label=="Superestructura" else (80 if lod>=13 and label in ["SoporteMastil","Techo"] else 64)
@@ -86,15 +88,15 @@ func variant(faction:int,lod:int)->int:
     var steel_mat:StandardMaterial3D=primary_material(hull)
     check((steel_mat.albedo_texture!=null)==(lod>=13),"inspection-only hull texture")
     if lod>=13:
-        check(steel_mat.albedo_texture.get_width()==64 and steel_mat.albedo_texture.get_image().has_mipmaps(),"mipmapped steel grain")
+        check(steel_mat.albedo_texture.get_width()==256 and steel_mat.albedo_texture.get_height()==128 and steel_mat.albedo_texture.get_image().has_mipmaps() and not steel_mat.uv1_triplanar,"mipmapped authored hull UV grain")
         check(steel_mat.roughness_texture!=null and steel_mat.roughness_texture.get_image().has_mipmaps(),"real mipmapped roughness map")
         check(steel_mat.normal_enabled and steel_mat.normal_texture!=null and steel_mat.normal_texture.get_image().has_mipmaps(),"real shared steel normal finish")
         var normal_image:Image=steel_mat.normal_texture.get_image()
-        check(normal_image.get_width()==64 and normal_image.get_pixel(3,5)!=normal_image.get_pixel(14,9),"normal map contains relief, not a flat colour")
+        check(normal_image.get_width()==256 and normal_image.get_pixel(3,5)!=normal_image.get_pixel(14,9),"normal map contains relief, not a flat colour")
         var turret_body:MeshInstance3D=m.get_node("Buque/TorreProa/Carcasa")
         closed(turret_body,96,0.002)
         var turret_material:=turret_body.material_override as StandardMaterial3D
-        check(turret_material.normal_texture==steel_mat.normal_texture and turret_material.albedo_color!=steel_mat.albedo_color,"shared relief and independent turret paint")
+        check(turret_material.normal_texture!=steel_mat.normal_texture and turret_material.normal_texture!=null and turret_material.albedo_color!=steel_mat.albedo_color,"independent hull UV and turret microrelief")
         var turret_detail:Node3D=m.get_node("Buque/TorreProa/AcabadoTorreV16")
         var collar:MeshInstance3D=turret_detail.get_node("Manguito")
         var barrel:MeshInstance3D=m.get_node("Buque/TorreProa/Silueta")
@@ -107,6 +109,14 @@ func variant(faction:int,lod:int)->int:
             var faces:int=part.mesh.get_faces().size()/3
             closed(part,faces,0.000000001)
         for side in [-1,1]:
+            var guide:MeshInstance3D=finish.get_node("GuiaAmarreProa_%d"%side)
+            closed(guide,64,0.0001)
+            var guide_faces:PackedVector3Array=guide.mesh.get_faces()
+            for i in range(0,guide_faces.size(),3):
+                var center:Vector3=(guide_faces[i]+guide_faces[i+1]+guide_faces[i+2])/3.0
+                check(Vector2(center.x/0.039,center.z/0.028).length()>0.8,"actual unobstructed annular bore")
+            var floor:MeshInstance3D=finish.get_node("RanuraAmarre_%d"%side)
+            check(floor.position.y+floor.get_aabb().end.y<guide.position.y+guide.get_aabb().end.y-0.015,"fairlead floor recessed below real rim")
             var rail:MeshInstance3D=finish.get_node("PasamanosPopa_%d"%side)
             for i in range(3):
                 var post:MeshInstance3D=finish.get_node("PostePopa_%d_%d"%[side,i])
@@ -115,12 +125,52 @@ func variant(faction:int,lod:int)->int:
             for point in hull_strip.mesh.get_faces():
                 var p:Vector3=hull_strip.transform*point
                 check(p.z>=-0.77 and p.z<=0.58 and p.y>=0.025 and p.y<=0.326,"midship trim fits known hull plane")
+        for side in [-1,1]:
+            var rim:MeshInstance3D=finish.get_node("BordeEscape_%d"%side)
+            var floor:MeshInstance3D=finish.get_node("BocaEscape_%d"%side)
+            closed(rim,64,0.0001)
+            check(floor.position.y+floor.get_aabb().end.y<rim.position.y+rim.get_aabb().end.y-0.015,"exhaust floor recessed below rim")
+            var exhaust_faces:PackedVector3Array=rim.mesh.get_faces()
+            for i in range(0,exhaust_faces.size(),3):
+                var center:Vector3=(exhaust_faces[i]+exhaust_faces[i+1]+exhaust_faces[i+2])/3.0
+                check(Vector2(center.x,center.z).length()>0.039,"real annular exhaust opening")
+            for end in [-1,1]:
+                closed(m.get_node("Buque/FijacionMastil_%d_%d"%[side,end]),20,0.000001)
+            for panel_index in range(3):
+                for end in [-1,1]:
+                    for edge in [-1,1]:
+                        var bolt:MeshInstance3D=m.get_node("Buque/Fijacion_%d_%d_%d_%d"%[side,panel_index,end,edge])
+                        closed(bolt,20,0.0000001)
+                        check(absf(bolt.get_aabb().size.x-0.028)<0.001 and absf(bolt.get_aabb().size.y-0.012)<0.001,"same compact fastener mounting dimensions")
         var steel_finish:StandardMaterial3D=(finish.get_node("GoteronPuente") as MeshInstance3D).material_override
         var rubber_finish:StandardMaterial3D=(finish.get_node("BocaEscape_1") as MeshInstance3D).material_override
         check(steel_finish.metallic>0.70 and rubber_finish.metallic<0.05 and rubber_finish.roughness>0.85,"distinct metal and rubber finish")
         check(m.has_node("Buque/TorreProa/AcabadoTorreV16") and m.has_node("Buque/Radar/AcabadoRadarV16"),"hardware attached to original animated pivots")
         var sculpt:Node3D=m.get_node("Buque/AcabadoSuperestructuraV110")
-        check(sculpt.get_child_count()>=25,"physical cabin and mast finish")
+        check(sculpt.get_child_count()>=29,"physical cabin and mast finish")
+        var cabin:MeshInstance3D=m.get_node("Buque/Superestructura")
+        var low_front:float=0.0
+        var upper_front:float=0.0
+        for p in cabin.mesh.get_faces():
+            if p.y<-0.19:
+                low_front=minf(low_front,p.z)
+            if p.y>0.16:
+                upper_front=minf(upper_front,p.z)
+        check(low_front<-0.64 and upper_front>-0.59 and upper_front-low_front>0.06,"raked forward bulkhead")
+        var grille:MeshInstance3D=sculpt.get_node("RejillaFrenteCabina")
+        var rake:float=0.07/0.377
+        check(absf(grille.rotation.x-atan(rake))<0.001,"grille follows inclined front plane")
+        var nearest:float=INF
+        var farthest:float=-INF
+        for p in grille.mesh.get_faces():
+            var world:Vector3=grille.transform*p
+            var plane:float=-0.77+(world.y-0.425)*rake
+            nearest=minf(nearest,world.z-plane)
+            farthest=maxf(farthest,world.z-plane)
+        check(nearest<-0.010 and farthest>0.001,"front grille fitted into structural face")
+        for i in range(3):
+            var slat:MeshInstance3D=sculpt.get_node("LamaFrenteCabina_%d"%i)
+            check(is_equal_approx(slat.rotation.x,grille.rotation.x) and absf(slat.position.z-(-0.77+(slat.position.y-0.425)*rake))<0.02,"vent slats on fitted plane")
         for side in [-1,1]:
             var glazing:MeshInstance3D=sculpt.get_node("CristalEsquina_%d"%side)
             var frame_corner:MeshInstance3D=sculpt.get_node("MarcoCristalEsquina_%d"%side)
@@ -228,25 +278,67 @@ func variant(faction:int,lod:int)->int:
     check((bridge.material_override as StandardMaterial3D).albedo_color.is_equal_approx(Art.STEEL.lerp(color,0.60 if lod>=13 else 0.38)),"faction bridge paint by LOD")
     check(not m.has_node("Buque/BordaContinuaV17") and not m.has_node("Buque/CubiertaContinuaV17"),"no overlapping hull skins")
     if lod>=13:
-        check(hull.mesh.get_surface_count()==2 and hull.material_override==null and steel_mat.vertex_color_use_as_albedo,"single closed hull with two real material surfaces")
-        check(steel_mat.albedo_color.is_equal_approx(Art.STEEL.lightened(0.25).lerp(color,0.68)),"integrated faction coating")
+        check(hull.mesh.get_surface_count()==3 and hull.material_override==null and steel_mat.vertex_color_use_as_albedo,"single closed hull with two real material surfaces")
+        check(steel_mat.albedo_color.is_equal_approx(Art.STEEL.lightened(0.25).lerp(color,0.55)),"integrated faction coating")
         var deck_surface:StandardMaterial3D=hull.get_surface_override_material(1) as StandardMaterial3D
         check(deck_surface==deck_mat and deck_surface!=steel_mat and deck_surface.albedo_color==Art.DECK and deck_surface.roughness>0.85 and deck_surface.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"neutral matte deck not tinted by hull faction")
         check(deck_surface.normal_enabled and deck_surface.normal_texture!=null and deck_surface.normal_texture!=steel_mat.normal_texture and deck_surface.normal_texture.get_image().has_mipmaps(),"independent anti-slip normal map")
+        var lower_finish:=hull.get_surface_override_material(2) as StandardMaterial3D
+        check(lower_finish!=null and lower_finish!=steel_mat and lower_finish.albedo_color==Color("#47555e") and lower_finish.normal_texture!=steel_mat.normal_texture and lower_finish.normal_texture!=null and lower_finish.albedo_texture!=steel_mat.albedo_texture and lower_finish.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"neutral underwater paint with shared microrelief")
         var has_sheer:bool=false
-        for surface in range(2):
+        var top_bow:float=0.0
+        var bottom_bow:float=0.0
+        var smooth_normals:Dictionary={}
+        var strip_counts:Array[int]=[4,1,5]
+        var continuity_checks:int=0
+        for surface in range(3):
             var colours:PackedColorArray=hull.mesh.surface_get_arrays(surface)[Mesh.ARRAY_COLOR]
             var vertices:PackedVector3Array=hull.mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]
             var normals:PackedVector3Array=hull.mesh.surface_get_arrays(surface)[Mesh.ARRAY_NORMAL]
-            check(normals.size()==colours.size() and vertices.size()==colours.size(),"authored hull surface arrays")
-            check(vertices.size()==426 if surface==0 else vertices.size()==54,"exact deck partition without duplicated faces")
+            var uv:PackedVector2Array=hull.mesh.surface_get_arrays(surface)[Mesh.ARRAY_TEX_UV]
+            var tangents:PackedFloat32Array=hull.mesh.surface_get_arrays(surface)[Mesh.ARRAY_TANGENT]
+            check(normals.size()==colours.size() and vertices.size()==colours.size() and uv.size()==vertices.size() and tangents.size()==vertices.size()*4,"authored hull UV and tangent arrays")
+            for j in range(uv.size()):
+                var q:Vector2=uv[j]
+                var tangent:=Vector3(tangents[j*4],tangents[j*4+1],tangents[j*4+2])
+                check(q.is_finite() and q.x>=-0.001 and q.x<=1.001 and q.y>=-0.001 and q.y<=1.001,"bounded hull UV")
+                check(tangent.is_finite() and absf(tangent.length()-1.0)<0.01 and absf(tangent.dot(normals[j]))<0.01 and is_equal_approx(absf(tangents[j*4+3]),1.0),"valid orthogonal tangent basis")
+            check(vertices.size()==[246,54,300][surface],"exact three-surface partition without duplicated faces")
+            var bands:int=strip_counts[surface]
+            for j in range(9*bands*6):
+                # Same longitudinal strip and same station must have the
+                # same authored normal across both neighbouring triangles.
+                var strip:int=int(j/6)%bands
+                var v:Vector3=vertices[j]
+                var id:String="%d/%d/%s"%[surface,strip,str(v.snapped(Vector3.ONE*0.00001))]
+                if smooth_normals.has(id):
+                    continuity_checks+=1
+                    check((smooth_normals[id] as Vector3).dot(normals[j])>0.99999,"continuous same-strip hull normals")
+                else:
+                    smooth_normals[id]=normals[j]
+            for j in range(0,vertices.size(),3):
+                var face:Vector3=(vertices[j+2]-vertices[j]).cross(vertices[j+1]-vertices[j]).normalized()
+                for k in range(3):
+                    check(face.dot(normals[j+k])>0.05,"authored hull normal faces outside")
             for i in range(colours.size()):
                 if surface==0:
                     has_sheer=has_sheer or colours[i].is_equal_approx(Color.WHITE)
-                else:
+                elif surface==1:
                     check(colours[i].is_equal_approx(Color("#869398")) and vertices[i].y>=0.439 and vertices[i].y<=0.481,"only real top deck strip in deck material")
+                else:
+                    check(vertices[i].y<0.34,"underwater surface remains below upper sheer")
+                if vertices[i].y>0.47:
+                    top_bow=minf(top_bow,vertices[i].z)
+                if vertices[i].y<0.18:
+                    bottom_bow=minf(bottom_bow,vertices[i].z)
                 check(normals[i].is_finite() and absf(normals[i].length()-1.0)<0.001,"unit hull normal")
         check(has_sheer,"upper sheer vertex finish")
+        check(continuity_checks>=250,"longitudinal normal continuity checked across real shared vertices")
+        var plating:Image=steel_mat.albedo_texture.get_image()
+        var roughness:Image=steel_mat.roughness_texture.get_image()
+        check(plating.get_pixel(48,12).r<plating.get_pixel(56,12).r and roughness.get_pixel(48,12).r>roughness.get_pixel(56,12).r,"visible plate weld and independent roughness seam")
+        check(lower_finish.albedo_texture.get_image().get_pixel(60,100).r<plating.get_pixel(60,100).r,"lower coating wear distinct from topsides")
+        check(top_bow<-1.83 and bottom_bow>-1.68 and bottom_bow-top_bow>0.15,"actual raked stem, not vertical bow")
         var details:Node3D=m.get_node("Buque/AcabadoCubiertaV113")
         var parts:Array[MeshInstance3D]=[]
         meshes(details,parts)
@@ -348,6 +440,30 @@ func variant(faction:int,lod:int)->int:
     check(Art.pose(m,"idle",0.0) and not (m.get_node("Estela") as Node3D).visible and not (m.get_node("Buque/TorreProa/DestelloProa") as Node3D).visible,"idle clears effects")
     check(Art.pose_impact(m,"bullet",0.1) and (m.get_node("Buque/Impacto") as Node3D).visible,"bullet visual")
     check(Art.pose_impact(m,"explosive",0.25) and (m.get_node("Buque/Impacto/Onda") as Node3D).visible,"explosive visual")
+    if lod>=13:
+        var hit:Node3D=m.get_node("Buque/Impacto")
+        var flash:MeshInstance3D=hit.get_node("Destello")
+        var wave:MeshInstance3D=hit.get_node("Onda")
+        var cloud:MeshInstance3D=hit.get_node("NubeImpacto")
+        var sparks:Node3D=hit.get_node("FragmentosV115")
+        check(wave.visible and cloud.visible and sparks.visible,"explosive distinct wave cloud and fragments")
+        var wave_material:=wave.material_override as StandardMaterial3D
+        var flash_material:=flash.material_override as StandardMaterial3D
+        check(wave_material.albedo_texture!=flash_material.albedo_texture and wave_material.albedo_texture.get_image().has_mipmaps(),"wave independent soft texture")
+        check(wave_material.albedo_texture.get_image().get_pixel(48,48).a==0.0 and flash_material.albedo_texture.get_image().get_pixel(48,48).a>0.85,"annular wave and bright flash core")
+        var spark:MeshInstance3D=sparks.get_child(0)
+        var first_position:Vector3=spark.position
+        var lobes:Node3D=hit.get_node("NubesExplosionV117")
+        var lobe:MeshInstance3D=lobes.get_child(2)
+        var first_lobe:Vector3=lobe.position
+        var blast:Texture2D=flash_material.albedo_texture
+        check(lobes.visible and lobes.get_child_count()==3 and blast.get_width()==128 and blast.get_image().has_mipmaps(),"layered explosion and independent fireball texture")
+        check(Art.pose_impact(m,"explosive",0.50) and spark.position!=first_position and lobe.position!=first_lobe,"transient fragments and smoke expand")
+        check(Art.pose_impact(m,"bullet",0.10) and flash_material.albedo_texture!=blast and not lobes.visible,"bullet has distinct texture and no blast lobes")
+        check(Art.pose_impact(m,"bullet",0.10) and not wave.visible and not cloud.visible and sparks.visible,"bullet never inherits explosive FX")
+        check(Art.pose_impact(m,"explosive",0.25) and spark.position==first_position and lobe.position==first_lobe and flash_material.albedo_texture==blast,"impact deterministic repeat")
+        Art.set_damage(m,0)
+        check(not hit.visible and not wave.visible and not cloud.visible and not sparks.visible and spark.position==Vector3.ZERO and not lobes.visible and lobe.position==Vector3.ZERO and flash_material.albedo_texture!=blast,"repair resets transient FX")
     check(Art.pose_impact(m,"explosive",1.0) and not (m.get_node("Buque/Impacto") as Node3D).visible,"impact expires")
     check(not Art.set_damage(m,5) and not Art.pose(m,"unknown",0.5) and not Art.pose_impact(m,"unknown",0.5),"invalid action rejected")
     m.free()
@@ -393,7 +509,7 @@ func _run()->void:
         var low:int=variant(faction,6)
         var mid:int=variant(faction,8)
         var high:int=variant(faction,13)
-        check(low==1332 and mid==1532 and mid<high and high<6500,"exact V1.1 tactical allocation and bounded inspection")
+        check(low==1332 and mid==1532 and high==6448,"exact tactical and optimized inspection allocations")
     check(workload.size()==135 and resources.size()*3<instances,"135 states and immutable mesh reuse")
     var first:Node3D=Art.build(0,13)
     var second:Node3D=Art.build(1,13)
@@ -407,6 +523,39 @@ func _run()->void:
     check(int(second.get_meta("m03_damage"))==0 and not (second.get_node("Buque/Dano/Humo") as Node3D).visible,"damage isolation")
     first.free()
     second.free()
+    # The default model is unchanged. Optional compaction preserves
+    # triangle inventory, materials and the actual damage state machine.
+    for faction in range(-1,8):
+        var ordinary:Node3D=Art.build(faction,13)
+        var compact:Node3D=Art.build(faction,13,true)
+        root.add_child(ordinary)
+        root.add_child(compact)
+        var original_meshes:Array[MeshInstance3D]=[]
+        var compact_meshes:Array[MeshInstance3D]=[]
+        meshes(ordinary,original_meshes)
+        meshes(compact,compact_meshes)
+        var replaced:int=int(compact.get_meta("m03_static_batch_replaced",0))
+        var created:int=int(compact.get_meta("m03_static_batch_created",0))
+        print("M03 COMPACT INVENTORY faction=",faction," replaced=",replaced," created=",created," net=",replaced-created)
+        check(replaced-created>=20 and compact_meshes.size()==original_meshes.size()-replaced+created,"meaningful static mesh reduction")
+        for part in compact_meshes:
+            if part.has_meta("m03_static_batch_sources"):
+                check(part.mesh.get_surface_count()==1 and part.material_override!=null and part.get_meta("m03_static_batch_sources").size()>=2,"explicit one-surface batch provenance")
+                if part.get_parent().name=="Buque":
+                    for label in part.get_meta("m03_static_batch_sources"):
+                        check(not str(label).begins_with("PanelCasco_") and not str(label).begins_with("JuntaCasco_") and not str(label).begins_with("Fijacion_") and label!="Casco","damage authority excluded from direct batches")
+                closed(part,part.mesh.get_faces().size()/3,0.000000001)
+        for stage in range(5):
+            check(Art.set_damage(ordinary,stage) and Art.set_damage(compact,stage),"compacted damage stage")
+            var before:Vector4i=counts(ordinary,original_meshes)
+            var after:Vector4i=counts(compact,compact_meshes)
+            check(before.y==after.y and before.w==after.w and after.x<before.x and after.z<=before.z,"identical allocated and visible triangles after batching")
+        check(Art.set_damage(compact,0) and Art.pose(compact,"attack",0.25) and Art.pose_impact(compact,"explosive",0.25),"compacted original animation pivots")
+        ordinary.free()
+        compact.free()
+    var low_compact:Node3D=Art.build(0,6,true)
+    check(not low_compact.has_meta("m03_static_batch_created"),"no tactical compaction")
+    low_compact.free()
     var view:=SubViewport.new()
     view.size=Vector2i(900,650)
     view.own_world_3d=true
@@ -438,7 +587,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.14","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.23","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -497,5 +646,5 @@ func _run()->void:
     await frame(view,folder,"inspection_aft")
     view.free()
     if failures==0:
-        print("PASS M03 V1.14: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.23: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)
