@@ -2,7 +2,7 @@ name: TARVOKA A08 detailed wing fittings native QA
 on:
   push:
     branches: ['art/a08-wing-join-detail-20261207']
-    paths: ['scripts/ui/A08WingJoinFinishReview.gd','tests/test_a08_wing_join_detail.gd','scripts/ui/A08SeatedWingJoinReview.gd','scripts/ui/A08NeutralPanelFinishReview.gd','scripts/ui/A08BomberV1.gd','tests/test_a08_seated_wing_join_review.gd','.github/workflows/a08-wing-join-detail.yml']
+    paths: ['scripts/ui/A08WingJoinFinishReview.gd','tests/test_a08_wing_join_detail.gd','scripts/ui/A08SeatedWingJoinReview.gd','scripts/ui/A08NeutralPanelFinishReview.gd','scripts/ui/A08BomberV1.gd','tests/test_a08_seated_wing_join_review.gd','tools/audit_a08_wing_locality.py','tools/test_audit_a08_wing_locality.py','.github/workflows/a08-wing-join-detail.yml']
 permissions:
   contents: read
 jobs:
@@ -26,12 +26,13 @@ jobs:
           export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
           test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
           mkdir -p build/qa/a08-wing-join-detail
-          sha256sum scripts/ui/A08WingJoinFinishReview.gd tests/test_a08_wing_join_detail.gd scripts/ui/A08SeatedWingJoinReview.gd scripts/ui/A08NeutralPanelFinishReview.gd scripts/ui/A08BomberV1.gd scripts/ui/A08InspectionFinishV110.gd scripts/ui/A08ExhaustInspectionReview.gd tests/test_a08_seated_wing_join_review.gd > build/qa/a08-wing-join-detail/source.sha256
+          sha256sum scripts/ui/A08WingJoinFinishReview.gd tests/test_a08_wing_join_detail.gd scripts/ui/A08SeatedWingJoinReview.gd scripts/ui/A08NeutralPanelFinishReview.gd scripts/ui/A08BomberV1.gd scripts/ui/A08InspectionFinishV110.gd scripts/ui/A08ExhaustInspectionReview.gd tests/test_a08_seated_wing_join_review.gd tools/audit_a08_wing_locality.py tools/test_audit_a08_wing_locality.py > build/qa/a08-wing-join-detail/source.sha256
+          (cd tools && /usr/bin/python3 -m unittest -v test_audit_a08_wing_locality)
           timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/a08-wing-join-detail/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/a08-wing-join-detail/import.log; then exit 1; fi
           timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_wing_join_detail.gd 2>&1 | tee build/qa/a08-wing-join-detail/native.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/a08-wing-join-detail/native.log; then exit 1; fi
-          grep -F 'PASS A08 WING JOIN DETAIL: 27 variants, 675 action pairs, exact closed geometry, two shared atlases, eight color frames and eight geometry masks' build/qa/a08-wing-join-detail/native.log
+          grep -F 'PASS A08 WING JOIN DETAIL: 27 variants, 675 action pairs, exact closed geometry, two shared atlases, eight color frames, eight geometry masks and eight fitting masks' build/qa/a08-wing-join-detail/native.log
           sha256sum -c build/qa/a08-wing-join-detail/source.sha256
           /usr/bin/python3 - <<'PY'
           import hashlib,json,os
@@ -43,7 +44,7 @@ jobs:
           assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0 and r['pairs']==675
           assert r['texture_deltas']=={'6':[0,0],'8':[0,0],'13':[2,43688]}
           assert 0<r['cache_entries']<=12
-          names={f'{mode}_{i}.png' for mode in ('plain','detail','mask_plain','mask_detail') for i in range(4)}
+          names={f'{mode}_{i}.png' for mode in ('plain','detail','mask_plain','mask_detail','fittings_plain','fittings_detail') for i in range(4)}
           assert {f.name for f in p.glob('*.png')}==names
           images,hashes={},{}
           for n in names:
@@ -51,7 +52,7 @@ jobs:
               with Image.open(f) as im:
                   assert im.format=='PNG' and im.size==(900,650)
                   rgb=im.convert('RGB')
-                  if not n.startswith('mask_'):
+                  if not n.startswith(('mask_','fittings_')):
                       assert len(rgb.resize((180,130)).quantize(colors=64).getcolors())>=16
                   images[n]=rgb
               hashes[n]=hashlib.sha256(f.read_bytes()).hexdigest()
@@ -85,6 +86,7 @@ jobs:
               assert outside==0,'Changed color pixels outside actual geometry'
           (p/'raster.json').write_text(json.dumps({'source_commit':r['source_commit'],'sha256':hashes,'differences':deltas},indent=2))
           PY
+          /usr/bin/python3 tools/audit_a08_wing_locality.py build/qa/a08-wing-join-detail --source "$TARVOKA_QA_SOURCE"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -172,6 +172,8 @@ func _run()->void:
     mask_material.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
     mask_material.albedo_color=Color.WHITE
     mask_material.transparency=BaseMaterial3D.TRANSPARENCY_DISABLED
+    var mask_occluder:=mask_material.duplicate() as StandardMaterial3D
+    mask_occluder.albedo_color=Color.BLACK
     var eyes:Array[Vector3]=[Vector3(4,3,-5),Vector3(0,6,0.01),Vector3(3,3,2),Vector3(0,4,0.01)]
     var centers:Array[Vector3]=[Vector3.ZERO,Vector3.ZERO,Vector3(1.1,0,0.30),Vector3.ZERO]
     for i in range(4):
@@ -193,6 +195,15 @@ func _run()->void:
                 saved.append({"node":part,"material":part.material_override})
                 part.material_override=mask_material
             await capture_detail(view,"mask_"+label)
+            # Separate visible-fitting ID mask. Non-fittings still occlude
+            # with black, so hidden triangles cannot authorize color changes.
+            var original_background:Color=env.background_color
+            env.background_color=Color.BLACK
+            for row in saved:
+                var part:MeshInstance3D=row["node"]
+                part.material_override=mask_material if part.has_meta("a08_wing_join_support") else mask_occluder
+            await capture_detail(view,"fittings_"+label)
+            env.background_color=original_background
             for row in saved:
                 var part:MeshInstance3D=row["node"]
                 part.material_override=row["material"]
@@ -204,5 +215,5 @@ func _run()->void:
     if file!=null:
         file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"pairs":pairs,"texture_deltas":budgets,"cache_entries":Detail._meshes.size(),"failures":failures},"  "))
         file.close()
-    if failures==0:print("PASS A08 WING JOIN DETAIL: 27 variants, 675 action pairs, exact closed geometry, two shared atlases, eight color frames and eight geometry masks")
+    if failures==0:print("PASS A08 WING JOIN DETAIL: 27 variants, 675 action pairs, exact closed geometry, two shared atlases, eight color frames, eight geometry masks and eight fitting masks")
     quit(0 if failures==0 else 1)
