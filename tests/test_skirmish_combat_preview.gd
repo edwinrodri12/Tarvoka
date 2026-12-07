@@ -105,11 +105,18 @@ func _run() -> void:
     board.selected_id = "A"
     board.inspected_cell = Vector2i(2,2)
     board.pending_order = preview_order
+    main._set_compact_hud(true)
     main._process(0.0)
     assert(main.compact_combat_preview.visible)
     assert(main.sidebar_combat_preview.visible)
     assert(main.compact_combat_preview.exchange.text.contains("Respuesta hasta"))
     assert(main.compact_combat_preview.effects.text.contains("Cobertura enemiga"))
+    var live: Control=main.immersive_battle_hud
+    assert(live.order_forecast.is_visible_in_tree())
+    assert(live.order_forecast.text.contains("Rival %d→%d · Propio ≥%d PV" % [forecast["defender_hp"],forecast["defender_after"],forecast["attacker_after_min"]]))
+    assert(live.order_forecast.text.contains("Respuesta máxima estimada"))
+    assert(live.order_forecast.tooltip_text.contains(forecast["explanation"]))
+    assert(main.compact_combat_preview.exchange.text==main.sidebar_combat_preview.exchange.text)
     assert(not main.compact_info_panel.visible) # One compact overlay, never two.
     var same_state: Dictionary = board.state.duplicate(true)
     _check_classic_forecast_boundary(main,preview_order)
@@ -163,6 +170,7 @@ func _check_classic_forecast_boundary(main:Control,order:Dictionary)->void:
         main._process(0.0)
         assert(not main.immersive_battle_hud.pending_order_available)
         assert(not main.compact_combat_preview.visible and not main.sidebar_combat_preview.visible)
+        assert(not main.immersive_battle_hud.order_forecast.visible and main.immersive_battle_hud.order_forecast.text.is_empty() and main.immersive_battle_hud.order_forecast.tooltip_text.is_empty())
         assert(main.order_preview_label.text=="Orden no disponible. Cancela la selección.")
         assert(main.confirm_button.disabled and main.compact_confirm.disabled and main.expanded_confirm.disabled)
         assert(not main.cancel_button.disabled and not main.compact_cancel.disabled and not main.expanded_cancel.disabled)
@@ -188,6 +196,8 @@ func _check_classic_forecast_boundary(main:Control,order:Dictionary)->void:
     assert(main.compact_combat_preview.visible and main.sidebar_combat_preview.visible)
     assert(not main.confirm_button.disabled and not main.compact_confirm.disabled and not main.expanded_confirm.disabled)
     assert(denied==5)
+    assert(main.immersive_battle_hud.order_forecast.is_visible_in_tree())
+    print("PASS immersive combat forecast: exact public HP, shared cards, five invalid contexts cleared, legal recovery")
     print("PASS classic combat forecast boundary: five valid pure quotes denied by context, fifteen forced confirmations and recovery")
 
 
