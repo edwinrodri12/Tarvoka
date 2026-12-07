@@ -56,6 +56,16 @@ func _run() -> void:
     var terminal: Dictionary = battle.duplicate(true)
     terminal["winner"] = 0
     assert(not Compare.compare(terminal,"A",[first],0)["valid"])
+    var phase_denied:int=0
+    for field in ["winner","faction"]:
+        for bad_value in [null,false,"0",2]:
+            var malformed:Dictionary=battle.duplicate(true)
+            malformed[field]=bad_value
+            var frozen:Dictionary=malformed.duplicate(true)
+            assert(not Compare.compare(malformed,"A",[first],0)["valid"] and malformed==frozen)
+            phase_denied+=1
+    assert(phase_denied==8)
+    print("PASS destination typed authority: eight invalid phases rejected, exact state preserved")
 
     var fog: Dictionary = Session.start([own,enemy,hidden],_terrain(),0,true,false,false,false)
     var visible: Dictionary = Visibility.visible_cells(fog,0)
