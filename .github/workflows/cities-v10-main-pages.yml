@@ -87,8 +87,31 @@ jobs:
               if len(data)>limit:
                   raise RuntimeError('Response exceeded provenance audit limit')
               return data
+          def api_get(path):
+              if not path.startswith('/actions/'):
+                  raise ValueError('Unexpected Actions API path')
+              return get(api+path,True)
           def api_json(path):
-              return json.loads(get(api+path,True))
+              return json.loads(api_get(path))
+          # Check the exact request construction without reaching the API.
+          # The previous revision accidentally passed a relative logs URL.
+          original_get=get
+          calls=[]
+          def record_get(url,authenticated=False):
+              calls.append((url,authenticated))
+              return b'{"jobs":[]}'
+          get=record_get
+          assert api_json('/actions/runs/123/jobs')=={"jobs":[]}
+          assert api_get('/actions/jobs/456/logs')==b'{"jobs":[]}'
+          assert calls==[(api+'/actions/runs/123/jobs',True),(api+'/actions/jobs/456/logs',True)]
+          for invalid in ('actions/jobs/456/logs','https://example.invalid','/repos/other'):
+              try:
+                  api_get(invalid)
+              except ValueError:
+                  continue
+              raise AssertionError('Unexpected API path accepted')
+          get=original_get
+          print('PASS CITY ACTIONS API URL: authenticated absolute jobs and logs paths, 3 invalid paths rejected')
           receipt=re.compile(r'^\S+ PASS PUBLIC STUDIO SOURCE AND PACKAGE: ([0-9a-f]{40}) ([0-9a-f]{64})(?: |$)',re.M)
           def matches(log,source,bundle):
               return (source,bundle) in receipt.findall(log)
@@ -121,7 +144,7 @@ jobs:
                   if steps.get('Publish native 3D studio')!='success' or steps.get('Verify public Studio revision and actual served Godot bundle')!='success':
                       continue
                   try:
-                      log=get(f'/actions/jobs/{job["id"]}/logs',True).decode('utf-8',errors='replace')
+                      log=api_get(f'/actions/jobs/{job["id"]}/logs').decode('utf-8',errors='replace')
                   except (OSError,RuntimeError) as error:
                       print('CITY RECEIPT unavailable for run',run_id,type(error).__name__)
                       continue
