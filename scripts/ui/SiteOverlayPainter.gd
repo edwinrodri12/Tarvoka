@@ -3,6 +3,7 @@ class_name TarvokaSiteOverlayPainter
 
 const VisualStyle = preload("res://scripts/ui/VisualStyle.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
+const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 
 # Map-first graphic affordances. Small badges indicate ownership and current
 # ACTIONABLE status, not progress or made-up income ticks. No hitboxes, no
@@ -31,7 +32,10 @@ static func _status(marker: Dictionary) -> String:
         return "unknown"
     var status: Variant=marker.get("status")
     var pending: Variant=marker.get("capture_pending")
-    if not status is String or not pending is bool:
+    var kind: Variant=marker.get("kind")
+    if not status is String or not pending is bool or not kind is String:
+        return "unknown"
+    if kind!="city" and kind not in Economy.MODERN_PRODUCERS:
         return "unknown"
     if status=="capture":
         return "capture" if pending else "unknown"
@@ -89,10 +93,15 @@ static func selected_caption(marker: Dictionary) -> String:
     if status=="city":
         var income: Variant=marker.get("income")
         return "+%d / turno" % income if income is int and income>=0 else "Ciudad"
-    var caption: Variant=marker.get("caption")
-    if status=="unknown" or not caption is String or caption.is_empty():
-        return "Instalación"
-    return caption
+    # Derive the caption from the same validated state as the glyph.
+    # Never display stale caller-provided action text.
+    match status:
+        "ready": return "Producción disponible"
+        "used": return "Ya produjo este turno"
+        "wait": return "Esperando turno"
+        "funds": return "Fondos insuficientes"
+        "blocked": return "Producción bloqueada"
+        _: return "Instalación"
 
 # Compact tactical 2D projection of the *same* approved V11 barracks.
 # A legible roof/front/tower silhouette, not a second invented building.
