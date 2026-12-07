@@ -1134,7 +1134,7 @@ func _commit_order(order: Dictionary) -> bool:
 
 # A manual supply action spends credits and the selected unit's action.
 func can_resupply_selected() -> bool:
-    return Opening.can_order(state) and pending_order.is_empty() and not selected_id.is_empty() and (not ai_enabled or int(state.get("faction", -1)) == 0) and Logistics.can_resupply(state, selected_id)
+    return not campaign_locked and not _ai_running and Opening.can_order(state) and pending_order.is_empty() and not selected_id.is_empty() and (not ai_enabled or int(state.get("faction", -1)) == 0) and Logistics.can_resupply(state, selected_id)
 
 func resupply_selected() -> bool:
     if not can_resupply_selected():
@@ -1165,7 +1165,7 @@ func resupply_selected() -> bool:
 # Purchases come from a selected, currently owned and unoccupied workshop.
 # The definitive decision is validated again by BattleSession.purchase.
 func can_purchase_selected(role: String) -> bool:
-    if selected_factory_pos == Vector2i(-1,-1) or not pending_order.is_empty() or not Opening.can_order(state):
+    if campaign_locked or _ai_running or selected_factory_pos == Vector2i(-1,-1) or not pending_order.is_empty() or not Opening.can_order(state):
         return false
     if ai_enabled and int(state.get("faction",-1)) != 0:
         return false
