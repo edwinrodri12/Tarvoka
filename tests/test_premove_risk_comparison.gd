@@ -115,6 +115,7 @@ func _run() -> void:
     main._process(0.0)
     assert(not main.compact_move_risk_card.visible)
     assert(not main.sidebar_move_risk_card.visible)
+    assert(not main.immersive_battle_hud.order_advisory.visible)
     main.board._request_order(forest,{})
     assert(main.board.pending_order.get("kind","") == "move")
     main._process(0.0)
@@ -125,6 +126,7 @@ func _run() -> void:
     assert(main._last_move_risk_snapshot["cover_delta"] == 1)
     assert(main.compact_move_risk_card.metrics_label.text.contains("0 → 1"))
     assert(main.compact_move_risk_card.heading_label.text.contains("MAYOR EXPOSICIÓN"))
+    await _check_immersive_move_advisory(main,original)
     assert(not main.compact_move_risk_card.mouse_filter == Control.MOUSE_FILTER_STOP)
     assert(main.board.state == original)
     # An otherwise valid move must not advertise risk or permit a legacy
@@ -138,6 +140,7 @@ func _run() -> void:
         main.board.compare_mode=mode=="compare"
         main._process(0.0)
         assert(not main.immersive_battle_hud.pending_order_available)
+        assert(not main.immersive_battle_hud.order_advisory.visible and main.immersive_battle_hud.order_advisory.text.is_empty())
         assert(not main.compact_move_risk_card.visible and not main.sidebar_move_risk_card.visible)
         assert(not main._last_move_risk_snapshot["valid"])
         assert(main.confirm_button.disabled and main.compact_confirm.disabled and main.expanded_confirm.disabled)
@@ -152,6 +155,7 @@ func _run() -> void:
     main.board.compare_mode=false
     main._process(0.0)
     assert(denied==4 and main.immersive_battle_hud.pending_order_available and main.compact_move_risk_card.visible)
+    assert(main.immersive_battle_hud.order_advisory.is_visible_in_tree())
     print("PASS classic move forecast boundary: four denied contexts, exact pending reference and restored risk")
     var pending: Dictionary = main.board.pending_order.duplicate(true)
     main.board.queue_redraw()
@@ -285,3 +289,53 @@ func _check_card_authority(valid: Dictionary) -> void:
         card.queue_free()
     assert(rejected==24 and recovered==24)
     print("PASS risk card authority: 24 invalid projections hidden, 24 legal recoveries, both native layouts, no mutation")
+
+
+func _check_immersive_move_advisory(main:Control,fixture:Dictionary)->void:
+    var hud:Control=main.immersive_battle_hud
+    var board:Control=main.board
+    var pending:Dictionary=board.pending_order
+    var quote:Dictionary=main._last_move_risk_snapshot
+    var frozen:Dictionary=quote.duplicate(true)
+    var expected:String="Riesgo 0→1 · Cob +0→+1"
+    assert(hud.order_advisory.is_visible_in_tree() and hud.order_advisory.text==expected)
+    assert(hud.order_advisory.tooltip_text.contains(quote["caveat"]))
+    hud.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+    var layouts:int=0
+    for dims in [Vector2(560,280),Vector2(780,360),Vector2(1280,720)]:
+        hud.size=dims
+        hud.reflow_for_size(dims)
+        await process_frame
+        await process_frame
+        var bounds:Rect2=hud.order_panel.get_global_rect()
+        var notice:Rect2=hud.order_advisory.get_global_rect()
+        assert(bounds.encloses(notice) and hud.get_global_rect().encloses(bounds))
+        assert(not notice.intersects(hud.order_cancel.get_global_rect()))
+        assert(hud.order_cancel.size.x>=44.0 and hud.order_cancel.size.y>=44.0)
+        layouts+=1
+    hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    main.layout_for_size(main.get_viewport_rect().size)
+    await process_frame
+    hud.bind_order_advisory(pending.duplicate(true),quote,{})
+    assert(not hud.order_advisory.visible and hud.order_advisory.text.is_empty())
+    hud.bind_order_advisory(pending,quote,{})
+    assert(hud.order_advisory.text==expected)
+    board.pending_order=pending.duplicate(true)
+    hud.bind_order_advisory(pending,quote,{})
+    assert(not hud.order_advisory.visible)
+    board.pending_order=pending
+    hud.bind_order_advisory(pending,quote,{})
+    assert(hud.order_advisory.text==expected)
+    for mode in range(3):
+        var bad:Dictionary=quote.duplicate(true)
+        match mode:
+            0: bad["to"]=Vector2i(8,7)
+            1: bad["unit_id"]="OTRO"
+            2: bad["threat_delta"]=99
+        hud.bind_order_advisory(pending,bad,{})
+        assert(hud.order_advisory.text=="Riesgo sin estimación visible")
+        assert(hud.order_advisory.tooltip_text.contains("No garantiza seguridad"))
+        hud.bind_order_advisory(pending,quote,{})
+        assert(hud.order_advisory.text==expected)
+    assert(board.state==fixture and is_same(board.pending_order,pending) and quote==frozen and layouts==3)
+    print("PASS immersive move advisory: 3 native layouts, 2 stale orders denied, 3 contradictory quotes withheld, exact risk recovery")
