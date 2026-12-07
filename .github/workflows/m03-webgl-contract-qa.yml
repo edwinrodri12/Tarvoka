@@ -1,0 +1,32 @@
+name: TARVOKA M03 WebGL verifier contract
+on:
+  pull_request:
+    paths:
+      - 'tools/check_m03_studio.cjs'
+      - '.github/workflows/m03-webgl-contract-qa.yml'
+  push:
+    branches: [main, qa/m03-v126-webgl-contract-20261206]
+    paths:
+      - 'tools/check_m03_studio.cjs'
+      - '.github/workflows/m03-webgl-contract-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Exact checker source and negative tests
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          sha256sum tools/check_m03_studio.cjs
+          node --check tools/check_m03_studio.cjs
+          node tools/check_m03_studio.cjs --self-test
