@@ -408,7 +408,7 @@ func bind_order_advisory(order: Dictionary, move: Dictionary, attack: Dictionary
     var tint: Color = Chrome.GOLD
     if order.get("kind")=="move":
         if MoveRisk.valid_public_quote(move) and move.get("unit_id")==order["unit_id"] and move["to"]==order.get("cell"):
-            order_advisory.text = "Riesgo %d→%d · Cob +%d→+%d" % [move["threat_before"],move["threat_after"],move["cover_before"],move["cover_after"]]
+            order_advisory.text = "Riesgo teór. %d→%d · Cob +%d→+%d" % [move["threat_before"],move["threat_after"],move["cover_before"],move["cover_after"]]
             order_advisory.tooltip_text = move["headline"]+" · "+move["caveat"]
             if move["tier"] in ["higher","cover_down"]:
                 tint = Color("#FF8981")
