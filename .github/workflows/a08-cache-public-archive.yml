@@ -1,0 +1,77 @@
+name: TARVOKA A08 integrated cache public archive audit
+on:
+  push:
+    branches: ['qa/a08-cache-public-archive-20261207']
+    paths: ['.github/workflows/a08-cache-public-archive.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: '47743667990'
+      SOURCE: '023b6a0dbe936034a03c84c87df6c6c3ef723667'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install independent verifier
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-pil
+      - name: Verify exact archived public and predeploy A08
+        run: |
+          set -euo pipefail
+          meta=$(gh run view "$RUN" --json headSha,conclusion,status,workflowName,event)
+          test "$(jq -r .headSha <<< "$meta")" = "$SOURCE"
+          test "$(jq -r .event <<< "$meta")" = push
+          test "$(jq -r .workflowName <<< "$meta")" = 'Publish TARVOKA native 3D art studio'
+          if test "$(jq -r .status <<< "$meta")" = completed; then
+            test "$(jq -r .conclusion <<< "$meta")" = success
+          fi
+          gh api "repos/$GH_REPO/actions/runs/$RUN/jobs?per_page=100" >/tmp/a08-jobs.json
+          jq -e 'any(.jobs[]; .name=="build" and .conclusion=="success")' /tmp/a08-jobs.json
+          jq -e 'any(.jobs[]; .name=="deploy" and ([.steps[]|select(.name=="Publish native 3D studio" or .name=="Verify public Studio revision and actual served Godot bundle" or .name=="Confirm A08 opens in the actual public all-unit Studio" or .name=="Archive actual PUBLIC A08 desktop and mobile evidence")]|length==4 and all(.[];.conclusion=="success")))' /tmp/a08-jobs.json
+          mkdir -p /tmp/cache-public/{pre,public,pages} build/qa/a08-cache-public
+          for item in '16029697697:c5ff3164e370950d0fb97be01c6980773e5716ce8b139d2e11edbb5c765897e7:pre' '16030099842:54ec22c4d820089fdb44e3a8256a9288fb332fb48ed7acd09cc4ce268b785dd3:public' '16029623015:dcb80f4d38f6cfa1835bf06c16400afa8ad358a63c6dec36434fb89fc9ab1ffa:pages'; do
+            id=${item%%:*}
+            rest=${item#*:}
+            digest=${rest%%:*}
+            target=${rest#*:}
+            gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > "/tmp/cache-public/$target.zip"
+            echo "$digest  /tmp/cache-public/$target.zip" | sha256sum -c -
+            unzip -q "/tmp/cache-public/$target.zip" -d "/tmp/cache-public/$target"
+          done
+          tar -xf /tmp/cache-public/pages/artifact.tar -C /tmp/cache-public/pages
+          git show "$SOURCE:scripts/ui/A08BomberV1.gd" >/tmp/cache-public/model.gd
+          git show "$SOURCE:scripts/ui/A08InspectionFinishV110.gd" >/tmp/cache-public/finish.gd
+          PYTHONPATH=tools /usr/bin/python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          from review_a08_evidence import browser,model_identity,read_json,sha,unique
+          root=Path('/tmp/cache-public')
+          source=os.environ['SOURCE']
+          model=model_identity(root/'model.gd',root/'finish.gd')
+          kw=dict(expected_finish=model['finish_sha256'],expected_optional='structural-v1',expected_cockpit='conformal-v1')
+          pre=browser(root/'pre',source,model['model_sha256'],**kw)
+          public=browser(root/'public',source,model['model_sha256'],public=True,expected_identity=pre['identity'],**kw)
+          a=read_json(unique(root/'pre','report.json'))
+          b=read_json(unique(root/'public','report.json'))
+          manifest=read_json(unique(root/'pages','studio-version.json'))
+          assert a['manifest']==a['served']==b['manifest']==b['served']==manifest
+          bundle=unique(root/'pages','index.pck')
+          assert manifest['bundle_sha256']==sha(bundle)
+          result={'source':source,'bundle_sha256':sha(bundle),'bundle_bytes':bundle.stat().st_size,'pre':pre,'public':public}
+          Path('build/qa/a08-cache-public/receipt.json').write_text(json.dumps(result,indent=2,allow_nan=False))
+          print('PASS A08 INDEPENDENT INTEGRATED CACHE PUBLIC',json.dumps({'source':source,'bundle':sha(bundle),'bytes':bundle.stat().st_size,'three_modes':True}))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-a08-integrated-cache-public-audit
+          path: build/qa/a08-cache-public/receipt.json
+          retention-days: 14
