@@ -18,9 +18,9 @@ const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
           assert(bounds.height<=45&&bounds.width<=220,'Collapsed menu footprint');
           assert.equal(await menu.evaluate(el=>el.open),false);
           await menu.locator('summary').click();
-          // This is the exact selector used by the real WebGL gate. The
+          // The actual Pages catalog is inside the build badge. The
           // optional standard link intentionally shares the canonical URL on A08.
-          const catalog=menu.locator('nav[aria-label="Navegacion TARVOKA Estudio 3D"] a[href="?unidad=a08"]');
+          const catalog=menu.locator('#tarvoka-engineer-build a[href="?unidad=a08"]');
           assert.equal(await catalog.count(),1);
           assert.equal(await catalog.isVisible(),true);
           const matching=menu.locator('a[href="?unidad=a08"]');
