@@ -119,12 +119,15 @@ async function evidence(page,key,triangles){
 }
 // Isolated optional proof; preserve the exact inventory of the certified
 // lower-face artifact and its independent auditor.
+function bodyResourceId(value){
+  return typeof value==='string'&&/^-?[1-9][0-9]{0,18}$/.test(value)&&BigInt(value)>=-(2n**63n)&&BigInt(value)<2n**63n;
+}
 function bodyParts(e,active){
   const b=e.lower_body_review;
   assert.equal(b?.active,active,'unexpected live body state');
   assert.equal(b.parts.length,5);
   assert.deepEqual(b.parts.map(p=>p.name).sort(),['BolsilloPierna_-1','BolsilloPierna_1','FaccionCinturon','Rodillera_-1','Rodillera_1']);
-  assert.ok(b.parts.every(p=>p.visible===true&&p.opaque===true&&p.triangles===(active?44:12)&&Number.isSafeInteger(p.mesh_id)&&p.mesh_id>0&&Number.isSafeInteger(p.material_id)&&p.material_id>0));
+  assert.ok(b.parts.every(p=>p.visible===true&&p.opaque===true&&p.triangles===(active?44:12)&&bodyResourceId(p.mesh_id)&&bodyResourceId(p.material_id)));
   if(active)assert.equal(new Set(b.parts.map(p=>p.mesh_id)).size,3,'candidate resources not shared');
   return b.parts;
 }

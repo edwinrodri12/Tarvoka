@@ -165,6 +165,10 @@ def rgba_changed(a,b):
         mask=ImageChops.lighter(mask,channel)
     return sum(mask.histogram()[1:])
 
+def body_resource_id(value):
+    return (isinstance(value,str) and re.fullmatch(r"-?[1-9][0-9]{0,18}",value) is not None
+            and -(2**63)<=int(value)<2**63)
+
 def body_parts(parts,active):
     require(isinstance(parts,list) and len(parts)==5,"invalid body part inventory")
     result={}
@@ -174,7 +178,7 @@ def body_parts(parts,active):
         require(part["visible"] is True and part["opaque"] is True and
                 type(part["triangles"]) is int and part["triangles"]==(44 if active else 12),
                 "invalid live body geometry")
-        require(all(integer(part[k],1) and part[k]<=2**53-1 for k in ("mesh_id","material_id")),
+        require(all(body_resource_id(part[k]) for k in ("mesh_id","material_id")),
                 "invalid live resource identity")
         result[name]=(part["mesh_id"],part["material_id"])
     if active:

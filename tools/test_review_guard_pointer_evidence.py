@@ -146,7 +146,8 @@ class BodyPointerAuditTest(unittest.TestCase):
                     ImageDraw.Draw(im).rectangle((20,20,39,39),fill=(0,0,0,128))
                 buf=io.BytesIO(); im.save(buf,format="PNG"); raw=buf.getvalue()
                 name=f"{w}x{h}_{i}.png"; self.write(name,raw)
-                parts=[{"name":n,"mesh_id":100+j%3 if active else 10+j,"material_id":20+j,
+                parts=[{"name":n,"mesh_id":str(-9223372036854775600+j%3 if active else -9223372036854775700+j),
+                        "material_id":str(-9223372036854775500+j),
                         "triangles":44 if active else 12,"visible":True,"opaque":True}
                        for j,n in enumerate(sorted(q.BODY_PARTS))]
                 receipt=None if not i else {"serial":i,"requested":active,"accepted":True,"active":active,"same_actor":True}
@@ -186,8 +187,14 @@ class BodyPointerAuditTest(unittest.TestCase):
                 self.put("report.json",report)
                 with self.assertRaises(ValueError): self.check()
 
+    def test_resource_ids_are_lossless_signed_int64_strings(self):
+        for value in ("1","-1","9223372036854775807","-9223372036854775808"):
+            self.assertTrue(q.body_resource_id(value))
+        for value in (0,1,9223372036854775807,"0","-0","+1","01","1e3","9223372036854775808","-9223372036854775809"):
+            self.assertFalse(q.body_resource_id(value))
+
     def test_bad_resources(self):
-        for index,field,value in ((1,"material_id",99),(3,"mesh_id",999),(4,"mesh_id",999),
+        for index,field,value in ((1,"material_id",99),(3,"mesh_id","999"),(4,"mesh_id","999"),
                                   (1,"triangles",12),(1,"opaque",False),(1,"name","RodilleraX")):
             with self.subTest(index=index,field=field):
                 report=copy.deepcopy(self.report)

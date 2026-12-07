@@ -851,8 +851,9 @@ func _guard_lower_body_evidence()->Dictionary:
         if not active and not part.mesh is BoxMesh:
             return {}
         var material: StandardMaterial3D=part.material_override as StandardMaterial3D
-        parts.append({"name":label,"mesh_id":part.mesh.get_instance_id(),
-            "material_id":material.get_instance_id(),"triangles":int(part.mesh.get_faces().size()/3),
+        # Godot IDs are 64-bit; export decimal strings to avoid JS rounding.
+        parts.append({"name":label,"mesh_id":str(part.mesh.get_instance_id()),
+            "material_id":str(material.get_instance_id()),"triangles":int(part.mesh.get_faces().size()/3),
             "visible":part.is_visible_in_tree(),"opaque":material.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and material.albedo_color.a>=0.999})
     return {"active":active,"parts":parts}
 
