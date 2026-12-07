@@ -42,6 +42,7 @@ var production_body: VBoxContainer
 var settings_body: VBoxContainer
 var _cached_signature := -1
 var _cached_state:Dictionary={}
+var _last_main_summary_key:Variant=null
 var selected_catalog_role := ""
 var comparison_catalog_role := ""
 var production_site_key := ""
@@ -622,9 +623,14 @@ func _live_signature()->int:
         board._ai_running,board.pending_order,board.selected_factory_pos,
         board.selected_id])
 
-func sync_live()->void:
+func sync_live(main_summary_key:int)->void:
     if not is_visible_in_tree() or not is_instance_valid(board) or board.state.is_empty():
         return
+    # Reuse Main's already-computed content key on stable frames. A
+    # replaced but equal dictionary still needs independent detection.
+    if _last_main_summary_key==main_summary_key and is_same(board.state,_cached_state):
+        return
+    _last_main_summary_key=main_summary_key
     var signature:int=_live_signature()
     if signature==_cached_signature and is_same(board.state,_cached_state):
         return
@@ -1108,6 +1114,7 @@ func _on_command_visibility_changed()->void:
         _discard_production_quote()
         _cached_state={}
         _cached_signature=-1
+        _last_main_summary_key=null
 
 func _on_production_dialog_visibility_changed()->void:
     if not production_confirm_dialog.visible:

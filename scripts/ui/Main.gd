@@ -1677,12 +1677,12 @@ func _battle_summary_key()->int:
 func _process(_delta: float) -> void:
     if board == null or status_label == null or unit_label == null:
         return
-    if is_instance_valid(command_menu) and command_menu.visible:
-        command_menu.sync_live()
     # The previous implementation recalculated Dijkstra movement ranges on
     # every rendered frame (~60 times/second), even with no player input.
     # A battle-state snapshot hash updates the tactical summary only on change.
     var summary_key: int = _battle_summary_key()
+    if is_instance_valid(command_menu) and command_menu.visible:
+        command_menu.sync_live(summary_key)
     var minimap_key: int = hash([summary_key,board.iso_enabled,board.iso_zoom,board.iso_pan,
         board.view_zoom,board.view_pan,board.size,board.map_dimensions(),board.battery_saver])
     if minimap_key != _minimap_view_key:
