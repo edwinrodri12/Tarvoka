@@ -32,7 +32,7 @@ func _ready() -> void:
     production_button.text = "Producir"
     production_button.custom_minimum_size.y = 46
     production_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    production_button.pressed.connect(func(): production_requested.emit(_site_pos))
+    production_button.pressed.connect(_on_production_requested)
     actions.add_child(production_button)
     hide()
 
@@ -43,10 +43,18 @@ func bind_site(data: Dictionary) -> void:
     if not bool(data.get("valid",false)):
         _ids.clear()
         _site_pos = Vector2i(-1,-1)
+        capturer_menu.get_popup().hide()
+        capturer_menu.get_popup().clear()
+        capturer_menu.disabled = true
+        production_button.disabled = true
         hide()
         return
     _site_pos = data.get("pos",Vector2i(-1,-1))
     title_label.text = str(data.get("detail",""))
+    # Main rebinds this widget during ordinary HUD refreshes. Do not close
+    # a usable popup on every frame; close only when its options disappear.
+    if data.get("capturers",[]).is_empty():
+        capturer_menu.get_popup().hide()
     capturer_menu.get_popup().clear()
     _ids.clear()
     for unit in data.get("capturers",[]):
@@ -68,6 +76,7 @@ func bind_site(data: Dictionary) -> void:
     capturer_menu.disabled = _ids.is_empty()
     capturer_menu.visible = total > 0
     production_button.visible = bool(data.get("production",false))
+    production_button.disabled = not production_button.visible
     var status: String = str(data.get("status",""))
     production_button.text = "Ver producción" if status != "ready" else "Producir unidades"
     # Capturer can be selected in a city, factory or captured base; production
@@ -78,3 +87,8 @@ func _on_capturer_chosen(index: int) -> void:
     if index < 0 or index >= _ids.size() or _site_pos == Vector2i(-1,-1):
         return
     capturer_requested.emit(_ids[index],_site_pos)
+
+func _on_production_requested() -> void:
+    if _site_pos == Vector2i(-1,-1) or not visible or not production_button.visible or production_button.disabled:
+        return
+    production_requested.emit(_site_pos)

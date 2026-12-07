@@ -6,6 +6,8 @@ const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const SiteData = preload("res://scripts/ui/SiteInteractionData.gd")
 const SiteBar = preload("res://scripts/ui/SiteActionBar.gd")
+const Visibility = preload("res://scripts/core/Visibility.gd")
+const Review = preload("res://scripts/ui/BattleReviewVisibility.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -85,6 +87,7 @@ func _run() -> void:
     widget.production_requested.connect(func(pos: Vector2i): production_requests.append(pos))
     widget.production_button.pressed.emit()
     assert(production_requests.size() == 1 and production_requests[0] == factory)
+    _check_review_actions(widget)
     widget.bind_site({})
     assert(not widget.visible)
     widget.queue_free()
@@ -140,3 +143,73 @@ func _run() -> void:
             assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(path)) == OK)
     print("PASS direct site interactions: benefits, legal capturers, fog privacy, Android controls, no implicit moves/purchases")
     quit(0)
+
+# Review retains the public owner and site but cannot emit stale actions.
+func _check_review_actions(widget:Control)->void:
+    var checks:int=0
+    var blocked:int=0
+    var picks:Array=[]
+    var purchases:Array=[]
+    widget.capturer_requested.connect(func(uid:String,pos:Vector2i): picks.append([uid,pos]))
+    widget.production_requested.connect(func(pos:Vector2i): purchases.append(pos))
+    var terrain:Array=Scenarios.terrain(0)
+    for side in [0,1]:
+        var own:=Vector2i(0 if side==0 else 9,3)
+        var rival:=Vector2i(9 if side==0 else 0,3)
+        for fog in [false,true]:
+            var base:Dictionary=Session.start([
+                Roles.make_unit("A",side,own+Vector2i(1 if side==0 else -1,0),"line"),
+                Roles.make_unit("X",1-side,rival+Vector2i(-1 if side==0 else 1,0),"line")
+            ],terrain,side,fog,false,true)
+            for winner in [-1,0,1,2,"-1"]:
+                var state:Dictionary=base.duplicate(true)
+                state["winner"]=winner
+                var before:Dictionary=state.duplicate(true)
+                var active:bool=winner is int and winner==-1
+                var info:Dictionary=SiteData.describe(state,own,side)
+                assert(info["valid"] and info["owner"]==side)
+                assert(info["production"]==active)
+                assert(info["capturer_count"]==(1 if active else 0))
+                assert(str(info["detail"]).contains("Solo revisión.")==Review.finished(state))
+                widget.bind_site(SiteData.describe(base,own,side))
+                assert(widget.production_button.visible and widget.capturer_menu.visible)
+                widget.bind_site(info)
+                assert(widget.production_button.visible==active and widget.capturer_menu.visible==active)
+                assert(widget.production_button.disabled!=active)
+                var old_picks:int=picks.size()
+                var old_purchases:int=purchases.size()
+                widget.production_button.pressed.emit()
+                widget.capturer_menu.get_popup().id_pressed.emit(0)
+                assert(picks.size()-old_picks==(1 if active else 0))
+                assert(purchases.size()-old_purchases==(1 if active else 0))
+                if not active:
+                    blocked+=2
+                if fog:
+                    assert(not Visibility.visible_cells(state,side).has(rival))
+                    var remote:Dictionary=SiteData.describe(state,rival,side)
+                    if Review.finished(state):
+                        assert(remote["owner"]==1-side and not remote["production"])
+                    else:
+                        assert(remote.is_empty())
+                assert(state==before)
+                checks+=1
+            # A physically occupying friendly unit must not advertise a
+            # future capture if the order phase is already invalid/closed.
+            var occupying:Dictionary=base.duplicate(true)
+            occupying["units"][0]["pos"]=rival
+            occupying=Visibility.update_exploration(occupying)
+            assert(SiteData.describe(occupying,rival,side)["capture_pending"])
+            for invalid_winner in [0,1,2,"-1"]:
+                var ended:Dictionary=occupying.duplicate(true)
+                ended["winner"]=invalid_winner
+                var frozen:Dictionary=ended.duplicate(true)
+                var captured:Dictionary=SiteData.describe(ended,rival,side)
+                assert(captured["valid"] and not captured["capture_pending"])
+                assert(not str(captured["detail"]).contains("Captura pendiente"))
+                assert(ended==frozen)
+    assert(checks==20 and blocked==32)
+    widget.bind_site({})
+    var count:int=purchases.size()
+    widget.production_button.pressed.emit()
+    assert(purchases.size()==count)
+    print("PASS read-only site review: 20 projections, 32 blocked stale actions, 16 closed captures, no battle mutation")
