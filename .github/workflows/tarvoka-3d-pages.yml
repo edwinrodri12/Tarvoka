@@ -384,6 +384,8 @@ jobs:
       a08_source_sha256: ${{ steps.studio_identity.outputs.a08_source_sha256 }}
       a08_finish_source_sha256: ${{ steps.studio_identity.outputs.a08_finish_source_sha256 }}
       a08_exhaust_source_sha256: ${{ steps.studio_identity.outputs.a08_exhaust_source_sha256 }}
+      a08_exhaust_review: ${{ steps.studio_identity.outputs.a08_exhaust_review }}
+      a08_engine_macro: ${{ steps.studio_identity.outputs.a08_engine_macro }}
       a07_source_sha256: ${{ steps.studio_identity.outputs.a07_source_sha256 }}
       medic_revision: ${{ steps.studio_identity.outputs.medic_revision }}
       medic_sculpt_sha: ${{ steps.studio_identity.outputs.medic_sculpt_sha }}
@@ -903,6 +905,35 @@ jobs:
           # Preserve provenance BEFORE removing the temporary main checkout.
           cmp scripts/ui/InfantryEngineerOuterArmorV17.gd hq-android-v15/scripts/ui/InfantryEngineerOuterArmorV17.gd
           git -C hq-android-v15 rev-parse HEAD > /tmp/tarvoka-studio-source-sha
+          # For PR builds the actual model snapshot must be the PR head, not
+          # the merge ref or a fallback main checkout. Also enforce main pushes.
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          event=os.environ['GITHUB_EVENT_NAME']
+          actual=Path('/tmp/tarvoka-studio-source-sha').read_text().strip()
+          expected=None
+          if event=='pull_request':
+              expected=json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())['pull_request']['head']['sha']
+          elif event=='push' and os.environ['GITHUB_REF']=='refs/heads/main':
+              expected=os.environ['GITHUB_SHA']
+          if expected is not None:
+              assert actual==expected, f'Studio source checkout mismatch: {actual} != {expected}'
+          PY
+          # The actual overlaid adapter must come from the same source as the
+          # model. Future optional capabilities may not be silently skipped.
+          if grep -Fq 'revision-motores' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+            grep -Fq 'revision-motores' scripts/ui/BastionStudioAdapter.gd
+            grep -Fq '_a08_exhaust_requested' scripts/ui/BastionStudioAdapter.gd
+            test -s scripts/ui/A08ExhaustInspectionReview.gd
+            cmp -s hq-android-v15/scripts/ui/A08ExhaustInspectionReview.gd scripts/ui/A08ExhaustInspectionReview.gd
+            printf '%s\n' 'conformal-v1' >/tmp/tarvoka-a08-required-exhaust-review
+          fi
+          if grep -Fq 'func _a08_engine_bounds()' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+            grep -Fq 'func _a08_engine_bounds()' scripts/ui/BastionStudioAdapter.gd
+            grep -Fq 'result["focus"]="engines"' scripts/ui/BastionStudioAdapter.gd
+            printf '%s\n' 'rear-pair-v1' >/tmp/tarvoka-a08-required-engine-macro
+          fi
           if [[ "$GITHUB_REF" == "refs/heads/feat/weather-biomes-v21-20261202" || "$GITHUB_REF" == "refs/heads/integration/m07-v13-studio-20261202" || "$GITHUB_REF" == "refs/heads/fix/approved-buildings-retire-power-20261202" ]]; then
             test "$(cat /tmp/tarvoka-studio-source-sha)" = "$GITHUB_SHA"
           fi
@@ -3299,6 +3330,18 @@ jobs:
                       assert b'const FLAG:String="a08_exhaust_conformal_review"' in exhaust_source.read_bytes() and b'_a08_exhaust_requested' in adapter.read_bytes(), 'Incomplete exhaust Studio integration'
                       assert info.get('a08_cockpit_review') == 'conformal-v1', 'Missing predecessor cockpit review'
                       info['a08_exhaust_review'] = 'conformal-v1'
+          required_exhaust = Path('/tmp/tarvoka-a08-required-exhaust-review')
+          if required_exhaust.is_file():
+              assert info.get('a08_exhaust_review') == required_exhaust.read_text().strip(), 'Required A08 exhaust capability lost during export'
+          macro_adapter_path = Path('scripts/ui/BastionStudioAdapter.gd')
+          macro_adapter = macro_adapter_path.read_bytes() if macro_adapter_path.is_file() else b''
+          if b'func _a08_engine_bounds()' in macro_adapter:
+              assert info.get('a08_exhaust_review') == 'conformal-v1', 'Missing exhaust predecessor for macro camera'
+              assert b'var a08_view:Variant=' in macro_adapter and b'_a08_look("engines")' in macro_adapter and b'result["focus"]="engines"' in macro_adapter, 'Incomplete A08 macro camera'
+              info['a08_engine_macro'] = 'rear-pair-v1'
+          required_macro = Path('/tmp/tarvoka-a08-required-engine-macro')
+          if required_macro.is_file():
+              assert info.get('a08_engine_macro') == required_macro.read_text().strip(), 'Required A08 engine macro lost during export'
           landing_adapter = Path('scripts/ui/CampUnifiedStudioAdapterV1.gd').read_text(encoding='utf-8')
           if 'res://scripts/ui/M07LandingShipV1.gd' in landing_adapter:
               landing_art = Path('scripts/ui/M07LandingShipV1.gd').read_bytes()
@@ -3355,6 +3398,25 @@ jobs:
           # On A02 and destroyer inspection URLs the floating navigation obscures
           # the native model, especially on landscape phones. Preserve every
           # destination in a collapsed native HTML details menu, only here.
+          # A08 mode links are generated from the certified build capabilities.
+          # They stay hidden until the existing compact menu is available on A08.
+          a08_modes = [
+              ('', 'Estándar', 'a08'),
+              ('revision-estructural', 'Estructural · revisión', 'a08_optional_review'),
+              ('revision-cabina', 'Cabina · revisión', 'a08_cockpit_review'),
+              ('revision-motores', 'Motores · revisión', 'a08_exhaust_review'),
+          ]
+          a08_menu = ''
+          if info.get('a08_optional_review') == 'structural-v1':
+              links = []
+              for mode, label, capability in a08_modes:
+                  if mode and info.get(capability) != ('structural-v1' if mode == 'revision-estructural' else 'conformal-v1'):
+                      continue
+                  href = '?unidad=a08' + ('&amp;arte=' + mode if mode else '')
+                  links.append('<a data-a08-mode="' + mode + '" href="' + href + '">' + html.escape(label) + '</a>')
+              if info.get('a08_engine_macro') == 'rear-pair-v1' and info.get('a08_exhaust_review') == 'conformal-v1':
+                  links.append('<a data-a08-view="motores" href="?unidad=a08&amp;arte=revision-motores&amp;vista=motores">Motores · acercamiento</a>')
+              a08_menu = '<section id="tarvoka-a08-review-menu" hidden aria-label="Acabados de A08"><strong>Acabados A08 · no finales</strong>' + ''.join(links) + '</section>'
           a02_menu = """<script>
           (() => {
             const alias = (new URLSearchParams(location.search).get('unidad') || '').trim().toLowerCase();
@@ -3378,12 +3440,45 @@ jobs:
               panel.append(nav);
             }
             badge.style.cssText = 'position:static;padding:5px 3px;font:600 11px system-ui,Arial,sans-serif;color:#ffe3a5;overflow-wrap:anywhere';
+            const a08ReviewMenu = document.getElementById('tarvoka-a08-review-menu');
+            if (a08ReviewMenu && ['a08','bomber','bombardero'].includes(alias)) {
+              const query = new URLSearchParams(location.search);
+              const requested = (query.get('arte') || '').trim().toLowerCase();
+              const links = [...a08ReviewMenu.querySelectorAll('a[data-a08-mode]')];
+              const active = links.some(link => link.dataset.a08Mode === requested) ? requested : '';
+              const macroLink = a08ReviewMenu.querySelector('a[data-a08-view="motores"]');
+              const macroActive = !!macroLink && active === 'revision-motores' && (query.get('vista') || '').trim().toLowerCase() === 'motores';
+              a08ReviewMenu.style.cssText = 'display:grid;gap:5px;padding:7px 0;border-top:1px solid #e1c275';
+              for (const link of links) {
+                const mode = link.dataset.a08Mode;
+                const target = new URLSearchParams({unidad:alias});
+                if (mode) target.set('arte',mode);
+                link.href = '?' + target.toString();
+                link.style.cssText = 'display:block;padding:9px 8px;color:#ffe5a0;background:#111d2e;border:1px solid #e1c275;border-radius:4px;text-decoration:none;min-height:24px';
+                if (mode === active && !macroActive) {
+                  link.setAttribute('aria-current','page');
+                  link.style.fontWeight = '700';
+                  link.style.background = '#394355';
+                }
+              }
+              if (macroLink) {
+                macroLink.href = '?' + new URLSearchParams({unidad:alias,arte:'revision-motores',vista:'motores'}).toString();
+                macroLink.style.cssText = 'display:block;padding:9px 8px;color:#ffe5a0;background:#111d2e;border:1px solid #e1c275;border-radius:4px;text-decoration:none;min-height:24px';
+                if (macroActive) {
+                  macroLink.setAttribute('aria-current','page');
+                  macroLink.style.fontWeight = '700';
+                  macroLink.style.background = '#394355';
+                }
+              }
+              a08ReviewMenu.hidden = false;
+              panel.append(a08ReviewMenu);
+            }
             panel.append(badge);
             menu.append(panel);
             document.body.append(menu);
           })();
           </script>"""
-          viewer.write_text(page.replace('</body>', badge + a02_menu + '\n</body>'), encoding='utf-8')
+          viewer.write_text(page.replace('</body>', badge + a08_menu + a02_menu + '\n</body>'), encoding='utf-8')
           assert commit[:12] in viewer.read_text(encoding='utf-8')
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
               output.write('source_commit=' + commit + '\n')
@@ -3402,6 +3497,8 @@ jobs:
               output.write('a08_source_sha256=' + info.get('a08_source_sha256', '') + '\n')
               output.write('a08_finish_source_sha256=' + info.get('a08_finish_source_sha256', '') + '\n')
               output.write('a08_exhaust_source_sha256=' + info.get('a08_exhaust_source_sha256', '') + '\n')
+              output.write('a08_exhaust_review=' + info.get('a08_exhaust_review', '') + '\n')
+              output.write('a08_engine_macro=' + info.get('a08_engine_macro', '') + '\n')
               output.write('a07_source_sha256=' + info.get('a07_source_sha256', '') + '\n')
               output.write('medic_revision=' + info['medic_preview_revision'] + '\n')
               output.write('medic_sculpt_sha=' + info['medic_preview_sculpt_sha256'] + '\n')
@@ -4310,6 +4407,8 @@ jobs:
         env:
           EXPECTED_A08_FINISH: ${{ steps.studio_identity.outputs.a08_finish_source_sha256 }}
           EXPECTED_A08_EXHAUST: ${{ steps.studio_identity.outputs.a08_exhaust_source_sha256 }}
+          EXPECTED_A08_EXHAUST_REVIEW: ${{ steps.studio_identity.outputs.a08_exhaust_review }}
+          EXPECTED_A08_ENGINE_MACRO: ${{ steps.studio_identity.outputs.a08_engine_macro }}
         run: |
           set -euo pipefail
           if [ ! -s scripts/ui/A08BomberV1.gd ]; then exit 0; fi
@@ -4418,6 +4517,8 @@ jobs:
           EXPECTED_A08_SOURCE: ${{ needs.build.outputs.a08_source_sha256 }}
           EXPECTED_A08_FINISH: ${{ needs.build.outputs.a08_finish_source_sha256 }}
           EXPECTED_A08_EXHAUST: ${{ needs.build.outputs.a08_exhaust_source_sha256 }}
+          EXPECTED_A08_EXHAUST_REVIEW: ${{ needs.build.outputs.a08_exhaust_review }}
+          EXPECTED_A08_ENGINE_MACRO: ${{ needs.build.outputs.a08_engine_macro }}
           EXPECTED_MEDIC: ${{ needs.build.outputs.medic_revision }}
           EXPECTED_MEDIC_SCULPT: ${{ needs.build.outputs.medic_sculpt_sha }}
           EXPECTED_MEDIC_KIT: ${{ needs.build.outputs.medic_kit_sha }}
@@ -4451,6 +4552,11 @@ jobs:
           a08_source = os.environ['EXPECTED_A08_SOURCE']
           a08_finish = os.environ['EXPECTED_A08_FINISH']
           a08_exhaust = os.environ['EXPECTED_A08_EXHAUST']
+          a08_exhaust_review = os.environ['EXPECTED_A08_EXHAUST_REVIEW']
+          a08_engine_macro = os.environ['EXPECTED_A08_ENGINE_MACRO']
+          assert a08_engine_macro in ('', 'rear-pair-v1')
+          assert not a08_engine_macro or a08_exhaust_review == 'conformal-v1'
+          assert a08_exhaust_review in ('', 'conformal-v1')
           assert not a08_exhaust or re.fullmatch('[a-f0-9]{64}', a08_exhaust)
           if a08_finish:
               assert re.fullmatch('[a-f0-9]{64}', a08_finish), 'Invalid A08 finish source digest'
@@ -4539,6 +4645,8 @@ jobs:
                       assert manifest.get('a08') == a08 and manifest.get('a08_source_sha256') == a08_source
                       assert manifest.get('a08_finish_source_sha256', '') == a08_finish, 'Public A08 finish differs from tested source'
                       assert manifest.get('a08_exhaust_source_sha256', '') == a08_exhaust, 'Public A08 exhaust dependency differs from tested source'
+                      assert manifest.get('a08_exhaust_review', '') == a08_exhaust_review, 'Public A08 exhaust capability differs from tested source'
+                      assert manifest.get('a08_engine_macro', '') == a08_engine_macro, 'Public A08 macro capability differs from tested source'
                       assert 'href="?unidad=a08"' in page and a08 in page
                   with fetch('index.pck', attempt) as response:
                       actual = hashlib.sha256()
@@ -4812,6 +4920,8 @@ jobs:
           EXPECTED_A08_SOURCE: ${{ needs.build.outputs.a08_source_sha256 }}
           EXPECTED_A08_FINISH: ${{ needs.build.outputs.a08_finish_source_sha256 }}
           EXPECTED_A08_EXHAUST: ${{ needs.build.outputs.a08_exhaust_source_sha256 }}
+          EXPECTED_A08_EXHAUST_REVIEW: ${{ needs.build.outputs.a08_exhaust_review }}
+          EXPECTED_A08_ENGINE_MACRO: ${{ needs.build.outputs.a08_engine_macro }}
         run: |
           set -euo pipefail
           npm install --no-save playwright-core pngjs
