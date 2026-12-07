@@ -47,7 +47,7 @@ static func _snapshots(state: Dictionary, viewer: int, only_cell: Variant = null
     var modern: bool = bool(economy.get("modern",false))
     var grid_size: Vector2i = Rules.map_size(state.get("terrain",[]))
     var revenue: int = Economy.MODERN_CITY_INCOME if modern else Economy.CITY_INCOME
-    var active: bool = _active_phase(state)
+    var active: bool = action_phase(state)=="active"
     # Only the all-site projection benefits from indexing the army. Delay
     # construction until the first publicly visible non-owned facility.
     var capture_cells: Dictionary = {}
@@ -113,11 +113,16 @@ static func _snapshots(state: Dictionary, viewer: int, only_cell: Variant = null
             return result
     return result
 
-# Public phase guard: malformed values cannot advertise future actions.
-static func _active_phase(state: Dictionary) -> bool:
+# Shared presentation phase for both map markers and selected-site actions.
+# A terminal winner still permits review, even if the active faction is invalid.
+static func action_phase(state: Dictionary) -> String:
+    if ReviewVisibility.finished(state):
+        return "review"
     var winner: Variant = state.get("winner",-1)
     var faction: Variant = state.get("faction",-1)
-    return winner is int and winner == -1 and faction is int and faction in [0,1] and state.get("units") is Array
+    if winner is int and winner == -1 and faction is int and faction in [0,1] and state.get("units") is Array:
+        return "active"
+    return "unavailable"
 
 static func _friendly_capturer(unit: Variant,viewer: int) -> bool:
     return unit is Dictionary and unit.get("pos") is Vector2i and int(unit.get("faction",-1)) == viewer and Economy.can_capture(unit)
@@ -158,7 +163,7 @@ static func owned_factory_status(state: Dictionary, cell: Vector2i, viewer: int)
     var site: Dictionary = Economy.site_at(economy,cell)
     if site.is_empty() or int(site.get("owner",-1)) != viewer or str(site.get("kind","")) == "city":
         return "unknown"
-    if not _active_phase(state):
+    if action_phase(state)!="active":
         return "wait"
     return _own_factory_status(state,site,viewer,bool(economy.get("modern",false)))
 
