@@ -101,17 +101,22 @@ func _run() -> void:
     await process_frame
     var board = main.board
     board.new_game(0,false,false,false,true,true)
-    # Desktop/headless starts expanded; exercise the actual visible Android HUD.
-    main._set_compact_hud(true)
+    # The old compact bar is deliberately hidden in the current immersive
+    # HUD. Exercise the actual expanded bar and the native mobile card.
+    main._continue_from_home()
+    main._set_compact_hud(false)
     var saved_state: Dictionary = board.state.duplicate(true)
     board.inspected_cell = city
     main._process(0.0)
     assert(main.compact_site_actions.visible and main.sidebar_site_actions.visible)
-    assert(main.compact_site_actions.capturer_menu.is_visible_in_tree())
+    assert(not main.compact_site_actions.capturer_menu.is_visible_in_tree())
+    assert(main.sidebar_site_actions.capturer_menu.is_visible_in_tree())
     assert(not main.compact_site_actions.production_button.visible)
     assert(main.compact_info_panel.mouse_filter == Control.MOUSE_FILTER_PASS)
     assert(board.state == saved_state)
     main.compact_site_actions.capturer_menu.get_popup().id_pressed.emit(0)
+    assert(board.selected_id.is_empty() and board.state == saved_state)
+    main.sidebar_site_actions.capturer_menu.get_popup().id_pressed.emit(0)
     assert(not board.selected_id.is_empty())
     assert(board.state == saved_state)
     assert(board.pending_order.is_empty())
@@ -124,8 +129,12 @@ func _run() -> void:
     board.inspected_cell = factory
     main._process(0.0)
     assert(main.compact_site_actions.visible)
-    assert(main.compact_site_actions.production_button.is_visible_in_tree())
+    assert(not main.compact_site_actions.production_button.is_visible_in_tree())
     main.compact_site_actions.production_button.pressed.emit()
+    assert(not main.command_menu.visible and board.state == saved_state)
+    main._set_compact_hud(true)
+    assert(main.building_info_panel.production_button.is_visible_in_tree())
+    main.building_info_panel.production_button.pressed.emit()
     assert(main.command_menu.visible)
     assert(main.command_menu.tabs.current_tab == 2)
     assert(board.selected_factory_pos == factory)
