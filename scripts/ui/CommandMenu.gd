@@ -44,6 +44,7 @@ var _cached_signature := -1
 var _cached_state:Dictionary={}
 var _last_main_summary_key:Variant=null
 var _catalog_revision:int=0
+var _pending_scroll_restore:Dictionary={}
 var selected_catalog_role := ""
 var comparison_catalog_role := ""
 var production_site_key := ""
@@ -190,6 +191,7 @@ func _ready() -> void:
 func _on_tab_changed(_index: int) -> void:
     if tabs == null or not is_visible_in_tree():
         return
+    _pending_scroll_restore={}
     if _index!=0:
         _discard_exit_quote()
     if _index!=2:
@@ -661,6 +663,7 @@ func sync_live(main_summary_key:int)->void:
     var army_filter:int=army_filter_index
     var production_filter:int=production_filter_index
     var more_open:bool=_show_extra_commands
+    var scrolls:Dictionary=_capture_live_scroll()
     # A passive refresh must not select a new factory behind the player.
     refresh(false)
     _last_main_summary_key=main_summary_key
@@ -668,10 +671,57 @@ func sync_live(main_summary_key:int)->void:
     _filter_production(production_filter)
     if more_open and not _show_extra_commands:
         _toggle_more_commands()
+    if not scrolls.is_empty():
+        _pending_scroll_restore=scrolls
+        _restore_live_scroll(_catalog_revision,scrolls)
+
+# Preserve the active page and nested catalog reading position. A new
+# revision can arrive before the previous layout settles; carry its intent
+# forward, never write to a detached scroller or a different tab.
+func _live_scroll_targets()->Dictionary:
+    var targets:Dictionary={}
+    var page:Control=tabs.get_current_tab_control()
+    if page is ScrollContainer:
+        targets["page"]=page
+    if tabs.current_tab==1 and is_instance_valid(army_list_scroll):
+        targets["list"]=army_list_scroll
+    elif tabs.current_tab==2:
+        if is_instance_valid(production_list_scroll):
+            targets["list"]=production_list_scroll
+        if is_instance_valid(production_compare_scroll):
+            targets["comparison"]=production_compare_scroll
+    return targets
+
+func _capture_live_scroll()->Dictionary:
+    if not _pending_scroll_restore.is_empty() and _pending_scroll_restore.get("tab",-1)==tabs.current_tab:
+        return _pending_scroll_restore.duplicate(true)
+    var offsets:Dictionary={}
+    var targets:Dictionary=_live_scroll_targets()
+    for key in targets:
+        var scroll:ScrollContainer=targets[key]
+        if scroll.is_inside_tree() and scroll.scroll_vertical>0:
+            offsets[key]=scroll.scroll_vertical
+    return {"tab":tabs.current_tab,"offsets":offsets} if not offsets.is_empty() else {}
+
+func _restore_live_scroll(revision:int,request:Dictionary)->void:
+    # Container minimum sizes and scroll limits settle after the rebuild.
+    await get_tree().process_frame
+    await get_tree().process_frame
+    if revision!=_catalog_revision or not is_visible_in_tree() or not is_same(_pending_scroll_restore,request) or tabs.current_tab!=request["tab"]:
+        return
+    var targets:Dictionary=_live_scroll_targets()
+    for key in request["offsets"]:
+        if targets.has(key):
+            var scroll:ScrollContainer=targets[key]
+            if is_instance_valid(scroll) and scroll.is_visible_in_tree() and scroll.scroll_vertical==0:
+                var bar:VScrollBar=scroll.get_v_scroll_bar()
+                scroll.scroll_vertical=clampi(int(request["offsets"][key]),0,maxi(0,int(bar.max_value-bar.page)))
+    _pending_scroll_restore={}
 
 func refresh(allow_auto_select:bool=true) -> void:
     if not is_instance_valid(board) or not board.state is Dictionary or board.state.is_empty():
         return
+    _pending_scroll_restore={}
     _discard_exit_quote()
     _discard_production_quote()
     _catalog_revision+=1
@@ -1155,6 +1205,7 @@ func _on_command_visibility_changed()->void:
     if not is_visible_in_tree():
         _discard_exit_quote()
         _discard_production_quote()
+        _pending_scroll_restore={}
         _catalog_revision+=1
         _cached_state={}
         _cached_signature=-1

@@ -165,6 +165,7 @@ jobs:
                 grep -Fxq 'PASS production availability headline: six blocked states and legal recovery match the catalog' "/tmp/${test}.log"
                 grep -Fxq 'PASS live command center: stable rows, equal-state replacement, AI/funds refresh and no passive factory selection' "/tmp/${test}.log"
                 grep -Fxq 'PASS command center cache recovery: explicit temporary mutation cannot hide a restored Main key' "/tmp/${test}.log"
+                grep -Fxq 'PASS command live scroll: legal 35-unit roster, repeated refresh restores offset and reopening retires stale restore' "/tmp/${test}.log"
                 grep -Fxq 'PASS army and production: 2-column 35+ roster, real unit stats, legal purchase gating, actual costs and no combat mutations' "/tmp/${test}.log"
                 ;;
               test_building_info_menu)

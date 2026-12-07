@@ -3,6 +3,7 @@ extends SceneTree
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const CompareData = preload("res://scripts/ui/UnitComparisonData.gd")
+const Session = preload("res://scripts/core/BattleSession.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -56,6 +57,7 @@ func _run() -> void:
     assert(menu.army_list_body.get_child_count() == expected + 1) # Empty-filter notice
     assert(expected > 30)
     assert(main.board.state == many)
+    await _check_live_scroll(main,menu)
     main.board.state = original
 
     # Use the actual factory location and the authoritative economy engine.
@@ -257,3 +259,54 @@ func _run() -> void:
     main.queue_free()
     print("PASS army and production: 2-column 35+ roster, real unit stats, legal purchase gating, actual costs and no combat mutations")
     quit(0)
+
+# Use a genuinely legal many-unit battle and the actual scrollbar range.
+# Two live refreshes in one frame must preserve reading position; hiding
+# and reopening before deferred layout must retire the old restoration.
+func _check_live_scroll(main:Control,menu:Control)->void:
+    var board:Control=main.board
+    var terrain:Array=[]
+    for y in range(8):
+        var row:Array=[]
+        for x in range(10):
+            row.append("plain")
+        terrain.append(row)
+    var units:Array=[]
+    for i in range(35):
+        units.append(Roles.make_unit("SCROLL%d" % i,0,Vector2i(i%10,int(i/10.0)),"line"))
+    units.append(Roles.make_unit("RIVAL",1,Vector2i(9,7),"line"))
+    board.cancel_selection()
+    board.state=Session.start(units,terrain)
+    board.ai_enabled=false
+    menu.open_for(board,"Ejercito")
+    await process_frame
+    await process_frame
+    var bar:VScrollBar=menu.army_list_scroll.get_v_scroll_bar()
+    var offset:int=mini(180,int(bar.max_value-bar.page))
+    assert(offset>0)
+    menu.army_list_scroll.scroll_vertical=offset
+    assert(menu.army_list_scroll.scroll_vertical==offset)
+    var first:ScrollContainer=menu.army_list_scroll
+    board.state["units"][0]["hp"]-=1
+    main._process(0.0)
+    assert(menu.army_list_scroll!=first and not menu._pending_scroll_restore.is_empty())
+    board.state["units"][1]["hp"]-=1
+    main._process(0.0)
+    assert(menu._pending_scroll_restore["offsets"]["list"]==offset)
+    var snapshot:Dictionary=board.state.duplicate(true)
+    await process_frame
+    await process_frame
+    await process_frame
+    assert(menu.army_list_scroll.scroll_vertical==offset)
+    assert(menu._pending_scroll_restore.is_empty() and menu.tabs.current_tab==1 and board.state==snapshot)
+    board.state["units"][2]["hp"]-=1
+    main._process(0.0)
+    assert(not menu._pending_scroll_restore.is_empty())
+    menu.hide()
+    menu.open_for(board,"Ejercito")
+    await process_frame
+    await process_frame
+    await process_frame
+    assert(menu._pending_scroll_restore.is_empty() and menu.army_list_scroll.scroll_vertical==0)
+    menu.hide()
+    print("PASS command live scroll: legal 35-unit roster, repeated refresh restores offset and reopening retires stale restore")
