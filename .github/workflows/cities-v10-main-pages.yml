@@ -11,6 +11,10 @@ on:
     branches:
       - main
   workflow_dispatch:
+  # PRs certify the city package only; they never restore or deploy Pages.
+  pull_request:
+    paths:
+      - .github/workflows/cities-v10-main-pages.yml
   # City art fixes can be published independently of unrelated unfinished
   # unit QA. The working public Studio is restored without alteration.
   push:
@@ -31,7 +35,7 @@ concurrency:
   # Protect the user-visible repaired V43 city release from the frequent
   # automatic Studio builds that otherwise evict pending Pages deploys.
   group: >-
-    ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release(city-v43):') && 'tarvoka-city-v43-fixed-webgl-release' || 'tarvoka-public-studio-pages' }}
+    ${{ github.event_name == 'pull_request' && format('tarvoka-city-preview-pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release(city-v43):') && 'tarvoka-city-v43-fixed-webgl-release' || 'tarvoka-public-studio-pages' }}
   cancel-in-progress: false
 
 jobs:
@@ -45,6 +49,7 @@ jobs:
         with:
           ref: art/cities-v8-rear-facades-rooftops-20261117
       - name: Resolve current successful native Studio release, not an obsolete fallback
+        if: github.event_name != 'pull_request'
         id: native_release
         shell: bash
         env:
@@ -75,6 +80,7 @@ jobs:
           echo "native_run_id=$id" >> "$GITHUB_OUTPUT"
           echo "Restore native Studio from successful run #$id"
       - name: Restore the existing LIVE TARVOKA 3D viewer site unchanged
+        if: github.event_name != 'pull_request'
         uses: actions/download-artifact@v4
         with:
           name: github-pages
@@ -83,6 +89,7 @@ jobs:
           run-id: ${{ steps.native_release.outputs.native_run_id }}
           github-token: ${{ github.token }}
       - name: Expand existing published site without losing other 3D viewers
+        if: github.event_name != 'pull_request'
         shell: bash
         run: |
           set -euo pipefail
@@ -101,6 +108,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb xauth libgl1-mesa-dri libglu1-mesa
           BASE=https://github.com/godotengine/godot/releases/download/4.3-stable
           curl -fLsS --retry 3 "$BASE/Godot_v4.3-stable_linux.x86_64.zip" -o /tmp/city-godot.zip
           unzip -q /tmp/city-godot.zip -d /tmp
@@ -216,6 +225,7 @@ jobs:
           html/experimental_virtual_keyboard=false
           progressive_web_app/enabled=false
           PRESET
+          git rev-parse HEAD | tee /tmp/city-art-source-sha.txt
           CITY_ART_SHA=$(git rev-parse --short=10 HEAD)
           printf 'CIUDADES 3D V43 · DISEÑO EN PROGRESO · %s\n' "$CITY_ART_SHA" > assets/art_studio_revision.txt
           echo "CITY_ART_SHA=$CITY_ART_SHA" >> "$GITHUB_ENV"
@@ -226,23 +236,37 @@ jobs:
           /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit
           # Hard-gate all faction materials at 3 city tiers + 3 LOD levels
           # before publishing the new V44 identity enhancement.
-          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . \
+          # Mesh surface queries require a real renderer; dummy headless
+          # emits null-mesh errors even when all native variants pass.
+          timeout --signal=TERM --kill-after=5s 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 \
+            /tmp/Godot_v4.3-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy \
             --script res://tests/test_city_faction_identity_v44.gd \
             2>&1 | tee /tmp/city-color-v44-release.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed|Parse Error:' /tmp/city-color-v44-release.log; then
             echo "V44 city faction palette regression failed"; exit 1
           fi
-          grep -F 'PASS CITY V44 FACTION IDENTITY:' /tmp/city-color-v44-release.log
+          grep -Fq 'OpenGL API' /tmp/city-color-v44-release.log
+          grep -Fxq 'PASS CITY V44 FACTION IDENTITY: 99 native city variants, 9 palettes, 3 tiers, LOD0-2, D0-4, neutral slate' /tmp/city-color-v44-release.log
           mkdir -p build/city-preview
           /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . \
             --export-release 'Web Studio' build/city-preview/index.html
           for file in index.html index.js index.pck index.wasm; do
             test -s "build/city-preview/$file"
           done
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          folder = Path('build/city-preview')
+          assert (folder/'index.wasm').open('rb').read(8) == b'\x00asm\x01\x00\x00\x00'
+          for name in ('index.pck','index.wasm'):
+              path = folder/name
+              print(f'CITY_WEB_PACKAGE {name} {path.stat().st_size} {hashlib.sha256(path.read_bytes()).hexdigest()}')
+          PY
           mkdir -p build/site/ciudades
           cp -a build/city-preview/. build/site/ciudades/
           # Clear import-only generated previews; no screenshot/benchmark run.
       - name: Link cities from the EXISTING shared studio without removing the others
+        if: github.event_name != 'pull_request'
         shell: bash
         run: |
           set -euo pipefail
@@ -289,10 +313,22 @@ jobs:
           test -s build/site/ciudades/index.wasm
           touch build/site/.nojekyll
       - name: Publish full existing site plus /ciudades/ to GitHub Pages
+        if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3
         with:
           path: build/site/
+      - name: Archive city package and native validation on PR (no deploy)
+        if: github.event_name == 'pull_request' && always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: city-v44-pr-package
+          path: |
+            /tmp/city-art-source-sha.txt
+            /tmp/city-color-v44-release.log
+            build/city-preview/
+          retention-days: 7
   deploy:
+    if: github.event_name != 'pull_request'
     needs: compose-site
     runs-on: ubuntu-22.04
     environment:
