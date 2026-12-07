@@ -77,6 +77,9 @@ var production_selection_label: Label
 var production_available_count := 0
 var production_confirm_dialog: ConfirmationDialog
 var pending_production_role := ""
+# Bind confirmation to the exact board, state and installation that were
+# quoted, not whatever selection happens to exist when the dialog closes.
+var _production_quote: Dictionary = {}
 var production_header_crest: TextureRect
 var production_compare_scroll: ScrollContainer
 var production_empty_filter: Label
@@ -165,7 +168,9 @@ func _ready() -> void:
     production_confirm_dialog.ok_button_text = "PRODUCIR UNIDAD"
     production_confirm_dialog.cancel_button_text = "CANCELAR"
     production_confirm_dialog.confirmed.connect(_confirm_production)
+    production_confirm_dialog.canceled.connect(_discard_production_quote)
     add_child(production_confirm_dialog)
+    visibility_changed.connect(_on_command_visibility_changed)
     get_viewport().size_changed.connect(_reflow)
     hide()
 
@@ -395,7 +400,7 @@ func _army_row(unit: Dictionary, viewer: int) -> void:
     body.add_child(actions)
     var dossier := _action(actions,"Ficha",func(): _select_army_unit(uid))
     dossier.custom_minimum_size = Vector2(78,44)
-    var locate := _action(actions,"Mapa",func(): inspect_unit_requested.emit(uid))
+    var locate := _action(actions,"Mapa",func(): inspect_unit_requested.emit(uid),_may_locate_unit())
     locate.custom_minimum_size = Vector2(78,44)
 
 func _select_army_unit(uid: String) -> void:
@@ -482,7 +487,7 @@ func _select_army_unit(uid: String) -> void:
         "usado" if bool(selected.get("acted",true)) else "sin usar"
     ])
     _action(army_details_body,"LOCALIZAR EN EL MAPA",
-        func(): inspect_unit_requested.emit(uid))
+        func(): inspect_unit_requested.emit(uid),_may_locate_unit())
 
 func _unit_action(body: VBoxContainer, role: String, label_text: String, action: Callable, enabled: bool = true, faction: int = 0) -> void:
     var row := HBoxContainer.new()
@@ -496,7 +501,7 @@ func _unit_action(body: VBoxContainer, role: String, label_text: String, action:
     _action(row,label_text,action,enabled)
 
 func _production_unit_row(role: String, viewer: int) -> void:
-    var record: Dictionary = CompareData.candidate(board.state,board.selected_factory_pos,role,viewer)
+    var record: Dictionary = _production_candidate(role,viewer)
     if record.is_empty() or production_list_body == null:
         return
     var available: bool = bool(record.get("available",false))
@@ -576,15 +581,22 @@ func _update_comparison_preview() -> void:
     if comparison_preview == null or board == null:
         return
     var viewer: int = 0 if bool(board.ai_enabled) else int(board.state.get("faction",0))
-    comparison_preview.show_comparison(CompareData.compare(
-        board.state,board.selected_factory_pos,selected_catalog_role,comparison_catalog_role,viewer),
-        Identity.color_for(board.state,viewer))
+    var comparison:Dictionary=CompareData.compare(board.state,board.selected_factory_pos,selected_catalog_role,comparison_catalog_role,viewer)
+    if not comparison.is_empty():
+        # Keep the comparison's availability message aligned with the
+        # authoritative catalog buttons during a campaign/AI/order lock.
+        for key in ["left","right"]:
+            var record:Dictionary=comparison.get(key,{})
+            if not record.is_empty():
+                _apply_production_gate(record,str(record.get("role","")))
+    comparison_preview.show_comparison(comparison,Identity.color_for(board.state,viewer))
     if production_selection_label != null:
         var a_name: String = Roles.label(selected_catalog_role) if not selected_catalog_role.is_empty() else "Sin selección"
         var b_name: String = Roles.label(comparison_catalog_role) if not comparison_catalog_role.is_empty() else "Sin comparación"
         production_selection_label.text = "A · %s    |    B · %s" % [a_name,b_name]
 
 func open_for(source: Control, section: String = "") -> void:
+    _discard_production_quote()
     board = source
     refresh()
     match section:
@@ -848,12 +860,12 @@ func refresh() -> void:
         production_site_picker.disabled = true
     else:
         var site_selection: int = production_site_positions.find(board.selected_factory_pos)
-        if site_selection < 0:
+        if site_selection < 0 and board.pending_order.is_empty():
             site_selection = 0
-            # Only UI target selection changes. No turn, funds, unit or
-            # economy state is modified by browsing another owned base.
+            # Do not silently change the selection underneath a pending order.
             board.selected_factory_pos = production_site_positions[0]
         production_site_picker.select(site_selection)
+        production_site_picker.disabled = not board.pending_order.is_empty()
         production_site_picker.item_selected.connect(_change_production_site)
 
     var shop_layout: Dictionary = _dashboard_columns(production_body,"InstalacionYCatalogo")
@@ -951,8 +963,7 @@ func refresh() -> void:
             _description(shop_summary,"A: ficha principal · B: comparación opcional.")
             var availability: int = 0
             for role in filtered:
-                var candidate_data: Dictionary = CompareData.candidate(
-                    state,board.selected_factory_pos,str(role),viewer)
+                var candidate_data: Dictionary = _production_candidate(str(role),viewer)
                 if bool(candidate_data.get("available",false)):
                     availability += 1
             production_available_count = availability
@@ -999,8 +1010,9 @@ func refresh() -> void:
     _reflow()
 
 func _change_production_site(index: int) -> void:
-    if board == null or index < 0 or index >= production_site_positions.size():
+    if board == null or not board.pending_order.is_empty() or index < 0 or index >= production_site_positions.size():
         return
+    _discard_production_quote()
     var pos: Vector2i = production_site_positions[index]
     var viewer: int = 0 if bool(board.ai_enabled) else int(board.state.get("faction",-1))
     var economy: Dictionary = board.state.get("economy",{})
@@ -1030,15 +1042,51 @@ func _filter_production(index: int) -> void:
     if production_empty_filter != null:
         production_empty_filter.visible = count == 0
 
+func _may_locate_unit() -> bool:
+    return is_instance_valid(board) and board.pending_order.is_empty() and int(board.state.get("winner",-1))==-1
+
+# Respect the board's UI/authority gates as well as the catalog's pure
+# economy quote. Keep all statistics visible for read-only comparison.
+func _production_candidate(role:String,viewer:int)->Dictionary:
+    var record:Dictionary=CompareData.candidate(board.state,board.selected_factory_pos,role,viewer)
+    _apply_production_gate(record,role)
+    return record
+
+func _apply_production_gate(record:Dictionary,role:String)->void:
+    if not record.is_empty() and bool(record.get("available",false)) and not board.can_purchase_selected(role):
+        record["available"]=false
+        if not board.pending_order.is_empty():
+            record["reason"]="Confirma o cancela la orden pendiente"
+        elif board.campaign_locked:
+            record["reason"]="Completa el paso de campaña"
+        elif board._ai_running:
+            record["reason"]="Espera a que termine el turno rival"
+        else:
+            record["reason"]="Producción no disponible"
+
+func _on_command_visibility_changed()->void:
+    if not is_visible_in_tree():
+        _discard_production_quote()
+
+func _discard_production_quote()->void:
+    pending_production_role=""
+    # Assign a new dictionary: the stored state reference belongs to board.
+    _production_quote={}
+    if is_instance_valid(production_confirm_dialog):
+        production_confirm_dialog.hide()
+
 func _request_production(role: String) -> void:
-    if board == null:
+    if not is_instance_valid(board) or not is_visible_in_tree():
         return
     var viewer: int = 0 if bool(board.ai_enabled) else int(board.state.get("faction",-1))
-    var record: Dictionary = CompareData.candidate(
-        board.state,board.selected_factory_pos,role,viewer)
+    _discard_production_quote()
+    var record: Dictionary = _production_candidate(role,viewer)
     if record.is_empty() or not bool(record.get("available",false)):
         return
     pending_production_role = role
+    _production_quote={"board":weakref(board),"state":board.state,
+        "snapshot":board.state.duplicate(true),"site":board.selected_factory_pos,
+        "viewer":viewer,"role":role,"price":int(record["price"])}
     production_confirm_dialog.dialog_text = (
         "¿Producir %s por %d créditos en %s (%d,%d)?\n"
         + "La unidad será creada únicamente si la compra sigue permitida.") % [
@@ -1049,14 +1097,19 @@ func _request_production(role: String) -> void:
     production_confirm_dialog.popup_centered()
 
 func _confirm_production() -> void:
-    var role: String = pending_production_role
-    pending_production_role = ""
-    if board == null or role.is_empty():
+    var role:String=pending_production_role
+    var quote:Dictionary=_production_quote
+    # Consume the confirmation before emitting the synchronous purchase.
+    _discard_production_quote()
+    if not is_instance_valid(board) or not is_visible_in_tree() or role.is_empty() or quote.is_empty():
         return
-    var viewer: int = 0 if bool(board.ai_enabled) else int(board.state.get("faction",-1))
-    var record: Dictionary = CompareData.candidate(
-        board.state,board.selected_factory_pos,role,viewer)
-    if bool(record.get("available",false)):
+    var source:WeakRef=quote["board"]
+    var viewer:int=0 if bool(board.ai_enabled) else int(board.state.get("faction",-1))
+    if source.get_ref()!=board or not is_same(board.state,quote["state"]) or board.state!=quote["snapshot"] or board.selected_factory_pos!=quote["site"] or viewer!=quote["viewer"] or role!=quote["role"]:
+        refresh()
+        return
+    var record:Dictionary=_production_candidate(role,viewer)
+    if bool(record.get("available",false)) and int(record["price"])==quote["price"]:
         purchase_requested.emit(role)
     else:
         refresh()
