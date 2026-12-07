@@ -5,6 +5,9 @@ class_name TarvokaM03StudioControlsV1
 const Art=preload("res://scripts/ui/M03CorvetteV1.gd")
 const Style=preload("res://scripts/ui/VisualStyle.gd")
 const LEVELS:=[6,8,13]
+# Studio preview only: give the short impact readable screen time even
+# on a low-frame-rate WebGL device. The battle animation is unchanged.
+const BULLET_PREVIEW_RATE:float=0.75
 signal rebuild_requested(faction:int,lod:int)
 
 var faction_picker:OptionButton
@@ -19,6 +22,7 @@ var _playing:bool=false
 var _started:bool=false
 var _attack_flash_seen:bool=false
 var _impact_wave_seen:bool=false
+var _impact_bullet_seen:bool=false
 var _impact:String=""
 var _impact_phase:float=0.0
 var _impact_started:bool=false
@@ -119,6 +123,7 @@ func _clear_impact()->void:
     _impact_phase=0.0
     _impact_started=false
     _impact_wave_seen=false
+    _impact_bullet_seen=false
 
 func select_damage(stage:int)->void:
     if stage<0 or stage>4:
@@ -159,6 +164,7 @@ func play_impact(kind:String)->void:
     _impact_phase=0.0
     _impact_started=false
     _impact_wave_seen=false
+    _impact_bullet_seen=false
     Art.pose_impact(_model,kind,0.0)
 
 func stop()->void:
@@ -206,11 +212,15 @@ func _process(delta:float)->void:
         Art.animate_damage(_model,_ambient)
     if not _impact.is_empty():
         var end:float=0.35 if _impact=="bullet" else 1.0
-        var next:float=minf(1.0,_impact_phase+delta*(2.0 if _impact=="bullet" else 1.0))
-        if not _impact_started and next>=end:
-            next=0.10 if _impact=="bullet" else 0.25
+        var next:float=minf(1.0,_impact_phase+delta*(BULLET_PREVIEW_RATE if _impact=="bullet" else 1.0))
+        # An early near-zero frame must not consume the visible-phase
+        # guarantee. Preserve the substantive hit even after later stalls.
+        if _impact=="bullet" and not _impact_bullet_seen and next>=end:
+            next=0.14
         elif _impact=="explosive" and not _impact_wave_seen and next>=1.0:
             next=0.25
+        if _impact=="bullet" and next>=0.08 and next<end:
+            _impact_bullet_seen=true
         if _impact=="explosive" and next>0.05 and next<1.0:
             _impact_wave_seen=true
         _impact_started=true
