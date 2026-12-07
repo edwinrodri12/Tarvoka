@@ -7,7 +7,6 @@ const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Hints = preload("res://scripts/core/TacticalHints.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
-const ReviewVisibility = preload("res://scripts/ui/BattleReviewVisibility.gd")
 
 # This is an intelligence-limited, read-only view of a selected site.
 # It only lists friendly capturers; never schedules movement or spends money.
@@ -35,10 +34,8 @@ static func describe(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dict
             owner_label = "aliado" if viewer == 1 else "enemigo"
         -1:
             owner_label = "neutral"
-    var winner: Variant = state.get("winner",-1)
-    var faction: Variant = state.get("faction",-1)
-    var active: bool = winner is int and winner == -1 and faction is int and faction in [0,1] and state.get("units") is Array
-    var phase: String = "active" if active else ("review" if ReviewVisibility.finished(state) else "unavailable")
+    var phase: String = SiteOverlays.action_phase(state)
+    var active: bool = phase == "active"
     var detail: String = "Propietario %s." % owner_label
     if site_kind == "city":
         if active:
