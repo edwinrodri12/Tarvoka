@@ -1528,8 +1528,7 @@ func _build_battle_hud() -> void:
     for button in [compact_next_unit,compact_attention_unit,compact_threat_button,compact_alerts_button]:
         button.reparent(compact_tactical_shortcuts,false)
         button.custom_minimum_size = Vector2(44,44)
-        button.clip_text = true
-        button.add_theme_font_size_override("font_size",12)
+        # Natural text width is part of the layout contract. On narrow\n        # phones the entire row reflows rather than clipping counters.\n        button.clip_text = false\n        button.add_theme_font_size_override("font_size",12)
     compact_tactical_shortcuts.hide()
     immersive_battle_hud.resized.connect(_layout_compact_comparison)
     # The native containers may settle their actual size after a font,
