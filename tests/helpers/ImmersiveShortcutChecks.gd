@@ -87,6 +87,7 @@ static func run(main: Control, fixture: Dictionary) -> void:
     main._process(0.0)
     assert(board.state==fixture and layouts==7 and denied==6)
     print("PASS immersive tactical shortcuts: 7 native layouts, 28 visible touch targets, 6 blocked navigation signals, live risk and alerts, no mutation")
+    print("PASS immersive shortcut hit testing: 5 native pointer clicks, all four controls reached, no battle mutation")
 
 
 # Inject GUI events at the actual button rectangle. Unlike emitting pressed,
@@ -103,6 +104,7 @@ static func _click(button: Button) -> void:
         var event:=InputEventMouseButton.new()
         event.button_index=MOUSE_BUTTON_LEFT
         event.pressed=pressed
+        event.button_mask=MOUSE_BUTTON_MASK_LEFT if pressed else 0
         event.position=point
         event.global_position=point
         viewport.push_input(event,true)
