@@ -190,6 +190,10 @@ func _ready() -> void:
 func _on_tab_changed(_index: int) -> void:
     if tabs == null or not is_visible_in_tree():
         return
+    if _index!=0:
+        _discard_exit_quote()
+    if _index!=2:
+        _discard_production_quote()
     if _tab_transition != null and _tab_transition.is_running():
         _tab_transition.kill()
     for page in tabs.get_children():
@@ -497,8 +501,9 @@ func _select_army_unit(uid: String) -> void:
         "usado" if bool(selected.get("moved",false)) else "sin usar",
         "usado" if bool(selected.get("acted",true)) else "sin usar"
     ])
-    _action(army_details_body,"LOCALIZAR EN EL MAPA",
-        func(): inspect_unit_requested.emit(uid),_may_locate_unit())
+    var locate:Button=_action(army_details_body,"LOCALIZAR EN EL MAPA",Callable(),_may_locate_unit())
+    if not locate.disabled:
+        locate.pressed.connect(_catalog_callback(func(): inspect_unit_requested.emit(uid),1,locate))
 
 func _unit_action(body: VBoxContainer, role: String, label_text: String, action: Callable, enabled: bool = true, faction: int = 0) -> void:
     var row := HBoxContainer.new()
@@ -667,6 +672,8 @@ func sync_live(main_summary_key:int)->void:
 func refresh(allow_auto_select:bool=true) -> void:
     if not is_instance_valid(board) or not board.state is Dictionary or board.state.is_empty():
         return
+    _discard_exit_quote()
+    _discard_production_quote()
     _catalog_revision+=1
     var state: Dictionary = board.state
     var faction: int = int(state.get("faction",0))
@@ -828,7 +835,11 @@ func refresh(allow_auto_select:bool=true) -> void:
     army_filter_picker.add_item("TODAS · %d" % owned_units.size())
     army_filter_picker.add_item("SIN ACTUAR · %d" % pending_count)
     army_filter_picker.add_item("ATENCIÓN · %d" % attention_count)
-    army_filter_picker.item_selected.connect(_set_army_filter)
+    var army_picker:OptionButton=army_filter_picker
+    var army_revision:int=_catalog_revision
+    army_picker.item_selected.connect(func(index:int):
+        if _catalog_action_current(army_revision,1,army_picker) and not army_picker.disabled:
+            _set_army_filter(index))
     roster.add_child(army_filter_picker)
     _description(roster,"Ficha consulta los datos; Mapa solo localiza.")
     army_list_body = _catalog_scroll(roster,"UNIDADES EN SERVICIO")
@@ -1042,7 +1053,11 @@ func refresh(allow_auto_select:bool=true) -> void:
             production_filter_picker.add_item("DISPONIBLES · %d" % availability)
             production_filter_picker.add_item("BLOQUEADOS · %d" % (
                 filtered.size()-availability))
-            production_filter_picker.item_selected.connect(_filter_production)
+            var filter_picker:OptionButton=production_filter_picker
+            var filter_revision:int=_catalog_revision
+            filter_picker.item_selected.connect(func(index:int):
+                if _catalog_action_current(filter_revision,2,filter_picker) and not filter_picker.disabled:
+                    _filter_production(index))
             shop_catalog.add_child(production_filter_picker)
             production_list_body = _catalog_scroll(
                 shop_catalog,"CATÁLOGO · %d MODELOS" % filtered.size())
@@ -1149,6 +1164,7 @@ func _on_command_visibility_changed()->void:
 # Reopen/hide/cancel must not transfer consent to a different battle.
 func _request_exit()->void:
     _discard_exit_quote()
+    _discard_production_quote()
     if not is_visible_in_tree() or not is_instance_valid(board) or tabs.current_tab!=0:
         return
     _exit_quote={"board":weakref(board),"state":board.state,
@@ -1187,8 +1203,9 @@ func _discard_production_quote()->void:
         production_confirm_dialog.hide()
 
 func _request_production(role: String) -> void:
-    if not is_instance_valid(board) or not is_visible_in_tree():
+    if not is_instance_valid(board) or not is_visible_in_tree() or tabs.current_tab!=2:
         return
+    _discard_exit_quote()
     var viewer: int = 0 if bool(board.ai_enabled) else int(board.state.get("faction",-1))
     _discard_production_quote()
     var record: Dictionary = _production_candidate(role,viewer)
@@ -1213,7 +1230,7 @@ func _confirm_production() -> void:
     var was_visible:bool=is_instance_valid(production_confirm_dialog) and production_confirm_dialog.visible
     # Consume the confirmation before emitting the synchronous purchase.
     _discard_production_quote()
-    if not was_visible or not is_instance_valid(board) or not is_visible_in_tree() or role.is_empty() or quote.is_empty():
+    if not was_visible or not is_instance_valid(board) or not is_visible_in_tree() or tabs.current_tab!=2 or role.is_empty() or quote.is_empty():
         return
     var source:WeakRef=quote["board"]
     var viewer:int=0 if bool(board.ai_enabled) else int(board.state.get("faction",-1))

@@ -219,7 +219,7 @@ func _check_exit_dialog_identity(main:Control,menu:Control)->void:
     var signals:Array=[]
     var listener:Callable=func(): signals.append(true)
     menu.home_requested.connect(listener)
-    for mode in ["hidden","cancel","replacement","mutation","reopen","menu_hidden","tab"]:
+    for mode in ["hidden","cancel","replacement","mutation","reopen","menu_hidden","tab","tab_roundtrip","refresh"]:
         board.state=original.duplicate(true)
         menu.open_for(board,"Batalla")
         menu.command_buttons["exit"].pressed.emit()
@@ -237,8 +237,14 @@ func _check_exit_dialog_identity(main:Control,menu:Control)->void:
             menu.open_for(board,"Batalla")
         elif mode=="menu_hidden":
             menu.hide()
-        else:
+        elif mode=="tab" or mode=="tab_roundtrip":
             menu.tabs.current_tab=1
+            assert(menu._exit_quote.is_empty() and not menu.command_confirm_exit.visible)
+            if mode=="tab_roundtrip":
+                menu.tabs.current_tab=0
+        else:
+            menu.refresh()
+            assert(menu._exit_quote.is_empty() and not menu.command_confirm_exit.visible)
         var exact:Dictionary=board.state
         var before:Dictionary=exact.duplicate(true)
         menu.command_confirm_exit.confirmed.emit()
@@ -256,4 +262,4 @@ func _check_exit_dialog_identity(main:Control,menu:Control)->void:
     menu.home_requested.disconnect(listener)
     main.home_menu.hide()
     menu.open_for(board,"Batalla")
-    print("PASS command exit identity: seven stale confirmations denied, native OK and replay isolation")
+    print("PASS command exit identity: nine stale confirmations denied, native OK and replay isolation")

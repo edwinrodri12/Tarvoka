@@ -159,7 +159,7 @@ jobs:
                 ;;
               test_landscape_command_results)
                 grep -Fxq 'PASS landscape dashboards: battle commands, live settings toggles, horizontal truth-only results and unchanged battle' "/tmp/${test}.log"
-                grep -Fxq 'PASS command exit identity: seven stale confirmations denied, native OK and replay isolation' "/tmp/${test}.log"
+                grep -Fxq 'PASS command exit identity: nine stale confirmations denied, native OK and replay isolation' "/tmp/${test}.log"
                 ;;
               test_army_production_landscape)
                 grep -Fxq 'PASS production availability headline: six blocked states and legal recovery match the catalog' "/tmp/${test}.log"
@@ -230,8 +230,9 @@ jobs:
                 grep -Fxq 'PASS command production identity: ten denied stale confirmations, exact legal purchase and replay isolation' "/tmp/${test}.log"
                 grep -Fxq 'PASS command map navigation: exact pending ticket, disabled map button, three invalid targets, terminal denial and valid recovery' "/tmp/${test}.log"
                 grep -Fxq 'PASS legacy stale order cancellation: three cancel controls recover without an actor or site' "/tmp/${test}.log"
-                grep -Fxq 'PASS production dialog dismissals: hidden window and native Cancel retire the quote without mutation' "/tmp/${test}.log"
+                grep -Fxq 'PASS production dialog dismissals: hidden window, tab roundtrip, refresh and native Cancel retire quote' "/tmp/${test}.log"
                 grep -Fxq 'PASS command catalog callbacks: seven stale or hidden dispatches denied, current purchase and picker recover' "/tmp/${test}.log"
+                grep -Fxq 'PASS command dossier callbacks: retired detail and filter, hidden tab denial and current map recovery' "/tmp/${test}.log"
                 grep -Fxq 'PASS motorized roads and command menu: vehicle bonus, infantry separation, fuel, AI preview, battle navigation, production and compact mobile resupply' "/tmp/${test}.log"
                 ;;
               test_confirm_orders)
