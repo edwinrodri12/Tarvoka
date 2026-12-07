@@ -138,15 +138,19 @@ static func _valid_kind(site: Dictionary,modern: bool) -> bool:
     var kind: Variant = site.get("kind")
     return kind is String and (kind in ["city","factory"] or (modern and kind in Economy.MODERN_PRODUCERS))
 
-static func _friendly_capturer(unit: Variant,viewer: int) -> bool:
-    return unit is Dictionary and unit.get("pos") is Vector2i and unit.get("faction") is int and unit["faction"]==viewer and unit.get("hp") is int and unit["hp"]>0 and unit["hp"]<=10000 and unit.get("role") is String and Economy.can_capture(unit)
+# Shared typed presentation boundary. Actual capture remains engine-owned.
+static func is_friendly_capturer(unit: Variant,viewer: int) -> bool:
+    if viewer not in [0,1] or not unit is Dictionary:
+        return false
+    var uid: Variant = unit.get("id")
+    return uid is String and not uid.is_empty() and uid.length()<=64 and unit.get("pos") is Vector2i and unit.get("faction") is int and unit["faction"]==viewer and unit.get("hp") is int and unit["hp"]>0 and unit["hp"]<=10000 and unit.get("role") is String and Economy.can_capture(unit)
 
 static func _has_capturer_at(state: Dictionary,viewer: int,cell: Vector2i) -> bool:
     var units: Variant = state.get("units",[])
     if not units is Array:
         return false
     for unit in units:
-        if unit is Dictionary and unit.get("pos") == cell and _friendly_capturer(unit,viewer):
+        if unit is Dictionary and unit.get("pos") == cell and is_friendly_capturer(unit,viewer):
             return true
     return false
 
@@ -164,7 +168,7 @@ static func _capturer_cells(state: Dictionary,viewer: int,sites: Array) -> Dicti
             if owner != -2 and owner != viewer:
                 targets[site["pos"]] = true
     for unit in units:
-        if unit is Dictionary and targets.has(unit.get("pos")) and _friendly_capturer(unit,viewer):
+        if unit is Dictionary and targets.has(unit.get("pos")) and is_friendly_capturer(unit,viewer):
             result[unit["pos"]] = true
     return result
 
