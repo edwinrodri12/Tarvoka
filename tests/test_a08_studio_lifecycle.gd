@@ -20,7 +20,7 @@ func replace_and_check(studio:Control,mode:String,lod:int,stage:int,by_mode:bool
     var old:=active_root(studio)
     var parts:=old.find_children("*","MeshInstance3D",true,false)
     check(not parts.is_empty(),"old model has mesh children")
-    var root_ref:=weakref(old)
+    var root_ref:WeakRef=weakref(old)
     var mesh_ref:WeakRef=weakref(parts[0]) if not parts.is_empty() else null
     var faction:int=int(old.get_meta("a08_faction",-1))
     if by_mode:
@@ -87,7 +87,7 @@ func _run() -> void:
     check(is_instance_valid(fill) and fill.visible,"ventral light active")
     studio.call("_a08_play","attack")
     studio.call("_a08_spin_start")
-    var prior:=weakref(active_root(studio))
+    var prior:WeakRef=weakref(active_root(studio))
     select_role(studio,"fighter")
     await process_frame
     await process_frame
@@ -99,8 +99,8 @@ func _run() -> void:
     await process_frame
     mode_receipt(studio,"standard",13,0)
     check_only_active(studio)
-    var last_root:=weakref(active_root(studio))
-    var last_studio:=weakref(studio)
+    var last_root:WeakRef=weakref(active_root(studio))
+    var last_studio:WeakRef=weakref(studio)
     studio.queue_free()
     await process_frame
     await process_frame
