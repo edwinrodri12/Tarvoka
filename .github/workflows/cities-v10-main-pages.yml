@@ -787,6 +787,59 @@ jobs:
             }
             console.log('PASS CITY SYNTHETIC GPU: 3 actual WebGL fixtures, draw pause and context loss verified');
           }
+          // Chromium's default inspector cache evicts large WASM bodies.
+          // Observe the actual page target with an explicit CDP buffer and
+          // hash each response immediately at loadingFinished. No request
+          // interception, replacement, independent fetch or cache fallback.
+          async function observePackageDownloads(context,page,mode){
+            const session=await context.newCDPSession(page);
+            const names=Object.keys(expected);
+            const maxResourceBufferSize=Math.max(...names.map(name=>expected[name].size))+8*1024*1024;
+            const maxTotalBufferSize=names.reduce((sum,name)=>sum+expected[name].size,0)+32*1024*1024;
+            await session.send('Network.enable',{maxResourceBufferSize,maxTotalBufferSize});
+            const pending=new Map(),actual={},requests=new Map();
+            let resolveAll,rejectAll,settled=false;
+            const done=new Promise((resolve,reject)=>{resolveAll=resolve;rejectAll=reject;});
+            // A failure before navigation resolves must not become an
+            // unhandled rejection. Await the original promise below.
+            done.catch(()=>{});
+            const fail=error=>{if(!settled){settled=true;rejectAll(error);}};
+            const timer=setTimeout(()=>fail(Error(mode+' package observation timeout')),120000);
+            session.on('Network.requestWillBeSent',event=>{
+              const name=names.find(name=>packageRoute(event.request.url,event.request.method,name));
+              if(!name)return;
+              if(event.redirectResponse||requests.has(name)){
+                fail(Error(mode+' redirected or duplicate package request: '+name));return;
+              }
+              requests.set(name,event.requestId);
+              pending.set(event.requestId,{name,response:null,reading:false});
+            });
+            session.on('Network.responseReceived',event=>{
+              const item=pending.get(event.requestId);
+              if(!item)return;
+              item.response=event.response;
+              if(!packageRoute(event.response.url,'GET',item.name)||event.response.status!==200||event.response.fromDiskCache||event.response.fromServiceWorker)
+                fail(Error(mode+' unexpected package response: '+item.name));
+            });
+            session.on('Network.loadingFailed',event=>{
+              if(pending.has(event.requestId))fail(Error(mode+' package download failed: '+event.errorText));
+            });
+            session.on('Network.loadingFinished',async event=>{
+              const item=pending.get(event.requestId);
+              if(!item||settled)return;
+              try{
+                assert(item.response&&!item.reading,mode+' missing or repeated package response: '+item.name);
+                item.reading=true;
+                const body=await session.send('Network.getResponseBody',{requestId:event.requestId});
+                assert(body.base64Encoded===true,mode+' expected binary package body: '+item.name);
+                actual[item.name]=verifyPackageBytes(Buffer.from(body.body,'base64'),expected[item.name],mode+' '+item.name);
+                if(names.every(name=>Object.hasOwn(actual,name))&&!settled){
+                  settled=true;resolveAll(actual);
+                }
+              }catch(error){fail(error);}
+            });
+            return {done,close:async()=>{clearTimeout(timer);await session.detach();}};
+          }
           async function audit(browser,mode,width,height,mobile){
             const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,isMobile:mobile,hasTouch:mobile});
             try{
@@ -800,17 +853,15 @@ jobs:
               // Observe only: never create a context or synthesize a render.
               // Wrap the actual engine calls in this isolated QA browser.
               await page.addInitScript(observeCityCanvas);
-              const responseFor=name=>page.waitForResponse(r=>packageRoute(r.url(),r.request().method(),name),{timeout:120000});
-              const pckPromise=responseFor('index.pck'),wasmPromise=responseFor('index.wasm');
-              const [navigation,pck,wasm]=await Promise.all([
-                page.goto(base,{waitUntil:'domcontentloaded',timeout:90000}),pckPromise,wasmPromise
-              ]);
-              assert(navigation&&navigation.ok()&&pck.ok()&&wasm.ok(),'city package HTTP failure');
-              const actual={};
-              for(const [name,response] of [['index.pck',pck],['index.wasm',wasm]]){
-                assert.equal(response.status(),200,mode+' unexpected package HTTP status');
-                actual[name]=verifyPackageBytes(await response.body(),expected[name],mode+' '+name);
-              }
+              const observer=await observePackageDownloads(context,page,mode);
+              let actual;
+              try{
+                const [navigation,downloads]=await Promise.all([
+                  page.goto(base,{waitUntil:'domcontentloaded',timeout:90000}),observer.done
+                ]);
+                assert(navigation&&navigation.ok(),'city page HTTP failure');
+                actual=downloads;
+              }finally{await observer.close();}
               await page.waitForFunction(()=>window.__cityBrowserAudit?.contexts>0&&window.__cityBrowserAudit.draws>=64,null,{timeout:120000});
               const canvas=page.locator('#canvas');
               await canvas.waitFor({state:'visible',timeout:15000});
