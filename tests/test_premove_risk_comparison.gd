@@ -129,6 +129,7 @@ func _run() -> void:
     assert(live.order_forecast.text.contains("Teórico"))
     assert(live.order_forecast.tooltip_text.contains(result["caveat"]))
     assert(live.order_forecast.mouse_filter==Control.MOUSE_FILTER_IGNORE)
+    await _check_live_forecast_geometry(main)
     assert(main.compact_move_risk_card.metrics_label.text.contains("0 → 1"))
     assert(main.compact_move_risk_card.heading_label.text.contains("MAYOR EXPOSICIÓN"))
     assert(not main.compact_move_risk_card.mouse_filter == Control.MOUSE_FILTER_STOP)
@@ -294,3 +295,32 @@ func _check_card_authority(valid: Dictionary) -> void:
         card.queue_free()
     assert(rejected==24 and recovered==24)
     print("PASS risk card authority: 24 invalid projections hidden, 24 legal recoveries, both native layouts, no mutation")
+
+
+func _check_live_forecast_geometry(main: Control) -> void:
+    var hud: Control=main.immersive_battle_hud
+    var board: Control=main.board
+    var before: Dictionary=board.state.duplicate(true)
+    var pending: Dictionary=board.pending_order
+    var frozen: Dictionary=pending.duplicate(true)
+    hud.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+    var layouts: int=0
+    for dims in [Vector2(560,280),Vector2(640,300),Vector2(780,360),Vector2(882,411),Vector2(1280,720)]:
+        hud.size=dims
+        hud.reflow_for_size(dims)
+        await process_frame
+        await process_frame
+        var notice: Rect2=hud.order_panel.get_global_rect()
+        var quote: Rect2=hud.order_forecast.get_global_rect()
+        assert(hud.order_forecast.is_visible_in_tree() and notice.encloses(quote),"Forecast outside notice at %s" % dims)
+        assert(not quote.intersects(hud.order_cancel.get_global_rect()),"Forecast over cancel at %s" % dims)
+        assert(not notice.intersects(hud.unit_panel.get_global_rect()),"Notice over selected unit at %s" % dims)
+        assert(not notice.intersects(hud.end_turn_button.get_global_rect()),"Notice over end turn at %s" % dims)
+        assert(hud.order_cancel.size.x>=44.0 and hud.order_cancel.size.y>=44.0)
+        assert(board.state==before and is_same(board.pending_order,pending) and board.pending_order==frozen)
+        layouts+=1
+    hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    main.layout_for_size(main.get_viewport_rect().size)
+    await process_frame
+    assert(layouts==5)
+    print("PASS immersive forecast geometry: five native landscape layouts, retained cancellation and immutable pending order")
