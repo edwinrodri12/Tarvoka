@@ -57,6 +57,7 @@ func _initialize() -> void:
     _check_road_corridors(rules)
     _check_occupancy_order(rules)
     _check_budget_frontier()
+    _check_route_scale_and_copy()
     print("PASS: movement rules and terrain integrity")
     quit()
 
@@ -289,3 +290,143 @@ func _check_budget_frontier()->void:
                             checked+=1
     assert(checked==900)
     print("PASS movement budget frontier: 900 ordered route maps, domains, climates, half points and exhausted budgets")
+
+# Frozen immediate predecessor; only function name and helper qualifications changed.
+func _reachable_scale_reference(origin: Vector2i, points: int, terrain: Array, blocked: Array[Vector2i], domain: String = "ground", motorized: bool = false, transit_only: Array[Vector2i] = [], weather: String = "clear", traction: String = "foot") -> Dictionary:
+    var distances := {}
+    if not RouteRules.valid_terrain(terrain) or not RouteRules.inside(origin, terrain) or points < 0 or origin in blocked or not RouteDomains.valid_domain(domain):
+        return distances
+    if RouteRules.movement_cost_for(terrain[origin.y][origin.x], domain) < 0:
+        return {}
+    if not RouteWeather.valid(weather) or traction not in RouteWeather.TRACTIONS:
+        return {}
+    var road_bonus: bool = motorized and domain == RouteDomains.GROUND
+    var scale: int = 2 if road_bonus else 1
+    var budget: int = points * scale
+    # The validated terrain and movement parameters are immutable for
+    # this search. Preserve relaxation order and exact half-point costs.
+    var bounds := Rect2i(Vector2i.ZERO,RouteRules.map_size(terrain))
+    var blocked_set: Dictionary = {}
+    for cell in blocked:
+        blocked_set[cell] = true
+    var transit_set: Dictionary = {}
+    for cell in transit_only:
+        transit_set[cell] = true
+    var costs: Dictionary = {}
+    for kind in RouteRules.TERRAIN_COST:
+        costs[kind] = RouteRules.entry_cost_half(kind,domain,road_bonus,weather,traction)
+    distances[origin] = 0
+    var frontier: Array[Vector2i] = [origin]
+    # Weighted relaxation: keeps the cheapest route on nonuniform roads.
+    var cursor := 0
+    while cursor < frontier.size():
+        var current: Vector2i = frontier[cursor]
+        cursor += 1
+        var current_cost:int=int(distances[current])
+        # Every legal edge costs at least one internal point. An endpoint
+        # with no budget left cannot improve any neighbor. If a cheaper
+        # route later reaches it, relaxation queues it again normally.
+        if current_cost>=budget:
+            continue
+        for direction in RouteRules.DIRECTIONS:
+            var next: Vector2i = current + direction
+            if not bounds.has_point(next) or blocked_set.has(next):
+                continue
+            var kind: String = str(terrain[next.y][next.x])
+            var half_cost: int = int(costs[kind])
+            if half_cost < 0:
+                continue
+            var cost: int = half_cost if road_bonus else half_cost / 2
+            # A slow unit can climb ONE adjacent mountain, using its whole
+            # move allowance. No chain of mountain shortcuts is permitted.
+            if domain == RouteDomains.GROUND and kind == "mountain" and current == origin and points > 0 and cost > budget:
+                cost = budget
+            var total: int = current_cost + cost
+            if total > budget or (distances.has(next) and int(distances[next]) <= total):
+                continue
+            distances[next] = total
+            frontier.append(next)
+    # Allies are traversable intermediate tiles but never valid destinations.
+    # Filter only AFTER the path search so units can move through a friendly line.
+    var legal_endpoints: Dictionary = {}
+    for cell in distances:
+        if cell != origin and transit_set.has(cell):
+            continue
+        legal_endpoints[cell] = ceili(float(distances[cell]) / 2.0) if road_bonus else int(distances[cell])
+    return legal_endpoints
+
+func _check_route_scale_and_copy()->void:
+    var checked:=0
+    var measured:=0
+    for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
+        for side in [0,1]:
+            var origin:=Vector2i(2 if side==0 else dims.x-3,2 if side==0 else dims.y-3)
+            for spec in [["ground",false,"foot"],["ground",true,"wheeled"],["ground",true,"tracked"],["air",false,"air"],["naval",false,"naval"]]:
+                var domain:String=spec[0]
+                var motorized:bool=spec[1]
+                var traction:String=spec[2]
+                var map:Array=[]
+                for y in range(dims.y):
+                    var row:Array=[]
+                    for x in range(dims.x):
+                        if domain=="naval":
+                            row.append("plain" if (x+y)%7==0 else "water")
+                        else:
+                            row.append(["plain","road","forest","mountain","water"][(x*3+y*7)%5])
+                    map.append(row)
+                map[origin.y][origin.x]="water" if domain=="naval" else "plain"
+                var before:Array=map.duplicate(true)
+                var advance:=Vector2i.RIGHT if side==0 else Vector2i.LEFT
+                var blockers:Array[Vector2i]=[origin+Vector2i.DOWN*2,origin+advance*2]
+                var empty:Array[Vector2i]=[]
+                var allies:Array[Vector2i]=[origin+advance,origin+advance]
+                for transit in [empty,allies]:
+                    var transit_list:Array[Vector2i]=[]
+                    transit_list.assign(transit)
+                    var frozen_transit:Array[Vector2i]=transit_list.duplicate()
+                    for weather in ["clear","rain","snow"]:
+                        for budget in [0,1,4,8,16]:
+                            var expected:Dictionary=_reachable_scale_reference(origin,budget,map,blockers,domain,motorized,transit_list,weather,traction)
+                            var actual:Dictionary=RouteRules.reachable(origin,budget,map,blockers,domain,motorized,transit_list,weather,traction)
+                            assert(actual==expected and actual.keys()==expected.keys())
+                            for cost in actual.values():
+                                assert(typeof(cost)==TYPE_INT)
+                            actual.clear()
+                            assert(RouteRules.reachable(origin,budget,map,blockers,domain,motorized,transit_list,weather,traction)==expected)
+                            assert(map==before and transit_list==frozen_transit)
+                            checked+=1
+        for mode in ["foot","vehicle","air"]:
+            var map:Array=[]
+            for y in range(dims.y):
+                var row:Array=[]
+                for x in range(dims.x):
+                    row.append(["plain","road","forest"][(x+y)%3])
+                map.append(row)
+            var origin:=Vector2i(dims.x/2,dims.y/2)
+            var empty:Array[Vector2i]=[]
+            var domain:String="air" if mode=="air" else "ground"
+            var motorized:bool=mode=="vehicle"
+            var traction:String="wheeled" if motorized else ("air" if mode=="air" else "foot")
+            var budget:int=8 if dims.x==10 else 16
+            var expected:Dictionary=_reachable_scale_reference(origin,budget,map,empty,domain,motorized,empty,"rain",traction)
+            var before:Array=map.duplicate(true)
+            var reference:Array[float]=[]
+            var scaled:Array[float]=[]
+            for sample in range(12):
+                var ticks:=[0,0]
+                for arm in ([0,1,1,0] if sample%2==0 else [1,0,0,1]):
+                    var began:int=Time.get_ticks_usec()
+                    var result:Dictionary=RouteRules.reachable(origin,budget,map,empty,domain,motorized,empty,"rain",traction) if arm==1 else _reachable_scale_reference(origin,budget,map,empty,domain,motorized,empty,"rain",traction)
+                    ticks[arm]+=Time.get_ticks_usec()-began
+                    assert(result==expected and result.keys()==expected.keys())
+                reference.append(ticks[0]/2.0)
+                scaled.append(ticks[1]/2.0)
+                measured+=1
+            reference.sort()
+            scaled.sort()
+            assert(map==before)
+            print("ROUTE_SCALE_AB "+JSON.stringify({"map":"%dx%d"%[dims.x,dims.y],"mode":mode,"cells":expected.size(),
+                "samples":12,"order":"ABBA/BAAB","reference_median_us":(reference[5]+reference[6])/2.0,
+                "scaled_median_us":(scaled[5]+scaled[6])/2.0,"reference_p95_us":reference[11],"scaled_p95_us":scaled[11]}))
+    assert(checked==900 and measured==108)
+    print("PASS movement scaled costs: 900 exact ordered routes, integer costs, result isolation and 108 paired samples")
