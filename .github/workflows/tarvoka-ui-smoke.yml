@@ -28,6 +28,7 @@ on:
       - 'tests/test_weather_battles.gd'
       - 'tests/test_dynamic_weather_forecast.gd'
       - 'tests/test_road_command_menu.gd'
+      - 'tests/test_skirmish_combat_preview.gd'
       - 'tests/test_tactical_briefing.gd'
       - 'tests/test_unit_art.gd'
       - 'tests/test_display_preferences.gd'
@@ -57,6 +58,7 @@ on:
       - 'tests/test_army_production_landscape.gd'
       - 'tests/test_building_info_menu.gd'
       - 'tests/test_road_command_menu.gd'
+      - 'tests/test_skirmish_combat_preview.gd'
       - 'tests/test_tactical_briefing.gd'
       - 'tests/test_unit_art.gd'
       - 'tests/test_display_preferences.gd'
@@ -121,6 +123,7 @@ jobs:
             test_weather_battles \
             test_dynamic_weather_forecast \
             test_road_command_menu \
+            test_skirmish_combat_preview \
             test_tactical_briefing \
             test_unit_art \
             test_display_preferences \
@@ -203,6 +206,7 @@ jobs:
                 grep -Fxq 'PASS threat awareness: real legal destinations, visible enemy potential, city/mountain cover, air domains, 3 map surfaces, fog and no mutations' "/tmp/${test}.log"
                 ;;
               test_premove_risk_comparison)
+                grep -Fxq 'PASS classic move forecast boundary: four denied contexts, exact pending reference and restored risk' "/tmp/${test}.log"
                 grep -Fxq 'PASS premove risk: genuine legal delta, fog-safe visible intel, mountain/city cover, compact/desktop cards and zero pre-confirm actions' "/tmp/${test}.log"
                 ;;
               test_destination_comparison)
@@ -219,7 +223,12 @@ jobs:
                 grep -Fxq 'PASS command production identity: ten denied stale confirmations, exact legal purchase and replay isolation' "/tmp/${test}.log"
                 grep -Fxq 'PASS command map navigation: exact pending ticket, disabled map button, three invalid targets, terminal denial and valid recovery' "/tmp/${test}.log"
                 grep -Fxq 'PASS legacy stale order cancellation: three cancel controls recover without an actor or site' "/tmp/${test}.log"
+                grep -Fxq 'PASS production dialog dismissals: hidden window and native Cancel retire the quote without mutation' "/tmp/${test}.log"
                 grep -Fxq 'PASS motorized roads and command menu: vehicle bonus, infantry separation, fuel, AI preview, battle navigation, production and compact mobile resupply' "/tmp/${test}.log"
+                ;;
+              test_skirmish_combat_preview)
+                grep -Fxq 'PASS classic combat forecast boundary: five valid pure quotes denied by context, fifteen forced confirmations and recovery' "/tmp/${test}.log"
+                grep -Fxq 'PASS skirmish setup and combat forecast: presets, confirmation, forest cover, counter upper bound, fog privacy, HUD' "/tmp/${test}.log"
                 ;;
               test_tactical_briefing)
                 grep -Fxq 'PASS tactical briefing: 4 viewer-specific counters, strict fog privacy, correct second player and read-only command UI' "/tmp/${test}.log"

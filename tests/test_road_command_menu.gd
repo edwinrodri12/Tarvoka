@@ -117,7 +117,7 @@ func _run() -> void:
     assert(board.state == state_before)
     menu.close_requested.emit()
     _check_production_confirmation(scene,menu)
-    _check_dialog_visibility(scene,menu)
+    await _check_dialog_visibility(scene,menu)
     _check_command_navigation(scene,menu)
     # In Android's full-map HUD, a playable supply order is visible without
     # opening the desktop sidebar and reaches the authoritative session.
@@ -341,8 +341,12 @@ func _check_dialog_visibility(scene:Control,menu:Control)->void:
     assert(not menu.production_confirm_dialog.visible and menu._production_quote.is_empty())
     menu.production_confirm_dialog.confirmed.emit()
     assert(signals.is_empty() and is_same(board.state,state_ref) and board.state==baseline)
-    # AcceptDialog cancellation schedules a deferred hide; flush it before
-    # opening a replacement window, as in a real user interaction.
+    # AcceptDialog cancellation schedules a deferred hide. Let it run,
+    # then verify the quote cannot be replayed after the frame boundary.
+    await process_frame
+    assert(not menu.production_confirm_dialog.visible and menu._production_quote.is_empty())
+    menu.production_confirm_dialog.confirmed.emit()
+    assert(signals.is_empty() and board.state==baseline and is_same(board.state,state_ref))
     menu.purchase_requested.disconnect(listener)
     menu.close_requested.emit()
     board.state=original

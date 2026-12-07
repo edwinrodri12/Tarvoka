@@ -164,6 +164,10 @@ func _check_classic_forecast_boundary(main:Control,order:Dictionary)->void:
         assert(main.order_preview_label.text=="Orden no disponible. Cancela la selección.")
         assert(main.confirm_button.disabled and main.compact_confirm.disabled and main.expanded_confirm.disabled)
         assert(not main.cancel_button.disabled and not main.compact_cancel.disabled and not main.expanded_cancel.disabled)
+        # Main may retire a conflicting compare session during refresh.
+        # Reproduce the same context at dispatch, before the next frame.
+        if mode=="compare":
+            board.compare_mode=true
         main.confirm_button.pressed.emit()
         main.compact_confirm.pressed.emit()
         main.expanded_confirm.pressed.emit()

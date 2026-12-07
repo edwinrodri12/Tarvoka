@@ -138,6 +138,8 @@ func _run() -> void:
         assert(not main.compact_move_risk_card.visible and not main.sidebar_move_risk_card.visible)
         assert(not main._last_move_risk_snapshot["valid"])
         assert(main.confirm_button.disabled and main.compact_confirm.disabled and main.expanded_confirm.disabled)
+        if mode=="compare":
+            main.board.compare_mode=true
         main.compact_confirm.pressed.emit()
         assert(main.board.state==original and is_same(main.board.pending_order,original_pending))
         denied+=1
