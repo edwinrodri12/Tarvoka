@@ -302,6 +302,7 @@ func _check_capture_index() -> void:
     var checked: int = 0
     var closed: int = 0
     var witnessed: int = 0
+    var malformed: int = 0
     for modern in [false,true]:
         for side in [0,1]:
             for fog in [false,true]:
@@ -311,10 +312,15 @@ func _check_capture_index() -> void:
                     Roles.make_unit("X",1-side,Vector2i(8,5),"line")
                 ],terrain,side,fog,false,true,modern)
                 var n: int = 0
+                var occupied_cells: Dictionary = {}
+                for unit in state["units"]:
+                    occupied_cells[unit["pos"]] = true
                 for site in state["economy"]["sites"]:
-                    if site["owner"]==side or site["pos"]==Vector2i(3,4):
+                    var position: Vector2i = site["pos"]
+                    if site["owner"]==side or occupied_cells.has(position) or terrain[position.y][position.x]=="water":
                         continue
-                    var unit: Dictionary = Roles.make_unit("P%d"%n,side,site["pos"],"line" if n%3!=1 else "tank")
+                    var unit: Dictionary = Roles.make_unit("P%d"%n,side,position,"line" if n%3!=1 else "tank")
+                    occupied_cells[position] = true
                     if n%3==2:
                         unit["hp"]=0
                     state["units"].append(unit)
@@ -349,5 +355,14 @@ func _check_capture_index() -> void:
                         assert(SiteData.snapshot_at(ended,marker["pos"],side)==marker)
                     assert(ended==before)
                     closed+=1
-    assert(checked>0 and witnessed>0 and closed==40)
-    print("PASS site capture index: %d exact public markers, %d capture witnesses, 40 closed phases, no mutation"%[checked,witnessed])
+                for invalid_faction in [-1,2,"0",false]:
+                    var invalid_state: Dictionary = state.duplicate(true)
+                    invalid_state["faction"]=invalid_faction
+                    var original: Dictionary=invalid_state.duplicate(true)
+                    for marker in SiteData.snapshots(invalid_state,side):
+                        assert(not marker["capture_pending"] and marker["status"] in ["city","wait"])
+                        assert(SiteData.snapshot_at(invalid_state,marker["pos"],side)==marker)
+                    assert(invalid_state==original)
+                    malformed+=1
+    assert(checked>0 and witnessed>0 and closed==40 and malformed==32)
+    print("PASS site capture index: %d exact public markers, %d capture witnesses, 40 closed phases, 32 invalid factions, no mutation"%[checked,witnessed])
