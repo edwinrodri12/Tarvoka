@@ -1,0 +1,180 @@
+// Actual shared native Studio input. No JS mutation of game state.
+const fs=require('node:fs'), crypto=require('node:crypto'), path=require('node:path');
+const assert=require('node:assert/strict');
+const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
+const {PNG}=require(process.cwd()+'/node_modules/pngjs');
+const base='http://127.0.0.1:8139/';
+const out='build/qa/guard-lower-face-webgl';
+const manifest=JSON.parse(fs.readFileSync('build/web/studio-version.json','utf8'));
+const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
+assert.match(manifest.source_commit,/^[a-f0-9]{40}$/);
+assert.equal(sha(fs.readFileSync('build/web/index.pck')),manifest.bundle_sha256);
+fs.mkdirSync(out,{recursive:true});
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+function valid(r){return Array.isArray(r)&&r.length===4&&r.every(Number.isFinite)&&r[2]>r[0]&&r[3]>r[1]}
+function center(r,b){assert.ok(valid(r));return {x:b.x+b.width*(r[0]+r[2])/2,y:b.y+b.height*(r[1]+r[3])/2}}
+function inside(r){return valid(r)&&r.every(v=>v>=-0.001&&v<=1.001)}
+function compare(a,b,r){
+  assert.equal(a.width,b.width);assert.equal(a.height,b.height);assert.ok(inside(r));
+  const x0=Math.max(0,Math.ceil(r[0]*a.width)),x1=Math.min(a.width,Math.floor(r[2]*a.width));
+  const y0=Math.max(0,Math.ceil(r[1]*a.height)),y1=Math.min(a.height,Math.floor(r[3]*a.height));
+  let changed=0;
+  for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){
+    const i=(y*a.width+x)*4;
+    if(a.data[i]!==b.data[i]||a.data[i+1]!==b.data[i+1]||a.data[i+2]!==b.data[i+2])changed++;
+  }
+  return changed;
+}
+async function snapshot(page){return page.evaluate(()=>window.__tarvokaGuardControls)}
+async function press(page,canvas,mobile,r){
+  assert.ok(inside(r),'control not clipped to visible viewport');
+  const b=await canvas.boundingBox();assert.ok(b);
+  assert.ok((r[2]-r[0])*b.width>=8&&(r[3]-r[1])*b.height>=8,'insufficient visible hit area');
+  const p=center(r,b);
+  if(mobile)await page.touchscreen.tap(p.x,p.y);else await page.mouse.click(p.x,p.y);
+}
+// Drag the actual native VScrollBar thumb, not a child button's touch area.
+function scrollbarDrag(bar,b,dir){
+  assert.ok(bar&&inside(bar.rect)&&[bar.value,bar.min,bar.max,bar.page].every(Number.isFinite),'missing native scrollbar evidence');
+  const range=bar.max-bar.min,travel=range-bar.page;
+  assert.ok(bar.page>0&&travel>0,'native sidebar has no scrollable range');
+  const h=(bar.rect[3]-bar.rect[1])*b.height;
+  const top=b.y+bar.rect[1]*b.height;
+  const thumb=h*Math.min(1,bar.page/range);
+  const position=Math.max(0,Math.min(1,(bar.value-bar.min)/travel));
+  const start=top+thumb/2+(h-thumb)*position;
+  const end=Math.max(top+thumb/2,Math.min(top+h-thumb/2,start+dir*Math.max(18,(h-thumb)*0.28)));
+  assert.ok(Math.abs(end-start)>2,'scroll target is beyond native sidebar limit');
+  return {x:center(bar.rect,b).x,start,end};
+}
+async function dragScrollbar(client,bar,b,dir){
+  const {x,start,end}=scrollbarDrag(bar,b,dir);
+  const touch=(type,y)=>client.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x,y,radiusX:3,radiusY:3,force:1,id:0}]});
+  await touch('touchStart',start);
+  try{
+    for(let i=1;i<=16;i++){
+      await touch('touchMove',start+(end-start)*i/16);
+      await wait(20);
+    }
+  }finally{await touch('touchEnd',end);}
+  return {x,start,end};
+}
+async function select(page,canvas,client,mobile,key){
+  for(let attempt=0;attempt<35;attempt++){
+    const c=await snapshot(page), item=c?.buttons?.[key], b=await canvas.boundingBox();
+    assert.ok(item&&valid(item.full)&&inside(c.scroll)&&b,'missing actual control or scroll evidence '+key);
+    assert.equal(item.label_fits,true,'actual native label clipped: '+key);
+    const v=item.visible;
+    if(inside(v)&&(v[3]-v[1])*b.height>=12&&(v[2]-v[0])*b.width>=12){
+      await press(page,canvas,mobile,v);
+      return attempt;
+    }
+    const dir=(item.full[1]+item.full[3])/2>(c.scroll[1]+c.scroll[3])/2?1:-1;
+    const p=center(c.scroll,b);
+    if(mobile){
+      const before=c.scrollbar?.value;
+      const trace={key,attempt,dir,before:c.scrollbar,buttonBefore:item.full};
+      try{
+        trace.drag=await dragScrollbar(client,c.scrollbar,b,dir);
+        await page.waitForFunction(({before,dir})=>Number.isFinite(window.__tarvokaGuardControls?.scrollbar?.value)&&dir*(window.__tarvokaGuardControls.scrollbar.value-before)>0.1,{before,dir},{timeout:5000});
+        const after=await snapshot(page);
+        trace.after=after.scrollbar;trace.buttonAfter=after.buttons[key].full;
+        assert.ok(dir*(item.full[1]-trace.buttonAfter[1])>0,'native scrollbar changed but button did not move in expected direction');
+      }finally{
+        trace.last=await snapshot(page);
+        fs.appendFileSync(path.join(out,'mobile-scroll.jsonl'),JSON.stringify(trace)+'\n');
+      }
+    }else {await page.mouse.move(p.x,p.y);await page.mouse.wheel(0,dir*100);await wait(450);}
+
+  }
+  throw Error('actual control never became reachable: '+key);
+}
+async function selectWithReceipt(page,canvas,client,mobile,key){
+  const before=(await snapshot(page))?.last_face_selection?.serial||0;
+  const scrolls=await select(page,canvas,client,mobile,key);
+  const variant={protection:0,jaw:1,mask:2}[key];
+  await page.waitForFunction(({before})=>(window.__tarvokaGuardControls?.last_face_selection?.serial||0)>before,{before},{timeout:15000});
+  const receipt=(await snapshot(page)).last_face_selection;
+  assert.equal(receipt.serial,before+1,'one actual native callback per pointer input');
+  assert.equal(receipt.variant,variant,'native callback selected a different button');
+  assert.equal(receipt.accepted,true,'native selection rejected');
+  return {scrolls,receipt};
+}
+async function evidence(page,key,triangles){
+  await page.waitForFunction(({key,triangles})=>{
+    const r=window.__tarvokaGuardEntry;
+    return r?.role==='line'&&r.lod===8&&r.visible_triangles===triangles&&(r.lower_face_review?.variant||'protection')===key;
+  },{key,triangles},{timeout:30000});
+  const e=await page.evaluate(()=>window.__tarvokaGuardEntry);
+  assert.equal(e.visible_meshes,68);assert.equal(e.transparent_surfaces,0);assert.equal(e.damage_stage,0);
+  assert.equal(e.contacts.length,2);assert.ok(e.contacts.every(c=>c.inside_grip&&c.visible&&c.wrist_error<1e-5&&c.elbow_error<1e-5));
+  if(key!=='protection')assert.equal(e.lower_face_review.parts.length,3);
+  return e;
+}
+(async()=>{
+  const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+  const rows=[];
+  try{
+    for(const [width,height,mobile] of [[1280,720,false],[844,390,true]]){
+      const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,hasTouch:mobile});
+      const errors=[];
+      page.on('pageerror',e=>errors.push(String(e)));
+      page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Shader compilation failed/i.test(m.text()))errors.push(m.text())});
+      try{
+        await page.addInitScript(()=>{window.__guardPointerLog=[];for(const kind of ['pointerdown','touchstart','touchmove','touchend','click'])document.addEventListener(kind,e=>{if(e.isTrusted)window.__guardPointerLog.push({kind,trusted:true,target:e.target.tagName})},{capture:true,passive:true})});
+        await page.goto(base+'?unidad=g01&arte=proteccion',{waitUntil:'domcontentloaded',timeout:60000});
+        const canvas=page.locator('canvas').first();await canvas.waitFor({state:'visible',timeout:180000});
+        await page.waitForFunction(()=>window.__tarvokaGuardEntry?.face_finish?.parts?.length===4&&window.__tarvokaGuardControls?.role==='line',null,{timeout:180000});
+        const client=await page.context().newCDPSession(page);
+        const c=await snapshot(page);
+        if(c.tab!==1){await press(page,canvas,mobile,c.camera);await page.waitForFunction(()=>window.__tarvokaGuardControls?.tab===1);}
+        const frames=[],repeats=[];
+        let previous=null;
+        for(const [key,triangles] of [['protection',5508],['jaw',4928],['mask',4848],['protection',5508]]){
+          const activation=frames.length?await selectWithReceipt(page,canvas,client,mobile,key):null;
+          const scrolls=activation?.scrolls||0;
+          const e=await evidence(page,key,triangles);
+          await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+          const file=width+'x'+height+'_'+frames.length+'_'+key+'.png';
+          const raw=await canvas.screenshot({path:path.join(out,file)}),png=PNG.sync.read(raw);
+          const pageSize=await page.evaluate(()=>[innerWidth,innerHeight]);
+          assert.deepEqual(pageSize,[width,height]);
+          const box=await canvas.boundingBox();assert.ok(box&&box.width<=width+1&&box.height<=height+1);
+          const changed=previous?compare(previous,png,e.framing.holder_normalized):0;
+          if(previous)assert.ok(changed>=16,'no visible geometry delta '+key);
+          frames.push({key,triangles,scrolls,changed,sha256:sha(raw),width:png.width,height:png.height,file,holder:e.framing.holder_normalized,activation:activation?.receipt||null});
+          previous=png;
+          for(let repeat=0;repeat<2;repeat++){
+            const {receipt,scrolls:repeatScrolls}=await selectWithReceipt(page,canvas,client,mobile,key);
+            assert.equal(receipt.same_variant,true,'active variant not preserved');
+            assert.equal(receipt.same_actor,true,'active selection rebuilt actor');
+            assert.equal(receipt.build_delta,0,'active selection built donor');
+            assert.equal(receipt.hit_delta,0,'active selection accessed cache');
+            const after=await evidence(page,key,triangles);
+            assert.deepEqual(after,e,'active selection changed reported native evidence');
+            repeats.push({key,repeat,scrolls:repeatScrolls,receipt});
+          }
+        }
+        assert.equal(repeats.length,8);
+        const input=await page.evaluate(()=>window.__guardPointerLog);
+        assert.ok(input.filter(x=>x.kind===(mobile?'touchstart':'pointerdown')).length>=11,'missing real trusted pointer input');
+        if(mobile){
+          assert.ok(input.some(x=>x.kind==='touchmove'&&x.trusted&&x.target==='CANVAS'),'missing trusted scrollbar drag');
+          assert.ok(fs.existsSync(path.join(out,'mobile-scroll.jsonl')),'missing actual scroll receipts');
+        }
+        assert.equal(errors.length,0,errors.join('\n'));
+        rows.push({width,height,mobile,frames,repeats,input,errors});
+      }catch(error){
+        try{
+          const last=await snapshot(page);
+          const input=await page.evaluate(()=>window.__guardPointerLog);
+          fs.writeFileSync(path.join(out,width+'x'+height+'_failure.json'),JSON.stringify({last,input,errors,error:String(error)},null,2));
+          await page.locator('canvas').first().screenshot({path:path.join(out,width+'x'+height+'_failure.png'),timeout:5000});
+        }catch(diagnostic){console.error('failure evidence:',String(diagnostic));}
+        throw error;
+      }finally{await page.close();}
+    }
+    fs.writeFileSync(path.join(out,'report.json'),JSON.stringify({source_commit:manifest.source_commit,bundle_sha256:manifest.bundle_sha256,rows},null,2));
+    console.log('PASS GUARD LOWER FACE REAL WEBGL POINTER');
+  }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1});

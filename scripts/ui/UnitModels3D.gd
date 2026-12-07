@@ -19,6 +19,7 @@ const G13AA = preload("res://scripts/ui/G13MobileAirDefenseV1.gd")
 const G15EW = preload("res://scripts/ui/G15ElectronicWarfareV1.gd")
 const InfantryFamily = preload("res://scripts/ui/InfantryFamilyV1.gd")
 const InfantryFinishV2 = preload("res://scripts/ui/InfantrySculptFinishV2.gd")
+const GuardGripReview = preload("res://scripts/ui/InfantryGuardGripReview.gd")
 const InfantryVariantsV4 = preload("res://scripts/ui/InfantryVariantsV4.gd")
 # Isolated art-review route. The shipped tactical models remain unchanged.
 const MedicStudioSculpt = preload("res://scripts/ui/MedicStudioSculptReview.gd")
@@ -5420,6 +5421,8 @@ static func pose_model(role: String, model: Node3D, kind: String,
         if role=="infantry_sniper" and bool(model.get_meta(SNIPER_STUDIO_PREVIEW,false)):
             var sniper_kind: String="move" if kind=="run" else kind
             return InfantryFamily.pose(model,sniper_kind,progress,target_heading) and SniperStudioSculpt.pose(model,kind,progress)
+        if role=="line" and bool(model.get_meta(GuardGripReview.FLAG,false)):
+            return GuardGripReview.pose(model,kind,progress,target_heading)
         var posed: bool=InfantryFamily.pose(model,kind,progress,target_heading)
         if posed and InfantryFinishV2.has_model(model):
             InfantryFinishV2.pose(model,kind,progress)
@@ -5500,6 +5503,9 @@ static func pose_model(role: String, model: Node3D, kind: String,
 
 static func restore_model_pose(role: String, model: Node3D) -> void:
     if InfantryFamily.supports(role) and InfantryFamily.has_model(model):
+        if role=="line" and bool(model.get_meta(GuardGripReview.FLAG,false)):
+            GuardGripReview.restore(model)
+            return
         InfantryFamily.restore(model)
         if role=="infantry_medic" and bool(model.get_meta(MEDIC_STUDIO_PREVIEW,false)):
             MedicStudioSculpt.restore(model)
