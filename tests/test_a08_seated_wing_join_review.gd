@@ -6,6 +6,8 @@ const Join=preload("res://scripts/ui/A08SeatedWingJoinReview.gd")
 const OUT:String="res://build/qa/a08-seated-wing-join"
 var failures:int=0
 var pairs:int=0
+var maximum_seat_error:Dictionary={}
+var missed_surface_rays:int=0
 
 func _initialize()->void:
     call_deferred("_run")
@@ -37,7 +39,16 @@ func geometry(part:MeshInstance3D)->void:
         volume+=a.dot(b.cross(c))/6.0
         for p in [a,b,c]:
             var y:float=Finish.structural_surface_y(support,p.x,p.z,1.0)
-            check(is_finite(y) and (absf(p.y-y+0.004)<0.00001 or absf(p.y-y-0.016)<0.00001),"conformal surface and bounded relief")
+            if not is_finite(y):
+                missed_surface_rays+=1
+                check(false,"missing support ray "+str(support.name)+" "+str(p))
+            else:
+                var error:float=minf(absf(p.y-y+0.004),absf(p.y-y-0.016))
+                var label:String=str(support.name)
+                maximum_seat_error[label]=maxf(float(maximum_seat_error.get(label,0.0)),error)
+                # Match the existing certified structural panel test's
+                # 0.0001 model-unit tolerance after SurfaceTool storage.
+                check(error<0.0001,"conformal seat "+label+" vertex="+str(p)+" measured="+str(p.y-y)+" error="+str(error))
         for pair in [[a,b],[b,c],[c,a]]:
             var u:String=key(pair[0])
             var v:String=key(pair[1])
@@ -160,10 +171,11 @@ func _run()->void:
             model.free()
     view.queue_free()
     check(pairs==675,"675 action pairs")
+    print("A08 WING SEAT DIAGNOSTIC ",JSON.stringify({"maximum_seat_error":maximum_seat_error,"missed_rays":missed_surface_rays}))
     var file:=FileAccess.open(OUT+"/receipt.json",FileAccess.WRITE)
     check(file!=null,"receipt")
     if file!=null:
-        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"pairs":pairs,"new_triangles":Join.TRIANGLE_BUDGET,"new_nodes":6,"failures":failures},"  "))
+        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"pairs":pairs,"new_triangles":Join.TRIANGLE_BUDGET,"new_nodes":6,"maximum_seat_error":maximum_seat_error,"missed_surface_rays":missed_surface_rays,"failures":failures},"  "))
         file.close()
     if failures==0:print("PASS A08 SEATED WING JOINS: 27 variants, 675 action pairs, six closed attachments, 168 inspection triangles, eight native frames")
     quit(0 if failures==0 else 1)
