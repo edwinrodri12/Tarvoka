@@ -604,12 +604,12 @@ jobs:
             assert.throws(()=>inspectPixels(fixture(100,100)),/too small/);
             console.log('PASS CITY PIXEL FILTER: 1 varied fixture, 5 invalid frames rejected');
           }
-          function observeCityCanvas(){
+          function observeCityCanvas(host=window){
             const audit={contexts:0,draws:0,lost:0};
             const tracked=new WeakSet();
-            window.__cityBrowserAudit=audit;
-            const getContext=HTMLCanvasElement.prototype.getContext;
-            HTMLCanvasElement.prototype.getContext=function(type,...args){
+            host.__cityBrowserAudit=audit;
+            const getContext=host.HTMLCanvasElement.prototype.getContext;
+            host.HTMLCanvasElement.prototype.getContext=function(type,...args){
               const ctx=getContext.call(this,type,...args);
               if(ctx&&this.id==='canvas'&&(type==='webgl2'||type==='webgl')&&!tracked.has(ctx)){
                 tracked.add(ctx);
@@ -618,17 +618,52 @@ jobs:
               }
               return ctx;
             };
-            for(const ctor of [window.WebGLRenderingContext,window.WebGL2RenderingContext]){
+            for(const ctor of [host.WebGLRenderingContext,host.WebGL2RenderingContext]){
               if(!ctor)continue;
               for(const name of ['drawElements','drawArrays','drawElementsInstanced','drawArraysInstanced']){
                 const original=Object.getOwnPropertyDescriptor(ctor.prototype,name)?.value;
                 if(typeof original!=='function')continue;
                 ctor.prototype[name]=function(...args){
+                  const result=original.apply(this,args);
                   if(tracked.has(this))audit.draws++;
-                  return original.apply(this,args);
+                  return result;
                 };
               }
             }
+          }
+          // Mocked prototypes verify forwarding and filtering, not GPU output.
+          function observerSelfTest(){
+            class FakeGL{
+              drawElements(...args){return args;}
+              drawArrays(){throw Error('native throw');}
+            }
+            class FakeGL2 extends FakeGL{
+              drawArraysInstanced(...args){return args;}
+            }
+            class FakeCanvas{
+              constructor(id,context){this.id=id;this.context=context;this.events={};}
+              getContext(type){return type==='webgl2'||type==='webgl'?this.context:null;}
+              addEventListener(type,fn){this.events[type]=fn;}
+            }
+            const host={HTMLCanvasElement:FakeCanvas,WebGLRenderingContext:FakeGL,WebGL2RenderingContext:FakeGL2};
+            observeCityCanvas(host);
+            const target=new FakeCanvas('canvas',new FakeGL2()),other=new FakeCanvas('other',new FakeGL());
+            const a=host.__cityBrowserAudit;
+            assert.equal(target.getContext('2d'),null);
+            assert.equal(a.contexts,0);
+            const gl=target.getContext('webgl2');
+            assert.equal(target.getContext('webgl2'),gl);
+            assert.equal(a.contexts,1);
+            other.getContext('webgl').drawElements(1,2,3);
+            assert.equal(a.draws,0);
+            assert.deepEqual(gl.drawElements(4,5,6),[4,5,6]);
+            assert.deepEqual(gl.drawArraysInstanced(7,8,9),[7,8,9]);
+            assert.equal(a.draws,2);
+            assert.throws(()=>gl.drawArrays(),/native throw/);
+            assert.equal(a.draws,2);
+            target.events.webglcontextlost();
+            assert.equal(a.lost,1);
+            console.log('PASS CITY OBSERVER FILTER: identity, unrelated canvas, forwarding, failed call, context loss');
           }
           function verifyRuntime(observed,bounds,width,height,drawStart,drawMiddle){
             assert(Number.isInteger(observed.contexts)&&observed.contexts>0&&Number.isInteger(observed.draws)&&observed.draws>=drawMiddle+16&&drawMiddle>=drawStart+16&&observed.lost===0&&observed.canvas.width>0&&observed.canvas.height>0&&observed.back&&!observed.loadingVisible,'city runtime context or navigation invalid');
@@ -705,6 +740,7 @@ jobs:
           (async()=>{
             pixelSelfTest();
             runtimeSelfTest();
+            observerSelfTest();
             const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',
               args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
             try{
@@ -717,6 +753,7 @@ jobs:
           timeout --signal=TERM --kill-after=5s 420s node /tmp/city-browser-qa.cjs | tee /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY PIXEL FILTER: 1 varied fixture, 5 invalid frames rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY RUNTIME FILTER: 1 valid receipt, 12 invalid receipts rejected' /tmp/city-browser-qa.log
+          grep -Fxq 'PASS CITY OBSERVER FILTER: identity, unrelated canvas, forwarding, failed call, context loss' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY WEBGL PACKAGE: 2 exact PCK/WASM downloads, 2 real WebGL contexts and nonuniform canvas captures' /tmp/city-browser-qa.log
       - name: Archive city browser evidence
         if: always()
