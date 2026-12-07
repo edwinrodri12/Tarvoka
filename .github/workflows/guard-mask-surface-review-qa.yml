@@ -45,6 +45,13 @@ jobs:
           for x in r['rows']:
               assert x['poses']==36 and x['damage_stages']==5 and x['changed_parts']==3 and x['triangle_delta']==0
               assert sorted(a['triangles'] for a in x['normal_proof'])==[44,80,80]
+              contact=x['contact']
+              assert contact['slices_per_side']==11 and [v['side'] for v in contact['rows']]==[-1,1]
+              for row in contact['rows']:
+                  assert row['overlap_height']>.05 and len(row['areas'])==11
+                  assert row['positive_slices']==sum(a>.0001 for a in row['areas'])>=10
+                  assert row['areas'][5]>=.003 and all(a>=0 for a in row['areas'])
+              assert all(abs(a-b)<=1e-5 for a,b in zip(*(v['areas'] for v in contact['rows'])))
               for a in x['normal_proof']:
                   assert a['same_geometry'] is True and 0<a['changed_normals']<=3*a['triangles'] and .84999<=a['minimum_face_dot']<=1.00001
           assert r['comparison_restored'] is True

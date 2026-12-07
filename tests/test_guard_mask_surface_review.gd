@@ -27,6 +27,85 @@ func _mask_normal_proof(old: ArrayMesh,next: ArrayMesh)->Dictionary:
         return {}
     return {"triangles":int(faces.size()/3),"changed_normals":changed,"minimum_face_dot":minimum,"same_geometry":true}
 
+# All coordinates are in the actual shared head rig. These source sections
+# are convex: a beveled box and parallel, homothetic octagonal plate rings.
+# Their planar cross-sections therefore admit a convex-hull reconstruction.
+func _head_faces(part: MeshInstance3D)->PackedVector3Array:
+    var faces: PackedVector3Array=part.mesh.get_faces()
+    for i in range(faces.size()):
+        faces[i]=part.transform*faces[i]
+    return faces
+
+func _section(faces: PackedVector3Array,y: float)->PackedVector2Array:
+    var points:=PackedVector2Array()
+    for i in range(0,faces.size(),3):
+        for j in range(3):
+            var a: Vector3=faces[i+j]
+            var b: Vector3=faces[i+(j+1)%3]
+            if absf(a.y-b.y)<=1e-8 or y<minf(a.y,b.y) or y>maxf(a.y,b.y):
+                continue
+            var v: Vector3=a.lerp(b,(y-a.y)/(b.y-a.y))
+            var xy:=Vector2(v.x,v.z)
+            if not points.has(xy):
+                points.append(xy)
+    if points.size()<3:
+        return PackedVector2Array()
+    var hull: PackedVector2Array=Geometry2D.convex_hull(points)
+    if hull.size()>1 and hull[0]==hull[hull.size()-1]:
+        hull.remove_at(hull.size()-1)
+    return hull
+
+func _polygon_area(poly: PackedVector2Array)->float:
+    var twice: float=0.0
+    for i in range(poly.size()):
+        twice+=poly[i].cross(poly[(i+1)%poly.size()])
+    return absf(twice)*0.5
+
+func _contact_proof(actor: Node3D)->Dictionary:
+    var chin: MeshInstance3D=actor.find_child(Jaw.CHIN,true,false) as MeshInstance3D
+    var a: PackedVector3Array=_head_faces(chin)
+    var a_low: float=INF
+    var a_high: float=-INF
+    for p in a:
+        a_low=minf(a_low,p.y)
+        a_high=maxf(a_high,p.y)
+    var rows: Array[Dictionary]=[]
+    for side in [-1,1]:
+        var cheek: MeshInstance3D=actor.find_child(Jaw.CHEEK%side,true,false) as MeshInstance3D
+        var b: PackedVector3Array=_head_faces(cheek)
+        var b_low: float=INF
+        var b_high: float=-INF
+        for p in b:
+            b_low=minf(b_low,p.y)
+            b_high=maxf(b_high,p.y)
+        var low: float=maxf(a_low,b_low)
+        var high: float=minf(a_high,b_high)
+        if high-low<0.05:
+            return {}
+        var areas: Array[float]=[]
+        var positive: int=0
+        for slice in range(1,12):
+            var y: float=lerpf(low,high,float(slice)/12.0)
+            var pa: PackedVector2Array=_section(a,y)
+            var pb: PackedVector2Array=_section(b,y)
+            if pa.size()<3 or pb.size()<3:
+                return {}
+            var area: float=0.0
+            for poly in Geometry2D.intersect_polygons(pa,pb):
+                area+=_polygon_area(poly)
+            if not is_finite(area):
+                return {}
+            areas.append(area)
+            if area>0.0001:
+                positive+=1
+        if positive<10 or areas[5]<0.003:
+            return {}
+        rows.append({"side":side,"overlap_height":high-low,"positive_slices":positive,"areas":areas})
+    for i in range(11):
+        if absf(float(rows[0]["areas"][i])-float(rows[1]["areas"][i]))>1e-5:
+            return {}
+    return {"slices_per_side":11,"rows":rows}
+
 func _surface_capture(view: SubViewport,label: String)->PackedByteArray:
     for i in range(2):
         await process_frame
@@ -52,6 +131,8 @@ func _run()->void:
             actor.free()
             continue
         var original: Dictionary=_state(actor)
+        var contact: Dictionary=_contact_proof(actor)
+        check(not contact.is_empty(),"actual bilateral chin and cheek overlap")
         var original_meshes: Array[ArrayMesh]=[]
         for label in SurfaceReview.LABELS:
             var p: MeshInstance3D=actor.find_child(label,true,false) as MeshInstance3D
@@ -82,6 +163,7 @@ func _run()->void:
                 for field in ["material","transform","visible","parent","bounds"]:
                     check(original[key][field]==candidate[key][field],"preserve "+field)
         check(changes==3 and normal_proof.size()==3 and _visible_triangles(actor)==count and original.size()==candidate.size(),"zero triangle or node cost")
+        check(_contact_proof(actor)==contact,"exact physical contact unchanged by shading")
         check(SurfaceReview.select(actor,false) and _state(actor)==original,"exact cold restore")
         check(SurfaceReview.select(actor,true) and _state(actor)==candidate,"exact warm reuse")
         var poses: int=0
@@ -97,7 +179,7 @@ func _run()->void:
             for label in SurfaceReview.LABELS:
                 var p: MeshInstance3D=actor.find_child(label,true,false) as MeshInstance3D
                 check(p.mesh.get_instance_id()==candidate[str(actor.get_path_to(p))]["mesh"],"retain mesh during damage")
-        rows.append({"faction":faction,"poses":poses,"damage_stages":5,"changed_parts":changes,"triangle_delta":0,"normal_proof":normal_proof})
+        rows.append({"faction":faction,"poses":poses,"damage_stages":5,"changed_parts":changes,"triangle_delta":0,"normal_proof":normal_proof,"contact":contact})
         actor.free()
     root.size=Vector2i(1280,720)
     var scene: PackedScene=load("res://scenes/UnitArtStudioWeb.tscn") as PackedScene
