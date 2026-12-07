@@ -105,24 +105,19 @@ static func attack(units: Array, attacker_id: String, defender_id: String, facti
     # All invalid exits precede mutation, so the initial detached army
     # copy can be returned without copying the entire input a second time.
     # Reject ambiguous identifiers before resolving any combat action.
-    var seen_ids := {}
-    for unit in result:
+    # Reuse the mandatory uniqueness index to locate both combatants.
+    # Still validate the ENTIRE roster, including entries after the pair.
+    var seen_ids:Dictionary={}
+    for i in range(result.size()):
+        var unit=result[i]
         if not (unit is Dictionary):
             return {"valid": false, "units": result}
-        var uid = unit.get("id", null)
+        var uid=unit.get("id",null)
         if not (uid is String) or uid.is_empty() or seen_ids.has(uid):
             return {"valid": false, "units": result}
-        seen_ids[uid] = true
-    var attacker_index := -1
-    var defender_index := -1
-    for i in range(result.size()):
-        var unit = result[i]
-        if not (unit is Dictionary):
-            continue
-        if str(unit.get("id", "")) == attacker_id:
-            attacker_index = i
-        if str(unit.get("id", "")) == defender_id:
-            defender_index = i
+        seen_ids[uid]=i
+    var attacker_index:int=seen_ids.get(attacker_id,-1)
+    var defender_index:int=seen_ids.get(defender_id,-1)
     if attacker_index < 0 or defender_index < 0 or attacker_index == defender_index:
         return {"valid": false, "units": result}
     var attacker: Dictionary = result[attacker_index]
