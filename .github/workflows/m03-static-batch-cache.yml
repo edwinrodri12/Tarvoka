@@ -1,0 +1,45 @@
+name: TARVOKA M03 static batch cache benchmark
+on:
+  push:
+    branches: [perf/m03-static-batch-cache-20261206]
+    paths:
+      - 'scripts/ui/M03CorvetteV1.gd'
+      - 'tests/test_m03_static_batch_cache.gd'
+      - '.github/workflows/m03-static-batch-cache.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact old and new batch geometry and warm cache
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          mkdir -p build/qa/m03-cache
+          git show ee38d6e2ae700fe983d21b6dc6734ae0716b34c2:scripts/ui/M03CorvetteV1.gd >/tmp/m03-cache-baseline.gd
+          git rev-parse HEAD >build/qa/m03-cache/checkout.txt
+          sha256sum /tmp/m03-cache-baseline.gd scripts/ui/M03CorvetteV1.gd tests/test_m03_static_batch_cache.gd >build/qa/m03-cache/source-sha256.txt
+          if test ! -f scripts/ui/CombinedArtStudioWeb.gd && test -f scripts/ui/BastionStudioAdapter.gd; then
+            mv scripts/ui/BastionStudioAdapter.gd /tmp/
+          fi
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/m03-cache/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/m03-cache/import.log; then exit 1; fi
+          timeout 120s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m03_static_batch_cache.gd -- /tmp/m03-cache-baseline.gd 2>&1 | tee build/qa/m03-cache/benchmark.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' build/qa/m03-cache/benchmark.log; then exit 1; fi
+          grep -Fx 'PASS M03 warm batch cache: exact arrays across nine factions, 432 hits, zero misses, transform/mesh/UV invalidation' build/qa/m03-cache/benchmark.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-static-batch-cache
+          path: build/qa/m03-cache/
+          if-no-files-found: warn
+          retention-days: 14

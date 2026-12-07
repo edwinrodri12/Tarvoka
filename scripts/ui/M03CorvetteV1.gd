@@ -10,6 +10,11 @@ const DECK:=Color("#48575d")
 const GLASS:=Color("#31586b")
 const SAFETY:=Color("#b9a66d")
 static var _geometry:Dictionary={}
+# Static authored source meshes are immutable. Cache exact layouts,
+# independent of faction materials, and never reuse a different transform.
+static var _batch_cache:Dictionary={}
+static var _batch_cache_hits:int=0
+static var _batch_cache_misses:int=0
 static var _deck_texture:ImageTexture
 static var _deck_inspection_texture:ImageTexture
 static var _drain_texture:ImageTexture
@@ -1200,39 +1205,54 @@ static func _compact_group(group:Node3D,excluded:Array[String],allowed_prefixes:
         var parts:Array=buckets[id]
         if parts.size()<2:
             continue
-        var vertices:=PackedVector3Array()
-        var normals:=PackedVector3Array()
-        var uvs:=PackedVector2Array()
         var preserve_uv:bool=(parts[0] as MeshInstance3D).material_override.get_meta("m03_batch_uv_glazing",false)
         var labels:Array[String]=[]
-        var valid:bool=true
+        # Store strong references to the actual immutable mesh resources,
+        # not reusable object IDs or rounded transform strings.
+        var signature:Array=[preserve_uv]
         for item in parts:
             var part:=item as MeshInstance3D
-            var arrays:Array=part.mesh.surface_get_arrays(0)
-            var v:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
-            var n:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
-            var indices:PackedInt32Array=arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX]!=null else PackedInt32Array()
-            var uv:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV] if arrays[Mesh.ARRAY_TEX_UV]!=null else PackedVector2Array()
-            if v.is_empty() or n.size()!=v.size() or (preserve_uv and uv.size()!=v.size()):
-                valid=false
-                break
-            var normal_basis:Basis=part.transform.basis.inverse().transposed()
-            var count:int=v.size() if indices.is_empty() else indices.size()
-            if count%3!=0:
-                valid=false
-                break
-            for i in range(count):
-                var index:int=i if indices.is_empty() else indices[i]
-                vertices.append(part.transform*v[index])
-                normals.append((normal_basis*n[index]).normalized())
-                if preserve_uv:
-                    uvs.append(uv[index])
             labels.append(str(part.name))
-        if not valid:
-            continue
-        var key:String="static_batch_v124:"+str(group.name)+":"+str(labels)
-        var mesh:ArrayMesh=_geometry.get(key) as ArrayMesh
-        if mesh==null:
+            signature.append([part.mesh,part.transform])
+        var key:String=str(group.name)+":"+str(labels)
+        var entry:Dictionary=_batch_cache.get(key,{})
+        var mesh:ArrayMesh
+        if not entry.is_empty() and entry["signature"]==signature:
+            mesh=entry["mesh"] as ArrayMesh
+            _batch_cache_hits+=1
+        else:
+            var vertices:=PackedVector3Array()
+            var normals:=PackedVector3Array()
+            var uvs:=PackedVector2Array()
+            var valid:bool=true
+            for item in parts:
+                var part:=item as MeshInstance3D
+                var arrays:Array=part.mesh.surface_get_arrays(0)
+                var v:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+                var n:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+                var indices:PackedInt32Array=arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX]!=null else PackedInt32Array()
+                var uv:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV] if arrays[Mesh.ARRAY_TEX_UV]!=null else PackedVector2Array()
+                if v.is_empty() or n.size()!=v.size() or (preserve_uv and uv.size()!=v.size()):
+                    valid=false
+                    break
+                var normal_basis:Basis=part.transform.basis.inverse().transposed()
+                var count:int=v.size() if indices.is_empty() else indices.size()
+                if count%3!=0:
+                    valid=false
+                    break
+                for i in range(count):
+                    var index:int=i if indices.is_empty() else indices[i]
+                    if index<0 or index>=v.size():
+                        valid=false
+                        break
+                    vertices.append(part.transform*v[index])
+                    normals.append((normal_basis*n[index]).normalized())
+                    if preserve_uv:
+                        uvs.append(uv[index])
+                if not valid:
+                    break
+            if not valid:
+                continue
             var arrays:Array=[]
             arrays.resize(Mesh.ARRAY_MAX)
             arrays[Mesh.ARRAY_VERTEX]=vertices
@@ -1241,7 +1261,10 @@ static func _compact_group(group:Node3D,excluded:Array[String],allowed_prefixes:
                 arrays[Mesh.ARRAY_TEX_UV]=uvs
             mesh=ArrayMesh.new()
             mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
-            _geometry[key]=mesh
+            # Bound the cache to one layout per authored group/label set.
+            # Existing live models keep their own references to old meshes.
+            _batch_cache[key]={"signature":signature,"mesh":mesh}
+            _batch_cache_misses+=1
         var material:Material=(parts[0] as MeshInstance3D).material_override
         var merged:=_put(group,"LoteEstatico_%d"%result.y,mesh,material,Vector3.ZERO)
         merged.set_meta("m03_static_batch_sources",labels)
