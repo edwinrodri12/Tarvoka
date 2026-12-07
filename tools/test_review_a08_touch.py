@@ -188,6 +188,36 @@ class TouchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'requires public mode'):
             audit(self.path,SOURCE,MODEL,BUNDLE,REV,True,require_loaded=True)
 
+    def test_explicit_structural_review(self):
+        files,r=extended_fixture()
+        modern='1.10.3';finish='e'*64
+        r['revision']=modern;r['finish']=finish;r['review']='structural'
+        r['manifest'].update(a08='V'+modern+' EN REVISION',a08_finish_source_sha256=finish,a08_optional_review='structural-v1')
+        for row in [r['receipt'],*r['lodReceipts'].values()]:
+            lod=row['lod'];active=lod==13
+            row.update(revision=modern,review='structural',review_active=active,review_extra_triangles=476 if active else 0)
+            if row['stage']==0:
+                row['visible_meshes'],row['triangles']={6:(37,1412),8:(46,2016),13:(100,4132)}[lod]
+        base='https://edwinrodri12.github.io/Tarvoka/'
+        r['publicProof']=dict(page=base+'?unidad=bombardero&rev='+SOURCE+'&arte=revision-estructural',
+                              pck_url=base+'index.pck?rev='+SOURCE,before=BUNDLE,after=BUNDLE)
+        def verify():
+            return audit(self.path,SOURCE,MODEL,BUNDLE,modern,True,finish,True,False,'structural')
+        self.write(files,r)
+        self.assertEqual(verify()['review'],'structural')
+        with self.assertRaisesRegex(ValueError,'requested review'):
+            audit(self.path,SOURCE,MODEL,BUNDLE,modern,True,finish,True)
+        for row,key,bad,reason in ((r['receipt'],'triangles',3656,'topology'),
+              (r['lodReceipts']['lod8'],'review_active',True,'review state'),
+              (r['lodReceipts']['restored13'],'review_extra_triangles',0,'review state'),
+              (r['lodReceipts']['destroyed13'],'review','cockpit','review state')):
+            saved=row[key];row[key]=bad;self.write(files,r)
+            with self.subTest(key=key),self.assertRaisesRegex(ValueError,reason):verify()
+            row[key]=saved
+        r['publicProof']['page']=base+'?unidad=bombardero&rev='+SOURCE
+        self.write(files,r)
+        with self.assertRaisesRegex(ValueError,'public origin'):verify()
+
     def test_duplicate(self):
         with self.assertWarns(UserWarning): self.write(*fixture(),duplicate=True)
         with self.assertRaisesRegex(ValueError,'ZIP inventory'): self.run_audit()

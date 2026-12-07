@@ -24,11 +24,27 @@ function thumb(png){
   return {top:ys[0],bottom:ys.at(-1),count:ys.length};
 }
 const PUBLIC_BASE='https://edwinrodri12.github.io/Tarvoka/';
-function publicUrls(base,source,bundle){
+function reviewKey(mode){
+  need(mode===''||mode==='structural','Invalid independent review mode');
+  return mode==='structural'?'revision-estructural':'';
+}
+function checkReview(v,mode,lod,stage,manifest){
+  reviewKey(mode);
+  if(mode){
+    need(manifest.a08_optional_review==='structural-v1','Missing structural review capability');
+    need(v.review==='structural'&&v.review_active===(lod===13)&&v.review_extra_triangles===(lod===13?476:0),'Wrong structural review state');
+  }else need(!Object.keys(v).some(k=>k.startsWith('review')),'Unexpected optional review state');
+  if(manifest.a08_optional_review==='structural-v1'&&stage===0){
+    const expected=lod===6?[37,1412]:lod===8?[46,2016]:mode?[100,4132]:[83,3656];
+    need(v.visible_meshes===expected[0]&&v.triangles===expected[1],'Wrong exact review topology');
+  }
+}
+function publicUrls(base,source,bundle,mode=''){
   need(base===PUBLIC_BASE,'Unexpected public Studio origin');
   need(/^[0-9a-f]{40}$/.test(source||'')&&/^[0-9a-f]{64}$/.test(bundle||''),'Missing independent public package identity');
   const pack=new URL('index.pck',base);pack.searchParams.set('rev',source);
   const page=new URL(base);page.searchParams.set('unidad','bombardero');page.searchParams.set('rev',source);
+  const key=reviewKey(mode);if(key)page.searchParams.set('arte',key);
   return {pack:pack.href,page:page.href};
 }
 async function publicPackDigest(url,expected,fetcher=fetch){
@@ -135,6 +151,16 @@ async function selfTest(){
   agent.emit('Network.responseReceived',{requestId:'cached',response:{url:urls.pack,status:200,fromDiskCache:true}});
   agent.emit('Network.loadingFinished',{requestId:'cached'});
   assert.match((await receipts[2]).error,/cached/);
+  const manifest={a08_optional_review:'structural-v1'};
+  const row={review:'structural',review_active:true,review_extra_triangles:476,visible_meshes:100,triangles:4132};
+  checkReview(row,'structural',13,0,manifest);
+  checkReview({...row,review_active:false,review_extra_triangles:0,visible_meshes:46,triangles:2016},'structural',8,0,manifest);
+  assert.throws(()=>checkReview(row,'',13,0,manifest),/Unexpected optional/);
+  assert.throws(()=>checkReview({...row,review_extra_triangles:0},'structural',13,0,manifest),/review state/);
+  assert.throws(()=>checkReview({...row,triangles:4133},'structural',13,0,manifest),/topology/);
+  assert.throws(()=>checkReview(row,'structural',13,0,{}),/capability/);
+  assert.throws(()=>publicUrls(PUBLIC_BASE,source,expected,'bogus'),/review mode/);
+  assert.equal(publicUrls(PUBLIC_BASE,source,expected,'structural').page,urls.page+'&arte=revision-estructural');
   console.log('PASS A08 public touch package contract');
 }
 if(process.argv.includes('--self-test')){
@@ -155,7 +181,10 @@ if(process.argv.includes('--self-test')){
   const publicMode=process.env.A08_POINTER_PUBLIC==='true';
   need(publicMode||base==='http://127.0.0.1:8129/','Non-public proof must use archived local Studio');
   const expectedBundle=process.env.A08_POINTER_BUNDLE;
-  const urls=publicMode?publicUrls(base,source,expectedBundle):null;
+  const mode=process.env.A08_POINTER_REVIEW||'';
+  const key=reviewKey(mode);
+  need(!mode||process.env.A08_EXTENDED_TOUCH==='true','Optional review requires extended touch');
+  const urls=publicMode?publicUrls(base,source,expectedBundle,mode):null;
   const manifestUrl=new URL('studio-version.json',base);
   if(publicMode)manifestUrl.searchParams.set('rev',source);
   const res=await fetch(manifestUrl,{redirect:'error',headers:{'Cache-Control':'no-cache'}});
@@ -163,6 +192,7 @@ if(process.argv.includes('--self-test')){
   const manifest=await res.json();
   need(manifest.source_commit===source&&manifest.a08_source_sha256===model&&manifest.a08==='V'+revision+' EN REVISION','Wrong archived build');
   need(modern ? manifest.a08_finish_source_sha256===finish : !Object.hasOwn(manifest,'a08_finish_source_sha256'),'Wrong inspection finish identity');
+  if(mode)need(manifest.a08_optional_review==='structural-v1','Missing structural review capability');
   let publicProof;
   if(publicMode){
     need(manifest.bundle_sha256===expectedBundle,'Public manifest differs from tested package');
@@ -190,6 +220,7 @@ if(process.argv.includes('--self-test')){
     const network=publicMode?await page.context().newCDPSession(page):null;
     const loaded=publicMode?await watchBrowserPck(network,source,expectedBundle):[];
     const url=new URL(base);url.searchParams.set('unidad','bombardero');url.searchParams.set('rev',source);
+    if(key)url.searchParams.set('arte',key);
     await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:90000});
     await page.waitForFunction(()=>window.__tarvokaA08Entry?.role==='bomber',null,{timeout:180000});
     if(publicMode){
@@ -200,6 +231,7 @@ if(process.argv.includes('--self-test')){
     }
     const receipt=await page.evaluate(()=>window.__tarvokaA08Entry);
     need(receipt.revision===revision&&receipt.lod===13&&receipt.stage===0&&receipt.same_selector&&receipt.transparent===0&&receipt.actions.includes('a08_move'),'Invalid native entry');
+    checkReview(receipt,mode,13,0,manifest);
     const canvas=page.locator('canvas').first();
     const rect=await canvas.boundingBox();
     need(rect&&rect.x===0&&rect.y===0&&rect.width===844&&rect.height===390,'Review mobile layout before changing coordinates');
@@ -236,7 +268,7 @@ if(process.argv.includes('--self-test')){
     const sidebarDelta=delta(frames['flight-restored'],frames.scrolled,{x:538,y:4,w:294,h:382});
     need(moved.top>first.top+20&&sidebarDelta>500,'Touch failed to scroll native sidebar: '+JSON.stringify({first,moved,sidebarDelta}));
     need(delta(frames['flight-restored'],frames.scrolled)<=100,'Sidebar touch unexpectedly moved aircraft');
-    const report={source,revision,model,...(modern?{finish}:{}),manifest,receipt,hashes,modelArea,initialNoise,motion,restoration,first,moved,sidebarDelta,timings,errors};
+    const report={source,revision,model,...(modern?{finish}:{}),...(mode?{review:mode}:{}),manifest,receipt,hashes,modelArea,initialNoise,motion,restoration,first,moved,sidebarDelta,timings,errors};
     if(extended){
     // These row centers are measured from the actual archived scrolled
     // landscape capture. Each tap must produce a native LOD/stage receipt.
@@ -244,6 +276,7 @@ if(process.argv.includes('--self-test')){
       await page.waitForFunction(({lod,stage,revision})=>{const v=window.__tarvokaA08Entry;return v?.role==='bomber'&&v.revision===revision&&v.lod===lod&&v.stage===stage&&v.same_selector===true},{lod,stage,revision},{timeout:20000});
       const v=await page.evaluate(()=>window.__tarvokaA08Entry);
       need(v.transparent===0&&v.factions===8&&v.damage_states===5&&v.triangles>0,'Invalid native state');
+      checkReview(v,mode,lod,stage,manifest);
       return v;
     }
     async function tap(x,y){need(y>=12&&y<=378,'Target outside mobile safe area '+y);await page.touchscreen.tap(x,y)}
@@ -298,7 +331,7 @@ if(process.argv.includes('--self-test')){
       const final=await fetch(manifestUrl,{redirect:'error',headers:{'Cache-Control':'no-cache'}});
       need(final.status===200,'Missing final public manifest');
       const after=await final.json();
-      for(const key of ['source_commit','bundle_sha256','a08','a08_source_sha256','a08_finish_source_sha256'])
+      for(const key of ['source_commit','bundle_sha256','a08','a08_source_sha256','a08_finish_source_sha256','a08_optional_review'])
         need(after[key]===manifest[key],'Public manifest changed during touch proof: '+key);
       publicProof.after=await publicPackDigest(urls.pack,expectedBundle);
       report.publicProof=publicProof;
