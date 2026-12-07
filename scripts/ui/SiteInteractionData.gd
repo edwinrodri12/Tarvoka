@@ -37,6 +37,7 @@ static func describe(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dict
             owner_label = "neutral"
     var winner: Variant = state.get("winner",-1)
     var active: bool = winner is int and winner == -1
+    var phase: String = "active" if active else ("review" if ReviewVisibility.finished(state) else "unavailable")
     var detail: String = "Propietario %s." % owner_label
     if site_kind == "city":
         detail += " +%d créditos para su propietario al iniciar turno." % int(marker.get("income",0))
@@ -46,7 +47,7 @@ static func describe(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dict
         detail += " Instalación militar."
     if active and bool(marker.get("capture_pending",false)):
         detail += " Captura pendiente: se resuelve al terminar turno."
-    if ReviewVisibility.finished(state):
+    if phase == "review":
         detail += " Partida terminada · Solo revisión."
     elif not active:
         detail += " Acciones no disponibles."
@@ -87,7 +88,7 @@ static func describe(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dict
                 var legal: Dictionary = Hints.for_unit(state,str(unit["id"]))
                 unit["reachable_now"] = legal.get("moves",{}).has(cell)
     return {
-        "valid":true,"pos":cell,"kind":site_kind,
+        "valid":true,"pos":cell,"kind":site_kind,"action_phase":phase,
         "title":str(names.get(site_kind,"Instalación")),
         "owner":owner, "owner_known":bool(marker.get("owner_known",false)),
         "friendly":owner == viewer,
