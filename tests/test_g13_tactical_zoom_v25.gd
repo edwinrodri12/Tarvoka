@@ -3,7 +3,9 @@ extends SceneTree
 # G13 V25: genuine Godot 4.3 tactical zoom / original-vs-finished QA.
 # Never claim CI software render latency as physical Android FPS.
 const Models=preload("res://scripts/ui/UnitModels3D.gd")
+const Fixture=preload("res://tests/helpers/G13HistoricalMobileFixture.gd")
 const Finish=preload("res://scripts/ui/G13TacticalSilhouetteV25.gd")
+const ArmorV26=preload("res://scripts/ui/G13TacticalArmorV26.gd")
 const RadarV27=preload("res://scripts/ui/G13ElevatedRadarV27.gd")
 const G13=preload("res://scripts/ui/G13MobileAirDefenseV1.gd")
 const Art24=preload("res://scripts/ui/G13ArmoredIntakeV24.gd")
@@ -97,7 +99,8 @@ func _run()->void:
 
     var counts:Array[int]=[]
     for faction in range(8):
-        var model:=Models.build("aa_mobile",faction,true,8)
+        check(Fixture.current_mobile_contract(faction),"actual current factory: exact V59 paint, V49 armor, V69 twin guns and seven poses")
+        var model:=Fixture.mobile(faction,27)
         check(model!=null,"eight original faction G13 3D models")
         if model==null:
             continue
@@ -169,6 +172,7 @@ func _run()->void:
             "historical V25 faction render excludes later raised V27 radar")
         check(count_draws(model)==original_count,
             "same count before and after 3D material/mesh swap")
+        check(ArmorV26.show_v25_reference(model,true),"historical V25 render restores all three original armor meshes")
         view.add_child(model)
         camera.position=Vector3(3.5,3.0,-3.6)
         camera.look_at(Vector3(0,1.1,0),Vector3.UP)
@@ -182,13 +186,13 @@ func _run()->void:
         for amount in counts:
             check(amount==counts[0],"same low-cost draw count for all factions")
 
-    var subject:=Models.build("aa_mobile",0,true,8)
+    var subject:=Fixture.mobile(0,25)
     check(subject!=null,"single G13 for tactical comparison")
     if subject==null:
         quit(1)
         return
-    check(RadarV27.show_v26_reference(subject,true),
-        "V1/V25 identical camera test uses original physical radar height")
+    check(not bool(subject.get_meta(RadarV27.FLAG,false)),
+        "V1/V25 identical camera test uses exact historical V25, before raised radar")
     view.add_child(subject)
     camera.position=Vector3(3.5,3.0,-3.6)
     camera.look_at(Vector3(0,1.10,0),Vector3.UP)
@@ -218,7 +222,8 @@ func _run()->void:
     view.remove_child(subject)
     subject.free()
 
-    var hero:=Models.build("aa_mobile",0,true,13)
+    check(Fixture.current_hero_contract(),"current V69 hero preserves V24 flag and excludes V25")
+    var hero:=Fixture.hero_v24(0)
     check(hero!=null,"original V24 hero remains buildable")
     if hero!=null:
         check(bool(hero.get_meta(Art24.FLAG,false)),

@@ -10,6 +10,8 @@ on:
       - 'scripts/ui/Battle3DOrders.gd'
       - 'scripts/ui/CommanderIdentityStrip.gd'
       - 'scripts/ui/HomeMenu.gd'
+      - 'scripts/ui/G13PremiumSurfaceV59.gd'
+      - 'scripts/ui/G13OpticalGlazingV62.gd'
       - 'tests/test_commander_presentation.gd'
       - 'tests/test_official_brand_menus.gd'
       - 'tests/test_immersive_battle_3d_hud.gd'
@@ -48,7 +50,7 @@ jobs:
           # Real GL compatibility renderer (Mesa software), never dummy mesh storage.
           timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --verbose --path . --script res://tests/test_immersive_battle_3d_hud.gd 2>&1 | tee /tmp/hud-3d-test.log
           grep -F 'OpenGL API' /tmp/hud-3d-test.log
-          if grep -E 'CanvasItem.*leaked|ObjectDB instances leaked|Loaded resource as image file.*tarvoka_emblem_fictional_planet_512.webp' /tmp/hud-3d-test.log; then exit 1; fi
+          if grep -E 'Godot 3.x SpatialMaterial remapped parameter not found: specular|CanvasItem.*leaked|ObjectDB instances leaked|Loaded resource as image file.*tarvoka_emblem_fictional_planet_512.webp' /tmp/hud-3d-test.log; then exit 1; fi
           if grep -E 'ERROR:|Assertion failed|Parse Error:|Invalid call\.' /tmp/hud-3d-test.log; then
             exit 1
           fi
@@ -62,7 +64,7 @@ jobs:
           # Real GL compatibility renderer (Mesa software), never dummy mesh storage.
           timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --verbose --path . --script res://tests/test_3d_multiturn_hotseat.gd 2>&1 | tee /tmp/hud-multiturn.log
           grep -F 'OpenGL API' /tmp/hud-multiturn.log
-          if grep -E 'CanvasItem.*leaked|ObjectDB instances leaked|Loaded resource as image file.*tarvoka_emblem_fictional_planet_512.webp' /tmp/hud-multiturn.log; then exit 1; fi
+          if grep -E 'Godot 3.x SpatialMaterial remapped parameter not found: specular|CanvasItem.*leaked|ObjectDB instances leaked|Loaded resource as image file.*tarvoka_emblem_fictional_planet_512.webp' /tmp/hud-multiturn.log; then exit 1; fi
           if grep -E 'ERROR:|Assertion failed|Parse Error:|Invalid call\.' /tmp/hud-multiturn.log; then
             exit 1
           fi

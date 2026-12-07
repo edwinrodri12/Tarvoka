@@ -4,6 +4,7 @@ extends SceneTree
 # Three existing mobile LOD8 meshes change 12->48 faces each. Zero new
 # render nodes; full detailed V24 mesh and all weapon poses remain intact.
 const Models=preload("res://scripts/ui/UnitModels3D.gd")
+const Fixture=preload("res://tests/helpers/G13HistoricalMobileFixture.gd")
 const V25=preload("res://scripts/ui/G13TacticalSilhouetteV25.gd")
 const V26=preload("res://scripts/ui/G13TacticalArmorV26.gd")
 const RadarV27=preload("res://scripts/ui/G13ElevatedRadarV27.gd")
@@ -114,11 +115,12 @@ func _run()->void:
     view.add_child(cam)
     var faction_colors:Dictionary={}
     for faction in range(8):
-        var model:=Models.build("aa_mobile",faction,true,8)
+        verify(Fixture.current_mobile_contract(faction),"actual current factory: exact V59 paint, V49 armor, V69 twin guns and seven poses")
+        var model:=Fixture.mobile(faction,26)
         verify(model!=null,"native G13 LOD8 for faction "+str(faction))
         if model==null:
             continue
-        verify(RadarV27.show_v26_reference(model,true),
+        verify(not bool(model.get_meta(RadarV27.FLAG,false)),
             "historic V26 faction captures have original V26 radar geometry")
         verify(bool(model.get_meta(V25.FLAG,false)) and
             bool(model.get_meta(V26.FLAG,false)),
@@ -184,12 +186,12 @@ func _run()->void:
         model.free()
     verify(faction_colors.size()==8,"eight unique official paint identities")
 
-    var subject:=Models.build("aa_mobile",0,true,8)
+    var subject:=Fixture.mobile(0,26)
     verify(subject!=null,"V26 model for controlled camera comparison")
     if subject==null:
         quit(1)
         return
-    verify(RadarV27.show_v26_reference(subject,true),
+    verify(not bool(subject.get_meta(RadarV27.FLAG,false)),
         "V25/V26 3D comparisons exclude later V27 radar raise")
     view.add_child(subject)
     for zoom in ["close","medium","far"]:
@@ -229,7 +231,8 @@ func _run()->void:
     view.remove_child(subject)
     subject.free()
 
-    var hero:=Models.build("aa_mobile",0,true,13)
+    verify(Fixture.current_hero_contract(),"current V69 hero preserves V24 flag and excludes V25")
+    var hero:=Fixture.hero_v24(0)
     verify(hero!=null,"preserve approved full LOD13 V24 hero")
     if hero!=null:
         verify(bool(hero.get_meta(V24.FLAG,false)) and

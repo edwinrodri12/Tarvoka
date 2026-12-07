@@ -127,6 +127,8 @@ jobs:
             exit 1
           fi
           grep -F 'PASS G13 V62 OPTICAL GLAZING:' /tmp/g13-v62-optical-glazing.log
+          grep -Fxq 'PASS G13 Godot 4 specular preservation: four source values, both optical stages and all native panes' /tmp/g13-v62-optical-glazing.log
+          if grep -F 'Godot 3.x SpatialMaterial remapped parameter not found: specular' /tmp/g13-v62-optical-glazing.log; then exit 1; fi
       - name: Verify G13 V63 native faction paint and real 3D armor badge seating
         shell: bash
         run: |
