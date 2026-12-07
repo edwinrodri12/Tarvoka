@@ -34,6 +34,7 @@ const FactionSelection = preload("res://scripts/ui/FactionSelection.gd")
 const CommanderIdentityStrip = preload("res://scripts/ui/CommanderIdentityStrip.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const CombatPanel = preload("res://scripts/ui/CombatPreviewPanel.gd")
+const CombatForecast = preload("res://scripts/ui/CombatPreviewData.gd")
 const ObjectivesData = preload("res://scripts/ui/ObjectivesRadarData.gd")
 const TacticalAlerts = preload("res://scripts/ui/TacticalAlertsData.gd")
 const ObjectivesPanel = preload("res://scripts/ui/ObjectivesRadarPanel.gd")
@@ -1881,14 +1882,16 @@ func _process(_delta: float) -> void:
         if visible_order.is_empty() and not board.pending_order.is_empty():
             order_text="Orden no disponible. Cancela la selección."
         _update_text(order_preview_label,order_text)
-        sidebar_combat_preview.update_forecast(board.state,visible_order)
-        compact_combat_preview.update_forecast(board.state,visible_order)
+        var combat_forecast: Dictionary = CombatForecast.estimate(board.state,visible_order)
+        sidebar_combat_preview.bind_forecast(combat_forecast)
+        compact_combat_preview.bind_forecast(combat_forecast)
         # This card is evaluated once per changed state/selection/order,
         # regardless of whether the optional full-map Risk overlay is active.
         _last_move_risk_snapshot = MoveRiskData.evaluate(
             board.state,visible_order,_radar_viewer(),board.ai_enabled)
         sidebar_move_risk_card.bind_comparison(_last_move_risk_snapshot)
         compact_move_risk_card.bind_comparison(_last_move_risk_snapshot)
+        immersive_battle_hud.bind_order_forecasts(combat_forecast,_last_move_risk_snapshot)
         if board.compare_mode or str(board.pending_order.get("kind","")) in ["attack","move"]:
             compact_info_panel.hide() # Avoid stacking redundant cards on small phones.
         var action_kind := str(board.pending_order.get("kind", ""))
