@@ -1027,6 +1027,107 @@ jobs:
             }
             console.log('PASS CITY DOWNLOAD STREAM OBSERVER: 4 valid transfer pairs, 16 invalid protocol cases rejected');
           }
+          // Native layout coordinates are normalized to the scene's logical
+          // extent, not guessed browser pixels or DOM button selectors.
+          function validateCameraLayout(layout,mode,width,height){
+            assert(layout.mode===mode&&layout.width===width&&layout.height===height,'camera layout viewport mismatch');
+            assert(Array.isArray(layout.logical)&&layout.logical.length===2&&layout.logical.every(x=>Number.isFinite(x)&&x>0)&&Math.abs(layout.logical[0]/layout.logical[1]-width/height)<.01,'camera layout logical aspect mismatch');
+            for(const name of ['left','right','scene','faction']){
+              const r=layout[name];
+              assert(Array.isArray(r)&&r.length===4&&r.every(Number.isFinite)&&r[0]>=0&&r[1]>=0&&r[2]>0&&r[3]>0&&r[0]+r[2]<=1.001&&r[1]+r[3]<=1.001,'invalid camera layout rectangle '+name);
+            }
+            const overlap=(a,b)=>a[0]<b[0]+b[2]&&a[0]+a[2]>b[0]&&a[1]<b[1]+b[3]&&a[1]+a[3]>b[1];
+            assert(!overlap(layout.left,layout.right)&&!overlap(layout.left,layout.scene)&&!overlap(layout.right,layout.scene),'camera buttons overlap scene or each other');
+            assert(layout.scene[2]*width>=300&&layout.scene[3]*height>=100,'camera model region too small');
+          }
+          function sceneDifference(a,b,rect){
+            const p=PNG.sync.read(a),q=PNG.sync.read(b);
+            assert(p.width===q.width&&p.height===q.height,'camera frame dimensions changed');
+            // Only the interior of the native 3D region. Exclude button
+            // focus/hover, HTML navigation, status text and selector popups.
+            const x0=Math.ceil((rect[0]+rect[2]*.1)*p.width);
+            const x1=Math.floor((rect[0]+rect[2]*.9)*p.width);
+            const y0=Math.ceil((rect[1]+rect[3]*.08)*p.height);
+            const y1=Math.floor((rect[1]+rect[3]*.92)*p.height);
+            assert(x0>=0&&y0>=0&&x1<=p.width&&y1<=p.height&&x1>x0&&y1>y0,'invalid camera crop');
+            let samples=0,changed=0;
+            for(let y=y0;y<y1;y+=3)for(let x=x0;x<x1;x+=3){
+              const i=(y*p.width+x)*4;
+              assert(p.data[i+3]===255&&q.data[i+3]===255,'transparent camera frame');
+              if(Math.abs(p.data[i]-q.data[i])+Math.abs(p.data[i+1]-q.data[i+1])+Math.abs(p.data[i+2]-q.data[i+2])>24)changed++;
+              samples++;
+            }
+            assert(samples>=1000,'insufficient camera raster samples');
+            return {samples,changed,fraction:changed/samples};
+          }
+          function cameraRasterSelfTest(){
+            const layout={mode:'fixture',width:400,height:300,logical:[400,300],left:[.1,.85,.2,.1],right:[.4,.85,.2,.1],scene:[0,.15,1,.6],faction:[.4,.02,.2,.08]};
+            validateCameraLayout(layout,'fixture',400,300);
+            for(const bad of [{width:401},{logical:[400,400]},{left:[.9,.8,.2,.1]},{right:layout.left},{scene:[0,.15,.1,.1]}])
+              assert.throws(()=>validateCameraLayout({...layout,...bad},'fixture',400,300));
+            const make=(inside,outside)=>{
+              const png=new PNG({width:400,height:300});
+              for(let y=0;y<300;y++)for(let x=0;x<400;x++){
+                const i=(y*400+x)*4;
+                const value=y>=45&&y<225?inside:outside;
+                png.data[i]=value;png.data[i+1]=value;png.data[i+2]=value;png.data[i+3]=255;
+              }
+              return PNG.sync.write(png);
+            };
+            const base=make(30,40),outside=make(30,150),changed=make(180,40);
+            assert.equal(sceneDifference(base,base,layout.scene).fraction,0);
+            assert.equal(sceneDifference(base,outside,layout.scene).fraction,0);
+            assert.equal(sceneDifference(base,changed,layout.scene).fraction,1);
+            console.log('PASS CITY CAMERA RASTER FILTER: 3 crop controls, 5 invalid layouts rejected');
+          }
+          async function auditCamera(page,canvas,mode,width,height,mobile){
+            const layout=JSON.parse(fs.readFileSync('build/city-browser-qa/'+mode+'-layout.json','utf8'));
+            validateCameraLayout(layout,mode,width,height);
+            const rect=layout.scene;
+            const save=(name,bytes)=>fs.writeFileSync('build/city-browser-qa/'+mode+'-camera-'+name+'.png',bytes);
+            async function nextFrame(){
+              const before=await page.evaluate(()=>window.__cityBrowserAudit.draws);
+              await page.waitForFunction(n=>window.__cityBrowserAudit.draws>=n+16,before,{timeout:30000});
+              await page.waitForTimeout(250);
+              return await canvas.screenshot({timeout:30000});
+            }
+            async function stableFrame(){
+              let previous=await nextFrame();
+              for(let attempt=0;attempt<5;attempt++){
+                const current=await nextFrame();
+                const noise=sceneDifference(previous,current,rect);
+                if(noise.fraction<=.002)return {frame:current,noise};
+                previous=current;
+              }
+              throw Error(mode+' city camera frame did not stabilize');
+            }
+            async function click(name){
+              const bounds=await canvas.boundingBox();
+              assert(bounds&&Math.abs(bounds.width-width)<=1&&Math.abs(bounds.height-height)<=1,'camera canvas changed extent');
+              const r=layout[name];
+              const x=bounds.x+(r[0]+r[2]/2)*bounds.width;
+              const y=bounds.y+(r[1]+r[3]/2)*bounds.height;
+              if(mobile)await page.touchscreen.tap(x,y);
+              else await page.mouse.click(x,y);
+            }
+            const initial=await stableFrame();
+            save('initial',initial.frame);
+            await click('left');
+            const rotated=await stableFrame();
+            save('rotated',rotated.frame);
+            const delta=sceneDifference(initial.frame,rotated.frame,rect);
+            assert(delta.fraction>=Math.max(.01,initial.noise.fraction*5,rotated.noise.fraction*5),mode+' orbit left did not change model raster');
+            await click('right');
+            const restored=await stableFrame();
+            save('restored',restored.frame);
+            const recovery=sceneDifference(initial.frame,restored.frame,rect);
+            const reverse=sceneDifference(rotated.frame,restored.frame,rect);
+            assert(recovery.fraction<=Math.max(.005,initial.noise.fraction*3,restored.noise.fraction*3),mode+' inverse camera did not restore raster');
+            assert(reverse.fraction>=.01,mode+' inverse camera did not move model');
+            const receipt={layout,delta,recovery,reverse,noise:[initial.noise,rotated.noise,restored.noise],input:mobile?'touch':'mouse'};
+            console.log('CITY CAMERA QA '+JSON.stringify({mode,...receipt}));
+            return receipt;
+          }
           async function audit(browser,mode,width,height,mobile){
             const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,isMobile:mobile,hasTouch:mobile});
             try{
@@ -1073,8 +1174,11 @@ jobs:
                 back:[...document.querySelectorAll('nav a')].some(a=>a.getAttribute('href')==='../')
               }));
               verifyRuntime(observed,bounds,width,height,drawStart,drawMiddle);
+              const camera=await auditCamera(page,canvas,mode,width,height,mobile);
+              const finalContext=await page.evaluate(()=>({...window.__cityBrowserAudit}));
+              assert(finalContext.contexts===observed.contexts&&finalContext.lost===0&&finalContext.draws>observed.draws,'camera interaction lost or stopped the engine context');
               assert.equal(errors.length,0,errors.join('\n'));
-              const receipt={mode,viewport:{width,height},package_sha256:actual,observed,pixels,bounds,postBootDraws:[drawStart,drawMiddle,observed.draws]};
+              const receipt={mode,viewport:{width,height},package_sha256:actual,observed,pixels,bounds,postBootDraws:[drawStart,drawMiddle,observed.draws],camera,finalContext};
               fs.writeFileSync('build/city-browser-qa/'+mode+'.json',JSON.stringify(receipt,null,2)+'\n');
               console.log('CITY_BROWSER_QA '+JSON.stringify(receipt));
             }finally{await context.close();}
@@ -1084,6 +1188,7 @@ jobs:
             pixelSelfTest();
             runtimeSelfTest();
             observerSelfTest();
+            cameraRasterSelfTest();
             await downloadObserverSelfTest();
             const browser=await chromium.launch({headless:false,executablePath:'/usr/bin/google-chrome',
               args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
@@ -1091,6 +1196,7 @@ jobs:
               await gpuObserverSelfTest(browser);
               await audit(browser,'desktop',1280,720,false);
               await audit(browser,'mobile-landscape',760,390,true);
+              console.log('PASS CITY CAMERA INPUT: 2 real reversible orbits via mouse and touch');
               console.log('PASS CITY WEBGL PACKAGE: 2 exact PCK/WASM downloads, 2 real WebGL contexts and nonuniform canvas captures');
             }finally{await browser.close();}
           })().catch(e=>{console.error(e);process.exitCode=1;});
@@ -1102,6 +1208,8 @@ jobs:
           grep -Fxq 'PASS CITY OBSERVER FILTER: identity, unrelated canvas, forwarding, failed call, context loss' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY DOWNLOAD STREAM OBSERVER: 4 valid transfer pairs, 16 invalid protocol cases rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY SYNTHETIC GPU: 3 actual WebGL fixtures, draw pause and context loss verified' /tmp/city-browser-qa.log
+          grep -Fxq 'PASS CITY CAMERA RASTER FILTER: 3 crop controls, 5 invalid layouts rejected' /tmp/city-browser-qa.log
+          grep -Fxq 'PASS CITY CAMERA INPUT: 2 real reversible orbits via mouse and touch' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY WEBGL PACKAGE: 2 exact PCK/WASM downloads, 2 real WebGL contexts and nonuniform canvas captures' /tmp/city-browser-qa.log
       - name: Archive city browser evidence
         if: always()
