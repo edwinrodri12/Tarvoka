@@ -11,29 +11,30 @@ const Threat = preload("res://scripts/ui/ThreatAwarenessData.gd")
 static func evaluate(state: Dictionary, pending: Dictionary,
         viewer: int = 0, vs_ai: bool = false) -> Dictionary:
     var invalid: Dictionary = {"valid":false}
-    if str(pending.get("kind","")) != "move" or viewer not in [0,1]:
+    if not pending.get("kind") is String or pending["kind"] != "move" or not Threat.active_view(state,viewer,vs_ai):
         return invalid
-    if not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]):
+    if not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]) or not state.get("units") is Array:
         return invalid
-    if int(state.get("winner",-1)) != -1 or int(state.get("faction",-1)) != viewer:
+    if not pending.get("unit_id") is String:
         return invalid
-    if vs_ai and viewer != 0:
-        return invalid
-    var unit_id: String = str(pending.get("unit_id",""))
+    var unit_id: String = pending["unit_id"]
     var destination = pending.get("cell",null)
     if unit_id.is_empty() or not destination is Vector2i or not Rules.inside(destination,state["terrain"]):
+        return invalid
+    # Check actor identity and position before invoking the core hints.
+    var source: Vector2i = Vector2i(-1,-1)
+    for unit in state["units"]:
+        if unit is Dictionary and unit.get("id") is String and unit["id"] == unit_id and unit.get("faction") is int and unit["faction"] == viewer and unit.get("hp") is int and unit["hp"] > 0:
+            if not unit.get("pos") is Vector2i:
+                return invalid
+            source = unit["pos"]
+            break
+    if not Rules.inside(source,state["terrain"]) or source == destination:
         return invalid
     # Confirmations can become stale after a restored save or another action.
     # Never describe an illegal destination as if it were reachable.
     var legal_moves: Dictionary = Hints.for_unit(state,unit_id).get("moves",{})
     if not legal_moves.has(destination):
-        return invalid
-    var source: Vector2i = Vector2i(-1,-1)
-    for unit in state.get("units",[]):
-        if unit is Dictionary and str(unit.get("id","")) == unit_id and int(unit.get("faction",-1)) == viewer and int(unit.get("hp",0)) > 0:
-            source = unit.get("pos",Vector2i(-1,-1))
-            break
-    if not Rules.inside(source,state["terrain"]) or source == destination:
         return invalid
     # This calculation intentionally works without enabling the optional
     # full-map "Riesgo" overlay. The panel is shown only for a pending move.

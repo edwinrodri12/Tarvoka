@@ -12,19 +12,22 @@ const Visibility = preload("res://scripts/core/Visibility.gd")
 const Hints = preload("res://scripts/core/TacticalHints.gd")
 const Terrain = preload("res://scripts/core/TerrainTactics.gd")
 
+# Shared public authority for both tactical risk presentations. Do not
+# coerce a missing or malformed faction into side zero.
+static func active_view(state: Dictionary, viewer: int, vs_ai: bool) -> bool:
+    return viewer in [0,1] and state.get("winner") is int and state["winner"] == -1 and state.get("faction") is int and state["faction"] == viewer and (not vs_ai or viewer == 0)
+
 static func preview(state: Dictionary, selected_id: String, viewer: int = 0,
         vs_ai: bool = false) -> Dictionary:
     var empty := {"valid":false,"unit_id":"","cells":{},"danger":0,
         "cover":0,"destinations":0,"contacts":0,"fog":false}
     if selected_id.is_empty() or viewer not in [0,1] or not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]) or not state.get("units") is Array:
         return empty
-    if int(state.get("winner",-1)) != -1 or int(state.get("faction",-1)) != viewer:
-        return empty
-    if vs_ai and viewer != 0:
+    if not active_view(state,viewer,vs_ai):
         return empty
     var friend: Dictionary = {}
     for unit in state["units"]:
-        if unit is Dictionary and str(unit.get("id","")) == selected_id and int(unit.get("faction",-1)) == viewer and int(unit.get("hp",0)) > 0:
+        if unit is Dictionary and unit.get("id") is String and unit["id"] == selected_id and unit.get("faction") is int and unit["faction"] == viewer and unit.get("hp") is int and unit["hp"] > 0:
             friend = unit
             break
     if friend.is_empty() or not Turns.can_act(friend,viewer):
