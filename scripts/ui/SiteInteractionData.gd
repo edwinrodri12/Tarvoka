@@ -16,11 +16,7 @@ const MAX_VISIBLE_CAPTURERS := 8
 static func describe(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dictionary:
     if viewer not in [0,1] or not state.get("terrain") is Array or not Rules.inside(cell,state["terrain"]):
         return {}
-    var marker: Dictionary = {}
-    for candidate in SiteOverlays.snapshots(state,viewer):
-        if candidate is Dictionary and candidate.get("pos",null) == cell:
-            marker = candidate
-            break
+    var marker: Dictionary = SiteOverlays.snapshot_at(state,cell,viewer)
     if marker.is_empty():
         return {} # Undiscovered site, even if the underlying state contains it.
     var site_kind: String = str(marker.get("kind",""))
