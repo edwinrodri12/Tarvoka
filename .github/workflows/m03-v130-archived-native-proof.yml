@@ -1,0 +1,89 @@
+name: TARVOKA M03 V1.30 archived native proof
+on:
+  push:
+    branches: [qa/m03-v130-real-native-cross-proof-20261206]
+    paths:
+      - '.github/workflows/m03-v130-archived-native-proof.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check staged contracts and real archived receipts without a new Godot export
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/m03-v130-proof
+          cd /tmp/m03-v130-proof
+          download() {
+            gh api --method GET "repos/$REPO/actions/artifacts/$1/zip" > "$1.zip"
+            printf '%s  %s.zip\n' "$2" "$1" | sha256sum -c -
+          }
+          download 16022562123 21743dec1fff468314a12b824b45d19ab5cc498e7e83138ad4f86d7c8d7472d7
+          download 16023832935 6f244aa604db8e11d8059d8ee1b89e8546b544715dcbf08cf40b3e1e9c99e8e9
+          download 16026441004 b97d56290194721be8fabb70ea8b9e59cdc0e6c440edef5dcaf625d4bfef4d87
+          download 16026077082 ee13a6f9d6daaed52dc170c1dd5f184e349e7a7b7c775726eed368bad476985d
+          download 16025897012 c3af3f26af40f5e1caba9a58ae4d1f9e90e1a51a98e8bd6fbf86dfe0e4656c76
+          download 16026311336 1ce11a38ed878e862b8b8da63cfcb1e56f5c6efb65b5ca8c691b9dd38ba04f6a
+          cd "$GITHUB_WORKSPACE"
+          node tools/check_m03_studio.cjs --self-test
+          python3 -B -m unittest discover -s tools -p 'test_review_m03_cross_proof.py' -v
+          PYTHONPATH=tools python3 -B - <<'PY' | tee /tmp/m03-v130-proof/report.json
+          import json
+          from pathlib import Path
+          from review_m03_cross_proof import audit, read_zip, verify_native, receipt, sha, opaque_rgb_sha, ART
+          root=Path('/tmp/m03-v130-proof')
+          def archive(i):
+              return read_zip(root/f'{i}.zip')
+          prior=audit(archive(16022562123),archive(16023832935),'0eaf97928ae68a707b4eaf95f63e812c6ed41a1b')
+          assert prior['revision']=='1.28' and prior['browser']=={'cases':4,'manual_selectors':2,'rgb_receipts':4}
+          reports={}
+          for revision,i in [('1.29',16026441004),('1.30',16026077082)]:
+              native=archive(i)
+              proof,identities=verify_native(native)
+              assert proof['revision']==revision
+              assert native['clean.png']==native['repaired.png']
+              for frame in proof['png_sha256']:
+                  assert len(opaque_rgb_sha(native[frame]))==64
+              reports[revision]={'checkout':proof['checkout'],'identities':identities,'budgets':proof['budgets'],'frames':24,'states':135}
+          assert reports['1.29']['budgets']==reports['1.30']['budgets']
+          assert reports['1.29']['identities'][ART]!=reports['1.30']['identities'][ART]
+          for path,digest in reports['1.30']['identities'].items():
+              assert sha(Path(path).read_bytes())==digest
+          comparison=archive(16025897012)
+          hashes=receipt(comparison['raster-sha256.txt'])
+          expected={k.removeprefix('build/qa/m03-bastion/'):v for k,v in hashes.items()}
+          assert len(expected)==33 and set(expected)=={k for k in comparison if k.endswith('.png')}
+          for k,v in expected.items():
+              assert sha(comparison[k])==v and len(opaque_rgb_sha(comparison[k]))==64
+          assert receipt(comparison['source-sha256.txt'])[ART]==reports['1.30']['identities'][ART]
+          for i in range(3):
+              for prefix in ['', 'compact/']:
+                  assert comparison[f'{prefix}corvette_D0_{i}.png']==comparison[f'{prefix}corvette_repaired_{i}.png']
+          compact=json.loads(comparison['compact/metrics.json'])
+          for state,expected_mesh,triangles,draw in [('D0',233,5876,235),('D3',258,6242,260)]:
+              m=compact[state]
+              assert (m['visible_meshes'],m['triangles'],m['draw_calls'])==(expected_mesh,triangles,draw)
+          effects=archive(16026311336)
+          assert set(effects)=={f'{w}-{yaw}-{kind}.png' for w in (1280,844) for yaw in (-32,148) for kind in ('bullet','explosive')}
+          rgb={k:opaque_rgb_sha(v) for k,v in effects.items()}
+          assert len(set(rgb.values()))==8
+          result={'mode':'archived-native-and-historical-predeploy','historical_v128':prior,'native':reports,'comparison_pngs':33,'exact_repairs':6,'effect_pngs':rgb,'compact':compact}
+          print(json.dumps(result,sort_keys=True))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-v130-archived-proof
+          path: /tmp/m03-v130-proof/report.json
+          if-no-files-found: warn
+          retention-days: 14
