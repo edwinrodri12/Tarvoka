@@ -410,72 +410,63 @@ func refresh_from_board() -> void:
     var order: Dictionary = board.pending_order
     var kind: String = str(order.get("kind",""))
     var is_camp_order: bool=kind in ["deploy_camp","attack_camp"]
-    var attack_choices:Dictionary=board.attack_target_choices()
-    attack_target_button.visible=not attack_choices.is_empty()
-    attack_target_button.disabled=attack_choices.is_empty()
+    # A nonempty unrecognized order must also be cancellable. Default to
+    # an unavailable projection until its current public quote is valid.
+    attack_target_button.hide()
+    attack_target_button.disabled=true
     camp_confirm_button.visible=is_camp_order
     camp_confirm_button.disabled=true
     camp_confirm_button.tooltip_text="Orden no disponible. Cancela la selección."
-    order_panel.visible = kind in ["move","attack","deploy_camp","attack_camp"]
+    order_panel.visible = not order.is_empty()
     order_detail.tooltip_text=""
     if order_panel.visible:
+        order_title.text = "ORDEN NO DISPONIBLE"
+        order_detail.text = "Orden ya no disponible"
         var cell_value: Variant = order.get("cell")
         var unit_id: String = str(order.get("unit_id",""))
         # Pending data can outlive its actor, a handoff or a modal lock.
         # Keep cancellation available, but never project another actor's
         # forecast or coerce an untyped cell into a Vector2i.
-        var own_context: bool = winner == -1 and side == viewer and not control_locked and not bool(board.get("compare_mode")) and has_unit and unit_id == str(selected.get("id","")) and cell_value is Vector2i and state.get("terrain") is Array
+        var own_context: bool = kind in ["move","attack","deploy_camp","attack_camp"] and winner == -1 and side == viewer and not control_locked and not bool(board.get("compare_mode")) and has_unit and unit_id == str(selected.get("id","")) and cell_value is Vector2i and state.get("terrain") is Array
         if own_context:
             own_context = Rules.inside(cell_value,state["terrain"])
-        if not own_context:
-            order_title.text = "ORDEN NO DISPONIBLE"
-            order_detail.text = "Orden ya no disponible"
-            attack_target_button.hide()
-            attack_target_button.disabled = true
-        else:
+        if own_context:
             var cell: Vector2i = cell_value
-            order_title.text = (
-                "TOCA OTRA VEZ PARA ATACAR" if kind == "attack"
-                else "TOCA OTRA VEZ PARA MOVER")
-            order_detail.text = "Casilla (%d,%d)" % [cell.x+1,cell.y+1]
-            # Pull forecast only for a legal, currently visible target, via
-            # the same engine that validates the eventual action.
+            # Publish an affirmative instruction only after the same
+            # current public quote used by the board's order authority.
             if is_camp_order:
-                # Match the exact staged target, not a new camp occupying
-                # the same tile. Keep cancel available if the order expires.
-                order_title.text="CONFIRMAR CONSTRUCCIÓN" if kind=="deploy_camp" else "CONFIRMAR ATQ. CAMP."
-                var camp: Dictionary={}
-                camp=TacticalHints.camp_intent(state,unit_id,cell)
+                var camp: Dictionary=TacticalHints.camp_intent(state,unit_id,cell)
                 if not camp.is_empty() and camp.get("kind")==kind and camp.get("target_id")==order.get("target_id"):
+                    order_title.text="CONFIRMAR CONSTRUCCIÓN" if kind=="deploy_camp" else "CONFIRMAR ATQ. CAMP."
                     var detail: Dictionary=camp["details"]
                     order_detail.text="%s · %d cr." % [camp["target_id"],int(detail["cost"])] if kind=="deploy_camp" else Report.camp_attack_readout(camp)
                     order_detail.tooltip_text=order_detail.text if kind=="deploy_camp" else "%s · -%d PV previstos" % [order_detail.text,int(detail["damage"])]
                     camp_confirm_button.disabled=false
                     camp_confirm_button.tooltip_text="Confirmar orden de campamento"
-                else:
-                    order_detail.text="Orden ya no disponible"
-            else:
-                if kind=="attack":
-                    var uid:String=str(order.get("target_id",""))
-                    var forecast:Dictionary=TacticalHints.attack_options(state,unit_id,cell).get(uid,{})
-                    if not forecast.is_empty():
-                        if not attack_choices.is_empty():
-                            order_title.text="ELIGE Y CONFIRMA"
-                            var target_label:String=uid
-                            for enemy in state["units"]:
-                                if enemy.get("id")==uid:
-                                    target_label=Roles.label(str(enemy.get("role","")))
-                                    break
-                            order_detail.text="%s · -%d PV" % [target_label,int(forecast["damage"])]
-                            order_detail.tooltip_text="%s (%s) · Respuesta hasta %d PV · Toca la casilla otra vez para atacar." % [order_detail.text,uid,int(forecast["counter_damage"])]
-                        else:
-                            order_detail.text="Daño %d PV · Respuesta hasta %d PV" % [int(forecast["damage"]),int(forecast["counter_damage"])]
+            elif kind=="attack":
+                var uid:String=str(order.get("target_id",""))
+                var attack_choices:Dictionary=board.attack_target_choices()
+                var forecast:Dictionary=attack_choices.get(uid,{}) if not attack_choices.is_empty() else TacticalHints.attack_options(state,unit_id,cell).get(uid,{})
+                if not forecast.is_empty():
+                    order_title.text="TOCA OTRA VEZ PARA ATACAR"
+                    if not attack_choices.is_empty():
+                        attack_target_button.show()
+                        attack_target_button.disabled=false
+                        order_title.text="ELIGE Y CONFIRMA"
+                        var target_label:String=uid
+                        for enemy in state["units"]:
+                            if enemy.get("id")==uid:
+                                target_label=Roles.label(str(enemy.get("role","")))
+                                break
+                        order_detail.text="%s · -%d PV" % [target_label,int(forecast["damage"])]
+                        order_detail.tooltip_text="%s (%s) · Respuesta hasta %d PV · Toca la casilla otra vez para atacar." % [order_detail.text,uid,int(forecast["counter_damage"])]
                     else:
-                        order_detail.text="Objetivo ya no disponible"
-                elif kind=="move":
-                    var hints:Dictionary=TacticalHints.for_unit(state,unit_id)
-                    if hints.get("moves",{}).has(cell):
-                        order_detail.text += " · Coste %d" % int(hints["moves"][cell])
+                        order_detail.text="Daño %d PV · Respuesta hasta %d PV" % [int(forecast["damage"]),int(forecast["counter_damage"])]
+            elif kind=="move":
+                var hints:Dictionary=TacticalHints.for_unit(state,unit_id)
+                if hints.get("moves",{}).has(cell):
+                    order_title.text="TOCA OTRA VEZ PARA MOVER"
+                    order_detail.text="Casilla (%d,%d) · Coste %d" % [cell.x+1,cell.y+1,int(hints["moves"][cell])]
     end_turn_button.disabled = (
         winner != -1 or control_locked or not order.is_empty() or
         (bool(board.ai_enabled) and side != 0))
