@@ -1,7 +1,7 @@
 name: TARVOKA A08 mobile landscape native touch QA
 on:
   push:
-    branches: ['qa/a08-cockpit-touch-replay-20261207']
+    branches: ['qa/a08-cockpit-touch-public-20261207']
     paths:
       - 'tools/check_a08_webgl_mobile_touch.cjs'
       - '.github/workflows/a08-webgl-mobile-touch.yml'
@@ -41,7 +41,7 @@ permissions:
 jobs:
   mobile_touch:
     runs-on: ubuntu-22.04
-    timeout-minutes: 16
+    timeout-minutes: 28
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -55,16 +55,26 @@ jobs:
           node --check tools/check_a08_webgl_mobile_touch.cjs
           node tools/check_a08_webgl_mobile_touch.cjs --self-test
       - name: Test real mobile touch controls on the exact archived native WebGL build
-        if: github.event_name == 'push' && github.ref_name == 'qa/a08-cockpit-touch-replay-20261207'
+        if: github.event_name == 'push' && github.ref_name == 'qa/a08-cockpit-touch-public-20261207'
         env:
           A08_EXTENDED_TOUCH: 'true'
-          A08_POINTER_PUBLIC: 'false'
+          A08_POINTER_PUBLIC: 'true'
           A08_POINTER_REVIEW: cockpit
-          PAGES_RUN: '47723486156'
-          A08_POINTER_SOURCE: 'f4670929c9404f6b54daf4034c481eff73682530'
+          PAGES_RUN: '47728016188'
+          A08_POINTER_SOURCE: '815b59ec266c8903a23dfcfd621c6b9f1bb888d3'
         run: |
           set -euo pipefail
           [[ "$PAGES_RUN" =~ ^[0-9]+$ && "$A08_POINTER_SOURCE" =~ ^[0-9a-f]{40}$ ]]
+          # Exact already-running deployment, bounded wait; never substitute a different source.
+          for attempt in $(seq 1 48); do
+            status=$(gh run view "$PAGES_RUN" --json status,conclusion,headSha)
+            test "$(jq -r .headSha <<< "$status")" = "$A08_POINTER_SOURCE"
+            if [[ "$(jq -r .status <<< "$status")" == completed ]]; then
+              test "$(jq -r .conclusion <<< "$status")" = success
+              break
+            fi
+            sleep 15
+          done
           meta=$(gh run view "$PAGES_RUN" --json headSha,conclusion,workflowName)
           test "$(jq -r .headSha <<< "$meta")" = "$A08_POINTER_SOURCE"
           test "$(jq -r .conclusion <<< "$meta")" = success
@@ -87,10 +97,11 @@ jobs:
           mkdir -p /tmp/a08-pointer-archive /tmp/a08-pointer-web build/qa/a08-webgl-touch
           meta=$(gh api "repos/$GH_REPO/actions/runs/$PAGES_RUN/artifacts?per_page=100" --jq '[.artifacts[] | select(.name=="github-pages" and .expired==false)]')
           test "$(jq length <<< "$meta")" = 1
-          test "$(jq -r '.[0].id' <<< "$meta")" = 16019940592
-          test "$(jq -r '.[0].digest' <<< "$meta")" = sha256:a1128cc8ac9ba0c498231c86aafe8d86792104250df8cf57434156094e652c76
-          gh api "repos/$GH_REPO/actions/artifacts/16019940592/zip" >/tmp/a08-pages.zip
-          echo 'a1128cc8ac9ba0c498231c86aafe8d86792104250df8cf57434156094e652c76  /tmp/a08-pages.zip' | sha256sum -c -
+          id=$(jq -r '.[0].id' <<< "$meta")
+          digest=$(jq -r '.[0].digest' <<< "$meta")
+          [[ "$id" =~ ^[0-9]+$ && "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          gh api "repos/$GH_REPO/actions/artifacts/$id/zip" >/tmp/a08-pages.zip
+          echo "${digest#sha256:}  /tmp/a08-pages.zip" | sha256sum -c -
           unzip -tq /tmp/a08-pages.zip
           unzip -q /tmp/a08-pages.zip -d /tmp/a08-pointer-archive
           python3 - <<'PY'
@@ -116,6 +127,8 @@ jobs:
           assert m['a08_source_sha256']==os.environ['A08_POINTER_MODEL']
           finish=os.environ['A08_POINTER_FINISH']
           assert (m.get('a08_finish_source_sha256')==finish if finish else 'a08_finish_source_sha256' not in m), 'Wrong inspection finish identity'
+          assert m.get('a08_optional_review')=='structural-v1'
+          assert m.get('a08_cockpit_review')=='conformal-v1'
           assert hashlib.sha256((dest/'index.pck').read_bytes()).hexdigest()==m['bundle_sha256']
           print('PASS A08 exact archived PCK source identity')
           PY
@@ -146,18 +159,18 @@ jobs:
 
   audit_replay:
     needs: mobile_touch
-    if: github.event_name == 'push' && github.ref_name == 'qa/a08-cockpit-touch-replay-20261207'
+    if: github.event_name == 'push' && github.ref_name == 'qa/a08-cockpit-touch-public-20261207'
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       TOUCH_RUN: ${{ github.run_id }}
-      PAGES_RUN: '47723486156'
-      SOURCE: 'f4670929c9404f6b54daf4034c481eff73682530'
+      PAGES_RUN: '47728016188'
+      SOURCE: '815b59ec266c8903a23dfcfd621c6b9f1bb888d3'
       EXTENDED: 'true'
-      PUBLIC: 'false'
-      REQUIRE_LOADED: 'false'
+      PUBLIC: 'true'
+      REQUIRE_LOADED: 'true'
       REVIEW: cockpit
     steps:
       - uses: actions/checkout@v4
