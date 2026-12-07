@@ -59,10 +59,12 @@ func bind_site(data: Dictionary) -> void:
         hide()
         return
     var next_pos: Vector2i = data.get("pos",Vector2i(-1,-1))
+    var active: bool = str(data.get("action_phase","unavailable"))=="active" and next_pos!=Vector2i(-1,-1)
     title_label.text = str(data.get("detail",""))
     var next_ids: Array[String] = []
     var next_labels: Array[String] = []
-    for unit in data.get("capturers",[]):
+    var rows: Variant = data.get("capturers",[])
+    for unit in (rows if active and rows is Array else []):
         if not unit is Dictionary:
             continue
         var uid: String = str(unit.get("id",""))
@@ -86,11 +88,11 @@ func bind_site(data: Dictionary) -> void:
         for index in range(_ids.size()):
             popup.add_item(_labels[index],index)
     _site_pos = next_pos
-    var total: int = int(data.get("capturer_count",0))
+    var total: int = maxi(0,int(data.get("capturer_count",0))) if active else 0
     capturer_menu.text = "Ubicar tropa (%d)" % total
     capturer_menu.disabled = _ids.is_empty()
-    capturer_menu.visible = total > 0
-    production_button.visible = bool(data.get("production",false))
+    capturer_menu.visible = total > 0 and not _ids.is_empty()
+    production_button.visible = active and bool(data.get("production",false))
     production_button.disabled = not production_button.visible
     var status: String = str(data.get("status",""))
     production_button.text = "Ver producción" if status != "ready" else "Producir unidades"
