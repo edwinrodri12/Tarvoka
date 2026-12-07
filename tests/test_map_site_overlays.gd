@@ -141,6 +141,7 @@ func _run() -> void:
     _check_typed_site_authority()
     _check_shared_site_widget_authority()
     _check_painter_authority()
+    _check_painter_valid_parity()
     print("PASS map site overlays: owner visibility, city income, end-turn capture, true factory status, classic and iso render")
     quit(0)
 
@@ -723,3 +724,62 @@ func _check_painter_authority() -> void:
     assert(stale_labels==30 and invalid_kinds==24)
     print("PASS painter authority: 28 invalid phases, 22 invalid owners, 20 contradictory statuses, 6 valid controls")
     print("PASS painter canonical captions: 30 stale labels replaced, 24 invalid site categories denied")
+
+# Explicit commercial HUD contract: every valid production category uses
+# the established glyph, palette and caption, even after hardening.
+func _check_painter_valid_parity() -> void:
+    var valid_producers: int=0
+    var public_cities: int=0
+    var unknown_captures: int=0
+    var invalid_income: int=0
+    var tiers: int=0
+    var pairs: Array=[
+        ["ready","+","#6FE0A2","Producción disponible"],
+        ["used","-","#82909B","Ya produjo este turno"],
+        ["wait",".","#A2B4BE","Esperando turno"],
+        ["funds","$","#E9A555","Fondos insuficientes"],
+        ["blocked","x","#ED807A","Producción bloqueada"],
+        ["capture","!","#FFD45E","Captura al terminar turno"]
+    ]
+    for side in [0,1]:
+        for kind in Economy.MODERN_PRODUCERS:
+            for pair in pairs:
+                var marker: Dictionary={"action_phase":"active","kind":kind,"owner":side,"owner_known":true,"status":pair[0],"capture_pending":pair[0]=="capture"}
+                var frozen: Dictionary=marker.duplicate(true)
+                assert(SitePaint.marker_owner(marker)==side)
+                assert(SitePaint.status_symbol(marker)==pair[1])
+                assert(SitePaint.status_tint(marker)==Color(pair[2]))
+                assert(SitePaint.selected_caption(marker)==pair[3])
+                assert(marker==frozen)
+                valid_producers+=1
+        for kind in ["city"]+Economy.MODERN_PRODUCERS:
+            var marker: Dictionary={"action_phase":"active","kind":kind,"owner":-1,"owner_known":true,"status":"capture","capture_pending":true}
+            assert(SitePaint.status_symbol(marker)=="!")
+            for invalid in [null,false,1,"true"]:
+                var bad: Dictionary=marker.duplicate(true)
+                bad["owner_known"]=invalid
+                assert(SitePaint.marker_owner(bad)==-2)
+                assert(SitePaint.status_symbol(bad).is_empty())
+                assert(SitePaint.status_tint(bad)==Color("#B8C3CF"))
+                assert(not SitePaint.selected_caption(bad).contains("Captura"))
+                unknown_captures+=1
+        for income in [Economy.CITY_INCOME,Economy.MODERN_CITY_INCOME]:
+            for owner in [-2,-1,0,1]:
+                var city: Dictionary={"action_phase":"active","kind":"city","owner":owner,"owner_known":owner!=-2,"status":"city","capture_pending":false,"income":income}
+                assert(SitePaint.marker_owner(city)==owner)
+                assert(SitePaint.status_symbol(city)=="$")
+                assert(SitePaint.status_tint(city)==Color("#B8C3CF"))
+                assert(SitePaint.selected_caption(city)=="+%d / turno"%income)
+                public_cities+=1
+        for invalid in [null,false,0,-1,100.0,250.0,"100",100001]:
+            var city: Dictionary={"action_phase":"active","kind":"city","owner":side,"owner_known":true,"status":"city","capture_pending":false,"income":invalid}
+            assert(SitePaint.status_symbol(city)=="$")
+            assert(SitePaint.selected_caption(city)=="Ciudad")
+            invalid_income+=1
+        for pair in [[null,1],[false,1],["3",1],[3.0,1],[-1,1],[0,1],[1,1],[2,2],[3,3],[4,3]]:
+            assert(SitePaint.visual_tier({"visual_level":pair[0]})==pair[1])
+            tiers+=1
+        assert(SitePaint.visual_tier({})==1)
+        tiers+=1
+    assert(valid_producers==72 and public_cities==16 and unknown_captures==56 and invalid_income==16 and tiers==22)
+    print("PASS painter valid parity: 72 producer states, 16 public city labels, 56 unconfirmed captures denied, 16 invalid incomes, 22 visual tiers")
