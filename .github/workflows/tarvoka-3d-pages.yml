@@ -454,6 +454,13 @@ jobs:
           copy_infantry_dependency BattleTerrain3D.gd InfantryGroundContact.gd
           copy_infantry_dependency BattleTerrain3D.gd InfantryGuardLod8Review.gd
           copy_infantry_dependency BattleTerrain3D.gd InfantryGuardGripReview.gd
+          # The pinned Studio release predates terminal fog review. Copy the
+          # same source as the overlaid terrain renderer, not a stub.
+          if grep -Fq 'res://scripts/ui/BattleReviewVisibility.gd' scripts/ui/BattleTerrain3D.gd; then
+            test -s hq-android-v15/scripts/ui/BattleReviewVisibility.gd
+            cp hq-android-v15/scripts/ui/BattleReviewVisibility.gd scripts/ui/BattleReviewVisibility.gd
+            cmp hq-android-v15/scripts/ui/BattleReviewVisibility.gd scripts/ui/BattleReviewVisibility.gd
+          fi
           copy_infantry_dependency BattleTerrain3D.gd InfantryGuardShoulderReview.gd
           copy_infantry_dependency BattleTerrain3D.gd InfantryGuardEquipmentReview.gd
           copy_infantry_dependency InfantryGuardEquipmentReview.gd InfantryGuardShoulderReview.gd

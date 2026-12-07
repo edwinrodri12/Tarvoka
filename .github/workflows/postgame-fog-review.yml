@@ -7,6 +7,9 @@ on:
       - 'scripts/ui/IsoRenderer.gd'
       - 'scripts/ui/BattleMinimap.gd'
       - 'scripts/ui/SiteOverlayData.gd'
+      - 'scripts/ui/BattleTerrain3D.gd'
+      - 'tests/test_postgame_fog_render.gd'
+      - 'tests/test_postgame_fog_3d.gd'
       - 'tests/test_postgame_fog_review.gd'
       - '.github/workflows/postgame-fog-review.yml'
   workflow_dispatch:
@@ -15,7 +18,7 @@ permissions:
 jobs:
   review:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,6 +36,25 @@ jobs:
           timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_postgame_fog_review.gd 2>&1 | tee /tmp/postgame/test.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/postgame/test.log; then exit 1; fi
           grep -F 'PASS postgame fog review' /tmp/postgame/test.log
+      - name: Import assets for native presentation
+        run: |
+          set -euo pipefail
+          command -v xvfb-run
+          timeout 130s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/postgame/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error|Import failed' /tmp/postgame/import.log; then exit 1; fi
+      - name: Verify real classic, isometric and native 3D review
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/postgame/frames
+          export TARVOKA_POSTGAME_RENDER_DIR=/tmp/postgame/frames
+          for suite in test_postgame_fog_render test_postgame_fog_3d; do
+            log="/tmp/postgame/$suite.log"
+            timeout --signal=TERM --kill-after=5s 150s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/$suite.gd" 2>&1 | tee "$log"
+            grep -F 'OpenGL API' "$log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed|CanvasItem.*leaked|ObjectDB instances leaked' "$log"; then exit 1; fi
+          done
+          grep -Fxq 'PASS postgame OpenGL render: both real board views reveal terminal scene and restore active privacy' /tmp/postgame/test_postgame_fog_render.log
+          grep -Fxq 'PASS postgame native 3D review: 20 scenes, elimination and both relay winners, both viewers, immutable saves and active fog restoration' /tmp/postgame/test_postgame_fog_3d.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:

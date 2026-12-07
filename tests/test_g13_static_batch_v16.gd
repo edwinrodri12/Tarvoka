@@ -5,6 +5,19 @@ extends SceneTree
 const Models=preload("res://scripts/ui/UnitModels3D.gd")
 const G13=preload("res://scripts/ui/G13MobileAirDefenseV1.gd")
 const Batches=preload("res://scripts/ui/G13StaticBatchV16.gd")
+const G13AA = preload("res://scripts/ui/G13MobileAirDefenseV1.gd")
+const G13DetailV2 = preload("res://scripts/ui/G13DetailV2.gd")
+const G13UndercarriageV6 = preload("res://scripts/ui/G13UndercarriageV6.gd")
+const G13SurfaceV8 = preload("res://scripts/ui/G13SurfaceFinishV8.gd")
+const G13SilhouetteV10 = preload("res://scripts/ui/G13SilhouetteV10.gd")
+const G13CabRearV11 = preload("res://scripts/ui/G13CabRearFinishV11.gd")
+const G13BodyFinishV11 = preload("res://scripts/ui/G13BodyFinishV11.gd")
+const G13MechanicalV12 = preload("res://scripts/ui/G13MechanicalFinishV12.gd")
+const G13SurfaceV13 = preload("res://scripts/ui/G13SurfaceFinishV13.gd")
+const G13SensorsV14 = preload("res://scripts/ui/G13SensorSculptV14.gd")
+const G13TurretV15 = preload("res://scripts/ui/G13TurretFinishV15.gd")
+const G13BatchesV16 = preload("res://scripts/ui/G13StaticBatchV16.gd")
+const V69=preload("res://scripts/ui/G13MuzzleMountFinishV69.gd")
 var failures:int=0
 
 func check(ok:bool,reason:String)->void:
@@ -57,11 +70,92 @@ func _visible_triangles(node:Node,parent_visible:bool=true)->int:
 func _initialize()->void:
     call_deferred("_run")
 
+# Native factory prefix reproduced in #1374, not a mocked mesh.
+func _historical_v16(faction:int)->Node3D:
+    var model:=Node3D.new()
+    model.name="Modelo3D_aa_mobile"
+    var paint:Color=Models.faction_paint_color(faction)
+    if not G13AA.build(model,paint,true):
+        push_error("G13 V16 fixture base failed")
+        model.free()
+        return null
+    if not G13DetailV2.apply(model,paint):
+        push_error("G13 V16 fixture stage failed: G13DetailV2")
+        model.free()
+        return null
+    if not G13UndercarriageV6.install(model):
+        push_error("G13 V16 fixture stage failed: G13UndercarriageV6")
+        model.free()
+        return null
+    if not G13SurfaceV8.apply(model,paint):
+        push_error("G13 V16 fixture stage failed: G13SurfaceV8")
+        model.free()
+        return null
+    if not G13SilhouetteV10.apply(model):
+        push_error("G13 V16 fixture stage failed: G13SilhouetteV10")
+        model.free()
+        return null
+    if not G13CabRearV11.install(model):
+        push_error("G13 V16 fixture stage failed: G13CabRearV11")
+        model.free()
+        return null
+    if not G13BodyFinishV11.apply(model):
+        push_error("G13 V16 fixture stage failed: G13BodyFinishV11")
+        model.free()
+        return null
+    if not G13MechanicalV12.install(model):
+        push_error("G13 V16 fixture stage failed: G13MechanicalV12")
+        model.free()
+        return null
+    if not G13SurfaceV13.apply(model):
+        push_error("G13 V16 fixture stage failed: G13SurfaceV13")
+        model.free()
+        return null
+    if not G13SensorsV14.apply(model):
+        push_error("G13 V16 fixture stage failed: G13SensorsV14")
+        model.free()
+        return null
+    if not G13TurretV15.apply(model):
+        push_error("G13 V16 fixture stage failed: G13TurretV15")
+        model.free()
+        return null
+    if not G13BatchesV16.apply(model):
+        push_error("G13 V16 fixture stage failed: G13BatchesV16")
+        model.free()
+        return null
+    return model
+
+func _check_current_factory(faction:int)->void:
+    var current:=Models.build("aa_mobile",faction,true,13)
+    check(current!=null,"current factory hero exists")
+    if current==null:
+        return
+    check(bool(current.get_meta(Batches.FLAG,false)) and bool(current.get_meta(V69.FLAG,false)),
+        "current factory retains V16 lineage and latest V69 finish")
+    var sources:Array=current.get_meta(Batches.META_SOURCES,[])
+    var groups:Array=current.get_meta(Batches.META_GROUPS,[])
+    check(sources.size()==44 and groups.size()==17 and
+        int(current.get_meta(Batches.META_SAVED,0))==27,
+        "original V16 receipt retained on current hero")
+    for name in groups:
+        var group:=current.find_child(str(name),true,false) as MultiMeshInstance3D
+        check(group!=null and group.multimesh!=null,
+            "current hero retains original GPU batch resource "+str(name))
+    var draws:int=Models.inspect_meshes(current)
+    for kind in ["move","scan","attack_air","attack_ground"]:
+        check(Models.pose_model("aa_mobile",current,kind,0.43,Vector2i(1,0)),
+            "current factory animation "+kind)
+        check(Models.inspect_meshes(current)==draws,"current animation does not allocate geometry")
+    Models.restore_model_pose("aa_mobile",current)
+    check(Models.inspect_meshes(current)==draws,"current restore preserves mesh count")
+    current.free()
+
 func _run()->void:
     var expected_reduction:int=27
     var first_faction:Color=Color.WHITE
     for faction in range(8):
-        var model:=Models.build("aa_mobile",faction,true,13)
+        _check_current_factory(faction)
+        var model:=_historical_v16(faction)
         check(model!=null,"hero construction faction "+str(faction))
         if model==null:
             continue
@@ -158,5 +252,6 @@ func _run()->void:
     if failures>0:
         quit(1)
         return
+    print("PASS G13 V16 lineage: eight native historical batches and eight current V69 factories")
     print("PASS G13 V16: 8 factions x 44 originals batched into 17 GPU groups, -27 visible draw objects, unchanged visible triangles, same faction materials, moving pivots, air/ground fire and mobile LOD8")
     quit(0)

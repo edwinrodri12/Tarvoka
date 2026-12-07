@@ -6,6 +6,7 @@ class_name TarvokaBattleTerrain3D
 # authoritative. This renderer can never alter battle state.
 const Rules = preload("res://scripts/core/Rules.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
+const ReviewVisibility = preload("res://scripts/ui/BattleReviewVisibility.gd")
 const Adapter = preload("res://scripts/ui/TerrainVisualMapBridge3D.gd")
 const SurfaceFinish = preload("res://scripts/ui/TerrainSurfaceFinish3D.gd")
 const SurfaceSampler = preload("res://scripts/ui/TerrainSurfaceSampler3D.gd")
@@ -2152,7 +2153,8 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     var scene := Node3D.new()
     scene.name = "MapaTactico3DReal"
     var dims: Vector2i = Rules.map_size(terrain)
-    var use_fog: bool = Visibility.enabled(state)
+    # Match the existing classic/isometric terminal review, without changing fog in the save.
+    var use_fog: bool = ReviewVisibility.fog_active(state)
     var explored: Dictionary = Visibility.explored_cells(state,viewer) if use_fog else {}
     var visible: Dictionary = Visibility.visible_cells(state,viewer) if use_fog else {}
     var cells: Dictionary = {}

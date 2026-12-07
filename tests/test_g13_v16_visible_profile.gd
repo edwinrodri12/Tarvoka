@@ -4,6 +4,8 @@ extends SceneTree
 # NOT an Android phone GPU FPS benchmark: never claim these timings are
 # mobile frame rates. Compare the SAME 8 factions under LOD8 and LOD13.
 const Models=preload("res://scripts/ui/UnitModels3D.gd")
+const Fixture=preload("res://tests/helpers/G13HistoricalMobileFixture.gd")
+const V69=preload("res://scripts/ui/G13MuzzleMountFinishV69.gd")
 const Finish=preload("res://scripts/ui/G13TurretFinishV15.gd")
 const Batches=preload("res://scripts/ui/G13StaticBatchV16.gd")
 var failures:int=0
@@ -76,7 +78,10 @@ func _run()->void:
         "environment":"headless Linux CI compatibility renderer; not Android hardware",
         "role":"aa_mobile",
         "factions":8,
-        "profiles":{}
+        "historical_revision":"V16",
+        "profiles":{},
+        "current_revision":"V69",
+        "current_profiles":{}
     }
     for level in [8,13]:
         var nodes:int=0
@@ -90,7 +95,7 @@ func _run()->void:
         var legacy_triangles:int=0
         for faction in range(8):
             var before:int=Time.get_ticks_usec()
-            var model:=Models.build("aa_mobile",faction,true,level)
+            var model:=Fixture.hero_v16(faction) if level==13 else Fixture.mobile_v1(faction)
             var built:int=Time.get_ticks_usec()
             check(model!=null,"build LOD%d faction %d" % [level,faction])
             if model==null:
@@ -154,6 +159,51 @@ func _run()->void:
         "GPU instancing did not change visible triangle counts")
     check(int(light["average_saved_visible_render_objects"])==0,
         "LOD8 keeps original Android draw-object count")
+    # Independent current V69 metrics: never toggle historical V15
+    # comparison resources over newer sculpted or hidden geometry.
+    for level in [8,13]:
+        var current_nodes:=0
+        var current_draws:=0
+        var current_triangles:=0
+        var build_time:=0
+        var pose_time:=0
+        var checked:=0
+        for faction in range(8):
+            var started:int=Time.get_ticks_usec()
+            var current:=Models.build("aa_mobile",faction,true,level)
+            build_time+=Time.get_ticks_usec()-started
+            check(current!=null,"current actual factory exists")
+            if current==null:
+                continue
+            check(bool(current.get_meta(V69.FLAG,false)),"current V69 geometry is installed")
+            var stable:int=_count_nodes(current)
+            var draws:int=_draw_calls(current)
+            var faces:int=_triangles(current)
+            check(draws>0 and faces>0,"current real visible geometry")
+            current_nodes+=stable
+            current_draws+=draws
+            current_triangles+=faces
+            started=Time.get_ticks_usec()
+            for pose_name in ["move","scan","attack_air","attack_ground"]:
+                for t in [0.15,0.42,0.75]:
+                    check(Models.pose_model("aa_mobile",current,pose_name,t),"current V69 pose")
+            Models.restore_model_pose("aa_mobile",current)
+            pose_time+=Time.get_ticks_usec()-started
+            check(_count_nodes(current)==stable and _draw_calls(current)==draws and _triangles(current)==faces,
+                "current pose restore preserves geometry and draw counts")
+            checked+=1
+            current.free()
+        check(checked==8,"all current factory factions profiled")
+        stats["current_profiles"]["LOD%d"%level]={
+            "factions":checked,"average_nodes":int(current_nodes/8),
+            "average_visible_render_objects":int(current_draws/8),
+            "average_triangles":int(current_triangles/8),
+            "average_build_microseconds":int(build_time/8),
+            "average_12_poses_microseconds":int(pose_time/8)}
+    check(int(stats["current_profiles"]["LOD13"]["average_triangles"])>int(stats["current_profiles"]["LOD8"]["average_triangles"]),
+        "current detailed model preserves mobile geometry budget")
+    check(int(stats["current_profiles"]["LOD13"]["average_visible_render_objects"])>int(stats["current_profiles"]["LOD8"]["average_visible_render_objects"]),
+        "current mobile model has fewer visible objects")
     var target:String=OS.get_environment("G13_V16_PROFILE_FILE")
     if target.is_empty():
         target="/tmp/g13-v16-profile.json"
@@ -166,5 +216,6 @@ func _run()->void:
     if failures>0:
         quit(1)
         return
+    print("PASS G13 V16 historical/current profile: eight factions per LOD, exact 27 historical savings, current V69 measured independently")
     print("PASS G13 V16 PROFILE: eight-faction native geometry and CPU-only build/animation report; NO Android FPS claim")
     quit(0)

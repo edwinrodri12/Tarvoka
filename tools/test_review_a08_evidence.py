@@ -4,7 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from PIL import Image
+from PIL import Image, ImageChops, ImageDraw
 from review_a08_evidence import browser, read_json, rgb, identity, unique, native_plan, model_identity, bastion, comparison_evidence
 
 class AuditTests(unittest.TestCase):
@@ -117,6 +117,62 @@ class AuditTests(unittest.TestCase):
                 browser(root,"a"*40,"b"*64,True)
             with self.assertRaisesRegex(ValueError,"Wrong source"):
                 browser(root,"d"*40,"b"*64)
+
+    def test_optional_review_exact_independent_receipt(self):
+        from review_a08_evidence import ALIASES, ACTIONS
+        src,model,finish="a"*40,"b"*64,"e"*64
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            m=dict(source_commit=src,bundle_sha256="c"*64,a08="V1.10.3 EN REVISION",
+                   a08_source_sha256=model,a08_finish_source_sha256=finish,a08_optional_review="structural-v1")
+            standard=dict(manifest=m,served=dict(m),base="http://127.0.0.1:8129/",reports=[])
+            review=dict(manifest=dict(m),served=dict(m),base=standard["base"],reports=[])
+            for alias,(width,height) in ALIASES.items():
+                url=standard["base"]+"?unidad="+alias+"&rev="+src
+                old=dict(role="bomber",revision="1.10.3",same_selector=True,lod=13,stage=0,factions=8,
+                         damage_states=5,visible_meshes=83,triangles=3656,transparent=0,
+                         width_ratio=.8,height_ratio=.7,actions=sorted(ACTIONS))
+                new=dict(old,review="structural",review_active=True,review_extra_triangles=476,
+                         visible_meshes=100,triangles=4132)
+                row=dict(alias=alias,width=width,height=height,url=url,info=old,errors=[])
+                standard["reports"].append(row)
+                image=Image.new("RGB",(width,height),(20,30,40))
+                draw=ImageDraw.Draw(image)
+                for i in range(20):
+                    draw.rectangle((i*width//20,0,(i+1)*width//20-1,height//2),fill=(i*12,110,200-i*9))
+                image.save(root/f"a08-{alias}.png")
+                edited=image.copy()
+                ImageDraw.Draw(edited).rectangle((20,height-40,39,height-21),fill=(230,240,250))
+                edited.save(root/f"a08-review-{alias}.png")
+                review["reports"].append(dict(row,url=url+"&arte=revision-estructural",info=new,changed=400))
+            (root/"studio-version.json").write_text(json.dumps(m))
+            def write():
+                (root/"report.json").write_text(json.dumps(standard))
+                (root/"optional-review.json").write_text(json.dumps(review))
+            def verify():
+                return browser(root,src,model,expected_finish=finish,expected_optional="structural-v1")
+            write()
+            with self.assertRaisesRegex(ValueError,"independently expected"):
+                browser(root,src,model,expected_finish=finish)
+            self.assertEqual(verify()["optional"]["pixel_differences"],{"a08":400,"bombardero":400})
+            row=review["reports"][0]
+            for key,bad,reason in (("changed",399,"difference mismatch"),("url",row["url"]+"&extra=1","inspected URL"),
+                                   ("errors",["bad"],"browser errors")):
+                saved=row[key];row[key]=bad;write()
+                with self.subTest(key=key),self.assertRaisesRegex(ValueError,reason): verify()
+                row[key]=saved
+            for key,bad in (("triangles",4133),("review_active",False),("review_extra_triangles",0)):
+                saved=row["info"][key];row["info"][key]=bad;write()
+                with self.subTest(key=key),self.assertRaisesRegex(ValueError,"topology or framing"): verify()
+                row["info"][key]=saved
+            review["served"]["a08_optional_review"]="other";write()
+            with self.assertRaisesRegex(ValueError,"receipt mismatch"): verify()
+            review["served"]=dict(m)
+            standard["reports"][0]["info"]["review"]="structural";write()
+            with self.assertRaisesRegex(ValueError,"unexpectedly experimental"): verify()
+            del standard["reports"][0]["info"]["review"];write()
+            (root/"optional-review.json").unlink()
+            with self.assertRaisesRegex(ValueError,"exactly one optional-review"): verify()
 
     def test_exact_revision_inventories(self):
         for rev, frames, pairs in [("1.6",25,33),("1.9.1",25,33),("1.10",33,37),("1.10.1",37,39),("1.10.2",41,41),("1.10.3",47,44)]:
