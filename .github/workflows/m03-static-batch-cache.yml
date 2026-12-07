@@ -1,7 +1,12 @@
 name: TARVOKA M03 static batch cache benchmark
 on:
+  pull_request:
+    paths:
+      - 'scripts/ui/M03CorvetteV1.gd'
+      - 'tests/test_m03_static_batch_cache.gd'
+      - '.github/workflows/m03-static-batch-cache.yml'
   push:
-    branches: [perf/m03-static-batch-cache-20261206]
+    branches: [main, perf/m03-static-batch-cache-20261206, integration/m03-v130-cache-staged-20261207]
     paths:
       - 'scripts/ui/M03CorvetteV1.gd'
       - 'tests/test_m03_static_batch_cache.gd'
