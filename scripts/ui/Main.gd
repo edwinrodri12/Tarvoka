@@ -1695,6 +1695,10 @@ func _tactical_shortcut_minimum(columns: int) -> Vector2:
     return result
 
 func _find_tactical_shortcut_slot(dims: Vector2, minimum: Vector2, obstacles: Array[Rect2]) -> Rect2:
+    # Resized/visibility signals can arrive before the initial Control sort.
+    # Never pass a negative or empty rectangle to Godot geometry methods.
+    if not dims.is_finite() or not minimum.is_finite() or minimum.x <= 0.0 or minimum.y <= 0.0 or dims.x < minimum.x+18.0 or dims.y < minimum.y+18.0:
+        return Rect2()
     var bounds := Rect2(Vector2(9,9),dims-Vector2(18,18))
     var xs: Array[float] = [bounds.position.x,bounds.end.x-minimum.x]
     var ys: Array[float] = [bounds.position.y,65.0]
@@ -1730,7 +1734,8 @@ func _layout_compact_tactical_shortcuts() -> void:
     var obstacles: Array[Rect2] = []
     for chrome in [hud.top_bar,hud.radar_panel,hud.camera_buttons,hud.unit_panel,hud.idle_label,hud.end_turn_button,hud.supply_button,hud.order_panel,compact_compare_button]:
         if is_instance_valid(chrome) and chrome.visible:
-            obstacles.append(Rect2(chrome.position,chrome.size).grow(5.0))
+            if chrome.position.is_finite() and chrome.size.is_finite() and chrome.size.x >= 0.0 and chrome.size.y >= 0.0:
+                obstacles.append(Rect2(chrome.position,chrome.size).grow(5.0))
     for columns in [4,2]:
         var minimum: Vector2 = _tactical_shortcut_minimum(columns)
         var slot: Rect2 = _find_tactical_shortcut_slot(hud.size,minimum,obstacles)
