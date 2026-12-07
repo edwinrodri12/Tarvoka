@@ -294,5 +294,19 @@ func _check_command_navigation(scene:Control,menu:Control)->void:
     assert(not menu.visible and board.selected_id=="A" and board.state==altered)
     board.state=original
     board.cancel_selection()
+    # Unknown stale data must be cancellable even without an actor or site
+    # in all legacy/expanded controls as well as the shared HUD.
+    var clean:Dictionary=board.state.duplicate(true)
+    board.pending_order={"kind":"unknown","cell":"malformed"}
+    scene._process(0.0)
+    assert(not scene.cancel_button.disabled and not scene.compact_cancel.disabled and not scene.expanded_cancel.disabled)
+    assert(scene.end_button.disabled and scene.compact_end_turn.disabled and scene.expanded_end_turn.disabled)
+    assert(scene.immersive_battle_hud.order_panel.visible and not scene.immersive_battle_hud.order_cancel.disabled)
+    scene.cancel_button.pressed.emit()
+    assert(board.pending_order.is_empty() and board.state==clean)
+    scene._process(0.0)
+    assert(scene.cancel_button.disabled and scene.compact_cancel.disabled and scene.expanded_cancel.disabled)
+    assert(not scene.end_button.disabled and not scene.compact_end_turn.disabled and not scene.expanded_end_turn.disabled)
     board.selected_factory_pos=original_factory
     print("PASS command map navigation: exact pending ticket, disabled map button, three invalid targets, terminal denial and valid recovery")
+    print("PASS legacy stale order cancellation: three cancel controls recover without an actor or site")
