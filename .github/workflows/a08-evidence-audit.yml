@@ -103,6 +103,33 @@ jobs:
             git show "$expected:scripts/ui/A08InspectionFinishV110.gd" >"$dir/finish.gd"
             /usr/bin/python3 tools/review_a08_evidence.py --native "$dir/native" --model "$dir/model.gd" --finish "$dir/finish.gd" --out "build/qa/a08-independent/$run.json"
           done
+      - name: Audit exact three-mode native and WebGL archives
+        if: github.event_name == 'push' && github.ref_name == 'qa/a08-cockpit-archive-review-20261207'
+        run: |
+          set -euo pipefail
+          source=f4670929c9404f6b54daf4034c481eff73682530
+          mkdir -p /tmp/a08-certified/native /tmp/a08-certified/browser build/qa/a08-independent
+          get_exact() {
+            local run="$1" id="$2" name="$3" digest="$4" dest="$5" workflow="$6"
+            meta=$(gh run view "$run" --json headSha,conclusion,workflowName)
+            test "$(jq -r .headSha <<< "$meta")" = "$source"
+            test "$(jq -r .conclusion <<< "$meta")" = success
+            test "$(jq -r .workflowName <<< "$meta")" = "$workflow"
+            meta=$(gh api "repos/$GH_REPO/actions/runs/$run/artifacts?per_page=100" --jq "[.artifacts[] | select(.name == \"$name\" and .expired == false)]")
+            test "$(jq length <<< "$meta")" = 1
+            test "$(jq -r '.[0].id' <<< "$meta")" = "$id"
+            test "$(jq -r '.[0].digest' <<< "$meta")" = "sha256:$digest"
+            gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > "$dest.zip"
+            echo "$digest  $dest.zip" | sha256sum -c -
+            unzip -tq "$dest.zip"
+            unzip -q "$dest.zip" -d "$dest"
+          }
+          get_exact 47723486092 16019161402 tarvoka-a08-v1-native 6235fa9d1474ee2e8440bd7794cd9a4250b87be486e041ea7eba0c87b3eef0da /tmp/a08-certified/native "TARVOKA A08 tactical bomber native QA"
+          get_exact 47723486156 16019229480 tarvoka-a08-webgl-replay cf41dbde5b6456a1369be595f986d21cee0b5749f154bbffa3e335b1e1bfe095 /tmp/a08-certified/browser "Publish TARVOKA native 3D art studio"
+          git show "$source:scripts/ui/A08BomberV1.gd" >/tmp/a08-certified/model.gd
+          git show "$source:scripts/ui/A08InspectionFinishV110.gd" >/tmp/a08-certified/finish.gd
+          /usr/bin/python3 tools/review_a08_evidence.py --native /tmp/a08-certified/native --browser /tmp/a08-certified/browser --source "$source" --model /tmp/a08-certified/model.gd --finish /tmp/a08-certified/finish.gd --out build/qa/a08-independent/receipt.json
+          jq -e '.optional.pixel_differences == {"a08":14294,"bombardero":3922} and .cockpit.pixel_differences == {"a08":893,"bombardero":261}' build/qa/a08-independent/receipt.json
       - uses: actions/upload-artifact@v4
         if: github.event_name != 'pull_request'
         with:
