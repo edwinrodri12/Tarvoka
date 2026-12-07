@@ -33,6 +33,9 @@ const fs=require('node:fs');
   if(process.env.EXPECTED_A08_EXHAUST_REVIEW!==undefined&&(exhaustReview||'')!==process.env.EXPECTED_A08_EXHAUST_REVIEW)throw Error('Missing or unexpected required A08 exhaust capability');
   if(exhaustReview!==undefined&&(exhaustReview!=='conformal-v1'||cockpit!=='conformal-v1'||!exhaust))throw Error('Unknown or unsupported A08 exhaust review');
   if(served.a08_exhaust_review!==exhaustReview)throw Error('Wrong served exhaust review');
+  const macroCap=manifest.a08_engine_macro;
+  if(macroCap!==undefined&&(macroCap!=='rear-pair-v1'||exhaustReview!=='conformal-v1'))throw Error('Unknown A08 macro capability');
+  if(served.a08_engine_macro!==macroCap)throw Error('Wrong served A08 macro capability');
   const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   const reports=[],optionalReports=[],cockpitReports=[],exhaustReports=[];
   try{
@@ -52,7 +55,20 @@ const fs=require('node:fs');
       for(const a of ['a08_move','a08_attack','a08_impact','a08_lod6','a08_lod8','a08_lod13','damage_4','stop'])if(!info.actions.includes(a))throw Error('Missing '+a);
       const menu=page.locator('#tarvoka-a02-compact-nav');
       await menu.locator('summary').click();
-      if(!(await menu.locator('a[href="?unidad=a08"]').isVisible()))throw Error('Missing shared A08 link');
+      // Catalog navigation and the optional standard-finish link may share an href.
+      // Check the original shared catalog specifically, not all descendant anchors.
+      const catalogA08=menu.locator('nav[aria-label="Navegacion TARVOKA Estudio 3D"] a[href="?unidad=a08"]');
+      if(await catalogA08.count()!==1||!(await catalogA08.isVisible()))throw Error('Missing or duplicate shared A08 catalog link');
+      const reviewMenu=menu.locator('#tarvoka-a08-review-menu');
+      if(await reviewMenu.count()){
+        if(!(await reviewMenu.isVisible()))throw Error('Hidden A08 finish navigation');
+        const standardLink=reviewMenu.locator('a[data-a08-mode=""]');
+        if(await standardLink.count()!==1||!(await standardLink.isVisible()))throw Error('Missing or duplicate standard finish link');
+        const target=new URL(await standardLink.getAttribute('href'),page.url());
+        if(target.searchParams.get('unidad')!==alias||target.searchParams.has('arte'))throw Error('Standard finish link lost alias or retains an experimental mode');
+        if(await standardLink.getAttribute('aria-current')!=='page')throw Error('Wrong initial A08 finish selection');
+      }
+      if(await reviewMenu.locator('a[data-a08-view="motores"]').count()!==(macroCap?1:0))throw Error('A08 macro link differs from manifest capability');
       await menu.locator('summary').click();
       await page.waitForTimeout(1000);
       const canvas=page.locator('canvas').first();
@@ -116,6 +132,35 @@ const fs=require('node:fs');
             if(fourthPng.width!==width||fourthPng.height!==height)throw Error('Wrong exhaust screenshot dimensions');
             for(let i=0;i<fourthPng.data.length;i+=4)if(fourthPng.data[i+3]!==255)throw Error('Nonopaque exhaust framebuffer');
             exhaustReports.push({alias,width,height,url:page.url(),info:fourth,errors:[...errors]});
+            if(macroCap){
+              await menu.locator('summary').click();
+              const macroLink=reviewMenu.locator('a[data-a08-view="motores"]');
+              const macroTarget=new URL(await macroLink.getAttribute('href'),page.url());
+              if(macroTarget.searchParams.get('unidad')!==alias||macroTarget.searchParams.get('arte')!=='revision-motores'||macroTarget.searchParams.get('vista')!=='motores')throw Error('Wrong macro menu destination');
+              await Promise.all([page.waitForURL(u=>u.searchParams.get('vista')==='motores'),macroLink.click()]);
+              await page.waitForFunction(()=>window.__tarvokaA08Entry?.focus==='engines',null,{timeout:180000});
+              const macro=await page.evaluate(()=>window.__tarvokaA08Entry);
+              for(const field of ['role','revision','review','review_active','review_extra_triangles','same_selector','lod','stage','factions','damage_states','visible_meshes','triangles','transparent'])
+                if(macro[field]!==fourth[field])throw Error('Macro altered exhaust geometry/state: '+field);
+              if(!Number.isFinite(macro.center_x_ratio)||!Number.isFinite(macro.center_y_ratio)||Math.abs(macro.center_x_ratio)>=.01||Math.abs(macro.center_y_ratio)>=.01||!(macro.width_ratio>0&&macro.width_ratio<=.84)||!(macro.height_ratio>0&&macro.height_ratio<=.80))throw Error('Macro framing incorrect');
+              await page.waitForTimeout(700);
+              const macroPng=PNG.sync.read(await page.screenshot({path:out+'/a08-macro-'+alias+'.png'}));
+              if(macroPng.width!==width||macroPng.height!==height)throw Error('Wrong macro screenshot dimensions');
+              let macroChanged=0;
+              for(let i=0;i<macroPng.data.length;i+=4){
+                if(macroPng.data[i+3]!==255)throw Error('Nonopaque macro framebuffer');
+                if(Math.max(...[0,1,2].map(k=>Math.abs(macroPng.data[i+k]-fourthPng.data[i+k])))>18)macroChanged++;
+              }
+              if(macroChanged<500)throw Error('Macro view not visibly different');
+              await menu.locator('summary').click();
+              const active=reviewMenu.locator('[aria-current="page"]');
+              if(await active.count()!==1||await active.getAttribute('data-a08-view')!=='motores')throw Error('Wrong active macro menu link');
+              await Promise.all([page.waitForURL(u=>!u.searchParams.has('vista')&&u.searchParams.get('arte')==='revision-motores'),reviewMenu.locator('a[data-a08-mode="revision-motores"]').click()]);
+              await page.waitForFunction(()=>window.__tarvokaA08Entry?.review==='exhaust'&&window.__tarvokaA08Entry.review_active===true,null,{timeout:180000});
+              const general=await page.evaluate(()=>window.__tarvokaA08Entry);
+              if(general.focus!==undefined||general.triangles!==fourth.triangles||Math.abs(general.width_ratio-fourth.width_ratio)>.001||Math.abs(general.height_ratio-fourth.height_ratio)>.001)throw Error('Macro menu failed general-view restoration');
+              fs.writeFileSync(out+'/macro-'+alias+'.json',JSON.stringify({alias,macro,general,macroChanged},null,2));
+            }
             url.searchParams.set('arte','revision-cabina');
             await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000});
             await page.waitForFunction(()=>window.__tarvokaA08Entry?.review==='cockpit'&&window.__tarvokaA08Entry.review_active===true,null,{timeout:180000});
