@@ -1,0 +1,30 @@
+name: TARVOKA M03 material raster verifier contract
+on:
+  pull_request:
+    paths:
+      - 'tools/review_m03_material_delta.py'
+      - 'tools/test_review_m03_material_delta.py'
+      - 'tools/review_m03_cross_proof.py'
+      - 'tools/review_m01_evidence.py'
+      - '.github/workflows/m03-material-raster-contract.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/review_m03_material_delta.py'
+      - 'tools/test_review_m03_material_delta.py'
+      - 'tools/review_m03_cross_proof.py'
+      - 'tools/review_m01_evidence.py'
+      - '.github/workflows/m03-material-raster-contract.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify independent pixel statistics contracts
+        run: python3 -B -m unittest discover -s tools -p 'test_review_m03_material_delta.py' -v

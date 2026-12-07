@@ -176,7 +176,77 @@ func _run() -> void:
     assert(not main.board.compare_mode)
     assert(main.board.comparison_cells().is_empty())
     assert(not main.sidebar_compare_panel.visible)
+    _check_comparison_context(main,original,first)
 
     main.queue_free()
     print("PASS destination comparison: 3 legal positions, supply-safe visible fire, fog/hotseat, real two-stage choice, classic+iso, no mutations")
     quit(0)
+
+# Comparison is a view-local quote. Reject stale identity and authority
+# before a panel callback can stage a destination on another battle.
+func _check_comparison_context(main:Control,fixture:Dictionary,cell:Vector2i)->void:
+    var board:Control=main.board
+    board.ai_enabled=false
+    board.require_order_confirmation=true
+    var denied:=0
+    for mode in ["campaign","ai","terminal","equal_state","pending"]:
+        board.state=fixture.duplicate(true)
+        board.cancel_selection()
+        board.selected_id="A"
+        board.campaign_locked=false
+        board._ai_running=false
+        main._process(0.0)
+        assert(board.can_compare_destinations())
+        assert(board.toggle_destination_comparison())
+        assert(board.toggle_compared_cell(cell))
+        main._process(0.0)
+        assert(main.sidebar_compare_panel.visible and board.comparison_cells()==[cell])
+        var key:int=main._battle_summary_key()
+        if mode=="campaign":
+            board.campaign_locked=true
+        elif mode=="ai":
+            board._ai_running=true
+        elif mode=="terminal":
+            board.state["winner"]=0
+        elif mode=="equal_state":
+            var old:Dictionary=board.state
+            board.state=old.duplicate(true)
+            assert(board.state==old and not is_same(board.state,old))
+            assert(board.comparison_state_replaced() and main._battle_summary_key()!=key)
+        else:
+            board.pending_order={"kind":"move","unit_id":"A","cell":cell,"target_id":""}
+        var exact:Dictionary=board.state
+        var snapshot:Dictionary=exact.duplicate(true)
+        var pending_ref:Dictionary=board.pending_order
+        var pending_snapshot:Dictionary=pending_ref.duplicate(true)
+        # Force an old prepare callback before the next UI frame.
+        main.sidebar_compare_panel.choose_buttons[0].pressed.emit()
+        assert(not board.compare_mode and board.comparison_cells().is_empty())
+        assert(is_same(board.state,exact) and board.state==snapshot)
+        assert(is_same(board.pending_order,pending_ref) and board.pending_order==pending_snapshot)
+        assert(board._compare_state_ref.is_empty())
+        main._process(0.0)
+        assert(not main.sidebar_compare_panel.visible and not main.compact_compare_panel.visible)
+        if mode!="equal_state":
+            assert(main.sidebar_compare_button.disabled and main.compact_compare_button.disabled and main.expanded_compare_button.disabled)
+            assert(not board.toggle_destination_comparison())
+        else:
+            assert(not main.sidebar_compare_button.disabled)
+        denied+=1
+    board.state=fixture.duplicate(true)
+    board.campaign_locked=false
+    board._ai_running=false
+    board.cancel_selection()
+    board.selected_id="A"
+    # Comparison remains two-stage even with ordinary tap confirmation off.
+    board.require_order_confirmation=false
+    main._process(0.0)
+    assert(board.toggle_destination_comparison() and board.toggle_compared_cell(cell))
+    var before:Dictionary=board.state.duplicate(true)
+    assert(board.stage_compared_destination(cell))
+    assert(board.state==before and not board.compare_mode and board._compare_state_ref.is_empty())
+    assert(board.pending_order.get("cell")==cell)
+    var expected:Dictionary=Session.move(before,"A",cell)
+    assert(expected["valid"] and board.confirm_pending_order())
+    assert(board.state==expected["state"] and denied==5)
+    print("PASS comparison context identity: five stale selections denied, three controls locked and exact two-stage recovery")

@@ -134,6 +134,7 @@ func _run() -> void:
     assert(main.board.state == state_before)
     menu.command_confirm_exit.hide()
     assert(main.board.state == state_before)
+    await _check_exit_dialog_identity(main,menu)
 
     # Radar V12 reads the authorized, fog-safe view model and keeps the same
     # tactical actions. Compact phone navigation never commits board orders.
@@ -208,3 +209,57 @@ func _run() -> void:
     main.queue_free()
     print("PASS landscape dashboards: battle commands, live settings toggles, horizontal truth-only results and unchanged battle")
     quit(0)
+
+# Exercise actual native buttons and stale callbacks without leaving a
+# match until a fresh confirmation is issued for its current state.
+func _check_exit_dialog_identity(main:Control,menu:Control)->void:
+    var board:Control=main.board
+    var original:Dictionary=board.state
+    var snapshot:Dictionary=original.duplicate(true)
+    var signals:Array=[]
+    var listener:Callable=func(): signals.append(true)
+    menu.home_requested.connect(listener)
+    for mode in ["hidden","cancel","replacement","mutation","reopen","menu_hidden","tab","tab_roundtrip","refresh"]:
+        board.state=original.duplicate(true)
+        menu.open_for(board,"Batalla")
+        menu.command_buttons["exit"].pressed.emit()
+        assert(menu.command_confirm_exit.visible and not menu._exit_quote.is_empty())
+        if mode=="hidden":
+            menu.command_confirm_exit.hide()
+        elif mode=="cancel":
+            menu.command_confirm_exit.get_cancel_button().pressed.emit()
+            await process_frame
+        elif mode=="replacement":
+            board.state=board.state.duplicate(true)
+        elif mode=="mutation":
+            board.state["units"][0]["hp"]-=1
+        elif mode=="reopen":
+            menu.open_for(board,"Batalla")
+        elif mode=="menu_hidden":
+            menu.hide()
+        elif mode=="tab" or mode=="tab_roundtrip":
+            menu.tabs.current_tab=1
+            assert(menu._exit_quote.is_empty() and not menu.command_confirm_exit.visible)
+            if mode=="tab_roundtrip":
+                menu.tabs.current_tab=0
+        else:
+            menu.refresh()
+            assert(menu._exit_quote.is_empty() and not menu.command_confirm_exit.visible)
+        var exact:Dictionary=board.state
+        var before:Dictionary=exact.duplicate(true)
+        menu.command_confirm_exit.confirmed.emit()
+        assert(signals.is_empty() and not main.home_menu.visible)
+        assert(menu._exit_quote.is_empty() and not menu.command_confirm_exit.visible)
+        assert(is_same(board.state,exact) and board.state==before)
+    board.state=original
+    menu.open_for(board,"Batalla")
+    menu.command_buttons["exit"].pressed.emit()
+    menu.command_confirm_exit.get_ok_button().pressed.emit()
+    assert(signals==[true] and main.home_menu.visible and not menu.visible)
+    assert(not menu.command_confirm_exit.visible and menu._exit_quote.is_empty())
+    menu.command_confirm_exit.confirmed.emit()
+    assert(signals==[true] and is_same(board.state,original) and board.state==snapshot)
+    menu.home_requested.disconnect(listener)
+    main.home_menu.hide()
+    menu.open_for(board,"Batalla")
+    print("PASS command exit identity: nine stale confirmations denied, native OK and replay isolation")

@@ -102,7 +102,8 @@ static func _unit_data(unit: Dictionary, observed: Dictionary, friendly: bool) -
         "domain":domain
     }
     if friendly:
-        result["status"] = "Turno completado" if bool(unit.get("acted",false)) else ("Movimiento agotado" if bool(unit.get("moved",false)) else "Lista")
+        var phase: String = Inspect.own_action_phase(observed,unit)
+        result["status"] = phase if phase != "active" else ("Turno completado" if bool(unit.get("acted",false)) else ("Movimiento agotado" if bool(unit.get("moved",false)) else "Lista"))
         if unit.has("ammo"):
             result["ammo"] = int(unit.get("ammo",0))
             result["ammo_max"] = Logistics.ammo_capacity(role)

@@ -77,6 +77,7 @@ var _threat_preview_snapshot: Dictionary = {}
 var compare_mode := false
 var compare_candidates: Array[Vector2i] = []
 var _compare_signature := -1
+var _compare_state_ref:Dictionary={}
 var message := "Selecciona una unidad."
 var last_enemy_turn_report := ""
 var last_economy_report := ""
@@ -175,8 +176,7 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
     selected_id = ""
     inspected_enemy_id = ""
     pending_order.clear()
-    compare_mode = false
-    compare_candidates.clear()
+    _clear_destination_comparison()
     message = "Apertura equilibrada: %d ordenes disponibles para quien comienza." % Opening.remaining(state)
     last_enemy_turn_report = ""
     last_economy_report = ""
@@ -368,35 +368,49 @@ func threat_preview() -> Dictionary:
         _threat_preview_snapshot = ThreatData.preview(state,selected_id,viewer,ai_enabled)
     return _threat_preview_snapshot
 
+func _clear_destination_comparison()->void:
+    compare_mode=false
+    compare_candidates.clear()
+    _compare_state_ref={}
+    _compare_signature=-1
+
 func _compare_key() -> int:
     return hash([state,selected_id,ai_enabled])
+
+func _comparison_context_available()->bool:
+    var side:int=int(state.get("faction",-1))
+    return not campaign_locked and not _ai_running and not selected_id.is_empty() and pending_order.is_empty() and int(state.get("winner",-1))==-1 and side in [0,1] and (not ai_enabled or side==0)
+
+func can_compare_destinations()->bool:
+    return _comparison_context_available() and not TacticalHints.for_unit(state,selected_id).get("moves",{}).is_empty()
+
+func comparison_state_replaced()->bool:
+    return compare_mode and not is_same(state,_compare_state_ref)
 
 func comparison_cells() -> Array[Vector2i]:
     if not compare_mode:
         return []
-    if _compare_key() != _compare_signature or not pending_order.is_empty() or campaign_locked:
-        compare_mode = false
-        compare_candidates.clear()
+    if comparison_state_replaced() or not _comparison_context_available() or _compare_key()!=_compare_signature:
+        _clear_destination_comparison()
         return []
     return compare_candidates.duplicate()
 
 func toggle_destination_comparison() -> bool:
     if compare_mode:
-        compare_mode = false
-        compare_candidates.clear()
+        _clear_destination_comparison()
         message = "Comparación de destinos cerrada."
         queue_redraw()
         return false
-    var viewer: int = 0 if ai_enabled else int(state.get("faction",-1))
-    if campaign_locked or selected_id.is_empty() or not pending_order.is_empty() or int(state.get("winner",-1)) != -1 or (ai_enabled and int(state.get("faction",-1)) != 0) or viewer not in [0,1]:
+    if not _comparison_context_available():
         message = "Selecciona primero una unidad disponible y cancela cualquier orden pendiente."
         return false
-    if TacticalHints.for_unit(state,selected_id).get("moves",{}).is_empty():
+    if not can_compare_destinations():
         message = "Esta unidad no tiene movimientos disponibles para comparar."
         return false
     compare_mode = true
     compare_candidates.clear()
     _compare_signature = _compare_key()
+    _compare_state_ref=state
     message = "COMPARAR: toca hasta tres casillas azules. Tócalas otra vez para quitarlas."
     queue_redraw()
     return true
@@ -429,8 +443,7 @@ func stage_compared_destination(cell: Vector2i) -> bool:
     # Mandatory two-stage safety even on a board without Main. The ordinary
     # confirm handler still revalidates the order before any movement occurs.
     pending_order = {"unit_id":selected_id,"cell":cell,"kind":"move","target_id":""}
-    compare_mode = false
-    compare_candidates.clear()
+    _clear_destination_comparison()
     message = "Destino (%d,%d) preparado. Debes pulsar Confirmar movimiento." % [cell.x+1,cell.y+1]
     queue_redraw()
     return true
@@ -930,8 +943,7 @@ func _draw_combat_effects(tile: float, board_origin: Vector2) -> void:
         BattleVFX.draw_damage_readout(self,effect,center,origin_center,tile,battery_saver)
 
 func cancel_selection() -> void:
-    compare_mode = false
-    compare_candidates.clear()
+    _clear_destination_comparison()
     if selected_id.is_empty() and inspected_enemy_id.is_empty() and pending_order.is_empty() and selected_factory_pos == Vector2i(-1,-1) and inspected_cell == Vector2i(-1,-1):
         return
     selected_id = ""
@@ -1059,8 +1071,7 @@ func _commit_order(order: Dictionary) -> bool:
     var kind := str(order.get("kind", ""))
     var enemy_id := str(order.get("target_id", ""))
     pending_order.clear()
-    compare_mode = false
-    compare_candidates.clear()
+    _clear_destination_comparison()
     if unit_id.is_empty() or unit_id != selected_id or not (cell is Vector2i):
         message = "Orden cancelada."
         return false
@@ -1747,8 +1758,7 @@ func load_game(path: String = SaveStore.DEFAULT_PATH) -> bool:
     selected_id = ""
     inspected_enemy_id = ""
     pending_order.clear()
-    compare_mode = false
-    compare_candidates.clear()
+    _clear_destination_comparison()
     last_enemy_turn_report = ""
     last_economy_report = ""
     var loaded_winner := int(state.get("winner", -1))
@@ -1799,8 +1809,7 @@ func resume_autosave() -> bool:
     selected_id = ""
     inspected_enemy_id = ""
     pending_order.clear()
-    compare_mode = false
-    compare_candidates.clear()
+    _clear_destination_comparison()
     last_enemy_turn_report = ""
     last_economy_report = ""
     message = "Se recupero una copia anterior de la partida." if bool(report["recovered"]) else "Partida recuperada automaticamente."

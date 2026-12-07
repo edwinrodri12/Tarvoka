@@ -20,6 +20,8 @@ var features_label: Label
 var level_label: Label
 var close_button: Button
 var detail_scroll: ScrollContainer
+var _stat_names: Array[String] = []
+var _stat_values: Array[Label] = []
 
 func _txt(parent: Node, value: String, size: int, tint: Color) -> Label:
     var label:=Label.new()
@@ -58,7 +60,7 @@ func _ready() -> void:
     close_button.name="CerrarFichaDeUnidad"
     close_button.text="✕"
     close_button.custom_minimum_size=Vector2(44,44)
-    close_button.pressed.connect(func():close_requested.emit())
+    close_button.pressed.connect(_request_close)
     top.add_child(close_button)
 
     # Keep the close control fixed and put every long or variable-height
@@ -102,7 +104,7 @@ func _ready() -> void:
     note_label=_txt(details,"",12,Chrome.TEXT)
     hide()
 
-func _stat_item(pair: Dictionary) -> void:
+func _stat_item(pair: Dictionary) -> Label:
     var box:=PanelContainer.new()
     box.size_flags_horizontal=Control.SIZE_EXPAND_FILL
     box.add_theme_stylebox_override("panel",
@@ -112,10 +114,39 @@ func _stat_item(pair: Dictionary) -> void:
     data.add_theme_constant_override("separation",2)
     box.add_child(data)
     _txt(data,str(pair.get("name","")),10,Chrome.MUTED)
-    _txt(data,str(pair.get("value","—")),15,Chrome.TEXT)
+    return _txt(data,str(pair.get("value","—")),15,Chrome.TEXT)
+
+# Reuse the actual native labels on every refresh with the same stat
+# schema. Values can change independently of the unit identity.
+func _bind_stats(raw: Variant) -> void:
+    var pairs: Array = []
+    var names: Array[String] = []
+    if raw is Array:
+        for pair in raw:
+            if pair is Dictionary:
+                pairs.append(pair)
+                names.append(str(pair.get("name","")))
+    if names != _stat_names or _stat_values.size() != names.size():
+        _stat_values.clear()
+        for child in stats_grid.get_children():
+            stats_grid.remove_child(child)
+            child.queue_free()
+        _stat_names = names
+        for pair in pairs:
+            _stat_values.append(_stat_item(pair))
+        return
+    for index in range(pairs.size()):
+        var value: String = str(pairs[index].get("value","—"))
+        if _stat_values[index].text != value:
+            _stat_values[index].text = value
+
+func _request_close() -> void:
+    if inspected_id.is_empty() or not is_visible_in_tree() or not close_button.is_visible_in_tree() or close_button.disabled:
+        return
+    close_requested.emit()
 
 func bind_dossier(data: Dictionary) -> void:
-    if str(data.get("kind",""))!="friendly":
+    if str(data.get("kind",""))!="friendly" or str(data.get("unit_id","")).is_empty():
         inspected_id=""
         hide()
         return
@@ -128,20 +159,17 @@ func bind_dossier(data: Dictionary) -> void:
     subtitle_label.text="%s  ·  %s  ·  %s  ·  ID %s" % [
         str(data.get("code","")),str(data.get("domain_label","")),
         str(data.get("faction_name","")),inspected_id]
-    icon.call("configure",str(data.get("role","line")),
-        data.get("faction_color",Chrome.BLUE))
+    var role: String = str(data.get("role","line"))
+    var tint: Color = data.get("faction_color",Chrome.BLUE)
+    if icon.get("role") != role or icon.get("faction_tint") != tint:
+        icon.call("configure",role,tint)
     var hp: int=maxi(0,int(data.get("hp",0)))
     var cap: int=maxi(1,int(data.get("max_hp",hp)))
     health.max_value=cap
     health.value=mini(hp,cap)
     health_caption.text="PUNTOS DE VIDA: %d / %d" % [hp,cap]
     status_label.text="ESTADO: "+str(data.get("status",""))
-    for child in stats_grid.get_children():
-        child.queue_free()
-        stats_grid.remove_child(child)
-    for pair in data.get("stat_pairs",[]):
-        if pair is Dictionary:
-            _stat_item(pair)
+    _bind_stats(data.get("stat_pairs",[]))
     var level: String=str(data.get("level_label",""))
     level_label.text="VETERANCIA: %s" % level if not level.is_empty() else (
         "VETERANCIA: aún no registrada en esta versión")

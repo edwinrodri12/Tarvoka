@@ -193,7 +193,7 @@ func bind_site(data: Dictionary, can_open_catalog: bool) -> void:
     category_label.text = "TIPO  ·  "+("TALLER / ARTILLERÍA" if kind=="artillery_depot" else kind.replace("_"," ").to_upper())
     function_label.text = str(FUNCTIONS.get(kind,"Instalación estratégica del mapa."))
     income_label.visible = kind=="city"
-    income_label.text = "INGRESOS: +%d créditos/turno" % int(data.get("income",0))
+    income_label.text = ("INGRESOS: +%d créditos/turno" if active else "INGRESO BASE: +%d créditos/turno · solo consulta") % int(data.get("income",0))
     status_label.text = "ESTADO: "+str(STATUS.get(str(data.get("status","unknown")),"No disponible"))
     if bool(data.get("capture_pending",false)):
         status_label.text = "ESTADO: Captura pendiente al finalizar turno"

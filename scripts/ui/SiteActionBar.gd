@@ -1,6 +1,8 @@
 extends VBoxContainer
 class_name TarvokaSiteActionBar
 
+const Economy = preload("res://scripts/core/UrbanEconomy.gd")
+
 signal capturer_requested(unit_id: String, site_pos: Vector2i)
 signal production_requested(site_pos: Vector2i)
 
@@ -10,6 +12,8 @@ var production_button: Button
 var _ids: Array[String] = []
 var _labels: Array[String] = []
 var _site_pos := Vector2i(-1,-1)
+var _active_projection := false
+var _production_allowed := false
 
 func _ready() -> void:
     mouse_filter = Control.MOUSE_FILTER_PASS
@@ -48,7 +52,10 @@ func _close_hidden_popup() -> void:
 # dispatching a move. "Llega ahora" is from the same legal movement hints
 # used by the actual board; "distancia" is a tile count, not a route promise.
 func bind_site(data: Dictionary) -> void:
-    if not bool(data.get("valid",false)):
+    var position: Variant = data.get("pos")
+    _active_projection = false
+    _production_allowed = false
+    if not bool(data.get("valid",false)) or not position is Vector2i or position.x < 0 or position.y < 0:
         _ids.clear()
         _labels.clear()
         _site_pos = Vector2i(-1,-1)
@@ -56,16 +63,22 @@ func bind_site(data: Dictionary) -> void:
         capturer_menu.get_popup().clear()
         capturer_menu.disabled = true
         production_button.disabled = true
+        capturer_menu.hide()
+        production_button.hide()
         hide()
         return
-    var next_pos: Vector2i = data.get("pos",Vector2i(-1,-1))
+    var next_pos: Vector2i = position
+    _active_projection = data.get("action_phase") is String and data["action_phase"] == "active"
     title_label.text = str(data.get("detail",""))
     var next_ids: Array[String] = []
     var next_labels: Array[String] = []
-    for unit in data.get("capturers",[]):
+    var rows: Variant = data.get("capturers",[])
+    for unit in (rows if _active_projection and rows is Array else []):
         if not unit is Dictionary:
             continue
         var uid: String = str(unit.get("id",""))
+        if uid.is_empty() or uid in next_ids:
+            continue
         var label_text: String = "%s · %s" % [uid,str(unit.get("label",""))]
         if bool(unit.get("at_site",false)):
             label_text += " · Ya en la base"
@@ -86,11 +99,17 @@ func bind_site(data: Dictionary) -> void:
         for index in range(_ids.size()):
             popup.add_item(_labels[index],index)
     _site_pos = next_pos
-    var total: int = int(data.get("capturer_count",0))
+    var raw_total: Variant = data.get("capturer_count",0)
+    var total: int = maxi(_ids.size(),raw_total) if _active_projection and raw_total is int and not _ids.is_empty() else _ids.size()
     capturer_menu.text = "Ubicar tropa (%d)" % total
     capturer_menu.disabled = _ids.is_empty()
-    capturer_menu.visible = total > 0
-    production_button.visible = bool(data.get("production",false))
+    capturer_menu.visible = _active_projection and not _ids.is_empty()
+    var production: Variant = data.get("production")
+    var friendly: Variant = data.get("friendly")
+    var known: Variant = data.get("owner_known")
+    var kind: String = str(data.get("kind",""))
+    _production_allowed = _active_projection and production is bool and production and friendly is bool and friendly and known is bool and known and kind in Economy.MODERN_PRODUCERS
+    production_button.visible = _production_allowed
     production_button.disabled = not production_button.visible
     var status: String = str(data.get("status",""))
     production_button.text = "Ver producción" if status != "ready" else "Producir unidades"
@@ -99,11 +118,11 @@ func bind_site(data: Dictionary) -> void:
     show()
 
 func _on_capturer_chosen(index: int) -> void:
-    if not is_visible_in_tree() or not capturer_menu.is_visible_in_tree() or capturer_menu.disabled or index < 0 or index >= _ids.size() or _site_pos == Vector2i(-1,-1):
+    if not _active_projection or not is_visible_in_tree() or not capturer_menu.is_visible_in_tree() or capturer_menu.disabled or index < 0 or index >= _ids.size() or _site_pos == Vector2i(-1,-1):
         return
     capturer_requested.emit(_ids[index],_site_pos)
 
 func _on_production_requested() -> void:
-    if _site_pos == Vector2i(-1,-1) or not is_visible_in_tree() or not production_button.is_visible_in_tree() or production_button.disabled:
+    if not _active_projection or not _production_allowed or _site_pos == Vector2i(-1,-1) or not is_visible_in_tree() or not production_button.is_visible_in_tree() or production_button.disabled:
         return
     production_requested.emit(_site_pos)
