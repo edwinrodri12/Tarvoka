@@ -1633,12 +1633,17 @@ func _layout_compact_comparison() -> void:
     if not is_instance_valid(immersive_battle_hud) or not is_instance_valid(compact_compare_panel):
         return
     var dims: Vector2 = immersive_battle_hud.size
-    var panel_width: float = minf(390.0,maxf(150.0,dims.x-175.0))
-    var left: float = maxf(8.0,dims.x-panel_width-9.0)
     compact_compare_button.position = Vector2(maxf(8.0,dims.x-118.0),65.0)
     compact_compare_button.size = Vector2(109.0,44.0)
-    compact_compare_panel.position = Vector2(left,114.0)
-    compact_compare_panel.size = Vector2(panel_width,maxf(86.0,dims.y-202.0))
+    if dims.x >= 520.0:
+        # Side by side with the toggle, clear of the minimap and bottom card.
+        var panel_width: float = minf(390.0,dims.x-292.0)
+        compact_compare_panel.position = Vector2(dims.x-panel_width-125.0,65.0)
+        compact_compare_panel.size = Vector2(panel_width,maxf(100.0,dims.y-175.0))
+    else:
+        # Portrait: use the available width below the camera shortcuts.
+        compact_compare_panel.position = Vector2(9.0,210.0)
+        compact_compare_panel.size = Vector2(maxf(150.0,dims.x-18.0),maxf(100.0,dims.y-320.0))
 
 func _toggle_battle_hud() -> void:
     var current_cell: Vector2i = board.screen_cell(board.size * 0.5)
