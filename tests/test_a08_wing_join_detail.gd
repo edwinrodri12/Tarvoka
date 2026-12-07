@@ -45,7 +45,24 @@ func compare_detail(a:Node3D,b:Node3D,enabled:bool,full:bool)->void:
             var aa:Array=x.mesh.surface_get_arrays(0)
             var ba:Array=y.mesh.surface_get_arrays(0)
             for i in range(Mesh.ARRAY_MAX):
-                if i!=Mesh.ARRAY_TEX_UV:check(aa[i]==ba[i],"all non-UV surface arrays unchanged")
+                if i==Mesh.ARRAY_TEX_UV:continue
+                if aa[i]!=ba[i]:
+                    # Preserve the exact gate; report which Godot packed
+                    # attribute differs rather than hiding the mismatch.
+                    print("A08 ATTRIBUTE DIFF: ",str(a.get_path_to(x))," slot=",i," original_type=",typeof(aa[i])," revised_type=",typeof(ba[i]))
+                    if typeof(aa[i])==TYPE_PACKED_VECTOR3_ARRAY and typeof(ba[i])==TYPE_PACKED_VECTOR3_ARRAY:
+                        var av:PackedVector3Array=aa[i]
+                        var bv:PackedVector3Array=ba[i]
+                        var maximum:float=0.0
+                        for k in range(mini(av.size(),bv.size())):maximum=maxf(maximum,av[k].distance_to(bv[k]))
+                        print("A08 ATTRIBUTE VECTOR DELTA: ",av.size(),"/",bv.size()," max=",maximum)
+                    if typeof(aa[i])==TYPE_PACKED_FLOAT32_ARRAY and typeof(ba[i])==TYPE_PACKED_FLOAT32_ARRAY:
+                        var af:PackedFloat32Array=aa[i]
+                        var bf:PackedFloat32Array=ba[i]
+                        var maximum:float=0.0
+                        for k in range(mini(af.size(),bf.size())):maximum=maxf(maximum,absf(af[k]-bf[k]))
+                        print("A08 ATTRIBUTE FLOAT DELTA: ",af.size(),"/",bf.size()," max=",maximum)
+                check(aa[i]==ba[i],"non-UV surface array "+str(i)+" unchanged")
             var uv:PackedVector2Array=ba[Mesh.ARRAY_TEX_UV]
             var vertices:PackedVector3Array=ba[Mesh.ARRAY_VERTEX]
             check(uv.size()==vertices.size(),"every vertex UV")
