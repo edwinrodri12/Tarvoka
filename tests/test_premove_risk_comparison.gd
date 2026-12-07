@@ -220,7 +220,7 @@ func _check_risk_authority(terrain: Array) -> void:
             for field in ["winner","faction"]:
                 for value in [null,false,"0",2,-2,"missing"]:
                     var state: Dictionary=base.duplicate(true)
-                    if value=="missing":
+                    if value is String and value=="missing":
                         state.erase(field)
                     else:
                         state[field]=value
