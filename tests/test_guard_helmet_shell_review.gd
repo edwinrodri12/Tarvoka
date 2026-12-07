@@ -1,11 +1,12 @@
 extends "res://tests/test_guard_ear_surface_review.gd"
 const Shell=preload("res://scripts/ui/InfantryGuardHelmetShellReview.gd")
+const Collar=preload("res://scripts/ui/InfantryGuardNeckCollarReview.gd")
 const SHELL_OUT: String="res://build/qa/guard-helmet-shell-review"
 
-func _shell_topology(mesh: ArrayMesh)->Dictionary:
+func _shell_topology(mesh: ArrayMesh,triangle_count: int=320,vertex_count: int=162,edge_count: int=480)->Dictionary:
     var faces: PackedVector3Array=mesh.get_faces()
     var ns: PackedVector3Array=mesh.surface_get_arrays(0)[Mesh.ARRAY_NORMAL]
-    if faces.size()!=960 or ns.size()!=faces.size():
+    if faces.size()!=3*triangle_count or ns.size()!=faces.size():
         return {}
     var vertices: Dictionary={}
     var edges: Dictionary={}
@@ -27,12 +28,12 @@ func _shell_topology(mesh: ArrayMesh)->Dictionary:
             vertices[a]=true
             edges[edge]=int(edges.get(edge,0))+1
             directions[edge]=int(directions.get(edge,0))+(1 if a<b else -1)
-    if vertices.size()!=162 or edges.size()!=480:
+    if vertices.size()!=vertex_count or edges.size()!=edge_count:
         return {}
     for key in edges:
         if edges[key]!=2 or directions[key]!=0:
             return {}
-    return {"triangles":320,"vertices":162,"edges":480,"minimum_face_dot":min_dot}
+    return {"triangles":triangle_count,"vertices":vertex_count,"edges":edge_count,"minimum_face_dot":min_dot}
 
 func _band_proof(helmet: MeshInstance3D,band: MeshInstance3D)->Dictionary:
     var faces: PackedVector3Array=band.mesh.get_faces()
@@ -101,12 +102,12 @@ func _capture_shell(view: SubViewport,label: String)->PackedByteArray:
 
 func _run()->void:
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(SHELL_OUT))==OK,"output")
-    check(Shell.build(AABB())==null,"reject empty envelope")
+    check(Shell.build(AABB())==null and Collar.build(AABB())==null,"reject empty envelopes")
     var rows: Array[Dictionary]=[]
     for faction in range(8):
         var actor: Node3D=Models.build("line",faction,true,8)
         root.add_child(actor)
-        check(not Shell.apply(actor),"uncertified base rejected")
+        check(not Shell.apply(actor) and not Collar.apply(actor),"uncertified base rejected")
         if not Grip.apply(actor) or not Shoulder.apply(actor) or not Equipment.apply(actor) or not Face.apply(actor) or not Curved.apply(actor) or not Ear.apply(actor):
             check(false,"actual certified prerequisites")
             actor.free()
@@ -140,6 +141,31 @@ func _run()->void:
         var topology: Dictionary=_shell_topology(helmet.mesh)
         var seating: Dictionary=_band_proof(helmet,band)
         check(changes==2 and not topology.is_empty() and not seating.is_empty() and _visible_triangles(actor)==previous_triangles+220,"closed smooth shell and physically seated identity")
+        var neck: MeshInstance3D=actor.find_child(Collar.NECK,true,false) as MeshInstance3D
+        var neck_original: Mesh=neck.mesh
+        var neck_material: Material=neck.material_override
+        var neck_transform: Transform3D=neck.transform
+        var prior_neck_triangles: int=int(neck_original.get_faces().size()/3)
+        var prior_neck_visible: int=_visible_triangles(actor)
+        neck.mesh=BoxMesh.new()
+        var bad_neck: Dictionary=_state(actor)
+        check(not Collar.apply(actor) and _state(actor)==bad_neck and not actor.has_meta(Collar.FLAG),"reject altered neck atomically")
+        neck.mesh=neck_original
+        if not Collar.apply(actor):
+            check(false,"install actual molded neck collar")
+            actor.free()
+            continue
+        var collar_state: Dictionary=_state(actor)
+        var neck_path: String=str(actor.get_path_to(neck))
+        var collar_changes: int=0
+        for key in next:
+            if next[key]!=collar_state[key]:
+                collar_changes+=1
+                check(key==neck_path,"collar modifies only actual neck")
+        var collar_topology: Dictionary=_shell_topology(neck.mesh,264,134,396)
+        check(collar_changes==1 and next.size()==collar_state.size() and neck.material_override==neck_material and neck.transform==neck_transform and Face._same_bounds(neck_original.get_aabb(),neck.mesh.get_aabb()),"same neck rig/material/envelope")
+        check(not collar_topology.is_empty() and _visible_triangles(actor)==prior_neck_visible+264-prior_neck_triangles,"closed collar with bounded geometry")
+        check(not Collar.apply(actor) and _state(actor)==collar_state,"no duplicate collar")
         var poses: int=0
         for kind in ["idle","move","aim","attack","capture","damage"]:
             for phase in [0.0,0.375,1.0]:
@@ -150,9 +176,9 @@ func _run()->void:
                     poses+=1
         for stage in range(5):
             check(Family.set_damage(actor,stage),"damage stage")
-            for part in [helmet,band]:
-                check(part.mesh.get_instance_id()==next[str(actor.get_path_to(part))]["mesh"],"retain actual candidate geometry")
-        rows.append({"faction":faction,"poses":poses,"damage_stages":5,"changed_parts":changes,"triangle_delta":220,"topology":topology,"seating":seating})
+            for part in [helmet,band,neck]:
+                check(part.mesh.get_instance_id()==collar_state[str(actor.get_path_to(part))]["mesh"],"retain actual candidate geometry")
+        rows.append({"faction":faction,"poses":poses,"damage_stages":5,"changed_parts":changes,"triangle_delta":220,"topology":topology,"seating":seating,"collar":collar_topology,"collar_previous_triangles":prior_neck_triangles,"collar_delta":264-prior_neck_triangles})
         actor.free()
     root.size=Vector2i(1280,720)
     var scene: PackedScene=load("res://scenes/UnitArtStudioWeb.tscn") as PackedScene
@@ -186,12 +212,21 @@ func _run()->void:
     var after_side: PackedByteArray=await _capture_shell(view,"side_candidate")
     var proof: Dictionary={"front":_pixel_proof(before_front,after_front,size,front_rect),"side":_pixel_proof(before_side,after_side,size,side_rect)}
     check(studio.preview==view and studio.model_root==actor and _pixel_gate(proof["front"]) and _pixel_gate(proof["side"]),"localized real rounded shell render")
+    var collar_before_side: PackedByteArray=after_side
+    var collar_before_front: PackedByteArray=after_front
+    check(Collar.apply(actor),"actual native neck collar after helmet")
+    studio.call("_infantry_review_look",225.0,"oblique")
+    var collar_after_front: PackedByteArray=await _capture_shell(view,"collar_front")
+    studio.call("_infantry_review_look",270.0,"side")
+    var collar_after_side: PackedByteArray=await _capture_shell(view,"collar_side")
+    var collar_proof: Dictionary={"front":_pixel_proof(collar_before_front,collar_after_front,size,front_rect),"side":_pixel_proof(collar_before_side,collar_after_side,size,side_rect)}
+    check(studio.preview==view and studio.model_root==actor and _pixel_gate(collar_proof["front"]) and _pixel_gate(collar_proof["side"]),"actual localized collar detail")
     studio.free()
     var file: FileAccess=FileAccess.open(SHELL_OUT+"/receipt.json",FileAccess.WRITE)
     if file==null:
         check(false,"receipt")
     else:
-        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"failures":failures,"pixel_proof":proof,"scope":"isolated helmet shell and refitted faction band; no default or public route"},"  "))
+        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"failures":failures,"pixel_proof":proof,"collar_pixel_proof":collar_proof,"scope":"isolated helmet shell, refitted faction band and neck collar; no default or public route"},"  "))
         file.close()
     if failures>0:
         quit(1)
