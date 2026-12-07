@@ -562,7 +562,36 @@ jobs:
           const sha=data=>crypto.createHash('sha256').update(data).digest('hex');
           const base='http://127.0.0.1:8132/ciudades/';
           const packageDir='build/site/ciudades/';
-          const expected=Object.fromEntries(['index.pck','index.wasm'].map(name=>[name,sha(fs.readFileSync(packageDir+name))]));
+          const expected=Object.fromEntries(['index.pck','index.wasm'].map(name=>{
+            const bytes=fs.readFileSync(packageDir+name);
+            assert(bytes.length>0,'empty composed '+name);
+            return [name,{sha256:sha(bytes),size:bytes.length}];
+          }));
+          // A matching filename from an unrelated origin is not evidence.
+          function packageRoute(url,method,name){
+            const parsed=new URL(url),target=new URL(name,base);
+            return method==='GET'&&parsed.origin===target.origin&&parsed.pathname===target.pathname;
+          }
+          function verifyPackageBytes(bytes,identity,name){
+            assert(Buffer.isBuffer(bytes)&&bytes.length===identity.size&&bytes.length>0,name+' does not match composed package length');
+            const actual=sha(bytes);
+            assert.equal(actual,identity.sha256,name+' does not match composed package digest');
+            return actual;
+          }
+          function packageSelfTest(){
+            const bytes=Buffer.from('synthetic package bytes');
+            const identity={sha256:sha(bytes),size:bytes.length};
+            assert.equal(verifyPackageBytes(bytes,identity,'fixture'),identity.sha256);
+            const changed=Buffer.from(bytes);changed[0]^=1;
+            assert.throws(()=>verifyPackageBytes(changed,identity,'fixture'),/digest/);
+            assert.throws(()=>verifyPackageBytes(bytes.subarray(1),identity,'fixture'),/length/);
+            assert.throws(()=>verifyPackageBytes(Buffer.concat([bytes,Buffer.from([0])]),identity,'fixture'),/length/);
+            assert.throws(()=>verifyPackageBytes(Buffer.alloc(0),{size:0,sha256:sha(Buffer.alloc(0))},'fixture'),/length/);
+            assert(packageRoute(base+'index.pck?cache=1','GET','index.pck'));
+            for(const [url,method] of [['https://example.invalid/ciudades/index.pck','GET'],[base+'index.pck','POST'],[base+'index.wasm','GET'],[base+'index.pck.bak','GET']])
+              assert(!packageRoute(url,method,'index.pck'));
+            console.log('PASS CITY PACKAGE FILTER: 2 valid fixtures, 8 invalid bodies or routes rejected');
+          }
           // Sample the center of the actual canvas, not surrounding HTML
           // navigation. A uniform or nearly uniform frame is not a render pass.
           function inspectPixels(bytes){
@@ -771,7 +800,7 @@ jobs:
               // Observe only: never create a context or synthesize a render.
               // Wrap the actual engine calls in this isolated QA browser.
               await page.addInitScript(observeCityCanvas);
-              const responseFor=name=>page.waitForResponse(r=>new URL(r.url()).pathname==='/ciudades/'+name&&r.request().method()==='GET',{timeout:120000});
+              const responseFor=name=>page.waitForResponse(r=>packageRoute(r.url(),r.request().method(),name),{timeout:120000});
               const pckPromise=responseFor('index.pck'),wasmPromise=responseFor('index.wasm');
               const [navigation,pck,wasm]=await Promise.all([
                 page.goto(base,{waitUntil:'domcontentloaded',timeout:90000}),pckPromise,wasmPromise
@@ -779,8 +808,8 @@ jobs:
               assert(navigation&&navigation.ok()&&pck.ok()&&wasm.ok(),'city package HTTP failure');
               const actual={};
               for(const [name,response] of [['index.pck',pck],['index.wasm',wasm]]){
-                actual[name]=sha(await response.body());
-                assert.equal(actual[name],expected[name],mode+' '+name+' does not match composed package');
+                assert.equal(response.status(),200,mode+' unexpected package HTTP status');
+                actual[name]=verifyPackageBytes(await response.body(),expected[name],mode+' '+name);
               }
               await page.waitForFunction(()=>window.__cityBrowserAudit?.contexts>0&&window.__cityBrowserAudit.draws>=64,null,{timeout:120000});
               const canvas=page.locator('#canvas');
@@ -813,6 +842,7 @@ jobs:
             }finally{await context.close();}
           }
           (async()=>{
+            packageSelfTest();
             pixelSelfTest();
             runtimeSelfTest();
             observerSelfTest();
@@ -827,6 +857,7 @@ jobs:
           })().catch(e=>{console.error(e);process.exitCode=1;});
           JS
           timeout --signal=TERM --kill-after=5s 420s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 node /tmp/city-browser-qa.cjs | tee /tmp/city-browser-qa.log
+          grep -Fxq 'PASS CITY PACKAGE FILTER: 2 valid fixtures, 8 invalid bodies or routes rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY PIXEL FILTER: 1 varied fixture, 5 invalid frames rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY RUNTIME FILTER: 1 valid receipt, 12 invalid receipts rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY OBSERVER FILTER: identity, unrelated canvas, forwarding, failed call, context loss' /tmp/city-browser-qa.log
