@@ -17,8 +17,8 @@ FRAMES = set(VIEWS + FACTIONS + ACTIONS + ('clean.png','sunk.png','repaired.png'
 INSPECTIONS = ('inspection_front.png','inspection_aft.png')
 
 def frame_inventory(revision):
-    need(revision in ('1.0','1.1','1.2','1.3','1.4','1.5','1.6','1.7','1.8','1.9','1.10','1.11','1.12','1.13','1.14','1.15','1.16','1.17','1.18','1.19','1.21','1.22','1.23','1.24','1.25','1.26'), 'unsupported evidence revision')
-    return FRAMES | (set(INSPECTIONS) if revision in ('1.2','1.3','1.4','1.5','1.6','1.7','1.8','1.9','1.10','1.11','1.12','1.13','1.14','1.15','1.16','1.17','1.18','1.19','1.21','1.22','1.23','1.24','1.25','1.26') else set())
+    need(revision in ('1.0','1.1','1.2','1.3','1.4','1.5','1.6','1.7','1.8','1.9','1.10','1.11','1.12','1.13','1.14','1.15','1.16','1.17','1.18','1.19','1.21','1.22','1.23','1.24','1.25','1.26','1.27','1.28'), 'unsupported evidence revision')
+    return FRAMES | (set(INSPECTIONS) if revision in ('1.2','1.3','1.4','1.5','1.6','1.7','1.8','1.9','1.10','1.11','1.12','1.13','1.14','1.15','1.16','1.17','1.18','1.19','1.21','1.22','1.23','1.24','1.25','1.26','1.27','1.28') else set())
 SOURCES = ('scripts/ui/M03CorvetteV1.gd','tests/test_m03_corvette_v1.gd')
 FIELDS = ('allocated_meshes','allocated_triangles','visible_meshes','visible_triangles')
 
@@ -44,10 +44,10 @@ def budget(report, revision):
         key=(row['faction'],row['lod'],row['damage'])
         need(key in keys and key not in index, 'duplicate or unexpected workload key')
         am,at,vm,vt=(row[k] for k in FIELDS)
-        ceiling=6500 if revision in ('1.6','1.7','1.8','1.9','1.10','1.11','1.12','1.13','1.14','1.15','1.16','1.17','1.18','1.19','1.21','1.22','1.23','1.24','1.25','1.26') and key[1]==13 else 4500
+        ceiling=6500 if revision in ('1.6','1.7','1.8','1.9','1.10','1.11','1.12','1.13','1.14','1.15','1.16','1.17','1.18','1.19','1.21','1.22','1.23','1.24','1.25','1.26','1.27','1.28') and key[1]==13 else 4500
         need(0<am and 0<at<ceiling and 0<=vm<=am and 0<=vt<=at, 'geometry budget invalid')
-        if revision in ('1.6','1.7','1.8','1.9','1.10','1.11','1.12','1.13','1.14','1.15','1.16','1.17','1.18','1.19','1.21','1.22','1.23','1.24','1.25','1.26') and key[1] in (6,8):
-            need(at=={6:1332,8:1532}[key[1]], 'V1.6–V1.26 tactical budget changed')
+        if revision in ('1.6','1.7','1.8','1.9','1.10','1.11','1.12','1.13','1.14','1.15','1.16','1.17','1.18','1.19','1.21','1.22','1.23','1.24','1.25','1.26','1.27','1.28') and key[1] in (6,8):
+            need(at=={6:1332,8:1532}[key[1]], 'V1.6–V1.28 tactical budget changed')
         need((vm==vt==0) if key[2]==4 else (vm>0 and vt>0), 'live/sunk budget invalid')
         index[key]=(am,at,vm,vt)
     need(set(index)==keys, 'missing workload key')
@@ -119,7 +119,7 @@ def audit(root, revision, checkout, art, test):
     for names in (VIEWS,('damage_1.png','damage_2.png','damage_3.png'),('clean.png',)+FACTIONS):
         for a,b in itertools.combinations(names,2):
             need(difference(samples[a],samples[b])>8,'duplicate decoded raster: '+a+' and '+b)
-    if revision in ('1.2','1.3','1.4','1.5','1.6','1.7','1.8','1.9','1.10','1.11','1.12','1.13','1.14','1.15','1.16','1.17','1.18','1.19','1.21','1.22','1.23','1.24','1.25','1.26'):
+    if revision in ('1.2','1.3','1.4','1.5','1.6','1.7','1.8','1.9','1.10','1.11','1.12','1.13','1.14','1.15','1.16','1.17','1.18','1.19','1.21','1.22','1.23','1.24','1.25','1.26','1.27','1.28'):
         need(difference(samples[INSPECTIONS[0]],samples[INSPECTIONS[1]])>8,'duplicate inspection raster')
         for name in INSPECTIONS:
             need(difference(clean,samples[name])>8,'inspection raster unchanged')

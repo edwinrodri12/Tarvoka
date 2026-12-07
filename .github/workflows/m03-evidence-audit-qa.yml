@@ -9,7 +9,7 @@ on:
       - 'tools/review_m01_evidence.py'
       - '.github/workflows/m03-evidence-audit-qa.yml'
   push:
-    branches: [main, qa/m03-cross-audit-main-20261206]
+    branches: [main, qa/m03-cross-audit-main-20261206, qa/m03-cross-proof-modern-20261206]
     paths:
       - 'tools/review_m03_cross_proof.py'
       - 'tools/test_review_m03_cross_proof.py'
