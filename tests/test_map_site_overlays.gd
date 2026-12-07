@@ -640,6 +640,8 @@ func _check_painter_authority() -> void:
     var owner_cases: int=0
     var status_cases: int=0
     var valid_cases: int=0
+    var stale_labels: int=0
+    var invalid_kinds: int=0
     for side in [0,1]:
         var own:=Vector2i(0 if side==0 else 9,3)
         var city:=Vector2i(3,4)
@@ -703,5 +705,21 @@ func _check_painter_authority() -> void:
         assert(SitePaint.marker_owner(neutral)==-1 and SitePaint.status_symbol(neutral)=="$")
         assert(SitePaint.selected_caption(neutral).contains("+100"))
         valid_cases+=1
+        for pair in [["ready","Producción disponible"],["used","Ya produjo este turno"],["wait","Esperando turno"],["funds","Fondos insuficientes"],["blocked","Producción bloqueada"]]:
+            var stale_label: Dictionary=factory.duplicate(true)
+            stale_label["status"]=pair[0]
+            for invalid in ["Captura al finalizar turno","",null]:
+                stale_label["caption"]=invalid
+                assert(SitePaint.selected_caption(stale_label)==pair[1])
+                stale_labels+=1
+        for source in [factory,capture]:
+            for kind in [null,false,1,"","airport","unknown"]:
+                var invalid_marker: Dictionary=source.duplicate(true)
+                invalid_marker["kind"]=kind
+                assert(SitePaint.status_symbol(invalid_marker).is_empty())
+                assert(SitePaint.selected_caption(invalid_marker)=="Instalación")
+                invalid_kinds+=1
     assert(phase_cases==28 and owner_cases==22 and status_cases==20 and valid_cases==6)
+    assert(stale_labels==30 and invalid_kinds==24)
     print("PASS painter authority: 28 invalid phases, 22 invalid owners, 20 contradictory statuses, 6 valid controls")
+    print("PASS painter canonical captions: 30 stale labels replaced, 24 invalid site categories denied")
