@@ -47,7 +47,8 @@ func compare_detail(a:Node3D,b:Node3D,enabled:bool,full:bool)->void:
             for i in range(Mesh.ARRAY_MAX):
                 if i!=Mesh.ARRAY_TEX_UV:check(aa[i]==ba[i],"all non-UV surface arrays unchanged")
             var uv:PackedVector2Array=ba[Mesh.ARRAY_TEX_UV]
-            check(uv.size()==(ba[Mesh.ARRAY_VERTEX] as PackedVector3Array).size(),"every vertex UV")
+            var vertices:PackedVector3Array=ba[Mesh.ARRAY_VERTEX]
+            check(uv.size()==vertices.size(),"every vertex UV")
             for p in uv:check(p.x>=0.0 and p.x<=1.0 and p.y>=0.0 and p.y<=1.0,"bounded UV")
             check(bm.albedo_color==(am.albedo_color if str(y.name)=="ReviewLeadingJoint" else Color("#657781")),"authored cover finish")
         else:
@@ -75,7 +76,8 @@ func _run()->void:
     incomplete.get_node("Airframe/Wing_1/OuterWing/ReviewOuterService").free()
     check(not Detail.apply(incomplete) and not incomplete.has_meta(Detail.FLAG),"atomic missing fitting")
     for node in details(incomplete):
-        check((node as MeshInstance3D).material_override.albedo_texture==null,"no partial application")
+        var mat:=((node as MeshInstance3D).material_override as StandardMaterial3D)
+        check(mat!=null and mat.albedo_texture==null,"no partial application")
     incomplete.free()
     var budgets:Dictionary={}
     for faction in range(-1,8):
