@@ -245,11 +245,22 @@ func _check_forecast_public_authority(map: Array) -> void:
             var outside: Dictionary=pending.duplicate(true)
             outside["cell"]=Vector2i(8,6)
             assert(Preview.estimate(state,outside)==absent)
+            # Old saves legally omit the role field. Preserve the generic
+            # soldier label and the authoritative damage for those units.
+            var legacy: Dictionary=state.duplicate(true)
+            for unit in legacy["units"]:
+                unit.erase("role")
+            var legacy_frozen: Dictionary=legacy.duplicate(true)
+            var legacy_quote: Dictionary=Preview.estimate(legacy,pending)
+            var legacy_hint: Dictionary=Hints.attack_options(legacy,uid,pending["cell"])[target]
+            assert(legacy_quote["valid"] and legacy_quote["attacker"]=="Soldado" and legacy_quote["defender"]=="Soldado")
+            assert(legacy_quote["enemy_loss"]==mini(legacy_quote["defender_hp"],legacy_hint["damage"]))
+            assert(legacy==legacy_frozen)
             assert(state==frozen and Preview.estimate(state,pending)==exact)
             recovered+=29
             panel.queue_free()
     assert(phases==48 and orders==28 and records==40 and recovered==116)
-    print("PASS combat forecast public authority: 48 invalid phases, 28 invalid orders, 40 invalid actor/target records, 116 native recoveries, no mutation")
+    print("PASS combat forecast public authority: 48 invalid phases, 28 invalid orders, 40 invalid actor/target records, 116 native recoveries, 4 legacy forecasts, no mutation")
 
 func _assert_forecast_rejected(panel: Control, legal: Dictionary, legal_order: Dictionary,
         exact: Dictionary, invalid: Dictionary, bad_order: Dictionary) -> void:
