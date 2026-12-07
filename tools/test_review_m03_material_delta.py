@@ -1,6 +1,8 @@
 """Synthetic pixel statistics tests; not a substitute for native images."""
 import unittest
-from review_m03_material_delta import pixel_stats,receipts,faction_region_stats,effect_region_stats
+import struct
+import zlib
+from review_m03_material_delta import pixel_stats,receipts,faction_region_stats,effect_region_stats,native_frame_rgb
 class MaterialRasterContract(unittest.TestCase):
     def test_exact_and_highlights(self):
         a=bytes([255,255,255,225,225,225,40,40,40,200,200,200])
@@ -77,6 +79,32 @@ class EffectRegionContract(unittest.TestCase):
         effect=bytes([83,80,80,84,80,80])
         x=effect_region_stats(base,base,effect,effect)
         self.assertEqual(x['before_pixels'],1)
+
+class NativeSunkContract(unittest.TestCase):
+    @staticmethod
+    def png(*, geometry=False, transparent=False):
+        width,height=900,650
+        row=bytes([25,35,45,255])*width
+        first=bytearray(row)
+        if geometry:
+            first[0]=100
+        if transparent:
+            first[3]=0
+        raw=b'\x00'+bytes(first)+(b'\x00'+row)*(height-1)
+        def chunk(kind,data):
+            return struct.pack('>I',len(data))+kind+data+struct.pack('>I',zlib.crc32(kind+data)&0xffffffff)
+        return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',width,height,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(raw))+chunk(b'IEND',b'')
+    def test_uniform_sunk_only(self):
+        data=self.png()
+        self.assertEqual(native_frame_rgb('sunk.png',data),bytes([25,35,45])*(900*650))
+        with self.assertRaisesRegex(ValueError,'uniform action framebuffer'):
+            native_frame_rgb('move.png',data)
+    def test_reject_single_visible_pixel_after_sinking(self):
+        with self.assertRaisesRegex(ValueError,'visible geometry'):
+            native_frame_rgb('sunk.png',self.png(geometry=True))
+    def test_reject_transparent_background(self):
+        with self.assertRaisesRegex(ValueError,'not opaque'):
+            native_frame_rgb('sunk.png',self.png(transparent=True))
 
 if __name__=='__main__':
     unittest.main()
