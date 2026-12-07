@@ -791,11 +791,11 @@ jobs:
           // Observe the actual page target with an explicit CDP buffer and
           // hash each response immediately at loadingFinished. No request
           // interception, replacement, independent fetch or cache fallback.
-          async function observePackageDownloads(context,page,mode){
+          async function observePackageDownloads(context,page,mode,identities=expected){
             const session=await context.newCDPSession(page);
-            const names=Object.keys(expected);
-            const maxResourceBufferSize=Math.max(...names.map(name=>expected[name].size))+8*1024*1024;
-            const maxTotalBufferSize=names.reduce((sum,name)=>sum+expected[name].size,0)+32*1024*1024;
+            const names=Object.keys(identities);
+            const maxResourceBufferSize=Math.max(...names.map(name=>identities[name].size))+8*1024*1024;
+            const maxTotalBufferSize=names.reduce((sum,name)=>sum+identities[name].size,0)+32*1024*1024;
             await session.send('Network.enable',{maxResourceBufferSize,maxTotalBufferSize});
             const pending=new Map(),actual={},requests=new Map();
             let resolveAll,rejectAll,settled=false;
@@ -832,13 +832,57 @@ jobs:
                 item.reading=true;
                 const body=await session.send('Network.getResponseBody',{requestId:event.requestId});
                 assert(body.base64Encoded===true,mode+' expected binary package body: '+item.name);
-                actual[item.name]=verifyPackageBytes(Buffer.from(body.body,'base64'),expected[item.name],mode+' '+item.name);
+                actual[item.name]=verifyPackageBytes(Buffer.from(body.body,'base64'),identities[item.name],mode+' '+item.name);
                 if(names.every(name=>Object.hasOwn(actual,name))&&!settled){
                   settled=true;resolveAll(actual);
                 }
               }catch(error){fail(error);}
             });
             return {done,close:async()=>{clearTimeout(timer);await session.detach();}};
+          }
+          // Exercise the exact asynchronous observer with deterministic
+          // protocol events, independent of browser network availability.
+          async function downloadObserverSelfTest(){
+            const bytes={'index.pck':Buffer.from([0,1,2,3]),'index.wasm':Buffer.from([0,97,115,109,1,0,0,0])};
+            const ids=Object.fromEntries(Object.entries(bytes).map(([name,b])=>[name,{size:b.length,sha256:sha(b)}]));
+            for(const kind of ['valid','digest','length','status','cache','worker','duplicate','redirect','failed','missing','nonbinary']){
+              const handlers=new Map(),calls=[];
+              const session={
+                on:(name,fn)=>handlers.set(name,fn),
+                detach:async()=>{calls.push('detach');},
+                send:async(method,args)=>{
+                  calls.push(method);
+                  if(method==='Network.enable'){
+                    assert(args.maxResourceBufferSize>ids['index.wasm'].size&&args.maxTotalBufferSize>12);
+                    return {};
+                  }
+                  assert.equal(method,'Network.getResponseBody');
+                  let body=bytes[args.requestId];
+                  if(args.requestId==='index.pck'&&kind==='digest')body=Buffer.from([9,1,2,3]);
+                  if(args.requestId==='index.pck'&&kind==='length')body=body.subarray(1);
+                  return {body:body.toString('base64'),base64Encoded:kind!=='nonbinary'};
+                }
+              };
+              const obs=await observePackageDownloads({newCDPSession:async()=>session},{},'fixture',ids);
+              const emit=async(name,event)=>handlers.get('Network.'+name)(event);
+              try{
+                for(const name of Object.keys(bytes)){
+                  const request={requestId:name,request:{url:base+name,method:'GET'}};
+                  if(kind==='redirect')request.redirectResponse={status:302};
+                  await emit('requestWillBeSent',request);
+                  if(kind==='duplicate')await emit('requestWillBeSent',request);
+                  if(kind==='failed'){await emit('loadingFailed',{requestId:name,errorText:'fixture'});continue;}
+                  if(kind!=='missing')await emit('responseReceived',{requestId:name,response:{url:base+name,status:kind==='status'?206:200,fromDiskCache:kind==='cache',fromServiceWorker:kind==='worker'}});
+                  await emit('loadingFinished',{requestId:name});
+                }
+                if(kind==='valid'){
+                  assert.deepEqual(await obs.done,Object.fromEntries(Object.entries(ids).map(([n,v])=>[n,v.sha256])));
+                  assert.equal(calls.filter(c=>c==='Network.getResponseBody').length,2);
+                }else await assert.rejects(obs.done);
+              }finally{await obs.close();}
+              assert.equal(calls.at(-1),'detach');
+            }
+            console.log('PASS CITY DOWNLOAD OBSERVER: 1 valid transfer pair, 10 invalid protocol cases rejected');
           }
           async function audit(browser,mode,width,height,mobile){
             const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,isMobile:mobile,hasTouch:mobile});
@@ -897,6 +941,7 @@ jobs:
             pixelSelfTest();
             runtimeSelfTest();
             observerSelfTest();
+            await downloadObserverSelfTest();
             const browser=await chromium.launch({headless:false,executablePath:'/usr/bin/google-chrome',
               args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
             try{
@@ -912,6 +957,7 @@ jobs:
           grep -Fxq 'PASS CITY PIXEL FILTER: 1 varied fixture, 5 invalid frames rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY RUNTIME FILTER: 1 valid receipt, 12 invalid receipts rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY OBSERVER FILTER: identity, unrelated canvas, forwarding, failed call, context loss' /tmp/city-browser-qa.log
+          grep -Fxq 'PASS CITY DOWNLOAD OBSERVER: 1 valid transfer pair, 10 invalid protocol cases rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY SYNTHETIC GPU: 3 actual WebGL fixtures, draw pause and context loss verified' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY WEBGL PACKAGE: 2 exact PCK/WASM downloads, 2 real WebGL contexts and nonuniform canvas captures' /tmp/city-browser-qa.log
       - name: Archive city browser evidence
