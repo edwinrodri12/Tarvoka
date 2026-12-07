@@ -92,4 +92,4 @@ static func estimate(state: Dictionary, pending: Dictionary) -> Dictionary:
 # Public identity fields only. Enemy logistics and action flags remain
 # outside this presentation contract, including when fog is disabled.
 static func _public_actor(value: Variant, uid: String, side: int) -> bool:
-    return value is Dictionary and value.get("id") is String and value["id"] == uid and value.get("faction") is int and value["faction"] == side and value.get("hp") is int and value["hp"] > 0 and value.get("pos") is Vector2i and value.get("role") is String
+    return value is Dictionary and value.get("id") is String and value["id"] == uid and value.get("faction") is int and value["faction"] == side and value.get("hp") is int and value["hp"] > 0 and value.get("pos") is Vector2i and (not value.has("role") or (value["role"] is String and Roles.valid(value["role"])))
