@@ -11,7 +11,7 @@ on:
     branches:
       - main
   workflow_dispatch:
-  # PRs certify the city package only; they never restore or deploy Pages.
+  # PRs certify the city package and read-only root provenance; never deploy Pages.
   pull_request:
     paths:
       - .github/workflows/cities-v10-main-pages.yml
@@ -54,39 +54,94 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: art/cities-v8-rear-facades-rooftops-20261117
-      - name: Resolve current successful native Studio release, not an obsolete fallback
-        if: github.event_name != 'pull_request'
+      - name: Resolve native Studio artifact by exact public source and package
         id: native_release
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
           REPOSITORY_NAME: ${{ github.repository }}
+          TRIGGER_RUN: ${{ github.event.workflow_run.id || '' }}
         run: |
           set -euo pipefail
-          if [[ "${{ github.event_name }}" == "workflow_run" ]]; then
-            id="${{ github.event.workflow_run.id }}"
-          else
-            id="$(python3 - <<'PY'
-          import json,os,urllib.request
-          repository=os.environ["REPOSITORY_NAME"]
-          url="https://api.github.com/repos/%s/actions/workflows/tarvoka-3d-pages.yml/runs?branch=main&status=success&per_page=1" % repository
-          req=urllib.request.Request(url,headers={
-              "Accept":"application/vnd.github+json",
-              "Authorization":"Bearer "+os.environ["GITHUB_TOKEN"],
-              "X-GitHub-Api-Version":"2022-11-28"})
-          with urllib.request.urlopen(req,timeout=30) as response:
-              result=json.load(response)
-          runs=result.get("workflow_runs",[])
-          if not runs: raise RuntimeError("No successful native Studio to restore")
-          print(runs[0]["id"])
+          python3 - <<'PY'
+          import json,os,re,urllib.request,urllib.parse
+          from pathlib import Path
+          # Successful workflow creation order is not publication order.
+          # Require successful deployment AND its exact public receipt.
+          class SafeRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,req,fp,code,msg,headers,newurl):
+                  redirected=super().redirect_request(req,fp,code,msg,headers,newurl)
+                  if redirected and urllib.parse.urlsplit(req.full_url).netloc != urllib.parse.urlsplit(newurl).netloc:
+                      redirected.remove_header('Authorization')
+                  return redirected
+          opener=urllib.request.build_opener(SafeRedirect())
+          api='https://api.github.com/repos/'+os.environ['REPOSITORY_NAME']
+          def get(url,authenticated=False,limit=32*1024*1024):
+              headers={'Cache-Control':'no-cache','User-Agent':'TARVOKA-City-QA'}
+              if authenticated:
+                  headers.update({'Accept':'application/vnd.github+json','Authorization':'Bearer '+os.environ['GITHUB_TOKEN'],
+                                  'X-GitHub-Api-Version':'2022-11-28'})
+              with opener.open(urllib.request.Request(url,headers=headers),timeout=60) as response:
+                  data=response.read(limit+1)
+              if len(data)>limit:
+                  raise RuntimeError('Response exceeded provenance audit limit')
+              return data
+          def api_json(path):
+              return json.loads(get(api+path,True))
+          receipt=re.compile(r'^\S+ PASS PUBLIC STUDIO SOURCE AND PACKAGE: ([0-9a-f]{40}) ([0-9a-f]{64})(?: |$)',re.M)
+          def matches(log,source,bundle):
+              return (source,bundle) in receipt.findall(log)
+          a,b='a'*40,'b'*64
+          assert matches('2026-12-07T00:00:00Z PASS PUBLIC STUDIO SOURCE AND PACKAGE: '+a+' '+b+' A07: x',a,b)
+          assert not matches('2026-12-07T00:00:00Z print("PASS PUBLIC STUDIO SOURCE AND PACKAGE:", source, digest)',a,b)
+          assert not matches('2026-12-07T00:00:00Z PASS PUBLIC STUDIO SOURCE AND PACKAGE: '+a+' '+'c'*64,a,b)
+          print('PASS CITY PROVENANCE RECEIPT FILTER: exact, echoed, wrong-bundle')
+          live_url='https://edwinrodri12.github.io/Tarvoka/studio-version.json?qa='+os.environ['GITHUB_RUN_ID']+'-resolve'
+          raw=get(live_url)
+          live=json.loads(raw)
+          source,bundle=live['source_commit'],live['bundle_sha256']
+          assert re.fullmatch('[a-f0-9]{40}',source) and re.fullmatch('[a-f0-9]{64}',bundle)
+          print('CITY LIVE ROOT:',source,bundle)
+          Path('/tmp/city-live-root.json').write_bytes(raw)
+          runs=api_json('/actions/workflows/tarvoka-3d-pages.yml/runs?branch=main&status=completed&per_page=30')['workflow_runs']
+          # workflow_run may check out main later; head_sha is only a hint.
+          trigger=os.environ.get('TRIGGER_RUN','')
+          runs.sort(key=lambda r:(r.get('head_sha')!=source,str(r['id'])!=trigger))
+          chosen=None
+          for run in runs:
+              if run.get('head_branch')!='main' or run.get('event') not in ('push','workflow_run','workflow_dispatch'):
+                  continue
+              run_id=run['id']
+              jobs=api_json(f'/actions/runs/{run_id}/jobs?filter=latest&per_page=100')['jobs']
+              for job in jobs:
+                  if job.get('name')!='deploy':
+                      continue
+                  steps={step['name']:step.get('conclusion') for step in job.get('steps',[])}
+                  if steps.get('Publish native 3D studio')!='success' or steps.get('Verify public Studio revision and actual served Godot bundle')!='success':
+                      continue
+                  try:
+                      log=get(f'/actions/jobs/{job["id"]}/logs',True).decode('utf-8',errors='replace')
+                  except (OSError,RuntimeError) as error:
+                      print('CITY RECEIPT unavailable for run',run_id,type(error).__name__)
+                      continue
+                  if not matches(log,source,bundle):
+                      continue
+                  artifacts=api_json(f'/actions/runs/{run_id}/artifacts?name=github-pages&per_page=100')['artifacts']
+                  valid=[artifact for artifact in artifacts if artifact.get('name')=='github-pages' and not artifact.get('expired')]
+                  if len(valid)!=1:
+                      print('CITY ROOT artifact missing or ambiguous for run',run_id)
+                      continue
+                  chosen=run_id
+                  break
+              if chosen is not None:
+                  break
+          if chosen is None:
+              raise RuntimeError('No recent native deploy receipt and retained artifact match current public root; refuse rollback')
+          with open(os.environ['GITHUB_OUTPUT'],'a') as out:
+              out.write('native_run_id='+str(chosen)+'\n')
+          print('PASS CITY ROOT PROVENANCE:',chosen,source,bundle)
           PY
-            )"
-          fi
-          test -n "$id"
-          echo "native_run_id=$id" >> "$GITHUB_OUTPUT"
-          echo "Restore native Studio from successful run #$id"
-      - name: Restore the existing LIVE TARVOKA 3D viewer site unchanged
-        if: github.event_name != 'pull_request'
+      - name: Restore the exact public root artifact in the isolated runner
         uses: actions/download-artifact@v4
         with:
           name: github-pages
@@ -95,7 +150,6 @@ jobs:
           run-id: ${{ steps.native_release.outputs.native_run_id }}
           github-token: ${{ github.token }}
       - name: Expand existing published site without losing other 3D viewers
-        if: github.event_name != 'pull_request'
         shell: bash
         run: |
           set -euo pipefail
@@ -110,6 +164,18 @@ jobs:
           test -s build/site/batalla/index.html
           test -s build/site/tanque/index.html
           test -s build/site/apc/index.html
+          python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          root=Path('build/site')
+          live=json.loads(Path('/tmp/city-live-root.json').read_text())
+          saved=json.loads((root/'studio-version.json').read_text())
+          if live!=saved:
+              raise RuntimeError('Artifact manifest mismatch: live '+live['source_commit']+' '+live['bundle_sha256']+
+                                 '; restored '+saved['source_commit']+' '+saved['bundle_sha256'])
+          assert hashlib.sha256((root/'index.pck').read_bytes()).hexdigest()==live['bundle_sha256']
+          print('PASS CITY RESTORED ROOT EXACT:',live['source_commit'],live['bundle_sha256'])
+          PY
       - name: Download official Godot 4.3 and matching Web export templates
         shell: bash
         run: |
@@ -346,7 +412,9 @@ jobs:
               req=urllib.request.Request(url,headers={'Cache-Control':'no-cache','User-Agent':'TARVOKA-City-QA'})
               with urllib.request.urlopen(req,timeout=45) as response:
                   live=json.load(response)
-              assert live==saved,'Restored root manifest is not the currently published Studio; refuse rollback'
+              if live!=saved:
+                  raise RuntimeError('Root changed during export; live '+live['source_commit']+' '+live['bundle_sha256']+
+                                     '; restored '+saved['source_commit']+' '+saved['bundle_sha256']+'; refuse rollback')
           with open(os.environ['GITHUB_OUTPUT'],'a') as out:
               for key,value in info.items():
                   out.write(key+'='+value+'\n')
