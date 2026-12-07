@@ -238,6 +238,9 @@ var _a08_tween: Tween
 var _a08_lod: int=13
 var _a08_camera_owned: bool=false
 var _a08_saved_camera: Transform3D=Transform3D.IDENTITY
+var _a08_saved_clip: Vector2=Vector2.ZERO
+const A08_REVIEW_NEAR: float=0.5
+const A08_REVIEW_FAR: float=24.0
 var _a08_focus: String="general"
 var _a08_spin: Tween
 var _a08_fill: DirectionalLight3D
@@ -7925,6 +7928,8 @@ func _a08_release_camera() -> void:
         _a08_fill.hide()
     if _a08_camera_owned and is_instance_valid(camera):
         camera.global_transform=_a08_saved_camera
+        camera.near=_a08_saved_clip.x
+        camera.far=_a08_saved_clip.y
     _a08_camera_owned=false
     _a08_focus="general"
 
@@ -7970,7 +7975,12 @@ func _a08_camera_update(conservative: bool=false) -> void:
         return
     if not _a08_camera_owned:
         _a08_saved_camera=camera.global_transform
+        _a08_saved_clip=Vector2(camera.near,camera.far)
         _a08_camera_owned=true
+    # Orthographic inspection only: narrow depth range to avoid depth-buffer
+    # ambiguity between close, seated surfaces. Preserve shared camera on exit.
+    camera.near=A08_REVIEW_NEAR
+    camera.far=A08_REVIEW_FAR
     if _a08_focus=="engines" and (conservative or _a08_neutral_requested or not _a08_exhaust_requested or not model_root.has_meta(A08ExhaustReview.FLAG) or A08PreviewArt.stage(model_root)!=0):
         _a08_focus="rear"
         _yaw=0.0
