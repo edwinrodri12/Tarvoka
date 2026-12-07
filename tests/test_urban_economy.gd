@@ -6,6 +6,10 @@ const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
 const Vision = preload("res://scripts/core/Visibility.gd")
+const Rules = preload("res://scripts/core/Rules.gd")
+const Domains = preload("res://scripts/core/Domains.gd")
+const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
+const Sites = preload("res://scripts/ui/SiteOverlayData.gd")
 
 func _initialize() -> void:
     var terrain: Array = Scenarios.terrain(0)
@@ -124,6 +128,7 @@ func _initialize() -> void:
     _check_purchase_serial_authority()
     _check_purchase_roster_types()
     _check_capture_index_parity()
+    _check_batch_purchase()
     print("PASS urban economy: capture, exact income, factory purchases, ownership, fog privacy, JSON v1 compatibility")
     quit(0)
 
@@ -141,8 +146,10 @@ func _check_purchase_serial_authority() -> void:
             var base: Dictionary = Session.start(units,Scenarios.terrain(0),side,false,false,true,modern)
             var clean: Dictionary = base.duplicate(true)
             assert(Economy.can_purchase(base,factory,"scout"))
+            assert(Economy.can_purchase_any(base,factory,["invalid","scout","line"]))
             var first: Dictionary = Session.purchase(base,factory,"scout")
             assert(first["valid"] and first["unit_id"] == "N1" and base == clean)
+            assert(not Economy.can_purchase_any(first["state"],factory,["line","scout"]))
             for kind in ["duplicate","dead_duplicate","empty_id","numeric_id","missing_id","not_dictionary","exhausted_serial","last_serial_collision","invalid_economy","invalid_terrain"]:
                 var bad: Dictionary = clean.duplicate(true)
                 match kind:
@@ -171,6 +178,8 @@ func _check_purchase_serial_authority() -> void:
                         bad["terrain"] = "bad"
                 var frozen: Dictionary = bad.duplicate(true)
                 assert(not Economy.can_purchase(bad,factory,"scout"))
+                assert(not Economy.can_purchase_any(bad,factory,["scout","line","invalid"]))
+                assert(_legacy_purchase_serial(bad,factory,"scout")==-1)
                 var denied: Dictionary = Economy.purchase(bad,factory,"scout")
                 assert(not denied["valid"] and denied["state"] == frozen and bad == frozen)
                 denied["state"]["units"][0]["hp"] = 99
@@ -237,6 +246,8 @@ func _check_purchase_roster_types() -> void:
                     "invalid_domain": bad["units"][0]["domain"] = "invalid"
                 var frozen: Dictionary = bad.duplicate(true)
                 assert(not Economy.can_purchase(bad,factory,"scout"),kind)
+                assert(not Economy.can_purchase_any(bad,factory,["scout","line","invalid"]),kind)
+                assert(_legacy_purchase_serial(bad,factory,"scout")==-1,kind)
                 var denied: Dictionary = Economy.purchase(bad,factory,"scout")
                 assert(not denied["valid"] and denied["state"] == frozen and bad == frozen)
                 denied["state"]["economy"]["credits"][side] = 0
@@ -357,3 +368,184 @@ func _check_capture_index_parity() -> void:
             "baseline_p95_us":baseline_ticks[60],"indexed_p95_us":indexed_ticks[60]}))
     assert(checked == 192)
     print("PASS urban capture index: 192 exact phases, 48/128/256 units, income and save parity")
+
+# Frozen authority from main d93541b7. Test only; no production caller.
+static func _legacy_purchase_serial(state: Dictionary, factory_pos: Vector2i, role: String) -> int:
+    if not state.get("economy") is Dictionary or not state.get("terrain") is Array or not state.get("units") is Array:
+        return -1
+    if not state.get("faction") is int or not state.get("winner") is int:
+        return -1
+    var faction: int = state["faction"]
+    if faction not in [0,1] or state["winner"] != -1 or not Rules.inside(factory_pos,state["terrain"]):
+        return -1
+    if Economy.cost(role) <= 0 or state["units"].size() >= Economy.MAX_UNITS:
+        return -1
+    if not Economy.valid(state["economy"], state["terrain"]):
+        return -1
+    if int(state["economy"]["credits"][faction]) < Economy.cost(role):
+        return -1
+    var modern: bool = bool(state["economy"].get("modern", false))
+    var producer: String = Economy.producer_for(role, modern)
+    if producer.is_empty():
+        return -1
+    var site: Dictionary = Economy.site_at(state["economy"], factory_pos)
+    if site.is_empty() or str(site["kind"]) != producer:
+        return -1
+    if int(site["owner"]) != faction or int(site["produced_turn"]) == int(state["economy"]["turn"]):
+        return -1
+    var probe: Dictionary = Roles.make_unit("PROBE", faction, factory_pos, role)
+    if probe.is_empty():
+        return -1
+    var domain: String = Domains.domain(probe)
+    if Rules.movement_cost_for(str(state["terrain"][factory_pos.y][factory_pos.x]), domain) < 0:
+        return -1
+    var layer: String = Domains.layer(probe)
+    var existing: Dictionary = {}
+    var bounds := Rect2i(Vector2i.ZERO,Rules.map_size(state["terrain"]))
+    for unit in state["units"]:
+        if not unit is Dictionary:
+            return -1
+        var uid: Variant = unit.get("id",null)
+        if not uid is String or uid.is_empty() or uid.length() > 64 or existing.has(uid):
+            return -1
+        # Occupancy is authoritative only for typed, bounded roster cells.
+        # Coercing a malformed HP or position can hide an existing unit.
+        if not unit.get("hp") is int or unit["hp"] < 0 or unit["hp"] > 10000:
+            return -1
+        if not unit.get("faction") is int or unit["faction"] not in [0,1]:
+            return -1
+        if not unit.get("pos") is Vector2i or not bounds.has_point(unit["pos"]):
+            return -1
+        if unit.has("domain") and not Domains.valid_domain(unit["domain"]):
+            return -1
+        existing[uid] = true
+        if unit["hp"] > 0 and Domains.layer(unit) == layer and unit["pos"] == factory_pos:
+            return -1
+    var serial: int = int(state["economy"]["next_unit"])
+    while serial < 99999 and existing.has("N%d" % serial):
+        serial += 1
+    return serial if serial < 99999 else -1
+
+static func _legacy_factory_status(state:Dictionary,site:Dictionary,viewer:int,modern:bool)->String:
+    var economy:Dictionary=state["economy"]
+    if int(site.get("produced_turn",-1))==int(economy.get("turn",-2)):
+        return "used"
+    if int(state.get("winner",-1))!=-1 or int(state.get("faction",-1))!=viewer:
+        return "wait"
+    var roles:Array=Roles.ORDER.duplicate()
+    if modern:
+        roles.append_array(Arsenal.ORDER)
+    var min_cost:int=9999999
+    var has_role:bool=false
+    for role_id in roles:
+        var role:String=str(role_id)
+        if Economy.producer_for(role,modern)!=str(site.get("kind","")):
+            continue
+        has_role=true
+        min_cost=mini(min_cost,Economy.cost(role))
+        if _legacy_purchase_serial(state,site["pos"],role)>=1:
+            return "ready"
+    if not has_role:
+        return "blocked"
+    var funds:Array=economy.get("credits",[])
+    return "funds" if funds.size()>viewer and int(funds[viewer])<min_cost else "blocked"
+
+func _median(samples:Array[float])->float:
+    samples.sort()
+    return (samples[samples.size()/2-1]+samples[samples.size()/2])*0.5
+
+func _check_batch_purchase()->void:
+    var singles:int=0
+    var batches:int=0
+    var pairs:int=0
+    var all_roles:Array=Roles.ORDER.duplicate()
+    all_roles.append_array(Arsenal.ORDER)
+    all_roles.append("invalid")
+    for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
+        var dense:int=48 if dims.x==10 else (128 if dims.x==24 else 248)
+        var terrain:Array=[]
+        for y in range(dims.y):
+            var row:Array=[]
+            for x in range(dims.x):
+                row.append("water" if y==0 else "plain")
+            terrain.append(row)
+        var base_economy:Dictionary=Economy.create(terrain,true)
+        assert(not base_economy.is_empty() and base_economy["sites"].size()==16)
+        var forbidden:Dictionary={}
+        for site in base_economy["sites"]:
+            forbidden[site["pos"]]=true
+        var army:Array=[]
+        for y in range(1,dims.y):
+            for x in range(dims.x):
+                var cell:=Vector2i(x,y)
+                if forbidden.has(cell) or army.size()>=dense:
+                    continue
+                army.append(Roles.make_unit("U%d"%army.size(),army.size()%2,cell,"line"))
+        assert(army.size()==dense)
+        var baseline_times:Array[float]=[]
+        var batch_times:Array[float]=[]
+        for side in [0,1]:
+            var base:Dictionary=Session.start(army,terrain,side,true,true,true,true)
+            var sites:Array=base["economy"]["sites"].filter(func(site):return site["owner"]==side and site["kind"]!="city")
+            assert(sites.size()==6)
+            for mode in range(10):
+                var state:Dictionary=base.duplicate(true)
+                match mode:
+                    1: state["economy"]["credits"][side]=0
+                    2: state["economy"]["next_unit"]=99999
+                    3: state["economy"]["next_unit"]=99998
+                    4: state["units"][0]["id"]="N99998"; state["economy"]["next_unit"]=99998
+                    5:
+                        for site in sites:
+                            state["units"].append(Roles.make_unit("B%d"%state["units"].size(),side,site["pos"],"line"))
+                    6:
+                        for site in sites:
+                            state["units"].append(Roles.make_unit("B%d"%state["units"].size(),side,site["pos"],"fighter"))
+                    7: state["winner"]=1-side
+                    8:
+                        for site in state["economy"]["sites"]:
+                            if site["owner"]==side and site["kind"]!="city":
+                                site["produced_turn"]=state["economy"]["turn"]
+                    9:
+                        for site in state["economy"]["sites"]:
+                            if site["owner"]==side and site["kind"]!="city":
+                                site["owner"]=1-side
+                var frozen:Dictionary=state.duplicate(true)
+                for original_site in sites:
+                    var pos:Vector2i=original_site["pos"]
+                    var site:Dictionary=Economy.site_at(state["economy"],pos)
+                    var any:bool=false
+                    var candidates:Array=[]
+                    for role in all_roles:
+                        var expected:int=_legacy_purchase_serial(state,pos,role)
+                        assert(Economy._purchase_serial(state,pos,role)==expected)
+                        any=any or expected>=1
+                        if Economy.producer_for(role,true)==site["kind"]:
+                            candidates.append(role)
+                        singles+=1
+                    assert(Economy.can_purchase_any(state,pos,all_roles)==any)
+                    assert(Economy.can_purchase_any(state,pos,[])==false)
+                    assert(Economy.can_purchase_any(state,pos,[null,1,"invalid"])==false)
+                    assert(Sites._own_factory_status(state,site,side,true)==_legacy_factory_status(state,site,side,true))
+                    batches+=1
+                assert(state==frozen)
+                if mode in [0,1,2,5,6]:
+                    for repeat in range(4):
+                        var before:int=0
+                        var after:int=0
+                        for arm in ([0,1,1,0] if repeat%2==0 else [1,0,0,1]):
+                            var started:int=Time.get_ticks_usec()
+                            var statuses:Array=[]
+                            for site in sites:
+                                statuses.append(_legacy_factory_status(state,site,side,true) if arm==0 else Sites._own_factory_status(state,site,side,true))
+                            if arm==0:
+                                before+=Time.get_ticks_usec()-started
+                            else:
+                                after+=Time.get_ticks_usec()-started
+                            assert(statuses.size()==6)
+                        baseline_times.append(before/2.0)
+                        batch_times.append(after/2.0)
+                        pairs+=1
+        print("PURCHASE_ANY_AB "+JSON.stringify({"map":str(dims),"units":dense,"pairs":baseline_times.size(),"reference_median_us":_median(baseline_times),"batch_median_us":_median(batch_times)}))
+    assert(batches==360 and singles==batches*all_roles.size() and pairs==120)
+    print("PASS batch purchase authority: 360 factory states, exact single serials and HUD statuses, 120 paired samples")

@@ -313,6 +313,7 @@ jobs:
           grep -Fxq 'PASS purchase serial authority: 40 invalid states, 8 collision and boundary purchases' /tmp/tarvoka-headless-urban_economy.log
           grep -Fxq 'PASS purchase roster types: 84 malformed states rejected, four legal boundary purchases' /tmp/tarvoka-headless-urban_economy.log
           grep -Fxq 'PASS urban capture index: 192 exact phases, 48/128/256 units, income and save parity' /tmp/tarvoka-headless-urban_economy.log
+          grep -Fxq 'PASS batch purchase authority: 360 factory states, exact single serials and HUD statuses, 120 paired samples' /tmp/tarvoka-headless-urban_economy.log
 
       - name: Validate motorized road movement and four-section mobile command center
         shell: bash
