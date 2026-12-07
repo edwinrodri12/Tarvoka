@@ -1,7 +1,7 @@
 name: TARVOKA A08 independent mobile evidence audit
 on:
   push:
-    branches: ['qa/a08-independent-mobile-receipts-20261206', 'qa/a08-mobile-damage-v2-20261206', 'qa/a08-public-touch-proof-20261206', 'qa/a08-browser-loaded-pck-20261206', 'qa/a08-structural-touch-20261207']
+    branches: ['qa/a08-independent-mobile-receipts-20261206', 'qa/a08-mobile-damage-v2-20261206', 'qa/a08-public-touch-proof-20261206', 'qa/a08-browser-loaded-pck-20261206', 'qa/a08-structural-touch-20261207', 'qa/a08-cockpit-touch-20261207']
     paths:
       - 'tools/review_a08_touch.py'
       - 'tools/test_review_a08_touch.py'
@@ -41,7 +41,7 @@ on:
         default: false
         type: boolean
       review:
-        description: 'Optional structural review (empty = standard)'
+        description: 'Optional structural or cockpit review (empty = standard)'
         required: false
         default: ''
         type: string
@@ -130,11 +130,16 @@ jobs:
             extra+=(--require-loaded)
           fi
           if [[ -n "$REVIEW" ]]; then
-            test "$REVIEW" = structural
+            [[ "$REVIEW" == structural || "$REVIEW" == cockpit ]]
             test "$EXTENDED" = true
             grep -F 'const STRUCTURE_FLAG:String="a08_structural_panel_review"' /tmp/a08-finish.gd
             test "$(jq -r .a08_optional_review /tmp/a08-manifest.json)" = structural-v1
-            extra+=(--review structural)
+            if [[ "$REVIEW" == cockpit ]]; then
+              grep -F 'const COCKPIT_TRIANGLE_BUDGET:int=440' /tmp/a08-finish.gd
+              grep -F 'func _conformal_canopy_frame(' /tmp/a08-finish.gd
+              test "$(jq -r .a08_cockpit_review /tmp/a08-manifest.json)" = conformal-v1
+            fi
+            extra+=(--review "$REVIEW")
           fi
           /usr/bin/python3 tools/review_a08_touch.py /tmp/a08-touch.zip --source "$SOURCE" --model "$model" --bundle "$bundle" --revision "$revision" "${extra[@]}" --out build/qa/a08-mobile-audit/receipt.json
       - uses: actions/upload-artifact@v4
