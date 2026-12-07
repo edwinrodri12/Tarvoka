@@ -14,6 +14,7 @@ WORKFLOW=(ROOT/'.github/workflows/tarvoka-3d-pages.yml').read_text()
 BROWSER=(ROOT/'tools/check_a08_shared_webgl.cjs').read_text()
 MODEL='scripts/ui/A08BomberV1.gd'
 FINISH='scripts/ui/A08InspectionFinishV110.gd'
+EXHAUST='scripts/ui/A08ExhaustInspectionReview.gd'
 
 
 def section(source,start,end):
@@ -25,7 +26,7 @@ def section(source,start,end):
 BUILD=section(WORKFLOW,"          bomber_source = Path(","          landing_adapter = Path(")
 PUBLIC=section(WORKFLOW,"                  if a08:\n","                  with fetch('index.pck', attempt) as response:")
 JS_LOCAL=section(BROWSER,'  const finish=manifest.a08_finish_source_sha256;','  const revision=manifest.a08.split(')
-JS_SERVED=section(BROWSER,"  for(const key of ['source_commit','bundle_sha256','a08','a08_source_sha256','a08_finish_source_sha256'])",'  const browser=await chromium.launch(')
+JS_SERVED=section(BROWSER,"  for(const key of ['source_commit','bundle_sha256','a08','a08_source_sha256','a08_finish_source_sha256','a08_exhaust_source_sha256'])",'  const browser=await chromium.launch(')
 DIGEST='c'*64
 
 
@@ -36,10 +37,11 @@ class FinishIdentityTests(unittest.TestCase):
         Path(MODEL).parent.mkdir(parents=True)
     def tearDown(self):
         os.chdir(self.cwd); self.temp.cleanup()
-    def manifest(self,model=True,dependency=True,finish=b'valid finish'):
+    def manifest(self,model=True,dependency=True,finish=b'valid finish',exhaust_dependency=False,exhaust=b'valid exhaust'):
         if model:
-            Path(MODEL).write_bytes(b'const REVISION := "1.10.3"\n'+(b'preload("res://'+FINISH.encode()+b'")' if dependency else b''))
+            Path(MODEL).write_bytes(b'const REVISION := "1.10.3"\n'+(b'preload("res://'+FINISH.encode()+b'")' if dependency else b'')+(b'\npreload("res://'+EXHAUST.encode()+b'")' if exhaust_dependency else b''))
         if finish is not None: Path(FINISH).write_bytes(finish)
+        if exhaust is not None: Path(EXHAUST).write_bytes(exhaust)
         info={}; exec(BUILD,dict(Path=Path,hashlib=hashlib,re=re,info=info)); return info
     def test_no_model(self): self.assertEqual(self.manifest(model=False),{})
     def test_legacy(self): self.assertNotIn('a08_finish_source_sha256',self.manifest(dependency=False))
@@ -48,22 +50,25 @@ class FinishIdentityTests(unittest.TestCase):
         for finish in (None,b''):
             with self.subTest(finish=finish),self.assertRaisesRegex(AssertionError,'Missing A08 inspection'):
                 self.manifest(finish=finish)
-    def public(self,expected,served):
+    def public(self,expected,served,expected_exhaust='',served_exhaust=None):
         m=dict(a08='V1.10.3 EN REVISION',a08_source_sha256='b'*64)
         if served is not None: m['a08_finish_source_sha256']=served
-        exec(PUBLIC,dict(a08=m['a08'],a08_source=m['a08_source_sha256'],a08_finish=expected,manifest=m,page='href="?unidad=a08" '+m['a08']))
+        if served_exhaust is not None: m['a08_exhaust_source_sha256']=served_exhaust
+        exec(PUBLIC,dict(a08_exhaust=expected_exhaust,a08=m['a08'],a08_source=m['a08_source_sha256'],a08_finish=expected,manifest=m,page='href="?unidad=a08" '+m['a08']))
     def test_public_legacy_and_modern(self):
         self.public('',None); self.public(DIGEST,DIGEST)
     def test_public_wrong_or_missing(self):
         for expected,served in ((DIGEST,None),(DIGEST,'d'*64),('',DIGEST)):
             with self.subTest(expected=expected,served=served),self.assertRaisesRegex(AssertionError,'Public A08 finish'):
                 self.public(expected,served)
-    def browser(self,expected,local,served):
+    def browser(self,expected,local,served,expected_exhaust='',local_exhaust=None,served_exhaust=None):
         m=dict(a08='V1.10.3 EN REVISION',a08_source_sha256='b'*64,source_commit='a'*40,bundle_sha256='d'*64)
         left,right=dict(m),dict(m)
         if local is not None: left['a08_finish_source_sha256']=local
         if served is not None: right['a08_finish_source_sha256']=served
-        env=dict(os.environ,EXPECTED_A08_FINISH=expected)
+        if local_exhaust is not None: left['a08_exhaust_source_sha256']=local_exhaust
+        if served_exhaust is not None: right['a08_exhaust_source_sha256']=served_exhaust
+        env=dict(os.environ,EXPECTED_A08_FINISH=expected,EXPECTED_A08_EXHAUST=expected_exhaust)
         return subprocess.run(['node','-e','const manifest='+json.dumps(left)+';const served='+json.dumps(right)+';\n'+JS_LOCAL+'\n'+JS_SERVED],env=env,capture_output=True,text=True)
     def test_browser_legacy_and_modern(self):
         for expected,local,served in (('',None,None),(DIGEST,DIGEST,DIGEST)):
@@ -72,11 +77,33 @@ class FinishIdentityTests(unittest.TestCase):
         for expected,local,served in ((DIGEST,None,None),(DIGEST,'d'*64,'d'*64),('',DIGEST,None),('',None,DIGEST),('','bad','bad')):
             with self.subTest(expected=expected,local=local,served=served):
                 self.assertNotEqual(self.browser(expected,local,served).returncode,0)
+    def test_exhaust_dependency(self):
+        self.assertNotIn('a08_exhaust_source_sha256',self.manifest())
+        self.assertEqual(self.manifest(exhaust_dependency=True)['a08_exhaust_source_sha256'],hashlib.sha256(b'valid exhaust').hexdigest())
+    def test_missing_exhaust_dependency(self):
+        for exhaust in (None,b''):
+            with self.subTest(exhaust=exhaust),self.assertRaisesRegex(AssertionError,'Missing A08 exhaust'):
+                self.manifest(exhaust_dependency=True,exhaust=exhaust)
+    def test_public_exhaust(self):
+        self.public(DIGEST,DIGEST,DIGEST,DIGEST)
+        for expected,served in ((DIGEST,None),(DIGEST,'d'*64),('',DIGEST)):
+            with self.subTest(expected=expected,served=served),self.assertRaisesRegex(AssertionError,'Public A08 exhaust'):
+                self.public(DIGEST,DIGEST,expected,served)
+    def test_browser_exhaust(self):
+        result=self.browser(DIGEST,DIGEST,DIGEST,DIGEST,DIGEST,DIGEST)
+        self.assertEqual(result.returncode,0,result.stderr)
+        for expected,local,served in ((DIGEST,None,None),(DIGEST,DIGEST,None),(DIGEST,DIGEST,'d'*64),('',DIGEST,DIGEST),('bad','bad','bad')):
+            with self.subTest(expected=expected,local=local,served=served):
+                self.assertNotEqual(self.browser(DIGEST,DIGEST,DIGEST,expected,local,served).returncode,0)
+        self.assertNotEqual(self.browser('',None,None,DIGEST,DIGEST,DIGEST).returncode,0)
     def test_workflow_wiring(self):
         self.assertEqual(WORKFLOW.count('a08_finish_source_sha256: ${{ steps.studio_identity.outputs.a08_finish_source_sha256 }}'),1)
         self.assertEqual(WORKFLOW.count('EXPECTED_A08_FINISH: ${{ steps.studio_identity.outputs.a08_finish_source_sha256 }}'),1)
         self.assertEqual(WORKFLOW.count('EXPECTED_A08_FINISH: ${{ needs.build.outputs.a08_finish_source_sha256 }}'),2)
         self.assertIn("output.write('a08_finish_source_sha256=' + info.get('a08_finish_source_sha256', '')",WORKFLOW)
+        self.assertEqual(WORKFLOW.count('a08_exhaust_source_sha256: ${{ steps.studio_identity.outputs.a08_exhaust_source_sha256 }}'),1)
+        self.assertEqual(WORKFLOW.count('EXPECTED_A08_EXHAUST: ${{ needs.build.outputs.a08_exhaust_source_sha256 }}'),2)
+        self.assertIn("output.write('a08_exhaust_source_sha256=' + info.get('a08_exhaust_source_sha256', '')",WORKFLOW)
 
 
 if __name__=='__main__': unittest.main()
