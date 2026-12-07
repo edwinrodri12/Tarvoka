@@ -11,6 +11,7 @@ var _icon: Control
 var _name: Label
 var _status: Label
 var _health: ProgressBar
+var _health_fill: StyleBoxFlat
 var _stats: Label
 var _details: Label
 
@@ -67,12 +68,16 @@ func _ready() -> void:
 func _set_health_tint(ratio: float) -> void:
     if _health == null:
         return
-    var gauge := StyleBoxFlat.new()
-    gauge.bg_color = Color("#2DD793") if ratio > 0.55 else (Color("#F4C33C") if ratio > 0.28 else Color("#ED5963"))
-    gauge.set_corner_radius_all(4)
-    _health.add_theme_stylebox_override("fill",gauge)
+    var tint: Color = Color("#2DD793") if ratio > 0.55 else (Color("#F4C33C") if ratio > 0.28 else Color("#ED5963"))
+    if _health_fill == null:
+        _health_fill = StyleBoxFlat.new()
+        _health_fill.bg_color = tint
+        _health_fill.set_corner_radius_all(4)
+        _health.add_theme_stylebox_override("fill",_health_fill)
+    elif _health_fill.bg_color != tint:
+        _health_fill.bg_color = tint
 
-func bind_dossier(data: Dictionary) -> void:
+func bind_dossier(data: Dictionary, faction_tint: Variant = null) -> void:
     if data.is_empty() or str(data.get("kind","none")) not in ["friendly","enemy","building"]:
         hide()
         return
@@ -83,7 +88,13 @@ func bind_dossier(data: Dictionary) -> void:
     _name.text = str(data.get("name",""))
     _status.text = str(data.get("status",data.get("owner","")))
     if is_unit:
-        _icon.call("configure",str(data.get("role","line")),VisualStyle.faction_color(0 if kind == "friendly" else 1))
+        # Allegiance is relative to the viewer; the visual faction belongs
+        # to the actual engine side. Main passes its resolved public palette.
+        var side: Variant = data.get("faction")
+        var tint: Color = faction_tint if faction_tint is Color else (VisualStyle.faction_color(side) if side is int and side in [0,1] else Color.WHITE)
+        var role: String = str(data.get("role","line"))
+        if _icon.get("role") != role or _icon.get("faction_tint") != tint:
+            _icon.call("configure",role,tint)
         var current: int = maxi(0,int(data.get("hp",0)))
         var full: int = maxi(1,int(data.get("max_hp",current)))
         _health.max_value = full

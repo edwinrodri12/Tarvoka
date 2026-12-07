@@ -1778,8 +1778,10 @@ func _process(_delta: float) -> void:
         _update_text(compact_info_body,str(info.get("body","")))
         var dossier: Dictionary = DossierData.inspect(board.state,board.selected_id,board.inspected_enemy_id,
             board.selected_factory_pos,board.inspected_cell,viewer)
-        sidebar_dossier.bind_dossier(dossier)
-        compact_dossier.bind_dossier(dossier)
+        var dossier_side: Variant = dossier.get("faction")
+        var dossier_tint: Color = Identity.color_for(board.state,dossier_side) if dossier_side is int and dossier_side in [0,1] else Color.WHITE
+        sidebar_dossier.bind_dossier(dossier,dossier_tint)
+        compact_dossier.bind_dossier(dossier,dossier_tint)
         # Only a real inspected tile gets the compact domain-cost card.
         # A selected unit or enemy always takes precedence over that tile.
         var context: Dictionary = {}
