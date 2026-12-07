@@ -297,7 +297,7 @@ func _check_immersive_move_advisory(main:Control,fixture:Dictionary)->void:
     var pending:Dictionary=board.pending_order
     var quote:Dictionary=main._last_move_risk_snapshot
     var frozen:Dictionary=quote.duplicate(true)
-    var expected:String="Riesgo 0→1 · Cob +0→+1"
+    var expected:String="Riesgo teór. 0→1 · Cob +0→+1"
     assert(hud.order_advisory.is_visible_in_tree() and hud.order_advisory.text==expected)
     assert(hud.order_advisory.tooltip_text.contains(quote["caveat"]))
     hud.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
