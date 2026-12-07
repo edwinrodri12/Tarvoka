@@ -65,11 +65,14 @@ func check_layout_invalidation()->void:
     for g in [first,again,moved,resized,glazed]:
         g.free()
 
-func time_build(script:GDScript,faction:int)->int:
+# Permanent regression uses only the current authored source. A cold
+# assembly is compared to a warm reuse of the same immutable geometry.
+# Historical before/after timing stays in its separate pinned archive.
+func time_build(faction:int,expected:Vector2i)->int:
     var start:int=Time.get_ticks_usec()
-    var model:Node3D=script.call("build",faction,13,true)
+    var model:Node3D=Art.build(faction,13,true)
     var elapsed:int=Time.get_ticks_usec()-start
-    check(int(model.get_meta("m03_static_batch_replaced"))==76 and int(model.get_meta("m03_static_batch_created"))==12,"exact compact inventory")
+    check(Vector2i(int(model.get_meta("m03_static_batch_replaced")),int(model.get_meta("m03_static_batch_created")))==expected,"stable compact inventory")
     model.free()
     return elapsed
 
@@ -77,53 +80,75 @@ func median(values:Array[int])->float:
     values.sort()
     return (float(values[N/2-1])+float(values[N/2]))*0.5
 
+func batch_resources(model:Node3D)->Dictionary:
+    var result:Dictionary={}
+    for item in model.find_children("*","MeshInstance3D",true,false):
+        var part:=item as MeshInstance3D
+        if part.has_meta("m03_static_batch_sources"):
+            result[str(model.get_path_to(part))]=part.mesh
+    return result
+
 func _run()->void:
-    var args:=OS.get_cmdline_user_args()
-    if args.size()!=1 or not FileAccess.file_exists(args[0]):
-        quit(1)
-        return
-    var baseline:=GDScript.new()
-    baseline.source_code=FileAccess.get_file_as_string(args[0]).replace("class_name TarvokaM03CorvetteV1\n","")
-    if baseline.reload()!=OK:
-        quit(1)
-        return
     check_layout_invalidation()
-    # Warm all immutable textures and source meshes before measurements.
+    Art._batch_cache.clear()
+    # Derive the number of batches from the actual neutral model, not an
+    # earlier art revision. Exact V1.30 inventory is still gated elsewhere.
+    var seed:Node3D=Art.build(-1,13,true)
+    var expected:=Vector2i(int(seed.get_meta("m03_static_batch_replaced")),int(seed.get_meta("m03_static_batch_created")))
+    check(expected.y>0 and expected.x>expected.y,"actual compaction reduces meshes")
+    check(Art._batch_cache.size()==expected.y,"bounded authored cache inventory")
+    seed.free()
     for faction in range(-1,8):
-        var old:Node3D=baseline.call("build",faction,13,true)
-        var current:Node3D=Art.build(faction,13,true)
-        var a:Dictionary=batches(old)
-        var b:Dictionary=batches(current)
-        check(a.size()==12 and a==b,"exact batch arrays, labels and material parity faction %d"%faction)
-        old.free()
-        current.free()
-    var hits:int=Art._batch_cache_hits
-    var misses:int=Art._batch_cache_misses
-    var old_times:Array[int]=[]
-    var new_times:Array[int]=[]
-    # Interleave paired measurements to reduce machine drift. The timing
-    # is informational; the structural cache/geometry assertions gate.
+        Art._batch_cache.clear()
+        var cold:Node3D=Art.build(faction,13,true)
+        var signature:Dictionary=batches(cold)
+        var resources:Dictionary=batch_resources(cold)
+        var hits_before:int=Art._batch_cache_hits
+        var misses_before:int=Art._batch_cache_misses
+        var warm:Node3D=Art.build(faction,13,true)
+        check(signature.size()==expected.y and signature==batches(warm),"cold/warm exact arrays, bounds, labels and materials faction %d"%faction)
+        check(resources==batch_resources(warm),"actual mesh resource reuse faction %d"%faction)
+        check(Art._batch_cache_hits-hits_before==expected.y and Art._batch_cache_misses==misses_before,"warm reuse without assembly")
+        # Invalidate cache while both models are alive. The next cold
+        # build must preserve the geometry of already attached models.
+        Art._batch_cache.clear()
+        var rebuilt:Node3D=Art.build(faction,13,true)
+        check(signature==batches(rebuilt) and signature==batches(cold) and signature==batches(warm),"cache eviction cannot mutate live models")
+        cold.free()
+        warm.free()
+        rebuilt.free()
+    var cold_times:Array[int]=[]
+    var warm_times:Array[int]=[]
+    var warm_hits:int=0
+    var warm_misses:int=0
+    # Pair and alternate order. Seed a warm layout before each pair so
+    # warming never counts as a timed cold or warm observation.
     for i in range(N):
         var faction:int=i%9-1
+        var ready:Node3D=Art.build(faction,13,true)
+        ready.free()
         if i%2==0:
-            old_times.append(time_build(baseline,faction))
-            new_times.append(time_build(Art,faction))
-        else:
-            new_times.append(time_build(Art,faction))
-            old_times.append(time_build(baseline,faction))
-    var hit_delta:int=Art._batch_cache_hits-hits
-    var miss_delta:int=Art._batch_cache_misses-misses
-    check(hit_delta==N*12 and miss_delta==0,"all warm compact batches reuse validated mesh without vertex assembly")
-    var old_median:float=median(old_times)
-    var new_median:float=median(new_times)
-    var result:Dictionary={"pairs":N,"old_median_us":old_median,"new_median_us":new_median,"warm_hits":hit_delta,"warm_misses":miss_delta,"factions":9,"exact_batches_per_faction":12}
-    print("M03 CACHE BENCHMARK ",JSON.stringify(result))
+            Art._batch_cache.clear()
+            cold_times.append(time_build(faction,expected))
+        var hits_before:int=Art._batch_cache_hits
+        var misses_before:int=Art._batch_cache_misses
+        warm_times.append(time_build(faction,expected))
+        warm_hits+=Art._batch_cache_hits-hits_before
+        warm_misses+=Art._batch_cache_misses-misses_before
+        if i%2!=0:
+            Art._batch_cache.clear()
+            cold_times.append(time_build(faction,expected))
+        check(Art._batch_cache.size()==expected.y,"bounded cache after repeated rebuild")
+    check(warm_hits==N*expected.y and warm_misses==0,"all warm batches reuse exact resources")
+    var result:Dictionary={"mode":"same-source-cold-vs-warm","pairs":N,"cold_median_us":median(cold_times),"warm_median_us":median(warm_times),"warm_hits":warm_hits,"warm_misses":warm_misses,"factions":9,"batches_per_faction":expected.y,"replaced":expected.x}
+    print("M03 CACHE REGRESSION ",JSON.stringify(result))
     var folder:String=ProjectSettings.globalize_path("res://build/qa/m03-cache")
-    DirAccess.make_dir_recursive_absolute(folder)
+    check(DirAccess.make_dir_recursive_absolute(folder)==OK,"evidence directory")
     var file:=FileAccess.open(folder+"/benchmark.json",FileAccess.WRITE)
+    check(file!=null,"benchmark evidence file")
     if file!=null:
         file.store_string(JSON.stringify(result,"  "))
         file.close()
     if failures==0:
-        print("PASS M03 warm batch cache: exact arrays across nine factions, 432 hits, zero misses, transform/mesh/UV invalidation")
+        print("PASS M03 self-contained cache: nine exact cold/warm factions, bounded resources, zero warm misses and live model isolation")
     quit(0 if failures==0 else 1)
