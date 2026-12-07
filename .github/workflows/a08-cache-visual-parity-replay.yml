@@ -1,0 +1,99 @@
+name: TARVOKA A08 exact pre-cache and cached native visual parity
+on:
+  push:
+    branches: ['qa/a08-cache-visual-parity-20261207']
+    paths: ['.github/workflows/a08-cache-visual-parity-replay.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Download exact native artifacts and check original source identity
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-pil
+          mkdir -p build/qa/a08-cache-visual-parity
+          check_archive() {
+            local run="$1" id="$2" expected="$3" dest="$4" meta
+            test "$(gh run view "$run" --json conclusion --jq .conclusion)" = success
+            meta=$(gh api "repos/$GH_REPO/actions/artifacts/$id")
+            test "$(jq -r .workflow_run.id <<< "$meta")" = "$run"
+            test "$(jq -r .digest <<< "$meta")" = "sha256:$expected"
+            test "$(jq -r .expired <<< "$meta")" = false
+            gh api "repos/$GH_REPO/actions/artifacts/$id/zip" >"$dest"
+            echo "$expected  $dest" | sha256sum -c -
+          }
+          check_archive 47722597272 16018700428 88c16d9f3dfe050cb224b1c4f55c94144eece6db67703d1ceaa3926b5afac8b0 /tmp/a08-before.zip
+          check_archive 47734170299 16022524467 5f9b24ed70df4b2c46dd962b46cc9a8ebe25730fdcbfc73a0584e7a2273afed2 /tmp/a08-after.zip
+          before=$(gh run view 47722597272 --json headSha --jq .headSha)
+          after=$(gh run view 47734170299 --json headSha --jq .headSha)
+          [[ "$before" == 49f08c02* && "$after" == '1eea4082a7f2179e18cdd2b77e5f47760f09733d' ]]
+          for path in tests/test_a08_cockpit_studio.gd tests/test_a08_optional_studio_review.gd scripts/ui/A08BomberV1.gd scripts/ui/BastionStudioAdapter.gd; do
+            test "$(git rev-parse "$before:$path")" = "$(git rev-parse "$after:$path")"
+          done
+          test "$(git rev-parse "$before:scripts/ui/A08InspectionFinishV110.gd")" != "$(git rev-parse "$after:scripts/ui/A08InspectionFinishV110.gd")"
+          export BEFORE="$before" AFTER="$after"
+          /usr/bin/python3 - <<'PY'
+          import hashlib, io, json, os
+          from pathlib import Path
+          from zipfile import ZipFile
+          from PIL import Image, ImageChops
+
+          expected={f'{m}_{s}.png' for m in ('standard','structural','cockpit') for s in ('desktop','mobile')}
+          def read_archive(path):
+              with ZipFile(path) as z:
+                  entries=z.infolist()
+                  assert len(entries)==len({i.filename for i in entries})
+                  assert sum(i.file_size for i in entries)<=200_000_000
+                  assert z.testzip() is None
+                  frames={}
+                  hashes={}
+                  for n in expected:
+                      matches=[i for i in entries if Path(i.filename).name==n and 'a08-cockpit-studio' in i.filename]
+                      assert len(matches)==1, (n, [i.filename for i in entries])
+                      assert matches[0].file_size<=8_000_000
+                      raw=z.read(matches[0])
+                      with Image.open(io.BytesIO(raw)) as im:
+                          assert im.format=='PNG' and 100<im.width<=1280 and 100<im.height<=720
+                          im.verify()
+                      with Image.open(io.BytesIO(raw)) as im:
+                          frames[n]=im.convert('RGB')
+                      hashes[n]=hashlib.sha256(raw).hexdigest()
+                  assert len(set(hashes.values()))==6
+                  return frames,hashes
+          old,old_hashes=read_archive('/tmp/a08-before.zip')
+          new,new_hashes=read_archive('/tmp/a08-after.zip')
+          result={}
+          for n in sorted(expected):
+              a,b=old[n],new[n]
+              assert a.size==b.size
+              dr,dg,db=ImageChops.difference(a,b).split()
+              hist=ImageChops.lighter(ImageChops.lighter(dr,dg),db).histogram()
+              result[n]={'size':list(a.size),'exact_png':old_hashes[n]==new_hashes[n],
+                         'changed_rgb':sum(hist[1:]),'changed_rgb_gt18':sum(hist[19:]),
+                         'before_sha256':old_hashes[n],'after_sha256':new_hashes[n]}
+          receipt={'before_source':os.environ['BEFORE'],'after_source':os.environ['AFTER'],'frames':result,
+                   'max_allowed_changed_rgb_gt18':100}
+          Path('build/qa/a08-cache-visual-parity/receipt.json').write_text(json.dumps(receipt,indent=2)+'\n')
+          print(json.dumps(receipt))
+          assert all(row['changed_rgb_gt18']<=100 for row in result.values()), 'Visual cache parity threshold exceeded'
+          print('PASS A08 CACHE VISUAL PARITY: six decoded native frames')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a08-cache-visual-parity
+          path: build/qa/a08-cache-visual-parity/
+          if-no-files-found: warn
+          retention-days: 14
