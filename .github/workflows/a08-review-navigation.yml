@@ -3,7 +3,7 @@ on:
   pull_request:
     paths: ['.github/workflows/tarvoka-3d-pages.yml','tools/build_a08_navigation_fixtures.py','tools/test_a08_review_navigation.cjs','.github/workflows/a08-review-navigation.yml']
   push:
-    branches: ['main', 'integration/a08-inspection-ux-provenance-20261207']
+    branches: ['main', 'integration/a08-inspection-ux-provenance-20261207', 'qa/a08-macro-navigation-20261207']
     paths: ['.github/workflows/tarvoka-3d-pages.yml','tools/build_a08_navigation_fixtures.py','tools/test_a08_review_navigation.cjs','.github/workflows/a08-review-navigation.yml']
 permissions:
   contents: read
@@ -18,6 +18,7 @@ jobs:
       - name: Exercise actual generated HTML on desktop and landscape mobile
         run: |
           set -euo pipefail
+          node --check tools/check_a08_shared_webgl.cjs
           python3 tools/build_a08_navigation_fixtures.py
           npm install --no-save playwright-core
           python3 -m http.server 8139 --bind 127.0.0.1 --directory build/qa/a08-navigation-fixtures >/tmp/a08-nav-http.log 2>&1 &
