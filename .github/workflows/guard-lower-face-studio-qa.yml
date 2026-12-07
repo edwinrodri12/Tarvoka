@@ -42,7 +42,7 @@ jobs:
           p=Path('build/qa/guard-lower-face-studio')
           r=json.loads((p/'receipt.json').read_text())
           assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
-          assert len(r['rows'])==4 and r['factions']==8
+          assert len(r['rows'])==4 and r['factions']==8 and r['connected_control_checks']==8
           for row in r['rows']:
               w,h=row['size']
               v=row['variant']

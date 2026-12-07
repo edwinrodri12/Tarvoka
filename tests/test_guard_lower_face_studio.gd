@@ -15,6 +15,29 @@ func _capture_review(view: SubViewport,label: String)->PackedByteArray:
     check(im.save_png(LOWER_FACE_STUDIO_OUT+"/"+label+".png")==OK,"save "+label)
     return im.get_data()
 
+# Exercise the connected controls instead of only calling the comparison API.
+func _review_button(studio: Control,label: String)->Button:
+    var panel: Control=studio.get("_guard_grip_panel") as Control
+    if panel==null:
+        check(false,"missing actual Guard panel")
+        return null
+    var matches: Array[Button]=[]
+    for item in panel.find_children("*","Button",true,false):
+        var button: Button=item as Button
+        if button.text==label:
+            matches.append(button)
+    check(matches.size()==1,"exactly one connected control: "+label)
+    return matches[0] if matches.size()==1 else null
+
+func _press_review(studio: Control,label: String)->bool:
+    var button: Button=_review_button(studio,label)
+    if button==null or not button.is_visible_in_tree() or button.disabled:
+        check(false,"usable actual button: "+label)
+        return false
+    var previous: Node3D=studio.model_root
+    button.pressed.emit()
+    return is_instance_valid(studio.model_root) and studio.model_root!=previous
+
 func _assert_variant(studio: Control,variant: int,stage: int)->void:
     var art: Node3D=studio.model_root
     var info: Dictionary=studio.call("_guard_entry_evidence")
@@ -58,7 +81,8 @@ func _run()->void:
         var yaw: float=studio._yaw
         var zoom: float=studio._zoom
         for variant in [1,2]:
-            check(studio.call("_guard_grip_compare",true,true,true,true,true,true,variant),"experimental selection")
+            var label: String="Mandíbula · prueba" if variant==1 else "Máscara · prueba"
+            check(_press_review(studio,label),"connected experimental selection")
             check(studio.preview==view and studio._yaw==yaw and studio._zoom==zoom,"same camera and viewport")
             _assert_variant(studio,variant,0)
             var next: PackedByteArray=await _capture_review(view,"%dx%d_%d"%[size.x,size.y,variant])
@@ -66,7 +90,7 @@ func _run()->void:
             check(_pixel_gate(proof),"localized actual changes")
             rows.append({"size":[size.x,size.y],"variant":variant,"proof":proof})
             previous=next
-        check(studio.call("_studio_apply_guard_entry","proteccion"),"return to certified")
+        check(_press_review(studio,"Protección facial · revisión"),"connected return to certified")
         _assert_variant(studio,0,0)
     for faction in range(8):
         studio.call("_on_faction",faction)
@@ -88,6 +112,14 @@ func _run()->void:
     check(studio.model_root.has_meta(Mask.FLAG),"explicit LOD retains selection")
     studio.call("_display_role","infantry_engineer")
     check(not studio.model_root.has_meta(Jaw.FLAG) and not studio.model_root.has_meta(Mask.FLAG),"other role unaffected")
+    var engineer: Node3D=studio.model_root
+    for label in ["Mandíbula · prueba","Máscara · prueba"]:
+        var hidden: Button=_review_button(studio,label)
+        check(hidden!=null and not hidden.is_visible_in_tree(),"experimental buttons hidden for engineer")
+        if hidden!=null:
+            # Even a stale signal must not change the current role/model.
+            hidden.pressed.emit()
+            check(studio.model_root==engineer and not engineer.has_meta(Jaw.FLAG) and not engineer.has_meta(Mask.FLAG),"hidden control cannot mutate specialist")
     studio.call("_display_role","line")
     check(studio.call("_studio_apply_guard_entry","proteccion") and not studio.model_root.has_meta(Jaw.FLAG),"role switch resets experimental selection")
     studio.free()
@@ -95,7 +127,7 @@ func _run()->void:
     if file==null:
         check(false,"receipt")
     else:
-        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"factions":8,"failures":failures},"  "))
+        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"factions":8,"connected_control_checks":8,"failures":failures},"  "))
         file.close()
     if failures>0:
         quit(1)
