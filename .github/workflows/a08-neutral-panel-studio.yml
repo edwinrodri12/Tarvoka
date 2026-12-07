@@ -3,12 +3,13 @@ on:
   push:
     branches: ['integration/a08-neutral-panel-studio-candidate-20261207', 'staging/a08-neutral-depth-current-main-20261207']
     paths: ['scripts/ui/A08BomberV1.gd','scripts/ui/A08NeutralPanelFinishReview.gd','scripts/ui/BastionStudioAdapter.gd','tests/test_a08_neutral_panel_studio.gd','.github/workflows/a08-neutral-panel-studio.yml']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   native:
     runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
         with:
@@ -26,7 +27,7 @@ jobs:
           export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
           test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
           mkdir -p build/qa/a08-neutral-panel-studio
-          sha256sum scripts/ui/A08BomberV1.gd scripts/ui/A08NeutralPanelFinishReview.gd scripts/ui/BastionStudioAdapter.gd tests/test_a08_neutral_panel_studio.gd > build/qa/a08-neutral-panel-studio/source.sha256
+          sha256sum scripts/ui/A08BomberV1.gd scripts/ui/A08NeutralPanelFinishReview.gd scripts/ui/BastionStudioAdapter.gd tests/test_a08_neutral_panel_studio.gd tests/test_a08_engine_macro.gd tests/test_guard_a08_role_isolation.gd scripts/ui/UnitModels3D.gd scripts/ui/InfantryGuardFaceFinish.gd scripts/ui/A08InspectionFinishV110.gd scripts/ui/A08ExhaustInspectionReview.gd > build/qa/a08-neutral-panel-studio/source.sha256
           timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/a08-neutral-panel-studio/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/a08-neutral-panel-studio/import.log; then exit 1; fi
           timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_neutral_panel_studio.gd 2>&1 | tee build/qa/a08-neutral-panel-studio/native.log
@@ -49,6 +50,9 @@ jobs:
           r=json.loads((p/'receipt.json').read_text())
           assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
           assert set(r['layouts'])=={'desktop','mobile'}
+          guard=json.loads(Path('build/qa/guard-a08-isolation/receipt.json').read_text())
+          assert guard['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and guard['failures']==0
+          assert guard['retired']==48 and guard['retained']==0 and len(guard['rows'])==8
           names={f'{mode}_{layout}.png' for mode in ('exhaust','neutral','restored','control0','control1','control2') for layout in ('desktop','mobile')}
           assert {f.name for f in p.glob('*.png')}==names
           images,hashes={},{}
@@ -70,6 +74,7 @@ jobs:
               controls=[images[f'control{i}_{layout}.png'] for i in range(3)]
               assert all(x.size==a.size for x in controls)
               record=r['layouts'][layout]
+              assert record['clip']==[0.5,24.0]
               assert record['baseline_digest']==record['restored_digest'] and all(x==record['baseline_digest'] for x in record['control_digests']) and len(record['control_digests'])==3
               control_deltas=[delta(a,x,18) for x in controls]
               restore=delta(a,c,18)
