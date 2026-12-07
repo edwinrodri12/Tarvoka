@@ -93,6 +93,7 @@ func _run() -> void:
     _check_spent_capture_routes()
     _check_movement_batch()
     _check_invalid_site_phase()
+    _check_contradictory_site_projection()
     _check_tree_visibility(own)
     widget.bind_site({})
     assert(not widget.visible)
@@ -493,3 +494,48 @@ func _check_invalid_site_phase() -> void:
     assert(projections==72 and blocked==144 and recovered==8)
     widget.queue_free()
     print("PASS invalid site phases: 72 projections, 144 stale signals denied, 8 restored actions, no mutation")
+
+# The compact widget must not accept stale secondary fields when a newer
+# phase says that the site is read-only. Recovery uses the original data.
+func _check_contradictory_site_projection() -> void:
+    var widget: Control = SiteBar.new()
+    root.add_child(widget)
+    var picks: Array = []
+    var purchases: Array = []
+    widget.capturer_requested.connect(func(uid: String,pos: Vector2i): picks.append([uid,pos]))
+    widget.production_requested.connect(func(pos: Vector2i): purchases.append(pos))
+    var denied: int = 0
+    var recovered: int = 0
+    for side in [0,1]:
+        var own := Vector2i(0 if side==0 else 9,3)
+        var state: Dictionary = Session.start([
+            Roles.make_unit("A",side,own+Vector2i(1 if side==0 else -1,0),"line"),
+            Roles.make_unit("X",1-side,Vector2i(5,6),"line")
+        ],Scenarios.terrain(0),side,false,false,true)
+        var live: Dictionary = SiteData.describe(state,own,side)
+        assert(live["production"] and live["capturer_count"]==1)
+        var frozen: Dictionary = live.duplicate(true)
+        for phase in ["review","unavailable","invalid",null]:
+            widget.bind_site(live)
+            var stale: Dictionary=live.duplicate(true)
+            stale["action_phase"]=phase
+            widget.bind_site(stale)
+            assert(not widget.capturer_menu.visible and not widget.production_button.visible)
+            assert(widget.capturer_menu.get_popup().item_count==0)
+            var count: int=picks.size()
+            var bought: int=purchases.size()
+            widget.capturer_menu.get_popup().id_pressed.emit(0)
+            widget.production_button.pressed.emit()
+            assert(picks.size()==count and purchases.size()==bought)
+            denied+=2
+        widget.bind_site(live)
+        var count: int=picks.size()
+        var bought: int=purchases.size()
+        widget.capturer_menu.get_popup().id_pressed.emit(0)
+        widget.production_button.pressed.emit()
+        assert(picks.size()==count+1 and purchases.size()==bought+1)
+        recovered+=2
+        assert(live==frozen)
+    assert(denied==16 and recovered==4)
+    widget.queue_free()
+    print("PASS contradictory site projection: 16 stale signals denied, 4 restored actions")
