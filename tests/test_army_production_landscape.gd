@@ -203,6 +203,22 @@ func _run() -> void:
     var row_id:int=menu.production_purchase_buttons["line"].get_instance_id()
     main._process(0.0)
     assert(menu.production_purchase_buttons["line"].get_instance_id()==row_id)
+    # Explicit refresh sees B while Main has cached A; restoring A before
+    # the next frame must still refresh the catalog, despite equal keys.
+    var main_key:int=main._battle_summary_key()
+    var funds:int=board.state["economy"]["credits"][0]
+    board.state["economy"]["credits"][0]=0
+    menu.refresh()
+    assert(menu.production_available_count==0)
+    board.state["economy"]["credits"][0]=funds
+    assert(main._battle_summary_key()==main_key)
+    main._process(0.0)
+    assert(menu.production_available_count>0 and not menu.production_purchase_buttons["line"].disabled)
+    menu._filter_production(1)
+    menu._set_army_filter(1)
+    if not menu._show_extra_commands:
+        menu._toggle_more_commands()
+    row_id=menu.production_purchase_buttons["line"].get_instance_id()
     menu._request_production("line")
     assert(menu.production_confirm_dialog.visible)
     var equal_ref:Dictionary=board.state
@@ -232,6 +248,7 @@ func _run() -> void:
     assert(board.selected_factory_pos==old_pos and menu.production_available_count>0)
     assert(board.state==legal_state)
     print("PASS live command center: stable rows, equal-state replacement, AI/funds refresh and no passive factory selection")
+    print("PASS command center cache recovery: explicit temporary mutation cannot hide a restored Main key")
 
     # Screen selection is read-only, and the original match was never saved
     # or changed by the previews.

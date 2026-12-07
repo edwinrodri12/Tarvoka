@@ -640,6 +640,7 @@ func sync_live(main_summary_key:int)->void:
     var more_open:bool=_show_extra_commands
     # A passive refresh must not select a new factory behind the player.
     refresh(false)
+    _last_main_summary_key=main_summary_key
     _set_army_filter(army_filter)
     _filter_production(production_filter)
     if more_open and not _show_extra_commands:
@@ -1052,6 +1053,9 @@ func refresh(allow_auto_select:bool=true) -> void:
     _description(tutorial,"Carretera: vehículos motorizados recorren 2 casillas por punto de movimiento; infantería, 1. Bosque: cobertura +1. Montaña: +2 y ventaja de altura. Ciudad: +1.")
     _cached_signature=_live_signature()
     _cached_state=board.state
+    # An explicit refresh can observe a temporary in-place mutation
+    # between Main frames. Never trust the previous Main key afterward.
+    _last_main_summary_key=null
     _reflow()
 
 func _change_production_site(index: int) -> void:

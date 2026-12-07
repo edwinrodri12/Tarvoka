@@ -28,6 +28,7 @@ on:
       - 'tests/test_weather_battles.gd'
       - 'tests/test_dynamic_weather_forecast.gd'
       - 'tests/test_road_command_menu.gd'
+      - 'tests/test_confirm_orders.gd'
       - 'tests/test_skirmish_combat_preview.gd'
       - 'tests/test_tactical_briefing.gd'
       - 'tests/test_unit_art.gd'
@@ -58,6 +59,7 @@ on:
       - 'tests/test_army_production_landscape.gd'
       - 'tests/test_building_info_menu.gd'
       - 'tests/test_road_command_menu.gd'
+      - 'tests/test_confirm_orders.gd'
       - 'tests/test_skirmish_combat_preview.gd'
       - 'tests/test_tactical_briefing.gd'
       - 'tests/test_unit_art.gd'
@@ -123,6 +125,7 @@ jobs:
             test_weather_battles \
             test_dynamic_weather_forecast \
             test_road_command_menu \
+            test_confirm_orders \
             test_skirmish_combat_preview \
             test_tactical_briefing \
             test_unit_art \
@@ -160,6 +163,7 @@ jobs:
               test_army_production_landscape)
                 grep -Fxq 'PASS production availability headline: six blocked states and legal recovery match the catalog' "/tmp/${test}.log"
                 grep -Fxq 'PASS live command center: stable rows, equal-state replacement, AI/funds refresh and no passive factory selection' "/tmp/${test}.log"
+                grep -Fxq 'PASS command center cache recovery: explicit temporary mutation cannot hide a restored Main key' "/tmp/${test}.log"
                 grep -Fxq 'PASS army and production: 2-column 35+ roster, real unit stats, legal purchase gating, actual costs and no combat mutations' "/tmp/${test}.log"
                 ;;
               test_building_info_menu)
@@ -227,6 +231,11 @@ jobs:
                 grep -Fxq 'PASS legacy stale order cancellation: three cancel controls recover without an actor or site' "/tmp/${test}.log"
                 grep -Fxq 'PASS production dialog dismissals: hidden window and native Cancel retire the quote without mutation' "/tmp/${test}.log"
                 grep -Fxq 'PASS motorized roads and command menu: vehicle bonus, infantry separation, fuel, AI preview, battle navigation, production and compact mobile resupply' "/tmp/${test}.log"
+                ;;
+              test_confirm_orders)
+                grep -Fxq 'PASS direct confirmation context: campaign, AI and comparison retain exact pending order until recovery' "/tmp/${test}.log"
+                grep -Fxq 'PASS staged order turn boundary: exact pending identity, explicit cancellation and legal turn' "/tmp/${test}.log"
+                grep -Fxq 'PASS staged orders: movement, same-target confirm, attack, cancel, stale target and turn reset' "/tmp/${test}.log"
                 ;;
               test_skirmish_combat_preview)
                 grep -Fxq 'PASS classic combat forecast boundary: five valid pure quotes denied by context, fifteen forced confirmations and recovery' "/tmp/${test}.log"
