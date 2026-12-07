@@ -4,9 +4,11 @@ import json
 import tarfile
 import tempfile
 import unittest
+import struct
+import zlib
 from pathlib import Path
 from zipfile import ZipFile
-from review_m03_cross_proof import verify_native,receipt,sha,ART,CONTROLS,FRAME,framing,verify_bundle,inspection_identity,COMPACT,browser_sources,IDENTITIES
+from review_m03_cross_proof import verify_native,receipt,sha,ART,CONTROLS,FRAME,framing,verify_bundle,inspection_identity,COMPACT,browser_sources,IDENTITIES,verify_actions,ACTION_FILES,ACTION_SEQUENCE,action_rgb
 from review_m03_evidence import budget,frame_inventory
 
 def fixture(revision='1.4'):
@@ -34,6 +36,8 @@ def fixture(revision='1.4'):
     if revision in COMPACT:
         frames['native.log']+=(''.join(f'\nM03 COMPACT INVENTORY faction={f} replaced=76 created=12 net=64' for f in range(-1,8))).encode()
         frames['frame.log']+=b'\nPASS M03 precise frame: actual physical vertices, conservative FX envelope, 28 intermediate action rasters'
+    if revision=='1.29':
+        frames['frame.log']+=b'\nPASS M03 visible-side impact: both flanks, two viewport sizes, eight real effect rasters and exact restoration'
     return frames
 
 class CrossTests(unittest.TestCase):
@@ -160,6 +164,46 @@ class CrossTests(unittest.TestCase):
         wrong=copy.deepcopy(identities); wrong[ART]='0'*64
         with self.assertRaisesRegex(ValueError,'native/browser source differs'):
             browser_sources(public,wrong,True,manifest)
+    def test_actual_action_pixels_and_tampering(self):
+        width,height=500,672
+        # Actual opaque PNG with filter zero; mutate controlled pixel counts.
+        base=bytearray(bytes([32,64,96])*width*height)
+        base[-3]=48
+        def encode(rgb):
+            def chunk(tag,data):
+                return struct.pack('>I',len(data))+tag+data+struct.pack('>I',zlib.crc32(tag+data)&0xffffffff)
+            raw=b''.join(b'\0'+rgb[y*width*3:(y+1)*width*3] for y in range(height))
+            return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',width,height,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(raw))+chunk(b'IEND',b'')
+        counts={'navigate':200,'attack':60,'bullet':50,'explosive':100,'sinking':1000,'sunk':12000}
+        events=[{'button':label,'serial':i+1} for i,label in enumerate(ACTION_SEQUENCE)]
+        for i,k in [(0,'wake'),(2,'flash'),(4,'bullet'),(6,'wave'),(8,'sinking')]:
+            events[i]['seen']=k
+        frames={};web={}
+        for name in ACTION_FILES:
+            pixels=bytearray(base); n=counts.get(name,0)
+            for i in range(n):
+                pixels[3*i]=44
+            data=encode(pixels)
+            file='actions/'+name+'.png'
+            web[file]=data
+            frames[name]={'file':file,'png_sha256':sha(data),'rgb_sha256':sha(pixels),'changed_pixels':n}
+        row={'manual_selection':{'returned_model':'m','viewport_id':'v'},'info':{'viewport_width':width,'viewport_height':720},'action_replay':{'schema':1,'method':'actual Godot canvas clicks and compositor PNGs','model_id':'m','viewport_id':'v','rect':{'x':0,'y':48,'width':width,'height':672},'events':events,'frames':frames}}
+        self.assertEqual(action_rgb(web['actions/healthy.png']),base)
+        verify_actions(web,row)
+        bad=copy.deepcopy(row);bad['action_replay']['events'][3]['serial']=99
+        with self.assertRaisesRegex(ValueError,'receipt sequence'):
+            verify_actions(web,bad)
+        bad=copy.deepcopy(row);bad['action_replay']['frames']['bullet']['changed_pixels']=51
+        with self.assertRaisesRegex(ValueError,'recomputed pixel count'):
+            verify_actions(web,bad)
+        bad=copy.deepcopy(row);bad['action_replay']['frames']['bullet']={**frames['healthy'],'file':'actions/bullet.png'}
+        altered={**web,'actions/bullet.png':web['actions/healthy.png']}
+        with self.assertRaisesRegex(ValueError,'missing action pixel witness'):
+            verify_actions(altered,bad)
+        bad=copy.deepcopy(row);bad['action_replay']['frames']['repaired']={**frames['bullet'],'file':'actions/repaired.png'}
+        altered={**web,'actions/repaired.png':web['actions/bullet.png']}
+        with self.assertRaisesRegex(ValueError,'restore exact pixels'):
+            verify_actions(altered,bad)
     def test_actual_bundle_and_mutations(self):
         manifest={'bundle_sha256':sha(b'PCK')}
         def write(path, pck=b'PCK', duplicate=False, navigation=True):

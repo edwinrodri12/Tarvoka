@@ -234,6 +234,7 @@ async function checkActualActions(page,info,out,PNG){
       let best=null,bestCount=-1;
       for(const packet of packets){
         const image=crop(packet),n=changed(baseline,image);
+        if(key==='sinking'&&n>=min){best=image;bestCount=n;break;}
         if(n>bestCount){best=image;bestCount=n;}
       }
       need(best&&bestCount>=min,'no actual pixel witness '+label+' ('+bestCount+')');
