@@ -1095,11 +1095,13 @@ jobs:
             assert.equal(sceneDifference(base,changed,layout.scene).fraction,1);
             console.log('PASS CITY CAMERA RASTER FILTER: 3 crop controls, 7 invalid layouts rejected');
           }
-          async function auditCamera(page,canvas,mode,width,height,mobile){
-            const layout=JSON.parse(fs.readFileSync('build/city-browser-qa/'+mode+'-layout.json','utf8'));
-            validateCameraLayout(layout,mode,width,height,process.env.CITY_ART_SHA);
+          async function auditCamera(page,canvas,mode,width,height,mobile,fixture=null){
+            const layout=fixture?fixture.layout:JSON.parse(fs.readFileSync('build/city-browser-qa/'+mode+'-layout.json','utf8'));
+            validateCameraLayout(layout,mode,width,height,fixture?fixture.source:process.env.CITY_ART_SHA);
             const rect=layout.scene;
-            const save=(name,bytes)=>fs.writeFileSync('build/city-browser-qa/'+mode+'-camera-'+name+'.png',bytes);
+            const save=(name,bytes)=>{
+              if(!fixture)fs.writeFileSync('build/city-browser-qa/'+mode+'-camera-'+name+'.png',bytes);
+            };
             async function nextFrame(){
               const before=await page.evaluate(()=>window.__cityBrowserAudit.draws);
               await page.waitForFunction(n=>window.__cityBrowserAudit.draws>=n+16,before,{timeout:30000});
@@ -1140,8 +1142,74 @@ jobs:
             assert(recovery.fraction<=Math.max(.005,initial.noise.fraction*3,restored.noise.fraction*3),mode+' inverse camera did not restore raster');
             assert(reverse.fraction>=.01,mode+' inverse camera did not move model');
             const receipt={layout,delta,recovery,reverse,noise:[initial.noise,rotated.noise,restored.noise],input:mobile?'touch':'mouse'};
-            console.log('CITY CAMERA QA '+JSON.stringify({mode,...receipt}));
+            if(!fixture)console.log('CITY CAMERA QA '+JSON.stringify({mode,...receipt}));
             return receipt;
+          }
+          // Synthetic 2D fixture verifies the exact input/raster contract.
+          // Its synthetic draw counter and frames must never certify Godot.
+          async function cameraInputSelfTest(browser){
+            const source='a123456789';
+            const fixtures=[
+              ['fixture-mouse',1280,720,false,'valid'],
+              ['fixture-touch',760,390,true,'valid'],
+              ['fixture-left-noop',760,390,true,'left-noop'],
+              ['fixture-right-noop',1280,720,false,'right-noop']
+            ];
+            for(const [mode,width,height,mobile,behavior] of fixtures){
+              const layout={mode,source,native_orbit:true,width,height,logical:[width,height],left:[.1,.85,.2,.1],right:[.4,.85,.2,.1],scene:[0,.15,1,.6],faction:[.4,.02,.2,.08]};
+              const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,isMobile:mobile,hasTouch:mobile});
+              try{
+                const page=await context.newPage(),errors=[];
+                page.on('pageerror',error=>errors.push(String(error)));
+                await page.goto('about:blank');
+                await page.setContent('<meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;overflow:hidden}canvas{display:block;width:100vw;height:100vh;touch-action:none}</style><canvas id="canvas"></canvas>');
+                await page.evaluate(({layout,behavior})=>{
+                  const c=document.querySelector('canvas');c.width=innerWidth;c.height=innerHeight;
+                  const ctx=c.getContext('2d',{alpha:false});
+                  let state=0;
+                  const audit=window.__cityBrowserAudit={draws:0};
+                  window.fixtureInputs=[];
+                  const contains=(r,x,y)=>x>=r[0]&&x<=r[0]+r[2]&&y>=r[1]&&y<=r[1]+r[3];
+                  c.addEventListener('pointerup',event=>{
+                    const r=c.getBoundingClientRect(),x=(event.clientX-r.x)/r.width,y=(event.clientY-r.y)/r.height;
+                    let action='other';
+                    if(contains(layout.left,x,y)){action='left';if(behavior!=='left-noop')state=1;}
+                    else if(contains(layout.right,x,y)){action='right';if(behavior!=='right-noop')state=0;}
+                    window.fixtureInputs.push({action,pointer:event.pointerType});
+                  });
+                  function render(){
+                    ctx.fillStyle='#182430';ctx.fillRect(0,0,c.width,c.height);
+                    const rect=layout.scene;
+                    ctx.fillStyle='#405460';ctx.fillRect(rect[0]*c.width,rect[1]*c.height,rect[2]*c.width,rect[3]*c.height);
+                    for(let j=0;j<7;j++){
+                      ctx.fillStyle=['#9aa8b5','#927b6a','#677a61','#c5b497'][j%4];
+                      const x=(.13+j*.09+(state?.1:0))*c.width;
+                      ctx.fillRect(x,(.22+j%3*.07)*c.height,.07*c.width,.27*c.height);
+                    }
+                    for(const key of ['left','right']){
+                      const r=layout[key];ctx.fillStyle='#485762';
+                      ctx.fillRect(r[0]*c.width,r[1]*c.height,r[2]*c.width,r[3]*c.height);
+                    }
+                    audit.draws+=16;requestAnimationFrame(render);
+                  }
+                  render();
+                },{layout,behavior});
+                const run=()=>auditCamera(page,page.locator('#canvas'),mode,width,height,mobile,{layout,source});
+                let result=null;
+                if(behavior==='valid'){
+                  result=await run();
+                  assert.equal(result.recovery.fraction,0);
+                }else{
+                  await assert.rejects(run,behavior==='left-noop'?/orbit left did not change model raster/:/inverse camera did not restore raster/);
+                }
+                const inputs=await page.evaluate(()=>window.fixtureInputs);
+                assert.deepEqual(inputs.map(i=>i.action),behavior==='left-noop'?['left']:['left','right']);
+                assert(inputs.every(i=>i.pointer===(mobile?'touch':'mouse')));
+                assert.equal(errors.length,0,errors.join('\n'));
+                console.log('CITY SYNTHETIC CAMERA '+JSON.stringify({mode,behavior,inputs,delta:result?.delta??null,recovery:result?.recovery??null}));
+              }finally{await context.close();}
+            }
+            console.log('PASS CITY SYNTHETIC CAMERA INPUT: 2 reversible controls, 2 inert controls rejected');
           }
           async function audit(browser,mode,width,height,mobile){
             const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,isMobile:mobile,hasTouch:mobile});
@@ -1209,6 +1277,7 @@ jobs:
               args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
             try{
               await gpuObserverSelfTest(browser);
+              await cameraInputSelfTest(browser);
               await audit(browser,'desktop',1280,720,false);
               await audit(browser,'mobile-landscape',760,390,true);
               console.log('PASS CITY CAMERA INPUT: 2 real reversible orbits via mouse and touch');
@@ -1224,6 +1293,7 @@ jobs:
           grep -Fxq 'PASS CITY DOWNLOAD STREAM OBSERVER: 4 valid transfer pairs, 16 invalid protocol cases rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY SYNTHETIC GPU: 3 actual WebGL fixtures, draw pause and context loss verified' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY CAMERA RASTER FILTER: 3 crop controls, 7 invalid layouts rejected' /tmp/city-browser-qa.log
+          grep -Fxq 'PASS CITY SYNTHETIC CAMERA INPUT: 2 reversible controls, 2 inert controls rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY CAMERA INPUT: 2 real reversible orbits via mouse and touch' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY WEBGL PACKAGE: 2 exact PCK/WASM downloads, 2 real WebGL contexts and nonuniform canvas captures' /tmp/city-browser-qa.log
       - name: Archive city browser evidence
