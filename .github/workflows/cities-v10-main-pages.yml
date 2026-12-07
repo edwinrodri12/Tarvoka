@@ -787,10 +787,11 @@ jobs:
             }
             console.log('PASS CITY SYNTHETIC GPU: 3 actual WebGL fixtures, draw pause and context loss verified');
           }
-          // Chromium's default inspector cache evicts large WASM bodies.
-          // Observe the actual page target with an explicit CDP buffer and
-          // hash each response immediately at loadingFinished. No request
-          // interception, replacement, independent fetch or cache fallback.
+          // Stream the actual browser response incrementally. The Chromium
+          // inspector may evict a complete WASM body even with larger buffers.
+          // streamResourceContent returns the prefix already received and
+          // supplies all subsequent bytes on dataReceived. Never refetch,
+          // intercept, replace or fall back to a separate HTTP request.
           async function observePackageDownloads(context,page,mode,identities=expected){
             const session=await context.newCDPSession(page);
             const names=Object.keys(identities);
@@ -800,11 +801,33 @@ jobs:
             const pending=new Map(),actual={},requests=new Map();
             let resolveAll,rejectAll,settled=false;
             const done=new Promise((resolve,reject)=>{resolveAll=resolve;rejectAll=reject;});
-            // A failure before navigation resolves must not become an
-            // unhandled rejection. Await the original promise below.
             done.catch(()=>{});
             const fail=error=>{if(!settled){settled=true;rejectAll(error);}};
             const timer=setTimeout(()=>fail(Error(mode+' package observation timeout')),120000);
+            function append(item,data){
+              assert(typeof data==='string',mode+' missing streamed binary data: '+item.name);
+              const chunk=Buffer.from(data,'base64');
+              item.bytes+=chunk.length;
+              assert(item.bytes<=identities[item.name].size,mode+' package stream overrun: '+item.name);
+              item.hash.update(chunk);
+            }
+            function finish(item){
+              if(settled||!item.finished||!item.prefixReady)return;
+              try{
+                assert(!item.verified,mode+' repeated stream completion: '+item.name);
+                item.verified=true;
+                const identity=identities[item.name];
+                assert.equal(item.bytes,identity.size,mode+' package stream length: '+item.name);
+                assert.equal(item.reported,identity.size,mode+' package reported data length: '+item.name);
+                const digest=item.hash.digest('hex');
+                assert.equal(digest,identity.sha256,mode+' package stream digest: '+item.name);
+                actual[item.name]=digest;
+                console.log('CITY DOWNLOAD STREAM '+JSON.stringify({mode,name:item.name,bytes:item.bytes,sha256:digest,chunks:item.chunks}));
+                if(names.every(name=>Object.hasOwn(actual,name))){
+                  settled=true;resolveAll(actual);
+                }
+              }catch(error){fail(error);}
+            }
             session.on('Network.requestWillBeSent',event=>{
               const name=names.find(name=>packageRoute(event.request.url,event.request.method,name));
               if(!name)return;
@@ -812,77 +835,131 @@ jobs:
                 fail(Error(mode+' redirected or duplicate package request: '+name));return;
               }
               requests.set(name,event.requestId);
-              pending.set(event.requestId,{name,response:null,reading:false});
+              pending.set(event.requestId,{name,response:null,prefixReady:false,finished:false,verified:false,queue:[],queuedBytes:0,bytes:0,reported:0,chunks:0,hash:crypto.createHash('sha256')});
             });
-            session.on('Network.responseReceived',event=>{
+            session.on('Network.responseReceived',async event=>{
               const item=pending.get(event.requestId);
-              if(!item)return;
-              item.response=event.response;
-              if(!packageRoute(event.response.url,'GET',item.name)||event.response.status!==200||event.response.fromDiskCache||event.response.fromServiceWorker)
-                fail(Error(mode+' unexpected package response: '+item.name));
+              if(!item||settled)return;
+              try{
+                assert(!item.response,mode+' duplicate package response: '+item.name);
+                item.response=event.response;
+                assert(packageRoute(event.response.url,'GET',item.name)&&event.response.status===200&&!event.response.fromDiskCache&&!event.response.fromServiceWorker&&!event.response.fromPrefetchCache,mode+' unexpected package response: '+item.name);
+                const prefix=await session.send('Network.streamResourceContent',{requestId:event.requestId});
+                if(settled)return;
+                append(item,prefix.bufferedData);
+                // dataReceived events can arrive before the command reply.
+                // Apply them only after the returned prefix, in wire order.
+                for(const chunk of item.queue)append(item,chunk);
+                item.queue.length=0;
+                item.queuedBytes=0;
+                item.prefixReady=true;
+                finish(item);
+              }catch(error){fail(error);}
+            });
+            session.on('Network.dataReceived',event=>{
+              const item=pending.get(event.requestId);
+              if(!item||settled)return;
+              try{
+                assert(!item.finished&&Number.isSafeInteger(event.dataLength)&&event.dataLength>=0,mode+' invalid stream event: '+item.name);
+                item.reported+=event.dataLength;
+                assert(item.reported<=identities[item.name].size,mode+' package reported length overrun: '+item.name);
+                // Before streaming is enabled, CDP reports only lengths.
+                // Those bytes are included in bufferedData.
+                if(typeof event.data==='string'){
+                  const length=Buffer.from(event.data,'base64').length;
+                  assert.equal(length,event.dataLength,mode+' streamed chunk length: '+item.name);
+                  item.chunks++;
+                  if(item.prefixReady)append(item,event.data);
+                  else{
+                    item.queuedBytes+=length;
+                    assert(item.queuedBytes<=identities[item.name].size,mode+' package queued length overrun: '+item.name);
+                    item.queue.push(event.data);
+                  }
+                }else if(item.prefixReady&&event.dataLength>0){
+                  throw Error(mode+' missing post-prefix stream bytes: '+item.name);
+                }
+              }catch(error){fail(error);}
             });
             session.on('Network.loadingFailed',event=>{
               if(pending.has(event.requestId))fail(Error(mode+' package download failed: '+event.errorText));
             });
-            session.on('Network.loadingFinished',async event=>{
+            session.on('Network.loadingFinished',event=>{
               const item=pending.get(event.requestId);
               if(!item||settled)return;
-              try{
-                assert(item.response&&!item.reading,mode+' missing or repeated package response: '+item.name);
-                item.reading=true;
-                const body=await session.send('Network.getResponseBody',{requestId:event.requestId});
-                assert(body.base64Encoded===true,mode+' expected binary package body: '+item.name);
-                actual[item.name]=verifyPackageBytes(Buffer.from(body.body,'base64'),identities[item.name],mode+' '+item.name);
-                if(names.every(name=>Object.hasOwn(actual,name))&&!settled){
-                  settled=true;resolveAll(actual);
-                }
-              }catch(error){fail(error);}
+              if(!item.response||item.finished){fail(Error(mode+' missing or repeated package response: '+item.name));return;}
+              item.finished=true;
+              finish(item);
             });
             return {done,close:async()=>{clearTimeout(timer);await session.detach();}};
           }
-          // Exercise the exact asynchronous observer with deterministic
-          // protocol events, independent of browser network availability.
+          // Deterministic protocol fixtures exercise the prefix race, wire
+          // ordering and failure paths of the exact observer implementation.
           async function downloadObserverSelfTest(){
-            const bytes={'index.pck':Buffer.from([0,1,2,3]),'index.wasm':Buffer.from([0,97,115,109,1,0,0,0])};
+            const bytes={'index.pck':Buffer.from([0,1,2,3,4,5]),'index.wasm':Buffer.from([0,97,115,109,1,0,0,0])};
             const ids=Object.fromEntries(Object.entries(bytes).map(([name,b])=>[name,{size:b.length,sha256:sha(b)}]));
-            for(const kind of ['valid','digest','length','status','cache','worker','duplicate','redirect','failed','missing','nonbinary']){
-              const handlers=new Map(),calls=[];
+            const good=['valid','early-finish','full-prefix','no-prefix'];
+            const bad=['digest','length','status','cache','worker','prefetch','duplicate','redirect','failed','missing','missing-prefix','missing-chunk','chunk-length','overrun','stream-error','duplicate-finish'];
+            for(const kind of [...good,...bad]){
+              const handlers=new Map(),calls=[],prefixes=new Map();
               const session={
                 on:(name,fn)=>handlers.set(name,fn),
                 detach:async()=>{calls.push('detach');},
                 send:async(method,args)=>{
                   calls.push(method);
                   if(method==='Network.enable'){
-                    assert(args.maxResourceBufferSize>ids['index.wasm'].size&&args.maxTotalBufferSize>12);
+                    assert(args.maxResourceBufferSize>ids['index.wasm'].size&&args.maxTotalBufferSize>14);
                     return {};
                   }
-                  assert.equal(method,'Network.getResponseBody');
-                  let body=bytes[args.requestId];
-                  if(args.requestId==='index.pck'&&kind==='digest')body=Buffer.from([9,1,2,3]);
-                  if(args.requestId==='index.pck'&&kind==='length')body=body.subarray(1);
-                  return {body:body.toString('base64'),base64Encoded:kind!=='nonbinary'};
+                  assert.equal(method,'Network.streamResourceContent');
+                  if(kind==='stream-error')throw Error('fixture stream failure');
+                  return await new Promise(resolve=>prefixes.set(args.requestId,resolve));
                 }
               };
-              const obs=await observePackageDownloads({newCDPSession:async()=>session},{},'fixture',ids);
-              const emit=async(name,event)=>handlers.get('Network.'+name)(event);
+              const obs=await observePackageDownloads({newCDPSession:async()=>session},{},'fixture-'+kind,ids);
+              const emit=(name,event)=>handlers.get('Network.'+name)(event);
               try{
                 for(const name of Object.keys(bytes)){
                   const request={requestId:name,request:{url:base+name,method:'GET'}};
                   if(kind==='redirect')request.redirectResponse={status:302};
-                  await emit('requestWillBeSent',request);
-                  if(kind==='duplicate')await emit('requestWillBeSent',request);
-                  if(kind==='failed'){await emit('loadingFailed',{requestId:name,errorText:'fixture'});continue;}
-                  if(kind!=='missing')await emit('responseReceived',{requestId:name,response:{url:base+name,status:kind==='status'?206:200,fromDiskCache:kind==='cache',fromServiceWorker:kind==='worker'}});
-                  await emit('loadingFinished',{requestId:name});
+                  emit('requestWillBeSent',request);
+                  if(kind==='duplicate')emit('requestWillBeSent',request);
+                  if(kind==='failed'){emit('loadingFailed',{requestId:name,errorText:'fixture'});continue;}
+                  if(kind==='missing'){emit('loadingFinished',{requestId:name});continue;}
+                  const response=emit('responseReceived',{requestId:name,response:{url:base+name,status:kind==='status'?206:200,fromDiskCache:kind==='cache',fromServiceWorker:kind==='worker',fromPrefetchCache:kind==='prefetch'}});
+                  if(!prefixes.has(name)){await response;continue;}
+                  let body=bytes[name];
+                  if(name==='index.pck'&&kind==='digest')body=Buffer.from([9,1,2,3,4,5]);
+                  if(name==='index.pck'&&kind==='length')body=body.subarray(1);
+                  if(name==='index.pck'&&kind==='overrun')body=Buffer.concat([body,Buffer.from([0])]);
+                  const split=kind==='full-prefix'?body.length:kind==='no-prefix'?0:2;
+                  const prefix=body.subarray(0,split),tail=body.subarray(split);
+                  if(prefix.length)emit('dataReceived',{requestId:name,dataLength:prefix.length});
+                  if(kind==='missing-chunk'){
+                    prefixes.get(name)({bufferedData:prefix.toString('base64')});
+                    await response;
+                    emit('dataReceived',{requestId:name,dataLength:tail.length});
+                  }else{
+                    if(tail.length){
+                      const cut=Math.min(2,tail.length);
+                      const first=tail.subarray(0,cut),second=tail.subarray(cut);
+                      emit('dataReceived',{requestId:name,dataLength:first.length+(kind==='chunk-length'?1:0),data:first.toString('base64')});
+                      if(second.length)emit('dataReceived',{requestId:name,dataLength:second.length,data:second.toString('base64')});
+                    }
+                    if(kind==='early-finish'||kind==='duplicate-finish')emit('loadingFinished',{requestId:name});
+                    if(kind==='duplicate-finish')emit('loadingFinished',{requestId:name});
+                    prefixes.get(name)(kind==='missing-prefix'?{}:{bufferedData:prefix.toString('base64')});
+                    await response;
+                  }
+                  if(kind!=='early-finish'&&kind!=='duplicate-finish')emit('loadingFinished',{requestId:name});
                 }
-                if(kind==='valid'){
+                if(good.includes(kind)){
                   assert.deepEqual(await obs.done,Object.fromEntries(Object.entries(ids).map(([n,v])=>[n,v.sha256])));
-                  assert.equal(calls.filter(c=>c==='Network.getResponseBody').length,2);
+                  assert.equal(calls.filter(c=>c==='Network.streamResourceContent').length,2);
                 }else await assert.rejects(obs.done);
               }finally{await obs.close();}
               assert.equal(calls.at(-1),'detach');
             }
-            console.log('PASS CITY DOWNLOAD OBSERVER: 1 valid transfer pair, 10 invalid protocol cases rejected');
+            console.log('PASS CITY DOWNLOAD STREAM OBSERVER: 4 valid transfer pairs, 16 invalid protocol cases rejected');
           }
           async function audit(browser,mode,width,height,mobile){
             const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,isMobile:mobile,hasTouch:mobile});
@@ -957,7 +1034,7 @@ jobs:
           grep -Fxq 'PASS CITY PIXEL FILTER: 1 varied fixture, 5 invalid frames rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY RUNTIME FILTER: 1 valid receipt, 12 invalid receipts rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY OBSERVER FILTER: identity, unrelated canvas, forwarding, failed call, context loss' /tmp/city-browser-qa.log
-          grep -Fxq 'PASS CITY DOWNLOAD OBSERVER: 1 valid transfer pair, 10 invalid protocol cases rejected' /tmp/city-browser-qa.log
+          grep -Fxq 'PASS CITY DOWNLOAD STREAM OBSERVER: 4 valid transfer pairs, 16 invalid protocol cases rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY SYNTHETIC GPU: 3 actual WebGL fixtures, draw pause and context loss verified' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY WEBGL PACKAGE: 2 exact PCK/WASM downloads, 2 real WebGL contexts and nonuniform canvas captures' /tmp/city-browser-qa.log
       - name: Archive city browser evidence
