@@ -21,6 +21,13 @@ ART='scripts/ui/M03CorvetteV1.gd'
 CONTROLS='scripts/ui/M03StudioControlsV1.gd'
 FRAME='scripts/ui/M03StudioFrameV1.gd'
 IDENTITIES={ART:'m03_source_sha256',CONTROLS:'m03_controls_sha256',FRAME:'m03_frame_sha256'}
+# Revision-specific, independently measured compact inspection contracts.
+# Each state pairs ordinary mesh count, compact mesh count and triangles.
+COMPACT={
+    '1.23': (6448, {0:(293,229,5852),3:(318,254,6218)}),
+    '1.26': (6472, {0:(297,233,5876),3:(322,258,6242)}),
+}
+SUPPORTED=('1.3','1.4','1.14',*COMPACT)
 
 def need(ok, why):
     if not ok:
@@ -83,7 +90,7 @@ def receipt(data):
 def verify_native(native, historical=False):
     proof=json.loads(native['native-proof.json'])
     revision=proof.get('revision')
-    need(revision in ('1.3','1.4') and proof.get('schema')==1 and proof.get('states')==135 and proof.get('frames')==24,'native revision or coverage')
+    need(revision in SUPPORTED and proof.get('schema')==1 and proof.get('states')==135 and proof.get('frames')==24,'native revision or coverage')
     need(not historical or revision=='1.3','historical frame exception only V1.3')
     need(commit(proof.get('checkout')) and native['checkout.txt'].decode().strip()==proof['checkout'],'native checkout')
     source=receipt(native['source-sha256.txt'])
@@ -110,6 +117,17 @@ def verify_native(native, historical=False):
     budgets=proof['budgets']['13']
     visible=budgets['visible_triangles_D0_D4']
     need(len(visible)==5 and all(type(x) is int and x>0 for x in visible[:4]) and visible[4]==0,'native stage budgets')
+    if revision in COMPACT:
+        allocated,states=COMPACT[revision]
+        need(budgets['allocated_triangles']==allocated,'native exact compact allocation')
+        need(set(source)=={ART,'tests/test_m03_corvette_v1.gd'},'native exact source inventory')
+        for row in workload['states']:
+            if row['lod']==13 and row['damage'] in states:
+                ordinary,_,triangles=states[row['damage']]
+                need(row['visible_meshes']==ordinary and row['visible_triangles']==triangles,'native exact inspection inventory')
+        for faction in range(-1,8):
+            success_log(native['native.log'],f'M03 COMPACT INVENTORY faction={faction} replaced=76 created=12 net=64')
+        success_log(native['frame.log'],'PASS M03 precise frame: actual physical vertices, conservative FX envelope, 28 intermediate action rasters')
     return proof,identities
 
 def framing(info, width, height):
@@ -122,6 +140,28 @@ def framing(info, width, height):
     need(type(info.get('frame_points')) is int and info['frame_points']>0,'missing model bounds')
     panel=info['compact_panel']
     need(panel.get('state_row') is True and panel.get('quick_actions')==2 and number(panel.get('min_touch_height')) and panel['min_touch_height']>=40 and number(panel.get('min_visible_ratio')) and 0.95<=panel['min_visible_ratio']<=1,'browser mobile controls clipped')
+
+def inspection_identity(info,stage,revision):
+    if revision=='1.14':
+        expected={'expected_fx_alpha':11,'visible_fx_alpha':11 if stage==3 else 0,'hull_surfaces':2,'hull_normal_maps':2}
+    elif revision in COMPACT:
+        _,states=COMPACT[revision]
+        need(stage in states,'unknown inspection stage')
+        _,meshes,triangles=states[stage]
+        expected={'expected_fx_alpha':18,'visible_fx_alpha':11 if stage==3 else 0,'hull_surfaces':3,'hull_normal_maps':3,
+                  'static_batch_replaced':76,'static_batch_created':12,'visible_meshes':meshes,'triangles':triangles}
+    else:
+        return
+    need(all(type(info.get(k)) is int and info[k]==v for k,v in expected.items()),'browser exact inspection inventory')
+    if revision in COMPACT:
+        panel=info['compact_panel']
+        need(panel['min_touch_height']>=44 and panel['min_visible_ratio']>=0.97,'browser modern controls clipped')
+        env=[info.get(k) for k in ('envelope_min_x','envelope_min_y','envelope_max_x','envelope_max_y')]
+        need(all(type(v) in (int,float) and math.isfinite(v) for v in env),'invalid animation envelope')
+        need(0<=env[0]<env[2]<=1 and 0<=env[1]<env[3]<=1,'browser animation envelope clipped')
+        need(info.get('projection_method')=='physical_vertices_fx_envelope' and type(info.get('projected_vertices')) is int and
+             info['projected_vertices']>=triangles*3 and type(info.get('behind_camera')) is int and info['behind_camera']==0,
+             'browser projection inventory')
 
 def verify_web(web, native, identities, candidate, public=False, expected_manifest=None):
     manifest=json.loads(web['studio-version.json'])
@@ -158,6 +198,7 @@ def verify_web(web, native, identities, candidate, public=False, expected_manife
         need(i.get('factions')==9 and i.get('lod_states')==3 and i.get('damage_states')==5,'browser selector inventory')
         need(i.get('visible_smoke') is (stage==3) and i.get('visible_fire') is (stage==3),'browser damage state')
         framing(i,width,height)
+        inspection_identity(i,stage,native['revision'])
         name=f'm03-{width}-D{stage}.png'
         data=web[name]
         need(data[:8]==b'\x89PNG\r\n\x1a\n' and int.from_bytes(data[16:20],'big')==width and int.from_bytes(data[20:24],'big')==height,'browser PNG dimensions')

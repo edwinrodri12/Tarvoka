@@ -6,19 +6,34 @@ import tempfile
 import unittest
 from pathlib import Path
 from zipfile import ZipFile
-from review_m03_cross_proof import verify_native,receipt,sha,ART,CONTROLS,FRAME,framing,verify_bundle
+from review_m03_cross_proof import verify_native,receipt,sha,ART,CONTROLS,FRAME,framing,verify_bundle,inspection_identity,COMPACT
 from review_m03_evidence import budget,frame_inventory
 
-def fixture():
-    frames={name:name.encode() for name in frame_inventory('1.4')}
+def fixture(revision='1.4'):
+    frames={name:name.encode() for name in frame_inventory(revision)}
     rows=[dict(faction=f,lod=l,damage=d,allocated_meshes=40+l,allocated_triangles=1000+l*50,visible_meshes=0 if d==4 else 25+d,visible_triangles=0 if d==4 else 500+l*30+d*30) for f in range(-1,8) for l in (6,8,13) for d in range(5)]
-    workload=dict(revision='1.4',states=rows,unique_resources=50,instances=9*sum(40+l for l in (6,8,13)))
+    if revision in COMPACT:
+        allocated,states=COMPACT[revision]
+        for row in rows:
+            if row['lod'] in (6,8):
+                row['allocated_triangles']={6:1332,8:1532}[row['lod']]
+            else:
+                d=row['damage']
+                row['allocated_meshes']=330
+                row['allocated_triangles']=allocated
+                ordinary,_,triangles=states[0 if d<3 else 3]
+                row['visible_meshes']=0 if d==4 else ordinary
+                row['visible_triangles']=0 if d==4 else triangles+50*d if d<3 else triangles
+    workload=dict(revision=revision,states=rows,unique_resources=50,instances=sum(row['allocated_meshes'] for row in rows if row['damage']==0))
     raw=json.dumps(workload).encode()
     sources={ART:sha(b'art'),'tests/test_m03_corvette_v1.gd':sha(b'test')}
     def txt(d):
         return ''.join(f'{v}  {k}\n' for k,v in d.items()).encode()
-    proof={'schema':1,'revision':'1.4','checkout':'a'*40,'states':135,'frames':24,'source_sha256':sources,'workload_sha256':sha(raw),'png_sha256':{k:sha(v) for k,v in frames.items()},'budgets':budget(workload,'1.4'),'unique_resources':workload['unique_resources'],'instances':workload['instances']}
-    frames.update({'native-proof.json':json.dumps(proof).encode(),'checkout.txt':b'a'*40,'source-sha256.txt':txt(sources),'workload.json':raw,'native.log':b'Godot Engine v4.3\nPASS M03 V1.4: 27 variants, 135 states, 24 actual native renders','controls.log':b'Godot Engine v4.3\nPASS M03 native controls: actual buttons, selectors, rebuild, delayed effects, sinking and detach','frame.log':b'Godot Engine v4.3\nPASS M03 shared-camera helper: three viewport shapes, two aspect modes, four angles, stable D4 and zoom','controls-audit-sha256.txt':txt({CONTROLS:sha(b'controls')}),'frame-sha256.txt':txt({FRAME:sha(b'frame')})})
+    proof={'schema':1,'revision':revision,'checkout':'a'*40,'states':135,'frames':24,'source_sha256':sources,'workload_sha256':sha(raw),'png_sha256':{k:sha(v) for k,v in frames.items()},'budgets':budget(workload,revision),'unique_resources':workload['unique_resources'],'instances':workload['instances']}
+    frames.update({'native-proof.json':json.dumps(proof).encode(),'checkout.txt':b'a'*40,'source-sha256.txt':txt(sources),'workload.json':raw,'native.log':f'Godot Engine v4.3\nPASS M03 V{revision}: 27 variants, 135 states, 24 actual native renders'.encode(),'controls.log':b'Godot Engine v4.3\nPASS M03 native controls: actual buttons, selectors, rebuild, delayed effects, sinking and detach','frame.log':b'Godot Engine v4.3\nPASS M03 shared-camera helper: three viewport shapes, two aspect modes, four angles, stable D4 and zoom','controls-audit-sha256.txt':txt({CONTROLS:sha(b'controls')}),'frame-sha256.txt':txt({FRAME:sha(b'frame')})})
+    if revision in COMPACT:
+        frames['native.log']+=(''.join(f'\nM03 COMPACT INVENTORY faction={f} replaced=76 created=12 net=64' for f in range(-1,8))).encode()
+        frames['frame.log']+=b'\nPASS M03 precise frame: actual physical vertices, conservative FX envelope, 28 intermediate action rasters'
     return frames
 
 class CrossTests(unittest.TestCase):
@@ -73,6 +88,56 @@ class CrossTests(unittest.TestCase):
         i['compact_panel']['min_visible_ratio']=1.2
         with self.assertRaisesRegex(ValueError,'controls clipped'):
             framing(i,844,390)
+    def test_modern_native_exact_inventory(self):
+        for revision in COMPACT:
+            f=fixture(revision)
+            self.assertEqual(verify_native(f)[0]['revision'],revision)
+            bad=copy.deepcopy(f)
+            bad['native.log']=bad['native.log'].replace(b'faction=7 replaced=76',b'faction=7 replaced=75')
+            with self.assertRaisesRegex(ValueError,'success marker'):
+                verify_native(bad)
+            bad=copy.deepcopy(f)
+            bad['frame.log']=bad['frame.log'].replace(b'28 intermediate',b'27 intermediate')
+            with self.assertRaisesRegex(ValueError,'success marker'):
+                verify_native(bad)
+            # Recompute every receipt after tampering: the independent,
+            # revision-specific inventory must still detect the mismatch.
+            bad=copy.deepcopy(f)
+            workload=json.loads(bad['workload.json'])
+            for row in workload['states']:
+                if row['lod']==13 and row['damage']==0:
+                    row['visible_meshes']-=1
+            bad['workload.json']=json.dumps(workload).encode()
+            proof=json.loads(bad['native-proof.json'])
+            proof['workload_sha256']=sha(bad['workload.json'])
+            proof['budgets']=budget(workload,revision)
+            bad['native-proof.json']=json.dumps(proof).encode()
+            with self.assertRaisesRegex(ValueError,'exact inspection inventory'):
+                verify_native(bad)
+    def test_modern_browser_contract(self):
+        for revision,(_,states) in COMPACT.items():
+            for stage,(_,meshes,triangles) in states.items():
+                info=dict(expected_fx_alpha=18,visible_fx_alpha=11 if stage==3 else 0,hull_surfaces=3,hull_normal_maps=3,
+                    static_batch_replaced=76,static_batch_created=12,visible_meshes=meshes,triangles=triangles,
+                    compact_panel=dict(min_touch_height=44,min_visible_ratio=.98),projection_method='physical_vertices_fx_envelope',
+                    projected_vertices=triangles*3,behind_camera=0,envelope_min_x=.05,envelope_min_y=.08,envelope_max_x=.95,envelope_max_y=.92)
+                inspection_identity(info,stage,revision)
+                for key,value in [('visible_meshes',meshes+1),('triangles',float(triangles)),('static_batch_created',13),
+                    ('expected_fx_alpha',17),('hull_normal_maps',2),('envelope_max_x',1.01),('envelope_min_y',float('nan')),
+                    ('behind_camera',False),('projected_vertices',triangles*3-1),('projection_method','legacy_aabb')]:
+                    invalid=copy.deepcopy(info); invalid[key]=value
+                    with self.assertRaises(ValueError):
+                        inspection_identity(invalid,stage,revision)
+                invalid=copy.deepcopy(info); invalid['compact_panel']['min_touch_height']=43
+                with self.assertRaisesRegex(ValueError,'controls clipped'):
+                    inspection_identity(invalid,stage,revision)
+    def test_v114_material_inventory(self):
+        for stage in (0,3):
+            info=dict(expected_fx_alpha=11,visible_fx_alpha=11 if stage==3 else 0,hull_surfaces=2,hull_normal_maps=2)
+            inspection_identity(info,stage,'1.14')
+            info['hull_surfaces']=3
+            with self.assertRaisesRegex(ValueError,'exact inspection inventory'):
+                inspection_identity(info,stage,'1.14')
     def test_actual_bundle_and_mutations(self):
         manifest={'bundle_sha256':sha(b'PCK')}
         def write(path, pck=b'PCK', duplicate=False, navigation=True):
