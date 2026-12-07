@@ -44,6 +44,8 @@ jobs:
             fi
             case "$test" in
               test_p008_compact_hud)
+                grep -Fxq 'PASS HUD anchored host: ten parent-driven resizes, actual allocations and camera touch containment' "$log" || failed=1
+                if grep -Fq 'Nodes with non-equal opposite anchors will have their size overridden after _ready()' "$log"; then failed=1; fi
                 grep -Fxq 'PASS P0-08 compact HUD accessibility geometry' "$log" || failed=1
                 diff -u <(printf '%s\n' \
                   'PASS HUD viewport 568x320: turn text, 44px controls and non-overlapping panels' \
