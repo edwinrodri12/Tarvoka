@@ -1,0 +1,76 @@
+name: TARVOKA A08 neutral panel shared Studio QA
+on:
+  push:
+    branches: ['integration/a08-neutral-panel-studio-candidate-20261207']
+    paths: ['scripts/ui/A08BomberV1.gd','scripts/ui/A08NeutralPanelFinishReview.gd','scripts/ui/BastionStudioAdapter.gd','tests/test_a08_neutral_panel_studio.gd','.github/workflows/a08-neutral-panel-studio.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3 and software renderer
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Test new shared mode and previous macro regression
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
+          mkdir -p build/qa/a08-neutral-panel-studio
+          sha256sum scripts/ui/A08BomberV1.gd scripts/ui/A08NeutralPanelFinishReview.gd scripts/ui/BastionStudioAdapter.gd tests/test_a08_neutral_panel_studio.gd > build/qa/a08-neutral-panel-studio/source.sha256
+          timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/a08-neutral-panel-studio/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/a08-neutral-panel-studio/import.log; then exit 1; fi
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_neutral_panel_studio.gd 2>&1 | tee build/qa/a08-neutral-panel-studio/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/a08-neutral-panel-studio/native.log; then exit 1; fi
+          grep -F 'PASS A08 NEUTRAL STUDIO: five modes, eight factions, two layouts, 24 damage restorations, six native frames' build/qa/a08-neutral-panel-studio/native.log
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_engine_macro.gd 2>&1 | tee build/qa/a08-neutral-panel-studio/macro.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/a08-neutral-panel-studio/macro.log; then exit 1; fi
+          grep -F 'PASS A08 ENGINE MACRO: six native frames, two adaptive layouts, exact rear restoration and safe fallbacks' build/qa/a08-neutral-panel-studio/macro.log
+          sha256sum -c build/qa/a08-neutral-panel-studio/source.sha256
+          /usr/bin/python3 - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          from PIL import Image,ImageChops
+          p=Path('build/qa/a08-neutral-panel-studio')
+          r=json.loads((p/'receipt.json').read_text())
+          assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
+          assert set(r['layouts'])=={'desktop','mobile'}
+          names={f'{mode}_{layout}.png' for mode in ('exhaust','neutral','restored') for layout in ('desktop','mobile')}
+          assert {f.name for f in p.glob('*.png')}==names
+          images,hashes={},{}
+          for n in names:
+              f=p/n
+              with Image.open(f) as im:
+                  assert im.format=='PNG'
+                  rgb=im.convert('RGB')
+                  assert len(rgb.resize((160,90)).quantize(colors=64).getcolors())>=16
+                  images[n]=rgb
+              hashes[n]=hashlib.sha256(f.read_bytes()).hexdigest()
+          def delta(a,b,threshold):
+              r,g,b=ImageChops.difference(a,b).split()
+              return sum(ImageChops.lighter(ImageChops.lighter(r,g),b).histogram()[threshold+1:])
+          result={}
+          for layout in ('desktop','mobile'):
+              a,b,c=[images[f'{mode}_{layout}.png'] for mode in ('exhaust','neutral','restored')]
+              assert a.size==b.size==c.size
+              result[layout]={'changed':delta(a,b,6),'restore':delta(a,c,18)}
+              assert result[layout]['changed']>=100 and result[layout]['restore']<=60
+          (p/'raster.json').write_text(json.dumps({'source_commit':r['source_commit'],'hashes':hashes,'differences':result},indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a08-neutral-panel-studio
+          path: |
+            build/qa/a08-neutral-panel-studio/
+            build/qa/a08-engine-macro/
+          retention-days: 14
