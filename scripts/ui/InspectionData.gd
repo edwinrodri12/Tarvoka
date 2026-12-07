@@ -23,6 +23,20 @@ const SITE_NAMES := {
 static func _card(kind: String, title: String, body: String) -> Dictionary:
     return {"kind":kind, "title":title, "body":body}
 
+# Presentation only: never advertise an available action after a win,
+# on another faction's turn, or with malformed authority fields.
+static func own_action_phase(state: Dictionary, unit: Dictionary) -> String:
+    if ReviewVisibility.finished(state):
+        return "Partida finalizada · solo consulta"
+    var winner: Variant = state.get("winner",-1)
+    var turn_side: Variant = state.get("faction",-1)
+    var owner: Variant = unit.get("faction",-1)
+    if not (winner is int and winner == -1 and turn_side is int and turn_side in [0,1] and owner is int and owner in [0,1]):
+        return "Acciones no disponibles"
+    if turn_side != owner:
+        return "Esperando turno"
+    return "active"
+
 static func _own_unit(state: Dictionary, unit: Dictionary) -> Dictionary:
     var role: String = str(unit.get("role",""))
     var title: String = "%s · %s" % [Roles.label(role),str(unit.get("id",""))]
@@ -47,7 +61,10 @@ static func _own_unit(state: Dictionary, unit: Dictionary) -> Dictionary:
         body += "\nMunicion %d/%d" % [int(unit["ammo"]),Logistics.ammo_capacity(role)]
         if Logistics.fuel_capacity(role) > 0:
             body += "  ·  Combustible %d/%d" % [int(unit["fuel"]),Logistics.fuel_capacity(role)]
-    if bool(unit.get("acted",false)):
+    var phase: String = own_action_phase(state,unit)
+    if phase != "active":
+        body += "\n" + phase
+    elif bool(unit.get("acted",false)):
         body += "\nTurno completado"
     elif bool(unit.get("moved",false)):
         body += "\nMovimiento usado; ataque disponible si el arma lo permite"

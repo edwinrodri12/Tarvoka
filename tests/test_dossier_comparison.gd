@@ -6,6 +6,7 @@ const Session = preload("res://scripts/core/BattleSession.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Dossier = preload("res://scripts/ui/UnitDossierData.gd")
+const Inspection = preload("res://scripts/ui/InspectionData.gd")
 const Compare = preload("res://scripts/ui/UnitComparisonData.gd")
 const FullUnit = preload("res://scripts/ui/UnitDetailData.gd")
 const SiteData = preload("res://scripts/ui/SiteInteractionData.gd")
@@ -163,6 +164,7 @@ func _check_3d_viewport_size_owner() -> void:
     print("PASS 3D viewport resize ownership and manual size preservation")
 
 func _run() -> void:
+    _check_own_action_phase()
     var terrain: Array = Scenarios.terrain(3)
     var modern: Dictionary = Session.start(Roles.modern_armies(),terrain,0,false,false,true,true)
     var saved: Dictionary = modern.duplicate(true)
@@ -297,3 +299,67 @@ func _run() -> void:
             assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(path)) == OK)
     print("PASS unit dossiers and production comparison: visual stats, city fog privacy, real cost/availability and zero state changes")
     quit(0)
+
+
+# Exercise all three read-only presenters. The expected strings are
+# independent of the shared phase helper, and neither state nor fog changes.
+func _check_own_action_phase() -> void:
+    var checks: int = 0
+    var privacy: int = 0
+    var invalid_cell := Vector2i(-1,-1)
+    for side in [0,1]:
+        for fog in [false,true]:
+            var initial: Dictionary=Session.start([
+                Roles.make_unit("OWN",side,Vector2i(1,2),"line"),
+                Roles.make_unit("FOE",1-side,Vector2i(8,5),"tank")
+            ],Scenarios.terrain(0),side,fog,false,true,true)
+            for mode in range(12):
+                var state: Dictionary=initial.duplicate(true)
+                var expected: String="Lista"
+                var body_text: String=""
+                match mode:
+                    1:
+                        state["units"][0]["moved"]=true
+                        expected="Movimiento agotado"
+                        body_text="Movimiento usado; ataque disponible"
+                    2:
+                        state["units"][0]["acted"]=true
+                        expected="Turno completado"
+                        body_text=expected
+                    3,4:
+                        state["faction"]=1-side
+                        state["units"][0]["acted"]=mode==4
+                        expected="Esperando turno"
+                        body_text=expected
+                    5,6:
+                        state["winner"]=side if mode==5 else 1-side
+                        state["units"][0]["moved"]=true
+                        expected="Partida finalizada · solo consulta"
+                        body_text=expected
+                    7,8,9,10,11:
+                        match mode:
+                            7: state["winner"]=2
+                            8: state["winner"]="-1"
+                            9: state["faction"]=-1
+                            10: state["faction"]="0"
+                            11: state["faction"]=false
+                        expected="Acciones no disponibles"
+                        body_text=expected
+                var frozen: Dictionary=state.duplicate(true)
+                var text_card: Dictionary=Inspection.inspect(state,"OWN","",invalid_cell,invalid_cell,side)
+                var card: Dictionary=Dossier.inspect(state,"OWN","",invalid_cell,invalid_cell,side)
+                var full: Dictionary=FullUnit.inspect(state,"OWN",side)
+                assert(text_card["kind"]=="friendly" and card["kind"]=="friendly")
+                assert(card["status"]==expected and full["status"]==expected)
+                if not body_text.is_empty():
+                    assert(str(text_card["body"]).contains(body_text))
+                if mode>=3:
+                    assert(not str(text_card["body"]).contains("ataque disponible"))
+                    assert(not str(text_card["body"]).contains("Turno completado"))
+                if fog:
+                    assert(Dossier.inspect(state,"","FOE",invalid_cell,invalid_cell,side).is_empty())
+                    privacy+=1
+                assert(state==frozen)
+                checks+=1
+    assert(checks==48 and privacy==24)
+    print("PASS own unit action phase: 48 status projections, 24 hidden enemies, three presenters and no mutation")

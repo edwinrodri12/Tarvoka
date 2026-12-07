@@ -1,0 +1,52 @@
+name: TARVOKA isolated Guard boot and helmet finish QA
+on:
+  pull_request:
+    paths:
+      - 'scripts/ui/InfantryGuardBootFinish.gd'
+      - 'tests/test_guard_boot_finish.gd'
+      - '.github/workflows/guard-boot-finish-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Validate real geometry, materials, pose and terrain contact
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/guard-boot-finish
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          sha256sum scripts/ui/InfantryGuardBootFinish.gd scripts/ui/InfantryGuardShoulderReview.gd scripts/ui/InfantryGuardGripReview.gd scripts/ui/InfantryGroundContact.gd scripts/ui/UnitModels3D.gd scripts/ui/BastionStudioAdapter.gd tests/test_guard_boot_finish.gd > build/qa/guard-boot-finish/source.sha256
+          timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/guard-boot-finish/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/guard-boot-finish/import.log; then exit 1; fi
+          timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_guard_boot_finish.gd 2>&1 | tee build/qa/guard-boot-finish/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/guard-boot-finish/native.log; then exit 1; fi
+          grep -Fq 'PASS GUARD BOOT AND HELMET FINISH' build/qa/guard-boot-finish/native.log
+          sha256sum -c build/qa/guard-boot-finish/source.sha256
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          p=Path('build/qa/guard-boot-finish')
+          r=json.loads((p/'receipt.json').read_text())
+          assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
+          assert len(r['rows'])==8 and {x['faction'] for x in r['rows']}==set(range(8))
+          assert all(x['poses']==36 and x['changed_parts']==3 and x['sole_triangles']==64 and abs(x['helmet_roughness']-.7)<1e-5 for x in r['rows'])
+          assert (p/'studio_previous.png').read_bytes()!=(p/'studio_candidate.png').read_bytes()
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guard-boot-finish
+          path: build/qa/guard-boot-finish/
+          if-no-files-found: warn

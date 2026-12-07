@@ -1,0 +1,56 @@
+name: TARVOKA optional Guard equipment battle factory QA
+on:
+  pull_request:
+    paths:
+      - 'scripts/ui/InfantryGuardEquipmentReview.gd'
+      - 'scripts/ui/BattleTerrain3D.gd'
+      - 'tests/test_guard_equipment_battle.gd'
+      - '.github/workflows/guard-equipment-battle-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Validate real geometry, materials, pose and terrain contact
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/guard-equipment-battle
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          sha256sum scripts/ui/InfantryGuardEquipmentReview.gd scripts/ui/BattleTerrain3D.gd scripts/ui/InfantryGuardArmorFinish.gd scripts/ui/InfantryGuardPackFinish.gd scripts/ui/InfantryGuardHelmetTrim.gd scripts/ui/InfantryGuardBootFinish.gd scripts/ui/InfantrySculptFinishV2.gd scripts/ui/InfantryGuardShoulderReview.gd scripts/ui/InfantryGuardGripReview.gd scripts/ui/InfantryGroundContact.gd scripts/ui/UnitModels3D.gd scripts/ui/BastionStudioAdapter.gd tests/test_guard_equipment_battle.gd > build/qa/guard-equipment-battle/source.sha256
+          timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/guard-equipment-battle/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/guard-equipment-battle/import.log; then exit 1; fi
+          timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_guard_equipment_battle.gd 2>&1 | tee build/qa/guard-equipment-battle/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/guard-equipment-battle/native.log; then exit 1; fi
+          grep -Fq 'PASS GUARD EQUIPMENT BATTLE' build/qa/guard-equipment-battle/native.log
+          sha256sum -c build/qa/guard-equipment-battle/source.sha256
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          p=Path('build/qa/guard-equipment-battle')
+          r=json.loads((p/'receipt.json').read_text())
+          assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
+          assert r['poses']==40 and r['faction_checks']==8 and r['retained']==0 and r['map_images']==2
+          assert (p/'map_original.png').read_bytes()!=(p/'map_equipment.png').read_bytes()
+          assert r['report']['guard_equipment_count']==8
+          assert r['original']['instances']==r['optimized']['instances']
+          assert r['optimized']['unique_geometry']<r['original']['unique_geometry']
+          assert r['optimized']['unique_materials']==r['original']['unique_materials']
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guard-equipment-battle
+          path: build/qa/guard-equipment-battle/
+          if-no-files-found: warn

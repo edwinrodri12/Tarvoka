@@ -6,6 +6,16 @@ class_name TarvokaBastionStudioAdapter
 const P06Models = preload("res://scripts/ui/UnitModels3D.gd")
 const A02PreviewArt = preload("res://scripts/ui/A02FpvArtV1.gd")
 const InfantryV1 = preload("res://scripts/ui/InfantryFamilyV1.gd")
+const GuardGripReview = preload("res://scripts/ui/InfantryGuardGripReview.gd")
+const GuardShoulderReview = preload("res://scripts/ui/InfantryGuardShoulderReview.gd")
+const GuardBootFinish = preload("res://scripts/ui/InfantryGuardBootFinish.gd")
+const GuardHelmetTrim = preload("res://scripts/ui/InfantryGuardHelmetTrim.gd")
+const GuardArmorFinish = preload("res://scripts/ui/InfantryGuardArmorFinish.gd")
+const GuardPackFinish = preload("res://scripts/ui/InfantryGuardPackFinish.gd")
+const GuardFaceFinish = preload("res://scripts/ui/InfantryGuardFaceFinish.gd")
+const GuardJawReview = preload("res://scripts/ui/InfantryGuardJawReview.gd")
+const GuardMaskReview = preload("res://scripts/ui/InfantryGuardLowerMaskReview.gd")
+const GuardLod8Review = preload("res://scripts/ui/InfantryGuardLod8Review.gd")
 const MedicFaceReview = preload("res://scripts/ui/MedicStudioSculptReview.gd")
 const LogisticPackReview = preload("res://scripts/ui/LogisticStudioPackReview.gd")
 const LogisticCanteenReview = preload("res://scripts/ui/LogisticStudioCanteenReview.gd")
@@ -315,6 +325,24 @@ var infantry_review_lod: int = 13
 var _infantry_helmet_focus: bool = false
 var _medic_camera_owned: bool = false
 var _medic_camera_saved: Transform3D = Transform3D.IDENTITY
+var _guard_grip_requested: bool = false
+var _guard_finish_requested: bool = false
+var _guard_detail_requested: bool = false
+var _guard_trim_requested: bool = false
+var _guard_armor_requested: bool = false
+var _guard_face_requested: bool = false
+var _guard_lower_face_review: int = 0
+var _guard_face_click_serial: int = 0
+var _guard_face_click_receipt: Dictionary = {}
+# One live actor, at most three variants; no global resource pool.
+var _guard_face_cache_owner_id: int = 0
+var _guard_face_cache: Dictionary = {}
+var _guard_face_cache_builds: int = 0
+var _guard_face_cache_hits: int = 0
+var _guard_control_clock: float = 0.0
+var _guard_control_last: String = ""
+var _guard_inspection_frame: bool = false
+var _guard_grip_panel: VBoxContainer
 var _logistic_v95_requested: bool = false
 var _logistic_v95_panel: VBoxContainer
 var _engineer_history_panel: VBoxContainer
@@ -409,6 +437,10 @@ func _ready() -> void:
     if launch_index>=0:
         role_picker.select(launch_index)
     _display_role(launch_role)
+    if OS.has_feature("web") and launch_role=="line":
+        var guard_art: Variant=JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('arte') || ''",true)
+        _studio_apply_guard_entry(str(guard_art))
+        _guard_web_entry_report.call_deferred()
     if OS.has_feature("web") and launch_role=="infantry_medic":
         var medical_view: Variant=JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('vista') || ''",true)
         _studio_apply_medical_entry_view(str(medical_view))
@@ -679,6 +711,198 @@ func _a02_web_entry_report()->void:
 
 # Read-only evidence from the actual loaded Godot Web model. No external
 # input, remote callbacks, alternate geometry or scene manipulation.
+# Runtime evidence reads the actual rendered model, not the requested URL.
+func _guard_entry_evidence()->Dictionary:
+    if _role!="line" or not is_instance_valid(model_root):
+        return {}
+    var physical: bool=bool(model_root.get_meta(GuardGripReview.FLAG,false))
+    var visible_meshes: int=0
+    var triangles: int=0
+    var transparent: int=0
+    for item in model_root.find_children("*","MeshInstance3D",true,false):
+        var part: MeshInstance3D=item as MeshInstance3D
+        if part.mesh==null or not part.is_visible_in_tree():
+            continue
+        visible_meshes+=1
+        triangles+=int(part.mesh.get_faces().size()/3)
+        for surface in range(part.mesh.get_surface_count()):
+            var material: StandardMaterial3D=part.get_active_material(surface) as StandardMaterial3D
+            if material!=null and (material.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED or material.albedo_color.a<0.999):
+                transparent+=1
+    var contacts: Array[Dictionary]=[]
+    if physical:
+        var parts: Dictionary=GuardGripReview._parts(model_root)
+        if not parts.is_empty():
+            var gun: Node3D=parts["gun"] as Node3D
+            for row in parts["rows"]:
+                var arm: Node3D=row["arm"] as Node3D
+                var palm: MeshInstance3D=row["palm"] as MeshInstance3D
+                var forearm: MeshInstance3D=row["forearm"] as MeshInstance3D
+                var grip: MeshInstance3D=row["grip"] as MeshInstance3D
+                var bounds: AABB=row["bounds"]
+                var center: Vector3=bounds.get_center()
+                var wrist: Vector3=gun.to_global(GuardGripReview._target(row))
+                contacts.append({"side":row["side"],
+                    "palm_error":palm.global_position.distance_to(wrist),
+                    "wrist_error":forearm.to_global(Vector3(center.x,bounds.position.y,center.z)).distance_to(wrist),
+                    "elbow_error":forearm.to_global(Vector3(center.x,bounds.end.y,center.z)).distance_to(arm.to_global(GuardGripReview.ELBOW)),
+                    "inside_grip":grip.mesh.get_aabb().has_point(grip.to_local(wrist)),
+                    "visible":palm.is_visible_in_tree() and forearm.is_visible_in_tree() and grip.is_visible_in_tree()})
+    return {"role":_role,"lod":infantry_review_lod,"edition":_infantry_review_edition(),
+        "physical":physical,"faction":_faction,"damage_stage":InfantryV1.damage_stage(model_root),
+        "visible_meshes":visible_meshes,"visible_triangles":triangles,"transparent_surfaces":transparent,
+        "contacts":contacts,"curved_shoulders":bool(model_root.get_meta(GuardShoulderReview.FLAG,false)),
+        "seated_damage":bool(model_root.get_meta("tarvoka_guard_damage_seated",false)),
+        "framing":_guard_framing_evidence(),"boot_finish":_guard_boot_evidence(),"helmet_trim":_guard_trim_evidence(),"armor_finish":_guard_armor_evidence(),"pack_finish":_guard_pack_evidence(),"face_finish":_guard_face_evidence(),"lower_face_review":_guard_lower_face_evidence()}
+
+func _guard_boot_evidence()->Dictionary:
+    if not is_instance_valid(model_root) or not bool(model_root.get_meta(GuardBootFinish.FLAG,false)):
+        return {}
+    var helmet: MeshInstance3D=model_root.find_child(GuardBootFinish.HELMET,true,false) as MeshInstance3D
+    if helmet==null or not helmet.material_override is StandardMaterial3D:
+        return {}
+    var material: StandardMaterial3D=helmet.material_override as StandardMaterial3D
+    var soles: Array[Dictionary]=[]
+    for side in [-1,1]:
+        var sole: MeshInstance3D=model_root.find_child("V2_Suela_%d"%side,true,false) as MeshInstance3D
+        if sole==null or not sole.mesh is ArrayMesh:
+            return {}
+        var bounds: AABB=sole.mesh.get_aabb()
+        soles.append({"side":side,"triangles":int(sole.mesh.get_faces().size()/3),"bottom":bounds.position.y,"visible":sole.is_visible_in_tree()})
+    return {"helmet_roughness":material.roughness,"helmet_metallic":material.metallic,
+        "helmet_specular":material.metallic_specular,"soles":soles}
+
+func _guard_trim_evidence()->Dictionary:
+    if not is_instance_valid(model_root) or not bool(model_root.get_meta(GuardHelmetTrim.FLAG,false)):
+        return {}
+    var strip: MeshInstance3D=model_root.find_child("V3_IdentidadFrenteCascoMapa",true,false) as MeshInstance3D
+    var legacy: MeshInstance3D=model_root.find_child("V2_FaccionCasco",true,false) as MeshInstance3D
+    if strip==null or legacy==null or not strip.mesh is ArrayMesh:
+        return {}
+    return {"triangles":int(strip.mesh.get_faces().size()/3),"visible":strip.is_visible_in_tree(),
+        "legacy_hidden":not legacy.visible,"same_material":strip.material_override==legacy.material_override,
+        "opaque":strip.material_override is StandardMaterial3D and (strip.material_override as StandardMaterial3D).transparency==BaseMaterial3D.TRANSPARENCY_DISABLED}
+
+func _guard_armor_evidence()->Dictionary:
+    if not is_instance_valid(model_root) or not bool(model_root.get_meta(GuardArmorFinish.FLAG,false)):
+        return {}
+    var parts: Array[Dictionary]=[]
+    for side in [-1,1]:
+        for key in ["Hombrera","V3_IdentidadRodillaMapa"]:
+            var part: MeshInstance3D=model_root.find_child("%s_%d"%[key,side],true,false) as MeshInstance3D
+            if part==null or not part.mesh is ArrayMesh or not part.material_override is StandardMaterial3D:
+                return {}
+            var material: StandardMaterial3D=part.material_override as StandardMaterial3D
+            parts.append({"name":str(part.name),"triangles":int(part.mesh.get_faces().size()/3),"visible":part.is_visible_in_tree(),
+                "opaque":material.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and material.albedo_color.a>=0.999})
+    return {"parts":parts}
+
+func _guard_pack_evidence()->Dictionary:
+    if not is_instance_valid(model_root) or not bool(model_root.get_meta(GuardPackFinish.FLAG,false)):
+        return {}
+    var panel: MeshInstance3D=model_root.find_child(GuardPackFinish.PANEL,true,false) as MeshInstance3D
+    var clasp: MeshInstance3D=model_root.find_child(GuardPackFinish.CLASP,true,false) as MeshInstance3D
+    var legacy: MeshInstance3D=model_root.find_child(GuardPackFinish.LEGACY,true,false) as MeshInstance3D
+    if panel==null or clasp==null or legacy==null or not panel.mesh is ArrayMesh or not clasp.mesh is ArrayMesh:
+        return {}
+    return {"panel_triangles":int(panel.mesh.get_faces().size()/3),"clasp_triangles":int(clasp.mesh.get_faces().size()/3),
+        "panel_visible":panel.is_visible_in_tree(),"clasp_visible":clasp.is_visible_in_tree(),
+        "legacy_hidden":not legacy.visible,"same_material":panel.material_override==legacy.material_override,
+        "opaque":GuardPackFinish._opaque(panel) and GuardPackFinish._opaque(clasp)}
+
+func _guard_face_evidence()->Dictionary:
+    if not is_instance_valid(model_root) or not bool(model_root.get_meta(GuardFaceFinish.FLAG,false)):
+        return {}
+    var parts: Array[Dictionary]=[]
+    for label in [GuardFaceFinish.BROW,GuardFaceFinish.VISOR,GuardFaceFinish.EAR%-1,GuardFaceFinish.EAR%1]:
+        var part: MeshInstance3D=model_root.find_child(label,true,false) as MeshInstance3D
+        if part==null or not part.mesh is ArrayMesh or not part.material_override is StandardMaterial3D:
+            return {}
+        var material: StandardMaterial3D=part.material_override as StandardMaterial3D
+        parts.append({"name":label,"triangles":int(part.mesh.get_faces().size()/3),"visible":part.is_visible_in_tree(),
+            "opaque":material.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and material.albedo_color.a>=0.999})
+    return {"parts":parts}
+
+func _guard_lower_face_evidence()->Dictionary:
+    if _role!="line" or not is_instance_valid(model_root) or not model_root.has_meta(GuardJawReview.FLAG):
+        return {}
+    var parts: Array[Dictionary]=[]
+    for label in [GuardJawReview.CHEEK%-1,GuardJawReview.CHEEK%1,GuardJawReview.CHIN]:
+        var part: MeshInstance3D=model_root.find_child(label,true,false) as MeshInstance3D
+        if part==null or not part.mesh is ArrayMesh or not part.material_override is StandardMaterial3D:
+            return {}
+        var material: StandardMaterial3D=part.material_override as StandardMaterial3D
+        parts.append({"name":label,"triangles":int(part.mesh.get_faces().size()/3),"visible":part.is_visible_in_tree(),"opaque":material.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and material.albedo_color.a>=0.999})
+    return {"variant":"mask" if model_root.has_meta(GuardMaskReview.FLAG) else "jaw","parts":parts}
+
+# Read-only browser pointer evidence, using real clipped native controls.
+# Report only changes, at a bounded rate; never expose callable game actions.
+func _guard_control_full_rect(control: Control)->Array[float]:
+    if not is_instance_valid(control) or not control.is_visible_in_tree():
+        return []
+    var area: Rect2=get_viewport().get_visible_rect()
+    if area.size.x<=0.0 or area.size.y<=0.0:
+        return []
+    var xform: Transform2D=control.get_global_transform_with_canvas()
+    var box: Rect2=Rect2(xform*Vector2.ZERO,xform*control.size-xform*Vector2.ZERO).abs()
+    var a: Vector2=(box.position-area.position)/area.size
+    var b: Vector2=(box.end-area.position)/area.size
+    return [a.x,a.y,b.x,b.y]
+
+func _guard_web_controls_snapshot()->Dictionary:
+    if _role!="line" or (category_picker!=null and category_picker.selected!=0) or not is_instance_valid(_guard_grip_panel):
+        return {}
+    var result: Dictionary={"role":"line","tab":studio_active_tab,"camera":_logistic_control_rect(studio_tab_camera),"buttons":{},"scroll":[],"scrollbar":{},"last_face_selection":_guard_face_click_receipt}
+    var ancestor: Node=_guard_grip_panel.get_parent()
+    while ancestor!=null:
+        if ancestor is ScrollContainer:
+            var scroll: ScrollContainer=ancestor as ScrollContainer
+            result["scroll"]=_guard_control_full_rect(scroll)
+            var bar: VScrollBar=scroll.get_v_scroll_bar()
+            if is_instance_valid(bar) and bar.is_visible_in_tree():
+                result["scrollbar"]={"rect":_guard_control_full_rect(bar),
+                    "value":bar.value,"min":bar.min_value,"max":bar.max_value,"page":bar.page}
+            break
+        ancestor=ancestor.get_parent()
+    for item in _guard_grip_panel.find_children("*","Button",true,false):
+        var button: Button=item as Button
+        var key: String=""
+        match button.text:
+            "Protección facial · revisión": key="protection"
+            "Mandíbula · prueba": key="jaw"
+            "Máscara · prueba": key="mask"
+        if not key.is_empty():
+            var font: Font=button.get_theme_font("font")
+            var text_width: float=font.get_string_size(button.text,HORIZONTAL_ALIGNMENT_LEFT,-1,button.get_theme_font_size("font_size")).x
+            var padding: float=button.get_theme_stylebox("normal").get_minimum_size().x
+            result["buttons"][key]={"visible":_logistic_control_rect(button),"full":_guard_control_full_rect(button),
+                "label_fits":button.size.x>=text_width+padding}
+    return result
+
+func _guard_web_control_tick(delta: float)->void:
+    if not OS.has_feature("web"):
+        return
+    if _role!="line" and _guard_control_last.is_empty():
+        return
+    _guard_control_clock+=maxf(0.0,delta)
+    if _guard_control_clock<0.20:
+        return
+    _guard_control_clock=0.0
+    var snapshot: Dictionary=_guard_web_controls_snapshot()
+    var encoded: String=JSON.stringify(snapshot)
+    if encoded!=_guard_control_last:
+        JavaScriptBridge.eval("window.__tarvokaGuardControls="+encoded,true)
+        _guard_control_last=encoded
+    if snapshot.is_empty():
+        _guard_control_last=""
+
+func _guard_web_entry_report()->void:
+    if not OS.has_feature("web"):
+        return
+    await get_tree().process_frame
+    var evidence: Dictionary=_guard_entry_evidence()
+    JavaScriptBridge.eval("window.__tarvokaGuardEntry="+JSON.stringify(evidence),true)
+
 func _engineer_web_entry_report() -> void:
     await get_tree().process_frame
     if _role!="infantry_engineer" or model_root==null:
@@ -1270,7 +1494,7 @@ func _studio_role_from_link_key(value:String) -> String:
             return "fighter"
         "a08", "bomber", "bombardero":
             return "bomber"
-        "guardia", "line", "infanteria", "infantería":
+        "g01", "guardia", "line", "infanteria", "infantería":
             return "line"
         "comando", "fs24", "fs-24", "infantry_commando":
             return "infantry_commando"
@@ -1297,6 +1521,23 @@ func _studio_web_entry_role() -> String:
 
 # The optional view key is a fixed allowlist, never a path or code.
 # It reuses the active native camera and the normal inspection controls.
+func _studio_apply_guard_entry(value: String)->bool:
+    match value.strip_edges().to_lower():
+        "agarre":
+            return _guard_grip_compare(true)
+        "acabado":
+            return _guard_grip_compare(true,true)
+        "detalle":
+            return _guard_grip_compare(true,true,true)
+        "insignia":
+            return _guard_grip_compare(true,true,true,true)
+        "armadura":
+            return _guard_grip_compare(true,true,true,true,true)
+        "proteccion":
+            return _guard_grip_compare(true,true,true,true,true,true)
+        _:
+            return false
+
 func _studio_apply_medical_entry_view(value: String)->bool:
     if _role!="infantry_medic" or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
         return false
@@ -1509,6 +1750,20 @@ func _install_unified_studio_navigation() -> void:
         "Giro 360°",_infantry_review_spin)
     _add_paired(infantry_360_panel,"Comparar V1",func(): _infantry_review_version(false),
         "Ver última",func(): _infantry_review_version(true))
+    _guard_grip_panel=VBoxContainer.new()
+    _guard_grip_panel.name="GuardiaAgarreFisicoLOD8"
+    infantry_360_panel.add_child(_guard_grip_panel)
+    _add_paired(_guard_grip_panel,"Agarre original",func(): _guard_grip_compare(false),
+        "Agarre físico",func(): _guard_grip_compare(true))
+    _button(_guard_grip_panel,"Acabado curvo",func(): _guard_grip_compare(true,true))
+    _button(_guard_grip_panel,"Casco y botas · revisión",func(): _guard_grip_compare(true,true,true))
+    _button(_guard_grip_panel,"Insignia curva · revisión",func(): _guard_grip_compare(true,true,true,true))
+    _button(_guard_grip_panel,"Blindaje y mochila · revisión",func(): _guard_grip_compare(true,true,true,true,true))
+    _button(_guard_grip_panel,"Protección facial · revisión",func(): _guard_face_button(0))
+    # Full-width controls preserve the explicit experimental label in narrow landscape panels.
+    _button(_guard_grip_panel,"Mandíbula · prueba",func(): _guard_face_button(1))
+    _button(_guard_grip_panel,"Máscara · prueba",func(): _guard_face_button(2))
+    _guard_grip_panel.hide()
     _engineer_history_panel=VBoxContainer.new()
     _engineer_history_panel.name="IngenieroHistorialInspeccion"
     _engineer_history_panel.add_theme_constant_override("separation",6)
@@ -2340,6 +2595,9 @@ func _studio_run_animation(action: String) -> void:
                         _a01_tween.tween_method(Callable(self,"_a01_crash_tick").bind(wreck),
                             0.0,1.0,1.65).set_trans(Tween.TRANS_LINEAR)
             elif InfantryV1.supports(_role):
+                if _role=="line" and _infantry_tween!=null and _infantry_tween.is_valid():
+                    _infantry_tween.kill()
+                    _infantry_tween=null
                 if InfantryV1.set_damage(model_root,selected_stage):
                     if selected_stage==4:
                         P06Models.pose_model(_role,model_root,"idle",1.0)
@@ -2348,6 +2606,8 @@ func _studio_run_animation(action: String) -> void:
                     status_label.text="Infantería · daños D%d · solo arte 3D" % selected_stage
                     if _role=="infantry_medic":
                         _medic_web_entry_report.call_deferred()
+                    elif _role=="line" and OS.has_feature("web"):
+                        _guard_web_entry_report.call_deferred()
             elif _role=="attack_heli":
                 _heli_select_damage(selected_stage)
             else:
@@ -2644,6 +2904,20 @@ func _infantry_review_focus(closeup: bool) -> void:
 func _infantry_review_edition() -> String:
     if not infantry_review_v2:
         return "V1"
+    if _role=="line" and is_instance_valid(model_root) and bool(model_root.get_meta(GuardGripReview.FLAG,false)):
+        if model_root.has_meta(GuardMaskReview.FLAG):
+            return "V2 LOD8 · máscara inferior (experimental)"
+        if model_root.has_meta(GuardJawReview.FLAG):
+            return "V2 LOD8 · mandíbula (experimental)"
+        if model_root.has_meta(GuardFaceFinish.FLAG):
+            return "V2 LOD8 · protección facial (revisión)"
+        if model_root.has_meta(GuardArmorFinish.FLAG):
+            return "V2 LOD8 · blindaje y mochila (revisión)"
+        if model_root.has_meta(GuardHelmetTrim.FLAG):
+            return "V2 LOD8 · insignia curva (revisión)"
+        if model_root.has_meta(GuardBootFinish.FLAG):
+            return "V2 LOD8 · casco y botas (revisión)"
+        return "V2 LOD8 · acabado curvo" if model_root.has_meta(GuardShoulderReview.FLAG) else "V2 LOD8 · agarre físico"
     if _role=="infantry_medic" and is_instance_valid(model_root):
         return str(_medic_preview_report().get("revision","unverified"))
     if _role=="infantry_logistic" and is_instance_valid(model_root) and bool(model_root.get_meta(P06Models.LOGISTIC_STUDIO_PREVIEW,false)):
@@ -2966,12 +3240,224 @@ func _a01_done(art:Node3D)->void:
 # Preserve faction, damage, camera heading and comparison revision.
 func _build_infantry_review(role: String,faction: int,lod: int)->Node3D:
     var art: Node3D=P06Models.build_studio_infantry(role,faction,lod)
+    if role=="line" and lod==8 and _guard_grip_requested:
+        if art==null or not GuardLod8Review.seat_damage(art) or not GuardGripReview.apply(art):
+            if art!=null:
+                art.free()
+            return null
+        if _guard_finish_requested and not GuardShoulderReview.apply(art):
+            art.free()
+            return null
+        if _guard_detail_requested and not GuardBootFinish.apply(art):
+            art.free()
+            return null
+        if _guard_trim_requested and not GuardHelmetTrim.apply(art):
+            art.free()
+            return null
+        if _guard_armor_requested and (not GuardArmorFinish.apply(art) or not GuardPackFinish.apply(art)):
+            art.free()
+            return null
+        if _guard_face_requested and not GuardFaceFinish.apply(art):
+            art.free()
+            return null
+        if _guard_face_requested and _guard_lower_face_review>=1 and not GuardJawReview.apply(art):
+            art.free()
+            return null
+        if _guard_face_requested and _guard_lower_face_review==2 and not GuardMaskReview.apply(art):
+            art.free()
+            return null
     if role=="infantry_logistic" and lod==13 and _logistic_v95_requested:
         if art==null or not LogisticCanteenReview.apply_candidate(art):
             if art!=null:
                 art.free()
             return null
     return art
+
+# A lower-face comparison must not rebuild unrelated coplanar body
+# surfaces or refit the camera: it is a three-resource transaction.
+# Build a validated donor off-tree, then transfer only the actual jaw
+# geometry/materials. Retain the live rig, current pose, damage and viewport.
+func _guard_face_cache_clear(owner_id: int)->void:
+    if _guard_face_cache_owner_id!=owner_id:
+        return
+    _guard_face_cache.clear()
+    _guard_face_cache_owner_id=0
+    _guard_face_cache_builds=0
+    _guard_face_cache_hits=0
+
+func _guard_face_rows(actor: Node3D)->Array[Dictionary]:
+    var rows: Array[Dictionary]=[]
+    if not is_instance_valid(actor):
+        return rows
+    var head: Node3D=actor.find_child("CabezaRig",true,false) as Node3D
+    if head==null:
+        return rows
+    for label in [GuardJawReview.CHEEK%-1,GuardJawReview.CHEEK%1,GuardJawReview.CHIN]:
+        var part: MeshInstance3D=head.get_node_or_null(NodePath(label)) as MeshInstance3D
+        if not GuardFaceFinish._valid(part,head):
+            return []
+        rows.append({"mesh":part.mesh,"material":part.material_override,"transform":part.transform})
+    return rows
+
+func _guard_swap_lower_face()->bool:
+    if not is_instance_valid(model_root) or not model_root.has_meta(GuardFaceFinish.FLAG):
+        return false
+    var owner_id: int=model_root.get_instance_id()
+    var previous_variant: int=2 if model_root.has_meta(GuardMaskReview.FLAG) else (1 if model_root.has_meta(GuardJawReview.FLAG) else 0)
+    var current: Array[Dictionary]=_guard_face_rows(model_root)
+    if current.size()!=3:
+        return false
+    var same_owner: bool=_guard_face_cache_owner_id==owner_id
+    if same_owner and _guard_face_cache.has(previous_variant) and _guard_face_cache[previous_variant]!=current:
+        # A changed live resource is not silently replaced from stale cache.
+        return false
+    var cached: bool=same_owner and _guard_face_cache.has(_guard_lower_face_review)
+    var target: Array[Dictionary]=[]
+    if cached:
+        target.assign(_guard_face_cache[_guard_lower_face_review])
+    else:
+        var donor: Node3D=_build_infantry_review("line",_faction,8)
+        if donor==null:
+            return false
+        target=_guard_face_rows(donor)
+        donor.free()
+    if target.size()!=3:
+        return false
+    var live_parts: Array[MeshInstance3D]=[]
+    var labels: Array[String]=[GuardJawReview.CHEEK%-1,GuardJawReview.CHEEK%1,GuardJawReview.CHIN]
+    for index in range(3):
+        var live: MeshInstance3D=model_root.find_child(labels[index],true,false) as MeshInstance3D
+        var mesh: Mesh=target[index]["mesh"] as Mesh
+        var old: Mesh=current[index]["mesh"] as Mesh
+        if live==null or mesh==null or old==null or not target[index]["material"] is StandardMaterial3D or target[index]["transform"]!=current[index]["transform"] or not GuardFaceFinish._same_bounds(mesh.get_aabb(),old.get_aabb()):
+            return false
+        var expected: int=44 if index==2 else (80 if _guard_lower_face_review==2 else 120)
+        if _guard_lower_face_review==0:
+            if not mesh is SphereMesh:
+                return false
+        elif not mesh is ArrayMesh or mesh.get_faces().size()!=expected*3:
+            return false
+        live_parts.append(live)
+    # Commit only after all three candidates and their envelopes are valid.
+    if not same_owner:
+        _guard_face_cache_clear(_guard_face_cache_owner_id)
+        _guard_face_cache_owner_id=owner_id
+        model_root.tree_exiting.connect(_guard_face_cache_clear.bind(owner_id),CONNECT_ONE_SHOT)
+    _guard_face_cache[previous_variant]=current
+    for index in range(3):
+        var part: MeshInstance3D=live_parts[index]
+        part.mesh=target[index]["mesh"] as Mesh
+        if index<2:
+            if _guard_lower_face_review==2:
+                part.material_override=live_parts[2].material_override
+            elif previous_variant==2:
+                part.material_override=target[index]["material"] as Material
+    if _guard_lower_face_review>=1:
+        model_root.set_meta(GuardJawReview.FLAG,true)
+    elif model_root.has_meta(GuardJawReview.FLAG):
+        model_root.remove_meta(GuardJawReview.FLAG)
+    if _guard_lower_face_review==2:
+        model_root.set_meta(GuardMaskReview.FLAG,true)
+    elif model_root.has_meta(GuardMaskReview.FLAG):
+        model_root.remove_meta(GuardMaskReview.FLAG)
+    _guard_face_cache[_guard_lower_face_review]=_guard_face_rows(model_root)
+    if cached:
+        _guard_face_cache_hits+=1
+    else:
+        _guard_face_cache_builds+=1
+    _update_details()
+    if OS.has_feature("web"):
+        _guard_web_entry_report.call_deferred()
+    return true
+
+# Re-selecting an already installed facial edition is a no-op, not a
+# model rebuild. Validate the actual live mesh envelope first.
+# Only an actual native button callback advances this read-only Web QA receipt.
+func _guard_face_button(variant: int)->void:
+    var before_actor: int=model_root.get_instance_id() if is_instance_valid(model_root) else 0
+    var before_variant: int=_guard_lower_face_review
+    var before_builds: int=_guard_face_cache_builds
+    var before_hits: int=_guard_face_cache_hits
+    var accepted: bool=_guard_grip_compare(true,true,true,true,true,true,variant)
+    if OS.has_feature("web"):
+        _guard_face_click_serial+=1
+        _guard_face_click_receipt={"serial":_guard_face_click_serial,"variant":variant,
+            "accepted":accepted,"same_variant":before_variant==variant,
+            "same_actor":before_actor!=0 and is_instance_valid(model_root) and model_root.get_instance_id()==before_actor,
+            "build_delta":_guard_face_cache_builds-before_builds,"hit_delta":_guard_face_cache_hits-before_hits}
+
+func _guard_face_selection_current(variant: int)->bool:
+    if not is_instance_valid(model_root) or model_root.is_queued_for_deletion() or not model_root.has_meta(GuardFaceFinish.FLAG):
+        return false
+    if model_root.has_meta(GuardJawReview.FLAG)!=(variant>=1) or model_root.has_meta(GuardMaskReview.FLAG)!=(variant==2):
+        return false
+    var rows: Array[Dictionary]=_guard_face_rows(model_root)
+    if rows.size()!=3:
+        return false
+    for index in range(3):
+        var mesh: Mesh=rows[index]["mesh"] as Mesh
+        if variant==0:
+            if not mesh is SphereMesh:
+                return false
+        elif not mesh is ArrayMesh or mesh.get_faces().size()!=3*(44 if index==2 else (80 if variant==2 else 120)):
+            return false
+    if _guard_face_cache_owner_id==model_root.get_instance_id():
+        if not _guard_face_cache.has(variant) or _guard_face_cache[variant]!=rows:
+            return false
+    return true
+
+func _guard_grip_compare(enabled: bool,finish: bool=false,detail: bool=false,trim: bool=false,armor: bool=false,face: bool=false,lower_face: int=0)->bool:
+    if lower_face not in [0,1,2] or (lower_face!=0 and not (enabled and finish and detail and trim and armor and face)):
+        return false
+    if _role!="line" or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
+        return false
+    if enabled and finish and detail and trim and armor and face and infantry_review_v2 and infantry_review_lod==8 and _guard_inspection_frame and _guard_grip_requested and _guard_finish_requested and _guard_detail_requested and _guard_trim_requested and _guard_armor_requested and _guard_face_requested and _guard_lower_face_review==lower_face:
+        # Reject a corrupted live selection rather than rebuilding over it.
+        return _guard_face_selection_current(lower_face)
+    var previous: bool=_guard_grip_requested
+    var previous_finish: bool=_guard_finish_requested
+    var previous_detail: bool=_guard_detail_requested
+    var previous_trim: bool=_guard_trim_requested
+    var previous_armor: bool=_guard_armor_requested
+    var previous_face: bool=_guard_face_requested
+    var previous_lower_face: int=_guard_lower_face_review
+    var previous_frame: bool=_guard_inspection_frame
+    var previous_focus: bool=_infantry_helmet_focus
+    var previous_zoom: float=_zoom
+    var was_tactical: bool=infantry_review_lod==8
+    _guard_grip_requested=enabled
+    _guard_finish_requested=enabled and finish
+    _guard_detail_requested=enabled and finish and detail
+    _guard_trim_requested=enabled and finish and detail and trim
+    _guard_armor_requested=enabled and finish and detail and trim and armor
+    _guard_face_requested=_guard_armor_requested and face
+    _guard_lower_face_review=lower_face if _guard_face_requested else 0
+    _guard_inspection_frame=true
+    if not was_tactical or (not previous_frame and is_equal_approx(previous_zoom,0.38)):
+        # Entering inspection from the explicit tactical preset resets that
+        # preset only. Retain custom zoom and yaw for existing comparisons.
+        _infantry_helmet_focus=false
+        _zoom=1.0
+    var live_swap: bool=was_tactical and infantry_review_v2 and previous_frame and previous_face and _guard_face_requested and previous_lower_face!=_guard_lower_face_review and model_root.has_meta(GuardFaceFinish.FLAG)
+    var installed: bool=_guard_swap_lower_face() if live_swap else _infantry_review_rebuild(true,8)
+    if not installed:
+        _guard_grip_requested=previous
+        _guard_finish_requested=previous_finish
+        _guard_detail_requested=previous_detail
+        _guard_trim_requested=previous_trim
+        _guard_armor_requested=previous_armor
+        _guard_face_requested=previous_face
+        _guard_lower_face_review=previous_lower_face
+        _guard_inspection_frame=previous_frame
+        _infantry_helmet_focus=previous_focus
+        _zoom=previous_zoom
+        return false
+    if not live_swap:
+        _update_camera()
+    _refresh_unified_studio_navigation()
+    if status_label!=null:
+        status_label.text="Guardia · %s · mismo visor 3D"%_infantry_review_edition()
+    return true
 
 func _logistic_compare_v95(enabled: bool)->bool:
     if _role!="infantry_logistic" or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
@@ -3040,6 +3526,8 @@ func _infantry_review_rebuild(latest: bool, lod: int) -> bool:
             return false
     var previous_damage:int=InfantryV1.damage_stage(model_root)
     var previous: Node3D=model_root
+    # Release the old bank synchronously after a successful new build.
+    _guard_face_cache_clear(previous.get_instance_id())
     preview.remove_child(previous)
     previous.queue_free()
     model_root=candidate
@@ -3057,6 +3545,8 @@ func _infantry_review_rebuild(latest: bool, lod: int) -> bool:
         _medic_web_entry_report.call_deferred()
     elif _role=="infantry_engineer" and OS.has_feature("web"):
         _engineer_web_entry_report.call_deferred()
+    elif _role=="line" and OS.has_feature("web"):
+        _guard_web_entry_report.call_deferred()
     return true
 
 func _infantry_review_version(latest: bool) -> void:
@@ -3067,6 +3557,8 @@ func _infantry_review_version(latest: bool) -> void:
 func _infantry_review_lod(lod: int) -> void:
     _infantry_helmet_focus=false
     if _infantry_review_rebuild(infantry_review_v2,lod):
+        if _role=="line":
+            _guard_inspection_frame=false
         # Orthographic preview at reduced visual size, not a separate map.
         # LOD8 uses physically rebuilt low-poly geometry; players may still
         # zoom/pan with the normal controls of the shared Godot Studio.
@@ -3287,6 +3779,10 @@ func _fighter_viewport_resized() -> void:
         _fighter_camera_update()
     elif (_role=="infantry_medic" and _medic_camera_owned or _role=="infantry_sniper" and _sniper_camera_owned or _role=="infantry_logistic" and _logistic_camera_owned) and is_instance_valid(model_root):
         _update_camera()
+    elif _role=="line" and _guard_inspection_frame and is_instance_valid(model_root):
+        _update_camera()
+        if OS.has_feature("web"):
+            _guard_web_entry_report.call_deferred()
 
 # Full-body and helmet inspections use the actual visible meshes. During
 # a turntable rotation, the radial envelope conservatively covers EVERY yaw
@@ -3328,6 +3824,44 @@ func _medic_projected_bounds(orbit: bool=false) -> Rect2:
                 maximum=maximum.max(Vector2(point.x,point.y))
             count+=1
     return Rect2(minimum,maximum-minimum) if count>0 else Rect2()
+
+# Keep the shared camera transform and the user's zoom. An all-yaw envelope
+# only expands the existing frame when a narrow viewport would clip geometry.
+func _guard_review_camera_fit()->void:
+    if not is_instance_valid(preview) or not is_instance_valid(camera) or preview.size.x<=0 or preview.size.y<=0:
+        return
+    var bounds: Rect2=_medic_projected_bounds(true)
+    if not bounds.has_area():
+        return
+    var aspect: float=float(preview.size.x)/float(preview.size.y)
+    var half_width: float=maxf(absf(bounds.position.x),absf(bounds.end.x))
+    var half_height: float=maxf(absf(bounds.position.y),absf(bounds.end.y))
+    var height: float=maxf(2.0*half_height/0.84,2.0*half_width/(0.86*aspect))
+    var orthographic_size: float=height*(aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else 1.0)
+    camera.size=maxf(camera.size,orthographic_size/maxf(0.35,_zoom))
+
+func _guard_framing_evidence()->Dictionary:
+    if not is_instance_valid(preview) or not is_instance_valid(camera) or preview.size.x<=0 or preview.size.y<=0 or camera.size<=0.0:
+        return {}
+    var bounds: Rect2=_medic_projected_bounds()
+    if not bounds.has_area():
+        return {}
+    var aspect: float=float(preview.size.x)/float(preview.size.y)
+    var height: float=camera.size/aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else camera.size
+    var width: float=height*aspect
+    var holder: Array[float]=[]
+    if is_instance_valid(model_holder):
+        var rect: Rect2=get_viewport().get_visible_rect()
+        if rect.has_area():
+            var transform: Transform2D=model_holder.get_global_transform_with_canvas()
+            var first: Vector2=(transform*Vector2.ZERO-rect.position)/rect.size
+            var last: Vector2=(transform*model_holder.size-rect.position)/rect.size
+            holder=[first.x,first.y,last.x,last.y]
+    return {"viewport_width":preview.size.x,"viewport_height":preview.size.y,
+        "width_ratio":bounds.size.x/width,"height_ratio":bounds.size.y/height,
+        "center_x_ratio":bounds.get_center().x/width,"center_y_ratio":bounds.get_center().y/height,
+        "holder_normalized":holder,"zoom":_zoom,"camera_size":camera.size,
+        "inspection":_guard_inspection_frame}
 
 func _medic_framing_evidence() -> Dictionary:
     if not _medic_camera_owned or not is_instance_valid(preview) or not is_instance_valid(camera) or not is_instance_valid(model_root) or preview.size.y<=0 or camera.size<=0.0:
@@ -3707,6 +4241,9 @@ func _refresh_unified_studio_navigation() -> void:
     if studio_overview_label==null:
         return
     var building: bool=category_picker!=null and category_picker.selected==1
+    if OS.has_feature("web"):
+        # Only fixed expressions; clear the scoped drawer on other roles or buildings.
+        JavaScriptBridge.eval("document.documentElement.dataset.tarvokaGuardNav='1'" if not building and _role=="line" else "delete document.documentElement.dataset.tarvokaGuardNav",true)
     var label: String=""
     if building:
         label="EDIFICIO · "+str(_role).replace("_"," ").to_upper()
@@ -3768,6 +4305,8 @@ func _refresh_unified_studio_navigation() -> void:
         infantry_six_panel.visible=not building and InfantryV1.supports(_role)
     if infantry_360_panel!=null:
         infantry_360_panel.visible=not building and InfantryV1.supports(_role)
+    if _guard_grip_panel!=null:
+        _guard_grip_panel.visible=not building and _role=="line"
     if _logistic_v95_panel!=null:
         _logistic_v95_panel.visible=not building and _role=="infantry_logistic"
     if _engineer_history_panel!=null:
@@ -6218,6 +6757,8 @@ func _show_p06_fleet(count: int) -> void:
 
 func _update_camera() -> void:
     super._update_camera()
+    if _role=="line" and _guard_inspection_frame and infantry_review_lod==8:
+        _guard_review_camera_fit()
     if _role=="bomber":
         _a08_camera_update()
     if _role=="fighter":
@@ -6405,6 +6946,17 @@ func _stage_p06() -> int:
         "tarvoka_apc_v3_damage_stage",0)),0,4)
 
 func _display_role(role: String) -> void:
+    # Role selection unconditionally replaces the preview model.
+    _guard_face_cache_clear(_guard_face_cache_owner_id)
+    _guard_inspection_frame=false
+    if role!="line":
+        _guard_grip_requested=false
+        _guard_finish_requested=false
+        _guard_detail_requested=false
+        _guard_trim_requested=false
+        _guard_armor_requested=false
+        _guard_face_requested=false
+        _guard_lower_face_review=0
     if role!="infantry_logistic":
         _logistic_v95_requested=false
     if _role=="infantry_logistic":
@@ -7448,6 +8000,7 @@ func _stop_animation() -> void:
 
 func _process(delta: float) -> void:
     super._process(delta)
+    _guard_web_control_tick(delta)
     if _role=="fighter" and is_instance_valid(model_root) and P06Models.fighter_damage_stage(model_root)>=2:
         _effect_time+=maxf(0.0,delta)
         P06Models.animate_fighter_damage(model_root,_effect_time)

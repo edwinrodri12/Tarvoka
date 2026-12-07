@@ -142,6 +142,7 @@ func _run() -> void:
     main.queue_free()
     _check_local_cards()
     _check_camp_capability_cards()
+    _check_terminal_tile_context(pristine)
     print("PASS terrain/site UI: true domain costs, city-only cover, fog-safe ownership, hotseat actions and responsive cards")
     quit(0)
 
@@ -360,6 +361,14 @@ func _check_local_cards()->void:
                 var frozen:Dictionary=state.duplicate(true)
                 for cell in probes:
                     var expected:Dictionary=_legacy_context(state,cell,side)
+                    # The only intentional difference from the frozen reference
+                    # is truthful read-only economy wording after a valid win.
+                    if mode==2:
+                        if bool(expected.get("production",false)):
+                            expected["production"]=false
+                            expected["status"]="Partida finalizada · instalación de producción (solo consulta)."
+                        elif str(expected.get("status","")).begins_with("Ingresos:"):
+                            expected["status"]=str(expected["status"]).replace("Ingresos:","Ingreso base:").replace("por turno del propietario.","por turno (partida finalizada).")
                     var actual:Dictionary=Context.snapshot(state,cell,side)
                     assert(actual==expected)
                     var text_ref:Dictionary=_legacy_inspection(state,"","",invalid,cell,side)
@@ -442,3 +451,43 @@ func _check_camp_capability_cards()->void:
             checks+=1
     assert(checks==14)
     print("PASS camp capability cards: 14 scenario and order states, both factions, no spending or enemy data")
+
+
+# Explicit positive and negative receipts: completed matches never advertise
+# future production or income, while active cards and fog remain unchanged.
+func _check_terminal_tile_context(base: Dictionary) -> void:
+    var checks: int = 0
+    var hidden: int = 0
+    for viewer in [0,1]:
+        for winner in [0,1]:
+            var state: Dictionary=base.duplicate(true)
+            state["winner"]=winner
+            var frozen: Dictionary=state.duplicate(true)
+            for site in state["economy"]["sites"]:
+                var cell: Vector2i=site["pos"]
+                var card: Dictionary=Context.snapshot(state,cell,viewer)
+                assert(card["kind"]=="building")
+                assert(not card["production"] and not card["capture_pending"])
+                if site["kind"]=="city":
+                    assert(str(card["status"]).contains("Ingreso base:"))
+                    assert(str(card["status"]).contains("partida finalizada"))
+                elif site["owner"]==viewer:
+                    assert(card["status"]=="Partida finalizada · instalación de producción (solo consulta).")
+                else:
+                    assert(not str(card["status"]).contains("producción (solo consulta)"))
+                checks+=1
+            assert(state==frozen)
+            state["fog_enabled"]=true
+            state["explored"]={"0":[],"1":[]}
+            var fog_frozen: Dictionary=state.duplicate(true)
+            for site in state["economy"]["sites"]:
+                var cell: Vector2i=site["pos"]
+                if Visibility.explored_cells(state,viewer).has(cell):
+                    continue
+                var card: Dictionary=Context.snapshot(state,cell,viewer)
+                assert(card["kind"]=="unknown")
+                assert(not card["production"] and not card["capture_pending"])
+                hidden+=1
+            assert(state==fog_frozen)
+    assert(checks>0 and hidden>0)
+    print("PASS terminal tile context: %d read-only site cards, %d hidden cards, immutable state"%[checks,hidden])

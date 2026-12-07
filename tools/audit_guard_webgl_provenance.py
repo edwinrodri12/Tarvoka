@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Fail-closed source proof for the historical Studio overlay.
+
+Capture before hq-android-v15 is removed. Verify only the exact approved
+G09 default-selection insertion; never normalize arbitrary adapter changes.
+"""
+import argparse
+import hashlib
+import json
+import re
+from pathlib import Path
+
+ADAPTER = "scripts/ui/BastionStudioAdapter.gd"
+HELPER = "scripts/ui/InfantryGuardGripReview.gd"
+SHOULDER = "scripts/ui/InfantryGuardShoulderReview.gd"
+BOOT = "scripts/ui/InfantryGuardBootFinish.gd"
+TRIM = "scripts/ui/InfantryGuardHelmetTrim.gd"
+ARMOR = "scripts/ui/InfantryGuardArmorFinish.gd"
+PACK = "scripts/ui/InfantryGuardPackFinish.gd"
+FACE = "scripts/ui/InfantryGuardFaceFinish.gd"
+JAW = "scripts/ui/InfantryGuardJawReview.gd"
+MASK = "scripts/ui/InfantryGuardLowerMaskReview.gd"
+MARKER = b"func _guard_entry_evidence()"
+ANCHOR = b"func _ready() -> void:\n    super._ready()\n"
+G09 = (
+    b"    # Default to existing APPROVED G09 geometry V31 / animation V32.\n"
+    b"    # Users may still choose earlier geometry in the inspector.\n"
+    b"    _v25_preview=true\n"
+    b"    _v30_preview=true\n"
+    b"    _v31_preview=true\n"
+)
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def lower_face_files(adapter):
+    """Require the exact optional sculpt helpers when the adapter uses them."""
+    jaw = b"GuardJawReview" in adapter
+    mask = b"GuardMaskReview" in adapter
+    require(not jaw or (b"GuardFaceFinish" in adapter and b"GuardArmorFinish" in adapter),
+            "lower-face jaw missing certified face/armor dependencies")
+    require(not mask or jaw, "lower-face mask missing jaw dependency")
+    files = []
+    if jaw:
+        files.append((JAW, "guard_jaw_sha256"))
+    if mask:
+        files.append((MASK, "guard_lower_mask_sha256"))
+    return files
+
+
+def capture(source, target, commit):
+    require(re.fullmatch(r"[0-9a-f]{40}", commit), "invalid source commit")
+    source_adapter = (source / ADAPTER).read_bytes()
+    active = MARKER in source_adapter
+    result = {"source_commit": commit, "active": active}
+    if not active:
+        require(MARKER not in (target / ADAPTER).read_bytes(), "unexpected Guard evidence in legacy overlay")
+        return result
+    require(source_adapter == (target / ADAPTER).read_bytes(), "adapter differs before approved G09 insertion")
+    require(source_adapter.count(ANCHOR) == 1, "approved G09 insertion anchor changed")
+    result["guard_studio_source_sha256"] = digest(source_adapter)
+    result["guard_studio_sha256"] = digest(source_adapter.replace(ANCHOR, ANCHOR + G09, 1))
+    files = [(HELPER, "guard_grip_sha256")]
+    if b"GuardShoulderReview" in source_adapter:
+        files.append((SHOULDER, "guard_shoulder_sha256"))
+    if b"GuardBootFinish" in source_adapter:
+        files.append((BOOT, "guard_boot_sha256"))
+    if b"GuardHelmetTrim" in source_adapter:
+        files.append((TRIM, "guard_trim_sha256"))
+    if b"GuardArmorFinish" in source_adapter:
+        files.append((ARMOR, "guard_armor_sha256"))
+    if b"GuardPackFinish" in source_adapter:
+        files.append((PACK, "guard_pack_sha256"))
+    if b"GuardFaceFinish" in source_adapter:
+        files.append((FACE, "guard_face_sha256"))
+    files.extend(lower_face_files(source_adapter))
+    for path, key in files:
+        require((source / path).is_file() and (target / path).is_file(), f"missing exact helper: {path}")
+        data = (source / path).read_bytes()
+        require(data and data == (target / path).read_bytes(), f"exact helper differs: {path}")
+        result[key] = digest(data)
+    return result
+
+
+def verify(target, receipt, commit):
+    require(isinstance(commit, str) and re.fullmatch(r"[0-9a-f]{40}", commit), "invalid source commit")
+    require(isinstance(receipt, dict) and receipt.get("source_commit") == commit, "Guard provenance commit changed")
+    actual = (target / ADAPTER).read_bytes()
+    active = MARKER in actual
+    require(receipt.get("active") is active, "Guard runtime entry evidence lost or unexpected")
+    keys = {"source_commit", "active"}
+    if not active:
+        require(set(receipt) == keys, "unexpected legacy Guard receipt fields")
+        return {}
+    checks = [(ADAPTER, "guard_studio_sha256"), (HELPER, "guard_grip_sha256")]
+    if b"GuardShoulderReview" in actual:
+        checks.append((SHOULDER, "guard_shoulder_sha256"))
+    if b"GuardBootFinish" in actual:
+        checks.append((BOOT, "guard_boot_sha256"))
+    if b"GuardHelmetTrim" in actual:
+        checks.append((TRIM, "guard_trim_sha256"))
+    if b"GuardArmorFinish" in actual:
+        checks.append((ARMOR, "guard_armor_sha256"))
+    if b"GuardPackFinish" in actual:
+        checks.append((PACK, "guard_pack_sha256"))
+    if b"GuardFaceFinish" in actual:
+        checks.append((FACE, "guard_face_sha256"))
+    checks.extend(lower_face_files(actual))
+    keys.add("guard_studio_source_sha256")
+    keys.update(key for _, key in checks)
+    require(set(receipt) == keys, "incomplete or unexpected Guard receipt fields")
+    for key in keys - {"source_commit", "active"}:
+        value = receipt[key]
+        require(isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value), f"invalid Guard digest: {key}")
+    transformed = ANCHOR + G09
+    require(actual.count(transformed) == 1, "approved G09 insertion missing or ambiguous")
+    original = actual.replace(transformed, ANCHOR, 1)
+    require(original.count(ANCHOR) == 1, "approved G09 source anchor ambiguous")
+    require(digest(original) == receipt["guard_studio_source_sha256"], "original Guard adapter digest differs")
+    for path, key in checks:
+        require((target / path).is_file(), f"missing exported helper: {path}")
+        data = (target / path).read_bytes()
+        require(data and digest(data) == receipt[key], f"final exported source differs: {path}")
+    return {key: value for key, value in receipt.items() if key.startswith("guard_")}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=["capture", "verify"])
+    parser.add_argument("--source", type=Path)
+    parser.add_argument("--target", type=Path, required=True)
+    parser.add_argument("--commit", required=True)
+    parser.add_argument("--receipt", type=Path, required=True)
+    args = parser.parse_args()
+    if args.mode == "capture":
+        require(args.source is not None, "capture needs source checkout")
+        receipt = capture(args.source, args.target, args.commit)
+        args.receipt.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+    else:
+        receipt = json.loads(args.receipt.read_text(encoding="utf-8"))
+        print(json.dumps(verify(args.target, receipt, args.commit)))
+
+
+if __name__ == "__main__":
+    main()
