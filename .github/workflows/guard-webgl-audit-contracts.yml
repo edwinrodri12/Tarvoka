@@ -1,0 +1,28 @@
+name: Guard WebGL audit unit contracts
+on:
+  pull_request:
+    paths:
+      - 'tools/review_guard_webgl_evidence.py'
+      - 'tools/test_review_guard_webgl_evidence.py'
+      - 'tools/guard_studio_navigation.py'
+      - 'tools/test_guard_studio_navigation.py'
+      - 'tools/audit_guard_webgl_provenance.py'
+      - 'tools/test_audit_guard_webgl_provenance.py'
+      - '.github/workflows/guard-webgl-audit-contracts.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'Pillow==11.3.0'
+      - name: Run complete independent guard evidence contracts
+        run: |
+          cd tools
+          python -m unittest -v test_review_guard_webgl_evidence test_guard_studio_navigation test_audit_guard_webgl_provenance
