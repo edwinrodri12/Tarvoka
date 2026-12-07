@@ -7,6 +7,8 @@ const Action = preload("res://scripts/core/BattleActions.gd")
 const Terrain = preload("res://scripts/core/TerrainTactics.gd")
 const Hints = preload("res://scripts/core/TacticalHints.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
+const Domains = preload("res://scripts/core/Domains.gd")
+const Doctrine = preload("res://scripts/core/CombatDoctrine.gd")
 
 static func setup(attacker: Dictionary, defender: Dictionary, field: Array, city: bool = false, support: Array = []) -> Dictionary:
     var units: Array = [attacker,defender]
@@ -116,5 +118,143 @@ func _initialize() -> void:
     assert(Terrain.defensive_description(tank_a,[]) == "")
     assert(Terrain.modifiers(tank_a,tank_x,[])["attack_bonus"] == 0)
     assert(Terrain.modifiers(tank_a,tank_x,[])["defense_cover"] == 0)
+    _check_positional_lookup_parity()
     print("PASS terrain combat: mountain uphill/downhill, city and forest cover, mirrored flanks, air/naval immunity, previews, counterfire, save")
     quit(0)
+
+# Frozen pre-1403 reference; only function names changed.
+func _city_reference(economy: Dictionary, cell: Vector2i) -> bool:
+    for site in economy.get("sites",[]):
+        if site is Dictionary and str(site.get("kind","")) == "city" and site.get("pos",null) == cell:
+            return true
+    return false
+
+func _flanks_reference(attacker: Dictionary, defender: Dictionary, units: Array) -> bool:
+    if Domains.domain(attacker) != Domains.GROUND or Domains.domain(defender) != Domains.GROUND:
+        return false
+    var attacking_role: String = str(attacker.get("role",""))
+    if Doctrine.valid(attacking_role) and str(Doctrine.profile(attacking_role).get("style","")) not in ["direct","guided"]:
+        return false
+    var attack_pos = attacker.get("pos",null)
+    var defender_pos = defender.get("pos",null)
+    if not attack_pos is Vector2i or not defender_pos is Vector2i:
+        return false
+    var side: Vector2i = attack_pos - defender_pos
+    if absi(side.x)+absi(side.y) != 1:
+        return false
+    var opposite: Vector2i = defender_pos - side
+    for other in units:
+        if not other is Dictionary or str(other.get("id","")) == str(attacker.get("id","")):
+            continue
+        if int(other.get("hp",0)) > 0 and int(other.get("faction",-1)) == int(attacker.get("faction",-2)) and Domains.domain(other) == Domains.GROUND and other.get("pos",null) == opposite:
+            return true
+    return false
+
+func _flank_roster(dims:Vector2i,attacker:Dictionary,defender:Dictionary,opposite:Vector2i,side:int)->Array:
+    var count:int=48 if dims.x==10 else (128 if dims.x==24 else 256)
+    var army:Array=[attacker,defender]
+    for y in range(dims.y):
+        for x in range(dims.x):
+            var cell:=Vector2i(x,y)
+            if cell in [attacker["pos"],defender["pos"],opposite] or army.size()>=count:
+                continue
+            var index:int=army.size()
+            army.append(Roles.make_unit("filler-%d"%index,side if index%2==0 else 1-side,cell,["line","tank","fighter"][index%3]))
+        if army.size()>=count:
+            break
+    assert(army.size()==count)
+    return army
+
+func _check_positional_lookup_parity()->void:
+    var flanks:=0
+    var cities:=0
+    var measured:=0
+    for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
+        var center:=Vector2i(dims.x/2,dims.y/2)
+        for side in [0,1]:
+            for direction in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
+                for role in ["line","tank","spg","fighter","patrol","mobile_aa"]:
+                    var attacker:Dictionary=Roles.make_unit("A",side,center+direction,role)
+                    var defender:Dictionary=Roles.make_unit("D",1-side,center,"tank")
+                    var opposite:Vector2i=center-direction
+                    var base:Array=_flank_roster(dims,attacker,defender,opposite,side)
+                    for support in ["ally","enemy","dead","air","naval","same_id","missing","wrong_pos"]:
+                        var army:Array=base.duplicate(true)
+                        var candidate:Dictionary=Roles.make_unit("S",1-side if support=="enemy" else side,opposite,
+                            "fighter" if support=="air" else ("patrol" if support=="naval" else "line"))
+                        if support=="dead":
+                            candidate["hp"]=0
+                        elif support=="same_id":
+                            candidate["id"]="A"
+                        elif support=="missing":
+                            candidate.erase("pos")
+                        elif support=="wrong_pos":
+                            candidate["pos"]=center+direction+Vector2i.ONE
+                        army.append(candidate)
+                        army.append(null)
+                        army.append({"pos":opposite,"id":"malformed"})
+                        for reverse in [false,true]:
+                            if reverse:
+                                army.reverse()
+                            var before:Array=army.duplicate(true)
+                            var a:Dictionary=attacker.duplicate(true)
+                            var d:Dictionary=defender.duplicate(true)
+                            assert(Terrain.flanks(attacker,defender,army)==_flanks_reference(attacker,defender,army))
+                            assert(army==before and attacker==a and defender==d)
+                            flanks+=1
+        var sites:Array=[]
+        for y in range(dims.y):
+            for x in range(dims.x):
+                if (x+y)%3==0:
+                    sites.append({"pos":Vector2i(x,y),"kind":"city" if (x*3+y)%2==0 else "factory","owner":x%2})
+        sites.append(null)
+        sites.append({"kind":"city"})
+        sites.append({"pos":Vector2i.ZERO,"kind":"factory"})
+        for reverse in [false,true]:
+            if reverse:
+                sites.reverse()
+            var economy:Dictionary={"sites":sites}
+            var before:Dictionary=economy.duplicate(true)
+            for y in range(dims.y):
+                for x in range(dims.x):
+                    var cell:=Vector2i(x,y)
+                    assert(Terrain.city_at(economy,cell)==_city_reference(economy,cell))
+                    cities+=1
+            assert(economy==before)
+        var attacker:Dictionary=Roles.make_unit("A",0,center+Vector2i.LEFT,"tank")
+        var defender:Dictionary=Roles.make_unit("D",1,center,"tank")
+        var opposite:Vector2i=center+Vector2i.RIGHT
+        var base:Array=_flank_roster(dims,attacker,defender,opposite,0)
+        var support:Dictionary=Roles.make_unit("S",0,opposite,"line")
+        for mode in ["none","early","late"]:
+            var army:Array=base.duplicate(true)
+            if mode=="early":
+                army.push_front(support)
+            elif mode=="late":
+                army.append(support)
+            var before:Array=army.duplicate(true)
+            var expected:bool=_flanks_reference(attacker,defender,army)
+            assert(expected==(mode!="none"))
+            var old_times:Array[float]=[]
+            var new_times:Array[float]=[]
+            for sample in range(12):
+                var ticks:=[0,0]
+                for arm in ([0,1,1,0] if sample%2==0 else [1,0,0,1]):
+                    var began:int=Time.get_ticks_usec()
+                    for repeat in range(16):
+                        var result:bool=Terrain.flanks(attacker,defender,army) if arm==1 else _flanks_reference(attacker,defender,army)
+                        assert(result==expected)
+                    ticks[arm]+=Time.get_ticks_usec()-began
+                old_times.append(ticks[0]/32.0)
+                new_times.append(ticks[1]/32.0)
+                measured+=1
+            old_times.sort()
+            new_times.sort()
+            assert(army==before)
+            print("FLANK_POSITION_AB "+JSON.stringify({"map":"%dx%d"%[dims.x,dims.y],"mode":mode,
+                "units":army.size(),"samples":12,"repetitions":16,"order":"ABBA/BAAB",
+                "reference_median_us":(old_times[5]+old_times[6])/2.0,
+                "position_median_us":(new_times[5]+new_times[6])/2.0,
+                "reference_p95_us":old_times[11],"position_p95_us":new_times[11]}))
+    assert(flanks==2304 and cities==3424 and measured==108)
+    print("PASS combat positional lookups: 2304 flank decisions, 3424 city queries, exact parity and 108 paired samples")
