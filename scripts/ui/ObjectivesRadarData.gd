@@ -6,6 +6,7 @@ const Logistics = preload("res://scripts/core/Logistics.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const SiteOverlays = preload("res://scripts/ui/SiteOverlayData.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
+const ReviewVisibility = preload("res://scripts/ui/BattleReviewVisibility.gd")
 
 const MAX_ALERT_ROWS := 12
 
@@ -21,7 +22,7 @@ static func build(state: Dictionary, viewer: int = 0) -> Dictionary:
     var data: Dictionary = empty.duplicate(true)
     data["valid"] = true
     data["heading"] = "RADAR DE OBJETIVOS"
-    var game_finished: bool = int(state.get("winner",-1)) != -1
+    var game_finished: bool = ReviewVisibility.finished(state)
     var economy: Dictionary = state.get("economy",{})
     var funds: Array = economy.get("credits",[])
     var credits: String = str(funds[viewer]) if funds.size() > viewer else "—"
@@ -41,14 +42,15 @@ static func build(state: Dictionary, viewer: int = 0) -> Dictionary:
         else:
             data["objective"] = "Control de relés"
             data["details"] = "Asegura los objetivos del mapa."
-        var fog: bool = Visibility.enabled(state)
+        var fog: bool = ReviewVisibility.fog_active(state)
         var visible: Dictionary = Visibility.visible_cells(state,viewer) if fog else {}
         for node in control.get("nodes",[]):
             if not node is Dictionary or not node.get("pos") is Vector2i:
                 continue
             var position: Vector2i = node["pos"]
             # Relay positions are public objectives; owner is observable only
-            # under current line of sight in fog, never from private state.
+            # under current line of sight in active fog. Only an authoritative
+            # terminal winner permits the same read-only review as the map.
             var owner_known: bool = not fog or visible.has(position)
             var owner: int = int(node.get("owner",-1)) if owner_known else -2
             data["relays"].append({"pos":position,"owner":owner,

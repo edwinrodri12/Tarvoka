@@ -16,10 +16,28 @@ const CommandArt = preload("res://scripts/ui/CommandCityArtV14.gd")
 # No production details belonging to the enemy are included in the snapshot.
 
 static func snapshots(state: Dictionary, viewer: int = 0) -> Array:
+    return _snapshots(state,viewer)
+
+# Selection needs exactly one public marker, not the production/capture
+# projections of every other facility on the map.
+static func snapshot_at(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dictionary:
+    var matching: Array = _snapshots(state,viewer,cell)
+    return matching[0] if not matching.is_empty() else {}
+
+static func _snapshots(state: Dictionary, viewer: int, only_cell: Variant = null) -> Array:
     var result: Array = []
     if viewer not in [0,1] or not state.has("economy"):
         return result
     var economy: Dictionary = state["economy"]
+    var candidates: Variant = economy.get("sites",[])
+    if only_cell is Vector2i:
+        var matching: Array = []
+        for site in candidates:
+            if site is Dictionary and site.get("pos") is Vector2i and site["pos"]==only_cell:
+                matching.append(site)
+        if matching.is_empty():
+            return result
+        candidates=matching
     var fog: bool = ReviewVisibility.fog_active(state)
     var sight: Dictionary = Visibility.sight_snapshot(state,viewer) if fog else {}
     var visible: Dictionary = sight.get("visible",{})
@@ -27,7 +45,7 @@ static func snapshots(state: Dictionary, viewer: int = 0) -> Array:
     var modern: bool = bool(economy.get("modern",false))
     var grid_size: Vector2i = Rules.map_size(state.get("terrain",[]))
     var revenue: int = Economy.MODERN_CITY_INCOME if modern else Economy.CITY_INCOME
-    for site in economy.get("sites",[]):
+    for site in candidates:
         if not site is Dictionary or not site.get("pos") is Vector2i:
             continue
         var cell: Vector2i = site["pos"]
@@ -49,6 +67,8 @@ static func snapshots(state: Dictionary, viewer: int = 0) -> Array:
         if ReviewVisibility.finished(state):
             item["status"] = "city" if kind == "city" else "wait"
             result.append(item)
+            if only_cell is Vector2i:
+                return result
             continue
         # Only a friendly occupying capturer can create a capture hint. Capture
         # happens on end_turn, not gradually and not on the first tap.
@@ -76,6 +96,8 @@ static func snapshots(state: Dictionary, viewer: int = 0) -> Array:
                 _:
                     item["caption"] = "Instalación propia"
         result.append(item)
+        if only_cell is Vector2i:
+            return result
     return result
 
 static func _own_factory_status(state: Dictionary, site: Dictionary, viewer: int, modern: bool) -> String:
