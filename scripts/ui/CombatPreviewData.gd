@@ -89,6 +89,26 @@ static func estimate(state: Dictionary, pending: Dictionary) -> Dictionary:
     }
 
 
+# Pure presentation contract shared by the compact notice and both cards.
+# No new battle calculation or authority is created by binding a quote.
+static func valid_public_quote(value: Dictionary) -> bool:
+    if not value.get("valid") is bool or not value["valid"]:
+        return false
+    for field in ["attacker","defender","attacker_id","defender_id","explanation","counter_note"]:
+        if not value.get(field) is String or value[field].is_empty():
+            return false
+    if value["attacker_id"] == value["defender_id"]:
+        return false
+    for field in ["attacker_hp","defender_hp","enemy_loss","counter_max","attacker_after_min","defender_after"]:
+        if not value.get(field) is int or value[field]<0:
+            return false
+    if value["attacker_hp"]<=0 or value["defender_hp"]<=0 or value["enemy_loss"]>value["defender_hp"] or value["counter_max"]>value["attacker_hp"]:
+        return false
+    if not value.get("consumed") is bool or not value.get("lethal") is bool:
+        return false
+    var own_after: int = 0 if value["consumed"] else value["attacker_hp"]-value["counter_max"]
+    return value["attacker_after_min"]==own_after and value["defender_after"]==value["defender_hp"]-value["enemy_loss"]
+
 # Public identity fields only. Enemy logistics and action flags remain
 # outside this presentation contract, including when fog is disabled.
 static func _public_actor(value: Variant, uid: String, side: int) -> bool:

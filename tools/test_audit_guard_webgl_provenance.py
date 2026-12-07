@@ -237,6 +237,17 @@ class GuardReceiptTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             audit.verify(self.target, receipt, COMMIT)
 
+    def test_mask_surface_requires_exact_helper(self):
+        adapter = b"GuardMaskSurfaceReview GuardMaskReview GuardJawReview GuardFaceFinish GuardArmorFinish GuardHeadComparison"
+        self.assertIn((audit.MASK_SURFACE, "guard_mask_surface_sha256"), audit.lower_face_files(adapter))
+        for dependency in (b"GuardMaskReview", b"GuardJawReview", b"GuardHeadComparison"):
+            with self.subTest(dependency=dependency):
+                with self.assertRaises(ValueError):
+                    audit.lower_face_files(adapter.replace(dependency,b""))
+        # The original mask by itself never silently enables a new helper.
+        self.assertNotIn((audit.MASK_SURFACE, "guard_mask_surface_sha256"),
+                         audit.lower_face_files(adapter.replace(b"GuardMaskSurfaceReview",b"")))
+
     def test_invalid_fields(self):
         receipt = self.fixture("finish")
         for key, value in (("active", 1), ("active", "true"), ("source_commit", "b" * 40),

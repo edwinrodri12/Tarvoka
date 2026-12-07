@@ -81,6 +81,17 @@ static func finish(source: ArrayMesh,chin: bool)->ArrayMesh:
             return null
     return mesh
 
+# Return only the original base mask resources while the overlay is active.
+# select(true) is a validated no-op here, so malformed banks fail closed.
+static func original_meshes(model: Node3D)->Dictionary:
+    if not is_instance_valid(model) or not model.has_meta(FLAG) or not select(model,true):
+        return {}
+    var rows: Array=model.get_meta(FLAG+"_bank")
+    var result: Dictionary={}
+    for i in range(LABELS.size()):
+        result[LABELS[i]]=rows[i]["original"]
+    return result
+
 static func select(model: Node3D,enabled: bool)->bool:
     if not Head.eligible(model) or not bool(model.get_meta(Jaw.FLAG,false)) or not bool(model.get_meta(Mask.FLAG,false)):
         return false

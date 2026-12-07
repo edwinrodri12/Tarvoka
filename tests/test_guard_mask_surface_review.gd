@@ -118,6 +118,16 @@ func _surface_capture(view: SubViewport,label: String)->PackedByteArray:
     check(im.save_png(SURFACE_OUT+"/"+label+".png")==OK,"capture "+label)
     return im.get_data()
 
+func _press_mask_surface(studio: Control)->void:
+    var found: Array[Button]=[]
+    for node in studio._guard_grip_panel.find_children("*","Button",true,false):
+        var button: Button=node as Button
+        if button.text=="Acabado de máscara · comparar":
+            found.append(button)
+    check(found.size()==1,"single actual mask finish button")
+    if found.size()==1:
+        found[0].pressed.emit()
+
 func _run()->void:
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(SURFACE_OUT))==OK,"output")
     check(SurfaceReview.finish(null,true)==null,"reject invalid source")
@@ -197,22 +207,47 @@ func _run()->void:
     var actor: Node3D=studio.model_root
     var view: SubViewport=studio.preview
     check(HeadComparison.select(actor,true),"actual curved helmet")
+    check(LowerBody.select(actor,true),"actual lower-body comparison")
     studio.call("_infantry_review_look",225.0,"oblique")
     var original: Dictionary=_state(actor)
     var front: PackedByteArray=await _surface_capture(view,"comparison_original")
     var region: Rect2i=_head_rect(actor,studio.camera,view.size)
     var camera: Transform3D=studio.camera.global_transform
     var zoom: float=studio.camera.size
-    check(SurfaceReview.select(actor,true),"real mask surface finish")
+    # Warm the original three-variant cache without altering the selected mask.
+    check(studio.call("_guard_grip_compare",true,true,true,true,true,true,1),"warm jaw")
+    check(studio.call("_guard_grip_compare",true,true,true,true,true,true,0),"warm protection")
+    check(studio.call("_guard_grip_compare",true,true,true,true,true,true,2),"restore cached mask")
+    check(_state(actor)==original,"warm original mask exact")
+    var builds: int=studio._guard_face_cache_builds
+    _press_mask_surface(studio)
+    check(actor.has_meta(SurfaceReview.FLAG),"actual native mask finish control")
     var candidate: Dictionary=_state(actor)
     var changed: PackedByteArray=await _surface_capture(view,"comparison_candidate")
     var proof: Dictionary=_pixel_proof(front,changed,view.size,region)
     check(_pixel_gate(proof),"localized visible normal change")
-    check(SurfaceReview.select(actor,false) and _state(actor)==original,"restore original resources")
+    check(studio.call("_guard_grip_compare",true,true,true,true,true,true,2) and _state(actor)==candidate,"same variant retains valid overlay")
+    var bank: Dictionary=SurfaceReview.original_meshes(actor)
+    check(bank.size()==3,"base resources available without removing candidate")
+    # Rejection of a malformed live resource must not silently remove shading.
+    var cheek: MeshInstance3D=actor.find_child(Jaw.CHEEK%1,true,false) as MeshInstance3D
+    var saved: Mesh=cheek.mesh
+    cheek.mesh=BoxMesh.new()
+    var malformed: Dictionary=_state(actor)
+    check(not studio.call("_guard_grip_compare",true,true,true,true,true,true,1) and _state(actor)==malformed and actor.has_meta(SurfaceReview.FLAG),"corrupt live overlay rejects swap atomically")
+    cheek.mesh=saved
+    check(studio.call("_guard_grip_compare",true,true,true,true,true,true,1) and not actor.has_meta(SurfaceReview.FLAG),"valid jaw switch removes overlay")
+    _press_mask_surface(studio)
+    check(not actor.has_meta(SurfaceReview.FLAG),"mask control excluded in jaw")
+    check(studio.call("_guard_grip_compare",true,true,true,true,true,true,0),"valid protection switch")
+    check(studio.call("_guard_grip_compare",true,true,true,true,true,true,2) and _state(actor)==original,"base mask restored from ordinary face cache")
+    check(studio._guard_face_cache_builds==builds and HeadComparison.active(actor) and actor.has_meta(LowerBody.FLAG),"no extra variant builds, independent controls retained")
     var restored: PackedByteArray=await _surface_capture(view,"comparison_restored")
-    check(SurfaceReview.select(actor,true) and _state(actor)==candidate,"reuse candidate resources")
+    _press_mask_surface(studio)
+    check(actor.has_meta(SurfaceReview.FLAG) and _state(actor)==candidate,"warm button reuses candidate resources")
     var warm: PackedByteArray=await _surface_capture(view,"comparison_warm")
-    check(SurfaceReview.select(actor,false) and _state(actor)==original,"final original resources")
+    _press_mask_surface(studio)
+    check(not actor.has_meta(SurfaceReview.FLAG) and _state(actor)==original,"final original resources")
     var final_frame: PackedByteArray=await _surface_capture(view,"comparison_final")
     var exact: bool=front==restored and front==final_frame and changed==warm and studio.model_root==actor and studio.preview==view and studio.camera.global_transform==camera and studio.camera.size==zoom
     check(exact,"exact actual return and warm raster")
