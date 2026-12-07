@@ -166,6 +166,12 @@ func _run()->void:
     camera.projection=Camera3D.PROJECTION_ORTHOGONAL
     view.add_child(camera)
     camera.current=true
+    camera.near=0.5
+    camera.far=24.0
+    var mask_material:=StandardMaterial3D.new()
+    mask_material.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+    mask_material.albedo_color=Color.WHITE
+    mask_material.transparency=BaseMaterial3D.TRANSPARENCY_DISABLED
     var eyes:Array[Vector3]=[Vector3(4,3,-5),Vector3(0,6,0.01),Vector3(3,3,2),Vector3(0,4,0.01)]
     var centers:Array[Vector3]=[Vector3.ZERO,Vector3.ZERO,Vector3(1.1,0,0.30),Vector3.ZERO]
     for i in range(4):
@@ -176,7 +182,20 @@ func _run()->void:
             var model:=build_detail(0,13,enabled)
             view.add_child(model)
             if i==3:check(Art.pose(model,"destroy",0.8,4),"D4 frame")
-            await capture_detail(view,("detail" if enabled else "plain")+"_%d"%i)
+            var label:String=("detail" if enabled else "plain")+"_%d"%i
+            await capture_detail(view,label)
+            # Independently rasterize actual occupied geometry. A dark metal
+            # texel can match the background without any silhouette motion.
+            var saved:Array[Dictionary]=[]
+            for node in model.find_children("*","MeshInstance3D",true,false):
+                var part:=node as MeshInstance3D
+                if part.mesh==null:continue
+                saved.append({"node":part,"material":part.material_override})
+                part.material_override=mask_material
+            await capture_detail(view,"mask_"+label)
+            for row in saved:
+                var part:MeshInstance3D=row["node"]
+                part.material_override=row["material"]
             model.free()
     view.queue_free()
     check(pairs==675,"675 action pairs")
@@ -185,5 +204,5 @@ func _run()->void:
     if file!=null:
         file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"pairs":pairs,"texture_deltas":budgets,"cache_entries":Detail._meshes.size(),"failures":failures},"  "))
         file.close()
-    if failures==0:print("PASS A08 WING JOIN DETAIL: 27 variants, 675 action pairs, exact closed geometry, two shared atlases, eight native frames")
+    if failures==0:print("PASS A08 WING JOIN DETAIL: 27 variants, 675 action pairs, exact closed geometry, two shared atlases, eight color frames and eight geometry masks")
     quit(0 if failures==0 else 1)
