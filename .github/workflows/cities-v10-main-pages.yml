@@ -529,7 +529,11 @@ jobs:
           assert int(parsed['root_bytes'])==info['root_bytes']>0
           assert parsed['root_bundle']==digest(root/'index.pck')
           assert parsed['city_bundle']==digest(root/'ciudades/index.pck')
-          print('PASS CITY RELEASE OUTPUTS: six exact fields, positive integer byte count, composed package')
+          assert parsed['city_wasm']==digest(root/'ciudades/index.wasm')
+          assert (root/'index.html').read_text().count('id="tarvoka-city-in-progress"')==1
+          assert 'href="ciudades/"' in (root/'index.html').read_text()
+          assert 'href="../"' in (root/'ciudades/index.html').read_text()
+          print('PASS CITY RELEASE OUTPUTS: six exact fields, positive integer byte count, composed package and reciprocal links')
           with open(os.environ['GITHUB_OUTPUT'],'a') as out:
               out.write(encoded)
           print('CITY_RELEASE_IDENTITY '+json.dumps(info,sort_keys=True))
