@@ -338,6 +338,8 @@ var _guard_face_click_serial: int = 0
 var _guard_face_click_receipt: Dictionary = {}
 var _guard_lower_body_click_serial: int = 0
 var _guard_lower_body_click_receipt: Dictionary = {}
+var _guard_head_click_serial: int = 0
+var _guard_head_click_receipt: Dictionary = {}
 # One live actor, at most three variants; no global resource pool.
 var _guard_face_cache_owner_id: int = 0
 var _guard_face_cache: Dictionary = {}
@@ -761,7 +763,7 @@ func _guard_entry_evidence()->Dictionary:
         "contacts":contacts,"curved_shoulders":bool(model_root.get_meta(GuardShoulderReview.FLAG,false)),
         "seated_damage":bool(model_root.get_meta("tarvoka_guard_damage_seated",false)),
         "framing":_guard_framing_evidence(),"boot_finish":_guard_boot_evidence(),"helmet_trim":_guard_trim_evidence(),"armor_finish":_guard_armor_evidence(),"pack_finish":_guard_pack_evidence(),"face_finish":_guard_face_evidence(),"lower_face_review":_guard_lower_face_evidence(),
-        "lower_body_review":_guard_lower_body_evidence()}
+        "lower_body_review":_guard_lower_body_evidence(),"head_review":_guard_head_comparison_evidence()}
 
 func _guard_boot_evidence()->Dictionary:
     if not is_instance_valid(model_root) or not bool(model_root.get_meta(GuardBootFinish.FLAG,false)):
@@ -865,6 +867,28 @@ func _guard_lower_body_evidence()->Dictionary:
             "visible":part.is_visible_in_tree(),"opaque":material.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and material.albedo_color.a>=0.999})
     return {"active":active,"parts":parts}
 
+func _guard_head_comparison_evidence()->Dictionary:
+    if not GuardHeadComparison.eligible(model_root):
+        return {}
+    var active: bool=GuardHeadComparison.active(model_root)
+    var head: Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
+    if head==null:
+        return {}
+    var parts: Array[Dictionary]=[]
+    for i in range(GuardHeadComparison.LABELS.size()):
+        var label: String=GuardHeadComparison.LABELS[i]
+        var part: MeshInstance3D=head.get_node_or_null(NodePath(label)) as MeshInstance3D
+        if not GuardHeadComparison._opaque(part,head):
+            return {}
+        var count: int=int(part.mesh.get_faces().size()/3)
+        var expected: int=(112 if active else 44) if i<2 else (160 if i<4 else 12)
+        if count!=expected or part.visible!=(not active or i!=4):
+            return {}
+        parts.append({"name":label,"mesh_id":str(part.mesh.get_instance_id()),
+            "material_id":str(part.material_override.get_instance_id()),"triangles":count,
+            "visible":part.is_visible_in_tree(),"opaque":true})
+    return {"active":active,"parts":parts}
+
 # Read-only browser pointer evidence, using real clipped native controls.
 # Report only changes, at a bounded rate; never expose callable game actions.
 func _guard_control_full_rect(control: Control)->Array[float]:
@@ -882,7 +906,7 @@ func _guard_control_full_rect(control: Control)->Array[float]:
 func _guard_web_controls_snapshot()->Dictionary:
     if _role!="line" or (category_picker!=null and category_picker.selected!=0) or not is_instance_valid(_guard_grip_panel):
         return {}
-    var result: Dictionary={"role":"line","tab":studio_active_tab,"camera":_logistic_control_rect(studio_tab_camera),"buttons":{},"scroll":[],"scrollbar":{},"last_face_selection":_guard_face_click_receipt,"last_lower_body_selection":_guard_lower_body_click_receipt}
+    var result: Dictionary={"role":"line","tab":studio_active_tab,"camera":_logistic_control_rect(studio_tab_camera),"buttons":{},"scroll":[],"scrollbar":{},"last_face_selection":_guard_face_click_receipt,"last_lower_body_selection":_guard_lower_body_click_receipt,"last_head_selection":_guard_head_click_receipt}
     var ancestor: Node=_guard_grip_panel.get_parent()
     while ancestor!=null:
         if ancestor is ScrollContainer:
@@ -906,6 +930,7 @@ func _guard_web_controls_snapshot()->Dictionary:
             "Acercar casco": key="face_closeup"
             "Cuerpo completo": key="body"
             "Biselado inferior · comparar": key="lower_body"
+            "Casco curvo · comparar": key="head_compare"
         if not key.is_empty():
             var font: Font=button.get_theme_font("font")
             var text_width: float=font.get_string_size(button.text,HORIZONTAL_ALIGNMENT_LEFT,-1,button.get_theme_font_size("font_size")).x
@@ -3422,8 +3447,20 @@ func _guard_swap_lower_face()->bool:
 func _guard_head_comparison_button()->void:
     if _role!="line" or infantry_review_lod!=8 or not infantry_review_v2 or not _guard_inspection_frame or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
         return
+    var actor_id: int=model_root.get_instance_id()
+    var viewport_id: int=preview.get_instance_id() if is_instance_valid(preview) else 0
+    var prior_camera: Transform3D=camera.global_transform if is_instance_valid(camera) else Transform3D.IDENTITY
+    var prior_size: float=camera.size if is_instance_valid(camera) else 0.0
     var enabled: bool=not GuardHeadComparison.active(model_root)
-    if not GuardHeadComparison.select(model_root,enabled):
+    var accepted: bool=GuardHeadComparison.select(model_root,enabled)
+    if OS.has_feature("web"):
+        _guard_head_click_serial+=1
+        _guard_head_click_receipt={"serial":_guard_head_click_serial,"requested":enabled,
+            "accepted":accepted,"active":GuardHeadComparison.active(model_root),
+            "same_actor":is_instance_valid(model_root) and model_root.get_instance_id()==actor_id,
+            "same_viewport":viewport_id!=0 and is_instance_valid(preview) and preview.get_instance_id()==viewport_id,
+            "same_camera":is_instance_valid(camera) and camera.global_transform==prior_camera and camera.size==prior_size}
+    if not accepted:
         if status_label!=null:
             status_label.text="Guardia · casco curvo no disponible para esta selección"
         return

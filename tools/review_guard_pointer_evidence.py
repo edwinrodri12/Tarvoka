@@ -277,12 +277,146 @@ def audit_body(source,commit,bundle=None):
                 "archived body independent receipt differs")
     return result
 
+HEAD_PARTS={"V2_BordeFrontalCasco":44,"V2_VisorOpacoPBR":44,
+            "V2_OrejeraMoldeada_-1":160,"V2_OrejeraMoldeada_1":160,"V2_ReflejoCristalFisico":12}
+REFLECTION="V2_ReflejoCristalFisico"
+HEAD_KEYS=("guard_head_comparison_sha256","guard_curved_visor_sha256","guard_ear_surface_sha256","guard_lower_body_sha256")
+HEAD_FILES=BODY_FILES|{f"{w}x{h}_body_{suffix}.png" for w,h,_ in VIEWS for suffix in ("before","after")}
+HEAD_ARCHIVE={"guard-head-pointer-independent.json","tarvoka-guard-pointer-audit.py"}
+
+def head_inventory(names):
+    names=set(names)
+    return HEAD_FILES<=names<=HEAD_FILES|HEAD_ARCHIVE|{"mobile-scroll.jsonl"} and (not names&HEAD_ARCHIVE or HEAD_ARCHIVE<=names)
+
+def head_parts(parts,active):
+    require(isinstance(parts,list) and len(parts)==5,"invalid head part inventory")
+    result={}
+    for part in parts:
+        name=part["name"]
+        require(name in HEAD_PARTS and name not in result,"invalid head part identity")
+        expected=112 if active and HEAD_PARTS[name]==44 else HEAD_PARTS[name]
+        require(type(part["triangles"]) is int and part["triangles"]==expected and part["opaque"] is True
+                and part["visible"] is (not active or name!=REFLECTION),"invalid head geometry or reflection")
+        require(all(body_resource_id(part[k]) for k in ("mesh_id","material_id")),"invalid head resource identity")
+        result[name]=(part["mesh_id"],part["material_id"])
+    return result
+
+def activation(receipt,serial,active,head=False):
+    keys={"serial","requested","accepted","active","same_actor"}|({"same_viewport","same_camera"} if head else set())
+    require(isinstance(receipt,dict) and set(receipt)==keys and type(receipt["serial"]) is int and receipt["serial"]==serial
+            and receipt["requested"] is active and receipt["active"] is active
+            and all(receipt[k] is True for k in keys-{"serial","requested","active"}),"invalid combined actual activation")
+
+def decoded_frame(data,record,name,w,h,region):
+    require(record["file"]==name and (record["width"],record["height"])==(w,h)
+            and record["sha256"]==sha(data[name]),"combined frame identity or digest mismatch")
+    with Image.open(io.BytesIO(data[name])) as im:
+        require(im.format=="PNG" and im.size==(w,h),"invalid combined decoded PNG")
+        image=im.convert("RGBA")
+        require(len(image.getcolors(w*h))>=32,"blank combined render")
+        return image.crop(region)
+
+def audit_head(source,commit,bundle=None):
+    data=read(source,head_inventory)
+    report=json.loads(data["report.json"]); manifest=json.loads(data["studio-version.json"])
+    require(re.fullmatch("[0-9a-f]{40}",commit) and report["source_commit"]==manifest["source_commit"]==commit,"source mismatch")
+    digest=manifest.get("bundle_sha256")
+    require(isinstance(digest,str) and re.fullmatch("[0-9a-f]{64}",digest) and report.get("bundle_sha256")==digest,"bundle mismatch")
+    for key in HEAD_KEYS:
+        value=manifest.get(key)
+        require(isinstance(value,str) and re.fullmatch("[0-9a-f]{64}",value) and report.get(key)==value,"missing combined helper provenance")
+    if bundle is not None:
+        require(sha(bundle.read_bytes())==digest,"bundle bytes mismatch")
+    replay=data[SCRIPT.removesuffix(".cjs")+".sha256"].decode().split()
+    require(len(replay)==2 and replay[0]==sha(data[SCRIPT])==manifest.get("guard_pointer_replay_sha256")
+            and Path(replay[1]).name==SCRIPT,"combined replay digest mismatch")
+    require(manifest.get("guard_pointer_audit_sha256")==sha(Path(__file__).read_bytes()),"combined audit digest mismatch")
+    require(b"PASS GUARD COMBINED HEAD BODY REAL WEBGL POINTER" in data["pointer.log"],"missing combined runtime PASS")
+    rows=report["rows"]
+    require(isinstance(rows,list) and len(rows)==2,"wrong combined device inventory")
+    summaries=[]; mobile_scrolls=0; touch_moves=0
+    for row,(w,h,mobile) in zip(rows,VIEWS):
+        require((row["width"],row["height"])==(w,h) and row["mobile"] is mobile,"wrong combined device")
+        region=crop_rect(row["holder"],w,h)
+        body_cam=row["body_camera"]; close_cam=row["close_camera"]
+        require(body_cam["available"] is True and body_cam["active"] is False and close_cam["available"] is True and close_cam["active"] is True
+                and body_cam["lod"]==close_cam["lod"]==8 and row["restored_camera"]==body_cam
+                and all(body_resource_id(body_cam[k]) and body_cam[k]==close_cam[k] for k in ("actor","viewport"))
+                and number(body_cam["size"]) and number(close_cam["size"]) and 0<close_cam["size"]<body_cam["size"]*.65
+                and all(isinstance(c["transform"],str) and c["transform"] for c in (body_cam,close_cam)),"combined camera identity or restoration")
+        original_body=body_parts(row["original_body"],False)
+        active_body=body_parts(row["active_body"],True)
+        require(body_parts(row["restored_body"],False)==original_body
+                and all(original_body[k][0]!=active_body[k][0] and original_body[k][1]==active_body[k][1] for k in BODY_PARTS),"combined body resource restoration")
+        activation(row["body_on"]["receipt"],5,True)
+        activation(row["body_off"]["receipt"],6,False)
+        counters=[row["enter_scrolls"],row["exit_scrolls"],row["body_on"]["scrolls"],row["body_off"]["scrolls"]]
+        require(all(integer(x) for x in counters),"invalid combined scroll counters")
+        scrolls=sum(counters)
+        frames=row["frames"]
+        require(isinstance(frames,list) and len(frames)==5,"wrong head frame inventory")
+        original=None; candidate=None; images=[]
+        for i,frame in enumerate(frames):
+            active=bool(i%2)
+            require(frame["active"] is active and frame["triangles"]==5668+(124 if active else 0)
+                    and frame["meshes"]==(67 if active else 68) and frame["camera"]==close_cam
+                    and body_parts(frame["body_parts"],True)==active_body,"combined live geometry or camera changed")
+            require(integer(frame["scrolls"]) and integer(frame["changed"]),"invalid head counters")
+            scrolls+=frame["scrolls"]
+            if i:
+                activation(frame["receipt"],i,active,True)
+            else:
+                require(frame["receipt"] is None and frame["scrolls"]==0,"unexpected initial head activation")
+            parts=head_parts(frame["parts"],active)
+            if i==0:
+                original=parts
+            elif active:
+                require(all(parts[k][1]==original[k][1] and ((parts[k][0]==original[k][0])==(k==REFLECTION)) for k in HEAD_PARTS),"head material/mesh identity changed incorrectly")
+                if candidate is None:
+                    candidate=parts
+                else:
+                    require(parts==candidate,"warm head resource identity changed")
+            else:
+                require(parts==original,"head original resource not restored")
+            images.append(decoded_frame(data,frame,f"{w}x{h}_{i}.png",w,h,region))
+        deltas=[rgba_changed(images[0],x) for x in images]
+        require(deltas[0]==deltas[2]==deltas[4]==0 and deltas[1]>=64 and deltas[3]>=64
+                and rgba_changed(images[1],images[3])==0 and [f["changed"] for f in frames]==deltas,"combined head raster did not restore")
+        whole=row["whole_body"]
+        require(isinstance(whole,list) and len(whole)==2,"missing whole body restoration")
+        a,b=(decoded_frame(data,rec,f"{w}x{h}_body_{suffix}.png",w,h,region) for rec,suffix in zip(whole,("before","after")))
+        require(rgba_changed(a,b)==0,"combined whole body raster did not restore")
+        inputs=row["input"]
+        require(isinstance(inputs,list) and all(e["trusted"] is True and e["target"]=="CANVAS" for e in inputs),"untrusted combined input")
+        require(sum(e["kind"]==("touchstart" if mobile else "pointerdown") for e in inputs)>=8,"missing actual combined pointer events")
+        if mobile:
+            mobile_scrolls=scrolls; touch_moves=sum(e["kind"]=="touchmove" for e in inputs)
+            require(touch_moves>=mobile_scrolls,"missing mobile combined scroll")
+        summaries.append({"width":w,"height":h,"changed_pixels":deltas,"exact_return":True,"warm_reuse":True,"whole_body_restored":True,"scrolls":scrolls})
+    traces=[json.loads(line) for line in data.get("mobile-scroll.jsonl",b"").splitlines()]
+    require(len(traces)==mobile_scrolls,"combined scroll inventory mismatch")
+    for t in traces:
+        d=t["dir"]; a,b=t["before"],t["after"]
+        require(type(d) is int and d in (-1,1) and all(number(x["value"]) and rect(x["rect"]) for x in (a,b))
+                and d*(b["value"]-a["value"])>.1 and rect(t["buttonBefore"]) and rect(t["buttonAfter"])
+                and d*(t["buttonBefore"][1]-t["buttonAfter"][1])>0,"invalid combined scroll direction")
+        require(t["key"] in {"lower_body","face_closeup","head_compare","body"} and t["last"]["role"]=="line"
+                and t["last"]["tab"]==1,"wrong combined scroll target")
+    result={"source_commit":commit,"bundle_sha256":digest,**{k:manifest[k] for k in HEAD_KEYS},
+            "bundle_checked":bundle is not None,"strict":bundle is not None,"views":summaries,
+            "touch_moves":touch_moves,"mobile_scrolls":mobile_scrolls}
+    if HEAD_ARCHIVE<=data.keys():
+        require(sha(data["tarvoka-guard-pointer-audit.py"])==manifest["guard_pointer_audit_sha256"]
+                and json.loads(data["guard-head-pointer-independent.json"])=={**result,"strict":True,"bundle_checked":True},"archived combined receipt mismatch")
+    return result
+
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("source",type=Path); p.add_argument("--commit",required=True); p.add_argument("--bundle",type=Path)
     modes=p.add_mutually_exclusive_group()
     modes.add_argument("--legacy-region",action="store_true")
     modes.add_argument("--lower-body",action="store_true")
+    modes.add_argument("--combined-head",action="store_true")
     a=p.parse_args()
-    result=audit_body(a.source,a.commit,a.bundle) if a.lower_body else audit(a.source,a.commit,a.bundle,a.legacy_region)
+    result=audit_head(a.source,a.commit,a.bundle) if a.combined_head else (audit_body(a.source,a.commit,a.bundle) if a.lower_body else audit(a.source,a.commit,a.bundle,a.legacy_region))
     print(json.dumps(result,indent=2))

@@ -17,6 +17,14 @@ if(bodyEnabled){
   assert.match(manifest.guard_lower_body_sha256,/^[a-f0-9]{64}$/);
   fs.mkdirSync(bodyOut,{recursive:true});
 }
+const headOut='build/qa/guard-head-comparison-webgl';
+const headKeys=['guard_head_comparison_sha256','guard_curved_visor_sha256','guard_ear_surface_sha256','guard_lower_body_sha256'];
+const headEnabled=Object.prototype.hasOwnProperty.call(manifest,headKeys[0]);
+if(headEnabled){
+  assert.ok(bodyEnabled,'combined head proof requires the lower-body comparison');
+  for(const key of headKeys)assert.match(manifest[key],/^[a-f0-9]{64}$/);
+  fs.mkdirSync(headOut,{recursive:true});
+}
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 function valid(r){return Array.isArray(r)&&r.length===4&&r.every(Number.isFinite)&&r[2]>r[0]&&r[3]>r[1]}
 function center(r,b){assert.ok(valid(r));return {x:b.x+b.width*(r[0]+r[2])/2,y:b.y+b.height*(r[1]+r[3])/2}}
@@ -107,13 +115,13 @@ async function selectWithReceipt(page,canvas,client,mobile,key,traceOut=out){
   assert.equal(receipt.accepted,true,'native selection rejected');
   return {scrolls,receipt};
 }
-async function evidence(page,key,triangles){
+async function evidence(page,key,triangles,meshes=68){
   await page.waitForFunction(({key,triangles})=>{
     const r=window.__tarvokaGuardEntry;
     return r?.role==='line'&&r.lod===8&&r.visible_triangles===triangles&&(r.lower_face_review?.variant||'protection')===key;
   },{key,triangles},{timeout:30000});
   const e=await page.evaluate(()=>window.__tarvokaGuardEntry);
-  assert.equal(e.visible_meshes,68);assert.equal(e.transparent_surfaces,0);assert.equal(e.damage_stage,0);
+  assert.equal(e.visible_meshes,meshes);assert.equal(e.transparent_surfaces,0);assert.equal(e.damage_stage,0);
   assert.equal(e.contacts.length,2);assert.ok(e.contacts.every(c=>c.inside_grip&&c.visible&&c.wrist_error<1e-5&&c.elbow_error<1e-5));
   if(key!=='protection')assert.equal(e.lower_face_review.parts.length,3);
   return e;
@@ -235,9 +243,99 @@ async function bodyProof(page,canvas,client,mobile,width,height){
   assert.ok(input.filter(x=>x.trusted&&x.target==='CANVAS'&&x.kind===(mobile?'touchstart':'pointerdown')).length>=4,'missing real native button input');
   return {width,height,mobile,holder,frames,input};
 }
+function headParts(e,active){
+  const r=e.head_review;
+  const expected={'V2_BordeFrontalCasco':active?112:44,'V2_VisorOpacoPBR':active?112:44,
+    'V2_OrejeraMoldeada_-1':160,'V2_OrejeraMoldeada_1':160,'V2_ReflejoCristalFisico':12};
+  assert.equal(r?.active,active);
+  assert.equal(r.parts.length,5);
+  assert.deepEqual(r.parts.map(p=>p.name).sort(),Object.keys(expected).sort());
+  for(const p of r.parts){
+    assert.equal(p.triangles,expected[p.name]);
+    assert.equal(p.visible,!(active&&p.name==='V2_ReflejoCristalFisico'));
+    assert.ok(p.opaque&&bodyResourceId(p.mesh_id)&&bodyResourceId(p.material_id));
+  }
+  return r.parts;
+}
+async function bodyToggleForHead(page,canvas,client,mobile,active){
+  const before=(await snapshot(page))?.last_lower_body_selection?.serial||0;
+  const scrolls=await select(page,canvas,client,mobile,'lower_body',headOut);
+  await page.waitForFunction(n=>(window.__tarvokaGuardControls?.last_lower_body_selection?.serial||0)>n,before,{timeout:15000});
+  const receipt=(await snapshot(page)).last_lower_body_selection;
+  assert.deepEqual(receipt,{serial:before+1,requested:active,accepted:true,active,same_actor:true});
+  return {receipt,scrolls};
+}
+async function headProof(page,canvas,client,mobile,width,height){
+  const start=await page.evaluate(()=>window.__guardPointerLog.length);
+  const bodyCamera=(await snapshot(page)).face_camera;
+  assert.ok(bodyCamera?.available&&!bodyCamera.active);
+  const bodyBefore=await evidence(page,'protection',5508);
+  const originalBody=bodyParts(bodyBefore,false);
+  const holder=bodyBefore.framing.holder_normalized;
+  const capture=async name=>{
+    await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+    const file=width+'x'+height+'_'+name+'.png',raw=await canvas.screenshot({path:path.join(headOut,file)}),png=PNG.sync.read(raw);
+    return {png,record:{file,sha256:sha(raw),width:png.width,height:png.height}};
+  };
+  const wholeBefore=await capture('body_before');
+  const bodyOn=await bodyToggleForHead(page,canvas,client,mobile,true);
+  const activeBody=bodyParts(await evidence(page,'protection',5668),true);
+  assert.ok(activeBody.every((p,i)=>p.mesh_id!==originalBody[i].mesh_id&&p.material_id===originalBody[i].material_id));
+  const enterScrolls=await select(page,canvas,client,mobile,'face_closeup',headOut);
+  await page.waitForFunction(()=>window.__tarvokaGuardControls?.face_camera?.active===true&&window.__tarvokaGuardEntry?.framing?.face_focus===true,null,{timeout:15000});
+  const closeCamera=(await snapshot(page)).face_camera;
+  assert.equal(closeCamera.actor,bodyCamera.actor);assert.equal(closeCamera.viewport,bodyCamera.viewport);
+  assert.ok(closeCamera.size<bodyCamera.size*.65);
+  const originalHead=headParts(await evidence(page,'protection',5668),false);
+  let baseFrame=null,warmFrame=null,candidateParts=null;
+  const frames=[];
+  for(let i=0;i<5;i++){
+    const active=i%2===1;
+    let receipt=null,scrolls=0;
+    if(i){
+      const before=(await snapshot(page))?.last_head_selection?.serial||0;
+      scrolls=await select(page,canvas,client,mobile,'head_compare',headOut);
+      await page.waitForFunction(n=>(window.__tarvokaGuardControls?.last_head_selection?.serial||0)>n,before,{timeout:15000});
+      receipt=(await snapshot(page)).last_head_selection;
+      assert.deepEqual(receipt,{serial:before+1,requested:active,accepted:true,active,same_actor:true,same_viewport:true,same_camera:true});
+    }
+    const e=await evidence(page,'protection',5668+(active?124:0),active?67:68);
+    const parts=headParts(e,active),body=bodyParts(e,true),camera=(await snapshot(page)).face_camera;
+    assert.deepEqual(body,activeBody,'head comparison modified active body resources');
+    assert.deepEqual(camera,closeCamera,'head comparison changed actual camera');
+    assert.deepEqual(e.framing.holder_normalized,holder);
+    assert.equal(e.framing.face_focus,true);
+    if(active){
+      assert.ok(parts.every((p,j)=>p.material_id===originalHead[j].material_id&&((p.mesh_id===originalHead[j].mesh_id)===(p.name==='V2_ReflejoCristalFisico'))));
+      if(candidateParts)assert.deepEqual(parts,candidateParts,'warm head allocated new geometry');else candidateParts=parts;
+    }else assert.deepEqual(parts,originalHead,'original head resources not restored');
+    const f=await capture(String(i));
+    if(!baseFrame)baseFrame=f.png;
+    const changed=rgbaDelta(baseFrame,f.png,holder);
+    if(active){
+      assert.ok(changed>=64,'head geometry did not visibly change');
+      if(warmFrame)assert.equal(rgbaDelta(warmFrame,f.png,holder),0);else warmFrame=f.png;
+    }else assert.equal(changed,0,'original head raster not restored');
+    frames.push({...f.record,active,receipt,scrolls,parts,body_parts:body,camera,changed,
+      triangles:e.visible_triangles,meshes:e.visible_meshes});
+  }
+  const exitScrolls=await select(page,canvas,client,mobile,'body',headOut);
+  await page.waitForFunction(()=>window.__tarvokaGuardControls?.face_camera?.active===false&&window.__tarvokaGuardEntry?.framing?.face_focus===false,null,{timeout:15000});
+  assert.deepEqual((await snapshot(page)).face_camera,bodyCamera);
+  const bodyOff=await bodyToggleForHead(page,canvas,client,mobile,false);
+  assert.deepEqual(await evidence(page,'protection',5508),bodyBefore,'combined restore changed native evidence');
+  const wholeAfter=await capture('body_after');
+  assert.equal(rgbaDelta(wholeBefore.png,wholeAfter.png,holder),0,'combined body raster not restored');
+  const input=await page.evaluate(n=>window.__guardPointerLog.slice(n),start);
+  assert.ok(input.filter(e=>e.trusted&&e.target==='CANVAS'&&e.kind===(mobile?'touchstart':'pointerdown')).length>=8);
+  return {width,height,mobile,holder,body_camera:bodyCamera,close_camera:closeCamera,restored_camera:(await snapshot(page)).face_camera,
+    original_body:originalBody,active_body:activeBody,restored_body:bodyParts(await evidence(page,'protection',5508),false),
+    body_on:bodyOn,body_off:bodyOff,enter_scrolls:enterScrolls,exit_scrolls:exitScrolls,frames,
+    whole_body:[wholeBefore.record,wholeAfter.record],input};
+}
 (async()=>{
   const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-  const rows=[],focusRows=[],bodyRows=[];
+  const rows=[],focusRows=[],bodyRows=[],headRows=[];
   try{
     for(const [width,height,mobile] of [[1280,720,false],[844,390,true]]){
       const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,hasTouch:mobile});
@@ -296,6 +394,10 @@ async function bodyProof(page,canvas,client,mobile,width,height){
           bodyRows.push(await bodyProof(page,canvas,client,mobile,width,height));
           assert.equal(errors.length,0,errors.join('\n'));
         }
+        if(headEnabled){
+          headRows.push(await headProof(page,canvas,client,mobile,width,height));
+          assert.equal(errors.length,0,errors.join('\n'));
+        }
       }catch(error){
         try{
           const last=await snapshot(page);
@@ -311,6 +413,11 @@ async function bodyProof(page,canvas,client,mobile,width,height){
       assert.equal(bodyRows.length,2);
       fs.writeFileSync(path.join(bodyOut,'report.json'),JSON.stringify({source_commit:manifest.source_commit,bundle_sha256:manifest.bundle_sha256,guard_lower_body_sha256:manifest.guard_lower_body_sha256,rows:bodyRows},null,2));
       console.log('PASS GUARD LOWER BODY REAL WEBGL POINTER');
+    }
+    if(headEnabled){
+      assert.equal(headRows.length,2);
+      fs.writeFileSync(path.join(headOut,'report.json'),JSON.stringify({source_commit:manifest.source_commit,bundle_sha256:manifest.bundle_sha256,...Object.fromEntries(headKeys.map(k=>[k,manifest[k]])),rows:headRows},null,2));
+      console.log('PASS GUARD COMBINED HEAD BODY REAL WEBGL POINTER');
     }
     console.log('PASS GUARD LOWER FACE REAL WEBGL POINTER');
     if(focusRows.length){

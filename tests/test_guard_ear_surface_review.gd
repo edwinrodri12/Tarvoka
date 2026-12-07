@@ -1,6 +1,7 @@
 extends "res://tests/test_guard_curved_visor_review.gd"
 const Ear=preload("res://scripts/ui/InfantryGuardEarSurfaceReview.gd")
 const HeadComparison=preload("res://scripts/ui/InfantryGuardHeadComparison.gd")
+const LowerBody=preload("res://scripts/ui/InfantryGuardLowerBodyReview.gd")
 const EAR_OUT: String="res://build/qa/guard-ear-surface-review"
 
 func _normal_proof(before: ArrayMesh,after: ArrayMesh)->Dictionary:
@@ -157,6 +158,11 @@ func _run()->void:
     var comparison_proof: Dictionary=_pixel_proof(original_pixels,candidate_pixels,view.size,_head_rect(actor,studio.camera,view.size))
     check(_pixel_gate(comparison_proof),"actual localized combined head change")
     check(HeadComparison.select(actor,true) and _state(actor)==candidate_state,"active selection no-op")
+    check(LowerBody.select(actor,true) and HeadComparison.active(actor),"activate lower body with curved head")
+    var both_state: Dictionary=_state(actor)
+    check(HeadComparison.select(actor,false) and actor.has_meta(LowerBody.FLAG),"restore head with lower body active")
+    check(HeadComparison.select(actor,true) and _state(actor)==both_state,"warm head with active lower body retains exact resources")
+    check(LowerBody.select(actor,false) and _state(actor)==candidate_state and HeadComparison.active(actor),"restore lower body independently")
     reflection.show()
     var invalid_active: Dictionary=_state(actor)
     check(not HeadComparison.select(actor,false) and _state(actor)==invalid_active and HeadComparison.active(actor),"late visibility corruption rejected atomically")
