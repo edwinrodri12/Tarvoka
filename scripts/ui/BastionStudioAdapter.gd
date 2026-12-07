@@ -342,6 +342,13 @@ var _guard_face_cache_hits: int = 0
 var _guard_control_clock: float = 0.0
 var _guard_control_last: String = ""
 var _guard_inspection_frame: bool = false
+# Explicit LOD8 facial close-up owns only the existing camera, never a second rig.
+var _guard_face_focus: bool=false
+var _guard_face_saved_transform: Transform3D
+var _guard_face_saved_size: float=1.0
+var _guard_face_saved_yaw: float=0.0
+var _guard_face_saved_zoom: float=1.0
+var _guard_face_saved_viewport: Vector2i=Vector2i.ZERO
 var _guard_grip_panel: VBoxContainer
 var _logistic_v95_requested: bool = false
 var _logistic_v95_panel: VBoxContainer
@@ -2689,6 +2696,7 @@ func _studio_g11_turn_done(art: Node3D) -> void:
 # Reset the original Godot camera AND any specialized G16 close-up.
 # Otherwise the shared "Restablecer cámara" button did not exit hose view.
 func _studio_review_reset_camera() -> void:
+    _guard_face_focus_release()
     if _role=="bomber":
         _a08_look("general")
     if _role=="infantry_medic":
@@ -2883,6 +2891,9 @@ func _g16_review_spin() -> void:
 # V1 and V2 are real Godot MeshInstance3D trees, not image swaps.
 func _infantry_review_focus(closeup: bool) -> void:
     if model_root==null or not InfantryV1.supports(_role):
+        return
+    if _guard_face_focus or (closeup and _guard_face_focus_available()):
+        _guard_face_focus_select(closeup)
         return
     if closeup and infantry_review_lod!=13:
         _infantry_review_lod(13)
@@ -3534,6 +3545,8 @@ func _infantry_review_rebuild(latest: bool, lod: int) -> bool:
         P06Models.pose_model(_role,model_root,"idle",0.0,Vector2i(0,-1))
     infantry_review_v2=latest
     infantry_review_lod=lod
+    if _guard_face_focus and not _guard_face_focus_available():
+        _guard_face_focus_release()
     _update_camera()
     _update_details()
     if _role in ["infantry_medic","infantry_logistic"]:
@@ -3554,6 +3567,7 @@ func _infantry_review_lod(lod: int) -> void:
     _infantry_helmet_focus=false
     if _infantry_review_rebuild(infantry_review_v2,lod):
         if _role=="line":
+            _guard_face_focus_release()
             _guard_inspection_frame=false
         # Orthographic preview at reduced visual size, not a separate map.
         # LOD8 uses physically rebuilt low-poly geometry; players may still
@@ -3783,11 +3797,11 @@ func _fighter_viewport_resized() -> void:
 # Full-body and helmet inspections use the actual visible meshes. During
 # a turntable rotation, the radial envelope conservatively covers EVERY yaw
 # with a single bounds calculation, rather than moving the camera per frame.
-func _medic_projected_bounds(orbit: bool=false) -> Rect2:
+func _medic_projected_bounds(orbit: bool=false,force_head: bool=false) -> Rect2:
     if not is_instance_valid(camera) or not is_instance_valid(model_root):
         return Rect2()
     var head: Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
-    var helmet_only: bool=_infantry_helmet_focus and head!=null
+    var helmet_only: bool=(_infantry_helmet_focus or force_head) and head!=null
     var inverse: Transform3D=camera.global_transform.affine_inverse()
     var axis_x: Vector3=camera.global_transform.basis.x.normalized()
     var axis_y: Vector3=camera.global_transform.basis.y.normalized()
@@ -3823,7 +3837,72 @@ func _medic_projected_bounds(orbit: bool=false) -> Rect2:
 
 # Keep the shared camera transform and the user's zoom. An all-yaw envelope
 # only expands the existing frame when a narrow viewport would clip geometry.
+func _guard_face_focus_available()->bool:
+    return _role=="line" and infantry_review_v2 and infantry_review_lod==8 and _guard_inspection_frame and is_instance_valid(model_root) and model_root.has_meta(GuardFaceFinish.FLAG) and (category_picker==null or category_picker.selected==0)
+
+func _guard_face_focus_release()->void:
+    if not _guard_face_focus:
+        return
+    _guard_face_focus=false
+    _medic_cancel_spin()
+    if is_instance_valid(camera):
+        camera.global_transform=_guard_face_saved_transform
+        camera.size=_guard_face_saved_size
+    _yaw=_guard_face_saved_yaw
+    _zoom=_guard_face_saved_zoom
+    if _role=="line" and is_instance_valid(model_root):
+        model_root.rotation_degrees.y=_yaw
+    if _guard_face_focus_available() and is_instance_valid(preview) and preview.size!=_guard_face_saved_viewport:
+        # A resized screen must refit the original body view, not reuse stale dimensions.
+        _update_camera()
+
+func _guard_face_focus_select(closeup: bool)->void:
+    if not closeup:
+        _guard_face_focus_release()
+    elif not _guard_face_focus_available() or not is_instance_valid(camera):
+        return
+    elif not _guard_face_focus:
+        var head: Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
+        if head==null:
+            return
+        _medic_cancel_spin()
+        _guard_face_saved_transform=camera.global_transform
+        _guard_face_saved_size=camera.size
+        _guard_face_saved_yaw=_yaw
+        _guard_face_saved_zoom=_zoom
+        _guard_face_saved_viewport=preview.size
+        _guard_face_focus=true
+        _yaw=180.0
+        _zoom=1.0
+        model_root.rotation_degrees.y=_yaw
+        _guard_face_focus_fit()
+    if status_label!=null:
+        status_label.text="Guardia · rostro LOD8 · misma variante y malla" if closeup else "Guardia · cuerpo completo · misma variante y malla"
+    if OS.has_feature("web"):
+        _guard_web_entry_report.call_deferred()
+
+func _guard_face_focus_fit()->void:
+    if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview) or preview.size.x<=0 or preview.size.y<=0:
+        return
+    var head: Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
+    if head==null:
+        return
+    var target: Vector3=head.global_position
+    camera.global_position=target+Vector3(0,0.10,6.3)
+    camera.look_at(target,Vector3.UP)
+    var bounds: Rect2=_medic_projected_bounds(true,true)
+    if not bounds.has_area():
+        return
+    var center: Vector2=bounds.get_center()
+    camera.global_position+=camera.global_transform.basis.x*center.x+camera.global_transform.basis.y*center.y
+    var aspect: float=float(preview.size.x)/float(preview.size.y)
+    var height: float=maxf(bounds.size.y/0.78,bounds.size.x/(0.82*aspect))
+    camera.size=maxf(0.1,height*(aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else 1.0))/maxf(0.35,_zoom)
+
 func _guard_review_camera_fit()->void:
+    if _guard_face_focus:
+        _guard_face_focus_fit()
+        return
     if not is_instance_valid(preview) or not is_instance_valid(camera) or preview.size.x<=0 or preview.size.y<=0:
         return
     var bounds: Rect2=_medic_projected_bounds(true)
@@ -3839,7 +3918,7 @@ func _guard_review_camera_fit()->void:
 func _guard_framing_evidence()->Dictionary:
     if not is_instance_valid(preview) or not is_instance_valid(camera) or preview.size.x<=0 or preview.size.y<=0 or camera.size<=0.0:
         return {}
-    var bounds: Rect2=_medic_projected_bounds()
+    var bounds: Rect2=_medic_projected_bounds(false,_guard_face_focus)
     if not bounds.has_area():
         return {}
     var aspect: float=float(preview.size.x)/float(preview.size.y)
@@ -3857,7 +3936,7 @@ func _guard_framing_evidence()->Dictionary:
         "width_ratio":bounds.size.x/width,"height_ratio":bounds.size.y/height,
         "center_x_ratio":bounds.get_center().x/width,"center_y_ratio":bounds.get_center().y/height,
         "holder_normalized":holder,"zoom":_zoom,"camera_size":camera.size,
-        "inspection":_guard_inspection_frame}
+        "inspection":_guard_inspection_frame,"face_focus":_guard_face_focus}
 
 func _medic_framing_evidence() -> Dictionary:
     if not _medic_camera_owned or not is_instance_valid(preview) or not is_instance_valid(camera) or not is_instance_valid(model_root) or preview.size.y<=0 or camera.size<=0.0:
@@ -6942,6 +7021,7 @@ func _stage_p06() -> int:
         "tarvoka_apc_v3_damage_stage",0)),0,4)
 
 func _display_role(role: String) -> void:
+    _guard_face_focus_release()
     # Role selection unconditionally replaces the preview model.
     _guard_face_cache_clear(_guard_face_cache_owner_id)
     _guard_inspection_frame=false
@@ -7297,6 +7377,7 @@ func _display_role(role: String) -> void:
 
 func _switch_category(index: int) -> void:
     if index!=0:
+        _guard_face_focus_release()
         _logistic_v95_requested=false
     if _role=="infantry_logistic":
         _logistic_cancel_motion()
