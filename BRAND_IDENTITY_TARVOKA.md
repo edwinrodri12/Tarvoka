@@ -26,3 +26,6 @@ El **PNG maestro original de 1254 × 1254 px** permanece disponible entre los ma
 ## Siguiente fase de interfaz
 
 Diseñar e implementar el menú principal, Campaña, Escaramuza, Multijugador, Arsenal, Ajustes y sus submenús a partir de los colores aprobados. Reutilizar `GameUiTheme.gd`. Las pantallas deben estar conectadas a acciones reales y ser navegables, no solamente mockups.
+
+## 2026-12-07 — Icono interno de APK de depuración (candidato)
+El log APK #1447 job `146406382350` registró `No project icon specified` aunque la exportación terminó correctamente. La rama de corrección asigna temporalmente el emblema WebP aprobado de 512 px a `application/config/icon`, sin modificar ningún píxel ni crear arte nuevo. La prueba prevista verifica los 12 PNG reales del APK (seis tamaños normales y seis capas frontales de fallback) comparando sus píxeles con el mismo reescalado Lanczos que usa Godot 4.3. Esto **no constituye un icono comercial final**: maestro PNG original, fondo/foreground adaptativos diseñados para máscaras, pruebas físicas y recursos de tienda siguen pendientes. No cambia firma, ID, versión ni política de distribución. Integrar sólo tras CI aprobada.
