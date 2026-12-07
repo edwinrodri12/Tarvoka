@@ -64,6 +64,22 @@ func _cache_inactive_refs(studio: Control)->Array[WeakRef]:
             refs.append(weakref(row["mesh"]))
     return refs
 
+func _repeat_active_face(studio: Control,variant: int,actor: Node3D)->void:
+    var before: Dictionary=_state(actor)
+    var transform: Transform3D=studio.camera.transform
+    var size: float=studio.camera.size
+    var yaw: float=studio._yaw
+    var zoom: float=studio._zoom
+    var stage: int=Family.damage_stage(actor)
+    var builds: int=studio._guard_face_cache_builds
+    var hits: int=studio._guard_face_cache_hits
+    var owner: int=studio._guard_face_cache_owner_id
+    for repeat in range(4):
+        check(studio.call("_guard_grip_compare",true,true,true,true,true,true,variant),"repeat current variant")
+        check(studio.model_root==actor and _state(actor)==before,"repeat preserves exact active geometry and materials")
+        check(studio.camera.transform==transform and studio.camera.size==size and studio._yaw==yaw and studio._zoom==zoom and Family.damage_stage(actor)==stage,"repeat preserves camera and damage")
+        check(studio._guard_face_cache_builds==builds and studio._guard_face_cache_hits==hits and studio._guard_face_cache_owner_id==owner,"repeat performs no donor build or cache hit")
+
 func _cache_probe(studio: Control)->Dictionary:
     check(studio.call("_studio_apply_guard_entry","proteccion"),"cache probe starts certified")
     var actor: Node3D=studio.model_root
@@ -77,6 +93,7 @@ func _cache_probe(studio: Control)->Dictionary:
             var part: MeshInstance3D=actor.find_child(label,true,false) as MeshInstance3D
             ids.append(part.mesh.get_instance_id())
         first[variant]=ids
+        _repeat_active_face(studio,variant,actor)
     check(studio._guard_face_cache.size()==3 and studio._guard_face_cache_builds==2 and studio._guard_face_cache_hits==1,"only two cold donor builds")
     var started: int=Time.get_ticks_usec()
     var swaps: int=0
@@ -98,6 +115,7 @@ func _cache_probe(studio: Control)->Dictionary:
     stale.mesh=BoxMesh.new()
     var malformed: Dictionary=_state(actor)
     check(not studio.call("_guard_grip_compare",true,true,true,true,true,true,1) and _state(actor)==malformed and studio._guard_lower_face_review==0,"reject stale cache atomically")
+    check(not studio.call("_guard_grip_compare",true,true,true,true,true,true,0) and _state(actor)==malformed,"reject malformed active re-selection atomically")
     stale.mesh=old
     old=null
     # Weak refs to the inactive ArrayMeshes; no live scene or caller
@@ -113,7 +131,7 @@ func _cache_probe(studio: Control)->Dictionary:
         if item.get_ref()!=null:
             retained+=1
     check(owner.get_ref()==null and studio._guard_face_cache.is_empty() and studio._guard_face_cache_owner_id==0 and retained==0,"owner exit releases inactive mesh bank; retained=%d owner_alive=%s"%[retained,str(owner.get_ref()!=null)])
-    return {"swaps":swaps,"cold_builds":2,"hits":25,"elapsed_us":elapsed,"retained":retained}
+    return {"swaps":swaps,"cold_builds":2,"hits":25,"elapsed_us":elapsed,"retained":retained,"same_selection_checks":12}
 
 func _run()->void:
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(LOWER_FACE_STUDIO_OUT))==OK,"output")

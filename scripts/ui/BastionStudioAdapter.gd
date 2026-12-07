@@ -3351,11 +3351,36 @@ func _guard_swap_lower_face()->bool:
         _guard_web_entry_report.call_deferred()
     return true
 
+# Re-selecting an already installed facial edition is a no-op, not a
+# model rebuild. Validate the actual live mesh envelope first.
+func _guard_face_selection_current(variant: int)->bool:
+    if not is_instance_valid(model_root) or model_root.is_queued_for_deletion() or not model_root.has_meta(GuardFaceFinish.FLAG):
+        return false
+    if model_root.has_meta(GuardJawReview.FLAG)!=(variant>=1) or model_root.has_meta(GuardMaskReview.FLAG)!=(variant==2):
+        return false
+    var rows: Array[Dictionary]=_guard_face_rows(model_root)
+    if rows.size()!=3:
+        return false
+    for index in range(3):
+        var mesh: Mesh=rows[index]["mesh"] as Mesh
+        if variant==0:
+            if not mesh is SphereMesh:
+                return false
+        elif not mesh is ArrayMesh or mesh.get_faces().size()!=3*(44 if index==2 else (80 if variant==2 else 120)):
+            return false
+    if _guard_face_cache_owner_id==model_root.get_instance_id():
+        if not _guard_face_cache.has(variant) or _guard_face_cache[variant]!=rows:
+            return false
+    return true
+
 func _guard_grip_compare(enabled: bool,finish: bool=false,detail: bool=false,trim: bool=false,armor: bool=false,face: bool=false,lower_face: int=0)->bool:
     if lower_face not in [0,1,2] or (lower_face!=0 and not (enabled and finish and detail and trim and armor and face)):
         return false
     if _role!="line" or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
         return false
+    if enabled and finish and detail and trim and armor and face and infantry_review_v2 and infantry_review_lod==8 and _guard_inspection_frame and _guard_grip_requested and _guard_finish_requested and _guard_detail_requested and _guard_trim_requested and _guard_armor_requested and _guard_face_requested and _guard_lower_face_review==lower_face:
+        # Reject a corrupted live selection rather than rebuilding over it.
+        return _guard_face_selection_current(lower_face)
     var previous: bool=_guard_grip_requested
     var previous_finish: bool=_guard_finish_requested
     var previous_detail: bool=_guard_detail_requested
