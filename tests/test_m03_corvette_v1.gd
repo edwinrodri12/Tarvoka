@@ -508,9 +508,50 @@ func variant(faction:int,lod:int)->int:
     var band:MeshInstance3D=m.get_node("Buque/PanelFaccion_1") as MeshInstance3D
     check((band.material_override as StandardMaterial3D).albedo_color.is_equal_approx(color),"exact eight faction hull swatch")
     var structure:MeshInstance3D=m.get_node("Buque/Superestructura") as MeshInstance3D
+    var source_stack:=CylinderMesh.new()
+    source_stack.bottom_radius=0.087
+    source_stack.top_radius=0.087*0.85
+    source_stack.height=0.24
+    source_stack.radial_segments=8
+    source_stack.rings=0
+    var source_arrays:Array=source_stack.surface_get_arrays(0)
     for side in [-1,1]:
         var exhaust:MeshInstance3D=m.get_node("Buque/Escape_%d"%side) as MeshInstance3D
         check(exhaust.position.y+exhaust.get_aabb().position.y<=structure.position.y+structure.get_aabb().end.y,"exhaust contacts superstructure")
+        var stack_mat:StandardMaterial3D=exhaust.material_override
+        var stack_arrays:Array=exhaust.mesh.surface_get_arrays(0)
+        check(stack_arrays[Mesh.ARRAY_VERTEX]==source_arrays[Mesh.ARRAY_VERTEX] and stack_arrays[Mesh.ARRAY_NORMAL]==source_arrays[Mesh.ARRAY_NORMAL] and stack_arrays[Mesh.ARRAY_INDEX]==source_arrays[Mesh.ARRAY_INDEX],"exact original closed exhaust geometry and normals")
+        check(exhaust.mesh.get_faces()==source_stack.get_faces(),"identical exhaust physical triangles")
+        if lod>=13:
+            check(exhaust.mesh is ArrayMesh and stack_mat.albedo_texture!=null and stack_mat.roughness_texture!=null and not stack_mat.uv1_triplanar and not stack_mat.normal_enabled,"inspection-only exhaust UV material")
+            var albedo:Image=stack_mat.albedo_texture.get_image()
+            var roughness:Image=stack_mat.roughness_texture.get_image()
+            check(albedo.get_width()==192 and albedo.get_height()==128 and albedo.has_mipmaps() and roughness.has_mipmaps(),"shared mipmapped exhaust finish")
+            check(albedo.get_pixel(96,83).get_luminance()>albedo.get_pixel(96,10).get_luminance()+0.03,"physical upper soot gradient")
+            check(roughness.get_pixel(96,10).r>roughness.get_pixel(96,83).r+0.04,"upper soot is rougher than lower metal")
+            check(stack_mat.roughness>=0.90 and stack_mat.metallic<=0.20 and stack_mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"matte opaque naval exhaust")
+            var positions:PackedVector3Array=stack_arrays[Mesh.ARRAY_VERTEX]
+            var normals:PackedVector3Array=stack_arrays[Mesh.ARRAY_NORMAL]
+            var uv:PackedVector2Array=stack_arrays[Mesh.ARRAY_TEX_UV]
+            var side_count:int=0
+            var cap_count:int=0
+            var u_min:float=1.0
+            var u_max:float=0.0
+            check(uv.size()==positions.size(),"one exhaust UV per physical vertex")
+            for i in range(uv.size()):
+                check(uv[i].x>=4.0/192.0 and uv[i].x<=188.0/192.0,"padded UV horizontal range")
+                if absf(normals[i].y)>0.99:
+                    cap_count+=1
+                    check(uv[i].y>=101.0/128.0 and uv[i].y<=124.0/128.0,"cap isolated from soot atlas")
+                else:
+                    side_count+=1
+                    u_min=minf(u_min,uv[i].x)
+                    u_max=maxf(u_max,uv[i].x)
+                    check(uv[i].y>=4.0/128.0 and uv[i].y<=92.0/128.0,"cylindrical side UV region")
+                    check(is_equal_approx(uv[i].y,(4.5+87.0*clampf(0.5-positions[i].y/0.24,0.0,1.0))/128.0),"top to bottom physical soot mapping")
+            check(side_count>0 and cap_count>0 and u_max-u_min>0.9,"cylinder seam and caps use actual UV extent")
+        else:
+            check(exhaust.mesh is CylinderMesh and stack_mat.albedo_texture==null and stack_mat.roughness_texture==null,"tactical exhaust remains untouched")
     var platform:MeshInstance3D=m.get_node("Buque/PlataformaProa") as MeshInstance3D
     var turret_base:MeshInstance3D=m.get_node("Buque/TorreProa/Base") as MeshInstance3D
     check(turret_base.position.y+turret_base.get_aabb().position.y+(turret_base.get_parent() as Node3D).position.y<=platform.position.y+platform.get_aabb().end.y,"forward turret contacts deck")
@@ -681,6 +722,12 @@ func _run()->void:
     var service_a:StandardMaterial3D=(first.get_node("Buque/Respiradero_-1_0") as MeshInstance3D).material_override
     var service_b:StandardMaterial3D=(second.get_node("Buque/Respiradero_-1_0") as MeshInstance3D).material_override
     check(service_a!=service_b and service_a.albedo_texture==service_b.albedo_texture and service_a.normal_texture==service_b.normal_texture,"service atlas shared across factions, instance materials isolated")
+    var stack_a:MeshInstance3D=first.get_node("Buque/Escape_1")
+    var stack_b:MeshInstance3D=second.get_node("Buque/Escape_1")
+    var stack_mat_a:StandardMaterial3D=stack_a.material_override
+    var stack_mat_b:StandardMaterial3D=stack_b.material_override
+    check(stack_a.mesh==stack_b.mesh and stack_mat_a!=stack_mat_b and stack_mat_a.albedo_texture==stack_mat_b.albedo_texture and stack_mat_a.roughness_texture==stack_mat_b.roughness_texture,"immutable exhaust UV and textures shared without material aliasing")
+    check((first.get_node("Buque/Escape_-1") as MeshInstance3D).material_override==stack_mat_a,"both stacks share one model-local material")
     Art.set_damage(first,3)
     check(int(second.get_meta("m03_damage"))==0 and not (second.get_node("Buque/Dano/Humo") as Node3D).visible,"damage isolation")
     first.free()
@@ -752,7 +799,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.30","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.31","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -811,5 +858,5 @@ func _run()->void:
     await frame(view,folder,"inspection_aft")
     view.free()
     if failures==0:
-        print("PASS M03 V1.30: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.31: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)
