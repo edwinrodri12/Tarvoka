@@ -4,6 +4,11 @@ on:
     paths:
       - 'scripts/ui/ImmersiveBattleHud.gd'
       - 'tests/test_p008_compact_hud.gd'
+      - 'scripts/ui/TouchBoard.gd'
+      - 'scripts/ui/CommanderIdentityStrip.gd'
+      - 'tests/test_landscape_only_ui.gd'
+      - 'tests/test_concept_battle_rail.gd'
+      - 'tests/test_landscape_command_results.gd'
       - '.github/workflows/p0-08-compact-hud.yml'
   workflow_dispatch:
 permissions:
@@ -16,6 +21,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - name: Install Godot 4.3
         run: |
           set -euo pipefail
@@ -30,12 +36,38 @@ jobs:
           git rev-parse HEAD | tee /tmp/p008/commit.txt
           for test in test_p008_compact_hud test_landscape_only_ui test_concept_battle_rail test_landscape_command_results; do
             log="/tmp/p008/$test.log"
-            if ! timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script "res://tests/$test.gd" 2>&1 | tee "$log"; then
+            if ! timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --verbose --path . --script "res://tests/$test.gd" 2>&1 | tee "$log"; then
               failed=1
             fi
-            if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$log" || ! grep -F 'PASS ' "$log"; then
+            if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed|CanvasItem.*leaked|ObjectDB instances leaked' "$log"; then
               failed=1
             fi
+            case "$test" in
+              test_p008_compact_hud)
+                grep -Fxq 'PASS P0-08 compact HUD accessibility geometry' "$log" || failed=1
+                diff -u <(printf '%s\n' \
+                  'PASS HUD viewport 568x320: turn text, 44px controls and non-overlapping panels' \
+                  'PASS HUD viewport 640x360: turn text, 44px controls and non-overlapping panels' \
+                  'PASS HUD viewport 780x360: turn text, 44px controls and non-overlapping panels' \
+                  'PASS HUD viewport 882x411: turn text, 44px controls and non-overlapping panels' \
+                  'PASS HUD viewport 915x412: turn text, 44px controls and non-overlapping panels' \
+                  'PASS HUD viewport 640x300: turn text, 44px controls and non-overlapping panels' \
+                  'PASS HUD viewport 560x280: turn text, 44px controls and non-overlapping panels' \
+                  'PASS HUD viewport 1280x720: turn text, 44px controls and non-overlapping panels' \
+                  'PASS HUD viewport 1600x900: turn text, 44px controls and non-overlapping panels' \
+                  'PASS HUD viewport 560x280: turn text, 44px controls and non-overlapping panels') <(grep '^PASS HUD viewport ' "$log") || failed=1
+                ;;
+              test_landscape_only_ui)
+                grep -Fxq 'PASS landscape-only UI: Godot Android orientation, 16:9 and compact horizontal screens, two-column menus, save-safe navigation' "$log" || failed=1
+                ;;
+              test_concept_battle_rail)
+                grep -Fxq 'PASS concept rail: merged card chrome, cyan-gold tactical HUD, responsive controls, HP gauges and safe battle state' "$log" || failed=1
+                ;;
+              test_landscape_command_results)
+                grep -Fxq 'PASS landscape dashboards: battle commands, live settings toggles, horizontal truth-only results and unchanged battle' "$log" || failed=1
+                ;;
+              *) failed=1 ;;
+            esac
           done
           exit "$failed"
       - uses: actions/upload-artifact@v4

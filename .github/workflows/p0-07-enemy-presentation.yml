@@ -11,6 +11,8 @@ on:
       - 'tests/test_display_preferences.gd'
       - 'tests/test_official_brand_menus.gd'
       - 'tests/test_landscape_command_results.gd'
+      - 'scripts/ui/HomeMenu.gd'
+      - 'scripts/ui/CommanderIdentityStrip.gd'
       - '.github/workflows/p0-07-enemy-presentation.yml'
   workflow_dispatch:
 permissions:
@@ -23,6 +25,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - name: Install Godot 4.3
         run: |
           set -euo pipefail
@@ -37,12 +40,28 @@ jobs:
           git rev-parse HEAD | tee /tmp/p007/commit.txt
           for test in test_touch_board test_display_preferences test_official_brand_menus test_landscape_command_results; do
             log="/tmp/p007/$test.log"
-            if ! timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script "res://tests/$test.gd" 2>&1 | tee "$log"; then
+            if ! timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --verbose --path . --script "res://tests/$test.gd" 2>&1 | tee "$log"; then
               failed=1
             fi
-            if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$log" || ! grep -F 'PASS ' "$log"; then
+            if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed|CanvasItem.*leaked|ObjectDB instances leaked' "$log"; then
               failed=1
             fi
+            case "$test" in
+              test_touch_board)
+                grep -Fxq 'PASS touch board: touch/mouse dedup setting, selection, movement, consumed action, deselect, turn ownership' "$log" || failed=1
+                ;;
+              test_display_preferences)
+                grep -Fxq 'PASS persistent display preferences: validation, UI toggles, minimized map, restart and save isolation' "$log" || failed=1
+                ;;
+              test_official_brand_menus)
+                grep -Fxq 'PASS home branding: imported HD texture identity, 64px fallback and missing-resource denial' "$log" || failed=1
+                grep -Fxq 'PASS official brand home and save selection: fictional planet icon, functional routes, live scenario preview and safe slots' "$log" || failed=1
+                ;;
+              test_landscape_command_results)
+                grep -Fxq 'PASS landscape dashboards: battle commands, live settings toggles, horizontal truth-only results and unchanged battle' "$log" || failed=1
+                ;;
+              *) failed=1 ;;
+            esac
           done
           exit "$failed"
       - uses: actions/upload-artifact@v4
