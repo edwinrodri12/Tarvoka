@@ -110,8 +110,8 @@ def receipt(expected):
     assert page.count('</body>')==1
     # Shell scaffolding only: same catalog selector and actual extracted menu.
     # The Godot runtime, loaded model, and shared native scene remain real.
-    nav='<nav aria-label="Navegacion TARVOKA Estudio 3D"><a href="?unidad=a08">A08</a></nav>'
-    badge='<div id="tarvoka-engineer-build">Prueba aislada · '+commit[:12]+'</div>'
+    nav='<nav aria-label="Navegacion TARVOKA Estudio 3D"><a href="batalla/">Batalla 3D</a></nav>'
+    badge='<div id="tarvoka-engineer-build">Prueba aislada · '+commit[:12]+' · <a href="?unidad=a08" aria-label="Revisar A08 en el mismo visor">A08</a></div>'
     viewer.write_text(page.replace('</body>',nav+badge+env['a08_menu']+env['a02_menu']+'\n</body>'))
     (root/'studio-version.json').write_text(json.dumps(info,indent=2)+'\n')
     out=ROOT/'build/qa/a08-neutral-exact-webgl'
