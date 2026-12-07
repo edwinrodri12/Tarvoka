@@ -134,6 +134,7 @@ func _run() -> void:
     _check_targeted_projection()
     _check_factory_inspection_text()
     _check_capture_index()
+    _check_marker_presentation_phase()
     print("PASS map site overlays: owner visibility, city income, end-turn capture, true factory status, classic and iso render")
     quit(0)
 
@@ -383,3 +384,44 @@ func _check_capture_index() -> void:
         malformed_containers+=1
     assert(checked>0 and witnessed>0 and closed==40 and malformed==32 and malformed_containers==4)
     print("PASS site capture index: %d exact public markers, %d capture witnesses, 40 closed phases, 32 invalid factions, 9 malformed containers, no mutation"%[checked,witnessed])
+
+# Ownership flags survive review; actionable badges and future income
+# captions do not. Both map renderers use the same pure symbol helper.
+func _check_marker_presentation_phase() -> void:
+    var count: int = 0
+    for side in [0,1]:
+        var own := Vector2i(0 if side==0 else 9,3)
+        var city := Vector2i(3,4)
+        for fog in [false,true]:
+            var state: Dictionary = Session.start([
+                Roles.make_unit("A",side,city,"line"),
+                Roles.make_unit("X",1-side,Vector2i(5,6),"line")
+            ],Scenarios.terrain(0),side,fog,false,true)
+            for winner in [-1,0,1,2,"-1",false]:
+                var copy: Dictionary = state.duplicate(true)
+                copy["winner"] = winner
+                var frozen: Dictionary = copy.duplicate(true)
+                var phase: String = "active" if winner is int and winner==-1 else ("review" if winner is int and winner in [0,1] else "unavailable")
+                for cell in [own,city]:
+                    var marker: Dictionary=SiteData.snapshot_at(copy,cell,side)
+                    assert(not marker.is_empty() and marker["action_phase"]==phase)
+                    assert(marker["owner_known"])
+                    var symbol: String=SitePaint.status_symbol(marker)
+                    var caption: String=SitePaint.selected_caption(marker)
+                    if phase=="active":
+                        assert(not symbol.is_empty())
+                    else:
+                        assert(symbol.is_empty())
+                        assert(caption==("Solo revisión" if phase=="review" else "Acciones no disponibles"))
+                    assert(marker==_at(SiteData.snapshots(copy,side),cell))
+                    count+=1
+                assert(copy==frozen)
+    # A stale status and capture flag cannot override an explicit closed phase.
+    for phase in ["review","unavailable","invalid"]:
+        for kind in ["city","factory"]:
+            var marker: Dictionary={"kind":kind,"status":"ready","capture_pending":true,"action_phase":phase,"income":100}
+            assert(SitePaint.status_symbol(marker).is_empty())
+            assert(not SitePaint.selected_caption(marker).contains("turno"))
+            count+=1
+    assert(count==54)
+    print("PASS site marker presentation phase: 48 public markers, 6 contradictory glyphs denied, ownership preserved")
