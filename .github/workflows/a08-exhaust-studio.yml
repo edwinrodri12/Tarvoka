@@ -2,7 +2,7 @@ name: TARVOKA A08 isolated fourth Studio mode
 on:
   push:
     branches: ['qa/a08-exhaust-four-mode-studio-20261207']
-    paths: ['scripts/ui/BastionStudioAdapter.gd','tests/test_a08_exhaust_studio.gd','.github/workflows/a08-exhaust-studio.yml']
+    paths: ['scripts/ui/BastionStudioAdapter.gd','tests/test_a08_exhaust_studio.gd','tests/test_a08_exhaust_studio_lifecycle.gd','.github/workflows/a08-exhaust-studio.yml']
 permissions:
   contents: read
 jobs:
@@ -58,6 +58,12 @@ jobs:
           print(changes)
           assert min(changes.values())>=30,'Rear refinement must be visible in both actual native layouts'
           PY
+      - name: Stress four-mode lifecycle
+        run: |
+          set -euo pipefail
+          timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_exhaust_studio_lifecycle.gd 2>&1 | tee /tmp/a08-exhaust-studio-lifecycle.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-exhaust-studio-lifecycle.log; then exit 1; fi
+          grep -F 'PASS A08 EXHAUST LIFECYCLE: 112 replacements, 16 repaints, two layouts, released roots and children' /tmp/a08-exhaust-studio-lifecycle.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
