@@ -89,20 +89,22 @@ def events_ok(events, extended):
 def review_state(row, mode, lod, stage, manifest):
     if mode:
         need(manifest.get('a08_optional_review')=='structural-v1', 'Missing structural review capability')
-        if mode=='cockpit':
+        if mode in ('cockpit','exhaust'):
             need(manifest.get('a08_cockpit_review')=='conformal-v1','Missing conformal cockpit capability')
+        if mode=='exhaust':
+            need(manifest.get('a08_exhaust_review')=='conformal-v1','Missing conformal exhaust capability')
         need(row.get('review')==mode and row.get('review_active') is (lod==13)
              and type(row.get('review_extra_triangles')) is int
-             and row['review_extra_triangles']==((916 if mode=='cockpit' else 476) if lod==13 else 0), 'Wrong optional review state')
+             and row['review_extra_triangles']==((1164 if mode=='exhaust' else 916 if mode=='cockpit' else 476) if lod==13 else 0), 'Wrong optional review state')
     else:
         need(not any(k.startswith('review') for k in row), 'Unexpected optional review state')
     if manifest.get('a08_optional_review')=='structural-v1' and stage==0:
-        expected={6:(37,1412),8:(46,2016),13:(106,4572) if mode=='cockpit' else (100,4132) if mode else (83,3656)}[lod]
+        expected={6:(37,1412),8:(46,2016),13:(110,4820) if mode=='exhaust' else (106,4572) if mode=='cockpit' else (100,4132) if mode else (83,3656)}[lod]
         need((row['visible_meshes'],row['triangles'])==expected, 'Wrong exact review topology')
 
 
-def audit(path, source, model, bundle, revision, extended=False, finish=None, public=False, require_loaded=False, review=''):
-    need(review in ('','structural','cockpit') and (not review or extended), 'Invalid independent review mode')
+def audit(path, source, model, bundle, revision, extended=False, finish=None, public=False, require_loaded=False, review='', exhaust=None):
+    need(review in ('','structural','cockpit','exhaust') and (not review or extended), 'Invalid independent review mode')
     need(not require_loaded or public, 'Loaded package proof requires public mode')
     for value, size in ((source,40),(model,64),(bundle,64)):
         need(re.fullmatch('[0-9a-f]{'+str(size)+'}',value), 'Invalid independent identity')
@@ -122,11 +124,13 @@ def audit(path, source, model, bundle, revision, extended=False, finish=None, pu
         need((m.get('a08_finish_source_sha256') == finish and r.get('finish') == finish) if modern else ('a08_finish_source_sha256' not in m and 'finish' not in r), 'Wrong inspection finish identity')
         need(r.get('review','')==review and (not review or m.get('a08_optional_review')=='structural-v1'),
              'Wrong independently requested review')
-        need(review!='cockpit' or m.get('a08_cockpit_review')=='conformal-v1','Missing conformal cockpit capability')
+        need(review not in ('cockpit','exhaust') or m.get('a08_cockpit_review')=='conformal-v1','Missing conformal cockpit capability')
+        need((bool(re.fullmatch('[0-9a-f]{64}',exhaust or '')) and m.get('a08_exhaust_source_sha256')==exhaust) if exhaust is not None else 'a08_exhaust_source_sha256' not in m,'Wrong exhaust source identity')
+        need(review!='exhaust' or (exhaust is not None and m.get('a08_exhaust_review')=='conformal-v1'),'Missing conformal exhaust capability')
         if public:
             base = 'https://edwinrodri12.github.io/Tarvoka/'
             proof = r.get('publicProof')
-            expected_proof = dict(page=base+'?unidad=bombardero&rev='+source+('&arte=revision-cabina' if review=='cockpit' else '&arte=revision-estructural' if review else ''),
+            expected_proof = dict(page=base+'?unidad=bombardero&rev='+source+('&arte=revision-motores' if review=='exhaust' else '&arte=revision-cabina' if review=='cockpit' else '&arte=revision-estructural' if review else ''),
                                   pck_url=base+'index.pck?rev='+source,
                                   before=bundle, after=bundle)
             need(isinstance(proof,dict), 'Wrong public origin or package proof')
@@ -203,10 +207,11 @@ def main():
     p.add_argument('--finish',help='Independent exact inspection module SHA-256 for V1.10.3 or later')
     p.add_argument('--public',action='store_true',help='Require exact public Studio origin and matching pre/post PCK')
     p.add_argument('--require-loaded',action='store_true',help='Require actual Chromium native loader response receipt')
-    p.add_argument('--review',choices=['structural','cockpit'],default='',help='Require explicit optional inspection review')
+    p.add_argument('--review',choices=['structural','cockpit','exhaust'],default='',help='Require explicit optional inspection review')
+    p.add_argument('--exhaust',help='Independent exact exhaust dependency SHA-256')
     p.add_argument('--out',type=Path)
     args=p.parse_args()
-    result=audit(args.archive,args.source,args.model,args.bundle,args.revision,args.extended,args.finish,args.public,args.require_loaded,args.review)
+    result=audit(args.archive,args.source,args.model,args.bundle,args.revision,args.extended,args.finish,args.public,args.require_loaded,args.review,args.exhaust)
     if args.out:
         args.out.write_text(json.dumps(result,indent=2)+'\n')
     print('PASS A08 INDEPENDENT TOUCH ARCHIVE',json.dumps(result))
