@@ -28,10 +28,18 @@ static func build(bounds: AABB)->ArrayMesh:
         var p: Vector2=PROFILE[k]
         var prior: Vector2=PROFILE[maxi(0,k-1)]
         var next: Vector2=PROFILE[mini(PROFILE.size()-1,k+1)]
-        var dy: float=(next.x-prior.x)*bounds.size.y
-        if dy<=0.0:
+        var left_dy: float=(p.x-prior.x)*bounds.size.y
+        var right_dy: float=(next.x-p.x)*bounds.size.y
+        if left_dy<0.0 or right_dy<0.0 or left_dy+right_dy<=0.0:
             return null
-        var slope: float=(next.y-prior.y)/dy
+        # Equal angular weighting of the adjoining side normals instead of
+        # a height-weighted central derivative. The real 10-sided CylinderMesh
+        # envelope is elliptical in X/Z; the old derivative could fall below
+        # 0.8 alignment at a steep groove shoulder on that envelope.
+        var left_slope: float=(p.y-prior.y)/left_dy if left_dy>0.0 else (next.y-p.y)/right_dy
+        var right_slope: float=(next.y-p.y)/right_dy if right_dy>0.0 else left_slope
+        if not is_finite(left_slope) or not is_finite(right_slope):
+            return null
         var ring:=PackedVector3Array()
         var ns:=PackedVector3Array()
         for i in range(SEGMENTS):
@@ -39,8 +47,10 @@ static func build(bounds: AABB)->ArrayMesh:
             var x: float=cos(angle)
             var z: float=sin(angle)
             ring.append(Vector3(center.x+half.x*p.y*x,bounds.position.y+p.x*bounds.size.y,center.z+half.z*p.y*z))
-            var n:=Vector3(x/half.x,-slope,z/half.z).normalized()
-            if not n.is_finite():
+            var left:=Vector3(x/half.x,-left_slope,z/half.z).normalized()
+            var right:=Vector3(x/half.x,-right_slope,z/half.z).normalized()
+            var n: Vector3=(left+right).normalized()
+            if not n.is_finite() or n.length_squared()<0.999:
                 return null
             ns.append(n)
         points.append(ring)

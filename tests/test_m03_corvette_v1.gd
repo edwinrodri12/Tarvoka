@@ -122,6 +122,52 @@ func variant(faction:int,lod:int)->int:
         var collar:MeshInstance3D=turret_detail.get_node("Manguito")
         var barrel:MeshInstance3D=m.get_node("Buque/TorreProa/Silueta")
         check(absf(collar.position.x-barrel.position.x)<0.001 and absf(collar.position.y-barrel.position.y)<0.001 and absf(collar.position.z-barrel.position.z)<0.10,"collar concentric with animated barrel")
+        var muzzle:MeshInstance3D=turret_detail.get_node("Boca")
+        closed(muzzle,60,0.000001)
+        var muzzle_front:float=INF
+        var floor_front:float=INF
+        var barrel_front:float=INF
+        var collar_front:float=INF
+        var floor_faces:int=0
+        var opening_faces:int=0
+        var muzzle_faces:PackedVector3Array=muzzle.mesh.get_faces()
+        for i in range(0,muzzle_faces.size(),3):
+            var a:Vector3=muzzle_faces[i]
+            var b:Vector3=muzzle_faces[i+1]
+            var c:Vector3=muzzle_faces[i+2]
+            if absf(a.y+0.006)<0.0001 and absf(b.y+0.006)<0.0001 and absf(c.y+0.006)<0.0001:
+                var center:Vector3=(a+b+c)/3.0
+                check(Vector2(center.x,center.z).length()>0.014,"unobstructed inspection muzzle opening")
+                opening_faces+=1
+            if absf(a.y-0.004)<0.0001 and absf(b.y-0.004)<0.0001 and absf(c.y-0.004)<0.0001:
+                floor_faces+=1
+                floor_front=minf(floor_front,(muzzle.transform*a).z)
+        for point in muzzle_faces:
+            muzzle_front=minf(muzzle_front,(muzzle.transform*point).z)
+        for point in barrel.mesh.get_faces():
+            barrel_front=minf(barrel_front,(barrel.transform*point).z)
+        var muzzle_collar:MeshInstance3D=turret_detail.get_node("Collar")
+        closed(muzzle_collar,28,0.00001)
+        check(muzzle_collar.get_aabb().size.is_equal_approx(Vector3(0.09,0.048,0.09)),"compact collar preserves dimensions")
+        var collar_arrays:Array=muzzle_collar.mesh.surface_get_arrays(0)
+        var collar_vertices:PackedVector3Array=collar_arrays[Mesh.ARRAY_VERTEX]
+        var collar_normals:PackedVector3Array=collar_arrays[Mesh.ARRAY_NORMAL]
+        check(collar_vertices.size()==84 and collar_normals.size()==84,"compact collar explicit normals")
+        for i in range(0,collar_vertices.size(),3):
+            var cap:bool=is_equal_approx(collar_vertices[i].y,collar_vertices[i+1].y) and is_equal_approx(collar_vertices[i].y,collar_vertices[i+2].y)
+            for j in range(i,i+3):
+                var p:Vector3=collar_vertices[j]
+                var n:Vector3=collar_normals[j]
+                var expected_normal:Vector3=(Vector3.UP if p.y>0.0 else Vector3.DOWN) if cap else Vector3(p.x,0,p.z).normalized()
+                check(n.dot(expected_normal)>0.9999 and absf(n.length()-1.0)<0.001,"collar radial or cap normal")
+        check((muzzle_collar.material_override as StandardMaterial3D).uv1_triplanar,"preserve collar grain projection")
+
+        for point in muzzle_collar.mesh.get_faces():
+            collar_front=minf(collar_front,(muzzle_collar.transform*point).z)
+        check(opening_faces==16 and floor_faces==6,"real open rim and integrated closed recess")
+        check(is_equal_approx(muzzle_front,-0.336),"preserve inspection muzzle front envelope")
+        check(floor_front-muzzle_front>0.009 and barrel_front>floor_front and collar_front>floor_front,"recessed floor not occluded by barrel or collar")
+        check((muzzle.material_override as StandardMaterial3D).transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"opaque recessed muzzle")
         var finish:Node3D=m.get_node("Buque/AcabadoNavalV16")
         check(finish.get_child_count()>=40,"close maritime finish groups")
         var all_finish:Array[MeshInstance3D]=[]
@@ -726,12 +772,83 @@ func different(a:Image,b:Image)->bool:
                 n+=1
     return n>8
 
+# Intersect the assembled turret, not just the isolated cup. The first
+# hit proves that the dark floor is not hidden by a barrel or collar cap.
+func muzzle_ray(turret:Node3D,offset:Vector2)->Dictionary:
+    var parts:Array[MeshInstance3D]=[]
+    meshes(turret,parts)
+    var origin:=Vector3(offset.x,0.15+offset.y,-0.60)
+    var direction:=Vector3(0.0,0.0,1.0)
+    var closest:float=INF
+    var hit_name:String=""
+    var to_turret:Transform3D=turret.global_transform.affine_inverse()
+    for part in parts:
+        if not part.is_visible_in_tree():
+            continue
+        var transform:Transform3D=to_turret*part.global_transform
+        var faces:PackedVector3Array=part.mesh.get_faces()
+        for i in range(0,faces.size(),3):
+            var hit:Variant=Geometry3D.ray_intersects_triangle(origin,direction,transform*faces[i],transform*faces[i+1],transform*faces[i+2])
+            if hit is Vector3:
+                var distance:float=(hit as Vector3).z-origin.z
+                if distance>=0.0 and distance<closest:
+                    closest=distance
+                    hit_name=str(part.name)
+    return {"part":hit_name,"z":origin.z+closest}
+
+func muzzle_closeup(view:SubViewport,cam:Camera3D,model:Node3D)->void:
+    var turret:Node3D=model.get_node("Buque/TorreProa")
+    var center:Dictionary=muzzle_ray(turret,Vector2.ZERO)
+    check(center["part"]=="Boca" and absf(float(center["z"])+0.326)<0.0001,"assembled muzzle center ray reaches recessed floor")
+    # Test four directions inside the aperture and on the exposed rim.
+    # All positions are in the existing animated turret's local space.
+    for offset in [Vector2.RIGHT,Vector2.LEFT,Vector2.UP,Vector2.DOWN]:
+        var inner:Dictionary=muzzle_ray(turret,offset*0.009)
+        var outer:Dictionary=muzzle_ray(turret,offset*0.021)
+        check(inner["part"]=="Boca" and absf(float(inner["z"])+0.326)<0.0001,"clear recessed opening across four quadrants")
+        check(outer["part"]=="Boca" and absf(float(outer["z"])+0.336)<0.0001,"exposed continuous rim across four quadrants")
+    var folder:String=ProjectSettings.globalize_path("res://build/qa/m03-muzzle-closeup")
+    check(DirAccess.make_dir_recursive_absolute(folder)==OK,"muzzle closeup folder")
+    var focus:Vector3=turret.to_global(Vector3(0.0,0.15,-0.330))
+    cam.size=0.18
+    cam.near=0.01
+    var hashes:Array[String]=[]
+    var angles:Array[Vector3]=[Vector3(0.0,0.0,-0.28),Vector3(0.18,0.08,-0.28),Vector3(-0.18,0.08,-0.28)]
+    for i in range(angles.size()):
+        cam.position=focus+turret.global_transform.basis*angles[i]
+        cam.look_at(focus)
+        await process_frame
+        await process_frame
+        await RenderingServer.frame_post_draw
+        var image:Image=view.get_texture().get_image()
+        check(image!=null and not image.is_empty() and image.get_size()==Vector2i(900,650),"real closeup framebuffer")
+        if image==null or image.is_empty():
+            continue
+        var pixels:Dictionary={}
+        for y in range(0,650,7):
+            for x in range(0,900,7):
+                var color:Color=image.get_pixel(x,y)
+                check(color.a>0.99,"opaque closeup framebuffer")
+                pixels[color.to_rgba32()]=true
+        check(pixels.size()>16,"nonuniform closeup lighting and geometry")
+        var bytes:PackedByteArray=image.get_data()
+        var hash:=HashingContext.new()
+        hash.start(HashingContext.HASH_SHA256)
+        hash.update(bytes)
+        var digest:String=hash.finish().hex_encode()
+        check(not digest in hashes,"distinct closeup camera angles")
+        hashes.append(digest)
+        check(image.save_png(folder+"/muzzle_%d.png"%i)==OK,"save actual muzzle closeup")
+    check(hashes.size()==3,"three actual macro rasters")
+    if failures==0:
+        print("PASS M03 V1.33 muzzle: assembled depth rays, four rim quadrants and three actual macro rasters")
+
 func _run()->void:
     for faction in range(-1,8):
         var low:int=variant(faction,6)
         var mid:int=variant(faction,8)
         var high:int=variant(faction,13)
-        check(low==1332 and mid==1532 and high==6472,"exact tactical and optimized deck inspection allocations")
+        check(low==1332 and mid==1532 and high==6496,"exact tactical and optimized deck inspection allocations")
     check(workload.size()==135 and resources.size()*3<instances,"135 states and immutable mesh reuse")
     var first:Node3D=Art.build(0,13)
     var second:Node3D=Art.build(1,13)
@@ -827,7 +944,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.32","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.33","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -884,7 +1001,8 @@ func _run()->void:
     cam.position=focus+Vector3(-4.5,2.8,3.0)
     cam.look_at(focus)
     await frame(view,folder,"inspection_aft")
+    await muzzle_closeup(view,cam,model)
     view.free()
     if failures==0:
-        print("PASS M03 V1.32: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.33: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)
