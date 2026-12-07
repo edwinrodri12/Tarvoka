@@ -662,7 +662,8 @@ func _check_painter_authority() -> void:
                 var bad: Dictionary=source.duplicate(true)
                 bad["action_phase"]=phase
                 assert(SitePaint.status_symbol(bad).is_empty())
-                assert(SitePaint.selected_caption(bad)==("Solo revisión" if phase=="review" else "Acciones no disponibles"))
+                var expected_caption: String="Solo revisión" if phase is String and phase=="review" else "Acciones no disponibles"
+                assert(SitePaint.selected_caption(bad)==expected_caption)
                 phase_cases+=1
             var missing: Dictionary=source.duplicate(true)
             missing.erase("action_phase")
