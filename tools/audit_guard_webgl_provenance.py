@@ -18,6 +18,10 @@ TRIM = "scripts/ui/InfantryGuardHelmetTrim.gd"
 ARMOR = "scripts/ui/InfantryGuardArmorFinish.gd"
 PACK = "scripts/ui/InfantryGuardPackFinish.gd"
 FACE = "scripts/ui/InfantryGuardFaceFinish.gd"
+JAW = "scripts/ui/InfantryGuardJawReview.gd"
+MASK = "scripts/ui/InfantryGuardLowerMaskReview.gd"
+POINTER_MARKER = b"func _guard_web_controls_snapshot"
+
 MARKER = b"func _guard_entry_evidence()"
 ANCHOR = b"func _ready() -> void:\n    super._ready()\n"
 G09 = (
@@ -36,6 +40,18 @@ def require(condition, message):
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def experimental_helpers(adapter):
+    jaw = b"GuardJawReview" in adapter
+    mask = b"GuardMaskReview" in adapter
+    require(jaw == mask, "incomplete experimental lower-face capability")
+    if POINTER_MARKER in adapter:
+        require(jaw and mask, "pointer evidence without lower-face geometry")
+    if not jaw:
+        return []
+    require(b"GuardFaceFinish" in adapter, "lower-face capability without certified face")
+    return [(JAW, "guard_jaw_sha256"), (MASK, "guard_mask_sha256")]
 
 
 def capture(source, target, commit):
@@ -63,6 +79,7 @@ def capture(source, target, commit):
         files.append((PACK, "guard_pack_sha256"))
     if b"GuardFaceFinish" in source_adapter:
         files.append((FACE, "guard_face_sha256"))
+    files.extend(experimental_helpers(source_adapter))
     for path, key in files:
         data = (source / path).read_bytes()
         require(data and data == (target / path).read_bytes(), f"exact helper differs: {path}")
@@ -93,6 +110,7 @@ def verify(target, receipt, commit):
         checks.append((PACK, "guard_pack_sha256"))
     if b"GuardFaceFinish" in actual:
         checks.append((FACE, "guard_face_sha256"))
+    checks.extend(experimental_helpers(actual))
     keys.add("guard_studio_source_sha256")
     keys.update(key for _, key in checks)
     require(set(receipt) == keys, "incomplete or unexpected Guard receipt fields")

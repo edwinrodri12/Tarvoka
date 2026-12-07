@@ -25,18 +25,20 @@ class GuardReceiptTest(unittest.TestCase):
         adapter = audit.ANCHOR
         if variant != "legacy":
             adapter += audit.MARKER + b":\n    pass\n"
-        if variant in ("finish", "detail", "trim", "armor", "pack", "face"):
+        if variant in ("finish", "detail", "trim", "armor", "pack", "face", "lower"):
             adapter += b"const GuardShoulderReview = preload('shoulder.gd')\n"
-        if variant in ("detail", "trim", "armor", "pack", "face"):
+        if variant in ("detail", "trim", "armor", "pack", "face", "lower"):
             adapter += b"const GuardBootFinish = preload('boot.gd')\n"
-        if variant in ("trim", "armor", "pack", "face"):
+        if variant in ("trim", "armor", "pack", "face", "lower"):
             adapter += b"const GuardHelmetTrim = preload('trim.gd')\n"
-        if variant in ("armor", "pack", "face"):
+        if variant in ("armor", "pack", "face", "lower"):
             adapter += b"const GuardArmorFinish = preload('armor.gd')\n"
-        if variant in ("pack", "face"):
+        if variant in ("pack", "face", "lower"):
             adapter += b"const GuardPackFinish = preload('pack.gd')\n"
-        if variant == "face":
+        if variant in ("face", "lower"):
             adapter += b"const GuardFaceFinish = preload('face.gd')\n"
+        if variant == "lower":
+            adapter += b"const GuardJawReview = preload('jaw.gd')\nconst GuardMaskReview = preload('mask.gd')\n" + audit.POINTER_MARKER + b"():\n    pass\n"
         for root in (self.source, self.target):
             self.write(root, audit.ADAPTER, adapter)
             self.write(root, audit.HELPER, b"grip data")
@@ -46,16 +48,18 @@ class GuardReceiptTest(unittest.TestCase):
             self.write(root, audit.ARMOR, b"armor data")
             self.write(root, audit.PACK, b"pack data")
             self.write(root, audit.FACE, b"face data")
+            self.write(root, audit.JAW, b"jaw data")
+            self.write(root, audit.MASK, b"mask data")
         receipt = audit.capture(self.source, self.target, COMMIT)
         self.write(self.target, audit.ADAPTER, adapter.replace(audit.ANCHOR, audit.ANCHOR + audit.G09, 1))
         return receipt
 
     def test_valid_variants(self):
-        for variant in ("legacy", "grip", "finish", "detail", "trim", "armor", "pack", "face"):
+        for variant in ("legacy", "grip", "finish", "detail", "trim", "armor", "pack", "face", "lower"):
             with self.subTest(variant=variant):
                 receipt = self.fixture(variant)
                 proof = audit.verify(self.target, receipt, COMMIT)
-                self.assertEqual(len(proof), {"legacy": 0, "grip": 3, "finish": 4, "detail": 5, "trim": 6, "armor": 7, "pack": 8, "face": 9}[variant])
+                self.assertEqual(len(proof), {"legacy": 0, "grip": 3, "finish": 4, "detail": 5, "trim": 6, "armor": 7, "pack": 8, "face": 9, "lower": 11}[variant])
 
     def test_each_required_field(self):
         receipt = self.fixture("finish")
@@ -118,6 +122,46 @@ class GuardReceiptTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 audit.verify(self.target, broken, COMMIT)
         self.write(self.target, audit.FACE, b"tampered")
+        with self.assertRaises(ValueError):
+            audit.verify(self.target, receipt, COMMIT)
+
+    def test_lower_face_required_and_exact(self):
+        for path, key in ((audit.JAW, "guard_jaw_sha256"), (audit.MASK, "guard_mask_sha256")):
+            with self.subTest(path=path):
+                receipt = self.fixture("lower")
+                self.assertEqual(receipt[key], audit.digest((self.source / path).read_bytes()))
+                missing = copy.copy(receipt)
+                del missing[key]
+                with self.assertRaises(ValueError):
+                    audit.verify(self.target, missing, COMMIT)
+                self.write(self.target, path, b"tampered")
+                with self.assertRaises(ValueError):
+                    audit.verify(self.target, receipt, COMMIT)
+                with self.assertRaises(ValueError):
+                    audit.capture(self.source, self.target, COMMIT)
+
+    def test_partial_experimental_capability_rejected(self):
+        self.fixture("lower")
+        original = (self.source / audit.ADAPTER).read_bytes()
+        for marker in (b"GuardJawReview", b"GuardMaskReview", b"GuardFaceFinish"):
+            with self.subTest(marker=marker):
+                changed = original.replace(marker, b"MissingHelper")
+                self.write(self.source, audit.ADAPTER, changed)
+                self.write(self.target, audit.ADAPTER, changed)
+                with self.assertRaises(ValueError):
+                    audit.capture(self.source, self.target, COMMIT)
+        self.fixture("face")
+        original = (self.source / audit.ADAPTER).read_bytes()
+        changed = original + audit.POINTER_MARKER
+        self.write(self.source, audit.ADAPTER, changed)
+        self.write(self.target, audit.ADAPTER, changed)
+        with self.assertRaises(ValueError):
+            audit.capture(self.source, self.target, COMMIT)
+
+    def test_legacy_face_cannot_claim_experimental_digests(self):
+        receipt = self.fixture("face")
+        receipt["guard_jaw_sha256"] = audit.digest(b"jaw data")
+        receipt["guard_mask_sha256"] = audit.digest(b"mask data")
         with self.assertRaises(ValueError):
             audit.verify(self.target, receipt, COMMIT)
 

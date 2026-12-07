@@ -8,6 +8,7 @@ const out='build/qa/guard-lower-face-webgl';
 const manifest=JSON.parse(fs.readFileSync('build/web/studio-version.json','utf8'));
 const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
 assert.match(manifest.source_commit,/^[a-f0-9]{40}$/);
+for(const key of ['guard_face_sha256','guard_jaw_sha256','guard_mask_sha256','guard_studio_sha256'])assert.match(manifest[key]||'',/^[a-f0-9]{64}$/,'Missing exact experimental source identity '+key);
 assert.equal(sha(fs.readFileSync('build/web/index.pck')),manifest.bundle_sha256);
 fs.mkdirSync(out,{recursive:true});
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -109,7 +110,7 @@ async function evidence(page,key,triangles){
         rows.push({width,height,mobile,frames,input,errors});
       }finally{await page.close();}
     }
-    fs.writeFileSync(path.join(out,'report.json'),JSON.stringify({source_commit:manifest.source_commit,bundle_sha256:manifest.bundle_sha256,rows},null,2));
+    fs.writeFileSync(path.join(out,'report.json'),JSON.stringify({source_commit:manifest.source_commit,bundle_sha256:manifest.bundle_sha256,source_hashes:{face:manifest.guard_face_sha256,jaw:manifest.guard_jaw_sha256,mask:manifest.guard_mask_sha256,studio:manifest.guard_studio_sha256,checker:sha(fs.readFileSync(__filename))},rows},null,2));
     console.log('PASS GUARD LOWER FACE REAL WEBGL POINTER');
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});
