@@ -1,0 +1,66 @@
+name: TARVOKA M03 independent mobile world cross-link
+on:
+  push:
+    branches: [qa/m03-mobile-world-cross-link-20261207]
+    paths:
+      - 'tools/review_m03_mobile_touch.py'
+      - 'tools/test_review_m03_mobile_touch.py'
+      - '.github/workflows/m03-mobile-world-cross-link.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  cross:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify synthetic contracts and actual archived cross-session baselines
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s tools -p 'test_review_m03_mobile_touch.py' -v
+          mkdir -p /tmp/m03-world
+          download() {
+            gh api --method GET "repos/${{ github.repository }}/actions/artifacts/$1/zip" > "/tmp/m03-world/$2.zip"
+            printf '%s  %s\n' "$3" "/tmp/m03-world/$2.zip" | sha256sum -c -
+          }
+          download 16029912598 touch129 7ad0b2c9a7e5d21546a0650501bccef5115908263e425f28fd1bb0547c3fcabe
+          download 16029655428 browser129 e4849a0b2f9b70e922fa812c99f1d546e5ba3cdd8ddc5645333e1a8b76206dfb
+          download 16032673394 touch130 c5cf017dfff6e0a829602e69bd1bbcbfeebffcce22f6f5c44e52555bc30cd2de
+          download 16032120135 browser130 8836fb7ae35d2a231cf30a0f7976ad66a0e75f31582f1a8614a78681d4953445
+          PYTHONPATH=tools python3 -B - <<'PY'
+          import json
+          from pathlib import Path
+          from review_m03_mobile_touch import FRAMES, verify, verify_browser_baseline
+          from review_m03_cross_proof import read_zip
+          root=Path('/tmp/m03-world')
+          proofs=[]
+          for rev,expected in [('129',106),('130',26)]:
+              raw=read_zip(root/f'touch{rev}.zip')
+              wanted={name+'.png' for name in FRAMES}|{'report.json'}
+              touch={}
+              for name,data in raw.items():
+                  leaf=Path(name).name
+                  if leaf not in wanted:
+                      continue
+                  assert leaf not in touch
+                  touch[leaf]=data
+              web=read_zip(root/f'browser{rev}.zip')
+              proof=verify(touch,json.loads(web['studio-version.json']))
+              proof['independent_mobile_D0']=verify_browser_baseline(touch,web)
+              assert proof['independent_mobile_D0']['changed_pixels']==expected
+              proofs.append(proof)
+          (root/'proof.json').write_text(json.dumps(proofs,indent=2))
+          print(json.dumps(proofs,sort_keys=True))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-mobile-world-cross-link
+          path: /tmp/m03-world/proof.json
+          if-no-files-found: warn
+          retention-days: 14
