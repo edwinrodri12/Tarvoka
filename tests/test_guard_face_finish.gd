@@ -41,9 +41,75 @@ func _capture_face(view: SubViewport,label: String)->PackedByteArray:
     check(image.save_png(FACE_OUT+"/"+label+".png")==OK,"archive "+label)
     return image.get_data()
 
+# Use the real camera and head geometry, not a fixed screenshot rectangle.
+# The margin accommodates rasterisation and small local shading differences.
+func _head_rect(model: Node3D,camera: Camera3D,viewport_size: Vector2i)->Rect2i:
+    var head: Node3D=model.find_child("CabezaRig",true,false) as Node3D
+    if head==null or camera==null:
+        return Rect2i()
+    var lo:=Vector2(INF,INF)
+    var hi:=Vector2(-INF,-INF)
+    for item in head.find_children("*","MeshInstance3D",true,false):
+        var part: MeshInstance3D=item as MeshInstance3D
+        if part.mesh==null or not part.is_visible_in_tree():
+            continue
+        var bounds: AABB=part.mesh.get_aabb()
+        for corner in range(8):
+            var point: Vector2=camera.unproject_position(part.to_global(bounds.get_endpoint(corner)))
+            if not point.is_finite():
+                return Rect2i()
+            lo=lo.min(point)
+            hi=hi.max(point)
+    if not lo.is_finite() or not hi.is_finite():
+        return Rect2i()
+    var start:=Vector2i(int(floor(lo.x))-16,int(floor(lo.y))-16)
+    var end:=Vector2i(int(ceil(hi.x))+17,int(ceil(hi.y))+17)
+    return Rect2i(start,end-start).intersection(Rect2i(Vector2i.ZERO,viewport_size))
+
+func _pixel_proof(before: PackedByteArray,after: PackedByteArray,size: Vector2i,allowed: Rect2i)->Dictionary:
+    if size.x<=0 or size.y<=0 or before.size()!=size.x*size.y*4 or after.size()!=before.size() or not allowed.has_area():
+        return {}
+    var changed: int=0
+    var outside: int=0
+    var lo:=size
+    var hi:=Vector2i(-1,-1)
+    for y in range(size.y):
+        for x in range(size.x):
+            var i: int=(y*size.x+x)*4
+            if before[i]==after[i] and before[i+1]==after[i+1] and before[i+2]==after[i+2] and before[i+3]==after[i+3]:
+                continue
+            var p:=Vector2i(x,y)
+            changed+=1
+            if not allowed.has_point(p):
+                outside+=1
+            lo=lo.min(p)
+            hi=hi.max(p)
+    return {"changed_pixels":changed,"outside_head":outside,
+        "changed_bbox":[lo.x,lo.y,hi.x+1,hi.y+1],
+        "head_bbox":[allowed.position.x,allowed.position.y,allowed.end.x,allowed.end.y],
+        "width":size.x,"height":size.y}
+
+func _pixel_gate(row: Dictionary)->bool:
+    return not row.is_empty() and int(row.get("changed_pixels",0))>=64 and int(row.get("outside_head",-1))==0
+
 func _run()->void:
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(FACE_OUT))==OK,"output")
     check(Face.ear_cup(AABB(),1)==null and Face.ear_cup(AABB(Vector3.ZERO,Vector3.ONE),0)==null,"invalid cup geometry")
+    # Negative controls: identical frames, invalid length, and a changed pixel
+    # outside the region must never pass the same gate used for real images.
+    var blank:=PackedByteArray()
+    blank.resize(16*16*4)
+    var sample: PackedByteArray=blank.duplicate()
+    for y in range(4,12):
+        for x in range(4,12):
+            sample[(y*16+x)*4]=255
+    var region:=Rect2i(4,4,8,8)
+    var sample_size:=Vector2i(16,16)
+    check(_pixel_gate(_pixel_proof(blank,sample,sample_size,region)),"localized positive control")
+    check(not _pixel_gate(_pixel_proof(blank,blank,sample_size,region)),"identical negative control")
+    sample[0]=255
+    check(not _pixel_gate(_pixel_proof(blank,sample,sample_size,region)),"outside-head negative control")
+    check(not _pixel_gate(_pixel_proof(blank,PackedByteArray(),sample_size,region)),"invalid buffer negative control")
     var labels: Array[String]=[Face.BROW,Face.VISOR,Face.EAR%-1,Face.EAR%1]
     var rows: Array[Dictionary]=[]
     for faction in range(8):
@@ -119,20 +185,28 @@ func _run()->void:
     var front: float=rad_to_deg(atan2(eye.x,eye.z))+180.0
     studio.call("_infantry_review_look",front,"frontal")
     var before_front: PackedByteArray=await _capture_face(view,"front_previous")
+    var front_size: Vector2i=view.size
+    var front_rect: Rect2i=_head_rect(studio.model_root,studio.camera,front_size)
     studio.call("_infantry_review_look",front+90.0,"lateral")
     var before_side: PackedByteArray=await _capture_face(view,"side_previous")
+    var side_size: Vector2i=view.size
+    var side_rect: Rect2i=_head_rect(studio.model_root,studio.camera,side_size)
     check(Face.apply(studio.model_root),"actual shared Studio protection")
     studio.call("_infantry_review_look",front,"frontal")
     var after_front: PackedByteArray=await _capture_face(view,"front_candidate")
     studio.call("_infantry_review_look",front+90.0,"lateral")
     var after_side: PackedByteArray=await _capture_face(view,"side_candidate")
     check(studio.preview==view and not before_front.is_empty() and before_front!=after_front and not before_side.is_empty() and before_side!=after_side,"two real same-view before/after differences")
+    var front_proof: Dictionary=_pixel_proof(before_front,after_front,front_size,front_rect)
+    var side_proof: Dictionary=_pixel_proof(before_side,after_side,side_size,side_rect)
+    check(_pixel_gate(front_proof),"front localized protective geometry: "+str(front_proof))
+    check(_pixel_gate(side_proof),"side localized protective geometry: "+str(side_proof))
     studio.free()
     var file: FileAccess=FileAccess.open(FACE_OUT+"/receipt.json",FileAccess.WRITE)
     if file==null:
         check(false,"receipt")
     else:
-        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"failures":failures,"scope":"isolated Guard facial protection sculpture; no public route"},"  "))
+        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"failures":failures,"pixel_proof":{"front":front_proof,"side":side_proof},"scope":"isolated Guard facial protection sculpture; no public route"},"  "))
         file.close()
     if failures>0:
         quit(1)
