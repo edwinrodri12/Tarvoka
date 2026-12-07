@@ -1,7 +1,18 @@
 name: TARVOKA M03 exact tactical source parity
 on:
+  pull_request:
+    paths:
+      - 'scripts/ui/M03CorvetteV1.gd'
+      - 'scripts/ui/VisualStyle.gd'
+      - 'tests/test_m03_exact_tactical_parity.gd'
+      - '.github/workflows/m03-exact-tactical-parity.yml'
   push:
-    branches: [qa/m03-v126-tactical-exact-parity-20261206]
+    branches: [main, qa/m03-v126-tactical-exact-parity-20261206]
+    paths:
+      - 'scripts/ui/M03CorvetteV1.gd'
+      - 'scripts/ui/VisualStyle.gd'
+      - 'tests/test_m03_exact_tactical_parity.gd'
+      - '.github/workflows/m03-exact-tactical-parity.yml'
   workflow_dispatch:
 permissions:
   contents: read
