@@ -10,6 +10,7 @@ const SitePaint = preload("res://scripts/ui/SiteOverlayPainter.gd")
 const Dossier = preload("res://scripts/ui/UnitDossierData.gd")
 const Board = preload("res://scripts/ui/TouchBoard.gd")
 const Iso = preload("res://scripts/ui/IsoProjection.gd")
+const Codec = preload("res://scripts/core/SaveCodec.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -129,5 +130,112 @@ func _run() -> void:
     assert(board.screen_cell(Iso.center(city,board.size,board.iso_zoom,board.iso_pan,board.map_dimensions())) == city)
     # Markers always follow tile hitboxes, never become clickable fake units.
     board.queue_free()
+    _check_targeted_projection()
     print("PASS map site overlays: owner visibility, city income, end-turn capture, true factory status, classic and iso render")
     quit(0)
+
+# Existing public all-site projection is the comparison oracle. Targeted
+# lookup must preserve first PUBLIC match even on duplicate malformed sites,
+# with no retained references to state or changes in fog and factory status.
+func _check_targeted_projection()->void:
+    var comparisons:int=0
+    var pairs:int=0
+    var duplicate_checks:int=0
+    for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
+        var terrain:Array=[]
+        for y in range(dims.y):
+            var row:Array=[]
+            for x in range(dims.x):
+                row.append("water" if y==0 else "plain")
+            terrain.append(row)
+        var economic:Dictionary=Economy.create(terrain,true)
+        assert(economic["sites"].size()==16)
+        var reserved:Dictionary={}
+        for site in economic["sites"]:
+            reserved[site["pos"]]=true
+        var count:int=48 if dims.x==10 else (128 if dims.x==24 else 248)
+        var army:Array=[]
+        for y in range(1,dims.y):
+            for x in range(dims.x):
+                var cell:=Vector2i(x,y)
+                if reserved.has(cell) or army.size()>=count:
+                    continue
+                var unit:Dictionary=Roles.make_unit("U%d"%army.size(),army.size()%2,cell,"line")
+                unit["vision"]=1
+                army.append(unit)
+        assert(army.size()==count)
+        var previous:Array[float]=[]
+        var targeted:Array[float]=[]
+        for side in [0,1]:
+            var base:Dictionary=Session.start(army,terrain,side,true,true,true,true)
+            var sites:Array=base["economy"]["sites"]
+            var probes:Array=[]
+            for site in sites:
+                probes.append(site["pos"])
+            var empty:=Vector2i(1,0)
+            assert(not reserved.has(empty))
+            probes.append(empty)
+            probes.append(Vector2i(-1,-1))
+            var own:Vector2i=Vector2i.ZERO
+            var remote:Vector2i=Vector2i.ZERO
+            for site in sites:
+                if site["kind"]=="factory":
+                    if site["owner"]==side:
+                        own=site["pos"]
+                    else:
+                        remote=site["pos"]
+            for mode in range(4):
+                var state:Dictionary=base.duplicate(true)
+                if mode==1:
+                    state["fog_enabled"]=false
+                elif mode==2:
+                    state["winner"]=1-side
+                elif mode==3:
+                    state["explored"][str(side)].append(remote)
+                var frozen:Dictionary=state.duplicate(true)
+                var full:Array=SiteData.snapshots(state,side)
+                for cell in probes:
+                    var expected:Dictionary=_at(full,cell)
+                    var actual:Dictionary=SiteData.snapshot_at(state,cell,side)
+                    assert(actual==expected)
+                    actual["sentinel"]=true
+                    assert(SiteData.snapshot_at(state,cell,side)==expected)
+                    comparisons+=1
+                assert(state==frozen)
+                if mode in [0,1]:
+                    for repeat in range(4):
+                        var old_ticks:int=0
+                        var new_ticks:int=0
+                        for arm in ([0,1,1,0] if repeat%2==0 else [1,0,0,1]):
+                            var started:int=Time.get_ticks_usec()
+                            var found:Array=[]
+                            for cell in [own,remote,empty]:
+                                found.append(_at(SiteData.snapshots(state,side),cell) if arm==0 else SiteData.snapshot_at(state,cell,side))
+                            if arm==0:
+                                old_ticks+=Time.get_ticks_usec()-started
+                            else:
+                                new_ticks+=Time.get_ticks_usec()-started
+                            assert(found==[_at(full,own),_at(full,remote),{}])
+                        previous.append(old_ticks/2.0)
+                        targeted.append(new_ticks/2.0)
+                        pairs+=1
+            # Malformed duplicate sites: preserve first public match, even
+            # when one hidden entry precedes a friendly entry at that cell.
+            var duplicate:Dictionary=base.duplicate(true)
+            var duplicate_site:Dictionary=Economy.site_at(duplicate["economy"],remote).duplicate(true)
+            duplicate_site["owner"]=side
+            duplicate["economy"]["sites"].append(duplicate_site)
+            var frozen_duplicate:Dictionary=duplicate.duplicate(true)
+            for mode in [false,true]:
+                duplicate["fog_enabled"]=mode
+                var expected:Dictionary=_at(SiteData.snapshots(duplicate,side),remote)
+                assert(SiteData.snapshot_at(duplicate,remote,side)==expected)
+                assert(not expected.is_empty())
+                duplicate_checks+=1
+            assert(duplicate==frozen_duplicate)
+        previous.sort()
+        targeted.sort()
+        var n:int=previous.size()
+        print("SITE_TARGET_AB "+JSON.stringify({"map":str(dims),"units":count,"pairs":n,"full_median_us":(previous[n/2-1]+previous[n/2])*0.5,"target_median_us":(targeted[n/2-1]+targeted[n/2])*0.5}))
+    assert(comparisons==432 and pairs==48 and duplicate_checks==12)
+    print("PASS targeted site projection: 432 exact markers, 12 duplicate cases, 48 paired samples and detached results")
