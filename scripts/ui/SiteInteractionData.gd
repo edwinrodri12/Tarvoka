@@ -36,11 +36,12 @@ static func describe(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dict
         -1:
             owner_label = "neutral"
     var winner: Variant = state.get("winner",-1)
-    var active: bool = winner is int and winner == -1
+    var turn_side: Variant = state.get("faction",-1)
+    var active: bool = winner is int and winner == -1 and turn_side is int and turn_side in [0,1]
     var phase: String = "active" if active else ("review" if ReviewVisibility.finished(state) else "unavailable")
     var detail: String = "Propietario %s." % owner_label
     if site_kind == "city":
-        detail += " +%d créditos para su propietario al iniciar turno." % int(marker.get("income",0))
+        detail += (" +%d créditos para su propietario al iniciar turno." if active else " Ingreso base: +%d créditos por turno (solo consulta).") % int(marker.get("income",0))
     elif owner == viewer:
         detail += " %s." % (str(marker.get("caption","Base propia")) if active else "Instalación propia")
     else:
@@ -68,7 +69,7 @@ static func describe(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dict
             "distance":absi(position.x-cell.x)+absi(position.y-cell.y),
             "at_site":position == cell,
             "reachable_now":false,
-            "ready":int(state.get("faction",-1)) == viewer and not bool(unit.get("moved",false)) and not bool(unit.get("acted",false))
+            "ready":turn_side == viewer and not bool(unit.get("moved",false)) and not bool(unit.get("acted",false))
         })
     cap_units.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
         if int(a["distance"]) != int(b["distance"]):
@@ -80,7 +81,7 @@ static func describe(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dict
         cap_units.resize(MAX_VISIBLE_CAPTURERS)
     # The authoritative tactical hints validate terrain, road discounts,
     # occupancy, fog, remaining movement and turn ownership.
-    if active and int(state.get("faction",-1)) == viewer:
+    if active and turn_side == viewer:
         var ready_ids: Array[String] = []
         for unit in cap_units:
             # Spent and occupying capturers need no movement projection.
@@ -98,7 +99,7 @@ static func describe(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dict
         "owner_name":Identity.name_for(state,owner) if owner in [0,1] else "",
         "owner_emblem":Identity.index_for(Identity.key_for(state,owner)) if owner in [0,1] else -1,
         "detail":detail,"income":int(marker.get("income",0)),
-        "status":str(marker.get("status","unknown")),
+        "status":str(marker.get("status","unknown")) if active else ("city" if site_kind == "city" else "wait"),
         "capture_pending":active and bool(marker.get("capture_pending",false)),
         "production":active and site_kind != "city" and owner == viewer,
         "capturers":cap_units,"capturer_count":total
