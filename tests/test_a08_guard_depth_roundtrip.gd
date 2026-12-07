@@ -1,6 +1,7 @@
 extends "res://tests/test_a08_neutral_panel_studio.gd"
 const JointHead=preload("res://scripts/ui/InfantryGuardHeadComparison.gd")
 const JointLower=preload("res://scripts/ui/InfantryGuardLowerBodyReview.gd")
+const JointShell=preload("res://scripts/ui/InfantryGuardShellComparison.gd")
 const JOINT_OUT:String="res://build/qa/a08-guard-depth-roundtrip"
 
 func _run()->void:
@@ -35,6 +36,13 @@ func _run()->void:
         studio.call("_guard_face_focus_select",true)
         check(studio.get("_guard_face_focus")==true and studio.get("model_root")==guard,"Guard facial camera active on live rig")
         check(Vector2(camera.near,camera.far)==clip,"Guard focus leaves depth unchanged")
+        var face_transform:Transform3D=camera.global_transform
+        var face_size:float=camera.size
+        for enabled in [true,false,true]:
+            studio.call("_guard_shell_comparison_button")
+            check(JointShell.active(guard)==enabled,"independent shell/neck comparison")
+            check(JointHead.active(guard) and guard.has_meta(JointLower.FLAG),"older comparisons retained")
+            check(studio.get("model_root")==guard and camera.global_transform==face_transform and camera.size==face_size and Vector2(camera.near,camera.far)==clip,"shell keeps live camera and actor")
         retired.append(weakref(guard))
         select_role(studio,"bomber")
         await process_frame
@@ -43,7 +51,8 @@ func _run()->void:
         check(studio.call("_a08_set_review_mode","neutral"),"fifth finish active")
         var neutral:=neutral_receipt(studio,13,0)
         var bomber:=studio.get("model_root") as Node3D
-        check(not JointHead.active(bomber) and not bomber.has_meta(JointLower.FLAG),"no Guard options on A08")
+        check(not JointHead.active(bomber) and not bomber.has_meta(JointLower.FLAG) and not JointShell.active(bomber),"no Guard options on A08")
+        check(int(bomber.get_meta("a08_faction",-99))==faction,"A08 exact faction")
         check(neutral.get("triangles")==4820,"native neutral geometry")
         for focus in ["front","rear","left","right","top","bottom","general"]:
             studio.call("_a08_look",focus)
@@ -63,13 +72,13 @@ func _run()->void:
         check(studio.get("camera")==camera and studio.get("preview")==view,"one shared camera and viewport")
         check(not studio.get("_a08_camera_owned") and not studio.get("_a08_neutral_requested") and studio.call("_a08_entry_evidence").is_empty(),"A08 state released")
         var ordinary:=studio.get("model_root") as Node3D
-        check(not JointHead.active(ordinary) and not ordinary.has_meta(JointLower.FLAG) and not studio.get("_guard_face_focus"),"ordinary Guard restored")
+        check(not JointHead.active(ordinary) and not ordinary.has_meta(JointLower.FLAG) and not JointShell.active(ordinary) and not studio.get("_guard_face_focus"),"ordinary Guard restored")
         check(studio.call("_studio_apply_guard_entry","proteccion"),"Guard protected mode still selectable")
         studio.call("_guard_face_focus_select",true)
         check(studio.get("_guard_face_focus")==true,"Guard focus still works")
         studio.call("_guard_face_focus_select",false)
         check(studio.get("_guard_face_focus")==false and Vector2(camera.near,camera.far)==clip,"Guard body restoration")
-        reports.append({"faction":faction,"layout":str(root.size),"clip":[clip.x,clip.y],"roundtrip":true})
+        reports.append({"faction":faction,"layout":str(root.size),"clip":[clip.x,clip.y],"roundtrip":true,"shell_toggles":3})
     await process_frame
     await process_frame
     var retained:int=0
@@ -83,5 +92,5 @@ func _run()->void:
         file.close()
     studio.queue_free()
     await process_frame
-    if failures==0:print("PASS A08 GUARD DEPTH ROUNDTRIP: eight factions, two layouts, both Guard comparisons, five damage states and 16 released roots")
+    if failures==0:print("PASS A08 GUARD DEPTH ROUNDTRIP: eight factions, two layouts, three Guard comparisons, five damage states and 16 released roots")
     quit(0 if failures==0 else 1)

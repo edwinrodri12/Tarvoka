@@ -1,0 +1,26 @@
+name: TARVOKA M03 verified archive download contract
+on:
+  pull_request:
+    paths:
+      - 'tools/download_m03_archive.py'
+      - 'tools/test_download_m03_archive.py'
+      - '.github/workflows/m03-archive-download-contract.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/download_m03_archive.py'
+      - 'tools/test_download_m03_archive.py'
+      - '.github/workflows/m03-archive-download-contract.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify archive recovery without network or credentials
+        run: python3 -B -m unittest discover -s tools -p 'test_download_m03_archive.py' -v

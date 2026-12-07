@@ -5,6 +5,7 @@ const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Hints = preload("res://scripts/core/TacticalHints.gd")
 const Preview = preload("res://scripts/ui/CombatPreviewData.gd")
+const PreviewPanel = preload("res://scripts/ui/CombatPreviewPanel.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 
 func _initialize() -> void:
@@ -22,6 +23,7 @@ func _run() -> void:
     }
     var hinted: Dictionary = Hints.for_unit(state,"A")["attacks"][Vector2i(2,2)]
     var forecast: Dictionary = Preview.estimate(state,preview_order)
+    _check_forecast_public_authority(map)
     assert(bool(forecast["valid"]))
     assert(int(forecast["enemy_loss"]) == mini(int(defender["hp"]),int(hinted["damage"])))
     assert(int(forecast["counter_max"]) == int(hinted["counter_damage"]))
@@ -187,3 +189,93 @@ func _check_classic_forecast_boundary(main:Control,order:Dictionary)->void:
     assert(not main.confirm_button.disabled and not main.compact_confirm.disabled and not main.expanded_confirm.disabled)
     assert(denied==5)
     print("PASS classic combat forecast boundary: five valid pure quotes denied by context, fifteen forced confirmations and recovery")
+
+
+func _check_forecast_public_authority(map: Array) -> void:
+    var phases: int=0
+    var orders: int=0
+    var records: int=0
+    var recovered: int=0
+    for side in [0,1]:
+        for fog in [false,true]:
+            var state: Dictionary=Session.start([
+                Roles.make_unit("A",0,Vector2i(1,2),"line"),
+                Roles.make_unit("X",1,Vector2i(2,2),"line")
+            ],map,side,fog)
+            var uid: String="A" if side==0 else "X"
+            var target: String="X" if side==0 else "A"
+            var pending: Dictionary={"kind":"attack","unit_id":uid,"target_id":target,"cell":Vector2i(2 if side==0 else 1,2)}
+            var frozen: Dictionary=state.duplicate(true)
+            var exact: Dictionary=Preview.estimate(state,pending)
+            assert(exact["valid"])
+            var panel=PreviewPanel.new()
+            root.add_child(panel)
+            for field in ["winner","faction"]:
+                for value in [null,false,"0",2,-2,"missing"]:
+                    var invalid: Dictionary=state.duplicate(true)
+                    if value is String and value=="missing":
+                        invalid.erase(field)
+                    else:
+                        invalid[field]=value
+                    _assert_forecast_rejected(panel,state,pending,exact,invalid,pending)
+                    phases+=1
+            for mode in range(7):
+                var bad_order: Dictionary=pending.duplicate(true)
+                match mode:
+                    0: bad_order["kind"]=false
+                    1: bad_order["unit_id"]=7
+                    2: bad_order["target_id"]=7
+                    3: bad_order["target_id"]=uid
+                    4: bad_order["cell"]="2,2"
+                    5: bad_order["cell"]=Vector2i(-1,0)
+                    6: bad_order.erase("target_id")
+                _assert_forecast_rejected(panel,state,pending,exact,state,bad_order)
+                orders+=1
+            for identity in [uid,target]:
+                for field in ["id","hp","faction","pos","role"]:
+                    var invalid: Dictionary=state.duplicate(true)
+                    for unit in invalid["units"]:
+                        if unit["id"]==identity:
+                            unit[field]={"id":7,"hp":"10","faction":str(unit["faction"]),"pos":"1,2","role":false}[field]
+                    _assert_forecast_rejected(panel,state,pending,exact,invalid,pending)
+                    records+=1
+            var unobservable: Dictionary=pending.duplicate(true)
+            unobservable["target_id"]="NO_EXISTE"
+            var absent: Dictionary=Preview.estimate(state,unobservable)
+            var outside: Dictionary=pending.duplicate(true)
+            outside["cell"]=Vector2i(8,6)
+            assert(Preview.estimate(state,outside)==absent)
+            # Old saves legally omit the role field. Preserve the generic
+            # soldier label and the authoritative damage for those units.
+            var legacy: Dictionary=state.duplicate(true)
+            for unit in legacy["units"]:
+                unit.erase("role")
+            var legacy_frozen: Dictionary=legacy.duplicate(true)
+            var legacy_quote: Dictionary=Preview.estimate(legacy,pending)
+            var legacy_hint: Dictionary=Hints.attack_options(legacy,uid,pending["cell"])[target]
+            assert(legacy_quote["valid"] and legacy_quote["attacker"]=="Soldado" and legacy_quote["defender"]=="Soldado")
+            assert(legacy_quote["enemy_loss"]==mini(legacy_quote["defender_hp"],legacy_hint["damage"]))
+            assert(legacy==legacy_frozen)
+            assert(state==frozen and Preview.estimate(state,pending)==exact)
+            recovered+=29
+            panel.queue_free()
+    assert(phases==48 and orders==28 and records==40 and recovered==116)
+    print("PASS combat forecast public authority: 48 invalid phases, 28 invalid orders, 40 invalid actor/target records, 116 native recoveries, 4 legacy forecasts, no mutation")
+
+func _assert_forecast_rejected(panel: Control, legal: Dictionary, legal_order: Dictionary,
+        exact: Dictionary, invalid: Dictionary, bad_order: Dictionary) -> void:
+    var state_before: Dictionary=invalid.duplicate(true)
+    var order_before: Dictionary=bad_order.duplicate(true)
+    panel.update_forecast(legal,legal_order)
+    assert(panel.visible and not panel.exchange.text.is_empty())
+    assert(not Preview.estimate(invalid,bad_order)["valid"])
+    panel.update_forecast(invalid,bad_order)
+    assert(not panel.visible and panel.title_text.text.is_empty())
+    assert(panel.attacker.text.is_empty() and panel.defender.text.is_empty())
+    assert(panel.exchange.text.is_empty() and panel.effects.text.is_empty() and panel.warning.text.is_empty())
+    assert(panel.own_bar.value==0.0 and panel.enemy_bar.value==0.0)
+    assert(invalid==state_before and bad_order==order_before)
+    panel.update_forecast(legal,legal_order)
+    assert(panel.visible and panel.own_bar.value==float(exact["attacker_after_min"]))
+    assert(panel.enemy_bar.value==float(exact["defender_after"]))
+    assert(Preview.estimate(legal,legal_order)==exact)

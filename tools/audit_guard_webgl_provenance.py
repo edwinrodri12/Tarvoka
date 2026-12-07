@@ -21,6 +21,9 @@ FACE = "scripts/ui/InfantryGuardFaceFinish.gd"
 JAW = "scripts/ui/InfantryGuardJawReview.gd"
 MASK = "scripts/ui/InfantryGuardLowerMaskReview.gd"
 HEAD = "scripts/ui/InfantryGuardHeadComparison.gd"
+SHELL_COMPARISON = "scripts/ui/InfantryGuardShellComparison.gd"
+SHELL = "scripts/ui/InfantryGuardHelmetShellReview.gd"
+COLLAR = "scripts/ui/InfantryGuardNeckCollarReview.gd"
 CURVED = "scripts/ui/InfantryGuardCurvedVisorReview.gd"
 EAR = "scripts/ui/InfantryGuardEarSurfaceReview.gd"
 BODY = "scripts/ui/InfantryGuardLowerBodyReview.gd"
@@ -65,6 +68,12 @@ def lower_face_files(adapter):
         require(all(marker in adapter for marker in (b"GuardFaceFinish", b"GuardArmorFinish", b"GuardPackFinish")),
                 "lower-body finish missing certified dependencies")
         files.append((BODY, "guard_lower_body_sha256"))
+    if b"GuardShellComparison" in adapter:
+        require(all(marker in adapter for marker in (b"GuardHeadComparison", b"GuardFaceFinish", b"GuardBootFinish", b"GuardHelmetTrim")),
+                "shell comparison missing certified dependencies")
+        files.extend(((SHELL_COMPARISON, "guard_shell_comparison_sha256"),
+                      (SHELL, "guard_helmet_shell_sha256"),
+                      (COLLAR, "guard_neck_collar_sha256")))
     return files
 
 

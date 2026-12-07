@@ -108,7 +108,7 @@ jobs:
           test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
           out=build/qa/a08-guard-depth-roundtrip
           mkdir -p "$out"
-          sha256sum scripts/ui/BastionStudioAdapter.gd scripts/ui/A08BomberV1.gd scripts/ui/A08NeutralPanelFinishReview.gd scripts/ui/A08ExhaustInspectionReview.gd scripts/ui/InfantryGuardHeadComparison.gd scripts/ui/InfantryGuardLowerBodyReview.gd scripts/ui/InfantryGuardCurvedVisorReview.gd scripts/ui/InfantryGuardEarSurfaceReview.gd tests/test_a08_neutral_panel_studio.gd tests/test_a08_guard_depth_roundtrip.gd > "$out/source.sha256"
+          sha256sum scripts/ui/BastionStudioAdapter.gd scripts/ui/A08BomberV1.gd scripts/ui/A08NeutralPanelFinishReview.gd scripts/ui/A08ExhaustInspectionReview.gd scripts/ui/InfantryGuardHeadComparison.gd scripts/ui/InfantryGuardLowerBodyReview.gd scripts/ui/InfantryGuardCurvedVisorReview.gd scripts/ui/InfantryGuardEarSurfaceReview.gd scripts/ui/InfantryGuardHelmetShellReview.gd scripts/ui/InfantryGuardNeckCollarReview.gd scripts/ui/InfantryGuardShellComparison.gd tests/test_a08_neutral_panel_studio.gd tests/test_a08_guard_depth_roundtrip.gd > "$out/source.sha256"
           timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_guard_depth_roundtrip.gd 2>&1 | tee "$out/native.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/native.log"; then exit 1; fi
           grep -F 'PASS A08 GUARD DEPTH ROUNDTRIP' "$out/native.log"
@@ -120,7 +120,7 @@ jobs:
           assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
           assert r['retired']==16 and r['retained']==0
           assert len(r['reports'])==8 and {x['faction'] for x in r['reports']}==set(range(8))
-          assert all(x['roundtrip'] and x['clip']!=[0.5,24.0] for x in r['reports'])
+          assert all(x['roundtrip'] and x['clip']!=[0.5,24.0] and x['shell_toggles']==3 for x in r['reports'])
           assert len({x['layout'] for x in r['reports']})==2
           PY
       - uses: actions/upload-artifact@v4
