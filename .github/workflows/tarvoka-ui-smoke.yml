@@ -217,6 +217,7 @@ jobs:
                 grep -Fxq 'PASS premove risk: genuine legal delta, fog-safe visible intel, mountain/city cover, compact/desktop cards and zero pre-confirm actions' "/tmp/${test}.log"
                 ;;
               test_destination_comparison)
+                grep -Fxq 'PASS comparison context identity: five stale selections denied, three controls locked and exact two-stage recovery' "/tmp/${test}.log"
                 grep -Fxq 'PASS destination comparison: 3 legal positions, supply-safe visible fire, fog/hotseat, real two-stage choice, classic+iso, no mutations' "/tmp/${test}.log"
                 ;;
               test_weather_battles)
