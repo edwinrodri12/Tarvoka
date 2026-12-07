@@ -145,7 +145,7 @@ jobs:
         run: |
           set -euo pipefail
           timeout 60s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_android_debug_launcher.gd 2>&1 | tee /tmp/tarvoka-android-icon.log
-          if grep -E 'ERROR:|Assertion failed|Parse Error:' /tmp/tarvoka-android-icon.log; then exit 1; fi
+          if grep -E 'ERROR:|Assertion failed|Parse Error:|Loaded resource as image file' /tmp/tarvoka-android-icon.log; then exit 1; fi
           grep -Fxq 'PASS Android debug launcher: 12 packaged PNGs, six densities and exact approved-emblem pixels' /tmp/tarvoka-android-icon.log
 
       - name: Verify APK is signed
