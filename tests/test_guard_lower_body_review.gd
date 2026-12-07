@@ -155,13 +155,14 @@ func _run()->void:
     _press_lower_body(studio)
     check(actor.has_meta(LowerBody.FLAG) and _state(actor)==active,"warm selection reuses exact five resources")
     _press_lower_body(studio)
-    check(_state(actor)==baseline,"warm restore exact")
+    var same_actor: bool=studio.model_root==actor and studio.preview==view
+    check(same_actor and _state(actor)==baseline,"warm restore exact")
     studio.free()
     var file: FileAccess=FileAccess.open(BODY_OUT+"/receipt.json",FileAccess.WRITE)
     if file==null:
         check(false,"receipt")
     else:
-        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"failures":failures,"pixel_proof":proof,"live_comparison":{"same_actor":true,"restored_front":front_restored==before_front,"restored_side":side_restored==before_side},"scope":"optional connected Studio lower body; no default activation"},"  "))
+        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"failures":failures,"pixel_proof":proof,"live_comparison":{"same_actor":same_actor,"restored_front":front_restored==before_front,"restored_side":side_restored==before_side},"scope":"optional connected Studio lower body; no default activation"},"  "))
         file.close()
     if failures>0:
         quit(1)
