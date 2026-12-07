@@ -1,5 +1,6 @@
 const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
 const fs=require('node:fs');
+const crypto=require('node:crypto');
 (async()=>{
   const base=process.env.A08_STUDIO_BASE||'http://127.0.0.1:8129/';
   const out=process.env.A08_EVIDENCE_DIR||'build/qa/a08-browser';
@@ -50,7 +51,25 @@ const fs=require('node:fs');
   try{
     for(const [alias,width,height] of [['a08',1280,720],['bombardero',844,390]]){
       const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
-      const errors=[];
+      const errors=[],packageRequests=[];
+      if(process.env.A08_VERIFY_LOADED_PCK==='1'){
+        if(!/^[0-9a-f]{64}$/.test(manifest.bundle_sha256||''))throw Error('Invalid PCK digest');
+        await page.route('**/index.pck*',async route=>{
+          try{
+            const u=new URL(route.request().url());
+            if(u.origin!==new URL(base).origin||u.pathname!==new URL('index.pck',base).pathname)throw Error('Unexpected PCK URL');
+            const response=await route.fetch();
+            const body=await response.body();
+            const sha256=crypto.createHash('sha256').update(body).digest('hex');
+            if(response.status()!==200||sha256!==manifest.bundle_sha256)throw Error('Loaded native package digest mismatch');
+            packageRequests.push({url:u.href,status:response.status(),bytes:body.length,sha256});
+            await route.fulfill({response,body});
+          }catch(error){
+            errors.push(String(error));
+            await route.abort();
+          }
+        });
+      }
       page.on('pageerror',e=>errors.push(String(e)));
       page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render/.test(m.text()))errors.push(m.text());});
       const url=new URL(base);
@@ -221,6 +240,10 @@ const fs=require('node:fs');
         const restored=await page.evaluate(()=>window.__tarvokaA08Entry);
         if(restored.review!==undefined||restored.visible_meshes!==83||restored.triangles!==3656||restored.stage!==0||restored.lod!==13||restored.revision!==revision)throw Error('Standard entry failed restoration');
         if(errors.length)throw Error(errors.join('\n'));
+      }
+      if(process.env.A08_VERIFY_LOADED_PCK==='1'){
+        if(!packageRequests.length||errors.length)throw Error('No verified loaded native PCK or runtime errors: '+errors.join('\n'));
+        fs.writeFileSync(out+'/loaded-pck-'+alias+'.json',JSON.stringify({alias,source_commit:manifest.source_commit,requests:packageRequests},null,2));
       }
       await page.close();
     }
