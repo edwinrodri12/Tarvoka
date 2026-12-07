@@ -82,7 +82,10 @@ func clear_forecast() -> void:
     hide()
 
 func update_forecast(state: Dictionary, pending: Dictionary) -> void:
-    var forecast: Dictionary = Preview.estimate(state,pending)
+    bind_forecast(Preview.estimate(state,pending))
+
+# Main evaluates the public forecast once and distributes the same quote.
+func bind_forecast(forecast: Dictionary) -> void:
     if not forecast.get("valid") is bool or not forecast["valid"]:
         clear_forecast()
         return
