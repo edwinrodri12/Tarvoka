@@ -794,10 +794,10 @@ static func _beam(parent:Node3D,label:String,start:Vector3,end:Vector3,width:flo
     part.basis=Basis.looking_at(direction,up)
     return part
 
-static func _hull_plate(ship:Node3D,side:int,label:String,z:float,y:float,length:float,height:float,mat:Material)->MeshInstance3D:
+static func _hull_plate(ship:Node3D,side:int,label:String,z:float,y:float,length:float,height:float,mat:Material,offset:float=0.003,thickness:float=0.014)->MeshInstance3D:
     var slope:float=(0.67-0.62)/(0.58+0.77)
     var x:float=0.62+(z+0.77)*slope
-    var n:=_box(ship,label,Vector3(float(side)*(x+0.003),y,z),Vector3(0.014,height,length),mat)
+    var n:=_box(ship,label,Vector3(float(side)*(x+offset),y,z),Vector3(thickness,height,length),mat)
     n.rotation.y=float(side)*atan(slope)
     return n
 
@@ -1277,7 +1277,7 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.29")
+    root.set_meta("m03_art_revision","1.30")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -1460,14 +1460,15 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
             for i in range(3):
                 var z:float=-0.47+0.38*i
                 _hull_plate(ship,side,"PanelCasco_%d_%d"%[side,i],z,0.15,0.30,0.10,hull_panel)
-                _hull_plate(ship,side,"JuntaCasco_%d_%d"%[side,i],z-0.145,0.15,0.012,0.10,hull_trim)
+                # Joint lies in the gap, never on the coplanar panel face.
+                _hull_plate(ship,side,"JuntaCasco_%d_%d"%[side,i],z-0.158,0.15,0.012,0.10,hull_trim)
                 for end in [-1,1]:
                     for edge in [-1,1]:
                         var bolt_z:float=z+float(end)*0.117
                         var bolt_x:float=0.62+(bolt_z+0.77)*(0.67-0.62)/(0.58+0.77)
                         var bolt:=_fastener(ship,"Fijacion_%d_%d_%d_%d"%[side,i,end,edge],Vector3(s*(bolt_x+0.011),0.15+float(edge)*0.032,bolt_z),0.014,0.012,fastener)
                         bolt.rotation.z=s*PI*0.5
-            _hull_plate(ship,side,"ListonCasco_%d"%side,0.03,0.205,0.91,0.013,hull_trim)
+            _hull_plate(ship,side,"ListonCasco_%d"%side,0.03,0.2105,0.91,0.013,hull_trim)
             for edge in [-1,1]:
                 _box(ship,"MarcoLateralH_%d_%d"%[side,edge],Vector3(s*0.368,0.95+float(edge)*0.052,-0.42),Vector3(0.012,0.012,0.272),window_trim)
                 _box(ship,"MarcoLateralV_%d_%d"%[side,edge],Vector3(s*0.368,0.95,-0.42+float(edge)*0.13),Vector3(0.012,0.112,0.012),window_trim)
@@ -1527,7 +1528,9 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
             # Midship hardware seated on the planar hull side.
             # The old end at z=.60 crossed the midship plane ending .58.
             _hull_plate(fittings,side,"Cintura_%d"%side,0.015,0.312,1.00,0.025,hull_trim)
-            _hull_plate(fittings,side,"Defensa_%d"%side,0.04,0.112,0.74,0.036,rubber)
+            # The former bumper shared the panel face and overlapped its
+            # lower edge by 30mm in model units, causing raster z-fighting.
+            _hull_plate(fittings,side,"Defensa_%d"%side,0.04,0.078,0.74,0.036,rubber)
             _hull_plate(fittings,side,"Identificador_%d"%side,-0.56,0.249,0.078,0.074,enamel)
             # Sculpted deck access and a capped ventilator housing.
             _box(fittings,"PedestalServicio_%d"%side,Vector3(s*0.31,0.452,0.66),Vector3(0.25,0.022,0.34),edge_metal)
@@ -1674,8 +1677,8 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
         _inspection_steel(exposed)
         _inspection_steel(charred)
         for side in [-1,1]:
-            _hull_plate(scars,side,"PinturaDescascada_%d"%side,-0.30,0.30,0.20,0.045,exposed)
-            _hull_plate(scars,side,"Cicatriz_%d"%side,-0.27,0.278,0.12,0.014,charred)
+            _hull_plate(scars,side,"PinturaDescascada_%d"%side,-0.30,0.30,0.20,0.045,exposed,0.009,0.024)
+            _hull_plate(scars,side,"Cicatriz_%d"%side,-0.27,0.278,0.12,0.014,charred,0.012,0.030)
         _block(debris,"ChapaDoblada",Vector3(-0.24,0.52,0.99),Vector3(0.16,0.045,0.17),exposed).rotation.z=0.24
         _box(debris,"HollinCubierta",Vector3(0.20,0.471,0.95),Vector3(0.25,0.012,0.27),charred)
 
@@ -1690,7 +1693,7 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
             fragment.rotation.y=-atan((0.67-0.62)/(0.58+0.77))+(0.14 if i==0 else -0.12)
             fragment.rotation.x=0.10 if i==0 else -0.16
         for i in range(3):
-            _hull_plate(moderate,-1,"Desgarro_%d"%i,-0.19+0.075*i,0.205+0.012*i,0.054,0.014,exposed)
+            _hull_plate(moderate,-1,"Desgarro_%d"%i,-0.19+0.075*i,0.205+0.012*i,0.054,0.014,exposed,0.009,0.024)
         var critical:=_node(fx,"DanoCriticoV111")
         # Port aft rail is physically bent between the surviving end posts
         # and the replacement middle post, all with closed beam geometry.

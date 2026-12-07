@@ -10,6 +10,26 @@ var instances:int=0
 func _initialize()->void:
     call_deferred("_run")
 
+# Project actual solid vertices onto the known planar midship frame.
+# X is outward clearance, Y/Z are physical hull coordinates.
+func hull_contact_bounds(part:MeshInstance3D,side:int,ship:Node3D)->AABB:
+    var local:Transform3D=part.transform
+    var ancestor:Node=part.get_parent()
+    while ancestor!=ship and ancestor is Node3D:
+        local=(ancestor as Node3D).transform*local
+        ancestor=ancestor.get_parent()
+    var first:bool=true
+    var bounds:=AABB()
+    for vertex in part.mesh.get_faces():
+        var p:Vector3=local*vertex
+        p.x=float(side)*p.x-(0.62+(p.z+0.77)*(0.67-0.62)/(0.58+0.77))
+        if first:
+            bounds=AABB(p,Vector3.ZERO)
+            first=false
+        else:
+            bounds=bounds.expand(p)
+    return bounds
+
 func check(ok:bool,message:String)->void:
     if not ok:
         failures+=1
@@ -195,6 +215,21 @@ func variant(faction:int,lod:int)->int:
                     high=maxf(high,signed)
                     check(p.z>=-0.77 and p.z<=0.58 and p.y>=0.025 and p.y<=0.326,"panel stays on planar hull section")
                 check(low<-0.001 and high>0.005 and high<0.016,"panel embedded without floating")
+                var ship_node:Node3D=m.get_node("Buque")
+                var bounds:AABB=hull_contact_bounds(plate,side,ship_node)
+                var seam:AABB=hull_contact_bounds(m.get_node("Buque/JuntaCasco_%d_%d"%[side,i]),side,ship_node)
+                var bumper:AABB=hull_contact_bounds(m.get_node("Buque/AcabadoNavalV16/Defensa_%d"%side),side,ship_node)
+                var rail:AABB=hull_contact_bounds(m.get_node("Buque/ListonCasco_%d"%side),side,ship_node)
+                check(seam.end.z<bounds.position.z-0.001,"panel seam has real longitudinal clearance")
+                check(bumper.end.y<bounds.position.y-0.002,"rubber bumper never overlaps coplanar plate")
+                check(rail.position.y>bounds.end.y+0.002,"upper trim never overlaps coplanar plate")
+                for fitting in [seam,bumper,rail]:
+                    check(fitting.position.x< -0.001 and fitting.end.x>0.005 and fitting.end.x<0.016,"separated hardware still seated on hull")
+                var paint:AABB=hull_contact_bounds(m.get_node("Buque/PanelFaccion_%d"%side),side,ship_node)
+                var scar:AABB=hull_contact_bounds(m.get_node("Buque/Dano/Marcas/PinturaDescascada_%d"%side),side,ship_node)
+                var burn:AABB=hull_contact_bounds(m.get_node("Buque/Dano/Marcas/Cicatriz_%d"%side),side,ship_node)
+                check(scar.position.x<0.0 and scar.end.x>paint.end.x+0.004,"exposed damage seated and above faction plate")
+                check(burn.position.x<0.0 and burn.end.x>scar.end.x+0.004,"scorch relief separated from exposed plating")
     else:
         check(not m.has_node("Buque/PanelCasco_1_0") and not m.has_node("Buque/AcabadoNavalV16"),"no close details at tactical LOD")
     if lod>=13:
@@ -717,7 +752,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.29","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.30","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -776,5 +811,5 @@ func _run()->void:
     await frame(view,folder,"inspection_aft")
     view.free()
     if failures==0:
-        print("PASS M03 V1.29: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.30: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)
