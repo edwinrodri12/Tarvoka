@@ -23,8 +23,11 @@ const fs=require('node:fs');
   const optional=manifest.a08_optional_review;
   if(optional!==undefined&&optional!=='structural-v1')throw Error('Unknown optional A08 review');
   if(served.a08_optional_review!==optional)throw Error('Wrong served optional A08 review');
+  const cockpit=manifest.a08_cockpit_review;
+  if(cockpit!==undefined&&(cockpit!=='conformal-v1'||optional!=='structural-v1'))throw Error('Unknown or unsupported A08 cockpit review');
+  if(served.a08_cockpit_review!==cockpit)throw Error('Wrong served A08 cockpit review');
   const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-  const reports=[],optionalReports=[];
+  const reports=[],optionalReports=[],cockpitReports=[];
   try{
     for(const [alias,width,height] of [['a08',1280,720],['bombardero',844,390]]){
       const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
@@ -73,6 +76,33 @@ const fs=require('node:fs');
         }
         if(changed<100)throw Error('Optional review not visibly different');
         optionalReports.push({alias,width,height,url:page.url(),info:review,changed,errors:[...errors]});
+        if(cockpit){
+          url.searchParams.set('arte','revision-cabina');
+          await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000});
+          await page.waitForFunction(()=>window.__tarvokaA08Entry?.review==='cockpit'&&window.__tarvokaA08Entry.review_active===true,null,{timeout:180000});
+          const third=await page.evaluate(()=>window.__tarvokaA08Entry);
+          if(third.role!=='bomber'||third.revision!==revision||third.review!=='cockpit'||!third.review_active||third.review_extra_triangles!==916||!third.same_selector||third.lod!==13||third.stage!==0||third.factions!==8||third.damage_states!==5||third.visible_meshes!==106||third.triangles!==4572||third.transparent!==0||!(third.width_ratio>0&&third.width_ratio<=0.84)||!(third.height_ratio>0&&third.height_ratio<=0.80))throw Error('Wrong cockpit A08 runtime '+JSON.stringify(third));
+          if(JSON.stringify(third.actions)!==JSON.stringify(info.actions))throw Error('Cockpit mode changed native controls');
+          await page.waitForTimeout(1000);
+          if(!(await page.locator('canvas').first().isVisible()))throw Error('Missing cockpit native canvas');
+          const cockpitShot=await page.screenshot({path:out+'/a08-cockpit-'+alias+'.png'});
+          const cockpitPng=PNG.sync.read(cockpitShot);
+          if(cockpitPng.width!==width||cockpitPng.height!==height)throw Error('Wrong cockpit screenshot dimensions');
+          let difference=0;
+          for(let i=0;i<reviewPng.data.length;i+=4){
+            if(cockpitPng.data[i+3]!==255)throw Error('Nonopaque cockpit framebuffer');
+            if(Math.max(...[0,1,2].map(c=>Math.abs(cockpitPng.data[i+c]-reviewPng.data[i+c])))>18)difference++;
+          }
+          if(difference<100)throw Error('Cockpit mode not visibly different from structural review');
+          cockpitReports.push({alias,width,height,url:page.url(),info:third,changed:difference,errors:[...errors]});
+          // Explicitly return to the previous optional mode before standard.
+          url.searchParams.set('arte','revision-estructural');
+          await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000});
+          await page.waitForFunction(()=>window.__tarvokaA08Entry?.review==='structural'&&window.__tarvokaA08Entry.review_active===true,null,{timeout:180000});
+          const prior=await page.evaluate(()=>window.__tarvokaA08Entry);
+          for(const field of ['role','revision','review','review_active','review_extra_triangles','same_selector','lod','stage','factions','damage_states','visible_meshes','triangles','transparent'])
+            if(prior[field]!==review[field])throw Error('Structural mode failed restoration: '+field);
+        }
         url.searchParams.delete('arte');
         await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000});
         await page.waitForFunction(()=>window.__tarvokaA08Entry?.role==='bomber',null,{timeout:180000});
@@ -85,6 +115,10 @@ const fs=require('node:fs');
     if(optional){
       fs.writeFileSync(out+'/optional-review.json',JSON.stringify({manifest,served,base,reports:optionalReports},null,2));
       console.log('PASS A08 OPTIONAL REAL WEBGL',optional);
+    }
+    if(cockpit){
+      fs.writeFileSync(out+'/cockpit-review.json',JSON.stringify({manifest,served,base,reports:cockpitReports},null,2));
+      console.log('PASS A08 COCKPIT REAL WEBGL',cockpit);
     }
     fs.writeFileSync(out+'/report.json',JSON.stringify({manifest,served,base,reports},null,2));
     console.log('PASS A08 REAL UNIFIED WEBGL',revision);
