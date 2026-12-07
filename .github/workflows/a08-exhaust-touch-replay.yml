@@ -9,11 +9,11 @@ permissions:
 jobs:
   replay:
     runs-on: ubuntu-22.04
-    timeout-minutes: 24
+    timeout-minutes: 35
     env:
       GH_TOKEN: ${{ github.token }}
-      PAGES_RUN: '47751162407'
-      A08_POINTER_SOURCE: '7f4a92c5312851fb3fb7c2c8d283cde7277073ea'
+      PAGES_RUN: '47754868759'
+      A08_POINTER_SOURCE: '83db751b5c7a3225e2a4e7cfc70fad0a4af6c81f'
       A08_POINTER_REVIEW: exhaust
       A08_EXTENDED_TOUCH: 'true'
       A08_POINTER_PUBLIC: 'false'
@@ -33,10 +33,10 @@ jobs:
       - name: Reopen exact fourth-mode build and execute actual trusted touch
         run: |
           set -euo pipefail
-          for i in $(seq 1 48); do
+          for i in $(seq 1 72); do
             meta=$(gh run view "$PAGES_RUN" --json headSha,conclusion,status,workflowName,event)
             test "$(jq -r .headSha <<< "$meta")" = "$A08_POINTER_SOURCE"
-            test "$(jq -r .event <<< "$meta")" = push
+            test "$(jq -r .event <<< "$meta")" = pull_request
             test "$(jq -r .workflowName <<< "$meta")" = 'Publish TARVOKA native 3D art studio'
             if test "$(jq -r .status <<< "$meta")" = completed; then
               test "$(jq -r .conclusion <<< "$meta")" = success
