@@ -47,7 +47,8 @@ static func _snapshots(state: Dictionary, viewer: int, only_cell: Variant = null
     var modern: bool = bool(economy.get("modern",false))
     var grid_size: Vector2i = Rules.map_size(state.get("terrain",[]))
     var revenue: int = Economy.MODERN_CITY_INCOME if modern else Economy.CITY_INCOME
-    var active: bool = action_phase(state)=="active"
+    var phase: String = action_phase(state)
+    var active: bool = phase=="active"
     # Only the all-site projection benefits from indexing the army. Delay
     # construction until the first publicly visible non-owned facility.
     var capture_cells: Dictionary = {}
@@ -63,7 +64,7 @@ static func _snapshots(state: Dictionary, viewer: int, only_cell: Variant = null
         var public_owner: int = real_owner if owner_known else -2
         var kind: String = str(site.get("kind",""))
         var item: Dictionary = {
-            "pos":cell, "kind":kind, "owner":public_owner,
+            "pos":cell, "kind":kind, "owner":public_owner, "action_phase":phase,
             "owner_known":owner_known,"income":revenue if kind == "city" else 0,
             "status":"city" if kind == "city" else "unknown",
             "caption":"", "capture_pending":false,
