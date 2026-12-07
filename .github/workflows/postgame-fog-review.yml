@@ -7,6 +7,7 @@ on:
       - 'scripts/ui/IsoRenderer.gd'
       - 'scripts/ui/BattleMinimap.gd'
       - 'scripts/ui/SiteOverlayData.gd'
+      - 'scripts/ui/ObjectivesRadarData.gd'
       - 'scripts/ui/BattleTerrain3D.gd'
       - 'tests/test_postgame_fog_render.gd'
       - 'tests/test_postgame_fog_3d.gd'
@@ -37,6 +38,7 @@ jobs:
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/postgame/test.log; then exit 1; fi
           grep -F 'PASS postgame fog review' /tmp/postgame/test.log
           grep -Fxq 'PASS UI shared sight: 72 exact minimap projections, 36 site projections, 48 paired samples, active and terminal privacy' /tmp/postgame/test.log
+          grep -Fxq 'PASS objectives terminal review: 48 views, 24 restored snapshots, 12 hidden ownership adversaries' /tmp/postgame/test.log
       - name: Import assets for native presentation
         run: |
           set -euo pipefail
