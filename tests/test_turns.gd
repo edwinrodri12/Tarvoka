@@ -29,6 +29,7 @@ func _initialize() -> void:
     assert(Turns.winner([]) == -1)
     print("PASS: turn bookkeeping")
     _check_attack_range_parity()
+    _check_turn_bookkeeping_parity()
     quit(0)
 
 # Frozen order: domain authority before Manhattan distance.
@@ -104,3 +105,103 @@ func _check_attack_range_parity() -> void:
             "baseline_p95_us":baseline[7],"optimized_p95_us":optimized[7]}))
     assert(pair_count == 21056)
     print("PASS distance-first attack range: 83790 boundary cases, 21056 exact roster pairs, domain parity")
+
+# Frozen immediate predecessor; only function names and can_act qualification changed.
+func _mark_acted_reference(units: Array, unit_id: String, faction: int) -> Dictionary:
+    var result := units.duplicate(true)
+    for unit in result:
+        if unit is Dictionary and str(unit.get("id", "")) == unit_id:
+            if not Turns.can_act(unit, faction):
+                return {"valid": false, "units": units.duplicate(true)}
+            unit["acted"] = true
+            return {"valid": true, "units": result}
+    return {"valid": false, "units": units.duplicate(true)}
+
+func _winner_reference(units: Array) -> int:
+    var alive := {}
+    for unit in units:
+        if unit is Dictionary and int(unit.get("hp", 0)) > 0:
+            alive[int(unit.get("faction", -1))] = true
+    if alive.size() == 1:
+        return int(alive.keys()[0])
+    return -1 # No winner yet, or no surviving units.
+
+func _bookkeeping_fixture(count:int,mode:String)->Array:
+    var army:Array=[]
+    for i in range(count):
+        var side:int=0
+        var hp:int=10
+        match mode:
+            "alternating": side=i%2
+            "late_opponent": side=1 if i==count-1 else 0
+            "sole": side=2
+            "dead": hp=0
+            "legacy_negative": side=-2
+            "negative_and_live": side=-1 if i==0 else 0
+        army.append({"id":"u%d"%i,"faction":side,"hp":hp,"acted":i%3==0,
+            "extension":{"array":[{"value":i},[1,2,3]]}})
+    return army
+
+func _check_turn_bookkeeping_parity()->void:
+    var winners:=0
+    var actions:=0
+    var measured:=0
+    var modes:Array=["alternating","late_opponent","sole","dead","legacy_negative","negative_and_live"]
+    assert(Turns.winner([])==_winner_reference([]))
+    for count in [48,128,256]:
+        for mode in modes:
+            var base:Array=_bookkeeping_fixture(count,mode)
+            for variant in ["original","reverse","nondict","missing_faction","missing_hp","duplicate_id","legacy_id","empty"]:
+                var army:Array=base.duplicate(true)
+                match variant:
+                    "reverse": army.reverse()
+                    "nondict": army.append(null)
+                    "missing_faction": army[count-1].erase("faction")
+                    "missing_hp": army[0].erase("hp")
+                    "duplicate_id": army[count-1]["id"]="u0"
+                    "legacy_id": army[1]["id"]=123
+                    "empty": army.clear()
+                var before:Array=army.duplicate(true)
+                assert(Turns.winner(army)==_winner_reference(army))
+                assert(army==before)
+                winners+=1
+                for id in ["u0","u1","u%d"%(count-1),"123","missing",""]:
+                    for faction in [-2,-1,0,1,2]:
+                        var expected:Dictionary=_mark_acted_reference(army,id,faction)
+                        var actual:Dictionary=Turns.mark_acted(army,id,faction)
+                        assert(actual==expected and actual.keys()==expected.keys() and army==before)
+                        var frozen_expected:Dictionary=expected.duplicate(true)
+                        if not actual["units"].is_empty():
+                            actual["units"][0]["extension"]["array"][0]["value"]="mutated"
+                        assert(army==before and expected==frozen_expected)
+                        actions+=1
+        for mode in ["alternating","late_opponent","sole","dead","invalid_action"]:
+            var army:Array=_bookkeeping_fixture(count,"alternating" if mode=="invalid_action" else mode)
+            var before:Array=army.duplicate(true)
+            var expected:Variant=_mark_acted_reference(army,"missing",0) if mode=="invalid_action" else _winner_reference(army)
+            var reference:Array[float]=[]
+            var optimized:Array[float]=[]
+            var repeats:int=4 if mode=="invalid_action" else 32
+            for sample in range(12):
+                var ticks:=[0,0]
+                for arm in ([0,1,1,0] if sample%2==0 else [1,0,0,1]):
+                    var began:int=Time.get_ticks_usec()
+                    for iteration in range(repeats):
+                        var actual:Variant
+                        if mode=="invalid_action":
+                            actual=Turns.mark_acted(army,"missing",0) if arm==1 else _mark_acted_reference(army,"missing",0)
+                        else:
+                            actual=Turns.winner(army) if arm==1 else _winner_reference(army)
+                        assert(actual==expected)
+                    ticks[arm]+=Time.get_ticks_usec()-began
+                reference.append(float(ticks[0])/(2.0*repeats))
+                optimized.append(float(ticks[1])/(2.0*repeats))
+                measured+=1
+            reference.sort()
+            optimized.sort()
+            assert(army==before)
+            print("TURN_BOOKKEEPING_AB "+JSON.stringify({"units":count,"mode":mode,"samples":12,"repeats":repeats,"order":"ABBA/BAAB",
+                "reference_median_us":(reference[5]+reference[6])/2.0,"optimized_median_us":(optimized[5]+optimized[6])/2.0,
+                "reference_p95_us":reference[11],"optimized_p95_us":optimized[11]}))
+    assert(winners==144 and actions==4320 and measured==180)
+    print("PASS turn bookkeeping optimized: 144 winner rosters, 4320 exact action decisions, deep isolation and 180 paired samples")
