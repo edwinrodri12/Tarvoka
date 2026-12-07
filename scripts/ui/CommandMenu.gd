@@ -43,6 +43,8 @@ var settings_body: VBoxContainer
 var _cached_signature := -1
 var _cached_state:Dictionary={}
 var _last_main_summary_key:Variant=null
+var _catalog_revision:int=0
+var _pending_scroll_restore:Dictionary={}
 var selected_catalog_role := ""
 var comparison_catalog_role := ""
 var production_site_key := ""
@@ -95,6 +97,7 @@ var command_commander_strip: Control
 var command_detail_label: Label
 var command_overview_title: Label
 var command_confirm_exit: ConfirmationDialog
+var _exit_quote:Dictionary={}
 var command_compact := false
 var _show_extra_commands := false
 var _command_header_title: Label
@@ -163,7 +166,10 @@ func _ready() -> void:
         + "La partida únicamente se conservará si ya fue guardada.")
     command_confirm_exit.ok_button_text = "SALIR AL MENÚ"
     command_confirm_exit.cancel_button_text = "CANCELAR"
-    command_confirm_exit.confirmed.connect(func(): home_requested.emit())
+    command_confirm_exit.dialog_hide_on_ok=false
+    command_confirm_exit.confirmed.connect(_confirm_exit)
+    command_confirm_exit.canceled.connect(_discard_exit_quote)
+    command_confirm_exit.visibility_changed.connect(_on_exit_visibility_changed)
     add_child(command_confirm_exit)
     production_confirm_dialog = ConfirmationDialog.new()
     production_confirm_dialog.title = "Confirmar producción"
@@ -185,6 +191,11 @@ func _ready() -> void:
 func _on_tab_changed(_index: int) -> void:
     if tabs == null or not is_visible_in_tree():
         return
+    _pending_scroll_restore={}
+    if _index!=0:
+        _discard_exit_quote()
+    if _index!=2:
+        _discard_production_quote()
     if _tab_transition != null and _tab_transition.is_running():
         _tab_transition.kill()
     for page in tabs.get_children():
@@ -404,9 +415,9 @@ func _army_row(unit: Dictionary, viewer: int) -> void:
     var actions := VBoxContainer.new()
     actions.add_theme_constant_override("separation",4)
     body.add_child(actions)
-    var dossier := _action(actions,"Ficha",func(): _select_army_unit(uid))
+    var dossier := _action(actions,"Ficha",_catalog_callback(func(): _select_army_unit(uid),1,card))
     dossier.custom_minimum_size = Vector2(78,44)
-    var locate := _action(actions,"Mapa",func(): inspect_unit_requested.emit(uid),_may_locate_unit())
+    var locate := _action(actions,"Mapa",_catalog_callback(func(): inspect_unit_requested.emit(uid),1,card),_may_locate_unit())
     locate.custom_minimum_size = Vector2(78,44)
 
 func _select_army_unit(uid: String) -> void:
@@ -492,8 +503,9 @@ func _select_army_unit(uid: String) -> void:
         "usado" if bool(selected.get("moved",false)) else "sin usar",
         "usado" if bool(selected.get("acted",true)) else "sin usar"
     ])
-    _action(army_details_body,"LOCALIZAR EN EL MAPA",
-        func(): inspect_unit_requested.emit(uid),_may_locate_unit())
+    var locate:Button=_action(army_details_body,"LOCALIZAR EN EL MAPA",Callable(),_may_locate_unit())
+    if not locate.disabled:
+        locate.pressed.connect(_catalog_callback(func(): inspect_unit_requested.emit(uid),1,locate))
 
 func _unit_action(body: VBoxContainer, role: String, label_text: String, action: Callable, enabled: bool = true, faction: int = 0) -> void:
     var row := HBoxContainer.new()
@@ -505,6 +517,17 @@ func _unit_action(body: VBoxContainer, role: String, label_text: String, action:
     row.add_child(portrait)
     portrait.configure(role,Identity.color_for(board.state,clampi(faction,0,1)))
     _action(row,label_text,action,enabled)
+
+# A row detached during refresh remains alive until queue_free is
+# processed. Never interpret its callback against a new site or roster.
+func _catalog_action_current(revision:int,tab:int,source:Control)->bool:
+    return revision==_catalog_revision and is_instance_valid(source) and source.is_visible_in_tree() and is_visible_in_tree() and tabs.current_tab==tab and is_instance_valid(board) and is_same(board.state,_cached_state) and _live_signature()==_cached_signature
+
+func _catalog_callback(action:Callable,tab:int,source:Control)->Callable:
+    var revision:int=_catalog_revision
+    return func():
+        if _catalog_action_current(revision,tab,source):
+            action.call()
 
 func _production_unit_row(role: String, viewer: int) -> void:
     var record: Dictionary = _production_candidate(role,viewer)
@@ -562,11 +585,11 @@ func _production_unit_row(role: String, viewer: int) -> void:
     var commands := HBoxContainer.new()
     commands.add_theme_constant_override("separation",6)
     stack.add_child(commands)
-    var sheet := _action(commands,"FICHA A",func(): _select_production_role(role))
+    var sheet := _action(commands,"FICHA A",_catalog_callback(func(): _select_production_role(role),2,card))
     sheet.tooltip_text = "Mostrar estadísticas y disponibilidad de esta unidad"
-    var compare := _action(commands,"COMPARAR B",func(): _compare_production_role(role))
+    var compare := _action(commands,"COMPARAR B",_catalog_callback(func(): _compare_production_role(role),2,card))
     compare.tooltip_text = "Comparar este modelo con la selección A"
-    var buy: Button = _action(commands,"PRODUCIR",func(): _request_production(role),available)
+    var buy: Button = _action(commands,"PRODUCIR",_catalog_callback(func(): _request_production(role),2,card),available)
     buy.tooltip_text = str(record.get("reason",""))
     production_purchase_buttons[role] = buy
 
@@ -602,6 +625,7 @@ func _update_comparison_preview() -> void:
         production_selection_label.text = "A · %s    |    B · %s" % [a_name,b_name]
 
 func open_for(source: Control, section: String = "") -> void:
+    _discard_exit_quote()
     _discard_production_quote()
     board = source
     refresh()
@@ -634,10 +658,12 @@ func sync_live(main_summary_key:int)->void:
     var signature:int=_live_signature()
     if signature==_cached_signature and is_same(board.state,_cached_state):
         return
+    _discard_exit_quote()
     _discard_production_quote()
     var army_filter:int=army_filter_index
     var production_filter:int=production_filter_index
     var more_open:bool=_show_extra_commands
+    var scrolls:Dictionary=_capture_live_scroll()
     # A passive refresh must not select a new factory behind the player.
     refresh(false)
     _last_main_summary_key=main_summary_key
@@ -645,10 +671,60 @@ func sync_live(main_summary_key:int)->void:
     _filter_production(production_filter)
     if more_open and not _show_extra_commands:
         _toggle_more_commands()
+    if not scrolls.is_empty():
+        _pending_scroll_restore=scrolls
+        _restore_live_scroll(_catalog_revision,scrolls)
+
+# Preserve the active page and nested catalog reading position. A new
+# revision can arrive before the previous layout settles; carry its intent
+# forward, never write to a detached scroller or a different tab.
+func _live_scroll_targets()->Dictionary:
+    var targets:Dictionary={}
+    var page:Control=tabs.get_current_tab_control()
+    if page is ScrollContainer:
+        targets["page"]=page
+    if tabs.current_tab==1 and is_instance_valid(army_list_scroll):
+        targets["list"]=army_list_scroll
+    elif tabs.current_tab==2:
+        if is_instance_valid(production_list_scroll):
+            targets["list"]=production_list_scroll
+        if is_instance_valid(production_compare_scroll):
+            targets["comparison"]=production_compare_scroll
+    return targets
+
+func _capture_live_scroll()->Dictionary:
+    if not _pending_scroll_restore.is_empty() and _pending_scroll_restore.get("tab",-1)==tabs.current_tab:
+        return _pending_scroll_restore.duplicate(true)
+    var offsets:Dictionary={}
+    var targets:Dictionary=_live_scroll_targets()
+    for key in targets:
+        var scroll:ScrollContainer=targets[key]
+        if scroll.is_inside_tree() and scroll.scroll_vertical>0:
+            offsets[key]=scroll.scroll_vertical
+    return {"tab":tabs.current_tab,"offsets":offsets} if not offsets.is_empty() else {}
+
+func _restore_live_scroll(revision:int,request:Dictionary)->void:
+    # Container minimum sizes and scroll limits settle after the rebuild.
+    await get_tree().process_frame
+    await get_tree().process_frame
+    if revision!=_catalog_revision or not is_visible_in_tree() or not is_same(_pending_scroll_restore,request) or tabs.current_tab!=request["tab"]:
+        return
+    var targets:Dictionary=_live_scroll_targets()
+    for key in request["offsets"]:
+        if targets.has(key):
+            var scroll:ScrollContainer=targets[key]
+            if is_instance_valid(scroll) and scroll.is_visible_in_tree() and scroll.scroll_vertical==0:
+                var bar:VScrollBar=scroll.get_v_scroll_bar()
+                scroll.scroll_vertical=clampi(int(request["offsets"][key]),0,maxi(0,int(bar.max_value-bar.page)))
+    _pending_scroll_restore={}
 
 func refresh(allow_auto_select:bool=true) -> void:
     if not is_instance_valid(board) or not board.state is Dictionary or board.state.is_empty():
         return
+    _pending_scroll_restore={}
+    _discard_exit_quote()
+    _discard_production_quote()
+    _catalog_revision+=1
     var state: Dictionary = board.state
     var faction: int = int(state.get("faction",0))
     var viewer: int = 0 if bool(board.ai_enabled) else faction
@@ -694,7 +770,7 @@ func refresh(allow_auto_select:bool=true) -> void:
     command_buttons["surrender"].tooltip_text = (
         "La rendición aún no está implementada; este botón no modifica el combate.")
     command_buttons["exit"] = _action(command_grid,"⇥  SALIR AL MENÚ",
-        func(): command_confirm_exit.popup_centered())
+        _catalog_callback(_request_exit,0,command_grid))
     command_buttons["exit"].tooltip_text = (
         "Solicita confirmación antes de abandonar la batalla.")
     command_more_button = _action(commands,"MÁS OPERACIONES ▾",_toggle_more_commands)
@@ -809,7 +885,11 @@ func refresh(allow_auto_select:bool=true) -> void:
     army_filter_picker.add_item("TODAS · %d" % owned_units.size())
     army_filter_picker.add_item("SIN ACTUAR · %d" % pending_count)
     army_filter_picker.add_item("ATENCIÓN · %d" % attention_count)
-    army_filter_picker.item_selected.connect(_set_army_filter)
+    var army_picker:OptionButton=army_filter_picker
+    var army_revision:int=_catalog_revision
+    army_picker.item_selected.connect(func(index:int):
+        if _catalog_action_current(army_revision,1,army_picker) and not army_picker.disabled:
+            _set_army_filter(index))
     roster.add_child(army_filter_picker)
     _description(roster,"Ficha consulta los datos; Mapa solo localiza.")
     army_list_body = _catalog_scroll(roster,"UNIDADES EN SERVICIO")
@@ -902,7 +982,11 @@ func refresh(allow_auto_select:bool=true) -> void:
             board.selected_factory_pos = production_site_positions[0]
         production_site_picker.select(site_selection)
         production_site_picker.disabled = not board.pending_order.is_empty()
-        production_site_picker.item_selected.connect(_change_production_site)
+        var picker:OptionButton=production_site_picker
+        var revision:int=_catalog_revision
+        picker.item_selected.connect(func(index:int):
+            if _catalog_action_current(revision,2,picker) and not picker.disabled:
+                _change_production_site(index))
 
     var shop_layout: Dictionary = _dashboard_columns(production_body,"InstalacionYCatalogo")
     production_columns = shop_layout["rail"]
@@ -1019,7 +1103,11 @@ func refresh(allow_auto_select:bool=true) -> void:
             production_filter_picker.add_item("DISPONIBLES · %d" % availability)
             production_filter_picker.add_item("BLOQUEADOS · %d" % (
                 filtered.size()-availability))
-            production_filter_picker.item_selected.connect(_filter_production)
+            var filter_picker:OptionButton=production_filter_picker
+            var filter_revision:int=_catalog_revision
+            filter_picker.item_selected.connect(func(index:int):
+                if _catalog_action_current(filter_revision,2,filter_picker) and not filter_picker.disabled:
+                    _filter_production(index))
             shop_catalog.add_child(production_filter_picker)
             production_list_body = _catalog_scroll(
                 shop_catalog,"CATÁLOGO · %d MODELOS" % filtered.size())
@@ -1115,10 +1203,44 @@ func _apply_production_gate(record:Dictionary,role:String)->void:
 
 func _on_command_visibility_changed()->void:
     if not is_visible_in_tree():
+        _discard_exit_quote()
         _discard_production_quote()
+        _pending_scroll_restore={}
+        _catalog_revision+=1
         _cached_state={}
         _cached_signature=-1
         _last_main_summary_key=null
+
+# Leaving a match is also a single-use, state-bound confirmation.
+# Reopen/hide/cancel must not transfer consent to a different battle.
+func _request_exit()->void:
+    _discard_exit_quote()
+    _discard_production_quote()
+    if not is_visible_in_tree() or not is_instance_valid(board) or tabs.current_tab!=0:
+        return
+    _exit_quote={"board":weakref(board),"state":board.state,
+        "snapshot":board.state.duplicate(true)}
+    command_confirm_exit.popup_centered()
+
+func _on_exit_visibility_changed()->void:
+    if not command_confirm_exit.visible:
+        _discard_exit_quote()
+
+func _discard_exit_quote()->void:
+    _exit_quote={}
+    if is_instance_valid(command_confirm_exit) and command_confirm_exit.visible:
+        command_confirm_exit.hide()
+
+func _confirm_exit()->void:
+    var quote:Dictionary=_exit_quote
+    var was_visible:bool=is_instance_valid(command_confirm_exit) and command_confirm_exit.visible
+    _discard_exit_quote()
+    if not was_visible or not is_visible_in_tree() or not is_instance_valid(board) or tabs.current_tab!=0 or quote.is_empty():
+        return
+    var source:WeakRef=quote["board"]
+    if source.get_ref()!=board or not is_same(board.state,quote["state"]) or board.state!=quote["snapshot"]:
+        return
+    home_requested.emit()
 
 func _on_production_dialog_visibility_changed()->void:
     if not production_confirm_dialog.visible:
@@ -1132,8 +1254,9 @@ func _discard_production_quote()->void:
         production_confirm_dialog.hide()
 
 func _request_production(role: String) -> void:
-    if not is_instance_valid(board) or not is_visible_in_tree():
+    if not is_instance_valid(board) or not is_visible_in_tree() or tabs.current_tab!=2:
         return
+    _discard_exit_quote()
     var viewer: int = 0 if bool(board.ai_enabled) else int(board.state.get("faction",-1))
     _discard_production_quote()
     var record: Dictionary = _production_candidate(role,viewer)
@@ -1158,7 +1281,7 @@ func _confirm_production() -> void:
     var was_visible:bool=is_instance_valid(production_confirm_dialog) and production_confirm_dialog.visible
     # Consume the confirmation before emitting the synchronous purchase.
     _discard_production_quote()
-    if not was_visible or not is_instance_valid(board) or not is_visible_in_tree() or role.is_empty() or quote.is_empty():
+    if not was_visible or not is_instance_valid(board) or not is_visible_in_tree() or tabs.current_tab!=2 or role.is_empty() or quote.is_empty():
         return
     var source:WeakRef=quote["board"]
     var viewer:int=0 if bool(board.ai_enabled) else int(board.state.get("faction",-1))

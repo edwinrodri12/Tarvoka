@@ -117,6 +117,8 @@ func _run() -> void:
     assert(board.state == state_before)
     menu.close_requested.emit()
     _check_production_confirmation(scene,menu)
+    _check_catalog_callback_identity(scene,menu)
+    _check_dossier_callback_identity(scene,menu)
     await _check_dialog_visibility(scene,menu)
     _check_command_navigation(scene,menu)
     # In Android's full-map HUD, a playable supply order is visible without
@@ -335,6 +337,17 @@ func _check_dialog_visibility(scene:Control,menu:Control)->void:
     assert(menu._production_quote.is_empty() and menu.pending_production_role.is_empty())
     menu.production_confirm_dialog.confirmed.emit()
     assert(signals.is_empty() and is_same(board.state,state_ref) and board.state==baseline)
+    for mode in ["tab_roundtrip","refresh"]:
+        menu._request_production("line")
+        assert(menu.production_confirm_dialog.visible)
+        if mode=="tab_roundtrip":
+            menu.tabs.current_tab=0
+            menu.tabs.current_tab=2
+        else:
+            menu.refresh()
+        assert(menu._production_quote.is_empty() and not menu.production_confirm_dialog.visible)
+        menu.production_confirm_dialog.confirmed.emit()
+        assert(signals.is_empty() and board.state==baseline and is_same(board.state,state_ref))
     menu._request_production("line")
     assert(menu.production_confirm_dialog.visible)
     menu.production_confirm_dialog.get_cancel_button().pressed.emit()
@@ -352,4 +365,115 @@ func _check_dialog_visibility(scene:Control,menu:Control)->void:
     board.state=original
     board.cancel_selection()
     board.selected_factory_pos=original_factory
-    print("PASS production dialog dismissals: hidden window and native Cancel retire the quote without mutation")
+    print("PASS production dialog dismissals: hidden window, tab roundtrip, refresh and native Cancel retire quote")
+
+# Use real buttons and the native picker signal while detached nodes are
+# still alive. Both factories are legally eligible for the same model.
+func _check_catalog_callback_identity(scene:Control,menu:Control)->void:
+    var board:Control=scene.board
+    var original:Dictionary=board.state
+    var original_site:Vector2i=board.selected_factory_pos
+    var fixture:Dictionary=original.duplicate(true)
+    var first:=Vector2i(0,3)
+    var second:=Vector2i(9,3)
+    for site in fixture["economy"]["sites"]:
+        if site.get("kind")=="factory":
+            site["owner"]=0
+    board.state=fixture
+    board.cancel_selection()
+    board.selected_factory_pos=first
+    scene._open_command_menu()
+    assert(menu.tabs.current_tab==2 and board.can_purchase_selected("line"))
+    assert(Economy.can_purchase(board.state,second,"line"))
+    var old_buy:Button=menu.production_purchase_buttons["line"]
+    var old_picker:OptionButton=menu.production_site_picker
+    var first_index:int=menu.production_site_positions.find(first)
+    var second_index:int=menu.production_site_positions.find(second)
+    assert(first_index>=0 and second_index>=0)
+    # A site changes before Main's next frame; the old row must not quote it.
+    board.selected_factory_pos=second
+    old_buy.pressed.emit()
+    old_picker.item_selected.emit(first_index)
+    assert(board.selected_factory_pos==second and menu._production_quote.is_empty())
+    scene._process(0.0)
+    assert(is_instance_valid(old_buy) and is_instance_valid(old_picker))
+    assert(not old_buy.is_inside_tree() and not old_picker.is_inside_tree())
+    assert(menu.production_purchase_buttons["line"]!=old_buy)
+    old_buy.pressed.emit()
+    old_picker.item_selected.emit(first_index)
+    assert(board.selected_factory_pos==second and menu._production_quote.is_empty())
+    var fresh:Button=menu.production_purchase_buttons["line"]
+    # Same content but another state identity, before synchronization.
+    var old_state:Dictionary=board.state
+    board.state=old_state.duplicate(true)
+    assert(board.state==old_state and not is_same(board.state,old_state))
+    fresh.pressed.emit()
+    assert(menu._production_quote.is_empty())
+    scene._process(0.0)
+    fresh=menu.production_purchase_buttons["line"]
+    menu._filter_production(2)
+    assert(not menu.production_list_rows["line"].visible and not fresh.disabled)
+    fresh.pressed.emit()
+    assert(menu._production_quote.is_empty())
+    menu._filter_production(0)
+    menu.tabs.current_tab=0
+    fresh.pressed.emit()
+    assert(menu._production_quote.is_empty())
+    menu.tabs.current_tab=2
+    fresh.pressed.emit()
+    assert(menu.production_confirm_dialog.visible and menu._production_quote["site"]==second)
+    menu.production_confirm_dialog.get_cancel_button().pressed.emit()
+    assert(menu._production_quote.is_empty())
+    # The current picker still works and rebuilds only the current catalog.
+    menu.production_site_picker.item_selected.emit(menu.production_site_positions.find(first))
+    assert(board.selected_factory_pos==first and board.can_purchase_selected("line"))
+    assert(board.state==fixture)
+    menu.hide()
+    board.state=original
+    board.cancel_selection()
+    board.selected_factory_pos=original_site
+    print("PASS command catalog callbacks: seven stale or hidden dispatches denied, current purchase and picker recover")
+
+func _check_dossier_callback_identity(scene:Control,menu:Control)->void:
+    var board:Control=scene.board
+    var original:Dictionary=board.state
+    var site:Vector2i=board.selected_factory_pos
+    board.cancel_selection()
+    board.selected_id="A"
+    scene._open_command_menu()
+    assert(menu.tabs.current_tab==1 and menu.army_row_nodes.has("A") and menu.army_row_nodes.has("B"))
+    menu._select_army_unit("A")
+    var old_locate:Button=null
+    for node in menu.army_details_body.find_children("*","Button",true,false):
+        if node.text=="LOCALIZAR EN EL MAPA":
+            old_locate=node
+    assert(old_locate!=null and not old_locate.disabled)
+    menu._select_army_unit("B")
+    assert(is_instance_valid(old_locate) and not old_locate.is_inside_tree())
+    var snapshot:Dictionary=board.state.duplicate(true)
+    old_locate.pressed.emit()
+    assert(menu.visible and board.selected_id=="A" and menu.army_selected_id=="B" and board.state==snapshot)
+    var old_picker:OptionButton=menu.army_filter_picker
+    menu.refresh()
+    assert(is_instance_valid(old_picker) and not old_picker.is_inside_tree())
+    old_picker.item_selected.emit(2)
+    assert(menu.army_filter_index==0)
+    menu.army_filter_picker.item_selected.emit(1)
+    assert(menu.army_filter_index==1)
+    menu.army_filter_picker.item_selected.emit(0)
+    menu._select_army_unit("B")
+    var fresh:Button=null
+    for node in menu.army_details_body.find_children("*","Button",true,false):
+        if node.text=="LOCALIZAR EN EL MAPA":
+            fresh=node
+    assert(fresh!=null and not fresh.disabled)
+    menu.tabs.current_tab=0
+    fresh.pressed.emit()
+    assert(menu.visible and board.selected_id=="A" and board.state==snapshot)
+    menu.tabs.current_tab=1
+    fresh.pressed.emit()
+    assert(not menu.visible and board.selected_id=="B" and board.state==snapshot)
+    board.state=original
+    board.cancel_selection()
+    board.selected_factory_pos=site
+    print("PASS command dossier callbacks: retired detail and filter, hidden tab denial and current map recovery")
