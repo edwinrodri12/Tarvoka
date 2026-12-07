@@ -145,6 +145,43 @@ static func _annular(outer:Vector2,inner:Vector2,height:float,sides:int)->ArrayM
     _geometry[key]=mesh
     return mesh
 
+# Closed octagonal cup. 48 wall/rim triangles and six triangles on
+# each cap (60 total); no added node and no redundant cap centres.
+static func _recessed_muzzle()->ArrayMesh:
+    const KEY: String="m03_recessed_muzzle_v133"
+    if _geometry.has(KEY):
+        return _geometry[KEY] as ArrayMesh
+    var front:=PackedVector3Array()
+    var back:=PackedVector3Array()
+    var rim:=PackedVector3Array()
+    var floor:=PackedVector3Array()
+    for i in range(8):
+        var angle:float=TAU*float(i)/8.0
+        var direction:=Vector3(cos(angle),0.0,sin(angle))
+        front.append(direction*0.026+Vector3.DOWN*0.006)
+        back.append(direction*0.026+Vector3.UP*0.006)
+        rim.append(direction*0.016+Vector3.DOWN*0.006)
+        floor.append(direction*0.016+Vector3.UP*0.004)
+    var t:=SurfaceTool.new()
+    t.begin(Mesh.PRIMITIVE_TRIANGLES)
+    t.set_smooth_group(-1)
+    for i in range(8):
+        var j:int=(i+1)%8
+        var radial:=Vector3(front[i].x+front[j].x,0,front[i].z+front[j].z)
+        _face(t,front[i],front[j],back[j],radial,false)
+        _face(t,front[i],back[j],back[i],radial,false)
+        _face(t,front[i],front[j],rim[j],Vector3.DOWN,false)
+        _face(t,front[i],rim[j],rim[i],Vector3.DOWN,false)
+        _face(t,rim[i],rim[j],floor[j],-radial,false)
+        _face(t,rim[i],floor[j],floor[i],-radial,false)
+    for i in range(1,7):
+        _face(t,back[0],back[i],back[i+1],Vector3.UP,false)
+        _face(t,floor[0],floor[i],floor[i+1],Vector3.DOWN,false)
+    t.generate_normals()
+    var mesh:ArrayMesh=t.commit()
+    _geometry[KEY]=mesh
+    return mesh
+
 static func _ring(z:float,w:float,low:float,high:float)->PackedVector3Array:
     var span:float=high-low
     return PackedVector3Array([
@@ -1662,10 +1699,9 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
         var turret_finish:=_node(turret,"AcabadoTorreV16")
         _round(turret_finish,"Collar",Vector3(0,0.15,-0.301),0.045,0.048,8,edge_metal).rotation.x=PI*0.5
         # Actual closed annular rim, with the old front envelope preserved.
-        # A separate opaque dark floor is recessed inside the rim. This is
-        # cosmetic geometry only; the existing turret and FX pivots are unchanged.
-        _put(turret_finish,"Boca",_annular(Vector2(0.026,0.026),Vector2(0.016,0.016),0.012,8),edge_metal,Vector3(0,0.15,-0.330)).rotation.x=PI*0.5
-        _round(turret_finish,"FondoBoca",Vector3(0,0.15,-0.3245),0.017,0.003,8,rubber).rotation.x=PI*0.5
+        # Integrated opaque dark floor, without an extra mesh or draw call.
+        # Cosmetic geometry only; the existing turret and FX pivots are unchanged.
+        _put(turret_finish,"Boca",_recessed_muzzle(),rubber,Vector3(0,0.15,-0.330)).rotation.x=PI*0.5
         _block(turret_finish,"Escotilla",Vector3(0,0.249,0.025),Vector3(0.13,0.025,0.13),panel)
         _box(turret_finish,"Visor",Vector3(0.094,0.221,-0.12),Vector3(0.074,0.032,0.036),glass)
         # Coaxial shoulder collar fits the existing barrel and stays on
