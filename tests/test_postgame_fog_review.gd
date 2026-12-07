@@ -4,6 +4,7 @@ const Session = preload("res://scripts/core/BattleSession.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const Review = preload("res://scripts/ui/BattleReviewVisibility.gd")
 const Mini = preload("res://scripts/ui/BattleMinimap.gd")
+const Radar = preload("res://scripts/ui/ObjectivesRadarData.gd")
 const Sites = preload("res://scripts/ui/SiteOverlayData.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
 const AI = preload("res://scripts/core/BasicAI.gd")
@@ -91,6 +92,7 @@ func _initialize() -> void:
     assert(Mini.safe_snapshot(active,0,true) == mini)
     assert(not Review.finished({"winner":2}))
     _check_shared_sight()
+    _check_objectives_review()
     print("PASS postgame fog review: elimination, both relay winners, active privacy, immutable saves and no postgame orders")
     quit(0)
 
@@ -291,3 +293,85 @@ func _check_shared_sight()->void:
             print("UI_SIGHT_AB "+JSON.stringify({"map":str(dims),"units":count,"pairs":before_samples.size(),"reference_median_us":_percentile(before_samples,0.5),"shared_median_us":_percentile(after_samples,0.5),"reference_p95_us":_percentile(before_samples,0.95),"shared_p95_us":_percentile(after_samples,0.95)}))
     assert(projections==72 and pairs==48)
     print("PASS UI shared sight: 72 exact minimap projections, 36 site projections, 48 paired samples, active and terminal privacy")
+
+# Public relay coordinates do not imply current owner visibility. Terminal
+# review may reveal owners, but malformed winners and active save restore
+# must never unlock that presentation boundary.
+func _check_objectives_review()->void:
+    var checks:int=0
+    var restores:int=0
+    var hidden_checks:int=0
+    for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
+        var terrain:Array=[]
+        for y in range(dims.y):
+            var row:Array=[]
+            for x in range(dims.x):
+                row.append("plain")
+            terrain.append(row)
+        var army:Array=[Roles.make_unit("A",0,Vector2i(0,0),"line"),
+            Roles.make_unit("X",1,dims-Vector2i.ONE,"line")]
+        for unit in army:
+            unit["vision"]=1
+        for side in [0,1]:
+            var active:Dictionary=Session.start(army,terrain,side,true,true,true)
+            assert(active.has("control") and active.has("economy"))
+            active["control"]["scores"][side]=active["control"]["target"]-1
+            active["control"]["nodes"][0]["owner"]=side
+            var snapshot:Dictionary=active.duplicate(true)
+            var encoded:String=Codec.encode(active)
+            assert(not encoded.is_empty())
+            var result:Dictionary=Session.end_turn(active)
+            assert(result["valid"] and result["state"]["winner"]==side)
+            var terminal:Dictionary=result["state"]
+            var terminal_snapshot:Dictionary=terminal.duplicate(true)
+            var terminal_encoded:String=Codec.encode(terminal)
+            assert(not terminal_encoded.is_empty())
+            for viewer in [0,1]:
+                var baseline:Dictionary=Radar.build(active,viewer)
+                var visible:Dictionary=Visibility.visible_cells(active,viewer)
+                assert(baseline["valid"] and baseline["relays"].size()==active["control"]["nodes"].size())
+                var hidden:int=0
+                for i in range(baseline["relays"].size()):
+                    var node:Dictionary=active["control"]["nodes"][i]
+                    var relay:Dictionary=baseline["relays"][i]
+                    assert(relay["pos"]==node["pos"])
+                    assert(relay["owner"]==(node["owner"] if visible.has(node["pos"]) else -2))
+                    if not visible.has(node["pos"]):
+                        assert(relay["status"]=="Control sin confirmar")
+                        hidden+=1
+                assert(hidden>0)
+                checks+=1
+                var altered:Dictionary=active.duplicate(true)
+                for node in altered["control"]["nodes"]:
+                    if not visible.has(node["pos"]):
+                        node["owner"]=(int(node["owner"])+2)%3-1
+                assert(Radar.build(altered,viewer)["relays"]==baseline["relays"])
+                hidden_checks+=1
+                for invalid in [2,"1"]:
+                    var malformed:Dictionary=active.duplicate(true)
+                    malformed["winner"]=invalid
+                    var malformed_snapshot:Dictionary=malformed.duplicate(true)
+                    var masked:Dictionary=Radar.build(malformed,viewer)
+                    assert(masked["relays"]==baseline["relays"])
+                    assert(masked["details"]==baseline["details"])
+                    assert(malformed==malformed_snapshot)
+                    checks+=1
+                var review:Dictionary=Radar.build(terminal,viewer)
+                var mini:Dictionary=Mini.safe_snapshot(terminal,viewer)
+                assert(review["relays"].size()==terminal["control"]["nodes"].size())
+                assert(review["relays"].size()==mini["nodes"].size())
+                assert(review["details"].begins_with("Victoria conseguida." if viewer==side else "Batalla terminada."))
+                for i in range(review["relays"].size()):
+                    var node:Dictionary=terminal["control"]["nodes"][i]
+                    var relay:Dictionary=review["relays"][i]
+                    assert(relay["pos"]==node["pos"] and relay["owner"]==node["owner"])
+                    assert(relay["pos"]==mini["nodes"][i]["pos"] and relay["owner"]==mini["nodes"][i]["owner"])
+                    assert(relay["status"]!="Control sin confirmar")
+                checks+=1
+                assert(Radar.build(Codec.decode(encoded),viewer)==baseline)
+                assert(Radar.build(Codec.decode(terminal_encoded),viewer)==review)
+                restores+=2
+            assert(active==snapshot and terminal==terminal_snapshot)
+            assert(Codec.encode(active)==encoded and Codec.encode(terminal)==terminal_encoded)
+    assert(checks==48 and restores==24 and hidden_checks==12)
+    print("PASS objectives terminal review: 48 views, 24 restored snapshots, 12 hidden ownership adversaries")
