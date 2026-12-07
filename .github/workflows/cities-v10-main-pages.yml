@@ -1146,21 +1146,47 @@ jobs:
             const save=(name,bytes)=>{
               if(!fixture)fs.writeFileSync('build/city-browser-qa/'+mode+'-camera-'+name+'.png',bytes);
             };
-            async function nextFrame(){
+            // Do not accept a stable pre-input frame. Wait for the expected
+            // transition first, then require a continuous stable eligible interval.
+            const budget=fixture?4000:20000;
+            const stableMs=fixture?650:1000;
+            async function nextFrame(deadline){
+              const remaining=()=>Math.max(1,deadline-Date.now());
               const before=await page.evaluate(()=>window.__cityBrowserAudit.draws);
-              await page.waitForFunction(n=>window.__cityBrowserAudit.draws>=n+16,before,{timeout:30000});
-              await page.waitForTimeout(250);
-              return await canvas.screenshot({timeout:30000});
+              await page.waitForFunction(n=>window.__cityBrowserAudit.draws>=n+16,before,{timeout:Math.min(remaining(),30000)});
+              await page.waitForTimeout(Math.min(150,remaining()));
+              return await canvas.screenshot({timeout:Math.min(remaining(),30000)});
             }
-            async function stableFrame(){
-              let previous=await nextFrame();
-              for(let attempt=0;attempt<5;attempt++){
-                const current=await nextFrame();
-                const noise=sceneDifference(previous,current,rect);
-                if(noise.fraction<=.002)return {frame:current,noise,content:sceneContent(current,rect)};
+            async function stableFrame(accept=()=>true,failure='city camera frame did not stabilize'){
+              const deadline=Date.now()+budget;
+              let previous=null,anchor=null,stableSince=0,comparisons=0;
+              while(deadline-Date.now()>300){
+                let current;
+                try{current=await nextFrame(deadline);}
+                catch(error){
+                  if(error.name==='TimeoutError'&&deadline-Date.now()<=300)break;
+                  throw error;
+                }
+                if(!accept(current)){
+                  previous=null;anchor=null;stableSince=0;comparisons=0;
+                  continue;
+                }
+                if(previous){
+                  const noise=sceneDifference(previous,current,rect);
+                  const drift=sceneDifference(anchor,current,rect);
+                  if(noise.fraction<=.002&&drift.fraction<=.002){
+                    comparisons++;
+                    if(comparisons>=2&&Date.now()-stableSince>=stableMs)
+                      return {frame:current,noise,content:sceneContent(current,rect),settledMs:Date.now()-stableSince,comparisons};
+                  }else{
+                    anchor=current;stableSince=Date.now();comparisons=0;
+                  }
+                }else{
+                  anchor=current;stableSince=Date.now();comparisons=0;
+                }
                 previous=current;
               }
-              throw Error(mode+' city camera frame did not stabilize');
+              throw Error(mode+' '+failure);
             }
             async function click(name){
               const bounds=await canvas.boundingBox();
@@ -1174,18 +1200,18 @@ jobs:
             const initial=await stableFrame();
             save('initial',initial.frame);
             await click('left');
-            const rotated=await stableFrame();
+            const rotated=await stableFrame(frame=>sceneDifference(initial.frame,frame,rect).fraction>=Math.max(.01,initial.noise.fraction*5),'orbit left did not change model raster or settle');
             save('rotated',rotated.frame);
             const delta=sceneDifference(initial.frame,rotated.frame,rect);
             assert(delta.fraction>=Math.max(.01,initial.noise.fraction*5,rotated.noise.fraction*5),mode+' orbit left did not change model raster');
             await click('right');
-            const restored=await stableFrame();
+            const restored=await stableFrame(frame=>sceneDifference(initial.frame,frame,rect).fraction<=Math.max(.005,initial.noise.fraction*3)&&sceneDifference(rotated.frame,frame,rect).fraction>=.01,'inverse camera did not restore raster or settle');
             save('restored',restored.frame);
             const recovery=sceneDifference(initial.frame,restored.frame,rect);
             const reverse=sceneDifference(rotated.frame,restored.frame,rect);
             assert(recovery.fraction<=Math.max(.005,initial.noise.fraction*3,restored.noise.fraction*3),mode+' inverse camera did not restore raster');
             assert(reverse.fraction>=.01,mode+' inverse camera did not move model');
-            const receipt={layout,delta,recovery,reverse,noise:[initial.noise,rotated.noise,restored.noise],modelContent:[initial.content,rotated.content,restored.content],input:mobile?'touch':'mouse'};
+            const receipt={layout,delta,recovery,reverse,noise:[initial.noise,rotated.noise,restored.noise],modelContent:[initial.content,rotated.content,restored.content],settling:[initial,rotated,restored].map(x=>({ms:x.settledMs,comparisons:x.comparisons})),input:mobile?'touch':'mouse'};
             if(!fixture)console.log('CITY CAMERA QA '+JSON.stringify({mode,...receipt}));
             return receipt;
           }
@@ -1197,7 +1223,10 @@ jobs:
               ['fixture-mouse',1280,720,false,'valid'],
               ['fixture-touch',760,390,true,'valid'],
               ['fixture-left-noop',760,390,true,'left-noop'],
-              ['fixture-right-noop',1280,720,false,'right-noop']
+              ['fixture-right-noop',1280,720,false,'right-noop'],
+              ['fixture-delayed-mouse',1280,720,false,'delayed'],
+              ['fixture-delayed-touch',760,390,true,'delayed'],
+              ['fixture-transient',760,390,true,'transient']
             ];
             for(const [mode,width,height,mobile,behavior] of fixtures){
               const layout={mode,source,native_orbit:true,width,height,logical:[width,height],left:[.1,.85,.2,.1],right:[.4,.85,.2,.1],scene:[0,.15,1,.6],faction:[.4,.02,.2,.08]};
@@ -1217,8 +1246,16 @@ jobs:
                   c.addEventListener('pointerup',event=>{
                     const r=c.getBoundingClientRect(),x=(event.clientX-r.x)/r.width,y=(event.clientY-r.y)/r.height;
                     let action='other';
-                    if(contains(layout.left,x,y)){action='left';if(behavior!=='left-noop')state=1;}
-                    else if(contains(layout.right,x,y)){action='right';if(behavior!=='right-noop')state=0;}
+                    if(contains(layout.left,x,y)){
+                      action='left';
+                      if(behavior==='delayed')setTimeout(()=>{state=1;},1200);
+                      else if(behavior==='transient'){state=1;setTimeout(()=>{state=0;},250);}
+                      else if(behavior!=='left-noop')state=1;
+                    }else if(contains(layout.right,x,y)){
+                      action='right';
+                      if(behavior==='delayed')setTimeout(()=>{state=0;},1200);
+                      else if(behavior!=='right-noop')state=0;
+                    }
                     window.fixtureInputs.push({action,pointer:event.pointerType});
                   });
                   function render(){
@@ -1243,20 +1280,20 @@ jobs:
                 },{layout,behavior});
                 const run=()=>auditCamera(page,page.locator('#canvas'),mode,width,height,mobile,{layout,source});
                 let result=null;
-                if(behavior==='valid'){
+                if(behavior==='valid'||behavior==='delayed'){
                   result=await run();
                   assert.equal(result.recovery.fraction,0);
                 }else{
-                  await assert.rejects(run,behavior==='left-noop'?/orbit left did not change model raster/:/inverse camera did not restore raster/);
+                  await assert.rejects(run,['left-noop','transient'].includes(behavior)?/orbit left did not change model raster/:/inverse camera did not restore raster/);
                 }
                 const inputs=await page.evaluate(()=>window.fixtureInputs);
-                assert.deepEqual(inputs.map(i=>i.action),behavior==='left-noop'?['left']:['left','right']);
+                assert.deepEqual(inputs.map(i=>i.action),['left-noop','transient'].includes(behavior)?['left']:['left','right']);
                 assert(inputs.every(i=>i.pointer===(mobile?'touch':'mouse')));
                 assert.equal(errors.length,0,errors.join('\n'));
-                console.log('CITY SYNTHETIC CAMERA '+JSON.stringify({mode,behavior,inputs,delta:result?.delta??null,recovery:result?.recovery??null}));
+                console.log('CITY SYNTHETIC CAMERA '+JSON.stringify({mode,behavior,inputs,delta:result?.delta??null,recovery:result?.recovery??null,settling:result?.settling??null}));
               }finally{await context.close();}
             }
-            console.log('PASS CITY SYNTHETIC CAMERA INPUT: 2 reversible controls, 2 inert controls rejected');
+            console.log('PASS CITY SYNTHETIC CAMERA INPUT: 4 reversible controls (2 delayed), 2 inert and 1 transient control rejected');
           }
           async function audit(browser,mode,width,height,mobile){
             const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,isMobile:mobile,hasTouch:mobile});
@@ -1340,7 +1377,7 @@ jobs:
           grep -Fxq 'PASS CITY DOWNLOAD STREAM OBSERVER: 4 valid transfer pairs, 16 invalid protocol cases rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY SYNTHETIC GPU: 3 actual WebGL fixtures, draw pause and context loss verified' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY CAMERA RASTER FILTER: 3 crop controls, 7 invalid layouts rejected, 1 visible model region, 4 invalid regions rejected' /tmp/city-browser-qa.log
-          grep -Fxq 'PASS CITY SYNTHETIC CAMERA INPUT: 2 reversible controls, 2 inert controls rejected' /tmp/city-browser-qa.log
+          grep -Fxq 'PASS CITY SYNTHETIC CAMERA INPUT: 4 reversible controls (2 delayed), 2 inert and 1 transient control rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY CAMERA INPUT: 2 real reversible orbits via mouse and touch' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY WEBGL PACKAGE: 2 exact PCK/WASM downloads, 2 real WebGL contexts and nonuniform canvas captures' /tmp/city-browser-qa.log
       - name: Archive city browser evidence
