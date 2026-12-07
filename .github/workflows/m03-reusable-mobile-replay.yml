@@ -1,0 +1,63 @@
+name: TARVOKA M03 reusable mobile replay compatibility
+on:
+  push:
+    branches: [qa/m03-reusable-mobile-replay-20261207]
+    paths:
+      - 'tools/check_m03_mobile_touch.cjs'
+      - '.github/workflows/m03-reusable-mobile-replay.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  touch:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact archived V1.29 package and exercise genuine mobile touches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          M03_ARCHIVE_ROOT: /tmp/m03-mobile-root
+          M03_EXPECTED_SOURCE: df104571fec2b84c85806037befa580444414e77
+          M03_EXPECTED_BUNDLE: 7ed77f28246883e14455805272bd77e38de1902fcf7106e49b767b0592a4e75c
+        run: |
+          set -euo pipefail
+          mkdir -p "$M03_ARCHIVE_ROOT"
+          gh api --method GET "repos/${{ github.repository }}/actions/artifacts/16029403623/zip" >/tmp/m03-mobile.zip
+          echo '81205a10e402c9aceaf969d0caa7836970f3938c65045fc9b8d6b6b0d1cc92c4  /tmp/m03-mobile.zip' | sha256sum -c -
+          python3 - <<'PY'
+          import os, tarfile, zipfile
+          from pathlib import Path
+          root=Path(os.environ['M03_ARCHIVE_ROOT'])
+          with zipfile.ZipFile('/tmp/m03-mobile.zip') as archive:
+              with archive.open('artifact.tar') as stream, tarfile.open(fileobj=stream,mode='r|') as tar:
+                  for member in tar:
+                      name=member.name.removeprefix('./')
+                      if member.isfile() and '/' not in name and (name.startswith('index.') or name=='studio-version.json'):
+                          (root/name).write_bytes(tar.extractfile(member).read())
+          PY
+          npm install --no-save playwright-core pngjs
+          node --check tools/check_m03_mobile_touch.cjs
+          python3 -m http.server 8137 --directory "$M03_ARCHIVE_ROOT" >/tmp/m03-mobile-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 20); do curl -fsS http://127.0.0.1:8137/studio-version.json >/dev/null && break; sleep 1; done
+          node tools/check_m03_mobile_touch.cjs
+          gh api --method GET "repos/${{ github.repository }}/actions/artifacts/16029655428/zip" >/tmp/m03-browser.zip
+          echo 'e4849a0b2f9b70e922fa812c99f1d546e5ba3cdd8ddc5645333e1a8b76206dfb  /tmp/m03-browser.zip' | sha256sum -c -
+          python3 -B tools/review_m03_mobile_touch.py build/qa/m03-mobile-touch /tmp/m03-browser.zip /tmp/m03-mobile.zip | tee /tmp/m03-mobile-independent.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-reusable-mobile-replay
+          path: |
+            build/qa/m03-mobile-touch/
+            /tmp/m03-mobile-independent.json
+          if-no-files-found: warn
+          retention-days: 14

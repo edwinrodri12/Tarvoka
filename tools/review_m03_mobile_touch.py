@@ -82,6 +82,7 @@ def verify(archive,manifest):
     report=json.loads(archive['report.json'])
     need(type(report.get('schema')) is int and report['schema']==1 and report.get('passed') is True and report.get('errors')==[],'mobile replay not successful')
     need(commit(report.get('source_commit')) and digest(report.get('bundle_sha256')) and report['source_commit']==manifest['source_commit'] and report['bundle_sha256']==manifest['bundle_sha256'],'mobile package identity mismatch')
+    need(report.get('revision',manifest['m03'])==manifest['m03'],'mobile revision differs')
     need(report.get('viewport')==[WIDTH,HEIGHT] and report.get('rect')=={'x':0,'y':48,'width':WORLD,'height':HEIGHT-48},'mobile viewport identity')
     need(all(isinstance(report.get(k),str) and report[k] for k in ('model_id','viewport_id')),'missing model or viewport identity')
     return {'source_commit':report['source_commit'],'bundle_sha256':report['bundle_sha256'],'revision':manifest['m03'],'input':verify_inputs(report),'pixel_deltas':verify_frames(archive,report),'frames':len(FRAMES),'exact_restorations':6}
@@ -92,7 +93,7 @@ def main():
     p.add_argument('browser',type=Path)
     p.add_argument('bundle',type=Path)
     args=p.parse_args()
-    archive=read_zip(args.touch)
+    archive=({p.name:p.read_bytes() for p in args.touch.iterdir() if p.is_file()} if args.touch.is_dir() else read_zip(args.touch))
     manifest=json.loads(read_zip(args.browser)['studio-version.json'])
     verify_bundle(args.bundle,manifest)
     print(json.dumps(verify(archive,manifest),sort_keys=True))
