@@ -21,7 +21,24 @@ func _run() -> void:
     assert(board.pending_order["kind"] == "move")
     assert(board.pending_order["cell"] == Vector2i(2, 2))
     assert(board.message.contains("Confirmar orden"))
-    assert(board.confirm_pending_order())
+    var pending_ref:Dictionary=board.pending_order
+    var pending_snapshot:Dictionary=pending_ref.duplicate(true)
+    var state_ref:Dictionary=board.state
+    var denied:=0
+    for mode in ["campaign","ai","compare"]:
+        board.campaign_locked=mode=="campaign"
+        board._ai_running=mode=="ai"
+        board.compare_mode=mode=="compare"
+        assert(not board.confirm_pending_order())
+        assert(is_same(board.state,state_ref) and board.state==original)
+        assert(is_same(board.pending_order,pending_ref) and board.pending_order==pending_snapshot)
+        assert(board.selected_id=="A")
+        denied+=1
+    board.campaign_locked=false
+    board._ai_running=false
+    board.compare_mode=false
+    assert(denied==3 and board.confirm_pending_order())
+    print("PASS direct confirmation context: campaign, AI and comparison retain exact pending order until recovery")
     assert(board.state["units"][0]["pos"] == Vector2i(2, 2))
     assert(board.selected_id == "")
     assert(board.pending_order.is_empty())

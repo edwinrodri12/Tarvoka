@@ -41,6 +41,8 @@ var army_body: VBoxContainer
 var production_body: VBoxContainer
 var settings_body: VBoxContainer
 var _cached_signature := -1
+var _cached_state:Dictionary={}
+var _last_main_summary_key:Variant=null
 var selected_catalog_role := ""
 var comparison_catalog_role := ""
 var production_site_key := ""
@@ -167,8 +169,12 @@ func _ready() -> void:
     production_confirm_dialog.title = "Confirmar producción"
     production_confirm_dialog.ok_button_text = "PRODUCIR UNIDAD"
     production_confirm_dialog.cancel_button_text = "CANCELAR"
+    # Godot AcceptDialog normally hides before emitting confirmed. Keep
+    # it visible until our single-use handler consumes the live quote.
+    production_confirm_dialog.dialog_hide_on_ok=false
     production_confirm_dialog.confirmed.connect(_confirm_production)
     production_confirm_dialog.canceled.connect(_discard_production_quote)
+    production_confirm_dialog.visibility_changed.connect(_on_production_dialog_visibility_changed)
     add_child(production_confirm_dialog)
     visibility_changed.connect(_on_command_visibility_changed)
     get_viewport().size_changed.connect(_reflow)
@@ -610,8 +616,38 @@ func open_for(source: Control, section: String = "") -> void:
             tabs.current_tab = 0
     show()
 
-func refresh() -> void:
-    if board == null or not board.state is Dictionary or board.state.is_empty():
+# The command center remains usable while detailed AI advances. Only
+# rebuild on changed authoritative content/locks or a replaced state.
+func _live_signature()->int:
+    return hash([board.state,board.ai_enabled,board.campaign_locked,
+        board._ai_running,board.pending_order,board.selected_factory_pos,
+        board.selected_id])
+
+func sync_live(main_summary_key:int)->void:
+    if not is_visible_in_tree() or not is_instance_valid(board) or board.state.is_empty():
+        return
+    # Reuse Main's already-computed content key on stable frames. A
+    # replaced but equal dictionary still needs independent detection.
+    if _last_main_summary_key==main_summary_key and is_same(board.state,_cached_state):
+        return
+    _last_main_summary_key=main_summary_key
+    var signature:int=_live_signature()
+    if signature==_cached_signature and is_same(board.state,_cached_state):
+        return
+    _discard_production_quote()
+    var army_filter:int=army_filter_index
+    var production_filter:int=production_filter_index
+    var more_open:bool=_show_extra_commands
+    # A passive refresh must not select a new factory behind the player.
+    refresh(false)
+    _last_main_summary_key=main_summary_key
+    _set_army_filter(army_filter)
+    _filter_production(production_filter)
+    if more_open and not _show_extra_commands:
+        _toggle_more_commands()
+
+func refresh(allow_auto_select:bool=true) -> void:
+    if not is_instance_valid(board) or not board.state is Dictionary or board.state.is_empty():
         return
     var state: Dictionary = board.state
     var faction: int = int(state.get("faction",0))
@@ -860,7 +896,7 @@ func refresh() -> void:
         production_site_picker.disabled = true
     else:
         var site_selection: int = production_site_positions.find(board.selected_factory_pos)
-        if site_selection < 0 and board.pending_order.is_empty():
+        if allow_auto_select and site_selection < 0 and board.pending_order.is_empty():
             site_selection = 0
             # Do not silently change the selection underneath a pending order.
             board.selected_factory_pos = production_site_positions[0]
@@ -919,14 +955,7 @@ func refresh() -> void:
             production_funds_label = Label.new()
             var used_this_turn: bool = (
                 int(site.get("produced_turn",-1)) == int(economy.get("turn",-2)))
-            var status_text: String = (
-                "YA PRODUJO ESTE TURNO" if used_this_turn else
-                ("TURNO RIVAL" if int(state.get("faction",-1)) != viewer
-                else "LISTA PARA PRODUCIR"))
-            production_funds_label.text = "%d CRÉDITOS · %s" % [funds,status_text]
             production_funds_label.add_theme_font_size_override("font_size",14)
-            production_funds_label.add_theme_color_override("font_color",
-                Chrome.MUTED if used_this_turn else Chrome.GOLD)
             production_funds_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
             shop_summary.add_child(production_funds_label)
             var modern: bool = bool(economy.get("modern",false))
@@ -967,6 +996,21 @@ func refresh() -> void:
                 if bool(candidate_data.get("available",false)):
                     availability += 1
             production_available_count = availability
+            var status_text:String="SIN MODELOS DISPONIBLES"
+            if int(state.get("winner",-1))!=-1:
+                status_text="BATALLA FINALIZADA"
+            elif board.campaign_locked:
+                status_text="PASO DE CAMPAÑA PENDIENTE"
+            elif board._ai_running or int(state.get("faction",-1))!=viewer:
+                status_text="TURNO RIVAL"
+            elif not board.pending_order.is_empty():
+                status_text="ORDEN PENDIENTE"
+            elif used_this_turn:
+                status_text="YA PRODUJO ESTE TURNO"
+            elif availability>0:
+                status_text="LISTA PARA PRODUCIR"
+            production_funds_label.text="%d CRÉDITOS · %s" % [funds,status_text]
+            production_funds_label.add_theme_color_override("font_color",Chrome.GOLD if availability>0 else Chrome.MUTED)
             production_filter_picker = OptionButton.new()
             production_filter_picker.name = "FiltrarCatalogoDeProduccion"
             production_filter_picker.custom_minimum_size.y = 48
@@ -1007,6 +1051,11 @@ func refresh() -> void:
     _description(tutorial,"Pellizca con dos dedos para acercar o alejar. Desliza para mover la cámara. Toca una unidad para consultarla y confirma las órdenes antes de ejecutarlas.")
     _heading(tutorial,"Ventajas defensivas")
     _description(tutorial,"Carretera: vehículos motorizados recorren 2 casillas por punto de movimiento; infantería, 1. Bosque: cobertura +1. Montaña: +2 y ventaja de altura. Ciudad: +1.")
+    _cached_signature=_live_signature()
+    _cached_state=board.state
+    # An explicit refresh can observe a temporary in-place mutation
+    # between Main frames. Never trust the previous Main key afterward.
+    _last_main_summary_key=null
     _reflow()
 
 func _change_production_site(index: int) -> void:
@@ -1067,12 +1116,19 @@ func _apply_production_gate(record:Dictionary,role:String)->void:
 func _on_command_visibility_changed()->void:
     if not is_visible_in_tree():
         _discard_production_quote()
+        _cached_state={}
+        _cached_signature=-1
+        _last_main_summary_key=null
+
+func _on_production_dialog_visibility_changed()->void:
+    if not production_confirm_dialog.visible:
+        _discard_production_quote()
 
 func _discard_production_quote()->void:
     pending_production_role=""
     # Assign a new dictionary: the stored state reference belongs to board.
     _production_quote={}
-    if is_instance_valid(production_confirm_dialog):
+    if is_instance_valid(production_confirm_dialog) and production_confirm_dialog.visible:
         production_confirm_dialog.hide()
 
 func _request_production(role: String) -> void:
@@ -1099,9 +1155,10 @@ func _request_production(role: String) -> void:
 func _confirm_production() -> void:
     var role:String=pending_production_role
     var quote:Dictionary=_production_quote
+    var was_visible:bool=is_instance_valid(production_confirm_dialog) and production_confirm_dialog.visible
     # Consume the confirmation before emitting the synchronous purchase.
     _discard_production_quote()
-    if not is_instance_valid(board) or not is_visible_in_tree() or role.is_empty() or quote.is_empty():
+    if not was_visible or not is_instance_valid(board) or not is_visible_in_tree() or role.is_empty() or quote.is_empty():
         return
     var source:WeakRef=quote["board"]
     var viewer:int=0 if bool(board.ai_enabled) else int(board.state.get("faction",-1))

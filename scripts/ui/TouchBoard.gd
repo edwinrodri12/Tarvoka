@@ -1049,7 +1049,9 @@ func prepare_camp_order(cell:Vector2i) -> bool:
     return true
 
 func _commit_order(order: Dictionary) -> bool:
-    if campaign_locked or _ai_running:
+    # Comparison is read-only. A direct confirm must obey this boundary
+    # even if a stale callback reaches the board instead of the HUD.
+    if campaign_locked or _ai_running or compare_mode:
         return false
     # State can change between preview and confirmation; never trust a stale hint.
     var unit_id := str(order.get("unit_id", ""))

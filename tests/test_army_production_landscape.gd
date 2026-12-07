@@ -156,6 +156,99 @@ func _run() -> void:
     for role in menu.production_purchase_buttons:
         assert(menu.production_purchase_buttons[role].disabled)
     assert(main.board.state == poor)
+    assert(menu.production_available_count==0 and menu.production_funds_label.text.contains("SIN MODELOS DISPONIBLES"))
+    # The installation headline must reflect the same authoritative count
+    # as the catalog. Exercise truly available and temporarily locked cases.
+    var board:Control=main.board
+    board.state=before_production.duplicate(true)
+    board.selected_factory_pos=old_pos
+    menu.open_for(board,"Produccion")
+    assert(menu.production_available_count>0 and menu.production_funds_label.text.contains("LISTA PARA PRODUCIR"))
+    var legal_state:Dictionary=board.state.duplicate(true)
+    var checked:=0
+    for mode in ["campaign","ai","pending","terminal","used"]:
+        board.state=legal_state.duplicate(true)
+        board.selected_factory_pos=old_pos
+        board.campaign_locked=mode=="campaign"
+        board._ai_running=mode=="ai"
+        board.pending_order={"kind":"unknown"} if mode=="pending" else {}
+        if mode=="terminal":
+            board.state["winner"]=0
+        elif mode=="used":
+            for site in board.state["economy"]["sites"]:
+                if site["pos"]==old_pos:
+                    site["produced_turn"]=board.state["economy"]["turn"]
+        var expected_status:String={"campaign":"PASO DE CAMPAÑA PENDIENTE","ai":"TURNO RIVAL","pending":"ORDEN PENDIENTE","terminal":"BATALLA FINALIZADA","used":"YA PRODUJO ESTE TURNO"}[mode]
+        var snapshot:Dictionary=board.state.duplicate(true)
+        menu.refresh()
+        assert(menu.production_available_count==0 and menu.production_funds_label.text.contains(expected_status))
+        assert(not menu.production_funds_label.text.contains("LISTA PARA PRODUCIR"))
+        for role in menu.production_purchase_buttons:
+            assert(menu.production_purchase_buttons[role].disabled)
+        assert(board.state==snapshot)
+        checked+=1
+    board.campaign_locked=false
+    board._ai_running=false
+    board.pending_order={}
+    board.state=legal_state
+    menu.refresh()
+    assert(checked==5 and menu.production_available_count>0 and menu.production_funds_label.text.contains("LISTA PARA PRODUCIR"))
+    print("PASS production availability headline: six blocked states and legal recovery match the catalog")
+    # Leave the actual center open and advance its live context via Main.
+    # A stable frame must reuse its rows; an equal state replacement must
+    # retire the quote even when the content hash remains identical.
+    menu._filter_production(1)
+    menu._set_army_filter(1)
+    menu._toggle_more_commands()
+    var row_id:int=menu.production_purchase_buttons["line"].get_instance_id()
+    main._process(0.0)
+    assert(menu.production_purchase_buttons["line"].get_instance_id()==row_id)
+    # Explicit refresh sees B while Main has cached A; restoring A before
+    # the next frame must still refresh the catalog, despite equal keys.
+    var main_key:int=main._battle_summary_key()
+    var funds:int=board.state["economy"]["credits"][0]
+    board.state["economy"]["credits"][0]=0
+    menu.refresh()
+    assert(menu.production_available_count==0)
+    board.state["economy"]["credits"][0]=funds
+    assert(main._battle_summary_key()==main_key)
+    main._process(0.0)
+    assert(menu.production_available_count>0 and not menu.production_purchase_buttons["line"].disabled)
+    menu._filter_production(1)
+    menu._set_army_filter(1)
+    if not menu._show_extra_commands:
+        menu._toggle_more_commands()
+    row_id=menu.production_purchase_buttons["line"].get_instance_id()
+    menu._request_production("line")
+    assert(menu.production_confirm_dialog.visible)
+    var equal_ref:Dictionary=board.state
+    board.state=equal_ref.duplicate(true)
+    assert(board.state==equal_ref and not is_same(board.state,equal_ref))
+    main._process(0.0)
+    assert(menu._production_quote.is_empty() and not menu.production_confirm_dialog.visible)
+    assert(menu.production_purchase_buttons["line"].get_instance_id()!=row_id)
+    assert(menu.tabs.current_tab==2 and menu.production_filter_index==1 and menu.army_filter_index==1 and menu._show_extra_commands)
+    board._ai_running=true
+    main._process(0.0)
+    assert(menu.production_available_count==0 and menu.production_funds_label.text.contains("TURNO RIVAL"))
+    assert(menu.production_purchase_buttons["line"].disabled and menu.production_filter_index==1)
+    row_id=menu.production_purchase_buttons["line"].get_instance_id()
+    main._process(0.0)
+    assert(menu.production_purchase_buttons["line"].get_instance_id()==row_id)
+    board._ai_running=false
+    board.state["economy"]["credits"][0]=0
+    main._process(0.0)
+    assert(menu.production_available_count==0 and menu.production_funds_label.text.contains("SIN MODELOS DISPONIBLES"))
+    board.state=legal_state.duplicate(true)
+    board.selected_factory_pos=Vector2i(-1,-1)
+    main._process(0.0)
+    assert(board.selected_factory_pos==Vector2i(-1,-1) and menu.production_purchase_buttons.is_empty())
+    assert(menu.production_site_picker.selected==-1 and menu.tabs.current_tab==2)
+    menu._change_production_site(menu.production_site_positions.find(old_pos))
+    assert(board.selected_factory_pos==old_pos and menu.production_available_count>0)
+    assert(board.state==legal_state)
+    print("PASS live command center: stable rows, equal-state replacement, AI/funds refresh and no passive factory selection")
+    print("PASS command center cache recovery: explicit temporary mutation cannot hide a restored Main key")
 
     # Screen selection is read-only, and the original match was never saved
     # or changed by the previews.
