@@ -1,7 +1,7 @@
 name: TARVOKA A08 independent archive identity audit
 on:
   push:
-    branches: ['qa/a08-independent-public-proof-20261203', 'qa/a08-current-archive-audit-20261206', 'qa/a08-v1102-export-proof-20261206']
+    branches: ['qa/a08-independent-public-proof-20261203', 'qa/a08-current-archive-audit-20261206', 'qa/a08-v1102-export-proof-20261206', 'qa/a08-optional-archive-review-20261207']
     paths: ['tools/review_a08_evidence.py', 'tools/test_review_a08_evidence.py', '.github/workflows/a08-evidence-audit.yml']
   pull_request:
     paths: ['tools/review_a08_evidence.py', 'tools/test_review_a08_evidence.py', '.github/workflows/a08-evidence-audit.yml']
@@ -103,6 +103,37 @@ jobs:
             git show "$expected:scripts/ui/A08InspectionFinishV110.gd" >"$dir/finish.gd"
             /usr/bin/python3 tools/review_a08_evidence.py --native "$dir/native" --model "$dir/model.gd" --finish "$dir/finish.gd" --out "build/qa/a08-independent/$run.json"
           done
+      - name: Independently audit actual optional predeployment archive
+        if: github.event_name == 'push' && github.ref_name == 'qa/a08-optional-archive-review-20261207'
+        run: |
+          set -euo pipefail
+          source=4dc6910bbd97c9641f4c4396b5122332f6a0d017
+          run=47717995373
+          id=16017219321
+          digest=a1c7957f6beac86fe96966bff0459d8f9aff9aba6072b235c7f8c6115c8e2d36
+          meta=$(gh run view "$run" --json headSha,conclusion,workflowName)
+          test "$(jq -r .headSha <<< "$meta")" = "$source"
+          test "$(jq -r .conclusion <<< "$meta")" = success
+          test "$(jq -r .workflowName <<< "$meta")" = "Publish TARVOKA native 3D art studio"
+          gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > /tmp/a08-optional.zip
+          echo "$digest  /tmp/a08-optional.zip" | sha256sum -c -
+          unzip -tq /tmp/a08-optional.zip
+          mkdir -p /tmp/a08-optional build/qa/a08-independent
+          unzip -q /tmp/a08-optional.zip -d /tmp/a08-optional
+          git show "$source:scripts/ui/A08BomberV1.gd" > /tmp/a08-model.gd
+          git show "$source:scripts/ui/A08InspectionFinishV110.gd" > /tmp/a08-finish.gd
+          PYTHONPATH=tools /usr/bin/python3 - <<'PY'
+          from pathlib import Path
+          import json
+          from review_a08_evidence import browser, model_identity
+          source='4dc6910bbd97c9641f4c4396b5122332f6a0d017'
+          model=model_identity('/tmp/a08-model.gd','/tmp/a08-finish.gd')
+          assert model['optional_review']=='structural-v1'
+          result=browser('/tmp/a08-optional',source,model['model_sha256'],expected_finish=model['finish_sha256'],expected_optional=model['optional_review'])
+          assert result['optional']['pixel_differences']=={'a08':14294,'bombardero':3922}
+          Path('build/qa/a08-independent/optional.json').write_text(json.dumps(result,indent=2))
+          print('PASS INDEPENDENT OPTIONAL A08 ARCHIVE',result['optional'])
+          PY
       - uses: actions/upload-artifact@v4
         if: github.event_name != 'pull_request'
         with:
