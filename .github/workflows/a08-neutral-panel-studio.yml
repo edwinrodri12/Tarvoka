@@ -1,7 +1,7 @@
 name: TARVOKA A08 neutral panel shared Studio QA
 on:
   push:
-    branches: ['integration/a08-neutral-panel-studio-candidate-20261207', 'staging/a08-neutral-depth-current-main-20261207']
+    branches: ['integration/a08-neutral-panel-studio-candidate-20261207', 'staging/a08-neutral-depth-current-main-20261207', 'qa/a08-guard-fifth-joint-20261207']
     paths: ['scripts/ui/A08BomberV1.gd','scripts/ui/A08NeutralPanelFinishReview.gd','scripts/ui/BastionStudioAdapter.gd','tests/test_a08_neutral_panel_studio.gd','.github/workflows/a08-neutral-panel-studio.yml']
   workflow_dispatch:
 permissions:
@@ -9,7 +9,7 @@ permissions:
 jobs:
   native:
     runs-on: ubuntu-22.04
-    timeout-minutes: 18
+    timeout-minutes: 22
     steps:
       - uses: actions/checkout@v4
         with:
@@ -100,6 +100,29 @@ jobs:
               assert restore<=cap,'Restored frame outside measured same-mode variation'
           (p/'raster.json').write_text(json.dumps({'source_commit':r['source_commit'],'hashes':hashes,'differences':result},indent=2))
           PY
+      - name: Run exact latest Guard and A08 camera roundtrip
+        if: github.ref_name == 'qa/a08-guard-fifth-joint-20261207'
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
+          out=build/qa/a08-guard-depth-roundtrip
+          mkdir -p "$out"
+          sha256sum scripts/ui/BastionStudioAdapter.gd scripts/ui/A08BomberV1.gd scripts/ui/A08NeutralPanelFinishReview.gd scripts/ui/A08ExhaustInspectionReview.gd scripts/ui/InfantryGuardHeadComparison.gd scripts/ui/InfantryGuardLowerBodyReview.gd scripts/ui/InfantryGuardCurvedVisorReview.gd scripts/ui/InfantryGuardEarSurfaceReview.gd tests/test_a08_neutral_panel_studio.gd tests/test_a08_guard_depth_roundtrip.gd > "$out/source.sha256"
+          timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_guard_depth_roundtrip.gd 2>&1 | tee "$out/native.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/native.log"; then exit 1; fi
+          grep -F 'PASS A08 GUARD DEPTH ROUNDTRIP' "$out/native.log"
+          sha256sum -c "$out/source.sha256"
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          r=json.loads(Path('build/qa/a08-guard-depth-roundtrip/receipt.json').read_text())
+          assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
+          assert r['retired']==16 and r['retained']==0
+          assert len(r['reports'])==8 and {x['faction'] for x in r['reports']}==set(range(8))
+          assert all(x['roundtrip'] and x['clip']!=[0.5,24.0] for x in r['reports'])
+          assert len({x['layout'] for x in r['reports']})==2
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -108,4 +131,5 @@ jobs:
             build/qa/a08-neutral-panel-studio/
             build/qa/a08-engine-macro/
             build/qa/guard-a08-isolation/
+            build/qa/a08-guard-depth-roundtrip/
           retention-days: 14
