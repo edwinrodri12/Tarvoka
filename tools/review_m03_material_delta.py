@@ -7,6 +7,7 @@ import argparse
 import json
 from pathlib import Path
 from review_m01_evidence import _smoke_rgb_samples
+from review_m03_evidence import frame_inventory
 from review_m03_cross_proof import action_rgb, action_delta, digest, commit, need, read_zip, sha
 
 ART='scripts/ui/M03CorvetteV1.gd'
@@ -107,7 +108,15 @@ FACTION_FRAMES=['clean.png',*[f'faction_{i}.png' for i in range(1,8)]]
 
 EFFECT_FRAMES=('damage_1.png','damage_2.png','damage_3.png','move.png','attack.png','bullet.png','explosion.png','sink_half.png','sunk.png')
 
+def native_png_dimensions(data):
+    need(len(data)>=33 and data[:16]==b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR','native PNG header')
+    need((int.from_bytes(data[16:20],'big'),int.from_bytes(data[20:24],'big'))==NATIVE_SIZE,'native PNG dimensions')
+
+def verify_native_inventory(archive,hashes,revision):
+    need(isinstance(hashes,dict) and set(hashes)==frame_inventory(revision)=={name for name in archive if name.endswith('.png')},'native PNG inventory')
+
 def native_frame_rgb(name,data):
+    native_png_dimensions(data)
     # A fully submerged native model must leave only its opaque background.
     # The browser decoder correctly rejects uniform *live* framebuffers.
     if name!='sunk.png':
@@ -128,11 +137,11 @@ def native_faction_inputs(path,expected,comparison,frame_names=FACTION_FRAMES):
     sources=receipts(archive['source-sha256.txt'])
     need(sources==proof['source_sha256'] and sources[ART]==comparison['sources'][ART],'native comparison art identity')
     hashes=proof['png_sha256']
-    need(len(hashes)==24 and {name for name in archive if name.endswith('.png')}==set(hashes),'native PNG inventory')
+    verify_native_inventory(archive,hashes,proof['revision'])
     for name,value in hashes.items():
         raw=archive[name]
         need(digest(value) and sha(raw)==value and raw[:8]==b'\x89PNG\r\n\x1a\n','native PNG hash '+name)
-        need((int.from_bytes(raw[16:20],'big'),int.from_bytes(raw[20:24],'big'))==NATIVE_SIZE,'native PNG dimensions')
+        native_png_dimensions(raw)
     need(archive['clean.png']==archive['repaired.png'],'native repair differs')
     return proof,{name:native_frame_rgb(name,archive[name]) for name in frame_names}
 
