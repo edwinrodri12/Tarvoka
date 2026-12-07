@@ -127,6 +127,13 @@ func _run() -> void:
     assert(main.compact_compare_panel.choose_buttons[1].is_visible_in_tree())
     assert(main.compact_compare_panel.get_parent()==main.immersive_battle_hud)
     assert(main.compact_compare_panel.rows_scroll!=null)
+    await process_frame
+    await process_frame
+    main._layout_compact_comparison()
+    await process_frame
+    assert(main.immersive_battle_hud.get_global_rect().encloses(main.compact_compare_panel.get_global_rect()))
+    assert(not main.compact_compare_panel.get_global_rect().intersects(main.compact_compare_button.get_global_rect()))
+    assert(main.compact_compare_panel.choose_buttons[1].custom_minimum_size.y>=44)
     main.sidebar_compare_panel.choose_buttons[1].pressed.emit()
     assert(main.board.compare_mode and main.board.pending_order.is_empty())
     assert(main.compact_compare_panel.line_labels[0].text.contains("Cob +1"))
