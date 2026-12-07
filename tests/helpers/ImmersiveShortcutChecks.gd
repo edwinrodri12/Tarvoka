@@ -32,6 +32,7 @@ static func run(main: Control, fixture: Dictionary) -> void:
             assert(button.get_parent()==strip and button.is_visible_in_tree())
             assert(button.size.x>=44.0 and button.size.y>=44.0)
             assert(not button.clip_text and button.size.x>=button.get_combined_minimum_size().x)
+            assert(button.get_theme_font_size("font_size")==12)
             assert(rect.encloses(button.get_global_rect()))
         for first in range(buttons.size()):
             for second in range(first+1,buttons.size()):
