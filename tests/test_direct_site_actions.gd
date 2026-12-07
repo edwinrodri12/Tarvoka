@@ -91,6 +91,7 @@ func _run() -> void:
     _check_review_actions(widget)
     _check_stable_popup(widget,details,own)
     _check_spent_capture_routes()
+    _check_movement_batch()
     _check_tree_visibility(own)
     widget.bind_site({})
     assert(not widget.visible)
@@ -367,3 +368,67 @@ func _check_tree_visibility(own: Dictionary) -> void:
     assert(blocks==12 and recoveries==6 and own==frozen)
     outer.queue_free()
     print("PASS site tree visibility: 12 hidden or invalid signals blocked, 6 recovered actions, 3 popups closed, stable rows")
+
+# Match the original authoritative hints, including ordered endpoint costs,
+# visible enemies, spent units and denied phases. Never accept stale sight.
+func _check_movement_batch() -> void:
+    var compared: int = 0
+    var combat_witnesses: int = 0
+    var denied: int = 0
+    var privacy: int = 0
+    for side in [0,1]:
+        var own := Vector2i(0 if side==0 else 9,3)
+        var forward: int = 1 if side==0 else -1
+        for fog in [false,true]:
+            for weather in ["clear","rain","snow"]:
+                var state: Dictionary = Session.start([
+                    Roles.make_unit("A",side,own+Vector2i(forward,0),"line"),
+                    Roles.make_unit("B",side,own+Vector2i(forward,1),"scout"),
+                    Roles.make_unit("C",side,own+Vector2i(forward,-1),"engineer"),
+                    Roles.make_unit("D",side,own+Vector2i(2*forward,1),"line"),
+                    Roles.make_unit("X",1-side,own+Vector2i(2*forward,0),"line")
+                ],Scenarios.terrain(0),side,fog,false,true,false,false,weather)
+                var ids: Array[String] = ["A","B","C","D","X","absent","A",""]
+                for mask in range(4):
+                    var current: Dictionary = state.duplicate(true)
+                    if mask & 1:
+                        current["units"][1]["moved"] = true
+                    if mask & 2:
+                        current["units"][2]["acted"] = true
+                    var frozen: Dictionary = current.duplicate(true)
+                    var batch: Dictionary = Hints.movement_for_units(current,ids)
+                    assert(batch.keys()==["A","B","C","D","X","absent"])
+                    for uid in batch:
+                        var previous: Dictionary = Hints.for_unit(current,uid)
+                        assert(batch[uid]==previous["moves"])
+                        assert(batch[uid].keys()==previous["moves"].keys())
+                        if not previous["attacks"].is_empty():
+                            combat_witnesses += 1
+                        compared += 1
+                    assert(current==frozen)
+                if fog:
+                    var distant: Dictionary = state.duplicate(true)
+                    distant["units"].append(Roles.make_unit("H",1-side,Vector2i(8 if side==0 else 1,7),"line"))
+                    var alternate: Dictionary = distant.duplicate(true)
+                    alternate["units"].back()["pos"] = Vector2i(9 if side==0 else 0,7)
+                    alternate["units"].back()["hp"] = 1
+                    var sight: Dictionary = Visibility.visible_cells(distant,side)
+                    assert(not sight.has(distant["units"].back()["pos"]))
+                    assert(not sight.has(alternate["units"].back()["pos"]))
+                    var own_ids: Array[String] = ["A","B","C","D"]
+                    assert(Hints.movement_for_units(distant,own_ids)==Hints.movement_for_units(alternate,own_ids))
+                    assert(SiteData.describe(distant,own,side)==SiteData.describe(alternate,own,side))
+                    privacy += 1
+                for invalid in [0,1,2,"-1"]:
+                    var closed: Dictionary = state.duplicate(true)
+                    closed["winner"] = invalid
+                    assert(Hints.movement_for_units(closed,ids).is_empty())
+                    denied += 1
+                var bad: Dictionary = state.duplicate(true)
+                bad["units"].append(bad["units"][0].duplicate(true))
+                var invalid_batch: Dictionary = Hints.movement_for_units(bad,ids)
+                for uid in invalid_batch:
+                    assert(invalid_batch[uid].is_empty() and Hints.for_unit(bad,uid)["moves"].is_empty())
+                denied += 1
+    assert(compared==288 and denied==60 and privacy==6 and combat_witnesses>0)
+    print("PASS capture movement batch: 288 exact ordered movement projections, 60 denied states, 6 fog privacy pairs, combat forecasts omitted")
