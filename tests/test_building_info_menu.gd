@@ -2,6 +2,7 @@ extends SceneTree
 
 const SiteData = preload("res://scripts/ui/SiteInteractionData.gd")
 const SiteCard = preload("res://scripts/ui/BuildingInfoPanel.gd")
+const SiteBar = preload("res://scripts/ui/SiteActionBar.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
@@ -15,6 +16,7 @@ func _run() -> void:
     _check_card_action_phase()
     _check_visual_resource_reuse()
     _check_close_authority()
+    _check_site_turn_authority()
     var city := Vector2i(3,4)
     var factory := Vector2i(0,3)
     var enemy_factory := Vector2i(9,3)
@@ -281,3 +283,81 @@ func _check_close_authority() -> void:
     assert(blocked==36 and accepted==6)
     host.queue_free()
     print("PASS building card close authority: 36 hidden or invalid close signals blocked, 6 active or review closes")
+
+
+# Invalid faction values must not reach UI callbacks even when the caller
+# passes a stale catalog permission. Valid other-side turns retain the
+# established inspect/locate behavior; Main owns actual purchase authority.
+func _check_site_turn_authority() -> void:
+    var host := Control.new()
+    root.add_child(host)
+    var card: Control = SiteCard.new()
+    var bar: Control = SiteBar.new()
+    host.add_child(card)
+    host.add_child(bar)
+    var requests: Array = []
+    card.production_requested.connect(func(pos: Vector2i): requests.append(pos))
+    bar.production_requested.connect(func(pos: Vector2i): requests.append(pos))
+    bar.capturer_requested.connect(func(uid: String,pos: Vector2i): requests.append([uid,pos]))
+    var checks: int = 0
+    var blocked: int = 0
+    var recovery: int = 0
+    for side in [0,1]:
+        var own := Vector2i(0 if side==0 else 9,3)
+        var city := Vector2i(3,4)
+        for fog in [false,true]:
+            var base: Dictionary = Session.start([
+                Roles.make_unit("A",side,own+Vector2i(1 if side==0 else -1,0),"line"),
+                Roles.make_unit("B",side,city,"line"),
+                Roles.make_unit("X",1-side,Vector2i(5,6),"line")
+            ],Scenarios.terrain(0),side,fog,false,true)
+            base=Visibility.update_exploration(base)
+            for invalid in [-1,2,"0",false]:
+                var state: Dictionary=base.duplicate(true)
+                state["faction"]=invalid
+                var frozen: Dictionary=state.duplicate(true)
+                for cell in [own,city]:
+                    var projection: Dictionary=SiteData.describe(state,cell,side)
+                    assert(projection["valid"] and projection["action_phase"]=="unavailable")
+                    assert(not projection["production"] and not projection["capture_pending"])
+                    assert(projection["capturers"].is_empty() and projection["capturer_count"]==0)
+                    assert(projection["status"]==("city" if cell==city else "wait"))
+                    card.bind_site(projection,true)
+                    bar.bind_site(projection)
+                    assert(card.visible and bar.visible)
+                    assert(not card.production_button.visible and card.production_button.disabled)
+                    assert(not bar.production_button.visible and not bar.capturer_menu.visible)
+                    assert(card.status_label.text.contains("Acciones no disponibles"))
+                    if cell==city:
+                        assert(card.income_label.text.contains("INGRESO BASE:"))
+                        assert(card.income_label.text.contains("solo consulta"))
+                        assert(str(projection["detail"]).contains("Ingreso base:"))
+                        assert(not str(projection["detail"]).contains("al iniciar turno"))
+                    var before: int=requests.size()
+                    card.production_button.pressed.emit()
+                    bar.production_button.pressed.emit()
+                    bar.capturer_menu.get_popup().id_pressed.emit(0)
+                    assert(requests.size()==before)
+                    blocked+=3
+                    checks+=1
+                assert(state==frozen)
+            var ended: Dictionary=base.duplicate(true)
+            ended["winner"]=side
+            var terminal: Dictionary=SiteData.describe(ended,city,side)
+            card.bind_site(terminal,true)
+            assert(terminal["action_phase"]=="review")
+            assert(card.income_label.text.contains("INGRESO BASE:"))
+            card.bind_site(SiteData.describe(base,city,side),true)
+            assert(card.income_label.text.begins_with("INGRESOS:"))
+            var legal: Dictionary=SiteData.describe(base,own,side)
+            card.bind_site(legal,true)
+            bar.bind_site(legal)
+            var before: int=requests.size()
+            card.production_button.pressed.emit()
+            bar.production_button.pressed.emit()
+            bar.capturer_menu.get_popup().id_pressed.emit(0)
+            assert(requests.size()==before+3)
+            recovery+=3
+    assert(checks==32 and blocked==96 and recovery==12)
+    host.queue_free()
+    print("PASS site turn authority: 32 invalid projections, 96 blocked callbacks, 12 valid recoveries, read-only income and immutable state")
