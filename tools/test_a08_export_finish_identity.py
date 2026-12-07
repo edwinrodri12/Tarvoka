@@ -54,7 +54,7 @@ class FinishIdentityTests(unittest.TestCase):
         m=dict(a08='V1.10.3 EN REVISION',a08_source_sha256='b'*64)
         if served is not None: m['a08_finish_source_sha256']=served
         if served_exhaust is not None: m['a08_exhaust_source_sha256']=served_exhaust
-        exec(PUBLIC,dict(a08_exhaust=expected_exhaust,a08=m['a08'],a08_source=m['a08_source_sha256'],a08_finish=expected,manifest=m,page='href="?unidad=a08" '+m['a08']))
+        exec(PUBLIC,dict(a08_exhaust_review='',a08_exhaust=expected_exhaust,a08=m['a08'],a08_source=m['a08_source_sha256'],a08_finish=expected,manifest=m,page='href="?unidad=a08" '+m['a08']))
     def test_public_legacy_and_modern(self):
         self.public('',None); self.public(DIGEST,DIGEST)
     def test_public_wrong_or_missing(self):
@@ -123,6 +123,18 @@ class FinishIdentityTests(unittest.TestCase):
             self.assertNotEqual(run(bad,bad).returncode,0)
         bad=dict(base);del bad['a08_exhaust_review']
         self.assertNotEqual(run(base,bad).returncode,0)
+    def test_required_fourth_browser_capability(self):
+        base=dict(a08='V1.10.3 EN REVISION',a08_source_sha256='b'*64,source_commit='a'*40,bundle_sha256='d'*64,a08_finish_source_sha256=DIGEST,a08_exhaust_source_sha256='f'*64,a08_optional_review='structural-v1',a08_cockpit_review='conformal-v1',a08_exhaust_review='conformal-v1')
+        env=dict(os.environ,EXPECTED_A08_FINISH=DIGEST,EXPECTED_A08_EXHAUST='f'*64,EXPECTED_A08_EXHAUST_REVIEW='conformal-v1')
+        def run(m):
+            return subprocess.run(['node','-e','const manifest='+json.dumps(m)+';const served='+json.dumps(m)+';\n'+JS_LOCAL+'\n'+JS_SERVED],env=env,capture_output=True,text=True)
+        self.assertEqual(run(base).returncode,0)
+        bad=dict(base);del bad['a08_exhaust_review']
+        self.assertNotEqual(run(bad).returncode,0)
+        env['EXPECTED_A08_EXHAUST_REVIEW']=''
+        self.assertNotEqual(run(base).returncode,0)
+        self.assertEqual(run(bad).returncode,0)
+
     def test_workflow_wiring(self):
         self.assertEqual(WORKFLOW.count('a08_finish_source_sha256: ${{ steps.studio_identity.outputs.a08_finish_source_sha256 }}'),1)
         self.assertEqual(WORKFLOW.count('EXPECTED_A08_FINISH: ${{ steps.studio_identity.outputs.a08_finish_source_sha256 }}'),1)
