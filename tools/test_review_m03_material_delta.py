@@ -1,6 +1,8 @@
 """Synthetic pixel statistics tests; not a substitute for native images."""
 import unittest
-from review_m03_material_delta import pixel_stats,receipts,faction_region_stats
+import struct
+import zlib
+from review_m03_material_delta import pixel_stats,receipts,faction_region_stats,effect_region_stats,native_frame_rgb
 class MaterialRasterContract(unittest.TestCase):
     def test_exact_and_highlights(self):
         a=bytes([255,255,255,225,225,225,40,40,40,200,200,200])
@@ -46,6 +48,63 @@ class FactionRegionContract(unittest.TestCase):
         base=bytes([80,80,80])
         with self.assertRaisesRegex(ValueError,'missing faction contrast'):
             faction_region_stats(base,base,base,base)
+
+class EffectRegionContract(unittest.TestCase):
+    def test_own_revision_baseline(self):
+        a=bytes([80,80,80,100,100,100])
+        b=bytes([60,60,60,120,120,120])
+        x=effect_region_stats(a,b,bytes([100,80,80,100,100,100]),bytes([80,60,60,120,120,120]))
+        self.assertEqual((x['intersection'],x['union'],x['xor'],x['iou']),(1,1,0,1.0))
+    def test_threshold_boundary(self):
+        base=bytes([80,80,80])*100
+        effect=bytes([100,80,80])*100
+        one_missing=bytes([100,80,80])*99+bytes([80,80,80])
+        two_missing=bytes([100,80,80])*98+bytes([80,80,80])*2
+        self.assertEqual(effect_region_stats(base,base,effect,one_missing)['iou'],0.99)
+        with self.assertRaisesRegex(ValueError,'footprint changed'):
+            effect_region_stats(base,base,effect,two_missing)
+    def test_reject_shift(self):
+        base=bytes([80,80,80])*2
+        with self.assertRaisesRegex(ValueError,'footprint changed'):
+            effect_region_stats(base,base,bytes([100,80,80,80,80,80]),bytes([80,80,80,100,80,80]))
+    def test_reject_absent_effect(self):
+        base=bytes([80,80,80])
+        with self.assertRaisesRegex(ValueError,'missing visible effect'):
+            effect_region_stats(base,base,base,bytes([100,80,80]))
+    def test_reject_invalid_buffer(self):
+        with self.assertRaisesRegex(ValueError,'effect RGB buffer'):
+            effect_region_stats(b'123',b'12',b'123',b'123')
+    def test_delta_threshold_is_strict(self):
+        base=bytes([80,80,80])*2
+        effect=bytes([83,80,80,84,80,80])
+        x=effect_region_stats(base,base,effect,effect)
+        self.assertEqual(x['before_pixels'],1)
+
+class NativeSunkContract(unittest.TestCase):
+    @staticmethod
+    def png(*, geometry=False, transparent=False):
+        width,height=900,650
+        row=bytes([25,35,45,255])*width
+        first=bytearray(row)
+        if geometry:
+            first[0]=100
+        if transparent:
+            first[3]=0
+        raw=b'\x00'+bytes(first)+(b'\x00'+row)*(height-1)
+        def chunk(kind,data):
+            return struct.pack('>I',len(data))+kind+data+struct.pack('>I',zlib.crc32(kind+data)&0xffffffff)
+        return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',width,height,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(raw))+chunk(b'IEND',b'')
+    def test_uniform_sunk_only(self):
+        data=self.png()
+        self.assertEqual(native_frame_rgb('sunk.png',data),bytes([25,35,45])*(900*650))
+        with self.assertRaisesRegex(ValueError,'uniform action framebuffer'):
+            native_frame_rgb('move.png',data)
+    def test_reject_single_visible_pixel_after_sinking(self):
+        with self.assertRaisesRegex(ValueError,'visible geometry'):
+            native_frame_rgb('sunk.png',self.png(geometry=True))
+    def test_reject_transparent_background(self):
+        with self.assertRaisesRegex(ValueError,'not opaque'):
+            native_frame_rgb('sunk.png',self.png(transparent=True))
 
 if __name__=='__main__':
     unittest.main()
