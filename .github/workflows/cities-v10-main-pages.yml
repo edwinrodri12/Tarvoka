@@ -551,6 +551,7 @@ jobs:
           python3 -m http.server 8132 --bind 127.0.0.1 --directory build/site >/tmp/city-browser-http.log 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
+          curl --retry 5 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8132/ciudades/ >/dev/null
           cat >/tmp/city-browser-qa.cjs <<'JS'
           'use strict';
           const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
@@ -578,10 +579,30 @@ jobs:
                 samples++;
               }
             }
-            const largest=Math.max(...colors.values());
+            let largest=0;
+            for(const count of colors.values())largest=Math.max(largest,count);
             assert(samples>1000&&opaque===samples,'city canvas missing opaque pixels');
             assert(colors.size>=32&&largest/samples<.99,'city central framebuffer is uniform');
             return {width,height,samples,colors:colors.size,dominant_fraction:largest/samples,png_sha256:sha(bytes)};
+          }
+          function pixelSelfTest(){
+            function fixture(width=320,height=240,kind='varied'){
+              const png=new PNG({width,height});
+              for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+                const i=(y*width+x)*4;
+                const n=kind==='uniform'?0:kind==='few'?x%4:kind==='dominant'?(x<4?(y%128):0):((x*13+y*7)%128);
+                png.data[i]=n;png.data[i+1]=n*2;png.data[i+2]=n*7%256;
+                png.data[i+3]=kind==='transparent'?0:255;
+              }
+              return PNG.sync.write(png);
+            }
+            assert(inspectPixels(fixture()).colors>=32);
+            assert.throws(()=>inspectPixels(fixture(320,240,'uniform')),/uniform/);
+            assert.throws(()=>inspectPixels(fixture(320,240,'few')),/uniform/);
+            assert.throws(()=>inspectPixels(fixture(320,240,'dominant')),/uniform/);
+            assert.throws(()=>inspectPixels(fixture(320,240,'transparent')),/opaque/);
+            assert.throws(()=>inspectPixels(fixture(100,100)),/too small/);
+            console.log('PASS CITY PIXEL FILTER: 1 varied fixture, 5 invalid frames rejected');
           }
           async function audit(browser,mode,width,height,mobile){
             const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,isMobile:mobile,hasTouch:mobile});
@@ -612,7 +633,7 @@ jobs:
                 for(const ctor of [window.WebGLRenderingContext,window.WebGL2RenderingContext]){
                   if(!ctor)continue;
                   for(const name of ['drawElements','drawArrays','drawElementsInstanced','drawArraysInstanced']){
-                    const original=ctor.prototype[name];
+                    const original=Object.getOwnPropertyDescriptor(ctor.prototype,name)?.value;
                     if(typeof original!=='function')continue;
                     ctor.prototype[name]=function(...args){
                       if(tracked.has(this))audit.draws++;
@@ -622,9 +643,9 @@ jobs:
                 }
               });
               const responseFor=name=>page.waitForResponse(r=>new URL(r.url()).pathname==='/ciudades/'+name&&r.request().method()==='GET',{timeout:120000});
+              const pckPromise=responseFor('index.pck'),wasmPromise=responseFor('index.wasm');
               const [navigation,pck,wasm]=await Promise.all([
-                page.goto(base,{waitUntil:'domcontentloaded',timeout:90000}),
-                responseFor('index.pck'),responseFor('index.wasm')
+                page.goto(base,{waitUntil:'domcontentloaded',timeout:90000}),pckPromise,wasmPromise
               ]);
               assert(navigation&&navigation.ok()&&pck.ok()&&wasm.ok(),'city package HTTP failure');
               const actual={};
@@ -639,6 +660,7 @@ jobs:
               const bounds=await canvas.boundingBox();
               assert(bounds&&bounds.width>=300&&bounds.height>=200,'city canvas not allocated');
               const screenshot=await canvas.screenshot({timeout:30000});
+              fs.writeFileSync('build/city-browser-qa/'+mode+'.png',screenshot);
               const pixels=inspectPixels(screenshot);
               const observed=await page.evaluate(()=>({
                 ...window.__cityBrowserAudit,
@@ -647,13 +669,13 @@ jobs:
               }));
               assert(observed.contexts>0&&observed.draws>=64&&observed.lost===0&&observed.canvas.width>0&&observed.canvas.height>0&&observed.back,'city runtime context or navigation invalid');
               assert.equal(errors.length,0,errors.join('\n'));
-              fs.writeFileSync('build/city-browser-qa/'+mode+'.png',screenshot);
               const receipt={mode,viewport:{width,height},package_sha256:actual,observed,pixels,bounds};
               fs.writeFileSync('build/city-browser-qa/'+mode+'.json',JSON.stringify(receipt,null,2)+'\n');
               console.log('CITY_BROWSER_QA '+JSON.stringify(receipt));
             }finally{await context.close();}
           }
           (async()=>{
+            pixelSelfTest();
             const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',
               args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
             try{
@@ -664,6 +686,7 @@ jobs:
           })().catch(e=>{console.error(e);process.exitCode=1;});
           JS
           timeout --signal=TERM --kill-after=5s 420s node /tmp/city-browser-qa.cjs | tee /tmp/city-browser-qa.log
+          grep -Fxq 'PASS CITY PIXEL FILTER: 1 varied fixture, 5 invalid frames rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY WEBGL PACKAGE: 2 exact PCK/WASM downloads, 2 real WebGL contexts and nonuniform canvas captures' /tmp/city-browser-qa.log
       - name: Archive city browser evidence
         if: always()
