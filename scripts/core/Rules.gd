@@ -89,7 +89,8 @@ static func reachable(origin: Vector2i, points: int, terrain: Array, blocked: Ar
         transit_set[cell] = true
     var costs: Dictionary = {}
     for kind in TERRAIN_COST:
-        costs[kind] = entry_cost_half(kind,domain,road_bonus,weather,traction)
+        var half_cost:int=entry_cost_half(kind,domain,road_bonus,weather,traction)
+        costs[kind]=half_cost if road_bonus or half_cost<0 else half_cost/2
     distances[origin] = 0
     var frontier: Array[Vector2i] = [origin]
     # Weighted relaxation: keeps the cheapest route on nonuniform roads.
@@ -107,11 +108,12 @@ static func reachable(origin: Vector2i, points: int, terrain: Array, blocked: Ar
             var next: Vector2i = current + direction
             if not bounds.has_point(next) or blocked_set.has(next):
                 continue
-            var kind: String = str(terrain[next.y][next.x])
-            var half_cost: int = int(costs[kind])
-            if half_cost < 0:
+            # Every tile is already a validated String and the lookup
+            # table stores costs in the search's internal point scale.
+            var kind:String=terrain[next.y][next.x]
+            var cost:int=costs[kind]
+            if cost<0:
                 continue
-            var cost: int = half_cost if road_bonus else half_cost / 2
             # A slow unit can climb ONE adjacent mountain, using its whole
             # move allowance. No chain of mountain shortcuts is permitted.
             if domain == Domains.GROUND and kind == "mountain" and current == origin and points > 0 and cost > budget:
@@ -123,6 +125,10 @@ static func reachable(origin: Vector2i, points: int, terrain: Array, blocked: Ar
             frontier.append(next)
     # Allies are traversable intermediate tiles but never valid destinations.
     # Filter only AFTER the path search so units can move through a friendly line.
+    # No conversion or filtering is needed for ordinary routes without
+    # friendly transit tiles. Distances is a fresh, private dictionary.
+    if not road_bonus and transit_set.is_empty():
+        return distances
     var legal_endpoints: Dictionary = {}
     for cell in distances:
         if cell != origin and transit_set.has(cell):
