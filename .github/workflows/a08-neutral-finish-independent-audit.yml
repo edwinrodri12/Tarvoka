@@ -1,0 +1,66 @@
+name: TARVOKA A08 independent neutral finish evidence audit
+on:
+  push:
+    branches: ['qa/a08-neutral-finish-independent-audit-20261207']
+    paths: ['tools/review_a08_neutral_finish.py','tools/test_review_a08_neutral_finish.py','.github/workflows/a08-neutral-finish-independent-audit.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  contracts:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-pil
+          /usr/bin/python3 -m unittest discover -s tools -p test_review_a08_neutral_finish.py -v
+  audit:
+    runs-on: ubuntu-22.04
+    needs: contracts
+    timeout-minutes: 32
+    env:
+      GH_TOKEN: ${{ github.token }}
+      NATIVE_RUN: '47878421199'
+      EXPECTED_SOURCE: 'a78bdced4595b557175ac2f3d7121faa87cfef17'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Independently bind evidence to tested native commit
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-pil
+          for i in $(seq 1 75); do
+            meta=$(gh run view "$NATIVE_RUN" --json headSha,conclusion,status,workflowName,event)
+            test "$(jq -r .headSha <<< "$meta")" = "$EXPECTED_SOURCE"
+            test "$(jq -r .event <<< "$meta")" = push
+            test "$(jq -r .workflowName <<< "$meta")" = 'TARVOKA A08 neutral panel finish native QA'
+            if test "$(jq -r .status <<< "$meta")" = completed; then
+              test "$(jq -r .conclusion <<< "$meta")" = success
+              break
+            fi
+            sleep 20
+          done
+          test "$(jq -r .conclusion <<< "$meta")" = success
+          mkdir -p /tmp/a08-neutral-exact build/qa/a08-neutral-independent
+          for path in scripts/ui/A08NeutralPanelFinishReview.gd scripts/ui/A08BomberV1.gd scripts/ui/A08InspectionFinishV110.gd scripts/ui/A08ExhaustInspectionReview.gd tests/test_a08_neutral_panel_finish.gd; do
+            mkdir -p "/tmp/a08-neutral-exact/$(dirname "$path")"
+            git show "$EXPECTED_SOURCE:$path" > "/tmp/a08-neutral-exact/$path"
+          done
+          (cd /tmp/a08-neutral-exact && find scripts tests -type f -print0 | sort -z | xargs -0 sha256sum) > /tmp/a08-expected-source.sha256
+          gh run download "$NATIVE_RUN" -n tarvoka-a08-neutral-panel-finish -D /tmp/a08-neutral-evidence
+          (cd /tmp/a08-neutral-evidence && zip -q -r /tmp/a08-neutral-proof.zip .)
+          /usr/bin/python3 tools/review_a08_neutral_finish.py /tmp/a08-neutral-proof.zip --source "$EXPECTED_SOURCE" --source-hashes /tmp/a08-expected-source.sha256 --out build/qa/a08-neutral-independent/receipt.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a08-neutral-independent-audit
+          path: build/qa/a08-neutral-independent/
+          retention-days: 14
