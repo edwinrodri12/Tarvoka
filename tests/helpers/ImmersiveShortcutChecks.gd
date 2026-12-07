@@ -3,7 +3,7 @@ extends RefCounted
 static func run(main: Control, fixture: Dictionary) -> void:
     var board: Control=main.board
     var hud: Control=main.immersive_battle_hud
-    var strip: HBoxContainer=main.compact_tactical_shortcuts
+    var strip: GridContainer=main.compact_tactical_shortcuts
     var buttons: Array=[main.compact_next_unit,main.compact_attention_unit,main.compact_threat_button,main.compact_alerts_button]
     assert(strip.get_parent()==hud and strip.get_child_count()==4)
     assert(not main.battle_hud_commands.is_visible_in_tree())
@@ -22,9 +22,10 @@ static func run(main: Control, fixture: Dictionary) -> void:
         main._layout_compact_comparison()
         await main.get_tree().process_frame
         var rect: Rect2=strip.get_global_rect()
-        assert(strip.is_visible_in_tree(),"Missing tactical shortcuts at %s" % dims)
+        assert(strip.is_visible_in_tree(),"Missing tactical shortcuts at %s, minimum %s, HUD %s" % [dims,strip.get_combined_minimum_size(),hud.size])
+        assert(strip.columns in [2,4])
         assert(hud.get_global_rect().encloses(rect),"Outside HUD at %s" % dims)
-        for other in [hud.top_bar,hud.radar_panel,hud.camera_buttons,hud.unit_panel,hud.end_turn_button,main.compact_compare_button]:
+        for other in [hud.top_bar,hud.radar_panel,hud.camera_buttons,hud.unit_panel,hud.idle_label,hud.end_turn_button,hud.supply_button,hud.order_panel,main.compact_compare_button]:
             if other.is_visible_in_tree():
                 assert(not rect.intersects(other.get_global_rect()),"Shortcut overlap at %s: %s" % [dims,other.name])
         for button in buttons:
@@ -32,6 +33,9 @@ static func run(main: Control, fixture: Dictionary) -> void:
             assert(button.size.x>=44.0 and button.size.y>=44.0)
             assert(not button.clip_text and button.size.x>=button.get_combined_minimum_size().x)
             assert(rect.encloses(button.get_global_rect()))
+        for first in range(buttons.size()):
+            for second in range(first+1,buttons.size()):
+                assert(not buttons[first].get_global_rect().intersects(buttons[second].get_global_rect()))
         layouts+=1
     hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     main.layout_for_size(main.get_viewport_rect().size)
