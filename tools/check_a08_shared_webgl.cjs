@@ -30,6 +30,7 @@ const fs=require('node:fs');
   if(cockpit!==undefined&&(cockpit!=='conformal-v1'||optional!=='structural-v1'))throw Error('Unknown or unsupported A08 cockpit review');
   if(served.a08_cockpit_review!==cockpit)throw Error('Wrong served A08 cockpit review');
   const exhaustReview=manifest.a08_exhaust_review;
+  if(process.env.EXPECTED_A08_EXHAUST_REVIEW!==undefined&&(exhaustReview||'')!==process.env.EXPECTED_A08_EXHAUST_REVIEW)throw Error('Missing or unexpected required A08 exhaust capability');
   if(exhaustReview!==undefined&&(exhaustReview!=='conformal-v1'||cockpit!=='conformal-v1'||!exhaust))throw Error('Unknown or unsupported A08 exhaust review');
   if(served.a08_exhaust_review!==exhaustReview)throw Error('Wrong served exhaust review');
   const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
