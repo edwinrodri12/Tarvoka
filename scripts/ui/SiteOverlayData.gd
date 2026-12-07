@@ -117,7 +117,7 @@ static func _snapshots(state: Dictionary, viewer: int, only_cell: Variant = null
 static func _active_phase(state: Dictionary) -> bool:
     var winner: Variant = state.get("winner",-1)
     var faction: Variant = state.get("faction",-1)
-    return winner is int and winner == -1 and faction is int and faction in [0,1]
+    return winner is int and winner == -1 and faction is int and faction in [0,1] and state.get("units") is Array
 
 static func _friendly_capturer(unit: Variant,viewer: int) -> bool:
     return unit is Dictionary and unit.get("pos") is Vector2i and int(unit.get("faction",-1)) == viewer and Economy.can_capture(unit)
