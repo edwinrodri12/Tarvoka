@@ -335,6 +335,8 @@ var _guard_face_requested: bool = false
 var _guard_lower_face_review: int = 0
 var _guard_face_click_serial: int = 0
 var _guard_face_click_receipt: Dictionary = {}
+var _guard_lower_body_click_serial: int = 0
+var _guard_lower_body_click_receipt: Dictionary = {}
 # One live actor, at most three variants; no global resource pool.
 var _guard_face_cache_owner_id: int = 0
 var _guard_face_cache: Dictionary = {}
@@ -750,7 +752,8 @@ func _guard_entry_evidence()->Dictionary:
         "visible_meshes":visible_meshes,"visible_triangles":triangles,"transparent_surfaces":transparent,
         "contacts":contacts,"curved_shoulders":bool(model_root.get_meta(GuardShoulderReview.FLAG,false)),
         "seated_damage":bool(model_root.get_meta("tarvoka_guard_damage_seated",false)),
-        "framing":_guard_framing_evidence(),"boot_finish":_guard_boot_evidence(),"helmet_trim":_guard_trim_evidence(),"armor_finish":_guard_armor_evidence(),"pack_finish":_guard_pack_evidence(),"face_finish":_guard_face_evidence(),"lower_face_review":_guard_lower_face_evidence()}
+        "framing":_guard_framing_evidence(),"boot_finish":_guard_boot_evidence(),"helmet_trim":_guard_trim_evidence(),"armor_finish":_guard_armor_evidence(),"pack_finish":_guard_pack_evidence(),"face_finish":_guard_face_evidence(),"lower_face_review":_guard_lower_face_evidence(),
+        "lower_body_review":_guard_lower_body_evidence()}
 
 func _guard_boot_evidence()->Dictionary:
     if not is_instance_valid(model_root) or not bool(model_root.get_meta(GuardBootFinish.FLAG,false)):
@@ -832,6 +835,28 @@ func _guard_lower_face_evidence()->Dictionary:
         parts.append({"name":label,"triangles":int(part.mesh.get_faces().size()/3),"visible":part.is_visible_in_tree(),"opaque":material.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and material.albedo_color.a>=0.999})
     return {"variant":"mask" if model_root.has_meta(GuardMaskReview.FLAG) else "jaw","parts":parts}
 
+# Read-only evidence from the five actual mesh instances, including stable
+# resource identity within this actor. An absent/invalid part fails closed.
+func _guard_lower_body_evidence()->Dictionary:
+    if not GuardLowerBodyReview._eligible(model_root):
+        return {}
+    var active: bool=model_root.has_meta(GuardLowerBodyReview.FLAG)
+    var parts: Array[Dictionary]=[]
+    for label in GuardLowerBodyReview.PIECES:
+        var part: MeshInstance3D=model_root.find_child(label,true,false) as MeshInstance3D
+        if part==null or part.mesh==null or not part.material_override is StandardMaterial3D:
+            return {}
+        if active and not part.mesh is ArrayMesh:
+            return {}
+        if not active and not part.mesh is BoxMesh:
+            return {}
+        var material: StandardMaterial3D=part.material_override as StandardMaterial3D
+        # Godot IDs are 64-bit; export decimal strings to avoid JS rounding.
+        parts.append({"name":label,"mesh_id":str(part.mesh.get_instance_id()),
+            "material_id":str(material.get_instance_id()),"triangles":int(part.mesh.get_faces().size()/3),
+            "visible":part.is_visible_in_tree(),"opaque":material.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and material.albedo_color.a>=0.999})
+    return {"active":active,"parts":parts}
+
 # Read-only browser pointer evidence, using real clipped native controls.
 # Report only changes, at a bounded rate; never expose callable game actions.
 func _guard_control_full_rect(control: Control)->Array[float]:
@@ -849,7 +874,7 @@ func _guard_control_full_rect(control: Control)->Array[float]:
 func _guard_web_controls_snapshot()->Dictionary:
     if _role!="line" or (category_picker!=null and category_picker.selected!=0) or not is_instance_valid(_guard_grip_panel):
         return {}
-    var result: Dictionary={"role":"line","tab":studio_active_tab,"camera":_logistic_control_rect(studio_tab_camera),"buttons":{},"scroll":[],"scrollbar":{},"last_face_selection":_guard_face_click_receipt}
+    var result: Dictionary={"role":"line","tab":studio_active_tab,"camera":_logistic_control_rect(studio_tab_camera),"buttons":{},"scroll":[],"scrollbar":{},"last_face_selection":_guard_face_click_receipt,"last_lower_body_selection":_guard_lower_body_click_receipt}
     var ancestor: Node=_guard_grip_panel.get_parent()
     while ancestor!=null:
         if ancestor is ScrollContainer:
@@ -868,6 +893,7 @@ func _guard_web_controls_snapshot()->Dictionary:
             "Protección facial · revisión": key="protection"
             "Mandíbula · prueba": key="jaw"
             "Máscara · prueba": key="mask"
+            "Biselado inferior · comparar": key="lower_body"
         if not key.is_empty():
             var font: Font=button.get_theme_font("font")
             var text_width: float=font.get_string_size(button.text,HORIZONTAL_ALIGNMENT_LEFT,-1,button.get_theme_font_size("font_size")).x
@@ -3374,10 +3400,17 @@ func _guard_swap_lower_face()->bool:
 func _guard_lower_body_button()->void:
     if _role!="line" or infantry_review_lod!=8 or not infantry_review_v2 or not _guard_inspection_frame or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
         return
+    var actor_id: int=model_root.get_instance_id()
     var enabled: bool=not model_root.has_meta(GuardLowerBodyReview.FLAG)
-    if not GuardLowerBodyReview.select(model_root,enabled):
+    var accepted: bool=GuardLowerBodyReview.select(model_root,enabled)
+    if OS.has_feature("web"):
+        _guard_lower_body_click_serial+=1
+        _guard_lower_body_click_receipt={"serial":_guard_lower_body_click_serial,"requested":enabled,
+            "accepted":accepted,"active":model_root.has_meta(GuardLowerBodyReview.FLAG),
+            "same_actor":is_instance_valid(model_root) and model_root.get_instance_id()==actor_id}
+    if not accepted:
         if status_label!=null:
-            status_label.text="Guardia · seleccione protección facial antes del biselado"
+            status_label.text="Guardia · biselado no disponible para esta selección"
         return
     if status_label!=null:
         status_label.text="Guardia · biselado inferior de prueba · misma malla base" if enabled else "Guardia · equipamiento inferior original"
