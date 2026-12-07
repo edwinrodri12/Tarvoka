@@ -85,7 +85,8 @@ func _run()->void:
             for field in ["transform","parent","visible"]:
                 check(before[key][field]==after[key][field],"preserve "+field)
             check(Face._same_bounds(before[key]["bounds"],after[key]["bounds"]),"same envelope")
-            check(part.material_override==coat and part.material_override.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"reuse opaque chin armor")
+            var material: StandardMaterial3D=part.material_override as StandardMaterial3D
+            check(material!=null and material==coat and material.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"reuse opaque chin armor")
             triangles+=int(part.mesh.get_faces().size()/3)
             ids[label]=part.mesh.get_instance_id()
         check(changed==2 and triangles==160 and old_triangles==240,"two replacement plates, lower geometry")
