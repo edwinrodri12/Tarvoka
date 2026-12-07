@@ -56,6 +56,9 @@ var _camera_size: float = 28.0
 var _state_snapshot: Dictionary = {}
 # Per-view invalidation, independent of the Main HUD cache and prior match.
 var _live_sync_key: Variant = null
+# Equal pending dictionary values can belong to a different live ticket.
+# Track the ownership boundary separately from Main's content hash.
+var _live_external_pending := false
 # One short-lived receipt for the last public detailed AI camp action.
 var _camp_ai_receipt: Dictionary = {}
 var _viewing_side: int = 0
@@ -337,7 +340,7 @@ func _layout_3d_unit_detail() -> void:
     InspectionLayout.fit(unit_detail_panel,size,0.45,300.0,420.0,414.0,116.0,86.0,false)
 
 func _open_3d_unit_detail(unit_id: String) -> void:
-    if _live_board==null or not _order_quote.is_empty() or unit_id.is_empty():
+    if _live_board==null or not _order_quote.is_empty() or _has_external_pending_order() or unit_id.is_empty():
         return
     if str(_live_board.get("selected_id"))!=unit_id:
         return
@@ -362,7 +365,7 @@ func _inspect_3d_site(cell: Vector2i) -> void:
     if building_info_panel == null:
         return
     var site: Dictionary = SiteInteraction.describe(_current_state(),cell,_viewing_side)
-    if site.is_empty() or not _order_quote.is_empty():
+    if site.is_empty() or not _order_quote.is_empty() or _has_external_pending_order():
         building_info_panel.hide()
         if site.is_empty():
             _dismissed_site_cell = Vector2i(-1,-1)
@@ -375,7 +378,7 @@ func _inspect_3d_site(cell: Vector2i) -> void:
     building_info_panel.bind_site(site,allowed)
 
 func _request_3d_site_production(site_pos: Vector2i) -> void:
-    if _live_board == null or not _order_quote.is_empty() or (
+    if _live_board == null or not _order_quote.is_empty() or _has_external_pending_order() or (
             not Orders.can_control(_live_board)):
         return
     var view: Dictionary = SiteInteraction.describe(
@@ -671,7 +674,14 @@ func _on_camp_board_action(event:Dictionary) -> void:
 func sync_live_battle(sync_key: int) -> void:
     if not visible or not is_instance_valid(_live_board):
         return
+    var ownership_changed:bool=_has_external_pending_order()!=_live_external_pending
+    var retired_local:bool=not _order_quote.is_empty() and not Orders.owns_preview(_live_board,_order_quote)
+    if retired_local:
+        _drop_3d_quote() # Retire only the local obsolete reference.
+    var refresh_controls:bool=ownership_changed or retired_local
     if _live_sync_key == sync_key:
+        if refresh_controls:
+            _update_order_ui()
         return
     _live_sync_key = sync_key
     var current: Dictionary = _current_state()
@@ -716,7 +726,10 @@ func sync_live_battle(sync_key: int) -> void:
     _a08_move_receipt.clear()
     _m07_ai_receipt={}
     _m03_ai_receipt={}
-    _sync_immersive_hud()
+    if refresh_controls:
+        _update_order_ui()
+    else:
+        _sync_immersive_hud()
     if immersive_hud != null and immersive_hud.radar != null:
         immersive_hud.radar.queue_redraw()
 
@@ -728,6 +741,7 @@ func _sync_immersive_hud() -> void:
         return
     immersive_hud.call("refresh_from_board")
     var external_pending:bool=_has_external_pending_order()
+    _live_external_pending=external_pending
     var cancel_button:Button=immersive_hud.get("order_cancel") as Button
     cancel_button.disabled=external_pending
     cancel_button.tooltip_text="Vuelve a 2D para descartar esta orden." if external_pending else "Descartar orden sin perder la unidad seleccionada"
@@ -939,6 +953,7 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     _disconnect_camp_ai()
     _live_board = null
     _live_sync_key = null
+    _live_external_pending = false
     _order_quote.clear()
     # All four handles belong to the old scene. Preserve only climate weights.
     _climate = null
@@ -1080,9 +1095,9 @@ func _update_order_ui() -> void:
     var external_pending: bool = _has_external_pending_order()
     var active: bool = Orders.can_control(_live_board) and not external_pending
     var pending: bool = active and Orders.owns_preview(_live_board,_order_quote)
-    if pending and building_info_panel != null:
-        building_info_panel.hide() # Combat preview always takes priority.
-    if pending and unit_detail_panel != null:
+    if (pending or external_pending) and building_info_panel != null:
+        building_info_panel.hide() # Any pending order takes priority.
+    if (pending or external_pending) and unit_detail_panel != null:
         unit_detail_panel.hide()
     _cancel_order_button.visible = pending
     _confirm_order_button.visible = pending
@@ -2158,5 +2173,6 @@ func close_view(restore_map_focus: bool = true) -> void:
     _selected_cell = Vector2i(-1,-1)
     _live_board = null
     _live_sync_key = null
+    _live_external_pending = false
     _order_quote.clear()
     _update_order_ui()

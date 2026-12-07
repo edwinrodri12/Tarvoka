@@ -315,10 +315,8 @@ func _run() -> void:
     var fast_final: Dictionary = main.board.state.duplicate(true)
     # Force the precise cache-hit failure even if another UI field changed.
     # The view owns its own sync lifecycle, while the Main HUD stays cached.
-    main._unit_summary_cache_key = hash([main.board.state,main.board.ai_enabled,
-        main.board._ai_running,main.board.selected_id,main.board.inspected_enemy_id,
-        main.board.selected_factory_pos,main.board.inspected_cell,main.board.pending_order,
-        main.board.threat_preview_enabled,main.board.compare_mode,main.board.compare_candidates])
+    main._unit_summary_cache_key = main._battle_summary_key()
+    assert(main._unit_summary_cache_key==main._battle_summary_key())
     var previous_summary_refreshes: int = main.unit_summary_refresh_count
     assert(view._live_sync_key == null)
     main._process(0.0)
