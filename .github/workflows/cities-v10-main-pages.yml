@@ -451,6 +451,10 @@ jobs:
           cat >/tmp/city-camera-layout.gd <<'GD'
           extends SceneTree
 
+          const Identity = preload("res://scripts/ui/CivilianCityFactionIdentityV44.gd")
+          const Style = preload("res://scripts/ui/VisualStyle.gd")
+          const City = preload("res://scripts/ui/CivilianCityTacticalLOD4.gd")
+
           func _initialize() -> void:
               call_deferred("_run")
 
@@ -461,6 +465,54 @@ jobs:
               var result: Array=[rect.position.x/extent.x,rect.position.y/extent.y,rect.size.x/extent.x,rect.size.y/extent.y]
               assert(result[0]>=0 and result[1]>=0 and result[0]+result[2]<=1.001 and result[1]+result[3]<=1.001)
               return result
+
+          # Verify the selector's own connected signal rebuilds the same
+          # live model, with the official V44 materials and no stale nodes.
+          func _palette_model(scene: Control, expected: int) -> Dictionary:
+              var model: Node3D=scene.get("_model") as Node3D
+              assert(is_instance_valid(model) and model.is_inside_tree())
+              assert(model.get_meta("visual_faction",-2)==expected)
+              assert(model.get_meta("visual_damage_stage",-1)==0)
+              assert(model.get_meta("city_faction_identity_version",-1)==44)
+              var stage: Node3D=model.get_node_or_null(Identity.STAGE_NAME) as Node3D
+              assert(stage!=null and stage.get_meta("faction_id",-2)==expected)
+              var tint: Color=Identity.NEUTRAL_SLATE if expected==-1 else Style.faction_color(expected)
+              assert(stage.get_meta("accent_hex","")==tint.to_html(false))
+              var pieces: int=0
+              for child in stage.get_children():
+                  var mesh: MeshInstance3D=child as MeshInstance3D
+                  assert(mesh!=null and mesh.mesh!=null and mesh.visible)
+                  var material: StandardMaterial3D=mesh.material_override as StandardMaterial3D
+                  assert(material!=null and material.albedo_color.is_equal_approx(tint))
+                  pieces+=1
+              assert(pieces>=2 and City.drawable_count(model)>50)
+              return {"faction":expected,"accent":tint.to_html(false),"pieces":pieces,"drawables":City.drawable_count(model),"instance":model.get_instance_id()}
+
+          func _palette_cycle(scene: Control, selector: OptionButton, camera: Camera3D) -> Array:
+              var initial: Transform3D=camera.global_transform
+              var tier: OptionButton=scene.get("_tier") as OptionButton
+              var lod: OptionButton=scene.get("_lod") as OptionButton
+              var damage: OptionButton=scene.get("_damage") as OptionButton
+              assert(tier!=null and lod!=null and damage!=null)
+              assert(tier.selected==1 and lod.selected==1 and damage.selected==0)
+              var results: Array=[_palette_model(scene,-1)]
+              assert(selector.get_item_text(2)=="Pacto Escarlata")
+              # Signal-driven native check: no browser input claim here.
+              # The real OptionButton callback, not an independent builder,
+              # must replace the displayed instance on every selection.
+              for index in [2,0]:
+                  var old_id: int=int(results.back()["instance"])
+                  selector.select(index)
+                  selector.item_selected.emit(index)
+                  await process_frame
+                  var result: Dictionary=_palette_model(scene,index-1)
+                  assert(result["instance"]!=old_id and not is_instance_id_valid(old_id))
+                  assert(result["pieces"]==results[0]["pieces"] and result["drawables"]==results[0]["drawables"])
+                  assert(selector.selected==index and tier.selected==1 and lod.selected==1 and damage.selected==0)
+                  assert(camera.global_transform.is_equal_approx(initial))
+                  results.append(result)
+              assert(results[0]["accent"]!=results[1]["accent"] and results[0]["accent"]==results[2]["accent"])
+              return results
 
           func _run() -> void:
               var args: PackedStringArray=OS.get_cmdline_user_args()
@@ -497,14 +549,17 @@ jobs:
               right.pressed.emit()
               await process_frame
               assert(camera.global_transform.is_equal_approx(initial))
+              var palettes: Array=await _palette_cycle(scene,faction,camera)
+              await RenderingServer.frame_post_draw
               var source: String=OS.get_environment("CITY_ART_SHA")
               assert(source.length()==10)
-              var data: Dictionary={"mode":args[2],"source":source,"native_orbit":true,"width":width,"height":height,"logical":[extent.x,extent.y],"left":_normalized(left,extent),"right":_normalized(right,extent),"scene":_normalized(frame,extent),"faction":_normalized(faction,extent)}
+              var data: Dictionary={"mode":args[2],"source":source,"native_orbit":true,"native_palette_cycle":palettes,"width":width,"height":height,"logical":[extent.x,extent.y],"left":_normalized(left,extent),"right":_normalized(right,extent),"scene":_normalized(frame,extent),"faction":_normalized(faction,extent)}
               var output: FileAccess=FileAccess.open(args[3],FileAccess.WRITE)
               assert(output!=null)
               output.store_string(JSON.stringify(data)+"\n")
               output.close()
               print("CITY_CAMERA_LAYOUT "+JSON.stringify(data))
+              print("PASS CITY NATIVE SELECTOR: neutral -> Pacto Escarlata -> neutral, "+args[2])
               print("PASS CITY CAMERA LAYOUT: "+args[2])
               scene.queue_free()
               await process_frame
@@ -518,6 +573,7 @@ jobs:
               2>&1 | tee "build/city-browser-qa/$mode-native-layout.log"
             if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed|Parse Error:' "build/city-browser-qa/$mode-native-layout.log"; then exit 1; fi
             grep -Fxq "PASS CITY CAMERA LAYOUT: $mode" "build/city-browser-qa/$mode-native-layout.log"
+            grep -Fxq "PASS CITY NATIVE SELECTOR: neutral -> Pacto Escarlata -> neutral, $mode" "build/city-browser-qa/$mode-native-layout.log"
             test -s "build/city-browser-qa/$mode-layout.json"
           done
       - name: Link cities from the EXISTING shared studio without removing the others
