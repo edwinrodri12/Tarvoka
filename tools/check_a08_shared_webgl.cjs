@@ -12,13 +12,16 @@ const fs=require('node:fs');
   const finish=manifest.a08_finish_source_sha256;
   if(finish!==undefined&&!/^[0-9a-f]{64}$/.test(finish))throw Error('Invalid A08 finish digest');
   if(process.env.EXPECTED_A08_FINISH&&finish!==process.env.EXPECTED_A08_FINISH)throw Error('Wrong A08 finish digest');
+  const exhaust=manifest.a08_exhaust_source_sha256;
+  if(exhaust!==undefined&&(!/^[0-9a-f]{64}$/.test(exhaust)||finish===undefined))throw Error('Invalid A08 exhaust dependency digest');
+  if(process.env.EXPECTED_A08_EXHAUST!==undefined&&(exhaust||'')!==process.env.EXPECTED_A08_EXHAUST)throw Error('Wrong A08 exhaust dependency digest');
   const revision=manifest.a08.split(' ')[0].slice(1);
   const manifestUrl=new URL('studio-version.json',base);
   manifestUrl.searchParams.set('rev',manifest.source_commit);
   const res=await fetch(manifestUrl,{headers:{'Cache-Control':'no-cache'}});
   if(!res.ok)throw Error('Manifest HTTP '+res.status);
   const served=await res.json();
-  for(const key of ['source_commit','bundle_sha256','a08','a08_source_sha256','a08_finish_source_sha256'])
+  for(const key of ['source_commit','bundle_sha256','a08','a08_source_sha256','a08_finish_source_sha256','a08_exhaust_source_sha256'])
     if(served[key]!==manifest[key])throw Error('Wrong served '+key);
   const optional=manifest.a08_optional_review;
   if(optional!==undefined&&optional!=='structural-v1')throw Error('Unknown optional A08 review');
