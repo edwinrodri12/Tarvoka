@@ -7,6 +7,8 @@ on:
       - 'tools/test_review_guard_webgl_evidence.py'
       - 'tools/audit_guard_webgl_provenance.py'
       - 'tools/test_audit_guard_webgl_provenance.py'
+      - 'tools/review_guard_pointer_evidence.py'
+      - 'tools/test_review_guard_pointer_evidence.py'
       - '.github/workflows/guard-webgl-audit-contracts.yml'
   pull_request:
     paths:
@@ -16,6 +18,8 @@ on:
       - 'tools/test_guard_studio_navigation.py'
       - 'tools/audit_guard_webgl_provenance.py'
       - 'tools/test_audit_guard_webgl_provenance.py'
+      - 'tools/review_guard_pointer_evidence.py'
+      - 'tools/test_review_guard_pointer_evidence.py'
       - '.github/workflows/guard-webgl-audit-contracts.yml'
   workflow_dispatch:
 permissions:
@@ -33,4 +37,4 @@ jobs:
       - name: Run complete independent guard evidence contracts
         run: |
           cd tools
-          python -m unittest -v test_review_guard_webgl_evidence test_guard_studio_navigation test_audit_guard_webgl_provenance
+          python -m unittest -v test_review_guard_webgl_evidence test_guard_studio_navigation test_audit_guard_webgl_provenance test_review_guard_pointer_evidence

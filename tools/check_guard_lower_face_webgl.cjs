@@ -142,7 +142,7 @@ async function evidence(page,key,triangles){
           const box=await canvas.boundingBox();assert.ok(box&&box.width<=width+1&&box.height<=height+1);
           const changed=previous?compare(previous,png,e.framing.holder_normalized):0;
           if(previous)assert.ok(changed>=16,'no visible geometry delta '+key);
-          frames.push({key,triangles,scrolls,changed,sha256:sha(raw),width:png.width,height:png.height,file});
+          frames.push({key,triangles,scrolls,changed,sha256:sha(raw),width:png.width,height:png.height,file,holder:e.framing.holder_normalized,activation:activation?.receipt||null});
           previous=png;
           for(let repeat=0;repeat<2;repeat++){
             const {receipt,scrolls:repeatScrolls}=await selectWithReceipt(page,canvas,client,mobile,key);
