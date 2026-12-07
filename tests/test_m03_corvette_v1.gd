@@ -147,6 +147,19 @@ func variant(faction:int,lod:int)->int:
         for point in barrel.mesh.get_faces():
             barrel_front=minf(barrel_front,(barrel.transform*point).z)
         var muzzle_collar:MeshInstance3D=turret_detail.get_node("Collar")
+        closed(muzzle_collar,28,0.00001)
+        check(muzzle_collar.get_aabb().size.is_equal_approx(Vector3(0.09,0.048,0.09)),"compact collar preserves dimensions")
+        var collar_arrays:Array=muzzle_collar.mesh.surface_get_arrays(0)
+        var collar_vertices:PackedVector3Array=collar_arrays[Mesh.ARRAY_VERTEX]
+        var collar_normals:PackedVector3Array=collar_arrays[Mesh.ARRAY_NORMAL]
+        check(collar_vertices.size()==84 and collar_normals.size()==84,"compact collar explicit normals")
+        for i in range(collar_vertices.size()):
+            var p:Vector3=collar_vertices[i]
+            var n:Vector3=collar_normals[i]
+            var radial:Vector3=Vector3(p.x,0,p.z).normalized()
+            check(n.is_equal_approx(radial) or n.is_equal_approx(Vector3.UP) or n.is_equal_approx(Vector3.DOWN),"collar radial or cap normal")
+        check((muzzle_collar.material_override as StandardMaterial3D).uv1_triplanar,"preserve collar grain projection")
+
         for point in muzzle_collar.mesh.get_faces():
             collar_front=minf(collar_front,(muzzle_collar.transform*point).z)
         check(opening_faces==16 and floor_faces==6,"real open rim and integrated closed recess")
@@ -762,7 +775,7 @@ func _run()->void:
         var low:int=variant(faction,6)
         var mid:int=variant(faction,8)
         var high:int=variant(faction,13)
-        check(low==1332 and mid==1532 and high==6500,"exact tactical and optimized deck inspection allocations")
+        check(low==1332 and mid==1532 and high==6496,"exact tactical and optimized deck inspection allocations")
     check(workload.size()==135 and resources.size()*3<instances,"135 states and immutable mesh reuse")
     var first:Node3D=Art.build(0,13)
     var second:Node3D=Art.build(1,13)
