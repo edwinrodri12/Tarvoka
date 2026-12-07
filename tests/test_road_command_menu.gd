@@ -8,6 +8,8 @@ const Logistics = preload("res://scripts/core/Logistics.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Inspector = preload("res://scripts/ui/InspectionData.gd")
 const Command = preload("res://scripts/ui/CommandMenu.gd")
+const Orders = preload("res://scripts/ui/Battle3DOrders.gd")
+const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -114,6 +116,8 @@ func _run() -> void:
     assert(not menu.production_purchase_buttons.is_empty())
     assert(board.state == state_before)
     menu.close_requested.emit()
+    _check_production_confirmation(scene,menu)
+    _check_command_navigation(scene,menu)
     # In Android's full-map HUD, a playable supply order is visible without
     # opening the desktop sidebar and reaches the authoritative session.
     var tank: Dictionary = Roles.make_unit("T",0,Vector2i(0,1),"tank")
@@ -130,3 +134,165 @@ func _run() -> void:
     scene.queue_free()
     print("PASS motorized roads and command menu: vehicle bonus, infantry separation, fuel, AI preview, battle navigation, production and compact mobile resupply")
     quit(0)
+
+# Both installations are genuinely legal for the same role. Reject a stale
+# quote even if a different base could have produced the requested unit.
+func _check_production_confirmation(scene:Control,menu:Control)->void:
+    var board:Control=scene.board
+    board.autosave_enabled=false
+    board.ai_enabled=false
+    var original:Dictionary=board.state
+    var original_factory:Vector2i=board.selected_factory_pos
+    var fixture:Dictionary=original.duplicate(true)
+    var first:=Vector2i(0,3)
+    var second:=Vector2i(9,3)
+    for site in fixture["economy"]["sites"]:
+        if site.get("kind")=="factory":
+            site["owner"]=0
+    assert(Economy.valid(fixture["economy"],fixture["terrain"]))
+    assert(Economy.can_purchase(fixture,first,"line") and Economy.can_purchase(fixture,second,"line"))
+    var signals:Array=[]
+    var listener:Callable=func(role:String): signals.append(role)
+    menu.purchase_requested.connect(listener)
+    var denied:=0
+    for mode in ["site","site_roundtrip","equal_replacement","mutated","campaign","ai","pending","cancel","hide","reopen"]:
+        board.state=fixture.duplicate(true)
+        board.cancel_selection()
+        board.selected_factory_pos=first
+        board.campaign_locked=false
+        board._ai_running=false
+        scene._open_command_menu()
+        assert(menu.visible and menu.production_purchase_buttons.has("line"))
+        assert(not menu.production_purchase_buttons["line"].disabled and board.can_purchase_selected("line"))
+        menu.production_purchase_buttons["line"].pressed.emit()
+        assert(menu.pending_production_role=="line" and not menu._production_quote.is_empty())
+        if mode=="site":
+            board.selected_factory_pos=second
+            assert(board.can_purchase_selected("line"))
+        elif mode=="site_roundtrip":
+            var index:int=menu.production_site_positions.find(second)
+            assert(index>=0)
+            menu._change_production_site(index)
+            menu._change_production_site(menu.production_site_positions.find(first))
+            assert(menu._production_quote.is_empty() and board.can_purchase_selected("line"))
+        elif mode=="equal_replacement":
+            var old:Dictionary=board.state
+            board.state=old.duplicate(true)
+            assert(board.state==old and not is_same(board.state,old))
+        elif mode=="mutated":
+            board.state["economy"]["credits"][0]+=1
+            assert(board.can_purchase_selected("line"))
+        elif mode=="campaign":
+            board.campaign_locked=true
+        elif mode=="ai":
+            board._ai_running=true
+        elif mode=="pending":
+            board.selected_id="A"
+            var moves:Dictionary=Hints.for_unit(board.state,"A")["moves"]
+            assert(not moves.is_empty())
+            var intent:Dictionary=Orders.legal_intent(board.state,"A",moves.keys()[0])
+            var pending:Dictionary=Orders.request_preview(board,intent)
+            assert(Orders.owns_preview(board,pending))
+        elif mode=="cancel":
+            menu.production_confirm_dialog.canceled.emit()
+            assert(menu._production_quote.is_empty())
+        elif mode=="hide":
+            menu.hide()
+            assert(menu._production_quote.is_empty())
+        elif mode=="reopen":
+            menu.open_for(board,"Produccion")
+            assert(menu._production_quote.is_empty())
+        var ref:Dictionary=board.state
+        var baseline:Dictionary=ref.duplicate(true)
+        var pending_ref:Dictionary=board.pending_order
+        var pending_before:Dictionary=pending_ref.duplicate(true)
+        menu.production_confirm_dialog.confirmed.emit()
+        assert(signals.is_empty() and is_same(board.state,ref) and board.state==baseline)
+        assert(is_same(board.pending_order,pending_ref) and board.pending_order==pending_before)
+        assert(menu.pending_production_role.is_empty() and menu._production_quote.is_empty())
+        if mode in ["campaign","ai"]:
+            assert(menu.production_purchase_buttons["line"].disabled)
+            assert(not menu.production_candidates["line"]["available"])
+        denied+=1
+        menu.hide()
+    board.campaign_locked=false
+    board._ai_running=false
+    board.state=fixture.duplicate(true)
+    board.cancel_selection()
+    board.selected_factory_pos=first
+    scene._open_command_menu()
+    var expected:Dictionary=Session.purchase(board.state,first,"line")
+    assert(expected["valid"] and board.can_purchase_selected("line"))
+    menu.production_purchase_buttons["line"].pressed.emit()
+    menu.production_confirm_dialog.confirmed.emit()
+    assert(signals==["line"] and board.state==expected["state"] and not menu.visible)
+    var bought:Dictionary=board.state
+    menu.production_confirm_dialog.confirmed.emit()
+    assert(signals==["line"] and is_same(board.state,bought))
+    assert(menu._production_quote.is_empty() and menu.pending_production_role.is_empty())
+    menu.purchase_requested.disconnect(listener)
+    board.state=original
+    board.cancel_selection()
+    board.selected_factory_pos=original_factory
+    assert(denied==10)
+    print("PASS command production identity: ten denied stale confirmations, exact legal purchase and replay isolation")
+
+# The command center may inspect a dossier but a map-navigation action
+# cannot silently clear a staged order, select a dead unit or a rival.
+func _check_command_navigation(scene:Control,menu:Control)->void:
+    var board:Control=scene.board
+    var original:Dictionary=board.state
+    var original_factory:Vector2i=board.selected_factory_pos
+    board.cancel_selection()
+    board.selected_id="A"
+    var moves:Dictionary=Hints.for_unit(board.state,"A")["moves"]
+    assert(not moves.is_empty())
+    var quote:Dictionary=Orders.request_preview(board,Orders.legal_intent(board.state,"A",moves.keys()[0]))
+    assert(Orders.owns_preview(board,quote))
+    var pending_ref:Dictionary=board.pending_order
+    var before:Dictionary=board.state.duplicate(true)
+    var pan:Vector2=board.view_pan
+    var iso_pan:Vector2=board.iso_pan
+    var inspected:Vector2i=board.inspected_cell
+    scene._open_command_menu()
+    assert(menu.visible and menu.production_site_picker.disabled)
+    var row:Control=menu.army_row_nodes["B"]
+    var locate:Button=null
+    for button in row.find_children("*","Button",true,false):
+        if button.text=="Mapa":
+            locate=button
+    assert(locate!=null and locate.disabled)
+    assert(board.selected_factory_pos==Vector2i(-1,-1))
+    menu.inspect_unit_requested.emit("B")
+    menu._change_production_site(0)
+    assert(menu.visible and board.selected_id=="A" and board.selected_factory_pos==Vector2i(-1,-1))
+    assert(Orders.owns_preview(board,quote) and is_same(board.pending_order,pending_ref))
+    assert(board.state==before and board.view_pan==pan and board.iso_pan==iso_pan and board.inspected_cell==inspected)
+    menu.close_requested.emit()
+    Orders.cancel_preview(board,quote)
+    assert(board.pending_order.is_empty())
+    board.state=original.duplicate(true)
+    for unit in board.state["units"]:
+        if unit.get("id")=="B":
+            unit["hp"]=0
+    var altered:Dictionary=board.state.duplicate(true)
+    scene._open_command_menu()
+    var factory:Vector2i=board.selected_factory_pos
+    menu.inspect_unit_requested.emit("B")
+    menu.inspect_unit_requested.emit("X")
+    menu.inspect_unit_requested.emit("__unknown__")
+    # A terminal review may show dossiers, but it must not restore an
+    # actionable map selection from an old button callback.
+    board.state["winner"]=0
+    var terminal:Dictionary=board.state.duplicate(true)
+    menu.inspect_unit_requested.emit("A")
+    assert(menu.visible and board.state==terminal and board.selected_id=="A")
+    board.state["winner"]=-1
+    assert(menu.visible and board.selected_id=="A" and board.selected_factory_pos==factory)
+    assert(board.state==altered and board.view_pan==pan and board.iso_pan==iso_pan and board.inspected_cell==inspected)
+    menu.inspect_unit_requested.emit("A")
+    assert(not menu.visible and board.selected_id=="A" and board.state==altered)
+    board.state=original
+    board.cancel_selection()
+    board.selected_factory_pos=original_factory
+    print("PASS command map navigation: exact pending ticket, disabled map button, three invalid targets, terminal denial and valid recovery")
