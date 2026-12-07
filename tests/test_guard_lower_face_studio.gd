@@ -1,7 +1,7 @@
 extends "res://tests/test_guard_face_finish.gd"
 const Jaw=preload("res://scripts/ui/InfantryGuardJawReview.gd")
 const Mask=preload("res://scripts/ui/InfantryGuardLowerMaskReview.gd")
-const OUT: String="res://build/qa/guard-lower-face-studio"
+const LOWER_FACE_STUDIO_OUT: String="res://build/qa/guard-lower-face-studio"
 
 func _capture_review(view: SubViewport,label: String)->PackedByteArray:
     for i in range(2):
@@ -12,7 +12,7 @@ func _capture_review(view: SubViewport,label: String)->PackedByteArray:
         check(false,"missing real frame")
         return PackedByteArray()
     im.convert(Image.FORMAT_RGBA8)
-    check(im.save_png(OUT+"/"+label+".png")==OK,"save "+label)
+    check(im.save_png(LOWER_FACE_STUDIO_OUT+"/"+label+".png")==OK,"save "+label)
     return im.get_data()
 
 func _assert_variant(studio: Control,variant: int,stage: int)->void:
@@ -33,7 +33,7 @@ func _assert_variant(studio: Control,variant: int,stage: int)->void:
     check(e.get("wrist",1.0)<1e-5 and e.get("elbow",1.0)<1e-5,"physical grip")
 
 func _run()->void:
-    check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))==OK,"output")
+    check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(LOWER_FACE_STUDIO_OUT))==OK,"output")
     root.size=Vector2i(1280,720)
     var scene: PackedScene=load("res://scenes/UnitArtStudioWeb.tscn") as PackedScene
     if scene==null:
@@ -91,7 +91,7 @@ func _run()->void:
     studio.call("_display_role","line")
     check(studio.call("_studio_apply_guard_entry","proteccion") and not studio.model_root.has_meta(Jaw.FLAG),"role switch resets experimental selection")
     studio.free()
-    var file: FileAccess=FileAccess.open(OUT+"/receipt.json",FileAccess.WRITE)
+    var file: FileAccess=FileAccess.open(LOWER_FACE_STUDIO_OUT+"/receipt.json",FileAccess.WRITE)
     if file==null:
         check(false,"receipt")
     else:
