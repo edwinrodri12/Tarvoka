@@ -146,8 +146,10 @@ func _check_purchase_serial_authority() -> void:
             var base: Dictionary = Session.start(units,Scenarios.terrain(0),side,false,false,true,modern)
             var clean: Dictionary = base.duplicate(true)
             assert(Economy.can_purchase(base,factory,"scout"))
+            assert(Economy.can_purchase_any(base,factory,["invalid","scout","line"]))
             var first: Dictionary = Session.purchase(base,factory,"scout")
             assert(first["valid"] and first["unit_id"] == "N1" and base == clean)
+            assert(not Economy.can_purchase_any(first["state"],factory,["line","scout"]))
             for kind in ["duplicate","dead_duplicate","empty_id","numeric_id","missing_id","not_dictionary","exhausted_serial","last_serial_collision","invalid_economy","invalid_terrain"]:
                 var bad: Dictionary = clean.duplicate(true)
                 match kind:
@@ -460,7 +462,7 @@ func _check_batch_purchase()->void:
     all_roles.append_array(Arsenal.ORDER)
     all_roles.append("invalid")
     for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
-        var dense:int=48 if dims.x==10 else (128 if dims.x==24 else 254)
+        var dense:int=48 if dims.x==10 else (128 if dims.x==24 else 248)
         var terrain:Array=[]
         for y in range(dims.y):
             var row:Array=[]
@@ -486,7 +488,7 @@ func _check_batch_purchase()->void:
             var base:Dictionary=Session.start(army,terrain,side,true,true,true,true)
             var sites:Array=base["economy"]["sites"].filter(func(site):return site["owner"]==side and site["kind"]!="city")
             assert(sites.size()==6)
-            for mode in range(8):
+            for mode in range(10):
                 var state:Dictionary=base.duplicate(true)
                 match mode:
                     1: state["economy"]["credits"][side]=0
@@ -500,9 +502,18 @@ func _check_batch_purchase()->void:
                         for site in sites:
                             state["units"].append(Roles.make_unit("B%d"%state["units"].size(),side,site["pos"],"fighter"))
                     7: state["winner"]=1-side
+                    8:
+                        for site in state["economy"]["sites"]:
+                            if site["owner"]==side and site["kind"]!="city":
+                                site["produced_turn"]=state["economy"]["turn"]
+                    9:
+                        for site in state["economy"]["sites"]:
+                            if site["owner"]==side and site["kind"]!="city":
+                                site["owner"]=1-side
                 var frozen:Dictionary=state.duplicate(true)
-                for site in sites:
-                    var pos:Vector2i=site["pos"]
+                for original_site in sites:
+                    var pos:Vector2i=original_site["pos"]
+                    var site:Dictionary=Economy.site_at(state["economy"],pos)
                     var any:bool=false
                     var candidates:Array=[]
                     for role in all_roles:
@@ -536,5 +547,5 @@ func _check_batch_purchase()->void:
                         batch_times.append(after/2.0)
                         pairs+=1
         print("PURCHASE_ANY_AB "+JSON.stringify({"map":str(dims),"units":dense,"pairs":baseline_times.size(),"reference_median_us":_median(baseline_times),"batch_median_us":_median(batch_times)}))
-    assert(batches==288 and singles==batches*all_roles.size() and pairs==120)
-    print("PASS batch purchase authority: 288 factory states, exact single serials and HUD statuses, 120 paired samples")
+    assert(batches==360 and singles==batches*all_roles.size() and pairs==120)
+    print("PASS batch purchase authority: 360 factory states, exact single serials and HUD statuses, 120 paired samples")
