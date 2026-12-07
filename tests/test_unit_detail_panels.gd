@@ -1,6 +1,7 @@
 extends SceneTree
 
 const FullData = preload("res://scripts/ui/UnitDetailData.gd")
+const DetailPanel = preload("res://scripts/ui/UnitDetailPanel.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
@@ -36,6 +37,7 @@ func _run() -> void:
     var details: Dictionary=FullData.inspect(board.state,uid,0)
     assert(str(details.get("kind",""))=="friendly")
     assert(details.has("stat_pairs") and details["stat_pairs"].size()>=10)
+    await _check_retained_detail_rows(details)
     assert(int(details.get("hp",0))==int(chosen["hp"]))
     assert(FullData.inspect(board.state,uid,1).is_empty())
     assert(FullData.inspect(board.state,"missing",0).is_empty())
@@ -96,3 +98,82 @@ func _run() -> void:
     await process_frame
     print("PASS UNIT DETAIL PANELS: real HP/attack/supply, mobile touch, 3D HUD, no enemy leaks or spending")
     quit(0)
+
+
+# Native node identities and actual text, rather than timing assumptions,
+# demonstrate that unchanged-schema updates do not rebuild the grid.
+func _check_retained_detail_rows(details: Dictionary) -> void:
+    var host := Control.new()
+    root.add_child(host)
+    var panel: Control = DetailPanel.new()
+    host.add_child(panel)
+    var closed: Array = []
+    panel.close_requested.connect(func():
+        closed.append(panel.inspected_id)
+        panel.hide()
+    )
+    var frozen: Dictionary=details.duplicate(true)
+    panel.bind_dossier(details)
+    var initial: Array=panel.stats_grid.get_children()
+    var count: int=initial.size()
+    assert(count==details["stat_pairs"].size())
+    var refreshes: int=0
+    for frame in range(32):
+        panel.bind_dossier(details.duplicate(true))
+        assert(panel.stats_grid.get_children()==initial)
+        for index in range(count):
+            var label: Label=initial[index].get_child(0).get_child(1)
+            assert(label.text==str(details["stat_pairs"][index]["value"]))
+        refreshes+=1
+    for frame in range(8):
+        var changed: Dictionary=details.duplicate(true)
+        changed["hp"]=frame+1
+        changed["stat_pairs"][0]["value"]="updated %d"%frame
+        panel.bind_dossier(changed)
+        assert(panel.stats_grid.get_children()==initial)
+        assert(initial[0].get_child(0).get_child(1).text=="updated %d"%frame)
+        assert(panel.health.value==float(frame+1) or panel.health.value==panel.health.max_value)
+        refreshes+=1
+    var other: Dictionary=details.duplicate(true)
+    other["unit_id"]="other-unit"
+    panel.bind_dossier(other)
+    assert(panel.inspected_id=="other-unit")
+    assert(panel.stats_grid.get_children()==initial)
+    assert(initial[0].get_child(0).get_child(1).text==str(details["stat_pairs"][0]["value"]))
+    var changed_schema: Dictionary=other.duplicate(true)
+    changed_schema["stat_pairs"][0]["name"]="TEST"
+    panel.bind_dossier(changed_schema)
+    var replacement: Array=panel.stats_grid.get_children()
+    assert(replacement.size()==count and replacement[0]!=initial[0])
+    assert(replacement[0].get_child(0).get_child(0).text=="TEST")
+    await process_frame
+    for retired in initial:
+        assert(not is_instance_valid(retired))
+    panel.bind_dossier(details)
+    var blocked: int=0
+    for hidden in [panel,host,panel.close_button]:
+        hidden.hide()
+        panel.close_button.pressed.emit()
+        assert(closed.is_empty())
+        blocked+=1
+        hidden.show()
+    panel.close_button.disabled=true
+    panel.close_button.pressed.emit()
+    assert(closed.is_empty())
+    blocked+=1
+    panel.close_button.disabled=false
+    panel.close_button.pressed.emit()
+    assert(closed==[details["unit_id"]] and not panel.visible)
+    panel.close_button.pressed.emit()
+    assert(closed.size()==1)
+    blocked+=1
+    panel.bind_dossier({"kind":"friendly"})
+    panel.close_button.pressed.emit()
+    assert(closed.size()==1 and panel.inspected_id.is_empty())
+    blocked+=1
+    panel.bind_dossier(details)
+    panel.close_button.pressed.emit()
+    assert(closed==[details["unit_id"],details["unit_id"]])
+    assert(details==frozen and refreshes==40 and blocked==6)
+    host.queue_free()
+    print("PASS retained unit detail rows: 40 stable refreshes, schema replacement freed, 6 invalid close signals blocked, 2 valid closes")
