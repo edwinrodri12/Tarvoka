@@ -81,7 +81,9 @@ static func describe(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dict
     # occupancy, fog, remaining movement and turn ownership.
     if active and int(state.get("faction",-1)) == viewer:
         for unit in cap_units:
-            if not bool(unit["at_site"]):
+            # A spent capturer cannot have legal moves. Avoid the full
+            # sight/occupancy/attack projection for this read-only row.
+            if not bool(unit["at_site"]) and bool(unit["ready"]):
                 var legal: Dictionary = Hints.for_unit(state,str(unit["id"]))
                 unit["reachable_now"] = legal.get("moves",{}).has(cell)
     return {

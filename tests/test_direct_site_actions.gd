@@ -8,6 +8,7 @@ const SiteData = preload("res://scripts/ui/SiteInteractionData.gd")
 const SiteBar = preload("res://scripts/ui/SiteActionBar.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const Review = preload("res://scripts/ui/BattleReviewVisibility.gd")
+const Hints = preload("res://scripts/core/TacticalHints.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -88,6 +89,8 @@ func _run() -> void:
     widget.production_button.pressed.emit()
     assert(production_requests.size() == 1 and production_requests[0] == factory)
     _check_review_actions(widget)
+    _check_stable_popup(widget,details,own)
+    _check_spent_capture_routes()
     widget.bind_site({})
     assert(not widget.visible)
     widget.queue_free()
@@ -213,3 +216,82 @@ func _check_review_actions(widget:Control)->void:
     widget.production_button.pressed.emit()
     assert(purchases.size()==count)
     print("PASS read-only site review: 20 projections, 32 blocked stale actions, 16 closed captures, no battle mutation")
+
+# Retain the actual menu items on an identical frame refresh; changes in
+# site, IDs, or labels must replace the old menu, not repurpose a stale row.
+func _check_stable_popup(widget:Control,city:Dictionary,factory:Dictionary)->void:
+    var popup:PopupMenu=widget.capturer_menu.get_popup()
+    var picks:Array=[]
+    widget.capturer_requested.connect(func(uid:String,pos:Vector2i): picks.append([uid,pos]))
+    var frozen:Dictionary=city.duplicate(true)
+    var repeats:int=0
+    widget.bind_site(city)
+    assert(popup.item_count==2)
+    var first_text:String=popup.get_item_text(0)
+    popup.set_item_metadata(0,"unchanged-frame")
+    for frame in range(32):
+        widget.bind_site(city.duplicate(true))
+        assert(popup.get_item_metadata(0)=="unchanged-frame")
+        assert(popup.item_count==2 and popup.get_item_text(0)==first_text)
+        repeats+=1
+    var changed:Dictionary=city.duplicate(true)
+    changed["capturers"][0]["reachable_now"]=false
+    widget.bind_site(changed)
+    assert(popup.get_item_metadata(0)==null and popup.get_item_text(0)!=first_text)
+    popup.set_item_metadata(0,"old-target")
+    var switched:Dictionary=changed.duplicate(true)
+    switched["pos"]=factory["pos"]
+    widget.bind_site(switched)
+    assert(popup.get_item_metadata(0)==null)
+    popup.id_pressed.emit(0)
+    assert(picks.back()==["A",factory["pos"]])
+    popup.set_item_metadata(0,"old-roster")
+    switched["capturers"].reverse()
+    widget.bind_site(switched)
+    assert(popup.get_item_metadata(0)==null)
+    popup.id_pressed.emit(0)
+    assert(picks.back()==["B",factory["pos"]])
+    widget.bind_site({})
+    var count:int=picks.size()
+    popup.id_pressed.emit(0)
+    assert(picks.size()==count and popup.item_count==0)
+    assert(city==frozen and repeats==32)
+    print("PASS stable site popup: 32 identical refreshes, 3 invalidations, cleared selection and exact signals")
+
+# Compare the optimized rows to the former unconditional full hint query.
+# A spent unit remains locatable but must never promise a legal move.
+func _check_spent_capture_routes()->void:
+    var projections:int=0
+    var skipped:int=0
+    for side in [0,1]:
+        var own:=Vector2i(0 if side==0 else 9,3)
+        var forward:int=1 if side==0 else -1
+        for fog in [false,true]:
+            var state:Dictionary=Session.start([
+                Roles.make_unit("A",side,own+Vector2i(forward,0),"line"),
+                Roles.make_unit("B",side,own+Vector2i(forward,1),"scout"),
+                Roles.make_unit("C",side,own+Vector2i(forward,-1),"engineer"),
+                Roles.make_unit("D",side,own+Vector2i(2*forward,0),"line"),
+                Roles.make_unit("X",1-side,Vector2i(8 if side==0 else 1,6),"line")
+            ],Scenarios.terrain(0),side,fog,false,true)
+            for mask in range(16):
+                var current:Dictionary=state.duplicate(true)
+                for index in range(4):
+                    if mask & (1<<index):
+                        if index%2==0:
+                            current["units"][index]["moved"]=true
+                        else:
+                            current["units"][index]["acted"]=true
+                var frozen:Dictionary=current.duplicate(true)
+                var info:Dictionary=SiteData.describe(current,own,side)
+                assert(info["capturer_count"]==4)
+                for row in info["capturers"]:
+                    var reference:bool=Hints.for_unit(current,str(row["id"])).get("moves",{}).has(own)
+                    assert(bool(row["reachable_now"])==reference)
+                    if not bool(row["ready"]):
+                        assert(not reference)
+                        skipped+=1
+                    projections+=1
+                assert(current==frozen)
+    assert(projections==256 and skipped==128)
+    print("PASS spent capture routes: 256 exact movement rows, 128 redundant hint queries avoided, immutable states")
