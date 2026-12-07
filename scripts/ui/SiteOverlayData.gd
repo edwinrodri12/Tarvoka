@@ -90,17 +90,17 @@ static func _own_factory_status(state: Dictionary, site: Dictionary, viewer: int
     if modern:
         roles.append_array(Arsenal.ORDER)
     var min_cost := 9999999
-    var has_role := false
+    var candidates: Array = []
     for role_id in roles:
         var role: String = str(role_id)
         if Economy.producer_for(role,modern) != str(site.get("kind","")):
             continue
-        has_role = true
+        candidates.append(role)
         min_cost = mini(min_cost,Economy.cost(role))
-        if Economy.can_purchase(state,site["pos"],role):
-            return "ready"
-    if not has_role:
+    if candidates.is_empty():
         return "blocked"
+    if Economy.can_purchase_any(state,site["pos"],candidates):
+        return "ready"
     var funds: Array = economy.get("credits",[])
     if funds.size() > viewer and int(funds[viewer]) < min_cost:
         return "funds"
