@@ -145,31 +145,73 @@ class EvidenceTest(unittest.TestCase):
         self.report['scope_matrix'].pop()
         self.save()
         self.assertRaisesRegex(ValueError,'incomplete navigation scope matrix',self.run_audit)
-    def test_scope_cross_checks_catalogue(self):
-        links = sorted(audit.SCOPED_REQUIRED_LINKS | {'?unidad=m07', '?unidad=extra'})
+    def scope_fixture(self):
+        manifest = {key: 'review' for key in audit.SCOPED_OPTIONAL_LINKS
+                    if key != 'logistic_v95_revision'}
+        links = sorted(audit.SCOPED_REQUIRED_LINKS |
+                       {audit.SCOPED_OPTIONAL_LINKS[key] for key in manifest})
         rows = [{'nav': {'links': links.copy()}} for _ in range(12)]
         matrix = [{'destinations': len(links)} for _ in range(18)]
-        audit.audit_scope_destinations({'m07': 'review'}, matrix, rows)
+        return manifest, matrix, rows
+    def test_scope_cross_checks_valid_17(self):
+        manifest, matrix, rows = self.scope_fixture()
+        self.assertEqual(len(rows[0]['nav']['links']), 17)
+        audit.audit_scope_destinations(manifest, matrix, rows)
+    def test_scope_cross_checks_all_optional(self):
+        manifest, matrix, rows = self.scope_fixture()
+        manifest['logistic_v95_revision'] = 'V95'
+        for row in rows:
+            row['nav']['links'].append(audit.SCOPED_OPTIONAL_LINKS['logistic_v95_revision'])
+        for item in matrix:
+            item['destinations'] = 18
+        audit.audit_scope_destinations(manifest, matrix, rows)
+    def test_scope_cross_checks_truncated_count(self):
+        manifest, matrix, rows = self.scope_fixture()
         matrix[0]['destinations'] = 3
         self.assertRaisesRegex(ValueError, 'scope counts', audit.audit_scope_destinations,
-                               {'m07': 'review'}, matrix, rows)
-        matrix[0]['destinations'] = len(links)
+                               manifest, matrix, rows)
+    def test_scope_cross_checks_count_type(self):
+        manifest, matrix, rows = self.scope_fixture()
+        matrix[0]['destinations'] = 17.0
+        self.assertRaisesRegex(ValueError, 'scope counts', audit.audit_scope_destinations,
+                               manifest, matrix, rows)
+    def test_scope_cross_checks_different_views(self):
+        manifest, matrix, rows = self.scope_fixture()
+        for row in rows:
+            row['nav']['links'].append('?unidad=extra')
         rows[1]['nav']['links'][-1] = '?unidad=another'
-        self.assertRaises(ValueError, audit.audit_scope_destinations,
-                          {'m07': 'review'}, matrix, rows)
-        rows[1]['nav']['links'] = links.copy()
+        for item in matrix:
+            item['destinations'] = 18
+        self.assertRaisesRegex(ValueError, 'differ across', audit.audit_scope_destinations,
+                               manifest, matrix, rows)
+    def test_scope_cross_checks_missing_optional(self):
+        manifest, matrix, rows = self.scope_fixture()
         for row in rows:
             row['nav']['links'].remove('?unidad=m07')
         for item in matrix:
-            item['destinations'] -= 1
+            item['destinations'] = 16
         self.assertRaisesRegex(ValueError, 'missing required', audit.audit_scope_destinations,
-                               {'m07': 'review'}, matrix, rows)
+                               manifest, matrix, rows)
+    def test_scope_cross_checks_missing_permanent(self):
+        manifest, matrix, rows = self.scope_fixture()
         for row in rows:
             row['nav']['links'].remove('?unidad=a01')
         for item in matrix:
-            item['destinations'] -= 1
+            item['destinations'] = 16
         self.assertRaisesRegex(ValueError, 'missing required', audit.audit_scope_destinations,
-                               {}, matrix, rows)
+                               manifest, matrix, rows)
+    def test_scope_cross_checks_blank_link(self):
+        manifest, matrix, rows = self.scope_fixture()
+        rows[0]['nav']['links'].append(' ')
+        self.assertRaisesRegex(ValueError, 'malformed', audit.audit_scope_destinations,
+                               manifest, matrix, rows)
+    def test_scope_cross_checks_future_link(self):
+        manifest, matrix, rows = self.scope_fixture()
+        for row in rows:
+            row['nav']['links'].append('?unidad=future')
+        for item in matrix:
+            item['destinations'] = 18
+        audit.audit_scope_destinations(manifest, matrix, rows)
     def test_tiny_model(self):
         self.row('mobile')['info']['framing']['height_ratio']=.20; self.save(); self.assertRaisesRegex(ValueError,'unreadable',self.run_audit)
     def test_clipping(self):
