@@ -1,0 +1,56 @@
+name: TARVOKA M03 archived WebGL action replay
+on:
+  push:
+    branches: [qa/m03-v123-archived-web-actions-20261206]
+    paths:
+      - 'tools/check_m03_archived_actions.cjs'
+      - '.github/workflows/m03-archived-web-actions.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  actions:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify archived public bundle and exercise actual Godot buttons
+        env:
+          GH_TOKEN: ${{ github.token }}
+          M03_ARCHIVE_ROOT: /tmp/m03-public-root
+        run: |
+          set -euo pipefail
+          mkdir -p "$M03_ARCHIVE_ROOT"
+          gh api --method GET "repos/${{ github.repository }}/actions/artifacts/16021597633/zip" > /tmp/m03-public.zip
+          echo 'f026b15cc3531ef0c95d78b37892e1fdbfd5413f9b6b2941974d2f7d8d69028e  /tmp/m03-public.zip' | sha256sum -c -
+          python3 - <<'PY'
+          import os, tarfile, zipfile
+          from pathlib import Path
+          root=Path(os.environ['M03_ARCHIVE_ROOT'])
+          with zipfile.ZipFile('/tmp/m03-public.zip') as archive:
+              with archive.open('artifact.tar') as stream, tarfile.open(fileobj=stream,mode='r|') as tar:
+                  for member in tar:
+                      name=member.name.removeprefix('./')
+                      if member.isfile() and '/' not in name and (name.startswith('index.') or name=='studio-version.json'):
+                          (root/name).write_bytes(tar.extractfile(member).read())
+          PY
+          npm install --no-save playwright-core pngjs
+          node --check tools/check_m03_archived_actions.cjs
+          python3 -m http.server 8137 --directory "$M03_ARCHIVE_ROOT" >/tmp/m03-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 20); do curl -fsS http://127.0.0.1:8137/studio-version.json >/dev/null && break; sleep 1; done
+          node tools/check_m03_archived_actions.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-archived-web-actions
+          path: build/qa/m03-web-actions/
+          if-no-files-found: warn
+          retention-days: 14
