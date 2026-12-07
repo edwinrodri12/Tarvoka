@@ -175,6 +175,27 @@ class GuardReceiptTest(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 audit.verify(self.target, {**receipt, key: "0" * 64}, COMMIT)
 
+    def test_lower_body_provenance(self):
+        self.fixture("mask")
+        adapter = (self.source / audit.ADAPTER).read_bytes() + b"const GuardLowerBodyReview = preload('body.gd')\n"
+        for root in (self.source, self.target):
+            self.write(root, audit.ADAPTER, adapter)
+            self.write(root, audit.BODY, b"body geometry")
+        receipt = audit.capture(self.source, self.target, COMMIT)
+        self.assertEqual(receipt["guard_lower_body_sha256"], audit.digest(b"body geometry"))
+        self.write(self.target, audit.ADAPTER, adapter.replace(audit.ANCHOR, audit.ANCHOR + audit.G09, 1))
+        self.assertIn("guard_lower_body_sha256", audit.verify(self.target, receipt, COMMIT))
+        broken = copy.copy(receipt)
+        del broken["guard_lower_body_sha256"]
+        with self.assertRaises(ValueError):
+            audit.verify(self.target, broken, COMMIT)
+        self.write(self.target, audit.BODY, b"tampered")
+        with self.assertRaises(ValueError):
+            audit.verify(self.target, receipt, COMMIT)
+        (self.target / audit.BODY).unlink()
+        with self.assertRaises(ValueError):
+            audit.verify(self.target, receipt, COMMIT)
+
     def test_invalid_fields(self):
         receipt = self.fixture("finish")
         for key, value in (("active", 1), ("active", "true"), ("source_commit", "b" * 40),

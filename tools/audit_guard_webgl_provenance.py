@@ -20,6 +20,7 @@ PACK = "scripts/ui/InfantryGuardPackFinish.gd"
 FACE = "scripts/ui/InfantryGuardFaceFinish.gd"
 JAW = "scripts/ui/InfantryGuardJawReview.gd"
 MASK = "scripts/ui/InfantryGuardLowerMaskReview.gd"
+BODY = "scripts/ui/InfantryGuardLowerBodyReview.gd"
 MARKER = b"func _guard_entry_evidence()"
 ANCHOR = b"func _ready() -> void:\n    super._ready()\n"
 G09 = (
@@ -52,6 +53,10 @@ def lower_face_files(adapter):
         files.append((JAW, "guard_jaw_sha256"))
     if mask:
         files.append((MASK, "guard_lower_mask_sha256"))
+    if b"GuardLowerBodyReview" in adapter:
+        require(all(marker in adapter for marker in (b"GuardFaceFinish", b"GuardArmorFinish", b"GuardPackFinish")),
+                "lower-body finish missing certified dependencies")
+        files.append((BODY, "guard_lower_body_sha256"))
     return files
 
 
