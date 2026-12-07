@@ -66,6 +66,9 @@ func _exercise_side(main: Control, side: int) -> void:
     assert(view.tap_battle_cell(start))
     assert(board.selected_id == str(chosen["id"]))
     assert(hud.unit_panel.visible)
+    _check_external_pending_return(main,view,str(chosen["id"]),start,target)
+    assert(view.visible and board.selected_id==str(chosen["id"]))
+    assert(hud.unit_panel.visible)
     assert(view.tap_battle_cell(target))
     assert(hud.order_panel.visible and board.state == baseline)
     assert(view._cursor.material_override.albedo_color == Color("#5BD8FF"))
@@ -85,6 +88,63 @@ func _exercise_side(main: Control, side: int) -> void:
             landed = unit["pos"] == target
     assert(landed)
     _check_visible_units(view,board.state,side)
+
+# Both sides exercise an external quote with and without a retired local
+# predecessor. Real 2D cancellation is the only way this view relinquishes it.
+func _check_external_pending_return(main:Control,view:Control,uid:String,origin:Vector2i,target:Vector2i)->void:
+    var board:Control=main.board
+    var hud:Control=view.immersive_hud
+    var baseline:Dictionary=board.state.duplicate(true)
+    var turn_signals:Array=[]
+    var listener:Callable=func(): turn_signals.append(true)
+    view.end_turn_requested.connect(listener)
+    for replace_local in [false,true]:
+        assert(board.pending_order.is_empty() and view._order_quote.is_empty())
+        assert(board.selected_id==uid)
+        if replace_local:
+            assert(view.tap_battle_cell(target))
+            assert(Orders.owns_preview(board,view._order_quote))
+        var external:Dictionary=Orders.request_preview(board,Orders.legal_intent(board.state,uid,target))
+        assert(Orders.owns_preview(board,external) and not Orders.owns_preview(board,view._order_quote))
+        var pending_ref:Dictionary=board.pending_order
+        var pending_before:Dictionary=pending_ref.duplicate(true)
+        var scene_id:int=view._scene.get_instance_id()
+        var camera:Vector3=view._look_at
+        var selection:String=board.selected_id
+        view._update_order_ui()
+        assert(hud.order_panel.visible and hud.order_cancel.disabled)
+        assert(hud.order_title.text=="ORDEN EN OTRA VISTA" and hud.order_detail.text=="Vuelve a 2D para cancelar.")
+        assert(hud.order_detail.tooltip_text.is_empty() and hud.order_cancel.tooltip_text.contains("2D"))
+        assert(not hud.attack_target_button.visible and not hud.camp_confirm_button.visible)
+        assert(not hud.camp_action_button.visible and not view._choose_unit_button.visible and not view._move_here_button.visible)
+        assert(hud.end_turn_button.disabled and not view._confirm_order_button.visible)
+        # Even direct signals or methods cannot bypass the presentation lock.
+        hud.end_turn_button.pressed.emit()
+        assert(turn_signals.is_empty())
+        assert(not view._select_3d_unit(uid))
+        assert(not view._preview_3d_intent(Orders.legal_intent(board.state,uid,target)))
+        assert(not view.tap_battle_cell(target))
+        assert(not view.tap_battle_cell(origin))
+        hud.order_cancel.pressed.emit()
+        hud.end_turn_button.pressed.emit()
+        assert(turn_signals.is_empty() and view._order_quote.is_empty())
+        assert(board.state==baseline and board.selected_id==selection)
+        assert(is_same(board.pending_order,pending_ref) and board.pending_order==pending_before and Orders.owns_preview(board,external))
+        assert(view._scene.get_instance_id()==scene_id and view._look_at.is_equal_approx(camera))
+        view.close_view()
+        assert(not view.visible and Orders.owns_preview(board,external) and is_same(board.pending_order,pending_ref))
+        var classic:Control=main.immersive_battle_hud
+        classic.refresh_from_board()
+        assert(classic.order_panel.visible and not classic.order_cancel.disabled)
+        classic.order_cancel.pressed.emit()
+        assert(board.pending_order.is_empty() and not Orders.owns_preview(board,external))
+        assert(board.state==baseline and board.selected_id==uid)
+        main._open_battle_3d()
+        assert(view.visible and view._order_quote.is_empty())
+        assert(not hud.order_panel.visible and not hud.order_cancel.disabled)
+        assert(not hud.end_turn_button.disabled)
+        assert(board.selected_id==uid and board.state==baseline)
+    view.end_turn_requested.disconnect(listener)
 
 func _test_attack(main: Control) -> void:
     var board: Control = main.board
@@ -168,5 +228,6 @@ func _run() -> void:
     assert(not view.visible)
     main.queue_free()
     await process_frame
+    print("PASS 3D external order return: four exact tickets, read-only 3D controls and 2D cancellation across both sides")
     print("PASS TARVOKA 3D multi-turn hotseat: both sides, own fog, camera gestures, safe movement, attack, round trip")
     quit(0)

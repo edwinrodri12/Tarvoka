@@ -720,10 +720,24 @@ func sync_live_battle(sync_key: int) -> void:
     if immersive_hud != null and immersive_hud.radar != null:
         immersive_hud.radar.queue_redraw()
 
+func _has_external_pending_order() -> bool:
+    return is_instance_valid(_live_board) and not (_live_board.get("pending_order") as Dictionary).is_empty() and not Orders.owns_preview(_live_board,_order_quote)
+
 func _sync_immersive_hud() -> void:
     if immersive_hud == null or not _immersive_mode or _live_board == null:
         return
     immersive_hud.call("refresh_from_board")
+    var external_pending:bool=_has_external_pending_order()
+    var cancel_button:Button=immersive_hud.get("order_cancel") as Button
+    cancel_button.disabled=external_pending
+    cancel_button.tooltip_text="Vuelve a 2D para descartar esta orden." if external_pending else "Descartar orden sin perder la unidad seleccionada"
+    if external_pending:
+        # This view cannot cancel or replace another view's ticket. Do not
+        # leave an affirmative shared-HUD instruction or an inert X.
+        immersive_hud.order_panel.show()
+        immersive_hud.order_title.text="ORDEN EN OTRA VISTA"
+        immersive_hud.order_detail.text="Vuelve a 2D para cancelar."
+        immersive_hud.order_detail.tooltip_text=""
     # Shared HUD sees the board's pending order, but this view may only
     # change or confirm its own exact quote. Never adopt an external order.
     var choices:Dictionary=Orders.attack_choices(_live_board,_order_quote)
@@ -764,7 +778,7 @@ func _open_3d_objectives() -> void:
     objectives_requested.emit()
 
 func _end_turn_3d() -> void:
-    if not Orders.can_control(_live_board) or not _order_quote.is_empty():
+    if not Orders.can_control(_live_board) or not _order_quote.is_empty() or _has_external_pending_order():
         return
     end_turn_requested.emit()
     if _live_board == null:
@@ -1063,7 +1077,8 @@ func _current_state() -> Dictionary:
 func _update_order_ui() -> void:
     if _order_note == null:
         return
-    var active: bool = Orders.can_control(_live_board)
+    var external_pending: bool = _has_external_pending_order()
+    var active: bool = Orders.can_control(_live_board) and not external_pending
     var pending: bool = active and Orders.owns_preview(_live_board,_order_quote)
     if pending and building_info_panel != null:
         building_info_panel.hide() # Combat preview always takes priority.
@@ -1087,7 +1102,7 @@ func _update_order_ui() -> void:
                 camp_button.tooltip_text="Construir campamento "+str(camp_intent["target_id"]) if camp_intent["kind"]=="deploy_camp" else "Atacar la estructura, no a su ocupante"
                 camp_button.show()
     if not active:
-        _order_note.text = "Solo inspección: no es tu turno o la partida ha terminado."
+        _order_note.text = "Orden en otra vista. Vuelve a 2D para cancelar." if external_pending else "Solo inspección: no es tu turno o la partida ha terminado."
         return
     if _selected_cell.x >= 0:
         _choose_unit_button.visible = not Orders.visible_friends(
@@ -1130,6 +1145,8 @@ func _cancel_3d_order() -> void:
     _update_order_ui()
 
 func _select_3d_unit(unit_id: String) -> bool:
+    if _has_external_pending_order():
+        return false
     _drop_3d_quote()
     if not Orders.select(_live_board,unit_id):
         return false
@@ -1139,7 +1156,7 @@ func _select_3d_unit(unit_id: String) -> bool:
     return true
 
 func _preview_3d_intent(intent: Dictionary) -> bool:
-    if _live_board == null or intent.is_empty():
+    if _live_board == null or intent.is_empty() or _has_external_pending_order():
         return false
     _drop_3d_quote()
     _order_quote = Orders.request_preview(_live_board,intent)
@@ -1185,6 +1202,13 @@ func tap_battle_cell(cell: Vector2i) -> bool:
         return false
     if _live_board == null:
         return inspect_cell(cell)
+    if _has_external_pending_order():
+        # Retire only our obsolete local quote. Preserve the exact external
+        # dictionary/ticket and refuse even a different selection or target.
+        if not _order_quote.is_empty():
+            _drop_3d_quote()
+        _update_order_ui()
+        return false
     if bool(_live_board.get("_ai_running")):
         return false
     if _current_state() != _state_snapshot:
