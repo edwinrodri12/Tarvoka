@@ -100,6 +100,19 @@ static func _snapshots(state: Dictionary, viewer: int, only_cell: Variant = null
             return result
     return result
 
+# Read-only status for the actual owned facility, not a caller-provided site.
+# This avoids recomputing map visibility in already authorized inspection.
+static func owned_factory_status(state: Dictionary, cell: Vector2i, viewer: int) -> String:
+    if viewer not in [0,1] or not state.get("economy") is Dictionary:
+        return "unknown"
+    var economy: Dictionary = state["economy"]
+    var site: Dictionary = Economy.site_at(economy,cell)
+    if site.is_empty() or int(site.get("owner",-1)) != viewer or str(site.get("kind","")) == "city":
+        return "unknown"
+    if ReviewVisibility.finished(state):
+        return "wait"
+    return _own_factory_status(state,site,viewer,bool(economy.get("modern",false)))
+
 static func _own_factory_status(state: Dictionary, site: Dictionary, viewer: int, modern: bool) -> String:
     var economy: Dictionary = state["economy"]
     if int(site.get("produced_turn",-1)) == int(economy.get("turn",-2)):

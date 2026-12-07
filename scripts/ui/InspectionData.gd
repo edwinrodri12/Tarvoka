@@ -9,6 +9,8 @@ const Hints = preload("res://scripts/core/TacticalHints.gd")
 const Terrain = preload("res://scripts/core/TerrainTactics.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
+const SiteOverlays = preload("res://scripts/ui/SiteOverlayData.gd")
+const ReviewVisibility = preload("res://scripts/ui/BattleReviewVisibility.gd")
 
 # A read-only view model for both the full sidebar and the Android battle HUD.
 # It must never change the game state or reveal hidden enemies/sites.
@@ -89,9 +91,14 @@ static func _installation(state: Dictionary, site: Dictionary, position: Vector2
         body += "\nIngreso: +%d creditos por turno de su propietario" % income
         body += "\nCaptura: infanteria al finalizar el turno"
     elif owned_by_viewer:
-        var site_turn: int = int(site.get("produced_turn",-1))
-        var active_turn: int = int(state.get("economy",{}).get("turn",-2))
-        body += "\n%s · elige unidad en Opciones" % ("Ya produjo este turno" if site_turn == active_turn else "Lista para producir")
+        if ReviewVisibility.finished(state):
+            body += "\nPartida terminada · Producción cerrada"
+        else:
+            var status: String = SiteOverlays.owned_factory_status(state,position,viewer)
+            var descriptions := {"ready":"Lista para producir · elige unidad en Opciones",
+                "used":"Ya produjo este turno","wait":"Esperando turno",
+                "funds":"Fondos insuficientes","blocked":"Producción bloqueada"}
+            body += "\n" + str(descriptions.get(status,"Producción no disponible"))
     else:
         body += "\nProduce unidades para su propietario"
     return _card("building",title,body)

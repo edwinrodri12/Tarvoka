@@ -8,6 +8,7 @@ const Visibility = preload("res://scripts/core/Visibility.gd")
 const SiteData = preload("res://scripts/ui/SiteOverlayData.gd")
 const SitePaint = preload("res://scripts/ui/SiteOverlayPainter.gd")
 const Dossier = preload("res://scripts/ui/UnitDossierData.gd")
+const Inspector = preload("res://scripts/ui/InspectionData.gd")
 const Board = preload("res://scripts/ui/TouchBoard.gd")
 const Iso = preload("res://scripts/ui/IsoProjection.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
@@ -131,6 +132,7 @@ func _run() -> void:
     # Markers always follow tile hitboxes, never become clickable fake units.
     board.queue_free()
     _check_targeted_projection()
+    _check_factory_inspection_text()
     print("PASS map site overlays: owner visibility, city income, end-turn capture, true factory status, classic and iso render")
     quit(0)
 
@@ -239,3 +241,55 @@ func _check_targeted_projection()->void:
         print("SITE_TARGET_AB "+JSON.stringify({"map":str(dims),"units":count,"pairs":n,"full_median_us":(previous[n/2-1]+previous[n/2])*0.5,"target_median_us":(targeted[n/2-1]+targeted[n/2])*0.5}))
     assert(comparisons==432 and pairs==48 and duplicate_checks==12)
     print("PASS targeted site projection: 432 exact markers, 12 duplicate cases, 48 paired samples and detached results")
+
+# The textual fallback must agree with the actual map marker and never
+# advertise production while blocked, broke, off-turn or terminal.
+func _check_factory_inspection_text()->void:
+    var checks:int=0
+    var adversaries:int=0
+    var terrain:Array=Scenarios.terrain(0)
+    var invalid:=Vector2i(-1,-1)
+    var texts:Array=["Lista para producir","Ya produjo este turno",
+        "Esperando turno","Fondos insuficientes","Producción bloqueada",
+        "Partida terminada · Producción cerrada"]
+    var statuses:Array=["ready","used","wait","funds","blocked","wait"]
+    for modern in [false,true]:
+        for side in [0,1]:
+            var own:=Vector2i(0 if side==0 else 9,3)
+            var enemy:=Vector2i(9 if side==0 else 0,3)
+            for fog in [false,true]:
+                var base:Dictionary=Session.start([
+                    Roles.make_unit("A",side,own+Vector2i(1 if side==0 else -1,0),"line"),
+                    Roles.make_unit("X",1-side,enemy+Vector2i(-1 if side==0 else 1,0),"line")
+                ],terrain,side,fog,false,true,modern)
+                for mode in range(6):
+                    var state:Dictionary=base.duplicate(true)
+                    match mode:
+                        1: Economy.site_at(state["economy"],own)["produced_turn"]=state["economy"]["turn"]
+                        2: state["faction"]=1-side
+                        3: state["economy"]["credits"][side]=0
+                        4: state["units"].append(Roles.make_unit("BLOCK",side,own,"line"))
+                        5: state["winner"]=side
+                    var frozen:Dictionary=state.duplicate(true)
+                    var marker:Dictionary=SiteData.snapshot_at(state,own,side)
+                    assert(marker["status"]==statuses[mode])
+                    assert(SiteData.owned_factory_status(state,own,side)==statuses[mode])
+                    var card:Dictionary=Inspector.inspect(state,"","",invalid,own,side)
+                    assert(card["kind"]=="building" and str(card["body"]).contains(texts[mode]))
+                    assert(str(card["body"]).contains("elige unidad en Opciones")==(mode==0))
+                    assert(SiteData.owned_factory_status(state,enemy,side)=="unknown")
+                    assert(state==frozen)
+                    checks+=1
+                if fog:
+                    base["explored"][str(side)].append(enemy)
+                    assert(not Visibility.visible_cells(base,side).has(enemy))
+                    var hidden:Dictionary=Inspector.inspect(base,"","",invalid,enemy,side)
+                    assert(hidden["kind"]=="building" and str(hidden["title"]).contains("sin confirmar"))
+                    var changed:Dictionary=base.duplicate(true)
+                    changed["economy"]["credits"][1-side]=0
+                    Economy.site_at(changed["economy"],enemy)["produced_turn"]=changed["economy"]["turn"]
+                    assert(Inspector.inspect(changed,"","",invalid,enemy,side)==hidden)
+                    assert(SiteData.owned_factory_status(changed,enemy,side)=="unknown")
+                    adversaries+=1
+    assert(checks==48 and adversaries==4)
+    print("PASS factory inspection truth: 48 own status cards, 4 hidden production adversaries, no battle mutation")
