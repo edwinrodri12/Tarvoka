@@ -1,7 +1,7 @@
 name: TARVOKA A08 mobile landscape native touch QA
 on:
   push:
-    branches: ['qa/a08-v1102-mobile-touch-20261206', 'qa/a08-mobile-damage-v2-20261206', 'qa/a08-public-touch-proof-20261206', 'qa/a08-browser-loaded-pck-20261206', 'qa/a08-structural-touch-20261207', 'qa/a08-cockpit-touch-20261207']
+    branches: ['qa/a08-cockpit-touch-replay-20261207']
     paths:
       - 'tools/check_a08_webgl_mobile_touch.cjs'
       - '.github/workflows/a08-webgl-mobile-touch.yml'
@@ -31,7 +31,7 @@ on:
         default: false
         type: boolean
       review:
-        description: 'Optional structural or cockpit review (empty = standard)'
+        description: 'Optional structural review (empty = standard)'
         required: false
         default: ''
         type: string
@@ -55,13 +55,13 @@ jobs:
           node --check tools/check_a08_webgl_mobile_touch.cjs
           node tools/check_a08_webgl_mobile_touch.cjs --self-test
       - name: Test real mobile touch controls on the exact archived native WebGL build
-        if: github.event_name == 'workflow_dispatch' || github.ref_name == 'qa/a08-v1102-mobile-touch-20261206'
+        if: github.event_name == 'push' && github.ref_name == 'qa/a08-cockpit-touch-replay-20261207'
         env:
-          A08_EXTENDED_TOUCH: ${{ inputs.extended || false }}
-          A08_POINTER_PUBLIC: ${{ inputs.public || false }}
-          A08_POINTER_REVIEW: ${{ inputs.review || '' }}
-          PAGES_RUN: ${{ inputs.pages_run || '47598073368' }}
-          A08_POINTER_SOURCE: ${{ inputs.source || 'deba0ad4f3302b65f2597886aeeb2e8ca66612fc' }}
+          A08_EXTENDED_TOUCH: 'true'
+          A08_POINTER_PUBLIC: 'false'
+          A08_POINTER_REVIEW: cockpit
+          PAGES_RUN: '47723486156'
+          A08_POINTER_SOURCE: 'f4670929c9404f6b54daf4034c481eff73682530'
         run: |
           set -euo pipefail
           [[ "$PAGES_RUN" =~ ^[0-9]+$ && "$A08_POINTER_SOURCE" =~ ^[0-9a-f]{40}$ ]]
@@ -80,16 +80,19 @@ jobs:
             export A08_POINTER_FINISH=$(sha256sum /tmp/a08-pointer-finish.gd | cut -d ' ' -f1)
           fi
           if [[ -n "$A08_POINTER_REVIEW" ]]; then
-            [[ "$A08_POINTER_REVIEW" == structural || "$A08_POINTER_REVIEW" == cockpit ]]
+            test "$A08_POINTER_REVIEW" = cockpit
             test "$A08_EXTENDED_TOUCH" = true
             grep -F 'const STRUCTURE_FLAG:String="a08_structural_panel_review"' /tmp/a08-pointer-finish.gd
-            if [[ "$A08_POINTER_REVIEW" == cockpit ]]; then
-              grep -F 'const COCKPIT_TRIANGLE_BUDGET:int=440' /tmp/a08-pointer-finish.gd
-              grep -F 'func _conformal_canopy_frame(' /tmp/a08-pointer-finish.gd
-            fi
           fi
           mkdir -p /tmp/a08-pointer-archive /tmp/a08-pointer-web build/qa/a08-webgl-touch
-          gh run download "$PAGES_RUN" -n github-pages -D /tmp/a08-pointer-archive
+          meta=$(gh api "repos/$GH_REPO/actions/runs/$PAGES_RUN/artifacts?per_page=100" --jq '[.artifacts[] | select(.name=="github-pages" and .expired==false)]')
+          test "$(jq length <<< "$meta")" = 1
+          test "$(jq -r '.[0].id' <<< "$meta")" = 16019940592
+          test "$(jq -r '.[0].digest' <<< "$meta")" = sha256:a1128cc8ac9ba0c498231c86aafe8d86792104250df8cf57434156094e652c76
+          gh api "repos/$GH_REPO/actions/artifacts/16019940592/zip" >/tmp/a08-pages.zip
+          echo 'a1128cc8ac9ba0c498231c86aafe8d86792104250df8cf57434156094e652c76  /tmp/a08-pages.zip' | sha256sum -c -
+          unzip -tq /tmp/a08-pages.zip
+          unzip -q /tmp/a08-pages.zip -d /tmp/a08-pointer-archive
           python3 - <<'PY'
           import json,hashlib,os,tarfile
           from pathlib import Path
@@ -134,9 +137,103 @@ jobs:
           done
           timeout 240s node tools/check_a08_webgl_mobile_touch.cjs 2>&1 | tee build/qa/a08-webgl-touch/touch.log
       - uses: actions/upload-artifact@v4
-        if: always() && (github.event_name == 'workflow_dispatch' || github.ref_name == 'qa/a08-v1102-mobile-touch-20261206')
+        if: always() && github.event_name == 'push'
         with:
           name: tarvoka-a08-webgl-mobile-touch
           path: build/qa/a08-webgl-touch/
           if-no-files-found: warn
+          retention-days: 14
+
+  audit_replay:
+    needs: mobile_touch
+    if: github.event_name == 'push' && github.ref_name == 'qa/a08-cockpit-touch-replay-20261207'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TOUCH_RUN: ${{ github.run_id }}
+      PAGES_RUN: '47723486156'
+      SOURCE: 'f4670929c9404f6b54daf4034c481eff73682530'
+      EXTENDED: 'true'
+      PUBLIC: 'false'
+      REQUIRE_LOADED: 'false'
+      REVIEW: cockpit
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate independent auditor fixtures
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-pil
+          /usr/bin/python3 -m unittest discover -s tools -p test_review_a08_touch.py -v
+      - name: Independently recalculate cockpit touch evidence
+        run: |
+          set -euo pipefail
+          [[ "$TOUCH_RUN" =~ ^[0-9]+$ && "$PAGES_RUN" =~ ^[0-9]+$ && "$SOURCE" =~ ^[0-9a-f]{40}$ ]]
+          pagesmeta=$(gh run view "$PAGES_RUN" --json headSha,conclusion,workflowName)
+          test "$(jq -r .conclusion <<< "$pagesmeta")" = success
+          test "$(jq -r .workflowName <<< "$pagesmeta")" = "Publish TARVOKA native 3D art studio"
+          test "$(jq -r .headSha <<< "$pagesmeta")" = "$SOURCE"
+          get_zip() {
+            local run="$1" name="$2" dest="$3" meta id digest
+            meta=$(gh api "repos/$GH_REPO/actions/runs/$run/artifacts?per_page=100" --jq "[.artifacts[] | select(.name == \"$name\" and .expired == false)]")
+            test "$(jq length <<< "$meta")" = 1
+            id=$(jq -r '.[0].id' <<< "$meta")
+            digest=$(jq -r '.[0].digest' <<< "$meta")
+            [[ "$id" =~ ^[0-9]+$ && "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            gh api "repos/$GH_REPO/actions/artifacts/$id/zip" >"$dest"
+            echo "${digest#sha256:}  $dest" | sha256sum -c -
+          }
+          get_zip "$TOUCH_RUN" tarvoka-a08-webgl-mobile-touch /tmp/a08-touch.zip
+          get_zip "$PAGES_RUN" tarvoka-a08-webgl-replay /tmp/a08-replay.zip
+          git show "$SOURCE:scripts/ui/A08BomberV1.gd" >/tmp/a08-model.gd
+          model=$(sha256sum /tmp/a08-model.gd | cut -d ' ' -f1)
+          revision=$(sed -n 's/^const REVISION := "\([0-9.]*\)"$/\1/p' /tmp/a08-model.gd)
+          /usr/bin/python3 -m zipfile -t /tmp/a08-replay.zip
+          unzip -p /tmp/a08-replay.zip studio-version.json >/tmp/a08-manifest.json
+          test "$(jq -r .source_commit /tmp/a08-manifest.json)" = "$SOURCE"
+          test "$(jq -r .a08_source_sha256 /tmp/a08-manifest.json)" = "$model"
+          test "$(jq -r .a08 /tmp/a08-manifest.json)" = "V$revision EN REVISION"
+          finish=''
+          if python3 -c 'import sys; sys.exit(tuple(map(int,sys.argv[1].split("."))) < (1,10,3))' "$revision"; then
+            git show "$SOURCE:scripts/ui/A08InspectionFinishV110.gd" >/tmp/a08-finish.gd
+            test -s /tmp/a08-finish.gd
+            finish=$(sha256sum /tmp/a08-finish.gd | cut -d ' ' -f1)
+            test "$(jq -r .a08_finish_source_sha256 /tmp/a08-manifest.json)" = "$finish"
+          else
+            jq -e 'has("a08_finish_source_sha256") | not' /tmp/a08-manifest.json >/dev/null
+          fi
+          bundle=$(jq -r .bundle_sha256 /tmp/a08-manifest.json)
+          mkdir -p build/qa/a08-mobile-audit
+          extra=()
+          if [[ -n "$finish" ]]; then extra+=(--finish "$finish"); fi
+          if [[ "$EXTENDED" == true ]]; then extra+=(--extended); fi
+          if [[ "$PUBLIC" == true ]]; then
+            test "$(gh run view "$PAGES_RUN" --json event --jq .event)" != pull_request
+            gh run view "$PAGES_RUN" --json jobs --jq '.jobs[] | select(.name=="deploy" and .conclusion=="success") | .name' | grep -Fx deploy
+            extra+=(--public)
+          fi
+          if [[ "$REQUIRE_LOADED" == true ]]; then
+            test "$PUBLIC" = true
+            extra+=(--require-loaded)
+          fi
+          if [[ -n "$REVIEW" ]]; then
+            test "$REVIEW" = cockpit
+            test "$EXTENDED" = true
+            grep -F 'const STRUCTURE_FLAG:String="a08_structural_panel_review"' /tmp/a08-finish.gd
+            test "$(jq -r .a08_optional_review /tmp/a08-manifest.json)" = structural-v1
+            grep -F 'const COCKPIT_TRIANGLE_BUDGET:int=440' /tmp/a08-finish.gd
+            grep -F 'func _conformal_canopy_frame(' /tmp/a08-finish.gd
+            test "$(jq -r .a08_cockpit_review /tmp/a08-manifest.json)" = conformal-v1
+            extra+=(--review cockpit)
+          fi
+          /usr/bin/python3 tools/review_a08_touch.py /tmp/a08-touch.zip --source "$SOURCE" --model "$model" --bundle "$bundle" --revision "$revision" "${extra[@]}" --out build/qa/a08-mobile-audit/receipt.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-a08-independent-mobile-audit
+          path: build/qa/a08-mobile-audit/receipt.json
+          if-no-files-found: error
           retention-days: 14
