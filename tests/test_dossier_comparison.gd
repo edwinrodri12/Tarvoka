@@ -384,8 +384,8 @@ func _check_compact_dossier_identity() -> void:
     var variants:int=0
     var refreshes:int=0
     for card in [compact,expanded]:
-        var fill: StyleBox = card._health.get_theme_stylebox("fill")
-        assert(fill is StyleBoxFlat)
+        var fill: StyleBoxFlat = card._health.get_theme_stylebox("fill") as StyleBoxFlat
+        assert(fill != null)
         for index in range(Style.FACTIONS.size()):
             var state:Dictionary=Session.start([
                 Roles.make_unit("A",0,Vector2i(1,2),"line"),
