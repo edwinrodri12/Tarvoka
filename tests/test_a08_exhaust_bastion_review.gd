@@ -66,13 +66,13 @@ func _run() -> void:
             for mode in ["structural","cockpit","exhaust"]:
                 result[mode+"13"]=await candidate(studio,parent,placement,13,mode,folder,mode+"13")
             for lod in [6,8]:
-                for mode in ["standard","control_a","structural","cockpit","exhaust","control_b"]:
+                for mode in ["standard","control_a","structural","control_b","cockpit","control_c","exhaust","control_d","control_e","control_f"]:
                     var tag:String="lod%d_%s"%[lod,mode]
                     result[tag]=await candidate(studio,parent,placement,lod,"standard" if mode.begins_with("control") else mode,folder,tag)
             model.show()
         studio.set_process(true)
-    check(result.size()==17,"complete 17-model inventory")
-    if result.size()==17:
+    check(result.size()==25,"complete 25-model inventory")
+    if result.size()==25:
         var expected:Dictionary={"standard13":Vector2i(83,3656),"structural13":Vector2i(100,4132),"cockpit13":Vector2i(106,4572),"exhaust13":Vector2i(110,4820)}
         for tag in expected:
             var m:Dictionary=result[tag]
@@ -81,7 +81,7 @@ func _run() -> void:
             check(m["image_payload_bytes"]<=result["standard13"]["image_payload_bytes"]+4*1024*1024,"bounded image payload "+tag)
         check(result["exhaust13"]["image_payload_bytes"]==result["cockpit13"]["image_payload_bytes"],"no new textures for exhaust")
         for lod in [6,8]:
-            for mode in ["control_a","structural","cockpit","exhaust","control_b"]:
+            for mode in ["control_a","control_b","control_c","control_d","control_e","control_f","structural","cockpit","exhaust"]:
                 check(result["lod%d_standard"%lod]==result["lod%d_%s"%[lod,mode]],"exact tactical state "+mode)
     var file:=FileAccess.open(folder+"/metrics.json",FileAccess.WRITE)
     check(file!=null,"metrics")
@@ -90,5 +90,5 @@ func _run() -> void:
         file.close()
     studio.queue_free()
     await process_frame
-    if failures==0:print("PASS A08 EXHAUST BASTION: 51 native frames, 17 model inventories, exact tactical signatures")
+    if failures==0:print("PASS A08 EXHAUST BASTION: 75 native frames, 25 model inventories, exact tactical signatures")
     quit(0 if failures==0 else 1)
