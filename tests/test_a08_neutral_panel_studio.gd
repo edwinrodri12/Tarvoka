@@ -12,6 +12,79 @@ func neutral_receipt(studio:Control,lod:int,stage:int)->Dictionary:
     check(float(r.get("width_ratio",2.0))>0.0 and float(r.get("width_ratio",2.0))<=0.84 and float(r.get("height_ratio",2.0))>0.0 and float(r.get("height_ratio",2.0))<=0.80,"valid frame")
     return r
 
+# Compare all actual mesh faces, local/global transforms and relevant opaque
+# material parameters, including texture bytes, independent of resource IDs.
+func texture_digest(texture:Texture2D,cache:Dictionary)->String:
+    if texture==null:return ""
+    if cache.has(texture):return str(cache[texture])
+    var img:Image=texture.get_image()
+    if img==null:return "missing"
+    var digest:String=img.get_data().hex_encode().sha256_text()
+    cache[texture]=digest
+    return digest
+
+func state_digest(studio:Control)->String:
+    var art:=studio.get("model_root") as Node3D
+    var textures:Dictionary={}
+    var records:Dictionary={}
+    for node in art.find_children("*","MeshInstance3D",true,false):
+        var part:=node as MeshInstance3D
+        var material:=part.material_override as StandardMaterial3D
+        var geometry:Array=[]
+        for i in range(part.mesh.get_surface_count()):
+            geometry.append(part.mesh.surface_get_arrays(i))
+        var data:Array=[part.transform,part.global_transform,part.visible,part.is_visible_in_tree(),part.mesh.get_aabb(),geometry]
+        if material!=null:
+            data.append_array([material.albedo_color,material.roughness,material.metallic,material.transparency,material.cull_mode,material.normal_enabled,material.normal_scale,material.uv1_triplanar,material.uv1_scale,material.uv1_offset,material.texture_filter,material.texture_repeat,material.emission_enabled,material.emission,material.emission_energy_multiplier,texture_digest(material.albedo_texture,textures),texture_digest(material.roughness_texture,textures),texture_digest(material.normal_texture,textures)])
+        records[str(art.get_path_to(part))]=var_to_bytes(data).hex_encode().sha256_text()
+    var paths:Array=records.keys()
+    paths.sort()
+    var ordered:Array=[]
+    for path in paths:ordered.append([path,records[path]])
+    return var_to_bytes(ordered).hex_encode().sha256_text()
+
+func depth_hits(studio:Control,pixel:Vector2)->Array:
+    var camera:=studio.get("camera") as Camera3D
+    var art:=studio.get("model_root") as Node3D
+    var origin:Vector3=camera.project_ray_origin(pixel)
+    var ray:Vector3=camera.project_ray_normal(pixel)
+    var hits:Array=[]
+    for node in art.find_children("*","MeshInstance3D",true,false):
+        var part:=node as MeshInstance3D
+        if not part.is_visible_in_tree():continue
+        var nearest:float=INF
+        var xf:Transform3D=part.global_transform
+        var faces:PackedVector3Array=part.mesh.get_faces()
+        for i in range(0,faces.size(),3):
+            var hit:Variant=Geometry3D.ray_intersects_triangle(origin,ray,xf*faces[i],xf*faces[i+1],xf*faces[i+2])
+            if hit is Vector3:
+                nearest=minf(nearest,(hit-origin).dot(ray))
+        if is_finite(nearest):hits.append({"node":str(art.get_path_to(part)),"depth":nearest})
+    hits.sort_custom(func(a:Dictionary,b:Dictionary)->bool:return float(a["depth"])<float(b["depth"]))
+    return hits.slice(0,3)
+
+func diagnose_restore(studio:Control,before_path:String,after_path:String)->Array:
+    var a:Image=Image.load_from_file(before_path)
+    var b:Image=Image.load_from_file(after_path)
+    if a==null or b==null or a.get_size()!=b.get_size():return []
+    a.convert(Image.FORMAT_RGBA8)
+    b.convert(Image.FORMAT_RGBA8)
+    var ad:PackedByteArray=a.get_data()
+    var bd:PackedByteArray=b.get_data()
+    var changed:Array[Vector2i]=[]
+    for i in range(0,ad.size(),4):
+        if maxi(absi(int(ad[i])-int(bd[i])),maxi(absi(int(ad[i+1])-int(bd[i+1])),absi(int(ad[i+2])-int(bd[i+2]))))>18:
+            var index:int=i/4
+            changed.append(Vector2i(index%a.get_width(),index/a.get_width()))
+    var samples:Array=[]
+    if changed.is_empty():return samples
+    for i in range(mini(24,changed.size())):
+        var at:int=int(float(i)*float(changed.size())/float(mini(24,changed.size())))
+        var point:Vector2i=changed[at]
+        var hits:Array=depth_hits(studio,Vector2(point)+Vector2(0.5,0.5))
+        samples.append({"x":point.x,"y":point.y,"hits":hits,"gap":float(hits[1]["depth"])-float(hits[0]["depth"]) if hits.size()>=2 else -1.0})
+    return samples
+
 func _run()->void:
     root.size=Vector2i(1280,720)
     var folder:String=ProjectSettings.globalize_path("res://build/qa/a08-neutral-panel-studio")
@@ -38,6 +111,18 @@ func _run()->void:
         check(studio.call("_a08_set_review_mode","exhaust")==true,"prior mode")
         var previous:Dictionary=mode_receipt(studio,"exhaust",13,0)
         await capture(studio,folder+"/exhaust_"+suffix+".png")
+        var baseline_digest:String=state_digest(studio)
+        var camera:=studio.get("camera") as Camera3D
+        var baseline_camera:Transform3D=camera.global_transform
+        var baseline_size:float=camera.size
+        var controls:Array[String]=[]
+        for i in range(3):
+            check(studio.call("_a08_set_review_mode","exhaust")==true,"same-mode control rebuild")
+            mode_receipt(studio,"exhaust",13,0)
+            check(state_digest(studio)==baseline_digest,"same-mode exact geometry/material state")
+            check(camera.global_transform.is_equal_approx(baseline_camera) and is_equal_approx(camera.size,baseline_size),"same-mode exact camera")
+            await capture(studio,folder+"/control%d_"%i+suffix+".png")
+            controls.append(state_digest(studio))
         check(studio.call("_a08_set_review_mode","neutral")==true,"new mode")
         var selected:Dictionary=neutral_receipt(studio,13,0)
         check(selected["actions"]==baseline["actions"] and selected["triangles"]==previous["triangles"],"unchanged native actions and geometry")
@@ -73,7 +158,10 @@ func _run()->void:
         check(studio.call("_a08_set_review_mode","exhaust")==true,"prior finish restored")
         mode_receipt(studio,"exhaust",13,0)
         await capture(studio,folder+"/restored_"+suffix+".png")
-        reports[suffix]=selected
+        var restored_digest:String=state_digest(studio)
+        check(restored_digest==baseline_digest,"restored geometry/material bytes exactly equal")
+        check(camera.global_transform.is_equal_approx(baseline_camera) and is_equal_approx(camera.size,baseline_size),"restored camera exact")
+        reports[suffix]={"native":selected,"baseline_digest":baseline_digest,"control_digests":controls,"restored_digest":restored_digest,"depth_samples":diagnose_restore(studio,folder+"/exhaust_"+suffix+".png",folder+"/restored_"+suffix+".png")}
         check(studio.call("_a08_set_review_mode","standard")==true,"standard reset")
         mode_receipt(studio,"standard",13,0)
     check(studio.call("_a08_set_review_mode","neutral")==true,"activate before role exit")
@@ -90,5 +178,5 @@ func _run()->void:
         file.close()
     studio.queue_free()
     await process_frame
-    if failures==0:print("PASS A08 NEUTRAL STUDIO: five modes, eight factions, two layouts, 24 damage restorations, six native frames")
+    if failures==0:print("PASS A08 NEUTRAL STUDIO: five modes, eight factions, two layouts, 24 damage restorations, 12 native frames with rebuild controls")
     quit(0 if failures==0 else 1)
