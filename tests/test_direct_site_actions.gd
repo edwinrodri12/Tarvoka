@@ -457,9 +457,13 @@ func _check_invalid_site_phase() -> void:
             ],Scenarios.terrain(0),side,fog,false,true)
             var legitimate: Dictionary = SiteData.describe(state,own,side)
             assert(legitimate["production"] and legitimate["capturer_count"]==2)
-            for invalid in [-1,2,"0",false,null]:
+            var invalid_cases: Array = [
+                ["faction",-1],["faction",2],["faction","0"],["faction",false],["faction",null],
+                ["units",null],["units",{}],["units",false],["units","army"]
+            ]
+            for invalid in invalid_cases:
                 var bad: Dictionary = state.duplicate(true)
-                bad["faction"] = invalid
+                bad[invalid[0]] = invalid[1]
                 var frozen: Dictionary = bad.duplicate(true)
                 for cell in [own,city]:
                     widget.bind_site(legitimate)
@@ -486,6 +490,6 @@ func _check_invalid_site_phase() -> void:
             widget.production_button.pressed.emit()
             assert(picks.size()==count+1 and purchases.size()==bought+1)
             recovered+=2
-    assert(projections==40 and blocked==80 and recovered==8)
+    assert(projections==72 and blocked==144 and recovered==8)
     widget.queue_free()
-    print("PASS invalid site phases: 40 projections, 80 stale signals denied, 8 restored actions, no mutation")
+    print("PASS invalid site phases: 72 projections, 144 stale signals denied, 8 restored actions, no mutation")
