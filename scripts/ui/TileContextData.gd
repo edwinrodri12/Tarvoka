@@ -33,13 +33,9 @@ static func snapshot(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dict
             "owner":"Sin confirmar","production":false,"capture_pending":false
         }
     var kind: String = Terrain.tile_at(state["terrain"],cell)
-    var marker: Dictionary = {}
     # Source-of-truth redaction: unknown hostile owners cannot leak production
     # status, even when the terrain beneath the site has been explored before.
-    for candidate in SiteOverlays.snapshots(state,viewer):
-        if candidate is Dictionary and candidate.get("pos",null) == cell:
-            marker = candidate
-            break
+    var marker: Dictionary = SiteOverlays.snapshot_at(state,cell,viewer)
     var climate: String = Weather.from_state(state)
     var movement: String = "INF %s  ·  VEH %s  ·  ORU %s  ·  AIR %s  ·  MAR %s" % [
         _cost(kind,Domains.GROUND,climate,Weather.FOOT),
