@@ -1,0 +1,40 @@
+name: TARVOKA A08 Guard actual publication shell navigation QA
+on:
+  push:
+    branches: ['qa/a08-current-guard-role-isolation-20261207']
+    paths: ['tools/build_a08_navigation_fixtures.py','tools/test_a08_review_navigation.cjs','tools/test_a08_guard_navigation_contract.cjs','.github/workflows/a08-guard-actual-shell.yml']
+permissions:
+  contents: read
+jobs:
+  shell:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Execute actual publication DOM in Chromium
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node --check tools/check_a08_shared_webgl.cjs
+          node --check tools/test_a08_guard_navigation_contract.cjs
+          python3 tools/test_a08_export_finish_identity.py
+          python3 tools/test_guard_studio_navigation.py
+          python3 tools/build_a08_navigation_fixtures.py
+          npm install --no-save playwright-core
+          python3 -m http.server 8139 --bind 127.0.0.1 --directory build/qa/a08-navigation-fixtures >/tmp/a08-guard-shell.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8139/macro.html >/dev/null; then break; fi
+            sleep 1
+          done
+          node tools/test_a08_review_navigation.cjs
+          node tools/test_a08_guard_navigation_contract.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a08-guard-actual-publication-shell
+          path: build/qa/a08-navigation-fixtures/
+          retention-days: 14
