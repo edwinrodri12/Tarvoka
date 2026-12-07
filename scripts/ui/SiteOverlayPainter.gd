@@ -15,8 +15,36 @@ static func owner_tint(owner: int, state: Dictionary = {}) -> Color:
         return Color("#DECA81") # Confirmed neutral.
     return Color("#778895") # Unconfirmed owner under fog.
 
+# A marker is presentation input, not a new source of ownership truth.
+# Unknown or malformed fields cannot acquire a faction flag by coercion.
+static func marker_owner(marker: Dictionary) -> int:
+    var known: Variant=marker.get("owner_known")
+    var owner: Variant=marker.get("owner")
+    return owner if known is bool and known and owner is int and owner in [-1,0,1] else -2
+
+static func _phase(marker: Dictionary) -> String:
+    var phase: Variant=marker.get("action_phase")
+    return phase if phase is String and phase in ["active","review"] else "unavailable"
+
+static func _status(marker: Dictionary) -> String:
+    if _phase(marker)!="active":
+        return "unknown"
+    var status: Variant=marker.get("status")
+    var pending: Variant=marker.get("capture_pending")
+    if not status is String or not pending is bool:
+        return "unknown"
+    if status=="capture":
+        return "capture" if pending else "unknown"
+    if pending:
+        return "unknown"
+    if marker.get("kind")=="city":
+        return "city" if status=="city" else "unknown"
+    if marker_owner(marker) not in [0,1]:
+        return "unknown"
+    return status if status in ["ready","used","funds","blocked","wait"] else "unknown"
+
 static func status_tint(marker: Dictionary) -> Color:
-    match str(marker.get("status","unknown")):
+    match _status(marker):
         "capture":
             return Color("#FFD45E")
         "ready":
@@ -33,11 +61,9 @@ static func status_tint(marker: Dictionary) -> Color:
             return Color("#B8C3CF")
 
 static func status_symbol(marker: Dictionary) -> String:
-    if str(marker.get("action_phase","active"))!="active":
-        return ""
-    if str(marker.get("kind",""))=="city":
-        return "!" if bool(marker.get("capture_pending",false)) else "$"
-    match str(marker.get("status","unknown")):
+    match _status(marker):
+        "city":
+            return "$"
         "capture":
             return "!"
         "ready":
@@ -54,16 +80,17 @@ static func status_symbol(marker: Dictionary) -> String:
             return ""
 
 static func selected_caption(marker: Dictionary) -> String:
-    var phase: String = str(marker.get("action_phase","active"))
+    var phase: String = _phase(marker)
     if phase!="active":
         return "Solo revisión" if phase=="review" else "Acciones no disponibles"
-    if str(marker.get("kind","")) == "city":
-        if bool(marker.get("capture_pending",false)):
-            return "Captura al terminar turno"
-        var income: int = int(marker.get("income",0))
-        return "+%d / turno" % income
-    var caption: String = str(marker.get("caption",""))
-    if caption.is_empty():
+    var status: String = _status(marker)
+    if status=="capture":
+        return "Captura al terminar turno"
+    if status=="city":
+        var income: Variant=marker.get("income")
+        return "+%d / turno" % income if income is int and income>=0 else "Ciudad"
+    var caption: Variant=marker.get("caption")
+    if status=="unknown" or not caption is String or caption.is_empty():
         return "Instalación"
     return caption
 
@@ -127,7 +154,7 @@ static func _draw_barracks_iso(canvas: CanvasItem,
 static func draw_classic(canvas: CanvasItem, marker: Dictionary, top_left: Vector2, tile: float, selected: bool, state: Dictionary = {}) -> void:
     if tile < 16.0:
         return
-    var tint: Color = owner_tint(int(marker.get("owner",-2)),state)
+    var tint: Color = owner_tint(marker_owner(marker),state)
     _draw_barracks_classic(canvas,marker,top_left,tile,tint)
     # Small owner flag is always in a consistent corner; separate from
     # player unit's ammo badges and from the symbol at tile center.
@@ -155,7 +182,7 @@ static func draw_classic(canvas: CanvasItem, marker: Dictionary, top_left: Vecto
 static func draw_iso(canvas: CanvasItem, marker: Dictionary, center: Vector2, hw: float, selected: bool, battery_saver: bool = false, state: Dictionary = {}) -> void:
     if hw < 9.0:
         return
-    var tint: Color = owner_tint(int(marker.get("owner",-2)),state)
+    var tint: Color = owner_tint(marker_owner(marker),state)
     _draw_barracks_iso(canvas,marker,center,hw,tint)
     var anchor: Vector2 = center+Vector2(-hw*0.32,-hw*0.23)
     var flag_len: float = clampf(hw*0.30,4.0,16.0)
