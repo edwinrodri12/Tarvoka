@@ -41,6 +41,7 @@ var army_body: VBoxContainer
 var production_body: VBoxContainer
 var settings_body: VBoxContainer
 var _cached_signature := -1
+var _cached_state:Dictionary={}
 var selected_catalog_role := ""
 var comparison_catalog_role := ""
 var production_site_key := ""
@@ -614,8 +615,32 @@ func open_for(source: Control, section: String = "") -> void:
             tabs.current_tab = 0
     show()
 
-func refresh() -> void:
-    if board == null or not board.state is Dictionary or board.state.is_empty():
+# The command center remains usable while detailed AI advances. Only
+# rebuild on changed authoritative content/locks or a replaced state.
+func _live_signature()->int:
+    return hash([board.state,board.ai_enabled,board.campaign_locked,
+        board._ai_running,board.pending_order,board.selected_factory_pos,
+        board.selected_id])
+
+func sync_live()->void:
+    if not is_visible_in_tree() or not is_instance_valid(board) or board.state.is_empty():
+        return
+    var signature:int=_live_signature()
+    if signature==_cached_signature and is_same(board.state,_cached_state):
+        return
+    _discard_production_quote()
+    var army_filter:int=army_filter_index
+    var production_filter:int=production_filter_index
+    var more_open:bool=_show_extra_commands
+    # A passive refresh must not select a new factory behind the player.
+    refresh(false)
+    _set_army_filter(army_filter)
+    _filter_production(production_filter)
+    if more_open and not _show_extra_commands:
+        _toggle_more_commands()
+
+func refresh(allow_auto_select:bool=true) -> void:
+    if not is_instance_valid(board) or not board.state is Dictionary or board.state.is_empty():
         return
     var state: Dictionary = board.state
     var faction: int = int(state.get("faction",0))
@@ -864,7 +889,7 @@ func refresh() -> void:
         production_site_picker.disabled = true
     else:
         var site_selection: int = production_site_positions.find(board.selected_factory_pos)
-        if site_selection < 0 and board.pending_order.is_empty():
+        if allow_auto_select and site_selection < 0 and board.pending_order.is_empty():
             site_selection = 0
             # Do not silently change the selection underneath a pending order.
             board.selected_factory_pos = production_site_positions[0]
@@ -1019,6 +1044,8 @@ func refresh() -> void:
     _description(tutorial,"Pellizca con dos dedos para acercar o alejar. Desliza para mover la cámara. Toca una unidad para consultarla y confirma las órdenes antes de ejecutarlas.")
     _heading(tutorial,"Ventajas defensivas")
     _description(tutorial,"Carretera: vehículos motorizados recorren 2 casillas por punto de movimiento; infantería, 1. Bosque: cobertura +1. Montaña: +2 y ventaja de altura. Ciudad: +1.")
+    _cached_signature=_live_signature()
+    _cached_state=board.state
     _reflow()
 
 func _change_production_site(index: int) -> void:
@@ -1079,6 +1106,8 @@ func _apply_production_gate(record:Dictionary,role:String)->void:
 func _on_command_visibility_changed()->void:
     if not is_visible_in_tree():
         _discard_production_quote()
+        _cached_state={}
+        _cached_signature=-1
 
 func _on_production_dialog_visibility_changed()->void:
     if not production_confirm_dialog.visible:
