@@ -365,7 +365,7 @@ class ShellPointerAuditTest(unittest.TestCase):
         self.report=fixture.report
         self.trace=fixture.trace
         for i,key in enumerate(q.SHELL_KEYS):
-            self.manifest[key]="abcdef0"[i]*64
+            self.manifest[key]=f"{i+1:02x}"*32
             self.report[key]=self.manifest[key]
         self.write("pointer.log",b"PASS GUARD THREE INDEPENDENT COMPARISONS WEBGL POINTER\n")
         def shell(active):

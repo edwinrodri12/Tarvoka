@@ -112,6 +112,8 @@ func _press_shell(studio: Control)->void:
         found[0].pressed.emit()
 
 func _refit_parity(helmet: MeshInstance3D,source: Mesh)->Dictionary:
+    if not is_instance_valid(helmet) or source==null:
+        return {}
     var probe:=MeshInstance3D.new()
     probe.mesh=source
     probe.transform=helmet.transform
@@ -256,6 +258,27 @@ func _run()->void:
     var comparison_proof: Dictionary=_pixel_proof(base_pixels,candidate_pixels,view.size,base_rect)
     check(_pixel_gate(comparison_proof),"localized actual full shell and collar change")
     check(ShellComparison.select(actor,true) and _state(actor)==full_state,"active shell no-op")
+    # Warm cache must fail closed for every late invalid resource, and not
+    # reset the other two comparison controls, even on a disable request.
+    var saved_transform: Transform3D=live_neck.transform
+    live_neck.position.x+=0.01
+    var shifted: Dictionary=_state(actor)
+    check(not ShellComparison.select(actor,false) and _state(actor)==shifted and ShellComparison.active(actor),"warm altered transform rejects atomically")
+    live_neck.transform=saved_transform
+    var saved_material: Material=live_neck.material_override
+    live_neck.material_override=saved_material.duplicate()
+    var replaced: Dictionary=_state(actor)
+    check(not ShellComparison.select(actor,false) and _state(actor)==replaced and ShellComparison.active(actor),"warm replaced material rejects atomically")
+    live_neck.material_override=saved_material
+    live_neck.hide()
+    var hidden: Dictionary=_state(actor)
+    check(not ShellComparison.select(actor,false) and _state(actor)==hidden and ShellComparison.active(actor),"warm hidden part rejects atomically")
+    live_neck.show()
+    var bank: Variant=actor.get_meta(ShellComparison.BANK)
+    actor.set_meta(ShellComparison.BANK,[{}])
+    check(not ShellComparison.select(actor,false) and _state(actor)==full_state and ShellComparison.active(actor),"malformed bank rejects atomically")
+    actor.set_meta(ShellComparison.BANK,bank)
+    check(_state(actor)==full_state and HeadComparison.active(actor) and actor.has_meta(LowerBody.FLAG),"all restored after negative probes")
     check(HeadComparison.select(actor,false) and ShellComparison.active(actor) and actor.has_meta(LowerBody.FLAG),"head control independent")
     check(HeadComparison.select(actor,true) and _state(actor)==full_state,"head warm resources restored")
     check(LowerBody.select(actor,false) and ShellComparison.active(actor) and HeadComparison.active(actor),"lower-body control independent")
@@ -267,6 +290,7 @@ func _run()->void:
     _press_shell(studio)
     var restored: PackedByteArray=await _capture_shell(view,"comparison_restored")
     check(not ShellComparison.active(actor) and _state(actor)==base_state and restored==base_pixels,"restore all three original shell resources and raster")
+    check(ShellComparison.select(actor,false) and _state(actor)==base_state,"inactive warm shell no-op")
     _press_shell(studio)
     var warm: PackedByteArray=await _capture_shell(view,"comparison_warm")
     check(ShellComparison.active(actor) and _state(actor)==full_state and warm==candidate_pixels,"warm shell exact resources and raster")

@@ -40,7 +40,7 @@ static func select(model: Node3D,enabled: bool)->bool:
         return false
     var band: MeshInstance3D=head.get_node_or_null(NodePath(Shell.BAND)) as MeshInstance3D
     var legacy: MeshInstance3D=head.get_node_or_null(NodePath(Shell.LEGACY)) as MeshInstance3D
-    if not Head._opaque(band,head) or not is_instance_valid(legacy) or legacy.visible or legacy.material_override!=band.material_override:
+    if not Head._opaque(band,head) or not band.visible or not is_instance_valid(legacy) or legacy.is_queued_for_deletion() or legacy.visible or legacy.material_override!=band.material_override:
         return false
     var rows: Array=[]
     if not model.has_meta(BANK):
@@ -49,16 +49,19 @@ static func select(model: Node3D,enabled: bool)->bool:
         if not enabled:
             var helmet: MeshInstance3D=head.get_node_or_null(NodePath(Boot.HELMET)) as MeshInstance3D
             var neck: MeshInstance3D=head.get_node_or_null(NodePath(Collar.NECK)) as MeshInstance3D
-            return Face._valid(helmet,head) and Face._valid(neck,head) and band.visible and helmet.mesh is ArrayMesh and helmet.mesh.get_faces().size()==300 and band.mesh.get_faces().size()==528 and neck.mesh is CylinderMesh
-        var shell: Dictionary=Shell.prepare(model)
+            return Head._opaque(helmet,head) and helmet.visible and Head._opaque(neck,head) and neck.visible and band.visible and helmet.mesh is ArrayMesh and helmet.mesh.get_faces().size()==300 and band.mesh.get_faces().size()==528 and neck.mesh is CylinderMesh
+        # Reject invalid inexpensive collar before the conformal band ray work.
         var collar: Dictionary=Collar.prepare(model)
-        if shell.is_empty() or collar.is_empty():
+        if collar.is_empty():
+            return false
+        var shell: Dictionary=Shell.prepare(model)
+        if shell.is_empty():
             return false
         var nodes: Array[MeshInstance3D]=[shell["helmet"],shell["band"],collar["neck"]]
         var targets: Array[Mesh]=[shell["helmet_mesh"],shell["band_mesh"],collar["mesh"]]
         for index in range(LABELS.size()):
             var part: MeshInstance3D=nodes[index]
-            if not Face._valid(part,head) or not _valid_pair(index,part.mesh,targets[index]):
+            if not Head._opaque(part,head) or not part.visible or not _valid_pair(index,part.mesh,targets[index]):
                 return false
             rows.append({"id":part.get_instance_id(),"original":part.mesh,"candidate":targets[index],
                 "material":part.material_override,"transform":part.transform})
@@ -74,7 +77,7 @@ static func select(model: Node3D,enabled: bool)->bool:
             return false
         var row: Dictionary=rows[index]
         var part: MeshInstance3D=head.get_node_or_null(NodePath(LABELS[index])) as MeshInstance3D
-        if not Face._valid(part,head) or part.get_instance_id()!=row.get("id",-1):
+        if not Head._opaque(part,head) or not part.visible or part.get_instance_id()!=row.get("id",-1):
             return false
         var original: Mesh=row.get("original") as Mesh
         var candidate: Mesh=row.get("candidate") as Mesh

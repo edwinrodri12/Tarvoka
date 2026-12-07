@@ -411,7 +411,7 @@ def audit_head(source,commit,bundle=None):
     return result
 
 SHELL_PARTS={"V2_CascoEsferoideCerrado":(100,320),"V3_IdentidadFrenteCascoMapa":(176,176),"CuelloProtegido":(None,264)}
-SHELL_KEYS=HEAD_KEYS+("guard_shell_comparison_sha256","guard_helmet_shell_sha256","guard_neck_collar_sha256")
+SHELL_KEYS=HEAD_KEYS+("guard_shell_comparison_sha256","guard_helmet_shell_sha256","guard_neck_collar_sha256","guard_trim_sha256")
 SHELL_ARCHIVE={"guard-shell-pointer-independent.json","tarvoka-guard-pointer-audit.py"}
 
 def shell_inventory(names):

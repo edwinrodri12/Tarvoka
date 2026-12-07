@@ -26,7 +26,7 @@ if(headEnabled){
   fs.mkdirSync(headOut,{recursive:true});
 }
 const shellOut='build/qa/guard-shell-comparison-webgl';
-const shellKeys=[...headKeys,'guard_shell_comparison_sha256','guard_helmet_shell_sha256','guard_neck_collar_sha256'];
+const shellKeys=[...headKeys,'guard_shell_comparison_sha256','guard_helmet_shell_sha256','guard_neck_collar_sha256','guard_trim_sha256'];
 const shellEnabled=Object.prototype.hasOwnProperty.call(manifest,'guard_shell_comparison_sha256');
 if(shellEnabled){
   assert.ok(headEnabled&&bodyEnabled,'shell proof requires both existing comparison contracts');
