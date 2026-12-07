@@ -140,6 +140,8 @@ func _run() -> void:
     _check_marker_presentation_phase()
     _check_typed_site_authority()
     _check_shared_site_widget_authority()
+    _check_painter_authority()
+    _check_painter_valid_parity()
     print("PASS map site overlays: owner visibility, city income, end-turn capture, true factory status, classic and iso render")
     quit(0)
 
@@ -631,3 +633,153 @@ func _check_shared_site_widget_authority() -> void:
     assert(projections==64 and blocked==192 and recovered==12)
     host.queue_free()
     print("PASS shared site widget authority: 64 read-only binds, 192 stale callbacks denied, 12 recovered actions")
+
+# A stale or contradictory marker cannot revive an action or a faction
+# flag. Keep valid marker symbols and both render paths unchanged.
+func _check_painter_authority() -> void:
+    var phase_cases: int=0
+    var owner_cases: int=0
+    var status_cases: int=0
+    var valid_cases: int=0
+    var stale_labels: int=0
+    var invalid_kinds: int=0
+    for side in [0,1]:
+        var own:=Vector2i(0 if side==0 else 9,3)
+        var city:=Vector2i(3,4)
+        var state: Dictionary=Session.start([
+            Roles.make_unit("A",side,city,"line"),
+            Roles.make_unit("X",1-side,Vector2i(5,6),"line")
+        ],Scenarios.terrain(0),side,false,false,true)
+        var factory: Dictionary=SiteData.snapshot_at(state,own,side)
+        var capture: Dictionary=SiteData.snapshot_at(state,city,side)
+        assert(SitePaint.marker_owner(factory)==side and SitePaint.status_symbol(factory)=="+")
+        assert(SitePaint.status_symbol(capture)=="!")
+        assert(SitePaint.selected_caption(capture).contains("Captura"))
+        valid_cases+=2
+        for source in [factory,capture]:
+            var frozen: Dictionary=source.duplicate(true)
+            for phase in [null,false,1,"ACTIVE","review","unavailable"]:
+                var bad: Dictionary=source.duplicate(true)
+                bad["action_phase"]=phase
+                assert(SitePaint.status_symbol(bad).is_empty())
+                assert(SitePaint.selected_caption(bad)==("Solo revisión" if phase=="review" else "Acciones no disponibles"))
+                phase_cases+=1
+            var missing: Dictionary=source.duplicate(true)
+            missing.erase("action_phase")
+            assert(SitePaint.status_symbol(missing).is_empty())
+            assert(SitePaint.selected_caption(missing)=="Acciones no disponibles")
+            phase_cases+=1
+            assert(source==frozen)
+        for invalid in [null,false,true,str(side),float(side),2,-3]:
+            var bad: Dictionary=factory.duplicate(true)
+            bad["owner"]=invalid
+            assert(SitePaint.marker_owner(bad)==-2)
+            assert(SitePaint.status_symbol(bad).is_empty())
+            assert(SitePaint.selected_caption(bad)=="Instalación")
+            owner_cases+=1
+        for invalid in [null,false,1,"true"]:
+            var bad: Dictionary=factory.duplicate(true)
+            bad["owner_known"]=invalid
+            assert(SitePaint.marker_owner(bad)==-2)
+            assert(SitePaint.status_symbol(bad).is_empty())
+            owner_cases+=1
+        for invalid in [null,1,"true",true]:
+            var bad: Dictionary=factory.duplicate(true)
+            bad["capture_pending"]=invalid
+            assert(SitePaint.status_symbol(bad).is_empty())
+            status_cases+=1
+        for invalid in [null,1,"ready","city","unknown"]:
+            var bad: Dictionary=capture.duplicate(true)
+            bad["status"]=invalid
+            assert(SitePaint.status_symbol(bad).is_empty())
+            assert(not SitePaint.selected_caption(bad).contains("Captura"))
+            status_cases+=1
+        var stale: Dictionary=capture.duplicate(true)
+        stale["capture_pending"]=false
+        assert(SitePaint.status_symbol(stale).is_empty())
+        status_cases+=1
+        var neutral: Dictionary=capture.duplicate(true)
+        neutral["owner"]=-1
+        neutral["owner_known"]=true
+        neutral["status"]="city"
+        neutral["capture_pending"]=false
+        assert(SitePaint.marker_owner(neutral)==-1 and SitePaint.status_symbol(neutral)=="$")
+        assert(SitePaint.selected_caption(neutral).contains("+100"))
+        valid_cases+=1
+        for pair in [["ready","Producción disponible"],["used","Ya produjo este turno"],["wait","Esperando turno"],["funds","Fondos insuficientes"],["blocked","Producción bloqueada"]]:
+            var stale_label: Dictionary=factory.duplicate(true)
+            stale_label["status"]=pair[0]
+            for invalid in ["Captura al finalizar turno","",null]:
+                stale_label["caption"]=invalid
+                assert(SitePaint.selected_caption(stale_label)==pair[1])
+                stale_labels+=1
+        for source in [factory,capture]:
+            for kind in [null,false,1,"","airport","unknown"]:
+                var invalid_marker: Dictionary=source.duplicate(true)
+                invalid_marker["kind"]=kind
+                assert(SitePaint.status_symbol(invalid_marker).is_empty())
+                assert(SitePaint.selected_caption(invalid_marker)=="Instalación")
+                invalid_kinds+=1
+    assert(phase_cases==28 and owner_cases==22 and status_cases==20 and valid_cases==6)
+    assert(stale_labels==30 and invalid_kinds==24)
+    print("PASS painter authority: 28 invalid phases, 22 invalid owners, 20 contradictory statuses, 6 valid controls")
+    print("PASS painter canonical captions: 30 stale labels replaced, 24 invalid site categories denied")
+
+# Explicit commercial HUD contract: every valid production category uses
+# the established glyph, palette and caption, even after hardening.
+func _check_painter_valid_parity() -> void:
+    var valid_producers: int=0
+    var public_cities: int=0
+    var unknown_captures: int=0
+    var invalid_income: int=0
+    var tiers: int=0
+    var pairs: Array=[
+        ["ready","+","#6FE0A2","Producción disponible"],
+        ["used","-","#82909B","Ya produjo este turno"],
+        ["wait",".","#A2B4BE","Esperando turno"],
+        ["funds","$","#E9A555","Fondos insuficientes"],
+        ["blocked","x","#ED807A","Producción bloqueada"],
+        ["capture","!","#FFD45E","Captura al terminar turno"]
+    ]
+    for side in [0,1]:
+        for kind in Economy.MODERN_PRODUCERS:
+            for pair in pairs:
+                var marker: Dictionary={"action_phase":"active","kind":kind,"owner":side,"owner_known":true,"status":pair[0],"capture_pending":pair[0]=="capture"}
+                var frozen: Dictionary=marker.duplicate(true)
+                assert(SitePaint.marker_owner(marker)==side)
+                assert(SitePaint.status_symbol(marker)==pair[1])
+                assert(SitePaint.status_tint(marker)==Color(pair[2]))
+                assert(SitePaint.selected_caption(marker)==pair[3])
+                assert(marker==frozen)
+                valid_producers+=1
+        for kind in ["city"]+Economy.MODERN_PRODUCERS:
+            var marker: Dictionary={"action_phase":"active","kind":kind,"owner":-1,"owner_known":true,"status":"capture","capture_pending":true}
+            assert(SitePaint.status_symbol(marker)=="!")
+            for invalid in [null,false,1,"true"]:
+                var bad: Dictionary=marker.duplicate(true)
+                bad["owner_known"]=invalid
+                assert(SitePaint.marker_owner(bad)==-2)
+                assert(SitePaint.status_symbol(bad).is_empty())
+                assert(SitePaint.status_tint(bad)==Color("#B8C3CF"))
+                assert(not SitePaint.selected_caption(bad).contains("Captura"))
+                unknown_captures+=1
+        for income in [Economy.CITY_INCOME,Economy.MODERN_CITY_INCOME]:
+            for owner in [-2,-1,0,1]:
+                var city: Dictionary={"action_phase":"active","kind":"city","owner":owner,"owner_known":owner!=-2,"status":"city","capture_pending":false,"income":income}
+                assert(SitePaint.marker_owner(city)==owner)
+                assert(SitePaint.status_symbol(city)=="$")
+                assert(SitePaint.status_tint(city)==Color("#B8C3CF"))
+                assert(SitePaint.selected_caption(city)=="+%d / turno"%income)
+                public_cities+=1
+        for invalid in [null,false,0,-1,100.0,250.0,"100",100001]:
+            var city: Dictionary={"action_phase":"active","kind":"city","owner":side,"owner_known":true,"status":"city","capture_pending":false,"income":invalid}
+            assert(SitePaint.status_symbol(city)=="$")
+            assert(SitePaint.selected_caption(city)=="Ciudad")
+            invalid_income+=1
+        for pair in [[null,1],[false,1],["3",1],[3.0,1],[-1,1],[0,1],[1,1],[2,2],[3,3],[4,3]]:
+            assert(SitePaint.visual_tier({"visual_level":pair[0]})==pair[1])
+            tiers+=1
+        assert(SitePaint.visual_tier({})==1)
+        tiers+=1
+    assert(valid_producers==72 and public_cities==16 and unknown_captures==56 and invalid_income==16 and tiers==22)
+    print("PASS painter valid parity: 72 producer states, 16 public city labels, 56 unconfirmed captures denied, 16 invalid incomes, 22 visual tiers")
