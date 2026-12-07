@@ -3893,6 +3893,11 @@ jobs:
           curl -fsS http://127.0.0.1:8139/studio-version.json -o /dev/null
           node /tmp/tarvoka-guard-lower-face-webgl.cjs 2>&1 | tee build/qa/guard-lower-face-webgl/pointer.log
           grep -Fq 'PASS GUARD LOWER FACE REAL WEBGL POINTER' build/qa/guard-lower-face-webgl/pointer.log
+          if grep -Fq 'result["face_camera"]=' scripts/ui/BastionStudioAdapter.gd; then
+            grep -Fq 'PASS GUARD REAL LOD8 FACIAL FOCUS' build/qa/guard-lower-face-webgl/pointer.log
+            test -s build/qa/guard-face-focus-webgl/report.json
+            cp build/web/studio-version.json build/qa/guard-face-focus-webgl/
+          fi
           if test -s /tmp/tarvoka-guard-pointer-audit.py; then
             test -x /tmp/tarvoka-guard-audit-venv/bin/python
             /tmp/tarvoka-guard-audit-venv/bin/python /tmp/tarvoka-guard-pointer-audit.py build/qa/guard-lower-face-webgl --commit "$(cat /tmp/tarvoka-studio-source-sha)" --bundle build/web/index.pck > /tmp/guard-pointer-independent.json
@@ -3914,6 +3919,14 @@ jobs:
         with:
           name: tarvoka-guard-lower-face-webgl
           path: build/qa/guard-lower-face-webgl/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Archive real Guard facial focus WebGL evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-face-focus-webgl
+          path: build/qa/guard-face-focus-webgl/
           if-no-files-found: ignore
           retention-days: 14
       - name: Preserve tested Guard browser replay for public deployment
