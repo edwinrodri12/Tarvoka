@@ -6,6 +6,7 @@ static func run(main: Control, fixture: Dictionary) -> void:
     var strip: GridContainer=main.compact_tactical_shortcuts
     var buttons: Array=[main.compact_next_unit,main.compact_attention_unit,main.compact_threat_button,main.compact_alerts_button]
     assert(strip.get_parent()==hud and strip.get_child_count()==4)
+    _check_startup_geometry(main)
     assert(not main.battle_hud_commands.is_visible_in_tree())
     main._continue_from_home()
     assert(not main.home_menu.visible)
@@ -114,3 +115,23 @@ static func _click(button: Button) -> void:
         event.global_position=point
         viewport.push_input(event,true)
     await button.get_tree().process_frame
+
+
+# Layout callbacks run before the first native container sort, and during
+# minimization/rotation. A missing allocation is not a rectangle.
+static func _check_startup_geometry(main: Control) -> void:
+    var occupied: Array[Rect2]=[Rect2(0,0,100,50)]
+    var untouched: Array[Rect2]=occupied.duplicate()
+    var denied: int=0
+    for dims in [Vector2.ZERO,Vector2(1,1),Vector2(17,17),Vector2(18,18),Vector2(-20,300),Vector2(560,-1),Vector2(200,40),Vector2(40,200),Vector2(INF,300),Vector2(560,NAN)]:
+        assert(not main._find_tactical_shortcut_slot(dims,Vector2(188,44),occupied).has_area())
+        denied+=1
+    for minimum in [Vector2.ZERO,Vector2(-1,44),Vector2(44,-1),Vector2(INF,44),Vector2(44,NAN)]:
+        assert(not main._find_tactical_shortcut_slot(Vector2(560,280),minimum,occupied).has_area())
+        denied+=1
+    var exact: Rect2=main._find_tactical_shortcut_slot(Vector2(206,62),Vector2(188,44),[])
+    assert(exact==Rect2(9,9,188,44))
+    var recovered: Rect2=main._find_tactical_shortcut_slot(Vector2(560,280),Vector2(188,44),occupied)
+    assert(recovered.has_area() and not recovered.intersects(occupied[0]))
+    assert(occupied==untouched and denied==15)
+    print("PASS immersive shortcut startup bounds: 15 invalid allocations denied, 2 exact recoveries, immutable obstacles")
