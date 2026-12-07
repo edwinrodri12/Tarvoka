@@ -20,6 +20,7 @@ static var _deck_normal:ImageTexture
 static var _hull_finish_maps:Dictionary={}
 static var _superstructure_maps:Dictionary={}
 static var _glass_finish:ImageTexture
+static var _service_maps:Dictionary={}
 static var _smoke_texture:ImageTexture
 static var _flame_texture:ImageTexture
 static var _flash_texture:ImageTexture
@@ -631,6 +632,57 @@ static func _glazing_finish()->ImageTexture:
     _glass_finish=ImageTexture.create_from_image(image)
     return _glass_finish
 
+# Closed vent and access-door geometry already exists. Give the inspection
+# version a dedicated opaque, mipmapped relief atlas rather than adding
+# more coplanar meshes. Each BoxMesh face uses the same 64px tile.
+static func _service_relief(u:float,v:float,vent:bool)->Vector2:
+    var edge:float=minf(minf(u,1.0-u),minf(v,1.0-v))
+    var seam:float=1.0-smoothstep(0.012,0.028,absf(edge-0.14))
+    if vent:
+        var inner:float=smoothstep(0.09,0.16,edge)
+        var phase:float=fposmod(v*6.0,1.0)
+        var slot:float=(1.0-smoothstep(0.13,0.29,absf(phase-0.23)))*inner
+        var lip:float=(1.0-smoothstep(0.05,0.17,absf(phase-0.53)))*inner
+        return Vector2(slot,0.15*lip-0.18*slot)
+    var bolt:float=0.0
+    for x in [0.08,0.92]:
+        for y in [0.08,0.92]:
+            bolt=maxf(bolt,1.0-smoothstep(0.019,0.039,Vector2(u-x,v-y).length()))
+    return Vector2(seam,0.13*smoothstep(0.15,0.21,edge)-0.09*seam+0.12*bolt)
+
+static func _service_finish(vent:bool)->StandardMaterial3D:
+    if not _service_maps.has(vent):
+        var albedo:=Image.create(192,128,false,Image.FORMAT_RGB8)
+        var normal:=Image.create(192,128,false,Image.FORMAT_RGB8)
+        var step:float=1.0/64.0
+        for y in range(128):
+            for x in range(192):
+                var u:float=(float(x%64)+0.5)*step
+                var v:float=(float(y%64)+0.5)*step
+                var detail:Vector2=_service_relief(u,v,vent)
+                var base:Color=Color("#53666f") if vent else Color("#76868d")
+                var recess:Color=Color("#17242d") if vent else Color("#394b54")
+                var tone:Color=base.lerp(recess,detail.x*0.92)
+                tone=tone.lightened(maxf(0.0,detail.y)*0.65)
+                albedo.set_pixel(x,y,tone)
+                var dx:float=_service_relief(clampf(u+step,0.0,1.0),v,vent).y-_service_relief(clampf(u-step,0.0,1.0),v,vent).y
+                var dy:float=_service_relief(u,clampf(v+step,0.0,1.0),vent).y-_service_relief(u,clampf(v-step,0.0,1.0),vent).y
+                var n:Vector3=Vector3(-dx*1.25,-dy*1.25,1.0).normalized()
+                normal.set_pixel(x,y,Color(n.x*0.5+0.5,n.y*0.5+0.5,n.z*0.5+0.5))
+        var maps:Array[ImageTexture]=[]
+        for image in [albedo,normal]:
+            image.generate_mipmaps()
+            maps.append(ImageTexture.create_from_image(image))
+        _service_maps[vent]=maps
+    var maps:Array=_service_maps[vent]
+    var mat:=_mat(Color.WHITE,0.82 if vent else 0.72,0.12 if vent else 0.18)
+    mat.albedo_texture=maps[0]
+    mat.normal_enabled=true
+    mat.normal_texture=maps[1]
+    mat.normal_scale=0.55
+    mat.texture_repeat=false
+    return mat
+
 static func _inspection_steel(mat:StandardMaterial3D)->void:
     mat.normal_enabled=true
     mat.normal_texture=_finish_normal(false)
@@ -1135,7 +1187,7 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.26")
+    root.set_meta("m03_art_revision","1.27")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -1271,10 +1323,11 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
     for side in [-1,1]:
         _box(ship,"MarcaLateral_%d"%side,Vector3(float(side)*0.28,0.474,1.17),Vector3(0.018,0.009,0.35),safety)
     if lod>=8:
+        var vent_finish:StandardMaterial3D=_service_finish(true) if lod>=13 else dark
         for side in [-1,1]:
             var s:float=float(side)
             for i in range(3):
-                _box(ship,"Respiradero_%d_%d"%[side,i],Vector3(s*0.46,0.69,0.05+0.11*i),Vector3(0.025,0.105,0.052),dark)
+                _box(ship,"Respiradero_%d_%d"%[side,i],Vector3(s*0.46,0.69,0.05+0.11*i),Vector3(0.025,0.105,0.052),vent_finish)
             _round(ship,"Amarra_%d"%side,Vector3(s*0.28,0.49,1.52),0.043,0.075,8,steel)
             _box(ship,"Luz_%d"%side,Vector3(s*0.354,1.015,-0.37),Vector3(0.045,0.055,0.08),safety)
         _box(ship,"BarraPopa",Vector3(0,0.53,1.57),Vector3(0.68,0.035,0.035),steel)
@@ -1444,6 +1497,7 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
             _box(deck_detail,"MarcoEscotilla_%d"%side,Vector3(s*0.115,0.472,1.37),Vector3(0.020,0.014,0.175),edge_metal)
             _box(deck_detail,"MarcoEscotillaExtremo_%d"%side,Vector3(0,0.472,1.37+s*0.087),Vector3(0.235,0.014,0.018),edge_metal)
         var cabin_detail:=_node(ship,"AcabadoSuperestructuraV110")
+        var service_door:=_service_finish(false)
         var mast_panel:=_mat(Color("#35454e"),0.67,0.32)
         _inspection_steel(mast_panel)
         # Access grille mounted onto the actual inclined forward bulkhead.
@@ -1473,7 +1527,7 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
             # Rear access doors flank the original ladder; depth intersects
             # the real transom of the new six-station cabin.
             _box(cabin_detail,"MarcoServicioPopa_%d"%side,Vector3(s*0.225,0.61,0.511),Vector3(0.19,0.205,0.022),mast_panel)
-            _box(cabin_detail,"PuertaServicioPopa_%d"%side,Vector3(s*0.225,0.61,0.524),Vector3(0.158,0.173,0.018),steel)
+            _box(cabin_detail,"PuertaServicioPopa_%d"%side,Vector3(s*0.225,0.61,0.524),Vector3(0.158,0.173,0.018),service_door)
             _box(cabin_detail,"TiradorServicioPopa_%d"%side,Vector3(s*0.18,0.61,0.538),Vector3(0.019,0.047,0.016),edge_metal)
             for i in [-1,1]:
                 _box(cabin_detail,"BisagraServicio_%d_%d"%[side,i],Vector3(s*0.302,0.61+float(i)*0.058,0.531),Vector3(0.021,0.029,0.019),edge_metal)
