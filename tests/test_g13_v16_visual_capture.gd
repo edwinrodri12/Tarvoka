@@ -4,6 +4,7 @@ extends SceneTree
 # 8 factions + 7 full-vehicle camera views + 2 distinct attack poses
 # + 1 wheel close-up = 18 PNG captures. No battle rule changes.
 const Models=preload("res://scripts/ui/UnitModels3D.gd")
+const Fixture=preload("res://tests/helpers/G13HistoricalMobileFixture.gd")
 const G13=preload("res://scripts/ui/G13MobileAirDefenseV1.gd")
 const Surface=preload("res://scripts/ui/G13SurfaceFinishV8.gd")
 const Wheels=preload("res://scripts/ui/G13WheelFinishV7.gd")
@@ -92,7 +93,7 @@ func _run()->void:
     }
     var colors: Dictionary={}
     for faction in range(8):
-        var unit:=Models.build("aa_mobile",faction,true,13)
+        var unit:=Fixture.hero_v16(faction)
         check(unit!=null and G13.has_model(unit),
             "high-quality G13 generated for faction %d" % faction)
         if unit==null:
@@ -118,7 +119,7 @@ func _run()->void:
         unit.free()
     check(colors.size()==8,"eight faction colors are distinct")
 
-    var hero:=Models.build("aa_mobile",0,true,13)
+    var hero:=Fixture.hero_v16(0)
     check(hero!=null,"inspection hero exists")
     if hero==null:
         quit(1)
@@ -211,7 +212,7 @@ func _run()->void:
     camera.size=8.2
     await capture(viewport,dest,"g13_v16_tactical_lod13_distance.png")
     viewport.remove_child(hero)
-    var mobile:=Models.build("aa_mobile",0,true,8)
+    var mobile:=Fixture.mobile_v1(0)
     check(mobile!=null,"V15 tactical comparison has genuine Android LOD8")
     if mobile!=null:
         viewport.add_child(mobile)
@@ -274,5 +275,6 @@ func _run()->void:
     if failed>0:
         quit(1)
         return
+    print("PASS G13 V16 historical visual parity: genuine V15/V16 resources at identical camera, 35 historical frames")
     print("PASS G13 V16 CAPTURE: 35 real Godot frames, 8 factions, 7 angles including underside, two firing domains and wheel macro")
     quit(0)

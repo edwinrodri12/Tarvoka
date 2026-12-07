@@ -51,7 +51,10 @@ static func mobile(faction:int,stage:int)->Node3D:
         return null
     return model
 
-static func hero_v24(faction:int)->Node3D:
+static func mobile_v1(faction:int)->Node3D:
+    return _base(faction,false)
+
+static func hero_v16(faction:int)->Node3D:
     var model:=_base(faction,true)
     if model==null:
         return null
@@ -88,6 +91,12 @@ static func hero_v24(faction:int)->Node3D:
         return null
     if not G13BatchesV16.apply(model):
         model.free()
+        return null
+    return model
+
+static func hero_v24(faction:int)->Node3D:
+    var model:=hero_v16(faction)
+    if model==null:
         return null
     if not G13CannonV18.apply(model):
         model.free()
