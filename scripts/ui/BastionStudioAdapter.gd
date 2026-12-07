@@ -348,6 +348,7 @@ var _guard_face_saved_transform: Transform3D
 var _guard_face_saved_size: float=1.0
 var _guard_face_saved_yaw: float=0.0
 var _guard_face_saved_zoom: float=1.0
+var _guard_face_saved_viewport: Vector2i=Vector2i.ZERO
 var _guard_grip_panel: VBoxContainer
 var _logistic_v95_requested: bool = false
 var _logistic_v95_panel: VBoxContainer
@@ -3843,6 +3844,7 @@ func _guard_face_focus_release()->void:
     if not _guard_face_focus:
         return
     _guard_face_focus=false
+    _medic_cancel_spin()
     if is_instance_valid(camera):
         camera.global_transform=_guard_face_saved_transform
         camera.size=_guard_face_saved_size
@@ -3850,6 +3852,9 @@ func _guard_face_focus_release()->void:
     _zoom=_guard_face_saved_zoom
     if _role=="line" and is_instance_valid(model_root):
         model_root.rotation_degrees.y=_yaw
+    if _guard_face_focus_available() and is_instance_valid(preview) and preview.size!=_guard_face_saved_viewport:
+        # A resized screen must refit the original body view, not reuse stale dimensions.
+        _update_camera()
 
 func _guard_face_focus_select(closeup: bool)->void:
     if not closeup:
@@ -3865,6 +3870,7 @@ func _guard_face_focus_select(closeup: bool)->void:
         _guard_face_saved_size=camera.size
         _guard_face_saved_yaw=_yaw
         _guard_face_saved_zoom=_zoom
+        _guard_face_saved_viewport=preview.size
         _guard_face_focus=true
         _yaw=180.0
         _zoom=1.0
