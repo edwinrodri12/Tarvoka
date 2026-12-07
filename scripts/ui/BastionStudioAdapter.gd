@@ -3468,6 +3468,8 @@ func _infantry_review_rebuild(latest: bool, lod: int) -> bool:
             return false
     var previous_damage:int=InfantryV1.damage_stage(model_root)
     var previous: Node3D=model_root
+    # Release the old bank synchronously after a successful new build.
+    _guard_face_cache_clear(previous.get_instance_id())
     preview.remove_child(previous)
     previous.queue_free()
     model_root=candidate
@@ -6886,6 +6888,8 @@ func _stage_p06() -> int:
         "tarvoka_apc_v3_damage_stage",0)),0,4)
 
 func _display_role(role: String) -> void:
+    # Role selection unconditionally replaces the preview model.
+    _guard_face_cache_clear(_guard_face_cache_owner_id)
     _guard_inspection_frame=false
     if role!="line":
         _guard_grip_requested=false

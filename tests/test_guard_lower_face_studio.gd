@@ -55,6 +55,15 @@ func _assert_variant(studio: Control,variant: int,stage: int)->void:
     var e: Dictionary=_error(art)
     check(e.get("wrist",1.0)<1e-5 and e.get("elbow",1.0)<1e-5,"physical grip")
 
+# Collect only weak references in a synchronous stack. Do not keep the
+# last iterated Array[Dictionary] alive in the awaiting test coroutine.
+func _cache_inactive_refs(studio: Control)->Array[WeakRef]:
+    var refs: Array[WeakRef]=[]
+    for variant in [1,2]:
+        for row in studio._guard_face_cache[variant]:
+            refs.append(weakref(row["mesh"]))
+    return refs
+
 func _cache_probe(studio: Control)->Dictionary:
     check(studio.call("_studio_apply_guard_entry","proteccion"),"cache probe starts certified")
     var actor: Node3D=studio.model_root
@@ -93,18 +102,17 @@ func _cache_probe(studio: Control)->Dictionary:
     old=null
     # Weak refs to the inactive ArrayMeshes; no live scene or caller
     # intentionally retains them once the owner leaves the tree.
-    var refs: Array[WeakRef]=[]
-    for variant in [1,2]:
-        for row in studio._guard_face_cache[variant]:
-            refs.append(weakref(row["mesh"]))
+    var refs: Array[WeakRef]=_cache_inactive_refs(studio)
+    var owner: WeakRef=weakref(actor)
     studio.call("_display_role","infantry_engineer")
+    check(studio._guard_face_cache.is_empty() and studio._guard_face_cache_owner_id==0,"synchronous cache invalidation")
     await process_frame
     await process_frame
     var retained: int=0
     for item in refs:
         if item.get_ref()!=null:
             retained+=1
-    check(studio._guard_face_cache.is_empty() and studio._guard_face_cache_owner_id==0 and retained==0,"owner exit releases inactive mesh bank")
+    check(owner.get_ref()==null and studio._guard_face_cache.is_empty() and studio._guard_face_cache_owner_id==0 and retained==0,"owner exit releases inactive mesh bank; retained=%d owner_alive=%s"%[retained,str(owner.get_ref()!=null)])
     return {"swaps":swaps,"cold_builds":2,"hits":25,"elapsed_us":elapsed,"retained":retained}
 
 func _run()->void:

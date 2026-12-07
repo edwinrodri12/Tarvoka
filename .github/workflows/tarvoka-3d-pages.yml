@@ -1043,6 +1043,14 @@ jobs:
               exit 1
             fi
           fi
+          rm -f /tmp/tarvoka-guard-lower-face-webgl.cjs /tmp/tarvoka-guard-lower-face-webgl.sha256
+          if grep -Fq 'func _guard_web_controls_snapshot' scripts/ui/BastionStudioAdapter.gd; then
+            test -s hq-android-v15/tools/check_guard_lower_face_webgl.cjs
+            cp hq-android-v15/tools/check_guard_lower_face_webgl.cjs /tmp/tarvoka-guard-lower-face-webgl.cjs
+            cmp hq-android-v15/tools/check_guard_lower_face_webgl.cjs /tmp/tarvoka-guard-lower-face-webgl.cjs
+            sha256sum /tmp/tarvoka-guard-lower-face-webgl.cjs > /tmp/tarvoka-guard-lower-face-webgl.sha256
+            node --check /tmp/tarvoka-guard-lower-face-webgl.cjs
+          fi
           rm -rf hq-android-v15
           test "$(find assets/buildings/hq_v15 -maxdepth 1 -name '*.png' | wc -l)" -eq 9
       # The main terrain visualizer already imports civilian city V5 types,
@@ -3812,10 +3820,6 @@ jobs:
           })().catch(e=>{console.error(e);process.exitCode=1;});
           JS
           node /tmp/guard-browser.cjs
-          if grep -Fq 'func _guard_web_controls_snapshot' scripts/ui/BastionStudioAdapter.gd; then
-            test -s hq-android-v15/tools/check_guard_lower_face_webgl.cjs
-            node hq-android-v15/tools/check_guard_lower_face_webgl.cjs
-          fi
           if grep -Fq '"guard_navigation_sha256"' build/web/studio-version.json; then
             test -s /tmp/tarvoka-guard-raster-audit.py
             python3 -m venv /tmp/tarvoka-guard-audit-venv
@@ -3825,6 +3829,28 @@ jobs:
             cp /tmp/guard-browser.cjs /tmp/tarvoka-guard-raster-audit.py build/web/studio-version.json build/qa/guard-replay/
             (cd build/qa/guard-replay && sha256sum guard-browser.cjs tarvoka-guard-raster-audit.py studio-version.json > SHA256SUMS)
           fi
+      - name: Verify actual Guard experimental comparison pointer input
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! grep -Fq 'func _guard_web_controls_snapshot' scripts/ui/BastionStudioAdapter.gd; then
+            echo 'Historical Studio has no experimental control evidence'
+            exit 0
+          fi
+          test -s /tmp/tarvoka-guard-lower-face-webgl.cjs
+          sha256sum -c /tmp/tarvoka-guard-lower-face-webgl.sha256
+          mkdir -p build/qa/guard-lower-face-webgl
+          cp /tmp/tarvoka-guard-lower-face-webgl.cjs /tmp/tarvoka-guard-lower-face-webgl.sha256 build/web/studio-version.json build/qa/guard-lower-face-webgl/
+          python3 -m http.server 8139 --directory build/web > /tmp/guard-lower-face-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8139/studio-version.json -o /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8139/studio-version.json -o /dev/null
+          node /tmp/tarvoka-guard-lower-face-webgl.cjs 2>&1 | tee build/qa/guard-lower-face-webgl/pointer.log
+          grep -Fq 'PASS GUARD LOWER FACE REAL WEBGL POINTER' build/qa/guard-lower-face-webgl/pointer.log
       - name: Archive real Guard experimental WebGL pointer comparison
         if: always()
         uses: actions/upload-artifact@v4
