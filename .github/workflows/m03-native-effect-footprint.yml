@@ -1,7 +1,7 @@
 name: TARVOKA M03 native effect footprint parity for material-only changes
 on:
   push:
-    branches: [qa/qa/m03-native-effect-footprint-20261207]
+    branches: [qa/m03-native-effect-footprint-20261207]
     paths:
       - 'tools/review_m03_material_delta.py'
       - 'tools/test_review_m03_material_delta.py'
