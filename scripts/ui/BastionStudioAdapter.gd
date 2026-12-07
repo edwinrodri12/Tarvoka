@@ -15,6 +15,7 @@ const GuardPackFinish = preload("res://scripts/ui/InfantryGuardPackFinish.gd")
 const GuardFaceFinish = preload("res://scripts/ui/InfantryGuardFaceFinish.gd")
 const GuardJawReview = preload("res://scripts/ui/InfantryGuardJawReview.gd")
 const GuardMaskReview = preload("res://scripts/ui/InfantryGuardLowerMaskReview.gd")
+const GuardHeadComparison = preload("res://scripts/ui/InfantryGuardHeadComparison.gd")
 const GuardLod8Review = preload("res://scripts/ui/InfantryGuardLod8Review.gd")
 const MedicFaceReview = preload("res://scripts/ui/MedicStudioSculptReview.gd")
 const LogisticPackReview = preload("res://scripts/ui/LogisticStudioPackReview.gd")
@@ -1775,6 +1776,7 @@ func _install_unified_studio_navigation() -> void:
     # Full-width controls preserve the explicit experimental label in narrow landscape panels.
     _button(_guard_grip_panel,"Mandíbula · prueba",func(): _guard_face_button(1))
     _button(_guard_grip_panel,"Máscara · prueba",func(): _guard_face_button(2))
+    _button(_guard_grip_panel,"Casco curvo · comparar",_guard_head_comparison_button)
     _guard_grip_panel.hide()
     _engineer_history_panel=VBoxContainer.new()
     _engineer_history_panel.name="IngenieroHistorialInspeccion"
@@ -3389,6 +3391,19 @@ func _guard_swap_lower_face()->bool:
 # Re-selecting an already installed facial edition is a no-op, not a
 # model rebuild. Validate the actual live mesh envelope first.
 # Only an actual native button callback advances this read-only Web QA receipt.
+func _guard_head_comparison_button()->void:
+    if _role!="line" or infantry_review_lod!=8 or not infantry_review_v2 or not _guard_inspection_frame or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
+        return
+    var enabled: bool=not GuardHeadComparison.active(model_root)
+    if not GuardHeadComparison.select(model_root,enabled):
+        if status_label!=null:
+            status_label.text="Guardia · casco curvo no disponible para esta selección"
+        return
+    if status_label!=null:
+        status_label.text="Guardia · casco curvo de prueba" if enabled else "Guardia · casco original restaurado"
+    if OS.has_feature("web"):
+        _guard_web_entry_report.call_deferred()
+
 func _guard_face_button(variant: int)->void:
     var before_actor: int=model_root.get_instance_id() if is_instance_valid(model_root) else 0
     var before_variant: int=_guard_lower_face_review

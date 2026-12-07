@@ -1,5 +1,6 @@
 extends "res://tests/test_guard_curved_visor_review.gd"
 const Ear=preload("res://scripts/ui/InfantryGuardEarSurfaceReview.gd")
+const HeadComparison=preload("res://scripts/ui/InfantryGuardHeadComparison.gd")
 const EAR_OUT: String="res://build/qa/guard-ear-surface-review"
 
 func _normal_proof(before: ArrayMesh,after: ArrayMesh)->Dictionary:
@@ -49,6 +50,16 @@ func _capture_ear(view: SubViewport,label: String)->PackedByteArray:
     im.convert(Image.FORMAT_RGBA8)
     check(im.save_png(EAR_OUT+"/"+label+".png")==OK,"actual capture "+label)
     return im.get_data()
+
+func _press_head(studio: Control)->void:
+    var found: Array[Button]=[]
+    for node in studio._guard_grip_panel.find_children("*","Button",true,false):
+        var button: Button=node as Button
+        if button.text=="Casco curvo · comparar":
+            found.append(button)
+    check(found.size()==1,"single actual head comparison button")
+    if found.size()==1:
+        found[0].pressed.emit()
 
 func _run()->void:
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(EAR_OUT))==OK,"output")
@@ -124,8 +135,49 @@ func _run()->void:
     check(studio.call("_guard_grip_compare",true,true,true,true,true,true,2),"actual native mask")
     studio.call("_infantry_review_focus",true)
     var actor: Node3D=studio.model_root
-    check(studio._guard_face_focus and Curved.apply(actor),"actual optional curved visor baseline")
+    check(studio._guard_face_focus,"actual focused LOD8 actor")
     var view: SubViewport=studio.preview
+    studio.call("_infantry_review_look",225.0,"oblique")
+    var original_pixels: PackedByteArray=await _capture_ear(view,"comparison_original")
+    var original_state: Dictionary=_state(actor)
+    var original_triangles: int=_visible_triangles(actor)
+    var camera_before: Transform3D=studio.camera.global_transform
+    var zoom_before: float=studio.camera.size
+    var reflection: MeshInstance3D=actor.find_child(Curved.REFLECTION,true,false) as MeshInstance3D
+    var original_reflection: Mesh=reflection.mesh
+    reflection.mesh=null
+    var bad: Dictionary=_state(actor)
+    check(not HeadComparison.select(actor,true) and _state(actor)==bad and not actor.has_meta(HeadComparison.BANK),"late reflection rejects cold selection atomically")
+    reflection.mesh=original_reflection
+    _press_head(studio)
+    check(HeadComparison.active(actor) and studio.model_root==actor and studio.preview==view and studio._guard_face_focus,"real connected head comparison preserves actor and focus")
+    var candidate_state: Dictionary=_state(actor)
+    check(_visible_triangles(actor)==original_triangles+124 and not reflection.visible,"actual +124 triangles and highlight hidden")
+    var candidate_pixels: PackedByteArray=await _capture_ear(view,"comparison_candidate")
+    var comparison_proof: Dictionary=_pixel_proof(original_pixels,candidate_pixels,view.size,_head_rect(actor,studio.camera,view.size))
+    check(_pixel_gate(comparison_proof),"actual localized combined head change")
+    check(HeadComparison.select(actor,true) and _state(actor)==candidate_state,"active selection no-op")
+    reflection.show()
+    var invalid_active: Dictionary=_state(actor)
+    check(not HeadComparison.select(actor,false) and _state(actor)==invalid_active and HeadComparison.active(actor),"late visibility corruption rejected atomically")
+    reflection.hide()
+    for variant in [0,1,2]:
+        check(studio.call("_guard_grip_compare",true,true,true,true,true,true,variant),"actual facial swap with curved head")
+        check(studio.model_root==actor and HeadComparison.active(actor) and studio._guard_face_focus,"curved head remains active")
+    check(_state(actor)==candidate_state,"exact combined candidate after facial swaps")
+    _press_head(studio)
+    check(not HeadComparison.active(actor) and _state(actor)==original_state and reflection.visible,"restore original resources and reflection")
+    var restored_pixels: PackedByteArray=await _capture_ear(view,"comparison_restored")
+    check(restored_pixels==original_pixels,"exact original raster restored")
+    _press_head(studio)
+    check(HeadComparison.active(actor) and _state(actor)==candidate_state,"warm candidate exact resources")
+    var warm_pixels: PackedByteArray=await _capture_ear(view,"comparison_warm")
+    check(warm_pixels==candidate_pixels,"warm candidate exact raster")
+    _press_head(studio)
+    var final_pixels: PackedByteArray=await _capture_ear(view,"comparison_final")
+    var comparison_ok: bool=studio.model_root==actor and studio.preview==view and studio._guard_face_focus and studio.camera.global_transform==camera_before and studio.camera.size==zoom_before and _state(actor)==original_state and final_pixels==original_pixels
+    check(comparison_ok,"exact final camera, resources and raster")
+    check(Curved.apply(actor),"actual optional curved visor baseline")
     studio.call("_infantry_review_look",225.0,"oblique")
     var before_front: PackedByteArray=await _capture_ear(view,"front_previous")
     var size: Vector2i=view.size
@@ -145,7 +197,7 @@ func _run()->void:
     if file==null:
         check(false,"receipt")
     else:
-        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"failures":failures,"pixel_proof":proof,"scope":"optional ear shading; no public route"},"  "))
+        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"failures":failures,"pixel_proof":proof,"comparison_proof":comparison_proof,"comparison_restored":comparison_ok,"scope":"optional reversible head and ear shading; no public route"},"  "))
         file.close()
     if failures>0:
         quit(1)
