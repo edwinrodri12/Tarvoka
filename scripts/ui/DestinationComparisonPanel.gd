@@ -50,7 +50,11 @@ func _ready() -> void:
         var label: Label = _label(line,13 if not compact else 12,Color("#DAE7EF"))
         label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         label.clip_text = true
-        label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+        if compact:
+            label.clip_text = false
+            label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        else:
+            label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
         line_labels.append(label)
         var button := Button.new()
         button.text = "Preparar"
@@ -63,7 +67,7 @@ func _ready() -> void:
         line.hide()
     note_label = _label(stack,11,Color("#B5C6D1"))
     note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    note_label.visible = not compact
+    note_label.clip_text = compact
     title_label.clip_text = true
     hide()
 
@@ -136,4 +140,6 @@ func bind_comparison(data: Dictionary, active: bool) -> void:
         + ("La niebla oculta posibles peligros." if bool(data.get("fog",false))
             else "Riesgo teórico; ninguna casilla garantiza seguridad."))
     tooltip_text = note_label.text
+    if compact:
+        note_label.text = "Riesgo teórico · Niebla" if bool(data.get("fog",false)) else "Riesgo teórico · No garantiza seguridad"
     show()
