@@ -31,7 +31,7 @@ jobs:
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/a08-neutral-panel-studio/import.log; then exit 1; fi
           timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_neutral_panel_studio.gd 2>&1 | tee build/qa/a08-neutral-panel-studio/native.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/a08-neutral-panel-studio/native.log; then exit 1; fi
-          grep -F 'PASS A08 NEUTRAL STUDIO: five modes, eight factions, two layouts, 24 damage restorations, six native frames' build/qa/a08-neutral-panel-studio/native.log
+          grep -F 'PASS A08 NEUTRAL STUDIO: five modes, eight factions, two layouts, 24 damage restorations, 12 native frames with rebuild controls' build/qa/a08-neutral-panel-studio/native.log
           timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_engine_macro.gd 2>&1 | tee build/qa/a08-neutral-panel-studio/macro.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/a08-neutral-panel-studio/macro.log; then exit 1; fi
           grep -F 'PASS A08 ENGINE MACRO: six native frames, two adaptive layouts, exact rear restoration and safe fallbacks' build/qa/a08-neutral-panel-studio/macro.log
@@ -39,12 +39,12 @@ jobs:
           /usr/bin/python3 - <<'PY'
           import hashlib,json,os
           from pathlib import Path
-          from PIL import Image,ImageChops
+          from PIL import Image,ImageChops,ImageFilter
           p=Path('build/qa/a08-neutral-panel-studio')
           r=json.loads((p/'receipt.json').read_text())
           assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
           assert set(r['layouts'])=={'desktop','mobile'}
-          names={f'{mode}_{layout}.png' for mode in ('exhaust','neutral','restored') for layout in ('desktop','mobile')}
+          names={f'{mode}_{layout}.png' for mode in ('exhaust','neutral','restored','control0','control1','control2') for layout in ('desktop','mobile')}
           assert {f.name for f in p.glob('*.png')}==names
           images,hashes={},{}
           for n in names:
@@ -62,8 +62,32 @@ jobs:
           for layout in ('desktop','mobile'):
               a,b,c=[images[f'{mode}_{layout}.png'] for mode in ('exhaust','neutral','restored')]
               assert a.size==b.size==c.size
-              result[layout]={'changed':delta(a,b,6),'restore':delta(a,c,18)}
-              assert result[layout]['changed']>=100 and result[layout]['restore']<=60
+              controls=[images[f'control{i}_{layout}.png'] for i in range(3)]
+              assert all(x.size==a.size for x in controls)
+              record=r['layouts'][layout]
+              assert record['baseline_digest']==record['restored_digest'] and all(x==record['baseline_digest'] for x in record['control_digests']) and len(record['control_digests'])==3
+              control_deltas=[delta(a,x,18) for x in controls]
+              restore=delta(a,c,18)
+              cap=max(60,min(round(a.width*a.height*.0002),max(control_deltas)+16))
+              # Pixel differences are allowed only on the foreground of the
+              # same aircraft. A changed background or displaced geometry
+              # must never pass even if it falls below the scalar threshold.
+              bg=a.getpixel((0,0))
+              foreground=Image.new('RGB',a.size,bg)
+              def mask(im):
+                  rr,gg,bb=ImageChops.difference(im,foreground).split()
+                  return ImageChops.lighter(ImageChops.lighter(rr,gg),bb).point(lambda x:255 if x>12 else 0)
+              def outside(im):
+                  rr,gg,bb=ImageChops.difference(a,im).split()
+                  changed=ImageChops.lighter(ImageChops.lighter(rr,gg),bb).point(lambda x:255 if x>18 else 0)
+                  union=ImageChops.lighter(mask(a),mask(im)).filter(ImageFilter.MaxFilter(5))
+                  return ImageChops.subtract(changed,union).histogram()[255]
+              result[layout]={'changed':delta(a,b,6),'restore':restore,'same_mode_controls':control_deltas,'restore_cap':cap,'outside':outside(c),'depth_samples':record['depth_samples']}
+              print(layout,json.dumps(result[layout]),flush=True)
+              assert result[layout]['changed']>=100
+              assert all(x<=round(a.width*a.height*.0002) for x in control_deltas),'Unstable baseline rebuild'
+              assert all(outside(x)==0 for x in controls+[c]),'Changed pixels outside aircraft'
+              assert restore<=cap,'Restored frame outside measured same-mode variation'
           (p/'raster.json').write_text(json.dumps({'source_commit':r['source_commit'],'hashes':hashes,'differences':result},indent=2))
           PY
       - uses: actions/upload-artifact@v4
