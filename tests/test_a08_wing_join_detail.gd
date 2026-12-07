@@ -63,6 +63,20 @@ func compare_detail(a:Node3D,b:Node3D,enabled:bool,full:bool)->void:
                         for k in range(mini(af.size(),bf.size())):maximum=maxf(maximum,absf(af[k]-bf[k]))
                         print("A08 ATTRIBUTE FLOAT DELTA: ",af.size(),"/",bf.size()," max=",maximum)
                 check(aa[i]==ba[i],"non-UV surface array "+str(i)+" unchanged")
+            var original_stored:Variant=x.mesh.get("_surfaces")
+            var mapped_stored:Variant=y.mesh.get("_surfaces")
+            check(original_stored is Array and mapped_stored is Array and original_stored.size()==1 and mapped_stored.size()==1,"single serialized surface")
+            if original_stored is Array and mapped_stored is Array and original_stored.size()==1 and mapped_stored.size()==1:
+                var original_surface:Dictionary=original_stored[0]
+                var mapped_surface:Dictionary=mapped_stored[0]
+                check(original_surface.get("vertex_data")==mapped_surface.get("vertex_data"),"exact packed vertex normal and tangent bytes")
+                check(original_surface.get("index_data")==mapped_surface.get("index_data"),"exact packed indices")
+                check(int(mapped_surface.get("format",0))==(int(original_surface.get("format",0))|Mesh.ARRAY_FORMAT_TEX_UV),"only UV format bit added")
+                for field in original_surface:
+                    if field not in ["format","attribute_data"]:
+                        check(original_surface[field]==mapped_surface.get(field),"exact serialized field "+str(field))
+            check(ba[Mesh.ARRAY_TEX_UV] is PackedVector2Array,"UV buffer exists")
+            if not ba[Mesh.ARRAY_TEX_UV] is PackedVector2Array:continue
             var uv:PackedVector2Array=ba[Mesh.ARRAY_TEX_UV]
             var vertices:PackedVector3Array=ba[Mesh.ARRAY_VERTEX]
             check(uv.size()==vertices.size(),"every vertex UV")
