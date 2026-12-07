@@ -27,17 +27,32 @@ function checkPixelPair(hashes){
     throw Error('M03 D0 and D3 decoded pixels identical');
 }
 
+// Versioned inspection identity: never infer a new revision from a previous one.
+// V1.26 candidate counts derive from native comparison 47721893984;
+// the exact batch split remains gated by its native and WebGL runs.
+const COMPACT_INVENTORY=Object.freeze({
+  '1.23':Object.freeze({replaced:76,created:12,meshes:[229,254],triangles:[5852,6218]}),
+  '1.26':Object.freeze({replaced:76,created:12,meshes:[233,258],triangles:[5876,6242]})
+});
+function checkCompactInventory(info,stage){
+  const expected=COMPACT_INVENTORY[info.revision];
+  if(!expected)return;
+  const i=stage===0?0:stage===3?1:-1;
+  if(i<0||info.static_batch_replaced!==expected.replaced||info.static_batch_created!==expected.created||
+    info.visible_meshes!==expected.meshes[i]||info.triangles!==expected.triangles[i])
+    throw Error('M03 compact model geometry identity differs: '+JSON.stringify(info));
+}
 function checkFrame(info){
   const nums=[info.width_ratio,info.height_ratio,info.center_x,info.center_y];
-  if(!nums.every(Number.isFinite)||info.viewport_width<=0||info.viewport_height<=0||
+  if(!nums.every(Number.isFinite)||!Number.isInteger(info.viewport_width)||!Number.isInteger(info.viewport_height)||info.viewport_width<=0||info.viewport_height<=0||
     info.width_ratio<=0||info.height_ratio<=0||Math.max(info.width_ratio,info.height_ratio)<0.4||info.width_ratio>0.98||info.height_ratio>0.98||
     info.center_x-info.width_ratio/2<0||info.center_x+info.width_ratio/2>1||
     info.center_y-info.height_ratio/2<0||info.center_y+info.height_ratio/2>1)
     throw Error('M03 actual frame clipped: '+JSON.stringify(info));
-  if(info.revision==='1.23'){
+  if(Object.hasOwn(COMPACT_INVENTORY,info.revision)){
     const env=[info.envelope_min_x,info.envelope_min_y,info.envelope_max_x,info.envelope_max_y];
     if(info.projection_method!=='physical_vertices_fx_envelope'||!Number.isInteger(info.projected_vertices)||
-      info.projected_vertices<info.triangles*3||info.behind_camera!==0||!env.every(Number.isFinite)||
+      !Number.isInteger(info.triangles)||info.triangles<=0||info.projected_vertices<info.triangles*3||info.behind_camera!==0||!env.every(Number.isFinite)||
       env[0]<0||env[1]<0||env[2]>1||env[3]>1||env[2]<=env[0]||env[3]<=env[1])
       throw Error('M03 complete animation envelope clipped: '+JSON.stringify(info));
   }
@@ -65,6 +80,25 @@ function selfTest(){
   assert.throws(()=>checkFrame({...good,envelope_max_y:1.001}),/animation envelope clipped/);
   assert.throws(()=>checkFrame({...good,behind_camera:1}),/animation envelope clipped/);
   assert.throws(()=>checkFrame({...good,projected_vertices:100}),/animation envelope clipped/);
+  for(const revision of ['1.23','1.26']){
+    const spec=COMPACT_INVENTORY[revision];
+    for(const stage of [0,3]){
+      const i=stage===0?0:1;
+      const observed={...good,revision,static_batch_replaced:76,static_batch_created:12,
+        visible_meshes:spec.meshes[i],triangles:spec.triangles[i],projected_vertices:spec.triangles[i]*3};
+      checkCompactInventory(observed,stage);
+      checkFrame(observed);
+      assert.throws(()=>checkCompactInventory({...observed,visible_meshes:observed.visible_meshes+1},stage),/geometry identity differs/);
+      assert.throws(()=>checkCompactInventory({...observed,triangles:observed.triangles-1},stage),/geometry identity differs/);
+      assert.throws(()=>checkCompactInventory({...observed,static_batch_replaced:77},stage),/geometry identity differs/);
+      assert.throws(()=>checkCompactInventory(observed,4),/geometry identity differs/);
+      assert.throws(()=>checkFrame({...observed,envelope_min_x:-0.01}),/animation envelope clipped/);
+      assert.throws(()=>checkFrame({...observed,viewport_width:NaN}),/actual frame clipped/);
+      assert.throws(()=>checkFrame({...observed,viewport_height:undefined}),/actual frame clipped/);
+      assert.throws(()=>checkFrame({...observed,viewport_height:720.5}),/actual frame clipped/);
+      assert.throws(()=>checkFrame({...observed,triangles:NaN}),/animation envelope clipped/);
+    }
+  }
   console.log('PASS M03 browser RGB self-test');
 }
 
@@ -185,21 +219,18 @@ async function main(){
           !info.controls_visible||!info.controls_in_quick_panel||
           !info.generic_animation_hidden||!info.generic_faction_hidden||!info.water_visible||
           info.visible_smoke!==(stage===3)||info.visible_fire!==(stage===3)||
-          info.unexpected_alpha!==0||!Number.isFinite(info.triangles)||info.triangles<=0||
-          info.visible_meshes<=0)
+          info.unexpected_alpha!==0||!Number.isInteger(info.triangles)||info.triangles<=0||
+          !Number.isInteger(info.visible_meshes)||info.visible_meshes<=0)
           throw Error('Incorrect real M03 model/controls: '+JSON.stringify(info));
         // Exact physical/FX inventory of the native inspection candidate.
         // Previous published V1.4 is still supported by its historic proof.
-        const inventory={'V1.14':[11,2],'V1.15':[15,2],'V1.16':[15,3],'V1.17':[18,3],'V1.18':[18,3],'V1.19':[18,3],'V1.20':[18,3],'V1.21':[18,3],'V1.22':[18,3],'V1.23':[18,3]}[manifest.m03];
+        const inventory={'V1.14':[11,2],'V1.15':[15,2],'V1.16':[15,3],'V1.17':[18,3],'V1.18':[18,3],'V1.19':[18,3],'V1.20':[18,3],'V1.21':[18,3],'V1.22':[18,3],'V1.23':[18,3],'V1.26':[18,3]}[manifest.m03];
         if(manifest.m03!=='V1.4'&&!inventory)throw Error('M03 missing exact material inventory: '+manifest.m03);
         if(inventory &&
           (info.expected_fx_alpha!==inventory[0]||info.visible_fx_alpha!==(stage===3?11:0)||
            info.hull_surfaces!==inventory[1]||info.hull_normal_maps!==inventory[1]))
           throw Error('M03 material/FX identity differs: '+JSON.stringify(info));
-        if(manifest.m03==='V1.23' &&
-           (info.static_batch_replaced!==76||info.static_batch_created!==12||
-            info.visible_meshes!==(stage===3?254:229)||info.triangles!==(stage===3?6218:5852)))
-          throw Error('M03 compact model geometry identity differs: '+JSON.stringify(info));
+        checkCompactInventory(info,stage);
         const panel=info.compact_panel||{};
         if(panel.state_row!==true||panel.quick_actions!==2||panel.min_touch_height<44||
           !Number.isFinite(panel.min_visible_ratio)||panel.min_visible_ratio<0.97||
@@ -238,7 +269,7 @@ async function main(){
   }finally{await browser.close();}
 }
 
-module.exports={opaqueRgbSha,checkPixelPair,selfTest};
+module.exports={opaqueRgbSha,checkPixelPair,checkFrame,checkCompactInventory,selfTest};
 if(require.main===module){
   if(process.argv.includes('--self-test'))selfTest();
   else main().catch(e=>{console.error(e);process.exitCode=1;});
