@@ -34,6 +34,7 @@ const fs=require('node:fs');
   if(exhaustReview!==undefined&&(exhaustReview!=='conformal-v1'||cockpit!=='conformal-v1'||!exhaust))throw Error('Unknown or unsupported A08 exhaust review');
   if(served.a08_exhaust_review!==exhaustReview)throw Error('Wrong served exhaust review');
   const macroCap=manifest.a08_engine_macro;
+  if(process.env.EXPECTED_A08_ENGINE_MACRO!==undefined&&(macroCap||'')!==process.env.EXPECTED_A08_ENGINE_MACRO)throw Error('Missing or unexpected required A08 engine macro capability');
   if(macroCap!==undefined&&(macroCap!=='rear-pair-v1'||exhaustReview!=='conformal-v1'))throw Error('Unknown A08 macro capability');
   if(served.a08_engine_macro!==macroCap)throw Error('Wrong served A08 macro capability');
   const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
