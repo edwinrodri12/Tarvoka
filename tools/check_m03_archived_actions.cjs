@@ -52,13 +52,58 @@ async function main(){
     need(selector?.model_id&&selector?.viewport_id,'model lifecycle bridge missing');
     const click=async name=>page.mouse.click(...button[name]);
     let count=0;
-    async function frame(label){
+    function saveFrame(label,data){
       const file=String(count++).padStart(3,'0')+'-'+label+'.png';
-      const data=await page.screenshot({path:path.join(out,file),timeout:30000});
+      fs.writeFileSync(path.join(out,file),data);
       const pixels=cropWorld(PNG.sync.read(data));
       const record={label,file,png_sha256:sha(data),world_rgb_sha256:sha(pixels)};
       report.frames.push(record);
       return {pixels,record};
+    }
+    async function frame(label){
+      return saveFrame(label,await page.screenshot({timeout:30000}));
+    }
+    // Screenshots are serial and can arrive after a 175ms impact has
+    // expired. Stream compositor frames without requesting a fresh render
+    // or interfering with the real input/animation clock.
+    async function streamedImpact(name,threshold){
+      const session=await page.context().newCDPSession(page);
+      const packets=[];
+      let accepting=false;
+      const receive=event=>{
+        session.send('Page.screencastFrameAck',{sessionId:event.sessionId}).catch(()=>{});
+        if(accepting&&packets.length<60)packets.push(Buffer.from(event.data,'base64'));
+      };
+      session.on('Page.screencastFrame',receive);
+      const evidence=[];
+      try{
+        await session.send('Page.startScreencast',{format:'png',maxWidth:1280,maxHeight:720,everyNthFrame:1});
+        await page.waitForTimeout(400);
+        for(let a=0;a<3;a++){
+          packets.length=0;
+          accepting=true;
+          await click(name);
+          await page.waitForTimeout(1600);
+          accepting=false;
+          const copies=packets.splice(0);
+          let witness=null;
+          for(let i=0;i<copies.length;i++){
+            const f=saveFrame(name+'-stream-'+a+'-'+i,copies[i]);
+            const changed=delta(f.pixels,clean.pixels);
+            evidence.push({file:f.record.file,changed_pixels:changed,world_rgb_sha256:f.record.world_rgb_sha256});
+            if(changed>=threshold&&witness===null)witness=f;
+          }
+          report.actions[name]={passed:witness!==null,evidence,method:'CDP compositor PNG stream'};
+          if(witness)return witness;
+          await click('stop');await settled(name+'-stream-retry-idle');
+        }
+        throw Error('no streamed world-frame witness for actual button '+name);
+      }finally{
+        accepting=false;
+        await session.send('Page.stopScreencast').catch(()=>{});
+        session.off('Page.screencastFrame',receive);
+        await session.detach();
+      }
     }
     await page.waitForTimeout(700);
     const clean=await frame('healthy');
@@ -84,15 +129,16 @@ async function main(){
         }
         await click('stop');await settled(name+'-retry-idle');
       }
+      report.actions[name]={passed:false,evidence};
       throw Error('no world-frame witness for actual button '+name);
     }
     await transient('navigate',100);
     await click('stop');await settled('stopped');
     await transient('attack',30);
     await click('stop');await settled('attack-idle');
-    const bullet=await transient('bullet',20);
+    const bullet=await streamedImpact('bullet',20);
     await click('stop');await settled('bullet-idle');
-    const explosive=await transient('explosive',50);
+    const explosive=await streamedImpact('explosive',50);
     need(bullet.record.world_rgb_sha256!==explosive.record.world_rgb_sha256,'bullet and explosive evidence identical');
     await click('stop');await settled('explosive-idle');
     await click('sink');
