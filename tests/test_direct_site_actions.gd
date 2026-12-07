@@ -92,6 +92,7 @@ func _run() -> void:
     _check_stable_popup(widget,details,own)
     _check_spent_capture_routes()
     _check_movement_batch()
+    _check_invalid_site_phase()
     _check_tree_visibility(own)
     widget.bind_site({})
     assert(not widget.visible)
@@ -432,3 +433,59 @@ func _check_movement_batch() -> void:
                 denied += 1
     assert(compared==288 and denied==60 and privacy==6 and combat_witnesses>0)
     print("PASS capture movement batch: 288 exact ordered movement projections, 60 denied states, 6 fog privacy pairs, combat forecasts omitted")
+
+# A corrupted active faction must not authorize a capture or a catalog,
+# even if winner=-1 and the site still has publicly known ownership.
+func _check_invalid_site_phase() -> void:
+    var widget: Control = SiteBar.new()
+    root.add_child(widget)
+    var picks: Array = []
+    var purchases: Array = []
+    widget.capturer_requested.connect(func(uid: String,pos: Vector2i): picks.append([uid,pos]))
+    widget.production_requested.connect(func(pos: Vector2i): purchases.append(pos))
+    var projections: int = 0
+    var blocked: int = 0
+    var recovered: int = 0
+    for side in [0,1]:
+        var own := Vector2i(0 if side==0 else 9,3)
+        var city := Vector2i(3,4)
+        for fog in [false,true]:
+            var state: Dictionary = Session.start([
+                Roles.make_unit("A",side,city,"line"),
+                Roles.make_unit("B",side,own+Vector2i(1 if side==0 else -1,0),"line"),
+                Roles.make_unit("X",1-side,Vector2i(5,6),"line")
+            ],Scenarios.terrain(0),side,fog,false,true)
+            var legitimate: Dictionary = SiteData.describe(state,own,side)
+            assert(legitimate["production"] and legitimate["capturer_count"]==2)
+            for invalid in [-1,2,"0",false,null]:
+                var bad: Dictionary = state.duplicate(true)
+                bad["faction"] = invalid
+                var frozen: Dictionary = bad.duplicate(true)
+                for cell in [own,city]:
+                    widget.bind_site(legitimate)
+                    var info: Dictionary = SiteData.describe(bad,cell,side)
+                    assert(info["valid"] and info["action_phase"]=="unavailable")
+                    assert(not info["production"] and not info["capture_pending"])
+                    assert(info["capturer_count"]==0 and info["capturers"].is_empty())
+                    assert(info["status"]==("city" if cell==city else "wait"))
+                    assert(not str(info["detail"]).contains("al iniciar turno"))
+                    widget.bind_site(info)
+                    assert(not widget.production_button.visible and not widget.capturer_menu.visible)
+                    var count: int = picks.size()
+                    var bought: int = purchases.size()
+                    widget.capturer_menu.get_popup().id_pressed.emit(0)
+                    widget.production_button.pressed.emit()
+                    assert(picks.size()==count and purchases.size()==bought)
+                    projections+=1
+                    blocked+=2
+                assert(bad==frozen)
+            widget.bind_site(legitimate)
+            var count: int = picks.size()
+            var bought: int = purchases.size()
+            widget.capturer_menu.get_popup().id_pressed.emit(0)
+            widget.production_button.pressed.emit()
+            assert(picks.size()==count+1 and purchases.size()==bought+1)
+            recovered+=2
+    assert(projections==40 and blocked==80 and recovered==8)
+    widget.queue_free()
+    print("PASS invalid site phases: 40 projections, 80 stale signals denied, 8 restored actions, no mutation")
