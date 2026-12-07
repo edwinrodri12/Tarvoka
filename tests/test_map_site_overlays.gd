@@ -8,6 +8,8 @@ const Visibility = preload("res://scripts/core/Visibility.gd")
 const SiteData = preload("res://scripts/ui/SiteOverlayData.gd")
 const SitePaint = preload("res://scripts/ui/SiteOverlayPainter.gd")
 const SiteInteraction = preload("res://scripts/ui/SiteInteractionData.gd")
+const SiteCard = preload("res://scripts/ui/BuildingInfoPanel.gd")
+const SiteBar = preload("res://scripts/ui/SiteActionBar.gd")
 const Dossier = preload("res://scripts/ui/UnitDossierData.gd")
 const Inspector = preload("res://scripts/ui/InspectionData.gd")
 const Board = preload("res://scripts/ui/TouchBoard.gd")
@@ -137,6 +139,7 @@ func _run() -> void:
     _check_capture_index()
     _check_marker_presentation_phase()
     _check_typed_site_authority()
+    _check_shared_site_widget_authority()
     print("PASS map site overlays: owner visibility, city income, end-turn capture, true factory status, classic and iso render")
     quit(0)
 
@@ -561,3 +564,70 @@ func _check_typed_site_authority() -> void:
             geometry_cases+=1
     assert(owner_cases==36 and capture_cases==28 and production_cases==20 and geometry_cases==6)
     print("PASS typed site authority: 36 owner privacy projections, 28 invalid capturers, 20 invalid production states, 6 out-of-bounds markers")
+
+# Integration: consume the shared projection in the actual native card
+# and action bar, including a live-to-malformed-to-live transition.
+func _check_shared_site_widget_authority() -> void:
+    var host := Control.new()
+    root.add_child(host)
+    var card: Control=SiteCard.new()
+    var bar: Control=SiteBar.new()
+    host.add_child(card)
+    host.add_child(bar)
+    var requests: Array=[]
+    card.production_requested.connect(func(pos: Vector2i): requests.append(["card",pos]))
+    bar.production_requested.connect(func(pos: Vector2i): requests.append(["bar",pos]))
+    bar.capturer_requested.connect(func(uid: String,pos: Vector2i): requests.append(["unit",uid,pos]))
+    var projections: int=0
+    var blocked: int=0
+    var recovered: int=0
+    for side in [0,1]:
+        var own:=Vector2i(0 if side==0 else 9,3)
+        var city:=Vector2i(3,4)
+        for fog in [false,true]:
+            var base: Dictionary=Session.start([
+                Roles.make_unit("A",side,own+Vector2i(1 if side==0 else -1,0),"line"),
+                Roles.make_unit("B",side,city,"line"),
+                Roles.make_unit("X",1-side,Vector2i(5,6),"line")
+            ],Scenarios.terrain(0),side,fog,false,true)
+            var live: Dictionary=SiteInteraction.describe(base,own,side)
+            assert(live["production"] and live["capturer_count"]==2)
+            for invalid in [null,{},false,"army"]:
+                for winner in [-1,side]:
+                    var bad: Dictionary=base.duplicate(true)
+                    bad["units"]=invalid
+                    bad["winner"]=winner
+                    var frozen: Dictionary=bad.duplicate(true)
+                    for cell in [own,city]:
+                        card.bind_site(live,true)
+                        bar.bind_site(live)
+                        assert(card.production_button.visible and bar.production_button.visible and bar.capturer_menu.visible)
+                        var projection: Dictionary=SiteInteraction.describe(bad,cell,side)
+                        card.bind_site(projection,true)
+                        bar.bind_site(projection)
+                        assert(card.visible and bar.visible)
+                        assert(not card.production_button.visible and card.production_button.disabled)
+                        assert(not bar.production_button.visible and bar.production_button.disabled)
+                        assert(not bar.capturer_menu.visible and bar.capturer_menu.disabled)
+                        assert(bar.capturer_menu.get_popup().item_count==0)
+                        var before: int=requests.size()
+                        card.production_button.pressed.emit()
+                        bar.production_button.pressed.emit()
+                        bar.capturer_menu.get_popup().id_pressed.emit(0)
+                        assert(requests.size()==before)
+                        projections+=1
+                        blocked+=3
+                    assert(bad==frozen)
+            card.bind_site(live,true)
+            bar.bind_site(live)
+            var before: int=requests.size()
+            card.production_button.pressed.emit()
+            bar.production_button.pressed.emit()
+            bar.capturer_menu.get_popup().id_pressed.emit(0)
+            assert(requests.size()==before+3)
+            assert(requests[before]==["card",own] and requests[before+1]==["bar",own])
+            assert(requests[before+2]==["unit",str(live["capturers"][0]["id"]),own])
+            recovered+=3
+    assert(projections==64 and blocked==192 and recovered==12)
+    host.queue_free()
+    print("PASS shared site widget authority: 64 read-only binds, 192 stale callbacks denied, 12 recovered actions")
