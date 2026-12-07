@@ -542,6 +542,305 @@ jobs:
               out.write(encoded)
           print('CITY_RELEASE_IDENTITY '+json.dumps(info,sort_keys=True))
           PY
+      - name: Verify exact composed city package in desktop and mobile WebGL
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/city-browser-qa
+          npm install --no-save playwright-core pngjs
+          python3 -m http.server 8132 --bind 127.0.0.1 --directory build/site >/tmp/city-browser-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          curl --retry 5 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8132/ciudades/ >/dev/null
+          cat >/tmp/city-browser-qa.cjs <<'JS'
+          'use strict';
+          const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
+          const {PNG}=require(process.cwd()+'/node_modules/pngjs');
+          const fs=require('node:fs');
+          const crypto=require('node:crypto');
+          const assert=require('node:assert/strict');
+          const sha=data=>crypto.createHash('sha256').update(data).digest('hex');
+          const base='http://127.0.0.1:8132/ciudades/';
+          const packageDir='build/site/ciudades/';
+          const expected=Object.fromEntries(['index.pck','index.wasm'].map(name=>[name,sha(fs.readFileSync(packageDir+name))]));
+          // Sample the center of the actual canvas, not surrounding HTML
+          // navigation. A uniform or nearly uniform frame is not a render pass.
+          function inspectPixels(bytes){
+            const {width,height,data}=PNG.sync.read(bytes);
+            assert(width>=300&&height>=200,'city canvas too small');
+            const colors=new Map();
+            let samples=0,opaque=0;
+            for(let y=Math.floor(height*.25);y<Math.floor(height*.75);y+=2){
+              for(let x=Math.floor(width*.25);x<Math.floor(width*.75);x+=2){
+                const i=(y*width+x)*4;
+                if(data[i+3]===255)opaque++;
+                const color=(data[i]<<16)|(data[i+1]<<8)|data[i+2];
+                colors.set(color,(colors.get(color)||0)+1);
+                samples++;
+              }
+            }
+            let largest=0;
+            for(const count of colors.values())largest=Math.max(largest,count);
+            assert(samples>1000&&opaque===samples,'city canvas missing opaque pixels');
+            assert(colors.size>=32&&largest/samples<.99,'city central framebuffer is uniform');
+            return {width,height,samples,colors:colors.size,dominant_fraction:largest/samples,png_sha256:sha(bytes)};
+          }
+          function pixelSelfTest(){
+            function fixture(width=320,height=240,kind='varied'){
+              const png=new PNG({width,height});
+              for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+                const i=(y*width+x)*4;
+                const n=kind==='uniform'?0:kind==='few'?x%4:kind==='dominant'?((x>=80&&x<96&&y>=60&&y<68)?((x-80)*8+y-60+1)%128:0):((x*13+y*7)%128);
+                png.data[i]=n;png.data[i+1]=n*2;png.data[i+2]=n*7%256;
+                png.data[i+3]=kind==='transparent'?0:255;
+              }
+              return PNG.sync.write(png);
+            }
+            assert(inspectPixels(fixture()).colors>=32);
+            assert.throws(()=>inspectPixels(fixture(320,240,'uniform')),/uniform/);
+            assert.throws(()=>inspectPixels(fixture(320,240,'few')),/uniform/);
+            assert.throws(()=>inspectPixels(fixture(320,240,'dominant')),/uniform/);
+            assert.throws(()=>inspectPixels(fixture(320,240,'transparent')),/opaque/);
+            assert.throws(()=>inspectPixels(fixture(100,100)),/too small/);
+            console.log('PASS CITY PIXEL FILTER: 1 varied fixture, 5 invalid frames rejected');
+          }
+          function observeCityCanvas(host=window){
+            const audit={contexts:0,draws:0,lost:0};
+            const tracked=new WeakSet();
+            host.__cityBrowserAudit=audit;
+            const getContext=host.HTMLCanvasElement.prototype.getContext;
+            host.HTMLCanvasElement.prototype.getContext=function(type,...args){
+              const ctx=getContext.call(this,type,...args);
+              if(ctx&&this.id==='canvas'&&(type==='webgl2'||type==='webgl')&&!tracked.has(ctx)){
+                tracked.add(ctx);
+                audit.contexts++;
+                this.addEventListener('webglcontextlost',()=>audit.lost++);
+              }
+              return ctx;
+            };
+            for(const ctor of [host.WebGLRenderingContext,host.WebGL2RenderingContext]){
+              if(!ctor)continue;
+              for(const name of ['drawElements','drawArrays','drawElementsInstanced','drawArraysInstanced']){
+                const original=Object.getOwnPropertyDescriptor(ctor.prototype,name)?.value;
+                if(typeof original!=='function')continue;
+                ctor.prototype[name]=function(...args){
+                  const result=original.apply(this,args);
+                  if(tracked.has(this))audit.draws++;
+                  return result;
+                };
+              }
+            }
+          }
+          // Mocked prototypes verify forwarding and filtering, not GPU output.
+          function observerSelfTest(){
+            class FakeGL{
+              drawElements(...args){return args;}
+              drawArrays(){throw Error('native throw');}
+            }
+            class FakeGL2 extends FakeGL{
+              drawArraysInstanced(...args){return args;}
+            }
+            class FakeCanvas{
+              constructor(id,context){this.id=id;this.context=context;this.events={};}
+              getContext(type){return type==='webgl2'||type==='webgl'?this.context:null;}
+              addEventListener(type,fn){this.events[type]=fn;}
+            }
+            const host={HTMLCanvasElement:FakeCanvas,WebGLRenderingContext:FakeGL,WebGL2RenderingContext:FakeGL2};
+            observeCityCanvas(host);
+            const target=new FakeCanvas('canvas',new FakeGL2()),other=new FakeCanvas('other',new FakeGL());
+            const a=host.__cityBrowserAudit;
+            assert.equal(target.getContext('2d'),null);
+            assert.equal(a.contexts,0);
+            const gl=target.getContext('webgl2');
+            assert.equal(target.getContext('webgl2'),gl);
+            assert.equal(a.contexts,1);
+            other.getContext('webgl').drawElements(1,2,3);
+            assert.equal(a.draws,0);
+            assert.deepEqual(gl.drawElements(4,5,6),[4,5,6]);
+            assert.deepEqual(gl.drawArraysInstanced(7,8,9),[7,8,9]);
+            assert.equal(a.draws,2);
+            assert.throws(()=>gl.drawArrays(),/native throw/);
+            assert.equal(a.draws,2);
+            target.events.webglcontextlost();
+            assert.equal(a.lost,1);
+            console.log('PASS CITY OBSERVER FILTER: identity, unrelated canvas, forwarding, failed call, context loss');
+          }
+          function verifyRuntime(observed,bounds,width,height,drawStart,drawMiddle){
+            assert(Number.isInteger(observed.contexts)&&observed.contexts>0&&Number.isInteger(observed.draws)&&observed.draws>=drawMiddle+16&&drawMiddle>=drawStart+16&&observed.lost===0&&observed.canvas.width>0&&observed.canvas.height>0&&observed.back&&!observed.loadingVisible,'city runtime context or navigation invalid');
+            assert(Math.abs(observed.viewport.width-width)<=1&&Math.abs(observed.viewport.height-height)<=1,'city CSS viewport does not match device');
+            assert(bounds&&[bounds.x,bounds.y,bounds.width,bounds.height].every(Number.isFinite)&&bounds.width>=300&&bounds.height>=200&&bounds.x>=-1&&bounds.y>=-1&&bounds.x+bounds.width<=width+1&&bounds.y+bounds.height<=height+1,'city canvas extends beyond viewport');
+          }
+          function runtimeSelfTest(){
+            const good={contexts:1,draws:132,lost:0,canvas:{width:760,height:390},viewport:{width:760,height:390},back:true,loadingVisible:false};
+            const bounds={x:0,y:0,width:760,height:390};
+            const run=(value=good,rect=bounds,start=64,middle=100)=>verifyRuntime(value,rect,760,390,start,middle);
+            run();
+            for(const bad of [{contexts:0},{draws:115},{lost:1},{back:false},{loadingVisible:true},{canvas:{width:0,height:390}}])
+              assert.throws(()=>run({...good,...bad}),/runtime context/);
+            assert.throws(()=>run({...good,viewport:{width:980,height:390}}),/CSS viewport/);
+            for(const rect of [{...bounds,x:-5},{...bounds,width:761.5},{...bounds,width:200},{...bounds,height:NaN}])
+              assert.throws(()=>run(good,rect),/canvas extends/);
+            assert.throws(()=>run(good,bounds,90,100),/runtime context/);
+            console.log('PASS CITY RUNTIME FILTER: 1 valid receipt, 12 invalid receipts rejected');
+          }
+          // Exercise the exact observer on a separate synthetic GPU workload
+          // before opening the game. Synthetic success is never a game receipt.
+          async function gpuObserverSelfTest(browser){
+            for(const [width,height,mobile,version] of [[1280,720,false,2],[760,390,true,2],[800,480,false,1]]){
+              const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,isMobile:mobile,hasTouch:mobile});
+              try{
+                const page=await context.newPage();
+                const errors=[];
+                page.on('pageerror',e=>errors.push(String(e)));
+                await page.addInitScript(observeCityCanvas);
+                await page.goto('about:blank');
+                await page.setContent('<meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;overflow:hidden}canvas{display:block;width:100vw;height:100vh}</style><canvas id="canvas"></canvas>');
+                await page.evaluate(version=>{
+                  const canvas=document.getElementById('canvas');
+                  canvas.width=innerWidth;canvas.height=innerHeight;
+                  const type=version===2?'webgl2':'webgl';
+                  const gl=canvas.getContext(type,{alpha:false});
+                  if(!gl||gl!==canvas.getContext(type))throw Error('synthetic WebGL context identity');
+                  const other=document.createElement('canvas').getContext('webgl');
+                  if(!other)throw Error('synthetic unrelated context unavailable');
+                  function shader(type,src){
+                    const sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh);
+                    if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));
+                    return sh;
+                  }
+                  const vertex=version===2?'#version 300 es\nin vec2 position;void main(){gl_Position=vec4(position,0.,1.);}':'attribute vec2 position;void main(){gl_Position=vec4(position,0.,1.);}';
+                  const fragment=version===2?'#version 300 es\nprecision highp float;out vec4 color;void main(){color=vec4(fract(gl_FragCoord.x/120.),fract(gl_FragCoord.y/100.),.35,1.);}':'precision highp float;void main(){gl_FragColor=vec4(fract(gl_FragCoord.x/120.),fract(gl_FragCoord.y/100.),.35,1.);}';
+                  const program=gl.createProgram();
+                  gl.attachShader(program,shader(gl.VERTEX_SHADER,vertex));
+                  gl.attachShader(program,shader(gl.FRAGMENT_SHADER,fragment));
+                  gl.linkProgram(program);
+                  if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+                  gl.useProgram(program);
+                  const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+                  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+                  const location=gl.getAttribLocation(program,'position');
+                  gl.enableVertexAttribArray(location);gl.vertexAttribPointer(location,2,gl.FLOAT,false,0,0);
+                  gl.viewport(0,0,canvas.width,canvas.height);
+                  window.__citySynthetic={gl,running:true};
+                  function frame(){
+                    if(!window.__citySynthetic.running)return;
+                    for(let i=0;i<8;i++)gl.drawArrays(gl.TRIANGLES,0,3);
+                    requestAnimationFrame(frame);
+                  }
+                  frame();
+                },version);
+                await page.waitForFunction(()=>window.__cityBrowserAudit.draws>=64,null,{timeout:15000});
+                const start=await page.evaluate(()=>window.__cityBrowserAudit.draws);
+                await page.waitForFunction(n=>window.__cityBrowserAudit.draws>=n+16,start,{timeout:15000});
+                const middle=await page.evaluate(()=>window.__cityBrowserAudit.draws);
+                await page.waitForFunction(n=>window.__cityBrowserAudit.draws>=n+16,middle,{timeout:15000});
+                const screenshot=await page.locator('#canvas').screenshot();
+                const pixels=inspectPixels(screenshot);
+                const observed=await page.evaluate(()=>({...window.__cityBrowserAudit,viewport:{width:innerWidth,height:innerHeight}}));
+                assert.equal(observed.contexts,1);
+                assert.equal(observed.lost,0);
+                assert(observed.draws>=middle+16);
+                assert.deepEqual(observed.viewport,{width,height});
+                await page.evaluate(()=>{window.__citySynthetic.running=false;});
+                await page.waitForTimeout(100);
+                const stopped=await page.evaluate(()=>window.__cityBrowserAudit.draws);
+                await page.waitForTimeout(200);
+                assert.equal(await page.evaluate(()=>window.__cityBrowserAudit.draws),stopped);
+                await page.evaluate(()=>{
+                  const ext=window.__citySynthetic.gl.getExtension('WEBGL_lose_context');
+                  if(!ext)throw Error('synthetic context loss extension unavailable');
+                  ext.loseContext();
+                });
+                await page.waitForFunction(()=>window.__cityBrowserAudit.lost===1,null,{timeout:10000});
+                assert.equal(errors.length,0,errors.join('\n'));
+                console.log('CITY SYNTHETIC GPU '+JSON.stringify({version,width,height,observed,pixels,stopped:true,lossDetected:true}));
+              }finally{await context.close();}
+            }
+            console.log('PASS CITY SYNTHETIC GPU: 3 actual WebGL fixtures, draw pause and context loss verified');
+          }
+          async function audit(browser,mode,width,height,mobile){
+            const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,isMobile:mobile,hasTouch:mobile});
+            try{
+              const page=await context.newPage();
+              const errors=[];
+              page.on('pageerror',e=>errors.push(String(e)));
+              page.on('console',m=>{
+                if(/SCRIPT ERROR:|Parse Error:|Assertion failed|Could not create render|INVALID_VALUE|INVALID_OPERATION|FRAMEBUFFER_INCOMPLETE|WebGL context lost/i.test(m.text()))
+                  errors.push(m.text());
+              });
+              // Observe only: never create a context or synthesize a render.
+              // Wrap the actual engine calls in this isolated QA browser.
+              await page.addInitScript(observeCityCanvas);
+              const responseFor=name=>page.waitForResponse(r=>new URL(r.url()).pathname==='/ciudades/'+name&&r.request().method()==='GET',{timeout:120000});
+              const pckPromise=responseFor('index.pck'),wasmPromise=responseFor('index.wasm');
+              const [navigation,pck,wasm]=await Promise.all([
+                page.goto(base,{waitUntil:'domcontentloaded',timeout:90000}),pckPromise,wasmPromise
+              ]);
+              assert(navigation&&navigation.ok()&&pck.ok()&&wasm.ok(),'city package HTTP failure');
+              const actual={};
+              for(const [name,response] of [['index.pck',pck],['index.wasm',wasm]]){
+                actual[name]=sha(await response.body());
+                assert.equal(actual[name],expected[name],mode+' '+name+' does not match composed package');
+              }
+              await page.waitForFunction(()=>window.__cityBrowserAudit?.contexts>0&&window.__cityBrowserAudit.draws>=64,null,{timeout:120000});
+              const canvas=page.locator('#canvas');
+              await canvas.waitFor({state:'visible',timeout:15000});
+              // Do not certify a splash screen or the initial loading frame.
+              // The standard Godot export hides #status after successful boot.
+              await page.locator('#status').waitFor({state:'hidden',timeout:120000});
+              const drawStart=await page.evaluate(()=>window.__cityBrowserAudit.draws);
+              await page.waitForFunction(start=>window.__cityBrowserAudit.draws>=start+16,drawStart,{timeout:30000});
+              const drawMiddle=await page.evaluate(()=>window.__cityBrowserAudit.draws);
+              await page.waitForTimeout(300);
+              await page.waitForFunction(start=>window.__cityBrowserAudit.draws>=start+16,drawMiddle,{timeout:30000});
+              const bounds=await canvas.boundingBox();
+              assert(bounds&&bounds.width>=300&&bounds.height>=200,'city canvas not allocated');
+              const screenshot=await canvas.screenshot({timeout:30000});
+              fs.writeFileSync('build/city-browser-qa/'+mode+'.png',screenshot);
+              const pixels=inspectPixels(screenshot);
+              const observed=await page.evaluate(()=>({
+                ...window.__cityBrowserAudit,
+                canvas:{width:document.getElementById('canvas').width,height:document.getElementById('canvas').height},
+                viewport:{width:innerWidth,height:innerHeight},
+                loadingVisible:!!document.getElementById('status')&&getComputedStyle(document.getElementById('status')).display!=='none'&&getComputedStyle(document.getElementById('status')).visibility!=='hidden',
+                back:[...document.querySelectorAll('nav a')].some(a=>a.getAttribute('href')==='../')
+              }));
+              verifyRuntime(observed,bounds,width,height,drawStart,drawMiddle);
+              assert.equal(errors.length,0,errors.join('\n'));
+              const receipt={mode,viewport:{width,height},package_sha256:actual,observed,pixels,bounds,postBootDraws:[drawStart,drawMiddle,observed.draws]};
+              fs.writeFileSync('build/city-browser-qa/'+mode+'.json',JSON.stringify(receipt,null,2)+'\n');
+              console.log('CITY_BROWSER_QA '+JSON.stringify(receipt));
+            }finally{await context.close();}
+          }
+          (async()=>{
+            pixelSelfTest();
+            runtimeSelfTest();
+            observerSelfTest();
+            const browser=await chromium.launch({headless:false,executablePath:'/usr/bin/google-chrome',
+              args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+            try{
+              await gpuObserverSelfTest(browser);
+              await audit(browser,'desktop',1280,720,false);
+              await audit(browser,'mobile-landscape',760,390,true);
+              console.log('PASS CITY WEBGL PACKAGE: 2 exact PCK/WASM downloads, 2 real WebGL contexts and nonuniform canvas captures');
+            }finally{await browser.close();}
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          JS
+          timeout --signal=TERM --kill-after=5s 420s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 node /tmp/city-browser-qa.cjs | tee /tmp/city-browser-qa.log
+          grep -Fxq 'PASS CITY PIXEL FILTER: 1 varied fixture, 5 invalid frames rejected' /tmp/city-browser-qa.log
+          grep -Fxq 'PASS CITY RUNTIME FILTER: 1 valid receipt, 12 invalid receipts rejected' /tmp/city-browser-qa.log
+          grep -Fxq 'PASS CITY OBSERVER FILTER: identity, unrelated canvas, forwarding, failed call, context loss' /tmp/city-browser-qa.log
+          grep -Fxq 'PASS CITY SYNTHETIC GPU: 3 actual WebGL fixtures, draw pause and context loss verified' /tmp/city-browser-qa.log
+          grep -Fxq 'PASS CITY WEBGL PACKAGE: 2 exact PCK/WASM downloads, 2 real WebGL contexts and nonuniform canvas captures' /tmp/city-browser-qa.log
+      - name: Archive city browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: city-browser-qa
+          path: |
+            build/city-browser-qa/
+            /tmp/city-browser-qa.log
+          retention-days: 7
       - name: Publish full existing site plus /ciudades/ to GitHub Pages
         if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3
