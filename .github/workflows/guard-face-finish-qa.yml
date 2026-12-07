@@ -25,7 +25,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip python3-pil
           curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
           unzip -q /tmp/godot.zip -d /tmp
           chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
@@ -44,13 +44,29 @@ jobs:
           python3 - <<'PY'
           import json, os
           from pathlib import Path
+          from PIL import Image, ImageChops
           p=Path('build/qa/guard-face-finish')
           r=json.loads((p/'receipt.json').read_text())
           assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
           assert len(r['rows'])==8 and {x['faction'] for x in r['rows']}==set(range(8))
           assert all(x['poses']==36 and x['damage_stages']==5 and x['changed_parts']==4 and x['candidate_triangles']==408 and x['candidate_triangles']<=x['original_triangles'] for x in r['rows'])
           for angle in ('front','side'):
-              assert (p/(angle+'_previous.png')).read_bytes()!=(p/(angle+'_candidate.png')).read_bytes()
+              row=r['pixel_proof'][angle]
+              with Image.open(p/(angle+'_previous.png')) as before, Image.open(p/(angle+'_candidate.png')) as after:
+                  a,b=before.convert('RGBA'),after.convert('RGBA')
+                  assert a.size==b.size==(row['width'],row['height'])
+                  diff=ImageChops.difference(a,b)
+                  channels=diff.split()
+                  mask=channels[0]
+                  for channel in channels[1:]:
+                      mask=ImageChops.lighter(mask,channel)
+                  bbox=mask.getbbox()
+                  changed=sum(mask.histogram()[1:])
+                  assert bbox is not None and list(bbox)==row['changed_bbox']
+                  assert changed==row['changed_pixels'] and changed>=64 and row['outside_head']==0
+                  x0,y0,x1,y1=row['head_bbox']
+                  assert 0<=x0<x1<=a.width and 0<=y0<y1<=a.height
+                  assert x0<=bbox[0]<bbox[2]<=x1 and y0<=bbox[1]<bbox[3]<=y1
           PY
       - name: Verify candidate in actual shared Studio and retain older variants
         run: |
