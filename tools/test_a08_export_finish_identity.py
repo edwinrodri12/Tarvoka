@@ -96,6 +96,33 @@ class FinishIdentityTests(unittest.TestCase):
             with self.subTest(expected=expected,local=local,served=served):
                 self.assertNotEqual(self.browser(DIGEST,DIGEST,DIGEST,expected,local,served).returncode,0)
         self.assertNotEqual(self.browser('',None,None,DIGEST,DIGEST,DIGEST).returncode,0)
+    def test_fourth_capability_requires_complete_source(self):
+        adapter=Path('scripts/ui/BastionStudioAdapter.gd')
+        finish=b'const STRUCTURE_FLAG:String="a08_structural_panel_review"\nconst COCKPIT_FLAG:String="a08_cockpit_intake_review"'
+        exhaust=b'const FLAG:String="a08_exhaust_conformal_review"'
+        prior=b'func _a08_review_key(\nfunc _a08_set_review_mode(\nrevision-cabina'
+        adapter.write_bytes(prior)
+        self.assertNotIn('a08_exhaust_review',self.manifest(finish=finish,exhaust_dependency=True,exhaust=exhaust))
+        adapter.write_bytes(prior+b'\nrevision-motores')
+        with self.assertRaisesRegex(AssertionError,'Incomplete exhaust Studio'):
+            self.manifest(finish=finish,exhaust_dependency=True,exhaust=exhaust)
+        adapter.write_bytes(prior+b'\nrevision-motores\n_a08_exhaust_requested')
+        self.assertEqual(self.manifest(finish=finish,exhaust_dependency=True,exhaust=exhaust)['a08_exhaust_review'],'conformal-v1')
+        with self.assertRaisesRegex(AssertionError,'Missing predecessor cockpit'):
+            self.manifest(finish=b'legacy',exhaust_dependency=True,exhaust=exhaust)
+
+    def test_fourth_browser_capability(self):
+        base=dict(a08='V1.10.3 EN REVISION',a08_source_sha256='b'*64,source_commit='a'*40,bundle_sha256='d'*64,a08_finish_source_sha256=DIGEST,a08_exhaust_source_sha256='f'*64,a08_optional_review='structural-v1',a08_cockpit_review='conformal-v1',a08_exhaust_review='conformal-v1')
+        env=dict(os.environ,EXPECTED_A08_FINISH=DIGEST,EXPECTED_A08_EXHAUST='f'*64)
+        def run(left,right):
+            return subprocess.run(['node','-e','const manifest='+json.dumps(left)+';const served='+json.dumps(right)+';\n'+JS_LOCAL+'\n'+JS_SERVED],env=env,capture_output=True,text=True)
+        result=run(base,base)
+        self.assertEqual(result.returncode,0,result.stderr)
+        for k,value in [('a08_exhaust_review','other'),('a08_cockpit_review','other')]:
+            bad=dict(base,**{k:value})
+            self.assertNotEqual(run(bad,bad).returncode,0)
+        bad=dict(base);del bad['a08_exhaust_review']
+        self.assertNotEqual(run(base,bad).returncode,0)
     def test_workflow_wiring(self):
         self.assertEqual(WORKFLOW.count('a08_finish_source_sha256: ${{ steps.studio_identity.outputs.a08_finish_source_sha256 }}'),1)
         self.assertEqual(WORKFLOW.count('EXPECTED_A08_FINISH: ${{ steps.studio_identity.outputs.a08_finish_source_sha256 }}'),1)
