@@ -26,7 +26,7 @@ static func snapshot_at(state: Dictionary, cell: Vector2i, viewer: int = 0) -> D
 
 static func _snapshots(state: Dictionary, viewer: int, only_cell: Variant = null) -> Array:
     var result: Array = []
-    if viewer not in [0,1] or not state.get("economy") is Dictionary:
+    if viewer not in [0,1] or not state.get("economy") is Dictionary or not state.get("terrain") is Array:
         return result
     var economy: Dictionary = state["economy"]
     var candidates: Variant = economy.get("sites",[])
@@ -45,7 +45,8 @@ static func _snapshots(state: Dictionary, viewer: int, only_cell: Variant = null
     var visible: Dictionary = sight.get("visible",{})
     var explored: Dictionary = sight.get("explored",{})
     var modern: bool = bool(economy.get("modern",false))
-    var grid_size: Vector2i = Rules.map_size(state.get("terrain",[]))
+    var grid_size: Vector2i = Rules.map_size(state["terrain"])
+    var bounds := Rect2i(Vector2i.ZERO,grid_size)
     var revenue: int = Economy.MODERN_CITY_INCOME if modern else Economy.CITY_INCOME
     var phase: String = action_phase(state)
     var active: bool = phase=="active"
@@ -57,12 +58,14 @@ static func _snapshots(state: Dictionary, viewer: int, only_cell: Variant = null
         if not site is Dictionary or not site.get("pos") is Vector2i:
             continue
         var cell: Vector2i = site["pos"]
-        var real_owner: int = int(site.get("owner",-1))
+        if not bounds.has_point(cell) or not _valid_kind(site,modern):
+            continue
+        var real_owner: int = _typed_owner(site)
         if fog and not explored.has(cell) and real_owner != viewer:
             continue
-        var owner_known: bool = not fog or visible.has(cell) or real_owner == viewer
+        var owner_known: bool = real_owner != -2 and (not fog or visible.has(cell) or real_owner == viewer)
         var public_owner: int = real_owner if owner_known else -2
-        var kind: String = str(site.get("kind",""))
+        var kind: String = site["kind"]
         var item: Dictionary = {
             "pos":cell, "kind":kind, "owner":public_owner, "action_phase":phase,
             "owner_known":owner_known,"income":revenue if kind == "city" else 0,
@@ -70,7 +73,7 @@ static func _snapshots(state: Dictionary, viewer: int, only_cell: Variant = null
             "caption":"", "capture_pending":false,
             "visual_command_city":CommandArt.is_visual_command_city(kind,cell,grid_size),
             "visual_infantry_barracks":kind=="factory",
-            "visual_level":clampi(int(site.get("visual_level",1)),1,3)
+            "visual_level":clampi(site["visual_level"],1,3) if site.get("visual_level") is int else 1
         }
         if not active:
             item["status"] = "city" if kind == "city" else "wait"
@@ -80,7 +83,7 @@ static func _snapshots(state: Dictionary, viewer: int, only_cell: Variant = null
             continue
         # Only a friendly occupying capturer can create a capture hint. Capture
         # happens on end_turn, not gradually and not on the first tap.
-        if real_owner != viewer:
+        if real_owner != -2 and real_owner != viewer:
             # Infantry captures both cities AND military production sites.
             var pending: bool = false
             if only_cell is Vector2i:
@@ -125,15 +128,29 @@ static func action_phase(state: Dictionary) -> String:
         return "active"
     return "unavailable"
 
-static func _friendly_capturer(unit: Variant,viewer: int) -> bool:
-    return unit is Dictionary and unit.get("pos") is Vector2i and int(unit.get("faction",-1)) == viewer and Economy.can_capture(unit)
+# Missing, string, bool or out-of-range owner values are unknown, not
+# neutral or friendly. Never let integer coercion bypass fog.
+static func _typed_owner(site: Dictionary) -> int:
+    var value: Variant = site.get("owner")
+    return value if value is int and value in [-1,0,1] else -2
+
+static func _valid_kind(site: Dictionary,modern: bool) -> bool:
+    var kind: Variant = site.get("kind")
+    return kind is String and (kind in ["city","factory"] or (modern and kind in Economy.MODERN_PRODUCERS))
+
+# Shared typed presentation boundary. Actual capture remains engine-owned.
+static func is_friendly_capturer(unit: Variant,viewer: int) -> bool:
+    if viewer not in [0,1] or not unit is Dictionary:
+        return false
+    var uid: Variant = unit.get("id")
+    return uid is String and not uid.is_empty() and uid.length()<=64 and unit.get("pos") is Vector2i and unit.get("faction") is int and unit["faction"]==viewer and unit.get("hp") is int and unit["hp"]>0 and unit["hp"]<=10000 and unit.get("role") is String and Economy.can_capture(unit)
 
 static func _has_capturer_at(state: Dictionary,viewer: int,cell: Vector2i) -> bool:
     var units: Variant = state.get("units",[])
     if not units is Array:
         return false
     for unit in units:
-        if unit is Dictionary and unit.get("pos") == cell and _friendly_capturer(unit,viewer):
+        if unit is Dictionary and unit.get("pos") == cell and is_friendly_capturer(unit,viewer):
             return true
     return false
 
@@ -146,23 +163,25 @@ static func _capturer_cells(state: Dictionary,viewer: int,sites: Array) -> Dicti
     # an army far from every facility incurs no role/domain queries.
     var targets: Dictionary = {}
     for site in sites:
-        if site is Dictionary and site.get("pos") is Vector2i and int(site.get("owner",-1)) != viewer:
-            targets[site["pos"]] = true
+        if site is Dictionary and site.get("pos") is Vector2i:
+            var owner: int = _typed_owner(site)
+            if owner != -2 and owner != viewer:
+                targets[site["pos"]] = true
     for unit in units:
-        if unit is Dictionary and targets.has(unit.get("pos")) and _friendly_capturer(unit,viewer):
+        if unit is Dictionary and targets.has(unit.get("pos")) and is_friendly_capturer(unit,viewer):
             result[unit["pos"]] = true
     return result
 
 # Read-only status for the actual owned facility, not a caller-provided site.
 # This avoids recomputing map visibility in already authorized inspection.
 static func owned_factory_status(state: Dictionary, cell: Vector2i, viewer: int) -> String:
-    if viewer not in [0,1] or not state.get("economy") is Dictionary:
+    if viewer not in [0,1] or not state.get("economy") is Dictionary or not state.get("terrain") is Array or not Rules.inside(cell,state["terrain"]):
         return "unknown"
     var economy: Dictionary = state["economy"]
     if not economy.get("sites",[]) is Array:
         return "unknown"
     var site: Dictionary = Economy.site_at(economy,cell)
-    if site.is_empty() or int(site.get("owner",-1)) != viewer or str(site.get("kind","")) == "city":
+    if site.is_empty() or _typed_owner(site) != viewer or not _valid_kind(site,bool(economy.get("modern",false))) or site["kind"] == "city":
         return "unknown"
     if action_phase(state)!="active":
         return "wait"
@@ -170,7 +189,11 @@ static func owned_factory_status(state: Dictionary, cell: Vector2i, viewer: int)
 
 static func _own_factory_status(state: Dictionary, site: Dictionary, viewer: int, modern: bool) -> String:
     var economy: Dictionary = state["economy"]
-    if int(site.get("produced_turn",-1)) == int(economy.get("turn",-2)):
+    var produced: Variant = site.get("produced_turn")
+    var turn: Variant = economy.get("turn")
+    if not produced is int or not turn is int or produced < -1 or turn < 0 or produced > turn:
+        return "blocked"
+    if produced == turn:
         return "used"
     if int(state.get("winner",-1)) != -1:
         return "wait"
@@ -191,7 +214,7 @@ static func _own_factory_status(state: Dictionary, site: Dictionary, viewer: int
         return "blocked"
     if Economy.can_purchase_any(state,site["pos"],candidates):
         return "ready"
-    var funds: Array = economy.get("credits",[])
-    if funds.size() > viewer and int(funds[viewer]) < min_cost:
+    var funds: Variant = economy.get("credits",[])
+    if funds is Array and funds.size()==2 and funds[viewer] is int and funds[viewer]>=0 and funds[viewer]<min_cost:
         return "funds"
     return "blocked"
