@@ -46,6 +46,7 @@ jobs:
     outputs:
       root_source: ${{ steps.release_identity.outputs.root_source }}
       root_bundle: ${{ steps.release_identity.outputs.root_bundle }}
+      root_bytes: ${{ steps.release_identity.outputs.root_bytes }}
       city_source: ${{ steps.release_identity.outputs.city_source }}
       city_bundle: ${{ steps.release_identity.outputs.city_bundle }}
       city_wasm: ${{ steps.release_identity.outputs.city_wasm }}
@@ -175,6 +176,66 @@ jobs:
                                  '; restored '+saved['source_commit']+' '+saved['bundle_sha256'])
           assert hashlib.sha256((root/'index.pck').read_bytes()).hexdigest()==live['bundle_sha256']
           print('PASS CITY RESTORED ROOT EXACT:',live['source_commit'],live['bundle_sha256'])
+          PY
+      - name: Verify actual public root bytes in isolated PR validation
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,json,os,re,urllib.request
+          base='https://edwinrodri12.github.io/Tarvoka/'
+          query=os.environ['GITHUB_RUN_ID']+'-'+os.environ['GITHUB_RUN_ATTEMPT']+'-root-bytes'
+          def request(path,suffix):
+              return urllib.request.urlopen(urllib.request.Request(
+                  base+path+'?qa='+query+'-'+suffix,
+                  headers={'Cache-Control':'no-cache','Accept-Encoding':'identity',
+                           'User-Agent':'TARVOKA-City-QA'}),timeout=60)
+          def read_identity(suffix):
+              with request('studio-version.json',suffix) as response:
+                  manifest=json.load(response)
+              return manifest['source_commit'],manifest['bundle_sha256']
+          def verify_stream(stream,expected_size,expected_digest):
+              count=0
+              digest=hashlib.sha256()
+              while True:
+                  chunk=stream.read(1024*1024)
+                  if not chunk:
+                      break
+                  count+=len(chunk)
+                  if count>expected_size:
+                      raise RuntimeError('Public PCK exceeds restored artifact size')
+                  digest.update(chunk)
+              if count!=expected_size or digest.hexdigest()!=expected_digest:
+                  raise RuntimeError('Public PCK bytes differ from restored artifact; refuse rollback')
+              return count
+          from pathlib import Path
+          from io import BytesIO
+          root=Path('build/site')
+          saved=json.loads((root/'studio-version.json').read_text())
+          source,bundle=saved['source_commit'],saved['bundle_sha256']
+          expected_size=(root/'index.pck').stat().st_size
+          assert re.fullmatch('[a-f0-9]{40}',source) and re.fullmatch('[a-f0-9]{64}',bundle)
+          assert expected_size>0
+          # Exercise the same streaming gate with exact, truncated,
+          # overlong and same-size wrong-byte fixtures before network IO.
+          sample=b'TARVOKA'
+          sample_sha=hashlib.sha256(sample).hexdigest()
+          assert verify_stream(BytesIO(sample),len(sample),sample_sha)==len(sample)
+          for wrong in (sample[:-1],sample+b'x',b'X'+sample[1:]):
+              try:
+                  verify_stream(BytesIO(wrong),len(sample),sample_sha)
+              except RuntimeError:
+                  continue
+              raise AssertionError('Invalid PCK fixture accepted')
+          print('PASS CITY STREAM FILTER: exact, truncated, overlong, wrong digest')
+          if read_identity('before')!=(source,bundle):
+              raise RuntimeError('Public root changed before PR byte audit')
+          with request('index.pck','bundle') as response:
+              count=verify_stream(response,expected_size,bundle)
+          if read_identity('after')!=(source,bundle):
+              raise RuntimeError('Public root changed during PR byte audit')
+          print('PASS CITY PUBLIC ROOT BYTES:',source,bundle,count)
           PY
       - name: Download official Godot 4.3 and matching Web export templates
         shell: bash
@@ -403,6 +464,8 @@ jobs:
               saved=json.loads((root/'studio-version.json').read_text())
               info['root_source']=saved['source_commit']
               info['root_bundle']=saved['bundle_sha256']
+              info['root_bytes']=(root/'index.pck').stat().st_size
+              assert info['root_bytes']>0
               assert re.fullmatch('[a-f0-9]{40}',info['root_source'])
               assert re.fullmatch('[a-f0-9]{64}',info['root_bundle'])
               assert digest(root/'index.pck')==info['root_bundle']
@@ -442,22 +505,53 @@ jobs:
     environment:
       name: github-pages
     steps:
-      - name: Recheck live root immediately before deployment
+      - name: Recheck live root manifest and actual PCK immediately before deployment
         shell: bash
         env:
           ROOT_SOURCE: ${{ needs.compose-site.outputs.root_source }}
           ROOT_BUNDLE: ${{ needs.compose-site.outputs.root_bundle }}
+          ROOT_BYTES: ${{ needs.compose-site.outputs.root_bytes }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import json,os,re,urllib.request
+          import hashlib,json,os,re,urllib.request
+          base='https://edwinrodri12.github.io/Tarvoka/'
+          query=os.environ['GITHUB_RUN_ID']+'-'+os.environ['GITHUB_RUN_ATTEMPT']+'-root-bytes'
+          def request(path,suffix):
+              return urllib.request.urlopen(urllib.request.Request(
+                  base+path+'?qa='+query+'-'+suffix,
+                  headers={'Cache-Control':'no-cache','Accept-Encoding':'identity',
+                           'User-Agent':'TARVOKA-City-QA'}),timeout=60)
+          def read_identity(suffix):
+              with request('studio-version.json',suffix) as response:
+                  manifest=json.load(response)
+              return manifest['source_commit'],manifest['bundle_sha256']
+          def verify_stream(stream,expected_size,expected_digest):
+              count=0
+              digest=hashlib.sha256()
+              while True:
+                  chunk=stream.read(1024*1024)
+                  if not chunk:
+                      break
+                  count+=len(chunk)
+                  if count>expected_size:
+                      raise RuntimeError('Public PCK exceeds restored artifact size')
+                  digest.update(chunk)
+              if count!=expected_size or digest.hexdigest()!=expected_digest:
+                  raise RuntimeError('Public PCK bytes differ from restored artifact; refuse rollback')
+              return count
           source,bundle=os.environ['ROOT_SOURCE'],os.environ['ROOT_BUNDLE']
+          expected_size=int(os.environ['ROOT_BYTES'])
           assert re.fullmatch('[a-f0-9]{40}',source) and re.fullmatch('[a-f0-9]{64}',bundle)
-          url='https://edwinrodri12.github.io/Tarvoka/studio-version.json?qa='+os.environ['GITHUB_RUN_ID']+'-predeploy'
-          with urllib.request.urlopen(urllib.request.Request(url,headers={'Cache-Control':'no-cache'}),timeout=45) as response:
-              live=json.load(response)
-          assert live['source_commit']==source and live['bundle_sha256']==bundle,'Root changed during city export; refuse stale publication'
+          assert expected_size>0
+          if read_identity('before')!=(source,bundle):
+              raise RuntimeError('Root changed during city export; refuse stale publication')
+          with request('index.pck','bundle') as response:
+              count=verify_stream(response,expected_size,bundle)
+          if read_identity('after')!=(source,bundle):
+              raise RuntimeError('Root changed during public PCK audit; refuse stale publication')
           print('PASS CITY ROOT BEFORE DEPLOY: '+source+' '+bundle)
+          print('PASS CITY PUBLIC ROOT BYTES:',source,bundle,count)
           PY
       - name: Update shared TARVOKA 3D viewer
         uses: actions/deploy-pages@v4
