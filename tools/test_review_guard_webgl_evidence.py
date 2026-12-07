@@ -133,7 +133,7 @@ class EvidenceTest(unittest.TestCase):
         self.manifest['guard_navigation_version']=3
         self.report['scope_matrix']=[{'alias':alias,'width':w,'height':h,'destinations':17,'roundtrips':2,'sniper_links':1} for alias in ('francotirador','sniper','a08','medico','logistico','g05','m07','g01','guardia') for w,h in ((1280,720),(844,390))]
         for row in self.report['rows']:
-            row['nav']['links'].extend(['?unidad=francotirador','studio-version.json'])
+            row['nav']['links'] = sorted(audit.SCOPED_REQUIRED_LINKS | (set(audit.SCOPED_OPTIONAL_LINKS.values()) - {'?unidad=logistico&arte=v95'}))
             row['nav']['badge']={'hidden':True,'compact_hidden':True,'links':['?unidad=francotirador','studio-version.json'],'label':'Estudio '+COMMIT[:12]}
             if row['info']['physical']:
                 row['nav']['scope']={'cleared':True,'sniper_links':1,'restored':True}
@@ -145,6 +145,31 @@ class EvidenceTest(unittest.TestCase):
         self.report['scope_matrix'].pop()
         self.save()
         self.assertRaisesRegex(ValueError,'incomplete navigation scope matrix',self.run_audit)
+    def test_scope_cross_checks_catalogue(self):
+        links = sorted(audit.SCOPED_REQUIRED_LINKS | {'?unidad=m07', '?unidad=extra'})
+        rows = [{'nav': {'links': links.copy()}} for _ in range(12)]
+        matrix = [{'destinations': len(links)} for _ in range(18)]
+        audit.audit_scope_destinations({'m07': 'review'}, matrix, rows)
+        matrix[0]['destinations'] = 3
+        self.assertRaisesRegex(ValueError, 'scope counts', audit.audit_scope_destinations,
+                               {'m07': 'review'}, matrix, rows)
+        matrix[0]['destinations'] = len(links)
+        rows[1]['nav']['links'][-1] = '?unidad=another'
+        self.assertRaises(ValueError, audit.audit_scope_destinations,
+                          {'m07': 'review'}, matrix, rows)
+        rows[1]['nav']['links'] = links.copy()
+        for row in rows:
+            row['nav']['links'].remove('?unidad=m07')
+        for item in matrix:
+            item['destinations'] -= 1
+        self.assertRaisesRegex(ValueError, 'missing required', audit.audit_scope_destinations,
+                               {'m07': 'review'}, matrix, rows)
+        for row in rows:
+            row['nav']['links'].remove('?unidad=a01')
+        for item in matrix:
+            item['destinations'] -= 1
+        self.assertRaisesRegex(ValueError, 'missing required', audit.audit_scope_destinations,
+                               {}, matrix, rows)
     def test_tiny_model(self):
         self.row('mobile')['info']['framing']['height_ratio']=.20; self.save(); self.assertRaisesRegex(ValueError,'unreadable',self.run_audit)
     def test_clipping(self):

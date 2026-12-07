@@ -117,6 +117,42 @@ def count_difference(a,b,rect=None):
     r,g,b=diff.split(); return diff.width*diff.height-ImageChops.lighter(ImageChops.lighter(r,g),b).histogram()[0]
 
 
+# The shared publisher always exposes these routes, independent of the selected
+# role. Optional units are required whenever the exact manifest advertises them.
+SCOPED_REQUIRED_LINKS = frozenset({
+    'batalla/', 'batalla-g09/', 'apc/', '?unidad=g16', '?unidad=a01',
+    '?unidad=a02', '?unidad=destroyer', '?unidad=patrol',
+    '?unidad=medico', '?unidad=medico&vista=casco', '?unidad=logistico',
+    '?unidad=francotirador', 'studio-version.json',
+})
+SCOPED_OPTIONAL_LINKS = {
+    'm07': '?unidad=m07', 'm03': '?unidad=m03', 'a07': '?unidad=a07',
+    'a08': '?unidad=a08', 'logistic_v95_revision': '?unidad=logistico&arte=v95',
+}
+
+
+def audit_scope_destinations(manifest, matrix, rows):
+    # Cross-check the 18 separate HTML role/device probes against the actual
+    # WebGL captures. A self-consistent but truncated catalogue must also fail.
+    required = SCOPED_REQUIRED_LINKS | {
+        href for key, href in SCOPED_OPTIONAL_LINKS.items() if key in manifest
+    }
+    reference = None
+    for row in rows:
+        links = row['nav']['links']
+        require(all(link.strip() and link == link.strip() for link in links),
+                'empty or malformed navigation destination')
+        actual = set(links)
+        require(required <= actual, 'missing required shared Studio destination')
+        if reference is None:
+            reference = actual
+        require(actual == reference, 'navigation destinations differ across actual WebGL views')
+    require(reference is not None and all(
+        type(item.get('destinations')) is int and item['destinations'] == len(reference)
+        for item in matrix
+    ), 'navigation scope counts do not match actual WebGL destinations')
+
+
 def audit(source, commit, bundle=None, legacy=False):
     require(valid_hash(commit,40),'invalid expected commit')
     cases={n:v for n,v in CASES.items() if not legacy or n!='mobile-finish'}
@@ -210,6 +246,8 @@ def audit(source, commit, bundle=None, legacy=False):
         rgb=rgba.convert('RGB'); colors={(r>>3)*1024+(g>>3)*32+(b>>3) for r,g,b in (rgb.getpixel((x,y)) for y in range(0,height,5) for x in range(0,width,5))}
         require(len(colors)>=32 and canvas=={'width':width,'height':height,'colors':len(colors)},'blank or falsified decoded canvas')
         images[name]=rgb; summaries[name]={'png_sha256':digest(data),'rgb_sha256':digest(rgb.tobytes()),'colors':len(colors)}
+    if not legacy and manifest.get('guard_navigation_version') == 3:
+        audit_scope_destinations(manifest, matrix, rows)
     require(count_difference(images['hero'],images['invalid'])==0,'invalid route changed original hero')
     require(count_difference(images['hero'],images['desktop'])>0,'physical route did not alter real raster')
     changed={}
