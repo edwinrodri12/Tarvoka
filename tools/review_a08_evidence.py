@@ -166,7 +166,61 @@ def comparison_evidence(root, revision):
     return {}
 
 
-def browser(root, expected_source, expected_model, public=False, expected_identity=None, expected_finish=None):
+def optional_browser(root, standard, expected_source, expected_optional):
+    """Verify opt-in evidence separately, never accept it as the standard entry."""
+    marker = standard["manifest"].get("a08_optional_review")
+    need(marker == expected_optional, "Wrong independently expected optional review")
+    if marker is None:
+        need(not list(Path(root).rglob("optional-review.json")), "Unexpected optional receipt")
+        return None
+    need(marker == "structural-v1", "Unsupported optional review")
+    report = read_json(unique(root, "optional-review.json"))
+    for field in ("manifest", "served", "base"):
+        need(report.get(field) == standard[field], "Optional/standard receipt mismatch: " + field)
+    need(report["manifest"] == report["served"], "Optional full served manifest mismatch")
+    rows = report["reports"]
+    need(len(rows)==2 and {r["alias"] for r in rows}==set(ALIASES), "Wrong optional alias inventory")
+    defaults = {r["alias"]: r for r in standard["reports"]}
+    hashes, differences = {}, {}
+    for row in rows:
+        alias = row["alias"]
+        default = defaults[alias]
+        dims = ALIASES[alias]
+        old, new = default["info"], row["info"]
+        need(not any(k.startswith("review") for k in old), "Standard entry unexpectedly experimental")
+        need((old["visible_meshes"], old["triangles"]) == (83,3656), "Standard exact topology")
+        url = urlparse(row["url"])
+        base = urlparse(report["base"])
+        need((url.scheme,url.netloc,url.path)==(base.scheme,base.netloc,base.path)
+             and not url.fragment and parse_qs(url.query)=={"unidad":[alias],"rev":[expected_source],"arte":["revision-estructural"]},
+             "Wrong optional inspected URL")
+        need((row["width"],row["height"])==dims and row["errors"]==[], "Wrong optional viewport or browser errors")
+        for field in ("role","revision","same_selector","lod","stage","factions","damage_states","transparent","actions"):
+            need(new[field]==old[field], "Optional mode changed " + field)
+        need(new.get("review")=="structural" and new.get("review_active") is True
+             and new.get("review_extra_triangles")==476
+             and (new["visible_meshes"],new["triangles"])==(100,4132)
+             and 0<new["width_ratio"]<=.84 and 0<new["height_ratio"]<=.80, "Wrong optional topology or framing")
+        images = []
+        for filename in (f"a08-{alias}.png",f"a08-review-{alias}.png"):
+            p=unique(root,filename)
+            rgb(p,dims)  # verify actual PNG and dimensions
+            with Image.open(p) as im:
+                rgba=im.convert("RGBA")
+                need(rgba.getchannel("A").getextrema()==(255,255), "Nonopaque optional framebuffer")
+                image=rgba.convert("RGB")
+            need(len(image.resize((160,90)).quantize(colors=64).getcolors() or [])>=16, "Flat optional framebuffer")
+            images.append(image)
+            hashes[filename]=sha(p)
+        dr,dg,db=ImageChops.difference(*images).split()
+        difference=sum(ImageChops.lighter(ImageChops.lighter(dr,dg),db).histogram()[19:])
+        need(type(row.get("changed")) is int and difference==row["changed"] and difference>=100,
+             "Optional framebuffer difference mismatch")
+        differences[alias]=difference
+    need(len(set(hashes.values()))==4,"Duplicate optional screenshots")
+    return {"review":marker,"hashes":hashes,"pixel_differences":differences}
+
+def browser(root, expected_source, expected_model, public=False, expected_identity=None, expected_finish=None, expected_optional=None):
     report = read_json(unique(root, "report.json"))
     manifest = report["manifest"]
     key = identity(manifest, expected_source, expected_model, expected_finish)
@@ -208,7 +262,10 @@ def browser(root, expected_source, expected_model, public=False, expected_identi
         need(len(reduced.getcolors() or []) >= 16, "Flat browser screenshot")
         hashes[alias] = sha(path)
     need(len(set(hashes.values())) == 2, "Duplicate browser screenshots")
-    return {"identity":key, "browser_hashes":hashes, "public_origin_verified":public}
+    result={"identity":key, "browser_hashes":hashes, "public_origin_verified":public}
+    optional=optional_browser(root, report, expected_source, expected_optional)
+    if optional is not None: result["optional"]=optional
+    return result
 
 def model_identity(model, finish=None):
     source = Path(model).read_bytes()
@@ -222,6 +279,8 @@ def model_identity(model, finish=None):
     if dependency:
         need(Path(finish).is_file() and Path(finish).stat().st_size > 0, "Missing inspection finish source")
         result["finish_sha256"] = sha(finish)
+        if b'const STRUCTURE_FLAG:String="a08_structural_panel_review"' in Path(finish).read_bytes():
+            result["optional_review"]="structural-v1"
     return result
 
 
@@ -242,11 +301,11 @@ def main():
     result["model_identity"] = model
     if args.browser:
         result.update(browser(args.browser, args.source, model["model_sha256"],
-                              expected_finish=model.get("finish_sha256")))
+                              expected_finish=model.get("finish_sha256"), expected_optional=model.get("optional_review")))
         need(result["identity"]["a08"] == "V"+model["revision"]+" EN REVISION", "Manifest/source revision mismatch")
         if args.public:
             result["public"] = browser(args.public, args.source, model["model_sha256"], True,
-                                       result["identity"], expected_finish=model.get("finish_sha256"))
+                                       result["identity"], expected_finish=model.get("finish_sha256"), expected_optional=model.get("optional_review"))
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, indent=2, allow_nan=False))
     print("PASS INDEPENDENT A08 ARCHIVE AUDIT:", model, len(result["native_hashes"]), "native frames;", len(result["native_differences"]), "differences; browser:", bool(args.browser), "public:", bool(args.public))
