@@ -34,6 +34,24 @@ func capture_inspection(view:SubViewport,folder:String,label:String,save:bool=tr
     if save:
         check(image.save_png(folder+"/"+label+".png")==OK,"saved inspection raster "+label)
 
+func impact_pixels(view:SubViewport)->Image:
+    await process_frame
+    await process_frame
+    await RenderingServer.frame_post_draw
+    return view.get_texture().get_image()
+
+func changed_pixels(a:Image,b:Image)->int:
+    if a==null or b==null or a.get_size()!=b.get_size():
+        return -1
+    var n:int=0
+    for y in range(0,a.get_height(),2):
+        for x in range(0,a.get_width(),2):
+            var p:Color=a.get_pixel(x,y)
+            var q:Color=b.get_pixel(x,y)
+            if maxf(absf(p.r-q.r),maxf(absf(p.g-q.g),absf(p.b-q.b)))>0.012:
+                n+=1
+    return n
+
 func _run()->void:
     var view:=SubViewport.new()
     view.size=Vector2i(1280,720)
@@ -136,6 +154,41 @@ func _run()->void:
             await capture_inspection(view,folder,"explosion-between",false)
         Art.set_damage(model,0)
     check(improved>0,"actual tighter default camera in at least one viewport")
+    # Real rendered impact pixels, not just visibility booleans. Test both
+    # opposing flanks and the exact two shared Studio viewport sizes.
+    var impact_folder:String=ProjectSettings.globalize_path("res://build/qa/m03-impact-preview")
+    check(DirAccess.make_dir_recursive_absolute(impact_folder)==OK,"visible-side impact evidence folder")
+    var hit:Node3D=model.get_node("Buque/Impacto")
+    for dimensions in [Vector2i(1280,720),Vector2i(844,390)]:
+        view.size=dimensions
+        await process_frame
+        for yaw in [-32.0,148.0]:
+            model.rotation_degrees.y=yaw
+            panel.select_damage(0)
+            check(Frame.fit(cam,model,view,points),"visible-side camera fits")
+            var expected:int=-1 if yaw<0.0 else 1
+            check(Frame.preview_impact_side(model,cam)==expected,"actual camera-facing flank")
+            var clean:Image=await impact_pixels(view)
+            panel.play_impact("bullet")
+            panel._process(0.18)
+            check(signf(hit.position.x)==float(expected) and hit.visible,"bullet placed on visible side")
+            var bullet:Image=await impact_pixels(view)
+            var delta:int=changed_pixels(clean,bullet)
+            print("M03 VISIBLE IMPACT ",dimensions," yaw=",yaw," side=",expected," changed_samples=",delta)
+            check(delta>8,"visible-side bullet changes actual framebuffer")
+            check(bullet.save_png(impact_folder+"/%d-%d-bullet.png"%[dimensions.x,int(yaw)])==OK,"save visible-side bullet raster")
+            panel.stop()
+            var repaired:Image=await impact_pixels(view)
+            check(clean.get_data()==repaired.get_data() and hit.position.x>0.0 and is_zero_approx(hit.rotation.y),"preview stop restores exact healthy raster and tactical anchor")
+            panel.play_impact("explosive")
+            panel._process(0.25)
+            var blast:Image=await impact_pixels(view)
+            check(changed_pixels(clean,blast)>8 and changed_pixels(bullet,blast)>8,"visible-side explosion distinct from bullet")
+            check(blast.save_png(impact_folder+"/%d-%d-explosive.png"%[dimensions.x,int(yaw)])==OK,"save visible-side blast raster")
+            panel.stop()
+            check(Frame.fit(cam,model,view,points),"both impact anchors fit camera")
+    if failures==0:
+        print("PASS M03 visible-side impact: both flanks, two viewport sizes, eight real effect rasters and exact restoration")
     if failures==0:
         print("PASS M03 precise frame: actual physical vertices, conservative FX envelope, 28 intermediate action rasters")
         print("PASS M03 default host yaw: longitudinal profile, bow, four actual inspection rasters")

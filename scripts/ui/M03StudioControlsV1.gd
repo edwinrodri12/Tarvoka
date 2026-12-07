@@ -3,6 +3,7 @@ class_name TarvokaM03StudioControlsV1
 
 # Host-owned quick panel; no private viewport, scene, gameplay or transport.
 const Art=preload("res://scripts/ui/M03CorvetteV1.gd")
+const Frame=preload("res://scripts/ui/M03StudioFrameV1.gd")
 const Style=preload("res://scripts/ui/VisualStyle.gd")
 const LEVELS:=[6,8,13]
 # Studio preview only: give the short impact readable screen time even
@@ -101,6 +102,7 @@ func attach_model(model:Node3D)->bool:
     if _stage in [2,3]:
         Art.animate_damage(_model,_ambient)
     if not _impact.is_empty():
+        _orient_impact()
         Art.pose_impact(_model,_impact,_impact_phase)
     return true
 
@@ -116,9 +118,16 @@ func detach_model()->void:
     if _stage!=4:
         _phase=0.0
 
+func _orient_impact()->void:
+    if not is_instance_valid(_model) or not _model.is_inside_tree():
+        return
+    var camera:Camera3D=_model.get_viewport().get_camera_3d()
+    Frame.set_preview_impact_side(_model,Frame.preview_impact_side(_model,camera))
+
 func _clear_impact()->void:
     if not _impact.is_empty() and is_instance_valid(_model):
         Art.pose_impact(_model,_impact,1.0)
+        Frame.set_preview_impact_side(_model,1)
     _impact=""
     _impact_phase=0.0
     _impact_started=false
@@ -165,6 +174,7 @@ func play_impact(kind:String)->void:
     _impact_started=false
     _impact_wave_seen=false
     _impact_bullet_seen=false
+    _orient_impact()
     Art.pose_impact(_model,kind,0.0)
 
 func stop()->void:

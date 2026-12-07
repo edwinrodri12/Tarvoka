@@ -76,6 +76,8 @@ jobs:
           grep -F 'PASS M03 default host yaw: longitudinal profile, bow, four actual inspection rasters' build/qa/m03-v1/frame.log
           grep -F 'PASS M03 precise frame: actual physical vertices, conservative FX envelope, 28 intermediate action rasters' build/qa/m03-v1/frame.log
           test "$(find build/qa/m03-inspection-angle -name '*.png' | wc -l)" -eq 4
+          grep -F 'PASS M03 visible-side impact: both flanks, two viewport sizes, eight real effect rasters and exact restoration' build/qa/m03-v1/frame.log
+          test "$(find build/qa/m03-impact-preview -name '*.png' | wc -l)" -eq 8
           sha256sum scripts/ui/M03StudioFrameV1.gd tests/test_m03_studio_frame_v1.gd > build/qa/m03-v1/frame-sha256.txt
           sha256sum scripts/ui/M03StudioControlsV1.gd tests/test_m03_studio_controls_v1.gd tools/review_m03_evidence.py tools/test_review_m03_evidence.py scripts/ui/VisualStyle.gd tools/review_m01_evidence.py > build/qa/m03-v1/controls-audit-sha256.txt
       - uses: actions/upload-artifact@v4
@@ -91,5 +93,13 @@ jobs:
         with:
           name: tarvoka-m03-v128-inspection-angle
           path: build/qa/m03-inspection-angle/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-m03-visible-side-impact
+          path: build/qa/m03-impact-preview/
           if-no-files-found: warn
           retention-days: 14
