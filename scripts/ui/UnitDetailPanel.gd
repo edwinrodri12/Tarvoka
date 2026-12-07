@@ -161,7 +161,7 @@ func bind_dossier(data: Dictionary) -> void:
         str(data.get("faction_name","")),inspected_id]
     var role: String = str(data.get("role","line"))
     var tint: Color = data.get("faction_color",Chrome.BLUE)
-    if icon.role != role or icon.faction_tint != tint:
+    if icon.get("role") != role or icon.get("faction_tint") != tint:
         icon.call("configure",role,tint)
     var hp: int=maxi(0,int(data.get("hp",0)))
     var cap: int=maxi(1,int(data.get("max_hp",hp)))
