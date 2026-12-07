@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Navigation = preload("res://scripts/ui/QuickUnitNavigation.gd")
+const ShortcutChecks = preload("res://tests/helpers/ImmersiveShortcutChecks.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
@@ -94,7 +95,7 @@ func _run() -> void:
     main.board.pending_order.clear()
     main._set_compact_hud(true)
     main._process(0.0)
-    await _check_live_shortcuts(main,original)
+    await ShortcutChecks.run(main,original)
     assert(main.compact_next_unit.is_visible_in_tree())
     assert(main.compact_attention_unit.is_visible_in_tree())
     assert(main.compact_next_unit.text.contains("2"))
@@ -231,81 +232,3 @@ func _check_navigation_authority(fixture:Dictionary)->void:
     assert(phases==20 and projections==36)
     print("PASS navigation authority: 20 invalid phases, 36 invalid queue projections, 4 legal recoveries, no mutation")
 
-
-func _check_live_shortcuts(main: Control, fixture: Dictionary) -> void:
-    var board: Control=main.board
-    var hud: Control=main.immersive_battle_hud
-    var strip: HBoxContainer=main.compact_tactical_shortcuts
-    var buttons: Array=[main.compact_next_unit,main.compact_attention_unit,main.compact_threat_button,main.compact_alerts_button]
-    assert(strip.get_parent()==hud and strip.get_child_count()==4)
-    assert(not main.battle_hud_commands.is_visible_in_tree())
-    board.selected_id="A"
-    main._process(0.0)
-    # Use actual sorted Control rectangles, not nominal offsets.
-    hud.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-    var layouts: int=0
-    for dims in [Vector2(882,411),Vector2(780,360),Vector2(640,300),Vector2(560,280),Vector2(1280,720),Vector2(411,882),Vector2(640,300)]:
-        hud.size=dims
-        hud.reflow_for_size(dims)
-        await process_frame
-        await process_frame
-        main._layout_compact_comparison()
-        await process_frame
-        var rect: Rect2=strip.get_global_rect()
-        assert(strip.is_visible_in_tree(),"Missing tactical shortcuts at %s" % dims)
-        assert(hud.get_global_rect().encloses(rect),"Outside HUD at %s" % dims)
-        for other in [hud.top_bar,hud.radar_panel,hud.camera_buttons,hud.unit_panel,hud.end_turn_button,main.compact_compare_button]:
-            if other.is_visible_in_tree():
-                assert(not rect.intersects(other.get_global_rect()),"Shortcut overlap at %s: %s" % [dims,other.name])
-        for button in buttons:
-            assert(button.get_parent()==strip and button.is_visible_in_tree())
-            assert(button.size.x>=44.0 and button.size.y>=44.0)
-            assert(rect.encloses(button.get_global_rect()))
-        layouts+=1
-    hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-    main.layout_for_size(main.get_viewport_rect().size)
-    await process_frame
-    main._layout_compact_comparison()
-    await process_frame
-    assert(strip.is_visible_in_tree())
-    assert(board.state==fixture)
-    # Existing read-only risk and alerts actions are now reachable.
-    var previous_risk: bool=board.threat_preview_enabled
-    main.compact_threat_button.pressed.emit()
-    assert(board.threat_preview_enabled!=previous_risk and board.state==fixture)
-    main.compact_threat_button.pressed.emit()
-    assert(board.threat_preview_enabled==previous_risk)
-    main.compact_alerts_button.pressed.emit()
-    assert(main.objectives_panel.is_visible_in_tree() and main.objectives_panel.tabs.current_tab==2)
-    assert(board.state==fixture and board.pending_order.is_empty())
-    main._close_objectives_radar()
-    # Never navigate away from a live comparison, AI work or campaign lock.
-    var denied: int=0
-    for mode in ["compare","campaign","ai"]:
-        board.selected_id="A"
-        board.campaign_locked=mode=="campaign"
-        board._ai_running=mode=="ai"
-        if mode=="compare":
-            assert(board.toggle_destination_comparison())
-        main._process(0.0)
-        assert(main.compact_next_unit.disabled and main.compact_attention_unit.disabled)
-        if mode=="compare":
-            assert(not strip.is_visible_in_tree() and main.compact_compare_panel.is_visible_in_tree())
-        var before: Dictionary=board.state.duplicate(true)
-        var pan: Vector2=board.view_pan
-        main.compact_next_unit.pressed.emit()
-        main.compact_attention_unit.pressed.emit()
-        assert(board.selected_id=="A" and board.view_pan==pan and board.state==before)
-        assert(board.pending_order.is_empty())
-        if mode=="compare":
-            assert(board.compare_mode)
-            assert(not board.toggle_destination_comparison() and not board.compare_mode)
-        board.campaign_locked=false
-        board._ai_running=false
-        main._process(0.0)
-        assert(strip.is_visible_in_tree() and not main.compact_next_unit.disabled)
-        denied+=2
-    board.selected_id=""
-    main._process(0.0)
-    assert(board.state==fixture and layouts==7 and denied==6)
-    print("PASS immersive tactical shortcuts: 7 native layouts, 28 visible touch targets, 6 blocked navigation signals, live risk and alerts, no mutation")
