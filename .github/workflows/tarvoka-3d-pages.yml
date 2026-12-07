@@ -12,6 +12,9 @@ on:
       - "scripts/ui/A08ExhaustInspectionReview.gd"
       - "tests/test_a08_shared_studio.gd"
       - "tools/check_a08_shared_webgl.cjs"
+      - "tools/check_guard_lower_face_webgl.cjs"
+      - "tools/review_guard_pointer_evidence.py"
+      - "tools/audit_guard_webgl_provenance.py"
       - "tests/test_a02_fpv_art_v1.gd"
       - "tests/test_a02_fpv_shared_studio_v16.gd"
       - "scripts/publishing/CampUnifiedStudioAdapterV1.gd.txt"
@@ -288,6 +291,9 @@ on:
       - "scripts/ui/A08ExhaustInspectionReview.gd"
       - "tests/test_a08_shared_studio.gd"
       - "tools/check_a08_shared_webgl.cjs"
+      - "tools/check_guard_lower_face_webgl.cjs"
+      - "tools/review_guard_pointer_evidence.py"
+      - "tools/audit_guard_webgl_provenance.py"
       - "tests/test_a02_fpv_art_v1.gd"
       - "tests/test_a02_fpv_shared_studio_v16.gd"
       - ".github/workflows/tarvoka-3d-pages.yml"
@@ -1055,13 +1061,21 @@ jobs:
               exit 1
             fi
           fi
-          rm -f /tmp/tarvoka-guard-lower-face-webgl.cjs /tmp/tarvoka-guard-lower-face-webgl.sha256
+          rm -f /tmp/tarvoka-guard-lower-face-webgl.cjs /tmp/tarvoka-guard-lower-face-webgl.sha256 /tmp/tarvoka-guard-pointer-audit.py
           if grep -Fq 'func _guard_web_controls_snapshot' scripts/ui/BastionStudioAdapter.gd; then
             test -s hq-android-v15/tools/check_guard_lower_face_webgl.cjs
             cp hq-android-v15/tools/check_guard_lower_face_webgl.cjs /tmp/tarvoka-guard-lower-face-webgl.cjs
             cmp hq-android-v15/tools/check_guard_lower_face_webgl.cjs /tmp/tarvoka-guard-lower-face-webgl.cjs
             sha256sum /tmp/tarvoka-guard-lower-face-webgl.cjs > /tmp/tarvoka-guard-lower-face-webgl.sha256
             node --check /tmp/tarvoka-guard-lower-face-webgl.cjs
+            if grep -Fq 'holder:e.framing.holder_normalized,activation:' /tmp/tarvoka-guard-lower-face-webgl.cjs; then
+              test -s hq-android-v15/tools/review_guard_pointer_evidence.py
+              cp hq-android-v15/tools/review_guard_pointer_evidence.py /tmp/tarvoka-guard-pointer-audit.py
+              cmp hq-android-v15/tools/review_guard_pointer_evidence.py /tmp/tarvoka-guard-pointer-audit.py
+            elif test -e hq-android-v15/tools/review_guard_pointer_evidence.py; then
+              echo 'Guard pointer audit and replay schema are inconsistent' >&2
+              exit 1
+            fi
           fi
           rm -rf hq-android-v15
           test "$(find assets/buildings/hq_v15 -maxdepth 1 -name '*.png' | wc -l)" -eq 9
@@ -3407,6 +3421,12 @@ jobs:
                   raster_audit = Path("/tmp/tarvoka-guard-raster-audit.py")
                   assert raster_audit.is_file()
                   info["guard_raster_audit_sha256"] = hashlib.sha256(raster_audit.read_bytes()).hexdigest()
+              pointer_audit = Path("/tmp/tarvoka-guard-pointer-audit.py")
+              if pointer_audit.is_file():
+                  pointer_replay = Path("/tmp/tarvoka-guard-lower-face-webgl.cjs")
+                  assert pointer_replay.is_file() and 'guard_jaw_sha256' in info and 'guard_lower_mask_sha256' in info
+                  info["guard_pointer_audit_sha256"] = hashlib.sha256(pointer_audit.read_bytes()).hexdigest()
+                  info["guard_pointer_replay_sha256"] = hashlib.sha256(pointer_replay.read_bytes()).hexdigest()
           else:
               assert 'func _guard_entry_evidence()' not in adapter_text, 'Missing required Guard provenance receipt'
           (root / 'studio-version.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
@@ -3873,6 +3893,21 @@ jobs:
           curl -fsS http://127.0.0.1:8139/studio-version.json -o /dev/null
           node /tmp/tarvoka-guard-lower-face-webgl.cjs 2>&1 | tee build/qa/guard-lower-face-webgl/pointer.log
           grep -Fq 'PASS GUARD LOWER FACE REAL WEBGL POINTER' build/qa/guard-lower-face-webgl/pointer.log
+          if test -s /tmp/tarvoka-guard-pointer-audit.py; then
+            test -x /tmp/tarvoka-guard-audit-venv/bin/python
+            /tmp/tarvoka-guard-audit-venv/bin/python /tmp/tarvoka-guard-pointer-audit.py build/qa/guard-lower-face-webgl --commit "$(cat /tmp/tarvoka-studio-source-sha)" --bundle build/web/index.pck > /tmp/guard-pointer-independent.json
+            python3 - <<'PY'
+          import json
+          from pathlib import Path
+          receipt = json.loads(Path('/tmp/guard-pointer-independent.json').read_text())
+          assert receipt['strict'] is True and receipt['bundle_checked'] is True
+          print('PASS independent Guard pointer raster and activation proof')
+          PY
+            cp /tmp/guard-pointer-independent.json /tmp/tarvoka-guard-pointer-audit.py build/qa/guard-lower-face-webgl/
+          elif grep -Fq '"guard_pointer_audit_sha256"' build/web/studio-version.json; then
+            echo 'Missing required independent Guard pointer audit' >&2
+            exit 1
+          fi
       - name: Archive real Guard experimental WebGL pointer comparison
         if: always()
         uses: actions/upload-artifact@v4

@@ -68,6 +68,11 @@ def audit(source,commit,bundle=None,legacy=False):
         require(sha(bundle.read_bytes())==digest,"bundle bytes mismatch")
     script_receipt=data[SCRIPT.removesuffix(".cjs")+".sha256"].decode().split()
     require(len(script_receipt)==2 and script_receipt[0]==sha(data[SCRIPT]) and Path(script_receipt[1]).name==SCRIPT,"replay digest mismatch")
+    if not legacy:
+        require(manifest.get("guard_pointer_replay_sha256")==sha(data[SCRIPT]),"manifest replay digest mismatch")
+        require(manifest.get("guard_pointer_audit_sha256")==sha(Path(__file__).read_bytes()),"manifest audit digest mismatch")
+        require(all(isinstance(manifest.get(k),str) and re.fullmatch("[0-9a-f]{64}",manifest[k])
+                    for k in ("guard_jaw_sha256","guard_lower_mask_sha256")),"missing facial helper provenance")
     require(b"PASS GUARD LOWER FACE REAL WEBGL POINTER" in data["pointer.log"],"missing runtime PASS")
     rows=report["rows"]
     require(isinstance(rows,list) and len(rows)==2,"wrong device inventory")

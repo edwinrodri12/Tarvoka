@@ -17,7 +17,10 @@ class PointerAuditTest(unittest.TestCase):
         self.bundle=self.root/"bundle.pck"; self.bundle.write_bytes(b"fixture")
         self.evidence=self.root/"evidence"; self.evidence.mkdir()
         digest=q.sha(self.bundle.read_bytes())
-        self.manifest={"source_commit":COMMIT,"bundle_sha256":digest}
+        self.manifest={"source_commit":COMMIT,"bundle_sha256":digest,
+                       "guard_pointer_replay_sha256":q.sha(b"fixture replay"),
+                       "guard_pointer_audit_sha256":q.sha(Path(q.__file__).read_bytes()),
+                       "guard_jaw_sha256":"b"*64,"guard_lower_mask_sha256":"c"*64}
         self.report={**self.manifest,"rows":[]}
         self.put("studio-version.json",self.manifest)
         self.write(q.SCRIPT,b"fixture replay")
@@ -90,6 +93,13 @@ class PointerAuditTest(unittest.TestCase):
     def test_bundle_mismatch(self):
         self.bundle.write_bytes(b"wrong")
         with self.assertRaises(ValueError): self.check()
+
+    def test_manifest_provenance(self):
+        for key in ("guard_pointer_replay_sha256","guard_pointer_audit_sha256","guard_jaw_sha256","guard_lower_mask_sha256"):
+            with self.subTest(key=key):
+                m=copy.deepcopy(self.manifest); del m[key]
+                self.put("studio-version.json",m)
+                with self.assertRaises(ValueError): self.check()
 
     def test_untrusted_input(self):
         self.report["rows"][1]["input"][0]["trusted"]=False
