@@ -1,0 +1,80 @@
+name: TARVOKA A08 and Guard macro compatibility native QA
+on:
+  push:
+    branches: ['qa/a08-current-guard-role-isolation-20261207']
+    paths: ['tests/test_a08_guard_macro_isolation.gd','.github/workflows/a08-guard-macro-compatibility.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check exact combined source and contract fixtures
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/a08-guard-macro
+          git rev-parse HEAD > build/qa/a08-guard-macro/source.txt
+          sha256sum scripts/ui/BastionStudioAdapter.gd scripts/ui/A08BomberV1.gd scripts/ui/A08InspectionFinishV110.gd scripts/ui/A08ExhaustInspectionReview.gd scripts/ui/InfantryGuardFaceFinish.gd scripts/ui/UnitModels3D.gd tests/test_guard_a08_role_isolation.gd tests/test_a08_guard_macro_isolation.gd .github/workflows/tarvoka-3d-pages.yml > build/qa/a08-guard-macro/source.sha256
+          node --check tools/check_a08_shared_webgl.cjs
+          node --check tools/test_a08_review_navigation.cjs
+          python3 tools/test_a08_export_finish_identity.py
+          python3 tools/build_a08_navigation_fixtures.py
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Import and run actual combined shared Studio
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
+          timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/a08-guard-macro/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/a08-guard-macro/import.log; then exit 1; fi
+          timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_guard_macro_isolation.gd 2>&1 | tee build/qa/a08-guard-macro/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/a08-guard-macro/native.log; then exit 1; fi
+          grep -F 'PASS A08 GUARD MACRO ISOLATION: eight factions, two layouts, 56 roots, 16 engine children' build/qa/a08-guard-macro/native.log
+          sha256sum -c build/qa/a08-guard-macro/source.sha256
+          /usr/bin/python3 - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          from PIL import Image,ImageChops
+          p=Path('build/qa/a08-guard-macro')
+          r=json.loads((p/'receipt.json').read_text())
+          assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
+          assert (r['roots'],r['children'],r['retained'])==(56,16,0)
+          rows=r['rows']
+          assert len(rows)==8 and {x['faction'] for x in rows}==set(range(8))
+          assert all(x['layout']==x['faction']//4 and x['guard_face']==5508 and x['exhaust']==4820 and 0<x['macro_size']<x['rear_size']*.8 and x['roundtrip'] is True for x in rows)
+          names={f'{mode}_{layout}.png' for layout in range(2) for mode in ('rear','macro','guard')}
+          assert {f.name for f in p.glob('*.png')}==names
+          images,hashes={},{}
+          for n in names:
+              f=p/n
+              with Image.open(f) as im:
+                  assert im.format=='PNG'
+                  rgb=im.convert('RGB')
+                  assert min(rgb.size)>100 and len(rgb.resize((160,90)).quantize(colors=64).getcolors())>=16
+                  images[n]=rgb
+              hashes[n]=hashlib.sha256(f.read_bytes()).hexdigest()
+          deltas={}
+          for layout in range(2):
+              a,b=images[f'rear_{layout}.png'],images[f'macro_{layout}.png']
+              assert a.size==b.size
+              dr,dg,db=ImageChops.difference(a,b).split()
+              deltas[str(layout)]=sum(ImageChops.lighter(ImageChops.lighter(dr,dg),db).histogram()[19:])
+              assert deltas[str(layout)]>=1000
+          (p/'raster.json').write_text(json.dumps({'source_commit':r['source_commit'],'sha256':hashes,'macro_delta':deltas},indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a08-guard-macro-native
+          path: build/qa/a08-guard-macro/
+          retention-days: 14
