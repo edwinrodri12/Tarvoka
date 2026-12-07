@@ -1,0 +1,28 @@
+name: TARVOKA M03 mobile receipt verifier contract
+on:
+  pull_request:
+    paths:
+      - 'tools/review_m03_mobile_touch.py'
+      - 'tools/test_review_m03_mobile_touch.py'
+      - 'tools/review_m03_cross_proof.py'
+      - '.github/workflows/m03-mobile-receipt-contract.yml'
+  push:
+    branches: [main, qa/m03-mobile-auditor-permanent-20261207]
+    paths:
+      - 'tools/review_m03_mobile_touch.py'
+      - 'tools/test_review_m03_mobile_touch.py'
+      - 'tools/review_m03_cross_proof.py'
+      - '.github/workflows/m03-mobile-receipt-contract.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test synthetic verifier fixtures and deliberate invalid receipts
+        run: python3 -B -m unittest discover -s tools -p 'test_review_m03_mobile_touch.py' -v
