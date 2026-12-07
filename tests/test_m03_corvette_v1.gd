@@ -122,6 +122,31 @@ func variant(faction:int,lod:int)->int:
         var collar:MeshInstance3D=turret_detail.get_node("Manguito")
         var barrel:MeshInstance3D=m.get_node("Buque/TorreProa/Silueta")
         check(absf(collar.position.x-barrel.position.x)<0.001 and absf(collar.position.y-barrel.position.y)<0.001 and absf(collar.position.z-barrel.position.z)<0.10,"collar concentric with animated barrel")
+        var muzzle:MeshInstance3D=turret_detail.get_node("Boca")
+        var muzzle_floor:MeshInstance3D=turret_detail.get_node("FondoBoca")
+        closed(muzzle,64,0.000001)
+        closed(muzzle_floor,32,0.0000001)
+        var muzzle_front:float=INF
+        var floor_front:float=INF
+        var barrel_front:float=INF
+        var collar_front:float=INF
+        var muzzle_faces:PackedVector3Array=muzzle.mesh.get_faces()
+        for i in range(0,muzzle_faces.size(),3):
+            var center:Vector3=(muzzle_faces[i]+muzzle_faces[i+1]+muzzle_faces[i+2])/3.0
+            check(Vector2(center.x,center.z).length()>0.014,"unobstructed inspection muzzle annulus")
+        for point in muzzle_faces:
+            muzzle_front=minf(muzzle_front,(muzzle.transform*point).z)
+        for point in muzzle_floor.mesh.get_faces():
+            floor_front=minf(floor_front,(muzzle_floor.transform*point).z)
+        for point in barrel.mesh.get_faces():
+            barrel_front=minf(barrel_front,(barrel.transform*point).z)
+        var muzzle_collar:MeshInstance3D=turret_detail.get_node("Collar")
+        for point in muzzle_collar.mesh.get_faces():
+            collar_front=minf(collar_front,(muzzle_collar.transform*point).z)
+        check(is_equal_approx(muzzle_front,-0.336),"preserve inspection muzzle front envelope")
+        check(floor_front-muzzle_front>0.009 and barrel_front>floor_front and collar_front>floor_front,"recessed floor not occluded by barrel or collar")
+        check((muzzle_floor.material_override as StandardMaterial3D).transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"opaque recessed muzzle floor")
+
         var finish:Node3D=m.get_node("Buque/AcabadoNavalV16")
         check(finish.get_child_count()>=40,"close maritime finish groups")
         var all_finish:Array[MeshInstance3D]=[]
@@ -731,7 +756,7 @@ func _run()->void:
         var low:int=variant(faction,6)
         var mid:int=variant(faction,8)
         var high:int=variant(faction,13)
-        check(low==1332 and mid==1532 and high==6472,"exact tactical and optimized deck inspection allocations")
+        check(low==1332 and mid==1532 and high==6536,"exact tactical and optimized deck inspection allocations")
     check(workload.size()==135 and resources.size()*3<instances,"135 states and immutable mesh reuse")
     var first:Node3D=Art.build(0,13)
     var second:Node3D=Art.build(1,13)
@@ -827,7 +852,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.32","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.33","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -886,5 +911,5 @@ func _run()->void:
     await frame(view,folder,"inspection_aft")
     view.free()
     if failures==0:
-        print("PASS M03 V1.32: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.33: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)
