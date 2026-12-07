@@ -1,0 +1,27 @@
+name: TARVOKA A08 compact review navigation candidate
+on:
+  pull_request:
+    paths: ['.github/workflows/tarvoka-3d-pages.yml','tools/build_a08_navigation_fixtures.py','tools/test_a08_review_navigation.cjs','.github/workflows/a08-review-navigation.yml']
+permissions:
+  contents: read
+jobs:
+  navigation:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exercise actual generated HTML on desktop and landscape mobile
+        run: |
+          set -euo pipefail
+          python3 tools/build_a08_navigation_fixtures.py
+          npm install --no-save playwright-core
+          python3 -m http.server 8139 --bind 127.0.0.1 --directory build/qa/a08-navigation-fixtures >/tmp/a08-nav-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8139/exhaust.html >/dev/null; then break; fi
+            sleep 1
+          done
+          node tools/test_a08_review_navigation.cjs

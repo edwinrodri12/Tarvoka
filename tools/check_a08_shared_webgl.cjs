@@ -30,6 +30,7 @@ const fs=require('node:fs');
   if(cockpit!==undefined&&(cockpit!=='conformal-v1'||optional!=='structural-v1'))throw Error('Unknown or unsupported A08 cockpit review');
   if(served.a08_cockpit_review!==cockpit)throw Error('Wrong served A08 cockpit review');
   const exhaustReview=manifest.a08_exhaust_review;
+  if(process.env.EXPECTED_A08_EXHAUST_REVIEW!==undefined&&(exhaustReview||'')!==process.env.EXPECTED_A08_EXHAUST_REVIEW)throw Error('Missing or unexpected required A08 exhaust capability');
   if(exhaustReview!==undefined&&(exhaustReview!=='conformal-v1'||cockpit!=='conformal-v1'||!exhaust))throw Error('Unknown or unsupported A08 exhaust review');
   if(served.a08_exhaust_review!==exhaustReview)throw Error('Wrong served exhaust review');
   const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
@@ -51,7 +52,19 @@ const fs=require('node:fs');
       for(const a of ['a08_move','a08_attack','a08_impact','a08_lod6','a08_lod8','a08_lod13','damage_4','stop'])if(!info.actions.includes(a))throw Error('Missing '+a);
       const menu=page.locator('#tarvoka-a02-compact-nav');
       await menu.locator('summary').click();
-      if(!(await menu.locator('a[href="?unidad=a08"]').isVisible()))throw Error('Missing shared A08 link');
+      // Catalog navigation and the optional standard-finish link may share an href.
+      // Check the original shared catalog specifically, not all descendant anchors.
+      const catalogA08=menu.locator('nav[aria-label="Navegacion TARVOKA Estudio 3D"] a[href="?unidad=a08"]');
+      if(await catalogA08.count()!==1||!(await catalogA08.isVisible()))throw Error('Missing or duplicate shared A08 catalog link');
+      const reviewMenu=menu.locator('#tarvoka-a08-review-menu');
+      if(await reviewMenu.count()){
+        if(!(await reviewMenu.isVisible()))throw Error('Hidden A08 finish navigation');
+        const standardLink=reviewMenu.locator('a[data-a08-mode=""]');
+        if(await standardLink.count()!==1||!(await standardLink.isVisible()))throw Error('Missing or duplicate standard finish link');
+        const target=new URL(await standardLink.getAttribute('href'),page.url());
+        if(target.searchParams.get('unidad')!==alias||target.searchParams.has('arte'))throw Error('Standard finish link lost alias or retains an experimental mode');
+        if(await standardLink.getAttribute('aria-current')!=='page')throw Error('Wrong initial A08 finish selection');
+      }
       await menu.locator('summary').click();
       await page.waitForTimeout(1000);
       const canvas=page.locator('canvas').first();
