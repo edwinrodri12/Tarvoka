@@ -1671,7 +1671,7 @@ func _process(_delta: float) -> void:
     # The previous implementation recalculated Dijkstra movement ranges on
     # every rendered frame (~60 times/second), even with no player input.
     # A battle-state snapshot hash updates the tactical summary only on change.
-    var summary_key: int = hash([board.state, board.ai_enabled, board._ai_running, board.selected_id, board.inspected_enemy_id, board.selected_factory_pos, board.inspected_cell, board.pending_order,board.threat_preview_enabled,board.compare_mode,board.compare_candidates])
+    var summary_key: int = hash([board.state, board.ai_enabled, board._ai_running, board.campaign_locked, board.require_order_confirmation, board.selected_id, board.inspected_enemy_id, board.selected_factory_pos, board.inspected_cell, board.pending_order,board.threat_preview_enabled,board.compare_mode,board.compare_candidates])
     var minimap_key: int = hash([summary_key,board.iso_enabled,board.iso_zoom,board.iso_pan,
         board.view_zoom,board.view_pan,board.size,board.map_dimensions(),board.battery_saver])
     if minimap_key != _minimap_view_key:
@@ -1866,12 +1866,13 @@ func _process(_delta: float) -> void:
         _update_text(relay_status, relay_text)
     # Compact controls mirror exactly the same guards as the full sidebar.
     # Never bypass pending-order confirmation or turn ownership.
-    compact_confirm.disabled = board.pending_order.is_empty() and int(board.state.get("winner",-1)) == -1
+    var command_locked:bool=board.campaign_locked or board._ai_running
+    compact_confirm.disabled = int(board.state.get("winner",-1)) == -1 and (board.pending_order.is_empty() or command_locked)
     compact_confirm.text = "Resultados" if int(board.state.get("winner",-1)) != -1 else ("Atacar" if str(board.pending_order.get("kind","")) == "attack" else "Confirmar")
     compact_cancel.disabled = board.selected_id.is_empty() and board.inspected_enemy_id.is_empty() and board.selected_factory_pos == Vector2i(-1,-1)
-    compact_end_turn.disabled = int(board.state.get("winner",-1)) != -1 or not board.pending_order.is_empty() or (board.ai_enabled and int(board.state.get("faction",0)) != 0)
-    if immersive_battle_hud != null:
-        immersive_battle_hud.end_turn_button.disabled = compact_end_turn.disabled
+    compact_end_turn.disabled = command_locked or int(board.state.get("winner",-1)) != -1 or not board.pending_order.is_empty() or (board.ai_enabled and int(board.state.get("faction",0)) != 0)
+    # ImmersiveBattleHud owns its own disabled state and tooltip. Do not
+    # overwrite its fresh projection with a legacy sidebar calculation.
     resupply_button.visible = board.state.has("economy") and bool(board.state["economy"].get("modern", false))
     resupply_button.disabled = not board.can_resupply_selected()
     if not resupply_button.disabled:
@@ -1926,9 +1927,9 @@ func _process(_delta: float) -> void:
     var winner := int(board.state.get("winner", -1))
     battlefield_status.visible = winner == -1
     order_preview_label.visible = winner == -1 and not board.pending_order.is_empty()
-    end_button.disabled = winner != -1 or not board.pending_order.is_empty() or (board.ai_enabled and int(board.state.get("faction", 0)) != 0)
+    end_button.disabled = compact_end_turn.disabled
     cancel_button.disabled = board.selected_id.is_empty() and board.inspected_enemy_id.is_empty() and board.selected_factory_pos == Vector2i(-1,-1)
-    confirm_button.disabled = board.pending_order.is_empty() and winner == -1
+    confirm_button.disabled = compact_confirm.disabled
     confirm_button.text = "Ver resultados" if winner != -1 else ("Confirmar ataque" if str(board.pending_order.get("kind","")) == "attack" else ("Confirmar movimiento" if str(board.pending_order.get("kind","")) == "move" else "Confirmar orden"))
     result_banner.visible = winner != -1
     # A defeat must not appear inside the same green victory panel.
