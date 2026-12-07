@@ -60,10 +60,20 @@ static func _mapped(source:Mesh,mirror:bool)->ArrayMesh:
         var v:float=clampf((p.z-bounds.position.z)/bounds.size.z,0.0,1.0)
         # The same orientation on both wings, independent of faction paint.
         uv[i]=Vector2(1.0-u if mirror else u,v)
-    arrays[Mesh.ARRAY_TEX_UV]=uv
-    var mesh:=ArrayMesh.new()
-    mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
-    if mesh.get_faces()!=source.get_faces() or mesh.get_aabb()!=bounds:return null
+    # The original structural plates were built with flat SurfaceTool
+    # normals. Regenerate from the identical ordered triangles rather than
+    # passing already packed/decoded normal and tangent arrays through a
+    # second quantization step. No geometry or winding may change.
+    if vertices.size()!=84 or source.get_faces()!=vertices:return null
+    var st:=SurfaceTool.new()
+    st.begin(Mesh.PRIMITIVE_TRIANGLES)
+    st.set_smooth_group(-1)
+    for i in range(vertices.size()):
+        st.set_uv(uv[i])
+        st.add_vertex(vertices[i])
+    st.generate_normals()
+    var mesh:=st.commit()
+    if mesh==null or mesh.get_faces()!=source.get_faces() or mesh.get_aabb()!=bounds:return null
     if _meshes.size()<MAX_MESH_CACHE:_meshes[key]=mesh
     return mesh
 
