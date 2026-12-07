@@ -36,6 +36,9 @@ on:
       - 'project.godot'
       - 'tests/test_official_faction_art.gd'
       - 'tests/test_postbattle_results.gd'
+      - 'tests/test_eight_faction_selection.gd'
+      - 'tests/test_visual_chrome.gd'
+      - 'tests/test_responsive_ui.gd'
       - '.github/workflows/tarvoka-ui-smoke.yml'
   push:
     branches: [main]
@@ -62,6 +65,20 @@ on:
       - 'project.godot'
       - 'tests/test_official_faction_art.gd'
       - 'tests/test_postbattle_results.gd'
+      - 'tests/test_saved_matches_landscape.gd'
+      - 'tests/test_battle_ui_motion.gd'
+      - 'tests/test_battle_damage_feedback.gd'
+      - 'tests/test_turn_selection_hud.gd'
+      - 'tests/test_tile_context_battle.gd'
+      - 'tests/test_tactical_alert_priorities.gd'
+      - 'tests/test_tactical_map_alerts.gd'
+      - 'tests/test_quick_unit_navigation.gd'
+      - 'tests/test_threat_awareness.gd'
+      - 'tests/test_premove_risk_comparison.gd'
+      - 'tests/test_destination_comparison.gd'
+      - 'tests/test_eight_faction_selection.gd'
+      - 'tests/test_visual_chrome.gd'
+      - 'tests/test_responsive_ui.gd'
       - '.github/workflows/tarvoka-ui-smoke.yml'
   workflow_dispatch:
 
@@ -125,7 +142,126 @@ jobs:
               echo "UI regression detected in ${test}"
               exit 1
             fi
-            grep -F 'PASS ' "/tmp/${test}.log" >/dev/null
+            # A partial PASS cannot stand in for a completed suite.
+            # Receipts observed on the native Godot 4.3 run 146310421914.
+            case "$test" in
+              test_official_faction_art)
+                grep -Fxq 'PASS approved faction assets: all 8 authentic crests, 8 portraits, exact atlas regions and Android previews' "/tmp/${test}.log"
+                ;;
+              test_landscape_only_ui)
+                grep -Fxq 'PASS landscape-only UI: Godot Android orientation, 16:9 and compact horizontal screens, two-column menus, save-safe navigation' "/tmp/${test}.log"
+                ;;
+              test_landscape_command_results)
+                grep -Fxq 'PASS landscape dashboards: battle commands, live settings toggles, horizontal truth-only results and unchanged battle' "/tmp/${test}.log"
+                ;;
+              test_army_production_landscape)
+                grep -Fxq 'PASS army and production: 2-column 35+ roster, real unit stats, legal purchase gating, actual costs and no combat mutations' "/tmp/${test}.log"
+                ;;
+              test_building_info_menu)
+                grep -Fxq 'PASS BUILDING INFO MENU: city income, allied shop, Android HUD, enemy, close, turn and no automatic purchases' "/tmp/${test}.log"
+                ;;
+              test_saved_matches_landscape)
+                grep -Fxq 'PASS saved matches: eight-faction preview, landscape, confirmation, cancel, stale file and recovery' "/tmp/${test}.log"
+                ;;
+              test_battle_ui_motion)
+                grep -Fxq 'PASS UI motion: rapid navigation, screen reveals, touch feedback, battery saver and unchanged battle' "/tmp/${test}.log"
+                ;;
+              test_battle_damage_feedback)
+                grep -Fxq 'PASS battlefield hit readouts: confirmed HP loss, counterfire, overkill, fog privacy and classic/iso draw' "/tmp/${test}.log"
+                ;;
+              test_turn_selection_hud)
+                grep -Fxq 'PASS turn/selection HUD: legal unit statuses, hotseat, safe fog, pending orders, turn cue and battery saver' "/tmp/${test}.log"
+                ;;
+              test_tile_context_battle)
+                grep -Fxq 'PASS terrain/site UI: true domain costs, city-only cover, fog-safe ownership, hotseat actions and responsive cards' "/tmp/${test}.log"
+                ;;
+              test_dossier_comparison)
+                grep -Fxq 'PASS inspection cards 2D viewport (1280, 720)' "/tmp/${test}.log"
+                grep -Fxq 'PASS inspection cards 2D viewport (882, 411)' "/tmp/${test}.log"
+                grep -Fxq 'PASS inspection cards 2D viewport (780, 360)' "/tmp/${test}.log"
+                grep -Fxq 'PASS inspection cards 2D viewport (640, 300)' "/tmp/${test}.log"
+                grep -Fxq 'PASS inspection cards 2D viewport (560, 280)' "/tmp/${test}.log"
+                grep -Fxq 'PASS inspection cards 3D viewport (1280, 720)' "/tmp/${test}.log"
+                grep -Fxq 'PASS inspection cards 3D viewport (882, 411)' "/tmp/${test}.log"
+                grep -Fxq 'PASS inspection cards 3D viewport (780, 360)' "/tmp/${test}.log"
+                grep -Fxq 'PASS inspection cards 3D viewport (640, 300)' "/tmp/${test}.log"
+                grep -Fxq 'PASS inspection cards 3D viewport (560, 280)' "/tmp/${test}.log"
+                grep -Fxq 'PASS 3D viewport resize ownership and manual size preservation' "/tmp/${test}.log"
+                grep -Fxq 'PASS unit dossiers and production comparison: visual stats, city fog privacy, real cost/availability and zero state changes' "/tmp/${test}.log"
+                ;;
+              test_tactical_alert_priorities)
+                grep -Fxq 'PASS tactical priorities: HP/fuel/ammo, ready units/bases, 40x30 cap, no fog leaks, Android shortcuts and no order mutations' "/tmp/${test}.log"
+                ;;
+              test_tactical_map_alerts)
+                grep -Fxq 'PASS map alerts: redacted markers, classic/iso/minimap, 40x30 cap, hotseat, battery saver and unchanged battle' "/tmp/${test}.log"
+                ;;
+              test_quick_unit_navigation)
+                grep -Fxq 'PASS quick unit navigation: wraparound, 40x30, attention, hotseat, pending orders, Android/iso focus and unchanged state' "/tmp/${test}.log"
+                ;;
+              test_threat_awareness)
+                grep -Fxq 'PASS threat awareness: real legal destinations, visible enemy potential, city/mountain cover, air domains, 3 map surfaces, fog and no mutations' "/tmp/${test}.log"
+                ;;
+              test_premove_risk_comparison)
+                grep -Fxq 'PASS premove risk: genuine legal delta, fog-safe visible intel, mountain/city cover, compact/desktop cards and zero pre-confirm actions' "/tmp/${test}.log"
+                ;;
+              test_destination_comparison)
+                grep -Fxq 'PASS destination comparison: 3 legal positions, supply-safe visible fire, fog/hotseat, real two-stage choice, classic+iso, no mutations' "/tmp/${test}.log"
+                ;;
+              test_weather_battles)
+                grep -Fxq 'PASS climate: clear v1 compatibility, wet wheels, snow tracks/infantry, air/naval, real fuel/session/AI, saves and Android HUD' "/tmp/${test}.log"
+                ;;
+              test_dynamic_weather_forecast)
+                grep -Fxq 'PASS weather forecast authority: 62 malformed metadata cases, 144 dynamic and 144 fixed saved phases' "/tmp/${test}.log"
+                grep -Fxq 'PASS dynamic climate: two-round public forecast, symmetry, strict save restore, AI movement, mobile/desktop HUD, smooth render' "/tmp/${test}.log"
+                ;;
+              test_road_command_menu)
+                grep -Fxq 'PASS motorized roads and command menu: vehicle bonus, infantry separation, fuel, AI preview, battle navigation, production and compact mobile resupply' "/tmp/${test}.log"
+                ;;
+              test_tactical_briefing)
+                grep -Fxq 'PASS tactical briefing: 4 viewer-specific counters, strict fog privacy, correct second player and read-only command UI' "/tmp/${test}.log"
+                ;;
+              test_unit_art)
+                grep -Fxq 'PASS 32 unique art silhouettes, seven structures, realtime rendering, fog-safe motion and Android gallery' "/tmp/${test}.log"
+                ;;
+              test_display_preferences)
+                grep -Fxq 'PASS persistent display preferences: validation, UI toggles, minimized map, restart and save isolation' "/tmp/${test}.log"
+                ;;
+              test_landscape_arsenal_ui)
+                grep -Fxq 'PASS landscape arsenal: fullscreen themed unit catalog, 8 faction colors, four poses, nine headings and save-safe navigation' "/tmp/${test}.log"
+                ;;
+              test_official_brand_menus)
+                grep -Fxq 'PASS home branding: imported HD texture identity, 64px fallback and missing-resource denial' "/tmp/${test}.log"
+                grep -Fxq 'PASS official brand home and save selection: fictional planet icon, functional routes, live scenario preview and safe slots' "/tmp/${test}.log"
+                ;;
+              test_battle_focus_hud)
+                grep -Fxq 'PASS battle HUD: mobile fullscreen action bar, menu restore, battle safety and 24x18/40x30 army camera' "/tmp/${test}.log"
+                ;;
+              test_mobile_menu_polish)
+                grep -Fxq 'PASS mobile menu polish: compact home, authentic commander cards and adaptive faction dossier' "/tmp/${test}.log"
+                ;;
+              test_commander_presentation)
+                grep -Fxq 'PASS commander crest lifetime: 32 hidden nodes freed across 16 desktop/mobile strips' "/tmp/${test}.log"
+                grep -Fxq 'PASS commander presentation: eight approved portraits, battle HUD states and portrait/landscape Android layout' "/tmp/${test}.log"
+                ;;
+              test_eight_faction_selection)
+                grep -Fxq 'PASS eight faction skirmish selection: official names, touch navigation, colors, state isolation, v1 saves and return' "/tmp/${test}.log"
+                ;;
+              test_postbattle_results)
+                grep -Fxq 'PASS postbattle results: truthful end metrics, both factions, radar-safe modal, preserve finished match, confirm new battle' "/tmp/${test}.log"
+                grep -Fq 'PASS terminal action layout at (1280, 720);' "/tmp/${test}.log"
+                grep -Fq 'PASS terminal action layout at (882, 411);' "/tmp/${test}.log"
+                grep -Fq 'PASS terminal action layout at (780, 360);' "/tmp/${test}.log"
+                grep -Fq 'PASS terminal action layout at (640, 300);' "/tmp/${test}.log"
+                grep -Fq 'PASS terminal action layout at (560, 280);' "/tmp/${test}.log"
+                ;;
+              test_visual_chrome)
+                grep -Fxq 'PASS visual chrome: themed navigation, tactical priority, battle card grouping, menu actions and state safety' "/tmp/${test}.log"
+                ;;
+              test_responsive_ui)
+                grep -Fxq 'PASS mobile UI: adaptive orientation, readable result panel, end-turn lock and reset' "/tmp/${test}.log"
+                ;;
+              *) echo "Unregistered UI suite: $test"; exit 1 ;;
+            esac
             echo "::endgroup::"
           done
       - name: Upload UI smoke logs on failure
