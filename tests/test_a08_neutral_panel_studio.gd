@@ -25,6 +25,9 @@ func _run()->void:
     select_role(studio,"bomber")
     await process_frame
     var baseline:Dictionary=mode_receipt(studio,"standard",13,0)
+    var initial_factions:=studio.get("faction_picker") as OptionButton
+    initial_factions.select(0)
+    initial_factions.item_selected.emit(0)
     var reports:Dictionary={}
     for layout in [Vector2i(1280,720),Vector2i(844,390)]:
         root.size=layout
