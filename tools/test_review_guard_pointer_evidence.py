@@ -21,7 +21,7 @@ class PointerAuditTest(unittest.TestCase):
         self.report={**self.manifest,"rows":[]}
         self.put("studio-version.json",self.manifest)
         self.write(q.SCRIPT,b"fixture replay")
-        self.write(q.SCRIPT+".sha256",(q.sha(b"fixture replay")+"  /tmp/"+q.SCRIPT+"\n").encode())
+        self.write(q.SCRIPT.removesuffix(".cjs")+".sha256",(q.sha(b"fixture replay")+"  /tmp/"+q.SCRIPT+"\n").encode())
         self.write("pointer.log",b"PASS GUARD LOWER FACE REAL WEBGL POINTER\n")
         for w,h,mobile in q.VIEWS:
             row={"width":w,"height":h,"mobile":mobile,"frames":[],"repeats":[],"input":[],"errors":[]}

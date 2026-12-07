@@ -15,7 +15,7 @@ VARIANTS = (("protection", 5508), ("jaw", 4928), ("mask", 4848), ("protection", 
 SERIALS = (1, 2, 4, 5, 7, 8, 10, 11)
 SCRIPT = "tarvoka-guard-lower-face-webgl.cjs"
 FILES = {f"{w}x{h}_{i}_{key}.png" for w,h,_ in VIEWS for i,(key,_) in enumerate(VARIANTS)}
-FILES |= {"report.json", "studio-version.json", "pointer.log", "mobile-scroll.jsonl", SCRIPT, SCRIPT+".sha256"}
+FILES |= {"report.json", "studio-version.json", "pointer.log", "mobile-scroll.jsonl", SCRIPT, SCRIPT.removesuffix(".cjs")+".sha256"}
 
 def require(ok, message):
     if not ok:
@@ -66,7 +66,7 @@ def audit(source,commit,bundle=None,legacy=False):
     require(isinstance(digest,str) and re.fullmatch("[0-9a-f]{64}",digest) and report["bundle_sha256"]==digest,"bundle receipt mismatch")
     if bundle is not None:
         require(sha(bundle.read_bytes())==digest,"bundle bytes mismatch")
-    script_receipt=data[SCRIPT+".sha256"].decode().split()
+    script_receipt=data[SCRIPT.removesuffix(".cjs")+".sha256"].decode().split()
     require(len(script_receipt)==2 and script_receipt[0]==sha(data[SCRIPT]) and Path(script_receipt[1]).name==SCRIPT,"replay digest mismatch")
     require(b"PASS GUARD LOWER FACE REAL WEBGL POINTER" in data["pointer.log"],"missing runtime PASS")
     rows=report["rows"]
