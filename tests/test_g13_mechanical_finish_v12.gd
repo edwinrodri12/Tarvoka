@@ -6,6 +6,7 @@ const Models = preload("res://scripts/ui/UnitModels3D.gd")
 const Finish = preload("res://scripts/ui/G13MechanicalFinishV12.gd")
 const G13 = preload("res://scripts/ui/G13MobileAirDefenseV1.gd")
 const V4 = preload("res://scripts/ui/G13GroundAirFinishV4.gd")
+const V69 = preload("res://scripts/ui/G13MuzzleMountFinishV69.gd")
 var failures: int = 0
 
 func check(ok: bool, why: String) -> void:
@@ -15,6 +16,54 @@ func check(ok: bool, why: String) -> void:
 
 func _initialize() -> void:
     call_deferred("_run")
+
+# V12 did not add any LOD8 meshes. V69 subsequently replaced the
+# original cylinders in place; its archived resources are real geometry
+# from the current factory. Check both versions and the same moving nodes.
+func _check_mobile_muzzles(mobile:Node3D)->void:
+    check(bool(mobile.get_meta(V69.FLAG,false)),"V69 LOD8 muzzle finish installed")
+    var data:Dictionary=mobile.get_meta(V69.SAVED,{})
+    var before:Dictionary=data.get("before_meshes",{})
+    var after:Dictionary=data.get("after_meshes",{})
+    var poses:Dictionary=data.get("unchanged_transforms",{})
+    var pitch:=mobile.find_child(G13.GUNS,true,false) as Node3D
+    check(pitch!=null and before.size()==4 and after.size()==4 and poses.size()==4,
+        "two original mobile cannons and muzzles have complete resource lineage")
+    var count:int=Models.inspect_meshes(mobile)
+    var nodes:Dictionary={}
+    for side in [-1,1]:
+        var name:String=Finish.MOUTH % side
+        var muzzle:=mobile.find_child(name,true,false) as MeshInstance3D
+        check(muzzle!=null and muzzle.get_parent()==pitch and before.get(name) is CylinderMesh,
+            "historical lightweight cylinder retained on the real pitch pivot")
+        if muzzle==null:
+            continue
+        nodes[name]=muzzle
+        check(muzzle.mesh is ArrayMesh and is_same(muzzle.mesh,after.get(name)),
+            "current V69 real ported muzzle on the original node")
+        if muzzle.mesh is ArrayMesh:
+            check(muzzle.mesh.get_faces().size()==1176,
+                "current LOD8 ported muzzle is exactly 392 triangles")
+            check(absf(muzzle.mesh.get_aabb().size.y-0.085)<0.0001,
+                "original Android muzzle axial envelope unchanged")
+        if poses.has(name):
+            check(muzzle.transform.is_equal_approx(poses[name]),
+                "current muzzle preserves original local transform")
+        else:
+            check(false,"original transform present")
+    check(nodes.size()==2,"both mobile muzzle nodes found")
+    check(V69.show_finish(mobile,false),"restore real pre-V69 mobile resources")
+    for name in nodes:
+        var muzzle:MeshInstance3D=nodes[name]
+        check(is_same(muzzle.mesh,before.get(name)) and muzzle.mesh is CylinderMesh,
+            "existing lightweight mobile muzzle remains untouched in historical comparison")
+    check(V69.show_finish(mobile,true),"restore real current V69 mobile resources")
+    for name in nodes:
+        var muzzle:MeshInstance3D=nodes[name]
+        check(is_same(muzzle.mesh,after.get(name)) and muzzle.get_parent()==pitch,
+            "current muzzle restored to the same moving node")
+    check(Models.inspect_meshes(mobile)==count,
+        "V69 resource comparison adds no render nodes")
 
 func _run() -> void:
     var paints: Dictionary = {}
@@ -136,14 +185,12 @@ func _run() -> void:
             check(not bool(mobile.get_meta(Finish.FLAG, false)) and
                 mobile.find_child(Finish.FASTENERS, true, false) == null,
                 "V12 mesh cost excluded entirely from Android LOD8")
-            var old_muzzle := mobile.find_child(Finish.MOUTH % -1,
-                true, false) as MeshInstance3D
-            check(old_muzzle != null and old_muzzle.mesh is CylinderMesh,
-                "existing lightweight mobile muzzle remains untouched")
+            _check_mobile_muzzles(mobile)
             mobile.free()
     check(paints.size() == 8, "all 8 official paints retained")
     if failures != 0:
         quit(1)
         return
+    print("PASS G13 V12/V69 mobile muzzle contracts: 16 original cylinders, 16 current ported mouths, exact reversible nodes")
     print("PASS G13 V12: real sealed panel joints, 8 batched bolts, hollow mouths, linked cannon trunnions, 8 faction colors and dual-domain recoil; LOD8 unchanged")
     quit(0)

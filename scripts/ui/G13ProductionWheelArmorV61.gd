@@ -178,7 +178,9 @@ static func _ring_coat(original:StandardMaterial3D)->StandardMaterial3D:
 
 static func _armor_coat(original:StandardMaterial3D,
         kind:String)->StandardMaterial3D:
-    var material:=original.duplicate(true) as StandardMaterial3D
+    # Only scalar PBR properties change here. Keep the shared V55
+    # texture resources instead of cloning them for every armor panel.
+    var material:=original.duplicate(false) as StandardMaterial3D
     # Armor is military painted steel, NOT chrome, and original albedo
     # remains unchanged for all faction configurations.
     material.metallic=0.61 if kind!="roof" else 0.51

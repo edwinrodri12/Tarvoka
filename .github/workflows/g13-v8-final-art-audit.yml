@@ -90,24 +90,35 @@ jobs:
             tests/test_g13_v17_android_telemetry.gd
             tests/test_g13_inspection_studio.gd
           )
+          failed=()
           for script in "${scripts[@]}"; do
             echo "::group::$script"
-            test -f "$script"
             logfile="/tmp/$(basename "$script").log"
-            timeout --signal=TERM --kill-after=5s 100s \
+            if ! test -f "$script"; then
+              echo "FAIL missing script: $script"
+              failed+=("$script")
+            elif ! timeout --signal=TERM --kill-after=5s 100s \
               xvfb-run -a -s '-screen 0 1280x720x24' \
               env LIBGL_ALWAYS_SOFTWARE=1 \
               /tmp/Godot_v4.3-stable_linux.x86_64 \
               --rendering-method gl_compatibility --audio-driver Dummy \
-              --path . --script "res://$script" 2>&1 | tee "$logfile"
-            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error|Assertion failed' "$logfile"; then
-              echo "FAIL $script"; exit 1
+              --path . --script "res://$script" 2>&1 | tee "$logfile"; then
+              echo "FAIL native exit status: $script"
+              failed+=("$script")
+            elif grep -E 'SCRIPT ERROR:|ERROR:|Parse Error|Assertion failed' "$logfile"; then
+              echo "FAIL runtime errors: $script"
+              failed+=("$script")
+            elif ! grep -E 'PASS G13|PASS G11 LOCK' "$logfile" >/dev/null; then
+              echo "Missing explicit PASS marker: $script"
+              failed+=("$script")
             fi
-            grep -E 'PASS G13|PASS G11 LOCK' "$logfile" >/dev/null || {
-              echo "Missing explicit PASS marker: $script"; exit 1;
-            }
             echo "::endgroup::"
           done
+          if (( ${#failed[@]} != 0 )); then
+            printf 'G13_AUDIT_FAILED %s\n' "${failed[@]}"
+            exit 1
+          fi
+          echo "PASS G13 regression inventory: ${#scripts[@]} mandatory suites"
       - name: Verify G13 V22 final 3D art candidate across eight factions and original controls
         shell: bash
         run: |
