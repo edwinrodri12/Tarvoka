@@ -1840,13 +1840,19 @@ func _process(_delta: float) -> void:
             var remaining_orders: int = int(board.state["opening"]["limit"]) - int(board.state["opening"]["used"])
             field_text += "\nAPERTURA EQUILIBRADA: %d/%d ordenes restantes. Despues, turnos normales." % [remaining_orders,int(board.state["opening"]["limit"])]
         _update_text(battlefield_status,field_text)
-        _update_text(order_preview_label, BattleReport.pending_preview(board.state, board.pending_order))
-        sidebar_combat_preview.update_forecast(board.state,board.pending_order)
-        compact_combat_preview.update_forecast(board.state,board.pending_order)
+        # Reuse the shared HUD's fresh public quote. A pure forecast alone
+        # cannot establish actor selection, viewer or current UI locks.
+        var visible_order:Dictionary=board.pending_order if _public_pending_available() else {}
+        var order_text:String=BattleReport.pending_preview(board.state,visible_order)
+        if visible_order.is_empty() and not board.pending_order.is_empty():
+            order_text="Orden no disponible. Cancela la selección."
+        _update_text(order_preview_label,order_text)
+        sidebar_combat_preview.update_forecast(board.state,visible_order)
+        compact_combat_preview.update_forecast(board.state,visible_order)
         # This card is evaluated once per changed state/selection/order,
         # regardless of whether the optional full-map Risk overlay is active.
         _last_move_risk_snapshot = MoveRiskData.evaluate(
-            board.state,board.pending_order,_radar_viewer(),board.ai_enabled)
+            board.state,visible_order,_radar_viewer(),board.ai_enabled)
         sidebar_move_risk_card.bind_comparison(_last_move_risk_snapshot)
         compact_move_risk_card.bind_comparison(_last_move_risk_snapshot)
         if board.compare_mode or str(board.pending_order.get("kind","")) in ["attack","move"]:
@@ -1876,8 +1882,9 @@ func _process(_delta: float) -> void:
     # Compact controls mirror exactly the same guards as the full sidebar.
     # Never bypass pending-order confirmation or turn ownership.
     var command_locked:bool=board.campaign_locked or board._ai_running
-    compact_confirm.disabled = int(board.state.get("winner",-1)) == -1 and (board.pending_order.is_empty() or command_locked)
-    compact_confirm.text = "Resultados" if int(board.state.get("winner",-1)) != -1 else ("Atacar" if str(board.pending_order.get("kind","")) == "attack" else "Confirmar")
+    var pending_available:bool=_public_pending_available()
+    compact_confirm.disabled = int(board.state.get("winner",-1)) == -1 and not pending_available
+    compact_confirm.text = "Resultados" if int(board.state.get("winner",-1)) != -1 else ("No disponible" if not board.pending_order.is_empty() and not pending_available else ("Atacar" if str(board.pending_order.get("kind","")) == "attack" else "Confirmar"))
     compact_cancel.disabled = board.pending_order.is_empty() and board.selected_id.is_empty() and board.inspected_enemy_id.is_empty() and board.selected_factory_pos == Vector2i(-1,-1)
     compact_end_turn.disabled = command_locked or int(board.state.get("winner",-1)) != -1 or not board.pending_order.is_empty() or (board.ai_enabled and int(board.state.get("faction",0)) != 0)
     # ImmersiveBattleHud owns its own disabled state and tooltip. Do not
@@ -1939,7 +1946,7 @@ func _process(_delta: float) -> void:
     end_button.disabled = compact_end_turn.disabled
     cancel_button.disabled = compact_cancel.disabled
     confirm_button.disabled = compact_confirm.disabled
-    confirm_button.text = "Ver resultados" if winner != -1 else ("Confirmar ataque" if str(board.pending_order.get("kind","")) == "attack" else ("Confirmar movimiento" if str(board.pending_order.get("kind","")) == "move" else "Confirmar orden"))
+    confirm_button.text = "Ver resultados" if winner != -1 else ("Orden no disponible" if not board.pending_order.is_empty() and not pending_available else ("Confirmar ataque" if str(board.pending_order.get("kind","")) == "attack" else ("Confirmar movimiento" if str(board.pending_order.get("kind","")) == "move" else "Confirmar orden")))
     result_banner.visible = winner != -1
     # A defeat must not appear inside the same green victory panel.
     var victory: bool = winner == _radar_viewer()
@@ -2328,9 +2335,18 @@ func _cancel_selection() -> void:
 func _cancel_prepared_order() -> void:
     board.cancel_prepared_order()
 
+func _public_pending_available()->bool:
+    return is_instance_valid(immersive_battle_hud) and immersive_battle_hud.pending_order_available
+
 func _confirm_order() -> void:
     if int(board.state.get("winner",-1)) != -1:
         _open_results_screen()
+        return
+    # A signal can arrive after a frame's UI was rendered. Recheck before
+    # dispatch instead of treating an enabled legacy button as authority.
+    if is_instance_valid(immersive_battle_hud):
+        immersive_battle_hud.refresh_from_board()
+    if not _public_pending_available():
         return
     board.confirm_pending_order()
 
