@@ -18,22 +18,32 @@ on:
       - "tests/test_g11_battle_actions_v29_capture.gd"
       - "tests/test_civilian_city_battle_v5.gd"
       - ".github/workflows/android-four-biomes-3d-v20.yml"
+      - "scripts/ui/Battle3DOrders.gd"
+      - "scripts/ui/BattleTerrainPicker3D.gd"
+      - "scripts/ui/TerrainVisualMapBridge3D.gd"
+      - "scripts/ui/Main.gd"
+      - "scripts/ui/SkirmishSetup.gd"
+      - "scripts/ui/BattleReviewVisibility.gd"
   pull_request:
     paths:
       - "scripts/ui/BattleTerrain3D.gd"
       - "scripts/ui/Battle3DMapView.gd"
       - "scripts/ui/BattleWeather3D.gd"
-      - "scripts/core/Weather.gd"
+      - "scripts/ui/WinterBattleBiome.gd"
       - "scripts/ui/TerrainSurfaceFinish3D.gd"
+      - "scripts/core/Weather.gd"
       - "tests/test_weather_3d_v21.gd"
+      - "tests/test_live_battle_four_biomes_v20.gd"
+      - "tests/test_g11_live_battle_context_v25.gd"
+      - "tests/test_g11_battle_actions_v29_capture.gd"
+      - "tests/test_civilian_city_battle_v5.gd"
+      - ".github/workflows/android-four-biomes-3d-v20.yml"
       - "scripts/ui/Battle3DOrders.gd"
       - "scripts/ui/BattleTerrainPicker3D.gd"
       - "scripts/ui/TerrainVisualMapBridge3D.gd"
-      - "scripts/ui/WinterBattleBiome.gd"
       - "scripts/ui/Main.gd"
       - "scripts/ui/SkirmishSetup.gd"
-      - "tests/test_live_battle_four_biomes_v20.gd"
-      - ".github/workflows/android-four-biomes-3d-v20.yml"
+      - "scripts/ui/BattleReviewVisibility.gd"
   workflow_dispatch:
 
 permissions:
@@ -86,17 +96,34 @@ jobs:
             --rendering-driver opengl3 --audio-driver Dummy \
             --script res://tests/test_live_battle_four_biomes_v20.gd \
             2>&1 | tee /tmp/v20-gpu.log
-          if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed' /tmp/v20-gpu.log; then exit 1; fi
-          grep -q 'PASS TARVOKA_3D_FOUR_BIOMES_V20:' /tmp/v20-gpu.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed|ERROR:|CanvasItem.*leaked|ObjectDB instances leaked' /tmp/v20-gpu.log; then exit 1; fi
+          grep -Fq 'OpenGL API' /tmp/v20-gpu.log
+          grep -Fxq 'PASS TARVOKA_3D_FOUR_BIOMES_V20: 4 true mesh biomes, 10x8/24x18/40x30, fog secrecy, 3D mobile battle controls, main save, bounded GPU resources' /tmp/v20-gpu.log
           test -s artifacts/tarvoka_biomes_v20_delta_in_battle.png
           timeout --signal=TERM --kill-after=5s 180s xvfb-run -a -s "-screen 0 1280x800x24" \
             /tmp/Godot_v4.3-stable_linux.x86_64 --path . \
             --rendering-driver opengl3 --audio-driver Dummy \
             --script res://tests/test_weather_3d_v21.gd 2>&1 | tee /tmp/v21-weather.log
-          if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed' /tmp/v21-weather.log; then exit 1; fi
-          grep -q 'PASS TARVOKA_WEATHER_3D_V21:' /tmp/v21-weather.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed|ERROR:|CanvasItem.*leaked|ObjectDB instances leaked' /tmp/v21-weather.log; then exit 1; fi
+          grep -Fq 'OpenGL API' /tmp/v21-weather.log
+          grep -Fxq 'PASS TARVOKA_WEATHER_3D_V21: precipitation, surface, fog, transition, battery, saved biomes' /tmp/v21-weather.log
           test -s artifacts/tarvoka_biomes_v21_desert_snow.png
           test -s artifacts/tarvoka_biomes_v21_urban_snow.png
+          # Decode the PNG container header, not just file existence.
+          python3 - <<'PY'
+          import struct
+          from pathlib import Path
+          for name in ("tarvoka_biomes_v20_delta_in_battle.png",
+                       "tarvoka_biomes_v21_desert_snow.png",
+                       "tarvoka_biomes_v21_urban_snow.png"):
+              data = (Path("artifacts") / name).read_bytes()
+              assert data[:8] == b"\x89PNG\r\n\x1a\n", name
+              assert data[8:16] == b"\x00\x00\x00\x0dIHDR", name
+              width, height = struct.unpack(">II", data[16:24])
+              assert width > 0 and height > 0, name
+              assert data[-12:] == b"\x00\x00\x00\x00IEND\xaeB`\x82", name
+              print(f"QA_WEATHER_PNG {name} {width}x{height}")
+          PY
       - name: Exact-head closure checks for the three historical regressions
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/feat/weather-biomes-v21-20261202')
         shell: bash
