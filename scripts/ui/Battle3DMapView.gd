@@ -675,10 +675,12 @@ func sync_live_battle(sync_key: int) -> void:
     if not visible or not is_instance_valid(_live_board):
         return
     var ownership_changed:bool=_has_external_pending_order()!=_live_external_pending
-    if ownership_changed and not _order_quote.is_empty() and not Orders.owns_preview(_live_board,_order_quote):
+    var retired_local:bool=not _order_quote.is_empty() and not Orders.owns_preview(_live_board,_order_quote)
+    if retired_local:
         _drop_3d_quote() # Retire only the local obsolete reference.
+    var refresh_controls:bool=ownership_changed or retired_local
     if _live_sync_key == sync_key:
-        if ownership_changed:
+        if refresh_controls:
             _update_order_ui()
         return
     _live_sync_key = sync_key
@@ -724,7 +726,7 @@ func sync_live_battle(sync_key: int) -> void:
     _a08_move_receipt.clear()
     _m07_ai_receipt={}
     _m03_ai_receipt={}
-    if ownership_changed:
+    if refresh_controls:
         _update_order_ui()
     else:
         _sync_immersive_hud()
