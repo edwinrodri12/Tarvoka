@@ -424,4 +424,30 @@ func _check_marker_presentation_phase() -> void:
             assert(not SitePaint.selected_caption(marker).contains("turno"))
             count+=1
     assert(count==54)
-    print("PASS site marker presentation phase: 48 public markers, 6 contradictory glyphs denied, ownership preserved")
+    var invalid_rosters: int=0
+    for side in [0,1]:
+        var own := Vector2i(0 if side==0 else 9,3)
+        var city := Vector2i(3,4)
+        for fog in [false,true]:
+            var base: Dictionary=Session.start([
+                Roles.make_unit("A",side,city,"line"),
+                Roles.make_unit("X",1-side,Vector2i(5,6),"line")
+            ],Scenarios.terrain(0),side,fog,false,true)
+            for invalid in [null,{},false,"army"]:
+                for winner in [-1,side]:
+                    var bad: Dictionary=base.duplicate(true)
+                    bad["units"]=invalid
+                    bad["winner"]=winner
+                    var frozen: Dictionary=bad.duplicate(true)
+                    var phase: String="unavailable" if winner==-1 else "review"
+                    assert(SiteData.action_phase(bad)==phase)
+                    for cell in [own,city]:
+                        var marker: Dictionary=SiteData.snapshot_at(bad,cell,side)
+                        assert(not marker.is_empty() and marker["action_phase"]==phase)
+                        assert(not marker["capture_pending"] and SitePaint.status_symbol(marker).is_empty())
+                        assert(SitePaint.selected_caption(marker)==("Solo revisión" if phase=="review" else "Acciones no disponibles"))
+                        assert(marker==_at(SiteData.snapshots(bad,side),cell))
+                        invalid_rosters+=1
+                    assert(bad==frozen)
+    assert(invalid_rosters==64)
+    print("PASS site marker presentation phase: 48 public markers, 6 contradictory glyphs denied, 64 malformed-roster markers, ownership preserved")
