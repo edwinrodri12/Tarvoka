@@ -12,6 +12,7 @@ const Hints = preload("res://scripts/core/TacticalHints.gd")
 const SiteOverlays = preload("res://scripts/ui/SiteOverlayData.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const Inspect = preload("res://scripts/ui/InspectionData.gd")
+const ReviewVisibility = preload("res://scripts/ui/BattleReviewVisibility.gd")
 
 static func _cost(kind: String, domain: String, climate: String, chassis: String = "foot", motorized: bool = false) -> String:
     var half: int = Rules.entry_cost_half(kind,domain,motorized,climate,chassis)
@@ -65,10 +66,14 @@ static func snapshot(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dict
         if known:
             owner = "Neutral" if side == -1 else ("Aliado" if side == viewer else "Rival")
         capture_pending = bool(marker.get("capture_pending",false))
-        production = known and side == viewer and str(marker.get("kind","")) != "city"
+        var finished: bool = ReviewVisibility.finished(state)
         var site_type: String = str(marker.get("kind",""))
+        var own_producer: bool = known and side == viewer and site_type != "city"
+        production = own_producer and not finished
         if site_type == "city":
-            status = "Ingresos: +%d creditos por turno del propietario." % int(marker.get("income",0))
+            status = ("Ingreso base: +%d creditos por turno (partida finalizada)." if finished else "Ingresos: +%d creditos por turno del propietario.") % int(marker.get("income",0))
+        elif own_producer and finished:
+            status = "Partida finalizada · instalación de producción (solo consulta)."
         elif production:
             var producer_text: Dictionary = {
                 "ready":"Produccion disponible","used":"Ya produjo este turno",
