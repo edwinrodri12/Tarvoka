@@ -7,6 +7,7 @@ const Hints = preload("res://scripts/core/TacticalHints.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const Orders = preload("res://scripts/ui/Battle3DOrders.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
+const SiteInteraction = preload("res://scripts/ui/SiteInteractionData.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -96,14 +97,22 @@ func _check_external_pending_return(main:Control,view:Control,uid:String,origin:
     var hud:Control=view.immersive_hud
     var baseline:Dictionary=board.state.duplicate(true)
     var turn_signals:Array=[]
+    var production_signals:Array=[]
     var listener:Callable=func(): turn_signals.append(true)
+    var production_listener:Callable=func(cell:Vector2i): production_signals.append(cell)
     view.end_turn_requested.connect(listener)
+    view.site_production_requested.connect(production_listener)
     for replace_local in [false,true]:
         assert(board.pending_order.is_empty() and view._order_quote.is_empty())
         assert(board.selected_id==uid)
         if replace_local:
             assert(view.tap_battle_cell(target))
             assert(Orders.owns_preview(board,view._order_quote))
+        # Establish a real unchanged-key baseline. Replacing the ticket
+        # with equal content must invalidate UI without rebuilding scene.
+        var sync_key:int=hash([board.state,board.selected_id,board.pending_order])
+        view.sync_live_battle(sync_key)
+        assert(not view._live_external_pending)
         var external:Dictionary=Orders.request_preview(board,Orders.legal_intent(board.state,uid,target))
         assert(Orders.owns_preview(board,external) and not Orders.owns_preview(board,view._order_quote))
         var pending_ref:Dictionary=board.pending_order
@@ -111,7 +120,17 @@ func _check_external_pending_return(main:Control,view:Control,uid:String,origin:
         var scene_id:int=view._scene.get_instance_id()
         var camera:Vector3=view._look_at
         var selection:String=board.selected_id
-        view._update_order_ui()
+        # A modal may have been open before an external order arrived.
+        view.building_info_panel.show()
+        view.unit_detail_panel.show()
+        var next_key:int=hash([board.state,board.selected_id,board.pending_order])
+        if replace_local:
+            assert(next_key==sync_key)
+        view.sync_live_battle(next_key)
+        assert(view._live_external_pending and view._order_quote.is_empty())
+        assert(not view.building_info_panel.visible and not view.unit_detail_panel.visible)
+        view._open_3d_unit_detail(uid)
+        assert(not view.unit_detail_panel.visible)
         assert(hud.order_panel.visible and hud.order_cancel.disabled)
         assert(hud.order_title.text=="ORDEN EN OTRA VISTA" and hud.order_detail.text=="Vuelve a 2D para cancelar.")
         assert(hud.order_detail.tooltip_text.is_empty() and hud.order_cancel.tooltip_text.contains("2D"))
@@ -121,6 +140,16 @@ func _check_external_pending_return(main:Control,view:Control,uid:String,origin:
         # Even direct signals or methods cannot bypass the presentation lock.
         hud.end_turn_button.pressed.emit()
         assert(turn_signals.is_empty())
+        # Prove a real friendly factory would otherwise authorize the
+        # production navigation. Invalid/hidden sites cannot satisfy this.
+        var factories_checked:=0
+        for site in board.state["economy"]["sites"]:
+            if site.get("kind")=="factory" and int(site.get("owner",-1))==view._viewing_side:
+                assert(bool(SiteInteraction.describe(board.state,site["pos"],view._viewing_side).get("production",false)))
+                view._request_3d_site_production(site["pos"])
+                assert(view.visible and production_signals.is_empty())
+                factories_checked+=1
+        assert(factories_checked==1)
         assert(not view._select_3d_unit(uid))
         assert(not view._preview_3d_intent(Orders.legal_intent(board.state,uid,target)))
         assert(not view.tap_battle_cell(target))
@@ -142,9 +171,46 @@ func _check_external_pending_return(main:Control,view:Control,uid:String,origin:
         main._open_battle_3d()
         assert(view.visible and view._order_quote.is_empty())
         assert(not hud.order_panel.visible and not hud.order_cancel.disabled)
+        assert(not view._live_external_pending and production_signals.is_empty())
         assert(not hud.end_turn_button.disabled)
         assert(board.selected_id==uid and board.state==baseline)
+    # An external owner may discard its own ticket without a view change.
+    # Refresh the visible controls automatically; do not strand a stale
+    # local quote or require an extra tap to regain control.
+    assert(view.tap_battle_cell(target))
+    var old:Dictionary=view._order_quote.duplicate(true)
+    var same_key:int=hash([board.state,board.selected_id,board.pending_order])
+    view.sync_live_battle(same_key)
+    var external:Dictionary=Orders.request_preview(board,Orders.legal_intent(board.state,uid,target))
+    assert(Orders.owns_preview(board,external) and not Orders.owns_preview(board,old))
+    assert(hash([board.state,board.selected_id,board.pending_order])==same_key)
+    view.sync_live_battle(same_key)
+    assert(view._live_external_pending and view._order_quote.is_empty())
+    var unchanged_scene:int=view._scene.get_instance_id()
+    var unchanged_camera:Vector3=view._look_at
+    Orders.cancel_preview(board,external)
+    view.sync_live_battle(hash([board.state,board.selected_id,board.pending_order]))
+    assert(not view._live_external_pending and not hud.order_cancel.disabled)
+    assert(not hud.order_panel.visible and not hud.end_turn_button.disabled)
+    assert(board.pending_order.is_empty() and board.state==baseline and board.selected_id==uid)
+    assert(view._scene.get_instance_id()==unchanged_scene and view._look_at.is_equal_approx(unchanged_camera))
+    # A local 3D quote can also be cancelled by the shared board authority.
+    # No external order exists in this case, but the stale local reference
+    # would otherwise keep end-turn blocked despite an empty HUD panel.
+    assert(view.tap_battle_cell(target))
+    assert(Orders.owns_preview(board,view._order_quote))
+    view.sync_live_battle(hash([board.state,board.selected_id,board.pending_order]))
+    var locally_cancelled:Dictionary=view._order_quote.duplicate(true)
+    board.cancel_prepared_order()
+    assert(not Orders.owns_preview(board,locally_cancelled) and board.pending_order.is_empty())
+    view.sync_live_battle(hash([board.state,board.selected_id,board.pending_order]))
+    assert(view._order_quote.is_empty() and not view._live_external_pending)
+    assert(not hud.order_panel.visible and not hud.end_turn_button.disabled)
+    assert(not view._confirm_order_button.visible and not view._cancel_order_button.visible)
+    assert(board.state==baseline and board.selected_id==uid)
+    assert(view._scene.get_instance_id()==unchanged_scene and view._look_at.is_equal_approx(unchanged_camera))
     view.end_turn_requested.disconnect(listener)
+    view.site_production_requested.disconnect(production_listener)
 
 func _test_attack(main: Control) -> void:
     var board: Control = main.board
@@ -228,6 +294,7 @@ func _run() -> void:
     assert(not view.visible)
     main.queue_free()
     await process_frame
+    print("PASS 3D external order sync: four returns, two external and two local releases, equal-hash replacement and modal isolation")
     print("PASS 3D external order return: four exact tickets, read-only 3D controls and 2D cancellation across both sides")
     print("PASS TARVOKA 3D multi-turn hotseat: both sides, own fog, camera gestures, safe movement, attack, round trip")
     quit(0)
