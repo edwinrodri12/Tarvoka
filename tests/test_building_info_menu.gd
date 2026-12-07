@@ -14,6 +14,7 @@ func _initialize() -> void:
 func _run() -> void:
     _check_card_action_phase()
     _check_visual_resource_reuse()
+    _check_close_authority()
     var city := Vector2i(3,4)
     var factory := Vector2i(0,3)
     var enemy_factory := Vector2i(9,3)
@@ -227,3 +228,56 @@ func _check_visual_resource_reuse() -> void:
     assert(public_info == frozen and iterations == 128)
     card.queue_free()
     print("PASS building card resources: 128 stable refreshes, 8 crest identities, ownership invalidation and hidden crest cleared")
+
+# Close signals are presentation commands in both 2D and 3D: hidden or
+# invalid cards cannot dismiss a later inspection, even without a purchase.
+func _check_close_authority() -> void:
+    var host := Control.new()
+    root.add_child(host)
+    var card: Control = SiteCard.new()
+    host.add_child(card)
+    var dismissed: Array = []
+    card.close_requested.connect(func():
+        dismissed.append(card.site_pos)
+        card.hide()
+    )
+    var blocked: int = 0
+    var accepted: int = 0
+    for side in [0,1]:
+        var own := Vector2i(0 if side==0 else 9,3)
+        var state: Dictionary = Session.start([
+            Roles.make_unit("A",side,own+Vector2i(1 if side==0 else -1,0),"line"),
+            Roles.make_unit("X",1-side,Vector2i(5,6),"line")
+        ],Scenarios.terrain(0),side,false,false,true)
+        for winner in [-1,0,1]:
+            var current: Dictionary = state.duplicate(true)
+            current["winner"] = winner
+            var frozen: Dictionary = current.duplicate(true)
+            var projection: Dictionary = SiteData.describe(current,own,side)
+            card.bind_site(projection,true)
+            var count: int = dismissed.size()
+            for hidden in [card,host,card.close_button]:
+                hidden.hide()
+                card.close_button.pressed.emit()
+                assert(dismissed.size()==count)
+                blocked += 1
+                hidden.show()
+            card.close_button.disabled = true
+            card.close_button.pressed.emit()
+            assert(dismissed.size()==count)
+            blocked += 1
+            card.close_button.disabled = false
+            card.close_button.pressed.emit()
+            assert(dismissed.size()==count+1 and dismissed.back()==own and not card.visible)
+            accepted += 1
+            card.close_button.pressed.emit()
+            assert(dismissed.size()==count+1)
+            blocked += 1
+            card.bind_site({},true)
+            card.close_button.pressed.emit()
+            assert(dismissed.size()==count+1 and card.site_pos==Vector2i(-1,-1))
+            blocked += 1
+            assert(current==frozen)
+    assert(blocked==36 and accepted==6)
+    host.queue_free()
+    print("PASS building card close authority: 36 hidden or invalid close signals blocked, 6 active or review closes")
