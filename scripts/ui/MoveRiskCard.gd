@@ -59,7 +59,7 @@ func _valid_projection(value: Dictionary) -> bool:
         tier = "higher" if value["threat_delta"] > 0 else "lower"
     elif value["cover_delta"] != 0:
         tier = "cover_up" if value["cover_delta"] > 0 else "cover_down"
-    return value.get("tier") == tier and value.get("headline") is String and not value["headline"].is_empty() and value.get("caveat") is String and not value["caveat"].is_empty()
+    return value.get("tier") is String and value["tier"] == tier and value.get("headline") is String and not value["headline"].is_empty() and value.get("caveat") is String and not value["caveat"].is_empty()
 
 func bind_comparison(value: Dictionary) -> void:
     if not _valid_projection(value):
