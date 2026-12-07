@@ -473,9 +473,18 @@ jobs:
               assert(is_instance_valid(model) and model.is_inside_tree())
               assert(model.get_meta("visual_faction",-2)==expected)
               assert(model.get_meta("visual_damage_stage",-1)==0)
-              assert(model.get_meta("city_faction_identity_version",-1)==44)
+              assert(model.get_meta("visual_level",-1)==2 and model.get_meta("city_lod",-1)==1)
+              assert(model.get_meta("city_art_work_in_progress",-1)==43 and model.get_meta("city_faction_identity_version",-1)==44)
+              var viewport: SubViewport=scene.get("viewport") as SubViewport
+              assert(viewport!=null and model.get_parent()==viewport)
+              var live_models: int=0
+              for child in viewport.get_children():
+                  if child.has_meta("visual_city_v1"):
+                      live_models+=1
+              assert(live_models==1)
               var stage: Node3D=model.get_node_or_null(Identity.STAGE_NAME) as Node3D
               assert(stage!=null and stage.get_meta("faction_id",-2)==expected)
+              assert(stage.get_meta("palette_version",-1)==44 and stage.get_meta("neutral_is_slate",null)==(expected==-1))
               var tint: Color=Identity.NEUTRAL_SLATE if expected==-1 else Style.faction_color(expected)
               assert(stage.get_meta("accent_hex","")==tint.to_html(false))
               var pieces: int=0
@@ -486,7 +495,7 @@ jobs:
                   assert(material!=null and material.albedo_color.is_equal_approx(tint))
                   pieces+=1
               assert(pieces>=2 and City.drawable_count(model)>50)
-              return {"faction":expected,"accent":tint.to_html(false),"pieces":pieces,"drawables":City.drawable_count(model),"instance":str(model.get_instance_id())}
+              return {"faction":expected,"accent":tint.to_html(false),"pieces":pieces,"drawables":City.drawable_count(model),"instance":str(model.get_instance_id()),"scene_version":43,"palette_version":44,"level":2,"lod":1,"damage":0,"live_models":live_models}
 
           func _palette_cycle(scene: Control, selector: OptionButton, camera: Camera3D) -> Array:
               var initial: Transform3D=camera.global_transform
@@ -555,8 +564,9 @@ jobs:
               var palettes: Array=await _palette_cycle(scene,faction,camera)
               await RenderingServer.frame_post_draw
               var source: String=OS.get_environment("CITY_ART_SHA")
-              assert(source.length()==10)
-              var data: Dictionary={"mode":args[2],"source":source,"native_orbit":true,"native_palette_cycle":palettes,"width":width,"height":height,"logical":[extent.x,extent.y],"left":_normalized(left,extent),"right":_normalized(right,extent),"scene":_normalized(frame,extent),"faction":_normalized(faction,extent)}
+              var source_full: String=OS.get_environment("CITY_ART_FULL_SHA")
+              assert(source.length()==10 and source_full.length()==40 and source_full.begins_with(source))
+              var data: Dictionary={"mode":args[2],"source":source,"source_full":source_full,"native_orbit":true,"native_palette_cycle":palettes,"width":width,"height":height,"logical":[extent.x,extent.y],"left":_normalized(left,extent),"right":_normalized(right,extent),"scene":_normalized(frame,extent),"faction":_normalized(faction,extent)}
               var output: FileAccess=FileAccess.open(args[3],FileAccess.WRITE)
               assert(output!=null)
               output.store_string(JSON.stringify(data)+"\n")
@@ -568,6 +578,8 @@ jobs:
               await process_frame
               quit(0)
           GD
+          export CITY_ART_FULL_SHA="$(cat /tmp/city-art-source-sha.txt)"
+          test "$CITY_ART_FULL_SHA" = "$(git rev-parse HEAD)"
           for entry in '1280 720 desktop' '760 390 mobile-landscape'; do
             read -r width height mode <<< "$entry"
             timeout --signal=TERM --kill-after=5s 90s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 \
@@ -1108,6 +1120,7 @@ jobs:
               const item=cycle[i];
               assert(item&&item.faction===factions[i]&&item.accent===accents[i],'native palette identity mismatch');
               assert(Number.isSafeInteger(item.pieces)&&item.pieces>=2&&Number.isSafeInteger(item.drawables)&&item.drawables>50,'native palette geometry missing');
+              assert(item.scene_version===43&&item.palette_version===44&&item.level===2&&item.lod===1&&item.damage===0&&item.live_models===1,'native palette scene or live model authority mismatch');
               // Godot object IDs are represented as decimal strings, not
               // JS numbers, so 64-bit identity cannot lose precision.
               assert(typeof item.instance==='string'&&/^[1-9][0-9]*$/.test(item.instance),'native model identity missing');
@@ -1119,12 +1132,13 @@ jobs:
           function paletteCycleSelfTest(){
             const good=[{faction:-1,accent:'70838b',pieces:11,drawables:400,instance:'9007199254740993'},
               {faction:1,accent:'e52932',pieces:11,drawables:401,instance:'9007199254740994'},
-              {faction:-1,accent:'70838b',pieces:11,drawables:400,instance:'9007199254740995'}];
+              {faction:-1,accent:'70838b',pieces:11,drawables:400,instance:'9007199254740995'}].map(item=>({...item,scene_version:43,palette_version:44,level:2,lod:1,damage:0,live_models:1}));
             assert(validateNativePaletteCycle(good));
             const edits=[
               [1,{faction:0}],[1,{accent:'70838b'}],[2,{accent:'e52932'}],
               [0,{pieces:0}],[1,{drawables:50}],[1,{pieces:12}],[2,{drawables:399}],
-              [1,{instance:good[0].instance}],[2,{instance:9007199254740993}],[0,{instance:'0'}]
+              [1,{instance:good[0].instance}],[2,{instance:9007199254740993}],[0,{instance:'0'}],
+              [1,{scene_version:42}],[1,{palette_version:43}],[2,{level:3}],[1,{lod:2}],[2,{damage:1}],[1,{live_models:2}]
             ];
             for(const [index,patch] of edits){
               const bad=good.map((item,i)=>i===index?{...item,...patch}:item);
@@ -1132,7 +1146,7 @@ jobs:
             }
             assert.throws(()=>validateNativePaletteCycle(good.slice(0,2)));
             assert.throws(()=>validateNativePaletteCycle(null));
-            console.log('PASS CITY NATIVE PALETTE FILTER: 1 valid cycle, 12 invalid receipts rejected');
+            console.log('PASS CITY NATIVE PALETTE FILTER: 1 valid cycle, 18 invalid receipts rejected');
           }
           function validateCameraLayout(layout,mode,width,height,source){
             assert(layout.mode===mode&&layout.width===width&&layout.height===height,'camera layout viewport mismatch');
@@ -1234,7 +1248,11 @@ jobs:
           async function auditCamera(page,canvas,mode,width,height,mobile,fixture=null){
             const layout=fixture?fixture.layout:JSON.parse(fs.readFileSync('build/city-browser-qa/'+mode+'-layout.json','utf8'));
             validateCameraLayout(layout,mode,width,height,fixture?fixture.source:process.env.CITY_ART_SHA);
-            if(!fixture)validateNativePaletteCycle(layout.native_palette_cycle);
+            if(!fixture){
+              const sourceFull=fs.readFileSync('/tmp/city-art-source-sha.txt','utf8').trim();
+              assert(/^[0-9a-f]{40}$/.test(sourceFull)&&layout.source_full===sourceFull&&sourceFull.startsWith(layout.source),'native layout full source mismatch');
+              validateNativePaletteCycle(layout.native_palette_cycle);
+            }
             const rect=layout.scene;
             const save=(name,bytes)=>{
               if(!fixture)fs.writeFileSync('build/city-browser-qa/'+mode+'-camera-'+name+'.png',bytes);
@@ -1471,7 +1489,7 @@ jobs:
           grep -Fxq 'PASS CITY DOWNLOAD STREAM OBSERVER: 4 valid transfer pairs, 16 invalid protocol cases rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY SYNTHETIC GPU: 3 actual WebGL fixtures, draw pause and context loss verified' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY CAMERA RASTER FILTER: 3 crop controls, 7 invalid layouts rejected, 1 visible model region, 4 invalid regions rejected' /tmp/city-browser-qa.log
-          grep -Fxq 'PASS CITY NATIVE PALETTE FILTER: 1 valid cycle, 12 invalid receipts rejected' /tmp/city-browser-qa.log
+          grep -Fxq 'PASS CITY NATIVE PALETTE FILTER: 1 valid cycle, 18 invalid receipts rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY SYNTHETIC CAMERA INPUT: 4 reversible controls (2 delayed), 2 inert and 1 transient control rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY CAMERA INPUT: 2 real reversible orbits via mouse and touch' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY WEBGL PACKAGE: 2 exact PCK/WASM downloads, 2 real WebGL contexts and nonuniform canvas captures' /tmp/city-browser-qa.log
