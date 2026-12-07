@@ -486,7 +486,20 @@ jobs:
               var right: Button=quick.get_child(1) as Button
               assert(left!=null and right!=null and left.text=="↶ 45°" and right.text=="45° ↷")
               assert(not left.disabled and not right.disabled)
-              var data: Dictionary={"mode":args[2],"width":width,"height":height,"logical":[extent.x,extent.y],"left":_normalized(left,extent),"right":_normalized(right,extent),"scene":_normalized(frame,extent),"faction":_normalized(faction,extent)}
+              # The extracted buttons must really be the reversible native
+              # controls, not decorative placeholders with matching text.
+              var camera: Camera3D=scene.get("camera") as Camera3D
+              assert(camera!=null)
+              var initial: Transform3D=camera.global_transform
+              left.pressed.emit()
+              await process_frame
+              assert(camera.global_position.distance_to(initial.origin)>1.0)
+              right.pressed.emit()
+              await process_frame
+              assert(camera.global_transform.is_equal_approx(initial))
+              var source: String=OS.get_environment("CITY_ART_SHA")
+              assert(source.length()==10)
+              var data: Dictionary={"mode":args[2],"source":source,"native_orbit":true,"width":width,"height":height,"logical":[extent.x,extent.y],"left":_normalized(left,extent),"right":_normalized(right,extent),"scene":_normalized(frame,extent),"faction":_normalized(faction,extent)}
               var output: FileAccess=FileAccess.open(args[3],FileAccess.WRITE)
               assert(output!=null)
               output.store_string(JSON.stringify(data)+"\n")
@@ -1029,8 +1042,9 @@ jobs:
           }
           // Native layout coordinates are normalized to the scene's logical
           // extent, not guessed browser pixels or DOM button selectors.
-          function validateCameraLayout(layout,mode,width,height){
+          function validateCameraLayout(layout,mode,width,height,source){
             assert(layout.mode===mode&&layout.width===width&&layout.height===height,'camera layout viewport mismatch');
+            assert(typeof source==='string'&&/^[0-9a-f]{10}$/.test(source)&&layout.source===source&&layout.native_orbit===true,'camera layout source or native orbit mismatch');
             assert(Array.isArray(layout.logical)&&layout.logical.length===2&&layout.logical.every(x=>Number.isFinite(x)&&x>0)&&Math.abs(layout.logical[0]/layout.logical[1]-width/height)<.01,'camera layout logical aspect mismatch');
             for(const name of ['left','right','scene','faction']){
               const r=layout[name];
@@ -1061,10 +1075,11 @@ jobs:
             return {samples,changed,fraction:changed/samples};
           }
           function cameraRasterSelfTest(){
-            const layout={mode:'fixture',width:400,height:300,logical:[400,300],left:[.1,.85,.2,.1],right:[.4,.85,.2,.1],scene:[0,.15,1,.6],faction:[.4,.02,.2,.08]};
-            validateCameraLayout(layout,'fixture',400,300);
-            for(const bad of [{width:401},{logical:[400,400]},{left:[.9,.8,.2,.1]},{right:layout.left},{scene:[0,.15,.1,.1]}])
-              assert.throws(()=>validateCameraLayout({...layout,...bad},'fixture',400,300));
+            const source='a123456789';
+            const layout={mode:'fixture',source,native_orbit:true,width:400,height:300,logical:[400,300],left:[.1,.85,.2,.1],right:[.4,.85,.2,.1],scene:[0,.15,1,.6],faction:[.4,.02,.2,.08]};
+            validateCameraLayout(layout,'fixture',400,300,source);
+            for(const bad of [{width:401},{logical:[400,400]},{left:[.9,.8,.2,.1]},{right:layout.left},{scene:[0,.15,.1,.1]},{source:'b123456789'},{native_orbit:false}])
+              assert.throws(()=>validateCameraLayout({...layout,...bad},'fixture',400,300,source));
             const make=(inside,outside)=>{
               const png=new PNG({width:400,height:300});
               for(let y=0;y<300;y++)for(let x=0;x<400;x++){
@@ -1078,11 +1093,11 @@ jobs:
             assert.equal(sceneDifference(base,base,layout.scene).fraction,0);
             assert.equal(sceneDifference(base,outside,layout.scene).fraction,0);
             assert.equal(sceneDifference(base,changed,layout.scene).fraction,1);
-            console.log('PASS CITY CAMERA RASTER FILTER: 3 crop controls, 5 invalid layouts rejected');
+            console.log('PASS CITY CAMERA RASTER FILTER: 3 crop controls, 7 invalid layouts rejected');
           }
           async function auditCamera(page,canvas,mode,width,height,mobile){
             const layout=JSON.parse(fs.readFileSync('build/city-browser-qa/'+mode+'-layout.json','utf8'));
-            validateCameraLayout(layout,mode,width,height);
+            validateCameraLayout(layout,mode,width,height,process.env.CITY_ART_SHA);
             const rect=layout.scene;
             const save=(name,bytes)=>fs.writeFileSync('build/city-browser-qa/'+mode+'-camera-'+name+'.png',bytes);
             async function nextFrame(){
@@ -1208,7 +1223,7 @@ jobs:
           grep -Fxq 'PASS CITY OBSERVER FILTER: identity, unrelated canvas, forwarding, failed call, context loss' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY DOWNLOAD STREAM OBSERVER: 4 valid transfer pairs, 16 invalid protocol cases rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY SYNTHETIC GPU: 3 actual WebGL fixtures, draw pause and context loss verified' /tmp/city-browser-qa.log
-          grep -Fxq 'PASS CITY CAMERA RASTER FILTER: 3 crop controls, 5 invalid layouts rejected' /tmp/city-browser-qa.log
+          grep -Fxq 'PASS CITY CAMERA RASTER FILTER: 3 crop controls, 7 invalid layouts rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY CAMERA INPUT: 2 real reversible orbits via mouse and touch' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY WEBGL PACKAGE: 2 exact PCK/WASM downloads, 2 real WebGL contexts and nonuniform canvas captures' /tmp/city-browser-qa.log
       - name: Archive city browser evidence
