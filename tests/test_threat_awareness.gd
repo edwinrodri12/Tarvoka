@@ -171,7 +171,7 @@ func _check_threat_authority(terrain: Array) -> void:
             for field in ["winner","faction"]:
                 for bad in [null,false,"0",2,-2,"missing"]:
                     var state: Dictionary=base.duplicate(true)
-                    if bad=="missing":
+                    if bad is String and bad=="missing":
                         state.erase(field)
                     else:
                         state[field]=bad
