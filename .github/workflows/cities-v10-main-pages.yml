@@ -515,9 +515,9 @@ jobs:
             timeout --signal=TERM --kill-after=5s 90s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 \
               /tmp/Godot_v4.3-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy \
               --resolution "${width}x${height}" --script /tmp/city-camera-layout.gd -- "$width" "$height" "$mode" "$PWD/build/city-browser-qa/$mode-layout.json" \
-              2>&1 | tee "/tmp/city-camera-layout-$mode.log"
-            if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed|Parse Error:' "/tmp/city-camera-layout-$mode.log"; then exit 1; fi
-            grep -Fxq "PASS CITY CAMERA LAYOUT: $mode" "/tmp/city-camera-layout-$mode.log"
+              2>&1 | tee "build/city-browser-qa/$mode-native-layout.log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed|Parse Error:' "build/city-browser-qa/$mode-native-layout.log"; then exit 1; fi
+            grep -Fxq "PASS CITY CAMERA LAYOUT: $mode" "build/city-browser-qa/$mode-native-layout.log"
             test -s "build/city-browser-qa/$mode-layout.json"
           done
       - name: Link cities from the EXISTING shared studio without removing the others
@@ -1054,9 +1054,7 @@ jobs:
             assert(!overlap(layout.left,layout.right)&&!overlap(layout.left,layout.scene)&&!overlap(layout.right,layout.scene),'camera buttons overlap scene or each other');
             assert(layout.scene[2]*width>=300&&layout.scene[3]*height>=100,'camera model region too small');
           }
-          function sceneDifference(a,b,rect){
-            const p=PNG.sync.read(a),q=PNG.sync.read(b);
-            assert(p.width===q.width&&p.height===q.height,'camera frame dimensions changed');
+          function sceneCrop(p,rect){
             // Only the interior of the native 3D region. Exclude button
             // focus/hover, HTML navigation, status text and selector popups.
             const x0=Math.ceil((rect[0]+rect[2]*.1)*p.width);
@@ -1064,6 +1062,28 @@ jobs:
             const y0=Math.ceil((rect[1]+rect[3]*.08)*p.height);
             const y1=Math.floor((rect[1]+rect[3]*.92)*p.height);
             assert(x0>=0&&y0>=0&&x1<=p.width&&y1<=p.height&&x1>x0&&y1>y0,'invalid camera crop');
+            return {x0,x1,y0,y1};
+          }
+          function sceneContent(bytes,rect){
+            const p=PNG.sync.read(bytes),{x0,x1,y0,y1}=sceneCrop(p,rect);
+            const colors=new Map();
+            let samples=0;
+            for(let y=y0;y<y1;y+=3)for(let x=x0;x<x1;x+=3){
+              const i=(y*p.width+x)*4;
+              assert(p.data[i+3]===255,'transparent city model region');
+              const color=(p.data[i]<<16)|(p.data[i+1]<<8)|p.data[i+2];
+              colors.set(color,(colors.get(color)||0)+1);
+              samples++;
+            }
+            let largest=0;
+            for(const count of colors.values())largest=Math.max(largest,count);
+            assert(samples>=1000&&colors.size>=16&&largest/samples<.995,'city model region is uniform or nearly uniform');
+            return {samples,colors:colors.size,dominant_fraction:largest/samples};
+          }
+          function sceneDifference(a,b,rect){
+            const p=PNG.sync.read(a),q=PNG.sync.read(b);
+            assert(p.width===q.width&&p.height===q.height,'camera frame dimensions changed');
+            const {x0,x1,y0,y1}=sceneCrop(p,rect);
             let samples=0,changed=0;
             for(let y=y0;y<y1;y+=3)for(let x=x0;x<x1;x+=3){
               const i=(y*p.width+x)*4;
@@ -1093,7 +1113,31 @@ jobs:
             assert.equal(sceneDifference(base,base,layout.scene).fraction,0);
             assert.equal(sceneDifference(base,outside,layout.scene).fraction,0);
             assert.equal(sceneDifference(base,changed,layout.scene).fraction,1);
-            console.log('PASS CITY CAMERA RASTER FILTER: 3 crop controls, 7 invalid layouts rejected');
+            const pattern=new PNG({width:400,height:300});
+            const outsideOnly=new PNG({width:400,height:300});
+            const sparse=new PNG({width:400,height:300});
+            for(let y=0;y<300;y++)for(let x=0;x<400;x++){
+              const i=(y*400+x)*4;
+              const value=(x+3*y)%256;
+              for(const image of [pattern,outsideOnly,sparse])image.data[i+3]=255;
+              pattern.data[i]=value;
+              pattern.data[i+1]=(x*5+y)%256;
+              outsideOnly.data[i]=y>=45&&y<225?30:value;
+              // Many different colors in a tiny corner cannot qualify a
+              // nearly blank model region as visible.
+              sparse.data[i]=x>=41&&x<65&&y>=60&&y<63?value:30;
+            }
+            const varied=PNG.sync.write(pattern);
+            assert(sceneContent(varied,layout.scene).colors>=16);
+            for(const flat of [base,PNG.sync.write(outsideOnly),PNG.sync.write(sparse)])
+              assert.throws(()=>sceneContent(flat,layout.scene),/uniform/);
+            const transparent=PNG.sync.read(varied);
+            transparent.data[(60*400+40)*4+3]=0;
+            // Select an actual sampled interior pixel.
+            const crop=sceneCrop(transparent,layout.scene);
+            transparent.data[(crop.y0*400+crop.x0)*4+3]=0;
+            assert.throws(()=>sceneContent(PNG.sync.write(transparent),layout.scene),/transparent/);
+            console.log('PASS CITY CAMERA RASTER FILTER: 3 crop controls, 7 invalid layouts rejected, 1 visible model region, 4 invalid regions rejected');
           }
           async function auditCamera(page,canvas,mode,width,height,mobile,fixture=null){
             const layout=fixture?fixture.layout:JSON.parse(fs.readFileSync('build/city-browser-qa/'+mode+'-layout.json','utf8'));
@@ -1113,7 +1157,7 @@ jobs:
               for(let attempt=0;attempt<5;attempt++){
                 const current=await nextFrame();
                 const noise=sceneDifference(previous,current,rect);
-                if(noise.fraction<=.002)return {frame:current,noise};
+                if(noise.fraction<=.002)return {frame:current,noise,content:sceneContent(current,rect)};
                 previous=current;
               }
               throw Error(mode+' city camera frame did not stabilize');
@@ -1141,7 +1185,7 @@ jobs:
             const reverse=sceneDifference(rotated.frame,restored.frame,rect);
             assert(recovery.fraction<=Math.max(.005,initial.noise.fraction*3,restored.noise.fraction*3),mode+' inverse camera did not restore raster');
             assert(reverse.fraction>=.01,mode+' inverse camera did not move model');
-            const receipt={layout,delta,recovery,reverse,noise:[initial.noise,rotated.noise,restored.noise],input:mobile?'touch':'mouse'};
+            const receipt={layout,delta,recovery,reverse,noise:[initial.noise,rotated.noise,restored.noise],modelContent:[initial.content,rotated.content,restored.content],input:mobile?'touch':'mouse'};
             if(!fixture)console.log('CITY CAMERA QA '+JSON.stringify({mode,...receipt}));
             return receipt;
           }
@@ -1182,8 +1226,11 @@ jobs:
                     const rect=layout.scene;
                     ctx.fillStyle='#405460';ctx.fillRect(rect[0]*c.width,rect[1]*c.height,rect[2]*c.width,rect[3]*c.height);
                     for(let j=0;j<7;j++){
-                      ctx.fillStyle=['#9aa8b5','#927b6a','#677a61','#c5b497'][j%4];
                       const x=(.13+j*.09+(state?.1:0))*c.width;
+                      const gradient=ctx.createLinearGradient(x,0,x+.07*c.width,0);
+                      gradient.addColorStop(0,['#9aa8b5','#927b6a','#677a61','#c5b497'][j%4]);
+                      gradient.addColorStop(1,'#d5cfc4');
+                      ctx.fillStyle=gradient;
                       ctx.fillRect(x,(.22+j%3*.07)*c.height,.07*c.width,.27*c.height);
                     }
                     for(const key of ['left','right']){
@@ -1292,7 +1339,7 @@ jobs:
           grep -Fxq 'PASS CITY OBSERVER FILTER: identity, unrelated canvas, forwarding, failed call, context loss' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY DOWNLOAD STREAM OBSERVER: 4 valid transfer pairs, 16 invalid protocol cases rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY SYNTHETIC GPU: 3 actual WebGL fixtures, draw pause and context loss verified' /tmp/city-browser-qa.log
-          grep -Fxq 'PASS CITY CAMERA RASTER FILTER: 3 crop controls, 7 invalid layouts rejected' /tmp/city-browser-qa.log
+          grep -Fxq 'PASS CITY CAMERA RASTER FILTER: 3 crop controls, 7 invalid layouts rejected, 1 visible model region, 4 invalid regions rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY SYNTHETIC CAMERA INPUT: 2 reversible controls, 2 inert controls rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY CAMERA INPUT: 2 real reversible orbits via mouse and touch' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY WEBGL PACKAGE: 2 exact PCK/WASM downloads, 2 real WebGL contexts and nonuniform canvas captures' /tmp/city-browser-qa.log
