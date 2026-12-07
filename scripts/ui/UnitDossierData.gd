@@ -33,7 +33,6 @@ static func inspect(state: Dictionary, friendly_id: String, enemy_id: String,
         var site: Dictionary = Economy.site_at(state.get("economy",{}),cell)
         if site.is_empty():
             return {}
-        var overlay: Dictionary = SiteOverlay.snapshot_at(state,cell,viewer)
         var sight: Dictionary = Visibility.visible_cells(state,viewer) if Visibility.enabled(state) else {}
         var known_owner: bool = not Visibility.enabled(state) or sight.has(cell) or int(site.get("owner",-1)) == viewer
         var owner: int = int(site.get("owner",-1))
@@ -47,6 +46,19 @@ static func inspect(state: Dictionary, friendly_id: String, enemy_id: String,
             "owner":owner_label,"position":cell,"site_kind":kind_name,
             "stats":[],"note":str(base.get("body",""))
         }
+        var phase: String = Inspect.battle_action_phase(state)
+        if phase != "active":
+            var closed: String = "Cerrada" if phase == "review" else "No disponible"
+            if kind_name == "city":
+                var base_revenue: int = Economy.MODERN_CITY_INCOME if bool(economy.get("modern",false)) else Economy.CITY_INCOME
+                data["stats"] = [
+                    {"name":"INGRESO BASE","value":"+%d/turno" % base_revenue},
+                    {"name":"CAPTURA","value":closed}
+                ]
+            else:
+                data["stats"] = [{"name":"PRODUCCIÓN","value":closed}]
+            return data
+        var overlay: Dictionary = SiteOverlay.snapshot_at(state,cell,viewer)
         if kind_name == "city":
             var revenue: int = Economy.MODERN_CITY_INCOME if bool(economy.get("modern",false)) else Economy.CITY_INCOME
             var pending: bool = bool(overlay.get("capture_pending",false))
