@@ -124,6 +124,32 @@ func _run() -> void:
     assert(main.compact_move_risk_card.heading_label.text.contains("MAYOR EXPOSICIÓN"))
     assert(not main.compact_move_risk_card.mouse_filter == Control.MOUSE_FILTER_STOP)
     assert(main.board.state == original)
+    # An otherwise valid move must not advertise risk or permit a legacy
+    # confirmation when its actor is no longer selected or input is locked.
+    var original_pending:Dictionary=main.board.pending_order
+    var denied:=0
+    for mode in ["selection","campaign","ai","compare"]:
+        main.board.selected_id="" if mode=="selection" else "A"
+        main.board.campaign_locked=mode=="campaign"
+        main.board._ai_running=mode=="ai"
+        main.board.compare_mode=mode=="compare"
+        main._process(0.0)
+        assert(not main.immersive_battle_hud.pending_order_available)
+        assert(not main.compact_move_risk_card.visible and not main.sidebar_move_risk_card.visible)
+        assert(not main._last_move_risk_snapshot["valid"])
+        assert(main.confirm_button.disabled and main.compact_confirm.disabled and main.expanded_confirm.disabled)
+        if mode=="compare":
+            main.board.compare_mode=true
+        main.compact_confirm.pressed.emit()
+        assert(main.board.state==original and is_same(main.board.pending_order,original_pending))
+        denied+=1
+    main.board.selected_id="A"
+    main.board.campaign_locked=false
+    main.board._ai_running=false
+    main.board.compare_mode=false
+    main._process(0.0)
+    assert(denied==4 and main.immersive_battle_hud.pending_order_available and main.compact_move_risk_card.visible)
+    print("PASS classic move forecast boundary: four denied contexts, exact pending reference and restored risk")
     var pending: Dictionary = main.board.pending_order.duplicate(true)
     main.board.queue_redraw()
     await process_frame

@@ -110,6 +110,7 @@ func _run() -> void:
     assert(main.compact_combat_preview.effects.text.contains("Cobertura enemiga"))
     assert(not main.compact_info_panel.visible) # One compact overlay, never two.
     var same_state: Dictionary = board.state.duplicate(true)
+    _check_classic_forecast_boundary(main,preview_order)
     board.cancel_selection()
     main._process(0.0)
     assert(not main.compact_combat_preview.visible)
@@ -122,3 +123,67 @@ func _run() -> void:
             assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(path)) == OK)
     print("PASS skirmish setup and combat forecast: presets, confirmation, forest cover, counter upper bound, fog privacy, HUD")
     quit(0)
+
+func _check_classic_forecast_boundary(main:Control,order:Dictionary)->void:
+    var board:Control=main.board
+    board.autosave_enabled=false
+    var original:Dictionary=board.state
+    var old_ai:bool=board.ai_enabled
+    var old_confirm:bool=board.require_order_confirmation
+    board.require_order_confirmation=true
+    var denied:=0
+    for mode in ["selection","campaign","ai","compare","rival"]:
+        board.state=original.duplicate(true)
+        board.ai_enabled=old_ai
+        board.selected_id="A"
+        board.campaign_locked=false
+        board._ai_running=false
+        board.compare_mode=false
+        board.pending_order=order.duplicate(true)
+        if mode=="selection":
+            board.selected_id=""
+        elif mode=="campaign":
+            board.campaign_locked=true
+        elif mode=="ai":
+            board._ai_running=true
+        elif mode=="compare":
+            board.compare_mode=true
+        else:
+            board.ai_enabled=true
+            board.state["faction"]=1
+            board.selected_id="X"
+            board.pending_order={"kind":"attack","unit_id":"X","target_id":"A","cell":Vector2i(1,2)}
+        # The pure quote really is valid even while its UI context is not.
+        assert(Preview.estimate(board.state,board.pending_order).get("valid",false))
+        var snapshot:Dictionary=board.state.duplicate(true)
+        var pending_ref:Dictionary=board.pending_order
+        var pending_snapshot:Dictionary=pending_ref.duplicate(true)
+        main._process(0.0)
+        assert(not main.immersive_battle_hud.pending_order_available)
+        assert(not main.compact_combat_preview.visible and not main.sidebar_combat_preview.visible)
+        assert(main.order_preview_label.text=="Orden no disponible. Cancela la selección.")
+        assert(main.confirm_button.disabled and main.compact_confirm.disabled and main.expanded_confirm.disabled)
+        assert(not main.cancel_button.disabled and not main.compact_cancel.disabled and not main.expanded_cancel.disabled)
+        # Main may retire a conflicting compare session during refresh.
+        # Reproduce the same context at dispatch, before the next frame.
+        if mode=="compare":
+            board.compare_mode=true
+        main.confirm_button.pressed.emit()
+        main.compact_confirm.pressed.emit()
+        main.expanded_confirm.pressed.emit()
+        assert(board.state==snapshot and is_same(board.pending_order,pending_ref) and board.pending_order==pending_snapshot)
+        denied+=1
+    board.state=original
+    board.ai_enabled=old_ai
+    board.selected_id="A"
+    board.campaign_locked=false
+    board._ai_running=false
+    board.compare_mode=false
+    board.require_order_confirmation=old_confirm
+    board.pending_order=order.duplicate(true)
+    main._process(0.0)
+    assert(main.immersive_battle_hud.pending_order_available)
+    assert(main.compact_combat_preview.visible and main.sidebar_combat_preview.visible)
+    assert(not main.confirm_button.disabled and not main.compact_confirm.disabled and not main.expanded_confirm.disabled)
+    assert(denied==5)
+    print("PASS classic combat forecast boundary: five valid pure quotes denied by context, fifteen forced confirmations and recovery")

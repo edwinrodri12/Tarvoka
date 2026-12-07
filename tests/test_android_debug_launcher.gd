@@ -42,8 +42,12 @@ func _run()->void:
         push_error("Interim debug launcher source is missing or changed")
         quit(1)
         return
+    # This is an editor/CI test of original source bytes, not a runtime
+    # texture loader. Decode explicitly to mirror the exporter without
+    # emitting the exported-resource warning from Image.load(res://...).
+    var raw:PackedByteArray=FileAccess.get_file_as_bytes(SOURCE)
     var source:=Image.new()
-    if source.load(SOURCE)!=OK or source.is_empty() or source.get_size()!=Vector2i(512,512):
+    if raw.is_empty() or source.load_webp_from_buffer(raw)!=OK or source.is_empty() or source.get_size()!=Vector2i(512,512):
         push_error("Approved 512px source is unavailable")
         quit(1)
         return
