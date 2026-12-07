@@ -604,6 +604,50 @@ jobs:
             assert.throws(()=>inspectPixels(fixture(100,100)),/too small/);
             console.log('PASS CITY PIXEL FILTER: 1 varied fixture, 5 invalid frames rejected');
           }
+          function observeCityCanvas(){
+            const audit={contexts:0,draws:0,lost:0};
+            const tracked=new WeakSet();
+            window.__cityBrowserAudit=audit;
+            const getContext=HTMLCanvasElement.prototype.getContext;
+            HTMLCanvasElement.prototype.getContext=function(type,...args){
+              const ctx=getContext.call(this,type,...args);
+              if(ctx&&this.id==='canvas'&&(type==='webgl2'||type==='webgl')&&!tracked.has(ctx)){
+                tracked.add(ctx);
+                audit.contexts++;
+                this.addEventListener('webglcontextlost',()=>audit.lost++);
+              }
+              return ctx;
+            };
+            for(const ctor of [window.WebGLRenderingContext,window.WebGL2RenderingContext]){
+              if(!ctor)continue;
+              for(const name of ['drawElements','drawArrays','drawElementsInstanced','drawArraysInstanced']){
+                const original=Object.getOwnPropertyDescriptor(ctor.prototype,name)?.value;
+                if(typeof original!=='function')continue;
+                ctor.prototype[name]=function(...args){
+                  if(tracked.has(this))audit.draws++;
+                  return original.apply(this,args);
+                };
+              }
+            }
+          }
+          function verifyRuntime(observed,bounds,width,height,drawStart,drawMiddle){
+            assert(Number.isInteger(observed.contexts)&&observed.contexts>0&&Number.isInteger(observed.draws)&&observed.draws>=drawMiddle+16&&drawMiddle>=drawStart+16&&observed.lost===0&&observed.canvas.width>0&&observed.canvas.height>0&&observed.back&&!observed.loadingVisible,'city runtime context or navigation invalid');
+            assert(Math.abs(observed.viewport.width-width)<=1&&Math.abs(observed.viewport.height-height)<=1,'city CSS viewport does not match device');
+            assert(bounds&&[bounds.x,bounds.y,bounds.width,bounds.height].every(Number.isFinite)&&bounds.width>=300&&bounds.height>=200&&bounds.x>=-1&&bounds.y>=-1&&bounds.x+bounds.width<=width+1&&bounds.y+bounds.height<=height+1,'city canvas extends beyond viewport');
+          }
+          function runtimeSelfTest(){
+            const good={contexts:1,draws:132,lost:0,canvas:{width:760,height:390},viewport:{width:760,height:390},back:true,loadingVisible:false};
+            const bounds={x:0,y:0,width:760,height:390};
+            const run=(value=good,rect=bounds,start=64,middle=100)=>verifyRuntime(value,rect,760,390,start,middle);
+            run();
+            for(const bad of [{contexts:0},{draws:115},{lost:1},{back:false},{loadingVisible:true},{canvas:{width:0,height:390}}])
+              assert.throws(()=>run({...good,...bad}),/runtime context/);
+            assert.throws(()=>run({...good,viewport:{width:980,height:390}}),/CSS viewport/);
+            for(const rect of [{...bounds,x:-5},{...bounds,width:761.5},{...bounds,width:200},{...bounds,height:NaN}])
+              assert.throws(()=>run(good,rect),/canvas extends/);
+            assert.throws(()=>run(good,bounds,90,100),/runtime context/);
+            console.log('PASS CITY RUNTIME FILTER: 1 valid receipt, 12 invalid receipts rejected');
+          }
           async function audit(browser,mode,width,height,mobile){
             const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,isMobile:mobile,hasTouch:mobile});
             try{
@@ -616,32 +660,7 @@ jobs:
               });
               // Observe only: never create a context or synthesize a render.
               // Wrap the actual engine calls in this isolated QA browser.
-              await page.addInitScript(()=>{
-                const audit={contexts:0,draws:0,lost:0};
-                const tracked=new WeakSet();
-                window.__cityBrowserAudit=audit;
-                const getContext=HTMLCanvasElement.prototype.getContext;
-                HTMLCanvasElement.prototype.getContext=function(type,...args){
-                  const ctx=getContext.call(this,type,...args);
-                  if(ctx&&this.id==='canvas'&&(type==='webgl2'||type==='webgl')&&!tracked.has(ctx)){
-                    tracked.add(ctx);
-                    audit.contexts++;
-                    this.addEventListener('webglcontextlost',()=>audit.lost++);
-                  }
-                  return ctx;
-                };
-                for(const ctor of [window.WebGLRenderingContext,window.WebGL2RenderingContext]){
-                  if(!ctor)continue;
-                  for(const name of ['drawElements','drawArrays','drawElementsInstanced','drawArraysInstanced']){
-                    const original=Object.getOwnPropertyDescriptor(ctor.prototype,name)?.value;
-                    if(typeof original!=='function')continue;
-                    ctor.prototype[name]=function(...args){
-                      if(tracked.has(this))audit.draws++;
-                      return original.apply(this,args);
-                    };
-                  }
-                }
-              });
+              await page.addInitScript(observeCityCanvas);
               const responseFor=name=>page.waitForResponse(r=>new URL(r.url()).pathname==='/ciudades/'+name&&r.request().method()==='GET',{timeout:120000});
               const pckPromise=responseFor('index.pck'),wasmPromise=responseFor('index.wasm');
               const [navigation,pck,wasm]=await Promise.all([
@@ -676,9 +695,7 @@ jobs:
                 loadingVisible:!!document.getElementById('status')&&getComputedStyle(document.getElementById('status')).display!=='none'&&getComputedStyle(document.getElementById('status')).visibility!=='hidden',
                 back:[...document.querySelectorAll('nav a')].some(a=>a.getAttribute('href')==='../')
               }));
-              assert(observed.contexts>0&&observed.draws>=drawMiddle+16&&observed.lost===0&&observed.canvas.width>0&&observed.canvas.height>0&&observed.back&&!observed.loadingVisible,'city runtime context or navigation invalid');
-              assert(Math.abs(observed.viewport.width-width)<=1&&Math.abs(observed.viewport.height-height)<=1,'city CSS viewport does not match device');
-              assert(bounds.x>=-1&&bounds.y>=-1&&bounds.x+bounds.width<=width+1&&bounds.y+bounds.height<=height+1,'city canvas extends beyond viewport');
+              verifyRuntime(observed,bounds,width,height,drawStart,drawMiddle);
               assert.equal(errors.length,0,errors.join('\n'));
               const receipt={mode,viewport:{width,height},package_sha256:actual,observed,pixels,bounds,postBootDraws:[drawStart,drawMiddle,observed.draws]};
               fs.writeFileSync('build/city-browser-qa/'+mode+'.json',JSON.stringify(receipt,null,2)+'\n');
@@ -687,6 +704,7 @@ jobs:
           }
           (async()=>{
             pixelSelfTest();
+            runtimeSelfTest();
             const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',
               args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
             try{
@@ -698,6 +716,7 @@ jobs:
           JS
           timeout --signal=TERM --kill-after=5s 420s node /tmp/city-browser-qa.cjs | tee /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY PIXEL FILTER: 1 varied fixture, 5 invalid frames rejected' /tmp/city-browser-qa.log
+          grep -Fxq 'PASS CITY RUNTIME FILTER: 1 valid receipt, 12 invalid receipts rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY WEBGL PACKAGE: 2 exact PCK/WASM downloads, 2 real WebGL contexts and nonuniform canvas captures' /tmp/city-browser-qa.log
       - name: Archive city browser evidence
         if: always()
