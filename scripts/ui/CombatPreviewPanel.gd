@@ -70,10 +70,21 @@ func _bar(parent: Container) -> ProgressBar:
     parent.add_child(progress)
     return progress
 
+# Reset the previous quote before hiding it. The next valid target
+# gets fresh values; no stale HP or target ID survives a rejected quote.
+func clear_forecast() -> void:
+    for label in [title_text,attacker,defender,exchange,effects,warning]:
+        label.text = ""
+    own_bar.value = 0.0
+    own_bar.max_value = 1.0
+    enemy_bar.value = 0.0
+    enemy_bar.max_value = 1.0
+    hide()
+
 func update_forecast(state: Dictionary, pending: Dictionary) -> void:
     var forecast: Dictionary = Preview.estimate(state,pending)
-    if not bool(forecast.get("valid",false)):
-        hide()
+    if not forecast.get("valid") is bool or not forecast["valid"]:
+        clear_forecast()
         return
     title_text.text = "ATAQUE PREPARADO  ·  %s vs %s" % [forecast["attacker_id"],forecast["defender_id"]]
     attacker.text = "%s  %d → %d HP*" % [
