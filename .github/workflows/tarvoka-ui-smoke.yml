@@ -159,6 +159,7 @@ jobs:
                 ;;
               test_landscape_command_results)
                 grep -Fxq 'PASS landscape dashboards: battle commands, live settings toggles, horizontal truth-only results and unchanged battle' "/tmp/${test}.log"
+                grep -Fxq 'PASS command exit identity: seven stale confirmations denied, native OK and replay isolation' "/tmp/${test}.log"
                 ;;
               test_army_production_landscape)
                 grep -Fxq 'PASS production availability headline: six blocked states and legal recovery match the catalog' "/tmp/${test}.log"

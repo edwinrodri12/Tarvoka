@@ -96,6 +96,7 @@ var command_commander_strip: Control
 var command_detail_label: Label
 var command_overview_title: Label
 var command_confirm_exit: ConfirmationDialog
+var _exit_quote:Dictionary={}
 var command_compact := false
 var _show_extra_commands := false
 var _command_header_title: Label
@@ -164,7 +165,10 @@ func _ready() -> void:
         + "La partida únicamente se conservará si ya fue guardada.")
     command_confirm_exit.ok_button_text = "SALIR AL MENÚ"
     command_confirm_exit.cancel_button_text = "CANCELAR"
-    command_confirm_exit.confirmed.connect(func(): home_requested.emit())
+    command_confirm_exit.dialog_hide_on_ok=false
+    command_confirm_exit.confirmed.connect(_confirm_exit)
+    command_confirm_exit.canceled.connect(_discard_exit_quote)
+    command_confirm_exit.visibility_changed.connect(_on_exit_visibility_changed)
     add_child(command_confirm_exit)
     production_confirm_dialog = ConfirmationDialog.new()
     production_confirm_dialog.title = "Confirmar producción"
@@ -614,6 +618,7 @@ func _update_comparison_preview() -> void:
         production_selection_label.text = "A · %s    |    B · %s" % [a_name,b_name]
 
 func open_for(source: Control, section: String = "") -> void:
+    _discard_exit_quote()
     _discard_production_quote()
     board = source
     refresh()
@@ -646,6 +651,7 @@ func sync_live(main_summary_key:int)->void:
     var signature:int=_live_signature()
     if signature==_cached_signature and is_same(board.state,_cached_state):
         return
+    _discard_exit_quote()
     _discard_production_quote()
     var army_filter:int=army_filter_index
     var production_filter:int=production_filter_index
@@ -707,7 +713,7 @@ func refresh(allow_auto_select:bool=true) -> void:
     command_buttons["surrender"].tooltip_text = (
         "La rendición aún no está implementada; este botón no modifica el combate.")
     command_buttons["exit"] = _action(command_grid,"⇥  SALIR AL MENÚ",
-        func(): command_confirm_exit.popup_centered())
+        _catalog_callback(_request_exit,0,command_grid))
     command_buttons["exit"].tooltip_text = (
         "Solicita confirmación antes de abandonar la batalla.")
     command_more_button = _action(commands,"MÁS OPERACIONES ▾",_toggle_more_commands)
@@ -1132,11 +1138,42 @@ func _apply_production_gate(record:Dictionary,role:String)->void:
 
 func _on_command_visibility_changed()->void:
     if not is_visible_in_tree():
+        _discard_exit_quote()
         _discard_production_quote()
         _catalog_revision+=1
         _cached_state={}
         _cached_signature=-1
         _last_main_summary_key=null
+
+# Leaving a match is also a single-use, state-bound confirmation.
+# Reopen/hide/cancel must not transfer consent to a different battle.
+func _request_exit()->void:
+    _discard_exit_quote()
+    if not is_visible_in_tree() or not is_instance_valid(board) or tabs.current_tab!=0:
+        return
+    _exit_quote={"board":weakref(board),"state":board.state,
+        "snapshot":board.state.duplicate(true)}
+    command_confirm_exit.popup_centered()
+
+func _on_exit_visibility_changed()->void:
+    if not command_confirm_exit.visible:
+        _discard_exit_quote()
+
+func _discard_exit_quote()->void:
+    _exit_quote={}
+    if is_instance_valid(command_confirm_exit) and command_confirm_exit.visible:
+        command_confirm_exit.hide()
+
+func _confirm_exit()->void:
+    var quote:Dictionary=_exit_quote
+    var was_visible:bool=is_instance_valid(command_confirm_exit) and command_confirm_exit.visible
+    _discard_exit_quote()
+    if not was_visible or not is_visible_in_tree() or not is_instance_valid(board) or tabs.current_tab!=0 or quote.is_empty():
+        return
+    var source:WeakRef=quote["board"]
+    if source.get_ref()!=board or not is_same(board.state,quote["state"]) or board.state!=quote["snapshot"]:
+        return
+    home_requested.emit()
 
 func _on_production_dialog_visibility_changed()->void:
     if not production_confirm_dialog.visible:
