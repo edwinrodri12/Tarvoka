@@ -7,6 +7,7 @@ const Dossier = preload("res://scripts/ui/UnitDossierData.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
+const Camps = preload("res://scripts/core/CampTactics.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
@@ -55,8 +56,14 @@ static func inspect(state: Dictionary, unit_id: String, viewer: int = 0) -> Dict
         features.append("Puede capturar instalaciones")
     if role=="logistics":
         features.append("Abastecimiento logístico")
-    if role=="engineer":
-        features.append("Construcción de campamentos: pendiente")
+    var camp_kind: String = Camps.kind_for(role)
+    if not camp_kind.is_empty():
+        # A capability is not an executable order. The live construction
+        # controls still use the authoritative deployment quote.
+        var configured: bool = Camps.valid_rules(state.get(Camps.RULES_FIELD,{})) and state.get("economy") is Dictionary
+        var camp_name: String = {"defensivo":"defensivo","reconocimiento":"de reconocimiento","suministros":"de suministros","medico":"médico"}.get(camp_kind,camp_kind)
+        features.append("Campamento %s: %s" % [camp_name,
+            "construcción según turno y recursos" if configured else "requiere reglas de escenario y economía"])
     if role in ["apc","ifv","transport_heli","landing_ship"]:
         features.append("Transporte de tropas: pendiente")
     if features.is_empty():

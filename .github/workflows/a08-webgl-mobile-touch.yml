@@ -1,7 +1,7 @@
 name: TARVOKA A08 mobile landscape native touch QA
 on:
   push:
-    branches: ['qa/a08-v1102-mobile-touch-20261206', 'qa/a08-mobile-damage-v2-20261206', 'qa/a08-public-touch-proof-20261206', 'qa/a08-browser-loaded-pck-20261206', 'qa/a08-structural-touch-20261207']
+    branches: ['qa/a08-v1102-mobile-touch-20261206', 'qa/a08-mobile-damage-v2-20261206', 'qa/a08-public-touch-proof-20261206', 'qa/a08-browser-loaded-pck-20261206', 'qa/a08-structural-touch-20261207', 'qa/a08-cockpit-touch-20261207']
     paths:
       - 'tools/check_a08_webgl_mobile_touch.cjs'
       - '.github/workflows/a08-webgl-mobile-touch.yml'
@@ -31,7 +31,7 @@ on:
         default: false
         type: boolean
       review:
-        description: 'Optional structural review (empty = standard)'
+        description: 'Optional structural or cockpit review (empty = standard)'
         required: false
         default: ''
         type: string
@@ -80,9 +80,13 @@ jobs:
             export A08_POINTER_FINISH=$(sha256sum /tmp/a08-pointer-finish.gd | cut -d ' ' -f1)
           fi
           if [[ -n "$A08_POINTER_REVIEW" ]]; then
-            test "$A08_POINTER_REVIEW" = structural
+            [[ "$A08_POINTER_REVIEW" == structural || "$A08_POINTER_REVIEW" == cockpit ]]
             test "$A08_EXTENDED_TOUCH" = true
             grep -F 'const STRUCTURE_FLAG:String="a08_structural_panel_review"' /tmp/a08-pointer-finish.gd
+            if [[ "$A08_POINTER_REVIEW" == cockpit ]]; then
+              grep -F 'const COCKPIT_TRIANGLE_BUDGET:int=440' /tmp/a08-pointer-finish.gd
+              grep -F 'func _conformal_canopy_frame(' /tmp/a08-pointer-finish.gd
+            fi
           fi
           mkdir -p /tmp/a08-pointer-archive /tmp/a08-pointer-web build/qa/a08-webgl-touch
           gh run download "$PAGES_RUN" -n github-pages -D /tmp/a08-pointer-archive
