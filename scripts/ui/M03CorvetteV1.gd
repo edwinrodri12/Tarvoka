@@ -1367,7 +1367,7 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.32")
+    root.set_meta("m03_art_revision","1.33")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -1490,7 +1490,8 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
         _put(turret,"Carcasa",_turret_profile(),turret_paint,Vector3(0,0.145,0))
     else:
         _block(turret,"Carcasa",Vector3(0,0.145,0),Vector3(0.34,0.19,0.31),steel)
-    _round(turret,"Silueta",Vector3(0,0.15,-0.19),0.044,0.28,8,steel,0.78).rotation.x=PI*0.5
+    # V1.33 inspection: keep the rear mount fixed while clearing the recessed muzzle.
+    _round(turret,"Silueta",Vector3(0,0.15,-0.185 if lod>=13 else -0.19),0.044,0.27 if lod>=13 else 0.28,8,steel,0.78).rotation.x=PI*0.5
     if lod>=13:
         var mast_finish:=_mat(STEEL.darkened(0.06),0.94,0.10)
         _cabin_shell_finish(mast_finish,true)
@@ -1660,7 +1661,11 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
         # All turret additions are children of the original moving pivot.
         var turret_finish:=_node(turret,"AcabadoTorreV16")
         _round(turret_finish,"Collar",Vector3(0,0.15,-0.301),0.045,0.048,8,edge_metal).rotation.x=PI*0.5
-        _round(turret_finish,"Boca",Vector3(0,0.15,-0.332),0.026,0.008,8,rubber).rotation.x=PI*0.5
+        # Actual closed annular rim, with the old front envelope preserved.
+        # A separate opaque dark floor is recessed inside the rim. This is
+        # cosmetic geometry only; the existing turret and FX pivots are unchanged.
+        _put(turret_finish,"Boca",_annular(Vector2(0.026,0.026),Vector2(0.016,0.016),0.012,8),edge_metal,Vector3(0,0.15,-0.330)).rotation.x=PI*0.5
+        _round(turret_finish,"FondoBoca",Vector3(0,0.15,-0.3245),0.017,0.003,8,rubber).rotation.x=PI*0.5
         _block(turret_finish,"Escotilla",Vector3(0,0.249,0.025),Vector3(0.13,0.025,0.13),panel)
         _box(turret_finish,"Visor",Vector3(0.094,0.221,-0.12),Vector3(0.074,0.032,0.036),glass)
         # Coaxial shoulder collar fits the existing barrel and stays on
