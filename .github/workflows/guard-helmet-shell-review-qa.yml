@@ -1,0 +1,105 @@
+name: TARVOKA isolated Guard rounded helmet shell QA
+on:
+  pull_request:
+    paths:
+      - 'scripts/ui/InfantryGuardHelmetShellReview.gd'
+      - 'scripts/ui/InfantryGuardNeckCollarReview.gd'
+      - 'scripts/ui/InfantryGuardShellComparison.gd'
+      - 'scripts/ui/BastionStudioAdapter.gd'
+      - 'tests/test_guard_helmet_shell_review.gd'
+      - '.github/workflows/guard-helmet-shell-review-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Validate actual rounded shell and physical faction band
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/guard-helmet-shell-review
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          sha256sum scripts/ui/InfantryGuardShellComparison.gd scripts/ui/InfantryGuardHeadComparison.gd scripts/ui/InfantryGuardLowerBodyReview.gd scripts/ui/InfantryGuardNeckCollarReview.gd scripts/ui/InfantryGuardHelmetShellReview.gd scripts/ui/InfantryGuardHelmetTrim.gd scripts/ui/InfantryGuardCurvedVisorReview.gd scripts/ui/InfantryGuardEarSurfaceReview.gd scripts/ui/InfantryGuardFaceFinish.gd scripts/ui/BastionStudioAdapter.gd tests/test_guard_helmet_shell_review.gd > build/qa/guard-helmet-shell-review/source.sha256
+          timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/guard-helmet-shell-review/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/guard-helmet-shell-review/import.log; then exit 1; fi
+          timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_guard_helmet_shell_review.gd 2>&1 | tee build/qa/guard-helmet-shell-review/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/guard-helmet-shell-review/native.log; then exit 1; fi
+          grep -Fq 'PASS GUARD HELMET SHELL REVIEW' build/qa/guard-helmet-shell-review/native.log
+          sha256sum -c build/qa/guard-helmet-shell-review/source.sha256
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          from PIL import Image, ImageChops
+          p=Path('build/qa/guard-helmet-shell-review')
+          r=json.loads((p/'receipt.json').read_text())
+          assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
+          assert len(r['rows'])==8 and {x['faction'] for x in r['rows']}==set(range(8))
+          for x in r['rows']:
+              assert x['poses']==36 and x['damage_stages']==5 and x['changed_parts']==2 and x['triangle_delta']==220
+              t,s=x['topology'],x['seating']
+              assert (t['triangles'],t['vertices'],t['edges'])==(320,162,480) and t['minimum_face_dot']>=.8
+              assert (s['triangles'],s['vertices'],s['edges'],s['front_samples'],s['rear_samples'])==(176,90,264,960,960)
+              assert .003<s['front_min']<=s['front_max']<.022 and .003<s['rear_min']<=s['rear_max']<.022
+              n=x['collar']
+              assert (n['triangles'],n['vertices'],n['edges'])==(264,134,396) and n['minimum_face_dot']>=.8
+              assert type(x['collar_previous_triangles']) is int and x['collar_previous_triangles']>0
+              assert x['collar_delta']==264-x['collar_previous_triangles']
+          for angle in ('front','side'):
+              row=r['pixel_proof'][angle]
+              with Image.open(p/(angle+'_previous.png')) as before, Image.open(p/(angle+'_candidate.png')) as after:
+                  assert before.format==after.format=='PNG'
+                  a,b=before.convert('RGBA'),after.convert('RGBA')
+                  assert a.size==b.size==(row['width'],row['height'])
+                  channels=ImageChops.difference(a,b).split()
+                  mask=channels[0]
+                  for channel in channels[1:]: mask=ImageChops.lighter(mask,channel)
+                  bbox=mask.getbbox()
+                  count=sum(mask.histogram()[1:])
+                  assert bbox is not None and list(bbox)==row['changed_bbox'] and count==row['changed_pixels'] and count>=64 and row['outside_head']==0
+                  x0,y0,x1,y1=row['head_bbox']
+                  assert 0<=x0<=bbox[0]<bbox[2]<=x1<=a.width and 0<=y0<=bbox[1]<bbox[3]<=y1<=a.height
+          for angle in ('front','side'):
+              row=r['collar_pixel_proof'][angle]
+              with Image.open(p/(angle+'_candidate.png')) as before, Image.open(p/('collar_'+angle+'.png')) as after:
+                  a,b=before.convert('RGBA'),after.convert('RGBA')
+                  assert a.size==b.size==(row['width'],row['height'])
+                  channels=ImageChops.difference(a,b).split()
+                  mask=channels[0]
+                  for channel in channels[1:]: mask=ImageChops.lighter(mask,channel)
+                  bbox=mask.getbbox()
+                  assert bbox is not None and list(bbox)==row['changed_bbox'] and sum(mask.histogram()[1:])==row['changed_pixels']>=64 and row['outside_head']==0
+                  x0,y0,x1,y1=row['head_bbox']
+                  assert 0<=x0<=bbox[0]<bbox[2]<=x1<=a.width and 0<=y0<=bbox[1]<bbox[3]<=y1<=a.height
+          assert r['comparison_restored'] is True
+          c=r['comparison_proof']
+          frames=[]
+          for name in ('original','candidate','restored','warm','final'):
+              with Image.open(p/('comparison_'+name+'.png')) as im:
+                  assert im.format=='PNG' and im.size==(c['width'],c['height'])
+                  frames.append(im.convert('RGBA'))
+          assert frames[0].tobytes()==frames[2].tobytes()==frames[4].tobytes()
+          assert frames[1].tobytes()==frames[3].tobytes()
+          channels=ImageChops.difference(frames[0],frames[1]).split()
+          mask=channels[0]
+          for channel in channels[1:]: mask=ImageChops.lighter(mask,channel)
+          assert sum(mask.histogram()[1:])==c['changed_pixels']>=64 and list(mask.getbbox())==c['changed_bbox'] and c['outside_head']==0
+          x0,y0,x1,y1=c['head_bbox']; a,b,d,e=mask.getbbox()
+          assert 0<=x0<=a<d<=x1<=c['width'] and 0<=y0<=b<e<=y1<=c['height']
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guard-helmet-shell-review
+          path: build/qa/guard-helmet-shell-review/
+          if-no-files-found: error
