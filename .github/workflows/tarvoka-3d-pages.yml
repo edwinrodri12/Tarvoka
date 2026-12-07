@@ -3355,6 +3355,23 @@ jobs:
           # On A02 and destroyer inspection URLs the floating navigation obscures
           # the native model, especially on landscape phones. Preserve every
           # destination in a collapsed native HTML details menu, only here.
+          # A08 mode links are generated from the certified build capabilities.
+          # They stay hidden until the existing compact menu is available on A08.
+          a08_modes = [
+              ('', 'Estándar', 'a08'),
+              ('revision-estructural', 'Estructural · revisión', 'a08_optional_review'),
+              ('revision-cabina', 'Cabina · revisión', 'a08_cockpit_review'),
+              ('revision-motores', 'Motores · revisión', 'a08_exhaust_review'),
+          ]
+          a08_menu = ''
+          if info.get('a08_optional_review') == 'structural-v1':
+              links = []
+              for mode, label, capability in a08_modes:
+                  if mode and info.get(capability) != ('structural-v1' if mode == 'revision-estructural' else 'conformal-v1'):
+                      continue
+                  href = '?unidad=a08' + ('&amp;arte=' + mode if mode else '')
+                  links.append('<a data-a08-mode="' + mode + '" href="' + href + '">' + html.escape(label) + '</a>')
+              a08_menu = '<section id="tarvoka-a08-review-menu" hidden aria-label="Acabados de A08"><strong>Acabados A08 · no finales</strong>' + ''.join(links) + '</section>'
           a02_menu = """<script>
           (() => {
             const alias = (new URLSearchParams(location.search).get('unidad') || '').trim().toLowerCase();
@@ -3378,12 +3395,34 @@ jobs:
               panel.append(nav);
             }
             badge.style.cssText = 'position:static;padding:5px 3px;font:600 11px system-ui,Arial,sans-serif;color:#ffe3a5;overflow-wrap:anywhere';
+            const a08ReviewMenu = document.getElementById('tarvoka-a08-review-menu');
+            if (a08ReviewMenu && ['a08','bomber','bombardero'].includes(alias)) {
+              const query = new URLSearchParams(location.search);
+              const requested = (query.get('arte') || '').trim().toLowerCase();
+              const links = [...a08ReviewMenu.querySelectorAll('a[data-a08-mode]')];
+              const active = links.some(link => link.dataset.a08Mode === requested) ? requested : '';
+              a08ReviewMenu.style.cssText = 'display:grid;gap:5px;padding:7px 0;border-top:1px solid #e1c275';
+              for (const link of links) {
+                const mode = link.dataset.a08Mode;
+                const target = new URLSearchParams({unidad:alias});
+                if (mode) target.set('arte',mode);
+                link.href = '?' + target.toString();
+                link.style.cssText = 'display:block;padding:9px 8px;color:#ffe5a0;background:#111d2e;border:1px solid #e1c275;border-radius:4px;text-decoration:none;min-height:24px';
+                if (mode === active) {
+                  link.setAttribute('aria-current','page');
+                  link.style.fontWeight = '700';
+                  link.style.background = '#394355';
+                }
+              }
+              a08ReviewMenu.hidden = false;
+              panel.append(a08ReviewMenu);
+            }
             panel.append(badge);
             menu.append(panel);
             document.body.append(menu);
           })();
           </script>"""
-          viewer.write_text(page.replace('</body>', badge + a02_menu + '\n</body>'), encoding='utf-8')
+          viewer.write_text(page.replace('</body>', badge + a08_menu + a02_menu + '\n</body>'), encoding='utf-8')
           assert commit[:12] in viewer.read_text(encoding='utf-8')
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
               output.write('source_commit=' + commit + '\n')
