@@ -194,6 +194,21 @@ func _check_external_pending_return(main:Control,view:Control,uid:String,origin:
     assert(not hud.order_panel.visible and not hud.end_turn_button.disabled)
     assert(board.pending_order.is_empty() and board.state==baseline and board.selected_id==uid)
     assert(view._scene.get_instance_id()==unchanged_scene and view._look_at.is_equal_approx(unchanged_camera))
+    # A local 3D quote can also be cancelled by the shared board authority.
+    # No external order exists in this case, but the stale local reference
+    # would otherwise keep end-turn blocked despite an empty HUD panel.
+    assert(view.tap_battle_cell(target))
+    assert(Orders.owns_preview(board,view._order_quote))
+    view.sync_live_battle(hash([board.state,board.selected_id,board.pending_order]))
+    var locally_cancelled:Dictionary=view._order_quote.duplicate(true)
+    board.cancel_prepared_order()
+    assert(not Orders.owns_preview(board,locally_cancelled) and board.pending_order.is_empty())
+    view.sync_live_battle(hash([board.state,board.selected_id,board.pending_order]))
+    assert(view._order_quote.is_empty() and not view._live_external_pending)
+    assert(not hud.order_panel.visible and not hud.end_turn_button.disabled)
+    assert(not view._confirm_order_button.visible and not view._cancel_order_button.visible)
+    assert(board.state==baseline and board.selected_id==uid)
+    assert(view._scene.get_instance_id()==unchanged_scene and view._look_at.is_equal_approx(unchanged_camera))
     view.end_turn_requested.disconnect(listener)
     view.site_production_requested.disconnect(production_listener)
 
@@ -279,7 +294,7 @@ func _run() -> void:
     assert(not view.visible)
     main.queue_free()
     await process_frame
-    print("PASS 3D external order sync: four return cases, two live releases, equal-hash replacement and modal isolation")
+    print("PASS 3D external order sync: four returns, two external and two local releases, equal-hash replacement and modal isolation")
     print("PASS 3D external order return: four exact tickets, read-only 3D controls and 2D cancellation across both sides")
     print("PASS TARVOKA 3D multi-turn hotseat: both sides, own fog, camera gestures, safe movement, attack, round trip")
     quit(0)
