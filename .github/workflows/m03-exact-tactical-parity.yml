@@ -1,0 +1,44 @@
+name: TARVOKA M03 exact tactical source parity
+on:
+  push:
+    branches: [qa/m03-v126-tactical-exact-parity-20261206]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  exact-parity:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Godot 4.3
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Exact pinned tactical reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m03-exact-parity
+          git show 657fe977ce71f3543bd0db4051e536adfdcaecba:scripts/ui/M03CorvetteV1.gd > /tmp/m03-baseline.gd
+          git rev-parse HEAD > build/qa/m03-exact-parity/checkout.txt
+          sha256sum /tmp/m03-baseline.gd scripts/ui/M03CorvetteV1.gd tests/test_m03_exact_tactical_parity.gd > build/qa/m03-exact-parity/source-sha256.txt
+          if test ! -f scripts/ui/CombinedArtStudioWeb.gd && test -f scripts/ui/BastionStudioAdapter.gd; then
+            mv scripts/ui/BastionStudioAdapter.gd /tmp/
+          fi
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/m03-exact-parity/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/m03-exact-parity/import.log; then exit 1; fi
+          timeout 120s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m03_exact_tactical_parity.gd -- /tmp/m03-baseline.gd 2>&1 | tee build/qa/m03-exact-parity/parity.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|parity mismatch' build/qa/m03-exact-parity/parity.log; then exit 1; fi
+          grep -Fx 'PASS M03 tactical exact source parity: 414 snapshots, all factions, LOD6/8' build/qa/m03-exact-parity/parity.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-exact-tactical-parity
+          path: build/qa/m03-exact-parity/
+          retention-days: 14
