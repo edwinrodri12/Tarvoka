@@ -2,7 +2,8 @@
 import unittest
 import struct
 import zlib
-from review_m03_material_delta import pixel_stats,receipts,faction_region_stats,effect_region_stats,native_frame_rgb
+from review_m03_material_delta import pixel_stats,receipts,faction_region_stats,effect_region_stats,native_frame_rgb,verify_native_inventory
+from review_m03_evidence import frame_inventory
 class MaterialRasterContract(unittest.TestCase):
     def test_exact_and_highlights(self):
         a=bytes([255,255,255,225,225,225,40,40,40,200,200,200])
@@ -82,8 +83,7 @@ class EffectRegionContract(unittest.TestCase):
 
 class NativeSunkContract(unittest.TestCase):
     @staticmethod
-    def png(*, geometry=False, transparent=False):
-        width,height=900,650
+    def png(*, geometry=False, transparent=False, width=900, height=650):
         row=bytes([25,35,45,255])*width
         first=bytearray(row)
         if geometry:
@@ -105,6 +105,34 @@ class NativeSunkContract(unittest.TestCase):
     def test_reject_transparent_background(self):
         with self.assertRaisesRegex(ValueError,'not opaque'):
             native_frame_rgb('sunk.png',self.png(transparent=True))
+
+    def test_reject_equal_area_transposed_frame(self):
+        for name in ('sunk.png','move.png'):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError,'native PNG dimensions'):
+                native_frame_rgb(name,self.png(width=650,height=900))
+    def test_reject_invalid_header(self):
+        with self.assertRaisesRegex(ValueError,'native PNG header'):
+            native_frame_rgb('sunk.png',b'not a png')
+
+class NativeInventoryContract(unittest.TestCase):
+    def test_exact_revision_inventory(self):
+        names=frame_inventory('1.32')
+        hashes={name:'a'*64 for name in names}
+        archive={name:b'data' for name in names}
+        archive['native-proof.json']=b'{}'
+        verify_native_inventory(archive,hashes,'1.32')
+        # Recomputed receipts cannot silently replace an unused frame.
+        hashes['fake.png']=hashes.pop('view_0.png')
+        archive['fake.png']=archive.pop('view_0.png')
+        with self.assertRaisesRegex(ValueError,'native PNG inventory'):
+            verify_native_inventory(archive,hashes,'1.32')
+    def test_unreceipted_frame_rejected(self):
+        names=frame_inventory('1.32')
+        hashes={name:'a'*64 for name in names}
+        archive={name:b'data' for name in names}
+        archive['extra.png']=b'new'
+        with self.assertRaisesRegex(ValueError,'native PNG inventory'):
+            verify_native_inventory(archive,hashes,'1.32')
 
 if __name__=='__main__':
     unittest.main()
