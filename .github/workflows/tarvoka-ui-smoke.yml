@@ -230,6 +230,7 @@ jobs:
                 grep -Fxq 'PASS command map navigation: exact pending ticket, disabled map button, three invalid targets, terminal denial and valid recovery' "/tmp/${test}.log"
                 grep -Fxq 'PASS legacy stale order cancellation: three cancel controls recover without an actor or site' "/tmp/${test}.log"
                 grep -Fxq 'PASS production dialog dismissals: hidden window and native Cancel retire the quote without mutation' "/tmp/${test}.log"
+                grep -Fxq 'PASS command catalog callbacks: seven stale or hidden dispatches denied, current purchase and picker recover' "/tmp/${test}.log"
                 grep -Fxq 'PASS motorized roads and command menu: vehicle bonus, infantry separation, fuel, AI preview, battle navigation, production and compact mobile resupply' "/tmp/${test}.log"
                 ;;
               test_confirm_orders)

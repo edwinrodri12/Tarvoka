@@ -43,6 +43,7 @@ var settings_body: VBoxContainer
 var _cached_signature := -1
 var _cached_state:Dictionary={}
 var _last_main_summary_key:Variant=null
+var _catalog_revision:int=0
 var selected_catalog_role := ""
 var comparison_catalog_role := ""
 var production_site_key := ""
@@ -404,9 +405,9 @@ func _army_row(unit: Dictionary, viewer: int) -> void:
     var actions := VBoxContainer.new()
     actions.add_theme_constant_override("separation",4)
     body.add_child(actions)
-    var dossier := _action(actions,"Ficha",func(): _select_army_unit(uid))
+    var dossier := _action(actions,"Ficha",_catalog_callback(func(): _select_army_unit(uid),1,card))
     dossier.custom_minimum_size = Vector2(78,44)
-    var locate := _action(actions,"Mapa",func(): inspect_unit_requested.emit(uid),_may_locate_unit())
+    var locate := _action(actions,"Mapa",_catalog_callback(func(): inspect_unit_requested.emit(uid),1,card),_may_locate_unit())
     locate.custom_minimum_size = Vector2(78,44)
 
 func _select_army_unit(uid: String) -> void:
@@ -506,6 +507,17 @@ func _unit_action(body: VBoxContainer, role: String, label_text: String, action:
     portrait.configure(role,Identity.color_for(board.state,clampi(faction,0,1)))
     _action(row,label_text,action,enabled)
 
+# A row detached during refresh remains alive until queue_free is
+# processed. Never interpret its callback against a new site or roster.
+func _catalog_action_current(revision:int,tab:int,source:Control)->bool:
+    return revision==_catalog_revision and is_instance_valid(source) and source.is_visible_in_tree() and is_visible_in_tree() and tabs.current_tab==tab and is_instance_valid(board) and is_same(board.state,_cached_state) and _live_signature()==_cached_signature
+
+func _catalog_callback(action:Callable,tab:int,source:Control)->Callable:
+    var revision:int=_catalog_revision
+    return func():
+        if _catalog_action_current(revision,tab,source):
+            action.call()
+
 func _production_unit_row(role: String, viewer: int) -> void:
     var record: Dictionary = _production_candidate(role,viewer)
     if record.is_empty() or production_list_body == null:
@@ -562,11 +574,11 @@ func _production_unit_row(role: String, viewer: int) -> void:
     var commands := HBoxContainer.new()
     commands.add_theme_constant_override("separation",6)
     stack.add_child(commands)
-    var sheet := _action(commands,"FICHA A",func(): _select_production_role(role))
+    var sheet := _action(commands,"FICHA A",_catalog_callback(func(): _select_production_role(role),2,card))
     sheet.tooltip_text = "Mostrar estadísticas y disponibilidad de esta unidad"
-    var compare := _action(commands,"COMPARAR B",func(): _compare_production_role(role))
+    var compare := _action(commands,"COMPARAR B",_catalog_callback(func(): _compare_production_role(role),2,card))
     compare.tooltip_text = "Comparar este modelo con la selección A"
-    var buy: Button = _action(commands,"PRODUCIR",func(): _request_production(role),available)
+    var buy: Button = _action(commands,"PRODUCIR",_catalog_callback(func(): _request_production(role),2,card),available)
     buy.tooltip_text = str(record.get("reason",""))
     production_purchase_buttons[role] = buy
 
@@ -649,6 +661,7 @@ func sync_live(main_summary_key:int)->void:
 func refresh(allow_auto_select:bool=true) -> void:
     if not is_instance_valid(board) or not board.state is Dictionary or board.state.is_empty():
         return
+    _catalog_revision+=1
     var state: Dictionary = board.state
     var faction: int = int(state.get("faction",0))
     var viewer: int = 0 if bool(board.ai_enabled) else faction
@@ -902,7 +915,11 @@ func refresh(allow_auto_select:bool=true) -> void:
             board.selected_factory_pos = production_site_positions[0]
         production_site_picker.select(site_selection)
         production_site_picker.disabled = not board.pending_order.is_empty()
-        production_site_picker.item_selected.connect(_change_production_site)
+        var picker:OptionButton=production_site_picker
+        var revision:int=_catalog_revision
+        picker.item_selected.connect(func(index:int):
+            if _catalog_action_current(revision,2,picker) and not picker.disabled:
+                _change_production_site(index))
 
     var shop_layout: Dictionary = _dashboard_columns(production_body,"InstalacionYCatalogo")
     production_columns = shop_layout["rail"]
@@ -1116,6 +1133,7 @@ func _apply_production_gate(record:Dictionary,role:String)->void:
 func _on_command_visibility_changed()->void:
     if not is_visible_in_tree():
         _discard_production_quote()
+        _catalog_revision+=1
         _cached_state={}
         _cached_signature=-1
         _last_main_summary_key=null
