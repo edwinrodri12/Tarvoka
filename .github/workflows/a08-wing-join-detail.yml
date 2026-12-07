@@ -32,7 +32,7 @@ jobs:
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/a08-wing-join-detail/import.log; then exit 1; fi
           timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_wing_join_detail.gd 2>&1 | tee build/qa/a08-wing-join-detail/native.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/a08-wing-join-detail/native.log; then exit 1; fi
-          grep -F 'PASS A08 WING JOIN DETAIL: 27 variants, 675 action pairs, exact closed geometry, two shared atlases, eight color frames, eight geometry masks and eight fitting masks' build/qa/a08-wing-join-detail/native.log
+          grep -F 'PASS A08 WING JOIN DETAIL: 27 variants, 675 action pairs, exact closed geometry, two shared atlases, eight color frames, sixteen control frames, eight geometry masks and eight fitting masks' build/qa/a08-wing-join-detail/native.log
           sha256sum -c build/qa/a08-wing-join-detail/source.sha256
           /usr/bin/python3 - <<'PY'
           import hashlib,json,os
@@ -44,7 +44,7 @@ jobs:
           assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0 and r['pairs']==675
           assert r['texture_deltas']=={'6':[0,0],'8':[0,0],'13':[2,43688]}
           assert 0<r['cache_entries']<=12
-          names={f'{mode}_{i}.png' for mode in ('plain','detail','mask_plain','mask_detail','fittings_plain','fittings_detail') for i in range(4)}
+          names={f'{mode}_{i}.png' for mode in ('plain','detail','mask_plain','mask_detail','fittings_plain','fittings_detail','repeat_plain','repeat_detail','restored_plain','restored_detail') for i in range(4)}
           assert {f.name for f in p.glob('*.png')}==names
           images,hashes={},{}
           for n in names:
@@ -59,6 +59,10 @@ jobs:
           deltas={}
           for i in range(4):
               a,b=images[f'plain_{i}.png'],images[f'detail_{i}.png']
+              for mode,baseline in [('plain',a),('detail',b)]:
+                  for control in ('repeat','restored'):
+                      diff=ImageChops.difference(baseline,images[f'{control}_{mode}_{i}.png'])
+                      assert diff.getbbox() is None,f'Unstable live frame: {control}_{mode}_{i}'
               dr,dg,db=ImageChops.difference(a,b).split()
               maximum=ImageChops.lighter(ImageChops.lighter(dr,dg),db)
               deltas[str(i)]={'rgb_gt6':sum(maximum.histogram()[7:]),'rgb_gt18':sum(maximum.histogram()[19:])}

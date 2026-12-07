@@ -180,12 +180,27 @@ func _run()->void:
         camera.position=eyes[i]
         camera.look_at(centers[i])
         camera.size=2.1 if i==2 else 4.35
+        var model:=build_detail(0,13,false)
+        view.add_child(model)
+        if i==3:check(Art.pose(model,"destroy",0.8,4),"D4 frame")
+        # Compare the same actor, not two separately submitted sets of draw
+        # calls. Check repeated color frames before and after material masks.
+        var owner_id:int=model.get_instance_id()
+        var control_ids:Dictionary={}
+        for node in model.find_children("*","MeshInstance3D",true,false):
+            var part:=node as MeshInstance3D
+            if part.mesh!=null and not part.has_meta("a08_wing_join_support"):
+                control_ids[part.get_instance_id()]=[part.mesh,part.material_override,part.transform,part.visible]
         for enabled in [false,true]:
-            var model:=build_detail(0,13,enabled)
-            view.add_child(model)
-            if i==3:check(Art.pose(model,"destroy",0.8,4),"D4 frame")
+            if enabled:check(Detail.apply(model),"live six-fitting activation")
+            check(model.get_instance_id()==owner_id,"same live actor")
+            for node in model.find_children("*","MeshInstance3D",true,false):
+                var part:=node as MeshInstance3D
+                if part.mesh!=null and not part.has_meta("a08_wing_join_support"):
+                    check(control_ids.get(part.get_instance_id(),[])==[part.mesh,part.material_override,part.transform,part.visible],"unrelated live resources unchanged")
             var label:String=("detail" if enabled else "plain")+"_%d"%i
             await capture_detail(view,label)
+            await capture_detail(view,"repeat_"+label)
             # Independently rasterize actual occupied geometry. A dark metal
             # texel can match the background without any silhouette motion.
             var saved:Array[Dictionary]=[]
@@ -207,7 +222,8 @@ func _run()->void:
             for row in saved:
                 var part:MeshInstance3D=row["node"]
                 part.material_override=row["material"]
-            model.free()
+            await capture_detail(view,"restored_"+label)
+        model.free()
     view.queue_free()
     check(pairs==675,"675 action pairs")
     var file:=FileAccess.open(DETAIL_OUT+"/receipt.json",FileAccess.WRITE)
@@ -215,5 +231,5 @@ func _run()->void:
     if file!=null:
         file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"pairs":pairs,"texture_deltas":budgets,"cache_entries":Detail._meshes.size(),"failures":failures},"  "))
         file.close()
-    if failures==0:print("PASS A08 WING JOIN DETAIL: 27 variants, 675 action pairs, exact closed geometry, two shared atlases, eight color frames, eight geometry masks and eight fitting masks")
+    if failures==0:print("PASS A08 WING JOIN DETAIL: 27 variants, 675 action pairs, exact closed geometry, two shared atlases, eight color frames, sixteen control frames, eight geometry masks and eight fitting masks")
     quit(0 if failures==0 else 1)
