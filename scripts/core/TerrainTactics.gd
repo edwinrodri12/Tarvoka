@@ -30,7 +30,7 @@ static func height_of(kind: String) -> int:
 
 static func city_at(economy: Dictionary, cell: Vector2i) -> bool:
     for site in economy.get("sites",[]):
-        if site is Dictionary and str(site.get("kind","")) == "city" and site.get("pos",null) == cell:
+        if site is Dictionary and site.get("pos",null) == cell and str(site.get("kind","")) == "city":
             return true
     return false
 
@@ -48,10 +48,14 @@ static func flanks(attacker: Dictionary, defender: Dictionary, units: Array) -> 
     if absi(side.x)+absi(side.y) != 1:
         return false
     var opposite: Vector2i = defender_pos - side
+    # Only the exact opposite tile can supply a flank. Avoid converting
+    # role, faction, HP and ID for every unrelated unit in a large roster.
     for other in units:
-        if not other is Dictionary or str(other.get("id","")) == str(attacker.get("id","")):
+        if not other is Dictionary or other.get("pos",null)!=opposite:
             continue
-        if int(other.get("hp",0)) > 0 and int(other.get("faction",-1)) == int(attacker.get("faction",-2)) and Domains.domain(other) == Domains.GROUND and other.get("pos",null) == opposite:
+        if str(other.get("id","")) == str(attacker.get("id","")):
+            continue
+        if int(other.get("hp",0)) > 0 and int(other.get("faction",-1)) == int(attacker.get("faction",-2)) and Domains.domain(other) == Domains.GROUND:
             return true
     return false
 

@@ -86,7 +86,21 @@ def events_ok(events, extended):
     return groups
 
 
-def audit(path, source, model, bundle, revision, extended=False, finish=None, public=False, require_loaded=False):
+def review_state(row, mode, lod, stage, manifest):
+    if mode:
+        need(manifest.get('a08_optional_review')=='structural-v1', 'Missing structural review capability')
+        need(row.get('review')=='structural' and row.get('review_active') is (lod==13)
+             and type(row.get('review_extra_triangles')) is int
+             and row['review_extra_triangles']==(476 if lod==13 else 0), 'Wrong structural review state')
+    else:
+        need(not any(k.startswith('review') for k in row), 'Unexpected optional review state')
+    if manifest.get('a08_optional_review')=='structural-v1' and stage==0:
+        expected={6:(37,1412),8:(46,2016),13:(100,4132) if mode else (83,3656)}[lod]
+        need((row['visible_meshes'],row['triangles'])==expected, 'Wrong exact review topology')
+
+
+def audit(path, source, model, bundle, revision, extended=False, finish=None, public=False, require_loaded=False, review=''):
+    need(review in ('','structural') and (not review or extended), 'Invalid independent review mode')
     need(not require_loaded or public, 'Loaded package proof requires public mode')
     for value, size in ((source,40),(model,64),(bundle,64)):
         need(re.fullmatch('[0-9a-f]{'+str(size)+'}',value), 'Invalid independent identity')
@@ -104,10 +118,12 @@ def audit(path, source, model, bundle, revision, extended=False, finish=None, pu
         need((r['source'],r['model'],r['revision']) == (source,model,revision), 'Wrong reviewed source')
         need((m['source_commit'],m['a08_source_sha256'],m['bundle_sha256'],m['a08']) == (source,model,bundle,'V'+revision+' EN REVISION'), 'Wrong package identity')
         need((m.get('a08_finish_source_sha256') == finish and r.get('finish') == finish) if modern else ('a08_finish_source_sha256' not in m and 'finish' not in r), 'Wrong inspection finish identity')
+        need(r.get('review','')==review and (not review or m.get('a08_optional_review')=='structural-v1'),
+             'Wrong independently requested review')
         if public:
             base = 'https://edwinrodri12.github.io/Tarvoka/'
             proof = r.get('publicProof')
-            expected_proof = dict(page=base+'?unidad=bombardero&rev='+source,
+            expected_proof = dict(page=base+'?unidad=bombardero&rev='+source+('&arte=revision-estructural' if review else ''),
                                   pck_url=base+'index.pck?rev='+source,
                                   before=bundle, after=bundle)
             need(isinstance(proof,dict), 'Wrong public origin or package proof')
@@ -132,6 +148,7 @@ def audit(path, source, model, bundle, revision, extended=False, finish=None, pu
             with Image.open(io.BytesIO(data)) as im:
                 frames[n] = im.convert('RGB')
     receipt(r['receipt'],revision,13,0)
+    review_state(r['receipt'],review,13,0,m)
     initial = frames['initial']
     noise = delta(initial,frames['initial-repeat'])
     motion = [delta(initial,frames['flight-'+str(i)]) for i in range(3)]
@@ -144,6 +161,7 @@ def audit(path, source, model, bundle, revision, extended=False, finish=None, pu
     result = dict(source=source,revision=revision,model=model,bundle=bundle,frames=len(frames),touch_sequences=len(groups),trusted_events=len(r['events']),motion=motion,restoration=restoration,scroll=moved['top']-first['top'],extended=extended)
     if modern:
         result['finish'] = finish
+    if review: result['review']=review
     if public:
         result['public'] = r['publicProof']
     if extended:
@@ -151,6 +169,7 @@ def audit(path, source, model, bundle, revision, extended=False, finish=None, pu
         need(set(rows)=={'lod6','lod8','lod13','destroyed13','destroyed8','restored8','restored13'}, 'Wrong extended native receipts')
         for key,lod,stage in [('lod6',6,0),('lod8',8,0),('lod13',13,0),('destroyed13',13,4),('destroyed8',8,4),('restored8',8,0),('restored13',13,0)]:
             receipt(rows[key],revision,lod,stage)
+            review_state(rows[key],review,lod,stage,m)
         need(rows['lod6']['triangles']<rows['lod8']['triangles']<rows['lod13']['triangles']==r['receipt']['triangles']==rows['restored13']['triangles'], 'Wrong LOD budget')
         for lod in (8,13):
             restored, original = rows['restored'+str(lod)], rows['lod'+str(lod)]
@@ -181,9 +200,10 @@ def main():
     p.add_argument('--finish',help='Independent exact inspection module SHA-256 for V1.10.3 or later')
     p.add_argument('--public',action='store_true',help='Require exact public Studio origin and matching pre/post PCK')
     p.add_argument('--require-loaded',action='store_true',help='Require actual Chromium native loader response receipt')
+    p.add_argument('--review',choices=['structural'],default='',help='Require explicit optional structural review')
     p.add_argument('--out',type=Path)
     args=p.parse_args()
-    result=audit(args.archive,args.source,args.model,args.bundle,args.revision,args.extended,args.finish,args.public,args.require_loaded)
+    result=audit(args.archive,args.source,args.model,args.bundle,args.revision,args.extended,args.finish,args.public,args.require_loaded,args.review)
     if args.out:
         args.out.write_text(json.dumps(result,indent=2)+'\n')
     print('PASS A08 INDEPENDENT TOUCH ARCHIVE',json.dumps(result))

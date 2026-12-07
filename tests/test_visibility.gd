@@ -102,6 +102,7 @@ func _initialize() -> void:
     print("PASS fog engine: faction visibility, exploration, safe legacy/v1 saves, no hidden observations")
     _check_owned_capture_intel()
     _check_contact_refresh_parity()
+    _check_observation_copy_parity()
     quit(0)
 
 # Previous phase orchestration: the three public copies remain independent.
@@ -417,3 +418,230 @@ func _check_contact_refresh_parity() -> void:
     assert(Vision.update_exploration(invalid) == _reference_contact_refresh(invalid.duplicate(true)))
     assert(checked == 96 and malformed == 12)
     print("PASS contact refresh single scan: 96 exact snapshots, 12 malformed histories, insertion order and input isolation")
+
+# Frozen pre-filter deep-copy projection; only function name and helper qualifications changed.
+func _observed_full_copy_reference(state: Dictionary, faction: int) -> Dictionary:
+    if faction not in [0, 1] or not state.get("units") is Array or not Vision._projectable_collections(state):
+        return {}
+    var observed: Dictionary = state.duplicate(true)
+    if observed.has("camps"):
+        observed["camps"]=Camps.public_entries(observed)
+    if not Vision.enabled(state):
+        return observed
+    var visible := Vision.visible_cells(state, faction)
+    var units: Array = []
+    # The projection already owns a deep copy of the entire unit array.
+    # Retain only allowed entries from that copy, not live source units.
+    for unit in observed["units"]:
+        if not Vision._valid_sight_record(unit):
+            continue
+        if unit["faction"]==faction or (unit["hp"]>0 and visible.has(unit["pos"])):
+            units.append(unit)
+    observed["units"] = units
+    if observed.has("camps"):
+        var known_camps: Array=[]
+        for camp in observed["camps"]:
+            if camp["owner"]==faction or visible.has(camp["pos"]):
+                known_camps.append(camp)
+        observed["camps"]=known_camps
+    # Relay locations are public mission objectives, but the CURRENT owner
+    # of a relay outside sight is not. Mask it in the AI observation just
+    # as the visible board renders it neutral when unseen.
+    if observed.has("control"):
+        for relay in observed["control"].get("nodes", []):
+            if relay is Dictionary and not visible.has(relay.get("pos", null)):
+                relay["owner"] = -2 # Observer-only sentinel; never saved.
+    # Economy site locations are public objectives, but ownership changes
+    # and the enemy treasury outside sight are NOT a source of omniscience.
+    # Own sites/credits remain fully available to the AI for legal production.
+    if observed.has("economy"):
+        observed["economy"]["credits"][1-faction] = -1
+        for site in observed["economy"].get("sites", []):
+            if site is Dictionary and not visible.has(site.get("pos", null)):
+                # A faction always knows the facilities it currently owns,
+                # but cannot know remote enemy captures or installations
+                # it has never observed. Don't mask one's own workshops.
+                if int(site.get("owner", -1)) != faction:
+                    site["owner"] = -2
+                    # Every producer (including specialist plants and docks)
+                    # carries private production cadence, not only factories.
+                    if site.has("produced_turn"):
+                        site["produced_turn"] = -1
+    # Unexplored topology is not public knowledge in fog mode. Present it to
+    # the planner as unknown/impassable, never as its actual forest/road/water.
+    # The authoritative state still owns true movement validation.
+    # A malformed board grants no sight. Do not index its irregular rows
+    # or preserve stale explored tiles; return a non-playable projection.
+    # A nonempty sight result already proves the authoritative map valid.
+    if not Vision._usable_sight_board(observed,visible):
+        observed["terrain"]=[]
+        if observed.has("camps"):
+            observed["camps"]=[]
+        observed.erase("explored")
+        observed.erase("contacts")
+        return observed
+    var known: Dictionary = Vision._merge_explored(state,faction,visible.duplicate())
+    # observed is already a deep copy of the authoritative terrain.
+    var terrain: Array = observed["terrain"]
+    var dimensions: Vector2i = Rules.map_size(terrain)
+    for y in range(dimensions.y):
+        for x in range(dimensions.x):
+            if not known.has(Vector2i(x, y)):
+                terrain[y][x] = "water"
+    observed["terrain"] = terrain
+    # Never send either side's exact contact history to the AI planner.
+    # Planned P1 scouting may use *own* stale sightings only after tests.
+    observed.erase("explored")
+    observed.erase("contacts")
+    return observed
+
+func _ordered_equal(a:Variant,b:Variant)->bool:
+    if typeof(a)!=typeof(b):
+        return false
+    if a is Dictionary:
+        if a.keys()!=b.keys():
+            return false
+        for key in a:
+            if not _ordered_equal(a[key],b[key]):
+                return false
+        return true
+    if a is Array:
+        if a.size()!=b.size():
+            return false
+        for index in range(a.size()):
+            if not _ordered_equal(a[index],b[index]):
+                return false
+        return true
+    return a==b
+
+func _observation_fixture(dims:Vector2i,side:int,fog:bool,layout:String)->Dictionary:
+    var terrain:Array=[]
+    for y in range(dims.y):
+        var row:Array=[]
+        row.resize(dims.x)
+        row.fill("plain")
+        terrain.append(row)
+    var count:int=48 if dims.x==10 else (128 if dims.x==24 else 256)
+    var army:Array=[]
+    if layout!="dense":
+        var own:Dictionary=Roles.make_unit("own",side,Vector2i(0 if side==0 else dims.x-1,0),"line")
+        own["vision"]=1
+        army.append(own)
+    for y in range(dims.y):
+        for x in range(dims.x):
+            if army.size()>=count:
+                break
+            if layout!="dense" and x<4:
+                continue
+            var id:int=army.size()
+            var cell:=Vector2i(x if side==0 else dims.x-1-x,y)
+            var owner:int=(id+side)%2 if layout=="dense" else 1-side
+            army.append(Roles.make_unit("unit-%d"%id,owner,cell,["line","scout","artillery"][id%3]))
+        if army.size()>=count:
+            break
+    assert(army.size()==count)
+    var state:Dictionary=Session.start(army,terrain,side,fog,true,true,false,false,"rain",true)
+    assert(state.has("economy") and state.has("control"))
+    if layout=="zero_sight":
+        state["units"][0]["hp"]=0
+    for unit in state["units"]:
+        unit["extension"]={"array":[{"value":unit["id"]},[1,2,3]]}
+    state["extension"]={"items":[{"values":[1,2,3]}]}
+    return state
+
+func _assert_observation_isolated(state:Dictionary,actual:Dictionary,expected:Dictionary)->void:
+    var frozen:Dictionary=state.duplicate(true)
+    assert(_ordered_equal(actual,expected))
+    if actual.is_empty():
+        return
+    var expected_frozen:Dictionary=expected.duplicate(true)
+    if not actual["units"].is_empty() and actual["units"][0] is Dictionary:
+        actual["units"][0]["extension"]["array"][0]["value"]="changed"
+    if not actual["terrain"].is_empty() and actual["terrain"][0] is Array and not actual["terrain"][0].is_empty():
+        actual["terrain"][0][0]="water"
+    actual["economy"]["credits"][0]=98765
+    actual["control"]["nodes"][0]["owner"]=99
+    actual["extension"]["items"][0]["values"].append(99)
+    if actual.has("camps") and not actual["camps"].is_empty():
+        actual["camps"][0]["hp"]=0
+    if actual.has("explored"):
+        actual["explored"].clear()
+    if actual.has("contacts"):
+        actual["contacts"].clear()
+    assert(state==frozen and expected==expected_frozen)
+
+func _check_observation_copy_parity()->void:
+    var checked:=0
+    var rejected:=0
+    var measured:=0
+    for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
+        for side in [0,1]:
+            for fog in [false,true]:
+                for layout in ["dense","sparse","zero_sight"]:
+                    var base:Dictionary=_observation_fixture(dims,side,fog,layout)
+                    for variant in ["normal","histories","malformed","invalid_board"]:
+                        var state:Dictionary=base.duplicate(true)
+                        if variant=="histories":
+                            state["explored"]={"0":[],"1":[]}
+                            state["contacts"]={"0":{},"1":{}}
+                            for y in range(dims.y):
+                                for x in range(dims.x):
+                                    state["explored"][str((x+y)%2)].append(Vector2i(x,y))
+                            for unit in state["units"]:
+                                state["contacts"][str(1-unit["faction"])][unit["id"]]=unit["pos"]
+                            state["camps"]=[
+                                {"kind":"reconocimiento","owner":side,"hp":3,"max_hp":3,"vision":2,"pos":Vector2i(1 if side==0 else dims.x-2,dims.y-1)},
+                                {"kind":"reconocimiento","owner":1-side,"hp":3,"max_hp":3,"vision":2,"pos":Vector2i(dims.x-2 if side==0 else 1,dims.y-1)}]
+                        elif variant=="malformed":
+                            state["explored"]={"0":[Vector2i(-1,0),null],"1":"bad"}
+                            state["contacts"]={"0":{"bad":null},"1":[]}
+                            state["units"].append({"id":"invalid","faction":"1","hp":99,"pos":Vector2i.ZERO})
+                            state["camps"]=[null,{"kind":"reconocimiento","pos":Vector2i.ZERO}]
+                        elif variant=="invalid_board":
+                            state["terrain"][0].resize(1)
+                        var before:Dictionary=state.duplicate(true)
+                        var expected:Dictionary=_observed_full_copy_reference(state,side)
+                        var actual:Dictionary=Vision.observed_state(state,side)
+                        assert(state==before)
+                        if fog:
+                            assert(not actual.has("explored") and not actual.has("contacts"))
+                        if fog and layout=="sparse" and variant=="normal":
+                            assert(actual["units"].size()==1)
+                        if fog and layout=="zero_sight" and variant=="normal":
+                            assert(actual["units"].size()==1 and actual["units"][0]["hp"]==0)
+                        _assert_observation_isolated(state,actual,expected)
+                        assert(state==before)
+                        checked+=1
+                var bad_base:Dictionary=_observation_fixture(dims,side,fog,"sparse")
+                for key in ["units","economy","control"]:
+                    var bad:Dictionary=bad_base.duplicate(true)
+                    bad[key]=null
+                    assert(Vision.observed_state(bad,side)==_observed_full_copy_reference(bad,side))
+                    assert(Vision.observed_state(bad,side).is_empty())
+                    rejected+=1
+        for layout in ["dense","sparse"]:
+            var state:Dictionary=_observation_fixture(dims,0,true,layout)
+            var before:Dictionary=state.duplicate(true)
+            var expected:Dictionary=_observed_full_copy_reference(state,0)
+            var reference:Array[float]=[]
+            var filtered:Array[float]=[]
+            for sample in range(8):
+                var ticks:=[0,0]
+                for arm in ([0,1,1,0] if sample%2==0 else [1,0,0,1]):
+                    var began:int=Time.get_ticks_usec()
+                    var actual:Dictionary=Vision.observed_state(state,0) if arm==1 else _observed_full_copy_reference(state,0)
+                    ticks[arm]+=Time.get_ticks_usec()-began
+                    assert(_ordered_equal(actual,expected))
+                reference.append(ticks[0]/2.0)
+                filtered.append(ticks[1]/2.0)
+                measured+=1
+            reference.sort()
+            filtered.sort()
+            assert(state==before)
+            print("OBSERVATION_COPY_AB "+JSON.stringify({"map":"%dx%d"%[dims.x,dims.y],"layout":layout,
+                "units":state["units"].size(),"retained":expected["units"].size(),"samples":8,"order":"ABBA/BAAB",
+                "reference_median_us":(reference[3]+reference[4])/2.0,
+                "filtered_median_us":(filtered[3]+filtered[4])/2.0,
+                "reference_p95_us":reference[7],"filtered_p95_us":filtered[7]}))
+    assert(checked==144 and rejected==36 and measured==48)
+    print("PASS fog filtered observation copy: 144 exact ordered projections, 36 malformed collection denials, deep isolation and 48 paired samples")
