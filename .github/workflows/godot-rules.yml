@@ -277,7 +277,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_rules.gd
+          timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_rules.gd 2>&1 | tee /tmp/tarvoka-headless-rules.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/tarvoka-headless-rules.log; then exit 1; fi
+          grep -Fxq 'PASS: movement rules and terrain integrity' /tmp/tarvoka-headless-rules.log
+          grep -Fxq 'PASS consolidated road corridors: 36 exact route maps, 108 repeated queries, 36 enemy seals and 36 malformed denials' /tmp/tarvoka-headless-rules.log
+          grep -Fxq 'PASS movement occupancy order: 432 permutations, 36 duplicate lists, 216 budget maps, 36 climate isolations' /tmp/tarvoka-headless-rules.log
+          grep -Fxq 'PASS movement budget frontier: 900 ordered route maps, domains, climates, half points and exhausted budgets' /tmp/tarvoka-headless-rules.log
+          grep -Fxq 'PASS movement scaled costs: 900 exact ordered routes, integer costs, result isolation and 108 paired samples' /tmp/tarvoka-headless-rules.log
 
       - name: Validate city capture messages and fog-safe building inspection
         shell: bash
@@ -345,6 +351,7 @@ jobs:
             if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$log"; then exit 1; fi
             grep -F 'PASS ' "$log"
           done
+          grep -Fxq 'PASS combat positional lookups: 2304 flank decisions, 3424 city queries, exact parity and 108 paired samples' /tmp/test_terrain_tactics.log
 
       - name: Enforce three symmetric first-turn orders, legal production, AI and backwards-compatible saves
         shell: bash
@@ -631,6 +638,7 @@ jobs:
           grep -Fxq 'PASS HUD clipped weapon footprint: 768 exact ordered coverage maps, 108 paired samples, domain and fog parity' /tmp/tarvoka-headless-friendly_weapon_coverage.log
           grep -Fxq 'PASS HUD summary coverage witness: 432 exact coverage decisions, 864 identical viewer texts, 48 paired samples' /tmp/tarvoka-headless-friendly_weapon_coverage.log
           grep -Fxq 'PASS HUD summary movement fallback: eight mirrored shore cases without origin witness' /tmp/tarvoka-headless-friendly_weapon_coverage.log
+          grep -Fxq 'PASS HUD shared summary sight: 1000 exact viewer texts including malformed and shore fallback, 48 paired samples' /tmp/tarvoka-headless-friendly_weapon_coverage.log
           grep -Fxq 'PASS own weapon ranges: min/max artillery, blue movement, red legal attacks, land/naval/air, ammo and fog' /tmp/tarvoka-headless-friendly_weapon_coverage.log
           timeout --signal=TERM --kill-after=5s 50s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_combined_move_fire_reach.gd 2>&1 | tee /tmp/tarvoka-headless-combined_move_fire_reach.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/tarvoka-headless-combined_move_fire_reach.log; then exit 1; fi
@@ -906,6 +914,7 @@ jobs:
           grep -Fxq 'PASS fog engine: faction visibility, exploration, safe legacy/v1 saves, no hidden observations' /tmp/tarvoka-headless-visibility.log
           grep -Fxq 'PASS owned capture and intel: 192 exact phases, 8 terminal paths, public snapshot and save isolation' /tmp/tarvoka-headless-visibility.log
           grep -Fxq 'PASS contact refresh single scan: 96 exact snapshots, 12 malformed histories, insertion order and input isolation' /tmp/tarvoka-headless-visibility.log
+          grep -Fxq 'PASS fog filtered observation copy: 144 exact ordered projections, 36 malformed collection denials, deep isolation and 48 paired samples' /tmp/tarvoka-headless-visibility.log
 
       - name: Run portable save codec regression tests
         shell: bash
