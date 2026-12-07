@@ -73,6 +73,28 @@ static func _append_precise(model:Node3D,points:PackedVector3Array,seen:Dictiona
                 points.append(p)
     return points
 
+# Studio-only impact placement. The battle renderer keeps the original
+# authored anchor. Mirror the preview around the ship centerline and
+# rotate local sparks outward, retaining their existing mesh inventory.
+static func set_preview_impact_side(model:Node3D,side:int)->bool:
+    if not is_instance_valid(model) or not model.has_meta("m03_art_revision") or side not in [-1,1]:
+        return false
+    var hit:=model.get_node_or_null("Buque/Impacto") as Node3D
+    if hit==null:
+        return false
+    hit.position.x=absf(hit.position.x)*float(side)
+    hit.rotation.y=PI if side<0 else 0.0
+    return true
+
+static func preview_impact_side(model:Node3D,camera:Camera3D)->int:
+    if not is_instance_valid(model) or not is_instance_valid(camera) or not model.is_inside_tree() or not camera.is_inside_tree() or model.get_viewport()!=camera.get_viewport():
+        return 1
+    var ship:=model.get_node_or_null("Buque") as Node3D
+    if ship==null or absf(ship.global_transform.basis.determinant())<0.000001:
+        return 1
+    var direction:Vector3=ship.global_transform.basis.inverse()*camera.global_transform.basis.z if camera.projection==Camera3D.PROJECTION_ORTHOGONAL else ship.to_local(camera.global_position)
+    return -1 if direction.is_finite() and direction.x<0.0 else 1
+
 # Measure only a fresh, unattached-to-controls model. Do not measure a
 # descending D4 wreck or alter a currently playing inspection animation.
 static func capture_new_model(model:Node3D,precise:bool=true)->PackedVector3Array:
@@ -89,9 +111,14 @@ static func capture_new_model(model:Node3D,precise:bool=true)->PackedVector3Arra
         Art.pose(model,"attack",phase)
         points=_append_precise(model,points,seen,unique) if precise else _append_visible(model,points)
     Art.pose(model,"idle",0.0)
-    for phase in [0.10,0.25,0.50]:
-        Art.pose_impact(model,"explosive",phase)
-        points=_append_precise(model,points,seen,unique) if precise else _append_visible(model,points)
+    # Frame both visible-side preview anchors, not just the tactical
+    # starboard impact. Restore the canonical anchor before any other pose.
+    for side in [-1,1]:
+        set_preview_impact_side(model,side)
+        for phase in [0.10,0.25,0.50]:
+            Art.pose_impact(model,"explosive",phase)
+            points=_append_precise(model,points,seen,unique) if precise else _append_visible(model,points)
+    set_preview_impact_side(model,1)
     Art.set_damage(model,3)
     for phase in [0.0,0.25,0.5,0.75]:
         Art.animate_damage(model,phase)
