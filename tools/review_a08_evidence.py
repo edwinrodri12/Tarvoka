@@ -166,15 +166,21 @@ def comparison_evidence(root, revision):
     return {}
 
 
-def optional_browser(root, standard, expected_source, expected_optional):
-    """Verify opt-in evidence separately, never accept it as the standard entry."""
-    marker = standard["manifest"].get("a08_optional_review")
-    need(marker == expected_optional, "Wrong independently expected optional review")
+def optional_browser(root, standard, expected_source, expected_optional, cockpit=False):
+    """Verify each opt-in against its already certified predecessor."""
+    manifest_key = "a08_cockpit_review" if cockpit else "a08_optional_review"
+    report_name = "cockpit-review.json" if cockpit else "optional-review.json"
+    marker = standard["manifest"].get(manifest_key)
+    need(marker == expected_optional, "Wrong independently expected optional review: " + manifest_key)
     if marker is None:
-        need(not list(Path(root).rglob("optional-review.json")), "Unexpected optional receipt")
+        need(not list(Path(root).rglob(report_name)), "Unexpected optional receipt: " + report_name)
+        prefix = "a08-cockpit-" if cockpit else "a08-review-"
+        need(not list(Path(root).rglob(prefix+"*.png")), "Unexpected optional screenshots")
         return None
-    need(marker == "structural-v1", "Unsupported optional review")
-    report = read_json(unique(root, "optional-review.json"))
+    need(marker == ("conformal-v1" if cockpit else "structural-v1"), "Unsupported optional review")
+    if cockpit:
+        need(standard["manifest"].get("a08_optional_review") == "structural-v1", "Missing certified structural predecessor")
+    report = read_json(unique(root, report_name))
     for field in ("manifest", "served", "base"):
         need(report.get(field) == standard[field], "Optional/standard receipt mismatch: " + field)
     need(report["manifest"] == report["served"], "Optional full served manifest mismatch")
@@ -187,22 +193,28 @@ def optional_browser(root, standard, expected_source, expected_optional):
         default = defaults[alias]
         dims = ALIASES[alias]
         old, new = default["info"], row["info"]
-        need(not any(k.startswith("review") for k in old), "Standard entry unexpectedly experimental")
-        need((old["visible_meshes"], old["triangles"]) == (83,3656), "Standard exact topology")
+        if cockpit:
+            need(old.get("review")=="structural" and old.get("review_active") is True
+                 and old.get("review_extra_triangles")==476
+                 and (old["visible_meshes"],old["triangles"])==(100,4132), "Wrong structural predecessor")
+        else:
+            need(not any(k.startswith("review") for k in old), "Standard entry unexpectedly experimental")
+            need((old["visible_meshes"], old["triangles"]) == (83,3656), "Standard exact topology")
         url = urlparse(row["url"])
         base = urlparse(report["base"])
         need((url.scheme,url.netloc,url.path)==(base.scheme,base.netloc,base.path)
-             and not url.fragment and parse_qs(url.query)=={"unidad":[alias],"rev":[expected_source],"arte":["revision-estructural"]},
+             and not url.fragment and parse_qs(url.query)=={"unidad":[alias],"rev":[expected_source],"arte":["revision-cabina" if cockpit else "revision-estructural"]},
              "Wrong optional inspected URL")
         need((row["width"],row["height"])==dims and row["errors"]==[], "Wrong optional viewport or browser errors")
         for field in ("role","revision","same_selector","lod","stage","factions","damage_states","transparent","actions"):
             need(new[field]==old[field], "Optional mode changed " + field)
-        need(new.get("review")=="structural" and new.get("review_active") is True
-             and new.get("review_extra_triangles")==476
-             and (new["visible_meshes"],new["triangles"])==(100,4132)
+        need(new.get("review")==("cockpit" if cockpit else "structural") and new.get("review_active") is True
+             and new.get("review_extra_triangles")== (916 if cockpit else 476)
+             and (new["visible_meshes"],new["triangles"])==((106,4572) if cockpit else (100,4132))
              and 0<new["width_ratio"]<=.84 and 0<new["height_ratio"]<=.80, "Wrong optional topology or framing")
         images = []
-        for filename in (f"a08-{alias}.png",f"a08-review-{alias}.png"):
+        pair = (f"a08-review-{alias}.png", f"a08-cockpit-{alias}.png") if cockpit else (f"a08-{alias}.png", f"a08-review-{alias}.png")
+        for filename in pair:
             p=unique(root,filename)
             rgb(p,dims)  # verify actual PNG and dimensions
             with Image.open(p) as im:
@@ -220,7 +232,7 @@ def optional_browser(root, standard, expected_source, expected_optional):
     need(len(set(hashes.values()))==4,"Duplicate optional screenshots")
     return {"review":marker,"hashes":hashes,"pixel_differences":differences}
 
-def browser(root, expected_source, expected_model, public=False, expected_identity=None, expected_finish=None, expected_optional=None):
+def browser(root, expected_source, expected_model, public=False, expected_identity=None, expected_finish=None, expected_optional=None, expected_cockpit=None):
     report = read_json(unique(root, "report.json"))
     manifest = report["manifest"]
     key = identity(manifest, expected_source, expected_model, expected_finish)
@@ -265,6 +277,13 @@ def browser(root, expected_source, expected_model, public=False, expected_identi
     result={"identity":key, "browser_hashes":hashes, "public_origin_verified":public}
     optional=optional_browser(root, report, expected_source, expected_optional)
     if optional is not None: result["optional"]=optional
+    need(not expected_cockpit or optional is not None, "Cockpit requires certified structural evidence")
+    predecessor=read_json(unique(root,"optional-review.json")) if optional is not None else report
+    cockpit=optional_browser(root,predecessor,expected_source,expected_cockpit,cockpit=True)
+    if cockpit is not None:
+        need(len(set(optional["hashes"].values())|set(cockpit["hashes"].values()))==6,
+             "Duplicate three-mode screenshots")
+        result["cockpit"]=cockpit
     return result
 
 def model_identity(model, finish=None):
@@ -279,8 +298,15 @@ def model_identity(model, finish=None):
     if dependency:
         need(Path(finish).is_file() and Path(finish).stat().st_size > 0, "Missing inspection finish source")
         result["finish_sha256"] = sha(finish)
-        if b'const STRUCTURE_FLAG:String="a08_structural_panel_review"' in Path(finish).read_bytes():
+        finish_bytes=Path(finish).read_bytes()
+        if b'const STRUCTURE_FLAG:String="a08_structural_panel_review"' in finish_bytes:
             result["optional_review"]="structural-v1"
+        if b'const COCKPIT_FLAG:String="a08_cockpit_intake_review"' in finish_bytes:
+            need(result.get("optional_review")=="structural-v1"
+                 and b'const COCKPIT_TRIANGLE_BUDGET:int=440' in finish_bytes
+                 and b'func _conformal_canopy_frame(' in finish_bytes,
+                 "Unsupported independent cockpit source")
+            result["cockpit_review"]="conformal-v1"
     return result
 
 
@@ -301,11 +327,11 @@ def main():
     result["model_identity"] = model
     if args.browser:
         result.update(browser(args.browser, args.source, model["model_sha256"],
-                              expected_finish=model.get("finish_sha256"), expected_optional=model.get("optional_review")))
+                              expected_finish=model.get("finish_sha256"), expected_optional=model.get("optional_review"), expected_cockpit=model.get("cockpit_review")))
         need(result["identity"]["a08"] == "V"+model["revision"]+" EN REVISION", "Manifest/source revision mismatch")
         if args.public:
             result["public"] = browser(args.public, args.source, model["model_sha256"], True,
-                                       result["identity"], expected_finish=model.get("finish_sha256"), expected_optional=model.get("optional_review"))
+                                       result["identity"], expected_finish=model.get("finish_sha256"), expected_optional=model.get("optional_review"), expected_cockpit=model.get("cockpit_review"))
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, indent=2, allow_nan=False))
     print("PASS INDEPENDENT A08 ARCHIVE AUDIT:", model, len(result["native_hashes"]), "native frames;", len(result["native_differences"]), "differences; browser:", bool(args.browser), "public:", bool(args.public))
