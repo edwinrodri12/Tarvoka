@@ -1,0 +1,45 @@
+name: TARVOKA M03 independent archived mobile receipt audit
+on:
+  push:
+    branches: [qa/m03-mobile-independent-receipt-20261207]
+    paths:
+      - 'tools/review_m03_mobile_touch.py'
+      - 'tools/test_review_m03_mobile_touch_archive.py'
+      - '.github/workflows/m03-mobile-independent-receipt.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Audit real mobile receipts and exact Pages payload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          M03_TOUCH_ARCHIVES: /tmp/m03-touch-receipts
+        run: |
+          set -euo pipefail
+          mkdir -p "$M03_TOUCH_ARCHIVES"
+          cd "$M03_TOUCH_ARCHIVES"
+          download() {
+            gh api --method GET "repos/${{ github.repository }}/actions/artifacts/$1/zip" > "$2.zip"
+            printf '%s  %s.zip\n' "$3" "$2" | sha256sum -c -
+          }
+          download 16029912598 touch 7ad0b2c9a7e5d21546a0650501bccef5115908263e425f28fd1bb0547c3fcabe
+          download 16029655428 browser e4849a0b2f9b70e922fa812c99f1d546e5ba3cdd8ddc5645333e1a8b76206dfb
+          download 16029403623 bundle 81205a10e402c9aceaf969d0caa7836970f3938c65045fc9b8d6b6b0d1cc92c4
+          cd "$GITHUB_WORKSPACE"
+          python3 -B tools/review_m03_mobile_touch.py "$M03_TOUCH_ARCHIVES/touch.zip" "$M03_TOUCH_ARCHIVES/browser.zip" "$M03_TOUCH_ARCHIVES/bundle.zip" | tee "$M03_TOUCH_ARCHIVES/proof.json"
+          python3 -B -m unittest discover -s tools -p 'test_review_m03_mobile_touch_archive.py' -v
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-independent-mobile-receipt
+          path: /tmp/m03-touch-receipts/proof.json
+          if-no-files-found: warn
+          retention-days: 14
