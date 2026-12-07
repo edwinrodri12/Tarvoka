@@ -86,7 +86,7 @@ static func _snapshots(state: Dictionary, viewer: int, only_cell: Variant = null
                 pending = _has_capturer_at(state,viewer,cell)
             else:
                 if not capture_index_built:
-                    capture_cells = _capturer_cells(state,viewer)
+                    capture_cells = _capturer_cells(state,viewer,candidates)
                     capture_index_built = true
                 pending = capture_cells.has(cell)
             if pending:
@@ -131,13 +131,19 @@ static func _has_capturer_at(state: Dictionary,viewer: int,cell: Vector2i) -> bo
             return true
     return false
 
-static func _capturer_cells(state: Dictionary,viewer: int) -> Dictionary:
+static func _capturer_cells(state: Dictionary,viewer: int,sites: Array) -> Dictionary:
     var result: Dictionary = {}
     var units: Variant = state.get("units",[])
     if not units is Array:
         return result
+    # Only test capture capability for occupants of actual non-owned sites;
+    # an army far from every facility incurs no role/domain queries.
+    var targets: Dictionary = {}
+    for site in sites:
+        if site is Dictionary and site.get("pos") is Vector2i and int(site.get("owner",-1)) != viewer:
+            targets[site["pos"]] = true
     for unit in units:
-        if _friendly_capturer(unit,viewer):
+        if unit is Dictionary and targets.has(unit.get("pos")) and _friendly_capturer(unit,viewer):
             result[unit["pos"]] = true
     return result
 
