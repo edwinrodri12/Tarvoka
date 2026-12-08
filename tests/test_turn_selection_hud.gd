@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Readout = preload("res://scripts/ui/BattleTurnReadout.gd")
+const Navigation = preload("res://scripts/ui/QuickUnitNavigation.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
@@ -16,6 +17,7 @@ func _run() -> void:
     state[Identity.STATE_FIELD] = {"0":"union_verde","1":"orden_onix"}
     var before: Dictionary = state.duplicate(true)
     _check_readout_authority(before)
+    _check_action_flag_parity(before)
     var idle: Dictionary = Readout.snapshot(state,"",{},true)
     assert(idle["state"] == "active")
     assert(idle["title"] == "TU TURNO")
@@ -130,3 +132,56 @@ func _check_readout_authority(fixture:Dictionary)->void:
         assert(legal["state"]=="selected" and legal["selected"]==uid and legal["total"]==1 and legal["ready"]==1)
     assert(phases==20 and malformed_rows==6)
     print("PASS turn readout authority: 20 invalid phases, 6 malformed own rows ignored, 2 legal recoveries")
+
+# A corrupted flag cannot claim a ready unit in either native presenter;
+# attention navigation remains a read-only inspection of a real low-HP unit.
+func _check_action_flag_parity(fixture: Dictionary) -> void:
+    var denied: int = 0
+    var legacy: int = 0
+    var valid: int = 0
+    for side in [0,1]:
+        var base: Dictionary = fixture.duplicate(true)
+        base["faction"] = side
+        var index: int = side
+        var uid: String = base["units"][index]["id"]
+        base["units"][index]["hp"] = 2
+        base["units"][index]["acted"] = false
+        base["units"][index].erase("moved")
+        var canonical: Dictionary = Readout.snapshot(base,uid,{},false)
+        var queues: Dictionary = Navigation.queues(base,side,false)
+        assert(canonical["ready"] == 1 and canonical["state"] == "selected")
+        assert(queues["ready"].size() == 1 and queues["attention"].size() == 1)
+        for field in ["acted","moved"]:
+            for n in range(7):
+                var state: Dictionary = base.duplicate(true)
+                if n == 6:
+                    state["units"][index].erase(field)
+                else:
+                    state["units"][index][field] = [null,"false",0,0.0,{},[]][n]
+                var frozen: Dictionary = state.duplicate(true)
+                var reading: Dictionary = Readout.snapshot(state,uid,{},false)
+                var nav: Dictionary = Navigation.queues(state,side,false)
+                if field == "moved" and n == 6:
+                    assert(reading == canonical and nav == queues)
+                    legacy += 1
+                else:
+                    assert(reading["ready"] == 0 and reading["total"] == 1)
+                    assert(reading["state"] == "unavailable" and reading["detail"].contains("ACCIONES NO DISPONIBLES"))
+                    assert(nav["ready"].is_empty() and nav["attention"] == queues["attention"])
+                    denied += 1
+                assert(state == frozen)
+        for moved in [false,true]:
+            for acted in [false,true]:
+                var state: Dictionary = base.duplicate(true)
+                state["units"][index]["moved"] = moved
+                state["units"][index]["acted"] = acted
+                var frozen: Dictionary = state.duplicate(true)
+                var reading: Dictionary = Readout.snapshot(state,uid,{},false)
+                var nav: Dictionary = Navigation.queues(state,side,false)
+                assert(reading["ready"] == (0 if acted else 1))
+                assert(nav["ready"].size() == reading["ready"] and nav["attention"] == queues["attention"])
+                assert(reading["state"] == ("used" if acted else "selected"))
+                assert(state == frozen)
+                valid += 1
+    assert(denied == 26 and legacy == 2 and valid == 8)
+    print("PASS HUD action flag parity: 26 malformed flags denied, 2 legacy omissions, 8 legal combinations, attention retained")
