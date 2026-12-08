@@ -371,14 +371,30 @@ for(const invalid of [{...end,draws:31},{...end,contexts:2},{...end,lost:1},null
   assert.throws(()=>verifyA08Render(start,invalid),/not sustained/);
 }
 (async()=>{
-  const base='https://example.test/Tarvoka/',bytes=Buffer.from('exact native package');
+  const base='https://example.test/Tarvoka/',source='a'.repeat(40),bytes=Buffer.from('exact native package');
   const digest=createHash('sha256').update(bytes).digest('hex');
-  const response={url:()=>base+'index.pck?rev=123',request:()=>({method:()=> 'GET'}),status:()=>200,finished:async()=>null,body:async()=>bytes};
-  const result=await verifyBrowserPackage(response,digest,base);
+  const response={url:()=>base+'index.pck?rev='+source,status:()=>200,fromServiceWorker:()=>false,body:async()=>bytes};
+  const result=await verifyBrowserPackage(response,digest,base,source);
   assert.equal(result.bytes,bytes.length);
-  for(const bad of [{...response,url:()=>base+'other.pck'},{...response,url:()=> 'https://other.test/Tarvoka/index.pck'},{...response,status:()=>206},{...response,finished:async()=>Error('broken')},{...response,body:async()=>Buffer.alloc(0)},{...response,body:async()=>Buffer.from('forged')}]){
-    await assert.rejects(()=>verifyBrowserPackage(bad,digest,base));
+  for(const bad of [{...response,url:()=>base+'other.pck'},{...response,url:()=> 'https://other.test/Tarvoka/index.pck'},{...response,url:()=>base+'index.pck?rev=wrong'},{...response,status:()=>206},{...response,fromServiceWorker:()=>true},{...response,body:async()=>Buffer.alloc(0)},{...response,body:async()=>Buffer.from('forged')}]){
+    await assert.rejects(()=>verifyBrowserPackage(bad,digest,base,source));
   }
+  const {EventEmitter}=require('node:events');
+  class FakeNetwork extends EventEmitter{
+    async send(method,args){
+      if(method==='Network.enable')assert(args.maxResourceBufferSize>=128*1024*1024);
+      if(method==='Network.getResponseBody')return {body:bytes.toString('base64'),base64Encoded:args.requestId!=='nonbinary'};
+    }
+  }
+  const agent=new FakeNetwork(),loaded=await watchA08Packages(agent,source,digest,base);
+  const receive=(id,extra={})=>agent.emit('Network.responseReceived',{requestId:id,response:{url:base+'index.pck',status:200,...extra}});
+  const finish=id=>agent.emit('Network.loadingFinished',{requestId:id});
+  receive('other',{url:base+'index.wasm'});finish('other');assert.equal(loaded.length,0);
+  receive('exact');finish('exact');assert.equal((await requireA08Package(loaded,0)).bytes,bytes.length);
+  receive('cached',{fromDiskCache:true});finish('cached');await assert.rejects(()=>requireA08Package(loaded,1),/cached/);
+  receive('nonbinary');finish('nonbinary');await assert.rejects(()=>requireA08Package(loaded,2),/binary/);
+  receive('failed');agent.emit('Network.loadingFailed',{requestId:'failed',errorText:'test failure'});await assert.rejects(()=>requireA08Package(loaded,3),/test failure/);
+  await assert.rejects(()=>requireA08Package(loaded,0),/exactly one/);
 })().catch(e=>{console.error(e);process.exitCode=1;});
 """
         result=subprocess.run(['node','-e',script],capture_output=True,text=True)
@@ -392,7 +408,7 @@ for(const invalid of [{...end,draws:31},{...end,contexts:2},{...end,lost:1},null
         self.assertLess(a08,engineer)
         self.assertIn('npm install --no-save playwright-core pngjs',WORKFLOW[a08:engineer])
         self.assertIn('test "$EXPECTED_A08_WING_REVIEW" = wing-v1',WORKFLOW[a08:engineer])
-        self.assertIn('name: tarvoka-a08-priority-tested-package',WORKFLOW[a08:engineer])
+        self.assertIn('name: tarvoka-a08-priority-candidate-package',WORKFLOW[a08:engineer])
         later=WORKFLOW[engineer:deploy]
         steps=re.split(r'(?=^      - name: )',later,flags=re.M)
         self.assertGreaterEqual(len(steps),25)

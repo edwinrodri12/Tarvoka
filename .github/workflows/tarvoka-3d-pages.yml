@@ -3799,11 +3799,12 @@ jobs:
             build/qa/a08-v1/a08-shared-studio.png
             /tmp/a08-studio-pages.log
           if-no-files-found: warn
+      # Preserve failed candidates for exact replay; never label them tested.
       - name: Archive isolated exact A08 WebGL candidate bundle
-        if: github.ref == 'refs/heads/qa/a08-wing-web-priority-20261207'
+        if: always() && github.ref == 'refs/heads/qa/a08-wing-web-priority-20261207' && steps.studio_identity.outputs.source_commit == github.sha
         uses: actions/upload-artifact@v4
         with:
-          name: tarvoka-a08-priority-tested-package
+          name: tarvoka-a08-priority-candidate-package
           path: build/web/
           if-no-files-found: error
           retention-days: 14

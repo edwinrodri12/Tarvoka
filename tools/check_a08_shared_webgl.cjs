@@ -40,17 +40,58 @@ async function awaitA08Render(page){
   await page.waitForFunction(n=>window.__a08CanvasAudit.draws>=n+16||window.__a08CanvasAudit.lost>0,start.draws,{timeout:30000});
   return verifyA08Render(start,await page.evaluate(()=>({...window.__a08CanvasAudit})));
 }
-function isA08PackageResponse(response,base){
-  const expected=new URL('index.pck',base),actual=new URL(response.url());
-  return actual.origin===expected.origin&&actual.pathname===expected.pathname&&response.request().method()==='GET';
+function isA08PackageResponse(url,base){
+  const expected=new URL('index.pck',base),actual=new URL(url);
+  return actual.origin===expected.origin&&actual.pathname===expected.pathname;
 }
-async function verifyBrowserPackage(response,expected,base){
-  if(!isA08PackageResponse(response,base)||response.status()!==200||!/^[0-9a-f]{64}$/.test(expected||''))throw Error('Wrong actual browser PCK response');
-  const error=await response.finished();
-  if(error)throw Error('Browser PCK transfer failed: '+String(error));
+async function verifyBrowserPackage(response,expected,base,source){
+  const url=response.url(),root=new URL('index.pck',base).href;
+  if(!isA08PackageResponse(url,base)||![root,root+'?rev='+source].includes(url)||response.status()!==200||response.fromServiceWorker()||!/^[0-9a-f]{64}$/.test(expected||''))throw Error('Wrong actual browser PCK response');
   const bytes=await response.body();
-  if(!bytes.length||createHash('sha256').update(bytes).digest('hex')!==expected)throw Error('Actual browser Godot PCK bytes differ');
-  return {url:response.url(),sha256:expected,bytes:bytes.length};
+  if(!bytes.length||bytes.length>128*1024*1024||createHash('sha256').update(bytes).digest('hex')!==expected)throw Error('Actual browser Godot PCK bytes differ');
+  return {url,sha256:expected,bytes:bytes.length};
+}
+// Dedicated CDP buffer: Playwright's default inspector cache evicted the
+// 36 MB package in run 47993847592. Observe completed native transfers only.
+async function watchA08Packages(client,source,bundle,base){
+  const receipts=[],pending=new Map();
+  await client.send('Network.enable',{maxTotalBufferSize:256*1024*1024,maxResourceBufferSize:128*1024*1024});
+  await client.send('Network.setCacheDisabled',{cacheDisabled:true});
+  await client.send('Network.setBypassServiceWorker',{bypass:true});
+  client.on('Network.responseReceived',event=>{
+    const r=event.response;
+    if(!isA08PackageResponse(r.url,base))return;
+    let complete;
+    const promise=new Promise(resolve=>{complete=resolve;});
+    receipts.push(promise);
+    pending.set(event.requestId,{r,complete});
+  });
+  client.on('Network.loadingFailed',event=>{
+    const entry=pending.get(event.requestId);
+    if(entry){pending.delete(event.requestId);entry.complete({error:event.errorText||'PCK transfer failed'});}
+  });
+  client.on('Network.loadingFinished',event=>{
+    const entry=pending.get(event.requestId);
+    if(!entry)return;
+    pending.delete(event.requestId);
+    const r=entry.r;
+    (async()=>{
+      if(r.fromDiskCache||r.fromPrefetchCache)throw Error('Actual browser PCK unexpectedly cached');
+      return verifyBrowserPackage({url:()=>r.url,status:()=>r.status,fromServiceWorker:()=>Boolean(r.fromServiceWorker),
+        body:async()=>{
+          const body=await client.send('Network.getResponseBody',{requestId:event.requestId});
+          if(body.base64Encoded!==true)throw Error('Expected binary PCK response');
+          return Buffer.from(body.body,'base64');
+        }},bundle,base,source);
+    })().then(value=>entry.complete({value}),error=>entry.complete({error:String(error)}));
+  });
+  return receipts;
+}
+async function requireA08Package(receipts,index){
+  if(receipts.length!==index+1)throw Error('Expected exactly one new native PCK transfer, got '+(receipts.length-index));
+  const observed=await receipts[index];
+  if(!observed.value)throw Error(observed.error||'Missing native PCK receipt');
+  return observed.value;
 }
 // Native Godot Control coordinates are normalized to the real canvas.
 // Never invoke native actions from JavaScript.
@@ -274,11 +315,13 @@ function verifyWingFittings(info){
       const url=new URL(base);
       url.searchParams.set('unidad',alias);
       url.searchParams.set('rev',manifest.source_commit);
-      const browserPackage=page.waitForResponse(response=>isA08PackageResponse(response,base),{timeout:180000}).then(response=>verifyBrowserPackage(response,manifest.bundle_sha256,base));
-      const [navigation,actualPackage]=await Promise.all([page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000}),browserPackage]);
+      const packageClient=await page.context().newCDPSession(page);
+      const loaded=await watchA08Packages(packageClient,manifest.source_commit,manifest.bundle_sha256,base);
+      const navigation=await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000});
       if(!navigation?.ok())throw Error('A08 initial page HTTP failure');
-      if(actualPackage.bytes!==packageProof.bytes)throw Error('Browser and direct package length mismatch');
       await page.waitForFunction(()=>window.__tarvokaA08Entry?.role==='bomber',null,{timeout:180000});
+      const actualPackage=await requireA08Package(loaded,0);
+      if(actualPackage.bytes!==packageProof.bytes)throw Error('Browser and direct package length mismatch');
       const info=await page.evaluate(()=>window.__tarvokaA08Entry);
       if(info.revision!==revision||!info.same_selector||info.lod!==13||info.stage!==0||info.factions!==8||info.damage_states!==5||info.visible_meshes<20||info.triangles<500||info.transparent!==0||info.width_ratio>0.84||info.height_ratio>0.80)throw Error(JSON.stringify(info));
       if(optional&&(info.review!==undefined||info.visible_meshes!==83||info.triangles!==3656))throw Error('Standard A08 entry changed: '+JSON.stringify(info));
@@ -482,6 +525,11 @@ function verifyWingFittings(info){
       }
       if(renderReceipts.length!==(1+(optional?1:0)+(cockpit?1:0)+(exhaustReview?1:0)+(macroCap?1:0)+(neutralCap?1:0)+(wingCap?1:0)))throw Error('Missing A08 frame runtime receipts');
       fs.writeFileSync(out+'/runtime-'+alias+'.json',JSON.stringify({actualPackage,input:mobile?'touch':'mouse',renderReceipts},null,2));
+      // Each reload of the real Studio must load the same exact package.
+      const transfers=await Promise.all(loaded);
+      if(transfers.some(x=>!x.value||x.value.sha256!==manifest.bundle_sha256||x.value.bytes!==packageProof.bytes))throw Error('Later native package transfer differed or failed');
+      fs.writeFileSync(out+'/package-transfers-'+alias+'.json',JSON.stringify(transfers,null,2));
+      await packageClient.detach();
       await page.close();
     }
     if(optional){
