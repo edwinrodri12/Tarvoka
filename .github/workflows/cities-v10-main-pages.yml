@@ -566,6 +566,12 @@ jobs:
               var motion:=InputEventMouseMotion.new()
               motion.position=point
               motion.global_position=point
+              # Godot 4.3 PopupMenu::_input_from_window_internal ignores
+              # zero-velocity InputEventMouseMotion, including synthetic
+              # events with position but no velocity. Preserve real hover
+              # semantics instead of calling private menu selection methods.
+              motion.relative=Vector2(0,3)
+              motion.velocity=Vector2(0,180)
               root.push_input(motion,true)
               await process_frame
               if click:
@@ -594,14 +600,18 @@ jobs:
                   var bounds:=Rect2(Vector2(popup.position),Vector2(popup.size))
                   assert(bounds.size.x>0 and bounds.size.y>0 and bounds.position.x>=0 and bounds.position.y>=0 and bounds.end.x<=extent.x+1 and bounds.end.y<=extent.y+1)
                   var hit_rows: Array[float]=[]
+                  var observed: Dictionary={}
                   var x: float=bounds.get_center().x
                   for y in range(int(bounds.position.y)+2,int(bounds.end.y)-2,3):
                       await _mouse_at(Vector2(x,y))
                       assert(popup.visible and selector.selected==start and is_instance_id_valid(old_id))
-                      if popup.get_focused_item()==index:
+                      var focused: int=popup.get_focused_item()
+                      observed[focused]=int(observed.get(focused,0))+1
+                      if focused==index:
                           hit_rows.append(float(y))
                       elif not hit_rows.is_empty():
                           break
+                  print("CITY NATIVE POINTER PROBE "+JSON.stringify({"index":index,"bounds":[bounds.position.x,bounds.position.y,bounds.size.x,bounds.size.y],"focused_counts":observed,"hits":hit_rows.size()}))
                   assert(hit_rows.size()>=2,"native popup row could not be located")
                   var point:=Vector2(x,(hit_rows.front()+hit_rows.back())*.5)
                   await _mouse_at(point)
