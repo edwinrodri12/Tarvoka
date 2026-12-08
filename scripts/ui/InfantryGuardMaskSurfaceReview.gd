@@ -13,9 +13,9 @@ const COS_LIMIT: float=0.68
 const MIN_FACE_DOT: float=0.85
 
 # Godot 4.3 stores a generated tangent even for untextured SurfaceTool meshes.
-# Re-encoding the old tangent may change its bits and is not correct after
-# changing the normal. Only this UV-free, non-normal-mapped finish may
-# regenerate the tangent basis; all authored channels remain exact.
+# Its fallback (n.z,-n.x,n.y) can be parallel to n, including the diagonal
+# normals of a molded box. Do not inherit that derived data. Only these
+# UV-free, non-normal-mapped plates may receive a new explicit tangent basis.
 static func _basis_valid(arrays: Array)->bool:
     if not arrays[Mesh.ARRAY_NORMAL] is PackedVector3Array or not arrays[Mesh.ARRAY_TANGENT] is PackedFloat32Array:
         return false
@@ -30,8 +30,15 @@ static func _basis_valid(arrays: Array)->bool:
             return false
     return true
 
-static func _untextured(arrays: Array)->bool:
-    return arrays[Mesh.ARRAY_TEX_UV]==null and arrays[Mesh.ARRAY_TEX_UV2]==null
+static func _untextured(source: ArrayMesh)->bool:
+    return (source.surface_get_format(0)&(Mesh.ARRAY_FORMAT_TEX_UV|Mesh.ARRAY_FORMAT_TEX_UV2))==0
+
+# Select the least aligned cardinal axis. The cross product has length
+# >=sqrt(2/3) for any unit normal, avoiding the engine fallback singularity.
+static func _safe_tangent(n: Vector3)->Vector3:
+    var a: Vector3=n.abs()
+    var axis: Vector3=Vector3.RIGHT if a.x<=a.y and a.x<=a.z else (Vector3.UP if a.y<=a.z else Vector3.BACK)
+    return n.cross(axis).normalized()
 
 static func _reject(reason: String)->ArrayMesh:
     print("Guard mask finish rejected: "+reason)
@@ -41,8 +48,12 @@ static func finish(source: ArrayMesh,chin: bool)->ArrayMesh:
     if source==null or source.get_surface_count()!=1 or source.get_blend_shape_count()!=0 or source.surface_get_primitive_type(0)!=Mesh.PRIMITIVE_TRIANGLES:
         return null
     var arrays: Array=source.surface_get_arrays(0)
-    if not _untextured(arrays) or not _basis_valid(arrays):
-        return _reject("authored UVs or invalid source tangent basis")
+    if not _untextured(source):
+        return _reject("authored UVs")
+    # Source tangent is renderer-derived and can be degenerate. Source
+    # normals are checked against every actual triangle below instead.
+    if not arrays[Mesh.ARRAY_NORMAL] is PackedVector3Array:
+        return _reject("missing source normals")
     var surface_material: Material=source.surface_get_material(0)
     if surface_material!=null and (not surface_material is StandardMaterial3D or (surface_material as StandardMaterial3D).normal_enabled):
         return _reject("unsupported source surface material")
@@ -76,10 +87,12 @@ static func finish(source: ArrayMesh,chin: bool)->ArrayMesh:
             incidence[p]=rows
     var output:=PackedVector3Array()
     output.resize(faces.size())
+    var tangents:=PackedFloat32Array()
+    tangents.resize(faces.size()*4)
     var changed: int=0
     for i in range(faces.size()):
         var n: Vector3=normals[int(i/3)]
-        if not old_normals[i].is_finite() or old_normals[i].dot(n)<0.999:
+        if not old_normals[i].is_finite() or absf(old_normals[i].length()-1.0)>0.0002 or old_normals[i].dot(n)<0.999:
             return _reject("source normal not flat at corner %d dot %.8f"%[i,old_normals[i].dot(n)])
         var sum:=Vector3.ZERO
         for row in incidence[faces[i]]:
@@ -94,13 +107,20 @@ static func finish(source: ArrayMesh,chin: bool)->ArrayMesh:
         if not next.is_finite() or next.dot(n)<MIN_FACE_DOT:
             return _reject("candidate normal below face threshold at corner %d"%i)
         output[i]=next
+        var tangent: Vector3=_safe_tangent(next)
+        if not tangent.is_finite() or absf(tangent.length()-1.0)>0.0001 or absf(tangent.dot(next))>0.0001:
+            return _reject("invalid explicit tangent at corner %d"%i)
+        tangents[4*i]=tangent.x
+        tangents[4*i+1]=tangent.y
+        tangents[4*i+2]=tangent.z
+        tangents[4*i+3]=1.0
         if not next.is_equal_approx(old_normals[i]):
             changed+=1
     if changed==0:
         return null
     arrays[Mesh.ARRAY_NORMAL]=output
-    # Ask the renderer for its own tangent derived from the new normals.
-    arrays[Mesh.ARRAY_TANGENT]=null
+    # Pass an explicit stable orthogonal basis, not the engine fallback.
+    arrays[Mesh.ARRAY_TANGENT]=tangents
     var mesh:=ArrayMesh.new()
     mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
     mesh.surface_set_material(0,source.surface_get_material(0))

@@ -142,6 +142,16 @@ func _press_mask_surface(studio: Control)->void:
 func _run()->void:
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(SURFACE_OUT))==OK,"output")
     check(SurfaceReview.finish(null,true)==null,"reject invalid source")
+    # The engine's fallback vector is antiparallel for (1,1,-1).
+    # Exercise both signs and every diagonal/cardinal direction.
+    for x in [-1.0,0.0,1.0]:
+        for y in [-1.0,0.0,1.0]:
+            for z in [-1.0,0.0,1.0]:
+                var n:=Vector3(x,y,z).normalized()
+                if n==Vector3.ZERO:
+                    continue
+                var tangent: Vector3=SurfaceReview._safe_tangent(n)
+                check(tangent.is_finite() and absf(tangent.length()-1.0)<0.0001 and absf(tangent.dot(n))<0.0001,"stable diagonal and cardinal tangent")
     var rows: Array[Dictionary]=[]
     for faction in range(8):
         var actor: Node3D=Models.build("line",faction,true,8)
@@ -166,6 +176,21 @@ func _run()->void:
             var textured:=ArrayMesh.new()
             textured.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,uv_arrays)
             check(SurfaceReview.finish(textured,true)==null,"reject authored UV even with valid geometry")
+            var broken_arrays: Array=original_meshes[0].surface_get_arrays(0)
+            var ns: PackedVector3Array=broken_arrays[Mesh.ARRAY_NORMAL]
+            var ts:=PackedFloat32Array()
+            ts.resize(ns.size()*4)
+            for i in range(ns.size()):
+                # Deliberately parallel, not a valid tangent basis.
+                ts[4*i]=ns[i].x
+                ts[4*i+1]=ns[i].y
+                ts[4*i+2]=ns[i].z
+                ts[4*i+3]=1.0
+            broken_arrays[Mesh.ARRAY_TANGENT]=ts
+            var broken_basis:=ArrayMesh.new()
+            broken_basis.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,broken_arrays)
+            var repaired: ArrayMesh=SurfaceReview.finish(broken_basis,true)
+            check(repaired!=null and not _mask_normal_proof(broken_basis,repaired).is_empty(),"repair derived tangent singularity without geometry change")
         var last: MeshInstance3D=actor.find_child(SurfaceReview.LABELS[2],true,false) as MeshInstance3D
         last.hide()
         var malformed: Dictionary=_state(actor)
