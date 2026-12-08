@@ -239,6 +239,32 @@ class FinishIdentityTests(unittest.TestCase):
             self.assertNotEqual(run(base,bad).returncode,0)
             self.assertNotEqual(run(bad,bad).returncode,0)
 
+    def test_served_package_byte_contract(self):
+        helper=section(BROWSER,'async function verifyPackage(', '(async()=>{')
+        payload=b'actual synthetic Godot package'
+        expected=hashlib.sha256(payload).hexdigest()
+        script="const {createHash}=require('node:crypto');\n"+helper+"""
+(async()=>{
+  const good=Buffer.from('actual synthetic Godot package');
+  const digest='"""+expected+"""';
+  const body=async function*(data){yield data.subarray(0,4);yield data.subarray(4);};
+  const ok=await verifyPackage({ok:true,body:body(good)},digest);
+  if(ok.sha256!==digest||ok.bytes!==good.length)throw Error('invalid proof');
+  for(const [response,expected] of [
+      [{ok:true,body:body(Buffer.from('forged'))},digest],
+      [{ok:true,body:body(Buffer.alloc(0))},digest],
+      [{ok:false,body:body(good)},digest],
+      [{ok:true,body:body(good)},'invalid'],
+      [{ok:true,body:null},digest]]){
+    let rejected=false;
+    try{await verifyPackage(response,expected);}catch{rejected=true;}
+    if(!rejected)throw Error('accepted invalid package');
+  }
+})().catch(e=>{console.error(e);process.exitCode=1;});
+"""
+        result=subprocess.run(['node','-e',script],capture_output=True,text=True)
+        self.assertEqual(result.returncode,0,result.stderr)
+
     def test_workflow_wiring(self):
         for key,env in [('a08_wing_seated_source_sha256','EXPECTED_A08_WING_SEATED'),('a08_wing_source_sha256','EXPECTED_A08_WING'),('a08_wing_review','EXPECTED_A08_WING_REVIEW')]:
             self.assertEqual(WORKFLOW.count(key+': ${{ steps.studio_identity.outputs.'+key+' }}'),1)

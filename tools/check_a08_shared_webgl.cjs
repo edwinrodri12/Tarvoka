@@ -1,11 +1,24 @@
 const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
 const fs=require('node:fs');
+const {createHash}=require('node:crypto');
+// Independent byte proof; a matching JSON manifest alone cannot certify a PCK.
+async function verifyPackage(response,expected){
+  if(!/^[0-9a-f]{64}$/.test(expected||'')||!response.ok||!response.body)throw Error('Invalid A08 package response or digest');
+  const hash=createHash('sha256');let bytes=0;
+  for await(const chunk of response.body){hash.update(chunk);bytes+=chunk.byteLength;}
+  const actual=hash.digest('hex');
+  if(bytes===0||actual!==expected)throw Error('Served A08 Godot package differs from manifest');
+  return {sha256:actual,bytes};
+}
 (async()=>{
   const base=process.env.A08_STUDIO_BASE||'http://127.0.0.1:8129/';
   const out=process.env.A08_EVIDENCE_DIR||'build/qa/a08-browser';
   fs.mkdirSync(out,{recursive:true});
   const manifest=JSON.parse(fs.readFileSync(process.env.A08_MANIFEST||'build/web/studio-version.json','utf8'));
   if(!/^V[0-9.]+ EN REVISION$/.test(manifest.a08||''))throw Error('Missing A08 manifest');
+  if(!/^[0-9a-f]{40}$/.test(manifest.source_commit||'')||!/^[0-9a-f]{64}$/.test(manifest.bundle_sha256||''))throw Error('Invalid A08 build identity');
+  if(process.env.EXPECTED_SOURCE&&manifest.source_commit!==process.env.EXPECTED_SOURCE)throw Error('Wrong A08 build source');
+  if(process.env.EXPECTED_BUNDLE&&manifest.bundle_sha256!==process.env.EXPECTED_BUNDLE)throw Error('Wrong A08 build bundle');
   if(!/^[0-9a-f]{64}$/.test(manifest.a08_source_sha256||''))throw Error('Missing model digest');
   if(process.env.EXPECTED_A08&&manifest.a08!==process.env.EXPECTED_A08)throw Error('Wrong A08 revision');
   if(process.env.EXPECTED_A08_SOURCE&&manifest.a08_source_sha256!==process.env.EXPECTED_A08_SOURCE)throw Error('Wrong A08 model digest');
@@ -57,6 +70,10 @@ const fs=require('node:fs');
   const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   const reports=[],optionalReports=[],cockpitReports=[],exhaustReports=[],neutralReports=[],wingReports=[];
   try{
+    const packageUrl=new URL('index.pck',base);
+    packageUrl.searchParams.set('rev',manifest.source_commit);
+    const packageProof=await verifyPackage(await fetch(packageUrl,{headers:{'Cache-Control':'no-cache'}}),manifest.bundle_sha256);
+    fs.writeFileSync(out+'/package-proof.json',JSON.stringify({source_commit:manifest.source_commit,...packageProof},null,2));
     for(const [alias,width,height] of [['a08',1280,720],['bombardero',844,390]]){
       const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
       const errors=[];
