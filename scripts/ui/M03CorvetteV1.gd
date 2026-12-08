@@ -1435,7 +1435,7 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.34")
+    root.set_meta("m03_art_revision","1.35")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -1761,12 +1761,12 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
         for side in [-1,1]:
             var s:float=float(side)
             for i in range(2):
-                _box(deck_detail,"PieProa_%d_%d"%[side,i],Vector3(s*0.235,0.507,-1.16+0.20*i),Vector3(0.024,0.065,0.024),edge_metal)
+                _box(deck_detail,"PieProa_%d_%d"%[side,i],Vector3(s*0.235,0.507,-1.16+0.20*i),Vector3(0.0236,0.065,0.024),edge_metal)
             _box(deck_detail,"PasamanosProa_%d"%side,Vector3(s*0.235,0.535,-1.06),Vector3(0.024,0.022,0.225),steel)
             _box(deck_detail,"FranjaAntideslizante_%d"%side,Vector3(s*0.245,0.471,1.03),Vector3(0.062,0.008,0.34),rubber)
             _box(deck_detail,"DrenajePopa_%d"%side,Vector3(s*0.33,0.471,1.18),Vector3(0.080,0.009,0.105),drain_finish)
             _box(deck_detail,"MarcoEscotilla_%d"%side,Vector3(s*0.115,0.472,1.37),Vector3(0.020,0.014,0.175),edge_metal)
-            _box(deck_detail,"MarcoEscotillaExtremo_%d"%side,Vector3(0,0.472,1.37+s*0.087),Vector3(0.235,0.014,0.018),edge_metal)
+            _box(deck_detail,"MarcoEscotillaExtremo_%d"%side,Vector3(0,0.472,1.37+s*0.087),Vector3(0.235,0.0136,0.018),edge_metal)
         var cabin_detail:=_node(ship,"AcabadoSuperestructuraV110")
         var service_door:=_service_finish(false)
         var mast_panel:=_mat(Color("#35454e"),0.67,0.32)

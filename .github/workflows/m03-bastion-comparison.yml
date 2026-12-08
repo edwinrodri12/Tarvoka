@@ -45,6 +45,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: m03-v134-window-comparison
+          name: m03-v135-deck-comparison
           path: build/qa/m03-bastion/
           retention-days: 14
