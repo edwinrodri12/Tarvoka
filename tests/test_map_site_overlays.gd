@@ -574,6 +574,7 @@ func _check_capturer_ready_flags() -> void:
     var invalid_cases: int=0
     var legal_cases: int=0
     var other_turn_cases: int=0
+    var legacy_cases: int=0
     var city:=Vector2i(3,4)
     for side in [0,1]:
         for fog in [false,true]:
@@ -584,6 +585,7 @@ func _check_capturer_ready_flags() -> void:
                     Roles.make_unit("X",1-side,Vector2i(8,5),"line")
                 ],Scenarios.terrain(0),side,fog,false,true)
                 var live: Dictionary=SiteInteraction.describe(base,city,side)
+                assert(not base["units"][0].has("moved") and base["units"][0]["acted"]==false)
                 assert(live.get("capturer_count")==1 and live["capturers"][0]["ready"])
                 assert(live["capture_pending"]==at_site)
                 for moved in [false,true]:
@@ -613,9 +615,13 @@ func _check_capturer_ready_flags() -> void:
                         var frozen: Dictionary=state.duplicate(true)
                         var info: Dictionary=SiteInteraction.describe(state,city,side)
                         assert(info["capturer_count"]==1 and info["capturers"][0]["id"]=="A")
-                        assert(not info["capturers"][0]["ready"] and not info["capturers"][0]["reachable_now"])
+                        if index==8 and field=="moved":
+                            assert(info["capturers"][0]["ready"] and info["capturers"][0]["reachable_now"]==live["capturers"][0]["reachable_now"])
+                            legacy_cases+=1
+                        else:
+                            assert(not info["capturers"][0]["ready"] and not info["capturers"][0]["reachable_now"])
+                            invalid_cases+=1
                         assert(info["capture_pending"]==at_site and state==frozen)
-                        invalid_cases+=1
                 var alternate: Dictionary=base.duplicate(true)
                 alternate["faction"]=1-side
                 var frozen: Dictionary=alternate.duplicate(true)
@@ -623,8 +629,8 @@ func _check_capturer_ready_flags() -> void:
                 assert(info["capturer_count"]==1 and not info["capturers"][0]["ready"] and not info["capturers"][0]["reachable_now"])
                 assert(info["capture_pending"]==at_site and alternate==frozen)
                 other_turn_cases+=1
-    assert(invalid_cases==144 and legal_cases==32 and other_turn_cases==8)
-    print("PASS capturer action flags: 144 malformed rows denied readiness, 32 legal states, 8 opposing turns, capture and state preserved")
+    assert(invalid_cases==136 and legal_cases==32 and other_turn_cases==8 and legacy_cases==8)
+    print("PASS capturer action flags: 136 malformed rows denied readiness, 32 legal states, 8 legacy omissions, 8 opposing turns, capture and state preserved")
 
 # Integration: consume the shared projection in the actual native card
 # and action bar, including a live-to-malformed-to-live transition.
