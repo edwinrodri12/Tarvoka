@@ -139,6 +139,7 @@ func _run() -> void:
     _check_capture_index()
     _check_marker_presentation_phase()
     _check_typed_site_authority()
+    _check_capturer_ready_flags()
     _check_shared_site_widget_authority()
     _check_painter_authority()
     _check_painter_valid_parity()
@@ -566,6 +567,64 @@ func _check_typed_site_authority() -> void:
             geometry_cases+=1
     assert(owner_cases==36 and capture_cases==28 and production_cases==20 and geometry_cases==6)
     print("PASS typed site authority: 36 owner privacy projections, 28 invalid capturers, 20 invalid production states, 6 out-of-bounds markers")
+
+# Readiness must not coerce corrupt flags or suppress a legal occupying
+# capture. Exercise the shared projection under both fog modes and sides.
+func _check_capturer_ready_flags() -> void:
+    var invalid_cases: int=0
+    var legal_cases: int=0
+    var other_turn_cases: int=0
+    var city:=Vector2i(3,4)
+    for side in [0,1]:
+        for fog in [false,true]:
+            for at_site in [false,true]:
+                var position: Vector2i=city if at_site else Vector2i(3,3)
+                var base: Dictionary=Session.start([
+                    Roles.make_unit("A",side,position,"line"),
+                    Roles.make_unit("X",1-side,Vector2i(8,5),"line")
+                ],Scenarios.terrain(0),side,fog,false,true)
+                var live: Dictionary=SiteInteraction.describe(base,city,side)
+                assert(live.get("capturer_count")==1 and live["capturers"][0]["ready"])
+                assert(live["capture_pending"]==at_site)
+                for moved in [false,true]:
+                    for acted in [false,true]:
+                        var state: Dictionary=base.duplicate(true)
+                        state["units"][0]["moved"]=moved
+                        state["units"][0]["acted"]=acted
+                        var frozen: Dictionary=state.duplicate(true)
+                        var info: Dictionary=SiteInteraction.describe(state,city,side)
+                        var row: Dictionary=info["capturers"][0]
+                        assert(info["capturer_count"]==1 and row["at_site"]==at_site)
+                        assert(row["ready"]==(not moved and not acted))
+                        assert(info["capture_pending"]==at_site)
+                        if moved or acted or at_site:
+                            assert(not row["reachable_now"])
+                        else:
+                            assert(row["reachable_now"]==live["capturers"][0]["reachable_now"])
+                        assert(state==frozen)
+                        legal_cases+=1
+                for field in ["moved","acted"]:
+                    for index in range(9):
+                        var state: Dictionary=base.duplicate(true)
+                        if index==8:
+                            state["units"][0].erase(field)
+                        else:
+                            state["units"][0][field]=[null,"","false",0,1,0.0,{},[]][index]
+                        var frozen: Dictionary=state.duplicate(true)
+                        var info: Dictionary=SiteInteraction.describe(state,city,side)
+                        assert(info["capturer_count"]==1 and info["capturers"][0]["id"]=="A")
+                        assert(not info["capturers"][0]["ready"] and not info["capturers"][0]["reachable_now"])
+                        assert(info["capture_pending"]==at_site and state==frozen)
+                        invalid_cases+=1
+                var alternate: Dictionary=base.duplicate(true)
+                alternate["faction"]=1-side
+                var frozen: Dictionary=alternate.duplicate(true)
+                var info: Dictionary=SiteInteraction.describe(alternate,city,side)
+                assert(info["capturer_count"]==1 and not info["capturers"][0]["ready"] and not info["capturers"][0]["reachable_now"])
+                assert(info["capture_pending"]==at_site and alternate==frozen)
+                other_turn_cases+=1
+    assert(invalid_cases==144 and legal_cases==32 and other_turn_cases==8)
+    print("PASS capturer action flags: 144 malformed rows denied readiness, 32 legal states, 8 opposing turns, capture and state preserved")
 
 # Integration: consume the shared projection in the actual native card
 # and action bar, including a live-to-malformed-to-live transition.
