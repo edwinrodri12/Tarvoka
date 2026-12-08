@@ -63,21 +63,25 @@ static func build(state: Dictionary, viewer: int = 0, vs_ai: bool = false) -> Di
     }
     if viewer not in [0,1] or not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]) or not state.get("units") is Array:
         return output
+    var turn_side: Variant = state.get("faction")
+    var winner: Variant = state.get("winner")
+    if not turn_side is int or turn_side not in [0,1] or not winner is int or winner not in [-1,0,1] or (vs_ai and viewer != 0):
+        return output
     output["valid"] = true
     # A solo player's screen must never display enemy logistics or actions,
     # including in the short period when the AI owns the active phase.
-    if int(state.get("winner",-1)) != -1 or (vs_ai and int(state.get("faction",-1)) != viewer):
+    if winner != -1 or (vs_ai and turn_side != viewer):
         return output
     output["active"] = true
     var rows: Array[Dictionary] = []
-    var can_order: bool = int(state.get("faction",-1)) == viewer and Opening.can_order(state)
+    var can_order: bool = turn_side == viewer and Opening.can_order(state)
     for unit in state["units"]:
-        if not unit is Dictionary or int(unit.get("hp",0)) <= 0 or int(unit.get("faction",-1)) != viewer:
+        if not unit is Dictionary or not unit.get("hp") is int or unit["hp"] <= 0 or not unit.get("faction") is int or unit["faction"] != viewer or not unit.get("id") is String or unit["id"].is_empty():
             continue
         var pos = unit.get("pos",null)
         if not pos is Vector2i or not Rules.inside(pos,state["terrain"]):
             continue
-        var uid: String = str(unit.get("id",""))
+        var uid: String = unit["id"]
         var role: String = str(unit.get("role",""))
         var title: String = "%s · %s" % [uid,Roles.label(role)]
         var supply: String = Logistics.alert(unit)
@@ -95,9 +99,13 @@ static func build(state: Dictionary, viewer: int = 0, vs_ai: bool = false) -> Di
             _add(rows,"unit",uid,pos,title," · ".join(parts),0 if critical else 1)
             if critical:
                 output["urgent"] = int(output["urgent"]) + 1
-        if can_order and Turns.can_act(unit,viewer):
+        # A legacy omission of moved is legal; explicit malformed flags
+        # never create a ready alert. Genuine supply/HP warnings remain.
+        var moved: Variant = unit.get("moved",false)
+        var acted: Variant = unit.get("acted")
+        if can_order and moved is bool and acted is bool and not acted and Turns.can_act(unit,viewer):
             output["ready_units"] = int(output["ready_units"]) + 1
-            var note := "Movimiento ya usado; ataque posible si el arma lo permite" if bool(unit.get("moved",false)) else "Aún sin orden de este turno"
+            var note := "Movimiento ya usado; ataque posible si el arma lo permite" if moved else "Aún sin orden de este turno"
             _add(rows,"unit",uid,pos,title,note,3)
 
     var site_rows: Array = SiteOverlays.snapshots(state,viewer)
@@ -138,18 +146,18 @@ static func build(state: Dictionary, viewer: int = 0, vs_ai: bool = false) -> Di
             "Instalación neutral por capturar" if side == -1 else "Instalación rival conocida",5)
         objective_count += 1
         output["objectives"] = int(output["objectives"]) + 1
-    if state.get("control") is Dictionary:
+    if state.get("control") is Dictionary and state["control"].get("nodes") is Array:
         var fogged: bool = Visibility.enabled(state)
         var visible: Dictionary = Visibility.visible_cells(state,viewer) if fogged else {}
         for point in state["control"].get("nodes",[]):
             if objective_count >= MAX_OBJECTIVES:
                 break
-            if not point is Dictionary or not point.get("pos") is Vector2i:
+            if not point is Dictionary or not point.get("pos") is Vector2i or not point.get("owner") is int or point["owner"] not in [-1,0,1]:
                 continue
             var pos: Vector2i = point["pos"]
-            if fogged and not visible.has(pos):
+            if not Rules.inside(pos,state["terrain"]) or (fogged and not visible.has(pos)):
                 continue
-            var owner: int = int(point.get("owner",-1))
+            var owner: int = point["owner"]
             if owner == viewer:
                 continue
             _add(rows,"relay","",pos,
