@@ -29,6 +29,8 @@ func wing_receipt(studio:Control,lod:int,stage:int)->Dictionary:
         check(rows.size()==6 and proof.get("triangles")==168 and proof.get("materials")==2 and proof.get("atlases")==2,"actual six fitting budget and shared material resources")
         var seen:Dictionary={}
         var actual_visible:int=0
+        var holder:Array=proof.get("holder",[])
+        check(holder.size()==4 and holder==r.get("model_holder"),"actual shared viewport rectangle")
         for row in rows:
             var path:String=str(row.get("path",""))
             var fitting:=art.get_node_or_null(NodePath(path)) as MeshInstance3D
@@ -36,7 +38,13 @@ func wing_receipt(studio:Control,lod:int,stage:int)->Dictionary:
             seen[path]=true
             if fitting!=null:
                 check(row.get("visible")==fitting.is_visible_in_tree() and row.get("support_visible")==row.get("visible"),"exact inherited damage visibility "+path)
-            if row.get("visible",false):actual_visible+=1
+            var screen:Array=row.get("screen_rect",[])
+            if row.get("visible",false):
+                actual_visible+=1
+                check(screen.size()==4,"actual fitting projected into viewport "+path)
+                if stage==0 and screen.size()==4 and holder.size()==4:
+                    check(float(screen[0])>=float(holder[0])-0.001 and float(screen[1])>=float(holder[1])-0.001 and float(screen[2])<=float(holder[2])+0.001 and float(screen[3])<=float(holder[3])+0.001 and float(screen[2])>float(screen[0]) and float(screen[3])>float(screen[1]),"intact fitting inside actual viewport "+path)
+            else:check(screen.is_empty(),"hidden fitting has no screen rectangle "+path)
             check(row.get("triangles")==28 and int(row.get("vertices",0))>0 and row.get("uv_count")==row.get("vertices") and row.get("opaque")==true,"closed mapped opaque fitting "+path)
             check(row.get("albedo_size")==[64,64] and row.get("roughness_size")==[64,64],"bounded exact texture sizes "+path)
         check(proof.get("visible_count")==actual_visible,"exact visible count")

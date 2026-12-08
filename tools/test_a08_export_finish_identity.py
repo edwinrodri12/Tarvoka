@@ -292,6 +292,33 @@ for(const mutate of cases){
         result=subprocess.run(['node','-e',script],capture_output=True,text=True)
         self.assertEqual(result.returncode,0,result.stderr)
 
+    def test_projected_wing_raster_filter(self):
+        rect=section(BROWSER,'function a08ValidRect(', 'async function auditA08NativeControls(')
+        raster=section(BROWSER,'function compareA08WingRaster(', '// Independent byte proof;')
+        script=rect+raster+"""
+const assert=require('node:assert/strict');
+const width=240,height=200,canvas={x:0,y:0,width,height};
+const frame=()=>{const data=Buffer.alloc(width*height*4);for(let i=0;i<data.length;i+=4){data[i]=(i/4)%251;data[i+1]=81;data[i+2]=111;data[i+3]=255;}return {width,height,data};};
+const holder=[.1,.1,.9,.9];
+const parts=Array.from({length:6},(_,i)=>({path:'part'+i,screen_rect:[.15+i*.1,.35,.19+i*.1,.39]}));
+const neutral={model_holder:holder},wing={model_holder:holder,wing_fittings:{holder,parts}};
+const before=frame(),after=frame();
+function change(image,x,y,w,h){for(let v=y;v<y+h;v++)for(let u=x;u<x+w;u++){const i=(v*width+u)*4;image.data[i+1]=200;}}
+change(after,37,71,7,7);
+const valid=compareA08WingRaster(before,after,neutral,wing,canvas);
+assert.equal(valid.inside,49);assert.equal(valid.outside,0);
+const uiOnly=frame();change(uiOnly,0,0,20,15);
+assert.throws(()=>compareA08WingRaster(before,uiOnly,neutral,wing,canvas),/not local/);
+const nonlocal=frame();change(nonlocal,37,71,7,7);change(nonlocal,80,120,10,10);
+assert.throws(()=>compareA08WingRaster(before,nonlocal,neutral,wing,canvas),/not local/);
+const wrongHolder={...neutral,model_holder:[.2,.1,.9,.9]};
+assert.throws(()=>compareA08WingRaster(before,after,wrongHolder,wing,canvas),/changed viewport/);
+const invalid={...wing,wing_fittings:{holder,parts:parts.map((p,i)=>i===0?{...p,screen_rect:[0,0,.1,.1]}:p)}};
+assert.throws(()=>compareA08WingRaster(before,after,neutral,invalid,canvas),/Invalid projected/);
+"""
+        result=subprocess.run(['node','-e',script],capture_output=True,text=True)
+        self.assertEqual(result.returncode,0,result.stderr)
+
     def test_native_pointer_geometry_filters(self):
         helper=section(BROWSER,'function a08ValidRect(', 'async function auditA08NativeControls(')
         script=helper+"""

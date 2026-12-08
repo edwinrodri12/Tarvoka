@@ -136,6 +136,42 @@ async function auditA08NativeControls(page,mobile){
     return {input:mobile?'touch':'mouse',trace,attack:attack.last,wreck:wreck.state,repaired:repaired.state,lods};
   }finally{if(client)await client.detach();}
 }
+// Compare only the 3D viewport, with a small raster allowance around
+// actual projected fitting vertices. UI and navigation text cannot pass.
+function compareA08WingRaster(before,after,neutral,wing,canvas){
+  if(before.width!==after.width||before.height!==after.height||!canvas||!(canvas.width>0&&canvas.height>0))throw Error('Incompatible A08 raster dimensions');
+  const holder=wing.wing_fittings?.holder;
+  if(!a08Inside(holder)||!a08Inside(neutral.model_holder)||!a08Inside(wing.model_holder))throw Error('Invalid actual A08 viewport rectangle');
+  if(holder.some((v,i)=>Math.abs(v-neutral.model_holder[i])>0.001||Math.abs(v-wing.model_holder[i])>0.001))throw Error('A08 wing comparison changed viewport');
+  const scaleRect=(r,pad=0)=>[
+    Math.max(0,Math.floor(canvas.x+r[0]*canvas.width)-pad),
+    Math.max(0,Math.floor(canvas.y+r[1]*canvas.height)-pad),
+    Math.min(before.width,Math.ceil(canvas.x+r[2]*canvas.width)+pad),
+    Math.min(before.height,Math.ceil(canvas.y+r[3]*canvas.height)+pad)];
+  const region=scaleRect(holder),parts=wing.wing_fittings.parts.map(p=>{
+    const r=p.screen_rect;
+    if(!a08Inside(r)||r[0]<holder[0]-0.001||r[1]<holder[1]-0.001||r[2]>holder[2]+0.001||r[3]>holder[3]+0.001)throw Error('Invalid projected A08 fitting '+p.path);
+    return {path:p.path,rect:scaleRect(r,4),changed:0};
+  });
+  if(region[2]-region[0]<100||region[3]-region[1]<100||parts.length!==6)throw Error('Invalid A08 raster inventory');
+  let inside=0,outside=0,maxOutside=0;
+  const colorsBefore=new Set(),colorsAfter=new Set();
+  for(let y=region[1];y<region[3];y++)for(let x=region[0];x<region[2];x++){
+    const i=(y*before.width+x)*4;
+    if(before.data[i+3]!==255||after.data[i+3]!==255)throw Error('Nonopaque actual A08 viewport');
+    colorsBefore.add((before.data[i]<<16)|(before.data[i+1]<<8)|before.data[i+2]);
+    colorsAfter.add((after.data[i]<<16)|(after.data[i+1]<<8)|after.data[i+2]);
+    const delta=Math.max(...[0,1,2].map(k=>Math.abs(before.data[i+k]-after.data[i+k])));
+    if(delta<=6)continue;
+    const fitting=parts.filter(p=>x>=p.rect[0]&&x<p.rect[2]&&y>=p.rect[1]&&y<p.rect[3]);
+    if(fitting.length){inside++;for(const p of fitting)p.changed++;}
+    else{outside++;maxOutside=Math.max(maxOutside,delta);}
+  }
+  // The native fitting-mask audit is stricter than this browser projection
+  // check. A small allowance covers antialiasing and browser raster noise.
+  if(colorsBefore.size<32||colorsAfter.size<32||inside<12||outside>Math.max(12,Math.ceil(inside*.05)))throw Error('A08 wing raster changes not local to actual fittings '+JSON.stringify({inside,outside,maxOutside}));
+  return {region,inside,outside,maxOutside,colorsBefore:colorsBefore.size,colorsAfter:colorsAfter.size,parts};
+}
 // Independent byte proof; a matching JSON manifest alone cannot certify a PCK.
 async function verifyPackage(response,expected){
   if(!/^[0-9a-f]{64}$/.test(expected||'')||!response.ok||!response.body)throw Error('Invalid A08 package response or digest');
@@ -401,6 +437,8 @@ function verifyWingFittings(info){
                   if(Math.max(...[0,1,2].map(k=>Math.abs(wingPng.data[i+k]-neutralPng.data[i+k])))>6)wingChanged++;
                 }
                 if(wingChanged<20)throw Error('Wing finish not visibly different');
+                const canvasBounds=await page.locator('#canvas').boundingBox();
+                const wingRaster=compareA08WingRaster(neutralPng,wingPng,neutral,wing,canvasBounds);
                 const nativeControls=await auditA08NativeControls(page,mobile);
                 await activate(menu.locator('summary'));
                 if(await active.count()!==1||await active.getAttribute('data-a08-mode')!=='revision-alas')throw Error('Wrong active wing mode');
@@ -411,7 +449,7 @@ function verifyWingFittings(info){
                 for(const key of ['review','review_active','review_extra_triangles','triangles','visible_meshes','lod','stage'])
                   if(restoredNeutral[key]!==neutral[key])throw Error('Wing mode failed neutral restoration: '+key);
                 if(Math.abs(restoredNeutral.width_ratio-neutral.width_ratio)>.001||Math.abs(restoredNeutral.height_ratio-neutral.height_ratio)>.001)throw Error('Wing mode failed frame restoration');
-                wingReports.push({alias,width,height,wing,wingChanged,nativeControls,restoredNeutral,errors:[...errors]});
+                wingReports.push({alias,width,height,wing,wingChanged,wingRaster,nativeControls,restoredNeutral,errors:[...errors]});
                 await activate(menu.locator('summary'));
               }
               await Promise.all([page.waitForURL(u=>u.searchParams.get('arte')==='revision-motores'),activate(reviewMenu.locator('a[data-a08-mode="revision-motores"]'))]);

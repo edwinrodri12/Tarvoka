@@ -8894,6 +8894,27 @@ func _a08_spin_done(art: Node3D) -> void:
 # Runtime receipt from the actual shared native viewport, not HTML claims.
 # Read actual inspection hardware, not just the actor's review flag.
 # This evidence is read-only and uses the six existing native mesh instances.
+# Project the actual vertices of each fitting through the same native camera.
+# The browser consumes only normalized coordinates, never a new render rig.
+func _a08_fitting_screen_rect(part:MeshInstance3D,vertices:PackedVector3Array)->Array[float]:
+    if not is_instance_valid(model_holder) or not is_instance_valid(preview) or not is_instance_valid(camera) or preview.size.x<=0 or preview.size.y<=0 or vertices.is_empty():
+        return []
+    var holder:Array[float]=_guard_control_full_rect(model_holder)
+    if holder.size()!=4:return []
+    var low:=Vector2(INF,INF)
+    var high:=Vector2(-INF,-INF)
+    for vertex in vertices:
+        var world:Vector3=part.global_transform*vertex
+        if camera.is_position_behind(world):return []
+        var pixel:Vector2=camera.unproject_position(world)/Vector2(preview.size)
+        low=low.min(pixel)
+        high=high.max(pixel)
+    var origin:=Vector2(holder[0],holder[1])
+    var extent:=Vector2(holder[2],holder[3])-origin
+    var first:Vector2=origin+low*extent
+    var last:Vector2=origin+high*extent
+    return [first.x,first.y,last.x,last.y]
+
 func _a08_wing_fitting_evidence()->Dictionary:
     if _role!="bomber" or not is_instance_valid(model_root) or int(model_root.get_meta("a08_lod",0))!=13 or not model_root.has_meta(A08WingReview.FLAG) or not model_root.has_meta(A08SeatedWingReview.FLAG):
         return {}
@@ -8929,10 +8950,11 @@ func _a08_wing_fitting_evidence()->Dictionary:
             triangles+=28
             if visible:visible_count+=1
             parts.append({"path":path,"triangles":28,"vertices":vertices.size(),"uv_count":uv.size(),"visible":visible,"support_visible":support.is_visible_in_tree(),"opaque":opaque,
-                "albedo_size":[mat.albedo_texture.get_width(),mat.albedo_texture.get_height()],"roughness_size":[mat.roughness_texture.get_width(),mat.roughness_texture.get_height()]})
+                "albedo_size":[mat.albedo_texture.get_width(),mat.albedo_texture.get_height()],"roughness_size":[mat.roughness_texture.get_width(),mat.roughness_texture.get_height()],
+                "screen_rect":_a08_fitting_screen_rect(part,vertices) if visible else []})
     if parts.size()!=6 or materials.size()!=2 or atlases.size()!=2:
         return {}
-    return {"parts":parts,"triangles":triangles,"visible_count":visible_count,"materials":materials.size(),"atlases":atlases.size()}
+    return {"parts":parts,"triangles":triangles,"visible_count":visible_count,"materials":materials.size(),"atlases":atlases.size(),"holder":_guard_control_full_rect(model_holder)}
 
 func _a08_entry_evidence() -> Dictionary:
     if _role!="bomber" or not A08PreviewArt.has_model(model_root) or category_picker==null or category_picker.selected!=0:
@@ -8957,6 +8979,7 @@ func _a08_entry_evidence() -> Dictionary:
         if spec.has("action"):
             actions.append(str(spec["action"]))
     var result:Dictionary={"role":_role,"revision":str(model_root.get_meta("a08_revision","")),"same_selector":role_picker.selected==P06Models.ROLES.find("bomber"),"lod":int(model_root.get_meta("a08_lod",0)),"stage":A08PreviewArt.stage(model_root),"factions":faction_picker.item_count,"damage_states":damage_picker.item_count,"visible_meshes":meshes,"triangles":triangles,"transparent":transparent,"actions":actions,"width_ratio":bounds.size.x/maxf(0.001,h*aspect),"height_ratio":bounds.size.y/maxf(0.001,h)}
+    result["model_holder"]=_guard_control_full_rect(model_holder)
     if _a08_focus=="engines":
         result["focus"]="engines"
         result["center_x_ratio"]=bounds.get_center().x/maxf(0.001,h*aspect)
