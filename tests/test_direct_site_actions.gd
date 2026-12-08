@@ -94,6 +94,7 @@ func _run() -> void:
     _check_movement_batch()
     _check_tree_visibility(own)
     _check_projection_authority(widget,own)
+    _check_typed_popup_rows(widget,own)
     widget.bind_site({})
     assert(not widget.visible)
     widget.queue_free()
@@ -517,3 +518,60 @@ func _check_projection_authority(widget: Control,own: Dictionary) -> void:
     widget.bind_site(own)
     assert(own==frozen and blocked==40 and recovered==14)
     print("PASS site projection authority: 40 contradictory or invalid callbacks blocked, 14 legal recoveries, malformed rows retired")
+
+# Native callbacks must never turn malformed presentation rows into unit
+# identifiers or actionable controls; the underlying battle is untouched.
+func _check_typed_popup_rows(widget: Control,own: Dictionary) -> void:
+    var picks: Array=[]
+    var purchases: Array=[]
+    widget.capturer_requested.connect(func(uid: String,pos: Vector2i): picks.append([uid,pos]))
+    widget.production_requested.connect(func(pos: Vector2i): purchases.append(pos))
+    var popup: PopupMenu=widget.capturer_menu.get_popup()
+    var original: Dictionary=own.duplicate(true)
+    var invalid_projections: int=0
+    var invalid_rows: int=0
+    var restored: int=0
+    for value in [null,false,1,0,"true",{},[]]:
+        widget.bind_site(own)
+        popup.popup()
+        assert(popup.visible)
+        var bad: Dictionary=own.duplicate(true)
+        bad["valid"]=value
+        var frozen: Dictionary=bad.duplicate(true)
+        var before: int=picks.size()+purchases.size()
+        widget.bind_site(bad)
+        assert(not popup.visible and popup.item_count==0 and not widget.visible)
+        popup.id_pressed.emit(0)
+        widget.production_button.pressed.emit()
+        assert(picks.size()+purchases.size()==before and bad==frozen)
+        invalid_projections+=1
+    var seed: Dictionary=own["capturers"][0].duplicate(true)
+    for patch in [{"id":null},{"id":42},{"id":true},{"id":""},{"id":"X".repeat(65)},
+            {"label":null},{"label":17},{"at_site":"true"},{"at_site":null},
+            {"reachable_now":1},{"reachable_now":"false"},{"distance":"2"},
+            {"distance":-1},{"distance":2.0},{"distance":null},
+            {"distance":0,"at_site":false},{"distance":2,"at_site":true},
+            {"distance":0,"at_site":true,"reachable_now":true}]:
+        widget.bind_site(own)
+        popup.popup()
+        assert(popup.visible)
+        var bad: Dictionary=own.duplicate(true)
+        var row: Dictionary=seed.duplicate(true)
+        row.merge(patch,true)
+        bad["capturers"]=[row]
+        bad["capturer_count"]=1
+        var frozen: Dictionary=bad.duplicate(true)
+        var before: int=picks.size()
+        widget.bind_site(bad)
+        assert(not popup.visible and popup.item_count==0 and widget.capturer_menu.disabled and not widget.capturer_menu.visible)
+        popup.id_pressed.emit(0)
+        assert(picks.size()==before and bad==frozen)
+        # The independent legal production action is preserved.
+        assert(widget.production_button.visible and not widget.production_button.disabled)
+        widget.bind_site(own)
+        popup.id_pressed.emit(0)
+        assert(picks.size()==before+1 and picks.back()==[seed["id"],own["pos"]])
+        restored+=1
+        invalid_rows+=1
+    assert(own==original and invalid_projections==7 and invalid_rows==18 and restored==18)
+    print("PASS typed site popup rows: 7 invalid projections, 18 malformed rows, 18 legal recoveries, independent production preserved")

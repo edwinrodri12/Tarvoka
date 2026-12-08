@@ -55,7 +55,8 @@ func bind_site(data: Dictionary) -> void:
     var position: Variant = data.get("pos")
     _active_projection = false
     _production_allowed = false
-    if not bool(data.get("valid",false)) or not position is Vector2i or position.x < 0 or position.y < 0:
+    var valid: Variant=data.get("valid")
+    if not valid is bool or not valid or not position is Vector2i or position.x < 0 or position.y < 0:
         _ids.clear()
         _labels.clear()
         _site_pos = Vector2i(-1,-1)
@@ -76,16 +77,26 @@ func bind_site(data: Dictionary) -> void:
     for unit in (rows if _active_projection and rows is Array else []):
         if not unit is Dictionary:
             continue
-        var uid: String = str(unit.get("id",""))
-        if uid.is_empty() or uid in next_ids:
+        # Rows are public read-only projections, not arbitrary values to
+        # coerce into unit IDs, availability or distance labels.
+        var uid: Variant=unit.get("id")
+        var unit_label: Variant=unit.get("label")
+        var at_site: Variant=unit.get("at_site")
+        var reachable: Variant=unit.get("reachable_now")
+        var distance: Variant=unit.get("distance")
+        if not uid is String or uid.is_empty() or uid.length()>64 or uid in next_ids:
             continue
-        var label_text: String = "%s · %s" % [uid,str(unit.get("label",""))]
-        if bool(unit.get("at_site",false)):
+        if not unit_label is String or not at_site is bool or not reachable is bool or not distance is int or distance<0:
+            continue
+        if at_site!=(distance==0) or (at_site and reachable):
+            continue
+        var label_text: String = "%s · %s" % [uid,unit_label]
+        if at_site:
             label_text += " · Ya en la base"
-        elif bool(unit.get("reachable_now",false)):
+        elif reachable:
             label_text += " · Llega este turno"
         else:
-            label_text += " · Distancia directa %d" % int(unit.get("distance",0))
+            label_text += " · Distancia directa %d" % distance
         next_ids.append(uid)
         next_labels.append(label_text)
     # Rebinding the same projection is common during HUD refresh. Keep the
@@ -107,8 +118,8 @@ func bind_site(data: Dictionary) -> void:
     var production: Variant = data.get("production")
     var friendly: Variant = data.get("friendly")
     var known: Variant = data.get("owner_known")
-    var kind: String = str(data.get("kind",""))
-    _production_allowed = _active_projection and production is bool and production and friendly is bool and friendly and known is bool and known and kind in Economy.MODERN_PRODUCERS
+    var kind: Variant = data.get("kind")
+    _production_allowed = _active_projection and production is bool and production and friendly is bool and friendly and known is bool and known and kind is String and kind in Economy.MODERN_PRODUCERS
     production_button.visible = _production_allowed
     production_button.disabled = not production_button.visible
     var status: String = str(data.get("status",""))
