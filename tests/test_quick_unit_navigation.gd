@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Navigation = preload("res://scripts/ui/QuickUnitNavigation.gd")
+const ShortcutChecks = preload("res://tests/helpers/ImmersiveShortcutChecks.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
@@ -94,8 +95,9 @@ func _run() -> void:
     main.board.pending_order.clear()
     main._set_compact_hud(true)
     main._process(0.0)
-    assert(main.compact_next_unit.visible)
-    assert(main.compact_attention_unit.visible)
+    await ShortcutChecks.run(main,original)
+    assert(main.compact_next_unit.is_visible_in_tree())
+    assert(main.compact_attention_unit.is_visible_in_tree())
     assert(main.compact_next_unit.text.contains("2"))
     assert(main.compact_attention_unit.text.contains("1"))
     assert(not main.compact_next_unit.disabled)
@@ -138,6 +140,7 @@ func _run() -> void:
     main._set_compact_hud(false)
     main._process(0.0)
     assert(main.sidebar_next_unit.visible)
+    assert(not main.compact_tactical_shortcuts.is_visible_in_tree())
     main.sidebar_next_unit.emit_signal("pressed")
     assert(main.board.selected_id == "A")
     main.sidebar_attention_unit.emit_signal("pressed")
@@ -228,3 +231,4 @@ func _check_navigation_authority(fixture:Dictionary)->void:
         assert(malformed==frozen)
     assert(phases==20 and projections==36)
     print("PASS navigation authority: 20 invalid phases, 36 invalid queue projections, 4 legal recoveries, no mutation")
+

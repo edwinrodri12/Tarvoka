@@ -75,6 +75,7 @@ var sidebar_next_unit: Button
 var sidebar_attention_unit: Button
 var compact_next_unit: Button
 var compact_attention_unit: Button
+var compact_tactical_shortcuts: GridContainer
 var sidebar_navigation_row: HBoxContainer
 var sidebar_threat_button: Button
 var compact_threat_button: Button
@@ -1516,7 +1517,29 @@ func _build_battle_hud() -> void:
     compact_compare_panel.z_index = 5
     compact_compare_button.hide()
     compact_compare_panel.hide()
+    # Reuse the existing controls, signals and authority. The legacy
+    # shortcut container is hidden by design, so it cannot host these.
+    compact_tactical_shortcuts = GridContainer.new()
+    compact_tactical_shortcuts.columns = 4
+    compact_tactical_shortcuts.name = "AtajosTacticosEnMapa"
+    compact_tactical_shortcuts.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    compact_tactical_shortcuts.add_theme_constant_override("h_separation",4)
+    compact_tactical_shortcuts.add_theme_constant_override("v_separation",4)
+    compact_tactical_shortcuts.z_index = 5
+    immersive_battle_hud.add_child(compact_tactical_shortcuts)
+    for button in [compact_next_unit,compact_attention_unit,compact_threat_button,compact_alerts_button]:
+        button.reparent(compact_tactical_shortcuts,false)
+        button.custom_minimum_size = Vector2(44,44)
+        # Natural text width is part of the layout contract. On narrow
+        # phones the entire row reflows rather than clipping counters.
+        button.clip_text = false
+        button.add_theme_font_size_override("font_size",12)
+    compact_tactical_shortcuts.hide()
     immersive_battle_hud.resized.connect(_layout_compact_comparison)
+    # The native containers may settle their actual size after a font,
+    # order or orientation update; recompute against those real bounds.
+    for chrome in [immersive_battle_hud.top_bar,immersive_battle_hud.radar_panel,immersive_battle_hud.camera_buttons,immersive_battle_hud.order_panel,immersive_battle_hud.unit_panel]:
+        chrome.resized.connect(_layout_compact_tactical_shortcuts,CONNECT_DEFERRED)
     battle_hud_commands.hide()
     compact_center.hide()
     compact_iso.hide()
@@ -1644,6 +1667,88 @@ func _layout_compact_comparison() -> void:
         # Portrait: use the available width below the camera shortcuts.
         compact_compare_panel.position = Vector2(9.0,210.0)
         compact_compare_panel.size = Vector2(maxf(150.0,dims.x-18.0),maxf(100.0,dims.y-320.0))
+    _layout_compact_tactical_shortcuts()
+
+# Measure each natural button and try a four-column row first, then a
+# two-column fallback. Use the actual occupied rectangles; the bottom
+# unit card does not reserve the entire width of the battlefield.
+func _tactical_shortcut_minimum(columns: int) -> Vector2:
+    var widths: Array[float] = []
+    var heights: Array[float] = []
+    for child in compact_tactical_shortcuts.get_children():
+        var button: Control = child as Control
+        var index: int = button.get_index()
+        var column: int = index % columns
+        var row: int = index / columns
+        if widths.size() <= column:
+            widths.append(0.0)
+        if heights.size() <= row:
+            heights.append(0.0)
+        var minimum: Vector2 = button.get_combined_minimum_size()
+        widths[column] = maxf(widths[column],maxf(44.0,minimum.x))
+        heights[row] = maxf(heights[row],maxf(44.0,minimum.y))
+    var result := Vector2(4.0*(widths.size()-1),4.0*(heights.size()-1))
+    for width in widths:
+        result.x += width
+    for height in heights:
+        result.y += height
+    return result
+
+func _find_tactical_shortcut_slot(dims: Vector2, minimum: Vector2, obstacles: Array[Rect2]) -> Rect2:
+    # Resized/visibility signals can arrive before the initial Control sort.
+    # Never pass a negative or empty rectangle to Godot geometry methods.
+    if not dims.is_finite() or not minimum.is_finite() or minimum.x <= 0.0 or minimum.y <= 0.0 or dims.x < minimum.x+18.0 or dims.y < minimum.y+18.0:
+        return Rect2()
+    var bounds := Rect2(Vector2(9,9),dims-Vector2(18,18))
+    var xs: Array[float] = [bounds.position.x,bounds.end.x-minimum.x]
+    var ys: Array[float] = [bounds.position.y,65.0]
+    for obstacle in obstacles:
+        xs.append(obstacle.end.x)
+        xs.append(obstacle.position.x-minimum.x)
+        ys.append(obstacle.end.y)
+    xs.sort()
+    ys.sort()
+    # Earliest free horizontal band first. All possible free rectangles
+    # have a top or left edge on a boundary or a blocking control.
+    for y in ys:
+        for x in xs:
+            var candidate := Rect2(Vector2(x,y),minimum)
+            if not bounds.encloses(candidate):
+                continue
+            var blocked := false
+            for obstacle in obstacles:
+                if candidate.intersects(obstacle):
+                    blocked = true
+                    break
+            if not blocked:
+                return candidate
+    return Rect2()
+
+func _layout_compact_tactical_shortcuts() -> void:
+    if not is_instance_valid(compact_tactical_shortcuts) or not is_instance_valid(immersive_battle_hud) or board == null:
+        return
+    if not battle_hud_compact or board.compare_mode:
+        compact_tactical_shortcuts.hide()
+        return
+    var hud: Control = immersive_battle_hud
+    var obstacles: Array[Rect2] = []
+    for chrome in [hud.top_bar,hud.radar_panel,hud.camera_buttons,hud.unit_panel,hud.idle_label,hud.end_turn_button,hud.supply_button,hud.order_panel,compact_compare_button]:
+        if is_instance_valid(chrome) and chrome.visible:
+            if chrome.position.is_finite() and chrome.size.is_finite() and chrome.size.x >= 0.0 and chrome.size.y >= 0.0:
+                obstacles.append(Rect2(chrome.position,chrome.size).grow(5.0))
+    for columns in [4,2]:
+        var minimum: Vector2 = _tactical_shortcut_minimum(columns)
+        var slot: Rect2 = _find_tactical_shortcut_slot(hud.size,minimum,obstacles)
+        if slot.has_area():
+            if compact_tactical_shortcuts.columns != columns:
+                compact_tactical_shortcuts.columns = columns
+            compact_tactical_shortcuts.position = slot.position
+            compact_tactical_shortcuts.size = slot.size
+            compact_tactical_shortcuts.show()
+            return
+    # On exceptionally small windows preserve cancellation and other
+    # essential orders rather than overlaying them with optional controls.
+    compact_tactical_shortcuts.hide()
 
 func _toggle_battle_hud() -> void:
     var current_cell: Vector2i = board.screen_cell(board.size * 0.5)
@@ -1778,7 +1883,7 @@ func _process(_delta: float) -> void:
         _quick_navigation_snapshot = QuickNavigation.queues(board.state,_radar_viewer(),board.ai_enabled)
         var ready_count: int = _quick_navigation_snapshot.get("ready",[]).size()
         var needs_count: int = _quick_navigation_snapshot.get("attention",[]).size()
-        var can_navigate: bool = board.pending_order.is_empty() and bool(_quick_navigation_snapshot.get("valid",false))
+        var can_navigate: bool = _navigation_context_available() and bool(_quick_navigation_snapshot.get("valid",false))
         _update_navigation_button(compact_next_unit,"Sig. %d" % ready_count,ready_count,can_navigate)
         _update_navigation_button(compact_attention_unit,"Atenc. %d" % needs_count,needs_count,can_navigate)
         _update_navigation_button(sidebar_next_unit,"SIGUIENTE · %d" % ready_count,ready_count,can_navigate)
@@ -2155,6 +2260,7 @@ func _update_comparison_buttons() -> void:
         button.tooltip_text = ("Pulsa hasta tres destinos legales. Selecciona Preparar "
             + "para colocar una orden pendiente; después confirma normalmente."
             + " No mueve tropas ni revela rivales ocultos.")
+    _layout_compact_tactical_shortcuts()
 
 func _next_ready_unit() -> void:
     _navigate_unit("ready")
@@ -2162,10 +2268,13 @@ func _next_ready_unit() -> void:
 func _next_attention_unit() -> void:
     _navigate_unit("attention")
 
+func _navigation_context_available() -> bool:
+    return board != null and board.pending_order.is_empty() and not board.compare_mode and not board.campaign_locked and not board._ai_running
+
 func _navigate_unit(mode: String) -> void:
-    # Never clear pending orders implicitly, even if a saved game or another
-    # UI path delivers a callback while a control is disabled.
-    if board == null or not board.pending_order.is_empty():
+    # Never clear prepared orders or a live comparison implicitly, even
+    # when a stale signal arrives while the corresponding button is locked.
+    if not _navigation_context_available():
         return
     var fresh: Dictionary = QuickNavigation.queues(board.state,_radar_viewer(),board.ai_enabled)
     var candidate: Dictionary = QuickNavigation.next_unit(fresh,mode,board.selected_id)
