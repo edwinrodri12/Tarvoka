@@ -15,6 +15,13 @@ const fs=require('node:fs');
   const exhaust=manifest.a08_exhaust_source_sha256;
   if(exhaust!==undefined&&(!/^[0-9a-f]{64}$/.test(exhaust)||finish===undefined))throw Error('Invalid A08 exhaust dependency digest');
   if(process.env.EXPECTED_A08_EXHAUST!==undefined&&(exhaust||'')!==process.env.EXPECTED_A08_EXHAUST)throw Error('Wrong A08 exhaust dependency digest');
+  const neutralSource=manifest.a08_neutral_source_sha256;
+  if(neutralSource!==undefined&&(!/^[0-9a-f]{64}$/.test(neutralSource)||!exhaust))throw Error('Invalid A08 neutral dependency digest');
+  if(process.env.EXPECTED_A08_NEUTRAL!==undefined&&(neutralSource||'')!==process.env.EXPECTED_A08_NEUTRAL)throw Error('Wrong A08 neutral dependency digest');
+  const wingSeated=manifest.a08_wing_seated_source_sha256,wingSource=manifest.a08_wing_source_sha256;
+  if((wingSeated===undefined)!==(wingSource===undefined)||[wingSeated,wingSource].some(v=>v!==undefined&&!/^[0-9a-f]{64}$/.test(v)))throw Error('Invalid A08 wing dependency digests');
+  for(const [key,value] of [['EXPECTED_A08_WING_SEATED',wingSeated],['EXPECTED_A08_WING',wingSource]])
+    if(process.env[key]!==undefined&&(value||'')!==process.env[key])throw Error('Wrong A08 wing dependency '+key);
   const revision=manifest.a08.split(' ')[0].slice(1);
   const manifestUrl=new URL('studio-version.json',base);
   manifestUrl.searchParams.set('rev',manifest.source_commit);
@@ -37,8 +44,18 @@ const fs=require('node:fs');
   if(process.env.EXPECTED_A08_ENGINE_MACRO!==undefined&&(macroCap||'')!==process.env.EXPECTED_A08_ENGINE_MACRO)throw Error('Missing or unexpected required A08 engine macro capability');
   if(macroCap!==undefined&&(macroCap!=='rear-pair-v1'||exhaustReview!=='conformal-v1'))throw Error('Unknown A08 macro capability');
   if(served.a08_engine_macro!==macroCap)throw Error('Wrong served A08 macro capability');
+  if(served.a08_neutral_source_sha256!==neutralSource)throw Error('Wrong served A08 neutral dependency digest');
+  const neutralCap=manifest.a08_neutral_review;
+  if(process.env.EXPECTED_A08_NEUTRAL_REVIEW!==undefined&&(neutralCap||'')!==process.env.EXPECTED_A08_NEUTRAL_REVIEW)throw Error('Missing or unexpected required A08 neutral capability');
+  if(neutralCap!==undefined&&(neutralCap!=='neutral-v1'||exhaustReview!=='conformal-v1'||!neutralSource))throw Error('Unknown A08 neutral capability');
+  if(served.a08_neutral_review!==neutralCap)throw Error('Wrong served A08 neutral capability');
+  const wingCap=manifest.a08_wing_review;
+  if(process.env.EXPECTED_A08_WING_REVIEW!==undefined&&(wingCap||'')!==process.env.EXPECTED_A08_WING_REVIEW)throw Error('Missing or unexpected required A08 wing capability');
+  if(wingCap!==undefined&&(wingCap!=='wing-v1'||neutralCap!=='neutral-v1'||!wingSource||!wingSeated))throw Error('Unknown A08 wing capability');
+  for(const key of ['a08_wing_review','a08_wing_source_sha256','a08_wing_seated_source_sha256'])
+    if(served[key]!==manifest[key])throw Error('Wrong served '+key);
   const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-  const reports=[],optionalReports=[],cockpitReports=[],exhaustReports=[];
+  const reports=[],optionalReports=[],cockpitReports=[],exhaustReports=[],neutralReports=[],wingReports=[];
   try{
     for(const [alias,width,height] of [['a08',1280,720],['bombardero',844,390]]){
       const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
@@ -70,6 +87,8 @@ const fs=require('node:fs');
         if(await standardLink.getAttribute('aria-current')!=='page')throw Error('Wrong initial A08 finish selection');
       }
       if(await reviewMenu.locator('a[data-a08-view="motores"]').count()!==(macroCap?1:0))throw Error('A08 macro link differs from manifest capability');
+      if(await reviewMenu.locator('a[data-a08-mode="revision-paneles"]').count()!==(neutralCap?1:0))throw Error('A08 panel link differs from manifest capability');
+      if(await reviewMenu.locator('a[data-a08-mode="revision-alas"]').count()!==(wingCap?1:0))throw Error('A08 wing link differs from manifest capability');
       await menu.locator('summary').click();
       await page.waitForTimeout(1000);
       const canvas=page.locator('canvas').first();
@@ -162,6 +181,66 @@ const fs=require('node:fs');
               if(general.focus!==undefined||general.triangles!==fourth.triangles||Math.abs(general.width_ratio-fourth.width_ratio)>.001||Math.abs(general.height_ratio-fourth.height_ratio)>.001)throw Error('Macro menu failed general-view restoration');
               fs.writeFileSync(out+'/macro-'+alias+'.json',JSON.stringify({alias,macro,general,macroChanged},null,2));
             }
+            if(neutralCap){
+              await menu.locator('summary').click();
+              const neutralLink=reviewMenu.locator('a[data-a08-mode="revision-paneles"]');
+              const target=new URL(await neutralLink.getAttribute('href'),page.url());
+              if(target.searchParams.get('unidad')!==alias||target.searchParams.get('arte')!=='revision-paneles'||target.searchParams.has('vista'))throw Error('Invalid neutral menu destination');
+              await Promise.all([page.waitForURL(u=>u.searchParams.get('arte')==='revision-paneles'),neutralLink.click()]);
+              await page.waitForFunction(()=>window.__tarvokaA08Entry?.review==='neutral'&&window.__tarvokaA08Entry.review_active===true,null,{timeout:180000});
+              const neutral=await page.evaluate(()=>window.__tarvokaA08Entry);
+              for(const key of ['role','revision','review_active','review_extra_triangles','same_selector','lod','stage','factions','damage_states','visible_meshes','triangles','transparent'])
+                if(neutral[key]!==fourth[key])throw Error('Neutral material mode changed geometry/state: '+key);
+              if(neutral.focus!==undefined||JSON.stringify(neutral.actions)!==JSON.stringify(fourth.actions)||!(neutral.width_ratio>0&&neutral.width_ratio<=.84)||!(neutral.height_ratio>0&&neutral.height_ratio<=.80))throw Error('Wrong neutral native state or frame');
+              await page.waitForTimeout(1000);
+              const neutralPng=PNG.sync.read(await page.screenshot({path:out+'/a08-neutral-'+alias+'.png'}));
+              if(neutralPng.width!==width||neutralPng.height!==height)throw Error('Wrong neutral screenshot dimensions');
+              let changed=0;
+              for(let i=0;i<neutralPng.data.length;i+=4){
+                if(neutralPng.data[i+3]!==255)throw Error('Nonopaque neutral framebuffer');
+                if(Math.max(...[0,1,2].map(k=>Math.abs(neutralPng.data[i+k]-fourthPng.data[i+k])))>6)changed++;
+              }
+              if(changed<100)throw Error('Neutral material mode not visibly different');
+              await menu.locator('summary').click();
+              const active=reviewMenu.locator('[aria-current="page"]');
+              if(await active.count()!==1||await active.getAttribute('data-a08-mode')!=='revision-paneles')throw Error('Wrong active neutral mode');
+              if(wingCap){
+                const wingLink=reviewMenu.locator('a[data-a08-mode="revision-alas"]');
+                const wingTarget=new URL(await wingLink.getAttribute('href'),page.url());
+                if(wingTarget.searchParams.get('unidad')!==alias||wingTarget.searchParams.get('arte')!=='revision-alas'||wingTarget.searchParams.has('vista'))throw Error('Invalid wing menu destination');
+                await Promise.all([page.waitForURL(u=>u.searchParams.get('arte')==='revision-alas'),wingLink.click()]);
+                await page.waitForFunction(()=>window.__tarvokaA08Entry?.review==='wing'&&window.__tarvokaA08Entry.review_active===true,null,{timeout:180000});
+                const wing=await page.evaluate(()=>window.__tarvokaA08Entry);
+                for(const key of ['role','revision','same_selector','lod','stage','factions','damage_states','transparent'])
+                  if(wing[key]!==neutral[key])throw Error('Wing mode changed native state: '+key);
+                if(wing.triangles!==4988||wing.visible_meshes!==116||wing.triangles!==neutral.triangles+168||wing.visible_meshes!==neutral.visible_meshes+6||wing.review_extra_triangles!==1332)throw Error('Unexpected wing geometry budget');
+                if(wing.focus!==undefined||JSON.stringify(wing.actions)!==JSON.stringify(neutral.actions)||!(wing.width_ratio>0&&wing.width_ratio<=.84)||!(wing.height_ratio>0&&wing.height_ratio<=.80))throw Error('Wrong wing state or frame');
+                await page.waitForTimeout(1000);
+                const wingPng=PNG.sync.read(await page.screenshot({path:out+'/a08-wing-'+alias+'.png'}));
+                if(wingPng.width!==width||wingPng.height!==height)throw Error('Wrong wing screenshot dimensions');
+                let wingChanged=0;
+                for(let i=0;i<wingPng.data.length;i+=4){
+                  if(wingPng.data[i+3]!==255)throw Error('Nonopaque wing framebuffer');
+                  if(Math.max(...[0,1,2].map(k=>Math.abs(wingPng.data[i+k]-neutralPng.data[i+k])))>6)wingChanged++;
+                }
+                if(wingChanged<20)throw Error('Wing finish not visibly different');
+                await menu.locator('summary').click();
+                if(await active.count()!==1||await active.getAttribute('data-a08-mode')!=='revision-alas')throw Error('Wrong active wing mode');
+                await Promise.all([page.waitForURL(u=>u.searchParams.get('arte')==='revision-paneles'),reviewMenu.locator('a[data-a08-mode="revision-paneles"]').click()]);
+                await page.waitForFunction(()=>window.__tarvokaA08Entry?.review==='neutral'&&window.__tarvokaA08Entry.review_active===true,null,{timeout:180000});
+                const restoredNeutral=await page.evaluate(()=>window.__tarvokaA08Entry);
+                for(const key of ['review','review_active','review_extra_triangles','triangles','visible_meshes','lod','stage'])
+                  if(restoredNeutral[key]!==neutral[key])throw Error('Wing mode failed neutral restoration: '+key);
+                if(Math.abs(restoredNeutral.width_ratio-neutral.width_ratio)>.001||Math.abs(restoredNeutral.height_ratio-neutral.height_ratio)>.001)throw Error('Wing mode failed frame restoration');
+                wingReports.push({alias,width,height,wing,wingChanged,restoredNeutral,errors:[...errors]});
+                await menu.locator('summary').click();
+              }
+              await Promise.all([page.waitForURL(u=>u.searchParams.get('arte')==='revision-motores'),reviewMenu.locator('a[data-a08-mode="revision-motores"]').click()]);
+              await page.waitForFunction(()=>window.__tarvokaA08Entry?.review==='exhaust'&&window.__tarvokaA08Entry.review_active===true,null,{timeout:180000});
+              const restored=await page.evaluate(()=>window.__tarvokaA08Entry);
+              if(restored.focus!==undefined||restored.triangles!==fourth.triangles||restored.visible_meshes!==fourth.visible_meshes||Math.abs(restored.width_ratio-fourth.width_ratio)>.001||Math.abs(restored.height_ratio-fourth.height_ratio)>.001)throw Error('Neutral mode failed to restore prior finish');
+              neutralReports.push({alias,width,height,info:neutral,changed,errors:[...errors]});
+            }
             url.searchParams.set('arte','revision-cabina');
             await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000});
             await page.waitForFunction(()=>window.__tarvokaA08Entry?.review==='cockpit'&&window.__tarvokaA08Entry.review_active===true,null,{timeout:180000});
@@ -197,6 +276,15 @@ const fs=require('node:fs');
     if(exhaustReview){
       fs.writeFileSync(out+'/exhaust-review.json',JSON.stringify({manifest,served,base,reports:exhaustReports},null,2));
       console.log('PASS A08 EXHAUST REAL WEBGL',exhaustReview);
+    }
+    if(neutralCap){
+      fs.writeFileSync(out+'/neutral-review.json',JSON.stringify({manifest,served,base,reports:neutralReports},null,2));
+      console.log('PASS A08 NEUTRAL REAL WEBGL',neutralCap);
+    }
+    if(wingCap){
+      if(wingReports.length!==2)throw Error('Missing wing browser layouts');
+      fs.writeFileSync(out+'/wing-review.json',JSON.stringify({manifest,served,base,reports:wingReports},null,2));
+      console.log('PASS A08 WING REAL WEBGL',wingCap);
     }
     fs.writeFileSync(out+'/report.json',JSON.stringify({manifest,served,base,reports},null,2));
     console.log('PASS A08 REAL UNIFIED WEBGL',revision);

@@ -2,7 +2,7 @@ name: Publish TARVOKA native 3D art studio
 
 on:
   push:
-    branches: [main, fix/approved-buildings-retire-power-20261202, feat/weather-biomes-v21-20261202, feat/campamentos-visor-integrado-20261123, art/camp-supply-v4-20261124, art/camp-recon-v3-20261124, art/camp-defense-v3-20261125, art/camp-medical-v3-20261125, art/destroyer-hull-v1-20261125]
+    branches: [main, integration/a08-wing-web-provenance-20261207, fix/approved-buildings-retire-power-20261202, feat/weather-biomes-v21-20261202, feat/campamentos-visor-integrado-20261123, art/camp-supply-v4-20261124, art/camp-recon-v3-20261124, art/camp-defense-v3-20261125, art/camp-medical-v3-20261125, art/destroyer-hull-v1-20261125]
     paths:
       - "scripts/ui/A01Recon*.gd"
       - "tests/test_a01_recon_*.gd"
@@ -10,6 +10,10 @@ on:
       - "scripts/ui/A08BomberV1.gd"
       - "scripts/ui/A08InspectionFinishV110.gd"
       - "scripts/ui/A08ExhaustInspectionReview.gd"
+      - "scripts/ui/A08NeutralPanelFinishReview.gd"
+      - "scripts/ui/A08SeatedWingJoinReview.gd"
+      - "scripts/ui/A08WingJoinFinishReview.gd"
+      - "tests/test_a08_wing_studio.gd"
       - "tests/test_a08_shared_studio.gd"
       - "tools/check_a08_shared_webgl.cjs"
       - "tools/check_guard_lower_face_webgl.cjs"
@@ -289,6 +293,10 @@ on:
       - "scripts/ui/A08BomberV1.gd"
       - "scripts/ui/A08InspectionFinishV110.gd"
       - "scripts/ui/A08ExhaustInspectionReview.gd"
+      - "scripts/ui/A08NeutralPanelFinishReview.gd"
+      - "scripts/ui/A08SeatedWingJoinReview.gd"
+      - "scripts/ui/A08WingJoinFinishReview.gd"
+      - "tests/test_a08_wing_studio.gd"
       - "tests/test_a08_shared_studio.gd"
       - "tools/check_a08_shared_webgl.cjs"
       - "tools/check_guard_lower_face_webgl.cjs"
@@ -374,7 +382,7 @@ concurrency:
   # deployment, and the city preview's workflow_run follows native success.
   # Preserve the dedicated city V16 publish slot and ignored-check isolation.
   group: >-
-    ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/integration/m07-v13-studio-20261202') && 'tarvoka-m07-manual-preview' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/fix/approved-buildings-retire-power-20261202') && 'tarvoka-approved-buildings-preview' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/feat/weather-biomes-v21-20261202') && 'tarvoka-weather-v21-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-medical-v3-20261125') && 'tarvoka-medical-v3-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-medical-v3-20261125') && 'tarvoka-medical-v3-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-defense-v3-20261125') && 'tarvoka-defense-v3-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-defense-v3-20261125') && 'tarvoka-defense-v3-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-recon-v3-20261124') && 'tarvoka-recon-v3-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-recon-v3-20261124') && 'tarvoka-recon-v3-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-supply-v4-20261124') && 'tarvoka-supply-v4-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-supply-v4-20261124') && 'tarvoka-supply-v4-preview' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v17-limb-proportions-20261125' && 'tarvoka-engineer-v17-limb-proportions-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v17-continuous-outer-armor-20261123' && 'tarvoka-engineer-v17-shared-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/campamentos-visor-integrado-20261123' && 'tarvoka-four-camps-rebased-pr' || github.event_name == 'push' && github.ref == 'refs/heads/feat/campamentos-visor-integrado-20261123' && 'tarvoka-four-camps-rebased-push' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-v13-tail-gimbal-surface-polish-20261123' && 'tarvoka-a01-v13-unique-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-recon-v11-aerodynamic-body-and-conformal-paint-20261122' && 'tarvoka-a01-v12-unique-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/hq-v24-live-shared-pages-integration-20261121' && 'tarvoka-hq-v24-actual-pages-check' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v11-integrated-hq-v24-20261121' && 'tarvoka-engineer-v11-hq24-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v10-anatomic-arms-workhand-20261121' && 'tarvoka-engineer-v10-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/infantry-engineer-v6-360-hinge-continuity-20261121' && 'tarvoka-engineer-v6-hinge-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-recon-uav-v1-studio-20261120' && 'tarvoka-a01-v6-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-six-core-camps-20261120' && 'tarvoka-infantry-six-camps-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-v3-tactical-color-lod-studio-20261120' && 'tarvoka-infantry-v3-tactical-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-v2-in-one-studio-20261120' && 'tarvoka-infantry-v2-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v6-consolidated-service-hardware-20261120' && 'tarvoka-g16-v6-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v5-materials-glazing-damage-20261120' && 'tarvoka-g16-v5-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v4-body-sculpt-wreck-studio-20261119' && 'tarvoka-g16-v4-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v1-armored-logistics-studio-20261119' && 'tarvoka-g16-v3-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g15-v11-wheel-sidewall-cab-360-20261119' && 'tarvoka-g15-v11-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/g15-v11b-physical-contour-closure-20261119' && 'tarvoka-g15-v11b-pages-review' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(studio): ship civilian city V16 unified buildings') && 'tarvoka-city-v16-native-publish' || github.event_name == 'workflow_run' && (github.event.workflow_run.conclusion != 'success' || github.event.workflow_run.event != 'push') && 'tarvoka-pages-ignored-checks' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'art(infantry): integrate Engineer V11') && 'tarvoka-engineer-v11-hq24-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(workshop-pages):') && 'tarvoka-workshop-auto-lod-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-pages):') && 'tarvoka-g16-v3-verified-main-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-v4-pages):') && 'tarvoka-g16-v4-verified-main-deploy' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-v5-pages):') && 'tarvoka-g16-v5-verified-main-publish' || (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') && 'tarvoka-native-studio-main-publish' || github.event_name == 'pull_request' && format('tarvoka-native-studio-pr-{0}', github.event.pull_request.number) || 'tarvoka-native-3d-studio-build' }}
+    ${{ github.ref == 'refs/heads/integration/a08-wing-web-provenance-20261207' && 'tarvoka-a08-wing-web-isolated' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/integration/m07-v13-studio-20261202') && 'tarvoka-m07-manual-preview' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/fix/approved-buildings-retire-power-20261202') && 'tarvoka-approved-buildings-preview' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/feat/weather-biomes-v21-20261202') && 'tarvoka-weather-v21-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-medical-v3-20261125') && 'tarvoka-medical-v3-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-medical-v3-20261125') && 'tarvoka-medical-v3-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-defense-v3-20261125') && 'tarvoka-defense-v3-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-defense-v3-20261125') && 'tarvoka-defense-v3-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-recon-v3-20261124') && 'tarvoka-recon-v3-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-recon-v3-20261124') && 'tarvoka-recon-v3-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-supply-v4-20261124') && 'tarvoka-supply-v4-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-supply-v4-20261124') && 'tarvoka-supply-v4-preview' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v17-limb-proportions-20261125' && 'tarvoka-engineer-v17-limb-proportions-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v17-continuous-outer-armor-20261123' && 'tarvoka-engineer-v17-shared-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/campamentos-visor-integrado-20261123' && 'tarvoka-four-camps-rebased-pr' || github.event_name == 'push' && github.ref == 'refs/heads/feat/campamentos-visor-integrado-20261123' && 'tarvoka-four-camps-rebased-push' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-v13-tail-gimbal-surface-polish-20261123' && 'tarvoka-a01-v13-unique-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-recon-v11-aerodynamic-body-and-conformal-paint-20261122' && 'tarvoka-a01-v12-unique-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/hq-v24-live-shared-pages-integration-20261121' && 'tarvoka-hq-v24-actual-pages-check' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v11-integrated-hq-v24-20261121' && 'tarvoka-engineer-v11-hq24-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v10-anatomic-arms-workhand-20261121' && 'tarvoka-engineer-v10-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/infantry-engineer-v6-360-hinge-continuity-20261121' && 'tarvoka-engineer-v6-hinge-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-recon-uav-v1-studio-20261120' && 'tarvoka-a01-v6-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-six-core-camps-20261120' && 'tarvoka-infantry-six-camps-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-v3-tactical-color-lod-studio-20261120' && 'tarvoka-infantry-v3-tactical-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-v2-in-one-studio-20261120' && 'tarvoka-infantry-v2-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v6-consolidated-service-hardware-20261120' && 'tarvoka-g16-v6-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v5-materials-glazing-damage-20261120' && 'tarvoka-g16-v5-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v4-body-sculpt-wreck-studio-20261119' && 'tarvoka-g16-v4-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v1-armored-logistics-studio-20261119' && 'tarvoka-g16-v3-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g15-v11-wheel-sidewall-cab-360-20261119' && 'tarvoka-g15-v11-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/g15-v11b-physical-contour-closure-20261119' && 'tarvoka-g15-v11b-pages-review' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(studio): ship civilian city V16 unified buildings') && 'tarvoka-city-v16-native-publish' || github.event_name == 'workflow_run' && (github.event.workflow_run.conclusion != 'success' || github.event.workflow_run.event != 'push') && 'tarvoka-pages-ignored-checks' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'art(infantry): integrate Engineer V11') && 'tarvoka-engineer-v11-hq24-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(workshop-pages):') && 'tarvoka-workshop-auto-lod-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-pages):') && 'tarvoka-g16-v3-verified-main-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-v4-pages):') && 'tarvoka-g16-v4-verified-main-deploy' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-v5-pages):') && 'tarvoka-g16-v5-verified-main-publish' || (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') && 'tarvoka-native-studio-main-publish' || github.event_name == 'pull_request' && format('tarvoka-native-studio-pr-{0}', github.event.pull_request.number) || 'tarvoka-native-3d-studio-build' }}
   cancel-in-progress: false
 
 jobs:
@@ -393,6 +401,11 @@ jobs:
       a08_exhaust_source_sha256: ${{ steps.studio_identity.outputs.a08_exhaust_source_sha256 }}
       a08_exhaust_review: ${{ steps.studio_identity.outputs.a08_exhaust_review }}
       a08_engine_macro: ${{ steps.studio_identity.outputs.a08_engine_macro }}
+      a08_neutral_source_sha256: ${{ steps.studio_identity.outputs.a08_neutral_source_sha256 }}
+      a08_neutral_review: ${{ steps.studio_identity.outputs.a08_neutral_review }}
+      a08_wing_seated_source_sha256: ${{ steps.studio_identity.outputs.a08_wing_seated_source_sha256 }}
+      a08_wing_source_sha256: ${{ steps.studio_identity.outputs.a08_wing_source_sha256 }}
+      a08_wing_review: ${{ steps.studio_identity.outputs.a08_wing_review }}
       a07_source_sha256: ${{ steps.studio_identity.outputs.a07_source_sha256 }}
       medic_revision: ${{ steps.studio_identity.outputs.medic_revision }}
       medic_sculpt_sha: ${{ steps.studio_identity.outputs.medic_sculpt_sha }}
@@ -419,7 +432,7 @@ jobs:
       - name: Retrieve the exact nine V15 sprites shipped by Android
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || (github.ref == 'refs/heads/main' && github.event_name != 'workflow_run' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/integration/m07-v13-studio-20261202') || github.ref == 'refs/heads/fix/approved-buildings-retire-power-20261202' || github.ref == 'refs/heads/feat/weather-biomes-v21-20261202' || github.ref == 'refs/heads/feat/campamentos-visor-integrado-20261123' || github.ref == 'refs/heads/art/camp-supply-v4-20261124' || github.ref == 'refs/heads/art/camp-recon-v3-20261124' || github.ref == 'refs/heads/art/camp-defense-v3-20261125' || github.ref == 'refs/heads/art/camp-medical-v3-20261125' || github.ref == 'refs/heads/art/destroyer-hull-v1-20261125') && github.sha || 'main' }}
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || (github.ref == 'refs/heads/main' && github.event_name != 'workflow_run' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/integration/m07-v13-studio-20261202') || github.ref == 'refs/heads/fix/approved-buildings-retire-power-20261202' || github.ref == 'refs/heads/feat/weather-biomes-v21-20261202' || github.ref == 'refs/heads/feat/campamentos-visor-integrado-20261123' || github.ref == 'refs/heads/art/camp-supply-v4-20261124' || github.ref == 'refs/heads/art/camp-recon-v3-20261124' || github.ref == 'refs/heads/art/camp-defense-v3-20261125' || github.ref == 'refs/heads/art/camp-medical-v3-20261125' || github.ref == 'refs/heads/art/destroyer-hull-v1-20261125' || github.ref == 'refs/heads/integration/a08-wing-web-provenance-20261207') && github.sha || 'main' }}
           path: hq-android-v15
           persist-credentials: false
       - name: Include V15 source PNGs in the HQ 3D showroom before import
@@ -518,6 +531,25 @@ jobs:
               test -s hq-android-v15/scripts/ui/A08ExhaustInspectionReview.gd
               cp hq-android-v15/scripts/ui/A08ExhaustInspectionReview.gd scripts/ui/
               cmp -s hq-android-v15/scripts/ui/A08ExhaustInspectionReview.gd scripts/ui/A08ExhaustInspectionReview.gd
+            fi
+            if grep -Fq "res://scripts/ui/A08NeutralPanelFinishReview.gd" scripts/ui/A08BomberV1.gd; then
+              test -s hq-android-v15/scripts/ui/A08NeutralPanelFinishReview.gd
+              cp hq-android-v15/scripts/ui/A08NeutralPanelFinishReview.gd scripts/ui/
+              cmp -s hq-android-v15/scripts/ui/A08NeutralPanelFinishReview.gd scripts/ui/A08NeutralPanelFinishReview.gd
+            fi
+            if grep -Fq "res://scripts/ui/A08SeatedWingJoinReview.gd" scripts/ui/A08BomberV1.gd; then
+              test -s hq-android-v15/scripts/ui/A08SeatedWingJoinReview.gd
+              cp hq-android-v15/scripts/ui/A08SeatedWingJoinReview.gd scripts/ui/
+              cmp -s hq-android-v15/scripts/ui/A08SeatedWingJoinReview.gd scripts/ui/A08SeatedWingJoinReview.gd
+            fi
+            if grep -Fq "res://scripts/ui/A08WingJoinFinishReview.gd" scripts/ui/A08BomberV1.gd; then
+              test -s hq-android-v15/scripts/ui/A08WingJoinFinishReview.gd
+              cp hq-android-v15/scripts/ui/A08WingJoinFinishReview.gd scripts/ui/
+              cmp -s hq-android-v15/scripts/ui/A08WingJoinFinishReview.gd scripts/ui/A08WingJoinFinishReview.gd
+            fi
+            if grep -Fq 'revision-alas' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+              test -s hq-android-v15/tests/test_a08_wing_studio.gd
+              cp hq-android-v15/tests/test_a08_wing_studio.gd tests/
             fi
             test -s hq-android-v15/tests/test_a08_shared_studio.gd
             cp hq-android-v15/tests/test_a08_shared_studio.gd tests/
@@ -966,7 +998,23 @@ jobs:
             grep -Fq 'result["focus"]="engines"' scripts/ui/BastionStudioAdapter.gd
             printf '%s\n' 'rear-pair-v1' >/tmp/tarvoka-a08-required-engine-macro
           fi
-          if [[ "$GITHUB_REF" == "refs/heads/feat/weather-biomes-v21-20261202" || "$GITHUB_REF" == "refs/heads/integration/m07-v13-studio-20261202" || "$GITHUB_REF" == "refs/heads/fix/approved-buildings-retire-power-20261202" ]]; then
+          if grep -Fq 'revision-paneles' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+            grep -Fq 'revision-paneles' scripts/ui/BastionStudioAdapter.gd
+            grep -Fq '_a08_neutral_requested' scripts/ui/BastionStudioAdapter.gd
+            test -s scripts/ui/A08NeutralPanelFinishReview.gd
+            cmp -s hq-android-v15/scripts/ui/A08NeutralPanelFinishReview.gd scripts/ui/A08NeutralPanelFinishReview.gd
+            printf '%s\n' 'neutral-v1' >/tmp/tarvoka-a08-required-neutral-review
+          fi
+          if grep -Fq 'revision-alas' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+            grep -Fq 'revision-alas' scripts/ui/BastionStudioAdapter.gd
+            grep -Fq '_a08_wing_requested' scripts/ui/BastionStudioAdapter.gd
+            test -s scripts/ui/A08SeatedWingJoinReview.gd
+            cmp -s hq-android-v15/scripts/ui/A08SeatedWingJoinReview.gd scripts/ui/A08SeatedWingJoinReview.gd
+            test -s scripts/ui/A08WingJoinFinishReview.gd
+            cmp -s hq-android-v15/scripts/ui/A08WingJoinFinishReview.gd scripts/ui/A08WingJoinFinishReview.gd
+            printf '%s\n' 'wing-v1' >/tmp/tarvoka-a08-required-wing-review
+          fi
+          if [[ "$GITHUB_REF" == "refs/heads/integration/a08-wing-web-provenance-20261207" || "$GITHUB_REF" == "refs/heads/feat/weather-biomes-v21-20261202" || "$GITHUB_REF" == "refs/heads/integration/m07-v13-studio-20261202" || "$GITHUB_REF" == "refs/heads/fix/approved-buildings-retire-power-20261202" ]]; then
             test "$(cat /tmp/tarvoka-studio-source-sha)" = "$GITHUB_SHA"
           fi
           if [[ "$GITHUB_REF" == "refs/heads/integration/m07-v13-studio-20261202" ]]; then
@@ -993,6 +1041,18 @@ jobs:
             if grep -Fq "res://scripts/ui/A08ExhaustInspectionReview.gd" scripts/ui/A08BomberV1.gd; then
               test -s scripts/ui/A08ExhaustInspectionReview.gd
               sha256sum scripts/ui/A08ExhaustInspectionReview.gd >> /tmp/tarvoka-a08-model.sha256
+            fi
+            if grep -Fq "res://scripts/ui/A08NeutralPanelFinishReview.gd" scripts/ui/A08BomberV1.gd; then
+              test -s scripts/ui/A08NeutralPanelFinishReview.gd
+              sha256sum scripts/ui/A08NeutralPanelFinishReview.gd >> /tmp/tarvoka-a08-model.sha256
+            fi
+            if grep -Fq "res://scripts/ui/A08SeatedWingJoinReview.gd" scripts/ui/A08BomberV1.gd; then
+              test -s scripts/ui/A08SeatedWingJoinReview.gd
+              sha256sum scripts/ui/A08SeatedWingJoinReview.gd >> /tmp/tarvoka-a08-model.sha256
+            fi
+            if grep -Fq "res://scripts/ui/A08WingJoinFinishReview.gd" scripts/ui/A08BomberV1.gd; then
+              test -s scripts/ui/A08WingJoinFinishReview.gd
+              sha256sum scripts/ui/A08WingJoinFinishReview.gd >> /tmp/tarvoka-a08-model.sha256
             fi
           fi
           # Preserve exact M01 proof sources alongside the other QA helper.
@@ -1978,6 +2038,12 @@ jobs:
             timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_shared_studio.gd 2>&1 | tee /tmp/a08-studio-pages.log
             if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-studio-pages.log; then exit 1; fi
             grep -F 'PASS A08 shared Studio' /tmp/a08-studio-pages.log
+          fi
+          if grep -Fq 'revision-alas' scripts/ui/BastionStudioAdapter.gd; then
+            test -s tests/test_a08_wing_studio.gd
+            timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_wing_studio.gd 2>&1 | tee /tmp/a08-wing-pages.log
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-wing-pages.log; then exit 1; fi
+            grep -F 'PASS A08 WING STUDIO:' /tmp/a08-wing-pages.log
           fi
           # Test V21 after the editor import, before other shared Studio QA.
           if [ -s tests/test_weather_biome_studio.gd ]; then
@@ -3403,6 +3469,38 @@ jobs:
                       assert b'const FLAG:String="a08_exhaust_conformal_review"' in exhaust_source.read_bytes() and b'_a08_exhaust_requested' in adapter.read_bytes(), 'Incomplete exhaust Studio integration'
                       assert info.get('a08_cockpit_review') == 'conformal-v1', 'Missing predecessor cockpit review'
                       info['a08_exhaust_review'] = 'conformal-v1'
+              if b'res://scripts/ui/A08NeutralPanelFinishReview.gd' in bomber_source.read_bytes():
+                  neutral_source = Path('scripts/ui/A08NeutralPanelFinishReview.gd')
+                  assert neutral_source.is_file() and neutral_source.stat().st_size > 0, 'Missing A08 neutral panel dependency'
+                  assert b'const FLAG:String="a08_neutral_panel_finish_review"' in neutral_source.read_bytes(), 'Wrong A08 neutral panel source'
+                  info['a08_neutral_source_sha256'] = hashlib.sha256(neutral_source.read_bytes()).hexdigest()
+                  neutral_adapter = Path('scripts/ui/BastionStudioAdapter.gd')
+                  if neutral_adapter.is_file() and b'revision-paneles' in neutral_adapter.read_bytes():
+                      assert b'_a08_neutral_requested' in neutral_adapter.read_bytes() and b'A08NeutralReview.FLAG' in neutral_adapter.read_bytes(), 'Incomplete A08 neutral Studio integration'
+                      assert info.get('a08_exhaust_review') == 'conformal-v1', 'Missing exhaust predecessor for neutral panels'
+                      info['a08_neutral_review'] = 'neutral-v1'
+              wing_paths = [["scripts/ui/A08SeatedWingJoinReview.gd","a08_wing_seated_source_sha256","a08_seated_wing_join_review"],["scripts/ui/A08WingJoinFinishReview.gd","a08_wing_source_sha256","a08_wing_join_detail_review"]]
+              wing_refs = [b'res://'+path.encode() in bomber_source.read_bytes() for path,_,_ in wing_paths]
+              wing_adapter_path = Path('scripts/ui/BastionStudioAdapter.gd')
+              wing_adapter = wing_adapter_path.read_bytes() if wing_adapter_path.is_file() else b''
+              wing_requested = b'revision-alas' in wing_adapter
+              if any(wing_refs) or wing_requested:
+                  assert all(wing_refs), 'Incomplete A08 wing model dependencies'
+                  for path,key,flag in wing_paths:
+                      dep = Path(path)
+                      assert dep.is_file() and dep.stat().st_size > 0, 'Missing A08 wing dependency: '+path
+                      assert ('const FLAG:String="'+flag+'"').encode() in dep.read_bytes(), 'Wrong A08 wing source: '+path
+                      info[key] = hashlib.sha256(dep.read_bytes()).hexdigest()
+                  if wing_requested:
+                      assert all(marker in wing_adapter for marker in (b'_a08_wing_requested',b'A08WingReview.FLAG',b'A08SeatedWingReview.FLAG')), 'Incomplete A08 wing Studio integration'
+                      assert info.get('a08_neutral_review') == 'neutral-v1', 'Missing neutral predecessor for A08 wings'
+                      info['a08_wing_review'] = 'wing-v1'
+          required_neutral = Path('/tmp/tarvoka-a08-required-neutral-review')
+          if required_neutral.is_file():
+              assert info.get('a08_neutral_review') == required_neutral.read_text().strip(), 'Required A08 neutral review lost during export'
+          required_wing = Path('/tmp/tarvoka-a08-required-wing-review')
+          if required_wing.is_file():
+              assert info.get('a08_wing_review') == required_wing.read_text().strip(), 'Required A08 wing review lost during export'
           required_exhaust = Path('/tmp/tarvoka-a08-required-exhaust-review')
           if required_exhaust.is_file():
               assert info.get('a08_exhaust_review') == required_exhaust.read_text().strip(), 'Required A08 exhaust capability lost during export'
@@ -3506,12 +3604,15 @@ jobs:
               ('revision-estructural', 'Estructural · revisión', 'a08_optional_review'),
               ('revision-cabina', 'Cabina · revisión', 'a08_cockpit_review'),
               ('revision-motores', 'Motores · revisión', 'a08_exhaust_review'),
+              ('revision-paneles', 'Paneles · revisión', 'a08_neutral_review'),
+              ('revision-alas', 'Alas · revisión', 'a08_wing_review'),
           ]
           a08_menu = ''
           if info.get('a08_optional_review') == 'structural-v1':
               links = []
               for mode, label, capability in a08_modes:
-                  if mode and info.get(capability) != ('structural-v1' if mode == 'revision-estructural' else 'conformal-v1'):
+                  expected_mode = {'revision-estructural':'structural-v1','revision-paneles':'neutral-v1','revision-alas':'wing-v1'}.get(mode,'conformal-v1')
+                  if mode and info.get(capability) != expected_mode:
                       continue
                   href = '?unidad=a08' + ('&amp;arte=' + mode if mode else '')
                   links.append('<a data-a08-mode="' + mode + '" href="' + href + '">' + html.escape(label) + '</a>')
@@ -3601,6 +3702,11 @@ jobs:
               output.write('a08_exhaust_source_sha256=' + info.get('a08_exhaust_source_sha256', '') + '\n')
               output.write('a08_exhaust_review=' + info.get('a08_exhaust_review', '') + '\n')
               output.write('a08_engine_macro=' + info.get('a08_engine_macro', '') + '\n')
+              output.write('a08_neutral_source_sha256=' + info.get('a08_neutral_source_sha256', '') + '\n')
+              output.write('a08_neutral_review=' + info.get('a08_neutral_review', '') + '\n')
+              output.write('a08_wing_seated_source_sha256=' + info.get('a08_wing_seated_source_sha256', '') + '\n')
+              output.write('a08_wing_source_sha256=' + info.get('a08_wing_source_sha256', '') + '\n')
+              output.write('a08_wing_review=' + info.get('a08_wing_review', '') + '\n')
               output.write('a07_source_sha256=' + info.get('a07_source_sha256', '') + '\n')
               output.write('medic_revision=' + info['medic_preview_revision'] + '\n')
               output.write('medic_sculpt_sha=' + info['medic_preview_sculpt_sha256'] + '\n')
@@ -4833,6 +4939,11 @@ jobs:
           EXPECTED_A08_EXHAUST: ${{ steps.studio_identity.outputs.a08_exhaust_source_sha256 }}
           EXPECTED_A08_EXHAUST_REVIEW: ${{ steps.studio_identity.outputs.a08_exhaust_review }}
           EXPECTED_A08_ENGINE_MACRO: ${{ steps.studio_identity.outputs.a08_engine_macro }}
+          EXPECTED_A08_NEUTRAL: ${{ steps.studio_identity.outputs.a08_neutral_source_sha256 }}
+          EXPECTED_A08_NEUTRAL_REVIEW: ${{ steps.studio_identity.outputs.a08_neutral_review }}
+          EXPECTED_A08_WING_SEATED: ${{ steps.studio_identity.outputs.a08_wing_seated_source_sha256 }}
+          EXPECTED_A08_WING: ${{ steps.studio_identity.outputs.a08_wing_source_sha256 }}
+          EXPECTED_A08_WING_REVIEW: ${{ steps.studio_identity.outputs.a08_wing_review }}
         run: |
           set -euo pipefail
           if [ ! -s scripts/ui/A08BomberV1.gd ]; then exit 0; fi
@@ -4943,6 +5054,11 @@ jobs:
           EXPECTED_A08_EXHAUST: ${{ needs.build.outputs.a08_exhaust_source_sha256 }}
           EXPECTED_A08_EXHAUST_REVIEW: ${{ needs.build.outputs.a08_exhaust_review }}
           EXPECTED_A08_ENGINE_MACRO: ${{ needs.build.outputs.a08_engine_macro }}
+          EXPECTED_A08_NEUTRAL: ${{ needs.build.outputs.a08_neutral_source_sha256 }}
+          EXPECTED_A08_NEUTRAL_REVIEW: ${{ needs.build.outputs.a08_neutral_review }}
+          EXPECTED_A08_WING_SEATED: ${{ needs.build.outputs.a08_wing_seated_source_sha256 }}
+          EXPECTED_A08_WING: ${{ needs.build.outputs.a08_wing_source_sha256 }}
+          EXPECTED_A08_WING_REVIEW: ${{ needs.build.outputs.a08_wing_review }}
           EXPECTED_MEDIC: ${{ needs.build.outputs.medic_revision }}
           EXPECTED_MEDIC_SCULPT: ${{ needs.build.outputs.medic_sculpt_sha }}
           EXPECTED_MEDIC_KIT: ${{ needs.build.outputs.medic_kit_sha }}
@@ -4978,6 +5094,18 @@ jobs:
           a08_exhaust = os.environ['EXPECTED_A08_EXHAUST']
           a08_exhaust_review = os.environ['EXPECTED_A08_EXHAUST_REVIEW']
           a08_engine_macro = os.environ['EXPECTED_A08_ENGINE_MACRO']
+          a08_neutral = os.environ['EXPECTED_A08_NEUTRAL']
+          a08_neutral_review = os.environ['EXPECTED_A08_NEUTRAL_REVIEW']
+          assert not a08_neutral or re.fullmatch('[a-f0-9]{64}',a08_neutral)
+          assert a08_neutral_review in ('','neutral-v1')
+          assert not a08_neutral_review or (a08_neutral and a08_exhaust_review=='conformal-v1')
+          a08_wing_seated = os.environ['EXPECTED_A08_WING_SEATED']
+          a08_wing = os.environ['EXPECTED_A08_WING']
+          a08_wing_review = os.environ['EXPECTED_A08_WING_REVIEW']
+          assert bool(a08_wing_seated) == bool(a08_wing)
+          assert all(not d or re.fullmatch('[a-f0-9]{64}',d) for d in (a08_wing_seated,a08_wing))
+          assert a08_wing_review in ('','wing-v1')
+          assert not a08_wing_review or (a08_wing and a08_neutral_review=='neutral-v1')
           assert a08_engine_macro in ('', 'rear-pair-v1')
           assert not a08_engine_macro or a08_exhaust_review == 'conformal-v1'
           assert a08_exhaust_review in ('', 'conformal-v1')
@@ -5071,6 +5199,11 @@ jobs:
                       assert manifest.get('a08_exhaust_source_sha256', '') == a08_exhaust, 'Public A08 exhaust dependency differs from tested source'
                       assert manifest.get('a08_exhaust_review', '') == a08_exhaust_review, 'Public A08 exhaust capability differs from tested source'
                       assert manifest.get('a08_engine_macro', '') == a08_engine_macro, 'Public A08 macro capability differs from tested source'
+                      assert manifest.get('a08_neutral_source_sha256','') == a08_neutral, 'Public A08 neutral source differs from tested source'
+                      assert manifest.get('a08_neutral_review','') == a08_neutral_review, 'Public A08 neutral capability differs from tested source'
+                      assert manifest.get('a08_wing_seated_source_sha256','') == a08_wing_seated, 'Public A08 wing identity differs: a08_wing_seated_source_sha256'
+                      assert manifest.get('a08_wing_source_sha256','') == a08_wing, 'Public A08 wing identity differs: a08_wing_source_sha256'
+                      assert manifest.get('a08_wing_review','') == a08_wing_review, 'Public A08 wing identity differs: a08_wing_review'
                       assert 'href="?unidad=a08"' in page and a08 in page
                   with fetch('index.pck', attempt) as response:
                       actual = hashlib.sha256()
@@ -5409,6 +5542,11 @@ jobs:
           EXPECTED_A08_EXHAUST: ${{ needs.build.outputs.a08_exhaust_source_sha256 }}
           EXPECTED_A08_EXHAUST_REVIEW: ${{ needs.build.outputs.a08_exhaust_review }}
           EXPECTED_A08_ENGINE_MACRO: ${{ needs.build.outputs.a08_engine_macro }}
+          EXPECTED_A08_NEUTRAL: ${{ needs.build.outputs.a08_neutral_source_sha256 }}
+          EXPECTED_A08_NEUTRAL_REVIEW: ${{ needs.build.outputs.a08_neutral_review }}
+          EXPECTED_A08_WING_SEATED: ${{ needs.build.outputs.a08_wing_seated_source_sha256 }}
+          EXPECTED_A08_WING: ${{ needs.build.outputs.a08_wing_source_sha256 }}
+          EXPECTED_A08_WING_REVIEW: ${{ needs.build.outputs.a08_wing_review }}
         run: |
           set -euo pipefail
           npm install --no-save playwright-core pngjs
