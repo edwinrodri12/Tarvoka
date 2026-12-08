@@ -1,7 +1,7 @@
 name: TARVOKA A08 immutable candidate WebGL replay
 on:
   push:
-    branches: ['qa/a08-exact-package-replay-20261208']
+    branches: ['qa/a08-exact-package-replay-20261208', 'staging/a08-six-mode-replay-current-main-20261208']
     paths: ['tools/extract_a08_replay_package.py','tools/test_extract_a08_replay_package.py','.github/workflows/a08-exact-package-replay.yml','qa/a08_replay_request.json']
   workflow_dispatch:
     inputs:
