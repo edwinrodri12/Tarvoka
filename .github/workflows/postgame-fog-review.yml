@@ -57,6 +57,7 @@ jobs:
             if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed|CanvasItem.*leaked|ObjectDB instances leaked' "$log"; then exit 1; fi
           done
           grep -Fxq 'PASS postgame OpenGL render: both real board views reveal terminal scene and restore active privacy' /tmp/postgame/test_postgame_fog_render.log
+          grep -Fxq 'PASS site marker OpenGL raster: 4 live badges removed, 24 invalid frames identical, 16 owner flags neutralized, 4 canonical captions' /tmp/postgame/test_postgame_fog_render.log
           grep -Fxq 'PASS postgame native 3D review: 20 scenes, elimination and both relay winners, both viewers, immutable saves and active fog restoration' /tmp/postgame/test_postgame_fog_3d.log
       - uses: actions/upload-artifact@v4
         if: always()
