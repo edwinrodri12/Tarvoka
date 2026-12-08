@@ -44,13 +44,13 @@ def audit(folder):
         values={a:delta(frames[left,a],frames[right,a]) for a in ANGLES}
         assert max(values.values())>=20, (left,right,values)
         changes[left+' -> '+right]=values
-    sheets=folder/'contact-sheets'; sheets.mkdir()
+    sheets=folder/'contact-sheets'; sheets.mkdir(exist_ok=True)
     for angle in ANGLES:
         sheet=Image.new('RGB',(1536,560),'#15242d'); draw=ImageDraw.Draw(sheet)
         draw.text((14,8),'TARVOKA | '+angle.replace('_',' ').upper()+' | same test lighting; different unit silhouettes',fill='#e0e8ed')
         for i,mode in enumerate(MODES):
             x=(i%4)*384; y=28+(i//4)*266
-            thumb=ImageOps.contain(frames[mode,angle],(372,232),Image.Resampling.LANCZOS)
+            thumb=ImageOps.contain(frames[mode,angle],(372,232),getattr(Image,'Resampling',Image).LANCZOS)
             sheet.paste(thumb,(x+(384-thumb.width)//2,y+(232-thumb.height)//2))
             m=r['results'][mode]['metrics']
             draw.text((x+8,y+237),f'{LABELS[i]} | {m["visible_meshes"]} meshes / {m["triangles"]} tris',fill='#e0e8ed')
