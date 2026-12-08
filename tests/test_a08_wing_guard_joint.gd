@@ -1,0 +1,129 @@
+extends "res://tests/test_a08_wing_studio.gd"
+
+const JOINT_OUT:String="res://build/qa/guard-a08-isolation/wing-joint"
+const GUARD_LABELS:Array[String]=["Biselado inferior · comparar","Casco curvo · comparar","Carcasa y cuello · comparar"]
+const GUARD_KEYS:Array[String]=["lower_body_review","head_review","shell_review"]
+
+func _press_guard_joint(studio:Control,label:String)->void:
+    var matches:Array[Button]=[]
+    for item in studio.find_children("*","Button",true,false):
+        var button:=item as Button
+        if button.text==label:
+            matches.append(button)
+    check(matches.size()==1,"one actual Guard comparison control "+label)
+    if matches.size()==1:
+        check(matches[0].is_visible_in_tree() and not matches[0].disabled,"usable Guard comparison "+label)
+        matches[0].pressed.emit()
+
+func _guard_joint_state(studio:Control)->Dictionary:
+    var receipt:Dictionary=studio.call("_guard_entry_evidence")
+    var result:Dictionary={}
+    for key in GUARD_KEYS:
+        var entry:Dictionary=receipt.get(key,{})
+        check(not entry.is_empty() and not entry.get("parts",[]).is_empty(),"real Guard meshes "+key)
+        result[key]=entry
+    return result
+
+func _run()->void:
+    root.size=Vector2i(1280,720)
+    var folder:String=ProjectSettings.globalize_path(JOINT_OUT)
+    check(DirAccess.make_dir_recursive_absolute(folder)==OK,"joint evidence directory")
+    var packed:=load("res://scenes/UnitArtStudioWeb.tscn") as PackedScene
+    if packed==null:
+        quit(1)
+        return
+    var studio:=packed.instantiate() as Control
+    root.add_child(studio)
+    await process_frame
+    await process_frame
+    studio.call("_studio_jump_category",0)
+    studio.call("_studio_select_tab",1)
+    var camera:=studio.get("camera") as Camera3D
+    var viewport:=studio.get("preview") as SubViewport
+    var factions:=studio.get("faction_picker") as OptionButton
+    var retired:Array[WeakRef]=[]
+    var rows:Array[Dictionary]=[]
+    for layout in range(2):
+        root.size=Vector2i(1280,720) if layout==0 else Vector2i(844,390)
+        await process_frame
+        await process_frame
+        var suffix:String="desktop" if layout==0 else "mobile"
+        for i in range(4):
+            var faction:int=layout*4+i
+            select_role(studio,"line")
+            await process_frame
+            factions.select(faction)
+            factions.item_selected.emit(faction)
+            await process_frame
+            check(not studio.get("_a08_wing_requested") and not studio.call("_a08_set_review_mode","wing"),"Guard cannot enable wing")
+            check(studio.call("_studio_apply_guard_entry","proteccion"),"certified Guard face entry")
+            await process_frame
+            var actor:=studio.get("model_root") as Node3D
+            var baseline:Dictionary=_guard_joint_state(studio)
+            for key in GUARD_KEYS:check(not baseline[key].get("active",true),"initial Guard comparison off "+key)
+            var transform:Transform3D=camera.global_transform
+            var size:float=camera.size
+            if i==0:await capture(studio,folder+"/guard_base_"+suffix+".png")
+            for j in range(3):
+                _press_guard_joint(studio,GUARD_LABELS[j])
+                var active:Dictionary=_guard_joint_state(studio)
+                for k in range(3):check(active[GUARD_KEYS[k]].get("active",false)==(k<=j),"independent Guard comparison "+GUARD_KEYS[k])
+                check(studio.get("model_root")==actor and camera.global_transform.is_equal_approx(transform) and is_equal_approx(camera.size,size),"same live Guard actor and camera")
+            if i==0:await capture(studio,folder+"/guard_all_"+suffix+".png")
+            for j in [2,1,0]:_press_guard_joint(studio,GUARD_LABELS[j])
+            check(_guard_joint_state(studio)==baseline,"all three exact Guard resources restored")
+            if i==0:await capture(studio,folder+"/guard_restored_"+suffix+".png")
+            for label in GUARD_LABELS:_press_guard_joint(studio,label)
+            retired.append(weakref(actor))
+            select_role(studio,"bomber")
+            await process_frame
+            studio.call("_a08_look","general")
+            check(studio.call("_guard_entry_evidence").is_empty(),"Guard receipt cannot leak to bomber")
+            check(not studio.call("_studio_apply_guard_entry","proteccion"),"Guard entry cannot mutate bomber")
+            mode_receipt(studio,"standard",13,0)
+            check(studio.call("_a08_set_review_mode","neutral"),"fifth A08 finish")
+            var neutral:Dictionary=neutral_receipt(studio,13,0)
+            var digest:String=state_digest(studio)
+            if i==0:await capture(studio,folder+"/neutral_"+suffix+".png")
+            check(studio.call("_a08_set_review_mode","wing"),"sixth A08 finish")
+            var wing:Dictionary=wing_receipt(studio,13,0)
+            var wing_actor:=studio.get("model_root") as Node3D
+            studio.call("_guard_lower_body_button")
+            studio.call("_guard_head_comparison_button")
+            studio.call("_guard_shell_comparison_button")
+            check(studio.get("model_root")==wing_actor and studio.call("_a08_entry_evidence")==wing,"Guard callbacks leave bomber unchanged")
+            if i==0:await capture(studio,folder+"/wing_"+suffix+".png")
+            studio.call("_studio_run_animation","damage_4")
+            wing_receipt(studio,13,4)
+            studio.call("_studio_run_animation","damage_0")
+            wing_receipt(studio,13,0)
+            check(studio.call("_a08_set_review_mode","neutral"),"wing restores prior mode")
+            neutral_receipt(studio,13,0)
+            check(state_digest(studio)==digest,"exact prior A08 material and geometry restoration")
+            if i==0:await capture(studio,folder+"/neutral_restored_"+suffix+".png")
+            check(studio.call("_a08_set_review_mode","wing"),"wing active before role exit")
+            retired.append(weakref(studio.get("model_root")))
+            studio.call("_a08_play","move")
+            select_role(studio,"line")
+            await process_frame
+            await process_frame
+            check(not studio.get("_a08_wing_requested") and not studio.get("_a08_neutral_requested") and not studio.get("_a08_camera_owned") and studio.get("_a08_tween")==null,"A08 option, camera and animation released")
+            check(studio.call("_a08_entry_evidence").is_empty(),"no stale bomber receipt")
+            var guard:Dictionary=studio.call("_guard_entry_evidence")
+            check(guard.get("role")=="line" and guard.get("lod")==13 and guard.get("physical")==false,"ordinary Guard restored")
+            check(studio.get("camera")==camera and studio.get("preview")==viewport,"same shared native scene")
+            rows.append({"faction":faction,"layout":suffix,"wing_triangles":wing.get("triangles"),"neutral_triangles":neutral.get("triangles"),"guard_comparisons":3,"roundtrip":true})
+    await process_frame
+    var retained:int=0
+    for item in retired:
+        if item.get_ref()!=null:retained+=1
+    check(retired.size()==16 and retained==0,"all joint role roots released")
+    var file:=FileAccess.open(folder+"/receipt.json",FileAccess.WRITE)
+    check(file!=null,"joint receipt")
+    if file!=null:
+        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"retired":retired.size(),"retained":retained,"failures":failures},"  "))
+        file.close()
+    studio.queue_free()
+    await process_frame
+    if failures==0:print("PASS A08 WING GUARD JOINT: eight factions, two new A08 modes and three Guard comparisons isolated")
+    quit(0 if failures==0 else 1)

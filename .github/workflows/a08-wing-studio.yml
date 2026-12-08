@@ -1,0 +1,81 @@
+name: TARVOKA A08 optional wing shared Studio QA
+on:
+  push:
+    branches: ['integration/a08-wing-native-studio-20261207', 'qa/a08-wing-fittings-receipt-20261207', 'qa/a08-wing-native-pointer-20261207']
+    paths: ['scripts/ui/A08BomberV1.gd','scripts/ui/A08SeatedWingJoinReview.gd','scripts/ui/A08WingJoinFinishReview.gd','scripts/ui/BastionStudioAdapter.gd','tests/test_a08_wing_studio.gd','.github/workflows/a08-wing-studio.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install exact engine and software rendering
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Verify actual shared native model and previous modes
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
+          out=build/qa/a08-wing-studio
+          mkdir -p "$out" build/qa/a08-neutral-panel-studio build/qa/a08-engine-macro
+          sha256sum scripts/ui/A08BomberV1.gd scripts/ui/A08SeatedWingJoinReview.gd scripts/ui/A08WingJoinFinishReview.gd scripts/ui/A08NeutralPanelFinishReview.gd scripts/ui/BastionStudioAdapter.gd tests/test_a08_wing_studio.gd tests/test_a08_neutral_panel_studio.gd tests/test_a08_engine_macro.gd > "$out/source.sha256"
+          timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          for test in test_a08_wing_studio test_a08_neutral_panel_studio test_a08_engine_macro; do
+            timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/${test}.gd" 2>&1 | tee "$out/${test}.log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/${test}.log"; then exit 1; fi
+          done
+          grep -F 'PASS A08 WING STUDIO' "$out/test_a08_wing_studio.log"
+          grep -F 'PASS A08 NEUTRAL STUDIO' "$out/test_a08_neutral_panel_studio.log"
+          grep -F 'PASS A08 ENGINE MACRO' "$out/test_a08_engine_macro.log"
+          sha256sum -c "$out/source.sha256"
+          /usr/bin/python3 - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          from PIL import Image,ImageChops
+          p=Path('build/qa/a08-wing-studio')
+          r=json.loads((p/'receipt.json').read_text())
+          assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
+          assert r['damage_pairs']==24 and r['retired']==6 and r['retained']==0
+          assert {x['layout'] for x in r['reports']}=={'desktop','mobile'}
+          names={f'{mode}_{layout}.png' for mode in ('neutral','wing','restored') for layout in ('desktop','mobile')}
+          assert {x.name for x in p.glob('*.png')}==names
+          result,hashes={},{}
+          for layout in ('desktop','mobile'):
+              images=[]
+              for mode in ('neutral','wing','restored'):
+                  f=p/f'{mode}_{layout}.png'
+                  with Image.open(f) as im:
+                      assert im.format=='PNG'
+                      images.append(im.convert('RGB'))
+                  hashes[f.name]=hashlib.sha256(f.read_bytes()).hexdigest()
+              a,b,c=images
+              assert a.size==b.size==c.size
+              def delta(x,y):
+                  rr,gg,bb=ImageChops.difference(x,y).split()
+                  return sum(ImageChops.lighter(ImageChops.lighter(rr,gg),bb).histogram()[7:])
+              changed,restored=delta(a,b),delta(a,c)
+              assert changed>=100,'wing option not visually distinguishable'
+              assert restored==0,'neutral restored frame differs'
+              result[layout]={'changed':changed,'restore':restored}
+              print('A08 WING STUDIO RASTER',layout,result[layout])
+          (p/'raster.json').write_text(json.dumps({'source_commit':r['source_commit'],'sha256':hashes,'differences':result},indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a08-wing-studio
+          path: |
+            build/qa/a08-wing-studio/
+            build/qa/a08-neutral-panel-studio/
+            build/qa/a08-engine-macro/
+          retention-days: 14
