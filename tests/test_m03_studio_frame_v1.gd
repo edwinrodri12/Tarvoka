@@ -75,6 +75,8 @@ func _run()->void:
     var cam:=Camera3D.new()
     view.add_child(cam)
     cam.current=true
+    cam.near=0.05
+    cam.far=4000.0
     var model:Node3D=Art.build(0,13,true)
     check(int(model.get_meta("m03_static_batch_replaced",0))-int(model.get_meta("m03_static_batch_created",0))>=20,"frame uses actual compact host model")
     view.add_child(model)
@@ -95,6 +97,11 @@ func _run()->void:
             for yaw in [0.0,90.0,180.0,270.0]:
                 model.rotation_degrees.y=yaw
                 check(Frame.fit(cam,model,view,points),"fit supported viewport")
+                check(cam.far==20.0 and is_equal_approx(cam.near,0.05),"scoped preview depth range")
+                var depth_transform:Transform3D=cam.global_transform.affine_inverse()*model.global_transform
+                for point in points:
+                    var depth:float=-(depth_transform*point).z
+                    check(depth>cam.near and depth<cam.far,"actual animation envelope inside depth planes")
                 var rect:Rect2=Frame.projected(cam,model,points)
                 var ratio:float=float(dimensions.x)/float(dimensions.y)
                 var h:float=cam.size/ratio if aspect==Camera3D.KEEP_WIDTH else cam.size
@@ -213,6 +220,38 @@ func _run()->void:
     detached.free()
     panel.detach_model()
     panel.free()
+    check(cam.far==20.0,"lease remains with outgoing live model")
+    var incoming:Node3D=Art.build(1,13,true)
+    view.add_child(incoming)
+    check(Frame.fit(cam,incoming,view,points) and cam.far==20.0,"incoming M03 inherits original lease")
+    model.free()
+    check(cam.far==20.0,"old model exit cannot restore incoming camera")
+    check(not Frame.fit(cam,incoming,view,bad) and cam.far==20.0,"invalid fit preserves active depth lease")
+    incoming.free()
+    check(cam.far==4000.0 and not cam.has_meta(Frame.DEPTH_LEASE),"final model exit restores original far plane")
+    var external:Node3D=Art.build(0,13,true)
+    view.add_child(external)
+    cam.far=100.0
+    check(Frame.fit(cam,external,view,points) and cam.far==20.0,"nondefault host far preserved")
+    cam.far=80.0
+    external.free()
+    check(cam.far==80.0 and not cam.has_meta(Frame.DEPTH_LEASE),"external far update is not overwritten")
+    var unsafe:Node3D=Art.build(0,13,true)
+    view.add_child(unsafe)
+    cam.far=100.0
+    check(Frame.fit(cam,unsafe,view,points) and cam.far==20.0,"valid scoped lease")
+    var large:=PackedVector3Array([Vector3(-20,-20,-20),Vector3(20,20,20)])
+    check(Frame.fit(cam,unsafe,view,large) and cam.far==100.0,"oversized envelope falls back without clipping")
+    check(Frame.fit(cam,unsafe,view,points) and cam.far==20.0,"normal envelope reacquires depth lease")
+    Frame.release_depth(cam)
+    check(cam.far==100.0,"explicit host release restores original range")
+    unsafe.free()
+    var other_model:=Node3D.new()
+    view.add_child(other_model)
+    check(Frame.fit(cam,other_model,view,points) and cam.far==100.0,"non-M03 fit does not take depth lease")
+    other_model.free()
+    if failures==0:
+        print("PASS M03 depth lease: animation envelope, replacement, exit, external override and oversized fallback")
     view.free()
     if failures==0:
         print("PASS M03 shared-camera helper: three viewport shapes, two aspect modes, four angles, stable D4 and zoom")
