@@ -53,7 +53,7 @@ static func snapshot(state: Dictionary, selected_id: String,
         if not candidate is Dictionary or not candidate.get("faction") is int or candidate["faction"] != side or not candidate.get("hp") is int or candidate["hp"] <= 0 or not candidate.get("id") is String or candidate["id"].is_empty():
             continue
         result["total"] = int(result["total"]) + 1
-        if can_order and Turns.can_act(candidate,side):
+        if can_order and _valid_action_flags(candidate) and Turns.can_act(candidate,side):
             result["ready"] = int(result["ready"]) + 1
         if not selected_id.is_empty() and candidate["id"] == selected_id:
             chosen = candidate
@@ -75,7 +75,11 @@ static func snapshot(state: Dictionary, selected_id: String,
         var role: String = str(chosen.get("role",""))
         var role_label: String = Roles.label(role) if Roles.valid(role) else "Unidad"
         result["selected"] = unit_id
-        if not Turns.can_act(chosen,side):
+        if not _valid_action_flags(chosen):
+            result["detail"] = "%s %s · ACCIONES NO DISPONIBLES · %s" % [role_label,unit_id,count_text]
+            result["state"] = "unavailable"
+            result["tint"] = MUTED
+        elif not Turns.can_act(chosen,side):
             result["detail"] = "%s %s · ACCIONES TERMINADAS · %s" % [role_label,unit_id,count_text]
             result["state"] = "used"
             result["tint"] = MUTED
@@ -86,3 +90,7 @@ static func snapshot(state: Dictionary, selected_id: String,
             result["state"] = "selected"
             result["tint"] = GREEN
     return result
+
+# Older role saves omit moved; acted is an explicit required flag.
+static func _valid_action_flags(unit: Dictionary) -> bool:
+    return unit.get("moved",false) is bool and unit.get("acted") is bool
