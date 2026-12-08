@@ -59,7 +59,9 @@ static func describe(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dict
         # Readiness is stricter than capture eligibility. An occupying
         # infantry unit may still capture after moving, but malformed action
         # flags must never advertise movement or enter the pathfinder.
-        var moved: Variant=unit.get("moved")
+        # Legacy role saves intentionally omit moved; Turns.can_move uses
+        # false for that absence. Explicit null or non-bool remains invalid.
+        var moved: Variant=unit.get("moved",false)
         var acted: Variant=unit.get("acted")
         var ready: bool=turn_side==viewer and moved is bool and acted is bool and not moved and not acted
         cap_units.append({
