@@ -453,6 +453,39 @@ func variant(faction:int,lod:int)->int:
         var image:Image=glazing.albedo_texture.get_image()
         check(image.get_pixel(32,12).v>image.get_pixel(32,52).v and image.get_pixel(0,12).v<image.get_pixel(32,12).v,"glazing upper reflection and dark frame")
         check(glazing==(m.get_node("Buque/CristalLateral_1") as MeshInstance3D).material_override,"shared glass per vessel")
+        # Check actual closed frame boxes, including mating faces and
+        # original glazing coverage, not only the configured dimensions.
+        var window_corners:int=0
+        for group in ["Frente","Lateral"]:
+            var windows:Array=[-1,0,1] if group=="Frente" else [-1,1]
+            for window in windows:
+                var pane_name:String="Ventana_%d"%window if group=="Frente" else "CristalLateral_%d"%window
+                var pane:MeshInstance3D=m.get_node("Buque/"+pane_name)
+                var pane_bounds:AABB=pane.get_aabb()
+                pane_bounds.position+=pane.position
+                for edge in [-1,1]:
+                    var vertical:MeshInstance3D=m.get_node("Buque/Marco%sV_%d_%d"%[group,window,edge])
+                    var vbox:AABB=vertical.get_aabb()
+                    vbox.position+=vertical.position
+                    closed(vertical,12,0.000001)
+                    check(is_equal_approx(vbox.size.y,0.092),"window jamb trimmed only within outer frame")
+                    var axis:int=0 if group=="Frente" else 2
+                    var depth_axis:int=2 if group=="Frente" else 0
+                    check(minf(vbox.end[axis],pane_bounds.end[axis])-maxf(vbox.position[axis],pane_bounds.position[axis])>0.005,"jamb overlaps opaque glazing edge")
+                    check(minf(vbox.end[depth_axis],pane_bounds.end[depth_axis])-maxf(vbox.position[depth_axis],pane_bounds.position[depth_axis])>0.0,"jamb remains physically seated on glazing")
+                    for horizontal_edge in [-1,1]:
+                        var horizontal:MeshInstance3D=m.get_node("Buque/Marco%sH_%d_%d"%[group,window,horizontal_edge])
+                        var hbox:AABB=horizontal.get_aabb()
+                        hbox.position+=horizontal.position
+                        var joint:float=minf(vbox.end.y,hbox.end.y)-maxf(vbox.position.y,hbox.position.y)
+                        check(absf(joint)<0.000001,"window frame butt joint without gap or overlapping face")
+                        check(vbox.position[axis]>=hbox.position[axis]-0.000001 and vbox.end[axis]<=hbox.end[axis]+0.000001,"window original outer frame width")
+                        check(absf(vbox.position[depth_axis]-hbox.position[depth_axis]-0.0002)<0.000001 and absf(hbox.end[depth_axis]-vbox.end[depth_axis]-0.0002)<0.000001,"window jamb recess prevents coincident static-batch edges")
+                        check(absf(horizontal.position.y-0.95-0.052*float(horizontal_edge))<0.000001 and absf(hbox.size.y-0.012)<0.000001,"window original horizontal envelope")
+                        check(vertical.material_override==horizontal.material_override,"window consistent material across joints")
+                        window_corners+=1
+        check(window_corners==20,"all twenty inspection frame corners verified")
+
     else:
         check(glazing.albedo_texture==null and glazing.albedo_color==Art.GLASS,"tactical glass unchanged")
         check((bridge.material_override as StandardMaterial3D).albedo_texture==null and (m.get_node("Buque/SoporteMastil") as MeshInstance3D).material_override.albedo_texture==null,"tactical bridge and mast materials unchanged")
@@ -841,7 +874,7 @@ func muzzle_closeup(view:SubViewport,cam:Camera3D,model:Node3D)->void:
         check(image.save_png(folder+"/muzzle_%d.png"%i)==OK,"save actual muzzle closeup")
     check(hashes.size()==3,"three actual macro rasters")
     if failures==0:
-        print("PASS M03 V1.33 muzzle: assembled depth rays, four rim quadrants and three actual macro rasters")
+        print("PASS M03 V1.34 muzzle: assembled depth rays, four rim quadrants and three actual macro rasters")
 
 func _run()->void:
     for faction in range(-1,8):
@@ -944,7 +977,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.33","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.34","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -1004,5 +1037,5 @@ func _run()->void:
     await muzzle_closeup(view,cam,model)
     view.free()
     if failures==0:
-        print("PASS M03 V1.33: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.34: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)
