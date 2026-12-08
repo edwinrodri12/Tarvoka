@@ -3,6 +3,9 @@ on:
   push:
     branches: [art/m03-v134-window-butt-joints-20261207]
     paths: ['.github/workflows/m03-v134-window-joint-review.yml']
+concurrency:
+  group: m03-v134-window-joint-review
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
