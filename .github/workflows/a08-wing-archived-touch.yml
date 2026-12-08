@@ -1,0 +1,99 @@
+name: TARVOKA A08 exact archived sixth-mode mobile touch
+on:
+  push:
+    branches: ['qa/a08-wing-archived-touch-20261208']
+    paths:
+      - 'tools/check_a08_webgl_mobile_touch.cjs'
+      - 'tools/review_a08_touch.py'
+      - 'tools/test_review_a08_touch.py'
+      - '.github/workflows/a08-wing-archived-touch.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  archived-touch:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      A08_POINTER_SOURCE: '4f29164af139a3b8f187c750f4608f3bee83e89b'
+      PAGES_RUN: '47972386789'
+      ARCHIVE_ID: '16129564973'
+      ARCHIVE_SHA: '1be4164b7ebd61481212405321bd6560ada5876aedd093511789bef8a6a91b1e'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate historical and six-mode independent auditors
+        run: |
+          set -euo pipefail
+          node --check tools/check_a08_webgl_mobile_touch.cjs
+          node tools/check_a08_webgl_mobile_touch.cjs --self-test
+          python3 -m pip install pillow
+          python3 -m unittest discover -s tools -p test_review_a08_touch.py -v
+      - name: Download exact previously certified isolated WebGL package
+        run: |
+          set -euo pipefail
+          meta=$(gh run view "$PAGES_RUN" --json headSha,conclusion,workflowName)
+          test "$(jq -r .headSha <<< "$meta")" = "$A08_POINTER_SOURCE"
+          test "$(jq -r .conclusion <<< "$meta")" = success
+          test "$(jq -r .workflowName <<< "$meta")" = 'Publish TARVOKA native 3D art studio'
+          gh api "repos/$GH_REPO/actions/artifacts/$ARCHIVE_ID" >/tmp/a08-artifact-meta.json
+          jq -e --arg run "$PAGES_RUN" --arg sha "$ARCHIVE_SHA" '.name=="tarvoka-a08-priority-tested-package" and .expired==false and (.workflow_run.id|tostring)==$run and .digest==("sha256:"+$sha)' /tmp/a08-artifact-meta.json
+          gh api "repos/$GH_REPO/actions/artifacts/$ARCHIVE_ID/zip" > /tmp/a08-exact-package.zip
+          echo "$ARCHIVE_SHA  /tmp/a08-exact-package.zip" | sha256sum -c -
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path
+          import hashlib,json,os,subprocess
+          dest=Path('/tmp/a08-exact-web');dest.mkdir()
+          names={'index.html','index.js','index.wasm','index.pck','index.png','index.audio.worklet.js','studio-version.json'}
+          with ZipFile('/tmp/a08-exact-package.zip') as z:
+              found=[i for i in z.infolist() if i.filename in names]
+              assert len(found)==len(names) and {i.filename for i in found}==names
+              for i in found:
+                  assert not i.is_dir() and 0<i.file_size<=128*1024*1024
+                  (dest/i.filename).write_bytes(z.read(i))
+          m=json.loads((dest/'studio-version.json').read_text())
+          source=os.environ['A08_POINTER_SOURCE']
+          assert m['source_commit']==source and m['a08']=='V1.10.3 EN REVISION'
+          assert hashlib.sha256((dest/'index.pck').read_bytes()).hexdigest()==m['bundle_sha256']
+          for key,path in {
+            'a08_source_sha256':'A08BomberV1.gd',
+            'a08_finish_source_sha256':'A08InspectionFinishV110.gd',
+            'a08_exhaust_source_sha256':'A08ExhaustInspectionReview.gd',
+            'a08_neutral_source_sha256':'A08NeutralPanelFinishReview.gd',
+            'a08_wing_seated_source_sha256':'A08SeatedWingJoinReview.gd',
+            'a08_wing_source_sha256':'A08WingJoinFinishReview.gd'}.items():
+              data=subprocess.check_output(['git','show',source+':scripts/ui/'+path])
+              assert hashlib.sha256(data).hexdigest()==m[key], key
+          assert m['a08_wing_review']=='wing-v1'
+          print('PASS A08 exact archive ZIP, PCK and six source digests',m['bundle_sha256'])
+          PY
+      - name: Exercise independent trusted landscape touch on sixth finish
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright-core pngjs
+          export A08_POINTER_MODEL=$(jq -r .a08_source_sha256 /tmp/a08-exact-web/studio-version.json)
+          export A08_POINTER_FINISH=$(jq -r .a08_finish_source_sha256 /tmp/a08-exact-web/studio-version.json)
+          export A08_POINTER_BUNDLE=$(jq -r .bundle_sha256 /tmp/a08-exact-web/studio-version.json)
+          export A08_POINTER_REVISION=1.10.3 A08_POINTER_REVIEW=wing A08_EXTENDED_TOUCH=true A08_ARCHIVE_LOADED=true
+          mkdir -p build/qa/a08-webgl-touch
+          python3 -m http.server 8129 --bind 127.0.0.1 --directory /tmp/a08-exact-web >/tmp/a08-exact-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8129/studio-version.json -o /dev/null && break; sleep 1; done
+          timeout 420s node tools/check_a08_webgl_mobile_touch.cjs 2>&1 | tee build/qa/a08-webgl-touch/touch.log
+          (cd build/qa/a08-webgl-touch && zip -q /tmp/a08-independent-touch.zip *.png report.json touch.log)
+          python3 tools/review_a08_touch.py /tmp/a08-independent-touch.zip --source "$A08_POINTER_SOURCE" --model "$A08_POINTER_MODEL" --bundle "$A08_POINTER_BUNDLE" --revision "$A08_POINTER_REVISION" --finish "$A08_POINTER_FINISH" --extended --review wing --archive-loaded | tee build/qa/a08-independent-touch.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a08-sixth-archived-mobile-touch
+          path: |
+            build/qa/a08-webgl-touch/
+            build/qa/a08-independent-touch.json
+          if-no-files-found: warn
+          retention-days: 14
