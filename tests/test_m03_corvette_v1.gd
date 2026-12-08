@@ -596,6 +596,24 @@ func variant(faction:int,lod:int)->int:
             for i in range(2):
                 var foot:MeshInstance3D=details.get_node("PieProa_%d_%d"%[side,i])
                 check(foot.position.y+foot.get_aabb().position.y<=0.475 and foot.position.y+foot.get_aabb().end.y>=rail.position.y+rail.get_aabb().position.y,"foredeck rail connected")
+                var foot_bounds:AABB=foot.get_aabb()
+                foot_bounds.position+=foot.position
+                var rail_bounds:AABB=rail.get_aabb()
+                rail_bounds.position+=rail.position
+                check(absf(foot_bounds.position.x-rail_bounds.position.x-0.0002)<0.000001 and absf(rail_bounds.end.x-foot_bounds.end.x-0.0002)<0.000001,"rail post side planes recessed")
+                check(foot_bounds.intersects(rail_bounds),"rail post remains physically seated")
+                check(absf(foot_bounds.position.y-0.4745)<0.000001 and absf(foot_bounds.end.y-0.5395)<0.000001,"rail post original height and base")
+            var end_bar:MeshInstance3D=details.get_node("MarcoEscotillaExtremo_%d"%side)
+            var end_bounds:AABB=end_bar.get_aabb()
+            end_bounds.position+=end_bar.position
+            check(end_bounds.size.is_equal_approx(Vector3(0.235,0.0136,0.018)),"hatch end bar footprint preserved")
+            for edge in [-1,1]:
+                var side_bar:MeshInstance3D=details.get_node("MarcoEscotilla_%d"%edge)
+                var side_bounds:AABB=side_bar.get_aabb()
+                side_bounds.position+=side_bar.position
+                check(end_bounds.intersects(side_bounds),"hatch corner remains physically seated")
+                check(absf(end_bounds.position.y-side_bounds.position.y-0.0002)<0.000001 and absf(side_bounds.end.y-end_bounds.end.y-0.0002)<0.000001,"hatch coplanar faces eliminated")
+
     else:
         check(hull.mesh.get_surface_count()==1 and not m.has_node("Buque/AcabadoCubiertaV113") and not steel_mat.normal_enabled and not deck_mat.normal_enabled,"tactical hull and material unchanged")
     var band:MeshInstance3D=m.get_node("Buque/PanelFaccion_1") as MeshInstance3D
@@ -874,7 +892,7 @@ func muzzle_closeup(view:SubViewport,cam:Camera3D,model:Node3D)->void:
         check(image.save_png(folder+"/muzzle_%d.png"%i)==OK,"save actual muzzle closeup")
     check(hashes.size()==3,"three actual macro rasters")
     if failures==0:
-        print("PASS M03 V1.34 muzzle: assembled depth rays, four rim quadrants and three actual macro rasters")
+        print("PASS M03 V1.35 muzzle: assembled depth rays, four rim quadrants and three actual macro rasters")
 
 func _run()->void:
     for faction in range(-1,8):
@@ -977,7 +995,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.34","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.35","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -1037,5 +1055,5 @@ func _run()->void:
     await muzzle_closeup(view,cam,model)
     view.free()
     if failures==0:
-        print("PASS M03 V1.34: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.35: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)
