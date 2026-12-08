@@ -560,6 +560,61 @@ jobs:
               assert(results[0]["accent"]!=results[1]["accent"] and results[0]["accent"]==results[2]["accent"])
               return results
 
+          # Calibrate actual popup rows by native mouse hit testing, not by
+          # guessed font heights. The same scene is exported to Chromium.
+          func _mouse_at(point: Vector2, click: bool=false) -> void:
+              var motion:=InputEventMouseMotion.new()
+              motion.position=point
+              motion.global_position=point
+              root.push_input(motion,true)
+              await process_frame
+              if click:
+                  for down in [true,false]:
+                      var event:=InputEventMouseButton.new()
+                      event.position=point
+                      event.global_position=point
+                      event.button_index=MOUSE_BUTTON_LEFT
+                      event.pressed=down
+                      root.push_input(event,true)
+                      await process_frame
+
+          func _pointer_palette_cycle(scene: Control,selector: OptionButton,camera: Camera3D,extent: Vector2) -> Array:
+              var initial: Transform3D=camera.global_transform
+              var results: Array=[]
+              var popup: PopupMenu=selector.get_popup()
+              for index in [2,0]:
+                  var start: int=selector.selected
+                  assert(start!=index)
+                  var old_id: int=scene.get("_model").get_instance_id()
+                  selector.grab_focus()
+                  selector.show_popup()
+                  await process_frame
+                  await process_frame
+                  assert(popup.visible)
+                  var bounds:=Rect2(Vector2(popup.position),Vector2(popup.size))
+                  assert(bounds.size.x>0 and bounds.size.y>0 and bounds.position.x>=0 and bounds.position.y>=0 and bounds.end.x<=extent.x+1 and bounds.end.y<=extent.y+1)
+                  var hit_rows: Array[float]=[]
+                  var x: float=bounds.get_center().x
+                  for y in range(int(bounds.position.y)+2,int(bounds.end.y)-2,3):
+                      await _mouse_at(Vector2(x,y))
+                      assert(popup.visible and selector.selected==start and is_instance_id_valid(old_id))
+                      if popup.get_focused_item()==index:
+                          hit_rows.append(float(y))
+                      elif not hit_rows.is_empty():
+                          break
+                  assert(hit_rows.size()>=2,"native popup row could not be located")
+                  var point:=Vector2(x,(hit_rows.front()+hit_rows.back())*.5)
+                  await _mouse_at(point)
+                  assert(popup.get_focused_item()==index)
+                  await _mouse_at(point,true)
+                  await process_frame
+                  assert(not popup.visible and selector.selected==index and not is_instance_id_valid(old_id))
+                  var model: Dictionary=_palette_model(scene,index-1)
+                  assert(camera.global_transform.is_equal_approx(initial))
+                  results.append({"index":index,"point":[point.x/extent.x,point.y/extent.y],"popup":[bounds.position.x/extent.x,bounds.position.y/extent.y,bounds.size.x/extent.x,bounds.size.y/extent.y],"hits":hit_rows.size(),"accent":model["accent"],"instance":model["instance"]})
+              assert(results.size()==2 and results[0]["accent"]!=results[1]["accent"])
+              return results
+
           func _run() -> void:
               var args: PackedStringArray=OS.get_cmdline_user_args()
               assert(args.size()==4 and DisplayServer.get_name()!="headless")
@@ -597,17 +652,20 @@ jobs:
               await process_frame
               assert(camera.global_transform.is_equal_approx(initial))
               var palettes: Array=await _palette_cycle(scene,faction,camera)
+              var pointer_rows: Array=await _pointer_palette_cycle(scene,faction,camera,extent)
+              assert(pointer_rows.size()==2)
               await RenderingServer.frame_post_draw
               var source: String=OS.get_environment("CITY_ART_SHA")
               var source_full: String=OS.get_environment("CITY_ART_FULL_SHA")
               assert(source.length()==10 and source_full.length()==40 and source_full.begins_with(source))
-              var data: Dictionary={"mode":args[2],"source":source,"source_full":source_full,"native_orbit":true,"native_palette_cycle":palettes,"width":width,"height":height,"logical":[extent.x,extent.y],"left":_normalized(left,extent),"right":_normalized(right,extent),"scene":_normalized(frame,extent),"faction":_normalized(faction,extent)}
+              var data: Dictionary={"mode":args[2],"source":source,"source_full":source_full,"native_orbit":true,"native_palette_cycle":palettes,"native_pointer_rows":pointer_rows,"width":width,"height":height,"logical":[extent.x,extent.y],"left":_normalized(left,extent),"right":_normalized(right,extent),"scene":_normalized(frame,extent),"faction":_normalized(faction,extent)}
               var output: FileAccess=FileAccess.open(args[3],FileAccess.WRITE)
               assert(output!=null)
               output.store_string(JSON.stringify(data)+"\n")
               output.close()
               print("CITY_CAMERA_LAYOUT "+JSON.stringify(data))
               print("PASS CITY NATIVE SELECTOR: cancel preserved, keyboard neutral -> Pacto Escarlata -> neutral, "+args[2])
+              print("PASS CITY NATIVE POINTER ROWS: two calibrated and selected popup rows, "+args[2])
               print("PASS CITY CAMERA LAYOUT: "+args[2])
               scene.queue_free()
               await process_frame
@@ -623,6 +681,7 @@ jobs:
               2>&1 | tee "build/city-browser-qa/$mode-native-layout.log"
             if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed|Parse Error:' "build/city-browser-qa/$mode-native-layout.log"; then exit 1; fi
             grep -Fxq "PASS CITY CAMERA LAYOUT: $mode" "build/city-browser-qa/$mode-native-layout.log"
+            grep -Fxq "PASS CITY NATIVE POINTER ROWS: two calibrated and selected popup rows, $mode" "build/city-browser-qa/$mode-native-layout.log"
             grep -Fxq "PASS CITY NATIVE SELECTOR: cancel preserved, keyboard neutral -> Pacto Escarlata -> neutral, $mode" "build/city-browser-qa/$mode-native-layout.log"
             test -s "build/city-browser-qa/$mode-layout.json"
           done
@@ -1219,6 +1278,25 @@ jobs:
             assert.throws(()=>validateNativePaletteCycle(null));
             console.log('PASS CITY NATIVE PALETTE FILTER: 1 valid cycle, 22 invalid receipts rejected');
           }
+          function validatePointerRows(rows){
+            assert(Array.isArray(rows)&&rows.length===2,'native pointer rows missing');
+            for(let i=0;i<2;i++){
+              const r=rows[i];
+              assert(r.index===(i===0?2:0)&&r.accent===(i===0?'e52932':'70838b'),'native pointer selection identity mismatch');
+              assert(Number.isInteger(r.hits)&&r.hits>=2&&typeof r.instance==='string'&&/^[1-9][0-9]*$/.test(r.instance),'native pointer hit evidence missing');
+              assert(Array.isArray(r.popup)&&r.popup.length===4&&r.popup.every(Number.isFinite)&&r.popup[0]>=0&&r.popup[1]>=0&&r.popup[2]>0&&r.popup[3]>0&&r.popup[0]+r.popup[2]<=1.002&&r.popup[1]+r.popup[3]<=1.003,'invalid native popup bounds');
+              assert(Array.isArray(r.point)&&r.point.length===2&&r.point.every(Number.isFinite)&&r.point[0]>r.popup[0]&&r.point[0]<r.popup[0]+r.popup[2]&&r.point[1]>r.popup[1]&&r.point[1]<r.popup[1]+r.popup[3],'native pointer row outside popup');
+            }
+            assert(rows[0].instance!==rows[1].instance,'native pointer did not replace actor');
+            return true;
+          }
+          function pointerRowsSelfTest(){
+            const good=[{index:2,accent:'e52932',hits:5,instance:'123',point:[.4,.3],popup:[.3,.1,.2,.4]},{index:0,accent:'70838b',hits:5,instance:'456',point:[.4,.15],popup:[.3,.1,.2,.4]}];
+            assert(validatePointerRows(good));
+            for(const patch of [{index:0},{accent:'70838b'},{hits:1},{point:[.8,.2]},{popup:[.9,.1,.2,.4]},{instance:'456'}])
+              assert.throws(()=>validatePointerRows([{...good[0],...patch},good[1]]));
+            console.log('PASS CITY NATIVE POINTER FILTER: 1 valid and 6 invalid row receipts');
+          }
           function validateCameraLayout(layout,mode,width,height,source){
             assert(layout.mode===mode&&layout.width===width&&layout.height===height,'camera layout viewport mismatch');
             assert(typeof source==='string'&&/^[0-9a-f]{10}$/.test(source)&&layout.source===source&&layout.native_orbit===true,'camera layout source or native orbit mismatch');
@@ -1273,7 +1351,7 @@ jobs:
           }
           // Recolor evidence must be inside the actual 3D crop, not the
           // selector popup or a neutral brightness change.
-          function paletteRedGain(a,b,rect){
+          function paletteRedGain(a,b,rect,excluded=null){
             const p=PNG.sync.read(a),q=PNG.sync.read(b);
             assert(p.width===q.width&&p.height===q.height,'palette frame extent mismatch');
             const {x0,x1,y0,y1}=sceneCrop(p,rect);
@@ -1282,6 +1360,7 @@ jobs:
             for(let y=y0;y<y1;y+=2)for(let x=x0;x<x1;x+=2){
               const i=(y*p.width+x)*4;
               assert(p.data[i+3]===255&&q.data[i+3]===255,'transparent palette frame');
+              if(excluded&&x/p.width>=excluded[0]&&x/p.width<=excluded[0]+excluded[2]&&y/p.height>=excluded[1]&&y/p.height<=excluded[1]+excluded[3])continue;
               const before=dominance(p.data,i),after=dominance(q.data,i);
               if(after>=20&&after-before>=16&&q.data[i]>=p.data[i])gained++;
               samples++;
@@ -1306,6 +1385,7 @@ jobs:
             const neutral=make('neutral'),red=make('scarlet');
             assert.equal(paletteRedGain(neutral,red,rect).gained,400);
             assert.equal(paletteRedGain(red,neutral,rect).gained,0);
+            assert.equal(paletteRedGain(neutral,red,rect,[.2,.25,.2,.3]).gained,0);
             for(const noChange of [neutral,make('gray'),make('outside')])
               assert.equal(paletteRedGain(neutral,noChange,rect).gained,0);
             const alpha=PNG.sync.read(red),crop=sceneCrop(alpha,rect);
@@ -1366,6 +1446,7 @@ jobs:
               const sourceFull=fs.readFileSync('/tmp/city-art-source-sha.txt','utf8').trim();
               assert(/^[0-9a-f]{40}$/.test(sourceFull)&&layout.source_full===sourceFull&&sourceFull.startsWith(layout.source),'native layout full source mismatch');
               validateNativePaletteCycle(layout.native_palette_cycle);
+              validatePointerRows(layout.native_pointer_rows);
             }
             const rect=layout.scene;
             const save=(name,bytes)=>{
@@ -1439,38 +1520,47 @@ jobs:
             const receipt={layout,delta,recovery,reverse,noise:[initial.noise,rotated.noise,restored.noise],modelContent:[initial.content,rotated.content,restored.content],settling:[initial,rotated,restored].map(x=>({ms:x.settledMs,comparisons:x.comparisons})),input:mobile?'touch':'mouse'};
             if(!fixture){
               console.log('CITY CAMERA QA '+JSON.stringify({mode,...receipt}));
-              // Pointer opens the actual selector, keyboard selects the
-              // entries already certified by the pinned native scene.
-              // This does not certify tapping individual popup rows.
               const before=restored;
-              async function choose(keys){
+              const rows=layout.native_pointer_rows;
+              // Exclude the popup area from the positive color witness so
+              // a highlighted row alone can never certify a faction change.
+              const popup=rows[0].popup,other=rows[1].popup;
+              const excluded=[Math.min(popup[0],other[0]),Math.min(popup[1],other[1]),0,0];
+              excluded[2]=Math.max(popup[0]+popup[2],other[0]+other[2])-excluded[0];
+              excluded[3]=Math.max(popup[1]+popup[3],other[1]+other[3])-excluded[1];
+              const redGain=(a,b)=>paletteRedGain(a,b,rect,excluded);
+              async function choose(row,stage){
                 await click('faction');
-                await nextFrame(Date.now()+budget);
-                for(const key of keys){
-                  await page.keyboard.press(key);
-                  await page.waitForTimeout(100);
-                }
-                await page.keyboard.press('Enter');
+                const opened=await nextFrame(Date.now()+budget);
+                save('faction-popup-'+stage,opened);
+                const bounds=await canvas.boundingBox();
+                assert(bounds&&Math.abs(bounds.width-width)<=1&&Math.abs(bounds.height-height)<=1,'palette canvas changed extent');
+                const x=bounds.x+row.point[0]*bounds.width,y=bounds.y+row.point[1]*bounds.height;
+                if(mobile)await page.touchscreen.tap(x,y);
+                else await page.mouse.click(x,y);
+                const selected=await nextFrame(Date.now()+budget);
+                save('faction-after-'+stage,selected);
+                console.log('CITY BROWSER PALETTE INPUT '+JSON.stringify({mode,stage,point:row.point,gain:redGain(before.frame,selected),sceneDelta:sceneDifference(before.frame,selected,rect)}));
               }
-              await choose(['ArrowDown','ArrowDown']);
-              const scarlet=await stableFrame(frame=>paletteRedGain(before.frame,frame,rect).gained>=8,'browser faction did not recolor the actual city or settle');
-              const gain=paletteRedGain(before.frame,scarlet.frame,rect);
-              assert(gain.gained>=8,mode+' no Scarlet recolor witness');
               save('faction-neutral',before.frame);
+              await choose(rows[0],'scarlet');
+              const scarlet=await stableFrame(frame=>redGain(before.frame,frame).gained>=8,'browser faction did not recolor the actual city or settle');
+              const gain=redGain(before.frame,scarlet.frame);
+              assert(gain.gained>=8,mode+' no Scarlet recolor witness');
               save('faction-scarlet',scarlet.frame);
-              await choose(['ArrowUp','ArrowUp']);
+              await choose(rows[1],'neutral');
               const neutral=await stableFrame(frame=>{
-                const residue=paletteRedGain(before.frame,frame,rect).gained;
+                const residue=redGain(before.frame,frame).gained;
                 return residue<=Math.max(1,Math.floor(gain.gained*.05))&&
-                  paletteRedGain(frame,scarlet.frame,rect).gained>=Math.ceil(gain.gained*.9)&&
+                  redGain(frame,scarlet.frame).gained>=Math.ceil(gain.gained*.9)&&
                   sceneDifference(before.frame,frame,rect).fraction<=.005;
               },'browser faction did not restore the neutral city or settle');
-              const residue=paletteRedGain(before.frame,neutral.frame,rect);
-              const restoredGain=paletteRedGain(neutral.frame,scarlet.frame,rect);
+              const residue=redGain(before.frame,neutral.frame);
+              const restoredGain=redGain(neutral.frame,scarlet.frame);
               const recovery=sceneDifference(before.frame,neutral.frame,rect);
               assert(residue.gained<=Math.max(1,Math.floor(gain.gained*.05))&&restoredGain.gained>=Math.ceil(gain.gained*.9)&&recovery.fraction<=.005,mode+' faction recolor not reversible');
               save('faction-restored',neutral.frame);
-              receipt.palette={gain,residue,restoredGain,recovery,sequence:[-1,1,-1],input:mobile?'touch+keyboard':'mouse+keyboard',settling:[scarlet,neutral].map(x=>({ms:x.settledMs,comparisons:x.comparisons}))};
+              receipt.palette={gain,residue,restoredGain,recovery,sequence:[-1,1,-1],input:mobile?'touch':'mouse',excluded,settling:[scarlet,neutral].map(x=>({ms:x.settledMs,comparisons:x.comparisons}))};
               console.log('CITY BROWSER PALETTE QA '+JSON.stringify({mode,...receipt.palette}));
             }
             return receipt;
@@ -1618,6 +1708,7 @@ jobs:
             cameraRasterSelfTest();
             paletteCycleSelfTest();
             paletteRasterSelfTest();
+            pointerRowsSelfTest();
             await downloadObserverSelfTest();
             const browser=await chromium.launch({headless:false,executablePath:'/usr/bin/google-chrome',
               args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
@@ -1627,7 +1718,7 @@ jobs:
               await audit(browser,'desktop',1280,720,false);
               await audit(browser,'mobile-landscape',760,390,true);
               console.log('PASS CITY CAMERA INPUT: 2 real reversible orbits via mouse and touch');
-              console.log('PASS CITY BROWSER PALETTE: 2 real reversible faction recolors via pointer and keyboard');
+              console.log('PASS CITY BROWSER PALETTE: 2 real reversible faction recolors via mouse and touch');
               console.log('PASS CITY WEBGL PACKAGE: 2 exact PCK/WASM downloads, 2 real WebGL contexts and nonuniform canvas captures');
             }finally{await browser.close();}
           })().catch(e=>{console.error(e);process.exitCode=1;});
@@ -1644,9 +1735,10 @@ jobs:
           grep -Fxq 'PASS CITY SYNTHETIC CAMERA INPUT: 4 reversible controls (2 delayed), 2 inert and 1 transient control rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY CAMERA INPUT: 2 real reversible orbits via mouse and touch' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY PALETTE RASTER FILTER: 400 red samples, 4 non-gains and 2 invalid frames' /tmp/city-browser-qa.log
-          grep -Fxq 'PASS CITY BROWSER PALETTE: 2 real reversible faction recolors via pointer and keyboard' /tmp/city-browser-qa.log
+          grep -Fxq 'PASS CITY NATIVE POINTER FILTER: 1 valid and 6 invalid row receipts' /tmp/city-browser-qa.log
+          grep -Fxq 'PASS CITY BROWSER PALETTE: 2 real reversible faction recolors via mouse and touch' /tmp/city-browser-qa.log
           for mode in desktop mobile-landscape; do
-            for state in neutral scarlet restored; do
+            for state in neutral scarlet restored popup-scarlet after-scarlet popup-neutral after-neutral; do
               test -s "build/city-browser-qa/$mode-camera-faction-$state.png"
             done
           done
