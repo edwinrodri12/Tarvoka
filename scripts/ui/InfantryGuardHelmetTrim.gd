@@ -32,25 +32,30 @@ static func _triangle(st: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,outward: 
 static func _index(row: int,col: int)->int:
     return row*(COLS+1)+col
 
-static func _cap_valid(shell: MeshInstance3D,a: Vector3,b: Vector3,c: Vector3,front: bool)->bool:
+# Optional sampler is scoped to the current construction only. The original
+# call path remains the reference and default for existing tactical variants.
+static func _sample_z(shell: MeshInstance3D,xy: Vector2,sampler: Callable)->float:
+    return float(sampler.call(xy)) if sampler.is_valid() else surface_z(shell,xy)
+
+static func _cap_valid(shell: MeshInstance3D,a: Vector3,b: Vector3,c: Vector3,front: bool,sampler: Callable=Callable())->bool:
     # Validate sampled interior as well as the original ray-projected vertices.
     for i in range(5):
         for j in range(5-i):
             var p: Vector3=(a*float(i)+b*float(j)+c*float(4-i-j))/4.0
-            var z: float=surface_z(shell,Vector2(p.x,p.y))
+            var z: float=_sample_z(shell,Vector2(p.x,p.y),sampler)
             var delta: float=z-p.z if front else p.z-z
             if not is_finite(z) or delta<0.003 or delta>0.022:
                 return false
     return true
 
-static func _shell(helmet: MeshInstance3D)->ArrayMesh:
+static func _shell(helmet: MeshInstance3D,sampler: Callable=Callable())->ArrayMesh:
     var front:=PackedVector3Array()
     var back:=PackedVector3Array()
     for r in range(ROWS.size()):
         var half: float=0.15 if r==0 or r==ROWS.size()-1 else 0.175
         for c in range(COLS+1):
             var xy:=Vector2(lerpf(-half,half,float(c)/float(COLS)),ROWS[r])
-            var z: float=surface_z(helmet,xy)
+            var z: float=_sample_z(helmet,xy,sampler)
             if not is_finite(z):
                 return null
             front.append(Vector3(xy.x,xy.y,z-OUTSET))
@@ -63,7 +68,7 @@ static func _shell(helmet: MeshInstance3D)->ArrayMesh:
             var b: int=_index(r,c+1)
             var d: int=_index(r+1,c)
             var e: int=_index(r+1,c+1)
-            if not _cap_valid(helmet,front[a],front[b],front[d],true) or not _cap_valid(helmet,front[b],front[e],front[d],true) or not _cap_valid(helmet,back[a],back[b],back[d],false) or not _cap_valid(helmet,back[b],back[e],back[d],false):
+            if not _cap_valid(helmet,front[a],front[b],front[d],true,sampler) or not _cap_valid(helmet,front[b],front[e],front[d],true,sampler) or not _cap_valid(helmet,back[a],back[b],back[d],false,sampler) or not _cap_valid(helmet,back[b],back[e],back[d],false,sampler):
                 return null
             _triangle(st,front[a],front[b],front[d],Vector3.FORWARD)
             _triangle(st,front[b],front[e],front[d],Vector3.FORWARD)
