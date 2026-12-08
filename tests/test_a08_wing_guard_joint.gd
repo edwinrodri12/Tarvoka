@@ -1,8 +1,8 @@
 extends "res://tests/test_a08_wing_studio.gd"
 
 const JOINT_OUT:String="res://build/qa/guard-a08-isolation/wing-joint"
-const GUARD_LABELS:Array[String]=["Biselado inferior · comparar","Casco curvo · comparar","Carcasa y cuello · comparar"]
-const GUARD_KEYS:Array[String]=["lower_body_review","head_review","shell_review"]
+const GUARD_LABELS:Array[String]=["Biselado inferior · comparar","Casco curvo · comparar","Carcasa y cuello · comparar","Acabado de máscara · comparar"]
+const GUARD_KEYS:Array[String]=["lower_body_review","head_review","shell_review","mask_surface_review"]
 
 func _press_guard_joint(studio:Control,label:String)->void:
     var matches:Array[Button]=[]
@@ -58,22 +58,36 @@ func _run()->void:
             check(not studio.get("_a08_wing_requested") and not studio.call("_a08_set_review_mode","wing"),"Guard cannot enable wing")
             check(studio.call("_studio_apply_guard_entry","proteccion"),"certified Guard face entry")
             await process_frame
+            _press_guard_joint(studio,"Máscara · prueba")
+            await process_frame
             var actor:=studio.get("model_root") as Node3D
+            var face:Dictionary=studio.call("_guard_entry_evidence")
+            check(face.get("lower_face_review",{}).get("variant","")=="mask" and face.get("visible_triangles",0)==4848,"real base mask")
             var baseline:Dictionary=_guard_joint_state(studio)
             for key in GUARD_KEYS:check(not baseline[key].get("active",true),"initial Guard comparison off "+key)
             var transform:Transform3D=camera.global_transform
             var size:float=camera.size
             if i==0:await capture(studio,folder+"/guard_base_"+suffix+".png")
-            for j in range(3):
+            for j in range(GUARD_KEYS.size()):
+                var before:Dictionary=_guard_joint_state(studio)
+                var triangles_before:int=int(studio.call("_guard_entry_evidence").get("visible_triangles",0))
                 _press_guard_joint(studio,GUARD_LABELS[j])
                 var active:Dictionary=_guard_joint_state(studio)
-                for k in range(3):check(active[GUARD_KEYS[k]].get("active",false)==(k<=j),"independent Guard comparison "+GUARD_KEYS[k])
+                for k in range(GUARD_KEYS.size()):
+                    check(active[GUARD_KEYS[k]].get("active",false)==(k<=j),"independent Guard comparison "+GUARD_KEYS[k])
+                    if k!=j:
+                        check(active[GUARD_KEYS[k]]==before[GUARD_KEYS[k]],"other Guard resources unchanged "+GUARD_KEYS[k])
+                if j==3:
+                    check(studio.call("_guard_entry_evidence").get("visible_triangles",-1)==triangles_before,"mask shading adds zero triangles")
                 check(studio.get("model_root")==actor and camera.global_transform.is_equal_approx(transform) and is_equal_approx(camera.size,size),"same live Guard actor and camera")
             if i==0:await capture(studio,folder+"/guard_all_"+suffix+".png")
-            for j in [2,1,0]:_press_guard_joint(studio,GUARD_LABELS[j])
-            check(_guard_joint_state(studio)==baseline,"all three exact Guard resources restored")
+            for j in [3,2,1,0]:_press_guard_joint(studio,GUARD_LABELS[j])
+            check(_guard_joint_state(studio)==baseline,"all four exact Guard resources restored")
+            check(studio.call("_guard_entry_evidence")==face,"exact baseline mask receipt restored")
             if i==0:await capture(studio,folder+"/guard_restored_"+suffix+".png")
             for label in GUARD_LABELS:_press_guard_joint(studio,label)
+            var all_active:Dictionary=_guard_joint_state(studio)
+            check(all_active["mask_surface_review"].get("active",false),"active fourth overlay before role exit")
             retired.append(weakref(actor))
             select_role(studio,"bomber")
             await process_frame
@@ -91,7 +105,9 @@ func _run()->void:
             studio.call("_guard_lower_body_button")
             studio.call("_guard_head_comparison_button")
             studio.call("_guard_shell_comparison_button")
-            check(studio.get("model_root")==wing_actor and studio.call("_a08_entry_evidence")==wing,"Guard callbacks leave bomber unchanged")
+            studio.call("_guard_mask_surface_comparison_button")
+            check(studio.get("model_root")==wing_actor and studio.call("_a08_entry_evidence")==wing,"all four Guard callbacks leave bomber unchanged")
+            check(studio.call("_guard_mask_surface_evidence").is_empty() and studio.call("_guard_web_controls_snapshot").is_empty(),"no mask or control receipt on bomber")
             if i==0:await capture(studio,folder+"/wing_"+suffix+".png")
             studio.call("_studio_run_animation","damage_4")
             wing_receipt(studio,13,4)
@@ -111,8 +127,9 @@ func _run()->void:
             check(studio.call("_a08_entry_evidence").is_empty(),"no stale bomber receipt")
             var guard:Dictionary=studio.call("_guard_entry_evidence")
             check(guard.get("role")=="line" and guard.get("lod")==13 and guard.get("physical")==false,"ordinary Guard restored")
+            check(studio.call("_guard_mask_surface_evidence").is_empty(),"no stale fourth overlay on new ordinary Guard")
             check(studio.get("camera")==camera and studio.get("preview")==viewport,"same shared native scene")
-            rows.append({"faction":faction,"layout":suffix,"wing_triangles":wing.get("triangles"),"neutral_triangles":neutral.get("triangles"),"guard_comparisons":3,"roundtrip":true})
+            rows.append({"faction":faction,"layout":suffix,"wing_triangles":wing.get("triangles"),"neutral_triangles":neutral.get("triangles"),"guard_comparisons":4,"mask_zero_triangle_cost":true,"roundtrip":true})
     await process_frame
     var retained:int=0
     for item in retired:
@@ -125,5 +142,5 @@ func _run()->void:
         file.close()
     studio.queue_free()
     await process_frame
-    if failures==0:print("PASS A08 WING GUARD JOINT: eight factions, two new A08 modes and three Guard comparisons isolated")
+    if failures==0:print("PASS A08 WING GUARD JOINT: eight factions, two new A08 modes and four Guard comparisons isolated")
     quit(0 if failures==0 else 1)
