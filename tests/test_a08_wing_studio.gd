@@ -178,8 +178,20 @@ func _run()->void:
         await process_frame
         check(not studio.get("_a08_wing_requested") and not studio.get("_a08_neutral_requested"),"role clears wing state")
         check((studio.call("_a08_web_controls_snapshot") as Dictionary).is_empty(),"role clears native control snapshot")
+        check(str(studio.get("_a08_last_action")).is_empty() and float(studio.get("_a08_action_peak"))==0.0,"immediate role receipt clearance")
         check(Vector2(camera.near,camera.far)==original_clip,"original shared clipping restored")
         check(studio.get("camera")==camera and studio.get("preview")==viewport,"one shared camera and viewport")
+        select_role(studio,"bomber")
+        await process_frame
+        mode_receipt(studio,"standard",13,0)
+        var attack_button:=native_action_button(studio,"a08_attack")
+        check(attack_button!=null,"native action after role return")
+        if attack_button!=null:attack_button.pressed.emit()
+        check(str(studio.get("_a08_last_action"))=="a08_attack","live receipt before category exit")
+        studio.call("_studio_jump_category",1)
+        check((studio.call("_a08_web_controls_snapshot") as Dictionary).is_empty() and str(studio.get("_a08_last_action")).is_empty() and float(studio.get("_a08_action_peak"))==0.0,"immediate category receipt clearance")
+        studio.call("_studio_jump_category",0)
+        await process_frame
         select_role(studio,"bomber")
         await process_frame
         mode_receipt(studio,"standard",13,0)
