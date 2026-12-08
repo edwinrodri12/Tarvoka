@@ -57,6 +57,8 @@ func _run() -> void:
     assert(screen.command_menu_button.get_index() < screen.faction_gallery_button.get_index())
     assert(screen.objectives_button.get_index() < screen.unit_art_gallery_button.get_index())
 
+    await _check_radar_control_lifetime(screen)
+
     # Full command menu inherits the same active skin and retains usable tabs.
     screen.command_menu.open_for(board,"Batalla")
     assert(screen.command_menu.tabs.get_tab_count() == 4)
@@ -87,3 +89,47 @@ func _run() -> void:
             assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(path)) == OK)
     print("PASS visual chrome: themed navigation, tactical priority, battle card grouping, menu actions and state safety")
     quit(0)
+
+# Exercise native controls in the actual Main scene. Unchanged public data
+# must retain focusable nodes; malformed data may remove the mission card.
+func _check_radar_control_lifetime(screen: Control) -> void:
+    var panel: Control = screen.objectives_panel
+    var state: Dictionary = screen.board.state.duplicate(true)
+    var frozen: Dictionary = state.duplicate(true)
+    panel.open_with_state(state,0,false)
+    assert(is_instance_valid(panel.mission_banner))
+    panel.tabs.current_tab = 2
+    var banner_id: int = panel.mission_banner.get_instance_id()
+    var first_site_id: int = panel.sites_body.get_child(0).get_instance_id()
+    var first_alert_id: int = panel.alerts_body.get_child(0).get_instance_id()
+    for i in range(24):
+        panel.refresh_from_state(state.duplicate(true),0,false)
+        assert(panel.tabs.current_tab == 2)
+        assert(panel.mission_banner.get_instance_id() == banner_id)
+        assert(panel.sites_body.get_child(0).get_instance_id() == first_site_id)
+        assert(panel.alerts_body.get_child(0).get_instance_id() == first_alert_id)
+    assert(state == frozen)
+    # Resize while valid, then rebuild in compact mode. The new mission
+    # labels must use the current sizes immediately, not on a later signal.
+    panel.reflow_for_size(Vector2(780,360))
+    var changed: Dictionary = state.duplicate(true)
+    changed["winner"] = 0
+    panel.refresh_from_state(changed,0,false)
+    assert(panel.mission_banner.get_instance_id() != banner_id)
+    assert(panel.mission_label.get_theme_font_size("font_size") == 17)
+    assert(panel.mission_caption.get_theme_font_size("font_size") == 12)
+    assert(panel.tabs.current_tab == 2)
+    panel.refresh_from_state({"terrain":[],"units":[],"faction":0,"winner":-1},0,false)
+    assert(panel.mission_banner == null and panel.mission_label == null and panel.mission_caption == null)
+    # Actual frame frees the detached mission controls before rotating.
+    await process_frame
+    panel.reflow_for_size(Vector2(411,882))
+    panel.refresh_from_state(state,0,false)
+    assert(is_instance_valid(panel.mission_banner) and panel.tabs.current_tab == 2)
+    assert(panel.mission_label.get_theme_font_size("font_size") == 21)
+    assert(panel.mission_caption.get_theme_font_size("font_size") == 14)
+    assert(state == frozen)
+    panel.open_alerts_with_state(state,0,false)
+    assert(panel.tabs.current_tab == 2)
+    panel.hide()
+    print("PASS radar control lifetime: 24 equal refreshes retain native nodes, compact rebuild, invalid resize and portrait recovery")
