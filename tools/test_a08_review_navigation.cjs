@@ -4,12 +4,12 @@ const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
 (async()=>{
   const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--disable-dev-shm-usage']});
   const base='http://127.0.0.1:8139/';
-  const modes=['','revision-estructural','revision-cabina','revision-motores','revision-paneles'];
+  const modes=['','revision-estructural','revision-cabina','revision-motores','revision-paneles','revision-alas'];
   let checked=0;
   try{
     for(const viewport of [{width:1280,height:720},{width:844,height:390}]){
       const page=await browser.newPage({viewport,hasTouch:viewport.width===844});
-      for(const [file,count] of [['legacy',0],['structural',2],['cockpit',3],['exhaust',4],['macro',4],['neutral',5]]){
+      for(const [file,count] of [['legacy',0],['structural',2],['cockpit',3],['exhaust',4],['macro',4],['neutral',5],['wing',6]]){
         for(const alias of ['a08','bomber','bombardero','g05']){
           await page.goto(base+file+'.html?unidad='+alias+'&arte=revision-motores');
           const menu=page.locator('#tarvoka-a02-compact-nav');
@@ -40,8 +40,8 @@ const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
               assert.equal(target.searchParams.get('arte')||'',modes[i]);
             }
             const macro=section.locator('a[data-a08-view="motores"]');
-            assert.equal(await macro.count(),['macro','neutral'].includes(file)?1:0);
-            if(['macro','neutral'].includes(file)){
+            assert.equal(await macro.count(),['macro','neutral','wing'].includes(file)?1:0);
+            if(['macro','neutral','wing'].includes(file)){
               await Promise.all([page.waitForURL(u=>u.searchParams.get('vista')==='motores'),macro.click()]);
               assert.equal(new URL(page.url()).searchParams.get('arte'),'revision-motores');
               assert.equal(new URL(page.url()).searchParams.get('unidad'),alias);
@@ -62,7 +62,7 @@ const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
       }
       await page.close();
     }
-    assert.equal(checked,48);
-    console.log('PASS A08 compact review navigation: 48 browser cases, six capability levels, two layouts, alias-preserving links');
+    assert.equal(checked,56);
+    console.log('PASS A08 compact review navigation: 56 browser cases, seven capability levels, two layouts, alias-preserving links');
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
