@@ -240,7 +240,7 @@ class FinishIdentityTests(unittest.TestCase):
             self.assertNotEqual(run(bad,bad).returncode,0)
 
     def test_served_package_byte_contract(self):
-        helper=section(BROWSER,'async function verifyPackage(', '(async()=>{')
+        helper=section(BROWSER,'async function verifyPackage(', '// A total triangle count could be forged')
         payload=b'actual synthetic Godot package'
         expected=hashlib.sha256(payload).hexdigest()
         script="const {createHash}=require('node:crypto');\n"+helper+"""
@@ -261,6 +261,33 @@ class FinishIdentityTests(unittest.TestCase):
     if(!rejected)throw Error('accepted invalid package');
   }
 })().catch(e=>{console.error(e);process.exitCode=1;});
+"""
+        result=subprocess.run(['node','-e',script],capture_output=True,text=True)
+        self.assertEqual(result.returncode,0,result.stderr)
+
+    def test_wing_hardware_receipt(self):
+        helper=section(BROWSER,'function verifyWingFittings(info)', '(async()=>{')
+        script=helper+"""
+const names=[['LeadingEdgeArmor','ReviewLeadingJoint'],['DorsalShoulder','ReviewShoulderService'],['OuterWing','ReviewOuterService']];
+const parts=[-1,1].flatMap(side=>names.map(([support,name])=>({path:'Airframe/Wing_'+side+'/'+support+'/'+name,triangles:28,vertices:84,uv_count:84,opaque:true,visible:true,support_visible:true,albedo_size:[64,64],roughness_size:[64,64]})));
+const good={wing_fittings:{parts,triangles:168,materials:2,atlases:2,visible_count:6}};
+verifyWingFittings(good);
+const cases=[
+  x=>delete x.wing_fittings,
+  x=>x.wing_fittings.parts.pop(),
+  x=>x.wing_fittings.parts[1].path=x.wing_fittings.parts[0].path,
+  x=>x.wing_fittings.parts[0].visible=false,
+  x=>x.wing_fittings.parts[0].support_visible=false,
+  x=>x.wing_fittings.parts[0].uv_count=0,
+  x=>x.wing_fittings.parts[0].opaque=false,
+  x=>x.wing_fittings.parts[0].albedo_size=[128,128],
+  x=>x.wing_fittings.atlases=6
+];
+for(const mutate of cases){
+  const bad=JSON.parse(JSON.stringify(good));mutate(bad);
+  let rejected=false;try{verifyWingFittings(bad);}catch{rejected=true;}
+  if(!rejected)throw Error('accepted invalid wing hardware');
+}
 """
         result=subprocess.run(['node','-e',script],capture_output=True,text=True)
         self.assertEqual(result.returncode,0,result.stderr)

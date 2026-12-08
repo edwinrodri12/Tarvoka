@@ -8873,6 +8873,48 @@ func _a08_spin_done(art: Node3D) -> void:
         _a08_camera_update()
 
 # Runtime receipt from the actual shared native viewport, not HTML claims.
+# Read actual inspection hardware, not just the actor's review flag.
+# This evidence is read-only and uses the six existing native mesh instances.
+func _a08_wing_fitting_evidence()->Dictionary:
+    if _role!="bomber" or not is_instance_valid(model_root) or int(model_root.get_meta("a08_lod",0))!=13 or not model_root.has_meta(A08WingReview.FLAG) or not model_root.has_meta(A08SeatedWingReview.FLAG):
+        return {}
+    var parts:Array[Dictionary]=[]
+    var materials:Dictionary={}
+    var atlases:Dictionary={}
+    var visible_count:int=0
+    var triangles:int=0
+    for side in [-1,1]:
+        for names in [["LeadingEdgeArmor","ReviewLeadingJoint"],["DorsalShoulder","ReviewShoulderService"],["OuterWing","ReviewOuterService"]]:
+            var path:String="Airframe/Wing_%d/%s/%s"%[side,names[0],names[1]]
+            var part:=model_root.get_node_or_null(NodePath(path)) as MeshInstance3D
+            if part==null or not part.mesh is ArrayMesh or part.mesh.get_surface_count()!=1 or part.mesh.get_faces().size()!=84:
+                return {}
+            var support:=part.get_parent() as MeshInstance3D
+            var mat:=part.material_override as StandardMaterial3D
+            if support==null or support.name!=StringName(names[0]) or str(part.get_meta("a08_wing_join_support",""))!=str(support.name) or mat==null:
+                return {}
+            if mat.albedo_texture==null or mat.roughness_texture==null or mat.albedo_texture!=A08WingReview._plate_atlas(false) or mat.roughness_texture!=A08WingReview._plate_atlas(true):
+                return {}
+            var arrays:Array=part.mesh.surface_get_arrays(0)
+            var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+            var uv:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
+            if vertices.is_empty() or uv.size()!=vertices.size():
+                return {}
+            var visible:bool=part.is_visible_in_tree()
+            var opaque:bool=mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and mat.albedo_color.a>=0.999
+            if not opaque or not part.visible or visible!=support.is_visible_in_tree() or mat.texture_repeat or mat.texture_filter!=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS:
+                return {}
+            materials[mat.get_instance_id()]=true
+            atlases[mat.albedo_texture.get_instance_id()]=true
+            atlases[mat.roughness_texture.get_instance_id()]=true
+            triangles+=28
+            if visible:visible_count+=1
+            parts.append({"path":path,"triangles":28,"vertices":vertices.size(),"uv_count":uv.size(),"visible":visible,"support_visible":support.is_visible_in_tree(),"opaque":opaque,
+                "albedo_size":[mat.albedo_texture.get_width(),mat.albedo_texture.get_height()],"roughness_size":[mat.roughness_texture.get_width(),mat.roughness_texture.get_height()]})
+    if parts.size()!=6 or materials.size()!=2 or atlases.size()!=2:
+        return {}
+    return {"parts":parts,"triangles":triangles,"visible_count":visible_count,"materials":materials.size(),"atlases":atlases.size()}
+
 func _a08_entry_evidence() -> Dictionary:
     if _role!="bomber" or not A08PreviewArt.has_model(model_root) or category_picker==null or category_picker.selected!=0:
         return {}
@@ -8904,6 +8946,8 @@ func _a08_entry_evidence() -> Dictionary:
         result["review"]="wing" if _a08_wing_requested else ("neutral" if _a08_neutral_requested else ("exhaust" if _a08_exhaust_requested else ("cockpit" if _a08_cockpit_requested else "structural")))
         result["review_active"]=model_root.has_meta(A08WingReview.FLAG if _a08_wing_requested else (A08NeutralReview.FLAG if _a08_neutral_requested else (A08ExhaustReview.FLAG if _a08_exhaust_requested else (A08ReviewFinish.COCKPIT_FLAG if _a08_cockpit_requested else A08ReviewFinish.STRUCTURE_FLAG))))
         result["review_extra_triangles"]=int(model_root.get_meta("a08_structure_triangles",0))+int(model_root.get_meta("a08_cockpit_triangles",0))+int(model_root.get_meta("a08_exhaust_triangles",0))+int(model_root.get_meta("a08_wing_join_triangles",0))
+        if _a08_wing_requested and result["review_active"]:
+            result["wing_fittings"]=_a08_wing_fitting_evidence()
     return result
 
 func _a08_web_entry_report() -> void:

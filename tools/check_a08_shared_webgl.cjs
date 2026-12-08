@@ -10,6 +10,17 @@ async function verifyPackage(response,expected){
   if(bytes===0||actual!==expected)throw Error('Served A08 Godot package differs from manifest');
   return {sha256:actual,bytes};
 }
+// A total triangle count could be forged by unrelated meshes: require all six
+// actual named, opaque, UV-mapped wing fittings with their shared atlases.
+function verifyWingFittings(info){
+  const evidence=info.wing_fittings;
+  if(!evidence||evidence.triangles!==168||evidence.materials!==2||evidence.atlases!==2||evidence.visible_count!==6||!Array.isArray(evidence.parts)||evidence.parts.length!==6)throw Error('Missing actual A08 wing hardware receipt');
+  const expected=new Set([-1,1].flatMap(side=>[['LeadingEdgeArmor','ReviewLeadingJoint'],['DorsalShoulder','ReviewShoulderService'],['OuterWing','ReviewOuterService']].map(([support,name])=>'Airframe/Wing_'+side+'/'+support+'/'+name)));
+  for(const part of evidence.parts){
+    if(!expected.delete(part.path)||part.triangles!==28||!Number.isInteger(part.vertices)||part.vertices<3||part.uv_count!==part.vertices||part.opaque!==true||part.visible!==true||part.support_visible!==true||JSON.stringify(part.albedo_size)!=='[64,64]'||JSON.stringify(part.roughness_size)!=='[64,64]')throw Error('Invalid A08 wing hardware '+JSON.stringify(part));
+  }
+  if(expected.size)throw Error('Missing named A08 wing fitting');
+}
 (async()=>{
   const base=process.env.A08_STUDIO_BASE||'http://127.0.0.1:8129/';
   const out=process.env.A08_EVIDENCE_DIR||'build/qa/a08-browser';
@@ -228,6 +239,7 @@ async function verifyPackage(response,expected){
                 await Promise.all([page.waitForURL(u=>u.searchParams.get('arte')==='revision-alas'),wingLink.click()]);
                 await page.waitForFunction(()=>window.__tarvokaA08Entry?.review==='wing'&&window.__tarvokaA08Entry.review_active===true,null,{timeout:180000});
                 const wing=await page.evaluate(()=>window.__tarvokaA08Entry);
+                verifyWingFittings(wing);
                 for(const key of ['role','revision','same_selector','lod','stage','factions','damage_states','transparent'])
                   if(wing[key]!==neutral[key])throw Error('Wing mode changed native state: '+key);
                 if(wing.triangles!==4988||wing.visible_meshes!==116||wing.triangles!==neutral.triangles+168||wing.visible_meshes!==neutral.visible_meshes+6||wing.review_extra_triangles!==1332)throw Error('Unexpected wing geometry budget');
@@ -246,6 +258,7 @@ async function verifyPackage(response,expected){
                 await Promise.all([page.waitForURL(u=>u.searchParams.get('arte')==='revision-paneles'),reviewMenu.locator('a[data-a08-mode="revision-paneles"]').click()]);
                 await page.waitForFunction(()=>window.__tarvokaA08Entry?.review==='neutral'&&window.__tarvokaA08Entry.review_active===true,null,{timeout:180000});
                 const restoredNeutral=await page.evaluate(()=>window.__tarvokaA08Entry);
+                if(restoredNeutral.wing_fittings!==undefined||neutral.wing_fittings!==undefined)throw Error('Wing hardware leaked into previous mode');
                 for(const key of ['review','review_active','review_extra_triangles','triangles','visible_meshes','lod','stage'])
                   if(restoredNeutral[key]!==neutral[key])throw Error('Wing mode failed neutral restoration: '+key);
                 if(Math.abs(restoredNeutral.width_ratio-neutral.width_ratio)>.001||Math.abs(restoredNeutral.height_ratio-neutral.height_ratio)>.001)throw Error('Wing mode failed frame restoration');

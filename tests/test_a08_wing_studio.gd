@@ -22,6 +22,29 @@ func wing_receipt(studio:Control,lod:int,stage:int)->Dictionary:
         check(mat!=null and mat.albedo_texture==Wing._plate_atlas(false) and mat.roughness_texture==Wing._plate_atlas(true),"exact certified shared materials")
         check(part.mesh.get_faces().size()==84,"closed fitting geometry")
     check(count==(6 if active else 0),"six fittings only")
+    check(r.has("wing_fittings")==active,"wing receipt exists only on actual inspection mesh")
+    if active:
+        var proof:Dictionary=r.get("wing_fittings",{})
+        var rows:Array=proof.get("parts",[])
+        check(rows.size()==6 and proof.get("triangles")==168 and proof.get("materials")==2 and proof.get("atlases")==2,"actual six fitting budget and shared material resources")
+        var seen:Dictionary={}
+        var actual_visible:int=0
+        for row in rows:
+            var path:String=str(row.get("path",""))
+            var fitting:=art.get_node_or_null(NodePath(path)) as MeshInstance3D
+            check(not seen.has(path) and fitting!=null,"unique actual fitting "+path)
+            seen[path]=true
+            if fitting!=null:
+                check(row.get("visible")==fitting.is_visible_in_tree() and row.get("support_visible")==row.get("visible"),"exact inherited damage visibility "+path)
+            if row.get("visible",false):actual_visible+=1
+            check(row.get("triangles")==28 and int(row.get("vertices",0))>0 and row.get("uv_count")==row.get("vertices") and row.get("opaque")==true,"closed mapped opaque fitting "+path)
+            check(row.get("albedo_size")==[64,64] and row.get("roughness_size")==[64,64],"bounded exact texture sizes "+path)
+        check(proof.get("visible_count")==actual_visible,"exact visible count")
+        if stage==0:check(actual_visible==6,"all six fittings visible in intact aircraft")
+        if stage==4:
+            for row in rows:
+                if str(row.get("path","")).ends_with("Wing_1/OuterWing/ReviewOuterService"):
+                    check(not row.get("visible",true),"destroyed wing fitting hidden")
     if active and stage==0:
         check(r.get("visible_meshes")==116 and r.get("triangles")==4988,"exact wing inspection geometry")
     check(float(r.get("width_ratio",2.0))>0.0 and float(r.get("width_ratio",2.0))<=0.84 and float(r.get("height_ratio",2.0))>0.0 and float(r.get("height_ratio",2.0))<=0.80,"adaptive frame")
