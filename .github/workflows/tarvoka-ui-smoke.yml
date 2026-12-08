@@ -212,6 +212,7 @@ jobs:
                 grep -Fxq 'PASS unit dossiers and production comparison: visual stats, city fog privacy, real cost/availability and zero state changes' "/tmp/${test}.log"
                 ;;
               test_tactical_alert_priorities)
+                grep -Fxq 'PASS tactical alert authority: 36 invalid phases, 48 malformed unit rows, 26 invalid action flags, 16 invalid relays, 2 legacy omissions, exact recoveries' "/tmp/${test}.log"
                 grep -Fxq 'PASS tactical priorities: HP/fuel/ammo, ready units/bases, 40x30 cap, no fog leaks, Android shortcuts and no order mutations' "/tmp/${test}.log"
                 ;;
               test_tactical_map_alerts)
