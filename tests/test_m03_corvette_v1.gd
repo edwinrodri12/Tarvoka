@@ -480,7 +480,7 @@ func variant(faction:int,lod:int)->int:
                         var joint:float=minf(vbox.end.y,hbox.end.y)-maxf(vbox.position.y,hbox.position.y)
                         check(absf(joint)<0.000001,"window frame butt joint without gap or overlapping face")
                         check(vbox.position[axis]>=hbox.position[axis]-0.000001 and vbox.end[axis]<=hbox.end[axis]+0.000001,"window original outer frame width")
-                        check(absf(vbox.position[depth_axis]-hbox.position[depth_axis])<0.000001 and absf(vbox.end[depth_axis]-hbox.end[depth_axis])<0.000001,"window frame faces flush")
+                        check(absf(vbox.position[depth_axis]-hbox.position[depth_axis]-0.0002)<0.000001 and absf(hbox.end[depth_axis]-vbox.end[depth_axis]-0.0002)<0.000001,"window jamb recess prevents coincident static-batch edges")
                         check(absf(horizontal.position.y-0.95-0.052*float(horizontal_edge))<0.000001 and absf(hbox.size.y-0.012)<0.000001,"window original horizontal envelope")
                         check(vertical.material_override==horizontal.material_override,"window consistent material across joints")
                         window_corners+=1
