@@ -1,0 +1,36 @@
+name: TARVOKA M03 oriented box face observation
+on:
+  push:
+    branches: [qa/m03-oriented-box-audit-20261208]
+    paths: ['.github/workflows/m03-oriented-box-audit.yml']
+permissions:
+  contents: read
+jobs:
+  geometry:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Godot 4.3 actual oriented face audit
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m03-oriented-box-audit
+          git rev-parse HEAD > build/qa/m03-oriented-box-audit/checkout.txt
+          sha256sum scripts/ui/M03CorvetteV1.gd tests/test_m03_coplanar_box_audit.gd tests/test_m03_oriented_box_audit.gd > build/qa/m03-oriented-box-audit/source-sha256.txt
+          curl --fail --location --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/m03-oriented-box-audit/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/m03-oriented-box-audit/import.log; then exit 1; fi
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m03_oriented_box_audit.gd 2>&1 | tee build/qa/m03-oriented-box-audit/audit.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' build/qa/m03-oriented-box-audit/audit.log; then exit 1; fi
+          grep -Fx 'PASS M03 oriented box observation: nine variants, 212 boxes each, eight controls and aligned guard agreement' build/qa/m03-oriented-box-audit/audit.log
+          sha256sum build/qa/m03-oriented-box-audit/overlaps.json > build/qa/m03-oriented-box-audit/report-sha256.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-oriented-box-audit
+          path: build/qa/m03-oriented-box-audit/
+          retention-days: 14
