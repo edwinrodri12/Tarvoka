@@ -129,7 +129,9 @@ static func _check_startup_geometry(main: Control) -> void:
     for minimum in [Vector2.ZERO,Vector2(-1,44),Vector2(44,-1),Vector2(INF,44),Vector2(44,NAN)]:
         assert(not main._find_tactical_shortcut_slot(Vector2(560,280),minimum,occupied).has_area())
         denied+=1
-    var exact: Rect2=main._find_tactical_shortcut_slot(Vector2(206,62),Vector2(188,44),[])
+    var empty_obstacles: Array[Rect2]=[]
+    var exact: Rect2=main._find_tactical_shortcut_slot(Vector2(206,62),Vector2(188,44),empty_obstacles)
+    assert(empty_obstacles.is_empty())
     assert(exact==Rect2(9,9,188,44))
     var recovered: Rect2=main._find_tactical_shortcut_slot(Vector2(560,280),Vector2(188,44),occupied)
     assert(recovered.has_area() and not recovered.intersects(occupied[0]))
