@@ -975,7 +975,9 @@ jobs:
           // Stream the actual browser response incrementally. The Chromium
           // inspector may evict a complete WASM body even with larger buffers.
           // streamResourceContent returns the prefix already received and
-          // supplies all subsequent bytes on dataReceived. Never refetch,
+          // supplies all subsequent bytes on dataReceived. For the specific
+          // already-finished race only, inspect the complete body of the SAME
+          // request ID, with identical size/digest checks. Never refetch,
           // intercept, replace or fall back to a separate HTTP request.
           async function observePackageDownloads(context,page,mode,identities=expected){
             const session=await context.newCDPSession(page);
@@ -1029,7 +1031,19 @@ jobs:
                 assert(!item.response,mode+' duplicate package response: '+item.name);
                 item.response=event.response;
                 assert(packageRoute(event.response.url,'GET',item.name)&&event.response.status===200&&!event.response.fromDiskCache&&!event.response.fromServiceWorker&&!event.response.fromPrefetchCache,mode+' unexpected package response: '+item.name);
-                const prefix=await session.send('Network.streamResourceContent',{requestId:event.requestId});
+                let prefix;
+                try{
+                  prefix=await session.send('Network.streamResourceContent',{requestId:event.requestId});
+                }catch(error){
+                  if(settled)return;
+                  if(!String(error?.message).includes('Request with the provided ID has already finished loading'))throw error;
+                  assert(item.chunks===0&&item.queue.length===0&&item.bytes===0,mode+' mixed complete-body and stream evidence: '+item.name);
+                  const body=await session.send('Network.getResponseBody',{requestId:event.requestId});
+                  if(settled)return;
+                  assert(body.base64Encoded===true&&typeof body.body==='string',mode+' missing exact binary response body: '+item.name);
+                  assert(item.chunks===0&&item.queue.length===0&&item.bytes===0,mode+' mixed complete-body and stream evidence: '+item.name);
+                  prefix={bufferedData:body.body};
+                }
                 if(settled)return;
                 append(item,prefix.bufferedData);
                 // dataReceived events can arrive before the command reply.
@@ -1082,8 +1096,8 @@ jobs:
           async function downloadObserverSelfTest(){
             const bytes={'index.pck':Buffer.from([0,1,2,3,4,5]),'index.wasm':Buffer.from([0,97,115,109,1,0,0,0])};
             const ids=Object.fromEntries(Object.entries(bytes).map(([name,b])=>[name,{size:b.length,sha256:sha(b)}]));
-            const good=['valid','early-finish','full-prefix','no-prefix'];
-            const bad=['digest','length','status','cache','worker','prefetch','duplicate','redirect','failed','missing','missing-prefix','missing-chunk','chunk-length','overrun','stream-error','duplicate-finish'];
+            const good=['valid','early-finish','full-prefix','no-prefix','completed-before','completed-after'];
+            const bad=['digest','length','status','cache','worker','prefetch','duplicate','redirect','failed','missing','missing-prefix','missing-chunk','chunk-length','overrun','stream-error','duplicate-finish','completed-digest','completed-length','completed-text','completed-missing','completed-mixed','completed-reported','completed-body-error'];
             for(const kind of [...good,...bad]){
               const handlers=new Map(),calls=[],prefixes=new Map();
               const session={
@@ -1095,9 +1109,18 @@ jobs:
                     assert(args.maxResourceBufferSize>ids['index.wasm'].size&&args.maxTotalBufferSize>14);
                     return {};
                   }
+                  if(method==='Network.getResponseBody'){
+                    assert(kind.startsWith('completed-')&&Object.hasOwn(bytes,args.requestId));
+                    if(kind==='completed-body-error')throw Error('fixture body unavailable');
+                    let b=bytes[args.requestId];
+                    if(kind==='completed-digest')b=Buffer.concat([Buffer.from([255]),b.subarray(1)]);
+                    if(kind==='completed-length')b=b.subarray(1);
+                    if(kind==='completed-missing')return {base64Encoded:true};
+                    return {base64Encoded:kind!=='completed-text',body:b.toString('base64')};
+                  }
                   assert.equal(method,'Network.streamResourceContent');
                   if(kind==='stream-error')throw Error('fixture stream failure');
-                  return await new Promise(resolve=>prefixes.set(args.requestId,resolve));
+                  return await new Promise((resolve,reject)=>prefixes.set(args.requestId,kind.startsWith('completed-')?()=>reject(Error('Request with the provided ID has already finished loading')):resolve));
                 }
               };
               const obs=await observePackageDownloads({newCDPSession:async()=>session},{},'fixture-'+kind,ids);
@@ -1112,6 +1135,15 @@ jobs:
                   if(kind==='missing'){emit('loadingFinished',{requestId:name});continue;}
                   const response=emit('responseReceived',{requestId:name,response:{url:base+name,status:kind==='status'?206:200,fromDiskCache:kind==='cache',fromServiceWorker:kind==='worker',fromPrefetchCache:kind==='prefetch'}});
                   if(!prefixes.has(name)){await response;continue;}
+                  if(kind.startsWith('completed-')){
+                    const b=bytes[name];
+                    emit('dataReceived',{requestId:name,dataLength:kind==='completed-reported'?b.length-1:b.length,...(kind==='completed-mixed'?{data:b.toString('base64')}:{})});
+                    if(kind!=='completed-after')emit('loadingFinished',{requestId:name});
+                    prefixes.get(name)();
+                    await response;
+                    if(kind==='completed-after')emit('loadingFinished',{requestId:name});
+                    continue;
+                  }
                   let body=bytes[name];
                   if(name==='index.pck'&&kind==='digest')body=Buffer.from([9,1,2,3,4,5]);
                   if(name==='index.pck'&&kind==='length')body=body.subarray(1);
@@ -1140,11 +1172,12 @@ jobs:
                 if(good.includes(kind)){
                   assert.deepEqual(await obs.done,Object.fromEntries(Object.entries(ids).map(([n,v])=>[n,v.sha256])));
                   assert.equal(calls.filter(c=>c==='Network.streamResourceContent').length,2);
+                  assert.equal(calls.filter(c=>c==='Network.getResponseBody').length,kind.startsWith('completed-')?2:0);
                 }else await assert.rejects(obs.done);
               }finally{await obs.close();}
               assert.equal(calls.at(-1),'detach');
             }
-            console.log('PASS CITY DOWNLOAD STREAM OBSERVER: 4 valid transfer pairs, 16 invalid protocol cases rejected');
+            console.log('PASS CITY DOWNLOAD STREAM OBSERVER: 6 valid transfer pairs, 23 invalid protocol cases rejected');
           }
           // Native layout coordinates are normalized to the scene's logical
           // extent, not guessed browser pixels or DOM button selectors.
@@ -1524,7 +1557,7 @@ jobs:
           grep -Fxq 'PASS CITY PIXEL FILTER: 1 varied fixture, 5 invalid frames rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY RUNTIME FILTER: 1 valid receipt, 12 invalid receipts rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY OBSERVER FILTER: identity, unrelated canvas, forwarding, failed call, context loss' /tmp/city-browser-qa.log
-          grep -Fxq 'PASS CITY DOWNLOAD STREAM OBSERVER: 4 valid transfer pairs, 16 invalid protocol cases rejected' /tmp/city-browser-qa.log
+          grep -Fxq 'PASS CITY DOWNLOAD STREAM OBSERVER: 6 valid transfer pairs, 23 invalid protocol cases rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY SYNTHETIC GPU: 3 actual WebGL fixtures, draw pause and context loss verified' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY CAMERA RASTER FILTER: 3 crop controls, 7 invalid layouts rejected, 1 visible model region, 4 invalid regions rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY NATIVE PALETTE FILTER: 1 valid cycle, 22 invalid receipts rejected' /tmp/city-browser-qa.log
