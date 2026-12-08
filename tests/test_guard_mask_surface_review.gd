@@ -1,6 +1,7 @@
 extends "res://tests/test_guard_ear_surface_review.gd"
 const SurfaceReview=preload("res://scripts/ui/InfantryGuardMaskSurfaceReview.gd")
 const SURFACE_OUT: String="res://build/qa/guard-mask-surface-review"
+const MaskShellReview=preload("res://scripts/ui/InfantryGuardShellComparison.gd")
 
 func _mask_normal_proof(old: ArrayMesh,next: ArrayMesh)->Dictionary:
     if old.get_faces()!=next.get_faces() or old.get_aabb()!=next.get_aabb():
@@ -131,12 +132,15 @@ func _surface_capture(view: SubViewport,label: String)->PackedByteArray:
     return im.get_data()
 
 func _press_mask_surface(studio: Control)->void:
+    _press_mask_control(studio,"Acabado de máscara · comparar")
+
+func _press_mask_control(studio: Control,label: String)->void:
     var found: Array[Button]=[]
     for node in studio._guard_grip_panel.find_children("*","Button",true,false):
         var button: Button=node as Button
-        if button.text=="Acabado de máscara · comparar":
+        if button.text==label:
             found.append(button)
-    check(found.size()==1,"single actual mask finish button")
+    check(found.size()==1,"single actual comparison button: "+label)
     if found.size()==1:
         found[0].pressed.emit()
 
@@ -265,10 +269,16 @@ func _run()->void:
     studio.call("_infantry_review_focus",true)
     var actor: Node3D=studio.model_root
     var view: SubViewport=studio.preview
-    check(HeadComparison.select(actor,true),"actual curved helmet")
-    check(LowerBody.select(actor,true),"actual lower-body comparison")
+    _press_mask_control(studio,"Casco curvo · comparar")
+    _press_mask_control(studio,"Biselado inferior · comparar")
+    _press_mask_control(studio,"Carcasa y cuello · comparar")
+    check(HeadComparison.active(actor),"actual curved helmet")
+    check(actor.has_meta(LowerBody.FLAG),"actual lower-body comparison")
+    check(MaskShellReview.active(actor),"actual rounded shell and collar")
     studio.call("_infantry_review_look",225.0,"oblique")
     var original: Dictionary=_state(actor)
+    var base_evidence: Dictionary=studio.call("_guard_mask_surface_evidence")
+    check(base_evidence.get("active",true)==false and base_evidence.get("parts",[]).size()==3,"read-only original mask evidence")
     var front: PackedByteArray=await _surface_capture(view,"comparison_original")
     var region: Rect2i=_head_rect(actor,studio.camera,view.size)
     var camera: Transform3D=studio.camera.global_transform
@@ -282,7 +292,24 @@ func _run()->void:
     _press_mask_surface(studio)
     check(actor.has_meta(SurfaceReview.FLAG),"actual native mask finish control")
     var candidate: Dictionary=_state(actor)
+    var active_evidence: Dictionary=studio.call("_guard_mask_surface_evidence")
+    var evidence_valid: bool=active_evidence.get("active",false)==true and active_evidence.get("parts",[]).size()==3 and base_evidence.get("parts",[]).size()==3
+    if evidence_valid:
+        for i in range(3):
+            var part: Dictionary=active_evidence["parts"][i]
+            var prior: Dictionary=base_evidence["parts"][i]
+            evidence_valid=evidence_valid and part["name"]==prior["name"] and part["mesh_id"]!=prior["mesh_id"] and part["material_id"]==prior["material_id"] and part["triangles"]==prior["triangles"]
+    check(evidence_valid,"read-only candidate evidence from actual live meshes")
     var changed: PackedByteArray=await _surface_capture(view,"comparison_candidate")
+    var independent: int=0
+    for label in ["Carcasa y cuello · comparar","Casco curvo · comparar","Biselado inferior · comparar"]:
+        _press_mask_control(studio,label)
+        check(actor.has_meta(SurfaceReview.FLAG) and studio.call("_guard_mask_surface_evidence")==active_evidence,"other control preserves active mask "+label)
+        _press_mask_control(studio,label)
+        var exact_other: bool=_state(actor)==candidate and studio.call("_guard_mask_surface_evidence")==active_evidence and studio.model_root==actor and studio.preview==view and studio.camera.global_transform==camera and studio.camera.size==zoom
+        check(exact_other,"independent warm return "+label)
+        if exact_other:
+            independent+=1
     var proof: Dictionary=_pixel_proof(front,changed,view.size,region)
     check(_pixel_gate(proof),"localized visible normal change")
     check(studio.call("_guard_grip_compare",true,true,true,true,true,true,2) and _state(actor)==candidate,"same variant retains valid overlay")
@@ -300,7 +327,7 @@ func _run()->void:
     check(not actor.has_meta(SurfaceReview.FLAG),"mask control excluded in jaw")
     check(studio.call("_guard_grip_compare",true,true,true,true,true,true,0),"valid protection switch")
     check(studio.call("_guard_grip_compare",true,true,true,true,true,true,2) and _state(actor)==original,"base mask restored from ordinary face cache")
-    check(studio._guard_face_cache_builds==builds and HeadComparison.active(actor) and actor.has_meta(LowerBody.FLAG),"no extra variant builds, independent controls retained")
+    check(studio._guard_face_cache_builds==builds and HeadComparison.active(actor) and actor.has_meta(LowerBody.FLAG) and MaskShellReview.active(actor),"no extra variant builds, independent controls retained")
     var restored: PackedByteArray=await _surface_capture(view,"comparison_restored")
     _press_mask_surface(studio)
     check(actor.has_meta(SurfaceReview.FLAG) and _state(actor)==candidate,"warm button reuses candidate resources")
@@ -310,12 +337,39 @@ func _run()->void:
     var final_frame: PackedByteArray=await _surface_capture(view,"comparison_final")
     var exact: bool=front==restored and front==final_frame and changed==warm and studio.model_root==actor and studio.preview==view and studio.camera.global_transform==camera and studio.camera.size==zoom
     check(exact,"exact actual return and warm raster")
+    check(studio.call("_guard_mask_surface_evidence")==base_evidence,"read-only original evidence restored")
+    _press_mask_surface(studio)
+    check(actor.has_meta(SurfaceReview.FLAG),"active before specialist role change")
+    var retired: WeakRef=weakref(actor)
+    studio.call("_display_role","infantry_engineer")
+    var specialist: Node3D=studio.model_root
+    var specialist_state: Dictionary=_state(specialist)
+    var stale_safe: bool=not specialist.has_meta(SurfaceReview.FLAG) and studio.call("_guard_mask_surface_evidence")=={}
+    for label in ["Acabado de máscara · comparar","Carcasa y cuello · comparar","Casco curvo · comparar","Biselado inferior · comparar"]:
+        var hidden: Button=null
+        for node in studio._guard_grip_panel.find_children("*","Button",true,false):
+            var button: Button=node as Button
+            if button.text==label:
+                hidden=button
+                break
+        if hidden==null or hidden.is_visible_in_tree():
+            stale_safe=false
+            continue
+        hidden.pressed.emit()
+        stale_safe=stale_safe and studio.model_root==specialist and _state(specialist)==specialist_state and not specialist.has_meta(SurfaceReview.FLAG)
+    await process_frame
+    await process_frame
+    stale_safe=stale_safe and retired.get_ref()==null
+    check(stale_safe,"specialist isolation and retired actor release")
+    studio.call("_display_role","line")
+    var reset: bool=studio.call("_studio_apply_guard_entry","proteccion") and not studio.model_root.has_meta(SurfaceReview.FLAG) and not MaskShellReview.active(studio.model_root) and not HeadComparison.active(studio.model_root) and not studio.model_root.has_meta(LowerBody.FLAG)
+    check(reset,"all four experimental controls reset on new guard")
     studio.free()
     var file: FileAccess=FileAccess.open(SURFACE_OUT+"/receipt.json",FileAccess.WRITE)
     if file==null:
         check(false,"receipt")
     else:
-        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"failures":failures,"comparison_proof":proof,"comparison_restored":exact,"scope":"isolated optional normal-only mask candidate; no public route"},"  "))
+        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"failures":failures,"comparison_proof":proof,"comparison_restored":exact,"four_controls":{"other_warm_returns":independent,"live_evidence_valid":evidence_valid,"specialist_isolated":stale_safe,"new_guard_reset":reset},"scope":"isolated optional normal-only mask candidate; no public route"},"  "))
         file.close()
     if failures>0:
         quit(1)

@@ -56,6 +56,9 @@ jobs:
                   assert a['same_geometry'] is True and 0<a['changed_normals']<=3*a['triangles'] and .84999<=a['minimum_face_dot']<=1.00001
                   assert 0<=a['max_tangent_dot']<=.001
           assert r['comparison_restored'] is True
+          controls=r['four_controls']
+          assert type(controls['other_warm_returns']) is int and controls['other_warm_returns']==3
+          assert all(controls[k] is True for k in ('live_evidence_valid','specialist_isolated','new_guard_reset'))
           c=r['comparison_proof']
           frames=[]
           for name in ('original','candidate','restored','warm','final'):

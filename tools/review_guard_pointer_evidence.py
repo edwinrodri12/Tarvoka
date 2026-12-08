@@ -537,6 +537,131 @@ def audit_shell(source,commit,bundle=None):
                 and json.loads(data["guard-shell-pointer-independent.json"])=={**result,"strict":True,"bundle_checked":True},"archived shell receipt mismatch")
     return result
 
+MASK_PARTS={"V2_ProteccionBarbilla":44,"V2_Mejilla_-1":80,"V2_Mejilla_1":80}
+MASK_KEYS=SHELL_KEYS+("guard_mask_surface_sha256","guard_jaw_sha256","guard_lower_mask_sha256")
+MASK_ARCHIVE={"guard-mask-pointer-independent.json","tarvoka-guard-pointer-audit.py"}
+
+def mask_inventory(names):
+    names=set(names)
+    return HEAD_FILES<=names<=HEAD_FILES|MASK_ARCHIVE|{"mobile-scroll.jsonl"} and (not names&MASK_ARCHIVE or MASK_ARCHIVE<=names)
+
+def mask_parts(parts):
+    require(isinstance(parts,list) and len(parts)==3,"invalid mask part inventory")
+    result={}
+    for part in parts:
+        name=part["name"]
+        require(name in MASK_PARTS and name not in result,"invalid mask part")
+        require(type(part["triangles"]) is int and part["triangles"]==MASK_PARTS[name] and part["visible"] is True and part["opaque"] is True,"invalid mask geometry")
+        require(all(body_resource_id(part[k]) for k in ("mesh_id","material_id")),"invalid mask resource identity")
+        result[name]=(part["mesh_id"],part["material_id"])
+    return result
+
+def face_cache_activation(click,serial,variant):
+    r=click["receipt"]
+    require(set(r)=={"serial","variant","accepted","same_variant","same_actor","build_delta","hit_delta"}
+            and type(r["serial"]) is int and r["serial"]==serial and type(r["variant"]) is int and r["variant"]==variant
+            and r["accepted"] is True and r["same_actor"] is True and r["same_variant"] is False
+            and type(r["build_delta"]) is int and r["build_delta"]==0 and type(r["hit_delta"]) is int and r["hit_delta"]==1,"invalid mask variant cache activation")
+
+def audit_mask(source,commit,bundle=None):
+    data=read(source,mask_inventory)
+    report=json.loads(data["report.json"]); manifest=json.loads(data["studio-version.json"])
+    require(re.fullmatch("[0-9a-f]{40}",commit) and report["source_commit"]==manifest["source_commit"]==commit,"source mismatch")
+    digest=manifest.get("bundle_sha256")
+    require(isinstance(digest,str) and re.fullmatch("[0-9a-f]{64}",digest) and report.get("bundle_sha256")==digest,"bundle mismatch")
+    for key in MASK_KEYS:
+        value=manifest.get(key)
+        require(isinstance(value,str) and re.fullmatch("[0-9a-f]{64}",value) and report.get(key)==value,"missing mask helper provenance")
+    if bundle is not None:
+        require(sha(bundle.read_bytes())==digest,"bundle bytes mismatch")
+    replay=data[SCRIPT.removesuffix(".cjs")+".sha256"].decode().split()
+    require(len(replay)==2 and replay[0]==sha(data[SCRIPT])==manifest.get("guard_pointer_replay_sha256") and Path(replay[1]).name==SCRIPT,"mask replay digest mismatch")
+    require(manifest.get("guard_pointer_audit_sha256")==sha(Path(__file__).read_bytes()),"mask audit digest mismatch")
+    require(b"PASS GUARD FOUR INDEPENDENT COMPARISONS WEBGL POINTER" in data["pointer.log"],"missing mask runtime PASS")
+    rows=report["rows"]
+    require(isinstance(rows,list) and len(rows)==2,"wrong mask device inventory")
+    summaries=[]; mobile_scrolls=0; touch_moves=0
+    for row,(w,h,mobile) in zip(rows,VIEWS):
+        require((row["width"],row["height"])==(w,h) and row["mobile"] is mobile,"wrong mask device")
+        region=crop_rect(row["holder"],w,h)
+        body_cam=row["body_camera"]; close_cam=row["close_camera"]
+        require(body_cam["available"] is True and body_cam["active"] is False and close_cam["available"] is True and close_cam["active"] is True
+                and body_cam["lod"]==close_cam["lod"]==8 and row["restored_camera"]==body_cam
+                and all(body_resource_id(body_cam[k]) and body_cam[k]==close_cam[k] for k in ("actor","viewport"))
+                and number(body_cam["size"]) and number(close_cam["size"]) and 0<close_cam["size"]<body_cam["size"]*.65
+                and all(isinstance(c["transform"],str) and c["transform"] for c in (body_cam,close_cam)),"mask camera identity or restoration")
+        original_mask=mask_parts(row["initial_mask"])
+        original_shell=shell_parts(row["initial_shell"],False)
+        original_head=head_parts(row["initial_head"],False)
+        original_body=body_parts(row["initial_body"],False)
+        active_shell=shell_parts(row["active_shell"],True)
+        active_head=head_parts(row["active_head"],True)
+        active_body=body_parts(row["active_body"],True)
+        require(mask_parts(row["restored_mask"])==original_mask and shell_parts(row["restored_shell"],False)==original_shell
+                and head_parts(row["restored_head"],False)==original_head and body_parts(row["restored_body"],False)==original_body,"four original resource sets not restored")
+        require(all(active_shell[k][0]!=original_shell[k][0] and active_shell[k][1]==original_shell[k][1] for k in SHELL_PARTS)
+                and all(active_body[k][0]!=original_body[k][0] and active_body[k][1]==original_body[k][1] for k in BODY_PARTS)
+                and all(active_head[k][1]==original_head[k][1] and ((active_head[k][0]==original_head[k][0])==(k==REFLECTION)) for k in HEAD_PARTS),"invalid independent comparison resources")
+        face_cache_activation(row["mask_on"],15,2)
+        face_cache_activation(row["mask_off"],16,0)
+        controls=(("body_on",9,True,False),("head_on",7,True,True),("shell_on",5,True,True),
+                  ("shell_off",6,False,True),("head_off",8,False,True),("body_off",10,False,False))
+        for key,serial,active,head in controls:
+            activation(row[key]["receipt"],serial,active,head)
+        counters=[row["enter_scrolls"],row["exit_scrolls"],row["mask_on"]["scrolls"],row["mask_off"]["scrolls"]]+[row[k]["scrolls"] for k,*_ in controls]
+        require(all(integer(x) for x in counters),"invalid mask scroll counters")
+        scrolls=sum(counters)
+        frames=row["frames"]
+        require(isinstance(frames,list) and len(frames)==5,"wrong mask frame inventory")
+        candidate=None; images=[]
+        total=4848+160+124+220+264-original_shell["CuelloProtegido"][2]
+        for i,frame in enumerate(frames):
+            active=bool(i%2)
+            require(frame["active"] is active and frame["triangles"]==total and frame["meshes"]==67 and frame["camera"]==close_cam
+                    and shell_parts(frame["shell_parts"],True)==active_shell and head_parts(frame["head_parts"],True)==active_head
+                    and body_parts(frame["body_parts"],True)==active_body,"mask changed independent geometry or camera")
+            require(integer(frame["scrolls"]) and integer(frame["changed"]),"invalid mask frame counters")
+            scrolls+=frame["scrolls"]
+            if i: activation(frame["receipt"],i,active,True)
+            else: require(frame["receipt"] is None and frame["scrolls"]==0,"unexpected initial mask activation")
+            parts=mask_parts(frame["parts"])
+            if active:
+                require(all(parts[k][0]!=original_mask[k][0] and parts[k][1]==original_mask[k][1] for k in MASK_PARTS),"mask material or mesh identity changed incorrectly")
+                if candidate is None: candidate=parts
+                else: require(parts==candidate,"warm mask resource identity changed")
+            else: require(parts==original_mask,"original mask resource not restored")
+            images.append(decoded_frame(data,frame,f"{w}x{h}_{i}.png",w,h,region))
+        deltas=[rgba_changed(images[0],x) for x in images]
+        require(deltas[0]==deltas[2]==deltas[4]==0 and deltas[1]>=16 and deltas[3]>=16
+                and rgba_changed(images[1],images[3])==0 and [f["changed"] for f in frames]==deltas,"mask raster did not restore")
+        whole=row["whole_body"]
+        require(isinstance(whole,list) and len(whole)==2,"missing full body restoration")
+        a,b=(decoded_frame(data,rec,f"{w}x{h}_body_{suffix}.png",w,h,region) for rec,suffix in zip(whole,("before","after")))
+        require(rgba_changed(a,b)==0,"four controls did not restore body raster")
+        inputs=row["input"]
+        require(isinstance(inputs,list) and all(e["trusted"] is True and e["target"]=="CANVAS" for e in inputs),"untrusted mask input")
+        require(sum(e["kind"]==("touchstart" if mobile else "pointerdown") for e in inputs)>=14,"missing actual mask pointer events")
+        if mobile:
+            mobile_scrolls=scrolls; touch_moves=sum(e["kind"]=="touchmove" for e in inputs)
+            require(touch_moves>=mobile_scrolls,"missing mobile mask scroll")
+        summaries.append({"width":w,"height":h,"changed_pixels":deltas,"triangle_delta":0,"exact_return":True,"warm_reuse":True,
+                          "whole_body_restored":True,"four_independent_controls":True,"scrolls":scrolls})
+    traces=[json.loads(line) for line in data.get("mobile-scroll.jsonl",b"").splitlines()]
+    require(len(traces)==mobile_scrolls,"mask scroll inventory mismatch")
+    for t in traces:
+        d=t["dir"]; a,b=t["before"],t["after"]
+        require(type(d) is int and d in (-1,1) and all(number(x["value"]) and rect(x["rect"]) for x in (a,b))
+                and d*(b["value"]-a["value"])>.1 and rect(t["buttonBefore"]) and rect(t["buttonAfter"])
+                and d*(t["buttonBefore"][1]-t["buttonAfter"][1])>0,"invalid mask scroll direction")
+        require(t["key"] in {"lower_body","face_closeup","head_compare","shell_compare","mask_surface","mask","protection","body"}
+                and t["last"]["role"]=="line" and t["last"]["tab"]==1,"wrong mask scroll target")
+    result={"source_commit":commit,"bundle_sha256":digest,**{k:manifest[k] for k in MASK_KEYS},
+            "bundle_checked":bundle is not None,"strict":bundle is not None,"views":summaries,"touch_moves":touch_moves,"mobile_scrolls":mobile_scrolls}
+    if MASK_ARCHIVE<=data.keys():
+        require(sha(data["tarvoka-guard-pointer-audit.py"])==manifest["guard_pointer_audit_sha256"]
+                and json.loads(data["guard-mask-pointer-independent.json"])=={**result,"strict":True,"bundle_checked":True},"archived mask receipt mismatch")
+    return result
+
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("source",type=Path); p.add_argument("--commit",required=True); p.add_argument("--bundle",type=Path)
@@ -545,6 +670,7 @@ if __name__=="__main__":
     modes.add_argument("--lower-body",action="store_true")
     modes.add_argument("--combined-head",action="store_true")
     modes.add_argument("--combined-shell",action="store_true")
+    modes.add_argument("--combined-mask",action="store_true")
     a=p.parse_args()
-    result=audit_shell(a.source,a.commit,a.bundle) if a.combined_shell else (audit_head(a.source,a.commit,a.bundle) if a.combined_head else (audit_body(a.source,a.commit,a.bundle) if a.lower_body else audit(a.source,a.commit,a.bundle,a.legacy_region)))
+    result=audit_mask(a.source,a.commit,a.bundle) if a.combined_mask else (audit_shell(a.source,a.commit,a.bundle) if a.combined_shell else (audit_head(a.source,a.commit,a.bundle) if a.combined_head else (audit_body(a.source,a.commit,a.bundle) if a.lower_body else audit(a.source,a.commit,a.bundle,a.legacy_region))))
     print(json.dumps(result,indent=2))

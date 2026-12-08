@@ -33,6 +33,14 @@ if(shellEnabled){
   for(const key of shellKeys)assert.match(manifest[key],/^[a-f0-9]{64}$/);
   fs.mkdirSync(shellOut,{recursive:true});
 }
+const maskOut='build/qa/guard-mask-surface-webgl';
+const maskKeys=[...shellKeys,'guard_mask_surface_sha256','guard_jaw_sha256','guard_lower_mask_sha256'];
+const maskEnabled=Object.prototype.hasOwnProperty.call(manifest,'guard_mask_surface_sha256');
+if(maskEnabled){
+  assert.ok(shellEnabled,'mask finish requires all three existing comparison contracts');
+  for(const key of maskKeys)assert.match(manifest[key],/^[a-f0-9]{64}$/);
+  fs.mkdirSync(maskOut,{recursive:true});
+}
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 function valid(r){return Array.isArray(r)&&r.length===4&&r.every(Number.isFinite)&&r[2]>r[0]&&r[3]>r[1]}
 function center(r,b){assert.ok(valid(r));return {x:b.x+b.width*(r[0]+r[2])/2,y:b.y+b.height*(r[1]+r[3])/2}}
@@ -358,10 +366,10 @@ function shellParts(e,active){
   }
   return r.parts;
 }
-async function shellToggle(page,canvas,client,mobile,key,active){
-  const names={lower_body:'last_lower_body_selection',head_compare:'last_head_selection',shell_compare:'last_shell_selection'};
+async function shellToggle(page,canvas,client,mobile,key,active,traceOut=shellOut){
+  const names={lower_body:'last_lower_body_selection',head_compare:'last_head_selection',shell_compare:'last_shell_selection',mask_surface:'last_mask_surface_selection'};
   const slot=names[key],before=(await snapshot(page))?.[slot]?.serial||0;
-  const scrolls=await select(page,canvas,client,mobile,key,shellOut);
+  const scrolls=await select(page,canvas,client,mobile,key,traceOut);
   await page.waitForFunction(({slot,before})=>(window.__tarvokaGuardControls?.[slot]?.serial||0)>before,{slot,before},{timeout:15000});
   const receipt=(await snapshot(page))[slot];
   const camera=key==='lower_body'?{}:{same_viewport:true,same_camera:true};
@@ -434,9 +442,79 @@ async function shellProof(page,canvas,client,mobile,width,height){
     body_on:bodyOn,head_on:headOn,head_off:headOff,body_off:bodyOff,enter_scrolls:enterScrolls,exit_scrolls:exitScrolls,
     frames,whole_body:[before.record,after.record],input};
 }
+function maskParts(e,active){
+  const r=e.mask_surface_review,expected={'V2_ProteccionBarbilla':44,'V2_Mejilla_-1':80,'V2_Mejilla_1':80};
+  assert.equal(r?.active,active);
+  assert.equal(r.parts.length,3);
+  assert.deepEqual(r.parts.map(p=>p.name).sort(),Object.keys(expected).sort());
+  for(const p of r.parts)assert.ok(p.triangles===expected[p.name]&&p.visible===true&&p.opaque===true&&bodyResourceId(p.mesh_id)&&bodyResourceId(p.material_id));
+  return r.parts;
+}
+async function maskProof(page,canvas,client,mobile,width,height){
+  const start=await page.evaluate(()=>window.__guardPointerLog.length);
+  const bodyCamera=(await snapshot(page)).face_camera;
+  const original=await evidence(page,'protection',5508),holder=original.framing.holder_normalized;
+  assert.ok(bodyCamera?.available&&!bodyCamera.active);
+  const initialShell=shellParts(original,false),initialHead=headParts(original,false),initialBody=bodyParts(original,false);
+  const delta=220+264-initialShell.find(p=>p.name==='CuelloProtegido').triangles;
+  const capture=async name=>{
+    await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+    const file=width+'x'+height+'_'+name+'.png',raw=await canvas.screenshot({path:path.join(maskOut,file)}),png=PNG.sync.read(raw);
+    return {png,record:{file,sha256:sha(raw),width:png.width,height:png.height}};
+  };
+  const before=await capture('body_before');
+  const maskOn=await selectWithReceipt(page,canvas,client,mobile,'mask',maskOut);
+  assert.equal(maskOn.receipt.same_actor,true);assert.equal(maskOn.receipt.same_variant,false);
+  assert.equal(maskOn.receipt.build_delta,0);assert.equal(maskOn.receipt.hit_delta,1);
+  const initialMask=maskParts(await evidence(page,'mask',4848),false);
+  const toggle=(key,active)=>shellToggle(page,canvas,client,mobile,key,active,maskOut);
+  const bodyOn=await toggle('lower_body',true),headOn=await toggle('head_compare',true),shellOn=await toggle('shell_compare',true);
+  const total=4848+160+124+delta;
+  const combined=await evidence(page,'mask',total,67);
+  const body=bodyParts(combined,true),head=headParts(combined,true),shell=shellParts(combined,true);
+  assert.deepEqual(maskParts(combined,false),initialMask);
+  const enterScrolls=await select(page,canvas,client,mobile,'face_closeup',maskOut);
+  await page.waitForFunction(()=>window.__tarvokaGuardControls?.face_camera?.active===true&&window.__tarvokaGuardEntry?.framing?.face_focus===true,null,{timeout:15000});
+  const closeCamera=(await snapshot(page)).face_camera;
+  assert.equal(closeCamera.actor,bodyCamera.actor);assert.equal(closeCamera.viewport,bodyCamera.viewport);
+  assert.ok(closeCamera.size<bodyCamera.size*.65);
+  const frames=[];let baseline=null,warm=null,candidate=null;
+  for(let i=0;i<5;i++){
+    const active=i%2===1,click=i?await toggle('mask_surface',active):{receipt:null,scrolls:0};
+    await page.waitForFunction(active=>window.__tarvokaGuardEntry?.mask_surface_review?.active===active,active,{timeout:15000});
+    const e=await evidence(page,'mask',total,67);
+    const parts=maskParts(e,active),hp=headParts(e,true),bp=bodyParts(e,true),sp=shellParts(e,true),camera=(await snapshot(page)).face_camera;
+    assert.deepEqual(hp,head);assert.deepEqual(bp,body);assert.deepEqual(sp,shell);assert.deepEqual(camera,closeCamera);
+    assert.deepEqual(e.framing.holder_normalized,holder);assert.equal(e.framing.face_focus,true);
+    if(active){
+      assert.ok(parts.every((p,k)=>p.mesh_id!==initialMask[k].mesh_id&&p.material_id===initialMask[k].material_id));
+      if(candidate)assert.deepEqual(parts,candidate);else candidate=parts;
+    }else assert.deepEqual(parts,initialMask);
+    const f=await capture(String(i));if(!baseline)baseline=f.png;
+    const changed=rgbaDelta(baseline,f.png,holder);
+    if(active){assert.ok(changed>=16,'mask shading not visible');if(warm)assert.equal(rgbaDelta(warm,f.png,holder),0);else warm=f.png;}
+    else assert.equal(changed,0,'mask original not restored');
+    frames.push({...f.record,...click,active,parts,head_parts:hp,body_parts:bp,shell_parts:sp,camera,changed,triangles:e.visible_triangles,meshes:e.visible_meshes});
+  }
+  const exitScrolls=await select(page,canvas,client,mobile,'body',maskOut);
+  await page.waitForFunction(()=>window.__tarvokaGuardControls?.face_camera?.active===false&&window.__tarvokaGuardEntry?.framing?.face_focus===false,null,{timeout:15000});
+  const shellOff=await toggle('shell_compare',false),headOff=await toggle('head_compare',false),bodyOff=await toggle('lower_body',false);
+  const restoredMask=maskParts(await evidence(page,'mask',4848),false);assert.deepEqual(restoredMask,initialMask);
+  const maskOff=await selectWithReceipt(page,canvas,client,mobile,'protection',maskOut);
+  assert.equal(maskOff.receipt.same_actor,true);assert.equal(maskOff.receipt.same_variant,false);assert.equal(maskOff.receipt.build_delta,0);assert.equal(maskOff.receipt.hit_delta,1);
+  const restored=await evidence(page,'protection',5508);assert.deepEqual(restored,original);assert.deepEqual((await snapshot(page)).face_camera,bodyCamera);
+  const after=await capture('body_after');assert.equal(rgbaDelta(before.png,after.png,holder),0);
+  const input=await page.evaluate(n=>window.__guardPointerLog.slice(n),start);
+  assert.ok(input.filter(e=>e.trusted&&e.target==='CANVAS'&&e.kind===(mobile?'touchstart':'pointerdown')).length>=14);
+  return {width,height,mobile,holder,body_camera:bodyCamera,close_camera:closeCamera,restored_camera:(await snapshot(page)).face_camera,
+    initial_mask:initialMask,restored_mask:restoredMask,initial_shell:initialShell,initial_head:initialHead,initial_body:initialBody,active_shell:shell,active_head:head,active_body:body,
+    restored_shell:shellParts(restored,false),restored_head:headParts(restored,false),restored_body:bodyParts(restored,false),
+    mask_on:maskOn,mask_off:maskOff,body_on:bodyOn,head_on:headOn,shell_on:shellOn,shell_off:shellOff,head_off:headOff,body_off:bodyOff,enter_scrolls:enterScrolls,exit_scrolls:exitScrolls,
+    frames,whole_body:[before.record,after.record],input};
+}
 (async()=>{
   const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-  const rows=[],focusRows=[],bodyRows=[],headRows=[],shellRows=[];
+  const rows=[],focusRows=[],bodyRows=[],headRows=[],shellRows=[],maskRows=[];
   try{
     for(const [width,height,mobile] of [[1280,720,false],[844,390,true]]){
       const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,hasTouch:mobile});
@@ -503,6 +581,10 @@ async function shellProof(page,canvas,client,mobile,width,height){
           shellRows.push(await shellProof(page,canvas,client,mobile,width,height));
           assert.equal(errors.length,0,errors.join('\n'));
         }
+        if(maskEnabled){
+          maskRows.push(await maskProof(page,canvas,client,mobile,width,height));
+          assert.equal(errors.length,0,errors.join('\n'));
+        }
       }catch(error){
         try{
           const last=await snapshot(page);
@@ -528,6 +610,11 @@ async function shellProof(page,canvas,client,mobile,width,height){
       assert.equal(shellRows.length,2);
       fs.writeFileSync(path.join(shellOut,'report.json'),JSON.stringify({source_commit:manifest.source_commit,bundle_sha256:manifest.bundle_sha256,...Object.fromEntries(shellKeys.map(k=>[k,manifest[k]])),rows:shellRows},null,2));
       console.log('PASS GUARD THREE INDEPENDENT COMPARISONS WEBGL POINTER');
+    }
+    if(maskEnabled){
+      assert.equal(maskRows.length,2);
+      fs.writeFileSync(path.join(maskOut,'report.json'),JSON.stringify({source_commit:manifest.source_commit,bundle_sha256:manifest.bundle_sha256,...Object.fromEntries(maskKeys.map(k=>[k,manifest[k]])),rows:maskRows},null,2));
+      console.log('PASS GUARD FOUR INDEPENDENT COMPARISONS WEBGL POINTER');
     }
     console.log('PASS GUARD LOWER FACE REAL WEBGL POINTER');
     if(focusRows.length){
