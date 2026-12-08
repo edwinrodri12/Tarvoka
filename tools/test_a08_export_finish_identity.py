@@ -292,8 +292,28 @@ for(const mutate of cases){
         result=subprocess.run(['node','-e',script],capture_output=True,text=True)
         self.assertEqual(result.returncode,0,result.stderr)
 
+    def test_native_pointer_geometry_filters(self):
+        helper=section(BROWSER,'function a08ValidRect(', 'async function auditA08NativeControls(')
+        script=helper+"""
+const assert=require('node:assert/strict');
+const b={x:10,y:20,width:800,height:400};
+assert.deepEqual(a08Center([0.2,0.25,0.4,0.75],b),{x:250.00000000000003,y:220});
+assert.equal(a08Inside([0,0,1,1]),true);
+assert.equal(a08Inside([0,-0.1,1,1]),false);
+assert.equal(a08Inside([0,0,0,1]),false);
+const bar={rect:[.95,.1,.98,.9],value:0,min:0,max:1000,page:300};
+const down=a08ScrollbarDrag(bar,b,1);
+assert(down.end>down.start);
+const up=a08ScrollbarDrag({...bar,value:700},b,-1);
+assert(up.end<up.start);
+for(const invalid of [null,{...bar,page:1000},{...bar,rect:[0,0,2,1]}])assert.throws(()=>a08ScrollbarDrag(invalid,b,1));
+assert.throws(()=>a08ScrollbarDrag(bar,b,-1));
+"""
+        result=subprocess.run(['node','-e',script],capture_output=True,text=True)
+        self.assertEqual(result.returncode,0,result.stderr)
+
     def test_actual_browser_runtime_filters(self):
-        helper=section(BROWSER,'function observeA08Canvas(', '// Independent byte proof;')
+        helper=section(BROWSER,'function observeA08Canvas(', '// Native Godot Control coordinates')
         script="const {createHash}=require('node:crypto');\n"+helper+"""
 const assert=require('node:assert/strict');
 class GL{

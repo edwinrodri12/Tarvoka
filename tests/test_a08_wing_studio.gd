@@ -50,6 +50,49 @@ func wing_receipt(studio:Control,lod:int,stage:int)->Dictionary:
     check(float(r.get("width_ratio",2.0))>0.0 and float(r.get("width_ratio",2.0))<=0.84 and float(r.get("height_ratio",2.0))>0.0 and float(r.get("height_ratio",2.0))<=0.80,"adaptive frame")
     return r
 
+func native_action_button(studio:Control,key:String)->Button:
+    var inventory:=studio.get("studio_animation_inventory") as Control
+    for node in inventory.find_children("*","Button",true,false):
+        var button:=node as Button
+        if str(button.get_meta("a08_native_action",""))==key:return button
+    return null
+
+func native_pointer_contract(studio:Control)->void:
+    studio.call("_studio_select_tab",0)
+    await process_frame
+    await process_frame
+    var before:Dictionary=studio.call("_a08_web_controls_snapshot")
+    var buttons:Dictionary=before.get("buttons",{})
+    check(before.get("tab")==0 and buttons.size()==12 and before.get("scroll",[]).size()==4,"actual clipped animation catalog")
+    for key in ["a08_move","a08_attack","a08_impact","a08_lod6","a08_lod8","a08_lod13","damage_0","damage_1","damage_2","damage_3","damage_4","stop"]:
+        var button:=native_action_button(studio,key)
+        check(button!=null and buttons.get(key,{}).get("full",[]).size()==4 and buttons.get(key,{}).get("label_fits")==true,"actual native action and label "+key)
+    var previous:Dictionary=before.get("state",{})
+    var serial:int=int(before.get("last",{}).get("serial",0))
+    for key in ["a08_attack","damage_4","damage_0","a08_lod6","a08_lod8","a08_lod13"]:
+        var button:=native_action_button(studio,key)
+        if button==null:continue
+        button.pressed.emit()
+        await process_frame
+        var snap:Dictionary=studio.call("_a08_web_controls_snapshot")
+        var state:Dictionary=snap.get("state",{})
+        check(snap.get("last",{}).get("serial")==serial+1 and snap.get("last",{}).get("action")==key,"actual bound button signal "+key)
+        serial+=1
+        if key=="a08_attack":
+            await create_timer(1.15).timeout
+            snap=studio.call("_a08_web_controls_snapshot")
+            state=snap.get("state",{})
+            check(float(snap.get("last",{}).get("peak_bay_angle",0.0))>0.5 and state.get("playing")==false and float(state.get("bay_angle",-1.0))<0.001,"actual bomb bay opens and closes")
+        elif key=="damage_4":
+            check(state.get("actor")==previous.get("actor") and state.get("stage")==4 and state.get("wing_visible")==5,"same actor loses right wing fitting")
+        elif key=="damage_0":
+            check(state.get("actor")==previous.get("actor") and state.get("stage")==0 and state.get("wing_visible")==6,"same actor repairs wing fitting")
+        else:
+            var lod:int=int(key.trim_prefix("a08_lod"))
+            check(state.get("actor")!=previous.get("actor") and state.get("lod")==lod and state.get("wing_requested")==true and state.get("wing_active")== (lod==13) and state.get("wing_visible")== (6 if lod==13 else 0),"actual LOD control restores requested finish")
+        previous=state
+    check(previous.get("lod")==13 and previous.get("stage")==0 and previous.get("wing_visible")==6,"native action sequence restores full inspection")
+
 func _run()->void:
     root.size=Vector2i(1280,720)
     var folder:String=ProjectSettings.globalize_path(WING_OUT)
@@ -90,6 +133,7 @@ func _run()->void:
         check(selected["actions"]==ordinary["actions"],"all existing native controls")
         check((studio.get("status_label") as Label).text.contains("ALAS NO FINAL"),"candidate label")
         await capture(studio,folder+"/wing_"+suffix+".png")
+        await native_pointer_contract(studio)
         studio.call("_a08_look","engines")
         check(studio.get("_a08_focus")!="engines","macro remains exhaust-only")
         for focus in ["front","rear","left","right","top","bottom","general"]:
@@ -133,6 +177,7 @@ func _run()->void:
         select_role(studio,"fighter")
         await process_frame
         check(not studio.get("_a08_wing_requested") and not studio.get("_a08_neutral_requested"),"role clears wing state")
+        check((studio.call("_a08_web_controls_snapshot") as Dictionary).is_empty(),"role clears native control snapshot")
         check(Vector2(camera.near,camera.far)==original_clip,"original shared clipping restored")
         check(studio.get("camera")==camera and studio.get("preview")==viewport,"one shared camera and viewport")
         select_role(studio,"bomber")

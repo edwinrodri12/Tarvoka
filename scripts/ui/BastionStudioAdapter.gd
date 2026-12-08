@@ -358,6 +358,12 @@ var _guard_face_cache_builds: int = 0
 var _guard_face_cache_hits: int = 0
 var _guard_control_clock: float = 0.0
 var _guard_control_last: String = ""
+# Read-only A08 native-control audit, bounded to the active web inspection.
+var _a08_control_clock:float=0.0
+var _a08_control_last:String=""
+var _a08_action_serial:int=0
+var _a08_last_action:String=""
+var _a08_action_peak:float=0.0
 var _guard_inspection_frame: bool = false
 # Explicit LOD8 facial close-up owns only the existing camera, never a second rig.
 var _guard_face_focus: bool=false
@@ -2392,6 +2398,8 @@ func _studio_rebuild_animation_catalog() -> void:
         button.custom_minimum_size.y=42
         button.clip_text=true
         button.tooltip_text=title
+        if _role=="bomber":
+            button.set_meta("a08_native_action",action)
 
 func _studio_run_animation(action: String) -> void:
     if model_root==null or category_picker==null or category_picker.selected!=0:
@@ -2399,6 +2407,10 @@ func _studio_run_animation(action: String) -> void:
     if not _studio_animation_specs(_role).any(
             func(entry: Dictionary)->bool: return str(entry.get("action",""))==action):
         return
+    if _role=="bomber":
+        _a08_action_serial+=1
+        _a08_last_action=action
+        _a08_action_peak=0.0
     match action:
         "a08_move","a08_attack","a08_impact":
             _a08_play(action.trim_prefix("a08_"))
@@ -8260,6 +8272,7 @@ func _stop_animation() -> void:
 func _process(delta: float) -> void:
     super._process(delta)
     _guard_web_control_tick(delta)
+    _a08_web_control_tick(delta)
     if _role=="fighter" and is_instance_valid(model_root) and P06Models.fighter_damage_stage(model_root)>=2:
         _effect_time+=maxf(0.0,delta)
         P06Models.animate_fighter_damage(model_root,_effect_time)
@@ -8723,6 +8736,10 @@ func _a08_play(kind: String) -> void:
 func _a08_tick(t: float,art: Node3D,kind: String,stage: int) -> void:
     if _role=="bomber" and is_instance_valid(art) and art==model_root:
         A08PreviewArt.pose(art,kind,t,stage)
+        if kind=="attack" and _a08_last_action=="a08_attack":
+            var door:=art.get_node_or_null("Airframe/Bay/Door_1") as Node3D
+            if door!=null:
+                _a08_action_peak=maxf(_a08_action_peak,absf(door.rotation.z))
 
 func _a08_done(art: Node3D) -> void:
     _a08_tween=null
@@ -8949,6 +8966,62 @@ func _a08_entry_evidence() -> Dictionary:
         if _a08_wing_requested and result["review_active"]:
             result["wing_fittings"]=_a08_wing_fitting_evidence()
     return result
+
+# Only native Control bounds and live actor state are exposed; there is no
+# browser-callable action API. Use the same clipping rules as Guard.
+func _a08_web_controls_snapshot()->Dictionary:
+    if _role!="bomber" or category_picker==null or category_picker.selected!=0 or not A08PreviewArt.has_model(model_root) or not is_instance_valid(studio_animation_inventory):
+        return {}
+    var result:Dictionary={"role":"bomber","tab":studio_active_tab,"animate_tab":_logistic_control_rect(studio_tab_animations),"buttons":{},"scroll":[],"scrollbar":{}}
+    var ancestor:Node=studio_animation_inventory.get_parent()
+    while ancestor!=null:
+        if ancestor is ScrollContainer:
+            var scroll:=ancestor as ScrollContainer
+            result["scroll"]=_guard_control_full_rect(scroll)
+            var bar:VScrollBar=scroll.get_v_scroll_bar()
+            if is_instance_valid(bar) and bar.is_visible_in_tree():
+                result["scrollbar"]={"rect":_guard_control_full_rect(bar),"value":bar.value,"min":bar.min_value,"max":bar.max_value,"page":bar.page}
+            break
+        ancestor=ancestor.get_parent()
+    for node in studio_animation_inventory.find_children("*","Button",true,false):
+        var button:=node as Button
+        var key:String=str(button.get_meta("a08_native_action",""))
+        if key.is_empty():continue
+        var text_width:float=button.get_theme_font("font").get_string_size(button.text,HORIZONTAL_ALIGNMENT_LEFT,-1,button.get_theme_font_size("font_size")).x
+        var padding:float=button.get_theme_stylebox("normal").get_minimum_size().x
+        result["buttons"][key]={"visible":_logistic_control_rect(button),"full":_guard_control_full_rect(button),"label_fits":button.size.x>=text_width+padding}
+    var lod:int=int(model_root.get_meta("a08_lod",0))
+    var wing_active:bool=model_root.has_meta(A08WingReview.FLAG)
+    var wing_visible:int=0
+    if wing_active:
+        for side in [-1,1]:
+            for names in [["LeadingEdgeArmor","ReviewLeadingJoint"],["DorsalShoulder","ReviewShoulderService"],["OuterWing","ReviewOuterService"]]:
+                var fitting:=model_root.get_node_or_null("Airframe/Wing_%d/%s/%s"%[side,names[0],names[1]]) as MeshInstance3D
+                if fitting!=null and fitting.is_visible_in_tree():wing_visible+=1
+    var door:=model_root.get_node_or_null("Airframe/Bay/Door_1") as Node3D
+    result["state"]={"actor":str(model_root.get_instance_id()),"lod":lod,"stage":A08PreviewArt.stage(model_root),"wing_requested":_a08_wing_requested,"wing_active":wing_active,"wing_visible":wing_visible,"playing":_a08_tween!=null and _a08_tween.is_running(),"bay_angle":absf(door.rotation.z) if door!=null else -1.0}
+    result["last"]={"serial":_a08_action_serial,"action":_a08_last_action,"peak_bay_angle":_a08_action_peak}
+    return result
+
+func _a08_web_control_tick(delta:float)->void:
+    if not OS.has_feature("web"):return
+    var active:bool=_role=="bomber" and category_picker!=null and category_picker.selected==0
+    if not active and _a08_control_last.is_empty():return
+    _a08_control_clock+=maxf(0.0,delta)
+    if _a08_control_clock<0.20:return
+    _a08_control_clock=0.0
+    var snapshot:Dictionary=_a08_web_controls_snapshot()
+    if snapshot.is_empty():
+        if not _a08_control_last.is_empty():
+            JavaScriptBridge.eval("window.__tarvokaA08Controls={};window.__tarvokaA08Entry={}",true)
+            _a08_control_last=""
+            _a08_last_action=""
+            _a08_action_peak=0.0
+        return
+    var encoded:String=JSON.stringify(snapshot)
+    if encoded!=_a08_control_last:
+        JavaScriptBridge.eval("window.__tarvokaA08Controls="+encoded,true)
+        _a08_control_last=encoded
 
 func _a08_web_entry_report() -> void:
     if not OS.has_feature("web"):

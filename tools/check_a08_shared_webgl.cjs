@@ -52,6 +52,90 @@ async function verifyBrowserPackage(response,expected,base){
   if(!bytes.length||createHash('sha256').update(bytes).digest('hex')!==expected)throw Error('Actual browser Godot PCK bytes differ');
   return {url:response.url(),sha256:expected,bytes:bytes.length};
 }
+// Native Godot Control coordinates are normalized to the real canvas.
+// Never invoke native actions from JavaScript.
+function a08ValidRect(r){return Array.isArray(r)&&r.length===4&&r.every(Number.isFinite)&&r[2]>r[0]&&r[3]>r[1];}
+function a08Inside(r){return a08ValidRect(r)&&r.every(v=>v>=-0.001&&v<=1.001);}
+function a08Center(r,b){
+  if(!a08ValidRect(r)||!b||!(b.width>0&&b.height>0))throw Error('Invalid A08 native control geometry');
+  return {x:b.x+b.width*(r[0]+r[2])/2,y:b.y+b.height*(r[1]+r[3])/2};
+}
+function a08ScrollbarDrag(bar,b,dir){
+  if(!bar||!a08Inside(bar.rect)||![bar.value,bar.min,bar.max,bar.page].every(Number.isFinite)||![-1,1].includes(dir))throw Error('Missing native A08 scrollbar');
+  const range=bar.max-bar.min,travel=range-bar.page;
+  if(!(bar.page>0&&travel>0))throw Error('A08 sidebar has no scrollable range');
+  const h=(bar.rect[3]-bar.rect[1])*b.height,top=b.y+bar.rect[1]*b.height,thumb=h*Math.min(1,bar.page/range);
+  const position=Math.max(0,Math.min(1,(bar.value-bar.min)/travel));
+  const start=top+thumb/2+(h-thumb)*position,end=Math.max(top+thumb/2,Math.min(top+h-thumb/2,start+dir*Math.max(18,(h-thumb)*0.28)));
+  if(Math.abs(end-start)<=2)throw Error('A08 scroll reached native limit');
+  return {x:a08Center(bar.rect,b).x,start,end};
+}
+async function auditA08NativeControls(page,mobile){
+  const canvas=page.locator('#canvas'),client=mobile?await page.context().newCDPSession(page):null;
+  const snap=()=>page.evaluate(()=>window.__tarvokaA08Controls);
+  const trace=[];
+  async function press(rect){
+    const b=await canvas.boundingBox();
+    if(!a08Inside(rect)||!b||(rect[2]-rect[0])*b.width<8||(rect[3]-rect[1])*b.height<8)throw Error('A08 control not visibly clickable');
+    const p=a08Center(rect,b);
+    if(mobile)await page.touchscreen.tap(p.x,p.y);else await page.mouse.click(p.x,p.y);
+  }
+  async function select(key){
+    for(let attempt=0;attempt<35;attempt++){
+      const c=await snap(),item=c?.buttons?.[key],b=await canvas.boundingBox();
+      if(!item||!a08ValidRect(item.full)||!a08Inside(c.scroll)||!b||item.label_fits!==true)throw Error('Missing or clipped native A08 control '+key);
+      const v=item.visible;
+      if(a08Inside(v)&&(v[3]-v[1])*b.height>=12&&(v[2]-v[0])*b.width>=12){
+        const before=c.last.serial;
+        await press(v);
+        await page.waitForFunction(n=>window.__tarvokaA08Controls?.last?.serial>n,before,{timeout:15000});
+        const after=await snap();
+        if(after.last.serial!==before+1||after.last.action!==key)throw Error('Wrong actual A08 native action '+JSON.stringify(after.last));
+        trace.push({key,attempt,before,after:after.last.serial});
+        return after;
+      }
+      const dir=(item.full[1]+item.full[3])/2>(c.scroll[1]+c.scroll[3])/2?1:-1;
+      if(mobile){
+        const {x,start,end}=a08ScrollbarDrag(c.scrollbar,b,dir),before=c.scrollbar.value;
+        const touch=(type,y)=>client.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x,y,radiusX:3,radiusY:3,force:1,id:0}]});
+        await touch('touchStart',start);
+        try{for(let i=1;i<=16;i++){await touch('touchMove',start+(end-start)*i/16);await page.waitForTimeout(20);}}
+        finally{await touch('touchEnd',end);}
+        await page.waitForFunction(({before,dir})=>dir*(window.__tarvokaA08Controls?.scrollbar?.value-before)>0.1,{before,dir},{timeout:5000});
+        const after=await snap();
+        if(!(dir*(item.full[1]-after.buttons[key].full[1])>0))throw Error('A08 scrollbar moved without native control');
+      }else{
+        const p=a08Center(c.scroll,b);await page.mouse.move(p.x,p.y);await page.mouse.wheel(0,dir*100);await page.waitForTimeout(450);
+      }
+    }
+    throw Error('A08 native control unreachable '+key);
+  }
+  try{
+    await page.waitForFunction(()=>window.__tarvokaA08Controls?.role==='bomber',null,{timeout:15000});
+    let initial=await snap();
+    if(initial.tab!==0){await press(initial.animate_tab);await page.waitForFunction(()=>window.__tarvokaA08Controls?.tab===0);initial=await snap();}
+    if(initial.state.lod!==13||initial.state.stage!==0||initial.state.wing_active!==true||initial.state.wing_visible!==6)throw Error('Wrong initial native A08 control state');
+    let actor=initial.state.actor;
+    await select('a08_attack');
+    await page.waitForFunction(()=>window.__tarvokaA08Controls?.last?.peak_bay_angle>0.5&&window.__tarvokaA08Controls.state.playing===false&&window.__tarvokaA08Controls.state.bay_angle<0.001,null,{timeout:15000});
+    const attack=await snap();
+    if(attack.state.actor!==actor)throw Error('A08 bomb bay action replaced actor');
+    await select('damage_4');
+    await page.waitForFunction(()=>window.__tarvokaA08Controls?.state?.stage===4&&window.__tarvokaA08Controls.state.playing===false,null,{timeout:15000});
+    const wreck=await snap();
+    if(wreck.state.actor!==actor||wreck.state.wing_visible!==5)throw Error('Actual destroyed fitting not hidden');
+    const repaired=await select('damage_0');
+    if(repaired.state.actor!==actor||repaired.state.stage!==0||repaired.state.wing_visible!==6)throw Error('Actual native repair failed');
+    const lods=[];
+    for(const lod of [6,8,13]){
+      const result=await select('a08_lod'+lod),s=result.state;
+      if(s.actor===actor||s.lod!==lod||s.stage!==0||s.wing_requested!==true||s.wing_active!==(lod===13)||s.wing_visible!==(lod===13?6:0))throw Error('Wrong real A08 LOD change '+JSON.stringify(s));
+      actor=s.actor;lods.push(s);
+    }
+    await awaitA08Render(page);
+    return {input:mobile?'touch':'mouse',trace,attack:attack.last,wreck:wreck.state,repaired:repaired.state,lods};
+  }finally{if(client)await client.detach();}
+}
 // Independent byte proof; a matching JSON manifest alone cannot certify a PCK.
 async function verifyPackage(response,expected){
   if(!/^[0-9a-f]{64}$/.test(expected||'')||!response.ok||!response.body)throw Error('Invalid A08 package response or digest');
@@ -317,6 +401,7 @@ function verifyWingFittings(info){
                   if(Math.max(...[0,1,2].map(k=>Math.abs(wingPng.data[i+k]-neutralPng.data[i+k])))>6)wingChanged++;
                 }
                 if(wingChanged<20)throw Error('Wing finish not visibly different');
+                const nativeControls=await auditA08NativeControls(page,mobile);
                 await activate(menu.locator('summary'));
                 if(await active.count()!==1||await active.getAttribute('data-a08-mode')!=='revision-alas')throw Error('Wrong active wing mode');
                 await Promise.all([page.waitForURL(u=>u.searchParams.get('arte')==='revision-paneles'),activate(reviewMenu.locator('a[data-a08-mode="revision-paneles"]'))]);
@@ -326,7 +411,7 @@ function verifyWingFittings(info){
                 for(const key of ['review','review_active','review_extra_triangles','triangles','visible_meshes','lod','stage'])
                   if(restoredNeutral[key]!==neutral[key])throw Error('Wing mode failed neutral restoration: '+key);
                 if(Math.abs(restoredNeutral.width_ratio-neutral.width_ratio)>.001||Math.abs(restoredNeutral.height_ratio-neutral.height_ratio)>.001)throw Error('Wing mode failed frame restoration');
-                wingReports.push({alias,width,height,wing,wingChanged,restoredNeutral,errors:[...errors]});
+                wingReports.push({alias,width,height,wing,wingChanged,nativeControls,restoredNeutral,errors:[...errors]});
                 await activate(menu.locator('summary'));
               }
               await Promise.all([page.waitForURL(u=>u.searchParams.get('arte')==='revision-motores'),activate(reviewMenu.locator('a[data-a08-mode="revision-motores"]'))]);
