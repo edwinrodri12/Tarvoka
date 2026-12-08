@@ -62,7 +62,7 @@ jobs:
               test_building_info_3d)
                 grep -F 'PASS BUILDING INFO 3D:' "/tmp/${test}.log" ;;
               test_map_site_overlays)
-                grep -Fxq 'PASS capturer action flags: 144 malformed rows denied readiness, 32 legal states, 8 opposing turns, capture and state preserved' "/tmp/${test}.log"
+                grep -Fxq 'PASS capturer action flags: 136 malformed rows denied readiness, 32 legal states, 8 legacy omissions, 8 opposing turns, capture and state preserved' "/tmp/${test}.log"
                 grep -Fxq 'PASS painter authority: 28 invalid phases, 22 invalid owners, 20 contradictory statuses, 6 valid controls' "/tmp/${test}.log"
                 grep -Fxq 'PASS painter canonical captions: 30 stale labels replaced, 24 invalid site categories denied' "/tmp/${test}.log"
                 grep -Fxq 'PASS painter valid parity: 72 producer states, 16 public city labels, 56 unconfirmed captures denied, 16 invalid incomes, 22 visual tiers' "/tmp/${test}.log"
