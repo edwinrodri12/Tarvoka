@@ -292,6 +292,51 @@ for(const mutate of cases){
         result=subprocess.run(['node','-e',script],capture_output=True,text=True)
         self.assertEqual(result.returncode,0,result.stderr)
 
+    def test_actual_browser_runtime_filters(self):
+        helper=section(BROWSER,'function observeA08Canvas(', '// Independent byte proof;')
+        script="const {createHash}=require('node:crypto');\n"+helper+"""
+const assert=require('node:assert/strict');
+class GL{
+  drawArrays(...args){return args;}
+  drawElements(){throw Error('native failure');}
+}
+class Canvas{
+  constructor(id){this.id=id;this.context=new GL();this.handlers={};}
+  getContext(type){return type==='webgl2'?this.context:null;}
+  addEventListener(name,fn){this.handlers[name]=fn;}
+}
+const host={HTMLCanvasElement:Canvas,WebGL2RenderingContext:GL};
+observeA08Canvas(host);
+const canvas=new Canvas('canvas'),other=new Canvas('other');
+const gl=canvas.getContext('webgl2');
+assert.equal(canvas.getContext('webgl2'),gl);
+assert.equal(other.getContext('webgl2').drawArrays(1).length,1);
+assert.equal(host.__a08CanvasAudit.draws,0);
+assert.deepEqual(gl.drawArrays(1,2,3),[1,2,3]);
+assert.throws(()=>gl.drawElements(),/native failure/);
+assert.equal(host.__a08CanvasAudit.draws,1);
+assert.equal(host.__a08CanvasAudit.contexts,1);
+canvas.handlers.webglcontextlost();
+assert.equal(host.__a08CanvasAudit.lost,1);
+const start={contexts:1,draws:16,lost:0},end={contexts:1,draws:32,lost:0};
+assert.equal(verifyA08Render(start,end).delta,16);
+for(const invalid of [{...end,draws:31},{...end,contexts:2},{...end,lost:1},null]){
+  assert.throws(()=>verifyA08Render(start,invalid),/not sustained/);
+}
+(async()=>{
+  const base='https://example.test/Tarvoka/',bytes=Buffer.from('exact native package');
+  const digest=createHash('sha256').update(bytes).digest('hex');
+  const response={url:()=>base+'index.pck?rev=123',request:()=>({method:()=> 'GET'}),status:()=>200,finished:async()=>null,body:async()=>bytes};
+  const result=await verifyBrowserPackage(response,digest,base);
+  assert.equal(result.bytes,bytes.length);
+  for(const bad of [{...response,url:()=>base+'other.pck'},{...response,url:()=> 'https://other.test/Tarvoka/index.pck'},{...response,status:()=>206},{...response,finished:async()=>Error('broken')},{...response,body:async()=>Buffer.alloc(0)},{...response,body:async()=>Buffer.from('forged')}]){
+    await assert.rejects(()=>verifyBrowserPackage(bad,digest,base));
+  }
+})().catch(e=>{console.error(e);process.exitCode=1;});
+"""
+        result=subprocess.run(['node','-e',script],capture_output=True,text=True)
+        self.assertEqual(result.returncode,0,result.stderr)
+
     def test_priority_preview_keeps_public_gates(self):
         focus='refs/heads/qa/a08-wing-web-priority-20261207'
         a08=WORKFLOW.index('      - name: Verify A08 in the same native WebGL Studio')

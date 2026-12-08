@@ -1,6 +1,57 @@
 const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
 const fs=require('node:fs');
 const {createHash}=require('node:crypto');
+// Observe the actual Godot canvas without creating a context or issuing draws.
+function observeA08Canvas(host=window){
+  const audit={contexts:0,draws:0,lost:0};
+  const tracked=new WeakSet();
+  host.__a08CanvasAudit=audit;
+  const originalContext=host.HTMLCanvasElement.prototype.getContext;
+  host.HTMLCanvasElement.prototype.getContext=function(type,...args){
+    const context=originalContext.call(this,type,...args);
+    if(context&&this.id==='canvas'&&(type==='webgl2'||type==='webgl')&&!tracked.has(context)){
+      tracked.add(context);audit.contexts++;
+      this.addEventListener('webglcontextlost',()=>audit.lost++);
+    }
+    return context;
+  };
+  for(const ctor of [host.WebGLRenderingContext,host.WebGL2RenderingContext]){
+    if(!ctor)continue;
+    for(const name of ['drawElements','drawArrays','drawElementsInstanced','drawArraysInstanced']){
+      const original=Object.getOwnPropertyDescriptor(ctor.prototype,name)?.value;
+      if(typeof original!=='function')continue;
+      ctor.prototype[name]=function(...args){
+        const result=original.apply(this,args);
+        if(tracked.has(this))audit.draws++;
+        return result;
+      };
+    }
+  }
+}
+function verifyA08Render(start,end){
+  if(!start||!end||!Number.isInteger(start.contexts)||start.contexts<1||end.contexts!==start.contexts||start.lost!==0||end.lost!==0||!Number.isInteger(start.draws)||start.draws<16||!Number.isInteger(end.draws)||end.draws<start.draws+16)throw Error('Actual A08 WebGL draws not sustained');
+  return {contexts:end.contexts,draws:end.draws,delta:end.draws-start.draws,lost:end.lost};
+}
+async function awaitA08Render(page){
+  await page.waitForFunction(()=>window.__a08CanvasAudit?.contexts>0&&window.__a08CanvasAudit.draws>=16,null,{timeout:120000});
+  await page.locator('#status').waitFor({state:'hidden',timeout:120000});
+  await page.locator('#canvas').waitFor({state:'visible',timeout:15000});
+  const start=await page.evaluate(()=>({...window.__a08CanvasAudit}));
+  await page.waitForFunction(n=>window.__a08CanvasAudit.draws>=n+16||window.__a08CanvasAudit.lost>0,start.draws,{timeout:30000});
+  return verifyA08Render(start,await page.evaluate(()=>({...window.__a08CanvasAudit})));
+}
+function isA08PackageResponse(response,base){
+  const expected=new URL('index.pck',base),actual=new URL(response.url());
+  return actual.origin===expected.origin&&actual.pathname===expected.pathname&&response.request().method()==='GET';
+}
+async function verifyBrowserPackage(response,expected,base){
+  if(!isA08PackageResponse(response,base)||response.status()!==200||!/^[0-9a-f]{64}$/.test(expected||''))throw Error('Wrong actual browser PCK response');
+  const error=await response.finished();
+  if(error)throw Error('Browser PCK transfer failed: '+String(error));
+  const bytes=await response.body();
+  if(!bytes.length||createHash('sha256').update(bytes).digest('hex')!==expected)throw Error('Actual browser Godot PCK bytes differ');
+  return {url:response.url(),sha256:expected,bytes:bytes.length};
+}
 // Independent byte proof; a matching JSON manifest alone cannot certify a PCK.
 async function verifyPackage(response,expected){
   if(!/^[0-9a-f]{64}$/.test(expected||'')||!response.ok||!response.body)throw Error('Invalid A08 package response or digest');
@@ -86,21 +137,34 @@ function verifyWingFittings(info){
     const packageProof=await verifyPackage(await fetch(packageUrl,{headers:{'Cache-Control':'no-cache'}}),manifest.bundle_sha256);
     fs.writeFileSync(out+'/package-proof.json',JSON.stringify({source_commit:manifest.source_commit,...packageProof},null,2));
     for(const [alias,width,height] of [['a08',1280,720],['bombardero',844,390]]){
-      const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
+      const mobile=alias==='bombardero';
+      const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,hasTouch:mobile});
+      await page.addInitScript(observeA08Canvas);
+      const activate=locator=>mobile?locator.tap():locator.click();
+      const renderReceipts=[];
+      const capture=async path=>{
+        const runtime=await awaitA08Render(page);
+        const shot=await page.screenshot({path});
+        renderReceipts.push({path,url:page.url(),runtime});
+        return shot;
+      };
       const errors=[];
       page.on('pageerror',e=>errors.push(String(e)));
       page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render/.test(m.text()))errors.push(m.text());});
       const url=new URL(base);
       url.searchParams.set('unidad',alias);
       url.searchParams.set('rev',manifest.source_commit);
-      await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000});
+      const browserPackage=page.waitForResponse(response=>isA08PackageResponse(response,base),{timeout:180000}).then(response=>verifyBrowserPackage(response,manifest.bundle_sha256,base));
+      const [navigation,actualPackage]=await Promise.all([page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000}),browserPackage]);
+      if(!navigation?.ok())throw Error('A08 initial page HTTP failure');
+      if(actualPackage.bytes!==packageProof.bytes)throw Error('Browser and direct package length mismatch');
       await page.waitForFunction(()=>window.__tarvokaA08Entry?.role==='bomber',null,{timeout:180000});
       const info=await page.evaluate(()=>window.__tarvokaA08Entry);
       if(info.revision!==revision||!info.same_selector||info.lod!==13||info.stage!==0||info.factions!==8||info.damage_states!==5||info.visible_meshes<20||info.triangles<500||info.transparent!==0||info.width_ratio>0.84||info.height_ratio>0.80)throw Error(JSON.stringify(info));
       if(optional&&(info.review!==undefined||info.visible_meshes!==83||info.triangles!==3656))throw Error('Standard A08 entry changed: '+JSON.stringify(info));
       for(const a of ['a08_move','a08_attack','a08_impact','a08_lod6','a08_lod8','a08_lod13','damage_4','stop'])if(!info.actions.includes(a))throw Error('Missing '+a);
       const menu=page.locator('#tarvoka-a02-compact-nav');
-      await menu.locator('summary').click();
+      await activate(menu.locator('summary'));
       // Catalog navigation and the optional standard-finish link may share an href.
       // The real Pages catalog entry is in the build badge, not map navigation.
       const catalogA08=menu.locator('#tarvoka-engineer-build a[href="?unidad=a08"]');
@@ -117,16 +181,16 @@ function verifyWingFittings(info){
       if(await reviewMenu.locator('a[data-a08-view="motores"]').count()!==(macroCap?1:0))throw Error('A08 macro link differs from manifest capability');
       if(await reviewMenu.locator('a[data-a08-mode="revision-paneles"]').count()!==(neutralCap?1:0))throw Error('A08 panel link differs from manifest capability');
       if(await reviewMenu.locator('a[data-a08-mode="revision-alas"]').count()!==(wingCap?1:0))throw Error('A08 wing link differs from manifest capability');
-      await menu.locator('summary').click();
+      await activate(menu.locator('summary'));
       await page.waitForTimeout(1000);
       const canvas=page.locator('canvas').first();
       if(!(await canvas.isVisible()))throw Error('Missing actual Godot canvas');
-      const shot=await page.screenshot({path:out+'/a08-'+alias+'.png'});
+      const shot=await capture(out+'/a08-'+alias+'.png');
       const {PNG}=require(process.cwd()+'/node_modules/pngjs');
       const png=PNG.sync.read(shot);
       if(png.width!==width||png.height!==height)throw Error('Wrong screenshot dimensions');
       if(errors.length)throw Error(errors.join('\n'));
-      reports.push({alias,width,height,url:page.url(),info,errors});
+      reports.push({alias,width,height,url:page.url(),info,errors,actualPackage,input:mobile?'touch':'mouse',renderReceipts});
       if(optional){
         // Navigate within the same real Studio, not a parallel viewer.
         url.searchParams.set('arte','revision-estructural');
@@ -137,7 +201,7 @@ function verifyWingFittings(info){
         if(JSON.stringify(review.actions)!==JSON.stringify(info.actions))throw Error('Optional mode changed native controls');
         await page.waitForTimeout(1000);
         if(!(await page.locator('canvas').first().isVisible()))throw Error('Missing optional native canvas');
-        const reviewShot=await page.screenshot({path:out+'/a08-review-'+alias+'.png'});
+        const reviewShot=await capture(out+'/a08-review-'+alias+'.png');
         const reviewPng=PNG.sync.read(reviewShot);
         if(reviewPng.width!==width||reviewPng.height!==height)throw Error('Wrong optional screenshot dimensions');
         let changed=0;
@@ -156,7 +220,7 @@ function verifyWingFittings(info){
           if(JSON.stringify(third.actions)!==JSON.stringify(info.actions))throw Error('Cockpit mode changed native controls');
           await page.waitForTimeout(1000);
           if(!(await page.locator('canvas').first().isVisible()))throw Error('Missing cockpit native canvas');
-          const cockpitShot=await page.screenshot({path:out+'/a08-cockpit-'+alias+'.png'});
+          const cockpitShot=await capture(out+'/a08-cockpit-'+alias+'.png');
           const cockpitPng=PNG.sync.read(cockpitShot);
           if(cockpitPng.width!==width||cockpitPng.height!==height)throw Error('Wrong cockpit screenshot dimensions');
           let difference=0;
@@ -175,24 +239,24 @@ function verifyWingFittings(info){
             if(JSON.stringify(fourth.actions)!==JSON.stringify(info.actions))throw Error('Exhaust mode changed native controls');
             await page.waitForTimeout(1000);
             if(!(await page.locator('canvas').first().isVisible()))throw Error('Missing exhaust native canvas');
-            const fourthShot=await page.screenshot({path:out+'/a08-exhaust-'+alias+'.png'});
+            const fourthShot=await capture(out+'/a08-exhaust-'+alias+'.png');
             const fourthPng=PNG.sync.read(fourthShot);
             if(fourthPng.width!==width||fourthPng.height!==height)throw Error('Wrong exhaust screenshot dimensions');
             for(let i=0;i<fourthPng.data.length;i+=4)if(fourthPng.data[i+3]!==255)throw Error('Nonopaque exhaust framebuffer');
             exhaustReports.push({alias,width,height,url:page.url(),info:fourth,errors:[...errors]});
             if(macroCap){
-              await menu.locator('summary').click();
+              await activate(menu.locator('summary'));
               const macroLink=reviewMenu.locator('a[data-a08-view="motores"]');
               const macroTarget=new URL(await macroLink.getAttribute('href'),page.url());
               if(macroTarget.searchParams.get('unidad')!==alias||macroTarget.searchParams.get('arte')!=='revision-motores'||macroTarget.searchParams.get('vista')!=='motores')throw Error('Wrong macro menu destination');
-              await Promise.all([page.waitForURL(u=>u.searchParams.get('vista')==='motores'),macroLink.click()]);
+              await Promise.all([page.waitForURL(u=>u.searchParams.get('vista')==='motores'),activate(macroLink)]);
               await page.waitForFunction(()=>window.__tarvokaA08Entry?.focus==='engines',null,{timeout:180000});
               const macro=await page.evaluate(()=>window.__tarvokaA08Entry);
               for(const field of ['role','revision','review','review_active','review_extra_triangles','same_selector','lod','stage','factions','damage_states','visible_meshes','triangles','transparent'])
                 if(macro[field]!==fourth[field])throw Error('Macro altered exhaust geometry/state: '+field);
               if(!Number.isFinite(macro.center_x_ratio)||!Number.isFinite(macro.center_y_ratio)||Math.abs(macro.center_x_ratio)>=.01||Math.abs(macro.center_y_ratio)>=.01||!(macro.width_ratio>0&&macro.width_ratio<=.84)||!(macro.height_ratio>0&&macro.height_ratio<=.80))throw Error('Macro framing incorrect');
               await page.waitForTimeout(700);
-              const macroPng=PNG.sync.read(await page.screenshot({path:out+'/a08-macro-'+alias+'.png'}));
+              const macroPng=PNG.sync.read(await capture(out+'/a08-macro-'+alias+'.png'));
               if(macroPng.width!==width||macroPng.height!==height)throw Error('Wrong macro screenshot dimensions');
               let macroChanged=0;
               for(let i=0;i<macroPng.data.length;i+=4){
@@ -200,28 +264,28 @@ function verifyWingFittings(info){
                 if(Math.max(...[0,1,2].map(k=>Math.abs(macroPng.data[i+k]-fourthPng.data[i+k])))>18)macroChanged++;
               }
               if(macroChanged<500)throw Error('Macro view not visibly different');
-              await menu.locator('summary').click();
+              await activate(menu.locator('summary'));
               const active=reviewMenu.locator('[aria-current="page"]');
               if(await active.count()!==1||await active.getAttribute('data-a08-view')!=='motores')throw Error('Wrong active macro menu link');
-              await Promise.all([page.waitForURL(u=>!u.searchParams.has('vista')&&u.searchParams.get('arte')==='revision-motores'),reviewMenu.locator('a[data-a08-mode="revision-motores"]').click()]);
+              await Promise.all([page.waitForURL(u=>!u.searchParams.has('vista')&&u.searchParams.get('arte')==='revision-motores'),activate(reviewMenu.locator('a[data-a08-mode="revision-motores"]'))]);
               await page.waitForFunction(()=>window.__tarvokaA08Entry?.review==='exhaust'&&window.__tarvokaA08Entry.review_active===true,null,{timeout:180000});
               const general=await page.evaluate(()=>window.__tarvokaA08Entry);
               if(general.focus!==undefined||general.triangles!==fourth.triangles||Math.abs(general.width_ratio-fourth.width_ratio)>.001||Math.abs(general.height_ratio-fourth.height_ratio)>.001)throw Error('Macro menu failed general-view restoration');
               fs.writeFileSync(out+'/macro-'+alias+'.json',JSON.stringify({alias,macro,general,macroChanged},null,2));
             }
             if(neutralCap){
-              await menu.locator('summary').click();
+              await activate(menu.locator('summary'));
               const neutralLink=reviewMenu.locator('a[data-a08-mode="revision-paneles"]');
               const target=new URL(await neutralLink.getAttribute('href'),page.url());
               if(target.searchParams.get('unidad')!==alias||target.searchParams.get('arte')!=='revision-paneles'||target.searchParams.has('vista'))throw Error('Invalid neutral menu destination');
-              await Promise.all([page.waitForURL(u=>u.searchParams.get('arte')==='revision-paneles'),neutralLink.click()]);
+              await Promise.all([page.waitForURL(u=>u.searchParams.get('arte')==='revision-paneles'),activate(neutralLink)]);
               await page.waitForFunction(()=>window.__tarvokaA08Entry?.review==='neutral'&&window.__tarvokaA08Entry.review_active===true,null,{timeout:180000});
               const neutral=await page.evaluate(()=>window.__tarvokaA08Entry);
               for(const key of ['role','revision','review_active','review_extra_triangles','same_selector','lod','stage','factions','damage_states','visible_meshes','triangles','transparent'])
                 if(neutral[key]!==fourth[key])throw Error('Neutral material mode changed geometry/state: '+key);
               if(neutral.focus!==undefined||JSON.stringify(neutral.actions)!==JSON.stringify(fourth.actions)||!(neutral.width_ratio>0&&neutral.width_ratio<=.84)||!(neutral.height_ratio>0&&neutral.height_ratio<=.80))throw Error('Wrong neutral native state or frame');
               await page.waitForTimeout(1000);
-              const neutralPng=PNG.sync.read(await page.screenshot({path:out+'/a08-neutral-'+alias+'.png'}));
+              const neutralPng=PNG.sync.read(await capture(out+'/a08-neutral-'+alias+'.png'));
               if(neutralPng.width!==width||neutralPng.height!==height)throw Error('Wrong neutral screenshot dimensions');
               let changed=0;
               for(let i=0;i<neutralPng.data.length;i+=4){
@@ -229,14 +293,14 @@ function verifyWingFittings(info){
                 if(Math.max(...[0,1,2].map(k=>Math.abs(neutralPng.data[i+k]-fourthPng.data[i+k])))>6)changed++;
               }
               if(changed<100)throw Error('Neutral material mode not visibly different');
-              await menu.locator('summary').click();
+              await activate(menu.locator('summary'));
               const active=reviewMenu.locator('[aria-current="page"]');
               if(await active.count()!==1||await active.getAttribute('data-a08-mode')!=='revision-paneles')throw Error('Wrong active neutral mode');
               if(wingCap){
                 const wingLink=reviewMenu.locator('a[data-a08-mode="revision-alas"]');
                 const wingTarget=new URL(await wingLink.getAttribute('href'),page.url());
                 if(wingTarget.searchParams.get('unidad')!==alias||wingTarget.searchParams.get('arte')!=='revision-alas'||wingTarget.searchParams.has('vista'))throw Error('Invalid wing menu destination');
-                await Promise.all([page.waitForURL(u=>u.searchParams.get('arte')==='revision-alas'),wingLink.click()]);
+                await Promise.all([page.waitForURL(u=>u.searchParams.get('arte')==='revision-alas'),activate(wingLink)]);
                 await page.waitForFunction(()=>window.__tarvokaA08Entry?.review==='wing'&&window.__tarvokaA08Entry.review_active===true,null,{timeout:180000});
                 const wing=await page.evaluate(()=>window.__tarvokaA08Entry);
                 verifyWingFittings(wing);
@@ -245,7 +309,7 @@ function verifyWingFittings(info){
                 if(wing.triangles!==4988||wing.visible_meshes!==116||wing.triangles!==neutral.triangles+168||wing.visible_meshes!==neutral.visible_meshes+6||wing.review_extra_triangles!==1332)throw Error('Unexpected wing geometry budget');
                 if(wing.focus!==undefined||JSON.stringify(wing.actions)!==JSON.stringify(neutral.actions)||!(wing.width_ratio>0&&wing.width_ratio<=.84)||!(wing.height_ratio>0&&wing.height_ratio<=.80))throw Error('Wrong wing state or frame');
                 await page.waitForTimeout(1000);
-                const wingPng=PNG.sync.read(await page.screenshot({path:out+'/a08-wing-'+alias+'.png'}));
+                const wingPng=PNG.sync.read(await capture(out+'/a08-wing-'+alias+'.png'));
                 if(wingPng.width!==width||wingPng.height!==height)throw Error('Wrong wing screenshot dimensions');
                 let wingChanged=0;
                 for(let i=0;i<wingPng.data.length;i+=4){
@@ -253,9 +317,9 @@ function verifyWingFittings(info){
                   if(Math.max(...[0,1,2].map(k=>Math.abs(wingPng.data[i+k]-neutralPng.data[i+k])))>6)wingChanged++;
                 }
                 if(wingChanged<20)throw Error('Wing finish not visibly different');
-                await menu.locator('summary').click();
+                await activate(menu.locator('summary'));
                 if(await active.count()!==1||await active.getAttribute('data-a08-mode')!=='revision-alas')throw Error('Wrong active wing mode');
-                await Promise.all([page.waitForURL(u=>u.searchParams.get('arte')==='revision-paneles'),reviewMenu.locator('a[data-a08-mode="revision-paneles"]').click()]);
+                await Promise.all([page.waitForURL(u=>u.searchParams.get('arte')==='revision-paneles'),activate(reviewMenu.locator('a[data-a08-mode="revision-paneles"]'))]);
                 await page.waitForFunction(()=>window.__tarvokaA08Entry?.review==='neutral'&&window.__tarvokaA08Entry.review_active===true,null,{timeout:180000});
                 const restoredNeutral=await page.evaluate(()=>window.__tarvokaA08Entry);
                 if(restoredNeutral.wing_fittings!==undefined||neutral.wing_fittings!==undefined)throw Error('Wing hardware leaked into previous mode');
@@ -263,9 +327,9 @@ function verifyWingFittings(info){
                   if(restoredNeutral[key]!==neutral[key])throw Error('Wing mode failed neutral restoration: '+key);
                 if(Math.abs(restoredNeutral.width_ratio-neutral.width_ratio)>.001||Math.abs(restoredNeutral.height_ratio-neutral.height_ratio)>.001)throw Error('Wing mode failed frame restoration');
                 wingReports.push({alias,width,height,wing,wingChanged,restoredNeutral,errors:[...errors]});
-                await menu.locator('summary').click();
+                await activate(menu.locator('summary'));
               }
-              await Promise.all([page.waitForURL(u=>u.searchParams.get('arte')==='revision-motores'),reviewMenu.locator('a[data-a08-mode="revision-motores"]').click()]);
+              await Promise.all([page.waitForURL(u=>u.searchParams.get('arte')==='revision-motores'),activate(reviewMenu.locator('a[data-a08-mode="revision-motores"]'))]);
               await page.waitForFunction(()=>window.__tarvokaA08Entry?.review==='exhaust'&&window.__tarvokaA08Entry.review_active===true,null,{timeout:180000});
               const restored=await page.evaluate(()=>window.__tarvokaA08Entry);
               if(restored.focus!==undefined||restored.triangles!==fourth.triangles||restored.visible_meshes!==fourth.visible_meshes||Math.abs(restored.width_ratio-fourth.width_ratio)>.001||Math.abs(restored.height_ratio-fourth.height_ratio)>.001)throw Error('Neutral mode failed to restore prior finish');
@@ -293,6 +357,8 @@ function verifyWingFittings(info){
         if(restored.review!==undefined||restored.visible_meshes!==83||restored.triangles!==3656||restored.stage!==0||restored.lod!==13||restored.revision!==revision)throw Error('Standard entry failed restoration');
         if(errors.length)throw Error(errors.join('\n'));
       }
+      if(renderReceipts.length!==(1+(optional?1:0)+(cockpit?1:0)+(exhaustReview?1:0)+(macroCap?1:0)+(neutralCap?1:0)+(wingCap?1:0)))throw Error('Missing A08 frame runtime receipts');
+      fs.writeFileSync(out+'/runtime-'+alias+'.json',JSON.stringify({actualPackage,input:mobile?'touch':'mouse',renderReceipts},null,2));
       await page.close();
     }
     if(optional){
