@@ -3,7 +3,7 @@ on:
   pull_request:
     paths: ['.github/workflows/tarvoka-3d-pages.yml','tools/build_a08_navigation_fixtures.py','tools/test_a08_review_navigation.cjs','tools/check_a08_shared_webgl.cjs','tools/test_a08_export_finish_identity.py','.github/workflows/a08-review-navigation.yml']
   push:
-    branches: ['main', 'integration/a08-inspection-ux-provenance-20261207', 'qa/a08-macro-navigation-20261207']
+    branches: ['main', 'integration/a08-inspection-ux-provenance-20261207', 'qa/a08-macro-navigation-20261207', 'integration/a08-neutral-panel-studio-candidate-20261207', 'staging/a08-neutral-depth-current-main-20261207', 'integration/a08-wing-web-provenance-20261207', 'staging/a08-wing-guard-three-comparisons-20261207', 'qa/a08-wing-fittings-receipt-20261207', 'qa/a08-wing-web-priority-20261207', 'qa/a08-wing-browser-runtime-20261207', 'qa/a08-wing-native-pointer-20261207', 'qa/a08-wing-projected-raster-20261208']
     paths: ['.github/workflows/tarvoka-3d-pages.yml','tools/build_a08_navigation_fixtures.py','tools/test_a08_review_navigation.cjs','tools/check_a08_shared_webgl.cjs','tools/test_a08_export_finish_identity.py','.github/workflows/a08-review-navigation.yml']
 permissions:
   contents: read
