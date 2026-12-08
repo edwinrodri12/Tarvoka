@@ -505,6 +505,11 @@ jobs:
           copy_infantry_dependency BattleTerrain3D.gd InfantryGuardFaceFinish.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardJawReview.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardLowerMaskReview.gd
+          copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardMaskSurfaceReview.gd
+          copy_infantry_dependency InfantryGuardMaskSurfaceReview.gd InfantryGuardLowerMaskReview.gd
+          copy_infantry_dependency InfantryGuardMaskSurfaceReview.gd InfantryGuardJawReview.gd
+          copy_infantry_dependency InfantryGuardMaskSurfaceReview.gd InfantryGuardFaceFinish.gd
+          copy_infantry_dependency InfantryGuardMaskSurfaceReview.gd InfantryGuardHeadComparison.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardHeadComparison.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardShellComparison.gd
           copy_infantry_dependency InfantryGuardShellComparison.gd InfantryGuardHelmetShellReview.gd
@@ -4224,6 +4229,16 @@ jobs:
             /tmp/tarvoka-guard-audit-venv/bin/python /tmp/tarvoka-guard-pointer-audit.py build/qa/guard-shell-comparison-webgl --combined-shell --commit "$(cat /tmp/tarvoka-studio-source-sha)" --bundle build/web/index.pck > /tmp/guard-shell-pointer-independent.json
             cp /tmp/guard-shell-pointer-independent.json /tmp/tarvoka-guard-pointer-audit.py build/qa/guard-shell-comparison-webgl/
           fi
+          if grep -Fq '"guard_mask_surface_sha256"' build/web/studio-version.json; then
+            grep -Fq 'PASS GUARD FOUR INDEPENDENT COMPARISONS WEBGL POINTER' build/qa/guard-lower-face-webgl/pointer.log
+            test -s build/qa/guard-mask-surface-webgl/report.json
+            cp /tmp/tarvoka-guard-lower-face-webgl.cjs /tmp/tarvoka-guard-lower-face-webgl.sha256 build/web/studio-version.json build/qa/guard-mask-surface-webgl/
+            cp build/qa/guard-lower-face-webgl/pointer.log build/qa/guard-mask-surface-webgl/
+            test -s /tmp/tarvoka-guard-pointer-audit.py
+            test -x /tmp/tarvoka-guard-audit-venv/bin/python
+            /tmp/tarvoka-guard-audit-venv/bin/python /tmp/tarvoka-guard-pointer-audit.py build/qa/guard-mask-surface-webgl --combined-mask --commit "$(cat /tmp/tarvoka-studio-source-sha)" --bundle build/web/index.pck > /tmp/guard-mask-pointer-independent.json
+            cp /tmp/guard-mask-pointer-independent.json /tmp/tarvoka-guard-pointer-audit.py build/qa/guard-mask-surface-webgl/
+          fi
           if test -s /tmp/tarvoka-guard-pointer-audit.py; then
             test -x /tmp/tarvoka-guard-audit-venv/bin/python
             /tmp/tarvoka-guard-audit-venv/bin/python /tmp/tarvoka-guard-pointer-audit.py build/qa/guard-lower-face-webgl --commit "$(cat /tmp/tarvoka-studio-source-sha)" --bundle build/web/index.pck > /tmp/guard-pointer-independent.json
@@ -4277,6 +4292,14 @@ jobs:
         with:
           name: tarvoka-guard-shell-comparison-webgl
           path: build/qa/guard-shell-comparison-webgl/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Archive four independent Guard comparison controls
+        if: github.ref != 'refs/heads/qa/a08-wing-web-priority-20261207' && (always())
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-mask-surface-webgl
+          path: build/qa/guard-mask-surface-webgl/
           if-no-files-found: ignore
           retention-days: 14
       - name: Preserve tested Guard browser replay for public deployment

@@ -7,19 +7,33 @@ const EAR_OUT: String="res://build/qa/guard-ear-surface-review"
 func _normal_proof(before: ArrayMesh,after: ArrayMesh)->Dictionary:
     if before.get_faces()!=after.get_faces():
         return {}
-    var a: PackedVector3Array=before.surface_get_arrays(0)[Mesh.ARRAY_NORMAL]
-    var b: PackedVector3Array=after.surface_get_arrays(0)[Mesh.ARRAY_NORMAL]
-    var faces: PackedVector3Array=after.get_faces()
-    if a.size()!=b.size() or b.size()!=faces.size():
+    if before.get_aabb()!=after.get_aabb():
+        return {}
+    var old_arrays: Array=before.surface_get_arrays(0)
+    var new_arrays: Array=after.surface_get_arrays(0)
+    for channel in range(Mesh.ARRAY_MAX):
+        if channel not in [Mesh.ARRAY_NORMAL,Mesh.ARRAY_TANGENT] and old_arrays[channel]!=new_arrays[channel]:
+            return {}
+    var a: PackedVector3Array=old_arrays[Mesh.ARRAY_NORMAL]
+    var b: PackedVector3Array=new_arrays[Mesh.ARRAY_NORMAL]
+    var faces: PackedVector3Array=new_arrays[Mesh.ARRAY_VERTEX]
+    var basis: PackedFloat32Array=new_arrays[Mesh.ARRAY_TANGENT]
+    if a.size()!=b.size() or b.size()!=faces.size() or basis.size()!=4*faces.size():
         return {}
     var changed: int=0
     var seams: Dictionary={}
     var min_dot: float=1.0
+    var max_tangent_dot: float=0.0
     for i in range(b.size()):
         var offset: int=int(i/3)*3
         var n: Vector3=(faces[offset+2]-faces[offset]).cross(faces[offset+1]-faces[offset]).normalized()
         if not b[i].is_finite() or absf(b[i].length()-1.0)>1e-4 or b[i].dot(n)<Ear.COS_LIMIT-1e-5:
             return {}
+        var tangent:=Vector3(basis[4*i],basis[4*i+1],basis[4*i+2])
+        var orthogonality: float=absf(tangent.dot(b[i]))
+        if not tangent.is_finite() or not is_finite(basis[4*i+3]) or absf(tangent.length()-1.0)>0.0002 or orthogonality>0.001 or absf(absf(basis[4*i+3])-1.0)>0.0001:
+            return {}
+        max_tangent_dot=maxf(max_tangent_dot,orthogonality)
         min_dot=minf(min_dot,b[i].dot(n))
         if not a[i].is_equal_approx(b[i]):
             changed+=1
@@ -38,7 +52,7 @@ func _normal_proof(before: ArrayMesh,after: ArrayMesh)->Dictionary:
             hard+=1
         elif min_pair>0.9999:
             smooth+=1
-    return {"changed_normals":changed,"hard_vertices":hard,"smooth_vertices":smooth,"minimum_face_dot":min_dot}
+    return {"changed_normals":changed,"hard_vertices":hard,"smooth_vertices":smooth,"minimum_face_dot":min_dot,"exact_render_geometry":true,"max_tangent_dot":max_tangent_dot}
 
 func _capture_ear(view: SubViewport,label: String)->PackedByteArray:
     for i in range(2):
@@ -86,6 +100,26 @@ func _run()->void:
         for side in [-1,1]:
             var part: MeshInstance3D=actor.find_child(Face.EAR%side,true,false) as MeshInstance3D
             old_meshes[part.name]=part.mesh
+        if faction==0:
+            var source: ArrayMesh=old_meshes[Face.EAR%-1] as ArrayMesh
+            var arrays: Array=source.surface_get_arrays(0)
+            var positions: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+            check(positions!=source.get_faces(),"actual source distinguishes render and collision coordinates")
+            var changed_inside_cell: bool=false
+            var snap:=Vector3.ONE*0.0001
+            for i in range(positions.size()):
+                var moved: Vector3=positions[i]+Vector3(0,0.000001,0)
+                if moved!=positions[i] and moved.snapped(snap)==positions[i].snapped(snap):
+                    positions[i]=moved
+                    changed_inside_cell=true
+                    break
+            check(changed_inside_cell,"sub-collision-grid perturbation constructed")
+            arrays[Mesh.ARRAY_VERTEX]=positions
+            var perturbed:=ArrayMesh.new()
+            perturbed.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+            perturbed.surface_set_material(0,source.surface_get_material(0))
+            perturbed.surface_set_name(0,source.surface_get_name(0))
+            check(perturbed.get_faces()==source.get_faces() and not Ear.same_render_geometry(source,perturbed),"snapped geometry equality cannot certify render positions")
         if not Ear.apply(actor):
             check(false,"apply smooth ear surface")
             actor.free()

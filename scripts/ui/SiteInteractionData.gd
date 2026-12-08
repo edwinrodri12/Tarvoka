@@ -56,6 +56,14 @@ static func describe(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dict
         var position: Vector2i = unit["pos"]
         if not Rules.inside(position,state["terrain"]):
             continue
+        # Readiness is stricter than capture eligibility. An occupying
+        # infantry unit may still capture after moving, but malformed action
+        # flags must never advertise movement or enter the pathfinder.
+        # Legacy role saves intentionally omit moved; Turns.can_move uses
+        # false for that absence. Explicit null or non-bool remains invalid.
+        var moved: Variant=unit.get("moved",false)
+        var acted: Variant=unit.get("acted")
+        var ready: bool=turn_side==viewer and moved is bool and acted is bool and not moved and not acted
         cap_units.append({
             "id":str(unit.get("id","")),
             "role":str(unit.get("role","")),
@@ -64,7 +72,7 @@ static func describe(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dict
             "distance":absi(position.x-cell.x)+absi(position.y-cell.y),
             "at_site":position == cell,
             "reachable_now":false,
-            "ready":turn_side == viewer and not bool(unit.get("moved",false)) and not bool(unit.get("acted",false))
+            "ready":ready
         })
     cap_units.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
         if int(a["distance"]) != int(b["distance"]):
