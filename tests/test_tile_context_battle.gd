@@ -144,6 +144,7 @@ func _run() -> void:
     _check_camp_capability_cards()
     _check_terminal_tile_context(pristine)
     _check_closed_site_inspections(pristine)
+    _check_tile_action_phase(pristine)
     print("PASS terrain/site UI: true domain costs, city-only cover, fog-safe ownership, hotseat actions and responsive cards")
     quit(0)
 
@@ -569,3 +570,43 @@ func _check_closed_site_inspections(base: Dictionary) -> void:
             active+=1
     assert(sites==base["economy"]["sites"].size()*10 and active==base["economy"]["sites"].size()*2 and hidden>0)
     print("PASS closed site inspections: %d closed cards, %d hidden cells, %d active recoveries, immutable states"%[sites,hidden,active])
+
+# The fact ribbon is read-only, but must never advertise a production
+# opportunity or active income for a malformed battle phase.
+func _check_tile_action_phase(base: Dictionary) -> void:
+    var closed: int=0
+    var recovered: int=0
+    for side in [0,1]:
+        for fog in [false,true]:
+            var state: Dictionary=base.duplicate(true)
+            state["faction"]=side
+            state["fog_enabled"]=fog
+            var own:=Vector2i(0 if side==0 else 9,3)
+            var city:=Vector2i(2,1)
+            # Establish prior exploration explicitly, without moving units.
+            state["explored"]={"0":[own,city],"1":[own,city]}
+            var live: Dictionary=Context.snapshot(state,own,side)
+            assert(live["kind"]=="building" and live["production"])
+            for patch in [{"faction":null},{"faction":"0"},{"faction":false},{"faction":2},
+                    {"winner":null},{"winner":"-1"},{"winner":2},
+                    {"units":null},{"units":{}},{"units":false}]:
+                var bad: Dictionary=state.duplicate(true)
+                bad.merge(patch,true)
+                # An unknown cell remains unknown; known public sites retain
+                # their ownership and base income without an action promise.
+                var frozen: Dictionary=bad.duplicate(true)
+                var factory: Dictionary=Context.snapshot(bad,own,side)
+                var urban: Dictionary=Context.snapshot(bad,city,side)
+                assert(factory["kind"]=="building" and factory["owner"]=="Aliado")
+                assert(not factory["production"] and not factory["capture_pending"])
+                assert(factory["status"]=="Instalación de producción · acciones no disponibles.")
+                assert(urban["kind"]=="building" and not urban["production"] and not urban["capture_pending"])
+                assert(urban["status"].contains("Ingreso base:") and urban["status"].contains("solo consulta"))
+                assert(not urban["status"].contains("del propietario"))
+                assert(SiteOverlay.snapshot_at(bad,own,side)["action_phase"]=="unavailable")
+                assert(bad==frozen)
+                closed+=2
+                assert(Context.snapshot(state,own,side)==live)
+                recovered+=1
+    assert(closed==80 and recovered==40)
+    print("PASS tile context action phase: 80 closed site cards, 40 active recoveries, public income and immutable state")
