@@ -15,6 +15,7 @@ BROWSER=(ROOT/'tools/check_a08_shared_webgl.cjs').read_text()
 MODEL='scripts/ui/A08BomberV1.gd'
 FINISH='scripts/ui/A08InspectionFinishV110.gd'
 EXHAUST='scripts/ui/A08ExhaustInspectionReview.gd'
+NEUTRAL='scripts/ui/A08NeutralPanelFinishReview.gd'
 
 
 def section(source,start,end):
@@ -54,7 +55,7 @@ class FinishIdentityTests(unittest.TestCase):
         m=dict(a08='V1.10.3 EN REVISION',a08_source_sha256='b'*64)
         if served is not None: m['a08_finish_source_sha256']=served
         if served_exhaust is not None: m['a08_exhaust_source_sha256']=served_exhaust
-        exec(PUBLIC,dict(a08_engine_macro='',a08_exhaust_review='',a08_exhaust=expected_exhaust,a08=m['a08'],a08_source=m['a08_source_sha256'],a08_finish=expected,manifest=m,page='href="?unidad=a08" '+m['a08']))
+        exec(PUBLIC,dict(a08_wing_seated='',a08_wing='',a08_wing_review='',a08_neutral='',a08_neutral_review='',a08_engine_macro='',a08_exhaust_review='',a08_exhaust=expected_exhaust,a08=m['a08'],a08_source=m['a08_source_sha256'],a08_finish=expected,manifest=m,page='href="?unidad=a08" '+m['a08']))
     def test_public_legacy_and_modern(self):
         self.public('',None); self.public(DIGEST,DIGEST)
     def test_public_wrong_or_missing(self):
@@ -164,7 +165,157 @@ class FinishIdentityTests(unittest.TestCase):
         no_exhaust=dict(base);del no_exhaust['a08_exhaust_review']
         self.assertNotEqual(run(no_exhaust,no_exhaust).returncode,0)
 
+    def test_neutral_source_contract(self):
+        adapter=Path('scripts/ui/BastionStudioAdapter.gd')
+        finish=b'const STRUCTURE_FLAG:String="a08_structural_panel_review"\nconst COCKPIT_FLAG:String="a08_cockpit_intake_review"'
+        exhaust=b'const FLAG:String="a08_exhaust_conformal_review"'
+        adapter.write_bytes(b'func _a08_review_key(\nfunc _a08_set_review_mode(\nrevision-cabina\nrevision-motores\n_a08_exhaust_requested')
+        info=self.manifest(finish=finish,exhaust_dependency=True,exhaust=exhaust)
+        self.assertNotIn('a08_neutral_review',info)
+        with Path(MODEL).open('ab') as f:f.write(b'\npreload("res://'+NEUTRAL.encode()+b'")')
+        def run():
+            result={};exec(BUILD,dict(Path=Path,hashlib=hashlib,re=re,info=result));return result
+        with self.assertRaisesRegex(AssertionError,'Missing A08 neutral panel dependency'):run()
+        Path(NEUTRAL).write_bytes(b'const FLAG:String="a08_neutral_panel_finish_review"')
+        self.assertNotIn('a08_neutral_review',run())
+        with adapter.open('ab') as f:f.write(b'\nrevision-paneles')
+        with self.assertRaisesRegex(AssertionError,'Incomplete A08 neutral Studio'):run()
+        with adapter.open('ab') as f:f.write(b'\n_a08_neutral_requested\nA08NeutralReview.FLAG')
+        result=run()
+        self.assertEqual(result['a08_neutral_review'],'neutral-v1')
+        self.assertEqual(result['a08_neutral_source_sha256'],hashlib.sha256(Path(NEUTRAL).read_bytes()).hexdigest())
+
+    def test_neutral_browser_contract(self):
+        base=dict(a08='V1.10.3 EN REVISION',a08_source_sha256='b'*64,source_commit='a'*40,bundle_sha256='d'*64,a08_finish_source_sha256=DIGEST,a08_exhaust_source_sha256='f'*64,a08_optional_review='structural-v1',a08_cockpit_review='conformal-v1',a08_exhaust_review='conformal-v1',a08_neutral_review='neutral-v1',a08_neutral_source_sha256='e'*64)
+        env=dict(os.environ,EXPECTED_A08_FINISH=DIGEST,EXPECTED_A08_EXHAUST='f'*64,EXPECTED_A08_NEUTRAL='e'*64,EXPECTED_A08_NEUTRAL_REVIEW='neutral-v1')
+        def run(left,right):
+            return subprocess.run(['node','-e','const manifest='+json.dumps(left)+';const served='+json.dumps(right)+';\n'+JS_LOCAL+'\n'+JS_SERVED],env=env,capture_output=True,text=True)
+        result=run(base,base)
+        self.assertEqual(result.returncode,0,result.stderr)
+        for key in ('a08_neutral_review','a08_neutral_source_sha256','a08_exhaust_review'):
+            bad=dict(base);del bad[key]
+            self.assertNotEqual(run(bad,bad).returncode,0)
+            self.assertNotEqual(run(base,bad).returncode,0)
+
+    def test_wing_source_contract(self):
+        adapter=Path('scripts/ui/BastionStudioAdapter.gd')
+        finish=b'const STRUCTURE_FLAG:String="a08_structural_panel_review"\nconst COCKPIT_FLAG:String="a08_cockpit_intake_review"'
+        exhaust=b'const FLAG:String="a08_exhaust_conformal_review"'
+        adapter.write_bytes(b'func _a08_review_key(\nfunc _a08_set_review_mode(\nrevision-cabina\nrevision-motores\n_a08_exhaust_requested\nrevision-paneles\n_a08_neutral_requested\nA08NeutralReview.FLAG')
+        self.manifest(finish=finish,exhaust_dependency=True,exhaust=exhaust)
+        Path(NEUTRAL).write_bytes(b'const FLAG:String="a08_neutral_panel_finish_review"')
+        paths=[["scripts/ui/A08SeatedWingJoinReview.gd","a08_wing_seated_source_sha256","a08_seated_wing_join_review"],["scripts/ui/A08WingJoinFinishReview.gd","a08_wing_source_sha256","a08_wing_join_detail_review"]]
+        with Path(MODEL).open('ab') as stream:
+            for path in [NEUTRAL,paths[0][0]]:
+                stream.write(b'\npreload("res://'+path.encode()+b'")')
+        def run():
+            result={};exec(BUILD,dict(Path=Path,hashlib=hashlib,re=re,info=result));return result
+        with self.assertRaisesRegex(AssertionError,'Incomplete A08 wing model'):run()
+        with Path(MODEL).open('ab') as stream:stream.write(b'\npreload("res://'+paths[1][0].encode()+b'")')
+        with self.assertRaisesRegex(AssertionError,'Missing A08 wing dependency'):run()
+        for path,key,flag in paths:
+            Path(path).write_bytes(('const FLAG:String="'+flag+'"').encode())
+        self.assertNotIn('a08_wing_review',run())
+        with adapter.open('ab') as stream:stream.write(b'\nrevision-alas')
+        with self.assertRaisesRegex(AssertionError,'Incomplete A08 wing Studio'):run()
+        with adapter.open('ab') as stream:stream.write(b'\n_a08_wing_requested\nA08WingReview.FLAG\nA08SeatedWingReview.FLAG')
+        info=run()
+        self.assertEqual(info['a08_wing_review'],'wing-v1')
+        for path,key,flag in paths:self.assertEqual(info[key],hashlib.sha256(Path(path).read_bytes()).hexdigest())
+
+    def test_wing_browser_contract(self):
+        base=dict(a08='V1.10.3 EN REVISION',a08_source_sha256='b'*64,source_commit='a'*40,bundle_sha256='d'*64,a08_finish_source_sha256=DIGEST,a08_exhaust_source_sha256='f'*64,a08_optional_review='structural-v1',a08_cockpit_review='conformal-v1',a08_exhaust_review='conformal-v1',a08_neutral_review='neutral-v1',a08_neutral_source_sha256='e'*64,a08_wing_review='wing-v1',a08_wing_source_sha256='1'*64,a08_wing_seated_source_sha256='2'*64)
+        env=dict(os.environ,EXPECTED_A08_WING='1'*64,EXPECTED_A08_WING_SEATED='2'*64,EXPECTED_A08_WING_REVIEW='wing-v1')
+        def run(left,right):
+            return subprocess.run(['node','-e','const manifest='+json.dumps(left)+';const served='+json.dumps(right)+';\n'+JS_LOCAL+'\n'+JS_SERVED],env=env,capture_output=True,text=True)
+        valid=run(base,base)
+        self.assertEqual(valid.returncode,0,valid.stderr)
+        for key in ('a08_wing_review','a08_wing_source_sha256','a08_wing_seated_source_sha256','a08_neutral_review'):
+            bad=dict(base);del bad[key]
+            self.assertNotEqual(run(bad,bad).returncode,0)
+            self.assertNotEqual(run(base,bad).returncode,0)
+        for key in ('a08_wing_source_sha256','a08_wing_seated_source_sha256'):
+            bad=dict(base);bad[key]='9'*64
+            self.assertNotEqual(run(base,bad).returncode,0)
+            self.assertNotEqual(run(bad,bad).returncode,0)
+
+    def test_served_package_byte_contract(self):
+        helper=section(BROWSER,'async function verifyPackage(', '// A total triangle count could be forged')
+        payload=b'actual synthetic Godot package'
+        expected=hashlib.sha256(payload).hexdigest()
+        script="const {createHash}=require('node:crypto');\n"+helper+"""
+(async()=>{
+  const good=Buffer.from('actual synthetic Godot package');
+  const digest='"""+expected+"""';
+  const body=async function*(data){yield data.subarray(0,4);yield data.subarray(4);};
+  const ok=await verifyPackage({ok:true,body:body(good)},digest);
+  if(ok.sha256!==digest||ok.bytes!==good.length)throw Error('invalid proof');
+  for(const [response,expected] of [
+      [{ok:true,body:body(Buffer.from('forged'))},digest],
+      [{ok:true,body:body(Buffer.alloc(0))},digest],
+      [{ok:false,body:body(good)},digest],
+      [{ok:true,body:body(good)},'invalid'],
+      [{ok:true,body:null},digest]]){
+    let rejected=false;
+    try{await verifyPackage(response,expected);}catch{rejected=true;}
+    if(!rejected)throw Error('accepted invalid package');
+  }
+})().catch(e=>{console.error(e);process.exitCode=1;});
+"""
+        result=subprocess.run(['node','-e',script],capture_output=True,text=True)
+        self.assertEqual(result.returncode,0,result.stderr)
+
+    def test_wing_hardware_receipt(self):
+        helper=section(BROWSER,'function verifyWingFittings(info)', '(async()=>{')
+        script=helper+"""
+const names=[['LeadingEdgeArmor','ReviewLeadingJoint'],['DorsalShoulder','ReviewShoulderService'],['OuterWing','ReviewOuterService']];
+const parts=[-1,1].flatMap(side=>names.map(([support,name])=>({path:'Airframe/Wing_'+side+'/'+support+'/'+name,triangles:28,vertices:84,uv_count:84,opaque:true,visible:true,support_visible:true,albedo_size:[64,64],roughness_size:[64,64]})));
+const good={wing_fittings:{parts,triangles:168,materials:2,atlases:2,visible_count:6}};
+verifyWingFittings(good);
+const cases=[
+  x=>delete x.wing_fittings,
+  x=>x.wing_fittings.parts.pop(),
+  x=>x.wing_fittings.parts[1].path=x.wing_fittings.parts[0].path,
+  x=>x.wing_fittings.parts[0].visible=false,
+  x=>x.wing_fittings.parts[0].support_visible=false,
+  x=>x.wing_fittings.parts[0].uv_count=0,
+  x=>x.wing_fittings.parts[0].opaque=false,
+  x=>x.wing_fittings.parts[0].albedo_size=[128,128],
+  x=>x.wing_fittings.atlases=6
+];
+for(const mutate of cases){
+  const bad=JSON.parse(JSON.stringify(good));mutate(bad);
+  let rejected=false;try{verifyWingFittings(bad);}catch{rejected=true;}
+  if(!rejected)throw Error('accepted invalid wing hardware');
+}
+"""
+        result=subprocess.run(['node','-e',script],capture_output=True,text=True)
+        self.assertEqual(result.returncode,0,result.stderr)
+
+    def test_priority_preview_keeps_public_gates(self):
+        focus='refs/heads/qa/a08-wing-web-priority-20261207'
+        a08=WORKFLOW.index('      - name: Verify A08 in the same native WebGL Studio')
+        engineer=WORKFLOW.index('      - name: Capture real Engineer WebGL canvas in Chromium')
+        deploy=WORKFLOW.index('\n  deploy:')
+        self.assertLess(a08,engineer)
+        self.assertIn('npm install --no-save playwright-core pngjs',WORKFLOW[a08:engineer])
+        self.assertIn('test "$EXPECTED_A08_WING_REVIEW" = wing-v1',WORKFLOW[a08:engineer])
+        self.assertIn('name: tarvoka-a08-priority-tested-package',WORKFLOW[a08:engineer])
+        later=WORKFLOW[engineer:deploy]
+        steps=re.split(r'(?=^      - name: )',later,flags=re.M)
+        self.assertGreaterEqual(len(steps),25)
+        for step in steps:
+            if step.startswith('      - name: '):
+                self.assertIn("if: github.ref != '"+focus+"'",step)
+        self.assertIn("if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_run')",WORKFLOW[deploy:])
+        self.assertIn('timeout-minutes: 90',WORKFLOW)
+
     def test_workflow_wiring(self):
+        for key,env in [('a08_wing_seated_source_sha256','EXPECTED_A08_WING_SEATED'),('a08_wing_source_sha256','EXPECTED_A08_WING'),('a08_wing_review','EXPECTED_A08_WING_REVIEW')]:
+            self.assertEqual(WORKFLOW.count(key+': ${{ steps.studio_identity.outputs.'+key+' }}'),1)
+            self.assertEqual(WORKFLOW.count(env+': ${{ needs.build.outputs.'+key+' }}'),2)
+        self.assertEqual(WORKFLOW.count('a08_neutral_review: ${{ steps.studio_identity.outputs.a08_neutral_review }}'),1)
+        self.assertEqual(WORKFLOW.count('EXPECTED_A08_NEUTRAL_REVIEW: ${{ needs.build.outputs.a08_neutral_review }}'),2)
         self.assertEqual(WORKFLOW.count('a08_engine_macro: ${{ steps.studio_identity.outputs.a08_engine_macro }}'),1)
         self.assertEqual(WORKFLOW.count('EXPECTED_A08_ENGINE_MACRO: ${{ steps.studio_identity.outputs.a08_engine_macro }}'),1)
         self.assertEqual(WORKFLOW.count('EXPECTED_A08_ENGINE_MACRO: ${{ needs.build.outputs.a08_engine_macro }}'),2)
