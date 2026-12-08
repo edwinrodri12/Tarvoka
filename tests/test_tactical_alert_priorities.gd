@@ -67,6 +67,8 @@ func _run() -> void:
     finished["winner"] = 0
     assert(Alerts.build(finished,0,true)["rows"].is_empty())
 
+    _check_typed_alert_authority()
+
     # A 40x30 game caps display rows but preserves the truthful total.
     var plain: Array = []
     for y in range(30):
@@ -137,3 +139,89 @@ func _run() -> void:
     main.queue_free()
     print("PASS tactical priorities: HP/fuel/ammo, ready units/bases, 40x30 cap, no fog leaks, Android shortcuts and no order mutations")
     quit(0)
+
+# Both alert consumers (drawer and map markers) share this exact projection.
+# Invalid data must neither impersonate a friendly unit nor invent readiness.
+func _check_typed_alert_authority() -> void:
+    var phases: int = 0
+    var rows: int = 0
+    var flags: int = 0
+    var relay_cases: int = 0
+    var legacy: int = 0
+    for side in [0,1]:
+        var own: Dictionary = Roles.make_unit("A",side,Vector2i(1,1),"line")
+        own["hp"] = 2
+        var base: Dictionary = {"units":[own,Roles.make_unit("X",1-side,Vector2i(8,5),"line")],"terrain":Scenarios.terrain(0),"faction":side,"winner":-1}
+        var canonical: Dictionary = Alerts.build(base,side,false)
+        assert(canonical["valid"] and canonical["active"] and canonical["ready_units"] == 1 and canonical["urgent"] == 1)
+        assert(canonical["marker_count"] == 1 and canonical["markers"][0]["id"] == "A")
+        for field in ["faction","winner"]:
+            for index in range(9):
+                var state: Dictionary = base.duplicate(true)
+                if index == 8:
+                    state.erase(field)
+                else:
+                    state[field] = [null,"0",0.0,true,-3,3,{},[]][index]
+                var frozen: Dictionary = state.duplicate(true)
+                var rejected: Dictionary = Alerts.build(state,side,false)
+                assert(not rejected["valid"] and not rejected["active"] and rejected["total"] == 0)
+                assert(rejected["rows"].is_empty() and rejected["markers"].is_empty() and state == frozen)
+                phases += 1
+        var bad_values: Dictionary = {
+            "id":[null,"",2,false,{},[]],
+            "faction":[null,str(side),float(side),bool(side),-1,{}],
+            "hp":[null,"2",2.0,true,0,{}],
+            "pos":[null,"1,1",Vector2(1,1),Vector2i(-1,1),Vector2i(99,1),{}]
+        }
+        for field in bad_values:
+            for value in bad_values[field]:
+                var state: Dictionary = base.duplicate(true)
+                state["units"][0][field] = value
+                var frozen: Dictionary = state.duplicate(true)
+                var rejected: Dictionary = Alerts.build(state,side,false)
+                assert(rejected["valid"] and rejected["active"] and rejected["total"] == 0)
+                assert(rejected["rows"].is_empty() and rejected["markers"].is_empty() and state == frozen)
+                rows += 1
+        for field in ["moved","acted"]:
+            for index in range(7):
+                var state: Dictionary = base.duplicate(true)
+                if index == 6:
+                    state["units"][0].erase(field)
+                else:
+                    state["units"][0][field] = [null,"false",0,0.0,{},[]][index]
+                var frozen: Dictionary = state.duplicate(true)
+                var alert: Dictionary = Alerts.build(state,side,false)
+                if index == 6 and field == "moved":
+                    assert(alert == canonical)
+                    legacy += 1
+                else:
+                    assert(alert["ready_units"] == 0 and alert["total"] == 1 and alert["urgent"] == 1)
+                    assert(alert["marker_count"] == 1 and alert["markers"][0]["tone"] == "critical")
+                    flags += 1
+                assert(state == frozen)
+        # Legitimate movement already used still permits an attack reminder.
+        var moved: Dictionary = base.duplicate(true)
+        moved["units"][0]["moved"] = true
+        assert(Alerts.build(moved,side,false)["ready_units"] == 1)
+        var acted: Dictionary = base.duplicate(true)
+        acted["units"][0]["acted"] = true
+        assert(Alerts.build(acted,side,false)["ready_units"] == 0)
+        var forbidden_solo: Dictionary = Alerts.build(base,1,true)
+        assert(not forbidden_solo["valid"] and forbidden_solo["rows"].is_empty() and forbidden_solo["markers"].is_empty())
+        # Unknown or forged relay ownership must never become an objective.
+        var invalid_relays: Array = [null,{},{"pos":Vector2i(3,4),"owner":null},
+            {"pos":Vector2i(3,4),"owner":"-1"},{"pos":Vector2i(3,4),"owner":-2},
+            {"pos":Vector2i(3,4),"owner":2},{"pos":Vector2i(-1,4),"owner":-1},
+            {"pos":Vector2i(99,4),"owner":-1}]
+        for node in invalid_relays:
+            var state: Dictionary = base.duplicate(true)
+            state["control"] = {"nodes":[node]}
+            var frozen: Dictionary = state.duplicate(true)
+            assert(Alerts.build(state,side,false) == canonical and state == frozen)
+            relay_cases += 1
+        var real_relay: Dictionary = base.duplicate(true)
+        real_relay["control"] = {"nodes":[{"pos":Vector2i(3,4),"owner":-1}]}
+        assert(Alerts.build(real_relay,side,false)["objectives"] == 1)
+        assert(Alerts.build(base,side,false) == canonical)
+    assert(phases == 36 and rows == 48 and flags == 26 and relay_cases == 16 and legacy == 2)
+    print("PASS tactical alert authority: 36 invalid phases, 48 malformed unit rows, 26 invalid action flags, 16 invalid relays, 2 legacy omissions, exact recoveries")
