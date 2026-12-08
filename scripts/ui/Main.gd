@@ -166,6 +166,7 @@ var resupply_button: Button
 var relay_status: Label
 var _unit_summary_cache_key := -1
 var unit_summary_refresh_count := 0 # Diagnostics for headless regression tests.
+var legacy_supply_refresh_count := 0 # Counts actual legacy supply projections.
 
 # Named controls are exposed for headless layout and victory-state regressions.
 var main_layout: BoxContainer
@@ -1837,6 +1838,7 @@ func _process(_delta: float) -> void:
         _unit_summary_cache_key = summary_key
         _refresh_unit_detail()
         unit_summary_refresh_count += 1
+        _refresh_legacy_resupply()
         if immersive_battle_hud != null:
             immersive_battle_hud.refresh_from_board()
         _refresh_camp_controls()
@@ -2028,28 +2030,6 @@ func _process(_delta: float) -> void:
     compact_confirm.text = "Resultados" if int(board.state.get("winner",-1)) != -1 else ("No disponible" if not board.pending_order.is_empty() and not pending_available else ("Atacar" if str(board.pending_order.get("kind","")) == "attack" else "Confirmar"))
     compact_cancel.disabled = board.pending_order.is_empty() and board.selected_id.is_empty() and board.inspected_enemy_id.is_empty() and board.selected_factory_pos == Vector2i(-1,-1)
     compact_end_turn.disabled = command_locked or int(board.state.get("winner",-1)) != -1 or not board.pending_order.is_empty() or (board.ai_enabled and int(board.state.get("faction",0)) != 0)
-    # ImmersiveBattleHud owns its own disabled state and tooltip. Do not
-    # overwrite its fresh projection with a legacy sidebar calculation.
-    resupply_button.visible = board.state.has("economy") and bool(board.state["economy"].get("modern", false))
-    resupply_button.disabled = not board.can_resupply_selected()
-    if not resupply_button.disabled:
-        var supply_order: Dictionary = Logistics.quote(board.state, board.selected_id)
-        if int(supply_order["fuel"]) > 0:
-            resupply_button.text = "Recargar M+%d F+%d (%d cr.)" % [
-                int(supply_order["ammo"]), int(supply_order["fuel"]), int(supply_order["cost"])
-            ]
-        else:
-            resupply_button.text = "Recargar municion +%d (%d cr.)" % [int(supply_order["ammo"]), int(supply_order["cost"])]
-        if int(supply_order["cargo_ammo"]) + int(supply_order["cargo_fuel"]) > 0:
-            resupply_button.text = "Reponer camion (%d cr.)" % int(supply_order["cost"])
-    else:
-        resupply_button.text = "Reabastecer unidad"
-    compact_resupply.visible = resupply_button.visible and not board.selected_id.is_empty() and board.inspected_enemy_id.is_empty()
-    compact_resupply.disabled = resupply_button.disabled
-    compact_resupply.text = "Cargar"
-    if not compact_resupply.disabled:
-        var compact_order: Dictionary = Logistics.quote(board.state, board.selected_id)
-        compact_resupply.text = "Cargar M/F" if int(compact_order.get("fuel", 0)) + int(compact_order.get("cargo_fuel", 0)) > 0 else "Cargar mun."
     economy_status.visible = board.state.has("economy")
     factory_status.visible = board.state.has("economy")
     production_picker.visible = board.state.has("economy")
@@ -2171,6 +2151,34 @@ func _is_relay_win(winner: int) -> bool:
 
 func _battle_summary() -> String:
     return BattleReport.terminal_summary(board.state,_radar_viewer())
+
+# The canonical battle summary includes stock, credits, selection, pending
+# orders, campaign lock and AI authority. Reuse it for the legacy supply
+# presentation; callbacks still validate a fresh transaction in TouchBoard.
+func _refresh_legacy_resupply() -> void:
+    legacy_supply_refresh_count += 1
+    # ImmersiveBattleHud owns its own disabled state and tooltip. Do not
+    # overwrite its fresh projection with a legacy sidebar calculation.
+    resupply_button.visible = board.state.has("economy") and bool(board.state["economy"].get("modern", false))
+    resupply_button.disabled = not board.can_resupply_selected()
+    var supply_order: Dictionary = {}
+    if not resupply_button.disabled:
+        supply_order = Logistics.quote(board.state, board.selected_id)
+        if int(supply_order["fuel"]) > 0:
+            resupply_button.text = "Recargar M+%d F+%d (%d cr.)" % [
+                int(supply_order["ammo"]), int(supply_order["fuel"]), int(supply_order["cost"])
+            ]
+        else:
+            resupply_button.text = "Recargar municion +%d (%d cr.)" % [int(supply_order["ammo"]), int(supply_order["cost"])]
+        if int(supply_order["cargo_ammo"]) + int(supply_order["cargo_fuel"]) > 0:
+            resupply_button.text = "Reponer camion (%d cr.)" % int(supply_order["cost"])
+    else:
+        resupply_button.text = "Reabastecer unidad"
+    compact_resupply.visible = resupply_button.visible and not board.selected_id.is_empty() and board.inspected_enemy_id.is_empty()
+    compact_resupply.disabled = resupply_button.disabled
+    compact_resupply.text = "Cargar"
+    if not compact_resupply.disabled:
+        compact_resupply.text = "Cargar M/F" if int(supply_order.get("fuel", 0)) + int(supply_order.get("cargo_fuel", 0)) > 0 else "Cargar mun."
 
 func _update_text(label: Label, content: String) -> void:
     if label.text != content:
