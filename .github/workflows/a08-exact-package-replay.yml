@@ -1,0 +1,81 @@
+name: TARVOKA A08 immutable candidate WebGL replay
+on:
+  push:
+    branches: ['qa/a08-exact-package-replay-20261208']
+    paths: ['tools/extract_a08_replay_package.py','tools/test_extract_a08_replay_package.py','.github/workflows/a08-exact-package-replay.yml']
+  workflow_dispatch:
+    inputs:
+      pages_run:
+        description: 'Exact focused export run (successful or failed audit)'
+        required: true
+        type: string
+      artifact_id:
+        description: 'Archived candidate package artifact ID'
+        required: true
+        type: string
+      archive_sha:
+        description: 'Independent ZIP SHA256 from Actions metadata'
+        required: true
+        type: string
+      source:
+        description: 'Exact archived source commit'
+        required: true
+        type: string
+      bundle:
+        description: 'Independent exact PCK SHA256 from export log'
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify immutable archive extraction contract
+        run: |
+          python3 -m unittest discover -s tools -p test_extract_a08_replay_package.py -v
+          node --check tools/check_a08_shared_webgl.cjs
+      - name: Replay actual archived native WebGL package without rebuilding
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAGES_RUN: ${{ inputs.pages_run }}
+          ARTIFACT: ${{ inputs.artifact_id }}
+          ARCHIVE_SHA: ${{ inputs.archive_sha }}
+          EXPECTED_SOURCE: ${{ inputs.source }}
+          EXPECTED_BUNDLE: ${{ inputs.bundle }}
+        run: |
+          set -euo pipefail
+          [[ "$PAGES_RUN" =~ ^[0-9]+$ && "$ARTIFACT" =~ ^[0-9]+$ && "$ARCHIVE_SHA" =~ ^[0-9a-f]{64}$ && "$EXPECTED_SOURCE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_BUNDLE" =~ ^[0-9a-f]{64}$ ]]
+          meta=$(gh run view "$PAGES_RUN" --json headSha,status,workflowName)
+          test "$(jq -r .headSha <<< "$meta")" = "$EXPECTED_SOURCE"
+          test "$(jq -r .status <<< "$meta")" = completed
+          test "$(jq -r .workflowName <<< "$meta")" = 'Publish TARVOKA native 3D art studio'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT" >/tmp/a08-replay-artifact.json
+          jq -e --arg run "$PAGES_RUN" --arg sha "$ARCHIVE_SHA" '(.name=="tarvoka-a08-priority-candidate-package" or .name=="tarvoka-a08-priority-tested-package") and .expired==false and (.workflow_run.id|tostring)==$run and .digest==("sha256:"+$sha)' /tmp/a08-replay-artifact.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT/zip" >/tmp/a08-replay.zip
+          export A08_EVIDENCE_DIR=build/qa/a08-immutable-replay
+          mkdir -p "$A08_EVIDENCE_DIR"
+          python3 tools/extract_a08_replay_package.py /tmp/a08-replay.zip /tmp/a08-replay-web --archive "$ARCHIVE_SHA" --source "$EXPECTED_SOURCE" --bundle "$EXPECTED_BUNDLE" --receipt "$A08_EVIDENCE_DIR/package.json"
+          export A08_MANIFEST=/tmp/a08-replay-web/studio-version.json
+          export EXPECTED_A08_WING_REVIEW=wing-v1
+          npm install --no-save playwright-core pngjs
+          python3 -m http.server 8129 --bind 127.0.0.1 --directory /tmp/a08-replay-web >/tmp/a08-replay-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8129/studio-version.json -o /dev/null && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8129/studio-version.json -o /dev/null
+          timeout 900s node tools/check_a08_shared_webgl.cjs 2>&1 | tee "$A08_EVIDENCE_DIR/replay.log"
+          grep -Fx 'PASS A08 WING REAL WEBGL wing-v1' "$A08_EVIDENCE_DIR/replay.log"
+      - uses: actions/upload-artifact@v4
+        if: always() && github.event_name == 'workflow_dispatch'
+        with:
+          name: tarvoka-a08-immutable-replay-proof
+          path: build/qa/a08-immutable-replay/
+          retention-days: 14
