@@ -548,7 +548,7 @@ jobs:
                   await process_frame
                   assert(not popup.visible and selector.selected==index)
                   var result: Dictionary=_palette_model(scene,index-1)
-                  assert(result["instance"]!=old_id and not is_instance_id_valid(old_id))
+                  assert(result["instance"]!=str(old_id) and not is_instance_id_valid(old_id))
                   assert(result["pieces"]==results[0]["pieces"])
                   if index==0:
                       assert(result["drawables"]==results[0]["drawables"])
