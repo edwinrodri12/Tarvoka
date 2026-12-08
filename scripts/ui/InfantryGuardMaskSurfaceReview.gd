@@ -57,11 +57,15 @@ static func finish(source: ArrayMesh,chin: bool)->ArrayMesh:
     var surface_material: Material=source.surface_get_material(0)
     if surface_material!=null and (not surface_material is StandardMaterial3D or (surface_material as StandardMaterial3D).normal_enabled):
         return _reject("unsupported source surface material")
-    var faces: PackedVector3Array=source.get_faces()
-    var vertices: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+    # get_faces() uses TriangleMesh's 0.0001-snapped collision vertices.
+    # Normals and tangents are indexed by the unsnapped rendering array.
+    # The certified SurfaceTool plates are non-indexed triangle lists.
+    if (source.surface_get_format(0)&Mesh.ARRAY_FORMAT_INDEX)!=0 or not arrays[Mesh.ARRAY_VERTEX] is PackedVector3Array:
+        return _reject("unsupported indexed or missing vertex array")
+    var faces: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
     var old_normals: PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
-    if faces.size()!=(132 if chin else 240) or vertices!=faces or old_normals.size()!=faces.size():
-        return _reject("source triangle array shape")
+    if faces.size()!=(132 if chin else 240) or old_normals.size()!=faces.size() or source.get_faces().size()!=faces.size():
+        return _reject("source triangle array shape: render=%d normals=%d collision=%d"%[faces.size(),old_normals.size(),source.get_faces().size()])
     var normals: Array[Vector3]=[]
     var incidence: Dictionary={}
     for i in range(0,faces.size(),3):
@@ -125,11 +129,15 @@ static func finish(source: ArrayMesh,chin: bool)->ArrayMesh:
     mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
     mesh.surface_set_material(0,source.surface_get_material(0))
     mesh.surface_set_name(0,source.surface_get_name(0))
-    if mesh.get_faces()!=faces or not Face._same_bounds(mesh.get_aabb(),source.get_aabb()):
+    if mesh.get_faces()!=source.get_faces() or not Face._same_bounds(mesh.get_aabb(),source.get_aabb()):
         return _reject("geometry or bounds roundtrip")
     var result: Array=mesh.surface_get_arrays(0)
     if not _basis_valid(result):
         return _reject("invalid regenerated tangent basis")
+    var decoded: PackedVector3Array=result[Mesh.ARRAY_NORMAL]
+    for i in range(decoded.size()):
+        if decoded[i].dot(normals[int(i/3)])<MIN_FACE_DOT-0.0002:
+            return _reject("decoded normal below face threshold at corner %d"%i)
     for channel in range(Mesh.ARRAY_MAX):
         if channel not in [Mesh.ARRAY_NORMAL,Mesh.ARRAY_TANGENT] and result[channel]!=arrays[channel]:
             return _reject("authored channel roundtrip %d"%channel)
