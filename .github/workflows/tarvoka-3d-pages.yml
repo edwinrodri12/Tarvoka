@@ -548,8 +548,12 @@ jobs:
               cmp -s hq-android-v15/scripts/ui/A08WingJoinFinishReview.gd scripts/ui/A08WingJoinFinishReview.gd
             fi
             if grep -Fq 'revision-alas' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
-              test -s hq-android-v15/tests/test_a08_wing_studio.gd
-              cp hq-android-v15/tests/test_a08_wing_studio.gd tests/
+              # The sixth native test inherits the certified three-stage QA chain.
+              for wing_test in test_a08_optional_studio_review.gd test_a08_exhaust_studio.gd test_a08_neutral_panel_studio.gd test_a08_wing_studio.gd; do
+                test -s "hq-android-v15/tests/$wing_test"
+                cp "hq-android-v15/tests/$wing_test" tests/
+                cmp -s "hq-android-v15/tests/$wing_test" "tests/$wing_test"
+              done
             fi
             test -s hq-android-v15/tests/test_a08_shared_studio.gd
             cp hq-android-v15/tests/test_a08_shared_studio.gd tests/
