@@ -45,6 +45,7 @@ jobs:
           assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
           assert len(r['rows'])==8 and {x['faction'] for x in r['rows']}==set(range(8))
           assert all(x['poses']==36 and x['damage_stages']==5 and x['changed_parts']==2 and x['triangle_delta']==0 and len(x['normal_proof'])==2 and all(p['changed_normals']>0 and p['smooth_vertices']>0 and p['hard_vertices']>0 and p['minimum_face_dot']>=0.71999 for p in x['normal_proof']) for x in r['rows'])
+          assert all(p['exact_render_geometry'] is True and 0<=p['max_tangent_dot']<=.001 for x in r['rows'] for p in x['normal_proof'])
           assert r['comparison_restored'] is True
           c=r['comparison_proof']
           frames=[]
