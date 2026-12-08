@@ -40,6 +40,14 @@ jobs:
           timeout --signal=TERM --kill-after=10s 120s xvfb-run -a -s "-screen 0 1280x720x24" /tmp/Godot_v4.3-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/test_postgame_fog_render.gd 2>&1 | tee /tmp/postgame-render/render.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/postgame-render/render.log; then exit 1; fi
           grep -F 'PASS postgame OpenGL render' /tmp/postgame-render/render.log
+          grep -Fxq 'PASS site marker OpenGL raster: 4 live badges removed, 24 invalid frames identical, 16 owner flags neutralized, 4 canonical captions' /tmp/postgame-render/render.log
+          for view in classic iso; do
+            for side in 0 1; do
+              for state in active closed unknown caption; do
+                test -s "/tmp/postgame-render/marker_${view}_${side}_${state}.png"
+              done
+            done
+          done
           for view in classic iso; do
             for state in active terminal restored; do
               test -s "/tmp/postgame-render/${view}_${state}.png"

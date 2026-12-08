@@ -186,6 +186,7 @@ jobs:
                 grep -Fxq 'PASS battlefield hit readouts: confirmed HP loss, counterfire, overkill, fog privacy and classic/iso draw' "/tmp/${test}.log"
                 ;;
               test_turn_selection_hud)
+                grep -Fxq 'PASS turn readout authority: 20 invalid phases, 6 malformed own rows ignored, 2 legal recoveries' "/tmp/${test}.log"
                 grep -Fxq 'PASS turn/selection HUD: legal unit statuses, hotseat, safe fog, pending orders, turn cue and battery saver' "/tmp/${test}.log"
                 ;;
               test_tile_context_battle)
@@ -217,16 +218,26 @@ jobs:
                 grep -Fxq 'PASS map alerts: redacted markers, classic/iso/minimap, 40x30 cap, hotseat, battery saver and unchanged battle' "/tmp/${test}.log"
                 ;;
               test_quick_unit_navigation)
+                grep -Fxq 'PASS immersive tactical shortcuts: 7 native layouts, 28 visible touch targets, 6 blocked navigation signals, live risk and alerts, no mutation' "/tmp/${test}.log"
+                grep -Fxq 'PASS immersive shortcut hit testing: 5 native pointer clicks, all four controls reached, no battle mutation' "/tmp/${test}.log"
+                grep -Fxq 'PASS immersive shortcut startup bounds: 15 invalid allocations denied, 2 exact recoveries, immutable obstacles' "/tmp/${test}.log"
+                grep -Fxq 'PASS navigation authority: 20 invalid phases, 36 invalid queue projections, 4 legal recoveries, no mutation' "/tmp/${test}.log"
                 grep -Fxq 'PASS quick unit navigation: wraparound, 40x30, attention, hotseat, pending orders, Android/iso focus and unchanged state' "/tmp/${test}.log"
                 ;;
               test_threat_awareness)
+                grep -Fxq 'PASS threat public authority: 48 invalid phases, 16 invalid actors, 4 exact recoveries, no mutation' "/tmp/${test}.log"
                 grep -Fxq 'PASS threat awareness: real legal destinations, visible enemy potential, city/mountain cover, air domains, 3 map surfaces, fog and no mutations' "/tmp/${test}.log"
                 ;;
               test_premove_risk_comparison)
+                grep -Fxq 'PASS premove public authority: 48 invalid phases, 16 invalid actors, 12 invalid orders, 4 exact recoveries, no mutation' "/tmp/${test}.log"
+                grep -Fxq 'PASS risk card authority: 24 invalid projections hidden, 24 legal recoveries, both native layouts, no mutation' "/tmp/${test}.log"
+                grep -Fxq 'PASS immersive move advisory: 3 native layouts, 2 stale orders denied, 3 contradictory quotes withheld, exact risk recovery' "/tmp/${test}.log"
                 grep -Fxq 'PASS classic move forecast boundary: four denied contexts, exact pending reference and restored risk' "/tmp/${test}.log"
                 grep -Fxq 'PASS premove risk: genuine legal delta, fog-safe visible intel, mountain/city cover, compact/desktop cards and zero pre-confirm actions' "/tmp/${test}.log"
                 ;;
               test_destination_comparison)
+                grep -Fxq 'PASS destination panel authority: 36 invalid callbacks blocked, 11 valid recoveries, exact immutable rows' "/tmp/${test}.log"
+                grep -Fxq 'PASS destination typed authority: eight invalid phases rejected, exact state preserved' "/tmp/${test}.log"
                 grep -Fxq 'PASS comparison context identity: five stale selections denied, three controls locked and exact two-stage recovery' "/tmp/${test}.log"
                 grep -Fxq 'PASS destination comparison: 3 legal positions, supply-safe visible fire, fog/hotseat, real two-stage choice, classic+iso, no mutations' "/tmp/${test}.log"
                 ;;
@@ -252,6 +263,9 @@ jobs:
                 grep -Fxq 'PASS staged orders: movement, same-target confirm, attack, cancel, stale target and turn reset' "/tmp/${test}.log"
                 ;;
               test_skirmish_combat_preview)
+                grep -Fxq 'PASS combat forecast public authority: 48 invalid phases, 28 invalid orders, 40 invalid actor/target records, 116 native recoveries, 4 legacy forecasts, no mutation' "/tmp/${test}.log"
+                grep -Fxq 'PASS shared immersive combat advisory: 8 contradictory quotes and 1 stale order withheld, exact recovery, no mutation' "/tmp/${test}.log"
+                grep -Fxq 'PASS immersive one-way advisory: native consumption warning and cancellation, no mutation' "/tmp/${test}.log"
                 grep -Fxq 'PASS classic combat forecast boundary: five valid pure quotes denied by context, fifteen forced confirmations and recovery' "/tmp/${test}.log"
                 grep -Fxq 'PASS skirmish setup and combat forecast: presets, confirmation, forest cover, counter upper bound, fog privacy, HUD' "/tmp/${test}.log"
                 ;;
@@ -272,6 +286,10 @@ jobs:
                 grep -Fxq 'PASS official brand home and save selection: fictional planet icon, functional routes, live scenario preview and safe slots' "/tmp/${test}.log"
                 ;;
               test_battle_focus_hud)
+                grep -Fxq 'PASS immersive tactical shortcuts: 7 native layouts, 28 visible touch targets, 6 blocked navigation signals, live risk and alerts, no mutation' "/tmp/${test}.log"
+                grep -Fxq 'PASS immersive shortcut hit testing: 5 native pointer clicks, all four controls reached, no battle mutation' "/tmp/${test}.log"
+                grep -Fxq 'PASS immersive shortcut startup bounds: 15 invalid allocations denied, 2 exact recoveries, immutable obstacles' "/tmp/${test}.log"
+                grep -Fxq 'PASS immersive phase authority: 20 invalid projections, 20 recoveries, no stale crest/credits or pending mutation' "/tmp/${test}.log"
                 grep -Fxq 'PASS battle HUD: mobile fullscreen action bar, menu restore, battle safety and 24x18/40x30 army camera' "/tmp/${test}.log"
                 ;;
               test_mobile_menu_polish)

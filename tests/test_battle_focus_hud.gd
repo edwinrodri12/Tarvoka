@@ -5,6 +5,7 @@ const Iso = preload("res://scripts/ui/IsoProjection.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
+const ShortcutChecks = preload("res://tests/helpers/ImmersiveShortcutChecks.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -54,6 +55,7 @@ func _check_short_landscape_hud() -> void:
 func _run() -> void:
     await _check_short_landscape_hud()
     _check_immersive_phase_authority()
+    await _check_real_shortcut_fixture()
     var board := Board.new()
     board.ai_enabled = false
     board.size = Vector2(900,580)
@@ -232,3 +234,32 @@ func _check_immersive_phase_authority() -> void:
     hud.queue_free()
     board.queue_free()
     print("PASS immersive phase authority: 20 invalid projections, 20 recoveries, no stale crest/credits or pending mutation")
+
+
+# This suite is already invoked by Godot headless rules. The shared
+# native checks do not require a second Godot process or a new workflow.
+func _check_real_shortcut_fixture() -> void:
+    var main: Control=load("res://scenes/Main.tscn").instantiate()
+    root.add_child(main)
+    await process_frame
+    main.board.autosave_enabled=false
+    main.board.ai_enabled=false
+    var fixture: Dictionary=Session.start([
+        Roles.make_unit("A",0,Vector2i(1,1),"line"),
+        Roles.make_unit("T",0,Vector2i(1,2),"tank"),
+        Roles.make_unit("X",1,Vector2i(8,5),"tank")
+    ],Scenarios.terrain(0),0,true,false,true,true)
+    for unit in fixture["units"]:
+        if unit["id"]=="T":
+            unit["hp"]=2
+            unit["ammo"]=0
+            unit["fuel"]=0
+    main.board.state=fixture.duplicate(true)
+    main.board.selected_id=""
+    main.board.pending_order.clear()
+    main._set_compact_hud(true)
+    main._process(0.0)
+    await ShortcutChecks.run(main,fixture)
+    assert(main.board.state==fixture)
+    main.queue_free()
+    await process_frame
