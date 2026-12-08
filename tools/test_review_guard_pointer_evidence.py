@@ -484,4 +484,91 @@ class ShellPointerAuditTest(unittest.TestCase):
         self.write("extra.png",b"extra")
         with self.assertRaises(ValueError): self.check()
 
+class MaskPointerAuditTest(unittest.TestCase):
+    def setUp(self):
+        fixture=ShellPointerAuditTest(methodName="test_shell_strict")
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        self.evidence=fixture.evidence; self.bundle=fixture.bundle
+        self.manifest=fixture.manifest; self.report=fixture.report; self.trace=fixture.trace
+        for i,key in enumerate(q.MASK_KEYS):
+            self.manifest[key]=f"{i+1:02x}"*32
+            self.report[key]=self.manifest[key]
+        self.write("pointer.log",b"PASS GUARD FOUR INDEPENDENT COMPARISONS WEBGL POINTER\n")
+        def mask(active):
+            return [{"name":n,"mesh_id":str(9000+j if active else 8000+j),"material_id":str(10000+j),
+                     "triangles":count,"visible":True,"opaque":True} for j,(n,count) in enumerate(sorted(q.MASK_PARTS.items()))]
+        def click(serial,active,head=True):
+            return {"receipt":{"serial":serial,"requested":active,"accepted":True,"active":active,"same_actor":True,
+                               **({"same_viewport":True,"same_camera":True} if head else {})},"scrolls":0}
+        for row in self.report["rows"]:
+            row["initial_mask"]=mask(False); row["restored_mask"]=mask(False)
+            row["active_shell"]=copy.deepcopy(row["frames"][1]["parts"])
+            row["mask_on"]={"receipt":{"serial":15,"variant":2,"accepted":True,"same_variant":False,"same_actor":True,"build_delta":0,"hit_delta":1},"scrolls":0}
+            row["mask_off"]={"receipt":{**row["mask_on"]["receipt"],"serial":16,"variant":0},"scrolls":0}
+            row["body_on"]["receipt"]["serial"]=9; row["body_off"]["receipt"]["serial"]=10
+            row["head_on"]["receipt"]["serial"]=7; row["head_off"]["receipt"]["serial"]=8
+            row["shell_on"]=click(5,True); row["shell_off"]=click(6,False)
+            for i,frame in enumerate(row["frames"]):
+                frame["parts"]=mask(bool(i%2)); frame["shell_parts"]=row["active_shell"]
+                frame["triangles"]=4848+160+124+364
+            row["input"] += [{"kind":"touchstart" if row["mobile"] else "pointerdown","trusted":True,"target":"CANVAS"} for _ in range(4)]
+        self.trace["key"]="mask_surface"
+        self.put("studio-version.json",self.manifest); self.put("mobile-scroll.jsonl",self.trace); self.put("report.json",self.report)
+
+    def write(self,name,data):
+        (self.evidence/name).write_bytes(data)
+
+    def put(self,name,obj):
+        self.write(name,json.dumps(obj).encode())
+
+    def check(self):
+        return q.audit_mask(self.evidence,COMMIT,self.bundle)
+
+    def test_mask_strict(self):
+        result=self.check()
+        self.assertTrue(result["strict"])
+        self.assertTrue(all(x["four_independent_controls"] and x["triangle_delta"]==0 for x in result["views"]))
+        self.assertEqual([x["changed_pixels"] for x in result["views"]],[[0,400,0,400,0]]*2)
+
+    def test_mask_isolation(self):
+        for group,field,value in (("parts","triangles",1),("parts","material_id","999"),("shell_parts","mesh_id","999"),
+                                  ("body_parts","mesh_id","999"),("head_parts","mesh_id","999")):
+            with self.subTest(group=group,field=field):
+                broken=copy.deepcopy(self.report); broken["rows"][0]["frames"][1][group][0][field]=value
+                self.put("report.json",broken)
+                with self.assertRaises(ValueError): self.check()
+        for index in (3,4):
+            broken=copy.deepcopy(self.report); broken["rows"][0]["frames"][index]["parts"][0]["mesh_id"]="999"
+            self.put("report.json",broken)
+            with self.assertRaises(ValueError): self.check()
+
+    def test_mask_receipts_and_raster(self):
+        for field,value in (("same_camera",False),("serial",99),("same_actor",False),("same_viewport",False)):
+            broken=copy.deepcopy(self.report); broken["rows"][0]["frames"][1]["receipt"][field]=value
+            self.put("report.json",broken)
+            with self.assertRaises(ValueError): self.check()
+        broken=copy.deepcopy(self.report); broken["rows"][0]["mask_on"]["receipt"]["build_delta"]=1
+        self.put("report.json",broken)
+        with self.assertRaises(ValueError): self.check()
+        broken=copy.deepcopy(self.report); broken["rows"][0]["frames"][1]["changed"]=399
+        self.put("report.json",broken)
+        with self.assertRaises(ValueError): self.check()
+
+    def test_mask_provenance_input_archive(self):
+        for key in q.MASK_KEYS:
+            manifest=copy.deepcopy(self.manifest); del manifest[key]
+            self.put("studio-version.json",manifest)
+            with self.assertRaises(ValueError): self.check()
+        self.put("studio-version.json",self.manifest)
+        broken=copy.deepcopy(self.report); broken["rows"][1]["input"][0]["trusted"]=False
+        self.put("report.json",broken)
+        with self.assertRaises(ValueError): self.check()
+        self.put("report.json",self.report)
+        receipt=self.check()
+        self.put("guard-mask-pointer-independent.json",receipt)
+        with self.assertRaises(ValueError): self.check()
+        self.write("tarvoka-guard-pointer-audit.py",Path(q.__file__).read_bytes())
+        self.assertEqual(self.check(),receipt)
+
 if __name__=="__main__": unittest.main()
