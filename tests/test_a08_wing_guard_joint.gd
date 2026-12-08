@@ -3,6 +3,26 @@ extends "res://tests/test_a08_wing_studio.gd"
 const JOINT_OUT:String="res://build/qa/guard-a08-isolation/wing-joint"
 const GUARD_LABELS:Array[String]=["Biselado inferior · comparar","Casco curvo · comparar","Carcasa y cuello · comparar","Acabado de máscara · comparar"]
 const GUARD_KEYS:Array[String]=["lower_body_review","head_review","shell_review","mask_surface_review"]
+const GUARD_RECEIPTS:Array[String]=["_guard_face_click_receipt","_guard_lower_body_click_receipt","_guard_head_click_receipt","_guard_shell_click_receipt","_guard_mask_surface_click_receipt"]
+const GUARD_SERIALS:Array[String]=["_guard_face_click_serial","_guard_lower_body_click_serial","_guard_head_click_serial","_guard_shell_click_serial","_guard_mask_surface_click_serial"]
+
+func _seed_guard_receipts(studio:Control)->Array[int]:
+    var serials:Array[int]=[]
+    for i in range(GUARD_RECEIPTS.size()):
+        studio.set(GUARD_RECEIPTS[i],{"serial":100+i,"active":true})
+        studio.set(GUARD_SERIALS[i],100+i)
+        serials.append(100+i)
+    studio.set("_guard_control_last","stale actor")
+    studio.set("_guard_control_clock",0.15)
+    return serials
+
+func _guard_receipts_cleared(studio:Control,serials:Array[int])->bool:
+    if studio.get("_guard_control_last")!="" or not is_zero_approx(float(studio.get("_guard_control_clock"))):
+        return false
+    for i in range(GUARD_RECEIPTS.size()):
+        if studio.get(GUARD_RECEIPTS[i])!={} or studio.get(GUARD_SERIALS[i])!=serials[i]:
+            return false
+    return true
 
 func _press_guard_joint(studio:Control,label:String)->void:
     var matches:Array[Button]=[]
@@ -89,7 +109,10 @@ func _run()->void:
             var all_active:Dictionary=_guard_joint_state(studio)
             check(all_active["mask_surface_review"].get("active",false),"active fourth overlay before role exit")
             retired.append(weakref(actor))
+            var serials:Array[int]=_seed_guard_receipts(studio)
             select_role(studio,"bomber")
+            var role_receipts_clear:bool=_guard_receipts_cleared(studio,serials)
+            check(role_receipts_clear,"synchronous Guard receipt clearance on role exit")
             await process_frame
             studio.call("_a08_look","general")
             check(studio.call("_guard_entry_evidence").is_empty(),"Guard receipt cannot leak to bomber")
@@ -129,7 +152,11 @@ func _run()->void:
             check(guard.get("role")=="line" and guard.get("lod")==13 and guard.get("physical")==false,"ordinary Guard restored")
             check(studio.call("_guard_mask_surface_evidence").is_empty(),"no stale fourth overlay on new ordinary Guard")
             check(studio.get("camera")==camera and studio.get("preview")==viewport,"same shared native scene")
-            rows.append({"faction":faction,"layout":suffix,"wing_triangles":wing.get("triangles"),"neutral_triangles":neutral.get("triangles"),"guard_comparisons":4,"mask_zero_triangle_cost":true,"roundtrip":true})
+            rows.append({"faction":faction,"layout":suffix,"wing_triangles":wing.get("triangles"),"neutral_triangles":neutral.get("triangles"),"guard_comparisons":4,"mask_zero_triangle_cost":true,"role_receipts_clear":role_receipts_clear,"roundtrip":true})
+    var category_serials:Array[int]=_seed_guard_receipts(studio)
+    studio.call("_studio_jump_category",1)
+    var category_clear:bool=_guard_receipts_cleared(studio,category_serials) and studio.call("_guard_entry_evidence").is_empty() and studio.call("_guard_web_controls_snapshot").is_empty()
+    check(category_clear,"synchronous Guard receipt clearance on category exit")
     await process_frame
     var retained:int=0
     for item in retired:
@@ -138,7 +165,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/receipt.json",FileAccess.WRITE)
     check(file!=null,"joint receipt")
     if file!=null:
-        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"retired":retired.size(),"retained":retained,"failures":failures},"  "))
+        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"retired":retired.size(),"retained":retained,"category_receipts_clear":category_clear,"failures":failures},"  "))
         file.close()
     studio.queue_free()
     await process_frame

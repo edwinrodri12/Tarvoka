@@ -748,7 +748,7 @@ func _a02_web_entry_report()->void:
 # input, remote callbacks, alternate geometry or scene manipulation.
 # Runtime evidence reads the actual rendered model, not the requested URL.
 func _guard_entry_evidence()->Dictionary:
-    if _role!="line" or not is_instance_valid(model_root):
+    if not _guard_web_role_active() or not is_instance_valid(model_root):
         return {}
     var physical: bool=bool(model_root.get_meta(GuardGripReview.FLAG,false))
     var visible_meshes: int=0
@@ -943,7 +943,7 @@ func _guard_shell_comparison_evidence()->Dictionary:
 
 # Read-only identity from the actual three UV-free armor meshes.
 func _guard_mask_surface_evidence()->Dictionary:
-    if not GuardHeadComparison.eligible(model_root) or not model_root.has_meta(GuardMaskReview.FLAG) or not model_root.has_meta(GuardJawReview.FLAG):
+    if not _guard_web_role_active() or not GuardHeadComparison.eligible(model_root) or not model_root.has_meta(GuardMaskReview.FLAG) or not model_root.has_meta(GuardJawReview.FLAG):
         return {}
     var head: Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
     if not is_instance_valid(head):
@@ -976,8 +976,24 @@ func _guard_control_full_rect(control: Control)->Array[float]:
     var b: Vector2=(box.end-area.position)/area.size
     return [a.x,a.y,b.x,b.y]
 
+func _guard_web_role_active()->bool:
+    return _role=="line" and (category_picker==null or category_picker.selected==0)
+
+# Receipts belong to the current actor. Retain monotonic serials, but clear
+# all actor-specific values synchronously at selection boundaries.
+func _guard_clear_web_receipts()->void:
+    _guard_control_last=""
+    _guard_control_clock=0.0
+    _guard_face_click_receipt={}
+    _guard_lower_body_click_receipt={}
+    _guard_head_click_receipt={}
+    _guard_shell_click_receipt={}
+    _guard_mask_surface_click_receipt={}
+    if OS.has_feature("web"):
+        JavaScriptBridge.eval("window.__tarvokaGuardControls={};window.__tarvokaGuardEntry={}",true)
+
 func _guard_web_controls_snapshot()->Dictionary:
-    if _role!="line" or (category_picker!=null and category_picker.selected!=0) or not is_instance_valid(_guard_grip_panel):
+    if not _guard_web_role_active() or not is_instance_valid(_guard_grip_panel):
         return {}
     var result: Dictionary={"role":"line","tab":studio_active_tab,"camera":_logistic_control_rect(studio_tab_camera),"buttons":{},"scroll":[],"scrollbar":{},"last_face_selection":_guard_face_click_receipt,"last_lower_body_selection":_guard_lower_body_click_receipt,"last_head_selection":_guard_head_click_receipt,"last_shell_selection":_guard_shell_click_receipt,"last_mask_surface_selection":_guard_mask_surface_click_receipt}
     var ancestor: Node=_guard_grip_panel.get_parent()
@@ -1022,7 +1038,9 @@ func _guard_web_controls_snapshot()->Dictionary:
 func _guard_web_control_tick(delta: float)->void:
     if not OS.has_feature("web"):
         return
-    if _role!="line" and _guard_control_last.is_empty():
+    if not _guard_web_role_active():
+        if not _guard_control_last.is_empty():
+            _guard_clear_web_receipts()
         return
     _guard_control_clock+=maxf(0.0,delta)
     if _guard_control_clock<0.20:
@@ -1034,12 +1052,15 @@ func _guard_web_control_tick(delta: float)->void:
         JavaScriptBridge.eval("window.__tarvokaGuardControls="+encoded,true)
         _guard_control_last=encoded
     if snapshot.is_empty():
-        _guard_control_last=""
+        _guard_clear_web_receipts()
 
 func _guard_web_entry_report()->void:
     if not OS.has_feature("web"):
         return
     await get_tree().process_frame
+    if not _guard_web_role_active():
+        _guard_clear_web_receipts()
+        return
     var evidence: Dictionary=_guard_entry_evidence()
     JavaScriptBridge.eval("window.__tarvokaGuardEntry="+JSON.stringify(evidence),true)
 
@@ -7283,6 +7304,8 @@ func _stage_p06() -> int:
 
 func _display_role(role: String) -> void:
     _guard_face_focus_release()
+    if _role=="line":
+        _guard_clear_web_receipts()
     # Role selection unconditionally replaces the preview model.
     _guard_face_cache_clear(_guard_face_cache_owner_id)
     _guard_inspection_frame=false
@@ -7642,6 +7665,8 @@ func _display_role(role: String) -> void:
 func _switch_category(index: int) -> void:
     if index!=0:
         _guard_face_focus_release()
+        if _role=="line":
+            _guard_clear_web_receipts()
         _logistic_v95_requested=false
     if _role=="infantry_logistic":
         _logistic_cancel_motion()
