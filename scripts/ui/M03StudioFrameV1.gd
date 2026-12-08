@@ -149,6 +149,55 @@ static func projected(camera:Camera3D,model:Node3D,points:PackedVector3Array)->R
         return Rect2()
     return _project_points(transform.affine_inverse()*model.global_transform,points)
 
+# Preview-only depth precision. Keep the host's original far plane and
+# release it when the owning model exits. A stale exit from an earlier
+# replacement must not release the incoming model's lease.
+const DEPTH_LEASE:StringName=&"m03_preview_depth_lease"
+const PREVIEW_FAR:float=20.0
+const DEPTH_MARGIN:float=3.0
+
+static func release_depth(camera:Camera3D,owner:int=0)->void:
+    if not is_instance_valid(camera) or not camera.has_meta(DEPTH_LEASE):
+        return
+    var lease:Dictionary=camera.get_meta(DEPTH_LEASE)
+    if owner!=0 and int(lease["owner"])!=owner:
+        return
+    # Respect an explicit external camera change during the lease.
+    if is_equal_approx(camera.far,float(lease["applied"])):
+        camera.far=float(lease["original"])
+    camera.remove_meta(DEPTH_LEASE)
+
+static func _fit_depth(camera:Camera3D,model:Node3D,points:PackedVector3Array)->void:
+    if not model.has_meta("m03_art_revision"):
+        release_depth(camera)
+        return
+    # A sphere about the model origin conservatively covers any yaw of
+    # the captured physical/effect envelope. Reserve room for D4 descent
+    # and unsampled intermediate poses; keep the near plane unchanged.
+    var local:Transform3D=camera.global_transform.affine_inverse()*model.global_transform
+    var center_depth:float=-local.origin.z
+    var radius:float=0.0
+    for point in points:
+        radius=maxf(radius,(local.basis*point).length())
+    if not is_finite(center_depth) or not is_finite(radius) or center_depth+radius+DEPTH_MARGIN>=PREVIEW_FAR or center_depth-radius<=camera.near or camera.near>=PREVIEW_FAR:
+        release_depth(camera)
+        return
+    var owner:int=model.get_instance_id()
+    var original:float=camera.far
+    if camera.has_meta(DEPTH_LEASE):
+        var lease:Dictionary=camera.get_meta(DEPTH_LEASE)
+        if is_equal_approx(camera.far,float(lease["applied"])):
+            original=float(lease["original"])
+            if int(lease["owner"])==owner:
+                return
+        else:
+            camera.remove_meta(DEPTH_LEASE)
+    if original<=PREVIEW_FAR:
+        return
+    camera.set_meta(DEPTH_LEASE,{"owner":owner,"original":original,"applied":PREVIEW_FAR})
+    camera.far=PREVIEW_FAR
+    model.tree_exiting.connect(func(): release_depth(camera,owner),Object.CONNECT_ONE_SHOT)
+
 static func fit(camera:Camera3D,model:Node3D,viewport:SubViewport,points:PackedVector3Array,zoom:float=1.0)->bool:
     if not is_instance_valid(camera) or not is_instance_valid(model) or not is_instance_valid(viewport) or not camera.is_inside_tree() or not model.is_inside_tree() or camera.get_viewport()!=viewport or model.get_parent()!=viewport or viewport.size.x<=0 or viewport.size.y<=0 or points.is_empty() or not is_finite(zoom):
         return false
@@ -177,4 +226,5 @@ static func fit(camera:Camera3D,model:Node3D,viewport:SubViewport,points:PackedV
     camera.projection=Camera3D.PROJECTION_ORTHOGONAL
     camera.global_transform=next
     camera.size=size
+    _fit_depth(camera,model,points)
     return true
