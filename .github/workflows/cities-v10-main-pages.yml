@@ -1271,6 +1271,49 @@ jobs:
             assert(samples>=1000,'insufficient camera raster samples');
             return {samples,changed,fraction:changed/samples};
           }
+          // Recolor evidence must be inside the actual 3D crop, not the
+          // selector popup or a neutral brightness change.
+          function paletteRedGain(a,b,rect){
+            const p=PNG.sync.read(a),q=PNG.sync.read(b);
+            assert(p.width===q.width&&p.height===q.height,'palette frame extent mismatch');
+            const {x0,x1,y0,y1}=sceneCrop(p,rect);
+            const dominance=(data,i)=>data[i]-Math.max(data[i+1],data[i+2]);
+            let samples=0,gained=0;
+            for(let y=y0;y<y1;y+=2)for(let x=x0;x<x1;x+=2){
+              const i=(y*p.width+x)*4;
+              assert(p.data[i+3]===255&&q.data[i+3]===255,'transparent palette frame');
+              const before=dominance(p.data,i),after=dominance(q.data,i);
+              if(after>=20&&after-before>=16&&q.data[i]>=p.data[i])gained++;
+              samples++;
+            }
+            assert(samples>=1000,'insufficient palette samples');
+            return {samples,gained};
+          }
+          function paletteRasterSelfTest(){
+            const rect=[0,.2,1,.6];
+            const make=(kind)=>{
+              const p=new PNG({width:400,height:300});
+              for(let y=0;y<p.height;y++)for(let x=0;x<p.width;x++){
+                const i=(y*p.width+x)*4;
+                const red=(kind==='scarlet'&&x>=100&&x<140&&y>=100&&y<140)||(kind==='outside'&&y<40);
+                p.data[i]=red?220:kind==='gray'?150:90;
+                p.data[i+1]=red?45:p.data[i];
+                p.data[i+2]=red?50:p.data[i];
+                p.data[i+3]=255;
+              }
+              return PNG.sync.write(p);
+            };
+            const neutral=make('neutral'),red=make('scarlet');
+            assert.equal(paletteRedGain(neutral,red,rect).gained,400);
+            assert.equal(paletteRedGain(red,neutral,rect).gained,0);
+            for(const noChange of [neutral,make('gray'),make('outside')])
+              assert.equal(paletteRedGain(neutral,noChange,rect).gained,0);
+            const alpha=PNG.sync.read(red),crop=sceneCrop(alpha,rect);
+            alpha.data[(crop.y0*alpha.width+crop.x0)*4+3]=0;
+            assert.throws(()=>paletteRedGain(neutral,PNG.sync.write(alpha),rect),/transparent/);
+            assert.throws(()=>paletteRedGain(neutral,PNG.sync.write(new PNG({width:401,height:300})),rect),/extent mismatch/);
+            console.log('PASS CITY PALETTE RASTER FILTER: 400 red samples, 4 non-gains and 2 invalid frames');
+          }
           function cameraRasterSelfTest(){
             const source='a123456789';
             const layout={mode:'fixture',source,native_orbit:true,width:400,height:300,logical:[400,300],left:[.1,.85,.2,.1],right:[.4,.85,.2,.1],scene:[0,.15,1,.6],faction:[.4,.02,.2,.08]};
@@ -1394,7 +1437,42 @@ jobs:
             assert(recovery.fraction<=Math.max(.005,initial.noise.fraction*3,restored.noise.fraction*3),mode+' inverse camera did not restore raster');
             assert(reverse.fraction>=.01,mode+' inverse camera did not move model');
             const receipt={layout,delta,recovery,reverse,noise:[initial.noise,rotated.noise,restored.noise],modelContent:[initial.content,rotated.content,restored.content],settling:[initial,rotated,restored].map(x=>({ms:x.settledMs,comparisons:x.comparisons})),input:mobile?'touch':'mouse'};
-            if(!fixture)console.log('CITY CAMERA QA '+JSON.stringify({mode,...receipt}));
+            if(!fixture){
+              console.log('CITY CAMERA QA '+JSON.stringify({mode,...receipt}));
+              // Pointer opens the actual selector, keyboard selects the
+              // entries already certified by the pinned native scene.
+              // This does not certify tapping individual popup rows.
+              const before=restored;
+              async function choose(keys){
+                await click('faction');
+                await nextFrame(Date.now()+budget);
+                for(const key of keys){
+                  await page.keyboard.press(key);
+                  await page.waitForTimeout(100);
+                }
+                await page.keyboard.press('Enter');
+              }
+              await choose(['ArrowDown','ArrowDown']);
+              const scarlet=await stableFrame(frame=>paletteRedGain(before.frame,frame,rect).gained>=8,'browser faction did not recolor the actual city or settle');
+              const gain=paletteRedGain(before.frame,scarlet.frame,rect);
+              assert(gain.gained>=8,mode+' no Scarlet recolor witness');
+              save('faction-neutral',before.frame);
+              save('faction-scarlet',scarlet.frame);
+              await choose(['ArrowUp','ArrowUp']);
+              const neutral=await stableFrame(frame=>{
+                const residue=paletteRedGain(before.frame,frame,rect).gained;
+                return residue<=Math.max(1,Math.floor(gain.gained*.05))&&
+                  paletteRedGain(frame,scarlet.frame,rect).gained>=Math.ceil(gain.gained*.9)&&
+                  sceneDifference(before.frame,frame,rect).fraction<=.005;
+              },'browser faction did not restore the neutral city or settle');
+              const residue=paletteRedGain(before.frame,neutral.frame,rect);
+              const restoredGain=paletteRedGain(neutral.frame,scarlet.frame,rect);
+              const recovery=sceneDifference(before.frame,neutral.frame,rect);
+              assert(residue.gained<=Math.max(1,Math.floor(gain.gained*.05))&&restoredGain.gained>=Math.ceil(gain.gained*.9)&&recovery.fraction<=.005,mode+' faction recolor not reversible');
+              save('faction-restored',neutral.frame);
+              receipt.palette={gain,residue,restoredGain,recovery,sequence:[-1,1,-1],input:mobile?'touch+keyboard':'mouse+keyboard',settling:[scarlet,neutral].map(x=>({ms:x.settledMs,comparisons:x.comparisons}))};
+              console.log('CITY BROWSER PALETTE QA '+JSON.stringify({mode,...receipt.palette}));
+            }
             return receipt;
           }
           // Synthetic 2D fixture verifies the exact input/raster contract.
@@ -1539,6 +1617,7 @@ jobs:
             observerSelfTest();
             cameraRasterSelfTest();
             paletteCycleSelfTest();
+            paletteRasterSelfTest();
             await downloadObserverSelfTest();
             const browser=await chromium.launch({headless:false,executablePath:'/usr/bin/google-chrome',
               args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
@@ -1548,11 +1627,12 @@ jobs:
               await audit(browser,'desktop',1280,720,false);
               await audit(browser,'mobile-landscape',760,390,true);
               console.log('PASS CITY CAMERA INPUT: 2 real reversible orbits via mouse and touch');
+              console.log('PASS CITY BROWSER PALETTE: 2 real reversible faction recolors via pointer and keyboard');
               console.log('PASS CITY WEBGL PACKAGE: 2 exact PCK/WASM downloads, 2 real WebGL contexts and nonuniform canvas captures');
             }finally{await browser.close();}
           })().catch(e=>{console.error(e);process.exitCode=1;});
           JS
-          timeout --signal=TERM --kill-after=5s 420s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 node /tmp/city-browser-qa.cjs | tee /tmp/city-browser-qa.log
+          timeout --signal=TERM --kill-after=5s 540s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 node /tmp/city-browser-qa.cjs | tee /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY PACKAGE FILTER: 2 valid fixtures, 8 invalid bodies or routes rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY PIXEL FILTER: 1 varied fixture, 5 invalid frames rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY RUNTIME FILTER: 1 valid receipt, 12 invalid receipts rejected' /tmp/city-browser-qa.log
@@ -1563,6 +1643,13 @@ jobs:
           grep -Fxq 'PASS CITY NATIVE PALETTE FILTER: 1 valid cycle, 22 invalid receipts rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY SYNTHETIC CAMERA INPUT: 4 reversible controls (2 delayed), 2 inert and 1 transient control rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY CAMERA INPUT: 2 real reversible orbits via mouse and touch' /tmp/city-browser-qa.log
+          grep -Fxq 'PASS CITY PALETTE RASTER FILTER: 400 red samples, 4 non-gains and 2 invalid frames' /tmp/city-browser-qa.log
+          grep -Fxq 'PASS CITY BROWSER PALETTE: 2 real reversible faction recolors via pointer and keyboard' /tmp/city-browser-qa.log
+          for mode in desktop mobile-landscape; do
+            for state in neutral scarlet restored; do
+              test -s "build/city-browser-qa/$mode-camera-faction-$state.png"
+            done
+          done
           grep -Fxq 'PASS CITY WEBGL PACKAGE: 2 exact PCK/WASM downloads, 2 real WebGL contexts and nonuniform canvas captures' /tmp/city-browser-qa.log
       - name: Archive city browser evidence
         if: always()
