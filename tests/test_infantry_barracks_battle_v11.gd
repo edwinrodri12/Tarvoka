@@ -116,7 +116,24 @@ func _real_3d_battles() -> void:
             assert(marker.get("visual_level")==1)
             count+=1
     assert(count==2)
-    assert(Painter.status_symbol({"status":"ready"})=="+")
+    # The artwork must use a genuine public marker, not a fabricated
+    # status without phase, kind, ownership or capture authority.
+    var marker_state: Dictionary=baseline.duplicate(true)
+    for unit in marker_state["units"]:
+        if unit["pos"]==allied:
+            unit["pos"]=Vector2i(1,3)
+    var marker_before: Dictionary=marker_state.duplicate(true)
+    var ready: Dictionary=Markers.snapshot_at(marker_state,allied,0)
+    assert(ready["kind"]=="factory" and ready["owner_known"] and ready["owner"]==0)
+    assert(ready["action_phase"]=="active" and ready["status"]=="ready")
+    assert(Painter.status_symbol(ready)=="+")
+    assert(Painter.status_symbol({"status":"ready"}).is_empty())
+    for field in ["action_phase","kind","owner_known","owner","capture_pending"]:
+        var incomplete: Dictionary=ready.duplicate(true)
+        incomplete.erase(field)
+        assert(Painter.status_symbol(incomplete).is_empty())
+    assert(marker_state==marker_before and state==baseline)
+    print("PASS barracks public badge authority: real ready factory, 6 incomplete markers denied, no mutation")
     assert(Economy.site_at(baseline["economy"],allied)["kind"]=="factory")
 
 # A dedicated native Godot battle viewport avoids capturing the 3D modal
