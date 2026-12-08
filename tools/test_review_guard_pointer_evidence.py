@@ -510,7 +510,7 @@ class MaskPointerAuditTest(unittest.TestCase):
             row["head_on"]["receipt"]["serial"]=7; row["head_off"]["receipt"]["serial"]=8
             row["shell_on"]=click(5,True); row["shell_off"]=click(6,False)
             for i,frame in enumerate(row["frames"]):
-                frame["parts"]=mask(bool(i%2)); frame["shell_parts"]=row["active_shell"]
+                frame["parts"]=mask(bool(i%2)); frame["shell_parts"]=copy.deepcopy(row["active_shell"])
                 frame["triangles"]=4848+160+124+364
             row["input"] += [{"kind":"touchstart" if row["mobile"] else "pointerdown","trusted":True,"target":"CANVAS"} for _ in range(4)]
         self.trace["key"]="mask_surface"
