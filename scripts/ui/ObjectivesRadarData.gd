@@ -1,7 +1,7 @@
 extends RefCounted
 class_name TarvokaObjectivesRadarData
 
-const Economy = preload("res://scripts/core/UrbanEconomy.gd")
+const Rules = preload("res://scripts/core/Rules.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const SiteOverlays = preload("res://scripts/ui/SiteOverlayData.gd")
@@ -17,26 +17,32 @@ static func build(state: Dictionary, viewer: int = 0) -> Dictionary:
     var empty := {"valid":false,"heading":"","summary":"","objective":"","details":"",
         "sites":[],"relays":[],"alerts":[],"income":0,"owned_cities":0,
         "owned_bases":0,"alert_count":0}
-    if viewer not in [0,1] or not state.get("terrain") is Array or state["terrain"].is_empty():
+    if viewer not in [0,1] or not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]) or not state.get("units") is Array:
         return empty
     var data: Dictionary = empty.duplicate(true)
     data["valid"] = true
     data["heading"] = "RADAR DE OBJETIVOS"
     var game_finished: bool = ReviewVisibility.finished(state)
-    var economy: Dictionary = state.get("economy",{})
-    var funds: Array = economy.get("credits",[])
-    var credits: String = str(funds[viewer]) if funds.size() > viewer else "—"
+    var economy: Dictionary = state["economy"] if state.get("economy") is Dictionary else {}
+    var funds: Variant = economy.get("credits")
+    var credits: String = "—"
+    if funds is Array and funds.size() == 2 and funds[viewer] is int and funds[viewer] >= 0:
+        credits = str(funds[viewer])
     var own_count := 0
-    for unit in state.get("units",[]):
-        if unit is Dictionary and int(unit.get("faction",-1)) == viewer and int(unit.get("hp",0)) > 0:
-            own_count += 1
+    var friendly: Array[Dictionary] = []
+    for unit in state["units"]:
+        if not unit is Dictionary or not unit.get("faction") is int or unit["faction"] != viewer or not unit.get("hp") is int or unit["hp"] <= 0 or not unit.get("id") is String or unit["id"].is_empty() or not unit.get("pos") is Vector2i or not Rules.inside(unit["pos"],state["terrain"]):
+            continue
+        friendly.append(unit)
+        own_count += 1
     data["summary"] = "%s unidades · %s créditos" % [own_count,credits]
-    if state.has("control"):
+    if state.get("control") is Dictionary:
         var control: Dictionary = state["control"]
-        var scores: Array = control.get("scores",[])
-        if scores.size() == 2:
-            var my_signal: int = int(scores[viewer])
-            var target: int = int(control.get("target",0))
+        var scores: Variant = control.get("scores")
+        var target_value: Variant = control.get("target")
+        if scores is Array and scores.size() == 2 and scores[viewer] is int and scores[viewer] >= 0 and target_value is int and target_value > 0:
+            var my_signal: int = scores[viewer]
+            var target: int = target_value
             data["objective"] = "Señal táctica: %d / %d" % [my_signal,target]
             data["details"] = "Controla relés y suma señal hasta el objetivo. La puntuación respeta las reglas de turnos del escenario."
         else:
@@ -44,15 +50,17 @@ static func build(state: Dictionary, viewer: int = 0) -> Dictionary:
             data["details"] = "Asegura los objetivos del mapa."
         var fog: bool = ReviewVisibility.fog_active(state)
         var visible: Dictionary = Visibility.visible_cells(state,viewer) if fog else {}
-        for node in control.get("nodes",[]):
-            if not node is Dictionary or not node.get("pos") is Vector2i:
+        var nodes: Variant = control.get("nodes")
+        for node in (nodes if nodes is Array else []):
+            if not node is Dictionary or not node.get("pos") is Vector2i or not Rules.inside(node["pos"],state["terrain"]):
                 continue
             var position: Vector2i = node["pos"]
             # Relay positions are public objectives; owner is observable only
             # under current line of sight in active fog. Only an authoritative
             # terminal winner permits the same read-only review as the map.
             var owner_known: bool = not fog or visible.has(position)
-            var owner: int = int(node.get("owner",-1)) if owner_known else -2
+            var raw_owner: Variant = node.get("owner")
+            var owner: int = raw_owner if owner_known and raw_owner is int and raw_owner in [-1,0,1] else -2
             data["relays"].append({"pos":position,"owner":owner,
                 "label":"Relé (%d,%d)" % [position.x+1,position.y+1],
                 "status":_owner_label(owner,viewer)})
@@ -62,8 +70,9 @@ static func build(state: Dictionary, viewer: int = 0) -> Dictionary:
     if game_finished:
         data["details"] = ("Victoria conseguida." if int(state["winner"]) == viewer else "Batalla terminada.") + " " + data["details"]
 
-    var sites: Array = SiteOverlays.snapshots(state,viewer)
-    var modern: bool = bool(economy.get("modern",false))
+    # All owned cities are public even under fog. Reuse the typed marker
+    # income instead of rescanning raw/coerced ownership records.
+    var sites: Array = SiteOverlays.snapshots(state,viewer) if economy.get("modern",false) is bool else []
     for site in sites:
         if not site is Dictionary:
             continue
@@ -74,6 +83,7 @@ static func build(state: Dictionary, viewer: int = 0) -> Dictionary:
         var status: String = _owner_label(owner,viewer)
         if kind == "city" and owner == viewer:
             data["owned_cities"] += 1
+            data["income"] += int(site.get("income",0))
         elif kind != "city" and owner == viewer:
             data["owned_bases"] += 1
         if bool(site.get("capture_pending",false)):
@@ -98,14 +108,11 @@ static func build(state: Dictionary, viewer: int = 0) -> Dictionary:
             return false
         return int(a["pos"].y*10000+a["pos"].x) < int(b["pos"].y*10000+b["pos"].x))
     if not economy.is_empty():
-        data["income"] = Economy.income_for(economy,viewer)
         data["summary"] += " · %d ciudades (+%d/turno)" % [int(data["owned_cities"]),int(data["income"])]
     # Read only friendly unit supplies; never infer enemy ammo, HP or fuel from
     # unseen combatants. Alerts are symptoms, not fictitious danger predictions.
-    for unit in state.get("units",[]):
-        if not unit is Dictionary or int(unit.get("hp",0)) <= 0 or int(unit.get("faction",-1)) != viewer:
-            continue
-        var hp: int = int(unit.get("hp",0))
+    for unit in friendly:
+        var hp: int = unit["hp"]
         var role: String = str(unit.get("role",""))
         var condition := ""
         var urgency := 3
