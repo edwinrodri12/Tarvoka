@@ -40,7 +40,9 @@ static func queues(state: Dictionary, viewer: int = 0, vs_ai: bool = false) -> D
         var id: String = str(unit.get("id",""))
         if id.is_empty():
             continue
-        if may_order and Turns.can_act(unit,viewer):
+        # Preserve optional legacy moved, but do not advertise an action
+        # when a persisted flag has an explicitly invalid type.
+        if may_order and unit.get("moved",false) is bool and unit.get("acted") is bool and Turns.can_act(unit,viewer):
             available.append({"id":id,"pos":pos,"priority":0})
         var hp: int = int(unit.get("hp",0))
         var supply: String = Logistics.alert(unit)
