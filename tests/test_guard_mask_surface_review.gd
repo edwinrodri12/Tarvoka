@@ -10,12 +10,12 @@ func _mask_normal_proof(old: ArrayMesh,next: ArrayMesh)->Dictionary:
     for channel in range(Mesh.ARRAY_MAX):
         if channel not in [Mesh.ARRAY_NORMAL,Mesh.ARRAY_TANGENT] and a[channel]!=b[channel]:
             return {}
-    if a[Mesh.ARRAY_TEX_UV]!=null or a[Mesh.ARRAY_TEX_UV2]!=null:
+    if (old.surface_get_format(0)&(Mesh.ARRAY_FORMAT_TEX_UV|Mesh.ARRAY_FORMAT_TEX_UV2|Mesh.ARRAY_FORMAT_INDEX))!=0:
         return {}
+    var faces: PackedVector3Array=b[Mesh.ARRAY_VERTEX]
     var tangents: PackedFloat32Array=b[Mesh.ARRAY_TANGENT]
-    if tangents.size()!=4*next.get_faces().size():
+    if faces.size()!=next.get_faces().size() or tangents.size()!=4*faces.size():
         return {}
-    var faces: PackedVector3Array=next.get_faces()
     var before: PackedVector3Array=a[Mesh.ARRAY_NORMAL]
     var after: PackedVector3Array=b[Mesh.ARRAY_NORMAL]
     var changed: int=0
@@ -42,7 +42,8 @@ func _mask_normal_proof(old: ArrayMesh,next: ArrayMesh)->Dictionary:
 # are convex: a beveled box and parallel, homothetic octagonal plate rings.
 # Their planar cross-sections therefore admit a convex-hull reconstruction.
 func _head_faces(part: MeshInstance3D)->PackedVector3Array:
-    var faces: PackedVector3Array=part.mesh.get_faces()
+    # Independent contact audit also uses exact rendering coordinates.
+    var faces: PackedVector3Array=part.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
     for i in range(faces.size()):
         faces[i]=part.transform*faces[i]
     return faces
@@ -169,6 +170,20 @@ func _run()->void:
             var p: MeshInstance3D=actor.find_child(label,true,false) as MeshInstance3D
             original_meshes.append(p.mesh as ArrayMesh)
         if faction==0:
+            var distinct_render_vertices: bool=false
+            for source in original_meshes:
+                var positions: PackedVector3Array=source.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+                if positions!=source.get_faces():
+                    distinct_render_vertices=true
+            check(distinct_render_vertices,"actual renderer vertices differ from snapped collision mesh")
+            var indexed_arrays: Array=original_meshes[0].surface_get_arrays(0)
+            var indices:=PackedInt32Array()
+            for i in range(original_meshes[0].get_faces().size()):
+                indices.append(i)
+            indexed_arrays[Mesh.ARRAY_INDEX]=indices
+            var indexed:=ArrayMesh.new()
+            indexed.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,indexed_arrays)
+            check(SurfaceReview.finish(indexed,true)==null,"reject unsupported indexed layout")
             var uv_arrays: Array=original_meshes[0].surface_get_arrays(0)
             var uv:=PackedVector2Array()
             uv.resize(original_meshes[0].get_faces().size())
