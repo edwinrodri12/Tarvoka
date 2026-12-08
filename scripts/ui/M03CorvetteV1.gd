@@ -1599,11 +1599,13 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
         # V1.34: rails retain the original exterior envelope; vertical
         # jambs terminate at the inner horizontal edges, removing 20
         # coplanar corner overlaps without new triangles or materials.
+        # Jamb depth is recessed 0.0002 on each face so the static batch
+        # retains independently closed solids without duplicate edges.
         for i in [-1,0,1]:
             var x:float=float(i)*0.16
             for edge in [-1,1]:
                 _box(ship,"MarcoFrenteH_%d_%d"%[i,edge],Vector3(x,0.95+float(edge)*0.052,-0.701),Vector3(0.148,0.012,0.013),window_trim)
-                _box(ship,"MarcoFrenteV_%d_%d"%[i,edge],Vector3(x+float(edge)*0.067,0.95,-0.701),Vector3(0.012,0.092,0.013),window_trim)
+                _box(ship,"MarcoFrenteV_%d_%d"%[i,edge],Vector3(x+float(edge)*0.067,0.95,-0.701),Vector3(0.012,0.092,0.0126),window_trim)
         _box(ship,"TapaRegistroPopa",Vector3(0,0.511,0.79),Vector3(0.20,0.014,0.105),steel)
         for edge in [-1,1]:
             _box(ship,"AsaRegistro_%d"%edge,Vector3(float(edge)*0.065,0.525,0.79),Vector3(0.037,0.017,0.018),fastener)
@@ -1636,7 +1638,7 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
             _hull_plate(ship,side,"ListonCasco_%d"%side,0.03,0.2105,0.91,0.013,hull_trim)
             for edge in [-1,1]:
                 _box(ship,"MarcoLateralH_%d_%d"%[side,edge],Vector3(s*0.368,0.95+float(edge)*0.052,-0.42),Vector3(0.012,0.012,0.272),window_trim)
-                _box(ship,"MarcoLateralV_%d_%d"%[side,edge],Vector3(s*0.368,0.95,-0.42+float(edge)*0.13),Vector3(0.012,0.092,0.012),window_trim)
+                _box(ship,"MarcoLateralV_%d_%d"%[side,edge],Vector3(s*0.368,0.95,-0.42+float(edge)*0.13),Vector3(0.0116,0.092,0.012),window_trim)
             for i in range(3):
                 _box(ship,"AletaServicio_%d_%d"%[side,i],Vector3(s*0.429,0.58,0.59+0.045*i),Vector3(0.018,0.10,0.016),fastener)
             _box(turret,"PanelTorre_%d"%side,Vector3(s*0.167,0.145,0.025),Vector3(0.019,0.095,0.19),panel)
