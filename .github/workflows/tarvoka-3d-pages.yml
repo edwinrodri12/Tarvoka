@@ -490,6 +490,11 @@ jobs:
           copy_infantry_dependency BattleTerrain3D.gd InfantryGuardFaceFinish.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardJawReview.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardLowerMaskReview.gd
+          copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardMaskSurfaceReview.gd
+          copy_infantry_dependency InfantryGuardMaskSurfaceReview.gd InfantryGuardLowerMaskReview.gd
+          copy_infantry_dependency InfantryGuardMaskSurfaceReview.gd InfantryGuardJawReview.gd
+          copy_infantry_dependency InfantryGuardMaskSurfaceReview.gd InfantryGuardFaceFinish.gd
+          copy_infantry_dependency InfantryGuardMaskSurfaceReview.gd InfantryGuardHeadComparison.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardHeadComparison.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardShellComparison.gd
           copy_infantry_dependency InfantryGuardShellComparison.gd InfantryGuardHelmetShellReview.gd

@@ -15,6 +15,7 @@ const GuardPackFinish = preload("res://scripts/ui/InfantryGuardPackFinish.gd")
 const GuardFaceFinish = preload("res://scripts/ui/InfantryGuardFaceFinish.gd")
 const GuardJawReview = preload("res://scripts/ui/InfantryGuardJawReview.gd")
 const GuardMaskReview = preload("res://scripts/ui/InfantryGuardLowerMaskReview.gd")
+const GuardMaskSurfaceReview = preload("res://scripts/ui/InfantryGuardMaskSurfaceReview.gd")
 const GuardHeadComparison = preload("res://scripts/ui/InfantryGuardHeadComparison.gd")
 const GuardShellComparison = preload("res://scripts/ui/InfantryGuardShellComparison.gd")
 const GuardLowerBodyReview = preload("res://scripts/ui/InfantryGuardLowerBodyReview.gd")
@@ -1865,6 +1866,7 @@ func _install_unified_studio_navigation() -> void:
     _button(_guard_grip_panel,"Casco curvo · comparar",_guard_head_comparison_button)
     _button(_guard_grip_panel,"Carcasa y cuello · comparar",_guard_shell_comparison_button)
     _button(_guard_grip_panel,"Biselado inferior · comparar",_guard_lower_body_button)
+    _button(_guard_grip_panel,"Acabado de máscara · comparar",_guard_mask_surface_comparison_button)
     _guard_grip_panel.hide()
     _engineer_history_panel=VBoxContainer.new()
     _engineer_history_panel.name="IngenieroHistorialInspeccion"
@@ -3391,6 +3393,8 @@ func _guard_face_cache_clear(owner_id: int)->void:
     _guard_face_cache_builds=0
     _guard_face_cache_hits=0
 
+# The lower-face variant cache owns the base resources, not the optional
+# shading overlay. A corrupt active overlay must fail the same preflight.
 func _guard_face_rows(actor: Node3D)->Array[Dictionary]:
     var rows: Array[Dictionary]=[]
     if not is_instance_valid(actor):
@@ -3398,11 +3402,19 @@ func _guard_face_rows(actor: Node3D)->Array[Dictionary]:
     var head: Node3D=actor.find_child("CabezaRig",true,false) as Node3D
     if head==null:
         return rows
+    var originals: Dictionary={}
+    if actor.has_meta(GuardMaskSurfaceReview.FLAG):
+        originals=GuardMaskSurfaceReview.original_meshes(actor)
+        if originals.size()!=3:
+            return []
     for label in [GuardJawReview.CHEEK%-1,GuardJawReview.CHEEK%1,GuardJawReview.CHIN]:
         var part: MeshInstance3D=head.get_node_or_null(NodePath(label)) as MeshInstance3D
         if not GuardFaceFinish._valid(part,head):
             return []
-        rows.append({"mesh":part.mesh,"material":part.material_override,"transform":part.transform})
+        var mesh: Mesh=originals.get(label,part.mesh) as Mesh
+        if mesh==null:
+            return []
+        rows.append({"mesh":mesh,"material":part.material_override,"transform":part.transform})
     return rows
 
 func _guard_swap_lower_face()->bool:
@@ -3444,6 +3456,10 @@ func _guard_swap_lower_face()->bool:
         elif not mesh is ArrayMesh or mesh.get_faces().size()!=expected*3:
             return false
         live_parts.append(live)
+    # Restore an optional overlay only after the target variant is valid.
+    # If preflight fails, the current candidate and cache remain untouched.
+    if model_root.has_meta(GuardMaskSurfaceReview.FLAG) and not GuardMaskSurfaceReview.select(model_root,false):
+        return false
     # Commit only after all three candidates and their envelopes are valid.
     if not same_owner:
         _guard_face_cache_clear(_guard_face_cache_owner_id)
@@ -3546,6 +3562,23 @@ func _guard_lower_body_button()->void:
         return
     if status_label!=null:
         status_label.text="Guardia · biselado inferior de prueba · misma malla base" if enabled else "Guardia · equipamiento inferior original"
+    if OS.has_feature("web"):
+        _guard_web_entry_report.call_deferred()
+
+func _guard_mask_surface_comparison_button()->void:
+    if _role!="line" or infantry_review_lod!=8 or not infantry_review_v2 or not _guard_inspection_frame or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
+        return
+    if _guard_lower_face_review!=2 or not _guard_face_selection_current(2):
+        if status_label!=null:
+            status_label.text="Guardia · selecciona primero Máscara · prueba"
+        return
+    var enabled: bool=not model_root.has_meta(GuardMaskSurfaceReview.FLAG)
+    if not GuardMaskSurfaceReview.select(model_root,enabled):
+        if status_label!=null:
+            status_label.text="Guardia · acabado de máscara no disponible para esta selección"
+        return
+    if status_label!=null:
+        status_label.text="Guardia · máscara con acabado superficial" if enabled else "Guardia · máscara original restaurada"
     if OS.has_feature("web"):
         _guard_web_entry_report.call_deferred()
 
