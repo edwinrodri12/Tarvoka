@@ -53,10 +53,14 @@ jobs:
             if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "/tmp/${test}.log"; then exit 1; fi
             case "$test" in
               test_infantry_barracks_battle_v11)
+                grep -Fxq 'PASS barracks public badge authority: real ready factory, 6 incomplete markers denied, no mutation' "/tmp/${test}.log"
                 grep -F 'PASS INFANTRY V11 IN REAL GAME:' "/tmp/${test}.log" ;;
               test_building_info_3d)
                 grep -F 'PASS BUILDING INFO 3D:' "/tmp/${test}.log" ;;
               test_map_site_overlays)
+                grep -Fxq 'PASS painter authority: 28 invalid phases, 22 invalid owners, 20 contradictory statuses, 6 valid controls' "/tmp/${test}.log"
+                grep -Fxq 'PASS painter canonical captions: 30 stale labels replaced, 24 invalid site categories denied' "/tmp/${test}.log"
+                grep -Fxq 'PASS painter valid parity: 72 producer states, 16 public city labels, 56 unconfirmed captures denied, 16 invalid incomes, 22 visual tiers' "/tmp/${test}.log"
                 grep -E '^PASS ' "/tmp/${test}.log" ;;
             esac
           done
