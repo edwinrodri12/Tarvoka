@@ -145,7 +145,7 @@ func _run()->void:
     var before:Dictionary=audit(old)
     var after:Dictionary=audit(candidate)
     check(before["revision"]=="1.33" and after["revision"]=="1.34","exact baseline and candidate revisions")
-    check(before["window_corner_pairs"]==20 and before["window_corner_planes"]==40,"original twenty overlapping window corner pairs")
+    check(before["window_corner_pairs"]==20 and before["window_corner_planes"]==48,"original twenty overlapping corner pairs and forty-eight same-facing planes")
     check(after["window_corner_pairs"]==0 and after["window_corner_planes"]==0,"candidate removes every window corner overlap")
     check(before["axis_aligned_opaque_boxes"]==after["axis_aligned_opaque_boxes"],"no added or removed rectangular meshes")
     var removed:Array[String]=[]
@@ -158,6 +158,8 @@ func _run()->void:
             added.append(key)
     removed.sort()
     added.sort()
+    check(removed.size()==20 and added.is_empty(),"remove only the twenty known window pairs without introducing others")
+    check(before["pairs"].size()==28 and after["pairs"].size()==8,"remaining deck candidates inventoried, not classified as visible defects")
     var folder:String=ProjectSettings.globalize_path("res://build/qa/m03-coplanar-audit")
     check(DirAccess.make_dir_recursive_absolute(folder)==OK,"audit output directory")
     var report:=FileAccess.open(folder+"/overlaps.json",FileAccess.WRITE)
