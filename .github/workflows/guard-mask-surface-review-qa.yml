@@ -54,6 +54,7 @@ jobs:
               assert all(abs(a-b)<=1e-5 for a,b in zip(*(v['areas'] for v in contact['rows'])))
               for a in x['normal_proof']:
                   assert a['same_geometry'] is True and 0<a['changed_normals']<=3*a['triangles'] and .84999<=a['minimum_face_dot']<=1.00001
+                  assert 0<=a['max_tangent_dot']<=.001
           assert r['comparison_restored'] is True
           c=r['comparison_proof']
           frames=[]

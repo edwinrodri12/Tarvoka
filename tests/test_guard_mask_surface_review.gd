@@ -8,24 +8,35 @@ func _mask_normal_proof(old: ArrayMesh,next: ArrayMesh)->Dictionary:
     var a: Array=old.surface_get_arrays(0)
     var b: Array=next.surface_get_arrays(0)
     for channel in range(Mesh.ARRAY_MAX):
-        if channel!=Mesh.ARRAY_NORMAL and a[channel]!=b[channel]:
+        if channel not in [Mesh.ARRAY_NORMAL,Mesh.ARRAY_TANGENT] and a[channel]!=b[channel]:
             return {}
+    if a[Mesh.ARRAY_TEX_UV]!=null or a[Mesh.ARRAY_TEX_UV2]!=null:
+        return {}
+    var tangents: PackedFloat32Array=b[Mesh.ARRAY_TANGENT]
+    if tangents.size()!=4*next.get_faces().size():
+        return {}
     var faces: PackedVector3Array=next.get_faces()
     var before: PackedVector3Array=a[Mesh.ARRAY_NORMAL]
     var after: PackedVector3Array=b[Mesh.ARRAY_NORMAL]
     var changed: int=0
     var minimum: float=1.0
+    var max_tangent_dot: float=0.0
     for i in range(faces.size()):
         var offset: int=int(i/3)*3
         var n: Vector3=(faces[offset+2]-faces[offset]).cross(faces[offset+1]-faces[offset]).normalized()
         if not after[i].is_finite() or absf(after[i].length()-1.0)>1e-4 or after[i].dot(n)<SurfaceReview.MIN_FACE_DOT-1e-5:
             return {}
+        var tangent:=Vector3(tangents[4*i],tangents[4*i+1],tangents[4*i+2])
+        var alignment: float=absf(after[i].dot(tangent))
+        if not tangent.is_finite() or absf(tangent.length()-1.0)>0.0002 or alignment>0.001 or not is_finite(tangents[4*i+3]) or absf(absf(tangents[4*i+3])-1.0)>0.0001:
+            return {}
+        max_tangent_dot=maxf(max_tangent_dot,alignment)
         if not after[i].is_equal_approx(before[i]):
             changed+=1
         minimum=minf(minimum,after[i].dot(n))
     if changed==0:
         return {}
-    return {"triangles":int(faces.size()/3),"changed_normals":changed,"minimum_face_dot":minimum,"same_geometry":true}
+    return {"triangles":int(faces.size()/3),"changed_normals":changed,"minimum_face_dot":minimum,"max_tangent_dot":max_tangent_dot,"same_geometry":true}
 
 # All coordinates are in the actual shared head rig. These source sections
 # are convex: a beveled box and parallel, homothetic octagonal plate rings.
@@ -147,6 +158,14 @@ func _run()->void:
         for label in SurfaceReview.LABELS:
             var p: MeshInstance3D=actor.find_child(label,true,false) as MeshInstance3D
             original_meshes.append(p.mesh as ArrayMesh)
+        if faction==0:
+            var uv_arrays: Array=original_meshes[0].surface_get_arrays(0)
+            var uv:=PackedVector2Array()
+            uv.resize(original_meshes[0].get_faces().size())
+            uv_arrays[Mesh.ARRAY_TEX_UV]=uv
+            var textured:=ArrayMesh.new()
+            textured.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,uv_arrays)
+            check(SurfaceReview.finish(textured,true)==null,"reject authored UV even with valid geometry")
         var last: MeshInstance3D=actor.find_child(SurfaceReview.LABELS[2],true,false) as MeshInstance3D
         last.hide()
         var malformed: Dictionary=_state(actor)
@@ -168,7 +187,7 @@ func _run()->void:
                 check(index>=0,"only mask plates")
                 if index>=0:
                     var proof: Dictionary=_mask_normal_proof(original_meshes[index],p.mesh as ArrayMesh)
-                    check(not proof.is_empty(),"only normal channels changed")
+                    check(not proof.is_empty(),"only normal and derived tangent basis changed")
                     normal_proof.append(proof)
                 for field in ["material","transform","visible","parent","bounds"]:
                     check(original[key][field]==candidate[key][field],"preserve "+field)
