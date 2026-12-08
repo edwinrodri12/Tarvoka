@@ -1,0 +1,37 @@
+name: TARVOKA M03 V1.34 deck joint diagnosis
+on:
+  push:
+    branches: [qa/m03-v134-deck-joint-diagnosis-20261207]
+    paths: ['.github/workflows/m03-v134-deck-joint-diagnosis.yml']
+permissions:
+  contents: read
+jobs:
+  deck-diagnostic:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compare actual deck geometry and macro renders
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m03-deck-joint-diagnosis
+          git rev-parse HEAD > build/qa/m03-deck-joint-diagnosis/checkout.txt
+          sha256sum scripts/ui/M03CorvetteV1.gd tests/test_m03_coplanar_box_audit.gd tests/test_m03_deck_joint_diagnosis.gd > build/qa/m03-deck-joint-diagnosis/source-sha256.txt
+          curl --fail --location --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/m03-deck-joint-diagnosis/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/m03-deck-joint-diagnosis/import.log; then exit 1; fi
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m03_deck_joint_diagnosis.gd 2>&1 | tee build/qa/m03-deck-joint-diagnosis/diagnostic.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' build/qa/m03-deck-joint-diagnosis/diagnostic.log; then exit 1; fi
+          grep -Fx 'PASS M03 deck diagnosis: eight candidate pairs removed, physical contacts preserved, twelve actual macro rasters' build/qa/m03-deck-joint-diagnosis/diagnostic.log
+          test "$(find build/qa/m03-deck-joint-diagnosis -name '*.png' | wc -l)" -eq 12
+          sha256sum build/qa/m03-deck-joint-diagnosis/*.png build/qa/m03-deck-joint-diagnosis/diagnosis.json > build/qa/m03-deck-joint-diagnosis/raster-sha256.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-v134-deck-joint-diagnostic
+          path: build/qa/m03-deck-joint-diagnosis/
+          retention-days: 14
