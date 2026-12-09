@@ -2,12 +2,12 @@ extends "res://tests/test_guard_mask_surface_review.gd"
 const Rounded=preload("res://scripts/ui/InfantryGuardRoundedMaskReview.gd")
 const ROUNDED_OUT:String="res://build/qa/guard-rounded-mask-review"
 
-func _rounded_topology(mesh:ArrayMesh)->Dictionary:
+func _rounded_topology(mesh:ArrayMesh,triangles:int=160,vertices:int=82,edge_count:int=240)->Dictionary:
     var arrays:Array=mesh.surface_get_arrays(0)
     var faces:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
     var normals:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
     var tangents:PackedFloat32Array=arrays[Mesh.ARRAY_TANGENT]
-    if faces.size()!=480 or normals.size()!=480 or tangents.size()!=1920:
+    if faces.size()!=triangles*3 or normals.size()!=faces.size() or tangents.size()!=faces.size()*4:
         return {}
     var ids:Dictionary={}
     var edges:Dictionary={}
@@ -43,9 +43,9 @@ func _rounded_topology(mesh:ArrayMesh)->Dictionary:
     for edge in edges.values():
         if edge!=Vector2i(2,0):
             return {}
-    if ids.size()!=82 or edges.size()!=240 or min_dot<0.8498:
+    if ids.size()!=vertices or edges.size()!=edge_count or min_dot<0.8498:
         return {}
-    return {"vertices":ids.size(),"edges":edges.size(),"triangles":160,"euler":ids.size()-edges.size()+160,"minimum_face_dot":min_dot,"maximum_tangent_dot":max_tangent}
+    return {"vertices":ids.size(),"edges":edges.size(),"triangles":triangles,"euler":ids.size()-edges.size()+triangles,"minimum_face_dot":min_dot,"maximum_tangent_dot":max_tangent}
 
 func _rounded_capture(view:SubViewport,label:String)->PackedByteArray:
     for i in range(2):

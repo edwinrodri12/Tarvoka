@@ -73,8 +73,14 @@ static func plate(source:ArrayMesh,side:int)->ArrayMesh:
     for row in [0,Mask.PROFILE.size()-1]:
         for i in range(SEGMENTS):
             _emit(faces,_cap(bounds,side,row),_point(bounds,side,row,i),_point(bounds,side,row,i+1),center)
-    if faces.size()!=TRIANGLES*3:
+    return shaded_profile(source,faces,wall_corners,bounds,TRIANGLES)
+
+# Shared normal/tangent construction for sealed ring profiles. The caller
+# supplies the envelope contract, never snapped collision coordinates.
+static func shaded_profile(source:ArrayMesh,faces:PackedVector3Array,wall_corners:int,bounds:AABB,triangles:int)->ArrayMesh:
+    if source==null or faces.size()!=triangles*3 or wall_corners<=0 or wall_corners>=faces.size() or wall_corners%3!=0:
         return null
+    var material:Material=source.surface_get_material(0)
     var face_normals:Array[Vector3]=[]
     var incidence:Dictionary={}
     for i in range(0,faces.size(),3):
@@ -126,7 +132,7 @@ static func plate(source:ArrayMesh,side:int)->ArrayMesh:
     mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
     mesh.surface_set_material(0,material)
     mesh.surface_set_name(0,source.surface_get_name(0))
-    if mesh.get_faces().size()!=TRIANGLES*3 or not Face._same_bounds(bounds,mesh.get_aabb()):
+    if mesh.get_faces().size()!=triangles*3 or not Face._same_bounds(bounds,mesh.get_aabb()):
         return null
     var output:Array=mesh.surface_get_arrays(0)
     if output[Mesh.ARRAY_VERTEX]!=faces or not Surface._basis_valid(output):
