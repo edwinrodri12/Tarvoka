@@ -374,4 +374,27 @@ func _check_radar_sight_parity() -> void:
                     assert(state == frozen)
                     checks += 1
     assert(checks == 24)
+    var invalid_modes: int = 0
+    for side in [0,1]:
+        var base: Dictionary = Session.start([
+            Roles.make_unit("A",side,Vector2i(1,1),"line"),
+            Roles.make_unit("X",1-side,Vector2i(8,5),"line")
+        ],Scenarios.terrain(0),side,true,true,true,false)
+        var canonical: Dictionary = Radar.build(base,side)
+        for value in [null,"false",0,0.0,{},[]]:
+            var state: Dictionary = base.duplicate(true)
+            state["economy"]["modern"] = value
+            var frozen: Dictionary = state.duplicate(true)
+            var result: Dictionary = Radar.build(state,side)
+            assert(result["sites"].is_empty() and result["income"] == 0)
+            assert(Sites.snapshots(state,side).is_empty())
+            assert(Sites.strategic_projection(state,side)["sites"].is_empty())
+            for site in state["economy"]["sites"]:
+                assert(Sites.snapshot_at(state,site["pos"],side).is_empty())
+                assert(Sites.owned_factory_status(state,site["pos"],side) == "unknown")
+            assert(result["relays"] == canonical["relays"] and state == frozen)
+            invalid_modes += 1
+        assert(Radar.build(base,side) == canonical)
+    assert(invalid_modes == 12)
+    print("PASS site economy mode authority: 12 malformed modes denied by four native projections, relay sight and recovery preserved")
     print("PASS radar shared sight: 24 exact site and relay projections across viewers, economy modes, active fog and terminal review")
