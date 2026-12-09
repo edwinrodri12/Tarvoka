@@ -42,6 +42,8 @@ func _run() -> void:
     assert(main.board.state == original)
     assert(menu.army_list_body.get_child(0).get_child(0).get_child_count() == 3)
 
+    _check_army_navigation_gates(main,menu)
+
     # More than thirty owned units must remain accessible in a scroll list;
     # the old implementation silently hid the remaining units.
     var many: Dictionary = original.duplicate(true)
@@ -380,3 +382,73 @@ func _check_comparison_authority() -> void:
             recovered+=1
     assert(phases==44 and rejected==32 and recovered==4)
     print("PASS production comparison authority: 44 denied phase quotes, 32 malformed projections rejected, 4 legal recoveries, no mutation")
+
+# Actual native row and detail buttons agree with navigation authority.
+# Force an old button before refresh, then force the disabled replacements.
+func _map_buttons(menu: Control) -> Array[Button]:
+    var buttons: Array[Button] = []
+    for body in [menu.army_list_body,menu.army_details_body]:
+        for child in body.find_children("*","Button",true,false):
+            if child.text in ["Mapa","LOCALIZAR EN EL MAPA"]:
+                buttons.append(child)
+    return buttons
+
+func _check_army_navigation_gates(main: Control, menu: Control) -> void:
+    var board: Control = main.board
+    var original: Dictionary = board.state.duplicate(true)
+    var original_ai: bool = board.ai_enabled
+    var observed: Array[String] = []
+    var receive := func(uid: String): observed.append(uid)
+    menu.inspect_unit_requested.connect(receive)
+    var denied: int = 0
+    var recoveries: int = 0
+    for mode in ["comparison","campaign","ai_running","pending","rival","terminal"]:
+        board.state = original.duplicate(true)
+        board.ai_enabled = true
+        menu.open_for(board,"Ejercito")
+        var prior: Array[Button] = _map_buttons(menu)
+        assert(prior.size() >= 2 and prior.all(func(button): return not button.disabled))
+        match mode:
+            "comparison": board.compare_mode = true
+            "campaign": board.campaign_locked = true
+            "ai_running": board._ai_running = true
+            "pending": board.pending_order = {"kind":"move","unit_id":"A"}
+            "rival": board.state["faction"] = 1
+            "terminal": board.state["winner"] = 0
+        var frozen: Dictionary = board.state.duplicate(true)
+        var selected: String = board.selected_id
+        var inspected: Vector2i = board.inspected_cell
+        var previous_count: int = observed.size()
+        for button in prior:
+            button.pressed.emit()
+        assert(observed.size() == previous_count and menu.visible)
+        assert(not menu._may_locate_unit())
+        menu.sync_live(main._battle_summary_key())
+        var blocked: Array[Button] = _map_buttons(menu)
+        assert(blocked.size() == prior.size())
+        for button in blocked:
+            assert(button.disabled)
+            button.pressed.emit()
+        assert(observed.size() == previous_count and menu.visible)
+        assert(board.selected_id == selected and board.inspected_cell == inspected and board.state == frozen)
+        assert(menu.army_stats_grid != null)
+        denied += 1
+        board.compare_mode = false
+        board.campaign_locked = false
+        board._ai_running = false
+        board.pending_order.clear()
+        board.state = original.duplicate(true)
+        menu.sync_live(main._battle_summary_key())
+        var restored: Array[Button] = _map_buttons(menu)
+        assert(restored.size() == prior.size() and restored.all(func(button): return not button.disabled))
+        restored.back().pressed.emit()
+        assert(observed.size() == previous_count+1 and not menu.visible)
+        assert(board.selected_id == observed.back() and board.state == original)
+        recoveries += 1
+    menu.inspect_unit_requested.disconnect(receive)
+    board.cancel_selection()
+    board.ai_enabled = original_ai
+    board.state = original.duplicate(true)
+    menu.open_for(board,"Ejercito")
+    assert(denied == 6 and recoveries == 6)
+    print("PASS command army navigation: six locked native catalogs, stale and disabled signals denied, six legal recoveries")
