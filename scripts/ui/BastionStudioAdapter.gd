@@ -9162,7 +9162,10 @@ func _a08_web_controls_snapshot()->Dictionary:
     if _a08_ventral_requested:
         result["state"]["ventral_requested"]=true
         result["state"]["ventral_active"]=model_root.has_meta(A08VentralReview.FLAG)
-        result["state"]["ventral_visible"]=A08VentralReview.parts(model_root).size()
+        var ventral_visible:int=0
+        for part in A08VentralReview.parts(model_root):
+            if part.is_visible_in_tree():ventral_visible+=1
+        result["state"]["ventral_visible"]=ventral_visible
     result["last"]={"serial":_a08_action_serial,"action":_a08_last_action,"peak_bay_angle":_a08_action_peak}
     return result
 
