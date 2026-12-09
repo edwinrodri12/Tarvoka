@@ -7686,6 +7686,12 @@ func _switch_category(index: int) -> void:
     _a08_stop_spin()
     if index!=0:
         if _role=="bomber":_a08_clear_web_receipts()
+        _a08_review_requested=false
+        _a08_cockpit_requested=false
+        _a08_exhaust_requested=false
+        _a08_neutral_requested=false
+        _a08_wing_requested=false
+        _a08_ventral_requested=false
         _a08_release_camera()
     if index in [0,1] and _role=="infantry_medic":
         _medic_cancel_spin()
