@@ -4,6 +4,7 @@ class_name TarvokaBattleMinimap
 # Camera navigation only. Never issues tactical commands, marks explored
 # cells, changes fog visibility or touches the battle/save state.
 const Visibility = preload("res://scripts/core/Visibility.gd")
+const Rules = preload("res://scripts/core/Rules.gd")
 const ReviewVisibility = preload("res://scripts/ui/BattleReviewVisibility.gd")
 const VisualStyle = preload("res://scripts/ui/VisualStyle.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
@@ -46,8 +47,8 @@ func set_board(target: Control) -> void:
     queue_redraw()
 
 static func dimensions(state: Dictionary) -> Vector2i:
-    var terrain: Array = state.get("terrain", [])
-    if terrain.is_empty() or not terrain[0] is Array:
+    var terrain: Variant = state.get("terrain")
+    if not terrain is Array or terrain.is_empty() or not terrain[0] is Array:
         return Vector2i.ZERO
     return Vector2i((terrain[0] as Array).size(), terrain.size())
 
@@ -81,7 +82,8 @@ static func safe_snapshot(state: Dictionary, viewer: int = 0,
         "biome":Winter.from_state(state),
         # Public cosmetic identities are independent of engine side IDs.
         "side_colors":[Identity.color_for(state,0),Identity.color_for(state,1)]}
-    if dims.x <= 0 or dims.y <= 0:
+    if viewer not in [0,1] or not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]):
+        result["size"] = Vector2i.ZERO
         return result
     var fog: bool = ReviewVisibility.fog_active(state)
     var sight: Dictionary = Visibility.sight_snapshot(state,viewer) if fog else {}
@@ -97,27 +99,39 @@ static func safe_snapshot(state: Dictionary, viewer: int = 0,
                 "kind":str(state["terrain"][y][x]) if is_known else "unknown",
                 "visible":is_visible,"explored":is_known
             })
-    for unit in state.get("units",[]):
-        if int(unit.get("hp",0)) <= 0:
+    var units: Variant = state.get("units")
+    for unit in (units if units is Array else []):
+        if not unit is Dictionary or not unit.get("id") is String or unit["id"].is_empty() or not unit.get("hp") is int or unit["hp"] <= 0 or not unit.get("faction") is int or unit["faction"] not in [0,1] or not unit.get("pos") is Vector2i or not Rules.inside(unit["pos"],state["terrain"]):
             continue
         var cell: Vector2i = unit["pos"]
-        var faction: int = int(unit.get("faction",-1))
+        var faction: int = unit["faction"]
         if faction != viewer and fog and not visible.has(cell):
             continue
         result["units"].append({"pos":cell,"faction":faction})
-    if state.has("economy"):
-        for site in state["economy"]["sites"]:
+    # Preserve the existing explored-only minimap contract. Unknown or
+    # malformed owners use the same uncolored marker as a hidden owner;
+    # never coerce a string/bool to a visible faction color.
+    var economy: Variant = state.get("economy")
+    if economy is Dictionary and economy.get("sites") is Array:
+        for site in economy["sites"]:
+            if not site is Dictionary or not site.get("pos") is Vector2i or not Rules.inside(site["pos"],state["terrain"]):
+                continue
             var cell: Vector2i = site["pos"]
             if fog and not explored.has(cell):
                 continue
-            var owner: int = int(site["owner"]) if not fog or visible.has(cell) or int(site["owner"]) == viewer else -1
+            var actual: Variant = site.get("owner")
+            var owner: int = actual if actual is int and actual in [-1,0,1] and (not fog or visible.has(cell) or actual == viewer) else -1
             result["sites"].append({"pos":cell,"owner":owner})
-    if state.has("control"):
-        for node in state["control"]["nodes"]:
+    var control: Variant = state.get("control")
+    if control is Dictionary and control.get("nodes") is Array:
+        for node in control["nodes"]:
+            if not node is Dictionary or not node.get("pos") is Vector2i or not Rules.inside(node["pos"],state["terrain"]):
+                continue
             var cell: Vector2i = node["pos"]
             if fog and not explored.has(cell):
                 continue
-            var owner: int = int(node["owner"]) if not fog or visible.has(cell) else -1
+            var actual: Variant = node.get("owner")
+            var owner: int = actual if actual is int and actual in [-1,0,1] and (not fog or visible.has(cell)) else -1
             result["nodes"].append({"pos":cell,"owner":owner})
     # The alert feed uses only friendly units and sight-approved site markers.
     # This snapshot is cached alongside terrain, never on camera panning.

@@ -8,11 +8,15 @@ const Visibility = preload("res://scripts/core/Visibility.gd")
 const ArtGallery = preload("res://scripts/ui/UnitArtGallery.gd")
 const VisualStyle = preload("res://scripts/ui/VisualStyle.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
+const Session = preload("res://scripts/core/BattleSession.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Scenarios = preload("res://scripts/core/Scenarios.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
 
 func _run() -> void:
+    _check_typed_public_markers()
     # Eight screen headings, independently quantized from the actual grid.
     var headings := {}
     for delta in [Vector2.RIGHT,Vector2(1,1),Vector2.DOWN,Vector2(-1,1),
@@ -326,3 +330,79 @@ func _run() -> void:
     board.queue_free()
     print("PASS 8-way facing, three weapon impact families, destroyed enemy, fog-safe minimap and no tactical mutations")
     quit(0)
+
+# Exact valid snapshots are already covered by postgame_fog_review. This
+# matrix exercises only the malformed boundary of the minimap projection.
+func _check_typed_public_markers() -> void:
+    var base: Dictionary = Session.start([
+        Roles.make_unit("A",0,Vector2i(1,1),"line"),
+        Roles.make_unit("X",1,Vector2i(8,5),"line")
+    ],Scenarios.terrain(0),0,false,true,true)
+    var frozen_base: Dictionary = base.duplicate(true)
+    var rejected_units: int = 0
+    var rejected_owners: int = 0
+    var rejected_positions: int = 0
+    var rejected_maps: int = 0
+    var hidden_cases: int = 0
+    for viewer in [0,1]:
+        var normal: Dictionary = Minimap.safe_snapshot(base,viewer)
+        assert(normal["units"].size() == 2 and not normal["sites"].is_empty() and not normal["nodes"].is_empty())
+        for field in ["id","faction","hp","pos"]:
+            var values: Array = {"id":[null,"",3,false,{},[]],
+                "faction":[null,str(viewer),float(viewer),bool(viewer),-1,{}],
+                "hp":[null,"2",2.0,true,0,{}],
+                "pos":[null,"1,1",Vector2(1,1),Vector2i(-1,1),Vector2i(99,1),{}]}[field]
+            for value in values:
+                var state: Dictionary = base.duplicate(true)
+                state["units"][viewer][field] = value
+                var frozen: Dictionary = state.duplicate(true)
+                var projection: Dictionary = Minimap.safe_snapshot(state,viewer)
+                assert(projection["units"] == [normal["units"][1-viewer]] and state == frozen)
+                rejected_units += 1
+        for collection in ["sites","nodes"]:
+            var section: String = "economy" if collection == "sites" else "control"
+            for value in [null,str(viewer),float(viewer),bool(viewer),-2,2,{},[]]:
+                var state: Dictionary = base.duplicate(true)
+                state[section][collection][0]["owner"] = value
+                var frozen: Dictionary = state.duplicate(true)
+                var expected: Array = normal[collection].duplicate(true)
+                expected[0]["owner"] = -1
+                assert(Minimap.safe_snapshot(state,viewer)[collection] == expected and state == frozen)
+                rejected_owners += 1
+            for value in [null,"1,1",Vector2(1,1),Vector2i(-1,1),Vector2i(99,1),{}]:
+                var state: Dictionary = base.duplicate(true)
+                state[section][collection][0]["pos"] = value
+                var frozen: Dictionary = state.duplicate(true)
+                var expected: Array = normal[collection].duplicate(true)
+                expected.remove_at(0)
+                assert(Minimap.safe_snapshot(state,viewer)[collection] == expected and state == frozen)
+                rejected_positions += 1
+        for mode in range(5):
+            var state: Dictionary = base.duplicate(true)
+            match mode:
+                0: state["terrain"] = "invalid"
+                1: state["terrain"] = []
+                2: state["terrain"][0].pop_back()
+                3: state["terrain"][0][0] = null
+                4: state["terrain"][0][0] = "invalid"
+            var frozen: Dictionary = state.duplicate(true)
+            var projection: Dictionary = Minimap.safe_snapshot(state,viewer)
+            assert(projection["size"] == Vector2i.ZERO and projection["tiles"].is_empty())
+            assert(projection["units"].is_empty() and projection["sites"].is_empty() and projection["nodes"].is_empty() and state == frozen)
+            rejected_maps += 1
+        var fog: Dictionary = base.duplicate(true)
+        fog["fog_enabled"] = true
+        fog["units"][viewer]["vision"] = 1
+        var hidden_pos: Vector2i = fog["units"][1-viewer]["pos"]
+        assert(not Visibility.visible_cells(fog,viewer).has(hidden_pos))
+        var baseline: Dictionary = Minimap.safe_snapshot(fog,viewer)
+        for value in [str(viewer),float(viewer),bool(viewer),null]:
+            var state: Dictionary = fog.duplicate(true)
+            state["units"][1-viewer]["faction"] = value
+            var frozen: Dictionary = state.duplicate(true)
+            assert(Minimap.safe_snapshot(state,viewer)["units"] == baseline["units"] and state == frozen)
+            hidden_cases += 1
+        assert(Minimap.safe_snapshot(base,viewer) == normal)
+    assert(rejected_units == 48 and rejected_owners == 32 and rejected_positions == 24 and rejected_maps == 10 and hidden_cases == 8)
+    assert(base == frozen_base)
+    print("PASS minimap public authority: 48 malformed units, 32 invalid owners, 24 invalid positions, 10 invalid maps, 8 fog adversaries")
