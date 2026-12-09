@@ -5,6 +5,11 @@ const Painter = preload("res://scripts/ui/ThreatAwarenessPainter.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
+const Hints = preload("res://scripts/core/TacticalHints.gd")
+const Rules = preload("res://scripts/core/Rules.gd")
+const Turns = preload("res://scripts/core/Turns.gd")
+const Domains = preload("res://scripts/core/Domains.gd")
+const Terrain = preload("res://scripts/core/TerrainTactics.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -29,6 +34,7 @@ func _run() -> void:
     var terrain: Array = _plain()
     _check_threat_authority(terrain)
     _check_threat_action_flags(terrain)
+    _check_batched_threat_projection()
     var match_state: Dictionary = Session.start([own,foe,unseen],terrain,0,false,false,false,false)
     var city: Vector2i = Vector2i(2,3)
     match_state["economy"] = {"sites":[{"pos":city,"kind":"city","owner":0}],"credits":[0,0]}
@@ -246,3 +252,182 @@ func _check_threat_action_flags(terrain: Array) -> void:
             assert(base==original)
     assert(rejected==68 and legal==12)
     print("PASS threat action flags: 68 denied actor states, 12 legal and legacy projections, immutable battle")
+
+# Frozen risk path from cbced429: repeated per-enemy observations and
+# complete friendly combat hints, before batch reuse.
+static func _legacy_preview(state: Dictionary, selected_id: String, viewer: int,
+        vs_ai: bool, required: Array, quote: Dictionary) -> Dictionary:
+    quote.clear()
+    var empty := {"valid":false,"unit_id":"","cells":{},"danger":0,
+        "cover":0,"destinations":0,"contacts":0,"fog":false}
+    if selected_id.is_empty() or viewer not in [0,1] or not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]) or not state.get("units") is Array:
+        return empty
+    if not Threat.active_view(state,viewer,vs_ai):
+        return empty
+    var friend: Dictionary = {}
+    for unit in state["units"]:
+        if unit is Dictionary and unit.get("id") is String and unit["id"] == selected_id and unit.get("faction") is int and unit["faction"] == viewer and unit.get("hp") is int and unit["hp"] > 0:
+            friend = unit
+            break
+    # Match turn readout/navigation semantics. Missing moved is legacy;
+    # explicit malformed flags must not reach coercing turn helpers.
+    if friend.is_empty() or not friend.get("acted") is bool or not friend.get("moved",false) is bool or not Turns.can_act(friend,viewer):
+        return empty
+    var terrain: Array = state["terrain"]
+    var origin = friend.get("pos",null)
+    if not origin is Vector2i or not Rules.inside(origin,terrain):
+        return empty
+    var hints: Dictionary = Hints.for_unit(state,selected_id)
+    var destinations: Dictionary = hints.get("moves",{})
+    if required.size()>3:
+        return empty
+    var requested: Dictionary={}
+    for cell in required:
+        if not cell is Vector2i or cell==origin or not Rules.inside(cell,terrain) or requested.has(cell) or not destinations.has(cell):
+            return empty
+        requested[cell]=destinations[cell]
+    var positions: Array[Vector2i] = [origin]
+    for destination in destinations:
+        if destination is Vector2i and Rules.inside(destination,terrain):
+            positions.append(destination)
+    var fog: bool = Visibility.enabled(state)
+    var visible: Dictionary = Visibility.visible_cells(state,viewer) if fog else {}
+    if fog:
+        for cell in requested:
+            if not visible.has(cell):
+                return empty
+        if not required.is_empty() and not visible.has(origin):
+            return empty
+    var dangerous: Dictionary = {}
+    var contacts := 0
+    var selected_domain: String = Domains.domain(friend)
+    # Prioritize information the player can actually observe. The enemy
+    # inspector deliberately ignores unknown enemy ammo/fuel and actions.
+    for enemy in state["units"]:
+        if not enemy is Dictionary or int(enemy.get("faction",-1)) == viewer or int(enemy.get("hp",0)) <= 0:
+            continue
+        var enemy_pos = enemy.get("pos",null)
+        if not enemy_pos is Vector2i or (fog and not visible.has(enemy_pos)):
+            continue
+        if selected_domain not in Domains.targets(enemy):
+            continue
+        var intel: Dictionary = Hints.inspect_enemy(state,str(enemy.get("id","")),viewer)
+        if not bool(intel.get("valid",false)) or intel.get("attacks",{}).is_empty():
+            continue
+        contacts += 1
+        var reach: Dictionary = intel["attacks"]
+        for destination in positions:
+            if reach.has(destination):
+                dangerous[destination] = int(dangerous.get(destination,0))+1
+    var cells: Dictionary = {}
+    var threatened := 0
+    var protected := 0
+    for position in positions:
+        if fog and not visible.has(position):
+            continue
+        var type: String = Terrain.tile_at(terrain,position)
+        var cover := 0
+        # Air and naval units do not benefit from LAND terrain coverage.
+        if selected_domain == Domains.GROUND:
+            cover = int(Terrain.COVER.get(type,0))
+            if Terrain.city_at(state.get("economy",{}),position):
+                cover += Terrain.CITY_COVER
+        var threats: int = int(dangerous.get(position,0))
+        if threats > 0:
+            threatened += 1
+        if cover > 0:
+            protected += 1
+        cells[position] = {
+            "threats":threats,"cover":cover,
+            "current":position == origin
+        }
+    if not required.is_empty():
+        quote["source"]=origin
+        quote["moves"]=requested
+        quote["visible"]=visible
+    return {
+        "valid":true,"unit_id":selected_id,
+        "cells":cells,"danger":threatened,"cover":protected,
+        "destinations":maxi(0,cells.size()-1),
+        "contacts":contacts,"fog":fog
+    }
+
+func _check_batched_threat_projection() -> void:
+    var comparisons: int=0
+    var receipts: int=0
+    var pairs: int=0
+    for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
+        var terrain:Array=[]
+        for y in range(dims.y):
+            var row:Array=[]
+            for x in range(dims.x):
+                row.append("forest" if (x+y)%7==0 else "plain")
+            terrain.append(row)
+        for side in [0,1]:
+            var own:Dictionary=Roles.make_unit("OWN",side,Vector2i(3,3),"line")
+            own["vision"]=8
+            var army:Array=[own]
+            var ids:Array[String]=[]
+            for index in range(8):
+                var cell:=Vector2i(5+index%4,1+index/4)
+                var foe:Dictionary=Roles.make_unit("FOE%d"%index,1-side,cell,"tank" if index%2==0 else "line")
+                army.append(foe)
+                ids.append(foe["id"])
+            var remote:Dictionary=Roles.make_unit("REMOTE",1-side,Vector2i(dims.x-1,dims.y-1),"tank")
+            army.append(remote)
+            ids.append("REMOTE")
+            ids.append("OWN")
+            ids.append("MISSING")
+            ids.append("FOE0")
+            for fog in [false,true]:
+                var state:Dictionary=Session.start(army,terrain,side,fog,false,false,false)
+                var frozen:Dictionary=state.duplicate(true)
+                var batch:Dictionary=Hints.inspect_enemies(state,ids,side)
+                assert(batch.size()==11 and not batch["OWN"]["valid"] and not batch["MISSING"]["valid"])
+                if fog:
+                    assert(not batch["REMOTE"]["valid"])
+                for uid in ids:
+                    assert(batch[uid]==Hints.inspect_enemy(state,uid,side))
+                    receipts+=1
+                assert(batch["FOE0"]["valid"])
+                batch["FOE0"]["attacks"].clear()
+                assert(Hints.inspect_enemies(state,ids,side)["FOE0"]==Hints.inspect_enemy(state,"FOE0",side))
+                var expected:Dictionary=_legacy_preview(state,"OWN",side,false,[],{})
+                assert(expected["valid"] and expected["contacts"]>=4)
+                assert(Threat.preview(state,"OWN",side)==expected)
+                comparisons+=1
+                var move:Dictionary=Hints.for_unit(state,"OWN")["moves"]
+                assert(Hints.movement_for_units(state,["OWN"])["OWN"]==move)
+                var eligible:Array=[]
+                for cell in move:
+                    if expected["cells"].has(cell):
+                        eligible.append(cell)
+                        if eligible.size()==3:
+                            break
+                assert(not eligible.is_empty())
+                var old_quote:Dictionary={}
+                var new_quote:Dictionary={}
+                assert(_legacy_preview(state,"OWN",side,false,eligible,old_quote)==Threat.preview_with_routes(state,"OWN",side,false,eligible,new_quote))
+                assert(old_quote==new_quote)
+                comparisons+=1
+                var prior:Array[float]=[]
+                var current:Array[float]=[]
+                for repeat in range(2):
+                    var before:int=0
+                    var after:int=0
+                    for arm in ([0,1,1,0] if repeat==0 else [1,0,0,1]):
+                        var start:int=Time.get_ticks_usec()
+                        var answer:Dictionary=_legacy_preview(state,"OWN",side,false,[],{}) if arm==0 else Threat.preview(state,"OWN",side)
+                        var elapsed:int=Time.get_ticks_usec()-start
+                        assert(answer==expected)
+                        if arm==0:
+                            before+=elapsed
+                        else:
+                            after+=elapsed
+                    prior.append(before/2.0)
+                    current.append(after/2.0)
+                    pairs+=1
+                print("BATCH_THREAT_AB "+JSON.stringify({"map":str(dims),"side":side,"fog":fog,"contacts":expected["contacts"],"old_us":prior,"new_us":current}))
+                assert(state==frozen)
+    assert(comparisons==24 and receipts==144 and pairs==24)
+    print("PASS batched threat observation: 24 exact risk projections, 144 enemy receipts, 24 paired samples, detached results and immutable states")

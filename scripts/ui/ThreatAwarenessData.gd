@@ -46,8 +46,7 @@ static func preview_with_routes(state: Dictionary, selected_id: String, viewer: 
     var origin = friend.get("pos",null)
     if not origin is Vector2i or not Rules.inside(origin,terrain):
         return empty
-    var hints: Dictionary = Hints.for_unit(state,selected_id)
-    var destinations: Dictionary = hints.get("moves",{})
+    var destinations: Dictionary=Hints.movement_for_units(state,[selected_id]).get(selected_id,{})
     if required.size()>3:
         return empty
     var requested: Dictionary={}
@@ -72,6 +71,7 @@ static func preview_with_routes(state: Dictionary, selected_id: String, viewer: 
     var selected_domain: String = Domains.domain(friend)
     # Prioritize information the player can actually observe. The enemy
     # inspector deliberately ignores unknown enemy ammo/fuel and actions.
+    var enemy_ids: Array[String]=[]
     for enemy in state["units"]:
         if not enemy is Dictionary or int(enemy.get("faction",-1)) == viewer or int(enemy.get("hp",0)) <= 0:
             continue
@@ -80,7 +80,10 @@ static func preview_with_routes(state: Dictionary, selected_id: String, viewer: 
             continue
         if selected_domain not in Domains.targets(enemy):
             continue
-        var intel: Dictionary = Hints.inspect_enemy(state,str(enemy.get("id","")),viewer)
+        enemy_ids.append(str(enemy.get("id","")))
+    var batch: Dictionary=Hints.inspect_enemies(state,enemy_ids,viewer)
+    for enemy_id in enemy_ids:
+        var intel: Dictionary=batch.get(enemy_id,{})
         if not bool(intel.get("valid",false)) or intel.get("attacks",{}).is_empty():
             continue
         contacts += 1
