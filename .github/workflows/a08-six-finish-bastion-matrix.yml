@@ -1,11 +1,13 @@
 name: TARVOKA A08 six native finishes against Bastion
 on:
-  push:
-    branches: ['qa/a08-six-finish-bastion-matrix-20261208']
+  pull_request:
     paths:
+      - 'scripts/ui/A08*.gd'
+      - 'scripts/ui/BastionStudioAdapter.gd'
       - 'tests/test_a08_six_finish_bastion_matrix.gd'
       - 'tools/review_a08_six_finish_matrix.py'
       - '.github/workflows/a08-six-finish-bastion-matrix.yml'
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

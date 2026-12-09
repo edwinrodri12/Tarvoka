@@ -1,7 +1,7 @@
 name: TARVOKA staged Guard and A08 Studio role isolation
 on:
   push:
-    branches: ['integration/guard-reconciled-main-20261206', 'staging/a08-wing-guard-three-comparisons-20261207', 'staging/a08-wing-runtime-current-main-20261207']
+    branches: ['main']
     paths:
       - 'tests/test_guard_a08_role_isolation.gd'
       - 'tests/test_a08_wing_guard_joint.gd'
@@ -9,6 +9,7 @@ on:
       - 'scripts/ui/BastionStudioAdapter.gd'
   pull_request:
     paths:
+      - 'tests/test_a08_wing_guard_joint.gd'
       - 'tests/test_guard_a08_role_isolation.gd'
       - '.github/workflows/guard-a08-role-isolation.yml'
       - 'scripts/ui/BastionStudioAdapter.gd'

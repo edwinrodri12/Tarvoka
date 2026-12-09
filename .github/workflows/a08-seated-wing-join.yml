@@ -1,7 +1,9 @@
 name: TARVOKA A08 seated wing joins native QA
 on:
+  pull_request:
+    paths: ['scripts/ui/A08SeatedWingJoinReview.gd','scripts/ui/A08NeutralPanelFinishReview.gd','scripts/ui/A08BomberV1.gd','tests/test_a08_seated_wing_join_review.gd','.github/workflows/a08-seated-wing-join.yml']
   push:
-    branches: ['art/a08-seated-wing-join-review-20261207']
+    branches: ['main']
     paths: ['scripts/ui/A08SeatedWingJoinReview.gd','scripts/ui/A08NeutralPanelFinishReview.gd','scripts/ui/A08BomberV1.gd','tests/test_a08_seated_wing_join_review.gd','.github/workflows/a08-seated-wing-join.yml']
 permissions:
   contents: read

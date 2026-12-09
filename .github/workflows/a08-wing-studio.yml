@@ -1,8 +1,10 @@
 name: TARVOKA A08 optional wing shared Studio QA
 on:
+  pull_request:
+    paths: ['scripts/ui/A08BomberV1.gd','scripts/ui/A08SeatedWingJoinReview.gd','scripts/ui/A08WingJoinFinishReview.gd','scripts/ui/BastionStudioAdapter.gd','tests/test_a08_wing_studio.gd','.github/workflows/a08-wing-studio.yml', 'tests/test_a08_neutral_panel_studio.gd', 'tests/test_a08_engine_macro.gd']
   push:
-    branches: ['integration/a08-wing-native-studio-20261207', 'qa/a08-wing-fittings-receipt-20261207', 'qa/a08-wing-native-pointer-20261207', 'staging/a08-wing-runtime-current-main-20261207', 'qa/a08-wing-projected-raster-20261208']
-    paths: ['scripts/ui/A08BomberV1.gd','scripts/ui/A08SeatedWingJoinReview.gd','scripts/ui/A08WingJoinFinishReview.gd','scripts/ui/BastionStudioAdapter.gd','tests/test_a08_wing_studio.gd','.github/workflows/a08-wing-studio.yml']
+    branches: ['main']
+    paths: ['scripts/ui/A08BomberV1.gd','scripts/ui/A08SeatedWingJoinReview.gd','scripts/ui/A08WingJoinFinishReview.gd','scripts/ui/BastionStudioAdapter.gd','tests/test_a08_wing_studio.gd','.github/workflows/a08-wing-studio.yml', 'tests/test_a08_neutral_panel_studio.gd', 'tests/test_a08_engine_macro.gd']
 permissions:
   contents: read
 jobs:

@@ -1,7 +1,9 @@
 name: TARVOKA A08 detailed wing fittings native QA
 on:
+  pull_request:
+    paths: ['scripts/ui/A08WingJoinFinishReview.gd','tests/test_a08_wing_join_detail.gd','scripts/ui/A08SeatedWingJoinReview.gd','scripts/ui/A08NeutralPanelFinishReview.gd','scripts/ui/A08BomberV1.gd','tests/test_a08_seated_wing_join_review.gd','tools/audit_a08_wing_locality.py','tools/test_audit_a08_wing_locality.py','.github/workflows/a08-wing-join-detail.yml']
   push:
-    branches: ['art/a08-wing-join-detail-20261207']
+    branches: ['main']
     paths: ['scripts/ui/A08WingJoinFinishReview.gd','tests/test_a08_wing_join_detail.gd','scripts/ui/A08SeatedWingJoinReview.gd','scripts/ui/A08NeutralPanelFinishReview.gd','scripts/ui/A08BomberV1.gd','tests/test_a08_seated_wing_join_review.gd','tools/audit_a08_wing_locality.py','tools/test_audit_a08_wing_locality.py','.github/workflows/a08-wing-join-detail.yml']
 permissions:
   contents: read
