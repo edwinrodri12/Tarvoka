@@ -12,7 +12,6 @@ const Hints = preload("res://scripts/core/TacticalHints.gd")
 const SiteOverlays = preload("res://scripts/ui/SiteOverlayData.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const Inspect = preload("res://scripts/ui/InspectionData.gd")
-const ReviewVisibility = preload("res://scripts/ui/BattleReviewVisibility.gd")
 
 static func _cost(kind: String, domain: String, climate: String, chassis: String = "foot", motorized: bool = false) -> String:
     var half: int = Rules.entry_cost_half(kind,domain,motorized,climate,chassis)
@@ -65,15 +64,25 @@ static func snapshot(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dict
         owner = "Sin confirmar"
         if known:
             owner = "Neutral" if side == -1 else ("Aliado" if side == viewer else "Rival")
-        capture_pending = bool(marker.get("capture_pending",false))
-        var finished: bool = ReviewVisibility.finished(state)
+        # Use the very same action phase as the public marker and site menu.
+        # A malformed turn/roster is not an active production opportunity.
+        var phase: String=marker.get("action_phase","unavailable")
+        var active: bool=phase=="active"
+        capture_pending = active and bool(marker.get("capture_pending",false))
+        var finished: bool=phase=="review"
         var site_type: String = str(marker.get("kind",""))
         var own_producer: bool = known and side == viewer and site_type != "city"
-        production = own_producer and not finished
+        production = own_producer and active
         if site_type == "city":
-            status = ("Ingreso base: +%d creditos por turno (partida finalizada)." if finished else "Ingresos: +%d creditos por turno del propietario.") % int(marker.get("income",0))
-        elif own_producer and finished:
-            status = "Partida finalizada · instalación de producción (solo consulta)."
+            var income: int=int(marker.get("income",0))
+            if active:
+                status="Ingresos: +%d creditos por turno del propietario." % income
+            elif finished:
+                status="Ingreso base: +%d creditos por turno (partida finalizada)." % income
+            else:
+                status="Ingreso base: +%d creditos por turno (solo consulta · acciones no disponibles)." % income
+        elif own_producer and not active:
+            status = "Partida finalizada · instalación de producción (solo consulta)." if finished else "Instalación de producción · acciones no disponibles."
         elif production:
             var producer_text: Dictionary = {
                 "ready":"Produccion disponible","used":"Ya produjo este turno",
