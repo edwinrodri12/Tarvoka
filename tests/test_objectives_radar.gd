@@ -7,6 +7,8 @@ const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Radar = preload("res://scripts/ui/ObjectivesRadarData.gd")
 const RadarPanel = preload("res://scripts/ui/ObjectivesRadarPanel.gd")
+const Sites = preload("res://scripts/ui/SiteOverlayData.gd")
+const Visibility = preload("res://scripts/core/Visibility.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -53,6 +55,7 @@ func _run() -> void:
     assert(battle == initial)
 
     _check_public_radar_authority()
+    _check_radar_sight_parity()
 
     var relay_battle: Dictionary = Session.start([own,enemy],terrain,0,true,true,true,false)
     var relays: Dictionary = Radar.build(relay_battle)
@@ -333,3 +336,42 @@ func _check_navigation_locks(screen: Control) -> void:
     board.inspected_cell = original_inspected
     assert(board.state == original)
     print("PASS HUD navigation authority: 25 locked signals, 2 invalid targets, 13 exact recoveries, unchanged selection and battle on denial")
+
+# Independently compare each public marker and relay owner to the
+# previously separate sight and site APIs, including terminal review.
+func _check_radar_sight_parity() -> void:
+    var checks: int = 0
+    for side in [0,1]:
+        for fog in [false,true]:
+            for modern in [false,true]:
+                var own: Dictionary = Roles.make_unit("A",side,Vector2i(1,1) if side==0 else Vector2i(8,5),"line")
+                own["vision"] = 1
+                var enemy: Dictionary = Roles.make_unit("X",1-side,Vector2i(8,5) if side==0 else Vector2i(1,1),"line")
+                var base: Dictionary = Session.start([own,enemy],Scenarios.terrain(0),side,fog,true,true,modern)
+                for mode in range(3):
+                    var state: Dictionary = base.duplicate(true)
+                    if mode == 1:
+                        state["winner"] = side
+                    elif mode == 2:
+                        state["economy"]["modern"] = "invalid"
+                    var frozen: Dictionary = state.duplicate(true)
+                    var radar: Dictionary = Radar.build(state,side)
+                    var markers: Array = Sites.snapshots(state,side) if mode!=2 else []
+                    assert(radar["sites"].size() == markers.size())
+                    for marker in markers:
+                        var found: bool = false
+                        for row in radar["sites"]:
+                            if row["pos"] == marker["pos"]:
+                                assert(row["kind"] == marker["kind"] and row["owner"] == marker["owner"] and row["income"] == marker["income"])
+                                found = true
+                        assert(found)
+                    var visible: Dictionary = Visibility.visible_cells(state,side) if fog and mode!=1 else {}
+                    assert(radar["relays"].size() == state["control"]["nodes"].size())
+                    for i in range(radar["relays"].size()):
+                        var node: Dictionary = state["control"]["nodes"][i]
+                        var expected: int = node["owner"] if not fog or mode==1 or visible.has(node["pos"]) else -2
+                        assert(radar["relays"][i]["pos"] == node["pos"] and radar["relays"][i]["owner"] == expected)
+                    assert(state == frozen)
+                    checks += 1
+    assert(checks == 24)
+    print("PASS radar shared sight: 24 exact site and relay projections across viewers, economy modes, active fog and terminal review")
