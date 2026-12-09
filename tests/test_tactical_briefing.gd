@@ -24,7 +24,8 @@ func _run() -> void:
         "units":[ally_a,ally_b,contact,concealed],
         "terrain":plain,
         "fog_enabled":true,
-        "faction":0
+        "faction":0,
+        "winner":-1
     }
     var original: Dictionary = state.duplicate(true)
     assert(Visibility.enabled(state))
@@ -37,6 +38,11 @@ func _run() -> void:
     assert(own["contacts"] == 1)
     assert(Report.operational_snapshot(state,9)["contacts"] == 0)
     assert(state == original)
+    var unconfirmed: Dictionary = state.duplicate(true)
+    unconfirmed.erase("winner")
+    var unconfirmed_facts: Dictionary = Report.operational_snapshot(unconfirmed,0)
+    assert(unconfirmed_facts["move_ready"] == 0 and unconfirmed_facts["attack_ready"] == 0)
+    assert(unconfirmed_facts["allies"] == own["allies"] and unconfirmed_facts["contacts"] == own["contacts"])
 
     # Far-away enemy's stats must NEVER appear in the briefing under fog.
     state["units"][3]["hp"] = 1
