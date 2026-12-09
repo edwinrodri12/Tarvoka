@@ -20,6 +20,14 @@ PACK = "scripts/ui/InfantryGuardPackFinish.gd"
 FACE = "scripts/ui/InfantryGuardFaceFinish.gd"
 JAW = "scripts/ui/InfantryGuardJawReview.gd"
 MASK = "scripts/ui/InfantryGuardLowerMaskReview.gd"
+MASK_SURFACE = "scripts/ui/InfantryGuardMaskSurfaceReview.gd"
+HEAD = "scripts/ui/InfantryGuardHeadComparison.gd"
+SHELL_COMPARISON = "scripts/ui/InfantryGuardShellComparison.gd"
+SHELL = "scripts/ui/InfantryGuardHelmetShellReview.gd"
+COLLAR = "scripts/ui/InfantryGuardNeckCollarReview.gd"
+CURVED = "scripts/ui/InfantryGuardCurvedVisorReview.gd"
+EAR = "scripts/ui/InfantryGuardEarSurfaceReview.gd"
+BODY = "scripts/ui/InfantryGuardLowerBodyReview.gd"
 MARKER = b"func _guard_entry_evidence()"
 ANCHOR = b"func _ready() -> void:\n    super._ready()\n"
 G09 = (
@@ -52,6 +60,25 @@ def lower_face_files(adapter):
         files.append((JAW, "guard_jaw_sha256"))
     if mask:
         files.append((MASK, "guard_lower_mask_sha256"))
+    if b"GuardMaskSurfaceReview" in adapter:
+        require(mask and jaw and b"GuardHeadComparison" in adapter,
+                "mask surface finish missing certified mask/head dependencies")
+        files.append((MASK_SURFACE, "guard_mask_surface_sha256"))
+    if b"GuardHeadComparison" in adapter:
+        require(b"GuardFaceFinish" in adapter, "head comparison missing certified face dependency")
+        files.extend(((HEAD, "guard_head_comparison_sha256"),
+                      (CURVED, "guard_curved_visor_sha256"),
+                      (EAR, "guard_ear_surface_sha256")))
+    if b"GuardLowerBodyReview" in adapter:
+        require(all(marker in adapter for marker in (b"GuardFaceFinish", b"GuardArmorFinish", b"GuardPackFinish")),
+                "lower-body finish missing certified dependencies")
+        files.append((BODY, "guard_lower_body_sha256"))
+    if b"GuardShellComparison" in adapter:
+        require(all(marker in adapter for marker in (b"GuardHeadComparison", b"GuardFaceFinish", b"GuardBootFinish", b"GuardHelmetTrim")),
+                "shell comparison missing certified dependencies")
+        files.extend(((SHELL_COMPARISON, "guard_shell_comparison_sha256"),
+                      (SHELL, "guard_helmet_shell_sha256"),
+                      (COLLAR, "guard_neck_collar_sha256")))
     return files
 
 
