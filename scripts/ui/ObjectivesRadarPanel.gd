@@ -29,6 +29,8 @@ var mission_caption: Label
 var mission_banner: PanelContainer
 var _current_viewer := 0
 var _visual_index := -1
+var _navigation_allowed := false
+var _navigation_buttons: Array[Button] = []
 
 # A collapsible side drawer rather than another full-screen menu:
 # phone portrait uses the lower screen, landscape leaves the tactical map
@@ -187,7 +189,7 @@ func _location_row(body: VBoxContainer, title: String, subtitle: String, cell: V
     action.text = "UBICAR"
     action.tooltip_text = "Ubicar en el mapa (no ejecuta una orden)"
     action.custom_minimum_size = Vector2(74,48)
-    action.pressed.connect(func(): locate_site_requested.emit(cell,category))
+    _bind_navigation(action,func(): locate_site_requested.emit(cell,category))
     row.add_child(action)
     GameUiTheme.emphasize(action,"secondary")
 
@@ -213,12 +215,37 @@ func _unit_row(body: VBoxContainer, item: Dictionary) -> void:
     button.tooltip_text = "Localizar tropa propia sin moverla"
     button.custom_minimum_size = Vector2(74,48)
     var uid: String = str(item.get("id",""))
-    button.pressed.connect(func(): locate_unit_requested.emit(uid))
+    _bind_navigation(button,func(): locate_unit_requested.emit(uid))
     row.add_child(button)
     var line := HSeparator.new()
     body.add_child(line)
 
-func refresh_from_state(state: Dictionary, viewer: int = 0, vs_ai: bool = false) -> void:
+# Keep the existing row controls when only authority changes. A detached
+# row may still exist until queue_free; it no longer owns a live shortcut.
+func _bind_navigation(button: Button, callback: Callable) -> void:
+    _navigation_buttons.append(button)
+    button.set_meta("navigation_hint",button.tooltip_text)
+    _sync_navigation_button(button)
+    button.pressed.connect(func():
+        if _navigation_allowed and is_instance_valid(button) and button.is_visible_in_tree() and not button.disabled and _navigation_buttons.has(button):
+            callback.call())
+
+func _sync_navigation_button(button: Button) -> void:
+    button.disabled = not _navigation_allowed
+    button.tooltip_text = str(button.get_meta("navigation_hint","")) if _navigation_allowed else "Localización no disponible en este momento"
+
+func _set_navigation_allowed(allowed: bool) -> void:
+    if allowed == _navigation_allowed:
+        return
+    _navigation_allowed = allowed
+    for button in _navigation_buttons:
+        if is_instance_valid(button):
+            _sync_navigation_button(button)
+
+func refresh_from_state(state: Dictionary, viewer: int = 0, vs_ai: bool = false, navigation_allowed: bool = true) -> void:
+    var winner: Variant = state.get("winner")
+    var side: Variant = state.get("faction")
+    _set_navigation_allowed(navigation_allowed and winner is int and winner == -1 and side is int and side in [0,1] and viewer in [0,1] and (not vs_ai or (viewer == 0 and side == 0)))
     # Main also refreshes on selection and pending orders. Those do not
     # necessarily change public radar content. Keep the existing native
     # controls (including scroll/focus) when both projections are identical.
@@ -237,13 +264,13 @@ func refresh_from_state(state: Dictionary, viewer: int = 0, vs_ai: bool = false)
     render()
     tabs.current_tab = tab
 
-func open_with_state(state: Dictionary, viewer: int = 0, vs_ai: bool = false) -> void:
-    refresh_from_state(state,viewer,vs_ai)
+func open_with_state(state: Dictionary, viewer: int = 0, vs_ai: bool = false, navigation_allowed: bool = true) -> void:
+    refresh_from_state(state,viewer,vs_ai,navigation_allowed)
     tabs.current_tab = 0
     show()
 
-func open_alerts_with_state(state: Dictionary, viewer: int = 0, vs_ai: bool = false) -> void:
-    open_with_state(state,viewer,vs_ai)
+func open_alerts_with_state(state: Dictionary, viewer: int = 0, vs_ai: bool = false, navigation_allowed: bool = true) -> void:
+    open_with_state(state,viewer,vs_ai,navigation_allowed)
     tabs.current_tab = 2
 
 func render() -> void:
@@ -252,6 +279,7 @@ func render() -> void:
     mission_banner = null
     mission_label = null
     mission_caption = null
+    _navigation_buttons.clear()
     _clear(overview_body)
     _clear(sites_body)
     _clear(alerts_body)
