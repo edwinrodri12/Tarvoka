@@ -95,8 +95,8 @@ jobs:
           assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
           assert r['retired']==16 and r['retained']==0
           assert len(r['rows'])==8 and {x['faction'] for x in r['rows']}==set(range(8))
-          assert r['category_receipts_clear'] is True
-          assert all(x['wing_triangles']==4988 and x['neutral_triangles']==4820 and x['guard_comparisons']==4 and x['mask_zero_triangle_cost'] is True and x['role_receipts_clear'] is True and x['roundtrip'] is True for x in r['rows'])
+          assert r['category_receipts_clear'] is True and r['rebuilt']==24 and r['retained_rebuilds']==0
+          assert all(x['wing_triangles']==4988 and x['neutral_triangles']==4820 and x['guard_comparisons']==4 and x['mask_zero_triangle_cost'] is True and x['role_receipts_clear'] is True and x['rebuild_receipts_clear'] is True and x['rejected_rebuild_preserved'] is True and x['roundtrip'] is True for x in r['rows'])
           expected={f'{mode}_{layout}.png' for layout in ('desktop','mobile') for mode in ('guard_base','guard_all','guard_restored','neutral','wing','neutral_restored')}
           assert {x.name for x in p.glob('*.png')}==expected
           for layout in ('desktop','mobile'):

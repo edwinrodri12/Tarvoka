@@ -3814,6 +3814,10 @@ func _infantry_review_rebuild(latest: bool, lod: int) -> bool:
             return false
     var previous_damage:int=InfantryV1.damage_stage(model_root)
     var previous: Node3D=model_root
+    # Release old actor-specific browser evidence only after a successful
+    # replacement. Faction, LOD and revision changes reuse this same path.
+    if _role=="line":
+        _guard_clear_web_receipts()
     # Release the old bank synchronously after a successful new build.
     _guard_face_cache_clear(previous.get_instance_id())
     preview.remove_child(previous)

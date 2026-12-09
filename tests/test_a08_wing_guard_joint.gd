@@ -62,6 +62,7 @@ func _run()->void:
     var viewport:=studio.get("preview") as SubViewport
     var factions:=studio.get("faction_picker") as OptionButton
     var retired:Array[WeakRef]=[]
+    var rebuilt:Array[WeakRef]=[]
     var rows:Array[Dictionary]=[]
     for layout in range(2):
         root.size=Vector2i(1280,720) if layout==0 else Vector2i(844,390)
@@ -152,7 +153,33 @@ func _run()->void:
             check(guard.get("role")=="line" and guard.get("lod")==13 and guard.get("physical")==false,"ordinary Guard restored")
             check(studio.call("_guard_mask_surface_evidence").is_empty(),"no stale fourth overlay on new ordinary Guard")
             check(studio.get("camera")==camera and studio.get("preview")==viewport,"same shared native scene")
-            rows.append({"faction":faction,"layout":suffix,"wing_triangles":wing.get("triangles"),"neutral_triangles":neutral.get("triangles"),"guard_comparisons":4,"mask_zero_triangle_cost":true,"role_receipts_clear":role_receipts_clear,"roundtrip":true})
+            # Test all three actual reconstruction paths on the ordinary Guard.
+            var rejected_actor:Node3D=studio.get("model_root") as Node3D
+            var rejected_serials:Array[int]=_seed_guard_receipts(studio)
+            var old_receipts:Dictionary=studio.call("_guard_web_controls_snapshot")
+            var rejected:bool=not studio.call("_infantry_review_rebuild",true,9) and studio.get("model_root")==rejected_actor and studio.call("_guard_web_controls_snapshot")==old_receipts
+            check(rejected,"invalid rebuild preserves existing receipt and actor")
+            var faction_serials:Array[int]=_seed_guard_receipts(studio)
+            rebuilt.append(weakref(studio.get("model_root")))
+            var next_faction:int=(faction+1)%8
+            factions.select(next_faction)
+            factions.item_selected.emit(next_faction)
+            var faction_clear:bool=_guard_receipts_cleared(studio,faction_serials) and studio.get("model_root")!=rejected_actor and factions.selected==next_faction
+            check(faction_clear,"actual faction rebuild clears receipts")
+            var lod_serials:Array[int]=_seed_guard_receipts(studio)
+            var prior_lod_actor:Node3D=studio.get("model_root") as Node3D
+            rebuilt.append(weakref(prior_lod_actor))
+            studio.call("_infantry_review_lod",8)
+            var lod_clear:bool=_guard_receipts_cleared(studio,lod_serials) and studio.get("model_root")!=prior_lod_actor and studio.get("infantry_review_lod")==8
+            check(lod_clear,"actual LOD rebuild clears receipts")
+            var version_serials:Array[int]=_seed_guard_receipts(studio)
+            var prior_version_actor:Node3D=studio.get("model_root") as Node3D
+            rebuilt.append(weakref(prior_version_actor))
+            studio.call("_infantry_review_version",false)
+            var version_clear:bool=_guard_receipts_cleared(studio,version_serials) and studio.get("model_root")!=prior_version_actor and not studio.get("infantry_review_v2")
+            check(version_clear,"actual revision rebuild clears receipts")
+            await process_frame
+            rows.append({"faction":faction,"layout":suffix,"wing_triangles":wing.get("triangles"),"neutral_triangles":neutral.get("triangles"),"guard_comparisons":4,"mask_zero_triangle_cost":true,"role_receipts_clear":role_receipts_clear,"rebuild_receipts_clear":faction_clear and lod_clear and version_clear,"rejected_rebuild_preserved":rejected,"roundtrip":true})
     var category_serials:Array[int]=_seed_guard_receipts(studio)
     studio.call("_studio_jump_category",1)
     var category_clear:bool=_guard_receipts_cleared(studio,category_serials) and studio.call("_guard_entry_evidence").is_empty() and studio.call("_guard_web_controls_snapshot").is_empty()
@@ -162,10 +189,14 @@ func _run()->void:
     for item in retired:
         if item.get_ref()!=null:retained+=1
     check(retired.size()==16 and retained==0,"all joint role roots released")
+    var retained_rebuilds:int=0
+    for item in rebuilt:
+        if item.get_ref()!=null:retained_rebuilds+=1
+    check(rebuilt.size()==24 and retained_rebuilds==0,"all replaced faction/LOD/revision roots released")
     var file:=FileAccess.open(folder+"/receipt.json",FileAccess.WRITE)
     check(file!=null,"joint receipt")
     if file!=null:
-        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"retired":retired.size(),"retained":retained,"category_receipts_clear":category_clear,"failures":failures},"  "))
+        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"retired":retired.size(),"retained":retained,"category_receipts_clear":category_clear,"rebuilt":rebuilt.size(),"retained_rebuilds":retained_rebuilds,"failures":failures},"  "))
         file.close()
     studio.queue_free()
     await process_frame
