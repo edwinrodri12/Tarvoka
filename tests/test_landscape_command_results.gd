@@ -287,11 +287,12 @@ func _check_public_battle_facts() -> void:
         for fog in [false,true]:
             var own: Dictionary = Roles.make_unit("A",side,Vector2i(1,1),"tank")
             own["vision"] = 1
+            own["hp"] = 10 # Explicit test fixture, independent of the tank profile maximum.
             var base: Dictionary = Session.start([own,Roles.make_unit("X",1-side,Vector2i(8,5),"line")],Scenarios.terrain(0),side,fog)
             base["units"][0]["ammo"] = 3
             base["units"][0]["fuel"] = 3
             var canonical: Dictionary = Report.operational_snapshot(base,side)
-            assert(canonical["allies"] == 1 and canonical["hp"] == 10 and canonical["contacts"] == (0 if fog else 1))
+            assert(canonical["allies"] == 1 and canonical["hp"] == 10 and canonical["contacts"] == (0 if fog else 1), "Public facts %s/%s: %s" % [side,fog,canonical])
             assert(canonical["move_ready"] == 1 and canonical["attack_ready"] == 1)
             _assert_field_parity(base,side,canonical)
             for field in ["id","faction","hp","pos"]:
