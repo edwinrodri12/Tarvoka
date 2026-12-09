@@ -167,6 +167,9 @@ var relay_status: Label
 var _unit_summary_cache_key := -1
 var unit_summary_refresh_count := 0 # Diagnostics for headless regression tests.
 var legacy_supply_refresh_count := 0 # Counts actual legacy supply projections.
+var legacy_economy_refresh_count := 0
+var legacy_purchase_refresh_count := 0
+var _legacy_purchase_key: Array = []
 
 # Named controls are exposed for headless layout and victory-state regressions.
 var main_layout: BoxContainer
@@ -1839,6 +1842,7 @@ func _process(_delta: float) -> void:
         _refresh_unit_detail()
         unit_summary_refresh_count += 1
         _refresh_legacy_resupply()
+        _refresh_legacy_economy()
         if immersive_battle_hud != null:
             immersive_battle_hud.refresh_from_board()
         _refresh_camp_controls()
@@ -2030,31 +2034,7 @@ func _process(_delta: float) -> void:
     compact_confirm.text = "Resultados" if int(board.state.get("winner",-1)) != -1 else ("No disponible" if not board.pending_order.is_empty() and not pending_available else ("Atacar" if str(board.pending_order.get("kind","")) == "attack" else "Confirmar"))
     compact_cancel.disabled = board.pending_order.is_empty() and board.selected_id.is_empty() and board.inspected_enemy_id.is_empty() and board.selected_factory_pos == Vector2i(-1,-1)
     compact_end_turn.disabled = command_locked or int(board.state.get("winner",-1)) != -1 or not board.pending_order.is_empty() or (board.ai_enabled and int(board.state.get("faction",0)) != 0)
-    economy_status.visible = board.state.has("economy")
-    factory_status.visible = board.state.has("economy")
-    production_picker.visible = board.state.has("economy")
-    produce_button.visible = board.state.has("economy")
-    if board.state.has("economy"):
-        var economy: Dictionary = board.state["economy"]
-        var economy_viewer: int = _radar_viewer()
-        var own_city_count := 0
-        var own_factory_count := 0
-        for site in economy["sites"]:
-            if int(site["owner"]) == economy_viewer:
-                if site["kind"] == "city":
-                    own_city_count += 1
-                else:
-                    own_factory_count += 1
-        _update_text(economy_status, "RECURSOS: %d creditos | %d ciudades (+%d/turno) | %d bases." % [
-            int(economy["credits"][economy_viewer]), own_city_count, Economy.income_for(economy,economy_viewer), own_factory_count
-        ])
-        _refresh_production_catalog()
-        var site: Dictionary = Economy.site_at(economy,board.selected_factory_pos)
-        var site_labels := {"factory":"Taller","armor_plant":"Fabrica de blindados","artillery_depot":"Centro de artilleria","drone_center":"Centro de drones","airbase":"Aerodromo","shipyard":"Astillero"}
-        var site_label: String = str(site_labels.get(str(site.get("kind","")),"Base"))
-        _update_text(factory_status, "%s (%d,%d) seleccionado" % [site_label,board.selected_factory_pos.x+1,board.selected_factory_pos.y+1] if not site.is_empty() else "Toca una base propia (F/B/A/D/H/P) y elige unidad.")
-        var role: String = str(production_picker.get_item_metadata(production_picker.get_selected_id())) if production_picker.get_selected_id() >= 0 else ""
-        produce_button.disabled = not board.can_purchase_selected(role) or int(board.state.get("winner",-1)) != -1
+    _refresh_legacy_purchase(summary_key)
     _update_text(economy_event,board.last_economy_report)
     economy_event.visible = board.state.has("economy") and not board.last_economy_report.is_empty()
     _update_text(enemy_turn_label, board.last_enemy_turn_report)
@@ -2179,6 +2159,43 @@ func _refresh_legacy_resupply() -> void:
     compact_resupply.text = "Cargar"
     if not compact_resupply.disabled:
         compact_resupply.text = "Cargar M/F" if int(supply_order.get("fuel", 0)) + int(supply_order.get("cargo_fuel", 0)) > 0 else "Cargar mun."
+
+# Economic labels and the factory catalog are a projection of the existing
+# tactical key. Changing only the picker must still revalidate purchase.
+func _refresh_legacy_economy() -> void:
+    legacy_economy_refresh_count += 1
+    economy_status.visible = board.state.has("economy")
+    factory_status.visible = board.state.has("economy")
+    production_picker.visible = board.state.has("economy")
+    produce_button.visible = board.state.has("economy")
+    if board.state.has("economy"):
+        var economy: Dictionary = board.state["economy"]
+        var economy_viewer: int = _radar_viewer()
+        var own_city_count := 0
+        var own_factory_count := 0
+        for site in economy["sites"]:
+            if int(site["owner"]) == economy_viewer:
+                if site["kind"] == "city":
+                    own_city_count += 1
+                else:
+                    own_factory_count += 1
+        _update_text(economy_status, "RECURSOS: %d creditos | %d ciudades (+%d/turno) | %d bases." % [
+            int(economy["credits"][economy_viewer]), own_city_count, Economy.income_for(economy,economy_viewer), own_factory_count
+        ])
+        _refresh_production_catalog()
+        var site: Dictionary = Economy.site_at(economy,board.selected_factory_pos)
+        var site_labels := {"factory":"Taller","armor_plant":"Fabrica de blindados","artillery_depot":"Centro de artilleria","drone_center":"Centro de drones","airbase":"Aerodromo","shipyard":"Astillero"}
+        var site_label: String = str(site_labels.get(str(site.get("kind","")),"Base"))
+        _update_text(factory_status, "%s (%d,%d) seleccionado" % [site_label,board.selected_factory_pos.x+1,board.selected_factory_pos.y+1] if not site.is_empty() else "Toca una base propia (F/B/A/D/H/P) y elige unidad.")
+
+func _refresh_legacy_purchase(summary_key: int) -> void:
+    var role: String = str(production_picker.get_item_metadata(production_picker.get_selected_id())) if production_picker.get_selected_id() >= 0 else ""
+    var key: Array = [summary_key,role]
+    if key == _legacy_purchase_key:
+        return
+    _legacy_purchase_key = key
+    legacy_purchase_refresh_count += 1
+    produce_button.disabled = not board.state.has("economy") or not board.can_purchase_selected(role) or int(board.state.get("winner",-1)) != -1
 
 func _update_text(label: Label, content: String) -> void:
     if label.text != content:

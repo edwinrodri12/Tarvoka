@@ -76,6 +76,41 @@ func _run() -> void:
     var baseline: Dictionary = board.state.duplicate(true)
     view._process(0.0)
     assert(not buy.disabled)
+    # A different role changes affordability without changing the battle key.
+    var economic_refresh: int = view.legacy_economy_refresh_count
+    var purchase_refresh: int = view.legacy_purchase_refresh_count
+    var initial_summary: int = view.unit_summary_refresh_count
+    var expensive_index: int = -1
+    for index in range(unit_picker.item_count):
+        if str(unit_picker.get_item_metadata(index)) == "bulwark":
+            expensive_index = index
+            break
+    assert(expensive_index >= 0)
+    for frame in range(180):
+        view._process(0.0)
+    assert(view.legacy_economy_refresh_count == economic_refresh)
+    assert(view.legacy_purchase_refresh_count == purchase_refresh)
+    unit_picker.select(expensive_index)
+    view._process(0.0)
+    assert(buy.disabled and not board.can_purchase_selected("bulwark"))
+    assert(view.legacy_economy_refresh_count == economic_refresh)
+    assert(view.unit_summary_refresh_count == initial_summary)
+    assert(view.legacy_purchase_refresh_count == purchase_refresh+1)
+    # Force a signal from the unaffordable control; engine authority remains
+    # fresh even if presentation has not caught up to an external change.
+    buy.pressed.emit()
+    assert(board.state == baseline)
+    unit_picker.select(0)
+    view._process(0.0)
+    assert(not buy.disabled and view.legacy_purchase_refresh_count == purchase_refresh+2)
+    assert(view.legacy_economy_refresh_count == economic_refresh)
+    board.message = "Solo cambia la presentación"
+    board.view_pan += Vector2(2,0)
+    view._process(0.0)
+    assert(view.legacy_purchase_refresh_count == purchase_refresh+2)
+    assert(view.legacy_economy_refresh_count == economic_refresh)
+    assert(board.state == baseline)
+    print("PASS legacy economy HUD cache: 180 idle frames, 2 role-only invalidations, unaffordable signal blocked, immutable state")
     # The economy is genuinely eligible before each lock. A disabled
     # button is not authority: force both the real signal and direct API.
     var locked_ref:Dictionary=board.state
