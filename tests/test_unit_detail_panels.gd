@@ -2,6 +2,8 @@ extends SceneTree
 
 const FullData = preload("res://scripts/ui/UnitDetailData.gd")
 const DetailPanel = preload("res://scripts/ui/UnitDetailPanel.gd")
+const CompactCard = preload("res://scripts/ui/UnitDossierView.gd")
+const Dossier = preload("res://scripts/ui/UnitDossierData.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
@@ -39,6 +41,7 @@ func _run() -> void:
     assert(details.has("stat_pairs") and details["stat_pairs"].size()>=10)
     await _check_retained_detail_rows(details)
     _check_detail_identity_boundary()
+    _check_compact_public_supply()
     assert(int(details.get("hp",0))==int(chosen["hp"]))
     assert(FullData.inspect(board.state,uid,1).is_empty())
     assert(FullData.inspect(board.state,"missing",0).is_empty())
@@ -230,3 +233,64 @@ func _check_detail_identity_boundary() -> void:
             recoveries+=1
     assert(rejected==84 and duplicates==32 and recoveries==4)
     print("PASS unit detail identity boundary: 84 malformed units, 32 ambiguous identities denied, 4 legacy recoveries, immutable state")
+
+# Rebind actual graphical cards across friendly/enemy/building and malformed
+# states. A stale private field never becomes public simply through a widget.
+func _check_compact_public_supply() -> void:
+    var host:=Control.new()
+    root.add_child(host)
+    var denials: int=0
+    var recoveries: int=0
+    var cleared: int=0
+    var invalid:=Vector2i(-1,-1)
+    for compact in [false,true]:
+        var card: Control=CompactCard.new()
+        card.compact=compact
+        host.add_child(card)
+        for side in [0,1]:
+            var state: Dictionary=Session.start([
+                Roles.make_unit("A",side,Vector2i(2,2),"tank"),
+                Roles.make_unit("X",1-side,Vector2i(3,2),"tank")
+            ],Scenarios.terrain(0),side,false,false,true,true)
+            var friendly: Dictionary=Dossier.inspect(state,"A","",invalid,invalid,side)
+            var enemy: Dictionary=Dossier.inspect(state,"","X",invalid,invalid,side)
+            assert(friendly["kind"]=="friendly" and enemy["kind"]=="enemy")
+            assert(friendly.has("ammo") and friendly.has("fuel"))
+            var frozen: Dictionary=state.duplicate(true)
+            card.bind_dossier(friendly)
+            assert(card.visible and card._details.text.contains("Munición") and card._details.text.contains("Combustible"))
+            var good_enemy: Dictionary=enemy.duplicate(true)
+            card.bind_dossier(good_enemy)
+            var expected: Array=[card._name.text,card._status.text,card._stats.text,card._details.text]
+            for field in ["ammo","fuel","status","note","stats"]:
+                var bad: Dictionary=enemy.duplicate(true)
+                match field:
+                    "ammo":
+                        bad["ammo"]=999
+                        bad["ammo_max"]=1000
+                    "fuel":
+                        bad["fuel"]=999
+                        bad["fuel_max"]=1000
+                    "status":
+                        bad["status"]="PRIVATE_ACTION_999"
+                    "note":
+                        bad["note"]="PRIVATE_SUPPLY_999"
+                    "stats":
+                        bad["stats"].append({"name":"MUNICIÓN","value":"999"})
+                var before: Dictionary=bad.duplicate(true)
+                card.bind_dossier(bad)
+                assert(card.visible and [card._name.text,card._status.text,card._stats.text,card._details.text]==expected and bad==before)
+                denials+=1
+            for patch in [{"hp":"10"},{"max_hp":0},{"faction":str(side)},{"role":null},{"kind":true}]:
+                var bad: Dictionary=enemy.duplicate(true)
+                bad.merge(patch,true)
+                card.bind_dossier(bad)
+                assert(not card.visible and not card._icon.visible and not card._health.visible and card._name.text=="" and card._details.text=="")
+                cleared+=1
+                card.bind_dossier(friendly)
+                assert(card.visible and card._details.text.contains("Munición") and card._details.text.contains("Combustible"))
+                recoveries+=1
+            assert(state==frozen and enemy==good_enemy)
+    assert(denials==20 and cleared==20 and recoveries==20)
+    host.queue_free()
+    print("PASS compact dossier public supply: 20 stale enemy fields denied, 20 invalid cards cleared, 20 friendly recoveries")
