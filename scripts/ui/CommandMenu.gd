@@ -644,7 +644,7 @@ func open_for(source: Control, section: String = "") -> void:
 # rebuild on changed authoritative content/locks or a replaced state.
 func _live_signature()->int:
     return hash([board.state,board.ai_enabled,board.campaign_locked,
-        board._ai_running,board.pending_order,board.selected_factory_pos,
+        board._ai_running,board.compare_mode,board.pending_order,board.selected_factory_pos,
         board.selected_id])
 
 func sync_live(main_summary_key:int)->void:
@@ -1180,7 +1180,11 @@ func _filter_production(index: int) -> void:
         production_empty_filter.visible = count == 0
 
 func _may_locate_unit() -> bool:
-    return is_instance_valid(board) and board.pending_order.is_empty() and int(board.state.get("winner",-1))==-1
+    if not is_instance_valid(board) or not board.pending_order.is_empty() or board.compare_mode or board.campaign_locked or board._ai_running:
+        return false
+    var winner: Variant = board.state.get("winner")
+    var side: Variant = board.state.get("faction")
+    return winner is int and winner == -1 and side is int and side in [0,1] and (not board.ai_enabled or side == 0)
 
 # Respect the board's UI/authority gates as well as the catalog's pure
 # economy quote. Keep all statistics visible for read-only comparison.

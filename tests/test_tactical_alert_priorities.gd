@@ -5,6 +5,7 @@ const Session = preload("res://scripts/core/BattleSession.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
+const Sites = preload("res://scripts/ui/SiteOverlayData.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -68,6 +69,7 @@ func _run() -> void:
     assert(Alerts.build(finished,0,true)["rows"].is_empty())
 
     _check_typed_alert_authority()
+    _check_shared_strategic_sight()
 
     # A 40x30 game caps display rows but preserves the truthful total.
     var plain: Array = []
@@ -225,3 +227,72 @@ func _check_typed_alert_authority() -> void:
         assert(Alerts.build(base,side,false) == canonical)
     assert(phases == 36 and rows == 48 and flags == 26 and relay_cases == 16 and legacy == 2)
     print("PASS tactical alert authority: 36 invalid phases, 48 malformed unit rows, 26 invalid action flags, 16 invalid relays, 2 legacy omissions, exact recoveries")
+
+# Reference projections are computed independently. Exercise remembered
+# territory as well as current sight, on both supported map scales.
+func _check_shared_strategic_sight() -> void:
+    var cases: int = 0
+    var relay_cases: int = 0
+    for dims in [Vector2i(10,8),Vector2i(40,30)]:
+        var terrain: Array = []
+        for y in range(dims.y):
+            var row: Array = []
+            for x in range(dims.x):
+                row.append("plain")
+            terrain.append(row)
+        for side in [0,1]:
+            var own: Dictionary = Roles.make_unit("A",side,Vector2i(1,1),"line")
+            own["vision"] = 1
+            var remote := Vector2i(dims.x-2,dims.y-2)
+            var state: Dictionary = Session.start([own,Roles.make_unit("X",1-side,remote,"line")],terrain,side,false,false,false)
+            state["economy"] = {"sites":[
+                {"pos":Vector2i(1,2),"kind":"city","owner":1-side},
+                {"pos":remote,"kind":"city","owner":1-side}
+            ],"credits":[100,100],"turn":0,"next_unit":3}
+            state["control"] = {"nodes":[
+                {"pos":Vector2i(2,1),"owner":-1},
+                {"pos":remote,"owner":1-side}
+            ]}
+            for mode in range(4):
+                var sample: Dictionary = state.duplicate(true)
+                if mode > 0:
+                    sample["fog_enabled"] = true
+                    sample["explored"] = {str(side):[remote]}
+                if mode == 2:
+                    sample["units"][0]["pos"] = remote-Vector2i(1,0)
+                if mode == 3:
+                    sample["winner"] = side
+                var frozen: Dictionary = sample.duplicate(true)
+                var direct_sites: Array = Sites.snapshots(sample,side)
+                var expected_visible: Dictionary = Visibility.visible_cells(sample,side) if mode in [1,2] else {}
+                var shared: Dictionary = Sites.strategic_projection(sample,side)
+                assert(shared["sites"] == direct_sites and shared["visible"] == expected_visible)
+                var alerts: Dictionary = Alerts.build(sample,side)
+                if mode == 3:
+                    assert(alerts["rows"].is_empty() and not alerts["active"])
+                else:
+                    var expected_relay_positions: Array = []
+                    for node in sample["control"]["nodes"]:
+                        if mode == 0 or expected_visible.has(node["pos"]):
+                            expected_relay_positions.append(node["pos"])
+                    var actual_relay_positions: Array = []
+                    for item in alerts["rows"]:
+                        if item["kind"] == "relay":
+                            actual_relay_positions.append(item["pos"])
+                    assert(actual_relay_positions == expected_relay_positions)
+                    var without_relays: Dictionary = sample.duplicate(true)
+                    without_relays.erase("control")
+                    var reference: Dictionary = Alerts.build(without_relays,side)
+                    var non_relay_rows: Array = []
+                    for item in alerts["rows"]:
+                        if item["kind"] != "relay":
+                            non_relay_rows.append(item)
+                    assert(non_relay_rows == reference["rows"])
+                    assert(alerts["objectives"] == reference["objectives"]+expected_relay_positions.size())
+                    assert(alerts["markers"] == reference["markers"])
+                    relay_cases += 1
+                assert(sample == frozen)
+                cases += 1
+    assert(cases == 16 and relay_cases == 12)
+    assert(Sites.strategic_projection({},0) == {"sites":[],"visible":{}})
+    print("PASS alert shared sight: 16 exact site and sight projections, 12 relay comparisons, both viewers and map scales, terminal privacy")

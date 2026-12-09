@@ -5,6 +5,7 @@ const Rules = preload("res://scripts/core/Rules.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
+const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Hints = preload("res://scripts/core/TacticalHints.gd")
 const Terrain = preload("res://scripts/core/TerrainTactics.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
@@ -38,6 +39,10 @@ static func own_action_phase(state: Dictionary, unit: Dictionary) -> String:
         return "Acciones no disponibles"
     if turn_side != owner:
         return "Esperando turno"
+    # Match turn readout and navigation: optional legacy moved, required
+    # bool acted, and an available opening order before promising actions.
+    if not unit.get("acted") is bool or not unit.get("moved",false) is bool or not Opening.can_order(state):
+        return "Acciones no disponibles"
     return "active"
 
 static func _own_unit(state: Dictionary, unit: Dictionary) -> Dictionary:

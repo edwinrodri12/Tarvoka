@@ -100,7 +100,8 @@ jobs:
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/tarvoka-postbattle-results.log; then
             echo 'Results screen regression'; exit 1
           fi
-          grep -F 'PASS postbattle results' /tmp/tarvoka-postbattle-results.log
+          grep -Fxq 'PASS postbattle results: truthful end metrics, both factions, radar-safe modal, preserve finished match, confirm new battle' /tmp/tarvoka-postbattle-results.log
+          grep -Fxq 'PASS terminal HUD cache: 180 idle frames, 4 exact invalidations, perspective and HP updates, dismissed modal retained' /tmp/tarvoka-postbattle-results.log
 
       - name: Validate real objectives radar, unit alerts and fog-safe strategic map navigation
         shell: bash
@@ -121,7 +122,8 @@ jobs:
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/tarvoka-site-actions.log; then
             echo 'Direct site action regression'; exit 1
           fi
-          grep -F 'PASS direct site interactions' /tmp/tarvoka-site-actions.log
+          grep -Fxq 'PASS direct site interactions: benefits, legal capturers, fog privacy, Android controls, no implicit moves/purchases' /tmp/tarvoka-site-actions.log
+          grep -Fxq 'PASS typed site popup rows: 7 invalid projections, 18 malformed rows, 18 legal recoveries, independent production preserved' /tmp/tarvoka-site-actions.log
 
       - name: Verify city/factory ownership, income and capture badges on both maps
         shell: bash
@@ -132,6 +134,7 @@ jobs:
             echo 'Map site overlay regression'; exit 1
           fi
           grep -F 'PASS map site overlays' /tmp/tarvoka-site-overlays.log
+          grep -Fxq 'PASS capturer action flags: 136 malformed rows denied readiness, 32 legal states, 8 legacy omissions, 8 opposing turns, capture and state preserved' /tmp/tarvoka-site-overlays.log
 
       - name: Verify V14 HQ command-city art preserves capture income faction and fog
         shell: bash
@@ -192,6 +195,8 @@ jobs:
           if grep -E "SCRIPT ERROR:|ERROR:|Assertion failed" /tmp/tarvoka-minimap-vfx-test.log; then
             echo "Minimap/VFX regression or renderer error"; exit 1
           fi
+          grep -Fxq 'PASS minimap public authority: 48 malformed units, 32 invalid owners, 24 invalid positions, 10 invalid maps, 8 fog adversaries' /tmp/tarvoka-minimap-vfx-test.log
+          grep -Fxq 'PASS 8-way facing, three weapon impact families, destroyed enemy, fog-safe minimap and no tactical mutations' /tmp/tarvoka-minimap-vfx-test.log
 
       - name: Rasterize and test all 128 unit sprite frames (no GPU required)
         shell: bash

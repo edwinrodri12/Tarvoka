@@ -18,6 +18,27 @@ const CommandArt = preload("res://scripts/ui/CommandCityArtV14.gd")
 static func snapshots(state: Dictionary, viewer: int = 0) -> Array:
     return _snapshots(state,viewer)
 
+# Alert projection derives sight internally for this exact state/viewer.
+# Never accept externally supplied visibility, and keep terminal inspection
+# (historical fog) separate from the active/terminal map projection.
+static func strategic_projection(state: Dictionary, viewer: int = 0) -> Dictionary:
+    var result: Dictionary = {"sites":[],"visible":{}}
+    if viewer not in [0,1] or not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]):
+        return result
+    var economy: Variant = state.get("economy")
+    var control: Variant = state.get("control")
+    var has_sites: bool = economy is Dictionary and economy.get("sites") is Array and not economy["sites"].is_empty()
+    var has_relays: bool = control is Dictionary and control.get("nodes") is Array and not control["nodes"].is_empty()
+    if not has_sites and not has_relays:
+        return result
+    var sight: Variant = null
+    if ReviewVisibility.fog_active(state):
+        sight = Visibility.sight_snapshot(state,viewer)
+        result["visible"] = sight["visible"]
+    if has_sites:
+        result["sites"] = _snapshots(state,viewer,null,sight)
+    return result
+
 # Selection needs exactly one public marker, not the production/capture
 # projections of every other facility on the map.
 static func snapshot_at(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dictionary:

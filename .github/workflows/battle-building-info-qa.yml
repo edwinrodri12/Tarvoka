@@ -60,7 +60,21 @@ jobs:
               --script "res://tests/${test}.gd" \
               2>&1 | tee "/tmp/${test}.log"
             if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "/tmp/${test}.log"; then exit 1; fi
-            grep -Eq '^PASS (BUILDING INFO|UNIT DETAIL PANELS)' "/tmp/${test}.log"
+            case "$test" in
+              test_building_info_menu)
+                grep -Fxq 'PASS typed building card: 16 invalid cards, 26 blocked production signals, 24 legal recoveries, stale crest cleared' "/tmp/${test}.log"
+                grep -Fxq 'PASS BUILDING INFO MENU: city income, allied shop, Android HUD, enemy, close, turn and no automatic purchases' "/tmp/${test}.log"
+                ;;
+              test_building_info_3d)
+                grep -Fxq 'PASS BUILDING INFO 3D: city/hostile previews, live factory catalog, no auto-spend, close and read-only isolation' "/tmp/${test}.log"
+                ;;
+              test_unit_detail_panels)
+                grep -Fxq 'PASS unit detail identity boundary: 84 malformed units, 32 ambiguous identities denied, 4 legacy recoveries, immutable state' "/tmp/${test}.log"
+                grep -Fxq 'PASS retained unit detail rows: 40 stable refreshes, schema replacement freed, 6 invalid close signals blocked, 2 valid closes' "/tmp/${test}.log"
+                grep -Fxq 'PASS UNIT DETAIL PANELS: real HP/attack/supply, mobile touch, 3D HUD, no enemy leaks or spending' "/tmp/${test}.log"
+                ;;
+              *) exit 1 ;;
+            esac
           done
       - name: Preserve diagnostics
         if: always()

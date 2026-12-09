@@ -316,9 +316,20 @@ func _median(values:Array[float])->float:
     values.sort()
     return (values[values.size()/2-1]+values[values.size()/2])*0.5
 
+# Frozen targeted projection path, distinct from the older all-site
+# reference. Reuse only the unchanged text renderer to isolate LOS work.
+static func _targeted_context_before(state: Dictionary,cell: Vector2i,viewer: int) -> Dictionary:
+    if viewer not in [0,1] or not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]) or not Rules.inside(cell,state["terrain"]):
+        return {"kind":"none"}
+    var explored: bool=not Visibility.enabled(state) or Visibility.explored_cells(state,viewer).has(cell)
+    var marker: Dictionary=SiteOverlay.snapshot_at(state,cell,viewer) if explored else {}
+    return Context._present(state,cell,viewer,explored,marker)
+
 func _check_local_cards()->void:
     var comparisons:int=0
     var pairs:int=0
+    var shared_checks:int=0
+    var shared_pairs:int=0
     var invalid:=Vector2i(-1,-1)
     for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
         var map:Array=[]
@@ -349,6 +360,8 @@ func _check_local_cards()->void:
         assert(army.size()==count)
         var before:Array[float]=[]
         var after:Array[float]=[]
+        var targeted_before:Array[float]=[]
+        var shared_after:Array[float]=[]
         for side in [0,1]:
             var base:Dictionary=Session.start(army,map,side,true,true,true,true)
             var own:=Vector2i(0 if side==0 else dims.x-1,0)
@@ -362,6 +375,41 @@ func _check_local_cards()->void:
                 elif mode==3:
                     state["explored"][str(side)].append(remote)
                 var frozen:Dictionary=state.duplicate(true)
+                for cell in [own,remote]:
+                    assert(Context.snapshot(state,cell,side)==_targeted_context_before(state,cell,side))
+                    shared_checks+=1
+                if mode==0:
+                    # Ensure the benchmark actually covers an explored site
+                    # (the old path's duplicate LOS), not just unknown tiles.
+                    var explored: Dictionary=Visibility.explored_cells(state,side)
+                    var measured_cells: Array[Vector2i]=[]
+                    for cell in probes:
+                        if cell is Vector2i and explored.has(cell) and not SiteOverlay.snapshot_at(state,cell,side).is_empty():
+                            measured_cells.append(cell)
+                            if measured_cells.size()==2:
+                                break
+                    assert(not measured_cells.is_empty())
+                    measured_cells.append(Vector2i(1,0))
+                    for repeat in range(2):
+                        var old_elapsed:int=0
+                        var new_elapsed:int=0
+                        var prior:Array=[]
+                        var current:Array=[]
+                        for arm in ([0,1,1,0] if repeat==0 else [1,0,0,1]):
+                            var started:int=Time.get_ticks_usec()
+                            var output:Array=[]
+                            for cell in measured_cells:
+                                output.append(_targeted_context_before(state,cell,side) if arm==0 else Context.snapshot(state,cell,side))
+                            if arm==0:
+                                old_elapsed+=Time.get_ticks_usec()-started
+                                prior=output
+                            else:
+                                new_elapsed+=Time.get_ticks_usec()-started
+                                current=output
+                        assert(prior==current)
+                        targeted_before.append(old_elapsed/2.0)
+                        shared_after.append(new_elapsed/2.0)
+                        shared_pairs+=1
                 for cell in probes:
                     var expected:Dictionary=_legacy_context(state,cell,side)
                     # The only intentional difference from the frozen reference
@@ -419,7 +467,9 @@ func _check_local_cards()->void:
                         pairs+=1
                 assert(state==frozen)
         print("LOCAL_CARDS_AB "+JSON.stringify({"map":str(dims),"units":count,"pairs":before.size(),"reference_median_us":_median(before),"local_median_us":_median(after)}))
-    assert(comparisons==1296 and pairs==48)
+        print("TILE_SHARED_SIGHT_AB "+JSON.stringify({"map":str(dims),"units":count,"pairs":targeted_before.size(),"targeted_median_us":_median(targeted_before),"shared_median_us":_median(shared_after)}))
+    assert(comparisons==1296 and pairs==48 and shared_checks==48 and shared_pairs==12)
+    print("PASS tile shared sight: 48 exact targeted projections, 12 paired samples, final ownership preserved, immutable states")
     print("PASS local inspection cards: 1296 exact projections, 48 paired samples and immutable states")
 
 # The capability card must not call a deployment order or assert that

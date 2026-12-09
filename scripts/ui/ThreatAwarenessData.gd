@@ -19,6 +19,14 @@ static func active_view(state: Dictionary, viewer: int, vs_ai: bool) -> bool:
 
 static func preview(state: Dictionary, selected_id: String, viewer: int = 0,
         vs_ai: bool = false) -> Dictionary:
+    return preview_with_routes(state,selected_id,viewer,vs_ai,[],{})
+
+# Comparators need real legal costs and current sight, not another full
+# movement query. Output is detached, only requested visible destinations
+# are quoted, and invalid/stale requests always clear the auxiliary data.
+static func preview_with_routes(state: Dictionary, selected_id: String, viewer: int,
+        vs_ai: bool, required: Array, quote: Dictionary) -> Dictionary:
+    quote.clear()
     var empty := {"valid":false,"unit_id":"","cells":{},"danger":0,
         "cover":0,"destinations":0,"contacts":0,"fog":false}
     if selected_id.is_empty() or viewer not in [0,1] or not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]) or not state.get("units") is Array:
@@ -30,7 +38,9 @@ static func preview(state: Dictionary, selected_id: String, viewer: int = 0,
         if unit is Dictionary and unit.get("id") is String and unit["id"] == selected_id and unit.get("faction") is int and unit["faction"] == viewer and unit.get("hp") is int and unit["hp"] > 0:
             friend = unit
             break
-    if friend.is_empty() or not Turns.can_act(friend,viewer):
+    # Match turn readout/navigation semantics. Missing moved is legacy;
+    # explicit malformed flags must not reach coercing turn helpers.
+    if friend.is_empty() or not friend.get("acted") is bool or not friend.get("moved",false) is bool or not Turns.can_act(friend,viewer):
         return empty
     var terrain: Array = state["terrain"]
     var origin = friend.get("pos",null)
@@ -38,12 +48,25 @@ static func preview(state: Dictionary, selected_id: String, viewer: int = 0,
         return empty
     var hints: Dictionary = Hints.for_unit(state,selected_id)
     var destinations: Dictionary = hints.get("moves",{})
+    if required.size()>3:
+        return empty
+    var requested: Dictionary={}
+    for cell in required:
+        if not cell is Vector2i or cell==origin or not Rules.inside(cell,terrain) or requested.has(cell) or not destinations.has(cell):
+            return empty
+        requested[cell]=destinations[cell]
     var positions: Array[Vector2i] = [origin]
     for destination in destinations:
         if destination is Vector2i and Rules.inside(destination,terrain):
             positions.append(destination)
     var fog: bool = Visibility.enabled(state)
     var visible: Dictionary = Visibility.visible_cells(state,viewer) if fog else {}
+    if fog:
+        for cell in requested:
+            if not visible.has(cell):
+                return empty
+        if not required.is_empty() and not visible.has(origin):
+            return empty
     var dangerous: Dictionary = {}
     var contacts := 0
     var selected_domain: String = Domains.domain(friend)
@@ -87,6 +110,10 @@ static func preview(state: Dictionary, selected_id: String, viewer: int = 0,
             "threats":threats,"cover":cover,
             "current":position == origin
         }
+    if not required.is_empty():
+        quote["source"]=origin
+        quote["moves"]=requested
+        quote["visible"]=visible
     return {
         "valid":true,"unit_id":selected_id,
         "cells":cells,"danger":threatened,"cover":protected,

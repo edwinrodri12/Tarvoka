@@ -168,6 +168,7 @@ func _check_3d_viewport_size_owner() -> void:
 
 func _run() -> void:
     _check_own_action_phase()
+    _check_dossier_action_flags()
     _check_compact_dossier_identity()
     var terrain: Array = Scenarios.terrain(3)
     var modern: Dictionary = Session.start(Roles.modern_armies(),terrain,0,false,false,true,true)
@@ -426,3 +427,63 @@ func _check_compact_dossier_identity() -> void:
     assert(variants==64 and refreshes==20)
     host.queue_free()
     print("PASS compact dossier identity: 64 faction/viewer/layout projections, 20 health transitions, retained fill identity, no mutation")
+
+# All three unit presenters share the active phase; malformed persisted flags
+# remain read-only in the summary, and the full private card declines them.
+func _check_dossier_action_flags() -> void:
+    var rejected: int=0
+    var opening_denied: int=0
+    var legal: int=0
+    var invalid:=Vector2i(-1,-1)
+    for side in [0,1]:
+        for fog in [false,true]:
+            var base: Dictionary=Session.start([
+                Roles.make_unit("OWN",side,Vector2i(1,2),"line"),
+                Roles.make_unit("FOE",1-side,Vector2i(8,5),"tank")
+            ],Scenarios.terrain(0),side,fog,false,true,true)
+            base.erase("opening")
+            var initial: Dictionary=base.duplicate(true)
+            for field in ["acted","moved"]:
+                for index in range(8):
+                    var bad: Dictionary=base.duplicate(true)
+                    if index==7:
+                        bad["units"][0].erase(field)
+                    else:
+                        bad["units"][0][field]=[null,0,1,"false","",{},[]][index]
+                    var frozen: Dictionary=bad.duplicate(true)
+                    var card: Dictionary=Inspection.inspect(bad,"OWN","",invalid,invalid,side)
+                    var dossier: Dictionary=Dossier.inspect(bad,"OWN","",invalid,invalid,side)
+                    assert(card["kind"]=="friendly" and dossier["kind"]=="friendly")
+                    if field=="moved" and index==7:
+                        assert(dossier["status"]=="Lista" and FullUnit.inspect(bad,"OWN",side)["status"]=="Lista")
+                        legal+=1
+                    else:
+                        assert(card["body"].contains("Acciones no disponibles") and dossier["status"]=="Acciones no disponibles")
+                        assert(not card["body"].contains("ataque disponible") and FullUnit.inspect(bad,"OWN",side).is_empty())
+                        rejected+=1
+                    assert(bad==frozen)
+            for opening in [{"starter":side,"limit":1,"used":1},{"starter":1-side,"limit":1,"used":0},
+                    {"starter":side,"limit":1,"used":"0"},null]:
+                var bad: Dictionary=base.duplicate(true)
+                bad["opening"]=opening
+                var frozen: Dictionary=bad.duplicate(true)
+                var text: Dictionary=Inspection.inspect(bad,"OWN","",invalid,invalid,side)
+                var dossier: Dictionary=Dossier.inspect(bad,"OWN","",invalid,invalid,side)
+                var full: Dictionary=FullUnit.inspect(bad,"OWN",side)
+                assert(text["body"].contains("Acciones no disponibles") and dossier["status"]=="Acciones no disponibles" and full["status"]=="Acciones no disponibles")
+                assert(bad==frozen)
+                opening_denied+=1
+            for moved in [false,true]:
+                for acted in [false,true]:
+                    var state: Dictionary=base.duplicate(true)
+                    state["opening"]={"starter":side,"limit":1,"used":0}
+                    state["units"][0]["moved"]=moved
+                    state["units"][0]["acted"]=acted
+                    var frozen: Dictionary=state.duplicate(true)
+                    var expected: String="Turno completado" if acted else ("Movimiento agotado" if moved else "Lista")
+                    assert(Dossier.inspect(state,"OWN","",invalid,invalid,side)["status"]==expected)
+                    assert(FullUnit.inspect(state,"OWN",side)["status"]==expected and state==frozen)
+                    legal+=1
+            assert(base==initial)
+    assert(rejected==60 and opening_denied==16 and legal==20)
+    print("PASS dossier action flag parity: 60 malformed flags, 16 opening locks, 20 legal and legacy states, immutable battle")
