@@ -21,14 +21,14 @@ static func inspect(state: Dictionary, friendly_id: String, enemy_id: String,
     var base: Dictionary = Inspect.inspect_with_site(state,friendly_id,enemy_id,selected_site,selected_cell,viewer,public_site)
     var kind: String = str(base.get("kind","none"))
     if kind == "friendly":
-        for unit in state.get("units",[]):
-            if unit is Dictionary and unit.get("id") is String and unit["id"]==friendly_id and unit.get("faction") is int and unit["faction"]==viewer and unit.get("hp") is int and unit["hp"]>0 and unit.get("pos") is Vector2i and Rules.inside(unit["pos"],state["terrain"]):
-                return _unit_data(unit,state,true)
+        var unit: Dictionary=Inspect.confirmed_unit(state,friendly_id,viewer,true)
+        if not unit.is_empty():
+            return _unit_data(unit,state,true)
     if kind == "enemy":
         var observed: Dictionary = Visibility.observed_state(state,viewer)
-        for unit in observed.get("units",[]):
-            if unit is Dictionary and str(unit.get("id","")) == enemy_id and int(unit.get("faction",-1)) != viewer and int(unit.get("hp",0)) > 0:
-                return _unit_data(unit,observed,false)
+        var unit: Dictionary=Inspect.confirmed_unit(observed,enemy_id,1-viewer,false)
+        if not unit.is_empty():
+            return _unit_data(unit,observed,false)
     if kind == "building":
         var cell: Vector2i = selected_site if Rules.inside(selected_site,state["terrain"]) else selected_cell
         var overlay: Dictionary=public_site.get("marker",{})
