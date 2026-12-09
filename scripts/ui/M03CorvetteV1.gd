@@ -1435,7 +1435,7 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.35")
+    root.set_meta("m03_art_revision","1.36")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -1554,8 +1554,13 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
     _round(turret,"Base",Vector3(0,0.035,0),0.185,0.07,10,dark)
     if lod>=13:
         var turret_paint:=_mat(STEEL.lerp(paint,0.54),0.56,0.32)
+        # V1.36: padded equipment atlas replaces coarse triplanar grain.
+        # Keep the original silhouette, faction tint and 92 triangles.
         _inspection_steel(turret_paint)
-        _put(turret,"Carcasa",_turret_profile(),turret_paint,Vector3(0,0.145,0))
+        _cabin_shell_finish(turret_paint,true)
+        turret_paint.uv1_triplanar=false
+        turret_paint.uv1_scale=Vector3.ONE
+        _put(turret,"Carcasa",_cabin_uv_shell(_turret_profile(),"turret_uv_shell_v136"),turret_paint,Vector3(0,0.145,0))
     else:
         _block(turret,"Carcasa",Vector3(0,0.145,0),Vector3(0.34,0.19,0.31),steel)
     # V1.33 inspection: keep the rear mount fixed while clearing the recessed muzzle.
