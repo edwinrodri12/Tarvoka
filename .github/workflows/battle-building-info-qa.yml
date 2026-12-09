@@ -69,6 +69,7 @@ jobs:
                 grep -Fxq 'PASS BUILDING INFO 3D: city/hostile previews, live factory catalog, no auto-spend, close and read-only isolation' "/tmp/${test}.log"
                 ;;
               test_unit_detail_panels)
+                grep -Fxq 'PASS private detail projection: 38 malformed cards cleared, 38 stale callbacks denied, 38 legal recoveries, retired native stats freed' "/tmp/${test}.log"
                 grep -Fxq 'PASS compact dossier public supply: 20 stale enemy fields denied, 20 invalid cards cleared, 20 friendly recoveries, 4 legacy neutral tints' "/tmp/${test}.log"
                 grep -Fxq 'PASS unit detail identity boundary: 84 malformed units, 32 ambiguous identities denied, 4 legacy recoveries, immutable state' "/tmp/${test}.log"
                 grep -Fxq 'PASS retained unit detail rows: 40 stable refreshes, schema replacement freed, 6 invalid close signals blocked, 2 valid closes' "/tmp/${test}.log"
