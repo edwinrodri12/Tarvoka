@@ -52,12 +52,13 @@ class ProofTests(unittest.TestCase):
         self.assertEqual(frame_inventory('1.33'),frame_inventory('1.32'))
         self.assertEqual(frame_inventory('1.34'),frame_inventory('1.33'))
         self.assertEqual(frame_inventory('1.35'),frame_inventory('1.34'))
+        self.assertEqual(frame_inventory('1.36'),frame_inventory('1.35'))
         with self.assertRaisesRegex(ValueError,'unsupported'):
             frame_inventory('999')
     def test_budget(self):
         self.assertEqual(len(budget(fixture(),'1.0')),3)
-    def test_v133_to_v135_strict_inspection_and_tactical_budgets(self):
-        for revision in ('1.33','1.34','1.35'):
+    def test_v133_to_v136_strict_inspection_and_tactical_budgets(self):
+        for revision in ('1.33','1.34','1.35','1.36'):
             r=fixture()
             r['revision']=revision
             for row in r['states']:
