@@ -5,6 +5,7 @@ class_name TarvokaTacticalAlertsData
 # from a friendly unit or a publicly observable site/relay. Navigation is
 # advisory only; no move, capture, production or end-turn action is issued.
 const Rules = preload("res://scripts/core/Rules.gd")
+const Navigation = preload("res://scripts/ui/QuickUnitNavigation.gd")
 const Turns = preload("res://scripts/core/Turns.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
@@ -75,12 +76,8 @@ static func build(state: Dictionary, viewer: int = 0, vs_ai: bool = false) -> Di
     output["active"] = true
     var rows: Array[Dictionary] = []
     var can_order: bool = turn_side == viewer and Opening.can_order(state)
-    for unit in state["units"]:
-        if not unit is Dictionary or not unit.get("hp") is int or unit["hp"] <= 0 or not unit.get("faction") is int or unit["faction"] != viewer or not unit.get("id") is String or unit["id"].is_empty():
-            continue
-        var pos = unit.get("pos",null)
-        if not pos is Vector2i or not Rules.inside(pos,state["terrain"]):
-            continue
+    for unit in Navigation.public_friendly_rows(state,viewer):
+        var pos: Vector2i = unit["pos"]
         var uid: String = unit["id"]
         var role: String = str(unit.get("role",""))
         var title: String = "%s · %s" % [uid,Roles.label(role)]
