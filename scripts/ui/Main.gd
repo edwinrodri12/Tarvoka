@@ -62,6 +62,9 @@ var objectives_panel: Control
 var results_panel: Control
 var results_scrim: ColorRect
 var _results_seen_signature := -1
+var _terminal_projection_key: Array = []
+var _terminal_match_signature := -1
+var terminal_summary_refresh_count := 0
 var _startup_navigation_pending := false
 var objectives_scrim: ColorRect
 var objectives_button: Button
@@ -2049,20 +2052,8 @@ func _process(_delta: float) -> void:
     confirm_button.disabled = compact_confirm.disabled
     confirm_button.text = "Ver resultados" if winner != -1 else ("Orden no disponible" if not board.pending_order.is_empty() and not pending_available else ("Confirmar ataque" if str(board.pending_order.get("kind","")) == "attack" else ("Confirmar movimiento" if str(board.pending_order.get("kind","")) == "move" else "Confirmar orden")))
     result_banner.visible = winner != -1
-    # A defeat must not appear inside the same green victory panel.
-    var victory: bool = winner == _radar_viewer()
-    var result_tint := Color(0.44, 0.14, 0.16) if not victory else Color(0.10, 0.32, 0.20)
-    if _result_style.bg_color != result_tint:
-        _result_style.bg_color = result_tint
-    if winner in [0,1] and victory:
-        _update_text(result_title, "VICTORIA")
-        var victory_mode := "Control territorial asegurado." if _is_relay_win(winner) else "Objetivo cumplido."
-        _update_text(result_detail, victory_mode + "\n" + _battle_summary() + "\nPuedes comenzar otra partida.")
-        _update_text(status_label, "Batalla terminada")
-    elif winner in [0,1]:
-        _update_text(result_title, "DERROTA")
-        var defeat_mode := "El enemigo alcanzo la senal territorial." if _is_relay_win(winner) else "Tu ejercito fue derrotado."
-        _update_text(result_detail, defeat_mode + "\n" + _battle_summary() + "\nIntenta una estrategia diferente.")
+    _refresh_terminal_summary(summary_key,winner)
+    if winner in [0,1]:
         _update_text(status_label, "Batalla terminada")
     else:
         var team_id: int = int(board.state.get("faction",0))
@@ -2105,10 +2096,8 @@ func _process(_delta: float) -> void:
             if results_panel.visible:
                 _close_results_screen()
         else:
-            var signature: int = hash([winner,board.state.get("units",[]),
-                board.state.get("economy",{}),board.state.get("control",{})])
-            if signature != _results_seen_signature and not _terminal_results_blocked():
-                _results_seen_signature = signature
+            if _terminal_match_signature != _results_seen_signature and not _terminal_results_blocked():
+                _results_seen_signature = _terminal_match_signature
                 _open_results_screen()
 
 # A completed enemy turn must not interrupt a home/settings/setup task.
@@ -2122,6 +2111,35 @@ func _terminal_results_blocked() -> bool:
         if is_instance_valid(screen) and screen.visible:
             return true
     return is_instance_valid(new_game_dialog) and new_game_dialog.visible
+
+# The terminal text and its match signature depend on the authoritative
+# state, not on render time. Preserve the separate seen signature so a
+# successful load of the same save still reopens results on demand.
+func _refresh_terminal_summary(summary_key: int, winner: int) -> void:
+    if winner == -1:
+        _terminal_projection_key.clear()
+        _terminal_match_signature = -1
+        return
+    var key: Array = [summary_key,winner,_radar_viewer()]
+    if key == _terminal_projection_key:
+        return
+    _terminal_projection_key = key
+    terminal_summary_refresh_count += 1
+    _terminal_match_signature = hash([winner,board.state.get("units",[]),
+        board.state.get("economy",{}),board.state.get("control",{})])
+    # A defeat must not appear inside the same green victory panel.
+    var victory: bool = winner == _radar_viewer()
+    var result_tint := Color(0.44, 0.14, 0.16) if not victory else Color(0.10, 0.32, 0.20)
+    if _result_style.bg_color != result_tint:
+        _result_style.bg_color = result_tint
+    if winner in [0,1] and victory:
+        _update_text(result_title, "VICTORIA")
+        var victory_mode := "Control territorial asegurado." if _is_relay_win(winner) else "Objetivo cumplido."
+        _update_text(result_detail, victory_mode + "\n" + _battle_summary() + "\nPuedes comenzar otra partida.")
+    elif winner in [0,1]:
+        _update_text(result_title, "DERROTA")
+        var defeat_mode := "El enemigo alcanzo la senal territorial." if _is_relay_win(winner) else "Tu ejercito fue derrotado."
+        _update_text(result_detail, defeat_mode + "\n" + _battle_summary() + "\nIntenta una estrategia diferente.")
 
 func _is_relay_win(winner: int) -> bool:
     if winner not in [0, 1] or not board.state.has("control"):
