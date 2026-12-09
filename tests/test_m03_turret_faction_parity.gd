@@ -1,0 +1,181 @@
+extends SceneTree
+
+# Distinguish stable live rendering from rebuild variation, across exact
+# V1.33 and V1.35 models in the same engine, lighting and camera.
+const Art=preload("res://scripts/ui/M03CorvetteV1.gd")
+const WIDTH:int=900
+const HEIGHT:int=650
+var failures:int=0
+
+func _initialize()->void:
+    call_deferred("_run")
+
+func check(ok:bool,message:String)->void:
+    if not ok:
+        failures+=1
+        push_error("M03 rebuild stability: "+message)
+
+func delta(a:Image,b:Image)->Dictionary:
+    if a==null or b==null or a.is_empty() or b.is_empty() or a.get_size()!=b.get_size() or a.get_format()!=b.get_format():
+        return {"exact":false,"over_3":-1,"changed":-1,"max_delta":-1}
+    var x:PackedByteArray=a.get_data()
+    var y:PackedByteArray=b.get_data()
+    var stride:int=4 if a.get_format()==Image.FORMAT_RGBA8 else 3
+    var changed:int=0
+    var over:int=0
+    var maximum:int=0
+    for i in range(0,x.size(),stride):
+        var d:int=maxi(absi(int(x[i])-int(y[i])),maxi(absi(int(x[i+1])-int(y[i+1])),absi(int(x[i+2])-int(y[i+2]))))
+        changed+=int(d>0)
+        over+=int(d>3)
+        maximum=maxi(maximum,d)
+    return {"exact":x==y,"changed":changed,"over_3":over,"max_delta":maximum}
+
+func capture(view:SubViewport,path:String)->Image:
+    await process_frame
+    await process_frame
+    await RenderingServer.frame_post_draw
+    var image:Image=view.get_texture().get_image()
+    check(image!=null and not image.is_empty() and image.get_size()==Vector2i(WIDTH,HEIGHT),"actual framebuffer")
+    if image==null or image.is_empty():
+        return Image.new()
+    check(image.get_format() in [Image.FORMAT_RGBA8,Image.FORMAT_RGB8],"exact 8-bit framebuffer")
+    var colors:Dictionary={}
+    for y in range(0,HEIGHT,7):
+        for x in range(0,WIDTH,7):
+            var color:Color=image.get_pixel(x,y)
+            check(color.a>0.99,"opaque framebuffer")
+            colors[color.to_rgba32()]=true
+    check(colors.size()>16,"nonuniform framebuffer")
+    check(image.save_png(path)==OK,"save actual raster")
+    return image
+
+# The envelope is the projection of actual turret body vertices, not an
+# estimated screen-space rectangle. A three-pixel margin covers raster edges.
+func body_rect(camera:Camera3D,body:MeshInstance3D)->Rect2i:
+    var minimum:=Vector2(INF,INF)
+    var maximum:=Vector2(-INF,-INF)
+    for vertex in body.mesh.get_faces():
+        var p:Vector2=camera.unproject_position(body.to_global(vertex))
+        minimum=minimum.min(p)
+        maximum=maximum.max(p)
+    var lower:=Vector2i(floori(minimum.x)-3,floori(minimum.y)-3)
+    var upper:=Vector2i(ceili(maximum.x)+4,ceili(maximum.y)+4)
+    return Rect2i(lower,upper-lower).intersection(Rect2i(0,0,WIDTH,HEIGHT))
+
+func outside_pixels(a:Image,b:Image,region:Rect2i)->Dictionary:
+    if a==null or b==null or a.is_empty() or b.is_empty() or a.get_size()!=b.get_size() or a.get_format()!=b.get_format():
+        return {"over_3":-1,"changed":-1,"max_delta":-1}
+    var x:PackedByteArray=a.get_data()
+    var y:PackedByteArray=b.get_data()
+    var stride:int=4 if a.get_format()==Image.FORMAT_RGBA8 else 3
+    var changed:int=0
+    var over:int=0
+    var maximum:int=0
+    for i in range(WIDTH*HEIGHT):
+        var point:=Vector2i(i%WIDTH,floori(float(i)/float(WIDTH)))
+        if region.has_point(point):
+            continue
+        var at:int=i*stride
+        var d:int=maxi(absi(int(x[at])-int(y[at])),maxi(absi(int(x[at+1])-int(y[at+1])),absi(int(x[at+2])-int(y[at+2]))))
+        changed+=int(d>0)
+        over+=int(d>3)
+        maximum=maxi(maximum,d)
+    return {"changed":changed,"over_3":over,"max_delta":maximum}
+
+func _run()->void:
+    var folder:String=ProjectSettings.globalize_path("res://build/qa/m03-turret-faction-parity")
+    check(DirAccess.make_dir_recursive_absolute(folder)==OK,"output folder")
+    var view:=SubViewport.new()
+    view.size=Vector2i(WIDTH,HEIGHT)
+    view.own_world_3d=true
+    view.transparent_bg=false
+    view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+    root.add_child(view)
+    var world:=WorldEnvironment.new()
+    var environment:=Environment.new()
+    environment.background_mode=Environment.BG_COLOR
+    environment.background_color=Color("#263a48")
+    environment.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
+    environment.ambient_light_color=Color("#d6e5ef")
+    environment.ambient_light_energy=0.75
+    world.environment=environment
+    view.add_child(world)
+    var light:=DirectionalLight3D.new()
+    light.rotation_degrees=Vector3(-52,-35,0)
+    light.light_energy=1.2
+    view.add_child(light)
+    var camera:=Camera3D.new()
+    camera.projection=Camera3D.PROJECTION_ORTHOGONAL
+    camera.size=1.6
+    view.add_child(camera)
+    camera.current=true
+    camera.near=0.05
+    camera.far=20.0
+    camera.size=0.58
+    var records:Array[Dictionary]=[]
+    var args:PackedStringArray=OS.get_cmdline_user_args()
+    if args.size()!=1 or not FileAccess.file_exists(args[0]):
+        push_error("missing pinned V1.35 source")
+        quit(1)
+        return
+    var previous:=GDScript.new()
+    previous.source_code=FileAccess.get_file_as_string(args[0]).replace("class_name TarvokaM03CorvetteV1\n","")
+    if previous.reload()!=OK:
+        push_error("pinned V1.35 source failed to compile")
+        quit(1)
+        return
+    for faction in range(-1,8):
+        var baseline:Node3D=previous.call("build",faction,13)
+        var candidate:Node3D=Art.build(faction,13)
+        view.add_child(baseline)
+        view.add_child(candidate)
+        check(baseline.get_meta("m03_art_revision","")=="1.35" and candidate.get_meta("m03_art_revision","")=="1.36","exact authored revisions")
+        var old_body:MeshInstance3D=baseline.get_node("Buque/TorreProa/Carcasa")
+        var new_body:MeshInstance3D=candidate.get_node("Buque/TorreProa/Carcasa")
+        check(old_body.mesh.get_faces()==new_body.mesh.get_faces() and new_body.mesh.get_faces().size()==276,"identical 92 authored turret triangles")
+        check(old_body.global_transform.is_equal_approx(new_body.global_transform),"identical body placement")
+        var old_mat:=old_body.material_override as StandardMaterial3D
+        var new_mat:=new_body.material_override as StandardMaterial3D
+        check(old_mat.albedo_color==new_mat.albedo_color,"exact faction base tint")
+        check(not new_mat.uv1_triplanar and new_mat.normal_enabled,"actual UV atlas material")
+        var turret:Node3D=candidate.get_node("Buque/TorreProa")
+        var focus:Vector3=turret.to_global(Vector3(0,0.12,-0.04))
+        var angles:Array[Vector3]=[Vector3(-0.65,0.45,-0.8)]
+        if faction in [-1,0]:
+            angles.append_array([Vector3(0.75,0.25,-0.3),Vector3(0.30,1.0,0.45)])
+        for index in range(angles.size()):
+            camera.position=focus+angles[index]
+            camera.look_at(focus)
+            var region:Rect2i=body_rect(camera,new_body)
+            check(region.has_area() and region==body_rect(camera,old_body),"identical projected body region")
+            var prefix:String="%d_%d_"%[faction,index]
+            baseline.show()
+            candidate.hide()
+            var first:Image=await capture(view,folder+"/"+prefix+"baseline.png")
+            baseline.hide()
+            candidate.show()
+            var revised:Image=await capture(view,folder+"/"+prefix+"candidate.png")
+            var stats:Dictionary=delta(first,revised)
+            var outside:Dictionary=outside_pixels(first,revised,region)
+            check(stats["over_3"]>0,"actual changed finish pixels")
+            check(outside["over_3"]==0,"no RGB change above threshold outside projected turret body")
+            candidate.hide()
+            baseline.show()
+            var restored:Image=await capture(view,folder+"/"+prefix+"baseline_restored.png")
+            var restoration:Dictionary=delta(first,restored)
+            check(restoration["exact"],"exact baseline restoration")
+            records.append({"faction":faction,"angle":index,"prefix":prefix,"region":[region.position.x,region.position.y,region.size.x,region.size.y],"full_delta":stats,"outside_delta":outside,"restoration":restoration})
+        baseline.free()
+        candidate.free()
+        await process_frame
+    check(records.size()==13,"complete nine-faction and three-angle observation inventory")
+    var report:=FileAccess.open(folder+"/stability.json",FileAccess.WRITE)
+    check(report!=null,"stability receipt")
+    if report!=null:
+        report.store_string(JSON.stringify({"records":records,"scope":"V1.35 vs V1.36 actual model, nine variants, three angles on neutral and faction 0; projected body region and exact restoration","threshold_rgb":3},"  "))
+        report.close()
+    view.free()
+    if failures==0:
+        print("PASS M03 turret faction parity: nine variants, thirteen comparisons, 39 actual rasters and exact baseline restoration")
+    quit(0 if failures==0 else 1)
