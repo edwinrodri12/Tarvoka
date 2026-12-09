@@ -5,6 +5,13 @@ const ComparisonPanel = preload("res://scripts/ui/DestinationComparisonPanel.gd"
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
+const Rules = preload("res://scripts/core/Rules.gd")
+const Hints = preload("res://scripts/core/TacticalHints.gd")
+const Threat = preload("res://scripts/ui/ThreatAwarenessData.gd")
+const MoveRisk = preload("res://scripts/ui/MoveRiskComparison.gd")
+const Domains = preload("res://scripts/core/Domains.gd")
+const Turns = preload("res://scripts/core/Turns.gd")
+const Logistics = preload("res://scripts/core/Logistics.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -21,6 +28,7 @@ func _terrain() -> Array:
     return terrain
 
 func _run() -> void:
+    _check_shared_route_quotes()
     var own: Dictionary = Roles.make_unit("A",0,Vector2i(3,3),"line")
     var enemy: Dictionary = Roles.make_unit("X",1,Vector2i(5,3),"tank")
     enemy["move_points"] = 0
@@ -343,3 +351,212 @@ func _check_panel_authority(valid:Dictionary)->void:
     assert(requests.size()==recovered and valid==frozen and denied==36 and recovered==11)
     host.queue_free()
     print("PASS destination panel authority: 36 invalid callbacks blocked, 11 valid recoveries, exact immutable rows")
+
+# Frozen original callers from 16142f22, before the shared route quote.
+static func _legacy_move(state: Dictionary, pending: Dictionary,
+        viewer: int = 0, vs_ai: bool = false) -> Dictionary:
+    var invalid: Dictionary = {"valid":false}
+    if not pending.get("kind") is String or pending["kind"] != "move" or not Threat.active_view(state,viewer,vs_ai):
+        return invalid
+    if not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]) or not state.get("units") is Array:
+        return invalid
+    if not pending.get("unit_id") is String:
+        return invalid
+    var unit_id: String = pending["unit_id"]
+    var destination = pending.get("cell",null)
+    if unit_id.is_empty() or not destination is Vector2i or not Rules.inside(destination,state["terrain"]):
+        return invalid
+    # Check actor identity and position before invoking the core hints.
+    var source: Vector2i = Vector2i(-1,-1)
+    for unit in state["units"]:
+        if unit is Dictionary and unit.get("id") is String and unit["id"] == unit_id and unit.get("faction") is int and unit["faction"] == viewer and unit.get("hp") is int and unit["hp"] > 0:
+            if not unit.get("pos") is Vector2i:
+                return invalid
+            source = unit["pos"]
+            break
+    if not Rules.inside(source,state["terrain"]) or source == destination:
+        return invalid
+    # Confirmations can become stale after a restored save or another action.
+    # Never describe an illegal destination as if it were reachable.
+    var legal_moves: Dictionary = Hints.for_unit(state,unit_id).get("moves",{})
+    if not legal_moves.has(destination):
+        return invalid
+    # This calculation intentionally works without enabling the optional
+    # full-map "Riesgo" overlay. The panel is shown only for a pending move.
+    var risk: Dictionary = Threat.preview(state,unit_id,viewer,vs_ai)
+    var cells: Dictionary = risk.get("cells",{})
+    if not bool(risk.get("valid",false)) or not cells.has(source) or not cells.has(destination):
+        return invalid
+    var current: Dictionary = cells[source]
+    var target: Dictionary = cells[destination]
+    var current_threats: int = int(current.get("threats",0))
+    var next_threats: int = int(target.get("threats",0))
+    var current_cover: int = int(current.get("cover",0))
+    var next_cover: int = int(target.get("cover",0))
+    var threat_delta: int = next_threats-current_threats
+    var cover_delta: int = next_cover-current_cover
+    var tier := "same"
+    var headline := "EXPOSICIÓN CONOCIDA SIN CAMBIOS"
+    if threat_delta > 0:
+        tier = "higher"
+        headline = "MAYOR EXPOSICIÓN A ENEMIGOS VISIBLES"
+    elif threat_delta < 0:
+        tier = "lower"
+        headline = "MENOR EXPOSICIÓN CONOCIDA"
+    elif cover_delta > 0:
+        tier = "cover_up"
+        headline = "COBERTURA DEFENSIVA MEJORADA"
+    elif cover_delta < 0:
+        tier = "cover_down"
+        headline = "PIERDES COBERTURA DEFENSIVA"
+    var caveat: String = ("Cálculo teórico: no se conoce la munición ni las órdenes del rival. "
+        + ("La niebla puede ocultar otras amenazas." if bool(risk.get("fog",false))
+            else "No garantiza que la casilla sea segura."))
+    return {
+        "valid":true,"unit_id":unit_id,"from":source,"to":destination,
+        "move_cost":int(legal_moves[destination]),
+        "threat_before":current_threats,"threat_after":next_threats,
+        "threat_delta":threat_delta,"cover_before":current_cover,
+        "cover_after":next_cover,"cover_delta":cover_delta,
+        "tier":tier,"headline":headline,"caveat":caveat,
+        "contacts":int(risk.get("contacts",0)),
+        "fog":bool(risk.get("fog",false))
+    }
+
+static func _legacy_destination(state: Dictionary, unit_id: String, candidates: Array,
+        viewer: int = 0, vs_ai: bool = false) -> Dictionary:
+    var empty := {"valid":false,"unit_id":"","rows":[],"count":0,
+        "source":Vector2i(-1,-1),"fog":false}
+    if candidates.is_empty() or candidates.size() > Compare.MAX_CANDIDATES or unit_id.is_empty() or viewer not in [0,1]:
+        return empty
+    if not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]) or not state.get("units") is Array:
+        return empty
+    if not state.get("winner") is int or state["winner"] != -1 or not state.get("faction") is int or state["faction"] != viewer or (vs_ai and viewer != 0):
+        return empty
+    var friendly: Dictionary = {}
+    for unit in state["units"]:
+        if unit is Dictionary and unit.get("id") is String and unit["id"] == unit_id and unit.get("hp") is int and unit["hp"] > 0 and unit.get("faction") is int and unit["faction"] == viewer:
+            friendly = unit
+            break
+    if friendly.is_empty() or not Turns.can_act(friendly,viewer):
+        return empty
+    var source = friendly.get("pos",null)
+    if not source is Vector2i or not Rules.inside(source,state["terrain"]):
+        return empty
+    var legal: Dictionary = Hints.for_unit(state,unit_id).get("moves",{})
+    var risk: Dictionary = Threat.preview(state,unit_id,viewer,vs_ai)
+    if not bool(risk.get("valid",false)):
+        return empty
+    var cells: Dictionary = risk.get("cells",{})
+    if not cells.has(source):
+        return empty
+    var fog: bool = Visibility.enabled(state)
+    var visible: Dictionary = Visibility.visible_cells(state,viewer) if fog else {}
+    var observed: Array = []
+    for enemy in state["units"]:
+        if not enemy is Dictionary or int(enemy.get("hp",0)) <= 0 or int(enemy.get("faction",-1)) == viewer:
+            continue
+        var position = enemy.get("pos",null)
+        if position is Vector2i and (not fog or visible.has(position)):
+            observed.append(enemy)
+    var original: Dictionary = cells[source]
+    var rows: Array[Dictionary] = []
+    var chosen: Dictionary = {}
+    for i in range(candidates.size()):
+        var cell = candidates[i]
+        if not cell is Vector2i or chosen.has(cell) or not legal.has(cell) or not cells.has(cell):
+            return empty
+        chosen[cell] = true
+        var point: Dictionary = cells[cell]
+        var armed := int(friendly.get("attack",0)) > 0 and Logistics.can_fire(friendly)
+        var fire_targets := 0
+        if armed:
+            # Legally reachable post-move position, but *currently visible*
+            # targets only. Future sight after movement is unknown by design.
+            var projected: Dictionary = friendly.duplicate()
+            projected["pos"] = cell
+            for enemy in observed:
+                if Domains.can_attack(projected,enemy) and Turns.in_attack_range(projected,enemy):
+                    fire_targets += 1
+        rows.append({
+            "slot":i+1,"pos":cell,
+            "cost":int(legal[cell]),
+            "threats":int(point.get("threats",0)),
+            "threat_delta":int(point.get("threats",0))-int(original.get("threats",0)),
+            "cover":int(point.get("cover",0)),
+            "cover_delta":int(point.get("cover",0))-int(original.get("cover",0)),
+            "visible_targets":fire_targets
+        })
+    return {
+        "valid":true,"unit_id":unit_id,"rows":rows,"count":rows.size(),
+        "source":source,"current_threats":int(original.get("threats",0)),
+        "current_cover":int(original.get("cover",0)),"fog":fog,
+        "note":("Riesgo teórico de enemigos visibles. La niebla oculta más amenazas posibles."
+            if fog else "Riesgo teórico de enemigos visibles; no asegura casillas seguras.")
+    }
+
+func _check_shared_route_quotes() -> void:
+    var parity: int=0
+    var denied: int=0
+    var pairs: int=0
+    for side in [0,1]:
+        for fog in [false,true]:
+            var actor: Dictionary=Roles.make_unit("A",side,Vector2i(3,3),"line")
+            var foe: Dictionary=Roles.make_unit("X",1-side,Vector2i(5,3),"tank")
+            foe["move_points"]=0
+            var hidden: Dictionary=Roles.make_unit("Y",1-side,Vector2i(9,7),"tank")
+            hidden["move_points"]=0
+            var state: Dictionary=Session.start([actor,foe,hidden],_terrain(),side,fog,false,false,false)
+            var frozen: Dictionary=state.duplicate(true)
+            var cells: Array=[Vector2i(4,3),Vector2i(3,2),Vector2i(2,3)]
+            var legal: Dictionary=Hints.for_unit(state,"A")["moves"]
+            var quote: Dictionary={"stale":true}
+            var risk: Dictionary=Threat.preview_with_routes(state,"A",side,false,cells,quote)
+            assert(risk==Threat.preview(state,"A",side) and risk["valid"])
+            assert(quote["source"]==Vector2i(3,3) and quote["moves"].size()==3 and not quote.has("stale"))
+            assert(quote["visible"]==(Visibility.visible_cells(state,side) if fog else {}))
+            for cell in cells:
+                assert(quote["moves"][cell]==legal[cell] and risk["cells"].has(cell))
+            quote["moves"].clear()
+            quote["visible"].clear()
+            assert(state==frozen and Hints.for_unit(state,"A")["moves"]==legal)
+            for subset in [[cells[0]],[cells[0],cells[1]],cells,[cells[2],cells[1],cells[0]]]:
+                assert(Compare.compare(state,"A",subset,side)==_legacy_destination(state,"A",subset,side))
+                parity+=1
+                for cell in subset:
+                    var order: Dictionary={"kind":"move","unit_id":"A","cell":cell}
+                    assert(MoveRisk.evaluate(state,order,side)==_legacy_move(state,order,side))
+                    parity+=1
+            for bad in [[Vector2i(-1,-1)],[cells[0],cells[0]],[Vector2i(3,3)],[Vector2i(9,7)],["4,3"],[cells[0],cells[1],cells[2],Vector2i(1,3)]]:
+                quote={"stale":true}
+                assert(not Threat.preview_with_routes(state,"A",side,false,bad,quote)["valid"] and quote.is_empty())
+                assert(Compare.compare(state,"A",bad,side)==_legacy_destination(state,"A",bad,side))
+                denied+=1
+            var old_time:Array[float]=[]
+            var new_time:Array[float]=[]
+            for repeat in range(2):
+                var before:int=0
+                var after:int=0
+                var prior:Array=[]
+                var current:Array=[]
+                for arm in ([0,1,1,0] if repeat==0 else [1,0,0,1]):
+                    var started:int=Time.get_ticks_usec()
+                    var result:Array=[]
+                    for cell in cells:
+                        var order: Dictionary={"kind":"move","unit_id":"A","cell":cell}
+                        result.append(_legacy_move(state,order,side) if arm==0 else MoveRisk.evaluate(state,order,side))
+                    result.append(_legacy_destination(state,"A",cells,side) if arm==0 else Compare.compare(state,"A",cells,side))
+                    if arm==0:
+                        before+=Time.get_ticks_usec()-started
+                        prior=result
+                    else:
+                        after+=Time.get_ticks_usec()-started
+                        current=result
+                assert(prior==current)
+                old_time.append(before/2.0)
+                new_time.append(after/2.0)
+                pairs+=1
+            print("SHARED_RISK_AB "+JSON.stringify({"side":side,"fog":fog,"old_us":old_time,"new_us":new_time}))
+            assert(state==frozen)
+    assert(parity==52 and denied==24 and pairs==8)
+    print("PASS shared tactical route quotes: 52 exact comparison projections, 24 invalid quotes cleared, 8 paired samples, immutable states")
