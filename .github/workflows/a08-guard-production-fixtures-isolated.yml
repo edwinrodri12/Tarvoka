@@ -10,11 +10,11 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 8
     env:
-      REVIEW_SOURCE: 'f815e7d67de86cbb95503ba951e1b7311b5b61e5'
+      REVIEW_SOURCE: 'a15ee9ba79a036a88ec66eef563c357312a29277'
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 'f815e7d67de86cbb95503ba951e1b7311b5b61e5'
+          ref: 'a15ee9ba79a036a88ec66eef563c357312a29277'
           persist-credentials: false
       - name: Validate exact joint candidate production gates and navigation
         run: |
@@ -24,6 +24,7 @@ jobs:
           python3 -m pip install pillow pyyaml
           node --check tools/check_a08_shared_webgl.cjs
           python3 tools/test_a08_export_finish_identity.py
+          python3 -m unittest discover -s tools -p test_review_a08_pck.py -v
           python3 -m unittest discover -s tools -p test_extract_a08_replay_package.py -v
           python3 -m unittest discover -s tools -p test_review_a08_touch.py -v
           node tools/check_a08_webgl_mobile_touch.cjs --self-test
