@@ -116,7 +116,10 @@ func _run()->void:
         retired.append(weakref(studio.get("model_root")))
         studio.call("_studio_jump_category",1)
         await process_frame
-        check(not studio.get("_a08_ventral_requested") and (studio.call("_a08_web_controls_snapshot") as Dictionary).is_empty(),"category clears ventral")
+        for flag in ["_a08_review_requested","_a08_cockpit_requested","_a08_exhaust_requested","_a08_neutral_requested","_a08_wing_requested","_a08_ventral_requested"]:
+            check(not studio.get(flag),"category clears "+flag)
+        check((studio.call("_a08_web_controls_snapshot") as Dictionary).is_empty() and (studio.call("_a08_entry_evidence") as Dictionary).is_empty(),"category clears native evidence")
+        check(str(studio.get("_a08_last_action")).is_empty() and float(studio.get("_a08_action_peak"))==0.0,"category clears action receipt")
         studio.call("_studio_jump_category",0)
         await process_frame
         select_role(studio,"bomber")
