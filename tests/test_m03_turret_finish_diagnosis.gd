@@ -104,7 +104,19 @@ func _run()->void:
         var old_arrays:Array=original_mesh.surface_get_arrays(0)
         var new_arrays:Array=uv_mesh.surface_get_arrays(0)
         check(original_mesh.get_faces()==uv_mesh.get_faces() and original_mesh.get_faces().size()==276,"all 92 turret triangles identical")
-        check(old_arrays[Mesh.ARRAY_NORMAL]==new_arrays[Mesh.ARRAY_NORMAL],"authored vertex normals retained")
+        # Godot re-encodes normal vectors when SurfaceTool commits the
+        # UV remap. Measure the decoded round-trip error rather than
+        # claiming binary identity. Bound it tightly; reject real edits.
+        var old_normals:PackedVector3Array=old_arrays[Mesh.ARRAY_NORMAL]
+        var new_normals:PackedVector3Array=new_arrays[Mesh.ARRAY_NORMAL]
+        check(old_normals.size()==276 and new_normals.size()==276,"full authored normal inventory")
+        var max_normal_delta:float=0.0
+        var max_unit_error:float=0.0
+        for vertex in range(mini(old_normals.size(),new_normals.size())):
+            max_normal_delta=maxf(max_normal_delta,old_normals[vertex].distance_to(new_normals[vertex]))
+            max_unit_error=maxf(max_unit_error,absf(new_normals[vertex].length()-1.0))
+        print("M03 turret UV normal roundtrip faction=",faction," max_delta=",max_normal_delta," max_unit_error=",max_unit_error)
+        check(max_normal_delta<=0.0002 and max_unit_error<=0.0002,"authored normal direction retained within encoding precision")
         check(new_arrays[Mesh.ARRAY_TEX_UV].size()==276 and new_arrays[Mesh.ARRAY_TANGENT].size()==1104,"complete UV and tangent mapping")
         check(satin.albedo_color==original_color and atlas.albedo_color==original_color,"same faction tint")
         check(atlas.albedo_texture!=null and atlas.roughness_texture!=null and atlas.normal_texture!=null and atlas.normal_enabled,"existing padded equipment atlas and normal relief")
@@ -127,7 +139,7 @@ func _run()->void:
                     check(stats["exact"],"exact restoration on same instance")
                 elif mode!="baseline":
                     check(stats["over_3"]>0,"actual changed turret finish pixels")
-                records.append({"faction":faction,"angle":index,"mode":mode,"file":filename,"stats":stats})
+                records.append({"faction":faction,"angle":index,"mode":mode,"file":filename,"stats":stats,"max_normal_delta":max_normal_delta,"max_normal_unit_error":max_unit_error})
             check(original.roughness==original_roughness and original.albedo_color==original_color and body.mesh==original_mesh and body.material_override==original,"original resources and geometry restored")
         model.free()
         await process_frame
