@@ -86,7 +86,7 @@ func bind_dossier(data: Dictionary, faction_tint: Variant = null) -> void:
         return
     var kind: String=raw_kind
     var is_unit: bool = kind in ["friendly","enemy"]
-    if is_unit and (not data.get("hp") is int or not data.get("max_hp") is int or data["hp"]<0 or data["max_hp"]<1 or data["hp"]>data["max_hp"] or not data.get("role") is String or not data.get("faction") is int or data["faction"] not in [0,1]):
+    if is_unit and (not data.get("hp") is int or not data.get("max_hp") is int or data["hp"]<0 or data["max_hp"]<1 or data["hp"]>data["max_hp"] or not data.get("role") is String or (data.has("faction") and (not data["faction"] is int or data["faction"] not in [0,1]))):
         _clear_projection()
         return
     _icon.visible = is_unit
@@ -97,6 +97,8 @@ func bind_dossier(data: Dictionary, faction_tint: Variant = null) -> void:
     if is_unit:
         # Allegiance is relative to the viewer; the visual faction belongs
         # to the actual engine side. Main passes its resolved public palette.
+        # Older standalone cards omit faction; preserve neutral tint rather
+        # than coercing absence into a confirmed engine side.
         var side: Variant = data.get("faction")
         var tint: Color = faction_tint if faction_tint is Color else (VisualStyle.faction_color(side) if side is int and side in [0,1] else Color.WHITE)
         var role: String = str(data.get("role","line"))
