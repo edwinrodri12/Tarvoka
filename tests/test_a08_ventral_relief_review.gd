@@ -134,6 +134,7 @@ func _run()->void:
                         poses+=1
                 check(Art.pose(a,"attack",0.5,0) and Art.pose(b,"attack",0.5,0),"active bay")
                 before=snapshot(b)
+                check(not Ventral.remove(b) and snapshot(b)==before and Relief.parts(b).size()==2,"atomic out-of-order predecessor removal rejection")
                 var old:=Relief.parts(b)
                 var ids:Array[int]=[]
                 var meshes:Array[Mesh]=[]
