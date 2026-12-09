@@ -106,6 +106,13 @@ static func valid_public_quote(value: Dictionary) -> bool:
         return false
     if not value.get("consumed") is bool or not value.get("lethal") is bool:
         return false
+    # The public lethal flag is derived from remaining HP, not a second
+    # source of truth. Destroyed defenders and one-way attackers cannot
+    # produce a counterattack under BattleActions.preview_exchange.
+    if value["lethal"]!=(value["defender_after"]==0):
+        return false
+    if (value["lethal"] or value["consumed"]) and value["counter_max"]!=0:
+        return false
     var own_after: int = 0 if value["consumed"] else value["attacker_hp"]-value["counter_max"]
     return value["attacker_after_min"]==own_after and value["defender_after"]==value["defender_hp"]-value["enemy_loss"]
 
