@@ -160,6 +160,45 @@ func _run() -> void:
     assert(not main.results_scrim.visible)
     main._process(0.0)
     assert(not main.results_panel.visible) # Do not reopen every frame.
+    # Stable terminal review never scans the army or reopens a dismissed
+    # results modal every frame. Perspective and real HP changes still
+    # invalidate the cached banner exactly once.
+    var count: int = main.terminal_summary_refresh_count
+    var original_detail: String = main.result_detail.text
+    var signature: int = main._results_seen_signature
+    for frame in range(180):
+        main._process(0.0)
+        assert(not main.results_panel.visible)
+    assert(main.terminal_summary_refresh_count == count)
+    assert(main.result_detail.text == original_detail and main.board.state == terminal)
+    main.board.message = "Solo cambia el mensaje"
+    main.board.view_pan += Vector2(3,0)
+    main._process(0.0)
+    assert(main.terminal_summary_refresh_count == count)
+    main.board.state["faction"] = 1
+    main._process(0.0)
+    assert(main.terminal_summary_refresh_count == count+1)
+    assert(main.result_title.text == "DERROTA")
+    assert(main.result_detail.text.contains("HP restante: aliadas 0 | enemigas 13."))
+    assert(main._results_seen_signature == signature and not main.results_panel.visible)
+    main.board.state = terminal.duplicate(true)
+    main._process(0.0)
+    assert(main.terminal_summary_refresh_count == count+2)
+    assert(main.result_title.text == "VICTORIA" and main.result_detail.text == original_detail)
+    assert(not main.results_panel.visible and main.board.state == terminal)
+    main.board.state["units"][0]["hp"] -= 1
+    main._process(0.0)
+    assert(main.terminal_summary_refresh_count == count+3)
+    assert(main.result_detail.text.contains("HP restante: aliadas 12 | enemigas 0."))
+    assert(main.results_panel.visible)
+    main.results_panel.map_requested.emit()
+    main.board.state = terminal.duplicate(true)
+    main._process(0.0)
+    assert(main.terminal_summary_refresh_count == count+4)
+    assert(main.result_detail.text == original_detail and main.results_panel.visible)
+    main.results_panel.map_requested.emit()
+    assert(main.board.state == terminal)
+    print("PASS terminal HUD cache: 180 idle frames, 4 exact invalidations, perspective and HP updates, dismissed modal retained")
     # Real save/restore of the identical finished match starts a new
     # results lifecycle. Failed restores retain the dismissed presentation.
     var terminal_path := "user://tarvoka_results_reopen_ci.json"
