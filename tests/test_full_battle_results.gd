@@ -333,6 +333,6 @@ func _check_terminal_banner_parity() -> void:
                 assert(state == frozen)
                 cases += 1
     assert(cases == 24)
-    assert(not ResultsData.banner(base,-1)["valid"])
+    assert(not ResultsData.banner({"winner":0,"units":[]},-1)["valid"])
     panel.queue_free()
     print("PASS terminal banner parity: 24 viewer/outcome combinations, confirmed causes and scores, unavailable data denied")
