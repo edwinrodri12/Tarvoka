@@ -1,0 +1,43 @@
+name: TARVOKA A08 isolated raised ventral grille native review
+on:
+  push:
+    branches: ['art/a08-ventral-relief-review-20261209']
+    paths: ['scripts/ui/A08VentralReliefReview.gd','tests/test_a08_ventral_relief_review.gd','tools/review_a08_ventral_relief.py','.github/workflows/a08-ventral-relief-review.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3 and software rendering
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Verify isolated ventral geometry, damage, bay clearance and native locality
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
+          out=build/qa/a08-ventral-relief
+          mkdir -p "$out"
+          sha256sum scripts/ui/A08*.gd tests/test_a08_ventral_relief_review.gd tools/review_a08_ventral_relief.py tools/review_a08_ventral_service.py > "$out/source.sha256"
+          timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_ventral_relief_review.gd 2>&1 | tee "$out/native.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/native.log"; then exit 1; fi
+          grep -F 'PASS A08 VENTRAL RELIEF' "$out/native.log"
+          sha256sum -c "$out/source.sha256"
+          /usr/bin/python3 tools/review_a08_ventral_relief.py | tee "$out/raster.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a08-ventral-relief-review
+          path: build/qa/a08-ventral-relief/
+          retention-days: 14
