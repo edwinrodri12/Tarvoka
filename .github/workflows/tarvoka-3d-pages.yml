@@ -1082,6 +1082,12 @@ jobs:
             cp hq-android-v15/tools/check_a08_shared_webgl.cjs /tmp/tarvoka-check-a08.cjs
             cmp -s hq-android-v15/tools/check_a08_shared_webgl.cjs /tmp/tarvoka-check-a08.cjs
             sha256sum /tmp/tarvoka-check-a08.cjs > /tmp/tarvoka-a08-auditor.sha256
+            if grep -Fq 'revision-ventral' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+              test -s hq-android-v15/tools/check_a08_ventral_webgl.cjs
+              cp hq-android-v15/tools/check_a08_ventral_webgl.cjs /tmp/tarvoka-check-a08-ventral.cjs
+              cmp -s hq-android-v15/tools/check_a08_ventral_webgl.cjs /tmp/tarvoka-check-a08-ventral.cjs
+              sha256sum /tmp/tarvoka-check-a08-ventral.cjs >> /tmp/tarvoka-a08-auditor.sha256
+            fi
             sha256sum scripts/ui/A08BomberV1.gd > /tmp/tarvoka-a08-model.sha256
             if grep -Fq "res://scripts/ui/A08InspectionFinishV110.gd" scripts/ui/A08BomberV1.gd; then
               test -s scripts/ui/A08InspectionFinishV110.gd
@@ -3805,6 +3811,8 @@ jobs:
           EXPECTED_A08_WING_SEATED: ${{ steps.studio_identity.outputs.a08_wing_seated_source_sha256 }}
           EXPECTED_A08_WING: ${{ steps.studio_identity.outputs.a08_wing_source_sha256 }}
           EXPECTED_A08_WING_REVIEW: ${{ steps.studio_identity.outputs.a08_wing_review }}
+          EXPECTED_A08_VENTRAL: ${{ steps.studio_identity.outputs.a08_ventral_source_sha256 }}
+          EXPECTED_A08_VENTRAL_REVIEW: ${{ steps.studio_identity.outputs.a08_ventral_review }}
           EXPECTED_SOURCE: ${{ steps.studio_identity.outputs.source_commit }}
           EXPECTED_BUNDLE: ${{ steps.studio_identity.outputs.bundle_sha256 }}
         run: |
@@ -3812,9 +3820,6 @@ jobs:
           if [ ! -s scripts/ui/A08BomberV1.gd ]; then exit 0; fi
           # The sixth mode is now part of this source; do not silently omit it.
           test "$EXPECTED_A08_WING_REVIEW" = wing-v1
-          if [[ "${{ steps.studio_identity.outputs.a08_ventral_review }}" == ventral-v1 ]]; then
-            echo "A08 seventh mode requires exact real WebGL proof before publication"; exit 1
-          fi
           mkdir -p build/qa/a08-browser
           npm install --no-save playwright-core pngjs
           python3 -m http.server 8129 --directory build/web > /tmp/a08-browser-http.log 2>&1 &
@@ -3830,6 +3835,16 @@ jobs:
           cp /tmp/tarvoka-check-a08.cjs build/qa/a08-browser/check-a08.cjs
           cp build/web/studio-version.json build/qa/a08-browser/studio-version.json
           node build/qa/a08-browser/check-a08.cjs
+          if [[ "$EXPECTED_A08_VENTRAL_REVIEW" == ventral-v1 ]]; then
+            test -s /tmp/tarvoka-check-a08-ventral.cjs
+            cp /tmp/tarvoka-check-a08-ventral.cjs build/qa/a08-browser/check-ventral.cjs
+            node build/qa/a08-browser/check-ventral.cjs
+            test -s build/qa/a08-browser/ventral/receipt.json
+            # This isolated candidate is not yet a production promotion.
+            # Preserve proof and prevent deployment until public replay supports the seventh mode.
+            echo "A08 seventh candidate proof collected; production/public replay promotion remains blocked"
+            exit 1
+          fi
       - name: Preserve exact A08 browser replay for public deployment
         if: steps.studio_identity.outputs.a08_edition != ''
         uses: actions/upload-artifact@v4
