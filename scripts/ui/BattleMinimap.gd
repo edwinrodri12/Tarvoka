@@ -23,6 +23,8 @@ var cached_snapshot: Dictionary = {}
 var terrain_texture: Texture2D = null
 var cache_rebuild_count := 0
 var cache_reuse_count := 0
+var terrain_raster_count := 0 # Actual ImageTexture allocations.
+var terrain_raster_reuse_count := 0 # Reused across changed snapshots.
 # Optional grid-space footprint from a separate read-only 3D camera.
 var _projected_viewport_enabled := false
 var _projected_viewport := PackedVector2Array()
@@ -246,6 +248,12 @@ static func _rasterize_terrain(data: Dictionary) -> Texture2D:
         image.set_pixel(cell.x,cell.y,color)
     return ImageTexture.create_from_image(image)
 
+# Compare the exact public raster inputs, not a second hash. Marker
+# ownership, HP, credits and faction palettes never color terrain pixels.
+# Sight changes, fog restoration, dimensions, weather and biome do.
+static func _same_terrain_projection(previous: Dictionary, current: Dictionary) -> bool:
+    return previous.get("size") == current.get("size") and previous.get("weather") == current.get("weather") and previous.get("biome") == current.get("biome") and previous.get("tiles") == current.get("tiles")
+
 func _snapshot_for_state(state: Dictionary) -> Dictionary:
     # Hashing a map is cheaper than recreating 1,200 tile dictionaries and
     # all its draw commands every time the camera moves. Rebuild on any change
@@ -256,8 +264,14 @@ func _snapshot_for_state(state: Dictionary) -> Dictionary:
     if terrain_texture != null and key == last_state_hash:
         cache_reuse_count += 1
         return cached_snapshot
-    cached_snapshot = safe_snapshot(state,viewer,vs_ai)
-    terrain_texture = _rasterize_terrain(cached_snapshot)
+    var next_snapshot: Dictionary = safe_snapshot(state,viewer,vs_ai)
+    if terrain_texture != null and _same_terrain_projection(cached_snapshot,next_snapshot):
+        terrain_raster_reuse_count += 1
+    else:
+        terrain_texture = _rasterize_terrain(next_snapshot)
+        if terrain_texture != null:
+            terrain_raster_count += 1
+    cached_snapshot = next_snapshot
     last_state_hash = key
     cache_rebuild_count += 1
     return cached_snapshot
