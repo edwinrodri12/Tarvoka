@@ -2767,7 +2767,7 @@ func _site_navigation_context_available() -> bool:
     return winner is int and winner == -1 and side is int and side in [0,1] and (not board.ai_enabled or side == 0)
 
 func _focus_located_friendly(unit_id: String) -> bool:
-    if unit_id.is_empty() or not board.state.get("units") is Array:
+    if unit_id.is_empty() or not board.state.get("units") is Array or not board.state.get("terrain") is Array or not Rules.valid_terrain(board.state["terrain"]):
         return false
     var match_unit: Dictionary = {}
     for unit in board.state["units"]:
