@@ -5,6 +5,8 @@ const UnitIcon = preload("res://scripts/ui/UnitArtIcon.gd")
 const VisualStyle = preload("res://scripts/ui/VisualStyle.gd")
 
 var _content: VBoxContainer
+var _rendered_projection: Dictionary={}
+var _rendered_tint: Color=Color.TRANSPARENT
 
 func _ready() -> void:
     add_theme_constant_override("separation",5)
@@ -14,6 +16,7 @@ func _ready() -> void:
     add_child(_content)
 
 func _clear() -> void:
+    _rendered_projection.clear()
     for child in _content.get_children():
         _content.remove_child(child)
         child.queue_free()
@@ -87,11 +90,17 @@ func _metric_row(parent: VBoxContainer, title: String, a: String, b: String = ""
 # Render ONLY actual producer-eligible roles already authorized by the model.
 # The comparison is informational: there are no clickable purchase surfaces.
 func show_comparison(result: Dictionary, tint: Color = Color("#2375F3")) -> void:
+    # Reflow and catalog refresh can deliver the same quote repeatedly.
+    # Retain labels, icons, table and scroll geometry on equal projections;
+    # own the cache so caller mutation cannot disguise a changed quote.
+    if not result.is_empty() and result==_rendered_projection and tint==_rendered_tint and _content.get_child_count()>0:
+        show()
+        return
     _clear()
-    if result.is_empty():
+    if result.is_empty() or not result.get("left") is Dictionary or not result.get("right",{}) is Dictionary or not result.get("rows",[]) is Array:
         hide()
         return
-    var left: Dictionary = result.get("left",{})
+    var left: Dictionary = result["left"]
     var right: Dictionary = result.get("right",{})
     if left.is_empty():
         hide()
@@ -121,4 +130,6 @@ func show_comparison(result: Dictionary, tint: Color = Color("#2375F3")) -> void
             Color("#A9DBAF") if bool(right.get("available",false)) else Color("#EEBC91"))
         _text(_content,"Función B: %s" % str(right.get("note","")),13)
         _text(_content,"El valor más alto no siempre es mejor: precio, objetivos y alcance mínimo importan.",12,Color("#AFC5D2"))
+    _rendered_projection=result.duplicate(true)
+    _rendered_tint=tint
     show()

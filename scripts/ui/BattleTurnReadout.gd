@@ -9,6 +9,7 @@ const Logistics = preload("res://scripts/core/Logistics.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
+const Navigation = preload("res://scripts/ui/QuickUnitNavigation.gd")
 
 const GOLD := Color("#F8D078")
 const GREEN := Color("#75DFB0")
@@ -49,9 +50,7 @@ static func snapshot(state: Dictionary, selected_id: String,
     result["state"] = "active"
     var can_order: bool = Opening.can_order(state)
     var chosen: Dictionary = {}
-    for candidate in state["units"]:
-        if not candidate is Dictionary or not candidate.get("faction") is int or candidate["faction"] != side or not candidate.get("hp") is int or candidate["hp"] <= 0 or not candidate.get("id") is String or candidate["id"].is_empty():
-            continue
+    for candidate in Navigation.public_friendly_rows(state,side):
         result["total"] = int(result["total"]) + 1
         if can_order and _valid_action_flags(candidate) and Turns.can_act(candidate,side):
             result["ready"] = int(result["ready"]) + 1
