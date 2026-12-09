@@ -151,6 +151,7 @@ func _run() -> void:
     assert(screen.objectives_panel.visible)
     screen._close_objectives_radar()
     assert(board.state == modified)
+    _check_navigation_locks(screen)
     board.ai_enabled = false
     board.state["faction"] = 1
     assert(screen._radar_viewer() == 1)
@@ -245,3 +246,90 @@ func _check_public_radar_authority() -> void:
         assert(Radar.build(base,side) == normal)
     assert(row_cases == 48 and ledger_cases == 12 and signal_cases == 24 and owner_cases == 12 and income_cases == 2)
     print("PASS radar public authority: 48 malformed units, 12 invalid credit values, 24 invalid score fields, 12 unknown owners, 2 exact income corrections")
+
+# Native radar and command signals, plus direct site actions, all share
+# one authority boundary. A stale click must preserve comparison and focus.
+func _check_navigation_locks(screen: Control) -> void:
+    var board: Control = screen.board
+    var original: Dictionary = board.state.duplicate(true)
+    var original_ai: bool = board.ai_enabled
+    var original_selected: String = board.selected_id
+    var original_inspected: Vector2i = board.inspected_cell
+    var city := Vector2i(3,4)
+    var factory := Vector2i(0,3)
+    var blocked: int = 0
+    var recovered: int = 0
+    for mode in ["compare","campaign","ai_running","pending","rival"]:
+        board.state = original.duplicate(true)
+        board.ai_enabled = true
+        board.cancel_selection()
+        board.selected_id = "A"
+        board.inspected_cell = board.state["units"][0]["pos"]
+        screen._open_objectives_radar()
+        if mode == "compare":
+            board.compare_mode = true
+            board.compare_candidates.append(Vector2i(2,2))
+        elif mode == "campaign":
+            board.campaign_locked = true
+        elif mode == "ai_running":
+            board._ai_running = true
+        elif mode == "pending":
+            board.pending_order = {"kind":"move","unit_id":"A"}
+        else:
+            board.state["faction"] = 1
+        var frozen: Dictionary = board.state.duplicate(true)
+        var selection: String = board.selected_id
+        var cell: Vector2i = board.inspected_cell
+        var pan: Vector2 = board.view_pan
+        var iso_pan: Vector2 = board.iso_pan
+        var compare: Array = board.compare_candidates.duplicate()
+        var pending: Dictionary = board.pending_order.duplicate(true)
+        var message: String = board.message
+        screen.objectives_panel.locate_site_requested.emit(city,"site")
+        screen.objectives_panel.locate_unit_requested.emit("A")
+        screen._locate_capture_unit("A",city)
+        screen._open_site_production(factory)
+        screen.command_menu.inspect_unit_requested.emit("A")
+        assert(screen.objectives_panel.visible and screen.objectives_scrim.visible and not screen.command_menu.visible)
+        assert(board.selected_id == selection and board.inspected_cell == cell and board.selected_factory_pos == Vector2i(-1,-1))
+        assert(board.view_pan == pan and board.iso_pan == iso_pan and board.message == message)
+        assert(board.compare_mode == (mode == "compare") and board.compare_candidates == compare)
+        assert(board.pending_order == pending and board.state == frozen)
+        blocked += 5
+        board.campaign_locked = false
+        board._ai_running = false
+        board.cancel_selection()
+        board.state = original.duplicate(true)
+        screen.objectives_panel.locate_site_requested.emit(city,"site")
+        assert(not screen.objectives_panel.visible and board.inspected_cell == city and board.state == original)
+        screen._open_objectives_radar()
+        screen.objectives_panel.locate_unit_requested.emit("A")
+        assert(not screen.objectives_panel.visible and board.selected_id == "A" and board.state == original)
+        recovered += 2
+    # Reject an invented category or ambiguous unit identity before
+    # changing camera or selection. Restore normal native routes afterward.
+    screen._open_objectives_radar()
+    var pan: Vector2 = board.view_pan
+    screen.objectives_panel.locate_site_requested.emit(city,"invalid")
+    assert(screen.objectives_panel.visible and board.selected_id == "A" and board.view_pan == pan)
+    var duplicate: Dictionary = board.state.duplicate(true)
+    duplicate["units"].append(duplicate["units"][0].duplicate(true))
+    board.state = duplicate
+    screen.command_menu.inspect_unit_requested.emit("A")
+    assert(board.selected_id == "A" and board.view_pan == pan and screen.objectives_panel.visible)
+    board.state = original.duplicate(true)
+    screen._close_objectives_radar()
+    screen._locate_capture_unit("A",city)
+    assert(board.selected_id == "A" and board.state == original)
+    screen._open_site_production(factory)
+    assert(screen.command_menu.visible and board.selected_factory_pos == factory and board.state == original)
+    screen.command_menu.inspect_unit_requested.emit("A")
+    assert(not screen.command_menu.visible and board.selected_id == "A" and board.state == original)
+    recovered += 3
+    assert(blocked == 25 and recovered == 13)
+    board.cancel_selection()
+    board.ai_enabled = original_ai
+    board.selected_id = original_selected
+    board.inspected_cell = original_inspected
+    assert(board.state == original)
+    print("PASS HUD navigation authority: 25 locked signals, 2 invalid targets, 13 exact recoveries, unchanged selection and battle on denial")
