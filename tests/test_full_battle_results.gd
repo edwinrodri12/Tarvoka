@@ -3,12 +3,17 @@ extends SceneTree
 const Session = preload("res://scripts/core/BattleSession.gd")
 const SaveStore = preload("res://scripts/core/SaveStore.gd")
 const Report = preload("res://scripts/ui/BattleReport.gd")
+const ResultsData = preload("res://scripts/ui/ResultsData.gd")
+const ResultsPanel = preload("res://scripts/ui/ResultsPanel.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Iso = preload("res://scripts/ui/IsoRenderer.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
 
 func _run() -> void:
+    _check_terminal_report_facts()
     var scene: PackedScene = load("res://scenes/Main.tscn")
     var screen: Control = scene.instantiate()
     root.add_child(screen)
@@ -195,3 +200,81 @@ func _run() -> void:
     screen.queue_free()
     print("PASS full battle outcomes: actual player victory, AI defeat, save/load and terminal lock")
     quit(0)
+
+# Unredacted result metrics need the same typed authority as terminal fog.
+# A malformed optional ledger must not become a false zero or a win cause.
+func _check_terminal_report_facts() -> void:
+    var panel = ResultsPanel.new()
+    root.add_child(panel)
+    var phases: int = 0
+    var armies: int = 0
+    var ledgers: int = 0
+    var relays: int = 0
+    for winner in [0,1]:
+        var base: Dictionary = Session.start([
+            Roles.make_unit("A",0,Vector2i(1,1),"line"),
+            Roles.make_unit("X",1,Vector2i(8,5),"line")
+        ],Scenarios.terrain(0),winner,true,true,true)
+        base["winner"] = winner
+        base["control"]["scores"][winner] = base["control"]["target"]
+        var canonical: Dictionary = ResultsData.report(base)
+        assert(canonical["valid"] and canonical["relay_victory"] and canonical["has_economy"])
+        assert(canonical["survivors"] == [1,1] and canonical["hp"] == [10,10])
+        for index in range(9):
+            var state: Dictionary = base.duplicate(true)
+            if index == 8:
+                state.erase("winner")
+            else:
+                state["winner"] = [null,"0",0.0,true,-1,2,{},[]][index]
+            var frozen: Dictionary = state.duplicate(true)
+            panel.open_for(base,winner)
+            assert(panel.visible)
+            panel.open_for(state,winner)
+            assert(not panel.visible and ResultsData.report(state) == {"valid":false} and state == frozen)
+            phases += 1
+        for field in ["id","faction","hp"]:
+            var values: Array = {"id":[null,"",5,true,{},[]],
+                "faction":[null,str(winner),float(winner),bool(winner),-1,{}],
+                "hp":[null,"10",10.0,true,-1,{}]}[field]
+            for value in values:
+                var state: Dictionary = base.duplicate(true)
+                state["units"][0][field] = value
+                var frozen: Dictionary = state.duplicate(true)
+                assert(ResultsData.report(state) == {"valid":false} and state == frozen)
+                armies += 1
+        var duplicate: Dictionary = base.duplicate(true)
+        duplicate["units"][1]["id"] = duplicate["units"][0]["id"]
+        assert(ResultsData.report(duplicate) == {"valid":false})
+        armies += 1
+        for field in ["credits","owner","kind","modern"]:
+            for index in range(4):
+                var state: Dictionary = base.duplicate(true)
+                match field:
+                    "credits": state["economy"]["credits"][winner] = [null,"300",300.0,true][index]
+                    "owner": state["economy"]["sites"][0]["owner"] = [null,"0",0.0,true][index]
+                    "kind": state["economy"]["sites"][0]["kind"] = [null,"unknown",0,true][index]
+                    "modern": state["economy"]["modern"] = [null,"true",1,{}][index]
+                var frozen: Dictionary = state.duplicate(true)
+                var report: Dictionary = ResultsData.report(state)
+                assert(report["valid"] and not report["has_economy"] and report["has_relay"])
+                assert(report["survivors"] == canonical["survivors"] and report["signal"] == canonical["signal"] and state == frozen)
+                ledgers += 1
+        for field in ["score","target","owner"]:
+            for index in range(4):
+                var state: Dictionary = base.duplicate(true)
+                var value: Variant = [null,"5",5.0,true][index]
+                match field:
+                    "score": state["control"]["scores"][winner] = value
+                    "target": state["control"]["target"] = value
+                    "owner": state["control"]["nodes"][0]["owner"] = value
+                var frozen: Dictionary = state.duplicate(true)
+                var report: Dictionary = ResultsData.report(state)
+                assert(report["valid"] and not report["has_relay"] and not report["relay_victory"] and report["has_economy"])
+                assert(report["cause"] == "Victoria registrada por el motor de batalla" and state == frozen)
+                relays += 1
+        assert(ResultsData.report(base) == canonical)
+        panel.open_for(base,winner)
+        assert(panel.visible and panel.title_label.text.contains("VICTORIA"))
+    assert(phases == 18 and armies == 38 and ledgers == 32 and relays == 24)
+    panel.queue_free()
+    print("PASS terminal report facts: 18 invalid phases, 38 invalid army records, 32 invalid economies, 24 invalid relay ledgers, exact recovery")

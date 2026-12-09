@@ -1,68 +1,72 @@
 extends RefCounted
 class_name TarvokaResultsData
 
-const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Review = preload("res://scripts/ui/BattleReviewVisibility.gd")
+const Economy = preload("res://scripts/core/UrbanEconomy.gd")
+const Relays = preload("res://scripts/core/RelayControl.gd")
 
 # Read-only end-of-battle facts. No fabricated accuracy, damage dealt or
 # "units produced": older saved matches have no historical action ledger.
 # Do not mutate battle state or the SaveCodec format to make a prettier card.
 static func report(state: Dictionary) -> Dictionary:
-    var winner: int = int(state.get("winner",-1))
-    if winner not in [0,1] or not state.get("units") is Array:
+    # Only a real terminal phase authorizes the unredacted end report.
+    if not Review.finished(state) or not state.get("units") is Array:
         return {"valid":false}
+    var winner: int = state["winner"]
     var survivors := [0,0]
     var remaining_hp := [0,0]
     var recorded_losses := [0,0]
     var surviving_roles: Array = [{},{}]
+    var recorded_ids: Dictionary = {}
     for unit in state["units"]:
-        if not unit is Dictionary:
-            continue
-        var side: int = int(unit.get("faction",-1))
-        if side not in [0,1]:
-            continue
-        var hp: int = int(unit.get("hp",0))
+        # Incomplete army records cannot support exact totals. Reject the
+        # report rather than counting malformed HP as a destroyed unit.
+        if not unit is Dictionary or not unit.get("id") is String or unit["id"].is_empty() or recorded_ids.has(unit["id"]) or not unit.get("faction") is int or unit["faction"] not in [0,1] or not unit.get("hp") is int or unit["hp"] < 0:
+            return {"valid":false}
+        recorded_ids[unit["id"]] = true
+        var side: int = unit["faction"]
+        var hp: int = unit["hp"]
         if hp <= 0:
             recorded_losses[side] += 1
             continue
         survivors[side] += 1
         remaining_hp[side] += hp
-        var role: String = str(unit.get("role",""))
+        var role: String = unit["role"] if unit.get("role") is String else ""
         if not role.is_empty():
             surviving_roles[side][role] = int(surviving_roles[side].get(role,0))+1
-    var control: Dictionary = state.get("control",{})
+    var terrain: Array = state["terrain"] if state.get("terrain") is Array else []
+    var control: Variant = state.get("control")
+    var has_relay: bool = control is Dictionary and Relays.valid(control,terrain)
     var win_by_relay := false
     var signal_scores := [0,0]
     var signal_target := 0
-    if not control.is_empty():
-        var scores: Array = control.get("scores",[])
-        if scores.size() == 2:
-            signal_scores = [int(scores[0]),int(scores[1])]
-            signal_target = int(control.get("target",0))
-            win_by_relay = signal_target > 0 and signal_scores[winner] >= signal_target
+    if has_relay:
+        signal_scores = control["scores"].duplicate()
+        signal_target = control["target"]
+        win_by_relay = signal_scores[winner] >= signal_target
     var city_counts := [0,0]
     var base_counts := [0,0]
     var credits := [0,0]
     var income := [0,0]
-    var economy: Dictionary = state.get("economy",{})
-    if not economy.is_empty():
-        var raw_credits: Array = economy.get("credits",[])
-        if raw_credits.size() == 2:
-            credits = [int(raw_credits[0]),int(raw_credits[1])]
-        var city_income: int = 250 if bool(economy.get("modern",false)) else 100
-        for site in economy.get("sites",[]):
-            if not site is Dictionary:
-                continue
-            var owner: int = int(site.get("owner",-1))
+    var economy: Variant = state.get("economy")
+    var has_economy: bool = economy is Dictionary and Economy.valid(economy,terrain)
+    # Omit an unconfirmed optional ledger, not a fabricated zero balance.
+    # Valid legacy ledgers retain their original metrics and prices.
+    if has_economy:
+        credits = economy["credits"].duplicate()
+        var city_income: int = Economy.MODERN_CITY_INCOME if economy.get("modern",false) else Economy.CITY_INCOME
+        for site in economy["sites"]:
+            var owner: int = site["owner"]
             if owner not in [0,1]:
                 continue
-            if str(site.get("kind","")) == "city":
+            if site["kind"] == "city":
                 city_counts[owner] += 1
                 income[owner] += city_income
             else:
                 base_counts[owner] += 1
     var title := "VICTORIA" if winner == 0 else "DERROTA"
     var cause := ("Victoria por control de relés" if win_by_relay else "Victoria por eliminación")
-    if not win_by_relay and survivors[1-winner] > 0:
+    if not win_by_relay and (survivors[1-winner] > 0 or (state.has("control") and not has_relay)):
         # A legacy terminal save may have a different victory source;
         # never claim a total rout while the loser still has active units.
         cause = "Victoria registrada por el motor de batalla"
@@ -72,6 +76,6 @@ static func report(state: Dictionary) -> Dictionary:
         "recorded_losses":recorded_losses,
         "surviving_roles":surviving_roles,
         "signal":signal_scores,"signal_target":signal_target,"relay_victory":win_by_relay,
-        "has_relay":not control.is_empty(),"has_economy":not economy.is_empty(),
+        "has_relay":has_relay,"has_economy":has_economy,
         "cities":city_counts,"bases":base_counts,"credits":credits,"income":income
     }
