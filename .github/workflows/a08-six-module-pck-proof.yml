@@ -1,0 +1,49 @@
+name: TARVOKA A08 exact compiled six-mode PCK audit
+on:
+  push:
+    branches: ['qa/a08-six-module-pck-proof-20261209']
+    paths: ['tools/review_a08_pck.py','tools/test_review_a08_pck.py','tools/extract_a08_replay_package.py','tools/test_extract_a08_replay_package.py','.github/workflows/a08-six-module-pck-proof.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  proof:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 6
+    env:
+      GH_TOKEN: ${{ github.token }}
+      EXPECTED_SOURCE: '9f9c5d640f17489bb9ac262e61395e2478b1be57'
+      EXPECTED_BUNDLE: 'a7ac9b0729a27406c000ce1cd233d5b4acc6adc6732a807ad2963678db8243ec'
+      ARCHIVE_SHA: '3db28495968554f1798582db32950e1e549771cb99d4ded2d63b6c3528885da0'
+      ARTIFACT_ID: '16140469847'
+      PAGES_RUN: '47996581302'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate legacy and six-mode extraction fixtures
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tools -p test_review_a08_pck.py -v
+          python3 -m unittest discover -s tools -p test_extract_a08_replay_package.py -v
+      - name: Verify actual immutable compiled package inventory
+        run: |
+          set -euo pipefail
+          meta=$(gh run view "$PAGES_RUN" --json headSha,conclusion,workflowName)
+          test "$(jq -r .headSha <<< "$meta")" = "$EXPECTED_SOURCE"
+          test "$(jq -r .conclusion <<< "$meta")" = success
+          test "$(jq -r .workflowName <<< "$meta")" = 'Publish TARVOKA native 3D art studio'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" >/tmp/a08-pck-meta.json
+          jq -e --arg run "$PAGES_RUN" --arg sha "$ARCHIVE_SHA" '.name=="tarvoka-a08-priority-candidate-package" and .expired==false and (.workflow_run.id|tostring)==$run and .digest==("sha256:"+$sha)' /tmp/a08-pck-meta.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" >/tmp/a08-pck-exact.zip
+          mkdir -p build/qa/a08-six-pck
+          python3 tools/extract_a08_replay_package.py /tmp/a08-pck-exact.zip /tmp/a08-pck-exact --archive "$ARCHIVE_SHA" --source "$EXPECTED_SOURCE" --bundle "$EXPECTED_BUNDLE" --receipt build/qa/a08-six-pck/receipt.json
+          jq -e '.compiled_resources.entry_count==2480 and (.compiled_resources.resources|length)==14' build/qa/a08-six-pck/receipt.json
+          echo 'PASS A08 actual 14 compiled resource/remap records, exact package source and hash'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a08-six-compiled-resource-proof
+          path: build/qa/a08-six-pck/
+          retention-days: 14

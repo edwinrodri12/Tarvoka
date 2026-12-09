@@ -7,7 +7,7 @@ import re
 import stat
 import subprocess
 from zipfile import ZipFile
-from review_a08_pck import json_unique
+from review_a08_pck import json_unique, inspect_pack, SIX_MODE_EXTRA
 
 ROOTS = {'index.html','index.js','index.wasm','index.pck','index.png','index.audio.worklet.js','studio-version.json'}
 SOURCES = {
@@ -57,15 +57,18 @@ def extract(path, dest, archive, source, bundle, source_read):
         need(all(manifest.get(k)==v for k,v in CAPS.items()),'Missing six-mode capability')
         for key,name in SOURCES.items():
             need(manifest.get(key)==digest(source_read(source,name)), 'Wrong independent source digest '+key)
-        need(digest(z.read('index.pck'))==bundle,'Wrong actual PCK digest')
+        pack=z.read('index.pck')
+        need(digest(pack)==bundle,'Wrong actual PCK digest')
+        # The manifest alone does not prove that all optional modules were packaged.
+        compiled=inspect_pack(pack,True,SIX_MODE_EXTRA)
         # Do not use extractall, follow archive paths, or write before identity checks.
         dest.mkdir(parents=True)
         files={}
         for i in roots:
-            data=z.read(i)
+            data=pack if i.filename=='index.pck' else z.read(i)
             (dest/i.filename).write_bytes(data)
             files[i.filename]={'bytes':len(data),'sha256':digest(data)}
-    return {'source_commit':source,'bundle_sha256':bundle,'archive_sha256':archive,'files':files,'manifest':manifest}
+    return {'source_commit':source,'bundle_sha256':bundle,'archive_sha256':archive,'files':files,'manifest':manifest,'compiled_resources':compiled}
 
 
 def main():

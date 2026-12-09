@@ -6,9 +6,11 @@ import unittest
 import warnings
 from zipfile import ZipFile
 from extract_a08_replay_package import ROOTS,SOURCES,CAPS,digest,file_digest,extract
+from review_a08_pck import MODEL,FINISH,SIX_MODE_EXTRA
+from test_review_a08_pck import fixture
 
 SOURCE='a'*40
-PACK=b'exact test package'
+PACK=fixture((MODEL,FINISH)+SIX_MODE_EXTRA)
 BUNDLE=digest(PACK)
 def read_source(source,name):
     assert source==SOURCE
@@ -36,6 +38,7 @@ class ReplayTests(unittest.TestCase):
         self.write(extra=True);r=self.run_extract()
         self.assertEqual(set(r['files']),ROOTS)
         self.assertEqual(r['files']['index.pck']['sha256'],BUNDLE)
+        self.assertEqual(len(r['compiled_resources']['resources']),14)
         self.assertFalse((self.root/'ignored').exists())
     def test_wrong_archive(self):
         self.write()
@@ -47,6 +50,15 @@ class ReplayTests(unittest.TestCase):
     def test_wrong_pack(self):
         self.write(pack=b'forged')
         with self.assertRaisesRegex(ValueError,'PCK digest'):self.run_extract()
+    def test_valid_hash_cannot_hide_missing_or_corrupt_compiled_resource(self):
+        for pack in (fixture((MODEL,FINISH)),fixture((MODEL,FINISH)+SIX_MODE_EXTRA,bad='md5')):
+            actual=digest(pack)
+            self.manifest['bundle_sha256']=actual
+            self.write(pack=pack)
+            with self.assertRaisesRegex(ValueError,'Missing packaged resource|Internal PCK MD5 mismatch'):
+                extract(self.z,self.dest,file_digest(self.z),SOURCE,actual,read_source)
+            self.assertFalse(self.dest.exists())
+
     def test_manifest_source_and_capability_and_digest(self):
         for key,value,reason in [('source_commit','b'*40,'manifest identity'),('a08_wing_review','bad','capability'),('a08_wing_source_sha256','c'*64,'source digest')]:
             old=self.manifest[key];self.manifest[key]=value;self.write()
