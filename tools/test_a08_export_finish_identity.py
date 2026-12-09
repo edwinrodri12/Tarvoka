@@ -281,7 +281,7 @@ class FinishIdentityTests(unittest.TestCase):
         self.assertEqual(result.returncode,0,result.stderr)
 
     def test_wing_hardware_receipt(self):
-        helper=section(BROWSER,'function verifyWingFittings(info)', '\n(async()=>{')
+        helper=section(BROWSER,'function verifyWingFittings(info)', '\nmodule.exports=')
         script=helper+"""
 const names=[['LeadingEdgeArmor','ReviewLeadingJoint'],['DorsalShoulder','ReviewShoulderService'],['OuterWing','ReviewOuterService']];
 const parts=[-1,1].flatMap(side=>names.map(([support,name])=>({path:'Airframe/Wing_'+side+'/'+support+'/'+name,triangles:28,vertices:84,uv_count:84,opaque:true,visible:true,support_visible:true,albedo_size:[64,64],roughness_size:[64,64]})));
