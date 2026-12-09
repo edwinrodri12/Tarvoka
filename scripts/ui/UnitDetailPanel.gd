@@ -145,12 +145,61 @@ func _request_close() -> void:
         return
     close_requested.emit()
 
+# The panel is a consumer of FullUnitData, never a source of identity.
+# Keep a malformed or stale projection from retaining a private stat tree
+# or authorizing a close callback for the previously selected unit.
+static func _valid_projection(data: Dictionary) -> bool:
+    if not data.get("kind") is String or data["kind"]!="friendly":
+        return false
+    var uid: Variant=data.get("unit_id")
+    if not uid is String or uid.is_empty() or uid.length()>64:
+        return false
+    if not data.get("faction") is int or data["faction"] not in [0,1]:
+        return false
+    if not data.get("hp") is int or not data.get("max_hp") is int or data["hp"]<=0 or data["max_hp"]<data["hp"]:
+        return false
+    if not data.get("faction_color") is Color:
+        return false
+    for field in ["name","role","code","domain_label","faction_name","status","level_label","note"]:
+        if not data.get(field) is String:
+            return false
+    if not data.get("features") is Array and not data.get("features") is PackedStringArray:
+        return false
+    for feature in data["features"]:
+        if not feature is String:
+            return false
+    if not data.get("stat_pairs") is Array or data["stat_pairs"].is_empty() or data["stat_pairs"].size()>32:
+        return false
+    var seen: Dictionary={}
+    for pair in data["stat_pairs"]:
+        if not pair is Dictionary or not pair.get("name") is String or pair["name"].is_empty() or seen.has(pair["name"]) or not pair.get("value") is String:
+            return false
+        seen[pair["name"]]=true
+    return true
+
+func _clear_projection() -> void:
+    inspected_id=""
+    hide()
+    title_label.text=""
+    title_label.tooltip_text=""
+    subtitle_label.text=""
+    health_caption.text=""
+    status_label.text=""
+    level_label.text=""
+    features_label.text=""
+    note_label.text=""
+    health.max_value=1
+    health.value=0
+    icon.hide()
+    _bind_stats([])
+    detail_scroll.scroll_vertical=0
+
 func bind_dossier(data: Dictionary) -> void:
-    if str(data.get("kind",""))!="friendly" or str(data.get("unit_id","")).is_empty():
-        inspected_id=""
-        hide()
+    if not _valid_projection(data):
+        _clear_projection()
         return
-    var next_id: String=str(data.get("unit_id",""))
+    var next_id: String=data["unit_id"]
+    icon.show()
     if next_id!=inspected_id or not visible:
         detail_scroll.scroll_vertical=0
     inspected_id=next_id
