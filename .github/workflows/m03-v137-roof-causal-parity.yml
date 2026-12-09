@@ -1,0 +1,39 @@
+name: TARVOKA M03 V1.37 roof causal parity
+on:
+  push:
+    branches: [qa/m03-v137-roof-causal-parity-20261209]
+    paths: ['.github/workflows/m03-v137-roof-causal-parity.yml']
+permissions:
+  contents: read
+jobs:
+  stability:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Measure actual roof finish locality with Godot 4.3
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m03-roof-faction-parity
+          git show d8bbb716796e32477c1269b7a712f6003ed17d74:scripts/ui/M03CorvetteV1.gd >/tmp/m03-v136.gd
+          git rev-parse HEAD > build/qa/m03-roof-faction-parity/checkout.txt
+          sha256sum /tmp/m03-v136.gd scripts/ui/M03CorvetteV1.gd tests/test_m03_roof_faction_parity.gd > build/qa/m03-roof-faction-parity/source-sha256.txt
+          curl --fail --location --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/m03-roof-faction-parity/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/m03-roof-faction-parity/import.log; then exit 1; fi
+          timeout 360s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m03_roof_faction_parity.gd -- /tmp/m03-v136.gd 2>&1 | tee build/qa/m03-roof-faction-parity/stability.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' build/qa/m03-roof-faction-parity/stability.log; then exit 1; fi
+          grep -Fx 'PASS M03 roof causal locality: nine variants, 26 strict same-instance comparisons, 78 rasters and 26 exact restorations' build/qa/m03-roof-faction-parity/stability.log
+          test "$(find build/qa/m03-roof-faction-parity -name '*.png' | wc -l)" -eq 78
+          sha256sum build/qa/m03-roof-faction-parity/*.png build/qa/m03-roof-faction-parity/stability.json > build/qa/m03-roof-faction-parity/raster-sha256.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-v137-roof-causal-parity
+          path: build/qa/m03-roof-faction-parity/
+          retention-days: 14
