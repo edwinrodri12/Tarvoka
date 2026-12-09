@@ -1,0 +1,35 @@
+name: TARVOKA M03 V1.37 independent roof raster review
+on:
+  push:
+    branches: [qa/m03-v137-independent-roof-raster-review-20261209]
+    paths: ['.github/workflows/m03-v137-independent-roof-raster-review.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  causal-audit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Synthetic regression cases and exact actual archived evidence
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m03-independent-causal
+          python3 -B -m unittest discover -s tools -p test_review_m03_causal_locality.py -v 2>&1 | tee build/qa/m03-independent-causal/tests.log
+          python3 -B tools/download_m03_archive.py "${{ github.repository }}" 16314305692 8feac6ae3d95fd772f9c2bc66ce8bdf6006fde2cc4e087811623fbd88795b347 /tmp/m03-causal.zip
+          python3 -B tools/review_m03_causal_locality.py /tmp/m03-causal.zip 8feac6ae3d95fd772f9c2bc66ce8bdf6006fde2cc4e087811623fbd88795b347 f65033c9dd32fe54f86917ecb2b43c4bfebf2d21 525dbdba5f1fad2b15f4333893e5b0574eb9112eeab0329d03b73afb9759157e b04256d95ce993a4df9d1fc93ee91024bfd111d27e83cfe7d1eb807e2c1be4b6 a6a261c0e67e986ac03b0f33b59229b637f5e102efa6c9ec591a46b880233144 --baseline-path /tmp/m03-v136.gd --test-path tests/test_m03_roof_faction_parity.gd --prefix build/qa/m03-roof-faction-parity/ --output build/qa/m03-independent-causal/report.json | tee build/qa/m03-independent-causal/audit.log
+          grep -F 'PASS independent M03 causal locality:' build/qa/m03-independent-causal/audit.log
+          git rev-parse HEAD > build/qa/m03-independent-causal/checkout.txt
+          sha256sum tools/review_m03_causal_locality.py tools/test_review_m03_causal_locality.py > build/qa/m03-independent-causal/source-sha256.txt
+          sha256sum build/qa/m03-independent-causal/report.json > build/qa/m03-independent-causal/report-sha256.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-v137-independent-roof-raster-proof
+          path: build/qa/m03-independent-causal/
+          retention-days: 14
