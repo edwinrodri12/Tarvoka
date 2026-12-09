@@ -1,0 +1,35 @@
+name: TARVOKA M03 independent archived causal raster review
+on:
+  push:
+    branches: [qa/m03-independent-causal-raster-audit-20261209]
+    paths: ['.github/workflows/m03-causal-raster-archived-review.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  causal-audit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Synthetic regression cases and exact actual archived evidence
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m03-independent-causal
+          python3 -B -m unittest discover -s tools -p test_review_m03_causal_locality.py -v 2>&1 | tee build/qa/m03-independent-causal/tests.log
+          python3 -B tools/download_m03_archive.py "${{ github.repository }}" 16304864103 16dc67ee57b0e3255a235ff60d2e7157b715760a8ba6493948ea9ca8047cfa2c /tmp/m03-causal.zip
+          python3 -B tools/review_m03_causal_locality.py /tmp/m03-causal.zip 16dc67ee57b0e3255a235ff60d2e7157b715760a8ba6493948ea9ca8047cfa2c f6406ce0bc3f1ac47f37c866367cba9faa9f80b7 d6fc17aec6889849931021ff7c144c330a7d4b7bfa3156fd44ce675db2cc61e0 525dbdba5f1fad2b15f4333893e5b0574eb9112eeab0329d03b73afb9759157e 88099671b1e2140fa1d5af751675d533ec464ecd154f9644b222df97e198bd92 --output build/qa/m03-independent-causal/report.json | tee build/qa/m03-independent-causal/audit.log
+          grep -F 'PASS independent M03 causal locality:' build/qa/m03-independent-causal/audit.log
+          git rev-parse HEAD > build/qa/m03-independent-causal/checkout.txt
+          sha256sum tools/review_m03_causal_locality.py tools/test_review_m03_causal_locality.py > build/qa/m03-independent-causal/source-sha256.txt
+          sha256sum build/qa/m03-independent-causal/report.json > build/qa/m03-independent-causal/report-sha256.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-independent-causal-raster-proof
+          path: build/qa/m03-independent-causal/
+          retention-days: 14
