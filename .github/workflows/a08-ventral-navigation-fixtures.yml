@@ -2,7 +2,7 @@ name: TARVOKA A08 isolated seventh navigation fixtures
 on:
   push:
     branches: ['qa/a08-ventral-web-navigation-20261209']
-    paths: ['.github/workflows/tarvoka-3d-pages.yml','tools/build_a08_navigation_fixtures.py','tools/test_a08_review_navigation.cjs','.github/workflows/a08-ventral-navigation-fixtures.yml']
+    paths: ['.github/workflows/tarvoka-3d-pages.yml','tools/build_a08_navigation_fixtures.py','tools/test_a08_review_navigation.cjs','tools/test_a08_export_finish_identity.py','.github/workflows/a08-ventral-navigation-fixtures.yml']
 permissions:
   contents: read
 jobs:
