@@ -319,7 +319,7 @@ func _median(values:Array[float])->float:
 # Frozen targeted projection path, distinct from the older all-site
 # reference. Reuse only the unchanged text renderer to isolate LOS work.
 static func _targeted_context_before(state: Dictionary,cell: Vector2i,viewer: int) -> Dictionary:
-    if not Rules.inside(cell,state["terrain"]):
+    if viewer not in [0,1] or not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]) or not Rules.inside(cell,state["terrain"]):
         return {"kind":"none"}
     var explored: bool=not Visibility.enabled(state) or Visibility.explored_cells(state,viewer).has(cell)
     var marker: Dictionary=SiteOverlay.snapshot_at(state,cell,viewer) if explored else {}
@@ -379,6 +379,17 @@ func _check_local_cards()->void:
                     assert(Context.snapshot(state,cell,side)==_targeted_context_before(state,cell,side))
                     shared_checks+=1
                 if mode==0:
+                    # Ensure the benchmark actually covers an explored site
+                    # (the old path's duplicate LOS), not just unknown tiles.
+                    var explored: Dictionary=Visibility.explored_cells(state,side)
+                    var measured_cells: Array[Vector2i]=[]
+                    for cell in probes:
+                        if cell is Vector2i and explored.has(cell) and not SiteOverlay.snapshot_at(state,cell,side).is_empty():
+                            measured_cells.append(cell)
+                            if measured_cells.size()==2:
+                                break
+                    assert(not measured_cells.is_empty())
+                    measured_cells.append(Vector2i(1,0))
                     for repeat in range(2):
                         var old_elapsed:int=0
                         var new_elapsed:int=0
@@ -387,7 +398,7 @@ func _check_local_cards()->void:
                         for arm in ([0,1,1,0] if repeat==0 else [1,0,0,1]):
                             var started:int=Time.get_ticks_usec()
                             var output:Array=[]
-                            for cell in [own,remote,Vector2i(1,0)]:
+                            for cell in measured_cells:
                                 output.append(_targeted_context_before(state,cell,side) if arm==0 else Context.snapshot(state,cell,side))
                             if arm==0:
                                 old_elapsed+=Time.get_ticks_usec()-started
