@@ -242,6 +242,7 @@ func _check_compact_public_supply() -> void:
     var denials: int=0
     var recoveries: int=0
     var cleared: int=0
+    var legacy: int=0
     var invalid:=Vector2i(-1,-1)
     for compact in [false,true]:
         var card: Control=CompactCard.new()
@@ -290,7 +291,12 @@ func _check_compact_public_supply() -> void:
                 card.bind_dossier(friendly)
                 assert(card.visible and card._details.text.contains("Munición") and card._details.text.contains("Combustible"))
                 recoveries+=1
+            var no_side: Dictionary=friendly.duplicate(true)
+            no_side.erase("faction")
+            card.bind_dossier(no_side)
+            assert(card.visible and card._health.visible and card._icon.faction_tint==Color.WHITE)
+            legacy+=1
             assert(state==frozen and enemy==good_enemy)
-    assert(denials==20 and cleared==20 and recoveries==20)
+    assert(denials==20 and cleared==20 and recoveries==20 and legacy==4)
     host.queue_free()
-    print("PASS compact dossier public supply: 20 stale enemy fields denied, 20 invalid cards cleared, 20 friendly recoveries")
+    print("PASS compact dossier public supply: 20 stale enemy fields denied, 20 invalid cards cleared, 20 friendly recoveries, 4 legacy neutral tints")
