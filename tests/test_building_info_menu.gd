@@ -17,6 +17,7 @@ func _run() -> void:
     _check_visual_resource_reuse()
     _check_close_authority()
     _check_site_turn_authority()
+    _check_typed_building_card()
     var city := Vector2i(3,4)
     var factory := Vector2i(0,3)
     var enemy_factory := Vector2i(9,3)
@@ -361,3 +362,64 @@ func _check_site_turn_authority() -> void:
     assert(checks==32 and blocked==96 and recovery==12)
     host.queue_free()
     print("PASS site turn authority: 32 invalid projections, 96 blocked callbacks, 12 valid recoveries, read-only income and immutable state")
+
+# The detailed card must enforce the same public authority as the quick bar,
+# even if a stale button is forcibly shown and enabled after a bad bind.
+func _check_typed_building_card() -> void:
+    var card: Control=SiteCard.new()
+    root.add_child(card)
+    var requests: Array=[]
+    card.production_requested.connect(func(pos: Vector2i): requests.append(pos))
+    var invalid_cards: int=0
+    var denied: int=0
+    var recoveries: int=0
+    for side in [0,1]:
+        var own:=Vector2i(0 if side==0 else 9,3)
+        var state: Dictionary=Session.start([
+            Roles.make_unit("A",side,own+Vector2i(1 if side==0 else -1,0),"line"),
+            Roles.make_unit("X",1-side,Vector2i(5,6),"line")
+        ],Scenarios.terrain(0),side,false,false,true)
+        var good: Dictionary=SiteData.describe(state,own,side)
+        var frozen: Dictionary=good.duplicate(true)
+        for patch in [{"valid":null},{"valid":"true"},{"valid":1},{"pos":null},{"pos":Vector2(-1,3)},{"pos":Vector2i(-1,3)},{"kind":null},{"kind":"unknown"}]:
+            card.bind_site(good,true)
+            assert(card.visible and card.emblem.visible and card.production_button.visible)
+            var bad: Dictionary=good.duplicate(true)
+            bad.merge(patch,true)
+            var before: int=requests.size()
+            card.bind_site(bad,true)
+            assert(not card.visible and not card.emblem.visible and card.emblem.texture==null and card.site_pos==Vector2i(-1,-1))
+            card.show()
+            card.production_button.show()
+            card.production_button.disabled=false
+            card.production_button.pressed.emit()
+            assert(requests.size()==before)
+            invalid_cards+=1
+        for patch in [{"owner":str(side)},{"owner":float(side)},{"owner":true},{"owner":-1},{"owner_known":false},{"owner_known":"true"},{"friendly":1},{"friendly":"true"},{"production":1},{"production":"true"},{"action_phase":true},{"action_phase":"review"}]:
+            card.bind_site(good,true)
+            var bad: Dictionary=good.duplicate(true)
+            bad.merge(patch,true)
+            var before: int=requests.size()
+            card.bind_site(bad,true)
+            assert(card.visible and not card.production_button.visible and card.production_button.disabled)
+            if patch.has("owner") or patch.has("owner_known"):
+                assert(not card.emblem.visible and card.emblem.texture==null and not card.owner_label.text.contains("ALIADO"))
+            card.production_button.show()
+            card.production_button.disabled=false
+            card.production_button.pressed.emit()
+            assert(requests.size()==before)
+            denied+=1
+            card.bind_site(good,true)
+            card.production_button.pressed.emit()
+            assert(requests.size()==before+1 and requests.back()==own)
+            recoveries+=1
+        card.bind_site(good,false)
+        assert(card.production_button.visible and card.production_button.disabled)
+        var before: int=requests.size()
+        card.production_button.disabled=false
+        card.production_button.pressed.emit()
+        assert(requests.size()==before and good==frozen)
+        denied+=1
+    assert(invalid_cards==16 and denied==26 and recoveries==24)
+    card.queue_free()
+    print("PASS typed building card: 16 invalid cards, 26 blocked production signals, 24 legal recoveries, stale crest cleared")

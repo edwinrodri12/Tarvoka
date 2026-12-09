@@ -9,6 +9,7 @@ signal close_requested
 
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Factions = preload("res://scripts/ui/VisualStyle.gd")
+const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 
 const FUNCTIONS := {
     "city":"Centro urbano. Su control proporciona ingresos a cada nuevo turno del propietario.",
@@ -45,6 +46,7 @@ var corner_label: Label
 var _info_scroll: ScrollContainer
 var _bound_accent: Color = Color.TRANSPARENT
 var _bound_emblem: int = -2
+var _production_allowed: bool = false
 
 func _make_text(parent: Node, value: String, size: int, tint: Color) -> Label:
     var item := Label.new()
@@ -146,22 +148,33 @@ func _ready() -> void:
     hide()
 
 func bind_site(data: Dictionary, can_open_catalog: bool) -> void:
-    if not bool(data.get("valid",false)):
+    _production_allowed=false
+    var valid: Variant=data.get("valid")
+    var position: Variant=data.get("pos")
+    var raw_kind: Variant=data.get("kind")
+    if not valid is bool or not valid or not position is Vector2i or position.x<0 or position.y<0 or not raw_kind is String or not FUNCTIONS.has(raw_kind):
         site_pos = Vector2i(-1,-1)
         production_button.hide()
         production_button.disabled = true
+        _bound_emblem=-1
+        emblem.texture=null
+        emblem.hide()
         hide()
         return
-    var next_pos: Vector2i = data.get("pos",Vector2i(-1,-1))
+    var next_pos: Vector2i = position
     if next_pos != site_pos or not visible:
         _info_scroll.scroll_vertical = 0
     site_pos = next_pos
-    var phase: String = str(data.get("action_phase","unavailable"))
+    var raw_phase: Variant=data.get("action_phase")
+    var phase: String=raw_phase if raw_phase is String and raw_phase in ["active","review"] else "unavailable"
     var active: bool = phase == "active"
-    var kind: String = str(data.get("kind",""))
-    var owner: int = int(data.get("owner",-2))
-    var known: bool = bool(data.get("owner_known",false))
-    var friendly: bool = bool(data.get("friendly",false))
+    var kind: String = raw_kind
+    var raw_owner: Variant=data.get("owner")
+    var raw_known: Variant=data.get("owner_known")
+    var known: bool=raw_known is bool and raw_known and raw_owner is int and raw_owner in [-1,0,1]
+    var owner: int=raw_owner if known else -2
+    var raw_friendly: Variant=data.get("friendly")
+    var friendly: bool=known and owner in [0,1] and raw_friendly is bool and raw_friendly
     var owner_text := "SIN CONFIRMAR"
     if known:
         match owner:
@@ -180,24 +193,33 @@ func bind_site(data: Dictionary, can_open_catalog: bool) -> void:
             Chrome.box_style(Color("#091B2AF4"),accent,12,10))
         status_label.add_theme_color_override("font_color",accent)
         owner_label.add_theme_color_override("font_color",accent)
-    var emblem_id: int = int(data.get("owner_emblem",-1)) if known else -1
+    var raw_emblem: Variant=data.get("owner_emblem")
+    var emblem_id: int=raw_emblem if known and owner in [0,1] and raw_emblem is int and raw_emblem>=0 and raw_emblem<8 else -1
     if emblem_id != _bound_emblem or (emblem_id>=0 and emblem.texture==null):
         _bound_emblem = emblem_id
         emblem.texture = Factions.emblem_texture(emblem_id) if emblem_id>=0 else null
     emblem.visible = emblem.texture != null
     title_label.text = str(data.get("title","Instalación")).to_upper()
     title_label.tooltip_text = title_label.text
-    var owner_name: String = str(data.get("owner_name",""))
+    var raw_name: Variant=data.get("owner_name")
+    var owner_name: String=raw_name if known and owner in [0,1] and raw_name is String else ""
     owner_label.text = "PROPIETARIO: %s%s" % [
         owner_text,("  ·  "+owner_name) if known and not owner_name.is_empty() else ""]
     category_label.text = "TIPO  ·  "+("TALLER / ARTILLERÍA" if kind=="artillery_depot" else kind.replace("_"," ").to_upper())
     function_label.text = str(FUNCTIONS.get(kind,"Instalación estratégica del mapa."))
     income_label.visible = kind=="city"
-    income_label.text = ("INGRESOS: +%d créditos/turno" if active else "INGRESO BASE: +%d créditos/turno · solo consulta") % int(data.get("income",0))
-    status_label.text = "ESTADO: "+str(STATUS.get(str(data.get("status","unknown")),"No disponible"))
-    if bool(data.get("capture_pending",false)):
+    var income: Variant=data.get("income")
+    income_label.text = ("INGRESOS: +%d créditos/turno" if active else "INGRESO BASE: +%d créditos/turno · solo consulta") % income if income is int and income in [Economy.CITY_INCOME,Economy.MODERN_CITY_INCOME] else "INGRESOS: No confirmados"
+    var raw_status: Variant=data.get("status")
+    var raw_pending: Variant=data.get("capture_pending")
+    var pending: bool=active and known and not friendly and raw_pending is bool and raw_pending and raw_status is String and raw_status=="capture"
+    var status: String=raw_status if raw_status is String and (friendly or (kind=="city" and raw_status=="city")) else "unknown"
+    if status=="capture" and not pending:
+        status="unknown"
+    status_label.text = "ESTADO: "+str(STATUS.get(status,"No disponible"))
+    if pending:
         status_label.text = "ESTADO: Captura pendiente al finalizar turno"
-    if not friendly and kind!="city" and not bool(data.get("capture_pending",false)):
+    if not friendly and kind!="city" and not pending:
         status_label.text = "ESTADO: No puedes producir sin conquistar esta instalación"
     corner_label.text = "UBICACIÓN  ·  CASILLA %d, %d" % [site_pos.x+1,site_pos.y+1]
     capture_label.text = (
@@ -207,12 +229,14 @@ func bind_site(data: Dictionary, can_open_catalog: bool) -> void:
     if not active:
         status_label.text = "ESTADO: Partida terminada · Solo revisión" if phase == "review" else "ESTADO: Acciones no disponibles"
         capture_label.text = "Consulta la propiedad final de la instalación." if phase == "review" else "No se pueden ejecutar acciones en este estado."
-    production_button.visible = active and kind!="city" and friendly and bool(data.get("production",false))
-    production_button.disabled = not production_button.visible or not can_open_catalog
+    var production: Variant=data.get("production")
+    production_button.visible = active and kind in Economy.MODERN_PRODUCERS and friendly and production is bool and production
+    _production_allowed=production_button.visible and can_open_catalog
+    production_button.disabled = not _production_allowed
     show()
 
 func _request_production() -> void:
-    if not is_visible_in_tree() or site_pos == Vector2i(-1,-1) or not production_button.is_visible_in_tree() or production_button.disabled:
+    if not _production_allowed or not is_visible_in_tree() or site_pos == Vector2i(-1,-1) or not production_button.is_visible_in_tree() or production_button.disabled:
         return
     production_requested.emit(site_pos)
 
