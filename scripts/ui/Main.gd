@@ -1823,6 +1823,11 @@ func _process(_delta: float) -> void:
     # every rendered frame (~60 times/second), even with no player input.
     # A battle-state snapshot hash updates the tactical summary only on change.
     var summary_key: int = _battle_summary_key()
+    # A drawer can be opened under a temporary lock between Main frames.
+    # Its authority must recover even if the canonical key returns to its
+    # previous value. This is a cheap boolean update, not a data rebuild.
+    if is_instance_valid(objectives_panel) and objectives_panel.visible:
+        objectives_panel._set_navigation_allowed(_site_navigation_context_available())
     if is_instance_valid(command_menu) and command_menu.visible:
         command_menu.sync_live(summary_key)
     var minimap_key: int = hash([summary_key,board.iso_enabled,board.iso_zoom,board.iso_pan,
