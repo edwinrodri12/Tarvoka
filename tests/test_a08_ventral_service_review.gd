@@ -4,6 +4,8 @@ const Wing=preload("res://scripts/ui/A08WingJoinFinishReview.gd")
 const VENTRAL_OUT:String="res://build/qa/a08-ventral-service"
 var max_seat:float=0.0
 var min_bay_gap:float=INF
+var sweep_pairs:int=0
+var active_rebuilds:int=0
 
 func candidate(faction:int,lod:int)->Node3D:
     # Construct the certified seated predecessor, then explicitly apply
@@ -92,6 +94,23 @@ func compare_pose(a:Node3D,b:Node3D,enabled:bool,full:bool)->void:
         check(part.is_visible_in_tree()==(part.get_parent() as MeshInstance3D).is_visible_in_tree(),"exact inherited visibility")
         if full:verify_plate(part)
 
+func sweep_bay_and_damage(a:Node3D,b:Node3D)->void:
+    # Exercise the moving bay over the entire sampled timeline, not only
+    # a single animation instant. Every sample compares the real base actor.
+    for damage in [0,2,4]:
+        for action in ["attack","destroy"]:
+            for sample in range(9):
+                var phase:float=float(sample)/8.0
+                check(Art.pose(a,action,phase,damage) and Art.pose(b,action,phase,damage),"actual swept action")
+                compare_pose(a,b,true,false)
+                sweep_pairs+=1
+    check(Art.pose(a,"attack",0.5,0) and Art.pose(b,"attack",0.5,0),"open bay rebuild pose")
+    var before:Dictionary=original_state(b)
+    check(Ventral.remove(b) and original_state(b)==before,"remove while bay active")
+    check(Ventral.apply(b) and original_state(b)==before,"reapply while bay active")
+    compare_pose(a,b,true,true)
+    active_rebuilds+=1
+
 func save_frame(view:SubViewport,name:String)->void:
     await process_frame
     await process_frame
@@ -131,6 +150,7 @@ func _run()->void:
                     check(Art.pose(a,action,0.35,damage) and Art.pose(b,action,0.35,damage),"actual action")
                     compare_pose(a,b,enabled,false)
                     pairs+=1
+            if enabled:sweep_bay_and_damage(a,b)
             check(Art.repaint(a,7) and Art.repaint(b,7),"actual faction repaint")
             compare_pose(a,b,enabled,true)
             before=original_state(b)
@@ -139,6 +159,7 @@ func _run()->void:
             a.free()
             b.free()
     check(pairs==675 and Ventral._cache.size()<=Ventral.MAX_CACHE,"full bounded test matrix")
+    check(sweep_pairs==486 and active_rebuilds==9,"full bay sweep and active reconstruction matrix")
     var view:=SubViewport.new()
     view.size=Vector2i(900,650)
     view.own_world_3d=true
@@ -202,7 +223,7 @@ func _run()->void:
     var file:=FileAccess.open(VENTRAL_OUT+"/receipt.json",FileAccess.WRITE)
     check(file!=null,"receipt")
     if file!=null:
-        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"pairs":pairs,"new_meshes":4,"new_triangles":128,"new_textures":0,"new_materials":0,"maximum_seat_error":max_seat,"min_bay_gap":min_bay_gap,"cache_entries":Ventral._cache.size(),"failures":failures},"  "))
+        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"pairs":pairs,"sweep_pairs":sweep_pairs,"active_rebuilds":active_rebuilds,"new_meshes":4,"new_triangles":128,"new_textures":0,"new_materials":0,"maximum_seat_error":max_seat,"min_bay_gap":min_bay_gap,"cache_entries":Ventral._cache.size(),"failures":failures},"  "))
         file.close()
-    if failures==0:print("PASS A08 VENTRAL SERVICE: 27 variants, 675 action pairs, four reversible closed plates, 128 triangles, zero new textures/materials, 20 native frames")
+    if failures==0:print("PASS A08 VENTRAL SERVICE: 27 variants, 675 action pairs, 486 sweep pairs, 9 active rebuilds, four reversible closed plates, 128 triangles, zero new textures/materials, 20 native frames")
     quit(0 if failures==0 else 1)
