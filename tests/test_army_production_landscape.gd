@@ -3,6 +3,7 @@ extends SceneTree
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const CompareData = preload("res://scripts/ui/UnitComparisonData.gd")
+const CompareView = preload("res://scripts/ui/UnitComparisonView.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 
@@ -86,6 +87,7 @@ func _run() -> void:
     assert(menu.production_confirm_dialog != null)
     var rows: VBoxContainer = menu.comparison_preview.find_child("TablaComparativa",true,false)
     assert(rows != null and rows.get_child_count() >= 8)
+    await _check_comparator_retention(main,menu)
     for line in rows.get_children():
         assert(line is HBoxContainer)
         assert(line.get_child(0).custom_minimum_size.x >= 148)
@@ -452,3 +454,54 @@ func _check_army_navigation_gates(main: Control, menu: Control) -> void:
     menu.open_for(board,"Ejercito")
     assert(denied == 6 and recoveries == 6)
     print("PASS command army navigation: six locked native catalogs, stale and disabled signals denied, six legal recoveries")
+
+# Prove native table/row identity, not just an unchanged dictionary or text.
+# The real production catalog drives the fixture, including role and price.
+func _check_comparator_retention(main: Control,menu: Control) -> void:
+    var state: Dictionary=main.board.state
+    var original: Dictionary=state.duplicate(true)
+    var result: Dictionary=CompareData.compare(state,main.board.selected_factory_pos,menu.selected_catalog_role,menu.comparison_catalog_role,0)
+    assert(not result.is_empty())
+    var tint:=Color("#2375F3")
+    var standalone: Control=CompareView.new()
+    root.add_child(standalone)
+    standalone.show_comparison(result,tint)
+    var table: Node=standalone.find_child("TablaComparativa",true,false)
+    assert(table!=null and standalone.visible)
+    var rows: Array=table.get_children()
+    var direct: Array=standalone._content.get_children()
+    var frozen: Dictionary=result.duplicate(true)
+    var count: int=0
+    var live_table: Node=menu.comparison_preview.find_child("TablaComparativa",true,false)
+    assert(live_table!=null)
+    for index in range(40):
+        standalone.show_comparison(result.duplicate(true),tint)
+        menu._update_comparison_preview()
+        assert(standalone.find_child("TablaComparativa",true,false)==table and table.get_children()==rows)
+        assert(standalone._content.get_children()==direct)
+        assert(menu.comparison_preview.find_child("TablaComparativa",true,false)==live_table)
+        count+=1
+    # Mutating the input after the previous bind must invalidate the cache.
+    result["left"]["reason"]="Prueba de estado actualizado"
+    standalone.show_comparison(result,tint)
+    var changed: Node=standalone.find_child("TablaComparativa",true,false)
+    assert(changed!=null and changed!=table)
+    var found: bool=false
+    for node in standalone._content.get_children():
+        if node is Label and node.text.contains("Prueba de estado actualizado"):
+            found=true
+    assert(found)
+    var other_tint:=Color("#C43B41")
+    standalone.show_comparison(result,other_tint)
+    var recolored: Node=standalone.find_child("TablaComparativa",true,false)
+    assert(recolored!=null and recolored!=changed)
+    standalone.show_comparison({},other_tint)
+    assert(not standalone.visible and standalone._content.get_child_count()==0)
+    standalone.show_comparison(frozen,tint)
+    assert(standalone.visible and standalone.find_child("TablaComparativa",true,false)!=recolored)
+    await process_frame
+    assert(not is_instance_valid(table) and not is_instance_valid(changed) and not is_instance_valid(recolored))
+    assert(state==original and result["left"]["reason"]=="Prueba de estado actualizado")
+    assert(count==40)
+    standalone.queue_free()
+    print("PASS retained production comparator: 40 stable native tables and rows, 2 changed projections rebuilt, clear/recover and retired nodes freed")
