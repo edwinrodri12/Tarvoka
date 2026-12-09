@@ -496,9 +496,14 @@ func _ready() -> void:
     if launch_role=="fighter":
         _fighter_queue_web_report()
     if launch_role=="bomber":
-        if OS.has_feature("web") and _a08_exhaust_requested and not _a08_neutral_requested:
+        if OS.has_feature("web"):
             var a08_view:Variant=JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('vista') || ''",true)
-            if str(a08_view).strip_edges().to_lower()=="motores":
+            var requested_view:String=str(a08_view).strip_edges().to_lower()
+            if _a08_ventral_requested and model_root.has_meta(A08VentralReview.FLAG):
+                _a08_look("bottom")
+            elif requested_view=="inferior" and _a08_wing_requested and model_root.has_meta(A08WingReview.FLAG):
+                _a08_look("bottom")
+            elif requested_view=="motores" and _a08_exhaust_requested and not _a08_neutral_requested:
                 _a08_look("engines")
         _a08_web_entry_report.call_deferred()
 
