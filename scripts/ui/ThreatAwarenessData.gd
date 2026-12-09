@@ -30,7 +30,9 @@ static func preview(state: Dictionary, selected_id: String, viewer: int = 0,
         if unit is Dictionary and unit.get("id") is String and unit["id"] == selected_id and unit.get("faction") is int and unit["faction"] == viewer and unit.get("hp") is int and unit["hp"] > 0:
             friend = unit
             break
-    if friend.is_empty() or not Turns.can_act(friend,viewer):
+    # Match turn readout/navigation semantics. Missing moved is legacy;
+    # explicit malformed flags must not reach coercing turn helpers.
+    if friend.is_empty() or not friend.get("acted") is bool or not friend.get("moved",false) is bool or not Turns.can_act(friend,viewer):
         return empty
     var terrain: Array = state["terrain"]
     var origin = friend.get("pos",null)

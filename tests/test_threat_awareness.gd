@@ -28,6 +28,7 @@ func _run() -> void:
     unseen["move_points"] = 0
     var terrain: Array = _plain()
     _check_threat_authority(terrain)
+    _check_threat_action_flags(terrain)
     var match_state: Dictionary = Session.start([own,foe,unseen],terrain,0,false,false,false,false)
     var city: Vector2i = Vector2i(2,3)
     match_state["economy"] = {"sites":[{"pos":city,"kind":"city","owner":0}],"credits":[0,0]}
@@ -193,3 +194,55 @@ func _check_threat_authority(terrain: Array) -> void:
             recoveries+=1
     assert(phase_denied==48 and actor_denied==16 and recoveries==4)
     print("PASS threat public authority: 48 invalid phases, 16 invalid actors, 4 exact recoveries, no mutation")
+
+# Risk remains a read-only advisor, but cannot claim an active actor when
+# persisted order flags are malformed. Moved=true retains current-cell risk
+# because an attack may still be legal; missing moved is valid legacy.
+func _check_threat_action_flags(terrain: Array) -> void:
+    var rejected: int=0
+    var legal: int=0
+    for side in [0,1]:
+        for fog in [false,true]:
+            var base: Dictionary=Session.start([
+                Roles.make_unit("A",side,Vector2i(3,3),"line"),
+                Roles.make_unit("X",1-side,Vector2i(5,3),"line")
+            ],terrain,side,fog)
+            var original: Dictionary=base.duplicate(true)
+            var expected: Dictionary=Threat.preview(base,"A",side)
+            assert(expected["valid"] and expected["destinations"]>0)
+            for field in ["acted","moved"]:
+                for index in range(8):
+                    var state: Dictionary=base.duplicate(true)
+                    if index==7:
+                        state["units"][0].erase(field)
+                    else:
+                        state["units"][0][field]=[null,0,1,"false","",{},[]][index]
+                    var frozen: Dictionary=state.duplicate(true)
+                    var preview: Dictionary=Threat.preview(state,"A",side)
+                    if field=="moved" and index==7:
+                        assert(preview==expected)
+                        legal+=1
+                    else:
+                        assert(not preview["valid"] and preview["cells"].is_empty() and preview["contacts"]==0)
+                        rejected+=1
+                    assert(state==frozen)
+            for moved in [false,true]:
+                var state: Dictionary=base.duplicate(true)
+                state["units"][0]["moved"]=moved
+                state["units"][0]["acted"]=false
+                var frozen: Dictionary=state.duplicate(true)
+                var preview: Dictionary=Threat.preview(state,"A",side)
+                assert(preview["valid"] and preview["cells"].has(Vector2i(3,3)))
+                if moved:
+                    assert(preview["destinations"]==0)
+                else:
+                    assert(preview==expected)
+                assert(state==frozen)
+                legal+=1
+                state["units"][0]["acted"]=true
+                frozen=state.duplicate(true)
+                assert(not Threat.preview(state,"A",side)["valid"] and state==frozen)
+                rejected+=1
+            assert(base==original)
+    assert(rejected==68 and legal==12)
+    print("PASS threat action flags: 68 denied actor states, 12 legal and legacy projections, immutable battle")
