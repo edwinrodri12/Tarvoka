@@ -28,6 +28,7 @@ var mission_label: Label
 var mission_caption: Label
 var mission_banner: PanelContainer
 var _current_viewer := 0
+var _visual_index := -1
 
 # A collapsible side drawer rather than another full-screen menu:
 # phone portrait uses the lower screen, landscape leaves the tactical map
@@ -123,9 +124,9 @@ func reflow_for_size(extent: Vector2) -> void:
     for key in metric_labels:
         metric_labels[key].add_theme_font_size_override("font_size",10 if radar_compact else 12)
     tabs.add_theme_font_size_override("font_size",12 if radar_compact else 16)
-    if mission_label != null:
+    if is_instance_valid(mission_label):
         mission_label.add_theme_font_size_override("font_size",17 if radar_compact else 21)
-    if mission_caption != null:
+    if is_instance_valid(mission_caption):
         mission_caption.add_theme_font_size_override("font_size",12 if radar_compact else 14)
 
 func _label(content: String, size: int = 15, color: Color = Color("#D8E5ED")) -> Label:
@@ -218,23 +219,26 @@ func _unit_row(body: VBoxContainer, item: Dictionary) -> void:
     body.add_child(line)
 
 func refresh_from_state(state: Dictionary, viewer: int = 0, vs_ai: bool = false) -> void:
-    # Preserve the active tab and read only one valid snapshot per change.
-    var tab: int = tabs.current_tab
-    _current_viewer = viewer
+    # Main also refreshes on selection and pending orders. Those do not
+    # necessarily change public radar content. Keep the existing native
+    # controls (including scroll/focus) when both projections are identical.
     var visual_index: int = Identity.index_for(Identity.key_for(state,viewer))
-    faction_mark.texture = Style.emblem_texture(visual_index)
-    _data = Data.build(state,viewer)
-    _priorities = TacticalAlerts.build(state,viewer,vs_ai)
+    if visual_index != _visual_index:
+        _visual_index = visual_index
+        faction_mark.texture = Style.emblem_texture(visual_index)
+    _current_viewer = viewer
+    var data: Dictionary = Data.build(state,viewer)
+    var priorities: Dictionary = TacticalAlerts.build(state,viewer,vs_ai)
+    if data == _data and priorities == _priorities:
+        return
+    var tab: int = tabs.current_tab
+    _data = data
+    _priorities = priorities
     render()
     tabs.current_tab = tab
 
 func open_with_state(state: Dictionary, viewer: int = 0, vs_ai: bool = false) -> void:
-    _current_viewer = viewer
-    var visual_index: int = Identity.index_for(Identity.key_for(state,viewer))
-    faction_mark.texture = Style.emblem_texture(visual_index)
-    _data = Data.build(state,viewer)
-    _priorities = TacticalAlerts.build(state,viewer,vs_ai)
-    render()
+    refresh_from_state(state,viewer,vs_ai)
     tabs.current_tab = 0
     show()
 
@@ -243,6 +247,11 @@ func open_alerts_with_state(state: Dictionary, viewer: int = 0, vs_ai: bool = fa
     tabs.current_tab = 2
 
 func render() -> void:
+    # Clear references before freeing their parent; invalid or empty data
+    # may leave the drawer open during a subsequent viewport resize.
+    mission_banner = null
+    mission_label = null
+    mission_caption = null
     _clear(overview_body)
     _clear(sites_body)
     _clear(alerts_body)
@@ -265,9 +274,9 @@ func render() -> void:
     mission_column.add_theme_constant_override("separation",5)
     mission_banner.add_child(mission_column)
     mission_column.add_child(_label("MISIÓN ACTIVA",12,GameUiTheme.GOLD))
-    mission_label = _label(str(_data.get("objective","")),21,Color("#F5E9CD"))
+    mission_label = _label(str(_data.get("objective","")),17 if radar_compact else 21,Color("#F5E9CD"))
     mission_column.add_child(mission_label)
-    mission_caption = _label(str(_data.get("details","")),14,Color("#C1D7E1"))
+    mission_caption = _label(str(_data.get("details","")),12 if radar_compact else 14,Color("#C1D7E1"))
     mission_column.add_child(mission_caption)
     var relays: Array = _data.get("relays",[])
     if not relays.is_empty():
