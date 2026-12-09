@@ -192,6 +192,7 @@ jobs:
                 grep -Fxq 'PASS turn/selection HUD: legal unit statuses, hotseat, safe fog, pending orders, turn cue and battery saver' "/tmp/${test}.log"
                 ;;
               test_tile_context_battle)
+                grep -Fxq 'PASS tile shared sight: 48 exact targeted projections, 12 paired samples, final ownership preserved, immutable states' "/tmp/${test}.log"
                 grep -Fxq 'PASS tile context action phase: 80 closed site cards, 40 active recoveries, public income and immutable state' "/tmp/${test}.log"
                 grep -Fxq 'PASS public inspection authority: 112 malformed owners, 24 invalid site categories, 4 hidden sites, 6 closed rosters, immutable state' "/tmp/${test}.log"
                 grep -Fxq 'PASS terminal tile context: 24 read-only site cards, 16 hidden cards, immutable state' "/tmp/${test}.log"
@@ -200,6 +201,7 @@ jobs:
                 grep -Fxq 'PASS local inspection cards: 1296 exact projections, 48 paired samples and immutable states' "/tmp/${test}.log"
                 ;;
               test_dossier_comparison)
+                grep -Fxq 'PASS dossier action flag parity: 60 malformed flags, 16 opening locks, 20 legal and legacy states, immutable battle' "/tmp/${test}.log"
                 grep -Fxq 'PASS own unit action phase: 48 status projections, 24 hidden enemies, three presenters and no mutation' "/tmp/${test}.log"
                 grep -Fxq 'PASS compact dossier identity: 64 faction/viewer/layout projections, 20 health transitions, retained fill identity, no mutation' "/tmp/${test}.log"
                 grep -Fxq 'PASS inspection cards 2D viewport (1280, 720)' "/tmp/${test}.log"
@@ -230,6 +232,7 @@ jobs:
                 grep -Fxq 'PASS quick unit navigation: wraparound, 40x30, attention, hotseat, pending orders, Android/iso focus and unchanged state' "/tmp/${test}.log"
                 ;;
               test_threat_awareness)
+                grep -Fxq 'PASS threat action flags: 68 denied actor states, 12 legal and legacy projections, immutable battle' "/tmp/${test}.log"
                 grep -Fxq 'PASS threat public authority: 48 invalid phases, 16 invalid actors, 4 exact recoveries, no mutation' "/tmp/${test}.log"
                 grep -Fxq 'PASS threat awareness: real legal destinations, visible enemy potential, city/mountain cover, air domains, 3 map surfaces, fog and no mutations' "/tmp/${test}.log"
                 ;;
@@ -241,6 +244,7 @@ jobs:
                 grep -Fxq 'PASS premove risk: genuine legal delta, fog-safe visible intel, mountain/city cover, compact/desktop cards and zero pre-confirm actions' "/tmp/${test}.log"
                 ;;
               test_destination_comparison)
+                grep -Fxq 'PASS shared tactical route quotes: 52 exact comparison projections, 24 invalid quotes cleared, 8 paired samples, immutable states' "/tmp/${test}.log"
                 grep -Fxq 'PASS destination panel authority: 36 invalid callbacks blocked, 11 valid recoveries, exact immutable rows' "/tmp/${test}.log"
                 grep -Fxq 'PASS destination typed authority: eight invalid phases rejected, exact state preserved' "/tmp/${test}.log"
                 grep -Fxq 'PASS comparison context identity: five stale selections denied, three controls locked and exact two-stage recovery' "/tmp/${test}.log"
