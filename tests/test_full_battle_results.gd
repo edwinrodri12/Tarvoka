@@ -14,6 +14,7 @@ func _initialize() -> void:
 
 func _run() -> void:
     _check_terminal_report_facts()
+    _check_terminal_banner_parity()
     var scene: PackedScene = load("res://scenes/Main.tscn")
     var screen: Control = scene.instantiate()
     root.add_child(screen)
@@ -278,3 +279,60 @@ func _check_terminal_report_facts() -> void:
     assert(phases == 18 and armies == 38 and ledgers == 32 and relays == 24)
     panel.queue_free()
     print("PASS terminal report facts: 18 invalid phases, 38 invalid army records, 32 invalid economies, 24 invalid relay ledgers, exact recovery")
+
+# Compact and detailed result surfaces must agree, without guessing a
+# cause from malformed relay records or treating a lost match as victory.
+func _check_terminal_banner_parity() -> void:
+    var panel: Control = ResultsPanel.new()
+    root.add_child(panel)
+    var cases: int = 0
+    for winner in [0,1]:
+        var base: Dictionary = Session.start([
+            Roles.make_unit("A",0,Vector2i(1,1),"line"),
+            Roles.make_unit("X",1,Vector2i(8,5),"line")
+        ],Scenarios.terrain(0),winner,false,true,true)
+        base["winner"] = winner
+        for mode in range(6):
+            var state: Dictionary = base.duplicate(true)
+            match mode:
+                0:
+                    state.erase("control")
+                    state["units"][1-winner]["hp"] = 0
+                1:
+                    state["control"]["scores"][winner] = state["control"]["target"]
+                2:
+                    state.erase("control")
+                3:
+                    state["control"]["scores"][winner] = "999"
+                4:
+                    state["units"][0]["hp"] = "10"
+                5:
+                    state["winner"] = str(winner)
+            var frozen: Dictionary = state.duplicate(true)
+            for viewer in [0,1]:
+                var compact: Dictionary = ResultsData.banner(state,viewer)
+                var report: Dictionary = ResultsData.report(state)
+                panel.open_for(state,viewer)
+                assert(compact["valid"] == report["valid"] and panel.visible == report["valid"])
+                if mode >= 4:
+                    assert(compact["title"] == "RESULTADOS NO DISPONIBLES" and compact["summary"].is_empty())
+                    assert(not compact["relay_victory"] and not compact["victory"])
+                else:
+                    assert(compact["victory"] == (winner == viewer))
+                    assert(panel.title_label.text.contains(compact["title"]))
+                    assert(compact["detail"].contains(compact["summary"]))
+                    assert(compact["summary"].contains("HP restante: aliadas %d | enemigas %d." % [report["hp"][viewer],report["hp"][1-viewer]]))
+                    assert(compact["relay_victory"] == (mode == 1))
+                    assert(compact["summary"].contains("Senal final:") == (mode == 1))
+                    if mode in [2,3]:
+                        assert(compact["detail"].begins_with("Victoria registrada por el motor de batalla." if winner == viewer else "Derrota registrada por el motor de batalla."))
+                    elif mode == 1:
+                        assert(compact["detail"].begins_with("Control territorial asegurado." if winner == viewer else "El enemigo alcanzo la senal territorial."))
+                    else:
+                        assert(compact["detail"].begins_with("Objetivo cumplido." if winner == viewer else "Tu ejercito fue derrotado."))
+                assert(state == frozen)
+                cases += 1
+    assert(cases == 24)
+    assert(not ResultsData.banner(base,-1)["valid"])
+    panel.queue_free()
+    print("PASS terminal banner parity: 24 viewer/outcome combinations, confirmed causes and scores, unavailable data denied")
