@@ -55,7 +55,25 @@ class FinishIdentityTests(unittest.TestCase):
         m=dict(a08='V1.10.3 EN REVISION',a08_source_sha256='b'*64)
         if served is not None: m['a08_finish_source_sha256']=served
         if served_exhaust is not None: m['a08_exhaust_source_sha256']=served_exhaust
-        exec(PUBLIC,dict(a08_wing_seated='',a08_wing='',a08_wing_review='',a08_neutral='',a08_neutral_review='',a08_engine_macro='',a08_exhaust_review='',a08_exhaust=expected_exhaust,a08=m['a08'],a08_source=m['a08_source_sha256'],a08_finish=expected,manifest=m,page='href="?unidad=a08" '+m['a08']))
+        exec(PUBLIC,dict(a08_ventral='',a08_ventral_review='',a08_wing_seated='',a08_wing='',a08_wing_review='',a08_neutral='',a08_neutral_review='',a08_engine_macro='',a08_exhaust_review='',a08_exhaust=expected_exhaust,a08=m['a08'],a08_source=m['a08_source_sha256'],a08_finish=expected,manifest=m,page='href="?unidad=a08" '+m['a08']))
+    def test_public_ventral_identity(self):
+        manifest=dict(a08='V1.10.3 EN REVISION',a08_source_sha256='b'*64,
+            a08_ventral_source_sha256=DIGEST,a08_ventral_review='ventral-v1')
+        env=dict(a08_ventral=DIGEST,a08_ventral_review='ventral-v1',a08_wing_seated='',a08_wing='',
+            a08_wing_review='',a08_neutral='',a08_neutral_review='',a08_engine_macro='',
+            a08_exhaust_review='',a08_exhaust='',a08=manifest['a08'],a08_source=manifest['a08_source_sha256'],
+            a08_finish='',page='href="?unidad=a08" '+manifest['a08'])
+        exec(PUBLIC,dict(env,manifest=manifest))
+        for key in ('a08_ventral_source_sha256','a08_ventral_review'):
+            for value in (None,'wrong',''):
+                bad=dict(manifest)
+                if value is None:bad.pop(key)
+                else:bad[key]=value
+                with self.subTest(key=key,value=value),self.assertRaisesRegex(AssertionError,'Public A08 ventral'):
+                    exec(PUBLIC,dict(env,manifest=bad))
+        with self.assertRaisesRegex(AssertionError,'Public A08 ventral'):
+            exec(PUBLIC,dict(env,manifest=manifest,a08_ventral='',a08_ventral_review=''))
+
     def test_public_legacy_and_modern(self):
         self.public('',None); self.public(DIGEST,DIGEST)
     def test_public_wrong_or_missing(self):
@@ -434,6 +452,57 @@ for(const invalid of [{...end,draws:31},{...end,contexts:2},{...end,lost:1},null
             self.assertIn('      - name: '+gate,later)
         self.assertIn("if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_run')",WORKFLOW[deploy:])
         self.assertIn('timeout-minutes: 90',WORKFLOW)
+
+    def test_ventral_replay_wiring(self):
+        for key,env in [('a08_ventral_source_sha256','EXPECTED_A08_VENTRAL'),('a08_ventral_review','EXPECTED_A08_VENTRAL_REVIEW')]:
+            self.assertEqual(WORKFLOW.count(key+': ${{ steps.studio_identity.outputs.'+key+' }}'),1)
+            self.assertEqual(WORKFLOW.count(env+': ${{ needs.build.outputs.'+key+' }}'),2)
+        build=section(WORKFLOW,'      - name: Verify A08 in the same native WebGL Studio','      - name: Preserve exact A08 browser replay for public deployment')
+        public=section(WORKFLOW,'      - name: Confirm A08 opens in the actual public all-unit Studio','      - name: Archive actual PUBLIC A08 desktop and mobile evidence')
+        for marker in ('node build/qa/a08-browser/check-ventral.cjs','files+=(check-ventral.cjs ventral/receipt.json)','sha256sum -c SHA256SUMS','replay_sha256=%s'):
+            self.assertIn(marker,build)
+        for marker in ('EXPECTED_A08_REPLAY','sha256sum -c SHA256SUMS','check-ventral.cjs
+        for key,env in [('a08_wing_seated_source_sha256','EXPECTED_A08_WING_SEATED'),('a08_wing_source_sha256','EXPECTED_A08_WING'),('a08_wing_review','EXPECTED_A08_WING_REVIEW')]:
+            self.assertEqual(WORKFLOW.count(key+': ${{ steps.studio_identity.outputs.'+key+' }}'),1)
+            self.assertEqual(WORKFLOW.count(env+': ${{ needs.build.outputs.'+key+' }}'),2)
+        self.assertEqual(WORKFLOW.count('a08_neutral_review: ${{ steps.studio_identity.outputs.a08_neutral_review }}'),1)
+        self.assertEqual(WORKFLOW.count('EXPECTED_A08_NEUTRAL_REVIEW: ${{ needs.build.outputs.a08_neutral_review }}'),2)
+        self.assertEqual(WORKFLOW.count('a08_engine_macro: ${{ steps.studio_identity.outputs.a08_engine_macro }}'),1)
+        self.assertEqual(WORKFLOW.count('EXPECTED_A08_ENGINE_MACRO: ${{ steps.studio_identity.outputs.a08_engine_macro }}'),1)
+        self.assertEqual(WORKFLOW.count('EXPECTED_A08_ENGINE_MACRO: ${{ needs.build.outputs.a08_engine_macro }}'),2)
+        self.assertEqual(WORKFLOW.count('a08_finish_source_sha256: ${{ steps.studio_identity.outputs.a08_finish_source_sha256 }}'),1)
+        self.assertEqual(WORKFLOW.count('EXPECTED_A08_FINISH: ${{ steps.studio_identity.outputs.a08_finish_source_sha256 }}'),1)
+        self.assertEqual(WORKFLOW.count('EXPECTED_A08_FINISH: ${{ needs.build.outputs.a08_finish_source_sha256 }}'),2)
+        self.assertIn("output.write('a08_finish_source_sha256=' + info.get('a08_finish_source_sha256', '')",WORKFLOW)
+        self.assertEqual(WORKFLOW.count('a08_exhaust_source_sha256: ${{ steps.studio_identity.outputs.a08_exhaust_source_sha256 }}'),1)
+        self.assertEqual(WORKFLOW.count('EXPECTED_A08_EXHAUST: ${{ needs.build.outputs.a08_exhaust_source_sha256 }}'),2)
+        self.assertIn("output.write('a08_exhaust_source_sha256=' + info.get('a08_exhaust_source_sha256', '')",WORKFLOW)
+
+
+if __name__=='__main__': unittest.main()
+,'ventral/receipt.json
+        for key,env in [('a08_wing_seated_source_sha256','EXPECTED_A08_WING_SEATED'),('a08_wing_source_sha256','EXPECTED_A08_WING'),('a08_wing_review','EXPECTED_A08_WING_REVIEW')]:
+            self.assertEqual(WORKFLOW.count(key+': ${{ steps.studio_identity.outputs.'+key+' }}'),1)
+            self.assertEqual(WORKFLOW.count(env+': ${{ needs.build.outputs.'+key+' }}'),2)
+        self.assertEqual(WORKFLOW.count('a08_neutral_review: ${{ steps.studio_identity.outputs.a08_neutral_review }}'),1)
+        self.assertEqual(WORKFLOW.count('EXPECTED_A08_NEUTRAL_REVIEW: ${{ needs.build.outputs.a08_neutral_review }}'),2)
+        self.assertEqual(WORKFLOW.count('a08_engine_macro: ${{ steps.studio_identity.outputs.a08_engine_macro }}'),1)
+        self.assertEqual(WORKFLOW.count('EXPECTED_A08_ENGINE_MACRO: ${{ steps.studio_identity.outputs.a08_engine_macro }}'),1)
+        self.assertEqual(WORKFLOW.count('EXPECTED_A08_ENGINE_MACRO: ${{ needs.build.outputs.a08_engine_macro }}'),2)
+        self.assertEqual(WORKFLOW.count('a08_finish_source_sha256: ${{ steps.studio_identity.outputs.a08_finish_source_sha256 }}'),1)
+        self.assertEqual(WORKFLOW.count('EXPECTED_A08_FINISH: ${{ steps.studio_identity.outputs.a08_finish_source_sha256 }}'),1)
+        self.assertEqual(WORKFLOW.count('EXPECTED_A08_FINISH: ${{ needs.build.outputs.a08_finish_source_sha256 }}'),2)
+        self.assertIn("output.write('a08_finish_source_sha256=' + info.get('a08_finish_source_sha256', '')",WORKFLOW)
+        self.assertEqual(WORKFLOW.count('a08_exhaust_source_sha256: ${{ steps.studio_identity.outputs.a08_exhaust_source_sha256 }}'),1)
+        self.assertEqual(WORKFLOW.count('EXPECTED_A08_EXHAUST: ${{ needs.build.outputs.a08_exhaust_source_sha256 }}'),2)
+        self.assertIn("output.write('a08_exhaust_source_sha256=' + info.get('a08_exhaust_source_sha256', '')",WORKFLOW)
+
+
+if __name__=='__main__': unittest.main()
+,'node /tmp/a08-tested/check-ventral.cjs','test -s "$A08_VENTRAL_EVIDENCE_DIR/receipt.json"'):
+            self.assertIn(marker,public)
+        self.assertLess(public.index('sha256sum -c SHA256SUMS'),public.index('node /tmp/a08-tested/check-ventral.cjs'))
+        self.assertIn('a08_replay_sha256: ${{ steps.a08_browser.outputs.replay_sha256 }}',WORKFLOW)
 
     def test_workflow_wiring(self):
         for key,env in [('a08_wing_seated_source_sha256','EXPECTED_A08_WING_SEATED'),('a08_wing_source_sha256','EXPECTED_A08_WING'),('a08_wing_review','EXPECTED_A08_WING_REVIEW')]:
