@@ -3,11 +3,16 @@ extends SceneTree
 const ResultsData = preload("res://scripts/ui/ResultsData.gd")
 const Prefs = preload("res://scripts/ui/DisplayPreferences.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
+const Report = preload("res://scripts/ui/BattleReport.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Session = preload("res://scripts/core/BattleSession.gd")
+const Scenarios = preload("res://scripts/core/Scenarios.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
 
 func _run() -> void:
+    _check_public_battle_facts()
     var pref_path: String = Prefs.FILE_PATH
     var had_settings: bool = FileAccess.file_exists(pref_path)
     var saved_settings: PackedByteArray = FileAccess.get_file_as_bytes(pref_path) if had_settings else PackedByteArray()
@@ -263,3 +268,84 @@ func _check_exit_dialog_identity(main:Control,menu:Control)->void:
     main.home_menu.hide()
     menu.open_for(board,"Batalla")
     print("PASS command exit identity: nine stale confirmations denied, native OK and replay isolation")
+
+func _assert_field_parity(state: Dictionary, side: int, facts: Dictionary) -> void:
+    var text: String = Report.field_summary(state,side)
+    assert(text.begins_with(("%s: unidades %d | mover %d | atacar %d | HP %d" %
+        ["AZUL" if side == 0 else "ROJO",facts["allies"],facts["move_ready"],facts["attack_ready"],facts["hp"]])))
+    if facts["fog"]:
+        assert(text.contains("Contactos enemigos visibles: %d" % facts["contacts"]))
+    else:
+        assert(text.contains("%s: %d unidades activas" % ["ROJO" if side == 0 else "AZUL",facts["contacts"]]))
+
+func _check_public_battle_facts() -> void:
+    var rows: int = 0
+    var flags: int = 0
+    var resources: int = 0
+    var phases: int = 0
+    for side in [0,1]:
+        for fog in [false,true]:
+            var own: Dictionary = Roles.make_unit("A",side,Vector2i(1,1),"tank")
+            own["vision"] = 1
+            own["hp"] = 10 # Explicit test fixture, independent of the tank profile maximum.
+            var base: Dictionary = Session.start([own,Roles.make_unit("X",1-side,Vector2i(8,5),"line")],Scenarios.terrain(0),side,fog)
+            base["units"][0]["ammo"] = 3
+            base["units"][0]["fuel"] = 3
+            var canonical: Dictionary = Report.operational_snapshot(base,side)
+            assert(canonical["allies"] == 1 and canonical["hp"] == 10 and canonical["contacts"] == (0 if fog else 1), "Public facts %s/%s: %s" % [side,fog,canonical])
+            assert(canonical["move_ready"] == 1 and canonical["attack_ready"] == 1)
+            _assert_field_parity(base,side,canonical)
+            for field in ["id","faction","hp","pos"]:
+                var values: Array = {"id":[null,"",3,false,{},[]],
+                    "faction":[null,str(side),float(side),bool(side),-1,{}],
+                    "hp":[null,"10",10.0,true,0,{}],
+                    "pos":[null,"1,1",Vector2(1,1),Vector2i(-1,1),Vector2i(99,1),{}]}[field]
+                for value in values:
+                    var state: Dictionary = base.duplicate(true)
+                    state["units"][0][field] = value
+                    var frozen: Dictionary = state.duplicate(true)
+                    var actual: Dictionary = Report.operational_snapshot(state,side)
+                    assert(actual["allies"] == 0 and actual["hp"] == 0 and actual["move_ready"] == 0 and actual["attack_ready"] == 0)
+                    _assert_field_parity(state,side,actual)
+                    assert(state == frozen)
+                    rows += 1
+            for field in ["moved","acted"]:
+                for index in range(7):
+                    var state: Dictionary = base.duplicate(true)
+                    if index == 6:
+                        state["units"][0].erase(field)
+                    else:
+                        state["units"][0][field] = [null,"false",0,0.0,{},[]][index]
+                    var actual: Dictionary = Report.operational_snapshot(state,side)
+                    if field == "moved" and index == 6:
+                        assert(actual == canonical)
+                    else:
+                        assert(actual["allies"] == 1 and actual["hp"] == 10 and actual["move_ready"] == 0 and actual["attack_ready"] == 0)
+                    _assert_field_parity(state,side,actual)
+                    flags += 1
+            for field in ["ammo","fuel","move_points"]:
+                for value in [0,-1,"3",3.0,true,null]:
+                    var state: Dictionary = base.duplicate(true)
+                    state["units"][0][field] = value
+                    var actual: Dictionary = Report.operational_snapshot(state,side)
+                    assert(actual["allies"] == 1 and actual["hp"] == 10)
+                    assert(actual["attack_ready"] == (0 if field == "ammo" else 1))
+                    assert(actual["move_ready"] == (1 if field == "ammo" else 0))
+                    _assert_field_parity(state,side,actual)
+                    resources += 1
+            for mode in range(6):
+                var state: Dictionary = base.duplicate(true)
+                match mode:
+                    0: state["faction"] = 1-side
+                    1: state["faction"] = str(side)
+                    2: state["winner"] = 0
+                    3: state["winner"] = "-1"
+                    4: state.erase("winner")
+                    5: state["opening"] = {}
+                var actual: Dictionary = Report.operational_snapshot(state,side)
+                assert(actual["allies"] == 1 and actual["hp"] == 10 and actual["move_ready"] == 0 and actual["attack_ready"] == 0)
+                _assert_field_parity(state,side,actual)
+                phases += 1
+            assert(Report.operational_snapshot(base,side) == canonical)
+    assert(rows == 96 and flags == 56 and resources == 72 and phases == 24)
+    print("PASS battlefield public facts: 96 malformed rows, 56 action flags, 72 supply cases, 24 denied phases, exact field/dashboard parity")
