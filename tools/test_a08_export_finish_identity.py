@@ -266,7 +266,7 @@ class FinishIdentityTests(unittest.TestCase):
         self.assertEqual(result.returncode,0,result.stderr)
 
     def test_wing_hardware_receipt(self):
-        helper=section(BROWSER,'function verifyWingFittings(info)', '(async()=>{')
+        helper=section(BROWSER,'function verifyWingFittings(info)', '\n(async()=>{')
         script=helper+"""
 const names=[['LeadingEdgeArmor','ReviewLeadingJoint'],['DorsalShoulder','ReviewShoulderService'],['OuterWing','ReviewOuterService']];
 const parts=[-1,1].flatMap(side=>names.map(([support,name])=>({path:'Airframe/Wing_'+side+'/'+support+'/'+name,triangles:28,vertices:84,uv_count:84,opaque:true,visible:true,support_visible:true,albedo_size:[64,64],roughness_size:[64,64]})));
@@ -400,8 +400,7 @@ for(const invalid of [{...end,draws:31},{...end,contexts:2},{...end,lost:1},null
         result=subprocess.run(['node','-e',script],capture_output=True,text=True)
         self.assertEqual(result.returncode,0,result.stderr)
 
-    def test_priority_preview_keeps_public_gates(self):
-        focus='refs/heads/qa/a08-wing-web-priority-20261207'
+    def test_production_preview_keeps_public_gates(self):
         a08=WORKFLOW.index('      - name: Verify A08 in the same native WebGL Studio')
         engineer=WORKFLOW.index('      - name: Capture real Engineer WebGL canvas in Chromium')
         deploy=WORKFLOW.index('\n  deploy:')
@@ -409,12 +408,13 @@ for(const invalid of [{...end,draws:31},{...end,contexts:2},{...end,lost:1},null
         self.assertIn('npm install --no-save playwright-core pngjs',WORKFLOW[a08:engineer])
         self.assertIn('test "$EXPECTED_A08_WING_REVIEW" = wing-v1',WORKFLOW[a08:engineer])
         self.assertIn('name: tarvoka-a08-priority-candidate-package',WORKFLOW[a08:engineer])
+        self.assertIn("github.event_name == 'pull_request' && steps.studio_identity.outputs.source_commit == github.event.pull_request.head.sha",WORKFLOW[a08:engineer])
+        self.assertNotIn('qa/a08-wing-web-priority-20261207',WORKFLOW)
+        self.assertNotIn('staging/a08-wing-guard-three-comparisons-20261207',WORKFLOW)
+        self.assertNotIn('integration/a08-wing-web-provenance-20261207',WORKFLOW)
         later=WORKFLOW[engineer:deploy]
-        steps=re.split(r'(?=^      - name: )',later,flags=re.M)
-        self.assertGreaterEqual(len(steps),25)
-        for step in steps:
-            if step.startswith('      - name: '):
-                self.assertIn("if: github.ref != '"+focus+"'",step)
+        for gate in ["Verify real Guard grip entry in desktop and mobile WebGL","Verify actual Guard experimental comparison pointer input","Archive real Guard experimental WebGL pointer comparison","Preserve tested Guard browser replay for public deployment","Archive actual Guard WebGL entry evidence","Verify actual medical model on desktop and landscape mobile","Verify actual V97 sniper on desktop and landscape mobile","Archive actual V97 sniper browser evidence","Independently verify actual medical PNGs and native bundle before deployment","Preserve independent medical auditor and exact pre-deploy receipt","Archive exact medical WebGL proof and reusable test","Verify actual logistic model in desktop and landscape mobile WebGL","Archive exact logistic browser evidence","Archive V95 candidate browser evidence","Archive real G05 WebGL evidence","Verify A02 direct links in the real shared WebGL studio","Verify M01 in the actual shared WebGL studio and archive reusable proof","Archive exact M01 reusable WebGL proof","Verify M07 in the actual shared WebGL Studio","Archive M07 candidate native WebGL evidence","Archive verified M07 review bundle without public deployment","Verify M03 in the actual shared WebGL Studio","Archive M03 candidate native WebGL evidence","Verify A07 is the actual native fighter in unified WebGL","Verify A08 in the same native WebGL Studio","Preserve exact A08 browser replay for public deployment","Archive A08 shared native and browser evidence","Archive real A07 unified WebGL proof","Archive A02 shared native selector and controls evidence","Archive A02 shared browser proof","Archive native destroyer WebGL evidence","Archive M01 native WebGL evidence","Upload GitHub Pages web site"]:
+            self.assertIn('      - name: '+gate,later)
         self.assertIn("if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_run')",WORKFLOW[deploy:])
         self.assertIn('timeout-minutes: 90',WORKFLOW)
 
