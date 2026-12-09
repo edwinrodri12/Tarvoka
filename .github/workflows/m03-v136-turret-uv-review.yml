@@ -1,0 +1,212 @@
+name: TARVOKA M03 V1.36 turret UV native and tactical review
+on:
+  push:
+    branches: [art/m03-v136-turret-uv-finish-20261209]
+    paths: ['.github/workflows/m03-v136-turret-uv-review.yml']
+concurrency:
+  group: m03-v136-turret-uv-review
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  corvette:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Godot 4.3
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          /tmp/Godot_v4.3-stable_linux.x86_64 --version
+      - name: Import and render M03 prototype
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m03-v1
+          git rev-parse HEAD > build/qa/m03-v1/checkout.txt
+          sha256sum scripts/ui/M03CorvetteV1.gd tests/test_m03_corvette_v1.gd > build/qa/m03-v1/source-sha256.txt
+          if test ! -f scripts/ui/CombinedArtStudioWeb.gd && test -f scripts/ui/BastionStudioAdapter.gd; then
+            mv scripts/ui/BastionStudioAdapter.gd /tmp/
+          fi
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/m03-v1/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/m03-v1/import.log; then exit 1; fi
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m03_corvette_v1.gd 2>&1 | tee build/qa/m03-v1/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m03-v1/native.log; then exit 1; fi
+          grep -F 'PASS M03 V1.36: 27 variants, 135 states, 24 actual native renders' build/qa/m03-v1/native.log
+          test "$(find build/qa/m03-v1 -name '*.png' | wc -l)" -eq 24
+          grep -F 'PASS M03 V1.36 muzzle: assembled depth rays, four rim quadrants and three actual macro rasters' build/qa/m03-v1/native.log
+          test "$(find build/qa/m03-muzzle-closeup -name '*.png' | wc -l)" -eq 3
+          sha256sum build/qa/m03-muzzle-closeup/*.png > build/qa/m03-muzzle-closeup/sha256.txt
+          git rev-parse HEAD > build/qa/m03-muzzle-closeup/checkout.txt
+      - name: Independent evidence audit and host-owned controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s tools -p 'test_review_m03_evidence.py' -v
+          python3 -B tools/review_m03_evidence.py build/qa/m03-v1 --revision 1.36 --checkout "$(git rev-parse HEAD)" --art scripts/ui/M03CorvetteV1.gd --test tests/test_m03_corvette_v1.gd
+          python3 -B tools/review_m03_evidence.py build/qa/m03-v1 --revision 1.36 --checkout "$(git rev-parse HEAD)" --art scripts/ui/M03CorvetteV1.gd --test tests/test_m03_corvette_v1.gd --verify
+          timeout 90s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m03_studio_controls_v1.gd 2>&1 | tee build/qa/m03-v1/controls.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' build/qa/m03-v1/controls.log; then exit 1; fi
+          grep -F 'PASS M03 native controls: actual buttons, selectors, rebuild, delayed effects, sinking and detach' build/qa/m03-v1/controls.log
+          timeout 90s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m03_studio_frame_v1.gd 2>&1 | tee build/qa/m03-v1/frame.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' build/qa/m03-v1/frame.log; then exit 1; fi
+          grep -F 'PASS M03 shared-camera helper: three viewport shapes, two aspect modes, four angles, stable D4 and zoom' build/qa/m03-v1/frame.log
+          grep -F 'PASS M03 default host yaw: longitudinal profile, bow, four actual inspection rasters' build/qa/m03-v1/frame.log
+          grep -F 'PASS M03 precise frame: actual physical vertices, conservative FX envelope, 28 intermediate action rasters' build/qa/m03-v1/frame.log
+          test "$(find build/qa/m03-inspection-angle -name '*.png' | wc -l)" -eq 4
+          grep -F 'PASS M03 visible-side impact: both flanks, two viewport sizes, eight real effect rasters and exact restoration' build/qa/m03-v1/frame.log
+          test "$(find build/qa/m03-impact-preview -name '*.png' | wc -l)" -eq 8
+          sha256sum scripts/ui/M03StudioFrameV1.gd tests/test_m03_studio_frame_v1.gd > build/qa/m03-v1/frame-sha256.txt
+          sha256sum scripts/ui/M03StudioControlsV1.gd tests/test_m03_studio_controls_v1.gd tools/review_m03_evidence.py tools/test_review_m03_evidence.py scripts/ui/VisualStyle.gd tools/review_m01_evidence.py > build/qa/m03-v1/controls-audit-sha256.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-m03-v136-native
+          path: build/qa/m03-v1/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-m03-v136-inspection-angle
+          path: build/qa/m03-inspection-angle/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-m03-v136-visible-side-impact
+          path: build/qa/m03-impact-preview/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-m03-v136-muzzle-closeup
+          path: build/qa/m03-muzzle-closeup/
+          if-no-files-found: warn
+          retention-days: 14
+  comparison:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Godot 4.3 real comparison
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          mkdir -p build/qa/m03-bastion
+          git rev-parse HEAD > build/qa/m03-bastion/checkout.txt
+          sha256sum scripts/ui/M03CorvetteV1.gd scripts/ui/UnitModels3D.gd scripts/ui/APCFinishV3.gd scripts/ui/APCFinishV6.gd scripts/ui/APCDamageV7.gd scripts/ui/APCRearDesignV10.gd scripts/ui/APCExteriorV11.gd scripts/ui/APCTurretV12.gd scripts/ui/APCSurfaceV13.gd scripts/ui/APCWheelV14.gd scripts/ui/APCUndercarriageV15.gd scripts/ui/APCJointFinishV16.gd scripts/ui/APCContourV17.gd scripts/ui/APCWheelwellV18.gd scripts/ui/APCUnifiedFlankV19.gd scripts/ui/APCMicrodetailV20.gd scripts/ui/APCMaterialFinishV21.gd scripts/ui/APCWeatherFinishV22.gd scripts/ui/APCTireFinishV23.gd scripts/ui/APCRubberArchV24.gd scripts/ui/APCClosedTiresV25.gd tests/test_m03_bastion_comparison.gd > build/qa/m03-bastion/source-sha256.txt
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/m03-bastion/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/m03-bastion/import.log; then exit 1; fi
+          timeout 240s xvfb-run -a -s '-screen 0 1280x900x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m03_bastion_comparison.gd 2>&1 | tee build/qa/m03-bastion/comparison.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' build/qa/m03-bastion/comparison.log; then exit 1; fi
+          grep -F 'PASS M03 BASTION DAMAGE COMPARISON: 18 real D0/D3/repaired rasters; M03 repair exact; artistic approval pending' build/qa/m03-bastion/comparison.log
+          grep -F 'PASS M03 BASTION DETAIL: six native D0 frames, equal projected framing without damage margin' build/qa/m03-bastion/comparison.log
+          grep -F 'PASS M03 COMPACTION: 9 fixed-camera rasters, equal triangles and reduced actual draw calls' build/qa/m03-bastion/comparison.log
+          test "$(find build/qa/m03-bastion -maxdepth 1 -name '*.png' | wc -l)" -eq 18
+          test "$(find build/qa/m03-bastion/detail -name '*.png' | wc -l)" -eq 6
+          test "$(find build/qa/m03-bastion/compact -name '*.png' | wc -l)" -eq 9
+          sha256sum build/qa/m03-bastion/*.png build/qa/m03-bastion/detail/*.png build/qa/m03-bastion/compact/*.png > build/qa/m03-bastion/raster-sha256.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-v136-turret-uv-comparison
+          path: build/qa/m03-bastion/
+          retention-days: 14
+  exact-parity:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Godot 4.3
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Exact pinned tactical reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m03-exact-parity
+          git show 657fe977ce71f3543bd0db4051e536adfdcaecba:scripts/ui/M03CorvetteV1.gd > /tmp/m03-baseline.gd
+          git rev-parse HEAD > build/qa/m03-exact-parity/checkout.txt
+          sha256sum /tmp/m03-baseline.gd scripts/ui/M03CorvetteV1.gd tests/test_m03_exact_tactical_parity.gd > build/qa/m03-exact-parity/source-sha256.txt
+          if test ! -f scripts/ui/CombinedArtStudioWeb.gd && test -f scripts/ui/BastionStudioAdapter.gd; then
+            mv scripts/ui/BastionStudioAdapter.gd /tmp/
+          fi
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/m03-exact-parity/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/m03-exact-parity/import.log; then exit 1; fi
+          timeout 120s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m03_exact_tactical_parity.gd -- /tmp/m03-baseline.gd 2>&1 | tee build/qa/m03-exact-parity/parity.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|parity mismatch' build/qa/m03-exact-parity/parity.log; then exit 1; fi
+          grep -Fx 'PASS M03 tactical exact source parity: 414 snapshots, all factions, LOD6/8' build/qa/m03-exact-parity/parity.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-v136-exact-tactical-parity
+          path: build/qa/m03-exact-parity/
+          retention-days: 14
+  battle:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Godot 4.3 actual tactical test
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m03-battle
+          curl --fail --location --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          if test ! -f scripts/ui/CombinedArtStudioWeb.gd && test -f scripts/ui/BastionStudioAdapter.gd; then mv scripts/ui/BastionStudioAdapter.gd /tmp/; fi
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/m03-battle/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/m03-battle/import.log; then exit 1; fi
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m03_tactical_v1.gd 2>&1 | tee build/qa/m03-battle/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' build/qa/m03-battle/native.log; then exit 1; fi
+          grep -F 'PASS M03 tactical: existing role, fleet LOD, two fog viewers, actual water move and combat, two captures' build/qa/m03-battle/native.log
+          test "$(find build/qa/m03-battle -name '*.png' | wc -l)" -eq 2
+          timeout 90s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m03_battle_motion_v1.gd 2>&1 | tee build/qa/m03-battle/playback.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' build/qa/m03-battle/playback.log; then exit 1; fi
+          grep -F 'PASS M03 public playback: navigation, observed guards, delayed combat, confirmed sink and refresh' build/qa/m03-battle/playback.log
+          sha256sum scripts/ui/M03BattleMotionV1.gd tests/test_m03_battle_motion_v1.gd > build/qa/m03-battle/playback-sha256.txt
+          timeout 90s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m03_battle_receipts_v1.gd 2>&1 | tee build/qa/m03-battle/receipts.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' build/qa/m03-battle/receipts.log; then exit 1; fi
+          grep -F 'PASS M03 committed receipt bridge: real engine move and fatal attack, exact identity, mutation, fog and wreck refresh' build/qa/m03-battle/receipts.log
+          sha256sum scripts/ui/M03BattleReceiptsV1.gd tests/test_m03_battle_receipts_v1.gd > build/qa/m03-battle/receipts-sha256.txt
+          timeout 150s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m03_live_map_v1.gd 2>&1 | tee build/qa/m03-battle/live.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' build/qa/m03-battle/live.log; then exit 1; fi
+          grep -F 'PASS M03 live map: real player preview, cancel, movement, attack, wreck refresh, detailed and fast AI' build/qa/m03-battle/live.log
+          grep -F 'M03 LIVE RASTERS: five actual shared viewport captures and two same-camera phase comparisons' build/qa/m03-battle/live.log
+          test "$(find build/qa/m03-battle -name '*.png' | wc -l)" -eq 7
+          sha256sum scripts/ui/Battle3DMapView.gd scripts/ui/TouchBoard.gd scripts/ui/Battle3DOrders.gd tests/test_m03_live_map_v1.gd > build/qa/m03-battle/live-sha256.txt
+          git rev-parse HEAD > build/qa/m03-battle/checkout.txt
+          sha256sum scripts/ui/M03CorvetteV1.gd scripts/ui/BattleTerrain3D.gd scripts/ui/FactionIdentity.gd scripts/core/BattleSession.gd scripts/core/BattleActions.gd scripts/core/ModernArsenal.gd scripts/core/MoveActions.gd scripts/core/UnitRoles.gd scripts/core/UnitRosterContract.gd scripts/core/Visibility.gd tests/test_m03_tactical_v1.gd > build/qa/m03-battle/source-sha256.txt
+          python3 -B tools/review_m03_tactical_proof.py build/qa/m03-battle --source . --checkout "$(git rev-parse HEAD)" --record-dependencies
+          python3 -B -m unittest discover -s tools -p 'test_review_m03_tactical_proof.py' -v 2>&1 | tee build/qa/m03-battle/auditor-tests.log
+          python3 -B tools/review_m03_tactical_proof.py build/qa/m03-battle --source . --checkout "$(git rev-parse HEAD)" | tee build/qa/m03-battle/audit.log
+          python3 -B tools/review_m03_tactical_proof.py build/qa/m03-battle --source . --checkout "$(git rev-parse HEAD)" --verify
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-v136-tactical-candidate
+          path: build/qa/m03-battle/
+          if-no-files-found: warn
+          retention-days: 14
