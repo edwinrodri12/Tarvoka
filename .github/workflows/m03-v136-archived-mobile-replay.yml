@@ -1,0 +1,80 @@
+name: TARVOKA M03 V1.36 exact archived mobile certification
+on:
+  push:
+    branches: [qa/m03-v136-exact-mobile-replay-20261209]
+    paths: ['.github/workflows/m03-v136-archived-mobile-replay.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify and replay exact archived Godot package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BROWSER_ID: '16311743216'
+          BROWSER_HASH: '408368584ca08686cbc36cb1d9c90f01652272f0e3264c5c54b1cb2de0fbc8d6'
+          PAGES_ID: '16312008873'
+          PAGES_HASH: 'f0616c1c7d548ff066c553c6de886dd1fd78a8fddc95007e4e06a6ad6c7e4e5f'
+          M03_ARCHIVE_ROOT: /tmp/m03-mobile-root
+        run: |
+          set -euo pipefail
+          [[ "$BROWSER_ID" =~ ^[1-9][0-9]*$ && "$PAGES_ID" =~ ^[1-9][0-9]*$ ]]
+          [[ "$BROWSER_HASH" =~ ^[a-f0-9]{64}$ && "$PAGES_HASH" =~ ^[a-f0-9]{64}$ ]]
+          python3 -B -m unittest discover -s tools -p 'test_download_m03_archive.py' -v
+          python3 -B tools/download_m03_archive.py "$REPO" "$BROWSER_ID" "$BROWSER_HASH" /tmp/m03-browser.zip
+          python3 -B tools/download_m03_archive.py "$REPO" "$PAGES_ID" "$PAGES_HASH" /tmp/m03-pages.zip
+          PYTHONPATH=tools python3 -B - <<'PY'
+          import os, json, shutil, tarfile, zipfile
+          from pathlib import Path
+          from review_m03_cross_proof import browser_sources, read_zip, verify_bundle, commit, digest
+          root=Path(os.environ['M03_ARCHIVE_ROOT'])
+          root.mkdir(exist_ok=False)
+          web=read_zip('/tmp/m03-browser.zip')
+          manifest=browser_sources(web,{})
+          assert commit(manifest['source_commit']) and digest(manifest['bundle_sha256'])
+          assert manifest['m03']=='V1.36'
+          assert manifest['source_commit']=='c04c4932a0a5df50250e39f49a1942f0ad41bb6c'
+          verify_bundle('/tmp/m03-pages.zip',manifest)
+          with zipfile.ZipFile('/tmp/m03-pages.zip') as archive:
+              with archive.open('artifact.tar') as stream, tarfile.open(fileobj=stream,mode='r|') as tar:
+                  for member in tar:
+                      name=member.name.removeprefix('./')
+                      if member.isfile() and '/' not in name and (name.startswith('index.') or name=='studio-version.json'):
+                          with (root/name).open('xb') as dest:
+                              shutil.copyfileobj(tar.extractfile(member),dest)
+          with open(os.environ['GITHUB_ENV'],'a') as env:
+              env.write('M03_EXPECTED_SOURCE='+manifest['source_commit']+'\n')
+              env.write('M03_EXPECTED_BUNDLE='+manifest['bundle_sha256']+'\n')
+          PY
+      - name: Replay genuine mobile touches and independently verify pixels
+        env:
+          M03_ARCHIVE_ROOT: /tmp/m03-mobile-root
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright-core pngjs
+          node --check tools/check_m03_mobile_touch.cjs
+          python3 -m http.server 8137 --bind 127.0.0.1 --directory "$M03_ARCHIVE_ROOT" >/tmp/m03-mobile-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 20); do curl -fsS http://127.0.0.1:8137/studio-version.json >/dev/null && break; sleep 1; done
+          node tools/check_m03_mobile_touch.cjs
+          python3 -B tools/review_m03_mobile_touch.py build/qa/m03-mobile-touch /tmp/m03-browser.zip /tmp/m03-pages.zip | tee /tmp/m03-mobile-independent.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-mobile-exact-package-proof
+          path: |
+            build/qa/m03-mobile-touch/
+            /tmp/m03-mobile-independent.json
+          if-no-files-found: warn
+          retention-days: 14
