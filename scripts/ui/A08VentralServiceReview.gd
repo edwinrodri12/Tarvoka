@@ -134,6 +134,9 @@ static func apply(root:Node3D)->bool:
 
 static func remove(root:Node3D)->bool:
     if not is_instance_valid(root) or not root.has_meta(FLAG):return false
+    # The optional relief layer depends on the certified service plates.
+    # Reject out-of-order removal without changing either layer.
+    if root.has_meta("a08_ventral_relief_review"):return false
     var live:Array[MeshInstance3D]=parts(root)
     if live.size()!=NAMES.size():return false
     for part in live:part.free()

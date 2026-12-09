@@ -1,0 +1,69 @@
+extends RefCounted
+## Optional inspection stack. Does not modify Art.build, gameplay or Studio.
+## All transitions happen synchronously on the same actor. Zero means the
+## certified wing predecessor; levels 1/2/3 add plates/grilles/aft rails.
+const Wing=preload("res://scripts/ui/A08WingJoinFinishReview.gd")
+const Ventral=preload("res://scripts/ui/A08VentralServiceReview.gd")
+const Relief=preload("res://scripts/ui/A08VentralReliefReview.gd")
+const Aft=preload("res://scripts/ui/A08AftVentralRailsReview.gd")
+const MAX_LEVEL:int=3
+
+static func level(root:Node3D)->int:
+    if not is_instance_valid(root):return -1
+    var lod:int=int(root.get_meta("a08_lod",0))
+    if lod not in [6,8,13]:return -1
+    var flags:Array[bool]=[root.has_meta(Ventral.FLAG),root.has_meta(Relief.FLAG),root.has_meta(Aft.FLAG)]
+    var counts:Array[int]=[Ventral.parts(root).size(),Relief.parts(root).size(),Aft.parts(root).size()]
+    var budgets:Array[int]=[int(root.get_meta("a08_ventral_triangles",0)),int(root.get_meta("a08_ventral_relief_triangles",0)),int(root.get_meta("a08_aft_rail_triangles",0))]
+    var expected_counts:Array[int]=[4,2,2]
+    var expected_budgets:Array[int]=[128,256,192]
+    var active:int=0
+    for i in range(MAX_LEVEL):
+        if flags[i]:
+            if i!=active or counts[i]!=expected_counts[i] or budgets[i]!=expected_budgets[i]:return -1
+            active+=1
+        elif counts[i]!=0 or budgets[i]!=0:return -1
+    if active>0 and (lod!=13 or not root.has_meta(Wing.FLAG)):return -1
+    return active
+
+static func _add(root:Node3D,index:int)->bool:
+    match index:
+        1:return Ventral.apply(root)
+        2:return Relief.apply(root)
+        3:return Aft.apply(root)
+    return false
+
+static func _drop(root:Node3D,index:int)->bool:
+    match index:
+        1:return Ventral.remove(root)
+        2:return Relief.remove(root)
+        3:return Aft.remove(root)
+    return false
+
+static func set_level(root:Node3D,target:int)->bool:
+    if target<0 or target>MAX_LEVEL:return false
+    var start:int=level(root)
+    if start<0:return false
+    if target>0 and (int(root.get_meta("a08_lod",0))!=13 or not root.has_meta(Wing.FLAG)):return false
+    if start==target:return true
+    if target>start:
+        var added:int=start
+        for index in range(start+1,target+1):
+            if not _add(root,index):
+                # A failed layer is atomic itself. Undo only this call's
+                # additions, never a previously active layer.
+                for undo in range(added,start,-1):
+                    if not _drop(root,undo):
+                        push_error("A08 ventral stack rollback failed")
+                        return false
+                if level(root)!=start:push_error("A08 ventral stack rollback state mismatch")
+                return false
+            added=index
+    else:
+        # Preflight above rejects incomplete topology and dependency flags.
+        # Remove in dependency order. No asynchronous actions occur here.
+        for index in range(start,target,-1):
+            if not _drop(root,index):
+                push_error("A08 ventral stack dependency removal failed")
+                return false
+    return level(root)==target
