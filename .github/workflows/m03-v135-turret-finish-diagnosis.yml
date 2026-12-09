@@ -29,6 +29,7 @@ jobs:
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' build/qa/m03-turret-finish-diagnosis/stability.log; then exit 1; fi
           grep -Fx 'PASS M03 turret finish diagnosis: 24 actual macro rasters, unchanged geometry and six exact restorations' build/qa/m03-turret-finish-diagnosis/stability.log
           test "$(find build/qa/m03-turret-finish-diagnosis -name '*.png' | wc -l)" -eq 24
+          grep -F 'M03 turret UV normal roundtrip faction=' build/qa/m03-turret-finish-diagnosis/stability.log
           sha256sum build/qa/m03-turret-finish-diagnosis/*.png build/qa/m03-turret-finish-diagnosis/stability.json > build/qa/m03-turret-finish-diagnosis/raster-sha256.txt
       - uses: actions/upload-artifact@v4
         if: always()
