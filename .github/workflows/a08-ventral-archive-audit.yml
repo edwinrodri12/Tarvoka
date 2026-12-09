@@ -1,0 +1,22 @@
+name: TARVOKA A08 independent seventh archive audit
+on:
+  push:
+    branches: ['qa/a08-ventral-artifact-audit-20261209']
+    paths: ['tools/review_a08_ventral_webgl_archive.py','tools/test_a08_ventral_webgl_archive.py','.github/workflows/a08-ventral-archive-audit.yml']
+permissions:
+  contents: read
+jobs:
+  audit-fixtures:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify independent archive and raster rejection fixtures
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-pil
+          /usr/bin/python3 -m py_compile tools/review_a08_ventral_webgl_archive.py tools/test_a08_ventral_webgl_archive.py
+          /usr/bin/python3 tools/test_a08_ventral_webgl_archive.py -v
