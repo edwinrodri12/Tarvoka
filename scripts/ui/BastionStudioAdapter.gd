@@ -9123,6 +9123,8 @@ func _a08_entry_evidence() -> Dictionary:
             actions.append(str(spec["action"]))
     var result:Dictionary={"role":_role,"revision":str(model_root.get_meta("a08_revision","")),"same_selector":role_picker.selected==P06Models.ROLES.find("bomber"),"lod":int(model_root.get_meta("a08_lod",0)),"stage":A08PreviewArt.stage(model_root),"factions":faction_picker.item_count,"damage_states":damage_picker.item_count,"visible_meshes":meshes,"triangles":triangles,"transparent":transparent,"actions":actions,"width_ratio":bounds.size.x/maxf(0.001,h*aspect),"height_ratio":bounds.size.y/maxf(0.001,h)}
     result["model_holder"]=_guard_control_full_rect(model_holder)
+    if _a08_focus=="bottom" and _a08_wing_requested:
+        result["focus"]="bottom"
     if _a08_focus=="engines":
         result["focus"]="engines"
         result["center_x_ratio"]=bounds.get_center().x/maxf(0.001,h*aspect)
