@@ -13,9 +13,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          fetch-depth: 0
           persist-credentials: false
-      - name: Measure rebuild stability with actual Godot 4.3
+      - name: Measure actual turret finish locality with Godot 4.3
         run: |
           set -euo pipefail
           mkdir -p build/qa/m03-turret-faction-parity
