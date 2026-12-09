@@ -5,7 +5,6 @@ class_name TarvokaMoveRiskComparison
 # enemy threat inspector and real terrain cover; this is not a prediction of
 # hidden enemy orders or guaranteed future damage.
 const Rules = preload("res://scripts/core/Rules.gd")
-const Hints = preload("res://scripts/core/TacticalHints.gd")
 const Threat = preload("res://scripts/ui/ThreatAwarenessData.gd")
 
 static func evaluate(state: Dictionary, pending: Dictionary,
@@ -21,26 +20,16 @@ static func evaluate(state: Dictionary, pending: Dictionary,
     var destination = pending.get("cell",null)
     if unit_id.is_empty() or not destination is Vector2i or not Rules.inside(destination,state["terrain"]):
         return invalid
-    # Check actor identity and position before invoking the core hints.
-    var source: Vector2i = Vector2i(-1,-1)
-    for unit in state["units"]:
-        if unit is Dictionary and unit.get("id") is String and unit["id"] == unit_id and unit.get("faction") is int and unit["faction"] == viewer and unit.get("hp") is int and unit["hp"] > 0:
-            if not unit.get("pos") is Vector2i:
-                return invalid
-            source = unit["pos"]
-            break
-    if not Rules.inside(source,state["terrain"]) or source == destination:
+    # The shared advisor validates actor, legal destination and current
+    # sight before computing any enemy threat. Do not repeat its route search.
+    var quote: Dictionary={}
+    var risk: Dictionary=Threat.preview_with_routes(state,unit_id,viewer,vs_ai,[destination],quote)
+    if not risk["valid"] or quote.is_empty():
         return invalid
-    # Confirmations can become stale after a restored save or another action.
-    # Never describe an illegal destination as if it were reachable.
-    var legal_moves: Dictionary = Hints.for_unit(state,unit_id).get("moves",{})
-    if not legal_moves.has(destination):
-        return invalid
-    # This calculation intentionally works without enabling the optional
-    # full-map "Riesgo" overlay. The panel is shown only for a pending move.
-    var risk: Dictionary = Threat.preview(state,unit_id,viewer,vs_ai)
-    var cells: Dictionary = risk.get("cells",{})
-    if not bool(risk.get("valid",false)) or not cells.has(source) or not cells.has(destination):
+    var source: Vector2i=quote["source"]
+    var legal_moves: Dictionary=quote["moves"]
+    var cells: Dictionary=risk["cells"]
+    if not cells.has(source) or not cells.has(destination):
         return invalid
     var current: Dictionary = cells[source]
     var target: Dictionary = cells[destination]
