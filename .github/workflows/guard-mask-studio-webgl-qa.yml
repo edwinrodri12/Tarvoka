@@ -7,6 +7,9 @@ on:
       - 'tools/check_guard_lower_face_webgl.cjs'
       - '.github/workflows/guard-mask-studio-webgl-qa.yml'
   workflow_dispatch:
+concurrency:
+  group: guard-mask-studio-webgl-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -17,6 +20,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Preflight exact manifest source inventory
+        run: |
+          set -euo pipefail
+          for piece in LowerBodyReview HeadComparison CurvedVisorReview EarSurfaceReview ShellComparison HelmetShellReview NeckCollarReview HelmetTrim MaskSurfaceReview JawReview LowerMaskReview MaskStudioModes; do
+            test -s "scripts/ui/InfantryGuard$piece.gd"
+          done
+          node --check tools/check_guard_lower_face_webgl.cjs
+          node --check tools/check_guard_mask_studio_modes_webgl.cjs
       - name: Install Godot 4.3 and single threaded Web templates
         run: |
           set -euo pipefail
@@ -73,7 +84,7 @@ jobs:
           from pathlib import Path
           def digest(p):return hashlib.sha256(Path(p).read_bytes()).hexdigest()
           manifest={'source_commit':os.environ['GITHUB_SHA'],'bundle_sha256':digest('build/web/index.pck')}
-          for key,file in {'guard_lower_body':'LowerBodyReview','guard_head_comparison':'HeadComparison','guard_curved_visor':'CurvedVisorReview','guard_ear_surface':'EarSurfaceReview','guard_shell_comparison':'ShellComparison','guard_helmet_shell':'HelmetShellReview','guard_neck_collar':'NeckCollarReview','guard_trim':'HelmetTrimReview','guard_mask_surface':'MaskSurfaceReview','guard_jaw':'JawReview','guard_lower_mask':'LowerMaskReview','guard_mask_studio_modes':'MaskStudioModes'}.items():
+          for key,file in {'guard_lower_body':'LowerBodyReview','guard_head_comparison':'HeadComparison','guard_curved_visor':'CurvedVisorReview','guard_ear_surface':'EarSurfaceReview','guard_shell_comparison':'ShellComparison','guard_helmet_shell':'HelmetShellReview','guard_neck_collar':'NeckCollarReview','guard_trim':'HelmetTrim','guard_mask_surface':'MaskSurfaceReview','guard_jaw':'JawReview','guard_lower_mask':'LowerMaskReview','guard_mask_studio_modes':'MaskStudioModes'}.items():
               manifest[key+'_sha256']=digest('scripts/ui/InfantryGuard'+file+'.gd')
           Path('build/web/studio-version.json').write_text(json.dumps(manifest,indent=2))
           PY
