@@ -1,5 +1,5 @@
 extends "res://tests/test_a08_aft_ventral_rails_review.gd"
-const Skin=preload("res://scripts/ui/A08VentralSkinDetailReview.gd")
+const VentralSkin=preload("res://scripts/ui/A08VentralSkinDetailReview.gd")
 const SKIN_OUT:String="res://build/qa/a08-ventral-skin"
 var skin_pairs:int=0
 var skin_cycles:int=0
@@ -35,16 +35,16 @@ func compare_skin(a:Node3D,b:Node3D,active:bool)->void:
         if pm==null or qm==null:continue
         check(pm.albedo_color==qm.albedo_color and pm.normal_texture==qm.normal_texture and pm.normal_scale==qm.normal_scale and pm.roughness==qm.roughness and pm.metallic==qm.metallic and pm.transparency==qm.transparency,"same physical properties and faction")
         var changed:bool=active and str(path)=="Airframe/Fuselage"
-        check(qm.albedo_texture==(Skin.texture(false) if changed else pm.albedo_texture) and qm.roughness_texture==(Skin.texture(true) if changed else pm.roughness_texture),"only intended hull texture")
-    check(b.has_meta(Skin.FLAG)==active,"hero-only activation")
+        check(qm.albedo_texture==(VentralSkin.texture(false) if changed else pm.albedo_texture) and qm.roughness_texture==(VentralSkin.texture(true) if changed else pm.roughness_texture),"only intended hull texture")
+    check(b.has_meta(VentralSkin.FLAG)==active,"hero-only activation")
 
 func verify_textures()->void:
     for rough in [false,true]:
-        var original:=Skin.Neutral._texture(true,rough)
+        var original:=VentralSkin.Neutral._texture(true,rough)
         var before:Image=original.get_image()
         var bytes:PackedByteArray=before.get_data()
-        var result:=Skin.texture(rough)
-        check(result!=null and result==Skin.texture(rough),"immutable shared cached texture")
+        var result:=VentralSkin.texture(rough)
+        check(result!=null and result==VentralSkin.texture(rough),"immutable shared cached texture")
         if result==null:continue
         var after:Image=result.get_image()
         check(after.get_size()==Vector2i(256,256) and after.has_mipmaps(),"same bounded atlas with mipmaps")
@@ -54,7 +54,7 @@ func verify_textures()->void:
             for x in range(256):
                 var p:=Vector2i(x,y)
                 var allowed:bool=false
-                for area in Skin.regions():
+                for area in VentralSkin.regions():
                     if area.has_point(p):allowed=true
                 var c:Color=after.get_pixelv(p)
                 if c!=before.get_pixelv(p):
@@ -68,7 +68,7 @@ func _run()->void:
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(SKIN_OUT))==OK,"output")
     verify_textures()
     var denied:=eighth(0,13)
-    check(not Skin.apply(denied),"aft predecessor mandatory")
+    check(not VentralSkin.apply(denied),"aft predecessor mandatory")
     denied.free()
     for faction in range(-1,8):
         for lod in [6,8,13]:
@@ -79,7 +79,7 @@ func _run()->void:
             var enabled:bool=lod==13
             var original:=skin_state(b)
             var geometry:=skin_state(b,true)
-            check(Skin.apply(b)==enabled and not Skin.apply(b),"explicit hero activation")
+            check(VentralSkin.apply(b)==enabled and not VentralSkin.apply(b),"explicit hero activation")
             check(skin_state(b,true)==geometry,"same actor geometry/resources")
             compare_skin(a,b,enabled)
             if not enabled:check(skin_state(b)==original,"tactical exact identity")
@@ -98,14 +98,14 @@ func _run()->void:
                 geometry=skin_state(b,true)
                 var old_material:Material=(b.get_node("Airframe/Fuselage") as MeshInstance3D).material_override
                 check(not Aft.remove(b) and not Forward.remove(b) and not Ventral.remove(b),"dependent removal blocked")
-                check(Skin.remove(b) and skin_state(b,true)==geometry,"active removal")
+                check(VentralSkin.remove(b) and skin_state(b,true)==geometry,"active removal")
                 compare_skin(a,b,false)
-                check(Skin.apply(b) and skin_state(b,true)==geometry,"active rebuild")
+                check(VentralSkin.apply(b) and skin_state(b,true)==geometry,"active rebuild")
                 check((b.get_node("Airframe/Fuselage") as MeshInstance3D).material_override!=old_material,"new instance material")
                 skin_cycles+=1
             check(Art.repaint(a,7) and Art.repaint(b,7),"repaint")
             compare_skin(a,b,enabled)
-            check(Skin.remove(b)==enabled and not Skin.remove(b),"exact reversible mode")
+            check(VentralSkin.remove(b)==enabled and not VentralSkin.remove(b),"exact reversible mode")
             compare_skin(a,b,false)
             a.free()
             b.free()
@@ -154,7 +154,7 @@ func _run()->void:
         var before:=skin_state(model)
         await skin_frame(view,"before_%d"%i)
         await skin_frame(view,"repeat_%d"%i)
-        check(Skin.apply(model),"same actor application")
+        check(VentralSkin.apply(model),"same actor application")
         await skin_frame(view,"after_%d"%i)
         var materials:Dictionary={}
         for node in model.find_children("*","MeshInstance3D",true,false):
@@ -166,7 +166,7 @@ func _run()->void:
         await skin_frame(view,"mask_%d"%i)
         env.background_color=bg
         for part in materials:part.material_override=materials[part]
-        check(Skin.remove(model) and skin_state(model)==before,"same actor exact original material")
+        check(VentralSkin.remove(model) and skin_state(model)==before,"same actor exact original material")
         await skin_frame(view,"restored_%d"%i)
         model.free()
     view.queue_free()
