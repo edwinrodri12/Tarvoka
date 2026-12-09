@@ -1,0 +1,49 @@
+name: TARVOKA isolated exact joint production fixture verification
+on:
+  push:
+    branches: ['qa/a08-guard-four-six-production-fixtures-20261209']
+    paths: ['.github/workflows/a08-guard-production-fixtures-isolated.yml']
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    env:
+      REVIEW_SOURCE: 'f815e7d67de86cbb95503ba951e1b7311b5b61e5'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 'f815e7d67de86cbb95503ba951e1b7311b5b61e5'
+          persist-credentials: false
+      - name: Validate exact joint candidate production gates and navigation
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$REVIEW_SOURCE"
+          echo "Exact reviewed source $REVIEW_SOURCE"
+          python3 -m pip install pillow pyyaml
+          node --check tools/check_a08_shared_webgl.cjs
+          python3 tools/test_a08_export_finish_identity.py
+          python3 -m unittest discover -s tools -p test_extract_a08_replay_package.py -v
+          python3 -m unittest discover -s tools -p test_review_a08_touch.py -v
+          node tools/check_a08_webgl_mobile_touch.cjs --self-test
+          python3 -m unittest discover -s tools -p test_audit_guard_webgl_provenance.py -v
+          python3 -m unittest discover -s tools -p test_review_guard_pointer_evidence.py -v
+          python3 - <<'PY'
+          import yaml
+          from pathlib import Path
+          for path in Path('.github/workflows').glob('*.yml'):
+              if path.name.startswith(('a08-','guard-')) or path.name=='tarvoka-3d-pages.yml':
+                  with path.open() as f: yaml.safe_load(f)
+          print('PASS A08/Guard workflow YAML parse')
+          PY
+          python3 tools/build_a08_navigation_fixtures.py
+          npm install --no-save playwright-core
+          python3 -m http.server 8139 --bind 127.0.0.1 --directory build/qa/a08-navigation-fixtures >/tmp/a08-nav-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8139/exhaust.html >/dev/null; then break; fi
+            sleep 1
+          done
+          node tools/test_a08_review_navigation.cjs
