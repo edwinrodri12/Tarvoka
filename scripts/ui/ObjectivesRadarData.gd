@@ -2,6 +2,7 @@ extends RefCounted
 class_name TarvokaObjectivesRadarData
 
 const Rules = preload("res://scripts/core/Rules.gd")
+const Navigation = preload("res://scripts/ui/QuickUnitNavigation.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const SiteOverlays = preload("res://scripts/ui/SiteOverlayData.gd")
@@ -29,14 +30,8 @@ static func build(state: Dictionary, viewer: int = 0) -> Dictionary:
     var credits: String = "—"
     if funds is Array and funds.size() == 2 and funds[viewer] is int and funds[viewer] >= 0:
         credits = str(funds[viewer])
-    var own_count := 0
-    var friendly: Array[Dictionary] = []
-    for unit in state["units"]:
-        if not unit is Dictionary or not unit.get("faction") is int or unit["faction"] != viewer or not unit.get("hp") is int or unit["hp"] <= 0 or not unit.get("id") is String or unit["id"].is_empty() or not unit.get("pos") is Vector2i or not Rules.inside(unit["pos"],state["terrain"]):
-            continue
-        friendly.append(unit)
-        own_count += 1
-    data["summary"] = "%s unidades · %s créditos" % [own_count,credits]
+    var friendly: Array[Dictionary] = Navigation.public_friendly_rows(state,viewer)
+    data["summary"] = "%s unidades · %s créditos" % [friendly.size(),credits]
     if state.get("control") is Dictionary:
         var control: Dictionary = state["control"]
         var scores: Variant = control.get("scores")
