@@ -1982,7 +1982,7 @@ func _process(_delta: float) -> void:
         # rather than consuming a third of the map with duplicate details.
         compact_info_body.visible = not compact_dossier.visible and not context_visible
         if objectives_panel != null and objectives_panel.visible:
-            objectives_panel.refresh_from_state(board.state,_radar_viewer(),board.ai_enabled)
+            objectives_panel.refresh_from_state(board.state,_radar_viewer(),board.ai_enabled,_site_navigation_context_available())
         var field_text: String = BattleReport.field_summary(board.state,_radar_viewer())
         if board.state.has("opening"):
             var remaining_orders: int = int(board.state["opening"]["limit"]) - int(board.state["opening"]["used"])
@@ -2746,7 +2746,7 @@ func _open_objectives_radar() -> void:
         return
     command_menu.hide()
     objectives_scrim.show()
-    objectives_panel.open_with_state(board.state,_radar_viewer(),board.ai_enabled)
+    objectives_panel.open_with_state(board.state,_radar_viewer(),board.ai_enabled,_site_navigation_context_available())
     _reveal_screen(objectives_panel)
 
 func _open_tactical_alerts() -> void:
@@ -2754,7 +2754,7 @@ func _open_tactical_alerts() -> void:
         return
     command_menu.hide()
     objectives_scrim.show()
-    objectives_panel.open_alerts_with_state(board.state,_radar_viewer(),board.ai_enabled)
+    objectives_panel.open_alerts_with_state(board.state,_radar_viewer(),board.ai_enabled,_site_navigation_context_available())
     _reveal_screen(objectives_panel)
 
 # These routes change selection, unlike the camera-only minimap. A stale
