@@ -109,6 +109,21 @@ func _check_radar_control_lifetime(screen: Control) -> void:
         assert(panel.sites_body.get_child(0).get_instance_id() == first_site_id)
         assert(panel.alerts_body.get_child(0).get_instance_id() == first_alert_id)
     assert(state == frozen)
+    # Authority-only updates must not rebuild the current reading position.
+    var buttons: Array[Button] = panel._navigation_buttons.duplicate()
+    assert(not buttons.is_empty())
+    assert(buttons.all(func(button): return not button.disabled))
+    for i in range(6):
+        panel.refresh_from_state(state,0,false,false)
+        assert(panel.tabs.current_tab == 2 and panel.mission_banner.get_instance_id() == banner_id)
+        assert(panel._navigation_buttons == buttons)
+        for button in buttons:
+            assert(button.disabled)
+            button.pressed.emit()
+        assert(panel.visible and state == frozen)
+        panel.refresh_from_state(state,0,false,true)
+        assert(panel._navigation_buttons == buttons)
+        assert(buttons.all(func(button): return not button.disabled))
     # Resize while valid, then rebuild in compact mode. The new mission
     # labels must use the current sizes immediately, not on a later signal.
     panel.reflow_for_size(Vector2(780,360))
@@ -119,6 +134,15 @@ func _check_radar_control_lifetime(screen: Control) -> void:
     assert(panel.mission_label.get_theme_font_size("font_size") == 17)
     assert(panel.mission_caption.get_theme_font_size("font_size") == 12)
     assert(panel.tabs.current_tab == 2)
+    for button in panel._navigation_buttons:
+        assert(button.disabled)
+    # A detached row is still alive until the next frame; its signal
+    # cannot navigate, even after valid state is restored.
+    panel.refresh_from_state(state,0,false,true)
+    for button in buttons:
+        if is_instance_valid(button):
+            button.pressed.emit()
+    assert(panel.visible and panel._navigation_buttons != buttons)
     panel.refresh_from_state({"terrain":[],"units":[],"faction":0,"winner":-1},0,false)
     assert(panel.mission_banner == null and panel.mission_label == null and panel.mission_caption == null)
     # Actual frame frees the detached mission controls before rotating.
@@ -132,4 +156,16 @@ func _check_radar_control_lifetime(screen: Control) -> void:
     panel.open_alerts_with_state(state,0,false)
     assert(panel.tabs.current_tab == 2)
     panel.hide()
+    # The Main scene must pass its real lock on opening, not just rely on
+    # the optional standalone panel parameter.
+    screen.board.campaign_locked = true
+    screen._open_objectives_radar()
+    assert(panel.visible and not panel._navigation_allowed)
+    assert(panel._navigation_buttons.all(func(button): return button.disabled))
+    screen.board.campaign_locked = false
+    screen._process(0.0)
+    assert(panel._navigation_allowed)
+    screen._close_objectives_radar()
+    assert(screen.board.state == frozen)
+    print("PASS radar navigation buttons: six lock/recovery cycles retain controls, detached signals denied, Main campaign lock synchronized")
     print("PASS radar control lifetime: 24 equal refreshes retain native nodes, compact rebuild, invalid resize and portrait recovery")
