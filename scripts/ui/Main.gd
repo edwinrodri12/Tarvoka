@@ -2757,8 +2757,37 @@ func _open_tactical_alerts() -> void:
     objectives_panel.open_alerts_with_state(board.state,_radar_viewer(),board.ai_enabled)
     _reveal_screen(objectives_panel)
 
+# These routes change selection, unlike the camera-only minimap. A stale
+# signal must respect the same locks as the tactical navigation buttons.
+func _site_navigation_context_available() -> bool:
+    if not _navigation_context_available():
+        return false
+    var winner: Variant = board.state.get("winner")
+    var side: Variant = board.state.get("faction")
+    return winner is int and winner == -1 and side is int and side in [0,1] and (not board.ai_enabled or side == 0)
+
+func _focus_located_friendly(unit_id: String) -> bool:
+    if unit_id.is_empty() or not board.state.get("units") is Array or not board.state.get("terrain") is Array or not Rules.valid_terrain(board.state["terrain"]):
+        return false
+    var match_unit: Dictionary = {}
+    for unit in board.state["units"]:
+        if not unit is Dictionary or not unit.get("id") is String or unit["id"] != unit_id:
+            continue
+        if not match_unit.is_empty():
+            return false # Ambiguous identity must never change selection.
+        match_unit = unit
+    if match_unit.is_empty() or not match_unit.get("faction") is int or match_unit["faction"] != _radar_viewer() or not match_unit.get("hp") is int or match_unit["hp"] <= 0 or not match_unit.get("pos") is Vector2i:
+        return false
+    var cell: Vector2i = match_unit["pos"]
+    if not board.focus_view_cell(cell):
+        return false
+    board.cancel_selection()
+    board.selected_id = unit_id
+    board.inspected_cell = cell
+    return true
+
 func _locate_objective_site(cell: Vector2i, category: String) -> void:
-    if not board.pending_order.is_empty() or int(board.state.get("winner",-1)) != -1:
+    if not _site_navigation_context_available() or category not in ["site","relay"]:
         return
     var snapshot: Dictionary = ObjectivesData.build(board.state,_radar_viewer())
     var known := false
@@ -2767,17 +2796,16 @@ func _locate_objective_site(cell: Vector2i, category: String) -> void:
         if item is Dictionary and item.get("pos",null) == cell:
             known = true
             break
-    if not known:
+    if not known or not board.focus_view_cell(cell):
         return
     board.cancel_selection()
     board.inspected_cell = cell
-    board.focus_view_cell(cell)
     board.message = "Objetivo localizado. Las órdenes tácticas siguen necesitando confirmación."
     board.queue_redraw()
     _close_objectives_radar()
 
 func _locate_objective_unit(unit_id: String) -> void:
-    if not board.pending_order.is_empty() or int(board.state.get("winner",-1)) != -1:
+    if not _site_navigation_context_available():
         return
     var snapshot: Dictionary = TacticalAlerts.build(board.state,_radar_viewer(),board.ai_enabled)
     var allowed := false
@@ -2792,19 +2820,11 @@ func _locate_objective_unit(unit_id: String) -> void:
             if item is Dictionary and str(item.get("id","")) == unit_id:
                 allowed = true
                 break
-    if not allowed:
+    if not allowed or not _focus_located_friendly(unit_id):
         return
-    for unit in board.state.get("units",[]):
-        if not unit is Dictionary or str(unit.get("id","")) != unit_id or int(unit.get("faction",-1)) != _radar_viewer() or int(unit.get("hp",0)) <= 0:
-            continue
-        board.cancel_selection()
-        board.selected_id = unit_id
-        board.inspected_cell = unit["pos"]
-        board.focus_view_cell(unit["pos"])
-        board.message = "Unidad localizada. Comprueba sus estadísticas antes de ordenar."
-        board.queue_redraw()
-        _close_objectives_radar()
-        return
+    board.message = "Unidad localizada. Comprueba sus estadísticas antes de ordenar."
+    board.queue_redraw()
+    _close_objectives_radar()
 
 func _close_results_screen() -> void:
     if results_panel != null:
@@ -2845,11 +2865,9 @@ func _open_command_menu() -> void:
     _reveal_screen(command_menu)
 
 func _locate_capture_unit(unit_id: String, site_pos: Vector2i) -> void:
-    if not board.pending_order.is_empty() or int(board.state.get("winner",-1)) != -1:
+    if not _site_navigation_context_available():
         return
-    if board.ai_enabled and int(board.state.get("faction",-1)) != 0:
-        return
-    var viewer: int = 0 if board.ai_enabled else int(board.state.get("faction",-1))
+    var viewer: int = _radar_viewer()
     var view: Dictionary = SiteInteraction.describe(board.state,site_pos,viewer)
     var authorized := false
     var can_move := false
@@ -2858,33 +2876,22 @@ func _locate_capture_unit(unit_id: String, site_pos: Vector2i) -> void:
             authorized = true
             can_move = bool(candidate.get("ready",false))
             break
-    if not authorized:
+    if not authorized or not _focus_located_friendly(unit_id):
         return
-    for unit in board.state.get("units",[]):
-        if not unit is Dictionary or str(unit.get("id","")) != unit_id or int(unit.get("faction",-1)) != viewer or int(unit.get("hp",0)) <= 0:
-            continue
-        board.cancel_selection()
-        board.selected_id = unit_id
-        board.inspected_cell = unit["pos"]
-        board.focus_view_cell(unit["pos"])
-        board.message = ("Capturador localizado. Selecciona la instalación para planear movimiento." if can_move
-            else "Capturador localizado. No tiene movimiento disponible este turno.")
-        board.queue_redraw()
-        return
+    board.message = ("Capturador localizado. Selecciona la instalación para planear movimiento." if can_move
+        else "Capturador localizado. No tiene movimiento disponible este turno.")
+    board.queue_redraw()
 
 func _open_site_production(site_pos: Vector2i) -> void:
-    if not board.pending_order.is_empty() or int(board.state.get("winner",-1)) != -1:
+    if not _site_navigation_context_available():
         return
-    if board.ai_enabled and int(board.state.get("faction",-1)) != 0:
-        return
-    var viewer: int = 0 if board.ai_enabled else int(board.state.get("faction",-1))
+    var viewer: int = _radar_viewer()
     var view: Dictionary = SiteInteraction.describe(board.state,site_pos,viewer)
-    if not bool(view.get("production",false)):
+    if not bool(view.get("production",false)) or not board.focus_view_cell(site_pos):
         return
     board.cancel_selection()
     board.selected_factory_pos = site_pos
     board.inspected_cell = site_pos
-    board.focus_view_cell(site_pos)
     board.queue_redraw()
     if building_info_panel != null:
         _dismissed_building_cell = site_pos
@@ -2893,20 +2900,10 @@ func _open_site_production(site_pos: Vector2i) -> void:
     _reveal_screen(command_menu)
 
 func _focus_command_unit(unit_id: String) -> void:
-    if board==null or not board.pending_order.is_empty() or int(board.state.get("winner",-1))!=-1:
+    if not _site_navigation_context_available() or not _focus_located_friendly(unit_id):
         return
-    for unit in board.state.get("units",[]):
-        var viewer: int = 0 if board.ai_enabled else int(board.state.get("faction",-1))
-        if not unit is Dictionary or str(unit.get("id","")) != unit_id or int(unit.get("faction",-1)) != viewer or int(unit.get("hp",0))<=0 or not unit.get("pos") is Vector2i:
-            continue
-        if not board.focus_view_cell(unit["pos"]):
-            return
-        board.cancel_selection()
-        board.selected_id = unit_id
-        board.inspected_cell = unit["pos"]
-        board.queue_redraw()
-        command_menu.hide()
-        return
+    board.queue_redraw()
+    command_menu.hide()
 
 func _purchase_command_unit(role: String) -> void:
     if board.buy_selected(role):
