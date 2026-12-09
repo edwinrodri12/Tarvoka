@@ -259,9 +259,12 @@ func _snapshot_for_state(state: Dictionary) -> Dictionary:
     # all its draw commands every time the camera moves. Rebuild on any change
     # to authoritative content, including externally loaded/save-restored data.
     var vs_ai: bool = bool(board.get("ai_enabled")) if board != null else false
-    var viewer: int = 0 if vs_ai else int(state.get("faction",0))
+    var side: Variant = state.get("faction")
+    var viewer: int = 0 if vs_ai else (side if side is int and side in [0,1] else -1)
     var key: int = hash([state,viewer,vs_ai])
-    if terrain_texture != null and key == last_state_hash:
+    # An intentionally blank projection is still a valid cache entry.
+    # A malformed hotseat side must not be coerced to either faction.
+    if not cached_snapshot.is_empty() and key == last_state_hash:
         cache_reuse_count += 1
         return cached_snapshot
     var next_snapshot: Dictionary = safe_snapshot(state,viewer,vs_ai)

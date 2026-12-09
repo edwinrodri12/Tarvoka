@@ -18,6 +18,7 @@ func _initialize() -> void:
 func _run() -> void:
     _check_typed_public_markers()
     _check_terrain_texture_reuse()
+    _check_unconfirmed_viewer_cache()
     # Eight screen headings, independently quantized from the actual grid.
     var headings := {}
     for delta in [Vector2.RIGHT,Vector2(1,1),Vector2.DOWN,Vector2(-1,1),
@@ -472,3 +473,38 @@ func _check_terrain_texture_reuse() -> void:
     assert(radar.terrain_raster_count == 7 and state == frozen)
     radar.free()
     print("PASS minimap terrain texture reuse: 24 stable snapshots, 6 marker-only reuses, 5 raster invalidations, invalid clear and recovery")
+
+func _check_unconfirmed_viewer_cache() -> void:
+    var radar = Minimap.new()
+    var state: Dictionary = Session.start([
+        Roles.make_unit("A",0,Vector2i(1,1),"line"),
+        Roles.make_unit("X",1,Vector2i(8,5),"line")
+    ],Scenarios.terrain(0),0,true,true,true)
+    var invalid_cases: int = 0
+    for viewer in [0,1]:
+        state["faction"] = viewer
+        var canonical: Dictionary = radar._snapshot_for_state(state)
+        assert(canonical == Minimap.safe_snapshot(state,viewer))
+        assert(radar.terrain_texture != null)
+        for mode in range(8):
+            var next: Dictionary = state.duplicate(true)
+            if mode == 7:
+                next.erase("faction")
+            else:
+                next["faction"] = [null,str(viewer),float(viewer),bool(viewer),-1,2,{}][mode]
+            var frozen: Dictionary = next.duplicate(true)
+            var blank: Dictionary = radar._snapshot_for_state(next)
+            assert(blank["size"] == Vector2i.ZERO and blank["units"].is_empty() and blank["tiles"].is_empty())
+            assert(blank["sites"].is_empty() and blank["nodes"].is_empty() and blank["alerts"].is_empty())
+            assert(radar.terrain_texture == null)
+            var rebuild: int = radar.cache_rebuild_count
+            var reuse: int = radar.cache_reuse_count
+            for frame in range(12):
+                assert(radar._snapshot_for_state(next) == blank)
+            assert(radar.cache_rebuild_count == rebuild and radar.cache_reuse_count == reuse+12)
+            assert(next == frozen)
+            assert(radar._snapshot_for_state(state) == canonical and radar.terrain_texture != null)
+            invalid_cases += 1
+    assert(invalid_cases == 16)
+    radar.free()
+    print("PASS minimap viewer authority: 16 unconfirmed hotseat sides, 192 cached blank snapshots, 16 exact recoveries")
