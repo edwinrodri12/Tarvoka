@@ -2127,28 +2127,21 @@ func _refresh_terminal_summary(summary_key: int, winner: int) -> void:
     terminal_summary_refresh_count += 1
     _terminal_match_signature = hash([winner,board.state.get("units",[]),
         board.state.get("economy",{}),board.state.get("control",{})])
-    # A defeat must not appear inside the same green victory panel.
-    var victory: bool = winner == _radar_viewer()
-    var result_tint := Color(0.44, 0.14, 0.16) if not victory else Color(0.10, 0.32, 0.20)
+    var banner: Dictionary = ResultsData.banner(board.state,_radar_viewer())
+    var result_tint := Color(0.23,0.25,0.28)
+    if banner["valid"]:
+        result_tint = Color(0.10,0.32,0.20) if banner["victory"] else Color(0.44,0.14,0.16)
     if _result_style.bg_color != result_tint:
         _result_style.bg_color = result_tint
-    if winner in [0,1] and victory:
-        _update_text(result_title, "VICTORIA")
-        var victory_mode := "Control territorial asegurado." if _is_relay_win(winner) else "Objetivo cumplido."
-        _update_text(result_detail, victory_mode + "\n" + _battle_summary() + "\nPuedes comenzar otra partida.")
-    elif winner in [0,1]:
-        _update_text(result_title, "DERROTA")
-        var defeat_mode := "El enemigo alcanzo la senal territorial." if _is_relay_win(winner) else "Tu ejercito fue derrotado."
-        _update_text(result_detail, defeat_mode + "\n" + _battle_summary() + "\nIntenta una estrategia diferente.")
+    _update_text(result_title,banner["title"])
+    _update_text(result_detail,banner["detail"])
 
 func _is_relay_win(winner: int) -> bool:
-    if winner not in [0, 1] or not board.state.has("control"):
-        return false
-    var objective: Dictionary = board.state["control"]
-    return int(objective["scores"][winner]) >= int(objective["target"])
+    var facts: Dictionary = ResultsData.report(board.state)
+    return facts["valid"] and facts["winner"] == winner and facts["relay_victory"]
 
 func _battle_summary() -> String:
-    return BattleReport.terminal_summary(board.state,_radar_viewer())
+    return ResultsData.banner(board.state,_radar_viewer())["summary"]
 
 # The canonical battle summary includes stock, credits, selection, pending
 # orders, campaign lock and AI authority. Reuse it for the legacy supply
