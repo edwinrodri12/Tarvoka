@@ -27,6 +27,7 @@ static var _superstructure_maps:Dictionary={}
 static var _glass_finish:ImageTexture
 static var _service_maps:Dictionary={}
 static var _shell_maps:Dictionary={}
+static var _roof_finish_maps:Array[ImageTexture]=[]
 static var _exhaust_maps:Array[ImageTexture]=[]
 static var _smoke_texture:ImageTexture
 static var _flame_texture:ImageTexture
@@ -686,6 +687,56 @@ static func _apply_hull_finish(mat:StandardMaterial3D,lower:bool)->void:
 
 # Restrained painted superstructure: larger sheet panels and fine
 # drainage traces instead of the generic coarse steel grain.
+# Inspection-only cached padded roof atlas. Geometry and hatch remain unchanged.
+static func _roof_sample(u:float,v:float,zone:int)->Vector3:
+    var seam:float=0.0
+    var fastener:float=0.0
+    var recess:float=0.0
+    if zone==2:
+        var edge:float=minf(minf(u,1.0-u),minf(v,1.0-v))
+        seam=1.0-smoothstep(0.004,0.014,absf(edge-0.115))
+        var inner:float=1.0-smoothstep(0.003,0.011,absf(edge-0.135))
+        recess=maxf(seam,inner*0.48)
+        for point in [Vector2(0.15,0.16),Vector2(0.50,0.13),Vector2(0.85,0.16),Vector2(0.87,0.50),Vector2(0.85,0.84),Vector2(0.50,0.87),Vector2(0.15,0.84),Vector2(0.13,0.50)]:
+            var distance:float=Vector2(u,v).distance_to(point)
+            fastener=maxf(fastener,(1.0-smoothstep(0.006,0.013,distance))*(1.0-0.38*(1.0-smoothstep(0.002,0.005,distance))))
+    else:
+        seam=1.0-smoothstep(0.006,0.020,absf(v-0.72))
+        var division:float=1.0-smoothstep(0.004,0.015,absf(u-0.5))
+        recess=maxf(seam,division*0.65)
+        for x in [0.14,0.50,0.86]:
+            fastener=maxf(fastener,1.0-smoothstep(0.010,0.020,Vector2(u,v).distance_to(Vector2(x,0.78))))
+    var grain:float=0.005*sin(u*311.0+v*219.0)+0.004*cos(u*193.0-v*367.0)
+    var tone:float=0.96-0.12*recess+0.045*fastener+grain
+    var roughness:float=0.82+0.10*recess-0.05*fastener+grain
+    return Vector3(clampf(tone,0.0,1.0),clampf(roughness,0.0,1.0),-0.075*recess+0.035*fastener+grain*0.10)
+
+static func _roof_maps()->Array[ImageTexture]:
+    if not _roof_finish_maps.is_empty():
+        return _roof_finish_maps
+    var albedo:=Image.create(384,128,false,Image.FORMAT_RGB8)
+    var rough:=Image.create(384,128,false,Image.FORMAT_RGB8)
+    var normal:=Image.create(384,128,false,Image.FORMAT_RGB8)
+    var step:float=1.0/120.0
+    for y in range(128):
+        for x in range(384):
+            var zone:int=int(float(x)/128.0)
+            var u:float=clampf((float(x%128)-3.5)*step,0.0,1.0)
+            var v:float=clampf((float(y)-3.5)*step,0.0,1.0)
+            var d:Vector3=_roof_sample(u,v,zone)
+            albedo.set_pixel(x,y,Color(d.x,d.x,d.x))
+            rough.set_pixel(x,y,Color(d.y,d.y,d.y))
+            var dx:float=_roof_sample(clampf(u+step,0.0,1.0),v,zone).z-_roof_sample(clampf(u-step,0.0,1.0),v,zone).z
+            var dy:float=_roof_sample(u,clampf(v+step,0.0,1.0),zone).z-_roof_sample(u,clampf(v-step,0.0,1.0),zone).z
+            var n:Vector3=Vector3(-dx*1.1,-dy*1.1,1.0).normalized()
+            normal.set_pixel(x,y,Color(n.x*0.5+0.5,n.y*0.5+0.5,n.z*0.5+0.5))
+    var result:Array[ImageTexture]=[]
+    for image in [albedo,rough,normal]:
+        image.generate_mipmaps()
+        result.append(ImageTexture.create_from_image(image))
+    _roof_finish_maps=result
+    return _roof_finish_maps
+
 static func _superstructure_finish(mat:StandardMaterial3D,roof:bool)->void:
     if not _superstructure_maps.has(roof):
         var albedo:=Image.create(128,128,false,Image.FORMAT_RGB8)
@@ -1435,7 +1486,7 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.36")
+    root.set_meta("m03_art_revision","1.37")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -1534,8 +1585,18 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
     if lod>=13:
         bridge.mesh=_cabin_uv_shell(bridge.mesh as ArrayMesh,"bridge_uv_shell_v129")
         var roof_finish:=_mat(STEEL.darkened(0.04),0.72,0.16)
-        _superstructure_finish(roof_finish,true)
-        _put(ship,"Techo",_roof_profile(),roof_finish,Vector3(0,1.095,-0.41))
+        _cabin_shell_finish(roof_finish,true)
+        roof_finish.uv1_triplanar=false
+        roof_finish.uv1_scale=Vector3.ONE
+        var roof_maps:Array[ImageTexture]=_roof_maps()
+        roof_finish.albedo_texture=roof_maps[0]
+        roof_finish.roughness_texture=roof_maps[1]
+        roof_finish.normal_texture=roof_maps[2]
+        roof_finish.normal_scale=0.23
+        roof_finish.roughness=0.90
+        roof_finish.metallic=0.12
+        roof_finish.metallic_specular=0.30
+        _put(ship,"Techo",_cabin_uv_shell(_roof_profile(),"roof_uv_shell_v137"),roof_finish,Vector3(0,1.095,-0.41))
     else:
         _block(ship,"Techo",Vector3(0,1.095,-0.41),Vector3(0.78,0.075,0.60),steel)
     for i in [-1,0,1]:
