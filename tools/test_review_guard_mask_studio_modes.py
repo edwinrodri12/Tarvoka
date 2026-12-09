@@ -1,0 +1,64 @@
+"""Synthetic fixtures only: verify fail-closed audit behavior, not native rendering."""
+import copy, hashlib, json, tempfile, unittest
+from pathlib import Path
+from PIL import Image, ImageDraw
+from review_guard_mask_studio_modes import audit, MODES, NAMES, BUDGETS, LAYOUTS
+
+COMMIT='a'*40
+BUNDLE=b'fixture package only'
+H=hashlib.sha256(BUNDLE).hexdigest()
+K='b'*64
+
+class AuditTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.p=Path(self.tmp.name)
+        self.bundle=self.p/'index.pck';self.bundle.write_bytes(BUNDLE)
+        (self.p/'studio-version.json').write_text(json.dumps({'source_commit':COMMIT,'bundle_sha256':H,'guard_mask_studio_modes_sha256':K}))
+        self.r={'source_commit':COMMIT,'bundle_sha256':H,'guard_mask_studio_modes_sha256':K,'rows':[]}
+        for w,h,mobile in LAYOUTS:
+            camera={'actor':'1','viewport':'2','lod':8,'active':True,'size':1.0}
+            row={'width':w,'height':h,'mobile':mobile,'camera':camera,'holder':[.1,.1,.9,.9],'package':{'url':'http://127.0.0.1:8139/index.pck','sha256':H,'bytes':len(BUNDLE)},'frames':[],'input':[{'trusted':True,'target':'CANVAS','kind':'touchstart' if mobile else 'pointerdown'} for _ in range(13)]}
+            if mobile:row['input'].append({'trusted':True,'target':'CANVAS','kind':'touchmove'})
+            for i in range(9):
+                j=i%4;name=f'{w}x{h}_{i}_{MODES[j]}.png';p=self.p/name
+                im=Image.new('RGBA',(w,h),(0,0,0,255));draw=ImageDraw.Draw(im)
+                if j:draw.rectangle((200,200,200+9*j,209),fill=(255,50*j,0,255))
+                im.save(p)
+                ids=('11','12','13') if j==0 else ('21','22','13') if j==1 else ('21','22','23') if j==2 else ('21','22','24')
+                counts=(80,80,44) if j==0 else (160,160,44) if j==1 else (160,160,192)
+                parts=[{'name':n,'mesh_id':ids[k],'material_id':'9' if j==3 and k==2 else '8','triangles':counts[k],'normal_map':j==3 and k==2} for k,n in enumerate(NAMES)]
+                receipt=None if i==0 else {'serial':i,'previous':(i-1)%4,'current':j,'accepted':True,'same_actor':True,'same_camera':True,'same_viewport':True}
+                row['frames'].append({'file':name,'sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'mode':MODES[j],'triangles':BUDGETS[j],'camera':copy.deepcopy(camera),'parts':parts,'receipt':receipt,'changed':0 if j==0 else (9*j+1)*10})
+            self.r['rows'].append(row)
+        (self.p/'mobile-scroll.jsonl').write_text(json.dumps({'key':'mask_studio_mode','dir':1,'before':{'value':0},'after':{'value':5},'buttonBefore':[.1,.8,.2,.9],'buttonAfter':[.1,.4,.2,.5]})+'\n')
+    def tearDown(self):self.tmp.cleanup()
+    def run_audit(self,bundle=True):
+        (self.p/'report.json').write_text(json.dumps(self.r))
+        return audit(self.p,COMMIT,self.bundle if bundle else None)
+    def test_good(self):
+        a=self.run_audit();self.assertTrue(a['bundle_checked']);self.assertEqual(a['frames'],18)
+        self.assertFalse(self.run_audit(False)['bundle_checked'])
+    def test_bad_package(self):
+        self.bundle.write_bytes(b'wrong')
+        with self.assertRaisesRegex(ValueError,'package mismatch'):self.run_audit()
+    def test_bad_warm_id(self):
+        self.r['rows'][0]['frames'][5]['parts'][0]['mesh_id']='44'
+        with self.assertRaisesRegex(ValueError,'warm resource'):self.run_audit()
+    def test_forged_raster(self):
+        f=self.r['rows'][0]['frames'][2];f['changed']+=1
+        with self.assertRaisesRegex(ValueError,'pixel receipt'):self.run_audit()
+    def test_changed_restore(self):
+        f=self.r['rows'][0]['frames'][4];p=self.p/f['file']
+        im=Image.open(p).convert('RGBA');im.putpixel((300,300),(255,0,0,255));im.save(p);f['sha256']=hashlib.sha256(p.read_bytes()).hexdigest()
+        with self.assertRaisesRegex(ValueError,'pixel receipt'):self.run_audit()
+    def test_bad_serial(self):
+        self.r['rows'][0]['frames'][3]['receipt']['serial']=99
+        with self.assertRaisesRegex(ValueError,'serial'):self.run_audit()
+    def test_missing_touch(self):
+        self.r['rows'][1]['input']=[e for e in self.r['rows'][1]['input'] if e['kind']!='touchmove']
+        with self.assertRaisesRegex(ValueError,'touch drag'):self.run_audit()
+    def test_bad_scroll(self):
+        (self.p/'mobile-scroll.jsonl').write_text(json.dumps({'key':'mask_studio_mode','dir':1,'before':{'value':5},'after':{'value':0},'buttonBefore':[0,.8,1,.9],'buttonAfter':[0,.4,1,.5]})+'\n')
+        with self.assertRaisesRegex(ValueError,'scroll movement'):self.run_audit()
+
+if __name__=='__main__':unittest.main()

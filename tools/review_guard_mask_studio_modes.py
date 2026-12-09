@@ -1,0 +1,116 @@
+"""Independent PNG/resource audit of the actual four-mode Guard browser evidence."""
+import argparse
+import hashlib
+import json
+import math
+import re
+from pathlib import Path
+from PIL import Image, ImageChops
+
+MODES = ('original','rounded','continuous','pbr')
+NAMES = ('V2_Mejilla_-1','V2_Mejilla_1','V2_ProteccionBarbilla')
+BUDGETS = (5496,5656,5804,5804)
+LAYOUTS = ((1280,720,False),(844,390,True))
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def resource(value):
+    return isinstance(value,str) and re.fullmatch(r'-?[1-9][0-9]{0,18}',value) is not None and -(2**63)<=int(value)<2**63
+
+
+def pixel_delta(a,b,holder):
+    require(a.size==b.size,'inconsistent frame size')
+    require(isinstance(holder,list) and len(holder)==4 and all(type(v) in (int,float) and math.isfinite(v) and -.001<=v<=1.001 for v in holder),'invalid holder')
+    w,h=a.size
+    x0,y0,x1,y1=max(0,math.ceil(holder[0]*w)),max(0,math.ceil(holder[1]*h)),min(w,math.floor(holder[2]*w)),min(h,math.floor(holder[3]*h))
+    require(x0<x1 and y0<y1,'empty model viewport')
+    channels=ImageChops.difference(a.crop((x0,y0,x1,y1)),b.crop((x0,y0,x1,y1))).split()
+    d=channels[0]
+    for ch in channels[1:]:
+        d=ImageChops.lighter(d,ch)
+    return sum(d.histogram()[1:])
+
+
+def audit(folder,commit,bundle=None):
+    folder=Path(folder)
+    r=json.loads((folder/'report.json').read_text())
+    m=json.loads((folder/'studio-version.json').read_text())
+    require(re.fullmatch(r'[a-f0-9]{40}',commit) and r['source_commit']==m['source_commit']==commit,'wrong source')
+    h=r['bundle_sha256']
+    require(re.fullmatch(r'[a-f0-9]{64}',h) and m['bundle_sha256']==h,'wrong bundle identity')
+    k=r['guard_mask_studio_modes_sha256']
+    require(re.fullmatch(r'[a-f0-9]{64}',k) and m['guard_mask_studio_modes_sha256']==k,'wrong helper identity')
+    if bundle:
+        require(digest(Path(bundle))==h,'local package mismatch')
+    require(len(r['rows'])==2,'missing device')
+    files=set(); summaries=[]
+    for row,(w,height,mobile) in zip(r['rows'],LAYOUTS):
+        require((row['width'],row['height'],row['mobile'])==(w,height,mobile),'wrong layout')
+        package=row['package']
+        require(package['url']=='http://127.0.0.1:8139/index.pck' and package['sha256']==h and type(package['bytes']) is int and 0<package['bytes']<=128*1024*1024,'invalid browser package receipt')
+        if bundle:
+            require(Path(bundle).stat().st_size==package['bytes'],'browser byte count mismatch')
+        frames=row['frames']; require(len(frames)==9,'incomplete cycle')
+        images=[]; warm={}; results=[]; last_serial=None
+        holder=row['holder']; camera=row['camera']
+        require(camera['active'] is True and resource(camera['actor']) and resource(camera['viewport']) and camera['lod']==8,'invalid camera identity')
+        for i,f in enumerate(frames):
+            j=i%4; mode=MODES[j]; name=f'{w}x{height}_{i}_{mode}.png'
+            require(f['file']==name and name not in files and f['mode']==mode and f['triangles']==BUDGETS[j] and f['camera']==camera,'wrong mode/camera/budget')
+            files.add(name); p=folder/name
+            require(digest(p)==f['sha256'],'PNG digest mismatch')
+            with Image.open(p) as im:
+                require(im.format=='PNG' and im.size==(w,height),'invalid screenshot')
+                images.append(im.convert('RGBA'))
+            parts=f['parts']; require(len(parts)==3 and tuple(p['name'] for p in parts)==NAMES,'incorrect parts')
+            counts=(80,80,44) if j==0 else (160,160,44) if j==1 else (160,160,192)
+            require(tuple(p['triangles'] for p in parts)==counts,'incorrect triangles')
+            require(tuple(p['normal_map'] for p in parts)==(False,False,j==3),'incorrect normal maps')
+            require(all(resource(p['mesh_id']) and resource(p['material_id']) for p in parts),'invalid resource')
+            require(len({p['mesh_id'] for p in parts})==3,'aliased facial meshes')
+            if i:
+                q=f['receipt']
+                require(type(q['serial']) is int and q['serial']>0 and (last_serial is None or q['serial']==last_serial+1),'invalid serial')
+                last_serial=q['serial']
+                require(q['previous']==(i-1)%4 and q['current']==j and all(q[k] is True for k in ('accepted','same_actor','same_camera','same_viewport')),'wrong native callback')
+            else:
+                require(f['receipt'] is None,'unexpected initial callback')
+            changed=pixel_delta(images[0],images[-1],holder)
+            require(changed==f['changed'] and (changed==0 if j==0 else changed>=16),'incorrect pixel receipt')
+            if i:
+                require(pixel_delta(images[-2],images[-1],holder)>=16,'no visible adjacent transition')
+            if mode in warm:
+                first=warm[mode]
+                require(parts==frames[first]['parts'] and pixel_delta(images[first],images[-1],holder)==0,'warm resource/raster changed')
+            else:
+                warm[mode]=i
+            results.append(changed)
+        p0,p1,p2,p3=[frames[i]['parts'] for i in range(4)]
+        require(all(p0[k]['mesh_id']!=p1[k]['mesh_id'] and p0[k]['material_id']==p1[k]['material_id'] for k in (0,1)) and p0[2]==p1[2],'rounded scope')
+        require(p1[:2]==p2[:2]==p3[:2] and p1[2]['mesh_id']!=p2[2]['mesh_id'] and p1[2]['material_id']==p2[2]['material_id'],'continuous scope')
+        require(p2[2]['mesh_id']!=p3[2]['mesh_id'] and p2[2]['material_id']!=p3[2]['material_id'],'PBR resource scope')
+        events=row['input']; kind='touchstart' if mobile else 'pointerdown'
+        require(sum(e.get('trusted') is True and e.get('target')=='CANVAS' and e.get('kind')==kind for e in events)>=13,'missing actual pointer input')
+        if mobile:
+            require(any(e.get('trusted') is True and e.get('target')=='CANVAS' and e.get('kind')=='touchmove' for e in events),'missing real touch drag')
+        summaries.append({'width':w,'height':height,'changed_pixels':results,'exact_returns':2,'warm_reuse':True})
+    require({p.name for p in folder.glob('*.png')}==files,'unexpected/missing screenshots')
+    scrolls=[json.loads(line) for line in (folder/'mobile-scroll.jsonl').read_text().splitlines() if line.strip()]
+    require(scrolls and any(s.get('key')=='mask_studio_mode' for s in scrolls),'no actual new-control mobile scroll')
+    for t in scrolls:
+        require(t['dir'] in (-1,1) and t['dir']*(t['after']['value']-t['before']['value'])>.1 and t['dir']*(t['buttonBefore'][1]-t['buttonAfter'][1])>0,'invalid native scroll movement')
+    return {'source_commit':commit,'bundle_sha256':h,'bundle_checked':bundle is not None,'frames':len(files),'views':summaries,'mobile_scrolls':len(scrolls)}
+
+
+if __name__=='__main__':
+    p=argparse.ArgumentParser()
+    p.add_argument('folder',type=Path);p.add_argument('--commit',required=True);p.add_argument('--bundle',type=Path)
+    args=p.parse_args();print(json.dumps(audit(args.folder,args.commit,args.bundle),indent=2))
