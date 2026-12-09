@@ -222,6 +222,21 @@ class FinishIdentityTests(unittest.TestCase):
         info=run()
         self.assertEqual(info['a08_wing_review'],'wing-v1')
         for path,key,flag in paths:self.assertEqual(info[key],hashlib.sha256(Path(path).read_bytes()).hexdigest())
+        # Seventh mode depends on the exact sixth mode and actual module.
+        self.assertNotIn('a08_ventral_review',info)
+        with adapter.open('ab') as stream:stream.write(b'\nrevision-ventral')
+        with self.assertRaisesRegex(AssertionError,'Incomplete A08 ventral Studio'):run()
+        with adapter.open('ab') as stream:stream.write(b'\nres://scripts/ui/A08VentralServiceReview.gd\n_a08_ventral_requested\nA08VentralReview.FLAG\nA08VentralReview.apply\n_a08_ventral_fitting_evidence')
+        with self.assertRaisesRegex(AssertionError,'Missing A08 ventral dependency'):run()
+        ventral=Path('scripts/ui/A08VentralServiceReview.gd')
+        ventral.write_bytes(b'wrong module')
+        with self.assertRaisesRegex(AssertionError,'Wrong A08 ventral source'):run()
+        ventral.write_bytes(b'const FLAG:String="a08_ventral_service_review"')
+        actual=run()
+        self.assertEqual(actual['a08_ventral_review'],'ventral-v1')
+        self.assertEqual(actual['a08_ventral_source_sha256'],hashlib.sha256(ventral.read_bytes()).hexdigest())
+        adapter.write_bytes(adapter.read_bytes().replace(b'revision-alas',b'not-wing'))
+        with self.assertRaisesRegex(AssertionError,'Missing wing predecessor'):run()
 
     def test_wing_browser_contract(self):
         base=dict(a08='V1.10.3 EN REVISION',a08_source_sha256='b'*64,source_commit='a'*40,bundle_sha256='d'*64,a08_finish_source_sha256=DIGEST,a08_exhaust_source_sha256='f'*64,a08_optional_review='structural-v1',a08_cockpit_review='conformal-v1',a08_exhaust_review='conformal-v1',a08_neutral_review='neutral-v1',a08_neutral_source_sha256='e'*64,a08_wing_review='wing-v1',a08_wing_source_sha256='1'*64,a08_wing_seated_source_sha256='2'*64)
