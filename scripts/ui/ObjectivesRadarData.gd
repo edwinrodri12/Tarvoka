@@ -5,7 +5,6 @@ const Rules = preload("res://scripts/core/Rules.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const SiteOverlays = preload("res://scripts/ui/SiteOverlayData.gd")
-const Visibility = preload("res://scripts/core/Visibility.gd")
 const ReviewVisibility = preload("res://scripts/ui/BattleReviewVisibility.gd")
 
 const MAX_ALERT_ROWS := 12
@@ -24,6 +23,8 @@ static func build(state: Dictionary, viewer: int = 0) -> Dictionary:
     data["heading"] = "RADAR DE OBJETIVOS"
     var game_finished: bool = ReviewVisibility.finished(state)
     var economy: Dictionary = state["economy"] if state.get("economy") is Dictionary else {}
+    # Sites and relay owners use exactly the same internally derived sight.
+    var projection: Dictionary = SiteOverlays.strategic_projection(state,viewer)
     var funds: Variant = economy.get("credits")
     var credits: String = "—"
     if funds is Array and funds.size() == 2 and funds[viewer] is int and funds[viewer] >= 0:
@@ -49,7 +50,7 @@ static func build(state: Dictionary, viewer: int = 0) -> Dictionary:
             data["objective"] = "Control de relés"
             data["details"] = "Asegura los objetivos del mapa."
         var fog: bool = ReviewVisibility.fog_active(state)
-        var visible: Dictionary = Visibility.visible_cells(state,viewer) if fog else {}
+        var visible: Dictionary = projection["visible"]
         var nodes: Variant = control.get("nodes")
         for node in (nodes if nodes is Array else []):
             if not node is Dictionary or not node.get("pos") is Vector2i or not Rules.inside(node["pos"],state["terrain"]):
@@ -72,7 +73,7 @@ static func build(state: Dictionary, viewer: int = 0) -> Dictionary:
 
     # All owned cities are public even under fog. Reuse the typed marker
     # income instead of rescanning raw/coerced ownership records.
-    var sites: Array = SiteOverlays.snapshots(state,viewer) if economy.get("modern",false) is bool else []
+    var sites: Array = projection["sites"] if economy.get("modern",false) is bool else []
     for site in sites:
         if not site is Dictionary:
             continue
