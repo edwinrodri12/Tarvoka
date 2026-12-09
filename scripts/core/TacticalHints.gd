@@ -483,6 +483,27 @@ static func inspect_enemy(state: Dictionary, enemy_id: String, viewer: int = 0) 
     var fogged: bool = Visibility.enabled(state)
     var visible: Dictionary = Visibility.visible_cells(state, viewer) if fogged else {}
     var observed: Dictionary = Visibility.observed_state(state, viewer)
+    return _inspect_enemy_observed(state,enemy_id,viewer,fogged,visible,observed)
+
+# Read-only batch: share the exact fresh observation and sight across
+# requested IDs. No caller-supplied visibility or observed-state cache.
+# Each receipt has the same schema and order as the single inspection.
+static func inspect_enemies(state: Dictionary, enemy_ids: Array[String], viewer: int = 0) -> Dictionary:
+    var result: Dictionary={}
+    if enemy_ids.is_empty() or viewer not in [0,1] or not state.get("units") is Array or not state.get("terrain") is Array:
+        return result
+    var fogged: bool=Visibility.enabled(state)
+    var visible: Dictionary=Visibility.visible_cells(state,viewer) if fogged else {}
+    var observed: Dictionary=Visibility.observed_state(state,viewer)
+    for enemy_id in enemy_ids:
+        if enemy_id.is_empty() or result.has(enemy_id):
+            continue
+        result[enemy_id]=_inspect_enemy_observed(state,enemy_id,viewer,fogged,visible,observed)
+    return result
+
+static func _inspect_enemy_observed(state: Dictionary, enemy_id: String, viewer: int,
+        fogged: bool, visible: Dictionary, observed: Dictionary) -> Dictionary:
+    var empty: Dictionary={"valid":false,"moves":{},"attacks":{},"summary":""}
     var enemy: Dictionary = {}
     for candidate in observed.get("units",[]):
         if not candidate is Dictionary:

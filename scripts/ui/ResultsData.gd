@@ -79,3 +79,30 @@ static func report(state: Dictionary) -> Dictionary:
         "has_relay":has_relay,"has_economy":has_economy,
         "cities":city_counts,"bases":base_counts,"credits":credits,"income":income
     }
+
+# A compact terminal banner and the full results screen must describe the
+# same confirmed facts. Do not re-interpret army records or relay scores.
+static func banner(state: Dictionary, viewer: int) -> Dictionary:
+    var unavailable: Dictionary = {"valid":false,"victory":false,"title":"RESULTADOS NO DISPONIBLES","summary":"","detail":"No hay datos finales confirmados para esta batalla.","relay_victory":false}
+    if viewer not in [0,1]:
+        return unavailable
+    var facts: Dictionary = report(state)
+    if not facts["valid"]:
+        return unavailable
+    var rival: int = 1-viewer
+    var victory: bool = facts["winner"] == viewer
+    var summary: String = "Aliadas: %d activas, %d bajas. Enemigas: %d activas, %d bajas." % [
+        facts["survivors"][viewer],facts["recorded_losses"][viewer],
+        facts["survivors"][rival],facts["recorded_losses"][rival]]
+    summary += "\nHP restante: aliadas %d | enemigas %d." % [facts["hp"][viewer],facts["hp"][rival]]
+    if facts["has_relay"]:
+        summary += "\nSenal final: Azul %d | Rojo %d (meta %d)." % [
+            facts["signal"][0],facts["signal"][1],facts["signal_target"]]
+    var prefix: String = "Objetivo cumplido." if victory else "Tu ejercito fue derrotado."
+    if facts["relay_victory"]:
+        prefix = "Control territorial asegurado." if victory else "El enemigo alcanzo la senal territorial."
+    elif facts["cause"] != "Victoria por eliminación":
+        prefix = "Victoria registrada por el motor de batalla." if victory else "Derrota registrada por el motor de batalla."
+    var suffix: String = "Puedes comenzar otra partida." if victory else "Intenta una estrategia diferente."
+    return {"valid":true,"victory":victory,"title":"VICTORIA" if victory else "DERROTA",
+        "summary":summary,"detail":prefix+"\n"+summary+"\n"+suffix,"relay_victory":facts["relay_victory"]}

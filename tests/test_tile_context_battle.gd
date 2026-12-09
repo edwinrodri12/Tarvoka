@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Context = preload("res://scripts/ui/TileContextData.gd")
+const Ribbon = preload("res://scripts/ui/TileContextCard.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
@@ -146,6 +147,7 @@ func _run() -> void:
     _check_closed_site_inspections(pristine)
     _check_tile_action_phase(pristine)
     _check_public_inspection_authority(pristine)
+    _check_ribbon_redaction(pristine)
     print("PASS terrain/site UI: true domain costs, city-only cover, fog-safe ownership, hotseat actions and responsive cards")
     quit(0)
 
@@ -730,3 +732,55 @@ func _check_public_inspection_authority(base: Dictionary) -> void:
             closed+=1
     assert(denied==112 and hidden==4 and malformed_kinds==24 and closed==6)
     print("PASS public inspection authority: 112 malformed owners, 24 invalid site categories, 4 hidden sites, 6 closed rosters, immutable state")
+
+# Bind the actual compact and sidebar widgets, not just model dictionaries.
+# Unknown tiles must overwrite old private labels even when a stale producer
+# accidentally leaves those fields in the projection.
+func _check_ribbon_redaction(base: Dictionary) -> void:
+    var host:=Control.new()
+    root.add_child(host)
+    var redactions:int=0
+    var invalid:int=0
+    var recoveries:int=0
+    for compact in [false,true]:
+        var card: Control=Ribbon.new()
+        card.compact=compact
+        host.add_child(card)
+        for side in [0,1]:
+            var state:Dictionary=base.duplicate(true)
+            state["faction"]=side
+            state["fog_enabled"]=false
+            var own:=Vector2i(0 if side==0 else 9,3)
+            var valid:Dictionary=Context.snapshot(state,own,side)
+            assert(valid["kind"]=="building" and valid["owner"]=="Aliado")
+            var frozen:Dictionary=state.duplicate(true)
+            var unknown:Dictionary={"kind":"unknown","location":"9,7"}
+            for patch in [{"title":"PRIVATE_TITLE"},{"owner":"Rival"},{"movement":"PRIVATE_MOV"},{"defense":"PRIVATE_DEF"},{"status":"PRIVATE_PRODUCTION"},{"production":true,"capture_pending":true}]:
+                card.bind_context(valid)
+                assert(card.visible and card.title_label.text.contains("Aliado") and card.mobility_label.visible)
+                var stale:Dictionary=unknown.duplicate(true)
+                stale.merge(patch,true)
+                var original:Dictionary=stale.duplicate(true)
+                card.bind_context(stale)
+                assert(card.visible and card.title_label.text=="ZONA SIN EXPLORAR  ·  9,7")
+                assert(card.status_label.text=="El terreno permanece oculto. Envia una unidad exploradora.")
+                assert(not card.mobility_label.visible and not card.defense_label.visible)
+                assert(card.mobility_label.text.is_empty() and card.defense_label.text.is_empty() and stale==original)
+                redactions+=1
+            for patch in [{"kind":true},{"location":null},{"location":""},{"title":[]},{"movement":false},{"defense":{}},{"status":1},{"owner":0},{"owner":"PRIVATE"}]:
+                card.bind_context(valid)
+                var bad:Dictionary=valid.duplicate(true)
+                bad.merge(patch,true)
+                var original:Dictionary=bad.duplicate(true)
+                card.bind_context(bad)
+                assert(not card.visible and card.title_label.text.is_empty() and card.mobility_label.text.is_empty() and card.defense_label.text.is_empty() and card.status_label.text.is_empty())
+                assert(bad==original)
+                invalid+=1
+                card.bind_context(valid)
+                assert(card.visible and card.title_label.visible and card.mobility_label.visible and card.defense_label.visible and card.status_label.visible)
+                assert(card.title_label.text.contains("Aliado") and card.status_label.text==valid["status"])
+                recoveries+=1
+            assert(state==frozen)
+    assert(redactions==24 and invalid==36 and recoveries==36)
+    host.queue_free()
+    print("PASS tile ribbon public redaction: 24 hidden projections, 36 malformed cards cleared, 36 legal recoveries, immutable states")

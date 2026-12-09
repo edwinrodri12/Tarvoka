@@ -118,6 +118,30 @@ func variant(faction:int,lod:int)->int:
         closed(turret_body,92,0.002)
         var turret_material:=turret_body.material_override as StandardMaterial3D
         check(turret_material.normal_texture!=steel_mat.normal_texture and turret_material.normal_texture!=null and turret_material.albedo_color!=steel_mat.albedo_color,"independent hull UV and turret microrelief")
+        # Same authored profile, with the diagnostic-proven padded UV atlas.
+        var raw_turret:ArrayMesh=Art._turret_profile()
+        var uv_turret:=turret_body.mesh as ArrayMesh
+        check(raw_turret.get_faces()==uv_turret.get_faces(),"all 92 turret triangles and silhouette preserved")
+        var raw_turret_arrays:Array=raw_turret.surface_get_arrays(0)
+        var turret_arrays:Array=uv_turret.surface_get_arrays(0)
+        var old_normals:PackedVector3Array=raw_turret_arrays[Mesh.ARRAY_NORMAL]
+        var new_normals:PackedVector3Array=turret_arrays[Mesh.ARRAY_NORMAL]
+        var turret_uv:PackedVector2Array=turret_arrays[Mesh.ARRAY_TEX_UV]
+        var turret_tangent:PackedFloat32Array=turret_arrays[Mesh.ARRAY_TANGENT]
+        check(old_normals.size()==276 and new_normals.size()==276 and turret_uv.size()==276 and turret_tangent.size()==1104,"full turret normal UV tangent inventory")
+        for j in range(mini(old_normals.size(),new_normals.size())):
+            check(old_normals[j].distance_to(new_normals[j])<=0.0002 and absf(new_normals[j].length()-1.0)<=0.0002,"normal roundtrip within certified encoding tolerance")
+        for j in range(turret_uv.size()):
+            var uv:Vector2=turret_uv[j]
+            var cell:float=fposmod(uv.x*384.0,128.0)
+            check(uv.is_finite() and cell>=3.999 and cell<=124.001 and uv.y>=3.999/128.0 and uv.y<=124.001/128.0,"padded turret UV atlas coordinates")
+            if j<new_normals.size() and j*4+3<turret_tangent.size():
+                var direction:=Vector3(turret_tangent[j*4],turret_tangent[j*4+1],turret_tangent[j*4+2])
+                check(direction.is_finite() and absf(direction.length()-1.0)<0.01 and absf(direction.dot(new_normals[j]))<0.01 and is_equal_approx(absf(turret_tangent[j*4+3]),1.0),"valid turret tangent basis")
+        check(not turret_material.uv1_triplanar and turret_material.uv1_scale==Vector3.ONE and not turret_material.texture_repeat,"turret atlas sampled in authored UV space")
+        check(turret_material.albedo_texture.get_size()==Vector2(384,128) and turret_material.roughness_texture.get_size()==Vector2(384,128) and turret_material.normal_texture.get_size()==Vector2(384,128),"complete padded turret texture set")
+        check(turret_material.normal_enabled and is_equal_approx(turret_material.normal_scale,0.30) and is_equal_approx(turret_material.roughness,0.94) and is_equal_approx(turret_material.metallic,0.10),"diagnosed satin equipment finish")
+
         var turret_detail:Node3D=m.get_node("Buque/TorreProa/AcabadoTorreV16")
         var collar:MeshInstance3D=turret_detail.get_node("Manguito")
         var barrel:MeshInstance3D=m.get_node("Buque/TorreProa/Silueta")
@@ -892,7 +916,7 @@ func muzzle_closeup(view:SubViewport,cam:Camera3D,model:Node3D)->void:
         check(image.save_png(folder+"/muzzle_%d.png"%i)==OK,"save actual muzzle closeup")
     check(hashes.size()==3,"three actual macro rasters")
     if failures==0:
-        print("PASS M03 V1.35 muzzle: assembled depth rays, four rim quadrants and three actual macro rasters")
+        print("PASS M03 V1.36 muzzle: assembled depth rays, four rim quadrants and three actual macro rasters")
 
 func _run()->void:
     for faction in range(-1,8):
@@ -995,7 +1019,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.35","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.36","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -1055,5 +1079,5 @@ func _run()->void:
     await muzzle_closeup(view,cam,model)
     view.free()
     if failures==0:
-        print("PASS M03 V1.35: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.36: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)
