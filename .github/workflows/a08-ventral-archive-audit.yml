@@ -5,10 +5,11 @@ on:
     paths: ['tools/review_a08_ventral_webgl_archive.py','tools/test_a08_ventral_webgl_archive.py','.github/workflows/a08-ventral-archive-audit.yml']
 permissions:
   contents: read
+  actions: read
 jobs:
   audit-fixtures:
     runs-on: ubuntu-22.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -20,3 +21,32 @@ jobs:
           sudo apt-get install -y -qq python3-pil
           /usr/bin/python3 -m py_compile tools/review_a08_ventral_webgl_archive.py tools/test_a08_ventral_webgl_archive.py
           /usr/bin/python3 tools/test_a08_ventral_webgl_archive.py -v
+      - name: Independently re-audit actual exact seven-mode archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          out=build/qa/a08-independent-webgl-audit
+          mkdir -p "$out"
+          for spec in '16316486767 evidence' '16317915456 package'; do
+            read -r id label <<< "$spec"
+            curl --fail --silent --show-error --location --retry 3 \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" \
+              -o "$out/$label.zip"
+          done
+          printf '%s  %s\n' \
+            b8b48fa802f4baef1af7fe1eb7135a4aea100a3a378e011301b393210bd4dcf1 "$out/evidence.zip" \
+            b3df90b2f2bfea48667429a0a113eab1d567c56e3330fadea6be043d2d985f5f "$out/package.zip" | sha256sum -c -
+          /usr/bin/python3 tools/review_a08_ventral_webgl_archive.py \
+            --package "$out/package.zip" --evidence "$out/evidence.zip" \
+            --source dc43f7d79651a3821b64633d5ebdd6d80218b636 \
+            --ventral-digest e0ec2e85a2aa3ff7eb6ffcda03571f3226bcfc6df6e354cfe7e0acab9add03f0 \
+            --out "$out/receipt.json"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: tarvoka-a08-independent-webgl-audit
+          path: build/qa/a08-independent-webgl-audit/receipt.json
+          retention-days: 14
