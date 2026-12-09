@@ -6,7 +6,12 @@ var max_seat:float=0.0
 var min_bay_gap:float=INF
 
 func candidate(faction:int,lod:int)->Node3D:
-    return Art.build(faction,lod,true,true,true,true,true,true,true,true,true,true,true,true,true)
+    # Construct the certified seated predecessor, then explicitly apply
+    # the sixth finish; do not silently rely on the last boolean default.
+    var model:=Art.build(faction,lod,true,true,true,true,true,true,true,true,true,true,true,true,true,false)
+    if lod==13:check(Wing.apply(model),"exact textured wing predecessor")
+    check(model.has_meta(Wing.FLAG)==(lod==13),"wing predecessor capability")
+    return model
 
 func original_state(model:Node3D)->Dictionary:
     var result:Dictionary={}
@@ -112,7 +117,12 @@ func _run()->void:
             root.add_child(b)
             var enabled:bool=lod==13
             var before:Dictionary=original_state(b)
-            check(Ventral.apply(b)==enabled,"LOD13 only")
+            var applied:bool=Ventral.apply(b)
+            check(applied==enabled,"LOD13 only")
+            if applied!=enabled:
+                a.free()
+                b.free()
+                continue
             check(original_state(b)==before,"all original actor resources unchanged")
             check(not Ventral.apply(b),"duplicate denied")
             compare_pose(a,b,enabled,true)
