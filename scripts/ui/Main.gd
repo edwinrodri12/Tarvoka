@@ -510,6 +510,1515 @@ func _ready() -> void:
     weather_status.add_theme_color_override("font_color",Color("#B8D8EC"))
     panel.add_child(weather_status)
     relay_status = Label.new()
+    relay_status.visible = board.state.has("control")
+    relay_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    relay_status.add_theme_font_size_override("font_size", 17)
+    relay_status.add_theme_color_override("font_color", Color(0.95, 0.80, 0.42))
+    panel.add_child(relay_status)
+    economy_status = Label.new()
+    economy_status.visible = board.state.has("economy")
+    economy_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    economy_status.add_theme_font_size_override("font_size", 18)
+    economy_status.add_theme_color_override("font_color", Color(0.98,0.85,0.50))
+    panel.add_child(economy_status)
+    economy_event = Label.new()
+    economy_event.visible = false
+    economy_event.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    economy_event.add_theme_font_size_override("font_size", 17)
+    economy_event.add_theme_color_override("font_color", Color(0.69,0.92,0.67))
+    panel.add_child(economy_event)
+    enemy_turn_label = Label.new()
+    enemy_turn_label.visible = false
+    enemy_turn_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    enemy_turn_label.add_theme_font_size_override("font_size", 17)
+    enemy_turn_label.add_theme_color_override("font_color", Color(0.70, 0.84, 0.97))
+    panel.add_child(enemy_turn_label)
+    autosave_alert = Label.new()
+    autosave_alert.visible = false
+    autosave_alert.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    autosave_alert.add_theme_font_size_override("font_size", 17)
+    autosave_alert.add_theme_color_override("font_color", Color(1.0, 0.75, 0.35))
+    panel.add_child(autosave_alert)
+
+    # Always visible after a terminal result, without blocking the final board.
+    result_banner = PanelContainer.new()
+    result_banner.visible = false
+    _result_style = StyleBoxFlat.new()
+    _result_style.bg_color = Color(0.10, 0.32, 0.20)
+    _result_style.content_margin_left = 14
+    _result_style.content_margin_right = 14
+    _result_style.content_margin_top = 13
+    _result_style.content_margin_bottom = 13
+    result_banner.add_theme_stylebox_override("panel", _result_style)
+    panel.add_child(result_banner)
+    var result_column := VBoxContainer.new()
+    result_column.add_theme_constant_override("separation", 5)
+    result_banner.add_child(result_column)
+    result_title = Label.new()
+    result_title.add_theme_font_size_override("font_size", 34)
+    result_column.add_child(result_title)
+    result_detail = Label.new()
+    result_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    result_detail.add_theme_font_size_override("font_size", 17)
+    result_column.add_child(result_detail)
+    var details_button := Button.new()
+    details_button.text = "Ver resultados completos"
+    details_button.custom_minimum_size.y = 49
+    details_button.pressed.connect(_open_results_screen)
+    result_column.add_child(details_button)
+
+    var unit_heading := Label.new()
+    unit_heading.text = "UNIDAD Y ACCIONES"
+    unit_heading.add_theme_font_size_override("font_size", 17)
+    panel.add_child(unit_heading)
+
+    inspection_title = Label.new()
+    inspection_title.visible = false
+    inspection_title.add_theme_font_size_override("font_size",20)
+    inspection_title.add_theme_color_override("font_color",Color("#F5D982"))
+    panel.add_child(inspection_title)
+    sidebar_dossier = DossierView.new()
+    sidebar_dossier.compact = false
+    panel.add_child(sidebar_dossier)
+    sidebar_site_actions = SiteActions.new()
+    sidebar_site_actions.capturer_requested.connect(_locate_capture_unit)
+    sidebar_site_actions.production_requested.connect(_open_site_production)
+    panel.add_child(sidebar_site_actions)
+    inspection_detail = Label.new()
+    inspection_detail.visible = false
+    inspection_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    inspection_detail.add_theme_font_size_override("font_size",16)
+    panel.add_child(inspection_detail)
+
+    unit_label = Label.new()
+    unit_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    unit_label.add_theme_font_size_override("font_size", 18)
+    panel.add_child(unit_label)
+
+    var legend := Label.new()
+    legend.text = "AZUL: movimiento y costo\nROJO: objetivo y daño previsto\nBOSQUE 2 | MONTAÑA 3 | CARRETERA: vehículos 0.5 / infantería 1\nEDIFICIOS: color=propietario | $ ciudad | ! captura al fin de turno\nFÁBRICAS: + lista | - usada | $ sin fondos | x bloqueada"
+    legend.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    legend.add_theme_font_size_override("font_size", 16)
+    panel.add_child(legend)
+
+    order_preview_label = Label.new()
+    order_preview_label.visible = false
+    order_preview_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    order_preview_label.add_theme_font_size_override("font_size", 18)
+    order_preview_label.add_theme_color_override("font_color", Color(1.0, 0.84, 0.45))
+    panel.add_child(order_preview_label)
+    sidebar_combat_preview = CombatPanel.new()
+    panel.add_child(sidebar_combat_preview)
+
+    end_button = Button.new()
+    end_button.text = "Terminar turno"
+    end_button.custom_minimum_size.y = 58
+    end_button.add_theme_font_size_override("font_size", 20)
+    end_button.pressed.connect(_end_turn)
+    panel.add_child(end_button)
+
+    resupply_button = Button.new()
+    resupply_button.text = "Reabastecer unidad"
+    resupply_button.custom_minimum_size.y = 52
+    resupply_button.add_theme_font_size_override("font_size", 18)
+    resupply_button.visible = false
+    resupply_button.pressed.connect(_resupply_unit)
+    panel.add_child(resupply_button)
+
+    cancel_button = Button.new()
+    cancel_button.text = "Cancelar seleccion"
+    cancel_button.custom_minimum_size.y = 52
+    cancel_button.add_theme_font_size_override("font_size", 18)
+    cancel_button.pressed.connect(_cancel_selection)
+    panel.add_child(cancel_button)
+
+    confirm_button = Button.new()
+    confirm_button.text = "Confirmar orden"
+    confirm_button.custom_minimum_size.y = 56
+    confirm_button.add_theme_font_size_override("font_size", 20)
+    confirm_button.pressed.connect(_confirm_order)
+    panel.add_child(confirm_button)
+    sidebar_camp_button=Button.new()
+    sidebar_camp_button.name="OrdenCampamentoClasico"
+    sidebar_camp_button.custom_minimum_size.y=48
+    sidebar_camp_button.pressed.connect(_prepare_contextual_camp)
+    panel.add_child(sidebar_camp_button)
+    sidebar_camp_button.hide()
+    sidebar_target_button=_new_attack_target_button("ElegirObjetivoClasico")
+    panel.add_child(sidebar_target_button)
+    # Prevent accidental turn endings: confirm/cancel the pending order first.
+    panel.move_child(confirm_button, end_button.get_index())
+    panel.move_child(cancel_button, end_button.get_index())
+    panel.move_child(sidebar_camp_button,confirm_button.get_index())
+    panel.move_child(sidebar_target_button,confirm_button.get_index())
+    # Keep action buttons on-screen before the longer legend on small devices.
+    panel.move_child(legend, end_button.get_index() + 1)
+
+    # Purchase controls are accessible below the combat action buttons
+    # but do not exist as active actions in classical battles.
+    factory_status = Label.new()
+    factory_status.visible = false
+    factory_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    factory_status.add_theme_font_size_override("font_size", 16)
+    panel.add_child(factory_status)
+    production_picker = OptionButton.new()
+    production_picker.custom_minimum_size.y = 52
+    production_picker.add_theme_font_size_override("font_size", 17)
+    for i in range(Roles.ORDER.size()):
+        var role: String = Roles.ORDER[i]
+        production_picker.add_item("%s - %d creditos" % [Roles.label(role),Economy.cost(role)],i)
+        production_picker.set_item_metadata(i, role)
+    production_picker.select(0)
+    production_picker.visible = false
+    panel.add_child(production_picker)
+    produce_button = Button.new()
+    produce_button.text = "Producir unidad"
+    produce_button.custom_minimum_size.y = 54
+    produce_button.add_theme_font_size_override("font_size", 19)
+    produce_button.visible = false
+    produce_button.pressed.connect(_produce_unit)
+    panel.add_child(produce_button)
+
+    var saves := HBoxContainer.new()
+    saves.add_theme_constant_override("separation", 6)
+    panel.add_child(saves)
+    var save_button := Button.new()
+    save_button.text = "Guardar partida"
+    save_button.custom_minimum_size.y = 52
+    save_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    save_button.add_theme_font_size_override("font_size", 15)
+    save_button.pressed.connect(_save_game)
+    saves.add_child(save_button)
+    var load_button := Button.new()
+    load_button.text = "Cargar partida"
+    load_button.custom_minimum_size.y = 52
+    load_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    load_button.add_theme_font_size_override("font_size", 15)
+    load_button.pressed.connect(_load_game)
+    saves.add_child(load_button)
+
+    var scenario_heading := Label.new()
+    scenario_heading.text = "ESCENARIO PARA NUEVA PARTIDA"
+    scenario_heading.add_theme_font_size_override("font_size", 16)
+    panel.add_child(scenario_heading)
+    scenario_picker = OptionButton.new()
+    scenario_picker.custom_minimum_size.y = 54
+    scenario_picker.add_theme_font_size_override("font_size", 17)
+    for id in range(Scenarios.LABELS.size()):
+        scenario_picker.add_item(Scenarios.label(id), id)
+    scenario_picker.add_item(Scenarios.label(Scenarios.RANDOM_SCENARIO_ID), Scenarios.RANDOM_SCENARIO_ID)
+    scenario_picker.select(board.current_scenario_id)
+    panel.add_child(scenario_picker)
+    var biome_heading := Label.new()
+    biome_heading.text = "BIOMA DEL MAPA · APARIENCIA PERMANENTE"
+    biome_heading.add_theme_font_size_override("font_size",16)
+    panel.add_child(biome_heading)
+    biome_picker = OptionButton.new()
+    biome_picker.name = "SelectorBiomaV19"
+    biome_picker.custom_minimum_size.y = 54
+    biome_picker.add_item("Valle boscoso · templado",0)
+    biome_picker.add_item("Nevado V19 · nieve y hielo",1)
+    biome_picker.add_item("Canon rocoso · montanas y tierra seca",2)
+    biome_picker.add_item("Delta costero · humedal y litoral",3)
+    biome_picker.add_item("Desierto · arena y dunas",4)
+    biome_picker.add_item("Urbano · plazas y asfalto",5)
+    biome_picker.select(Winter.index_for(board.state))
+    panel.add_child(biome_picker)
+    var biome_help := Label.new()
+    biome_help.text = "El bioma es el paisaje. El clima de abajo controla movilidad y precipitaciones, independientemente."
+    biome_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    biome_help.add_theme_font_size_override("font_size",14)
+    panel.add_child(biome_help)
+    var size_heading := Label.new()
+    size_heading.text = "TAMAÑO DEL CAMPO DE BATALLA"
+    size_heading.add_theme_font_size_override("font_size", 16)
+    panel.add_child(size_heading)
+    map_size_picker = OptionButton.new()
+    map_size_picker.custom_minimum_size.y = 50
+    map_size_picker.add_item("10 × 8 — clásico",0)
+    map_size_picker.add_item("24 × 18 — grande",1)
+    map_size_picker.add_item("40 × 30 — estratégico",2)
+    var current_dims: Vector2i = board.map_dimensions()
+    map_size_picker.select(0 if current_dims == Vector2i(10,8) else (1 if current_dims == Vector2i(24,18) else 2))
+    panel.add_child(map_size_picker)
+
+    var random_controls := HBoxContainer.new()
+    random_controls.add_theme_constant_override("separation", 5)
+    panel.add_child(random_controls)
+    var map_seed_heading := Label.new()
+    map_seed_heading.text = "Semilla"
+    map_seed_heading.add_theme_font_size_override("font_size", 14)
+    random_controls.add_child(map_seed_heading)
+    map_seed_picker = SpinBox.new()
+    map_seed_picker.min_value = Scenarios.MIN_SEED
+    map_seed_picker.max_value = Scenarios.MAX_SEED
+    map_seed_picker.step = 1
+    map_seed_picker.value = int(board.state.get("map_seed", 12345))
+    map_seed_picker.custom_minimum_size.x = 120
+    map_seed_picker.custom_minimum_size.y = 46
+    map_seed_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    map_seed_picker.tooltip_text = "La misma semilla crea exactamente el mismo mapa."
+    random_controls.add_child(map_seed_picker)
+    var new_seed_button := Button.new()
+    new_seed_button.text = "Otra"
+    new_seed_button.custom_minimum_size.y = 46
+    new_seed_button.pressed.connect(_reroll_map_seed)
+    random_controls.add_child(new_seed_button)
+    var map_seed_help := Label.new()
+    map_seed_help.text = "Elige mapa aleatorio y una semilla para jugar otro terreno o repetir uno anterior. Conserva las mismas bases y posiciones para ambos bandos."
+    map_seed_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    map_seed_help.add_theme_font_size_override("font_size", 14)
+    panel.add_child(map_seed_help)
+
+    var first_heading := Label.new()
+    first_heading.text = "QUIEN COMIENZA LA PARTIDA"
+    first_heading.add_theme_font_size_override("font_size", 16)
+    panel.add_child(first_heading)
+    first_picker = OptionButton.new()
+    first_picker.custom_minimum_size.y = 54
+    first_picker.add_theme_font_size_override("font_size", 16)
+    first_picker.add_item("Azul (jugador) primero", 0)
+    first_picker.add_item("Rojo (IA / jugador 2) primero", 1)
+    first_picker.select(0)
+    panel.add_child(first_picker)
+    var first_help := Label.new()
+    first_help.text = "Para comprobar la justicia de un duelo, intercambia quien inicia al repetir la batalla. Las reglas y el presupuesto siguen siendo iguales."
+    first_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    first_help.add_theme_font_size_override("font_size", 14)
+    panel.add_child(first_help)
+
+    var balance_heading := Label.new()
+    balance_heading.text = "FUERZA INICIAL DEL ENEMIGO"
+    balance_heading.add_theme_font_size_override("font_size", 16)
+    panel.add_child(balance_heading)
+    balance_picker = OptionButton.new()
+    balance_picker.custom_minimum_size.y = 54
+    balance_picker.add_theme_font_size_override("font_size", 16)
+    balance_picker.add_item("Entrenamiento (8 HP, 4 ATQ)", 0)
+    balance_picker.add_item("Simetrico (10 HP, 5 ATQ)", 1)
+    balance_picker.select(1 if board.symmetric_setup else 0)
+    panel.add_child(balance_picker)
+
+    var roster_heading := Label.new()
+    roster_heading.text = "FORMACION DE UNIDADES"
+    roster_heading.add_theme_font_size_override("font_size", 16)
+    panel.add_child(roster_heading)
+    roster_picker = OptionButton.new()
+    roster_picker.custom_minimum_size.y = 54
+    roster_picker.add_theme_font_size_override("font_size", 16)
+    roster_picker.add_item("Clasica: soldados de prueba", 0)
+    roster_picker.add_item("Experimental: 5 clases y contramedidas", 1)
+    roster_picker.add_item("Ejercito moderno: 32 clases y bases", 2)
+    roster_picker.select(2 if board.modern_roster else (1 if board.specialized_roster else 0))
+    panel.add_child(roster_picker)
+    var roster_help := Label.new()
+    roster_help.text = "Experimental: cinco clases basicas. Moderno: 32 clases terrestres, aereas y navales; edificios de produccion especializados y costa navegable."
+    roster_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    roster_help.add_theme_font_size_override("font_size", 14)
+    panel.add_child(roster_help)
+
+    var fog_heading := Label.new()
+    fog_heading.text = "VISIBILIDAD DEL CAMPO"
+    fog_heading.add_theme_font_size_override("font_size", 16)
+    panel.add_child(fog_heading)
+    fog_picker = OptionButton.new()
+    fog_picker.custom_minimum_size.y = 54
+    fog_picker.add_theme_font_size_override("font_size", 16)
+    fog_picker.add_item("Mapa visible (clasico)", 0)
+    fog_picker.add_item("Niebla y reconocimiento", 1)
+    fog_picker.select(1 if board.state.get("fog_enabled", false) else 0)
+    panel.add_child(fog_picker)
+    var weather_heading := Label.new()
+    weather_heading.text = "CONDICIONES CLIMÁTICAS"
+    weather_heading.add_theme_font_size_override("font_size",16)
+    panel.add_child(weather_heading)
+    weather_picker = OptionButton.new()
+    weather_picker.custom_minimum_size.y = 54
+    weather_picker.add_item("Despejado · terreno seco",0)
+    weather_picker.add_item("Lluvia · barro y adherencia",1)
+    weather_picker.add_item("Nieve · hielo y suelo difícil",2)
+    weather_picker.select(Weather.TYPES.find(Weather.from_state(board.state)))
+    panel.add_child(weather_picker)
+    weather_cycle_picker = OptionButton.new()
+    weather_cycle_picker.name = "PronosticoMeteorologicoAvanzado"
+    weather_cycle_picker.custom_minimum_size.y = 54
+    weather_cycle_picker.add_item("Clima fijo (partida tradicional)",0)
+    weather_cycle_picker.add_item("Clima variable: cambia cada dos rondas",1)
+    weather_cycle_picker.select(1 if board.state.has("weather_cycle") else 0)
+    panel.add_child(weather_cycle_picker)
+
+    var fog_help := Label.new()
+    fog_help.text = "Niebla: Guardia y otras clases ven 3 casillas, Rastreador y exploradores clasicos ven 5. Las montanas bloquean la vista; solo puedes atacar objetivos visibles."
+    fog_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    fog_help.add_theme_font_size_override("font_size", 14)
+    panel.add_child(fog_help)
+
+    var relay_heading := Label.new()
+    relay_heading.text = "OBJETIVO DE LA BATALLA"
+    relay_heading.add_theme_font_size_override("font_size", 16)
+    panel.add_child(relay_heading)
+    relay_picker = OptionButton.new()
+    relay_picker.custom_minimum_size.y = 54
+    relay_picker.add_theme_font_size_override("font_size", 16)
+    relay_picker.add_item("Eliminar al enemigo (clasico)", 0)
+    relay_picker.add_item("Controlar reles y acumular senal", 1)
+    relay_picker.select(1 if board.state.has("control") else 0)
+    panel.add_child(relay_picker)
+
+    var relay_help := Label.new()
+    relay_help.text = "Los reles cambian de bando al finalizar el turno sobre ellos. Cada rele controlado produce 1 punto de senal por turno. Gana al llegar a 5."
+    relay_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    relay_help.add_theme_font_size_override("font_size", 14)
+    panel.add_child(relay_help)
+
+    var urban_heading := Label.new()
+    urban_heading.text = "ECONOMIA Y PRODUCCION"
+    urban_heading.add_theme_font_size_override("font_size", 16)
+    panel.add_child(urban_heading)
+    economy_picker = OptionButton.new()
+    economy_picker.custom_minimum_size.y = 54
+    economy_picker.add_theme_font_size_override("font_size", 16)
+    economy_picker.add_item("Sin economia (clasico)",0)
+    economy_picker.add_item("Ciudades conquistables y talleres",1)
+    economy_picker.select(1 if board.state.has("economy") else 0)
+    panel.add_child(economy_picker)
+    var urban_help := Label.new()
+    urban_help.text = "Economia experimental: 300 creditos, +100 por ciudad. Arsenal moderno: 2500 creditos, +250 por ciudad y bases especializadas. Infanteria captura; selecciona instalaciones propias para comprar."
+    urban_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    urban_help.add_theme_font_size_override("font_size", 14)
+    panel.add_child(urban_help)
+
+    var restart_button := Button.new()
+    restart_button.text = "Nueva partida"
+    restart_button.custom_minimum_size.y = 52
+    restart_button.add_theme_font_size_override("font_size", 18)
+    restart_button.pressed.connect(_new_game)
+    panel.add_child(restart_button)
+    _polish_battle_sidebar(panel,heading,camera_row,unit_heading)
+
+    new_game_dialog = ConfirmationDialog.new()
+    new_game_dialog.title = "Comenzar nueva partida"
+    new_game_dialog.dialog_text = "Se reemplazara el progreso guardado automaticamente. El guardado manual no se borrara. Continuar?"
+    new_game_dialog.ok_button_text = "Confirmar"
+    new_game_dialog.confirmed.connect(_confirm_new_game)
+    new_game_dialog.canceled.connect(func(): _pending_visual_factions.clear())
+    add_child(new_game_dialog)
+
+    command_menu = CommandMenu.new()
+    add_child(command_menu)
+    command_menu.close_requested.connect(_close_command_menu)
+    command_menu.save_requested.connect(func(): _save_game(); command_menu.refresh())
+    command_menu.load_requested.connect(func(): _load_game(); command_menu.refresh())
+    command_menu.new_battle_requested.connect(_prepare_skirmish)
+    command_menu.campaign_requested.connect(_open_campaign)
+    command_menu.change_view_requested.connect(_toggle_isometric_view)
+    command_menu.battery_requested.connect(_toggle_battery_saver)
+    command_menu.ai_speed_requested.connect(_toggle_ai_speed)
+    command_menu.minimap_requested.connect(_toggle_minimap)
+    command_menu.inspect_unit_requested.connect(_focus_command_unit)
+    command_menu.purchase_requested.connect(_purchase_command_unit)
+    command_menu.home_requested.connect(_show_home_menu)
+    command_menu.objectives_requested.connect(_open_objectives_radar)
+
+    # The backdrop is translucent so the map remains visible, but it stops
+    # battlefield taps and end-turn shortcuts while the drawer is open.
+    objectives_scrim = ColorRect.new()
+    objectives_scrim.color = Color(0.0,0.015,0.035,0.20)
+    objectives_scrim.mouse_filter = Control.MOUSE_FILTER_STOP
+    objectives_scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    add_child(objectives_scrim)
+    objectives_scrim.hide()
+    objectives_panel = ObjectivesPanel.new()
+    add_child(objectives_panel)
+    objectives_panel.close_requested.connect(_close_objectives_radar)
+    objectives_panel.locate_site_requested.connect(_locate_objective_site)
+    objectives_panel.locate_unit_requested.connect(_locate_objective_unit)
+
+    results_scrim = ColorRect.new()
+    results_scrim.color = Color(0.005,0.015,0.025,0.48)
+    results_scrim.mouse_filter = Control.MOUSE_FILTER_STOP
+    results_scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    add_child(results_scrim)
+    results_scrim.hide()
+    results_panel = ResultsPanel.new()
+    add_child(results_panel)
+    results_panel.map_requested.connect(_close_results_screen)
+    results_panel.new_battle_requested.connect(_results_new_battle)
+    results_panel.home_requested.connect(_results_to_home)
+
+    home_menu = HomeMenu.new()
+    add_child(home_menu)
+    home_menu.continue_requested.connect(_continue_from_home)
+    home_menu.story_requested.connect(_open_story_selector)
+    home_menu.skirmish_requested.connect(_prepare_skirmish)
+    home_menu.arsenal_requested.connect(_open_arsenal_from_home)
+    home_menu.settings_requested.connect(_open_settings_from_home)
+    home_menu.saves_requested.connect(_open_saved_matches_from_home)
+    home_menu.credits_requested.connect(_open_credits_from_home)
+
+    home_settings_menu = SettingsHomeScreen.new()
+    add_child(home_settings_menu)
+    home_settings_menu.close_requested.connect(_close_settings_from_home)
+    home_settings_menu.setting_requested.connect(_apply_home_setting)
+
+    home_credits_menu = CreditsHomeScreen.new()
+    add_child(home_credits_menu)
+    home_credits_menu.close_requested.connect(_close_credits_from_home)
+
+    story_chapter_menu = StoryChapterMenu.new()
+    add_child(story_chapter_menu)
+    story_chapter_menu.back_requested.connect(_story_to_home)
+    story_chapter_menu.play_chapter_requested.connect(_launch_story_chapter)
+
+    saved_matches_menu = SavedMatchesMenu.new()
+    add_child(saved_matches_menu)
+    saved_matches_menu.back_requested.connect(_back_from_saved_matches)
+    saved_matches_menu.load_requested.connect(_load_saved_match)
+
+    skirmish_setup = SkirmishSetup.new()
+    add_child(skirmish_setup)
+    skirmish_setup.back_requested.connect(_back_from_skirmish)
+    skirmish_setup.advanced_requested.connect(_show_advanced_skirmish)
+    skirmish_setup.start_requested.connect(_start_skirmish_setup)
+    skirmish_setup.factions_requested.connect(_open_faction_selection)
+
+    faction_selector = FactionSelection.new()
+    add_child(faction_selector)
+    faction_selector.back_requested.connect(_cancel_faction_selection)
+    faction_selector.confirmed.connect(_confirm_faction_selection)
+
+    _bind_touch_feedback()
+    get_viewport().size_changed.connect(_on_viewport_resized)
+    layout_for_size(get_viewport_rect().size)
+    _set_compact_hud(OS.has_feature("mobile"))
+    # Restore only visual preferences. Defaults favor isometric/minimap on
+    # Android and the classic view on desktop, without touching a battle save.
+    var display: Dictionary = DisplayPrefs.load_config(OS.has_feature("mobile"))
+    board.set_battery_saver(bool(display["battery_saver"]))
+    board.set_ai_detailed(bool(display.get("ai_detailed",false)))
+    board.set_isometric(bool(display["isometric"]))
+    _minimap_preference = bool(display["minimap_enabled"])
+    battery_saver_button.text = ("Ahorro de batería: activado" if board.battery_saver else "Ahorro de batería: desactivado")
+    iso_view_button.text = "Vista clásica" if board.iso_enabled else "Vista isométrica"
+    camera_reset.text = "Centrar isométrico" if board.iso_enabled else "Centrar cámara"
+    _apply_minimap_visibility()
+    call_deferred("_frame_camera_after_layout")
+    if get_tree().has_meta("tarvoka_return_to_story"):
+        get_tree().remove_meta("tarvoka_return_to_story")
+        _startup_navigation_pending = true
+        call_deferred("_open_story_selector")
+    elif OS.has_feature("mobile"):
+        _startup_navigation_pending = true
+        call_deferred("_show_home_menu")
+    set_process(true)
+    _process(0.0)
+
+# The overlay is a separate input layer on the board, never an overlay
+# inside TouchBoard. Empty space passes through to the terrain below.
+func _polish_battle_sidebar(panel: VBoxContainer, heading: Label, camera_row: HBoxContainer, unit_heading: Label) -> void:
+    # Actual battle controls are grouped into readable instrument cards. All
+    # existing references, permissions, handlers and data bindings are kept;
+    # this is layout only, not a replacement UI that merely looks interactive.
+    heading.text = "TARVOKA  /  CENTRO TÁCTICO"
+    heading.add_theme_color_override("font_color",GameUiTheme.GOLD)
+    heading.add_theme_font_size_override("font_size",24)
+
+    polished_status_card = PanelContainer.new()
+    polished_status_card.name = "SituacionTactica"
+    polished_status_card.add_theme_stylebox_override("panel",GameUiTheme.box_style(Color("#122638"),GameUiTheme.EDGE_BRIGHT,10,12))
+    panel.add_child(polished_status_card)
+    var intel := VBoxContainer.new()
+    intel.add_theme_constant_override("separation",5)
+    polished_status_card.add_child(intel)
+    var section := Label.new()
+    section.text = "SITUACIÓN DE BATALLA"
+    GameUiTheme.section(section)
+    intel.add_child(section)
+    for item in [status_label,economy_status,battlefield_status,weather_status,relay_status,economy_event,enemy_turn_label,autosave_alert]:
+        item.reparent(intel,false)
+    status_label.add_theme_font_size_override("font_size",19)
+    battlefield_status.add_theme_font_size_override("font_size",15)
+    economy_status.add_theme_font_size_override("font_size",16)
+
+    minimap_shell = PanelContainer.new()
+    minimap_shell.name = "NavegacionEstratégica"
+    minimap_shell.add_theme_stylebox_override("panel",GameUiTheme.box_style(Color("#0F2635"),GameUiTheme.EDGE,10,10))
+    panel.add_child(minimap_shell)
+    var nav := VBoxContainer.new()
+    nav.add_theme_constant_override("separation",5)
+    minimap_shell.add_child(nav)
+    minimap_caption.reparent(nav,false)
+    battle_minimap.reparent(nav,false)
+    minimap_caption.add_theme_color_override("font_color",GameUiTheme.GOLD)
+
+    sidebar_compare_panel = DestinationComparisonPanel.new()
+    sidebar_compare_panel.name = "AlternativasMovimientoLateral"
+    sidebar_compare_panel.destination_chosen.connect(_prepare_compared_destination)
+    panel.add_child(sidebar_compare_panel)
+
+    polished_unit_card = PanelContainer.new()
+    polished_unit_card.name = "FichaDeUnidad"
+    polished_unit_card.add_theme_stylebox_override("panel",GameUiTheme.box_style(Color("#102332"),GameUiTheme.EDGE,10,11))
+    panel.add_child(polished_unit_card)
+    var dossier_column := VBoxContainer.new()
+    dossier_column.add_theme_constant_override("separation",6)
+    polished_unit_card.add_child(dossier_column)
+    for widget in [unit_heading,inspection_title,sidebar_dossier,sidebar_site_actions,inspection_detail,unit_label,order_preview_label,sidebar_combat_preview]:
+        widget.reparent(dossier_column,false)
+    sidebar_move_risk_card = MoveRiskCard.new()
+    sidebar_move_risk_card.name = "ComparacionDeMovimientoLateral"
+    dossier_column.add_child(sidebar_move_risk_card)
+    dossier_column.move_child(sidebar_move_risk_card,order_preview_label.get_index()+1)
+    sidebar_tile_context = TileContextCard.new()
+    sidebar_tile_context.name = "TerrenoYEdificiosExpanded"
+    dossier_column.add_child(sidebar_tile_context)
+    dossier_column.move_child(sidebar_tile_context,2)
+    GameUiTheme.section(unit_heading)
+    unit_heading.text = "INSPECCIÓN Y ÓRDENES"
+    unit_label.add_theme_font_size_override("font_size",15)
+
+    polished_actions_card = PanelContainer.new()
+    polished_actions_card.name = "AccionesDeTurno"
+    polished_actions_card.add_theme_stylebox_override("panel",GameUiTheme.box_style(Color("#101E2E"),GameUiTheme.EDGE,10,10))
+    panel.add_child(polished_actions_card)
+    var orders := VBoxContainer.new()
+    orders.add_theme_constant_override("separation",7)
+    polished_actions_card.add_child(orders)
+    var orders_title := Label.new()
+    orders_title.text = "ACCIONES DISPONIBLES"
+    GameUiTheme.section(orders_title)
+    orders.add_child(orders_title)
+    for widget in [sidebar_camp_button,sidebar_target_button,confirm_button,cancel_button,end_button,resupply_button, factory_status,production_picker,produce_button]:
+        widget.reparent(orders,false)
+    GameUiTheme.emphasize(confirm_button,"success")
+    GameUiTheme.emphasize(end_button,"danger")
+    GameUiTheme.emphasize(produce_button,"primary")
+    GameUiTheme.emphasize(command_menu_button,"primary")
+    GameUiTheme.emphasize(objectives_button,"secondary")
+
+    # Frontload actual battle intelligence. Campaign, galleries and advanced
+    # scenario controls remain accessible farther down the scroll but no
+    # longer displace combat status and unit actions from the first viewport.
+    var priority: Array = [heading,commander_sidebar_strip,polished_status_card,command_menu_button,objectives_button,
+        sidebar_alerts_button,sidebar_navigation_row,sidebar_threat_button,sidebar_compare_button,sidebar_compare_panel,minimap_shell,polished_unit_card,polished_actions_card,result_banner,
+        camera_row,iso_view_button,battery_saver_button]
+    for index in range(priority.size()):
+        panel.move_child(priority[index],index)
+    minimap_shell.hide() # Main restores actual saved preference after menus exist.
+
+func _build_battle_hud() -> void:
+    battle_hud_overlay = Control.new()
+    battle_hud_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    battle_hud_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    board_holder.add_child(battle_hud_overlay)
+
+    battle_hud_commands = VBoxContainer.new()
+    battle_hud_commands.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    battle_hud_commands.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    battle_hud_commands.add_theme_constant_override("separation",6)
+    battle_hud_overlay.add_child(battle_hud_commands)
+
+    var top_panel := PanelContainer.new()
+    top_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    var top_style := StyleBoxFlat.new()
+    top_style.bg_color = Color(0.035,0.060,0.083,0.88)
+    top_style.content_margin_left = 9
+    top_style.content_margin_right = 9 # Buttons have their own row on small phones.
+    top_style.content_margin_top = 5
+    top_style.content_margin_bottom = 5
+    top_panel.add_theme_stylebox_override("panel",top_style)
+    battle_hud_commands.add_child(top_panel)
+    var title_row := VBoxContainer.new()
+    title_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    top_panel.add_child(title_row)
+    compact_status = Label.new()
+    compact_status.add_theme_font_size_override("font_size",16)
+    compact_status.add_theme_color_override("font_color",Color("#F5E6B1"))
+    compact_status.clip_text = true
+    title_row.add_child(compact_status)
+    compact_turn_cue = Label.new()
+    compact_turn_cue.name = "EstadoDeUnidadMovil"
+    compact_turn_cue.clip_text = true
+    compact_turn_cue.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    compact_turn_cue.add_theme_font_size_override("font_size",12)
+    compact_turn_cue.add_theme_color_override("font_color",Color("#75DFB0"))
+    title_row.add_child(compact_turn_cue)
+    compact_weather = Label.new()
+    compact_weather.name = "ClimaEnHUDAndroid"
+    compact_weather.add_theme_font_size_override("font_size",12)
+    compact_weather.add_theme_color_override("font_color",Color("#B7E0EC"))
+    compact_weather.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    title_row.add_child(compact_weather)
+    commander_compact_strip = CommanderIdentityStrip.new()
+    commander_compact_strip.compact = true
+    commander_compact_strip.name = "ComandantesEnPantallaMovil"
+    title_row.add_child(commander_compact_strip)
+    compact_detail = Label.new()
+    compact_detail.add_theme_font_size_override("font_size",14)
+    compact_detail.add_theme_color_override("font_color",Color("#D9E6ED"))
+    compact_detail.clip_text = true
+    title_row.add_child(compact_detail)
+
+    # Separate touch controls from status/commander portraits. Anchoring
+    # three floating buttons over the top card clipped both names and art.
+    compact_top_shortcuts = HBoxContainer.new()
+    compact_top_shortcuts.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    compact_top_shortcuts.add_theme_constant_override("separation",5)
+    battle_hud_commands.add_child(compact_top_shortcuts)
+
+    var spacer := Control.new()
+    spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    battle_hud_commands.add_child(spacer)
+
+    # Combat decisions use a dedicated preview, not a vague popup or
+    # execution button. The actual shot still requires confirmation.
+    compact_combat_preview = CombatPanel.new()
+    compact_combat_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    battle_hud_commands.add_child(compact_combat_preview)
+    compact_compare_panel = DestinationComparisonPanel.new()
+    compact_compare_panel.name = "AlternativasMovimientoMovil"
+    compact_compare_panel.compact = true
+    compact_compare_panel.destination_chosen.connect(_prepare_compared_destination)
+    battle_hud_commands.add_child(compact_compare_panel)
+    compact_move_risk_card = MoveRiskCard.new()
+    compact_move_risk_card.name = "ComparacionDeMovimientoMovil"
+    compact_move_risk_card.compact = true
+    compact_move_risk_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    battle_hud_commands.add_child(compact_move_risk_card)
+
+    # Read-only context card: always below the battlefield and above actions.
+    # Mouse events pass through it so pinch-zoom and map taps still work.
+    compact_info_panel = PanelContainer.new()
+    compact_info_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    compact_info_panel.visible = false
+    var info_style := StyleBoxFlat.new()
+    info_style.bg_color = Color(0.035,0.060,0.083,0.90)
+    info_style.content_margin_left = 10
+    info_style.content_margin_right = 10
+    info_style.content_margin_top = 6
+    info_style.content_margin_bottom = 6
+    compact_info_panel.add_theme_stylebox_override("panel",info_style)
+    battle_hud_commands.add_child(compact_info_panel)
+    var info_column := VBoxContainer.new()
+    info_column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    info_column.add_theme_constant_override("separation",3)
+    compact_info_panel.add_child(info_column)
+    compact_info_title = Label.new()
+    compact_info_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    compact_info_title.add_theme_font_size_override("font_size",16)
+    compact_info_title.add_theme_color_override("font_color",Color("#F5D982"))
+    info_column.add_child(compact_info_title)
+    compact_tile_context = TileContextCard.new()
+    compact_tile_context.name = "TerrenoYEdificiosAndroid"
+    compact_tile_context.compact = true
+    info_column.add_child(compact_tile_context)
+    compact_dossier = DossierView.new()
+    compact_dossier.compact = true
+    info_column.add_child(compact_dossier)
+    compact_site_actions = SiteActions.new()
+    compact_site_actions.capturer_requested.connect(_locate_capture_unit)
+    compact_site_actions.production_requested.connect(_open_site_production)
+    info_column.add_child(compact_site_actions)
+    compact_info_body = Label.new()
+    compact_info_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    compact_info_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    compact_info_body.add_theme_font_size_override("font_size",14)
+    info_column.add_child(compact_info_body)
+
+    var bottom_panel := PanelContainer.new()
+    bottom_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    var bottom_style := StyleBoxFlat.new()
+    bottom_style.bg_color = Color(0.035,0.060,0.083,0.90)
+    bottom_style.content_margin_left = 6
+    bottom_style.content_margin_right = 6
+    bottom_style.content_margin_top = 6
+    bottom_style.content_margin_bottom = 6
+    bottom_panel.add_theme_stylebox_override("panel",bottom_style)
+    battle_hud_commands.add_child(bottom_panel)
+    var actions := HBoxContainer.new()
+    actions.add_theme_constant_override("separation",5)
+    actions.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    var action_rows := VBoxContainer.new()
+    action_rows.add_theme_constant_override("separation",4)
+    bottom_panel.add_child(action_rows)
+    action_rows.add_child(actions)
+
+    compact_menu_button = Button.new()
+    compact_menu_button.text = "Menu"
+    compact_menu_button.custom_minimum_size.y = 48
+    compact_menu_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    compact_menu_button.pressed.connect(_open_command_menu)
+    actions.add_child(compact_menu_button)
+
+    compact_objectives_button = Button.new()
+    compact_objectives_button.text = "Objetivos"
+    compact_objectives_button.custom_minimum_size.y = 48
+    compact_objectives_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    compact_objectives_button.pressed.connect(_open_objectives_radar)
+    actions.add_child(compact_objectives_button)
+
+    compact_cancel = Button.new()
+    compact_cancel.text = "Cancelar"
+    compact_cancel.custom_minimum_size.y = 48
+    compact_cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    compact_cancel.pressed.connect(_cancel_selection)
+    actions.add_child(compact_cancel)
+
+    compact_confirm = Button.new()
+    compact_confirm.text = "Confirmar"
+    compact_confirm.custom_minimum_size.y = 48
+    compact_confirm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    compact_confirm.pressed.connect(_confirm_order)
+    actions.add_child(compact_confirm)
+
+    # Mobile supply must be reachable without opening the hidden desktop sidebar.
+    compact_resupply = Button.new()
+    compact_resupply.text = "Cargar"
+    compact_resupply.custom_minimum_size.y = 48
+    compact_resupply.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    compact_resupply.visible = false
+    compact_resupply.pressed.connect(_resupply_unit)
+    actions.add_child(compact_resupply)
+
+    compact_end_turn = Button.new()
+    compact_end_turn.text = "Fin turno"
+    compact_end_turn.custom_minimum_size.y = 48
+    compact_end_turn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    compact_end_turn.pressed.connect(_end_turn)
+    actions.add_child(compact_end_turn)
+    # Split actions into two touch rows, without hiding or removing any
+    # existing callbacks. A single 6-button row clipped "Fin turno" on phones.
+    var other_actions := HBoxContainer.new()
+    other_actions.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    other_actions.add_theme_constant_override("separation",5)
+    action_rows.add_child(other_actions)
+    compact_target_button=_new_attack_target_button("ElegirObjetivoMovil")
+    action_rows.add_child(compact_target_button)
+    for shortcut in [compact_menu_button,compact_objectives_button,compact_resupply]:
+        shortcut.reparent(other_actions,false)
+    compact_compare_button = Button.new()
+    compact_compare_button.name = "CompararHastaTresDestinosMovil"
+    compact_compare_button.text = "Comparar"
+    compact_compare_button.custom_minimum_size.y = 48
+    compact_compare_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    compact_compare_button.pressed.connect(_toggle_destination_comparison)
+    other_actions.add_child(compact_compare_button)
+    # Strong hierarchy: order confirmation is the positive command;
+    # finishing a turn stays distinct and visually cautionary.
+    GameUiTheme.emphasize(compact_confirm,"success")
+    GameUiTheme.emphasize(compact_end_turn,"danger")
+    GameUiTheme.emphasize(compact_menu_button,"secondary")
+    GameUiTheme.emphasize(compact_objectives_button,"primary")
+
+    # Desktop/tablet battlefield: preserve the map as the protagonist while
+    # exposing a true bottom command rail and a slim intelligence header.
+    # Both surfaces use the SAME existing callbacks and authoritative guards.
+    expanded_header = PanelContainer.new()
+    expanded_header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    expanded_header.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+    expanded_header.offset_left = 12
+    expanded_header.offset_right = -145
+    expanded_header.offset_top = 8
+    expanded_header.offset_bottom = 98
+    expanded_header.add_theme_stylebox_override("panel",GameUiTheme.box_style(Color("#09263F"),GameUiTheme.EDGE_BRIGHT,6,9))
+    battle_hud_overlay.add_child(expanded_header)
+    var header_column := VBoxContainer.new()
+    header_column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    header_column.add_theme_constant_override("separation",3)
+    expanded_header.add_child(header_column)
+    expanded_summary = Label.new()
+    expanded_summary.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    expanded_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    expanded_summary.add_theme_font_size_override("font_size",15)
+    expanded_summary.add_theme_color_override("font_color",GameUiTheme.TEXT)
+    header_column.add_child(expanded_summary)
+    expanded_turn_cue = Label.new()
+    expanded_turn_cue.name = "EstadoDeUnidadExpandido"
+    expanded_turn_cue.clip_text = true
+    expanded_turn_cue.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    expanded_turn_cue.add_theme_font_size_override("font_size",13)
+    var alert_header_row := HBoxContainer.new()
+    alert_header_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    alert_header_row.add_theme_constant_override("separation",8)
+    header_column.add_child(alert_header_row)
+    expanded_turn_cue.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    alert_header_row.add_child(expanded_turn_cue)
+    expanded_alerts_button = Button.new()
+    expanded_alerts_button.name = "PrioridadesTacticasExpandido"
+    expanded_alerts_button.text = "Alertas"
+    expanded_alerts_button.custom_minimum_size = Vector2(126,40)
+    expanded_alerts_button.pressed.connect(_open_tactical_alerts)
+    alert_header_row.add_child(expanded_alerts_button)
+    expanded_threat_button = Button.new()
+    expanded_threat_button.name = "InteligenciaDeAmenazaExpandida"
+    expanded_threat_button.text = "Riesgo"
+    expanded_threat_button.custom_minimum_size = Vector2(108,40)
+    expanded_threat_button.pressed.connect(_toggle_threat_preview)
+    alert_header_row.add_child(expanded_threat_button)
+    expanded_compare_button = Button.new()
+    expanded_compare_button.name = "CompararHastaTresDestinosExpandido"
+    expanded_compare_button.text = "Comparar"
+    expanded_compare_button.custom_minimum_size = Vector2(112,40)
+    expanded_compare_button.pressed.connect(_toggle_destination_comparison)
+    alert_header_row.add_child(expanded_compare_button)
+
+    expanded_actions = PanelContainer.new()
+    expanded_actions.mouse_filter = Control.MOUSE_FILTER_PASS
+    expanded_actions.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+    expanded_actions.offset_left = 12
+    expanded_actions.offset_right = -12
+    expanded_actions.offset_top = -73
+    expanded_actions.offset_bottom = -9
+    expanded_actions.add_theme_stylebox_override("panel",GameUiTheme.box_style(Color("#09263F"),GameUiTheme.EDGE_BRIGHT,8,10))
+    battle_hud_overlay.add_child(expanded_actions)
+    var tactical_rail := HBoxContainer.new()
+    tactical_rail.add_theme_constant_override("separation",6)
+    expanded_actions.add_child(tactical_rail)
+    for definition in [
+        ["≡  MANDO",Callable(self,"_open_command_menu")],
+        ["⌖  OBJETIVOS",Callable(self,"_open_objectives_radar")]
+    ]:
+        var shortcut := Button.new()
+        shortcut.text = str(definition[0])
+        shortcut.custom_minimum_size.y = 48
+        shortcut.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        shortcut.pressed.connect(definition[1])
+        tactical_rail.add_child(shortcut)
+    expanded_cancel = Button.new()
+    expanded_cancel.text = "CANCELAR"
+    expanded_cancel.custom_minimum_size.y = 48
+    expanded_cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    expanded_cancel.pressed.connect(_cancel_selection)
+    tactical_rail.add_child(expanded_cancel)
+    expanded_confirm = Button.new()
+    expanded_confirm.text = "CONFIRMAR"
+    expanded_confirm.custom_minimum_size.y = 48
+    expanded_confirm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    expanded_confirm.pressed.connect(_confirm_order)
+    GameUiTheme.emphasize(expanded_confirm,"success")
+    tactical_rail.add_child(expanded_confirm)
+    expanded_target_button=_new_attack_target_button("ElegirObjetivoAmpliado")
+    expanded_target_button.text="Otro objetivo"
+    tactical_rail.add_child(expanded_target_button)
+    expanded_end_turn = Button.new()
+    expanded_end_turn.text = "FIN TURNO  »"
+    expanded_end_turn.custom_minimum_size.y = 48
+    expanded_end_turn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    expanded_end_turn.pressed.connect(_end_turn)
+    GameUiTheme.emphasize(expanded_end_turn,"danger")
+    tactical_rail.add_child(expanded_end_turn)
+
+    battle_hud_toggle = Button.new()
+    battle_hud_toggle.text = "Ampliar mapa"
+    battle_hud_toggle.custom_minimum_size = Vector2(130,46)
+    battle_hud_toggle.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+    battle_hud_toggle.offset_left = -140
+    battle_hud_toggle.offset_right = -6
+    battle_hud_toggle.offset_top = 7
+    battle_hud_toggle.offset_bottom = 53
+    battle_hud_toggle.pressed.connect(_toggle_battle_hud)
+    battle_hud_overlay.add_child(battle_hud_toggle)
+
+    # A non-interactive turn announcement appears briefly over the battlefield.
+    # No screen-wide scrim, no timer and no blocked taps.
+    turn_banner = PanelContainer.new()
+    turn_banner.name = "AvisoDeCambioDeTurno"
+    turn_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    turn_banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+    turn_banner.offset_left = -205
+    turn_banner.offset_right = 205
+    turn_banner.offset_top = 129
+    turn_banner.offset_bottom = 174
+    turn_banner.add_theme_stylebox_override("panel",GameUiTheme.box_style(
+        Color("#10283A"),GameUiTheme.GOLD,8,10))
+    battle_hud_overlay.add_child(turn_banner)
+    turn_banner_label = Label.new()
+    turn_banner_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    turn_banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    turn_banner_label.add_theme_font_size_override("font_size",19)
+    turn_banner.add_child(turn_banner_label)
+    turn_banner.hide()
+
+    # Separate responsive camera shortcut row avoids overlaying commander
+    # portraits and the status label on narrow Android displays.
+    compact_center = Button.new()
+    compact_center.text = "Ejército"
+    compact_center.custom_minimum_size.y = 44
+    compact_center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    compact_center.pressed.connect(func(): board.frame_player_force())
+    compact_top_shortcuts.add_child(compact_center)
+    compact_iso = Button.new()
+    compact_iso.text = "Vista"
+    compact_iso.custom_minimum_size.y = 44
+    compact_iso.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    compact_iso.pressed.connect(_toggle_isometric_view)
+    compact_top_shortcuts.add_child(compact_iso)
+    compact_3d = Button.new()
+    compact_3d.name = "Batalla3DMobile"
+    compact_3d.text = "3D"
+    compact_3d.custom_minimum_size.y = 44
+    compact_3d.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    compact_3d.tooltip_text = "Abrir batalla 3D jugable con el bioma de esta partida"
+    compact_3d.pressed.connect(_open_battle_3d)
+    compact_top_shortcuts.add_child(compact_3d)
+    compact_options_button = Button.new()
+    compact_options_button.text = "Opciones"
+    compact_options_button.custom_minimum_size.y = 44
+    compact_options_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    compact_options_button.pressed.connect(_toggle_battle_hud)
+    compact_top_shortcuts.add_child(compact_options_button)
+    compact_alerts_button = Button.new()
+    compact_alerts_button.name = "PrioridadesTacticasMovil"
+    compact_alerts_button.text = "Alertas"
+    compact_alerts_button.custom_minimum_size.y = 44
+    compact_alerts_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    compact_alerts_button.pressed.connect(_open_tactical_alerts)
+    compact_top_shortcuts.add_child(compact_alerts_button)
+    compact_next_unit = Button.new()
+    compact_next_unit.name = "SiguienteUnidadMovil"
+    compact_next_unit.text = "Sig."
+    compact_next_unit.custom_minimum_size.y = 44
+    compact_next_unit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    compact_next_unit.pressed.connect(_next_ready_unit)
+    compact_top_shortcuts.add_child(compact_next_unit)
+    compact_attention_unit = Button.new()
+    compact_attention_unit.name = "SiguienteAlertaMovil"
+    compact_attention_unit.text = "Atención"
+    compact_attention_unit.custom_minimum_size.y = 44
+    compact_attention_unit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    compact_attention_unit.pressed.connect(_next_attention_unit)
+    compact_top_shortcuts.add_child(compact_attention_unit)
+    compact_threat_button = Button.new()
+    compact_threat_button.name = "InteligenciaDeAmenazaMovil"
+    compact_threat_button.text = "Riesgo"
+    compact_threat_button.custom_minimum_size.y = 44
+    compact_threat_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    compact_threat_button.pressed.connect(_toggle_threat_preview)
+    compact_top_shortcuts.add_child(compact_threat_button)
+    GameUiTheme.emphasize(compact_options_button,"primary")
+    # This is the actual playable Godot battlefield: the map remains visible
+    # while a slim top ribbon, fog-safe minimap and contextual hints float on it.
+    immersive_battle_hud = ImmersiveHud.new()
+    immersive_battle_hud.name = "PantallaDeBatallaV15"
+    battle_hud_overlay.add_child(immersive_battle_hud)
+    immersive_battle_hud.attach_board(board)
+    immersive_battle_hud.menu_requested.connect(_open_command_menu)
+    immersive_battle_hud.battle_3d_requested.connect(_open_battle_3d)
+    immersive_battle_hud.expand_requested.connect(_toggle_battle_hud)
+    immersive_battle_hud.objectives_requested.connect(_open_objectives_radar)
+    immersive_battle_hud.cancel_order_requested.connect(_cancel_prepared_order)
+    immersive_battle_hud.camp_action_requested.connect(_prepare_contextual_camp)
+    immersive_battle_hud.attack_target_requested.connect(_cycle_attack_target)
+    immersive_battle_hud.camp_confirm_requested.connect(_confirm_order)
+    immersive_battle_hud.end_turn_requested.connect(_end_turn)
+    immersive_battle_hud.zoom_requested.connect(
+        func(step: int): board.change_view_zoom(step))
+    immersive_battle_hud.center_requested.connect(
+        func(): board.frame_player_force())
+    immersive_battle_hud.resupply_requested.connect(_resupply_unit)
+    immersive_battle_hud.unit_details_requested.connect(_open_unit_detail)
+    # The active map-first HUD must own its actual comparison controls.
+    # Keep the old command stack hidden; only move these two controls.
+    compact_compare_button.reparent(immersive_battle_hud,false)
+    compact_compare_panel.reparent(immersive_battle_hud,false)
+    compact_compare_button.z_index = 5
+    compact_compare_panel.z_index = 5
+    compact_compare_button.hide()
+    compact_compare_panel.hide()
+    # Reuse the existing controls, signals and authority. The legacy
+    # shortcut container is hidden by design, so it cannot host these.
+    compact_tactical_shortcuts = GridContainer.new()
+    compact_tactical_shortcuts.columns = 4
+    compact_tactical_shortcuts.name = "AtajosTacticosEnMapa"
+    compact_tactical_shortcuts.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    compact_tactical_shortcuts.add_theme_constant_override("h_separation",4)
+    compact_tactical_shortcuts.add_theme_constant_override("v_separation",4)
+    compact_tactical_shortcuts.z_index = 5
+    immersive_battle_hud.add_child(compact_tactical_shortcuts)
+    for button in [compact_next_unit,compact_attention_unit,compact_threat_button,compact_alerts_button]:
+        button.reparent(compact_tactical_shortcuts,false)
+        button.custom_minimum_size = Vector2(44,44)
+        # Natural text width is part of the layout contract. On narrow
+        # phones the entire row reflows rather than clipping counters.
+        button.clip_text = false
+        button.add_theme_font_size_override("font_size",12)
+    compact_tactical_shortcuts.hide()
+    immersive_battle_hud.resized.connect(_layout_compact_comparison)
+    # The native containers may settle their actual size after a font,
+    # order or orientation update; recompute against those real bounds.
+    for chrome in [immersive_battle_hud.top_bar,immersive_battle_hud.radar_panel,immersive_battle_hud.camera_buttons,immersive_battle_hud.order_panel,immersive_battle_hud.unit_panel]:
+        chrome.resized.connect(_layout_compact_tactical_shortcuts,CONNECT_DEFERRED)
+    battle_hud_commands.hide()
+    compact_center.hide()
+    compact_iso.hide()
+    expanded_header.show()
+    expanded_actions.show()
+
+# A site tap now opens a real Android/desktop building card above the map.
+# The legacy compact info widgets are hidden by ImmersiveBattleHud on mobile;
+# this card is a sibling of that HUD, so its button remains touchable.
+func _install_building_info_panel() -> void:
+    building_info_panel = BuildingInfoCard.new()
+    building_info_panel.name = "MenuInformacionDeEdificio"
+    battle_hud_overlay.add_child(building_info_panel)
+    building_info_panel.z_index = 16
+    building_info_panel.production_requested.connect(_open_site_production)
+    building_info_panel.close_requested.connect(_close_building_info)
+    battle_hud_overlay.resized.connect(_layout_building_info)
+    building_info_panel.minimum_size_changed.connect(_layout_building_info)
+    building_info_panel.hide()
+    _layout_building_info()
+
+# Use the actual overlay allocation after container margins and resize.
+func _fit_inspection_card(panel: Control, width_fraction: float,
+        min_width: float, max_width: float, max_height: float,
+        preferred_top: float, preferred_bottom: float, align_bottom: bool) -> void:
+    if battle_hud_overlay == null:
+        return
+    InspectionLayout.fit(panel,battle_hud_overlay.size,width_fraction,min_width,max_width,
+        max_height,preferred_top,preferred_bottom,align_bottom)
+
+func _layout_building_info() -> void:
+    _fit_inspection_card(building_info_panel,0.43,288.0,404.0,378.0,
+        70.0,74.0 if battle_hud_compact else 82.0,true)
+
+func _close_building_info() -> void:
+    if building_info_panel == null:
+        return
+    _dismissed_building_cell = building_info_panel.site_pos
+    building_info_panel.hide()
+
+# The small unit card at the bottom left is now an accessible shortcut to
+# the FULL, read-only current-unit dossier. This uses exactly the same
+# authoritative game state as combat and resupply, never default placeholders.
+func _install_unit_detail_panel() -> void:
+    unit_detail_panel = FullUnitPanel.new()
+    unit_detail_panel.name = "PantallaEstadisticasUnidad"
+    battle_hud_overlay.add_child(unit_detail_panel)
+    unit_detail_panel.z_index = 20
+    unit_detail_panel.close_requested.connect(_close_unit_detail)
+    battle_hud_overlay.resized.connect(_layout_unit_detail)
+    unit_detail_panel.minimum_size_changed.connect(_layout_unit_detail)
+    unit_detail_panel.hide()
+    _layout_unit_detail()
+
+func _layout_unit_detail() -> void:
+    _fit_inspection_card(unit_detail_panel,0.46,300.0,420.0,420.0,
+        114.0,74.0,false)
+
+func _open_unit_detail(unit_id: String) -> void:
+    if board == null or not board.pending_order.is_empty():
+        return
+    if unit_id.is_empty() or unit_id != str(board.selected_id):
+        return
+    var viewer: int = 0 if board.ai_enabled else int(board.state.get("faction",-1))
+    var info: Dictionary = FullUnitData.inspect(board.state,unit_id,viewer)
+    if info.is_empty():
+        return
+    if building_info_panel != null:
+        building_info_panel.hide()
+    unit_detail_panel.bind_dossier(info)
+    _layout_unit_detail()
+
+func _close_unit_detail() -> void:
+    if unit_detail_panel != null:
+        unit_detail_panel.hide()
+
+func _refresh_unit_detail() -> void:
+    if unit_detail_panel == null or not unit_detail_panel.visible:
+        return
+    if board == null or not board.pending_order.is_empty() or (
+            str(board.selected_id) != str(unit_detail_panel.inspected_id)):
+        unit_detail_panel.hide()
+        return
+    var viewer: int = 0 if board.ai_enabled else int(board.state.get("faction",-1))
+    var info: Dictionary = FullUnitData.inspect(board.state,str(board.selected_id),viewer)
+    unit_detail_panel.bind_dossier(info)
+
+func _set_compact_hud(compact: bool) -> void:
+    battle_hud_compact = compact
+    sidebar.visible = not compact
+    # Previous vertically stacked developer HUD is kept for compatibility,
+    # but replaced by the map-first floating battlefield in compact mode.
+    battle_hud_commands.visible = false
+    immersive_battle_hud.visible = compact
+    compact_center.visible = compact
+    compact_iso.visible = compact
+    compact_options_button.visible = compact
+    compact_alerts_button.visible = compact
+    compact_next_unit.visible = compact
+    compact_attention_unit.visible = compact
+    compact_threat_button.visible = compact
+    compact_top_shortcuts.visible = compact
+    expanded_header.visible = not compact
+    expanded_actions.visible = not compact
+    battle_hud_toggle.visible = not compact
+    battle_hud_toggle.text = "Ampliar mapa"
+    layout_for_size(get_viewport_rect().size)
+    if board != null and compact_compare_button != null:
+        _update_comparison_buttons()
+
+# Fit the comparison in the map space above the existing bottom actions.
+# The compact list scrolls instead of expanding across those controls.
+func _layout_compact_comparison() -> void:
+    if not is_instance_valid(immersive_battle_hud) or not is_instance_valid(compact_compare_panel):
+        return
+    var dims: Vector2 = immersive_battle_hud.size
+    compact_compare_button.position = Vector2(maxf(8.0,dims.x-118.0),65.0)
+    compact_compare_button.size = Vector2(109.0,44.0)
+    if dims.x >= 520.0:
+        # Side by side with the toggle, clear of the minimap and bottom card.
+        var panel_width: float = minf(390.0,dims.x-292.0)
+        compact_compare_panel.position = Vector2(dims.x-panel_width-125.0,65.0)
+        compact_compare_panel.size = Vector2(panel_width,maxf(100.0,dims.y-175.0))
+    else:
+        # Portrait: use the available width below the camera shortcuts.
+        compact_compare_panel.position = Vector2(9.0,210.0)
+        compact_compare_panel.size = Vector2(maxf(150.0,dims.x-18.0),maxf(100.0,dims.y-320.0))
+    _layout_compact_tactical_shortcuts()
+
+# Measure each natural button and try a four-column row first, then a
+# two-column fallback. Use the actual occupied rectangles; the bottom
+# unit card does not reserve the entire width of the battlefield.
+func _tactical_shortcut_minimum(columns: int) -> Vector2:
+    var widths: Array[float] = []
+    var heights: Array[float] = []
+    for child in compact_tactical_shortcuts.get_children():
+        var button: Control = child as Control
+        var index: int = button.get_index()
+        var column: int = index % columns
+        var row: int = index / columns
+        if widths.size() <= column:
+            widths.append(0.0)
+        if heights.size() <= row:
+            heights.append(0.0)
+        var minimum: Vector2 = button.get_combined_minimum_size()
+        widths[column] = maxf(widths[column],maxf(44.0,minimum.x))
+        heights[row] = maxf(heights[row],maxf(44.0,minimum.y))
+    var result := Vector2(4.0*(widths.size()-1),4.0*(heights.size()-1))
+    for width in widths:
+        result.x += width
+    for height in heights:
+        result.y += height
+    return result
+
+func _find_tactical_shortcut_slot(dims: Vector2, minimum: Vector2, obstacles: Array[Rect2]) -> Rect2:
+    # Resized/visibility signals can arrive before the initial Control sort.
+    # Never pass a negative or empty rectangle to Godot geometry methods.
+    if not dims.is_finite() or not minimum.is_finite() or minimum.x <= 0.0 or minimum.y <= 0.0 or dims.x < minimum.x+18.0 or dims.y < minimum.y+18.0:
+        return Rect2()
+    var bounds := Rect2(Vector2(9,9),dims-Vector2(18,18))
+    var xs: Array[float] = [bounds.position.x,bounds.end.x-minimum.x]
+    var ys: Array[float] = [bounds.position.y,65.0]
+    for obstacle in obstacles:
+        xs.append(obstacle.end.x)
+        xs.append(obstacle.position.x-minimum.x)
+        ys.append(obstacle.end.y)
+    xs.sort()
+    ys.sort()
+    # Earliest free horizontal band first. All possible free rectangles
+    # have a top or left edge on a boundary or a blocking control.
+    for y in ys:
+        for x in xs:
+            var candidate := Rect2(Vector2(x,y),minimum)
+            if not bounds.encloses(candidate):
+                continue
+            var blocked := false
+            for obstacle in obstacles:
+                if candidate.intersects(obstacle):
+                    blocked = true
+                    break
+            if not blocked:
+                return candidate
+    return Rect2()
+
+func _layout_compact_tactical_shortcuts() -> void:
+    if not is_instance_valid(compact_tactical_shortcuts) or not is_instance_valid(immersive_battle_hud) or board == null:
+        return
+    if not battle_hud_compact or board.compare_mode:
+        compact_tactical_shortcuts.hide()
+        return
+    var hud: Control = immersive_battle_hud
+    var obstacles: Array[Rect2] = []
+    for chrome in [hud.top_bar,hud.radar_panel,hud.camera_buttons,hud.unit_panel,hud.idle_label,hud.end_turn_button,hud.supply_button,hud.order_panel,compact_compare_button]:
+        if is_instance_valid(chrome) and chrome.visible:
+            if chrome.position.is_finite() and chrome.size.is_finite() and chrome.size.x >= 0.0 and chrome.size.y >= 0.0:
+                obstacles.append(Rect2(chrome.position,chrome.size).grow(5.0))
+    for columns in [4,2]:
+        var minimum: Vector2 = _tactical_shortcut_minimum(columns)
+        var slot: Rect2 = _find_tactical_shortcut_slot(hud.size,minimum,obstacles)
+        if slot.has_area():
+            if compact_tactical_shortcuts.columns != columns:
+                compact_tactical_shortcuts.columns = columns
+            compact_tactical_shortcuts.position = slot.position
+            compact_tactical_shortcuts.size = slot.size
+            compact_tactical_shortcuts.show()
+            return
+    # On exceptionally small windows preserve cancellation and other
+    # essential orders rather than overlaying them with optional controls.
+    compact_tactical_shortcuts.hide()
+
+func _toggle_battle_hud() -> void:
+    var current_cell: Vector2i = board.screen_cell(board.size * 0.5)
+    _set_compact_hud(not battle_hud_compact)
+    call_deferred("_recenter_camera_after_layout",current_cell)
+
+func _recenter_camera_after_layout(cell: Vector2i) -> void:
+    if not board.focus_view_cell(cell):
+        board.frame_player_force()
+
+func _frame_camera_after_layout() -> void:
+    if board != null and not board.frame_small_map():
+        board.frame_player_force()
+
+# The pure sizing entry point is called on both initial layout and resize.
+# It also enables reproducible portrait/landscape checks in headless Godot CI.
+func layout_for_size(view_size: Vector2) -> void:
+    if main_layout == null or sidebar == null or board_holder == null:
+        return
+    var portrait := view_size.y > view_size.x * 1.12
+    # Five-command action rail belongs to the large-screen battlefield only.
+    # The phone's compact HUD has its own touch-sized controls; never cram a
+    # five-button desktop rail into 320–700px portrait board widths.
+    if expanded_actions != null:
+        expanded_actions.visible = not battle_hud_compact and view_size.x >= 760.0
+    if expanded_header != null:
+        expanded_header.visible = not battle_hud_compact and view_size.x >= 760.0
+    main_layout.vertical = portrait
+    if portrait:
+        sidebar.custom_minimum_size = Vector2(0, 220)
+        board_holder.custom_minimum_size = Vector2(0, clampf(view_size.y * 0.54, 245.0, 660.0))
+    else:
+        sidebar.custom_minimum_size = Vector2(clampf(view_size.x * 0.31, 300.0, 490.0), 0)
+        board_holder.custom_minimum_size = Vector2(255, 0)
+    if immersive_battle_hud != null:
+        immersive_battle_hud.reflow_for_size(view_size)
+    _layout_building_info()
+    _layout_unit_detail()
+    _layout_compact_comparison()
+
+func _on_viewport_resized() -> void:
+    # Camera offsets from the previous orientation can place the entire
+    # battlefield off screen after rotating Android or resizing a window.
+    var previous_center: Vector2i = board.screen_cell(board.size * 0.5) if board != null else Vector2i(-1,-1)
+    layout_for_size(get_viewport_rect().size)
+    if board != null:
+        if board.map_dimensions().x <= 12 and board.map_dimensions().y <= 10:
+            call_deferred("_frame_camera_after_layout")
+        else:
+            call_deferred("_recenter_camera_after_layout",previous_center)
+
+# Single canonical key for Main's tactical refresh and the independent
+# 3D lifecycle. Tests can force a real cache hit without copying its schema.
+func _battle_summary_key()->int:
+    return hash([board.state,board.ai_enabled,board._ai_running,
+        board.campaign_locked,board.require_order_confirmation,
+        board.selected_id,board.inspected_enemy_id,board.selected_factory_pos,
+        board.inspected_cell,board.pending_order,board.threat_preview_enabled,
+        board.compare_mode,board.compare_candidates,board.comparison_state_replaced()])
+
+func _process(_delta: float) -> void:
+    if board == null or status_label == null or unit_label == null:
+        return
+    # The previous implementation recalculated Dijkstra movement ranges on
+    # every rendered frame (~60 times/second), even with no player input.
+    # A battle-state snapshot hash updates the tactical summary only on change.
+    var summary_key: int = _battle_summary_key()
+    # A drawer can be opened under a temporary lock between Main frames.
+    # Its authority must recover even if the canonical key returns to its
+    # previous value. This is a cheap boolean update, not a data rebuild.
+    if is_instance_valid(objectives_panel) and objectives_panel.visible:
+        objectives_panel._set_navigation_allowed(_site_navigation_context_available())
+    if is_instance_valid(command_menu) and command_menu.visible:
+        command_menu.sync_live(summary_key)
+    var minimap_key: int = hash([summary_key,board.iso_enabled,board.iso_zoom,board.iso_pan,
+        board.view_zoom,board.view_pan,board.size,board.map_dimensions(),board.battery_saver])
+    if minimap_key != _minimap_view_key:
+        _minimap_view_key = minimap_key
+        if battle_minimap != null and board.iso_enabled:
+            battle_minimap.queue_redraw()
+        # The compact HUD has a separate radar in both camera modes.
+        # Reuse the existing invalidation key, avoiding a second per-frame
+        # state hash or rebuilding terrain solely because the camera moved.
+        if immersive_battle_hud != null and immersive_battle_hud.radar != null:
+            immersive_battle_hud.radar.queue_redraw()
+    # A newly opened 3D view owns its own invalidation key. Never rely on
+    # the previous match's Main summary cache to drive a live viewport.
+    if is_instance_valid(battle_3d_view) and battle_3d_view.visible:
+        battle_3d_view.sync_live_battle(hash([summary_key,board.battery_saver]))
+    if summary_key != _unit_summary_cache_key:
+        _unit_summary_cache_key = summary_key
+        _refresh_unit_detail()
+        unit_summary_refresh_count += 1
+        _refresh_legacy_resupply()
+        _refresh_legacy_economy()
+        if immersive_battle_hud != null:
+            immersive_battle_hud.refresh_from_board()
+        _refresh_camp_controls()
+        _refresh_attack_target_controls()
+        var readout: Dictionary = TurnReadout.snapshot(
+            board.state,board.selected_id,board.pending_order,board.ai_enabled)
+        var climate: String = Weather.from_state(board.state)
+        var forecast: Dictionary = Weather.forecast(board.state)
+        var conditions: String = (
+            "Movilidad normal" if climate == Weather.CLEAR else
+                ("Barro: ruedas fuera de carretera" if climate == Weather.RAIN else "Nieve: suelo difícil y hielo"))
+        var ahead: String = " · Pronóstico: %s en %d turnos" % [
+            Weather.label(str(forecast["next"])),int(forecast["remaining"])] if bool(forecast["dynamic"]) else " · Clima fijo"
+        _update_text(weather_status,"CLIMA · %s · %s%s" % [
+            Weather.label(climate),conditions,ahead])
+        _update_text(compact_weather,"CLIMA: %s%s" % [
+            Weather.label(climate),
+            " · %s en %dT" % [Weather.label(str(forecast["next"])),
+                int(forecast["remaining"])] if bool(forecast["dynamic"]) else " · Fijo"])
+        compact_weather.tooltip_text = "Pronóstico público para ambos bandos." if bool(forecast["dynamic"]) else "Clima fijo durante la batalla."
+        var active_side: int = int(board.state.get("faction",-1))
+        if _last_turn_side == -2:
+            _last_turn_side = active_side
+        elif _last_turn_side != active_side:
+            _last_turn_side = active_side
+            if int(board.state.get("winner",-1)) == -1:
+                _show_turn_banner(str(readout["title"])+" · "+str(readout["turn_text"]),
+                    readout["tint"])
+        var cue: String = str(readout["title"])+"  ·  "+str(readout["detail"])
+        _update_text(compact_turn_cue,cue)
+        compact_turn_cue.tooltip_text = cue
+        compact_turn_cue.add_theme_color_override("font_color",readout["tint"])
+        _update_text(expanded_turn_cue,cue)
+        expanded_turn_cue.tooltip_text = cue
+        expanded_turn_cue.add_theme_color_override("font_color",readout["tint"])
+        # Only recalculate the attention queue when the authoritative match
+        # or selection changes, never every Android render frame.
+        _tactical_alerts_snapshot = TacticalAlerts.build(board.state,_radar_viewer(),board.ai_enabled)
+        var pending_count: int = int(_tactical_alerts_snapshot.get("total",0))
+        var badge_text: String = "Alertas %d" % pending_count
+        _update_alert_button(compact_alerts_button,badge_text,pending_count)
+        _update_alert_button(expanded_alerts_button,badge_text,pending_count)
+        _update_alert_button(sidebar_alerts_button,"ALERTAS TÁCTICAS · %d" % pending_count,pending_count)
+        _quick_navigation_snapshot = QuickNavigation.queues(board.state,_radar_viewer(),board.ai_enabled)
+        var ready_count: int = _quick_navigation_snapshot.get("ready",[]).size()
+        var needs_count: int = _quick_navigation_snapshot.get("attention",[]).size()
+        var can_navigate: bool = _navigation_context_available() and bool(_quick_navigation_snapshot.get("valid",false))
+        _update_navigation_button(compact_next_unit,"Sig. %d" % ready_count,ready_count,can_navigate)
+        _update_navigation_button(compact_attention_unit,"Atenc. %d" % needs_count,needs_count,can_navigate)
+        _update_navigation_button(sidebar_next_unit,"SIGUIENTE · %d" % ready_count,ready_count,can_navigate)
+        _update_navigation_button(sidebar_attention_unit,"ATENCIÓN · %d" % needs_count,needs_count,can_navigate)
+        _update_threat_controls()
+        var chosen_cells: Array[Vector2i] = board.comparison_cells()
+        _destination_comparison_snapshot = DestinationComparison.compare(
+            board.state,board.selected_id,chosen_cells,_radar_viewer(),board.ai_enabled)
+        sidebar_compare_panel.bind_comparison(_destination_comparison_snapshot,board.compare_mode)
+        compact_compare_panel.bind_comparison(_destination_comparison_snapshot,board.compare_mode)
+        _update_comparison_buttons()
+        # Source of truth is the current match, including restored saves.
+        # Portrait ribbons remain presentation-only and fog-safe.
+        commander_sidebar_strip.bind_state(board.state,board.ai_enabled)
+        commander_compact_strip.bind_state(board.state,board.ai_enabled)
+        _update_text(unit_label, board.selected_unit_summary())
+        var viewer: int = 0 if board.ai_enabled else int(board.state.get("faction",0))
+        var info: Dictionary = InspectorData.inspect(board.state,board.selected_id,board.inspected_enemy_id,
+            board.selected_factory_pos,board.inspected_cell,viewer)
+        var show_info: bool = str(info.get("kind","none")) != "none"
+        inspection_title.visible = show_info
+        inspection_detail.visible = show_info
+        compact_info_panel.visible = show_info
+        _update_text(inspection_title,str(info.get("title","")))
+        _update_text(inspection_detail,str(info.get("body","")))
+        _update_text(compact_info_title,str(info.get("title","")))
+        _update_text(compact_info_body,str(info.get("body","")))
+        var dossier: Dictionary = DossierData.inspect(board.state,board.selected_id,board.inspected_enemy_id,
+            board.selected_factory_pos,board.inspected_cell,viewer)
+        var dossier_side: Variant = dossier.get("faction")
+        var dossier_tint: Color = Identity.color_for(board.state,dossier_side) if dossier_side is int and dossier_side in [0,1] else Color.WHITE
+        sidebar_dossier.bind_dossier(dossier,dossier_tint)
+        compact_dossier.bind_dossier(dossier,dossier_tint)
+        # Only a real inspected tile gets the compact domain-cost card.
+        # A selected unit or enemy always takes precedence over that tile.
+        var context: Dictionary = {}
+        if board.selected_id.is_empty() and board.inspected_enemy_id.is_empty():
+            var cell: Vector2i = board.selected_factory_pos if board.selected_factory_pos != Vector2i(-1,-1) else board.inspected_cell
+            context = TileContextData.snapshot(board.state,cell,viewer)
+        sidebar_tile_context.bind_context(context)
+        compact_tile_context.bind_context(context)
+        var context_visible: bool = str(context.get("kind","none")) in ["terrain","building","unknown"]
+        if context_visible:
+            inspection_title.hide()
+            inspection_detail.hide()
+            compact_info_title.hide()
+            compact_info_body.hide()
+            # The new facts strip takes the place of the existing building
+            # dossier instead of stacking duplicate cards on a 540px screen.
+            if str(context.get("kind","none")) == "building":
+                sidebar_dossier.hide()
+                compact_dossier.hide()
+        else:
+            compact_info_title.visible = show_info
+        var site_info: Dictionary = {}
+        if str(context.get("kind","")) == "building" and board.pending_order.is_empty():
+            var site_cell: Vector2i = board.selected_factory_pos if board.selected_factory_pos != Vector2i(-1,-1) else board.inspected_cell
+            site_info = SiteInteraction.describe(board.state,site_cell,viewer)
+        sidebar_site_actions.bind_site(site_info)
+        compact_site_actions.bind_site(site_info)
+        # The new building card is the actual visible Android entry point.
+        # It uses the fog-filtered site description and never purchases on tap.
+        if building_info_panel != null:
+            var site_visible: bool = bool(site_info.get("valid",false)) and (
+                board.selected_id.is_empty() and board.inspected_enemy_id.is_empty()
+                and not board.compare_mode)
+            var site_cell: Vector2i = site_info.get("pos",Vector2i(-1,-1))
+            if not site_visible:
+                building_info_panel.hide()
+                _dismissed_building_cell = Vector2i(-1,-1)
+            elif site_cell != _dismissed_building_cell and (
+                    unit_detail_panel == null or not unit_detail_panel.visible):
+                var can_open_catalog: bool = bool(site_info.get("production",false)) and (
+                    int(board.state.get("winner",-1)) == -1) and (
+                    not board.ai_enabled or int(board.state.get("faction",-1)) == 0)
+                building_info_panel.bind_site(site_info,can_open_catalog)
+            else:
+                building_info_panel.hide()
+        # A context action receives taps; all unrelated map regions continue
+        # forwarding touch/pinch to the tactical board.
+        compact_info_panel.mouse_filter = Control.MOUSE_FILTER_PASS if compact_site_actions.visible else Control.MOUSE_FILTER_IGNORE
+        var info_container: Control = compact_info_panel.get_child(0) as Control
+        if info_container != null:
+            info_container.mouse_filter = Control.MOUSE_FILTER_PASS if compact_site_actions.visible else Control.MOUSE_FILTER_IGNORE
+        # Terrain and unknown cells keep the familiar descriptive text.
+        # For units and buildings the graphical compact card replaces it,
+        # rather than consuming a third of the map with duplicate details.
+        compact_info_body.visible = not compact_dossier.visible and not context_visible
+        if objectives_panel != null and objectives_panel.visible:
+            objectives_panel.refresh_from_state(board.state,_radar_viewer(),board.ai_enabled,_site_navigation_context_available())
+        var field_text: String = BattleReport.field_summary(board.state,_radar_viewer())
+        if board.state.has("opening"):
+            var remaining_orders: int = int(board.state["opening"]["limit"]) - int(board.state["opening"]["used"])
+            field_text += "\nAPERTURA EQUILIBRADA: %d/%d ordenes restantes. Despues, turnos normales." % [remaining_orders,int(board.state["opening"]["limit"])]
+        _update_text(battlefield_status,field_text)
+        # Reuse the shared HUD's fresh public quote. A pure forecast alone
+        # cannot establish actor selection, viewer or current UI locks.
+        var visible_order:Dictionary=board.pending_order if _public_pending_available() else {}
+        var order_text:String=BattleReport.pending_preview(board.state,visible_order)
+        if visible_order.is_empty() and not board.pending_order.is_empty():
+            order_text="Orden no disponible. Cancela la selección."
+        _update_text(order_preview_label,order_text)
+        var combat_quote: Dictionary = sidebar_combat_preview.update_forecast(board.state,visible_order)
+        compact_combat_preview.bind_forecast(combat_quote)
+        # This card is evaluated once per changed state/selection/order,
+        # regardless of whether the optional full-map Risk overlay is active.
+        _last_move_risk_snapshot = MoveRiskData.evaluate(
+            board.state,visible_order,_radar_viewer(),board.ai_enabled)
+        sidebar_move_risk_card.bind_comparison(_last_move_risk_snapshot)
+        compact_move_risk_card.bind_comparison(_last_move_risk_snapshot)
+        if is_instance_valid(immersive_battle_hud):
+            immersive_battle_hud.bind_order_advisory(visible_order,_last_move_risk_snapshot,combat_quote)
+        if board.compare_mode or str(board.pending_order.get("kind","")) in ["attack","move"]:
+            compact_info_panel.hide() # Avoid stacking redundant cards on small phones.
+        var action_kind := str(board.pending_order.get("kind", ""))
+        var button_text := "Confirmar ataque" if action_kind == "attack" else ("Confirmar movimiento" if action_kind == "move" else "Confirmar orden")
+        if confirm_button.text != button_text:
+            confirm_button.text = button_text
+
     _refresh_strategic_header(summary_key)
     # Compact controls mirror exactly the same guards as the full sidebar.
     # Never bypass pending-order confirmation or turn ownership.
