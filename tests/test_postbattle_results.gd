@@ -199,6 +199,7 @@ func _run() -> void:
     main.results_panel.map_requested.emit()
     assert(main.board.state == terminal)
     print("PASS terminal HUD cache: 180 idle frames, 4 exact invalidations, perspective and HP updates, dismissed modal retained")
+    _check_modal_authority(main,terminal)
     # Real save/restore of the identical finished match starts a new
     # results lifecycle. Failed restores retain the dismissed presentation.
     var terminal_path := "user://tarvoka_results_reopen_ci.json"
@@ -249,3 +250,56 @@ func _run() -> void:
     main.queue_free()
     print("PASS postbattle results: truthful end metrics, both factions, radar-safe modal, preserve finished match, confirm new battle")
     quit(0)
+
+# An open modal must never retain a previous result or perspective after
+# the authoritative record changes. A dismissed modal remains dismissed.
+func _check_modal_authority(main: Control, terminal: Dictionary) -> void:
+    main._open_results_screen()
+    assert(main.results_panel.visible and main.results_scrim.visible)
+    assert(main.results_panel.report_viewer == 0)
+    var signature: int = main._results_seen_signature
+    main.board.state["faction"] = 1
+    main._process(0.0)
+    assert(main.results_panel.visible and main.results_panel.report_viewer == 1)
+    assert(main.results_panel.title_label.text.contains("DERROTA") and main.result_title.text == "DERROTA")
+    assert(main._results_seen_signature == signature)
+    main.board.state = terminal.duplicate(true)
+    main._process(0.0)
+    assert(main.results_panel.visible and main.results_panel.report_viewer == 0)
+    assert(main.results_panel.title_label.text.contains("VICTORIA"))
+    main.board.state["units"][2]["hp"] = -1
+    var frozen: Dictionary = main.board.state.duplicate(true)
+    main._process(0.0)
+    assert(not main.results_panel.visible and not main.results_scrim.visible)
+    assert(main.results_panel.report_viewer == -1 and main.results_panel.stats_column.get_child_count() == 0)
+    assert(main.results_panel.title_label.text.is_empty() and main.results_panel.cause_label.text.is_empty())
+    assert(main.result_title.text == "RESULTADOS NO DISPONIBLES")
+    assert(main._results_seen_signature == -1)
+    for frame in range(24):
+        main._process(0.0)
+        assert(not main.results_panel.visible and not main.results_scrim.visible)
+    assert(main.board.state == frozen)
+    main.board.state = terminal.duplicate(true)
+    main._process(0.0)
+    assert(main.results_panel.visible and main.results_scrim.visible and main.results_panel.report_viewer == 0)
+    assert(main.results_panel.stats_column.get_child_count() >= 6)
+    # Direct stale requests with an unconfirmed hotseat side must clear
+    # both the result controls and the scrim, without exposing old data.
+    for value in [null,"0",0.0,true,-1,2,{}]:
+        main.board.state = terminal.duplicate(true)
+        main._open_results_screen()
+        assert(main.results_panel.visible and main.results_scrim.visible)
+        main.board.state["faction"] = value
+        var invalid: Dictionary = main.board.state.duplicate(true)
+        main._open_results_screen()
+        assert(not main.results_panel.visible and not main.results_scrim.visible)
+        assert(main.results_panel.stats_column.get_child_count() == 0 and main.results_panel.report_viewer == -1)
+        assert(main.board.state == invalid)
+    main.board.state = terminal.duplicate(true)
+    main._open_results_screen()
+    assert(main.results_panel.visible and main.results_panel.report_viewer == 0)
+    main._process(0.0)
+    main.results_panel.map_requested.emit()
+    main._process(0.0)
+    assert(not main.results_panel.visible and not main.results_scrim.visible and main.board.state == terminal)
+    print("PASS terminal modal authority: two live perspectives, invalid record clears native metrics, 24 stable denials, seven invalid viewers and recovery")
