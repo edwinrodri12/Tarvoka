@@ -1,7 +1,7 @@
 name: TARVOKA Guard mask Studio independent raster audit fixtures
 on:
   push:
-    branches: ['qa/guard-mask-studio-raster-audit-20261209']
+    branches: ['qa/guard-mask-studio-raster-audit-20261209', 'qa/guard-mask-four-mode-combined-20261209']
     paths:
       - 'tools/review_guard_mask_studio_modes.py'
       - 'tools/test_review_guard_mask_studio_modes.py'

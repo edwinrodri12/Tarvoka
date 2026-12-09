@@ -1,7 +1,7 @@
 name: TARVOKA isolated native Guard mask Studio WebGL pointer QA
 on:
   push:
-    branches: ['qa/guard-mask-studio-webgl-20261209']
+    branches: ['qa/guard-mask-studio-webgl-20261209', 'qa/guard-mask-four-mode-combined-20261209']
     paths:
       - 'tools/check_guard_mask_studio_modes_webgl.cjs'
       - 'tools/check_guard_lower_face_webgl.cjs'
@@ -49,7 +49,7 @@ jobs:
           out=build/qa/guard-mask-studio-webgl
           mkdir -p "$out" build/web
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          sha256sum scripts/ui/BastionStudioAdapter.gd scripts/ui/InfantryGuard*.gd tools/check_guard_lower_face_webgl.cjs tools/check_guard_mask_studio_modes_webgl.cjs > "$out/source.sha256"
+          sha256sum scripts/ui/BastionStudioAdapter.gd scripts/ui/InfantryGuard*.gd tools/check_guard_lower_face_webgl.cjs tools/check_guard_mask_studio_modes_webgl.cjs tools/review_guard_mask_studio_modes.py > "$out/source.sha256"
           sed -i 's|run/main_scene="res://scenes/Main.tscn"|run/main_scene="res://scenes/UnitArtStudioWeb.tscn"|' project.godot
           grep -F 'run/main_scene="res://scenes/UnitArtStudioWeb.tscn"' project.godot
           sed -i '/^\[rendering\]$/a limits/spatial_indexer/threaded_cull_minimum_instances=1000000' project.godot
@@ -104,6 +104,12 @@ jobs:
           done
           node tools/check_guard_mask_studio_modes_webgl.cjs | tee build/qa/guard-mask-studio-webgl/pointer.log
           grep -Fq 'PASS GUARD FOUR NATIVE MASK STUDIO MODES REAL WEBGL POINTER' build/qa/guard-mask-studio-webgl/pointer.log
+      - name: Independently decode browser evidence against actual exported PCK
+        run: |
+          set -euo pipefail
+          out=build/qa/guard-mask-studio-webgl
+          python3 tools/review_guard_mask_studio_modes.py "$out" --commit "$GITHUB_SHA" --bundle build/web/index.pck | tee "$out/independent-audit.json"
+          python3 -c 'import json; r=json.load(open("build/qa/guard-mask-studio-webgl/independent-audit.json")); assert r["bundle_checked"] is True and r["frames"] == 18'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
