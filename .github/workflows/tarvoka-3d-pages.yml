@@ -408,6 +408,8 @@ jobs:
       a08_wing_seated_source_sha256: ${{ steps.studio_identity.outputs.a08_wing_seated_source_sha256 }}
       a08_wing_source_sha256: ${{ steps.studio_identity.outputs.a08_wing_source_sha256 }}
       a08_wing_review: ${{ steps.studio_identity.outputs.a08_wing_review }}
+      a08_ventral_source_sha256: ${{ steps.studio_identity.outputs.a08_ventral_source_sha256 }}
+      a08_ventral_review: ${{ steps.studio_identity.outputs.a08_ventral_review }}
       a07_source_sha256: ${{ steps.studio_identity.outputs.a07_source_sha256 }}
       medic_revision: ${{ steps.studio_identity.outputs.medic_revision }}
       medic_sculpt_sha: ${{ steps.studio_identity.outputs.medic_sculpt_sha }}
@@ -582,6 +584,13 @@ jobs:
                 test -s "hq-android-v15/tests/$wing_test"
                 cp "hq-android-v15/tests/$wing_test" tests/
                 cmp -s "hq-android-v15/tests/$wing_test" "tests/$wing_test"
+              done
+            fi
+            if grep -Fq 'revision-ventral' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+              for ventral_file in scripts/ui/A08VentralServiceReview.gd tests/test_a08_ventral_studio.gd; do
+                test -s "hq-android-v15/$ventral_file"
+                cp "hq-android-v15/$ventral_file" "$ventral_file"
+                cmp -s "hq-android-v15/$ventral_file" "$ventral_file"
               done
             fi
             test -s hq-android-v15/tests/test_a08_shared_studio.gd
@@ -1047,6 +1056,13 @@ jobs:
             cmp -s hq-android-v15/scripts/ui/A08WingJoinFinishReview.gd scripts/ui/A08WingJoinFinishReview.gd
             printf '%s\n' 'wing-v1' >/tmp/tarvoka-a08-required-wing-review
           fi
+          if grep -Fq 'revision-ventral' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+            grep -Fq 'revision-ventral' scripts/ui/BastionStudioAdapter.gd
+            grep -Fq '_a08_ventral_requested' scripts/ui/BastionStudioAdapter.gd
+            test -s scripts/ui/A08VentralServiceReview.gd
+            cmp -s hq-android-v15/scripts/ui/A08VentralServiceReview.gd scripts/ui/A08VentralServiceReview.gd
+            printf '%s\n' 'ventral-v1' >/tmp/tarvoka-a08-required-ventral-review
+          fi
           if [[ "$GITHUB_REF" == "refs/heads/feat/weather-biomes-v21-20261202" || "$GITHUB_REF" == "refs/heads/integration/m07-v13-studio-20261202" || "$GITHUB_REF" == "refs/heads/fix/approved-buildings-retire-power-20261202" ]]; then
             test "$(cat /tmp/tarvoka-studio-source-sha)" = "$GITHUB_SHA"
           fi
@@ -1086,6 +1102,10 @@ jobs:
             if grep -Fq "res://scripts/ui/A08WingJoinFinishReview.gd" scripts/ui/A08BomberV1.gd; then
               test -s scripts/ui/A08WingJoinFinishReview.gd
               sha256sum scripts/ui/A08WingJoinFinishReview.gd >> /tmp/tarvoka-a08-model.sha256
+            fi
+            if grep -Fq 'revision-ventral' scripts/ui/BastionStudioAdapter.gd; then
+              test -s scripts/ui/A08VentralServiceReview.gd
+              sha256sum scripts/ui/A08VentralServiceReview.gd >> /tmp/tarvoka-a08-model.sha256
             fi
           fi
           # Preserve exact M01 proof sources alongside the other QA helper.
@@ -2077,6 +2097,12 @@ jobs:
             timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_wing_studio.gd 2>&1 | tee /tmp/a08-wing-pages.log
             if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-wing-pages.log; then exit 1; fi
             grep -F 'PASS A08 WING STUDIO:' /tmp/a08-wing-pages.log
+          fi
+          if grep -Fq 'revision-ventral' scripts/ui/BastionStudioAdapter.gd; then
+            test -s tests/test_a08_ventral_studio.gd
+            timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_ventral_studio.gd 2>&1 | tee /tmp/a08-ventral-pages.log
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-ventral-pages.log; then exit 1; fi
+            grep -F 'PASS A08 VENTRAL STUDIO:' /tmp/a08-ventral-pages.log
           fi
           # Test V21 after the editor import, before other shared Studio QA.
           if [ -s tests/test_weather_biome_studio.gd ]; then
@@ -3528,6 +3554,17 @@ jobs:
                       assert all(marker in wing_adapter for marker in (b'_a08_wing_requested',b'A08WingReview.FLAG',b'A08SeatedWingReview.FLAG')), 'Incomplete A08 wing Studio integration'
                       assert info.get('a08_neutral_review') == 'neutral-v1', 'Missing neutral predecessor for A08 wings'
                       info['a08_wing_review'] = 'wing-v1'
+              if b'revision-ventral' in wing_adapter:
+                  assert info.get('a08_wing_review') == 'wing-v1', 'Missing wing predecessor for A08 ventral'
+                  assert all(marker in wing_adapter for marker in (b'res://scripts/ui/A08VentralServiceReview.gd',b'_a08_ventral_requested',b'A08VentralReview.FLAG',b'A08VentralReview.apply',b'_a08_ventral_fitting_evidence')), 'Incomplete A08 ventral Studio integration'
+                  ventral_source = Path('scripts/ui/A08VentralServiceReview.gd')
+                  assert ventral_source.is_file() and ventral_source.stat().st_size > 0, 'Missing A08 ventral dependency'
+                  assert b'const FLAG:String="a08_ventral_service_review"' in ventral_source.read_bytes(), 'Wrong A08 ventral source'
+                  info['a08_ventral_source_sha256'] = hashlib.sha256(ventral_source.read_bytes()).hexdigest()
+                  info['a08_ventral_review'] = 'ventral-v1'
+          required_ventral = Path('/tmp/tarvoka-a08-required-ventral-review')
+          if required_ventral.is_file():
+              assert info.get('a08_ventral_review') == required_ventral.read_text().strip(), 'Required A08 ventral review lost during export'
           required_neutral = Path('/tmp/tarvoka-a08-required-neutral-review')
           if required_neutral.is_file():
               assert info.get('a08_neutral_review') == required_neutral.read_text().strip(), 'Required A08 neutral review lost during export'
@@ -3743,6 +3780,8 @@ jobs:
               output.write('a08_wing_seated_source_sha256=' + info.get('a08_wing_seated_source_sha256', '') + '\n')
               output.write('a08_wing_source_sha256=' + info.get('a08_wing_source_sha256', '') + '\n')
               output.write('a08_wing_review=' + info.get('a08_wing_review', '') + '\n')
+              output.write('a08_ventral_source_sha256=' + info.get('a08_ventral_source_sha256', '') + '\n')
+              output.write('a08_ventral_review=' + info.get('a08_ventral_review', '') + '\n')
               output.write('a07_source_sha256=' + info.get('a07_source_sha256', '') + '\n')
               output.write('medic_revision=' + info['medic_preview_revision'] + '\n')
               output.write('medic_sculpt_sha=' + info['medic_preview_sculpt_sha256'] + '\n')
@@ -3773,6 +3812,9 @@ jobs:
           if [ ! -s scripts/ui/A08BomberV1.gd ]; then exit 0; fi
           # The sixth mode is now part of this source; do not silently omit it.
           test "$EXPECTED_A08_WING_REVIEW" = wing-v1
+          if [[ "${{ steps.studio_identity.outputs.a08_ventral_review }}" == ventral-v1 ]]; then
+            echo "A08 seventh mode requires exact real WebGL proof before publication"; exit 1
+          fi
           mkdir -p build/qa/a08-browser
           npm install --no-save playwright-core pngjs
           python3 -m http.server 8129 --directory build/web > /tmp/a08-browser-http.log 2>&1 &
