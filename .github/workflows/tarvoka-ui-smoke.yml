@@ -170,6 +170,7 @@ jobs:
                 grep -Fxq 'PASS army and production: 2-column 35+ roster, real unit stats, legal purchase gating, actual costs and no combat mutations' "/tmp/${test}.log"
                 ;;
               test_building_info_menu)
+                grep -Fxq 'PASS typed building card: 16 invalid cards, 26 blocked production signals, 24 legal recoveries, stale crest cleared' "/tmp/${test}.log"
                 grep -Fxq 'PASS building card action phase: 60 projections, 56 closed actions, 12 hidden or invalid signals blocked' "/tmp/${test}.log"
                 grep -Fxq 'PASS building card resources: 128 stable refreshes, 8 crest identities, ownership invalidation and hidden crest cleared' "/tmp/${test}.log"
                 grep -Fxq 'PASS building card close authority: 36 hidden or invalid close signals blocked, 6 active or review closes' "/tmp/${test}.log"
@@ -191,6 +192,8 @@ jobs:
                 grep -Fxq 'PASS turn/selection HUD: legal unit statuses, hotseat, safe fog, pending orders, turn cue and battery saver' "/tmp/${test}.log"
                 ;;
               test_tile_context_battle)
+                grep -Fxq 'PASS tile context action phase: 80 closed site cards, 40 active recoveries, public income and immutable state' "/tmp/${test}.log"
+                grep -Fxq 'PASS public inspection authority: 112 malformed owners, 24 invalid site categories, 4 hidden sites, 6 closed rosters, immutable state' "/tmp/${test}.log"
                 grep -Fxq 'PASS terminal tile context: 24 read-only site cards, 16 hidden cards, immutable state' "/tmp/${test}.log"
                 grep -Fxq 'PASS closed site inspections: 60 closed cards, 40 hidden cells, 12 active recoveries, immutable states' "/tmp/${test}.log"
                 grep -Fxq 'PASS terrain/site UI: true domain costs, city-only cover, fog-safe ownership, hotseat actions and responsive cards' "/tmp/${test}.log"
@@ -305,6 +308,7 @@ jobs:
                 grep -Fxq 'PASS eight faction skirmish selection: official names, touch navigation, colors, state isolation, v1 saves and return' "/tmp/${test}.log"
                 ;;
               test_postbattle_results)
+                grep -Fxq 'PASS terminal HUD cache: 180 idle frames, 4 exact invalidations, perspective and HP updates, dismissed modal retained' "/tmp/${test}.log"
                 grep -Fxq 'PASS postbattle results: truthful end metrics, both factions, radar-safe modal, preserve finished match, confirm new battle' "/tmp/${test}.log"
                 grep -Fq 'PASS terminal action layout at (1280, 720);' "/tmp/${test}.log"
                 grep -Fq 'PASS terminal action layout at (882, 411);' "/tmp/${test}.log"
