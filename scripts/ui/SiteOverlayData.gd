@@ -24,7 +24,21 @@ static func snapshot_at(state: Dictionary, cell: Vector2i, viewer: int = 0) -> D
     var matching: Array = _snapshots(state,viewer,cell)
     return matching[0] if not matching.is_empty() else {}
 
-static func _snapshots(state: Dictionary, viewer: int, only_cell: Variant = null) -> Array:
+# Text inspection retains historical fog even in the postgame review.
+# Compute that exact sight once, then reuse it for the public site marker.
+# No external caller may supply a synthetic sight dictionary.
+static func inspection_at(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dictionary:
+    if viewer not in [0,1] or not state.get("terrain") is Array or not Rules.inside(cell,state["terrain"]):
+        return {"explored":false,"marker":{}}
+    var sight: Variant=null
+    if Visibility.enabled(state):
+        sight=Visibility.sight_snapshot(state,viewer)
+        if not sight["explored"].has(cell):
+            return {"explored":false,"marker":{}}
+    var rows: Array=_snapshots(state,viewer,cell,sight)
+    return {"explored":true,"marker":rows[0] if not rows.is_empty() else {}}
+
+static func _snapshots(state: Dictionary, viewer: int, only_cell: Variant = null, inspection_sight: Variant = null) -> Array:
     var result: Array = []
     if viewer not in [0,1] or not state.get("economy") is Dictionary or not state.get("terrain") is Array:
         return result
@@ -40,8 +54,8 @@ static func _snapshots(state: Dictionary, viewer: int, only_cell: Variant = null
         if matching.is_empty():
             return result
         candidates=matching
-    var fog: bool = ReviewVisibility.fog_active(state)
-    var sight: Dictionary = Visibility.sight_snapshot(state,viewer) if fog else {}
+    var fog: bool = inspection_sight is Dictionary or ReviewVisibility.fog_active(state)
+    var sight: Dictionary = inspection_sight if inspection_sight is Dictionary else (Visibility.sight_snapshot(state,viewer) if fog else {})
     var visible: Dictionary = sight.get("visible",{})
     var explored: Dictionary = sight.get("explored",{})
     var modern: bool = bool(economy.get("modern",false))

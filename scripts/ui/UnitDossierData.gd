@@ -17,11 +17,12 @@ const SiteOverlay = preload("res://scripts/ui/SiteOverlayData.gd")
 # Never expose hostile ammunition, fuel, reaction flags or private turns.
 static func inspect(state: Dictionary, friendly_id: String, enemy_id: String,
         selected_site: Vector2i, selected_cell: Vector2i, viewer: int = 0) -> Dictionary:
-    var base: Dictionary = Inspect.inspect(state,friendly_id,enemy_id,selected_site,selected_cell,viewer)
+    var public_site: Dictionary={}
+    var base: Dictionary = Inspect.inspect_with_site(state,friendly_id,enemy_id,selected_site,selected_cell,viewer,public_site)
     var kind: String = str(base.get("kind","none"))
     if kind == "friendly":
         for unit in state.get("units",[]):
-            if unit is Dictionary and str(unit.get("id","")) == friendly_id and int(unit.get("faction",-1)) == viewer and int(unit.get("hp",0)) > 0:
+            if unit is Dictionary and unit.get("id") is String and unit["id"]==friendly_id and unit.get("faction") is int and unit["faction"]==viewer and unit.get("hp") is int and unit["hp"]>0 and unit.get("pos") is Vector2i and Rules.inside(unit["pos"],state["terrain"]):
                 return _unit_data(unit,state,true)
     if kind == "enemy":
         var observed: Dictionary = Visibility.observed_state(state,viewer)
@@ -30,27 +31,25 @@ static func inspect(state: Dictionary, friendly_id: String, enemy_id: String,
                 return _unit_data(unit,observed,false)
     if kind == "building":
         var cell: Vector2i = selected_site if Rules.inside(selected_site,state["terrain"]) else selected_cell
-        var site: Dictionary = Economy.site_at(state.get("economy",{}),cell)
-        if site.is_empty():
+        var overlay: Dictionary=public_site.get("marker",{})
+        if overlay.is_empty() or overlay["pos"]!=cell:
             return {}
-        var sight: Dictionary = Visibility.visible_cells(state,viewer) if Visibility.enabled(state) else {}
-        var known_owner: bool = not Visibility.enabled(state) or sight.has(cell) or int(site.get("owner",-1)) == viewer
-        var owner: int = int(site.get("owner",-1))
+        var known_owner: bool=overlay["owner_known"]
+        var owner: int=overlay["owner"]
         var owner_label: String = "Sin confirmar"
         if known_owner:
             owner_label = "Neutral" if owner == -1 else ("Aliado" if owner == viewer else "Rival")
-        var kind_name: String = str(site.get("kind",""))
-        var economy: Dictionary = state.get("economy",{})
+        var kind_name: String=overlay["kind"]
         var data := {
             "kind":"building","name":str(base.get("title","")),
             "owner":owner_label,"position":cell,"site_kind":kind_name,
             "stats":[],"note":str(base.get("body",""))
         }
-        var phase: String = Inspect.battle_action_phase(state)
+        var phase: String=overlay["action_phase"]
         if phase != "active":
             var closed: String = "Cerrada" if phase == "review" else "No disponible"
             if kind_name == "city":
-                var base_revenue: int = Economy.MODERN_CITY_INCOME if bool(economy.get("modern",false)) else Economy.CITY_INCOME
+                var base_revenue: int=overlay["income"]
                 data["stats"] = [
                     {"name":"INGRESO BASE","value":"+%d/turno" % base_revenue},
                     {"name":"CAPTURA","value":closed}
@@ -58,9 +57,8 @@ static func inspect(state: Dictionary, friendly_id: String, enemy_id: String,
             else:
                 data["stats"] = [{"name":"PRODUCCIÓN","value":closed}]
             return data
-        var overlay: Dictionary = SiteOverlay.snapshot_at(state,cell,viewer)
         if kind_name == "city":
-            var revenue: int = Economy.MODERN_CITY_INCOME if bool(economy.get("modern",false)) else Economy.CITY_INCOME
+            var revenue: int=overlay["income"]
             var pending: bool = bool(overlay.get("capture_pending",false))
             data["stats"] = [
                 {"name":"INGRESO","value":"+%d/turno" % revenue},

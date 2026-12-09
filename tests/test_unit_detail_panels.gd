@@ -38,6 +38,7 @@ func _run() -> void:
     assert(str(details.get("kind",""))=="friendly")
     assert(details.has("stat_pairs") and details["stat_pairs"].size()>=10)
     await _check_retained_detail_rows(details)
+    _check_detail_identity_boundary()
     assert(int(details.get("hp",0))==int(chosen["hp"]))
     assert(FullData.inspect(board.state,uid,1).is_empty())
     assert(FullData.inspect(board.state,"missing",0).is_empty())
@@ -177,3 +178,55 @@ func _check_retained_detail_rows(details: Dictionary) -> void:
     assert(details==frozen and refreshes==40 and blocked==6)
     host.queue_free()
     print("PASS retained unit detail rows: 40 stable refreshes, schema replacement freed, 6 invalid close signals blocked, 2 valid closes")
+
+# Independent detail authority: no coerced identities, duplicate selection
+# or malformed fields may bridge from a dossier to the private detail card.
+func _check_detail_identity_boundary() -> void:
+    var rejected: int=0
+    var duplicates: int=0
+    var recoveries: int=0
+    for side in [0,1]:
+        for role in ["line","tank"]:
+            var base: Dictionary=Session.start([
+                Roles.make_unit("A",side,Vector2i(2,2),role),
+                Roles.make_unit("X",1-side,Vector2i(8,5),"line")
+            ],Scenarios.terrain(0),side,false,false,true,role=="tank")
+            var expected: Dictionary=FullData.inspect(base,"A",side)
+            assert(not expected.is_empty() and expected["unit_id"]=="A")
+            var seed: Dictionary=base["units"][0]
+            for patch in [{"id":7},{"id":null},{"faction":str(side)},{"faction":bool(side)},
+                    {"hp":"10"},{"hp":true},{"hp":0},{"pos":Vector2(2,2)},{"pos":Vector2i(-1,2)},
+                    {"role":null},{"domain":true},{"target_domains":{}},{"target_domains":["ground","ground"]},
+                    {"target_domains":["unknown"]},{"attack":null},{"attack_range":"1"},{"vision":[]},
+                    {"acted":null},{"moved":"false"},{"ammo":[]},{"fuel":false}]:
+                var bad: Dictionary=base.duplicate(true)
+                bad["units"][0].merge(patch,true)
+                var frozen: Dictionary=bad.duplicate(true)
+                assert(FullData.inspect(bad,"A",side).is_empty())
+                assert(bad==frozen)
+                rejected+=1
+            for mode in range(4):
+                var bad: Dictionary=base.duplicate(true)
+                var copy: Dictionary=seed.duplicate(true)
+                if mode==1:
+                    copy["faction"]=1-side
+                elif mode==2:
+                    copy["hp"]=0
+                elif mode==3:
+                    copy["attack"]=999
+                bad["units"].append(copy)
+                for reverse in [false,true]:
+                    if reverse:
+                        bad["units"].reverse()
+                    var frozen: Dictionary=bad.duplicate(true)
+                    assert(FullData.inspect(bad,"A",side).is_empty())
+                    assert(bad==frozen)
+                    duplicates+=1
+            var legacy: Dictionary=base.duplicate(true)
+            legacy["units"][0].erase("moved")
+            var frozen: Dictionary=legacy.duplicate(true)
+            assert(FullData.inspect(legacy,"A",side)==expected and legacy==frozen)
+            assert(FullData.inspect(base,"A",side)==expected and FullData.inspect(base,"A",1-side).is_empty())
+            recoveries+=1
+    assert(rejected==84 and duplicates==32 and recoveries==4)
+    print("PASS unit detail identity boundary: 84 malformed units, 32 ambiguous identities denied, 4 legacy recoveries, immutable state")

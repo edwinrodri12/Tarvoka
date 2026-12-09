@@ -11,21 +11,43 @@ const Camps = preload("res://scripts/core/CampTactics.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
+const Rules = preload("res://scripts/core/Rules.gd")
 
 static func inspect(state: Dictionary, unit_id: String, viewer: int = 0) -> Dictionary:
-    if unit_id.is_empty() or viewer not in [0,1]:
+    if unit_id.is_empty() or unit_id.length()>64 or viewer not in [0,1] or not state.get("units") is Array or not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]):
+        return {}
+    # Resolve exactly one typed identity before asking the dossier. A second
+    # coercing scan could otherwise attach a different unit's private stats
+    # to an approved friendly dossier. Reject ambiguous roster identities.
+    var selected: Dictionary={}
+    for item in state["units"]:
+        if not item is Dictionary or not item.get("id") is String or item["id"].is_empty():
+            return {}
+        if item["id"]!=unit_id:
+            continue
+        if not selected.is_empty():
+            return {}
+        selected=item
+    if selected.is_empty() or not selected.get("faction") is int or selected["faction"]!=viewer or not selected.get("hp") is int or selected["hp"]<=0 or selected["hp"]>10000:
+        return {}
+    if not selected.get("pos") is Vector2i or not Rules.inside(selected["pos"],state["terrain"]):
+        return {}
+    if not selected.get("role","") is String or Domains.domain(selected).is_empty() or not Domains.valid_targets(selected.get("target_domains",[])):
+        return {}
+    # Only validate fields that the two detail presenters actually read.
+    # Missing optional legacy fields keep their documented defaults.
+    for field in ["attack","defense","move_points","vision","attack_min_range","attack_range","ammo","fuel"]:
+        if selected.has(field) and not selected[field] is int:
+            return {}
+    if not selected.get("acted") is bool or not selected.get("moved",false) is bool:
+        return {}
+    if state.has("economy") and not state["economy"] is Dictionary:
+        return {}
+    if selected.has("ammo") and Logistics.fuel_capacity(selected.get("role",""))>0 and not selected.has("fuel"):
         return {}
     var data: Dictionary = Dossier.inspect(state,unit_id,"",
         Vector2i(-1,-1),Vector2i(-1,-1),viewer)
-    if str(data.get("kind","")) != "friendly":
-        return {}
-    var selected: Dictionary = {}
-    for item in state.get("units",[]):
-        if item is Dictionary and str(item.get("id","")) == unit_id and (
-                int(item.get("faction",-1)) == viewer) and int(item.get("hp",0)) > 0:
-            selected=item
-            break
-    if selected.is_empty():
+    if data.get("kind")!="friendly" or data.get("unit_id")!=unit_id or data.get("faction")!=viewer or data.get("hp")!=selected["hp"]:
         return {}
     var role: String = str(selected.get("role",""))
     var profile: Dictionary = (
