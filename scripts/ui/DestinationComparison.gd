@@ -5,9 +5,7 @@ class_name TarvokaDestinationComparison
 # unit. Enemy intelligence uses current sight and NEVER hidden orders, ammo,
 # fuel, last-known positions or units that may be revealed only after moving.
 const Rules = preload("res://scripts/core/Rules.gd")
-const Hints = preload("res://scripts/core/TacticalHints.gd")
 const Threat = preload("res://scripts/ui/ThreatAwarenessData.gd")
-const Visibility = preload("res://scripts/core/Visibility.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const Turns = preload("res://scripts/core/Turns.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
@@ -34,15 +32,16 @@ static func compare(state: Dictionary, unit_id: String, candidates: Array,
     var source = friendly.get("pos",null)
     if not source is Vector2i or not Rules.inside(source,state["terrain"]):
         return empty
-    var legal: Dictionary = Hints.for_unit(state,unit_id).get("moves",{})
-    var risk: Dictionary = Threat.preview(state,unit_id,viewer,vs_ai)
-    if not bool(risk.get("valid",false)):
+    var quote: Dictionary={}
+    var risk: Dictionary=Threat.preview_with_routes(state,unit_id,viewer,vs_ai,candidates,quote)
+    if not risk["valid"] or quote.is_empty() or quote["source"]!=source:
         return empty
-    var cells: Dictionary = risk.get("cells",{})
+    var legal: Dictionary=quote["moves"]
+    var cells: Dictionary=risk["cells"]
     if not cells.has(source):
         return empty
-    var fog: bool = Visibility.enabled(state)
-    var visible: Dictionary = Visibility.visible_cells(state,viewer) if fog else {}
+    var fog: bool=risk["fog"]
+    var visible: Dictionary=quote["visible"]
     var observed: Array = []
     for enemy in state["units"]:
         if not enemy is Dictionary or int(enemy.get("hp",0)) <= 0 or int(enemy.get("faction",-1)) == viewer:
