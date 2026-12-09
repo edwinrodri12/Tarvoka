@@ -16,6 +16,7 @@ signal inspect_unit_requested(unit_id: String)
 signal purchase_requested(role: String)
 
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
+const Rules = preload("res://scripts/core/Rules.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
@@ -372,6 +373,39 @@ func _catalog_scroll(parent: VBoxContainer, title: String) -> VBoxContainer:
         production_list_scroll = scroller
     return content
 
+# The roster and detail lookup must use identical identity and ownership.
+# Count IDs before filtering sides so a conflicting hostile row cannot
+# impersonate an allied unit or overwrite its native card.
+static func _owned_army(state: Dictionary, viewer: int) -> Array[Dictionary]:
+    var result: Array[Dictionary] = []
+    if viewer not in [0,1] or not state.get("units") is Array or not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]):
+        return result
+    var ids: Dictionary = {}
+    for unit in state["units"]:
+        if unit is Dictionary and unit.get("id") is String and not unit["id"].is_empty():
+            ids[unit["id"]] = int(ids.get(unit["id"],0))+1
+    for unit in state["units"]:
+        if not unit is Dictionary or not unit.get("id") is String or unit["id"].is_empty() or ids.get(unit["id"],0)!=1 or not unit.get("faction") is int or unit["faction"]!=viewer or not unit.get("hp") is int or unit["hp"]<=0 or not unit.get("pos") is Vector2i or not Rules.inside(unit["pos"],state["terrain"]):
+            continue
+        result.append(unit)
+    return result
+
+static func _army_pending(unit: Dictionary) -> bool:
+    return unit.get("moved",false) is bool and unit.get("acted") is bool and not unit["acted"]
+
+static func _army_action_status(unit: Dictionary) -> String:
+    if not unit.get("moved",false) is bool or not unit.get("acted") is bool:
+        return "ACCIONES NO DISPONIBLES"
+    return "SIN ACTUAR" if not unit["acted"] else "ACTUÓ"
+
+func _army_viewer() -> int:
+    if not is_instance_valid(board):
+        return -1
+    if board.ai_enabled:
+        return 0
+    var side: Variant = board.state.get("faction")
+    return side if side is int and side in [0,1] else -1
+
 func _army_row(unit: Dictionary, viewer: int) -> void:
     var uid: String = str(unit.get("id",""))
     var role: String = str(unit.get("role",""))
@@ -404,7 +438,7 @@ func _army_row(unit: Dictionary, viewer: int) -> void:
     var attention: bool = damaged or not supply_notice.is_empty()
     status.text = "%d PV · %s" % [
         int(unit.get("hp",0)),
-        "SIN ACTUAR" if not bool(unit.get("acted",true)) else "ACTUÓ"]
+        _army_action_status(unit)]
     if attention:
         status.text += " · REVISAR"
     status.add_theme_color_override("font_color",
@@ -423,12 +457,10 @@ func _army_row(unit: Dictionary, viewer: int) -> void:
 func _select_army_unit(uid: String) -> void:
     if board == null or army_details_body == null:
         return
-    var viewer: int = 0 if bool(board.ai_enabled) else int(board.state.get("faction",0))
+    var viewer: int = _army_viewer()
     var selected: Dictionary = {}
-    for unit in board.state.get("units",[]):
-        if (unit is Dictionary and str(unit.get("id","")) == uid
-                and int(unit.get("faction",-1)) == viewer
-                and int(unit.get("hp",0)) > 0):
+    for unit in _owned_army(board.state,viewer):
+        if unit["id"] == uid:
             selected = unit
             break
     if selected.is_empty():
@@ -499,10 +531,13 @@ func _select_army_unit(uid: String) -> void:
     var logistical_alert: String = Logistics.alert(selected)
     if not logistical_alert.is_empty():
         _description(army_details_body,"ATENCIÓN · " + logistical_alert)
-    _description(army_details_body,"Movimiento: %s · Ataque: %s" % [
-        "usado" if bool(selected.get("moved",false)) else "sin usar",
-        "usado" if bool(selected.get("acted",true)) else "sin usar"
-    ])
+    if not selected.get("moved",false) is bool or not selected.get("acted") is bool:
+        _description(army_details_body,"ACCIONES NO DISPONIBLES")
+    else:
+        _description(army_details_body,"Movimiento: %s · Ataque: %s" % [
+            "usado" if selected.get("moved",false) else "sin usar",
+            "usado" if selected["acted"] else "sin usar"
+        ])
     var locate:Button=_action(army_details_body,"LOCALIZAR EN EL MAPA",Callable(),_may_locate_unit())
     if not locate.disabled:
         locate.pressed.connect(_catalog_callback(func(): inspect_unit_requested.emit(uid),1,locate))
@@ -865,16 +900,13 @@ func refresh(allow_auto_select:bool=true) -> void:
     army_columns.custom_minimum_size.y = 495
     var roster: VBoxContainer = army_layout["left"]
     army_details_body = army_layout["right"]
-    var owned_units: Array[Dictionary] = []
-    for unit in state.get("units",[]):
-        if unit is Dictionary and int(unit.get("faction",-1)) == viewer and int(unit.get("hp",0)) > 0:
-            owned_units.append(unit)
+    var owned_units: Array[Dictionary] = _owned_army(state,_army_viewer())
     army_roster_units = owned_units.duplicate(true)
     _heading(roster,"ESTADO DE UNIDADES  ·  %d ACTIVAS" % owned_units.size())
     var pending_count := 0
     var attention_count := 0
     for friendly in owned_units:
-        if not bool(friendly.get("acted",true)):
+        if _army_pending(friendly):
             pending_count += 1
         if int(friendly.get("hp",0)) <= 5 or not Logistics.alert(friendly).is_empty():
             attention_count += 1
@@ -1321,7 +1353,7 @@ func _set_army_filter(index: int) -> void:
             not Logistics.alert(unit).is_empty())
         var allowed: bool = (
             index == 0 or
-            (index == 1 and not bool(unit.get("acted",true))) or
+            (index == 1 and _army_pending(unit)) or
             (index == 2 and needs_attention))
         army_row_nodes[uid].visible = allowed
         if allowed:
