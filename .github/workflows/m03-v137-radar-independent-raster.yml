@@ -1,0 +1,33 @@
+name: TARVOKA M03 independent archived radar diagnostic
+on:
+  push:
+    branches: [qa/m03-v137-radar-independent-raster-20261209]
+    paths: ['.github/workflows/m03-v137-radar-independent-raster.yml', 'tools/review_m03_radar_diagnosis.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify archived exact radar evidence without rebuilding
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCHIVE_SHA: a0772bc8412abac25b1920784e7329b0976f89fd0464ef696468fc35c0ace65c
+          SOURCE: 861658cf14d8323f77b5b4da940795c39fec8296
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s tools -p 'test_download_m03_archive.py' -v
+          python3 -B tools/download_m03_archive.py "${GITHUB_REPOSITORY}" 16317021140 "$ARCHIVE_SHA" /tmp/radar.zip
+          mkdir -p build/qa/m03-radar-independent
+          python3 -B tools/review_m03_radar_diagnosis.py /tmp/radar.zip "$ARCHIVE_SHA" "$SOURCE" --output build/qa/m03-radar-independent/receipt.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: m03-radar-independent-proof
+          path: build/qa/m03-radar-independent/
+          if-no-files-found: error
+          retention-days: 14
