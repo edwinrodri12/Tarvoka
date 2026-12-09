@@ -4,6 +4,8 @@ const Session = preload("res://scripts/core/BattleSession.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
+const Alerts = preload("res://scripts/ui/TacticalAlertsData.gd")
+const Navigation = preload("res://scripts/ui/QuickUnitNavigation.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -57,6 +59,7 @@ func _run() -> void:
     assert(not main.get("result_banner").visible)
 
     _check_legacy_supply_refresh(main)
+    _check_tactical_queue_cache(main)
 
     for suffix in ["", ".bak", ".tmp"]:
         DirAccess.remove_absolute(ProjectSettings.globalize_path(board.autosave_path + suffix))
@@ -137,3 +140,72 @@ func _check_legacy_supply_refresh(main: Control) -> void:
         denied += 1
     assert(denied == 5 and board.state == frozen)
     print("PASS legacy supply HUD cache: 180 idle frames, 5 denied contexts and exact recoveries, stale action blocked, immutable state")
+
+# Selection, camera and local UI locks must not rescan the whole army or
+# site visibility. Verify actual controls and independent projections.
+func _check_tactical_queue_cache(main: Control) -> void:
+    var board: Control = main.board
+    board.autosave_enabled = false
+    board.ai_enabled = false
+    board.state = Session.start([
+        Roles.make_unit("A",0,Vector2i(1,1),"line"),
+        Roles.make_unit("B",0,Vector2i(1,2),"line"),
+        Roles.make_unit("X",1,Vector2i(8,5),"line")
+    ],Scenarios.terrain(0),0,true,true,true)
+    board.state["units"][0]["hp"] = 2
+    board.cancel_selection()
+    main._process(0.0)
+    var frozen: Dictionary = board.state.duplicate(true)
+    var count: int = main.tactical_queue_refresh_count
+    var reuses: int = main.tactical_queue_reuse_count
+    var alerts: Dictionary = Alerts.build(frozen,0)
+    var queue: Dictionary = Navigation.queues(frozen,0)
+    assert(main._tactical_alerts_snapshot == alerts and main._quick_navigation_snapshot == queue)
+    for i in range(24):
+        board.selected_id = "A" if i%2==0 else "B"
+        board.inspected_cell = Vector2i(1,1+i%2)
+        main._process(0.0)
+        assert(main._tactical_alerts_snapshot == alerts and main._quick_navigation_snapshot == queue)
+    assert(main.tactical_queue_refresh_count == count and main.tactical_queue_reuse_count == reuses+24)
+    for i in range(180):
+        main._process(0.0)
+    assert(main.tactical_queue_refresh_count == count and main.tactical_queue_reuse_count == reuses+24)
+    for mode in ["comparison","campaign","ai","pending"]:
+        match mode:
+            "comparison": board.compare_mode = true
+            "campaign": board.campaign_locked = true
+            "ai": board._ai_running = true
+            "pending": board.pending_order = {"kind":"move","unit_id":"B","cell":Vector2i(2,2)}
+        main._process(0.0)
+        assert(main.tactical_queue_refresh_count == count)
+        assert(main.compact_next_unit.disabled and main.compact_attention_unit.disabled)
+        var selected: String = board.selected_id
+        main.compact_next_unit.pressed.emit()
+        assert(board.selected_id == selected and board.state == frozen)
+        board.compare_mode = false
+        board.campaign_locked = false
+        board._ai_running = false
+        board.pending_order.clear()
+        main._process(0.0)
+        assert(not main.compact_next_unit.disabled and not main.compact_attention_unit.disabled)
+    assert(main.tactical_queue_refresh_count == count)
+    assert(main.tactical_queue_reuse_count == reuses+32)
+    board.state["units"][0]["hp"] = 10
+    main._process(0.0)
+    assert(main.tactical_queue_refresh_count == count+1 and main._quick_navigation_snapshot["attention"].is_empty())
+    board.state["units"][1]["acted"] = true
+    main._process(0.0)
+    assert(main.tactical_queue_refresh_count == count+2 and main._quick_navigation_snapshot["ready"].size() == 1)
+    board.state["faction"] = 1
+    main._process(0.0)
+    assert(main.tactical_queue_refresh_count == count+3 and main._quick_navigation_snapshot == Navigation.queues(board.state,1))
+    board.ai_enabled = true
+    main._process(0.0)
+    assert(main.tactical_queue_refresh_count == count+4 and not main._tactical_alerts_snapshot["active"])
+    assert(main.compact_next_unit.disabled)
+    board.ai_enabled = false
+    board.state = frozen.duplicate(true)
+    main._process(0.0)
+    assert(main.tactical_queue_refresh_count == count+5 and main._tactical_alerts_snapshot == alerts and main._quick_navigation_snapshot == queue)
+    assert(board.state == frozen)
+    print("PASS tactical queue cache: 24 selection changes, 180 idle frames, four lock cycles, five exact data invalidations, stale navigation denied")
