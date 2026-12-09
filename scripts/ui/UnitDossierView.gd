@@ -4,6 +4,8 @@ class_name TarvokaUnitDossierView
 const UnitIcon = preload("res://scripts/ui/UnitArtIcon.gd")
 const VisualStyle = preload("res://scripts/ui/VisualStyle.gd")
 const GameUiTheme = preload("res://scripts/ui/GameUiTheme.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
+const PUBLIC_UNIT_STATS := ["ATQ","DEF","MOV","VIS","ARMA","COB"]
 
 var compact := false
 var _header: HBoxContainer
@@ -78,15 +80,20 @@ func _set_health_tint(ratio: float) -> void:
         _health_fill.bg_color = tint
 
 func bind_dossier(data: Dictionary, faction_tint: Variant = null) -> void:
-    if data.is_empty() or str(data.get("kind","none")) not in ["friendly","enemy","building"]:
-        hide()
+    var raw_kind: Variant=data.get("kind")
+    if not raw_kind is String or raw_kind not in ["friendly","enemy","building"]:
+        _clear_projection()
         return
-    var kind: String = str(data["kind"])
+    var kind: String=raw_kind
     var is_unit: bool = kind in ["friendly","enemy"]
+    if is_unit and (not data.get("hp") is int or not data.get("max_hp") is int or data["hp"]<0 or data["max_hp"]<1 or data["hp"]>data["max_hp"] or not data.get("role") is String or not data.get("faction") is int or data["faction"] not in [0,1]):
+        _clear_projection()
+        return
     _icon.visible = is_unit
     _health.visible = is_unit
     _name.text = str(data.get("name",""))
-    _status.text = str(data.get("status",data.get("owner","")))
+    # Enemy dossiers never accept stale friendly action/supply text.
+    _status.text = "Alcance y cobertura conocidos · suministros desconocidos" if kind=="enemy" else str(data.get("status",data.get("owner","")))
     if is_unit:
         # Allegiance is relative to the viewer; the visual faction belongs
         # to the actual engine side. Main passes its resolved public palette.
@@ -101,23 +108,41 @@ func bind_dossier(data: Dictionary, faction_tint: Variant = null) -> void:
         _health.value = mini(current,full)
         _set_health_tint(float(current)/float(full))
         _name.text += " · HP %d/%d" % [current,full]
-    var values: Array = data.get("stats",[])
+    var values: Variant=data.get("stats",[])
     var portions: PackedStringArray = []
-    for entry in values:
-        if not entry is Dictionary:
+    for entry in (values if values is Array else []):
+        if not entry is Dictionary or not entry.get("name") is String or not entry.get("value") is String:
             continue
-        portions.append("%s %s" % [str(entry.get("name","")),str(entry.get("value",""))])
+        if kind=="enemy" and entry["name"] not in PUBLIC_UNIT_STATS:
+            continue
+        portions.append("%s %s" % [entry["name"],entry["value"]])
     if compact and portions.size() > 4:
         _stats.text = "  ·  ".join(portions.slice(0,4))
     else:
         _stats.text = "  ·  ".join(portions)
     var extras: PackedStringArray = []
-    if data.has("ammo"):
-        extras.append("Munición %d/%d" % [int(data["ammo"]),int(data.get("ammo_max",0))])
-    if data.has("fuel"):
-        extras.append("Combustible %d/%d" % [int(data["fuel"]),int(data.get("fuel_max",0))])
+    if kind=="friendly":
+        if _valid_stock(data,"ammo"):
+            extras.append("Munición %d/%d" % [data["ammo"],data["ammo_max"]])
+        if _valid_stock(data,"fuel"):
+            extras.append("Combustible %d/%d" % [data["fuel"],data["fuel_max"]])
     if not compact:
-        extras.append(str(data.get("note","")))
+        extras.append(Roles.counter_description(data["role"]) if kind=="enemy" else str(data.get("note","")))
     _details.text = "  ·  ".join(extras)
     _details.visible = not _details.text.is_empty()
     show()
+
+static func _valid_stock(data: Dictionary,field: String) -> bool:
+    var amount: Variant=data.get(field)
+    var capacity: Variant=data.get(field+"_max")
+    return amount is int and capacity is int and amount>=0 and capacity>=amount and capacity>0
+
+func _clear_projection() -> void:
+    _icon.hide()
+    _health.hide()
+    _name.text=""
+    _status.text=""
+    _stats.text=""
+    _details.text=""
+    _details.hide()
+    hide()
