@@ -64,6 +64,7 @@ var results_scrim: ColorRect
 var _results_seen_signature := -1
 var _terminal_projection_key: Array = []
 var _terminal_match_signature := -1
+var _terminal_report_valid := false
 var terminal_summary_refresh_count := 0
 var _startup_navigation_pending := false
 var objectives_scrim: ColorRect
@@ -2096,13 +2097,19 @@ func _process(_delta: float) -> void:
     # Show final results only once per terminal state. Closing the panel to
     # inspect the field must never auto-open it again on subsequent frames.
     if results_panel != null:
-        if winner == -1:
+        if winner == -1 or not _terminal_report_valid:
             _results_seen_signature = -1
-            if results_panel.visible:
+            if results_panel.report_viewer != -1 or results_panel.visible:
+                results_panel.retire_report()
+            if results_scrim.visible:
                 _close_results_screen()
-        else:
-            if _terminal_match_signature != _results_seen_signature and not _terminal_results_blocked():
+        elif not _terminal_results_blocked():
+            if _terminal_match_signature != _results_seen_signature:
                 _results_seen_signature = _terminal_match_signature
+                _open_results_screen()
+            elif results_panel.visible and results_panel.report_viewer != _results_viewer():
+                # Refresh the perspective of an OPEN result, not a dismissed
+                # report. The seen signature still identifies the same match.
                 _open_results_screen()
 
 # A completed enemy turn must not interrupt a home/settings/setup task.
@@ -2120,19 +2127,27 @@ func _terminal_results_blocked() -> bool:
 # The terminal text and its match signature depend on the authoritative
 # state, not on render time. Preserve the separate seen signature so a
 # successful load of the same save still reopens results on demand.
+func _results_viewer() -> int:
+    if board.ai_enabled:
+        return 0
+    var side: Variant = board.state.get("faction")
+    return side if side is int and side in [0,1] else -1
+
 func _refresh_terminal_summary(summary_key: int, winner: int) -> void:
     if winner == -1:
         _terminal_projection_key.clear()
         _terminal_match_signature = -1
+        _terminal_report_valid = false
         return
-    var key: Array = [summary_key,winner,_radar_viewer()]
+    var key: Array = [summary_key,winner,_results_viewer()]
     if key == _terminal_projection_key:
         return
     _terminal_projection_key = key
     terminal_summary_refresh_count += 1
+    var banner: Dictionary = ResultsData.banner(board.state,_results_viewer())
+    _terminal_report_valid = banner["valid"]
     _terminal_match_signature = hash([winner,board.state.get("units",[]),
-        board.state.get("economy",{}),board.state.get("control",{})])
-    var banner: Dictionary = ResultsData.banner(board.state,_radar_viewer())
+        board.state.get("economy",{}),board.state.get("control",{}),board.state.get("terrain",[])]) if _terminal_report_valid else -1
     var result_tint := Color(0.23,0.25,0.28)
     if banner["valid"]:
         result_tint = Color(0.10,0.32,0.20) if banner["victory"] else Color(0.44,0.14,0.16)
@@ -2146,7 +2161,7 @@ func _is_relay_win(winner: int) -> bool:
     return facts["valid"] and facts["winner"] == winner and facts["relay_victory"]
 
 func _battle_summary() -> String:
-    return ResultsData.banner(board.state,_radar_viewer())["summary"]
+    return ResultsData.banner(board.state,_results_viewer())["summary"]
 
 # The canonical battle summary includes stock, credits, selection, pending
 # orders, campaign lock and AI authority. Reuse it for the legacy supply
@@ -2835,7 +2850,10 @@ func _close_live_3d_for_navigation(restore_map_focus: bool = true) -> void:
         battle_3d_view.close_view(restore_map_focus)
 
 func _open_results_screen() -> void:
-    if results_panel == null or not bool(ResultsData.report(board.state).get("valid",false)):
+    if results_panel == null:
+        return
+    if not results_panel.open_for(board.state,_results_viewer()):
+        _close_results_screen()
         return
     # A confirmed final 3D attack rebuilds and raises its viewport before
     # Main observes the winner. Release that modal before showing results,
@@ -2845,7 +2863,6 @@ func _open_results_screen() -> void:
         _close_objectives_radar()
     command_menu.hide()
     results_scrim.show()
-    results_panel.open_for(board.state,_radar_viewer())
     _reveal_screen(results_panel)
 
 func _results_new_battle() -> void:
