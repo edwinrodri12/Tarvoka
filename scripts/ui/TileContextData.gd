@@ -23,8 +23,19 @@ static func snapshot(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dict
     var empty := {"kind":"none"}
     if viewer not in [0,1] or not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]) or not Rules.inside(cell,state["terrain"]):
         return empty
-    var fog: bool = Visibility.enabled(state)
-    if fog and not Visibility.explored_cells(state,viewer).has(cell):
+    var projection: Dictionary
+    if SiteOverlays.action_phase(state)=="review":
+        # Preserve the existing review ribbon: historical exploration gates
+        # the tile, but the final owner comes from the terminal public map.
+        var explored: bool=not Visibility.enabled(state) or Visibility.explored_cells(state,viewer).has(cell)
+        projection={"explored":explored,"marker":SiteOverlays.snapshot_at(state,cell,viewer) if explored else {}}
+    else:
+        # One LOS traversal serves both exploration and public ownership.
+        projection=SiteOverlays.inspection_at(state,cell,viewer)
+    return _present(state,cell,viewer,projection["explored"],projection["marker"])
+
+static func _present(state: Dictionary, cell: Vector2i, viewer: int, explored: bool, marker: Dictionary) -> Dictionary:
+    if not explored:
         return {
             "kind":"unknown","title":"ZONA SIN EXPLORAR",
             "location":"%d,%d" % [cell.x+1,cell.y+1],
@@ -33,9 +44,6 @@ static func snapshot(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dict
             "owner":"Sin confirmar","production":false,"capture_pending":false
         }
     var kind: String = Terrain.tile_at(state["terrain"],cell)
-    # Source-of-truth redaction: unknown hostile owners cannot leak production
-    # status, even when the terrain beneath the site has been explored before.
-    var marker: Dictionary = SiteOverlays.snapshot_at(state,cell,viewer)
     var climate: String = Weather.from_state(state)
     var movement: String = "INF %s  ·  VEH %s  ·  ORU %s  ·  AIR %s  ·  MAR %s" % [
         _cost(kind,Domains.GROUND,climate,Weather.FOOT),
