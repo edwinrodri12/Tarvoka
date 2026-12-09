@@ -10,6 +10,10 @@ on:
       - "scripts/ui/A08BomberV1.gd"
       - "scripts/ui/A08InspectionFinishV110.gd"
       - "scripts/ui/A08ExhaustInspectionReview.gd"
+      - "scripts/ui/A08NeutralPanelFinishReview.gd"
+      - "scripts/ui/A08SeatedWingJoinReview.gd"
+      - "scripts/ui/A08WingJoinFinishReview.gd"
+      - "tests/test_a08_wing_studio.gd"
       - "tests/test_a08_shared_studio.gd"
       - "tools/check_a08_shared_webgl.cjs"
       - "tools/check_guard_lower_face_webgl.cjs"
@@ -289,6 +293,10 @@ on:
       - "scripts/ui/A08BomberV1.gd"
       - "scripts/ui/A08InspectionFinishV110.gd"
       - "scripts/ui/A08ExhaustInspectionReview.gd"
+      - "scripts/ui/A08NeutralPanelFinishReview.gd"
+      - "scripts/ui/A08SeatedWingJoinReview.gd"
+      - "scripts/ui/A08WingJoinFinishReview.gd"
+      - "tests/test_a08_wing_studio.gd"
       - "tests/test_a08_shared_studio.gd"
       - "tools/check_a08_shared_webgl.cjs"
       - "tools/check_guard_lower_face_webgl.cjs"
@@ -381,7 +389,9 @@ jobs:
   build:
     if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-22.04
-    timeout-minutes: 50
+    # Both exact A08 previews exhausted the old 50-minute all-unit budget.
+    # Keep every production check, with a larger shared runner budget.
+    timeout-minutes: 90
     outputs:
       studio_source: ${{ steps.studio_identity.outputs.source_commit }}
       studio_bundle: ${{ steps.studio_identity.outputs.bundle_sha256 }}
@@ -393,6 +403,11 @@ jobs:
       a08_exhaust_source_sha256: ${{ steps.studio_identity.outputs.a08_exhaust_source_sha256 }}
       a08_exhaust_review: ${{ steps.studio_identity.outputs.a08_exhaust_review }}
       a08_engine_macro: ${{ steps.studio_identity.outputs.a08_engine_macro }}
+      a08_neutral_source_sha256: ${{ steps.studio_identity.outputs.a08_neutral_source_sha256 }}
+      a08_neutral_review: ${{ steps.studio_identity.outputs.a08_neutral_review }}
+      a08_wing_seated_source_sha256: ${{ steps.studio_identity.outputs.a08_wing_seated_source_sha256 }}
+      a08_wing_source_sha256: ${{ steps.studio_identity.outputs.a08_wing_source_sha256 }}
+      a08_wing_review: ${{ steps.studio_identity.outputs.a08_wing_review }}
       a07_source_sha256: ${{ steps.studio_identity.outputs.a07_source_sha256 }}
       medic_revision: ${{ steps.studio_identity.outputs.medic_revision }}
       medic_sculpt_sha: ${{ steps.studio_identity.outputs.medic_sculpt_sha }}
@@ -490,6 +505,28 @@ jobs:
           copy_infantry_dependency BattleTerrain3D.gd InfantryGuardFaceFinish.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardJawReview.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardLowerMaskReview.gd
+          copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardHeadComparison.gd
+          copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardShellComparison.gd
+          copy_infantry_dependency InfantryGuardShellComparison.gd InfantryGuardHelmetShellReview.gd
+          copy_infantry_dependency InfantryGuardShellComparison.gd InfantryGuardNeckCollarReview.gd
+          copy_infantry_dependency InfantryGuardShellComparison.gd InfantryGuardHeadComparison.gd
+          copy_infantry_dependency InfantryGuardShellComparison.gd InfantryGuardFaceFinish.gd
+          copy_infantry_dependency InfantryGuardShellComparison.gd InfantryGuardBootFinish.gd
+          copy_infantry_dependency InfantryGuardShellComparison.gd InfantryGuardHelmetTrim.gd
+          copy_infantry_dependency InfantryGuardNeckCollarReview.gd InfantryGuardHelmetShellReview.gd
+          copy_infantry_dependency InfantryGuardNeckCollarReview.gd InfantryGuardFaceFinish.gd
+          copy_infantry_dependency InfantryGuardHelmetShellReview.gd InfantryGuardFaceFinish.gd
+          copy_infantry_dependency InfantryGuardHelmetShellReview.gd InfantryGuardBootFinish.gd
+          copy_infantry_dependency InfantryGuardHelmetShellReview.gd InfantryGuardHelmetTrim.gd
+          copy_infantry_dependency InfantryGuardHeadComparison.gd InfantryGuardCurvedVisorReview.gd
+          copy_infantry_dependency InfantryGuardHeadComparison.gd InfantryGuardEarSurfaceReview.gd
+          copy_infantry_dependency InfantryGuardHeadComparison.gd InfantryGuardFaceFinish.gd
+          copy_infantry_dependency InfantryGuardCurvedVisorReview.gd InfantryGuardFaceFinish.gd
+          copy_infantry_dependency InfantryGuardEarSurfaceReview.gd InfantryGuardFaceFinish.gd
+          copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardLowerBodyReview.gd
+          copy_infantry_dependency InfantryGuardLowerBodyReview.gd InfantryGuardFaceFinish.gd
+          copy_infantry_dependency InfantryGuardLowerBodyReview.gd InfantryGuardArmorFinish.gd
+          copy_infantry_dependency InfantryGuardLowerBodyReview.gd InfantryGuardPackFinish.gd
           copy_infantry_dependency InfantryGuardLowerMaskReview.gd InfantryGuardJawReview.gd
           copy_infantry_dependency InfantryGuardLowerMaskReview.gd InfantryGuardFaceFinish.gd
           copy_infantry_dependency InfantryGuardJawReview.gd InfantryGuardFaceFinish.gd
@@ -518,6 +555,29 @@ jobs:
               test -s hq-android-v15/scripts/ui/A08ExhaustInspectionReview.gd
               cp hq-android-v15/scripts/ui/A08ExhaustInspectionReview.gd scripts/ui/
               cmp -s hq-android-v15/scripts/ui/A08ExhaustInspectionReview.gd scripts/ui/A08ExhaustInspectionReview.gd
+            fi
+            if grep -Fq "res://scripts/ui/A08NeutralPanelFinishReview.gd" scripts/ui/A08BomberV1.gd; then
+              test -s hq-android-v15/scripts/ui/A08NeutralPanelFinishReview.gd
+              cp hq-android-v15/scripts/ui/A08NeutralPanelFinishReview.gd scripts/ui/
+              cmp -s hq-android-v15/scripts/ui/A08NeutralPanelFinishReview.gd scripts/ui/A08NeutralPanelFinishReview.gd
+            fi
+            if grep -Fq "res://scripts/ui/A08SeatedWingJoinReview.gd" scripts/ui/A08BomberV1.gd; then
+              test -s hq-android-v15/scripts/ui/A08SeatedWingJoinReview.gd
+              cp hq-android-v15/scripts/ui/A08SeatedWingJoinReview.gd scripts/ui/
+              cmp -s hq-android-v15/scripts/ui/A08SeatedWingJoinReview.gd scripts/ui/A08SeatedWingJoinReview.gd
+            fi
+            if grep -Fq "res://scripts/ui/A08WingJoinFinishReview.gd" scripts/ui/A08BomberV1.gd; then
+              test -s hq-android-v15/scripts/ui/A08WingJoinFinishReview.gd
+              cp hq-android-v15/scripts/ui/A08WingJoinFinishReview.gd scripts/ui/
+              cmp -s hq-android-v15/scripts/ui/A08WingJoinFinishReview.gd scripts/ui/A08WingJoinFinishReview.gd
+            fi
+            if grep -Fq 'revision-alas' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+              # The sixth native test inherits the certified three-stage QA chain.
+              for wing_test in test_a08_optional_studio_review.gd test_a08_exhaust_studio.gd test_a08_neutral_panel_studio.gd test_a08_wing_studio.gd; do
+                test -s "hq-android-v15/tests/$wing_test"
+                cp "hq-android-v15/tests/$wing_test" tests/
+                cmp -s "hq-android-v15/tests/$wing_test" "tests/$wing_test"
+              done
             fi
             test -s hq-android-v15/tests/test_a08_shared_studio.gd
             cp hq-android-v15/tests/test_a08_shared_studio.gd tests/
@@ -966,6 +1026,22 @@ jobs:
             grep -Fq 'result["focus"]="engines"' scripts/ui/BastionStudioAdapter.gd
             printf '%s\n' 'rear-pair-v1' >/tmp/tarvoka-a08-required-engine-macro
           fi
+          if grep -Fq 'revision-paneles' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+            grep -Fq 'revision-paneles' scripts/ui/BastionStudioAdapter.gd
+            grep -Fq '_a08_neutral_requested' scripts/ui/BastionStudioAdapter.gd
+            test -s scripts/ui/A08NeutralPanelFinishReview.gd
+            cmp -s hq-android-v15/scripts/ui/A08NeutralPanelFinishReview.gd scripts/ui/A08NeutralPanelFinishReview.gd
+            printf '%s\n' 'neutral-v1' >/tmp/tarvoka-a08-required-neutral-review
+          fi
+          if grep -Fq 'revision-alas' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+            grep -Fq 'revision-alas' scripts/ui/BastionStudioAdapter.gd
+            grep -Fq '_a08_wing_requested' scripts/ui/BastionStudioAdapter.gd
+            test -s scripts/ui/A08SeatedWingJoinReview.gd
+            cmp -s hq-android-v15/scripts/ui/A08SeatedWingJoinReview.gd scripts/ui/A08SeatedWingJoinReview.gd
+            test -s scripts/ui/A08WingJoinFinishReview.gd
+            cmp -s hq-android-v15/scripts/ui/A08WingJoinFinishReview.gd scripts/ui/A08WingJoinFinishReview.gd
+            printf '%s\n' 'wing-v1' >/tmp/tarvoka-a08-required-wing-review
+          fi
           if [[ "$GITHUB_REF" == "refs/heads/feat/weather-biomes-v21-20261202" || "$GITHUB_REF" == "refs/heads/integration/m07-v13-studio-20261202" || "$GITHUB_REF" == "refs/heads/fix/approved-buildings-retire-power-20261202" ]]; then
             test "$(cat /tmp/tarvoka-studio-source-sha)" = "$GITHUB_SHA"
           fi
@@ -993,6 +1069,18 @@ jobs:
             if grep -Fq "res://scripts/ui/A08ExhaustInspectionReview.gd" scripts/ui/A08BomberV1.gd; then
               test -s scripts/ui/A08ExhaustInspectionReview.gd
               sha256sum scripts/ui/A08ExhaustInspectionReview.gd >> /tmp/tarvoka-a08-model.sha256
+            fi
+            if grep -Fq "res://scripts/ui/A08NeutralPanelFinishReview.gd" scripts/ui/A08BomberV1.gd; then
+              test -s scripts/ui/A08NeutralPanelFinishReview.gd
+              sha256sum scripts/ui/A08NeutralPanelFinishReview.gd >> /tmp/tarvoka-a08-model.sha256
+            fi
+            if grep -Fq "res://scripts/ui/A08SeatedWingJoinReview.gd" scripts/ui/A08BomberV1.gd; then
+              test -s scripts/ui/A08SeatedWingJoinReview.gd
+              sha256sum scripts/ui/A08SeatedWingJoinReview.gd >> /tmp/tarvoka-a08-model.sha256
+            fi
+            if grep -Fq "res://scripts/ui/A08WingJoinFinishReview.gd" scripts/ui/A08BomberV1.gd; then
+              test -s scripts/ui/A08WingJoinFinishReview.gd
+              sha256sum scripts/ui/A08WingJoinFinishReview.gd >> /tmp/tarvoka-a08-model.sha256
             fi
           fi
           # Preserve exact M01 proof sources alongside the other QA helper.
@@ -1978,6 +2066,12 @@ jobs:
             timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_shared_studio.gd 2>&1 | tee /tmp/a08-studio-pages.log
             if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-studio-pages.log; then exit 1; fi
             grep -F 'PASS A08 shared Studio' /tmp/a08-studio-pages.log
+          fi
+          if grep -Fq 'revision-alas' scripts/ui/BastionStudioAdapter.gd; then
+            test -s tests/test_a08_wing_studio.gd
+            timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_wing_studio.gd 2>&1 | tee /tmp/a08-wing-pages.log
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-wing-pages.log; then exit 1; fi
+            grep -F 'PASS A08 WING STUDIO:' /tmp/a08-wing-pages.log
           fi
           # Test V21 after the editor import, before other shared Studio QA.
           if [ -s tests/test_weather_biome_studio.gd ]; then
@@ -3403,6 +3497,38 @@ jobs:
                       assert b'const FLAG:String="a08_exhaust_conformal_review"' in exhaust_source.read_bytes() and b'_a08_exhaust_requested' in adapter.read_bytes(), 'Incomplete exhaust Studio integration'
                       assert info.get('a08_cockpit_review') == 'conformal-v1', 'Missing predecessor cockpit review'
                       info['a08_exhaust_review'] = 'conformal-v1'
+              if b'res://scripts/ui/A08NeutralPanelFinishReview.gd' in bomber_source.read_bytes():
+                  neutral_source = Path('scripts/ui/A08NeutralPanelFinishReview.gd')
+                  assert neutral_source.is_file() and neutral_source.stat().st_size > 0, 'Missing A08 neutral panel dependency'
+                  assert b'const FLAG:String="a08_neutral_panel_finish_review"' in neutral_source.read_bytes(), 'Wrong A08 neutral panel source'
+                  info['a08_neutral_source_sha256'] = hashlib.sha256(neutral_source.read_bytes()).hexdigest()
+                  neutral_adapter = Path('scripts/ui/BastionStudioAdapter.gd')
+                  if neutral_adapter.is_file() and b'revision-paneles' in neutral_adapter.read_bytes():
+                      assert b'_a08_neutral_requested' in neutral_adapter.read_bytes() and b'A08NeutralReview.FLAG' in neutral_adapter.read_bytes(), 'Incomplete A08 neutral Studio integration'
+                      assert info.get('a08_exhaust_review') == 'conformal-v1', 'Missing exhaust predecessor for neutral panels'
+                      info['a08_neutral_review'] = 'neutral-v1'
+              wing_paths = [["scripts/ui/A08SeatedWingJoinReview.gd","a08_wing_seated_source_sha256","a08_seated_wing_join_review"],["scripts/ui/A08WingJoinFinishReview.gd","a08_wing_source_sha256","a08_wing_join_detail_review"]]
+              wing_refs = [b'res://'+path.encode() in bomber_source.read_bytes() for path,_,_ in wing_paths]
+              wing_adapter_path = Path('scripts/ui/BastionStudioAdapter.gd')
+              wing_adapter = wing_adapter_path.read_bytes() if wing_adapter_path.is_file() else b''
+              wing_requested = b'revision-alas' in wing_adapter
+              if any(wing_refs) or wing_requested:
+                  assert all(wing_refs), 'Incomplete A08 wing model dependencies'
+                  for path,key,flag in wing_paths:
+                      dep = Path(path)
+                      assert dep.is_file() and dep.stat().st_size > 0, 'Missing A08 wing dependency: '+path
+                      assert ('const FLAG:String="'+flag+'"').encode() in dep.read_bytes(), 'Wrong A08 wing source: '+path
+                      info[key] = hashlib.sha256(dep.read_bytes()).hexdigest()
+                  if wing_requested:
+                      assert all(marker in wing_adapter for marker in (b'_a08_wing_requested',b'A08WingReview.FLAG',b'A08SeatedWingReview.FLAG')), 'Incomplete A08 wing Studio integration'
+                      assert info.get('a08_neutral_review') == 'neutral-v1', 'Missing neutral predecessor for A08 wings'
+                      info['a08_wing_review'] = 'wing-v1'
+          required_neutral = Path('/tmp/tarvoka-a08-required-neutral-review')
+          if required_neutral.is_file():
+              assert info.get('a08_neutral_review') == required_neutral.read_text().strip(), 'Required A08 neutral review lost during export'
+          required_wing = Path('/tmp/tarvoka-a08-required-wing-review')
+          if required_wing.is_file():
+              assert info.get('a08_wing_review') == required_wing.read_text().strip(), 'Required A08 wing review lost during export'
           required_exhaust = Path('/tmp/tarvoka-a08-required-exhaust-review')
           if required_exhaust.is_file():
               assert info.get('a08_exhaust_review') == required_exhaust.read_text().strip(), 'Required A08 exhaust capability lost during export'
@@ -3506,12 +3632,15 @@ jobs:
               ('revision-estructural', 'Estructural · revisión', 'a08_optional_review'),
               ('revision-cabina', 'Cabina · revisión', 'a08_cockpit_review'),
               ('revision-motores', 'Motores · revisión', 'a08_exhaust_review'),
+              ('revision-paneles', 'Paneles · revisión', 'a08_neutral_review'),
+              ('revision-alas', 'Alas · revisión', 'a08_wing_review'),
           ]
           a08_menu = ''
           if info.get('a08_optional_review') == 'structural-v1':
               links = []
               for mode, label, capability in a08_modes:
-                  if mode and info.get(capability) != ('structural-v1' if mode == 'revision-estructural' else 'conformal-v1'):
+                  expected_mode = {'revision-estructural':'structural-v1','revision-paneles':'neutral-v1','revision-alas':'wing-v1'}.get(mode,'conformal-v1')
+                  if mode and info.get(capability) != expected_mode:
                       continue
                   href = '?unidad=a08' + ('&amp;arte=' + mode if mode else '')
                   links.append('<a data-a08-mode="' + mode + '" href="' + href + '">' + html.escape(label) + '</a>')
@@ -3601,6 +3730,11 @@ jobs:
               output.write('a08_exhaust_source_sha256=' + info.get('a08_exhaust_source_sha256', '') + '\n')
               output.write('a08_exhaust_review=' + info.get('a08_exhaust_review', '') + '\n')
               output.write('a08_engine_macro=' + info.get('a08_engine_macro', '') + '\n')
+              output.write('a08_neutral_source_sha256=' + info.get('a08_neutral_source_sha256', '') + '\n')
+              output.write('a08_neutral_review=' + info.get('a08_neutral_review', '') + '\n')
+              output.write('a08_wing_seated_source_sha256=' + info.get('a08_wing_seated_source_sha256', '') + '\n')
+              output.write('a08_wing_source_sha256=' + info.get('a08_wing_source_sha256', '') + '\n')
+              output.write('a08_wing_review=' + info.get('a08_wing_review', '') + '\n')
               output.write('a07_source_sha256=' + info.get('a07_source_sha256', '') + '\n')
               output.write('medic_revision=' + info['medic_preview_revision'] + '\n')
               output.write('medic_sculpt_sha=' + info['medic_preview_sculpt_sha256'] + '\n')
@@ -3611,6 +3745,68 @@ jobs:
               output.write('sniper_kit_sha=' + info['sniper_preview_kit_sha256'] + '\n')
           print('Verified shared Studio export source:', info['engineer'], commit, 'A07:', info.get('a07', 'not included'))
           PY
+
+      - name: Verify A08 in the same native WebGL Studio
+        shell: bash
+        env:
+          EXPECTED_A08_FINISH: ${{ steps.studio_identity.outputs.a08_finish_source_sha256 }}
+          EXPECTED_A08_EXHAUST: ${{ steps.studio_identity.outputs.a08_exhaust_source_sha256 }}
+          EXPECTED_A08_EXHAUST_REVIEW: ${{ steps.studio_identity.outputs.a08_exhaust_review }}
+          EXPECTED_A08_ENGINE_MACRO: ${{ steps.studio_identity.outputs.a08_engine_macro }}
+          EXPECTED_A08_NEUTRAL: ${{ steps.studio_identity.outputs.a08_neutral_source_sha256 }}
+          EXPECTED_A08_NEUTRAL_REVIEW: ${{ steps.studio_identity.outputs.a08_neutral_review }}
+          EXPECTED_A08_WING_SEATED: ${{ steps.studio_identity.outputs.a08_wing_seated_source_sha256 }}
+          EXPECTED_A08_WING: ${{ steps.studio_identity.outputs.a08_wing_source_sha256 }}
+          EXPECTED_A08_WING_REVIEW: ${{ steps.studio_identity.outputs.a08_wing_review }}
+          EXPECTED_SOURCE: ${{ steps.studio_identity.outputs.source_commit }}
+          EXPECTED_BUNDLE: ${{ steps.studio_identity.outputs.bundle_sha256 }}
+        run: |
+          set -euo pipefail
+          if [ ! -s scripts/ui/A08BomberV1.gd ]; then exit 0; fi
+          # The sixth mode is now part of this source; do not silently omit it.
+          test "$EXPECTED_A08_WING_REVIEW" = wing-v1
+          mkdir -p build/qa/a08-browser
+          npm install --no-save playwright-core pngjs
+          python3 -m http.server 8129 --directory build/web > /tmp/a08-browser-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          test -s /tmp/tarvoka-check-a08.cjs
+          sha256sum -c /tmp/tarvoka-a08-auditor.sha256
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8129/studio-version.json -o /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8129/studio-version.json -o /dev/null
+          cp /tmp/tarvoka-check-a08.cjs build/qa/a08-browser/check-a08.cjs
+          cp build/web/studio-version.json build/qa/a08-browser/studio-version.json
+          node build/qa/a08-browser/check-a08.cjs
+      - name: Preserve exact A08 browser replay for public deployment
+        if: steps.studio_identity.outputs.a08_edition != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-a08-webgl-replay
+          path: build/qa/a08-browser/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Archive A08 shared native and browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-a08-shared-studio-webgl
+          path: |
+            build/qa/a08-browser/
+            build/qa/a08-v1/a08-shared-studio.png
+            /tmp/a08-studio-pages.log
+          if-no-files-found: warn
+      # Preserve failed candidates for exact replay; never label them tested.
+      - name: Archive exact A08 pull request candidate bundle
+        if: always() && github.event_name == 'pull_request' && steps.studio_identity.outputs.source_commit == github.event.pull_request.head.sha
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-a08-priority-candidate-package
+          path: build/web/
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Capture real Engineer WebGL canvas in Chromium
         shell: bash
@@ -3990,6 +4186,41 @@ jobs:
           curl -fsS http://127.0.0.1:8139/studio-version.json -o /dev/null
           node /tmp/tarvoka-guard-lower-face-webgl.cjs 2>&1 | tee build/qa/guard-lower-face-webgl/pointer.log
           grep -Fq 'PASS GUARD LOWER FACE REAL WEBGL POINTER' build/qa/guard-lower-face-webgl/pointer.log
+          if grep -Fq 'result["face_camera"]=' scripts/ui/BastionStudioAdapter.gd; then
+            grep -Fq 'PASS GUARD REAL LOD8 FACIAL FOCUS' build/qa/guard-lower-face-webgl/pointer.log
+            test -s build/qa/guard-face-focus-webgl/report.json
+            cp build/web/studio-version.json build/qa/guard-face-focus-webgl/
+          fi
+          if grep -Fq '"guard_lower_body_sha256"' build/web/studio-version.json; then
+            grep -Fq 'PASS GUARD LOWER BODY REAL WEBGL POINTER' build/qa/guard-lower-face-webgl/pointer.log
+            test -s build/qa/guard-lower-body-webgl/report.json
+            cp /tmp/tarvoka-guard-lower-face-webgl.cjs /tmp/tarvoka-guard-lower-face-webgl.sha256 build/web/studio-version.json build/qa/guard-lower-body-webgl/
+            cp build/qa/guard-lower-face-webgl/pointer.log build/qa/guard-lower-body-webgl/
+            test -s /tmp/tarvoka-guard-pointer-audit.py
+            test -x /tmp/tarvoka-guard-audit-venv/bin/python
+            /tmp/tarvoka-guard-audit-venv/bin/python /tmp/tarvoka-guard-pointer-audit.py build/qa/guard-lower-body-webgl --lower-body --commit "$(cat /tmp/tarvoka-studio-source-sha)" --bundle build/web/index.pck > /tmp/guard-lower-body-pointer-independent.json
+            cp /tmp/guard-lower-body-pointer-independent.json /tmp/tarvoka-guard-pointer-audit.py build/qa/guard-lower-body-webgl/
+          fi
+          if grep -Fq '"guard_head_comparison_sha256"' build/web/studio-version.json; then
+            grep -Fq 'PASS GUARD COMBINED HEAD BODY REAL WEBGL POINTER' build/qa/guard-lower-face-webgl/pointer.log
+            test -s build/qa/guard-head-comparison-webgl/report.json
+            cp /tmp/tarvoka-guard-lower-face-webgl.cjs /tmp/tarvoka-guard-lower-face-webgl.sha256 build/web/studio-version.json build/qa/guard-head-comparison-webgl/
+            cp build/qa/guard-lower-face-webgl/pointer.log build/qa/guard-head-comparison-webgl/
+            test -s /tmp/tarvoka-guard-pointer-audit.py
+            test -x /tmp/tarvoka-guard-audit-venv/bin/python
+            /tmp/tarvoka-guard-audit-venv/bin/python /tmp/tarvoka-guard-pointer-audit.py build/qa/guard-head-comparison-webgl --combined-head --commit "$(cat /tmp/tarvoka-studio-source-sha)" --bundle build/web/index.pck > /tmp/guard-head-pointer-independent.json
+            cp /tmp/guard-head-pointer-independent.json /tmp/tarvoka-guard-pointer-audit.py build/qa/guard-head-comparison-webgl/
+          fi
+          if grep -Fq '"guard_shell_comparison_sha256"' build/web/studio-version.json; then
+            grep -Fq 'PASS GUARD THREE INDEPENDENT COMPARISONS WEBGL POINTER' build/qa/guard-lower-face-webgl/pointer.log
+            test -s build/qa/guard-shell-comparison-webgl/report.json
+            cp /tmp/tarvoka-guard-lower-face-webgl.cjs /tmp/tarvoka-guard-lower-face-webgl.sha256 build/web/studio-version.json build/qa/guard-shell-comparison-webgl/
+            cp build/qa/guard-lower-face-webgl/pointer.log build/qa/guard-shell-comparison-webgl/
+            test -s /tmp/tarvoka-guard-pointer-audit.py
+            test -x /tmp/tarvoka-guard-audit-venv/bin/python
+            /tmp/tarvoka-guard-audit-venv/bin/python /tmp/tarvoka-guard-pointer-audit.py build/qa/guard-shell-comparison-webgl --combined-shell --commit "$(cat /tmp/tarvoka-studio-source-sha)" --bundle build/web/index.pck > /tmp/guard-shell-pointer-independent.json
+            cp /tmp/guard-shell-pointer-independent.json /tmp/tarvoka-guard-pointer-audit.py build/qa/guard-shell-comparison-webgl/
+          fi
           if test -s /tmp/tarvoka-guard-pointer-audit.py; then
             test -x /tmp/tarvoka-guard-audit-venv/bin/python
             /tmp/tarvoka-guard-audit-venv/bin/python /tmp/tarvoka-guard-pointer-audit.py build/qa/guard-lower-face-webgl --commit "$(cat /tmp/tarvoka-studio-source-sha)" --bundle build/web/index.pck > /tmp/guard-pointer-independent.json
@@ -4011,6 +4242,38 @@ jobs:
         with:
           name: tarvoka-guard-lower-face-webgl
           path: build/qa/guard-lower-face-webgl/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Archive real Guard facial focus WebGL evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-face-focus-webgl
+          path: build/qa/guard-face-focus-webgl/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Archive real Guard lower-body WebGL comparison
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-lower-body-webgl
+          path: build/qa/guard-lower-body-webgl/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Archive real Guard combined head and body WebGL comparison
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-head-comparison-webgl
+          path: build/qa/guard-head-comparison-webgl/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Archive three independent Guard comparison controls
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-shell-comparison-webgl
+          path: build/qa/guard-shell-comparison-webgl/
           if-no-files-found: ignore
           retention-days: 14
       - name: Preserve tested Guard browser replay for public deployment
@@ -4826,48 +5089,6 @@ jobs:
           JS
           node build/qa/a07-browser/check-a07.cjs
           cp build/web/studio-version.json build/qa/a07-browser/studio-version.json
-      - name: Verify A08 in the same native WebGL Studio
-        shell: bash
-        env:
-          EXPECTED_A08_FINISH: ${{ steps.studio_identity.outputs.a08_finish_source_sha256 }}
-          EXPECTED_A08_EXHAUST: ${{ steps.studio_identity.outputs.a08_exhaust_source_sha256 }}
-          EXPECTED_A08_EXHAUST_REVIEW: ${{ steps.studio_identity.outputs.a08_exhaust_review }}
-          EXPECTED_A08_ENGINE_MACRO: ${{ steps.studio_identity.outputs.a08_engine_macro }}
-        run: |
-          set -euo pipefail
-          if [ ! -s scripts/ui/A08BomberV1.gd ]; then exit 0; fi
-          mkdir -p build/qa/a08-browser
-          python3 -m http.server 8129 --directory build/web > /tmp/a08-browser-http.log 2>&1 &
-          server=$!
-          trap 'kill "$server" 2>/dev/null || true' EXIT
-          test -s /tmp/tarvoka-check-a08.cjs
-          sha256sum -c /tmp/tarvoka-a08-auditor.sha256
-          for i in $(seq 1 20); do
-            if curl -fsS http://127.0.0.1:8129/studio-version.json -o /dev/null; then break; fi
-            sleep 1
-          done
-          curl -fsS http://127.0.0.1:8129/studio-version.json -o /dev/null
-          cp /tmp/tarvoka-check-a08.cjs build/qa/a08-browser/check-a08.cjs
-          cp build/web/studio-version.json build/qa/a08-browser/studio-version.json
-          node build/qa/a08-browser/check-a08.cjs
-      - name: Preserve exact A08 browser replay for public deployment
-        if: steps.studio_identity.outputs.a08_edition != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: tarvoka-a08-webgl-replay
-          path: build/qa/a08-browser/
-          if-no-files-found: error
-          retention-days: 14
-      - name: Archive A08 shared native and browser evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: tarvoka-a08-shared-studio-webgl
-          path: |
-            build/qa/a08-browser/
-            build/qa/a08-v1/a08-shared-studio.png
-            /tmp/a08-studio-pages.log
-          if-no-files-found: warn
       - name: Archive real A07 unified WebGL proof
         if: always()
         uses: actions/upload-artifact@v4
@@ -4943,6 +5164,11 @@ jobs:
           EXPECTED_A08_EXHAUST: ${{ needs.build.outputs.a08_exhaust_source_sha256 }}
           EXPECTED_A08_EXHAUST_REVIEW: ${{ needs.build.outputs.a08_exhaust_review }}
           EXPECTED_A08_ENGINE_MACRO: ${{ needs.build.outputs.a08_engine_macro }}
+          EXPECTED_A08_NEUTRAL: ${{ needs.build.outputs.a08_neutral_source_sha256 }}
+          EXPECTED_A08_NEUTRAL_REVIEW: ${{ needs.build.outputs.a08_neutral_review }}
+          EXPECTED_A08_WING_SEATED: ${{ needs.build.outputs.a08_wing_seated_source_sha256 }}
+          EXPECTED_A08_WING: ${{ needs.build.outputs.a08_wing_source_sha256 }}
+          EXPECTED_A08_WING_REVIEW: ${{ needs.build.outputs.a08_wing_review }}
           EXPECTED_MEDIC: ${{ needs.build.outputs.medic_revision }}
           EXPECTED_MEDIC_SCULPT: ${{ needs.build.outputs.medic_sculpt_sha }}
           EXPECTED_MEDIC_KIT: ${{ needs.build.outputs.medic_kit_sha }}
@@ -4978,6 +5204,18 @@ jobs:
           a08_exhaust = os.environ['EXPECTED_A08_EXHAUST']
           a08_exhaust_review = os.environ['EXPECTED_A08_EXHAUST_REVIEW']
           a08_engine_macro = os.environ['EXPECTED_A08_ENGINE_MACRO']
+          a08_neutral = os.environ['EXPECTED_A08_NEUTRAL']
+          a08_neutral_review = os.environ['EXPECTED_A08_NEUTRAL_REVIEW']
+          assert not a08_neutral or re.fullmatch('[a-f0-9]{64}',a08_neutral)
+          assert a08_neutral_review in ('','neutral-v1')
+          assert not a08_neutral_review or (a08_neutral and a08_exhaust_review=='conformal-v1')
+          a08_wing_seated = os.environ['EXPECTED_A08_WING_SEATED']
+          a08_wing = os.environ['EXPECTED_A08_WING']
+          a08_wing_review = os.environ['EXPECTED_A08_WING_REVIEW']
+          assert bool(a08_wing_seated) == bool(a08_wing)
+          assert all(not d or re.fullmatch('[a-f0-9]{64}',d) for d in (a08_wing_seated,a08_wing))
+          assert a08_wing_review in ('','wing-v1')
+          assert not a08_wing_review or (a08_wing and a08_neutral_review=='neutral-v1')
           assert a08_engine_macro in ('', 'rear-pair-v1')
           assert not a08_engine_macro or a08_exhaust_review == 'conformal-v1'
           assert a08_exhaust_review in ('', 'conformal-v1')
@@ -5071,6 +5309,11 @@ jobs:
                       assert manifest.get('a08_exhaust_source_sha256', '') == a08_exhaust, 'Public A08 exhaust dependency differs from tested source'
                       assert manifest.get('a08_exhaust_review', '') == a08_exhaust_review, 'Public A08 exhaust capability differs from tested source'
                       assert manifest.get('a08_engine_macro', '') == a08_engine_macro, 'Public A08 macro capability differs from tested source'
+                      assert manifest.get('a08_neutral_source_sha256','') == a08_neutral, 'Public A08 neutral source differs from tested source'
+                      assert manifest.get('a08_neutral_review','') == a08_neutral_review, 'Public A08 neutral capability differs from tested source'
+                      assert manifest.get('a08_wing_seated_source_sha256','') == a08_wing_seated, 'Public A08 wing identity differs: a08_wing_seated_source_sha256'
+                      assert manifest.get('a08_wing_source_sha256','') == a08_wing, 'Public A08 wing identity differs: a08_wing_source_sha256'
+                      assert manifest.get('a08_wing_review','') == a08_wing_review, 'Public A08 wing identity differs: a08_wing_review'
                       assert 'href="?unidad=a08"' in page and a08 in page
                   with fetch('index.pck', attempt) as response:
                       actual = hashlib.sha256()
@@ -5409,6 +5652,13 @@ jobs:
           EXPECTED_A08_EXHAUST: ${{ needs.build.outputs.a08_exhaust_source_sha256 }}
           EXPECTED_A08_EXHAUST_REVIEW: ${{ needs.build.outputs.a08_exhaust_review }}
           EXPECTED_A08_ENGINE_MACRO: ${{ needs.build.outputs.a08_engine_macro }}
+          EXPECTED_A08_NEUTRAL: ${{ needs.build.outputs.a08_neutral_source_sha256 }}
+          EXPECTED_A08_NEUTRAL_REVIEW: ${{ needs.build.outputs.a08_neutral_review }}
+          EXPECTED_A08_WING_SEATED: ${{ needs.build.outputs.a08_wing_seated_source_sha256 }}
+          EXPECTED_A08_WING: ${{ needs.build.outputs.a08_wing_source_sha256 }}
+          EXPECTED_A08_WING_REVIEW: ${{ needs.build.outputs.a08_wing_review }}
+          EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
+          EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
         run: |
           set -euo pipefail
           npm install --no-save playwright-core pngjs

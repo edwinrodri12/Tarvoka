@@ -247,6 +247,34 @@ class TouchTests(unittest.TestCase):
         self.write(files,r)
         with self.assertRaisesRegex(ValueError,'public origin'):verify()
 
+    def test_sixth_mode_archived_browser_package(self):
+        files,r=extended_fixture()
+        modern='1.10.3';finish='e'*64
+        r.update(revision=modern,finish=finish,review='wing')
+        r['manifest'].update(a08='V'+modern+' EN REVISION',a08_finish_source_sha256=finish,
+            a08_optional_review='structural-v1',a08_cockpit_review='conformal-v1',
+            a08_exhaust_review='conformal-v1',a08_neutral_review='neutral-v1',a08_wing_review='wing-v1')
+        for row in [r['receipt'],*r['lodReceipts'].values()]:
+            lod=row['lod'];active=lod==13
+            row.update(revision=modern,review='wing',review_active=active,review_extra_triangles=1332 if active else 0)
+            if row['stage']==0:
+                row['visible_meshes'],row['triangles']={6:(37,1412),8:(46,2016),13:(116,4988)}[lod]
+        def verify():
+            return audit(self.path,SOURCE,MODEL,BUNDLE,modern,True,finish,False,False,'wing',True)
+        self.write(files,r)
+        with self.assertRaisesRegex(ValueError,'archive-loaded package proof'):verify()
+        r['archiveLoaded']=dict(url='http://127.0.0.1:8129/index.pck',sha256=BUNDLE,bytes=35_000_000)
+        self.write(files,r)
+        self.assertEqual(verify()['archiveLoaded'],r['archiveLoaded'])
+        for obj,key,bad,reason in ((r['archiveLoaded'],'sha256','a'*64,'archive-loaded package identity'),
+              (r['archiveLoaded'],'url','https://example.com/index.pck','archive-loaded package identity'),
+              (r['manifest'],'a08_wing_review','other','capability'),
+              (r['lodReceipts']['lod8'],'review_active',True,'review state'),
+              (r['receipt'],'triangles',4820,'topology')):
+            old=obj[key];obj[key]=bad;self.write(files,r)
+            with self.subTest(key=key),self.assertRaisesRegex(ValueError,reason):verify()
+            obj[key]=old
+
     def test_duplicate(self):
         with self.assertWarns(UserWarning): self.write(*fixture(),duplicate=True)
         with self.assertRaisesRegex(ValueError,'ZIP inventory'): self.run_audit()
