@@ -110,7 +110,8 @@ jobs:
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/tarvoka-objectives-radar.log; then
             echo 'Objectives radar regression'; exit 1
           fi
-          grep -F 'PASS objectives radar' /tmp/tarvoka-objectives-radar.log
+          grep -Fxq 'PASS objectives radar: real win modes, no fog leaks, allied warnings, tabs, safe map navigation and no battle mutation' /tmp/tarvoka-objectives-radar.log
+          grep -Fxq 'PASS radar public authority: 48 malformed units, 12 invalid credit values, 24 invalid score fields, 12 unknown owners, 2 exact income corrections' /tmp/tarvoka-objectives-radar.log
 
       - name: Verify Android city/building shortcuts and safe capturer location
         shell: bash
@@ -301,7 +302,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_urban_economy_ui.gd
+          timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_urban_economy_ui.gd 2>&1 | tee /tmp/tarvoka-test_urban_economy_ui.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/tarvoka-test_urban_economy_ui.log; then exit 1; fi
+          grep -Fxq 'PASS legacy economy HUD cache: 180 idle frames, 2 role-only invalidations, unaffordable signal blocked, immutable state' /tmp/tarvoka-test_urban_economy_ui.log
+          grep -Fxq 'PASS economy UI summary key: both locks invalidate once, stable frames cached and confirmation flag included' /tmp/tarvoka-test_urban_economy_ui.log
+          grep -Fxq 'PASS economy UI command locks: two forced purchase denials, four turn controls and recovery' /tmp/tarvoka-test_urban_economy_ui.log
+          grep -Fxq 'PASS urban economy UI: opt-in, factory selection, purchase, price, restore, income and classic isolation' /tmp/tarvoka-test_urban_economy_ui.log
 
       - name: Validate urban economy, capturing and factory recruitment
         shell: bash
@@ -746,7 +752,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_hud_cache.gd
+          timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_hud_cache.gd 2>&1 | tee /tmp/tarvoka-test_hud_cache.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/tarvoka-test_hud_cache.log; then exit 1; fi
+          grep -Fxq 'PASS HUD performance: 180 idle frames without duplicate tactical pathfinding' /tmp/tarvoka-test_hud_cache.log
+          grep -Fxq 'PASS legacy supply HUD cache: 180 idle frames, 5 denied contexts and exact recoveries, stale action blocked, immutable state' /tmp/tarvoka-test_hud_cache.log
 
       - name: Run symmetric versus training battle setup tests
         shell: bash
