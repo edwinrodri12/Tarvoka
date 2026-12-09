@@ -92,6 +92,20 @@ func _run()->void:
             if faction in [0,4]:
                 var after:PackedByteArray=await _frame(view,suffix+"_"+Modes.NAMES[i])
                 check(_pixel_gate(_pixel_proof(before,after,view.size,region)),"localized candidate")
+        # Force the last restoration to fail AFTER PBR and continuous
+        # have already been removed; the transaction must undo both.
+        var healthy:Array=actor.get_meta(Rounded.BANK)
+        var broken:Array=healthy.duplicate(true)
+        broken[1]["candidate"]=null
+        actor.set_meta(Rounded.BANK,broken)
+        var prior:Dictionary=_state(actor)
+        var prior_evidence:Dictionary=Modes.evidence(actor)
+        var continuous_bank:Dictionary=actor.get_meta(Continuous.BANK)
+        var relief_bank:Dictionary=actor.get_meta(Relief.BANK)
+        _press(studio,"Máscara 3D · comparar")
+        var rollback:bool=Modes.mode(actor)==3 and _state(actor)==prior and Modes.evidence(actor)==prior_evidence and actor.get_meta(Rounded.BANK)==broken and actor.get_meta(Continuous.BANK)==continuous_bank and actor.get_meta(Relief.BANK)==relief_bank
+        check(rollback,"late restore failure rolls back both earlier changes and bank identity")
+        actor.set_meta(Rounded.BANK,healthy)
         _press(studio,"Máscara 3D · comparar")
         check(Modes.mode(actor)==0 and _state(actor)==baseline and studio.call("_guard_entry_evidence")==e,"all exact resources restored")
         if faction in [0,4]:
@@ -106,9 +120,36 @@ func _run()->void:
         var engineer:Node3D=studio.model_root
         studio.call("_guard_mask_studio_mode_button")
         check(studio.model_root==engineer and studio.call("_guard_mask_studio_evidence").is_empty(),"no stale specialist changes")
-        rows.append({"faction":faction,"layout":suffix,"modes":evidence,"base_triangles":original,"restored":true})
+        rows.append({"faction":faction,"layout":suffix,"modes":evidence,"base_triangles":original,"restored":true,"late_rollback":rollback})
+    # Rebuild the real actor through faction and LOD paths while PBR
+    # is active. The old resources and receipts must not leak.
+    studio.call("_display_role","line")
+    check(studio.call("_guard_grip_compare",true,true,true,true,true,true,2),"final rebuild entry")
+    _press(studio,"Casco curvo · comparar")
+    for i in range(3):_press(studio,"Máscara 3D · comparar")
+    var old_actor:Node3D=studio.model_root
+    check(Modes.mode(old_actor)==3,"PBR before faction replacement")
+    var serial:int=111
+    studio.set("_guard_mask_mode_click_serial",serial)
+    studio.set("_guard_mask_mode_click_receipt",{"serial":serial,"accepted":true})
+    var old_ref:WeakRef=weakref(old_actor)
+    studio.faction_picker.select(0)
+    studio.faction_picker.item_selected.emit(0)
+    var faction_clear:bool=studio.model_root!=old_actor and Modes.mode(studio.model_root)==0 and studio.get("_guard_mask_mode_click_receipt")=={} and studio.get("_guard_mask_mode_click_serial")==serial
+    check(faction_clear,"actual faction replacement clears mode evidence without resetting serial")
+    var next:Node3D=studio.model_root
+    check(studio.call("_guard_grip_compare",true,true,true,true,true,true,2),"next mask entry")
+    _press(studio,"Casco curvo · comparar")
+    for i in range(3):_press(studio,"Máscara 3D · comparar")
+    check(Modes.mode(studio.model_root)==3,"PBR before LOD replacement")
+    studio.set("_guard_mask_mode_click_receipt",{"serial":serial,"accepted":true})
+    var lod_ref:WeakRef=weakref(studio.model_root)
+    studio.call("_infantry_review_lod",13)
+    var lod_clear:bool=Modes.mode(studio.model_root)==0 and studio.get("infantry_review_lod")==13 and studio.get("_guard_mask_mode_click_receipt")=={} and studio.get("_guard_mask_mode_click_serial")==serial
+    check(lod_clear,"actual LOD replacement clears mode evidence")
     await process_frame
     await process_frame
+    check(old_ref.get_ref()==null and lod_ref.get_ref()==null,"both replaced PBR actors released")
     var retained:int=0
     for w in retired:
         if w.get_ref()!=null:retained+=1
@@ -116,7 +157,7 @@ func _run()->void:
     var f:FileAccess=FileAccess.open(MODE_OUT+"/receipt.json",FileAccess.WRITE)
     if f==null:check(false,"receipt")
     else:
-        f.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"retired":retired.size(),"retained":retained,"failures":failures},"  "))
+        f.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"retired":retired.size(),"retained":retained,"faction_rebuild_clear":faction_clear,"lod_rebuild_clear":lod_clear,"replaced_pbr_retained":int(old_ref.get_ref()!=null)+int(lod_ref.get_ref()!=null),"failures":failures},"  "))
         f.close()
     studio.free()
     if failures==0:print("PASS GUARD MASK STUDIO MODES")

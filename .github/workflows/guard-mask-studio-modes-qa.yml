@@ -1,7 +1,7 @@
 name: TARVOKA isolated Guard mask Studio mode QA
 on:
   push:
-    branches: ['art/guard-mask-studio-modes-20261209']
+    branches: ['art/guard-mask-studio-modes-20261209', 'qa/guard-mask-mode-transaction-20261209']
     paths:
       - 'scripts/ui/InfantryGuardMaskStudioModes.gd'
       - 'scripts/ui/BastionStudioAdapter.gd'
@@ -45,8 +45,9 @@ jobs:
           r=json.loads((p/'receipt.json').read_text())
           assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
           assert [x['faction'] for x in r['rows']]==list(range(8)) and r['retired']==8 and r['retained']==0
+          assert r['faction_rebuild_clear'] is True and r['lod_rebuild_clear'] is True and r['replaced_pbr_retained']==0
           for x in r['rows']:
-              assert x['restored'] is True and x['base_triangles']==5496
+              assert x['restored'] is True and x['late_rollback'] is True and x['base_triangles']==5496
               assert [m['mode'] for m in x['modes']]==['rounded','continuous','pbr']
               for m,budget in zip(x['modes'],([160,160,44],[160,160,192],[160,160,192])):
                   assert [p['triangles'] for p in m['parts']]==budget
