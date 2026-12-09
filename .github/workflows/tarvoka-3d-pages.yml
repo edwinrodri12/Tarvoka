@@ -410,6 +410,7 @@ jobs:
       a08_wing_review: ${{ steps.studio_identity.outputs.a08_wing_review }}
       a08_ventral_source_sha256: ${{ steps.studio_identity.outputs.a08_ventral_source_sha256 }}
       a08_ventral_review: ${{ steps.studio_identity.outputs.a08_ventral_review }}
+      a08_replay_sha256: ${{ steps.a08_browser.outputs.replay_sha256 }}
       a07_source_sha256: ${{ steps.studio_identity.outputs.a07_source_sha256 }}
       medic_revision: ${{ steps.studio_identity.outputs.medic_revision }}
       medic_sculpt_sha: ${{ steps.studio_identity.outputs.medic_sculpt_sha }}
@@ -3800,6 +3801,7 @@ jobs:
           PY
 
       - name: Verify A08 in the same native WebGL Studio
+        id: a08_browser
         shell: bash
         env:
           EXPECTED_A08_FINISH: ${{ steps.studio_identity.outputs.a08_finish_source_sha256 }}
@@ -3840,11 +3842,17 @@ jobs:
             cp /tmp/tarvoka-check-a08-ventral.cjs build/qa/a08-browser/check-ventral.cjs
             node build/qa/a08-browser/check-ventral.cjs
             test -s build/qa/a08-browser/ventral/receipt.json
-            # This isolated candidate is not yet a production promotion.
-            # Preserve proof and prevent deployment until public replay supports the seventh mode.
-            echo "A08 seventh candidate proof collected; production/public replay promotion remains blocked"
-            exit 1
           fi
+          (
+            cd build/qa/a08-browser
+            files=(check-a08.cjs studio-version.json)
+            if [[ "$EXPECTED_A08_VENTRAL_REVIEW" == ventral-v1 ]]; then
+              files+=(check-ventral.cjs ventral/receipt.json)
+            fi
+            sha256sum "${files[@]}" > SHA256SUMS
+            sha256sum -c SHA256SUMS
+            printf 'replay_sha256=%s\n' "$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          )
       - name: Preserve exact A08 browser replay for public deployment
         if: steps.studio_identity.outputs.a08_edition != ''
         uses: actions/upload-artifact@v4
@@ -5252,6 +5260,8 @@ jobs:
           EXPECTED_A08_WING_SEATED: ${{ needs.build.outputs.a08_wing_seated_source_sha256 }}
           EXPECTED_A08_WING: ${{ needs.build.outputs.a08_wing_source_sha256 }}
           EXPECTED_A08_WING_REVIEW: ${{ needs.build.outputs.a08_wing_review }}
+          EXPECTED_A08_VENTRAL: ${{ needs.build.outputs.a08_ventral_source_sha256 }}
+          EXPECTED_A08_VENTRAL_REVIEW: ${{ needs.build.outputs.a08_ventral_review }}
           EXPECTED_MEDIC: ${{ needs.build.outputs.medic_revision }}
           EXPECTED_MEDIC_SCULPT: ${{ needs.build.outputs.medic_sculpt_sha }}
           EXPECTED_MEDIC_KIT: ${{ needs.build.outputs.medic_kit_sha }}
@@ -5299,6 +5309,11 @@ jobs:
           assert all(not d or re.fullmatch('[a-f0-9]{64}',d) for d in (a08_wing_seated,a08_wing))
           assert a08_wing_review in ('','wing-v1')
           assert not a08_wing_review or (a08_wing and a08_neutral_review=='neutral-v1')
+          a08_ventral = os.environ['EXPECTED_A08_VENTRAL']
+          a08_ventral_review = os.environ['EXPECTED_A08_VENTRAL_REVIEW']
+          assert a08_ventral_review in ('','ventral-v1')
+          assert bool(a08_ventral)==bool(a08_ventral_review)
+          assert not a08_ventral or (re.fullmatch('[a-f0-9]{64}',a08_ventral) and a08_wing_review=='wing-v1')
           assert a08_engine_macro in ('', 'rear-pair-v1')
           assert not a08_engine_macro or a08_exhaust_review == 'conformal-v1'
           assert a08_exhaust_review in ('', 'conformal-v1')
@@ -5397,6 +5412,8 @@ jobs:
                       assert manifest.get('a08_wing_seated_source_sha256','') == a08_wing_seated, 'Public A08 wing identity differs: a08_wing_seated_source_sha256'
                       assert manifest.get('a08_wing_source_sha256','') == a08_wing, 'Public A08 wing identity differs: a08_wing_source_sha256'
                       assert manifest.get('a08_wing_review','') == a08_wing_review, 'Public A08 wing identity differs: a08_wing_review'
+                      assert manifest.get('a08_ventral_source_sha256','') == a08_ventral, 'Public A08 ventral identity differs: source'
+                      assert manifest.get('a08_ventral_review','') == a08_ventral_review, 'Public A08 ventral identity differs: capability'
                       assert 'href="?unidad=a08"' in page and a08 in page
                   with fetch('index.pck', attempt) as response:
                       actual = hashlib.sha256()
@@ -5729,6 +5746,8 @@ jobs:
           A08_STUDIO_BASE: https://edwinrodri12.github.io/Tarvoka/
           A08_MANIFEST: /tmp/a08-tested/studio-version.json
           A08_EVIDENCE_DIR: /tmp/a08-public-evidence
+          A08_VENTRAL_EVIDENCE_DIR: /tmp/a08-public-evidence/ventral
+          EXPECTED_A08_REPLAY: ${{ needs.build.outputs.a08_replay_sha256 }}
           EXPECTED_A08: ${{ needs.build.outputs.a08_edition }}
           EXPECTED_A08_SOURCE: ${{ needs.build.outputs.a08_source_sha256 }}
           EXPECTED_A08_FINISH: ${{ needs.build.outputs.a08_finish_source_sha256 }}
@@ -5740,6 +5759,8 @@ jobs:
           EXPECTED_A08_WING_SEATED: ${{ needs.build.outputs.a08_wing_seated_source_sha256 }}
           EXPECTED_A08_WING: ${{ needs.build.outputs.a08_wing_source_sha256 }}
           EXPECTED_A08_WING_REVIEW: ${{ needs.build.outputs.a08_wing_review }}
+          EXPECTED_A08_VENTRAL: ${{ needs.build.outputs.a08_ventral_source_sha256 }}
+          EXPECTED_A08_VENTRAL_REVIEW: ${{ needs.build.outputs.a08_ventral_review }}
           EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
           EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
         run: |
@@ -5747,7 +5768,235 @@ jobs:
           npm install --no-save playwright-core pngjs
           test -s /tmp/a08-tested/check-a08.cjs
           test -s "$A08_MANIFEST"
+          (
+            cd /tmp/a08-tested
+            test -n "$EXPECTED_A08_REPLAY"
+            test "$(sha256sum SHA256SUMS | cut -d' ' -f1)" = "$EXPECTED_A08_REPLAY"
+            sha256sum -c SHA256SUMS
+            grep -Eq '^[a-f0-9]{64}  check-a08.cjs
+        if: always() && steps.a08_public.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-a08-public-studio-confirmation
+          path: /tmp/a08-public-evidence/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Retrieve exact M01 WebGL test used before deployment
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-m01-webgl-replay
+          path: /tmp/m01-tested
+      - name: Confirm M01 D0 and D3 in actual public all-unit Studio
+        id: m01_public
+        shell: bash
+        env:
+          EXPECTED_M01: ${{ needs.build.outputs.studio_patrol }}
+          EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
+          EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
+          EXPECTED_PATROL_SOURCE: ${{ needs.build.outputs.patrol_source_sha256 }}
+          M01_STUDIO_BASE: https://edwinrodri12.github.io/Tarvoka/
+          M01_MANIFEST: /tmp/m01-tested/studio-version.json
+          M01_EVIDENCE_DIR: /tmp/m01-public-evidence
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright-core pngjs
+          test -s /tmp/m01-tested/check-m01.cjs
+          test -s "$M01_MANIFEST"
+          node /tmp/m01-tested/check-m01.cjs
+          python3 -B - <<'PY'
+          import json, os, sys, zipfile
+          from pathlib import Path
+          sys.path.insert(0, '/tmp/m01-tested')
+          from review_m01_evidence import browser
+          root = Path(os.environ['M01_EVIDENCE_DIR'])
+          manifest = json.loads(Path(os.environ['M01_MANIFEST']).read_text())
+          archive = Path('/tmp/m01-public-verified.zip')
+          with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
+              for file in sorted(root.iterdir()):
+                  if file.is_file():
+                      z.write(file,file.name)
+          print('PASS PUBLIC M01 WEBGL IDENTITY:', json.dumps(browser(archive, manifest['patrol'][1:], expected_identity=manifest, require_public=True)))
+          PY
+      - name: Archive actual PUBLIC M01 desktop and mobile evidence
+        if: always() && steps.m01_public.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m01-public-studio-confirmation
+          path: /tmp/m01-public-evidence/
+          if-no-files-found: error
+          retention-days: 14
+ SHA256SUMS
+            grep -Eq '^[a-f0-9]{64}  studio-version.json
+        if: always() && steps.a08_public.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-a08-public-studio-confirmation
+          path: /tmp/a08-public-evidence/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Retrieve exact M01 WebGL test used before deployment
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-m01-webgl-replay
+          path: /tmp/m01-tested
+      - name: Confirm M01 D0 and D3 in actual public all-unit Studio
+        id: m01_public
+        shell: bash
+        env:
+          EXPECTED_M01: ${{ needs.build.outputs.studio_patrol }}
+          EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
+          EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
+          EXPECTED_PATROL_SOURCE: ${{ needs.build.outputs.patrol_source_sha256 }}
+          M01_STUDIO_BASE: https://edwinrodri12.github.io/Tarvoka/
+          M01_MANIFEST: /tmp/m01-tested/studio-version.json
+          M01_EVIDENCE_DIR: /tmp/m01-public-evidence
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright-core pngjs
+          test -s /tmp/m01-tested/check-m01.cjs
+          test -s "$M01_MANIFEST"
+          node /tmp/m01-tested/check-m01.cjs
+          python3 -B - <<'PY'
+          import json, os, sys, zipfile
+          from pathlib import Path
+          sys.path.insert(0, '/tmp/m01-tested')
+          from review_m01_evidence import browser
+          root = Path(os.environ['M01_EVIDENCE_DIR'])
+          manifest = json.loads(Path(os.environ['M01_MANIFEST']).read_text())
+          archive = Path('/tmp/m01-public-verified.zip')
+          with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
+              for file in sorted(root.iterdir()):
+                  if file.is_file():
+                      z.write(file,file.name)
+          print('PASS PUBLIC M01 WEBGL IDENTITY:', json.dumps(browser(archive, manifest['patrol'][1:], expected_identity=manifest, require_public=True)))
+          PY
+      - name: Archive actual PUBLIC M01 desktop and mobile evidence
+        if: always() && steps.m01_public.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m01-public-studio-confirmation
+          path: /tmp/m01-public-evidence/
+          if-no-files-found: error
+          retention-days: 14
+ SHA256SUMS
+            if [[ "$EXPECTED_A08_VENTRAL_REVIEW" == ventral-v1 ]]; then
+              grep -Eq '^[a-f0-9]{64}  check-ventral.cjs
+        if: always() && steps.a08_public.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-a08-public-studio-confirmation
+          path: /tmp/a08-public-evidence/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Retrieve exact M01 WebGL test used before deployment
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-m01-webgl-replay
+          path: /tmp/m01-tested
+      - name: Confirm M01 D0 and D3 in actual public all-unit Studio
+        id: m01_public
+        shell: bash
+        env:
+          EXPECTED_M01: ${{ needs.build.outputs.studio_patrol }}
+          EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
+          EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
+          EXPECTED_PATROL_SOURCE: ${{ needs.build.outputs.patrol_source_sha256 }}
+          M01_STUDIO_BASE: https://edwinrodri12.github.io/Tarvoka/
+          M01_MANIFEST: /tmp/m01-tested/studio-version.json
+          M01_EVIDENCE_DIR: /tmp/m01-public-evidence
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright-core pngjs
+          test -s /tmp/m01-tested/check-m01.cjs
+          test -s "$M01_MANIFEST"
+          node /tmp/m01-tested/check-m01.cjs
+          python3 -B - <<'PY'
+          import json, os, sys, zipfile
+          from pathlib import Path
+          sys.path.insert(0, '/tmp/m01-tested')
+          from review_m01_evidence import browser
+          root = Path(os.environ['M01_EVIDENCE_DIR'])
+          manifest = json.loads(Path(os.environ['M01_MANIFEST']).read_text())
+          archive = Path('/tmp/m01-public-verified.zip')
+          with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
+              for file in sorted(root.iterdir()):
+                  if file.is_file():
+                      z.write(file,file.name)
+          print('PASS PUBLIC M01 WEBGL IDENTITY:', json.dumps(browser(archive, manifest['patrol'][1:], expected_identity=manifest, require_public=True)))
+          PY
+      - name: Archive actual PUBLIC M01 desktop and mobile evidence
+        if: always() && steps.m01_public.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m01-public-studio-confirmation
+          path: /tmp/m01-public-evidence/
+          if-no-files-found: error
+          retention-days: 14
+ SHA256SUMS
+              grep -Eq '^[a-f0-9]{64}  ventral/receipt.json
+        if: always() && steps.a08_public.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-a08-public-studio-confirmation
+          path: /tmp/a08-public-evidence/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Retrieve exact M01 WebGL test used before deployment
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-m01-webgl-replay
+          path: /tmp/m01-tested
+      - name: Confirm M01 D0 and D3 in actual public all-unit Studio
+        id: m01_public
+        shell: bash
+        env:
+          EXPECTED_M01: ${{ needs.build.outputs.studio_patrol }}
+          EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
+          EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
+          EXPECTED_PATROL_SOURCE: ${{ needs.build.outputs.patrol_source_sha256 }}
+          M01_STUDIO_BASE: https://edwinrodri12.github.io/Tarvoka/
+          M01_MANIFEST: /tmp/m01-tested/studio-version.json
+          M01_EVIDENCE_DIR: /tmp/m01-public-evidence
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright-core pngjs
+          test -s /tmp/m01-tested/check-m01.cjs
+          test -s "$M01_MANIFEST"
+          node /tmp/m01-tested/check-m01.cjs
+          python3 -B - <<'PY'
+          import json, os, sys, zipfile
+          from pathlib import Path
+          sys.path.insert(0, '/tmp/m01-tested')
+          from review_m01_evidence import browser
+          root = Path(os.environ['M01_EVIDENCE_DIR'])
+          manifest = json.loads(Path(os.environ['M01_MANIFEST']).read_text())
+          archive = Path('/tmp/m01-public-verified.zip')
+          with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
+              for file in sorted(root.iterdir()):
+                  if file.is_file():
+                      z.write(file,file.name)
+          print('PASS PUBLIC M01 WEBGL IDENTITY:', json.dumps(browser(archive, manifest['patrol'][1:], expected_identity=manifest, require_public=True)))
+          PY
+      - name: Archive actual PUBLIC M01 desktop and mobile evidence
+        if: always() && steps.m01_public.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m01-public-studio-confirmation
+          path: /tmp/m01-public-evidence/
+          if-no-files-found: error
+          retention-days: 14
+ SHA256SUMS
+            fi
+          )
           node /tmp/a08-tested/check-a08.cjs
+          if [[ "$EXPECTED_A08_VENTRAL_REVIEW" == ventral-v1 ]]; then
+            node /tmp/a08-tested/check-ventral.cjs
+            test -s "$A08_VENTRAL_EVIDENCE_DIR/receipt.json"
+          fi
       - name: Archive actual PUBLIC A08 desktop and mobile evidence
         if: always() && steps.a08_public.outcome != 'skipped'
         uses: actions/upload-artifact@v4
