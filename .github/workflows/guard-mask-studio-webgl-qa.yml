@@ -1,0 +1,101 @@
+name: TARVOKA isolated native Guard mask Studio WebGL pointer QA
+on:
+  push:
+    branches: ['qa/guard-mask-studio-webgl-20261209']
+    paths:
+      - 'tools/check_guard_mask_studio_modes_webgl.cjs'
+      - 'tools/check_guard_lower_face_webgl.cjs'
+      - '.github/workflows/guard-mask-studio-webgl-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  web:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3 and single threaded Web templates
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq unzip python3-pil
+          base=https://github.com/godotengine/godot/releases/download/4.3-stable
+          curl -fL --retry 3 "$base/Godot_v4.3-stable_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          curl -fL --retry 3 "$base/Godot_v4.3-stable_export_templates.tpz" -o /tmp/templates.tpz
+          unzip -q /tmp/templates.tpz -d /tmp/godot-templates
+          t="$HOME/.local/share/godot/export_templates/4.3.stable"
+          mkdir -p "$t"
+          cp /tmp/godot-templates/templates/web_*.zip "$t/"
+          test -s "$t/web_nothreads_release.zip"
+          printf '4.3.stable\n' > "$t/version.txt"
+      - name: Export exact branch native shared scene, without production overlay or deployment
+        run: |
+          set -euo pipefail
+          out=build/qa/guard-mask-studio-webgl
+          mkdir -p "$out" build/web
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sha256sum scripts/ui/BastionStudioAdapter.gd scripts/ui/InfantryGuard*.gd tools/check_guard_lower_face_webgl.cjs tools/check_guard_mask_studio_modes_webgl.cjs > "$out/source.sha256"
+          sed -i 's|run/main_scene="res://scenes/Main.tscn"|run/main_scene="res://scenes/UnitArtStudioWeb.tscn"|' project.godot
+          grep -F 'run/main_scene="res://scenes/UnitArtStudioWeb.tscn"' project.godot
+          sed -i '/^\[rendering\]$/a limits/spatial_indexer/threaded_cull_minimum_instances=1000000' project.godot
+          cat >> export_presets.cfg <<'PRESET'
+
+          [preset.1]
+          name="Web Studio"
+          platform="Web"
+          runnable=true
+          export_filter="all_resources"
+          include_filter=""
+          exclude_filter="tests/*"
+          export_path="build/web/index.html"
+          script_export_mode=2
+          [preset.1.options]
+          variant/extensions_support=false
+          variant/thread_support=false
+          vram_texture_compression/for_desktop=true
+          vram_texture_compression/for_mobile=true
+          html/export_icon=false
+          html/canvas_resize_policy=2
+          html/focus_canvas_on_start=true
+          progressive_web_app/enabled=false
+          PRESET
+          timeout 240s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          timeout 300s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --export-release "Web Studio" build/web/index.html 2>&1 | tee "$out/export.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Export failed' "$out/export.log"; then exit 1; fi
+          sha256sum -c "$out/source.sha256"
+          python3 - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          def digest(p):return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+          manifest={'source_commit':os.environ['GITHUB_SHA'],'bundle_sha256':digest('build/web/index.pck')}
+          for key,file in {'guard_lower_body':'LowerBodyReview','guard_head_comparison':'HeadComparison','guard_curved_visor':'CurvedVisorReview','guard_ear_surface':'EarSurfaceReview','guard_shell_comparison':'ShellComparison','guard_helmet_shell':'HelmetShellReview','guard_neck_collar':'NeckCollarReview','guard_trim':'HelmetTrimReview','guard_mask_surface':'MaskSurfaceReview','guard_jaw':'JawReview','guard_lower_mask':'LowerMaskReview','guard_mask_studio_modes':'MaskStudioModes'}.items():
+              manifest[key+'_sha256']=digest('scripts/ui/InfantryGuard'+file+'.gd')
+          Path('build/web/studio-version.json').write_text(json.dumps(manifest,indent=2))
+          PY
+          cp build/web/studio-version.json "$out/"
+      - name: Real desktop click and landscape mobile touch on four mask modes
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright-core pngjs
+          node --check tools/check_guard_lower_face_webgl.cjs
+          node --check tools/check_guard_mask_studio_modes_webgl.cjs
+          python3 -m http.server 8139 --bind 127.0.0.1 --directory build/web >/tmp/guard-mask-studio-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8139/studio-version.json -o /dev/null; then break; fi
+            sleep 1
+          done
+          node tools/check_guard_mask_studio_modes_webgl.cjs | tee build/qa/guard-mask-studio-webgl/pointer.log
+          grep -Fq 'PASS GUARD FOUR NATIVE MASK STUDIO MODES REAL WEBGL POINTER' build/qa/guard-mask-studio-webgl/pointer.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guard-mask-studio-webgl
+          path: build/qa/guard-mask-studio-webgl/
+          if-no-files-found: error
