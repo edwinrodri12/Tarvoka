@@ -7,7 +7,7 @@ import tarfile
 import tempfile
 import unittest
 from zipfile import ZipFile
-from review_a08_pck import audit, inspect_pack, PREFIX, MODEL, FINISH
+from review_a08_pck import audit, inspect_pack, PREFIX, MODEL, FINISH, SIX_MODE_EXTRA
 
 
 def fixture(stems=(MODEL, FINISH), bad=None):
@@ -45,6 +45,19 @@ class Tests(unittest.TestCase):
         self.assertEqual(len(inspect_pack(fixture((MODEL,)), False)['resources']), 2)
         with self.assertRaisesRegex(ValueError, 'Missing packaged resource'):
             inspect_pack(fixture((MODEL,)), True)
+
+    def test_six_mode_resources_and_adapter(self):
+        stems=(MODEL,FINISH)+SIX_MODE_EXTRA
+        self.assertEqual(len(inspect_pack(fixture(stems),True,SIX_MODE_EXTRA)['resources']),14)
+        for missing in SIX_MODE_EXTRA:
+            with self.subTest(missing=missing),self.assertRaisesRegex(ValueError,'Missing packaged resource'):
+                inspect_pack(fixture(tuple(s for s in stems if s!=missing)),True,SIX_MODE_EXTRA)
+        for invalid in (('../bad',),(MODEL,),(SIX_MODE_EXTRA[0],SIX_MODE_EXTRA[0])):
+            with self.subTest(invalid=invalid),self.assertRaisesRegex(ValueError,'Invalid additional'):
+                inspect_pack(fixture(stems),True,invalid)
+        for corruption in ('header','md5','remap','bounds','encrypted','duplicate'):
+            with self.subTest(corruption=corruption),self.assertRaises(ValueError):
+                inspect_pack(fixture(stems,bad=corruption),True,SIX_MODE_EXTRA)
 
     def test_corruption(self):
         for mode in ('duplicate', 'remap', 'header', 'encrypted', 'md5', 'bounds'):
