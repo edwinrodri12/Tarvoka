@@ -186,6 +186,7 @@ jobs:
                 grep -Fxq 'PASS battlefield hit readouts: confirmed HP loss, counterfire, overkill, fog privacy and classic/iso draw' "/tmp/${test}.log"
                 ;;
               test_turn_selection_hud)
+                grep -Fxq 'PASS HUD action flag parity: 26 malformed flags denied, 2 legacy omissions, 8 legal combinations, attention retained' "/tmp/${test}.log"
                 grep -Fxq 'PASS turn readout authority: 20 invalid phases, 6 malformed own rows ignored, 2 legal recoveries' "/tmp/${test}.log"
                 grep -Fxq 'PASS turn/selection HUD: legal unit statuses, hotseat, safe fog, pending orders, turn cue and battery saver' "/tmp/${test}.log"
                 ;;
@@ -312,6 +313,7 @@ jobs:
                 grep -Fq 'PASS terminal action layout at (560, 280);' "/tmp/${test}.log"
                 ;;
               test_visual_chrome)
+                grep -Fxq 'PASS radar control lifetime: 24 equal refreshes retain native nodes, compact rebuild, invalid resize and portrait recovery' "/tmp/${test}.log"
                 grep -Fxq 'PASS visual chrome: themed navigation, tactical priority, battle card grouping, menu actions and state safety' "/tmp/${test}.log"
                 ;;
               test_responsive_ui)
