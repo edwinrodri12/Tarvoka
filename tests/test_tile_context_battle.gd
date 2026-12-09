@@ -145,6 +145,7 @@ func _run() -> void:
     _check_terminal_tile_context(pristine)
     _check_closed_site_inspections(pristine)
     _check_tile_action_phase(pristine)
+    _check_public_inspection_authority(pristine)
     print("PASS terrain/site UI: true domain costs, city-only cover, fog-safe ownership, hotseat actions and responsive cards")
     quit(0)
 
@@ -610,3 +611,72 @@ func _check_tile_action_phase(base: Dictionary) -> void:
                 recovered+=1
     assert(closed==80 and recovered==40)
     print("PASS tile context action phase: 80 closed site cards, 40 active recoveries, public income and immutable state")
+
+# Independent assertions, not a rewritten legacy reference: public ownership
+# must survive malformed values, fog, and terminal review without coercion.
+func _check_public_inspection_authority(base: Dictionary) -> void:
+    var invalid:=Vector2i(-1,-1)
+    var denied: int=0
+    var hidden: int=0
+    var malformed_kinds: int=0
+    var closed: int=0
+    for side in [0,1]:
+        var own:=Vector2i(0 if side==0 else 9,3)
+        var rival:=Vector2i(9 if side==0 else 0,3)
+        for fog in [false,true]:
+            for winner in [-1,side]:
+                var state: Dictionary=base.duplicate(true)
+                state["faction"]=side
+                state["winner"]=winner
+                state["fog_enabled"]=fog
+                state["explored"]={"0":[own,rival],"1":[own,rival]}
+                for cell in [own,rival]:
+                    for index in range(7):
+                        var bad: Dictionary=state.duplicate(true)
+                        var site: Dictionary=Economy.site_at(bad["economy"],cell)
+                        if index==6:
+                            site.erase("owner")
+                        else:
+                            site["owner"]=[null,str(side),float(side),bool(side),2,-3][index]
+                        var frozen: Dictionary=bad.duplicate(true)
+                        var public: Dictionary={}
+                        var card: Dictionary=Inspect.inspect_with_site(bad,"","",invalid,cell,side,public)
+                        var dossier: Dictionary=Dossier.inspect(bad,"","",invalid,cell,side)
+                        assert(card["kind"]=="building" and card["title"].ends_with("sin confirmar"))
+                        assert(public["marker"]["owner"]==-2 and not public["marker"]["owner_known"])
+                        assert(dossier["owner"]=="Sin confirmar" and dossier["name"]==card["title"])
+                        assert(not card["body"].contains("Lista para producir") and not dossier["note"].contains("Centro de mando"))
+                        assert(bad==frozen)
+                        denied+=1
+                for kind in [null,true,"not_a_site"]:
+                    var bad: Dictionary=state.duplicate(true)
+                    Economy.site_at(bad["economy"],own)["kind"]=kind
+                    var frozen: Dictionary=bad.duplicate(true)
+                    assert(Inspect.inspect(bad,"","",invalid,own,side)["kind"]=="terrain")
+                    assert(Dossier.inspect(bad,"","",invalid,own,side).is_empty())
+                    assert(bad==frozen)
+                    malformed_kinds+=1
+                if fog:
+                    var bad: Dictionary=state.duplicate(true)
+                    bad["explored"]={"0":[],"1":[]}
+                    assert(not Visibility.explored_cells(bad,side).has(rival))
+                    Economy.site_at(bad["economy"],rival)["owner"]=str(side)
+                    var frozen: Dictionary=bad.duplicate(true)
+                    assert(Inspect.inspect(bad,"","",invalid,rival,side)["kind"]=="unknown")
+                    assert(Dossier.inspect(bad,"","",invalid,rival,side).is_empty())
+                    assert(bad==frozen)
+                    hidden+=1
+        for roster in [null,false,{}]:
+            var bad: Dictionary=base.duplicate(true)
+            bad["faction"]=side
+            bad["units"]=roster
+            bad["fog_enabled"]=false
+            var frozen: Dictionary=bad.duplicate(true)
+            var card: Dictionary=Inspect.inspect(bad,"","",invalid,own,side)
+            var dossier: Dictionary=Dossier.inspect(bad,"","",invalid,own,side)
+            assert(card["body"].contains("Producción no disponible"))
+            assert(dossier["stats"]==[{"name":"PRODUCCIÓN","value":"No disponible"}])
+            assert(bad==frozen)
+            closed+=1
+    assert(denied==112 and hidden==4 and malformed_kinds==24 and closed==6)
+    print("PASS public inspection authority: 112 malformed owners, 24 invalid site categories, 4 hidden sites, 6 closed rosters, immutable state")
