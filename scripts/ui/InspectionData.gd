@@ -26,11 +26,7 @@ static func _card(kind: String, title: String, body: String) -> Dictionary:
 # Presentation only: never advertise an available action after a win,
 # on another faction's turn, or with malformed authority fields.
 static func battle_action_phase(state: Dictionary) -> String:
-    if ReviewVisibility.finished(state):
-        return "review"
-    var winner: Variant = state.get("winner",-1)
-    var turn_side: Variant = state.get("faction",-1)
-    return "active" if winner is int and winner == -1 and turn_side is int and turn_side in [0,1] else "unavailable"
+    return SiteOverlays.action_phase(state)
 
 static func own_action_phase(state: Dictionary, unit: Dictionary) -> String:
     var phase: String = battle_action_phase(state)
@@ -102,8 +98,10 @@ static func _enemy_unit(state: Dictionary, enemy_id: String, viewer: int) -> Dic
 
 static func _installation(state: Dictionary, site: Dictionary, position: Vector2i, owner_known: bool, viewer: int) -> Dictionary:
     var type: String = str(site.get("kind",""))
-    var owner: int = int(site.get("owner",-1))
-    var owned_by_viewer: bool = owner == viewer
+    var raw_owner: Variant=site.get("owner")
+    owner_known=owner_known and raw_owner is int and raw_owner in [-1,0,1]
+    var owner: int=raw_owner if owner_known else -2
+    var owned_by_viewer: bool=owner_known and owner==viewer
     var owner_text := "sin confirmar"
     if owner_known:
         owner_text = "Neutral" if owner == -1 else ("Aliada" if owned_by_viewer else "Enemiga")
@@ -112,7 +110,9 @@ static func _installation(state: Dictionary, site: Dictionary, position: Vector2
     var body: String = "Casilla %d,%d  ·  %s" % [position.x+1,position.y+1,urban_cover]
     var phase: String = battle_action_phase(state)
     if type == "city":
-        var income: int = Economy.MODERN_CITY_INCOME if bool(state.get("economy",{}).get("modern",false)) else Economy.CITY_INCOME
+        # Production uses the public marker; legacy reference tests may still
+        # supply a valid original site, whose income is the same base value.
+        var income: int = int(site.get("income",Economy.MODERN_CITY_INCOME if bool(state.get("economy",{}).get("modern",false)) else Economy.CITY_INCOME))
         if phase == "active":
             body += "\nIngreso: +%d creditos por turno de su propietario" % income
             body += "\nCaptura: infanteria al finalizar el turno"
@@ -122,7 +122,7 @@ static func _installation(state: Dictionary, site: Dictionary, position: Vector2
     elif phase != "active":
         body += "\nPartida terminada · Producción cerrada" if phase == "review" else "\nProducción no disponible"
     elif owned_by_viewer:
-        var status: String = SiteOverlays.owned_factory_status(state,position,viewer)
+        var status: String = site["status"] if site.has("status") else SiteOverlays.owned_factory_status(state,position,viewer)
         var descriptions := {"ready":"Lista para producir · elige unidad en Opciones",
             "used":"Ya produjo este turno","wait":"Esperando turno",
             "funds":"Fondos insuficientes","blocked":"Producción bloqueada"}
@@ -153,12 +153,20 @@ static func _land(kind: String, cell: Vector2i) -> Dictionary:
 
 static func inspect(state: Dictionary, friendly_id: String, enemy_id: String,
         selected_site: Vector2i, inspected_cell: Vector2i, viewer: int = 0) -> Dictionary:
+    return inspect_with_site(state,friendly_id,enemy_id,selected_site,inspected_cell,viewer,{})
+
+# Share the exact public marker with the structured dossier without another
+# LOS traversal or raw economy lookup. The returned card schema is unchanged.
+static func inspect_with_site(state: Dictionary, friendly_id: String, enemy_id: String,
+        selected_site: Vector2i, inspected_cell: Vector2i, viewer: int, public_site: Dictionary) -> Dictionary:
+    public_site.clear()
     var empty: Dictionary = _card("none","","")
     if viewer not in [0,1] or not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]):
         return empty
-    for unit in state.get("units",[]):
-        if unit is Dictionary and str(unit.get("id","")) == friendly_id and int(unit.get("faction",-1)) == viewer and int(unit.get("hp",0)) > 0 and not friendly_id.is_empty():
-            return _own_unit(state,unit)
+    if not friendly_id.is_empty() and state.get("units") is Array:
+        for unit in state["units"]:
+            if unit is Dictionary and unit.get("id") is String and unit["id"]==friendly_id and unit.get("faction") is int and unit["faction"]==viewer and unit.get("hp") is int and unit["hp"]>0 and unit.get("pos") is Vector2i and Rules.inside(unit["pos"],state["terrain"]):
+                return _own_unit(state,unit)
     if not enemy_id.is_empty():
         var result: Dictionary = _enemy_unit(state,enemy_id,viewer)
         if result["kind"] != "none":
@@ -166,17 +174,13 @@ static func inspect(state: Dictionary, friendly_id: String, enemy_id: String,
     var cell: Vector2i = selected_site if Rules.inside(selected_site,state["terrain"]) else inspected_cell
     if not Rules.inside(cell,state["terrain"]):
         return empty
-    var fogged: bool = Visibility.enabled(state)
-    var sight: Dictionary = Visibility.sight_snapshot(state,viewer) if fogged else {}
-    var revealed: Dictionary = sight.get("explored",{})
-    var visible: Dictionary = sight.get("visible",{})
-    if fogged and not revealed.has(cell):
+    var projection: Dictionary=SiteOverlays.inspection_at(state,cell,viewer)
+    if not projection["explored"]:
         var phase: String = battle_action_phase(state)
         var message: String = "Envia un explorador para descubrir esta casilla." if phase == "active" else ("Casilla no explorada durante la partida." if phase == "review" else "Casilla no explorada · acciones no disponibles.")
         return _card("unknown","Area sin explorar",message)
-    var economy: Dictionary = state.get("economy",{})
-    var site: Dictionary = Economy.site_at(economy,cell)
+    var site: Dictionary=projection["marker"]
     if not site.is_empty():
-        var owner_known: bool = not fogged or visible.has(cell) or int(site.get("owner",-1)) == viewer
-        return _installation(state,site,cell,owner_known,viewer)
+        public_site["marker"]=site
+        return _installation(state,site,cell,site["owner_known"],viewer)
     return _land(Terrain.tile_at(state["terrain"],cell),cell)
