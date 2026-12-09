@@ -179,9 +179,9 @@ async function auditA08NativeControls(page,mobile){
 }
 // Compare only the 3D viewport, with a small raster allowance around
 // actual projected fitting vertices. UI and navigation text cannot pass.
-function compareA08WingRaster(before,after,neutral,wing,canvas){
+function compareA08WingRaster(before,after,neutral,wing,canvas,receiptKey='wing_fittings',expectedParts=6){
   if(before.width!==after.width||before.height!==after.height||!canvas||!(canvas.width>0&&canvas.height>0))throw Error('Incompatible A08 raster dimensions');
-  const holder=wing.wing_fittings?.holder;
+  const holder=wing[receiptKey]?.holder;
   if(!a08Inside(holder)||!a08Inside(neutral.model_holder)||!a08Inside(wing.model_holder))throw Error('Invalid actual A08 viewport rectangle');
   if(holder.some((v,i)=>Math.abs(v-neutral.model_holder[i])>0.001||Math.abs(v-wing.model_holder[i])>0.001))throw Error('A08 wing comparison changed viewport');
   const scaleRect=(r,pad=0)=>[
@@ -189,12 +189,12 @@ function compareA08WingRaster(before,after,neutral,wing,canvas){
     Math.max(0,Math.floor(canvas.y+r[1]*canvas.height)-pad),
     Math.min(before.width,Math.ceil(canvas.x+r[2]*canvas.width)+pad),
     Math.min(before.height,Math.ceil(canvas.y+r[3]*canvas.height)+pad)];
-  const region=scaleRect(holder),parts=wing.wing_fittings.parts.map(p=>{
+  const region=scaleRect(holder),parts=wing[receiptKey].parts.map(p=>{
     const r=p.screen_rect;
     if(!a08Inside(r)||r[0]<holder[0]-0.001||r[1]<holder[1]-0.001||r[2]>holder[2]+0.001||r[3]>holder[3]+0.001)throw Error('Invalid projected A08 fitting '+p.path);
     return {path:p.path,rect:scaleRect(r,4),changed:0};
   });
-  if(region[2]-region[0]<100||region[3]-region[1]<100||parts.length!==6)throw Error('Invalid A08 raster inventory');
+  if(region[2]-region[0]<100||region[3]-region[1]<100||parts.length!==expectedParts)throw Error('Invalid A08 raster inventory');
   let inside=0,outside=0,maxOutside=0;
   const colorsBefore=new Set(),colorsAfter=new Set();
   for(let y=region[1];y<region[3];y++)for(let x=region[0];x<region[2];x++){
@@ -233,6 +233,8 @@ function verifyWingFittings(info){
   }
   if(expected.size)throw Error('Missing named A08 wing fitting');
 }
+module.exports={observeA08Canvas,awaitA08Render,watchA08Packages,requireA08Package,verifyPackage,compareA08WingRaster,verifyWingFittings,auditA08NativeControls};
+if(require.main===module){
 (async()=>{
   const base=process.env.A08_STUDIO_BASE||'http://127.0.0.1:8129/';
   const out=process.env.A08_EVIDENCE_DIR||'build/qa/a08-browser';
@@ -557,3 +559,4 @@ function verifyWingFittings(info){
     console.log('PASS A08 REAL UNIFIED WEBGL',revision);
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
+}
