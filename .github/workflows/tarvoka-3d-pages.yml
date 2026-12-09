@@ -3639,13 +3639,16 @@ jobs:
               ('revision-motores', 'Motores · revisión', 'a08_exhaust_review'),
               ('revision-paneles', 'Paneles · revisión', 'a08_neutral_review'),
               ('revision-alas', 'Alas · revisión', 'a08_wing_review'),
+              ('revision-ventral', 'Vientre · revisión', 'a08_ventral_review'),
           ]
           a08_menu = ''
           if info.get('a08_optional_review') == 'structural-v1':
               links = []
               for mode, label, capability in a08_modes:
-                  expected_mode = {'revision-estructural':'structural-v1','revision-paneles':'neutral-v1','revision-alas':'wing-v1'}.get(mode,'conformal-v1')
+                  expected_mode = {'revision-estructural':'structural-v1','revision-paneles':'neutral-v1','revision-alas':'wing-v1','revision-ventral':'ventral-v1'}.get(mode,'conformal-v1')
                   if mode and info.get(capability) != expected_mode:
+                      continue
+                  if mode == 'revision-ventral' and (info.get('a08_wing_review') != 'wing-v1' or not re.fullmatch('[a-f0-9]{64}',info.get('a08_ventral_source_sha256',''))):
                       continue
                   href = '?unidad=a08' + ('&amp;arte=' + mode if mode else '')
                   links.append('<a data-a08-mode="' + mode + '" href="' + href + '">' + html.escape(label) + '</a>')
