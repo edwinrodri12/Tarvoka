@@ -247,12 +247,16 @@ const A08NeutralReview=preload("res://scripts/ui/A08NeutralPanelFinishReview.gd"
 const A08SeatedWingReview=preload("res://scripts/ui/A08SeatedWingJoinReview.gd")
 const A08WingReview=preload("res://scripts/ui/A08WingJoinFinishReview.gd")
 const A08VentralReview=preload("res://scripts/ui/A08VentralServiceReview.gd")
+const A08VentralStack=preload("res://scripts/ui/A08VentralDetailStack.gd")
+const A08ReliefReview=preload("res://scripts/ui/A08VentralReliefReview.gd")
+const A08AftReview=preload("res://scripts/ui/A08AftVentralRailsReview.gd")
 var _a08_review_requested:bool=false
 var _a08_cockpit_requested:bool=false
 var _a08_exhaust_requested:bool=false
 var _a08_neutral_requested:bool=false
 var _a08_wing_requested:bool=false
 var _a08_ventral_requested:bool=false
+var _a08_ventral_level_requested:int=0
 var _a08_tween: Tween
 var _a08_lod: int=13
 var _a08_camera_owned: bool=false
@@ -471,6 +475,7 @@ func _ready() -> void:
         _a08_neutral_requested=str(a08_art).strip_edges().to_lower() in ["revision-paneles","revision-alas","revision-ventral"]
         _a08_wing_requested=str(a08_art).strip_edges().to_lower() in ["revision-alas","revision-ventral"]
         _a08_ventral_requested=str(a08_art).strip_edges().to_lower()=="revision-ventral"
+        _a08_ventral_level_requested=1 if _a08_ventral_requested else 0
     var launch_index: int=P06Models.ROLES.find(launch_role)
     if launch_index>=0:
         role_picker.select(launch_index)
@@ -7345,6 +7350,7 @@ func _display_role(role: String) -> void:
         _a08_neutral_requested=false
         _a08_wing_requested=false
         _a08_ventral_requested=false
+        _a08_ventral_level_requested=0
         _a08_release_camera()
     elif _role!="bomber":
         _a08_focus="general"
@@ -7697,6 +7703,7 @@ func _switch_category(index: int) -> void:
         _a08_neutral_requested=false
         _a08_wing_requested=false
         _a08_ventral_requested=false
+        _a08_ventral_level_requested=0
         _a08_release_camera()
     if index in [0,1] and _role=="infantry_medic":
         _medic_cancel_spin()
@@ -8497,7 +8504,11 @@ func _update_details() -> void:
         detail_label.text="A08 V%s EN REVISIÓN · LOD%d · %d mallas · D%d/4"%[A08PreviewArt.REVISION,int(model_root.get_meta("a08_lod")),P06Models.inspect_meshes(model_root),A08PreviewArt.stage(model_root)]
         status_label.text="A08 · %s · modelo y acciones visuales"%str(Factions.FACTIONS[_faction]["name"])
         if _a08_review_requested:
-            if model_root.has_meta(A08VentralReview.FLAG):
+            if model_root.has_meta(A08AftReview.FLAG):
+                status_label.text+=" · CANDIDATO REFUERZOS NO FINAL"
+            elif model_root.has_meta(A08ReliefReview.FLAG):
+                status_label.text+=" · CANDIDATO REJILLAS NO FINAL"
+            elif model_root.has_meta(A08VentralReview.FLAG):
                 status_label.text+=" · CANDIDATO VENTRAL NO FINAL"
             elif model_root.has_meta(A08WingReview.FLAG):
                 status_label.text+=" · CANDIDATO ALAS NO FINAL"
@@ -8779,27 +8790,30 @@ func _a08_set_review(enabled:bool) -> bool:
     return _a08_set_review_mode("structural" if enabled else "standard")
 
 func _a08_set_review_mode(mode:String) -> bool:
-    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or mode not in ["standard","structural","cockpit","exhaust","neutral","wing","ventral"]:
+    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or mode not in ["standard","structural","cockpit","exhaust","neutral","wing","ventral","relief","aft"]:
         return false
     _a08_review_requested=mode!="standard"
-    _a08_cockpit_requested=mode in ["cockpit","exhaust","neutral","wing","ventral"]
-    _a08_exhaust_requested=mode in ["exhaust","neutral","wing","ventral"]
-    _a08_neutral_requested=mode in ["neutral","wing","ventral"]
-    _a08_wing_requested=mode in ["wing","ventral"]
-    _a08_ventral_requested=mode=="ventral"
+    _a08_cockpit_requested=mode in ["cockpit","exhaust","neutral","wing","ventral","relief","aft"]
+    _a08_exhaust_requested=mode in ["exhaust","neutral","wing","ventral","relief","aft"]
+    _a08_neutral_requested=mode in ["neutral","wing","ventral","relief","aft"]
+    _a08_wing_requested=mode in ["wing","ventral","relief","aft"]
+    _a08_ventral_requested=mode in ["ventral","relief","aft"]
+    _a08_ventral_level_requested=["ventral","relief","aft"].find(mode)+1
     _a08_rebuild(_a08_lod,A08PreviewArt.stage(model_root))
-    return (_a08_review_requested==(mode!="standard") and _a08_cockpit_requested==(mode in ["cockpit","exhaust","neutral","wing","ventral"])
-        and _a08_exhaust_requested==(mode in ["exhaust","neutral","wing","ventral"])
-        and _a08_neutral_requested==(mode in ["neutral","wing","ventral"])
-        and _a08_wing_requested==(mode in ["wing","ventral"])
-        and _a08_ventral_requested==(mode=="ventral")
+    return (_a08_review_requested==(mode!="standard") and _a08_cockpit_requested==(mode in ["cockpit","exhaust","neutral","wing","ventral","relief","aft"])
+        and _a08_exhaust_requested==(mode in ["exhaust","neutral","wing","ventral","relief","aft"])
+        and _a08_neutral_requested==(mode in ["neutral","wing","ventral","relief","aft"])
+        and _a08_wing_requested==(mode in ["wing","ventral","relief","aft"])
+        and _a08_ventral_requested==(mode in ["ventral","relief","aft"])
+        and _a08_ventral_level_requested==["ventral","relief","aft"].find(mode)+1
         and model_root.has_meta(A08ReviewFinish.STRUCTURE_FLAG)==(mode!="standard" and _a08_lod==13)
-        and model_root.has_meta(A08ReviewFinish.COCKPIT_FLAG)==((mode in ["cockpit","exhaust","neutral","wing","ventral"]) and _a08_lod==13)
-        and model_root.has_meta(A08ExhaustReview.FLAG)==((mode in ["exhaust","neutral","wing","ventral"]) and _a08_lod==13)
-        and model_root.has_meta(A08NeutralReview.FLAG)==((mode in ["neutral","wing","ventral"]) and _a08_lod==13)
-        and model_root.has_meta(A08SeatedWingReview.FLAG)==((mode in ["wing","ventral"]) and _a08_lod==13)
-        and model_root.has_meta(A08WingReview.FLAG)==((mode in ["wing","ventral"]) and _a08_lod==13)
-        and model_root.has_meta(A08VentralReview.FLAG)==(mode=="ventral" and _a08_lod==13))
+        and model_root.has_meta(A08ReviewFinish.COCKPIT_FLAG)==((mode in ["cockpit","exhaust","neutral","wing","ventral","relief","aft"]) and _a08_lod==13)
+        and model_root.has_meta(A08ExhaustReview.FLAG)==((mode in ["exhaust","neutral","wing","ventral","relief","aft"]) and _a08_lod==13)
+        and model_root.has_meta(A08NeutralReview.FLAG)==((mode in ["neutral","wing","ventral","relief","aft"]) and _a08_lod==13)
+        and model_root.has_meta(A08SeatedWingReview.FLAG)==((mode in ["wing","ventral","relief","aft"]) and _a08_lod==13)
+        and model_root.has_meta(A08WingReview.FLAG)==((mode in ["wing","ventral","relief","aft"]) and _a08_lod==13)
+        and model_root.has_meta(A08VentralReview.FLAG)==((mode in ["ventral","relief","aft"]) and _a08_lod==13)
+        and A08VentralStack.level(model_root)==(_a08_ventral_level_requested if _a08_lod==13 else 0))
 
 func _a08_rebuild(lod: int,stage: int) -> void:
     if _role!="bomber" or lod not in [6,8,13]:
@@ -8808,7 +8822,7 @@ func _a08_rebuild(lod: int,stage: int) -> void:
     var replacement:Node3D
     if _a08_review_requested and lod==13:
         replacement=A08PreviewArt.build(_faction,lod,true,true,true,true,true,true,true,true,true,_a08_cockpit_requested,_a08_exhaust_requested,_a08_neutral_requested,_a08_wing_requested,_a08_wing_requested)
-        var ventral_ok:bool=not _a08_ventral_requested or A08VentralReview.apply(replacement)
+        var ventral_ok:bool=not _a08_ventral_requested or A08VentralStack.set_level(replacement,_a08_ventral_level_requested)
         if (not ventral_ok or not A08PreviewArt.has_model(replacement) or not replacement.has_meta(A08ReviewFinish.STRUCTURE_FLAG)
                 or (_a08_cockpit_requested and not replacement.has_meta(A08ReviewFinish.COCKPIT_FLAG))
                 or (_a08_exhaust_requested and not replacement.has_meta(A08ExhaustReview.FLAG))
@@ -8821,6 +8835,7 @@ func _a08_rebuild(lod: int,stage: int) -> void:
             _a08_neutral_requested=false
             _a08_wing_requested=false
             _a08_ventral_requested=false
+            _a08_ventral_level_requested=0
             push_error("A08 optional candidate failed; restoring published default")
             replacement=P06Models.build("bomber",_faction,true,lod)
     else:
@@ -9099,6 +9114,25 @@ func _a08_ventral_fitting_evidence()->Dictionary:
         rows.append({"path":str(model_root.get_path_to(part)),"triangles":32,"uv_count":uv.size(),"visible":part.is_visible_in_tree(),"screen_rect":_a08_fitting_screen_rect(part,vertices) if part.is_visible_in_tree() else []})
     return {"parts":rows,"triangles":128,"materials":1,"new_materials":0,"new_textures":0,"holder":_guard_control_full_rect(model_holder)}
 
+func _a08_stack_evidence()->Dictionary:
+    var active:int=A08VentralStack.level(model_root)
+    if active<0:return {}
+    var groups:Array[Dictionary]=[]
+    var material:Material=null
+    var plates:=A08VentralReview.parts(model_root)
+    if not plates.is_empty():material=plates[0].material_override
+    for parts in [A08ReliefReview.parts(model_root),A08AftReview.parts(model_root)]:
+        var rows:Array[Dictionary]=[]
+        for part in parts:
+            if part.mesh==null or part.material_override!=material or part.mesh.get_surface_count()!=1:return {}
+            var arrays:Array=part.mesh.surface_get_arrays(0)
+            var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+            var uv:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
+            if uv.size()!=vertices.size():return {}
+            rows.append({"path":str(model_root.get_path_to(part)),"triangles":int(part.mesh.get_faces().size()/3.0),"visible":part.is_visible_in_tree(),"uv_count":uv.size()})
+        groups.append({"parts":rows})
+    return {"requested":_a08_ventral_level_requested,"active":active,"relief":groups[0]["parts"],"aft":groups[1]["parts"]}
+
 func _a08_entry_evidence() -> Dictionary:
     if _role!="bomber" or not A08PreviewArt.has_model(model_root) or category_picker==null or category_picker.selected!=0:
         return {}
@@ -9130,13 +9164,15 @@ func _a08_entry_evidence() -> Dictionary:
         result["center_x_ratio"]=bounds.get_center().x/maxf(0.001,h*aspect)
         result["center_y_ratio"]=bounds.get_center().y/maxf(0.001,h)
     if _a08_review_requested:
-        result["review"]="ventral" if _a08_ventral_requested else ("wing" if _a08_wing_requested else ("neutral" if _a08_neutral_requested else ("exhaust" if _a08_exhaust_requested else ("cockpit" if _a08_cockpit_requested else "structural"))))
-        result["review_active"]=model_root.has_meta(A08VentralReview.FLAG if _a08_ventral_requested else (A08WingReview.FLAG if _a08_wing_requested else (A08NeutralReview.FLAG if _a08_neutral_requested else (A08ExhaustReview.FLAG if _a08_exhaust_requested else (A08ReviewFinish.COCKPIT_FLAG if _a08_cockpit_requested else A08ReviewFinish.STRUCTURE_FLAG)))))
-        result["review_extra_triangles"]=int(model_root.get_meta("a08_structure_triangles",0))+int(model_root.get_meta("a08_cockpit_triangles",0))+int(model_root.get_meta("a08_exhaust_triangles",0))+int(model_root.get_meta("a08_wing_join_triangles",0))+int(model_root.get_meta("a08_ventral_triangles",0))
+        result["review"]=["ventral","relief","aft"][_a08_ventral_level_requested-1] if _a08_ventral_requested else ("wing" if _a08_wing_requested else ("neutral" if _a08_neutral_requested else ("exhaust" if _a08_exhaust_requested else ("cockpit" if _a08_cockpit_requested else "structural"))))
+        result["review_active"]=model_root.has_meta((A08AftReview.FLAG if _a08_ventral_level_requested==3 else (A08ReliefReview.FLAG if _a08_ventral_level_requested==2 else A08VentralReview.FLAG)) if _a08_ventral_requested else (A08WingReview.FLAG if _a08_wing_requested else (A08NeutralReview.FLAG if _a08_neutral_requested else (A08ExhaustReview.FLAG if _a08_exhaust_requested else (A08ReviewFinish.COCKPIT_FLAG if _a08_cockpit_requested else A08ReviewFinish.STRUCTURE_FLAG)))))
+        result["review_extra_triangles"]=int(model_root.get_meta("a08_structure_triangles",0))+int(model_root.get_meta("a08_cockpit_triangles",0))+int(model_root.get_meta("a08_exhaust_triangles",0))+int(model_root.get_meta("a08_wing_join_triangles",0))+int(model_root.get_meta("a08_ventral_triangles",0))+int(model_root.get_meta("a08_ventral_relief_triangles",0))+int(model_root.get_meta("a08_aft_rail_triangles",0))
         if _a08_wing_requested and result["review_active"]:
             result["wing_fittings"]=_a08_wing_fitting_evidence()
         if _a08_ventral_requested and result["review_active"]:
             result["ventral_fittings"]=_a08_ventral_fitting_evidence()
+        if _a08_ventral_level_requested>=2:
+            result["ventral_stack"]=_a08_stack_evidence()
     return result
 
 # Only native Control bounds and live actor state are exposed; there is no
@@ -9179,6 +9215,9 @@ func _a08_web_controls_snapshot()->Dictionary:
         for part in A08VentralReview.parts(model_root):
             if part.is_visible_in_tree():ventral_visible+=1
         result["state"]["ventral_visible"]=ventral_visible
+        if _a08_ventral_level_requested>=2:
+            result["state"]["ventral_stack_requested"]=_a08_ventral_level_requested
+            result["state"]["ventral_stack_active"]=A08VentralStack.level(model_root)
     result["last"]={"serial":_a08_action_serial,"action":_a08_last_action,"peak_bay_angle":_a08_action_peak}
     return result
 
