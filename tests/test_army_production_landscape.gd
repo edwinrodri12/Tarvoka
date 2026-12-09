@@ -491,6 +491,7 @@ func _check_public_roster(main: Control, menu: Control) -> void:
                 var state: Dictionary = base.duplicate(true)
                 state["units"][0][field] = value
                 state["units"][0]["hp"] = 2
+                var before: Dictionary = state.duplicate(true)
                 board.state = state
                 board.ai_enabled = false
                 menu.open_for(board,"Ejercito")
@@ -505,7 +506,7 @@ func _check_public_roster(main: Control, menu: Control) -> void:
                 assert(not menu.army_row_nodes["A"].visible and menu.army_row_nodes["B"].visible)
                 menu._set_army_filter(2)
                 assert(menu.army_row_nodes["A"].visible and not menu.army_row_nodes["B"].visible)
-                assert(board.state == state)
+                assert(board.state == before)
                 flag_cases += 1
         board.state = ambiguous
         menu.open_for(board,"Ejercito")
