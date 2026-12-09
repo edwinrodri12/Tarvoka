@@ -108,7 +108,8 @@ static func build(state: Dictionary, viewer: int = 0, vs_ai: bool = false) -> Di
             var note := "Movimiento ya usado; ataque posible si el arma lo permite" if moved else "Aún sin orden de este turno"
             _add(rows,"unit",uid,pos,title,note,3)
 
-    var site_rows: Array = SiteOverlays.snapshots(state,viewer)
+    var projection: Dictionary = SiteOverlays.strategic_projection(state,viewer)
+    var site_rows: Array = projection["sites"]
     for site in site_rows:
         if not site is Dictionary:
             continue
@@ -148,7 +149,7 @@ static func build(state: Dictionary, viewer: int = 0, vs_ai: bool = false) -> Di
         output["objectives"] = int(output["objectives"]) + 1
     if state.get("control") is Dictionary and state["control"].get("nodes") is Array:
         var fogged: bool = Visibility.enabled(state)
-        var visible: Dictionary = Visibility.visible_cells(state,viewer) if fogged else {}
+        var visible: Dictionary = projection["visible"]
         for point in state["control"].get("nodes",[]):
             if objective_count >= MAX_OBJECTIVES:
                 break
