@@ -400,6 +400,36 @@ func variant(faction:int,lod:int)->int:
     if lod>=13:
         var cabin:StandardMaterial3D=(m.get_node("Buque/Superestructura") as MeshInstance3D).material_override
         var roof:StandardMaterial3D=(m.get_node("Buque/Techo") as MeshInstance3D).material_override
+        var raw_roof:ArrayMesh=Art._roof_profile()
+        var roof_mesh:ArrayMesh=(m.get_node("Buque/Techo") as MeshInstance3D).mesh as ArrayMesh
+        check(raw_roof.get_faces()==roof_mesh.get_faces() and roof_mesh.get_faces().size()==228,"all 76 roof triangles and silhouette preserved")
+        var raw_roof_arrays:Array=raw_roof.surface_get_arrays(0)
+        var roof_arrays:Array=roof_mesh.surface_get_arrays(0)
+        var roof_old_normals:PackedVector3Array=raw_roof_arrays[Mesh.ARRAY_NORMAL]
+        var roof_new_normals:PackedVector3Array=roof_arrays[Mesh.ARRAY_NORMAL]
+        var roof_uv:PackedVector2Array=roof_arrays[Mesh.ARRAY_TEX_UV]
+        var roof_tangent:PackedFloat32Array=roof_arrays[Mesh.ARRAY_TANGENT]
+        check(roof_old_normals.size()==228 and roof_new_normals.size()==228 and roof_uv.size()==228 and roof_tangent.size()==912,"complete roof normal UV tangent inventory")
+        for j in range(mini(roof_old_normals.size(),roof_new_normals.size())):
+            check(roof_old_normals[j].distance_to(roof_new_normals[j])<=0.0002 and absf(roof_new_normals[j].length()-1.0)<=0.0002,"roof normal roundtrip within certified tolerance")
+        for j in range(roof_uv.size()):
+            var uv:Vector2=roof_uv[j]
+            var cell:float=fposmod(uv.x*384.0,128.0)
+            check(uv.is_finite() and cell>=3.999 and cell<=124.001 and uv.y>=3.999/128.0 and uv.y<=124.001/128.0,"padded roof UV coordinates")
+            if j<roof_new_normals.size() and j*4+3<roof_tangent.size():
+                var direction:=Vector3(roof_tangent[j*4],roof_tangent[j*4+1],roof_tangent[j*4+2])
+                check(direction.is_finite() and absf(direction.length()-1.0)<0.01 and absf(direction.dot(roof_new_normals[j]))<0.01 and is_equal_approx(absf(roof_tangent[j*4+3]),1.0),"valid roof tangent basis")
+        check(not roof.uv1_triplanar and roof.uv1_scale==Vector3.ONE and not roof.texture_repeat,"roof atlas sampled in authored UV space")
+        check(roof.normal_enabled and is_equal_approx(roof.normal_scale,0.23) and is_equal_approx(roof.roughness,0.90) and is_equal_approx(roof.metallic,0.12),"diagnosed marine roof finish")
+        var roof_byte_count:int=0
+        for map in [roof.albedo_texture,roof.roughness_texture,roof.normal_texture]:
+            check(map!=null and map.get_size()==Vector2(384,128),"complete dedicated roof map")
+            if map!=null:
+                var image:Image=map.get_image()
+                check(image.get_format()==Image.FORMAT_RGB8 and image.has_mipmaps(),"roof RGB8 mipmaps")
+                roof_byte_count+=image.get_data().size()
+        check(roof_byte_count<=600000,"roof map source pixels plus mipmaps below 600 KB")
+
         check(cabin.albedo_texture!=(bridge.material_override as StandardMaterial3D).albedo_texture and cabin.albedo_texture!=roof.albedo_texture,"dedicated cabin face atlas, bridge and roof finishes")
         check(cabin.albedo_texture.get_width()==384 and cabin.albedo_texture.get_height()==128 and cabin.albedo_texture.get_image().has_mipmaps() and is_equal_approx(cabin.normal_scale,0.38) and not cabin.uv1_triplanar,"authored UV cabin finish")
         check(cabin.roughness>=0.93 and cabin.metallic<=0.11 and cabin.roughness_texture.get_image().has_mipmaps() and cabin.normal_texture.get_image().has_mipmaps(),"matte coating with shared PBR maps")
@@ -916,7 +946,7 @@ func muzzle_closeup(view:SubViewport,cam:Camera3D,model:Node3D)->void:
         check(image.save_png(folder+"/muzzle_%d.png"%i)==OK,"save actual muzzle closeup")
     check(hashes.size()==3,"three actual macro rasters")
     if failures==0:
-        print("PASS M03 V1.36 muzzle: assembled depth rays, four rim quadrants and three actual macro rasters")
+        print("PASS M03 V1.37 muzzle: assembled depth rays, four rim quadrants and three actual macro rasters")
 
 func _run()->void:
     for faction in range(-1,8):
@@ -933,6 +963,13 @@ func _run()->void:
     var deck_a:=((first.get_node("Buque/CubiertaPopa") as MeshInstance3D).material_override as StandardMaterial3D)
     var deck_b:=((second.get_node("Buque/CubiertaPopa") as MeshInstance3D).material_override as StandardMaterial3D)
     check(deck_a!=deck_b and deck_a.albedo_texture==deck_b.albedo_texture,"texture resource reuse without shared material state")
+    var roof_a:MeshInstance3D=first.get_node("Buque/Techo")
+    var roof_b:MeshInstance3D=second.get_node("Buque/Techo")
+    var roof_mat_a:=roof_a.material_override as StandardMaterial3D
+    var roof_mat_b:=roof_b.material_override as StandardMaterial3D
+    check(roof_a.mesh==roof_b.mesh and roof_mat_a!=roof_mat_b,"roof geometry cached and mutable materials isolated")
+    check(roof_mat_a.albedo_texture==roof_mat_b.albedo_texture and roof_mat_a.roughness_texture==roof_mat_b.roughness_texture and roof_mat_a.normal_texture==roof_mat_b.normal_texture,"three dedicated roof maps cached across factions")
+
     var cabin_a:StandardMaterial3D=(first.get_node("Buque/Superestructura") as MeshInstance3D).material_override
     var cabin_b:StandardMaterial3D=(second.get_node("Buque/Superestructura") as MeshInstance3D).material_override
     check(cabin_a!=cabin_b and cabin_a.albedo_texture==cabin_b.albedo_texture and cabin_a.normal_texture==cabin_b.normal_texture and cabin_a.roughness_texture==cabin_b.roughness_texture,"dedicated cabin maps reused across factions")
@@ -1019,7 +1056,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.36","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.37","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -1079,5 +1116,5 @@ func _run()->void:
     await muzzle_closeup(view,cam,model)
     view.free()
     if failures==0:
-        print("PASS M03 V1.36: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.37: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)
