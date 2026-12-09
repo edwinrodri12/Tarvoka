@@ -169,6 +169,7 @@ func _check_3d_viewport_size_owner() -> void:
 func _run() -> void:
     _check_own_action_phase()
     _check_dossier_action_flags()
+    _check_confirmed_dossier_identity()
     _check_compact_dossier_identity()
     var terrain: Array = Scenarios.terrain(3)
     var modern: Dictionary = Session.start(Roles.modern_armies(),terrain,0,false,false,true,true)
@@ -487,3 +488,71 @@ func _check_dossier_action_flags() -> void:
             assert(base==initial)
     assert(rejected==60 and opening_denied==16 and legal==20)
     print("PASS dossier action flag parity: 60 malformed flags, 16 opening locks, 20 legal and legacy states, immutable battle")
+
+# The same selected ID must not resolve to different records in the text,
+# compact dossier and private detail. Enemy supplies are deliberately not
+# part of the public identity contract, even when malformed.
+func _check_confirmed_dossier_identity() -> void:
+    var malformed:int=0
+    var ambiguous:int=0
+    var private_stock:int=0
+    var legal:int=0
+    var invalid:=Vector2i(-1,-1)
+    for side in [0,1]:
+        for fog in [false,true]:
+            var base:Dictionary=Session.start([
+                Roles.make_unit("OWN",side,Vector2i(3,3),"tank"),
+                Roles.make_unit("FOE",1-side,Vector2i(4,3),"line")
+            ],Scenarios.terrain(0),side,fog,false,true,true)
+            var expected_own:Dictionary=Dossier.inspect(base,"OWN","",invalid,invalid,side)
+            var expected_foe:Dictionary=Dossier.inspect(base,"","FOE",invalid,invalid,side)
+            var expected_text:Dictionary=Inspection.inspect(base,"","FOE",invalid,invalid,side)
+            assert(expected_own["kind"]=="friendly" and expected_foe["kind"]=="enemy")
+            for index in [0,1]:
+                var friendly:bool=index==0
+                var uid:String="OWN" if friendly else "FOE"
+                var own_id:String=uid if friendly else ""
+                var foe_id:String="" if friendly else uid
+                var owner:int=side if friendly else 1-side
+                var patches:Array=[{"id":7},{"id":null},{"faction":str(owner)},{"faction":true},{"faction":2},
+                    {"hp":"10"},{"hp":0},{"pos":Vector2(3,3)},{"pos":Vector2i(-1,3)},
+                    {"role":null},{"domain":true},{"target_domains":{}},{"attack":[]},{"defense":null},{"vision":"3"},{"attack_range":false}]
+                if friendly:
+                    patches.append_array([{"ammo":{}},{"fuel":"3"}])
+                for patch in patches:
+                    var bad:Dictionary=base.duplicate(true)
+                    bad["units"][index].merge(patch,true)
+                    var frozen:Dictionary=bad.duplicate(true)
+                    assert(Inspection.inspect(bad,own_id,foe_id,invalid,invalid,side)["kind"]=="none")
+                    assert(Dossier.inspect(bad,own_id,foe_id,invalid,invalid,side).is_empty())
+                    if friendly:
+                        assert(FullUnit.inspect(bad,uid,side).is_empty())
+                    assert(bad==frozen)
+                    malformed+=1
+                for mode in range(3):
+                    var bad:Dictionary=base.duplicate(true)
+                    var clone:Dictionary=bad["units"][index].duplicate(true)
+                    if mode==1:
+                        clone["faction"]=1-owner
+                    elif mode==2:
+                        clone["hp"]=0
+                    bad["units"].append(clone)
+                    for reverse in [false,true]:
+                        if reverse:
+                            bad["units"].reverse()
+                        var frozen:Dictionary=bad.duplicate(true)
+                        assert(Inspection.inspect(bad,own_id,foe_id,invalid,invalid,side)["kind"]=="none")
+                        assert(Dossier.inspect(bad,own_id,foe_id,invalid,invalid,side).is_empty() and bad==frozen)
+                        ambiguous+=1
+            for patch in [{"ammo":0},{"fuel":-1},{"ammo":"private"},{"fuel":[]},{"acted":null},{"moved":{}}]:
+                var state:Dictionary=base.duplicate(true)
+                state["units"][1].merge(patch,true)
+                var frozen:Dictionary=state.duplicate(true)
+                assert(Dossier.inspect(state,"","FOE",invalid,invalid,side)==expected_foe)
+                assert(Inspection.inspect(state,"","FOE",invalid,invalid,side)==expected_text and state==frozen)
+                private_stock+=1
+            assert(Dossier.inspect(base,"OWN","",invalid,invalid,side)==expected_own)
+            assert(Dossier.inspect(base,"","FOE",invalid,invalid,side)==expected_foe)
+            legal+=2
+    assert(malformed==136 and ambiguous==48 and private_stock==24 and legal==8)
+    print("PASS confirmed dossier identity: 136 malformed records, 48 ambiguous IDs denied, 24 private enemy fields ignored, 8 legal recoveries")
