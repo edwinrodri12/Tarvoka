@@ -18,6 +18,7 @@ func _run() -> void:
     var before: Dictionary = state.duplicate(true)
     _check_readout_authority(before)
     _check_action_flag_parity(before)
+    _check_unique_unit_identity()
     var idle: Dictionary = Readout.snapshot(state,"",{},true)
     assert(idle["state"] == "active")
     assert(idle["title"] == "TU TURNO")
@@ -185,3 +186,40 @@ func _check_action_flag_parity(fixture: Dictionary) -> void:
                 valid += 1
     assert(denied == 26 and legacy == 2 and valid == 8)
     print("PASS HUD action flag parity: 26 malformed flags denied, 2 legacy omissions, 8 legal combinations, attention retained")
+
+# A conflicting hostile or destroyed record must not make a friendly
+# shortcut ambiguous. Unrelated legal units remain available.
+func _check_unique_unit_identity() -> void:
+    var checks: int = 0
+    for side in [0,1]:
+        var base: Dictionary = Session.start([
+            Roles.make_unit("A",side,Vector2i(1,1),"line"),
+            Roles.make_unit("B",side,Vector2i(1,2),"line"),
+            Roles.make_unit("X",1-side,Vector2i(8,5),"line")
+        ],Scenarios.terrain(0),side,false)
+        base["units"][0]["hp"] = 2
+        var canonical: Dictionary = Navigation.queues(base,side)
+        assert(canonical["ready"].size() == 2 and canonical["attention"].size() == 1)
+        for mode in range(5):
+            var state: Dictionary = base.duplicate(true)
+            match mode:
+                0: state["units"][2]["id"] = "A"
+                1: state["units"][2]["id"] = "A"; state["units"][2]["hp"] = 0
+                2:
+                    var duplicate: Dictionary = state["units"][0].duplicate(true)
+                    duplicate["acted"] = true
+                    state["units"].append(duplicate)
+                3: state["units"][0]["pos"] = Vector2i(-1,1)
+                4: state["units"][0]["pos"] = "1,1"
+            var frozen: Dictionary = state.duplicate(true)
+            var reading: Dictionary = Readout.snapshot(state,"A",{},false)
+            var nav: Dictionary = Navigation.queues(state,side)
+            assert(reading["total"] == 1 and reading["ready"] == 1 and reading["selected"].is_empty())
+            assert(nav["ready"].size() == 1 and nav["ready"][0]["id"] == "B")
+            assert(nav["attention"].is_empty())
+            assert(Navigation.next_unit(nav,"ready","A")["id"] == "B")
+            assert(state == frozen)
+            checks += 1
+        assert(Navigation.queues(base,side) == canonical)
+    assert(checks == 10)
+    print("PASS quick navigation identity: ten ambiguous or invalid positions denied, both viewers, unrelated units and recovery preserved")
