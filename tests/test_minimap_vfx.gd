@@ -17,6 +17,7 @@ func _initialize() -> void:
 
 func _run() -> void:
     _check_typed_public_markers()
+    _check_terrain_texture_reuse()
     # Eight screen headings, independently quantized from the actual grid.
     var headings := {}
     for delta in [Vector2.RIGHT,Vector2(1,1),Vector2.DOWN,Vector2(-1,1),
@@ -406,3 +407,68 @@ func _check_typed_public_markers() -> void:
     assert(rejected_units == 48 and rejected_owners == 32 and rejected_positions == 24 and rejected_maps == 10 and hidden_cases == 8)
     assert(base == frozen_base)
     print("PASS minimap public authority: 48 malformed units, 32 invalid owners, 24 invalid positions, 10 invalid maps, 8 fog adversaries")
+
+# Actual texture identities and exact public projections: allocation counts
+# alone must not mask a stale terrain or marker snapshot.
+func _check_terrain_texture_reuse() -> void:
+    var radar = Minimap.new()
+    var state: Dictionary = Session.start([
+        Roles.make_unit("A",0,Vector2i(1,1),"line"),
+        Roles.make_unit("X",1,Vector2i(8,5),"line")
+    ],Scenarios.terrain(0),0,false,true,true)
+    var frozen: Dictionary = state.duplicate(true)
+    var first: Dictionary = radar._snapshot_for_state(state)
+    var texture: Texture2D = radar.terrain_texture
+    assert(texture != null and radar.terrain_raster_count == 1)
+    assert(first == Minimap.safe_snapshot(state,0))
+    for i in range(24):
+        assert(radar._snapshot_for_state(state) == first)
+    assert(radar.cache_rebuild_count == 1 and radar.cache_reuse_count == 24)
+    for mode in range(6):
+        var next: Dictionary = state.duplicate(true)
+        match mode:
+            0: next["units"][0]["hp"] -= 1
+            1: next["units"][0]["acted"] = true
+            2: next["economy"]["credits"][0] += 1
+            3: next["economy"]["sites"][0]["owner"] = 1
+            4: next["control"]["nodes"][0]["owner"] = 0
+            5: next[Identity.STATE_FIELD] = {"0":str(VisualStyle.FACTIONS[2]["key"]),"1":str(VisualStyle.FACTIONS[3]["key"])}
+        var before: Dictionary = next.duplicate(true)
+        var actual: Dictionary = radar._snapshot_for_state(next)
+        assert(actual == Minimap.safe_snapshot(next,0) and next == before)
+        assert(radar.terrain_texture == texture and radar.terrain_raster_count == 1)
+    assert(radar.terrain_raster_reuse_count == 6 and radar.cache_rebuild_count == 7)
+    var climate: Dictionary = state.duplicate(true)
+    climate["weather"] = "rain"
+    assert(radar._snapshot_for_state(climate) == Minimap.safe_snapshot(climate,0))
+    assert(radar.terrain_texture != texture and radar.terrain_raster_count == 2)
+    texture = radar.terrain_texture
+    climate["visual_biome"] = "winter"
+    assert(radar._snapshot_for_state(climate) == Minimap.safe_snapshot(climate,0))
+    assert(radar.terrain_texture != texture and radar.terrain_raster_count == 3)
+    texture = radar.terrain_texture
+    var fog: Dictionary = state.duplicate(true)
+    fog["fog_enabled"] = true
+    fog["units"][0]["vision"] = 1
+    var hidden: Dictionary = radar._snapshot_for_state(fog)
+    assert(hidden == Minimap.safe_snapshot(fog,0))
+    assert(hidden["tiles"].any(func(item): return not item["visible"]))
+    assert(radar.terrain_texture != texture and radar.terrain_raster_count == 4)
+    texture = radar.terrain_texture
+    fog["winner"] = 0
+    var revealed: Dictionary = radar._snapshot_for_state(fog)
+    assert(revealed == Minimap.safe_snapshot(fog,0))
+    assert(revealed["tiles"].all(func(item): return item["visible"]))
+    assert(radar.terrain_texture != texture and radar.terrain_raster_count == 5)
+    texture = radar.terrain_texture
+    fog["winner"] = -1
+    assert(radar._snapshot_for_state(fog) == hidden)
+    assert(radar.terrain_texture != texture and radar.terrain_raster_count == 6)
+    var invalid: Dictionary = state.duplicate(true)
+    invalid["terrain"] = []
+    assert(radar._snapshot_for_state(invalid)["tiles"].is_empty())
+    assert(radar.terrain_texture == null and radar.terrain_raster_count == 6)
+    assert(radar._snapshot_for_state(state) == first and radar.terrain_texture != null)
+    assert(radar.terrain_raster_count == 7 and state == frozen)
+    radar.free()
+    print("PASS minimap terrain texture reuse: 24 stable snapshots, 6 marker-only reuses, 5 raster invalidations, invalid clear and recovery")
