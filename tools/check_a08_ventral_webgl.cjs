@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
 const {PNG}=require(process.cwd()+'/node_modules/pngjs');
 const {observeA08Canvas,awaitA08Render,watchA08Packages,requireA08Package,verifyPackage,
-  compareA08WingRaster,verifyWingFittings,auditA08NativeControls}=require('./check-a08.cjs');
+  compareA08WingRaster,verifyWingFittings,auditA08NativeControls}=require(fs.existsSync(__dirname+'/check-a08.cjs')?'./check-a08.cjs':'./check_a08_shared_webgl.cjs');
 
 function verifyVentral(info,prior){
   assert.equal(info.review,'ventral');
@@ -43,6 +43,8 @@ function compareReturn(a,b,region){
   return {changed,max};
 }
 
+module.exports={verifyVentral,compareReturn};
+if(require.main===module){
 (async()=>{
   const base=process.env.A08_STUDIO_BASE||'http://127.0.0.1:8129/';
   const out=process.env.A08_VENTRAL_EVIDENCE_DIR||'build/qa/a08-browser/ventral';
@@ -138,3 +140,4 @@ function compareReturn(a,b,region){
     console.log('PASS A08 VENTRAL REAL WEBGL: two layouts, six exact PCK transfers, native controls and localized restoration');
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
+}
