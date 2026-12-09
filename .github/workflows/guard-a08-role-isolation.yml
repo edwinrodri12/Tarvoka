@@ -7,13 +7,17 @@ on:
       - 'tests/test_a08_wing_guard_joint.gd'
       - '.github/workflows/guard-a08-role-isolation.yml'
       - 'scripts/ui/BastionStudioAdapter.gd'
+      - 'scripts/ui/InfantryGuardMaskSurfaceReview.gd'
+      - 'scripts/ui/InfantryGuardEarSurfaceReview.gd'
   pull_request:
     paths:
-      - 'tests/test_a08_wing_guard_joint.gd'
       - 'tests/test_guard_a08_role_isolation.gd'
       - '.github/workflows/guard-a08-role-isolation.yml'
       - 'scripts/ui/BastionStudioAdapter.gd'
       - 'scripts/ui/InfantryGuardFaceFinish.gd'
+      - 'scripts/ui/InfantryGuardMaskSurfaceReview.gd'
+      - 'scripts/ui/InfantryGuardEarSurfaceReview.gd'
+      - 'tests/test_a08_wing_guard_joint.gd'
       - 'scripts/ui/A08InspectionFinishV110.gd'
   workflow_dispatch:
 permissions:
@@ -69,7 +73,7 @@ jobs:
                       proof[f'{role}_{first}_{second}_{layout}']={'changed_bbox':diff.getbbox(),'default_sha256':hashlib.sha256(a.read_bytes()).hexdigest(),'review_sha256':hashlib.sha256(b.read_bytes()).hexdigest()}
           (p/'raster.json').write_text(json.dumps(proof,indent=2))
           PY
-      - name: Check sixth A08 finish and three Guard comparisons across role transitions
+      - name: Check sixth A08 finish and four Guard comparisons across role transitions
         if: hashFiles('tests/test_a08_wing_guard_joint.gd') != ''
         run: |
           set -euo pipefail
@@ -77,7 +81,7 @@ jobs:
           test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
           out=build/qa/guard-a08-isolation/wing-joint
           mkdir -p "$out"
-          sha256sum scripts/ui/BastionStudioAdapter.gd scripts/ui/A08BomberV1.gd scripts/ui/A08WingJoinFinishReview.gd scripts/ui/A08SeatedWingJoinReview.gd scripts/ui/InfantryGuardShellComparison.gd scripts/ui/InfantryGuardHeadComparison.gd scripts/ui/InfantryGuardLowerBodyReview.gd tests/test_a08_wing_guard_joint.gd > "$out/source.sha256"
+          sha256sum scripts/ui/BastionStudioAdapter.gd scripts/ui/A08BomberV1.gd scripts/ui/A08WingJoinFinishReview.gd scripts/ui/A08SeatedWingJoinReview.gd scripts/ui/InfantryGuardShellComparison.gd scripts/ui/InfantryGuardHeadComparison.gd scripts/ui/InfantryGuardLowerBodyReview.gd scripts/ui/InfantryGuardMaskSurfaceReview.gd scripts/ui/InfantryGuardEarSurfaceReview.gd tests/test_a08_wing_guard_joint.gd > "$out/source.sha256"
           timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_wing_guard_joint.gd 2>&1 | tee "$out/native.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/native.log"; then exit 1; fi
           grep -Fq 'PASS A08 WING GUARD JOINT' "$out/native.log"
@@ -91,7 +95,8 @@ jobs:
           assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
           assert r['retired']==16 and r['retained']==0
           assert len(r['rows'])==8 and {x['faction'] for x in r['rows']}==set(range(8))
-          assert all(x['wing_triangles']==4988 and x['neutral_triangles']==4820 and x['guard_comparisons']==3 and x['roundtrip'] for x in r['rows'])
+          assert r['category_receipts_clear'] is True
+          assert all(x['wing_triangles']==4988 and x['neutral_triangles']==4820 and x['guard_comparisons']==4 and x['mask_zero_triangle_cost'] is True and x['role_receipts_clear'] is True and x['roundtrip'] is True for x in r['rows'])
           expected={f'{mode}_{layout}.png' for layout in ('desktop','mobile') for mode in ('guard_base','guard_all','guard_restored','neutral','wing','neutral_restored')}
           assert {x.name for x in p.glob('*.png')}==expected
           for layout in ('desktop','mobile'):

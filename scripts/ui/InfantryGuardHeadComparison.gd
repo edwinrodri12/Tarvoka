@@ -30,7 +30,7 @@ static func _valid_pair(index: int,original: Mesh,candidate: Mesh)->bool:
         return false
     if index<2:
         return original.get_faces().size()==132 and candidate.get_faces().size()==336
-    return original.get_faces().size()==480 and candidate.get_faces()==original.get_faces()
+    return Ear.same_render_geometry(original as ArrayMesh,candidate as ArrayMesh)
 
 static func select(model: Node3D,enabled: bool)->bool:
     if not eligible(model):
@@ -47,7 +47,7 @@ static func select(model: Node3D,enabled: bool)->bool:
             return false
         for index in range(LABELS.size()):
             var part: MeshInstance3D=head.get_node_or_null(NodePath(LABELS[index])) as MeshInstance3D
-            if not _opaque(part,head) or not part.visible:
+            if not _opaque(part,head) or not part.visible or (index in [2,3] and (part.material_override as StandardMaterial3D).normal_enabled):
                 return false
             var original: Mesh=part.mesh
             if index<4 and not original is ArrayMesh:
@@ -81,7 +81,7 @@ static func select(model: Node3D,enabled: bool)->bool:
             return false
         var row: Dictionary=rows[index]
         var part: MeshInstance3D=head.get_node_or_null(NodePath(LABELS[index])) as MeshInstance3D
-        if not _opaque(part,head) or part.get_instance_id()!=row.get("id",-1):
+        if not _opaque(part,head) or part.get_instance_id()!=row.get("id",-1) or (index in [2,3] and (part.material_override as StandardMaterial3D).normal_enabled):
             return false
         var original: Mesh=row.get("original") as Mesh
         var candidate: Mesh=row.get("candidate") as Mesh

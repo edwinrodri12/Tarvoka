@@ -15,6 +15,7 @@ const GuardPackFinish = preload("res://scripts/ui/InfantryGuardPackFinish.gd")
 const GuardFaceFinish = preload("res://scripts/ui/InfantryGuardFaceFinish.gd")
 const GuardJawReview = preload("res://scripts/ui/InfantryGuardJawReview.gd")
 const GuardMaskReview = preload("res://scripts/ui/InfantryGuardLowerMaskReview.gd")
+const GuardMaskSurfaceReview = preload("res://scripts/ui/InfantryGuardMaskSurfaceReview.gd")
 const GuardHeadComparison = preload("res://scripts/ui/InfantryGuardHeadComparison.gd")
 const GuardShellComparison = preload("res://scripts/ui/InfantryGuardShellComparison.gd")
 const GuardLowerBodyReview = preload("res://scripts/ui/InfantryGuardLowerBodyReview.gd")
@@ -351,6 +352,8 @@ var _guard_head_click_serial: int = 0
 var _guard_head_click_receipt: Dictionary = {}
 var _guard_shell_click_serial: int = 0
 var _guard_shell_click_receipt: Dictionary = {}
+var _guard_mask_surface_click_serial: int = 0
+var _guard_mask_surface_click_receipt: Dictionary = {}
 # One live actor, at most three variants; no global resource pool.
 var _guard_face_cache_owner_id: int = 0
 var _guard_face_cache: Dictionary = {}
@@ -745,7 +748,7 @@ func _a02_web_entry_report()->void:
 # input, remote callbacks, alternate geometry or scene manipulation.
 # Runtime evidence reads the actual rendered model, not the requested URL.
 func _guard_entry_evidence()->Dictionary:
-    if _role!="line" or not is_instance_valid(model_root):
+    if not _guard_web_role_active() or not is_instance_valid(model_root):
         return {}
     var physical: bool=bool(model_root.get_meta(GuardGripReview.FLAG,false))
     var visible_meshes: int=0
@@ -786,7 +789,7 @@ func _guard_entry_evidence()->Dictionary:
         "contacts":contacts,"curved_shoulders":bool(model_root.get_meta(GuardShoulderReview.FLAG,false)),
         "seated_damage":bool(model_root.get_meta("tarvoka_guard_damage_seated",false)),
         "framing":_guard_framing_evidence(),"boot_finish":_guard_boot_evidence(),"helmet_trim":_guard_trim_evidence(),"armor_finish":_guard_armor_evidence(),"pack_finish":_guard_pack_evidence(),"face_finish":_guard_face_evidence(),"lower_face_review":_guard_lower_face_evidence(),
-        "lower_body_review":_guard_lower_body_evidence(),"head_review":_guard_head_comparison_evidence(),"shell_review":_guard_shell_comparison_evidence()}
+        "lower_body_review":_guard_lower_body_evidence(),"head_review":_guard_head_comparison_evidence(),"shell_review":_guard_shell_comparison_evidence(),"mask_surface_review":_guard_mask_surface_evidence()}
 
 func _guard_boot_evidence()->Dictionary:
     if not is_instance_valid(model_root) or not bool(model_root.get_meta(GuardBootFinish.FLAG,false)):
@@ -938,6 +941,27 @@ func _guard_shell_comparison_evidence()->Dictionary:
             "visible":part.is_visible_in_tree(),"opaque":true})
     return {"active":active,"parts":parts}
 
+# Read-only identity from the actual three UV-free armor meshes.
+func _guard_mask_surface_evidence()->Dictionary:
+    if not _guard_web_role_active() or not GuardHeadComparison.eligible(model_root) or not model_root.has_meta(GuardMaskReview.FLAG) or not model_root.has_meta(GuardJawReview.FLAG):
+        return {}
+    var head: Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
+    if not is_instance_valid(head):
+        return {}
+    var parts: Array[Dictionary]=[]
+    for i in range(GuardMaskSurfaceReview.LABELS.size()):
+        var label: String=GuardMaskSurfaceReview.LABELS[i]
+        var part: MeshInstance3D=head.get_node_or_null(NodePath(label)) as MeshInstance3D
+        if not GuardHeadComparison._opaque(part,head) or not part.visible or not part.mesh is ArrayMesh:
+            return {}
+        var count: int=int(part.mesh.get_faces().size()/3)
+        if count!=(44 if i==0 else 80) or (part.material_override as StandardMaterial3D).normal_enabled:
+            return {}
+        parts.append({"name":label,"mesh_id":str(part.mesh.get_instance_id()),
+            "material_id":str(part.material_override.get_instance_id()),"triangles":count,
+            "visible":part.is_visible_in_tree(),"opaque":true})
+    return {"active":model_root.has_meta(GuardMaskSurfaceReview.FLAG),"parts":parts}
+
 # Read-only browser pointer evidence, using real clipped native controls.
 # Report only changes, at a bounded rate; never expose callable game actions.
 func _guard_control_full_rect(control: Control)->Array[float]:
@@ -952,10 +976,26 @@ func _guard_control_full_rect(control: Control)->Array[float]:
     var b: Vector2=(box.end-area.position)/area.size
     return [a.x,a.y,b.x,b.y]
 
+func _guard_web_role_active()->bool:
+    return _role=="line" and (category_picker==null or category_picker.selected==0)
+
+# Receipts belong to the current actor. Retain monotonic serials, but clear
+# all actor-specific values synchronously at selection boundaries.
+func _guard_clear_web_receipts()->void:
+    _guard_control_last=""
+    _guard_control_clock=0.0
+    _guard_face_click_receipt={}
+    _guard_lower_body_click_receipt={}
+    _guard_head_click_receipt={}
+    _guard_shell_click_receipt={}
+    _guard_mask_surface_click_receipt={}
+    if OS.has_feature("web"):
+        JavaScriptBridge.eval("window.__tarvokaGuardControls={};window.__tarvokaGuardEntry={}",true)
+
 func _guard_web_controls_snapshot()->Dictionary:
-    if _role!="line" or (category_picker!=null and category_picker.selected!=0) or not is_instance_valid(_guard_grip_panel):
+    if not _guard_web_role_active() or not is_instance_valid(_guard_grip_panel):
         return {}
-    var result: Dictionary={"role":"line","tab":studio_active_tab,"camera":_logistic_control_rect(studio_tab_camera),"buttons":{},"scroll":[],"scrollbar":{},"last_face_selection":_guard_face_click_receipt,"last_lower_body_selection":_guard_lower_body_click_receipt,"last_head_selection":_guard_head_click_receipt,"last_shell_selection":_guard_shell_click_receipt}
+    var result: Dictionary={"role":"line","tab":studio_active_tab,"camera":_logistic_control_rect(studio_tab_camera),"buttons":{},"scroll":[],"scrollbar":{},"last_face_selection":_guard_face_click_receipt,"last_lower_body_selection":_guard_lower_body_click_receipt,"last_head_selection":_guard_head_click_receipt,"last_shell_selection":_guard_shell_click_receipt,"last_mask_surface_selection":_guard_mask_surface_click_receipt}
     var ancestor: Node=_guard_grip_panel.get_parent()
     while ancestor!=null:
         if ancestor is ScrollContainer:
@@ -981,6 +1021,7 @@ func _guard_web_controls_snapshot()->Dictionary:
             "Biselado inferior · comparar": key="lower_body"
             "Casco curvo · comparar": key="head_compare"
             "Carcasa y cuello · comparar": key="shell_compare"
+            "Acabado de máscara · comparar": key="mask_surface"
         if not key.is_empty():
             var font: Font=button.get_theme_font("font")
             var text_width: float=font.get_string_size(button.text,HORIZONTAL_ALIGNMENT_LEFT,-1,button.get_theme_font_size("font_size")).x
@@ -997,7 +1038,9 @@ func _guard_web_controls_snapshot()->Dictionary:
 func _guard_web_control_tick(delta: float)->void:
     if not OS.has_feature("web"):
         return
-    if _role!="line" and _guard_control_last.is_empty():
+    if not _guard_web_role_active():
+        if not _guard_control_last.is_empty():
+            _guard_clear_web_receipts()
         return
     _guard_control_clock+=maxf(0.0,delta)
     if _guard_control_clock<0.20:
@@ -1009,12 +1052,15 @@ func _guard_web_control_tick(delta: float)->void:
         JavaScriptBridge.eval("window.__tarvokaGuardControls="+encoded,true)
         _guard_control_last=encoded
     if snapshot.is_empty():
-        _guard_control_last=""
+        _guard_clear_web_receipts()
 
 func _guard_web_entry_report()->void:
     if not OS.has_feature("web"):
         return
     await get_tree().process_frame
+    if not _guard_web_role_active():
+        _guard_clear_web_receipts()
+        return
     var evidence: Dictionary=_guard_entry_evidence()
     JavaScriptBridge.eval("window.__tarvokaGuardEntry="+JSON.stringify(evidence),true)
 
@@ -1881,6 +1927,7 @@ func _install_unified_studio_navigation() -> void:
     _button(_guard_grip_panel,"Casco curvo · comparar",_guard_head_comparison_button)
     _button(_guard_grip_panel,"Carcasa y cuello · comparar",_guard_shell_comparison_button)
     _button(_guard_grip_panel,"Biselado inferior · comparar",_guard_lower_body_button)
+    _button(_guard_grip_panel,"Acabado de máscara · comparar",_guard_mask_surface_comparison_button)
     _guard_grip_panel.hide()
     _engineer_history_panel=VBoxContainer.new()
     _engineer_history_panel.name="IngenieroHistorialInspeccion"
@@ -3413,6 +3460,8 @@ func _guard_face_cache_clear(owner_id: int)->void:
     _guard_face_cache_builds=0
     _guard_face_cache_hits=0
 
+# The lower-face variant cache owns the base resources, not the optional
+# shading overlay. A corrupt active overlay must fail the same preflight.
 func _guard_face_rows(actor: Node3D)->Array[Dictionary]:
     var rows: Array[Dictionary]=[]
     if not is_instance_valid(actor):
@@ -3420,11 +3469,19 @@ func _guard_face_rows(actor: Node3D)->Array[Dictionary]:
     var head: Node3D=actor.find_child("CabezaRig",true,false) as Node3D
     if head==null:
         return rows
+    var originals: Dictionary={}
+    if actor.has_meta(GuardMaskSurfaceReview.FLAG):
+        originals=GuardMaskSurfaceReview.original_meshes(actor)
+        if originals.size()!=3:
+            return []
     for label in [GuardJawReview.CHEEK%-1,GuardJawReview.CHEEK%1,GuardJawReview.CHIN]:
         var part: MeshInstance3D=head.get_node_or_null(NodePath(label)) as MeshInstance3D
         if not GuardFaceFinish._valid(part,head):
             return []
-        rows.append({"mesh":part.mesh,"material":part.material_override,"transform":part.transform})
+        var mesh: Mesh=originals.get(label,part.mesh) as Mesh
+        if mesh==null:
+            return []
+        rows.append({"mesh":mesh,"material":part.material_override,"transform":part.transform})
     return rows
 
 func _guard_swap_lower_face()->bool:
@@ -3466,6 +3523,10 @@ func _guard_swap_lower_face()->bool:
         elif not mesh is ArrayMesh or mesh.get_faces().size()!=expected*3:
             return false
         live_parts.append(live)
+    # Restore an optional overlay only after the target variant is valid.
+    # If preflight fails, the current candidate and cache remain untouched.
+    if model_root.has_meta(GuardMaskSurfaceReview.FLAG) and not GuardMaskSurfaceReview.select(model_root,false):
+        return false
     # Commit only after all three candidates and their envelopes are valid.
     if not same_owner:
         _guard_face_cache_clear(_guard_face_cache_owner_id)
@@ -3568,6 +3629,35 @@ func _guard_lower_body_button()->void:
         return
     if status_label!=null:
         status_label.text="Guardia · biselado inferior de prueba · misma malla base" if enabled else "Guardia · equipamiento inferior original"
+    if OS.has_feature("web"):
+        _guard_web_entry_report.call_deferred()
+
+func _guard_mask_surface_comparison_button()->void:
+    if _role!="line" or infantry_review_lod!=8 or not infantry_review_v2 or not _guard_inspection_frame or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
+        return
+    if _guard_lower_face_review!=2 or not _guard_face_selection_current(2):
+        if status_label!=null:
+            status_label.text="Guardia · selecciona primero Máscara · prueba"
+        return
+    var actor_id: int=model_root.get_instance_id()
+    var viewport_id: int=preview.get_instance_id() if is_instance_valid(preview) else 0
+    var prior_camera: Transform3D=camera.global_transform if is_instance_valid(camera) else Transform3D.IDENTITY
+    var prior_size: float=camera.size if is_instance_valid(camera) else 0.0
+    var enabled: bool=not model_root.has_meta(GuardMaskSurfaceReview.FLAG)
+    var accepted: bool=GuardMaskSurfaceReview.select(model_root,enabled)
+    if OS.has_feature("web"):
+        _guard_mask_surface_click_serial+=1
+        _guard_mask_surface_click_receipt={"serial":_guard_mask_surface_click_serial,"requested":enabled,
+            "accepted":accepted,"active":model_root.has_meta(GuardMaskSurfaceReview.FLAG),
+            "same_actor":is_instance_valid(model_root) and model_root.get_instance_id()==actor_id,
+            "same_viewport":viewport_id!=0 and is_instance_valid(preview) and preview.get_instance_id()==viewport_id,
+            "same_camera":is_instance_valid(camera) and camera.global_transform==prior_camera and camera.size==prior_size}
+    if not accepted:
+        if status_label!=null:
+            status_label.text="Guardia · acabado de máscara no disponible para esta selección"
+        return
+    if status_label!=null:
+        status_label.text="Guardia · máscara con acabado superficial" if enabled else "Guardia · máscara original restaurada"
     if OS.has_feature("web"):
         _guard_web_entry_report.call_deferred()
 
@@ -7214,6 +7304,8 @@ func _stage_p06() -> int:
 
 func _display_role(role: String) -> void:
     _guard_face_focus_release()
+    if _role=="line":
+        _guard_clear_web_receipts()
     # Role selection unconditionally replaces the preview model.
     _guard_face_cache_clear(_guard_face_cache_owner_id)
     _guard_inspection_frame=false
@@ -7573,6 +7665,8 @@ func _display_role(role: String) -> void:
 func _switch_category(index: int) -> void:
     if index!=0:
         _guard_face_focus_release()
+        if _role=="line":
+            _guard_clear_web_receipts()
         _logistic_v95_requested=false
     if _role=="infantry_logistic":
         _logistic_cancel_motion()
