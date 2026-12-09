@@ -13,7 +13,7 @@ const pck=process.env.M03_EXPECTED_BUNDLE||'';
 const out=process.env.M03_TOUCH_OUT||'build/qa/m03-mobile-touch';
 const root=process.env.M03_ARCHIVE_ROOT;
 const base=new URL(process.env.M03_TOUCH_BASE||'http://127.0.0.1:8137/');
-const versions=Object.freeze({'V1.29':5876,'V1.30':5876,'V1.31':5876,'V1.32':5876,'V1.33':5900,'V1.34':5900,'V1.35':5900});
+const versions=Object.freeze({'V1.29':5876,'V1.30':5876,'V1.31':5876,'V1.32':5876,'V1.33':5900,'V1.34':5900,'V1.35':5900,'V1.36':5900});
 const labels=['NAVEGAR','DETENER','ATACAR','HUNDIMIENTO','IMPACTO','EXPLOSIÓN','REPARAR','REINICIAR'];
 const report={schema:1,source_commit:source,bundle_sha256:pck,viewport:[844,390],frames:{},events:[],errors:[]};
 async function main(){
