@@ -52,6 +52,8 @@ func _run() -> void:
     assert(int(rival_radar["owned_cities"]) == 1)
     assert(battle == initial)
 
+    _check_public_radar_authority()
+
     var relay_battle: Dictionary = Session.start([own,enemy],terrain,0,true,true,true,false)
     var relays: Dictionary = Radar.build(relay_battle)
     assert(relays["valid"])
@@ -169,3 +171,77 @@ func _run() -> void:
             assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(path)) == OK)
     print("PASS objectives radar: real win modes, no fog leaks, allied warnings, tabs, safe map navigation and no battle mutation")
     quit(0)
+
+# Every number in the radar must come from a public, typed record.
+func _check_public_radar_authority() -> void:
+    var row_cases: int = 0
+    var ledger_cases: int = 0
+    var signal_cases: int = 0
+    var owner_cases: int = 0
+    var income_cases: int = 0
+    for side in [0,1]:
+        var own: Dictionary = Roles.make_unit("A",side,Vector2i(1,1),"line")
+        own["hp"] = 2
+        var base: Dictionary = Session.start([own,Roles.make_unit("X",1-side,Vector2i(8,5),"line")],Scenarios.terrain(0),side,false,true,true,false)
+        var normal: Dictionary = Radar.build(base,side)
+        assert(normal["valid"] and normal["summary"].begins_with("1 unidades"))
+        assert(normal["alert_count"] == 1 and normal["income"] == Economy.income_for(base["economy"],side))
+        var rows_only: Dictionary = base.duplicate(true)
+        rows_only.erase("economy")
+        rows_only.erase("control")
+        for field in ["id","faction","hp","pos"]:
+            var invalid: Array = {"id":[null,"",3,false,{},[]],
+                "faction":[null,str(side),float(side),bool(side),-1,{}],
+                "hp":[null,"2",2.0,true,0,{}],
+                "pos":[null,"1,1",Vector2(1,1),Vector2i(-1,1),Vector2i(99,1),{}]}[field]
+            for value in invalid:
+                var state: Dictionary = rows_only.duplicate(true)
+                state["units"][0][field] = value
+                var frozen: Dictionary = state.duplicate(true)
+                var report: Dictionary = Radar.build(state,side)
+                assert(report["valid"] and report["summary"].begins_with("0 unidades"))
+                assert(report["alerts"].is_empty() and report["alert_count"] == 0 and state == frozen)
+                row_cases += 1
+        for value in [null,"2500",2500.0,true,-1,{}]:
+            var state: Dictionary = base.duplicate(true)
+            state["economy"]["credits"][side] = value
+            var frozen: Dictionary = state.duplicate(true)
+            var report: Dictionary = Radar.build(state,side)
+            assert(report["summary"].contains("— créditos") and report["income"] == normal["income"])
+            assert(state == frozen)
+            ledger_cases += 1
+        for field in ["score","target"]:
+            for value in [null,"10",10.0,true,-1,{}]:
+                var state: Dictionary = base.duplicate(true)
+                if field == "score":
+                    state["control"]["scores"][side] = value
+                else:
+                    state["control"]["target"] = value
+                var frozen: Dictionary = state.duplicate(true)
+                assert(Radar.build(state,side)["objective"] == "Control de relés" and state == frozen)
+                signal_cases += 1
+        for value in [null,"0",0.0,true,-2,2]:
+            var state: Dictionary = base.duplicate(true)
+            state["control"]["nodes"][0]["owner"] = value
+            var frozen: Dictionary = state.duplicate(true)
+            var report: Dictionary = Radar.build(state,side)
+            assert(report["relays"].size() == normal["relays"].size())
+            assert(report["relays"][0]["owner"] == -2 and report["relays"][0]["status"] == "Control sin confirmar")
+            assert(state == frozen)
+            owner_cases += 1
+        var city: Dictionary = base.duplicate(true)
+        var removed: int = 0
+        for site in city["economy"]["sites"]:
+            if site["kind"] == "city" and site["owner"] == side:
+                site["owner"] = str(side)
+                removed += 1
+                break
+        assert(removed == 1)
+        var frozen: Dictionary = city.duplicate(true)
+        var report: Dictionary = Radar.build(city,side)
+        assert(report["owned_cities"] == normal["owned_cities"]-1)
+        assert(report["income"] == normal["income"]-Economy.CITY_INCOME and city == frozen)
+        income_cases += 1
+        assert(Radar.build(base,side) == normal)
+    assert(row_cases == 48 and ledger_cases == 12 and signal_cases == 24 and owner_cases == 12 and income_cases == 2)
+    print("PASS radar public authority: 48 malformed units, 12 invalid credit values, 24 invalid score fields, 12 unknown owners, 2 exact income corrections")
