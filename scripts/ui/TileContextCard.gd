@@ -42,21 +42,43 @@ func _ready() -> void:
     hide()
 
 func bind_context(data: Dictionary) -> void:
-    var category: String = str(data.get("kind","none"))
-    if category not in ["terrain","building","unknown"]:
-        hide()
+    var category: Variant=data.get("kind")
+    if not category is String or category not in ["terrain","building","unknown"] or not data.get("location") is String or data["location"].is_empty():
+        _clear_context()
         return
-    var owner: String = str(data.get("owner",""))
-    title_label.text = "%s  ·  %s%s" % [str(data.get("title","")),
-        str(data.get("location","")),("  ·  "+owner) if category == "building" else ""]
-    mobility_label.text = str(data.get("movement",""))
-    defense_label.text = str(data.get("defense",""))
-    status_label.text = str(data.get("status",""))
-    status_label.visible = not status_label.text.is_empty()
-    if category == "unknown":
+    if category=="unknown":
+        # Do not retain or display any stale terrain, owner or income in a
+        # hidden tile. Only the public coordinate belongs in this ribbon.
+        title_label.text="ZONA SIN EXPLORAR  ·  "+data["location"]
+        mobility_label.text=""
+        defense_label.text=""
         mobility_label.hide()
         defense_label.hide()
-    else:
-        mobility_label.show()
-        defense_label.show()
+        status_label.text="El terreno permanece oculto. Envia una unidad exploradora."
+        status_label.show()
+        show()
+        return
+    for field in ["title","movement","defense","status"]:
+        if not data.get(field) is String:
+            _clear_context()
+            return
+    var owner: Variant=data.get("owner","")
+    if category=="building" and (not owner is String or owner not in ["Aliado","Rival","Neutral","Sin confirmar"]):
+        _clear_context()
+        return
+    title_label.text="%s  ·  %s%s" % [data["title"],data["location"],("  ·  "+owner) if category=="building" else ""]
+    mobility_label.text=data["movement"]
+    defense_label.text=data["defense"]
+    status_label.text=data["status"]
+    status_label.visible=not status_label.text.is_empty()
+    mobility_label.show()
+    defense_label.show()
     show()
+
+func _clear_context() -> void:
+    for label in [title_label,mobility_label,defense_label,status_label]:
+        label.text=""
+        label.hide()
+    # A valid rebind restores the title even after a malformed projection.
+    title_label.show()
+    hide()
