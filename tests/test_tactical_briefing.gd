@@ -3,11 +3,16 @@ extends SceneTree
 const Report = preload("res://scripts/ui/BattleReport.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
+const Navigation = preload("res://scripts/ui/QuickUnitNavigation.gd")
+const Results = preload("res://scripts/ui/ResultsData.gd")
+const Session = preload("res://scripts/core/BattleSession.gd")
+const Scenarios = preload("res://scripts/core/Scenarios.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
 
 func _run() -> void:
+    _check_confirmed_facts()
     var plain: Array = []
     for y in range(8):
         var row: Array = []
@@ -85,3 +90,54 @@ func _run() -> void:
     main.queue_free()
     print("PASS tactical briefing: 4 viewer-specific counters, strict fog privacy, correct second player and read-only command UI")
     quit(0)
+
+# The operational counts, identity shortcuts and terminal wrapper use the
+# same confirmed records. No legacy terminal call may disclose active fog.
+func _check_confirmed_facts() -> void:
+    var cases: int = 0
+    var phases: int = 0
+    for side in [0,1]:
+        for fog in [false,true]:
+            var first: Dictionary = Roles.make_unit("A",side,Vector2i(1,1),"line")
+            var second: Dictionary = Roles.make_unit("B",side,Vector2i(1,2),"line")
+            first["vision"] = 1
+            second["vision"] = 1
+            var base: Dictionary = Session.start([first,second,Roles.make_unit("X",1-side,Vector2i(8,5),"line")],Scenarios.terrain(0),side,fog)
+            base["units"][0]["hp"] = 2
+            var canonical: Dictionary = Report.operational_snapshot(base,side)
+            assert(canonical["allies"] == 2 and canonical["move_ready"] == 2 and canonical["attack_ready"] == 2)
+            assert(canonical["contacts"] == (0 if fog else 1))
+            assert(Report.terminal_summary(base,side).is_empty())
+            for mode in range(6):
+                var state: Dictionary = base.duplicate(true)
+                match mode:
+                    0: state["units"].append(state["units"][0].duplicate(true))
+                    1: state["units"][2]["id"] = "A"
+                    2:
+                        state["units"][2]["id"] = "A"
+                        state["units"][2]["hp"] = 0
+                    3: state["units"][0]["pos"] = Vector2i(-1,1)
+                    4: state["units"][0]["hp"] = "2"
+                    5: state["units"][0]["faction"] = str(side)
+                var frozen: Dictionary = state.duplicate(true)
+                var facts: Dictionary = Report.operational_snapshot(state,side)
+                assert(facts["allies"] == 1 and facts["hp"] == base["units"][1]["hp"])
+                assert(facts["move_ready"] == 1 and facts["attack_ready"] == 1)
+                assert(facts["contacts"] == (0 if fog or mode in [1,2] else 1))
+                assert(Navigation.queues(state,side)["ready"][0]["id"] == "B")
+                assert(Report.terminal_summary(state,side).is_empty() and state == frozen)
+                cases += 1
+            for value in [null,"0",0.0,true,-1,2]:
+                var state: Dictionary = base.duplicate(true)
+                state["winner"] = value
+                assert(Report.terminal_summary(state,side).is_empty())
+                phases += 1
+            var terminal: Dictionary = base.duplicate(true)
+            terminal["winner"] = side
+            assert(Report.terminal_summary(terminal,side) == Results.banner(terminal,side)["summary"])
+            assert(Report.terminal_summary(terminal,side).contains("HP restante:"))
+            terminal["units"][0]["hp"] = "2"
+            assert(Report.terminal_summary(terminal,side).is_empty())
+            assert(Report.operational_snapshot(base,side) == canonical)
+    assert(cases == 24 and phases == 24)
+    print("PASS briefing confirmed identities: 24 ambiguous or invalid records, 24 denied terminal phases, exact valid summary recovery")
