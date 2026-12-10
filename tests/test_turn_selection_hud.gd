@@ -1,5 +1,7 @@
 extends SceneTree
 
+const Storage = preload("res://tests/qa_isolated_user_data.gd")
+
 const Readout = preload("res://scripts/ui/BattleTurnReadout.gd")
 const Navigation = preload("res://scripts/ui/QuickUnitNavigation.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
@@ -11,6 +13,10 @@ func _initialize() -> void:
     call_deferred("_run")
 
 func _run() -> void:
+    if not Storage.begin("turn_selection_hud"):
+        push_error("turn_selection_hud QA requires an isolated profile")
+        quit(1)
+        return
     var ally: Dictionary = Roles.make_unit("A",0,Vector2i(1,2),"tank")
     var enemy: Dictionary = Roles.make_unit("X",1,Vector2i(2,2),"tank")
     var state: Dictionary = Session.start([ally,enemy],Scenarios.terrain(0),0,true,false,true,true)
@@ -98,6 +104,12 @@ func _run() -> void:
     assert(not main.turn_banner.visible)
     _check_strategic_header_cache(main)
     main.queue_free()
+    await process_frame
+    if not Storage.finish(["user://tarvoka_autosave_v1.json", "user://tarvoka_battle_v1.json", "user://tarvoka_display_preferences_v1.cfg"]):
+        push_error("turn_selection_hud QA could not clean its isolated profile")
+        quit(1)
+        return
+    print("PASS turn_selection_hud profile isolation: Main uses temporary player data")
     print("PASS turn/selection HUD: legal unit statuses, hotseat, safe fog, pending orders, turn cue and battery saver")
     quit(0)
 

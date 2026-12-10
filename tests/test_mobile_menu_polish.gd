@@ -1,5 +1,7 @@
 extends SceneTree
 
+const Storage = preload("res://tests/qa_isolated_user_data.gd")
+
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 
@@ -7,6 +9,10 @@ func _initialize() -> void:
     call_deferred("_run")
 
 func _run() -> void:
+    if not Storage.begin("mobile_menu_polish"):
+        push_error("mobile_menu_polish QA requires an isolated profile")
+        quit(1)
+        return
     var main: Control = load("res://scenes/Main.tscn").instantiate()
     root.add_child(main)
     await process_frame
@@ -113,5 +119,11 @@ func _run() -> void:
     assert(setup.options()["factions"] == picks)
 
     main.queue_free()
+    await process_frame
+    if not Storage.finish(["user://tarvoka_autosave_v1.json", "user://tarvoka_battle_v1.json", "user://tarvoka_display_preferences_v1.cfg"]):
+        push_error("mobile_menu_polish QA could not clean its isolated profile")
+        quit(1)
+        return
+    print("PASS mobile_menu_polish profile isolation: Main uses temporary player data")
     print("PASS mobile menu polish: compact home, authentic commander cards and adaptive faction dossier")
     quit(0)
