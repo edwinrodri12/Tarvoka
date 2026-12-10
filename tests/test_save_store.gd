@@ -5,7 +5,9 @@ const Session = preload("res://scripts/core/BattleSession.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
 
 func _initialize() -> void:
-    var path := "user://tarvoka_test_save.json"
+    var root := "user://tarvoka_save_store_test_" + str(OS.get_process_id()) + "_" + str(Time.get_ticks_usec())
+    assert(DirAccess.make_dir_absolute(ProjectSettings.globalize_path(root)) == OK)
+    var path := root + "/battle.json"
     var terrain: Array = []
     for y in range(8):
         var row: Array = []
@@ -26,7 +28,7 @@ func _initialize() -> void:
     # Check aliases of an EXISTING save, not just nonexistent paths:
     # a rejected read must not expose it and a rejected write must not
     # replace it or create a backup. All fixtures stay inside user://.
-    var folder := "user://tarvoka_path_guard_test"
+    var folder := root + "/path_guard"
     assert(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(folder)) == OK)
     var nested := folder + "/slot.json"
     for suffix in ["", ".bak", ".tmp"]:
@@ -38,9 +40,9 @@ func _initialize() -> void:
     var aliases: Array[String] = [
         folder + "/./slot.json",
         folder + "//slot.json",
-        folder + "/../tarvoka_path_guard_test/slot.json",
-        "user://./tarvoka_path_guard_test/slot.json",
-        "user://tarvoka_path_guard_test\\slot.json"
+        folder + "/../path_guard/slot.json",
+        "user://./" + folder.substr("user://".length()) + "/slot.json",
+        folder + "\\slot.json"
     ]
     for alias in aliases:
         assert(not Store.save(changed,alias))
@@ -65,6 +67,11 @@ func _initialize() -> void:
     assert(Store.load(path).is_empty())
     _check_interrupted_writes(state)
     _check_staged_snapshot_identity(state)
+    _check_recovery_matrix(state,root)
+    for suffix in ["",".bak",".tmp"]:
+        if FileAccess.file_exists(path+suffix):
+            assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix)) == OK)
+    assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(root)) == OK)
     print("PASS save store: roundtrip, rejected invalid state/path, malformed and missing file")
     quit(0)
 
@@ -197,3 +204,61 @@ func _check_staged_snapshot_identity(initial: Dictionary) -> void:
     assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(folder)) == OK)
     assert(checked == 12)
     print("PASS staged save identity: 12 filesystem checks, wrong valid snapshots rejected before rotation")
+
+
+# Model crash leftovers independently of Store.save, so no writer can
+# normalize the malformed fixtures before the reader is exercised.
+func _check_recovery_matrix(initial: Dictionary, root: String) -> void:
+    var path := root + "/matrix.json"
+    var current: Dictionary = initial.duplicate(true)
+    current["units"][0]["hp"] = 9
+    var uncommitted: Dictionary = initial.duplicate(true)
+    uncommitted["units"][0]["hp"] = 8
+    var prior_raw: String = Codec.encode(initial)
+    var current_raw: String = Codec.encode(current)
+    var staged_raw: String = Codec.encode(uncommitted)
+    assert(not prior_raw.is_empty() and not current_raw.is_empty() and not staged_raw.is_empty())
+    var incompatible: Dictionary = JSON.parse_string(current_raw)
+    incompatible["version"] = 999
+    var primary_cases: Array = [null,current_raw,current_raw.substr(0,current_raw.length()-1),
+        JSON.stringify(incompatible)," ".repeat(Store.MAX_BYTES+1)]
+    var backup_cases: Array = [null,prior_raw,"{broken",JSON.stringify(incompatible)]
+    var staged_cases: Array = [null,staged_raw]
+    var checked := 0
+    for primary in primary_cases:
+        for backup in backup_cases:
+            for staged in staged_cases:
+                var fixtures: Array = [primary,backup,staged]
+                var suffixes: Array[String] = ["",".bak",".tmp"]
+                for i in range(suffixes.size()):
+                    var fixture_path: String = path + suffixes[i]
+                    if FileAccess.file_exists(fixture_path):
+                        assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(fixture_path)) == OK)
+                    if fixtures[i] != null:
+                        _write_fixture(fixture_path,str(fixtures[i]))
+                var expected: Dictionary = {}
+                var recovered := false
+                if primary == current_raw:
+                    expected = current
+                elif backup == prior_raw:
+                    expected = initial
+                    recovered = true
+                assert(Store.load_report(path) == {"state":expected,"recovered":recovered})
+                assert(Store.load(path) == expected)
+                # Returned snapshots must not alias a later read or modify
+                # any of the three on-disk files (including stale staging).
+                var detached: Dictionary = Store.load(path)
+                if not detached.is_empty():
+                    detached["units"][0]["hp"] = 1
+                    assert(Store.load(path) == expected)
+                for i in range(suffixes.size()):
+                    var fixture_path: String = path + suffixes[i]
+                    assert(FileAccess.file_exists(fixture_path) == (fixtures[i] != null))
+                    if fixtures[i] != null:
+                        assert(FileAccess.get_file_as_string(fixture_path) == fixtures[i])
+                checked += 1
+    for suffix in ["",".bak",".tmp"]:
+        if FileAccess.file_exists(path+suffix):
+            assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix)) == OK)
+    assert(checked == 40)
+    print("PASS save recovery matrix: 40 primary/backup/staging combinations, read-only recovery")
