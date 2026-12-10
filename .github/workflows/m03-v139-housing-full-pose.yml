@@ -1,0 +1,39 @@
+name: TARVOKA M03 V1.39 housing full-pose parity
+on:
+  push:
+    branches: [qa/m03-v139-housing-full-pose-20261210]
+    paths: ['.github/workflows/m03-v139-housing-full-pose.yml']
+permissions:
+  contents: read
+jobs:
+  stability:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 17
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Measure actual full-ship housing locality with Godot 4.3
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m03-v139-housing-full-pose
+          git show 158bc3b8249081ae8f53996f51d2e03b8de37982:scripts/ui/M03CorvetteV1.gd >/tmp/m03-v138.gd
+          git rev-parse HEAD > build/qa/m03-v139-housing-full-pose/checkout.txt
+          sha256sum /tmp/m03-v138.gd scripts/ui/M03CorvetteV1.gd tests/test_m03_v139_housing_full_pose.gd > build/qa/m03-v139-housing-full-pose/source-sha256.txt
+          curl --fail --location --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/m03-v139-housing-full-pose/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/m03-v139-housing-full-pose/import.log; then exit 1; fi
+          timeout 480s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m03_v139_housing_full_pose.gd -- /tmp/m03-v138.gd 2>&1 | tee build/qa/m03-v139-housing-full-pose/stability.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' build/qa/m03-v139-housing-full-pose/stability.log; then exit 1; fi
+          grep -Fx 'PASS M03 V1.39 full-pose housing: 17 cases, 34 strict interventions and restores, five exact physical silhouettes' build/qa/m03-v139-housing-full-pose/stability.log
+          test "$(find build/qa/m03-v139-housing-full-pose -name '*.png' | wc -l)" -eq 117
+          sha256sum build/qa/m03-v139-housing-full-pose/*.png build/qa/m03-v139-housing-full-pose/stability.json > build/qa/m03-v139-housing-full-pose/raster-sha256.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-v139-housing-full-pose
+          path: build/qa/m03-v139-housing-full-pose/
+          retention-days: 14
