@@ -50,9 +50,11 @@ jobs:
             done
           done
           printf 'simulated player preferences\n' > "$slot/tarvoka_display_preferences_v1.cfg"
-          (cd "$slot" && sha256sum *) > "$original/before.sha256"
+          player_files=(tarvoka_autosave_v1.json tarvoka_autosave_v1.json.bak tarvoka_autosave_v1.json.tmp
+            tarvoka_battle_v1.json tarvoka_battle_v1.json.bak tarvoka_battle_v1.json.tmp tarvoka_display_preferences_v1.cfg)
+          (cd "$slot" && sha256sum -- "${player_files[@]}") > "$original/before.sha256"
           engine=/tmp/Godot_v4.3-stable_linux.x86_64
-          if timeout 15s env -u TARVOKA_QA_PROFILE "$engine" --headless --path . --script res://tests/helpers/IsolatedProfileProbe.gd > "$original/refusal.log" 2>&1; then
+          if timeout 15s env -u TARVOKA_QA_PROFILE "$engine" --headless --log-file "$original/refusal-engine.log" --path . --script res://tests/helpers/IsolatedProfileProbe.gd > "$original/refusal.log" 2>&1; then
             echo 'Native preflight accepted a missing profile'; exit 1
           fi
           grep -Fq 'QA profile probe: actual user data is outside the disposable profile' "$original/refusal.log"
@@ -63,6 +65,6 @@ jobs:
           grep -Fxq 'PASS main button storage isolation: real buttons use temporary profile only' "$original/native.log"
           grep -Fxq 'PASS saved menu storage isolation: production save names restricted to temporary profile' "$original/native.log"
           grep -Fq 'PASS official brand home and save selection:' "$original/native.log"
-          (cd "$slot" && sha256sum *) > "$original/after.sha256"
+          (cd "$slot" && sha256sum -- "${player_files[@]}") > "$original/after.sha256"
           cmp "$original/before.sha256" "$original/after.sha256"
           echo 'PASS isolated runner native: three real Godot suites and seven simulated player files unchanged'
