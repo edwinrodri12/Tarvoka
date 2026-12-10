@@ -39,11 +39,14 @@ MODE_FILES = ((MODES, "guard_mask_studio_modes_sha256"),
 MODE_PRELOADS = (HEAD, JAW, MASK, MASK_SURFACE, ROUNDED_MASK, CONTINUOUS_MASK, RELIEF_MASK)
 HELMET_PANEL = "scripts/ui/InfantryGuardHelmetPanelReview.gd"
 EAR_PANEL = "scripts/ui/InfantryGuardEarPanelReview.gd"
+VISOR_LAMINATE = "scripts/ui/InfantryGuardVisorLaminateReview.gd"
 PANEL_FILES = ((HELMET_PANEL, "guard_helmet_panel_sha256"),
-               (EAR_PANEL, "guard_ear_panel_sha256"))
+               (EAR_PANEL, "guard_ear_panel_sha256"),
+               (VISOR_LAMINATE, "guard_visor_laminate_sha256"))
 PANEL_PRELOADS = {
     HELMET_PANEL: ("scripts/ui/InfantryGuardHelmetShellReview.gd", "scripts/ui/InfantryGuardShellComparison.gd", "scripts/ui/InfantryGuardHeadComparison.gd", "scripts/ui/InfantryGuardBootFinish.gd", "scripts/ui/InfantryGuardMaskSurfaceReview.gd"),
     EAR_PANEL: ("scripts/ui/InfantryGuardFaceFinish.gd", "scripts/ui/InfantryGuardHeadComparison.gd", "scripts/ui/InfantryGuardMaskSurfaceReview.gd"),
+    VISOR_LAMINATE: (FACE, HEAD, CURVED, MASK_SURFACE),
 }
 MARKER = b"func _guard_entry_evidence()"
 ANCHOR = b"func _ready() -> void:\n    super._ready()\n"
@@ -113,12 +116,18 @@ def lower_face_files(adapter):
                     (b"GuardHeadComparison", b"GuardFaceFinish", b"GuardMaskSurfaceReview")),
                 "ear PBR missing certified head dependencies")
         files.append(PANEL_FILES[1])
+    if b"GuardVisorLaminateReview" in adapter:
+        require(all(marker in adapter for marker in
+                    (b"GuardHeadComparison", b"GuardFaceFinish", b"GuardMaskSurfaceReview")),
+                "optical visor missing certified curved head dependencies")
+        files.append(PANEL_FILES[2])
     return files
 
 
 def verify_panel_preloads(root, adapter):
     for helper, marker in ((HELMET_PANEL, b"GuardHelmetPanelReview"),
-                           (EAR_PANEL, b"GuardEarPanelReview")):
+                           (EAR_PANEL, b"GuardEarPanelReview"),
+                           (VISOR_LAMINATE, b"GuardVisorLaminateReview")):
         if marker not in adapter:
             continue
         token = ('preload("res://' + helper + '")').encode()

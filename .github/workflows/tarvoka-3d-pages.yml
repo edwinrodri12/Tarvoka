@@ -29,6 +29,8 @@ on:
       - "tools/test_review_guard_mask_studio_modes.py"
       - "tools/check_guard_ear_panel_webgl.cjs"
       - "tools/review_guard_ear_panel_webgl.py"
+      - "tools/check_guard_visor_laminate_webgl.cjs"
+      - "tools/review_guard_visor_laminate_webgl.py"
       - "tests/test_guard_ear_panel_studio.gd"
       - "tests/test_guard_helmet_panel_studio.gd"
       - "tools/test_audit_guard_webgl_provenance.py"
@@ -327,6 +329,8 @@ on:
       - "tools/test_review_guard_mask_studio_modes.py"
       - "tools/check_guard_ear_panel_webgl.cjs"
       - "tools/review_guard_ear_panel_webgl.py"
+      - "tools/check_guard_visor_laminate_webgl.cjs"
+      - "tools/review_guard_visor_laminate_webgl.py"
       - "tests/test_guard_ear_panel_studio.gd"
       - "tests/test_guard_helmet_panel_studio.gd"
       - "tools/test_audit_guard_webgl_provenance.py"
@@ -428,6 +432,7 @@ jobs:
       guard_navigation_sha256: ${{ steps.studio_identity.outputs.guard_navigation_sha256 }}
       guard_mask_studio_modes_sha256: ${{ steps.studio_identity.outputs.guard_mask_studio_modes_sha256 }}
       guard_ear_panel_sha256: ${{ steps.studio_identity.outputs.guard_ear_panel_sha256 }}
+      guard_visor_laminate_sha256: ${{ steps.studio_identity.outputs.guard_visor_laminate_sha256 }}
       guard_helmet_panel_sha256: ${{ steps.studio_identity.outputs.guard_helmet_panel_sha256 }}
       a07_edition: ${{ steps.studio_identity.outputs.a07_edition }}
       a08_edition: ${{ steps.studio_identity.outputs.a08_edition }}
@@ -549,6 +554,11 @@ jobs:
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardMaskStudioModes.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardHelmetPanelReview.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardEarPanelReview.gd
+          copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardVisorLaminateReview.gd
+          copy_infantry_dependency InfantryGuardVisorLaminateReview.gd InfantryGuardFaceFinish.gd
+          copy_infantry_dependency InfantryGuardVisorLaminateReview.gd InfantryGuardHeadComparison.gd
+          copy_infantry_dependency InfantryGuardVisorLaminateReview.gd InfantryGuardCurvedVisorReview.gd
+          copy_infantry_dependency InfantryGuardVisorLaminateReview.gd InfantryGuardMaskSurfaceReview.gd
           copy_infantry_dependency InfantryGuardHelmetPanelReview.gd InfantryGuardHelmetShellReview.gd
           copy_infantry_dependency InfantryGuardHelmetPanelReview.gd InfantryGuardShellComparison.gd
           copy_infantry_dependency InfantryGuardHelmetPanelReview.gd InfantryGuardHeadComparison.gd
@@ -1315,6 +1325,17 @@ jobs:
             done
             node --check /tmp/tarvoka-guard-panel-modes/check_guard_ear_panel_webgl.cjs
             (cd /tmp/tarvoka-guard-panel-modes && sha256sum *.cjs *.py > SHA256SUMS)
+          fi
+          rm -rf /tmp/tarvoka-guard-visor-replay
+          if grep -Fq 'InfantryGuardVisorLaminateReview.gd' scripts/ui/BastionStudioAdapter.gd; then
+            mkdir -p /tmp/tarvoka-guard-visor-replay
+            for file in check_guard_lower_face_webgl.cjs check_guard_visor_laminate_webgl.cjs review_guard_mask_studio_modes.py review_guard_visor_laminate_webgl.py; do
+              test -s "hq-android-v15/tools/$file"
+              cp "hq-android-v15/tools/$file" "/tmp/tarvoka-guard-visor-replay/$file"
+              cmp "hq-android-v15/tools/$file" "/tmp/tarvoka-guard-visor-replay/$file"
+            done
+            node --check /tmp/tarvoka-guard-visor-replay/check_guard_visor_laminate_webgl.cjs
+            (cd /tmp/tarvoka-guard-visor-replay && sha256sum *.cjs *.py > SHA256SUMS)
           fi
           rm -rf hq-android-v15
           test "$(find assets/buildings/hq_v15 -maxdepth 1 -name '*.png' | wc -l)" -eq 9
@@ -3746,6 +3767,13 @@ jobs:
                       resource = panel_root / filename
                       assert resource.is_file(), filename
                       info[key] = hashlib.sha256(resource.read_bytes()).hexdigest()
+              if "guard_visor_laminate_sha256" in info:
+                  assert "guard_helmet_panel_sha256" in info and "guard_ear_panel_sha256" in info
+                  visor_root = Path("/tmp/tarvoka-guard-visor-replay")
+                  for filename,key in (("check_guard_visor_laminate_webgl.cjs","guard_visor_laminate_replay_sha256"),("review_guard_visor_laminate_webgl.py","guard_visor_laminate_audit_sha256")):
+                      resource = visor_root / filename
+                      assert resource.is_file(), filename
+                      info[key] = hashlib.sha256(resource.read_bytes()).hexdigest()
           else:
               assert 'func _guard_entry_evidence()' not in adapter_text, 'Missing required Guard provenance receipt'
           (root / 'studio-version.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
@@ -3878,6 +3906,7 @@ jobs:
               output.write('guard_navigation_sha256=' + info.get('guard_navigation_sha256', '') + '\n')
               output.write('guard_mask_studio_modes_sha256=' + info.get('guard_mask_studio_modes_sha256', '') + '\n')
               output.write('guard_ear_panel_sha256=' + info.get('guard_ear_panel_sha256', '') + '\n')
+              output.write('guard_visor_laminate_sha256=' + info.get('guard_visor_laminate_sha256', '') + '\n')
               output.write('guard_helmet_panel_sha256=' + info.get('guard_helmet_panel_sha256', '') + '\n')
               output.write('a07_edition=' + info.get('a07', '') + '\n')
               output.write('a08_edition=' + info.get('a08', '') + '\n')
@@ -4538,6 +4567,64 @@ jobs:
         with:
           name: tarvoka-guard-ear-panel-webgl
           path: build/qa/guard-ear-panel-webgl/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Verify optional Guard optical visor in actual shared export
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! grep -Fq '"guard_visor_laminate_sha256"' build/web/studio-version.json; then
+            if grep -Fq 'InfantryGuardVisorLaminateReview.gd' scripts/ui/BastionStudioAdapter.gd; then
+              echo 'Missing optical visor export provenance' >&2
+              exit 1
+            fi
+            exit 0
+          fi
+          panel=/tmp/tarvoka-guard-visor-replay
+          out=build/qa/guard-visor-laminate-webgl
+          mkdir -p "$out"
+          (cd "$panel" && sha256sum -c SHA256SUMS)
+          cmp "$panel/check_guard_lower_face_webgl.cjs" /tmp/tarvoka-guard-lower-face-webgl.cjs
+          cmp "$panel/review_guard_mask_studio_modes.py" /tmp/tarvoka-guard-mask-modes/review_guard_mask_studio_modes.py
+          python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          m=json.loads(Path('build/web/studio-version.json').read_text())
+          root=Path('/tmp/tarvoka-guard-visor-replay')
+          for file,key in (('check_guard_visor_laminate_webgl.cjs','guard_visor_laminate_replay_sha256'),('review_guard_visor_laminate_webgl.py','guard_visor_laminate_audit_sha256'),('review_guard_mask_studio_modes.py','guard_mask_mode_audit_sha256')):
+              assert hashlib.sha256((root/file).read_bytes()).hexdigest()==m[key]
+          PY
+          python3 -m http.server 8139 --bind 127.0.0.1 --directory build/web >/tmp/guard-panel-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8139/studio-version.json -o /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8139/studio-version.json -o /dev/null
+          node "$panel/check_guard_visor_laminate_webgl.cjs" 2>&1 | tee "$out/pointer.log"
+          grep -Fq 'PASS GUARD OPTICAL VISOR REAL WEBGL POINTER' "$out/pointer.log"
+          cp build/web/studio-version.json "$out/"
+          /tmp/tarvoka-guard-audit-venv/bin/python "$panel/review_guard_visor_laminate_webgl.py" "$out" --commit "$(cat /tmp/tarvoka-studio-source-sha)" --bundle build/web/index.pck | tee "$out/independent-audit.json"
+          python3 -c 'import json; r=json.load(open("build/qa/guard-visor-laminate-webgl/independent-audit.json")); assert r["bundle_checked"] is True and r["frames"]==10 and len(r["packed_scripts"]["resources"])==30'
+          replay=build/qa/guard-visor-laminate-replay
+          mkdir -p "$replay"
+          cp "$panel"/*.cjs "$panel"/*.py build/web/studio-version.json scripts/ui/InfantryGuardVisorLaminateReview.gd scripts/ui/InfantryGuardHelmetPanelReview.gd "$out/independent-audit.json" "$replay/"
+          (cd "$replay" && sha256sum *.cjs *.py *.gd *.json > SHA256SUMS)
+      - name: Preserve exact tested Guard optical replay for public confirmation
+        if: steps.studio_identity.outputs.guard_visor_laminate_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-visor-laminate-replay
+          path: build/qa/guard-visor-laminate-replay/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Archive optional Guard optical visor WebGL evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-visor-laminate-webgl
+          path: build/qa/guard-visor-laminate-webgl/
           if-no-files-found: ignore
           retention-days: 14
       - name: Archive real Guard experimental WebGL pointer comparison
@@ -5832,6 +5919,66 @@ jobs:
         with:
           name: tarvoka-guard-ear-panel-public-confirmation
           path: /tmp/guard-ear-panel-public/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Retrieve exact tested Guard optical visor replay
+        if: needs.build.outputs.guard_visor_laminate_sha256 != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-guard-visor-laminate-replay
+          path: /tmp/guard-visor-laminate-tested
+      - name: Confirm actual public Guard optical visor desktop and landscape
+        id: guard_visor_laminate_public
+        if: needs.build.outputs.guard_visor_laminate_sha256 != ''
+        shell: bash
+        env:
+          GUARD_MODE_BASE: https://edwinrodri12.github.io/Tarvoka/
+          GUARD_MODE_MANIFEST: /tmp/guard-visor-laminate-tested/studio-version.json
+          GUARD_MODE_PCK: /tmp/guard-public-index.pck
+          GUARD_MODE_SOURCE: /tmp/guard-visor-laminate-tested/InfantryGuardVisorLaminateReview.gd
+          GUARD_MODE_EVIDENCE: /tmp/guard-visor-laminate-public
+          EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
+          EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
+          EXPECTED_VISOR: ${{ needs.build.outputs.guard_visor_laminate_sha256 }}
+          EXPECTED_HELMET: ${{ needs.build.outputs.guard_helmet_panel_sha256 }}
+        run: |
+          set -euo pipefail
+          root=/tmp/guard-visor-laminate-tested
+          (cd "$root" && sha256sum -c SHA256SUMS)
+          mkdir -p "$GUARD_MODE_EVIDENCE"
+          python3 - <<'PY'
+          import os,hashlib,json
+          from pathlib import Path
+          root=Path('/tmp/guard-visor-laminate-tested')
+          def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+          m=json.loads((root/'studio-version.json').read_text())
+          assert m==json.loads(Path('/tmp/guard-public-evidence/studio-version.json').read_text())
+          assert m['source_commit']==os.environ['EXPECTED_SOURCE'] and m['bundle_sha256']==os.environ['EXPECTED_BUNDLE'] and m['guard_visor_laminate_sha256']==os.environ['EXPECTED_VISOR'] and m['guard_helmet_panel_sha256']==os.environ['EXPECTED_HELMET']
+          for file,key in (('InfantryGuardVisorLaminateReview.gd','guard_visor_laminate_sha256'),('InfantryGuardHelmetPanelReview.gd','guard_helmet_panel_sha256'),('check_guard_lower_face_webgl.cjs','guard_pointer_replay_sha256'),('check_guard_visor_laminate_webgl.cjs','guard_visor_laminate_replay_sha256'),('review_guard_mask_studio_modes.py','guard_mask_mode_audit_sha256'),('review_guard_visor_laminate_webgl.py','guard_visor_laminate_audit_sha256')):
+              assert digest(root/file)==m[key],file
+          assert digest(Path(os.environ['GUARD_MODE_PCK']))==m['bundle_sha256']
+          pre=json.loads((root/'independent-audit.json').read_text())
+          assert pre['bundle_checked'] is True and pre['frames']==10 and pre['source_commit']==m['source_commit'] and pre['bundle_sha256']==m['bundle_sha256'] and len(pre['packed_scripts']['resources'])==30
+          PY
+          cp "$GUARD_MODE_MANIFEST" "$GUARD_MODE_EVIDENCE/studio-version.json"
+          node "$root/check_guard_visor_laminate_webgl.cjs" 2>&1 | tee "$GUARD_MODE_EVIDENCE/pointer.log"
+          grep -Fq 'PASS GUARD OPTICAL VISOR REAL WEBGL POINTER' "$GUARD_MODE_EVIDENCE/pointer.log"
+          /tmp/guard-public-venv/bin/python "$root/review_guard_visor_laminate_webgl.py" "$GUARD_MODE_EVIDENCE" --commit "$EXPECTED_SOURCE" --bundle "$GUARD_MODE_PCK" --base-url "$GUARD_MODE_BASE" | tee "$GUARD_MODE_EVIDENCE/independent-audit.json"
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          pre=json.loads(Path('/tmp/guard-visor-laminate-tested/independent-audit.json').read_text())
+          post=json.loads(Path(os.environ['GUARD_MODE_EVIDENCE'],'independent-audit.json').read_text())
+          assert post['bundle_checked'] is True and post['frames']==10 and post['packed_scripts']==pre['packed_scripts']
+          PY
+          cp "$root/SHA256SUMS" "$GUARD_MODE_EVIDENCE/"
+      - name: Archive public Guard optical visor confirmation
+        if: always() && steps.guard_visor_laminate_public.outcome != 'skipped' && needs.build.outputs.guard_visor_laminate_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-visor-laminate-public-confirmation
+          path: /tmp/guard-visor-laminate-public/
           if-no-files-found: error
           retention-days: 14
 
