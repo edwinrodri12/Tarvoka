@@ -31,13 +31,13 @@ case "$COMPONENT" in "$PKG/"*) ;; *) echo 'Launcher resolution failed' >&2; exit
 # Reference: https://android.googlesource.com/platform/packages/modules/Connectivity/+/a88b07db09/service/src/com/android/server/ConnectivityService.java
 offline_snapshot() {
   local stage="$1"
-  adb shell cmd connectivity airplane-mode > "$OUT/$stage-airplane.txt"
-  adb shell settings get global wifi_on > "$OUT/$stage-wifi.txt"
-  adb shell dumpsys connectivity > "$OUT/$stage-connectivity.txt"
+  adb shell cmd connectivity airplane-mode > "$OUT/$stage-airplane.txt" || return 1
+  adb shell settings get global wifi_on > "$OUT/$stage-wifi.txt" || return 1
+  adb shell dumpsys connectivity > "$OUT/$stage-connectivity.txt" || return 1
   grep -Eq '^enabled[[:space:]]*$' "$OUT/$stage-airplane.txt" &&
     grep -Eq '^0[[:space:]]*$' "$OUT/$stage-wifi.txt" &&
     grep -Eq '^[[:space:]]*Active default network: none[[:space:]]*$' "$OUT/$stage-connectivity.txt" &&
-    ! grep -Eq '^[[:space:]]*Active default network: [0-9]+' "$OUT/$stage-connectivity.txt"
+    [[ "$(grep -Ec '^[[:space:]]*Active default network:' "$OUT/$stage-connectivity.txt")" == 1 ]]
 }
 adb shell cmd connectivity airplane-mode enable
 adb shell svc wifi disable

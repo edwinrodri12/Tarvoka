@@ -6,6 +6,7 @@ on:
       - 'tools/qa/android_playable_smoke.sh'
       - 'tools/qa/check_android_playable_frames.py'
       - 'tools/qa/test_check_android_playable_frames.py'
+      - 'tools/qa/test_android_playable_host.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -48,6 +49,7 @@ jobs:
           python3 -m pip install Pillow==11.3.0
           python3 tools/qa/test_check_android_playable_frames.py
           bash -n tools/qa/android_playable_smoke.sh
+          python3 tools/qa/test_android_playable_host.py
       - name: Export actual playable Main scene to isolated x86_64 package
         shell: bash
         env:
