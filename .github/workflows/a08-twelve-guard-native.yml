@@ -1,0 +1,127 @@
+name: TARVOKA A08 Guard scoped depth and full native matrix
+on:
+  push:
+    branches: ['fix/a08-guard-scoped-depth-20261210']
+    paths: ['scripts/ui/A08*.gd','scripts/ui/BastionStudioAdapter.gd','scripts/ui/InfantryGuard*.gd','tests/test_a08*.gd','tests/test_guard*.gd','.github/workflows/a08-twelve-guard-native.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3 and software rendering
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Verify actual shared scene and both role lifecycles
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
+          out=build/qa/a08-twelve-guard-native
+          mkdir -p "$out"
+          sha256sum scripts/ui/BastionStudioAdapter.gd scripts/ui/A08*.gd scripts/ui/InfantryGuard*.gd scenes/UnitArtStudioWeb.tscn tests/test_a08*.gd tests/test_guard*.gd > "$out/source.sha256"
+          timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          for script in test_a08_six_layer_stack test_a08_twelve_native_studio test_a08_five_layer_stack test_a08_eleven_native_studio test_a08_ten_native_studio test_a08_nine_native_studio test_a08_ventral_studio test_a08_wing_studio test_guard_mask_studio_modes test_a08_twelve_guard_cross_role; do
+            timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/$script.gd" 2>&1 | tee "$out/$script.log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/$script.log"; then exit 1; fi
+          done
+          grep -F 'PASS A08 SIX-LAYER STACK: 729 transitions, 63 exact rejections, 27 variants' "$out/test_a08_six_layer_stack.log"
+          grep -F 'PASS A08 TWELVE NATIVE STUDIO' "$out/test_a08_twelve_native_studio.log"
+          grep -F 'PASS A08 FIVE-LAYER STACK' "$out/test_a08_five_layer_stack.log"
+          grep -F 'PASS A08 ELEVEN NATIVE STUDIO' "$out/test_a08_eleven_native_studio.log"
+          grep -F 'PASS A08 TEN NATIVE STUDIO' "$out/test_a08_ten_native_studio.log"
+          grep -F 'PASS A08 NINE NATIVE STUDIO' "$out/test_a08_nine_native_studio.log"
+          grep -F 'PASS A08 VENTRAL STUDIO' "$out/test_a08_ventral_studio.log"
+          grep -F 'PASS A08 WING STUDIO' "$out/test_a08_wing_studio.log"
+          grep -F 'PASS GUARD MASK STUDIO MODES' "$out/test_guard_mask_studio_modes.log"
+          grep -F 'PASS A08 TWELVE GUARD CROSS ROLE: 16 faction-layout pairs, 64 retired actors, zero retained' "$out/test_a08_twelve_guard_cross_role.log"
+          sha256sum -c "$out/source.sha256"
+      - name: Audit original and diagnostic framebuffer pairs even on native failure
+        if: always()
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
+          sha256sum -c build/qa/a08-twelve-guard-native/source.sha256
+          /usr/bin/python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          from PIL import Image,ImageChops
+          p=Path('build/qa')
+          source=os.environ['TARVOKA_QA_SOURCE']
+          a=json.loads((p/'a08-twelve-native-studio/receipt.json').read_text())
+          g=json.loads((p/'guard-mask-studio-modes/receipt.json').read_text())
+          assert a['source_commit']==g['source_commit']==source and a['failures']==g['failures']==0
+          assert (a['restorations'],a['retired'],a['retained'])==(24,8,0)
+          assert (g['retired'],g['retained'])==(8,0)
+          for layout in ('desktop','mobile'):
+              for directory,first,last in (('a08-twelve-native-studio',f'dorsal_top_{layout}',f'restored_top_{layout}'),('guard-mask-studio-modes',f'{layout}_original',f'{layout}_restored')):
+                  a,b=(Image.open(p/directory/(x+'.png')).convert('RGB') for x in (first,last))
+                  assert ImageChops.difference(a,b).getbbox() is None,(directory,layout)
+              for view in ('top','bottom'):
+                  a,b=(Image.open(p/'a08-twelve-native-studio'/f'{x}_{view}_{layout}.png').convert('RGB') for x in ('dorsal','satin'))
+                  assert ImageChops.difference(a,b).getbbox() is not None
+          x=json.loads((p/'a08-twelve-guard-cross-role/receipt.json').read_text())
+          assert x['source_commit']==source and (x['retired'],x['retained'])==(64,0)
+          expected=[(layout,faction) for layout in ('desktop','mobile') for faction in range(8)]
+          assert [(row['layout'],row['faction']) for row in x['rows']]==expected
+          lifecycle=x['clip_lifecycle']
+          assert len(lifecycle)==48
+          assert len({(r['layout'],r['focus'],r['yaw'],r['zoom']) for r in lifecycle})==48
+          assert x['common_clip'][0]<0.5 and x['common_clip'][1]>24.0
+          for row in x['rows']:
+              assert row['roundtrip'] is True and row['guard_mode']=='pbr' and row['a08_mode']=='satin'
+              assert row['guard_digest'] and row['a08_digest']
+          folder=p/'a08-twelve-guard-cross-role'
+          def frame(name):
+              with Image.open(folder/(name+'.png')) as image:
+                  return image.convert('RGB')
+          def diff(a,b):
+              assert a.size==b.size,(a.size,b.size)
+              d=ImageChops.difference(a,b)
+              return {'changed_pixels':sum(any(pixel) for pixel in d.getdata()),'bbox':d.getbbox(),'max_channel':max(x[1] for x in d.getextrema())}
+          diagnostics=[]
+          for row in x['rows']:
+              key=f"{row['layout']}_f{row['faction']}"
+              before,after='guard_'+key,'guard_restored_'+key
+              report={'key':key,'camera_equal':row['guard_camera']==row['restored_camera'],'camera_before':row['guard_camera'],'camera_after':row['restored_camera']}
+              for label,a,b in (
+                  ('a08','satin_'+key,'restored_'+key),
+                  ('guard',before,after),
+                  ('guard_repeat_before',before,before+'_repeat'),
+                  ('guard_repeat_after',after,after+'_repeat'),
+                  ('guard_depth',before+'_depth',after+'_depth')):
+                  report[label]=diff(frame(a),frame(b))
+              diagnostics.append(report)
+              print(json.dumps(report,sort_keys=True))
+          (folder/'raster_diagnostic.json').write_text(json.dumps(diagnostics,indent=2)+'\n')
+          assert x['failures']==0,'native state gate failed'
+          for report in diagnostics:
+              assert report['camera_equal'],(report['key'],'camera changed')
+              for camera in (report['camera_before'],report['camera_after']):
+                  assert camera['near']==0.5 and camera['far']==24.0
+                  assert 1.5<camera['min_depth']<camera['max_depth']<23.0
+                  assert camera['camera']==camera['depth_camera']
+              for name in ('a08','guard','guard_repeat_before','guard_repeat_after','guard_depth'):
+                  assert report[name]['changed_pixels']==0,(report['key'],name,report[name])
+          print('PASS A08 TWELVE GUARD COMPOSED NATIVE')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a08-guard-scoped-depth
+          path: |
+            build/qa/a08-twelve-guard-native/
+            build/qa/a08-twelve-native-studio/
+            build/qa/a08-twelve-guard-cross-role/
+            build/qa/guard-mask-studio-modes/
+          retention-days: 14

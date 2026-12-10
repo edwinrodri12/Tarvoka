@@ -32,8 +32,8 @@ class NineMenuTests(unittest.TestCase):
             ('A08AftVentralRailsReview','a08_aft_source_sha256')]:
             self.assertEqual(self.info[key],hashlib.sha256((ROOT/'scripts/ui'/f'{name}.gd').read_bytes()).hexdigest())
         links=self.links(self.info)
-        self.assertEqual(len(links),11)
-        self.assertEqual(links[-4:],['revision-rejillas','revision-refuerzos','revision-piel','revision-dorsal'])
+        self.assertEqual(len(links),12)
+        self.assertEqual(links[-5:],['revision-rejillas','revision-refuerzos','revision-piel','revision-dorsal','revision-satinado'])
         self.assertEqual(self.info['a08_skin_source_sha256'],hashlib.sha256((ROOT/'scripts/ui/A08VentralSkinDetailReview.gd').read_bytes()).hexdigest())
         for key in ('a08_skin_source_sha256','a08_aft_source_sha256','a08_skin_review','a08_aft_review'):
             altered=dict(self.info);altered.pop(key)
@@ -48,6 +48,16 @@ class NineMenuTests(unittest.TestCase):
             info=dict(self.info);info['a08_dorsal_source_sha256']=bad
             self.assertNotIn('revision-dorsal',self.links(info))
             self.assertIn('revision-piel',self.links(info))
+    def test_satin_dependency(self):
+        self.assertEqual(self.info['a08_satin_review'],'satin-v1')
+        self.assertEqual(self.info['a08_satin_source_sha256'],hashlib.sha256((ROOT/'scripts/ui/A08ControlSurfaceSatinReview.gd').read_bytes()).hexdigest())
+        for key in ('a08_satin_review','a08_satin_source_sha256','a08_dorsal_review','a08_dorsal_source_sha256','a08_skin_review','a08_skin_source_sha256'):
+            info=dict(self.info);info.pop(key)
+            self.assertNotIn('revision-satinado',self.links(info))
+        for bad in ('','bad'):
+            info=dict(self.info);info['a08_satin_source_sha256']=bad
+            self.assertNotIn('revision-satinado',self.links(info))
+            self.assertIn('revision-dorsal',self.links(info))
     def test_missing_or_invalid_hash(self):
         for key in ('a08_ventral_source_sha256','a08_ventral_stack_source_sha256','a08_relief_source_sha256','a08_aft_source_sha256'):
             for value in (None,'bad',''):

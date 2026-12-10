@@ -1,7 +1,7 @@
-name: TARVOKA composed A08 layered Pages contract
+name: TARVOKA composed A08 twelve-mode Pages contract
 on:
   push:
-    branches: ['staging/a08-eleven-guard-four-native-20261210']
+    branches: ['staging/a08-twelve-guard-four-native-20261210']
     paths: ['.github/workflows/tarvoka-3d-pages.yml','tools/test_a08_layered_pages_contract.py','tools/test_a08_nine_mode_provenance.py','tools/test_a08_export_finish_identity.py','.github/workflows/a08-layered-pages-contract.yml']
 permissions:
   contents: read
@@ -21,4 +21,4 @@ jobs:
           python3 tools/test_a08_replay_archive_contract.py
           python3 tools/test_a08_layered_pages_contract.py -v
           python3 tools/test_review_a08_pck.py -v
-          for script in tools/check_a08_{nine,ten,eleven}_mode_webgl.cjs; do node --check "$script"; done
+          for script in tools/check_a08_{nine,ten,eleven,twelve}_mode_webgl.cjs; do node --check "$script"; done
