@@ -15,7 +15,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify strict fixtures and actual seven, ten and eleven mode ZIPs
+      - name: Verify strict fixtures and actual seven, ten, eleven and twelve mode ZIPs
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -29,7 +29,8 @@ jobs:
           for spec in \
             '16364453867 7 56a13fe9b6e342743b8a3a4db0395c2bb11cb9d8 fed81fa7e7ad229b3a6471605e0bcaae9c6828c4dd4bc92c5e44bf29259114cf 829bd92bf83ce2a6f0bb6e6d14839ac70d07e369d418d32f72f26fde49f75d01' \
             '16429921315 10 6c35f349a23cdebe64929d080af609f7282c2a30 f38d2a8d68d845db68d26eccfc0cdd2ba0eb59f821af2eab1dd8970985d5d06e 9c1ead8501f6da29626176ebedc745edf9a5239c0665a86ee273c8fb2217e2d0' \
-            '16431482497 11 1be316c0897dd7e3723f97b1ea169f0b79e78df2 88b2b153afa3693cc097e4731f51bcd249dac5e5dbba2ecce25598ce67d329cf 1311f2ac951aa5499aac42c2b6c1560f1cc51dd9d21beefd2b8f67e347c29a01'; do
+            '16431482497 11 1be316c0897dd7e3723f97b1ea169f0b79e78df2 88b2b153afa3693cc097e4731f51bcd249dac5e5dbba2ecce25598ce67d329cf 1311f2ac951aa5499aac42c2b6c1560f1cc51dd9d21beefd2b8f67e347c29a01' \
+            '16436893541 12 c4c829c865a1addc6181760789310e740ea21350 91a9242a8d27c69107dbe88e7b0515a7485788700585f0458da07149b5c265a2 78f55958480667740c7d6d88915555369174f61deac4d7724c0a7380c5036041'; do
             read -r id level source archive bundle <<< "$spec"
             git cat-file -e "$source^{commit}"
             curl --fail --silent --show-error --location --retry 3 \

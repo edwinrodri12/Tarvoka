@@ -39,7 +39,7 @@ class LayeredReplayTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,message):self.run_extract(level,bundle)
         self.assertFalse(self.dest.exists())
     def test_all_strict_ceilings(self):
-        for level,count in zip(LEVELS,(14,16,22,24,26)):
+        for level,count in zip(LEVELS,(14,16,22,24,26,28)):
             with self.subTest(level=level):
                 bundle=self.build(level)
                 self.dest=self.root/f'web-{level}'
@@ -63,6 +63,11 @@ class LayeredReplayTests(unittest.TestCase):
     def test_missing_compiled_despite_valid_hash(self):
         self.reject(10,self.build(10,missing='A08VentralSkinDetailReview'),'Missing packaged resource')
         self.reject(11,self.build(11,missing='A08DorsalControlFairingsReview'),'Missing packaged resource')
+    def test_satin_predecessors_and_ceiling(self):
+        self.reject(12,self.build(12,lambda m:m.pop('a08_dorsal_review')),'capability')
+        self.reject(12,self.build(12,lambda m:m.pop('a08_satin_source_sha256')),'source digest')
+        self.reject(12,self.build(12,missing='A08ControlSurfaceSatinReview'),'Missing packaged resource')
+        self.reject(11,self.build(12),'Unexpected upper')
     def test_corrupt_root_crc_never_exposed(self):
         bundle=self.build(10)
         raw=self.path.read_bytes()

@@ -37,6 +37,8 @@ LAYERS = {
          {'a08_skin_source_sha256':'A08VentralSkinDetailReview.gd'}),
     11: ({'a08_dorsal_review':'dorsal-v1'},
          {'a08_dorsal_source_sha256':'A08DorsalControlFairingsReview.gd'}),
+    12: ({'a08_satin_review':'satin-v1'},
+         {'a08_satin_source_sha256':'A08ControlSurfaceSatinReview.gd'}),
 }
 LEVELS=(6,*LAYERS)
 
