@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'tools/qa/prepare_android_cross_revision.py'
+      - 'tools/qa/test_prepare_android_cross_revision.py'
       - '.github/workflows/android-cross-revision-qa.yml'
   workflow_dispatch:
 permissions:
@@ -25,6 +26,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Verify cross-revision preparation fixtures
+        run: python3 candidate/tools/qa/test_prepare_android_cross_revision.py
       - name: Enable emulator acceleration
         run: |
           set -euo pipefail
