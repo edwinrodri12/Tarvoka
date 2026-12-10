@@ -155,9 +155,9 @@ func _check_failed_write_lifecycle(folder: String) -> void:
 func _check_failed_reset_retries(folder: String) -> void:
     var checked := 0
     for mode in ["continue","resume","menu_auto","manual"]:
-        var path := folder + "/reset_" + mode + ".json"
-        var manual := folder + "/reset_" + mode + "_manual.json"
-        var staged := path + ".tmp"
+        var path: String = folder + "/reset_" + str(mode) + ".json"
+        var manual: String = folder + "/reset_" + str(mode) + "_manual.json"
+        var staged: String = path + ".tmp"
         var board = Board.new()
         root.add_child(board)
         board.size = Vector2(800,640)
