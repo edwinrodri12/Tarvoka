@@ -146,23 +146,42 @@ los resultados de arriba sí provienen del emulador ejecutado por CI.
 Estos ensayos no prueban migración entre revisiones distintas, ARM64 físico
 ni persistencia de la clave de entrega.
 
-### Migración entre revisiones y frontera de APK (candidatos)
+### Frontera de recursos de APK (integrada)
 
-- [#1635](https://github.com/edwinrodri12/Tarvoka/pull/1635), `79c88a41`:
-  compara el código histórico `02a385a3` del 4 dic con el candidato actual,
-  en checkouts separados. SaveStore, SaveCodec y BattleSession son distintos.
-  Comprueba los hashes de fuentes antes/después, recibos de revisión real,
-  y la continuación de la acción desde la partida decodificada. Los diez
-  tests locales del helper Git pasaron, pero los flujos Android y generales
-  estaban pendientes al cierre de este registro. No declarar migración
-  certificada hasta verificar los recibos reales y la integración.
-- [#1634](https://github.com/edwinrodri12/Tarvoka/pull/1634), `9667760e`:
-  auditor de recursos de la APK jugable y del ZIP de datos Godot. Cinco
-  tests locales y CI de auditoría aprobados; [run 48620412153](https://github.com/edwinrodri12/Tarvoka/actions/runs/48620412153)
-  confirmó 964 recursos de la APK real y [run 48620412140](https://github.com/edwinrodri12/Tarvoka/actions/runs/48620412140)
-  960 del ZIP, con nueve sprites HQ y sin fuentes de estudio/QA prohibidas.
-  Las dos regresiones generales seguían pendientes. No afirmar merge hasta
-  confirmarlo.
+El [PR #1634](https://github.com/edwinrodri12/Tarvoka/pull/1634) se integró
+en `dc4334eb` con 4/4 CI y cinco pruebas del auditor. El
+[run 48620412153](https://github.com/edwinrodri12/Tarvoka/actions/runs/48620412153)
+confirmó 964 recursos de la APK jugable, y
+[48620412140](https://github.com/edwinrodri12/Tarvoka/actions/runs/48620412140)
+960 entradas del ZIP de datos de Godot: escena Main, nueve sprites HQ,
+sin las fuentes de estudio ni ejecutores QA prohibidos. El flujo de
+exportación bloquea la publicación del recibo si falla el auditor.
+
+### Migración entre revisiones (candidato y defecto abierto)
+
+El [PR #1635](https://github.com/edwinrodri12/Tarvoka/pull/1635) compara
+el código histórico `02a385a3` del 4 dic con el candidato actual,
+en checkouts separados. SaveStore, SaveCodec y BattleSession son distintos.
+Comprueba los hashes de fuentes antes/después, recibos de revisión real,
+y continúa la acción desde la partida decodificada.
+
+La primera ejecución `79c88a41` tuvo dos fallos:
+- [48620952560](https://github.com/edwinrodri12/Tarvoka/actions/runs/48620952560):
+  falta el icono de proyecto histórico, no llegó a instalar la APK v1.
+- [48620952241](https://github.com/edwinrodri12/Tarvoka/actions/runs/48620952241):
+  dos instalaciones compatibles y rechazo de firma incorrecta, pero
+  el instalador aceptó inesperadamente el downgrade. Artefacto 16443241793.
+  Este resultado impide afirmar que el rechazo de downgrade sea repetible
+  pese al PASS anterior de #1631.
+
+El candidato corregido `5f82e2d9` copia el icono tracked del candidato
+sólo en los dos árboles descartables de QA y verifica sus hashes.
+Usa instalación completa sin incremental ni streaming, con diagnóstico
+del paquete y datos si el rechazo no se produce. Es una hipótesis de
+corrección del transporte, no una causa demostrada. Se conservan todos
+los controles y el fallo original. Las nuevas ejecuciones están pendientes
+de certificación; no declarar migración entre revisiones ni downgrade
+repetible hasta verificar su evidencia.
 
 ### Validación final de actualización en dispositivo (pendiente)
 
