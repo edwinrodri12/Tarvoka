@@ -1,5 +1,7 @@
 extends SceneTree
 
+const Storage = preload("res://tests/qa_isolated_user_data.gd")
+
 const Rules = preload("res://scripts/core/Rules.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
@@ -15,6 +17,10 @@ func _initialize() -> void:
     call_deferred("_run")
 
 func _run() -> void:
+    if not Storage.begin("road_command"):
+        push_error("road_command requires an isolated QA profile")
+        quit(1)
+        return
     var field: Array = []
     for y in range(8):
         var row: Array = []
@@ -135,6 +141,12 @@ func _run() -> void:
     scene.compact_resupply.pressed.emit()
     assert(board.state["units"][0]["fuel"] > 1 and board.state["units"][0]["ammo"] > 0)
     scene.queue_free()
+    await process_frame
+    if not Storage.finish(["user://tarvoka_autosave_v1.json","user://tarvoka_display_preferences_v1.cfg"]):
+        push_error("road_command could not clean isolated QA profile")
+        quit(1)
+        return
+    print("PASS road_command profile isolation: real Main and user data isolated")
     print("PASS motorized roads and command menu: vehicle bonus, infantry separation, fuel, AI preview, battle navigation, production and compact mobile resupply")
     quit(0)
 
