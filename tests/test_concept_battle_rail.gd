@@ -2,11 +2,16 @@ extends SceneTree
 
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Dossier = preload("res://scripts/ui/UnitDossierView.gd")
+const Storage = preload("res://tests/qa_isolated_user_data.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
 
 func _run() -> void:
+    if not Storage.begin("concept_rail"):
+        push_error("Concept rail requires an isolated QA profile")
+        quit(1)
+        return
     var look: Theme = Chrome.create_theme()
     var button: StyleBoxFlat = look.get_stylebox("normal","Button") as StyleBoxFlat
     var selected_tab: StyleBoxFlat = look.get_stylebox("tab_selected","TabContainer") as StyleBoxFlat
@@ -97,9 +102,10 @@ func _run() -> void:
 
     main.queue_free()
     await process_frame
-    for suffix in ["",".bak"]:
-        var path: String = "user://tarvoka_autosave_v1.json" + suffix
-        if FileAccess.file_exists(path):
-            assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(path)) == OK)
+    if not Storage.finish(["user://tarvoka_autosave_v1.json"]):
+        push_error("Concept rail could not clean isolated QA profile")
+        quit(1)
+        return
+    print("PASS concept rail profile isolation: real Main uses only temporary user data")
     print("PASS concept rail: merged card chrome, cyan-gold tactical HUD, responsive controls, HP gauges and safe battle state")
     quit(0)
