@@ -103,6 +103,16 @@ jobs:
             sha256sum "$apk" >> artifacts/android_update/apk.sha256
           done
           cmp artifacts/android_update/cert-v1.txt artifacts/android_update/cert-v2.txt
+          # Produce a genuinely incompatible signer with a disposable key.
+          # Re-sign the exact v2 payload, never use a production signing secret.
+          keytool -genkeypair -keystore /tmp/tarvoka-update-wrong-qa.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 30 -storepass android -keypass android -dname "CN=TARVOKA incompatible QA" >/dev/null 2>&1
+          signer="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          "$signer" sign --ks /tmp/tarvoka-update-wrong-qa.keystore --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out build/TARVOKA-update-qa-wrong-key.apk build/TARVOKA-update-qa-v2.apk
+          "$signer" verify --print-certs build/TARVOKA-update-qa-wrong-key.apk | grep -E '^Signer #[0-9]+ certificate SHA-256 digest:' > artifacts/android_update/cert-wrong.txt
+          test "$(wc -l < artifacts/android_update/cert-wrong.txt)" -eq 1
+          if cmp -s artifacts/android_update/cert-v2.txt artifacts/android_update/cert-wrong.txt; then exit 1; fi
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging build/TARVOKA-update-qa-wrong-key.apk > artifacts/android_update/badging-wrong.txt
+          grep -F "package: name='com.edwinrodri12.tarvoka.updateqa' versionCode='2'" artifacts/android_update/badging-wrong.txt
           test "$(cut -d' ' -f1 artifacts/android_update/apk.sha256 | sort -u | wc -l)" -eq 2
           bash -n tools/qa/android_update_persistence.sh
       - name: Test real Android installer and persistence on x86_64 emulator
@@ -128,4 +138,4 @@ jobs:
           retention-days: 14
       - name: Erase disposable key
         if: always()
-        run: rm -f /tmp/tarvoka-update-qa.keystore
+        run: rm -f /tmp/tarvoka-update-qa.keystore /tmp/tarvoka-update-wrong-qa.keystore
