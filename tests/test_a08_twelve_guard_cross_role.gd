@@ -94,6 +94,8 @@ func _run()->void:
     studio.call("_studio_select_tab",1)
     var camera:=studio.get("camera") as Camera3D
     var viewport:=studio.get("preview") as SubViewport
+    var common_clip:=Vector2(camera.near,camera.far)
+    check(common_clip.y>24.0 and not studio.get("_guard_depth_owned"),"original shared camera")
     var factions:=studio.get("faction_picker") as OptionButton
     var retired:Array[WeakRef]=[]
     var rows:Array[Dictionary]=[]
@@ -109,6 +111,7 @@ func _run()->void:
             factions.item_selected.emit(faction)
             await process_frame
             var guard:=await guard_mode(studio)
+            check(studio.get("_guard_depth_owned") and studio.get("_guard_depth_saved")==common_clip and Vector2(camera.near,camera.far)==Vector2(0.5,24.0),"live Guard inspection owns scoped clip")
             var guard_proof:Dictionary=studio.call("_guard_entry_evidence")
             var guard_digest:String=state_digest(studio)
             var guard_camera:=await guard_diagnostic_frames(studio,folder,"guard_"+evidence_key)
@@ -122,6 +125,7 @@ func _run()->void:
             await process_frame
             check(studio.call("_guard_entry_evidence").is_empty() and studio.call("_guard_mask_studio_evidence").is_empty() and studio.call("_guard_web_controls_snapshot").is_empty(),"no Guard report on A08")
             mode_receipt(studio,"standard",13,0)
+            check(not studio.get("_guard_depth_owned") and studio.get("_a08_saved_clip")==common_clip and Vector2(camera.near,camera.far)==Vector2(0.5,24.0),"A08 owns its independent clip with original shared baseline")
             check(studio.call("_a08_set_review_mode","satin"),"highest A08 finish")
             studio.call("_a08_look","top")
             await process_frame
@@ -148,6 +152,7 @@ func _run()->void:
             await process_frame
             check(studio.get("_a08_ventral_level_requested")==0 and not studio.get("_a08_ventral_requested") and not studio.get("_a08_camera_owned") and studio.get("_a08_tween")==null,"A08 mode, animation and camera cleared")
             check(studio.call("_a08_entry_evidence").is_empty() and studio.call("_a08_web_controls_snapshot").is_empty(),"no A08 report on Guard")
+            check(not studio.get("_guard_depth_owned") and Vector2(camera.near,camera.far)==common_clip,"ordinary Guard restores shared clip")
             var ordinary:Dictionary=studio.call("_guard_entry_evidence")
             check(ordinary.get("role")=="line" and ordinary.get("lod")==13 and ordinary.get("physical")==false and studio.call("_guard_mask_studio_evidence").is_empty(),"ordinary Guard restored")
             var guard_again:=await guard_mode(studio)
@@ -174,6 +179,50 @@ func _run()->void:
     select_role(studio,"line")
     await process_frame
     await process_frame
+    check(Vector2(camera.near,camera.far)==common_clip and not studio.get("_guard_depth_owned"),"after complete matrix ordinary shared camera")
+    var guard:=await guard_mode(studio)
+    var lifecycle:Array[Dictionary]=[]
+    for layout in [Vector2i(1280,720),Vector2i(844,390)]:
+        root.size=layout
+        await process_frame
+        await process_frame
+        for focus in [false,true]:
+            studio.call("_infantry_review_focus",focus)
+            for angle in [0.0,90.0,180.0,270.0]:
+                studio.call("_infantry_review_look",angle,"QA")
+                for zoom in [0.5,1.0,2.0]:
+                    studio.set("_zoom",zoom)
+                    studio.call("_update_camera")
+                    check(studio.get("_guard_depth_owned") and Vector2(camera.near,camera.far)==Vector2(0.5,24.0),"valid range for focus/yaw/zoom/resize")
+                    lifecycle.append({"layout":str(layout),"focus":focus,"yaw":angle,"zoom":zoom})
+        studio.call("_infantry_review_focus",false)
+    # Force a visible mesh outside the conservative envelope, then repair it.
+    var chosen:MeshInstance3D
+    for node in guard.find_children("*","MeshInstance3D",true,false):
+        var part:=node as MeshInstance3D
+        if part.mesh!=null and part.is_visible_in_tree():
+            chosen=part
+            break
+    check(chosen!=null,"visible Guard support")
+    if chosen!=null:
+        var saved:Transform3D=chosen.global_transform
+        chosen.global_position=camera.global_position-camera.global_transform.basis.z*30.0
+        studio.call("_guard_depth_sync")
+        check(not studio.get("_guard_depth_owned") and Vector2(camera.near,camera.far)==common_clip,"fail safe if a visible mesh exceeds envelope")
+        chosen.global_transform=saved
+        studio.call("_guard_depth_sync")
+        check(studio.get("_guard_depth_owned") and Vector2(camera.near,camera.far)==Vector2(0.5,24.0),"reacquire after geometry restored")
+    studio.call("_infantry_review_lod",13)
+    await process_frame
+    check(not studio.get("_guard_depth_owned") and Vector2(camera.near,camera.far)==common_clip,"LOD exit restores exact original clip")
+    guard=await guard_mode(studio)
+    check(studio.get("_guard_depth_owned"),"inspection re-entry after LOD")
+    studio.call("_studio_jump_category",1)
+    await process_frame
+    check(not studio.get("_guard_depth_owned") and Vector2(camera.near,camera.far)==common_clip,"building category restores exact original clip")
+    studio.call("_studio_jump_category",0)
+    await process_frame
+    check(not studio.get("_guard_depth_owned") and Vector2(camera.near,camera.far)==common_clip,"return to shared unit camera")
     var retained:int=0
     for ref in retired:
         if ref.get_ref()!=null:retained+=1
@@ -181,7 +230,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/receipt.json",FileAccess.WRITE)
     check(file!=null,"receipt")
     if file!=null:
-        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"retired":retired.size(),"retained":retained,"failures":failures},"  "))
+        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"clip_lifecycle":lifecycle,"common_clip":[common_clip.x,common_clip.y],"retired":retired.size(),"retained":retained,"failures":failures},"  "))
         file.close()
     studio.queue_free()
     await process_frame
