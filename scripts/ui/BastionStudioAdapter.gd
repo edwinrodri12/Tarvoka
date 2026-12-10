@@ -9162,13 +9162,13 @@ func _a08_stack_evidence()->Dictionary:
     if _a08_ventral_level_requested==6:
         var satin_rows:Array[Dictionary]=[]
         if active==6:
-            var material:=model_root.get_meta(A08SatinReview.ACTIVE) as StandardMaterial3D
-            if material==null or material.albedo_texture!=A08SatinReview.texture(false) or material.roughness_texture!=A08SatinReview.texture(true):return {}
+            var satin_material:=model_root.get_meta(A08SatinReview.ACTIVE) as StandardMaterial3D
+            if satin_material==null or satin_material.albedo_texture!=A08SatinReview.texture(false) or satin_material.roughness_texture!=A08SatinReview.texture(true):return {}
             for part in A08SatinReview.parts(model_root):
                 var arrays:Array=part.mesh.surface_get_arrays(0)
                 var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
                 var uv:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
-                if uv.size()!=vertices.size() or part.material_override!=material:return {}
+                if uv.size()!=vertices.size() or part.material_override!=satin_material:return {}
                 satin_rows.append({"path":str(model_root.get_path_to(part)),"triangles":int(part.mesh.get_faces().size()/3.0),"uv_count":uv.size(),"visible":part.is_visible_in_tree(),"screen_rect":_a08_fitting_screen_rect(part,vertices) if part.is_visible_in_tree() else []})
         result["satin"]={"active":active==6,"parts":satin_rows,"mesh_delta":0,"triangle_delta":0,"materials":1 if active==6 else 0,"textures":2 if active==6 else 0,"size":[128,128] if active==6 else []}
     return result
