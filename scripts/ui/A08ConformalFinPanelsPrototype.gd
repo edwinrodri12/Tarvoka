@@ -75,7 +75,7 @@ static func _edge(edges:Dictionary,a:Vector3,b:Vector3)->void:
     else:edges[key]={"a":a,"b":b,"count":1}
 
 static func _build_side(st:SurfaceTool,faces:PackedVector3Array,side:float,offset:Vector3)->Dictionary:
-    var vertices:Dictionary={}
+    var vertices:PackedVector3Array=PackedVector3Array()
     var edges:Dictionary={}
     var triangles:Array[PackedVector3Array]=[]
     var coverage:float=0.0
@@ -90,11 +90,18 @@ static func _build_side(st:SurfaceTool,faces:PackedVector3Array,side:float,offse
             poly=_clip(poly,OUTLINE[j],OUTLINE[(j+1)%OUTLINE.size()])
             if poly.size()<3:break
         if poly.size()<3 or absf(_area(poly))<EPS*EPS:continue
+        # Adjacent clipped triangles can round to opposite quantization bins
+        # even when they describe the same point. Weld only within one
+        # microunit in actual 3D, then use those exact coordinates for edges.
         for j in range(poly.size()):
             var p:Vector3=poly[j]
-            var key:String=_key(p)
-            if vertices.has(key):poly[j]=vertices[key]
-            else:vertices[key]=p
+            var match_index:int=-1
+            for k in range(vertices.size()):
+                if p.distance_squared_to(vertices[k])<=EPS*EPS:
+                    match_index=k
+                    break
+            if match_index>=0:poly[j]=vertices[match_index]
+            else:vertices.append(p)
         for j in range(1,poly.size()-1):
             var face:=PackedVector3Array([poly[0],poly[j],poly[j+1]])
             if absf(_area(face))<EPS*EPS:continue
