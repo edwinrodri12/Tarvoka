@@ -12,6 +12,7 @@ func _initialize() -> void:
 func _run() -> void:
     assert(ProjectSettings.get_setting("input_devices/pointing/emulate_mouse_from_touch") == true) # Enables Android UI buttons; board filters synthetic mouse
     _check_direct_pending_turn_boundary()
+    _check_cancelled_tactical_touch()
     var board = Board.new()
     board.size = Vector2(800, 640)
     board.ai_enabled = false
@@ -443,3 +444,84 @@ func _check_direct_pending_turn_boundary()->void:
     board.tactical_phase_completed.disconnect(listener)
     board.free()
     print("PASS board pending turn boundary: four direct denials, exact tickets and two legal hotseat transitions")
+
+
+func _send_touch(board: Control, index: int, point: Vector2, pressed: bool, cancelled: bool = false) -> void:
+    var event := InputEventScreenTouch.new()
+    event.index = index
+    event.position = point
+    event.pressed = pressed
+    event.canceled = cancelled
+    board._gui_input(event)
+
+func _assert_touch_idle(board: Control) -> void:
+    assert(not board.touch_active and board.touch_finger_index == -1)
+    assert(board._touch_points.is_empty() and board._pinch_distance == 0.0)
+
+# Real input handler: cancellation is not a release authorizing an order.
+# Preserve existing selection/ticket so a later intentional tap can act.
+func _check_cancelled_tactical_touch() -> void:
+    var board: Control = Board.new()
+    board.autosave_enabled = false
+    board.ai_enabled = false
+    board.size = Vector2(800,640)
+    board.require_order_confirmation = true
+    root.add_child(board)
+    board.set_isometric(false)
+    var initial: Dictionary = board.state.duplicate(true)
+    var actions: Array = []
+    board.tactical_action_committed.connect(func(facts: Dictionary): actions.append(facts.duplicate(true)))
+    var origin := Vector2(120,200)
+    var target := Vector2(200,200)
+    # Cancel a press on a friendly unit without selecting it.
+    _send_touch(board,3,origin,true)
+    _send_touch(board,3,origin,false,true)
+    _assert_touch_idle(board)
+    assert(board.selected_id.is_empty() and board.state == initial)
+    # A late release after cancel is not a fresh tap.
+    _send_touch(board,3,origin,false)
+    assert(board.selected_id.is_empty())
+    _send_touch(board,3,origin,true)
+    _send_touch(board,3,origin,false)
+    assert(board.selected_id == "A")
+    # Cancel before a movement preview.
+    _send_touch(board,3,target,true)
+    _send_touch(board,3,target,false,true)
+    _assert_touch_idle(board)
+    assert(board.selected_id == "A" and board.pending_order.is_empty())
+    assert(board.state == initial and actions.is_empty())
+    _send_touch(board,3,target,true)
+    _send_touch(board,3,target,false)
+    assert(board.pending_order.get("kind","") == "move")
+    assert(board.pending_order.get("cell") == Vector2i(2,2))
+    var ticket: Dictionary = board.pending_order
+    var ticket_snapshot: Dictionary = ticket.duplicate(true)
+    # Cancel the SAME target that would otherwise commit the pending move.
+    _send_touch(board,3,target,true)
+    _send_touch(board,3,target,false,true)
+    _assert_touch_idle(board)
+    assert(is_same(ticket,board.pending_order) and board.pending_order == ticket_snapshot)
+    assert(board.state == initial and actions.is_empty())
+    # Cancel either finger of a pinch. The surviving finger must never tap.
+    for cancelled_index in [3,7]:
+        _send_touch(board,3,target,true)
+        _send_touch(board,7,Vector2(400,320),true)
+        _send_touch(board,cancelled_index,target if cancelled_index == 3 else Vector2(400,320),false,true)
+        var remaining: int = 7 if cancelled_index == 3 else 3
+        assert(board.touch_active and board.touch_cancelled and board._touch_points.size() == 1)
+        _send_touch(board,remaining,target if remaining == 3 else Vector2(400,320),false)
+        _assert_touch_idle(board)
+        assert(is_same(ticket,board.pending_order) and board.pending_order == ticket_snapshot)
+        assert(board.state == initial and actions.is_empty())
+    # Fresh intentional confirmation works exactly once after cancellations.
+    _send_touch(board,3,target,true)
+    _send_touch(board,3,target,false)
+    _assert_touch_idle(board)
+    assert(board.pending_order.is_empty() and board.state["units"][0]["pos"] == Vector2i(2,2))
+    assert(actions.size() == 1)
+    var committed: Dictionary = board.state.duplicate(true)
+    _send_touch(board,3,target,false)
+    _send_touch(board,3,target,false,true)
+    assert(board.state == committed and actions.size() == 1)
+    board.free()
+    print("PASS canceled tactical touch: selection, preview, confirmation, two pinch cancellations and single legal commit")

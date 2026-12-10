@@ -3,6 +3,10 @@ on:
   pull_request:
     paths:
       - 'tools/verify_android_update_run.py'
+      - 'tools/verify_android_native_elf.py'
+      - 'tools/test_verify_android_native_elf.py'
+      - 'tools/check_android_update_compatibility.py'
+      - 'tools/test_check_android_update_compatibility.py'
       - 'tools/verify_android_debug_identity.py'
       - 'tools/test_verify_android_debug_identity.py'
       - 'tools/test_verify_android_update_run.py'
@@ -11,6 +15,10 @@ on:
     branches: [main]
     paths:
       - 'tools/verify_android_update_run.py'
+      - 'tools/verify_android_native_elf.py'
+      - 'tools/test_verify_android_native_elf.py'
+      - 'tools/check_android_update_compatibility.py'
+      - 'tools/test_check_android_update_compatibility.py'
       - 'tools/verify_android_debug_identity.py'
       - 'tools/test_verify_android_debug_identity.py'
       - 'tools/test_verify_android_update_run.py'
@@ -36,6 +44,8 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 tools/test_verify_android_update_run.py
+      - run: python3 tools/test_verify_android_native_elf.py
+      - run: python3 tools/test_check_android_update_compatibility.py
   compare:
     if: github.event_name == 'workflow_dispatch'
     needs: provenance-fixtures
@@ -100,6 +110,7 @@ jobs:
             python3 tools/verify_android_update_run.py --run "$dir/run.json" --expected-id "$id" --repository "$GITHUB_REPOSITORY" --receipt "$dir/identity/TARVOKA-debug.identity.json"
             tools="$ANDROID_HOME/build-tools/34.0.0"
             apk="$dir/apk/TARVOKA-debug.apk"
+            python3 tools/verify_android_native_elf.py "$apk"
             "$tools/apksigner" verify --print-certs "$apk" | grep -E '^Signer #[0-9]+ certificate SHA-256 digest:' > "$dir/cert.txt"
             "$tools/aapt" dump badging "$apk" > "$dir/badging.txt"
             "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > "$dir/xmltree.txt"

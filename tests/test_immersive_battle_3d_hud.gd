@@ -6,6 +6,7 @@ const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Orders = preload("res://scripts/ui/Battle3DOrders.gd")
+const Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -124,6 +125,7 @@ func _run() -> void:
             break
     assert(not chosen.is_empty() and landing.x >= 0)
     var start: Vector2i = chosen["pos"]
+    _assert_cancelled_3d_tap(main.board,view,start)
     assert(view.tap_battle_cell(start)) # Select unit directly on 3D map.
     assert(str(main.board.selected_id) == str(chosen["id"]))
     assert(hud.unit_panel.visible)
@@ -131,6 +133,7 @@ func _run() -> void:
     assert(main.board.state == baseline)
     _check_shared_hud_pending_safety(main,view,chosen,landing)
     var before_preview_camera: Vector3 = view._look_at
+    _assert_cancelled_3d_tap(main.board,view,landing)
     assert(view.tap_battle_cell(landing)) # Preview only.
     # V17 must not recenter between the first and second tap of an action.
     assert(view._look_at.is_equal_approx(before_preview_camera))
@@ -142,6 +145,7 @@ func _run() -> void:
     assert(hud.order_title.text.contains("MOVER"))
     assert(hud.end_turn_button.disabled)
     assert(main.board.state == baseline)
+    _assert_cancelled_3d_tap(main.board,view,landing,true)
     # Reject a malformed attempted replacement without invalidating a
     # real pending order, live board link, camera, or scene.
     var pending_scene_id: int = view._scene.get_instance_id()
@@ -169,7 +173,11 @@ func _run() -> void:
     assert(view.tap_battle_cell(landing)) # New preview.
     assert(view._look_at.is_equal_approx(before_preview_camera))
     assert(main.board.state == baseline)
-    assert(view.tap_battle_cell(landing)) # SECOND touch confirms via engine.
+    # Real viewport projection and a fresh non-cancelled touch confirm.
+    var confirm_point: Vector2 = _point_for_3d_cell(view,landing)
+    _send_3d_touch(view,23,confirm_point,true)
+    _send_3d_touch(view,23,confirm_point,false)
+    assert(view._touch_points.is_empty())
     assert(main.board.pending_order.is_empty())
     assert(main.board.state != baseline)
     var after_pos := Vector2i(-1,-1)
@@ -179,6 +187,11 @@ func _run() -> void:
     assert(after_pos == landing)
     assert(not view._ranges_visible and view._ranges_node == null)
     assert(not view._order_quote.get("valid",false))
+    var committed: Dictionary = main.board.state.duplicate(true)
+    _send_3d_touch(view,23,confirm_point,false)
+    _send_3d_touch(view,23,confirm_point,false,true)
+    assert(main.board.state == committed)
+    print("PASS canceled 3D tactical touch: projected selection, preview, confirmation, both pinch cancellations and fresh legal move")
     # Real command center from 3D, with proper exit and no duplicate layers.
     hud.menu_button.pressed.emit()
     assert(not view.visible)
@@ -807,3 +820,59 @@ func _assert_denied_hud_quote(hud:Control,board:Control)->void:
     assert(hud.camp_confirm_button.disabled and hud.attack_target_button.disabled and not hud.attack_target_button.visible)
     assert(hud.order_cancel.visible and not hud.order_cancel.disabled and hud.end_turn_button.disabled)
     assert(board.state==state and is_same(board.pending_order,pending) and pending==pending_before)
+
+
+# Resolve screen coordinates through the actual SubViewport/camera and the
+# same terrain authority as the picker. Never stub or force a picked cell.
+func _point_for_3d_cell(view: Control, cell: Vector2i) -> Vector2:
+    assert(view._cells.has(cell))
+    assert(view.holder.size.x > 0 and view.holder.size.y > 0)
+    assert(view.preview.size.x > 0 and view.preview.size.y > 0)
+    var world: Vector3 = Terrain.world_at(cell)
+    world.y = Terrain._cell_height(view._cells[cell])
+    var screen: Vector2 = view.camera.unproject_position(world)
+    var point: Vector2 = screen * view.holder.size / Vector2(view.preview.size)
+    assert(Rect2(Vector2.ZERO,view.holder.size).has_point(point))
+    assert(view.pick_from_preview(point) == cell)
+    return point
+
+func _send_3d_touch(view: Control,index: int,point: Vector2,pressed: bool,cancelled: bool = false) -> void:
+    var event := InputEventScreenTouch.new()
+    event.index = index
+    event.position = point
+    event.pressed = pressed
+    event.canceled = cancelled
+    view._on_viewport_input(event)
+
+func _assert_cancelled_3d_tap(board: Control,view: Control,cell: Vector2i,pinch: bool = false) -> void:
+    var point := _point_for_3d_cell(view,cell)
+    var state_ref: Dictionary = board.state
+    var frozen: Dictionary = state_ref.duplicate(true)
+    var pending_ref: Dictionary = board.pending_order
+    var pending: Dictionary = pending_ref.duplicate(true)
+    var selected: String = board.selected_id
+    var quote: Dictionary = view._order_quote.duplicate(true)
+    var scene_id: int = view._scene.get_instance_id()
+    var camera_focus: Vector3 = view._look_at
+    var camera_size: float = view._camera_size
+    var camera_yaw: float = view._yaw
+    _send_3d_touch(view,23,point,true)
+    _send_3d_touch(view,23,point,false,true)
+    assert(view._touch_points.is_empty() and not view._touch_suppressed)
+    _send_3d_touch(view,23,point,false)
+    if pinch:
+        var other := point + Vector2(40,20)
+        for cancelled_index in [23,24]:
+            _send_3d_touch(view,23,point,true)
+            _send_3d_touch(view,24,other,true)
+            _send_3d_touch(view,cancelled_index,point if cancelled_index == 23 else other,false,true)
+            assert(view._touch_points.size() == 1 and view._touch_suppressed)
+            var remaining: int = 24 if cancelled_index == 23 else 23
+            _send_3d_touch(view,remaining,point if remaining == 23 else other,false)
+            assert(view._touch_points.is_empty() and not view._touch_suppressed)
+    assert(is_same(board.state,state_ref) and board.state == frozen)
+    assert(is_same(board.pending_order,pending_ref) and board.pending_order == pending)
+    assert(board.selected_id == selected and view._order_quote == quote)
+    assert(view._scene.get_instance_id() == scene_id)
+    assert(view._look_at.is_equal_approx(camera_focus))
+    assert(is_equal_approx(view._camera_size,camera_size) and is_equal_approx(view._yaw,camera_yaw))

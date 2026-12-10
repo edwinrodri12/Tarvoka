@@ -5,19 +5,21 @@ The compiled manifests and signatures are real. The native-library entry is
 deliberately a dummy; these tiny packages are not TARVOKA builds or device tests.
 All signing keys are disposable and live only inside a temporary directory.
 """
-import argparse
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 import zipfile
 
-from verify_android_debug_identity import build_receipt
+from verify_android_debug_identity import build_receipt, verify_expected_signer
+from verify_android_update_run import validate_run, verify_downloaded_apk
+from verify_android_native_elf import verify_apk as verify_native_elf
 
 TOOLS = Path(os.environ.get("ANDROID_HOME", "")) / "build-tools/34.0.0"
 PLATFORM = Path(os.environ.get("ANDROID_HOME", "")) / "platforms/android-34/android.jar"
@@ -40,13 +42,13 @@ def create_key(path, name):
         "-storepass", PASS, "-keypass", PASS, "-dname", f"CN={name}")
 
 
-def make_apk(root, name, key, version, payload):
+def make_apk(root, name, key, version, payload, package=PACKAGE):
     directory = root / name
     directory.mkdir()
     manifest = directory / "AndroidManifest.xml"
     manifest.write_text(f'''<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="{PACKAGE}" android:versionCode="{version}" android:versionName="0.{version}">
+    package="{package}" android:versionCode="{version}" android:versionName="0.{version}">
     <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="34" />
     <application android:label="@string/app_name">
         <activity android:name=".FixtureActivity" android:exported="true"
@@ -80,11 +82,15 @@ def make_apk(root, name, key, version, payload):
         "--out", apk, aligned)
     preset = directory / "preset.cfg"
     preset.write_text(f'''[preset.0.options]
-package/unique_name="{PACKAGE}"
+package/unique_name="{package}"
 package/name="TARVOKA QA"
 version/code={version}
 version/name="0.{version}"
 ''', encoding="utf-8")
+    prepared_der = directory / "prepared.der"
+    run("keytool", "-exportcert", "-keystore", key, "-alias", "qa",
+        "-storepass", PASS, "-file", prepared_der)
+    expected_sha = hashlib.sha256(prepared_der.read_bytes()).hexdigest()
     cert_output = run(TOOLS / "apksigner", "verify", "--print-certs", apk)
     certificates = "\n".join(
         row for row in cert_output.splitlines()
@@ -96,7 +102,8 @@ version/name="0.{version}"
     # This fixture SHA is only a deterministic test identifier, not an actual commit.
     source = hashlib.sha1(name.encode()).hexdigest()
     try:
-        receipt = build_receipt(apk, preset, badging, xmltree, certificates, env, source)
+        receipt = build_receipt(apk, preset, badging, xmltree, certificates, env, source,
+                                expected_certificate_sha256=expected_sha)
     except ValueError as error:
         # Public fixture diagnostics; no keystore content or credentials.
         raise ValueError(f"{name}: {error}\nSDK badging:\n{badging}\nSDK manifest:\n{xmltree}") from error
@@ -125,6 +132,7 @@ class SignedFixtures(unittest.TestCase):
         cls.same_version = make_apk(root, "same_version", first, 2, "different bytes")
         cls.other_key = make_apk(root, "other_key", other, 3, "other signer")
         cls.downgrade = make_apk(root, "downgrade", first, 1, "lower version")
+        cls.other_package = make_apk(root, "other_package", first, 3, "other package", package="com.tarvoka.qa.other")
 
     def invoke(self, previous, candidate):
         completed = subprocess.run(
@@ -143,6 +151,10 @@ class SignedFixtures(unittest.TestCase):
         self.assertEqual(report["blockers"], [blocker] if blocker else [])
         self.assertFalse(report["physical_installation_verified"])
         self.assertFalse(report["save_migration_verified"])
+        for role, fixture in (("previous", self.old), ("candidate", candidate)):
+            for field in ("source_commit", "run_id", "run_attempt", "package",
+                          "apk_sha256", "apk_bytes", "certificate_sha256", "version_code"):
+                self.assertEqual(report[role + "_evidence"][field], fixture[2][field])
         return report
 
     def test_real_same_key_and_upgrade(self):
@@ -162,6 +174,64 @@ class SignedFixtures(unittest.TestCase):
 
     def test_real_downgrade_rejected(self):
         self.assert_comparison(self.downgrade, 1, "VERSION_DOWNGRADE")
+
+    def test_real_prepared_signer_binding(self):
+        for fixture in (self.old, self.new, self.other_key):
+            apk, _, receipt = fixture
+            expected = hashlib.sha256((apk.parent / "prepared.der").read_bytes()).hexdigest()
+            verify_expected_signer(receipt["certificate_sha256"], expected)
+        wrong = hashlib.sha256((self.other_key[0].parent / "prepared.der").read_bytes()).hexdigest()
+        with self.assertRaisesRegex(ValueError, "differs from the prepared"):
+            verify_expected_signer(self.new[2]["certificate_sha256"], wrong)
+
+    def test_real_different_package_rejected(self):
+        self.assert_comparison(self.other_package, 1, "PACKAGE_CHANGED")
+
+    def test_real_fresh_sdk_evidence_matches_and_rejects_forged_receipt(self):
+        apk, _, historical = self.new
+        # Simulated API record, real APK signature and compiled manifest.
+        # No actual manual main run or GitHub authenticity is claimed here.
+        repo = "edwinrodri12/Tarvoka"
+        run_record = {
+            "id": 123, "path": ".github/workflows/android-debug-apk.yml",
+            "event": "workflow_dispatch", "head_branch": "main",
+            "status": "completed", "conclusion": "success",
+            "repository": {"full_name": repo}, "head_repository": {"full_name": repo},
+            "run_attempt": 2, "head_sha": historical["source_commit"],
+        }
+        identity = validate_run(run_record, "123", repo)
+        receipt = {**historical, **identity}
+        badging = run(TOOLS / "aapt", "dump", "badging", apk)
+        xmltree = run(TOOLS / "aapt", "dump", "xmltree", apk, "AndroidManifest.xml")
+        certificates = "\n".join(
+            row for row in run(TOOLS / "apksigner", "verify", "--print-certs", apk).splitlines()
+            if re.match(r"^Signer #[0-9]+ certificate SHA-256 digest:", row))
+        actual = verify_downloaded_apk(apk, receipt, identity, badging, xmltree, certificates)
+        self.assertEqual(actual, receipt)
+        for field, value in (("certificate_sha256", self.other_key[2]["certificate_sha256"]),
+                             ("apk_sha256", "0" * 64),
+                             ("version_code", 99),
+                             ("launch_activity", "com.tarvoka.qa.Forged"),
+                             ("run_attempt", "1")):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                verify_downloaded_apk(apk, {**receipt, field: value}, identity,
+                                      badging, xmltree, certificates)
+
+    def test_real_signature_rejects_modified_archive(self):
+        with tempfile.TemporaryDirectory(dir=self.tmp.name) as directory:
+            modified = Path(directory) / "modified.apk"
+            shutil.copyfile(self.new[0], modified)
+            with zipfile.ZipFile(modified, "a") as archive:
+                archive.writestr("assets/post_signing_modification.txt", "modified after signing")
+            result = subprocess.run([str(TOOLS / "apksigner"), "verify", str(modified)],
+                                    capture_output=True, text=True, timeout=60)
+            self.assertNotEqual(result.returncode, 0, "Modified signed APK unexpectedly verified")
+
+    def test_real_signed_fixture_is_not_a_native_game_build(self):
+        # A valid signature and manifest do not prove a real ELF library.
+        run(TOOLS / "apksigner", "verify", self.new[0])
+        with self.assertRaisesRegex(ValueError, "Truncated ELF64 header"):
+            verify_native_elf(self.new[0])
 
     def test_real_receipt_swap_rejected(self):
         mismatched = (self.new[0], self.same_version[1], self.same_version[2])

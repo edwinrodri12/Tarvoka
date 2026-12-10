@@ -68,7 +68,15 @@ def single_signer_fingerprint(cert_text):
     return match.group(1).lower()
 
 
-def build_receipt(apk, preset_path, badging, xmltree, cert_text, env, source_commit):
+def verify_expected_signer(actual, expected):
+    """Compare public SHA-256 fingerprints from independently obtained evidence."""
+    require(isinstance(expected, str) and re.fullmatch(r'[0-9a-f]{64}', expected),
+            'Invalid expected certificate fingerprint')
+    require(actual == expected, 'APK signer differs from the prepared signing certificate')
+
+
+def build_receipt(apk, preset_path, badging, xmltree, cert_text, env, source_commit,
+                  expected_certificate_sha256=None):
     config = configparser.ConfigParser(interpolation=None, strict=True)
     config.read(preset_path)
     preset = config['preset.0.options']
@@ -92,6 +100,8 @@ def build_receipt(apk, preset_path, badging, xmltree, cert_text, env, source_com
         require(abis == ['arm64-v8a'], 'APK must contain only ARM64 native libraries')
         require('lib/arm64-v8a/libgodot_android.so' in libs, 'APK is missing the Godot ARM64 runtime')
     certificate = single_signer_fingerprint(cert_text)
+    if expected_certificate_sha256 is not None:
+        verify_expected_signer(certificate, expected_certificate_sha256)
     mode = env.get('TARVOKA_SIGNING_MODE', '')
     require(mode in {'ephemeral', 'persistent'}, 'Unknown debug signing mode')
     event = env['GITHUB_EVENT_NAME']
@@ -120,17 +130,24 @@ def main():
     parser.add_argument('--badging', type=pathlib.Path, required=True)
     parser.add_argument('--xmltree', type=pathlib.Path, required=True)
     parser.add_argument('--certificate', type=pathlib.Path, required=True)
+    parser.add_argument('--expected-certificate-der', type=pathlib.Path, required=True,
+                        help='Public DER certificate exported from the prepared keystore by keytool')
     parser.add_argument('--output', type=pathlib.Path, required=True)
     args = parser.parse_args()
     # Remove an old receipt before validation; never leave stale success.
     args.output.unlink(missing_ok=True)
     try:
+        expected_der = args.expected_certificate_der.read_bytes()
+        require(bool(expected_der), 'Prepared public certificate is empty')
+        expected = hashlib.sha256(expected_der).hexdigest()
         receipt = build_receipt(args.apk, args.preset, args.badging.read_text(), args.xmltree.read_text(),
                                 args.certificate.read_text(), os.environ,
-                                subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip())
+                                subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
+                                expected_certificate_sha256=expected)
         args.output.write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + '\n')
     except (OSError, ValueError, KeyError, configparser.Error, zipfile.BadZipFile, subprocess.CalledProcessError) as exc:
         parser.exit(1, 'Android identity validation failed: ' + str(exc) + '\n')
+    print('PASS APK signer matches the prepared public certificate')
     print('PASS Android package identity: manifest, fixed landscape launcher, ARM64-only, APK SHA-256 and public certificate')
 
 
