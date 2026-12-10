@@ -75,6 +75,7 @@ static func apply(root:Node3D)->bool:
 
 static func remove(root:Node3D)->bool:
     if not is_instance_valid(root) or not root.has_meta(FLAG) or not root.has_meta(ORIGINAL) or not root.has_meta(ACTIVE):return false
+    if root.has_meta("a08_dorsal_control_fairings_review"):return false
     var hull:=root.get_node_or_null("Airframe/Fuselage") as MeshInstance3D
     var original:=root.get_meta(ORIGINAL) as StandardMaterial3D
     var active:=root.get_meta(ACTIVE) as StandardMaterial3D

@@ -3573,7 +3573,7 @@ jobs:
                   assert info.get('a08_ventral_review')=='ventral-v1', 'Missing ventral predecessor for A08 stack'
                   assert all(marker in wing_adapter for marker in (b'revision-rejillas',b'revision-refuerzos',b'A08VentralStack.set_level',b'_a08_ventral_level_requested',b'_a08_stack_evidence',b'A08ReliefReview.parts',b'A08AftReview.parts')), 'Incomplete A08 dorsal/ventral stack Studio'
                   for name,key,marker in [
-                      ('A08VentralDetailStack','a08_ventral_stack_source_sha256',('const MAX_LEVEL:int=4' if b'revision-piel' in wing_adapter else 'const MAX_LEVEL:int=3')),
+                      ('A08VentralDetailStack','a08_ventral_stack_source_sha256',('const MAX_LEVEL:int=5' if b'revision-dorsal' in wing_adapter else ('const MAX_LEVEL:int=4' if b'revision-piel' in wing_adapter else 'const MAX_LEVEL:int=3'))),
                       ('A08VentralReliefReview','a08_relief_source_sha256','const FLAG:String="a08_ventral_relief_review"'),
                       ('A08AftVentralRailsReview','a08_aft_source_sha256','const FLAG:String="a08_aft_rails_review"')]:
                       dep=Path('scripts/ui/'+name+'.gd')
@@ -3589,6 +3589,12 @@ jobs:
                       assert b'res://scripts/ui/A08VentralSkinDetailReview.gd' in wing_adapter, 'Missing A08 skin preload'
                       info['a08_skin_source_sha256']=hashlib.sha256(skin.read_bytes()).hexdigest()
                       info['a08_skin_review']='skin-v1'
+                      if b'revision-dorsal' in wing_adapter:
+                          dorsal=Path('scripts/ui/A08DorsalControlFairingsReview.gd')
+                          assert dorsal.is_file() and b'const FLAG:String="a08_dorsal_control_fairings_review"' in dorsal.read_bytes(), 'Wrong A08 dorsal dependency'
+                          assert all(marker in wing_adapter for marker in (b'res://scripts/ui/A08DorsalControlFairingsReview.gd',b'A08DorsalReview.parts',b'"dorsal_visible"',b'requested_view=="superior"')), 'Incomplete A08 dorsal Studio'
+                          info['a08_dorsal_source_sha256']=hashlib.sha256(dorsal.read_bytes()).hexdigest()
+                          info['a08_dorsal_review']='dorsal-v1'
           required_ventral = Path('/tmp/tarvoka-a08-required-ventral-review')
           if required_ventral.is_file():
               assert info.get('a08_ventral_review') == required_ventral.read_text().strip(), 'Required A08 ventral review lost during export'
@@ -3707,24 +3713,28 @@ jobs:
               ('revision-rejillas', 'Rejillas · revisión', 'a08_relief_review'),
               ('revision-refuerzos', 'Refuerzos · revisión', 'a08_aft_review'),
               ('revision-piel', 'Piel · revisión', 'a08_skin_review'),
+              ('revision-dorsal', 'Actuadores · revisión', 'a08_dorsal_review'),
           ]
           a08_menu = ''
           if info.get('a08_optional_review') == 'structural-v1':
               links = []
               for mode, label, capability in a08_modes:
-                  expected_mode = {'revision-estructural':'structural-v1','revision-paneles':'neutral-v1','revision-alas':'wing-v1','revision-ventral':'ventral-v1','revision-rejillas':'relief-v1','revision-refuerzos':'aft-v1','revision-piel':'skin-v1'}.get(mode,'conformal-v1')
+                  expected_mode = {'revision-estructural':'structural-v1','revision-paneles':'neutral-v1','revision-alas':'wing-v1','revision-ventral':'ventral-v1','revision-rejillas':'relief-v1','revision-refuerzos':'aft-v1','revision-piel':'skin-v1','revision-dorsal':'dorsal-v1'}.get(mode,'conformal-v1')
                   if mode and info.get(capability) != expected_mode:
                       continue
                   if mode == 'revision-ventral' and (info.get('a08_wing_review') != 'wing-v1' or not re.fullmatch('[a-f0-9]{64}',info.get('a08_ventral_source_sha256',''))):
                       continue
-                  if mode in ('revision-rejillas','revision-refuerzos','revision-piel'):
+                  if mode in ('revision-rejillas','revision-refuerzos','revision-piel','revision-dorsal'):
                       if info.get('a08_ventral_review')!='ventral-v1' or info.get('a08_wing_review')!='wing-v1' or info.get('a08_relief_review')!='relief-v1':
                           continue
                       keys=['a08_ventral_source_sha256','a08_ventral_stack_source_sha256','a08_relief_source_sha256']
-                      if mode in ('revision-refuerzos','revision-piel'):keys.append('a08_aft_source_sha256')
-                      if mode=='revision-piel':
+                      if mode in ('revision-refuerzos','revision-piel','revision-dorsal'):keys.append('a08_aft_source_sha256')
+                      if mode in ('revision-piel','revision-dorsal'):
                           if info.get('a08_aft_review')!='aft-v1':continue
                           keys.append('a08_skin_source_sha256')
+                      if mode=='revision-dorsal':
+                          if info.get('a08_skin_review')!='skin-v1':continue
+                          keys.append('a08_dorsal_source_sha256')
                       if not all(re.fullmatch('[a-f0-9]{64}',info.get(key,'')) for key in keys):continue
                   href = '?unidad=a08' + ('&amp;arte=' + mode if mode else '')
                   links.append('<a data-a08-mode="' + mode + '" href="' + href + '">' + html.escape(label) + '</a>')
