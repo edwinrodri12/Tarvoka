@@ -1,0 +1,29 @@
+name: Android update metadata preflight
+on:
+  pull_request:
+    paths:
+      - 'tools/check_android_update_compatibility.py'
+      - 'tools/verify_android_debug_identity.py'
+      - 'tools/test_verify_android_debug_identity.py'
+      - 'tools/test_check_android_update_compatibility.py'
+      - '.github/workflows/android-update-preflight.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/check_android_update_compatibility.py'
+      - 'tools/verify_android_debug_identity.py'
+      - 'tools/test_verify_android_debug_identity.py'
+      - 'tools/test_check_android_update_compatibility.py'
+      - '.github/workflows/android-update-preflight.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic-preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 tools/test_check_android_update_compatibility.py
