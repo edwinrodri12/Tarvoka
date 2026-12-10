@@ -1298,7 +1298,9 @@ func _update_pinch() -> void:
 
 func _gui_input(event: InputEvent) -> void:
     if event is InputEventScreenTouch:
-        if event.pressed:
+        # Android can cancel an in-flight touch (rather than release it).
+        # Retire its tracking normally, but never issue a tactical tap.
+        if event.pressed and not event.canceled:
             _touch_points[event.index] = event.position
             if _touch_points.size() == 1:
                 touch_origin = event.position
@@ -1311,7 +1313,7 @@ func _gui_input(event: InputEvent) -> void:
                 touch_cancelled = true
         elif _touch_points.has(event.index):
             var only_finger: bool = _touch_points.size() == 1
-            var should_tap: bool = only_finger and touch_active and event.index == touch_finger_index and not touch_cancelled and touch_origin.distance_to(event.position) <= TAP_DRAG_LIMIT
+            var should_tap: bool = not event.canceled and only_finger and touch_active and event.index == touch_finger_index and not touch_cancelled and touch_origin.distance_to(event.position) <= TAP_DRAG_LIMIT
             _touch_points.erase(event.index)
             if _touch_points.is_empty():
                 _reset_touch_gesture()
