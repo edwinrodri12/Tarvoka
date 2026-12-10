@@ -1,6 +1,6 @@
 """Negative controls for disjoint projected housing regions."""
 import unittest
-from review_m03_v139_housing_full_pose import external_residual,contrast
+from review_m03_v139_housing_full_pose import external_residual,contrast,physical_mask_inventory
 
 class FullPoseContract(unittest.TestCase):
     def setUp(self):
@@ -59,6 +59,25 @@ class FullPoseContract(unittest.TestCase):
         self.regions[0]=[8,0,1,1]
         with self.assertRaises(ValueError):
             self.delta(self.base,self.base)
+
+    def test_physical_binary_mask(self):
+        bg=bytes((38,58,72))
+        fg=bytes((255,255,255))
+        self.assertEqual(physical_mask_inventory(bg+fg+bg+fg,2,2),2)
+
+    def test_reject_empty_physical_mask(self):
+        with self.assertRaisesRegex(ValueError,"empty or full"):
+            physical_mask_inventory(bytes((38,58,72))*4,2,2)
+
+    def test_reject_unexpected_physical_color(self):
+        bg=bytes((38,58,72))
+        fg=bytes((255,255,255))
+        with self.assertRaisesRegex(ValueError,"unexpected physical mask color"):
+            physical_mask_inventory(bg+fg+bytes((100,100,100))+bg,2,2)
+
+    def test_reject_wrong_physical_background(self):
+        with self.assertRaisesRegex(ValueError,"physical background"):
+            physical_mask_inventory(bytes((255,255,255))*4,2,2)
 
     def test_reject_bad_buffer(self):
         with self.assertRaisesRegex(ValueError,"RGB size"):

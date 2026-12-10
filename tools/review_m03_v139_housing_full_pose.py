@@ -74,6 +74,21 @@ def contrast(a,b,c,d,regions,width=WIDTH,height=HEIGHT):
     return result
 
 
+def physical_mask_inventory(frame,width=WIDTH,height=HEIGHT):
+    """Require the exact opaque unshaded foreground and actual background."""
+    need(len(frame)==width*height*3,"physical RGB size")
+    background=bytes((38,58,72))
+    white=bytes((255,255,255))
+    need(frame[:3]==background,"physical background")
+    foreground=0
+    for i in range(0,len(frame),3):
+        pixel=frame[i:i+3]
+        need(pixel==background or pixel==white,"unexpected physical mask color")
+        foreground+=int(pixel==white)
+    need(0<foreground<width*height,"empty or full physical mask")
+    return foreground
+
+
 def verify_case(row, frames, width=WIDTH,height=HEIGHT):
     expected=set(MODES)|(set(SHAPES) if row["angle"]>=4 else set())
     need(set(frames)==expected, "frame modes")
@@ -97,6 +112,7 @@ def verify_case(row, frames, width=WIDTH,height=HEIGHT):
          "equivalent-finish counts")
     need(x==y==z,"unexplained external signed residual")
     if row["angle"]>=4:
+        need(physical_mask_inventory(frames["shape_baseline"],width,height)==physical_mask_inventory(frames["shape_candidate"],width,height),"physical foreground count")
         value,_=metrics(frames["shape_baseline"],frames["shape_candidate"],regions,width,height)
         need(value==row["geometry_mask"] and value["exact"],"physical mask differs")
         need(frames["shape_restored"]==c,"physical mask material restore failed")
