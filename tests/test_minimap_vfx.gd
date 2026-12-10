@@ -5,6 +5,8 @@ const Minimap = preload("res://scripts/ui/BattleMinimap.gd")
 const VFX = preload("res://scripts/ui/BattleVFX.gd")
 const Iso = preload("res://scripts/ui/IsoProjection.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
+const Alerts = preload("res://scripts/ui/TacticalAlertsData.gd")
+const Review = preload("res://scripts/ui/BattleReviewVisibility.gd")
 const ArtGallery = preload("res://scripts/ui/UnitArtGallery.gd")
 const VisualStyle = preload("res://scripts/ui/VisualStyle.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
@@ -20,6 +22,7 @@ func _run() -> void:
     _check_terrain_texture_reuse()
     _check_unconfirmed_viewer_cache()
     _check_shared_board_projection()
+    _check_shared_minimap_sight()
     # Eight screen headings, independently quantized from the actual grid.
     var headings := {}
     for delta in [Vector2.RIGHT,Vector2(1,1),Vector2.DOWN,Vector2(-1,1),
@@ -578,3 +581,76 @@ func _check_shared_board_projection() -> void:
     second.free()
     board.free()
     print("PASS shared minimap projection: two native controls, 48 local hits, shared marker/weather/fog updates, typed blank recovery and isolated board lifetime")
+
+# Compare the composed snapshot against independently derived visibility
+# and alerts on all supported map sizes, both sides, and terminal review.
+func _check_shared_minimap_sight() -> void:
+    var checks: int = 0
+    var adversaries: int = 0
+    for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
+        for viewer in [0,1]:
+            for fog in [false,true]:
+                var own: Dictionary = Roles.make_unit("A",viewer,Vector2i(1,1),"line")
+                var other: Dictionary = Roles.make_unit("B",viewer,Vector2i(1,2),"line")
+                own["vision"] = 1
+                other["vision"] = 1
+                var enemy_cell: Vector2i = dims-Vector2i(2,3)
+                var base: Dictionary = Session.start([own,other,Roles.make_unit("X",1-viewer,enemy_cell,"line")],
+                    Scenarios.terrain(0,dims),viewer,fog,true,true,true)
+                base["units"][0]["hp"] = 2
+                base["units"][1]["hp"] = 3
+                for mode in range(3):
+                    var state: Dictionary = base.duplicate(true)
+                    if mode == 1:
+                        state["winner"] = viewer
+                    elif mode == 2:
+                        state["faction"] = 1-viewer
+                    var frozen: Dictionary = state.duplicate(true)
+                    var vs_ai: bool = mode == 2
+                    var fogged: bool = Review.fog_active(state)
+                    var sight: Dictionary = Visibility.sight_snapshot(state,viewer) if fogged else {}
+                    var context: Dictionary = Alerts.build_minimap_context(state,viewer,vs_ai)
+                    var map: Dictionary = Minimap.safe_snapshot(state,viewer,vs_ai)
+                    assert(context["fog"] == fogged)
+                    assert(context["visible"] == sight.get("visible",{}) and context["explored"] == sight.get("explored",{}))
+                    assert(map["alerts"] == Alerts.build(state,viewer,vs_ai)["markers"] and context["markers"] == map["alerts"])
+                    var expected: Array = []
+                    for unit in state["units"]:
+                        if unit["faction"] == viewer or not fogged or sight["visible"].has(unit["pos"]):
+                            expected.append({"pos":unit["pos"],"faction":unit["faction"]})
+                    assert(context["units"] == expected and map["units"] == expected)
+                    for tile in map["tiles"]:
+                        assert(tile["visible"] == (not fogged or sight["visible"].has(tile["pos"])))
+                        assert(tile["explored"] == (not fogged or sight["explored"].has(tile["pos"])))
+                    assert(state == frozen)
+                    checks += 1
+                if dims != Vector2i(10,8):
+                    continue
+                # Conflicting IDs must not create ghost dots or warnings,
+                # even when the competing record is dead or hostile.
+                for mode in range(4):
+                    var state: Dictionary = base.duplicate(true)
+                    match mode:
+                        0: state["units"][2]["id"] = "A"
+                        1:
+                            state["units"][2]["id"] = "A"
+                            state["units"][2]["hp"] = 0
+                        2: state["units"].append(state["units"][0].duplicate(true))
+                        3:
+                            var invalid: Dictionary = state["units"][0].duplicate(true)
+                            invalid["faction"] = str(viewer)
+                            state["units"].append(invalid)
+                    var frozen: Dictionary = state.duplicate(true)
+                    var context: Dictionary = Alerts.build_minimap_context(state,viewer,false)
+                    var map: Dictionary = Minimap.safe_snapshot(state,viewer)
+                    var expected: Array = [{"pos":Vector2i(1,2),"faction":viewer}]
+                    if mode in [2,3] and (not fog or context["visible"].has(enemy_cell)):
+                        expected.append({"pos":enemy_cell,"faction":1-viewer})
+                    assert(context["units"] == expected and map["units"] == expected)
+                    assert(map["alerts"] == Alerts.build(state,viewer,false)["markers"])
+                    for marker in map["alerts"]:
+                        assert(marker["kind"] != "unit" or marker["id"] == "B")
+                    assert(state == frozen)
+                    adversaries += 1
+    assert(checks == 36 and adversaries == 16)
+    print("PASS minimap shared sight: 36 exact fog/alert projections across three map sizes, 16 ambiguous identities denied, active and terminal privacy")
