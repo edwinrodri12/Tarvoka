@@ -1,7 +1,7 @@
 name: Guard optical visor evidence negative controls
 on:
   push:
-    branches: ['qa/guard-visor-audit-contracts-20261210']
+    branches: ['qa/guard-visor-audit-contracts-20261210', 'staging/guard-optical-v2-audit-current-main-20261210']
     paths:
       - 'tools/review_guard_visor_laminate_webgl.py'
       - 'tools/test_review_guard_visor_laminate_webgl.py'

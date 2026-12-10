@@ -1,7 +1,7 @@
 name: TARVOKA isolated Guard opaque optical visor laminate
 on:
   push:
-    branches: ['art/guard-visor-optical-laminate-20261210', 'art/guard-visor-laminate-live-20261210-1316', 'art/guard-visor-optical-v2-20261210']
+    branches: ['art/guard-visor-optical-laminate-20261210', 'art/guard-visor-laminate-live-20261210-1316', 'art/guard-visor-optical-v2-20261210', 'staging/guard-optical-v2-audit-current-main-20261210']
     paths:
       - 'scripts/ui/InfantryGuardVisorLaminateReview.gd'
       - 'scripts/ui/BastionStudioAdapter.gd'
