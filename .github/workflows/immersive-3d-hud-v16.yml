@@ -15,6 +15,8 @@ on:
       - 'tests/test_commander_presentation.gd'
       - 'tests/test_official_brand_menus.gd'
       - 'tests/test_immersive_battle_3d_hud.gd'
+      - 'tests/helpers/ExternalQaProfile.gd'
+      - 'tools/run_isolated_godot_qa.py'
       - 'tests/test_3d_multiturn_hotseat.gd'
       - 'scripts/ui/BattleTerrain3D.gd'
       - 'scripts/ui/BattleRanges3D.gd'
@@ -50,8 +52,11 @@ jobs:
         run: |
           set -euo pipefail
           # Real GL compatibility renderer (Mesa software), never dummy mesh storage.
-          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --verbose --path . --script res://tests/test_immersive_battle_3d_hud.gd 2>&1 | tee /tmp/hud-3d-test.log
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 python3 tools/run_isolated_godot_qa.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --renderer gl_compatibility --verbose --timeout 170 tests/test_immersive_battle_3d_hud.gd 2>&1 | tee /tmp/hud-3d-test.log
           grep -F 'OpenGL API' /tmp/hud-3d-test.log
+          grep -Fxq 'PASS isolated QA profile probe' /tmp/hud-3d-test.log
+          grep -Fxq 'PASS immersive_battle_3d_hud profile isolation: live Main and disk fixtures use temporary player data' /tmp/hud-3d-test.log
+          grep -Fxq 'PASS canceled 3D tactical touch: projected selection, preview, confirmation, both pinch cancellations and fresh legal move' /tmp/hud-3d-test.log
           if grep -E 'Godot 3.x SpatialMaterial remapped parameter not found: specular|CanvasItem.*leaked|ObjectDB instances leaked|Loaded resource as image file.*tarvoka_emblem_fictional_planet_512.webp' /tmp/hud-3d-test.log; then exit 1; fi
           if grep -E 'ERROR:|Assertion failed|Parse Error:|Invalid call\.' /tmp/hud-3d-test.log; then
             exit 1
