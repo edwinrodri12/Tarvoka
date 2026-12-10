@@ -32,6 +32,22 @@ snapshot() {
   done
   (cd "$OUT/$stage" && sha256sum "${files[@]}") > "$OUT/$stage.sha256"
 }
+reject_install() {
+  local stage="$1" apk="$2" error="$3" expected_version="$4" baseline="$5"
+  # Exit status and the PackageManager's specific reason are both required.
+  # Never add -d, uninstall, or clear app data to make the test pass.
+  if adb install -r "$apk" > "$OUT/$stage-install.txt" 2>&1; then
+    echo "Unexpected successful incompatible installation: $stage" >&2
+    return 1
+  fi
+  if ! grep -F "$error" "$OUT/$stage-install.txt"; then
+    echo "Wrong installation rejection reason: $stage" >&2
+    return 1
+  fi
+  version "$stage" "$expected_version"
+  snapshot "$stage"
+  cmp "$OUT/$baseline.sha256" "$OUT/$stage.sha256"
+}
 launch() {
   local stage="$1" passed=0
   adb logcat -c
@@ -61,6 +77,7 @@ grep -Fxq Success "$OUT/install-v1.txt"
 version seed 1
 launch seed
 snapshot seed
+reject_install wrong-signer build/TARVOKA-update-qa-wrong-key.apk INSTALL_FAILED_UPDATE_INCOMPATIBLE 1 seed
 # No clear/uninstall/downgrade flags: real Android PackageManager update.
 adb install -r build/TARVOKA-update-qa-v2.apk | tee "$OUT/install-v2.txt"
 grep -Fxq Success "$OUT/install-v2.txt"
@@ -79,6 +96,7 @@ fi
 launch relaunch
 snapshot relaunch
 cmp "$OUT/upgrade.sha256" "$OUT/relaunch.sha256"
+reject_install downgrade build/TARVOKA-update-qa-v1.apk INSTALL_FAILED_VERSION_DOWNGRADE 2 relaunch
 python3 - "$OUT" <<'PY'
 import hashlib
 import json
@@ -95,4 +113,5 @@ for stage, phase in (("seed",1),("upgrade",2),("relaunch",2)):
              for p in (out / stage).iterdir() if p.is_file()}
     assert len(files) == 4 and files == receipt["hashes"], (stage, files)
 print("PASS Android emulator update: two versions, four unchanged prelaunch files, legal action and exact relaunch")
+print("PASS Android emulator rejection: wrong signer and downgrade rejected; player data unchanged")
 PY
