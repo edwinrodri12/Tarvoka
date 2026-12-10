@@ -154,7 +154,7 @@ func _check_failed_write_lifecycle(folder: String) -> void:
 # the new in-memory battle or loading a separate manual snapshot.
 func _check_failed_reset_retries(folder: String) -> void:
     var checked := 0
-    for mode in ["continue","resume","manual"]:
+    for mode in ["continue","resume","menu_auto","manual"]:
         var path := folder + "/reset_" + mode + ".json"
         var manual := folder + "/reset_" + mode + "_manual.json"
         var staged := path + ".tmp"
@@ -186,9 +186,15 @@ func _check_failed_reset_retries(folder: String) -> void:
         assert(FileAccess.get_file_as_string(path) == old_bytes)
         assert(FileAccess.get_file_as_string(path+".bak") == backup_bytes)
         assert(FileAccess.get_file_as_string(manual) == manual_bytes)
+        assert(not board.load_game(folder+"/missing_reset.json"))
+        assert(board._autosave_reset_pending)
         if mode == "resume":
             assert(board.resume_autosave())
             assert(board.state == old and not board._autosave_reset_pending)
+        elif mode == "menu_auto":
+            assert(board.load_game(path))
+            assert(board.state == old and not board._autosave_reset_pending)
+            assert(not board.autosave_warning.is_empty())
         elif mode == "manual":
             assert(board.load_game(manual))
             assert(board.state == original and board._autosave_reset_pending)
@@ -196,14 +202,14 @@ func _check_failed_reset_retries(folder: String) -> void:
         # Temporarily disabling writes cannot consume the pending reset.
         board.autosave_enabled = false
         assert(not board._write_autosave())
-        assert(board._autosave_reset_pending == (mode != "resume"))
+        assert(board._autosave_reset_pending == (mode not in ["resume","menu_auto"]))
         board.autosave_enabled = true
         assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(staged)) == OK)
         board.finish_turn()
         var first: Dictionary = board.state.duplicate(true)
         assert(not board._autosave_reset_pending and board.autosave_warning.is_empty())
         assert(Store.load_report(path) == {"state":first,"recovered":false})
-        if mode == "resume":
+        if mode in ["resume","menu_auto"]:
             assert(Store._load_single(path+".bak") == old)
         else:
             assert(not FileAccess.file_exists(path+".bak"))
@@ -228,5 +234,5 @@ func _check_failed_reset_retries(folder: String) -> void:
                 if FileAccess.file_exists(slot+suffix):
                     assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(slot+suffix)) == OK)
         checked += 1
-    assert(checked == 3)
-    print("PASS autosave reset retry: three real blocked resets, explicit restore, manual isolation and new recovery history")
+    assert(checked == 4)
+    print("PASS autosave reset retry: four real blocked resets, explicit restores, manual isolation and new recovery history")
