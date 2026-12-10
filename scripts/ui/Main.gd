@@ -75,6 +75,9 @@ var compact_alerts_button: Button
 var expanded_alerts_button: Button
 var _tactical_alerts_snapshot: Dictionary = {}
 var _quick_navigation_snapshot: Dictionary = {}
+var _tactical_queue_signature := PackedByteArray()
+var tactical_queue_refresh_count := 0
+var tactical_queue_reuse_count := 0
 var sidebar_next_unit: Button
 var sidebar_attention_unit: Button
 var compact_next_unit: Button
@@ -1889,15 +1892,15 @@ func _process(_delta: float) -> void:
         _update_text(expanded_turn_cue,cue)
         expanded_turn_cue.tooltip_text = cue
         expanded_turn_cue.add_theme_color_override("font_color",readout["tint"])
-        # Only recalculate the attention queue when the authoritative match
-        # or selection changes, never every Android render frame.
-        _tactical_alerts_snapshot = TacticalAlerts.build(board.state,_radar_viewer(),board.ai_enabled)
+        # The broader HUD key includes selection and UI locks. The queue
+        # data depends only on the match and its viewer, while the native
+        # controls below still update their enabled states on every lock.
+        _refresh_tactical_queue_data()
         var pending_count: int = int(_tactical_alerts_snapshot.get("total",0))
         var badge_text: String = "Alertas %d" % pending_count
         _update_alert_button(compact_alerts_button,badge_text,pending_count)
         _update_alert_button(expanded_alerts_button,badge_text,pending_count)
         _update_alert_button(sidebar_alerts_button,"ALERTAS TÁCTICAS · %d" % pending_count,pending_count)
-        _quick_navigation_snapshot = QuickNavigation.queues(board.state,_radar_viewer(),board.ai_enabled)
         var ready_count: int = _quick_navigation_snapshot.get("ready",[]).size()
         var needs_count: int = _quick_navigation_snapshot.get("attention",[]).size()
         var can_navigate: bool = _navigation_context_available() and bool(_quick_navigation_snapshot.get("valid",false))
@@ -2309,6 +2312,20 @@ func _next_ready_unit() -> void:
 
 func _next_attention_unit() -> void:
     _navigate_unit("attention")
+
+# Called only on a broad HUD invalidation, not every render frame.
+# The detached typed key detects in-place state edits and distinguishes
+# malformed flags from numerically equal legal values.
+func _refresh_tactical_queue_data() -> void:
+    var viewer: int = _radar_viewer()
+    var signature: PackedByteArray = var_to_bytes([board.state,viewer,board.ai_enabled])
+    if not _tactical_queue_signature.is_empty() and signature == _tactical_queue_signature:
+        tactical_queue_reuse_count += 1
+        return
+    _tactical_queue_signature = signature
+    _tactical_alerts_snapshot = TacticalAlerts.build(board.state,viewer,board.ai_enabled)
+    _quick_navigation_snapshot = QuickNavigation.queues(board.state,viewer,board.ai_enabled)
+    tactical_queue_refresh_count += 1
 
 func _navigation_context_available() -> bool:
     return board != null and board.pending_order.is_empty() and not board.compare_mode and not board.campaign_locked and not board._ai_running
