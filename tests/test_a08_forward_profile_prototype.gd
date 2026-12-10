@@ -38,6 +38,7 @@ func variants()->Array[Dictionary]:
             check(candidate!=original and nose.material_override==material and snapshot(model,true)==other,"only original nose resource replaced")
             check(not Profile.apply(model) and nose.mesh==candidate,"duplicate application rejected")
             check(proof.get("triangles_added",0)>0 and proof.get("triangles_added",9999)<=Profile.MAX_EXTRA_TRIANGLES and proof.get("support_error",INF)<=0.00001 and proof.get("minimum_sampled_clearance",-INF)>=0.001,"exact geometric preflight")
+            check(proof.get("query_error",INF)<=0.0002 and proof.get("minimum_seat",-INF)>=0.003 and proof.get("minimum_raise",-INF)>=0.015 and proof.get("support_samples",0)==168,"all original panel vertices straddle the render surface")
             for damage in range(5):
                 check(Art.pose(model,"idle",0.0,damage) and nose.mesh==candidate and nose.visible,"damage pose preserves nose")
             for action in ["move","attack","impact"]:
