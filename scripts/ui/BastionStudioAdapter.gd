@@ -470,12 +470,12 @@ func _ready() -> void:
     if OS.has_feature("web") and launch_role=="bomber":
         var a08_art:Variant=JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('arte') || ''",true)
         _a08_review_requested=_a08_review_key(str(a08_art))
-        _a08_cockpit_requested=str(a08_art).strip_edges().to_lower() in ["revision-cabina","revision-motores","revision-paneles","revision-alas","revision-ventral"]
-        _a08_exhaust_requested=str(a08_art).strip_edges().to_lower() in ["revision-motores","revision-paneles","revision-alas","revision-ventral"]
-        _a08_neutral_requested=str(a08_art).strip_edges().to_lower() in ["revision-paneles","revision-alas","revision-ventral"]
-        _a08_wing_requested=str(a08_art).strip_edges().to_lower() in ["revision-alas","revision-ventral"]
-        _a08_ventral_requested=str(a08_art).strip_edges().to_lower()=="revision-ventral"
-        _a08_ventral_level_requested=1 if _a08_ventral_requested else 0
+        _a08_cockpit_requested=str(a08_art).strip_edges().to_lower() in ["revision-cabina","revision-motores","revision-paneles","revision-alas","revision-ventral","revision-rejillas","revision-refuerzos"]
+        _a08_exhaust_requested=str(a08_art).strip_edges().to_lower() in ["revision-motores","revision-paneles","revision-alas","revision-ventral","revision-rejillas","revision-refuerzos"]
+        _a08_neutral_requested=str(a08_art).strip_edges().to_lower() in ["revision-paneles","revision-alas","revision-ventral","revision-rejillas","revision-refuerzos"]
+        _a08_wing_requested=str(a08_art).strip_edges().to_lower() in ["revision-alas","revision-ventral","revision-rejillas","revision-refuerzos"]
+        _a08_ventral_level_requested=["revision-ventral","revision-rejillas","revision-refuerzos"].find(str(a08_art).strip_edges().to_lower())+1
+        _a08_ventral_requested=_a08_ventral_level_requested>0
     var launch_index: int=P06Models.ROLES.find(launch_role)
     if launch_index>=0:
         role_picker.select(launch_index)
@@ -8784,7 +8784,7 @@ func _a08_stop() -> void:
 
 # Explicit opt-in only. Standard URLs and all tactical builds stay V1.10.3.
 func _a08_review_key(key:String) -> bool:
-    return key.strip_edges().to_lower() in ["revision-estructural","revision-cabina","revision-motores","revision-paneles","revision-alas","revision-ventral"]
+    return key.strip_edges().to_lower() in ["revision-estructural","revision-cabina","revision-motores","revision-paneles","revision-alas","revision-ventral","revision-rejillas","revision-refuerzos"]
 
 func _a08_set_review(enabled:bool) -> bool:
     return _a08_set_review_mode("structural" if enabled else "standard")
@@ -9129,9 +9129,9 @@ func _a08_stack_evidence()->Dictionary:
             var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
             var uv:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
             if uv.size()!=vertices.size():return {}
-            rows.append({"path":str(model_root.get_path_to(part)),"triangles":int(part.mesh.get_faces().size()/3.0),"visible":part.is_visible_in_tree(),"uv_count":uv.size()})
+            rows.append({"path":str(model_root.get_path_to(part)),"triangles":int(part.mesh.get_faces().size()/3.0),"visible":part.is_visible_in_tree(),"uv_count":uv.size(),"screen_rect":_a08_fitting_screen_rect(part,vertices) if part.is_visible_in_tree() else []})
         groups.append({"parts":rows})
-    return {"requested":_a08_ventral_level_requested,"active":active,"relief":groups[0]["parts"],"aft":groups[1]["parts"]}
+    return {"requested":_a08_ventral_level_requested,"active":active,"relief":groups[0]["parts"],"aft":groups[1]["parts"],"holder":_guard_control_full_rect(model_holder)}
 
 func _a08_entry_evidence() -> Dictionary:
     if _role!="bomber" or not A08PreviewArt.has_model(model_root) or category_picker==null or category_picker.selected!=0:
