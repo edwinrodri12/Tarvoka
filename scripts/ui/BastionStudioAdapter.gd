@@ -380,6 +380,10 @@ var _a08_action_serial:int=0
 var _a08_last_action:String=""
 var _a08_action_peak:float=0.0
 var _guard_inspection_frame: bool = false
+const GUARD_REVIEW_NEAR:float=0.5
+const GUARD_REVIEW_FAR:float=24.0
+var _guard_depth_owned:bool=false
+var _guard_depth_saved:Vector2=Vector2.ZERO
 # Explicit LOD8 facial close-up owns only the existing camera, never a second rig.
 var _guard_face_focus: bool=false
 var _guard_face_saved_transform: Transform3D
@@ -4221,6 +4225,7 @@ func _guard_face_focus_select(closeup: bool)->void:
         _zoom=1.0
         model_root.rotation_degrees.y=_yaw
         _guard_face_focus_fit()
+    _guard_depth_sync()
     if status_label!=null:
         status_label.text="Guardia · rostro LOD8 · misma variante y malla" if closeup else "Guardia · cuerpo completo · misma variante y malla"
     if OS.has_feature("web"):
@@ -4243,6 +4248,44 @@ func _guard_face_focus_fit()->void:
     var aspect: float=float(preview.size.x)/float(preview.size.y)
     var height: float=maxf(bounds.size.y/0.78,bounds.size.x/(0.82*aspect))
     camera.size=maxf(0.1,height*(aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else 1.0))/maxf(0.35,_zoom)
+
+# Scope the precision improvement to the live Guard inspection, never the
+# common camera or tactical LOD. A full visible-mesh depth envelope prevents
+# clipping and leaves at least one game-space unit of animation margin.
+func _guard_depth_eligible()->bool:
+    return _role=="line" and _guard_inspection_frame and infantry_review_lod==8 and infantry_review_v2 and is_instance_valid(model_root) and is_instance_valid(camera) and (category_picker==null or category_picker.selected==0)
+
+func _guard_depth_release()->void:
+    if _guard_depth_owned and is_instance_valid(camera):
+        camera.near=_guard_depth_saved.x
+        camera.far=_guard_depth_saved.y
+    _guard_depth_owned=false
+    _guard_depth_saved=Vector2.ZERO
+
+func _guard_depth_sync()->void:
+    if not _guard_depth_eligible():
+        _guard_depth_release()
+        return
+    var inverse:Transform3D=camera.global_transform.affine_inverse()
+    var minimum:float=INF
+    var maximum:float=-INF
+    for node in model_root.find_children("*","MeshInstance3D",true,false):
+        var part:=node as MeshInstance3D
+        if part.mesh==null or not part.is_visible_in_tree():continue
+        var local:Transform3D=inverse*part.global_transform
+        var bounds:AABB=part.get_aabb()
+        for corner in range(8):
+            var depth:float=-(local*bounds.get_endpoint(corner)).z
+            minimum=minf(minimum,depth)
+            maximum=maxf(maximum,depth)
+    if not is_finite(minimum) or not is_finite(maximum) or minimum<=GUARD_REVIEW_NEAR+1.0 or maximum>=GUARD_REVIEW_FAR-1.0:
+        _guard_depth_release()
+        return
+    if not _guard_depth_owned:
+        _guard_depth_saved=Vector2(camera.near,camera.far)
+        _guard_depth_owned=true
+    camera.near=GUARD_REVIEW_NEAR
+    camera.far=GUARD_REVIEW_FAR
 
 func _guard_review_camera_fit()->void:
     if _guard_face_focus:
@@ -7176,9 +7219,12 @@ func _show_p06_fleet(count: int) -> void:
     _update_details()
 
 func _update_camera() -> void:
+    if _guard_depth_owned and not _guard_depth_eligible():
+        _guard_depth_release()
     super._update_camera()
     if _role=="line" and _guard_inspection_frame and infantry_review_lod==8:
         _guard_review_camera_fit()
+        _guard_depth_sync()
     if _role=="bomber":
         _a08_camera_update()
     if _role=="fighter":
@@ -7367,6 +7413,7 @@ func _stage_p06() -> int:
 
 func _display_role(role: String) -> void:
     _guard_face_focus_release()
+    _guard_depth_release()
     if _role=="line":
         _guard_clear_web_receipts()
     # Role selection unconditionally replaces the preview model.
@@ -7730,6 +7777,7 @@ func _display_role(role: String) -> void:
 func _switch_category(index: int) -> void:
     if index!=0:
         _guard_face_focus_release()
+        _guard_depth_release()
         if _role=="line":
             _guard_clear_web_receipts()
         _logistic_v95_requested=false
