@@ -1,7 +1,7 @@
-name: TARVOKA A08 twelve and Guard four shared native compatibility
+name: TARVOKA A08 Guard full faction-layout native matrix
 on:
   push:
-    branches: ['staging/a08-twelve-guard-four-native-20261210']
+    branches: ['qa/a08-guard-full-faction-layout-20261210']
     paths: ['scripts/ui/A08*.gd','scripts/ui/BastionStudioAdapter.gd','scripts/ui/InfantryGuard*.gd','tests/test_a08*.gd','tests/test_guard*.gd','.github/workflows/a08-twelve-guard-native.yml']
 permissions:
   contents: read
@@ -27,7 +27,7 @@ jobs:
           test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
           out=build/qa/a08-twelve-guard-native
           mkdir -p "$out"
-          sha256sum scripts/ui/BastionStudioAdapter.gd scripts/ui/A08*.gd scripts/ui/InfantryGuard*.gd tests/test_a08_six_layer_stack.gd tests/test_a08_twelve_native_studio.gd tests/test_guard_mask_studio_modes.gd tests/test_a08_twelve_guard_cross_role.gd > "$out/source.sha256"
+          sha256sum scripts/ui/BastionStudioAdapter.gd scripts/ui/A08*.gd scripts/ui/InfantryGuard*.gd scenes/UnitArtStudioWeb.tscn tests/test_a08*.gd tests/test_guard*.gd > "$out/source.sha256"
           timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
           for script in test_a08_six_layer_stack test_a08_twelve_native_studio test_a08_five_layer_stack test_a08_eleven_native_studio test_a08_ten_native_studio test_a08_nine_native_studio test_a08_ventral_studio test_a08_wing_studio test_guard_mask_studio_modes test_a08_twelve_guard_cross_role; do
@@ -43,7 +43,7 @@ jobs:
           grep -F 'PASS A08 VENTRAL STUDIO' "$out/test_a08_ventral_studio.log"
           grep -F 'PASS A08 WING STUDIO' "$out/test_a08_wing_studio.log"
           grep -F 'PASS GUARD MASK STUDIO MODES' "$out/test_guard_mask_studio_modes.log"
-          grep -F 'PASS A08 TWELVE GUARD CROSS ROLE: eight factions, 32 retired actors, zero retained' "$out/test_a08_twelve_guard_cross_role.log"
+          grep -F 'PASS A08 TWELVE GUARD CROSS ROLE: 16 faction-layout pairs, 64 retired actors, zero retained' "$out/test_a08_twelve_guard_cross_role.log"
           sha256sum -c "$out/source.sha256"
           /usr/bin/python3 - <<'PY'
           import json,os
@@ -64,17 +64,23 @@ jobs:
                   a,b=(Image.open(p/'a08-twelve-native-studio'/f'{x}_{view}_{layout}.png').convert('RGB') for x in ('dorsal','satin'))
                   assert ImageChops.difference(a,b).getbbox() is not None
           x=json.loads((p/'a08-twelve-guard-cross-role/receipt.json').read_text())
-          assert x['source_commit']==source and x['failures']==0 and (x['retired'],x['retained'])==(32,0)
-          assert [row['faction'] for row in x['rows']]==list(range(8))
-          for layout in ('desktop','mobile'):
-              a,b=(Image.open(p/'a08-twelve-guard-cross-role'/f'{n}_{layout}.png').convert('RGB') for n in ('satin','restored'))
-              assert ImageChops.difference(a,b).getbbox() is None
+          assert x['source_commit']==source and x['failures']==0 and (x['retired'],x['retained'])==(64,0)
+          expected=[(layout,faction) for layout in ('desktop','mobile') for faction in range(8)]
+          assert [(row['layout'],row['faction']) for row in x['rows']]==expected
+          for row in x['rows']:
+              assert row['roundtrip'] is True and row['guard_mode']=='pbr' and row['a08_mode']=='satin'
+              assert row['guard_digest'] and row['a08_digest']
+          for layout,faction in expected:
+              key=f'{layout}_f{faction}'
+              for first,last in (('satin','restored'),('guard','guard_restored')):
+                  a,b=(Image.open(p/'a08-twelve-guard-cross-role'/f'{n}_{key}.png').convert('RGB') for n in (first,last))
+                  assert a.size==b.size and ImageChops.difference(a,b).getbbox() is None,(key,first,last)
           print('PASS A08 TWELVE GUARD COMPOSED NATIVE')
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tarvoka-a08-twelve-guard-native
+          name: tarvoka-a08-guard-full-faction-layout
           path: |
             build/qa/a08-twelve-guard-native/
             build/qa/a08-twelve-native-studio/
