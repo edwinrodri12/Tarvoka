@@ -79,19 +79,19 @@ def diff_max(a,b):
     return ImageChops.lighter(ImageChops.lighter(r,g),b)
 
 
-def recheck_raster(before,after,restored,receipt):
+def recheck_raster(before,after,restored,receipt,expected_parts=PARTS):
     size=before.size
     need(after.size==restored.size==size,'dimension mismatch')
     region=rect(receipt['region'],size)
     x,y,X,Y=region
     need(X-x>=100 and Y-y>=100,'small viewport')
     items=receipt['parts']
-    need(len(items)==4 and {p['path'] for p in items}==PARTS,'wrong fitting inventory')
+    need(len(items)==len(expected_parts) and {p['path'] for p in items}==expected_parts,'wrong fitting inventory')
     boxes=[rect(p['rect'],size) for p in items]
     need(all(max(x,b[0])<min(X,b[2]) and max(y,b[1])<min(Y,b[3]) for b in boxes),'fitting outside viewport')
     delta=diff_max(before,after)
     pixels=delta.load()
-    counts=[0]*4
+    counts=[0]*len(items)
     inside=outside=maximum=0
     for yy in range(y,Y):
         for xx in range(x,X):

@@ -1,0 +1,54 @@
+name: TARVOKA A08 independent nine-mode archived evidence
+on:
+  push:
+    branches: ['qa/a08-ventral-artifact-audit-20261209']
+    paths: ['tools/review_a08_nine_mode_archive.py','tools/test_a08_nine_mode_archive.py','tools/review_a08_ventral_webgl_archive.py','tools/review_a08_pck.py','.github/workflows/a08-nine-archive-audit.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 'c705371a6ef7ebf1cdfa745ce7056e7084d47724'
+          path: reviewed-source
+          persist-credentials: false
+      - name: Verify rejection fixtures and archived pixels and package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-pil
+          test "$(git -C reviewed-source rev-parse HEAD)" = 'c705371a6ef7ebf1cdfa745ce7056e7084d47724'
+          /usr/bin/python3 -m py_compile tools/review_a08_nine_mode_archive.py tools/test_a08_nine_mode_archive.py
+          /usr/bin/python3 tools/test_a08_ventral_webgl_archive.py -v
+          /usr/bin/python3 tools/test_a08_nine_mode_archive.py -v
+          out=build/qa/a08-independent-nine-audit
+          mkdir -p "$out"
+          for spec in '16366202599 evidence' '16366462251 package'; do
+            read -r id label <<< "$spec"
+            curl --fail --silent --show-error --location --retry 3 \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" \
+              -o "$out/$label.zip"
+          done
+          printf '%s  %s\n' \
+            12d3428b237be1dbaf2d960c767459abd42f4011c04ddeea8390dc2acd2eb62f "$out/evidence.zip" \
+            840622eacb7905f39224473e6cd130ac9b4e8e683c9cf345760e53454c00b5a2 "$out/package.zip" | sha256sum -c -
+          /usr/bin/python3 tools/review_a08_nine_mode_archive.py \
+            --package "$out/package.zip" --evidence "$out/evidence.zip" \
+            --source 'c705371a6ef7ebf1cdfa745ce7056e7084d47724' --source-dir reviewed-source --out "$out/receipt.json"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: tarvoka-a08-independent-nine-archive-audit
+          path: build/qa/a08-independent-nine-audit/receipt.json
+          retention-days: 14
