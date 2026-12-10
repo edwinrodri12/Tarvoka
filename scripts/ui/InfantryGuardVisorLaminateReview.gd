@@ -20,9 +20,11 @@ static func _envelope(x:float)->float:
     return lerpf(.96,.72,clampf((t-.75)/.25,0.0,1.0))
 
 static func _sample(uv:Vector2,source_roughness:float)->Vector4:
-    if uv.x<.05 or uv.x>.80 or uv.y<.10 or uv.y>.90:return Vector4(1,1,1,source_roughness)
-    var x:float=(uv.x-.05)/.75*2.0-1.0
-    var y:float=((uv.y-.10)/.80*2.0-1.0)/_envelope(x)
+    # Extend the optical border into a four-texel gutter. Linear filtering
+    # at the exact projected UV edges must not mix in the white quiet island.
+    if uv.x<.03 or uv.x>.82 or uv.y<.06 or uv.y>.94:return Vector4(1,1,1,source_roughness)
+    var x:float=clampf((uv.x-.05)/.75*2.0-1.0,-1.0,1.0)
+    var y:float=clampf((uv.y-.10)/.80*2.0-1.0,-1.0,1.0)/_envelope(x)
     # Rounded optical aperture inside the original envelope.
     var p:=Vector2(absf(x),absf(y))
     var q:Vector2=p-Vector2(.92,.88)+Vector2.ONE*.18
@@ -101,7 +103,8 @@ static func mesh_with_uv(source:ArrayMesh)->ArrayMesh:
             tangents[4*k+1]=t.y
             tangents[4*k+2]=t.z
             tangents[4*k+3]=1.0 if n.cross(t).dot(bitangent)>=0.0 else -1.0
-    if front_count<12 or front_count>60:return null
+    # The certified seven-station lens has exactly three forward strips.
+    if front_count!=36:return null
     arrays[Mesh.ARRAY_TEX_UV]=uv
     arrays[Mesh.ARRAY_TANGENT]=tangents
     var mesh:=ArrayMesh.new()

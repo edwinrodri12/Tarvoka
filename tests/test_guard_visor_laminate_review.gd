@@ -40,7 +40,26 @@ func _lens_frame(view:SubViewport,label:String)->PackedByteArray:
     check(im.save_png(LENS_OUT+"/"+label+".png")==OK,"capture "+label)
     return im.get_data()
 
+func _atlas_proof()->bool:
+    var rough:float=.085
+    for j in range(129):
+        var y:float=.10+.80*float(j)/128.0
+        var left:Vector4=Lens._sample(Vector2(.05,y),rough)
+        var right:Vector4=Lens._sample(Vector2(.80,y),rough)
+        if not left.is_equal_approx(right):return false
+        if not Lens._sample(Vector2(.04,y),rough).is_equal_approx(left):return false
+        if not Lens._sample(Vector2(.81,y),rough).is_equal_approx(right):return false
+    for i in range(257):
+        var x:float=.05+.75*float(i)/256.0
+        if not Lens._sample(Vector2(x,.08),rough).is_equal_approx(Lens._sample(Vector2(x,.10),rough)):return false
+        if not Lens._sample(Vector2(x,.92),rough).is_equal_approx(Lens._sample(Vector2(x,.90),rough)):return false
+    for x in [.85,.86,.95,1.0]:
+        for y in [0.0,.35,.65,1.0]:
+            if Lens._sample(Vector2(x,y),rough)!=Vector4(1,1,1,rough):return false
+    return true
+
 func _run()->void:
+    check(_atlas_proof(),"mirror exact and protected optical atlas edges")
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(LENS_OUT))==OK,"output")
     check(Lens.mesh_with_uv(null)==null,"reject missing geometry")
     var rows:Array[Dictionary]=[]
