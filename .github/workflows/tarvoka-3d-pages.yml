@@ -4609,7 +4609,7 @@ jobs:
           python3 -c 'import json; r=json.load(open("build/qa/guard-visor-laminate-webgl/independent-audit.json")); assert r["bundle_checked"] is True and r["frames"]==10 and len(r["packed_scripts"]["resources"])==30'
           replay=build/qa/guard-visor-laminate-replay
           mkdir -p "$replay"
-          cp "$panel"/*.cjs "$panel"/*.py build/web/studio-version.json scripts/ui/InfantryGuardVisorLaminateReview.gd scripts/ui/InfantryGuardHelmetPanelReview.gd "$out/independent-audit.json" "$replay/"
+          cp "$panel"/*.cjs "$panel"/*.py build/web/studio-version.json scripts/ui/InfantryGuardVisorLaminateReview.gd scripts/ui/InfantryGuardHelmetPanelReview.gd scripts/ui/InfantryGuardEarPanelReview.gd "$out/independent-audit.json" "$replay/"
           (cd "$replay" && sha256sum *.cjs *.py *.gd *.json > SHA256SUMS)
       - name: Preserve exact tested Guard optical replay for public confirmation
         if: steps.studio_identity.outputs.guard_visor_laminate_sha256 != ''
@@ -5942,6 +5942,7 @@ jobs:
           EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
           EXPECTED_VISOR: ${{ needs.build.outputs.guard_visor_laminate_sha256 }}
           EXPECTED_HELMET: ${{ needs.build.outputs.guard_helmet_panel_sha256 }}
+          EXPECTED_EAR: ${{ needs.build.outputs.guard_ear_panel_sha256 }}
         run: |
           set -euo pipefail
           root=/tmp/guard-visor-laminate-tested
@@ -5954,8 +5955,8 @@ jobs:
           def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
           m=json.loads((root/'studio-version.json').read_text())
           assert m==json.loads(Path('/tmp/guard-public-evidence/studio-version.json').read_text())
-          assert m['source_commit']==os.environ['EXPECTED_SOURCE'] and m['bundle_sha256']==os.environ['EXPECTED_BUNDLE'] and m['guard_visor_laminate_sha256']==os.environ['EXPECTED_VISOR'] and m['guard_helmet_panel_sha256']==os.environ['EXPECTED_HELMET']
-          for file,key in (('InfantryGuardVisorLaminateReview.gd','guard_visor_laminate_sha256'),('InfantryGuardHelmetPanelReview.gd','guard_helmet_panel_sha256'),('check_guard_lower_face_webgl.cjs','guard_pointer_replay_sha256'),('check_guard_visor_laminate_webgl.cjs','guard_visor_laminate_replay_sha256'),('review_guard_mask_studio_modes.py','guard_mask_mode_audit_sha256'),('review_guard_visor_laminate_webgl.py','guard_visor_laminate_audit_sha256')):
+          assert m['source_commit']==os.environ['EXPECTED_SOURCE'] and m['bundle_sha256']==os.environ['EXPECTED_BUNDLE'] and m['guard_visor_laminate_sha256']==os.environ['EXPECTED_VISOR'] and m['guard_helmet_panel_sha256']==os.environ['EXPECTED_HELMET'] and m['guard_ear_panel_sha256']==os.environ['EXPECTED_EAR']
+          for file,key in (('InfantryGuardVisorLaminateReview.gd','guard_visor_laminate_sha256'),('InfantryGuardHelmetPanelReview.gd','guard_helmet_panel_sha256'),('InfantryGuardEarPanelReview.gd','guard_ear_panel_sha256'),('check_guard_lower_face_webgl.cjs','guard_pointer_replay_sha256'),('check_guard_visor_laminate_webgl.cjs','guard_visor_laminate_replay_sha256'),('review_guard_mask_studio_modes.py','guard_mask_mode_audit_sha256'),('review_guard_visor_laminate_webgl.py','guard_visor_laminate_audit_sha256')):
               assert digest(root/file)==m[key],file
           assert digest(Path(os.environ['GUARD_MODE_PCK']))==m['bundle_sha256']
           pre=json.loads((root/'independent-audit.json').read_text())
