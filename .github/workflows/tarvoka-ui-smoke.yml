@@ -162,6 +162,7 @@ jobs:
                 grep -Fxq 'PASS command exit identity: nine stale confirmations denied, native OK and replay isolation' "/tmp/${test}.log"
                 ;;
               test_army_production_landscape)
+                grep -Fxq 'PASS retained production comparator: 40 stable native tables and rows, 2 changed projections rebuilt, clear/recover and retired nodes freed' "/tmp/${test}.log"
                 grep -Fxq 'PASS production comparison authority: 44 denied phase quotes, 32 malformed projections rejected, 4 legal recoveries, no mutation' "/tmp/${test}.log"
                 grep -Fxq 'PASS production availability headline: six blocked states and legal recovery match the catalog' "/tmp/${test}.log"
                 grep -Fxq 'PASS live command center: stable rows, equal-state replacement, AI/funds refresh and no passive factory selection' "/tmp/${test}.log"
@@ -192,6 +193,7 @@ jobs:
                 grep -Fxq 'PASS turn/selection HUD: legal unit statuses, hotseat, safe fog, pending orders, turn cue and battery saver' "/tmp/${test}.log"
                 ;;
               test_tile_context_battle)
+                grep -Fxq 'PASS tile ribbon public redaction: 24 hidden projections, 36 malformed cards cleared, 36 legal recoveries, immutable states' "/tmp/${test}.log"
                 grep -Fxq 'PASS tile shared sight: 48 exact targeted projections, 12 paired samples, final ownership preserved, immutable states' "/tmp/${test}.log"
                 grep -Fxq 'PASS tile context action phase: 80 closed site cards, 40 active recoveries, public income and immutable state' "/tmp/${test}.log"
                 grep -Fxq 'PASS public inspection authority: 112 malformed owners, 24 invalid site categories, 4 hidden sites, 6 closed rosters, immutable state' "/tmp/${test}.log"
@@ -232,6 +234,7 @@ jobs:
                 grep -Fxq 'PASS quick unit navigation: wraparound, 40x30, attention, hotseat, pending orders, Android/iso focus and unchanged state' "/tmp/${test}.log"
                 ;;
               test_threat_awareness)
+                grep -Fxq 'PASS batched threat observation: 24 exact risk projections, 144 enemy receipts, 24 paired samples, detached results and immutable states' "/tmp/${test}.log"
                 grep -Fxq 'PASS threat action flags: 68 denied actor states, 12 legal and legacy projections, immutable battle' "/tmp/${test}.log"
                 grep -Fxq 'PASS threat public authority: 48 invalid phases, 16 invalid actors, 4 exact recoveries, no mutation' "/tmp/${test}.log"
                 grep -Fxq 'PASS threat awareness: real legal destinations, visible enemy potential, city/mountain cover, air domains, 3 map surfaces, fog and no mutations' "/tmp/${test}.log"
