@@ -102,6 +102,7 @@ jobs:
           fi
           grep -Fxq 'PASS postbattle results: truthful end metrics, both factions, radar-safe modal, preserve finished match, confirm new battle' /tmp/tarvoka-postbattle-results.log
           grep -Fxq 'PASS terminal HUD cache: 180 idle frames, 4 exact invalidations, perspective and HP updates, dismissed modal retained' /tmp/tarvoka-postbattle-results.log
+          grep -Fxq 'PASS terminal modal authority: two live perspectives, invalid record clears native metrics, 24 stable denials, seven invalid viewers and recovery' /tmp/tarvoka-postbattle-results.log
 
       - name: Validate real objectives radar, unit alerts and fog-safe strategic map navigation
         shell: bash
@@ -113,6 +114,9 @@ jobs:
           fi
           grep -Fxq 'PASS objectives radar: real win modes, no fog leaks, allied warnings, tabs, safe map navigation and no battle mutation' /tmp/tarvoka-objectives-radar.log
           grep -Fxq 'PASS radar public authority: 48 malformed units, 12 invalid credit values, 24 invalid score fields, 12 unknown owners, 2 exact income corrections' /tmp/tarvoka-objectives-radar.log
+          grep -Fxq 'PASS site economy mode authority: 12 malformed modes denied by four native projections, relay sight and recovery preserved' /tmp/tarvoka-objectives-radar.log
+          grep -Fxq 'PASS radar shared sight: 24 exact site and relay projections across viewers, economy modes, active fog and terminal review' /tmp/tarvoka-objectives-radar.log
+          grep -Fxq 'PASS radar army identity: 16 ambiguous records denied, counts and warning parity across both viewers and fog, exact recovery' /tmp/tarvoka-objectives-radar.log
 
       - name: Verify Android city/building shortcuts and safe capturer location
         shell: bash
@@ -196,6 +200,8 @@ jobs:
             echo "Minimap/VFX regression or renderer error"; exit 1
           fi
           grep -Fxq 'PASS minimap public authority: 48 malformed units, 32 invalid owners, 24 invalid positions, 10 invalid maps, 8 fog adversaries' /tmp/tarvoka-minimap-vfx-test.log
+          grep -Fxq 'PASS minimap viewer authority: 16 unconfirmed hotseat sides, 192 cached blank snapshots, 16 exact recoveries' /tmp/tarvoka-minimap-vfx-test.log
+          grep -Fxq 'PASS shared minimap projection: two native controls, 48 local hits, shared marker/weather/fog updates, typed blank recovery and isolated board lifetime' /tmp/tarvoka-minimap-vfx-test.log
           grep -Fxq 'PASS 8-way facing, three weapon impact families, destroyed enemy, fog-safe minimap and no tactical mutations' /tmp/tarvoka-minimap-vfx-test.log
 
       - name: Rasterize and test all 128 unit sprite frames (no GPU required)
@@ -761,6 +767,7 @@ jobs:
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/tarvoka-test_hud_cache.log; then exit 1; fi
           grep -Fxq 'PASS HUD performance: 180 idle frames without duplicate tactical pathfinding' /tmp/tarvoka-test_hud_cache.log
           grep -Fxq 'PASS legacy supply HUD cache: 180 idle frames, 5 denied contexts and exact recoveries, stale action blocked, immutable state' /tmp/tarvoka-test_hud_cache.log
+          grep -Fxq 'PASS tactical queue cache: 24 selection changes, 180 idle frames, four lock cycles, five exact data invalidations, stale navigation denied' /tmp/tarvoka-test_hud_cache.log
 
       - name: Run symmetric versus training battle setup tests
         shell: bash
