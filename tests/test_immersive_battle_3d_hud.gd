@@ -1,5 +1,7 @@
 extends SceneTree
 
+const Storage = preload("res://tests/qa_isolated_user_data.gd")
+
 const Hints = preload("res://scripts/core/TacticalHints.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
@@ -12,6 +14,10 @@ func _initialize() -> void:
     call_deferred("_run")
 
 func _run() -> void:
+    if not Storage.begin("immersive_battle_3d_hud"):
+        push_error("immersive_battle_3d_hud QA requires an isolated profile")
+        quit(1)
+        return
     var main: Control = load("res://scenes/Main.tscn").instantiate()
     root.add_child(main)
     await process_frame
@@ -514,6 +520,11 @@ func _run() -> void:
     main.board.autosave_enabled = false
     main.queue_free()
     await process_frame
+    if not Storage.finish(["user://tarvoka_autosave_v1.json", "user://tarvoka_battle_v1.json", "user://tarvoka_display_preferences_v1.cfg", load_path, rejected_path]):
+        push_error("immersive_battle_3d_hud QA could not clean its isolated profile")
+        quit(1)
+        return
+    print("PASS immersive_battle_3d_hud profile isolation: live Main and disk fixtures use temporary player data")
     print("PASS immersive 3D HUD V16: fog-safe stats, 780x360 layout, on-map two-tap real move, cancel/no mutation, command return")
     quit(0)
 
