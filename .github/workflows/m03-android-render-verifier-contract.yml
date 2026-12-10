@@ -1,0 +1,17 @@
+name: TARVOKA M03 Android render receipt contract
+on:
+  push:
+    branches: [qa/m03-android-render-verifier-contract-20261210]
+    paths: ['.github/workflows/m03-android-render-verifier-contract.yml','tools/verify_m03_android_render.py','tools/test_verify_m03_android_render.py']
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reject false runtime, variant and raster evidence
+        run: python3 -B -m unittest discover -s tools -p 'test_verify_m03_android_render.py' -v
