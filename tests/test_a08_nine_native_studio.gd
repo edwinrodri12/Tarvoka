@@ -43,8 +43,8 @@ func _run()->void:
     var viewport:=studio.get("preview") as SubViewport
     var camera:=studio.get("camera") as Camera3D
     var original_clip:=Vector2(camera.near,camera.far)
-    # New modes are native-only candidates, not advertised as public URLs.
-    check(not studio.call("_a08_review_key","revision-rejillas") and not studio.call("_a08_review_key","revision-refuerzos"),"no unproved web capability")
+    # This focal candidate explicitly opts in, never selects by bare mode.
+    check(studio.call("_a08_review_key","revision-rejillas") and studio.call("_a08_review_key","revision-refuerzos") and not studio.call("_a08_review_key","relief") and not studio.call("_a08_review_key","aft"),"explicit candidate URLs only")
     select_role(studio,"bomber")
     await process_frame
     mode_receipt(studio,"standard",13,0)
