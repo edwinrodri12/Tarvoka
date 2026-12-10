@@ -1,0 +1,128 @@
+extends "res://tests/test_a08_twelve_native_studio.gd"
+## Real shared Studio: highest opt-in finishes must not leak across roles.
+const JointGuard=preload("res://scripts/ui/InfantryGuardMaskStudioModes.gd")
+const CROSS_OUT:String="res://build/qa/a08-twelve-guard-cross-role"
+
+func press_guard(studio:Control,label:String)->void:
+    var matches:Array[Button]=[]
+    for node in studio.find_children("*","Button",true,false):
+        var button:=node as Button
+        if button.text==label:matches.append(button)
+    check(matches.size()==1,"unique Guard button "+label)
+    if matches.size()==1:
+        check(matches[0].is_visible_in_tree() and not matches[0].disabled,"usable Guard button")
+        matches[0].pressed.emit()
+
+func guard_mode(studio:Control)->Node3D:
+    check(studio.call("_guard_grip_compare",true,true,true,true,true,true,2),"Guard mask entry")
+    await process_frame
+    press_guard(studio,"Casco curvo · comparar")
+    press_guard(studio,"Biselado inferior · comparar")
+    press_guard(studio,"Carcasa y cuello · comparar")
+    for i in range(3):press_guard(studio,"Máscara 3D · comparar")
+    var actor:=studio.get("model_root") as Node3D
+    var proof:Dictionary=studio.call("_guard_mask_studio_evidence")
+    check(JointGuard.mode(actor)==3 and proof.get("mode")=="pbr" and proof.get("parts",[]).size()==3,"actual Guard PBR")
+    return actor
+
+func _run()->void:
+    var folder:String=ProjectSettings.globalize_path(CROSS_OUT)
+    check(DirAccess.make_dir_recursive_absolute(folder)==OK,"output")
+    root.size=Vector2i(1280,720)
+    var packed:=load("res://scenes/UnitArtStudioWeb.tscn") as PackedScene
+    var studio:=packed.instantiate() as Control
+    root.add_child(studio)
+    await process_frame
+    await process_frame
+    studio.call("_studio_jump_category",0)
+    studio.call("_studio_select_tab",1)
+    var camera:=studio.get("camera") as Camera3D
+    var viewport:=studio.get("preview") as SubViewport
+    var factions:=studio.get("faction_picker") as OptionButton
+    var retired:Array[WeakRef]=[]
+    var rows:Array[Dictionary]=[]
+    for layout in range(2):
+        root.size=Vector2i(1280,720) if layout==0 else Vector2i(844,390)
+        await process_frame
+        await process_frame
+        var suffix:String="desktop" if layout==0 else "mobile"
+        for i in range(4):
+            var faction:int=layout*4+i
+            select_role(studio,"line")
+            factions.select(faction)
+            factions.item_selected.emit(faction)
+            await process_frame
+            var guard:=await guard_mode(studio)
+            var guard_proof:Dictionary=studio.call("_guard_entry_evidence")
+            var guard_digest:String=state_digest(studio)
+            check(not studio.call("_a08_set_review_mode","satin") and studio.get("model_root")==guard and state_digest(studio)==guard_digest,"A08 request cannot change active Guard")
+            var serial:int=100+faction
+            studio.set("_guard_mask_mode_click_serial",serial)
+            studio.set("_guard_mask_mode_click_receipt",{"serial":serial,"accepted":true})
+            retired.append(weakref(guard))
+            select_role(studio,"bomber")
+            check(studio.get("_guard_mask_mode_click_receipt")=={} and studio.get("_guard_mask_mode_click_serial")==serial,"synchronous Guard receipt cleared, serial retained")
+            await process_frame
+            check(studio.call("_guard_entry_evidence").is_empty() and studio.call("_guard_mask_studio_evidence").is_empty() and studio.call("_guard_web_controls_snapshot").is_empty(),"no Guard report on A08")
+            mode_receipt(studio,"standard",13,0)
+            check(studio.call("_a08_set_review_mode","satin"),"highest A08 finish")
+            studio.call("_a08_look","top")
+            await process_frame
+            var a08:=studio.get("model_root") as Node3D
+            var satin_proof:=satin_receipt(studio,13,0)
+            var digest:String=state_digest(studio)
+            var transform:Transform3D=camera.global_transform
+            var zoom:float=camera.size
+            studio.call("_guard_mask_studio_mode_button")
+            studio.call("_guard_mask_surface_comparison_button")
+            studio.call("_guard_head_comparison_button")
+            check(studio.get("model_root")==a08 and state_digest(studio)==digest and studio.call("_a08_entry_evidence")==satin_proof,"Guard actions leave A08 exact")
+            check(camera.global_transform==transform and camera.size==zoom,"camera unchanged by wrong-role commands")
+            if i==0:await capture(studio,folder+"/satin_"+suffix+".png")
+            studio.call("_studio_run_animation","damage_4")
+            satin_receipt(studio,13,4)
+            studio.call("_studio_run_animation","damage_0")
+            satin_receipt(studio,13,0)
+            check(state_digest(studio)==digest,"exact A08 damage restoration")
+            studio.call("_a08_play","move")
+            retired.append(weakref(a08))
+            select_role(studio,"line")
+            await process_frame
+            await process_frame
+            check(studio.get("_a08_ventral_level_requested")==0 and not studio.get("_a08_ventral_requested") and not studio.get("_a08_camera_owned") and studio.get("_a08_tween")==null,"A08 mode, animation and camera cleared")
+            check(studio.call("_a08_entry_evidence").is_empty() and studio.call("_a08_web_controls_snapshot").is_empty(),"no A08 report on Guard")
+            var ordinary:Dictionary=studio.call("_guard_entry_evidence")
+            check(ordinary.get("role")=="line" and ordinary.get("lod")==13 and ordinary.get("physical")==false and studio.call("_guard_mask_studio_evidence").is_empty(),"ordinary Guard restored")
+            var guard_again:=await guard_mode(studio)
+            var again:Dictionary=studio.call("_guard_entry_evidence")
+            for key in ["visible_triangles","visible_meshes","mask_studio_mode","head_review","lower_body_review","shell_review"]:
+                check(again.get(key)==guard_proof.get(key),"exact Guard re-entry "+key)
+            retired.append(weakref(guard_again))
+            select_role(studio,"bomber")
+            await process_frame
+            mode_receipt(studio,"standard",13,0)
+            check(studio.call("_a08_set_review_mode","satin"),"A08 re-entry")
+            studio.call("_a08_look","top")
+            await process_frame
+            satin_receipt(studio,13,0)
+            check(state_digest(studio)==digest,"exact A08 re-entry")
+            check(studio.get("camera")==camera and studio.get("preview")==viewport,"same shared camera and viewport")
+            if i==0:await capture(studio,folder+"/restored_"+suffix+".png")
+            retired.append(weakref(studio.get("model_root")))
+            rows.append({"faction":faction,"layout":suffix,"guard_mode":"pbr","a08_mode":"satin","roundtrip":true})
+    select_role(studio,"line")
+    await process_frame
+    await process_frame
+    var retained:int=0
+    for ref in retired:
+        if ref.get_ref()!=null:retained+=1
+    check(rows.size()==8 and retired.size()==32 and retained==0,"all replaced high-mode actors released")
+    var file:=FileAccess.open(folder+"/receipt.json",FileAccess.WRITE)
+    check(file!=null,"receipt")
+    if file!=null:
+        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"retired":retired.size(),"retained":retained,"failures":failures},"  "))
+        file.close()
+    studio.queue_free()
+    await process_frame
+    if failures==0:print("PASS A08 TWELVE GUARD CROSS ROLE: eight factions, 32 retired actors, zero retained")
+    quit(0 if failures==0 else 1)
