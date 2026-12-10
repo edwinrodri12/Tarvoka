@@ -39,6 +39,9 @@ jobs:
           timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_dorsal_control_fairings_review.gd 2>&1 | tee "$out/predecessor.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/predecessor.log"; then exit 1; fi
           grep -F 'PASS A08 DORSAL FAIRINGS' "$out/predecessor.log"
+          /usr/bin/python3 tools/review_a08_dorsal_control_fairings.py | tee "$out/predecessor-raster.log"
+          grep -F 'PASS A08 DORSAL FAIRING LOCALITY' "$out/predecessor-raster.log"
+          sha256sum -c "$out/source.sha256"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
