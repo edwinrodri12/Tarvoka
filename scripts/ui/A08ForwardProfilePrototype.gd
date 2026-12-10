@@ -55,13 +55,48 @@ static func _angle_less(a:Dictionary,b:Dictionary)->bool:
     var q:Vector3=b["p"]
     return atan2(p.y,p.x)<atan2(q.y,q.x)
 
+# Mesh.get_faces() can reorder triangles in its internal TriangleMesh.
+# Compare the exact triangle multiset, independent of enumeration order,
+# while the renderer's surface arrays remain the winding/normal authority.
+static func _same_triangles(a:PackedVector3Array,b:PackedVector3Array)->bool:
+    if a.size()!=b.size() or a.size()%3!=0:return false
+    var exact:Dictionary={}
+    var counts:Dictionary={}
+    for pass_index in range(2):
+        var stream:PackedVector3Array=a if pass_index==0 else b
+        for i in range(0,stream.size(),3):
+            var keys:Array[String]=[]
+            for j in range(3):
+                var p:Vector3=stream[i+j]
+                if not p.is_finite():return false
+                var key:String=_key(p)
+                if exact.has(key) and exact[key]!=p:return false
+                if pass_index==1 and not exact.has(key):return false
+                exact[key]=p
+                keys.append(key)
+            keys.sort()
+            var signature:String="|".join(keys)
+            var count:int=counts.get(signature,0)
+            if pass_index==0:counts[signature]=count+1
+            elif count<=0:return false
+            elif count==1:counts.erase(signature)
+            else:counts[signature]=count-1
+    return counts.is_empty()
+
 static func _build(source:Mesh)->ArrayMesh:
     if not source is ArrayMesh or source.get_surface_count()!=1:return null
     var arrays:Array=source.surface_get_arrays(0)
     var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
     var normals:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
-    if vertices.size()!=288 or normals.size()!=vertices.size() or source.get_faces()!=vertices:
-        print("A08 PROFILE source rejection: vertices=",vertices.size()," normals=",normals.size()," faces=",source.get_faces().size()," exact_faces=",source.get_faces()==vertices)
+    if vertices.size()!=288 or normals.size()!=vertices.size() or not _same_triangles(vertices,source.get_faces()):
+        print("A08 PROFILE source rejection: vertices=",vertices.size()," normals=",normals.size()," faces=",source.get_faces().size()," exact_triangle_set=",_same_triangles(vertices,source.get_faces()))
+        return null
+    var indices=arrays[Mesh.ARRAY_INDEX]
+    if indices!=null and not indices.is_empty():
+        print("A08 PROFILE unexpected indexed source")
+        return null
+    if not _closed(source):
+        print("A08 PROFILE source topology rejection")
         return null
     if absf(source.get_aabb().position.z+1.754)>0.0001 or absf(source.get_aabb().end.z+1.40)>0.0001:
         print("A08 PROFILE source bounds rejection: ",source.get_aabb())
