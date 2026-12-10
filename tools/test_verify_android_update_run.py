@@ -4,8 +4,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 
-from verify_android_update_run import validate_run, validate_receipt, read_object
+import test_verify_android_debug_identity as fixture
+from verify_android_debug_identity import build_receipt
+from verify_android_update_run import validate_run, validate_receipt, read_object, verify_downloaded_apk
 
 REPO = "edwinrodri12/Tarvoka"
 RUN_ID = "123456"
@@ -59,6 +62,48 @@ class ProvenanceTests(unittest.TestCase):
                 path.write_text(raw)
                 with self.subTest(raw=raw), self.assertRaises(ValueError):
                     read_object(path)
+
+    def native_fixture(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        apk = root / "fixture.apk"
+        with zipfile.ZipFile(apk, "w") as archive:
+            archive.writestr(fixture.MANIFEST, "synthetic")
+            archive.writestr(fixture.LIB, "synthetic")
+        preset = root / "export.cfg"
+        preset.write_text(fixture.PRESET)
+        env = {**fixture.ENV, "GITHUB_EVENT_NAME": "workflow_dispatch",
+               "GITHUB_REF": "refs/heads/main", "GITHUB_RUN_ID": RUN_ID,
+               "GITHUB_RUN_ATTEMPT": "2"}
+        receipt = build_receipt(apk, preset, fixture.BADGING, fixture.XML, fixture.CERT,
+                                env, IDENTITY["source_commit"])
+        return apk, receipt
+
+    def test_fresh_apk_evidence_matches(self):
+        apk, receipt = self.native_fixture()
+        actual = verify_downloaded_apk(apk, receipt, IDENTITY,
+                                      fixture.BADGING, fixture.XML, fixture.CERT)
+        self.assertEqual(actual, receipt)
+
+    def test_fresh_apk_rejects_receipt_drift(self):
+        apk, receipt = self.native_fixture()
+        cases = [{"certificate_sha256": "b" * 64}, {"apk_sha256": "c" * 64},
+                 {"apk_bytes": receipt["apk_bytes"] + 1}, {"version_code": 99},
+                 {"package": "other.game"}, {"label": "Other"},
+                 {"launch_activity": "other.Activity"}, {"launch_orientation": "portrait"},
+                 {"abis": ["x86"]}, {"version_name": "other"}]
+        for changes in cases:
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                verify_downloaded_apk(apk, {**receipt, **changes}, IDENTITY,
+                                      fixture.BADGING, fixture.XML, fixture.CERT)
+
+    def test_fresh_apk_rejects_other_or_additional_signer(self):
+        apk, receipt = self.native_fixture()
+        for cert in (fixture.CERT.replace("a" * 64, "b" * 64),
+                     fixture.CERT + fixture.CERT.replace("#1", "#2")):
+            with self.subTest(cert=cert), self.assertRaises(ValueError):
+                verify_downloaded_apk(apk, receipt, IDENTITY, fixture.BADGING, fixture.XML, cert)
 
     def test_cli_pre_and_post_download(self):
         with tempfile.TemporaryDirectory() as root:

@@ -5,9 +5,14 @@ This is a provenance gate for same-repository GitHub Actions artifacts.
 It is not cryptographic attestation or an installation test.
 """
 import argparse
+import configparser
 import json
 from pathlib import Path
 import re
+import tempfile
+import zipfile
+
+from verify_android_debug_identity import build_receipt
 
 WORKFLOW = ".github/workflows/android-debug-apk.yml"
 
@@ -61,19 +66,67 @@ def validate_receipt(receipt, identity):
         require(receipt.get(field) == expected, "Receipt mismatch: " + field)
 
 
+def verify_downloaded_apk(apk, receipt, identity, badging, xmltree, cert_text):
+    """Rebuild metadata from fresh SDK evidence, not the historical receipt alone.
+
+    The caller must have run apksigner verify and aapt successfully on this APK.
+    Launcher PNG and physical device claims are not re-tested by this function.
+    """
+    validate_receipt(receipt, identity)
+    version = receipt.get("version_code")
+    require(type(version) is int and version > 0, "Invalid version_code")
+    for field in ("package", "version_name", "label"):
+        value = receipt.get(field)
+        require(isinstance(value, str) and bool(value.strip()), "Invalid " + field)
+    preset = configparser.ConfigParser(interpolation=None)
+    preset["preset.0.options"] = {
+        "package/unique_name": json.dumps(receipt["package"]),
+        "package/name": json.dumps(receipt["label"]),
+        "version/code": str(version),
+        "version/name": json.dumps(receipt["version_name"]),
+    }
+    env = {
+        "GITHUB_EVENT_NAME": identity["event"], "GITHUB_REF": "refs/heads/main",
+        "GITHUB_RUN_ID": identity["run_id"], "GITHUB_RUN_ATTEMPT": identity["run_attempt"],
+        "TARVOKA_SIGNING_MODE": receipt.get("debug_signing_mode"),
+    }
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "receipt-preset.cfg"
+        with path.open("w", encoding="utf-8") as stream:
+            preset.write(stream)
+        actual = build_receipt(apk, path, badging, xmltree, cert_text, env, identity["source_commit"])
+    for field in ("package", "version_code", "version_name", "label", "launch_activity",
+                  "launch_orientation", "abis", "apk_bytes", "apk_sha256", "certificate_sha256"):
+        require(receipt.get(field) == actual[field], "Fresh APK evidence differs: " + field)
+    return actual
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run", type=Path, required=True)
     parser.add_argument("--expected-id", required=True)
     parser.add_argument("--repository", required=True)
     parser.add_argument("--receipt", type=Path)
+    for option in ("apk", "badging", "xmltree", "certificate"):
+        parser.add_argument("--" + option, type=Path)
     args = parser.parse_args()
+    evidence = (args.apk, args.badging, args.xmltree, args.certificate)
+    if any(evidence) and (not all(evidence) or args.receipt is None):
+        parser.error("Fresh APK evidence requires --receipt and all four evidence arguments")
     try:
         identity = validate_run(read_object(args.run), args.expected_id, args.repository)
         if args.receipt is not None:
-            validate_receipt(read_object(args.receipt), identity)
-    except (OSError, ValueError, TypeError, KeyError) as exc:
+            receipt = read_object(args.receipt)
+            validate_receipt(receipt, identity)
+            if all(evidence):
+                verify_downloaded_apk(args.apk, receipt, identity,
+                                      args.badging.read_text(encoding="utf-8"),
+                                      args.xmltree.read_text(encoding="utf-8"),
+                                      args.certificate.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError, KeyError, configparser.Error, zipfile.BadZipFile) as exc:
         parser.exit(2, "Android artifact provenance failed: " + str(exc) + "\n")
+    if all(evidence):
+        print("PASS fresh APK metadata and signer evidence against archived receipt")
     print("PASS Android artifact provenance: run " + identity["run_id"] +
           " attempt " + identity["run_attempt"] + ", commit " + identity["source_commit"])
     return 0

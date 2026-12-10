@@ -3,12 +3,16 @@ on:
   pull_request:
     paths:
       - 'tools/verify_android_update_run.py'
+      - 'tools/verify_android_debug_identity.py'
+      - 'tools/test_verify_android_debug_identity.py'
       - 'tools/test_verify_android_update_run.py'
       - '.github/workflows/android-compare-release-artifacts.yml'
   push:
     branches: [main]
     paths:
       - 'tools/verify_android_update_run.py'
+      - 'tools/verify_android_debug_identity.py'
+      - 'tools/test_verify_android_debug_identity.py'
       - 'tools/test_verify_android_update_run.py'
       - '.github/workflows/android-compare-release-artifacts.yml'
   workflow_dispatch:
@@ -33,7 +37,7 @@ jobs:
           persist-credentials: false
       - run: python3 tools/test_verify_android_update_run.py
   compare:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: provenance-fixtures
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -44,6 +48,22 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Set up Java 17 for fresh APK signature checks
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Ensure Android SDK build tools 34.0.0
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/34.0.0"
+          if [[ ! -x "$tools/apksigner" || ! -x "$tools/aapt" ]]; then
+            sdkmanager="$(command -v sdkmanager)"
+            "$sdkmanager" "build-tools;34.0.0"
+          fi
+          test -x "$tools/apksigner"
+          test -x "$tools/aapt"
       - name: Validate selected run provenance and retrieve exact artifacts
         env:
           GH_TOKEN: ${{ github.token }}
@@ -70,6 +90,12 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" > "$dir/run-after-download.json"
             python3 tools/verify_android_update_run.py --run "$dir/run-after-download.json" --expected-id "$id" --repository "$GITHUB_REPOSITORY" --receipt "$dir/identity/TARVOKA-debug.identity.json"
             python3 tools/verify_android_update_run.py --run "$dir/run.json" --expected-id "$id" --repository "$GITHUB_REPOSITORY" --receipt "$dir/identity/TARVOKA-debug.identity.json"
+            tools="$ANDROID_HOME/build-tools/34.0.0"
+            apk="$dir/apk/TARVOKA-debug.apk"
+            "$tools/apksigner" verify --print-certs "$apk" | grep -E '^Signer #[0-9]+ certificate SHA-256 digest:' > "$dir/cert.txt"
+            "$tools/aapt" dump badging "$apk" > "$dir/badging.txt"
+            "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > "$dir/xmltree.txt"
+            python3 tools/verify_android_update_run.py --run "$dir/run.json" --expected-id "$id" --repository "$GITHUB_REPOSITORY" --receipt "$dir/identity/TARVOKA-debug.identity.json" --apk "$apk" --badging "$dir/badging.txt" --xmltree "$dir/xmltree.txt" --certificate "$dir/cert.txt"
           done
       - name: Compare verified APK metadata and preserve compatibility report
         shell: bash

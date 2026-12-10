@@ -7,9 +7,9 @@ func _initialize() -> void:
     call_deferred("_run")
 
 func _run() -> void:
-    var path := "user://tarvoka_backup_regression.json"
-    for suffix in ["", ".bak", ".tmp"]:
-        DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix))
+    var folder := "user://tarvoka_backup_qa_" + str(OS.get_process_id()) + "_" + str(Time.get_ticks_usec())
+    assert(DirAccess.make_dir_absolute(ProjectSettings.globalize_path(folder)) == OK)
+    var path := folder + "/battle.json"
     var board = Board.new()
     root.add_child(board)
     board.autosave_enabled = false
@@ -69,6 +69,7 @@ func _run() -> void:
     assert(not FileAccess.file_exists(path + ".bak"))
     for suffix in ["", ".bak", ".tmp"]:
         DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix))
+    assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(folder)) == OK)
     board.queue_free()
     print("PASS recovery: valid backup, damaged primary, preserved backup, deliberate new game")
     quit(0)

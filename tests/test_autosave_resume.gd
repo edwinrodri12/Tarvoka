@@ -48,7 +48,9 @@ func _seed_transient_cache(board: Control) -> void:
     board._ambient_accum = 0.1
 
 func _run() -> void:
-    var path := "user://tarvoka_autosave_ci_test.json"
+    var folder := "user://tarvoka_resume_qa_" + str(OS.get_process_id()) + "_" + str(Time.get_ticks_usec())
+    assert(DirAccess.make_dir_absolute(ProjectSettings.globalize_path(folder)) == OK)
+    var path := folder + "/auto.json"
     assert(not FileAccess.file_exists(path))
     var source = Board.new()
     source.size = Vector2(800, 640)
@@ -107,7 +109,7 @@ func _run() -> void:
 
     # Invalid/missing saves never overwrite the live battle.
     var still_playing: Dictionary = final_board.state.duplicate(true)
-    final_board.autosave_path = "user://tarvoka_autosave_missing_ci_test.json"
+    final_board.autosave_path = folder + "/missing.json"
     assert(not final_board.resume_autosave())
     assert(final_board.state == still_playing)
 
@@ -141,7 +143,10 @@ func _run() -> void:
     _assert_input_reset(final_board,delayed_release,final_board.state.duplicate(true))
     assert(final_board.battery_saver and final_board.threat_preview_enabled)
     print("PASS restore transient input: manual, autosave, new game, rejected load and immutable old readout")
-    assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(path)) == OK)
+    for suffix in ["",".bak",".tmp"]:
+        if FileAccess.file_exists(path+suffix):
+            assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix)) == OK)
+    assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(folder)) == OK)
 
     final_board.queue_free()
     restored.queue_free()
