@@ -5,10 +5,11 @@ on:
     paths: ['.github/workflows/m03-service-housing-verifier-contract.yml', 'tools/review_m03_service_housing_diagnosis.py', 'tools/test_review_m03_service_housing_diagnosis.py']
 permissions:
   contents: read
+  actions: read
 jobs:
   contract:
     runs-on: ubuntu-22.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -17,3 +18,18 @@ jobs:
         run: |
           set -euo pipefail
           python3 -B -m unittest discover -s tools -p 'test_review_m03_service_housing_diagnosis.py' -v
+      - name: Replay the exact 36 captured Godot frames
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCHIVE_SHA: '88ff78c4cbc9ce68f96643f769973cc1099e2d22cf06939687549b81944af1a2'
+        run: |
+          set -euo pipefail
+          python3 -B tools/download_m03_archive.py "$GITHUB_REPOSITORY" 16430751290 "$ARCHIVE_SHA" /tmp/housing.zip
+          mkdir -p build/qa/m03-housing-independent
+          python3 -B tools/review_m03_service_housing_diagnosis.py /tmp/housing.zip "$ARCHIVE_SHA" 0e883c722c24c0ad6415e471c8aa19a1e1208376 --output build/qa/m03-housing-independent/receipt.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: m03-service-housing-independent-proof
+          path: build/qa/m03-housing-independent/
+          if-no-files-found: error
+          retention-days: 14
