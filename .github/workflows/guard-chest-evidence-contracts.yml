@@ -1,8 +1,10 @@
 name: Guard chest WebGL evidence negative controls
 on:
   push:
-    branches: ['qa/guard-chest-panel-webgl-20261210']
+    branches: ['qa/guard-chest-panel-webgl-20261210', 'staging/guard-chest-shared-export-20261210']
     paths:
+      - 'tools/test_guard_chest_shared_export_contract.py'
+      - '.github/workflows/tarvoka-3d-pages.yml'
       - 'tools/review_guard_chest_panel_webgl.py'
       - 'tools/test_review_guard_chest_panel_webgl.py'
       - 'tools/review_guard_mask_studio_modes.py'
@@ -26,9 +28,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: python -m pip install 'Pillow==11.3.0'
+      - run: python -m pip install 'Pillow==11.3.0' 'PyYAML==6.0.2'
       - run: python -m unittest discover -s tools -p 'test_review_guard_chest_panel_webgl.py' -v
       - run: python -m unittest discover -s tools -p 'test_review_guard_visor_laminate_webgl.py' -v
       - run: python -m unittest discover -s tools -p 'test_review_guard_mask_studio_modes.py' -v
       - run: python -m unittest discover -s tools -p 'test_audit_guard_webgl_provenance.py' -v
+      - run: python -m unittest discover -s tools -p 'test_guard_chest_shared_export_contract.py' -v
       - run: node --check tools/check_guard_chest_panel_webgl.cjs
