@@ -1,6 +1,8 @@
 """Reject modified, duplicate or omitted signed replay entries."""
 import unittest
-from review_a08_composed_replay import SIGNED,verify_signature,sha
+from review_a08_composed_replay import SIGNED,verify_signature,sha,ExactRoot
+from io import BytesIO
+from zipfile import ZipFile
 class Memory:
     def __init__(self,files):self.files=files
     def get(self,name,limit):return self.files[name]
@@ -26,6 +28,13 @@ class Contract(unittest.TestCase):
     def test_duplicate(self):
         self.sign(sorted(SIGNED)+[sorted(SIGNED)[0]])
         with self.assertRaisesRegex(ValueError,'duplicate'):self.verify()
+    def test_exact_root_beats_nested_pack(self):
+        with ZipFile(BytesIO(),'w') as z:
+            z.writestr('index.pck',b'root')
+            z.writestr('embedded/other/index.pck',b'other')
+            a=ExactRoot(z)
+            self.assertEqual(a.get('index.pck',100),b'root')
+            with self.assertRaisesRegex(ValueError,'missing exact'):a.get('other/index.pck',100)
     def test_digest(self):
         self.digest='0'*64
         with self.assertRaisesRegex(ValueError,'digest differs'):self.verify()

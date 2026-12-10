@@ -33,7 +33,16 @@ MODES={'ventral':(ventral,('wing','ventral','restored'),6),
        'ten':(ten,('aft','skin','restored'),6),
        'eleven':(eleven,('skin','dorsal','restored'),6)}
 
-class Replay(Archive):
+class ExactRoot(Archive):
+    # The all-unit export legitimately includes other embedded index.pck
+    # files. Resolve the exact served root; never match by basename/suffix.
+    def get(self,name,limit):
+        need(name in self.names,'missing exact archive member '+name)
+        entry=self.names[name]
+        need(0<entry.file_size<=limit,'invalid member size '+name)
+        return self.z.read(entry)
+
+class Replay(ExactRoot):
     def get(self,suffix,limit):
         return super().get(suffix.removeprefix('a08-browser/'),limit)
 
@@ -72,7 +81,7 @@ def audit(package,replay,source,source_dir,expected_replay):
     need(re.fullmatch('[a-f0-9]{40}',source) and re.fullmatch('[a-f0-9]{64}',expected_replay),'invalid independent pin')
     pins={k:sha((source_dir/'scripts/ui'/f'{stem}.gd').read_bytes()) for k,stem in SOURCE_PINS.items()}
     with ZipFile(package) as zp,ZipFile(replay) as ze:
-        p,e=Archive(zp),Replay(ze)
+        p,e=ExactRoot(zp),Replay(ze)
         signatures=verify_signature(e,expected_replay)
         for alias,name in HELPERS.items():
             need(signatures[alias]==sha((source_dir/'tools'/name).read_bytes()),'helper differs from reviewed source '+alias)
