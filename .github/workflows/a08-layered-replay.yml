@@ -1,0 +1,48 @@
+name: TARVOKA A08 strict layered archived replay
+on:
+  push:
+    branches: ['qa/a08-layered-replay-package-20261210']
+    paths: ['tools/extract_a08_replay_package.py','tools/review_a08_pck.py','tools/test_a08_layered_replay.py','.github/workflows/a08-layered-replay.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify strict fixtures and both actual seven and ten mode ZIPs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -m py_compile tools/extract_a08_replay_package.py tools/test_a08_layered_replay.py
+          python3 tools/test_review_a08_pck.py -v
+          python3 tools/test_extract_a08_replay_package.py -v
+          python3 tools/test_a08_layered_replay.py -v
+          out=build/qa/a08-layered-replay
+          mkdir -p "$out"
+          for spec in \
+            '16364453867 7 56a13fe9b6e342743b8a3a4db0395c2bb11cb9d8 fed81fa7e7ad229b3a6471605e0bcaae9c6828c4dd4bc92c5e44bf29259114cf 829bd92bf83ce2a6f0bb6e6d14839ac70d07e369d418d32f72f26fde49f75d01' \
+            '16429921315 10 6c35f349a23cdebe64929d080af609f7282c2a30 f38d2a8d68d845db68d26eccfc0cdd2ba0eb59f821af2eab1dd8970985d5d06e 9c1ead8501f6da29626176ebedc745edf9a5239c0665a86ee273c8fb2217e2d0'; do
+            read -r id level source archive bundle <<< "$spec"
+            git cat-file -e "$source^{commit}"
+            curl --fail --silent --show-error --location --retry 3 \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" \
+              -o "$out/$level.zip"
+            python3 tools/extract_a08_replay_package.py "$out/$level.zip" "$out/web-$level" \
+              --archive "$archive" --source "$source" --bundle "$bundle" --expected-modes "$level" \
+              --receipt "$out/receipt-$level.json"
+          done
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: tarvoka-a08-strict-layered-replay
+          path: build/qa/a08-layered-replay/receipt-*.json
+          retention-days: 14
