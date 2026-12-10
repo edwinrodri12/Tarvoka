@@ -3,6 +3,9 @@ class_name TarvokaUnitComparisonView
 
 const UnitIcon = preload("res://scripts/ui/UnitArtIcon.gd")
 const VisualStyle = preload("res://scripts/ui/VisualStyle.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Domains = preload("res://scripts/core/Domains.gd")
+const METRICS := [["hp","VIDA"],["attack","ATAQUE"],["defense","DEFENSA"],["move","MOVIMIENTO"],["vision","VISIÓN"],["range_min","ALCANCE MÍN."],["range_max","ALCANCE MÁX."],["price","PRECIO"]]
 
 var _content: VBoxContainer
 var _rendered_projection: Dictionary={}
@@ -87,6 +90,48 @@ func _metric_row(parent: VBoxContainer, title: String, a: String, b: String = ""
         value_b.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
         value_b.autowrap_mode = TextServer.AUTOWRAP_OFF
 
+# Atomic, read-only presentation validation. A caller may adjust the
+# availability reason for UI locks, but the typed row values must agree
+# with their corresponding portraits and never silently become zero.
+static func _valid_candidate(data: Dictionary) -> bool:
+    if not data.get("role") is String or not Roles.valid(data["role"]) or not data.get("domain") is String or not Domains.valid_domain(data["domain"]):
+        return false
+    for field in ["name","targets","note","reason"]:
+        if not data.get(field) is String or data[field].is_empty():
+            return false
+    for field in ["available","can_capture","road_fast"]:
+        if not data.get(field) is bool:
+            return false
+    for field in ["hp","attack","defense","move","vision","range_min","range_max","price","funds","ammo_capacity","fuel_capacity"]:
+        if not data.get(field) is int or data[field]<0:
+            return false
+    return data["hp"]>0 and data["range_min"]>=1 and data["range_max"]>=data["range_min"]
+
+static func _valid_projection(result: Dictionary) -> bool:
+    if not result.get("left") is Dictionary or not result.get("right") is Dictionary or not result.get("rows") is Array:
+        return false
+    var left:Dictionary=result["left"]
+    var right:Dictionary=result["right"]
+    if not _valid_candidate(left) or (not right.is_empty() and not _valid_candidate(right)):
+        return false
+    if not right.is_empty() and left["funds"]!=right["funds"]:
+        return false
+    if result["rows"].size()!=METRICS.size():
+        return false
+    for i in range(METRICS.size()):
+        var entry:Variant=result["rows"][i]
+        var field:String=METRICS[i][0]
+        if not entry is Dictionary or not entry.get("metric") is String or entry["metric"]!=METRICS[i][1]:
+            return false
+        for key in ["left","right","difference"]:
+            if not entry.get(key) is int:
+                return false
+        var expected_right:int=right[field] if not right.is_empty() else -1
+        var expected_delta:int=left[field]-expected_right if not right.is_empty() else 0
+        if entry["left"]!=left[field] or entry["right"]!=expected_right or entry["difference"]!=expected_delta:
+            return false
+    return true
+
 # Render ONLY actual producer-eligible roles already authorized by the model.
 # The comparison is informational: there are no clickable purchase surfaces.
 func show_comparison(result: Dictionary, tint: Color = Color("#2375F3")) -> void:
@@ -97,14 +142,11 @@ func show_comparison(result: Dictionary, tint: Color = Color("#2375F3")) -> void
         show()
         return
     _clear()
-    if result.is_empty() or not result.get("left") is Dictionary or not result.get("right",{}) is Dictionary or not result.get("rows",[]) is Array:
+    if not _valid_projection(result):
         hide()
         return
     var left: Dictionary = result["left"]
-    var right: Dictionary = result.get("right",{})
-    if left.is_empty():
-        hide()
-        return
+    var right: Dictionary = result["right"]
     _text(_content,"COMPARADOR DE UNIDADES",17,Color("#F1D58C"))
     var columns := HBoxContainer.new()
     columns.add_theme_constant_override("separation",6)
