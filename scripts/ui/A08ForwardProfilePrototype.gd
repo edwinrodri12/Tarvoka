@@ -55,13 +55,19 @@ static func _angle_less(a:Dictionary,b:Dictionary)->bool:
     var q:Vector3=b["p"]
     return atan2(p.y,p.x)<atan2(q.y,q.x)
 
-# Mesh.get_faces() can reorder triangles in its internal TriangleMesh.
-# Compare the exact triangle multiset, independent of enumeration order,
-# while the renderer's surface arrays remain the winding/normal authority.
+# Surface arrays are the render authority. TriangleMesh may both reorder
+# and snap its collision-query vertices; check correspondence explicitly
+# with a tight absolute bound, never use collision positions to sculpt.
 static func _same_triangles(a:PackedVector3Array,b:PackedVector3Array)->bool:
     if a.size()!=b.size() or a.size()%3!=0:return false
     var exact:Dictionary={}
     var counts:Dictionary={}
+    for p in a:
+        if not p.is_finite():return false
+        var key:String=_key(p)
+        if exact.has(key) and exact[key]!=p:return false
+        exact[key]=p
+    var worst:float=0.0
     for pass_index in range(2):
         var stream:PackedVector3Array=a if pass_index==0 else b
         for i in range(0,stream.size(),3):
@@ -70,17 +76,35 @@ static func _same_triangles(a:PackedVector3Array,b:PackedVector3Array)->bool:
                 var p:Vector3=stream[i+j]
                 if not p.is_finite():return false
                 var key:String=_key(p)
-                if exact.has(key) and exact[key]!=p:return false
-                if pass_index==1 and not exact.has(key):return false
-                exact[key]=p
+                if pass_index==1:
+                    var nearest:float=INF
+                    var next_nearest:float=INF
+                    var matched:String=""
+                    for k in exact:
+                        var v:Vector3=exact[k]
+                        var d:float=p.distance_to(v)
+                        if d<nearest:
+                            next_nearest=nearest
+                            nearest=d
+                            matched=k
+                        elif d<next_nearest:
+                            next_nearest=d
+                    if nearest>0.0002 or next_nearest<=0.0002:
+                        print("A08 PROFILE collision correspondence rejection: ",nearest," second=",next_nearest)
+                        return false
+                    worst=maxf(worst,nearest)
+                    key=matched
                 keys.append(key)
             keys.sort()
             var signature:String="|".join(keys)
             var count:int=counts.get(signature,0)
             if pass_index==0:counts[signature]=count+1
-            elif count<=0:return false
+            elif count<=0:
+                print("A08 PROFILE collision triangle mismatch: ",signature)
+                return false
             elif count==1:counts.erase(signature)
             else:counts[signature]=count-1
+    print("A08 PROFILE collision/render correspondence max distance=",worst)
     return counts.is_empty()
 
 static func _build(source:Mesh)->ArrayMesh:
@@ -89,7 +113,7 @@ static func _build(source:Mesh)->ArrayMesh:
     var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
     var normals:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
     if vertices.size()!=288 or normals.size()!=vertices.size() or not _same_triangles(vertices,source.get_faces()):
-        print("A08 PROFILE source rejection: vertices=",vertices.size()," normals=",normals.size()," faces=",source.get_faces().size()," exact_triangle_set=",_same_triangles(vertices,source.get_faces()))
+        print("A08 PROFILE source rejection: vertices=",vertices.size()," normals=",normals.size()," faces=",source.get_faces().size()," bounded_triangle_correspondence=",_same_triangles(vertices,source.get_faces()))
         return null
     var indices=arrays[Mesh.ARRAY_INDEX]
     if indices!=null and not indices.is_empty():
@@ -191,7 +215,7 @@ static func _build(source:Mesh)->ArrayMesh:
     return result
 
 static func _closed(mesh:Mesh)->bool:
-    var faces:PackedVector3Array=mesh.get_faces()
+    var faces:PackedVector3Array=mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
     var edges:Dictionary={}
     var volume:float=0.0
     for i in range(0,faces.size(),3):
