@@ -24,6 +24,12 @@ on:
       - "tools/check_guard_lower_face_webgl.cjs"
       - "tools/review_guard_pointer_evidence.py"
       - "tools/audit_guard_webgl_provenance.py"
+      - "tools/check_guard_mask_studio_modes_webgl.cjs"
+      - "tools/review_guard_mask_studio_modes.py"
+      - "tools/test_review_guard_mask_studio_modes.py"
+      - "tools/test_audit_guard_webgl_provenance.py"
+      - "tests/test_guard_mask_studio_modes.gd"
+      - "tests/test_guard_mask_relief_review.gd"
       - "tests/test_a02_fpv_art_v1.gd"
       - "tests/test_a02_fpv_shared_studio_v16.gd"
       - "scripts/publishing/CampUnifiedStudioAdapterV1.gd.txt"
@@ -312,6 +318,12 @@ on:
       - "tools/check_guard_lower_face_webgl.cjs"
       - "tools/review_guard_pointer_evidence.py"
       - "tools/audit_guard_webgl_provenance.py"
+      - "tools/check_guard_mask_studio_modes_webgl.cjs"
+      - "tools/review_guard_mask_studio_modes.py"
+      - "tools/test_review_guard_mask_studio_modes.py"
+      - "tools/test_audit_guard_webgl_provenance.py"
+      - "tests/test_guard_mask_studio_modes.gd"
+      - "tests/test_guard_mask_relief_review.gd"
       - "tests/test_a02_fpv_art_v1.gd"
       - "tests/test_a02_fpv_shared_studio_v16.gd"
       - ".github/workflows/tarvoka-3d-pages.yml"
@@ -523,6 +535,29 @@ jobs:
           copy_infantry_dependency InfantryGuardMaskSurfaceReview.gd InfantryGuardJawReview.gd
           copy_infantry_dependency InfantryGuardMaskSurfaceReview.gd InfantryGuardFaceFinish.gd
           copy_infantry_dependency InfantryGuardMaskSurfaceReview.gd InfantryGuardHeadComparison.gd
+          copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardMaskStudioModes.gd
+          copy_infantry_dependency InfantryGuardMaskStudioModes.gd InfantryGuardHeadComparison.gd
+          copy_infantry_dependency InfantryGuardMaskStudioModes.gd InfantryGuardJawReview.gd
+          copy_infantry_dependency InfantryGuardMaskStudioModes.gd InfantryGuardLowerMaskReview.gd
+          copy_infantry_dependency InfantryGuardMaskStudioModes.gd InfantryGuardMaskSurfaceReview.gd
+          copy_infantry_dependency InfantryGuardMaskStudioModes.gd InfantryGuardRoundedMaskReview.gd
+          copy_infantry_dependency InfantryGuardMaskStudioModes.gd InfantryGuardContinuousMaskReview.gd
+          copy_infantry_dependency InfantryGuardMaskStudioModes.gd InfantryGuardMaskReliefReview.gd
+          copy_infantry_dependency InfantryGuardRoundedMaskReview.gd InfantryGuardJawReview.gd
+          copy_infantry_dependency InfantryGuardRoundedMaskReview.gd InfantryGuardLowerMaskReview.gd
+          copy_infantry_dependency InfantryGuardRoundedMaskReview.gd InfantryGuardFaceFinish.gd
+          copy_infantry_dependency InfantryGuardRoundedMaskReview.gd InfantryGuardHeadComparison.gd
+          copy_infantry_dependency InfantryGuardRoundedMaskReview.gd InfantryGuardMaskSurfaceReview.gd
+          copy_infantry_dependency InfantryGuardContinuousMaskReview.gd InfantryGuardRoundedMaskReview.gd
+          copy_infantry_dependency InfantryGuardContinuousMaskReview.gd InfantryGuardHeadComparison.gd
+          copy_infantry_dependency InfantryGuardContinuousMaskReview.gd InfantryGuardFaceFinish.gd
+          copy_infantry_dependency InfantryGuardContinuousMaskReview.gd InfantryGuardJawReview.gd
+          copy_infantry_dependency InfantryGuardContinuousMaskReview.gd InfantryGuardMaskSurfaceReview.gd
+          copy_infantry_dependency InfantryGuardMaskReliefReview.gd InfantryGuardContinuousMaskReview.gd
+          copy_infantry_dependency InfantryGuardMaskReliefReview.gd InfantryGuardRoundedMaskReview.gd
+          copy_infantry_dependency InfantryGuardMaskReliefReview.gd InfantryGuardMaskSurfaceReview.gd
+          copy_infantry_dependency InfantryGuardMaskReliefReview.gd InfantryGuardJawReview.gd
+          copy_infantry_dependency InfantryGuardMaskReliefReview.gd InfantryGuardHeadComparison.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardHeadComparison.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardShellComparison.gd
           copy_infantry_dependency InfantryGuardShellComparison.gd InfantryGuardHelmetShellReview.gd
@@ -1237,6 +1272,17 @@ jobs:
               echo 'Guard pointer audit and replay schema are inconsistent' >&2
               exit 1
             fi
+          fi
+          rm -rf /tmp/tarvoka-guard-mask-modes
+          if grep -Fq 'InfantryGuardMaskStudioModes.gd' scripts/ui/BastionStudioAdapter.gd; then
+            mkdir -p /tmp/tarvoka-guard-mask-modes
+            for file in check_guard_lower_face_webgl.cjs check_guard_mask_studio_modes_webgl.cjs review_guard_mask_studio_modes.py; do
+              test -s "hq-android-v15/tools/$file"
+              cp "hq-android-v15/tools/$file" "/tmp/tarvoka-guard-mask-modes/$file"
+              cmp "hq-android-v15/tools/$file" "/tmp/tarvoka-guard-mask-modes/$file"
+            done
+            node --check /tmp/tarvoka-guard-mask-modes/check_guard_mask_studio_modes_webgl.cjs
+            (cd /tmp/tarvoka-guard-mask-modes && sha256sum *.cjs *.py > SHA256SUMS)
           fi
           rm -rf hq-android-v15
           test "$(find assets/buildings/hq_v15 -maxdepth 1 -name '*.png' | wc -l)" -eq 9
@@ -3655,6 +3701,12 @@ jobs:
                   assert pointer_replay.is_file() and 'guard_jaw_sha256' in info and 'guard_lower_mask_sha256' in info
                   info["guard_pointer_audit_sha256"] = hashlib.sha256(pointer_audit.read_bytes()).hexdigest()
                   info["guard_pointer_replay_sha256"] = hashlib.sha256(pointer_replay.read_bytes()).hexdigest()
+              if "guard_mask_studio_modes_sha256" in info:
+                  mode_root = Path("/tmp/tarvoka-guard-mask-modes")
+                  for filename,key in (("check_guard_mask_studio_modes_webgl.cjs","guard_mask_mode_replay_sha256"),("review_guard_mask_studio_modes.py","guard_mask_mode_audit_sha256")):
+                      resource = mode_root / filename
+                      assert resource.is_file(), filename
+                      info[key] = hashlib.sha256(resource.read_bytes()).hexdigest()
           else:
               assert 'func _guard_entry_evidence()' not in adapter_text, 'Missing required Guard provenance receipt'
           (root / 'studio-version.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
@@ -4329,6 +4381,53 @@ jobs:
             echo 'Missing required independent Guard pointer audit' >&2
             exit 1
           fi
+      - name: Verify optional Guard four-mode mask using actual shared export
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! grep -Fq '"guard_mask_studio_modes_sha256"' build/web/studio-version.json; then
+            if grep -Fq 'InfantryGuardMaskStudioModes.gd' scripts/ui/BastionStudioAdapter.gd; then
+              echo 'Missing four-mode mask export provenance' >&2
+              exit 1
+            fi
+            exit 0
+          fi
+          mode_dir=/tmp/tarvoka-guard-mask-modes
+          out=build/qa/guard-mask-studio-webgl
+          mkdir -p "$out"
+          (cd "$mode_dir" && sha256sum -c SHA256SUMS)
+          cmp "$mode_dir/check_guard_lower_face_webgl.cjs" /tmp/tarvoka-guard-lower-face-webgl.cjs
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          m=json.loads(Path('build/web/studio-version.json').read_text())
+          root=Path('/tmp/tarvoka-guard-mask-modes')
+          for n,k in (('check_guard_mask_studio_modes_webgl.cjs','guard_mask_mode_replay_sha256'),('review_guard_mask_studio_modes.py','guard_mask_mode_audit_sha256')):
+              assert hashlib.sha256((root/n).read_bytes()).hexdigest()==m[k]
+          PY
+          python3 -m http.server 8139 --bind 127.0.0.1 --directory build/web > /tmp/guard-mask-mode-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8139/studio-version.json -o /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8139/studio-version.json -o /dev/null
+          node "$mode_dir/check_guard_mask_studio_modes_webgl.cjs" 2>&1 | tee "$out/pointer.log"
+          grep -Fq 'PASS GUARD FOUR NATIVE MASK STUDIO MODES REAL WEBGL POINTER' "$out/pointer.log"
+          test -x /tmp/tarvoka-guard-audit-venv/bin/python
+          cp build/web/studio-version.json "$out/"
+          /tmp/tarvoka-guard-audit-venv/bin/python "$mode_dir/review_guard_mask_studio_modes.py" "$out" --commit "$(cat /tmp/tarvoka-studio-source-sha)" --bundle build/web/index.pck | tee "$out/independent-audit.json"
+          python3 -c 'import json; r=json.load(open("build/qa/guard-mask-studio-webgl/independent-audit.json")); assert r["bundle_checked"] is True and r["frames"] == 18'
+          cp "$mode_dir"/*.cjs "$mode_dir"/*.py "$mode_dir/SHA256SUMS" "$out/"
+      - name: Archive optional Guard four-mode mask WebGL evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-mask-studio-modes-webgl
+          path: build/qa/guard-mask-studio-webgl/
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Archive real Guard experimental WebGL pointer comparison
         if: always()
         uses: actions/upload-artifact@v4

@@ -16,6 +16,7 @@ const GuardFaceFinish = preload("res://scripts/ui/InfantryGuardFaceFinish.gd")
 const GuardJawReview = preload("res://scripts/ui/InfantryGuardJawReview.gd")
 const GuardMaskReview = preload("res://scripts/ui/InfantryGuardLowerMaskReview.gd")
 const GuardMaskSurfaceReview = preload("res://scripts/ui/InfantryGuardMaskSurfaceReview.gd")
+const GuardMaskStudioModes = preload("res://scripts/ui/InfantryGuardMaskStudioModes.gd")
 const GuardHeadComparison = preload("res://scripts/ui/InfantryGuardHeadComparison.gd")
 const GuardShellComparison = preload("res://scripts/ui/InfantryGuardShellComparison.gd")
 const GuardLowerBodyReview = preload("res://scripts/ui/InfantryGuardLowerBodyReview.gd")
@@ -356,6 +357,8 @@ var _guard_shell_click_serial: int = 0
 var _guard_shell_click_receipt: Dictionary = {}
 var _guard_mask_surface_click_serial: int = 0
 var _guard_mask_surface_click_receipt: Dictionary = {}
+var _guard_mask_mode_click_serial: int = 0
+var _guard_mask_mode_click_receipt: Dictionary = {}
 # One live actor, at most three variants; no global resource pool.
 var _guard_face_cache_owner_id: int = 0
 var _guard_face_cache: Dictionary = {}
@@ -797,7 +800,7 @@ func _guard_entry_evidence()->Dictionary:
         "contacts":contacts,"curved_shoulders":bool(model_root.get_meta(GuardShoulderReview.FLAG,false)),
         "seated_damage":bool(model_root.get_meta("tarvoka_guard_damage_seated",false)),
         "framing":_guard_framing_evidence(),"boot_finish":_guard_boot_evidence(),"helmet_trim":_guard_trim_evidence(),"armor_finish":_guard_armor_evidence(),"pack_finish":_guard_pack_evidence(),"face_finish":_guard_face_evidence(),"lower_face_review":_guard_lower_face_evidence(),
-        "lower_body_review":_guard_lower_body_evidence(),"head_review":_guard_head_comparison_evidence(),"shell_review":_guard_shell_comparison_evidence(),"mask_surface_review":_guard_mask_surface_evidence()}
+        "lower_body_review":_guard_lower_body_evidence(),"head_review":_guard_head_comparison_evidence(),"shell_review":_guard_shell_comparison_evidence(),"mask_surface_review":_guard_mask_surface_evidence(),"mask_studio_mode":_guard_mask_studio_evidence()}
 
 func _guard_boot_evidence()->Dictionary:
     if not is_instance_valid(model_root) or not bool(model_root.get_meta(GuardBootFinish.FLAG,false)):
@@ -997,13 +1000,14 @@ func _guard_clear_web_receipts()->void:
     _guard_head_click_receipt={}
     _guard_shell_click_receipt={}
     _guard_mask_surface_click_receipt={}
+    _guard_mask_mode_click_receipt={}
     if OS.has_feature("web"):
         JavaScriptBridge.eval("window.__tarvokaGuardControls={};window.__tarvokaGuardEntry={}",true)
 
 func _guard_web_controls_snapshot()->Dictionary:
     if not _guard_web_role_active() or not is_instance_valid(_guard_grip_panel):
         return {}
-    var result: Dictionary={"role":"line","tab":studio_active_tab,"camera":_logistic_control_rect(studio_tab_camera),"buttons":{},"scroll":[],"scrollbar":{},"last_face_selection":_guard_face_click_receipt,"last_lower_body_selection":_guard_lower_body_click_receipt,"last_head_selection":_guard_head_click_receipt,"last_shell_selection":_guard_shell_click_receipt,"last_mask_surface_selection":_guard_mask_surface_click_receipt}
+    var result: Dictionary={"role":"line","tab":studio_active_tab,"camera":_logistic_control_rect(studio_tab_camera),"buttons":{},"scroll":[],"scrollbar":{},"last_face_selection":_guard_face_click_receipt,"last_lower_body_selection":_guard_lower_body_click_receipt,"last_head_selection":_guard_head_click_receipt,"last_shell_selection":_guard_shell_click_receipt,"last_mask_surface_selection":_guard_mask_surface_click_receipt,"last_mask_mode_selection":_guard_mask_mode_click_receipt}
     var ancestor: Node=_guard_grip_panel.get_parent()
     while ancestor!=null:
         if ancestor is ScrollContainer:
@@ -1030,6 +1034,7 @@ func _guard_web_controls_snapshot()->Dictionary:
             "Casco curvo · comparar": key="head_compare"
             "Carcasa y cuello · comparar": key="shell_compare"
             "Acabado de máscara · comparar": key="mask_surface"
+            "Máscara 3D · comparar": key="mask_studio_mode"
         if not key.is_empty():
             var font: Font=button.get_theme_font("font")
             var text_width: float=font.get_string_size(button.text,HORIZONTAL_ALIGNMENT_LEFT,-1,button.get_theme_font_size("font_size")).x
@@ -1936,6 +1941,7 @@ func _install_unified_studio_navigation() -> void:
     _button(_guard_grip_panel,"Carcasa y cuello · comparar",_guard_shell_comparison_button)
     _button(_guard_grip_panel,"Biselado inferior · comparar",_guard_lower_body_button)
     _button(_guard_grip_panel,"Acabado de máscara · comparar",_guard_mask_surface_comparison_button)
+    _button(_guard_grip_panel,"Máscara 3D · comparar",_guard_mask_studio_mode_button)
     _guard_grip_panel.hide()
     _engineer_history_panel=VBoxContainer.new()
     _engineer_history_panel.name="IngenieroHistorialInspeccion"
@@ -3536,6 +3542,7 @@ func _guard_swap_lower_face()->bool:
     if model_root.has_meta(GuardMaskSurfaceReview.FLAG) and not GuardMaskSurfaceReview.select(model_root,false):
         return false
     # Commit only after all three candidates and their envelopes are valid.
+    GuardMaskStudioModes.clear_inactive_banks(model_root)
     if not same_owner:
         _guard_face_cache_clear(_guard_face_cache_owner_id)
         _guard_face_cache_owner_id=owner_id
@@ -3596,6 +3603,9 @@ func _guard_shell_comparison_button()->void:
         _guard_web_entry_report.call_deferred()
 
 func _guard_head_comparison_button()->void:
+    if _guard_web_role_active() and GuardMaskStudioModes.mode(model_root)>0:
+        if status_label!=null:status_label.text="Guardia · vuelve primero a máscara 3D original"
+        return
     if _role!="line" or infantry_review_lod!=8 or not infantry_review_v2 or not _guard_inspection_frame or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
         return
     var actor_id: int=model_root.get_instance_id()
@@ -3641,6 +3651,9 @@ func _guard_lower_body_button()->void:
         _guard_web_entry_report.call_deferred()
 
 func _guard_mask_surface_comparison_button()->void:
+    if _guard_web_role_active() and GuardMaskStudioModes.mode(model_root)>0:
+        if status_label!=null:status_label.text="Guardia · vuelve primero a máscara 3D original"
+        return
     if _role!="line" or infantry_review_lod!=8 or not infantry_review_v2 or not _guard_inspection_frame or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
         return
     if _guard_lower_face_review!=2 or not _guard_face_selection_current(2):
@@ -3668,6 +3681,29 @@ func _guard_mask_surface_comparison_button()->void:
         status_label.text="Guardia · máscara con acabado superficial" if enabled else "Guardia · máscara original restaurada"
     if OS.has_feature("web"):
         _guard_web_entry_report.call_deferred()
+
+func _guard_mask_studio_evidence()->Dictionary:
+    if not _guard_web_role_active():return {}
+    return GuardMaskStudioModes.evidence(model_root)
+
+func _guard_mask_studio_mode_button()->void:
+    if not _guard_face_focus_available() or _guard_lower_face_review!=2:return
+    var old:int=GuardMaskStudioModes.mode(model_root)
+    if old==0 and not _guard_face_selection_current(2):return
+    var actor_id:int=model_root.get_instance_id()
+    var transform:Transform3D=camera.global_transform
+    var size:float=camera.size
+    var viewport_id:int=preview.get_instance_id()
+    var accepted:bool=GuardMaskStudioModes.cycle(model_root)
+    var current:int=GuardMaskStudioModes.mode(model_root)
+    if OS.has_feature("web"):
+        _guard_mask_mode_click_serial+=1
+        _guard_mask_mode_click_receipt={"serial":_guard_mask_mode_click_serial,"accepted":accepted,
+            "previous":old,"current":current,"same_actor":model_root.get_instance_id()==actor_id,
+            "same_camera":camera.global_transform==transform and camera.size==size,"same_viewport":preview.get_instance_id()==viewport_id}
+    if status_label!=null:
+        status_label.text=("Guardia · máscara 3D "+GuardMaskStudioModes.NAMES[current]) if accepted else "Guardia · activa casco curvo y desactiva acabado superficial"
+    if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
 
 func _guard_face_button(variant: int)->void:
     var before_actor: int=model_root.get_instance_id() if is_instance_valid(model_root) else 0
@@ -3706,6 +3742,9 @@ func _guard_grip_compare(enabled: bool,finish: bool=false,detail: bool=false,tri
     if lower_face not in [0,1,2] or (lower_face!=0 and not (enabled and finish and detail and trim and armor and face)):
         return false
     if _role!="line" or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
+        return false
+    if GuardMaskStudioModes.mode(model_root)>0:
+        if status_label!=null:status_label.text="Guardia · vuelve primero a máscara 3D original"
         return false
     if enabled and finish and detail and trim and armor and face and infantry_review_v2 and infantry_review_lod==8 and _guard_inspection_frame and _guard_grip_requested and _guard_finish_requested and _guard_detail_requested and _guard_trim_requested and _guard_armor_requested and _guard_face_requested and _guard_lower_face_review==lower_face:
         # Reject a corrupted live selection rather than rebuilding over it.

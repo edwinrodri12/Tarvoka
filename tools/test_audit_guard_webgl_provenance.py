@@ -248,6 +248,68 @@ class GuardReceiptTest(unittest.TestCase):
         self.assertNotIn((audit.MASK_SURFACE, "guard_mask_surface_sha256"),
                          audit.lower_face_files(adapter.replace(b"GuardMaskSurfaceReview",b"")))
 
+    def mask_modes_fixture(self):
+        self.fixture("mask")
+        adapter = (self.source / audit.ADAPTER).read_bytes()
+        adapter += b"const GuardHeadComparison = preload('head.gd')\n"
+        adapter += b"const GuardMaskSurfaceReview = preload('surface.gd')\n"
+        adapter += b"const GuardMaskStudioModes = preload('modes.gd')\n"
+        selector = b"\n".join(
+            ('const Part%d = preload("res://%s")' % (i, path)).encode()
+            for i, path in enumerate(audit.MODE_PRELOADS))
+        for root in (self.source, self.target):
+            self.write(root, audit.ADAPTER, adapter)
+            for path in (audit.HEAD, audit.CURVED, audit.EAR, audit.MASK_SURFACE,
+                         audit.ROUNDED_MASK, audit.CONTINUOUS_MASK, audit.RELIEF_MASK):
+                self.write(root, path, path.encode())
+            self.write(root, audit.MODES, selector)
+        receipt = audit.capture(self.source, self.target, COMMIT)
+        self.write(self.target, audit.ADAPTER,
+                   adapter.replace(audit.ANCHOR, audit.ANCHOR + audit.G09, 1))
+        return receipt
+
+    def test_mask_modes_exact_transitive_files(self):
+        for path, key in audit.MODE_FILES:
+            with self.subTest(path=path):
+                receipt = self.mask_modes_fixture()
+                original = (self.source / path).read_bytes()
+                self.assertEqual(audit.verify(self.target, receipt, COMMIT)[key],
+                                 audit.digest(original))
+                broken = dict(receipt)
+                del broken[key]
+                with self.assertRaises(ValueError):
+                    audit.verify(self.target, broken, COMMIT)
+                self.write(self.target, path, original + b"\n# stale")
+                with self.assertRaises(ValueError):
+                    audit.verify(self.target, receipt, COMMIT)
+                (self.target / path).unlink()
+                with self.assertRaises(ValueError):
+                    audit.verify(self.target, receipt, COMMIT)
+
+    def test_mask_modes_reject_missing_or_duplicate_preloads(self):
+        for helper in audit.MODE_PRELOADS:
+            for duplicate in (False, True):
+                with self.subTest(helper=helper, duplicate=duplicate):
+                    self.mask_modes_fixture()
+                    adapter = (self.source / audit.ADAPTER).read_bytes()
+                    selector = (self.source / audit.MODES).read_bytes()
+                    token = ('preload("res://' + helper + '")').encode()
+                    broken = selector + b"\n" + token if duplicate else selector.replace(token, b"null")
+                    for root in (self.source, self.target):
+                        self.write(root, audit.ADAPTER, adapter)
+                        self.write(root, audit.MODES, broken)
+                    with self.assertRaisesRegex(ValueError, "four-mode preload"):
+                        audit.capture(self.source, self.target, COMMIT)
+
+    def test_mask_modes_require_existing_mask_surface_and_head(self):
+        adapter = (b"GuardMaskStudioModes GuardMaskSurfaceReview GuardHeadComparison "
+                   b"GuardMaskReview GuardJawReview GuardFaceFinish GuardArmorFinish")
+        self.assertTrue(all(item in audit.lower_face_files(adapter) for item in audit.MODE_FILES))
+        for marker in (b"GuardMaskSurfaceReview", b"GuardHeadComparison",
+                       b"GuardMaskReview", b"GuardJawReview"):
+            with self.subTest(marker=marker), self.assertRaises(ValueError):
+                audit.lower_face_files(adapter.replace(marker, b""))
+
     def test_invalid_fields(self):
         receipt = self.fixture("finish")
         for key, value in (("active", 1), ("active", "true"), ("source_commit", "b" * 40),

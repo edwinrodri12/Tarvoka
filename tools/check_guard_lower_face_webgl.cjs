@@ -512,6 +512,7 @@ async function maskProof(page,canvas,client,mobile,width,height){
     mask_on:maskOn,mask_off:maskOff,body_on:bodyOn,head_on:headOn,shell_on:shellOn,shell_off:shellOff,head_off:headOff,body_off:bodyOff,enter_scrolls:enterScrolls,exit_scrolls:exitScrolls,
     frames,whole_body:[before.record,after.record],input};
 }
+if(require.main===module){
 (async()=>{
   const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   const rows=[],focusRows=[],bodyRows=[],headRows=[],shellRows=[],maskRows=[];
@@ -624,3 +625,5 @@ async function maskProof(page,canvas,client,mobile,width,height){
     }
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});
+}
+module.exports={manifest,base,sha,snapshot,press,select,selectWithReceipt,evidence,shellToggle,rgbaDelta,bodyResourceId,dragScrollbar};
