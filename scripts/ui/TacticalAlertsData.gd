@@ -12,6 +12,7 @@ const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const SiteOverlays = preload("res://scripts/ui/SiteOverlayData.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
+const ReviewVisibility = preload("res://scripts/ui/BattleReviewVisibility.gd")
 const Radar = preload("res://scripts/ui/ObjectivesRadarData.gd")
 
 const MAX_ROWS := 24
@@ -67,6 +68,30 @@ static func build_drawer(state: Dictionary, viewer: int = 0, vs_ai: bool = false
     return {"overview":Radar._build(state,viewer,context),
         "priorities":_build(state,viewer,vs_ai,context)}
 
+# Compose only fog-safe marker records. No caller-supplied sight and no
+# raw enemy rows leave this boundary, even in an active hidden battle.
+static func build_minimap_context(state: Dictionary, viewer: int, vs_ai: bool = false) -> Dictionary:
+    var result: Dictionary = {"fog":false,"visible":{},"explored":{},"units":[],"markers":[]}
+    if viewer not in [0,1] or not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]):
+        return result
+    var fog: bool = ReviewVisibility.fog_active(state)
+    var sight: Dictionary = Visibility.sight_snapshot(state,viewer) if fog else {}
+    result["fog"] = fog
+    result["visible"] = sight.get("visible",{})
+    result["explored"] = sight.get("explored",{})
+    var friendly: Array[Dictionary] = []
+    for unit in Navigation.confirmed_living_rows(state):
+        var cell: Vector2i = unit["pos"]
+        var side: int = unit["faction"]
+        if side == viewer:
+            friendly.append(unit)
+        elif fog and not result["visible"].has(cell):
+            continue
+        result["units"].append({"pos":cell,"faction":side})
+    var context: Dictionary = {"friendly":friendly,"sight":sight if fog else null}
+    result["markers"] = _build(state,viewer,vs_ai,context)["markers"]
+    return result
+
 static func build(state: Dictionary, viewer: int = 0, vs_ai: bool = false) -> Dictionary:
     return _build(state,viewer,vs_ai,null)
 
@@ -120,7 +145,11 @@ static func _build(state: Dictionary, viewer: int, vs_ai: bool, context: Variant
             var note := "Movimiento ya usado; ataque posible si el arma lo permite" if moved else "Aún sin orden de este turno"
             _add(rows,"unit",uid,pos,title,note,3)
 
-    var projection: Dictionary = context["strategic"] if context is Dictionary else SiteOverlays.strategic_projection(state,viewer)
+    var projection: Dictionary
+    if context is Dictionary:
+        projection = context["strategic"] if context.has("strategic") else SiteOverlays._strategic_projection(state,viewer,context.get("sight"))
+    else:
+        projection = SiteOverlays.strategic_projection(state,viewer)
     var site_rows: Array = projection["sites"]
     for site in site_rows:
         if not site is Dictionary:
