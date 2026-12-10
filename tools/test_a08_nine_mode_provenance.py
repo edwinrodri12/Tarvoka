@@ -32,8 +32,12 @@ class NineMenuTests(unittest.TestCase):
             ('A08AftVentralRailsReview','a08_aft_source_sha256')]:
             self.assertEqual(self.info[key],hashlib.sha256((ROOT/'scripts/ui'/f'{name}.gd').read_bytes()).hexdigest())
         links=self.links(self.info)
-        self.assertEqual(len(links),9)
-        self.assertEqual(links[-2:],['revision-rejillas','revision-refuerzos'])
+        self.assertEqual(len(links),10)
+        self.assertEqual(links[-3:],['revision-rejillas','revision-refuerzos','revision-piel'])
+        self.assertEqual(self.info['a08_skin_source_sha256'],hashlib.sha256((ROOT/'scripts/ui/A08VentralSkinDetailReview.gd').read_bytes()).hexdigest())
+        for key in ('a08_skin_source_sha256','a08_aft_source_sha256','a08_skin_review','a08_aft_review'):
+            altered=dict(self.info);altered.pop(key)
+            self.assertNotIn('revision-piel',self.links(altered))
     def test_missing_or_invalid_hash(self):
         for key in ('a08_ventral_source_sha256','a08_ventral_stack_source_sha256','a08_relief_source_sha256','a08_aft_source_sha256'):
             for value in (None,'bad',''):
