@@ -65,8 +65,8 @@ func _initialize() -> void:
     assert(Store.load(path).is_empty())
     DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
     assert(Store.load(path).is_empty())
-    _check_interrupted_writes(state)
-    _check_staged_snapshot_identity(state)
+    _check_interrupted_writes(state,root)
+    _check_staged_snapshot_identity(state,root)
     _check_recovery_matrix(state,root)
     for suffix in ["",".bak",".tmp"]:
         if FileAccess.file_exists(path+suffix):
@@ -83,8 +83,8 @@ func _write_fixture(path: String, contents: String) -> void:
     file.store_string(contents)
     file.close()
 
-func _check_interrupted_writes(initial: Dictionary) -> void:
-    var folder := "user://tarvoka_save_recovery_" + str(Time.get_ticks_usec())
+func _check_interrupted_writes(initial: Dictionary, root: String) -> void:
+    var folder := root + "/recovery"
     var path := folder + "/battle.json"
     var manual := folder + "/manual.json"
     var tmp := path + ".tmp"
@@ -157,8 +157,8 @@ func _check_interrupted_writes(initial: Dictionary) -> void:
     assert(checked == 7)
     print("PASS save recovery interruption: seven filesystem scenarios, independent manual save preserved")
 
-func _check_staged_snapshot_identity(initial: Dictionary) -> void:
-    var folder := "user://tarvoka_staged_identity_" + str(Time.get_ticks_usec())
+func _check_staged_snapshot_identity(initial: Dictionary, root: String) -> void:
+    var folder := root + "/staged_identity"
     var path := folder + "/battle.json"
     var backup := path + ".bak"
     var staged := path + ".tmp"
@@ -238,9 +238,9 @@ func _check_recovery_matrix(initial: Dictionary, root: String) -> void:
                         _write_fixture(fixture_path,str(fixtures[i]))
                 var expected: Dictionary = {}
                 var recovered := false
-                if primary == current_raw:
+                if primary is String and primary == current_raw:
                     expected = current
-                elif backup == prior_raw:
+                elif backup is String and backup == prior_raw:
                     expected = initial
                     recovered = true
                 assert(Store.load_report(path) == {"state":expected,"recovered":recovered})
