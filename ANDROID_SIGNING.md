@@ -29,14 +29,29 @@ Los valores solo se usan al ejecutar manualmente el workflow `TARVOKA Android de
 - Firma de depuración para pruebas, **no** equivale a la firma/publicación comercial en tiendas.
 - Falta prueba Android física: actualizar en el mismo dispositivo entre dos compilaciones manuales firmadas con la misma clave, manteniendo partidas y autoguardado.
 
-## Procedimiento de comparación de actualizaciones (candidatos de QA)
+## Procedimiento de comparación de actualizaciones (QA integrado)
 
 Este procedimiento complementa, no reemplaza, la prueba de actualización física.
-Los candidatos [#1601](https://github.com/edwinrodri12/Tarvoka/pull/1601) y
-[#1608](https://github.com/edwinrodri12/Tarvoka/pull/1608) deben estar integrados
-en main antes de utilizar el flujo completo. El control de firmante único
-[#1606](https://github.com/edwinrodri12/Tarvoka/pull/1606) se incorporó en
-`d0ad3200`; no acredita la configuración de una clave persistente.
+Estado comprobado el 10 de diciembre de 2026: las siguientes piezas ya están
+integradas en main. Los resultados corresponden al candidato exacto de cada PR.
+
+| PR | Commit de integración | Evidencia |
+| --- | --- | --- |
+| [#1606](https://github.com/edwinrodri12/Tarvoka/pull/1606) | `d0ad3200` | 28 pruebas de identidad y firma única; exportación real |
+| [#1601](https://github.com/edwinrodri12/Tarvoka/pull/1601) | `5ee309bc` | 14 pruebas del comparador de metadatos |
+| [#1608](https://github.com/edwinrodri12/Tarvoka/pull/1608) | `e7c4c9a7` | 9 pruebas de procedencia y revalidación de recibos |
+| [#1613](https://github.com/edwinrodri12/Tarvoka/pull/1613) | `fce4a37c` | 5 comparaciones con firmas reales SDK; [run 48599854555](https://github.com/edwinrodri12/Tarvoka/actions/runs/48599854555) |
+| [#1614](https://github.com/edwinrodri12/Tarvoka/pull/1614) | `873b6f92` | 16 pruebas del informe con evidencia exacta; [run 48599023040](https://github.com/edwinrodri12/Tarvoka/actions/runs/48599023040) |
+| [#1617](https://github.com/edwinrodri12/Tarvoka/pull/1617) | `1c34f3c9` | 11 pruebas de procedencia/dispatch; [run 48600194759](https://github.com/edwinrodri12/Tarvoka/actions/runs/48600194759) |
+| [#1618](https://github.com/edwinrodri12/Tarvoka/pull/1618) | `ed1710e0` | 8 pruebas ELF y cabeceras AArch64 de las dos bibliotecas reales; [run 48600467347](https://github.com/edwinrodri12/Tarvoka/actions/runs/48600467347) |
+
+La certificación de los PR #1613/#1614/#1617/#1618 fue 15/15 flujos de CI.
+Las suites sucesivas de cada familia se amplían, no son casos independientes
+para sumarlas sin deduplicar. Las APK de fixture firmadas son no jugables.
+La exportación real comprueba `libc++_shared.so` y `libgodot_android.so`,
+pero una cabecera ELF válida no prueba carga en dispositivo.
+Nada de lo anterior acredita una clave persistente configurada, una
+comparación manual de dos builds de entrega ni la migración de partidas.
 
 ### Preparación de los artefactos
 
@@ -52,7 +67,7 @@ en main antes de utilizar el flujo completo. El control de firmante único
    exportaciones de PR normalmente tienen una identidad efímera diferente.
    No usar un recibo de otra APK aunque proceda de la misma revisión.
 
-### Comparación offline (cuando #1601 esté integrado)
+### Comparación offline
 
 Extraer los ZIP en carpetas separadas, por ejemplo `previous/` y
 `candidate/`. Desde la raíz del repositorio:
@@ -76,19 +91,29 @@ recibo de CI. Evalúa el identificador de paquete, el certificado y la versión:
 
 Dos APK con igual versión pueden ser compatibles a nivel de metadatos.
 Si `same_apk_bytes` es verdadero, no se han comparado dos binarios diferentes.
-Ningún resultado certifica que el sistema de guardado migre correctamente.
+Los campos `previous_evidence` y `candidate_evidence` del informe conservan
+SHA-256, tamaño, paquete, versión, certificado público, commit, ejecución e
+intento de cada binario. Guardar el informe junto a ambos recibos y APK.
+El comparador offline valida metadatos/bytes, no vuelve a verificar
+criptográficamente la firma. Ningún resultado certifica que el sistema de
+guardado migre correctamente.
 
-### Comparación en GitHub Actions (cuando #1608 y #1601 estén integrados)
+### Comparación en GitHub Actions
 
 En Actions, abrir `TARVOKA compare Android release artifacts`, elegir
 `main` e introducir los IDs numéricos de dos ejecuciones manuales de
 exportación exitosas y distintas. No introducir IDs de artefacto ni de job.
+Un despacho desde una rama distinta de main o con IDs inválidos/iguales
+falla explícitamente antes de la descarga; no es un resultado compatible.
 El flujo comprueba repositorio, rama, SHA, intento y procedencia de cada
 recibo; después vuelve a verificar las firmas y los manifiestos con las
 herramientas Android SDK antes de ejecutar el comparador. Conserva el
 informe de compatibilidad cuando el resultado es 0 o 1. Un fallo de
 procedencia, descarga, firma o evidencia detiene el flujo antes de aceptar
 el par. No publica una nueva APK ni usa la clave privada.
+La validación ELF de archivos archivados y las nuevas pruebas cruzadas se
+preparan en [#1620](https://github.com/edwinrodri12/Tarvoka/pull/1620);
+no considerar ese refuerzo integrado hasta que se confirme su merge.
 
 ### Validación final de actualización en dispositivo (pendiente)
 

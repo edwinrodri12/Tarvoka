@@ -131,6 +131,7 @@ func _run() -> void:
 
     # The saved version and fallback remain untouched by presentation code.
     assert(Store.load(Saved.AUTO_PATH) == saved_state)
+    _check_preview_identity(menu,board,original,saved_state,requested)
     menu.queue_free()
     board.queue_free()
     await process_frame
@@ -142,3 +143,72 @@ func _run() -> void:
 
     print("PASS saved matches: eight-faction preview, landscape, confirmation, cancel, stale file and recovery")
     quit(0)
+
+
+# The selected slot must still represent exactly the reviewed battle.
+# Compare decoded state + recovery source, not filesystem timestamps.
+func _check_preview_identity(menu: Control, board: Control, original: Dictionary, saved_state: Dictionary, requested: Array[String]) -> void:
+    var changed: Dictionary = saved_state.duplicate(true)
+    changed["units"][0]["hp"] = 9
+    var newer: Dictionary = saved_state.duplicate(true)
+    newer["units"][0]["hp"] = 8
+    var count := requested.size()
+    assert(Store.save(saved_state,Saved.AUTO_PATH,false))
+    assert(Store.save(saved_state,Saved.MANUAL_PATH,false))
+    menu.refresh_slots()
+    # Valid replacement after the preview but before opening confirmation.
+    assert(Store.save(changed,Saved.AUTO_PATH))
+    menu.slot_buttons["auto"].pressed.emit()
+    menu.confirm_load_button.pressed.emit()
+    assert(requested.size() == count)
+    assert(not menu.confirmation_panel.visible)
+    assert(menu.slot_previews["auto"].snapshot == changed)
+    assert(menu.status_label.text.contains("No se cargó"))
+    # Another valid replacement after the confirmation opened.
+    menu.slot_buttons["auto"].pressed.emit()
+    assert(Store.save(newer,Saved.AUTO_PATH))
+    menu.confirm_load_button.pressed.emit()
+    assert(requested.size() == count)
+    assert(menu.slot_previews["auto"].snapshot == newer)
+    assert(not menu.confirmation_panel.visible)
+    # Unchanged reviewed state can be confirmed even after a rewrite.
+    menu.slot_buttons["auto"].pressed.emit()
+    assert(Store.save(newer,Saved.AUTO_PATH))
+    menu.confirm_load_button.pressed.emit()
+    count += 1
+    assert(requested.size() == count and requested.back() == Saved.AUTO_PATH)
+    # Same decoded state, but the primary became a recovered backup:
+    # the recovery disclosure must be reviewed again.
+    menu.refresh_slots()
+    menu.slot_buttons["auto"].pressed.emit()
+    var corrupt := FileAccess.open(Saved.AUTO_PATH,FileAccess.WRITE)
+    assert(corrupt != null)
+    corrupt.store_string("{}")
+    corrupt.close()
+    assert(Store.load_report(Saved.AUTO_PATH) == {"state":newer,"recovered":true})
+    menu.confirm_load_button.pressed.emit()
+    assert(requested.size() == count)
+    assert(menu.slot_previews["auto"].is_recovered)
+    assert(menu.slot_statuses["auto"].text == "RECUPERADO")
+    assert(not menu.confirmation_panel.visible)
+    # Changing the recovered backup itself also invalidates confirmation.
+    menu.slot_buttons["auto"].pressed.emit()
+    var other := FileAccess.open(Saved.AUTO_PATH+".bak",FileAccess.WRITE)
+    assert(other != null)
+    var codec = preload("res://scripts/core/SaveCodec.gd")
+    other.store_string(codec.encode(changed))
+    other.close()
+    menu.confirm_load_button.pressed.emit()
+    assert(requested.size() == count)
+    assert(menu.slot_previews["auto"].snapshot == changed)
+    assert(menu.slot_previews["auto"].is_recovered)
+    # A change to the other slot is irrelevant to this confirmation.
+    menu.slot_buttons["auto"].pressed.emit()
+    assert(Store.save(newer,Saved.MANUAL_PATH))
+    menu.confirm_load_button.pressed.emit()
+    count += 1
+    assert(requested.size() == count and requested.back() == Saved.AUTO_PATH)
+    assert(board.state == original)
+    assert(Store.load(Saved.AUTO_PATH) == changed)
+    assert(Store.load(Saved.MANUAL_PATH) == newer)
+    print("PASS saved preview identity: six replacement, recovery and unrelated-slot confirmation scenarios")

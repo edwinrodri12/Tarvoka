@@ -37,6 +37,7 @@ COMPACT={
     '1.34': (6496, {0:(297,233,5900),3:(322,258,6266)}),
     '1.35': (6496, {0:(297,233,5900),3:(322,258,6266)}),
     '1.36': (6496, {0:(297,233,5900),3:(322,258,6266)}),
+    '1.37': (6496, {0:(297,233,5900),3:(322,258,6266)}),
 }
 SUPPORTED=('1.3','1.4','1.14',*COMPACT)
 
@@ -139,7 +140,7 @@ def verify_native(native, historical=False):
         for faction in range(-1,8):
             success_log(native['native.log'],f'M03 COMPACT INVENTORY faction={faction} replaced=76 created=12 net=64')
         success_log(native['frame.log'],'PASS M03 precise frame: actual physical vertices, conservative FX envelope, 28 intermediate action rasters')
-    if revision in ('1.29','1.30','1.31','1.32','1.33','1.34','1.35','1.36'):
+    if revision in ('1.29','1.30','1.31','1.32','1.33','1.34','1.35','1.36','1.37'):
         success_log(native['frame.log'],'PASS M03 visible-side impact: both flanks, two viewport sizes, eight real effect rasters and exact restoration')
     return proof,identities
 
@@ -287,7 +288,7 @@ def verify_web(web, native, identities, candidate, public=False, expected_manife
     need(commit(candidate) and manifest.get('source_commit')==candidate,'browser checkout')
     need(manifest.get('m03')=='V'+native['revision'] and manifest.get('m03_status')=='EN REVISION' and manifest.get('m03_entry')=='?unidad=m03' and digest(manifest.get('bundle_sha256')),'browser identity')
     expected_png={f'm03-{width}-D{stage}.png' for width,height,stage in CASES}
-    if native['revision'] in ('1.29','1.30','1.31','1.32','1.33','1.34','1.35','1.36'):
+    if native['revision'] in ('1.29','1.30','1.31','1.32','1.33','1.34','1.35','1.36','1.37'):
         expected_png.update('actions/'+name+'.png' for name in ACTION_FILES)
     need({n for n in web if n.endswith('.png')}==expected_png,'browser PNG inventory')
     rows=json.loads(web['report.json'])
@@ -331,7 +332,7 @@ def verify_web(web, native, identities, candidate, public=False, expected_manife
                 steps=manual.get(path)
                 need(isinstance(steps,list) and len(steps)>1 and all(type(x) is int for x in steps) and all(x!=y for x,y in zip(steps,steps[1:])),'missing actual selector focus progression')
             selectors+=1
-            if native['revision'] in ('1.29','1.30','1.31','1.32','1.33','1.34','1.35','1.36') and width==1280:
+            if native['revision'] in ('1.29','1.30','1.31','1.32','1.33','1.34','1.35','1.36','1.37') and width==1280:
                 verify_actions(web,row)
         else:
             need(manual is None,'unexpected selector evidence')
