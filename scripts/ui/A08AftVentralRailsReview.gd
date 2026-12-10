@@ -105,6 +105,7 @@ static func apply(root:Node3D)->bool:
 
 static func remove(root:Node3D)->bool:
     if not is_instance_valid(root) or not root.has_meta(FLAG):return false
+    if root.has_meta("a08_ventral_skin_review"):return false
     var live:=parts(root)
     if live.size()!=NAMES.size():return false
     for part in live:part.free()
