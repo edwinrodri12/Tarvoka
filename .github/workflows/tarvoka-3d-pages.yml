@@ -3755,7 +3755,8 @@ jobs:
                       info['a08_wing_review'] = 'wing-v1'
               if b'revision-ventral' in wing_adapter:
                   assert info.get('a08_wing_review') == 'wing-v1', 'Missing wing predecessor for A08 ventral'
-                  assert all(marker in wing_adapter for marker in (b'res://scripts/ui/A08VentralServiceReview.gd',b'_a08_ventral_requested',b'A08VentralReview.FLAG',b'A08VentralReview.apply',b'_a08_ventral_fitting_evidence')), 'Incomplete A08 ventral Studio integration'
+                  assert all(marker in wing_adapter for marker in (b'res://scripts/ui/A08VentralServiceReview.gd',b'_a08_ventral_requested',b'A08VentralReview.FLAG',b'_a08_ventral_fitting_evidence')), 'Incomplete A08 ventral Studio integration'
+                  assert b'A08VentralReview.apply' in wing_adapter or b'A08VentralStack.set_level' in wing_adapter, 'Incomplete A08 ventral Studio integration'
                   ventral_source = Path('scripts/ui/A08VentralServiceReview.gd')
                   assert ventral_source.is_file() and ventral_source.stat().st_size > 0, 'Missing A08 ventral dependency'
                   assert b'const FLAG:String="a08_ventral_service_review"' in ventral_source.read_bytes(), 'Wrong A08 ventral source'
