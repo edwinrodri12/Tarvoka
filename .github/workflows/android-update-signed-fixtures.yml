@@ -1,0 +1,40 @@
+name: TARVOKA Android real signed update fixtures
+on:
+  pull_request:
+    paths:
+      - 'tools/test_android_update_signed_fixtures.py'
+      - 'tools/check_android_update_compatibility.py'
+      - 'tools/verify_android_debug_identity.py'
+      - '.github/workflows/android-update-signed-fixtures.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/test_android_update_signed_fixtures.py'
+      - 'tools/check_android_update_compatibility.py'
+      - 'tools/verify_android_debug_identity.py'
+      - '.github/workflows/android-update-signed-fixtures.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  signed-fixtures:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Ensure Android SDK 34 platform and build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -f "$ANDROID_HOME/platforms/android-34/android.jar" || ! -x "$ANDROID_HOME/build-tools/34.0.0/apksigner" || ! -x "$ANDROID_HOME/build-tools/34.0.0/aapt" || ! -x "$ANDROID_HOME/build-tools/34.0.0/zipalign" ]]; then
+            sdkmanager="$(command -v sdkmanager)"
+            "$sdkmanager" 'platforms;android-34' 'build-tools;34.0.0'
+          fi
+      - name: Check five real signed APK fixture comparisons
+        run: python3 tools/test_android_update_signed_fixtures.py
