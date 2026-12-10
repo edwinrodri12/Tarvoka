@@ -34,7 +34,7 @@ jobs:
             timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/${test}.gd" 2>&1 | tee "$out/${test}.log"
             if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/${test}.log"; then exit 1; fi
           done
-          grep -F 'PASS A08 SIX-LAYER STACK' "$out/test_a08_six_layer_stack.log"
+          grep -F 'PASS A08 SIX-LAYER STACK: 729 transitions, 63 exact rejections, 27 variants' "$out/test_a08_six_layer_stack.log"
           grep -F 'PASS A08 TWELVE NATIVE STUDIO' "$out/test_a08_twelve_native_studio.log"
           grep -F 'PASS A08 FIVE-LAYER STACK' "$out/test_a08_five_layer_stack.log"
           grep -F 'PASS A08 ELEVEN NATIVE STUDIO' "$out/test_a08_eleven_native_studio.log"
