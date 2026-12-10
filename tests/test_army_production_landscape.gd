@@ -89,6 +89,7 @@ func _run() -> void:
     var rows: VBoxContainer = menu.comparison_preview.find_child("TablaComparativa",true,false)
     assert(rows != null and rows.get_child_count() >= 8)
     await _check_comparator_retention(main,menu)
+    await _check_comparator_projection(main,menu)
     for line in rows.get_children():
         assert(line is HBoxContainer)
         assert(line.get_child(0).custom_minimum_size.x >= 148)
@@ -576,3 +577,57 @@ func _check_comparator_retention(main: Control,menu: Control) -> void:
     assert(count==40)
     standalone.queue_free()
     print("PASS retained production comparator: 40 stable native tables and rows, 2 changed projections rebuilt, clear/recover and retired nodes freed")
+
+# Native comparison cards must be all-or-nothing, and invalid rows must
+# release the old projection instead of showing stale or contradictory data.
+func _check_comparator_projection(main:Control,menu:Control) -> void:
+    var state:Dictionary=main.board.state
+    var frozen:Dictionary=state.duplicate(true)
+    var role:String=menu.selected_catalog_role
+    var exact:Dictionary=CompareData.compare(state,main.board.selected_factory_pos,role,role,0)
+    var single:Dictionary=CompareData.compare(state,main.board.selected_factory_pos,role,"",0)
+    assert(not exact.is_empty() and not exact["right"].is_empty() and not single.is_empty())
+    var view:Control=CompareView.new()
+    root.add_child(view)
+    var denied:int=0
+    var recovered:int=0
+    var retired:Array=[]
+    for quote in [exact,single]:
+        var original:Dictionary=quote.duplicate(true)
+        for mode in range(14):
+            view.show_comparison(quote)
+            var table:Node=view.find_child("TablaComparativa",true,false)
+            assert(view.visible and table!=null and table.get_child_count()==9)
+            retired.append(table)
+            var bad:Dictionary=quote.duplicate(true)
+            match mode:
+                0: bad["left"]["role"]=false
+                1: bad["left"]["domain"]="fake"
+                2: bad["left"]["price"]="3"
+                3: bad["left"]["available"]=1
+                4: bad["left"]["reason"]=[]
+                5: bad["left"]["ammo_capacity"]=-1
+                6: bad["left"]["range_min"]=0
+                7: bad["rows"][0]["metric"]="FALSO"
+                8: bad["rows"][0]["left"]+=1
+                9: bad["rows"][0]["right"]+=1
+                10: bad["rows"][0]["difference"]+=1
+                11: bad["rows"].pop_back()
+                12: bad["rows"][0]={}
+                13: bad["right"]=null
+            var before:Dictionary=bad.duplicate(true)
+            view.show_comparison(bad)
+            assert(not view.visible and view._content.get_child_count()==0 and view._rendered_projection.is_empty())
+            assert(bad==before)
+            denied+=1
+            view.show_comparison(quote)
+            var fresh:Node=view.find_child("TablaComparativa",true,false)
+            assert(view.visible and fresh!=null and fresh!=table and fresh.get_child_count()==9)
+            recovered+=1
+        assert(quote==original)
+    await process_frame
+    for node in retired:
+        assert(not is_instance_valid(node))
+    assert(state==frozen and denied==28 and recovered==28)
+    view.queue_free()
+    print("PASS production comparator projection: 28 contradictory cards cleared, 28 native recoveries, one/two columns, retired nodes freed")
