@@ -1,0 +1,57 @@
+name: TARVOKA A08 independent twelve-mode archived evidence
+on:
+  push:
+    branches: ['qa/a08-ventral-artifact-audit-20261209']
+    paths: ['tools/review_a08_twelve_mode_archive.py','tools/test_a08_twelve_mode_archive.py','tools/review_a08_ventral_webgl_archive.py','tools/review_a08_pck.py','.github/workflows/a08-twelve-archive-audit.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 'c4c829c865a1addc6181760789310e740ea21350'
+          path: reviewed-source
+          persist-credentials: false
+      - name: Verify rejection fixtures and archived pixels and package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-pil
+          test "$(git -C reviewed-source rev-parse HEAD)" = 'c4c829c865a1addc6181760789310e740ea21350'
+          /usr/bin/python3 -m py_compile tools/review_a08_twelve_mode_archive.py tools/test_a08_twelve_mode_archive.py
+          /usr/bin/python3 tools/test_a08_ventral_webgl_archive.py -v
+          /usr/bin/python3 tools/test_a08_nine_mode_archive.py -v
+          /usr/bin/python3 tools/test_a08_ten_mode_archive.py -v
+          /usr/bin/python3 tools/test_a08_eleven_mode_archive.py -v
+          /usr/bin/python3 tools/test_a08_twelve_mode_archive.py -v
+          out=build/qa/a08-independent-twelve-audit
+          mkdir -p "$out"
+          for spec in '16436528159 evidence' '16436893541 package'; do
+            read -r id label <<< "$spec"
+            curl --fail --silent --show-error --location --retry 3 \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" \
+              -o "$out/$label.zip"
+          done
+          printf '%s  %s\n' \
+            00b334b9ead26c3f164c449d07e3f085b9ac0b188747794c1cc791c7b3b5cc4b "$out/evidence.zip" \
+            91a9242a8d27c69107dbe88e7b0515a7485788700585f0458da07149b5c265a2 "$out/package.zip" | sha256sum -c -
+          /usr/bin/python3 tools/review_a08_twelve_mode_archive.py \
+            --package "$out/package.zip" --evidence "$out/evidence.zip" \
+            --source 'c4c829c865a1addc6181760789310e740ea21350' --source-dir reviewed-source --out "$out/receipt.json"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: tarvoka-a08-independent-twelve-archive-audit
+          path: build/qa/a08-independent-twelve-audit/receipt.json
+          retention-days: 14

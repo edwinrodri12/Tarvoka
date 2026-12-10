@@ -60,12 +60,12 @@ def verify_dorsal_controls(native,kind):
          'wrong dorsal inherited visibility')
 
 
-def full_locality(before,after,restored,locality,rows):
+def full_locality(before,after,restored,locality,rows,paths=PARTS,exact_outside=False):
     # Independent projection: the browser canvas fills its screenshot.
     # Verify the reported padded boxes from actual native normalized vertices.
     w,h=before.size
     boxes={p['path']:p['rect'] for p in locality['parts']}
-    need(set(boxes)==PARTS,'wrong projected inventory')
+    need(set(boxes)==paths and len(locality['parts'])==len(rows)==len(paths) and {r['path'] for r in rows}==paths,'wrong projected inventory')
     for row in rows:
         r=row['screen_rect']
         need(len(r)==4 and all(type(x) in (float,int) and math.isfinite(x) for x in r) and
@@ -73,11 +73,11 @@ def full_locality(before,after,restored,locality,rows):
         projected=[max(0,math.floor(r[0]*w)-4),max(0,math.floor(r[1]*h)-4),
                    min(w,math.ceil(r[2]*w)+4),min(h,math.ceil(r[3]*h)+4)]
         need(projected==boxes[row['path']],'projection receipt mismatch')
-    actual=recheck_raster(before,after,restored,locality,PARTS)
+    actual=recheck_raster(before,after,restored,locality,paths)
     mask=Image.new('L',before.size)
     draw=ImageDraw.Draw(mask)
     for x,y,X,Y in boxes.values():draw.rectangle((x,y,X-1,Y-1),fill=255)
-    delta=diff_max(before,after).point(lambda v:255 if v>6 else 0)
+    delta=diff_max(before,after).point(lambda v:255 if v>(0 if exact_outside else 6) else 0)
     need(ImageChops.subtract(delta,mask).getbbox() is None and actual['outside']==0,
          'nonlocal full-frame changes')
     need(all(p['changed']>0 for p in locality['parts']) and
