@@ -37,7 +37,63 @@ func _relief_capture(view:SubViewport,label:String)->PackedByteArray:
     check(im.save_png(RELIEF_OUT+"/"+label+".png")==OK,"capture "+label)
     return im.get_data()
 
+# Frozen prior two-channel finish, using identical shader and UV layout.
+func _prior_height(uv:Vector2)->float:
+    var p:=Vector2((uv.x-.08)/.60,(uv.y-.08)/.84)
+    if p.x<0.0 or p.x>1.0 or p.y<0.0 or p.y>1.0:return 0.0
+    return -.018*Relief._slot(p)
+
+func _prior_coat(source:StandardMaterial3D)->StandardMaterial3D:
+    var a:=Image.create(Relief.TEX_SIZE.x,Relief.TEX_SIZE.y,false,Image.FORMAT_RGB8)
+    var r:=Image.create(Relief.TEX_SIZE.x,Relief.TEX_SIZE.y,false,Image.FORMAT_RGB8)
+    var n:=Image.create(Relief.TEX_SIZE.x,Relief.TEX_SIZE.y,false,Image.FORMAT_RGB8)
+    var step:=Vector2(1.0/float(Relief.TEX_SIZE.x),1.0/float(Relief.TEX_SIZE.y))
+    for y in range(Relief.TEX_SIZE.y):
+        for x in range(Relief.TEX_SIZE.x):
+            var uv:=Vector2((float(x)+.5)*step.x,(float(y)+.5)*step.y)
+            var depth:float=clampf(-_prior_height(uv)/.018,0.0,1.0)
+            var tone:float=lerpf(1.0,.42,depth)
+            var gloss:float=lerpf(source.roughness,minf(1.0,source.roughness+.12),depth)
+            var dx:float=(_prior_height(uv+Vector2(step.x,0))-_prior_height(uv-Vector2(step.x,0)))/(2.0*step.x)
+            var dy:float=(_prior_height(uv+Vector2(0,step.y))-_prior_height(uv-Vector2(0,step.y)))/(2.0*step.y)
+            var v:=Vector3(-dx*.45,-dy*.45,1.0).normalized()
+            a.set_pixel(x,y,Color(tone,tone,tone,1))
+            r.set_pixel(x,y,Color(gloss,gloss,gloss,1))
+            n.set_pixel(x,y,Color(v.x*.5+.5,v.y*.5+.5,v.z*.5+.5,1))
+    if a.generate_mipmaps()!=OK or r.generate_mipmaps()!=OK or n.generate_mipmaps(true)!=OK:return null
+    var mat:StandardMaterial3D=source.duplicate() as StandardMaterial3D
+    mat.albedo_texture=ImageTexture.create_from_image(a)
+    mat.roughness=1.0
+    mat.roughness_texture=ImageTexture.create_from_image(r)
+    mat.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
+    mat.normal_enabled=true
+    mat.normal_scale=1.0
+    mat.normal_texture=ImageTexture.create_from_image(n)
+    return mat
+
+func _manufacturing_proof()->void:
+    var slot_exact:bool=true
+    var outside_exact:bool=true
+    var changed:int=0
+    var symmetry:bool=true
+    for y in range(Relief.TEX_SIZE.y):
+        for x in range(Relief.TEX_SIZE.x):
+            var uv:=Vector2((float(x)+.5)/Relief.TEX_SIZE.x,(float(y)+.5)/Relief.TEX_SIZE.y)
+            var p:=Vector2((uv.x-.08)/.60,(uv.y-.08)/.84)
+            var old:float=_prior_height(uv)
+            var next:float=Relief._height(uv)
+            if absf(old-next)>1e-8:changed+=1
+            if p.x<0.0 or p.x>1.0 or p.y<0.0 or p.y>1.0:outside_exact=outside_exact and old==next
+            if Relief._slot(p)>.99:slot_exact=slot_exact and old==next
+            if p.x>=0.0 and p.x<=1.0 and p.y>=0.0 and p.y<=1.0:
+                var mirrored:=Vector2(.08+.60*(1.0-p.x),uv.y)
+                symmetry=symmetry and absf(next-Relief._height(mirrored))<.000001
+            check(next>=-.018 and next<=0.0,"bounded detail depth")
+    check(changed>=40 and outside_exact and slot_exact and symmetry,"local symmetric detail; existing slots and non-front atlas preserved")
+    print("GUARD MANUFACTURED PANEL changed_height_texels=",changed)
+
 func _run()->void:
+    _manufacturing_proof()
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(RELIEF_OUT))==OK,"output")
     check(Relief.mesh_with_uv(null)==null,"null rejected")
     var rows:Array[Dictionary]=[]
@@ -123,8 +179,19 @@ func _run()->void:
         var zoom:float=studio.camera.size
         var before:PackedByteArray=await _relief_capture(view,label+"_baseline")
         var region:Rect2i=_head_rect(actor,studio.camera,view.size)
+        var part:MeshInstance3D=actor.find_child(Jaw.CHIN,true,false) as MeshInstance3D
+        var source:StandardMaterial3D=part.material_override as StandardMaterial3D
+        var prior:StandardMaterial3D=_prior_coat(source)
+        check(prior!=null,"prior two-channel material")
         check(Relief.select(actor,true),"actual relief "+label)
+        var candidate:StandardMaterial3D=part.material_override as StandardMaterial3D
+        var mesh:Mesh=part.mesh
+        part.material_override=prior
+        var previous:PackedByteArray=await _relief_capture(view,label+"_prior_pbr")
+        part.material_override=candidate
         var after:PackedByteArray=await _relief_capture(view,label+"_candidate")
+        check(part.mesh==mesh and part.material_override==candidate,"same actual geometry and candidate material")
+        check(_pixel_gate(_pixel_proof(previous,after,view.size,region)),"localized new manufacturing detail "+label)
         var proof:Dictionary=_pixel_proof(before,after,view.size,region)
         check(_pixel_gate(proof),"localized real relief "+label)
         check(Relief.select(actor,false) and _state(actor)==baseline,"exact original resources")

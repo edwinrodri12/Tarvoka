@@ -23,11 +23,21 @@ static func _slot(p:Vector2)->float:
         _distance(p,Vector2(.5,.55),Vector2(.18,.042),.024))
     return 1.0-smoothstep(-.015,.018,d)
 
+# Restrained manufactured detail within the front atlas island only.
+# Shallow gasket line and two recessed circular mounting seats, never holes.
+static func _seam(p:Vector2)->float:
+    var edge:float=absf(_distance(p,Vector2(.5,.5),Vector2(.39,.37),.105))
+    return 1.0-smoothstep(.007,.024,edge)
+
+static func _mount(p:Vector2)->float:
+    var radius:float=minf(p.distance_to(Vector2(.19,.64)),p.distance_to(Vector2(.81,.64)))
+    return 1.0-smoothstep(.025,.052,radius)
+
 static func _height(uv:Vector2)->float:
     var p:=Vector2((uv.x-.08)/.60,(uv.y-.08)/.84)
     if p.x<0.0 or p.x>1.0 or p.y<0.0 or p.y>1.0:
         return 0.0
-    return -.018*_slot(p)
+    return -maxf(.018*_slot(p),maxf(.0045*_seam(p),.009*_mount(p)))
 
 static func _coat(source:StandardMaterial3D)->StandardMaterial3D:
     if source==null or source.normal_enabled or source.albedo_texture!=null or source.roughness_texture!=null or source.vertex_color_use_as_albedo:
