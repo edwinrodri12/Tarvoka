@@ -3,7 +3,6 @@ class_name TarvokaCombatPreviewData
 
 const Hints = preload("res://scripts/core/TacticalHints.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
-const Visibility = preload("res://scripts/core/Visibility.gd")
 const BattleActions = preload("res://scripts/core/BattleActions.gd")
 const Terrain = preload("res://scripts/core/TerrainTactics.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
@@ -30,19 +29,22 @@ static func estimate(state: Dictionary, pending: Dictionary) -> Dictionary:
             break
     if own.is_empty():
         return none
-    # Check only the projected roster for the target. Do not distinguish
-    # unseen enemies from nonexistent or malformed targets in the response.
-    var observed: Dictionary = Visibility.observed_state(state,faction)
-    var opponent: Dictionary = {}
-    for enemy in observed.get("units",[]):
-        if _public_actor(enemy,defender_id,1-faction) and enemy["pos"] == cell:
-            opponent = enemy
-            break
+    # Cheap identity rejection before any combat query. This prefilter
+    # never publishes target data: unseen/absent/malformed all deny alike.
     var unavailable: Dictionary = {"valid":false,"reason":"Objetivo fuera de alcance. Cancela la orden."}
-    if opponent.is_empty():
+    var found:bool=false
+    for enemy in state["units"]:
+        if _public_actor(enemy,defender_id,1-faction) and enemy["pos"]==cell:
+            found=true
+            break
+    if not found:
         return unavailable
-    var entry: Dictionary = Hints.attack_options(state,attacker_id,cell).get(defender_id,{})
-    if entry.is_empty():
+    # The exact legal attack query owns its fresh observed roster. Reuse
+    # only the detached public identity attached to a successful option.
+    var quote:Dictionary=Hints.attack_options_with_public_targets(state,attacker_id,cell)
+    var opponent:Dictionary=quote["targets"].get(defender_id,{})
+    var entry:Dictionary=quote["options"].get(defender_id,{})
+    if not _public_actor(opponent,defender_id,1-faction) or entry.is_empty():
         return unavailable
     var dealt: int = maxi(0,int(entry.get("damage",0)))
     var possible_counter: int = maxi(0,int(entry.get("counter_damage",0)))
