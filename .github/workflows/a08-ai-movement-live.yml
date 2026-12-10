@@ -14,6 +14,7 @@ on:
       - 'tools/review_a08_live_evidence.py'
       - 'tools/test_review_a08_live_evidence.py'
       - 'tests/test_camp_order_hud.gd'
+      - 'tests/test_camp_map_overlays.gd'
       - 'tests/helpers/ExternalQaProfile.gd'
       - 'tools/run_isolated_godot_qa.py'
       - '.github/workflows/a08-ai-movement-live.yml'
@@ -45,6 +46,7 @@ on:
       - 'scripts/core/Visibility.gd'
       - 'scripts/core/BattleSession.gd'
       - 'tests/test_camp_order_hud.gd'
+      - 'tests/test_camp_map_overlays.gd'
       - 'tests/helpers/ExternalQaProfile.gd'
       - 'tools/run_isolated_godot_qa.py'
       - '.github/workflows/a08-ai-movement-live.yml'
@@ -143,7 +145,13 @@ jobs:
         run: |
           set -euo pipefail
           for name in camp_battle_3d camp_map_overlays; do
+            if [ "$name" = camp_map_overlays ]; then
+              timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 python3 tools/run_isolated_godot_qa.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --renderer gl_compatibility --timeout 230 "tests/test_${name}.gd" 2>&1 | tee "/tmp/a08-${name}.log"
+              grep -Fxq 'PASS isolated QA profile probe' "/tmp/a08-${name}.log"
+              grep -Fxq 'PASS camp_map_overlays profile isolation: temporary player data preserved through native scene lifecycle' "/tmp/a08-${name}.log"
+            else
             timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/test_${name}.gd" 2>&1 | tee "/tmp/a08-${name}.log"
+            fi
             if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "/tmp/a08-${name}.log"; then exit 1; fi
           done
           grep -F 'PASS camp ambiguous 3D cells:' /tmp/a08-camp_battle_3d.log
