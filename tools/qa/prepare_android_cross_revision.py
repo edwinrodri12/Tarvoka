@@ -97,7 +97,15 @@ def prepare(previous, candidate, receipt):
         # Set the same tracked candidate icon in both disposable QA trees.
         project = root / "project.godot"
         config = project.read_text(encoding="utf-8")
-        icons = re.findall(r'^config/icon=.*
+        icons = re.findall(r'^config/icon=.*$', config, re.M)
+        require(len(icons) <= 1, "Ambiguous project icon")
+        line = 'config/icon="res://' + QA_ICON + '"'
+        if icons:
+            replace_exact(project, [(icons[0], line)])
+        else:
+            replace_exact(project, [('[application]\n', '[application]\n' + line + '\n')])
+        identity["qa_icon_sha256"] = sha256(root / QA_ICON)
+        replace_exact(root / "export_presets.cfg", [
             ("architectures/x86_64=false", "architectures/x86_64=true"),
             ("architectures/arm64-v8a=true", "architectures/arm64-v8a=false"),
             ('package/unique_name="com.edwinrodri12.tarvoka"', 'package/unique_name="com.edwinrodri12.tarvoka.updateqa"'),
