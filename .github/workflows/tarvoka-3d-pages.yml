@@ -408,6 +408,9 @@ jobs:
       a08_wing_seated_source_sha256: ${{ steps.studio_identity.outputs.a08_wing_seated_source_sha256 }}
       a08_wing_source_sha256: ${{ steps.studio_identity.outputs.a08_wing_source_sha256 }}
       a08_wing_review: ${{ steps.studio_identity.outputs.a08_wing_review }}
+      a08_ventral_source_sha256: ${{ steps.studio_identity.outputs.a08_ventral_source_sha256 }}
+      a08_ventral_review: ${{ steps.studio_identity.outputs.a08_ventral_review }}
+      a08_replay_sha256: ${{ steps.a08_browser.outputs.replay_sha256 }}
       a07_source_sha256: ${{ steps.studio_identity.outputs.a07_source_sha256 }}
       medic_revision: ${{ steps.studio_identity.outputs.medic_revision }}
       medic_sculpt_sha: ${{ steps.studio_identity.outputs.medic_sculpt_sha }}
@@ -582,6 +585,13 @@ jobs:
                 test -s "hq-android-v15/tests/$wing_test"
                 cp "hq-android-v15/tests/$wing_test" tests/
                 cmp -s "hq-android-v15/tests/$wing_test" "tests/$wing_test"
+              done
+            fi
+            if grep -Fq 'revision-ventral' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+              for ventral_file in scripts/ui/A08VentralServiceReview.gd tests/test_a08_ventral_studio.gd; do
+                test -s "hq-android-v15/$ventral_file"
+                cp "hq-android-v15/$ventral_file" "$ventral_file"
+                cmp -s "hq-android-v15/$ventral_file" "$ventral_file"
               done
             fi
             test -s hq-android-v15/tests/test_a08_shared_studio.gd
@@ -1047,6 +1057,13 @@ jobs:
             cmp -s hq-android-v15/scripts/ui/A08WingJoinFinishReview.gd scripts/ui/A08WingJoinFinishReview.gd
             printf '%s\n' 'wing-v1' >/tmp/tarvoka-a08-required-wing-review
           fi
+          if grep -Fq 'revision-ventral' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+            grep -Fq 'revision-ventral' scripts/ui/BastionStudioAdapter.gd
+            grep -Fq '_a08_ventral_requested' scripts/ui/BastionStudioAdapter.gd
+            test -s scripts/ui/A08VentralServiceReview.gd
+            cmp -s hq-android-v15/scripts/ui/A08VentralServiceReview.gd scripts/ui/A08VentralServiceReview.gd
+            printf '%s\n' 'ventral-v1' >/tmp/tarvoka-a08-required-ventral-review
+          fi
           if [[ "$GITHUB_REF" == "refs/heads/feat/weather-biomes-v21-20261202" || "$GITHUB_REF" == "refs/heads/integration/m07-v13-studio-20261202" || "$GITHUB_REF" == "refs/heads/fix/approved-buildings-retire-power-20261202" ]]; then
             test "$(cat /tmp/tarvoka-studio-source-sha)" = "$GITHUB_SHA"
           fi
@@ -1066,6 +1083,12 @@ jobs:
             cp hq-android-v15/tools/check_a08_shared_webgl.cjs /tmp/tarvoka-check-a08.cjs
             cmp -s hq-android-v15/tools/check_a08_shared_webgl.cjs /tmp/tarvoka-check-a08.cjs
             sha256sum /tmp/tarvoka-check-a08.cjs > /tmp/tarvoka-a08-auditor.sha256
+            if grep -Fq 'revision-ventral' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+              test -s hq-android-v15/tools/check_a08_ventral_webgl.cjs
+              cp hq-android-v15/tools/check_a08_ventral_webgl.cjs /tmp/tarvoka-check-a08-ventral.cjs
+              cmp -s hq-android-v15/tools/check_a08_ventral_webgl.cjs /tmp/tarvoka-check-a08-ventral.cjs
+              sha256sum /tmp/tarvoka-check-a08-ventral.cjs >> /tmp/tarvoka-a08-auditor.sha256
+            fi
             sha256sum scripts/ui/A08BomberV1.gd > /tmp/tarvoka-a08-model.sha256
             if grep -Fq "res://scripts/ui/A08InspectionFinishV110.gd" scripts/ui/A08BomberV1.gd; then
               test -s scripts/ui/A08InspectionFinishV110.gd
@@ -1086,6 +1109,10 @@ jobs:
             if grep -Fq "res://scripts/ui/A08WingJoinFinishReview.gd" scripts/ui/A08BomberV1.gd; then
               test -s scripts/ui/A08WingJoinFinishReview.gd
               sha256sum scripts/ui/A08WingJoinFinishReview.gd >> /tmp/tarvoka-a08-model.sha256
+            fi
+            if grep -Fq 'revision-ventral' scripts/ui/BastionStudioAdapter.gd; then
+              test -s scripts/ui/A08VentralServiceReview.gd
+              sha256sum scripts/ui/A08VentralServiceReview.gd >> /tmp/tarvoka-a08-model.sha256
             fi
           fi
           # Preserve exact M01 proof sources alongside the other QA helper.
@@ -2077,6 +2104,12 @@ jobs:
             timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_wing_studio.gd 2>&1 | tee /tmp/a08-wing-pages.log
             if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-wing-pages.log; then exit 1; fi
             grep -F 'PASS A08 WING STUDIO:' /tmp/a08-wing-pages.log
+          fi
+          if grep -Fq 'revision-ventral' scripts/ui/BastionStudioAdapter.gd; then
+            test -s tests/test_a08_ventral_studio.gd
+            timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_ventral_studio.gd 2>&1 | tee /tmp/a08-ventral-pages.log
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-ventral-pages.log; then exit 1; fi
+            grep -F 'PASS A08 VENTRAL STUDIO:' /tmp/a08-ventral-pages.log
           fi
           # Test V21 after the editor import, before other shared Studio QA.
           if [ -s tests/test_weather_biome_studio.gd ]; then
@@ -3528,6 +3561,17 @@ jobs:
                       assert all(marker in wing_adapter for marker in (b'_a08_wing_requested',b'A08WingReview.FLAG',b'A08SeatedWingReview.FLAG')), 'Incomplete A08 wing Studio integration'
                       assert info.get('a08_neutral_review') == 'neutral-v1', 'Missing neutral predecessor for A08 wings'
                       info['a08_wing_review'] = 'wing-v1'
+              if b'revision-ventral' in wing_adapter:
+                  assert info.get('a08_wing_review') == 'wing-v1', 'Missing wing predecessor for A08 ventral'
+                  assert all(marker in wing_adapter for marker in (b'res://scripts/ui/A08VentralServiceReview.gd',b'_a08_ventral_requested',b'A08VentralReview.FLAG',b'A08VentralReview.apply',b'_a08_ventral_fitting_evidence')), 'Incomplete A08 ventral Studio integration'
+                  ventral_source = Path('scripts/ui/A08VentralServiceReview.gd')
+                  assert ventral_source.is_file() and ventral_source.stat().st_size > 0, 'Missing A08 ventral dependency'
+                  assert b'const FLAG:String="a08_ventral_service_review"' in ventral_source.read_bytes(), 'Wrong A08 ventral source'
+                  info['a08_ventral_source_sha256'] = hashlib.sha256(ventral_source.read_bytes()).hexdigest()
+                  info['a08_ventral_review'] = 'ventral-v1'
+          required_ventral = Path('/tmp/tarvoka-a08-required-ventral-review')
+          if required_ventral.is_file():
+              assert info.get('a08_ventral_review') == required_ventral.read_text().strip(), 'Required A08 ventral review lost during export'
           required_neutral = Path('/tmp/tarvoka-a08-required-neutral-review')
           if required_neutral.is_file():
               assert info.get('a08_neutral_review') == required_neutral.read_text().strip(), 'Required A08 neutral review lost during export'
@@ -3639,13 +3683,16 @@ jobs:
               ('revision-motores', 'Motores · revisión', 'a08_exhaust_review'),
               ('revision-paneles', 'Paneles · revisión', 'a08_neutral_review'),
               ('revision-alas', 'Alas · revisión', 'a08_wing_review'),
+              ('revision-ventral', 'Vientre · revisión', 'a08_ventral_review'),
           ]
           a08_menu = ''
           if info.get('a08_optional_review') == 'structural-v1':
               links = []
               for mode, label, capability in a08_modes:
-                  expected_mode = {'revision-estructural':'structural-v1','revision-paneles':'neutral-v1','revision-alas':'wing-v1'}.get(mode,'conformal-v1')
+                  expected_mode = {'revision-estructural':'structural-v1','revision-paneles':'neutral-v1','revision-alas':'wing-v1','revision-ventral':'ventral-v1'}.get(mode,'conformal-v1')
                   if mode and info.get(capability) != expected_mode:
+                      continue
+                  if mode == 'revision-ventral' and (info.get('a08_wing_review') != 'wing-v1' or not re.fullmatch('[a-f0-9]{64}',info.get('a08_ventral_source_sha256',''))):
                       continue
                   href = '?unidad=a08' + ('&amp;arte=' + mode if mode else '')
                   links.append('<a data-a08-mode="' + mode + '" href="' + href + '">' + html.escape(label) + '</a>')
@@ -3740,6 +3787,8 @@ jobs:
               output.write('a08_wing_seated_source_sha256=' + info.get('a08_wing_seated_source_sha256', '') + '\n')
               output.write('a08_wing_source_sha256=' + info.get('a08_wing_source_sha256', '') + '\n')
               output.write('a08_wing_review=' + info.get('a08_wing_review', '') + '\n')
+              output.write('a08_ventral_source_sha256=' + info.get('a08_ventral_source_sha256', '') + '\n')
+              output.write('a08_ventral_review=' + info.get('a08_ventral_review', '') + '\n')
               output.write('a07_source_sha256=' + info.get('a07_source_sha256', '') + '\n')
               output.write('medic_revision=' + info['medic_preview_revision'] + '\n')
               output.write('medic_sculpt_sha=' + info['medic_preview_sculpt_sha256'] + '\n')
@@ -3752,6 +3801,7 @@ jobs:
           PY
 
       - name: Verify A08 in the same native WebGL Studio
+        id: a08_browser
         shell: bash
         env:
           EXPECTED_A08_FINISH: ${{ steps.studio_identity.outputs.a08_finish_source_sha256 }}
@@ -3763,6 +3813,8 @@ jobs:
           EXPECTED_A08_WING_SEATED: ${{ steps.studio_identity.outputs.a08_wing_seated_source_sha256 }}
           EXPECTED_A08_WING: ${{ steps.studio_identity.outputs.a08_wing_source_sha256 }}
           EXPECTED_A08_WING_REVIEW: ${{ steps.studio_identity.outputs.a08_wing_review }}
+          EXPECTED_A08_VENTRAL: ${{ steps.studio_identity.outputs.a08_ventral_source_sha256 }}
+          EXPECTED_A08_VENTRAL_REVIEW: ${{ steps.studio_identity.outputs.a08_ventral_review }}
           EXPECTED_SOURCE: ${{ steps.studio_identity.outputs.source_commit }}
           EXPECTED_BUNDLE: ${{ steps.studio_identity.outputs.bundle_sha256 }}
         run: |
@@ -3785,6 +3837,22 @@ jobs:
           cp /tmp/tarvoka-check-a08.cjs build/qa/a08-browser/check-a08.cjs
           cp build/web/studio-version.json build/qa/a08-browser/studio-version.json
           node build/qa/a08-browser/check-a08.cjs
+          if [[ "$EXPECTED_A08_VENTRAL_REVIEW" == ventral-v1 ]]; then
+            test -s /tmp/tarvoka-check-a08-ventral.cjs
+            cp /tmp/tarvoka-check-a08-ventral.cjs build/qa/a08-browser/check-ventral.cjs
+            node build/qa/a08-browser/check-ventral.cjs
+            test -s build/qa/a08-browser/ventral/receipt.json
+          fi
+          (
+            cd build/qa/a08-browser
+            files=(check-a08.cjs studio-version.json)
+            if [[ "$EXPECTED_A08_VENTRAL_REVIEW" == ventral-v1 ]]; then
+              files+=(check-ventral.cjs ventral/receipt.json)
+            fi
+            sha256sum "${files[@]}" > SHA256SUMS
+            sha256sum -c SHA256SUMS
+            printf 'replay_sha256=%s\n' "$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          )
       - name: Preserve exact A08 browser replay for public deployment
         if: steps.studio_identity.outputs.a08_edition != ''
         uses: actions/upload-artifact@v4
@@ -5193,6 +5261,8 @@ jobs:
           EXPECTED_A08_WING_SEATED: ${{ needs.build.outputs.a08_wing_seated_source_sha256 }}
           EXPECTED_A08_WING: ${{ needs.build.outputs.a08_wing_source_sha256 }}
           EXPECTED_A08_WING_REVIEW: ${{ needs.build.outputs.a08_wing_review }}
+          EXPECTED_A08_VENTRAL: ${{ needs.build.outputs.a08_ventral_source_sha256 }}
+          EXPECTED_A08_VENTRAL_REVIEW: ${{ needs.build.outputs.a08_ventral_review }}
           EXPECTED_MEDIC: ${{ needs.build.outputs.medic_revision }}
           EXPECTED_MEDIC_SCULPT: ${{ needs.build.outputs.medic_sculpt_sha }}
           EXPECTED_MEDIC_KIT: ${{ needs.build.outputs.medic_kit_sha }}
@@ -5240,6 +5310,11 @@ jobs:
           assert all(not d or re.fullmatch('[a-f0-9]{64}',d) for d in (a08_wing_seated,a08_wing))
           assert a08_wing_review in ('','wing-v1')
           assert not a08_wing_review or (a08_wing and a08_neutral_review=='neutral-v1')
+          a08_ventral = os.environ['EXPECTED_A08_VENTRAL']
+          a08_ventral_review = os.environ['EXPECTED_A08_VENTRAL_REVIEW']
+          assert a08_ventral_review in ('','ventral-v1')
+          assert bool(a08_ventral)==bool(a08_ventral_review)
+          assert not a08_ventral or (re.fullmatch('[a-f0-9]{64}',a08_ventral) and a08_wing_review=='wing-v1')
           assert a08_engine_macro in ('', 'rear-pair-v1')
           assert not a08_engine_macro or a08_exhaust_review == 'conformal-v1'
           assert a08_exhaust_review in ('', 'conformal-v1')
@@ -5338,6 +5413,8 @@ jobs:
                       assert manifest.get('a08_wing_seated_source_sha256','') == a08_wing_seated, 'Public A08 wing identity differs: a08_wing_seated_source_sha256'
                       assert manifest.get('a08_wing_source_sha256','') == a08_wing, 'Public A08 wing identity differs: a08_wing_source_sha256'
                       assert manifest.get('a08_wing_review','') == a08_wing_review, 'Public A08 wing identity differs: a08_wing_review'
+                      assert manifest.get('a08_ventral_source_sha256','') == a08_ventral, 'Public A08 ventral identity differs: source'
+                      assert manifest.get('a08_ventral_review','') == a08_ventral_review, 'Public A08 ventral identity differs: capability'
                       assert 'href="?unidad=a08"' in page and a08 in page
                   with fetch('index.pck', attempt) as response:
                       actual = hashlib.sha256()
@@ -5670,6 +5747,8 @@ jobs:
           A08_STUDIO_BASE: https://edwinrodri12.github.io/Tarvoka/
           A08_MANIFEST: /tmp/a08-tested/studio-version.json
           A08_EVIDENCE_DIR: /tmp/a08-public-evidence
+          A08_VENTRAL_EVIDENCE_DIR: /tmp/a08-public-evidence/ventral
+          EXPECTED_A08_REPLAY: ${{ needs.build.outputs.a08_replay_sha256 }}
           EXPECTED_A08: ${{ needs.build.outputs.a08_edition }}
           EXPECTED_A08_SOURCE: ${{ needs.build.outputs.a08_source_sha256 }}
           EXPECTED_A08_FINISH: ${{ needs.build.outputs.a08_finish_source_sha256 }}
@@ -5681,6 +5760,8 @@ jobs:
           EXPECTED_A08_WING_SEATED: ${{ needs.build.outputs.a08_wing_seated_source_sha256 }}
           EXPECTED_A08_WING: ${{ needs.build.outputs.a08_wing_source_sha256 }}
           EXPECTED_A08_WING_REVIEW: ${{ needs.build.outputs.a08_wing_review }}
+          EXPECTED_A08_VENTRAL: ${{ needs.build.outputs.a08_ventral_source_sha256 }}
+          EXPECTED_A08_VENTRAL_REVIEW: ${{ needs.build.outputs.a08_ventral_review }}
           EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
           EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
         run: |
@@ -5688,7 +5769,23 @@ jobs:
           npm install --no-save playwright-core pngjs
           test -s /tmp/a08-tested/check-a08.cjs
           test -s "$A08_MANIFEST"
+          (
+            cd /tmp/a08-tested
+            test -n "$EXPECTED_A08_REPLAY"
+            test "$(sha256sum SHA256SUMS | cut -d' ' -f1)" = "$EXPECTED_A08_REPLAY"
+            sha256sum -c SHA256SUMS
+            grep -Eq '^[a-f0-9]{64}  check-a08.cjs$' SHA256SUMS
+            grep -Eq '^[a-f0-9]{64}  studio-version.json$' SHA256SUMS
+            if [[ "$EXPECTED_A08_VENTRAL_REVIEW" == ventral-v1 ]]; then
+              grep -Eq '^[a-f0-9]{64}  check-ventral.cjs$' SHA256SUMS
+              grep -Eq '^[a-f0-9]{64}  ventral/receipt.json$' SHA256SUMS
+            fi
+          )
           node /tmp/a08-tested/check-a08.cjs
+          if [[ "$EXPECTED_A08_VENTRAL_REVIEW" == ventral-v1 ]]; then
+            node /tmp/a08-tested/check-ventral.cjs
+            test -s "$A08_VENTRAL_EVIDENCE_DIR/receipt.json"
+          fi
       - name: Archive actual PUBLIC A08 desktop and mobile evidence
         if: always() && steps.a08_public.outcome != 'skipped'
         uses: actions/upload-artifact@v4
