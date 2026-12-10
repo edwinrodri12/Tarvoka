@@ -172,7 +172,7 @@ func _check_tactical_queue_cache(main: Control) -> void:
     assert(main.tactical_queue_refresh_count == count and main.tactical_queue_reuse_count == reuses+24)
     for mode in ["comparison","campaign","ai","pending"]:
         match mode:
-            "comparison": board.compare_mode = true
+            "comparison": assert(board.toggle_destination_comparison())
             "campaign": board.campaign_locked = true
             "ai": board._ai_running = true
             "pending": board.pending_order = {"kind":"move","unit_id":"B","cell":Vector2i(2,2)}
@@ -181,8 +181,9 @@ func _check_tactical_queue_cache(main: Control) -> void:
         assert(main.compact_next_unit.disabled and main.compact_attention_unit.disabled)
         var selected: String = board.selected_id
         main.compact_next_unit.pressed.emit()
-        assert(board.selected_id == selected and board.state == frozen)
-        board.compare_mode = false
+        assert(board.selected_id == selected and board.state == frozen, "Stale navigation under %s" % mode)
+        if board.compare_mode:
+            board.toggle_destination_comparison()
         board.campaign_locked = false
         board._ai_running = false
         board.pending_order.clear()
