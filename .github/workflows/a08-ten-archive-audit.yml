@@ -1,0 +1,55 @@
+name: TARVOKA A08 independent ten-mode archived evidence
+on:
+  push:
+    branches: ['qa/a08-ventral-artifact-audit-20261209']
+    paths: ['tools/review_a08_ten_mode_archive.py','tools/test_a08_ten_mode_archive.py','tools/review_a08_ventral_webgl_archive.py','tools/review_a08_pck.py','.github/workflows/a08-ten-archive-audit.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '6c35f349a23cdebe64929d080af609f7282c2a30'
+          path: reviewed-source
+          persist-credentials: false
+      - name: Verify rejection fixtures and archived pixels and package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-pil
+          test "$(git -C reviewed-source rev-parse HEAD)" = '6c35f349a23cdebe64929d080af609f7282c2a30'
+          /usr/bin/python3 -m py_compile tools/review_a08_ten_mode_archive.py tools/test_a08_ten_mode_archive.py
+          /usr/bin/python3 tools/test_a08_ventral_webgl_archive.py -v
+          /usr/bin/python3 tools/test_a08_nine_mode_archive.py -v
+          /usr/bin/python3 tools/test_a08_ten_mode_archive.py -v
+          out=build/qa/a08-independent-ten-audit
+          mkdir -p "$out"
+          for spec in '16429254890 evidence' '16429921315 package'; do
+            read -r id label <<< "$spec"
+            curl --fail --silent --show-error --location --retry 3 \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" \
+              -o "$out/$label.zip"
+          done
+          printf '%s  %s\n' \
+            2d782ac110c201b645b5daf3607ef3fe1cc797ca8d3670bd2c0be79df880303e "$out/evidence.zip" \
+            f38d2a8d68d845db68d26eccfc0cdd2ba0eb59f821af2eab1dd8970985d5d06e "$out/package.zip" | sha256sum -c -
+          /usr/bin/python3 tools/review_a08_ten_mode_archive.py \
+            --package "$out/package.zip" --evidence "$out/evidence.zip" \
+            --source '6c35f349a23cdebe64929d080af609f7282c2a30' --source-dir reviewed-source --out "$out/receipt.json"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: tarvoka-a08-independent-ten-archive-audit
+          path: build/qa/a08-independent-ten-audit/receipt.json
+          retention-days: 14
