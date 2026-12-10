@@ -72,17 +72,44 @@ def pixel_stats(before,after):
     counts['bright_delta']={k:counts['after_bright'][k]-n for k,n in counts['before_bright'].items()}
     return counts
 
+def radar_inventory_delta(before_revision,after_revision,same_art=False):
+    # V1.38 creates exactly one isolated radar material and one cached UV mesh.
+    # Do not generalize the exception to other revisions or same-art controls.
+    return int(not same_art and (before_revision,after_revision)==('1.37','1.38'))
+
+def verify_material_inventory(before,after,increment,message):
+    if increment==0:
+        need(before==after,message)
+        return
+    need(increment==1 and set(before)==set(after) and 'distinct_materials' in before,message)
+    a,b=before['distinct_materials'],after['distinct_materials']
+    need(type(a) is int and type(b) is int and a>0 and b==a+1,message)
+    need({k:v for k,v in before.items() if k!='distinct_materials'}==
+         {k:v for k,v in after.items() if k!='distinct_materials'},message)
+
+def verify_native_radar_budget(before,after):
+    need((before['revision'],after['revision'])==('1.37','1.38'),
+         'radar native budget only applies to V1.37 -> V1.38')
+    need(before['budgets']==after['budgets'] and before['silhouettes']==after['silhouettes'],
+         'radar native triangle, silhouette or LOD budget changed')
+    need(type(before['unique_resources']) is int and type(after['unique_resources']) is int
+         and after['unique_resources']==before['unique_resources']+1,
+         'radar cached mesh inventory must increase by exactly one')
+    need(before['instances']==after['instances'],'radar instance inventory changed')
+
 def compare(a,b,same_art=False):
     need({k:v for k,v in a['sources'].items() if k not in (ART,TEST)}=={k:v for k,v in b['sources'].items() if k not in (ART,TEST)},'reference dependency identity changed')
     need((a['sources'][ART]==b['sources'][ART])==same_art,'unexpected art identity')
     need(a['detail']['Bastion_V25']==b['detail']['Bastion_V25'],'reference camera or budget changed')
-    need(a['detail'][a['key']]==b['detail'][b['key']],'M03 camera or material-only budget changed')
-    need(a['compact']==b['compact'],'compact material-only budget changed')
+    increment=radar_inventory_delta(a['revision'],b['revision'],same_art)
+    verify_material_inventory(a['detail'][a['key']],b['detail'][b['key']],increment,'M03 camera or material-only budget changed')
+    for stage in ('D0','D3','repaired'):
+        verify_material_inventory(a['compact'][stage],b['compact'][stage],increment,'compact material-only budget changed')
     for model in ('Bastion_V25','M03'):
         for stage in ('D0','D3','repaired'):
             ka=(a['key'] if model=='M03' else model)+'_'+stage
             kb=(b['key'] if model=='M03' else model)+'_'+stage
-            need(a['metrics'][ka]==b['metrics'][kb],'material-only inventory changed')
+            verify_material_inventory(a['metrics'][ka],b['metrics'][kb],increment if model=='M03' else 0,'material-only inventory changed')
     # The actual unchanged control is Bastion under identical lighting.
     # Require exact decoded RGB, not just equal declared hashes.
     reference=[]
