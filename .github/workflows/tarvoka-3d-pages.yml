@@ -4420,7 +4420,7 @@ jobs:
           test -x /tmp/tarvoka-guard-audit-venv/bin/python
           cp build/web/studio-version.json "$out/"
           /tmp/tarvoka-guard-audit-venv/bin/python "$mode_dir/review_guard_mask_studio_modes.py" "$out" --commit "$(cat /tmp/tarvoka-studio-source-sha)" --bundle build/web/index.pck | tee "$out/independent-audit.json"
-          python3 -c 'import json; r=json.load(open("build/qa/guard-mask-studio-webgl/independent-audit.json")); assert r["bundle_checked"] is True and r["frames"] == 18'
+          python3 -c 'import json; r=json.load(open("build/qa/guard-mask-studio-webgl/independent-audit.json")); assert r["bundle_checked"] is True and r["frames"] == 18 and len(r["packed_scripts"]["resources"]) == 24'
           cp "$mode_dir"/*.cjs "$mode_dir"/*.py "$mode_dir/SHA256SUMS" "$out/"
           replay=build/qa/guard-mask-mode-replay
           mkdir -p "$replay"
@@ -5653,12 +5653,20 @@ jobs:
               assert digest(root/file)==m[key], file
           assert digest(Path(os.environ['GUARD_MODE_PCK']))==m['bundle_sha256']
           pre=json.loads((root/'independent-audit.json').read_text())
-          assert pre['bundle_checked'] is True and pre['frames']==18 and pre['source_commit']==m['source_commit'] and pre['bundle_sha256']==m['bundle_sha256']
+          assert pre['bundle_checked'] is True and pre['frames']==18 and pre['source_commit']==m['source_commit'] and pre['bundle_sha256']==m['bundle_sha256'] and len(pre['packed_scripts']['resources'])==24
           PY
           cp "$GUARD_MODE_MANIFEST" "$GUARD_MODE_EVIDENCE/studio-version.json"
           node "$root/check_guard_mask_studio_modes_webgl.cjs" 2>&1 | tee "$GUARD_MODE_EVIDENCE/pointer.log"
           grep -Fq 'PASS GUARD FOUR NATIVE MASK STUDIO MODES REAL WEBGL POINTER' "$GUARD_MODE_EVIDENCE/pointer.log"
           /tmp/guard-public-venv/bin/python "$root/review_guard_mask_studio_modes.py" "$GUARD_MODE_EVIDENCE" --commit "$EXPECTED_SOURCE" --bundle "$GUARD_MODE_PCK" --base-url "$GUARD_MODE_BASE" | tee "$GUARD_MODE_EVIDENCE/independent-audit.json"
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          pre=json.loads(Path('/tmp/guard-mask-mode-tested/independent-audit.json').read_text())
+          post=json.loads(Path(os.environ['GUARD_MODE_EVIDENCE'],'independent-audit.json').read_text())
+          assert post['bundle_checked'] is True and post['frames']==18
+          assert post['packed_scripts']==pre['packed_scripts']
+          PY
           cp "$root/SHA256SUMS" "$GUARD_MODE_EVIDENCE/"
       - name: Archive public Guard four-mode mask confirmation
         if: always() && steps.guard_mask_mode_public.outcome != 'skipped' && needs.build.outputs.guard_mask_studio_modes_sha256 != ''

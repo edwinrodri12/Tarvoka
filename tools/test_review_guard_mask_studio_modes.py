@@ -1,11 +1,32 @@
 """Synthetic fixtures only: verify fail-closed audit behavior, not native rendering."""
-import copy, hashlib, json, tempfile, unittest
+import copy, hashlib, json, struct, tempfile, unittest
 from pathlib import Path
 from PIL import Image, ImageDraw
-from review_guard_mask_studio_modes import audit, MODES, NAMES, BUDGETS, LAYOUTS, BASES
+from review_guard_mask_studio_modes import audit, inspect_guard_pack, PREFIX, PACK_STEMS, MODES, NAMES, BUDGETS, LAYOUTS, BASES
 
 COMMIT='a'*40
-BUNDLE=b'fixture package only'
+def pack_fixture(stems=PACK_STEMS, bad=None):
+    records=[]
+    for stem in stems:
+        compiled=PREFIX+stem+'.gdc'
+        records.extend(((PREFIX+stem+'.gd.remap',('[remap]\n\npath="'+compiled+'"\n').encode()),(compiled,b'GDSC'+stem.encode()+bytes(16))))
+    if bad=='duplicate':records.append(records[0])
+    index=bytearray();data=bytearray()
+    for name,payload in records:
+        if bad=='remap' and name.endswith('.remap'):payload=b'incorrect remap'
+        if bad=='header' and name.endswith('.gdc'):payload=b'bad compiled script'
+        raw=name.encode();raw+=bytes(-len(raw)%4)
+        index+=struct.pack('<I',len(raw))+raw
+        index+=struct.pack('<QQ16sI',len(data),len(payload),hashlib.md5(payload).digest(),int(bad=='encrypted'))
+        data+=payload
+    base=100+len(index)
+    pack=bytearray(struct.pack('<4sIIIIIQ',b'GDPC',2,4,3,0,0,base)+bytes(64)+struct.pack('<I',len(records))+index+data)
+    if bad=='md5':pack[-1]^=1
+    if bad=='bounds':pack=pack[:-1]
+    return bytes(pack)
+
+
+BUNDLE=pack_fixture()
 H=hashlib.sha256(BUNDLE).hexdigest()
 K='b'*64
 
@@ -38,7 +59,24 @@ class AuditTests(unittest.TestCase):
         return audit(self.p,COMMIT,self.bundle if bundle else None,base)
     def test_good(self):
         a=self.run_audit();self.assertTrue(a['bundle_checked']);self.assertEqual(a['frames'],18)
-        self.assertFalse(self.run_audit(False)['bundle_checked'])
+        self.assertEqual(len(a['packed_scripts']['resources']),2*len(PACK_STEMS))
+        archived=self.run_audit(False)
+        self.assertFalse(archived['bundle_checked']);self.assertIsNone(archived['packed_scripts'])
+    def test_each_compiled_dependency_is_mandatory(self):
+        for missing in PACK_STEMS:
+            with self.subTest(missing=missing),self.assertRaisesRegex(ValueError,'missing compiled Guard resource'):
+                inspect_guard_pack(pack_fixture(tuple(x for x in PACK_STEMS if x!=missing)))
+    def test_compiled_resource_corruption(self):
+        for mode in ('duplicate','remap','header','encrypted','md5','bounds'):
+            with self.subTest(mode=mode),self.assertRaises(ValueError):
+                inspect_guard_pack(pack_fixture(bad=mode))
+    def test_recomputed_outer_hash_cannot_hide_corrupted_inner_package(self):
+        payload=pack_fixture(bad='md5');h=hashlib.sha256(payload).hexdigest()
+        self.bundle.write_bytes(payload)
+        m=json.loads((self.p/'studio-version.json').read_text());m['bundle_sha256']=h
+        (self.p/'studio-version.json').write_text(json.dumps(m));self.r['bundle_sha256']=h
+        for row in self.r['rows']:row['package'].update(sha256=h,bytes=len(payload))
+        with self.assertRaisesRegex(ValueError,'internal MD5 mismatch'):self.run_audit()
     def test_public_exact_origin(self):
         self.r['studio_base']=BASES[1]
         for row in self.r['rows']:row['package']['url']=BASES[1]+'index.pck'
