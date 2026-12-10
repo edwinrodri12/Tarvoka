@@ -1,7 +1,7 @@
-name: TARVOKA A08 Guard full faction-layout native matrix
+name: TARVOKA A08 Guard scoped depth and full native matrix
 on:
   push:
-    branches: ['qa/a08-guard-full-faction-layout-20261210']
+    branches: ['fix/a08-guard-scoped-depth-20261210']
     paths: ['scripts/ui/A08*.gd','scripts/ui/BastionStudioAdapter.gd','scripts/ui/InfantryGuard*.gd','tests/test_a08*.gd','tests/test_guard*.gd','.github/workflows/a08-twelve-guard-native.yml']
 permissions:
   contents: read
@@ -74,6 +74,10 @@ jobs:
           assert x['source_commit']==source and (x['retired'],x['retained'])==(64,0)
           expected=[(layout,faction) for layout in ('desktop','mobile') for faction in range(8)]
           assert [(row['layout'],row['faction']) for row in x['rows']]==expected
+          lifecycle=x['clip_lifecycle']
+          assert len(lifecycle)==48
+          assert len({(r['layout'],r['focus'],r['yaw'],r['zoom']) for r in lifecycle})==48
+          assert x['common_clip'][0]<0.5 and x['common_clip'][1]>24.0
           for row in x['rows']:
               assert row['roundtrip'] is True and row['guard_mode']=='pbr' and row['a08_mode']=='satin'
               assert row['guard_digest'] and row['a08_digest']
@@ -103,6 +107,10 @@ jobs:
           assert x['failures']==0,'native state gate failed'
           for report in diagnostics:
               assert report['camera_equal'],(report['key'],'camera changed')
+              for camera in (report['camera_before'],report['camera_after']):
+                  assert camera['near']==0.5 and camera['far']==24.0
+                  assert 1.5<camera['min_depth']<camera['max_depth']<23.0
+                  assert camera['camera']==camera['depth_camera']
               for name in ('a08','guard','guard_repeat_before','guard_repeat_after','guard_depth'):
                   assert report[name]['changed_pixels']==0,(report['key'],name,report[name])
           print('PASS A08 TWELVE GUARD COMPOSED NATIVE')
@@ -110,7 +118,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tarvoka-a08-guard-full-faction-layout
+          name: tarvoka-a08-guard-scoped-depth
           path: |
             build/qa/a08-twelve-guard-native/
             build/qa/a08-twelve-native-studio/
