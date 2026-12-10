@@ -61,8 +61,8 @@ func _run()->void:
         await process_frame
         await process_frame
         var suffix:String="desktop" if layout==0 else "mobile"
-        for i in range(4):
-            var faction:int=layout*4+i
+        for faction in range(8):
+            var evidence_key:String="%s_f%d"%[suffix,faction]
             select_role(studio,"line")
             factions.select(faction)
             factions.item_selected.emit(faction)
@@ -70,8 +70,9 @@ func _run()->void:
             var guard:=await guard_mode(studio)
             var guard_proof:Dictionary=studio.call("_guard_entry_evidence")
             var guard_digest:String=state_digest(studio)
+            await capture(studio,folder+"/guard_"+evidence_key+".png")
             check(not studio.call("_a08_set_review_mode","satin") and studio.get("model_root")==guard and state_digest(studio)==guard_digest,"A08 request cannot change active Guard")
-            var serial:int=100+faction
+            var serial:int=100+layout*8+faction
             studio.set("_guard_mask_mode_click_serial",serial)
             studio.set("_guard_mask_mode_click_receipt",{"serial":serial,"accepted":true})
             retired.append(weakref(guard))
@@ -93,7 +94,7 @@ func _run()->void:
             studio.call("_guard_head_comparison_button")
             check(studio.get("model_root")==a08 and state_digest(studio)==digest and studio.call("_a08_entry_evidence")==satin_proof,"Guard actions leave A08 exact")
             check(camera.global_transform==transform and camera.size==zoom,"camera unchanged by wrong-role commands")
-            if i==0:await capture(studio,folder+"/satin_"+suffix+".png")
+            await capture(studio,folder+"/satin_"+evidence_key+".png")
             studio.call("_studio_run_animation","damage_4")
             satin_receipt(studio,13,4)
             studio.call("_studio_run_animation","damage_0")
@@ -114,6 +115,7 @@ func _run()->void:
             for key in ["visible_triangles","visible_meshes","mask_studio_mode","head_review","lower_body_review","shell_review"]:
                 check(stable_guard_receipt(again.get(key))==stable_guard_receipt(guard_proof.get(key)),"exact Guard resource re-entry "+key)
             check(state_digest(studio)==guard_digest,"exact Guard mesh arrays, material properties, textures, pose and visibility after rebuild")
+            await capture(studio,folder+"/guard_restored_"+evidence_key+".png")
             retired.append(weakref(guard_again))
             select_role(studio,"bomber")
             await process_frame
@@ -124,16 +126,16 @@ func _run()->void:
             satin_receipt(studio,13,0)
             check(state_digest(studio)==digest,"exact A08 re-entry")
             check(studio.get("camera")==camera and studio.get("preview")==viewport,"same shared camera and viewport")
-            if i==0:await capture(studio,folder+"/restored_"+suffix+".png")
+            await capture(studio,folder+"/restored_"+evidence_key+".png")
             retired.append(weakref(studio.get("model_root")))
-            rows.append({"faction":faction,"layout":suffix,"guard_mode":"pbr","a08_mode":"satin","roundtrip":true})
+            rows.append({"faction":faction,"layout":suffix,"guard_mode":"pbr","a08_mode":"satin","roundtrip":true,"guard_digest":guard_digest,"a08_digest":digest})
     select_role(studio,"line")
     await process_frame
     await process_frame
     var retained:int=0
     for ref in retired:
         if ref.get_ref()!=null:retained+=1
-    check(rows.size()==8 and retired.size()==32 and retained==0,"all replaced high-mode actors released")
+    check(rows.size()==16 and retired.size()==64 and retained==0,"all replaced high-mode actors released")
     var file:=FileAccess.open(folder+"/receipt.json",FileAccess.WRITE)
     check(file!=null,"receipt")
     if file!=null:
@@ -141,5 +143,5 @@ func _run()->void:
         file.close()
     studio.queue_free()
     await process_frame
-    if failures==0:print("PASS A08 TWELVE GUARD CROSS ROLE: eight factions, 32 retired actors, zero retained")
+    if failures==0:print("PASS A08 TWELVE GUARD CROSS ROLE: 16 faction-layout pairs, 64 retired actors, zero retained")
     quit(0 if failures==0 else 1)
