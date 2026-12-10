@@ -4,6 +4,7 @@ import hashlib
 import json
 import math
 import os
+import tempfile
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw
@@ -54,6 +55,13 @@ def self_test():
         pass
     else:
         raise AssertionError("out-of-bounds support accepted")
+    # Exercise real sheet generation on the installed Pillow, not just diffs.
+    with tempfile.TemporaryDirectory() as directory:
+        folder = Path(directory)
+        a.save(folder / "a.png")
+        b.save(folder / "b.png")
+        sheet(folder, "fixture", ["a.png", "b.png"], ["before", "after"])
+        assert open_rgb(folder / "fixture.png").size == (960, 378)
     print("PASS A08 FORWARD PROFILE RASTER FIXTURES")
 
 
@@ -63,7 +71,7 @@ def sheet(folder, name, paths, labels):
     draw = ImageDraw.Draw(canvas)
     for i, (path, label) in enumerate(zip(paths, labels)):
         image = open_rgb(folder / path)
-        image.thumbnail((width - 12, height - 12), Image.Resampling.LANCZOS)
+        image.thumbnail((width - 12, height - 12), getattr(Image, "Resampling", Image).LANCZOS)
         canvas.paste(image, (i * width + (width - image.width) // 2,
                              (height - image.height) // 2))
         draw.text((i * width + 12, height + 6), label, fill="white")
