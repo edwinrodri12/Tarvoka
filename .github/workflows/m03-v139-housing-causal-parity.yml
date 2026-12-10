@@ -1,7 +1,7 @@
 name: TARVOKA M03 V1.39 housing causal parity
 on:
   push:
-    branches: [art/m03-v139-service-housing-uv-20261210]
+    branches: [qa/m03-v139-housing-causal-20261210]
     paths: ['.github/workflows/m03-v139-housing-causal-parity.yml']
 permissions:
   contents: read
