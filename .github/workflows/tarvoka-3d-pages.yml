@@ -6295,7 +6295,7 @@ jobs:
 
           if [[ "${EXPECTED_A08_SATIN_REVIEW:-}" == satin-v1 ]]; then
             node /tmp/a08-tested/check_a08_twelve_mode_webgl.cjs
-            test -s "$A08_ELEVEN_EVIDENCE_DIR/receipt.json"
+            test -s "$A08_TWELVE_EVIDENCE_DIR/receipt.json"
           fi
       - name: Archive actual PUBLIC A08 desktop and mobile evidence
         if: always() && steps.a08_public.outcome != 'skipped'
