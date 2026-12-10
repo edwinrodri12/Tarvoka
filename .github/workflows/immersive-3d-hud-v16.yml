@@ -75,8 +75,10 @@ jobs:
         run: |
           set -euo pipefail
           # Real GL compatibility renderer (Mesa software), never dummy mesh storage.
-          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --verbose --path . --script res://tests/test_3d_multiturn_hotseat.gd 2>&1 | tee /tmp/hud-multiturn.log
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 python3 tools/run_isolated_godot_qa.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --renderer gl_compatibility --verbose --timeout 170 tests/test_3d_multiturn_hotseat.gd 2>&1 | tee /tmp/hud-multiturn.log
           grep -F 'OpenGL API' /tmp/hud-multiturn.log
+          grep -Fxq 'PASS isolated QA profile probe' /tmp/hud-multiturn.log
+          grep -Fxq 'PASS 3d_multiturn_hotseat profile isolation: temporary player data preserved through native scene lifecycle' /tmp/hud-multiturn.log
           if grep -E 'Godot 3.x SpatialMaterial remapped parameter not found: specular|CanvasItem.*leaked|ObjectDB instances leaked|Loaded resource as image file.*tarvoka_emblem_fictional_planet_512.webp' /tmp/hud-multiturn.log; then exit 1; fi
           if grep -E 'ERROR:|Assertion failed|Parse Error:|Invalid call\.' /tmp/hud-multiturn.log; then
             exit 1
