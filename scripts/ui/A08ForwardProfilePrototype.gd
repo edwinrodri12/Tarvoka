@@ -60,8 +60,12 @@ static func _build(source:Mesh)->ArrayMesh:
     var arrays:Array=source.surface_get_arrays(0)
     var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
     var normals:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
-    if vertices.size()!=288 or normals.size()!=vertices.size() or source.get_faces()!=vertices:return null
-    if absf(source.get_aabb().position.z+1.754)>0.0001 or absf(source.get_aabb().end.z+1.40)>0.0001:return null
+    if vertices.size()!=288 or normals.size()!=vertices.size() or source.get_faces()!=vertices:
+        print("A08 PROFILE source rejection: vertices=",vertices.size()," normals=",normals.size()," faces=",source.get_faces().size()," exact_faces=",source.get_faces()==vertices)
+        return null
+    if absf(source.get_aabb().position.z+1.754)>0.0001 or absf(source.get_aabb().end.z+1.40)>0.0001:
+        print("A08 PROFILE source bounds rejection: ",source.get_aabb())
+        return null
     var st:=SurfaceTool.new()
     st.begin(Mesh.PRIMITIVE_TRIANGLES)
     var seam_map:Dictionary={}
@@ -87,7 +91,9 @@ static func _build(source:Mesh)->ArrayMesh:
             previous=current
         for j in range(1,polygon.size()-1):
             _triangle(st,polygon[0],polygon[j],polygon[j+1])
-    if seam_map.size()!=32:return null
+    if seam_map.size()!=32:
+        print("A08 PROFILE seam rejection: ",seam_map.size())
+        return null
     var seam:Array[Dictionary]=[]
     for item in seam_map.values():seam.append(item)
     seam.sort_custom(_angle_less)
@@ -140,9 +146,13 @@ static func _build(source:Mesh)->ArrayMesh:
     for j in range(tip.size()):
         _triangle(st,center,{"p":tip[j],"n":Vector3.FORWARD},{"p":tip[(j+1)%tip.size()],"n":Vector3.FORWARD},Vector3.FORWARD)
     var result: ArrayMesh=st.commit()
-    if result==null or not _closed(result):return null
+    if result==null or not _closed(result):
+        print("A08 PROFILE topology rejection")
+        return null
     var delta:int=int((result.get_faces().size()-source.get_faces().size())/3.0)
-    if delta<=0 or delta>MAX_EXTRA_TRIANGLES:return null
+    if delta<=0 or delta>MAX_EXTRA_TRIANGLES:
+        print("A08 PROFILE budget rejection: ",delta)
+        return null
     return result
 
 static func _closed(mesh:Mesh)->bool:
@@ -169,8 +179,9 @@ static func _radius(faces:PackedVector3Array,z:float,angle:float)->float:
     var direction:=Vector3(cos(angle),sin(angle),0)
     var result:float=-INF
     for i in range(0,faces.size(),3):
-        var hit:Variant=Geometry3D.ray_intersects_triangle(Vector3(0,0,z),direction,faces[i],faces[i+1],faces[i+2])
-        if hit is Vector3:result=maxf(result,hit.dot(direction))
+        var center:=Vector3(0,0,z)
+        var hit:Variant=Geometry3D.ray_intersects_triangle(center+direction,-direction,faces[i],faces[i+1],faces[i+2])
+        if hit is Vector3 and hit.is_finite():result=maxf(result,(hit-center).dot(direction))
     return result
 
 static func _clearance(candidate:Mesh,hull:Mesh)->float:
@@ -211,14 +222,20 @@ static func apply(root:Node3D)->bool:
     if not is_instance_valid(root) or root.has_meta(BANK) or root.get_meta("a08_lod",0)!=13 or root.get_meta("a08_damage",-1)!=0 or Stack.level(root)!=6:return false
     var nose:=root.get_node_or_null("Airframe/NoseCap") as MeshInstance3D
     var hull:=root.get_node_or_null("Airframe/Fuselage") as MeshInstance3D
-    if nose==null or hull==null or nose.mesh==null or hull.mesh==null or nose.transform!=Transform3D.IDENTITY or hull.transform!=Transform3D.IDENTITY:return false
+    if nose==null or hull==null or nose.mesh==null or hull.mesh==null or nose.transform!=Transform3D.IDENTITY or hull.transform!=Transform3D.IDENTITY:
+        print("A08 PROFILE support identity rejection")
+        return false
     var mat:=nose.material_override as StandardMaterial3D
-    if mat==null or not mat.uv1_triplanar or mat.normal_enabled or mat.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED:return false
+    if mat==null or not mat.uv1_triplanar or mat.normal_enabled or mat.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED:
+        if mat!=null:print("A08 PROFILE material rejection: triplanar=",mat.uv1_triplanar," normal=",mat.normal_enabled," opacity=",mat.transparency)
+        return false
     var candidate:=_build(nose.mesh)
     if candidate==null:return false
     var support_error:float=_support_error(root,nose,candidate)
     var clearance:float=_clearance(candidate,hull.mesh)
-    if not is_finite(support_error) or support_error>0.00001 or not is_finite(clearance) or clearance<0.001:return false
+    if not is_finite(support_error) or support_error>0.00001 or not is_finite(clearance) or clearance<0.001:
+        print("A08 PROFILE support rejection: error=",support_error," clearance=",clearance)
+        return false
     var old:Mesh=nose.mesh
     root.set_meta(BANK,{"original":old,"candidate":candidate,"material":mat,"support_error":support_error,"clearance":clearance,"delta":int((candidate.get_faces().size()-old.get_faces().size())/3.0)})
     nose.mesh=candidate
