@@ -5,15 +5,34 @@ on:
     paths: ['.github/workflows/m03-v139-full-pose-auditor.yml','tools/review_m03_v139_housing_full_pose.py','tools/test_review_m03_v139_housing_full_pose.py']
 permissions:
   contents: read
+  actions: read
 jobs:
   contract:
     runs-on: ubuntu-22.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Strict two-region signed contrast and silhouette controls
         run: |
           set -euo pipefail
           python3 -B -m unittest discover -s tools -p 'test_review_m03_v139_housing_full_pose.py' -v
+      - name: Independently reproduce the exact 117-frame corrected archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCHIVE_SHA: '8641ef8560f2139ac35e077e65e4d7ba3303088f5fadcd60b557741ccee2f8a0'
+        run: |
+          set -euo pipefail
+          python3 -B tools/download_m03_archive.py "$GITHUB_REPOSITORY" 16440600964 "$ARCHIVE_SHA" /tmp/housing-full.zip
+          mkdir -p /tmp/housing-full build/qa/m03-v139-independent
+          unzip -q /tmp/housing-full.zip -d /tmp/housing-full
+          git show 158bc3b8249081ae8f53996f51d2e03b8de37982:scripts/ui/M03CorvetteV1.gd >/tmp/m03-v138.gd
+          python3 -B tools/review_m03_v139_housing_full_pose.py /tmp/housing-full /tmp/m03-v138.gd 086820685fe9fb71cec4ed9b7a9d8ac00e7439c0 --output build/qa/m03-v139-independent/receipt.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: m03-v139-full-pose-independent
+          path: build/qa/m03-v139-independent/
+          if-no-files-found: error
+          retention-days: 14
