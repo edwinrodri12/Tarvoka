@@ -155,7 +155,28 @@ jobs:
           # shared current supply planner. Verify its exact bytes before
           # adding an adapter that performs the original TWO traversals.
           test "$(git hash-object /tmp/p010/baseline-visibility.gd)" = "$(git rev-parse "$baseline:scripts/core/Visibility.gd")"
+          # The current enemy inspector also requests a fresh optional
+          # sight output. Preserve the historical observation body exactly:
+          # rename only its declaration, then adapt via a separate wrapper
+          # which performs the historical extra traversal when requested.
+          python3 - <<'PY'
+          from pathlib import Path
+          path=Path('/tmp/p010/baseline-visibility.gd')
+          text=path.read_text()
+          original='static func observed_state(state: Dictionary, faction: int) -> Dictionary:'
+          renamed='static func _historical_observed_state(state: Dictionary, faction: int) -> Dictionary:'
+          assert text.count(original)==1 and renamed not in text
+          path.write_text(text.replace(original,renamed,1))
+          PY
           cat >> /tmp/p010/baseline-visibility.gd <<'LEGACY_SIGHT_API'
+
+          static func observed_state(state: Dictionary, faction: int, sight_out: Variant = null) -> Dictionary:
+              if sight_out is Dictionary:
+                  sight_out.clear()
+                  if enabled(state) and faction in [0,1] and state.get("units") is Array:
+                      sight_out["visible"]=visible_cells(state,faction)
+              return _historical_observed_state(state,faction)
+
           
           static func sight_snapshot(state: Dictionary, faction: int) -> Dictionary:
               return {"visible":visible_cells(state,faction),"explored":explored_cells(state,faction)}
