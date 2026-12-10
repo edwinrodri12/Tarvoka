@@ -6243,6 +6243,24 @@ jobs:
           test -s "$A08_MANIFEST"
           (
             cd /tmp/a08-tested
+            # Higher inspection layers may never bypass the signed predecessor inventory.
+            if [[ "${EXPECTED_A08_SATIN_REVIEW:-}" != '' ]]; then
+              test "$EXPECTED_A08_SATIN_REVIEW" = satin-v1
+              test "${EXPECTED_A08_DORSAL_REVIEW:-}" = dorsal-v1
+            fi
+            if [[ "${EXPECTED_A08_DORSAL_REVIEW:-}" != '' ]]; then
+              test "$EXPECTED_A08_DORSAL_REVIEW" = dorsal-v1
+              test "${EXPECTED_A08_SKIN_REVIEW:-}" = skin-v1
+            fi
+            if [[ "${EXPECTED_A08_SKIN_REVIEW:-}" != '' ]]; then
+              test "$EXPECTED_A08_SKIN_REVIEW" = skin-v1
+              test "${EXPECTED_A08_RELIEF_REVIEW:-}" = relief-v1
+            fi
+            if [[ "${EXPECTED_A08_RELIEF_REVIEW:-}" != '' || "${EXPECTED_A08_AFT_REVIEW:-}" != '' ]]; then
+              test "${EXPECTED_A08_RELIEF_REVIEW:-}" = relief-v1
+              test "${EXPECTED_A08_AFT_REVIEW:-}" = aft-v1
+              test "$EXPECTED_A08_VENTRAL_REVIEW" = ventral-v1
+            fi
             test -n "$EXPECTED_A08_REPLAY"
             test "$(sha256sum SHA256SUMS | cut -d' ' -f1)" = "$EXPECTED_A08_REPLAY"
             sha256sum -c SHA256SUMS

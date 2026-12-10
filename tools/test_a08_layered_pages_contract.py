@@ -37,6 +37,26 @@ class Replay(unittest.TestCase):
         for n in layer:
             self.sign([x for x in legacy+layer if x!=n])
             self.assertNotEqual(self.gate().returncode,0,n)
+    def test_no_upper_without_predecessor(self):
+        for key in ('VENTRAL','RELIEF','AFT','SKIN','DORSAL'):
+            k='EXPECTED_A08_'+key+'_REVIEW'
+            old=self.env[k];self.env[k]=''
+            self.assertNotEqual(self.gate().returncode,0,key)
+            self.env[k]=old
+    def test_exact_public_satin_receipt(self):
+        # Execute the actual public tail with a stub for the external browser.
+        # If the preceding receipt exists but the satin receipt does not, fail.
+        start='          if [[ "${EXPECTED_A08_SATIN_REVIEW:-}" == satin-v1 ]]; then\n            node /tmp/a08-tested/check_a08_twelve_mode_webgl.cjs'
+        end='\n      - name: Archive actual PUBLIC A08 desktop and mobile evidence'
+        self.assertEqual(w.count(start),1)
+        code=textwrap.dedent(w[w.index(start):w.index(end,w.index(start))])
+        env=dict(self.env,A08_ELEVEN_EVIDENCE_DIR=str(self.root/'eleven'),
+                 A08_TWELVE_EVIDENCE_DIR=str(self.root/'twelve'))
+        def run():
+            return subprocess.run(['bash','-euo','pipefail','-c','node(){ :; }\n'+code],env=env,capture_output=True,text=True)
+        self.assertEqual(run().returncode,0)
+        (self.root/'twelve/receipt.json').unlink()
+        self.assertNotEqual(run().returncode,0)
     def test_eleven_compatible(self):
         self.sign(legacy+layer[:-2])
         self.env['EXPECTED_A08_SATIN_REVIEW']=''
