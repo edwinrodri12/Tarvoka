@@ -10,6 +10,7 @@ const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const Navigation = preload("res://scripts/ui/QuickUnitNavigation.gd")
+const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 
 const GOLD := Color("#F8D078")
 const GREEN := Color("#75DFB0")
@@ -110,12 +111,10 @@ static func strategic_header(state: Dictionary, vs_ai: bool) -> Dictionary:
     if vs_ai and side == 1:
         faction_title = "TURNO DEL RIVAL · %s" % Identity.name_for(state,side).to_upper() if state.has(Identity.STATE_FIELD) else "TURNO DEL RIVAL"
     var header: String = "TARVOKA   ◈   %s   |   %s" % [faction_title,"BATALLA FINALIZADA" if winner != -1 else "OPERACIÓN EN CURSO"]
-    var economy: Variant = state.get("economy")
-    if economy is Dictionary:
-        var credits: Variant = economy.get("credits")
-        if credits is Array and credits.size() == 2 and credits[viewer] is int and credits[viewer] >= 0:
-            output["credits"] = credits[viewer]
-            header += "   |   %d CR" % credits[viewer]
+    var credits: Variant = confirmed_credits(state,viewer)
+    if credits is int:
+        output["credits"] = credits
+        header += "   |   %d CR" % credits
     var control: Variant = state.get("control")
     if control is Dictionary:
         var scores: Variant = control.get("scores")
@@ -138,3 +137,42 @@ static func strategic_header(state: Dictionary, vs_ai: bool) -> Dictionary:
             header += "   |   SEÑAL %d–%d" % [scores[0],scores[1]]
     output["title"] = header
     return output
+
+# The balance is independent from site or production validity. Do not
+# invent a zero balance when only part of a persisted ledger is damaged.
+static func confirmed_credits(state: Dictionary, viewer: int) -> Variant:
+    var economy: Variant = state.get("economy")
+    if viewer not in [0,1] or not economy is Dictionary:
+        return null
+    var credits: Variant = economy.get("credits")
+    if not credits is Array or credits.size() != 2 or not credits[viewer] is int or credits[viewer] < 0 or credits[viewer] > Economy.MAX_CREDITS:
+        return null
+    return credits[viewer]
+
+# The legacy economy rail can show a confirmed balance independently,
+# but must not advertise income or a catalogue from an invalid ledger.
+# Actual purchases continue to use the engine's live transaction guard.
+static func legacy_economy(state: Dictionary, viewer: int, selected: Vector2i) -> Dictionary:
+    var result: Dictionary = {"visible":false,"valid":false,"credits":null,"cities":0,"bases":0,"income":0,"kind":"","modern":false}
+    var economy: Variant = state.get("economy")
+    if viewer not in [0,1] or not economy is Dictionary:
+        return result
+    result["visible"] = true
+    result["credits"] = confirmed_credits(state,viewer)
+    if not state.get("terrain") is Array or not Economy.valid(economy,state["terrain"]):
+        return result
+    result["valid"] = true
+    result["modern"] = economy.get("modern",false)
+    for site in economy["sites"]:
+        if site["owner"] != viewer:
+            continue
+        if site["kind"] == "city":
+            result["cities"] += 1
+        else:
+            result["bases"] += 1
+            if site["pos"] == selected:
+                result["kind"] = site["kind"]
+    result["income"] = result["cities"]*(Economy.MODERN_CITY_INCOME if result["modern"] else Economy.CITY_INCOME)
+    if selected == Vector2i(-1,-1):
+        result["kind"] = "all"
+    return result
