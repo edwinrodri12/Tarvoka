@@ -6,7 +6,7 @@ class_name TarvokaInfantryGuardVisorLaminateReview
 const Face=preload("res://scripts/ui/InfantryGuardFaceFinish.gd")
 const Head=preload("res://scripts/ui/InfantryGuardHeadComparison.gd")
 const Curved=preload("res://scripts/ui/InfantryGuardCurvedVisorReview.gd")
-const Basis=preload("res://scripts/ui/InfantryGuardMaskSurfaceReview.gd")
+const MaskSurface=preload("res://scripts/ui/InfantryGuardMaskSurfaceReview.gd")
 const FLAG:String="tarvoka_guard_visor_laminate_review"
 const BANK:String=FLAG+"_bank"
 const SIZE:Vector2i=Vector2i(256,128)
@@ -96,7 +96,7 @@ static func mesh_with_uv(source:ArrayMesh)->ArrayMesh:
             var k:int=i+j
             var n:Vector3=ns[k]
             var t:Vector3=(raw-n*raw.dot(n)).normalized()
-            if t.length_squared()<.9:t=Basis._safe_tangent(n)
+            if t.length_squared()<.9:t=MaskSurface._safe_tangent(n)
             if not t.is_finite() or absf(t.length()-1.0)>.0002 or absf(n.dot(t))>.0002:return null
             uv[k]=coords[j]
             tangents[4*k]=t.x
@@ -112,7 +112,7 @@ static func mesh_with_uv(source:ArrayMesh)->ArrayMesh:
     mesh.surface_set_material(0,source.surface_get_material(0))
     mesh.surface_set_name(0,source.surface_get_name(0))
     var out:Array=mesh.surface_get_arrays(0)
-    if mesh.get_aabb()!=bounds or mesh.get_faces()!=source.get_faces() or out[Mesh.ARRAY_VERTEX]!=v or not Basis._basis_valid(out):return null
+    if mesh.get_aabb()!=bounds or mesh.get_faces()!=source.get_faces() or out[Mesh.ARRAY_VERTEX]!=v or not MaskSurface._basis_valid(out):return null
     for channel in range(Mesh.ARRAY_MAX):
         if channel not in [Mesh.ARRAY_NORMAL,Mesh.ARRAY_TANGENT,Mesh.ARRAY_TEX_UV] and out[channel]!=arrays[channel]:return null
     var decoded:PackedVector3Array=out[Mesh.ARRAY_NORMAL]
