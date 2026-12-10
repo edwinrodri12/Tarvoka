@@ -1,5 +1,7 @@
 extends SceneTree
 
+const Storage = preload("res://tests/qa_isolated_user_data.gd")
+
 const Board = preload("res://scripts/ui/TouchBoard.gd")
 const Iso = preload("res://scripts/ui/IsoProjection.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
@@ -53,6 +55,10 @@ func _check_short_landscape_hud() -> void:
     await process_frame
 
 func _run() -> void:
+    if not Storage.begin("battle_focus"):
+        push_error("battle_focus requires an isolated QA profile")
+        quit(1)
+        return
     await _check_short_landscape_hud()
     _check_immersive_phase_authority()
     await _check_real_shortcut_fixture()
@@ -171,6 +177,12 @@ func _run() -> void:
     assert(hud.turn_label.text.contains("FINALIZADA"))
     assert(view.result_banner.visible)
     view.queue_free()
+    await process_frame
+    if not Storage.finish(["user://tarvoka_autosave_v1.json","user://tarvoka_display_preferences_v1.cfg"]):
+        push_error("battle_focus could not clean isolated QA profile")
+        quit(1)
+        return
+    print("PASS battle_focus profile isolation: real Main and user data isolated")
     print("PASS battle HUD: mobile fullscreen action bar, menu restore, battle safety and 24x18/40x30 army camera")
     quit(0)
 
