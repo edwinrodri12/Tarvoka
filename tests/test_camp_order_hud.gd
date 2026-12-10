@@ -1,6 +1,6 @@
 extends SceneTree
 
-const Storage = preload("res://tests/qa_isolated_user_data.gd")
+const Storage = preload("res://tests/helpers/ExternalQaProfile.gd")
 const Session=preload("res://scripts/core/BattleSession.gd")
 const Roles=preload("res://scripts/core/UnitRoles.gd")
 const Codec=preload("res://scripts/core/SaveCodec.gd")
@@ -70,8 +70,8 @@ func _initialize() -> void:
     call_deferred("_run")
 
 func _run() -> void:
-    if not Storage.begin("camp_order_hud"):
-        push_error("camp_order_hud QA requires an isolated profile")
+    if not Storage.begin(["user://tarvoka_autosave_v1.json", "user://tarvoka_battle_v1.json", "user://tarvoka_display_preferences_v1.cfg", "user://camp_restore_configured_ci.json", "user://camp_restore_legacy_ci.json", "user://camp_restore_missing_ci.json"]):
+        push_error("camp_order_hud QA requires a pre-start isolated profile; use tools/run_isolated_godot_qa.py")
         quit(1)
         return
     var main:Control=load("res://scenes/Main.tscn").instantiate()
@@ -281,8 +281,8 @@ func _run() -> void:
                 assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))==OK)
     main.queue_free()
     await process_frame
-    if not Storage.finish(["user://tarvoka_autosave_v1.json", "user://tarvoka_battle_v1.json", "user://tarvoka_display_preferences_v1.cfg", configured_path, legacy_path, missing_path]):
-        push_error("camp_order_hud QA could not clean its isolated profile")
+    if not Storage.finish():
+        push_error("camp_order_hud QA profile changed during test")
         quit(1)
         return
     print("PASS camp_order_hud profile isolation: live Main and disk fixtures use temporary player data")
