@@ -1,7 +1,7 @@
 name: TARVOKA isolated Guard pack textile PBR
 on:
   push:
-    branches: ['art/art/guard-pack-textile-pbr-20261210']
+    branches: ['art/guard-pack-textile-pbr-20261210']
     paths:
       - 'scripts/ui/InfantryGuardPackTextileReview.gd'
       - 'scripts/ui/BastionStudioAdapter.gd'
