@@ -23,6 +23,12 @@ case "$*" in
   'install '*) echo Success ;;
   'shell cmd package resolve-activity '*)
     if [[ "$QA_MODE" == wrong_launcher ]]; then echo wrong.package/GodotApp; else echo "$pkg/GodotApp"; fi ;;
+  'shell settings put secure immersive_mode_confirmations confirmed') ;;
+  'shell settings get secure immersive_mode_confirmations')
+    if [[ "$QA_MODE" == unconfirmed ]]; then echo null; else echo confirmed; fi ;;
+  'shell dumpsys window windows')
+    if [[ "$QA_MODE" == wrong_focus ]]; then echo 'mCurrentFocus=Window{1 u0 com.android.systemui/Dialog}'; else echo "mCurrentFocus=Window{1 u0 $pkg/GodotApp}"; fi
+    if [[ "$QA_MODE" == immersive_overlay ]]; then echo 'Window{2 u0 ImmersiveModeConfirmation}'; fi ;;
   'shell cmd connectivity airplane-mode enable'|'shell svc wifi disable'|'shell svc data disable') ;;
   'shell cmd connectivity airplane-mode')
     if [[ "$QA_MODE" == airplane_disabled ]]; then echo disabled; else echo enabled; fi
@@ -144,6 +150,17 @@ class HostFixtures(unittest.TestCase):
 
     def test_reconnect_after_launch(self):
         self.run_case("reconnect")
+        self.assertFalse((self.out / "launch.png").exists())
+
+    def test_unconfirmed_immersive_mode(self):
+        self.run_case("unconfirmed")
+
+    def test_wrong_window_focus(self):
+        self.run_case("wrong_focus")
+        self.assertFalse((self.out / "launch.png").exists())
+
+    def test_immersive_overlay(self):
+        self.run_case("immersive_overlay", "Immersive confirmation obstructs")
         self.assertFalse((self.out / "launch.png").exists())
 
     def test_no_background(self):

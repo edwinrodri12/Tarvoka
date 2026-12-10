@@ -26,6 +26,11 @@ grep -Fxq Success "$OUT/install.txt"
 adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$PKG" > "$OUT/launcher.txt"
 COMPONENT=$(tail -n 1 "$OUT/launcher.txt" | tr -d '\r')
 case "$COMPONENT" in "$PKG/"*) ;; *) echo 'Launcher resolution failed' >&2; exit 1;; esac
+# Android CTS disables this first-use system overlay for window tests.
+# https://android.googlesource.com/platform/cts.git/+/0c55e5e18e604b0b890dc73e2d63a0cd6f2b1159/tests/inputmethod/util/src/android/view/inputmethod/cts/util/DisableImmersiveModeConfirmationRule.java
+adb shell settings put secure immersive_mode_confirmations confirmed
+adb shell settings get secure immersive_mode_confirmations > "$OUT/immersive-confirmation.txt"
+grep -Eq '^confirmed[[:space:]]*$' "$OUT/immersive-confirmation.txt"
 # Android ConnectivityService exposes explicit airplane-mode and default
 # network evidence. Do not infer offline operation merely from a failed ping.
 # Reference: https://android.googlesource.com/platform/packages/modules/Connectivity/+/a88b07db09/service/src/com/android/server/ConnectivityService.java
@@ -70,6 +75,12 @@ launch() {
   # Allow the real Main scene, not a test scene, to initialize.
   sleep 12
   foreground "$stage"
+  adb shell dumpsys window windows > "$OUT/$stage-windows.txt"
+  grep -E '^[[:space:]]*mCurrentFocus=Window\{' "$OUT/$stage-windows.txt" | grep -F "$PKG/"
+  if grep -E 'Window\{[^}]*ImmersiveModeConfirmation' "$OUT/$stage-windows.txt"; then
+    echo 'Immersive confirmation obstructs the game surface' >&2
+    return 1
+  fi
   offline_snapshot "$stage"
   adb exec-out screencap -p > "$OUT/$stage.png"
   test -s "$OUT/$stage.png"
