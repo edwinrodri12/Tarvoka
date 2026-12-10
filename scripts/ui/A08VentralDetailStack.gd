@@ -1,12 +1,13 @@
 extends RefCounted
 ## Optional inspection stack. Does not modify Art.build, gameplay or Studio.
 ## All transitions happen synchronously on the same actor. Zero means the
-## certified wing predecessor; levels 1/2/3 add plates/grilles/aft rails.
+## certified wing predecessor; levels 1/2/3/4 add plates/grilles/aft rails/skin.
 const Wing=preload("res://scripts/ui/A08WingJoinFinishReview.gd")
 const Ventral=preload("res://scripts/ui/A08VentralServiceReview.gd")
 const Relief=preload("res://scripts/ui/A08VentralReliefReview.gd")
 const Aft=preload("res://scripts/ui/A08AftVentralRailsReview.gd")
-const MAX_LEVEL:int=3
+const VentralSkin=preload("res://scripts/ui/A08VentralSkinDetailReview.gd")
+const MAX_LEVEL:int=4
 
 static func level(root:Node3D)->int:
     if not is_instance_valid(root):return -1
@@ -18,11 +19,21 @@ static func level(root:Node3D)->int:
     var expected_counts:Array[int]=[4,2,2]
     var expected_budgets:Array[int]=[128,256,192]
     var active:int=0
-    for i in range(MAX_LEVEL):
+    for i in range(3):
         if flags[i]:
             if i!=active or counts[i]!=expected_counts[i] or budgets[i]!=expected_budgets[i]:return -1
             active+=1
         elif counts[i]!=0 or budgets[i]!=0:return -1
+    if root.has_meta(VentralSkin.FLAG):
+        if active!=3 or not root.has_meta(VentralSkin.ORIGINAL) or not root.has_meta(VentralSkin.ACTIVE):return -1
+        var hull:=root.get_node_or_null("Airframe/Fuselage") as MeshInstance3D
+        var original:=root.get_meta(VentralSkin.ORIGINAL) as StandardMaterial3D
+        var material:=root.get_meta(VentralSkin.ACTIVE) as StandardMaterial3D
+        if hull==null or original==null or material==null or original==material or hull.material_override!=material:return -1
+        if original.albedo_texture!=VentralSkin.Neutral._texture(true,false) or original.roughness_texture!=VentralSkin.Neutral._texture(true,true):return -1
+        if material.albedo_texture!=VentralSkin.texture(false) or material.roughness_texture!=VentralSkin.texture(true):return -1
+        active+=1
+    elif root.has_meta(VentralSkin.ORIGINAL) or root.has_meta(VentralSkin.ACTIVE):return -1
     if active>0 and (lod!=13 or not root.has_meta(Wing.FLAG)):return -1
     return active
 
@@ -31,6 +42,7 @@ static func _add(root:Node3D,index:int)->bool:
         1:return Ventral.apply(root)
         2:return Relief.apply(root)
         3:return Aft.apply(root)
+        4:return VentralSkin.apply(root)
     return false
 
 static func _drop(root:Node3D,index:int)->bool:
@@ -38,6 +50,7 @@ static func _drop(root:Node3D,index:int)->bool:
         1:return Ventral.remove(root)
         2:return Relief.remove(root)
         3:return Aft.remove(root)
+        4:return VentralSkin.remove(root)
     return false
 
 static func set_level(root:Node3D,target:int)->bool:
