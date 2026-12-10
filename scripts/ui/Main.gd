@@ -169,6 +169,8 @@ var produce_button: Button
 var resupply_button: Button
 var relay_status: Label
 var _unit_summary_cache_key := -1
+var _strategic_header_key: Array = []
+var strategic_header_refresh_count := 0
 var unit_summary_refresh_count := 0 # Diagnostics for headless regression tests.
 var legacy_supply_refresh_count := 0 # Counts actual legacy supply projections.
 var legacy_economy_refresh_count := 0
@@ -2018,23 +2020,7 @@ func _process(_delta: float) -> void:
         if confirm_button.text != button_text:
             confirm_button.text = button_text
 
-    relay_status.visible = board.state.has("control")
-    if board.state.has("control"):
-        var control: Dictionary = board.state["control"]
-        var relay_text: String = "SENAL: Azul %d | Rojo %d / %d" % [
-            control["scores"][0], control["scores"][1], control["target"]
-        ]
-        if bool(control.get("fair_round",false)) and int(board.state.get("winner",-1)) == -1:
-            var blue_signal: int = int(control["scores"][0])
-            var red_signal: int = int(control["scores"][1])
-            if bool(control.get("round_scoring",false)) and int(control["turns"]) % 2 == 1:
-                relay_text += " | Senal pendiente: se acredita al cerrar la ronda"
-            elif int(control["turns"]) % 2 == 1 and maxi(blue_signal, red_signal) >= int(control["target"]):
-                # Existing saved matches from before paired scoring.
-                relay_text += " | Victoria pendiente de respuesta"
-            elif blue_signal == red_signal and blue_signal >= int(control["target"]):
-                relay_text += " | Empate: sigue el combate"
-        _update_text(relay_status, relay_text)
+    _refresh_strategic_header(summary_key)
     # Compact controls mirror exactly the same guards as the full sidebar.
     # Never bypass pending-order confirmation or turn ownership.
     var command_locked:bool=board.campaign_locked or board._ai_running
@@ -2070,26 +2056,6 @@ func _process(_delta: float) -> void:
     compact_status.text = status_label.text
     compact_detail.text = unit_label.text.replace("\n","  ")
     if expanded_header != null:
-        var side: int = int(board.state.get("faction",0))
-        var header_text: String = ("ALIANZA AZUL" if side == 0 else "PACTO ROJO")
-        if board.state.has(Identity.STATE_FIELD):
-            header_text = Identity.name_for(board.state,side).to_upper()
-        if board.ai_enabled and side == 1:
-            header_text = "TURNO DEL RIVAL · %s" % Identity.name_for(board.state,side).to_upper() if board.state.has(Identity.STATE_FIELD) else "TURNO DEL RIVAL"
-        header_text = "TARVOKA   ◈   %s   |   %s" % [header_text,
-            ("BATALLA FINALIZADA" if winner != -1 else "OPERACIÓN EN CURSO")]
-        if board.state.has("economy"):
-            var economy: Dictionary = board.state["economy"]
-            var viewer: int = 0 if board.ai_enabled else side
-            var credits: Array = economy.get("credits",[])
-            if credits.size() > viewer:
-                header_text += "   |   %d CR" % int(credits[viewer])
-        if board.state.has("control"):
-            var relay: Dictionary = board.state["control"]
-            var relay_scores: Array = relay.get("scores",[])
-            if relay_scores.size() == 2:
-                header_text += "   |   SEÑAL %d–%d" % [int(relay_scores[0]),int(relay_scores[1])]
-        expanded_summary.text = header_text
         expanded_confirm.text = "RESULTADOS" if winner != -1 else ("CONFIRMAR" if board.pending_order.is_empty() else str(confirm_button.text).to_upper())
         expanded_confirm.disabled = confirm_button.disabled
         expanded_cancel.disabled = cancel_button.disabled
@@ -2111,6 +2077,20 @@ func _process(_delta: float) -> void:
                 # Refresh the perspective of an OPEN result, not a dismissed
                 # report. The seen signature still identifies the same match.
                 _open_results_screen()
+
+# The strategic rails share a single typed projection and update only
+# when the canonical HUD input changes. Dynamic order buttons remain live.
+func _refresh_strategic_header(summary_key: int) -> void:
+    var key: Array = [summary_key]
+    if key == _strategic_header_key:
+        return
+    _strategic_header_key = key
+    strategic_header_refresh_count += 1
+    var facts: Dictionary = TurnReadout.strategic_header(board.state,board.ai_enabled)
+    relay_status.visible = facts["relay_visible"]
+    _update_text(relay_status,facts["relay_text"])
+    if is_instance_valid(expanded_summary):
+        _update_text(expanded_summary,facts["title"])
 
 # A completed enemy turn must not interrupt a home/settings/setup task.
 # Leave the signature unseen until returning to the actual battlefield.
