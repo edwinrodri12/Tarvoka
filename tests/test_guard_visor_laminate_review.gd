@@ -82,10 +82,11 @@ func _run()->void:
         var maps:Dictionary=_lens_maps(coat,material)
         check(not maps.is_empty(),"actual bounded optical maps")
         check(not HeadComparison.select(actor,false) and _state(actor)==after,"reject incompatible parent")
+        var highlight_transform:Transform3D=highlight.transform
         highlight.position.x+=.001
         var bad:Dictionary=_state(actor)
         check(not Lens.select(actor,false) and _state(actor)==bad,"late restore rejected without mutations")
-        highlight.position.x-=.001
+        highlight.transform=highlight_transform
         check(Lens.select(actor,false) and _state(actor)==baseline,"exact original resources")
         check(Lens.select(actor,true) and _state(actor)==after,"warm exact resources")
         var poses:int=0
