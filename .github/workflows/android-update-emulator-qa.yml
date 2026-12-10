@@ -1,0 +1,141 @@
+name: TARVOKA Android update persistence emulator QA
+on:
+  pull_request:
+    paths:
+      - 'tests/android_update_persistence/**'
+      - 'tools/qa/android_update_persistence.sh'
+      - '.github/workflows/android-update-emulator-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  update-emulator:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Enable emulator acceleration
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - name: Install Godot 4.3 and Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager)"; fi
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          BASE=https://github.com/godotengine/godot/releases/download/4.3-stable
+          curl -fL --retry 3 "$BASE/Godot_v4.3-stable_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          curl -fL --retry 3 "$BASE/Godot_v4.3-stable_export_templates.tpz" -o /tmp/templates.tpz
+          mkdir -p /tmp/templates "$HOME/.local/share/godot/export_templates/4.3.stable"
+          unzip -q /tmp/templates.tpz -d /tmp/templates
+          cp /tmp/templates/templates/android_debug.apk "$HOME/.local/share/godot/export_templates/4.3.stable/"
+          printf '%s\n' 4.3.stable > "$HOME/.local/share/godot/export_templates/4.3.stable/version.txt"
+      - name: Export two versions of isolated QA package with one disposable key
+        shell: bash
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/tarvoka-update-qa.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          set -euo pipefail
+          mkdir -p build artifacts/android_update qa_android_update
+          git rev-parse HEAD > artifacts/android_update/source_commit.txt
+          sha256sum tests/android_update_persistence/* tools/qa/android_update_persistence.sh scripts/core/SaveStore.gd scripts/core/SaveCodec.gd scripts/core/BattleSession.gd scripts/ui/DisplayPreferences.gd > artifacts/android_update/source.sha256
+          cp tests/android_update_persistence/runner.{gd,tscn} qa_android_update/
+          python3 - <<'PY'
+          from pathlib import Path
+          def replace(path, pairs):
+              p = Path(path)
+              s = p.read_text()
+              for old, new in pairs:
+                  assert s.count(old) == 1, old
+                  s = s.replace(old, new)
+              p.write_text(s)
+          replace("project.godot", [('run/main_scene="res://scenes/Main.tscn"', 'run/main_scene="res://qa_android_update/runner.tscn"')])
+          replace("export_presets.cfg", [('architectures/x86_64=false','architectures/x86_64=true'),
+                      ('architectures/arm64-v8a=true','architectures/arm64-v8a=false'),
+                      ('package/unique_name="com.edwinrodri12.tarvoka"','package/unique_name="com.edwinrodri12.tarvoka.updateqa"'),
+                      ('package/name="TARVOKA"','package/name="TARVOKA Update QA"')])
+          PY
+          keytool -genkeypair -keystore /tmp/tarvoka-update-qa.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 30 -storepass android -keypass android -dname "CN=TARVOKA disposable update QA" >/dev/null 2>&1
+          ENGINE=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 120s "$ENGINE" --headless --path . --script res://tools/export_unit_atlas.gd
+          for phase in 1 2; do
+            if [[ "$phase" == 2 ]]; then
+              python3 - <<'PY'
+          from pathlib import Path
+          for path, pairs in [
+              ("qa_android_update/runner.gd", [("const BUILD_PHASE := 1","const BUILD_PHASE := 2")]),
+              ("export_presets.cfg", [("version/code=1","version/code=2"),('version/name="0.1.0"','version/name="0.1.1"')])
+          ]:
+              p = Path(path)
+              s = p.read_text()
+              for old, new in pairs:
+                  assert s.count(old) == 1, old
+                  s = s.replace(old,new)
+              p.write_text(s)
+          PY
+            fi
+            timeout 300s "$ENGINE" --headless --editor --path . --import --quit 2>&1 | tee "artifacts/android_update/import-v$phase.log"
+            if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "artifacts/android_update/import-v$phase.log"; then exit 1; fi
+            apk="build/TARVOKA-update-qa-v$phase.apk"
+            timeout 300s "$ENGINE" --headless --path . --export-debug Android "$apk" 2>&1 | tee "artifacts/android_update/export-v$phase.log"
+            if grep -E 'ERROR:|Assertion failed|Parse Error:' "artifacts/android_update/export-v$phase.log"; then exit 1; fi
+            test -s "$apk"
+            "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "$apk" | grep -E '^Signer #[0-9]+ certificate SHA-256 digest:' > "artifacts/android_update/cert-v$phase.txt"
+            "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$apk" > "artifacts/android_update/badging-v$phase.txt"
+            grep -F "package: name='com.edwinrodri12.tarvoka.updateqa' versionCode='$phase'" "artifacts/android_update/badging-v$phase.txt"
+            unzip -Z1 "$apk" > "artifacts/android_update/entries-v$phase.txt"
+            grep -E '^lib/x86_64/libgodot_android[.]so$' "artifacts/android_update/entries-v$phase.txt"
+            if grep -E '^lib/(arm64-v8a|armeabi-v7a|x86)/' "artifacts/android_update/entries-v$phase.txt"; then exit 1; fi
+            sha256sum "$apk" >> artifacts/android_update/apk.sha256
+          done
+          cmp artifacts/android_update/cert-v1.txt artifacts/android_update/cert-v2.txt
+          # Produce a genuinely incompatible signer with a disposable key.
+          # Re-sign the exact v2 payload, never use a production signing secret.
+          keytool -genkeypair -keystore /tmp/tarvoka-update-wrong-qa.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 30 -storepass android -keypass android -dname "CN=TARVOKA incompatible QA" >/dev/null 2>&1
+          signer="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          "$signer" sign --ks /tmp/tarvoka-update-wrong-qa.keystore --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out build/TARVOKA-update-qa-wrong-key.apk build/TARVOKA-update-qa-v2.apk
+          "$signer" verify --print-certs build/TARVOKA-update-qa-wrong-key.apk | grep -E '^Signer #[0-9]+ certificate SHA-256 digest:' > artifacts/android_update/cert-wrong.txt
+          test "$(wc -l < artifacts/android_update/cert-wrong.txt)" -eq 1
+          if cmp -s artifacts/android_update/cert-v2.txt artifacts/android_update/cert-wrong.txt; then exit 1; fi
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging build/TARVOKA-update-qa-wrong-key.apk > artifacts/android_update/badging-wrong.txt
+          grep -F "package: name='com.edwinrodri12.tarvoka.updateqa' versionCode='2'" artifacts/android_update/badging-wrong.txt
+          test "$(cut -d' ' -f1 artifacts/android_update/apk.sha256 | sort -u | wc -l)" -eq 2
+          bash -n tools/qa/android_update_persistence.sh
+      - name: Test real Android installer and persistence on x86_64 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash tools/qa/android_update_persistence.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-update-emulator-evidence
+          path: artifacts/android_update/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Erase disposable key
+        if: always()
+        run: rm -f /tmp/tarvoka-update-qa.keystore /tmp/tarvoka-update-wrong-qa.keystore

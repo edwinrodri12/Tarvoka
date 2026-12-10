@@ -1,5 +1,7 @@
 extends SceneTree
 
+const Storage = preload("res://tests/qa_isolated_user_data.gd")
+
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
@@ -15,6 +17,10 @@ func _initialize() -> void:
     call_deferred("_run")
 
 func _run() -> void:
+    if not Storage.begin("enemy_inspection_ui"):
+        push_error("enemy_inspection_ui QA requires an isolated profile")
+        quit(1)
+        return
     var screen: Control = load("res://scenes/Main.tscn").instantiate()
     root.add_child(screen)
     var board = screen.board
@@ -122,5 +128,11 @@ func _run() -> void:
     assert(board.inspected_enemy_id.is_empty())
     assert(Codec.decode(Codec.encode(board.state)) == board.state)
     screen.queue_free()
+    await process_frame
+    if not Storage.finish(["user://tarvoka_autosave_v1.json", "user://tarvoka_battle_v1.json", "user://tarvoka_display_preferences_v1.cfg"]):
+        push_error("enemy_inspection_ui QA could not clean its isolated profile")
+        quit(1)
+        return
+    print("PASS enemy_inspection_ui profile isolation: Main uses temporary player data")
     print("PASS Android enemy tap: profile, two threat layers, safe cancel, legal attack preview, fog and no gameplay mutation")
     quit(0)

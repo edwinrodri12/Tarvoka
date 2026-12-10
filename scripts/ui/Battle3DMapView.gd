@@ -2067,7 +2067,9 @@ func _on_viewport_input(event: InputEvent) -> void:
     if not visible:
         return
     if event is InputEventScreenTouch:
-        if event.pressed:
+        # A system-canceled touch retires its finger without authorizing a
+        # tactical order, even if its last position matches the press.
+        if event.pressed and not event.canceled:
             _touch_points[event.index] = event.position
             if _touch_points.size() == 1:
                 _touch_origin = event.position
@@ -2076,7 +2078,7 @@ func _on_viewport_input(event: InputEvent) -> void:
                 _begin_pinch()
         elif _touch_points.has(event.index):
             var final_finger: bool = _touch_points.size() == 1
-            var short_tap: bool = final_finger and not _touch_suppressed and \
+            var short_tap: bool = not event.canceled and final_finger and not _touch_suppressed and \
                 _touch_origin.distance_to(event.position) <= GESTURE_DRAG_LIMIT
             _touch_points.erase(event.index)
             if _touch_points.is_empty():

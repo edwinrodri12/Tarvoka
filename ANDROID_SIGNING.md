@@ -44,6 +44,8 @@ integradas en main. Los resultados corresponden al candidato exacto de cada PR.
 | [#1614](https://github.com/edwinrodri12/Tarvoka/pull/1614) | `873b6f92` | 16 pruebas del informe con evidencia exacta; [run 48599023040](https://github.com/edwinrodri12/Tarvoka/actions/runs/48599023040) |
 | [#1617](https://github.com/edwinrodri12/Tarvoka/pull/1617) | `1c34f3c9` | 11 pruebas de procedencia/dispatch; [run 48600194759](https://github.com/edwinrodri12/Tarvoka/actions/runs/48600194759) |
 | [#1618](https://github.com/edwinrodri12/Tarvoka/pull/1618) | `ed1710e0` | 8 pruebas ELF y cabeceras AArch64 de las dos bibliotecas reales; [run 48600467347](https://github.com/edwinrodri12/Tarvoka/actions/runs/48600467347) |
+| [#1620](https://github.com/edwinrodri12/Tarvoka/pull/1620) | `3df347af` | 9 pruebas SDK, 35 pruebas combinadas, exportación real y 5/5 CI; [run 48603930541](https://github.com/edwinrodri12/Tarvoka/actions/runs/48603930541) |
+| [#1625](https://github.com/edwinrodri12/Tarvoka/pull/1625) | `b469e84c` | 31 pruebas de identidad, 10 SDK y 6/6 CI; [exportación 48614236008](https://github.com/edwinrodri12/Tarvoka/actions/runs/48614236008) confirmó la coincidencia con el certificado preparado |
 
 La certificación de los PR #1613/#1614/#1617/#1618 fue 15/15 flujos de CI.
 Las suites sucesivas de cada familia se amplían, no son casos independientes
@@ -111,9 +113,56 @@ herramientas Android SDK antes de ejecutar el comparador. Conserva el
 informe de compatibilidad cuando el resultado es 0 o 1. Un fallo de
 procedencia, descarga, firma o evidencia detiene el flujo antes de aceptar
 el par. No publica una nueva APK ni usa la clave privada.
-La validación ELF de archivos archivados y las nuevas pruebas cruzadas se
-preparan en [#1620](https://github.com/edwinrodri12/Tarvoka/pull/1620);
-no considerar ese refuerzo integrado hasta que se confirme su merge.
+Desde #1620, ambas APK descargadas deben superar además la verificación de
+cabeceras ELF. Desde #1625, la exportación exige que la firma de la APK
+coincida con el SHA-256 del certificado público DER obtenido de la clave
+preparada antes de Godot. La comprobación se ejecuta antes de publicar el
+recibo, tanto para el modo efímero como para el persistente si se configura.
+
+### Validación de persistencia en emulador (integrada y certificada)
+
+El [PR #1627](https://github.com/edwinrodri12/Tarvoka/pull/1627) se integró
+en `a1770340` tras 4/4 flujos CI. Dos APK de QA x86_64 de la misma revisión,
+versiones 1 y 2 (0.1.0 → 0.1.1), con paquete independiente
+`com.edwinrodri12.tarvoka.updateqa` y una clave descartable común, se
+instalaron en Android API 33. El [run 48614826271](https://github.com/edwinrodri12/Tarvoka/actions/runs/48614826271)
+(job 149396693010, artefacto 16439291428) certificó la actualización sin
+desinstalar, las cuatro huellas de archivos intactas antes del primer
+arranque v2, lectura de la partida manual/autosave/backup/preferencias,
+acción legal y relanzamiento exacto.
+
+El [PR #1631](https://github.com/edwinrodri12/Tarvoka/pull/1631) se integró
+en `3403d357` tras 4/4 flujos CI. El [run 48618870401](https://github.com/edwinrodri12/Tarvoka/actions/runs/48618870401)
+(job 149411330086, artefacto 16440127328) confirmó los dos rechazos reales
+del instalador: `INSTALL_FAILED_UPDATE_INCOMPATIBLE` y
+`INSTALL_FAILED_VERSION_DOWNGRADE`. Después de cada rechazo se verificaron
+la versión instalada y los cuatro hashes de datos; además se repitieron
+los dos installs compatibles, la acción y el relanzamiento.
+
+No se borraron datos ni se desinstaló el paquete. Los artefactos contienen
+recibos, logs y hashes de QA, no partidas personales ni claves.
+El preflight local previo de ADB simulado no equivale a evidencia Android;
+los resultados de arriba sí provienen del emulador ejecutado por CI.
+Estos ensayos no prueban migración entre revisiones distintas, ARM64 físico
+ni persistencia de la clave de entrega.
+
+### Migración entre revisiones y frontera de APK (candidatos)
+
+- [#1635](https://github.com/edwinrodri12/Tarvoka/pull/1635), `79c88a41`:
+  compara el código histórico `02a385a3` del 4 dic con el candidato actual,
+  en checkouts separados. SaveStore, SaveCodec y BattleSession son distintos.
+  Comprueba los hashes de fuentes antes/después, recibos de revisión real,
+  y la continuación de la acción desde la partida decodificada. Los diez
+  tests locales del helper Git pasaron, pero los flujos Android y generales
+  estaban pendientes al cierre de este registro. No declarar migración
+  certificada hasta verificar los recibos reales y la integración.
+- [#1634](https://github.com/edwinrodri12/Tarvoka/pull/1634), `9667760e`:
+  auditor de recursos de la APK jugable y del ZIP de datos Godot. Cinco
+  tests locales y CI de auditoría aprobados; [run 48620412153](https://github.com/edwinrodri12/Tarvoka/actions/runs/48620412153)
+  confirmó 964 recursos de la APK real y [run 48620412140](https://github.com/edwinrodri12/Tarvoka/actions/runs/48620412140)
+  960 del ZIP, con nueve sprites HQ y sin fuentes de estudio/QA prohibidas.
+  Las dos regresiones generales seguían pendientes. No afirmar merge hasta
+  confirmarlo.
 
 ### Validación final de actualización en dispositivo (pendiente)
 

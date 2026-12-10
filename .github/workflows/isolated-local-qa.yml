@@ -5,6 +5,12 @@ on:
       - 'tools/run_isolated_godot_qa.py'
       - 'tools/test_run_isolated_godot_qa.py'
       - 'tests/helpers/IsolatedProfileProbe.gd'
+      - 'tests/qa_isolated_user_data.gd'
+      - 'tests/test_display_preferences_invalid_version.gd'
+      - 'scripts/ui/DisplayPreferences.gd'
+      - 'tests/test_main_buttons.gd'
+      - 'tests/test_saved_matches_landscape.gd'
+      - 'tests/test_official_brand_menus.gd'
       - '.github/workflows/isolated-local-qa.yml'
   push:
     branches: [main]
@@ -12,6 +18,12 @@ on:
       - 'tools/run_isolated_godot_qa.py'
       - 'tools/test_run_isolated_godot_qa.py'
       - 'tests/helpers/IsolatedProfileProbe.gd'
+      - 'tests/qa_isolated_user_data.gd'
+      - 'tests/test_display_preferences_invalid_version.gd'
+      - 'scripts/ui/DisplayPreferences.gd'
+      - 'tests/test_main_buttons.gd'
+      - 'tests/test_saved_matches_landscape.gd'
+      - 'tests/test_official_brand_menus.gd'
       - '.github/workflows/isolated-local-qa.yml'
   workflow_dispatch:
 permissions:
@@ -60,11 +72,14 @@ jobs:
           grep -Fq 'QA profile probe: actual user data is outside the disposable profile' "$original/refusal.log"
           python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 75 \
             tests/test_main_buttons.gd tests/test_saved_matches_landscape.gd tests/test_official_brand_menus.gd \
+            tests/test_display_preferences_invalid_version.gd \
             2>&1 | tee "$original/native.log"
-          test "$(grep -Fxc 'PASS isolated QA profile probe' "$original/native.log")" = 3
+          test "$(grep -Fxc 'PASS isolated QA profile probe' "$original/native.log")" = 4
           grep -Fxq 'PASS main button storage isolation: real buttons use temporary profile only' "$original/native.log"
           grep -Fxq 'PASS saved menu storage isolation: production save names restricted to temporary profile' "$original/native.log"
           grep -Fq 'PASS official brand home and save selection:' "$original/native.log"
+          grep -Fxq 'PASS display preference versions: valid integer v1; malformed versions fall back' "$original/native.log"
+          grep -Fxq 'PASS display schema matrix: 16 boolean states, 64 isolated field fallbacks, 31 rejected writes and legacy compatibility' "$original/native.log"
           (cd "$slot" && sha256sum -- "${player_files[@]}") > "$original/after.sha256"
           cmp "$original/before.sha256" "$original/after.sha256"
-          echo 'PASS isolated runner native: three real Godot suites and seven simulated player files unchanged'
+          echo 'PASS isolated runner native: four real Godot suites and seven simulated player files unchanged'

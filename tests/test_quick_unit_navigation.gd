@@ -1,5 +1,7 @@
 extends SceneTree
 
+const Storage = preload("res://tests/qa_isolated_user_data.gd")
+
 const Navigation = preload("res://scripts/ui/QuickUnitNavigation.gd")
 const ShortcutChecks = preload("res://tests/helpers/ImmersiveShortcutChecks.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
@@ -10,6 +12,10 @@ func _initialize() -> void:
     call_deferred("_run")
 
 func _run() -> void:
+    if not Storage.begin("quick_unit_navigation"):
+        push_error("quick_unit_navigation QA requires an isolated profile")
+        quit(1)
+        return
     var infantry: Dictionary = Roles.make_unit("A",0,Vector2i(1,1),"line")
     var tank: Dictionary = Roles.make_unit("T",0,Vector2i(1,2),"tank")
     var enemy: Dictionary = Roles.make_unit("X",1,Vector2i(8,5),"tank")
@@ -172,6 +178,12 @@ func _run() -> void:
     assert(main.compact_next_unit.disabled)
     assert(main.sidebar_attention_unit.disabled)
     main.queue_free()
+    await process_frame
+    if not Storage.finish(["user://tarvoka_autosave_v1.json", "user://tarvoka_battle_v1.json", "user://tarvoka_display_preferences_v1.cfg"]):
+        push_error("quick_unit_navigation QA could not clean its isolated profile")
+        quit(1)
+        return
+    print("PASS quick_unit_navigation profile isolation: Main uses temporary player data")
     print("PASS quick unit navigation: wraparound, 40x30, attention, hotseat, pending orders, Android/iso focus and unchanged state")
     quit(0)
 

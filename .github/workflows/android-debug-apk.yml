@@ -39,6 +39,9 @@ jobs:
       - name: Verify Android native ELF parser fixtures
         run: python3 tools/test_verify_android_native_elf.py
 
+      - name: Verify playable resource audit fixtures
+        run: python3 tools/test_audit_android_studio_boundary.py
+
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
@@ -90,6 +93,8 @@ jobs:
           set -euo pipefail
           umask 077
           KEYSTORE=/tmp/tarvoka-debug.keystore
+          CERT_DER=/tmp/tarvoka-prepared-cert.der
+          rm -f "$CERT_DER"
           configured=0
           for value in "$TARVOKA_KEYSTORE_B64" "$TARVOKA_STORE_PASSWORD" "$TARVOKA_KEY_ALIAS"; do
             if [ -n "$value" ]; then configured=$((configured + 1)); fi
@@ -105,6 +110,8 @@ jobs:
               echo "Configured signing keystore or alias is invalid." >&2
               exit 1
             fi
+            CERT_ALIAS="$TARVOKA_KEY_ALIAS"
+            export TARVOKA_CERT_EXPORT_PASSWORD="$TARVOKA_STORE_PASSWORD"
             echo "TARVOKA_SIGNING_MODE=persistent" >> "$GITHUB_ENV"
             echo "Signing: configured persistent debug identity (main, manual build)."
           else
@@ -113,9 +120,17 @@ jobs:
               -storepass android -keypass android \
               -dname "CN=Android Debug,O=TARVOKA Development,C=US" >/dev/null 2>&1
             test -s "$KEYSTORE"
+            CERT_ALIAS=androiddebugkey
+            export TARVOKA_CERT_EXPORT_PASSWORD=android
             echo "TARVOKA_SIGNING_MODE=ephemeral" >> "$GITHUB_ENV"
             echo "Signing: disposable debug identity (not update-in-place compatible)."
           fi
+          # Capture public certificate independently before invoking Godot.
+          # The password remains an environment variable, not a command argument.
+          keytool -exportcert -keystore "$KEYSTORE" -alias "$CERT_ALIAS" \
+            -storepass:env TARVOKA_CERT_EXPORT_PASSWORD -file "$CERT_DER" >/dev/null 2>&1
+          unset TARVOKA_CERT_EXPORT_PASSWORD
+          test -s "$CERT_DER"
 
       - name: Generate production sprite atlas (32 roles x 4 poses)
         shell: bash
@@ -167,6 +182,9 @@ jobs:
       - name: Verify real APK native ELF headers
         run: python3 tools/verify_android_native_elf.py build/TARVOKA-debug.apk
 
+      - name: Audit actual playable APK resource boundary
+        run: python3 tools/audit_android_studio_boundary.py build/TARVOKA-debug.apk --apk
+
       - name: Verify manifest identity and create public build receipt
         shell: bash
         run: |
@@ -176,7 +194,8 @@ jobs:
           python3 tools/verify_android_debug_identity.py \
             --apk build/TARVOKA-debug.apk --preset export_presets.cfg \
             --badging /tmp/tarvoka-badging.txt --xmltree /tmp/tarvoka-xmltree.txt \
-            --certificate /tmp/tarvoka-cert.txt --output build/TARVOKA-debug.identity.json
+            --certificate /tmp/tarvoka-cert.txt \
+            --expected-certificate-der /tmp/tarvoka-prepared-cert.der --output build/TARVOKA-debug.identity.json
           test -s build/TARVOKA-debug.identity.json
 
       - name: Upload APK artifact
@@ -209,4 +228,4 @@ jobs:
         if: always()
         shell: bash
         run: |
-          rm -f /tmp/tarvoka-debug.keystore
+          rm -f /tmp/tarvoka-debug.keystore /tmp/tarvoka-prepared-cert.der

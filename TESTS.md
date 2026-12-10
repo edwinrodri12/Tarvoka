@@ -1,4 +1,59 @@
 # Tests
+
+## Procedimiento vigente — pruebas locales sin exponer partidas (2026-12-10)
+
+Para pruebas que instancian Main, restauran o escriben partidas, cambian
+preferencias o limpian archivos `user://`, **no ejecutar directamente**
+`godot --script` sobre el perfil habitual del jugador. Algunas suites
+históricas aún utilizan nombres de archivos de producción o de fixture fijos.
+
+Usar un checkout de QA confiable, Linux, Python 3.9+ y Godot 4.3 estable
+oficial. El lanzador integrado en #1612 no descarga el motor, no verifica por
+sí solo su versión y no importa recursos. Si el checkout requiere importar
+assets, preparar primero la importación en el checkout de QA.
+
+Desde la raíz del repositorio, ajustar la ruta al binario real:
+
+```bash
+/opt/godot --headless --version
+python3 -m unittest discover -s tools -p test_run_isolated_godot_qa.py -v
+python3 tools/run_isolated_godot_qa.py --godot /opt/godot --timeout 90 \
+  tests/test_autosave_resume.gd tests/test_saved_matches_landscape.gd \
+  tests/test_main_buttons.gd
+```
+
+Para otras suites confiables, sustituir los argumentos por rutas relativas
+`tests/test_*.gd`. Cada suite recibe un perfil nuevo; el timeout de 1–600 s
+se aplica por proceso (probe y prueba), no a toda la lista. No usar una
+ruta absoluta para la prueba ni enlaces hacia archivos externos.
+
+El lanzador establece HOME y directorios XDG/TMPDIR temporales, ejecuta un
+probe nativo que verifica el `user://` real y escritura/lectura, y solo
+entonces ejecuta la suite. Rechaza fallos del probe, errores de script,
+assertions, timeout o salida no cero; detiene la lista al primer fallo y
+elimina los temporales al terminar normalmente o ante esos errores. No
+garantiza limpieza si el proceso es terminado de forma forzada desde fuera.
+El código de salida cero no sustituye el recibo PASS específico que debe
+emitir cada suite. Revisar ambos antes de registrar evidencia.
+
+No es un sandbox de seguridad para código no confiable; no impide por sí
+mismo accesos explícitos a otras rutas, escrituras a `res://`, red ni
+procesos hijos. No declara soporte nativo Windows/macOS. En esos sistemas
+usar CI o un entorno Linux separado. Conservar copias de partidas
+importantes y nunca validar contra el perfil real del jugador.
+
+**Evidencia integrada:** #1612, head `354c66a6`, merge `abceae9b`,
+4/4 CI aprobados. [Job nativo 149340309802](https://github.com/edwinrodri12/Tarvoka/actions/runs/48599191134/job/149340309802):
+6 pruebas Python, tres verificaciones de perfil reales y tres suites Godot,
+siete archivos de jugador simulados conservados byte a byte.
+#1615 y #1616 añadieron seis casos de confirmación de guardados y doce
+interrupciones del turno enemigo respectivamente, certificados e integrados.
+#1621 protege el tablero clásico contra liberaciones táctiles canceladas;
+18/18 CI aprobados, [job nativo 149358817445](https://github.com/edwinrodri12/Tarvoka/actions/runs/48604306391/job/149358817445).
+Estas evidencias remotas no certifican el comportamiento en un Android
+físico ni sustituyen la validación de la entrega agrupada.
+
+## Registro histórico de pruebas (noviembre de 2026)
 - Existing tests/test_rules.gd: movement terrain, occupied cells, boundaries. Assertions not yet executed in this run.
 - New .github/workflows/godot-rules.yml downloads official Godot 4.3 stable and invokes headless tests on PR/push/manual dispatch.
 - Local Godot binary: NO DISPONIBLE (checked 2026-11-09).

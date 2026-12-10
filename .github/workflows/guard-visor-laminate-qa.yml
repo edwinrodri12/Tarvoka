@@ -1,7 +1,7 @@
 name: TARVOKA isolated Guard opaque optical visor laminate
 on:
   push:
-    branches: ['art/guard-visor-optical-laminate-20261210', 'art/guard-visor-laminate-live-20261210-1316']
+    branches: ['art/guard-visor-optical-laminate-20261210', 'art/guard-visor-laminate-live-20261210-1316', 'art/guard-visor-optical-v2-20261210', 'staging/guard-optical-v2-audit-current-main-20261210']
     paths:
       - 'scripts/ui/InfantryGuardVisorLaminateReview.gd'
       - 'scripts/ui/BastionStudioAdapter.gd'
@@ -50,7 +50,7 @@ jobs:
           r=json.loads((p/'receipt.json').read_text())
           assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0 and r['native_button'] is True
           assert [x['faction'] for x in r['rows']]==list(range(8))
-          assert all(x['exact_geometry'] and x['poses']==36 and x['damage']==5 and x['triangle_delta']==0 and 0<x['maps']['bytes']<=270000 for x in r['rows'])
+          assert all(x['exact_geometry'] and x['poses']==36 and x['damage']==5 and x['triangle_delta']==0 and x['maps']['bytes']==174764 and x['maps']['roughness_format']=='R8' for x in r['rows'])
           for name in ('front','oblique','side'):
               a,b,c=[Image.open(p/f'{name}_{k}.png').convert('RGBA') for k in ('original','candidate','restored')]
               assert a.tobytes()==c.tobytes()
