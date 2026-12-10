@@ -36,7 +36,9 @@ func _run()->void:
                         var current:=inventory(actor)
                         check(Stack.set_level(actor,target) and inventory(actor)==current,"idempotence")
                         check((hull.material_override!=original_material)==(target==4),"only skin changes hull material")
-                        if target==4:check(hull.material_override.albedo_texture==VentralSkin.texture(false),"cached texture")
+                        if target==4:
+                            var active:=hull.material_override as StandardMaterial3D
+                            check(active!=null and active.albedo_texture==VentralSkin.texture(false),"cached texture")
                         transitions+=1
                     check(inventory(actor)==original,"exact same actor and pose restored")
             # A wrong hull material is accepted by the geometry layers, but not
