@@ -1,0 +1,41 @@
+name: TARVOKA Guard public four-mode replay contract fixtures
+on:
+  push:
+    branches: ['qa/guard-mask-mode-public-replay-20261210']
+    paths:
+      - 'tools/check_guard_lower_face_webgl.cjs'
+      - 'tools/check_guard_mask_studio_modes_webgl.cjs'
+      - 'tools/review_guard_mask_studio_modes.py'
+      - 'tools/test_review_guard_mask_studio_modes.py'
+      - '.github/workflows/tarvoka-3d-pages.yml'
+      - '.github/workflows/guard-mask-mode-public-replay-contract.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify replay syntax and strict local/public origin fixtures
+        run: |
+          set -euo pipefail
+          node --check tools/check_guard_lower_face_webgl.cjs
+          node --check tools/check_guard_mask_studio_modes_webgl.cjs
+          python3 -m pip install pillow pyyaml
+          python3 -m unittest discover -s tools -p test_review_guard_mask_studio_modes.py -v
+          python3 - <<'PY'
+          import yaml
+          from pathlib import Path
+          w=yaml.safe_load(Path('.github/workflows/tarvoka-3d-pages.yml').read_text())
+          jobs=w['jobs']
+          assert 'guard_mask_studio_modes_sha256' in jobs['build']['outputs']
+          steps=[s.get('name') for s in jobs['build']['steps']]
+          deploy=[s.get('name') for s in jobs['deploy']['steps']]
+          assert steps.index('Verify optional Guard four-mode mask using actual shared export')<steps.index('Preserve exact tested Guard four-mode replay for public confirmation')
+          assert deploy.index('Confirm actual public Guard desktop and landscape WebGL')<deploy.index('Confirm actual public Guard four-mode mask desktop and landscape')
+          assert deploy.index('Retrieve exact tested Guard four-mode browser replay')<deploy.index('Confirm actual public Guard four-mode mask desktop and landscape')
+          PY

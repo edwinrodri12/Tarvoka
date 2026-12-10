@@ -2,7 +2,7 @@
 import copy, hashlib, json, tempfile, unittest
 from pathlib import Path
 from PIL import Image, ImageDraw
-from review_guard_mask_studio_modes import audit, MODES, NAMES, BUDGETS, LAYOUTS
+from review_guard_mask_studio_modes import audit, MODES, NAMES, BUDGETS, LAYOUTS, BASES
 
 COMMIT='a'*40
 BUNDLE=b'fixture package only'
@@ -14,7 +14,7 @@ class AuditTests(unittest.TestCase):
         self.tmp=tempfile.TemporaryDirectory();self.p=Path(self.tmp.name)
         self.bundle=self.p/'index.pck';self.bundle.write_bytes(BUNDLE)
         (self.p/'studio-version.json').write_text(json.dumps({'source_commit':COMMIT,'bundle_sha256':H,'guard_mask_studio_modes_sha256':K}))
-        self.r={'source_commit':COMMIT,'bundle_sha256':H,'guard_mask_studio_modes_sha256':K,'rows':[]}
+        self.r={'source_commit':COMMIT,'bundle_sha256':H,'guard_mask_studio_modes_sha256':K,'studio_base':BASES[0],'rows':[]}
         for w,h,mobile in LAYOUTS:
             camera={'actor':'1','viewport':'2','lod':8,'active':True,'size':1.0}
             row={'width':w,'height':h,'mobile':mobile,'camera':camera,'holder':[.1,.1,.9,.9],'package':{'url':'http://127.0.0.1:8139/index.pck','sha256':H,'bytes':len(BUNDLE)},'frames':[],'input':[{'trusted':True,'target':'CANVAS','kind':'touchstart' if mobile else 'pointerdown'} for _ in range(13)]}
@@ -33,12 +33,26 @@ class AuditTests(unittest.TestCase):
             self.r['rows'].append(row)
         (self.p/'mobile-scroll.jsonl').write_text(json.dumps({'key':'mask_studio_mode','dir':1,'before':{'value':0},'after':{'value':5},'buttonBefore':[.1,.8,.2,.9],'buttonAfter':[.1,.4,.2,.5]})+'\n')
     def tearDown(self):self.tmp.cleanup()
-    def run_audit(self,bundle=True):
+    def run_audit(self,bundle=True,base=BASES[0]):
         (self.p/'report.json').write_text(json.dumps(self.r))
-        return audit(self.p,COMMIT,self.bundle if bundle else None)
+        return audit(self.p,COMMIT,self.bundle if bundle else None,base)
     def test_good(self):
         a=self.run_audit();self.assertTrue(a['bundle_checked']);self.assertEqual(a['frames'],18)
         self.assertFalse(self.run_audit(False)['bundle_checked'])
+    def test_public_exact_origin(self):
+        self.r['studio_base']=BASES[1]
+        for row in self.r['rows']:row['package']['url']=BASES[1]+'index.pck'
+        self.assertTrue(self.run_audit(base=BASES[1])['bundle_checked'])
+        with self.assertRaisesRegex(ValueError,'wrong browser studio origin'):self.run_audit()
+    def test_public_rejects_local_receipt(self):
+        self.r['studio_base']=BASES[1]
+        with self.assertRaisesRegex(ValueError,'invalid browser package receipt'):self.run_audit(base=BASES[1])
+    def test_reject_unsupported_origin(self):
+        with self.assertRaisesRegex(ValueError,'unsupported Guard mode origin'):self.run_audit(base='https://example.invalid/')
+    def test_public_reject_query_or_redirect_receipt(self):
+        self.r['studio_base']=BASES[1]
+        for row in self.r['rows']:row['package']['url']=BASES[1]+'index.pck?different=1'
+        with self.assertRaisesRegex(ValueError,'invalid browser package receipt'):self.run_audit(base=BASES[1])
     def test_bad_package(self):
         self.bundle.write_bytes(b'wrong')
         with self.assertRaisesRegex(ValueError,'package mismatch'):self.run_audit()
