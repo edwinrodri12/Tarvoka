@@ -18,8 +18,19 @@ class ChestAuditTests(unittest.TestCase):
         self.report={**self.manifest,'studio_base':BASES[0],'rows':[]}
         for w,h,mobile in ((1280,720,False),(844,390,True)):
             camera=dict(actor='1',viewport='2',active=False,yaw=180,lod=8)
-            layers={key:dict(actor='1',active=True,mesh_id=str(30+i),material_id=str(40+i)) for i,key in enumerate(('helmet_panel','ear_panel','visor_laminate'))}
-            other={**layers,'mask_studio_mode':{'mode':'original'},'armor_finish':{'unchanged':True},'pack_finish':{'unchanged':True}}
+            def parts(counts,offset,hidden=-1):
+                return [dict(name=f'part{offset+j}',mesh_id=str(offset+j),material_id=str(offset+j+100),triangles=n,visible=j!=hidden,opaque=True) for j,n in enumerate(counts)]
+            head=parts([112,112,160,160,12],100,4);shell=parts([320,176,264],120)
+            layers={
+                'helmet_panel':dict(actor='1',active=True,mesh_id=shell[0]['mesh_id'],material_id=shell[0]['material_id'],triangles=320,normal_map=True),
+                'ear_panel':dict(actor='1',active=True,parts=[dict(mesh_id=p['mesh_id'],material_id=p['material_id'],triangles=160,normal_map=True) for p in head[2:4]]),
+                'visor_laminate':dict(actor='1',active=True,mesh_id=head[1]['mesh_id'],material_id=head[1]['material_id'],triangles=112,albedo_map=True,roughness_map=True,reflection_hidden=True)}
+            other={**layers,'mask_studio_mode':{'mode':'original'},
+                   'lower_body_review':dict(active=True,parts=parts([44]*5,140)),
+                   'head_review':dict(active=True,parts=head),'shell_review':dict(active=True,parts=shell),
+                   'mask_surface_review':dict(active=False,parts=parts([44,80,80],160)),
+                   'armor_finish':{'parts':[dict(name=name,triangles=44,visible=True,opaque=True) for name in ('Hombrera_-1','V3_IdentidadRodillaMapa_-1','Hombrera_1','V3_IdentidadRodillaMapa_1')]},
+                   'pack_finish':dict(panel_triangles=44,clasp_triangles=44,panel_visible=True,clasp_visible=True,legacy_hidden=True,same_material=True,opaque=True)}
             badges=[dict(name=name,mesh_id=str(50+j),material_id=str(60+j),visible=True) for j,name in enumerate(('V2_FaccionPechoArticulada','V3_IdentidadPechoMapa'))]
             states=[dict(actor='1',mesh_id=str(70+j),material_id=str(80+j),triangles=48,active=bool(j),normal_map=bool(j),albedo_map=bool(j),roughness_map=bool(j),badges=badges) for j in range(2)]
             row=dict(width=w,height=h,mobile=mobile,camera=camera,holder=[.1,.1,.9,.9],package=dict(url=BASES[0]+'index.pck',sha256=self.manifest['bundle_sha256'],bytes=self.bundle.stat().st_size),frames=[],panel_receipts=[],mode_receipts=[],input=[dict(trusted=True,target='CANVAS',kind='touchstart' if mobile else 'pointerdown') for _ in range(21)],scroll_setup=dict(initial={'visible':[.1,.2,.4,.3]},final={'visible':[]},moves=[scroll()]) if mobile else None)
@@ -73,8 +84,23 @@ class ChestAuditTests(unittest.TestCase):
         for i in (1,3):self.report['rows'][0]['frames'][i]['chest']['badges'][1]['mesh_id']='999'
         with self.assertRaisesRegex(ValueError,'faction badges'):self.verify()
     def test_other_body_changed(self):
-        self.report['rows'][0]['frames'][1]['independent']['armor_finish']['unchanged']=False
+        self.report['rows'][0]['frames'][1]['independent']['armor_finish']['parts'][0]['visible']=False
         with self.assertRaisesRegex(ValueError,'unrelated'):self.verify()
+    def test_missing_independent_layer(self):
+        for f in self.report['rows'][0]['frames']:del f['independent']['lower_body_review']
+        with self.assertRaisesRegex(ValueError,'missing independent'):self.verify()
+    def test_forged_helmet_identity(self):
+        for f in self.report['rows'][0]['frames']:f['independent']['helmet_panel']['mesh_id']='999'
+        with self.assertRaisesRegex(ValueError,'helmet resource'):self.verify()
+    def test_forged_ear_identity(self):
+        for f in self.report['rows'][0]['frames']:f['independent']['ear_panel']['parts'][0]['material_id']='999'
+        with self.assertRaisesRegex(ValueError,'ear resource'):self.verify()
+    def test_forged_visor_identity(self):
+        for f in self.report['rows'][0]['frames']:f['independent']['visor_laminate']['mesh_id']='999'
+        with self.assertRaisesRegex(ValueError,'visor resource'):self.verify()
+    def test_hidden_pack(self):
+        for f in self.report['rows'][0]['frames']:f['independent']['pack_finish']['clasp_visible']=False
+        with self.assertRaisesRegex(ValueError,'invalid pack'):self.verify()
     def test_warm_chest_resource(self):
         self.report['rows'][0]['frames'][3]['chest']['mesh_id']='999'
         with self.assertRaisesRegex(ValueError,'chest resources'):self.verify()
