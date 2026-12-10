@@ -14,6 +14,7 @@ func _lens_maps(mat:StandardMaterial3D,source:StandardMaterial3D)->Dictionary:
         if im==null or im.get_size()!=Lens.SIZE or not im.has_mipmaps():return {}
         images.append(im)
         bytes+=im.get_data().size()
+    if images[0].get_format()!=Image.FORMAT_RGB8 or images[1].get_format()!=Image.FORMAT_R8 or mat.roughness_texture_channel!=BaseMaterial3D.TEXTURE_CHANNEL_RED:return {}
     var changed:int=0
     var rough:int=0
     for y in range(Lens.SIZE.y):
@@ -25,8 +26,8 @@ func _lens_maps(mat:StandardMaterial3D,source:StandardMaterial3D)->Dictionary:
             if a.a<.999 or r.a<.999:return {}
             if x>=217:
                 if a!=Color.WHITE or absf(r.r-source.roughness)>.004:return {}
-    if changed<500 or rough<100 or bytes>270000:return {}
-    return {"bytes":bytes,"tint_texels":changed,"roughness_texels":rough}
+    if changed<500 or rough<100 or bytes!=174764:return {}
+    return {"bytes":bytes,"tint_texels":changed,"roughness_texels":rough,"roughness_format":"R8"}
 
 func _lens_frame(view:SubViewport,label:String)->PackedByteArray:
     for i in range(2):
@@ -58,6 +59,14 @@ func _atlas_proof()->bool:
             if Lens._sample(Vector2(x,y),rough)!=Vector4(1,1,1,rough):return false
     return true
 
+func _thin_seal_proof()->bool:
+    var center:Vector4=Lens._sample(Vector2(.425,.5),.085)
+    var inner:Vector4=Lens._sample(Vector2(.74,.5),.085)
+    var edge:Vector4=Lens._sample(Vector2(.78,.5),.085)
+    var rim:Vector4=Lens._sample(Vector2(.80,.5),.085)
+    # A readable aperture, softer transition and still an actual sealing edge.
+    return center.x>.80 and inner.x>.70 and edge.x>.63 and edge.x<inner.x and rim.x<.57 and rim.x>.50 and center.w<edge.w and edge.w<rim.w
+
 func _press_lens(studio:Control)->bool:
     var buttons:Array[Button]=[]
     for node in studio._guard_grip_panel.find_children("*","Button",true,false):
@@ -69,6 +78,7 @@ func _press_lens(studio:Control)->bool:
 
 func _run()->void:
     check(_atlas_proof(),"mirror exact and protected optical atlas edges")
+    check(_thin_seal_proof(),"thinner optical gasket and scalar roughness falloff")
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(LENS_OUT))==OK,"output")
     check(Lens.mesh_with_uv(null)==null,"reject missing geometry")
     var rows:Array[Dictionary]=[]
