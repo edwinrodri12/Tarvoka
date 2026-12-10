@@ -481,8 +481,9 @@ static func inspect_enemy(state: Dictionary, enemy_id: String, viewer: int = 0) 
     if enemy_id.is_empty() or viewer not in [0,1] or not state.get("units") is Array or not state.get("terrain") is Array:
         return empty
     var fogged: bool = Visibility.enabled(state)
-    var visible: Dictionary = Visibility.visible_cells(state, viewer) if fogged else {}
-    var observed: Dictionary = Visibility.observed_state(state, viewer)
+    var sight: Dictionary={}
+    var observed: Dictionary=Visibility.observed_state(state,viewer,sight)
+    var visible: Dictionary=sight.get("visible",{})
     return _inspect_enemy_observed(state,enemy_id,viewer,fogged,visible,observed)
 
 # Read-only batch: share the exact fresh observation and sight across
@@ -493,8 +494,9 @@ static func inspect_enemies(state: Dictionary, enemy_ids: Array[String], viewer:
     if enemy_ids.is_empty() or viewer not in [0,1] or not state.get("units") is Array or not state.get("terrain") is Array:
         return result
     var fogged: bool=Visibility.enabled(state)
-    var visible: Dictionary=Visibility.visible_cells(state,viewer) if fogged else {}
-    var observed: Dictionary=Visibility.observed_state(state,viewer)
+    var sight: Dictionary={}
+    var observed: Dictionary=Visibility.observed_state(state,viewer,sight)
+    var visible: Dictionary=sight.get("visible",{})
     for enemy_id in enemy_ids:
         if enemy_id.is_empty() or result.has(enemy_id):
             continue
