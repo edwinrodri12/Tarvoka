@@ -151,6 +151,38 @@ class PreflightTests(unittest.TestCase):
         self.assertFalse(result["save_migration_verified"])
         self.assertFalse(result["physical_installation_verified"])
 
+    def test_report_preserves_exact_public_evidence(self):
+        candidate = {**self.data, "source_commit": "e" * 40, "run_id": "456",
+                     "run_attempt": "2", "version_code": 8, "version_name": "0.1.8",
+                     "apk_sha256": "d" * 64, "apk_bytes": 100}
+        result = compare(self.data, candidate)
+        fields = ("source_commit", "run_id", "run_attempt", "event", "package",
+                  "version_code", "version_name", "label", "launch_activity",
+                  "launch_orientation", "abis", "apk_bytes", "apk_sha256",
+                  "certificate_sha256", "debug_signing_mode")
+        self.assertEqual(result["previous_evidence"], {k: self.data[k] for k in fields})
+        self.assertEqual(result["candidate_evidence"], {k: candidate[k] for k in fields})
+        self.assertEqual(result["schema"], 1)
+        self.assertEqual(result["candidate_source_commit"], candidate["source_commit"])
+        self.assertEqual(result["previous_version_code"], self.data["version_code"])
+        self.assertFalse(result["physical_installation_verified"])
+        self.assertFalse(result["save_migration_verified"])
+
+    def test_report_uses_allowlist_and_does_not_alias_input(self):
+        previous = {**self.data, "unexpected_private_field": "must not appear",
+                    "local_path": "/private/fixture.apk", "abis": ["arm64-v8a"]}
+        candidate = {**self.data, "certificate_sha256": "c" * 64,
+                     "apk_sha256": "d" * 64, "unknown": "must not appear"}
+        result = compare(previous, candidate)
+        self.assertFalse(result["metadata_compatible"])
+        self.assertEqual(result["blockers"], ["CERTIFICATE_CHANGED"])
+        encoded = json.dumps(result)
+        self.assertNotIn("must not appear", encoded)
+        self.assertNotIn("/private/", encoded)
+        previous["abis"].append("x86")
+        self.assertEqual(result["previous_evidence"]["abis"], ["arm64-v8a"])
+        self.assertEqual(result["candidate_evidence"]["certificate_sha256"], "c" * 64)
+
     def test_cli_exit_codes(self):
         candidate = self.root / "new.json"
         new_apk = self.root / "new.apk"
@@ -166,7 +198,10 @@ class PreflightTests(unittest.TestCase):
                 proc = subprocess.run(cmd, capture_output=True, text=True)
                 self.assertEqual(proc.returncode, expected, proc.stderr)
                 if expected < 2:
-                    self.assertEqual(json.loads(proc.stdout)["metadata_compatible"], expected == 0)
+                    report = json.loads(proc.stdout)
+                    self.assertEqual(report["metadata_compatible"], expected == 0)
+                    self.assertEqual(report["previous_evidence"]["apk_sha256"], self.data["apk_sha256"])
+                    self.assertEqual(report["candidate_evidence"]["apk_sha256"], new_data["apk_sha256"])
                 else:
                     self.assertEqual(proc.stdout, "")
 

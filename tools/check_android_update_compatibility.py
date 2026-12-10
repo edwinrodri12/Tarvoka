@@ -69,6 +69,20 @@ def verify_pair(apk, receipt_path):
     return receipt
 
 
+# Explicit public evidence only. Never copy arbitrary receipt fields or paths.
+REPORT_EVIDENCE_FIELDS = (
+    "source_commit", "run_id", "run_attempt", "event", "package",
+    "version_code", "version_name", "label", "launch_activity",
+    "launch_orientation", "abis", "apk_bytes", "apk_sha256",
+    "certificate_sha256", "debug_signing_mode",
+)
+
+
+def report_evidence(receipt):
+    return {field: list(receipt[field]) if field == "abis" else receipt[field]
+            for field in REPORT_EVIDENCE_FIELDS}
+
+
 def compare(old, new):
     """Compare already verified receipts; metadata checks, not install proof."""
     same_bytes = old["apk_sha256"] == new["apk_sha256"]
@@ -89,6 +103,8 @@ def compare(old, new):
         "blockers": blockers,
         "same_version_code": old["version_code"] == new["version_code"],
         "same_apk_bytes": same_bytes,
+        "previous_evidence": report_evidence(old),
+        "candidate_evidence": report_evidence(new),
         "previous_source_commit": old["source_commit"],
         "candidate_source_commit": new["source_commit"],
         "previous_version_code": old["version_code"],
