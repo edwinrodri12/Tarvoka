@@ -2,7 +2,7 @@ name: TARVOKA A08 isolated ten-mode actual WebGL export
 on:
   push:
     branches: ['qa/a08-ten-mode-web-export-20261210']
-    paths: ['.github/workflows/a08-ten-mode-focal-export.yml']
+    paths: ['.github/workflows/a08-ten-mode-focal-export.yml', 'scripts/ui/A08*.gd', 'scripts/ui/BastionStudioAdapter.gd', 'tools/*a08*', 'tests/test_a08*.gd', '.github/workflows/tarvoka-3d-pages.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -48,11 +48,13 @@ jobs:
             timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/$script.gd" 2>&1 | tee "$out/$script.log"
             if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/$script.log"; then exit 1; fi
           done
+          grep -F 'PASS A08 FOUR-LAYER STACK: 648 active transitions, 45 exact rejections, 27 variants' "$out/test_a08_four_layer_stack.log"
+          grep -F 'PASS A08 TEN NATIVE STUDIO' "$out/test_a08_ten_native_studio.log"
           timeout 360s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --export-release "Web Studio" build/web/index.html 2>&1 | tee "$out/export.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Export failed' "$out/export.log"; then exit 1; fi
           for f in index.html index.js index.pck index.wasm; do test -s "build/web/$f"; done
           python3 tools/prepare_a08_focal_export.py finalize
-      - name: Test real eighth and ninth modes and regress previous seven
+      - name: Test real tenth mode and regress previous nine
         run: |
           set -euo pipefail
           npm install --no-save playwright-core pngjs
@@ -81,6 +83,7 @@ jobs:
           path: |
             build/qa/a08-focal-export/
             build/qa/a08-nine-native-studio/
+            build/qa/a08-ten-native-studio/
             build/qa/a08-browser/
           if-no-files-found: warn
           retention-days: 14
