@@ -39,6 +39,9 @@ jobs:
       - name: Verify Android native ELF parser fixtures
         run: python3 tools/test_verify_android_native_elf.py
 
+      - name: Verify playable resource audit fixtures
+        run: python3 tools/test_audit_android_studio_boundary.py
+
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
@@ -178,6 +181,9 @@ jobs:
 
       - name: Verify real APK native ELF headers
         run: python3 tools/verify_android_native_elf.py build/TARVOKA-debug.apk
+
+      - name: Audit actual playable APK resource boundary
+        run: python3 tools/audit_android_studio_boundary.py build/TARVOKA-debug.apk --apk
 
       - name: Verify manifest identity and create public build receipt
         shell: bash
