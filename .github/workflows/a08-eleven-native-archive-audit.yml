@@ -1,0 +1,47 @@
+name: TARVOKA A08 independent eleventh native archived evidence
+on:
+  push:
+    branches: ['qa/a08-ventral-artifact-audit-20261209']
+    paths: ['tools/review_a08_eleven_native_archive.py','tools/test_a08_eleven_native_archive.py','.github/workflows/a08-eleven-native-archive-audit.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '33103cd542666017c512bc44b67ab5e0745319ad'
+          path: reviewed-source
+          persist-credentials: false
+      - name: Independently verify exact archived render locality and source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-pil
+          test "$(git -C reviewed-source rev-parse HEAD)" = '33103cd542666017c512bc44b67ab5e0745319ad'
+          /usr/bin/python3 -m py_compile tools/review_a08_eleven_native_archive.py tools/test_a08_eleven_native_archive.py
+          /usr/bin/python3 tools/test_a08_eleven_native_archive.py -v
+          out=build/qa/a08-independent-eleven-native
+          mkdir -p "$out"
+          curl --fail --silent --show-error --location --retry 3 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16429597638/zip" \
+            -o "$out/native.zip"
+          /usr/bin/python3 tools/review_a08_eleven_native_archive.py \
+            --archive "$out/native.zip" --source '33103cd542666017c512bc44b67ab5e0745319ad' \
+            --source-dir reviewed-source --digest '80bb858200d1cfe1150ecce8b09905d306bfae7c2acaff302d2d1ee84c4dfe0f' --out "$out/receipt.json"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: tarvoka-a08-independent-eleven-native-archive
+          path: build/qa/a08-independent-eleven-native/receipt.json
+          retention-days: 14
