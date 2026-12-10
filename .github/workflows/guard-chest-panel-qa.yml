@@ -1,0 +1,65 @@
+name: TARVOKA isolated Guard chest plate PBR
+on:
+  push:
+    branches: ['art/guard-chest-panel-pbr-20261210']
+    paths:
+      - 'scripts/ui/InfantryGuardChestPanelReview.gd'
+      - 'tests/test_guard_chest_panel_review.gd'
+      - '.github/workflows/guard-chest-panel-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Verify actual plate geometry, faction badges and localized raster
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
+          out=build/qa/guard-chest-panel
+          mkdir -p "$out"
+          sha256sum scripts/ui/InfantryGuardChestPanelReview.gd tests/test_guard_chest_panel_review.gd > "$out/source.sha256"
+          timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_guard_chest_panel_review.gd 2>&1 | tee "$out/native.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/native.log"; then exit 1; fi
+          grep -Fq 'PASS GUARD CHEST PANEL PBR' "$out/native.log"
+          sha256sum -c "$out/source.sha256"
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          from PIL import Image,ImageChops
+          p=Path('build/qa/guard-chest-panel')
+          r=json.loads((p/'receipt.json').read_text())
+          assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
+          assert [x['faction'] for x in r['rows']]==list(range(8))
+          assert all(x['exact_geometry'] and x['poses']==36 and x['damage']==5 and x['triangle_delta']==0 and x['maps']['bytes']==152915 and x['maps']['roughness_format']=='R8' for x in r['rows'])
+          for name in ('front','oblique'):
+              a,b,c=[Image.open(p/f'{name}_{k}.png').convert('RGBA') for k in ('original','candidate','restored')]
+              assert a.tobytes()==c.tobytes()
+              channels=ImageChops.difference(a,b).split()
+              d=channels[0]
+              for channel in channels[1:]:d=ImageChops.lighter(d,channel)
+              box=d.getbbox();region=r['views'][name]['head_bbox']
+              assert box and sum(d.histogram()[1:])==r['views'][name]['changed_pixels'] and r['views'][name]['outside_head']==0
+              assert region[0]<=box[0]<box[2]<=region[2] and region[1]<=box[1]<box[3]<=region[3]
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guard-chest-panel
+          path: build/qa/guard-chest-panel/
+          if-no-files-found: error
