@@ -6,6 +6,7 @@ const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const Sites = preload("res://scripts/ui/SiteOverlayData.gd")
+const Navigation = preload("res://scripts/ui/QuickUnitNavigation.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -70,6 +71,7 @@ func _run() -> void:
 
     _check_typed_alert_authority()
     _check_shared_strategic_sight()
+    _check_alert_identity_parity()
 
     # A 40x30 game caps display rows but preserves the truthful total.
     var plain: Array = []
@@ -296,3 +298,47 @@ func _check_shared_strategic_sight() -> void:
     assert(cases == 16 and relay_cases == 12)
     assert(Sites.strategic_projection({},0) == {"sites":[],"visible":{}})
     print("PASS alert shared sight: 16 exact site and sight projections, 12 relay comparisons, both viewers and map scales, terminal privacy")
+
+# Alerts and map markers must never advertise an ambiguous unit that the
+# certified navigation queue cannot select. Preserve unrelated warnings.
+func _check_alert_identity_parity() -> void:
+    var cases: int = 0
+    for side in [0,1]:
+        for fog in [false,true]:
+            var base: Dictionary = Session.start([
+                Roles.make_unit("A",side,Vector2i(1,1),"line"),
+                Roles.make_unit("B",side,Vector2i(1,2),"line"),
+                Roles.make_unit("X",1-side,Vector2i(8,5),"line")
+            ],Scenarios.terrain(0),side,fog)
+            base["units"][0]["hp"] = 2
+            base["units"][1]["hp"] = 3
+            var normal: Dictionary = Alerts.build(base,side)
+            assert(normal["ready_units"] == 2 and normal["urgent"] == 2 and normal["marker_count"] == 2)
+            for mode in range(4):
+                var state: Dictionary = base.duplicate(true)
+                match mode:
+                    0:
+                        state["units"][2]["id"] = "A"
+                    1:
+                        state["units"][2]["id"] = "A"
+                        state["units"][2]["hp"] = 0
+                    2:
+                        state["units"].append(state["units"][0].duplicate(true))
+                    3:
+                        var invalid: Dictionary = state["units"][0].duplicate(true)
+                        invalid["faction"] = str(side)
+                        state["units"].append(invalid)
+                var frozen: Dictionary = state.duplicate(true)
+                var alerts: Dictionary = Alerts.build(state,side)
+                var nav: Dictionary = Navigation.queues(state,side)
+                assert(alerts["ready_units"] == 1 and alerts["urgent"] == 1 and alerts["marker_count"] == 1)
+                assert(nav["ready"].size() == 1 and nav["ready"][0]["id"] == "B")
+                assert(nav["attention"].size() == 1 and nav["attention"][0]["id"] == "B")
+                for item in alerts["rows"]:
+                    assert(item["kind"] == "unit" and item["id"] == "B")
+                assert(alerts["markers"][0]["id"] == "B" and alerts["markers"][0]["tone"] == "critical")
+                assert(state == frozen)
+                cases += 1
+            assert(Alerts.build(base,side) == normal)
+    assert(cases == 16)
+    print("PASS alert identity parity: 16 ambiguous records denied, ready and critical marker parity, both viewers and fog, exact recovery")

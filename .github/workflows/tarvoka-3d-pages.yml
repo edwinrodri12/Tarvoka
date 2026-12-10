@@ -5162,6 +5162,7 @@ jobs:
         uses: actions/upload-pages-artifact@v3
         with:
           path: build/web/
+          retention-days: 7
 
   deploy:
     # Preview branch builds never update the public site.
