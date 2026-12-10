@@ -8607,6 +8607,7 @@ func _update_details() -> void:
         if _a08_review_requested:
             if model_root.has_meta(A08SatinReview.FLAG):
                 status_label.text+=" · CANDIDATO MANDOS SATINADOS NO FINAL"
+                if model_root.has_meta(A08RoundedProfile.BANK):status_label.text+=" · MORRO REFINADO"
             elif model_root.has_meta(A08DorsalReview.FLAG):
                 status_label.text+=" · CANDIDATO ACTUADORES DORSALES NO FINAL"
             elif model_root.has_meta(A08SkinReview.FLAG):
