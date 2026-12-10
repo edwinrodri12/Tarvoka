@@ -44,7 +44,8 @@ jobs:
           assert commit(manifest['source_commit']) and digest(manifest['bundle_sha256'])
           assert manifest['m03']=='V1.37'
           assert manifest['source_commit']=='876c3cb91b5496f46b40ee3e058f08b8a1b72550'
-          assert manifest['bundle_sha256']=='b04256d95ce993a4df9d1fc93ee91024bfd111d27e83cfe7d1eb807e2c1be4b6'
+          assert manifest['bundle_sha256']=='35664e964e8fef0f11507112a24c374a054edc526affe70b931acffe7ff187d2'
+          assert manifest['m03_source_sha256']=='b04256d95ce993a4df9d1fc93ee91024bfd111d27e83cfe7d1eb807e2c1be4b6'
           verify_bundle('/tmp/m03-pages.zip',manifest)
           with zipfile.ZipFile('/tmp/m03-pages.zip') as archive:
               with archive.open('artifact.tar') as stream, tarfile.open(fileobj=stream,mode='r|') as tar:
