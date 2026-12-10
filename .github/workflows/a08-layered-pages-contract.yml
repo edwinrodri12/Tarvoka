@@ -2,7 +2,7 @@ name: TARVOKA composed A08 layered Pages contract
 on:
   push:
     branches: ['staging/a08-eleven-guard-four-native-20261210']
-    paths: ['.github/workflows/tarvoka-3d-pages.yml','tools/test_a08_layered_pages_contract.py','tools/test_a08_nine_mode_provenance.py','.github/workflows/a08-layered-pages-contract.yml']
+    paths: ['.github/workflows/tarvoka-3d-pages.yml','tools/test_a08_layered_pages_contract.py','tools/test_a08_nine_mode_provenance.py','tools/test_a08_export_finish_identity.py','.github/workflows/a08-layered-pages-contract.yml']
 permissions:
   contents: read
 jobs:

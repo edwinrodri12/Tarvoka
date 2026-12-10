@@ -451,7 +451,15 @@ for(const invalid of [{...end,draws:31},{...end,contexts:2},{...end,lost:1},null
         for gate in ["Verify real Guard grip entry in desktop and mobile WebGL","Verify actual Guard experimental comparison pointer input","Archive real Guard experimental WebGL pointer comparison","Preserve tested Guard browser replay for public deployment","Archive actual Guard WebGL entry evidence","Verify actual medical model on desktop and landscape mobile","Verify actual V97 sniper on desktop and landscape mobile","Archive actual V97 sniper browser evidence","Independently verify actual medical PNGs and native bundle before deployment","Preserve independent medical auditor and exact pre-deploy receipt","Archive exact medical WebGL proof and reusable test","Verify actual logistic model in desktop and landscape mobile WebGL","Archive exact logistic browser evidence","Archive V95 candidate browser evidence","Archive real G05 WebGL evidence","Verify A02 direct links in the real shared WebGL studio","Verify M01 in the actual shared WebGL studio and archive reusable proof","Archive exact M01 reusable WebGL proof","Verify M07 in the actual shared WebGL Studio","Archive M07 candidate native WebGL evidence","Archive verified M07 review bundle without public deployment","Verify M03 in the actual shared WebGL Studio","Archive M03 candidate native WebGL evidence","Verify A07 is the actual native fighter in unified WebGL","Verify A08 in the same native WebGL Studio","Preserve exact A08 browser replay for public deployment","Archive A08 shared native and browser evidence","Archive real A07 unified WebGL proof","Archive A02 shared native selector and controls evidence","Archive A02 shared browser proof","Archive native destroyer WebGL evidence","Archive M01 native WebGL evidence","Upload GitHub Pages web site"]:
             self.assertIn('      - name: '+gate,later)
         self.assertIn("if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_run')",WORKFLOW[deploy:])
-        self.assertIn('timeout-minutes: 90',WORKFLOW)
+        # Layered Pages adds three full desktop/touch replays. Preserve
+        # the prior 90-minute contract for legacy sources and require the
+        # explicit 120-minute budget only for the expanded production gate.
+        if 'revision-dorsal' in WORKFLOW:
+            self.assertIn('timeout-minutes: 120 # Extra real WebGL inspection modes; individual test deadlines unchanged.',WORKFLOW)
+            for mode in ('nine','ten','eleven'):
+                self.assertIn('check_a08_'+mode+'_mode_webgl.cjs',WORKFLOW[a08:engineer])
+        else:
+            self.assertIn('timeout-minutes: 90',WORKFLOW)
 
     def test_ventral_replay_wiring(self):
         for key,env in [('a08_ventral_source_sha256','EXPECTED_A08_VENTRAL'),('a08_ventral_review','EXPECTED_A08_VENTRAL_REVIEW')]:
