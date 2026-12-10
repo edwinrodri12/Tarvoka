@@ -59,6 +59,7 @@ func _run() -> void:
         DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix))
         DirAccess.remove_absolute(ProjectSettings.globalize_path(manual + suffix))
     _check_failed_write_lifecycle(folder)
+    _check_failed_reset_retries(folder)
     assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(folder)) == OK)
     print("PASS autosave: actions, turn, restart, resume, corrupt data and manual-save isolation")
     quit(0)
@@ -146,3 +147,86 @@ func _check_failed_write_lifecycle(folder: String) -> void:
             if FileAccess.file_exists(slot+suffix):
                 assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(slot+suffix)) == OK)
     print("PASS autosave failure lifecycle: real move, warning, committed recovery, turn retry and manual isolation")
+
+
+# An intentional reset must remain a reset across failed saves. Restoring
+# the previous committed autosave explicitly is different from continuing
+# the new in-memory battle or loading a separate manual snapshot.
+func _check_failed_reset_retries(folder: String) -> void:
+    var checked := 0
+    for mode in ["continue","resume","manual"]:
+        var path := folder + "/reset_" + mode + ".json"
+        var manual := folder + "/reset_" + mode + "_manual.json"
+        var staged := path + ".tmp"
+        var board = Board.new()
+        root.add_child(board)
+        board.size = Vector2(800,640)
+        board.ai_enabled = false
+        board.autosave_path = path
+        board.autosave_enabled = true
+        board.new_game()
+        var original: Dictionary = board.state.duplicate(true)
+        assert(board.save_game(manual))
+        board._tap(Vector2(120,200))
+        board._tap(Vector2(200,200))
+        var old: Dictionary = board.state.duplicate(true)
+        assert(old != original and Store.load(path) == old)
+        assert(Store._load_single(path+".bak") == original)
+        var old_bytes := FileAccess.get_file_as_string(path)
+        var backup_bytes := FileAccess.get_file_as_string(path+".bak")
+        var manual_bytes := FileAccess.get_file_as_string(manual)
+        # Actual filesystem obstruction: a failed first reset and a failed
+        # subsequent phase must preserve both committed old files.
+        assert(DirAccess.make_dir_absolute(ProjectSettings.globalize_path(staged)) == OK)
+        board.new_game(0,true)
+        assert(board.state != old and board.state != original)
+        assert(board._autosave_reset_pending and not board.autosave_warning.is_empty())
+        board.finish_turn()
+        assert(board._autosave_reset_pending and not board.autosave_warning.is_empty())
+        assert(FileAccess.get_file_as_string(path) == old_bytes)
+        assert(FileAccess.get_file_as_string(path+".bak") == backup_bytes)
+        assert(FileAccess.get_file_as_string(manual) == manual_bytes)
+        if mode == "resume":
+            assert(board.resume_autosave())
+            assert(board.state == old and not board._autosave_reset_pending)
+        elif mode == "manual":
+            assert(board.load_game(manual))
+            assert(board.state == original and board._autosave_reset_pending)
+            assert(not board.autosave_warning.is_empty())
+        # Temporarily disabling writes cannot consume the pending reset.
+        board.autosave_enabled = false
+        assert(not board._write_autosave())
+        assert(board._autosave_reset_pending == (mode != "resume"))
+        board.autosave_enabled = true
+        assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(staged)) == OK)
+        board.finish_turn()
+        var first: Dictionary = board.state.duplicate(true)
+        assert(not board._autosave_reset_pending and board.autosave_warning.is_empty())
+        assert(Store.load_report(path) == {"state":first,"recovered":false})
+        if mode == "resume":
+            assert(Store._load_single(path+".bak") == old)
+        else:
+            assert(not FileAccess.file_exists(path+".bak"))
+        assert(not FileAccess.file_exists(staged))
+        # After the retry commits, normal recovery history starts with
+        # this new checkpoint, never a different battle's stale backup.
+        var first_bytes := FileAccess.get_file_as_string(path)
+        board.finish_turn()
+        assert(Store.load(path) == board.state)
+        assert(FileAccess.get_file_as_string(path+".bak") == first_bytes)
+        var corrupt := FileAccess.open(path,FileAccess.WRITE)
+        assert(corrupt != null)
+        corrupt.store_string("{broken primary")
+        corrupt.close()
+        assert(Store.load_report(path) == {"state":first,"recovered":true})
+        assert(board.resume_autosave() and board.state == first)
+        assert(FileAccess.get_file_as_string(manual) == manual_bytes)
+        assert(Store.load(manual) == original)
+        board.free()
+        for slot in [path,manual]:
+            for suffix in ["",".bak",".tmp"]:
+                if FileAccess.file_exists(slot+suffix):
+                    assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(slot+suffix)) == OK)
+        checked += 1
+    assert(checked == 3)
+    print("PASS autosave reset retry: three real blocked resets, explicit restore, manual isolation and new recovery history")
