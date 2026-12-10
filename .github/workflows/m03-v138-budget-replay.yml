@@ -17,12 +17,13 @@ jobs:
       - name: Verify only expected material and cache inventory differences
         env:
           GH_TOKEN: ${{ github.token }}
-          OLD_COMPARE: a6f1c374400cdef97c648013cf9df9856271b71ca4d749d0eaa174b1a4c7c
-          NEW_COMPARE: 9dd4f927ed29859b78bde55f58e06263adc8642c3ab72ba3b214f70ec44efe20
-          OLD_NATIVE: 4351915bed843f70a2d0389230038be4c8d00657333addedb3b360bb08f1fb19
-          NEW_NATIVE: fcb61c94b64fadcfb30efb21f5274ba240008e90b1e061d050dc0de5f8392d4b
+          OLD_COMPARE: 'a6f1c374400cdef97c648013cf9df9856271b71ca4d749d0eaaeea174b1a4c7c'
+          NEW_COMPARE: '9dd4f927ed29859b78bde55f58e06263adc8642c3ab72ba3b214f70ec44efe20'
+          OLD_NATIVE: '4351915bed843f70a2d0389230038be4c8d00657333addedb3b360bb08f1fb19'
+          NEW_NATIVE: 'fcb61c94b64fadcfb30efb21f5274ba240008e90b1e061d050dc0de5f8392d4b'
         run: |
           set -euo pipefail
+          for hash in "$OLD_COMPARE" "$NEW_COMPARE" "$OLD_NATIVE" "$NEW_NATIVE"; do [[ "$hash" =~ ^[a-f0-9]{64}$ ]]; done
           python3 -B -m unittest discover -s tools -p 'test_review_m03_material_delta.py' -v
           python3 -B tools/download_m03_archive.py "$GITHUB_REPOSITORY" 16427135848 "$OLD_COMPARE" /tmp/m03-old-compare.zip
           python3 -B tools/download_m03_archive.py "$GITHUB_REPOSITORY" 16424434738 "$NEW_COMPARE" /tmp/m03-new-compare.zip
