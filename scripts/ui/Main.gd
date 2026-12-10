@@ -2175,38 +2175,28 @@ func _refresh_legacy_resupply() -> void:
 # tactical key. Changing only the picker must still revalidate purchase.
 func _refresh_legacy_economy() -> void:
     legacy_economy_refresh_count += 1
-    if _radar_viewer() not in [0,1]:
-        economy_status.hide()
-        factory_status.hide()
-        production_picker.hide()
-        produce_button.hide()
-        produce_button.disabled = true
+    var facts: Dictionary = TurnReadout.legacy_economy(board.state,_radar_viewer(),board.selected_factory_pos)
+    economy_status.visible = facts["visible"]
+    factory_status.visible = facts["valid"]
+    production_picker.visible = facts["valid"] and not facts["kind"].is_empty()
+    produce_button.visible = production_picker.visible
+    if not facts["visible"]:
         _update_text(economy_status,"")
+    elif not facts["valid"]:
+        _update_text(economy_status,"RECURSOS: %s creditos | economía sin confirmar." % (str(facts["credits"]) if facts["credits"] is int else "—"))
+    else:
+        _update_text(economy_status,"RECURSOS: %d creditos | %d ciudades (+%d/turno) | %d bases." % [
+            facts["credits"],facts["cities"],facts["income"],facts["bases"]])
+    if not facts["valid"]:
         _update_text(factory_status,"")
-        return
-    economy_status.visible = board.state.has("economy")
-    factory_status.visible = board.state.has("economy")
-    production_picker.visible = board.state.has("economy")
-    produce_button.visible = board.state.has("economy")
-    if board.state.has("economy"):
-        var economy: Dictionary = board.state["economy"]
-        var economy_viewer: int = _radar_viewer()
-        var own_city_count := 0
-        var own_factory_count := 0
-        for site in economy["sites"]:
-            if int(site["owner"]) == economy_viewer:
-                if site["kind"] == "city":
-                    own_city_count += 1
-                else:
-                    own_factory_count += 1
-        _update_text(economy_status, "RECURSOS: %d creditos | %d ciudades (+%d/turno) | %d bases." % [
-            int(economy["credits"][economy_viewer]), own_city_count, Economy.income_for(economy,economy_viewer), own_factory_count
-        ])
-        _refresh_production_catalog()
-        var site: Dictionary = Economy.site_at(economy,board.selected_factory_pos)
+    else:
         var site_labels := {"factory":"Taller","armor_plant":"Fabrica de blindados","artillery_depot":"Centro de artilleria","drone_center":"Centro de drones","airbase":"Aerodromo","shipyard":"Astillero"}
-        var site_label: String = str(site_labels.get(str(site.get("kind","")),"Base"))
-        _update_text(factory_status, "%s (%d,%d) seleccionado" % [site_label,board.selected_factory_pos.x+1,board.selected_factory_pos.y+1] if not site.is_empty() else "Toca una base propia (F/B/A/D/H/P) y elige unidad.")
+        var kind: String = facts["kind"]
+        var site_label: String = str(site_labels.get(kind,"Base"))
+        _update_text(factory_status,"%s (%d,%d) seleccionado" % [site_label,board.selected_factory_pos.x+1,board.selected_factory_pos.y+1] if kind not in ["","all"] else "Toca una base propia (F/B/A/D/H/P) y elige unidad.")
+    _refresh_production_catalog(facts)
+    if not produce_button.visible:
+        produce_button.disabled = true
 
 func _refresh_legacy_purchase(summary_key: int) -> void:
     var role: String = str(production_picker.get_item_metadata(production_picker.get_selected_id())) if production_picker.get_selected_id() >= 0 else ""
@@ -2215,7 +2205,7 @@ func _refresh_legacy_purchase(summary_key: int) -> void:
         return
     _legacy_purchase_key = key
     legacy_purchase_refresh_count += 1
-    produce_button.disabled = _radar_viewer() not in [0,1] or not board.state.has("economy") or not board.can_purchase_selected(role) or int(board.state.get("winner",-1)) != -1
+    produce_button.disabled = not production_picker.visible or not _legacy_purchase_phase_available() or not board.can_purchase_selected(role)
 
 func _update_text(label: Label, content: String) -> void:
     if label.text != content:
@@ -2555,20 +2545,29 @@ func _confirm_order() -> void:
 func _resupply_unit() -> void:
     board.resupply_selected()
 
+func _legacy_purchase_phase_available() -> bool:
+    var side: Variant = board.state.get("faction")
+    var winner: Variant = board.state.get("winner")
+    return _radar_viewer() in [0,1] and side is int and side in [0,1] and winner is int and winner == -1 and board.state.get("economy") is Dictionary
+
 func _produce_unit() -> void:
-    if _radar_viewer() not in [0,1] or not board.state.has("economy") or production_picker.get_selected_id() < 0:
+    if not production_picker.visible or not _legacy_purchase_phase_available() or production_picker.get_selected_id() < 0:
         return
     var role: String = str(production_picker.get_item_metadata(production_picker.get_selected_id()))
     board.buy_selected(role)
 
 # The picker narrows from all 32 catalogue entries to the roles actually
 # produced by the selected installation. Rebuilt only when selection changes.
-func _refresh_production_catalog() -> void:
-    if production_picker == null or not board.state.has("economy"):
+func _refresh_production_catalog(facts: Dictionary) -> void:
+    if production_picker == null:
         return
-    var modern: bool = bool(board.state["economy"].get("modern",false))
-    var site: Dictionary = Economy.site_at(board.state["economy"],board.selected_factory_pos)
-    var kind: String = str(site.get("kind","all"))
+    if not facts["valid"] or facts["kind"].is_empty():
+        production_picker.clear()
+        _production_catalog_key = ""
+        _legacy_purchase_key.clear()
+        return
+    var modern: bool = facts["modern"]
+    var kind: String = facts["kind"]
     var key: String = str(modern) + ":" + kind
     if key == _production_catalog_key:
         return
