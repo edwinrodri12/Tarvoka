@@ -1049,7 +1049,7 @@ func _guard_web_controls_snapshot()->Dictionary:
             "Máscara 3D · comparar": key="mask_studio_mode"
             "Casco PBR · comparar": key="helmet_panel"
             "Orejeras PBR · comparar": key="ear_panel"
-            "Cristal óptico · comparar": key="visor_laminate"
+            "Cristal óptico": key="visor_laminate"
             "Perfil": key="profile"
         if not key.is_empty():
             var font: Font=button.get_theme_font("font")
@@ -1960,7 +1960,7 @@ func _install_unified_studio_navigation() -> void:
     _button(_guard_grip_panel,"Máscara 3D · comparar",_guard_mask_studio_mode_button)
     _button(_guard_grip_panel,"Casco PBR · comparar",_guard_helmet_panel_button)
     _button(_guard_grip_panel,"Orejeras PBR · comparar",_guard_ear_panel_button)
-    _button(_guard_grip_panel,"Cristal óptico · comparar",_guard_visor_laminate_button)
+    _button(_guard_grip_panel,"Cristal óptico",_guard_visor_laminate_button)
     _guard_grip_panel.hide()
     _engineer_history_panel=VBoxContainer.new()
     _engineer_history_panel.name="IngenieroHistorialInspeccion"

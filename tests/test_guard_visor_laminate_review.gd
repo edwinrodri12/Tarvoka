@@ -62,7 +62,7 @@ func _press_lens(studio:Control)->bool:
     var buttons:Array[Button]=[]
     for node in studio._guard_grip_panel.find_children("*","Button",true,false):
         var b:Button=node as Button
-        if b.text=="Cristal óptico · comparar":buttons.append(b)
+        if b.text=="Cristal óptico":buttons.append(b)
     if buttons.size()!=1 or not buttons[0].is_visible_in_tree() or buttons[0].disabled:return false
     buttons[0].pressed.emit()
     return true
@@ -148,8 +148,11 @@ func _run()->void:
     check(HeadComparison.select(actor,true) and MaskShellReview.select(actor,true) and HelmetDetail.select(actor,true) and EarPanel.select(actor,true),"actual helmet and ear layers")
     for i in range(3):check(LensModes.cycle(actor),"actual mask layer cycle")
     check(LensModes.mode(actor)==3,"mask PBR active")
+    await process_frame
+    await process_frame
     var controls:Dictionary=studio.call("_guard_web_controls_snapshot")
-    check(controls.get("buttons",{}).get("visor_laminate",{}).get("label_fits")==true,"optical control fits actual sidebar")
+    var button_info:Dictionary=controls.get("buttons",{}).get("visor_laminate",{})
+    check(button_info.get("label_fits")==true,"optical control fits desktop sidebar "+str(button_info))
     var views:Dictionary={}
     for spec in [[180.0,"front"],[225.0,"oblique"],[270.0,"side"]]:
         var label:String=spec[1]
@@ -177,6 +180,15 @@ func _run()->void:
         var restored:PackedByteArray=await _lens_frame(view,label+"_restored")
         check(restored==before and studio.model_root==actor and studio.preview==view and studio.camera.global_transform==camera and studio.camera.size==zoom,"exact raster and framing")
         views[label]=proof
+    root.size=Vector2i(844,390)
+    await process_frame
+    await process_frame
+    controls=studio.call("_guard_web_controls_snapshot")
+    button_info=controls.get("buttons",{}).get("visor_laminate",{})
+    check(button_info.get("label_fits")==true,"optical control fits mobile sidebar "+str(button_info))
+    var mobile_original:Dictionary=_state(actor)
+    check(_press_lens(studio) and actor.has_meta(Lens.FLAG),"mobile optical button")
+    check(_press_lens(studio) and not actor.has_meta(Lens.FLAG) and _state(actor)==mobile_original,"mobile optical exact return")
     check(_press_lens(studio) and actor.has_meta(Lens.FLAG),"active before specialist transition")
     var retired:WeakRef=weakref(actor)
     studio.call("_display_role","infantry_engineer")
