@@ -1,0 +1,26 @@
+name: TARVOKA M03 V1.39 staged version contracts
+on:
+  push:
+    branches: [integration/m03-v139-staged-20261210]
+    paths: ['.github/workflows/m03-v139-staged-version-contracts.yml','tools/check_m03_studio.cjs','tools/check_m03_mobile_touch.cjs','tools/review_m03_cross_proof.py','tools/test_review_m03_cross_proof.py','tools/test_review_m03_evidence.py']
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact revision contracts without publishing
+        run: |
+          set -euo pipefail
+          node --check tools/check_m03_studio.cjs
+          node --check tools/check_m03_mobile_touch.cjs
+          node tools/check_m03_studio.cjs --self-test
+          python3 -B -m unittest discover -s tools -p 'test_review_m03_cross_proof.py' -v
+          python3 -B -m unittest discover -s tools -p 'test_review_m03_evidence.py' -v
