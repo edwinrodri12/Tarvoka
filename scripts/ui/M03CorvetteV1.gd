@@ -1486,7 +1486,7 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.37")
+    root.set_meta("m03_art_revision","1.38")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -1634,8 +1634,17 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
         _block(ship,"SoporteMastil",Vector3(0,1.075,0.10),Vector3(0.27,0.65,0.27),steel)
     var radar:=_node(ship,"Radar",Vector3(0,1.38,0.10))
     _round(radar,"Eje",Vector3(0,0.065,0),0.044,0.13,8,dark)
-    _block(radar,"Panel",Vector3(0,0.15,0),Vector3(0.48,0.14,0.09),steel)
+    var radar_body:=_block(radar,"Panel",Vector3(0,0.15,0),Vector3(0.48,0.14,0.09),steel)
     if lod>=13:
+        # V1.38 candidate: same 64 triangles and neutral tint, with the
+        # shared padded equipment atlas instead of coarse triplanar grain.
+        # The radar face, divisions, rotating pivot and tactical LODs stay intact.
+        var radar_coating:=_mat(steel.albedo_color)
+        _cabin_shell_finish(radar_coating,true)
+        radar_coating.uv1_triplanar=false
+        radar_coating.uv1_scale=Vector3.ONE
+        radar_body.mesh=_cabin_uv_shell(radar_body.mesh as ArrayMesh,"radar_uv_shell_v138")
+        radar_body.material_override=radar_coating
         var radar_face:=_mat(Color("#465963"),0.58,0.25)
         _box(radar,"Frente",Vector3(0,0.15,-0.045),Vector3(0.36,0.083,0.014),radar_face)
         for i in [-1,0,1]:

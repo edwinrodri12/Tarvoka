@@ -438,6 +438,24 @@ func variant(faction:int,lod:int)->int:
         var mast_finish:StandardMaterial3D=mast_part.material_override
         check(bridge_finish!=mast_finish and bridge_finish.albedo_texture==mast_finish.albedo_texture and bridge_finish.normal_texture==mast_finish.normal_texture and bridge_finish.roughness_texture==mast_finish.roughness_texture,"bridge and mast share dedicated equipment atlas without sharing mutable material")
         check(mast_finish.albedo_color.is_equal_approx(Art.STEEL.darkened(0.06)),"neutral marine mast coating")
+        var radar_panel:MeshInstance3D=m.get_node("Buque/Radar/Panel")
+        closed(radar_panel,64,0.0001)
+        var radar_mat:=radar_panel.material_override as StandardMaterial3D
+        check(radar_mat!=bridge_finish and radar_mat.albedo_color.is_equal_approx(Art.STEEL),"neutral separate radar coating")
+        check(radar_mat.albedo_texture==bridge_finish.albedo_texture and radar_mat.roughness_texture==bridge_finish.roughness_texture and radar_mat.normal_texture==bridge_finish.normal_texture,"radar reuses all equipment maps")
+        check(not radar_mat.uv1_triplanar and radar_mat.uv1_scale==Vector3.ONE and not radar_mat.texture_repeat and radar_mat.normal_enabled,"radar uses padded UV material")
+        check(is_equal_approx(radar_mat.normal_scale,0.30) and is_equal_approx(radar_mat.roughness,0.94) and is_equal_approx(radar_mat.metallic,0.10),"certified radar material scalars")
+        var radar_arrays:Array=radar_panel.mesh.surface_get_arrays(0)
+        var radar_uv:PackedVector2Array=radar_arrays[Mesh.ARRAY_TEX_UV]
+        var radar_normals:PackedVector3Array=radar_arrays[Mesh.ARRAY_NORMAL]
+        var radar_tangents:PackedFloat32Array=radar_arrays[Mesh.ARRAY_TANGENT]
+        check(radar_uv.size()==192 and radar_normals.size()==192 and radar_tangents.size()==768,"complete radar UV basis")
+        for j in range(radar_uv.size()):
+            var cell:float=fposmod(radar_uv[j].x*384.0,128.0)
+            check(radar_uv[j].is_finite() and cell>=3.999 and cell<=124.001 and radar_uv[j].y>=3.999/128.0 and radar_uv[j].y<=124.001/128.0,"padded radar UV coordinates")
+            if j<radar_normals.size() and j*4+3<radar_tangents.size():
+                var tangent:=Vector3(radar_tangents[j*4],radar_tangents[j*4+1],radar_tangents[j*4+2])
+                check(tangent.is_finite() and absf(tangent.length()-1.0)<0.01 and absf(tangent.dot(radar_normals[j]))<0.01 and is_equal_approx(absf(radar_tangents[j*4+3]),1.0),"valid radar tangent basis")
         for part in [bridge,mast_part]:
             var mat:StandardMaterial3D=part.material_override
             check(mat.albedo_texture!=cabin.albedo_texture and mat.normal_texture!=cabin.normal_texture and mat.albedo_texture.get_width()==384 and mat.albedo_texture.get_height()==128 and mat.albedo_texture.get_image().has_mipmaps(),"equipment atlas distinct from cabin")
@@ -542,6 +560,8 @@ func variant(faction:int,lod:int)->int:
 
     else:
         check(glazing.albedo_texture==null and glazing.albedo_color==Art.GLASS,"tactical glass unchanged")
+        var tactical_radar:StandardMaterial3D=(m.get_node("Buque/Radar/Panel") as MeshInstance3D).material_override
+        check(tactical_radar.albedo_texture==null and tactical_radar.roughness_texture==null and not tactical_radar.normal_enabled,"tactical radar unchanged")
         check((bridge.material_override as StandardMaterial3D).albedo_texture==null and (m.get_node("Buque/SoporteMastil") as MeshInstance3D).material_override.albedo_texture==null,"tactical bridge and mast materials unchanged")
         if lod==8:
             var vent:StandardMaterial3D=(m.get_node("Buque/Respiradero_-1_0") as MeshInstance3D).material_override
@@ -946,7 +966,7 @@ func muzzle_closeup(view:SubViewport,cam:Camera3D,model:Node3D)->void:
         check(image.save_png(folder+"/muzzle_%d.png"%i)==OK,"save actual muzzle closeup")
     check(hashes.size()==3,"three actual macro rasters")
     if failures==0:
-        print("PASS M03 V1.37 muzzle: assembled depth rays, four rim quadrants and three actual macro rasters")
+        print("PASS M03 V1.38 muzzle: assembled depth rays, four rim quadrants and three actual macro rasters")
 
 func _run()->void:
     for faction in range(-1,8):
@@ -968,6 +988,12 @@ func _run()->void:
     var roof_mat_a:=roof_a.material_override as StandardMaterial3D
     var roof_mat_b:=roof_b.material_override as StandardMaterial3D
     check(roof_a.mesh==roof_b.mesh and roof_mat_a!=roof_mat_b,"roof geometry cached and mutable materials isolated")
+    var radar_a:MeshInstance3D=first.get_node("Buque/Radar/Panel")
+    var radar_b:MeshInstance3D=second.get_node("Buque/Radar/Panel")
+    var radar_mat_a:=radar_a.material_override as StandardMaterial3D
+    var radar_mat_b:=radar_b.material_override as StandardMaterial3D
+    check(radar_a.mesh==radar_b.mesh and radar_mat_a!=radar_mat_b,"radar UV geometry cached, materials isolated")
+    check(radar_mat_a.albedo_texture==radar_mat_b.albedo_texture and radar_mat_a.roughness_texture==radar_mat_b.roughness_texture and radar_mat_a.normal_texture==radar_mat_b.normal_texture,"radar shares cached maps across factions")
     check(roof_mat_a.albedo_texture==roof_mat_b.albedo_texture and roof_mat_a.roughness_texture==roof_mat_b.roughness_texture and roof_mat_a.normal_texture==roof_mat_b.normal_texture,"three dedicated roof maps cached across factions")
 
     var cabin_a:StandardMaterial3D=(first.get_node("Buque/Superestructura") as MeshInstance3D).material_override
@@ -1056,7 +1082,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.37","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.38","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -1116,5 +1142,5 @@ func _run()->void:
     await muzzle_closeup(view,cam,model)
     view.free()
     if failures==0:
-        print("PASS M03 V1.37: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.38: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)
