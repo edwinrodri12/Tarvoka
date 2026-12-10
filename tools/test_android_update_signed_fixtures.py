@@ -48,7 +48,7 @@ def make_apk(root, name, key, version, payload):
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="{PACKAGE}" android:versionCode="{version}" android:versionName="0.{version}">
     <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="34" />
-    <application android:label="TARVOKA QA">
+    <application android:label="@string/app_name">
         <activity android:name=".FixtureActivity" android:exported="true"
             android:screenOrientation="landscape">
             <intent-filter>
@@ -59,8 +59,15 @@ def make_apk(root, name, key, version, payload):
     </application>
 </manifest>
 ''', encoding="utf-8")
+    resources = directory / "res"
+    values = resources / "values"
+    values.mkdir(parents=True)
+    (values / "strings.xml").write_text(
+        '<?xml version="1.0" encoding="utf-8"?><resources>'
+        '<string name="app_name">TARVOKA QA</string></resources>', encoding="utf-8")
     unsigned = directory / "unsigned.apk"
-    run(TOOLS / "aapt", "package", "-f", "-M", manifest, "-I", PLATFORM, "-F", unsigned)
+    run(TOOLS / "aapt", "package", "-f", "-M", manifest, "-S", resources,
+        "-I", PLATFORM, "-F", unsigned)
     # Satisfy the metadata check only. Never install or distribute this fixture.
     with zipfile.ZipFile(unsigned, "a", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("lib/arm64-v8a/libgodot_android.so", b"not a native library")
@@ -88,7 +95,11 @@ version/name="0.{version}"
            "GITHUB_RUN_ATTEMPT": "1", "TARVOKA_SIGNING_MODE": "ephemeral"}
     # This fixture SHA is only a deterministic test identifier, not an actual commit.
     source = hashlib.sha1(name.encode()).hexdigest()
-    receipt = build_receipt(apk, preset, badging, xmltree, certificates, env, source)
+    try:
+        receipt = build_receipt(apk, preset, badging, xmltree, certificates, env, source)
+    except ValueError as error:
+        # Public fixture diagnostics; no keystore content or credentials.
+        raise ValueError(f"{name}: {error}\nSDK badging:\n{badging}\nSDK manifest:\n{xmltree}") from error
     receipt_path = directory / "receipt.json"
     receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
     return apk, receipt_path, receipt
