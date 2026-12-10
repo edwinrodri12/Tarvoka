@@ -1,0 +1,38 @@
+name: TARVOKA M03 V1.37 deployed full cross-evidence proof
+on:
+  push:
+    branches: [qa/m03-v137-public-cross-proof-20261210]
+    paths: ['.github/workflows/m03-v137-public-cross-proof.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reconcile native, browser, exact published PCK and live public screenshots
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NATIVE_SHA: 'dd9edd052f6218b83bd7bbd324f317d2fcdd499eea7b5d8f7a6aff713f98f5b3'
+          WEB_SHA: 'dc2d70e5e78045e6390610ad9165298fb9d84aba346955b4e7320567b1fb5775'
+          PAGES_SHA: 'c2faa13b0981a3f572948ff0d4dc11941783e9c178b2eb459a171cde6a56f1cc'
+          PUBLIC_SHA: 'c2b38f83f65c3d9aa8db0d010442f9ba3b89b87f51c897acb200d8a92afdfdba'
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s tools -p 'test_review_m03_cross_proof.py' -v
+          python3 -B tools/download_m03_archive.py "$GITHUB_REPOSITORY" 16436149544 "$NATIVE_SHA" /tmp/native.zip
+          python3 -B tools/download_m03_archive.py "$GITHUB_REPOSITORY" 16442606960 "$WEB_SHA" /tmp/web.zip
+          python3 -B tools/download_m03_archive.py "$GITHUB_REPOSITORY" 16442352945 "$PAGES_SHA" /tmp/pages.zip
+          python3 -B tools/download_m03_archive.py "$GITHUB_REPOSITORY" 16446846097 "$PUBLIC_SHA" /tmp/public.zip
+          mkdir -p build/qa/m03-public-cross-proof
+          python3 -B tools/review_m03_cross_proof.py /tmp/native.zip /tmp/web.zip --candidate 1273aef0e3a83670ce8eaf54f2c1f27c6c470938 --public /tmp/public.zip --bundle /tmp/pages.zip | tee build/qa/m03-public-cross-proof/receipt.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: m03-v137-public-cross-proof
+          path: build/qa/m03-public-cross-proof/
+          if-no-files-found: error
+          retention-days: 14
