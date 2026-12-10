@@ -1,0 +1,19 @@
+name: TARVOKA M03 V1.39 full-pose independent verifier
+on:
+  push:
+    branches: [qa/m03-v139-full-pose-auditor-20261210]
+    paths: ['.github/workflows/m03-v139-full-pose-auditor.yml','tools/review_m03_v139_housing_full_pose.py','tools/test_review_m03_v139_housing_full_pose.py']
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Strict two-region signed contrast and silhouette controls
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s tools -p 'test_review_m03_v139_housing_full_pose.py' -v
