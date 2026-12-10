@@ -65,7 +65,8 @@ func _run()->void:
         var next:ArrayMesh=helmet.mesh as ArrayMesh
         var coat:StandardMaterial3D=helmet.material_override as StandardMaterial3D
         var exact:bool=old.get_faces()==next.get_faces() and old.get_aabb()==next.get_aabb() and old.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]==next.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-        check(exact and budget==_visible_triangles(actor),"exact geometry and triangle budget")
+        var delta:int=_visible_triangles(actor)-budget
+        check(exact and delta==0,"exact geometry and triangle budget")
         var changed:int=0
         var path:String=str(actor.get_path_to(helmet))
         for key in before:
@@ -95,7 +96,7 @@ func _run()->void:
         for stage in range(5):
             check(Family.set_damage(actor,stage),"damage")
             check(helmet.mesh==next and helmet.material_override==coat,"resources survive damage")
-        rows.append({"faction":faction,"poses":poses,"damage":5,"exact_geometry":exact,"triangle_delta":_visible_triangles(actor)-budget,"maps":maps})
+        rows.append({"faction":faction,"poses":poses,"damage":5,"exact_geometry":exact,"triangle_delta":delta,"maps":maps})
         actor.free()
     root.size=Vector2i(1280,720)
     var scene:PackedScene=load("res://scenes/UnitArtStudioWeb.tscn") as PackedScene

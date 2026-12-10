@@ -90,7 +90,7 @@ static func _triangle_uv(v:PackedVector3Array,i:int,bounds:AABB)->PackedVector2A
             hi=maxf(hi,a)
         else:poles+=1
         angles.append(a)
-    if poles>1:return {}
+    if poles>1:return PackedVector2Array()
     var total:float=0.0
     for j in range(3):
         if angles[j]<0.0:continue
