@@ -143,6 +143,28 @@ class IdentityFixtures(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.receipt(cert_text=CERT + CERT)
 
+    def test_reject_additional_signer(self):
+        with self.assertRaisesRegex(ValueError, 'exactly one'):
+            self.receipt(cert_text=CERT + 'Signer #2 certificate SHA-256 digest: ' + 'c' * 64 + '\n')
+
+    def test_reject_nonprimary_signer(self):
+        with self.assertRaisesRegex(ValueError, 'non-primary'):
+            self.receipt(cert_text=CERT.replace('#1', '#2'))
+
+    def test_reject_malformed_additional_signer(self):
+        with self.assertRaisesRegex(ValueError, 'exactly one'):
+            self.receipt(cert_text=CERT + 'Signer #2 certificate SHA-256 digest: invalid\n')
+
+    def test_reject_truncated_primary_fingerprint(self):
+        with self.assertRaisesRegex(ValueError, 'Invalid'):
+            self.receipt(cert_text=CERT[:-5] + '\n')
+
+    def test_normalize_uppercase_fingerprint(self):
+        self.assertEqual(self.receipt(cert_text=CERT.replace('a' * 64, 'A' * 64))['certificate_sha256'], 'a' * 64)
+
+    def test_source_stamp_is_not_an_apk_signer(self):
+        self.assertEqual(self.receipt(cert_text=CERT + 'Source Stamp certificate SHA-256 digest: ' + 'd' * 64 + '\n')['certificate_sha256'], 'a' * 64)
+
     def test_reject_unknown_signing_mode(self):
         with self.assertRaises(ValueError):
             self.receipt(env={**ENV, 'TARVOKA_SIGNING_MODE': 'unknown'})
