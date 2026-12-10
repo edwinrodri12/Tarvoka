@@ -14,6 +14,19 @@ on:
       - "scripts/ui/A08SeatedWingJoinReview.gd"
       - "scripts/ui/A08WingJoinFinishReview.gd"
       - "scripts/ui/A08VentralServiceReview.gd"
+      - "scripts/ui/A08VentralDetailStack.gd"
+      - "scripts/ui/A08VentralReliefReview.gd"
+      - "scripts/ui/A08AftVentralRailsReview.gd"
+      - "tests/test_a08_nine_native_studio.gd"
+      - "tools/check_a08_nine_mode_webgl.cjs"
+      - "scripts/ui/A08VentralSkinDetailReview.gd"
+      - "tests/test_a08_four_layer_stack.gd"
+      - "tests/test_a08_ten_native_studio.gd"
+      - "tools/check_a08_ten_mode_webgl.cjs"
+      - "scripts/ui/A08DorsalControlFairingsReview.gd"
+      - "tests/test_a08_five_layer_stack.gd"
+      - "tests/test_a08_eleven_native_studio.gd"
+      - "tools/check_a08_eleven_mode_webgl.cjs"
       - "tests/test_a08_ventral_studio.gd"
       - "tools/check_a08_ventral_webgl.cjs"
       - "tools/review_a08_pck.py"
@@ -308,6 +321,19 @@ on:
       - "scripts/ui/A08SeatedWingJoinReview.gd"
       - "scripts/ui/A08WingJoinFinishReview.gd"
       - "scripts/ui/A08VentralServiceReview.gd"
+      - "scripts/ui/A08VentralDetailStack.gd"
+      - "scripts/ui/A08VentralReliefReview.gd"
+      - "scripts/ui/A08AftVentralRailsReview.gd"
+      - "tests/test_a08_nine_native_studio.gd"
+      - "tools/check_a08_nine_mode_webgl.cjs"
+      - "scripts/ui/A08VentralSkinDetailReview.gd"
+      - "tests/test_a08_four_layer_stack.gd"
+      - "tests/test_a08_ten_native_studio.gd"
+      - "tools/check_a08_ten_mode_webgl.cjs"
+      - "scripts/ui/A08DorsalControlFairingsReview.gd"
+      - "tests/test_a08_five_layer_stack.gd"
+      - "tests/test_a08_eleven_native_studio.gd"
+      - "tools/check_a08_eleven_mode_webgl.cjs"
       - "tests/test_a08_ventral_studio.gd"
       - "tools/check_a08_ventral_webgl.cjs"
       - "tools/review_a08_pck.py"
@@ -413,7 +439,7 @@ jobs:
     runs-on: ubuntu-22.04
     # Both exact A08 previews exhausted the old 50-minute all-unit budget.
     # Keep every production check, with a larger shared runner budget.
-    timeout-minutes: 90
+    timeout-minutes: 120 # Extra real WebGL inspection modes; individual test deadlines unchanged.
     outputs:
       studio_source: ${{ steps.studio_identity.outputs.source_commit }}
       studio_bundle: ${{ steps.studio_identity.outputs.bundle_sha256 }}
@@ -432,6 +458,15 @@ jobs:
       a08_wing_review: ${{ steps.studio_identity.outputs.a08_wing_review }}
       a08_ventral_source_sha256: ${{ steps.studio_identity.outputs.a08_ventral_source_sha256 }}
       a08_ventral_review: ${{ steps.studio_identity.outputs.a08_ventral_review }}
+      a08_ventral_stack_source_sha256: ${{ steps.studio_identity.outputs.a08_ventral_stack_source_sha256 }}
+      a08_relief_source_sha256: ${{ steps.studio_identity.outputs.a08_relief_source_sha256 }}
+      a08_relief_review: ${{ steps.studio_identity.outputs.a08_relief_review }}
+      a08_aft_source_sha256: ${{ steps.studio_identity.outputs.a08_aft_source_sha256 }}
+      a08_aft_review: ${{ steps.studio_identity.outputs.a08_aft_review }}
+      a08_skin_source_sha256: ${{ steps.studio_identity.outputs.a08_skin_source_sha256 }}
+      a08_skin_review: ${{ steps.studio_identity.outputs.a08_skin_review }}
+      a08_dorsal_source_sha256: ${{ steps.studio_identity.outputs.a08_dorsal_source_sha256 }}
+      a08_dorsal_review: ${{ steps.studio_identity.outputs.a08_dorsal_review }}
       a08_replay_sha256: ${{ steps.a08_browser.outputs.replay_sha256 }}
       a07_source_sha256: ${{ steps.studio_identity.outputs.a07_source_sha256 }}
       medic_revision: ${{ steps.studio_identity.outputs.medic_revision }}
@@ -637,6 +672,27 @@ jobs:
                 test -s "hq-android-v15/$ventral_file"
                 cp "hq-android-v15/$ventral_file" "$ventral_file"
                 cmp -s "hq-android-v15/$ventral_file" "$ventral_file"
+              done
+            fi
+            if grep -Fq 'revision-rejillas' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+              for layer_file in scripts/ui/A08VentralDetailStack.gd scripts/ui/A08VentralReliefReview.gd scripts/ui/A08AftVentralRailsReview.gd tests/test_a08_nine_native_studio.gd; do
+                test -s "hq-android-v15/$layer_file"
+                cp "hq-android-v15/$layer_file" "$layer_file"
+                cmp -s "hq-android-v15/$layer_file" "$layer_file"
+              done
+            fi
+            if grep -Fq 'revision-piel' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+              for layer_file in scripts/ui/A08VentralSkinDetailReview.gd tests/test_a08_four_layer_stack.gd tests/test_a08_ten_native_studio.gd; do
+                test -s "hq-android-v15/$layer_file"
+                cp "hq-android-v15/$layer_file" "$layer_file"
+                cmp -s "hq-android-v15/$layer_file" "$layer_file"
+              done
+            fi
+            if grep -Fq 'revision-dorsal' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+              for layer_file in scripts/ui/A08DorsalControlFairingsReview.gd tests/test_a08_five_layer_stack.gd tests/test_a08_eleven_native_studio.gd; do
+                test -s "hq-android-v15/$layer_file"
+                cp "hq-android-v15/$layer_file" "$layer_file"
+                cmp -s "hq-android-v15/$layer_file" "$layer_file"
               done
             fi
             test -s hq-android-v15/tests/test_a08_shared_studio.gd
@@ -1109,6 +1165,18 @@ jobs:
             cmp -s hq-android-v15/scripts/ui/A08VentralServiceReview.gd scripts/ui/A08VentralServiceReview.gd
             printf '%s\n' 'ventral-v1' >/tmp/tarvoka-a08-required-ventral-review
           fi
+          if grep -Fq 'revision-rejillas' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+            grep -Fq 'revision-rejillas' scripts/ui/BastionStudioAdapter.gd
+            printf '%s\n' 'relief-v1' >/tmp/tarvoka-a08-required-nine
+          fi
+          if grep -Fq 'revision-piel' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+            grep -Fq 'revision-piel' scripts/ui/BastionStudioAdapter.gd
+            printf '%s\n' 'skin-v1' >/tmp/tarvoka-a08-required-ten
+          fi
+          if grep -Fq 'revision-dorsal' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+            grep -Fq 'revision-dorsal' scripts/ui/BastionStudioAdapter.gd
+            printf '%s\n' 'dorsal-v1' >/tmp/tarvoka-a08-required-eleven
+          fi
           if [[ "$GITHUB_REF" == "refs/heads/feat/weather-biomes-v21-20261202" || "$GITHUB_REF" == "refs/heads/integration/m07-v13-studio-20261202" || "$GITHUB_REF" == "refs/heads/fix/approved-buildings-retire-power-20261202" ]]; then
             test "$(cat /tmp/tarvoka-studio-source-sha)" = "$GITHUB_SHA"
           fi
@@ -1134,6 +1202,36 @@ jobs:
               cmp -s hq-android-v15/tools/check_a08_ventral_webgl.cjs /tmp/tarvoka-check-a08-ventral.cjs
               sha256sum /tmp/tarvoka-check-a08-ventral.cjs >> /tmp/tarvoka-a08-auditor.sha256
             fi
+            if grep -Fq 'revision-rejillas' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+              mkdir -p /tmp/tarvoka-a08-layered
+              for helper in check_a08_shared_webgl.cjs check_a08_ventral_webgl.cjs review_a08_pck.py; do
+                test -s "hq-android-v15/tools/$helper"
+                cp "hq-android-v15/tools/$helper" "/tmp/tarvoka-a08-layered/$helper"
+                cmp -s "hq-android-v15/tools/$helper" "/tmp/tarvoka-a08-layered/$helper"
+                sha256sum "/tmp/tarvoka-a08-layered/$helper" >> /tmp/tarvoka-a08-auditor.sha256
+              done
+              if grep -Fq 'revision-rejillas' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+                helper=check_a08_nine_mode_webgl.cjs
+                test -s "hq-android-v15/tools/$helper"
+                cp "hq-android-v15/tools/$helper" "/tmp/tarvoka-a08-layered/$helper"
+                cmp -s "hq-android-v15/tools/$helper" "/tmp/tarvoka-a08-layered/$helper"
+                sha256sum "/tmp/tarvoka-a08-layered/$helper" >> /tmp/tarvoka-a08-auditor.sha256
+              fi
+              if grep -Fq 'revision-piel' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+                helper=check_a08_ten_mode_webgl.cjs
+                test -s "hq-android-v15/tools/$helper"
+                cp "hq-android-v15/tools/$helper" "/tmp/tarvoka-a08-layered/$helper"
+                cmp -s "hq-android-v15/tools/$helper" "/tmp/tarvoka-a08-layered/$helper"
+                sha256sum "/tmp/tarvoka-a08-layered/$helper" >> /tmp/tarvoka-a08-auditor.sha256
+              fi
+              if grep -Fq 'revision-dorsal' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+                helper=check_a08_eleven_mode_webgl.cjs
+                test -s "hq-android-v15/tools/$helper"
+                cp "hq-android-v15/tools/$helper" "/tmp/tarvoka-a08-layered/$helper"
+                cmp -s "hq-android-v15/tools/$helper" "/tmp/tarvoka-a08-layered/$helper"
+                sha256sum "/tmp/tarvoka-a08-layered/$helper" >> /tmp/tarvoka-a08-auditor.sha256
+              fi
+            fi
             sha256sum scripts/ui/A08BomberV1.gd > /tmp/tarvoka-a08-model.sha256
             if grep -Fq "res://scripts/ui/A08InspectionFinishV110.gd" scripts/ui/A08BomberV1.gd; then
               test -s scripts/ui/A08InspectionFinishV110.gd
@@ -1158,6 +1256,15 @@ jobs:
             if grep -Fq 'revision-ventral' scripts/ui/BastionStudioAdapter.gd; then
               test -s scripts/ui/A08VentralServiceReview.gd
               sha256sum scripts/ui/A08VentralServiceReview.gd >> /tmp/tarvoka-a08-model.sha256
+            fi
+            if grep -Fq 'revision-rejillas' scripts/ui/BastionStudioAdapter.gd; then
+              sha256sum scripts/ui/A08VentralDetailStack.gd scripts/ui/A08VentralReliefReview.gd scripts/ui/A08AftVentralRailsReview.gd tests/test_a08_nine_native_studio.gd >> /tmp/tarvoka-a08-model.sha256
+            fi
+            if grep -Fq 'revision-piel' scripts/ui/BastionStudioAdapter.gd; then
+              sha256sum scripts/ui/A08VentralSkinDetailReview.gd tests/test_a08_four_layer_stack.gd tests/test_a08_ten_native_studio.gd >> /tmp/tarvoka-a08-model.sha256
+            fi
+            if grep -Fq 'revision-dorsal' scripts/ui/BastionStudioAdapter.gd; then
+              sha256sum scripts/ui/A08DorsalControlFairingsReview.gd tests/test_a08_five_layer_stack.gd tests/test_a08_eleven_native_studio.gd >> /tmp/tarvoka-a08-model.sha256
             fi
           fi
           # Preserve exact M01 proof sources alongside the other QA helper.
@@ -2166,6 +2273,35 @@ jobs:
             timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_ventral_studio.gd 2>&1 | tee /tmp/a08-ventral-pages.log
             if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-ventral-pages.log; then exit 1; fi
             grep -F 'PASS A08 VENTRAL STUDIO:' /tmp/a08-ventral-pages.log
+          fi
+          if grep -Fq 'revision-rejillas' scripts/ui/BastionStudioAdapter.gd; then
+            export TARVOKA_QA_SOURCE="$(cat /tmp/tarvoka-studio-source-sha)"
+            for script in test_a08_nine_native_studio; do
+              test -s "tests/$script.gd"
+              timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/$script.gd" 2>&1 | tee "/tmp/$script-pages.log"
+              if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "/tmp/$script-pages.log"; then exit 1; fi
+            done
+            grep -F 'PASS A08 NINE NATIVE STUDIO' /tmp/test_a08_nine_native_studio-pages.log
+          fi
+          if grep -Fq 'revision-piel' scripts/ui/BastionStudioAdapter.gd; then
+            export TARVOKA_QA_SOURCE="$(cat /tmp/tarvoka-studio-source-sha)"
+            for script in test_a08_four_layer_stack test_a08_ten_native_studio; do
+              test -s "tests/$script.gd"
+              timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/$script.gd" 2>&1 | tee "/tmp/$script-pages.log"
+              if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "/tmp/$script-pages.log"; then exit 1; fi
+            done
+            grep -F 'PASS A08 FOUR-LAYER STACK: 648 active transitions, 45 exact rejections, 27 variants' /tmp/test_a08_four_layer_stack-pages.log
+            grep -F 'PASS A08 TEN NATIVE STUDIO' /tmp/test_a08_ten_native_studio-pages.log
+          fi
+          if grep -Fq 'revision-dorsal' scripts/ui/BastionStudioAdapter.gd; then
+            export TARVOKA_QA_SOURCE="$(cat /tmp/tarvoka-studio-source-sha)"
+            for script in test_a08_five_layer_stack test_a08_eleven_native_studio; do
+              test -s "tests/$script.gd"
+              timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/$script.gd" 2>&1 | tee "/tmp/$script-pages.log"
+              if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "/tmp/$script-pages.log"; then exit 1; fi
+            done
+            grep -F 'PASS A08 FIVE-LAYER STACK: 648 transitions, 63 exact rejections, 27 variants' /tmp/test_a08_five_layer_stack-pages.log
+            grep -F 'PASS A08 ELEVEN NATIVE STUDIO' /tmp/test_a08_eleven_native_studio-pages.log
           fi
           # Test V21 after the editor import, before other shared Studio QA.
           if [ -s tests/test_weather_biome_studio.gd ]; then
@@ -3625,6 +3761,41 @@ jobs:
                   assert b'const FLAG:String="a08_ventral_service_review"' in ventral_source.read_bytes(), 'Wrong A08 ventral source'
                   info['a08_ventral_source_sha256'] = hashlib.sha256(ventral_source.read_bytes()).hexdigest()
                   info['a08_ventral_review'] = 'ventral-v1'
+              if b'revision-rejillas' in wing_adapter or b'revision-refuerzos' in wing_adapter:
+                  assert info.get('a08_ventral_review')=='ventral-v1', 'Missing ventral predecessor for A08 stack'
+                  assert all(marker in wing_adapter for marker in (b'revision-rejillas',b'revision-refuerzos',b'A08VentralStack.set_level',b'_a08_ventral_level_requested',b'_a08_stack_evidence',b'A08ReliefReview.parts',b'A08AftReview.parts')), 'Incomplete A08 dorsal/ventral stack Studio'
+                  for name,key,marker in [
+                      ('A08VentralDetailStack','a08_ventral_stack_source_sha256',('const MAX_LEVEL:int=5' if b'revision-dorsal' in wing_adapter else ('const MAX_LEVEL:int=4' if b'revision-piel' in wing_adapter else 'const MAX_LEVEL:int=3'))),
+                      ('A08VentralReliefReview','a08_relief_source_sha256','const FLAG:String="a08_ventral_relief_review"'),
+                      ('A08AftVentralRailsReview','a08_aft_source_sha256','const FLAG:String="a08_aft_rails_review"')]:
+                      dep=Path('scripts/ui/'+name+'.gd')
+                      assert dep.is_file() and dep.stat().st_size>0, 'Missing A08 stack dependency '+name
+                      assert marker.encode() in dep.read_bytes(), 'Wrong A08 stack dependency '+name
+                      assert ('res://scripts/ui/'+name+'.gd').encode() in wing_adapter, 'Missing A08 stack preload '+name
+                      info[key]=hashlib.sha256(dep.read_bytes()).hexdigest()
+                  info['a08_relief_review']='relief-v1'
+                  info['a08_aft_review']='aft-v1'
+                  if b'revision-piel' in wing_adapter:
+                      skin=Path('scripts/ui/A08VentralSkinDetailReview.gd')
+                      assert skin.is_file() and b'const FLAG:String="a08_ventral_skin_review"' in skin.read_bytes(), 'Wrong A08 skin dependency'
+                      assert b'res://scripts/ui/A08VentralSkinDetailReview.gd' in wing_adapter, 'Missing A08 skin preload'
+                      info['a08_skin_source_sha256']=hashlib.sha256(skin.read_bytes()).hexdigest()
+                      info['a08_skin_review']='skin-v1'
+                      if b'revision-dorsal' in wing_adapter:
+                          dorsal=Path('scripts/ui/A08DorsalControlFairingsReview.gd')
+                          assert dorsal.is_file() and b'const FLAG:String="a08_dorsal_control_fairings_review"' in dorsal.read_bytes(), 'Wrong A08 dorsal dependency'
+                          assert all(marker in wing_adapter for marker in (b'res://scripts/ui/A08DorsalControlFairingsReview.gd',b'A08DorsalReview.parts',b'"dorsal_visible"',b'requested_view=="superior"')), 'Incomplete A08 dorsal Studio'
+                          info['a08_dorsal_source_sha256']=hashlib.sha256(dorsal.read_bytes()).hexdigest()
+                          info['a08_dorsal_review']='dorsal-v1'
+          required_nine = Path('/tmp/tarvoka-a08-required-nine')
+          if required_nine.is_file():
+              assert info.get('a08_relief_review') == required_nine.read_text().strip(), 'Required A08 nine review lost during export'
+          required_ten = Path('/tmp/tarvoka-a08-required-ten')
+          if required_ten.is_file():
+              assert info.get('a08_skin_review') == required_ten.read_text().strip(), 'Required A08 ten review lost during export'
+          required_eleven = Path('/tmp/tarvoka-a08-required-eleven')
+          if required_eleven.is_file():
+              assert info.get('a08_dorsal_review') == required_eleven.read_text().strip(), 'Required A08 eleven review lost during export'
           required_ventral = Path('/tmp/tarvoka-a08-required-ventral-review')
           if required_ventral.is_file():
               assert info.get('a08_ventral_review') == required_ventral.read_text().strip(), 'Required A08 ventral review lost during export'
@@ -3746,16 +3917,32 @@ jobs:
               ('revision-paneles', 'Paneles · revisión', 'a08_neutral_review'),
               ('revision-alas', 'Alas · revisión', 'a08_wing_review'),
               ('revision-ventral', 'Vientre · revisión', 'a08_ventral_review'),
+              ('revision-rejillas', 'Rejillas · revisión', 'a08_relief_review'),
+              ('revision-refuerzos', 'Refuerzos · revisión', 'a08_aft_review'),
+              ('revision-piel', 'Piel · revisión', 'a08_skin_review'),
+              ('revision-dorsal', 'Actuadores · revisión', 'a08_dorsal_review'),
           ]
           a08_menu = ''
           if info.get('a08_optional_review') == 'structural-v1':
               links = []
               for mode, label, capability in a08_modes:
-                  expected_mode = {'revision-estructural':'structural-v1','revision-paneles':'neutral-v1','revision-alas':'wing-v1','revision-ventral':'ventral-v1'}.get(mode,'conformal-v1')
+                  expected_mode = {'revision-estructural':'structural-v1','revision-paneles':'neutral-v1','revision-alas':'wing-v1','revision-ventral':'ventral-v1','revision-rejillas':'relief-v1','revision-refuerzos':'aft-v1','revision-piel':'skin-v1','revision-dorsal':'dorsal-v1'}.get(mode,'conformal-v1')
                   if mode and info.get(capability) != expected_mode:
                       continue
                   if mode == 'revision-ventral' and (info.get('a08_wing_review') != 'wing-v1' or not re.fullmatch('[a-f0-9]{64}',info.get('a08_ventral_source_sha256',''))):
                       continue
+                  if mode in ('revision-rejillas','revision-refuerzos','revision-piel','revision-dorsal'):
+                      if info.get('a08_ventral_review')!='ventral-v1' or info.get('a08_wing_review')!='wing-v1' or info.get('a08_relief_review')!='relief-v1':
+                          continue
+                      keys=['a08_ventral_source_sha256','a08_ventral_stack_source_sha256','a08_relief_source_sha256']
+                      if mode in ('revision-refuerzos','revision-piel','revision-dorsal'):keys.append('a08_aft_source_sha256')
+                      if mode in ('revision-piel','revision-dorsal'):
+                          if info.get('a08_aft_review')!='aft-v1':continue
+                          keys.append('a08_skin_source_sha256')
+                      if mode=='revision-dorsal':
+                          if info.get('a08_skin_review')!='skin-v1':continue
+                          keys.append('a08_dorsal_source_sha256')
+                      if not all(re.fullmatch('[a-f0-9]{64}',info.get(key,'')) for key in keys):continue
                   href = '?unidad=a08' + ('&amp;arte=' + mode if mode else '')
                   links.append('<a data-a08-mode="' + mode + '" href="' + href + '">' + html.escape(label) + '</a>')
               if info.get('a08_engine_macro') == 'rear-pair-v1' and info.get('a08_exhaust_review') == 'conformal-v1':
@@ -3851,6 +4038,15 @@ jobs:
               output.write('a08_wing_review=' + info.get('a08_wing_review', '') + '\n')
               output.write('a08_ventral_source_sha256=' + info.get('a08_ventral_source_sha256', '') + '\n')
               output.write('a08_ventral_review=' + info.get('a08_ventral_review', '') + '\n')
+              output.write('a08_ventral_stack_source_sha256=' + info.get('a08_ventral_stack_source_sha256', '') + '\n')
+              output.write('a08_relief_source_sha256=' + info.get('a08_relief_source_sha256', '') + '\n')
+              output.write('a08_relief_review=' + info.get('a08_relief_review', '') + '\n')
+              output.write('a08_aft_source_sha256=' + info.get('a08_aft_source_sha256', '') + '\n')
+              output.write('a08_aft_review=' + info.get('a08_aft_review', '') + '\n')
+              output.write('a08_skin_source_sha256=' + info.get('a08_skin_source_sha256', '') + '\n')
+              output.write('a08_skin_review=' + info.get('a08_skin_review', '') + '\n')
+              output.write('a08_dorsal_source_sha256=' + info.get('a08_dorsal_source_sha256', '') + '\n')
+              output.write('a08_dorsal_review=' + info.get('a08_dorsal_review', '') + '\n')
               output.write('a07_source_sha256=' + info.get('a07_source_sha256', '') + '\n')
               output.write('medic_revision=' + info['medic_preview_revision'] + '\n')
               output.write('medic_sculpt_sha=' + info['medic_preview_sculpt_sha256'] + '\n')
@@ -3877,6 +4073,15 @@ jobs:
           EXPECTED_A08_WING_REVIEW: ${{ steps.studio_identity.outputs.a08_wing_review }}
           EXPECTED_A08_VENTRAL: ${{ steps.studio_identity.outputs.a08_ventral_source_sha256 }}
           EXPECTED_A08_VENTRAL_REVIEW: ${{ steps.studio_identity.outputs.a08_ventral_review }}
+          EXPECTED_A08_STACK: ${{ steps.studio_identity.outputs.a08_ventral_stack_source_sha256 }}
+          EXPECTED_A08_RELIEF: ${{ steps.studio_identity.outputs.a08_relief_source_sha256 }}
+          EXPECTED_A08_RELIEF_REVIEW: ${{ steps.studio_identity.outputs.a08_relief_review }}
+          EXPECTED_A08_AFT: ${{ steps.studio_identity.outputs.a08_aft_source_sha256 }}
+          EXPECTED_A08_AFT_REVIEW: ${{ steps.studio_identity.outputs.a08_aft_review }}
+          EXPECTED_A08_SKIN: ${{ steps.studio_identity.outputs.a08_skin_source_sha256 }}
+          EXPECTED_A08_SKIN_REVIEW: ${{ steps.studio_identity.outputs.a08_skin_review }}
+          EXPECTED_A08_DORSAL: ${{ steps.studio_identity.outputs.a08_dorsal_source_sha256 }}
+          EXPECTED_A08_DORSAL_REVIEW: ${{ steps.studio_identity.outputs.a08_dorsal_review }}
           EXPECTED_SOURCE: ${{ steps.studio_identity.outputs.source_commit }}
           EXPECTED_BUNDLE: ${{ steps.studio_identity.outputs.bundle_sha256 }}
         run: |
@@ -3905,11 +4110,62 @@ jobs:
             node build/qa/a08-browser/check-ventral.cjs
             test -s build/qa/a08-browser/ventral/receipt.json
           fi
+          if [[ "${EXPECTED_A08_RELIEF_REVIEW:-}" == relief-v1 ]]; then
+            test "$EXPECTED_A08_AFT_REVIEW" = aft-v1
+            cp /tmp/tarvoka-a08-layered/check_a08_shared_webgl.cjs /tmp/tarvoka-a08-layered/check_a08_ventral_webgl.cjs build/qa/a08-browser/
+            cmp -s build/qa/a08-browser/check_a08_shared_webgl.cjs build/qa/a08-browser/check-a08.cjs
+            cmp -s build/qa/a08-browser/check_a08_ventral_webgl.cjs build/qa/a08-browser/check-ventral.cjs
+            PYTHONPATH=/tmp/tarvoka-a08-layered python3 - <<'PY'
+          import json,os,hashlib
+          from pathlib import Path
+          from review_a08_pck import inspect_pack,SIX_MODE_EXTRA
+          manifest=json.loads(Path('build/web/studio-version.json').read_text())
+          pack=Path('build/web/index.pck').read_bytes()
+          digest=hashlib.sha256(pack).hexdigest()
+          assert manifest['source_commit']==os.environ['EXPECTED_SOURCE'] and digest==manifest['bundle_sha256']==os.environ['EXPECTED_BUNDLE']
+          extras=[*SIX_MODE_EXTRA,'A08VentralServiceReview','A08VentralDetailStack','A08VentralReliefReview','A08AftVentralRailsReview']
+          if os.environ.get('EXPECTED_A08_SKIN_REVIEW')=='skin-v1':extras.append('A08VentralSkinDetailReview')
+          if os.environ.get('EXPECTED_A08_DORSAL_REVIEW')=='dorsal-v1':
+              assert extras[-1]=='A08VentralSkinDetailReview'
+              extras.append('A08DorsalControlFairingsReview')
+          compiled=inspect_pack(pack,True,extras)
+          assert len(compiled['resources'])==2*(2+len(extras))
+          Path('build/qa/a08-browser/layered-pck.json').write_text(json.dumps(dict(source_commit=manifest['source_commit'],bundle_sha256=digest,**compiled),indent=2)+'\n')
+          print('PASS A08 LAYERED COMPOSED PCK',len(compiled['resources']))
+          PY
+            if [[ "${EXPECTED_A08_RELIEF_REVIEW:-}" == relief-v1 ]]; then
+              cp "/tmp/tarvoka-a08-layered/check_a08_nine_mode_webgl.cjs" build/qa/a08-browser/
+              node "build/qa/a08-browser/check_a08_nine_mode_webgl.cjs"
+              test -s "build/qa/a08-browser/nine/receipt.json"
+            fi
+            if [[ "${EXPECTED_A08_SKIN_REVIEW:-}" == skin-v1 ]]; then
+              cp "/tmp/tarvoka-a08-layered/check_a08_ten_mode_webgl.cjs" build/qa/a08-browser/
+              node "build/qa/a08-browser/check_a08_ten_mode_webgl.cjs"
+              test -s "build/qa/a08-browser/ten/receipt.json"
+            fi
+            if [[ "${EXPECTED_A08_DORSAL_REVIEW:-}" == dorsal-v1 ]]; then
+              cp "/tmp/tarvoka-a08-layered/check_a08_eleven_mode_webgl.cjs" build/qa/a08-browser/
+              node "build/qa/a08-browser/check_a08_eleven_mode_webgl.cjs"
+              test -s "build/qa/a08-browser/eleven/receipt.json"
+            fi
+          fi
           (
             cd build/qa/a08-browser
             files=(check-a08.cjs studio-version.json)
             if [[ "$EXPECTED_A08_VENTRAL_REVIEW" == ventral-v1 ]]; then
               files+=(check-ventral.cjs ventral/receipt.json)
+            fi
+            if [[ "${EXPECTED_A08_RELIEF_REVIEW:-}" == relief-v1 ]]; then
+              files+=(check_a08_shared_webgl.cjs check_a08_ventral_webgl.cjs layered-pck.json)
+              if [[ "${EXPECTED_A08_RELIEF_REVIEW:-}" == relief-v1 ]]; then
+                files+=(check_a08_nine_mode_webgl.cjs nine/receipt.json)
+              fi
+              if [[ "${EXPECTED_A08_SKIN_REVIEW:-}" == skin-v1 ]]; then
+                files+=(check_a08_ten_mode_webgl.cjs ten/receipt.json)
+              fi
+              if [[ "${EXPECTED_A08_DORSAL_REVIEW:-}" == dorsal-v1 ]]; then
+                files+=(check_a08_eleven_mode_webgl.cjs eleven/receipt.json)
+              fi
             fi
             sha256sum "${files[@]}" > SHA256SUMS
             sha256sum -c SHA256SUMS
@@ -5372,6 +5628,15 @@ jobs:
           EXPECTED_A08_WING_REVIEW: ${{ needs.build.outputs.a08_wing_review }}
           EXPECTED_A08_VENTRAL: ${{ needs.build.outputs.a08_ventral_source_sha256 }}
           EXPECTED_A08_VENTRAL_REVIEW: ${{ needs.build.outputs.a08_ventral_review }}
+          EXPECTED_A08_STACK: ${{ needs.build.outputs.a08_ventral_stack_source_sha256 }}
+          EXPECTED_A08_RELIEF: ${{ needs.build.outputs.a08_relief_source_sha256 }}
+          EXPECTED_A08_RELIEF_REVIEW: ${{ needs.build.outputs.a08_relief_review }}
+          EXPECTED_A08_AFT: ${{ needs.build.outputs.a08_aft_source_sha256 }}
+          EXPECTED_A08_AFT_REVIEW: ${{ needs.build.outputs.a08_aft_review }}
+          EXPECTED_A08_SKIN: ${{ needs.build.outputs.a08_skin_source_sha256 }}
+          EXPECTED_A08_SKIN_REVIEW: ${{ needs.build.outputs.a08_skin_review }}
+          EXPECTED_A08_DORSAL: ${{ needs.build.outputs.a08_dorsal_source_sha256 }}
+          EXPECTED_A08_DORSAL_REVIEW: ${{ needs.build.outputs.a08_dorsal_review }}
           EXPECTED_MEDIC: ${{ needs.build.outputs.medic_revision }}
           EXPECTED_MEDIC_SCULPT: ${{ needs.build.outputs.medic_sculpt_sha }}
           EXPECTED_MEDIC_KIT: ${{ needs.build.outputs.medic_kit_sha }}
@@ -5530,6 +5795,10 @@ jobs:
                       for chunk in iter(lambda: response.read(1024 * 1024), b''):
                           actual.update(chunk)
                   assert actual.hexdigest() == digest, 'Public Godot package differs from tested package'
+                  for key,env_name in [["a08_ventral_stack_source_sha256","EXPECTED_A08_STACK"],["a08_relief_source_sha256","EXPECTED_A08_RELIEF"],["a08_relief_review","EXPECTED_A08_RELIEF_REVIEW"],["a08_aft_source_sha256","EXPECTED_A08_AFT"],["a08_aft_review","EXPECTED_A08_AFT_REVIEW"],["a08_skin_source_sha256","EXPECTED_A08_SKIN"],["a08_skin_review","EXPECTED_A08_SKIN_REVIEW"],["a08_dorsal_source_sha256","EXPECTED_A08_DORSAL"],["a08_dorsal_review","EXPECTED_A08_DORSAL_REVIEW"]]:
+                      expected=os.environ[env_name]
+                      assert manifest.get(key,'')==expected, 'Public A08 layered identity differs: '+key
+                      if expected and key.endswith('_sha256'):assert re.fullmatch('[a-f0-9]{64}',expected)
                   print('PASS PUBLIC STUDIO SOURCE AND PACKAGE:', source, digest, 'A07:', a07 or 'not included', 'M01', patrol)
                   break
               except Exception as exc:
@@ -5857,6 +6126,9 @@ jobs:
           A08_MANIFEST: /tmp/a08-tested/studio-version.json
           A08_EVIDENCE_DIR: /tmp/a08-public-evidence
           A08_VENTRAL_EVIDENCE_DIR: /tmp/a08-public-evidence/ventral
+          A08_NINE_EVIDENCE_DIR: /tmp/a08-public-evidence/nine
+          A08_TEN_EVIDENCE_DIR: /tmp/a08-public-evidence/ten
+          A08_ELEVEN_EVIDENCE_DIR: /tmp/a08-public-evidence/eleven
           EXPECTED_A08_REPLAY: ${{ needs.build.outputs.a08_replay_sha256 }}
           EXPECTED_A08: ${{ needs.build.outputs.a08_edition }}
           EXPECTED_A08_SOURCE: ${{ needs.build.outputs.a08_source_sha256 }}
@@ -5871,6 +6143,15 @@ jobs:
           EXPECTED_A08_WING_REVIEW: ${{ needs.build.outputs.a08_wing_review }}
           EXPECTED_A08_VENTRAL: ${{ needs.build.outputs.a08_ventral_source_sha256 }}
           EXPECTED_A08_VENTRAL_REVIEW: ${{ needs.build.outputs.a08_ventral_review }}
+          EXPECTED_A08_STACK: ${{ needs.build.outputs.a08_ventral_stack_source_sha256 }}
+          EXPECTED_A08_RELIEF: ${{ needs.build.outputs.a08_relief_source_sha256 }}
+          EXPECTED_A08_RELIEF_REVIEW: ${{ needs.build.outputs.a08_relief_review }}
+          EXPECTED_A08_AFT: ${{ needs.build.outputs.a08_aft_source_sha256 }}
+          EXPECTED_A08_AFT_REVIEW: ${{ needs.build.outputs.a08_aft_review }}
+          EXPECTED_A08_SKIN: ${{ needs.build.outputs.a08_skin_source_sha256 }}
+          EXPECTED_A08_SKIN_REVIEW: ${{ needs.build.outputs.a08_skin_review }}
+          EXPECTED_A08_DORSAL: ${{ needs.build.outputs.a08_dorsal_source_sha256 }}
+          EXPECTED_A08_DORSAL_REVIEW: ${{ needs.build.outputs.a08_dorsal_review }}
           EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
           EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
         run: |
@@ -5889,11 +6170,40 @@ jobs:
               grep -Eq '^[a-f0-9]{64}  check-ventral.cjs$' SHA256SUMS
               grep -Eq '^[a-f0-9]{64}  ventral/receipt.json$' SHA256SUMS
             fi
+            if [[ "${EXPECTED_A08_RELIEF_REVIEW:-}" == relief-v1 ]]; then
+              grep -Eq '^[a-f0-9]{64}  check_a08_shared_webgl\.cjs$' SHA256SUMS
+              grep -Eq '^[a-f0-9]{64}  check_a08_ventral_webgl\.cjs$' SHA256SUMS
+              grep -Eq '^[a-f0-9]{64}  layered-pck\.json$' SHA256SUMS
+              if [[ "${EXPECTED_A08_RELIEF_REVIEW:-}" == relief-v1 ]]; then
+                grep -Eq '^[a-f0-9]{64}  check_a08_nine_mode_webgl\.cjs$' SHA256SUMS
+                grep -Eq '^[a-f0-9]{64}  nine/receipt\.json$' SHA256SUMS
+              fi
+              if [[ "${EXPECTED_A08_SKIN_REVIEW:-}" == skin-v1 ]]; then
+                grep -Eq '^[a-f0-9]{64}  check_a08_ten_mode_webgl\.cjs$' SHA256SUMS
+                grep -Eq '^[a-f0-9]{64}  ten/receipt\.json$' SHA256SUMS
+              fi
+              if [[ "${EXPECTED_A08_DORSAL_REVIEW:-}" == dorsal-v1 ]]; then
+                grep -Eq '^[a-f0-9]{64}  check_a08_eleven_mode_webgl\.cjs$' SHA256SUMS
+                grep -Eq '^[a-f0-9]{64}  eleven/receipt\.json$' SHA256SUMS
+              fi
+            fi
           )
           node /tmp/a08-tested/check-a08.cjs
           if [[ "$EXPECTED_A08_VENTRAL_REVIEW" == ventral-v1 ]]; then
             node /tmp/a08-tested/check-ventral.cjs
             test -s "$A08_VENTRAL_EVIDENCE_DIR/receipt.json"
+          fi
+          if [[ "${EXPECTED_A08_RELIEF_REVIEW:-}" == relief-v1 ]]; then
+            node /tmp/a08-tested/check_a08_nine_mode_webgl.cjs
+            test -s "$A08_NINE_EVIDENCE_DIR/receipt.json"
+          fi
+          if [[ "${EXPECTED_A08_SKIN_REVIEW:-}" == skin-v1 ]]; then
+            node /tmp/a08-tested/check_a08_ten_mode_webgl.cjs
+            test -s "$A08_TEN_EVIDENCE_DIR/receipt.json"
+          fi
+          if [[ "${EXPECTED_A08_DORSAL_REVIEW:-}" == dorsal-v1 ]]; then
+            node /tmp/a08-tested/check_a08_eleven_mode_webgl.cjs
+            test -s "$A08_ELEVEN_EVIDENCE_DIR/receipt.json"
           fi
       - name: Archive actual PUBLIC A08 desktop and mobile evidence
         if: always() && steps.a08_public.outcome != 'skipped'
