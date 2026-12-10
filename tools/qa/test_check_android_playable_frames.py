@@ -42,6 +42,25 @@ class FrameFixtures(unittest.TestCase):
         with self.assertRaises(ValueError):
             inspect(path)
 
+    def test_centered_system_dialog_over_black(self):
+        path = self.root / "system-dialog.png"
+        image = Image.new("RGB", (960, 540), "black")
+        # Center has enough detail to fool the old nonblank heuristic.
+        image.paste(self.patterned().crop((260, 0, 700, 340)), (260, 0))
+        image.save(path)
+        with self.assertRaisesRegex(ValueError, "edges or mostly black"):
+            inspect(path)
+
+    def test_dark_edge_loss_despite_center_content(self):
+        path = self.root / "missing-edges.png"
+        image = self.patterned()
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((0, 0, 239, 540), fill=(15, 20, 24))
+        draw.rectangle((720, 0, 960, 540), fill=(15, 20, 24))
+        image.save(path)
+        with self.assertRaisesRegex(ValueError, "edges or mostly black"):
+            inspect(path)
+
     def test_portrait_and_small(self):
         for size in ((540, 960), (320, 180)):
             path = self.root / "wrong.png"

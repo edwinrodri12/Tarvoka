@@ -29,15 +29,25 @@ def inspect(path):
     require(colors >= 24 and stats.stddev[0] >= 8.0,
             "Blank or nearly uniform startup frame: " + path.name)
     informative = 0
+    edge_tiles = [0, 0]
     for row in range(3):
         for column in range(4):
             tile = sample.crop((column * 20, row * 15, (column + 1) * 20, (row + 1) * 15))
             if ImageStat.Stat(tile.convert("L")).stddev[0] >= 5.0:
                 informative += 1
-    require(informative >= 4, "Startup content too sparse: " + path.name)
+                if column in (0, 3):
+                    edge_tiles[column // 3] += 1
+    dark_pixels = sum(count for count, color in sample.getcolors(80 * 45) if max(color) < 8)
+    black_fraction = dark_pixels / (80 * 45)
+    # Main is a full landscape menu, not a centered splash or system prompt.
+    # The first Android run had 69% black pixels and zero informative edge
+    # tiles on resume while a centered OS confirmation still passed V1.
+    require(informative >= 8 and min(edge_tiles) >= 2 and black_fraction <= 0.45,
+            "Startup content missing at edges or mostly black: " + path.name)
     return {"sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
             "width": width, "height": height, "sample_colors": colors,
-            "informative_tiles": informative}
+            "informative_tiles": informative, "edge_tiles": edge_tiles,
+            "black_fraction": round(black_fraction, 4)}
 
 
 def check_frames(directory):
