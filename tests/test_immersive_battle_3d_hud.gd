@@ -1,6 +1,6 @@
 extends SceneTree
 
-const Storage = preload("res://tests/qa_isolated_user_data.gd")
+const Storage = preload("res://tests/helpers/ExternalQaProfile.gd")
 
 const Hints = preload("res://scripts/core/TacticalHints.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
@@ -14,8 +14,8 @@ func _initialize() -> void:
     call_deferred("_run")
 
 func _run() -> void:
-    if not Storage.begin("immersive_battle_3d_hud"):
-        push_error("immersive_battle_3d_hud QA requires an isolated profile")
+    if not Storage.begin(["user://tarvoka_autosave_v1.json", "user://tarvoka_battle_v1.json", "user://tarvoka_display_preferences_v1.cfg", "user://tarvoka_3d_replace_ci.json", "user://tarvoka_3d_replace_missing_ci.json"]):
+        push_error("immersive_battle_3d_hud QA requires a pre-start isolated profile; use tools/run_isolated_godot_qa.py")
         quit(1)
         return
     var main: Control = load("res://scenes/Main.tscn").instantiate()
@@ -520,8 +520,8 @@ func _run() -> void:
     main.board.autosave_enabled = false
     main.queue_free()
     await process_frame
-    if not Storage.finish(["user://tarvoka_autosave_v1.json", "user://tarvoka_battle_v1.json", "user://tarvoka_display_preferences_v1.cfg", load_path, rejected_path]):
-        push_error("immersive_battle_3d_hud QA could not clean its isolated profile")
+    if not Storage.finish():
+        push_error("immersive_battle_3d_hud QA profile changed during test")
         quit(1)
         return
     print("PASS immersive_battle_3d_hud profile isolation: live Main and disk fixtures use temporary player data")
