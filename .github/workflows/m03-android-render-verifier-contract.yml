@@ -5,13 +5,50 @@ on:
     paths: ['.github/workflows/m03-android-render-verifier-contract.yml','tools/verify_m03_android_render.py','tools/test_verify_m03_android_render.py']
 permissions:
   contents: read
+  actions: read
 jobs:
   contract:
     runs-on: ubuntu-22.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Reject false runtime, variant and raster evidence
         run: python3 -B -m unittest discover -s tools -p 'test_verify_m03_android_render.py' -v
+      - name: Reproduce exact Android rendering evidence and original source identities
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCHIVE_SHA: 'be4819e5fe99d32180089f79f8ef2c88a0437ec6a6e893d0931dd6ff7296479d'
+        run: |
+          set -euo pipefail
+          python3 -B tools/download_m03_archive.py "$GITHUB_REPOSITORY" 16449984998 "$ARCHIVE_SHA" /tmp/android-m03.zip
+          mkdir -p /tmp/android-m03 build/qa/m03-android-independent
+          unzip -q /tmp/android-m03.zip -d /tmp/android-m03
+          python3 - <<'PY'
+          import hashlib, pathlib, subprocess
+          root=pathlib.Path('/tmp/android-m03')
+          source='adf3997b4381f169e3c6e4f92338541e5ec2f49b'
+          assert (root/'source_commit.txt').read_text().strip()==source
+          expected={'tests/android_m03_render/runner.gd','tests/android_m03_render/runner.tscn','tools/qa/m03_android_render.sh','tools/verify_m03_android_render.py','scripts/ui/M03CorvetteV1.gd','scripts/ui/M03StudioControlsV1.gd','scripts/ui/M03StudioFrameV1.gd','project.godot','export_presets.cfg'}
+          rows=[line.split(None,1) for line in (root/'source.sha256').read_text().splitlines()]
+          assert len(rows)==len(expected) and {path for _,path in rows}==expected
+          for digest,path in rows:
+              actual=subprocess.check_output(['git','show',source+':'+path])
+              assert hashlib.sha256(actual).hexdigest()==digest,path
+          assert (root/'device_sdk.txt').read_text().strip()=='33'
+          assert 'x86_64' in (root/'device_abis.txt').read_text().strip().split(',')
+          assert "package: name='com.edwinrodri12.tarvoka.m03renderqa' versionCode='1'" in (root/'badging.txt').read_text()
+          assert 'Success' in (root/'install.txt').read_text().splitlines()
+          assert 'lib/x86_64/libgodot_android.so' in (root/'entries.txt').read_text().splitlines()
+          print('PASS nine exact Android source identities, isolated package and API/ABI receipts')
+          PY
+          python3 -B tools/verify_m03_android_render.py /tmp/android-m03/runtime | tee build/qa/m03-android-independent/receipt.log
+          cmp build/qa/m03-android-independent/receipt.log /tmp/android-m03/independent.json.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: m03-v139-android-independent
+          path: build/qa/m03-android-independent/
+          if-no-files-found: error
+          retention-days: 14
