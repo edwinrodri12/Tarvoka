@@ -118,7 +118,7 @@ static func apply(root:Node3D)->bool:
     return true
 
 static func remove(root:Node3D)->bool:
-    if not is_instance_valid(root) or not root.has_meta(FLAG):return false
+    if not is_instance_valid(root) or not root.has_meta(FLAG) or root.has_meta("a08_control_surface_satin_review"):return false
     var live:=parts(root)
     if live.size()!=4:return false
     for part in live:part.free()
