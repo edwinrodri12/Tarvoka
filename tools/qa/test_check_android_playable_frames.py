@@ -1,4 +1,7 @@
 """Synthetic image checks, not Android renderer evidence."""
+import base64
+import hashlib
+import io
 from pathlib import Path
 import tempfile
 import unittest
@@ -58,6 +61,36 @@ class FrameFixtures(unittest.TestCase):
         draw.rectangle((0, 0, 239, 540), fill=(15, 20, 24))
         draw.rectangle((720, 0, 960, 540), fill=(15, 20, 24))
         image.save(path)
+        with self.assertRaisesRegex(ValueError, "edges or mostly black"):
+            inspect(path)
+
+    def test_actual_historical_resume_false_positive(self):
+        # Lossless 80x45 sample of artifact 16451512128 resume.png, original
+        # SHA-256 0916c28bfa887d6cc3900e096541d795068102391a3f3288dd326c0705b80105.
+        # Only the sampled pixels used by the verifier, no player data.
+        encoded = (
+            "iVBORw0KGgoAAAANSUhEUgAAAFAAAAAtCAIAAAC2z3vlAAACnklEQVR42u2ZS2sTURSAz51HpjN5J2aKbUh8hCoU"
+            "LJYuVOymK3ErBNz5P1z5T4Qu/AEihS6KD6haKBZaIdbW2EzSZpJJJzOTzCTzui4qoavSkhib9H6r4dwDcz4O98zl"
+            "DoI+yc3D0vNz5j6Zvfny6YPHuele5OPP8qu362s/Sud93epr+P29n3oZGCJRnhPDguW4n/cPMeDFXDoV4qMCN8wa"
+            "hipsOo7RsXmWKakGg1CAoY2ubdrO2Arv1Zqbper9jPji4SwA+Bh/K9V2ZXVshQvVxvr+YZALLOamMYZPe+X3u1JR"
+            "0cZWGGN4s1GoGeaWVMMYb1eUC4yrURQGANvzVnaKKztF+E9QcMUgwkSYCJ9FJhG5nYoFObZ3tEIIIYQAYC4tAsDS"
+            "3QwCQH+B3ipCozmlr0eDqbDwbH7G8TzH8yXVWMhObhSr9ZY1MxmfS6eiArd5IOcX7li227adR7emDo51ANiuKB92"
+            "pdET3qs3K81WVWtrVjcucJJqSMd6Tow7nrdWKM1OJXcOFc/3tyv1AE3vK5qsm+2ubTmu0bFHssONlgUAZdXoRY60"
+            "9pZU9zE+Hf/y6+jkoXIqc3yG1ontJWHAHb6XTtmup1ldIcDGeK7Y0MSw4Hg+zzJKy8omI62ubdouApiOh2u6OcHS"
+            "esfOJCIHDZ1jaRqhmmEqLWtkhGXdvJGM8CwzwTIsTcV47lqI9zFkE+Gtcj3EBWgKJYN83bDUdicmcKbtMhTl+X4m"
+            "EW6a3Uwy4vr+PxXu+2twkRuPAdD3jQc5eBDhMYO5bAVNRgSeZQFggqUL1eMr0eF0PMQHGJqirkSHZd2UdZPsYSJM"
+            "hIe1hxsV+PpuePWqMhAIBAKBQCAQCAQCYfAM6besKIr5fP6MhOXlZU3TSD8Gzx9QQSAoMcHhLwAAAABJRU5ErkJg"
+            "gg=="
+        )
+        raw = base64.b64decode(encoded, validate=True)
+        self.assertEqual(hashlib.sha256(raw).hexdigest(),
+                         "a19bfad2cef90ef1cb3e8ece57314be9133055f7f21efdc3acf867ccbba43d0e")
+        with Image.open(io.BytesIO(raw)) as image:
+            sample = image.convert("RGB")
+        self.assertEqual(sample.size, (80, 45))
+        self.assertEqual(len(sample.getcolors(3600)), 115)
+        path = self.root / "actual-resume-sample.png"
+        sample.resize((960, 540), Image.Resampling.NEAREST).save(path)
         with self.assertRaisesRegex(ValueError, "edges or mostly black"):
             inspect(path)
 
