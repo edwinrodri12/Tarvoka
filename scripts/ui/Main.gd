@@ -2561,6 +2561,10 @@ func _produce_unit() -> void:
 func _refresh_production_catalog(facts: Dictionary) -> void:
     if production_picker == null:
         return
+    # Preserve the dormant classic-mode default catalogue. It is hidden
+    # and cannot produce; a malformed existing ledger must retire its rows.
+    if not board.state.has("economy") and _radar_viewer() in [0,1]:
+        return
     if not facts["valid"] or facts["kind"].is_empty():
         production_picker.clear()
         _production_catalog_key = ""
