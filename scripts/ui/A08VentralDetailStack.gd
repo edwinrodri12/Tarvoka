@@ -1,13 +1,14 @@
 extends RefCounted
 ## Optional inspection stack. Does not modify Art.build, gameplay or Studio.
 ## All transitions happen synchronously on the same actor. Zero means the
-## certified wing predecessor; levels 1/2/3/4 add plates/grilles/aft rails/skin.
+## certified wing predecessor; levels 1/2/3/4/5 add plates/grilles/aft rails/skin/dorsal fairings.
 const Wing=preload("res://scripts/ui/A08WingJoinFinishReview.gd")
 const Ventral=preload("res://scripts/ui/A08VentralServiceReview.gd")
 const Relief=preload("res://scripts/ui/A08VentralReliefReview.gd")
 const Aft=preload("res://scripts/ui/A08AftVentralRailsReview.gd")
 const VentralSkin=preload("res://scripts/ui/A08VentralSkinDetailReview.gd")
-const MAX_LEVEL:int=4
+const Dorsal=preload("res://scripts/ui/A08DorsalControlFairingsReview.gd")
+const MAX_LEVEL:int=5
 
 static func level(root:Node3D)->int:
     if not is_instance_valid(root):return -1
@@ -34,6 +35,16 @@ static func level(root:Node3D)->int:
         if material.albedo_texture!=VentralSkin.texture(false) or material.roughness_texture!=VentralSkin.texture(true):return -1
         active+=1
     elif root.has_meta(VentralSkin.ORIGINAL) or root.has_meta(VentralSkin.ACTIVE):return -1
+    var dorsal_parts:=Dorsal.parts(root)
+    var dorsal_budget:int=int(root.get_meta("a08_dorsal_control_triangles",0))
+    if root.has_meta(Dorsal.FLAG):
+        if active!=4 or dorsal_parts.size()!=4 or dorsal_budget!=Dorsal.TRIANGLES:return -1
+        var shoulder:=root.get_node_or_null("Airframe/Wing_-1/DorsalShoulder/ReviewShoulderService") as MeshInstance3D
+        if shoulder==null:return -1
+        for part in dorsal_parts:
+            if part.mesh==null or part.mesh.get_faces().size()!=144 or part.material_override!=shoulder.material_override:return -1
+        active+=1
+    elif not dorsal_parts.is_empty() or dorsal_budget!=0:return -1
     if active>0 and (lod!=13 or not root.has_meta(Wing.FLAG)):return -1
     return active
 
@@ -43,6 +54,7 @@ static func _add(root:Node3D,index:int)->bool:
         2:return Relief.apply(root)
         3:return Aft.apply(root)
         4:return VentralSkin.apply(root)
+        5:return Dorsal.apply(root)
     return false
 
 static func _drop(root:Node3D,index:int)->bool:
@@ -51,6 +63,7 @@ static func _drop(root:Node3D,index:int)->bool:
         2:return Relief.remove(root)
         3:return Aft.remove(root)
         4:return VentralSkin.remove(root)
+        5:return Dorsal.remove(root)
     return false
 
 static func set_level(root:Node3D,target:int)->bool:
