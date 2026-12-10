@@ -44,6 +44,8 @@ integradas en main. Los resultados corresponden al candidato exacto de cada PR.
 | [#1614](https://github.com/edwinrodri12/Tarvoka/pull/1614) | `873b6f92` | 16 pruebas del informe con evidencia exacta; [run 48599023040](https://github.com/edwinrodri12/Tarvoka/actions/runs/48599023040) |
 | [#1617](https://github.com/edwinrodri12/Tarvoka/pull/1617) | `1c34f3c9` | 11 pruebas de procedencia/dispatch; [run 48600194759](https://github.com/edwinrodri12/Tarvoka/actions/runs/48600194759) |
 | [#1618](https://github.com/edwinrodri12/Tarvoka/pull/1618) | `ed1710e0` | 8 pruebas ELF y cabeceras AArch64 de las dos bibliotecas reales; [run 48600467347](https://github.com/edwinrodri12/Tarvoka/actions/runs/48600467347) |
+| [#1620](https://github.com/edwinrodri12/Tarvoka/pull/1620) | `3df347af` | 9 pruebas SDK, 35 pruebas combinadas, exportación real y 5/5 CI; [run 48603930541](https://github.com/edwinrodri12/Tarvoka/actions/runs/48603930541) |
+| [#1625](https://github.com/edwinrodri12/Tarvoka/pull/1625) | `b469e84c` | 31 pruebas de identidad, 10 SDK y 6/6 CI; [exportación 48614236008](https://github.com/edwinrodri12/Tarvoka/actions/runs/48614236008) confirmó la coincidencia con el certificado preparado |
 
 La certificación de los PR #1613/#1614/#1617/#1618 fue 15/15 flujos de CI.
 Las suites sucesivas de cada familia se amplían, no son casos independientes
@@ -111,9 +113,31 @@ herramientas Android SDK antes de ejecutar el comparador. Conserva el
 informe de compatibilidad cuando el resultado es 0 o 1. Un fallo de
 procedencia, descarga, firma o evidencia detiene el flujo antes de aceptar
 el par. No publica una nueva APK ni usa la clave privada.
-La validación ELF de archivos archivados y las nuevas pruebas cruzadas se
-preparan en [#1620](https://github.com/edwinrodri12/Tarvoka/pull/1620);
-no considerar ese refuerzo integrado hasta que se confirme su merge.
+Desde #1620, ambas APK descargadas deben superar además la verificación de
+cabeceras ELF. Desde #1625, la exportación exige que la firma de la APK
+coincida con el SHA-256 del certificado público DER obtenido de la clave
+preparada antes de Godot. La comprobación se ejecuta antes de publicar el
+recibo, tanto para el modo efímero como para el persistente si se configura.
+
+### Validación de persistencia en emulador (candidato de QA)
+
+El [PR #1627](https://github.com/edwinrodri12/Tarvoka/pull/1627) prepara
+dos APK x86_64 de la misma revisión, versiones 1 y 2, con paquete
+independiente `com.edwinrodri12.tarvoka.updateqa` y una clave descartable
+común. La prueba interna verifica instalación con `adb install -r`,
+cuatro archivos de datos byte-exactos antes de abrir la segunda versión,
+lectura mediante SaveStore/DisplayPreferences, acción legal mediante
+BattleSession y relanzamiento. El SHA del candidato es `5e7a665f`.
+Al corte de este registro, las dos exportaciones de QA pasaron pero la
+[ejecución en emulador](https://github.com/edwinrodri12/Tarvoka/actions/runs/48614826271)
+seguía en curso. El preflight local del script con ADB simulado (7/7) no
+equivale a una prueba Android. El sucesor staged `6220471a` agrega
+rechazos por firma incompatible y downgrade (6/6 simulados); aún no
+ejecutado en Android ni integrado.
+
+Incluso un resultado positivo en ese ensayo no demostraría migración
+entre revisiones de código distintas, ejecución ARM64 en teléfono real,
+ni persistencia de la clave de entrega.
 
 ### Validación final de actualización en dispositivo (pendiente)
 
