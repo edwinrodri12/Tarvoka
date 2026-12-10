@@ -28,6 +28,15 @@ COLLAR = "scripts/ui/InfantryGuardNeckCollarReview.gd"
 CURVED = "scripts/ui/InfantryGuardCurvedVisorReview.gd"
 EAR = "scripts/ui/InfantryGuardEarSurfaceReview.gd"
 BODY = "scripts/ui/InfantryGuardLowerBodyReview.gd"
+MODES = "scripts/ui/InfantryGuardMaskStudioModes.gd"
+ROUNDED_MASK = "scripts/ui/InfantryGuardRoundedMaskReview.gd"
+CONTINUOUS_MASK = "scripts/ui/InfantryGuardContinuousMaskReview.gd"
+RELIEF_MASK = "scripts/ui/InfantryGuardMaskReliefReview.gd"
+MODE_FILES = ((MODES, "guard_mask_studio_modes_sha256"),
+              (ROUNDED_MASK, "guard_rounded_mask_sha256"),
+              (CONTINUOUS_MASK, "guard_continuous_mask_sha256"),
+              (RELIEF_MASK, "guard_mask_relief_sha256"))
+MODE_PRELOADS = (HEAD, JAW, MASK, MASK_SURFACE, ROUNDED_MASK, CONTINUOUS_MASK, RELIEF_MASK)
 MARKER = b"func _guard_entry_evidence()"
 ANCHOR = b"func _ready() -> void:\n    super._ready()\n"
 G09 = (
@@ -79,7 +88,25 @@ def lower_face_files(adapter):
         files.extend(((SHELL_COMPARISON, "guard_shell_comparison_sha256"),
                       (SHELL, "guard_helmet_shell_sha256"),
                       (COLLAR, "guard_neck_collar_sha256")))
+    if b"GuardMaskStudioModes" in adapter:
+        require(all(marker in adapter for marker in
+                    (b"GuardMaskSurfaceReview", b"GuardHeadComparison",
+                     b"GuardMaskReview", b"GuardJawReview")),
+                "four-mode mask missing certified head/mask dependencies")
+        files.extend(MODE_FILES)
     return files
+
+
+def verify_mode_preloads(root, adapter):
+    """Confirm the optional selector really references its entire helper chain."""
+    if b"GuardMaskStudioModes" not in adapter:
+        return
+    path = root / MODES
+    require(path.is_file(), "missing exact four-mode selector")
+    data = path.read_bytes()
+    for helper in MODE_PRELOADS:
+        token = ('preload("res://' + helper + '")').encode()
+        require(data.count(token) == 1, "missing or ambiguous four-mode preload: " + helper)
 
 
 def capture(source, target, commit):
@@ -108,6 +135,8 @@ def capture(source, target, commit):
     if b"GuardFaceFinish" in source_adapter:
         files.append((FACE, "guard_face_sha256"))
     files.extend(lower_face_files(source_adapter))
+    verify_mode_preloads(source, source_adapter)
+    verify_mode_preloads(target, source_adapter)
     for path, key in files:
         require((source / path).is_file() and (target / path).is_file(), f"missing exact helper: {path}")
         data = (source / path).read_bytes()
@@ -140,6 +169,7 @@ def verify(target, receipt, commit):
     if b"GuardFaceFinish" in actual:
         checks.append((FACE, "guard_face_sha256"))
     checks.extend(lower_face_files(actual))
+    verify_mode_preloads(target, actual)
     keys.add("guard_studio_source_sha256")
     keys.update(key for _, key in checks)
     require(set(receipt) == keys, "incomplete or unexpected Guard receipt fields")
