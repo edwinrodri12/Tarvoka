@@ -3,12 +3,16 @@ on:
   pull_request:
     paths:
       - 'tools/check_android_update_compatibility.py'
+      - 'tools/verify_android_debug_identity.py'
+      - 'tools/test_verify_android_debug_identity.py'
       - 'tools/test_check_android_update_compatibility.py'
       - '.github/workflows/android-update-preflight.yml'
   push:
     branches: [main]
     paths:
       - 'tools/check_android_update_compatibility.py'
+      - 'tools/verify_android_debug_identity.py'
+      - 'tools/test_verify_android_debug_identity.py'
       - 'tools/test_check_android_update_compatibility.py'
       - '.github/workflows/android-update-preflight.yml'
   workflow_dispatch:

@@ -6,6 +6,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
+
+import test_verify_android_debug_identity as producer_fixture
+from verify_android_debug_identity import build_receipt
 
 from check_android_update_compatibility import compare, verify_pair
 
@@ -118,6 +122,34 @@ class PreflightTests(unittest.TestCase):
         result = compare(self.data, {**self.data, "source_commit": "e" * 40, "run_id": "456"})
         self.assertTrue(result["metadata_compatible"])
         self.assertTrue(result["same_apk_bytes"])
+
+    def test_real_receipt_producer_contract(self):
+        """Exercise the existing CI receipt generator, not a parallel schema stub."""
+        f = producer_fixture
+        previous = self.root / "producer-old.apk"
+        candidate = self.root / "producer-new.apk"
+        previous_preset = self.root / "previous.cfg"
+        candidate_preset = self.root / "candidate.cfg"
+        previous_preset.write_text(f.PRESET)
+        candidate_preset.write_text(f.PRESET.replace("version/code=1", "version/code=2"))
+        for apk, payload in ((previous, "old"), (candidate, "new")):
+            with zipfile.ZipFile(apk, "w") as archive:
+                archive.writestr(f.MANIFEST, "synthetic-manifest")
+                archive.writestr(f.LIB, payload)
+        old = build_receipt(previous, previous_preset, f.BADGING, f.XML, f.CERT, f.ENV, f.SHA)
+        new = build_receipt(candidate, candidate_preset,
+                            f.BADGING.replace("versionCode='1'", "versionCode='2'"),
+                            f.XML, f.CERT, {**f.ENV, "GITHUB_RUN_ID": "124"}, "c" * 40)
+        old_path = self.root / "producer-old.json"
+        new_path = self.root / "producer-new.json"
+        old_path.write_text(json.dumps(old))
+        new_path.write_text(json.dumps(new))
+        result = compare(verify_pair(previous, old_path), verify_pair(candidate, new_path))
+        self.assertTrue(result["metadata_compatible"])
+        self.assertEqual(result["candidate_version_code"], 2)
+        self.assertFalse(result["same_apk_bytes"])
+        self.assertFalse(result["save_migration_verified"])
+        self.assertFalse(result["physical_installation_verified"])
 
     def test_cli_exit_codes(self):
         candidate = self.root / "new.json"
