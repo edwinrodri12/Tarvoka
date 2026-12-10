@@ -25,18 +25,19 @@ static func _sample(uv:Vector2,source_roughness:float)->Vector4:
     if uv.x<.03 or uv.x>.82 or uv.y<.06 or uv.y>.94:return Vector4(1,1,1,source_roughness)
     var x:float=clampf((uv.x-.05)/.75*2.0-1.0,-1.0,1.0)
     var y:float=clampf((uv.y-.10)/.80*2.0-1.0,-1.0,1.0)/_envelope(x)
-    # Rounded optical aperture inside the original envelope.
+    # V2: thinner satin gasket with a broader falloff. Preserve the curved
+    # lens silhouette, clearcoat and physically generated reflections.
     var p:=Vector2(absf(x),absf(y))
-    var q:Vector2=p-Vector2(.92,.88)+Vector2.ONE*.18
-    var d:float=q.max(Vector2.ZERO).length()+minf(maxf(q.x,q.y),0.0)-.18
-    var seal:float=smoothstep(-.045,.025,d)
+    var q:Vector2=p-Vector2(.965,.94)+Vector2.ONE*.16
+    var d:float=q.max(Vector2.ZERO).length()+minf(maxf(q.x,q.y),0.0)-.16
+    var seal:float=smoothstep(-.05,.035,d)
     var fine:float=1.0-smoothstep(.004,.018,absf(d+.065))
     var lower:float=smoothstep(-.62,.85,y)
     var side:float=smoothstep(.50,.96,absf(x))
     # Tint only; reflections remain renderer-generated from the actual
     # curved normals and original clearcoat. The quiet atlas island stays white.
     var shade:float=lerpf(1.0,.73,lower)*lerpf(1.0,.88,side)
-    var rgb:Vector3=Vector3(shade*.92,shade*.98,shade).lerp(Vector3(.42,.46,.48),seal)
+    var rgb:Vector3=Vector3(shade*.92,shade*.98,shade).lerp(Vector3(.53,.57,.59),seal)
     rgb=rgb.lerp(Vector3(.62,.68,.70),fine*.35)
     var rough:float=lerpf(source_roughness,minf(.45,source_roughness+.20),maxf(seal*.85,fine*.30))
     return Vector4(rgb.x,rgb.y,rgb.z,rough)
@@ -45,13 +46,15 @@ static func _coat(source:StandardMaterial3D)->StandardMaterial3D:
     if source==null or source.normal_enabled or not source.clearcoat_enabled or source.albedo_texture!=null or source.roughness_texture!=null or source.vertex_color_use_as_albedo or source.uv1_triplanar or source.uv1_scale!=Vector3.ONE or source.uv1_offset!=Vector3.ZERO:return null
     if source.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED or source.albedo_color.a<.999 or source.emission_enabled:return null
     var a:=Image.create(SIZE.x,SIZE.y,false,Image.FORMAT_RGB8)
-    var r:=Image.create(SIZE.x,SIZE.y,false,Image.FORMAT_RGB8)
+    # Roughness is a scalar sampled only from red. Avoid two redundant
+    # channels per texel, including all mip levels, without reducing resolution.
+    var r:=Image.create(SIZE.x,SIZE.y,false,Image.FORMAT_R8)
     for y in range(SIZE.y):
         for x in range(SIZE.x):
             var uv:=Vector2((float(x)+.5)/float(SIZE.x),(float(y)+.5)/float(SIZE.y))
             var sample:Vector4=_sample(uv,source.roughness)
             a.set_pixel(x,y,Color(sample.x,sample.y,sample.z,1))
-            r.set_pixel(x,y,Color(sample.w,sample.w,sample.w,1))
+            r.set_pixel(x,y,Color(sample.w,0,0,1))
     if a.generate_mipmaps()!=OK or r.generate_mipmaps()!=OK:return null
     var mat:StandardMaterial3D=source.duplicate() as StandardMaterial3D
     if mat==null:return null
