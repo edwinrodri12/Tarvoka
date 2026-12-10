@@ -6,6 +6,17 @@ func _initialize() -> void:
     call_deferred("_run")
 
 func _run() -> void:
+    # Main activates the production autosave paths during _ready. Never
+    # instantiate it in the developer's or player's real data directory.
+    var original_data_dir := OS.get_user_data_dir()
+    ProjectSettings.set_setting("application/config/use_custom_user_dir", true)
+    ProjectSettings.set_setting("application/config/custom_user_dir_name",
+        "tarvoka-test-main-buttons-%s-%s" % [OS.get_process_id(), Time.get_ticks_usec()])
+    var test_data_dir := OS.get_user_data_dir()
+    if test_data_dir == original_data_dir or ProjectSettings.globalize_path(SaveStore.DEFAULT_PATH).get_base_dir().simplify_path() != test_data_dir.simplify_path() or DirAccess.make_dir_absolute(test_data_dir) != OK:
+        push_error("Main button QA requires a fresh, isolated user data directory")
+        quit(1)
+        return
     # Native Android Buttons need touch-to-mouse emulation enabled.
     assert(ProjectSettings.get_setting("input_devices/pointing/emulate_mouse_from_touch") == true)
 
@@ -43,7 +54,7 @@ func _run() -> void:
     var path: String = SaveStore.DEFAULT_PATH
     var path_abs: String = ProjectSettings.globalize_path(path)
     var had_previous: bool = FileAccess.file_exists(path)
-    # The CI runner uses a disposable user:// directory.
+    # The test has its own disposable user:// directory on every run.
     assert(not had_previous)
     controls["Guardar partida"].pressed.emit()
     assert(FileAccess.file_exists(path))
@@ -75,8 +86,13 @@ func _run() -> void:
     assert(not controls["Terminar turno"].disabled)
     var auto_path := "user://tarvoka_autosave_v1.json"
     assert(FileAccess.file_exists(auto_path))
-    assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(auto_path)) == OK)
-
     main.queue_free()
+    await process_frame
+    for slot in [auto_path,path]:
+        for suffix in ["",".bak",".tmp"]:
+            if FileAccess.file_exists(slot+suffix):
+                assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(slot+suffix)) == OK)
+    assert(DirAccess.remove_absolute(test_data_dir) == OK)
+    print("PASS main button storage isolation: real buttons use temporary profile only")
     print("PASS main UI: end turn, save, load, new game and autosave wired to battle state")
     quit(0)

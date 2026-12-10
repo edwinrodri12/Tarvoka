@@ -156,8 +156,9 @@ jobs:
           unzip -tq build/TARVOKA-debug.apk > /dev/null
           # Fail closed if export silently changes to a non-ARM64 package.
           unzip -Z1 build/TARVOKA-debug.apk | grep -Eq "^lib/arm64-v8a/[^/]+\\.so$"
-          # Record public certificate fingerprint only; never upload keystore/private key.
-          "${ANDROID_HOME}/build-tools/34.0.0/apksigner" verify --print-certs build/TARVOKA-debug.apk | grep -E "Signer #1 certificate SHA-256 digest:" | tee /tmp/tarvoka-cert.txt
+          # Record all APK signer fingerprint rows, never key material or signer names.
+          # The receipt validator rejects extra signers instead of hiding them.
+          "${ANDROID_HOME}/build-tools/34.0.0/apksigner" verify --print-certs build/TARVOKA-debug.apk | grep -E "^Signer #[0-9]+ certificate SHA-256 digest:" | tee /tmp/tarvoka-cert.txt
           echo "Debug signing identity mode: ${TARVOKA_SIGNING_MODE}"
 
       - name: Verify manifest identity and create public build receipt

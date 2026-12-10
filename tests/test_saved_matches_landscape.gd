@@ -8,16 +8,23 @@ func _initialize() -> void:
     call_deferred("_run")
 
 func _run() -> void:
-    # Restore every real file byte-for-byte if run outside isolated CI.
+    # Never delete real saves and rely on reaching the restoration step:
+    # a failed assertion or interrupted test could permanently lose them.
+    var original_data_dir := OS.get_user_data_dir()
+    ProjectSettings.set_setting("application/config/use_custom_user_dir", true)
+    ProjectSettings.set_setting("application/config/custom_user_dir_name",
+        "tarvoka-test-saved-menu-%s-%s" % [OS.get_process_id(), Time.get_ticks_usec()])
+    var test_data_dir := OS.get_user_data_dir()
+    if test_data_dir == original_data_dir or ProjectSettings.globalize_path(Saved.AUTO_PATH).get_base_dir().simplify_path() != test_data_dir.simplify_path() or ProjectSettings.globalize_path(Saved.MANUAL_PATH).get_base_dir().simplify_path() != test_data_dir.simplify_path() or DirAccess.make_dir_absolute(test_data_dir) != OK:
+        push_error("Saved match QA requires a fresh, isolated user data directory")
+        quit(1)
+        return
     var paths := [
         Saved.AUTO_PATH,Saved.AUTO_PATH+".bak",Saved.AUTO_PATH+".tmp",
         Saved.MANUAL_PATH,Saved.MANUAL_PATH+".bak",Saved.MANUAL_PATH+".tmp"
     ]
-    var preserved: Dictionary = {}
     for path in paths:
-        preserved[path] = FileAccess.get_file_as_bytes(path) if FileAccess.file_exists(path) else null
-        if FileAccess.file_exists(path):
-            assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(path)) == OK)
+        assert(not FileAccess.file_exists(path))
 
     var board = Board.new()
     board.autosave_enabled = false
@@ -126,14 +133,12 @@ func _run() -> void:
     assert(Store.load(Saved.AUTO_PATH) == saved_state)
     menu.queue_free()
     board.queue_free()
+    await process_frame
     for path in paths:
         if FileAccess.file_exists(path):
             assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(path)) == OK)
-        if preserved[path] != null:
-            var original_file := FileAccess.open(path,FileAccess.WRITE)
-            assert(original_file != null)
-            original_file.store_buffer(preserved[path])
-            original_file.close()
+    assert(DirAccess.remove_absolute(test_data_dir) == OK)
+    print("PASS saved menu storage isolation: production save names restricted to temporary profile")
 
     print("PASS saved matches: eight-faction preview, landscape, confirmation, cancel, stale file and recovery")
     quit(0)

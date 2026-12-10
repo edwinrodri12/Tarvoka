@@ -28,3 +28,85 @@ Los valores solo se usan al ejecutar manualmente el workflow `TARVOKA Android de
 - La primera APK firmada con una clave **nueva** puede no instalarse encima de una APK previa con firma efímera, aunque el `applicationId` coincida. Una desinstalación podría borrar datos `user://`. Confirmar la política de respaldo/restauración antes de migrar dispositivos.
 - Firma de depuración para pruebas, **no** equivale a la firma/publicación comercial en tiendas.
 - Falta prueba Android física: actualizar en el mismo dispositivo entre dos compilaciones manuales firmadas con la misma clave, manteniendo partidas y autoguardado.
+
+## Procedimiento de comparación de actualizaciones (candidatos de QA)
+
+Este procedimiento complementa, no reemplaza, la prueba de actualización física.
+Los candidatos [#1601](https://github.com/edwinrodri12/Tarvoka/pull/1601) y
+[#1608](https://github.com/edwinrodri12/Tarvoka/pull/1608) deben estar integrados
+en main antes de utilizar el flujo completo. El control de firmante único
+[#1606](https://github.com/edwinrodri12/Tarvoka/pull/1606) se incorporó en
+`d0ad3200`; no acredita la configuración de una clave persistente.
+
+### Preparación de los artefactos
+
+1. Ejecutar `TARVOKA Android debug APK` manualmente en main para cada una de
+   las dos revisiones que se quiera comparar. Usar la clave persistente
+   autorizada si se pretende actualizar sin desinstalar. No compartir secretos.
+2. En ambas ejecuciones exitosas, comprobar que existan los artefactos
+   `TARVOKA-Android-debug-arm64` y `TARVOKA-Android-debug-identity`.
+   Descargar y conservar ambos juntos, etiquetados por ID de ejecución e intento.
+   El pipeline los retiene durante 14 días; un artefacto expirado no es
+   recuperable por el comparador.
+3. No confundir una APK de un PR con una entrega apta para actualizar. Las
+   exportaciones de PR normalmente tienen una identidad efímera diferente.
+   No usar un recibo de otra APK aunque proceda de la misma revisión.
+
+### Comparación offline (cuando #1601 esté integrado)
+
+Extraer los ZIP en carpetas separadas, por ejemplo `previous/` y
+`candidate/`. Desde la raíz del repositorio:
+
+```bash
+python3 tools/check_android_update_compatibility.py \
+  --old-apk previous/TARVOKA-debug.apk \
+  --old-receipt previous/TARVOKA-debug.identity.json \
+  --new-apk candidate/TARVOKA-debug.apk \
+  --new-receipt candidate/TARVOKA-debug.identity.json
+```
+
+El comprobador exige que el tamaño y SHA-256 de cada APK coincidan con su
+recibo de CI. Evalúa el identificador de paquete, el certificado y la versión:
+
+| Código de salida | Interpretación y actuación |
+| --- | --- |
+| 0 | Metadatos compatibles; pasar a pruebas físicas, no declarar actualización verificada. |
+| 1 | Incompatibilidad detectada: revisar `PACKAGE_CHANGED`, `CERTIFICATE_CHANGED` o `VERSION_DOWNGRADE`. No desinstalar ni forzar instalación. |
+| 2 | Evidencia inválida, incompleta o contradictoria. Recuperar los artefactos correctos y repetir la comparación. |
+
+Dos APK con igual versión pueden ser compatibles a nivel de metadatos.
+Si `same_apk_bytes` es verdadero, no se han comparado dos binarios diferentes.
+Ningún resultado certifica que el sistema de guardado migre correctamente.
+
+### Comparación en GitHub Actions (cuando #1608 y #1601 estén integrados)
+
+En Actions, abrir `TARVOKA compare Android release artifacts`, elegir
+`main` e introducir los IDs numéricos de dos ejecuciones manuales de
+exportación exitosas y distintas. No introducir IDs de artefacto ni de job.
+El flujo comprueba repositorio, rama, SHA, intento y procedencia de cada
+recibo; después vuelve a verificar las firmas y los manifiestos con las
+herramientas Android SDK antes de ejecutar el comparador. Conserva el
+informe de compatibilidad cuando el resultado es 0 o 1. Un fallo de
+procedencia, descarga, firma o evidencia detiene el flujo antes de aceptar
+el par. No publica una nueva APK ni usa la clave privada.
+
+### Validación final de actualización en dispositivo (pendiente)
+
+La prueba debe hacerse con un perfil de QA o dispositivo de prueba, no con
+partidas valiosas sin respaldo verificable. Una vez disponibles dos APK
+diferentes con identidad compatible:
+
+- Instalar la primera y crear una partida manual y un autoguardado.
+- Registrar facción, turno, unidades, posiciones, recursos y preferencias;
+  cerrar por completo y volver a abrir para confirmar el estado de partida.
+- Instalar la segunda **como actualización**, sin desinstalar la primera.
+  Si Android rechaza la instalación, conservar la primera y registrar el
+  error; no usar flags de downgrade ni borrar los datos para forzar éxito.
+- Comprobar que ambas partidas se conservan, recuperar la partida, ejecutar
+  una acción legal, guardar y volver a abrir. Anotar versiones, hashes,
+  modelo del dispositivo, resultado y cualquier defecto.
+
+La compatibilidad de metadatos, el éxito del pipeline y la verificación de
+firma no prueban por sí solos que Android acepte la actualización ni que
+se conserven los datos. No marcar estos requisitos como aprobados hasta
+contar con evidencia física.
