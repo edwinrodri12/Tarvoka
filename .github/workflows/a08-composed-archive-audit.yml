@@ -1,0 +1,54 @@
+name: TARVOKA A08 independent composed all-unit archive replay
+on:
+  push:
+    branches: ['qa/a08-ventral-artifact-audit-20261209']
+    paths: ['tools/review_a08_composed_replay.py','tools/test_a08_composed_replay.py','.github/workflows/a08-composed-archive-audit.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 'b47e0e747ec224abbb0bebd4ffbb66c6f651d295'
+          path: reviewed-source
+          persist-credentials: false
+      - name: Verify actual combined package and signed A08 replay
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-pil
+          test "$(git -C reviewed-source rev-parse HEAD)" = 'b47e0e747ec224abbb0bebd4ffbb66c6f651d295'
+          /usr/bin/python3 tools/test_a08_composed_replay.py -v
+          out=build/qa/a08-composed-replay
+          mkdir -p "$out"
+          for spec in '16436193263 package' '16435314694 replay'; do
+            read -r id label <<< "$spec"
+            curl --fail --silent --show-error --location --retry 3 \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" \
+              -o "$out/$label.zip"
+          done
+          printf '%s  %s\n' \
+            3a36bd23088d5945ed46bbf6384f3544bf24f13f5da20e13c0bbf76c4ebdd2a7 "$out/package.zip" \
+            988b2c4c515d9f791a70b1f25cfcea8e723abf7e07920f5dfb9c94702be0fa0c "$out/replay.zip" | sha256sum -c -
+          /usr/bin/python3 tools/review_a08_composed_replay.py \
+            --package "$out/package.zip" --replay "$out/replay.zip" \
+            --source 'b47e0e747ec224abbb0bebd4ffbb66c6f651d295' --source-dir reviewed-source \
+            --replay-sha256 247bded092bdd1cbaa2af60d2cd81f7cc50d284ef6abeca279b90729929ab685 \
+            --out "$out/receipt.json"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: tarvoka-a08-independent-composed-replay
+          path: build/qa/a08-composed-replay/receipt.json
+          retention-days: 14
