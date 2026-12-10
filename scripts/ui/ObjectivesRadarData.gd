@@ -14,6 +14,11 @@ const MAX_ALERT_ROWS := 12
 # enemies, live enemy property changes, fuel/ammo guesses or hidden routes.
 # "Main mission" is derived from the active mode's actual win condition.
 static func build(state: Dictionary, viewer: int = 0) -> Dictionary:
+    return _build(state,viewer,null)
+
+# Internal path used only by the combined drawer builder. The public
+# entrypoint never accepts external vision or roster overrides.
+static func _build(state: Dictionary, viewer: int, context: Variant) -> Dictionary:
     var empty := {"valid":false,"heading":"","summary":"","objective":"","details":"",
         "sites":[],"relays":[],"alerts":[],"income":0,"owned_cities":0,
         "owned_bases":0,"alert_count":0}
@@ -25,12 +30,12 @@ static func build(state: Dictionary, viewer: int = 0) -> Dictionary:
     var game_finished: bool = ReviewVisibility.finished(state)
     var economy: Dictionary = state["economy"] if state.get("economy") is Dictionary else {}
     # Sites and relay owners use exactly the same internally derived sight.
-    var projection: Dictionary = SiteOverlays.strategic_projection(state,viewer)
+    var projection: Dictionary = context["strategic"] if context is Dictionary else SiteOverlays.strategic_projection(state,viewer)
     var funds: Variant = economy.get("credits")
     var credits: String = "—"
     if funds is Array and funds.size() == 2 and funds[viewer] is int and funds[viewer] >= 0:
         credits = str(funds[viewer])
-    var friendly: Array[Dictionary] = Navigation.public_friendly_rows(state,viewer)
+    var friendly: Array[Dictionary] = context["friendly"] if context is Dictionary else Navigation.public_friendly_rows(state,viewer)
     data["summary"] = "%s unidades · %s créditos" % [friendly.size(),credits]
     if state.get("control") is Dictionary:
         var control: Dictionary = state["control"]

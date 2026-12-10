@@ -266,8 +266,9 @@ func refresh_from_state(state: Dictionary, viewer: int = 0, vs_ai: bool = false,
         return
     _projection_signature = signature
     projection_refresh_count += 1
-    var data: Dictionary = Data.build(state,viewer)
-    var priorities: Dictionary = TacticalAlerts.build(state,viewer,vs_ai)
+    var drawer: Dictionary = TacticalAlerts.build_drawer(state,viewer,vs_ai)
+    var data: Dictionary = drawer["overview"]
+    var priorities: Dictionary = drawer["priorities"]
     if data == _data and priorities == _priorities:
         return
     var tab: int = tabs.current_tab
