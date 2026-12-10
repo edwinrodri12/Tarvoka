@@ -30,7 +30,7 @@ func delta(a:Image,b:Image)->Dictionary:
         maximum=maxi(maximum,d)
     return {"exact":x==y,"changed":changed,"over_3":over,"max_delta":maximum}
 
-func capture(view:SubViewport,path:String)->Image:
+func capture(view:SubViewport,path:String,physical:bool=false)->Image:
     await process_frame
     await process_frame
     await RenderingServer.frame_post_draw
@@ -45,7 +45,22 @@ func capture(view:SubViewport,path:String)->Image:
             var color:Color=image.get_pixel(x,y)
             check(color.a>0.99,"opaque framebuffer")
             colors[color.to_rgba32()]=true
-    check(colors.size()>16,"nonuniform framebuffer")
+    if physical:
+        # The unshaded geometry pass must be exactly two opaque colors.
+        # Count every pixel, not just sparse samples; reject empty masks.
+        var bg:Color=image.get_pixel(0,0)
+        var white_count:int=0
+        var background_count:int=0
+        for y in range(HEIGHT):
+            for x in range(WIDTH):
+                var p:Color=image.get_pixel(x,y)
+                if p==Color.WHITE:
+                    white_count+=1
+                elif p==bg:
+                    background_count+=1
+        check(bg!=Color.WHITE and bg.a==1.0 and white_count>0 and background_count>0 and white_count+background_count==WIDTH*HEIGHT,"exact opaque two-color geometry mask")
+    else:
+        check(colors.size()>16,"nonuniform framebuffer")
     check(image.save_png(path)==OK,"save actual raster")
     return image
 
@@ -121,7 +136,7 @@ func physical_mask(view:SubViewport,model:Node3D,path:String)->Image:
         var m:MeshInstance3D=parts[name]
         originals[name]=m.material_override
         m.material_override=white
-    var image:Image=await capture(view,path)
+    var image:Image=await capture(view,path,true)
     for name in parts:
         var m:MeshInstance3D=parts[name]
         m.material_override=originals[name]
