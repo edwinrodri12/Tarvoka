@@ -2,6 +2,12 @@ name: TARVOKA Android cross-revision migration QA
 on:
   pull_request:
     paths:
+      - 'scripts/core/SaveStore.gd'
+      - 'scripts/core/SaveCodec.gd'
+      - 'scripts/core/BattleSession.gd'
+      - 'scripts/ui/DisplayPreferences.gd'
+      - 'tests/android_update_persistence/**'
+      - 'tools/qa/android_update_persistence.sh'
       - 'tools/qa/prepare_android_cross_revision.py'
       - 'tools/qa/test_prepare_android_cross_revision.py'
       - '.github/workflows/android-cross-revision-qa.yml'
@@ -111,7 +117,7 @@ jobs:
           disable-animations: true
           script: cd candidate && bash tools/qa/android_update_persistence.sh
       - name: Verify historical and candidate runtime source identity
-        run: python3 candidate/tools/qa/prepare_android_cross_revision.py verify candidate/artifacts/android_update/source-revisions.json candidate/artifacts/android_update
+        run: python3 candidate/tools/qa/prepare_android_cross_revision.py verify candidate/artifacts/android_update/source-revisions.json candidate/artifacts/android_update previous candidate
       - uses: actions/upload-artifact@v4
         if: always()
         with:

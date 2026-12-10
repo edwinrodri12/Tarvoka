@@ -1,5 +1,4 @@
 """Real local Git fixtures; no Godot or Android execution is claimed."""
-import copy
 import json
 from pathlib import Path
 import subprocess
@@ -116,7 +115,38 @@ version/name="0.1.0"
     def test_runtime_source_identity(self):
         identity = self.prepare()
         self.receipts(identity)
-        migration.verify(self.receipt, self.root)
+        migration.verify(self.receipt, self.root, self.previous, self.candidate)
+
+    def test_recheck_rejects_modified_core_or_harness_after_preparation(self):
+        identity = self.prepare()
+        self.receipts(identity)
+        for root, relative in ((self.previous, migration.CORE[0]),
+                               (self.candidate, migration.CORE[1]),
+                               (self.candidate, "qa_android_update/runner.gd")):
+            path = root / relative
+            original = path.read_bytes()
+            path.write_bytes(original + b"changed")
+            with self.subTest(path=relative), self.assertRaises(ValueError):
+                migration.verify(self.receipt, self.root, self.previous, self.candidate)
+            path.write_bytes(original)
+        migration.verify(self.receipt, self.root, self.previous, self.candidate)
+
+    def test_recheck_rejects_forged_source_manifest(self):
+        identity = self.prepare()
+        self.receipts(identity)
+        for key in ("commit", "runner_sha256", "files", "changed_core_files"):
+            data = json.loads(json.dumps(identity))
+            if key == "commit":
+                data["candidate"][key] = "1" * 40
+            elif key == "runner_sha256":
+                data["candidate"][key] = "2" * 64
+            elif key == "files":
+                data["candidate"][key][migration.CORE[0]]["sha256"] = "3" * 64
+            else:
+                data[key] = []
+            self.receipt.write_text(json.dumps(data))
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                migration.verify(self.receipt, self.root, self.previous, self.candidate)
 
     def test_runtime_rejects_wrong_revision_or_status(self):
         identity = self.prepare()
@@ -128,14 +158,17 @@ version/name="0.1.0"
                                      ("relaunch", "runtime_os", "Linux"),
                                      ("seed", "android_feature", False),
                                      ("relaunch", "physical_phone", True),
-                                     ("upgrade", "failures", ["error"])):
+                                     ("upgrade", "failures", ["error"]),
+                                     ("seed", "schema", True),
+                                     ("seed", "build_phase", True),
+                                     ("upgrade", "stage", "relaunch")):
             self.receipts(identity)
             path = self.root / f"{stage}-receipt.json"
             row = json.loads(path.read_text())
             row[field] = value
             path.write_text(json.dumps(row))
             with self.subTest(stage=stage, field=field), self.assertRaises(ValueError):
-                migration.verify(self.receipt, self.root)
+                migration.verify(self.receipt, self.root, self.previous, self.candidate)
 
 
 if __name__ == "__main__":
