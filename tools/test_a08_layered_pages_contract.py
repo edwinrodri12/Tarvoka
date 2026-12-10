@@ -9,13 +9,14 @@ shell=textwrap.dedent(w[w.index(start):w.index(end)])
 legacy=['check-a08.cjs','studio-version.json','check-ventral.cjs','ventral/receipt.json']
 layer=['check_a08_shared_webgl.cjs','check_a08_ventral_webgl.cjs','layered-pck.json',
        'check_a08_nine_mode_webgl.cjs','nine/receipt.json','check_a08_ten_mode_webgl.cjs',
-       'ten/receipt.json','check_a08_eleven_mode_webgl.cjs','eleven/receipt.json']
+       'ten/receipt.json','check_a08_eleven_mode_webgl.cjs','eleven/receipt.json',
+       'check_a08_twelve_mode_webgl.cjs','twelve/receipt.json']
 class Replay(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.root=Path(self.temp.name)
         self.env=dict(os.environ,EXPECTED_A08_VENTRAL_REVIEW='ventral-v1',
             EXPECTED_A08_RELIEF_REVIEW='relief-v1',EXPECTED_A08_AFT_REVIEW='aft-v1',
-            EXPECTED_A08_SKIN_REVIEW='skin-v1',EXPECTED_A08_DORSAL_REVIEW='dorsal-v1')
+            EXPECTED_A08_SKIN_REVIEW='skin-v1',EXPECTED_A08_DORSAL_REVIEW='dorsal-v1',EXPECTED_A08_SATIN_REVIEW='satin-v1')
         for n in legacy+layer:
             p=self.root/n;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(n)
         self.sign(legacy+layer)
@@ -36,8 +37,12 @@ class Replay(unittest.TestCase):
         for n in layer:
             self.sign([x for x in legacy+layer if x!=n])
             self.assertNotEqual(self.gate().returncode,0,n)
+    def test_eleven_compatible(self):
+        self.sign(legacy+layer[:-2])
+        self.env['EXPECTED_A08_SATIN_REVIEW']=''
+        self.assertEqual(self.gate().returncode,0)
     def test_legacy(self):
         self.sign(legacy)
-        for k in ('RELIEF','AFT','SKIN','DORSAL'):self.env['EXPECTED_A08_'+k+'_REVIEW']=''
+        for k in ('RELIEF','AFT','SKIN','DORSAL','SATIN'):self.env['EXPECTED_A08_'+k+'_REVIEW']=''
         self.assertEqual(self.gate().returncode,0)
 if __name__=='__main__':unittest.main()
