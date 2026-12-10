@@ -1055,6 +1055,7 @@ func _guard_web_controls_snapshot()->Dictionary:
             "Orejeras PBR · comparar": key="ear_panel"
             "Cristal óptico": key="visor_laminate"
             "Coraza PBR": key="chest_panel"
+            "Frente": key="front"
             "Perfil": key="profile"
         if not key.is_empty():
             var font: Font=button.get_theme_font("font")
