@@ -3562,12 +3562,27 @@ jobs:
                       info['a08_wing_review'] = 'wing-v1'
               if b'revision-ventral' in wing_adapter:
                   assert info.get('a08_wing_review') == 'wing-v1', 'Missing wing predecessor for A08 ventral'
-                  assert all(marker in wing_adapter for marker in (b'res://scripts/ui/A08VentralServiceReview.gd',b'_a08_ventral_requested',b'A08VentralReview.FLAG',b'A08VentralReview.apply',b'_a08_ventral_fitting_evidence')), 'Incomplete A08 ventral Studio integration'
+                  assert all(marker in wing_adapter for marker in (b'res://scripts/ui/A08VentralServiceReview.gd',b'_a08_ventral_requested',b'A08VentralReview.FLAG',b'_a08_ventral_fitting_evidence')), 'Incomplete A08 ventral Studio integration'
+                  assert b'A08VentralReview.apply' in wing_adapter or b'A08VentralStack.set_level' in wing_adapter, 'Incomplete A08 ventral Studio integration'
                   ventral_source = Path('scripts/ui/A08VentralServiceReview.gd')
                   assert ventral_source.is_file() and ventral_source.stat().st_size > 0, 'Missing A08 ventral dependency'
                   assert b'const FLAG:String="a08_ventral_service_review"' in ventral_source.read_bytes(), 'Wrong A08 ventral source'
                   info['a08_ventral_source_sha256'] = hashlib.sha256(ventral_source.read_bytes()).hexdigest()
                   info['a08_ventral_review'] = 'ventral-v1'
+              if b'revision-rejillas' in wing_adapter or b'revision-refuerzos' in wing_adapter:
+                  assert info.get('a08_ventral_review')=='ventral-v1', 'Missing ventral predecessor for A08 stack'
+                  assert all(marker in wing_adapter for marker in (b'revision-rejillas',b'revision-refuerzos',b'A08VentralStack.set_level',b'_a08_ventral_level_requested',b'_a08_stack_evidence',b'A08ReliefReview.parts',b'A08AftReview.parts')), 'Incomplete A08 dorsal/ventral stack Studio'
+                  for name,key,marker in [
+                      ('A08VentralDetailStack','a08_ventral_stack_source_sha256','const MAX_LEVEL:int=3'),
+                      ('A08VentralReliefReview','a08_relief_source_sha256','const FLAG:String="a08_ventral_relief_review"'),
+                      ('A08AftVentralRailsReview','a08_aft_source_sha256','const FLAG:String="a08_aft_rails_review"')]:
+                      dep=Path('scripts/ui/'+name+'.gd')
+                      assert dep.is_file() and dep.stat().st_size>0, 'Missing A08 stack dependency '+name
+                      assert marker.encode() in dep.read_bytes(), 'Wrong A08 stack dependency '+name
+                      assert ('res://scripts/ui/'+name+'.gd').encode() in wing_adapter, 'Missing A08 stack preload '+name
+                      info[key]=hashlib.sha256(dep.read_bytes()).hexdigest()
+                  info['a08_relief_review']='relief-v1'
+                  info['a08_aft_review']='aft-v1'
           required_ventral = Path('/tmp/tarvoka-a08-required-ventral-review')
           if required_ventral.is_file():
               assert info.get('a08_ventral_review') == required_ventral.read_text().strip(), 'Required A08 ventral review lost during export'
@@ -3683,16 +3698,24 @@ jobs:
               ('revision-paneles', 'Paneles · revisión', 'a08_neutral_review'),
               ('revision-alas', 'Alas · revisión', 'a08_wing_review'),
               ('revision-ventral', 'Vientre · revisión', 'a08_ventral_review'),
+              ('revision-rejillas', 'Rejillas · revisión', 'a08_relief_review'),
+              ('revision-refuerzos', 'Refuerzos · revisión', 'a08_aft_review'),
           ]
           a08_menu = ''
           if info.get('a08_optional_review') == 'structural-v1':
               links = []
               for mode, label, capability in a08_modes:
-                  expected_mode = {'revision-estructural':'structural-v1','revision-paneles':'neutral-v1','revision-alas':'wing-v1','revision-ventral':'ventral-v1'}.get(mode,'conformal-v1')
+                  expected_mode = {'revision-estructural':'structural-v1','revision-paneles':'neutral-v1','revision-alas':'wing-v1','revision-ventral':'ventral-v1','revision-rejillas':'relief-v1','revision-refuerzos':'aft-v1'}.get(mode,'conformal-v1')
                   if mode and info.get(capability) != expected_mode:
                       continue
                   if mode == 'revision-ventral' and (info.get('a08_wing_review') != 'wing-v1' or not re.fullmatch('[a-f0-9]{64}',info.get('a08_ventral_source_sha256',''))):
                       continue
+                  if mode in ('revision-rejillas','revision-refuerzos'):
+                      if info.get('a08_ventral_review')!='ventral-v1' or info.get('a08_wing_review')!='wing-v1' or info.get('a08_relief_review')!='relief-v1':
+                          continue
+                      keys=['a08_ventral_source_sha256','a08_ventral_stack_source_sha256','a08_relief_source_sha256']
+                      if mode=='revision-refuerzos':keys.append('a08_aft_source_sha256')
+                      if not all(re.fullmatch('[a-f0-9]{64}',info.get(key,'')) for key in keys):continue
                   href = '?unidad=a08' + ('&amp;arte=' + mode if mode else '')
                   links.append('<a data-a08-mode="' + mode + '" href="' + href + '">' + html.escape(label) + '</a>')
               if info.get('a08_engine_macro') == 'rear-pair-v1' and info.get('a08_exhaust_review') == 'conformal-v1':
