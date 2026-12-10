@@ -92,7 +92,62 @@ func _manufacturing_proof()->void:
     check(changed>=40 and outside_exact and slot_exact and symmetry,"local symmetric detail; existing slots and non-front atlas preserved")
     print("GUARD MANUFACTURED PANEL changed_height_texels=",changed)
 
+# Frozen pre-optimization sampler: all mip levels must remain byte-identical.
+func _reference_maps(roughness:float)->Array[Image]:
+    var a:=Image.create(Relief.TEX_SIZE.x,Relief.TEX_SIZE.y,false,Image.FORMAT_RGB8)
+    var r:=Image.create(Relief.TEX_SIZE.x,Relief.TEX_SIZE.y,false,Image.FORMAT_RGB8)
+    var n:=Image.create(Relief.TEX_SIZE.x,Relief.TEX_SIZE.y,false,Image.FORMAT_RGB8)
+    var step:=Vector2(1.0/float(Relief.TEX_SIZE.x),1.0/float(Relief.TEX_SIZE.y))
+    for y in range(Relief.TEX_SIZE.y):
+        for x in range(Relief.TEX_SIZE.x):
+            var uv:=Vector2((float(x)+.5)*step.x,(float(y)+.5)*step.y)
+            var depth:float=clampf(-Relief._height(uv)/.018,0.0,1.0)
+            var tone:float=lerpf(1.0,.42,depth)
+            var gloss:float=lerpf(roughness,minf(1.0,roughness+.12),depth)
+            var dx:float=(Relief._height(uv+Vector2(step.x,0))-Relief._height(uv-Vector2(step.x,0)))/(2.0*step.x)
+            var dy:float=(Relief._height(uv+Vector2(0,step.y))-Relief._height(uv-Vector2(0,step.y)))/(2.0*step.y)
+            var v:=Vector3(-dx*.45,-dy*.45,1.0).normalized()
+            a.set_pixel(x,y,Color(tone,tone,tone,1))
+            r.set_pixel(x,y,Color(gloss,gloss,gloss,1))
+            n.set_pixel(x,y,Color(v.x*.5+.5,v.y*.5+.5,v.z*.5+.5,1))
+    check(a.generate_mipmaps()==OK and r.generate_mipmaps()==OK and n.generate_mipmaps(true)==OK,"reference mipmaps")
+    return [a,r,n]
+
+func _height_grid_proof()->void:
+    var stride:int=Relief.TEX_SIZE.x+2
+    var step:=Vector2(1.0/float(Relief.TEX_SIZE.x),1.0/float(Relief.TEX_SIZE.y))
+    var grid:PackedFloat64Array=Relief._height_grid(step)
+    check(grid.size()==stride*(Relief.TEX_SIZE.y+2),"bounded height grid")
+    var exact:bool=true
+    for y in range(Relief.TEX_SIZE.y):
+        for x in range(Relief.TEX_SIZE.x):
+            var i:int=(y+1)*stride+x+1
+            var uv:=Vector2((float(x)+.5)*step.x,(float(y)+.5)*step.y)
+            exact=exact and grid[i]==Relief._height(uv) and grid[i+1]==Relief._height(uv+Vector2(step.x,0)) and grid[i-1]==Relief._height(uv-Vector2(step.x,0)) and grid[i+stride]==Relief._height(uv+Vector2(0,step.y)) and grid[i-stride]==Relief._height(uv-Vector2(0,step.y))
+    check(exact,"every centre and neighbour equals original height sampler")
+    var reference_usec:int=0
+    var optimized_usec:int=0
+    for roughness in [0.0,.17,.42,.68,.88,.99,1.0]:
+        var source:=StandardMaterial3D.new()
+        source.roughness=roughness
+        var started:int=Time.get_ticks_usec()
+        var reference:Array[Image]=_reference_maps(source.roughness)
+        reference_usec+=Time.get_ticks_usec()-started
+        started=Time.get_ticks_usec()
+        var mat:StandardMaterial3D=Relief._coat(source)
+        optimized_usec+=Time.get_ticks_usec()-started
+        if mat==null:
+            check(false,"optimized material")
+            continue
+        var textures:Array=[mat.albedo_texture,mat.roughness_texture,mat.normal_texture]
+        for i in range(3):
+            var image:Image=textures[i].get_image()
+            check(image!=null and image.get_format()==reference[i].get_format() and image.get_size()==reference[i].get_size() and image.has_mipmaps() and image.get_data()==reference[i].get_data(),"all mip bytes unchanged "+str(roughness)+" map "+str(i))
+        check(not source.normal_enabled and source.albedo_texture==null and source.roughness_texture==null,"source material untouched")
+    print("GUARD HEIGHT GRID samples=",grid.size()," baseline=",Relief.TEX_SIZE.x*Relief.TEX_SIZE.y*5," reference_usec=",reference_usec," optimized_usec=",optimized_usec)
+
 func _run()->void:
+    _height_grid_proof()
     _manufacturing_proof()
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(RELIEF_OUT))==OK,"output")
     check(Relief.mesh_with_uv(null)==null,"null rejected")

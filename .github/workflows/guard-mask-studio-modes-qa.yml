@@ -1,7 +1,7 @@
 name: TARVOKA isolated Guard mask Studio mode QA
 on:
   push:
-    branches: ['art/guard-mask-studio-modes-20261209', 'qa/guard-mask-mode-transaction-20261209', 'qa/guard-mask-four-mode-combined-20261209']
+    branches: ['art/guard-mask-studio-modes-20261209', 'qa/guard-mask-mode-transaction-20261209', 'qa/guard-mask-four-mode-combined-20261209', 'art/guard-manufactured-pbr-optimized-20261210']
     paths:
       - 'scripts/ui/InfantryGuardMaskStudioModes.gd'
       - 'scripts/ui/BastionStudioAdapter.gd'

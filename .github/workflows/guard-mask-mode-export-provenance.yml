@@ -1,7 +1,7 @@
 name: TARVOKA Guard optional four-mode export provenance
 on:
   push:
-    branches: ['qa/guard-mask-mode-export-provenance-20261209']
+    branches: ['qa/guard-mask-mode-export-provenance-20261209', 'art/guard-manufactured-pbr-optimized-20261210']
     paths:
       - 'tools/audit_guard_webgl_provenance.py'
       - 'tools/test_audit_guard_webgl_provenance.py'

@@ -39,6 +39,19 @@ static func _height(uv:Vector2)->float:
         return 0.0
     return -maxf(.018*_slot(p),maxf(.0045*_seam(p),.009*_mount(p)))
 
+# One padded height grid supplies the exact five samples for each texel.
+# 128x64 power-of-two dimensions make every centre and neighbour UV
+# binary-exact; Float64 storage preserves the scalar height calculation.
+static func _height_grid(step:Vector2)->PackedFloat64Array:
+    var stride:int=TEX_SIZE.x+2
+    var heights:=PackedFloat64Array()
+    heights.resize(stride*(TEX_SIZE.y+2))
+    for y in range(-1,TEX_SIZE.y+1):
+        for x in range(-1,TEX_SIZE.x+1):
+            var uv:=Vector2((float(x)+.5)*step.x,(float(y)+.5)*step.y)
+            heights[(y+1)*stride+x+1]=_height(uv)
+    return heights
+
 static func _coat(source:StandardMaterial3D)->StandardMaterial3D:
     if source==null or source.normal_enabled or source.albedo_texture!=null or source.roughness_texture!=null or source.vertex_color_use_as_albedo:
         return null
@@ -46,14 +59,16 @@ static func _coat(source:StandardMaterial3D)->StandardMaterial3D:
     var rough:=Image.create(TEX_SIZE.x,TEX_SIZE.y,false,Image.FORMAT_RGB8)
     var normal:=Image.create(TEX_SIZE.x,TEX_SIZE.y,false,Image.FORMAT_RGB8)
     var step:=Vector2(1.0/float(TEX_SIZE.x),1.0/float(TEX_SIZE.y))
+    var stride:int=TEX_SIZE.x+2
+    var heights:PackedFloat64Array=_height_grid(step)
     for y in range(TEX_SIZE.y):
         for x in range(TEX_SIZE.x):
-            var uv:=Vector2((float(x)+.5)*step.x,(float(y)+.5)*step.y)
-            var depth:float=clampf(-_height(uv)/.018,0.0,1.0)
+            var index:int=(y+1)*stride+x+1
+            var depth:float=clampf(-heights[index]/.018,0.0,1.0)
             var tone:float=lerpf(1.0,.42,depth)
             var gloss:float=lerpf(source.roughness,minf(1.0,source.roughness+.12),depth)
-            var dx:float=(_height(uv+Vector2(step.x,0))-_height(uv-Vector2(step.x,0)))/(2.0*step.x)
-            var dy:float=(_height(uv+Vector2(0,step.y))-_height(uv-Vector2(0,step.y)))/(2.0*step.y)
+            var dx:float=(heights[index+1]-heights[index-1])/(2.0*step.x)
+            var dy:float=(heights[index+stride]-heights[index-stride])/(2.0*step.y)
             var n:=Vector3(-dx*.45,-dy*.45,1.0).normalized()
             albedo.set_pixel(x,y,Color(tone,tone,tone,1))
             rough.set_pixel(x,y,Color(gloss,gloss,gloss,1))
