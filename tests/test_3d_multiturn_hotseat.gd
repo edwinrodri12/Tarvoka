@@ -1,5 +1,7 @@
 extends SceneTree
 
+const Storage = preload("res://tests/helpers/ExternalQaProfile.gd")
+
 # End-to-end Godot 3D multi-turn regression, including the local second side.
 # No mocking of movement/combat outcomes. The authoritative battle engine
 # handles every committed turn and order.
@@ -271,6 +273,10 @@ func _test_attack(main: Control) -> void:
     assert(board.pending_order.is_empty())
 
 func _run() -> void:
+    if not Storage.begin(["user://tarvoka_autosave_v1.json", "user://tarvoka_battle_v1.json", "user://tarvoka_display_preferences_v1.cfg"]):
+        push_error("3d_multiturn_hotseat QA requires a pre-start isolated profile; use tools/run_isolated_godot_qa.py")
+        quit(1)
+        return
     var main: Control = load("res://scenes/Main.tscn").instantiate()
     root.add_child(main)
     await process_frame
@@ -297,4 +303,9 @@ func _run() -> void:
     print("PASS 3D external order sync: four returns, two external and two local releases, equal-hash replacement and modal isolation")
     print("PASS 3D external order return: four exact tickets, read-only 3D controls and 2D cancellation across both sides")
     print("PASS TARVOKA 3D multi-turn hotseat: both sides, own fog, camera gestures, safe movement, attack, round trip")
+    if not Storage.finish():
+        push_error("3d_multiturn_hotseat QA profile changed during test")
+        quit(1)
+        return
+    print("PASS 3d_multiturn_hotseat profile isolation: temporary player data preserved through native scene lifecycle")
     quit(0)
