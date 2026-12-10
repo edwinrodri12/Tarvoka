@@ -7,6 +7,9 @@ const Hints = preload("res://scripts/core/TacticalHints.gd")
 const Preview = preload("res://scripts/ui/CombatPreviewData.gd")
 const PreviewPanel = preload("res://scripts/ui/CombatPreviewPanel.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
+const BattleActions = preload("res://scripts/core/BattleActions.gd")
+const Terrain = preload("res://scripts/core/TerrainTactics.gd")
+const Domains = preload("res://scripts/core/Domains.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -25,6 +28,7 @@ func _run() -> void:
     var forecast: Dictionary = Preview.estimate(state,preview_order)
     _check_forecast_public_authority(map)
     _check_outcome_consistency(map)
+    _check_shared_attack_observation()
     assert(bool(forecast["valid"]))
     assert(int(forecast["enemy_loss"]) == mini(int(defender["hp"]),int(hinted["damage"])))
     assert(int(forecast["counter_max"]) == int(hinted["counter_damage"]))
@@ -400,3 +404,146 @@ func _check_outcome_consistency(map: Array) -> void:
     assert(legal==16 and denied==28 and recovered==28)
     panel.queue_free()
     print("PASS combat outcome consistency: 16 real forecasts, 28 contradictory outcomes denied, 28 native recoveries, immutable states")
+
+# Frozen prior forecast from 58378c05, with its independent observation.
+static func _legacy_estimate(state: Dictionary, pending: Dictionary) -> Dictionary:
+    var none: Dictionary = {"valid":false,"reason":"Sin ataque preparado"}
+    if not pending.get("kind") is String or pending["kind"] != "attack" or not pending.get("unit_id") is String or not pending.get("target_id") is String:
+        return none
+    var attacker_id: String = pending["unit_id"]
+    var defender_id: String = pending["target_id"]
+    var cell: Variant = pending.get("cell")
+    if attacker_id.is_empty() or defender_id.is_empty() or attacker_id == defender_id or not cell is Vector2i:
+        return none
+    if not state.get("faction") is int or state["faction"] not in [0,1] or not state.get("winner") is int or state["winner"] != -1 or not state.get("units") is Array or not state.get("terrain") is Array:
+        return none
+    var faction: int = state["faction"]
+    var own: Dictionary = {}
+    for unit in state["units"]:
+        if Preview._public_actor(unit,attacker_id,faction):
+            own = unit
+            break
+    if own.is_empty():
+        return none
+    # Check only the projected roster for the target. Do not distinguish
+    # unseen enemies from nonexistent or malformed targets in the response.
+    var observed: Dictionary = Visibility.observed_state(state,faction)
+    var opponent: Dictionary = {}
+    for enemy in observed.get("units",[]):
+        if Preview._public_actor(enemy,defender_id,1-faction) and enemy["pos"] == cell:
+            opponent = enemy
+            break
+    var unavailable: Dictionary = {"valid":false,"reason":"Objetivo fuera de alcance. Cancela la orden."}
+    if opponent.is_empty():
+        return unavailable
+    var entry: Dictionary = Hints.attack_options(state,attacker_id,cell).get(defender_id,{})
+    if entry.is_empty():
+        return unavailable
+    var dealt: int = maxi(0,int(entry.get("damage",0)))
+    var possible_counter: int = maxi(0,int(entry.get("counter_damage",0)))
+    var own_hp: int = maxi(0,int(own.get("hp",0)))
+    var enemy_hp: int = maxi(0,int(opponent.get("hp",0)))
+    var own_role: String = str(own.get("role",""))
+    var is_consumable: bool = own_role in BattleActions.ONE_WAY_ROLES
+    var enemy_role: String = str(opponent.get("role",""))
+    var attack_bonus: int = int(entry.get("terrain_attack_bonus",0))
+    var defender_cover: int = int(entry.get("terrain_defense_cover",0))
+    var flank: bool = bool(entry.get("flanked",false))
+    var notes: Array[String] = []
+    if Domains.domain(own) == Domains.GROUND and Domains.domain(opponent) == Domains.GROUND:
+        var own_ground: String = Terrain.tile_at(state["terrain"],own["pos"])
+        var enemy_ground: String = Terrain.tile_at(state["terrain"],opponent["pos"])
+        var height_advantage: int = Terrain.height_of(own_ground) - Terrain.height_of(enemy_ground)
+        if height_advantage > 0:
+            notes.append("Ataque desde altura: +1")
+        elif height_advantage < 0:
+            notes.append("Ataque cuesta arriba: -1")
+    if attack_bonus != 0:
+        notes.append("Posición: ataque %+d" % attack_bonus)
+    if defender_cover > 0:
+        notes.append("Cobertura enemiga: +%d" % defender_cover)
+    if flank:
+        notes.append("Flanqueo activo")
+    if notes.is_empty():
+        notes.append("Sin modificadores de terreno")
+    if is_consumable:
+        notes.append("Munición de un solo uso: el atacante se consume al impactar")
+    return {
+        "valid":true,
+        "attacker":Roles.label(own_role),"defender":Roles.label(enemy_role),
+        "attacker_id":attacker_id,"defender_id":defender_id,
+        "attacker_hp":own_hp,"defender_hp":enemy_hp,
+        "enemy_loss":mini(enemy_hp,dealt),
+        "counter_max":mini(own_hp,possible_counter),
+        "attacker_after_min":0 if is_consumable else maxi(0,own_hp-possible_counter),
+        "consumed":is_consumable,
+        "defender_after":maxi(0,enemy_hp-dealt),
+        "lethal":bool(entry.get("defeated",false)),
+        "explanation":"  ·  ".join(notes),
+        "counter_note":"Respuesta enemiga MAXIMA estimada. La municion y reaccion rival no son visibles."
+    }
+
+func _check_shared_attack_observation() -> void:
+    var exact_count:int=0
+    var masked_count:int=0
+    var invalid_count:int=0
+    var pairs:int=0
+    for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
+        var terrain:Array=[]
+        for y in range(dims.y):
+            var row:Array=[]
+            for x in range(dims.x):
+                row.append("forest" if (x+y)%7==0 else "plain")
+            terrain.append(row)
+        for side in [0,1]:
+            for fog in [false,true]:
+                for role in ["line","fpv"]:
+                    var own:Dictionary=Roles.make_unit("A",side,Vector2i(3,3),role)
+                    var foe:Dictionary=Roles.make_unit("X",1-side,Vector2i(4,3),"line")
+                    var remote:Dictionary=Roles.make_unit("REMOTE",1-side,Vector2i(dims.x-1,dims.y-1),"tank")
+                    var army:Array=[own,foe,remote]
+                    for i in range(6):
+                        army.append(Roles.make_unit("SUPPORT%d"%i,side,Vector2i(i+1,0),"line"))
+                    var state:Dictionary=Session.start(army,terrain,side,fog)
+                    var frozen:Dictionary=state.duplicate(true)
+                    var order:Dictionary={"kind":"attack","unit_id":"A","target_id":"X","cell":Vector2i(4,3)}
+                    var expected:Dictionary=_legacy_estimate(state,order)
+                    assert(expected["valid"] and Preview.estimate(state,order)==expected)
+                    var quote:Dictionary=Hints.attack_options_with_public_targets(state,"A",order["cell"])
+                    assert(quote["options"]==Hints.attack_options(state,"A",order["cell"]) and quote["targets"].size()==1)
+                    var target:Dictionary=quote["targets"]["X"]
+                    assert(target.size()==6 and target["id"]=="X" and target["hp"]==foe["hp"] and target["pos"]==foe["pos"] and target["role"]=="line")
+                    for field in ["ammo","fuel","acted","moved","reacted","supply_used","attack","defense"]:
+                        assert(not target.has(field))
+                    target["hp"]=9999
+                    assert(state==frozen and Preview.estimate(state,order)==expected)
+                    exact_count+=1
+                    for patch in [{"ammo":"PRIVATE","fuel":{}},{"reacted":true,"moved":false}]:
+                        var masked:Dictionary=state.duplicate(true)
+                        masked["units"][1].merge(patch,true)
+                        var before:Dictionary=masked.duplicate(true)
+                        assert(Preview.estimate(masked,order)==expected and _legacy_estimate(masked,order)==expected and masked==before)
+                        masked_count+=1
+                    for target_order in [{"target_id":"MISSING"},{"target_id":"REMOTE","cell":remote["pos"]},{"cell":Vector2i(-1,-1)}]:
+                        var invalid:Dictionary=order.duplicate(true)
+                        invalid.merge(target_order,true)
+                        var before:Dictionary=invalid.duplicate(true)
+                        var result:Dictionary=Preview.estimate(state,invalid)
+                        assert(not result["valid"] and result==_legacy_estimate(state,invalid) and invalid==before)
+                        invalid_count+=1
+                    var old_us:int=0
+                    var new_us:int=0
+                    for arm in [0,1,1,0]:
+                        var start:int=Time.get_ticks_usec()
+                        var result:Dictionary=_legacy_estimate(state,order) if arm==0 else Preview.estimate(state,order)
+                        var elapsed:int=Time.get_ticks_usec()-start
+                        assert(result==expected)
+                        if arm==0:
+                            old_us+=elapsed
+                        else:
+                            new_us+=elapsed
+                    print("SHARED_ATTACK_OBSERVATION_AB "+JSON.stringify({"map":str(dims),"side":side,"fog":fog,"role":role,"old_us":old_us/2.0,"new_us":new_us/2.0}))
+                    pairs+=1
+                    assert(state==frozen)
+    assert(exact_count==24 and masked_count==48 and invalid_count==72 and pairs==24)
+    print("PASS shared attack observation: 24 exact forecasts, 48 private field projections, 72 invalid orders, 24 paired samples, detached identities")
