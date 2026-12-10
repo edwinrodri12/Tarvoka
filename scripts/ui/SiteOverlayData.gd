@@ -22,6 +22,11 @@ static func snapshots(state: Dictionary, viewer: int = 0) -> Array:
 # Never accept externally supplied visibility, and keep terminal inspection
 # (historical fog) separate from the active/terminal map projection.
 static func strategic_projection(state: Dictionary, viewer: int = 0) -> Dictionary:
+    return _strategic_projection(state,viewer,null)
+
+# Internal composition only: the caller derives current sight from the
+# same state/viewer. Public inspection and strategic APIs accept no sight.
+static func _strategic_projection(state: Dictionary, viewer: int, current_sight: Variant) -> Dictionary:
     var result: Dictionary = {"sites":[],"visible":{}}
     if viewer not in [0,1] or not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]):
         return result
@@ -33,7 +38,7 @@ static func strategic_projection(state: Dictionary, viewer: int = 0) -> Dictiona
         return result
     var sight: Variant = null
     if ReviewVisibility.fog_active(state):
-        sight = Visibility.sight_snapshot(state,viewer)
+        sight = current_sight if current_sight is Dictionary else Visibility.sight_snapshot(state,viewer)
         result["visible"] = sight["visible"]
     if has_sites:
         result["sites"] = _snapshots(state,viewer,null,sight)
