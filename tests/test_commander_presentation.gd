@@ -2,11 +2,28 @@ extends SceneTree
 
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
+const Storage = preload("res://tests/qa_isolated_user_data.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
 
 func _run() -> void:
+    if not Storage.begin("commander"):
+        push_error("Commander presentation requires an isolated QA profile")
+        quit(1)
+        return
+    # A rejected cleanup must not remove even the first valid file.
+    var probe_path := "user://profile_probe.json"
+    var probe := FileAccess.open(probe_path,FileAccess.WRITE)
+    assert(probe != null)
+    probe.store_string("isolated profile sentinel")
+    probe.close()
+    var profile := OS.get_user_data_dir()
+    assert(not Storage.begin("duplicate"))
+    assert(OS.get_user_data_dir() == profile)
+    for invalid in ["res://profile_probe.json","user://../profile_probe.json","user://nested/profile_probe.json","user://",42]:
+        assert(not Storage.finish([probe_path,invalid]))
+        assert(FileAccess.get_file_as_string(probe_path) == "isolated profile sentinel")
     var scene: PackedScene = load("res://scenes/Main.tscn")
     assert(scene != null)
     var screen: Control = scene.instantiate()
@@ -156,9 +173,11 @@ func _run() -> void:
     assert(board.state["faction"] == 0)
     chooser.hide()
     screen.queue_free()
-    for suffix in ["",".bak",".tmp"]:
-        var path: String = "user://tarvoka_autosave_v1.json"+suffix
-        if FileAccess.file_exists(path):
-            DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+    await process_frame
+    if not Storage.finish(["user://tarvoka_autosave_v1.json",probe_path]):
+        push_error("Commander presentation could not clean isolated QA profile")
+        quit(1)
+        return
+    print("PASS commander profile isolation: five rejected cleanup inputs preserve sentinel; isolated files removed")
     print("PASS commander presentation: eight approved portraits, battle HUD states and portrait/landscape Android layout")
     quit(0)
