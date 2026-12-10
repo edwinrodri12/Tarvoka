@@ -626,4 +626,4 @@ if(require.main===module){
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});
 }
-module.exports={manifest,base,sha,snapshot,press,select,selectWithReceipt,evidence,shellToggle,rgbaDelta,bodyResourceId};
+module.exports={manifest,base,sha,snapshot,press,select,selectWithReceipt,evidence,shellToggle,rgbaDelta,bodyResourceId,dragScrollbar};

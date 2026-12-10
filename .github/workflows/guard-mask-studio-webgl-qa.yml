@@ -1,7 +1,7 @@
 name: TARVOKA isolated native Guard mask Studio WebGL pointer QA
 on:
   push:
-    branches: ['qa/guard-mask-studio-webgl-20261209', 'qa/guard-mask-four-mode-combined-20261209']
+    branches: ['qa/guard-mask-studio-webgl-20261209', 'qa/guard-mask-four-mode-combined-20261209', 'qa/guard-mask-mode-export-provenance-20261209']
     paths:
       - 'tools/check_guard_mask_studio_modes_webgl.cjs'
       - 'tools/check_guard_lower_face_webgl.cjs'

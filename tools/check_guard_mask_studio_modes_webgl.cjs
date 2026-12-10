@@ -1,6 +1,6 @@
 // Focused real pointer audit on the actual shared native scene.
 // Reuse the already certified clipping, scrollbar and gesture contracts.
-const {manifest,base,sha,snapshot,press,select,selectWithReceipt,evidence,shellToggle,rgbaDelta,bodyResourceId}=require('./check_guard_lower_face_webgl.cjs');
+const {manifest,base,sha,snapshot,press,select,selectWithReceipt,evidence,shellToggle,rgbaDelta,bodyResourceId,dragScrollbar}=require('./check_guard_lower_face_webgl.cjs');
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
 const {PNG}=require(process.cwd()+'/node_modules/pngjs');
@@ -45,6 +45,35 @@ function parts(e,mode){
   assert.ok(r.parts.every(p=>bodyResourceId(p.mesh_id)&&bodyResourceId(p.material_id)));
   return r;
 }
+// Move the real mobile sidebar away from the selector before the first
+// selection. Earlier controls may leave it already visible.
+async function concealModeControl(page,canvas,client){
+  const key='mask_studio_mode',moves=[];
+  const usable=(c,b)=>{
+    const v=c.buttons[key].visible;
+    return Array.isArray(v)&&v.length===4&&v.every(Number.isFinite)&&v.every(x=>x>=-.001&&x<=1.001)&&(v[3]-v[1])*b.height>=12&&(v[2]-v[0])*b.width>=12;
+  };
+  const first=await snapshot(page),b=await canvas.boundingBox();
+  assert.ok(first.buttons[key]&&b);
+  const bar=first.scrollbar, max=bar.max-bar.page;
+  const preferred=(bar.value-bar.min>=max-bar.value)?-1:1;
+  for(const dir of [preferred,-preferred]){
+    for(let attempt=0;attempt<12;attempt++){
+      const c=await snapshot(page),box=await canvas.boundingBox();
+      if(!usable(c,box))return {initial:first.buttons[key],final:c.buttons[key],moves};
+      const s=c.scrollbar,remaining=dir===1?s.max-s.page-s.value:s.value-s.min;
+      if(remaining<=1)break;
+      const trace={dir,before:s,buttonBefore:c.buttons[key].full};
+      trace.drag=await dragScrollbar(client,s,box,dir);
+      await page.waitForFunction(({v,d})=>d*(window.__tarvokaGuardControls.scrollbar.value-v)>.1,{v:s.value,d:dir},{timeout:5000});
+      const next=await snapshot(page);
+      trace.after=next.scrollbar;trace.buttonAfter=next.buttons[key].full;
+      assert.ok(dir*(trace.buttonBefore[1]-trace.buttonAfter[1])>0);
+      moves.push(trace);
+    }
+  }
+  throw Error('could not move real mobile selector outside its usable clipping region');
+}
 async function run(page,client,mobile,width,height){
   const canvas=page.locator('canvas').first(),prefix=width+'x'+height;
   await page.addInitScript(()=>{window.__guardPointerLog=[];for(const kind of ['pointerdown','touchstart','touchmove','touchend','click'])document.addEventListener(kind,e=>{if(e.isTrusted)window.__guardPointerLog.push({kind,trusted:true,target:e.target.tagName})},{capture:true,passive:true})});
@@ -79,10 +108,12 @@ async function run(page,client,mobile,width,height){
     previous=png;
     frames.push({file,sha256:sha(raw),mode,parts:state.parts,triangles:entry.visible_triangles,receipt,scrolls,changed,camera});
   };
+  const scroll_setup=mobile?await concealModeControl(page,canvas,client):null;
   await capture(0,'original',initial,null,0);
   for(let i=1;i<=8;i++){
     const mode=modes[i%4],before=(await snapshot(page)).last_mask_mode_selection?.serial||0;
     const scrolls=await select(page,canvas,client,mobile,'mask_studio_mode',out);
+    if(mobile&&i===1)assert.ok(scrolls>0,'first mask selection must reveal the off-screen control');
     await page.waitForFunction(n=>(window.__tarvokaGuardControls?.last_mask_mode_selection?.serial||0)>n,before,{timeout:15000});
     const receipt=(await snapshot(page)).last_mask_mode_selection;
     assert.deepEqual([receipt.serial,receipt.previous,receipt.current],[before+1,(i-1)%4,i%4]);
@@ -95,7 +126,7 @@ async function run(page,client,mobile,width,height){
   const input=await page.evaluate(()=>window.__guardPointerLog);
   assert.ok(input.filter(e=>e.trusted&&e.target==='CANVAS'&&e.kind===(mobile?'touchstart':'pointerdown')).length>=13);
   if(mobile)assert.ok(input.some(e=>e.trusted&&e.target==='CANVAS'&&e.kind==='touchmove'));
-  return {width,height,mobile,package:transfer.value,holder,camera,frames,input};
+  return {width,height,mobile,package:transfer.value,holder,camera,frames,input,scroll_setup};
 }
 (async()=>{
   const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});

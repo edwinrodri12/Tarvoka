@@ -18,6 +18,7 @@ class AuditTests(unittest.TestCase):
         for w,h,mobile in LAYOUTS:
             camera={'actor':'1','viewport':'2','lod':8,'active':True,'size':1.0}
             row={'width':w,'height':h,'mobile':mobile,'camera':camera,'holder':[.1,.1,.9,.9],'package':{'url':'http://127.0.0.1:8139/index.pck','sha256':H,'bytes':len(BUNDLE)},'frames':[],'input':[{'trusted':True,'target':'CANVAS','kind':'touchstart' if mobile else 'pointerdown'} for _ in range(13)]}
+            row['scroll_setup']={'initial':{'visible':[.1,.2,.4,.3]},'final':{'visible':[]},'moves':[]} if mobile else None
             if mobile:row['input'].append({'trusted':True,'target':'CANVAS','kind':'touchmove'})
             for i in range(9):
                 j=i%4;name=f'{w}x{h}_{i}_{MODES[j]}.png';p=self.p/name
@@ -28,7 +29,7 @@ class AuditTests(unittest.TestCase):
                 counts=(80,80,44) if j==0 else (160,160,44) if j==1 else (160,160,192)
                 parts=[{'name':n,'mesh_id':ids[k],'material_id':'9' if j==3 and k==2 else '8','triangles':counts[k],'normal_map':j==3 and k==2} for k,n in enumerate(NAMES)]
                 receipt=None if i==0 else {'serial':i,'previous':(i-1)%4,'current':j,'accepted':True,'same_actor':True,'same_camera':True,'same_viewport':True}
-                row['frames'].append({'file':name,'sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'mode':MODES[j],'triangles':BUDGETS[j],'camera':copy.deepcopy(camera),'parts':parts,'receipt':receipt,'changed':0 if j==0 else (9*j+1)*10})
+                row['frames'].append({'file':name,'sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'mode':MODES[j],'triangles':BUDGETS[j],'camera':copy.deepcopy(camera),'parts':parts,'receipt':receipt,'scrolls':1 if mobile and i==1 else 0,'changed':0 if j==0 else (9*j+1)*10})
             self.r['rows'].append(row)
         (self.p/'mobile-scroll.jsonl').write_text(json.dumps({'key':'mask_studio_mode','dir':1,'before':{'value':0},'after':{'value':5},'buttonBefore':[.1,.8,.2,.9],'buttonAfter':[.1,.4,.2,.5]})+'\n')
     def tearDown(self):self.tmp.cleanup()
@@ -57,6 +58,15 @@ class AuditTests(unittest.TestCase):
     def test_missing_touch(self):
         self.r['rows'][1]['input']=[e for e in self.r['rows'][1]['input'] if e['kind']!='touchmove']
         with self.assertRaisesRegex(ValueError,'touch drag'):self.run_audit()
+    def test_visible_at_start(self):
+        self.r['rows'][1]['scroll_setup']['final']['visible']=[.1,.2,.4,.3]
+        with self.assertRaisesRegex(ValueError,'not concealed'):self.run_audit()
+    def test_missing_selector_reveal(self):
+        self.r['rows'][1]['frames'][1]['scrolls']=0
+        with self.assertRaisesRegex(ValueError,'first actual selector reveal'):self.run_audit()
+    def test_mismatched_selector_scroll_count(self):
+        self.r['rows'][1]['frames'][1]['scrolls']=2
+        with self.assertRaisesRegex(ValueError,'inconsistent actual'):self.run_audit()
     def test_bad_scroll(self):
         (self.p/'mobile-scroll.jsonl').write_text(json.dumps({'key':'mask_studio_mode','dir':1,'before':{'value':5},'after':{'value':0},'buttonBefore':[0,.8,1,.9],'buttonAfter':[0,.4,1,.5]})+'\n')
         with self.assertRaisesRegex(ValueError,'scroll movement'):self.run_audit()

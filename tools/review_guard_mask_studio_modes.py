@@ -51,7 +51,7 @@ def audit(folder,commit,bundle=None):
     if bundle:
         require(digest(Path(bundle))==h,'local package mismatch')
     require(len(r['rows'])==2,'missing device')
-    files=set(); summaries=[]
+    files=set(); summaries=[]; expected_mask_scrolls=0
     for row,(w,height,mobile) in zip(r['rows'],LAYOUTS):
         require((row['width'],row['height'],row['mobile'])==(w,height,mobile),'wrong layout')
         package=row['package']
@@ -97,6 +97,19 @@ def audit(folder,commit,bundle=None):
         require(all(p0[k]['mesh_id']!=p1[k]['mesh_id'] and p0[k]['material_id']==p1[k]['material_id'] for k in (0,1)) and p0[2]==p1[2],'rounded scope')
         require(p1[:2]==p2[:2]==p3[:2] and p1[2]['mesh_id']!=p2[2]['mesh_id'] and p1[2]['material_id']==p2[2]['material_id'],'continuous scope')
         require(p2[2]['mesh_id']!=p3[2]['mesh_id'] and p2[2]['material_id']!=p3[2]['material_id'],'PBR resource scope')
+        if mobile:
+            setup=row['scroll_setup']
+            v=setup['final']['visible']
+            usable=(isinstance(v,list) and len(v)==4 and
+                    all(type(x) in (int,float) and math.isfinite(x) and -.001<=x<=1.001 for x in v)
+                    and (v[3]-v[1])*height>=12 and (v[2]-v[0])*w>=12)
+            require(not usable,'mobile selector was not concealed before cycle')
+            for move in setup['moves']:
+                require(move['dir'] in (-1,1) and move['dir']*(move['after']['value']-move['before']['value'])>.1 and move['dir']*(move['buttonBefore'][1]-move['buttonAfter'][1])>0,'invalid concealment movement')
+            require(all(type(f['scrolls']) is int and f['scrolls']>=0 for f in frames) and frames[0]['scrolls']==0 and frames[1]['scrolls']>0,'missing first actual selector reveal')
+            expected_mask_scrolls=sum(f['scrolls'] for f in frames)
+        else:
+            require(row['scroll_setup'] is None,'unexpected desktop concealment')
         events=row['input']; kind='touchstart' if mobile else 'pointerdown'
         require(sum(e.get('trusted') is True and e.get('target')=='CANVAS' and e.get('kind')==kind for e in events)>=13,'missing actual pointer input')
         if mobile:
@@ -104,7 +117,7 @@ def audit(folder,commit,bundle=None):
         summaries.append({'width':w,'height':height,'changed_pixels':results,'exact_returns':2,'warm_reuse':True})
     require({p.name for p in folder.glob('*.png')}==files,'unexpected/missing screenshots')
     scrolls=[json.loads(line) for line in (folder/'mobile-scroll.jsonl').read_text().splitlines() if line.strip()]
-    require(scrolls and any(s.get('key')=='mask_studio_mode' for s in scrolls),'no actual new-control mobile scroll')
+    require(expected_mask_scrolls>0 and sum(s.get('key')=='mask_studio_mode' for s in scrolls)==expected_mask_scrolls,'missing or inconsistent actual new-control mobile scroll')
     for t in scrolls:
         require(t['dir'] in (-1,1) and t['dir']*(t['after']['value']-t['before']['value'])>.1 and t['dir']*(t['buttonBefore'][1]-t['buttonAfter'][1])>0,'invalid native scroll movement')
     return {'source_commit':commit,'bundle_sha256':h,'bundle_checked':bundle is not None,'frames':len(files),'views':summaries,'mobile_scrolls':len(scrolls)}
