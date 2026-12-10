@@ -1,0 +1,17 @@
+name: TARVOKA M03 Android ADB touch verifier contract
+on:
+  push:
+    branches: [qa/m03-android-touch-verifier-20261210]
+    paths: ['.github/workflows/m03-android-touch-verifier.yml','tools/verify_m03_android_touch.py','tools/test_verify_m03_android_touch.py']
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reject false Android input and geometry receipts
+        run: python3 -B -m unittest discover -s tools -p 'test_verify_m03_android_touch.py' -v
