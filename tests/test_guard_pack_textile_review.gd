@@ -49,6 +49,26 @@ func _pack_frame(view:SubViewport,label:String)->PackedByteArray:
     check(im.save_png(PACK_OUT+"/"+label+".png")==OK,"capture "+label)
     return im.get_data()
 
+func _pack_uv_contract(source:ArrayMesh)->bool:
+    var faces:PackedVector3Array=source.get_faces()
+    var bounds:AABB=source.get_aabb()
+    var tops:int=0
+    var bottoms:int=0
+    for i in range(0,faces.size(),3):
+        var top:bool=true
+        var bottom:bool=true
+        for j in range(3):
+            top=top and absf(faces[i+j].y-bounds.end.y)<1e-5
+            bottom=bottom and absf(faces[i+j].y-bounds.position.y)<1e-5
+        var uv:PackedVector2Array=Textile._triangle_uv(faces,i,bounds)
+        if uv.size()!=3 or absf((uv[1]-uv[0]).cross(uv[2]-uv[0]))<1e-9:return false
+        if top or bottom:
+            if top:tops+=1
+            else:bottoms+=1
+            for p in uv:
+                if p.y>.11 or Textile._height(p)!=0.0:return false
+    return tops==10 and bottoms==10 and faces.size()==300
+
 func _run()->void:
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(PACK_OUT))==OK,"output")
     check(Textile.mesh_with_uv(null)==null,"reject absent plate")
@@ -66,6 +86,7 @@ func _run()->void:
         var base:Dictionary=_state(actor)
         var budget:int=_visible_triangles(actor)
         var old:ArrayMesh=part.mesh as ArrayMesh
+        check(_pack_uv_contract(old),"exact 100-triangle pack and nondegenerate quiet cap UVs")
         var mat:StandardMaterial3D=part.material_override as StandardMaterial3D
         badge.hide()
         var malformed:Dictionary=_state(actor)

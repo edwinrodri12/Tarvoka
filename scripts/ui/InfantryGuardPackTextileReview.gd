@@ -67,6 +67,22 @@ static func _coat(source:StandardMaterial3D)->StandardMaterial3D:
     mat.normal_texture=ImageTexture.create_from_image(normal)
     return mat
 
+# The pack has two flat end caps, unlike the curved helmet crown.
+# Give both caps a quiet planar island rather than a degenerate cylindrical UV.
+static func _triangle_uv(v:PackedVector3Array,i:int,bounds:AABB)->PackedVector2Array:
+    var top:bool=true
+    var bottom:bool=true
+    for j in range(3):
+        top=top and absf(v[i+j].y-bounds.end.y)<1e-5
+        bottom=bottom and absf(v[i+j].y-bounds.position.y)<1e-5
+    if top or bottom:
+        var result:=PackedVector2Array()
+        for j in range(3):
+            var p:Vector3=(v[i+j]-bounds.position)/bounds.size
+            result.append(Vector2(.15+.20*p.x,.025+.075*p.z))
+        return result
+    return UV._triangle_uv(v,i,bounds)
+
 static func mesh_with_uv(source:ArrayMesh)->ArrayMesh:
     if source==null or source.get_surface_count()!=1 or source.get_blend_shape_count()!=0 or source.get_faces().size()!=300 or source.surface_get_primitive_type(0)!=Mesh.PRIMITIVE_TRIANGLES:return null
     if (source.surface_get_format(0)&(Mesh.ARRAY_FORMAT_INDEX|Mesh.ARRAY_FORMAT_TEX_UV|Mesh.ARRAY_FORMAT_TEX_UV2))!=0:return null
@@ -80,7 +96,7 @@ static func mesh_with_uv(source:ArrayMesh)->ArrayMesh:
     uv.resize(v.size())
     tangents.resize(v.size()*4)
     for i in range(0,v.size(),3):
-        var coords:PackedVector2Array=UV._triangle_uv(v,i,bounds)
+        var coords:PackedVector2Array=_triangle_uv(v,i,bounds)
         if coords.size()!=3:return null
         var a:Vector2=coords[1]-coords[0]
         var b:Vector2=coords[2]-coords[0]
@@ -94,6 +110,7 @@ static func mesh_with_uv(source:ArrayMesh)->ArrayMesh:
             var k:int=i+j
             var n:Vector3=ns[k]
             var t:Vector3=(raw-n*raw.dot(n)).normalized()
+            if t.length_squared()<.9:t=TangentCheck._safe_tangent(n)
             if not t.is_finite() or absf(t.length()-1.0)>.0002 or absf(n.dot(t))>.0002:return null
             uv[k]=coords[j]
             tangents[4*k]=t.x
