@@ -1,0 +1,52 @@
+name: TARVOKA M03 V1.38 exact tactical integration
+on:
+  push:
+    branches: [qa/m03-v138-tactical-integration-20261210]
+    paths: ['.github/workflows/m03-v138-tactical-integration.yml']
+permissions:
+  contents: read
+jobs:
+  tactical:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Godot 4.3 import and exact tactical regression
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m03-v138-tactical
+          out=build/qa/m03-v138-tactical
+          git rev-parse HEAD > "$out/checkout.txt"
+          git show 657fe977ce71f3543bd0db4051e536adfdcaecba:scripts/ui/M03CorvetteV1.gd > /tmp/m03-baseline.gd
+          sha256sum /tmp/m03-baseline.gd scripts/ui/M03CorvetteV1.gd tests/test_m03_exact_tactical_parity.gd tests/test_m03_tactical_v1.gd tests/test_m03_battle_motion_v1.gd tests/test_m03_battle_receipts_v1.gd tests/test_m03_live_map_v1.gd > "$out/source-sha256.txt"
+          curl --fail --location --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          godot=/tmp/Godot_v4.3-stable_linux.x86_64
+          "$godot" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          run_test() {
+            local script="$1" marker="$2"
+            shift 2
+            timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/$script.gd" "$@" 2>&1 | tee "$out/$script.log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' "$out/$script.log"; then exit 1; fi
+            grep -F "$marker" "$out/$script.log"
+          }
+          run_test test_m03_exact_tactical_parity 'PASS M03 tactical exact source parity: 414 snapshots, all factions, LOD6/8' -- /tmp/m03-baseline.gd
+          run_test test_m03_tactical_v1 'PASS M03 tactical: existing role, fleet LOD, two fog viewers, actual water move and combat, two captures'
+          run_test test_m03_battle_motion_v1 'PASS M03 public playback: navigation, observed guards, delayed combat, confirmed sink and refresh'
+          run_test test_m03_battle_receipts_v1 'PASS M03 committed receipt bridge: real engine move and fatal attack, exact identity, mutation, fog and wreck refresh'
+          run_test test_m03_live_map_v1 'PASS M03 live map: real player preview, cancel, movement, attack, wreck refresh, detailed and fast AI'
+          echo 'PASS M03 V1.38 exact tactical integration: five native suites'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-v138-tactical-integration
+          path: |
+            build/qa/m03-v138-tactical/
+            build/qa/m03-exact-parity/
+            build/qa/m03-battle/
+          retention-days: 14
