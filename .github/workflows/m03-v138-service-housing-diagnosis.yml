@@ -1,0 +1,38 @@
+name: TARVOKA M03 V1.38 service housing diagnosis
+on:
+  push:
+    branches: [qa/m03-v138-service-housing-diagnosis-20261210]
+    paths: ['.github/workflows/m03-v138-service-housing-diagnosis.yml']
+permissions:
+  contents: read
+jobs:
+  stability:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare actual service housing finishes in Godot 4.3
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m03-service-housing-diagnosis
+          git rev-parse HEAD > build/qa/m03-service-housing-diagnosis/checkout.txt
+          sha256sum scripts/ui/M03CorvetteV1.gd tests/test_m03_service_housing_diagnosis.gd > build/qa/m03-service-housing-diagnosis/source-sha256.txt
+          curl --fail --location --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/m03-service-housing-diagnosis/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/m03-service-housing-diagnosis/import.log; then exit 1; fi
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m03_service_housing_diagnosis.gd 2>&1 | tee build/qa/m03-service-housing-diagnosis/stability.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' build/qa/m03-service-housing-diagnosis/stability.log; then exit 1; fi
+          grep -Fx 'PASS M03 service housing diagnosis: 36 actual rasters, 24 localized interventions and six exact restorations' build/qa/m03-service-housing-diagnosis/stability.log
+          test "$(find build/qa/m03-service-housing-diagnosis -name '*.png' | wc -l)" -eq 36
+          sha256sum build/qa/m03-service-housing-diagnosis/*.png build/qa/m03-service-housing-diagnosis/stability.json > build/qa/m03-service-housing-diagnosis/raster-sha256.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-v138-service-housing-diagnosis
+          path: build/qa/m03-service-housing-diagnosis/
+          retention-days: 14
