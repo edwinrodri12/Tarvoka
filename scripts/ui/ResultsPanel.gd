@@ -30,6 +30,7 @@ var _side_labels: Array[String] = ["AZUL","ROJO"]
 var _side_tints: Array[Color] = [Color("#82C5FF"),Color("#FF9D96")]
 var hint_label: Label
 var _data: Dictionary = {}
+var report_viewer := -1
 
 # Read-only, mobile-first terminal screen. The battlefield remains mounted,
 # and returning to the map does NOT start a new turn or delete autosaves.
@@ -245,15 +246,30 @@ func _clear() -> void:
         stats_column.remove_child(child)
         child.queue_free()
 
-func open_for(state: Dictionary, viewer: int = 0) -> void:
+# Retire detached metric controls and old titles when authority is lost.
+func retire_report() -> void:
+    _data = {"valid":false}
+    report_viewer = -1
+    _clear()
+    title_label.text = ""
+    cause_label.text = ""
+    commander_matchup.hide()
+    hide()
+
+func open_for(state: Dictionary, viewer: int = 0) -> bool:
+    if viewer not in [0,1]:
+        retire_report()
+        return false
     _data = Data.report(state)
-    if not bool(_data.get("valid",false)):
-        hide()
-        return
+    if not _data["valid"]:
+        retire_report()
+        return false
+    report_viewer = viewer
     _clear()
     identity_scroll.scroll_vertical = 0
     stats_scroll.scroll_vertical = 0
     commander_matchup.bind_state(state,false)
+    commander_matchup.show()
     # Preserve the typed Array[String]; Godot 4 rejects replacing it
     # with an untyped conditional array at runtime.
     _side_labels[0] = "BANDO 1" if state.has(Identity.STATE_FIELD) else "AZUL"
@@ -281,6 +297,7 @@ func open_for(state: Dictionary, viewer: int = 0) -> void:
         _line("Créditos restantes",str(_data["credits"][0]),str(_data["credits"][1]))
     _reflow() # The number of metric cards determines the mobile sheet height.
     show()
+    return true
 
 func _unhandled_key_input(event: InputEvent) -> void:
     if visible and event.is_action_pressed("ui_cancel"):

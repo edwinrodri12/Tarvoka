@@ -18,6 +18,8 @@ func _initialize() -> void:
 func _run() -> void:
     _check_typed_public_markers()
     _check_terrain_texture_reuse()
+    _check_unconfirmed_viewer_cache()
+    _check_shared_board_projection()
     # Eight screen headings, independently quantized from the actual grid.
     var headings := {}
     for delta in [Vector2.RIGHT,Vector2(1,1),Vector2.DOWN,Vector2(-1,1),
@@ -472,3 +474,107 @@ func _check_terrain_texture_reuse() -> void:
     assert(radar.terrain_raster_count == 7 and state == frozen)
     radar.free()
     print("PASS minimap terrain texture reuse: 24 stable snapshots, 6 marker-only reuses, 5 raster invalidations, invalid clear and recovery")
+
+func _check_unconfirmed_viewer_cache() -> void:
+    var radar = Minimap.new()
+    var state: Dictionary = Session.start([
+        Roles.make_unit("A",0,Vector2i(1,1),"line"),
+        Roles.make_unit("X",1,Vector2i(8,5),"line")
+    ],Scenarios.terrain(0),0,true,true,true)
+    var invalid_cases: int = 0
+    for viewer in [0,1]:
+        state["faction"] = viewer
+        var canonical: Dictionary = radar._snapshot_for_state(state)
+        assert(canonical == Minimap.safe_snapshot(state,viewer))
+        assert(radar.terrain_texture != null)
+        for mode in range(8):
+            var next: Dictionary = state.duplicate(true)
+            if mode == 7:
+                next.erase("faction")
+            else:
+                next["faction"] = [null,str(viewer),float(viewer),bool(viewer),-1,2,{}][mode]
+            var frozen: Dictionary = next.duplicate(true)
+            var blank: Dictionary = radar._snapshot_for_state(next)
+            assert(blank["size"] == Vector2i.ZERO and blank["units"].is_empty() and blank["tiles"].is_empty())
+            assert(blank["sites"].is_empty() and blank["nodes"].is_empty() and blank["alerts"].is_empty())
+            assert(radar.terrain_texture == null)
+            var rebuild: int = radar.cache_rebuild_count
+            var reuse: int = radar.cache_reuse_count
+            for frame in range(12):
+                assert(radar._snapshot_for_state(next) == blank)
+            assert(radar.cache_rebuild_count == rebuild and radar.cache_reuse_count == reuse+12)
+            assert(next == frozen)
+            assert(radar._snapshot_for_state(state) == canonical and radar.terrain_texture != null)
+            invalid_cases += 1
+    assert(invalid_cases == 16)
+    radar.free()
+    print("PASS minimap viewer authority: 16 unconfirmed hotseat sides, 192 cached blank snapshots, 16 exact recoveries")
+
+# Two real minimap controls attached to one live board share only their
+# public snapshot/texture, not camera footprints or tactical state.
+func _check_shared_board_projection() -> void:
+    var board = Board.new()
+    board.ai_enabled = false
+    board.state = Session.start([
+        Roles.make_unit("A",0,Vector2i(1,1),"line"),
+        Roles.make_unit("X",1,Vector2i(8,5),"line")
+    ],Scenarios.terrain(0),0,true,true,true)
+    var original: Dictionary = board.state.duplicate(true)
+    var left = Minimap.new()
+    var right = Minimap.new()
+    left.set_board(board)
+    right.set_board(board)
+    var canonical: Dictionary = left._snapshot_for_state(board.state)
+    var texture: Texture2D = left.terrain_texture
+    assert(texture != null and left.projection_compute_count == 1 and left.terrain_raster_count == 1)
+    assert(right._snapshot_for_state(board.state) == canonical)
+    assert(right.terrain_texture == texture and right.projection_compute_count == 0 and right.shared_projection_reuse_count == 1)
+    for frame in range(24):
+        assert(left._snapshot_for_state(board.state) == canonical)
+        assert(right._snapshot_for_state(board.state) == canonical)
+    assert(left.cache_reuse_count == 24 and right.cache_reuse_count == 24)
+    # Reverse producer order; the first actual calculation publishes the
+    # new marker projection, keeping the previous shared terrain texture.
+    board.state["units"][0]["hp"] -= 1
+    var updated: Dictionary = right._snapshot_for_state(board.state)
+    assert(updated == Minimap.safe_snapshot(board.state,0))
+    assert(left._snapshot_for_state(board.state) == updated and left.terrain_texture == texture and right.terrain_texture == texture)
+    assert(right.projection_compute_count == 1 and right.terrain_raster_count == 0 and left.shared_projection_reuse_count == 1)
+    board.state["weather"] = "rain"
+    var rainy: Dictionary = left._snapshot_for_state(board.state)
+    assert(rainy == Minimap.safe_snapshot(board.state,0))
+    assert(left.terrain_texture != texture and left.terrain_raster_count == 2)
+    assert(right._snapshot_for_state(board.state) == rainy and right.terrain_texture == left.terrain_texture)
+    # Fog perspective must invalidate shared data, even when integer/float
+    # values compare equal in a generic dictionary equality.
+    board.state["faction"] = 1
+    var rival: Dictionary = right._snapshot_for_state(board.state)
+    assert(rival == Minimap.safe_snapshot(board.state,1))
+    assert(left._snapshot_for_state(board.state) == rival and left.terrain_texture == right.terrain_texture)
+    board.state["faction"] = 1.0
+    var blank: Dictionary = left._snapshot_for_state(board.state)
+    assert(blank["size"] == Vector2i.ZERO and left.terrain_texture == null)
+    assert(right._snapshot_for_state(board.state) == blank and right.terrain_texture == null)
+    assert(right.shared_projection_reuse_count == 3)
+    board.state = original.duplicate(true)
+    assert(left._snapshot_for_state(board.state) == canonical)
+    assert(right._snapshot_for_state(board.state) == canonical and left.terrain_texture == right.terrain_texture)
+    # The second match has identical input but must not adopt resources
+    # from the first board. Rebinding must not invalidate the first cache.
+    var second = Board.new()
+    second.ai_enabled = false
+    second.state = original.duplicate(true)
+    var first_texture: Texture2D = left.terrain_texture
+    var previous: int = right.projection_compute_count
+    right.set_board(second)
+    assert(right._snapshot_for_state(second.state) == canonical)
+    assert(right.terrain_texture != first_texture and right.projection_compute_count == previous+1)
+    right.set_board(board)
+    assert(right._snapshot_for_state(board.state) == canonical and right.terrain_texture == first_texture)
+    assert(right.projection_compute_count == previous+1)
+    assert(board.state == original and second.state == original)
+    left.free()
+    right.free()
+    second.free()
+    board.free()
+    print("PASS shared minimap projection: two native controls, 48 local hits, shared marker/weather/fog updates, typed blank recovery and isolated board lifetime")

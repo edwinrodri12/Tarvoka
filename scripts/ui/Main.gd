@@ -64,6 +64,7 @@ var results_scrim: ColorRect
 var _results_seen_signature := -1
 var _terminal_projection_key: Array = []
 var _terminal_match_signature := -1
+var _terminal_report_valid := false
 var terminal_summary_refresh_count := 0
 var _startup_navigation_pending := false
 var objectives_scrim: ColorRect
@@ -74,6 +75,9 @@ var compact_alerts_button: Button
 var expanded_alerts_button: Button
 var _tactical_alerts_snapshot: Dictionary = {}
 var _quick_navigation_snapshot: Dictionary = {}
+var _tactical_queue_signature := PackedByteArray()
+var tactical_queue_refresh_count := 0
+var tactical_queue_reuse_count := 0
 var sidebar_next_unit: Button
 var sidebar_attention_unit: Button
 var compact_next_unit: Button
@@ -168,6 +172,8 @@ var produce_button: Button
 var resupply_button: Button
 var relay_status: Label
 var _unit_summary_cache_key := -1
+var _strategic_header_key: Array = []
+var strategic_header_refresh_count := 0
 var unit_summary_refresh_count := 0 # Diagnostics for headless regression tests.
 var legacy_supply_refresh_count := 0 # Counts actual legacy supply projections.
 var legacy_economy_refresh_count := 0
@@ -1886,15 +1892,15 @@ func _process(_delta: float) -> void:
         _update_text(expanded_turn_cue,cue)
         expanded_turn_cue.tooltip_text = cue
         expanded_turn_cue.add_theme_color_override("font_color",readout["tint"])
-        # Only recalculate the attention queue when the authoritative match
-        # or selection changes, never every Android render frame.
-        _tactical_alerts_snapshot = TacticalAlerts.build(board.state,_radar_viewer(),board.ai_enabled)
+        # The broader HUD key includes selection and UI locks. The queue
+        # data depends only on the match and its viewer, while the native
+        # controls below still update their enabled states on every lock.
+        _refresh_tactical_queue_data()
         var pending_count: int = int(_tactical_alerts_snapshot.get("total",0))
         var badge_text: String = "Alertas %d" % pending_count
         _update_alert_button(compact_alerts_button,badge_text,pending_count)
         _update_alert_button(expanded_alerts_button,badge_text,pending_count)
         _update_alert_button(sidebar_alerts_button,"ALERTAS TÁCTICAS · %d" % pending_count,pending_count)
-        _quick_navigation_snapshot = QuickNavigation.queues(board.state,_radar_viewer(),board.ai_enabled)
         var ready_count: int = _quick_navigation_snapshot.get("ready",[]).size()
         var needs_count: int = _quick_navigation_snapshot.get("attention",[]).size()
         var can_navigate: bool = _navigation_context_available() and bool(_quick_navigation_snapshot.get("valid",false))
@@ -2017,23 +2023,7 @@ func _process(_delta: float) -> void:
         if confirm_button.text != button_text:
             confirm_button.text = button_text
 
-    relay_status.visible = board.state.has("control")
-    if board.state.has("control"):
-        var control: Dictionary = board.state["control"]
-        var relay_text: String = "SENAL: Azul %d | Rojo %d / %d" % [
-            control["scores"][0], control["scores"][1], control["target"]
-        ]
-        if bool(control.get("fair_round",false)) and int(board.state.get("winner",-1)) == -1:
-            var blue_signal: int = int(control["scores"][0])
-            var red_signal: int = int(control["scores"][1])
-            if bool(control.get("round_scoring",false)) and int(control["turns"]) % 2 == 1:
-                relay_text += " | Senal pendiente: se acredita al cerrar la ronda"
-            elif int(control["turns"]) % 2 == 1 and maxi(blue_signal, red_signal) >= int(control["target"]):
-                # Existing saved matches from before paired scoring.
-                relay_text += " | Victoria pendiente de respuesta"
-            elif blue_signal == red_signal and blue_signal >= int(control["target"]):
-                relay_text += " | Empate: sigue el combate"
-        _update_text(relay_status, relay_text)
+    _refresh_strategic_header(summary_key)
     # Compact controls mirror exactly the same guards as the full sidebar.
     # Never bypass pending-order confirmation or turn ownership.
     var command_locked:bool=board.campaign_locked or board._ai_running
@@ -2069,26 +2059,6 @@ func _process(_delta: float) -> void:
     compact_status.text = status_label.text
     compact_detail.text = unit_label.text.replace("\n","  ")
     if expanded_header != null:
-        var side: int = int(board.state.get("faction",0))
-        var header_text: String = ("ALIANZA AZUL" if side == 0 else "PACTO ROJO")
-        if board.state.has(Identity.STATE_FIELD):
-            header_text = Identity.name_for(board.state,side).to_upper()
-        if board.ai_enabled and side == 1:
-            header_text = "TURNO DEL RIVAL · %s" % Identity.name_for(board.state,side).to_upper() if board.state.has(Identity.STATE_FIELD) else "TURNO DEL RIVAL"
-        header_text = "TARVOKA   ◈   %s   |   %s" % [header_text,
-            ("BATALLA FINALIZADA" if winner != -1 else "OPERACIÓN EN CURSO")]
-        if board.state.has("economy"):
-            var economy: Dictionary = board.state["economy"]
-            var viewer: int = 0 if board.ai_enabled else side
-            var credits: Array = economy.get("credits",[])
-            if credits.size() > viewer:
-                header_text += "   |   %d CR" % int(credits[viewer])
-        if board.state.has("control"):
-            var relay: Dictionary = board.state["control"]
-            var relay_scores: Array = relay.get("scores",[])
-            if relay_scores.size() == 2:
-                header_text += "   |   SEÑAL %d–%d" % [int(relay_scores[0]),int(relay_scores[1])]
-        expanded_summary.text = header_text
         expanded_confirm.text = "RESULTADOS" if winner != -1 else ("CONFIRMAR" if board.pending_order.is_empty() else str(confirm_button.text).to_upper())
         expanded_confirm.disabled = confirm_button.disabled
         expanded_cancel.disabled = cancel_button.disabled
@@ -2096,14 +2066,34 @@ func _process(_delta: float) -> void:
     # Show final results only once per terminal state. Closing the panel to
     # inspect the field must never auto-open it again on subsequent frames.
     if results_panel != null:
-        if winner == -1:
+        if winner == -1 or not _terminal_report_valid:
             _results_seen_signature = -1
-            if results_panel.visible:
+            if results_panel.report_viewer != -1 or results_panel.visible:
+                results_panel.retire_report()
+            if results_scrim.visible:
                 _close_results_screen()
-        else:
-            if _terminal_match_signature != _results_seen_signature and not _terminal_results_blocked():
+        elif not _terminal_results_blocked():
+            if _terminal_match_signature != _results_seen_signature:
                 _results_seen_signature = _terminal_match_signature
                 _open_results_screen()
+            elif results_panel.visible and results_panel.report_viewer != _results_viewer():
+                # Refresh the perspective of an OPEN result, not a dismissed
+                # report. The seen signature still identifies the same match.
+                _open_results_screen()
+
+# The strategic rails share a single typed projection and update only
+# when the canonical HUD input changes. Dynamic order buttons remain live.
+func _refresh_strategic_header(summary_key: int) -> void:
+    var key: Array = [summary_key]
+    if key == _strategic_header_key:
+        return
+    _strategic_header_key = key
+    strategic_header_refresh_count += 1
+    var facts: Dictionary = TurnReadout.strategic_header(board.state,board.ai_enabled)
+    relay_status.visible = facts["relay_visible"]
+    _update_text(relay_status,facts["relay_text"])
+    if is_instance_valid(expanded_summary):
+        _update_text(expanded_summary,facts["title"])
 
 # A completed enemy turn must not interrupt a home/settings/setup task.
 # Leave the signature unseen until returning to the actual battlefield.
@@ -2120,40 +2110,38 @@ func _terminal_results_blocked() -> bool:
 # The terminal text and its match signature depend on the authoritative
 # state, not on render time. Preserve the separate seen signature so a
 # successful load of the same save still reopens results on demand.
+func _results_viewer() -> int:
+    return _radar_viewer()
+
 func _refresh_terminal_summary(summary_key: int, winner: int) -> void:
     if winner == -1:
         _terminal_projection_key.clear()
         _terminal_match_signature = -1
+        _terminal_report_valid = false
         return
-    var key: Array = [summary_key,winner,_radar_viewer()]
+    var key: Array = [summary_key,winner,_results_viewer()]
     if key == _terminal_projection_key:
         return
     _terminal_projection_key = key
     terminal_summary_refresh_count += 1
+    var banner: Dictionary = ResultsData.banner(board.state,_results_viewer())
+    _terminal_report_valid = banner["valid"]
     _terminal_match_signature = hash([winner,board.state.get("units",[]),
-        board.state.get("economy",{}),board.state.get("control",{})])
-    # A defeat must not appear inside the same green victory panel.
-    var victory: bool = winner == _radar_viewer()
-    var result_tint := Color(0.44, 0.14, 0.16) if not victory else Color(0.10, 0.32, 0.20)
+        board.state.get("economy",{}),board.state.get("control",{}),board.state.get("terrain",[])]) if _terminal_report_valid else -1
+    var result_tint := Color(0.23,0.25,0.28)
+    if banner["valid"]:
+        result_tint = Color(0.10,0.32,0.20) if banner["victory"] else Color(0.44,0.14,0.16)
     if _result_style.bg_color != result_tint:
         _result_style.bg_color = result_tint
-    if winner in [0,1] and victory:
-        _update_text(result_title, "VICTORIA")
-        var victory_mode := "Control territorial asegurado." if _is_relay_win(winner) else "Objetivo cumplido."
-        _update_text(result_detail, victory_mode + "\n" + _battle_summary() + "\nPuedes comenzar otra partida.")
-    elif winner in [0,1]:
-        _update_text(result_title, "DERROTA")
-        var defeat_mode := "El enemigo alcanzo la senal territorial." if _is_relay_win(winner) else "Tu ejercito fue derrotado."
-        _update_text(result_detail, defeat_mode + "\n" + _battle_summary() + "\nIntenta una estrategia diferente.")
+    _update_text(result_title,banner["title"])
+    _update_text(result_detail,banner["detail"])
 
 func _is_relay_win(winner: int) -> bool:
-    if winner not in [0, 1] or not board.state.has("control"):
-        return false
-    var objective: Dictionary = board.state["control"]
-    return int(objective["scores"][winner]) >= int(objective["target"])
+    var facts: Dictionary = ResultsData.report(board.state)
+    return facts["valid"] and facts["winner"] == winner and facts["relay_victory"]
 
 func _battle_summary() -> String:
-    return BattleReport.terminal_summary(board.state,_radar_viewer())
+    return ResultsData.banner(board.state,_results_viewer())["summary"]
 
 # The canonical battle summary includes stock, credits, selection, pending
 # orders, campaign lock and AI authority. Reuse it for the legacy supply
@@ -2187,6 +2175,15 @@ func _refresh_legacy_resupply() -> void:
 # tactical key. Changing only the picker must still revalidate purchase.
 func _refresh_legacy_economy() -> void:
     legacy_economy_refresh_count += 1
+    if _radar_viewer() not in [0,1]:
+        economy_status.hide()
+        factory_status.hide()
+        production_picker.hide()
+        produce_button.hide()
+        produce_button.disabled = true
+        _update_text(economy_status,"")
+        _update_text(factory_status,"")
+        return
     economy_status.visible = board.state.has("economy")
     factory_status.visible = board.state.has("economy")
     production_picker.visible = board.state.has("economy")
@@ -2218,7 +2215,7 @@ func _refresh_legacy_purchase(summary_key: int) -> void:
         return
     _legacy_purchase_key = key
     legacy_purchase_refresh_count += 1
-    produce_button.disabled = not board.state.has("economy") or not board.can_purchase_selected(role) or int(board.state.get("winner",-1)) != -1
+    produce_button.disabled = _radar_viewer() not in [0,1] or not board.state.has("economy") or not board.can_purchase_selected(role) or int(board.state.get("winner",-1)) != -1
 
 func _update_text(label: Label, content: String) -> void:
     if label.text != content:
@@ -2315,6 +2312,20 @@ func _next_ready_unit() -> void:
 
 func _next_attention_unit() -> void:
     _navigate_unit("attention")
+
+# Called only on a broad HUD invalidation, not every render frame.
+# The detached typed key detects in-place state edits and distinguishes
+# malformed flags from numerically equal legal values.
+func _refresh_tactical_queue_data() -> void:
+    var viewer: int = _radar_viewer()
+    var signature: PackedByteArray = var_to_bytes([board.state,viewer,board.ai_enabled])
+    if not _tactical_queue_signature.is_empty() and signature == _tactical_queue_signature:
+        tactical_queue_reuse_count += 1
+        return
+    _tactical_queue_signature = signature
+    _tactical_alerts_snapshot = TacticalAlerts.build(board.state,viewer,board.ai_enabled)
+    _quick_navigation_snapshot = QuickNavigation.queues(board.state,viewer,board.ai_enabled)
+    tactical_queue_refresh_count += 1
 
 func _navigation_context_available() -> bool:
     return board != null and board.pending_order.is_empty() and not board.compare_mode and not board.campaign_locked and not board._ai_running
@@ -2545,7 +2556,7 @@ func _resupply_unit() -> void:
     board.resupply_selected()
 
 func _produce_unit() -> void:
-    if not board.state.has("economy") or production_picker.get_selected_id() < 0:
+    if _radar_viewer() not in [0,1] or not board.state.has("economy") or production_picker.get_selected_id() < 0:
         return
     var role: String = str(production_picker.get_item_metadata(production_picker.get_selected_id()))
     board.buy_selected(role)
@@ -2743,8 +2754,14 @@ func _close_objectives_radar() -> void:
     objectives_scrim.hide()
 
 func _radar_viewer() -> int:
-    # Local hotseat uses the active human side; single player always blue.
-    return 0 if board.ai_enabled else int(board.state.get("faction",0))
+    # Hotseat has no implicit default viewer: an unconfirmed side may
+    # not expose either player's public-facing private army or balance.
+    if not is_instance_valid(board):
+        return -1
+    if board.ai_enabled:
+        return 0
+    var side: Variant = board.state.get("faction")
+    return side if side is int and side in [0,1] else -1
 
 func _open_objectives_radar() -> void:
     if objectives_panel == null or board == null:
@@ -2842,7 +2859,10 @@ func _close_live_3d_for_navigation(restore_map_focus: bool = true) -> void:
         battle_3d_view.close_view(restore_map_focus)
 
 func _open_results_screen() -> void:
-    if results_panel == null or not bool(ResultsData.report(board.state).get("valid",false)):
+    if results_panel == null:
+        return
+    if not results_panel.open_for(board.state,_results_viewer()):
+        _close_results_screen()
         return
     # A confirmed final 3D attack rebuilds and raises its viewport before
     # Main observes the winner. Release that modal before showing results,
@@ -2852,7 +2872,6 @@ func _open_results_screen() -> void:
         _close_objectives_radar()
     command_menu.hide()
     results_scrim.show()
-    results_panel.open_for(board.state,_radar_viewer())
     _reveal_screen(results_panel)
 
 func _results_new_battle() -> void:

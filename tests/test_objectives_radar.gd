@@ -7,6 +7,10 @@ const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Radar = preload("res://scripts/ui/ObjectivesRadarData.gd")
 const RadarPanel = preload("res://scripts/ui/ObjectivesRadarPanel.gd")
+const Sites = preload("res://scripts/ui/SiteOverlayData.gd")
+const Visibility = preload("res://scripts/core/Visibility.gd")
+const Alerts = preload("res://scripts/ui/TacticalAlertsData.gd")
+const Navigation = preload("res://scripts/ui/QuickUnitNavigation.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -53,6 +57,8 @@ func _run() -> void:
     assert(battle == initial)
 
     _check_public_radar_authority()
+    _check_radar_sight_parity()
+    _check_radar_army_identity()
 
     var relay_battle: Dictionary = Session.start([own,enemy],terrain,0,true,true,true,false)
     var relays: Dictionary = Radar.build(relay_battle)
@@ -333,3 +339,107 @@ func _check_navigation_locks(screen: Control) -> void:
     board.inspected_cell = original_inspected
     assert(board.state == original)
     print("PASS HUD navigation authority: 25 locked signals, 2 invalid targets, 13 exact recoveries, unchanged selection and battle on denial")
+
+# Independently compare each public marker and relay owner to the
+# previously separate sight and site APIs, including terminal review.
+func _check_radar_sight_parity() -> void:
+    var checks: int = 0
+    for side in [0,1]:
+        for fog in [false,true]:
+            for modern in [false,true]:
+                var own: Dictionary = Roles.make_unit("A",side,Vector2i(1,1) if side==0 else Vector2i(8,5),"line")
+                own["vision"] = 1
+                var enemy: Dictionary = Roles.make_unit("X",1-side,Vector2i(8,5) if side==0 else Vector2i(1,1),"line")
+                var base: Dictionary = Session.start([own,enemy],Scenarios.terrain(0),side,fog,true,true,modern)
+                for mode in range(3):
+                    var state: Dictionary = base.duplicate(true)
+                    if mode == 1:
+                        state["winner"] = side
+                    elif mode == 2:
+                        state["economy"]["modern"] = "invalid"
+                    var frozen: Dictionary = state.duplicate(true)
+                    var radar: Dictionary = Radar.build(state,side)
+                    var markers: Array = Sites.snapshots(state,side) if mode!=2 else []
+                    assert(radar["sites"].size() == markers.size())
+                    for marker in markers:
+                        var found: bool = false
+                        for row in radar["sites"]:
+                            if row["pos"] == marker["pos"]:
+                                assert(row["kind"] == marker["kind"] and row["owner"] == marker["owner"] and row["income"] == marker["income"])
+                                found = true
+                        assert(found)
+                    var visible: Dictionary = Visibility.visible_cells(state,side) if fog and mode!=1 else {}
+                    assert(radar["relays"].size() == state["control"]["nodes"].size())
+                    for i in range(radar["relays"].size()):
+                        var node: Dictionary = state["control"]["nodes"][i]
+                        var expected: int = node["owner"] if not fog or mode==1 or visible.has(node["pos"]) else -2
+                        assert(radar["relays"][i]["pos"] == node["pos"] and radar["relays"][i]["owner"] == expected)
+                    assert(state == frozen)
+                    checks += 1
+    assert(checks == 24)
+    var invalid_modes: int = 0
+    for side in [0,1]:
+        var base: Dictionary = Session.start([
+            Roles.make_unit("A",side,Vector2i(1,1),"line"),
+            Roles.make_unit("X",1-side,Vector2i(8,5),"line")
+        ],Scenarios.terrain(0),side,true,true,true,false)
+        var canonical: Dictionary = Radar.build(base,side)
+        for value in [null,"false",0,0.0,{},[]]:
+            var state: Dictionary = base.duplicate(true)
+            state["economy"]["modern"] = value
+            var frozen: Dictionary = state.duplicate(true)
+            var result: Dictionary = Radar.build(state,side)
+            assert(result["sites"].is_empty() and result["income"] == 0)
+            assert(Sites.snapshots(state,side).is_empty())
+            assert(Sites.strategic_projection(state,side)["sites"].is_empty())
+            for site in state["economy"]["sites"]:
+                assert(Sites.snapshot_at(state,site["pos"],side).is_empty())
+                assert(Sites.owned_factory_status(state,site["pos"],side) == "unknown")
+            assert(result["relays"] == canonical["relays"] and state == frozen)
+            invalid_modes += 1
+        assert(Radar.build(base,side) == canonical)
+    assert(invalid_modes == 12)
+    print("PASS site economy mode authority: 12 malformed modes denied by four native projections, relay sight and recovery preserved")
+    print("PASS radar shared sight: 24 exact site and relay projections across viewers, economy modes, active fog and terminal review")
+
+# The overview count, warning drawer and quick navigation must agree
+# on unit identity, even when the conflicting row is dead or hostile.
+func _check_radar_army_identity() -> void:
+    var cases: int = 0
+    for side in [0,1]:
+        for fog in [false,true]:
+            var base: Dictionary = Session.start([
+                Roles.make_unit("A",side,Vector2i(1,1),"line"),
+                Roles.make_unit("B",side,Vector2i(1,2),"line"),
+                Roles.make_unit("X",1-side,Vector2i(8,5),"line")
+            ],Scenarios.terrain(0),side,fog)
+            base["units"][0]["hp"] = 2
+            base["units"][1]["hp"] = 3
+            var normal: Dictionary = Radar.build(base,side)
+            assert(normal["summary"].begins_with("2 unidades"))
+            assert(normal["alert_count"] == 2)
+            for mode in range(4):
+                var state: Dictionary = base.duplicate(true)
+                match mode:
+                    0: state["units"][2]["id"] = "A"
+                    1:
+                        state["units"][2]["id"] = "A"
+                        state["units"][2]["hp"] = 0
+                    2: state["units"].append(state["units"][0].duplicate(true))
+                    3:
+                        var invalid: Dictionary = state["units"][0].duplicate(true)
+                        invalid["faction"] = str(side)
+                        state["units"].append(invalid)
+                var frozen: Dictionary = state.duplicate(true)
+                var result: Dictionary = Radar.build(state,side)
+                var alerts: Dictionary = Alerts.build(state,side)
+                var nav: Dictionary = Navigation.queues(state,side)
+                assert(result["summary"].begins_with("1 unidades") and result["alert_count"] == 1)
+                assert(result["alerts"][0]["id"] == "B")
+                assert(alerts["urgent"] == 1 and alerts["markers"][0]["id"] == "B")
+                assert(nav["attention"].size() == 1 and nav["attention"][0]["id"] == "B")
+                assert(state == frozen)
+                cases += 1
+            assert(Radar.build(base,side) == normal)
+    assert(cases == 16)
+    print("PASS radar army identity: 16 ambiguous records denied, counts and warning parity across both viewers and fog, exact recovery")

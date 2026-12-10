@@ -275,7 +275,13 @@ static func _projectable_collections(state:Dictionary)->bool:
 
 # A faction must not receive hidden unit locations through AI observation.
 # Terrain is public for the prototype; enemy positions outside vision are not.
-static func observed_state(state: Dictionary, faction: int) -> Dictionary:
+# Optional output for callers that also need the exact current sight.
+# This is never a supplied cache: always clear it before validation and
+# compute the visibility from the authoritative state within this call.
+# With fog disabled, consumers retain their existing empty-mask convention.
+static func observed_state(state: Dictionary, faction: int, sight_out: Variant = null) -> Dictionary:
+    if sight_out is Dictionary:
+        sight_out.clear()
     if faction not in [0, 1] or not state.get("units") is Array or not _projectable_collections(state):
         return {}
     var observed:Dictionary={}
@@ -295,6 +301,8 @@ static func observed_state(state: Dictionary, faction: int) -> Dictionary:
     if observed.has("camps"):
         observed["camps"]=Camps.public_entries(observed)
     var visible:=visible_cells(state,faction)
+    if sight_out is Dictionary:
+        sight_out["visible"]=visible
     var units:Array=[]
     for unit in state["units"]:
         if not _valid_sight_record(unit):

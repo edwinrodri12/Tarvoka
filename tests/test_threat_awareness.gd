@@ -356,6 +356,9 @@ func _check_batched_threat_projection() -> void:
     var comparisons: int=0
     var receipts: int=0
     var pairs: int=0
+    var sight_checks:int=0
+    var sight_pairs:int=0
+    var cleared:int=0
     for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
         var terrain:Array=[]
         for y in range(dims.y):
@@ -382,6 +385,41 @@ func _check_batched_threat_projection() -> void:
             for fog in [false,true]:
                 var state:Dictionary=Session.start(army,terrain,side,fog,false,false,false)
                 var frozen:Dictionary=state.duplicate(true)
+                # Freeze the previous independent sight+observation path.
+                var old_visible:Dictionary=Visibility.visible_cells(state,side) if fog else {}
+                var old_observed:Dictionary=Visibility.observed_state(state,side)
+                var shared:Dictionary={"stale":true}
+                var new_observed:Dictionary=Visibility.observed_state(state,side,shared)
+                assert(old_observed==new_observed and shared.get("visible",{})==old_visible and not shared.has("stale"))
+                if fog:
+                    shared["visible"].clear()
+                    assert(new_observed==old_observed and Visibility.visible_cells(state,side)==old_visible)
+                new_observed["units"].clear()
+                assert(state==frozen and Visibility.observed_state(state,side)==old_observed)
+                sight_checks+=1
+                var old_samples:Array[float]=[]
+                var new_samples:Array[float]=[]
+                for repeat in range(2):
+                    var old_time:int=0
+                    var new_time:int=0
+                    for arm in ([0,1,1,0] if repeat==0 else [1,0,0,1]):
+                        var started:int=Time.get_ticks_usec()
+                        var visible:Dictionary={}
+                        var projected:Dictionary={}
+                        if arm==0:
+                            visible=Visibility.visible_cells(state,side) if fog else {}
+                            projected=Visibility.observed_state(state,side)
+                            old_time+=Time.get_ticks_usec()-started
+                        else:
+                            var out:Dictionary={}
+                            projected=Visibility.observed_state(state,side,out)
+                            visible=out.get("visible",{})
+                            new_time+=Time.get_ticks_usec()-started
+                        assert(projected==old_observed and visible==old_visible)
+                    old_samples.append(old_time/2.0)
+                    new_samples.append(new_time/2.0)
+                    sight_pairs+=1
+                print("SHARED_OBSERVATION_AB "+JSON.stringify({"map":str(dims),"side":side,"fog":fog,"old_us":old_samples,"new_us":new_samples}))
                 var batch:Dictionary=Hints.inspect_enemies(state,ids,side)
                 assert(batch.size()==11 and not batch["OWN"]["valid"] and not batch["MISSING"]["valid"])
                 if fog:
@@ -429,5 +467,14 @@ func _check_batched_threat_projection() -> void:
                     pairs+=1
                 print("BATCH_THREAT_AB "+JSON.stringify({"map":str(dims),"side":side,"fog":fog,"contacts":expected["contacts"],"old_us":prior,"new_us":current}))
                 assert(state==frozen)
+                for invalid in [null,{},false]:
+                    var bad:Dictionary=state.duplicate(true)
+                    bad["units"]=invalid
+                    var bad_frozen:Dictionary=bad.duplicate(true)
+                    var stale:Dictionary={"visible":old_visible.duplicate(),"stale":true}
+                    assert(Visibility.observed_state(bad,side,stale).is_empty() and stale.is_empty() and bad==bad_frozen)
+                    cleared+=1
+    assert(sight_checks==12 and sight_pairs==24 and cleared==36)
+    print("PASS shared enemy observation sight: 12 exact detached projections, 24 paired samples, 36 stale masks cleared")
     assert(comparisons==24 and receipts==144 and pairs==24)
     print("PASS batched threat observation: 24 exact risk projections, 144 enemy receipts, 24 paired samples, detached results and immutable states")

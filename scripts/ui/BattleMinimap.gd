@@ -17,7 +17,13 @@ const ThreatPainter = preload("res://scripts/ui/ThreatAwarenessPainter.gd")
 const ComparisonPainter = preload("res://scripts/ui/DestinationComparisonPainter.gd")
 const CampOverlay = preload("res://scripts/ui/CampMapOverlay.gd")
 
+const PROJECTION_CACHE_META := &"_tarvoka_minimap_projection_cache"
+
 var board: Control = null
+var _projection_signature := PackedByteArray()
+var _cache_board_id := 0
+var projection_compute_count := 0
+var shared_projection_reuse_count := 0
 var last_state_hash := -1
 var cached_snapshot: Dictionary = {}
 var terrain_texture: Texture2D = null
@@ -43,10 +49,15 @@ func set_board(target: Control) -> void:
         queue_redraw()
         return
     board = target
+    _cache_board_id = target.get_instance_id() if is_instance_valid(target) else 0
+    _reset_projection()
+    queue_redraw()
+
+func _reset_projection() -> void:
     last_state_hash = -1
+    _projection_signature = PackedByteArray()
     terrain_texture = null
     cached_snapshot = {}
-    queue_redraw()
 
 static func dimensions(state: Dictionary) -> Vector2i:
     var terrain: Variant = state.get("terrain")
@@ -255,29 +266,57 @@ static func _same_terrain_projection(previous: Dictionary, current: Dictionary) 
     return previous.get("size") == current.get("size") and previous.get("weather") == current.get("weather") and previous.get("biome") == current.get("biome") and previous.get("tiles") == current.get("tiles")
 
 func _snapshot_for_state(state: Dictionary) -> Dictionary:
-    # Hashing a map is cheaper than recreating 1,200 tile dictionaries and
-    # all its draw commands every time the camera moves. Rebuild on any change
-    # to authoritative content, including externally loaded/save-restored data.
-    var vs_ai: bool = bool(board.get("ai_enabled")) if board != null else false
-    var viewer: int = 0 if vs_ai else int(state.get("faction",0))
-    var key: int = hash([state,viewer,vs_ai])
-    if terrain_texture != null and key == last_state_hash:
+    # Each live board owns one read-only projection cache shared by its
+    # native minimaps. Cameras, navigation and per-control drawing remain
+    # independent. Detached previews retain their private cache.
+    var attached: bool = is_instance_valid(board)
+    var board_id: int = board.get_instance_id() if attached else 0
+    if board_id != _cache_board_id:
+        _cache_board_id = board_id
+        _reset_projection()
+    var vs_ai: bool = bool(board.get("ai_enabled")) if attached else false
+    var side: Variant = state.get("faction")
+    var viewer: int = 0 if vs_ai else (side if side is int and side in [0,1] else -1)
+    # An exact detached typed signature avoids cross-view hash collisions
+    # and detects in-place modifications, including malformed numeric flags.
+    var signature: PackedByteArray = var_to_bytes([state,viewer,vs_ai])
+    if not cached_snapshot.is_empty() and signature == _projection_signature:
         cache_reuse_count += 1
         return cached_snapshot
+    var shared: Dictionary = {}
+    if attached and board.has_meta(PROJECTION_CACHE_META):
+        var value: Variant = board.get_meta(PROJECTION_CACHE_META)
+        if value is Dictionary:
+            shared = value
+    if not shared.is_empty() and shared.get("signature") == signature:
+        cached_snapshot = shared["snapshot"]
+        terrain_texture = shared["texture"]
+        _projection_signature = signature
+        last_state_hash = hash(signature)
+        cache_rebuild_count += 1 # This control adopted a changed snapshot.
+        shared_projection_reuse_count += 1
+        return cached_snapshot
     var next_snapshot: Dictionary = safe_snapshot(state,viewer,vs_ai)
+    projection_compute_count += 1
     if terrain_texture != null and _same_terrain_projection(cached_snapshot,next_snapshot):
+        terrain_raster_reuse_count += 1
+    elif shared.get("texture") is Texture2D and _same_terrain_projection(shared["snapshot"],next_snapshot):
+        terrain_texture = shared["texture"]
         terrain_raster_reuse_count += 1
     else:
         terrain_texture = _rasterize_terrain(next_snapshot)
         if terrain_texture != null:
             terrain_raster_count += 1
     cached_snapshot = next_snapshot
-    last_state_hash = key
+    _projection_signature = signature
+    last_state_hash = hash(signature)
     cache_rebuild_count += 1
+    if attached:
+        board.set_meta(PROJECTION_CACHE_META,{"signature":signature,"snapshot":cached_snapshot,"texture":terrain_texture})
     return cached_snapshot
 
 func _draw() -> void:
-    if board == null:
+    if not is_instance_valid(board):
         return
     var state: Dictionary = board.get("state")
     var data: Dictionary = _snapshot_for_state(state)

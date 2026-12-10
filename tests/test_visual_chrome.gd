@@ -2,6 +2,8 @@ extends SceneTree
 
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Scenarios = preload("res://scripts/core/Scenarios.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -58,6 +60,7 @@ func _run() -> void:
     assert(screen.objectives_button.get_index() < screen.unit_art_gallery_button.get_index())
 
     await _check_radar_control_lifetime(screen)
+    _check_hotseat_viewer_authority(screen)
 
     # Full command menu inherits the same active skin and retains usable tabs.
     screen.command_menu.open_for(board,"Batalla")
@@ -102,6 +105,8 @@ func _check_radar_control_lifetime(screen: Control) -> void:
     var banner_id: int = panel.mission_banner.get_instance_id()
     var first_site_id: int = panel.sites_body.get_child(0).get_instance_id()
     var first_alert_id: int = panel.alerts_body.get_child(0).get_instance_id()
+    var projection_count: int = panel.projection_refresh_count
+    var reuse_count: int = panel.projection_reuse_count
     for i in range(24):
         panel.refresh_from_state(state.duplicate(true),0,false)
         assert(panel.tabs.current_tab == 2)
@@ -109,6 +114,7 @@ func _check_radar_control_lifetime(screen: Control) -> void:
         assert(panel.sites_body.get_child(0).get_instance_id() == first_site_id)
         assert(panel.alerts_body.get_child(0).get_instance_id() == first_alert_id)
     assert(state == frozen)
+    assert(panel.projection_refresh_count == projection_count and panel.projection_reuse_count == reuse_count+24)
     # Authority-only updates must not rebuild the current reading position.
     var buttons: Array[Button] = panel._navigation_buttons.duplicate()
     assert(not buttons.is_empty())
@@ -124,12 +130,14 @@ func _check_radar_control_lifetime(screen: Control) -> void:
         panel.refresh_from_state(state,0,false,true)
         assert(panel._navigation_buttons == buttons)
         assert(buttons.all(func(button): return not button.disabled))
+    assert(panel.projection_refresh_count == projection_count and panel.projection_reuse_count == reuse_count+36)
     # Resize while valid, then rebuild in compact mode. The new mission
     # labels must use the current sizes immediately, not on a later signal.
     panel.reflow_for_size(Vector2(780,360))
     var changed: Dictionary = state.duplicate(true)
     changed["winner"] = 0
     panel.refresh_from_state(changed,0,false)
+    assert(panel.projection_refresh_count == projection_count+1)
     assert(panel.mission_banner.get_instance_id() != banner_id)
     assert(panel.mission_label.get_theme_font_size("font_size") == 17)
     assert(panel.mission_caption.get_theme_font_size("font_size") == 12)
@@ -139,6 +147,7 @@ func _check_radar_control_lifetime(screen: Control) -> void:
     # A detached row is still alive until the next frame; its signal
     # cannot navigate, even after valid state is restored.
     panel.refresh_from_state(state,0,false,true)
+    assert(panel.projection_refresh_count == projection_count+2)
     for button in buttons:
         if is_instance_valid(button):
             button.pressed.emit()
@@ -152,6 +161,22 @@ func _check_radar_control_lifetime(screen: Control) -> void:
     assert(is_instance_valid(panel.mission_banner) and panel.tabs.current_tab == 2)
     assert(panel.mission_label.get_theme_font_size("font_size") == 21)
     assert(panel.mission_caption.get_theme_font_size("font_size") == 14)
+    assert(panel.projection_refresh_count == projection_count+4)
+    # Mutate the same dictionary in place and distinguish a coerced numeric
+    # flag from the real integer phase. Both must retire stale projections.
+    var prior_data: Dictionary = panel._data.duplicate(true)
+    state["faction"] = 0.0
+    panel.refresh_from_state(state,0,false)
+    assert(panel.projection_refresh_count == projection_count+5 and not panel._priorities["valid"])
+    state["faction"] = frozen["faction"]
+    panel.refresh_from_state(state,0,false)
+    assert(panel.projection_refresh_count == projection_count+6 and panel._data == prior_data and panel._priorities["valid"])
+    panel.refresh_from_state(state,1,false)
+    assert(panel.projection_refresh_count == projection_count+7)
+    panel.refresh_from_state(state,0,true)
+    assert(panel.projection_refresh_count == projection_count+8)
+    panel.refresh_from_state(state,0,false)
+    assert(panel.projection_refresh_count == projection_count+9 and panel._data == prior_data)
     assert(state == frozen)
     panel.open_alerts_with_state(state,0,false)
     assert(panel.tabs.current_tab == 2)
@@ -167,5 +192,66 @@ func _check_radar_control_lifetime(screen: Control) -> void:
     assert(panel._navigation_allowed)
     screen._close_objectives_radar()
     assert(screen.board.state == frozen)
+    print("PASS radar projection cache: 36 equal/lock-only refreshes skip projections, 9 exact invalidations including typed phase, viewer and AI recovery")
     print("PASS radar navigation buttons: six lock/recovery cycles retain controls, detached signals denied, Main campaign lock synchronized")
     print("PASS radar control lifetime: 24 equal refreshes retain native nodes, compact rebuild, invalid resize and portrait recovery")
+
+# Exercise actual entrypoints without relying on the previous rendered
+# phase. An unconfirmed hotseat side must not default to blue or red.
+func _check_hotseat_viewer_authority(screen: Control) -> void:
+    var board: Control = screen.board
+    var old_state: Dictionary = board.state.duplicate(true)
+    var old_ai: bool = board.ai_enabled
+    var cases: int = 0
+    board.ai_enabled = false
+    for side in [0,1]:
+        var base: Dictionary = Session.start([
+            Roles.make_unit("A",0,Vector2i(1,1),"line"),
+            Roles.make_unit("X",1,Vector2i(8,5),"line")
+        ],Scenarios.terrain(0),side,false,true,true,true)
+        base["economy"]["credits"] = [111,222]
+        for mode in range(8):
+            board.state = base.duplicate(true)
+            screen._open_objectives_radar()
+            screen._refresh_legacy_economy()
+            assert(screen._radar_viewer() == side and screen.objectives_panel._data["valid"])
+            assert(screen.economy_status.visible and screen.economy_status.text.contains(str(base["economy"]["credits"][side])))
+            if mode == 7:
+                board.state.erase("faction")
+            else:
+                board.state["faction"] = [null,str(side),float(side),bool(side),-1,2,{}][mode]
+            var frozen: Dictionary = board.state.duplicate(true)
+            assert(screen._radar_viewer() == -1 and screen._results_viewer() == -1)
+            screen._open_objectives_radar()
+            assert(screen.objectives_panel.visible and screen.objectives_scrim.visible)
+            assert(not screen.objectives_panel._data["valid"] and not screen.objectives_panel._priorities["valid"])
+            assert(screen.objectives_panel._data["summary"].is_empty() and screen.objectives_panel._navigation_buttons.is_empty())
+            screen._open_tactical_alerts()
+            assert(not screen.objectives_panel._data["valid"] and screen.objectives_panel._priorities["rows"].is_empty())
+            screen._refresh_legacy_economy()
+            assert(not screen.economy_status.visible and screen.economy_status.text.is_empty())
+            assert(not screen.factory_status.visible and screen.factory_status.text.is_empty())
+            assert(not screen.production_picker.visible and not screen.produce_button.visible and screen.produce_button.disabled)
+            screen.produce_button.pressed.emit()
+            assert(board.state == frozen)
+            board.state = base.duplicate(true)
+            screen._open_objectives_radar()
+            screen._refresh_legacy_economy()
+            assert(screen.objectives_panel._data["valid"] and screen.economy_status.visible)
+            assert(screen.economy_status.text.contains(str(base["economy"]["credits"][side])))
+            assert(board.state == base)
+            cases += 1
+    # Solo identity is always the actual human faction, not a coerced
+    # active-side value. Tactical action authority remains independent.
+    board.ai_enabled = true
+    board.state["faction"] = "1"
+    assert(screen._radar_viewer() == 0 and screen._results_viewer() == 0)
+    screen._open_objectives_radar()
+    assert(screen.objectives_panel._data["valid"] and not screen.objectives_panel._priorities["valid"])
+    assert(not screen.objectives_panel._navigation_allowed)
+    screen._close_objectives_radar()
+    board.state = old_state
+    board.ai_enabled = old_ai
+    screen._process(0.0)
+    assert(cases == 16)
+    print("PASS hotseat viewer authority: 16 unconfirmed sides deny radar and legacy balance, stale production blocked, exact recovery and solo identity")

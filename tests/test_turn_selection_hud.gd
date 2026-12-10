@@ -18,6 +18,8 @@ func _run() -> void:
     var before: Dictionary = state.duplicate(true)
     _check_readout_authority(before)
     _check_action_flag_parity(before)
+    _check_unique_unit_identity()
+    _check_strategic_header_facts()
     var idle: Dictionary = Readout.snapshot(state,"",{},true)
     assert(idle["state"] == "active")
     assert(idle["title"] == "TU TURNO")
@@ -94,6 +96,7 @@ func _run() -> void:
     main.board.battery_saver = true
     main._show_turn_banner("Prueba",Color.WHITE)
     assert(not main.turn_banner.visible)
+    _check_strategic_header_cache(main)
     main.queue_free()
     print("PASS turn/selection HUD: legal unit statuses, hotseat, safe fog, pending orders, turn cue and battery saver")
     quit(0)
@@ -185,3 +188,150 @@ func _check_action_flag_parity(fixture: Dictionary) -> void:
                 valid += 1
     assert(denied == 26 and legacy == 2 and valid == 8)
     print("PASS HUD action flag parity: 26 malformed flags denied, 2 legacy omissions, 8 legal combinations, attention retained")
+
+# A conflicting hostile or destroyed record must not make a friendly
+# shortcut ambiguous. Unrelated legal units remain available.
+func _check_unique_unit_identity() -> void:
+    var checks: int = 0
+    for side in [0,1]:
+        var base: Dictionary = Session.start([
+            Roles.make_unit("A",side,Vector2i(1,1),"line"),
+            Roles.make_unit("B",side,Vector2i(1,2),"line"),
+            Roles.make_unit("X",1-side,Vector2i(8,5),"line")
+        ],Scenarios.terrain(0),side,false)
+        base["units"][0]["hp"] = 2
+        var canonical: Dictionary = Navigation.queues(base,side)
+        assert(canonical["ready"].size() == 2 and canonical["attention"].size() == 1)
+        for mode in range(5):
+            var state: Dictionary = base.duplicate(true)
+            match mode:
+                0: state["units"][2]["id"] = "A"
+                1: state["units"][2]["id"] = "A"; state["units"][2]["hp"] = 0
+                2:
+                    var duplicate: Dictionary = state["units"][0].duplicate(true)
+                    duplicate["acted"] = true
+                    state["units"].append(duplicate)
+                3: state["units"][0]["pos"] = Vector2i(-1,1)
+                4: state["units"][0]["pos"] = "1,1"
+            var frozen: Dictionary = state.duplicate(true)
+            var reading: Dictionary = Readout.snapshot(state,"A",{},false)
+            var nav: Dictionary = Navigation.queues(state,side)
+            assert(reading["total"] == 1 and reading["ready"] == 1 and reading["selected"].is_empty())
+            assert(nav["ready"].size() == 1 and nav["ready"][0]["id"] == "B")
+            assert(nav["attention"].is_empty())
+            assert(Navigation.next_unit(nav,"ready","A")["id"] == "B")
+            assert(state == frozen)
+            checks += 1
+        assert(Navigation.queues(base,side) == canonical)
+    assert(checks == 10)
+    print("PASS quick navigation identity: ten ambiguous or invalid positions denied, both viewers, unrelated units and recovery preserved")
+
+func _strategic_fixture(side: int) -> Dictionary:
+    var state: Dictionary = Session.start([
+        Roles.make_unit("A",0,Vector2i(1,1),"line"),
+        Roles.make_unit("X",1,Vector2i(8,5),"line")
+    ],Scenarios.terrain(0),side,false,true,true,true)
+    state["economy"]["credits"] = [111,222]
+    state["control"]["scores"] = [2,3]
+    return state
+
+func _check_strategic_header_facts() -> void:
+    var credit_cases: int = 0
+    var score_cases: int = 0
+    var phase_cases: int = 0
+    for side in [0,1]:
+        var base: Dictionary = _strategic_fixture(side)
+        for vs_ai in [false,true]:
+            var viewer: int = 0 if vs_ai else side
+            var facts: Dictionary = Readout.strategic_header(base,vs_ai)
+            assert(facts["credits"] == base["economy"]["credits"][viewer])
+            assert(facts["title"].contains("%d CR" % facts["credits"]))
+            assert(facts["signal"] == [2,3] and facts["relay_visible"])
+            assert(facts["title"].contains("SEÑAL 2–3"))
+            assert(facts["relay_text"].begins_with("SENAL: Azul 2 | Rojo 3 /"))
+            for value in [null,"111",111.0,true,-1,{}]:
+                var state: Dictionary = base.duplicate(true)
+                state["economy"]["credits"][viewer] = value
+                var frozen: Dictionary = state.duplicate(true)
+                var result: Dictionary = Readout.strategic_header(state,vs_ai)
+                assert(result["credits"] == null and not result["title"].contains(" CR"))
+                assert(result["signal"] == facts["signal"] and state == frozen)
+                credit_cases += 1
+            for field in ["blue","red","target"]:
+                for value in [null,"5",5.0,true,-1,{}]:
+                    var state: Dictionary = base.duplicate(true)
+                    if field == "target":
+                        state["control"]["target"] = value
+                    else:
+                        state["control"]["scores"][0 if field=="blue" else 1] = value
+                    var frozen: Dictionary = state.duplicate(true)
+                    var result: Dictionary = Readout.strategic_header(state,vs_ai)
+                    assert(not result["relay_visible"] and result["relay_text"].is_empty() and result["signal"].is_empty())
+                    assert(not result["title"].contains("SEÑAL") and result["credits"] == facts["credits"])
+                    assert(state == frozen)
+                    score_cases += 1
+            for field in ["winner","faction"]:
+                for value in [null,"0",0.0,true,2,{}]:
+                    var state: Dictionary = base.duplicate(true)
+                    state[field] = value
+                    var result: Dictionary = Readout.strategic_header(state,vs_ai)
+                    assert(result["title"] == "TARVOKA   ◈   ESPERANDO PARTIDA" and result["credits"] == null)
+                    assert(not result["relay_visible"])
+                    phase_cases += 1
+            assert(Readout.strategic_header(base,vs_ai) == facts)
+        var control: Dictionary = base["control"]
+        control["fair_round"] = true
+        control["round_scoring"] = true
+        control["turns"] = 1
+        assert(Readout.strategic_header(base,false)["relay_text"].contains("Senal pendiente"))
+        control.erase("round_scoring")
+        control["scores"] = [control["target"],0]
+        assert(Readout.strategic_header(base,false)["relay_text"].contains("Victoria pendiente de respuesta"))
+        control["turns"] = 2
+        control["scores"][1] = control["target"]
+        assert(Readout.strategic_header(base,false)["relay_text"].contains("Empate: sigue el combate"))
+        control["fair_round"] = "true"
+        assert(Readout.strategic_header(base,false)["relay_visible"] and not Readout.strategic_header(base,false)["relay_text"].contains("Empate"))
+        control["fair_round"] = true
+        base["winner"] = side
+        assert(not Readout.strategic_header(base,false)["relay_text"].contains("Empate"))
+    assert(credit_cases == 24 and score_cases == 72 and phase_cases == 48)
+    print("PASS strategic header facts: 24 invalid balances, 72 invalid scores/targets, 48 invalid phases, exact legacy and paired scoring captions")
+
+func _check_strategic_header_cache(main: Control) -> void:
+    var board: Control = main.board
+    board.cancel_selection()
+    board.ai_enabled = false
+    board.state = _strategic_fixture(0)
+    main._process(0.0)
+    var frozen: Dictionary = board.state.duplicate(true)
+    var count: int = main.strategic_header_refresh_count
+    var facts: Dictionary = Readout.strategic_header(board.state,false)
+    assert(main.relay_status.visible and main.relay_status.text == facts["relay_text"])
+    assert(main.expanded_summary.text == facts["title"])
+    for i in range(180):
+        main._process(0.0)
+    assert(main.strategic_header_refresh_count == count and board.state == frozen)
+    board.message = "Solo cambia el mensaje"
+    board.view_pan += Vector2(5,0)
+    main._process(0.0)
+    assert(main.strategic_header_refresh_count == count)
+    board.state["economy"]["credits"][0] += 1
+    main._process(0.0)
+    assert(main.strategic_header_refresh_count == count+1 and main.expanded_summary.text.contains("112 CR"))
+    board.state["control"]["scores"][0] += 1
+    main._process(0.0)
+    assert(main.strategic_header_refresh_count == count+2 and main.relay_status.text.contains("Azul 3"))
+    board.state["faction"] = 1
+    main._process(0.0)
+    assert(main.strategic_header_refresh_count == count+3 and main.expanded_summary.text.contains("222 CR"))
+    board.ai_enabled = true
+    main._process(0.0)
+    assert(main.strategic_header_refresh_count == count+4 and main.expanded_summary.text.contains("112 CR"))
+    assert(main.expanded_summary.text.contains("TURNO DEL RIVAL"))
+    board.ai_enabled = false
+    board.state = frozen.duplicate(true)
+    main._process(0.0)
+    assert(main.strategic_header_refresh_count == count+5 and main.expanded_summary.text == facts["title"])
+    assert(main.relay_status.text == facts["relay_text"] and board.state == frozen)
+    print("PASS strategic header cache: 180 idle frames, five exact invalidations, hotseat and AI balance perspective")

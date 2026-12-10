@@ -31,6 +31,9 @@ var _current_viewer := 0
 var _visual_index := -1
 var _navigation_allowed := false
 var _navigation_buttons: Array[Button] = []
+var _projection_signature := PackedByteArray()
+var projection_refresh_count := 0
+var projection_reuse_count := 0
 
 # A collapsible side drawer rather than another full-screen menu:
 # phone portrait uses the lower screen, landscape leaves the tactical map
@@ -254,8 +257,18 @@ func refresh_from_state(state: Dictionary, viewer: int = 0, vs_ai: bool = false,
         _visual_index = visual_index
         faction_mark.texture = Style.emblem_texture(visual_index)
     _current_viewer = viewer
-    var data: Dictionary = Data.build(state,viewer)
-    var priorities: Dictionary = TacticalAlerts.build(state,viewer,vs_ai)
+    # An exact typed encoding avoids hash collisions and retains the
+    # distinction between e.g. integer 0 and malformed float/string 0.
+    # The detached key also detects in-place edits and restored saves.
+    var signature: PackedByteArray = var_to_bytes([state,viewer,vs_ai])
+    if not _projection_signature.is_empty() and signature == _projection_signature:
+        projection_reuse_count += 1
+        return
+    _projection_signature = signature
+    projection_refresh_count += 1
+    var drawer: Dictionary = TacticalAlerts.build_drawer(state,viewer,vs_ai)
+    var data: Dictionary = drawer["overview"]
+    var priorities: Dictionary = drawer["priorities"]
     if data == _data and priorities == _priorities:
         return
     var tab: int = tabs.current_tab

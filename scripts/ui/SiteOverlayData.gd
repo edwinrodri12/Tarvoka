@@ -79,7 +79,10 @@ static func _snapshots(state: Dictionary, viewer: int, only_cell: Variant = null
     var sight: Dictionary = inspection_sight if inspection_sight is Dictionary else (Visibility.sight_snapshot(state,viewer) if fog else {})
     var visible: Dictionary = sight.get("visible",{})
     var explored: Dictionary = sight.get("explored",{})
-    var modern: bool = bool(economy.get("modern",false))
+    var mode: Variant = economy.get("modern",false)
+    if not mode is bool:
+        return result # No confirmed production mode or city income.
+    var modern: bool = mode
     var grid_size: Vector2i = Rules.map_size(state["terrain"])
     var bounds := Rect2i(Vector2i.ZERO,grid_size)
     var revenue: int = Economy.MODERN_CITY_INCOME if modern else Economy.CITY_INCOME
@@ -213,14 +216,15 @@ static func owned_factory_status(state: Dictionary, cell: Vector2i, viewer: int)
     if viewer not in [0,1] or not state.get("economy") is Dictionary or not state.get("terrain") is Array or not Rules.inside(cell,state["terrain"]):
         return "unknown"
     var economy: Dictionary = state["economy"]
-    if not economy.get("sites",[]) is Array:
+    var mode: Variant = economy.get("modern",false)
+    if not mode is bool or not economy.get("sites",[]) is Array:
         return "unknown"
     var site: Dictionary = Economy.site_at(economy,cell)
-    if site.is_empty() or _typed_owner(site) != viewer or not _valid_kind(site,bool(economy.get("modern",false))) or site["kind"] == "city":
+    if site.is_empty() or _typed_owner(site) != viewer or not _valid_kind(site,mode) or site["kind"] == "city":
         return "unknown"
     if action_phase(state)!="active":
         return "wait"
-    return _own_factory_status(state,site,viewer,bool(economy.get("modern",false)))
+    return _own_factory_status(state,site,viewer,mode)
 
 static func _own_factory_status(state: Dictionary, site: Dictionary, viewer: int, modern: bool) -> String:
     var economy: Dictionary = state["economy"]

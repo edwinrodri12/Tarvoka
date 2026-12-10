@@ -3,6 +3,7 @@ extends SceneTree
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const CompareData = preload("res://scripts/ui/UnitComparisonData.gd")
+const CompareView = preload("res://scripts/ui/UnitComparisonView.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 
@@ -43,6 +44,7 @@ func _run() -> void:
     assert(menu.army_list_body.get_child(0).get_child(0).get_child_count() == 3)
 
     _check_army_navigation_gates(main,menu)
+    _check_public_roster(main,menu)
 
     # More than thirty owned units must remain accessible in a scroll list;
     # the old implementation silently hid the remaining units.
@@ -86,6 +88,7 @@ func _run() -> void:
     assert(menu.production_confirm_dialog != null)
     var rows: VBoxContainer = menu.comparison_preview.find_child("TablaComparativa",true,false)
     assert(rows != null and rows.get_child_count() >= 8)
+    await _check_comparator_retention(main,menu)
     for line in rows.get_children():
         assert(line is HBoxContainer)
         assert(line.get_child(0).custom_minimum_size.x >= 148)
@@ -267,6 +270,76 @@ func _run() -> void:
 # Use a genuinely legal many-unit battle and the actual scrollbar range.
 # Two live refreshes in one frame must preserve reading position; hiding
 # and reopening before deferred layout must retire the old restoration.
+func _check_public_roster(main: Control, menu: Control) -> void:
+    var board: Control = main.board
+    var original: Dictionary = board.state.duplicate(true)
+    var original_ai: bool = board.ai_enabled
+    var cases: int = 0
+    var flag_cases: int = 0
+    for side in [0,1]:
+        var base: Dictionary = Session.start([
+            Roles.make_unit("A",side,Vector2i(1,1),"line"),
+            Roles.make_unit("B",side,Vector2i(1,2),"line"),
+            Roles.make_unit("X",1-side,Vector2i(8,5),"line")
+        ],Scenarios.terrain(0),side,false)
+        var frozen: Dictionary = base.duplicate(true)
+        assert(menu._owned_army(base,side).size() == 2)
+        for field in ["id","hp","faction","pos"]:
+            var values: Array = {"id":[null,"",3,false,{},[]],
+                "hp":[null,"10",10.0,true,0,{}],
+                "faction":[null,str(side),float(side),bool(side),-1,{}],
+                "pos":[null,"1,1",Vector2(1,1),Vector2i(-1,1),Vector2i(99,1),{}]}[field]
+            for value in values:
+                var state: Dictionary = base.duplicate(true)
+                state["units"][0][field] = value
+                var before: Dictionary = state.duplicate(true)
+                assert(menu._owned_army(state,side) == [state["units"][1]])
+                assert(state == before)
+                cases += 1
+        var ambiguous: Dictionary = base.duplicate(true)
+        ambiguous["units"][2]["id"] = "A"
+        assert(menu._owned_army(ambiguous,side) == [ambiguous["units"][1]])
+        cases += 1
+        # Actual row/detail controls: all invalid flags retain HP/attention
+        # but cannot enter the "sin actuar" roster filter.
+        for field in ["moved","acted"]:
+            for value in [null,"false",0,0.0,{},[]]:
+                var state: Dictionary = base.duplicate(true)
+                state["units"][0][field] = value
+                state["units"][0]["hp"] = 2
+                var before: Dictionary = state.duplicate(true)
+                board.state = state
+                board.ai_enabled = false
+                menu.open_for(board,"Ejercito")
+                menu._select_army_unit("A")
+                assert(menu.army_selected_id == "A" and menu.army_stats_grid != null)
+                var has_unavailable: bool = false
+                for label in menu.army_details_body.find_children("*","Label",true,false):
+                    if label.text == "ACCIONES NO DISPONIBLES":
+                        has_unavailable = true
+                assert(has_unavailable and menu.army_filter_picker.get_item_text(1) == "SIN ACTUAR · 1")
+                menu._set_army_filter(1)
+                assert(not menu.army_row_nodes["A"].visible and menu.army_row_nodes["B"].visible)
+                menu._set_army_filter(2)
+                assert(menu.army_row_nodes["A"].visible and not menu.army_row_nodes["B"].visible)
+                assert(board.state == before)
+                flag_cases += 1
+        board.state = ambiguous
+        menu.open_for(board,"Ejercito")
+        assert(menu.army_row_nodes.keys() == ["B"] and menu.army_selected_id == "B")
+        menu._select_army_unit("A")
+        assert(menu.army_selected_id == "B")
+        board.state = base
+        menu.open_for(board,"Ejercito")
+        assert(menu.army_row_nodes.size() == 2 and menu.army_filter_picker.get_item_text(1) == "SIN ACTUAR · 2")
+        assert(base == frozen)
+    assert(cases == 50 and flag_cases == 24)
+    board.cancel_selection()
+    board.state = original
+    board.ai_enabled = original_ai
+    menu.open_for(board,"Ejercito")
+    print("PASS command public roster: 50 malformed or ambiguous records, 24 native flag cases, both viewers and exact recovery")
+
 func _check_live_scroll(main:Control,menu:Control)->void:
     var board:Control=main.board
     var terrain:Array=[]
@@ -452,3 +525,54 @@ func _check_army_navigation_gates(main: Control, menu: Control) -> void:
     menu.open_for(board,"Ejercito")
     assert(denied == 6 and recoveries == 6)
     print("PASS command army navigation: six locked native catalogs, stale and disabled signals denied, six legal recoveries")
+
+# Prove native table/row identity, not just an unchanged dictionary or text.
+# The real production catalog drives the fixture, including role and price.
+func _check_comparator_retention(main: Control,menu: Control) -> void:
+    var state: Dictionary=main.board.state
+    var original: Dictionary=state.duplicate(true)
+    var result: Dictionary=CompareData.compare(state,main.board.selected_factory_pos,menu.selected_catalog_role,menu.comparison_catalog_role,0)
+    assert(not result.is_empty())
+    var tint:=Color("#2375F3")
+    var standalone: Control=CompareView.new()
+    root.add_child(standalone)
+    standalone.show_comparison(result,tint)
+    var table: Node=standalone.find_child("TablaComparativa",true,false)
+    assert(table!=null and standalone.visible)
+    var rows: Array=table.get_children()
+    var direct: Array=standalone._content.get_children()
+    var frozen: Dictionary=result.duplicate(true)
+    var count: int=0
+    var live_table: Node=menu.comparison_preview.find_child("TablaComparativa",true,false)
+    assert(live_table!=null)
+    for index in range(40):
+        standalone.show_comparison(result.duplicate(true),tint)
+        menu._update_comparison_preview()
+        assert(standalone.find_child("TablaComparativa",true,false)==table and table.get_children()==rows)
+        assert(standalone._content.get_children()==direct)
+        assert(menu.comparison_preview.find_child("TablaComparativa",true,false)==live_table)
+        count+=1
+    # Mutating the input after the previous bind must invalidate the cache.
+    result["left"]["reason"]="Prueba de estado actualizado"
+    standalone.show_comparison(result,tint)
+    var changed: Node=standalone.find_child("TablaComparativa",true,false)
+    assert(changed!=null and changed!=table)
+    var found: bool=false
+    for node in standalone._content.get_children():
+        if node is Label and node.text.contains("Prueba de estado actualizado"):
+            found=true
+    assert(found)
+    var other_tint:=Color("#C43B41")
+    standalone.show_comparison(result,other_tint)
+    var recolored: Node=standalone.find_child("TablaComparativa",true,false)
+    assert(recolored!=null and recolored!=changed)
+    standalone.show_comparison({},other_tint)
+    assert(not standalone.visible and standalone._content.get_child_count()==0)
+    standalone.show_comparison(frozen,tint)
+    assert(standalone.visible and standalone.find_child("TablaComparativa",true,false)!=recolored)
+    await process_frame
+    assert(not is_instance_valid(table) and not is_instance_valid(changed) and not is_instance_valid(recolored))
+    assert(state==original and result["left"]["reason"]=="Prueba de estado actualizado")
+    assert(count==40)
+    standalone.queue_free()
+    print("PASS retained production comparator: 40 stable native tables and rows, 2 changed projections rebuilt, clear/recover and retired nodes freed")

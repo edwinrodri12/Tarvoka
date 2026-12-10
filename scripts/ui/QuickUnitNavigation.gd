@@ -20,6 +20,34 @@ static func _compare(a: Dictionary, b: Dictionary) -> bool:
         return first.x < second.x
     return str(a["id"]) < str(b["id"])
 
+# Identity must be unique across the entire roster, including destroyed
+# or hostile entries. Otherwise an ID-based engine lookup may select a
+# different unit from the one presented by a navigation shortcut.
+# Internal typed records are NOT a visibility grant. Callers must still
+# apply the owning-side and current-sight boundary before showing facts.
+static func confirmed_living_rows(state: Dictionary) -> Array[Dictionary]:
+    var rows: Array[Dictionary] = []
+    if not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]) or not state.get("units") is Array:
+        return rows
+    var ids: Dictionary = {}
+    for unit in state["units"]:
+        if unit is Dictionary and unit.get("id") is String and not unit["id"].is_empty():
+            ids[unit["id"]] = int(ids.get(unit["id"],0))+1
+    for unit in state["units"]:
+        if not unit is Dictionary or not unit.get("id") is String or unit["id"].is_empty() or ids.get(unit["id"],0)!=1 or not unit.get("faction") is int or unit["faction"] not in [0,1] or not unit.get("hp") is int or unit["hp"]<=0 or not unit.get("pos") is Vector2i or not Rules.inside(unit["pos"],state["terrain"]):
+            continue
+        rows.append(unit)
+    return rows
+
+static func public_friendly_rows(state: Dictionary, viewer: int) -> Array[Dictionary]:
+    var rows: Array[Dictionary] = []
+    if viewer not in [0,1]:
+        return rows
+    for unit in confirmed_living_rows(state):
+        if unit["faction"] == viewer:
+            rows.append(unit)
+    return rows
+
 static func queues(state: Dictionary, viewer: int = 0, vs_ai: bool = false) -> Dictionary:
     var empty := {"ready":[],"attention":[],"valid":false}
     if viewer not in [0,1] or not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]) or not state.get("units") is Array:
@@ -31,15 +59,9 @@ static func queues(state: Dictionary, viewer: int = 0, vs_ai: bool = false) -> D
     var available: Array[Dictionary] = []
     var needs_attention: Array[Dictionary] = []
     var may_order: bool = Opening.can_order(state)
-    for unit in state["units"]:
-        if not unit is Dictionary or not unit.get("faction") is int or unit["faction"] != viewer or not unit.get("hp") is int or unit["hp"] <= 0 or not unit.get("id") is String:
-            continue
-        var pos = unit.get("pos",null)
-        if not pos is Vector2i or not Rules.inside(pos,state["terrain"]):
-            continue
-        var id: String = str(unit.get("id",""))
-        if id.is_empty():
-            continue
+    for unit in public_friendly_rows(state,viewer):
+        var pos: Vector2i = unit["pos"]
+        var id: String = unit["id"]
         # Preserve optional legacy moved, but do not advertise an action
         # when a persisted flag has an explicitly invalid type.
         if may_order and unit.get("moved",false) is bool and unit.get("acted") is bool and Turns.can_act(unit,viewer):

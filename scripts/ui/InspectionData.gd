@@ -45,6 +45,39 @@ static func own_action_phase(state: Dictionary, unit: Dictionary) -> String:
         return "Acciones no disponibles"
     return "active"
 
+# Shared identity boundary for textual and structured cards. Reject a
+# selected ID that also belongs to a dead or opposing row. Callers may
+# only render hostile records from a separately authorized observation.
+# Enemy validation never reads private supply or order flags.
+static func confirmed_unit(state: Dictionary, uid: String, owner: int, friendly: bool) -> Dictionary:
+    if uid.is_empty() or uid.length()>64 or owner not in [0,1] or not state.get("units") is Array or not state.get("terrain") is Array:
+        return {}
+    if state.has("economy") and not state["economy"] is Dictionary:
+        return {}
+    var selected: Dictionary={}
+    for candidate in state["units"]:
+        if not candidate is Dictionary or not candidate.get("id") is String or candidate["id"]!=uid:
+            continue
+        if not selected.is_empty():
+            return {}
+        selected=candidate
+    if selected.is_empty() or not selected.get("faction") is int or selected["faction"]!=owner or not selected.get("hp") is int or selected["hp"]<=0 or selected["hp"]>10000:
+        return {}
+    if not selected.get("pos") is Vector2i or not Rules.inside(selected["pos"],state["terrain"]):
+        return {}
+    if not selected.get("role","") is String or Domains.domain(selected).is_empty() or not Domains.valid_targets(selected.get("target_domains",[])):
+        return {}
+    for field in ["attack","defense","move_points","vision","attack_min_range","attack_range"]:
+        if selected.has(field) and not selected[field] is int:
+            return {}
+    if friendly:
+        for field in ["ammo","fuel"]:
+            if selected.has(field) and not selected[field] is int:
+                return {}
+        if selected.has("ammo") and Logistics.fuel_capacity(selected.get("role",""))>0 and not selected.has("fuel"):
+            return {}
+    return selected
+
 static func _own_unit(state: Dictionary, unit: Dictionary) -> Dictionary:
     var role: String = str(unit.get("role",""))
     var title: String = "%s · %s" % [Roles.label(role),str(unit.get("id",""))]
@@ -79,15 +112,17 @@ static func _own_unit(state: Dictionary, unit: Dictionary) -> Dictionary:
     return _card("friendly",title,body)
 
 static func _enemy_unit(state: Dictionary, enemy_id: String, viewer: int) -> Dictionary:
+    # Validate identity before any hint helper can coerce its fields.
+    if confirmed_unit(state,enemy_id,1-viewer,false).is_empty():
+        return _card("none","","")
     var intel: Dictionary = Hints.inspect_enemy(state,enemy_id,viewer)
     if not bool(intel.get("valid",false)):
         return _card("none","","")
     # The observed copy is filtered by fog. Never use private enemy ammo,
     # fuel, reactions or remaining movement to fill an intelligence panel.
     var observed: Dictionary = Visibility.observed_state(state,viewer)
-    for unit in observed.get("units",[]):
-        if not unit is Dictionary or str(unit.get("id","")) != enemy_id:
-            continue
+    var unit: Dictionary=confirmed_unit(observed,enemy_id,1-viewer,false)
+    if not unit.is_empty():
         var role: String = str(unit.get("role",""))
         var title: String = "ENEMIGO · %s · %s" % [Roles.label(role),enemy_id]
         var body: String = "Vida %d  ·  ATQ %d  ·  DEF %d  ·  MOV base %d" % [
@@ -168,10 +203,10 @@ static func inspect_with_site(state: Dictionary, friendly_id: String, enemy_id: 
     var empty: Dictionary = _card("none","","")
     if viewer not in [0,1] or not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]):
         return empty
-    if not friendly_id.is_empty() and state.get("units") is Array:
-        for unit in state["units"]:
-            if unit is Dictionary and unit.get("id") is String and unit["id"]==friendly_id and unit.get("faction") is int and unit["faction"]==viewer and unit.get("hp") is int and unit["hp"]>0 and unit.get("pos") is Vector2i and Rules.inside(unit["pos"],state["terrain"]):
-                return _own_unit(state,unit)
+    if not friendly_id.is_empty():
+        var unit: Dictionary=confirmed_unit(state,friendly_id,viewer,true)
+        if not unit.is_empty():
+            return _own_unit(state,unit)
     if not enemy_id.is_empty():
         var result: Dictionary = _enemy_unit(state,enemy_id,viewer)
         if result["kind"] != "none":

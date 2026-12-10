@@ -9,6 +9,7 @@ const Logistics = preload("res://scripts/core/Logistics.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
+const Navigation = preload("res://scripts/ui/QuickUnitNavigation.gd")
 
 const GOLD := Color("#F8D078")
 const GREEN := Color("#75DFB0")
@@ -49,9 +50,7 @@ static func snapshot(state: Dictionary, selected_id: String,
     result["state"] = "active"
     var can_order: bool = Opening.can_order(state)
     var chosen: Dictionary = {}
-    for candidate in state["units"]:
-        if not candidate is Dictionary or not candidate.get("faction") is int or candidate["faction"] != side or not candidate.get("hp") is int or candidate["hp"] <= 0 or not candidate.get("id") is String or candidate["id"].is_empty():
-            continue
+    for candidate in Navigation.public_friendly_rows(state,side):
         result["total"] = int(result["total"]) + 1
         if can_order and _valid_action_flags(candidate) and Turns.can_act(candidate,side):
             result["ready"] = int(result["ready"]) + 1
@@ -94,3 +93,48 @@ static func snapshot(state: Dictionary, selected_id: String,
 # Older role saves omit moved; acted is an explicit required flag.
 static func _valid_action_flags(unit: Dictionary) -> bool:
     return unit.get("moved",false) is bool and unit.get("acted") is bool
+
+# Public score/credit facts for the two strategic rails. No owner lookup,
+# action simulation, or untyped conversions. Partial malformed ledgers
+# must not manufacture a zero balance, score or pending victory.
+static func strategic_header(state: Dictionary, vs_ai: bool) -> Dictionary:
+    var output := {"title":"TARVOKA   ◈   ESPERANDO PARTIDA","relay_visible":false,"relay_text":"","credits":null,"signal":[]}
+    var side: Variant = state.get("faction")
+    var winner: Variant = state.get("winner")
+    if not side is int or side not in [0,1] or not winner is int or winner not in [-1,0,1]:
+        return output
+    var viewer: int = 0 if vs_ai else side
+    var faction_title: String = "ALIANZA AZUL" if side == 0 else "PACTO ROJO"
+    if state.has(Identity.STATE_FIELD):
+        faction_title = Identity.name_for(state,side).to_upper()
+    if vs_ai and side == 1:
+        faction_title = "TURNO DEL RIVAL · %s" % Identity.name_for(state,side).to_upper() if state.has(Identity.STATE_FIELD) else "TURNO DEL RIVAL"
+    var header: String = "TARVOKA   ◈   %s   |   %s" % [faction_title,"BATALLA FINALIZADA" if winner != -1 else "OPERACIÓN EN CURSO"]
+    var economy: Variant = state.get("economy")
+    if economy is Dictionary:
+        var credits: Variant = economy.get("credits")
+        if credits is Array and credits.size() == 2 and credits[viewer] is int and credits[viewer] >= 0:
+            output["credits"] = credits[viewer]
+            header += "   |   %d CR" % credits[viewer]
+    var control: Variant = state.get("control")
+    if control is Dictionary:
+        var scores: Variant = control.get("scores")
+        var target: Variant = control.get("target")
+        if scores is Array and scores.size() == 2 and scores[0] is int and scores[0] >= 0 and scores[1] is int and scores[1] >= 0 and target is int and target > 0:
+            output["relay_visible"] = true
+            output["signal"] = scores.duplicate()
+            var relay_text: String = "SENAL: Azul %d | Rojo %d / %d" % [scores[0],scores[1],target]
+            var fair: Variant = control.get("fair_round",false)
+            var paired: Variant = control.get("round_scoring",false)
+            var turns: Variant = control.get("turns")
+            if winner == -1 and fair is bool and fair and paired is bool and turns is int and turns >= 0:
+                if paired and turns % 2 == 1:
+                    relay_text += " | Senal pendiente: se acredita al cerrar la ronda"
+                elif turns % 2 == 1 and maxi(scores[0],scores[1]) >= target:
+                    relay_text += " | Victoria pendiente de respuesta"
+                elif scores[0] == scores[1] and scores[0] >= target:
+                    relay_text += " | Empate: sigue el combate"
+            output["relay_text"] = relay_text
+            header += "   |   SEÑAL %d–%d" % [scores[0],scores[1]]
+    output["title"] = header
+    return output

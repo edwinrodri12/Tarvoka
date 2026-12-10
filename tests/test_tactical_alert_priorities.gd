@@ -6,6 +6,8 @@ const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const Sites = preload("res://scripts/ui/SiteOverlayData.gd")
+const Navigation = preload("res://scripts/ui/QuickUnitNavigation.gd")
+const Radar = preload("res://scripts/ui/ObjectivesRadarData.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -70,6 +72,8 @@ func _run() -> void:
 
     _check_typed_alert_authority()
     _check_shared_strategic_sight()
+    _check_alert_identity_parity()
+    _check_combined_drawer_parity()
 
     # A 40x30 game caps display rows but preserves the truthful total.
     var plain: Array = []
@@ -110,6 +114,8 @@ func _run() -> void:
     main.compact_alerts_button.emit_signal("pressed")
     assert(main.objectives_panel.visible)
     assert(main.objectives_panel.tabs.current_tab == 2)
+    assert(main.objectives_panel._data == Radar.build(main.board.state,0))
+    assert(main.objectives_panel._priorities == Alerts.build(main.board.state,0,false))
     assert(main.objectives_panel.alerts_body.get_child_count() > 3)
     var unchanged: Dictionary = main.board.state.duplicate(true)
     main._locate_objective_unit("T")
@@ -296,3 +302,82 @@ func _check_shared_strategic_sight() -> void:
     assert(cases == 16 and relay_cases == 12)
     assert(Sites.strategic_projection({},0) == {"sites":[],"visible":{}})
     print("PASS alert shared sight: 16 exact site and sight projections, 12 relay comparisons, both viewers and map scales, terminal privacy")
+
+# Alerts and map markers must never advertise an ambiguous unit that the
+# certified navigation queue cannot select. Preserve unrelated warnings.
+func _check_alert_identity_parity() -> void:
+    var cases: int = 0
+    for side in [0,1]:
+        for fog in [false,true]:
+            var base: Dictionary = Session.start([
+                Roles.make_unit("A",side,Vector2i(1,1),"line"),
+                Roles.make_unit("B",side,Vector2i(1,2),"line"),
+                Roles.make_unit("X",1-side,Vector2i(8,5),"line")
+            ],Scenarios.terrain(0),side,fog)
+            base["units"][0]["hp"] = 2
+            base["units"][1]["hp"] = 3
+            var normal: Dictionary = Alerts.build(base,side)
+            assert(normal["ready_units"] == 2 and normal["urgent"] == 2 and normal["marker_count"] == 2)
+            for mode in range(4):
+                var state: Dictionary = base.duplicate(true)
+                match mode:
+                    0:
+                        state["units"][2]["id"] = "A"
+                    1:
+                        state["units"][2]["id"] = "A"
+                        state["units"][2]["hp"] = 0
+                    2:
+                        state["units"].append(state["units"][0].duplicate(true))
+                    3:
+                        var invalid: Dictionary = state["units"][0].duplicate(true)
+                        invalid["faction"] = str(side)
+                        state["units"].append(invalid)
+                var frozen: Dictionary = state.duplicate(true)
+                var alerts: Dictionary = Alerts.build(state,side)
+                var nav: Dictionary = Navigation.queues(state,side)
+                assert(alerts["ready_units"] == 1 and alerts["urgent"] == 1 and alerts["marker_count"] == 1)
+                assert(nav["ready"].size() == 1 and nav["ready"][0]["id"] == "B")
+                assert(nav["attention"].size() == 1 and nav["attention"][0]["id"] == "B")
+                for item in alerts["rows"]:
+                    assert(item["kind"] == "unit" and item["id"] == "B")
+                assert(alerts["markers"][0]["id"] == "B" and alerts["markers"][0]["tone"] == "critical")
+                assert(state == frozen)
+                cases += 1
+            assert(Alerts.build(base,side) == normal)
+    assert(cases == 16)
+    print("PASS alert identity parity: 16 ambiguous records denied, ready and critical marker parity, both viewers and fog, exact recovery")
+
+# Combined UI composition is an optimization, not a new visibility source.
+# Compare exact independent outputs for legal, terminal and denied contexts.
+func _check_combined_drawer_parity() -> void:
+    var cases: int = 0
+    for side in [0,1]:
+        for fog in [false,true]:
+            var base: Dictionary = Session.start([
+                Roles.make_unit("A",side,Vector2i(1,1),"line"),
+                Roles.make_unit("B",side,Vector2i(1,2),"tank"),
+                Roles.make_unit("X",1-side,Vector2i(8,5),"line")
+            ],Scenarios.terrain(0),side,fog,true,true,true)
+            base["units"][1]["hp"] = 2
+            for vs_ai in [false,true]:
+                for mode in range(6):
+                    var state: Dictionary = base.duplicate(true)
+                    match mode:
+                        1: state["faction"] = 1-side
+                        2: state["winner"] = side
+                        3: state["winner"] = "0"
+                        4: state["economy"]["modern"] = "invalid"
+                        5: state["units"][2]["id"] = "A"
+                    var frozen: Dictionary = state.duplicate(true)
+                    var expected: Dictionary = {"overview":Radar.build(state,side),
+                        "priorities":Alerts.build(state,side,vs_ai)}
+                    assert(Alerts.build_drawer(state,side,vs_ai) == expected)
+                    assert(state == frozen)
+                    cases += 1
+    for state in [{},{"terrain":[],"units":[],"faction":0,"winner":-1},{"terrain":Scenarios.terrain(0),"units":null,"faction":0,"winner":-1}]:
+        for viewer in [-1,0,1,2]:
+            assert(Alerts.build_drawer(state,viewer,false) == {"overview":Radar.build(state,viewer),
+                "priorities":Alerts.build(state,viewer,false)})
+            cases += 1
+    assert(cases == 60)
+    print("PASS combined radar drawer: 60 exact independent projection comparisons, active/terminal privacy, both viewers and immutable state")

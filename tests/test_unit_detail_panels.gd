@@ -42,6 +42,7 @@ func _run() -> void:
     await _check_retained_detail_rows(details)
     _check_detail_identity_boundary()
     _check_compact_public_supply()
+    await _check_private_panel_projection()
     assert(int(details.get("hp",0))==int(chosen["hp"]))
     assert(FullData.inspect(board.state,uid,1).is_empty())
     assert(FullData.inspect(board.state,"missing",0).is_empty())
@@ -300,3 +301,59 @@ func _check_compact_public_supply() -> void:
     assert(denials==20 and cleared==20 and recoveries==20 and legacy==4)
     host.queue_free()
     print("PASS compact dossier public supply: 20 stale enemy fields denied, 20 invalid cards cleared, 20 friendly recoveries, 4 legacy neutral tints")
+
+# A retired or invalid projection must not leave a native private detail
+# tree attached. Real FullUnitData from both factions supplies the recovery.
+func _check_private_panel_projection() -> void:
+    var host:=Control.new()
+    root.add_child(host)
+    var panel: Control=DetailPanel.new()
+    host.add_child(panel)
+    var closed:Array=[]
+    panel.close_requested.connect(func(): closed.append(panel.inspected_id))
+    var rejected:int=0
+    var recovered:int=0
+    var retired:Array=[]
+    for side in [0,1]:
+        var state:Dictionary=Session.start([
+            Roles.make_unit("A",side,Vector2i(2,2),"tank"),
+            Roles.make_unit("X",1-side,Vector2i(8,5),"line")
+        ],Scenarios.terrain(0),side,false,false,true,true)
+        var data:Dictionary=FullData.inspect(state,"A",side)
+        assert(not data.is_empty())
+        var frozen:Dictionary=state.duplicate(true)
+        var patches:Array=[{"kind":"enemy"},{"kind":true},{"unit_id":7},{"unit_id":""},
+            {"faction":str(side)},{"faction":2},{"hp":"5"},{"hp":0},{"max_hp":0},
+            {"faction_color":"#fff"},{"name":[]},{"role":null},{"status":false},
+            {"features":{}},{"features":[7]},{"stat_pairs":{}},{"stat_pairs":[]},
+            {"stat_pairs":[{"name":"A","value":1}]},
+            {"stat_pairs":[{"name":"A","value":"1"},{"name":"A","value":"2"}]}]
+        for patch in patches:
+            panel.bind_dossier(data)
+            assert(panel.visible and panel.inspected_id=="A" and panel.icon.visible)
+            retired.append_array(panel.stats_grid.get_children())
+            var bad:Dictionary=data.duplicate(true)
+            bad.merge(patch,true)
+            var original:Dictionary=bad.duplicate(true)
+            panel.bind_dossier(bad)
+            assert(not panel.visible and panel.inspected_id.is_empty() and not panel.icon.visible)
+            assert(panel.stats_grid.get_child_count()==0 and panel.health.value==0)
+            for label in [panel.title_label,panel.subtitle_label,panel.health_caption,panel.status_label,panel.level_label,panel.features_label,panel.note_label]:
+                assert(label.text.is_empty())
+            assert(panel.title_label.tooltip_text.is_empty())
+            panel.close_button.pressed.emit()
+            assert(closed.is_empty() and bad==original)
+            rejected+=1
+            panel.bind_dossier(data)
+            assert(panel.visible and panel.inspected_id=="A" and panel.icon.visible)
+            assert(panel.stats_grid.get_child_count()==data["stat_pairs"].size() and panel.health.value==data["hp"])
+            recovered+=1
+        assert(state==frozen)
+    await process_frame
+    for item in retired:
+        assert(not is_instance_valid(item))
+    assert(rejected==38 and recovered==38 and closed.is_empty())
+    panel.close_button.pressed.emit()
+    assert(closed==["A"])
+    host.queue_free()
+    print("PASS private detail projection: 38 malformed cards cleared, 38 stale callbacks denied, 38 legal recoveries, retired native stats freed")

@@ -3,6 +3,8 @@ class_name TarvokaBattleReport
 
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
+const Navigation = preload("res://scripts/ui/QuickUnitNavigation.gd")
+const Results = preload("res://scripts/ui/ResultsData.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const TacticalHints = preload("res://scripts/core/TacticalHints.gd")
@@ -24,9 +26,7 @@ static func operational_snapshot(state: Dictionary, viewer: int) -> Dictionary:
     var can_order: bool = turn is int and turn == viewer and winner is int and winner == -1 and Opening.can_order(state)
     var fog: bool = summary["fog"]
     var visible: Dictionary = Visibility.visible_cells(state,viewer) if fog else {}
-    for unit in state["units"]:
-        if not unit is Dictionary or not unit.get("id") is String or unit["id"].is_empty() or not unit.get("hp") is int or unit["hp"] <= 0 or not unit.get("faction") is int or unit["faction"] not in [0,1] or not unit.get("pos") is Vector2i or not Rules.inside(unit["pos"],state["terrain"]):
-            continue
+    for unit in Navigation.confirmed_living_rows(state):
         var side: int = unit["faction"]
         if side == viewer:
             summary["allies"] += 1
@@ -55,33 +55,10 @@ static func field_summary(state: Dictionary, viewer: int = 0) -> String:
         return friendly + "\nContactos enemigos visibles: %d (otros pueden estar ocultos)" % facts["contacts"]
     return friendly + "\n%s: %d unidades activas" % ["ROJO" if viewer == 0 else "AZUL",facts["contacts"]]
 
+# Legacy callers must not bypass the confirmed terminal report or expose
+# concealed enemy totals during an active battle.
 static func terminal_summary(state: Dictionary, viewer: int = 0) -> String:
-    if viewer not in [0,1]:
-        return ""
-    var alive := [0, 0]
-    var losses := [0, 0]
-    var hp := [0, 0]
-    for unit in state.get("units", []):
-        if not (unit is Dictionary):
-            continue
-        var faction := int(unit.get("faction", -1))
-        if faction not in [0, 1]:
-            continue
-        if int(unit.get("hp", 0)) > 0:
-            alive[faction] += 1
-            hp[faction] += int(unit["hp"])
-        else:
-            losses[faction] += 1
-    var report := "Aliadas: %d activas, %d bajas. Enemigas: %d activas, %d bajas." % [
-        alive[viewer], losses[viewer], alive[1-viewer], losses[1-viewer]
-    ]
-    report += "\nHP restante: aliadas %d | enemigas %d." % [hp[viewer], hp[1-viewer]]
-    if state.has("control"):
-        var objective: Dictionary = state["control"]
-        report += "\nSenal final: Azul %d | Rojo %d (meta %d)." % [
-            int(objective["scores"][0]), int(objective["scores"][1]), int(objective["target"])
-        ]
-    return report
+    return Results.banner(state,viewer)["summary"]
 
 # Read only the structure on an explicitly inspected public tile. A
 # hidden hostile marker must not expose even its existence or HP.
