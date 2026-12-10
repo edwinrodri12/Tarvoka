@@ -37,6 +37,14 @@ MODE_FILES = ((MODES, "guard_mask_studio_modes_sha256"),
               (CONTINUOUS_MASK, "guard_continuous_mask_sha256"),
               (RELIEF_MASK, "guard_mask_relief_sha256"))
 MODE_PRELOADS = (HEAD, JAW, MASK, MASK_SURFACE, ROUNDED_MASK, CONTINUOUS_MASK, RELIEF_MASK)
+HELMET_PANEL = "scripts/ui/InfantryGuardHelmetPanelReview.gd"
+EAR_PANEL = "scripts/ui/InfantryGuardEarPanelReview.gd"
+PANEL_FILES = ((HELMET_PANEL, "guard_helmet_panel_sha256"),
+               (EAR_PANEL, "guard_ear_panel_sha256"))
+PANEL_PRELOADS = {
+    HELMET_PANEL: ("scripts/ui/InfantryGuardHelmetShellReview.gd", "scripts/ui/InfantryGuardShellComparison.gd", "scripts/ui/InfantryGuardHeadComparison.gd", "scripts/ui/InfantryGuardBootFinish.gd", "scripts/ui/InfantryGuardMaskSurfaceReview.gd"),
+    EAR_PANEL: ("scripts/ui/InfantryGuardFaceFinish.gd", "scripts/ui/InfantryGuardHeadComparison.gd", "scripts/ui/InfantryGuardMaskSurfaceReview.gd"),
+}
 MARKER = b"func _guard_entry_evidence()"
 ANCHOR = b"func _ready() -> void:\n    super._ready()\n"
 G09 = (
@@ -94,7 +102,33 @@ def lower_face_files(adapter):
                      b"GuardMaskReview", b"GuardJawReview")),
                 "four-mode mask missing certified head/mask dependencies")
         files.extend(MODE_FILES)
+    if b"GuardHelmetPanelReview" in adapter:
+        require(all(marker in adapter for marker in
+                    (b"GuardShellComparison", b"GuardHeadComparison", b"GuardBootFinish",
+                     b"GuardMaskSurfaceReview")),
+                "helmet PBR missing certified shell/head dependencies")
+        files.append(PANEL_FILES[0])
+    if b"GuardEarPanelReview" in adapter:
+        require(all(marker in adapter for marker in
+                    (b"GuardHeadComparison", b"GuardFaceFinish", b"GuardMaskSurfaceReview")),
+                "ear PBR missing certified head dependencies")
+        files.append(PANEL_FILES[1])
     return files
+
+
+def verify_panel_preloads(root, adapter):
+    for helper, marker in ((HELMET_PANEL, b"GuardHelmetPanelReview"),
+                           (EAR_PANEL, b"GuardEarPanelReview")):
+        if marker not in adapter:
+            continue
+        token = ('preload("res://' + helper + '")').encode()
+        require(adapter.count(token) == 1, "missing or ambiguous panel adapter preload: " + helper)
+        path = root / helper
+        require(path.is_file(), "missing exact panel helper: " + helper)
+        data = path.read_bytes()
+        for dep in PANEL_PRELOADS[helper]:
+            token = ('preload("res://' + dep + '")').encode()
+            require(data.count(token) == 1, "missing or ambiguous panel preload: " + dep)
 
 
 def verify_mode_preloads(root, adapter):
@@ -137,6 +171,8 @@ def capture(source, target, commit):
     files.extend(lower_face_files(source_adapter))
     verify_mode_preloads(source, source_adapter)
     verify_mode_preloads(target, source_adapter)
+    verify_panel_preloads(source, source_adapter)
+    verify_panel_preloads(target, source_adapter)
     for path, key in files:
         require((source / path).is_file() and (target / path).is_file(), f"missing exact helper: {path}")
         data = (source / path).read_bytes()
@@ -170,6 +206,7 @@ def verify(target, receipt, commit):
         checks.append((FACE, "guard_face_sha256"))
     checks.extend(lower_face_files(actual))
     verify_mode_preloads(target, actual)
+    verify_panel_preloads(target, actual)
     keys.add("guard_studio_source_sha256")
     keys.update(key for _, key in checks)
     require(set(receipt) == keys, "incomplete or unexpected Guard receipt fields")
