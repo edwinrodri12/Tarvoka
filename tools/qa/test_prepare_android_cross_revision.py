@@ -42,7 +42,13 @@ class MigrationFixtures(unittest.TestCase):
             path = root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(f"{index} {label if index < 3 else 'shared'}\n")
-        (root / "project.godot").write_text('run/main_scene="res://scenes/Main.tscn"\n')
+        project = '[application]\nrun/main_scene="res://scenes/Main.tscn"\n'
+        if label == "current":
+            project += 'config/icon="res://' + migration.ICON + '"\n'
+        (root / "project.godot").write_text(project)
+        icon = root / migration.ICON
+        icon.parent.mkdir(parents=True, exist_ok=True)
+        icon.write_bytes(b"fixture icon")
         (root / "export_presets.cfg").write_text('''architectures/x86_64=false
 architectures/arm64-v8a=true
 package/unique_name="com.edwinrodri12.tarvoka"
@@ -80,6 +86,10 @@ version/name="0.1.0"
             self.assertIn(f"const BUILD_PHASE := {phase}", runner.read_text())
             self.assertIn(source["commit"], runner.read_text())
             self.assertEqual(source["runner_sha256"], migration.sha256(runner))
+            self.assertEqual((root / migration.QA_ICON).read_bytes(), (self.candidate / migration.ICON).read_bytes())
+            self.assertEqual(source["qa_icon_sha256"], migration.sha256(root / migration.QA_ICON))
+            self.assertEqual((root / "project.godot").read_text().count("config/icon="), 1)
+            self.assertIn('config/icon="res://qa_android_update/icon.webp"', (root / "project.godot").read_text())
             self.assertIn(f"version/code={phase}", (root / "export_presets.cfg").read_text())
             self.assertIn('architectures/x86_64=true', (root / "export_presets.cfg").read_text())
             self.assertIn('com.edwinrodri12.tarvoka.updateqa', (root / "export_presets.cfg").read_text())
@@ -122,7 +132,8 @@ version/name="0.1.0"
         self.receipts(identity)
         for root, relative in ((self.previous, migration.CORE[0]),
                                (self.candidate, migration.CORE[1]),
-                               (self.candidate, "qa_android_update/runner.gd")):
+                               (self.candidate, "qa_android_update/runner.gd"),
+                               (self.previous, migration.QA_ICON)):
             path = root / relative
             original = path.read_bytes()
             path.write_bytes(original + b"changed")
