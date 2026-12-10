@@ -43,6 +43,7 @@ func _run() -> void:
     var comparison: Dictionary = Compare.compare(battle,"A",rows,0,false)
     assert(comparison["valid"] and comparison["count"] == 3)
     _check_panel_authority(comparison)
+    _check_quote_arithmetic()
     assert(comparison["rows"].size() == 3)
     assert(comparison["rows"][0]["slot"] == 1)
     assert(comparison["rows"][0]["pos"] == first)
@@ -560,3 +561,60 @@ func _check_shared_route_quotes() -> void:
             assert(state==frozen)
     assert(parity==52 and denied==24 and pairs==8)
     print("PASS shared tactical route quotes: 52 exact comparison projections, 24 invalid quotes cleared, 8 paired samples, immutable states")
+
+# Real quotes from both factions/fog and both native layouts. Inconsistent
+# deltas, origin and fog metadata must never leave an actionable row.
+func _check_quote_arithmetic() -> void:
+    var host:=Control.new()
+    root.add_child(host)
+    var denied:int=0
+    var recovered:int=0
+    for compact in [false,true]:
+        var panel:Control=ComparisonPanel.new()
+        panel.compact=compact
+        host.add_child(panel)
+        var requests:Array=[]
+        panel.destination_chosen.connect(func(cell:Vector2i): requests.append(cell))
+        for side in [0,1]:
+            for fog in [false,true]:
+                var own:Dictionary=Roles.make_unit("A",side,Vector2i(3,3),"line")
+                var foe:Dictionary=Roles.make_unit("X",1-side,Vector2i(5,3),"tank")
+                foe["move_points"]=0
+                var state:Dictionary=Session.start([own,foe],_terrain(),side,fog,false,false,false)
+                var frozen:Dictionary=state.duplicate(true)
+                var exact:Dictionary=Compare.compare(state,"A",[Vector2i(4,3),Vector2i(3,2)],side)
+                assert(exact["valid"])
+                for mode in range(11):
+                    var bad:Dictionary=exact.duplicate(true)
+                    match mode:
+                        0: bad["unit_id"]=7
+                        1: bad["unit_id"]=""
+                        2: bad["source"]="3,3"
+                        3: bad["source"]=Vector2i(-1,0)
+                        4: bad["fog"]={}
+                        5: bad["current_threats"]=-1
+                        6: bad["current_cover"]="0"
+                        7: bad["rows"][0]["pos"]=bad["source"]
+                        8: bad["rows"][0]["threat_delta"]+=1
+                        9: bad["rows"][1]["cover_delta"]-=1
+                        10: bad["current_cover"]+=1
+                    var bad_frozen:Dictionary=bad.duplicate(true)
+                    var previous:int=requests.size()
+                    panel.bind_comparison(bad,true)
+                    assert(panel._cells.is_empty() and panel.title_label.text.ends_with("0/3"))
+                    for slot in range(3):
+                        assert(panel.choose_buttons[slot].disabled and not panel.line_rows[slot].visible and panel.line_labels[slot].text.is_empty())
+                        panel.choose_buttons[slot].pressed.emit()
+                        denied+=1
+                    assert(requests.size()==previous and bad==bad_frozen)
+                    panel.bind_comparison(exact,true)
+                    assert(panel._cells.size()==2 and not panel.choose_buttons[0].disabled)
+                    panel.choose_buttons[0].pressed.emit()
+                    assert(requests.size()==previous+1 and requests.back()==exact["rows"][0]["pos"])
+                    recovered+=1
+                panel.bind_comparison(exact,false)
+                assert(not panel.visible and panel.title_label.text.is_empty() and panel.note_label.text.is_empty() and panel.tooltip_text.is_empty())
+                assert(state==frozen)
+    assert(denied==264 and recovered==88)
+    host.queue_free()
+    print("PASS destination quote arithmetic: 88 malformed quotes, 264 stale callbacks denied, 88 legal recoveries, both layouts and viewers")

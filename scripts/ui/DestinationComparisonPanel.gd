@@ -92,20 +92,30 @@ func _validated_rows(data: Dictionary) -> Array:
     if not data.get("valid") is bool or not data["valid"] or not data.get("rows") is Array:
         return []
     var rows: Array = data["rows"]
-    if rows.size() > 3 or not data.get("count") is int or data["count"] != rows.size():
+    if rows.is_empty() or rows.size() > 3 or not data.get("count") is int or data["count"] != rows.size():
         return []
+    if not data.get("unit_id") is String or data["unit_id"].is_empty() or data["unit_id"].length()>64 or not data.get("source") is Vector2i or not data.get("fog") is bool:
+        return []
+    var source: Vector2i=data["source"]
+    if source.x<0 or source.y<0:
+        return []
+    for field in ["current_threats","current_cover"]:
+        if not data.get(field) is int or data[field]<0:
+            return []
     var seen: Dictionary = {}
     for i in range(rows.size()):
         var row: Variant = rows[i]
         if not row is Dictionary or not row.get("pos") is Vector2i or not row.get("slot") is int or row["slot"] != i+1:
             return []
         var pos: Vector2i = row["pos"]
-        if pos.x < 0 or pos.y < 0 or seen.has(pos):
+        if pos.x < 0 or pos.y < 0 or pos==source or seen.has(pos):
             return []
         for key in ["cost","threats","threat_delta","cover","cover_delta","visible_targets"]:
             if not row.get(key) is int:
                 return []
         if row["cost"] < 0 or row["threats"] < 0 or row["cover"] < 0 or row["visible_targets"] < 0:
+            return []
+        if row["threat_delta"]!=row["threats"]-data["current_threats"] or row["cover_delta"]!=row["cover"]-data["current_cover"]:
             return []
         seen[pos] = true
     return rows
@@ -118,9 +128,15 @@ func bind_comparison(data: Dictionary, active: bool) -> void:
         line_labels[i].text = ""
         line_labels[i].tooltip_text = ""
     if not active:
+        title_label.text=""
+        note_label.text=""
+        tooltip_text=""
         hide()
         return
     var rows: Array = _validated_rows(data)
+    # An empty/rejected quote can keep the selection-mode help visible,
+    # but cannot claim that the battlefield has no fog.
+    var known_fog: bool=not rows.is_empty() and data["fog"]
     title_label.text = "COMPARAR DESTINOS · %d/3" % rows.size()
     for i in range(3):
         if i >= rows.size():
@@ -137,9 +153,9 @@ func bind_comparison(data: Dictionary, active: bool) -> void:
         choose_buttons[i].disabled = false
         line_rows[i].show()
     note_label.text = ("Elige 1–3 casillas azules. Pulsa Preparar y luego Confirmar. "
-        + ("La niebla oculta posibles peligros." if bool(data.get("fog",false))
+        + ("La niebla oculta posibles peligros." if known_fog
             else "Riesgo teórico; ninguna casilla garantiza seguridad."))
     tooltip_text = note_label.text
     if compact:
-        note_label.text = "Riesgo teórico · Niebla" if bool(data.get("fog",false)) else "Riesgo teórico · No garantiza seguridad"
+        note_label.text = "Riesgo teórico · Niebla" if known_fog else "Riesgo teórico · No garantiza seguridad"
     show()
