@@ -256,26 +256,60 @@ static func _clearance(candidate:Mesh,hull:Mesh)->float:
             clearance=minf(clearance,a-b)
     return clearance
 
-static func _support_error(root:Node3D,original:MeshInstance3D,candidate:Mesh)->float:
+# Check the actual rendered surface at every service-panel vertex. Godot's
+# TriangleMesh query cache snaps positions; separately bound that deviation
+# and verify the panel still physically straddles the actual surface.
+static func _render_surface_y(mesh:Mesh,x:float,z:float)->float:
+    var faces:PackedVector3Array=mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+    var y:float=-INF
+    for i in range(0,faces.size(),3):
+        var hit:Variant=Geometry3D.ray_intersects_triangle(Vector3(x,2,z),Vector3.DOWN,faces[i],faces[i+1],faces[i+2])
+        if hit is Vector3 and hit.is_finite():y=maxf(y,hit.y)
+    return y
+
+static func _support_proof(root:Node3D,original:MeshInstance3D,candidate:Mesh)->Dictionary:
     var probe:=MeshInstance3D.new()
     probe.mesh=candidate
     probe.transform=original.transform
     var error:float=0.0
+    var query_error:float=0.0
+    var minimum_seat:float=INF
+    var minimum_raise:float=INF
+    var valid:bool=true
+    var samples:int=0
     for side in [-1,1]:
         var panel:=root.get_node_or_null("Airframe/ReviewNoseService_%d"%side) as MeshInstance3D
-        if panel==null or panel.mesh==null or panel.get_meta("a08_cockpit_support","")!="NoseCap":
-            error=INF
+        if panel==null or panel.mesh==null or panel.get_meta("a08_cockpit_support","")!="NoseCap" or panel.mesh.get_surface_count()!=1:
+            valid=false
             break
-        for vertex in panel.mesh.get_faces():
+        var vertices:PackedVector3Array=panel.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+        var seated:int=0
+        var raised:int=0
+        for vertex in vertices:
             var p:Vector3=panel.transform*vertex
-            var before:float=Finish.structural_surface_y(original,p.x,p.z,1.0)
-            var after:float=Finish.structural_surface_y(probe,p.x,p.z,1.0)
-            if p.z<CUT or not is_finite(before) or not is_finite(after):
-                error=INF
+            var before:float=_render_surface_y(original.mesh,p.x,p.z)
+            var after:float=_render_surface_y(candidate,p.x,p.z)
+            var old_query:float=Finish.structural_surface_y(original,p.x,p.z,1.0)
+            var new_query:float=Finish.structural_surface_y(probe,p.x,p.z,1.0)
+            if p.z<CUT or not is_finite(before) or not is_finite(after) or not is_finite(old_query) or not is_finite(new_query):
+                valid=false
                 break
             error=maxf(error,absf(before-after))
+            query_error=maxf(query_error,absf(old_query-new_query))
+            query_error=maxf(query_error,absf(old_query-before))
+            query_error=maxf(query_error,absf(new_query-after))
+            var offset:float=p.y-after
+            if offset<0:
+                seated+=1
+                minimum_seat=minf(minimum_seat,-offset)
+            else:
+                raised+=1
+                minimum_raise=minf(minimum_raise,offset)
+            samples+=1
+        if seated==0 or raised==0:valid=false
     probe.free()
-    return error
+    if not valid or samples==0:return {}
+    return {"support_error":error,"query_error":query_error,"minimum_seat":minimum_seat,"minimum_raise":minimum_raise,"support_samples":samples}
 
 static func apply(root:Node3D)->bool:
     if not is_instance_valid(root) or root.has_meta(BANK) or root.get_meta("a08_lod",0)!=13 or root.get_meta("a08_damage",-1)!=0 or Stack.level(root)!=6:return false
@@ -290,13 +324,13 @@ static func apply(root:Node3D)->bool:
         return false
     var candidate:=_build(nose.mesh)
     if candidate==null:return false
-    var support_error:float=_support_error(root,nose,candidate)
+    var support:Dictionary=_support_proof(root,nose,candidate)
     var clearance:float=_clearance(candidate,hull.mesh)
-    if not is_finite(support_error) or support_error>0.00001 or not is_finite(clearance) or clearance<0.001:
-        print("A08 PROFILE support rejection: error=",support_error," clearance=",clearance)
+    if support.is_empty() or support["support_error"]>0.00001 or support["query_error"]>0.0002 or support["minimum_seat"]<0.003 or support["minimum_raise"]<0.015 or not is_finite(clearance) or clearance<0.001:
+        print("A08 PROFILE support rejection: ",support," clearance=",clearance)
         return false
     var old:Mesh=nose.mesh
-    root.set_meta(BANK,{"original":old,"candidate":candidate,"material":mat,"support_error":support_error,"clearance":clearance,"delta":int((candidate.get_faces().size()-old.get_faces().size())/3.0)})
+    root.set_meta(BANK,{"original":old,"candidate":candidate,"material":mat,"support":support,"clearance":clearance,"delta":int((candidate.get_faces().size()-old.get_faces().size())/3.0)})
     nose.mesh=candidate
     return true
 
@@ -315,4 +349,6 @@ static func evidence(root:Node3D)->Dictionary:
     var bank:Dictionary=root.get_meta(BANK)
     var nose:=root.get_node_or_null("Airframe/NoseCap") as MeshInstance3D
     if nose==null or nose.mesh!=bank.get("candidate"):return {}
-    return {"triangles_added":bank["delta"],"support_error":bank["support_error"],"minimum_sampled_clearance":bank["clearance"],"opaque":true,"mesh_delta":0,"material_delta":0}
+    var proof:Dictionary=bank["support"].duplicate()
+    proof.merge({"triangles_added":bank["delta"],"minimum_sampled_clearance":bank["clearance"],"opaque":true,"mesh_delta":0,"material_delta":0})
+    return proof
