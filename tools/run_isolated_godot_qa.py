@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Run Godot 4.3 QA scripts with disposable Linux user-data directories.
+
+Example: python3 tools/run_isolated_godot_qa.py --godot /opt/godot tests/test_autosave.gd
+Does not import assets, install Godot, or modify project settings on disk.
+"""
+import argparse
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+PROBE = "tests/helpers/IsolatedProfileProbe.gd"
+RECEIPT = "PASS isolated QA profile probe"
+SCRIPT_FAILURE = re.compile(r"SCRIPT ERROR:|Assertion failed", re.IGNORECASE)
+
+
+def resolve_tests(project, names):
+    tests = (project / "tests").resolve(strict=True)
+    result = []
+    for name in names:
+        relative = Path(name)
+        if relative.is_absolute() or ".." in relative.parts:
+            raise ValueError(f"Expected a project-relative test path: {name}")
+        path = (project / relative).resolve(strict=True)
+        if not path.is_relative_to(tests) or not path.is_file() or not path.name.startswith("test_") or path.suffix != ".gd":
+            raise ValueError(f"Not a QA test script: {name}")
+        result.append(path.relative_to(project).as_posix())
+    return result
+
+
+def isolated_environment(profile, base):
+    env = dict(base)
+    for key, name in {
+        "HOME": "home", "XDG_DATA_HOME": "data", "XDG_CONFIG_HOME": "config",
+        "XDG_CACHE_HOME": "cache", "XDG_STATE_HOME": "state", "TMPDIR": "tmp",
+    }.items():
+        directory = profile / name
+        directory.mkdir(mode=0o700)
+        env[key] = str(directory)
+    env["TARVOKA_QA_PROFILE"] = str(profile)
+    return env
+
+
+def execute(godot, project, script, env, timeout):
+    return subprocess.run(
+        [godot, "--headless", "--path", str(project), "--script", "res://" + script],
+        cwd=project, env=env, capture_output=True, text=True, encoding="utf-8",
+        errors="replace", timeout=timeout, check=False,
+    )
+
+
+def output(result):
+    combined = result.stdout + "\n" + result.stderr
+    print(combined, end="" if combined.endswith("\n") else "\n", flush=True)
+    return combined
+
+
+def run(project, godot, names, timeout=90, base_env=None):
+    if not sys.platform.startswith("linux"):
+        raise ValueError("This runner supports Linux only; no profile isolation is claimed on other platforms")
+    project = Path(project).resolve(strict=True)
+    if not (project / "project.godot").is_file() or not (project / PROBE).is_file():
+        raise ValueError("Expected TARVOKA project and native isolation probe")
+    executable = shutil.which(str(godot))
+    if not executable:
+        raise ValueError(f"Godot executable not found: {godot}")
+    executable = str(Path(executable).resolve(strict=True))
+    tests = resolve_tests(project, names)
+    if not tests or not 1 <= timeout <= 600:
+        raise ValueError("Provide at least one test and a timeout of 1–600 seconds")
+    for script in tests:
+        print(f"QA: {script}", flush=True)
+        with tempfile.TemporaryDirectory(prefix="tarvoka-qa-") as directory:
+            profile = Path(directory).resolve(strict=True)
+            env = isolated_environment(profile, os.environ if base_env is None else base_env)
+            try:
+                probe = execute(executable, project, PROBE, env, timeout)
+                log = output(probe)
+                if probe.returncode or RECEIPT not in log.splitlines() or SCRIPT_FAILURE.search(log):
+                    print("QA refused: native profile probe did not certify isolation", file=sys.stderr)
+                    return 1
+                result = execute(executable, project, script, env, timeout)
+                log = output(result)
+                if result.returncode or SCRIPT_FAILURE.search(log):
+                    print(f"QA failed: {script}", file=sys.stderr)
+                    return 1
+            except (subprocess.TimeoutExpired, OSError) as error:
+                print(f"QA failed: {script}: {error}", file=sys.stderr)
+                return 1
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--godot", default="godot")
+    parser.add_argument("--project", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--timeout", type=int, default=90)
+    parser.add_argument("tests", nargs="+")
+    args = parser.parse_args()
+    try:
+        return run(args.project, args.godot, args.tests, args.timeout)
+    except (ValueError, OSError) as error:
+        print(f"QA refused: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

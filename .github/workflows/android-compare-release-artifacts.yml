@@ -37,7 +37,7 @@ jobs:
           persist-credentials: false
       - run: python3 tools/test_verify_android_update_run.py
   compare:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch'
     needs: provenance-fixtures
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -48,6 +48,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Reject unsupported dispatch before SDK setup or downloads
+        env:
+          PREVIOUS_RUN: ${{ inputs.previous_run_id }}
+          CANDIDATE_RUN: ${{ inputs.candidate_run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/verify_android_update_run.py --validate-dispatch --ref "$GITHUB_REF" --previous-id "$PREVIOUS_RUN" --candidate-id "$CANDIDATE_RUN"
       - name: Set up Java 17 for fresh APK signature checks
         uses: actions/setup-java@v4
         with:
