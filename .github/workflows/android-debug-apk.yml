@@ -36,6 +36,9 @@ jobs:
       - name: Verify public Android identity parser fixtures
         run: python3 tools/test_verify_android_debug_identity.py
 
+      - name: Verify Android native ELF parser fixtures
+        run: python3 tools/test_verify_android_native_elf.py
+
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
@@ -160,6 +163,9 @@ jobs:
           # The receipt validator rejects extra signers instead of hiding them.
           "${ANDROID_HOME}/build-tools/34.0.0/apksigner" verify --print-certs build/TARVOKA-debug.apk | grep -E "^Signer #[0-9]+ certificate SHA-256 digest:" | tee /tmp/tarvoka-cert.txt
           echo "Debug signing identity mode: ${TARVOKA_SIGNING_MODE}"
+
+      - name: Verify real APK native ELF headers
+        run: python3 tools/verify_android_native_elf.py build/TARVOKA-debug.apk
 
       - name: Verify manifest identity and create public build receipt
         shell: bash

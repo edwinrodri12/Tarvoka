@@ -143,6 +143,7 @@ func _run() -> void:
     _assert_input_reset(final_board,delayed_release,final_board.state.duplicate(true))
     assert(final_board.battery_saver and final_board.threat_preview_enabled)
     print("PASS restore transient input: manual, autosave, new game, rejected load and immutable old readout")
+    _check_ai_checkpoint_replay_matrix(folder)
     for suffix in ["",".bak",".tmp"]:
         if FileAccess.file_exists(path+suffix):
             assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix)) == OK)
@@ -153,3 +154,124 @@ func _run() -> void:
     source.queue_free()
     print("PASS autosave: action, AI turn, resume, terminal game, reset and missing file")
     quit(0)
+
+
+# Capture authoritative actions only: pacing-specific visual metadata is not
+# part of the portable battle state or the replay contract.
+func _record_actions(board: Control, actions: Array) -> void:
+    board.tactical_action_committed.connect(func(facts: Dictionary):
+        actions.append({"kind":facts["kind"],"unit_id":facts["unit_id"],
+            "result":facts["result"].duplicate(true)}))
+
+func _write_checkpoint_fixture(path: String, contents: String) -> void:
+    var file := FileAccess.open(path,FileAccess.WRITE)
+    assert(file != null)
+    file.store_string(contents)
+    file.close()
+
+func _check_ai_checkpoint_replay_matrix(folder: String) -> void:
+    var cases := 0
+    # Small real battles with three rule combinations, including fog, relays
+    # and finite economy/weather. Do not change the approved AI decisions.
+    for mode in range(3):
+        var fast = Board.new()
+        root.add_child(fast)
+        fast.new_game(0,true,mode==1,mode==1,false,mode==2,false,0,0,
+            Vector2i(10,8),{},"rain" if mode==2 else "clear",mode==2)
+        var initial: Dictionary = fast.state.duplicate(true)
+        var reference_actions: Array = []
+        var reference_phases: Array = []
+        _record_actions(fast,reference_actions)
+        fast.tactical_phase_completed.connect(func(side: int): reference_phases.append(side))
+        fast.finish_turn()
+        var expected: Dictionary = fast.state.duplicate(true)
+        var expected_report: String = fast.last_enemy_turn_report
+        assert(reference_actions.size() > 0 and reference_phases == [0,1])
+        assert(expected["faction"] == 0)
+        fast.free()
+
+        for interrupted in [0,1]:
+            for fallback in [false,true]:
+                var path := folder + "/ai_%d_%d_%d.json" % [mode,interrupted,int(fallback)]
+                var manual := path.trim_suffix(".json") + "_manual.json"
+                assert(SaveStore.save(initial,manual,false))
+                var manual_bytes := FileAccess.get_file_as_string(manual)
+                var paced = Board.new()
+                root.add_child(paced)
+                paced.state = initial.duplicate(true)
+                paced.autosave_path = path
+                paced.autosave_enabled = true
+                paced.set_ai_detailed(true)
+                paced.finish_turn()
+                assert(paced._ai_running)
+                var checkpoint: Dictionary = SaveStore.load(path)
+                assert(checkpoint["faction"] == 1)
+                var checkpoint_bytes := FileAccess.get_file_as_string(path)
+                if interrupted == 1:
+                    assert(paced._advance_ai_action())
+                    assert(paced.state == reference_actions[0]["result"]["state"])
+                assert(paced._ai_running and not paced.save_game(manual))
+                assert(FileAccess.get_file_as_string(path) == checkpoint_bytes)
+                assert(FileAccess.get_file_as_string(manual) == manual_bytes)
+                assert(SaveStore.load(path) == checkpoint)
+                # Destroy the interrupted instance; nothing can finish its
+                # remaining animation or save on behalf of the replacement.
+                paced.free()
+
+                if fallback:
+                    assert(DirAccess.rename_absolute(ProjectSettings.globalize_path(path),
+                        ProjectSettings.globalize_path(path+".bak")) == OK)
+                    _write_checkpoint_fixture(path,"{broken")
+                    # A valid but uncommitted future state must not win
+                    # recovery over the last committed AI-phase checkpoint.
+                    var staged := path.trim_suffix(".json")+"_stage.json"
+                    assert(SaveStore.save(expected,staged,false))
+                    assert(DirAccess.rename_absolute(ProjectSettings.globalize_path(staged),
+                        ProjectSettings.globalize_path(path+".tmp")) == OK)
+                    assert(SaveStore.load_report(path) == {"state":checkpoint,"recovered":true})
+
+                var recovered = Board.new()
+                root.add_child(recovered)
+                recovered.autosave_path = path
+                recovered.autosave_enabled = true
+                recovered.set_ai_detailed(true)
+                var replay_actions: Array = []
+                var replay_phases: Array = []
+                _record_actions(recovered,replay_actions)
+                recovered.tactical_phase_completed.connect(func(side: int): replay_phases.append(side))
+                assert(recovered.resume_autosave())
+                assert(not recovered._ai_running and recovered.state == expected)
+                assert(replay_actions == reference_actions and replay_phases == [1])
+                assert(recovered.last_enemy_turn_report == expected_report)
+                assert(recovered.autosave_warning.is_empty())
+                assert(SaveStore.load_report(path) == {"state":expected,"recovered":false})
+                assert(FileAccess.get_file_as_string(path+".bak") == checkpoint_bytes)
+                assert(not FileAccess.file_exists(path+".tmp"))
+                assert(FileAccess.get_file_as_string(manual) == manual_bytes)
+                var completed_bytes := FileAccess.get_file_as_string(path)
+                recovered.free()
+
+                # Reopening the completed human checkpoint must not replay
+                # any enemy action, advance another phase or rewrite saves.
+                var reopened = Board.new()
+                root.add_child(reopened)
+                reopened.autosave_path = path
+                reopened.autosave_enabled = true
+                var duplicate_actions: Array = []
+                var duplicate_phases: Array = []
+                _record_actions(reopened,duplicate_actions)
+                reopened.tactical_phase_completed.connect(func(side: int): duplicate_phases.append(side))
+                assert(reopened.resume_autosave())
+                assert(reopened.state == expected and not reopened._ai_running)
+                assert(duplicate_actions.is_empty() and duplicate_phases.is_empty())
+                assert(FileAccess.get_file_as_string(path) == completed_bytes)
+                assert(FileAccess.get_file_as_string(path+".bak") == checkpoint_bytes)
+                assert(FileAccess.get_file_as_string(manual) == manual_bytes)
+                reopened.free()
+                for slot in [path,manual]:
+                    for suffix in ["",".bak",".tmp"]:
+                        if FileAccess.file_exists(slot+suffix):
+                            assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(slot+suffix)) == OK)
+                cases += 1
+    assert(cases == 12)
+    print("PASS AI checkpoint replay matrix: 12 interrupted phases, exact actions, backup recovery and no duplicate replay")
