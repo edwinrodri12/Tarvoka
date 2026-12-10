@@ -52,6 +52,13 @@ launch launch
 # Background/resume the same process, without reinstalling.
 adb shell input keyevent KEYCODE_HOME
 sleep 2
+adb shell dumpsys activity activities > "$OUT/background-activities.txt"
+grep -E 'mResumedActivity|topResumedActivity|ResumedActivity:' "$OUT/background-activities.txt" > "$OUT/background-resumed.txt"
+if grep -F "$PKG/" "$OUT/background-resumed.txt"; then
+  echo 'Home key did not move game to background' >&2
+  exit 1
+fi
+[[ "$(adb shell pidof "$PKG" | tr -d '\r')" == "$(cat "$OUT/launch-pid.txt")" ]]
 launch resume
 cmp "$OUT/launch-pid.txt" "$OUT/resume-pid.txt"
 adb shell am force-stop "$PKG"
