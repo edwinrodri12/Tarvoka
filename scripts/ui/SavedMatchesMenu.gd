@@ -38,6 +38,9 @@ var cancel_load_button: Button
 var _pending_path := ""
 var _available_paths: Dictionary = {}
 var _recovered_paths: Dictionary = {}
+# Independent validated reports displayed in this menu. Do not use the
+# mutable thumbnail as the authority for what the player confirmed.
+var _preview_reports: Dictionary = {}
 
 # This UI never writes saves, changes turns or reads data outside the two
 # existing slots. SaveStore validates snapshots (and their backups) first.
@@ -290,6 +293,7 @@ func refresh_slots() -> void:
     _clear_pending()
     _available_paths.clear()
     _recovered_paths.clear()
+    _preview_reports.clear()
     var any_found := false
     for pair in [["auto",AUTO_PATH],["manual",MANUAL_PATH]]:
         var key: String = pair[0]
@@ -299,6 +303,8 @@ func refresh_slots() -> void:
         var ready: bool = not state.is_empty()
         _available_paths[path] = ready
         _recovered_paths[path] = bool(report.get("recovered",false))
+        if ready:
+            _preview_reports[path] = report
         var button: Button = slot_buttons[key]
         var label: Label = slot_summaries[key]
         var badge: Label = slot_statuses[key]
@@ -352,8 +358,11 @@ func _confirm_loading() -> void:
     if _pending_path not in [AUTO_PATH,MANUAL_PATH]:
         return
     var path: String = _pending_path
-    # Validate again: the file could have changed since the preview.
-    if SaveStore.load_report(path).get("state",{}).is_empty():
+    # Confirm the actual snapshot and its recovery status, not merely
+    # that some valid file still exists. Refresh requires a new consent
+    # if an external write changed the selected slot after its preview.
+    var current: Dictionary = SaveStore.load_report(path)
+    if current.get("state",{}).is_empty() or current != _preview_reports.get(path,{}):
         refresh_slots()
         status_label.text = "El guardado cambió o dejó de ser válido. No se cargó la partida."
         return
