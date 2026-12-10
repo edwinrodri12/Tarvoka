@@ -5,6 +5,8 @@ on:
       - 'tools/test_android_update_signed_fixtures.py'
       - 'tools/check_android_update_compatibility.py'
       - 'tools/verify_android_debug_identity.py'
+      - 'tools/verify_android_update_run.py'
+      - 'tools/verify_android_native_elf.py'
       - '.github/workflows/android-update-signed-fixtures.yml'
   push:
     branches: [main]
@@ -12,6 +14,8 @@ on:
       - 'tools/test_android_update_signed_fixtures.py'
       - 'tools/check_android_update_compatibility.py'
       - 'tools/verify_android_debug_identity.py'
+      - 'tools/verify_android_update_run.py'
+      - 'tools/verify_android_native_elf.py'
       - '.github/workflows/android-update-signed-fixtures.yml'
   workflow_dispatch:
 permissions:
@@ -36,5 +40,5 @@ jobs:
             sdkmanager="$(command -v sdkmanager)"
             "$sdkmanager" 'platforms;android-34' 'build-tools;34.0.0'
           fi
-      - name: Check five real signed APK fixture comparisons
+      - name: Check real SDK signature, provenance and metadata fixture comparisons
         run: python3 tools/test_android_update_signed_fixtures.py
