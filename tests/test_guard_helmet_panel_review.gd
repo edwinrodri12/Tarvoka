@@ -26,6 +26,7 @@ func _map_proof(mat:StandardMaterial3D)->Dictionary:
         if im==null or im.get_size()!=HelmetDetail.SIZE or not im.has_mipmaps():return {}
         images.append(im)
         bytes+=im.get_data().size()
+    if images[0].get_format()!=Image.FORMAT_RGB8 or images[1].get_format()!=Image.FORMAT_R8 or images[2].get_format()!=Image.FORMAT_RGB8 or mat.roughness_texture_channel!=BaseMaterial3D.TEXTURE_CHANNEL_RED:return {}
     var changed:int=0
     var relief:int=0
     for y in range(HelmetDetail.SIZE.y):
@@ -36,8 +37,8 @@ func _map_proof(mat:StandardMaterial3D)->Dictionary:
             if absf(n.r-.5)>.015 or absf(n.g-.5)>.015:relief+=1
             if x<18 or x>237 or y<16:
                 if a.r<.999 or absf(n.r-.5)>.005 or absf(n.g-.5)>.005:return {}
-    if changed<100 or relief<100 or bytes>400000:return {}
-    return {"bytes":bytes,"dark_texels":changed,"normal_texels":relief}
+    if changed<100 or relief<100 or bytes!=305837:return {}
+    return {"bytes":bytes,"dark_texels":changed,"normal_texels":relief,"roughness_format":"R8"}
 
 func _run()->void:
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(HELMET_OUT))==OK,"output")

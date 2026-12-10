@@ -34,7 +34,8 @@ static func _height(uv:Vector2)->float:
 static func _coat(source:StandardMaterial3D)->StandardMaterial3D:
     if source==null or source.normal_enabled or source.albedo_texture!=null or source.roughness_texture!=null or source.vertex_color_use_as_albedo or source.uv1_triplanar or source.uv1_scale!=Vector3.ONE or source.uv1_offset!=Vector3.ZERO:return null
     var a:=Image.create(SIZE.x,SIZE.y,false,Image.FORMAT_RGB8)
-    var r:=Image.create(SIZE.x,SIZE.y,false,Image.FORMAT_RGB8)
+    # Scalar roughness sampled from red: retain full resolution and mips.
+    var r:=Image.create(SIZE.x,SIZE.y,false,Image.FORMAT_R8)
     var n:=Image.create(SIZE.x,SIZE.y,false,Image.FORMAT_RGB8)
     var step:=Vector2(1.0/float(SIZE.x),1.0/float(SIZE.y))
     var stride:int=SIZE.x+2
@@ -53,7 +54,7 @@ static func _coat(source:StandardMaterial3D)->StandardMaterial3D:
             var dy:float=(grid[i+stride]-grid[i-stride])/(2.0*step.y)
             var normal:=Vector3(-dx*.24,-dy*.24,1.0).normalized()
             a.set_pixel(x,y,Color(tone,tone,tone,1))
-            r.set_pixel(x,y,Color(rough,rough,rough,1))
+            r.set_pixel(x,y,Color(rough,0,0,1))
             n.set_pixel(x,y,Color(normal.x*.5+.5,normal.y*.5+.5,normal.z*.5+.5,1))
     if a.generate_mipmaps()!=OK or r.generate_mipmaps()!=OK or n.generate_mipmaps(true)!=OK:return null
     var mat:StandardMaterial3D=source.duplicate() as StandardMaterial3D
