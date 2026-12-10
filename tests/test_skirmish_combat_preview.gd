@@ -24,6 +24,7 @@ func _run() -> void:
     var hinted: Dictionary = Hints.for_unit(state,"A")["attacks"][Vector2i(2,2)]
     var forecast: Dictionary = Preview.estimate(state,preview_order)
     _check_forecast_public_authority(map)
+    _check_outcome_consistency(map)
     assert(bool(forecast["valid"]))
     assert(int(forecast["enemy_loss"]) == mini(int(defender["hp"]),int(hinted["damage"])))
     assert(int(forecast["counter_max"]) == int(hinted["counter_damage"]))
@@ -343,3 +344,59 @@ func _check_shared_attack_advisory(main:Control,exact:Dictionary)->void:
     assert(hud.order_advisory.text==expected)
     assert(denied==8 and is_same(board.pending_order,pending) and board.state==snapshot)
     print("PASS shared immersive combat advisory: 8 contradictory quotes and 1 stale order withheld, exact recovery, no mutation")
+
+# The visible "OBJETIVO ELIMINADO" label must be backed by zero remaining
+# HP. Native panels reject contradictory outcomes even if their individual
+# numeric fields and the rest of the arithmetic remain valid.
+func _check_outcome_consistency(map: Array) -> void:
+    var panel:Control=PreviewPanel.new()
+    root.add_child(panel)
+    var denied:int=0
+    var recovered:int=0
+    var legal:int=0
+    for side in [0,1]:
+        for fog in [false,true]:
+            for role in ["line","fpv"]:
+                for lethal in [false,true]:
+                    var own:Dictionary=Roles.make_unit("A",side,Vector2i(1,2),role)
+                    var foe:Dictionary=Roles.make_unit("X",1-side,Vector2i(2,2),"line")
+                    # Generate both actual surviving and defeated targets.
+                    if lethal:
+                        foe["hp"]=1
+                    else:
+                        foe["hp"]=100
+                        own["attack"]=1
+                    var state:Dictionary=Session.start([own,foe],map,side,fog)
+                    var frozen:Dictionary=state.duplicate(true)
+                    var order:Dictionary={"kind":"attack","unit_id":"A","target_id":"X","cell":Vector2i(2,2)}
+                    var exact:Dictionary=Preview.estimate(state,order)
+                    assert(Preview.valid_public_quote(exact) and exact["lethal"]==lethal and exact["consumed"]==(role=="fpv"))
+                    panel.bind_forecast(exact)
+                    assert(panel.visible and panel.exchange.text.contains("OBJETIVO ELIMINADO")==lethal)
+                    legal+=1
+                    var forged:Dictionary=exact.duplicate(true)
+                    forged["lethal"]=not lethal
+                    var before:Dictionary=forged.duplicate(true)
+                    panel.bind_forecast(forged)
+                    assert(not Preview.valid_public_quote(forged) and not panel.visible and panel.exchange.text.is_empty() and panel.enemy_bar.value==0.0)
+                    assert(forged==before)
+                    denied+=1
+                    panel.bind_forecast(exact)
+                    assert(panel.visible and panel.exchange.text.contains("OBJETIVO ELIMINADO")==lethal)
+                    recovered+=1
+                    if lethal or role=="fpv":
+                        forged=exact.duplicate(true)
+                        forged["counter_max"]=1
+                        forged["attacker_after_min"]=0 if forged["consumed"] else forged["attacker_hp"]-1
+                        before=forged.duplicate(true)
+                        panel.bind_forecast(forged)
+                        assert(not Preview.valid_public_quote(forged) and not panel.visible and panel.warning.text.is_empty())
+                        assert(forged==before)
+                        denied+=1
+                        panel.bind_forecast(exact)
+                        assert(panel.visible and panel.enemy_bar.value==float(exact["defender_after"]))
+                        recovered+=1
+                    assert(state==frozen and Preview.estimate(state,order)==exact)
+    assert(legal==16 and denied==28 and recovered==28)
+    panel.queue_free()
+    print("PASS combat outcome consistency: 16 real forecasts, 28 contradictory outcomes denied, 28 native recoveries, immutable states")
