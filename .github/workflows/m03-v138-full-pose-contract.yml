@@ -1,0 +1,47 @@
+name: TARVOKA M03 full-pose causal verifier contract
+on:
+  push:
+    branches: [qa/m03-v138-full-pose-contract-20261210]
+    paths: ['.github/workflows/m03-v138-full-pose-contract.yml', 'tools/test_review_m03_radar_full_pose.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  contract:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Negative controls and independently replay exact 72 real frames
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCHIVE_SHA: 2b32618311c68ac275cda888defeefe0cc0496f54fc22cefaf200dc660d4ba90
+          SOURCE: 4f7f0a246bcbc439e7161760efdd4e92ffca9d8a
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s tools -p 'test_review_m03_radar_full_pose.py' -v
+          python3 -B tools/download_m03_archive.py "$GITHUB_REPOSITORY" 16427686354 "$ARCHIVE_SHA" /tmp/full-pose.zip
+          git show 876c3cb91b5496f46b40ee3e058f08b8a1b72550:scripts/ui/M03CorvetteV1.gd > /tmp/m03-v137.gd
+          mkdir -p build/qa/m03-v138-full-pose-contract
+          python3 -B - <<'PY'
+          from pathlib import Path
+          import zipfile
+          with zipfile.ZipFile('/tmp/full-pose.zip') as z:
+              assert z.testzip() is None
+              assert len(z.namelist()) == len(set(z.namelist())) == 79
+              for item in z.infolist():
+                  assert Path(item.filename).name == item.filename and not item.is_dir()
+              z.extractall('/tmp/full-pose')
+          PY
+          python3 -B tools/review_m03_radar_full_pose.py /tmp/full-pose /tmp/m03-v137.gd "$SOURCE" --output build/qa/m03-v138-full-pose-contract/replayed.json
+          cmp /tmp/full-pose/independent.json build/qa/m03-v138-full-pose-contract/replayed.json
+          echo 'PASS M03 full-pose verifier: eight negative/boundary controls and byte-identical real replay'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: m03-v138-full-pose-contract
+          path: build/qa/m03-v138-full-pose-contract/
+          if-no-files-found: error
+          retention-days: 14
