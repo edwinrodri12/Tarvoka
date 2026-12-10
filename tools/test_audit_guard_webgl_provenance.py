@@ -310,6 +310,55 @@ class GuardReceiptTest(unittest.TestCase):
             with self.subTest(marker=marker), self.assertRaises(ValueError):
                 audit.lower_face_files(adapter.replace(marker, b""))
 
+    def panel_fixture(self):
+        self.mask_modes_fixture()
+        adapter=(self.source/audit.ADAPTER).read_bytes()+b"const GuardShellComparison = preload('shell.gd')\n"
+        for marker,path in (("GuardHelmetPanelReview",audit.HELMET_PANEL),("GuardEarPanelReview",audit.EAR_PANEL)):
+            adapter+=('const %s = preload("res://%s")\n'%(marker,path)).encode()
+        for root in (self.source,self.target):
+            self.write(root,audit.ADAPTER,adapter)
+            for path in (audit.SHELL_COMPARISON,audit.SHELL,audit.COLLAR):
+                self.write(root,path,path.encode())
+            for path,_ in audit.PANEL_FILES:
+                self.write(root,path,b"\n".join(('const D%d = preload("res://%s")'%(i,dep)).encode()
+                                                 for i,dep in enumerate(audit.PANEL_PRELOADS[path])))
+        receipt=audit.capture(self.source,self.target,COMMIT)
+        self.write(self.target,audit.ADAPTER,adapter.replace(audit.ANCHOR,audit.ANCHOR+audit.G09,1))
+        return receipt
+
+    def test_panel_exact_source_receipts(self):
+        for path,key in audit.PANEL_FILES:
+            with self.subTest(path=path):
+                receipt=self.panel_fixture()
+                original=(self.source/path).read_bytes()
+                self.assertEqual(audit.verify(self.target,receipt,COMMIT)[key],audit.digest(original))
+                broken=dict(receipt);del broken[key]
+                with self.assertRaises(ValueError):audit.verify(self.target,broken,COMMIT)
+                self.write(self.target,path,original+b"\n# stale")
+                with self.assertRaises(ValueError):audit.verify(self.target,receipt,COMMIT)
+                (self.target/path).unlink()
+                with self.assertRaises(ValueError):audit.verify(self.target,receipt,COMMIT)
+
+    def test_panel_missing_duplicate_dependency_and_adapter_tokens(self):
+        for path,_ in audit.PANEL_FILES:
+            for dep in audit.PANEL_PRELOADS[path]:
+                for duplicate in (False,True):
+                    with self.subTest(path=path,dep=dep,duplicate=duplicate):
+                        self.panel_fixture()
+                        adapter=(self.source/audit.ADAPTER).read_bytes()
+                        data=(self.source/path).read_bytes()
+                        token=('preload("res://'+dep+'")').encode()
+                        broken=data+b"\n"+token if duplicate else data.replace(token,b"null")
+                        for root in (self.source,self.target):
+                            self.write(root,audit.ADAPTER,adapter);self.write(root,path,broken)
+                        with self.assertRaisesRegex(ValueError,"panel preload"):audit.capture(self.source,self.target,COMMIT)
+            self.panel_fixture()
+            adapter=(self.source/audit.ADAPTER).read_bytes()
+            token=('preload("res://'+path+'")').encode()
+            for broken in (adapter+token,adapter.replace(token,b"null")):
+                for root in (self.source,self.target):self.write(root,audit.ADAPTER,broken)
+                with self.assertRaisesRegex(ValueError,"panel adapter preload"):audit.capture(self.source,self.target,COMMIT)
+
     def test_invalid_fields(self):
         receipt = self.fixture("finish")
         for key, value in (("active", 1), ("active", "true"), ("source_commit", "b" * 40),

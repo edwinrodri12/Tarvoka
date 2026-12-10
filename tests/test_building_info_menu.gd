@@ -1,5 +1,7 @@
 extends SceneTree
 
+const Storage = preload("res://tests/qa_isolated_user_data.gd")
+
 const SiteData = preload("res://scripts/ui/SiteInteractionData.gd")
 const SiteCard = preload("res://scripts/ui/BuildingInfoPanel.gd")
 const SiteBar = preload("res://scripts/ui/SiteActionBar.gd")
@@ -13,6 +15,10 @@ func _initialize() -> void:
     call_deferred("_run")
 
 func _run() -> void:
+    if not Storage.begin("building_info"):
+        push_error("building_info requires an isolated QA profile")
+        quit(1)
+        return
     _check_card_action_phase()
     _check_visual_resource_reuse()
     _check_close_authority()
@@ -107,6 +113,11 @@ func _run() -> void:
     assert(not card.visible)
     main.queue_free()
     await process_frame
+    if not Storage.finish(["user://tarvoka_autosave_v1.json","user://tarvoka_display_preferences_v1.cfg"]):
+        push_error("building_info could not clean isolated QA profile")
+        quit(1)
+        return
+    print("PASS building_info profile isolation: real Main and user data isolated")
     print("PASS BUILDING INFO MENU: city income, allied shop, Android HUD, enemy, close, turn and no automatic purchases")
     quit(0)
 

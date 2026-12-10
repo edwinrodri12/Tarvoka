@@ -4,10 +4,10 @@ const {manifest,base,sha,snapshot,press,select,selectWithReceipt,evidence,shellT
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
 const {PNG}=require(process.cwd()+'/node_modules/pngjs');
-const out='build/qa/guard-mask-studio-webgl';
+const out=process.env.GUARD_MODE_EVIDENCE||'build/qa/guard-mask-studio-webgl';
 fs.mkdirSync(out,{recursive:true});
 assert.match(manifest.guard_mask_studio_modes_sha256,/^[0-9a-f]{64}$/);
-assert.equal(sha(fs.readFileSync('scripts/ui/InfantryGuardMaskStudioModes.gd')),manifest.guard_mask_studio_modes_sha256);
+assert.equal(sha(fs.readFileSync(process.env.GUARD_MODE_SOURCE||'scripts/ui/InfantryGuardMaskStudioModes.gd')),manifest.guard_mask_studio_modes_sha256);
 
 // Use the dedicated CDP buffer from the A08 cache-failure diagnosis;
 // check the completed native transfer, not an independent fetch.
@@ -146,7 +146,7 @@ async function run(page,client,mobile,width,height){
         throw e;
       }finally{await page.close();}
     }
-    fs.writeFileSync(path.join(out,'report.json'),JSON.stringify({source_commit:manifest.source_commit,bundle_sha256:manifest.bundle_sha256,guard_mask_studio_modes_sha256:manifest.guard_mask_studio_modes_sha256,rows},null,2));
+    fs.writeFileSync(path.join(out,'report.json'),JSON.stringify({source_commit:manifest.source_commit,bundle_sha256:manifest.bundle_sha256,guard_mask_studio_modes_sha256:manifest.guard_mask_studio_modes_sha256,studio_base:base,rows},null,2));
     console.log('PASS GUARD FOUR NATIVE MASK STUDIO MODES REAL WEBGL POINTER');
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

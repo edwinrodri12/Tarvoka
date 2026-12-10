@@ -4,6 +4,7 @@ import struct
 import zlib
 from review_m03_material_delta import pixel_stats,receipts,faction_region_stats,effect_region_stats,native_frame_rgb,verify_native_inventory
 from review_m03_evidence import frame_inventory
+from review_m03_material_delta import radar_inventory_delta,verify_material_inventory,verify_native_radar_budget
 class MaterialRasterContract(unittest.TestCase):
     def test_exact_and_highlights(self):
         a=bytes([255,255,255,225,225,225,40,40,40,200,200,200])
@@ -133,6 +134,28 @@ class NativeInventoryContract(unittest.TestCase):
         archive['extra.png']=b'new'
         with self.assertRaisesRegex(ValueError,'native PNG inventory'):
             verify_native_inventory(archive,hashes,'1.32')
+
+class RadarInventoryContract(unittest.TestCase):
+    def test_only_exact_revision_pair(self):
+        self.assertEqual(radar_inventory_delta('1.37','1.38'),1)
+        for x,y,same in [('1.36','1.37',False),('1.38','1.37',False),('1.38','1.39',False),('1.37','1.38',True)]:
+            self.assertEqual(radar_inventory_delta(x,y,same),0)
+    def test_exact_one_material_and_no_other_changes(self):
+        before={'distinct_materials':30,'draw_calls':235,'triangles':5900,'detail_frame':[1,2,3]}
+        after=dict(before,distinct_materials=31)
+        verify_material_inventory(before,after,1,'budget')
+        for bad in (before,dict(after,distinct_materials=32),dict(after,draw_calls=236),dict(after,triangles=5901),dict(after,detail_frame=[1,2,4]),dict(after,extra=0)):
+            with self.subTest(bad=bad),self.assertRaisesRegex(ValueError,'budget'):
+                verify_material_inventory(before,bad,1,'budget')
+        with self.assertRaisesRegex(ValueError,'budget'):
+            verify_material_inventory(before,after,0,'budget')
+    def test_exact_one_cached_mesh_and_unchanged_native_budget(self):
+        before={'revision':'1.37','budgets':{'13':6496},'silhouettes':{'clean':[1,2]},'unique_resources':165,'instances':3960}
+        after=dict(before,revision='1.38',unique_resources=166)
+        verify_native_radar_budget(before,after)
+        for bad in (dict(after,revision='1.39'),dict(after,unique_resources=165),dict(after,unique_resources=167),dict(after,instances=3961),dict(after,budgets={'13':6497}),dict(after,silhouettes={'clean':[1,3]})):
+            with self.subTest(bad=bad),self.assertRaises(ValueError):
+                verify_native_radar_budget(before,bad)
 
 if __name__=='__main__':
     unittest.main()

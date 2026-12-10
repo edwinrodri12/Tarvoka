@@ -3,13 +3,18 @@ const fs=require('node:fs'), crypto=require('node:crypto'), path=require('node:p
 const assert=require('node:assert/strict');
 const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
 const {PNG}=require(process.cwd()+'/node_modules/pngjs');
-const base='http://127.0.0.1:8139/';
+const base=process.env.GUARD_MODE_BASE||'http://127.0.0.1:8139/';
+assert.ok(['http://127.0.0.1:8139/','https://edwinrodri12.github.io/Tarvoka/'].includes(base),'unsupported Guard mode origin');
+if(base!=='http://127.0.0.1:8139/'){
+  assert.notEqual(require.main,module,'public origin reserved for four-mode replay');
+  for(const k of ['GUARD_MODE_MANIFEST','GUARD_MODE_PCK','GUARD_MODE_SOURCE','GUARD_MODE_EVIDENCE'])assert.ok(process.env[k],'missing exact public input '+k);
+}
 const out='build/qa/guard-lower-face-webgl';
 const focusOut='build/qa/guard-face-focus-webgl';
-const manifest=JSON.parse(fs.readFileSync('build/web/studio-version.json','utf8'));
+const manifest=JSON.parse(fs.readFileSync(process.env.GUARD_MODE_MANIFEST||'build/web/studio-version.json','utf8'));
 const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
 assert.match(manifest.source_commit,/^[a-f0-9]{40}$/);
-assert.equal(sha(fs.readFileSync('build/web/index.pck')),manifest.bundle_sha256);
+assert.equal(sha(fs.readFileSync(process.env.GUARD_MODE_PCK||'build/web/index.pck')),manifest.bundle_sha256);
 fs.mkdirSync(out,{recursive:true});
 const bodyOut='build/qa/guard-lower-body-webgl';
 const bodyEnabled=Object.prototype.hasOwnProperty.call(manifest,'guard_lower_body_sha256');

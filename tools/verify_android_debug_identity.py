@@ -58,6 +58,16 @@ def landscape_activity(xmltree, package, activity):
     return 'landscape'
 
 
+def single_signer_fingerprint(cert_text):
+    """TARVOKA debug export uses exactly one signer; reject partial signer evidence."""
+    rows = [line for line in cert_text.splitlines()
+            if re.match(r"^\s*Signer #\d+ certificate SHA-256 digest:", line)]
+    require(len(rows) == 1, 'Expected exactly one APK signer certificate fingerprint')
+    match = re.fullmatch(r'Signer #1 certificate SHA-256 digest: ([0-9a-fA-F]{64})', rows[0])
+    require(match is not None, 'Invalid or non-primary APK signer certificate fingerprint')
+    return match.group(1).lower()
+
+
 def build_receipt(apk, preset_path, badging, xmltree, cert_text, env, source_commit):
     config = configparser.ConfigParser(interpolation=None, strict=True)
     config.read(preset_path)
@@ -81,8 +91,7 @@ def build_receipt(apk, preset_path, badging, xmltree, cert_text, env, source_com
         abis = sorted({name.split('/')[1] for name in libs})
         require(abis == ['arm64-v8a'], 'APK must contain only ARM64 native libraries')
         require('lib/arm64-v8a/libgodot_android.so' in libs, 'APK is missing the Godot ARM64 runtime')
-    certs = re.findall(r'^Signer #1 certificate SHA-256 digest: ([0-9a-fA-F]{64})$', cert_text, re.M)
-    require(len(certs) == 1, 'Missing exact public certificate fingerprint')
+    certificate = single_signer_fingerprint(cert_text)
     mode = env.get('TARVOKA_SIGNING_MODE', '')
     require(mode in {'ephemeral', 'persistent'}, 'Unknown debug signing mode')
     event = env['GITHUB_EVENT_NAME']
@@ -99,7 +108,7 @@ def build_receipt(apk, preset_path, badging, xmltree, cert_text, env, source_com
         'package': package, 'version_code': int(version_code), 'version_name': version_name,
         'label': labels[0], 'launch_activity': activity, 'launch_orientation': orientation,
         'abis': abis, 'apk_bytes': apk.stat().st_size, 'apk_sha256': sha.hexdigest(),
-        'certificate_sha256': certs[0].lower(), 'debug_signing_mode': mode,
+        'certificate_sha256': certificate, 'debug_signing_mode': mode,
         'launcher_verified_pngs': 12, 'physical_android_validation': False,
     }
 
