@@ -1,0 +1,34 @@
+name: TARVOKA M03 V1.39 independent partial sink mask replay
+on:
+  push:
+    branches: [qa/m03-v139-sink-mask-auditor-20261210]
+    paths: ['.github/workflows/m03-v139-sink-mask-auditor.yml','tools/review_m03_v139_sink_mask.py','tools/test_review_m03_v139_sink_mask.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  proof:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Replay exact archived three-phase sink masks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCHIVE_SHA: '162fdc0d44236b831bd56e31d393322300247fcd62094f51d7046cc7c9631668'
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s tools -p 'test_review_m03_v139_sink_mask.py' -v
+          python3 -B tools/download_m03_archive.py "$GITHUB_REPOSITORY" 16442746100 "$ARCHIVE_SHA" /tmp/sink.zip
+          git show 158bc3b8249081ae8f53996f51d2e03b8de37982:scripts/ui/M03CorvetteV1.gd >/tmp/m03-v138.gd
+          mkdir -p build/qa/m03-sink-independent
+          python3 -B tools/review_m03_v139_sink_mask.py /tmp/sink.zip "$ARCHIVE_SHA" e696288e27b654d4d8366484ebbae5669e007563 /tmp/m03-v138.gd --output build/qa/m03-sink-independent/receipt.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: m03-v139-sink-independent
+          path: build/qa/m03-sink-independent/
+          if-no-files-found: error
+          retention-days: 14
