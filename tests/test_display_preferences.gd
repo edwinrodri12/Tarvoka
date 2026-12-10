@@ -10,9 +10,18 @@ func _remove(path: String) -> void:
         assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(path)) == OK)
 
 func _run() -> void:
+    # Main uses the real user:// paths. Redirect this test process before
+    # touching them, rather than removing settings or a player's autosave.
+    var original_data_dir := OS.get_user_data_dir()
+    ProjectSettings.set_setting("application/config/use_custom_user_dir", true)
+    ProjectSettings.set_setting("application/config/custom_user_dir_name",
+        "tarvoka-test-display-%s-%s" % [OS.get_process_id(), Time.get_ticks_usec()])
+    var test_data_dir := OS.get_user_data_dir()
+    if test_data_dir == original_data_dir or DirAccess.make_dir_absolute(test_data_dir) != OK:
+        push_error("Display preferences test requires a fresh, isolated user data directory")
+        quit(1)
+        return
     var local_path := "user://tarvoka_display_preferences_test.cfg"
-    _remove(local_path)
-    _remove(Preferences.FILE_PATH)
     assert(Preferences.load_config(false,local_path) == {
         "isometric":false,"battery_saver":false,"minimap_enabled":true,"ai_detailed":false
     })
@@ -39,6 +48,7 @@ func _run() -> void:
         if Preferences.load_config(true,local_path) != Preferences.defaults(true):
             push_error("Malformed display preference version did not restore defaults: %s" % var_to_str(malformed_version))
             _remove(local_path)
+            DirAccess.remove_absolute(test_data_dir)
             quit(1)
             return
     invalid.set_value("display","version",Preferences.VERSION)
@@ -167,7 +177,11 @@ func _run() -> void:
     restored.queue_free()
     await process_frame
     _remove(Preferences.FILE_PATH)
-    for suffix in ["",".bak"]:
+    for suffix in ["", ".bak", ".tmp"]:
         _remove("user://tarvoka_autosave_v1.json" + suffix)
+    if DirAccess.remove_absolute(test_data_dir) != OK:
+        push_error("Display preferences test did not clean its isolated user data directory")
+        quit(1)
+        return
     print("PASS persistent display preferences: validation, UI toggles, minimized map, restart and save isolation")
     quit(0)
