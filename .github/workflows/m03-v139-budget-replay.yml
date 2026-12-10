@@ -1,0 +1,38 @@
+name: TARVOKA M03 V1.39 exact housing budget replay
+on:
+  push:
+    branches: [qa/m03-v139-budget-replay-20261210]
+    paths: ['.github/workflows/m03-v139-budget-replay.yml','tools/review_m03_v139_budget.py','tools/test_review_m03_v139_budget.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  budget:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reproduce exact source-pair budget
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OLD_COMPARE: '9dd4f927ed29859b78bde55f58e06263adc8642c3ab72ba3b214f70ec44efe20'
+          NEW_COMPARE: '964f533890bb43a4cdb60783f44b6f9fc941626a15bf76bfc755552790685868'
+          OLD_NATIVE: 'fcb61c94b64fadcfb30efb21f5274ba240008e90b1e061d050dc0de5f8392d4b'
+          NEW_NATIVE: 'f3ea2f7fc65ba64f648e645c24b18f2c906ae150c4221ed6de97e38568050f4b'
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s tools -p 'test_review_m03_v139_budget.py' -v
+          python3 -B tools/download_m03_archive.py "$GITHUB_REPOSITORY" 16424434738 "$OLD_COMPARE" /tmp/old-compare.zip
+          python3 -B tools/download_m03_archive.py "$GITHUB_REPOSITORY" 16433765058 "$NEW_COMPARE" /tmp/new-compare.zip
+          python3 -B tools/download_m03_archive.py "$GITHUB_REPOSITORY" 16427056390 "$OLD_NATIVE" /tmp/old-native.zip
+          python3 -B tools/download_m03_archive.py "$GITHUB_REPOSITORY" 16432055221 "$NEW_NATIVE" /tmp/new-native.zip
+          mkdir -p build/qa/m03-v139-budget
+          python3 -B tools/review_m03_v139_budget.py --archives /tmp/old-compare.zip /tmp/new-compare.zip /tmp/old-native.zip /tmp/new-native.zip --hashes "$OLD_COMPARE" "$NEW_COMPARE" "$OLD_NATIVE" "$NEW_NATIVE" --output build/qa/m03-v139-budget/receipt.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: m03-v139-budget-replay
+          path: build/qa/m03-v139-budget/
+          if-no-files-found: error
+          retention-days: 14
