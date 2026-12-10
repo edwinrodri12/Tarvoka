@@ -1,5 +1,7 @@
 extends SceneTree
 
+const Storage = preload("res://tests/qa_isolated_user_data.gd")
+
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
@@ -13,6 +15,10 @@ func _initialize() -> void:
     call_deferred("_run")
 
 func _run() -> void:
+    if not Storage.begin("friendly_weapon_ui"):
+        push_error("friendly_weapon_ui QA requires an isolated profile")
+        quit(1)
+        return
     var screen: Control = load("res://scenes/Main.tscn").instantiate()
     root.add_child(screen)
     var board = screen.board
@@ -70,5 +76,11 @@ func _run() -> void:
     assert(board.selected_weapon_coverage().is_empty())
     assert(board.pending_order.is_empty())
     screen.queue_free()
+    await process_frame
+    if not Storage.finish(["user://tarvoka_autosave_v1.json", "user://tarvoka_battle_v1.json", "user://tarvoka_display_preferences_v1.cfg"]):
+        push_error("friendly_weapon_ui QA could not clean its isolated profile")
+        quit(1)
+        return
+    print("PASS friendly_weapon_ui profile isolation: Main uses temporary player data")
     print("PASS own weapon UI: one-tap movement+fire overlays, min range, real target, confirmation, cancel and enemy inspect")
     quit(0)
