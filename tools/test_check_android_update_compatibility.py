@@ -26,7 +26,8 @@ class PreflightTests(unittest.TestCase):
             "launch_activity": "com.edwinrodri12.tarvoka.GodotApp", "label": "TARVOKA",
             "abis": ["arm64-v8a"], "launch_orientation": "landscape",
             "launcher_verified_pngs": 12, "debug_signing_mode": "ephemeral",
-            "event": "pull_request", "physical_android_validation": False,
+            "event": "pull_request", "run_id": "123", "run_attempt": "1",
+            "physical_android_validation": False,
         }
         self.write()
 
@@ -63,7 +64,8 @@ class PreflightTests(unittest.TestCase):
             {"version_name": ""}, {"abis": ["x86_64"]},
             {"launch_orientation": "portrait"}, {"launcher_verified_pngs": 0},
             {"debug_signing_mode": "unknown"}, {"debug_signing_mode": "persistent"},
-            {"physical_android_validation": True},
+            {"physical_android_validation": True}, {"launcher_verified_pngs": 12.0},
+            {"run_id": "0"}, {"run_attempt": 1}, {"run_attempt": "01"}, {"event": ""},
         ]
         for changes in cases:
             with self.subTest(changes=changes):
@@ -96,23 +98,39 @@ class PreflightTests(unittest.TestCase):
             ({"version_code": 6}, "VERSION_DOWNGRADE"),
         ]:
             with self.subTest(blocker=blocker):
-                result = compare(self.data, {**self.data, **changes})
+                result = compare(self.data, {**self.data, "apk_sha256": "d" * 64, **changes})
                 self.assertFalse(result["metadata_compatible"])
                 self.assertEqual(result["blockers"], [blocker])
 
     def test_all_blockers_reported(self):
-        result = compare(self.data, {**self.data, "package": "other.game",
+        result = compare(self.data, {**self.data, "apk_sha256": "d" * 64, "package": "other.game",
                                      "certificate_sha256": "c" * 64, "version_code": 6})
         self.assertEqual(len(result["blockers"]), 3)
 
+    def test_identical_bytes_conflicting_receipts(self):
+        for changes in ({"certificate_sha256": "c" * 64}, {"version_code": 8},
+                        {"package": "other.game"}, {"version_name": "different"}):
+            with self.subTest(changes=changes):
+                with self.assertRaisesRegex(ValueError, "contradictory"):
+                    compare(self.data, {**self.data, **changes})
+
+    def test_identical_bytes_different_ci_provenance(self):
+        result = compare(self.data, {**self.data, "source_commit": "e" * 40, "run_id": "456"})
+        self.assertTrue(result["metadata_compatible"])
+        self.assertTrue(result["same_apk_bytes"])
+
     def test_cli_exit_codes(self):
         candidate = self.root / "new.json"
+        new_apk = self.root / "new.apk"
+        new_apk.write_bytes(b"synthetic-new-apk")
+        new_data = {**self.data, "apk_bytes": new_apk.stat().st_size,
+                    "apk_sha256": hashlib.sha256(new_apk.read_bytes()).hexdigest()}
         cmd = [sys.executable, str(Path(__file__).with_name("check_android_update_compatibility.py")),
                "--old-apk", str(self.apk), "--old-receipt", str(self.receipt),
-               "--new-apk", str(self.apk), "--new-receipt", str(candidate)]
+               "--new-apk", str(new_apk), "--new-receipt", str(candidate)]
         for changes, expected in [({}, 0), ({"version_code": 6}, 1), ({"schema": 9}, 2)]:
             with self.subTest(expected=expected):
-                candidate.write_text(json.dumps({**self.data, **changes}))
+                candidate.write_text(json.dumps({**new_data, **changes}))
                 proc = subprocess.run(cmd, capture_output=True, text=True)
                 self.assertEqual(proc.returncode, expected, proc.stderr)
                 if expected < 2:

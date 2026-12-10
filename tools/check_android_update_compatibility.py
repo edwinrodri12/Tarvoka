@@ -42,9 +42,16 @@ def verify_pair(apk, receipt_path):
     for field in ("package", "version_name", "launch_activity", "label"):
         value = receipt.get(field)
         require(isinstance(value, str) and bool(value.strip()), "Invalid " + field)
-    require(receipt["abis"] == ["arm64-v8a"], "Expected ARM64-only APK")
-    require(receipt["launch_orientation"] == "landscape", "Expected landscape launcher")
-    require(receipt["launcher_verified_pngs"] == 12, "Missing launcher verification")
+    for field in ("run_id", "run_attempt"):
+        value = receipt.get(field)
+        require(isinstance(value, str) and re.fullmatch("[1-9][0-9]*", value),
+                "Invalid " + field)
+    event = receipt.get("event")
+    require(isinstance(event, str) and bool(event.strip()), "Invalid event")
+    require(receipt.get("abis") == ["arm64-v8a"], "Expected ARM64-only APK")
+    require(receipt.get("launch_orientation") == "landscape", "Expected landscape launcher")
+    count = receipt.get("launcher_verified_pngs")
+    require(type(count) is int and count == 12, "Missing launcher verification")
     mode = receipt.get("debug_signing_mode")
     require(mode in ("persistent", "ephemeral"), "Invalid debug signing mode")
     require(mode != "persistent" or receipt.get("event") == "workflow_dispatch",
@@ -64,6 +71,11 @@ def verify_pair(apk, receipt_path):
 
 def compare(old, new):
     """Compare already verified receipts; metadata checks, not install proof."""
+    same_bytes = old["apk_sha256"] == new["apk_sha256"]
+    if same_bytes:
+        for field in ("apk_bytes", "package", "certificate_sha256", "version_code",
+                      "version_name", "label", "launch_activity", "launch_orientation", "abis"):
+            require(old[field] == new[field], "Identical APK bytes have contradictory " + field)
     blockers = []
     if old["package"] != new["package"]:
         blockers.append("PACKAGE_CHANGED")
@@ -76,7 +88,7 @@ def compare(old, new):
         "metadata_compatible": not blockers,
         "blockers": blockers,
         "same_version_code": old["version_code"] == new["version_code"],
-        "same_apk_bytes": old["apk_sha256"] == new["apk_sha256"],
+        "same_apk_bytes": same_bytes,
         "previous_source_commit": old["source_commit"],
         "candidate_source_commit": new["source_commit"],
         "previous_version_code": old["version_code"],
