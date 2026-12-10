@@ -38,10 +38,14 @@ static func _build(source:Mesh,hull:Mesh)->Dictionary:
     st.begin(Mesh.PRIMITIVE_TRIANGLES)
     var seam:Array[Dictionary]=[]
     var preserved:int=0
+    var preserved_indices:Array[Vector2i]=[]
+    var emitted:int=0
     for i in range(0,vertices.size(),3):
         var tri:Array[Dictionary]=[]
         for j in range(3):tri.append({"p":vertices[i+j],"n":normals[i+j]})
-        if maxf(vertices[i].z,maxf(vertices[i+1].z,vertices[i+2].z))<CUT:preserved+=1
+        if maxf(vertices[i].z,maxf(vertices[i+1].z,vertices[i+2].z))<CUT:
+            preserved+=1
+            for j in range(3):preserved_indices.append(Vector2i(i+j,emitted+j))
         var polygon:Array[Dictionary]=[]
         var previous:Dictionary=tri[2]
         for current in tri:
@@ -64,6 +68,7 @@ static func _build(source:Mesh,hull:Mesh)->Dictionary:
             previous=current
         for j in range(1,polygon.size()-1):
             Profile._triangle(st,polygon[0],polygon[j],polygon[j+1])
+            emitted+=3
     if seam.size()!=32 or preserved<400:
         print("A08 SEAM: unexpected boundary ",seam.size()," preserved ",preserved)
         return {}
@@ -116,7 +121,25 @@ static func _build(source:Mesh,hull:Mesh)->Dictionary:
         return {}
     var delta:int=int((candidate.get_faces().size()-source.get_faces().size())/3.0)
     if delta<=0 or delta>MAX_EXTRA_TRIANGLES:return {}
-    return {"mesh":candidate,"preserved":preserved,"delta":delta}
+    # Compare the actual GPU-facing decoded arrays, not the snapped query mesh.
+    # The unchanged front may not move even by one float32 position.
+    var result_arrays:Array=candidate.surface_get_arrays(0)
+    var result_vertices:PackedVector3Array=result_arrays[Mesh.ARRAY_VERTEX]
+    var result_normals:PackedVector3Array=result_arrays[Mesh.ARRAY_NORMAL]
+    var normal_error:float=0.0
+    var normals_changed:int=0
+    for pair in preserved_indices:
+        if pair.y>=result_vertices.size() or vertices[pair.x]!=result_vertices[pair.y]:
+            print("A08 SEAM: preserved position changed ",pair)
+            return {}
+        var before:Vector3=normals[pair.x]
+        var after:Vector3=result_normals[pair.y]
+        if before!=after:normals_changed+=1
+        normal_error=maxf(normal_error,before.distance_to(after))
+    if preserved_indices.size()!=3*preserved or normal_error>0.0002:
+        print("A08 SEAM: preserved normal error ",normal_error)
+        return {}
+    return {"mesh":candidate,"preserved":preserved,"delta":delta,"preserved_vertices":preserved_indices.size(),"preserved_normal_error":normal_error,"preserved_normals_changed":normals_changed}
 
 static func _radial_proof(candidate:Mesh,hull:Mesh)->Dictionary:
     var nose:PackedVector3Array=candidate.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
@@ -172,7 +195,7 @@ static func apply(root:Node3D)->bool:
     if support.is_empty() or radial.is_empty() or support["support_error"]>0.00001 or support["query_error"]>0.0002 or support["minimum_seat"]<0.003 or support["minimum_raise"]<0.015:
         print("A08 SEAM: preflight support ",support," radial ",radial)
         return false
-    var proof:Dictionary={"triangles_added":result["delta"],"preserved_triangles":result["preserved"],"radial":radial,"support":support,"mesh_delta":0,"material_delta":0}
+    var proof:Dictionary={"triangles_added":result["delta"],"preserved_triangles":result["preserved"],"preserved_vertices":result["preserved_vertices"],"preserved_normal_error":result["preserved_normal_error"],"preserved_normals_changed":result["preserved_normals_changed"],"radial":radial,"support":support,"mesh_delta":0,"material_delta":0}
     root.set_meta(BANK,{"original":nose.mesh,"candidate":candidate,"material":mat,"proof":proof})
     nose.mesh=candidate
     return true
