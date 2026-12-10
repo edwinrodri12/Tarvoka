@@ -8,6 +8,14 @@ on:
       - 'tools/test_review_m03_causal_locality.py'
       - 'tools/review_m03_radar_full_pose.py'
       - 'tools/test_review_m03_radar_full_pose.py'
+      - 'tools/review_m03_service_housing_diagnosis.py'
+      - 'tools/test_review_m03_service_housing_diagnosis.py'
+      - 'tools/review_m03_v139_housing_full_pose.py'
+      - 'tools/test_review_m03_v139_housing_full_pose.py'
+      - 'tools/review_m03_v139_sink_mask.py'
+      - 'tools/test_review_m03_v139_sink_mask.py'
+      - 'tools/review_m03_v139_budget.py'
+      - 'tools/test_review_m03_v139_budget.py'
       - 'tools/review_m03_cross_proof.py'
       - 'tools/review_m01_evidence.py'
       - '.github/workflows/m03-material-raster-contract.yml'
@@ -20,6 +28,14 @@ on:
       - 'tools/test_review_m03_causal_locality.py'
       - 'tools/review_m03_radar_full_pose.py'
       - 'tools/test_review_m03_radar_full_pose.py'
+      - 'tools/review_m03_service_housing_diagnosis.py'
+      - 'tools/test_review_m03_service_housing_diagnosis.py'
+      - 'tools/review_m03_v139_housing_full_pose.py'
+      - 'tools/test_review_m03_v139_housing_full_pose.py'
+      - 'tools/review_m03_v139_sink_mask.py'
+      - 'tools/test_review_m03_v139_sink_mask.py'
+      - 'tools/review_m03_v139_budget.py'
+      - 'tools/test_review_m03_v139_budget.py'
       - 'tools/review_m03_cross_proof.py'
       - 'tools/review_m01_evidence.py'
       - '.github/workflows/m03-material-raster-contract.yml'
@@ -29,7 +45,7 @@ permissions:
 jobs:
   contract:
     runs-on: ubuntu-22.04
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,3 +56,11 @@ jobs:
         run: python3 -B -m unittest discover -s tools -p 'test_review_m03_causal_locality.py' -v
       - name: Verify radar full-pose external support and signed contrast
         run: python3 -B -m unittest discover -s tools -p 'test_review_m03_radar_full_pose.py' -v
+      - name: Verify service housing diagnosis
+        run: python3 -B -m unittest discover -s tools -p 'test_review_m03_service_housing_diagnosis.py' -v
+      - name: Verify v139 housing full pose
+        run: python3 -B -m unittest discover -s tools -p 'test_review_m03_v139_housing_full_pose.py' -v
+      - name: Verify v139 sink mask
+        run: python3 -B -m unittest discover -s tools -p 'test_review_m03_v139_sink_mask.py' -v
+      - name: Verify v139 budget
+        run: python3 -B -m unittest discover -s tools -p 'test_review_m03_v139_budget.py' -v
