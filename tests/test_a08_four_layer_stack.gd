@@ -1,6 +1,27 @@
-extends "res://tests/test_a08_ventral_service_review.gd"
+extends SceneTree
+# Standalone lifecycle test: do not depend on a research-branch-only test script.
+const Art=preload("res://scripts/ui/A08BomberV1.gd")
+const Wing=preload("res://scripts/ui/A08WingJoinFinishReview.gd")
 const Stack=preload("res://scripts/ui/A08VentralDetailStack.gd")
 const VentralSkin=preload("res://scripts/ui/A08VentralSkinDetailReview.gd")
+
+var failures:int=0
+
+func _initialize()->void:
+    call_deferred("_run")
+
+func check(ok:bool,message:String)->void:
+    if not ok:
+        failures+=1
+        if failures<=40:push_error("A08 four-layer stack: "+message)
+
+func candidate(faction:int,lod:int)->Node3D:
+    # Construct the certified seated predecessor, then explicitly apply
+    # the sixth finish; do not silently rely on the last boolean default.
+    var model:=Art.build(faction,lod,true,true,true,true,true,true,true,true,true,true,true,true,true,false)
+    if lod==13:check(Wing.apply(model),"exact textured wing predecessor")
+    check(model.has_meta(Wing.FLAG)==(lod==13),"wing predecessor capability")
+    return model
 
 func inventory(actor:Node3D)->Dictionary:
     var result:Dictionary={}
