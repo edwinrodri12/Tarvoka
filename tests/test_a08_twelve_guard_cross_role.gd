@@ -40,6 +40,47 @@ func guard_mode(studio:Control)->Node3D:
     check(JointGuard.mode(actor)==3 and proof.get("mode")=="pbr" and proof.get("parts",[]).size()==3,"actual Guard PBR")
     return actor
 
+# Preserve the original raster gate. Collect repeated frames and a second,
+# depth-isolated projection to distinguish unstable rendering from geometry.
+func guard_camera_digest(studio:Control)->String:
+    var cam:=studio.get("camera") as Camera3D
+    var view:=studio.get("preview") as SubViewport
+    var lights:Array=[]
+    for node in view.find_children("*","Light3D",true,false):
+        var light:=node as Light3D
+        if light.is_visible_in_tree():
+            lights.append([str(view.get_path_to(light)),light.global_transform,light.light_color,light.light_energy,light.shadow_enabled])
+    return var_to_bytes([cam.global_transform,cam.projection,cam.keep_aspect,cam.size,cam.fov,cam.near,cam.far,cam.h_offset,cam.v_offset,view.size,lights]).hex_encode().sha256_text()
+
+func guard_diagnostic_frames(studio:Control,folder:String,stem:String)->Dictionary:
+    var cam:=studio.get("camera") as Camera3D
+    var actor:=studio.get("model_root") as Node3D
+    var initial:=guard_camera_digest(studio)
+    await capture(studio,folder+"/"+stem+".png")
+    await capture(studio,folder+"/"+stem+"_repeat.png")
+    check(guard_camera_digest(studio)==initial,"camera/light state stable across frames")
+    var clip:=Vector2(cam.near,cam.far)
+    var minimum:float=INF
+    var maximum:float=-INF
+    for node in actor.find_children("*","MeshInstance3D",true,false):
+        var mesh:=node as MeshInstance3D
+        if mesh.mesh==null or not mesh.is_visible_in_tree():continue
+        for corner in range(8):
+            var depth:float=-(cam.global_transform.affine_inverse()*mesh.to_global(mesh.get_aabb().get_endpoint(corner))).z
+            minimum=minf(minimum,depth)
+            maximum=maxf(maximum,depth)
+    # Only use the tighter comparison if every visible geometry bound fits.
+    check(minimum>0.5 and maximum<24.0,"all Guard bounds inside diagnostic clip range")
+    cam.near=0.5
+    cam.far=24.0
+    var narrow:=guard_camera_digest(studio)
+    await capture(studio,folder+"/"+stem+"_depth.png")
+    check(guard_camera_digest(studio)==narrow,"diagnostic projection stable")
+    cam.near=clip.x
+    cam.far=clip.y
+    check(guard_camera_digest(studio)==initial,"original camera restored after diagnostic")
+    return {"camera":initial,"depth_camera":narrow,"near":clip.x,"far":clip.y,"min_depth":minimum,"max_depth":maximum}
+
 func _run()->void:
     var folder:String=ProjectSettings.globalize_path(CROSS_OUT)
     check(DirAccess.make_dir_recursive_absolute(folder)==OK,"output")
@@ -70,7 +111,7 @@ func _run()->void:
             var guard:=await guard_mode(studio)
             var guard_proof:Dictionary=studio.call("_guard_entry_evidence")
             var guard_digest:String=state_digest(studio)
-            await capture(studio,folder+"/guard_"+evidence_key+".png")
+            var guard_camera:=await guard_diagnostic_frames(studio,folder,"guard_"+evidence_key)
             check(not studio.call("_a08_set_review_mode","satin") and studio.get("model_root")==guard and state_digest(studio)==guard_digest,"A08 request cannot change active Guard")
             var serial:int=100+layout*8+faction
             studio.set("_guard_mask_mode_click_serial",serial)
@@ -115,7 +156,8 @@ func _run()->void:
             for key in ["visible_triangles","visible_meshes","mask_studio_mode","head_review","lower_body_review","shell_review"]:
                 check(stable_guard_receipt(again.get(key))==stable_guard_receipt(guard_proof.get(key)),"exact Guard resource re-entry "+key)
             check(state_digest(studio)==guard_digest,"exact Guard mesh arrays, material properties, textures, pose and visibility after rebuild")
-            await capture(studio,folder+"/guard_restored_"+evidence_key+".png")
+            var restored_camera:=await guard_diagnostic_frames(studio,folder,"guard_restored_"+evidence_key)
+            check(guard_camera==restored_camera,"exact cross-role Guard camera, lights and depth bounds")
             retired.append(weakref(guard_again))
             select_role(studio,"bomber")
             await process_frame
@@ -128,7 +170,7 @@ func _run()->void:
             check(studio.get("camera")==camera and studio.get("preview")==viewport,"same shared camera and viewport")
             await capture(studio,folder+"/restored_"+evidence_key+".png")
             retired.append(weakref(studio.get("model_root")))
-            rows.append({"faction":faction,"layout":suffix,"guard_mode":"pbr","a08_mode":"satin","roundtrip":true,"guard_digest":guard_digest,"a08_digest":digest})
+            rows.append({"faction":faction,"layout":suffix,"guard_mode":"pbr","a08_mode":"satin","roundtrip":true,"guard_digest":guard_digest,"a08_digest":digest,"guard_camera":guard_camera,"restored_camera":restored_camera})
     select_role(studio,"line")
     await process_frame
     await process_frame
