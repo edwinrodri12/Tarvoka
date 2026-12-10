@@ -1032,6 +1032,7 @@ func _guard_web_controls_snapshot()->Dictionary:
             "Acabado de máscara · comparar": key="mask_surface"
             "Máscara 3D · comparar": key="mask_studio_mode"
             "Casco PBR · comparar": key="helmet_panel"
+            "Perfil": key="profile"
         if not key.is_empty():
             var font: Font=button.get_theme_font("font")
             var text_width: float=font.get_string_size(button.text,HORIZONTAL_ALIGNMENT_LEFT,-1,button.get_theme_font_size("font_size")).x
