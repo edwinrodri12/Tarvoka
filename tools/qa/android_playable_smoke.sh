@@ -75,8 +75,15 @@ launch() {
   # Allow the real Main scene, not a test scene, to initialize.
   sleep 12
   foreground "$stage"
+  # Android 13 DisplayContent reports mCurrentFocus in the displays dump,
+  # not the windows-only dump. Preserve both views for forensic evidence.
+  adb shell dumpsys window displays > "$OUT/$stage-displays.txt"
   adb shell dumpsys window windows > "$OUT/$stage-windows.txt"
-  grep -E '^[[:space:]]*mCurrentFocus=Window\{' "$OUT/$stage-windows.txt" | grep -F "$PKG/"
+  if ! grep -E '^[[:space:]]*mCurrentFocus=Window\{' "$OUT/$stage-displays.txt" | grep -F "$PKG/"; then
+    adb exec-out screencap -p > "$OUT/$stage-focus-failure.png" || true
+    echo "Game window focus not confirmed: $stage" >&2
+    return 1
+  fi
   if grep -E 'Window\{[^}]*ImmersiveModeConfirmation' "$OUT/$stage-windows.txt"; then
     echo 'Immersive confirmation obstructs the game surface' >&2
     return 1

@@ -26,8 +26,10 @@ case "$*" in
   'shell settings put secure immersive_mode_confirmations confirmed') ;;
   'shell settings get secure immersive_mode_confirmations')
     if [[ "$QA_MODE" == unconfirmed ]]; then echo null; else echo confirmed; fi ;;
+  'shell dumpsys window displays')
+    if [[ "$QA_MODE" == wrong_focus ]]; then echo 'mCurrentFocus=Window{1 u0 com.android.systemui/Dialog}'; else echo "mCurrentFocus=Window{1 u0 $pkg/GodotApp}"; fi ;;
   'shell dumpsys window windows')
-    if [[ "$QA_MODE" == wrong_focus ]]; then echo 'mCurrentFocus=Window{1 u0 com.android.systemui/Dialog}'; else echo "mCurrentFocus=Window{1 u0 $pkg/GodotApp}"; fi
+    echo "Window #9 Window{1 u0 $pkg/GodotApp}:"
     if [[ "$QA_MODE" == immersive_overlay ]]; then echo 'Window{2 u0 ImmersiveModeConfirmation}'; fi ;;
   'shell cmd connectivity airplane-mode enable'|'shell svc wifi disable'|'shell svc data disable') ;;
   'shell cmd connectivity airplane-mode')
@@ -156,8 +158,9 @@ class HostFixtures(unittest.TestCase):
         self.run_case("unconfirmed")
 
     def test_wrong_window_focus(self):
-        self.run_case("wrong_focus")
+        self.run_case("wrong_focus", "Game window focus not confirmed")
         self.assertFalse((self.out / "launch.png").exists())
+        self.assertTrue((self.out / "launch-focus-failure.png").exists())
 
     def test_immersive_overlay(self):
         self.run_case("immersive_overlay", "Immersive confirmation obstructs")
