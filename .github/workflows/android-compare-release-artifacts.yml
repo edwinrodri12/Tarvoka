@@ -1,0 +1,119 @@
+name: TARVOKA compare Android release artifacts
+on:
+  pull_request:
+    paths:
+      - 'tools/verify_android_update_run.py'
+      - 'tools/verify_android_debug_identity.py'
+      - 'tools/test_verify_android_debug_identity.py'
+      - 'tools/test_verify_android_update_run.py'
+      - '.github/workflows/android-compare-release-artifacts.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/verify_android_update_run.py'
+      - 'tools/verify_android_debug_identity.py'
+      - 'tools/test_verify_android_debug_identity.py'
+      - 'tools/test_verify_android_update_run.py'
+      - '.github/workflows/android-compare-release-artifacts.yml'
+  workflow_dispatch:
+    inputs:
+      previous_run_id:
+        description: Previous successful manual main Android debug export run ID
+        required: true
+        type: string
+      candidate_run_id:
+        description: Candidate successful manual main Android debug export run ID
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  provenance-fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 tools/test_verify_android_update_run.py
+  compare:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: provenance-fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Java 17 for fresh APK signature checks
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Ensure Android SDK build tools 34.0.0
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/34.0.0"
+          if [[ ! -x "$tools/apksigner" || ! -x "$tools/aapt" ]]; then
+            sdkmanager="$(command -v sdkmanager)"
+            "$sdkmanager" "build-tools;34.0.0"
+          fi
+          test -x "$tools/apksigner"
+          test -x "$tools/aapt"
+      - name: Validate selected run provenance and retrieve exact artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS_RUN: ${{ inputs.previous_run_id }}
+          CANDIDATE_RUN: ${{ inputs.candidate_run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test -f tools/check_android_update_compatibility.py
+          [[ "$PREVIOUS_RUN" =~ ^[1-9][0-9]*$ && "$CANDIDATE_RUN" =~ ^[1-9][0-9]*$ ]]
+          test "$PREVIOUS_RUN" != "$CANDIDATE_RUN"
+          for role in previous candidate; do
+            if [[ "$role" == previous ]]; then id="$PREVIOUS_RUN"; else id="$CANDIDATE_RUN"; fi
+            dir="build/update-preflight/$role"
+            mkdir -p "$dir/apk" "$dir/identity"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" > "$dir/run.json"
+            python3 tools/verify_android_update_run.py --run "$dir/run.json" --expected-id "$id" --repository "$GITHUB_REPOSITORY"
+            gh run download "$id" --repo "$GITHUB_REPOSITORY" --name TARVOKA-Android-debug-arm64 --dir "$dir/apk"
+            gh run download "$id" --repo "$GITHUB_REPOSITORY" --name TARVOKA-Android-debug-identity --dir "$dir/identity"
+            test -s "$dir/apk/TARVOKA-debug.apk"
+            test -s "$dir/identity/TARVOKA-debug.identity.json"
+            # Reject artifacts from a different attempt if the run was rerun.
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" > "$dir/run-after-download.json"
+            python3 tools/verify_android_update_run.py --run "$dir/run-after-download.json" --expected-id "$id" --repository "$GITHUB_REPOSITORY" --receipt "$dir/identity/TARVOKA-debug.identity.json"
+            python3 tools/verify_android_update_run.py --run "$dir/run.json" --expected-id "$id" --repository "$GITHUB_REPOSITORY" --receipt "$dir/identity/TARVOKA-debug.identity.json"
+            tools="$ANDROID_HOME/build-tools/34.0.0"
+            apk="$dir/apk/TARVOKA-debug.apk"
+            "$tools/apksigner" verify --print-certs "$apk" | grep -E '^Signer #[0-9]+ certificate SHA-256 digest:' > "$dir/cert.txt"
+            "$tools/aapt" dump badging "$apk" > "$dir/badging.txt"
+            "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > "$dir/xmltree.txt"
+            python3 tools/verify_android_update_run.py --run "$dir/run.json" --expected-id "$id" --repository "$GITHUB_REPOSITORY" --receipt "$dir/identity/TARVOKA-debug.identity.json" --apk "$apk" --badging "$dir/badging.txt" --xmltree "$dir/xmltree.txt" --certificate "$dir/cert.txt"
+          done
+      - name: Compare verified APK metadata and preserve compatibility report
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=build/update-preflight
+          status=0
+          python3 tools/check_android_update_compatibility.py             --old-apk "$root/previous/apk/TARVOKA-debug.apk"             --old-receipt "$root/previous/identity/TARVOKA-debug.identity.json"             --new-apk "$root/candidate/apk/TARVOKA-debug.apk"             --new-receipt "$root/candidate/identity/TARVOKA-debug.identity.json"             > "$root/report.tmp" || status=$?
+          if [[ "$status" == 0 || "$status" == 1 ]]; then
+            mv "$root/report.tmp" "$root/report.json"
+            cat "$root/report.json"
+          fi
+          exit "$status"
+      - name: Upload metadata result (including incompatible pairs)
+        if: always() && hashFiles('build/update-preflight/report.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: TARVOKA-Android-update-preflight
+          path: build/update-preflight/report.json
+          if-no-files-found: error
+          retention-days: 14
