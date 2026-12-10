@@ -17,7 +17,7 @@ import tempfile
 import unittest
 import zipfile
 
-from verify_android_debug_identity import build_receipt
+from verify_android_debug_identity import build_receipt, verify_expected_signer
 from verify_android_update_run import validate_run, verify_downloaded_apk
 from verify_android_native_elf import verify_apk as verify_native_elf
 
@@ -87,6 +87,10 @@ package/name="TARVOKA QA"
 version/code={version}
 version/name="0.{version}"
 ''', encoding="utf-8")
+    prepared_der = directory / "prepared.der"
+    run("keytool", "-exportcert", "-keystore", key, "-alias", "qa",
+        "-storepass", PASS, "-file", prepared_der)
+    expected_sha = hashlib.sha256(prepared_der.read_bytes()).hexdigest()
     cert_output = run(TOOLS / "apksigner", "verify", "--print-certs", apk)
     certificates = "\n".join(
         row for row in cert_output.splitlines()
@@ -98,7 +102,8 @@ version/name="0.{version}"
     # This fixture SHA is only a deterministic test identifier, not an actual commit.
     source = hashlib.sha1(name.encode()).hexdigest()
     try:
-        receipt = build_receipt(apk, preset, badging, xmltree, certificates, env, source)
+        receipt = build_receipt(apk, preset, badging, xmltree, certificates, env, source,
+                                expected_certificate_sha256=expected_sha)
     except ValueError as error:
         # Public fixture diagnostics; no keystore content or credentials.
         raise ValueError(f"{name}: {error}\nSDK badging:\n{badging}\nSDK manifest:\n{xmltree}") from error
@@ -169,6 +174,15 @@ class SignedFixtures(unittest.TestCase):
 
     def test_real_downgrade_rejected(self):
         self.assert_comparison(self.downgrade, 1, "VERSION_DOWNGRADE")
+
+    def test_real_prepared_signer_binding(self):
+        for fixture in (self.old, self.new, self.other_key):
+            apk, _, receipt = fixture
+            expected = hashlib.sha256((apk.parent / "prepared.der").read_bytes()).hexdigest()
+            verify_expected_signer(receipt["certificate_sha256"], expected)
+        wrong = hashlib.sha256((self.other_key[0].parent / "prepared.der").read_bytes()).hexdigest()
+        with self.assertRaisesRegex(ValueError, "differs from the prepared"):
+            verify_expected_signer(self.new[2]["certificate_sha256"], wrong)
 
     def test_real_different_package_rejected(self):
         self.assert_comparison(self.other_package, 1, "PACKAGE_CHANGED")

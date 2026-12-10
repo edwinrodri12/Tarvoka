@@ -165,6 +165,23 @@ class IdentityFixtures(unittest.TestCase):
     def test_source_stamp_is_not_an_apk_signer(self):
         self.assertEqual(self.receipt(cert_text=CERT + 'Source Stamp certificate SHA-256 digest: ' + 'd' * 64 + '\n')['certificate_sha256'], 'a' * 64)
 
+    def test_expected_signing_certificate_matches(self):
+        receipt = self.receipt(expected_certificate_sha256='a' * 64)
+        self.assertEqual(receipt['certificate_sha256'], 'a' * 64)
+        self.assertEqual(receipt, self.receipt())
+
+    def test_reject_unexpected_signing_certificate(self):
+        for mode in ('ephemeral', 'persistent'):
+            env = {**ENV, 'GITHUB_EVENT_NAME': 'workflow_dispatch',
+                   'GITHUB_REF': 'refs/heads/main', 'TARVOKA_SIGNING_MODE': mode}
+            with self.subTest(mode=mode), self.assertRaisesRegex(ValueError, 'differs from the prepared'):
+                self.receipt(env=env, expected_certificate_sha256='b' * 64)
+
+    def test_reject_malformed_expected_fingerprint(self):
+        for expected in ('', 'a' * 63, 'z' * 64, 'A' * 64, True, 'a' * 64 + '\n'):
+            with self.subTest(expected=expected), self.assertRaisesRegex(ValueError, 'Invalid expected'):
+                self.receipt(expected_certificate_sha256=expected)
+
     def test_reject_unknown_signing_mode(self):
         with self.assertRaises(ValueError):
             self.receipt(env={**ENV, 'TARVOKA_SIGNING_MODE': 'unknown'})
