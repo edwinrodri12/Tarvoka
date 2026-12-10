@@ -56,7 +56,21 @@ static func _add(rows: Array[Dictionary], category: String, id: String,
         "status":description,"urgency":priority
     })
 
+# Only this entrypoint creates the context for both native drawer tabs.
+# Sight and confirmed friendly rows are derived internally from the exact
+# state/viewer. The individual public projections remain independent.
+static func build_drawer(state: Dictionary, viewer: int = 0, vs_ai: bool = false) -> Dictionary:
+    if viewer not in [0,1] or not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]) or not state.get("units") is Array:
+        return {"overview":Radar.build(state,viewer),"priorities":build(state,viewer,vs_ai)}
+    var context: Dictionary = {"strategic":SiteOverlays.strategic_projection(state,viewer),
+        "friendly":Navigation.public_friendly_rows(state,viewer)}
+    return {"overview":Radar._build(state,viewer,context),
+        "priorities":_build(state,viewer,vs_ai,context)}
+
 static func build(state: Dictionary, viewer: int = 0, vs_ai: bool = false) -> Dictionary:
+    return _build(state,viewer,vs_ai,null)
+
+static func _build(state: Dictionary, viewer: int, vs_ai: bool, context: Variant) -> Dictionary:
     var output := {
         "valid":false,"active":false,"total":0,"urgent":0,"supplies":0,
         "ready_units":0,"ready_bases":0,"objectives":0,"capture_pending":0,
@@ -76,7 +90,8 @@ static func build(state: Dictionary, viewer: int = 0, vs_ai: bool = false) -> Di
     output["active"] = true
     var rows: Array[Dictionary] = []
     var can_order: bool = turn_side == viewer and Opening.can_order(state)
-    for unit in Navigation.public_friendly_rows(state,viewer):
+    var friendly: Array[Dictionary] = context["friendly"] if context is Dictionary else Navigation.public_friendly_rows(state,viewer)
+    for unit in friendly:
         var pos: Vector2i = unit["pos"]
         var uid: String = unit["id"]
         var role: String = str(unit.get("role",""))
@@ -105,7 +120,7 @@ static func build(state: Dictionary, viewer: int = 0, vs_ai: bool = false) -> Di
             var note := "Movimiento ya usado; ataque posible si el arma lo permite" if moved else "Aún sin orden de este turno"
             _add(rows,"unit",uid,pos,title,note,3)
 
-    var projection: Dictionary = SiteOverlays.strategic_projection(state,viewer)
+    var projection: Dictionary = context["strategic"] if context is Dictionary else SiteOverlays.strategic_projection(state,viewer)
     var site_rows: Array = projection["sites"]
     for site in site_rows:
         if not site is Dictionary:

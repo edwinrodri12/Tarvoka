@@ -75,6 +75,9 @@ var compact_alerts_button: Button
 var expanded_alerts_button: Button
 var _tactical_alerts_snapshot: Dictionary = {}
 var _quick_navigation_snapshot: Dictionary = {}
+var _tactical_queue_signature := PackedByteArray()
+var tactical_queue_refresh_count := 0
+var tactical_queue_reuse_count := 0
 var sidebar_next_unit: Button
 var sidebar_attention_unit: Button
 var compact_next_unit: Button
@@ -1889,15 +1892,15 @@ func _process(_delta: float) -> void:
         _update_text(expanded_turn_cue,cue)
         expanded_turn_cue.tooltip_text = cue
         expanded_turn_cue.add_theme_color_override("font_color",readout["tint"])
-        # Only recalculate the attention queue when the authoritative match
-        # or selection changes, never every Android render frame.
-        _tactical_alerts_snapshot = TacticalAlerts.build(board.state,_radar_viewer(),board.ai_enabled)
+        # The broader HUD key includes selection and UI locks. The queue
+        # data depends only on the match and its viewer, while the native
+        # controls below still update their enabled states on every lock.
+        _refresh_tactical_queue_data()
         var pending_count: int = int(_tactical_alerts_snapshot.get("total",0))
         var badge_text: String = "Alertas %d" % pending_count
         _update_alert_button(compact_alerts_button,badge_text,pending_count)
         _update_alert_button(expanded_alerts_button,badge_text,pending_count)
         _update_alert_button(sidebar_alerts_button,"ALERTAS TÁCTICAS · %d" % pending_count,pending_count)
-        _quick_navigation_snapshot = QuickNavigation.queues(board.state,_radar_viewer(),board.ai_enabled)
         var ready_count: int = _quick_navigation_snapshot.get("ready",[]).size()
         var needs_count: int = _quick_navigation_snapshot.get("attention",[]).size()
         var can_navigate: bool = _navigation_context_available() and bool(_quick_navigation_snapshot.get("valid",false))
@@ -2108,10 +2111,7 @@ func _terminal_results_blocked() -> bool:
 # state, not on render time. Preserve the separate seen signature so a
 # successful load of the same save still reopens results on demand.
 func _results_viewer() -> int:
-    if board.ai_enabled:
-        return 0
-    var side: Variant = board.state.get("faction")
-    return side if side is int and side in [0,1] else -1
+    return _radar_viewer()
 
 func _refresh_terminal_summary(summary_key: int, winner: int) -> void:
     if winner == -1:
@@ -2175,6 +2175,15 @@ func _refresh_legacy_resupply() -> void:
 # tactical key. Changing only the picker must still revalidate purchase.
 func _refresh_legacy_economy() -> void:
     legacy_economy_refresh_count += 1
+    if _radar_viewer() not in [0,1]:
+        economy_status.hide()
+        factory_status.hide()
+        production_picker.hide()
+        produce_button.hide()
+        produce_button.disabled = true
+        _update_text(economy_status,"")
+        _update_text(factory_status,"")
+        return
     economy_status.visible = board.state.has("economy")
     factory_status.visible = board.state.has("economy")
     production_picker.visible = board.state.has("economy")
@@ -2206,7 +2215,7 @@ func _refresh_legacy_purchase(summary_key: int) -> void:
         return
     _legacy_purchase_key = key
     legacy_purchase_refresh_count += 1
-    produce_button.disabled = not board.state.has("economy") or not board.can_purchase_selected(role) or int(board.state.get("winner",-1)) != -1
+    produce_button.disabled = _radar_viewer() not in [0,1] or not board.state.has("economy") or not board.can_purchase_selected(role) or int(board.state.get("winner",-1)) != -1
 
 func _update_text(label: Label, content: String) -> void:
     if label.text != content:
@@ -2303,6 +2312,20 @@ func _next_ready_unit() -> void:
 
 func _next_attention_unit() -> void:
     _navigate_unit("attention")
+
+# Called only on a broad HUD invalidation, not every render frame.
+# The detached typed key detects in-place state edits and distinguishes
+# malformed flags from numerically equal legal values.
+func _refresh_tactical_queue_data() -> void:
+    var viewer: int = _radar_viewer()
+    var signature: PackedByteArray = var_to_bytes([board.state,viewer,board.ai_enabled])
+    if not _tactical_queue_signature.is_empty() and signature == _tactical_queue_signature:
+        tactical_queue_reuse_count += 1
+        return
+    _tactical_queue_signature = signature
+    _tactical_alerts_snapshot = TacticalAlerts.build(board.state,viewer,board.ai_enabled)
+    _quick_navigation_snapshot = QuickNavigation.queues(board.state,viewer,board.ai_enabled)
+    tactical_queue_refresh_count += 1
 
 func _navigation_context_available() -> bool:
     return board != null and board.pending_order.is_empty() and not board.compare_mode and not board.campaign_locked and not board._ai_running
@@ -2533,7 +2556,7 @@ func _resupply_unit() -> void:
     board.resupply_selected()
 
 func _produce_unit() -> void:
-    if not board.state.has("economy") or production_picker.get_selected_id() < 0:
+    if _radar_viewer() not in [0,1] or not board.state.has("economy") or production_picker.get_selected_id() < 0:
         return
     var role: String = str(production_picker.get_item_metadata(production_picker.get_selected_id()))
     board.buy_selected(role)
@@ -2731,8 +2754,14 @@ func _close_objectives_radar() -> void:
     objectives_scrim.hide()
 
 func _radar_viewer() -> int:
-    # Local hotseat uses the active human side; single player always blue.
-    return 0 if board.ai_enabled else int(board.state.get("faction",0))
+    # Hotseat has no implicit default viewer: an unconfirmed side may
+    # not expose either player's public-facing private army or balance.
+    if not is_instance_valid(board):
+        return -1
+    if board.ai_enabled:
+        return 0
+    var side: Variant = board.state.get("faction")
+    return side if side is int and side in [0,1] else -1
 
 func _open_objectives_radar() -> void:
     if objectives_panel == null or board == null:
