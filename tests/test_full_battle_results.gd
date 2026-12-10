@@ -13,6 +13,19 @@ func _initialize() -> void:
     call_deferred("_run")
 
 func _run() -> void:
+    # Main resumes its real autosave during _ready. Redirect user://
+    # before even instantiating the scene, never delete a player's slot.
+    var original_data_dir := OS.get_user_data_dir()
+    ProjectSettings.set_setting("application/config/use_custom_user_dir", true)
+    ProjectSettings.set_setting("application/config/custom_user_dir_name",
+        "tarvoka-test-terminal-%s-%s" % [OS.get_process_id(), Time.get_ticks_usec()])
+    var test_data_dir := OS.get_user_data_dir()
+    var auto_path := "user://tarvoka_autosave_v1.json"
+    if test_data_dir == original_data_dir or ProjectSettings.globalize_path(auto_path).get_base_dir().simplify_path() != test_data_dir.simplify_path() or DirAccess.make_dir_absolute(test_data_dir) != OK:
+        push_error("Terminal outcome QA requires a fresh, isolated user data directory")
+        quit(1)
+        return
+    assert(not FileAccess.file_exists(auto_path))
     _check_terminal_report_facts()
     _check_terminal_banner_parity()
     var scene: PackedScene = load("res://scenes/Main.tscn")
@@ -20,6 +33,7 @@ func _run() -> void:
     root.add_child(screen)
     var board = screen.get("board")
     assert(board != null and board.require_order_confirmation)
+    assert(board.autosave_path == auto_path and board.autosave_enabled)
     var end_button: Button = screen.get("end_button")
     var banner: PanelContainer = screen.get("result_banner")
     var title: Label = screen.get("result_title")
@@ -195,10 +209,13 @@ func _run() -> void:
     assert(board.state == red_terminal)
     print("PASS hotseat perspective: own HP, hidden contact privacy and real red victory")
 
-    var auto_path := "user://tarvoka_autosave_v1.json"
-    for suffix in ["", ".bak", ".tmp"]:
-        DirAccess.remove_absolute(ProjectSettings.globalize_path(auto_path + suffix))
     screen.queue_free()
+    await process_frame
+    for suffix in ["", ".bak", ".tmp"]:
+        if FileAccess.file_exists(auto_path + suffix):
+            assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(auto_path + suffix)) == OK)
+    assert(DirAccess.remove_absolute(test_data_dir) == OK)
+    print("PASS terminal storage isolation: Main autosave restricted to fresh process directory")
     print("PASS full battle outcomes: actual player victory, AI defeat, save/load and terminal lock")
     quit(0)
 
