@@ -9,6 +9,10 @@ collect() {
   adb shell dumpsys activity activities > "$OUT/final-activities.txt" 2>/dev/null || true
 }
 trap collect EXIT
+# Network changes below are permitted only in this disposable CI emulator.
+adb shell getprop ro.kernel.qemu > "$OUT/device-qemu.txt"
+adb shell getprop ro.boot.qemu >> "$OUT/device-qemu.txt"
+grep -Eq '^1[[:space:]]*$' "$OUT/device-qemu.txt"
 adb shell getprop ro.product.cpu.abilist > "$OUT/device-abis.txt"
 grep -F x86_64 "$OUT/device-abis.txt"
 adb shell getprop ro.build.version.sdk > "$OUT/device-sdk.txt"
@@ -22,6 +26,34 @@ grep -Fxq Success "$OUT/install.txt"
 adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$PKG" > "$OUT/launcher.txt"
 COMPONENT=$(tail -n 1 "$OUT/launcher.txt" | tr -d '\r')
 case "$COMPONENT" in "$PKG/"*) ;; *) echo 'Launcher resolution failed' >&2; exit 1;; esac
+# Android ConnectivityService exposes explicit airplane-mode and default
+# network evidence. Do not infer offline operation merely from a failed ping.
+# Reference: https://android.googlesource.com/platform/packages/modules/Connectivity/+/a88b07db09/service/src/com/android/server/ConnectivityService.java
+offline_snapshot() {
+  local stage="$1"
+  adb shell cmd connectivity airplane-mode > "$OUT/$stage-airplane.txt"
+  adb shell settings get global wifi_on > "$OUT/$stage-wifi.txt"
+  adb shell dumpsys connectivity > "$OUT/$stage-connectivity.txt"
+  grep -Eq '^enabled[[:space:]]*$' "$OUT/$stage-airplane.txt" &&
+    grep -Eq '^0[[:space:]]*$' "$OUT/$stage-wifi.txt" &&
+    grep -Eq '^[[:space:]]*Active default network: none[[:space:]]*$' "$OUT/$stage-connectivity.txt" &&
+    ! grep -Eq '^[[:space:]]*Active default network: [0-9]+' "$OUT/$stage-connectivity.txt"
+}
+adb shell cmd connectivity airplane-mode enable
+adb shell svc wifi disable
+adb shell svc data disable
+offline_ready=0
+for attempt in $(seq 1 30); do
+  if offline_snapshot before-launch; then
+    offline_ready=1
+    break
+  fi
+  sleep 2
+done
+if [[ "$offline_ready" != 1 ]]; then
+  echo 'Could not establish offline emulator state' >&2
+  exit 1
+fi
 adb logcat -c
 foreground() {
   local stage="$1" pid
@@ -38,10 +70,15 @@ launch() {
   # Allow the real Main scene, not a test scene, to initialize.
   sleep 12
   foreground "$stage"
+  offline_snapshot "$stage"
   adb exec-out screencap -p > "$OUT/$stage.png"
   test -s "$OUT/$stage.png"
   sleep 4
   [[ "$(adb shell pidof "$PKG" | tr -d '\r')" == "$(cat "$OUT/$stage-pid.txt")" ]]
+  offline_snapshot "$stage-after"
+  # Diagnostic evidence only, not a mobile performance threshold.
+  adb shell dumpsys meminfo "$PKG" > "$OUT/$stage-meminfo.txt"
+  adb shell dumpsys gfxinfo "$PKG" > "$OUT/$stage-gfxinfo.txt"
   adb logcat -d --pid="$(cat "$OUT/$stage-pid.txt")" -v brief > "$OUT/$stage-process-logcat.txt"
   if grep -Ei 'FATAL EXCEPTION|SCRIPT ERROR:|Parse Error:|Assertion failed|Failed to load script|SceneShaderGLES3: Program linking failed|shader failed to compile' "$OUT/$stage-process-logcat.txt"; then
     echo "Runtime error in $stage" >&2
@@ -73,5 +110,7 @@ if grep -E 'am_crash|am_anr' "$OUT/events.txt" | grep -F "$PKG"; then
   echo 'Android reported crash or ANR for QA package' >&2
   exit 1
 fi
+offline_snapshot final
 python3 tools/qa/check_android_playable_frames.py "$OUT"
+printf '%s\n' 'PASS Android offline lifecycle: airplane mode enabled, Wi-Fi disabled and no active default network at every launch boundary'
 printf '%s\n' 'PASS Android playable lifecycle: real Main startup, foreground resume and cold relaunch; not physical device or gameplay certification'
