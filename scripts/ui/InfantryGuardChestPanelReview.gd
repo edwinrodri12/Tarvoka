@@ -3,7 +3,8 @@ class_name TarvokaInfantryGuardChestPanelReview
 
 # Optional chest plate finish, not a new unit, mesh silhouette or combat rule.
 # The existing closed ballistic plate and two physical faction badges remain.
-const Equipment=preload("res://scripts/ui/InfantryGuardEquipmentReview.gd")
+const Armor=preload("res://scripts/ui/InfantryGuardArmorFinish.gd")
+const Pack=preload("res://scripts/ui/InfantryGuardPackFinish.gd")
 const Head=preload("res://scripts/ui/InfantryGuardHeadComparison.gd")
 const TangentCheck=preload("res://scripts/ui/InfantryGuardMaskSurfaceReview.gd")
 const FLAG:String="tarvoka_guard_chest_panel_review"
@@ -136,7 +137,7 @@ static func _badges(torso:Node3D)->Array[Dictionary]:
     return result
 
 static func select(actor:Node3D,enabled:bool)->bool:
-    if not is_instance_valid(actor) or actor.is_queued_for_deletion() or str(actor.get_meta("tarvoka_infantry_role",""))!="line" or int(actor.get_meta("tarvoka_infantry_lod",0))!=8 or not actor.has_meta(Equipment.FLAG):return false
+    if not is_instance_valid(actor) or actor.is_queued_for_deletion() or str(actor.get_meta("tarvoka_infantry_role",""))!="line" or int(actor.get_meta("tarvoka_infantry_lod",0))!=8 or not bool(actor.get_meta(Armor.FLAG,false)) or not bool(actor.get_meta(Pack.FLAG,false)):return false
     var torso:Node3D=actor.find_child("TorsoRig",true,false) as Node3D
     if not is_instance_valid(torso):return false
     var part:MeshInstance3D=torso.get_node_or_null(NodePath(PLATE)) as MeshInstance3D

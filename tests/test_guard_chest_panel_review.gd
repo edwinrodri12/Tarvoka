@@ -120,6 +120,7 @@ func _run()->void:
     studio.call("_display_role","line")
     check(studio.call("_guard_grip_compare",true,true,true,true,true,true,2),"actual Studio")
     var actor:Node3D=studio.model_root
+    check(not actor.has_meta(Equipment.FLAG) and bool(actor.get_meta(Chest.Armor.FLAG,false)) and bool(actor.get_meta(Chest.Pack.FLAG,false)),"actual Studio individual armor and pack flags")
     check(HeadComparison.select(actor,true) and Lens.select(actor,true),"optical coexistence")
     studio.set_process(false)
     var part:MeshInstance3D=actor.find_child(Chest.PLATE,true,false) as MeshInstance3D
