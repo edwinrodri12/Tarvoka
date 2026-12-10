@@ -81,6 +81,10 @@ def audit(folder, source):
             p = row["proof"]
             assert 0 < p["triangles_added"] <= 448
             assert math.isfinite(p["support_error"]) and 0 <= p["support_error"] <= 0.00001
+            assert math.isfinite(p["query_error"]) and 0 <= p["query_error"] <= 0.0002
+            assert math.isfinite(p["minimum_seat"]) and p["minimum_seat"] >= 0.003
+            assert math.isfinite(p["minimum_raise"]) and p["minimum_raise"] >= 0.015
+            assert p["support_samples"] == 168
             assert math.isfinite(p["minimum_sampled_clearance"]) and p["minimum_sampled_clearance"] >= 0.001
             assert p["opaque"] is True and p["mesh_delta"] == p["material_delta"] == 0
     assert receipt["before"] == receipt["restored"]
