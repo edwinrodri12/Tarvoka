@@ -13,6 +13,21 @@ func press_guard(studio:Control,label:String)->void:
         check(matches[0].is_visible_in_tree() and not matches[0].disabled,"usable Guard button")
         matches[0].pressed.emit()
 
+func stable_guard_receipt(value:Variant)->Variant:
+    # Instance IDs establish live identity during a mode cycle but cannot
+    # remain equal after the actor has deliberately been retired.
+    if value is Dictionary:
+        var result:Dictionary={}
+        for key in value:
+            if key not in ["actor","mesh_id","material_id"]:
+                result[key]=stable_guard_receipt(value[key])
+        return result
+    if value is Array:
+        var result:Array=[]
+        for item in value:result.append(stable_guard_receipt(item))
+        return result
+    return value
+
 func guard_mode(studio:Control)->Node3D:
     check(studio.call("_guard_grip_compare",true,true,true,true,true,true,2),"Guard mask entry")
     await process_frame
@@ -95,8 +110,10 @@ func _run()->void:
             check(ordinary.get("role")=="line" and ordinary.get("lod")==13 and ordinary.get("physical")==false and studio.call("_guard_mask_studio_evidence").is_empty(),"ordinary Guard restored")
             var guard_again:=await guard_mode(studio)
             var again:Dictionary=studio.call("_guard_entry_evidence")
+            check(again.get("mask_studio_mode",{}).get("actor")!=guard_proof.get("mask_studio_mode",{}).get("actor"),"new Guard actor identity")
             for key in ["visible_triangles","visible_meshes","mask_studio_mode","head_review","lower_body_review","shell_review"]:
-                check(again.get(key)==guard_proof.get(key),"exact Guard re-entry "+key)
+                check(stable_guard_receipt(again.get(key))==stable_guard_receipt(guard_proof.get(key)),"exact Guard resource re-entry "+key)
+            check(state_digest(studio)==guard_digest,"exact Guard mesh arrays, material properties, textures, pose and visibility after rebuild")
             retired.append(weakref(guard_again))
             select_role(studio,"bomber")
             await process_frame
