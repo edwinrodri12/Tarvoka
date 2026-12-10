@@ -2108,10 +2108,7 @@ func _terminal_results_blocked() -> bool:
 # state, not on render time. Preserve the separate seen signature so a
 # successful load of the same save still reopens results on demand.
 func _results_viewer() -> int:
-    if board.ai_enabled:
-        return 0
-    var side: Variant = board.state.get("faction")
-    return side if side is int and side in [0,1] else -1
+    return _radar_viewer()
 
 func _refresh_terminal_summary(summary_key: int, winner: int) -> void:
     if winner == -1:
@@ -2175,6 +2172,15 @@ func _refresh_legacy_resupply() -> void:
 # tactical key. Changing only the picker must still revalidate purchase.
 func _refresh_legacy_economy() -> void:
     legacy_economy_refresh_count += 1
+    if _radar_viewer() not in [0,1]:
+        economy_status.hide()
+        factory_status.hide()
+        production_picker.hide()
+        produce_button.hide()
+        produce_button.disabled = true
+        _update_text(economy_status,"")
+        _update_text(factory_status,"")
+        return
     economy_status.visible = board.state.has("economy")
     factory_status.visible = board.state.has("economy")
     production_picker.visible = board.state.has("economy")
@@ -2206,7 +2212,7 @@ func _refresh_legacy_purchase(summary_key: int) -> void:
         return
     _legacy_purchase_key = key
     legacy_purchase_refresh_count += 1
-    produce_button.disabled = not board.state.has("economy") or not board.can_purchase_selected(role) or int(board.state.get("winner",-1)) != -1
+    produce_button.disabled = _radar_viewer() not in [0,1] or not board.state.has("economy") or not board.can_purchase_selected(role) or int(board.state.get("winner",-1)) != -1
 
 func _update_text(label: Label, content: String) -> void:
     if label.text != content:
@@ -2533,7 +2539,7 @@ func _resupply_unit() -> void:
     board.resupply_selected()
 
 func _produce_unit() -> void:
-    if not board.state.has("economy") or production_picker.get_selected_id() < 0:
+    if _radar_viewer() not in [0,1] or not board.state.has("economy") or production_picker.get_selected_id() < 0:
         return
     var role: String = str(production_picker.get_item_metadata(production_picker.get_selected_id()))
     board.buy_selected(role)
@@ -2731,8 +2737,14 @@ func _close_objectives_radar() -> void:
     objectives_scrim.hide()
 
 func _radar_viewer() -> int:
-    # Local hotseat uses the active human side; single player always blue.
-    return 0 if board.ai_enabled else int(board.state.get("faction",0))
+    # Hotseat has no implicit default viewer: an unconfirmed side may
+    # not expose either player's public-facing private army or balance.
+    if not is_instance_valid(board):
+        return -1
+    if board.ai_enabled:
+        return 0
+    var side: Variant = board.state.get("faction")
+    return side if side is int and side in [0,1] else -1
 
 func _open_objectives_radar() -> void:
     if objectives_panel == null or board == null:
