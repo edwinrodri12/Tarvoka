@@ -203,6 +203,7 @@ jobs:
                 grep -Fxq 'PASS local inspection cards: 1296 exact projections, 48 paired samples and immutable states' "/tmp/${test}.log"
                 ;;
               test_dossier_comparison)
+                grep -Fxq 'PASS confirmed dossier identity: 136 malformed records, 48 ambiguous IDs denied, 24 private enemy fields ignored, 8 legal recoveries' "/tmp/${test}.log"
                 grep -Fxq 'PASS dossier action flag parity: 60 malformed flags, 16 opening locks, 20 legal and legacy states, immutable battle' "/tmp/${test}.log"
                 grep -Fxq 'PASS own unit action phase: 48 status projections, 24 hidden enemies, three presenters and no mutation' "/tmp/${test}.log"
                 grep -Fxq 'PASS compact dossier identity: 64 faction/viewer/layout projections, 20 health transitions, retained fill identity, no mutation' "/tmp/${test}.log"
@@ -234,6 +235,7 @@ jobs:
                 grep -Fxq 'PASS quick unit navigation: wraparound, 40x30, attention, hotseat, pending orders, Android/iso focus and unchanged state' "/tmp/${test}.log"
                 ;;
               test_threat_awareness)
+                grep -Fxq 'PASS shared enemy observation sight: 12 exact detached projections, 24 paired samples, 36 stale masks cleared' "/tmp/${test}.log"
                 grep -Fxq 'PASS batched threat observation: 24 exact risk projections, 144 enemy receipts, 24 paired samples, detached results and immutable states' "/tmp/${test}.log"
                 grep -Fxq 'PASS threat action flags: 68 denied actor states, 12 legal and legacy projections, immutable battle' "/tmp/${test}.log"
                 grep -Fxq 'PASS threat public authority: 48 invalid phases, 16 invalid actors, 4 exact recoveries, no mutation' "/tmp/${test}.log"
@@ -247,6 +249,7 @@ jobs:
                 grep -Fxq 'PASS premove risk: genuine legal delta, fog-safe visible intel, mountain/city cover, compact/desktop cards and zero pre-confirm actions' "/tmp/${test}.log"
                 ;;
               test_destination_comparison)
+                grep -Fxq 'PASS destination quote arithmetic: 88 malformed quotes, 264 stale callbacks denied, 88 legal recoveries, both layouts and viewers' "/tmp/${test}.log"
                 grep -Fxq 'PASS shared tactical route quotes: 52 exact comparison projections, 24 invalid quotes cleared, 8 paired samples, immutable states' "/tmp/${test}.log"
                 grep -Fxq 'PASS destination panel authority: 36 invalid callbacks blocked, 11 valid recoveries, exact immutable rows' "/tmp/${test}.log"
                 grep -Fxq 'PASS destination typed authority: eight invalid phases rejected, exact state preserved' "/tmp/${test}.log"
@@ -275,6 +278,7 @@ jobs:
                 grep -Fxq 'PASS staged orders: movement, same-target confirm, attack, cancel, stale target and turn reset' "/tmp/${test}.log"
                 ;;
               test_skirmish_combat_preview)
+                grep -Fxq 'PASS combat outcome consistency: 16 real forecasts, 28 contradictory outcomes denied, 28 native recoveries, immutable states' "/tmp/${test}.log"
                 grep -Fxq 'PASS combat forecast public authority: 48 invalid phases, 28 invalid orders, 40 invalid actor/target records, 116 native recoveries, 4 legacy forecasts, no mutation' "/tmp/${test}.log"
                 grep -Fxq 'PASS shared immersive combat advisory: 8 contradictory quotes and 1 stale order withheld, exact recovery, no mutation' "/tmp/${test}.log"
                 grep -Fxq 'PASS immersive one-way advisory: native consumption warning and cancellation, no mutation' "/tmp/${test}.log"
