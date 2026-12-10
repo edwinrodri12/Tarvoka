@@ -1,7 +1,7 @@
 name: TARVOKA Guard public four-mode replay contract fixtures
 on:
   push:
-    branches: ['qa/guard-mask-mode-public-replay-20261210']
+    branches: ['qa/guard-mask-mode-public-replay-20261210', 'staging/guard-three-pbr-a08-seven-20261210']
     paths:
       - 'tools/check_guard_lower_face_webgl.cjs'
       - 'tools/check_guard_mask_studio_modes_webgl.cjs'
@@ -25,6 +25,8 @@ jobs:
           set -euo pipefail
           node --check tools/check_guard_lower_face_webgl.cjs
           node --check tools/check_guard_mask_studio_modes_webgl.cjs
+          node --check tools/check_guard_ear_panel_webgl.cjs
+          python3 -m py_compile tools/review_guard_ear_panel_webgl.py
           python3 -m pip install pillow pyyaml
           python3 -m unittest discover -s tools -p test_review_guard_mask_studio_modes.py -v
           python3 - <<'PY'
@@ -38,4 +40,7 @@ jobs:
           assert steps.index('Verify optional Guard four-mode mask using actual shared export')<steps.index('Preserve exact tested Guard four-mode replay for public confirmation')
           assert deploy.index('Confirm actual public Guard desktop and landscape WebGL')<deploy.index('Confirm actual public Guard four-mode mask desktop and landscape')
           assert deploy.index('Retrieve exact tested Guard four-mode browser replay')<deploy.index('Confirm actual public Guard four-mode mask desktop and landscape')
+          assert 'guard_ear_panel_sha256' in jobs['build']['outputs'] and 'guard_helmet_panel_sha256' in jobs['build']['outputs']
+          assert steps.index('Verify optional Guard four-mode mask using actual shared export')<steps.index('Verify optional Guard ear and helmet PBR in actual shared export')<steps.index('Preserve exact tested Guard panel replay for public confirmation')
+          assert deploy.index('Confirm actual public Guard four-mode mask desktop and landscape')<deploy.index('Retrieve exact tested Guard ear and helmet panel replay')<deploy.index('Confirm actual public Guard ear and helmet PBR desktop and landscape')
           PY

@@ -1,71 +1,23 @@
 """Independent decoding of actual two-layout ear pointer proof."""
-import argparse, hashlib, json, struct
+import argparse, hashlib, json
 from pathlib import Path
 from PIL import Image
-from review_guard_mask_studio_modes import pixel_delta, resource, require
+from review_guard_mask_studio_modes import pixel_delta, resource, require, inspect_guard_pack, BASES
 
-PREFIX = 'res://scripts/ui/'
-PACK_STEMS = ('BastionStudioAdapter','InfantryGuardMaskStudioModes',
-              'InfantryGuardRoundedMaskReview','InfantryGuardContinuousMaskReview',
-              'InfantryGuardMaskReliefReview','InfantryGuardHeadComparison',
-              'InfantryGuardJawReview','InfantryGuardLowerMaskReview',
-              'InfantryGuardMaskSurfaceReview','InfantryGuardFaceFinish',
-              'InfantryGuardCurvedVisorReview','InfantryGuardEarSurfaceReview',
-              'InfantryGuardHelmetPanelReview','InfantryGuardEarPanelReview')
-MAX_PACK = 128 * 1024 * 1024
-
-
-def inspect_guard_pack(data):
-    """Verify actual compiled resources and remaps, not source equivalence."""
-    require(100 <= len(data) <= MAX_PACK, 'invalid Guard PCK size')
-    magic, version, major, minor, patch, flags, base = struct.unpack_from('<4sIIIIIQ', data)
-    require((magic,version,major,minor,patch,flags)==(b'GDPC',2,4,3,0,0), 'unsupported/encrypted Guard PCK')
-    count, = struct.unpack_from('<I', data, 96)
-    require(100 <= base <= len(data) and 0 < count <= 20000, 'invalid Guard PCK index')
-    pos=100; entries={}
-    for _ in range(count):
-        require(pos+4<=base,'truncated Guard PCK path')
-        length,=struct.unpack_from('<I',data,pos);pos+=4
-        require(0<length<=4096 and length%4==0 and pos+length+36<=base,'invalid Guard PCK path length')
-        path=data[pos:pos+length].rstrip(b'\0').decode('utf-8');pos+=length
-        require(path.startswith('res://') and '\0' not in path and path not in entries,'invalid/duplicate Guard PCK path')
-        offset,size,checksum,entry_flags=struct.unpack_from('<QQ16sI',data,pos);pos+=36
-        require(base+offset<=len(data) and size<=len(data)-base-offset,'Guard PCK resource out of bounds')
-        entries[path]=(base+offset,size,checksum,entry_flags)
-    require(pos<=base,'Guard PCK index overlaps data')
-    resources={}; extents=[]
-    for stem in PACK_STEMS:
-        compiled=PREFIX+stem+'.gdc'
-        remap=PREFIX+stem+'.gd.remap'
-        for path in (remap,compiled):
-            require(path in entries,'missing compiled Guard resource: '+path)
-            start,size,checksum,entry_flags=entries[path]
-            require(entry_flags==0 and size>0,'encrypted/empty Guard resource: '+path)
-            payload=data[start:start+size]
-            require(hashlib.md5(payload).digest()==checksum,'Guard PCK internal MD5 mismatch: '+path)
-            if path==remap:
-                require(payload==('[remap]\n\npath="'+compiled+'"\n').encode(),'incorrect Guard remap: '+path)
-            else:
-                require(len(payload)>12 and payload[:4]==b'GDSC','missing compiled Guard header: '+path)
-            extents.append((start,start+size,path))
-            resources[path]={'bytes':size,'sha256':hashlib.sha256(payload).hexdigest(),'internal_md5':checksum.hex()}
-    extents.sort()
-    require(all(extents[i-1][1]<=extents[i][0] for i in range(1,len(extents))),'overlapping Guard compiled resources')
-    return {'entry_count':count,'data_offset':base,'resources':resources}
-
-
-
-def audit(folder, bundle, source):
+def audit(folder, bundle, source, base=BASES[0]):
+    require(base in BASES,'unsupported Guard origin')
     root=Path(folder);bundle=Path(bundle)
     r=json.loads((root/'report.json').read_text());m=json.loads((root/'studio-version.json').read_text())
-    data=bundle.read_bytes();h=hashlib.sha256(data).hexdigest();inventory=inspect_guard_pack(data)
+    require(100<=bundle.stat().st_size<=128*1024*1024,'invalid PCK size')
+    data=bundle.read_bytes();h=hashlib.sha256(data).hexdigest();inventory=inspect_guard_pack(data,('InfantryGuardHelmetPanelReview','InfantryGuardEarPanelReview'))
     require(r['source_commit']==m['source_commit']==source and r['bundle_sha256']==m['bundle_sha256']==h,'source/package mismatch')
-    require(r['guard_ear_panel_sha256']==m['guard_ear_panel_sha256'],'ear source mismatch')
+    require(r['studio_base']==base,'wrong browser origin')
+    require(all(r[k]==m[k] for k in ('guard_ear_panel_sha256','guard_helmet_panel_sha256')),'panel source mismatch')
     require(len(r['rows'])==2,'missing layout')
     files=set();results=[]
     for row,(w,height,mobile) in zip(r['rows'],((1280,720,False),(844,390,True))):
         require((row['width'],row['height'],row['mobile'])==(w,height,mobile),'wrong layout')
-        require(row['package']=={'url':'http://127.0.0.1:8139/index.pck','sha256':h,'bytes':bundle.stat().st_size},'wrong actual native transfer')
+        require(row['package']=={'url':base+'index.pck','sha256':h,'bytes':bundle.stat().st_size},'wrong actual native transfer')
         camera=row['camera'];holder=row['holder']
         require(camera['active'] is True and camera['yaw']==90 and resource(camera['actor']) and resource(camera['viewport']),'wrong profile camera')
         frames=row['frames'];require(len(frames)==5,'incomplete toggles')
@@ -115,4 +67,5 @@ def audit(folder, bundle, source):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('folder');p.add_argument('--bundle',required=True);p.add_argument('--commit',required=True)
-    a=p.parse_args();print(json.dumps(audit(a.folder,a.bundle,a.commit),indent=2))
+    p.add_argument('--base-url',choices=BASES,default=BASES[0])
+    a=p.parse_args();print(json.dumps(audit(a.folder,a.bundle,a.commit,a.base_url),indent=2))

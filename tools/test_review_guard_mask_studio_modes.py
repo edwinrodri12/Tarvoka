@@ -66,6 +66,17 @@ class AuditTests(unittest.TestCase):
         for missing in PACK_STEMS:
             with self.subTest(missing=missing),self.assertRaisesRegex(ValueError,'missing compiled Guard resource'):
                 inspect_guard_pack(pack_fixture(tuple(x for x in PACK_STEMS if x!=missing)))
+    def test_optional_panel_inventory(self):
+        extras=('InfantryGuardHelmetPanelReview','InfantryGuardEarPanelReview')
+        payload=pack_fixture((*PACK_STEMS,*extras))
+        self.assertEqual(len(inspect_guard_pack(payload)['resources']),24)
+        self.assertEqual(len(inspect_guard_pack(payload,extras)['resources']),28)
+        for missing in extras:
+            with self.subTest(missing=missing),self.assertRaisesRegex(ValueError,'missing compiled Guard resource'):
+                inspect_guard_pack(pack_fixture(tuple(s for s in (*PACK_STEMS,*extras) if s!=missing)),extras)
+        for invalid in (('A08BomberV1',),(PACK_STEMS[0],),(extras[0],extras[0]),('../invalid',)):
+            with self.subTest(invalid=invalid),self.assertRaisesRegex(ValueError,'invalid optional'):
+                inspect_guard_pack(payload,invalid)
     def test_compiled_resource_corruption(self):
         for mode in ('duplicate','remap','header','encrypted','md5','bounds'):
             with self.subTest(mode=mode),self.assertRaises(ValueError):

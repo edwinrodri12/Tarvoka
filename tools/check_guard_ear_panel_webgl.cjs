@@ -3,10 +3,11 @@ const {manifest,base,sha,snapshot,press,select,selectWithReceipt,evidence,shellT
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
 const {PNG}=require(process.cwd()+'/node_modules/pngjs');
-const out='build/qa/guard-ear-panel-webgl';
+const out=process.env.GUARD_MODE_EVIDENCE||'build/qa/guard-ear-panel-webgl';
 fs.mkdirSync(out,{recursive:true});
 assert.match(manifest.guard_ear_panel_sha256,/^[a-f0-9]{64}$/);
-assert.equal(sha(fs.readFileSync('scripts/ui/InfantryGuardEarPanelReview.gd')),manifest.guard_ear_panel_sha256);
+assert.match(manifest.guard_helmet_panel_sha256,/^[a-f0-9]{64}$/);
+assert.equal(sha(fs.readFileSync(process.env.GUARD_MODE_SOURCE||'scripts/ui/InfantryGuardEarPanelReview.gd')),manifest.guard_ear_panel_sha256);
 async function watchPackage(client){
   const records=[],pending=new Map(),url=new URL('index.pck',base).href;
   await client.send('Network.enable',{maxTotalBufferSize:256*1024*1024,maxResourceBufferSize:128*1024*1024});
@@ -193,7 +194,7 @@ async function run(page,client,mobile,width,height){
         throw e;
       }finally{await page.close();}
     }
-    fs.writeFileSync(path.join(out,'report.json'),JSON.stringify({source_commit:manifest.source_commit,bundle_sha256:manifest.bundle_sha256,guard_ear_panel_sha256:manifest.guard_ear_panel_sha256,rows},null,2));
+    fs.writeFileSync(path.join(out,'report.json'),JSON.stringify({source_commit:manifest.source_commit,bundle_sha256:manifest.bundle_sha256,guard_ear_panel_sha256:manifest.guard_ear_panel_sha256,guard_helmet_panel_sha256:manifest.guard_helmet_panel_sha256,studio_base:base,rows},null,2));
     console.log('PASS GUARD EAR PANEL REAL WEBGL POINTER');
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});
