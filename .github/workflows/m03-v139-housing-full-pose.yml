@@ -2,7 +2,7 @@ name: TARVOKA M03 V1.39 housing full-pose parity
 on:
   push:
     branches: [qa/m03-v139-housing-full-pose-20261210]
-    paths: ['.github/workflows/m03-v139-housing-full-pose.yml']
+    paths: ['.github/workflows/m03-v139-housing-full-pose.yml', 'tests/test_m03_v139_housing_full_pose.gd']
 permissions:
   contents: read
 jobs:
