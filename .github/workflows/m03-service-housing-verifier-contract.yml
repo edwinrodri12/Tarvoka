@@ -1,0 +1,19 @@
+name: TARVOKA M03 service housing verifier contract
+on:
+  push:
+    branches: [qa/m03-v138-service-housing-diagnosis-20261210]
+    paths: ['.github/workflows/m03-service-housing-verifier-contract.yml', 'tools/review_m03_service_housing_diagnosis.py', 'tools/test_review_m03_service_housing_diagnosis.py']
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reject out-of-region and falsified material proof
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s tools -p 'test_review_m03_service_housing_diagnosis.py' -v
