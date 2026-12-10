@@ -8,7 +8,7 @@ import zipfile
 
 import test_verify_android_debug_identity as fixture
 from verify_android_debug_identity import build_receipt
-from verify_android_update_run import validate_run, validate_receipt, read_object, verify_downloaded_apk
+from verify_android_update_run import validate_run, validate_receipt, read_object, verify_downloaded_apk, validate_dispatch
 
 REPO = "edwinrodri12/Tarvoka"
 RUN_ID = "123456"
@@ -25,6 +25,35 @@ RECEIPT = {"schema": 2, **IDENTITY}
 
 
 class ProvenanceTests(unittest.TestCase):
+    def test_dispatch_rejects_non_main_and_bad_ids(self):
+        validate_dispatch("refs/heads/main", "123", "124")
+        cases = [
+            ("refs/heads/feature", "123", "124"), ("refs/tags/main", "123", "124"),
+            (None, "123", "124"), ("refs/heads/main", "123", "123"),
+            ("refs/heads/main", "0", "124"), ("refs/heads/main", "001", "124"),
+            ("refs/heads/main", "123", "12 4"), ("refs/heads/main", "123", "../124"),
+            ("refs/heads/main", None, "124"), ("refs/heads/main", "123", ""),
+        ]
+        for args in cases:
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                validate_dispatch(*args)
+
+    def test_dispatch_cli_refusal_and_success(self):
+        cmd = [sys.executable, str(Path(__file__).with_name("verify_android_update_run.py")),
+               "--validate-dispatch", "--previous-id", "123", "--candidate-id", "124"]
+        for ref, status in (("refs/heads/main", 0), ("refs/heads/topic", 2)):
+            result = subprocess.run(cmd + ["--ref", ref], capture_output=True, text=True)
+            self.assertEqual(result.returncode, status, result.stderr)
+            if status == 0:
+                self.assertIn("PASS Android comparison dispatch", result.stdout)
+            else:
+                self.assertIn("refused", result.stderr)
+                self.assertEqual(result.stdout, "")
+        mixed = subprocess.run(cmd + ["--ref", "refs/heads/main", "--receipt", "fake.json"],
+                               capture_output=True, text=True)
+        self.assertEqual(mixed.returncode, 2)
+        self.assertIn("cannot be combined", mixed.stderr)
+
     def test_successful_main_run(self):
         self.assertEqual(validate_run(RUN, RUN_ID, REPO), IDENTITY)
         validate_receipt(RECEIPT, IDENTITY)

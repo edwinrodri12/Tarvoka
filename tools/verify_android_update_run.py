@@ -37,6 +37,14 @@ def read_object(path):
     return data
 
 
+def validate_dispatch(ref, previous_id, candidate_id):
+    require(ref == "refs/heads/main", "Comparison must be dispatched from main")
+    for run_id in (previous_id, candidate_id):
+        require(isinstance(run_id, str) and re.fullmatch(r"[1-9][0-9]*", run_id),
+                "Expected a positive numeric workflow run ID")
+    require(previous_id != candidate_id, "Select two distinct workflow run IDs")
+
+
 def validate_run(run, expected_id, repository):
     require(re.fullmatch(r"[1-9][0-9]*", expected_id), "Invalid expected run ID")
     require(type(run.get("id")) is int and str(run["id"]) == expected_id,
@@ -103,13 +111,31 @@ def verify_downloaded_apk(apk, receipt, identity, badging, xmltree, cert_text):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--run", type=Path, required=True)
-    parser.add_argument("--expected-id", required=True)
-    parser.add_argument("--repository", required=True)
+    parser.add_argument("--validate-dispatch", action="store_true")
+    parser.add_argument("--ref")
+    parser.add_argument("--previous-id")
+    parser.add_argument("--candidate-id")
+    parser.add_argument("--run", type=Path)
+    parser.add_argument("--expected-id")
+    parser.add_argument("--repository")
     parser.add_argument("--receipt", type=Path)
     for option in ("apk", "badging", "xmltree", "certificate"):
         parser.add_argument("--" + option, type=Path)
     args = parser.parse_args()
+    if args.validate_dispatch:
+        if any(value is not None for value in (args.run, args.expected_id, args.repository,
+                   args.receipt, args.apk, args.badging, args.xmltree, args.certificate)):
+            parser.error("Dispatch validation cannot be combined with receipt evidence")
+        try:
+            validate_dispatch(args.ref, args.previous_id, args.candidate_id)
+        except ValueError as exc:
+            parser.exit(2, "Android comparison dispatch refused: " + str(exc) + "\n")
+        print("PASS Android comparison dispatch: main and distinct run IDs")
+        return 0
+    if not all((args.run, args.expected_id, args.repository)):
+        parser.error("--run, --expected-id and --repository are required")
+    if any(value is not None for value in (args.ref, args.previous_id, args.candidate_id)):
+        parser.error("Dispatch arguments require --validate-dispatch")
     evidence = (args.apk, args.badging, args.xmltree, args.certificate)
     if any(evidence) and (not all(evidence) or args.receipt is None):
         parser.error("Fresh APK evidence requires --receipt and all four evidence arguments")
