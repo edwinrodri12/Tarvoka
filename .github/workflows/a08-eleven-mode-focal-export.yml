@@ -60,6 +60,8 @@ jobs:
         run: |
           set -euo pipefail
           npm install --no-save playwright-core pngjs
+          node --check tools/check_a08_eleven_mode_webgl.cjs
+          node --check tools/check_a08_ten_mode_webgl.cjs
           out=build/qa/a08-browser
           mkdir -p "$out"
           python3 -m http.server 8129 --bind 127.0.0.1 --directory build/web >/tmp/a08-focal-http.log 2>&1 &
@@ -80,6 +82,11 @@ jobs:
           test -s "$out/nine/receipt.json"
           test -s "$out/ventral/receipt.json"
           test -s "$out/wing-review.json"
+          grep -F 'PASS A08 ELEVEN REAL WEBGL' "$out/eleven.log"
+          grep -F 'PASS A08 TEN REAL WEBGL' "$out/ten.log"
+          grep -F 'PASS A08 NINE REAL WEBGL' "$out/nine.log"
+          grep -F 'PASS A08 VENTRAL REAL WEBGL' "$out/seventh.log"
+          grep -F 'PASS A08 REAL UNIFIED WEBGL' "$out/previous.log"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
