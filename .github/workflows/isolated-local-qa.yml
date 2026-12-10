@@ -1,0 +1,68 @@
+name: TARVOKA isolated local QA runner
+on:
+  pull_request:
+    paths:
+      - 'tools/run_isolated_godot_qa.py'
+      - 'tools/test_run_isolated_godot_qa.py'
+      - 'tests/helpers/IsolatedProfileProbe.gd'
+      - '.github/workflows/isolated-local-qa.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/run_isolated_godot_qa.py'
+      - 'tools/test_run_isolated_godot_qa.py'
+      - 'tests/helpers/IsolatedProfileProbe.gd'
+      - '.github/workflows/isolated-local-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  profile:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify launcher failure paths using Python
+        run: python3 -m unittest discover -s tools -p test_run_isolated_godot_qa.py -v
+      - name: Install official Godot 4.3
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --output /tmp/godot.zip \
+            https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --version
+      - name: Verify native preflight and preserve simulated player files
+        shell: bash
+        run: |
+          set -euo pipefail
+          original="$(mktemp -d)"
+          trap 'rm -rf "$original"' EXIT
+          export XDG_DATA_HOME="$original/data"
+          export XDG_CONFIG_HOME="$original/config"
+          export XDG_CACHE_HOME="$original/cache"
+          mkdir -p "$XDG_DATA_HOME/godot/app_userdata/TARVOKA" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
+          slot="$XDG_DATA_HOME/godot/app_userdata/TARVOKA"
+          for name in tarvoka_autosave_v1.json tarvoka_battle_v1.json; do
+            for suffix in '' '.bak' '.tmp'; do
+              printf 'simulated player file %s%s\n' "$name" "$suffix" > "$slot/$name$suffix"
+            done
+          done
+          printf 'simulated player preferences\n' > "$slot/tarvoka_display_preferences_v1.cfg"
+          (cd "$slot" && sha256sum *) > "$original/before.sha256"
+          engine=/tmp/Godot_v4.3-stable_linux.x86_64
+          if timeout 15s env -u TARVOKA_QA_PROFILE "$engine" --headless --path . --script res://tests/helpers/IsolatedProfileProbe.gd > "$original/refusal.log" 2>&1; then
+            echo 'Native preflight accepted a missing profile'; exit 1
+          fi
+          grep -Fq 'QA profile probe: actual user data is outside the disposable profile' "$original/refusal.log"
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 75 \
+            tests/test_main_buttons.gd tests/test_saved_matches_landscape.gd tests/test_official_brand_menus.gd \
+            2>&1 | tee "$original/native.log"
+          test "$(grep -Fxc 'PASS isolated QA profile probe' "$original/native.log")" = 3
+          grep -Fxq 'PASS main button storage isolation: real buttons use temporary profile only' "$original/native.log"
+          grep -Fxq 'PASS saved menu storage isolation: production save names restricted to temporary profile' "$original/native.log"
+          grep -Fq 'PASS official brand home and save selection:' "$original/native.log"
+          (cd "$slot" && sha256sum *) > "$original/after.sha256"
+          cmp "$original/before.sha256" "$original/after.sha256"
+          echo 'PASS isolated runner native: three real Godot suites and seven simulated player files unchanged'
