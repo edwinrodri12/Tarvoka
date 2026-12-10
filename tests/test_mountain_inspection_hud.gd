@@ -1,5 +1,7 @@
 extends SceneTree
 
+const Storage = preload("res://tests/qa_isolated_user_data.gd")
+
 const Rules = preload("res://scripts/core/Rules.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
@@ -13,6 +15,10 @@ func _initialize() -> void:
     call_deferred("_run")
 
 func _run() -> void:
+    if not Storage.begin("mountain_inspection"):
+        push_error("mountain_inspection requires an isolated QA profile")
+        quit(1)
+        return
     var hills: Array = Scenarios.terrain(1)
     assert(hills[0][4] == "mountain")
     assert(Rules.movement_cost_for("mountain",Domains.GROUND) == 3)
@@ -101,5 +107,11 @@ func _run() -> void:
     var saved: Dictionary = board.state.duplicate(true)
     assert(board.state == saved)
     view.queue_free()
+    await process_frame
+    if not Storage.finish(["user://tarvoka_autosave_v1.json","user://tarvoka_display_preferences_v1.cfg"]):
+        push_error("mountain_inspection could not clean isolated QA profile")
+        quit(1)
+        return
+    print("PASS mountain_inspection profile isolation: real Main and user data isolated")
     print("PASS mountain mobility and contextual inspection: slow ascent, heights, UI cards, fog safety, saved state")
     quit(0)
