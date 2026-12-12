@@ -3,6 +3,7 @@ extends Control
 # CI-only scene. Both versions use real production storage and rules.
 # The isolated Android package is different from the playable game's ID.
 const BUILD_PHASE := 1
+const SOURCE_COMMIT := "same-revision-qa"
 const Store = preload("res://scripts/core/SaveStore.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Preferences = preload("res://scripts/ui/DisplayPreferences.gd")
@@ -59,7 +60,7 @@ func _write_json(path: String, data: Dictionary) -> bool:
 
 func _finish(stage: String) -> void:
     var report := {"schema":1,"stage":stage,"build_phase":BUILD_PHASE,
-        "status":"PASS" if failures.is_empty() else "FAIL",
+        "status":"PASS" if failures.is_empty() else "FAIL","source_commit":SOURCE_COMMIT,
         "runtime_os":OS.get_name(),"android_feature":OS.has_feature("android"),
         "physical_phone":false,"hashes":_hashes(),"failures":failures}
     if not _write_json("user://update_qa_" + stage + "_receipt.json",report):
@@ -90,11 +91,15 @@ func _run() -> void:
     elif stage == "upgrade":
         # No writes until the new APK has read the exact previous snapshots.
         check(Store.load(Store.DEFAULT_PATH)==initial,"manual save survived installation")
-        check(Store.load_report(AUTO)=={"state":moved,"recovered":false},"autosave survived installation")
+        var loaded: Dictionary = Store.load_report(AUTO)
+        check(loaded=={"state":moved,"recovered":false},"autosave survived installation")
         check(Store._load_single(AUTO+".bak")==initial,"backup survived installation")
         check(Preferences.load_config(true)==PREFS,"preferences survived installation")
         if failures.is_empty():
-            check(Store.save(advanced,AUTO),"commit legal action after upgrade")
+            var resumed_action: Dictionary = _move(loaded["state"],"c",Vector2i(2,4))
+            check(resumed_action==advanced,"action uses decoded previous autosave")
+            if failures.is_empty():
+                check(Store.save(resumed_action,AUTO),"commit legal action after upgrade")
     else:
         check(Store.load(Store.DEFAULT_PATH)==initial,"manual save survived second process")
         check(Store.load_report(AUTO)=={"state":advanced,"recovered":false},"updated autosave survived second process")

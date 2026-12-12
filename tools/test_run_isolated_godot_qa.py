@@ -34,24 +34,33 @@ profile = Path(os.environ["TARVOKA_QA_PROFILE"])
 keys = ["HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "TMPDIR"]
 assert all(Path(os.environ[key]).is_relative_to(profile) and Path(os.environ[key]).is_dir() for key in keys)
 with open(os.environ["TRACE"], "a") as stream:
-    stream.write(json.dumps([script, str(profile)]) + "\\n")
+    stream.write(json.dumps([script, str(profile), sys.argv[1:-1]]) + "\\n")
 mode = os.environ.get("MODE", "ok")
 if script.endswith("IsolatedProfileProbe.gd"):
     if mode == "probe_exit": sys.exit(2)
     if mode != "probe_missing": print("PASS isolated QA profile probe")
     if mode == "probe_error": print("SCRIPT ERROR: bad probe")
+    if mode == "probe_only": print("PASS test_a complete")
 else:
     (Path(os.environ["XDG_DATA_HOME"]) / "tarvoka_autosave_v1.json").write_text("fixture")
     if mode == "test_exit": sys.exit(2)
     if mode == "test_error": print("SCRIPT ERROR: bad test")
     if mode == "timeout": time.sleep(5)
+    receipt = "PASS " + Path(script).stem + " complete"
+    if mode == "receipt_prefix": print("prefix " + receipt)
+    elif mode == "receipt_suffix": print(receipt + " suffix")
+    elif mode == "receipt_stderr": print(receipt, file=sys.stderr)
+    elif mode == "receipt_wrong_process": print("PASS test_b complete")
+    elif mode not in ("receipt_missing", "probe_only"): print(receipt)
+    if mode == "receipt_extra": print("PASS additional evidence")
 ''')
         self.engine.chmod(0o700)
         self.env = {"PATH": "/usr/bin:/bin", "XDG_DATA_HOME": str(self.original), "TRACE": str(self.trace)}
 
-    def invoke(self, mode="ok", names=("tests/test_a.gd", "tests/test_b.gd"), timeout=3):
+    def invoke(self, mode="ok", names=("tests/test_a.gd", "tests/test_b.gd"), timeout=3, renderer="headless", verbose=False, requirements=None):
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            result = runner.run(self.project, self.engine, names, timeout, {**self.env, "MODE": mode})
+            result = runner.run(self.project, self.engine, names, timeout, {**self.env, "MODE": mode},
+                                renderer=renderer, verbose=verbose, requirements=requirements)
         self.assertEqual(self.sentinel.read_text(), "player save")
         records = [json.loads(line) for line in self.trace.read_text().splitlines()] if self.trace.exists() else []
         self.assertTrue(all(not Path(record[1]).exists() for record in records))
@@ -95,6 +104,77 @@ else:
         with patch.object(runner.sys, "platform", "win32"):
             with self.assertRaises(ValueError):
                 self.invoke()
+        self.assertFalse(self.trace.exists())
+
+    def test_gl_renderer_preserves_headless_probe_and_profile(self):
+        result, records = self.invoke(renderer="gl_compatibility", verbose=True)
+        self.assertEqual(result, 0)
+        self.assertEqual(len(records), 4)
+        for probe, test in zip(records[::2], records[1::2]):
+            self.assertEqual(probe[1], test[1])
+            self.assertIn("--headless", probe[2])
+            self.assertNotIn("--rendering-method", probe[2])
+            self.assertNotIn("--verbose", probe[2])
+            self.assertNotIn("--headless", test[2])
+            self.assertEqual(test[2][:5], ["--rendering-method", "gl_compatibility", "--audio-driver", "Dummy", "--verbose"])
+        self.assertNotEqual(records[0][1], records[2][1])
+
+    def test_gl_probe_failure_blocks_renderer(self):
+        result, records = self.invoke(mode="probe_missing", renderer="gl_compatibility")
+        self.assertEqual(result, 1)
+        self.assertEqual(len(records), 1)
+        self.assertIn("--headless", records[0][2])
+
+    def test_invalid_renderer_rejected_before_engine(self):
+        with self.assertRaises(ValueError):
+            self.invoke(renderer="unknown")
+        self.assertFalse(self.trace.exists())
+
+    def test_exact_receipts_for_each_process(self):
+        requirements = [("tests/test_a.gd", "PASS test_a complete"),
+                        ("tests/test_b.gd", "PASS test_b complete")]
+        result, records = self.invoke(requirements=requirements)
+        self.assertEqual(result, 0)
+        self.assertEqual(len(records), 4)
+        self.trace.unlink()
+        result, records = self.invoke(mode="receipt_extra", requirements=requirements + [
+            ("tests/test_a.gd", "PASS additional evidence")])
+        self.assertEqual(result, 0)
+        self.assertEqual(len(records), 4)
+
+    def test_receipt_failures_stop_before_next_process(self):
+        requirements = [("tests/test_a.gd", "PASS test_a complete"),
+                        ("tests/test_b.gd", "PASS test_b complete")]
+        for mode in ("receipt_missing", "receipt_prefix", "receipt_suffix",
+                     "receipt_stderr", "receipt_wrong_process", "probe_only"):
+            with self.subTest(mode=mode):
+                self.trace.unlink(missing_ok=True)
+                result, records = self.invoke(mode=mode, requirements=requirements)
+                self.assertEqual(result, 1)
+                self.assertEqual(len(records), 2)
+        self.trace.unlink()
+        result, records = self.invoke(requirements=requirements + [
+            ("tests/test_a.gd", "PASS additional evidence")])
+        self.assertEqual(result, 1)
+        self.assertEqual(len(records), 2)
+
+    def test_invalid_receipt_plan_fails_before_engine(self):
+        valid = [("tests/test_a.gd", "PASS test_a complete"),
+                 ("tests/test_b.gd", "PASS test_b complete")]
+        for plan in ([], valid[:1], valid + [valid[0]],
+                     valid + [("tests/test_a.gd", runner.RECEIPT)],
+                     valid + [("tests/test_a.gd", "PASS ")],
+                     valid + [("tests/test_a.gd", "PASS line\nPASS other")],
+                     valid + [("tests/test_a.gd", "not a receipt")],
+                     valid + [("tests/test_a.gd", "PASS line ")],
+                     valid + [("tests/test_a.gd", "PASS x\t")],
+                     valid + [("tests/absent.gd", "PASS missing")]):
+            with self.subTest(plan=plan):
+                with self.assertRaises((ValueError, OSError)):
+                    self.invoke(requirements=plan)
+        # Existing but unrequested script must also be rejected.
+        with self.assertRaises(ValueError):
+            self.invoke(names=("tests/test_a.gd",), requirements=valid)
         self.assertFalse(self.trace.exists())
 
     def test_bad_timeout_and_no_tests_rejected(self):

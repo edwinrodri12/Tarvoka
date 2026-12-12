@@ -71,6 +71,15 @@ jobs:
           fi
           grep -Fq 'QA profile probe: actual user data is outside the disposable profile' "$original/refusal.log"
           python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 75 \
+            --require-receipt tests/test_main_buttons.gd 'PASS main button storage isolation: real buttons use temporary profile only' \
+            --require-receipt tests/test_main_buttons.gd 'PASS main UI: end turn, save, load, new game and autosave wired to battle state' \
+            --require-receipt tests/test_saved_matches_landscape.gd 'PASS saved menu storage isolation: production save names restricted to temporary profile' \
+            --require-receipt tests/test_saved_matches_landscape.gd 'PASS saved matches: eight-faction preview, landscape, confirmation, cancel, stale file and recovery' \
+            --require-receipt tests/test_saved_matches_landscape.gd 'PASS saved preview identity: six replacement, recovery and unrelated-slot confirmation scenarios' \
+            --require-receipt tests/test_official_brand_menus.gd 'PASS home branding: imported HD texture identity, 64px fallback and missing-resource denial' \
+            --require-receipt tests/test_official_brand_menus.gd 'PASS official brand home and save selection: fictional planet icon, functional routes, live scenario preview and safe slots' \
+            --require-receipt tests/test_display_preferences_invalid_version.gd 'PASS display preference versions: valid integer v1; malformed versions fall back' \
+            --require-receipt tests/test_display_preferences_invalid_version.gd 'PASS display schema matrix: 16 boolean states, 64 isolated field fallbacks, 31 rejected writes and legacy compatibility' \
             tests/test_main_buttons.gd tests/test_saved_matches_landscape.gd tests/test_official_brand_menus.gd \
             tests/test_display_preferences_invalid_version.gd \
             2>&1 | tee "$original/native.log"

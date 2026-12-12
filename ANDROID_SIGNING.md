@@ -146,23 +146,70 @@ los resultados de arriba sí provienen del emulador ejecutado por CI.
 Estos ensayos no prueban migración entre revisiones distintas, ARM64 físico
 ni persistencia de la clave de entrega.
 
-### Migración entre revisiones y frontera de APK (candidatos)
+### Frontera de recursos de APK (integrada)
 
-- [#1635](https://github.com/edwinrodri12/Tarvoka/pull/1635), `79c88a41`:
-  compara el código histórico `02a385a3` del 4 dic con el candidato actual,
-  en checkouts separados. SaveStore, SaveCodec y BattleSession son distintos.
-  Comprueba los hashes de fuentes antes/después, recibos de revisión real,
-  y la continuación de la acción desde la partida decodificada. Los diez
-  tests locales del helper Git pasaron, pero los flujos Android y generales
-  estaban pendientes al cierre de este registro. No declarar migración
-  certificada hasta verificar los recibos reales y la integración.
-- [#1634](https://github.com/edwinrodri12/Tarvoka/pull/1634), `9667760e`:
-  auditor de recursos de la APK jugable y del ZIP de datos Godot. Cinco
-  tests locales y CI de auditoría aprobados; [run 48620412153](https://github.com/edwinrodri12/Tarvoka/actions/runs/48620412153)
-  confirmó 964 recursos de la APK real y [run 48620412140](https://github.com/edwinrodri12/Tarvoka/actions/runs/48620412140)
-  960 del ZIP, con nueve sprites HQ y sin fuentes de estudio/QA prohibidas.
-  Las dos regresiones generales seguían pendientes. No afirmar merge hasta
-  confirmarlo.
+El [PR #1634](https://github.com/edwinrodri12/Tarvoka/pull/1634) se integró
+en `dc4334eb` con 4/4 CI y cinco pruebas del auditor. El
+[run 48620412153](https://github.com/edwinrodri12/Tarvoka/actions/runs/48620412153)
+confirmó 964 recursos de la APK jugable, y
+[48620412140](https://github.com/edwinrodri12/Tarvoka/actions/runs/48620412140)
+960 entradas del ZIP de datos de Godot: escena Main, nueve sprites HQ,
+sin las fuentes de estudio ni ejecutores QA prohibidos. El flujo de
+exportación bloquea la publicación del recibo si falla el auditor.
+
+### Migración entre revisiones (integrada y certificada en emulador)
+
+El [PR #1635](https://github.com/edwinrodri12/Tarvoka/pull/1635) se integró
+en `bd97c9de` tras 5/5 flujos CI del candidato `38e231dc`.
+El [run 48633987159](https://github.com/edwinrodri12/Tarvoka/actions/runs/48633987159)
+(job 149465211943, artefacto 16450104872) comparó dos árboles separados:
+histórico `02a385a37ba5cfc8c756a7c9b329e92f8c637623` (4 dic)
+y checkout de integración real `4dbca72fe3c007e88fd13bb7a286f2458e7a80fc`
+(merge de `f936b404` con el head `38e231dc`). SaveStore, SaveCodec y
+BattleSession difieren; los cuatro blobs de núcleo, incluida
+DisplayPreferences, se cotejaron con main antes del merge.
+
+Android API 33 x86_64 ejecutó ambos paquetes de QA firmados con la misma
+clave descartable: cuatro archivos conservaron exactamente sus bytes
+antes de abrir v2, las partidas se decodificaron, se ejecutó una acción
+desde el autosave recuperado, se guardó y relanzó sin alterar la partida
+manual ni las preferencias. Se verificaron también las revisiones
+incluidas en los recibos del runtime. Diez pruebas Git de fixture pasaron.
+
+La primera ejecución `79c88a41` tuvo dos fallos conservados:
+- [48620952560](https://github.com/edwinrodri12/Tarvoka/actions/runs/48620952560):
+  falta de icono en el proyecto histórico; no llegó a instalar v1.
+- [48620952241](https://github.com/edwinrodri12/Tarvoka/actions/runs/48620952241):
+  aceptó inesperadamente el downgrade con el transporte incremental.
+  Artefacto 16443241793. No se borra esta evidencia negativa.
+
+El preparador copia el icono tracked del candidato exclusivamente a las
+copias descartables, con hash verificado. El fallo de sintaxis del intento
+[48633475795](https://github.com/edwinrodri12/Tarvoka/actions/runs/48633475795)
+se corrigió y se validó con diez fixtures exactas. El instalador utiliza
+`--no-incremental --no-streaming` en QA, registra diagnóstico de versión
+y datos si acepta inesperadamente una instalación incompatible.
+Tres ejecuciones posteriores certificaron ambos rechazos y datos intactos
+con este transporte: [48633475846](https://github.com/edwinrodri12/Tarvoka/actions/runs/48633475846),
+[48633986908](https://github.com/edwinrodri12/Tarvoka/actions/runs/48633986908)
+(misma revisión) y 48633987159 (dos revisiones distintas).
+Esto certifica el procedimiento ensayado, no demuestra que el transporte
+incremental sea la causa ni garantiza el comportamiento de todos los
+instaladores o revisiones.
+
+### Arranque jugable y modo offline (candidatos)
+
+El [PR #1645](https://github.com/edwinrodri12/Tarvoka/pull/1645)
+(`4d63716b`) exporta Main sin reemplazar la escena, en paquete aislado
+x86_64, verifica APK, primer plano, segundo plano, resume con el mismo PID,
+relanzamiento en frío, capturas de pantalla y errores de runtime/ANR.
+Sus pruebas Android están en curso al corte de este registro.
+La rama dependiente `faro/android-playable-offline-staged-20261210`
+(`07bc81ec`) añade prueba de modo avión sin red predeterminada antes,
+durante y después de los arranques, y diagnósticos de memoria y gráficos.
+16/16 fixtures locales del host con ADB simulado; no es evidencia offline
+en Android ni prueba de rendimiento de un teléfono. No declarar arranque,
+offline o experiencia de juego certificados hasta recibir resultados nativos.
 
 ### Validación final de actualización en dispositivo (pendiente)
 
