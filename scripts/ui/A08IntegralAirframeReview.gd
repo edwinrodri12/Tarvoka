@@ -11,6 +11,9 @@ static func _valid(root:Node3D)->bool:
     var p:Dictionary=root.get_meta(BANK)
     var geometry:=Machined.evidence(root)
     var coating:=Optical.evidence(root)
+    if not root.has_meta(Optical.BANK):return false
+    var saved:Dictionary=root.get_meta(Optical.BANK)
+    if saved.get("mesh")==null or saved.get("material")==null:return false
     return not geometry.is_empty() and not coating.is_empty() and p.get("machined")==geometry and p.get("optical")==coating
 
 static func apply(root:Node3D)->bool:
