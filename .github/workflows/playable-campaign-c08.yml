@@ -1,4 +1,4 @@
-name: TARVOKA campaign scenarios C08 through C22
+name: TARVOKA campaign scenarios C08 through C23
 on:
   pull_request:
     paths:
@@ -22,6 +22,9 @@ on:
       - 'scenes/CampaignChapter20.tscn'
       - 'scenes/CampaignChapter21.tscn'
       - 'scenes/CampaignChapter22.tscn'
+      - 'scenes/CampaignChapter23.tscn'
+      - 'tests/test_campaign_dam_mission.gd'
+      - 'tests/test_playable_campaign_c23.gd'
       - 'tests/test_campaign_surrender_mission.gd'
       - 'tests/test_playable_campaign_c22.gd'
       - 'tests/test_campaign_contracts_mission.gd'
@@ -320,6 +323,22 @@ jobs:
             tests/test_playable_campaign_c22.gd 2>&1 | tee "$TARVOKA_C22_RENDER_DIR/results.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C22_RENDER_DIR/results.log"; then exit 1; fi
           test -s "$TARVOKA_C22_RENDER_DIR/960x540_surrender.png"
+      - name: Verify C23 water deal, dam defense and A06 rescue
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C23_RENDER_DIR: /tmp/c23-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C23_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_dam_mission.gd 'PASS C23 dam: water-for-fuel trade, tight reserve flight, two technicians and intact dam' \
+            tests/test_campaign_dam_mission.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c23.gd 'PASS C23 playable: C22 gate, trade input, refuel controls, intact dam and A06 archive' \
+            tests/test_playable_campaign_c23.gd 2>&1 | tee "$TARVOKA_C23_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C23_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C23_RENDER_DIR/960x540_dam.png"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -340,3 +359,4 @@ jobs:
             /tmp/c20-frames
             /tmp/c21-frames
             /tmp/c22-frames
+            /tmp/c23-frames
