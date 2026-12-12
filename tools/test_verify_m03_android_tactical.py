@@ -66,8 +66,11 @@ class CanonicalAdapter(unittest.TestCase):
             self.assertEqual(path.read_bytes(),original)
             for line in original.decode().splitlines():
                 stripped=line.strip()
-                if stripped.startswith("check(") and 'image.save_png(' not in stripped:
+                if stripped.startswith("check(") and not any(x in stripped for x in ('image.save_png(', 'DirAccess.make_dir_recursive_absolute(folder)')):
                     self.assertIn(stripped,result)
+            self.assertIn('check(DirAccess.dir_exists_absolute(folder),"battle capture directory exists")',result)
+            self.assertEqual(result.count("DirAccess.make_dir_recursive_absolute(directory)"),1)
+            self.assertNotIn("DirAccess.make_dir_recursive_absolute(folder)",result)
             self.assertIn('extends Node',result)
             self.assertNotIn('res://build/qa/m03-battle',result)
             self.assertIn('get_tree().quit(0 if failures==0 else 1)',result)
