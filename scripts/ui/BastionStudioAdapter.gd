@@ -257,6 +257,7 @@ const A08SatinReview=preload("res://scripts/ui/A08ControlSurfaceSatinReview.gd")
 const A08RoundedProfile=preload("res://scripts/ui/A08ForwardProfilePrototype.gd")
 const A08CombinedSculpt=preload("res://scripts/ui/A08CombinedAirframeSculpt.gd")
 const A08MachinedAirframe=preload("res://scripts/ui/A08MachinedAirframeReview.gd")
+const A08IntegralAirframe=preload("res://scripts/ui/A08IntegralAirframeReview.gd")
 var _a08_review_requested:bool=false
 var _a08_cockpit_requested:bool=false
 var _a08_exhaust_requested:bool=false
@@ -268,6 +269,7 @@ var _a08_ventral_level_requested:int=0
 var _a08_profile_requested:bool=false
 var _a08_sculpt_requested:bool=false
 var _a08_machined_requested:bool=false
+var _a08_integral_requested:bool=false
 var _a08_tween: Tween
 var _a08_lod: int=13
 var _a08_camera_owned: bool=false
@@ -497,6 +499,7 @@ func _ready() -> void:
         _a08_profile_requested=_a08_ventral_level_requested==6 and _a08_profile_key(str(profile_key))
         _a08_sculpt_requested=_a08_ventral_level_requested==6 and _a08_sculpt_key(str(profile_key))
         _a08_machined_requested=_a08_ventral_level_requested==6 and _a08_machined_key(str(profile_key))
+        _a08_integral_requested=_a08_ventral_level_requested==6 and _a08_integral_key(str(profile_key))
     var launch_index: int=P06Models.ROLES.find(launch_role)
     if launch_index>=0:
         role_picker.select(launch_index)
@@ -7458,6 +7461,7 @@ func _display_role(role: String) -> void:
         _a08_profile_requested=false
         _a08_sculpt_requested=false
         _a08_machined_requested=false
+        _a08_integral_requested=false
         _a08_release_camera()
     elif _role!="bomber":
         _a08_focus="general"
@@ -7815,6 +7819,7 @@ func _switch_category(index: int) -> void:
         _a08_profile_requested=false
         _a08_sculpt_requested=false
         _a08_machined_requested=false
+        _a08_integral_requested=false
         _a08_release_camera()
     if index in [0,1] and _role=="infantry_medic":
         _medic_cancel_spin()
@@ -8617,7 +8622,8 @@ func _update_details() -> void:
         if _a08_review_requested:
             if model_root.has_meta(A08SatinReview.FLAG):
                 status_label.text+=" · CANDIDATO MANDOS SATINADOS NO FINAL"
-                if model_root.has_meta(A08MachinedAirframe.BANK):status_label.text+=" · FUSELAJE MECANIZADO"
+                if model_root.has_meta(A08IntegralAirframe.BANK):status_label.text+=" · ACABADO INTEGRAL"
+                elif model_root.has_meta(A08MachinedAirframe.BANK):status_label.text+=" · FUSELAJE MECANIZADO"
                 elif model_root.has_meta(A08CombinedSculpt.BANK):status_label.text+=" · ESCULTURA AERODINÁMICA"
                 elif model_root.has_meta(A08RoundedProfile.BANK):status_label.text+=" · MORRO REFINADO"
             elif model_root.has_meta(A08DorsalReview.FLAG):
@@ -8916,6 +8922,7 @@ func _a08_set_review_mode(mode:String) -> bool:
         _a08_profile_requested=false
         _a08_sculpt_requested=false
         _a08_machined_requested=false
+        _a08_integral_requested=false
     _a08_review_requested=mode!="standard"
     _a08_cockpit_requested=mode in ["cockpit","exhaust","neutral","wing","ventral","relief","aft","skin","dorsal","satin"]
     _a08_exhaust_requested=mode in ["exhaust","neutral","wing","ventral","relief","aft","skin","dorsal","satin"]
@@ -8945,7 +8952,7 @@ func _a08_profile_key(key:String)->bool:
     return key.strip_edges().to_lower()=="refinado"
 
 func _a08_set_profile_review(enabled:bool)->bool:
-    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or _a08_ventral_level_requested!=6 or _a08_sculpt_requested or _a08_machined_requested:
+    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or _a08_ventral_level_requested!=6 or _a08_sculpt_requested or _a08_machined_requested or _a08_integral_requested:
         return false
     if _a08_profile_requested==enabled:
         return model_root.has_meta(A08RoundedProfile.BANK)==(enabled and _a08_lod==13)
@@ -8958,7 +8965,7 @@ func _a08_sculpt_key(key:String)->bool:
     return key.strip_edges().to_lower()=="escultura"
 
 func _a08_set_sculpt_review(enabled:bool)->bool:
-    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or _a08_ventral_level_requested!=6 or _a08_profile_requested or _a08_machined_requested:
+    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or _a08_ventral_level_requested!=6 or _a08_profile_requested or _a08_machined_requested or _a08_integral_requested:
         return false
     if _a08_sculpt_requested==enabled:
         return model_root.has_meta(A08CombinedSculpt.BANK)==(enabled and _a08_lod==13)
@@ -8970,13 +8977,25 @@ func _a08_machined_key(key:String)->bool:
     return key.strip_edges().to_lower()=="mecanizado"
 
 func _a08_set_machined_review(enabled:bool)->bool:
-    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or _a08_ventral_level_requested!=6 or _a08_profile_requested or _a08_sculpt_requested:
+    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or _a08_ventral_level_requested!=6 or _a08_profile_requested or _a08_sculpt_requested or _a08_integral_requested:
         return false
     if _a08_machined_requested==enabled:
         return model_root.has_meta(A08MachinedAirframe.BANK)==(enabled and _a08_lod==13)
     _a08_machined_requested=enabled
     _a08_rebuild(_a08_lod,A08PreviewArt.stage(model_root))
     return _a08_machined_requested==enabled and model_root.has_meta(A08MachinedAirframe.BANK)==(enabled and _a08_lod==13)
+
+func _a08_integral_key(key:String)->bool:
+    return key.strip_edges().to_lower()=="integral"
+
+func _a08_set_integral_review(enabled:bool)->bool:
+    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or _a08_ventral_level_requested!=6 or _a08_profile_requested or _a08_sculpt_requested or _a08_machined_requested:
+        return false
+    if _a08_integral_requested==enabled:
+        return model_root.has_meta(A08IntegralAirframe.BANK)==(enabled and _a08_lod==13)
+    _a08_integral_requested=enabled
+    _a08_rebuild(_a08_lod,A08PreviewArt.stage(model_root))
+    return _a08_integral_requested==enabled and model_root.has_meta(A08IntegralAirframe.BANK)==(enabled and _a08_lod==13)
 
 func _a08_rebuild(lod: int,stage: int) -> void:
     if _role!="bomber" or lod not in [6,8,13]:
@@ -9002,12 +9021,23 @@ func _a08_rebuild(lod: int,stage: int) -> void:
             _a08_profile_requested=false
             _a08_sculpt_requested=false
             _a08_machined_requested=false
+            _a08_integral_requested=false
             push_error("A08 optional candidate failed; restoring published default")
             replacement=P06Models.build("bomber",_faction,true,lod)
     else:
         replacement=P06Models.build("bomber",_faction,true,lod)
     if not A08PreviewArt.has_model(replacement):
         return
+    if _a08_integral_requested and lod==13:
+        if _a08_ventral_level_requested!=6 or not A08IntegralAirframe.apply(replacement):
+            _a08_integral_requested=false
+            push_error("A08 integral airframe rejected; retaining certified satin")
+            if not A08IntegralAirframe.clean(replacement):
+                replacement.free()
+                replacement=A08PreviewArt.build(_faction,lod,true,true,true,true,true,true,true,true,true,_a08_cockpit_requested,_a08_exhaust_requested,_a08_neutral_requested,_a08_wing_requested,_a08_wing_requested)
+                if not A08PreviewArt.has_model(replacement) or not A08VentralStack.set_level(replacement,6):
+                    if is_instance_valid(replacement):replacement.free()
+                    return
     if _a08_machined_requested and lod==13:
         if _a08_ventral_level_requested!=6 or not A08MachinedAirframe.apply(replacement):
             _a08_machined_requested=false
@@ -9380,6 +9410,8 @@ func _a08_entry_evidence() -> Dictionary:
             actions.append(str(spec["action"]))
     var result:Dictionary={"role":_role,"revision":str(model_root.get_meta("a08_revision","")),"same_selector":role_picker.selected==P06Models.ROLES.find("bomber"),"lod":int(model_root.get_meta("a08_lod",0)),"stage":A08PreviewArt.stage(model_root),"factions":faction_picker.item_count,"damage_states":damage_picker.item_count,"visible_meshes":meshes,"triangles":triangles,"transparent":transparent,"actions":actions,"width_ratio":bounds.size.x/maxf(0.001,h*aspect),"height_ratio":bounds.size.y/maxf(0.001,h)}
     result["model_holder"]=_guard_control_full_rect(model_holder)
+    if _a08_integral_requested:
+        result["integral_airframe"]={"requested":true,"active":model_root.has_meta(A08IntegralAirframe.BANK),"proof":A08IntegralAirframe.evidence(model_root)}
     if _a08_machined_requested:
         result["machined_airframe"]={"requested":true,"active":model_root.has_meta(A08MachinedAirframe.BANK),"proof":A08MachinedAirframe.evidence(model_root)}
     if _a08_sculpt_requested:
@@ -9463,6 +9495,9 @@ func _a08_web_controls_snapshot()->Dictionary:
                 for part in A08SatinReview.parts(model_root):
                     if part.is_visible_in_tree():satin_visible+=1
             result["state"]["satin_visible"]=satin_visible
+    if _a08_integral_requested:
+        result["state"]["integral_airframe_requested"]=true
+        result["state"]["integral_airframe_active"]=model_root.has_meta(A08IntegralAirframe.BANK)
     if _a08_machined_requested:
         result["state"]["machined_airframe_requested"]=true
         result["state"]["machined_airframe_active"]=model_root.has_meta(A08MachinedAirframe.BANK)
