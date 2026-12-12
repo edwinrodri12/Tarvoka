@@ -7,6 +7,8 @@ var resume_ms := -1
 var saw_pause := false
 var redraw_requested := false
 var initialized := false
+var occluded_layout: Control
+var previous_layout_visibility := true
 
 func _ready() -> void:
     process_mode = Node.PROCESS_MODE_ALWAYS
@@ -40,6 +42,7 @@ func _notification(what: int) -> void:
         _report("focus_out")
 
 func _process(_delta: float) -> void:
+    _control_occluded_battle_canvas()
     var now := Time.get_ticks_msec()
     if now - last_report_ms >= 5000:
         last_report_ms = now
@@ -51,6 +54,33 @@ func _process(_delta: float) -> void:
         _report("before_redraw")
         var count := _redraw_visible(get_tree().current_scene)
         _report("redraw_requested", count)
+
+# Diagnostic only. Main constructs its board beneath the full-screen opaque
+# HomeMenu. Hide just that sibling canvas; do not pause processing, stop AI,
+# change battle state, hide other HUD roots or alter navigation.
+func _control_occluded_battle_canvas() -> void:
+    var scene := get_tree().current_scene
+    if scene == null or scene.scene_file_path != "res://scenes/Main.tscn":
+        return
+    var menu := scene.get("home_menu") as Control
+    var layout := scene.get("main_layout") as Control
+    if not is_instance_valid(menu) or not is_instance_valid(layout):
+        return
+    if menu.is_visible_in_tree():
+        if occluded_layout != layout:
+            previous_layout_visibility = layout.visible
+            occluded_layout = layout
+            layout.hide()
+            print("TARVOKA_RESUME_LOAD_CONTROL " + JSON.stringify({
+                "event":"battle_canvas_hidden","ticks_ms":Time.get_ticks_msec(),
+                "original_visible":previous_layout_visibility,
+                "layout_visible":layout.visible,"menu_visible":menu.is_visible_in_tree(),
+                "process_mode":layout.process_mode
+            }))
+    elif is_instance_valid(occluded_layout):
+        occluded_layout.visible = previous_layout_visibility
+        occluded_layout = null
+        print("TARVOKA_RESUME_LOAD_CONTROL battle_canvas_restored")
 
 func _redraw_visible(node: Node) -> int:
     if node == null:

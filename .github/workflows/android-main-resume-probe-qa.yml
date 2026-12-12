@@ -1,4 +1,4 @@
-name: TARVOKA Android Main resume instrumentation diagnostic
+name: TARVOKA Android occluded battle canvas diagnostic
 on:
   pull_request:
     paths:
@@ -52,6 +52,7 @@ jobs:
           python3 -m pip install Pillow==11.3.0
           python3 snapshot/tools/qa/test_check_android_playable_frames.py
           bash -n snapshot/tools/qa/android_playable_smoke.sh
+          python3 harness/tests/android_resume_probe/test_analyze_android_resume_probe.py
       - name: Export exact failing Main snapshot with disposable diagnostic autoload
         shell: bash
         env:
@@ -119,7 +120,7 @@ jobs:
           sha256sum --check artifacts/android_playable/probe.sha256
           bash -n /tmp/android-main-resume-probe-host.sh
           sha256sum "$APK" > artifacts/android_playable/apk.sha256
-      - name: Observe Main process, render signals and controlled redraw on resume
+      - name: Compare Main lifecycle with only the occluded battle canvas hidden
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 33
@@ -138,10 +139,15 @@ jobs:
         run: |
           mkdir -p snapshot/artifacts/android_playable
           grep -hF 'TARVOKA_RESUME_PROBE ' snapshot/artifacts/android_playable/*process-logcat.txt > snapshot/artifacts/android_playable/probe-events.txt || true
+          grep -hF 'TARVOKA_RESUME_LOAD_CONTROL ' snapshot/artifacts/android_playable/*process-logcat.txt > snapshot/artifacts/android_playable/load-control-events.txt || true
+      - name: Analyze diagnostic counters without certifying presentation
+        if: always()
+        run: |
+          python3 harness/tests/android_resume_probe/analyze_android_resume_probe.py snapshot/artifacts/android_playable
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: android-main-resume-probe-evidence
+          name: android-occluded-battle-canvas-evidence
           path: snapshot/artifacts/android_playable/
           if-no-files-found: warn
           retention-days: 14
