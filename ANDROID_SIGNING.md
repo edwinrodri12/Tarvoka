@@ -197,19 +197,55 @@ Esto certifica el procedimiento ensayado, no demuestra que el transporte
 incremental sea la causa ni garantiza el comportamiento de todos los
 instaladores o revisiones.
 
-### Arranque jugable y modo offline (candidatos)
+### Arranque jugable y recuperación gráfica (defecto abierto)
 
-El [PR #1645](https://github.com/edwinrodri12/Tarvoka/pull/1645)
-(`4d63716b`) exporta Main sin reemplazar la escena, en paquete aislado
-x86_64, verifica APK, primer plano, segundo plano, resume con el mismo PID,
-relanzamiento en frío, capturas de pantalla y errores de runtime/ANR.
-Sus pruebas Android están en curso al corte de este registro.
+El [PR #1645](https://github.com/edwinrodri12/Tarvoka/pull/1645) exporta
+Main original, sin reemplazar la escena, en paquete aislado x86_64.
+Se conservan las evidencias negativas del 10 y 11 de diciembre (EST):
+
+| Run / candidato | Evidencia real |
+| --- | --- |
+| [48637186152](https://github.com/edwinrodri12/Tarvoka/actions/runs/48637186152) / `4d63716b` | CI verde con heurística débil; artefacto 16451512128 mostró aviso inmersivo sobre el menú y 69% negro en resume. No certificó recuperación visual. |
+| [48639514129](https://github.com/edwinrodri12/Tarvoka/actions/runs/48639514129) / `c78d7bb2` | Fallo del comprobador de foco (windows-only no expone mCurrentFocus), artefacto 16452023193. Se corrigió para consultar DisplayContent. |
+| [48641010585](https://github.com/edwinrodri12/Tarvoka/actions/runs/48641010585) / `15fa4c8b` | Foco/actividad correctos; ambas aperturas en frío aún mostraban splash de Godot, resume completamente negro. Artefacto 16454037198. |
+| [48917164132](https://github.com/edwinrodri12/Tarvoka/actions/runs/48917164132) / `76b35ffd` | 11/11 fixtures Python, exportación y arranque visual PASS parcial (dos frames de menú a 18.130/24.309s de muestreo); resume FAIL en ventana de 120s, 22/22 PNG idénticas y negras con PID 2727 conservado. Artefacto 16591039291, 62 archivos, CRC ZIP válido. |
+
+El último log de recuperación registró OnResume, BufferQueue abandonado,
+EGL_BAD_SURFACE (0x300d) y aviso GLSurfaceView. El renderer Compatibility
+usa ANGLE/SwiftShader bajo el emulador API33 x86_64 con
+`-gpu lavapipe` (gfxstream, gles_mode_selected:swangle).
+No atribuir causa exclusivamente a Godot, a Main o al driver, ni inferir
+que afecta a un teléfono ARM64 físico. El menú inicial limpio mostró
+también una pequeña superposición de indicadores tácticos en el
+encabezado, registrada para el frente UI/HUD sin modificar sus fuentes.
+
+El gate corregido espera hasta 120s por fase, exige dos frames consecutivos
+de tamaño constante, mismo PID y foco, sin aviso y con contenido en
+ambos bordes. Conserva todos los intentos, recibos y logs; no cambia
+el motor, no reinicia el proceso para fabricar una recuperación.
+Las otras tres CI del candidato 76b35ffd pasaron. No integrar #1645
+hasta certificar recuperación visual y revisar capturas reales.
+
+### Control diferencial y modo offline (candidatos)
+
+El [PR #1649](https://github.com/edwinrodri12/Tarvoka/pull/1649)
+(`9f260705`, base rama #1645, no main) prepara una escena mínima
+Godot 4.3 con patrón de canvas y marcador, mismo renderer, viewport,
+ABI, emulador y host de comprobación. Sin lógica de juego ni shaders;
+la única imagen compartida es el icono requerido por el exportador.
+Su [run 48917861448](https://github.com/edwinrodri12/Tarvoka/actions/runs/48917861448)
+está en curso al corte. Una comparación puede orientar diagnóstico,
+no demostrar causalidad ni certificar TARVOKA.
+
 La rama dependiente `faro/android-playable-offline-staged-20261210`
-(`07bc81ec`) añade prueba de modo avión sin red predeterminada antes,
-durante y después de los arranques, y diagnósticos de memoria y gráficos.
-16/16 fixtures locales del host con ADB simulado; no es evidencia offline
-en Android ni prueba de rendimiento de un teléfono. No declarar arranque,
-offline o experiencia de juego certificados hasta recibir resultados nativos.
+(`e152fd43`) añade modo avión sin default network antes/después de
+arranques, diagnósticos de memoria y gráficos y espera visual acotada.
+22/22 métodos de host locales con ADB simulado (18.021s),
+script/helper/test blobs exactos. Las siete pruebas enfocadas del helper
+de readiness (incluidas capturas reales rechazadas) pasaron localmente;
+las 11 fixtures del candidato activo pasaron en CI. El modo offline
+no se ha ejecutado en Android. Reconciliar tras certificar recuperación.
+No cambiar Godot 4.3, renderer de entrega ni mecánicas por un fallo de QA.
 
 ### Validación final de actualización en dispositivo (pendiente)
 
