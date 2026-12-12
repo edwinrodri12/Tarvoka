@@ -3,7 +3,7 @@ extends RefCounted
 # Chapters with the common checkpoint and completion contract. The original
 # chapters retain their own stores and gates for existing player profiles.
 const FIRST_CHAPTER := 14
-const LAST_CHAPTER := 17
+const LAST_CHAPTER := 18
 const ENTRIES := {
     14:{
         "mission":preload("res://scripts/core/CampaignNightShiftMission.gd"),
@@ -32,6 +32,13 @@ const ENTRIES := {
         "counterpart":"REPETIDOR AISLADO · RECONOCIMIENTO",
         "briefing":"Orden Ónix busca fragmentos de emisiones del apagón y despliega su primer dron de reconocimiento.",
         "objective":"Restablece el repetidor, lee dos fragmentos y retira la escuadra y el dron antes de diez rondas."
+    },
+    18:{
+        "mission":preload("res://scripts/core/CampaignNeutralCityMission.gd"),
+        "scene":"res://scenes/CampaignChapter18.tscn",
+        "counterpart":"CIUDAD NEUTRAL · PUESTOS EXTERIORES",
+        "briefing":"Pacto Escarlata debe asegurar la línea sin comprometer a la ciudad. El G13 puede defender su perímetro aéreo.",
+        "objective":"Controla los puestos exteriores e intercepta el dron antes de que penetre en la ciudad neutral."
     }
 }
 

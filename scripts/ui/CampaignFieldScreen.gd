@@ -170,19 +170,26 @@ func _cell_pressed(cell: Vector2i) -> void:
         return
     pending_order = ""
     pending = Vector2i(-1,-1)
-    var order: String = "" if selected.is_empty() else mission_rules.move_order(selected,cell)
+    var allies: Array[String] = []
     for unit in board.view["field"]["units"]:
         if unit["hp"] <= 0 or unit["pos"] != cell:
             continue
         if unit["faction"] == 0:
-            selected = unit["id"]
-            order = ""
+            allies.append(unit["id"])
         elif not selected.is_empty():
-            order = "attack:%s:%s" % [selected,unit["id"]]
-        break
-    if not order.is_empty() and mission_rules.act(mission,order)["valid"]:
-        pending = cell
-        pending_order = order
+            var attack: String = "attack:%s:%s" % [selected,unit["id"]]
+            if mission_rules.act(mission,attack)["valid"]:
+                pending = cell
+                pending_order = attack
+                _refresh()
+                return
+    if not allies.is_empty():
+        selected = allies[(allies.find(selected)+1)%allies.size()]
+    elif not selected.is_empty():
+        var order: String = mission_rules.move_order(selected,cell)
+        if mission_rules.act(mission,order)["valid"]:
+            pending = cell
+            pending_order = order
     _refresh()
 
 func _commit() -> void:

@@ -1,4 +1,4 @@
-name: TARVOKA campaign scenarios C08 through C17
+name: TARVOKA campaign scenarios C08 through C18
 on:
   pull_request:
     paths:
@@ -17,6 +17,9 @@ on:
       - 'scenes/CampaignChapter15.tscn'
       - 'scenes/CampaignChapter16.tscn'
       - 'scenes/CampaignChapter17.tscn'
+      - 'scenes/CampaignChapter18.tscn'
+      - 'tests/test_campaign_neutral_city_mission.gd'
+      - 'tests/test_playable_campaign_c18.gd'
       - 'tests/test_campaign_signal_mission.gd'
       - 'tests/test_playable_campaign_c17.gd'
       - 'tests/test_campaign_ridge_mission.gd'
@@ -225,6 +228,22 @@ jobs:
             tests/test_playable_campaign_c17.gd 2>&1 | tee "$TARVOKA_C17_RENDER_DIR/results.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C17_RENDER_DIR/results.log"; then exit 1; fi
           test -s "$TARVOKA_C17_RENDER_DIR/960x540_signals.png"
+      - name: Verify C18 protected city, stacked air target and G13
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C18_RENDER_DIR: /tmp/c18-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C18_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_neutral_city_mission.gd 'PASS C18 neutral city: protected fire, air-only G13, two posts, intact city and drone-breach defeat' \
+            tests/test_campaign_neutral_city_mission.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c18.gd 'PASS C18 playable: C17 gate, clear air target above allies, protective range and G13 archive' \
+            tests/test_playable_campaign_c18.gd 2>&1 | tee "$TARVOKA_C18_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C18_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C18_RENDER_DIR/960x540_city.png"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -240,3 +259,4 @@ jobs:
             /tmp/c15-frames
             /tmp/c16-frames
             /tmp/c17-frames
+            /tmp/c18-frames

@@ -182,7 +182,9 @@ Estructura de capítulo: briefing de 20–40 s → tablero y objetivos visibles 
 - C16 «Posiciones imposibles». Defensa de tres accesos, apoyo de G12 con distancia mínima real, y derrota si caen dos sectores. Prueba táctica de victoria y colapso aprobada en Godot 4.3. CI de escena pendiente.
 - C14 fusionado en `b1314927` (#1680). C16 publicado en `715cca29` (#1682).
 - C17 «Las voces del apagón». Repetidor recuperable por tierra, fragmentos que el A01 debe detectar bajo niebla y retirada con combustible finito. Recuperación completa, proyección sin contactos ocultos y derrota bajo fuego antiaéreo aprobadas en Godot 4.3. CI de escena pendiente.
-- Punto de reanudación. C18 «No cruzar la línea» enfrenta disciplina militar, protección de una ciudad neutral y la introducción del G13. C18–C50 pendientes de implementación jugable. Android físico pendiente.
+- C15 fusionado en `0a9aae33` (#1681). C16 pasó su escena, alcance y OpenGL (48930118261). C17 publicado en `680f6e02` (#1683).
+- C18 «No cruzar la línea». Los dos puestos exteriores se capturan por tierra y el G13 intercepta el dron antes del perímetro neutral. La prueba táctica verifica victoria con la ciudad intacta, derrota por incursión aérea, restricciones del arco y protección de los intercambios. CI de escena pendiente.
+- Punto de reanudación. C19 «El invierno en ruta» protege un convoy de alimentos con salidas alternativas. C19–C50 pendientes de implementación jugable. Android físico pendiente.
 
 ## 8. Referencias de investigación (inspiración de principios, nunca copia)
 
