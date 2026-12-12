@@ -24,7 +24,7 @@ on:
       - 'tools/run_isolated_godot_qa.py'
       - '.github/workflows/a08-camp-integration-qa.yml'
   push:
-    branches: [main, 'qa/a08-camp-actions-20261202', 'qa/a08-postmerge-regression-20261202']
+    branches: [main, 'qa/a08-camp-actions-20261202', 'qa/a08-postmerge-regression-20261202', 'staging/guard-chest-release-current-main-20261210']
     paths:
       - 'scripts/ui/A08BomberV1.gd'
       - 'scripts/ui/BattleTerrain3D.gd'

@@ -20,6 +20,40 @@ PACK = "scripts/ui/InfantryGuardPackFinish.gd"
 FACE = "scripts/ui/InfantryGuardFaceFinish.gd"
 JAW = "scripts/ui/InfantryGuardJawReview.gd"
 MASK = "scripts/ui/InfantryGuardLowerMaskReview.gd"
+MASK_SURFACE = "scripts/ui/InfantryGuardMaskSurfaceReview.gd"
+HEAD = "scripts/ui/InfantryGuardHeadComparison.gd"
+SHELL_COMPARISON = "scripts/ui/InfantryGuardShellComparison.gd"
+SHELL = "scripts/ui/InfantryGuardHelmetShellReview.gd"
+COLLAR = "scripts/ui/InfantryGuardNeckCollarReview.gd"
+CURVED = "scripts/ui/InfantryGuardCurvedVisorReview.gd"
+EAR = "scripts/ui/InfantryGuardEarSurfaceReview.gd"
+BODY = "scripts/ui/InfantryGuardLowerBodyReview.gd"
+MODES = "scripts/ui/InfantryGuardMaskStudioModes.gd"
+ROUNDED_MASK = "scripts/ui/InfantryGuardRoundedMaskReview.gd"
+CONTINUOUS_MASK = "scripts/ui/InfantryGuardContinuousMaskReview.gd"
+RELIEF_MASK = "scripts/ui/InfantryGuardMaskReliefReview.gd"
+MODE_FILES = ((MODES, "guard_mask_studio_modes_sha256"),
+              (ROUNDED_MASK, "guard_rounded_mask_sha256"),
+              (CONTINUOUS_MASK, "guard_continuous_mask_sha256"),
+              (RELIEF_MASK, "guard_mask_relief_sha256"))
+MODE_PRELOADS = (HEAD, JAW, MASK, MASK_SURFACE, ROUNDED_MASK, CONTINUOUS_MASK, RELIEF_MASK)
+HELMET_PANEL = "scripts/ui/InfantryGuardHelmetPanelReview.gd"
+EAR_PANEL = "scripts/ui/InfantryGuardEarPanelReview.gd"
+VISOR_LAMINATE = "scripts/ui/InfantryGuardVisorLaminateReview.gd"
+CHEST_PANEL = "scripts/ui/InfantryGuardChestPanelReview.gd"
+PACK_TEXTILE = "scripts/ui/InfantryGuardPackTextileReview.gd"
+PANEL_FILES = ((HELMET_PANEL, "guard_helmet_panel_sha256"),
+               (EAR_PANEL, "guard_ear_panel_sha256"),
+               (VISOR_LAMINATE, "guard_visor_laminate_sha256"),
+               (CHEST_PANEL, "guard_chest_panel_sha256"),
+               (PACK_TEXTILE, "guard_pack_textile_sha256"))
+PANEL_PRELOADS = {
+    HELMET_PANEL: ("scripts/ui/InfantryGuardHelmetShellReview.gd", "scripts/ui/InfantryGuardShellComparison.gd", "scripts/ui/InfantryGuardHeadComparison.gd", "scripts/ui/InfantryGuardBootFinish.gd", "scripts/ui/InfantryGuardMaskSurfaceReview.gd"),
+    EAR_PANEL: ("scripts/ui/InfantryGuardFaceFinish.gd", "scripts/ui/InfantryGuardHeadComparison.gd", "scripts/ui/InfantryGuardMaskSurfaceReview.gd"),
+    VISOR_LAMINATE: (FACE, HEAD, CURVED, MASK_SURFACE),
+    CHEST_PANEL: (ARMOR, PACK, HEAD, MASK_SURFACE),
+    PACK_TEXTILE: (ARMOR, PACK, HEAD, MASK_SURFACE, HELMET_PANEL),
+}
 MARKER = b"func _guard_entry_evidence()"
 ANCHOR = b"func _ready() -> void:\n    super._ready()\n"
 G09 = (
@@ -52,7 +86,84 @@ def lower_face_files(adapter):
         files.append((JAW, "guard_jaw_sha256"))
     if mask:
         files.append((MASK, "guard_lower_mask_sha256"))
+    if b"GuardMaskSurfaceReview" in adapter:
+        require(mask and jaw and b"GuardHeadComparison" in adapter,
+                "mask surface finish missing certified mask/head dependencies")
+        files.append((MASK_SURFACE, "guard_mask_surface_sha256"))
+    if b"GuardHeadComparison" in adapter:
+        require(b"GuardFaceFinish" in adapter, "head comparison missing certified face dependency")
+        files.extend(((HEAD, "guard_head_comparison_sha256"),
+                      (CURVED, "guard_curved_visor_sha256"),
+                      (EAR, "guard_ear_surface_sha256")))
+    if b"GuardLowerBodyReview" in adapter:
+        require(all(marker in adapter for marker in (b"GuardFaceFinish", b"GuardArmorFinish", b"GuardPackFinish")),
+                "lower-body finish missing certified dependencies")
+        files.append((BODY, "guard_lower_body_sha256"))
+    if b"GuardShellComparison" in adapter:
+        require(all(marker in adapter for marker in (b"GuardHeadComparison", b"GuardFaceFinish", b"GuardBootFinish", b"GuardHelmetTrim")),
+                "shell comparison missing certified dependencies")
+        files.extend(((SHELL_COMPARISON, "guard_shell_comparison_sha256"),
+                      (SHELL, "guard_helmet_shell_sha256"),
+                      (COLLAR, "guard_neck_collar_sha256")))
+    if b"GuardMaskStudioModes" in adapter:
+        require(all(marker in adapter for marker in
+                    (b"GuardMaskSurfaceReview", b"GuardHeadComparison",
+                     b"GuardMaskReview", b"GuardJawReview")),
+                "four-mode mask missing certified head/mask dependencies")
+        files.extend(MODE_FILES)
+    if b"GuardHelmetPanelReview" in adapter:
+        require(all(marker in adapter for marker in
+                    (b"GuardShellComparison", b"GuardHeadComparison", b"GuardBootFinish",
+                     b"GuardMaskSurfaceReview")),
+                "helmet PBR missing certified shell/head dependencies")
+        files.append(PANEL_FILES[0])
+    if b"GuardEarPanelReview" in adapter:
+        require(all(marker in adapter for marker in
+                    (b"GuardHeadComparison", b"GuardFaceFinish", b"GuardMaskSurfaceReview")),
+                "ear PBR missing certified head dependencies")
+        files.append(PANEL_FILES[1])
+    if b"GuardVisorLaminateReview" in adapter:
+        require(all(marker in adapter for marker in
+                    (b"GuardHeadComparison", b"GuardFaceFinish", b"GuardMaskSurfaceReview")),
+                "optical visor missing certified curved head dependencies")
+        files.append(PANEL_FILES[2])
+    if b"GuardChestPanelReview" in adapter:
+        require(all(marker in adapter for marker in (b"GuardArmorFinish", b"GuardPackFinish", b"GuardHeadComparison", b"GuardMaskSurfaceReview")), "chest PBR missing certified armor/pack dependencies")
+        files.append(PANEL_FILES[3])
+    if b"GuardPackTextileReview" in adapter:
+        require(all(marker in adapter for marker in (b"GuardArmorFinish", b"GuardPackFinish", b"GuardHeadComparison", b"GuardMaskSurfaceReview", b"GuardHelmetPanelReview")), "pack textile missing certified armor, pack or UV dependencies")
+        files.append(PANEL_FILES[4])
     return files
+
+
+def verify_panel_preloads(root, adapter):
+    for helper, marker in ((HELMET_PANEL, b"GuardHelmetPanelReview"),
+                           (EAR_PANEL, b"GuardEarPanelReview"),
+                           (VISOR_LAMINATE, b"GuardVisorLaminateReview"),
+                           (CHEST_PANEL, b"GuardChestPanelReview"),
+                           (PACK_TEXTILE, b"GuardPackTextileReview")):
+        if marker not in adapter:
+            continue
+        token = ('preload("res://' + helper + '")').encode()
+        require(adapter.count(token) == 1, "missing or ambiguous panel adapter preload: " + helper)
+        path = root / helper
+        require(path.is_file(), "missing exact panel helper: " + helper)
+        data = path.read_bytes()
+        for dep in PANEL_PRELOADS[helper]:
+            token = ('preload("res://' + dep + '")').encode()
+            require(data.count(token) == 1, "missing or ambiguous panel preload: " + dep)
+
+
+def verify_mode_preloads(root, adapter):
+    """Confirm the optional selector really references its entire helper chain."""
+    if b"GuardMaskStudioModes" not in adapter:
+        return
+    path = root / MODES
+    require(path.is_file(), "missing exact four-mode selector")
+    data = path.read_bytes()
+    for helper in MODE_PRELOADS:
+        token = ('preload("res://' + helper + '")').encode()
+        require(data.count(token) == 1, "missing or ambiguous four-mode preload: " + helper)
 
 
 def capture(source, target, commit):
@@ -81,6 +192,10 @@ def capture(source, target, commit):
     if b"GuardFaceFinish" in source_adapter:
         files.append((FACE, "guard_face_sha256"))
     files.extend(lower_face_files(source_adapter))
+    verify_mode_preloads(source, source_adapter)
+    verify_mode_preloads(target, source_adapter)
+    verify_panel_preloads(source, source_adapter)
+    verify_panel_preloads(target, source_adapter)
     for path, key in files:
         require((source / path).is_file() and (target / path).is_file(), f"missing exact helper: {path}")
         data = (source / path).read_bytes()
@@ -113,6 +228,8 @@ def verify(target, receipt, commit):
     if b"GuardFaceFinish" in actual:
         checks.append((FACE, "guard_face_sha256"))
     checks.extend(lower_face_files(actual))
+    verify_mode_preloads(target, actual)
+    verify_panel_preloads(target, actual)
     keys.add("guard_studio_source_sha256")
     keys.update(key for _, key in checks)
     require(set(receipt) == keys, "incomplete or unexpected Guard receipt fields")

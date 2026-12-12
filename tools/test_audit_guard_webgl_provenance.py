@@ -175,6 +175,190 @@ class GuardReceiptTest(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 audit.verify(self.target, {**receipt, key: "0" * 64}, COMMIT)
 
+    def test_shell_comparison_provenance(self):
+        self.fixture("mask")
+        adapter=(self.source/audit.ADAPTER).read_bytes()+b"const GuardHeadComparison = preload('head.gd')\nconst GuardShellComparison = preload('shell.gd')\n"
+        helpers=((audit.HEAD,"guard_head_comparison_sha256"),(audit.CURVED,"guard_curved_visor_sha256"),(audit.EAR,"guard_ear_surface_sha256"),
+                 (audit.SHELL_COMPARISON,"guard_shell_comparison_sha256"),(audit.SHELL,"guard_helmet_shell_sha256"),(audit.COLLAR,"guard_neck_collar_sha256"))
+        for root in (self.source,self.target):
+            self.write(root,audit.ADAPTER,adapter)
+            for path,key in helpers: self.write(root,path,key.encode())
+        receipt=audit.capture(self.source,self.target,COMMIT)
+        self.write(self.target,audit.ADAPTER,adapter.replace(audit.ANCHOR,audit.ANCHOR+audit.G09,1))
+        for path,key in helpers:
+            with self.subTest(path=path):
+                self.assertEqual(audit.verify(self.target,receipt,COMMIT)[key],audit.digest(key.encode()))
+                broken=copy.copy(receipt); del broken[key]
+                with self.assertRaises(ValueError): audit.verify(self.target,broken,COMMIT)
+                self.write(self.target,path,b"tampered")
+                with self.assertRaises(ValueError): audit.verify(self.target,receipt,COMMIT)
+                (self.target/path).unlink()
+                with self.assertRaises(ValueError): audit.verify(self.target,receipt,COMMIT)
+                self.write(self.target,path,key.encode())
+
+    def test_head_comparison_provenance(self):
+        self.fixture("mask")
+        adapter = (self.source / audit.ADAPTER).read_bytes() + b"const GuardHeadComparison = preload('head.gd')\n"
+        helpers = ((audit.HEAD,"guard_head_comparison_sha256"),(audit.CURVED,"guard_curved_visor_sha256"),(audit.EAR,"guard_ear_surface_sha256"))
+        for root in (self.source,self.target):
+            self.write(root,audit.ADAPTER,adapter)
+            for path,key in helpers: self.write(root,path,key.encode())
+        receipt=audit.capture(self.source,self.target,COMMIT)
+        self.write(self.target,audit.ADAPTER,adapter.replace(audit.ANCHOR,audit.ANCHOR+audit.G09,1))
+        for path,key in helpers:
+            with self.subTest(path=path):
+                self.assertEqual(audit.verify(self.target,receipt,COMMIT)[key],audit.digest(key.encode()))
+                broken=copy.copy(receipt); del broken[key]
+                with self.assertRaises(ValueError): audit.verify(self.target,broken,COMMIT)
+                self.write(self.target,path,b"tampered")
+                with self.assertRaises(ValueError): audit.verify(self.target,receipt,COMMIT)
+                (self.target/path).unlink()
+                with self.assertRaises(ValueError): audit.verify(self.target,receipt,COMMIT)
+                self.write(self.target,path,key.encode())
+
+    def test_lower_body_provenance(self):
+        self.fixture("mask")
+        adapter = (self.source / audit.ADAPTER).read_bytes() + b"const GuardLowerBodyReview = preload('body.gd')\n"
+        for root in (self.source, self.target):
+            self.write(root, audit.ADAPTER, adapter)
+            self.write(root, audit.BODY, b"body geometry")
+        receipt = audit.capture(self.source, self.target, COMMIT)
+        self.assertEqual(receipt["guard_lower_body_sha256"], audit.digest(b"body geometry"))
+        self.write(self.target, audit.ADAPTER, adapter.replace(audit.ANCHOR, audit.ANCHOR + audit.G09, 1))
+        self.assertIn("guard_lower_body_sha256", audit.verify(self.target, receipt, COMMIT))
+        broken = copy.copy(receipt)
+        del broken["guard_lower_body_sha256"]
+        with self.assertRaises(ValueError):
+            audit.verify(self.target, broken, COMMIT)
+        self.write(self.target, audit.BODY, b"tampered")
+        with self.assertRaises(ValueError):
+            audit.verify(self.target, receipt, COMMIT)
+        (self.target / audit.BODY).unlink()
+        with self.assertRaises(ValueError):
+            audit.verify(self.target, receipt, COMMIT)
+
+    def test_mask_surface_requires_exact_helper(self):
+        adapter = b"GuardMaskSurfaceReview GuardMaskReview GuardJawReview GuardFaceFinish GuardArmorFinish GuardHeadComparison"
+        self.assertIn((audit.MASK_SURFACE, "guard_mask_surface_sha256"), audit.lower_face_files(adapter))
+        for dependency in (b"GuardMaskReview", b"GuardJawReview", b"GuardHeadComparison"):
+            with self.subTest(dependency=dependency):
+                with self.assertRaises(ValueError):
+                    audit.lower_face_files(adapter.replace(dependency,b""))
+        # The original mask by itself never silently enables a new helper.
+        self.assertNotIn((audit.MASK_SURFACE, "guard_mask_surface_sha256"),
+                         audit.lower_face_files(adapter.replace(b"GuardMaskSurfaceReview",b"")))
+
+    def mask_modes_fixture(self):
+        self.fixture("mask")
+        adapter = (self.source / audit.ADAPTER).read_bytes()
+        adapter += b"const GuardHeadComparison = preload('head.gd')\n"
+        adapter += b"const GuardMaskSurfaceReview = preload('surface.gd')\n"
+        adapter += b"const GuardMaskStudioModes = preload('modes.gd')\n"
+        selector = b"\n".join(
+            ('const Part%d = preload("res://%s")' % (i, path)).encode()
+            for i, path in enumerate(audit.MODE_PRELOADS))
+        for root in (self.source, self.target):
+            self.write(root, audit.ADAPTER, adapter)
+            for path in (audit.HEAD, audit.CURVED, audit.EAR, audit.MASK_SURFACE,
+                         audit.ROUNDED_MASK, audit.CONTINUOUS_MASK, audit.RELIEF_MASK):
+                self.write(root, path, path.encode())
+            self.write(root, audit.MODES, selector)
+        receipt = audit.capture(self.source, self.target, COMMIT)
+        self.write(self.target, audit.ADAPTER,
+                   adapter.replace(audit.ANCHOR, audit.ANCHOR + audit.G09, 1))
+        return receipt
+
+    def test_mask_modes_exact_transitive_files(self):
+        for path, key in audit.MODE_FILES:
+            with self.subTest(path=path):
+                receipt = self.mask_modes_fixture()
+                original = (self.source / path).read_bytes()
+                self.assertEqual(audit.verify(self.target, receipt, COMMIT)[key],
+                                 audit.digest(original))
+                broken = dict(receipt)
+                del broken[key]
+                with self.assertRaises(ValueError):
+                    audit.verify(self.target, broken, COMMIT)
+                self.write(self.target, path, original + b"\n# stale")
+                with self.assertRaises(ValueError):
+                    audit.verify(self.target, receipt, COMMIT)
+                (self.target / path).unlink()
+                with self.assertRaises(ValueError):
+                    audit.verify(self.target, receipt, COMMIT)
+
+    def test_mask_modes_reject_missing_or_duplicate_preloads(self):
+        for helper in audit.MODE_PRELOADS:
+            for duplicate in (False, True):
+                with self.subTest(helper=helper, duplicate=duplicate):
+                    self.mask_modes_fixture()
+                    adapter = (self.source / audit.ADAPTER).read_bytes()
+                    selector = (self.source / audit.MODES).read_bytes()
+                    token = ('preload("res://' + helper + '")').encode()
+                    broken = selector + b"\n" + token if duplicate else selector.replace(token, b"null")
+                    for root in (self.source, self.target):
+                        self.write(root, audit.ADAPTER, adapter)
+                        self.write(root, audit.MODES, broken)
+                    with self.assertRaisesRegex(ValueError, "four-mode preload"):
+                        audit.capture(self.source, self.target, COMMIT)
+
+    def test_mask_modes_require_existing_mask_surface_and_head(self):
+        adapter = (b"GuardMaskStudioModes GuardMaskSurfaceReview GuardHeadComparison "
+                   b"GuardMaskReview GuardJawReview GuardFaceFinish GuardArmorFinish")
+        self.assertTrue(all(item in audit.lower_face_files(adapter) for item in audit.MODE_FILES))
+        for marker in (b"GuardMaskSurfaceReview", b"GuardHeadComparison",
+                       b"GuardMaskReview", b"GuardJawReview"):
+            with self.subTest(marker=marker), self.assertRaises(ValueError):
+                audit.lower_face_files(adapter.replace(marker, b""))
+
+    def panel_fixture(self):
+        self.mask_modes_fixture()
+        adapter=(self.source/audit.ADAPTER).read_bytes()+b"const GuardShellComparison = preload('shell.gd')\n"
+        for marker,path in (("GuardHelmetPanelReview",audit.HELMET_PANEL),("GuardEarPanelReview",audit.EAR_PANEL),("GuardVisorLaminateReview",audit.VISOR_LAMINATE),("GuardChestPanelReview",audit.CHEST_PANEL),("GuardPackTextileReview",audit.PACK_TEXTILE)):
+            adapter+=('const %s = preload("res://%s")\n'%(marker,path)).encode()
+        for root in (self.source,self.target):
+            self.write(root,audit.ADAPTER,adapter)
+            for path in (audit.SHELL_COMPARISON,audit.SHELL,audit.COLLAR):
+                self.write(root,path,path.encode())
+            for path,_ in audit.PANEL_FILES:
+                self.write(root,path,b"\n".join(('const D%d = preload("res://%s")'%(i,dep)).encode()
+                                                 for i,dep in enumerate(audit.PANEL_PRELOADS[path])))
+        receipt=audit.capture(self.source,self.target,COMMIT)
+        self.write(self.target,audit.ADAPTER,adapter.replace(audit.ANCHOR,audit.ANCHOR+audit.G09,1))
+        return receipt
+
+    def test_panel_exact_source_receipts(self):
+        for path,key in audit.PANEL_FILES:
+            with self.subTest(path=path):
+                receipt=self.panel_fixture()
+                original=(self.source/path).read_bytes()
+                self.assertEqual(audit.verify(self.target,receipt,COMMIT)[key],audit.digest(original))
+                broken=dict(receipt);del broken[key]
+                with self.assertRaises(ValueError):audit.verify(self.target,broken,COMMIT)
+                self.write(self.target,path,original+b"\n# stale")
+                with self.assertRaises(ValueError):audit.verify(self.target,receipt,COMMIT)
+                (self.target/path).unlink()
+                with self.assertRaises(ValueError):audit.verify(self.target,receipt,COMMIT)
+
+    def test_panel_missing_duplicate_dependency_and_adapter_tokens(self):
+        for path,_ in audit.PANEL_FILES:
+            for dep in audit.PANEL_PRELOADS[path]:
+                for duplicate in (False,True):
+                    with self.subTest(path=path,dep=dep,duplicate=duplicate):
+                        self.panel_fixture()
+                        adapter=(self.source/audit.ADAPTER).read_bytes()
+                        data=(self.source/path).read_bytes()
+                        token=('preload("res://'+dep+'")').encode()
+                        broken=data+b"\n"+token if duplicate else data.replace(token,b"null")
+                        for root in (self.source,self.target):
+                            self.write(root,audit.ADAPTER,adapter);self.write(root,path,broken)
+                        with self.assertRaisesRegex(ValueError,"panel preload"):audit.capture(self.source,self.target,COMMIT)
+            self.panel_fixture()
+            adapter=(self.source/audit.ADAPTER).read_bytes()
+            token=('preload("res://'+path+'")').encode()
+            for broken in (adapter+token,adapter.replace(token,b"null")):
+                for root in (self.source,self.target):self.write(root,audit.ADAPTER,broken)
+                with self.assertRaisesRegex(ValueError,"panel adapter preload"):audit.capture(self.source,self.target,COMMIT)
+
     def test_invalid_fields(self):
         receipt = self.fixture("finish")
         for key, value in (("active", 1), ("active", "true"), ("source_commit", "b" * 40),

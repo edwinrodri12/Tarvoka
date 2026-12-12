@@ -15,6 +15,16 @@ const GuardPackFinish = preload("res://scripts/ui/InfantryGuardPackFinish.gd")
 const GuardFaceFinish = preload("res://scripts/ui/InfantryGuardFaceFinish.gd")
 const GuardJawReview = preload("res://scripts/ui/InfantryGuardJawReview.gd")
 const GuardMaskReview = preload("res://scripts/ui/InfantryGuardLowerMaskReview.gd")
+const GuardMaskSurfaceReview = preload("res://scripts/ui/InfantryGuardMaskSurfaceReview.gd")
+const GuardMaskStudioModes = preload("res://scripts/ui/InfantryGuardMaskStudioModes.gd")
+const GuardHelmetPanelReview = preload("res://scripts/ui/InfantryGuardHelmetPanelReview.gd")
+const GuardEarPanelReview = preload("res://scripts/ui/InfantryGuardEarPanelReview.gd")
+const GuardVisorLaminateReview = preload("res://scripts/ui/InfantryGuardVisorLaminateReview.gd")
+const GuardChestPanelReview = preload("res://scripts/ui/InfantryGuardChestPanelReview.gd")
+const GuardPackTextileReview = preload("res://scripts/ui/InfantryGuardPackTextileReview.gd")
+const GuardHeadComparison = preload("res://scripts/ui/InfantryGuardHeadComparison.gd")
+const GuardShellComparison = preload("res://scripts/ui/InfantryGuardShellComparison.gd")
+const GuardLowerBodyReview = preload("res://scripts/ui/InfantryGuardLowerBodyReview.gd")
 const GuardLod8Review = preload("res://scripts/ui/InfantryGuardLod8Review.gd")
 const MedicFaceReview = preload("res://scripts/ui/MedicStudioSculptReview.gd")
 const LogisticPackReview = preload("res://scripts/ui/LogisticStudioPackReview.gd")
@@ -239,13 +249,33 @@ var _g16_tween: Tween
 const A08PreviewArt=preload("res://scripts/ui/A08BomberV1.gd")
 const A08ReviewFinish=preload("res://scripts/ui/A08InspectionFinishV110.gd")
 const A08ExhaustReview=preload("res://scripts/ui/A08ExhaustInspectionReview.gd")
+const A08NeutralReview=preload("res://scripts/ui/A08NeutralPanelFinishReview.gd")
+const A08SeatedWingReview=preload("res://scripts/ui/A08SeatedWingJoinReview.gd")
+const A08WingReview=preload("res://scripts/ui/A08WingJoinFinishReview.gd")
+const A08VentralReview=preload("res://scripts/ui/A08VentralServiceReview.gd")
+const A08VentralStack=preload("res://scripts/ui/A08VentralDetailStack.gd")
+const A08ReliefReview=preload("res://scripts/ui/A08VentralReliefReview.gd")
+const A08AftReview=preload("res://scripts/ui/A08AftVentralRailsReview.gd")
+const A08SkinReview=preload("res://scripts/ui/A08VentralSkinDetailReview.gd")
+const A08DorsalReview=preload("res://scripts/ui/A08DorsalControlFairingsReview.gd")
+const A08SatinReview=preload("res://scripts/ui/A08ControlSurfaceSatinReview.gd")
+const A08RoundedProfile=preload("res://scripts/ui/A08ForwardProfilePrototype.gd")
 var _a08_review_requested:bool=false
 var _a08_cockpit_requested:bool=false
 var _a08_exhaust_requested:bool=false
+var _a08_neutral_requested:bool=false
+var _a08_wing_requested:bool=false
+var _a08_ventral_requested:bool=false
+var _a08_ventral_level_requested:int=0
+# Separate explicit opt-in: never changes the twelve original finish keys.
+var _a08_profile_requested:bool=false
 var _a08_tween: Tween
 var _a08_lod: int=13
 var _a08_camera_owned: bool=false
 var _a08_saved_camera: Transform3D=Transform3D.IDENTITY
+var _a08_saved_clip: Vector2=Vector2.ZERO
+const A08_REVIEW_NEAR: float=0.5
+const A08_REVIEW_FAR: float=24.0
 var _a08_focus: String="general"
 var _a08_spin: Tween
 var _a08_fill: DirectionalLight3D
@@ -334,6 +364,26 @@ var _guard_face_requested: bool = false
 var _guard_lower_face_review: int = 0
 var _guard_face_click_serial: int = 0
 var _guard_face_click_receipt: Dictionary = {}
+var _guard_lower_body_click_serial: int = 0
+var _guard_lower_body_click_receipt: Dictionary = {}
+var _guard_head_click_serial: int = 0
+var _guard_head_click_receipt: Dictionary = {}
+var _guard_shell_click_serial: int = 0
+var _guard_shell_click_receipt: Dictionary = {}
+var _guard_mask_surface_click_serial: int = 0
+var _guard_mask_surface_click_receipt: Dictionary = {}
+var _guard_mask_mode_click_serial: int = 0
+var _guard_mask_mode_click_receipt: Dictionary = {}
+var _guard_helmet_panel_click_serial: int = 0
+var _guard_helmet_panel_click_receipt: Dictionary = {}
+var _guard_ear_panel_click_serial: int = 0
+var _guard_ear_panel_click_receipt: Dictionary = {}
+var _guard_visor_laminate_click_serial: int = 0
+var _guard_visor_laminate_click_receipt: Dictionary = {}
+var _guard_chest_panel_click_serial: int = 0
+var _guard_chest_panel_click_receipt: Dictionary = {}
+var _guard_pack_textile_click_serial: int = 0
+var _guard_pack_textile_click_receipt: Dictionary = {}
 # One live actor, at most three variants; no global resource pool.
 var _guard_face_cache_owner_id: int = 0
 var _guard_face_cache: Dictionary = {}
@@ -341,7 +391,24 @@ var _guard_face_cache_builds: int = 0
 var _guard_face_cache_hits: int = 0
 var _guard_control_clock: float = 0.0
 var _guard_control_last: String = ""
+# Read-only A08 native-control audit, bounded to the active web inspection.
+var _a08_control_clock:float=0.0
+var _a08_control_last:String=""
+var _a08_action_serial:int=0
+var _a08_last_action:String=""
+var _a08_action_peak:float=0.0
 var _guard_inspection_frame: bool = false
+const GUARD_REVIEW_NEAR:float=0.5
+const GUARD_REVIEW_FAR:float=24.0
+var _guard_depth_owned:bool=false
+var _guard_depth_saved:Vector2=Vector2.ZERO
+# Explicit LOD8 facial close-up owns only the existing camera, never a second rig.
+var _guard_face_focus: bool=false
+var _guard_face_saved_transform: Transform3D
+var _guard_face_saved_size: float=1.0
+var _guard_face_saved_yaw: float=0.0
+var _guard_face_saved_zoom: float=1.0
+var _guard_face_saved_viewport: Vector2i=Vector2i.ZERO
 var _guard_grip_panel: VBoxContainer
 var _logistic_v95_requested: bool = false
 var _logistic_v95_panel: VBoxContainer
@@ -431,8 +498,14 @@ func _ready() -> void:
     if OS.has_feature("web") and launch_role=="bomber":
         var a08_art:Variant=JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('arte') || ''",true)
         _a08_review_requested=_a08_review_key(str(a08_art))
-        _a08_cockpit_requested=str(a08_art).strip_edges().to_lower() in ["revision-cabina","revision-motores"]
-        _a08_exhaust_requested=str(a08_art).strip_edges().to_lower()=="revision-motores"
+        _a08_cockpit_requested=str(a08_art).strip_edges().to_lower() in ["revision-cabina","revision-motores","revision-paneles","revision-alas","revision-ventral","revision-rejillas","revision-refuerzos","revision-piel","revision-dorsal","revision-satinado"]
+        _a08_exhaust_requested=str(a08_art).strip_edges().to_lower() in ["revision-motores","revision-paneles","revision-alas","revision-ventral","revision-rejillas","revision-refuerzos","revision-piel","revision-dorsal","revision-satinado"]
+        _a08_neutral_requested=str(a08_art).strip_edges().to_lower() in ["revision-paneles","revision-alas","revision-ventral","revision-rejillas","revision-refuerzos","revision-piel","revision-dorsal","revision-satinado"]
+        _a08_wing_requested=str(a08_art).strip_edges().to_lower() in ["revision-alas","revision-ventral","revision-rejillas","revision-refuerzos","revision-piel","revision-dorsal","revision-satinado"]
+        _a08_ventral_level_requested=["revision-ventral","revision-rejillas","revision-refuerzos","revision-piel","revision-dorsal","revision-satinado"].find(str(a08_art).strip_edges().to_lower())+1
+        _a08_ventral_requested=_a08_ventral_level_requested>0
+        var profile_key:Variant=JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('morro') || ''",true)
+        _a08_profile_requested=_a08_ventral_level_requested==6 and _a08_profile_key(str(profile_key))
     var launch_index: int=P06Models.ROLES.find(launch_role)
     if launch_index>=0:
         role_picker.select(launch_index)
@@ -458,9 +531,18 @@ func _ready() -> void:
     if launch_role=="fighter":
         _fighter_queue_web_report()
     if launch_role=="bomber":
-        if OS.has_feature("web") and _a08_exhaust_requested:
+        if OS.has_feature("web"):
             var a08_view:Variant=JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('vista') || ''",true)
-            if str(a08_view).strip_edges().to_lower()=="motores":
+            var requested_view:String=str(a08_view).strip_edges().to_lower()
+            if _a08_ventral_level_requested>=5 and model_root.has_meta(A08DorsalReview.FLAG):
+                _a08_look("bottom" if requested_view=="inferior" else "top")
+            elif requested_view=="superior" and _a08_wing_requested and model_root.has_meta(A08WingReview.FLAG):
+                _a08_look("top")
+            elif _a08_ventral_requested and model_root.has_meta(A08VentralReview.FLAG):
+                _a08_look("bottom")
+            elif requested_view=="inferior" and _a08_wing_requested and model_root.has_meta(A08WingReview.FLAG):
+                _a08_look("bottom")
+            elif requested_view=="motores" and _a08_exhaust_requested and not _a08_neutral_requested:
                 _a08_look("engines")
         _a08_web_entry_report.call_deferred()
 
@@ -713,7 +795,7 @@ func _a02_web_entry_report()->void:
 # input, remote callbacks, alternate geometry or scene manipulation.
 # Runtime evidence reads the actual rendered model, not the requested URL.
 func _guard_entry_evidence()->Dictionary:
-    if _role!="line" or not is_instance_valid(model_root):
+    if not _guard_web_role_active() or not is_instance_valid(model_root):
         return {}
     var physical: bool=bool(model_root.get_meta(GuardGripReview.FLAG,false))
     var visible_meshes: int=0
@@ -753,7 +835,8 @@ func _guard_entry_evidence()->Dictionary:
         "visible_meshes":visible_meshes,"visible_triangles":triangles,"transparent_surfaces":transparent,
         "contacts":contacts,"curved_shoulders":bool(model_root.get_meta(GuardShoulderReview.FLAG,false)),
         "seated_damage":bool(model_root.get_meta("tarvoka_guard_damage_seated",false)),
-        "framing":_guard_framing_evidence(),"boot_finish":_guard_boot_evidence(),"helmet_trim":_guard_trim_evidence(),"armor_finish":_guard_armor_evidence(),"pack_finish":_guard_pack_evidence(),"face_finish":_guard_face_evidence(),"lower_face_review":_guard_lower_face_evidence()}
+        "framing":_guard_framing_evidence(),"boot_finish":_guard_boot_evidence(),"helmet_trim":_guard_trim_evidence(),"armor_finish":_guard_armor_evidence(),"pack_finish":_guard_pack_evidence(),"face_finish":_guard_face_evidence(),"lower_face_review":_guard_lower_face_evidence(),
+        "lower_body_review":_guard_lower_body_evidence(),"head_review":_guard_head_comparison_evidence(),"shell_review":_guard_shell_comparison_evidence(),"mask_surface_review":_guard_mask_surface_evidence(),"mask_studio_mode":_guard_mask_studio_evidence(),"helmet_panel":_guard_helmet_panel_evidence(),"ear_panel":_guard_ear_panel_evidence(),"visor_laminate":_guard_visor_laminate_evidence(),"chest_panel":_guard_chest_panel_evidence(),"pack_textile":_guard_pack_textile_evidence()}
 
 func _guard_boot_evidence()->Dictionary:
     if not is_instance_valid(model_root) or not bool(model_root.get_meta(GuardBootFinish.FLAG,false)):
@@ -835,6 +918,97 @@ func _guard_lower_face_evidence()->Dictionary:
         parts.append({"name":label,"triangles":int(part.mesh.get_faces().size()/3),"visible":part.is_visible_in_tree(),"opaque":material.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and material.albedo_color.a>=0.999})
     return {"variant":"mask" if model_root.has_meta(GuardMaskReview.FLAG) else "jaw","parts":parts}
 
+# Read-only evidence from the five actual mesh instances, including stable
+# resource identity within this actor. An absent/invalid part fails closed.
+func _guard_lower_body_evidence()->Dictionary:
+    if not GuardLowerBodyReview._eligible(model_root):
+        return {}
+    var active: bool=model_root.has_meta(GuardLowerBodyReview.FLAG)
+    var parts: Array[Dictionary]=[]
+    for label in GuardLowerBodyReview.PIECES:
+        var part: MeshInstance3D=model_root.find_child(label,true,false) as MeshInstance3D
+        if part==null or part.mesh==null or not part.material_override is StandardMaterial3D:
+            return {}
+        if active and not part.mesh is ArrayMesh:
+            return {}
+        if not active and not part.mesh is BoxMesh:
+            return {}
+        var material: StandardMaterial3D=part.material_override as StandardMaterial3D
+        # Godot IDs are 64-bit; export decimal strings to avoid JS rounding.
+        parts.append({"name":label,"mesh_id":str(part.mesh.get_instance_id()),
+            "material_id":str(material.get_instance_id()),"triangles":int(part.mesh.get_faces().size()/3),
+            "visible":part.is_visible_in_tree(),"opaque":material.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and material.albedo_color.a>=0.999})
+    return {"active":active,"parts":parts}
+
+func _guard_head_comparison_evidence()->Dictionary:
+    if not GuardHeadComparison.eligible(model_root):
+        return {}
+    var active: bool=GuardHeadComparison.active(model_root)
+    var head: Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
+    if head==null:
+        return {}
+    var parts: Array[Dictionary]=[]
+    for i in range(GuardHeadComparison.LABELS.size()):
+        var label: String=GuardHeadComparison.LABELS[i]
+        var part: MeshInstance3D=head.get_node_or_null(NodePath(label)) as MeshInstance3D
+        if not GuardHeadComparison._opaque(part,head):
+            return {}
+        var count: int=int(part.mesh.get_faces().size()/3)
+        var expected: int=(112 if active else 44) if i<2 else (160 if i<4 else 12)
+        if count!=expected or part.visible!=(not active or i!=4):
+            return {}
+        parts.append({"name":label,"mesh_id":str(part.mesh.get_instance_id()),
+            "material_id":str(part.material_override.get_instance_id()),"triangles":count,
+            "visible":part.is_visible_in_tree(),"opaque":true})
+    return {"active":active,"parts":parts}
+
+func _guard_shell_comparison_evidence()->Dictionary:
+    if not GuardShellComparison.eligible(model_root):
+        return {}
+    var active: bool=GuardShellComparison.active(model_root)
+    var head: Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
+    if head==null:
+        return {}
+    var parts: Array[Dictionary]=[]
+    for i in range(GuardShellComparison.LABELS.size()):
+        var label: String=GuardShellComparison.LABELS[i]
+        var part: MeshInstance3D=head.get_node_or_null(NodePath(label)) as MeshInstance3D
+        if not GuardHeadComparison._opaque(part,head) or not part.visible:
+            return {}
+        var count: int=int(part.mesh.get_faces().size()/3)
+        if i==0 and (not part.mesh is ArrayMesh or count!=(320 if active else 100)):
+            return {}
+        if i==1 and (not part.mesh is ArrayMesh or count!=176):
+            return {}
+        if i==2 and ((active and (not part.mesh is ArrayMesh or count!=264)) or (not active and (not part.mesh is CylinderMesh or count<=0))):
+            return {}
+        parts.append({"name":label,"mesh_id":str(part.mesh.get_instance_id()),
+            "material_id":str(part.material_override.get_instance_id()),"triangles":count,
+            "kind":"array" if part.mesh is ArrayMesh else "cylinder",
+            "visible":part.is_visible_in_tree(),"opaque":true})
+    return {"active":active,"parts":parts}
+
+# Read-only identity from the actual three UV-free armor meshes.
+func _guard_mask_surface_evidence()->Dictionary:
+    if not _guard_web_role_active() or not GuardHeadComparison.eligible(model_root) or not model_root.has_meta(GuardMaskReview.FLAG) or not model_root.has_meta(GuardJawReview.FLAG):
+        return {}
+    var head: Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
+    if not is_instance_valid(head):
+        return {}
+    var parts: Array[Dictionary]=[]
+    for i in range(GuardMaskSurfaceReview.LABELS.size()):
+        var label: String=GuardMaskSurfaceReview.LABELS[i]
+        var part: MeshInstance3D=head.get_node_or_null(NodePath(label)) as MeshInstance3D
+        if not GuardHeadComparison._opaque(part,head) or not part.visible or not part.mesh is ArrayMesh:
+            return {}
+        var count: int=int(part.mesh.get_faces().size()/3)
+        if count!=(44 if i==0 else 80) or (part.material_override as StandardMaterial3D).normal_enabled:
+            return {}
+        parts.append({"name":label,"mesh_id":str(part.mesh.get_instance_id()),
+            "material_id":str(part.material_override.get_instance_id()),"triangles":count,
+            "visible":part.is_visible_in_tree(),"opaque":true})
+    return {"active":model_root.has_meta(GuardMaskSurfaceReview.FLAG),"parts":parts}
+
 # Read-only browser pointer evidence, using real clipped native controls.
 # Report only changes, at a bounded rate; never expose callable game actions.
 func _guard_control_full_rect(control: Control)->Array[float]:
@@ -849,10 +1023,32 @@ func _guard_control_full_rect(control: Control)->Array[float]:
     var b: Vector2=(box.end-area.position)/area.size
     return [a.x,a.y,b.x,b.y]
 
+func _guard_web_role_active()->bool:
+    return _role=="line" and (category_picker==null or category_picker.selected==0)
+
+# Receipts belong to the current actor. Retain monotonic serials, but clear
+# all actor-specific values synchronously at selection boundaries.
+func _guard_clear_web_receipts()->void:
+    _guard_control_last=""
+    _guard_control_clock=0.0
+    _guard_face_click_receipt={}
+    _guard_lower_body_click_receipt={}
+    _guard_head_click_receipt={}
+    _guard_shell_click_receipt={}
+    _guard_mask_surface_click_receipt={}
+    _guard_mask_mode_click_receipt={}
+    _guard_helmet_panel_click_receipt={}
+    _guard_ear_panel_click_receipt={}
+    _guard_visor_laminate_click_receipt={}
+    _guard_chest_panel_click_receipt={}
+    _guard_pack_textile_click_receipt={}
+    if OS.has_feature("web"):
+        JavaScriptBridge.eval("window.__tarvokaGuardControls={};window.__tarvokaGuardEntry={}",true)
+
 func _guard_web_controls_snapshot()->Dictionary:
-    if _role!="line" or (category_picker!=null and category_picker.selected!=0) or not is_instance_valid(_guard_grip_panel):
+    if not _guard_web_role_active() or not is_instance_valid(_guard_grip_panel):
         return {}
-    var result: Dictionary={"role":"line","tab":studio_active_tab,"camera":_logistic_control_rect(studio_tab_camera),"buttons":{},"scroll":[],"scrollbar":{},"last_face_selection":_guard_face_click_receipt}
+    var result: Dictionary={"role":"line","tab":studio_active_tab,"camera":_logistic_control_rect(studio_tab_camera),"buttons":{},"scroll":[],"scrollbar":{},"last_face_selection":_guard_face_click_receipt,"last_lower_body_selection":_guard_lower_body_click_receipt,"last_head_selection":_guard_head_click_receipt,"last_shell_selection":_guard_shell_click_receipt,"last_mask_surface_selection":_guard_mask_surface_click_receipt,"last_mask_mode_selection":_guard_mask_mode_click_receipt,"last_helmet_panel_selection":_guard_helmet_panel_click_receipt,"last_ear_panel_selection":_guard_ear_panel_click_receipt,"last_visor_laminate_selection":_guard_visor_laminate_click_receipt,"last_chest_panel_selection":_guard_chest_panel_click_receipt,"last_pack_textile_selection":_guard_pack_textile_click_receipt}
     var ancestor: Node=_guard_grip_panel.get_parent()
     while ancestor!=null:
         if ancestor is ScrollContainer:
@@ -864,25 +1060,49 @@ func _guard_web_controls_snapshot()->Dictionary:
                     "value":bar.value,"min":bar.min_value,"max":bar.max_value,"page":bar.page}
             break
         ancestor=ancestor.get_parent()
-    for item in _guard_grip_panel.find_children("*","Button",true,false):
+    # Report the real camera controls in the same scroll container; no JS action API.
+    var candidates: Array[Node]=infantry_360_panel.find_children("*","Button",true,false)
+    for item in candidates:
         var button: Button=item as Button
         var key: String=""
         match button.text:
             "Protección facial · revisión": key="protection"
             "Mandíbula · prueba": key="jaw"
             "Máscara · prueba": key="mask"
+            "Acercar casco": key="face_closeup"
+            "Cuerpo completo": key="body"
+            "Biselado inferior · comparar": key="lower_body"
+            "Casco curvo · comparar": key="head_compare"
+            "Carcasa y cuello · comparar": key="shell_compare"
+            "Acabado de máscara · comparar": key="mask_surface"
+            "Máscara 3D · comparar": key="mask_studio_mode"
+            "Casco PBR · comparar": key="helmet_panel"
+            "Orejeras PBR · comparar": key="ear_panel"
+            "Cristal óptico": key="visor_laminate"
+            "Coraza PBR": key="chest_panel"
+            "Mochila PBR": key="pack_textile"
+            "Frente": key="front"
+            "Espalda": key="rear"
+            "Perfil": key="profile"
         if not key.is_empty():
             var font: Font=button.get_theme_font("font")
             var text_width: float=font.get_string_size(button.text,HORIZONTAL_ALIGNMENT_LEFT,-1,button.get_theme_font_size("font_size")).x
             var padding: float=button.get_theme_stylebox("normal").get_minimum_size().x
             result["buttons"][key]={"visible":_logistic_control_rect(button),"full":_guard_control_full_rect(button),
                 "label_fits":button.size.x>=text_width+padding}
+    if is_instance_valid(model_root) and is_instance_valid(camera) and is_instance_valid(preview):
+        result["face_camera"]={"available":_guard_face_focus_available(),"active":_guard_face_focus,
+            "actor":str(model_root.get_instance_id()),"viewport":str(preview.get_instance_id()),
+            "lod":infantry_review_lod,"yaw":_yaw,"zoom":_zoom,"size":camera.size,
+            "transform":str(camera.global_transform)}
     return result
 
 func _guard_web_control_tick(delta: float)->void:
     if not OS.has_feature("web"):
         return
-    if _role!="line" and _guard_control_last.is_empty():
+    if not _guard_web_role_active():
+        if not _guard_control_last.is_empty():
+            _guard_clear_web_receipts()
         return
     _guard_control_clock+=maxf(0.0,delta)
     if _guard_control_clock<0.20:
@@ -894,12 +1114,15 @@ func _guard_web_control_tick(delta: float)->void:
         JavaScriptBridge.eval("window.__tarvokaGuardControls="+encoded,true)
         _guard_control_last=encoded
     if snapshot.is_empty():
-        _guard_control_last=""
+        _guard_clear_web_receipts()
 
 func _guard_web_entry_report()->void:
     if not OS.has_feature("web"):
         return
     await get_tree().process_frame
+    if not _guard_web_role_active():
+        _guard_clear_web_receipts()
+        return
     var evidence: Dictionary=_guard_entry_evidence()
     JavaScriptBridge.eval("window.__tarvokaGuardEntry="+JSON.stringify(evidence),true)
 
@@ -1763,6 +1986,16 @@ func _install_unified_studio_navigation() -> void:
     # Full-width controls preserve the explicit experimental label in narrow landscape panels.
     _button(_guard_grip_panel,"Mandíbula · prueba",func(): _guard_face_button(1))
     _button(_guard_grip_panel,"Máscara · prueba",func(): _guard_face_button(2))
+    _button(_guard_grip_panel,"Casco curvo · comparar",_guard_head_comparison_button)
+    _button(_guard_grip_panel,"Carcasa y cuello · comparar",_guard_shell_comparison_button)
+    _button(_guard_grip_panel,"Biselado inferior · comparar",_guard_lower_body_button)
+    _button(_guard_grip_panel,"Acabado de máscara · comparar",_guard_mask_surface_comparison_button)
+    _button(_guard_grip_panel,"Máscara 3D · comparar",_guard_mask_studio_mode_button)
+    _button(_guard_grip_panel,"Casco PBR · comparar",_guard_helmet_panel_button)
+    _button(_guard_grip_panel,"Orejeras PBR · comparar",_guard_ear_panel_button)
+    _button(_guard_grip_panel,"Cristal óptico",_guard_visor_laminate_button)
+    _button(_guard_grip_panel,"Coraza PBR",_guard_chest_panel_button)
+    _button(_guard_grip_panel,"Mochila PBR",_guard_pack_textile_button)
     _guard_grip_panel.hide()
     _engineer_history_panel=VBoxContainer.new()
     _engineer_history_panel.name="IngenieroHistorialInspeccion"
@@ -2280,6 +2513,8 @@ func _studio_rebuild_animation_catalog() -> void:
         button.custom_minimum_size.y=42
         button.clip_text=true
         button.tooltip_text=title
+        if _role=="bomber":
+            button.set_meta("a08_native_action",action)
 
 func _studio_run_animation(action: String) -> void:
     if model_root==null or category_picker==null or category_picker.selected!=0:
@@ -2287,6 +2522,10 @@ func _studio_run_animation(action: String) -> void:
     if not _studio_animation_specs(_role).any(
             func(entry: Dictionary)->bool: return str(entry.get("action",""))==action):
         return
+    if _role=="bomber":
+        _a08_action_serial+=1
+        _a08_last_action=action
+        _a08_action_peak=0.0
     match action:
         "a08_move","a08_attack","a08_impact":
             _a08_play(action.trim_prefix("a08_"))
@@ -2693,6 +2932,7 @@ func _studio_g11_turn_done(art: Node3D) -> void:
 # Reset the original Godot camera AND any specialized G16 close-up.
 # Otherwise the shared "Restablecer cámara" button did not exit hose view.
 func _studio_review_reset_camera() -> void:
+    _guard_face_focus_release()
     if _role=="bomber":
         _a08_look("general")
     if _role=="infantry_medic":
@@ -2887,6 +3127,9 @@ func _g16_review_spin() -> void:
 # V1 and V2 are real Godot MeshInstance3D trees, not image swaps.
 func _infantry_review_focus(closeup: bool) -> void:
     if model_root==null or not InfantryV1.supports(_role):
+        return
+    if _guard_face_focus or (closeup and _guard_face_focus_available()):
+        _guard_face_focus_select(closeup)
         return
     if closeup and infantry_review_lod!=13:
         _infantry_review_lod(13)
@@ -3285,6 +3528,8 @@ func _guard_face_cache_clear(owner_id: int)->void:
     _guard_face_cache_builds=0
     _guard_face_cache_hits=0
 
+# The lower-face variant cache owns the base resources, not the optional
+# shading overlay. A corrupt active overlay must fail the same preflight.
 func _guard_face_rows(actor: Node3D)->Array[Dictionary]:
     var rows: Array[Dictionary]=[]
     if not is_instance_valid(actor):
@@ -3292,11 +3537,19 @@ func _guard_face_rows(actor: Node3D)->Array[Dictionary]:
     var head: Node3D=actor.find_child("CabezaRig",true,false) as Node3D
     if head==null:
         return rows
+    var originals: Dictionary={}
+    if actor.has_meta(GuardMaskSurfaceReview.FLAG):
+        originals=GuardMaskSurfaceReview.original_meshes(actor)
+        if originals.size()!=3:
+            return []
     for label in [GuardJawReview.CHEEK%-1,GuardJawReview.CHEEK%1,GuardJawReview.CHIN]:
         var part: MeshInstance3D=head.get_node_or_null(NodePath(label)) as MeshInstance3D
         if not GuardFaceFinish._valid(part,head):
             return []
-        rows.append({"mesh":part.mesh,"material":part.material_override,"transform":part.transform})
+        var mesh: Mesh=originals.get(label,part.mesh) as Mesh
+        if mesh==null:
+            return []
+        rows.append({"mesh":mesh,"material":part.material_override,"transform":part.transform})
     return rows
 
 func _guard_swap_lower_face()->bool:
@@ -3338,7 +3591,12 @@ func _guard_swap_lower_face()->bool:
         elif not mesh is ArrayMesh or mesh.get_faces().size()!=expected*3:
             return false
         live_parts.append(live)
+    # Restore an optional overlay only after the target variant is valid.
+    # If preflight fails, the current candidate and cache remain untouched.
+    if model_root.has_meta(GuardMaskSurfaceReview.FLAG) and not GuardMaskSurfaceReview.select(model_root,false):
+        return false
     # Commit only after all three candidates and their envelopes are valid.
+    GuardMaskStudioModes.clear_inactive_banks(model_root)
     if not same_owner:
         _guard_face_cache_clear(_guard_face_cache_owner_id)
         _guard_face_cache_owner_id=owner_id
@@ -3373,6 +3631,305 @@ func _guard_swap_lower_face()->bool:
 # Re-selecting an already installed facial edition is a no-op, not a
 # model rebuild. Validate the actual live mesh envelope first.
 # Only an actual native button callback advances this read-only Web QA receipt.
+func _guard_shell_comparison_button()->void:
+    if _guard_web_role_active() and model_root.has_meta(GuardHelmetPanelReview.FLAG):
+        if status_label!=null:status_label.text="Guardia · restaura primero casco PBR"
+        return
+    if _role!="line" or infantry_review_lod!=8 or not infantry_review_v2 or not _guard_inspection_frame or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
+        return
+    var actor_id: int=model_root.get_instance_id()
+    var viewport_id: int=preview.get_instance_id() if is_instance_valid(preview) else 0
+    var prior_camera: Transform3D=camera.global_transform if is_instance_valid(camera) else Transform3D.IDENTITY
+    var prior_size: float=camera.size if is_instance_valid(camera) else 0.0
+    var enabled: bool=not GuardShellComparison.active(model_root)
+    var accepted: bool=GuardShellComparison.select(model_root,enabled)
+    if OS.has_feature("web"):
+        _guard_shell_click_serial+=1
+        _guard_shell_click_receipt={"serial":_guard_shell_click_serial,"requested":enabled,
+            "accepted":accepted,"active":GuardShellComparison.active(model_root),
+            "same_actor":is_instance_valid(model_root) and model_root.get_instance_id()==actor_id,
+            "same_viewport":viewport_id!=0 and is_instance_valid(preview) and preview.get_instance_id()==viewport_id,
+            "same_camera":is_instance_valid(camera) and camera.global_transform==prior_camera and camera.size==prior_size}
+    if not accepted:
+        if status_label!=null:
+            status_label.text="Guardia · carcasa y cuello no disponibles para esta selección"
+        return
+    if status_label!=null:
+        status_label.text="Guardia · carcasa y cuello de prueba" if enabled else "Guardia · carcasa y cuello originales"
+    if OS.has_feature("web"):
+        _guard_web_entry_report.call_deferred()
+
+func _guard_head_comparison_button()->void:
+    if _guard_web_role_active() and is_instance_valid(model_root) and model_root.has_meta(GuardVisorLaminateReview.FLAG):
+        if status_label!=null:status_label.text="Guardia · restaura primero cristal óptico"
+        return
+    if _guard_web_role_active() and model_root.has_meta(GuardEarPanelReview.FLAG):
+        if status_label!=null:status_label.text="Guardia · restaura primero orejeras PBR"
+        return
+    if _guard_web_role_active() and GuardMaskStudioModes.mode(model_root)>0:
+        if status_label!=null:status_label.text="Guardia · vuelve primero a máscara 3D original"
+        return
+    if _role!="line" or infantry_review_lod!=8 or not infantry_review_v2 or not _guard_inspection_frame or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
+        return
+    var actor_id: int=model_root.get_instance_id()
+    var viewport_id: int=preview.get_instance_id() if is_instance_valid(preview) else 0
+    var prior_camera: Transform3D=camera.global_transform if is_instance_valid(camera) else Transform3D.IDENTITY
+    var prior_size: float=camera.size if is_instance_valid(camera) else 0.0
+    var enabled: bool=not GuardHeadComparison.active(model_root)
+    var accepted: bool=GuardHeadComparison.select(model_root,enabled)
+    if OS.has_feature("web"):
+        _guard_head_click_serial+=1
+        _guard_head_click_receipt={"serial":_guard_head_click_serial,"requested":enabled,
+            "accepted":accepted,"active":GuardHeadComparison.active(model_root),
+            "same_actor":is_instance_valid(model_root) and model_root.get_instance_id()==actor_id,
+            "same_viewport":viewport_id!=0 and is_instance_valid(preview) and preview.get_instance_id()==viewport_id,
+            "same_camera":is_instance_valid(camera) and camera.global_transform==prior_camera and camera.size==prior_size}
+    if not accepted:
+        if status_label!=null:
+            status_label.text="Guardia · casco curvo no disponible para esta selección"
+        return
+    if status_label!=null:
+        status_label.text="Guardia · casco curvo de prueba" if enabled else "Guardia · casco original restaurado"
+    if OS.has_feature("web"):
+        _guard_web_entry_report.call_deferred()
+
+func _guard_lower_body_button()->void:
+    if _role!="line" or infantry_review_lod!=8 or not infantry_review_v2 or not _guard_inspection_frame or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
+        return
+    var actor_id: int=model_root.get_instance_id()
+    var enabled: bool=not model_root.has_meta(GuardLowerBodyReview.FLAG)
+    var accepted: bool=GuardLowerBodyReview.select(model_root,enabled)
+    if OS.has_feature("web"):
+        _guard_lower_body_click_serial+=1
+        _guard_lower_body_click_receipt={"serial":_guard_lower_body_click_serial,"requested":enabled,
+            "accepted":accepted,"active":model_root.has_meta(GuardLowerBodyReview.FLAG),
+            "same_actor":is_instance_valid(model_root) and model_root.get_instance_id()==actor_id}
+    if not accepted:
+        if status_label!=null:
+            status_label.text="Guardia · biselado no disponible para esta selección"
+        return
+    if status_label!=null:
+        status_label.text="Guardia · biselado inferior de prueba · misma malla base" if enabled else "Guardia · equipamiento inferior original"
+    if OS.has_feature("web"):
+        _guard_web_entry_report.call_deferred()
+
+func _guard_mask_surface_comparison_button()->void:
+    if _guard_web_role_active() and GuardMaskStudioModes.mode(model_root)>0:
+        if status_label!=null:status_label.text="Guardia · vuelve primero a máscara 3D original"
+        return
+    if _role!="line" or infantry_review_lod!=8 or not infantry_review_v2 or not _guard_inspection_frame or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
+        return
+    if _guard_lower_face_review!=2 or not _guard_face_selection_current(2):
+        if status_label!=null:
+            status_label.text="Guardia · selecciona primero Máscara · prueba"
+        return
+    var actor_id: int=model_root.get_instance_id()
+    var viewport_id: int=preview.get_instance_id() if is_instance_valid(preview) else 0
+    var prior_camera: Transform3D=camera.global_transform if is_instance_valid(camera) else Transform3D.IDENTITY
+    var prior_size: float=camera.size if is_instance_valid(camera) else 0.0
+    var enabled: bool=not model_root.has_meta(GuardMaskSurfaceReview.FLAG)
+    var accepted: bool=GuardMaskSurfaceReview.select(model_root,enabled)
+    if OS.has_feature("web"):
+        _guard_mask_surface_click_serial+=1
+        _guard_mask_surface_click_receipt={"serial":_guard_mask_surface_click_serial,"requested":enabled,
+            "accepted":accepted,"active":model_root.has_meta(GuardMaskSurfaceReview.FLAG),
+            "same_actor":is_instance_valid(model_root) and model_root.get_instance_id()==actor_id,
+            "same_viewport":viewport_id!=0 and is_instance_valid(preview) and preview.get_instance_id()==viewport_id,
+            "same_camera":is_instance_valid(camera) and camera.global_transform==prior_camera and camera.size==prior_size}
+    if not accepted:
+        if status_label!=null:
+            status_label.text="Guardia · acabado de máscara no disponible para esta selección"
+        return
+    if status_label!=null:
+        status_label.text="Guardia · máscara con acabado superficial" if enabled else "Guardia · máscara original restaurada"
+    if OS.has_feature("web"):
+        _guard_web_entry_report.call_deferred()
+
+func _guard_ear_panel_evidence()->Dictionary:
+    if not _guard_web_role_active() or not GuardHeadComparison.active(model_root):return {}
+    var head:Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
+    if not is_instance_valid(head):return {}
+    var active:bool=model_root.has_meta(GuardEarPanelReview.FLAG)
+    var rows:Array[Dictionary]=[]
+    for side in [-1,1]:
+        var part:MeshInstance3D=head.get_node_or_null(NodePath(GuardFaceFinish.EAR%side)) as MeshInstance3D
+        if not GuardHeadComparison._opaque(part,head) or not part.visible or not part.mesh is ArrayMesh or part.mesh.get_faces().size()!=480:return {}
+        var mat:StandardMaterial3D=part.material_override as StandardMaterial3D
+        if mat.normal_enabled!=active:return {}
+        if active and (mat.normal_texture==null or mat.albedo_texture==null or mat.roughness_texture==null):return {}
+        rows.append({"name":str(part.name),"mesh_id":str(part.mesh.get_instance_id()),"material_id":str(mat.get_instance_id()),"triangles":160,"normal_map":active})
+    return {"active":active,"actor":str(model_root.get_instance_id()),"parts":rows}
+
+func _guard_ear_panel_button()->void:
+    if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview):return
+    var actor_id:int=model_root.get_instance_id()
+    var transform:Transform3D=camera.global_transform
+    var size:float=camera.size
+    var viewport_id:int=preview.get_instance_id()
+    var enabled:bool=not model_root.has_meta(GuardEarPanelReview.FLAG)
+    var accepted:bool=GuardEarPanelReview.select(model_root,enabled)
+    if OS.has_feature("web"):
+        _guard_ear_panel_click_serial+=1
+        _guard_ear_panel_click_receipt={"serial":_guard_ear_panel_click_serial,"requested":enabled,"accepted":accepted,
+            "active":model_root.has_meta(GuardEarPanelReview.FLAG),"same_actor":model_root.get_instance_id()==actor_id,
+            "same_camera":camera.global_transform==transform and camera.size==size,"same_viewport":preview.get_instance_id()==viewport_id}
+    if status_label!=null:
+        status_label.text=("Guardia · orejeras PBR de prueba" if enabled else "Guardia · orejeras originales") if accepted else "Guardia · activa primero casco curvo"
+    if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
+
+func _guard_visor_laminate_evidence()->Dictionary:
+    if not _guard_web_role_active() or not GuardHeadComparison.active(model_root):return {}
+    var head:Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
+    if not is_instance_valid(head):return {}
+    var part:MeshInstance3D=head.get_node_or_null(NodePath(GuardFaceFinish.VISOR)) as MeshInstance3D
+    var highlight:MeshInstance3D=head.get_node_or_null(NodePath(GuardHeadComparison.LABELS[4])) as MeshInstance3D
+    if not GuardHeadComparison._opaque(part,head) or not GuardHeadComparison._opaque(highlight,head) or not part.visible or highlight.visible or not part.mesh is ArrayMesh or part.mesh.get_faces().size()!=336:return {}
+    var mat:StandardMaterial3D=part.material_override as StandardMaterial3D
+    var active:bool=model_root.has_meta(GuardVisorLaminateReview.FLAG)
+    if not mat.clearcoat_enabled or mat.normal_enabled or mat.emission_enabled:return {}
+    if (mat.albedo_texture!=null)!=active or (mat.roughness_texture!=null)!=active:return {}
+    return {"active":active,"actor":str(model_root.get_instance_id()),"mesh_id":str(part.mesh.get_instance_id()),"material_id":str(mat.get_instance_id()),"triangles":112,"albedo_map":active,"roughness_map":active,"reflection_hidden":true}
+
+func _guard_visor_laminate_button()->void:
+    if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview):return
+    var actor_id:int=model_root.get_instance_id()
+    var transform:Transform3D=camera.global_transform
+    var size:float=camera.size
+    var viewport_id:int=preview.get_instance_id()
+    var enabled:bool=not model_root.has_meta(GuardVisorLaminateReview.FLAG)
+    var accepted:bool=GuardVisorLaminateReview.select(model_root,enabled)
+    if OS.has_feature("web"):
+        _guard_visor_laminate_click_serial+=1
+        _guard_visor_laminate_click_receipt={"serial":_guard_visor_laminate_click_serial,"requested":enabled,"accepted":accepted,
+            "active":model_root.has_meta(GuardVisorLaminateReview.FLAG),"same_actor":model_root.get_instance_id()==actor_id,
+            "same_camera":camera.global_transform==transform and camera.size==size,"same_viewport":preview.get_instance_id()==viewport_id}
+    if status_label!=null:
+        status_label.text=("Guardia · cristal óptico de prueba" if enabled else "Guardia · cristal original restaurado") if accepted else "Guardia · activa primero casco curvo"
+    if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
+
+func _guard_chest_panel_evidence()->Dictionary:
+    if not _guard_web_role_active() or not is_instance_valid(model_root):return {}
+    if not bool(model_root.get_meta(GuardArmorFinish.FLAG,false)) or not bool(model_root.get_meta(GuardPackFinish.FLAG,false)):return {}
+    var torso:Node3D=model_root.find_child("TorsoRig",true,false) as Node3D
+    if not is_instance_valid(torso):return {}
+    var part:MeshInstance3D=torso.get_node_or_null(NodePath(GuardChestPanelReview.PLATE)) as MeshInstance3D
+    if not GuardHeadComparison._opaque(part,torso) or not part.visible or not part.mesh is ArrayMesh or part.mesh.get_faces().size()!=144:return {}
+    var active:bool=model_root.has_meta(GuardChestPanelReview.FLAG)
+    var mat:StandardMaterial3D=part.material_override as StandardMaterial3D
+    if mat.normal_enabled!=active or (mat.albedo_texture!=null)!=active or (mat.roughness_texture!=null)!=active:return {}
+    if active and (mat.normal_texture==null or mat.roughness_texture_channel!=BaseMaterial3D.TEXTURE_CHANNEL_RED):return {}
+    var badges:Array[Dictionary]=[]
+    for label in GuardChestPanelReview.BADGES:
+        var badge:MeshInstance3D=torso.get_node_or_null(NodePath(label)) as MeshInstance3D
+        if not GuardHeadComparison._opaque(badge,torso):return {}
+        badges.append({"name":label,"mesh_id":str(badge.mesh.get_instance_id()),"material_id":str(badge.material_override.get_instance_id()),"visible":badge.visible})
+    return {"active":active,"actor":str(model_root.get_instance_id()),"mesh_id":str(part.mesh.get_instance_id()),"material_id":str(mat.get_instance_id()),"triangles":48,"normal_map":active,"albedo_map":active,"roughness_map":active,"badges":badges}
+
+func _guard_chest_panel_button()->void:
+    if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview):return
+    var actor_id:int=model_root.get_instance_id()
+    var transform:Transform3D=camera.global_transform
+    var size:float=camera.size
+    var viewport_id:int=preview.get_instance_id()
+    var enabled:bool=not model_root.has_meta(GuardChestPanelReview.FLAG)
+    var accepted:bool=GuardChestPanelReview.select(model_root,enabled)
+    if OS.has_feature("web"):
+        _guard_chest_panel_click_serial+=1
+        _guard_chest_panel_click_receipt={"serial":_guard_chest_panel_click_serial,"requested":enabled,"accepted":accepted,
+            "active":model_root.has_meta(GuardChestPanelReview.FLAG),"same_actor":model_root.get_instance_id()==actor_id,
+            "same_camera":camera.global_transform==transform and camera.size==size,"same_viewport":preview.get_instance_id()==viewport_id}
+    if status_label!=null:
+        status_label.text=("Guardia · coraza PBR de prueba" if enabled else "Guardia · coraza original restaurada") if accepted else "Guardia · activa primero blindaje y mochila"
+    if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
+
+func _guard_pack_textile_evidence()->Dictionary:
+    if not _guard_web_role_active() or not is_instance_valid(model_root):return {}
+    if not bool(model_root.get_meta(GuardArmorFinish.FLAG,false)) or not bool(model_root.get_meta(GuardPackFinish.FLAG,false)):return {}
+    var torso:Node3D=model_root.find_child("TorsoRig",true,false) as Node3D
+    if not is_instance_valid(torso):return {}
+    var part:MeshInstance3D=torso.get_node_or_null(NodePath(GuardPackTextileReview.BODY)) as MeshInstance3D
+    if not GuardHeadComparison._opaque(part,torso) or not part.visible or not part.mesh is ArrayMesh or part.mesh.get_faces().size()!=300:return {}
+    var active:bool=model_root.has_meta(GuardPackTextileReview.FLAG)
+    var mat:StandardMaterial3D=part.material_override as StandardMaterial3D
+    if mat.normal_enabled!=active or (mat.albedo_texture!=null)!=active or (mat.roughness_texture!=null)!=active:return {}
+    if active and (mat.normal_texture==null or mat.roughness_texture_channel!=BaseMaterial3D.TEXTURE_CHANNEL_RED):return {}
+    var badges:Array[Dictionary]=[]
+    for label in GuardPackTextileReview.ATTACHMENTS:
+        var badge:MeshInstance3D=torso.get_node_or_null(NodePath(label)) as MeshInstance3D
+        if not GuardHeadComparison._opaque(badge,torso):return {}
+        badges.append({"name":label,"mesh_id":str(badge.mesh.get_instance_id()),"material_id":str(badge.material_override.get_instance_id()),"visible":badge.visible})
+    return {"active":active,"actor":str(model_root.get_instance_id()),"mesh_id":str(part.mesh.get_instance_id()),"material_id":str(mat.get_instance_id()),"triangles":100,"normal_map":active,"albedo_map":active,"roughness_map":active,"attachments":badges}
+
+func _guard_pack_textile_button()->void:
+    if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview):return
+    var actor_id:int=model_root.get_instance_id()
+    var transform:Transform3D=camera.global_transform
+    var size:float=camera.size
+    var viewport_id:int=preview.get_instance_id()
+    var enabled:bool=not model_root.has_meta(GuardPackTextileReview.FLAG)
+    var accepted:bool=GuardPackTextileReview.select(model_root,enabled)
+    if OS.has_feature("web"):
+        _guard_pack_textile_click_serial+=1
+        _guard_pack_textile_click_receipt={"serial":_guard_pack_textile_click_serial,"requested":enabled,"accepted":accepted,
+            "active":model_root.has_meta(GuardPackTextileReview.FLAG),"same_actor":model_root.get_instance_id()==actor_id,
+            "same_camera":camera.global_transform==transform and camera.size==size,"same_viewport":preview.get_instance_id()==viewport_id}
+    if status_label!=null:
+        status_label.text=("Guardia · mochila PBR de prueba" if enabled else "Guardia · mochila original restaurada") if accepted else "Guardia · activa primero blindaje y mochila"
+    if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
+
+func _guard_helmet_panel_evidence()->Dictionary:
+    if not _guard_web_role_active() or not GuardShellComparison.active(model_root):
+        return {}
+    var head:Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
+    if not is_instance_valid(head):return {}
+    var shell:MeshInstance3D=head.get_node_or_null(NodePath(GuardBootFinish.HELMET)) as MeshInstance3D
+    if not GuardHeadComparison._opaque(shell,head) or not shell.visible or not shell.mesh is ArrayMesh or shell.mesh.get_faces().size()!=960:return {}
+    var material:StandardMaterial3D=shell.material_override as StandardMaterial3D
+    var active:bool=model_root.has_meta(GuardHelmetPanelReview.FLAG)
+    if material.normal_enabled!=active:return {}
+    if active and (material.normal_texture==null or material.albedo_texture==null or material.roughness_texture==null):return {}
+    return {"active":active,"actor":str(model_root.get_instance_id()),"mesh_id":str(shell.mesh.get_instance_id()),"material_id":str(material.get_instance_id()),"triangles":320,"normal_map":active}
+
+func _guard_helmet_panel_button()->void:
+    if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview):return
+    var actor_id:int=model_root.get_instance_id()
+    var transform:Transform3D=camera.global_transform
+    var size:float=camera.size
+    var viewport_id:int=preview.get_instance_id()
+    var enabled:bool=not model_root.has_meta(GuardHelmetPanelReview.FLAG)
+    var accepted:bool=GuardHelmetPanelReview.select(model_root,enabled)
+    if OS.has_feature("web"):
+        _guard_helmet_panel_click_serial+=1
+        _guard_helmet_panel_click_receipt={"serial":_guard_helmet_panel_click_serial,"requested":enabled,"accepted":accepted,
+            "active":model_root.has_meta(GuardHelmetPanelReview.FLAG),"same_actor":model_root.get_instance_id()==actor_id,
+            "same_camera":camera.global_transform==transform and camera.size==size,"same_viewport":preview.get_instance_id()==viewport_id}
+    if status_label!=null:
+        status_label.text=("Guardia · casco PBR de prueba" if enabled else "Guardia · casco original") if accepted else "Guardia · activa primero carcasa y cuello"
+    if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
+
+func _guard_mask_studio_evidence()->Dictionary:
+    if not _guard_web_role_active():return {}
+    return GuardMaskStudioModes.evidence(model_root)
+
+func _guard_mask_studio_mode_button()->void:
+    if not _guard_face_focus_available() or _guard_lower_face_review!=2:return
+    var old:int=GuardMaskStudioModes.mode(model_root)
+    if old==0 and not _guard_face_selection_current(2):return
+    var actor_id:int=model_root.get_instance_id()
+    var transform:Transform3D=camera.global_transform
+    var size:float=camera.size
+    var viewport_id:int=preview.get_instance_id()
+    var accepted:bool=GuardMaskStudioModes.cycle(model_root)
+    var current:int=GuardMaskStudioModes.mode(model_root)
+    if OS.has_feature("web"):
+        _guard_mask_mode_click_serial+=1
+        _guard_mask_mode_click_receipt={"serial":_guard_mask_mode_click_serial,"accepted":accepted,
+            "previous":old,"current":current,"same_actor":model_root.get_instance_id()==actor_id,
+            "same_camera":camera.global_transform==transform and camera.size==size,"same_viewport":preview.get_instance_id()==viewport_id}
+    if status_label!=null:
+        status_label.text=("Guardia · máscara 3D "+GuardMaskStudioModes.NAMES[current]) if accepted else "Guardia · activa casco curvo y desactiva acabado superficial"
+    if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
+
 func _guard_face_button(variant: int)->void:
     var before_actor: int=model_root.get_instance_id() if is_instance_valid(model_root) else 0
     var before_variant: int=_guard_lower_face_review
@@ -3410,6 +3967,9 @@ func _guard_grip_compare(enabled: bool,finish: bool=false,detail: bool=false,tri
     if lower_face not in [0,1,2] or (lower_face!=0 and not (enabled and finish and detail and trim and armor and face)):
         return false
     if _role!="line" or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
+        return false
+    if GuardMaskStudioModes.mode(model_root)>0:
+        if status_label!=null:status_label.text="Guardia · vuelve primero a máscara 3D original"
         return false
     if enabled and finish and detail and trim and armor and face and infantry_review_v2 and infantry_review_lod==8 and _guard_inspection_frame and _guard_grip_requested and _guard_finish_requested and _guard_detail_requested and _guard_trim_requested and _guard_armor_requested and _guard_face_requested and _guard_lower_face_review==lower_face:
         # Reject a corrupted live selection rather than rebuilding over it.
@@ -3526,6 +4086,10 @@ func _infantry_review_rebuild(latest: bool, lod: int) -> bool:
             return false
     var previous_damage:int=InfantryV1.damage_stage(model_root)
     var previous: Node3D=model_root
+    # Release old actor-specific browser evidence only after a successful
+    # replacement. Faction, LOD and revision changes reuse this same path.
+    if _role=="line":
+        _guard_clear_web_receipts()
     # Release the old bank synchronously after a successful new build.
     _guard_face_cache_clear(previous.get_instance_id())
     preview.remove_child(previous)
@@ -3538,6 +4102,8 @@ func _infantry_review_rebuild(latest: bool, lod: int) -> bool:
         P06Models.pose_model(_role,model_root,"idle",0.0,Vector2i(0,-1))
     infantry_review_v2=latest
     infantry_review_lod=lod
+    if _guard_face_focus and not _guard_face_focus_available():
+        _guard_face_focus_release()
     _update_camera()
     _update_details()
     if _role in ["infantry_medic","infantry_logistic"]:
@@ -3558,6 +4124,7 @@ func _infantry_review_lod(lod: int) -> void:
     _infantry_helmet_focus=false
     if _infantry_review_rebuild(infantry_review_v2,lod):
         if _role=="line":
+            _guard_face_focus_release()
             _guard_inspection_frame=false
         # Orthographic preview at reduced visual size, not a separate map.
         # LOD8 uses physically rebuilt low-poly geometry; players may still
@@ -3667,7 +4234,8 @@ func _rotate(degrees: float) -> void:
         _a08_stop_spin()
     if _role=="fighter":
         _fighter_stop_spin()
-    elif _role in ["infantry_medic","infantry_sniper","infantry_logistic"]:
+    elif _role in ["infantry_medic","infantry_sniper","infantry_logistic"] or (_role=="line" and _guard_face_focus):
+        # A manual drag must own the visible face angle immediately.
         _medic_cancel_spin()
     super._rotate(degrees)
     if _role in ["fighter","infantry_medic","infantry_sniper","infantry_logistic","bomber"]:
@@ -3787,11 +4355,11 @@ func _fighter_viewport_resized() -> void:
 # Full-body and helmet inspections use the actual visible meshes. During
 # a turntable rotation, the radial envelope conservatively covers EVERY yaw
 # with a single bounds calculation, rather than moving the camera per frame.
-func _medic_projected_bounds(orbit: bool=false) -> Rect2:
+func _medic_projected_bounds(orbit: bool=false,force_head: bool=false) -> Rect2:
     if not is_instance_valid(camera) or not is_instance_valid(model_root):
         return Rect2()
     var head: Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
-    var helmet_only: bool=_infantry_helmet_focus and head!=null
+    var helmet_only: bool=(_infantry_helmet_focus or force_head) and head!=null
     var inverse: Transform3D=camera.global_transform.affine_inverse()
     var axis_x: Vector3=camera.global_transform.basis.x.normalized()
     var axis_y: Vector3=camera.global_transform.basis.y.normalized()
@@ -3827,7 +4395,111 @@ func _medic_projected_bounds(orbit: bool=false) -> Rect2:
 
 # Keep the shared camera transform and the user's zoom. An all-yaw envelope
 # only expands the existing frame when a narrow viewport would clip geometry.
+func _guard_face_focus_available()->bool:
+    return _role=="line" and infantry_review_v2 and infantry_review_lod==8 and _guard_inspection_frame and is_instance_valid(model_root) and model_root.has_meta(GuardFaceFinish.FLAG) and (category_picker==null or category_picker.selected==0)
+
+func _guard_face_focus_release()->void:
+    if not _guard_face_focus:
+        return
+    _guard_face_focus=false
+    _medic_cancel_spin()
+    if is_instance_valid(camera):
+        camera.global_transform=_guard_face_saved_transform
+        camera.size=_guard_face_saved_size
+    _yaw=_guard_face_saved_yaw
+    _zoom=_guard_face_saved_zoom
+    if _role=="line" and is_instance_valid(model_root):
+        model_root.rotation_degrees.y=_yaw
+    if _guard_face_focus_available() and is_instance_valid(preview) and preview.size!=_guard_face_saved_viewport:
+        # A resized screen must refit the original body view, not reuse stale dimensions.
+        _update_camera()
+
+func _guard_face_focus_select(closeup: bool)->void:
+    if not closeup:
+        _guard_face_focus_release()
+    elif not _guard_face_focus_available() or not is_instance_valid(camera):
+        return
+    elif not _guard_face_focus:
+        var head: Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
+        if head==null:
+            return
+        _medic_cancel_spin()
+        _guard_face_saved_transform=camera.global_transform
+        _guard_face_saved_size=camera.size
+        _guard_face_saved_yaw=_yaw
+        _guard_face_saved_zoom=_zoom
+        _guard_face_saved_viewport=preview.size
+        _guard_face_focus=true
+        _yaw=180.0
+        _zoom=1.0
+        model_root.rotation_degrees.y=_yaw
+        _guard_face_focus_fit()
+    _guard_depth_sync()
+    if status_label!=null:
+        status_label.text="Guardia · rostro LOD8 · misma variante y malla" if closeup else "Guardia · cuerpo completo · misma variante y malla"
+    if OS.has_feature("web"):
+        _guard_web_entry_report.call_deferred()
+
+func _guard_face_focus_fit()->void:
+    if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview) or preview.size.x<=0 or preview.size.y<=0:
+        return
+    var head: Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
+    if head==null:
+        return
+    var target: Vector3=head.global_position
+    camera.global_position=target+Vector3(0,0.10,6.3)
+    camera.look_at(target,Vector3.UP)
+    var bounds: Rect2=_medic_projected_bounds(true,true)
+    if not bounds.has_area():
+        return
+    var center: Vector2=bounds.get_center()
+    camera.global_position+=camera.global_transform.basis.x*center.x+camera.global_transform.basis.y*center.y
+    var aspect: float=float(preview.size.x)/float(preview.size.y)
+    var height: float=maxf(bounds.size.y/0.78,bounds.size.x/(0.82*aspect))
+    camera.size=maxf(0.1,height*(aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else 1.0))/maxf(0.35,_zoom)
+
+# Scope the precision improvement to the live Guard inspection, never the
+# common camera or tactical LOD. A full visible-mesh depth envelope prevents
+# clipping and leaves at least one game-space unit of animation margin.
+func _guard_depth_eligible()->bool:
+    return _role=="line" and _guard_inspection_frame and infantry_review_lod==8 and infantry_review_v2 and is_instance_valid(model_root) and is_instance_valid(camera) and (category_picker==null or category_picker.selected==0)
+
+func _guard_depth_release()->void:
+    if _guard_depth_owned and is_instance_valid(camera):
+        camera.near=_guard_depth_saved.x
+        camera.far=_guard_depth_saved.y
+    _guard_depth_owned=false
+    _guard_depth_saved=Vector2.ZERO
+
+func _guard_depth_sync()->void:
+    if not _guard_depth_eligible():
+        _guard_depth_release()
+        return
+    var inverse:Transform3D=camera.global_transform.affine_inverse()
+    var minimum:float=INF
+    var maximum:float=-INF
+    for node in model_root.find_children("*","MeshInstance3D",true,false):
+        var part:=node as MeshInstance3D
+        if part.mesh==null or not part.is_visible_in_tree():continue
+        var local:Transform3D=inverse*part.global_transform
+        var bounds:AABB=part.get_aabb()
+        for corner in range(8):
+            var depth:float=-(local*bounds.get_endpoint(corner)).z
+            minimum=minf(minimum,depth)
+            maximum=maxf(maximum,depth)
+    if not is_finite(minimum) or not is_finite(maximum) or minimum<=GUARD_REVIEW_NEAR+1.0 or maximum>=GUARD_REVIEW_FAR-1.0:
+        _guard_depth_release()
+        return
+    if not _guard_depth_owned:
+        _guard_depth_saved=Vector2(camera.near,camera.far)
+        _guard_depth_owned=true
+    camera.near=GUARD_REVIEW_NEAR
+    camera.far=GUARD_REVIEW_FAR
+
 func _guard_review_camera_fit()->void:
+    if _guard_face_focus:
+        _guard_face_focus_fit()
+        return
     if not is_instance_valid(preview) or not is_instance_valid(camera) or preview.size.x<=0 or preview.size.y<=0:
         return
     var bounds: Rect2=_medic_projected_bounds(true)
@@ -3843,7 +4515,7 @@ func _guard_review_camera_fit()->void:
 func _guard_framing_evidence()->Dictionary:
     if not is_instance_valid(preview) or not is_instance_valid(camera) or preview.size.x<=0 or preview.size.y<=0 or camera.size<=0.0:
         return {}
-    var bounds: Rect2=_medic_projected_bounds()
+    var bounds: Rect2=_medic_projected_bounds(false,_guard_face_focus)
     if not bounds.has_area():
         return {}
     var aspect: float=float(preview.size.x)/float(preview.size.y)
@@ -3861,7 +4533,7 @@ func _guard_framing_evidence()->Dictionary:
         "width_ratio":bounds.size.x/width,"height_ratio":bounds.size.y/height,
         "center_x_ratio":bounds.get_center().x/width,"center_y_ratio":bounds.get_center().y/height,
         "holder_normalized":holder,"zoom":_zoom,"camera_size":camera.size,
-        "inspection":_guard_inspection_frame}
+        "inspection":_guard_inspection_frame,"face_focus":_guard_face_focus}
 
 func _medic_framing_evidence() -> Dictionary:
     if not _medic_camera_owned or not is_instance_valid(preview) or not is_instance_valid(camera) or not is_instance_valid(model_root) or preview.size.y<=0 or camera.size<=0.0:
@@ -6756,9 +7428,12 @@ func _show_p06_fleet(count: int) -> void:
     _update_details()
 
 func _update_camera() -> void:
+    if _guard_depth_owned and not _guard_depth_eligible():
+        _guard_depth_release()
     super._update_camera()
     if _role=="line" and _guard_inspection_frame and infantry_review_lod==8:
         _guard_review_camera_fit()
+        _guard_depth_sync()
     if _role=="bomber":
         _a08_camera_update()
     if _role=="fighter":
@@ -6946,6 +7621,10 @@ func _stage_p06() -> int:
         "tarvoka_apc_v3_damage_stage",0)),0,4)
 
 func _display_role(role: String) -> void:
+    _guard_face_focus_release()
+    _guard_depth_release()
+    if _role=="line":
+        _guard_clear_web_receipts()
     # Role selection unconditionally replaces the preview model.
     _guard_face_cache_clear(_guard_face_cache_owner_id)
     _guard_inspection_frame=false
@@ -6966,9 +7645,15 @@ func _display_role(role: String) -> void:
     _a08_stop()
     _a08_stop_spin()
     if role!="bomber":
+        if _role=="bomber":_a08_clear_web_receipts()
         _a08_review_requested=false
         _a08_cockpit_requested=false
         _a08_exhaust_requested=false
+        _a08_neutral_requested=false
+        _a08_wing_requested=false
+        _a08_ventral_requested=false
+        _a08_ventral_level_requested=0
+        _a08_profile_requested=false
         _a08_release_camera()
     elif _role!="bomber":
         _a08_focus="general"
@@ -7301,6 +7986,10 @@ func _display_role(role: String) -> void:
 
 func _switch_category(index: int) -> void:
     if index!=0:
+        _guard_face_focus_release()
+        _guard_depth_release()
+        if _role=="line":
+            _guard_clear_web_receipts()
         _logistic_v95_requested=false
     if _role=="infantry_logistic":
         _logistic_cancel_motion()
@@ -7311,6 +8000,15 @@ func _switch_category(index: int) -> void:
     _a08_stop()
     _a08_stop_spin()
     if index!=0:
+        if _role=="bomber":_a08_clear_web_receipts()
+        _a08_review_requested=false
+        _a08_cockpit_requested=false
+        _a08_exhaust_requested=false
+        _a08_neutral_requested=false
+        _a08_wing_requested=false
+        _a08_ventral_requested=false
+        _a08_ventral_level_requested=0
+        _a08_profile_requested=false
         _a08_release_camera()
     if index in [0,1] and _role=="infantry_medic":
         _medic_cancel_spin()
@@ -8001,6 +8699,7 @@ func _stop_animation() -> void:
 func _process(delta: float) -> void:
     super._process(delta)
     _guard_web_control_tick(delta)
+    _a08_web_control_tick(delta)
     if _role=="fighter" and is_instance_valid(model_root) and P06Models.fighter_damage_stage(model_root)>=2:
         _effect_time+=maxf(0.0,delta)
         P06Models.animate_fighter_damage(model_root,_effect_time)
@@ -8110,7 +8809,24 @@ func _update_details() -> void:
         detail_label.text="A08 V%s EN REVISIÓN · LOD%d · %d mallas · D%d/4"%[A08PreviewArt.REVISION,int(model_root.get_meta("a08_lod")),P06Models.inspect_meshes(model_root),A08PreviewArt.stage(model_root)]
         status_label.text="A08 · %s · modelo y acciones visuales"%str(Factions.FACTIONS[_faction]["name"])
         if _a08_review_requested:
-            if model_root.has_meta(A08ExhaustReview.FLAG):
+            if model_root.has_meta(A08SatinReview.FLAG):
+                status_label.text+=" · CANDIDATO MANDOS SATINADOS NO FINAL"
+                if model_root.has_meta(A08RoundedProfile.BANK):status_label.text+=" · MORRO REFINADO"
+            elif model_root.has_meta(A08DorsalReview.FLAG):
+                status_label.text+=" · CANDIDATO ACTUADORES DORSALES NO FINAL"
+            elif model_root.has_meta(A08SkinReview.FLAG):
+                status_label.text+=" · CANDIDATO PIEL VENTRAL NO FINAL"
+            elif model_root.has_meta(A08AftReview.FLAG):
+                status_label.text+=" · CANDIDATO REFUERZOS NO FINAL"
+            elif model_root.has_meta(A08ReliefReview.FLAG):
+                status_label.text+=" · CANDIDATO REJILLAS NO FINAL"
+            elif model_root.has_meta(A08VentralReview.FLAG):
+                status_label.text+=" · CANDIDATO VENTRAL NO FINAL"
+            elif model_root.has_meta(A08WingReview.FLAG):
+                status_label.text+=" · CANDIDATO ALAS NO FINAL"
+            elif model_root.has_meta(A08NeutralReview.FLAG):
+                status_label.text+=" · CANDIDATO PANELES NO FINAL"
+            elif model_root.has_meta(A08ExhaustReview.FLAG):
                 status_label.text+=" · CANDIDATO MOTORES NO FINAL"
             elif model_root.has_meta(A08ReviewFinish.COCKPIT_FLAG):
                 status_label.text+=" · CANDIDATO CABINA NO FINAL"
@@ -8380,23 +9096,51 @@ func _a08_stop() -> void:
 
 # Explicit opt-in only. Standard URLs and all tactical builds stay V1.10.3.
 func _a08_review_key(key:String) -> bool:
-    return key.strip_edges().to_lower() in ["revision-estructural","revision-cabina","revision-motores"]
+    return key.strip_edges().to_lower() in ["revision-estructural","revision-cabina","revision-motores","revision-paneles","revision-alas","revision-ventral","revision-rejillas","revision-refuerzos","revision-piel","revision-dorsal","revision-satinado"]
 
 func _a08_set_review(enabled:bool) -> bool:
     return _a08_set_review_mode("structural" if enabled else "standard")
 
 func _a08_set_review_mode(mode:String) -> bool:
-    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or mode not in ["standard","structural","cockpit","exhaust"]:
+    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or mode not in ["standard","structural","cockpit","exhaust","neutral","wing","ventral","relief","aft","skin","dorsal","satin"]:
         return false
+    if mode!="satin":_a08_profile_requested=false
     _a08_review_requested=mode!="standard"
-    _a08_cockpit_requested=mode in ["cockpit","exhaust"]
-    _a08_exhaust_requested=mode=="exhaust"
+    _a08_cockpit_requested=mode in ["cockpit","exhaust","neutral","wing","ventral","relief","aft","skin","dorsal","satin"]
+    _a08_exhaust_requested=mode in ["exhaust","neutral","wing","ventral","relief","aft","skin","dorsal","satin"]
+    _a08_neutral_requested=mode in ["neutral","wing","ventral","relief","aft","skin","dorsal","satin"]
+    _a08_wing_requested=mode in ["wing","ventral","relief","aft","skin","dorsal","satin"]
+    _a08_ventral_requested=mode in ["ventral","relief","aft","skin","dorsal","satin"]
+    _a08_ventral_level_requested=["ventral","relief","aft","skin","dorsal","satin"].find(mode)+1
     _a08_rebuild(_a08_lod,A08PreviewArt.stage(model_root))
-    return (_a08_review_requested==(mode!="standard") and _a08_cockpit_requested==(mode in ["cockpit","exhaust"])
-        and _a08_exhaust_requested==(mode=="exhaust")
+    return (_a08_review_requested==(mode!="standard") and _a08_cockpit_requested==(mode in ["cockpit","exhaust","neutral","wing","ventral","relief","aft","skin","dorsal","satin"])
+        and _a08_exhaust_requested==(mode in ["exhaust","neutral","wing","ventral","relief","aft","skin","dorsal","satin"])
+        and _a08_neutral_requested==(mode in ["neutral","wing","ventral","relief","aft","skin","dorsal","satin"])
+        and _a08_wing_requested==(mode in ["wing","ventral","relief","aft","skin","dorsal","satin"])
+        and _a08_ventral_requested==(mode in ["ventral","relief","aft","skin","dorsal","satin"])
+        and _a08_ventral_level_requested==["ventral","relief","aft","skin","dorsal","satin"].find(mode)+1
         and model_root.has_meta(A08ReviewFinish.STRUCTURE_FLAG)==(mode!="standard" and _a08_lod==13)
-        and model_root.has_meta(A08ReviewFinish.COCKPIT_FLAG)==((mode in ["cockpit","exhaust"]) and _a08_lod==13)
-        and model_root.has_meta(A08ExhaustReview.FLAG)==(mode=="exhaust" and _a08_lod==13))
+        and model_root.has_meta(A08ReviewFinish.COCKPIT_FLAG)==((mode in ["cockpit","exhaust","neutral","wing","ventral","relief","aft","skin","dorsal","satin"]) and _a08_lod==13)
+        and model_root.has_meta(A08ExhaustReview.FLAG)==((mode in ["exhaust","neutral","wing","ventral","relief","aft","skin","dorsal","satin"]) and _a08_lod==13)
+        and model_root.has_meta(A08NeutralReview.FLAG)==((mode in ["neutral","wing","ventral","relief","aft","skin","dorsal","satin"]) and _a08_lod==13)
+        and model_root.has_meta(A08SeatedWingReview.FLAG)==((mode in ["wing","ventral","relief","aft","skin","dorsal","satin"]) and _a08_lod==13)
+        and model_root.has_meta(A08WingReview.FLAG)==((mode in ["wing","ventral","relief","aft","skin","dorsal","satin"]) and _a08_lod==13)
+        and model_root.has_meta(A08VentralReview.FLAG)==((mode in ["ventral","relief","aft","skin","dorsal","satin"]) and _a08_lod==13)
+        and A08VentralStack.level(model_root)==(_a08_ventral_level_requested if _a08_lod==13 else 0))
+
+# Native opt-in uses the same actual actor-rebuild path as the browser key.
+# Low LODs retain the request but must never contain the experimental mesh.
+func _a08_profile_key(key:String)->bool:
+    return key.strip_edges().to_lower()=="refinado"
+
+func _a08_set_profile_review(enabled:bool)->bool:
+    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or _a08_ventral_level_requested!=6:
+        return false
+    if _a08_profile_requested==enabled:
+        return model_root.has_meta(A08RoundedProfile.BANK)==(enabled and _a08_lod==13)
+    _a08_profile_requested=enabled
+    _a08_rebuild(_a08_lod,A08PreviewArt.stage(model_root))
+    return _a08_profile_requested==enabled and model_root.has_meta(A08RoundedProfile.BANK)==(enabled and _a08_lod==13)
 
 func _a08_rebuild(lod: int,stage: int) -> void:
     if _role!="bomber" or lod not in [6,8,13]:
@@ -8404,20 +9148,32 @@ func _a08_rebuild(lod: int,stage: int) -> void:
     _a08_stop()
     var replacement:Node3D
     if _a08_review_requested and lod==13:
-        replacement=A08PreviewArt.build(_faction,lod,true,true,true,true,true,true,true,true,true,_a08_cockpit_requested,_a08_exhaust_requested)
-        if (not A08PreviewArt.has_model(replacement) or not replacement.has_meta(A08ReviewFinish.STRUCTURE_FLAG)
+        replacement=A08PreviewArt.build(_faction,lod,true,true,true,true,true,true,true,true,true,_a08_cockpit_requested,_a08_exhaust_requested,_a08_neutral_requested,_a08_wing_requested,_a08_wing_requested)
+        var ventral_ok:bool=not _a08_ventral_requested or A08VentralStack.set_level(replacement,_a08_ventral_level_requested)
+        if (not ventral_ok or not A08PreviewArt.has_model(replacement) or not replacement.has_meta(A08ReviewFinish.STRUCTURE_FLAG)
                 or (_a08_cockpit_requested and not replacement.has_meta(A08ReviewFinish.COCKPIT_FLAG))
-                or (_a08_exhaust_requested and not replacement.has_meta(A08ExhaustReview.FLAG))):
+                or (_a08_exhaust_requested and not replacement.has_meta(A08ExhaustReview.FLAG))
+                or (_a08_neutral_requested and not replacement.has_meta(A08NeutralReview.FLAG))
+                or (_a08_wing_requested and (not replacement.has_meta(A08SeatedWingReview.FLAG) or not replacement.has_meta(A08WingReview.FLAG)))):
             if is_instance_valid(replacement): replacement.free()
             _a08_review_requested=false
             _a08_cockpit_requested=false
             _a08_exhaust_requested=false
+            _a08_neutral_requested=false
+            _a08_wing_requested=false
+            _a08_ventral_requested=false
+            _a08_ventral_level_requested=0
+            _a08_profile_requested=false
             push_error("A08 optional candidate failed; restoring published default")
             replacement=P06Models.build("bomber",_faction,true,lod)
     else:
         replacement=P06Models.build("bomber",_faction,true,lod)
     if not A08PreviewArt.has_model(replacement):
         return
+    if _a08_profile_requested and lod==13:
+        if _a08_ventral_level_requested!=6 or not A08RoundedProfile.apply(replacement):
+            _a08_profile_requested=false
+            push_error("A08 rounded profile opt-in rejected; preserving original satin candidate")
     if model_root!=null:
         preview.remove_child(model_root)
         model_root.queue_free()
@@ -8449,6 +9205,10 @@ func _a08_play(kind: String) -> void:
 func _a08_tick(t: float,art: Node3D,kind: String,stage: int) -> void:
     if _role=="bomber" and is_instance_valid(art) and art==model_root:
         A08PreviewArt.pose(art,kind,t,stage)
+        if kind=="attack" and _a08_last_action=="a08_attack":
+            var door:=art.get_node_or_null("Airframe/Bay/Door_1") as Node3D
+            if door!=null:
+                _a08_action_peak=maxf(_a08_action_peak,absf(door.rotation.z))
 
 func _a08_done(art: Node3D) -> void:
     _a08_tween=null
@@ -8467,6 +9227,8 @@ func _a08_release_camera() -> void:
         _a08_fill.hide()
     if _a08_camera_owned and is_instance_valid(camera):
         camera.global_transform=_a08_saved_camera
+        camera.near=_a08_saved_clip.x
+        camera.far=_a08_saved_clip.y
     _a08_camera_owned=false
     _a08_focus="general"
 
@@ -8474,7 +9236,7 @@ func _a08_look(focus: String) -> void:
     if _role!="bomber" or not A08PreviewArt.has_model(model_root) or focus not in ["general","front","rear","left","right","top","bottom","engines"]:
         return
     if focus=="engines":
-        if not _a08_exhaust_requested or not model_root.has_meta(A08ExhaustReview.FLAG) or A08PreviewArt.stage(model_root)!=0:
+        if _a08_neutral_requested or not _a08_exhaust_requested or not model_root.has_meta(A08ExhaustReview.FLAG) or A08PreviewArt.stage(model_root)!=0:
             return
         _a08_stop()
     _a08_stop_spin()
@@ -8512,8 +9274,13 @@ func _a08_camera_update(conservative: bool=false) -> void:
         return
     if not _a08_camera_owned:
         _a08_saved_camera=camera.global_transform
+        _a08_saved_clip=Vector2(camera.near,camera.far)
         _a08_camera_owned=true
-    if _a08_focus=="engines" and (conservative or not _a08_exhaust_requested or not model_root.has_meta(A08ExhaustReview.FLAG) or A08PreviewArt.stage(model_root)!=0):
+    # Orthographic inspection only: narrow depth range to avoid depth-buffer
+    # ambiguity between close, seated surfaces. Preserve shared camera on exit.
+    camera.near=A08_REVIEW_NEAR
+    camera.far=A08_REVIEW_FAR
+    if _a08_focus=="engines" and (conservative or _a08_neutral_requested or not _a08_exhaust_requested or not model_root.has_meta(A08ExhaustReview.FLAG) or A08PreviewArt.stage(model_root)!=0):
         _a08_focus="rear"
         _yaw=0.0
         _zoom=1.0
@@ -8592,6 +9359,145 @@ func _a08_spin_done(art: Node3D) -> void:
         _a08_camera_update()
 
 # Runtime receipt from the actual shared native viewport, not HTML claims.
+# Read actual inspection hardware, not just the actor's review flag.
+# This evidence is read-only and uses the six existing native mesh instances.
+# Project the actual vertices of each fitting through the same native camera.
+# The browser consumes only normalized coordinates, never a new render rig.
+func _a08_fitting_screen_rect(part:MeshInstance3D,vertices:PackedVector3Array)->Array[float]:
+    if not is_instance_valid(model_holder) or not is_instance_valid(preview) or not is_instance_valid(camera) or preview.size.x<=0 or preview.size.y<=0 or vertices.is_empty():
+        return []
+    var holder:Array[float]=_guard_control_full_rect(model_holder)
+    if holder.size()!=4:return []
+    var low:=Vector2(INF,INF)
+    var high:=Vector2(-INF,-INF)
+    for vertex in vertices:
+        var world:Vector3=part.global_transform*vertex
+        if camera.is_position_behind(world):return []
+        var pixel:Vector2=camera.unproject_position(world)/Vector2(preview.size)
+        low=low.min(pixel)
+        high=high.max(pixel)
+    var origin:=Vector2(holder[0],holder[1])
+    var extent:=Vector2(holder[2],holder[3])-origin
+    var first:Vector2=origin+low*extent
+    var last:Vector2=origin+high*extent
+    return [first.x,first.y,last.x,last.y]
+
+func _a08_wing_fitting_evidence()->Dictionary:
+    if _role!="bomber" or not is_instance_valid(model_root) or int(model_root.get_meta("a08_lod",0))!=13 or not model_root.has_meta(A08WingReview.FLAG) or not model_root.has_meta(A08SeatedWingReview.FLAG):
+        return {}
+    var parts:Array[Dictionary]=[]
+    var materials:Dictionary={}
+    var atlases:Dictionary={}
+    var visible_count:int=0
+    var triangles:int=0
+    for side in [-1,1]:
+        for names in [["LeadingEdgeArmor","ReviewLeadingJoint"],["DorsalShoulder","ReviewShoulderService"],["OuterWing","ReviewOuterService"]]:
+            var path:String="Airframe/Wing_%d/%s/%s"%[side,names[0],names[1]]
+            var part:=model_root.get_node_or_null(NodePath(path)) as MeshInstance3D
+            if part==null or not part.mesh is ArrayMesh or part.mesh.get_surface_count()!=1 or part.mesh.get_faces().size()!=84:
+                return {}
+            var support:=part.get_parent() as MeshInstance3D
+            var mat:=part.material_override as StandardMaterial3D
+            if support==null or support.name!=StringName(names[0]) or str(part.get_meta("a08_wing_join_support",""))!=str(support.name) or mat==null:
+                return {}
+            if mat.albedo_texture==null or mat.roughness_texture==null or mat.albedo_texture!=A08WingReview._plate_atlas(false) or mat.roughness_texture!=A08WingReview._plate_atlas(true):
+                return {}
+            var arrays:Array=part.mesh.surface_get_arrays(0)
+            var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+            var uv:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
+            if vertices.is_empty() or uv.size()!=vertices.size():
+                return {}
+            var visible:bool=part.is_visible_in_tree()
+            var opaque:bool=mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and mat.albedo_color.a>=0.999
+            if not opaque or not part.visible or visible!=support.is_visible_in_tree() or mat.texture_repeat or mat.texture_filter!=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS:
+                return {}
+            materials[mat.get_instance_id()]=true
+            atlases[mat.albedo_texture.get_instance_id()]=true
+            atlases[mat.roughness_texture.get_instance_id()]=true
+            triangles+=28
+            if visible:visible_count+=1
+            parts.append({"path":path,"triangles":28,"vertices":vertices.size(),"uv_count":uv.size(),"visible":visible,"support_visible":support.is_visible_in_tree(),"opaque":opaque,
+                "albedo_size":[mat.albedo_texture.get_width(),mat.albedo_texture.get_height()],"roughness_size":[mat.roughness_texture.get_width(),mat.roughness_texture.get_height()],
+                "screen_rect":_a08_fitting_screen_rect(part,vertices) if visible else []})
+    if parts.size()!=6 or materials.size()!=2 or atlases.size()!=2:
+        return {}
+    return {"parts":parts,"triangles":triangles,"visible_count":visible_count,"materials":materials.size(),"atlases":atlases.size(),"holder":_guard_control_full_rect(model_holder)}
+
+func _a08_ventral_fitting_evidence()->Dictionary:
+    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or not model_root.has_meta(A08VentralReview.FLAG):
+        return {}
+    var parts:=A08VentralReview.parts(model_root)
+    if parts.size()!=4:return {}
+    var rows:Array[Dictionary]=[]
+    var material:StandardMaterial3D=null
+    var shared:=model_root.get_node_or_null("Airframe/Wing_-1/DorsalShoulder/ReviewShoulderService") as MeshInstance3D
+    if shared==null:return {}
+    for part in parts:
+        var support:=part.get_parent() as MeshInstance3D
+        var mat:=part.material_override as StandardMaterial3D
+        if support==null or str(support.name)!="Fuselage" or mat==null or mat!=shared.material_override or part.mesh==null or part.mesh.get_faces().size()!=96 or part.mesh.get_surface_count()!=1:return {}
+        if mat.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED or mat.albedo_texture!=A08WingReview._plate_atlas(false) or mat.roughness_texture!=A08WingReview._plate_atlas(true):return {}
+        if material!=null and material!=mat:return {}
+        material=mat
+        var arrays:Array=part.mesh.surface_get_arrays(0)
+        var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+        var uv:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
+        if uv.size()!=vertices.size() or not part.visible or part.is_visible_in_tree()!=support.is_visible_in_tree():return {}
+        rows.append({"path":str(model_root.get_path_to(part)),"triangles":32,"uv_count":uv.size(),"visible":part.is_visible_in_tree(),"screen_rect":_a08_fitting_screen_rect(part,vertices) if part.is_visible_in_tree() else []})
+    return {"parts":rows,"triangles":128,"materials":1,"new_materials":0,"new_textures":0,"holder":_guard_control_full_rect(model_holder)}
+
+func _a08_stack_evidence()->Dictionary:
+    var active:int=A08VentralStack.level(model_root)
+    if active<0:return {}
+    var groups:Array[Dictionary]=[]
+    var material:Material=null
+    var plates:=A08VentralReview.parts(model_root)
+    if not plates.is_empty():material=plates[0].material_override
+    for parts in [A08ReliefReview.parts(model_root),A08AftReview.parts(model_root)]:
+        var rows:Array[Dictionary]=[]
+        for part in parts:
+            if part.mesh==null or part.material_override!=material or part.mesh.get_surface_count()!=1:return {}
+            var arrays:Array=part.mesh.surface_get_arrays(0)
+            var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+            var uv:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
+            if uv.size()!=vertices.size():return {}
+            rows.append({"path":str(model_root.get_path_to(part)),"triangles":int(part.mesh.get_faces().size()/3.0),"visible":part.is_visible_in_tree(),"uv_count":uv.size(),"screen_rect":_a08_fitting_screen_rect(part,vertices) if part.is_visible_in_tree() else []})
+        groups.append({"parts":rows})
+    var result:Dictionary={"requested":_a08_ventral_level_requested,"active":active,"relief":groups[0]["parts"],"aft":groups[1]["parts"],"holder":_guard_control_full_rect(model_holder)}
+    if _a08_ventral_level_requested>=4:
+        result["skin"]={"active":active>=4,"mesh_delta":0,"triangle_delta":0,"materials":0,"textures":0}
+        if active>=4:
+            var hull:=model_root.get_node_or_null("Airframe/Fuselage") as MeshInstance3D
+            var mat:=hull.material_override as StandardMaterial3D if hull!=null else null
+            if mat==null or mat.albedo_texture!=A08SkinReview.texture(false) or mat.roughness_texture!=A08SkinReview.texture(true):return {}
+            result["skin"]["materials"]=1
+            result["skin"]["textures"]=2
+            result["skin"]["size"]=[mat.albedo_texture.get_width(),mat.albedo_texture.get_height()]
+            result["skin"]["path"]=str(model_root.get_path_to(hull))
+            result["skin"]["screen_rect"]=_a08_fitting_screen_rect(hull,hull.mesh.get_faces())
+    if _a08_ventral_level_requested>=5:
+        var dorsal_rows:Array[Dictionary]=[]
+        for part in A08DorsalReview.parts(model_root):
+            var arrays:Array=part.mesh.surface_get_arrays(0)
+            var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+            var uv:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
+            if uv.size()!=vertices.size():return {}
+            dorsal_rows.append({"path":str(model_root.get_path_to(part)),"triangles":int(part.mesh.get_faces().size()/3.0),"uv_count":uv.size(),"visible":part.is_visible_in_tree(),"screen_rect":_a08_fitting_screen_rect(part,vertices) if part.is_visible_in_tree() else []})
+        result["dorsal"]={"active":active>=5,"parts":dorsal_rows,"triangles":int(model_root.get_meta("a08_dorsal_control_triangles",0)),"new_materials":0,"new_textures":0}
+    if _a08_ventral_level_requested==6:
+        var satin_rows:Array[Dictionary]=[]
+        if active==6:
+            var satin_material:=model_root.get_meta(A08SatinReview.ACTIVE) as StandardMaterial3D
+            if satin_material==null or satin_material.albedo_texture!=A08SatinReview.texture(false) or satin_material.roughness_texture!=A08SatinReview.texture(true):return {}
+            for part in A08SatinReview.parts(model_root):
+                var arrays:Array=part.mesh.surface_get_arrays(0)
+                var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+                var uv:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
+                if uv.size()!=vertices.size() or part.material_override!=satin_material:return {}
+                satin_rows.append({"path":str(model_root.get_path_to(part)),"triangles":int(part.mesh.get_faces().size()/3.0),"uv_count":uv.size(),"visible":part.is_visible_in_tree(),"screen_rect":_a08_fitting_screen_rect(part,vertices) if part.is_visible_in_tree() else []})
+        result["satin"]={"active":active==6,"parts":satin_rows,"mesh_delta":0,"triangle_delta":0,"materials":1 if active==6 else 0,"textures":2 if active==6 else 0,"size":[128,128] if active==6 else []}
+    return result
+
 func _a08_entry_evidence() -> Dictionary:
     if _role!="bomber" or not A08PreviewArt.has_model(model_root) or category_picker==null or category_picker.selected!=0:
         return {}
@@ -8615,20 +9521,121 @@ func _a08_entry_evidence() -> Dictionary:
         if spec.has("action"):
             actions.append(str(spec["action"]))
     var result:Dictionary={"role":_role,"revision":str(model_root.get_meta("a08_revision","")),"same_selector":role_picker.selected==P06Models.ROLES.find("bomber"),"lod":int(model_root.get_meta("a08_lod",0)),"stage":A08PreviewArt.stage(model_root),"factions":faction_picker.item_count,"damage_states":damage_picker.item_count,"visible_meshes":meshes,"triangles":triangles,"transparent":transparent,"actions":actions,"width_ratio":bounds.size.x/maxf(0.001,h*aspect),"height_ratio":bounds.size.y/maxf(0.001,h)}
+    result["model_holder"]=_guard_control_full_rect(model_holder)
+    if _a08_profile_requested:
+        result["rounded_profile"]={"requested":true,"active":model_root.has_meta(A08RoundedProfile.BANK),"proof":A08RoundedProfile.evidence(model_root)}
+    if _a08_focus=="bottom" and _a08_wing_requested:
+        result["focus"]="bottom"
+    elif _a08_focus=="top" and _a08_ventral_level_requested>=4:
+        result["focus"]="top"
     if _a08_focus=="engines":
         result["focus"]="engines"
         result["center_x_ratio"]=bounds.get_center().x/maxf(0.001,h*aspect)
         result["center_y_ratio"]=bounds.get_center().y/maxf(0.001,h)
     if _a08_review_requested:
-        result["review"]="exhaust" if _a08_exhaust_requested else ("cockpit" if _a08_cockpit_requested else "structural")
-        result["review_active"]=model_root.has_meta(A08ExhaustReview.FLAG if _a08_exhaust_requested else (A08ReviewFinish.COCKPIT_FLAG if _a08_cockpit_requested else A08ReviewFinish.STRUCTURE_FLAG))
-        result["review_extra_triangles"]=int(model_root.get_meta("a08_structure_triangles",0))+int(model_root.get_meta("a08_cockpit_triangles",0))+int(model_root.get_meta("a08_exhaust_triangles",0))
+        result["review"]=["ventral","relief","aft","skin","dorsal","satin"][_a08_ventral_level_requested-1] if _a08_ventral_requested else ("wing" if _a08_wing_requested else ("neutral" if _a08_neutral_requested else ("exhaust" if _a08_exhaust_requested else ("cockpit" if _a08_cockpit_requested else "structural"))))
+        result["review_active"]=model_root.has_meta((A08SkinReview.FLAG if _a08_ventral_level_requested==4 else (A08AftReview.FLAG if _a08_ventral_level_requested==3 else (A08ReliefReview.FLAG if _a08_ventral_level_requested==2 else A08VentralReview.FLAG))) if _a08_ventral_requested else (A08WingReview.FLAG if _a08_wing_requested else (A08NeutralReview.FLAG if _a08_neutral_requested else (A08ExhaustReview.FLAG if _a08_exhaust_requested else (A08ReviewFinish.COCKPIT_FLAG if _a08_cockpit_requested else A08ReviewFinish.STRUCTURE_FLAG)))))
+        result["review_extra_triangles"]=int(model_root.get_meta("a08_structure_triangles",0))+int(model_root.get_meta("a08_cockpit_triangles",0))+int(model_root.get_meta("a08_exhaust_triangles",0))+int(model_root.get_meta("a08_wing_join_triangles",0))+int(model_root.get_meta("a08_ventral_triangles",0))+int(model_root.get_meta("a08_ventral_relief_triangles",0))+int(model_root.get_meta("a08_aft_rail_triangles",0))
+        if _a08_ventral_level_requested>=5:
+            result["review_active"]=model_root.has_meta(A08SatinReview.FLAG if _a08_ventral_level_requested==6 else A08DorsalReview.FLAG)
+            result["review_extra_triangles"]+=int(model_root.get_meta("a08_dorsal_control_triangles",0))
+        if _a08_wing_requested and result["review_active"]:
+            result["wing_fittings"]=_a08_wing_fitting_evidence()
+        if _a08_ventral_requested and result["review_active"]:
+            result["ventral_fittings"]=_a08_ventral_fitting_evidence()
+        if _a08_ventral_level_requested>=2:
+            result["ventral_stack"]=_a08_stack_evidence()
     return result
+
+# Only native Control bounds and live actor state are exposed; there is no
+# browser-callable action API. Use the same clipping rules as Guard.
+func _a08_web_controls_snapshot()->Dictionary:
+    if _role!="bomber" or category_picker==null or category_picker.selected!=0 or not A08PreviewArt.has_model(model_root) or not is_instance_valid(studio_animation_inventory):
+        return {}
+    var result:Dictionary={"role":"bomber","tab":studio_active_tab,"animate_tab":_logistic_control_rect(studio_tab_animations),"buttons":{},"scroll":[],"scrollbar":{}}
+    var ancestor:Node=studio_animation_inventory.get_parent()
+    while ancestor!=null:
+        if ancestor is ScrollContainer:
+            var scroll:=ancestor as ScrollContainer
+            result["scroll"]=_guard_control_full_rect(scroll)
+            var bar:VScrollBar=scroll.get_v_scroll_bar()
+            if is_instance_valid(bar) and bar.is_visible_in_tree():
+                result["scrollbar"]={"rect":_guard_control_full_rect(bar),"value":bar.value,"min":bar.min_value,"max":bar.max_value,"page":bar.page}
+            break
+        ancestor=ancestor.get_parent()
+    for node in studio_animation_inventory.find_children("*","Button",true,false):
+        var button:=node as Button
+        var key:String=str(button.get_meta("a08_native_action",""))
+        if key.is_empty():continue
+        var text_width:float=button.get_theme_font("font").get_string_size(button.text,HORIZONTAL_ALIGNMENT_LEFT,-1,button.get_theme_font_size("font_size")).x
+        var padding:float=button.get_theme_stylebox("normal").get_minimum_size().x
+        result["buttons"][key]={"visible":_logistic_control_rect(button),"full":_guard_control_full_rect(button),"label_fits":button.size.x>=text_width+padding}
+    var lod:int=int(model_root.get_meta("a08_lod",0))
+    var wing_active:bool=model_root.has_meta(A08WingReview.FLAG)
+    var wing_visible:int=0
+    if wing_active:
+        for side in [-1,1]:
+            for names in [["LeadingEdgeArmor","ReviewLeadingJoint"],["DorsalShoulder","ReviewShoulderService"],["OuterWing","ReviewOuterService"]]:
+                var fitting:=model_root.get_node_or_null("Airframe/Wing_%d/%s/%s"%[side,names[0],names[1]]) as MeshInstance3D
+                if fitting!=null and fitting.is_visible_in_tree():wing_visible+=1
+    var door:=model_root.get_node_or_null("Airframe/Bay/Door_1") as Node3D
+    result["state"]={"actor":str(model_root.get_instance_id()),"lod":lod,"stage":A08PreviewArt.stage(model_root),"wing_requested":_a08_wing_requested,"wing_active":wing_active,"wing_visible":wing_visible,"playing":_a08_tween!=null and _a08_tween.is_running(),"bay_angle":absf(door.rotation.z) if door!=null else -1.0}
+    if _a08_ventral_requested:
+        result["state"]["ventral_requested"]=true
+        result["state"]["ventral_active"]=model_root.has_meta(A08VentralReview.FLAG)
+        var ventral_visible:int=0
+        for part in A08VentralReview.parts(model_root):
+            if part.is_visible_in_tree():ventral_visible+=1
+        result["state"]["ventral_visible"]=ventral_visible
+        if _a08_ventral_level_requested>=2:
+            result["state"]["ventral_stack_requested"]=_a08_ventral_level_requested
+            result["state"]["ventral_stack_active"]=A08VentralStack.level(model_root)
+        if _a08_ventral_level_requested>=5:
+            var dorsal_visible:int=0
+            for part in A08DorsalReview.parts(model_root):
+                if part.is_visible_in_tree():dorsal_visible+=1
+            result["state"]["dorsal_visible"]=dorsal_visible
+        if _a08_ventral_level_requested==6:
+            var satin_visible:int=0
+            if model_root.has_meta(A08SatinReview.FLAG):
+                for part in A08SatinReview.parts(model_root):
+                    if part.is_visible_in_tree():satin_visible+=1
+            result["state"]["satin_visible"]=satin_visible
+    if _a08_profile_requested:
+        result["state"]["rounded_profile_requested"]=true
+        result["state"]["rounded_profile_active"]=model_root.has_meta(A08RoundedProfile.BANK)
+    result["last"]={"serial":_a08_action_serial,"action":_a08_last_action,"peak_bay_angle":_a08_action_peak}
+    return result
+
+func _a08_clear_web_receipts()->void:
+    _a08_control_last=""
+    _a08_last_action=""
+    _a08_action_peak=0.0
+    if OS.has_feature("web"):
+        JavaScriptBridge.eval("window.__tarvokaA08Controls={};window.__tarvokaA08Entry={}",true)
+
+func _a08_web_control_tick(delta:float)->void:
+    if not OS.has_feature("web"):return
+    var active:bool=_role=="bomber" and category_picker!=null and category_picker.selected==0
+    if not active and _a08_control_last.is_empty():return
+    _a08_control_clock+=maxf(0.0,delta)
+    if _a08_control_clock<0.20:return
+    _a08_control_clock=0.0
+    var snapshot:Dictionary=_a08_web_controls_snapshot()
+    if snapshot.is_empty():
+        if not _a08_control_last.is_empty():_a08_clear_web_receipts()
+        return
+    var encoded:String=JSON.stringify(snapshot)
+    if encoded!=_a08_control_last:
+        JavaScriptBridge.eval("window.__tarvokaA08Controls="+encoded,true)
+        _a08_control_last=encoded
 
 func _a08_web_entry_report() -> void:
     if not OS.has_feature("web"):
         return
     await get_tree().process_frame
     await get_tree().process_frame
-    if _role=="bomber":
+    if _role=="bomber" and category_picker!=null and category_picker.selected==0:
         JavaScriptBridge.eval("window.__tarvokaA08Entry="+JSON.stringify(_a08_entry_evidence()),true)
+    else:
+        _a08_clear_web_receipts()
