@@ -12,6 +12,7 @@ const BANK:String=FLAG+"_bank"
 const UV=preload("res://scripts/ui/InfantryGuardHelmetPanelReview.gd")
 const BODY:String=Pack.BODY
 const ATTACHMENTS:Array[String]=[Pack.PANEL,Pack.LEGACY,Pack.CLASP,"V2_CinchaPortaequipo_-1","V2_CinchaPortaequipo_1","V2_FaccionCincha_-1","V2_FaccionCincha_1"]
+const EXPECTED_VISIBILITY:Array[bool]=[true,false,true,true,true,true,true]
 const SIZE:Vector2i=Vector2i(128,128)
 
 static func _distance(p:Vector2,c:Vector2,half:Vector2,r:float)->float:
@@ -134,20 +135,21 @@ static func mesh_with_uv(source:ArrayMesh)->ArrayMesh:
 
 static func _attachments(torso:Node3D)->Array[Dictionary]:
     var result:Array[Dictionary]=[]
-    for label in ATTACHMENTS:
-        var badge:MeshInstance3D=torso.get_node_or_null(NodePath(label)) as MeshInstance3D
-        if not Head._opaque(badge,torso):return []
+    for i in range(ATTACHMENTS.size()):
+        var badge:MeshInstance3D=torso.get_node_or_null(NodePath(ATTACHMENTS[i])) as MeshInstance3D
+        if not Head._opaque(badge,torso) or badge.visible!=EXPECTED_VISIBILITY[i]:return []
         result.append({"id":badge.get_instance_id(),"mesh":badge.mesh,"material":badge.material_override,"transform":badge.transform,"visible":badge.visible})
     return result
 
 static func select(actor:Node3D,enabled:bool)->bool:
     if not is_instance_valid(actor) or actor.is_queued_for_deletion() or str(actor.get_meta("tarvoka_infantry_role",""))!="line" or int(actor.get_meta("tarvoka_infantry_lod",0))!=8 or not bool(actor.get_meta(Armor.FLAG,false)) or not bool(actor.get_meta(Pack.FLAG,false)):return false
     var torso:Node3D=actor.find_child("TorsoRig",true,false) as Node3D
-    if not is_instance_valid(torso):return false
+    if not is_instance_valid(torso) or torso.is_queued_for_deletion():return false
     var part:MeshInstance3D=torso.get_node_or_null(NodePath(BODY)) as MeshInstance3D
     var attachments:Array[Dictionary]=_attachments(torso)
-    if not Head._opaque(part,torso) or not part.visible or not part.mesh is ArrayMesh or attachments.size()!=ATTACHMENTS.size() or not attachments[0]["visible"] or attachments[1]["visible"] or not attachments[2]["visible"]:return false
+    if not Head._opaque(part,torso) or not part.visible or not part.mesh is ArrayMesh or attachments.size()!=ATTACHMENTS.size():return false
     var active:bool=actor.has_meta(FLAG)
+    if active and actor.get_meta(FLAG)!=true:return false
     var bank:Dictionary={}
     if actor.has_meta(BANK):
         var stored:Variant=actor.get_meta(BANK)
