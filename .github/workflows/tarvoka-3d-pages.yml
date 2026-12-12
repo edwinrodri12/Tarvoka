@@ -1455,6 +1455,16 @@ jobs:
             node --check /tmp/tarvoka-guard-mask-modes/check_guard_mask_studio_modes_webgl.cjs
             (cd /tmp/tarvoka-guard-mask-modes && sha256sum *.cjs *.py > SHA256SUMS)
           fi
+          # Preserve the exact candidate mobile verifier before source overlay cleanup.
+          # Only the M03 integration review consumes this isolated helper set.
+          if test -s hq-android-v15/tools/check_m03_mobile_touch.cjs; then
+            mkdir -p /tmp/tarvoka-m03-replay-tools
+            for file in check_m03_mobile_touch.cjs review_m03_mobile_touch.py review_m03_cross_proof.py review_m07_cross_proof.py review_m01_evidence.py review_m03_evidence.py; do
+              test -s "hq-android-v15/tools/$file"
+              cp "hq-android-v15/tools/$file" /tmp/tarvoka-m03-replay-tools/
+              cmp "hq-android-v15/tools/$file" "/tmp/tarvoka-m03-replay-tools/$file"
+            done
+          fi
           rm -rf hq-android-v15
           test "$(find assets/buildings/hq_v15 -maxdepth 1 -name '*.png' | wc -l)" -eq 9
       # The main terrain visualizer already imports civilian city V5 types,
@@ -5484,6 +5494,72 @@ jobs:
           name: tarvoka-m03-shared-studio-browser
           path: build/qa/m03-browser/
           if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Preserve exact M03 review package and run independent mobile touch on it
+        if: github.event_name == 'pull_request' && startsWith(github.event.pull_request.head.ref, 'integration/m03-')
+        shell: bash
+        env:
+          M03_EXPECTED_SOURCE: ${{ steps.studio_identity.outputs.source_commit }}
+          M03_EXPECTED_BUNDLE: ${{ steps.studio_identity.outputs.bundle_sha256 }}
+          M03_ARCHIVE_ROOT: ${{ github.workspace }}/build/web
+          M03_TOUCH_BASE: http://127.0.0.1:8137/
+        run: |
+          set -euo pipefail
+          test -s build/web/index.pck
+          test -s build/qa/m03-browser/report.json
+          test -s /tmp/tarvoka-m03-replay-tools/check_m03_mobile_touch.cjs
+          mkdir -p build/qa/m03-exact-review
+          # Preserve actual served files, before Pages' short-lived deployment artifact.
+          # A regular 14-day artifact retains the exact bytes even for an undeployed PR.
+          tar -C build/web -cf build/qa/m03-exact-review/artifact.tar .
+          python3 - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_STORED, ZIP_DEFLATED
+          out=Path('build/qa/m03-exact-review')
+          web=Path('build/qa/m03-browser')
+          manifest=json.loads((web/'studio-version.json').read_text())
+          assert manifest['source_commit']==os.environ['M03_EXPECTED_SOURCE']
+          assert manifest['bundle_sha256']==os.environ['M03_EXPECTED_BUNDLE']
+          assert hashlib.sha256(Path('build/web/index.pck').read_bytes()).hexdigest()==manifest['bundle_sha256']
+          with ZipFile('/tmp/m03-exact-review.zip','w',compression=ZIP_STORED) as archive:
+              archive.write(out/'artifact.tar','artifact.tar')
+          with ZipFile('/tmp/m03-exact-browser.zip','w',compression=ZIP_DEFLATED) as archive:
+              for path in sorted(web.rglob('*')):
+                  if path.is_file():
+                      archive.write(path,path.relative_to(web).as_posix())
+          PY
+          sha256sum build/qa/m03-exact-review/artifact.tar > build/qa/m03-exact-review/tar-sha256.txt
+          # Verify the archived payload, not just the repeated manifest.
+          PYTHONPATH=/tmp/tarvoka-m03-replay-tools python3 - <<'PY'
+          from review_m03_cross_proof import browser_sources,read_zip,verify_bundle
+          manifest=browser_sources(read_zip('/tmp/m03-exact-browser.zip'),{})
+          print('PASS exact retained M03 PCK:',verify_bundle('/tmp/m03-exact-review.zip',manifest))
+          PY
+          node --check /tmp/tarvoka-m03-replay-tools/check_m03_mobile_touch.cjs
+          python3 -m http.server 8137 --bind 127.0.0.1 --directory build/web >/tmp/m03-review-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 20); do curl -fsS http://127.0.0.1:8137/studio-version.json >/dev/null && break; sleep 1; done
+          node /tmp/tarvoka-m03-replay-tools/check_m03_mobile_touch.cjs
+          python3 -B /tmp/tarvoka-m03-replay-tools/review_m03_mobile_touch.py build/qa/m03-mobile-touch /tmp/m03-exact-browser.zip /tmp/m03-exact-review.zip | tee build/qa/m03-exact-review/mobile-independent.json
+          cp build/web/studio-version.json build/qa/m03-exact-review/studio-version.json
+      - name: Retain exact M03 review tar and mobile proof for 14 days
+        if: always() && github.event_name == 'pull_request' && startsWith(github.event.pull_request.head.ref, 'integration/m03-')
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m03-exact-review-package
+          path: build/qa/m03-exact-review/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Retain actual M03 mobile touch frames
+        if: always() && github.event_name == 'pull_request' && startsWith(github.event.pull_request.head.ref, 'integration/m03-')
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m03-exact-review-mobile
+          path: build/qa/m03-mobile-touch/
+          if-no-files-found: error
           retention-days: 14
 
       - name: Verify A07 is the actual native fighter in unified WebGL
