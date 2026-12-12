@@ -27,6 +27,9 @@ const Valley = preload("res://scripts/core/CampaignValleyMission.gd")
 const ValleyStore = preload("res://scripts/core/CampaignValleyStore.gd")
 const Refinery = preload("res://scripts/core/CampaignRefineryMission.gd")
 const RefineryStore = preload("res://scripts/core/CampaignRefineryStore.gd")
+const Catalog = preload("res://scripts/core/CampaignScenarioCatalog.gd")
+const ScenarioStore = preload("res://scripts/core/CampaignScenarioStore.gd")
+const Progression = preload("res://scripts/core/CampaignProgression.gd")
 const C13_ARCHIVE := "user://tarvoka_campaign_c13_completed_v1.json"
 const C12_ARCHIVE := "user://tarvoka_campaign_c12_completed_v1.json"
 const C11_ARCHIVE := "user://tarvoka_campaign_c11_completed_v1.json"
@@ -260,7 +263,38 @@ static func remember_c13(state: Dictionary, archive: String = C13_ARCHIVE) -> bo
 static func can_start_c13(c12: String = ValleyStore.DEFAULT_PATH,
         completion_c12: String = C12_ARCHIVE, c13: String = RefineryStore.DEFAULT_PATH,
         completion_c13: String = C13_ARCHIVE) -> bool:
-    return not RefineryStore.load(c13).is_empty() or Refinery.earned_profiles(RefineryStore.load(completion_c13)) == ["G09"] or has_completed_c12(c12,completion_c12)
+    return not RefineryStore.load(c13).is_empty() or has_completed_c13(c13,completion_c13) or has_completed_c12(c12,completion_c12)
+
+static func has_completed_c13(c13: String = RefineryStore.DEFAULT_PATH,
+        completion: String = C13_ARCHIVE) -> bool:
+    return Refinery.earned_profiles(RefineryStore.load(c13)) == ["G09"] or \
+        Refinery.earned_profiles(RefineryStore.load(completion)) == ["G09"]
+
+static func remember_scenario(chapter: int, state: Dictionary, archive: String = "") -> bool:
+    if not Catalog.completed(chapter,state):
+        return false
+    var storage := ScenarioStore.new(chapter)
+    var path: String = storage.archive_path() if archive.is_empty() else archive
+    return Catalog.completed(chapter,storage.load(path)) or storage.save(state,path)
+
+static func can_start_scenario(chapter: int, current: String = "", archive: String = "",
+        previous: String = "", previous_archive: String = "") -> bool:
+    if Catalog.entry(chapter).is_empty():
+        return false
+    var storage := ScenarioStore.new(chapter)
+    var archived: String = storage.archive_path() if archive.is_empty() else archive
+    if not storage.load(current).is_empty() or Catalog.completed(chapter,storage.load(archived)):
+        return true
+    if chapter == Catalog.FIRST_CHAPTER:
+        return has_completed_c13(
+            RefineryStore.DEFAULT_PATH if previous.is_empty() else previous,
+            C13_ARCHIVE if previous_archive.is_empty() else previous_archive)
+    var prerequisite := ScenarioStore.new(chapter-1)
+    var previous_completed: String = prerequisite.archive_path() if previous_archive.is_empty() else previous_archive
+    return Catalog.completed(chapter-1,prerequisite.load(previous)) or Catalog.completed(chapter-1,prerequisite.load(previous_completed))
+
+static func scenario_scene(chapter: int) -> String:
+    return Catalog.entry(chapter)["scene"] if can_start_scenario(chapter) else ""
 
 # Read-only campaign presentation, based exclusively on validated checkpoints.
 # Planned introductions in CampaignProgression are not earned awards.
@@ -288,6 +322,17 @@ static func progress_snapshot() -> Dictionary:
             statuses[chapter] = "available"
         else:
             statuses[chapter] = "locked"
-    for chapter in range(expected.size()+1,51):
+    for chapter in range(Catalog.FIRST_CHAPTER,Catalog.LAST_CHAPTER+1):
+        var storage := ScenarioStore.new(chapter)
+        var live: Dictionary = storage.load()
+        if Catalog.completed(chapter,storage.load(storage.archive_path())) or Catalog.completed(chapter,live):
+            completed.append(chapter)
+            var award: Dictionary = Progression.introductions(chapter)
+            earned.append_array(award["families"])
+            earned_profiles.append_array(award["profiles"])
+            statuses[chapter] = "completed"
+        else:
+            statuses[chapter] = "available" if not live.is_empty() or chapter-1 in completed else "locked"
+    for chapter in range(Catalog.LAST_CHAPTER+1,51):
         statuses[chapter] = "planned"
     return {"completed":completed,"earned":earned,"earned_profiles":earned_profiles,"status":statuses}

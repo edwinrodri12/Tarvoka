@@ -30,7 +30,9 @@ const Valley = preload("res://scripts/core/CampaignValleyMission.gd")
 const ValleyStore = preload("res://scripts/core/CampaignValleyStore.gd")
 const Refinery = preload("res://scripts/core/CampaignRefineryMission.gd")
 const RefineryStore = preload("res://scripts/core/CampaignRefineryStore.gd")
-const CHAPTER_COUNT := 13
+const Catalog = preload("res://scripts/core/CampaignScenarioCatalog.gd")
+const ScenarioStore = preload("res://scripts/core/CampaignScenarioStore.gd")
+const CHAPTER_COUNT := Catalog.LAST_CHAPTER
 const EVIDENCE := {
     "meridian_integrity":["c03_hospital_operativo","c03_ruta_evacuacion_abierta","c05_corredor_conservado","c06_entregas_completadas"],
     "coalition_trust":["c01_ejercicio_aprobado","c04_puesto_intacto","c05_evacuacion_completa","c07_convoy_humanitario","c07_intercepcion_sin_fuego"],
@@ -101,7 +103,11 @@ static func _record(chapter: int,state: Dictionary) -> Dictionary:
             if not flags.is_empty():
                 decision["field_supply"] = "supply" in state["events_seen"]
         _:
-            return {}
+            var record: Dictionary = Catalog.record(chapter,state)
+            if record.is_empty():
+                return {}
+            flags = record["flags"]
+            decision = record["decision"]
     if flags.is_empty():
         return {}
     return {"chapter":chapter,"flags":flags.duplicate(),"decision":decision}
@@ -141,9 +147,8 @@ static func from_states(current: Array,archives: Array) -> Dictionary:
     return result
 
 static func snapshot() -> Dictionary:
-    return from_states(
-        [FirstStore.load(),ReconStore.load(),RescueStore.load(),ConvoyStore.load(),EvacuationStore.load(),SupplyStore.load(),HarborStore.load(),PassStore.load(),DepotStore.load(),CrossingStore.load(),BridgeStore.load(),ValleyStore.load(),RefineryStore.load()],
-        [FirstStore.load("user://tarvoka_campaign_c01_completed_v1.json"),
+    var current: Array = [FirstStore.load(),ReconStore.load(),RescueStore.load(),ConvoyStore.load(),EvacuationStore.load(),SupplyStore.load(),HarborStore.load(),PassStore.load(),DepotStore.load(),CrossingStore.load(),BridgeStore.load(),ValleyStore.load(),RefineryStore.load()]
+    var archives: Array = [FirstStore.load("user://tarvoka_campaign_c01_completed_v1.json"),
          ReconStore.load("user://tarvoka_campaign_c02_completed_v1.json"),
          RescueStore.load("user://tarvoka_campaign_c03_completed_v1.json"),
          ConvoyStore.load("user://tarvoka_campaign_c04_completed_v1.json"),
@@ -155,7 +160,12 @@ static func snapshot() -> Dictionary:
          CrossingStore.load("user://tarvoka_campaign_c10_completed_v1.json"),
          BridgeStore.load("user://tarvoka_campaign_c11_completed_v1.json"),
          ValleyStore.load("user://tarvoka_campaign_c12_completed_v1.json"),
-         RefineryStore.load("user://tarvoka_campaign_c13_completed_v1.json")])
+         RefineryStore.load("user://tarvoka_campaign_c13_completed_v1.json")]
+    for chapter in range(Catalog.FIRST_CHAPTER,CHAPTER_COUNT+1):
+        var storage := ScenarioStore.new(chapter)
+        current.append(storage.load())
+        archives.append(storage.load(storage.archive_path()))
+    return from_states(current,archives)
 
 # This factual recap is also usable in isolated scene tests. Optional road
 # preservation changes dialogue, not G16 stats or a new global resource.

@@ -8,7 +8,7 @@ const Board = preload("res://scripts/ui/CampaignFieldBoard.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 
 var mission_rules: GDScript
-var store: GDScript
+var store: Object
 var checkpoint_path: String
 var completion_path: String
 var briefing: Dictionary
@@ -60,7 +60,7 @@ func _ready() -> void:
     columns.add_theme_constant_override("separation",10)
     frame.add_child(columns)
     board = Board.new()
-    board.markers = briefing["markers"]
+    board.night = briefing.get("night",false)
     board.player_faction = briefing["faction"]
     board.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     board.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -219,6 +219,9 @@ func _refresh() -> void:
     pass_turn.disabled = confirm.visible
     restart.visible = not mission.is_empty()
     var view: Dictionary = mission if not mission.is_empty() else mission_rules.start()
+    board.markers = briefing["markers"].duplicate()
+    if briefing.has("crew_marker"):
+        board.markers.merge(briefing["crew_marker"].call(view))
     board.attack_tiles = {}
     if active and not choosing and briefing.has("coverage"):
         board.attack_tiles = briefing["coverage"].call(view,selected,pending if pending_order.begins_with("move:") else Vector2i(-1,-1))

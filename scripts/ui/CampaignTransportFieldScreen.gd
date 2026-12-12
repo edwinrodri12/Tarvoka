@@ -2,7 +2,7 @@ extends "res://scripts/ui/CampaignFieldScreen.gd"
 
 const ACTIONS := {
     "embark":"EMBARCAR","unload":"DESEMBARCAR","cut_bridge":"INUTILIZAR PUENTE","town":"RECOGER RESERVAS",
-    "fabricate":"FABRICAR G09","aa":"ACTIVAR DEFENSA","supply":"ABASTECER"
+    "fabricate":"FABRICAR","aa":"ACTIVAR DEFENSA","supply":"ABASTECER","escort":"ESCOLTAR CUADRILLA"
 }
 
 var special_button: Button
@@ -51,4 +51,5 @@ func _refresh() -> void:
         return
     board.set_snapshot(mission,selected,pending,{},active and not choosing)
     if not pending_order.is_empty():
-        confirm.text = ACTIONS[pending_order.get_slice(":",0)]
+        var action: String = pending_order.get_slice(":",0)
+        confirm.text = briefing.get("support_actions",{}).get(action,ACTIONS[action])

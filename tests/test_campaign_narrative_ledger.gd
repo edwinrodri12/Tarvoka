@@ -72,6 +72,9 @@ func _initialize() -> void:
     var priority: Dictionary = _supply(false)
     var current: Array = [{},{},Rescue.start(),{},road,copied,{},{},{},{},{},{},{}]
     var archive: Array = [{},{},{},{},forest,priority,{},{},{},{},{},{},{}]
+    for chapter in range(current.size(),Ledger.CHAPTER_COUNT):
+        current.append({})
+        archive.append({})
     var before: Array = [current.duplicate(true),archive.duplicate(true)]
     var result: Dictionary = Ledger.from_states(current,archive)
     assert(result["completed"] == [5,6] and result["flags"] == ["c05_evacuacion_completa","c06_entregas_completadas"])
