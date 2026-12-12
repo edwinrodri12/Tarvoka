@@ -196,7 +196,8 @@ Estructura de capítulo: briefing de 20–40 s → tablero y objetivos visibles 
 - C23 «Agua por combustible». Defiende la presa y rescata a dos técnicos con el A06. La reserva de a bordo permite un vuelo sin desvíos, y el acuerdo con Solar permite repostar a cambio de agua. Ambos rescates y la pérdida de la presa pasaron en Godot 4.3. CI de escena pendiente.
 - C21 fusionado en `c0d9f71d` (#1687). C22 pasó su escena y OpenGL (48932535594). C23 publicado en `09878d95` (#1689).
 - C24 «El relevo no llegó». La batería G14 cubre la evacuación de retaguardia. El rescate o la derrota táctica quedan archivados y ambos dan continuidad a la campaña. Godot 4.3 pasó rescate, retirada anticipada, derrota y reconstrucción del resultado. CI de escena pendiente.
-- Punto de reanudación. C25 «Alas sobre las cenizas» defiende corredores aéreos con munición escasa y reabastecimiento real. C25–C50 pendientes de implementación jugable. Android físico pendiente.
+- C25 «Alas sobre las cenizas». Un A05 y un G13 cubren dos corredores con la carga finita del G16. El resultado de C24 cambia la reserva de combustible. Godot 4.3 pasó reabastecimiento, intercepciones, defensa aérea y derrota por entrada al corredor. CI de escena pendiente.
+- Punto de reanudación. C26 «Los que no tienen bandera» mantiene un corredor humanitario entre dos fuerzas. C26–C50 pendientes de implementación jugable. Android físico pendiente.
 
 ## 8. Referencias de investigación (inspiración de principios, nunca copia)
 

@@ -3,7 +3,7 @@ extends RefCounted
 # Chapters with the common checkpoint and completion contract. The original
 # chapters retain their own stores and gates for existing player profiles.
 const FIRST_CHAPTER := 14
-const LAST_CHAPTER := 24
+const LAST_CHAPTER := 25
 const ENTRIES := {
     14:{
         "mission":preload("res://scripts/core/CampaignNightShiftMission.gd"),
@@ -81,6 +81,13 @@ const ENTRIES := {
         "counterpart":"RETIRADA · SIN RELEVO",
         "briefing":"Alianza Norte debe sacar a la retaguardia antes de perder el paso occidental. No hay relevo en camino.",
         "objective":"Rescata al grupo y ordena la retirada. Si el paso cae, la campaña conserva el saldo de la derrota."
+    },
+    25:{
+        "mission":preload("res://scripts/core/CampaignAirCorridorMission.gd"),
+        "scene":"res://scenes/CampaignChapter25.tscn",
+        "counterpart":"DOS CORREDORES · DEFENSA AÉREA",
+        "briefing":"Confederación Solar necesita despejar dos corredores para que el personal civil pueda volver a cruzar.",
+        "objective":"Combina el A05 y el G13 con la reserva del G16. Desactiva la batería e intercepta ambos drones."
     }
 }
 
