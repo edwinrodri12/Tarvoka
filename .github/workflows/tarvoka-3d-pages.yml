@@ -4783,8 +4783,8 @@ jobs:
           node "$panel/check_guard_pack_textile_webgl.cjs" 2>&1 | tee "$out/pointer.log"
           grep -Fq 'PASS GUARD PACK TEXTILE REAL WEBGL POINTER' "$out/pointer.log"
           cp build/web/studio-version.json "$out/"
-          /tmp/tarvoka-guard-audit-venv/bin/python "$panel/review_guard_pack_textile_webgl.py" "$out" --commit "$(cat /tmp/tarvoka-studio-source-sha)" --bundle build/web/index.pck | tee "$out/independent-audit.json"
-          python3 -c 'import json; r=json.load(open("build/qa/guard-pack-textile-webgl/independent-audit.json")); assert r["bundle_checked"] is True and r["frames"]==10 and len(r["packed_scripts"]["resources"])==34'
+          /tmp/tarvoka-guard-audit-venv/bin/python "$panel/review_guard_pack_textile_webgl.py" "$out" --commit "$(cat /tmp/tarvoka-studio-source-sha)" --bundle build/web/index.pck --source-root . | tee "$out/independent-audit.json"
+          python3 -c 'import json; r=json.load(open("build/qa/guard-pack-textile-webgl/independent-audit.json")); assert r["bundle_checked"] is True and r["source_checked"] is True and r["frames"]==10 and len(r["packed_scripts"]["resources"])==34'
           replay=build/qa/guard-pack-textile-replay
           mkdir -p "$replay"
           cp "$panel"/*.cjs "$panel"/*.py build/web/studio-version.json scripts/ui/InfantryGuardPackTextileReview.gd scripts/ui/InfantryGuardChestPanelReview.gd scripts/ui/InfantryGuardVisorLaminateReview.gd scripts/ui/InfantryGuardHelmetPanelReview.gd scripts/ui/InfantryGuardEarPanelReview.gd "$out/independent-audit.json" "$replay/"
@@ -6263,18 +6263,22 @@ jobs:
               assert digest(root/file)==m[key],file
           assert digest(Path(os.environ['GUARD_MODE_PCK']))==m['bundle_sha256']
           pre=json.loads((root/'independent-audit.json').read_text())
-          assert pre['bundle_checked'] is True and pre['frames']==10 and pre['source_commit']==m['source_commit'] and pre['bundle_sha256']==m['bundle_sha256'] and len(pre['packed_scripts']['resources'])==34
+          assert pre['bundle_checked'] is True and pre['source_checked'] is True and pre['frames']==10 and pre['source_commit']==m['source_commit'] and pre['bundle_sha256']==m['bundle_sha256'] and len(pre['packed_scripts']['resources'])==34
           PY
           cp "$GUARD_MODE_MANIFEST" "$GUARD_MODE_EVIDENCE/studio-version.json"
           node "$root/check_guard_pack_textile_webgl.cjs" 2>&1 | tee "$GUARD_MODE_EVIDENCE/pointer.log"
           grep -Fq 'PASS GUARD PACK TEXTILE REAL WEBGL POINTER' "$GUARD_MODE_EVIDENCE/pointer.log"
-          /tmp/guard-public-venv/bin/python "$root/review_guard_pack_textile_webgl.py" "$GUARD_MODE_EVIDENCE" --commit "$EXPECTED_SOURCE" --bundle "$GUARD_MODE_PCK" --base-url "$GUARD_MODE_BASE" | tee "$GUARD_MODE_EVIDENCE/independent-audit.json"
+          mkdir -p "$root/scripts/ui"
+          for piece in PackTextileReview ChestPanelReview VisorLaminateReview HelmetPanelReview EarPanelReview; do
+            cp "$root/InfantryGuard$piece.gd" "$root/scripts/ui/"
+          done
+          /tmp/guard-public-venv/bin/python "$root/review_guard_pack_textile_webgl.py" "$GUARD_MODE_EVIDENCE" --commit "$EXPECTED_SOURCE" --bundle "$GUARD_MODE_PCK" --base-url "$GUARD_MODE_BASE" --source-root "$root" | tee "$GUARD_MODE_EVIDENCE/independent-audit.json"
           python3 - <<'PY'
           import json,os
           from pathlib import Path
           pre=json.loads(Path('/tmp/guard-pack-textile-tested/independent-audit.json').read_text())
           post=json.loads(Path(os.environ['GUARD_MODE_EVIDENCE'],'independent-audit.json').read_text())
-          assert post['bundle_checked'] is True and post['frames']==10 and post['packed_scripts']==pre['packed_scripts']
+          assert post['bundle_checked'] is True and post['source_checked'] is True and post['frames']==10 and post['packed_scripts']==pre['packed_scripts']
           PY
           cp "$root/SHA256SUMS" "$GUARD_MODE_EVIDENCE/"
       - name: Archive public Guard pack textile confirmation
