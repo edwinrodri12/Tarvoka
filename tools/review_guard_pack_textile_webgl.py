@@ -14,7 +14,16 @@ def check_independent(o,actor):
     require(chest['active'] is True and chest['actor']==actor and chest['triangles']==48 and all(chest[k] is True for k in ('normal_map','albedo_map','roughness_map')) and resource(chest['mesh_id']) and resource(chest['material_id']),'independent chest resources')
     require([b['name'] for b in chest['badges']]==['V2_FaccionPechoArticulada','V3_IdentidadPechoMapa'] and chest['badges'][1]['visible'] is True and all(resource(b['mesh_id']) and resource(b['material_id']) and type(b['visible']) is bool for b in chest['badges']),'independent chest badges')
 
-def audit(folder,bundle,source,base=BASES[0]):
+def verify_source_root(root,manifest):
+    """Bind browser claims to the trusted source checkout, not just each other."""
+    root=Path(root)
+    for key,stem in zip(KEYS,reversed(EXTRAS)):
+        path=root/'scripts'/'ui'/(stem+'.gd')
+        require(path.is_file(),'missing trusted source: '+stem)
+        require(hashlib.sha256(path.read_bytes()).hexdigest()==manifest[key],
+                'trusted source digest mismatch: '+stem)
+
+def audit(folder,bundle,source,base=BASES[0],source_root=None):
     require(base in BASES,'unsupported origin')
     root=Path(folder);bundle=Path(bundle)
     r=json.loads((root/'report.json').read_text());m=json.loads((root/'studio-version.json').read_text())
@@ -22,6 +31,7 @@ def audit(folder,bundle,source,base=BASES[0]):
     data=bundle.read_bytes();h=hashlib.sha256(data).hexdigest();inventory=inspect_guard_pack(data,EXTRAS)
     require(identity(source,40) and r['source_commit']==m['source_commit']==source and r['bundle_sha256']==m['bundle_sha256']==h,'source/package mismatch')
     require(r['studio_base']==base and all(identity(r[k],64) and r[k]==m[k] for k in KEYS),'origin/source digest mismatch')
+    if source_root is not None:verify_source_root(source_root,m)
     require(len(r['rows'])==2,'missing layout')
     files=set();results=[];scroll_count=0
     for row,(w,height,mobile) in zip(r['rows'],((1280,720,False),(844,390,True))):
@@ -76,7 +86,8 @@ def audit(folder,bundle,source,base=BASES[0]):
     require(files=={p.name for p in root.glob('*.png')},'unexpected images')
     traces=[json.loads(line) for line in (root/'mobile-scroll.jsonl').read_text().splitlines() if line.strip()]
     require(scroll_count>0 and sum(x.get('key')=='pack_textile' for x in traces)==scroll_count and all(movement(t) for t in traces),'scroll receipt mismatch')
-    return {'source_commit':source,'bundle_sha256':h,'bundle_checked':True,'frames':len(files),'rows':results,'packed_scripts':inventory}
+    return {'source_commit':source,'bundle_sha256':h,'bundle_checked':True,'source_checked':source_root is not None,'frames':len(files),'rows':results,'packed_scripts':inventory}
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('folder');p.add_argument('--bundle',required=True);p.add_argument('--commit',required=True);p.add_argument('--base-url',choices=BASES,default=BASES[0])
-    a=p.parse_args();print(json.dumps(audit(a.folder,a.bundle,a.commit,a.base_url),indent=2))
+    p.add_argument('--source-root',help='Trusted checkout used to build this PCK')
+    a=p.parse_args();print(json.dumps(audit(a.folder,a.bundle,a.commit,a.base_url,a.source_root),indent=2))
