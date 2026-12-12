@@ -1,4 +1,4 @@
-name: TARVOKA campaign scenarios C08 through C21
+name: TARVOKA campaign scenarios C08 through C22
 on:
   pull_request:
     paths:
@@ -21,6 +21,9 @@ on:
       - 'scenes/CampaignChapter19.tscn'
       - 'scenes/CampaignChapter20.tscn'
       - 'scenes/CampaignChapter21.tscn'
+      - 'scenes/CampaignChapter22.tscn'
+      - 'tests/test_campaign_surrender_mission.gd'
+      - 'tests/test_playable_campaign_c22.gd'
       - 'tests/test_campaign_contracts_mission.gd'
       - 'tests/test_playable_campaign_c21.gd'
       - 'tests/test_campaign_strait_mission.gd'
@@ -301,6 +304,22 @@ jobs:
             tests/test_playable_campaign_c21.gd 2>&1 | tee "$TARVOKA_C21_RENDER_DIR/results.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C21_RENDER_DIR/results.log"; then exit 1; fi
           test -s "$TARVOKA_C21_RENDER_DIR/960x540_contracts.png"
+      - name: Verify C22 civilian boundary, ceasefire and A02
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C22_RENDER_DIR: /tmp/c22-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C22_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_surrender_mission.gd 'PASS C22 surrender: protected city, single-use FPV, negotiated ceasefire, extra wait and defeat' \
+            tests/test_campaign_surrender_mission.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c22.gd 'PASS C22 playable: C21 evidence, protected city, delegate command, ceasefire and A02 archive' \
+            tests/test_playable_campaign_c22.gd 2>&1 | tee "$TARVOKA_C22_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C22_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C22_RENDER_DIR/960x540_surrender.png"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -320,3 +339,4 @@ jobs:
             /tmp/c19-frames
             /tmp/c20-frames
             /tmp/c21-frames
+            /tmp/c22-frames

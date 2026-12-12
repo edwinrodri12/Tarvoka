@@ -3,7 +3,7 @@ extends RefCounted
 # Chapters with the common checkpoint and completion contract. The original
 # chapters retain their own stores and gates for existing player profiles.
 const FIRST_CHAPTER := 14
-const LAST_CHAPTER := 21
+const LAST_CHAPTER := 22
 const ENTRIES := {
     14:{
         "mission":preload("res://scripts/core/CampaignNightShiftMission.gd"),
@@ -60,6 +60,13 @@ const ENTRIES := {
         "counterpart":"RUTA COMERCIAL · CONTRATOS DE ESCOLTA",
         "briefing":"Sindicato Violeta escolta maquinaria. Las estaciones revelan quién cobra cuando la ruta civil se interrumpe.",
         "objective":"Protege el transporte con G15 y recupera los anexos para decidir qué hacer al entregar los equipos."
+    },
+    22:{
+        "mission":preload("res://scripts/core/CampaignSurrenderMission.gd"),
+        "scene":"res://scenes/CampaignChapter22.tscn",
+        "counterpart":"CERCO EXTERIOR · CONSEJO CIVIL",
+        "briefing":"Pacto Escarlata rodea la ciudad. El consejo discute una rendición que conserve los servicios civiles.",
+        "objective":"Controla los puestos exteriores, envía un representante y respeta el alto el fuego hasta la respuesta."
     }
 }
 
