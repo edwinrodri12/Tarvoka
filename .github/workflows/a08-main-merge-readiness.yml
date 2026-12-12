@@ -1,0 +1,112 @@
+name: TARVOKA A08 read-only pinned main reconciliation
+on:
+  push:
+    branches: ['qa/a08-main-merge-readiness-20261211']
+    paths: ['tools/audit_a08_merge_readiness.py','.github/workflows/a08-main-merge-readiness.yml']
+permissions:
+  contents: read
+jobs:
+  reconcile:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    env:
+      MAIN_PIN: 19fa1011f69cdb50ec19bf0253ef14df35f41a7f
+      GUARD_PARENT: 1203a2b324716a13aee15a32315a7baed838682e
+      TWELVE_PIN: b16bca773926cea6ea694959b32901d94ef1ca09
+      PROFILE_PIN: a8e2254aa03d2dae0e3af4551d44dc3b89781365
+      INTEGRAL_PIN: 316e3f173549aa9b01b152617699768d966b4fc6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Audit actual pinned three-way merges
+        id: merge
+        run: |
+          set -euo pipefail
+          out=build/qa/a08-main-merge-readiness
+          mkdir -p "$out"
+          git --version
+          python3 tools/audit_a08_merge_readiness.py --main "$MAIN_PIN" --candidate "$GUARD_PARENT" --candidate "$TWELVE_PIN" --candidate "$PROFILE_PIN" --candidate "$INTEGRAL_PIN" --output "$out/receipt.json" | tee "$out/merge.log"
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          r=json.loads(Path('build/qa/a08-main-merge-readiness/receipt.json').read_text())
+          assert r['main']==os.environ['MAIN_PIN']
+          assert [x['candidate'] for x in r['results']]==[os.environ[k] for k in ('GUARD_PARENT','TWELVE_PIN','PROFILE_PIN','INTEGRAL_PIN')]
+          target=r['results'][2]
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:
+              f.write('clean='+str(target['clean']).lower()+'\n')
+              if target['clean']:f.write('tree='+target['merge_tree']+'\n')
+          PY
+      - name: Prepare local synthetic commit without touching shared branches
+        if: steps.merge.outputs.clean == 'true'
+        env:
+          MERGE_TREE: ${{ steps.merge.outputs.tree }}
+        run: |
+          set -euo pipefail
+          out=build/qa/a08-main-merge-readiness
+          export GIT_AUTHOR_NAME='TARVOKA isolated QA' GIT_AUTHOR_EMAIL='qa@example.invalid'
+          export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
+          commit=$(printf '%s\n' 'Ephemeral A08 native reconciliation; never pushed' | git commit-tree "$MERGE_TREE" -p "$MAIN_PIN" -p "$PROFILE_PIN")
+          test "$(git rev-parse "$commit^{tree}")" = "$MERGE_TREE"
+          git worktree add --detach /tmp/a08-reconciled "$commit"
+          test -z "$(git -C /tmp/a08-reconciled status --porcelain)"
+          git -C /tmp/a08-reconciled show -s --format='%H%n%T%n%P' > "$out/local-commit.txt"
+          printf 'TARVOKA_QA_SOURCE=%s\n' "$commit" >> "$GITHUB_ENV"
+      - name: Install native Godot
+        if: steps.merge.outputs.clean == 'true'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Native A08 Studio, Guard, tactical and main HUD regression
+        if: steps.merge.outputs.clean == 'true'
+        run: |
+          set -euo pipefail
+          out="$GITHUB_WORKSPACE/build/qa/a08-main-merge-readiness"
+          cd /tmp/a08-reconciled
+          engine=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 240s "$engine" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          for script in test_a08_rounded_profile_studio test_a08_twelve_native_studio test_guard_mask_studio_modes test_a08_live_battle_actions; do
+            timeout 500s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 "$engine" --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/$script.gd" 2>&1 | tee "$out/$script.log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/$script.log"; then exit 1; fi
+          done
+          grep -F 'PASS A08 ROUNDED PROFILE STUDIO' "$out/test_a08_rounded_profile_studio.log"
+          grep -F 'PASS A08 TWELVE NATIVE STUDIO' "$out/test_a08_twelve_native_studio.log"
+          grep -F 'PASS GUARD MASK STUDIO MODES' "$out/test_guard_mask_studio_modes.log"
+          grep -F 'PASS A08 real confirmed battle orders' "$out/test_a08_live_battle_actions.log"
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 python3 tools/run_isolated_godot_qa.py --godot "$engine" --renderer gl_compatibility --timeout 170 --require-receipt tests/test_autosave_warning_hud.gd 'PASS mobile autosave warning: real blocked saves, unchanged battle, compact and live 3D visibility, retry clears notice and no input interception' tests/test_autosave_warning_hud.gd 2>&1 | tee "$out/main-autosave-warning.log"
+          grep -F 'PASS mobile autosave warning:' "$out/main-autosave-warning.log"
+          cp -r build/qa/a08-rounded-profile-studio "$out/"
+          /usr/bin/python3 - "$out" <<'PY'
+          import hashlib,json,os,sys
+          from pathlib import Path
+          from PIL import Image
+          p=Path(sys.argv[1])/'a08-rounded-profile-studio'
+          r=json.loads((p/'receipt.json').read_text())
+          assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
+          assert (r['retired'],r['retained'])==(32,0) and len(r['rows'])==16
+          rows=[]
+          for row in r['rows']:
+              key=f"{row['layout']}_f{row['faction']}"
+              files=[p/f"{tag}_{key}.png" for tag in ('satin','profile','restored')]
+              frames=[Image.open(f).convert('RGBA') for f in files]
+              assert frames[0].tobytes()==frames[2].tobytes()!=frames[1].tobytes(),key
+              rows.append({'key':key,'sha256':[hashlib.sha256(f.read_bytes()).hexdigest() for f in files]})
+          (p/'merge-raster.json').write_text(json.dumps(rows,indent=2)+'\n')
+          print('PASS A08 LOCAL RECONCILIATION: 16 exact native restores and main HUD regression')
+          PY
+      - name: Report unresolved merge without publishing
+        if: steps.merge.outputs.clean != 'true'
+        run: |
+          echo 'Pinned rounded candidate has a merge conflict; preserved merge-tree evidence. No automatic resolution or remote write.'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a08-main-merge-readiness
+          path: build/qa/a08-main-merge-readiness/
+          retention-days: 14
