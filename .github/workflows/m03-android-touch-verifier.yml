@@ -5,13 +5,52 @@ on:
     paths: ['.github/workflows/m03-android-touch-verifier.yml','tools/verify_m03_android_touch.py','tools/test_verify_m03_android_touch.py']
 permissions:
   contents: read
+  actions: read
 jobs:
   contract:
     runs-on: ubuntu-22.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Reject false Android input and geometry receipts
         run: python3 -B -m unittest discover -s tools -p 'test_verify_m03_android_touch.py' -v
+      - name: Independently reproduce actual Android touch receipt with pinned original code and APK identities
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCHIVE_SHA: 'd0ca6be0abd40526d01bc074897c6db0ecff27cdc54f661b0b47c603448897f0'
+        run: |
+          set -euo pipefail
+          python3 -B tools/download_m03_archive.py "$GITHUB_REPOSITORY" 16592745813 "$ARCHIVE_SHA" /tmp/android-touch.zip
+          mkdir -p /tmp/android-touch build/qa/m03-touch-independent
+          unzip -q /tmp/android-touch.zip -d /tmp/android-touch
+          python3 - <<'PY'
+          import hashlib, pathlib, subprocess, re
+          root=pathlib.Path('/tmp/android-touch')
+          source='818c9761792e0b9abb6971da835f5db9d903e0c4'
+          assert (root/'source_commit.txt').read_text().strip()==source
+          expected={'tests/android_m03_touch/runner.gd','tests/android_m03_touch/runner.tscn','tools/qa/m03_android_touch.sh','tools/verify_m03_android_touch.py','scripts/ui/M03CorvetteV1.gd','scripts/ui/M03StudioControlsV1.gd','scripts/ui/M03StudioFrameV1.gd','project.godot','export_presets.cfg'}
+          rows=[line.split(None,1) for line in (root/'source.sha256').read_text().splitlines()]
+          assert len(rows)==len(expected) and {path for _,path in rows}==expected
+          for digest,path in rows:
+              actual=subprocess.check_output(['git','show',source+':'+path])
+              assert hashlib.sha256(actual).hexdigest()==digest,path
+          assert (root/'device_sdk.txt').read_text().strip()=='33'
+          assert 'x86_64' in (root/'device_abis.txt').read_text().strip().split(',')
+          assert "package: name='com.edwinrodri12.tarvoka.m03touchqa' versionCode='1'" in (root/'badging.txt').read_text()
+          assert 'Success' in (root/'install.txt').read_text().splitlines()
+          assert 'lib/x86_64/libgodot_android.so' in (root/'entries.txt').read_text().splitlines()
+          assert (root/'immersive-confirmation.txt').read_text().strip()=='confirmed'
+          assert re.fullmatch(r'[a-f0-9]{64}  build/TARVOKA-m03-touch-qa.apk', (root/'apk.sha256').read_text().strip())
+          print('PASS nine exact source identities and recorded APK/API/ABI/install receipts')
+          PY
+          python3 -B tools/verify_m03_android_touch.py /tmp/android-touch | tee build/qa/m03-touch-independent/receipt.log
+          cmp build/qa/m03-touch-independent/receipt.log /tmp/android-touch/independent.json.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: m03-v139-android-touch-independent
+          path: build/qa/m03-touch-independent/
+          if-no-files-found: error
+          retention-days: 14
