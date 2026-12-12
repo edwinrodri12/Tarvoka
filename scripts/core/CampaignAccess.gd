@@ -19,6 +19,9 @@ const Pass = preload("res://scripts/core/CampaignPassMission.gd")
 const PassStore = preload("res://scripts/core/CampaignPassStore.gd")
 const Depot = preload("res://scripts/core/CampaignDepotMission.gd")
 const DepotStore = preload("res://scripts/core/CampaignDepotStore.gd")
+const Crossing = preload("res://scripts/core/CampaignCrossingMission.gd")
+const CrossingStore = preload("res://scripts/core/CampaignCrossingStore.gd")
+const C10_ARCHIVE := "user://tarvoka_campaign_c10_completed_v1.json"
 const C09_ARCHIVE := "user://tarvoka_campaign_c09_completed_v1.json"
 const C08_ARCHIVE := "user://tarvoka_campaign_c08_completed_v1.json"
 const C07_ARCHIVE := "user://tarvoka_campaign_c07_completed_v1.json"
@@ -183,7 +186,22 @@ static func remember_c09(state: Dictionary, archive: String = C09_ARCHIVE) -> bo
 static func can_start_c09(c08: String = PassStore.DEFAULT_PATH,
         completion_c08: String = C08_ARCHIVE, c09: String = DepotStore.DEFAULT_PATH,
         completion_c09: String = C09_ARCHIVE) -> bool:
-    return not DepotStore.load(c09).is_empty() or Depot.available_unlocks(DepotStore.load(completion_c09)) == ["G11"] or has_completed_c08(c08,completion_c08)
+    return not DepotStore.load(c09).is_empty() or has_completed_c09(c09,completion_c09) or has_completed_c08(c08,completion_c08)
+
+static func has_completed_c09(c09: String = DepotStore.DEFAULT_PATH,
+        completion: String = C09_ARCHIVE) -> bool:
+    return Depot.available_unlocks(DepotStore.load(c09)) == ["G11"] or \
+        Depot.available_unlocks(DepotStore.load(completion)) == ["G11"]
+
+static func remember_c10(state: Dictionary, archive: String = C10_ARCHIVE) -> bool:
+    if not Crossing.completed(state):
+        return false
+    return Crossing.completed(CrossingStore.load(archive)) or CrossingStore.save(state,archive)
+
+static func can_start_c10(c09: String = DepotStore.DEFAULT_PATH,
+        completion_c09: String = C09_ARCHIVE, c10: String = CrossingStore.DEFAULT_PATH,
+        completion_c10: String = C10_ARCHIVE) -> bool:
+    return not CrossingStore.load(c10).is_empty() or Crossing.completed(CrossingStore.load(completion_c10)) or has_completed_c09(c09,completion_c09)
 
 # Read-only campaign presentation, based exclusively on validated checkpoints.
 # Planned introductions in CampaignProgression are not earned awards.
@@ -210,6 +228,12 @@ static func progress_snapshot() -> Dictionary:
             statuses[chapter] = "available"
         else:
             statuses[chapter] = "locked"
-    for chapter in range(expected.size()+1,51):
+    var crossing: Dictionary = CrossingStore.load()
+    if Crossing.completed(CrossingStore.load(C10_ARCHIVE)) or Crossing.completed(crossing):
+        completed.append(10)
+        statuses[10] = "completed"
+    else:
+        statuses[10] = "available" if not crossing.is_empty() or 9 in completed else "locked"
+    for chapter in range(11,51):
         statuses[chapter] = "planned"
     return {"completed":completed,"earned":earned,"earned_profiles":earned_profiles,"status":statuses}

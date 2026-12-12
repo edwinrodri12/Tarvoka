@@ -236,7 +236,9 @@ func _refresh() -> void:
             for unit in mission["field"]["units"]:
                 if unit["id"] == selected:
                     status_label.text += "\n%s · %d PV · %d munición" % [Roles.label(unit["role"]),unit["hp"],unit["ammo"]]
-    if not mission["events_seen"].is_empty():
+    if mission["status"] == "won" and briefing.has("closing"):
+        radio.text = briefing["closing"].call(mission)
+    elif not mission["events_seen"].is_empty():
         radio.text = briefing["events"][mission["events_seen"].back()]
     else:
         radio.text = briefing["opening"]
