@@ -1061,6 +1061,7 @@ func _guard_web_controls_snapshot()->Dictionary:
             "Coraza PBR": key="chest_panel"
             "Mochila PBR": key="pack_textile"
             "Frente": key="front"
+            "Espalda": key="rear"
             "Perfil": key="profile"
         if not key.is_empty():
             var font: Font=button.get_theme_font("font")
