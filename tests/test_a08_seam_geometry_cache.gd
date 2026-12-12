@@ -25,7 +25,7 @@ func _run()->void:
     var cold:Dictionary=Sculpt.Seam.geometry_cache_stats()
     check(cold["entries"]==1 and cold["misses"]==1 and cold["radial_builds"]==1 and cold["hits"]==0,"one cold geometry proof")
     check(Sculpt.Seam.restore(first) and Sculpt.Profile.restore(first),"exact cold restore")
-    var released:=weakref(first)
+    var released:WeakRef=weakref(first)
     first.free()
     check(released.get_ref()==null,"cache retains no actor")
     var second:=prepared_actor(7)
