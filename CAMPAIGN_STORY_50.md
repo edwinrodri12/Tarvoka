@@ -205,7 +205,9 @@ Estructura de capítulo: briefing de 20–40 s → tablero y objetivos visibles 
 - C29 «Las cifras del enemigo». El registro de C28 permite cotejar el servidor. Godot 4.3 pasó dos salidas del A04, respaldo opcional y pérdidas por testigos y borrado.
 - C27 y C28 pasaron sus escenas OpenGL (49019263958 y 49019294899). C29 publicado en `d1d93089` (#1696).
 - C30 «La victoria que nos separó». Retener dos posiciones exige acciones de tierra y apoyo aéreo. El rescate en C24 altera la carga y el manifiesto precipita la ruptura. CampaignOperation y CampaignOperationScreen comparten reglas, UI y guardado reproducible. Godot 4.3 pasó victoria, plazo e integridad del guardado.
-- Punto de reanudación. C31–C50 pendientes. Iniciar «Nueve minutos» con niebla y reconstrucción de señales. Android físico pendiente.
+- C30 publicado en `b51f91cd` (#1697). C29 pasó su escena (49019442663).
+- C31–C35. Observatorios bajo niebla, extracción con A07, rescate costero con M06, archivo eléctrico y grabación completa. Definiciones en scripts/core/Campaign*.gd, escenas CampaignChapter31–35 y rutas en tests/campaign_operation_routes.gd. Godot 4.3 verificó las cinco victorias, las derrotas y los guardados reproducibles. Se corrigieron dos trayectos de prueba por visibilidad y alcance.
+- Punto de reanudación. C36–C50 pendientes. Iniciar «La ruta de los testigos» con evacuación y consecuencias políticas. Android físico pendiente.
 
 ## 8. Referencias de investigación (inspiración de principios, nunca copia)
 
