@@ -34,6 +34,10 @@ func _initialize() -> void:
         assert(idle["status"] == "lost" and not op.completed(idle),op.CHAPTER)
         records[number] = op.narrative_record(state)
         print("%s victory R%d / defeat %s" % [op.CHAPTER,state["turn"],idle["failure"]])
+    _branch(42,Routes.ROUTES[42].slice(0,-1)+["factory"],"factory")
+    _branch(45,Routes.ROUTES[45].slice(0,-1)+["retain"],"retain")
+    _branch(46,["cover","move:U:6:3","attack:U:P","move:I:3:3","task:west","end","move:I:5:3","end","move:I:7:3","task:east"],"cover")
+    _branch(47,["move:R:4:3","task:radio","move:A:4:2","attack:A:S","end","move:R:7:3","task:cancel"],"")
     _branch(36,["secure","move:H:6:3","task:technician","end","move:H:6:5","task:families","end",
         "move:H:2:4","task:shelter","end","task:yard"],"secure")
     for decision in ["keep","delay"]:

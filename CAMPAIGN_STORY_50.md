@@ -211,7 +211,9 @@ Estructura de capítulo: briefing de 20–40 s → tablero y objetivos visibles 
 - C36–C40. Transporte A06 de dos grupos, corredor M04, doble llave con A08, relevo costero con M05 y expediente con M08. Se amplió CampaignOperation con pasajeros estacionarios. Godot 4.3 pasó victorias y derrotas, las dos opciones de C36 y las tres de C40.
 - C31–C35 pasaron escena y reanudación (49020195962). C36–C40 publicados en `1179a841` (#1699).
 - C41–C45. Separación sin disparos, G16 con reserva finita, repliegue en G07, escolta naval en dos canales y cesión de fortaleza. Godot 4.3 pasó cinco victorias y derrotas. Se ajustó la resistencia de los submarinos para exigir una segunda intervención de la escolta.
-- Punto de reanudación. C46–C50 pendientes desde «El mapa de los ausentes». Android físico pendiente.
+- C29 y C30 integrados en `ff375557` y `157abdda`. C36–C40 pasaron la escena (49020472024). C41–C45 publicados en `e5a74953` (#1700).
+- C46–C48. Redistribución eléctrica con elección de reconocimiento, cancelación de ofensiva y sincronización de siete nodos. CampaignMeridianOutcome deriva cinco indicadores de los primeros resultados y los muestra en el Acto V. Umbrales iniciales sujetos a calibración de juego.
+- Punto de reanudación. C49–C50 pendientes desde «Meridian resiste». Android físico pendiente.
 
 ## 8. Referencias de investigación (inspiración de principios, nunca copia)
 

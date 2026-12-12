@@ -3,6 +3,7 @@ extends "res://scripts/ui/CampaignTransportFieldScreen.gd"
 const Catalog = preload("res://scripts/core/CampaignScenarioCatalog.gd")
 const ScenarioStore = preload("res://scripts/core/CampaignScenarioStore.gd")
 const Access = preload("res://scripts/core/CampaignAccess.gd")
+const Outcome = preload("res://scripts/core/CampaignMeridianOutcome.gd")
 const Ledger = preload("res://scripts/core/CampaignNarrativeLedger.gd")
 
 @export var chapter: int
@@ -24,6 +25,11 @@ func _ready() -> void:
         "setup":_setup,"dynamic_markers":mission_rules.markers,"presentation":mission_rules.observed,
         "failures":failures,"closing":_closing,"night":spec.get("night",false)
     }
+    if chapter >= 41 and _allowed():
+        var history: Dictionary = Ledger.snapshot()["chapters"]
+        briefing["optional"] += "\n"+Outcome.summary(history)
+        if chapter < 49:
+            briefing["optional"] += "\nLa cooperación y las pruebas favorecen el armisticio. El control militar favorece la hegemonía. El aislamiento divide la red."
     super._ready()
 
 func _setup() -> Dictionary:

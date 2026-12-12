@@ -55,5 +55,15 @@ const ROUTES := {
         "attack:B:N","end",
         "end",
         "end",
-        "task:district","cede"]
+        "task:district","cede"],
+    46:["survey","move:U:6:1","task:list","move:I:3:3","task:west","end",
+        "move:I:5:3","end",
+        "move:I:7:3","task:east"],
+    47:["move:R:4:3","task:radio","move:E:5:4","task:isolate","end",
+        "move:R:7:3","task:cancel"],
+    48:["move:I:2:1","task:n1","move:E:2:6","task:s1","move:G:6:4","end",
+        "move:I:4:1","task:n2","move:E:4:6","task:s2","end",
+        "attack:G:N","move:I:6:1","task:n3","move:E:6:6","task:s3","end",
+        "move:I:5:2","move:E:5:5","end",
+        "move:I:5:4","task:link"]
 }
