@@ -1,4 +1,4 @@
-name: TARVOKA campaign scenarios C08 through C20
+name: TARVOKA campaign scenarios C08 through C21
 on:
   pull_request:
     paths:
@@ -20,6 +20,9 @@ on:
       - 'scenes/CampaignChapter18.tscn'
       - 'scenes/CampaignChapter19.tscn'
       - 'scenes/CampaignChapter20.tscn'
+      - 'scenes/CampaignChapter21.tscn'
+      - 'tests/test_campaign_contracts_mission.gd'
+      - 'tests/test_playable_campaign_c21.gd'
       - 'tests/test_campaign_strait_mission.gd'
       - 'tests/test_playable_campaign_c20.gd'
       - 'tests/test_campaign_winter_mission.gd'
@@ -282,6 +285,22 @@ jobs:
             tests/test_playable_campaign_c20.gd 2>&1 | tee "$TARVOKA_C20_RENDER_DIR/results.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C20_RENDER_DIR/results.log"; then exit 1; fi
           test -s "$TARVOKA_C20_RENDER_DIR/960x540_zoomed_strait.png"
+      - name: Verify C21 G15, convoy delivery and contract evidence
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C21_RENDER_DIR: /tmp/c21-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C21_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_contracts_mission.gd 'PASS C21 contracts: finite electronics, protected and detected escort, delivery and two evidence outcomes' \
+            tests/test_campaign_contracts_mission.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c21.gd 'PASS C21 playable: Act III gate, two electronics inputs, convoy exit, public archive and G15' \
+            tests/test_playable_campaign_c21.gd 2>&1 | tee "$TARVOKA_C21_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C21_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C21_RENDER_DIR/960x540_contracts.png"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -300,3 +319,4 @@ jobs:
             /tmp/c18-frames
             /tmp/c19-frames
             /tmp/c20-frames
+            /tmp/c21-frames

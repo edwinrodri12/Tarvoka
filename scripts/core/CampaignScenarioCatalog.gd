@@ -3,7 +3,7 @@ extends RefCounted
 # Chapters with the common checkpoint and completion contract. The original
 # chapters retain their own stores and gates for existing player profiles.
 const FIRST_CHAPTER := 14
-const LAST_CHAPTER := 20
+const LAST_CHAPTER := 21
 const ENTRIES := {
     14:{
         "mission":preload("res://scripts/core/CampaignNightShiftMission.gd"),
@@ -53,6 +53,13 @@ const ENTRIES := {
         "counterpart":"ESTRECHO · DESEMBARCO DE DOS ESCUADRAS",
         "briefing":"Dominio Turquesa intenta abrir un paso marítimo con una corbeta, una lancha misilera y un buque de desembarco.",
         "objective":"Escolta el M07, desembarca en ambas playas y asegura el puerto para cerrar el Acto II."
+    },
+    21:{
+        "mission":preload("res://scripts/core/CampaignContractsMission.gd"),
+        "scene":"res://scenes/CampaignChapter21.tscn",
+        "counterpart":"RUTA COMERCIAL · CONTRATOS DE ESCOLTA",
+        "briefing":"Sindicato Violeta escolta maquinaria. Las estaciones revelan quién cobra cuando la ruta civil se interrumpe.",
+        "objective":"Protege el transporte con G15 y recupera los anexos para decidir qué hacer al entregar los equipos."
     }
 }
 
