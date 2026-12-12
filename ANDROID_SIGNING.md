@@ -273,14 +273,67 @@ que en stock (156.35ms sobre 67 muestras), con ventanas y workloads
 distintos. No son FPS ni medida comparable de rendimiento físico.
 
 El [PR #1657](https://github.com/edwinrodri12/Tarvoka/pull/1657)
-(`165da8d9`) repite tres ciclos sobre el snapshot fallido original,
-sin sonda. Después de cada resume exige PID y portada inicial,
-dos capturas de transición al pulsar Ajustes y retorno a portada,
-sin cambiar preferencias. Coordenadas fijas sólo para el emulador
-2280×1080 y snapshot. 7/7 fixtures locales exactas del verificador.
-El resultado nativo está pendiente; revisar manualmente las pantallas
-antes de afirmar navegación. No integrar #1645 hasta resolver el
-defecto intermitente o delimitarlo con evidencia reproducible.
+(`165da8d9`) prueba tres ciclos sin sonda, con navegación Ajustes/Inicio
+por coordenadas del emulador 2280×1080. 7/7 fixtures locales de transición,
+7/7 casos host simulados y 7/7 de la suite reutilizable staged
+`7a24d652` completados por lotes (el límite local anterior se resolvió).
+El [run 48921258745](https://github.com/edwinrodri12/Tarvoka/actions/runs/48921258745)
+(job 150460757006, artifact 16593466779) falló en primer resume:
+22/22 PNG negras, PID 2390, mismo SHA que el fallo original.
+No llegó a pulsar Ajustes. Se conserva el FAIL.
+
+### Control de visibilidad y corrección localizada (11 dic EST)
+
+El [PR #1659](https://github.com/edwinrodri12/Tarvoka/pull/1659)
+(`6ace8f86`) pasó 4/4 CI. Su [run 48922095338](https://github.com/edwinrodri12/Tarvoka/actions/runs/48922095338)
+(job 150463529613, artifact 16594092603) ocultó únicamente main_layout
+bajo HomeMenu en la sonda descartable; log menu_visible=true,
+layout_visible=false, process_mode=0. Fuente ba571f4a, harness be1cac4e.
+ZIP CRC válido 68 entradas; PID2557 conservado, relaunch4610.
+Readiness launch/resume/relaunch 29.632/11.283/27.310s.
+Delta proceso/dibujo 16/16 en 10264ms, intervención null.
+Tres PNG del menú idénticas SHA-256
+29440df04ffe6aa00d4e38559412e9822b1edeac05d0baeb06ee1dc7020e0ae4.
+Al comparar con #1655, únicamente cambiaron 27288/2462400 píxeles
+(1.108187%), todos en bbox [297,105,669,180) del encabezado. Se
+eliminó la superposición de indicadores tácticos, resto RGB idéntico.
+
+El [PR #1660](https://github.com/edwinrodri12/Tarvoka/pull/1660)
+(`ec330e7f`) eliminó la sonda y aplicó sólo una conexión
+visibility_changed a Main en copia descartable del mismo ba571f4a.
+Git blob original ce2bb908, modificado 1734cefa, diff conservado;
+6/6 fixtures Git exactas y test headless de tres navegaciones con
+estado/proceso inalterados. Dos flujos nativos en el mismo head/harness
+1a87c926, misma fuente y configuración de emulador:
+
+| Run | Resultado |
+| --- | --- |
+| [48923846723](https://github.com/edwinrodri12/Tarvoka/actions/runs/48923846723) | Sin parche FAIL: 23/23 muestras negras idénticas, PID3221, EGL_BAD_SURFACE, artifact 16593854478 (64 entradas CRC válido). |
+| [48923846857](https://github.com/edwinrodri12/Tarvoka/actions/runs/48923846857) | Sólo visibilidad Home PASS: 3/3 resumes 10.856/10.865/11.138s, tres aperturas Ajustes y retornos, PID2769 conservado, relaunch6825. Artifact 16595495168 (133 entradas CRC válido). |
+
+Las capturas reales de los tres ciclos confirman portada y Ajustes.
+Los PNG resume/return/launch/relaunch conservan SHA 29440df0;
+Ajustes 9860045b en los tres ciclos, diferencia 0.5212 y retorno 0.
+Persistieron algunos avisos EGL_BAD_SURFACE en logs acumulados de
+los ciclos 2/3, sin pantalla negra persistente ni fallo de navegación.
+El resultado A/B respalda una mitigación reproducible en este entorno,
+no prueba la causa interna del driver ni certifica ARM64 físico.
+
+Las capturas de Ajustes revelaron que el cambio exclusivo de Home
+no eliminaba la superposición del HUD al pasar a otra pantalla.
+El [PR de producción #1664](https://github.com/edwinrodri12/Tarvoka/pull/1664)
+(`d38a5650`, base 19fa1011) amplía la autoridad a ocho pantallas
+opacas (Home, Settings, Credits, Story, Saves, Skirmish, Faction, Arsenal).
+Conserva Command/Results/Objectives como overlays parciales que necesitan
+mostrar batalla; sin polling, cambios de estado, reglas o proceso.
+Extiende test oficial de navegación y casos de visibilidad simultánea,
+retorno al tablero y arsenal desde batalla. Los cambios de #1597
+en Main son de otras secciones: comprobar antes de merge.
+[PR #1668](https://github.com/edwinrodri12/Tarvoka/pull/1668)
+(`d2950ac2`) prueba exactamente el candidato de producción d38a5650
+con harness histórico separado, sin parchear Main; resultados pendientes
+al corte. No integrar #1664 hasta certificar regresiones y capturas de
+Ajustes sin HUD. No declarar #1645 resuelto sólo por prueba histórica.
 
 ### Modo offline (candidato)
 
