@@ -1,0 +1,141 @@
+name: TARVOKA Android stock surface diagnostic QA
+on:
+  pull_request:
+    paths:
+      - 'tests/android_surface_control/**'
+      - '.github/workflows/android-stock-surface-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  stock-emulator:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Enable emulator acceleration
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - name: Install Godot 4.3 and Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager)"; fi
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          BASE=https://github.com/godotengine/godot/releases/download/4.3-stable
+          curl -fL --retry 3 "$BASE/Godot_v4.3-stable_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          curl -fL --retry 3 "$BASE/Godot_v4.3-stable_export_templates.tpz" -o /tmp/templates.tpz
+          mkdir -p /tmp/templates "$HOME/.local/share/godot/export_templates/4.3.stable"
+          unzip -q /tmp/templates.tpz -d /tmp/templates
+          cp /tmp/templates/templates/android_debug.apk "$HOME/.local/share/godot/export_templates/4.3.stable/"
+          printf '%s\n' 4.3.stable > "$HOME/.local/share/godot/export_templates/4.3.stable/version.txt"
+      - name: Prepare isolated stock Godot control
+        run: |
+          set -euo pipefail
+          python3 -m pip install Pillow==11.3.0
+          python3 tools/qa/test_check_android_playable_frames.py
+          mkdir -p build artifacts/android_surface_control
+          CONTROL="$(mktemp -d)"
+          echo "CONTROL=$CONTROL" >> "$GITHUB_ENV"
+          cp tests/android_surface_control/control.{gd,tscn} "$CONTROL/"
+          cp project.godot export_presets.cfg "$CONTROL/"
+          mkdir -p "$CONTROL/assets/branding"
+          cp assets/branding/tarvoka_emblem_fictional_planet_512.webp "$CONTROL/assets/branding/"
+          git rev-parse HEAD > artifacts/android_surface_control/source_commit.txt
+          sha256sum project.godot export_presets.cfg tests/android_surface_control/* tools/qa/android_playable_smoke.sh tools/qa/check_android_playable_frames.py > artifacts/android_surface_control/source.sha256
+          python3 - "$CONTROL" <<'PY'
+          from pathlib import Path
+          import sys
+          root = Path(sys.argv[1])
+          def replace(path, pairs):
+              s = path.read_text()
+              for old, new in pairs:
+                  assert s.count(old) == 1, old
+                  s = s.replace(old, new)
+              path.write_text(s)
+          replace(root / "project.godot", [
+              ('run/main_scene="res://scenes/Main.tscn"', 'run/main_scene="res://control.tscn"'),
+              ('config/name="TARVOKA"', 'config/name="TARVOKA Stock Control"'),
+          ])
+          replace(root / "export_presets.cfg", [
+              ('architectures/x86_64=false', 'architectures/x86_64=true'),
+              ('architectures/arm64-v8a=true', 'architectures/arm64-v8a=false'),
+              ('package/unique_name="com.edwinrodri12.tarvoka"', 'package/unique_name="com.edwinrodri12.tarvoka.surfaceqa"'),
+              ('package/name="TARVOKA"', 'package/name="TARVOKA Stock Control"'),
+          ])
+          # Use exactly the same host probe, changing only QA identity/output
+          # and the scope of the final success line. No game scene is loaded.
+          host = Path("tools/qa/android_playable_smoke.sh").read_text()
+          pairs = [
+              ("PKG=com.edwinrodri12.tarvoka.playableqa", "PKG=com.edwinrodri12.tarvoka.surfaceqa"),
+              ("APK=build/TARVOKA-playable-emulator-qa.apk", "APK=build/TARVOKA-stock-surface-qa.apk"),
+              ("OUT=artifacts/android_playable", "OUT=artifacts/android_surface_control"),
+              ("PASS Android playable lifecycle: real Main startup, foreground resume and cold relaunch; not physical device or gameplay certification",
+               "PASS Android stock surface lifecycle: minimal Godot 4.3 control only; not TARVOKA game evidence"),
+          ]
+          for old, new in pairs:
+              assert host.count(old) == 1, old
+              host = host.replace(old, new)
+          Path("/tmp/android-stock-control-host.sh").write_text(host)
+          PY
+          cp "$CONTROL/project.godot" artifacts/android_surface_control/control-project.godot
+          cp "$CONTROL/export_presets.cfg" artifacts/android_surface_control/control-export-presets.cfg
+          bash -n /tmp/android-stock-control-host.sh
+      - name: Export stock Godot control with identical renderer settings
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/tarvoka-stock-control.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        shell: bash
+        run: |
+          set -euo pipefail
+          keytool -genkeypair -keystore /tmp/tarvoka-stock-control.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 30 -storepass android -keypass android -dname "CN=TARVOKA Stock QA" >/dev/null 2>&1
+          ENGINE=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 300s "$ENGINE" --headless --editor --path "$CONTROL" --import --quit 2>&1 | tee artifacts/android_surface_control/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' artifacts/android_surface_control/import.log; then exit 1; fi
+          APK="$PWD/build/TARVOKA-stock-surface-qa.apk"
+          timeout 300s "$ENGINE" --headless --path "$CONTROL" --export-debug Android "$APK" 2>&1 | tee artifacts/android_surface_control/export.log
+          if grep -E 'ERROR:|Assertion failed|Parse Error:' artifacts/android_surface_control/export.log; then exit 1; fi
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$APK"
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$APK" > artifacts/android_surface_control/badging.txt
+          grep -F "package: name='com.edwinrodri12.tarvoka.surfaceqa'" artifacts/android_surface_control/badging.txt
+          unzip -Z1 "$APK" > artifacts/android_surface_control/entries.txt
+          grep -Fx 'lib/x86_64/libgodot_android.so' artifacts/android_surface_control/entries.txt
+          if grep -E '^lib/(arm64-v8a|armeabi-v7a|x86)/|^assets/scenes/Main|^assets/scripts/' artifacts/android_surface_control/entries.txt; then exit 1; fi
+          sha256sum "$APK" > artifacts/android_surface_control/apk.sha256
+      - name: Diagnose stock GLES surface with same emulator backend
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash /tmp/android-stock-control-host.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-stock-surface-evidence
+          path: artifacts/android_surface_control/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Erase disposable QA key
+        if: always()
+        run: rm -f /tmp/tarvoka-stock-control.keystore
