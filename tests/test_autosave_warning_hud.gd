@@ -26,6 +26,40 @@ func _assert_notice(hud: Control, warning: String) -> void:
     var width := font.get_string_size(notice.text,HORIZONTAL_ALIGNMENT_LEFT,-1,notice.get_theme_font_size("font_size")).x
     assert(notice.size.x >= width)
 
+# Window stretch can keep a larger logical viewport when a physical
+# window shrinks. Pin the actual HUD Control to the target logical size
+# and inspect resolved Container rectangles after frame sorting.
+func _assert_warning_layout_matrix(hud: Control, warning: String) -> void:
+    var original_size: Vector2 = hud.size
+    hud.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+    hud.position = Vector2.ZERO
+    for dimensions in [Vector2(915,412),Vector2(780,360),Vector2(640,300),
+            Vector2(560,280),Vector2(1280,720),Vector2(560,280)]:
+        hud.size = dimensions
+        hud.reflow_for_size(dimensions)
+        await _settle()
+        assert(hud.size == dimensions,"HUD logical dimensions changed: %s" % dimensions)
+        _assert_notice(hud,warning)
+        var bounds: Rect2 = hud.get_global_rect().grow(0.5)
+        assert(bounds.encloses(hud.top_bar.get_global_rect()),"Header overflow: %s" % dimensions)
+        assert(bounds.encloses(hud.autosave_notice.get_global_rect()))
+        assert(hud.turn_label.size.x > 1.0 and hud.turn_label.size.y > 1.0)
+        var controls: Array[Control] = []
+        for child in hud.top_bar.get_child(0).get_children():
+            if child is Control and child.is_visible_in_tree():
+                controls.append(child)
+        for i in range(controls.size()):
+            var rect: Rect2 = controls[i].get_global_rect()
+            assert(bounds.encloses(rect),"Header control outside viewport: %s at %s" % [controls[i].name,dimensions])
+            if controls[i] is Button:
+                assert(rect.size.x >= 44.0 and rect.size.y >= 44.0)
+            for j in range(i+1,controls.size()):
+                assert(not rect.intersects(controls[j].get_global_rect()),
+                    "Header controls overlap at %s" % dimensions)
+    hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    hud.reflow_for_size(original_size)
+    await _settle()
+
 func _block_write() -> void:
     assert(DirAccess.make_dir_absolute(ProjectSettings.globalize_path(PATH+".tmp")) == OK)
 
@@ -66,6 +100,7 @@ func _run() -> void:
     _assert_notice(hud,board.autosave_warning)
     assert(hud.turn_label.text == turn_text)
     assert(FileAccess.get_file_as_string(PATH) == bytes)
+    await _assert_warning_layout_matrix(hud,board.autosave_warning)
 
     # Opening the actual 3D view while the write is blocked must show the
     # same warning immediately, not a separate inferred status.
@@ -76,6 +111,8 @@ func _run() -> void:
     var hud3d: Control = view.immersive_hud
     _assert_notice(hud3d,board.autosave_warning)
     assert(board.state == baseline)
+    await _assert_warning_layout_matrix(hud3d,board.autosave_warning)
+    print("PASS autosave warning layout matrix: twelve resolved 2D/3D headers, 560x280 minimum, no overflow or overlapping controls")
     for dimensions in [Vector2(780,360),Vector2(640,300)]:
         root.size = Vector2i(dimensions)
         main.layout_for_size(dimensions)
