@@ -97,10 +97,16 @@ func _run()->void:
         var old:ArrayMesh=part.mesh as ArrayMesh
         check(_pack_uv_contract(old),"exact 100-triangle pack and nondegenerate quiet cap UVs")
         var mat:StandardMaterial3D=part.material_override as StandardMaterial3D
-        badge.hide()
-        var malformed:Dictionary=_state(actor)
-        check(not Textile.select(actor,true) and _state(actor)==malformed and not actor.has_meta(Textile.BANK),"reject missing faction identity atomically")
-        badge.show()
+        for label in Textile.ATTACHMENTS:
+            var attachment:MeshInstance3D=actor.find_child(label,true,false) as MeshInstance3D
+            check(is_instance_valid(attachment),"pack attachment exists "+label)
+            if not is_instance_valid(attachment):continue
+            var was_visible:bool=attachment.visible
+            attachment.visible=not was_visible
+            var malformed:Dictionary=_state(actor)
+            check(not Textile.select(actor,true) and _state(actor)==malformed and not actor.has_meta(Textile.BANK) and not actor.has_meta(Textile.FLAG),"reject malformed initial pack hardware "+label)
+            attachment.visible=was_visible
+        check(_state(actor)==base,"all initial hardware restored")
         if not Textile.select(actor,true):
             check(false,"actual pack textile candidate")
             actor.free()
@@ -124,6 +130,19 @@ func _run()->void:
         badge.transform=saved
         check(Textile.select(actor,false) and _state(actor)==base,"exact restore")
         check(Textile.select(actor,true) and _state(actor)==active,"warm exact resources")
+        for label in Textile.ATTACHMENTS:
+            var attachment:MeshInstance3D=actor.find_child(label,true,false) as MeshInstance3D
+            if not is_instance_valid(attachment):continue
+            var was_visible:bool=attachment.visible
+            attachment.visible=not was_visible
+            var malformed:Dictionary=_state(actor)
+            check(not Textile.select(actor,true) and not Textile.select(actor,false) and _state(actor)==malformed and actor.has_meta(Textile.FLAG),"reject malformed warm hardware "+label)
+            attachment.visible=was_visible
+        actor.set_meta(Textile.FLAG,false)
+        check(not Textile.select(actor,false) and not Textile.select(actor,true) and _state(actor)==active,"reject false active marker without changing resources")
+        actor.set_meta(Textile.FLAG,true)
+        check(Textile.select(actor,false) and _state(actor)==base,"restore after hardware faults")
+        check(Textile.select(actor,true) and _state(actor)==active,"reuse after hardware faults")
         var poses:int=0
         for kind in ["idle","move","aim","attack","capture","damage"]:
             for phase in [0.0,.375,1.0]:
@@ -135,7 +154,7 @@ func _run()->void:
         for stage in range(5):
             check(Family.set_damage(actor,stage),"damage")
             check(part.mesh.get_instance_id()==active[path]["mesh"] and part.material_override.get_instance_id()==active[path]["material"],"retained armor")
-        rows.append({"faction":faction,"poses":poses,"damage":5,"triangle_delta":0,"exact_geometry":exact,"maps":maps})
+        rows.append({"faction":faction,"poses":poses,"damage":5,"hardware_faults":14,"triangle_delta":0,"exact_geometry":exact,"maps":maps})
         actor.free()
     root.size=Vector2i(1280,720)
     var scene:PackedScene=load("res://scenes/UnitArtStudioWeb.tscn") as PackedScene
