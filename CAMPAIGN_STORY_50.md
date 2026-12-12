@@ -209,7 +209,9 @@ Estructura de capítulo: briefing de 20–40 s → tablero y objetivos visibles 
 - C31–C35. Observatorios bajo niebla, extracción con A07, rescate costero con M06, archivo eléctrico y grabación completa. Definiciones en scripts/core/Campaign*.gd, escenas CampaignChapter31–35 y rutas en tests/campaign_operation_routes.gd. Godot 4.3 verificó las cinco victorias, las derrotas y los guardados reproducibles. Se corrigieron dos trayectos de prueba por visibilidad y alcance.
 - C27 y C28 integrados en `de254ad9` y `187c88c3`. C30 pasó la escena (49019869633). C31–C35 publicados en `97e24645` (#1698).
 - C36–C40. Transporte A06 de dos grupos, corredor M04, doble llave con A08, relevo costero con M05 y expediente con M08. Se amplió CampaignOperation con pasajeros estacionarios. Godot 4.3 pasó victorias y derrotas, las dos opciones de C36 y las tres de C40.
-- Punto de reanudación. C41–C50 pendientes. Iniciar «Nadie da el primer paso» con separación de fuerzas. Android físico pendiente.
+- C31–C35 pasaron escena y reanudación (49020195962). C36–C40 publicados en `1179a841` (#1699).
+- C41–C45. Separación sin disparos, G16 con reserva finita, repliegue en G07, escolta naval en dos canales y cesión de fortaleza. Godot 4.3 pasó cinco victorias y derrotas. Se ajustó la resistencia de los submarinos para exigir una segunda intervención de la escolta.
+- Punto de reanudación. C46–C50 pendientes desde «El mapa de los ausentes». Android físico pendiente.
 
 ## 8. Referencias de investigación (inspiración de principios, nunca copia)
 
