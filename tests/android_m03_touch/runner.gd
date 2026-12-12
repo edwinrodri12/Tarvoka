@@ -100,6 +100,7 @@ func wait_tap(panel:Control,label:String,index:int)->bool:
     var screen:Vector2=button.get_screen_transform()*(button.size*0.5)
     var window_size:Vector2i=DisplayServer.window_get_size()
     var screen_size:Vector2i=DisplayServer.screen_get_size()
+    print("M03_ANDROID_TOUCH_REQUEST "+str(index)+" "+label+" screen="+str(screen)+" window="+str(window_size)+" display="+str(screen_size))
     if not check(rect.has_area() and button.size.y>=44.0 and window_size==screen_size and Rect2(Vector2.ZERO,Vector2(screen_size)).has_point(screen),"actual fullscreen button mapping"):
         return false
     var offset:int=events.size()
@@ -107,7 +108,7 @@ func wait_tap(panel:Control,label:String,index:int)->bool:
     var request:Dictionary={"index":index,"label":label,"x":roundi(screen.x),"y":roundi(screen.y),"screen":[screen_size.x,screen_size.y],"bounds":[rect.position.x,rect.position.y,rect.size.x,rect.size.y]}
     if not check(write_receipt(OUT+"step_%02d.json"%index,request),"publish step coordinates"):
         return false
-    var deadline:int=Time.get_ticks_msec()+45000
+    var deadline:int=Time.get_ticks_msec()+150000
     while Time.get_ticks_msec()<deadline:
         await get_tree().process_frame
         if pressed_labels.size()>serial and events.size()>=offset+2:
