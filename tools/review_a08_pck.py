@@ -67,7 +67,7 @@ def read_archive(path):
 
 
 def inspect_pack(pack, require_finish, extra_stems=()):
-    need(isinstance(extra_stems,(tuple,list)) and len(extra_stems)==len(set(extra_stems)) and all(stem in (*SIX_MODE_EXTRA,'A08VentralServiceReview','A08VentralDetailStack','A08VentralReliefReview','A08AftVentralRailsReview','A08VentralSkinDetailReview','A08DorsalControlFairingsReview','A08ControlSurfaceSatinReview') for stem in extra_stems), 'Invalid additional packaged script request')
+    need(isinstance(extra_stems,(tuple,list)) and len(extra_stems)==len(set(extra_stems)) and all(stem in (*SIX_MODE_EXTRA,'A08VentralServiceReview','A08VentralDetailStack','A08VentralReliefReview','A08AftVentralRailsReview','A08VentralSkinDetailReview','A08DorsalControlFairingsReview','A08ControlSurfaceSatinReview','A08ForwardProfilePrototype','A08NoseSeamPrototype','A08ConformalFinPanelsPrototype','A08CombinedAirframeSculpt') for stem in extra_stems), 'Invalid additional packaged script request')
     need(100 <= len(pack) <= MAX_PACK, 'Invalid PCK size')
     magic, version, major, minor, patch, flags, base = struct.unpack_from('<4sIIIIIQ', pack)
     need((magic, version, major, minor, patch, flags) == (b'GDPC', 2, 4, 3, 0, 0), 'Unsupported or encrypted PCK format')
