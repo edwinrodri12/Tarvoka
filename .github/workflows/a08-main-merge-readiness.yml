@@ -27,7 +27,7 @@ jobs:
           out=build/qa/a08-main-merge-readiness
           mkdir -p "$out"
           git --version
-          python3 tools/audit_a08_merge_readiness.py --main "$MAIN_PIN" --candidate "$GUARD_PARENT" --candidate "$TWELVE_PIN" --candidate "$PROFILE_PIN" --candidate "$INTEGRAL_PIN" --candidate "$GITHUB_SHA" --output "$out/receipt.json" | tee "$out/merge.log"
+          python3 tools/audit_a08_merge_readiness.py --main "$MAIN_PIN" --candidate "$GUARD_PARENT" --candidate "$TWELVE_PIN" --candidate "$PROFILE_PIN" --candidate "$INTEGRAL_PIN" --candidate "$GITHUB_SHA" --resolve-last-from "$PROFILE_PIN" --output "$out/receipt.json" | tee "$out/merge.log"
           python3 - <<'PY'
           import json,os
           from pathlib import Path
@@ -35,9 +35,10 @@ jobs:
           assert r['main']==os.environ['MAIN_PIN']
           assert [x['candidate'] for x in r['results']]==[os.environ[k] for k in ('GUARD_PARENT','TWELVE_PIN','PROFILE_PIN','INTEGRAL_PIN','GITHUB_SHA')]
           target=r['results'][4]
+          ready=target['clean'] or target.get('resolution_verified',False)
           with open(os.environ['GITHUB_OUTPUT'],'a') as f:
-              f.write('clean='+str(target['clean']).lower()+'\n')
-              if target['clean']:f.write('tree='+target['merge_tree']+'\n')
+              f.write('clean='+str(ready).lower()+'\n')
+              if ready:f.write('tree='+target.get('resolved_tree',target['merge_tree'])+'\n')
           PY
       - name: Prepare local synthetic commit without touching shared branches
         if: steps.merge.outputs.clean == 'true'
