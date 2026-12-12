@@ -1,0 +1,138 @@
+"""Exercise the actual three-cycle host with simulated ADB, never Android."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from PIL import Image, ImageDraw
+
+HERE = Path(__file__).resolve().parent
+HOST_ROOT = HERE.parents[1] / "tools/qa"
+MOCK = r'''#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$*" >> "$QA_STATE/trace"
+pkg=com.edwinrodri12.tarvoka.playableqa
+case "$*" in
+  'shell getprop ro.kernel.qemu') echo 1 ;;
+  'shell getprop ro.boot.qemu') echo 0 ;;
+  'shell getprop ro.product.cpu.abilist') echo x86_64 ;;
+  'shell getprop ro.build.version.sdk') echo 33 ;;
+  'shell pm list packages '*) ;;
+  'install '*) echo Success ;;
+  'shell cmd package resolve-activity '*) echo "$pkg/GodotApp" ;;
+  'shell settings put secure immersive_mode_confirmations confirmed') ;;
+  'shell settings get secure immersive_mode_confirmations') echo confirmed ;;
+  'shell dumpsys window displays') echo "mCurrentFocus=Window{1 u0 $pkg/GodotApp}" ;;
+  'shell dumpsys window windows') echo "Window #9 Window{1 u0 $pkg/GodotApp}:" ;;
+  'shell am start '*)
+    count=$(cat "$QA_STATE/count"); pid=$(cat "$QA_STATE/pid")
+    if [[ "$pid" == 0 || ( "$QA_MODE" == restart_on_resume && "$count" == 1 ) ]]; then
+      echo "$((100 + count))" > "$QA_STATE/pid"
+    fi
+    echo "$((count + 1))" > "$QA_STATE/count"; echo 1 > "$QA_STATE/foreground"; echo 'Status: ok' ;;
+  'shell input keyevent KEYCODE_HOME') if [[ "$QA_MODE" != no_background ]]; then echo 0 > "$QA_STATE/foreground"; fi ;;
+  'shell am force-stop '*) echo 0 > "$QA_STATE/pid"; echo 0 > "$QA_STATE/foreground"; echo home > "$QA_STATE/view" ;;
+  'shell dumpsys activity activities')
+    if [[ $(cat "$QA_STATE/foreground") == 1 ]]; then echo "mResumedActivity: ActivityRecord $pkg/GodotApp"; else echo 'mResumedActivity: ActivityRecord com.android.launcher/.Home'; fi ;;
+  'shell pidof '*) pid=$(cat "$QA_STATE/pid"); if [[ "$pid" == 0 ]]; then exit 1; fi; echo "$pid" ;;
+  'shell input tap 456 750') if [[ "$QA_MODE" != stuck_home ]]; then echo settings > "$QA_STATE/view"; fi ;;
+  'shell input tap 2160 60') if [[ "$QA_MODE" != stuck_settings ]]; then echo home > "$QA_STATE/view"; fi ;;
+  'exec-out screencap -p')
+    count=$(cat "$QA_STATE/count")
+    if [[ "$QA_MODE" == black_second_resume && "$count" == 3 ]]; then cat "$QA_BLANK"
+    elif [[ $(cat "$QA_STATE/view") == settings ]]; then cat "$QA_SETTINGS"
+    else cat "$QA_IMAGE"; fi ;;
+  'logcat '*) if [[ "$QA_MODE" == anr && "$*" == *events* ]]; then echo "am_anr: $pkg"; fi ;;
+  *) echo "Unexpected mocked ADB command: $*" >&2; exit 88 ;;
+esac
+'''
+FAST_PYTHON = '''#!/bin/sh
+if [ "$1" = "-" ]; then exec "$QA_PYTHON" "$@"; fi
+exec "$QA_PYTHON" -c 'import runpy, sys, time; time.sleep=lambda seconds: None; sys.argv=sys.argv[1:]; runpy.run_path(sys.argv[0], run_name="__main__")' "$@"
+'''
+
+
+class RepeatedHostFixtures(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="tarvoka-repeat-mock-")
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        harness = self.root / "harness/tests/android_repeated_resume"
+        harness.mkdir(parents=True)
+        self.snapshot = self.root / "snapshot"
+        tools = self.snapshot / "tools/qa"
+        tools.mkdir(parents=True)
+        for name in ("check_android_menu_transition.py", "repeat_resume.sh"):
+            shutil.copyfile(HERE / name, harness / name)
+        for name in ("check_android_playable_frames.py", "android_playable_smoke.sh"):
+            shutil.copyfile(HOST_ROOT / name, tools / name)
+        self.host = harness / "repeat_resume.sh"
+        binary = self.root / "bin"
+        binary.mkdir()
+        for name, data in (("adb", MOCK), ("python3", FAST_PYTHON), ("sleep", "#!/bin/sh\nexit 0\n")):
+            path = binary / name
+            path.write_text(data)
+            path.chmod(0o755)
+        state = self.root / "state"
+        state.mkdir()
+        for name in ("pid", "count", "foreground"):
+            (state / name).write_text("0\n")
+        (state / "view").write_text("home\n")
+        self.trace = state / "trace"
+        for name, variant in (("home", False), ("settings", True)):
+            image = Image.new("RGB", (2280, 1080), (12, 24, 38))
+            draw = ImageDraw.Draw(image)
+            for y in range(0, 1080, 32):
+                for x in range(0, 2280, 48):
+                    shade = 50 + (x * 7 + y * 3) % 140
+                    color = (shade, 25, 200) if variant else (25, shade, 45)
+                    draw.rectangle((x, y, x + 39, y + 27), fill=color)
+            image.save(self.root / (name + ".png"))
+        Image.new("RGB", (2280, 1080), "black").save(self.root / "black.png")
+        self.env = dict(os.environ, PATH=str(binary) + os.pathsep + os.environ["PATH"],
+                        QA_STATE=str(state), QA_IMAGE=str(self.root / "home.png"),
+                        QA_SETTINGS=str(self.root / "settings.png"), QA_BLANK=str(self.root / "black.png"),
+                        QA_PYTHON=sys.executable)
+
+    def run_case(self, mode, expected_cycles, error=None):
+        result = subprocess.run(["bash", str(self.host)], cwd=self.snapshot,
+                                env=dict(self.env, QA_MODE=mode), capture_output=True,
+                                text=True, timeout=60)
+        log = result.stdout + result.stderr
+        self.assertEqual(result.returncode == 0, mode == "ok", log)
+        self.assertEqual("PASS Android repeated lifecycle:" in log, mode == "ok", log)
+        self.assertEqual(log.count("PASS repeated resume and visual navigation cycle"), expected_cycles, log)
+        self.assertNotIn("Unexpected mocked ADB command", log)
+        if error:
+            self.assertIn(error, log)
+        return self.trace.read_text()
+
+    def test_three_cycles_complete(self):
+        trace = self.run_case("ok", 3)
+        self.assertEqual(trace.count("shell input tap 456 750\n"), 3)
+        self.assertEqual(trace.count("shell input tap 2160 60\n"), 3)
+
+    def test_unresponsive_home(self):
+        self.run_case("stuck_home", 0, "Navigation target did not render: settings")
+
+    def test_unresponsive_settings(self):
+        self.run_case("stuck_settings", 0, "Navigation target did not render: return")
+
+    def test_black_second_resume(self):
+        self.run_case("black_second_resume", 1, "Surface did not become ready within bound")
+
+    def test_process_restarted(self):
+        self.run_case("restart_on_resume", 0)
+
+    def test_home_key_not_backgrounded(self):
+        self.run_case("no_background", 0, "Home key did not move")
+
+    def test_anr_at_end(self):
+        self.run_case("anr", 3, "Android reported crash or ANR")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
