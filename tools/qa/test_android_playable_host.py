@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -27,7 +28,7 @@ case "$*" in
   'shell settings get secure immersive_mode_confirmations')
     if [[ "$QA_MODE" == unconfirmed ]]; then echo null; else echo confirmed; fi ;;
   'shell dumpsys window displays')
-    if [[ "$QA_MODE" == wrong_focus ]]; then echo 'mCurrentFocus=Window{1 u0 com.android.systemui/Dialog}'; else echo "mCurrentFocus=Window{1 u0 $pkg/GodotApp}"; fi ;;
+    if [[ "$QA_MODE" == wrong_focus || ( "$QA_MODE" == late_focus_loss && $(cat "$QA_STATE/captures") -gt 0 ) ]]; then echo 'mCurrentFocus=Window{1 u0 com.android.systemui/Dialog}'; else echo "mCurrentFocus=Window{1 u0 $pkg/GodotApp}"; fi ;;
   'shell dumpsys window windows')
     echo "Window #9 Window{1 u0 $pkg/GodotApp}:"
     if [[ "$QA_MODE" == immersive_overlay ]]; then echo 'Window{2 u0 ImmersiveModeConfirmation}'; fi ;;
@@ -56,7 +57,10 @@ case "$*" in
   'shell dumpsys activity activities')
     if [[ $(cat "$QA_STATE/foreground") == 1 ]]; then echo "mResumedActivity: ActivityRecord $pkg/GodotApp"; else echo 'mResumedActivity: ActivityRecord com.android.launcher/.Home'; fi ;;
   'shell pidof '*) pid=$(cat "$QA_STATE/pid"); if [[ "$pid" == 0 ]]; then exit 1; fi; echo "$pid" ;;
-  'exec-out screencap -p') if [[ "$QA_MODE" == blank ]]; then cat "$QA_BLANK"; else cat "$QA_IMAGE"; fi ;;
+  'exec-out screencap -p')
+    captures=$(cat "$QA_STATE/captures"); echo "$((captures + 1))" > "$QA_STATE/captures"
+    if [[ "$QA_MODE" == pid_during_capture ]]; then echo 999 > "$QA_STATE/pid"; fi
+    if [[ "$QA_MODE" == blank || ( "$QA_MODE" == transient_blank && "$captures" == 0 ) ]]; then cat "$QA_BLANK"; else cat "$QA_IMAGE"; fi ;;
   'shell dumpsys meminfo '*|'shell dumpsys gfxinfo '*) echo 'mock diagnostics' ;;
   'logcat '*)
     if [[ "$QA_MODE" == runtime_error && "$*" == *--pid=* ]]; then echo 'SCRIPT ERROR: fixture'; fi
@@ -73,13 +77,18 @@ class HostFixtures(unittest.TestCase):
         self.root = Path(self.temp.name)
         binary = self.root / "bin"
         binary.mkdir()
-        for name, content in (("adb", MOCK), ("sleep", "#!/bin/sh\nexit 0\n")):
+        # Accelerate only this simulated subprocess, not production readiness.
+        # The real Python helper/CLI still runs, with its attempt count bound.
+        fast_python = """#!/bin/sh
+exec "$QA_PYTHON" -c 'import runpy, sys, time; time.sleep=lambda seconds: None; sys.argv=sys.argv[1:]; runpy.run_path(sys.argv[0], run_name="__main__")' "$@"
+"""
+        for name, content in (("adb", MOCK), ("sleep", "#!/bin/sh\nexit 0\n"), ("python3", fast_python)):
             path = binary / name
             path.write_text(content)
             path.chmod(0o755)
         state = self.root / "state"
         state.mkdir()
-        for name in ("pid", "count", "foreground"):
+        for name in ("pid", "count", "foreground", "captures"):
             (state / name).write_text("0\n")
         self.trace = state / "trace"
         self.out = self.root / "artifacts/android_playable"
@@ -97,19 +106,20 @@ class HostFixtures(unittest.TestCase):
         image.save(good)
         Image.new("RGB", image.size, "black").save(blank)
         self.env = dict(os.environ, PATH=str(binary) + os.pathsep + os.environ["PATH"],
-                        QA_STATE=str(state), QA_IMAGE=str(good), QA_BLANK=str(blank))
+                        QA_STATE=str(state), QA_IMAGE=str(good), QA_BLANK=str(blank),
+                        QA_PYTHON=sys.executable)
 
     def run_case(self, mode, expected=None):
         result = subprocess.run(["bash", str(HERE / "android_playable_smoke.sh")],
                                 cwd=self.root, env=dict(self.env, QA_MODE=mode),
                                 capture_output=True, text=True, timeout=30)
         log = result.stdout + result.stderr
-        self.assertEqual(result.returncode == 0, mode == "ok", log)
+        self.assertEqual(result.returncode == 0, mode in ("ok", "transient_blank"), log)
         self.assertNotIn("Unexpected mocked ADB command", log)
         if expected:
             self.assertIn(expected, log)
-        self.assertEqual("PASS Android offline lifecycle" in log, mode == "ok", log)
-        self.assertEqual("PASS Android playable lifecycle" in log, mode == "ok", log)
+        self.assertEqual("PASS Android offline lifecycle" in log, mode in ("ok", "transient_blank"), log)
+        self.assertEqual("PASS Android playable lifecycle" in log, mode in ("ok", "transient_blank"), log)
         return self.trace.read_text()
 
     def test_valid_offline_lifecycle(self):
@@ -176,7 +186,21 @@ class HostFixtures(unittest.TestCase):
         self.run_case("runtime_error", "Runtime error")
 
     def test_blank_frame(self):
-        self.run_case("blank", "Blank or nearly uniform")
+        trace = self.run_case("blank", "Surface did not become ready within bound")
+        self.assertNotIn("KEYCODE_HOME", trace)
+        self.assertFalse((self.out / "launch.png").exists())
+
+    def test_transient_black_before_readiness(self):
+        trace = self.run_case("transient_blank")
+        self.assertEqual(trace.count("exec-out screencap -p\n"), 7)
+
+    def test_process_changed_during_capture(self):
+        self.run_case("pid_during_capture", "Process changed during capture")
+        self.assertFalse((self.out / "launch.png").exists())
+
+    def test_focus_lost_after_readiness(self):
+        trace = self.run_case("late_focus_loss")
+        self.assertNotIn("KEYCODE_HOME", trace)
 
     def test_anr(self):
         self.run_case("anr", "Android reported crash or ANR")

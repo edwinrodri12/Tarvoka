@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 from PIL import Image, ImageDraw
-from check_android_playable_frames import STAGES, check_frames, inspect
+from check_android_playable_frames import STAGES, await_surface, check_frames, inspect
 
 
 class FrameFixtures(unittest.TestCase):
@@ -93,6 +93,54 @@ class FrameFixtures(unittest.TestCase):
         sample.resize((960, 540), Image.Resampling.NEAREST).save(path)
         with self.assertRaisesRegex(ValueError, "edges or mostly black"):
             inspect(path)
+
+    def readiness(self, images, pids=None, timeout=20):
+        clock = [0.0]
+        frames = iter(images)
+        calls = iter(pids) if pids is not None else None
+
+        def capture(path):
+            next(frames).save(path)
+
+        def pid():
+            return next(calls) if calls is not None else "42"
+
+        def sleep(seconds):
+            clock[0] += seconds
+
+        await_surface(self.root, "resume", "42", capture, pid,
+                      sleep=sleep, monotonic=lambda: clock[0], timeout=timeout)
+
+    def test_waits_for_two_consecutive_full_frames(self):
+        black = Image.new("RGB", (960, 540), "black")
+        good = self.patterned()
+        self.readiness([black, good, black, good, good])
+        import json
+        trace = json.loads((self.root / "resume-readiness.json").read_text())
+        self.assertEqual(trace["status"], "PASS")
+        self.assertEqual([r["status"] for r in trace["samples"]],
+                         ["REJECT", "READY", "REJECT", "READY", "READY"])
+        self.assertEqual(trace["samples"][-1]["elapsed_seconds"], 20)
+
+    def test_permanent_black_times_out_without_accepted_frame(self):
+        black = Image.new("RGB", (960, 540), "black")
+        self.patterned().save(self.root / "resume.png")
+        with self.assertRaisesRegex(ValueError, "within bound"):
+            self.readiness([black] * 5)
+        self.assertFalse((self.root / "resume.png").exists())
+        self.assertTrue((self.root / "resume-attempt-05.png").exists())
+
+    def test_pid_change_is_never_readiness(self):
+        with self.assertRaisesRegex(ValueError, "Process changed during capture"):
+            self.readiness([self.patterned()], ["42", "43"])
+        self.assertFalse((self.root / "resume.png").exists())
+
+    def test_size_change_resets_consecutive_count(self):
+        self.readiness([self.patterned(), self.patterned((1280, 720)),
+                        self.patterned((1280, 720))])
+        import json
+        trace = json.loads((self.root / "resume-readiness.json").read_text())
+        self.assertEqual([r["consecutive"] for r in trace["samples"]], [1, 1, 2])
 
     def test_portrait_and_small(self):
         for size in ((540, 960), (320, 180)):
