@@ -178,7 +178,9 @@ Estructura de capítulo: briefing de 20–40 s → tablero y objetivos visibles 
 - C14 «Turno de noche». Defiende tres lotes de producción, fabrica el G10 y escolta la cuadrilla. Victoria con combate indirecto y derrota por pérdida de la nave verificadas en Godot 4.3. C14 usa el catálogo y el almacén común de escenarios. CI de escena pendiente.
 - C12 fusionado en `5bbcb67f` (#1678). C13 pasó escena, fabricación y OpenGL (48928768538). C14 publicado en `10c0f212` (#1680).
 - C15 «Mar de separación». El M07 embarca dos escuadras y cruza por un canal norte o sur con dos patrulleros. Cada ruta ganó en Godot 4.3 con desembarcos en tierra y captura del puerto por infantería. CI de escena pendiente.
-- Punto de reanudación. C16 «Posiciones imposibles» usa tres accesos montañosos y contrataque con el perfil G12. C16–C50 pendientes de implementación jugable. Android físico pendiente.
+- C13 fusionado en `5ef0429d` (#1679). C14 pasó su escena y OpenGL (48929236276). C15 publicado en `73309ae8` (#1681) y verificado en su escena (48929628386).
+- C16 «Posiciones imposibles». Defensa de tres accesos, apoyo de G12 con distancia mínima real, y derrota si caen dos sectores. Prueba táctica de victoria y colapso aprobada en Godot 4.3. CI de escena pendiente.
+- Punto de reanudación. C17 «Las voces del apagón» recupera un repetidor y registros con reconocimiento bajo niebla. C17–C50 pendientes de implementación jugable. Android físico pendiente.
 
 ## 8. Referencias de investigación (inspiración de principios, nunca copia)
 

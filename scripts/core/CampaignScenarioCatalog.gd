@@ -3,7 +3,7 @@ extends RefCounted
 # Chapters with the common checkpoint and completion contract. The original
 # chapters retain their own stores and gates for existing player profiles.
 const FIRST_CHAPTER := 14
-const LAST_CHAPTER := 15
+const LAST_CHAPTER := 16
 const ENTRIES := {
     14:{
         "mission":preload("res://scripts/core/CampaignNightShiftMission.gd"),
@@ -18,6 +18,13 @@ const ENTRIES := {
         "counterpart":"CORREDOR NAVAL · PUERTO DISPUTADO",
         "briefing":"Dominio Turquesa necesita desembarcar dos escuadras. El buque de desembarco depende de los patrulleros en ambos canales.",
         "objective":"Embarca, cruza entre las islas, desembarca ambas escuadras y ocupa el puerto con infantería."
+    },
+    16:{
+        "mission":preload("res://scripts/core/CampaignRidgeMission.gd"),
+        "scene":"res://scenes/CampaignChapter16.tscn",
+        "counterpart":"TRES ACCESOS · PASO DE MONTAÑA",
+        "briefing":"Legión Ámbar cubre tres pasos con infantería, terreno defensivo y el alcance del G12.",
+        "objective":"Sostén los tres accesos al cierre de seis rondas y usa la artillería sin exponerla a corta distancia."
     }
 }
 

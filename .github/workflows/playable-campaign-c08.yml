@@ -1,4 +1,4 @@
-name: TARVOKA campaign scenarios C08 through C15
+name: TARVOKA campaign scenarios C08 through C16
 on:
   pull_request:
     paths:
@@ -15,6 +15,9 @@ on:
       - 'scenes/CampaignChapter13.tscn'
       - 'scenes/CampaignChapter14.tscn'
       - 'scenes/CampaignChapter15.tscn'
+      - 'scenes/CampaignChapter16.tscn'
+      - 'tests/test_campaign_ridge_mission.gd'
+      - 'tests/test_playable_campaign_c16.gd'
       - 'tests/test_campaign_landfall_mission.gd'
       - 'tests/test_playable_campaign_c15.gd'
       - 'tests/test_campaign_night_shift_mission.gd'
@@ -187,6 +190,22 @@ jobs:
             tests/test_playable_campaign_c15.gd 2>&1 | tee "$TARVOKA_C15_RENDER_DIR/results.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C15_RENDER_DIR/results.log"; then exit 1; fi
           test -s "$TARVOKA_C15_RENDER_DIR/960x540_landfall.png"
+      - name: Verify C16 mountain defense, target range and G12
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C16_RENDER_DIR: /tmp/c16-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C16_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_ridge_mission.gd 'PASS C16 ridges: three sites, rocket minimum and maximum range, counterattack and collapse defeat' \
+            tests/test_campaign_ridge_mission.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c16.gd 'PASS C16 playable: C15 gate, staged rocket attack, ridge defense and G12 profile' \
+            tests/test_playable_campaign_c16.gd 2>&1 | tee "$TARVOKA_C16_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C16_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C16_RENDER_DIR/960x540_ridges.png"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -200,3 +219,4 @@ jobs:
             /tmp/c13-frames
             /tmp/c14-frames
             /tmp/c15-frames
+            /tmp/c16-frames
