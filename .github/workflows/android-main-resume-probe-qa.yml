@@ -52,6 +52,7 @@ jobs:
           python3 -m pip install Pillow==11.3.0
           python3 snapshot/tools/qa/test_check_android_playable_frames.py
           bash -n snapshot/tools/qa/android_playable_smoke.sh
+          python3 harness/tests/android_resume_probe/test_analyze_android_resume_probe.py
       - name: Export exact failing Main snapshot with disposable diagnostic autoload
         shell: bash
         env:
@@ -138,6 +139,10 @@ jobs:
         run: |
           mkdir -p snapshot/artifacts/android_playable
           grep -hF 'TARVOKA_RESUME_PROBE ' snapshot/artifacts/android_playable/*process-logcat.txt > snapshot/artifacts/android_playable/probe-events.txt || true
+      - name: Analyze diagnostic counters without certifying presentation
+        if: always()
+        run: |
+          python3 harness/tests/android_resume_probe/analyze_android_resume_probe.py snapshot/artifacts/android_playable
       - uses: actions/upload-artifact@v4
         if: always()
         with:
