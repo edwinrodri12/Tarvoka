@@ -5,13 +5,36 @@ on:
     paths: ['.github/workflows/m03-retained-package-contract.yml','tools/recover_m03_review_bundle.py','tools/test_recover_m03_review_bundle.py']
 permissions:
   contents: read
+  actions: read
 jobs:
   contract:
     runs-on: ubuntu-22.04
-    timeout-minutes: 5
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - name: Reject corrupt or substituted review packages
         run: python3 -B -m unittest discover -s tools -p 'test_recover_m03_review_bundle.py' -v
+      - name: Recover exact retained review package and replay native browser mobile proofs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEW_SHA: 'f6da8d984a3018dba3bdc6763b4bd033e742338015d826c059b85ea65090d160'
+          BROWSER_SHA: '8b397d06563d7ee929175b3d444148704a53668766f2e4620c724da90aac1b3e'
+          TOUCH_SHA: '5ae0d36bbd0956d994246414e6f1287ea2022de9fff10abeeb217f0cca1e8b4e'
+          NATIVE_SHA: '5e9b19b7ade1f0b80c61fd6c917d44f12081ee609ce2f6782dcd7474e144a533'
+        run: |
+          set -euo pipefail
+          python3 -B tools/download_m03_archive.py "$GITHUB_REPOSITORY" 16592823631 "$REVIEW_SHA" /tmp/review.zip
+          python3 -B tools/download_m03_archive.py "$GITHUB_REPOSITORY" 16592933402 "$BROWSER_SHA" /tmp/browser.zip
+          python3 -B tools/download_m03_archive.py "$GITHUB_REPOSITORY" 16593113957 "$TOUCH_SHA" /tmp/touch.zip
+          python3 -B tools/download_m03_archive.py "$GITHUB_REPOSITORY" 16592430336 "$NATIVE_SHA" /tmp/native.zip
+          mkdir -p build/qa/m03-retained-replay
+          python3 -B tools/recover_m03_review_bundle.py --review /tmp/review.zip --review-sha "$REVIEW_SHA" --browser /tmp/browser.zip --browser-sha "$BROWSER_SHA" --touch /tmp/touch.zip --touch-sha "$TOUCH_SHA" --output /tmp/recovered.zip | tee build/qa/m03-retained-replay/mobile-proof.json
+          python3 -B tools/review_m03_cross_proof.py /tmp/native.zip /tmp/browser.zip --candidate d5497fb65c8ebe4f134c140f00fc130566d644ee --bundle /tmp/recovered.zip | tee build/qa/m03-retained-replay/native-browser-proof.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: m03-v138-retained-independent
+          path: build/qa/m03-retained-replay/
+          if-no-files-found: error
+          retention-days: 14
