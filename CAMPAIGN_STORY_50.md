@@ -201,7 +201,9 @@ Estructura de capítulo: briefing de 20–40 s → tablero y objetivos visibles 
 - C26 «Los que no tienen bandera». Orden Ónix negocia dos puestos y escolta a las familias por la calzada o por el drenaje. La intervención consume A03 y activa la patrulla occidental. Godot 4.3 pasó ambas rutas, restricción de fuego y derrota por plazo. `c8f14f86` (#1692) pasó la escena táctil con OpenGL (48934204413).
 - C27 «Silencio en cubierta». Niebla naval en 24×18, búsqueda de balizas, rescate, manifiesto opcional y servicio naval finito. M09 conserva su estado condicional. La ruta demostrada usa una estación en mar y no exige otro casco. Godot 4.3 pasó victoria, derrota, visibilidad y consumo. CI de escena pendiente.
 - C28 «Dos órdenes contrarias». Legión Ámbar elige entre sostener una subestación o interferir el canal y retirar el registro oriental. Se archiva la infraestructura elegida y la rama G15. Godot 4.3 pasó las dos victorias y la pérdida de la subestación. CI de escena pendiente.
-- Punto de reanudación. C29 «Las cifras del enemigo» protege testigos y captura un servidor con apoyo reutilizable A04. C29–C50 pendientes de implementación jugable. Android físico pendiente.
+- C25 y C26 integrados en `fb175764` y `bbfceddc`. C27 corrigió marcadores bajo niebla en `c2a41bdb`. C28 publicado en `8fdd546c` (#1695).
+- C29 «Las cifras del enemigo». El registro de C28 permite cotejar el servidor. Godot 4.3 pasó dos salidas del A04, respaldo opcional y pérdidas por testigos y borrado.
+- Punto de reanudación. C30 «La victoria que nos separó» cierra el Acto III con la ruptura de la alianza. C30–C50 pendientes de implementación jugable. Android físico pendiente.
 
 ## 8. Referencias de investigación (inspiración de principios, nunca copia)
 

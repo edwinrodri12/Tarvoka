@@ -1,4 +1,4 @@
-name: TARVOKA campaign scenarios C08 through C28
+name: TARVOKA campaign scenarios C08 through C29
 on:
   pull_request:
     paths:
@@ -28,6 +28,9 @@ on:
       - 'scenes/CampaignChapter26.tscn'
       - 'scenes/CampaignChapter27.tscn'
       - 'scenes/CampaignChapter28.tscn'
+      - 'scenes/CampaignChapter29.tscn'
+      - 'tests/test_campaign_enemy_figures.gd'
+      - 'tests/test_playable_campaign_c29.gd'
       - 'tests/test_campaign_divided_orders.gd'
       - 'tests/test_playable_campaign_c28.gd'
       - 'tests/test_campaign_missing_convoy.gd'
@@ -434,6 +437,22 @@ jobs:
             tests/test_playable_campaign_c28.gd 2>&1 | tee "$TARVOKA_C28_RENDER_DIR/results.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C28_RENDER_DIR/results.log"; then exit 1; fi
           test -s "$TARVOKA_C28_RENDER_DIR/960x540_grid.png"
+      - name: Verify C29 server and witnesses
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C29_RENDER_DIR: /tmp/c29-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C29_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_enemy_figures.gd 'PASS C29 figures: two A04 sorties, backup, witnesses and purge' \
+            tests/test_campaign_enemy_figures.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c29.gd 'PASS C29 playable: C28 relay, witness certification and A04 archive' \
+            tests/test_playable_campaign_c29.gd 2>&1 | tee "$TARVOKA_C29_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C29_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C29_RENDER_DIR/960x540_report.png"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -460,3 +479,4 @@ jobs:
             /tmp/c26-frames
             /tmp/c27-frames
             /tmp/c28-frames
+            /tmp/c29-frames
