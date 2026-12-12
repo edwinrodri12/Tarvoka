@@ -3,7 +3,7 @@ extends RefCounted
 # Chapters with the common checkpoint and completion contract. The original
 # chapters retain their own stores and gates for existing player profiles.
 const FIRST_CHAPTER := 14
-const LAST_CHAPTER := 26
+const LAST_CHAPTER := 27
 const ENTRIES := {
     14:{
         "mission":preload("res://scripts/core/CampaignNightShiftMission.gd"),
@@ -95,6 +95,13 @@ const ENTRIES := {
         "counterpart":"CORREDOR HUMANITARIO · DOS CONTROLES",
         "briefing":"Orden Ónix debe sacar a las familias entre dos fuerzas. El oeste concede paso provisional y el este controla la calzada.",
         "objective":"Abre la ruta por alto el fuego o por el drenaje y escolta a ambos autobuses hasta la salida."
+    },
+    27:{
+        "mission":preload("res://scripts/core/CampaignMissingConvoyMission.gd"),
+        "scene":"res://scenes/CampaignChapter27.tscn",
+        "counterpart":"ARRECIFES · BÚSQUEDA BAJO NIEBLA",
+        "briefing":"Dominio Turquesa sigue las balizas de un convoy desaparecido y prepara el rescate entre los arrecifes.",
+        "objective":"Rastrea dos balizas, escolta al buque de rescate y lleva a las tripulaciones al puerto."
     }
 }
 
