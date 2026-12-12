@@ -71,13 +71,13 @@ done
 passed=0
 for i in $(seq 1 60); do
   adb logcat -d -v brief > "$OUT/runtime-logcat.txt"
-  if grep -Fq M03_ANDROID_TOUCH_FAIL "$OUT/runtime-logcat.txt"; then break; fi
-  if grep -Fq M03_ANDROID_TOUCH_PASS "$OUT/runtime-logcat.txt"; then passed=1; break; fi
+  if grep -Fq M03_ANDROID_NATURAL_FAIL "$OUT/runtime-logcat.txt"; then break; fi
+  if grep -Fq M03_ANDROID_NATURAL_PASS "$OUT/runtime-logcat.txt"; then passed=1; break; fi
   sleep 1
 done
 test "$passed" -eq 1
 if grep -Ei 'FATAL EXCEPTION|SCRIPT ERROR:|Parse Error:|Assertion failed|M03_ANDROID_QA_CHECK:' "$OUT/runtime-logcat.txt"; then exit 1; fi
-for name in healthy navigate stopped attack attack-restored bullet bullet-restored explosive explosive-restored sinking sunk repaired reset; do
+for name in healthy navigate stopped attack attack-auto attack-restored bullet bullet-auto bullet-restored explosive explosive-auto explosive-restored sinking sunk repaired reset; do
   adb exec-out run-as "$PKG" cat "files/m03-touch-qa/$name.png" > "$OUT/runtime/$name.png"
   test -s "$OUT/runtime/$name.png"
 done

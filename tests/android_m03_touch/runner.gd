@@ -40,6 +40,9 @@ func capture(view:SubViewport,label:String,empty:bool=false)->Image:
     await get_tree().process_frame
     await get_tree().process_frame
     await RenderingServer.frame_post_draw
+    return save_current(view,label,empty)
+
+func save_current(view:SubViewport,label:String,empty:bool=false)->Image:
     var image:Image=view.get_texture().get_image()
     if not check(image!=null and not image.is_empty() and image.get_size()==SIZE,"actual Android framebuffer "+label):
         return Image.new()
@@ -85,9 +88,9 @@ func write_receipt(path:String,data:Dictionary)->bool:
     return DirAccess.rename_absolute(ProjectSettings.globalize_path(path+".tmp"),ProjectSettings.globalize_path(path))==OK
 
 func finish()->void:
-    var report:Dictionary={"schema":1,"revision":"1.39","runtime_os":OS.get_name(),"android_feature":OS.has_feature("android"),"physical_phone":false,"input":"ADB emulator taps through Android and Godot input; deterministic preview phase stepping","frame_size":[SIZE.x,SIZE.y],"frames":hashes,"workloads":workloads,"touches":tap_receipts,"pressed_labels":pressed_labels,"failures":failures}
+    var report:Dictionary={"schema":1,"revision":"1.39","runtime_os":OS.get_name(),"android_feature":OS.has_feature("android"),"physical_phone":false,"input":"ADB emulator taps through Android and Godot input; natural Godot process clock; no manual phase stepping","frame_size":[SIZE.x,SIZE.y],"frames":hashes,"workloads":workloads,"touches":tap_receipts,"clock":clock_rows,"pressed_labels":pressed_labels,"failures":failures}
     check(write_receipt(OUT+"receipt.json",report),"receipt write")
-    print("M03_ANDROID_TOUCH_PASS" if failures.is_empty() else "M03_ANDROID_TOUCH_FAIL")
+    print("M03_ANDROID_NATURAL_PASS" if failures.is_empty() else "M03_ANDROID_NATURAL_FAIL")
     get_tree().quit(0 if failures.is_empty() else 1)
 
 func wait_tap(panel:Control,label:String,index:int)->bool:
@@ -137,6 +140,67 @@ func wait_tap(panel:Control,label:String,index:int)->bool:
     request["events"]=observed
     tap_receipts.append(request)
     return true
+
+# Observe the actual frame after Godot naturally processes the preview.
+# Do not call panel._process or write animation phases, including for fast effects.
+var watch_step:int=-1
+var watch_view:SubViewport
+var watch_panel:Controls
+var watch_model:Node3D
+var drawn:Dictionary={}
+var clock_rows:Array[Dictionary]=[]
+
+func record_draw(label:String,phase:float,empty:bool=false)->void:
+    if drawn.has(label):
+        return
+    var row:Dictionary={"label":label,"step":watch_step,"frame":Engine.get_process_frames(),"tick_ms":Time.get_ticks_msec(),"phase":phase,"action":str(watch_panel.get("_action")),"impact":str(watch_panel.get("_impact")),"playing":bool(watch_panel.get("_playing"))}
+    var image:Image=save_current(watch_view,label,empty)
+    if not image.is_empty():
+        drawn[label]=image
+        clock_rows.append(row)
+
+func observe_draw()->void:
+    if watch_step<0 or pressed_labels.size()<=watch_step or not is_instance_valid(watch_model):
+        return
+    var phase:float=float(watch_panel.get("_phase"))
+    var impact_phase:float=float(watch_panel.get("_impact_phase"))
+    var action:String=str(watch_panel.get("_action"))
+    var impact:String=str(watch_panel.get("_impact"))
+    match watch_step:
+        0:
+            if action=="move" and phase>0.02 and (watch_model.get_node("Estela") as Node3D).is_visible_in_tree():
+                record_draw("navigate",phase)
+        2:
+            if action=="attack" and phase>0.12 and phase<0.42 and (watch_model.get_node("Buque/TorreProa/DestelloProa") as Node3D).is_visible_in_tree():
+                record_draw("attack",phase)
+            if drawn.has("attack") and action=="idle" and not bool(watch_panel.get("_playing")):
+                record_draw("attack-auto",phase)
+        4:
+            if impact=="bullet" and impact_phase>=0.08 and impact_phase<0.35 and (watch_model.get_node("Buque/Impacto") as Node3D).is_visible_in_tree():
+                record_draw("bullet",impact_phase)
+            if drawn.has("bullet") and impact.is_empty():
+                record_draw("bullet-auto",impact_phase)
+        6:
+            if impact=="explosive" and impact_phase>0.05 and impact_phase<1.0 and (watch_model.get_node("Buque/Impacto/Onda") as Node3D).is_visible_in_tree():
+                record_draw("explosive",impact_phase)
+            if drawn.has("explosive") and impact.is_empty():
+                record_draw("explosive-auto",impact_phase)
+        8:
+            if action=="sink" and phase>=0.15 and phase<1.0 and (watch_model.get_node("Buque") as Node3D).is_visible_in_tree():
+                record_draw("sinking",phase)
+            if drawn.has("sinking") and not (watch_model.get_node("Buque") as Node3D).is_visible_in_tree():
+                record_draw("sunk",phase,true)
+
+func wait_natural(names:Array)->bool:
+    var deadline:int=Time.get_ticks_msec()+30000
+    while Time.get_ticks_msec()<deadline:
+        var complete:bool=true
+        for label in names:
+            complete=complete and drawn.has(label)
+        if complete:
+            return true
+        await get_tree().process_frame
+    return check(false,"missing natural drawn animation states "+str(names))
 
 func _run()->void:
     if not check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))==OK,"private output directory"):
@@ -200,7 +264,7 @@ func _run()->void:
     var panel:=Controls.new()
     panel.size_flags_horizontal=Control.SIZE_EXPAND_FILL
     layout.add_child(panel)
-    panel.set_process(false)
+    panel.set_process(true)
     check(panel.attach_model(model),"attach actual compact inspection model")
     check(panel.faction_picker.item_count==9 and panel.lod_picker.item_count==3 and panel.damage_picker.item_count==5,"actual selector inventory")
     check(int(model.get_meta("m03_static_batch_replaced"))==76 and int(model.get_meta("m03_static_batch_created"))==12,"exact compact batch counts")
@@ -211,49 +275,40 @@ func _run()->void:
         if check(button!=null,"native button "+label):
             button.pressed.connect(func():pressed_labels.append(label))
     var healthy:Image=await capture(view,"healthy")
-    var bullet:Image
+    watch_view=view
+    watch_panel=panel
+    watch_model=model
+    RenderingServer.frame_post_draw.connect(observe_draw)
     for i in range(STEPS.size()):
+        watch_step=i
         if not await wait_tap(panel,STEPS[i],i):
+            RenderingServer.frame_post_draw.disconnect(observe_draw)
             finish()
             return
+        var names:Array=[]
         match i:
-            0:
-                panel._process(0.3)
-                check((model.get_node("Estela") as Node3D).visible,"wake")
-                check(not exact(healthy,await capture(view,"navigate")),"navigation changed")
-            1:
-                check(exact(healthy,await capture(view,"stopped")),"navigation restore")
-            2:
-                panel._process(0.25)
-                check((model.get_node("Buque/TorreProa/DestelloProa") as Node3D).visible,"flash")
-                check(not exact(healthy,await capture(view,"attack")),"attack changed")
-            3:
-                check(exact(healthy,await capture(view,"attack-restored")),"attack restore")
-            4:
-                panel._process(0.20)
-                check((model.get_node("Buque/Impacto") as Node3D).visible,"bullet")
-                bullet=await capture(view,"bullet")
-                check(not exact(healthy,bullet),"bullet changed")
-            5:
-                check(exact(healthy,await capture(view,"bullet-restored")),"bullet restore")
-            6:
-                panel._process(0.25)
-                check((model.get_node("Buque/Impacto/Onda") as Node3D).visible,"explosion wave")
-                var blast:Image=await capture(view,"explosive")
-                check(not exact(healthy,blast) and not exact(bullet,blast),"explosion distinct")
-            7:
-                check(exact(healthy,await capture(view,"explosive-restored")),"explosion restore")
-            8:
-                panel._process(12.0)
-                check((model.get_node("Buque") as Node3D).visible and int(model.get_meta("m03_damage"))==4,"partial sinking")
-                await capture(view,"sinking")
-                panel._process(12.0)
-                check(not (model.get_node("Buque") as Node3D).visible,"sunk")
-                await capture(view,"sunk",true)
-            9:
-                check(exact(healthy,await capture(view,"repaired")),"repair restore")
-            10:
-                check(exact(healthy,await capture(view,"reset")),"reset restore")
-    check(tap_receipts.size()==11 and pressed_labels==STEPS and hashes.size()==13 and workloads.size()==27,"complete touch inventory")
+            0: names=["navigate"]
+            2: names=["attack","attack-auto"]
+            4: names=["bullet","bullet-auto"]
+            6: names=["explosive","explosive-auto"]
+            8: names=["sinking","sunk"]
+        if not names.is_empty():
+            if not await wait_natural(names):
+                RenderingServer.frame_post_draw.disconnect(observe_draw)
+                finish()
+                return
+            for label in names:
+                var image:Image=drawn[label]
+                if label.ends_with("-auto"):
+                    check(exact(healthy,image),"natural automatic restore "+label)
+                else:
+                    check(not exact(healthy,image),"natural animation raster "+label)
+        else:
+            var restore_names:Dictionary={1:"stopped",3:"attack-restored",5:"bullet-restored",7:"explosive-restored",9:"repaired",10:"reset"}
+            check(exact(healthy,await capture(view,restore_names[i])),"exact button restoration")
+    watch_step=-1
+    RenderingServer.frame_post_draw.disconnect(observe_draw)
+    check(not exact(drawn["bullet"],drawn["explosive"]),"distinct natural impacts")
+    check(tap_receipts.size()==11 and pressed_labels==STEPS and hashes.size()==16 and workloads.size()==27 and clock_rows.size()==9,"complete natural clock inventory")
     panel.detach_model()
     finish()

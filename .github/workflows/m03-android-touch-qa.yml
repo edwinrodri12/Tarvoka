@@ -1,7 +1,7 @@
-name: TARVOKA M03 Android emulator actual ADB touch QA
+name: TARVOKA M03 Android actual ADB natural animation clock QA
 on:
   push:
-    branches: [qa/m03-v139-android-touch-20261210]
+    branches: [qa/m03-v139-android-natural-clock-20261211]
     paths: ['.github/workflows/m03-android-touch-qa.yml','tests/android_m03_touch/**','tools/qa/m03_android_touch.sh','tools/verify_m03_android_touch.py']
 permissions:
   contents: read
@@ -80,7 +80,7 @@ jobs:
           if grep -E '^lib/(arm64-v8a|armeabi-v7a|x86)/' artifacts/android_m03_touch/entries.txt; then exit 1; fi
           sha256sum build/TARVOKA-m03-touch-qa.apk > artifacts/android_m03_touch/apk.sha256
           bash -n tools/qa/m03_android_touch.sh
-      - name: Drive actual Godot controls with Android ADB taps
+      - name: Drive natural animation clock through actual Android ADB taps
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 33
@@ -97,7 +97,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: m03-v139-android-touch-evidence
+          name: m03-v139-android-natural-clock-evidence
           path: artifacts/android_m03_touch/
           if-no-files-found: warn
           retention-days: 14
