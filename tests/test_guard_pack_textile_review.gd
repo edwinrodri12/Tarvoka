@@ -69,6 +69,15 @@ func _pack_uv_contract(source:ArrayMesh)->bool:
                 if p.y>.11 or Textile._height(p)!=0.0:return false
     return tops==10 and bottoms==10 and faces.size()==300
 
+func _press_pack(studio:Control)->bool:
+    var buttons:Array[Button]=[]
+    for node in studio._guard_grip_panel.find_children("*","Button",true,false):
+        var b:Button=node as Button
+        if b.text=="Mochila PBR":buttons.append(b)
+    if buttons.size()!=1 or not buttons[0].is_visible_in_tree() or buttons[0].disabled:return false
+    buttons[0].pressed.emit()
+    return true
+
 func _run()->void:
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(PACK_OUT))==OK,"output")
     check(Textile.mesh_with_uv(null)==null,"reject absent plate")
@@ -143,7 +152,12 @@ func _run()->void:
     check(studio.call("_guard_grip_compare",true,true,true,true,true,true,2),"actual Studio")
     var actor:Node3D=studio.model_root
     check(not actor.has_meta(Equipment.FLAG) and bool(actor.get_meta(Textile.Armor.FLAG,false)) and bool(actor.get_meta(Textile.Pack.FLAG,false)),"actual Studio individual armor and pack flags")
-    check(HeadComparison.select(actor,true) and Lens.select(actor,true) and Chest.select(actor,true),"optical and chest coexistence")
+    check(HeadComparison.select(actor,true) and Lens.select(actor,true) and MaskShellReview.select(actor,true) and HelmetDetail.select(actor,true) and EarPanel.select(actor,true) and Chest.select(actor,true),"all existing PBR layers coexist")
+    for i in range(3):check(LensModes.cycle(actor),"mask cycle")
+    check(LensModes.mode(actor)==3,"manufactured mask active")
+    await process_frame
+    await process_frame
+    check(studio.call("_guard_web_controls_snapshot").get("buttons",{}).get("pack_textile",{}).get("label_fits")==true,"desktop pack label fits")
     studio.set_process(false)
     var part:MeshInstance3D=actor.find_child(Textile.BODY,true,false) as MeshInstance3D
     var view:SubViewport=studio.preview
@@ -162,19 +176,46 @@ func _run()->void:
         var original:Dictionary=_state(actor)
         var region:Rect2i=_pack_rect(part,camera,view.size)
         var before:PackedByteArray=await _pack_frame(view,label+"_original")
-        check(Textile.select(actor,true),"candidate "+label)
+        var entry:Dictionary=studio.call("_guard_entry_evidence")
+        var pose:Transform3D=camera.global_transform
+        var zoom:float=camera.size
+        check(_press_pack(studio) and actor.has_meta(Textile.FLAG),"actual pack button "+label)
+        var current:Dictionary=studio.call("_guard_entry_evidence")
+        var pack:Dictionary=current.get("pack_textile",{})
+        check(pack.get("active")==true and pack.get("triangles")==100 and pack.get("normal_map")==true and pack.get("attachments")==entry.get("pack_textile",{}).get("attachments") and pack.get("attachments",[]).size()==7,"actual pack evidence")
+        for key in entry:
+            if key!="pack_textile":check(current.get(key)==entry[key],"independent "+key)
         var after:PackedByteArray=await _pack_frame(view,label+"_candidate")
         var proof:Dictionary=_pixel_proof(before,after,view.size,region)
         check(_pixel_gate(proof),"localized pack raster "+label)
-        check(Textile.select(actor,false) and _state(actor)==original,"restore "+label)
+        check(_press_pack(studio) and not actor.has_meta(Textile.FLAG) and _state(actor)==original,"actual restore "+label)
+        check(studio.call("_guard_entry_evidence")==entry and camera.global_transform==pose and camera.size==zoom and studio.preview==view and studio.model_root==actor,"same native actor and camera")
         var restored:PackedByteArray=await _pack_frame(view,label+"_restored")
         check(restored==before,"exact raster "+label)
         views[label]=proof
+    studio.set_process(true)
+    root.size=Vector2i(844,390)
+    await process_frame
+    await process_frame
+    check(studio.call("_guard_web_controls_snapshot").get("buttons",{}).get("pack_textile",{}).get("label_fits")==true,"landscape pack label fits")
+    var mobile:Dictionary=_state(actor)
+    check(_press_pack(studio) and actor.has_meta(Textile.FLAG),"mobile pack control")
+    check(_press_pack(studio) and _state(actor)==mobile,"mobile exact restore")
+    check(_press_pack(studio) and actor.has_meta(Textile.FLAG),"active before transition")
+    var retired:WeakRef=weakref(actor)
+    studio.call("_display_role","infantry_engineer")
+    await process_frame
+    var other:Node3D=studio.model_root
+    studio.call("_guard_pack_textile_button")
+    check(studio.model_root==other and not other.has_meta(Textile.FLAG) and studio.call("_guard_pack_textile_evidence").is_empty(),"specialist isolation")
+    await process_frame
+    await process_frame
+    check(retired.get_ref()==null,"retired actor released")
     studio.free()
     var file:FileAccess=FileAccess.open(PACK_OUT+"/receipt.json",FileAccess.WRITE)
     if file==null:check(false,"receipt")
     else:
-        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"views":views,"failures":failures,"scope":"one existing rucksack, chest and optical coexistence; projected pack region"}, "  "))
+        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"views":views,"failures":failures,"native_button":true,"scope":"one existing rucksack, chest and optical coexistence; projected pack region"}, "  "))
         file.close()
     if failures==0:print("PASS GUARD PACK TEXTILE PBR")
     quit(0 if failures==0 else 1)

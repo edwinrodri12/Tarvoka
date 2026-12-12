@@ -569,6 +569,12 @@ jobs:
           copy_infantry_dependency InfantryGuardChestPanelReview.gd InfantryGuardPackFinish.gd
           copy_infantry_dependency InfantryGuardChestPanelReview.gd InfantryGuardHeadComparison.gd
           copy_infantry_dependency InfantryGuardChestPanelReview.gd InfantryGuardMaskSurfaceReview.gd
+          copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardPackTextileReview.gd
+          copy_infantry_dependency InfantryGuardPackTextileReview.gd InfantryGuardArmorFinish.gd
+          copy_infantry_dependency InfantryGuardPackTextileReview.gd InfantryGuardPackFinish.gd
+          copy_infantry_dependency InfantryGuardPackTextileReview.gd InfantryGuardHeadComparison.gd
+          copy_infantry_dependency InfantryGuardPackTextileReview.gd InfantryGuardMaskSurfaceReview.gd
+          copy_infantry_dependency InfantryGuardPackTextileReview.gd InfantryGuardHelmetPanelReview.gd
           copy_infantry_dependency InfantryGuardHelmetPanelReview.gd InfantryGuardHelmetShellReview.gd
           copy_infantry_dependency InfantryGuardHelmetPanelReview.gd InfantryGuardShellComparison.gd
           copy_infantry_dependency InfantryGuardHelmetPanelReview.gd InfantryGuardHeadComparison.gd

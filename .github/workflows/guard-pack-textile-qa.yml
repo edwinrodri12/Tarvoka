@@ -1,7 +1,7 @@
 name: TARVOKA isolated Guard pack textile PBR
 on:
   push:
-    branches: ['art/guard-pack-textile-pbr-20261210']
+    branches: ['art/guard-pack-textile-pbr-20261210', 'art/guard-pack-textile-live-20261211']
     paths:
       - 'scripts/ui/InfantryGuardPackTextileReview.gd'
       - 'scripts/ui/BastionStudioAdapter.gd'
@@ -48,7 +48,7 @@ jobs:
           from PIL import Image,ImageChops
           p=Path('build/qa/guard-pack-textile')
           r=json.loads((p/'receipt.json').read_text())
-          assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0 
+          assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0 and r['native_button'] is True 
           assert [x['faction'] for x in r['rows']]==list(range(8))
           assert all(x['exact_geometry'] and x['poses']==36 and x['damage']==5 and x['triangle_delta']==0 and x['maps']['bytes']==152915 and x['maps']['roughness_format']=='R8' for x in r['rows'])
           for name in ('rear','oblique'):
