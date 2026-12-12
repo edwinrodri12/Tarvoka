@@ -1,0 +1,60 @@
+name: TARVOKA M03 V1.38 exact production retained cross-evidence
+on:
+  push:
+    branches: [qa/m03-v138-production-retained-proof-20261211]
+    paths: ['.github/workflows/m03-v138-production-retained-proof.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  proof:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Preserve original production Pages ZIP and verify native, browser and mobile archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NATIVE_SHA: '43af14524a65f1a8d59d3a00efdcc9ad72ab093571da707fbe740af610ebeeaa'
+          BROWSER_SHA: 'fb61eade83341289d8dc6e84ab5fdc8e0ab33cf5843f08766207e93125d09ae0'
+          PAGES_SHA: '1b9a42963764378e2dda0551577b43f846f904ef0a0c7c781ab504243f35c84b'
+          TOUCH_SHA: '18ac133e567c1cde7bb46eb21e1886da69c2b3c78c6df98c98f6bcc9c607eb5b'
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s tools -p 'test_review_m03_cross_proof.py' -v
+          mkdir -p build/qa/m03-production-retained
+          python3 -B tools/download_m03_archive.py "$GITHUB_REPOSITORY" 16593535764 "$NATIVE_SHA" /tmp/native.zip
+          python3 -B tools/download_m03_archive.py "$GITHUB_REPOSITORY" 16593593703 "$BROWSER_SHA" /tmp/browser.zip
+          python3 -B tools/download_m03_archive.py "$GITHUB_REPOSITORY" 16594264443 "$PAGES_SHA" build/qa/m03-production-retained/original-pages.zip
+          python3 -B tools/download_m03_archive.py "$GITHUB_REPOSITORY" 16593589460 "$TOUCH_SHA" /tmp/mobile.zip
+          python3 -B tools/review_m03_cross_proof.py /tmp/native.zip /tmp/browser.zip --candidate e919c7c17b9eb17d6deab3a660537a257adf69ae --bundle build/qa/m03-production-retained/original-pages.zip | tee build/qa/m03-production-retained/native-browser-proof.json
+          PYTHONPATH=tools python3 -B - <<'PY'
+          from pathlib import Path
+          import json, hashlib
+          from review_m03_cross_proof import read_zip,browser_sources,verify_bundle
+          from review_m03_mobile_touch import verify,verify_browser_baseline
+          out=Path('build/qa/m03-production-retained')
+          web=read_zip('/tmp/browser.zip')
+          archive=read_zip('/tmp/mobile.zip')
+          prefix='home/runner/work/Tarvoka/Tarvoka/build/qa/m03-mobile-touch/'
+          assert len(archive)==16 and 'tmp/m03-mobile-independent.json' in archive
+          touch={n.removeprefix(prefix):v for n,v in archive.items() if n.startswith(prefix)}
+          assert len(touch)==15 and all('/' not in n for n in touch)
+          manifest=browser_sources(web,{})
+          assert verify_bundle(out/'original-pages.zip',manifest)==manifest['bundle_sha256']
+          proof=verify(touch,manifest)
+          proof['independent_mobile_D0']=verify_browser_baseline(touch,web)
+          assert proof==json.loads(archive['tmp/m03-mobile-independent.json'])
+          (out/'mobile-proof.json').write_text(json.dumps(proof,sort_keys=True)+'\n')
+          (out/'studio-version.json').write_text(json.dumps(manifest,sort_keys=True)+'\n')
+          print('PASS exact production native, browser, mobile and original Pages archive')
+          PY
+          sha256sum build/qa/m03-production-retained/original-pages.zip > build/qa/m03-production-retained/original-pages.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: m03-v138-production-retained
+          path: build/qa/m03-production-retained/
+          if-no-files-found: error
+          retention-days: 14
