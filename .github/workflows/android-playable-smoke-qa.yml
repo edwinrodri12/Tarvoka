@@ -1,4 +1,4 @@
-name: TARVOKA Android playable startup smoke QA
+name: TARVOKA Android playable lifecycle normal and offline QA
 on:
   pull_request:
     paths:
@@ -7,13 +7,21 @@ on:
       - 'tools/qa/check_android_playable_frames.py'
       - 'tools/qa/test_check_android_playable_frames.py'
       - 'tools/qa/test_android_playable_host.py'
+      - 'tools/qa/check_android_menu_transition.py'
+      - 'tools/qa/test_check_android_menu_transition.py'
+      - 'tools/qa/test_android_repeated_host.py'
+      - 'scripts/ui/Main.gd'
+      - 'scripts/ui/HomeMenu.gd'
+      - 'scripts/ui/SettingsHomeScreen.gd'
+      - 'project.godot'
+      - 'export_presets.cfg'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  playable-emulator:
+  build-once:
     runs-on: ubuntu-22.04
-    timeout-minutes: 30
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -22,11 +30,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Enable emulator acceleration
-        run: |
-          set -euo pipefail
-          test -e /dev/kvm
-          sudo chmod 666 /dev/kvm
       - name: Install Godot 4.3 and Android SDK
         shell: bash
         run: |
@@ -50,6 +53,8 @@ jobs:
           python3 tools/qa/test_check_android_playable_frames.py
           bash -n tools/qa/android_playable_smoke.sh
           python3 tools/qa/test_android_playable_host.py
+          python3 tools/qa/test_check_android_menu_transition.py
+          python3 tools/qa/test_android_repeated_host.py
       - name: Export actual playable Main scene to isolated x86_64 package
         shell: bash
         env:
@@ -94,8 +99,62 @@ jobs:
           if grep -E '^lib/(arm64-v8a|armeabi-v7a|x86)/' artifacts/android_playable/entries.txt; then exit 1; fi
           python3 tools/audit_android_studio_boundary.py "$APK" --apk
           sha256sum "$APK" > artifacts/android_playable/apk.sha256
-      - name: Launch actual Main and capture Android lifecycle evidence
+      - name: Archive one immutable QA APK for normal and offline tests
+        run: |
+          set -euo pipefail
+          mkdir -p lifecycle-input
+          cp build/TARVOKA-playable-emulator-qa.apk lifecycle-input/
+          cp artifacts/android_playable/source_commit.txt lifecycle-input/
+          (cd lifecycle-input && sha256sum TARVOKA-playable-emulator-qa.apk > apk.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: playable-lifecycle-one-apk
+          path: lifecycle-input/
+          if-no-files-found: error
+          retention-days: 2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playable-lifecycle-build-evidence
+          path: artifacts/android_playable/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Erase disposable QA key
+        if: always()
+        run: rm -f /tmp/tarvoka-playable-qa.keystore
+
+  lifecycle:
+    needs: build-once
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [normal, offline]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: playable-lifecycle-one-apk
+          path: lifecycle-input
+      - name: Verify exact shared APK and source
+        run: |
+          set -euo pipefail
+          mkdir -p build artifacts/android_playable
+          (cd lifecycle-input && sha256sum --check apk.sha256)
+          test "$(cat lifecycle-input/source_commit.txt)" = "$(git rev-parse HEAD)"
+          cp lifecycle-input/TARVOKA-playable-emulator-qa.apk build/
+          cp lifecycle-input/{apk.sha256,source_commit.txt} artifacts/android_playable/
+          python3 -m pip install Pillow==11.3.0
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - name: Three same-process resumes with read-only navigation
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          TARVOKA_QA_NETWORK_MODE: ${{ matrix.mode }}
+          TARVOKA_QA_CYCLES: '3'
         with:
           api-level: 33
           arch: x86_64
@@ -111,10 +170,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: android-playable-startup-evidence
+          name: playable-lifecycle-evidence-${{ matrix.mode }}
           path: artifacts/android_playable/
           if-no-files-found: warn
           retention-days: 14
-      - name: Erase disposable QA key
-        if: always()
-        run: rm -f /tmp/tarvoka-playable-qa.keystore

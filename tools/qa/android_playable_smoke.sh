@@ -3,10 +3,17 @@ set -euo pipefail
 PKG=com.edwinrodri12.tarvoka.playableqa
 APK=build/TARVOKA-playable-emulator-qa.apk
 OUT=artifacts/android_playable
+ROOT="$OUT"
+NETWORK_MODE="$(printenv TARVOKA_QA_NETWORK_MODE || echo offline)"
+CYCLES="$(printenv TARVOKA_QA_CYCLES || echo 1)"
+case "$NETWORK_MODE" in normal|offline) ;; *) echo 'Invalid network mode' >&2; exit 1;; esac
+case "$CYCLES" in 1|3) ;; *) echo 'Invalid lifecycle cycle count' >&2; exit 1;; esac
 mkdir -p "$OUT"
+printf '%s\n' "$NETWORK_MODE" > "$OUT/network-mode.txt"
+printf '%s\n' "$CYCLES" > "$OUT/requested-cycles.txt"
 collect() {
-  adb logcat -d -v brief > "$OUT/final-logcat.txt" 2>/dev/null || true
-  adb shell dumpsys activity activities > "$OUT/final-activities.txt" 2>/dev/null || true
+  adb logcat -d -v brief > "$ROOT/final-logcat.txt" 2>/dev/null || true
+  adb shell dumpsys activity activities > "$ROOT/final-activities.txt" 2>/dev/null || true
 }
 trap collect EXIT
 # Network changes below are permitted only in this disposable CI emulator.
@@ -44,20 +51,27 @@ offline_snapshot() {
     grep -Eq '^[[:space:]]*Active default network: none[[:space:]]*$' "$OUT/$stage-connectivity.txt" &&
     [[ "$(grep -Ec '^[[:space:]]*Active default network:' "$OUT/$stage-connectivity.txt")" == 1 ]]
 }
-adb shell cmd connectivity airplane-mode enable
-adb shell svc wifi disable
-adb shell svc data disable
-offline_ready=0
-for attempt in $(seq 1 30); do
-  if offline_snapshot before-launch; then
-    offline_ready=1
-    break
+network_snapshot() {
+  if [[ "$NETWORK_MODE" == offline ]]; then
+    offline_snapshot "$1"
   fi
-  sleep 2
-done
-if [[ "$offline_ready" != 1 ]]; then
-  echo 'Could not establish offline emulator state' >&2
-  exit 1
+}
+if [[ "$NETWORK_MODE" == offline ]]; then
+  adb shell cmd connectivity airplane-mode enable
+  adb shell svc wifi disable
+  adb shell svc data disable
+  offline_ready=0
+  for attempt in $(seq 1 30); do
+    if offline_snapshot before-launch; then
+      offline_ready=1
+      break
+    fi
+    sleep 2
+  done
+  if [[ "$offline_ready" != 1 ]]; then
+    echo 'Could not establish offline emulator state' >&2
+    exit 1
+  fi
 fi
 adb logcat -c
 foreground() {
@@ -88,7 +102,7 @@ launch() {
     echo 'Immersive confirmation obstructs the game surface' >&2
     return 1
   fi
-  offline_snapshot "$stage"
+  network_snapshot "$stage"
   # Poll the same process, preserving every rejected frame. A timeout is a
   # real failure; do not proceed to HOME while Godot still shows its splash.
   if ! python3 tools/qa/check_android_playable_frames.py "$OUT" --wait-stage "$stage" \
@@ -104,7 +118,7 @@ launch() {
     return 1
   fi
   [[ "$(adb shell pidof "$PKG" | tr -d '\r')" == "$(cat "$OUT/$stage-pid.txt")" ]]
-  offline_snapshot "$stage-after"
+  network_snapshot "$stage-after"
   # Diagnostic evidence only, not a mobile performance threshold.
   adb shell dumpsys meminfo "$PKG" > "$OUT/$stage-meminfo.txt"
   adb shell dumpsys gfxinfo "$PKG" > "$OUT/$stage-gfxinfo.txt"
@@ -115,18 +129,55 @@ launch() {
   fi
 }
 launch launch
-# Background/resume the same process, without reinstalling.
-adb shell input keyevent KEYCODE_HOME
-sleep 2
-adb shell dumpsys activity activities > "$OUT/background-activities.txt"
-grep -E 'mResumedActivity|topResumedActivity|ResumedActivity:' "$OUT/background-activities.txt" > "$OUT/background-resumed.txt"
-if grep -F "$PKG/" "$OUT/background-resumed.txt"; then
-  echo 'Home key did not move game to background' >&2
-  exit 1
+ORIGINAL_PID="$(cat "$ROOT/launch-pid.txt")"
+for ((cycle=1; cycle<=CYCLES; cycle++)); do
+  if [[ "$CYCLES" == 3 ]]; then
+    OUT="$ROOT/cycle-$(printf '%02d' "$cycle")"
+    mkdir -p "$OUT"
+  fi
+  # Background/resume the same process, without reinstalling.
+  adb shell input keyevent KEYCODE_HOME
+  sleep 2
+  adb shell dumpsys activity activities > "$OUT/background-activities.txt"
+  grep -E 'mResumedActivity|topResumedActivity|ResumedActivity:' "$OUT/background-activities.txt" > "$OUT/background-resumed.txt"
+  if grep -F "$PKG/" "$OUT/background-resumed.txt"; then
+    echo 'Home key did not move game to background' >&2
+    exit 1
+  fi
+  [[ "$(adb shell pidof "$PKG" | tr -d '\r')" == "$ORIGINAL_PID" ]]
+  launch resume
+  cmp "$ROOT/launch-pid.txt" "$OUT/resume-pid.txt"
+  if [[ "$CYCLES" == 3 ]]; then
+    transition=tools/qa/check_android_menu_transition.py
+    python3 "$transition" "$OUT" "$ROOT/launch.png" home "$PKG" "$ORIGINAL_PID"
+    network_snapshot before-navigation
+    # Fixed emulator geometry is checked by the home transition helper.
+    # Read-only navigation: never press the setting toggles.
+    adb shell input tap 456 750
+    python3 "$transition" "$OUT" "$ROOT/launch.png" settings "$PKG" "$ORIGINAL_PID"
+    network_snapshot settings
+    adb shell input tap 2160 60
+    python3 "$transition" "$OUT" "$ROOT/launch.png" return "$PKG" "$ORIGINAL_PID"
+    network_snapshot return
+    foreground navigation
+    cmp "$ROOT/launch-pid.txt" "$OUT/navigation-pid.txt"
+    adb shell dumpsys window displays > "$OUT/navigation-displays.txt"
+    grep -E '^[[:space:]]*mCurrentFocus=Window\{' "$OUT/navigation-displays.txt" | grep -F "$PKG/"
+    adb logcat -d --pid="$ORIGINAL_PID" -v brief > "$OUT/navigation-process-logcat.txt"
+    if grep -Ei 'FATAL EXCEPTION|SCRIPT ERROR:|Parse Error:|Assertion failed|Failed to load script|SceneShaderGLES3: Program linking failed|shader failed to compile' "$OUT/navigation-process-logcat.txt"; then
+      echo "Runtime error after navigation in cycle $cycle" >&2
+      exit 1
+    fi
+    printf '%s\n' "PASS repeated resume and visual navigation cycle $(printf '%02d' "$cycle")"
+  fi
+done
+if [[ "$CYCLES" == 3 ]]; then
+  # The original frame checker expects a root resume image. Preserve all
+  # cycle-local receipts and identify this exact last-cycle copy.
+  cp "$OUT/resume.png" "$ROOT/resume.png"
+  printf '%s\n' 'cycle-03/resume.png' > "$ROOT/resume-last-cycle.txt"
 fi
-[[ "$(adb shell pidof "$PKG" | tr -d '\r')" == "$(cat "$OUT/launch-pid.txt")" ]]
-launch resume
-cmp "$OUT/launch-pid.txt" "$OUT/resume-pid.txt"
+OUT="$ROOT"
 adb shell am force-stop "$PKG"
 test -z "$(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r' || true)"
 launch relaunch
@@ -139,7 +190,12 @@ if grep -E 'am_crash|am_anr' "$OUT/events.txt" | grep -F "$PKG"; then
   echo 'Android reported crash or ANR for QA package' >&2
   exit 1
 fi
-offline_snapshot final
+network_snapshot final
 python3 tools/qa/check_android_playable_frames.py "$OUT"
-printf '%s\n' 'PASS Android offline lifecycle: airplane mode enabled, Wi-Fi disabled and no active default network at every launch boundary'
+if [[ "$NETWORK_MODE" == offline ]]; then
+  printf '%s\n' 'PASS Android offline lifecycle: airplane mode enabled, Wi-Fi disabled and no active default network at every launch boundary'
+fi
+if [[ "$CYCLES" == 3 ]]; then
+  printf '%s\n' 'PASS Android repeated lifecycle: three same-process resumes and visual menu transitions; inspect settings captures; not physical certification'
+fi
 printf '%s\n' 'PASS Android playable lifecycle: real Main startup, foreground resume and cold relaunch; not physical device or gameplay certification'
