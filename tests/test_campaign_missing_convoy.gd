@@ -16,7 +16,7 @@ func _initialize() -> void:
     var state := Mission.start()
     var initial_view := Mission.observed(state)
     assert(initial_view["field"]["units"].size() == 3)
-    assert(not Mission.discovered_markers(initial_view).has(Mission.DISTRESS))
+    assert(not Mission.discovered_markers(state).has(Mission.DISTRESS))
     assert(not Mission.act(state,"attack:C:E")["valid"])
     assert(not Mission.act(state,"recover")["valid"])
     for order in WINNING:
@@ -26,6 +26,8 @@ func _initialize() -> void:
             quit(1)
             return
         state = result["state"]
+        if order == "move:P:6:4":
+            assert(Mission.discovered_markers(state).has(Mission.TRACKS["west"]))
         if order == "supply:P":
             assert(state["field"]["economy"]["credits"][0] == 0 and not Mission.act(state,"supply:P")["valid"])
     assert(Mission.completed(state))

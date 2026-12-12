@@ -68,7 +68,7 @@ static func observed(state: Dictionary) -> Dictionary:
         "tracks":state["tracks"],"manifest":state["manifest"],"survivors":state["survivors"]}
 
 static func discovered_markers(view: Dictionary) -> Dictionary:
-    var cells: Dictionary = view["explored"]
+    var cells: Dictionary = Visibility.explored_cells(view["field"],0)
     var result := {}
     if not "west" in view["tracks"] and cells.has(TRACKS["west"]):
         result[TRACKS["west"]] = "BALIZA"
