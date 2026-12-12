@@ -58,7 +58,7 @@ func direct_matrix()->Array[Dictionary]:
                 variants.append({"lod":lod,"faction":faction,"active":false})
                 actor.free()
                 continue
-                    var right:=actor.get_node("Airframe/Fin_1/FinStripe") as MeshInstance3D
+            var right:=actor.get_node("Airframe/Fin_1/FinStripe") as MeshInstance3D
             # Force a late component rejection after nose and seam succeed.
             if faction==-1:
                 var right_material:Material=right.material_override
