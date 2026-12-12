@@ -1,0 +1,106 @@
+name: TARVOKA A08 integral airframe real Studio
+on:
+  push:
+    branches: ['art/a08-integral-airframe-20261211']
+    paths: ['scripts/ui/A08*.gd','scripts/ui/BastionStudioAdapter.gd','tests/test_a08*.gd','.github/workflows/a08-integral-airframe-studio.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Validate exact native opt-in and unchanged ordinary modes
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
+          out=build/qa/a08-integral-airframe-studio
+          mkdir -p "$out"
+          sha256sum scripts/ui/BastionStudioAdapter.gd scripts/ui/A08*.gd scripts/ui/InfantryGuard*.gd scenes/UnitArtStudioWeb.tscn tests/test_a08*.gd tests/test_guard*.gd > "$out/source.sha256"
+          timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          for script in test_a08_integral_airframe_studio test_a08_combined_machined_studio test_a08_combined_sculpt_studio test_a08_rounded_profile_studio test_a08_twelve_native_studio test_guard_mask_studio_modes; do
+            timeout 500s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/$script.gd" 2>&1 | tee "$out/$script.log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/$script.log"; then exit 1; fi
+          done
+          grep -F 'PASS A08 INTEGRAL AIRFRAME STUDIO' "$out/test_a08_integral_airframe_studio.log"
+          grep -F 'PASS A08 COMBINED MACHINED STUDIO' "$out/test_a08_combined_machined_studio.log"
+          grep -F 'PASS A08 COMBINED SCULPT STUDIO' "$out/test_a08_combined_sculpt_studio.log"
+          grep -F 'PASS A08 ROUNDED PROFILE STUDIO' "$out/test_a08_rounded_profile_studio.log"
+          grep -F 'PASS A08 TWELVE NATIVE STUDIO' "$out/test_a08_twelve_native_studio.log"
+          grep -F 'PASS GUARD MASK STUDIO MODES' "$out/test_guard_mask_studio_modes.log"
+          sha256sum -c "$out/source.sha256"
+          /usr/bin/python3 - <<'PY'
+          import json,os,hashlib
+          from pathlib import Path
+          from PIL import Image, ImageChops
+          p=Path('build/qa/a08-integral-airframe-studio')
+          r=json.loads((p/'receipt.json').read_text())
+          source=os.environ['TARVOKA_QA_SOURCE']
+          assert r['source_commit']==source and r['failures']==0
+          assert (r['retired'],r['retained'])==(32,0)
+          expected=[(l,f) for l in ('desktop','mobile') for f in range(8)]
+          assert [(row['layout'],row['faction']) for row in r['rows']]==expected
+          assert [(row['layout'],row['lod']) for row in r['lifecycle']]==[(l,lod) for l in ('desktop','mobile') for lod in (6,8)]
+          assert [(v['lod'],v['faction']) for v in r['variants']]==[(lod,f) for lod in (6,8,13) for f in range(-1,8)]
+          for v in r['variants']:
+              assert v['active']==(v['lod']==13)
+              if v['active']:
+                  assert v['proof']['triangles_added']==744
+                  assert v['proof']['machined']['sculpt']['seam']['preserved_normals_changed']==0
+          report={'source_commit':source,'rows':[]}
+          for row in r['rows']:
+              key=f"{row['layout']}_f{row['faction']}"
+              assert row['baseline']==row['restored']!=row['candidate']
+              proof=row['proof']
+              assert proof['triangles_added']==744 and proof['mesh_delta']==0
+              assert proof['material_delta']==1 and proof['texture_delta']==4 and proof['decoded_texture_bytes_added']==349520
+              optical=proof['optical'];machined=proof['machined']
+              assert optical['path']=='Airframe/OpaqueCanopy' and optical['triangles']==224 and optical['uv_count']==672
+              assert optical['opaque'] and optical['triangle_delta']==optical['mesh_delta']==optical['material_delta']==0
+              assert optical['texture_delta']==2 and optical['decoded_texture_bytes']==174760
+              assert machined['triangles_added']==744 and machined['decoded_texture_bytes_added']==174760
+              geometry=machined['sculpt'];finish=machined['finish']
+              assert geometry['profile']['triangles_added']==416 and geometry['profile']['support_samples']==168
+              assert geometry['seam']['triangles_added']==224 and geometry['seam']['preserved_normal_error']==0 and geometry['seam']['preserved_normals_changed']==0
+              assert geometry['seam']['radial']['samples']==1728
+              assert geometry['fin']['triangles_added']==104 and len(geometry['fin']['panels'])==2
+              assert finish['triangle_delta']==finish['mesh_delta']==0 and finish['material_delta']==1 and finish['texture_delta']==2
+              assert finish['size']==[128,128] and finish['decoded_texture_bytes']==174760
+              assert len(finish['panels'])==2 and all(p['opaque'] and p['uv_count']==3*p['triangles'] for p in finish['panels'])
+              names=[p/f"{tag}_{key}.png" for tag in ('satin','integral','restored')]
+              frames=[]
+              for name in names:
+                  with Image.open(name) as im:frames.append(im.convert('RGBA'))
+              a,b,c=frames
+              assert a.size==b.size==c.size
+              change=sum(x!=y for x,y in zip(a.getdata(),b.getdata()))
+              restored=sum(x!=y for x,y in zip(a.getdata(),c.getdata()))
+              assert change>0 and restored==0,(key,change,restored)
+              report['rows'].append({'key':key,'changed':change,'restored':restored,'sha256':[hashlib.sha256(n.read_bytes()).hexdigest() for n in names]})
+          (p/'raster.json').write_text(json.dumps(report,indent=2)+'\n')
+          print('PASS A08 INTEGRAL AIRFRAME: 48 native frames and 16 exact restores')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a08-integral-airframe-studio
+          path: |
+            build/qa/a08-integral-airframe-studio/
+            build/qa/a08-combined-machined-studio/
+            build/qa/a08-combined-sculpt-studio/
+            build/qa/a08-rounded-profile-studio/
+            build/qa/a08-twelve-native-studio/
+            build/qa/guard-mask-studio-modes/
+          retention-days: 14
