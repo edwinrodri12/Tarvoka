@@ -82,7 +82,7 @@ progressive_web_app/enabled=false
 """)
     paths=sorted([*ROOT.glob('scripts/ui/A08*.gd'),ROOT/'scripts/ui/BastionStudioAdapter.gd',
        ROOT/'scenes/UnitArtStudioWeb.tscn', ROOT/'tools/check_a08_shared_webgl.cjs',
-       ROOT/'tools/check_a08_ventral_webgl.cjs', ROOT/'tools/check_a08_rounded_profile_webgl.cjs', ROOT/'tools/check_a08_combined_sculpt_webgl.cjs', ROOT/'tools/prepare_a08_focal_export.py', ROOT/'tools/review_a08_pck.py', ROOT/'.github/workflows/tarvoka-3d-pages.yml'])
+       ROOT/'tools/check_a08_ventral_webgl.cjs', ROOT/'tools/check_a08_rounded_profile_webgl.cjs', ROOT/'tools/check_a08_combined_sculpt_webgl.cjs', ROOT/'tools/check_a08_integral_webgl.cjs', ROOT/'tools/prepare_a08_focal_export.py', ROOT/'tools/review_a08_pck.py', ROOT/'.github/workflows/tarvoka-3d-pages.yml'])
     (EVIDENCE/'source.sha256').write_text(''.join(f'{sha(p)}  {p.relative_to(ROOT)}\n' for p in paths))
 
 
@@ -106,7 +106,10 @@ def finalize():
     assert info['a08_combined_sculpt']=='sculpt-v1'
     for stem,key in [('A08NoseSeamPrototype','a08_seam_source_sha256'),('A08ConformalFinPanelsPrototype','a08_fin_source_sha256'),('A08CombinedAirframeSculpt','a08_sculpt_source_sha256')]:
         assert info[key]==sha(ROOT/('scripts/ui/'+stem+'.gd'))
-    receipt=inspect_pack(packed,True,(*SIX_MODE_EXTRA,'A08VentralServiceReview','A08VentralDetailStack','A08VentralReliefReview','A08AftVentralRailsReview','A08VentralSkinDetailReview','A08DorsalControlFairingsReview','A08ControlSurfaceSatinReview','A08ForwardProfilePrototype','A08NoseSeamPrototype','A08ConformalFinPanelsPrototype','A08CombinedAirframeSculpt'))
+    assert info['a08_integral_airframe']=='integral-v1' and info['a08_seam_cache']=='exact-v1'
+    for stem,key in [('A08FinPanelFinishPrototype','a08_fin_finish_source_sha256'),('A08MachinedAirframeReview','a08_machined_source_sha256'),('A08CanopyOpticalFinishPrototype','a08_optical_source_sha256'),('A08IntegralAirframeReview','a08_integral_source_sha256')]:
+        assert info[key]==sha(ROOT/('scripts/ui/'+stem+'.gd'))
+    receipt=inspect_pack(packed,True,(*SIX_MODE_EXTRA,'A08VentralServiceReview','A08VentralDetailStack','A08VentralReliefReview','A08AftVentralRailsReview','A08VentralSkinDetailReview','A08DorsalControlFairingsReview','A08ControlSurfaceSatinReview','A08ForwardProfilePrototype','A08NoseSeamPrototype','A08ConformalFinPanelsPrototype','A08CombinedAirframeSculpt','A08FinPanelFinishPrototype','A08MachinedAirframeReview','A08CanopyOpticalFinishPrototype','A08IntegralAirframeReview'))
     (EVIDENCE/'pck.json').write_text(json.dumps(dict(source_commit=commit,bundle_sha256=info['bundle_sha256'],**receipt),indent=2)+'\n')
     (OUT/'studio-version.json').write_text(json.dumps(info,indent=2)+'\n')
     menu=exact_section('          a08_modes = [','          viewer.write_text(page.replace(')
@@ -117,7 +120,7 @@ def finalize():
     assert page.count('</body>')==1 and 'id="canvas"' in page
     badge='<nav aria-label="Navegacion TARVOKA Estudio 3D"><a href="?unidad=a08">Estudio</a></nav><div id="tarvoka-engineer-build">Revisión aislada · '+commit[:12]+' · <a href="?unidad=a08">A08</a> · <a href="studio-version.json">versión</a></div>'
     viewer.write_text(page.replace('</body>',badge+ctx['a08_menu']+ctx['a02_menu']+'\n</body>'))
-    env=dict(EXPECTED_SOURCE=commit,EXPECTED_BUNDLE=info['bundle_sha256'],EXPECTED_A08_VENTRAL=info['a08_ventral_source_sha256'],EXPECTED_A08_PROFILE=info['a08_rounded_profile_source_sha256'],EXPECTED_A08_SEAM=info['a08_seam_source_sha256'],EXPECTED_A08_FIN=info['a08_fin_source_sha256'],EXPECTED_A08_SCULPT=info['a08_sculpt_source_sha256'])
+    env=dict(EXPECTED_SOURCE=commit,EXPECTED_BUNDLE=info['bundle_sha256'],EXPECTED_A08_VENTRAL=info['a08_ventral_source_sha256'],EXPECTED_A08_PROFILE=info['a08_rounded_profile_source_sha256'],EXPECTED_A08_SEAM=info['a08_seam_source_sha256'],EXPECTED_A08_FIN=info['a08_fin_source_sha256'],EXPECTED_A08_SCULPT=info['a08_sculpt_source_sha256'],EXPECTED_A08_FIN_FINISH=info['a08_fin_finish_source_sha256'],EXPECTED_A08_MACHINED=info['a08_machined_source_sha256'],EXPECTED_A08_OPTICAL=info['a08_optical_source_sha256'],EXPECTED_A08_INTEGRAL=info['a08_integral_source_sha256'])
     with open(os.environ['GITHUB_ENV'],'a') as f:
         for k,v in env.items():f.write(k+'='+v+'\n')
     print('PASS A08 FOCAL EXPORT IDENTITY',json.dumps(info))
