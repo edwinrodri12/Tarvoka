@@ -5,13 +5,56 @@ on:
     paths: ['.github/workflows/m03-android-natural-clock-contract.yml','tools/test_verify_m03_android_natural_clock.py']
 permissions:
   contents: read
+  actions: read
 jobs:
   contract:
     runs-on: ubuntu-22.04
-    timeout-minutes: 5
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Reject missing visible phase or automatic completion
         run: python3 -B -m unittest discover -s tools -p 'test_verify_m03_android_natural_clock.py' -v
+      - name: Replay exact natural Android animation archive and verify source identities
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCHIVE_SHA: '5609b852993644f953e5bcf2337980fb90be6c9bab4e1eb867faaeacbbe3e5d5'
+        run: |
+          set -euo pipefail
+          python3 -B tools/download_m03_archive.py "$GITHUB_REPOSITORY" 16593740515 "$ARCHIVE_SHA" /tmp/android-clock.zip
+          mkdir -p /tmp/android-clock build/qa/m03-clock-independent
+          unzip -q /tmp/android-clock.zip -d /tmp/android-clock
+          python3 - <<'PY'
+          import hashlib, pathlib, subprocess, re
+          root=pathlib.Path('/tmp/android-clock')
+          source='93725f8a7ab2a4a76e9807bbabb1e512b0c804c8'
+          assert (root/'source_commit.txt').read_text().strip()==source
+          expected={'tests/android_m03_touch/runner.gd','tests/android_m03_touch/runner.tscn','tools/qa/m03_android_touch.sh','tools/verify_m03_android_touch.py','scripts/ui/M03CorvetteV1.gd','scripts/ui/M03StudioControlsV1.gd','scripts/ui/M03StudioFrameV1.gd','project.godot','export_presets.cfg'}
+          rows=[line.split(None,1) for line in (root/'source.sha256').read_text().splitlines()]
+          assert len(rows)==len(expected) and {path for _,path in rows}==expected
+          for digest,path in rows:
+              actual=subprocess.check_output(['git','show',source+':'+path])
+              assert hashlib.sha256(actual).hexdigest()==digest,path
+          runner=subprocess.check_output(['git','show',source+':tests/android_m03_touch/runner.gd']).decode()
+          assert 'panel._process(' not in runner and 'panel.set_process(true)' in runner
+          assert 'pressed.emit(' not in runner and 'Input.parse_input_event(' not in runner
+          assert 'RenderingServer.frame_post_draw.connect(observe_draw)' in runner
+          assert (root/'device_sdk.txt').read_text().strip()=='33'
+          assert 'x86_64' in (root/'device_abis.txt').read_text().strip().split(',')
+          assert "package: name='com.edwinrodri12.tarvoka.m03touchqa' versionCode='1'" in (root/'badging.txt').read_text()
+          assert 'Success' in (root/'install.txt').read_text().splitlines()
+          assert 'lib/x86_64/libgodot_android.so' in (root/'entries.txt').read_text().splitlines()
+          assert (root/'immersive-confirmation.txt').read_text().strip()=='confirmed'
+          assert re.fullmatch(r'[a-f0-9]{64}  build/TARVOKA-m03-touch-qa.apk', (root/'apk.sha256').read_text().strip())
+          print('PASS nine exact source identities, recorded APK/API/ABI/install and natural process clock')
+          PY
+          python3 -B tools/verify_m03_android_touch.py /tmp/android-clock | tee build/qa/m03-clock-independent/receipt.log
+          cmp build/qa/m03-clock-independent/receipt.log /tmp/android-clock/independent.json.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: m03-v139-android-clock-independent
+          path: build/qa/m03-clock-independent/
+          if-no-files-found: error
+          retention-days: 14
