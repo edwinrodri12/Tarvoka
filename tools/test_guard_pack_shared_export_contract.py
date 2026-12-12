@@ -42,6 +42,9 @@ def validate(doc):
     for name in ('TEXTILE','CHEST','VISOR','HELMET','EAR'):
         require('EXPECTED_'+name in public['env'] and "os.environ['EXPECTED_"+name+"']" in public['run'],'missing public source '+name)
     require("post['packed_scripts']==pre['packed_scripts']" in public['run'] and 'guard-public-evidence/studio-version.json' in public['run'],'missing public equality')
+    require('--source-root .' in shared['run'] and 'r["source_checked"] is True' in shared['run'],'missing shared trusted source binding')
+    require('--source-root "$root"' in public['run'] and "pre['source_checked'] is True" in public['run'] and "post['source_checked'] is True" in public['run'],'missing public trusted source binding')
+    require('mkdir -p "$root/scripts/ui"' in public['run'] and 'cp "$root/InfantryGuard$piece.gd" "$root/scripts/ui/"' in public['run'],'missing archived source reconstruction')
     require(archive['with']['if-no-files-found']=='error','missing public evidence')
     return True
 class SharedExportContract(unittest.TestCase):
@@ -68,6 +71,18 @@ class SharedExportContract(unittest.TestCase):
     def test_preview_deploy(self):
         self.doc['jobs']['deploy']['if']='true'
         with self.assertRaisesRegex(ValueError,'unsafe preview'):validate(self.doc)
+    def test_missing_shared_trusted_source(self):
+        s=get(self.doc['jobs']['build']['steps'],SHARED)[0];s['run']=s['run'].replace('--source-root .','')
+        with self.assertRaisesRegex(ValueError,'shared trusted source'):validate(self.doc)
+    def test_missing_public_trusted_source(self):
+        s=get(self.doc['jobs']['deploy']['steps'],PUBLIC)[0];s['run']=s['run'].replace('--source-root "$root"','')
+        with self.assertRaisesRegex(ValueError,'public trusted source'):validate(self.doc)
+    def test_missing_prior_source_receipt(self):
+        s=get(self.doc['jobs']['deploy']['steps'],PUBLIC)[0];s['run']=s['run'].replace("pre['source_checked'] is True","True")
+        with self.assertRaisesRegex(ValueError,'public trusted source'):validate(self.doc)
+    def test_missing_archived_source_reconstruction(self):
+        s=get(self.doc['jobs']['deploy']['steps'],PUBLIC)[0];s['run']=s['run'].replace('mkdir -p "$root/scripts/ui"','true')
+        with self.assertRaisesRegex(ValueError,'archived source reconstruction'):validate(self.doc)
     def test_missing_public_ear_source(self):
         s=get(self.doc['jobs']['deploy']['steps'],PUBLIC)[0];del s['env']['EXPECTED_EAR']
         with self.assertRaisesRegex(ValueError,'missing public source'):validate(self.doc)
