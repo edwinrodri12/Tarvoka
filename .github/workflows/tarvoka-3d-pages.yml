@@ -31,6 +31,9 @@ on:
       - "tests/test_a08_six_layer_stack.gd"
       - "tests/test_a08_twelve_native_studio.gd"
       - "tools/check_a08_twelve_mode_webgl.cjs"
+      - "scripts/ui/A08ForwardProfilePrototype.gd"
+      - "tests/test_a08_rounded_profile_studio.gd"
+      - "tools/check_a08_rounded_profile_webgl.cjs"
       - "tests/test_a08_ventral_studio.gd"
       - "tools/check_a08_ventral_webgl.cjs"
       - "tools/review_a08_pck.py"
@@ -342,6 +345,9 @@ on:
       - "tests/test_a08_six_layer_stack.gd"
       - "tests/test_a08_twelve_native_studio.gd"
       - "tools/check_a08_twelve_mode_webgl.cjs"
+      - "scripts/ui/A08ForwardProfilePrototype.gd"
+      - "tests/test_a08_rounded_profile_studio.gd"
+      - "tools/check_a08_rounded_profile_webgl.cjs"
       - "tests/test_a08_ventral_studio.gd"
       - "tools/check_a08_ventral_webgl.cjs"
       - "tools/review_a08_pck.py"
@@ -477,6 +483,8 @@ jobs:
       a08_dorsal_review: ${{ steps.studio_identity.outputs.a08_dorsal_review }}
       a08_satin_source_sha256: ${{ steps.studio_identity.outputs.a08_satin_source_sha256 }}
       a08_satin_review: ${{ steps.studio_identity.outputs.a08_satin_review }}
+      a08_rounded_profile: ${{ steps.studio_identity.outputs.a08_rounded_profile }}
+      a08_rounded_profile_source_sha256: ${{ steps.studio_identity.outputs.a08_rounded_profile_source_sha256 }}
       a08_replay_sha256: ${{ steps.a08_browser.outputs.replay_sha256 }}
       a07_source_sha256: ${{ steps.studio_identity.outputs.a07_source_sha256 }}
       medic_revision: ${{ steps.studio_identity.outputs.medic_revision }}
@@ -708,6 +716,13 @@ jobs:
 
             if grep -Fq 'revision-satinado' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
               for layer_file in scripts/ui/A08ControlSurfaceSatinReview.gd tests/test_a08_six_layer_stack.gd tests/test_a08_twelve_native_studio.gd; do
+                test -s "hq-android-v15/$layer_file"
+                cp "hq-android-v15/$layer_file" "$layer_file"
+                cmp -s "hq-android-v15/$layer_file" "$layer_file"
+              done
+            fi
+            if grep -Fq '_a08_profile_requested' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+              for layer_file in scripts/ui/A08ForwardProfilePrototype.gd tests/test_a08_rounded_profile_studio.gd; do
                 test -s "hq-android-v15/$layer_file"
                 cp "hq-android-v15/$layer_file" "$layer_file"
                 cmp -s "hq-android-v15/$layer_file" "$layer_file"
@@ -1200,6 +1215,10 @@ jobs:
             grep -Fq 'revision-satinado' scripts/ui/BastionStudioAdapter.gd
             printf '%s\n' 'satin-v1' >/tmp/tarvoka-a08-required-twelve
           fi
+          if grep -Fq '_a08_profile_requested' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+            grep -Fq '_a08_profile_requested' scripts/ui/BastionStudioAdapter.gd
+            printf '%s\n' 'rounded-v1' >/tmp/tarvoka-a08-required-profile
+          fi
           if [[ "$GITHUB_REF" == "refs/heads/feat/weather-biomes-v21-20261202" || "$GITHUB_REF" == "refs/heads/integration/m07-v13-studio-20261202" || "$GITHUB_REF" == "refs/heads/fix/approved-buildings-retire-power-20261202" ]]; then
             test "$(cat /tmp/tarvoka-studio-source-sha)" = "$GITHUB_SHA"
           fi
@@ -1262,6 +1281,13 @@ jobs:
                 cmp -s "hq-android-v15/tools/$helper" "/tmp/tarvoka-a08-layered/$helper"
                 sha256sum "/tmp/tarvoka-a08-layered/$helper" >> /tmp/tarvoka-a08-auditor.sha256
               fi
+              if grep -Fq '_a08_profile_requested' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+                helper=check_a08_rounded_profile_webgl.cjs
+                test -s "hq-android-v15/tools/$helper"
+                cp "hq-android-v15/tools/$helper" "/tmp/tarvoka-a08-layered/$helper"
+                cmp -s "hq-android-v15/tools/$helper" "/tmp/tarvoka-a08-layered/$helper"
+                sha256sum "/tmp/tarvoka-a08-layered/$helper" >> /tmp/tarvoka-a08-auditor.sha256
+              fi
             fi
             sha256sum scripts/ui/A08BomberV1.gd > /tmp/tarvoka-a08-model.sha256
             if grep -Fq "res://scripts/ui/A08InspectionFinishV110.gd" scripts/ui/A08BomberV1.gd; then
@@ -1300,6 +1326,9 @@ jobs:
 
             if grep -Fq 'revision-satinado' scripts/ui/BastionStudioAdapter.gd; then
               sha256sum scripts/ui/A08ControlSurfaceSatinReview.gd tests/test_a08_six_layer_stack.gd tests/test_a08_twelve_native_studio.gd >> /tmp/tarvoka-a08-model.sha256
+            fi
+            if grep -Fq '_a08_profile_requested' scripts/ui/BastionStudioAdapter.gd; then
+              sha256sum scripts/ui/A08ForwardProfilePrototype.gd tests/test_a08_rounded_profile_studio.gd >> /tmp/tarvoka-a08-model.sha256
             fi
           fi
           # Preserve exact M01 proof sources alongside the other QA helper.
@@ -2348,6 +2377,13 @@ jobs:
             done
             grep -F 'PASS A08 SIX-LAYER STACK: 729 transitions, 63 exact rejections, 27 variants' /tmp/test_a08_six_layer_stack-pages.log
             grep -F 'PASS A08 TWELVE NATIVE STUDIO' /tmp/test_a08_twelve_native_studio-pages.log
+          fi
+          if grep -Fq '_a08_profile_requested' scripts/ui/BastionStudioAdapter.gd; then
+            export TARVOKA_QA_SOURCE="$(cat /tmp/tarvoka-studio-source-sha)"
+            test -s tests/test_a08_rounded_profile_studio.gd
+            timeout 500s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_rounded_profile_studio.gd 2>&1 | tee /tmp/test_a08_rounded_profile_studio-pages.log
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/test_a08_rounded_profile_studio-pages.log; then exit 1; fi
+            grep -F 'PASS A08 ROUNDED PROFILE STUDIO' /tmp/test_a08_rounded_profile_studio-pages.log
           fi
           # Test V21 after the editor import, before other shared Studio QA.
           if [ -s tests/test_weather_biome_studio.gd ]; then
@@ -3858,6 +3894,9 @@ jobs:
           required_twelve = Path('/tmp/tarvoka-a08-required-twelve')
           if required_twelve.is_file():
               assert info.get('a08_satin_review') == required_twelve.read_text().strip(), 'Required A08 twelve review lost during export'
+          required_profile = Path('/tmp/tarvoka-a08-required-profile')
+          if required_profile.is_file():
+              assert info.get('a08_rounded_profile') == required_profile.read_text().strip(), 'Required A08 rounded profile lost during export'
           required_ventral = Path('/tmp/tarvoka-a08-required-ventral-review')
           if required_ventral.is_file():
               assert info.get('a08_ventral_review') == required_ventral.read_text().strip(), 'Required A08 ventral review lost during export'
@@ -4128,6 +4167,8 @@ jobs:
               output.write('a08_dorsal_review=' + info.get('a08_dorsal_review', '') + '\n')
               output.write('a08_satin_source_sha256=' + info.get('a08_satin_source_sha256', '') + '\n')
               output.write('a08_satin_review=' + info.get('a08_satin_review', '') + '\n')
+              output.write('a08_rounded_profile=' + info.get('a08_rounded_profile', '') + '\n')
+              output.write('a08_rounded_profile_source_sha256=' + info.get('a08_rounded_profile_source_sha256', '') + '\n')
               output.write('a07_source_sha256=' + info.get('a07_source_sha256', '') + '\n')
               output.write('medic_revision=' + info['medic_preview_revision'] + '\n')
               output.write('medic_sculpt_sha=' + info['medic_preview_sculpt_sha256'] + '\n')
