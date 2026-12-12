@@ -952,6 +952,11 @@ func _ready() -> void:
 
     home_menu = HomeMenu.new()
     add_child(home_menu)
+    # Home is opaque and owns the full viewport. Do not draw the tactical
+    # layout underneath it; restore it on navigation without pausing the
+    # board, changing orders or touching the saved battle.
+    home_menu.visibility_changed.connect(func(): main_layout.visible = not home_menu.visible)
+    main_layout.visible = not home_menu.visible
     home_menu.continue_requested.connect(_continue_from_home)
     home_menu.story_requested.connect(_open_story_selector)
     home_menu.skirmish_requested.connect(_prepare_skirmish)
