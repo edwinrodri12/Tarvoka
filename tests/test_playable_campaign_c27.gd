@@ -9,7 +9,7 @@ const Scene = preload("res://scenes/CampaignChapter27.tscn")
 func _initialize() -> void:
     call_deferred("_run")
 
-func _earn_c26() -> void:
+static func _earn_c26() -> void:
     var state := Aid.start()
     for order in ["contact:west","escort:G:3:4","end","move:R:5:3","contact:east","truce","move:G:3:5","escort:G:4:4",
             "end","move:G:4:3","escort:G:5:4","end","escort:R:6:4","end","move:G:6:3","escort:G:7:4","end",

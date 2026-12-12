@@ -10,7 +10,7 @@ const Scene = preload("res://scenes/CampaignChapter20.tscn")
 func _initialize() -> void:
     call_deferred("_run")
 
-func _earn_c19() -> void:
+static func _earn_c19() -> void:
     var state: Dictionary = Winter.start()
     var orders: Array = ["rail","move:R:7:5","escort:R:6:4","end"]
     for x in range(6,1,-1):

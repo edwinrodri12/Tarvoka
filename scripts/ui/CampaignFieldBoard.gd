@@ -3,6 +3,10 @@ extends "res://scripts/ui/CampaignReconBoard.gd"
 const Domains = preload("res://scripts/core/Domains.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 
+const Art = preload("res://scripts/ui/WorldArt.gd")
+const Biome = preload("res://scripts/ui/WinterBattleBiome.gd")
+
+var biome := Biome.TEMPERATE
 var night := false
 var markers: Dictionary = {}
 var player_faction := 0
@@ -12,6 +16,22 @@ var pan := Vector2.ZERO
 var _press := Vector2.ZERO
 var _pressed := false
 var _dragged := false
+
+# Palette only. Movement and weather are part of the scenario's field.
+func set_region(chapter: String) -> void:
+    match chapter:
+        "C19":
+            biome = Biome.WINTER
+        "C15","C20","C27","C37","C44","C49":
+            biome = Biome.COASTAL
+        "C08","C16","C31","C43","C45":
+            biome = Biome.CANYON
+        "C13","C23","C33","C42":
+            biome = Biome.DESERT
+        "C14","C18","C22","C29","C34","C39","C41","C46":
+            biome = Biome.URBAN
+        _:
+            biome = Biome.TEMPERATE
 
 func _ready() -> void:
     super._ready()
@@ -74,6 +94,50 @@ func _gui_input(event: InputEvent) -> void:
             queue_redraw()
         accept_event()
 
+func _road_links(cell: Vector2i) -> Array[Vector2i]:
+    var links: Array[Vector2i] = []
+    var terrain: Array = view["field"]["terrain"]
+    for step in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
+        var neighbor: Vector2i = cell+step
+        if not Rect2i(Vector2i.ZERO,grid()).has_point(neighbor):
+            continue
+        if view.has("explored") and not view["explored"].has(neighbor):
+            continue
+        if terrain[neighbor.y][neighbor.x] == "road":
+            links.append(step)
+    return links
+
+func _draw_ground(cell: Vector2i, tile: Rect2, climate: String) -> void:
+    if view.has("explored") and not view["explored"].has(cell):
+        draw_rect(tile,Color("#152330"))
+        return
+    var kind: String = view["field"]["terrain"][cell.y][cell.x]
+    var shade: Color = Style.terrain_color(kind,cell.x,cell.y,biome)
+    if biome != Biome.WINTER:
+        shade = Weather.terrain_tint(shade,climate)
+    draw_rect(tile,shade)
+    var center := tile.get_center()
+    var t := tile.size.x
+    if kind == "road":
+        var links := _road_links(cell)
+        draw_circle(center,t*0.14,Color("#423F3D"))
+        for step in links:
+            draw_line(center,center+Vector2(step)*t*0.51,Color("#423F3D"),t*0.28)
+        for step in links:
+            draw_line(center+Vector2(step)*t*0.12,center+Vector2(step)*t*0.39,Color("#E4D199"),maxf(1.0,t*0.035))
+    else:
+        Art.draw_terrain(self,kind,center,t*0.60,0.0,cell.x*13+cell.y,biome)
+    if night:
+        draw_rect(tile,Color("#121D356E"))
+    if view.has("explored") and not view["visible"].has(cell):
+        draw_rect(tile,Color("#00000061"))
+
+func _tag(value: String, center: Vector2, ink: Color, pixels: int) -> void:
+    var width := ThemeDB.fallback_font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,pixels).x
+    var box := Vector2(width+6,pixels+3)
+    draw_rect(Rect2(center-box*0.5,box),Color("#081521EE"))
+    _label_at(value,center,ink,pixels)
+
 func _draw() -> void:
     draw_rect(Rect2(Vector2.ZERO,size),Chrome.BACKGROUND)
     if view.is_empty():
@@ -82,26 +146,14 @@ func _draw() -> void:
     var font_size: int = clampi(int(tile_size*0.31),12,24)
     var terrain: Array = view["field"]["terrain"]
     var climate: String = Weather.from_state(view["field"])
-    var explored: Dictionary = view.get("explored",{})
-    var visible: Dictionary = view.get("visible",{})
+    var viewport := Rect2(Vector2.ZERO,size)
     for y in range(terrain.size()):
         for x in range(terrain[y].size()):
             var cell := Vector2i(x,y)
-            var kind: String = terrain[y][x]
             var tile := Rect2(_origin()+Vector2(cell)*tile_size,Vector2.ONE*(tile_size-1))
-            var shade: Color = Weather.terrain_tint(Style.terrain_color(kind,x,y),climate)
-            if night:
-                shade = shade.lerp(Color("#121D35"),0.43)
-            if view.has("explored"):
-                if not explored.has(cell):
-                    shade = Color("#152330")
-                elif not visible.has(cell):
-                    shade = shade.darkened(0.38)
-            draw_rect(tile,shade)
-            if kind == "road":
-                draw_line(tile.position+Vector2(0,tile_size*0.5),tile.end-Vector2(0,tile_size*0.5),Color("#F3DE9455"),2.0)
-            elif kind == "forest":
-                draw_circle(tile.get_center(),tile_size*0.14,Color("#203B2F"))
+            if not viewport.intersects(tile):
+                continue
+            _draw_ground(cell,tile,climate)
             if reachable.has(cell):
                 draw_rect(tile,Style.movement_fill())
                 draw_rect(tile,Color("#6CBFFA"),false,1.5)
@@ -111,7 +163,7 @@ func _draw() -> void:
                 var owner: int = view.get("ownership",{}).get(cell,-1)
                 var marker_color := Color("#F6A482") if owner == 1 else (Color("#B5FAC8") if owner == 0 else Chrome.GOLD)
                 draw_rect(tile.grow(-2),marker_color,false,2.5)
-                _label_at(markers[cell],tile.get_center()+Vector2(0,-tile_size*0.31),marker_color,maxi(9,font_size-7))
+                _tag(markers[cell],tile.get_center()+Vector2(0,-tile_size*0.31),marker_color,maxi(9,font_size-7))
             if pending == cell:
                 draw_rect(tile.grow(-5),Chrome.GOLD,false,2.0)
     for unit in view["field"]["units"]:
@@ -127,4 +179,4 @@ func _draw() -> void:
         if unit["id"] == selected:
             draw_arc(center,tile_size*0.34,0,TAU,28,Chrome.GOLD,3.0,true)
         _label_at(str(unit["id"]),center,Color.WHITE,font_size)
-        _label_at(str(unit["hp"]),center+Vector2(0,tile_size*0.35),Color.WHITE,maxi(9,font_size-5))
+        _tag(str(unit["hp"]),center+Vector2(0,tile_size*0.35),Color.WHITE,maxi(9,font_size-5))

@@ -10,7 +10,7 @@ const Scene = preload("res://scenes/CampaignChapter10.tscn")
 func _initialize() -> void:
     call_deferred("_run")
 
-func _earn_c09() -> void:
+static func _earn_c09() -> void:
     var state: Dictionary = Depot.start()
     for order in ["move:G:3:4","move:L:0:4","end","withdraw","end","move:R:3:3","end","end","end","move:B:3:4","end"]:
         var result: Dictionary = Depot.act(state,order)

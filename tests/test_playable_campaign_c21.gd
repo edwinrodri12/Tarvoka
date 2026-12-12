@@ -10,7 +10,7 @@ const Scene = preload("res://scenes/CampaignChapter21.tscn")
 func _initialize() -> void:
     call_deferred("_run")
 
-func _earn_c20() -> void:
+static func _earn_c20() -> void:
     var state: Dictionary = Strait.start()
     for order in ["move:C:10:11","move:M:11:13","move:D:8:12","end","attack:M:E","attack:C:E","move:D:11:12","end",
             "move:C:14:11","move:M:16:13","move:D:14:12","end","move:C:17:10","attack:C:F","move:M:17:11",

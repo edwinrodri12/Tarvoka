@@ -11,7 +11,7 @@ const Scene = preload("res://scenes/CampaignChapter14.tscn")
 func _initialize() -> void:
     call_deferred("_run")
 
-func _earn_c13() -> void:
+static func _earn_c13() -> void:
     var state: Dictionary = Refine.start()
     for order in ["fabricate","move:R:3:2","move:G:5:4","aa:R","end","move:N1:6:4","attack:N1:N",
             "end","move:N1:7:3","attack:N1:N","move:G:6:4","end","end"]:

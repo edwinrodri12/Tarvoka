@@ -63,6 +63,9 @@ const CHAPTER_HINTS = [
     "Controla una posición que dos ejércitos reclaman como propia."
 ]
 
+# A finished act cannot lose awards on replay. Incomplete acts must
+# reflect new archives even while the selector remains open.
+var _finished_acts := {}
 var active_act := 0
 var selected_chapter := 1
 var _map: Control
@@ -316,17 +319,26 @@ func _select_chapter(chapter: int) -> void:
     for index in range(_act_buttons.size()):
         Chrome.emphasize(_act_buttons[index],
             "primary" if active_act == index else "secondary")
+    var statuses: Dictionary = _finished_acts.get(active_act,{})
+    if statuses.is_empty():
+        statuses = Access.act_status(active_act)
+        var finished := true
+        for number in range(active_act*10+1,active_act*10+11):
+            if statuses[number] != "completed":
+                finished = false
+                break
+        if finished:
+            _finished_acts[active_act] = statuses
     if _map != null:
-        _map.configure(active_act,selected_chapter)
+        _map.configure(active_act,selected_chapter,statuses)
     var chapter_index := selected_chapter-1
     _page_title.text = "LA RED DE MERIDIAN  ·  %02d/50" % selected_chapter
     _number.text = "ACTO %s  /  CAPÍTULO %02d" % [
         ["I","II","III","IV","V"][active_act],selected_chapter]
     _title.text = str(CHAPTERS[chapter_index]).to_upper()
-    var progress: Dictionary = Access.progress_snapshot()
-    var status: String = progress["status"][selected_chapter]
+    var status: String = statuses[selected_chapter]
     var playable: bool = status in ["available","completed"]
-    _status.text = "COMPLETADO · PUEDES REPETIR" if status == "completed" else ("DISPONIBLE · ESCENA DE PRUEBA" if playable else ("BLOQUEADO · COMPLETA CAPÍTULO %02d" % (selected_chapter-1) if status == "locked" else "EN DESARROLLO · MISIÓN NO JUGABLE"))
+    _status.text = "COMPLETADO · PUEDES REPETIR" if status == "completed" else ("DISPONIBLE" if playable else ("BLOQUEADO · COMPLETA CAPÍTULO %02d" % (selected_chapter-1) if status == "locked" else "EN DESARROLLO · MISIÓN NO JUGABLE"))
     _status.add_theme_color_override("font_color",
         Color("#84DDB6") if playable else Chrome.GOLD)
     var protagonist: int = int(FACTION_BY_CHAPTER[chapter_index])

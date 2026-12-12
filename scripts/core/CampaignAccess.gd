@@ -299,6 +299,38 @@ static func scenario_scene(chapter: int) -> String:
 # Read-only campaign presentation, based exclusively on validated checkpoints.
 # Planned introductions in CampaignProgression are not earned awards.
 static func progress_snapshot() -> Dictionary:
+    return _progress_window(1,Progression.CHAPTER_COUNT)
+
+# Include the previous chapter for the gate at each act boundary. The map
+# needs no later saves and reads each displayed status only once.
+static func act_status(act: int) -> Dictionary:
+    var first := clampi(act,0,4)*10+1
+    return _progress_window(maxi(1,first-1),first+9)["status"]
+
+static func _progress_window(first: int, last: int) -> Dictionary:
+    var progress := {"completed":[],"earned":[],"earned_profiles":[],"status":{}}
+    if first < Catalog.FIRST_CHAPTER:
+        progress = _legacy_progress()
+    var completed: Array = progress["completed"]
+    var statuses: Dictionary = progress["status"]
+    for chapter in range(maxi(first,Catalog.FIRST_CHAPTER),mini(last,Catalog.LAST_CHAPTER)+1):
+        var storage := ScenarioStore.new(chapter)
+        var archived: Dictionary = storage.load(storage.archive_path())
+        var done := Catalog.completed(chapter,archived)
+        var live: Dictionary = {} if done else storage.load()
+        if done or Catalog.completed(chapter,live):
+            completed.append(chapter)
+            var award: Dictionary = Progression.introductions(chapter)
+            progress["earned"].append_array(award["families"])
+            progress["earned_profiles"].append_array(award["profiles"])
+            statuses[chapter] = "completed"
+        else:
+            statuses[chapter] = "available" if not live.is_empty() or chapter-1 in completed else "locked"
+    for chapter in range(Catalog.LAST_CHAPTER+1,last+1):
+        statuses[chapter] = "planned"
+    return progress
+
+static func _legacy_progress() -> Dictionary:
     var current: Array = [FirstStore.load(),ReconStore.load(),RescueStore.load(),ConvoyStore.load(),EvacuationStore.load(),SupplyStore.load(),HarborStore.load(),PassStore.load(),DepotStore.load(),CrossingStore.load(),BridgeStore.load(),ValleyStore.load(),RefineryStore.load()]
     var archive: Array = [FirstStore.load(C01_ARCHIVE),ReconStore.load(C02_ARCHIVE),RescueStore.load(C03_ARCHIVE),ConvoyStore.load(C04_ARCHIVE),EvacuationStore.load(C05_ARCHIVE),SupplyStore.load(C06_ARCHIVE),HarborStore.load(C07_ARCHIVE),PassStore.load(C08_ARCHIVE),DepotStore.load(C09_ARCHIVE),CrossingStore.load(C10_ARCHIVE),BridgeStore.load(C11_ARCHIVE),ValleyStore.load(C12_ARCHIVE),RefineryStore.load(C13_ARCHIVE)]
     var codecs: Array[Callable] = [First.available_unlocks,Recon.available_unlocks,Rescue.available_unlocks,Convoy.available_unlocks,Evacuation.earned_profiles,Supply.available_unlocks,Harbor.available_unlocks,Pass.available_unlocks,Depot.available_unlocks,Crossing.completed,Bridge.available_unlocks,Valley.earned_profiles,Refinery.earned_profiles]
@@ -322,17 +354,4 @@ static func progress_snapshot() -> Dictionary:
             statuses[chapter] = "available"
         else:
             statuses[chapter] = "locked"
-    for chapter in range(Catalog.FIRST_CHAPTER,Catalog.LAST_CHAPTER+1):
-        var storage := ScenarioStore.new(chapter)
-        var live: Dictionary = storage.load()
-        if Catalog.completed(chapter,storage.load(storage.archive_path())) or Catalog.completed(chapter,live):
-            completed.append(chapter)
-            var award: Dictionary = Progression.introductions(chapter)
-            earned.append_array(award["families"])
-            earned_profiles.append_array(award["profiles"])
-            statuses[chapter] = "completed"
-        else:
-            statuses[chapter] = "available" if not live.is_empty() or chapter-1 in completed else "locked"
-    for chapter in range(Catalog.LAST_CHAPTER+1,51):
-        statuses[chapter] = "planned"
     return {"completed":completed,"earned":earned,"earned_profiles":earned_profiles,"status":statuses}

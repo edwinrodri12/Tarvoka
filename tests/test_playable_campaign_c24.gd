@@ -10,7 +10,7 @@ const Scene = preload("res://scenes/CampaignChapter24.tscn")
 func _initialize() -> void:
     call_deferred("_run")
 
-func _earn_c23() -> void:
+static func _earn_c23() -> void:
     var state: Dictionary = Dam.start()
     for order in ["move:R:2:6","contact","reserve","move:A:7:4","end","attack:G:N","move:A:7:3","embark:T1",
             "embark:T2","end","attack:G:N","move:A:2:4","end","move:A:2:5","unload:1:5","end","unload:3:5"]:

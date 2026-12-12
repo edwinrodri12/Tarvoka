@@ -10,7 +10,7 @@ const Scene = preload("res://scenes/CampaignChapter18.tscn")
 func _initialize() -> void:
     call_deferred("_run")
 
-func _earn_c17() -> void:
+static func _earn_c17() -> void:
     var state: Dictionary = Recon.start()
     for order in ["move:D:4:2","move:R:3:2","end","move:R:5:2","restore","move:D:7:2","scan:north","end",
             "move:D:7:4","scan:south","move:R:1:2","end","move:D:4:2","move:R:1:5","end","move:D:1:2","extract"]:

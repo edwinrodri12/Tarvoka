@@ -10,7 +10,7 @@ const Scene = preload("res://scenes/CampaignChapter26.tscn")
 func _initialize() -> void:
     call_deferred("_run")
 
-func _earn_c25() -> void:
+static func _earn_c25() -> void:
     var state := Air.begin(false)
     for order in ["move:H:4:4","attack:H:Q","end","move:H:2:4","supply:H","move:A:5:2","attack:A:N1","end",
             "move:H:4:4","attack:H:Q","move:A:2:2","supply:A","end","move:A:3:4","end","move:A:3:5","attack:A:N2","end"]:

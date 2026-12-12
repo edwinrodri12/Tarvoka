@@ -10,7 +10,7 @@ const Scene = preload("res://scenes/CampaignChapter17.tscn")
 func _initialize() -> void:
     call_deferred("_run")
 
-func _earn_c16() -> void:
+static func _earn_c16() -> void:
     var state: Dictionary = Ridge.start()
     for order in ["attack:L:E2","end","attack:G2:E3","attack:B:E2","end","attack:L:E4","attack:G1:E1",
             "attack:B:E2","end","attack:G1:E1","end","end","end"]:
