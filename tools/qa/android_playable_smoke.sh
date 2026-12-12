@@ -44,8 +44,8 @@ launch() {
   local stage="$1"
   adb shell am start -W -n "$COMPONENT" | tee "$OUT/$stage-start.txt"
   grep -E '^Status: ok' "$OUT/$stage-start.txt"
-  # Allow the real Main scene, not a test scene, to initialize.
-  sleep 12
+  # Activity launch does not mean the Godot menu has rendered yet.
+  sleep 2
   foreground "$stage"
   # Android 13 DisplayContent reports mCurrentFocus in the displays dump,
   # not the windows-only dump. Preserve both views for forensic evidence.
@@ -60,9 +60,20 @@ launch() {
     echo 'Immersive confirmation obstructs the game surface' >&2
     return 1
   fi
-  adb exec-out screencap -p > "$OUT/$stage.png"
-  test -s "$OUT/$stage.png"
-  sleep 4
+  # Poll the same process, preserving every rejected frame. A timeout is a
+  # real failure; do not proceed to HOME while Godot still shows its splash.
+  if ! python3 tools/qa/check_android_playable_frames.py "$OUT" --wait-stage "$stage" \
+      --package "$PKG" --pid "$(cat "$OUT/$stage-pid.txt")"; then
+    adb logcat -d --pid="$(cat "$OUT/$stage-pid.txt")" -v brief > "$OUT/$stage-process-logcat.txt" || true
+    return 1
+  fi
+  adb shell dumpsys window displays > "$OUT/$stage-ready-displays.txt"
+  grep -E '^[[:space:]]*mCurrentFocus=Window\{' "$OUT/$stage-ready-displays.txt" | grep -F "$PKG/"
+  adb shell dumpsys window windows > "$OUT/$stage-ready-windows.txt"
+  if grep -E 'Window\{[^}]*ImmersiveModeConfirmation' "$OUT/$stage-ready-windows.txt"; then
+    echo 'Immersive confirmation obstructs the ready game surface' >&2
+    return 1
+  fi
   [[ "$(adb shell pidof "$PKG" | tr -d '\r')" == "$(cat "$OUT/$stage-pid.txt")" ]]
   adb logcat -d --pid="$(cat "$OUT/$stage-pid.txt")" -v brief > "$OUT/$stage-process-logcat.txt"
   if grep -Ei 'FATAL EXCEPTION|SCRIPT ERROR:|Parse Error:|Assertion failed|Failed to load script|SceneShaderGLES3: Program linking failed|shader failed to compile' "$OUT/$stage-process-logcat.txt"; then
