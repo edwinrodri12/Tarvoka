@@ -65,5 +65,13 @@ const ROUTES := {
         "move:I:4:1","task:n2","move:E:4:6","task:s2","end",
         "attack:G:N","move:I:6:1","task:n3","move:E:6:6","task:s3","end",
         "move:I:5:2","move:E:5:5","end",
-        "move:I:5:4","task:link"]
+        "move:I:5:4","task:link"],
+    49:["move:U:7:7","attack:U:P","move:G:5:8","move:F:8:3","attack:F:D","move:R:17:11","move:I:5:12","move:C:12:11","end",
+        "move:F:10:3","task:air","move:G:8:8","task:west","move:R:17:9","task:east","move:I:7:12","move:C:12:9","attack:C:S","end",
+        "move:I:8:12","task:relief","move:C:12:6","task:sea","joint"],
+    50:["move:R:4:3","task:minutes","move:I:5:5","task:power","move:A:6:4","attack:A:D","end",
+        "move:R:2:1","task:towns","move:I:4:4","move:G:6:3","end",
+        "attack:G:N","move:A:5:5","move:I:3:3","end",
+        "move:G:5:3","attack:G:N","move:I:3:2","task:commission","end",
+        "end"]
 }

@@ -143,7 +143,7 @@ No se necesita árbol completo de 50 misiones × múltiples rutas. **La campaña
 - **Paz de Hierro**: supremacía militar alta y coalición de fuerza; detiene combates, pero red bajo control hegemónico y tensiones futuras.
 - **Ocho Fronteras**: baja integridad/confianza y estados aislados; guerra termina por desgaste, militarización posterior.
 
-Los umbrales exactos se calibran con playtests; **nunca revelar solo al final** una condición oculta sin feedback previo. Rejugar misiones terminadas no debe reescribir accidentalmente el estado principal de campaña: usar checkpoints/selección de ruta.
+La primera calibración jugable suma resultados en CampaignMeridianOutcome. Para Armisticio, la mesa conjunta exige integridad ≥5, confianza ≥4, transparencia ≥3, coste civil ≤2 y supremacía <4. Para Paz de Hierro, el mando único exige supremacía ≥4. Las demás combinaciones conducen a Ocho Fronteras. Los umbrales se calibran con playtests, **nunca revelar solo al final** una condición oculta sin feedback previo. Rejugar misiones terminadas no debe reescribir accidentalmente el estado principal de campaña: usar checkpoints/selección de ruta.
 
 ## 6. Narrativa jugable y accesibilidad
 
@@ -213,7 +213,9 @@ Estructura de capítulo: briefing de 20–40 s → tablero y objetivos visibles 
 - C41–C45. Separación sin disparos, G16 con reserva finita, repliegue en G07, escolta naval en dos canales y cesión de fortaleza. Godot 4.3 pasó cinco victorias y derrotas. Se ajustó la resistencia de los submarinos para exigir una segunda intervención de la escolta.
 - C29 y C30 integrados en `ff375557` y `157abdda`. C36–C40 pasaron la escena (49020472024). C41–C45 publicados en `e5a74953` (#1700).
 - C46–C48. Redistribución eléctrica con elección de reconocimiento, cancelación de ofensiva y sincronización de siete nodos. CampaignMeridianOutcome deriva cinco indicadores de los primeros resultados y los muestra en el Acto V. Umbrales iniciales sujetos a calibración de juego.
-- Punto de reanudación. C49–C50 pendientes desde «Meridian resiste». Android físico pendiente.
+- C31–C35 integrados en `f1a97b8d`. C41–C45 pasaron la escena (49020715182). C46–C48 publicados en `ba3f5604` (#1701).
+- C49–C50. CampaignMeridianHolds usa un mapa 24×18 con objetivos en tres dominios. CampaignPriceOfPeace selecciona el mandato por los resultados archivados. Godot 4.3 reprodujo las victorias, derrotas y los tres finales mediante decisiones anteriores, incluyendo las tres composiciones de apoyo aéreo.
+- Punto de reanudación. Verificar CI de integración hasta C50, selector y rendimiento de la campaña. Android físico y calibración con jugadores pendientes.
 
 ## 8. Referencias de investigación (inspiración de principios, nunca copia)
 

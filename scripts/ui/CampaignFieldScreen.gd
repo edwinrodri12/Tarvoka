@@ -272,5 +272,5 @@ func _campaign_resolved() -> bool:
 
 func _back() -> void:
     var chapter: int = int(str(mission_rules.CHAPTER).trim_prefix("C"))
-    get_tree().set_meta("tarvoka_return_to_story",chapter+1 if _campaign_resolved() else chapter)
+    get_tree().set_meta("tarvoka_return_to_story",mini(50,chapter+1) if _campaign_resolved() else chapter)
     get_tree().change_scene_to_file("res://scenes/Main.tscn")

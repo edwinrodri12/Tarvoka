@@ -83,6 +83,13 @@ func _run() -> void:
         print("PASS scene C%d" % number)
         screen.queue_free()
         await process_frame
+    var progress := Access.progress_snapshot()
+    assert(progress["status"][50] == "completed")
+    var final_store := Store.new(50)
+    var archived := final_store.load(final_store.archive_path())
+    assert(archived["context"] == "armistice")
+    assert(Catalog.mission(50).spec["closing"].call(archived).begins_with("Armisticio"))
+    assert(Access.scenario_scene(50) == "res://scenes/CampaignChapter50.tscn")
     viewport.queue_free()
     await process_frame
     print("PASS playable operations: consecutive gates, support input, resume and archives")
