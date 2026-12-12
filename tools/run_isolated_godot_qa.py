@@ -2,6 +2,8 @@
 """Run Godot 4.3 QA scripts with disposable Linux user-data directories.
 
 Example: python3 tools/run_isolated_godot_qa.py --godot /opt/godot tests/test_autosave.gd
+For graphical tests, run under an existing display (e.g. xvfb-run) and pass
+--renderer gl_compatibility. The native profile probe always runs headless.
 Does not import assets, install Godot, or modify project settings on disk.
 """
 import argparse
@@ -32,6 +34,30 @@ def resolve_tests(project, names):
     return result
 
 
+def resolve_receipts(project, tests, requirements):
+    # Optional strict mode: every requested suite must have at least one
+    # exact stdout receipt. Validate the whole plan before spawning Godot.
+    if requirements is None:
+        return {}
+    expected = {script: set() for script in tests}
+    for name, receipt in requirements:
+        script = resolve_tests(project, [name])[0]
+        if script not in expected:
+            raise ValueError(f"Receipt supplied for an unrequested test: {name}")
+        if (not isinstance(receipt, str) or not receipt.startswith("PASS ")
+                or not receipt[5:].strip() or receipt != receipt.strip()
+                or any(ord(ch) < 32 or ord(ch) == 127 for ch in receipt)
+                or len(receipt.splitlines()) != 1 or receipt == RECEIPT):
+            raise ValueError(f"Expected a single exact test PASS line: {name}")
+        if receipt in expected[script]:
+            raise ValueError(f"Duplicate receipt for test: {name}")
+        expected[script].add(receipt)
+    missing = [script for script, lines in expected.items() if not lines]
+    if missing:
+        raise ValueError("Missing receipt requirements: " + ", ".join(missing))
+    return expected
+
+
 def isolated_environment(profile, base):
     env = dict(base)
     for key, name in {
@@ -45,9 +71,19 @@ def isolated_environment(profile, base):
     return env
 
 
-def execute(godot, project, script, env, timeout):
+def execute(godot, project, script, env, timeout, renderer="headless", verbose=False):
+    command = [godot]
+    if renderer == "headless":
+        command.append("--headless")
+    elif renderer == "gl_compatibility":
+        command.extend(["--rendering-method", "gl_compatibility", "--audio-driver", "Dummy"])
+    else:
+        raise ValueError(f"Unsupported QA renderer: {renderer}")
+    if verbose:
+        command.append("--verbose")
+    command.extend(["--path", str(project), "--script", "res://" + script])
     return subprocess.run(
-        [godot, "--headless", "--path", str(project), "--script", "res://" + script],
+        command,
         cwd=project, env=env, capture_output=True, text=True, encoding="utf-8",
         errors="replace", timeout=timeout, check=False,
     )
@@ -59,7 +95,8 @@ def output(result):
     return combined
 
 
-def run(project, godot, names, timeout=90, base_env=None):
+def run(project, godot, names, timeout=90, base_env=None, renderer="headless", verbose=False,
+        requirements=None):
     if not sys.platform.startswith("linux"):
         raise ValueError("This runner supports Linux only; no profile isolation is claimed on other platforms")
     project = Path(project).resolve(strict=True)
@@ -72,6 +109,9 @@ def run(project, godot, names, timeout=90, base_env=None):
     tests = resolve_tests(project, names)
     if not tests or not 1 <= timeout <= 600:
         raise ValueError("Provide at least one test and a timeout of 1–600 seconds")
+    if renderer not in ("headless", "gl_compatibility"):
+        raise ValueError(f"Unsupported QA renderer: {renderer}")
+    expected = resolve_receipts(project, tests, requirements)
     for script in tests:
         print(f"QA: {script}", flush=True)
         with tempfile.TemporaryDirectory(prefix="tarvoka-qa-") as directory:
@@ -83,10 +123,16 @@ def run(project, godot, names, timeout=90, base_env=None):
                 if probe.returncode or RECEIPT not in log.splitlines() or SCRIPT_FAILURE.search(log):
                     print("QA refused: native profile probe did not certify isolation", file=sys.stderr)
                     return 1
-                result = execute(executable, project, script, env, timeout)
+                result = execute(executable, project, script, env, timeout, renderer, verbose)
                 log = output(result)
                 if result.returncode or SCRIPT_FAILURE.search(log):
                     print(f"QA failed: {script}", file=sys.stderr)
+                    return 1
+                # A receipt from the probe, stderr, a different process or
+                # a line merely containing the expected text is insufficient.
+                missing = expected.get(script, set()) - set(result.stdout.splitlines())
+                if missing:
+                    print(f"QA failed: {script}: missing exact stdout receipts: {sorted(missing)}", file=sys.stderr)
                     return 1
             except (subprocess.TimeoutExpired, OSError) as error:
                 print(f"QA failed: {script}: {error}", file=sys.stderr)
@@ -99,10 +145,16 @@ def main():
     parser.add_argument("--godot", default="godot")
     parser.add_argument("--project", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--timeout", type=int, default=90)
+    parser.add_argument("--renderer", choices=("headless", "gl_compatibility"), default="headless",
+                        help="Use an existing display for real OpenGL QA; probe remains headless")
+    parser.add_argument("--verbose", action="store_true", help="Enable verbose engine logs for the test")
+    parser.add_argument("--require-receipt", nargs=2, action="append", metavar=("TEST", "LINE"),
+                        help="Require exact PASS stdout line; repeat for each suite/receipt")
     parser.add_argument("tests", nargs="+")
     args = parser.parse_args()
     try:
-        return run(args.project, args.godot, args.tests, args.timeout)
+        return run(args.project, args.godot, args.tests, args.timeout,
+                   renderer=args.renderer, verbose=args.verbose, requirements=args.require_receipt)
     except (ValueError, OSError) as error:
         print(f"QA refused: {error}", file=sys.stderr)
         return 1

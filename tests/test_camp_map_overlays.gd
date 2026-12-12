@@ -1,5 +1,7 @@
 extends SceneTree
 
+const Storage = preload("res://tests/helpers/ExternalQaProfile.gd")
+
 const Board=preload("res://scripts/ui/TouchBoard.gd")
 const Radar=preload("res://scripts/ui/BattleMinimap.gd")
 const Overlay=preload("res://scripts/ui/CampMapOverlay.gd")
@@ -422,6 +424,10 @@ func _check_marker_profiles(state:Dictionary)->void:
 
 
 func _run()->void:
+    if not Storage.begin(["user://tarvoka_autosave_v1.json", "user://tarvoka_battle_v1.json", "user://tarvoka_display_preferences_v1.cfg", "user://qa_camp_effect_handoff.json"]):
+        push_error("camp_map_overlays QA requires a pre-start isolated profile; use tools/run_isolated_godot_qa.py")
+        quit(1)
+        return
     var state:Dictionary=Session.start([
         Roles.make_unit("guard",0,Vector2i(3,2),"line"),
         Roles.make_unit("foe",1,Vector2i(8,6),"tank")
@@ -564,6 +570,11 @@ func _run()->void:
         view.queue_free()
         await process_frame
     print("PASS camp map overlays: public snapshot, no stale enemy, classic/iso/radar, no gameplay changes")
+    if not Storage.finish():
+        push_error("camp_map_overlays QA profile changed during test")
+        quit(1)
+        return
+    print("PASS camp_map_overlays profile isolation: temporary player data preserved through native scene lifecycle")
     quit(0)
 
 func _check_ambiguous_cells(state:Dictionary)->void:
