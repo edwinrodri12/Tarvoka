@@ -1008,9 +1008,10 @@ func _ready() -> void:
     _apply_minimap_visibility()
     call_deferred("_frame_camera_after_layout")
     if get_tree().has_meta("tarvoka_return_to_story"):
+        var campaign_return = get_tree().get_meta("tarvoka_return_to_story")
         get_tree().remove_meta("tarvoka_return_to_story")
         _startup_navigation_pending = true
-        call_deferred("_open_story_selector")
+        call_deferred("_open_story_selector",campaign_return if campaign_return is int else 0)
     elif OS.has_feature("mobile"):
         _startup_navigation_pending = true
         call_deferred("_show_home_menu")
@@ -3035,7 +3036,7 @@ func _open_unit_art_gallery() -> void:
         unit_art_gallery.open_for()
         _reveal_screen(unit_art_gallery)
 
-func _open_story_selector() -> void:
+func _open_story_selector(chapter_id: int = 0) -> void:
     _startup_navigation_pending = false
     # The 50-chapter overview is presentation-only; it cannot spend a turn,
     # replace an autosave or start an unimplemented chapter.
@@ -3043,6 +3044,8 @@ func _open_story_selector() -> void:
     saved_matches_menu.hide()
     skirmish_setup.hide()
     command_menu.hide()
+    if chapter_id > 0:
+        story_chapter_menu.focus_chapter(chapter_id)
     _reveal_screen(story_chapter_menu)
 
 func _story_to_home() -> void:
@@ -3071,6 +3074,8 @@ func _launch_story_chapter(chapter_id: int) -> void:
         get_tree().change_scene_to_file("res://scenes/CampaignChapter09.tscn")
     elif chapter_id == 10 and CampaignAccess.can_start_c10():
         get_tree().change_scene_to_file("res://scenes/CampaignChapter10.tscn")
+    elif chapter_id == 11 and CampaignAccess.can_start_c11():
+        get_tree().change_scene_to_file("res://scenes/CampaignChapter11.tscn")
 
 func _open_campaign() -> void:
     # Main keeps the existing skirmish autosave unchanged. Campaign resumes

@@ -166,6 +166,12 @@ Estructura de capítulo: briefing de 20–40 s → tablero y objetivos visibles 
 
 **Definición de listo narrativo:** 50 misiones completables y reanudables, objetivos probados, diálogos legibles en Android, continuidad verificada entre facciones, variables/finales reproducibles, al menos tres resultados no bloqueados accidentalmente, sin alterar equilibrio competitivo. **Nada de lo aquí descrito debe anunciarse como programado o publicado** hasta pasar CI, QA y pruebas en dispositivo.
 
+## Registro de implementación
+
+- Acto I. C01–C07 tienen escenas integradas en `main`. C08–C10 tienen escenas y pruebas tácticas publicadas en #1673, #1675 y #1676. La evidencia CI y la navegación C09→C10 se registran en [el guion del acto](STORY_ACT_I_CH04_CH10.md).
+- C11 «Un puente para nadie». Desembarco táctico de G07 con dos plazas y combustible real. Dos desenlaces jugables en Godot 4.3, con archivo que conserva el estado del puente. Escena conectada al cierre de C10. Prueba táctica aprobada; CI de controles y OpenGL pendiente.
+- Punto de reanudación. C12 «Las reservas del valle» debe leer el estado del puente desde el primer resultado de C11 y materializar su efecto logístico. C12–C50 pendientes de implementación jugable. Android físico pendiente.
+
 ## 8. Referencias de investigación (inspiración de principios, nunca copia)
 
 - Nintendo, *Advance Wars 1+2*: accesibilidad, variedad de misión y comandante — https://www.nintendo.com/us/store/products/advance-wars-1-plus-2-re-boot-camp-switch/
