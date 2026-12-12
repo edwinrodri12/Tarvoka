@@ -1,4 +1,4 @@
-name: TARVOKA campaign scenarios C08 through C26
+name: TARVOKA campaign scenarios C08 through C27
 on:
   pull_request:
     paths:
@@ -26,6 +26,9 @@ on:
       - 'scenes/CampaignChapter24.tscn'
       - 'scenes/CampaignChapter25.tscn'
       - 'scenes/CampaignChapter26.tscn'
+      - 'scenes/CampaignChapter27.tscn'
+      - 'tests/test_campaign_missing_convoy.gd'
+      - 'tests/test_playable_campaign_c27.gd'
       - 'tests/test_campaign_humanitarian_mission.gd'
       - 'tests/test_playable_campaign_c26.gd'
       - 'tests/test_campaign_air_corridor.gd'
@@ -396,6 +399,22 @@ jobs:
             tests/test_playable_campaign_c26.gd 2>&1 | tee "$TARVOKA_C26_RENDER_DIR/results.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C26_RENDER_DIR/results.log"; then exit 1; fi
           test -s "$TARVOKA_C26_RENDER_DIR/960x540_corridor.png"
+      - name: Verify C27 naval fog and missing convoy recovery
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C27_RENDER_DIR: /tmp/c27-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C27_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_missing_convoy.gd 'PASS C27 sea search: fog, finite shipyard service, raider, manifest and survivor delivery' \
+            tests/test_campaign_missing_convoy.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c27.gd 'PASS C27 playable: C26 gate, fog markers, finite service, survivor rescue and campaign archive' \
+            tests/test_playable_campaign_c27.gd 2>&1 | tee "$TARVOKA_C27_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C27_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C27_RENDER_DIR/960x540_naval_fog.png"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -420,3 +439,4 @@ jobs:
             /tmp/c24-frames
             /tmp/c25-frames
             /tmp/c26-frames
+            /tmp/c27-frames

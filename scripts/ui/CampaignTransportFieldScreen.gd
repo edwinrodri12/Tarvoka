@@ -5,7 +5,8 @@ const ACTIONS := {
     "fabricate":"FABRICAR","aa":"ACTIVAR DEFENSA","supply":"ABASTECER","escort":"ESCOLTAR CUADRILLA",
     "restore":"REPARAR REPETIDOR","scan":"LEER REGISTRO","extract":"RETIRAR EQUIPOS",
     "listen":"LEER CONTRATO","jam":"INTERFERIR ESTACIÓN","negotiate":"NEGOCIAR RENDICIÓN",
-    "contact":"ABRIR NEGOCIACIÓN","refuel":"REPOSTAR","withdraw":"REPLEGAR COLUMNA"
+    "contact":"ABRIR NEGOCIACIÓN","refuel":"REPOSTAR","withdraw":"REPLEGAR COLUMNA",
+    "recover":"RESCATAR TRIPULACIÓN","deliver":"ENTREGAR A PUERTO"
 }
 
 var special_button: Button

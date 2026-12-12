@@ -195,10 +195,12 @@ Estructura de capítulo: briefing de 20–40 s → tablero y objetivos visibles 
 - C20 fusionado en `b9e3e6b6` (#1686). C21 pasó su escena y OpenGL (48932182892). C22 publicado en `2b75185a` (#1688).
 - C23 «Agua por combustible». Defiende la presa y rescata a dos técnicos con el A06. La reserva de a bordo permite un vuelo sin desvíos, y el acuerdo con Solar permite repostar a cambio de agua. Ambos rescates y la pérdida de la presa pasaron en Godot 4.3. CI de escena pendiente.
 - C21 fusionado en `c0d9f71d` (#1687). C22 pasó su escena y OpenGL (48932535594). C23 publicado en `09878d95` (#1689).
-- C24 «El relevo no llegó». La batería G14 cubre la evacuación de retaguardia. El rescate o la derrota táctica quedan archivados y ambos dan continuidad a la campaña. Godot 4.3 pasó rescate, retirada anticipada, derrota y reconstrucción del resultado. CI de escena pendiente.
-- C25 «Alas sobre las cenizas». Un A05 y un G13 cubren dos corredores con la carga finita del G16. El resultado de C24 cambia la reserva de combustible. Godot 4.3 pasó reabastecimiento, intercepciones, defensa aérea y derrota por entrada al corredor. CI de escena pendiente.
-- C26 «Los que no tienen bandera». Orden Ónix negocia dos puestos y escolta a las familias por la calzada o por el drenaje. La intervención consume A03 y activa la patrulla occidental. Godot 4.3 pasó ambas rutas, restricción de fuego y derrota por plazo. CI de escena pendiente.
-- Punto de reanudación. C27 «Silencio en cubierta» busca un convoy bajo niebla marítima con posible buque logístico M09. C27–C50 pendientes de implementación jugable. Android físico pendiente.
+- C22 y C23 fusionados en `a002d632` y `c2353724` (#1688 y #1689). C23 pasó su escena en OpenGL (48932936156).
+- C24 «El relevo no llegó». La batería G14 cubre la evacuación de retaguardia. El rescate o la derrota táctica quedan archivados y ambos dan continuidad a la campaña. Godot 4.3 pasó rescate, retirada anticipada, derrota y reconstrucción del resultado. Fusionado en `4eb423ab` (#1690), con escena OpenGL 48933482400.
+- C25 «Alas sobre las cenizas». Un A05 y un G13 cubren dos corredores con la carga finita del G16. El resultado de C24 cambia la reserva de combustible. Godot 4.3 pasó reabastecimiento, intercepciones, defensa aérea y derrota por entrada al corredor. `6b5c8339` (#1691) pasó 17 comprobaciones, incluida su escena táctil.
+- C26 «Los que no tienen bandera». Orden Ónix negocia dos puestos y escolta a las familias por la calzada o por el drenaje. La intervención consume A03 y activa la patrulla occidental. Godot 4.3 pasó ambas rutas, restricción de fuego y derrota por plazo. `c8f14f86` (#1692) pasó la escena táctil con OpenGL (48934204413).
+- C27 «Silencio en cubierta». Niebla naval en 24×18, búsqueda de balizas, rescate, manifiesto opcional y servicio naval finito. M09 conserva su estado condicional. La ruta demostrada usa una estación en mar y no exige otro casco. Godot 4.3 pasó victoria, derrota, visibilidad y consumo. CI de escena pendiente.
+- Punto de reanudación. C28 «Dos órdenes contrarias» obliga a retener una de dos infraestructuras con órdenes incompatibles. C28–C50 pendientes de implementación jugable. Android físico pendiente.
 
 ## 8. Referencias de investigación (inspiración de principios, nunca copia)
 
