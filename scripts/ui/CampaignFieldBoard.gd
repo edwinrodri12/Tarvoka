@@ -1,6 +1,7 @@
 extends "res://scripts/ui/CampaignReconBoard.gd"
 
 const Domains = preload("res://scripts/core/Domains.gd")
+const Weather = preload("res://scripts/core/Weather.gd")
 
 var night := false
 var markers: Dictionary = {}
@@ -14,6 +15,7 @@ func _draw() -> void:
     var tile_size: float = _tile_size()
     var font_size: int = clampi(int(tile_size*0.31),12,24)
     var terrain: Array = view["field"]["terrain"]
+    var climate: String = Weather.from_state(view["field"])
     var explored: Dictionary = view.get("explored",{})
     var visible: Dictionary = view.get("visible",{})
     for y in range(terrain.size()):
@@ -21,7 +23,7 @@ func _draw() -> void:
             var cell := Vector2i(x,y)
             var kind: String = terrain[y][x]
             var tile := Rect2(_origin()+Vector2(cell)*tile_size,Vector2.ONE*(tile_size-1))
-            var shade: Color = Style.terrain_color(kind,x,y)
+            var shade: Color = Weather.terrain_tint(Style.terrain_color(kind,x,y),climate)
             if night:
                 shade = shade.lerp(Color("#121D35"),0.43)
             if view.has("explored"):
