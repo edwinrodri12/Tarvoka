@@ -196,7 +196,7 @@ func _test() -> void:
     assert(requests == [6] and not FileAccess.file_exists(Store.DEFAULT_PATH))
     var progress: Dictionary = Access.progress_snapshot()
     assert(progress["completed"] == [5] and progress["earned"].is_empty() and progress["earned_profiles"] == ["G02"])
-    assert(progress["status"][6] == "available" and progress["status"][7] == "planned")
+    assert(progress["status"][6] == "available" and progress["status"][7] == "locked")
     assert(Access.remember_c06(completed))
     assert(Store.save(initial))
     progress = Access.progress_snapshot()
@@ -207,12 +207,12 @@ func _test() -> void:
     assert(menu._status.text.contains("COMPLETADO") and menu._map._buttons[5].tooltip_text.contains("completado"))
     menu._select_chapter(7)
     menu._launch_selected()
-    assert(menu._play.disabled and requests == [6])
+    assert(not menu._play.disabled and requests == [6,7])
     menu.queue_free()
     await process_frame
     for path in [Access.C05_ARCHIVE,Access.C06_ARCHIVE,Store.DEFAULT_PATH]:
         DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
     _cleanup()
-    print("PASS C06 selector: earned C05 gate, G16 family and G02 profile, archived narrative, C07 unavailable")
+    print("PASS C06 selector: earned C05 gate, G16 family and G02 profile, archived narrative, C07 unlocked")
     print("PASS C06 native scene: earned C05 access, fuel and hostile warnings, staged service/combat, document decision, recovery and G16 archive")
     quit(0)

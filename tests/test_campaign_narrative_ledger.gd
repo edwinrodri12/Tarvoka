@@ -70,8 +70,8 @@ func _initialize() -> void:
     var forest: Dictionary = _evacuation(false)
     var copied: Dictionary = _supply(true)
     var priority: Dictionary = _supply(false)
-    var current: Array = [{},{},Rescue.start(),{},road,copied]
-    var archive: Array = [{},{},{},{},forest,priority]
+    var current: Array = [{},{},Rescue.start(),{},road,copied,{}]
+    var archive: Array = [{},{},{},{},forest,priority,{}]
     var before: Array = [current.duplicate(true),archive.duplicate(true)]
     var result: Dictionary = Ledger.from_states(current,archive)
     assert(result["completed"] == [5,6] and result["flags"] == ["c05_evacuacion_completa","c06_entregas_completadas"])

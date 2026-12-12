@@ -9,8 +9,9 @@
 
 - `main` en `19fa1011`: C01–C05 con escena y desbloqueo. C06 tiene núcleo y pruebas de logística en `cfa91445` (#1003).
 - `campaign/meridian-integration-20261211`: reconciliación del candidato C06 `aaa30a1b` (#1007) sobre `main`, con escena y tablero de logística, rutas del menú, archivo G16 y registro narrativo C01–C06. El candidato anterior pasó sus 24 flujos. Este corte requiere su propia ejecución en CI.
-- QA del nuevo corte: Lanzador aislado de TESTS.md para C05/C06, pruebas de combustible y carga, persistencia, archivo narrativo y OpenGL en dos resoluciones. QA física Android pendiente.
-- Reanudar en C07 «Un puerto cerrado» después de certificar C06. C07–C50 pendientes de implementación jugable.
+- C06 `974ab5a4` (#1665) pasó la misión jugable en Godot 4.3 y su render en dos resoluciones (48924641160), logística y guardado (48924640963), archivo narrativo (48924641027), contrato de 50 capítulos (48924641011) y exportación Android de depuración (48924640960). QA física Android pendiente.
+- C07 «Un puerto cerrado»: mapa litoral, dos patrulleras M01, inspección de ayuda y del contacto armado, decisión de inspección o escolta, intercepción, derrota por puerto/plazo/patrullas. Escena y tablero jugables, guardado verificable por reproducción de órdenes y archivo narrativo. Las dos rutas humanitarias y la intercepción no letal pasan la prueba pura en Godot 4.3; CI de escena, OpenGL y Android de este corte pendiente.
+- Reanudar en el guion C08 «La orden». C08–C50 pendientes de implementación jugable.
 
 ## Estructura de drama a lo largo de C04–C10
 
