@@ -1,0 +1,167 @@
+name: TARVOKA Android playable GPU mode A-B diagnostic QA
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/android-playable-gpu-ab-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-once:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Godot 4.3 and Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager)"; fi
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          BASE=https://github.com/godotengine/godot/releases/download/4.3-stable
+          curl -fL --retry 3 "$BASE/Godot_v4.3-stable_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          curl -fL --retry 3 "$BASE/Godot_v4.3-stable_export_templates.tpz" -o /tmp/templates.tpz
+          mkdir -p /tmp/templates "$HOME/.local/share/godot/export_templates/4.3.stable"
+          unzip -q /tmp/templates.tpz -d /tmp/templates
+          cp /tmp/templates/templates/android_debug.apk "$HOME/.local/share/godot/export_templates/4.3.stable/"
+          printf '%s\n' 4.3.stable > "$HOME/.local/share/godot/export_templates/4.3.stable/version.txt"
+      - name: Verify frame evidence fixtures
+        run: |
+          python3 -m pip install Pillow==11.3.0
+          python3 tools/qa/test_check_android_playable_frames.py
+          bash -n tools/qa/android_playable_smoke.sh
+      - name: Export actual playable Main scene to isolated x86_64 package
+        shell: bash
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/tarvoka-playable-qa.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          set -euo pipefail
+          mkdir -p build artifacts/android_playable
+          git rev-parse HEAD > artifacts/android_playable/source_commit.txt
+          sha256sum project.godot scenes/Main.tscn scripts/ui/Main.gd > artifacts/android_playable/main-source.sha256
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("export_presets.cfg")
+          text = p.read_text()
+          pairs = [
+              ("architectures/x86_64=false", "architectures/x86_64=true"),
+              ("architectures/arm64-v8a=true", "architectures/arm64-v8a=false"),
+              ('package/unique_name="com.edwinrodri12.tarvoka"', 'package/unique_name="com.edwinrodri12.tarvoka.playableqa"'),
+              ('package/name="TARVOKA"', 'package/name="TARVOKA Playable QA"'),
+          ]
+          for old, new in pairs:
+              assert text.count(old) == 1, old
+              text = text.replace(old, new)
+          p.write_text(text)
+          assert 'run/main_scene="res://scenes/Main.tscn"' in Path("project.godot").read_text()
+          PY
+          keytool -genkeypair -keystore /tmp/tarvoka-playable-qa.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 30 -storepass android -keypass android -dname "CN=TARVOKA Playable QA" >/dev/null 2>&1
+          ENGINE=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 120s "$ENGINE" --headless --path . --script res://tools/export_unit_atlas.gd
+          timeout 300s "$ENGINE" --headless --editor --path . --import --quit 2>&1 | tee artifacts/android_playable/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' artifacts/android_playable/import.log; then exit 1; fi
+          APK=build/TARVOKA-playable-emulator-qa.apk
+          timeout 300s "$ENGINE" --headless --path . --export-debug Android "$APK" 2>&1 | tee artifacts/android_playable/export.log
+          if grep -E 'ERROR:|Assertion failed|Parse Error:' artifacts/android_playable/export.log; then exit 1; fi
+          sha256sum --check artifacts/android_playable/main-source.sha256
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$APK"
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$APK" > artifacts/android_playable/badging.txt
+          grep -F "package: name='com.edwinrodri12.tarvoka.playableqa'" artifacts/android_playable/badging.txt
+          unzip -Z1 "$APK" > artifacts/android_playable/entries.txt
+          grep -Fx 'lib/x86_64/libgodot_android.so' artifacts/android_playable/entries.txt
+          if grep -E '^lib/(arm64-v8a|armeabi-v7a|x86)/' artifacts/android_playable/entries.txt; then exit 1; fi
+          python3 tools/audit_android_studio_boundary.py "$APK" --apk
+          sha256sum "$APK" > artifacts/android_playable/apk.sha256
+      - name: Archive one immutable QA APK and provenance for both modes
+        run: |
+          set -euo pipefail
+          mkdir -p gpu-ab-input
+          cp build/TARVOKA-playable-emulator-qa.apk gpu-ab-input/
+          cp artifacts/android_playable/source_commit.txt gpu-ab-input/
+          (cd gpu-ab-input && sha256sum TARVOKA-playable-emulator-qa.apk > apk.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gpu-ab-one-apk
+          path: gpu-ab-input/
+          if-no-files-found: error
+          retention-days: 2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gpu-ab-build-evidence
+          path: artifacts/android_playable/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Erase disposable QA key
+        if: always()
+        run: rm -f /tmp/tarvoka-playable-qa.keystore
+
+  compare-mode:
+    needs: build-once
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        gpu: [lavapipe, swiftshader]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: gpu-ab-one-apk
+          path: gpu-ab-input
+      - name: Verify identical input and prepare evidence
+        shell: bash
+        env:
+          REQUESTED_GPU: ${{ matrix.gpu }}
+        run: |
+          set -euo pipefail
+          mkdir -p build artifacts/android_playable
+          (cd gpu-ab-input && sha256sum --check apk.sha256)
+          test "$(cat gpu-ab-input/source_commit.txt)" = "$(git rev-parse HEAD)"
+          cp gpu-ab-input/TARVOKA-playable-emulator-qa.apk build/
+          cp gpu-ab-input/{apk.sha256,source_commit.txt} artifacts/android_playable/
+          printf '%s\n' "$REQUESTED_GPU" > artifacts/android_playable/requested-gpu.txt
+          python3 -m pip install Pillow==11.3.0
+          python3 tools/qa/test_check_android_playable_frames.py
+          "$ANDROID_HOME/emulator/emulator" -version > artifacts/android_playable/emulator-version.txt 2>&1
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      # Android's documented software GPU modes. Actual backend comes from
+      # emulator and process logs, not from requested mode alone.
+      # https://developer.android.com/studio/run/emulator-acceleration
+      - name: Diagnose same APK on requested emulator mode
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu ${{ matrix.gpu }} -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash tools/qa/android_playable_smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gpu-ab-evidence-${{ matrix.gpu }}
+          path: artifacts/android_playable/
+          if-no-files-found: warn
+          retention-days: 14
