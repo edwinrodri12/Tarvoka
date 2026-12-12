@@ -253,12 +253,22 @@ const A08NeutralReview=preload("res://scripts/ui/A08NeutralPanelFinishReview.gd"
 const A08SeatedWingReview=preload("res://scripts/ui/A08SeatedWingJoinReview.gd")
 const A08WingReview=preload("res://scripts/ui/A08WingJoinFinishReview.gd")
 const A08VentralReview=preload("res://scripts/ui/A08VentralServiceReview.gd")
+const A08VentralStack=preload("res://scripts/ui/A08VentralDetailStack.gd")
+const A08ReliefReview=preload("res://scripts/ui/A08VentralReliefReview.gd")
+const A08AftReview=preload("res://scripts/ui/A08AftVentralRailsReview.gd")
+const A08SkinReview=preload("res://scripts/ui/A08VentralSkinDetailReview.gd")
+const A08DorsalReview=preload("res://scripts/ui/A08DorsalControlFairingsReview.gd")
+const A08SatinReview=preload("res://scripts/ui/A08ControlSurfaceSatinReview.gd")
+const A08RoundedProfile=preload("res://scripts/ui/A08ForwardProfilePrototype.gd")
 var _a08_review_requested:bool=false
 var _a08_cockpit_requested:bool=false
 var _a08_exhaust_requested:bool=false
 var _a08_neutral_requested:bool=false
 var _a08_wing_requested:bool=false
 var _a08_ventral_requested:bool=false
+var _a08_ventral_level_requested:int=0
+# Separate explicit opt-in: never changes the twelve original finish keys.
+var _a08_profile_requested:bool=false
 var _a08_tween: Tween
 var _a08_lod: int=13
 var _a08_camera_owned: bool=false
@@ -388,6 +398,10 @@ var _a08_action_serial:int=0
 var _a08_last_action:String=""
 var _a08_action_peak:float=0.0
 var _guard_inspection_frame: bool = false
+const GUARD_REVIEW_NEAR:float=0.5
+const GUARD_REVIEW_FAR:float=24.0
+var _guard_depth_owned:bool=false
+var _guard_depth_saved:Vector2=Vector2.ZERO
 # Explicit LOD8 facial close-up owns only the existing camera, never a second rig.
 var _guard_face_focus: bool=false
 var _guard_face_saved_transform: Transform3D
@@ -484,11 +498,14 @@ func _ready() -> void:
     if OS.has_feature("web") and launch_role=="bomber":
         var a08_art:Variant=JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('arte') || ''",true)
         _a08_review_requested=_a08_review_key(str(a08_art))
-        _a08_cockpit_requested=str(a08_art).strip_edges().to_lower() in ["revision-cabina","revision-motores","revision-paneles","revision-alas","revision-ventral"]
-        _a08_exhaust_requested=str(a08_art).strip_edges().to_lower() in ["revision-motores","revision-paneles","revision-alas","revision-ventral"]
-        _a08_neutral_requested=str(a08_art).strip_edges().to_lower() in ["revision-paneles","revision-alas","revision-ventral"]
-        _a08_wing_requested=str(a08_art).strip_edges().to_lower() in ["revision-alas","revision-ventral"]
-        _a08_ventral_requested=str(a08_art).strip_edges().to_lower()=="revision-ventral"
+        _a08_cockpit_requested=str(a08_art).strip_edges().to_lower() in ["revision-cabina","revision-motores","revision-paneles","revision-alas","revision-ventral","revision-rejillas","revision-refuerzos","revision-piel","revision-dorsal","revision-satinado"]
+        _a08_exhaust_requested=str(a08_art).strip_edges().to_lower() in ["revision-motores","revision-paneles","revision-alas","revision-ventral","revision-rejillas","revision-refuerzos","revision-piel","revision-dorsal","revision-satinado"]
+        _a08_neutral_requested=str(a08_art).strip_edges().to_lower() in ["revision-paneles","revision-alas","revision-ventral","revision-rejillas","revision-refuerzos","revision-piel","revision-dorsal","revision-satinado"]
+        _a08_wing_requested=str(a08_art).strip_edges().to_lower() in ["revision-alas","revision-ventral","revision-rejillas","revision-refuerzos","revision-piel","revision-dorsal","revision-satinado"]
+        _a08_ventral_level_requested=["revision-ventral","revision-rejillas","revision-refuerzos","revision-piel","revision-dorsal","revision-satinado"].find(str(a08_art).strip_edges().to_lower())+1
+        _a08_ventral_requested=_a08_ventral_level_requested>0
+        var profile_key:Variant=JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('morro') || ''",true)
+        _a08_profile_requested=_a08_ventral_level_requested==6 and _a08_profile_key(str(profile_key))
     var launch_index: int=P06Models.ROLES.find(launch_role)
     if launch_index>=0:
         role_picker.select(launch_index)
@@ -517,7 +534,11 @@ func _ready() -> void:
         if OS.has_feature("web"):
             var a08_view:Variant=JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('vista') || ''",true)
             var requested_view:String=str(a08_view).strip_edges().to_lower()
-            if _a08_ventral_requested and model_root.has_meta(A08VentralReview.FLAG):
+            if _a08_ventral_level_requested>=5 and model_root.has_meta(A08DorsalReview.FLAG):
+                _a08_look("bottom" if requested_view=="inferior" else "top")
+            elif requested_view=="superior" and _a08_wing_requested and model_root.has_meta(A08WingReview.FLAG):
+                _a08_look("top")
+            elif _a08_ventral_requested and model_root.has_meta(A08VentralReview.FLAG):
                 _a08_look("bottom")
             elif requested_view=="inferior" and _a08_wing_requested and model_root.has_meta(A08WingReview.FLAG):
                 _a08_look("bottom")
@@ -4413,6 +4434,7 @@ func _guard_face_focus_select(closeup: bool)->void:
         _zoom=1.0
         model_root.rotation_degrees.y=_yaw
         _guard_face_focus_fit()
+    _guard_depth_sync()
     if status_label!=null:
         status_label.text="Guardia · rostro LOD8 · misma variante y malla" if closeup else "Guardia · cuerpo completo · misma variante y malla"
     if OS.has_feature("web"):
@@ -4435,6 +4457,44 @@ func _guard_face_focus_fit()->void:
     var aspect: float=float(preview.size.x)/float(preview.size.y)
     var height: float=maxf(bounds.size.y/0.78,bounds.size.x/(0.82*aspect))
     camera.size=maxf(0.1,height*(aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else 1.0))/maxf(0.35,_zoom)
+
+# Scope the precision improvement to the live Guard inspection, never the
+# common camera or tactical LOD. A full visible-mesh depth envelope prevents
+# clipping and leaves at least one game-space unit of animation margin.
+func _guard_depth_eligible()->bool:
+    return _role=="line" and _guard_inspection_frame and infantry_review_lod==8 and infantry_review_v2 and is_instance_valid(model_root) and is_instance_valid(camera) and (category_picker==null or category_picker.selected==0)
+
+func _guard_depth_release()->void:
+    if _guard_depth_owned and is_instance_valid(camera):
+        camera.near=_guard_depth_saved.x
+        camera.far=_guard_depth_saved.y
+    _guard_depth_owned=false
+    _guard_depth_saved=Vector2.ZERO
+
+func _guard_depth_sync()->void:
+    if not _guard_depth_eligible():
+        _guard_depth_release()
+        return
+    var inverse:Transform3D=camera.global_transform.affine_inverse()
+    var minimum:float=INF
+    var maximum:float=-INF
+    for node in model_root.find_children("*","MeshInstance3D",true,false):
+        var part:=node as MeshInstance3D
+        if part.mesh==null or not part.is_visible_in_tree():continue
+        var local:Transform3D=inverse*part.global_transform
+        var bounds:AABB=part.get_aabb()
+        for corner in range(8):
+            var depth:float=-(local*bounds.get_endpoint(corner)).z
+            minimum=minf(minimum,depth)
+            maximum=maxf(maximum,depth)
+    if not is_finite(minimum) or not is_finite(maximum) or minimum<=GUARD_REVIEW_NEAR+1.0 or maximum>=GUARD_REVIEW_FAR-1.0:
+        _guard_depth_release()
+        return
+    if not _guard_depth_owned:
+        _guard_depth_saved=Vector2(camera.near,camera.far)
+        _guard_depth_owned=true
+    camera.near=GUARD_REVIEW_NEAR
+    camera.far=GUARD_REVIEW_FAR
 
 func _guard_review_camera_fit()->void:
     if _guard_face_focus:
@@ -7368,9 +7428,12 @@ func _show_p06_fleet(count: int) -> void:
     _update_details()
 
 func _update_camera() -> void:
+    if _guard_depth_owned and not _guard_depth_eligible():
+        _guard_depth_release()
     super._update_camera()
     if _role=="line" and _guard_inspection_frame and infantry_review_lod==8:
         _guard_review_camera_fit()
+        _guard_depth_sync()
     if _role=="bomber":
         _a08_camera_update()
     if _role=="fighter":
@@ -7559,6 +7622,7 @@ func _stage_p06() -> int:
 
 func _display_role(role: String) -> void:
     _guard_face_focus_release()
+    _guard_depth_release()
     if _role=="line":
         _guard_clear_web_receipts()
     # Role selection unconditionally replaces the preview model.
@@ -7588,6 +7652,8 @@ func _display_role(role: String) -> void:
         _a08_neutral_requested=false
         _a08_wing_requested=false
         _a08_ventral_requested=false
+        _a08_ventral_level_requested=0
+        _a08_profile_requested=false
         _a08_release_camera()
     elif _role!="bomber":
         _a08_focus="general"
@@ -7921,6 +7987,7 @@ func _display_role(role: String) -> void:
 func _switch_category(index: int) -> void:
     if index!=0:
         _guard_face_focus_release()
+        _guard_depth_release()
         if _role=="line":
             _guard_clear_web_receipts()
         _logistic_v95_requested=false
@@ -7940,6 +8007,8 @@ func _switch_category(index: int) -> void:
         _a08_neutral_requested=false
         _a08_wing_requested=false
         _a08_ventral_requested=false
+        _a08_ventral_level_requested=0
+        _a08_profile_requested=false
         _a08_release_camera()
     if index in [0,1] and _role=="infantry_medic":
         _medic_cancel_spin()
@@ -8740,7 +8809,18 @@ func _update_details() -> void:
         detail_label.text="A08 V%s EN REVISIÓN · LOD%d · %d mallas · D%d/4"%[A08PreviewArt.REVISION,int(model_root.get_meta("a08_lod")),P06Models.inspect_meshes(model_root),A08PreviewArt.stage(model_root)]
         status_label.text="A08 · %s · modelo y acciones visuales"%str(Factions.FACTIONS[_faction]["name"])
         if _a08_review_requested:
-            if model_root.has_meta(A08VentralReview.FLAG):
+            if model_root.has_meta(A08SatinReview.FLAG):
+                status_label.text+=" · CANDIDATO MANDOS SATINADOS NO FINAL"
+                if model_root.has_meta(A08RoundedProfile.BANK):status_label.text+=" · MORRO REFINADO"
+            elif model_root.has_meta(A08DorsalReview.FLAG):
+                status_label.text+=" · CANDIDATO ACTUADORES DORSALES NO FINAL"
+            elif model_root.has_meta(A08SkinReview.FLAG):
+                status_label.text+=" · CANDIDATO PIEL VENTRAL NO FINAL"
+            elif model_root.has_meta(A08AftReview.FLAG):
+                status_label.text+=" · CANDIDATO REFUERZOS NO FINAL"
+            elif model_root.has_meta(A08ReliefReview.FLAG):
+                status_label.text+=" · CANDIDATO REJILLAS NO FINAL"
+            elif model_root.has_meta(A08VentralReview.FLAG):
                 status_label.text+=" · CANDIDATO VENTRAL NO FINAL"
             elif model_root.has_meta(A08WingReview.FLAG):
                 status_label.text+=" · CANDIDATO ALAS NO FINAL"
@@ -9016,33 +9096,51 @@ func _a08_stop() -> void:
 
 # Explicit opt-in only. Standard URLs and all tactical builds stay V1.10.3.
 func _a08_review_key(key:String) -> bool:
-    return key.strip_edges().to_lower() in ["revision-estructural","revision-cabina","revision-motores","revision-paneles","revision-alas","revision-ventral"]
+    return key.strip_edges().to_lower() in ["revision-estructural","revision-cabina","revision-motores","revision-paneles","revision-alas","revision-ventral","revision-rejillas","revision-refuerzos","revision-piel","revision-dorsal","revision-satinado"]
 
 func _a08_set_review(enabled:bool) -> bool:
     return _a08_set_review_mode("structural" if enabled else "standard")
 
 func _a08_set_review_mode(mode:String) -> bool:
-    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or mode not in ["standard","structural","cockpit","exhaust","neutral","wing","ventral"]:
+    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or mode not in ["standard","structural","cockpit","exhaust","neutral","wing","ventral","relief","aft","skin","dorsal","satin"]:
         return false
+    if mode!="satin":_a08_profile_requested=false
     _a08_review_requested=mode!="standard"
-    _a08_cockpit_requested=mode in ["cockpit","exhaust","neutral","wing","ventral"]
-    _a08_exhaust_requested=mode in ["exhaust","neutral","wing","ventral"]
-    _a08_neutral_requested=mode in ["neutral","wing","ventral"]
-    _a08_wing_requested=mode in ["wing","ventral"]
-    _a08_ventral_requested=mode=="ventral"
+    _a08_cockpit_requested=mode in ["cockpit","exhaust","neutral","wing","ventral","relief","aft","skin","dorsal","satin"]
+    _a08_exhaust_requested=mode in ["exhaust","neutral","wing","ventral","relief","aft","skin","dorsal","satin"]
+    _a08_neutral_requested=mode in ["neutral","wing","ventral","relief","aft","skin","dorsal","satin"]
+    _a08_wing_requested=mode in ["wing","ventral","relief","aft","skin","dorsal","satin"]
+    _a08_ventral_requested=mode in ["ventral","relief","aft","skin","dorsal","satin"]
+    _a08_ventral_level_requested=["ventral","relief","aft","skin","dorsal","satin"].find(mode)+1
     _a08_rebuild(_a08_lod,A08PreviewArt.stage(model_root))
-    return (_a08_review_requested==(mode!="standard") and _a08_cockpit_requested==(mode in ["cockpit","exhaust","neutral","wing","ventral"])
-        and _a08_exhaust_requested==(mode in ["exhaust","neutral","wing","ventral"])
-        and _a08_neutral_requested==(mode in ["neutral","wing","ventral"])
-        and _a08_wing_requested==(mode in ["wing","ventral"])
-        and _a08_ventral_requested==(mode=="ventral")
+    return (_a08_review_requested==(mode!="standard") and _a08_cockpit_requested==(mode in ["cockpit","exhaust","neutral","wing","ventral","relief","aft","skin","dorsal","satin"])
+        and _a08_exhaust_requested==(mode in ["exhaust","neutral","wing","ventral","relief","aft","skin","dorsal","satin"])
+        and _a08_neutral_requested==(mode in ["neutral","wing","ventral","relief","aft","skin","dorsal","satin"])
+        and _a08_wing_requested==(mode in ["wing","ventral","relief","aft","skin","dorsal","satin"])
+        and _a08_ventral_requested==(mode in ["ventral","relief","aft","skin","dorsal","satin"])
+        and _a08_ventral_level_requested==["ventral","relief","aft","skin","dorsal","satin"].find(mode)+1
         and model_root.has_meta(A08ReviewFinish.STRUCTURE_FLAG)==(mode!="standard" and _a08_lod==13)
-        and model_root.has_meta(A08ReviewFinish.COCKPIT_FLAG)==((mode in ["cockpit","exhaust","neutral","wing","ventral"]) and _a08_lod==13)
-        and model_root.has_meta(A08ExhaustReview.FLAG)==((mode in ["exhaust","neutral","wing","ventral"]) and _a08_lod==13)
-        and model_root.has_meta(A08NeutralReview.FLAG)==((mode in ["neutral","wing","ventral"]) and _a08_lod==13)
-        and model_root.has_meta(A08SeatedWingReview.FLAG)==((mode in ["wing","ventral"]) and _a08_lod==13)
-        and model_root.has_meta(A08WingReview.FLAG)==((mode in ["wing","ventral"]) and _a08_lod==13)
-        and model_root.has_meta(A08VentralReview.FLAG)==(mode=="ventral" and _a08_lod==13))
+        and model_root.has_meta(A08ReviewFinish.COCKPIT_FLAG)==((mode in ["cockpit","exhaust","neutral","wing","ventral","relief","aft","skin","dorsal","satin"]) and _a08_lod==13)
+        and model_root.has_meta(A08ExhaustReview.FLAG)==((mode in ["exhaust","neutral","wing","ventral","relief","aft","skin","dorsal","satin"]) and _a08_lod==13)
+        and model_root.has_meta(A08NeutralReview.FLAG)==((mode in ["neutral","wing","ventral","relief","aft","skin","dorsal","satin"]) and _a08_lod==13)
+        and model_root.has_meta(A08SeatedWingReview.FLAG)==((mode in ["wing","ventral","relief","aft","skin","dorsal","satin"]) and _a08_lod==13)
+        and model_root.has_meta(A08WingReview.FLAG)==((mode in ["wing","ventral","relief","aft","skin","dorsal","satin"]) and _a08_lod==13)
+        and model_root.has_meta(A08VentralReview.FLAG)==((mode in ["ventral","relief","aft","skin","dorsal","satin"]) and _a08_lod==13)
+        and A08VentralStack.level(model_root)==(_a08_ventral_level_requested if _a08_lod==13 else 0))
+
+# Native opt-in uses the same actual actor-rebuild path as the browser key.
+# Low LODs retain the request but must never contain the experimental mesh.
+func _a08_profile_key(key:String)->bool:
+    return key.strip_edges().to_lower()=="refinado"
+
+func _a08_set_profile_review(enabled:bool)->bool:
+    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or _a08_ventral_level_requested!=6:
+        return false
+    if _a08_profile_requested==enabled:
+        return model_root.has_meta(A08RoundedProfile.BANK)==(enabled and _a08_lod==13)
+    _a08_profile_requested=enabled
+    _a08_rebuild(_a08_lod,A08PreviewArt.stage(model_root))
+    return _a08_profile_requested==enabled and model_root.has_meta(A08RoundedProfile.BANK)==(enabled and _a08_lod==13)
 
 func _a08_rebuild(lod: int,stage: int) -> void:
     if _role!="bomber" or lod not in [6,8,13]:
@@ -9051,7 +9149,7 @@ func _a08_rebuild(lod: int,stage: int) -> void:
     var replacement:Node3D
     if _a08_review_requested and lod==13:
         replacement=A08PreviewArt.build(_faction,lod,true,true,true,true,true,true,true,true,true,_a08_cockpit_requested,_a08_exhaust_requested,_a08_neutral_requested,_a08_wing_requested,_a08_wing_requested)
-        var ventral_ok:bool=not _a08_ventral_requested or A08VentralReview.apply(replacement)
+        var ventral_ok:bool=not _a08_ventral_requested or A08VentralStack.set_level(replacement,_a08_ventral_level_requested)
         if (not ventral_ok or not A08PreviewArt.has_model(replacement) or not replacement.has_meta(A08ReviewFinish.STRUCTURE_FLAG)
                 or (_a08_cockpit_requested and not replacement.has_meta(A08ReviewFinish.COCKPIT_FLAG))
                 or (_a08_exhaust_requested and not replacement.has_meta(A08ExhaustReview.FLAG))
@@ -9064,12 +9162,18 @@ func _a08_rebuild(lod: int,stage: int) -> void:
             _a08_neutral_requested=false
             _a08_wing_requested=false
             _a08_ventral_requested=false
+            _a08_ventral_level_requested=0
+            _a08_profile_requested=false
             push_error("A08 optional candidate failed; restoring published default")
             replacement=P06Models.build("bomber",_faction,true,lod)
     else:
         replacement=P06Models.build("bomber",_faction,true,lod)
     if not A08PreviewArt.has_model(replacement):
         return
+    if _a08_profile_requested and lod==13:
+        if _a08_ventral_level_requested!=6 or not A08RoundedProfile.apply(replacement):
+            _a08_profile_requested=false
+            push_error("A08 rounded profile opt-in rejected; preserving original satin candidate")
     if model_root!=null:
         preview.remove_child(model_root)
         model_root.queue_free()
@@ -9342,6 +9446,58 @@ func _a08_ventral_fitting_evidence()->Dictionary:
         rows.append({"path":str(model_root.get_path_to(part)),"triangles":32,"uv_count":uv.size(),"visible":part.is_visible_in_tree(),"screen_rect":_a08_fitting_screen_rect(part,vertices) if part.is_visible_in_tree() else []})
     return {"parts":rows,"triangles":128,"materials":1,"new_materials":0,"new_textures":0,"holder":_guard_control_full_rect(model_holder)}
 
+func _a08_stack_evidence()->Dictionary:
+    var active:int=A08VentralStack.level(model_root)
+    if active<0:return {}
+    var groups:Array[Dictionary]=[]
+    var material:Material=null
+    var plates:=A08VentralReview.parts(model_root)
+    if not plates.is_empty():material=plates[0].material_override
+    for parts in [A08ReliefReview.parts(model_root),A08AftReview.parts(model_root)]:
+        var rows:Array[Dictionary]=[]
+        for part in parts:
+            if part.mesh==null or part.material_override!=material or part.mesh.get_surface_count()!=1:return {}
+            var arrays:Array=part.mesh.surface_get_arrays(0)
+            var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+            var uv:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
+            if uv.size()!=vertices.size():return {}
+            rows.append({"path":str(model_root.get_path_to(part)),"triangles":int(part.mesh.get_faces().size()/3.0),"visible":part.is_visible_in_tree(),"uv_count":uv.size(),"screen_rect":_a08_fitting_screen_rect(part,vertices) if part.is_visible_in_tree() else []})
+        groups.append({"parts":rows})
+    var result:Dictionary={"requested":_a08_ventral_level_requested,"active":active,"relief":groups[0]["parts"],"aft":groups[1]["parts"],"holder":_guard_control_full_rect(model_holder)}
+    if _a08_ventral_level_requested>=4:
+        result["skin"]={"active":active>=4,"mesh_delta":0,"triangle_delta":0,"materials":0,"textures":0}
+        if active>=4:
+            var hull:=model_root.get_node_or_null("Airframe/Fuselage") as MeshInstance3D
+            var mat:=hull.material_override as StandardMaterial3D if hull!=null else null
+            if mat==null or mat.albedo_texture!=A08SkinReview.texture(false) or mat.roughness_texture!=A08SkinReview.texture(true):return {}
+            result["skin"]["materials"]=1
+            result["skin"]["textures"]=2
+            result["skin"]["size"]=[mat.albedo_texture.get_width(),mat.albedo_texture.get_height()]
+            result["skin"]["path"]=str(model_root.get_path_to(hull))
+            result["skin"]["screen_rect"]=_a08_fitting_screen_rect(hull,hull.mesh.get_faces())
+    if _a08_ventral_level_requested>=5:
+        var dorsal_rows:Array[Dictionary]=[]
+        for part in A08DorsalReview.parts(model_root):
+            var arrays:Array=part.mesh.surface_get_arrays(0)
+            var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+            var uv:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
+            if uv.size()!=vertices.size():return {}
+            dorsal_rows.append({"path":str(model_root.get_path_to(part)),"triangles":int(part.mesh.get_faces().size()/3.0),"uv_count":uv.size(),"visible":part.is_visible_in_tree(),"screen_rect":_a08_fitting_screen_rect(part,vertices) if part.is_visible_in_tree() else []})
+        result["dorsal"]={"active":active>=5,"parts":dorsal_rows,"triangles":int(model_root.get_meta("a08_dorsal_control_triangles",0)),"new_materials":0,"new_textures":0}
+    if _a08_ventral_level_requested==6:
+        var satin_rows:Array[Dictionary]=[]
+        if active==6:
+            var satin_material:=model_root.get_meta(A08SatinReview.ACTIVE) as StandardMaterial3D
+            if satin_material==null or satin_material.albedo_texture!=A08SatinReview.texture(false) or satin_material.roughness_texture!=A08SatinReview.texture(true):return {}
+            for part in A08SatinReview.parts(model_root):
+                var arrays:Array=part.mesh.surface_get_arrays(0)
+                var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+                var uv:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
+                if uv.size()!=vertices.size() or part.material_override!=satin_material:return {}
+                satin_rows.append({"path":str(model_root.get_path_to(part)),"triangles":int(part.mesh.get_faces().size()/3.0),"uv_count":uv.size(),"visible":part.is_visible_in_tree(),"screen_rect":_a08_fitting_screen_rect(part,vertices) if part.is_visible_in_tree() else []})
+        result["satin"]={"active":active==6,"parts":satin_rows,"mesh_delta":0,"triangle_delta":0,"materials":1 if active==6 else 0,"textures":2 if active==6 else 0,"size":[128,128] if active==6 else []}
+    return result
+
 func _a08_entry_evidence() -> Dictionary:
     if _role!="bomber" or not A08PreviewArt.has_model(model_root) or category_picker==null or category_picker.selected!=0:
         return {}
@@ -9366,20 +9522,29 @@ func _a08_entry_evidence() -> Dictionary:
             actions.append(str(spec["action"]))
     var result:Dictionary={"role":_role,"revision":str(model_root.get_meta("a08_revision","")),"same_selector":role_picker.selected==P06Models.ROLES.find("bomber"),"lod":int(model_root.get_meta("a08_lod",0)),"stage":A08PreviewArt.stage(model_root),"factions":faction_picker.item_count,"damage_states":damage_picker.item_count,"visible_meshes":meshes,"triangles":triangles,"transparent":transparent,"actions":actions,"width_ratio":bounds.size.x/maxf(0.001,h*aspect),"height_ratio":bounds.size.y/maxf(0.001,h)}
     result["model_holder"]=_guard_control_full_rect(model_holder)
+    if _a08_profile_requested:
+        result["rounded_profile"]={"requested":true,"active":model_root.has_meta(A08RoundedProfile.BANK),"proof":A08RoundedProfile.evidence(model_root)}
     if _a08_focus=="bottom" and _a08_wing_requested:
         result["focus"]="bottom"
+    elif _a08_focus=="top" and _a08_ventral_level_requested>=4:
+        result["focus"]="top"
     if _a08_focus=="engines":
         result["focus"]="engines"
         result["center_x_ratio"]=bounds.get_center().x/maxf(0.001,h*aspect)
         result["center_y_ratio"]=bounds.get_center().y/maxf(0.001,h)
     if _a08_review_requested:
-        result["review"]="ventral" if _a08_ventral_requested else ("wing" if _a08_wing_requested else ("neutral" if _a08_neutral_requested else ("exhaust" if _a08_exhaust_requested else ("cockpit" if _a08_cockpit_requested else "structural"))))
-        result["review_active"]=model_root.has_meta(A08VentralReview.FLAG if _a08_ventral_requested else (A08WingReview.FLAG if _a08_wing_requested else (A08NeutralReview.FLAG if _a08_neutral_requested else (A08ExhaustReview.FLAG if _a08_exhaust_requested else (A08ReviewFinish.COCKPIT_FLAG if _a08_cockpit_requested else A08ReviewFinish.STRUCTURE_FLAG)))))
-        result["review_extra_triangles"]=int(model_root.get_meta("a08_structure_triangles",0))+int(model_root.get_meta("a08_cockpit_triangles",0))+int(model_root.get_meta("a08_exhaust_triangles",0))+int(model_root.get_meta("a08_wing_join_triangles",0))+int(model_root.get_meta("a08_ventral_triangles",0))
+        result["review"]=["ventral","relief","aft","skin","dorsal","satin"][_a08_ventral_level_requested-1] if _a08_ventral_requested else ("wing" if _a08_wing_requested else ("neutral" if _a08_neutral_requested else ("exhaust" if _a08_exhaust_requested else ("cockpit" if _a08_cockpit_requested else "structural"))))
+        result["review_active"]=model_root.has_meta((A08SkinReview.FLAG if _a08_ventral_level_requested==4 else (A08AftReview.FLAG if _a08_ventral_level_requested==3 else (A08ReliefReview.FLAG if _a08_ventral_level_requested==2 else A08VentralReview.FLAG))) if _a08_ventral_requested else (A08WingReview.FLAG if _a08_wing_requested else (A08NeutralReview.FLAG if _a08_neutral_requested else (A08ExhaustReview.FLAG if _a08_exhaust_requested else (A08ReviewFinish.COCKPIT_FLAG if _a08_cockpit_requested else A08ReviewFinish.STRUCTURE_FLAG)))))
+        result["review_extra_triangles"]=int(model_root.get_meta("a08_structure_triangles",0))+int(model_root.get_meta("a08_cockpit_triangles",0))+int(model_root.get_meta("a08_exhaust_triangles",0))+int(model_root.get_meta("a08_wing_join_triangles",0))+int(model_root.get_meta("a08_ventral_triangles",0))+int(model_root.get_meta("a08_ventral_relief_triangles",0))+int(model_root.get_meta("a08_aft_rail_triangles",0))
+        if _a08_ventral_level_requested>=5:
+            result["review_active"]=model_root.has_meta(A08SatinReview.FLAG if _a08_ventral_level_requested==6 else A08DorsalReview.FLAG)
+            result["review_extra_triangles"]+=int(model_root.get_meta("a08_dorsal_control_triangles",0))
         if _a08_wing_requested and result["review_active"]:
             result["wing_fittings"]=_a08_wing_fitting_evidence()
         if _a08_ventral_requested and result["review_active"]:
             result["ventral_fittings"]=_a08_ventral_fitting_evidence()
+        if _a08_ventral_level_requested>=2:
+            result["ventral_stack"]=_a08_stack_evidence()
     return result
 
 # Only native Control bounds and live actor state are exposed; there is no
@@ -9422,6 +9587,23 @@ func _a08_web_controls_snapshot()->Dictionary:
         for part in A08VentralReview.parts(model_root):
             if part.is_visible_in_tree():ventral_visible+=1
         result["state"]["ventral_visible"]=ventral_visible
+        if _a08_ventral_level_requested>=2:
+            result["state"]["ventral_stack_requested"]=_a08_ventral_level_requested
+            result["state"]["ventral_stack_active"]=A08VentralStack.level(model_root)
+        if _a08_ventral_level_requested>=5:
+            var dorsal_visible:int=0
+            for part in A08DorsalReview.parts(model_root):
+                if part.is_visible_in_tree():dorsal_visible+=1
+            result["state"]["dorsal_visible"]=dorsal_visible
+        if _a08_ventral_level_requested==6:
+            var satin_visible:int=0
+            if model_root.has_meta(A08SatinReview.FLAG):
+                for part in A08SatinReview.parts(model_root):
+                    if part.is_visible_in_tree():satin_visible+=1
+            result["state"]["satin_visible"]=satin_visible
+    if _a08_profile_requested:
+        result["state"]["rounded_profile_requested"]=true
+        result["state"]["rounded_profile_active"]=model_root.has_meta(A08RoundedProfile.BANK)
     result["last"]={"serial":_a08_action_serial,"action":_a08_last_action,"peak_bay_angle":_a08_action_peak}
     return result
 

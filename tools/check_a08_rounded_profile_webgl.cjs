@@ -1,0 +1,142 @@
+// Real browser proof of the independent rounded nose opt-in.
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const {createHash}=require('node:crypto');
+const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
+const {PNG}=require(process.cwd()+'/node_modules/pngjs');
+const {observeA08Canvas,awaitA08Render,watchA08Packages,requireA08Package,verifyPackage,
+  verifyWingFittings,auditA08NativeControls}=require('./check_a08_shared_webgl.cjs');
+const sha=b=>createHash('sha256').update(b).digest('hex');
+function verifyEntry(info,active){
+  assert.equal(info.role,'bomber');assert.equal(info.review,'satin');
+  assert.equal(info.review_active,true);assert.equal(info.same_selector,true);
+  assert.equal(info.lod,13);assert.equal(info.stage,0);assert.equal(info.visible_meshes,128);
+  assert.equal(info.triangles,active?6172:5756);assert.equal(info.transparent,0);
+  assert.equal(info.ventral_stack.active,6);assert.equal(info.ventral_stack.satin.active,true);
+  verifyWingFittings(info);
+  if(active){
+    const p=info.rounded_profile;
+    assert.equal(p.requested,true);assert.equal(p.active,true);
+    assert.equal(p.proof.triangles_added,416);assert.equal(p.proof.support_samples,168);
+    assert.equal(p.proof.material_delta,0);assert.equal(p.proof.mesh_delta,0);
+    assert(p.proof.support_error>=0&&p.proof.support_error<=0.00001);
+    assert(p.proof.query_error>=0&&p.proof.query_error<=0.0002);
+    assert(p.proof.minimum_seat>=0.003&&p.proof.minimum_raise>=0.015);
+  }else assert.equal(info.rounded_profile,undefined);
+}
+function compareViewport(a,b,holder,canvas){
+  assert.equal(a.width,b.width);assert.equal(a.height,b.height);
+  assert(holder.length===4&&holder.every(Number.isFinite));
+  const [x0,y0,x1,y1]=[Math.ceil(canvas.x+holder[0]*canvas.width),Math.ceil(canvas.y+holder[1]*canvas.height),Math.floor(canvas.x+holder[2]*canvas.width),Math.floor(canvas.y+holder[3]*canvas.height)];
+  assert(x0>=0&&y0>=0&&x1<=a.width&&y1<=a.height&&x1-x0>=100&&y1-y0>=100);
+  let changed=0,max=0;
+  const colorsA=new Set(),colorsB=new Set();
+  for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){
+    const i=(y*a.width+x)*4;
+    assert.equal(a.data[i+3],255);assert.equal(b.data[i+3],255);
+    colorsA.add(a.data.readUInt32BE(i));colorsB.add(b.data.readUInt32BE(i));
+    const d=Math.max(...[0,1,2].map(k=>Math.abs(a.data[i+k]-b.data[i+k])));
+    if(d>0)changed++;
+    max=Math.max(max,d);
+  }
+  assert(colorsA.size>=32&&colorsB.size>=32);
+  return {rect:[x0,y0,x1,y1],changed,max,colorsBefore:colorsA.size,colorsAfter:colorsB.size};
+}
+function verifyNative(n){
+  assert.equal(n.attack.action,'a08_attack');assert(n.attack.peak_bay_angle>0.5);
+  for(const state of [n.wreck,n.repaired]){
+    assert.equal(state.rounded_profile_requested,true);assert.equal(state.rounded_profile_active,true);
+    assert.equal(state.ventral_stack_active,6);
+  }
+  assert.deepEqual(n.lods.map(s=>s.lod),[6,8,13]);
+  for(const s of n.lods){
+    assert.equal(s.rounded_profile_requested,true);
+    assert.equal(s.rounded_profile_active,s.lod===13);
+    assert.equal(s.ventral_stack_active,s.lod===13?6:0);
+  }
+}
+(async()=>{
+  const base=process.env.A08_STUDIO_BASE||'http://127.0.0.1:8129/';
+  const out=process.env.A08_PROFILE_EVIDENCE_DIR||'build/qa/a08-rounded-profile-browser';fs.mkdirSync(out,{recursive:true});
+  const manifest=JSON.parse(fs.readFileSync(process.env.A08_MANIFEST||'build/web/studio-version.json','utf8'));
+  const source=process.env.EXPECTED_SOURCE,bundle=process.env.EXPECTED_BUNDLE;
+  assert(/^[a-f0-9]{40}$/.test(source));assert(/^[a-f0-9]{64}$/.test(bundle));
+  assert.equal(manifest.source_commit,source);assert.equal(manifest.bundle_sha256,bundle);
+  assert.equal(manifest.a08_rounded_profile,'rounded-v1');assert.equal(manifest.a08_satin_review,'satin-v1');
+  assert.equal(manifest.a08_rounded_profile_source_sha256,process.env.EXPECTED_A08_PROFILE);
+  assert(/^[a-f0-9]{64}$/.test(process.env.EXPECTED_A08_PROFILE||''));
+  if(process.env.A08_PROFILE_SOURCE_FILE)assert.equal(manifest.a08_rounded_profile_source_sha256,sha(fs.readFileSync(process.env.A08_PROFILE_SOURCE_FILE)));
+  const served=await (await fetch(new URL('studio-version.json',base),{headers:{'Cache-Control':'no-cache'}})).json();
+  assert.deepEqual(served,manifest);
+  const pack=new URL('index.pck',base);pack.searchParams.set('rev',source);
+  const direct=await verifyPackage(await fetch(pack,{headers:{'Cache-Control':'no-cache'}}),bundle);
+  const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',
+    args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+  const reports=[];
+  try{
+    for(const [alias,width,height] of [['a08',1280,720],['bombardero',844,390]]){
+      const mobile=alias==='bombardero',page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,hasTouch:mobile});
+      const errors=[];
+      page.on('pageerror',e=>errors.push(String(e)));
+      page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render/.test(m.text()))errors.push(m.text());});
+      await page.addInitScript(observeA08Canvas);
+      const cdp=await page.context().newCDPSession(page),transfers=await watchA08Packages(cdp,source,bundle,base),proofs=[];
+      const url=new URL(base);url.searchParams.set('unidad',alias);url.searchParams.set('arte','revision-satinado');url.searchParams.set('rev',source);
+      const ready=async active=>{
+        await page.waitForFunction(active=>window.__tarvokaA08Entry?.review==='satin'&&window.__tarvokaA08Entry.review_active===true&&Boolean(window.__tarvokaA08Entry.rounded_profile?.active)===active,active,{timeout:180000});
+        const info=await page.evaluate(()=>window.__tarvokaA08Entry);verifyEntry(info,active);return info;
+      };
+      const capture=async label=>{
+        const render=await awaitA08Render(page);
+        const bytes=await page.screenshot({path:out+'/'+alias+'-'+label+'.png'});
+        const png=PNG.sync.read(bytes);assert.equal(png.width,width);assert.equal(png.height,height);
+        return {render,png,sha256:sha(bytes)};
+      };
+      const activate=el=>mobile?el.tap():el.click();
+      const openMenu=async()=>{const menu=page.locator('#tarvoka-a02-compact-nav');await activate(menu.locator('summary'));return menu;};
+      assert((await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000}))?.ok());
+      const baseline=await ready(false);proofs.push(await requireA08Package(transfers,0));
+      const original=await capture('satin');
+      let menu=await openMenu();
+      let profile=menu.locator('a[data-a08-profile="refinado"]');
+      assert.equal(await profile.count(),1);assert.equal(await profile.getAttribute('aria-current'),null);
+      assert.equal(await menu.locator('a[data-a08-mode="revision-satinado"]').getAttribute('aria-current'),'page');
+      const target=new URL(await profile.getAttribute('href'),page.url());
+      assert.equal(target.searchParams.get('unidad'),alias);assert.equal(target.searchParams.get('arte'),'revision-satinado');assert.equal(target.searchParams.get('morro'),'refinado');
+      await Promise.all([page.waitForURL(u=>u.searchParams.get('morro')==='refinado'),activate(profile)]);
+      const selected=await ready(true);proofs.push(await requireA08Package(transfers,1));
+      for(const k of ['actions','visible_meshes','transparent','model_holder','review_extra_triangles','factions','damage_states'])assert.deepEqual(selected[k],baseline[k],k);
+      const candidate=await capture('profile');
+      const canvas=await page.locator('#canvas').boundingBox();
+      const change=compareViewport(original.png,candidate.png,selected.model_holder,canvas);
+      assert(change.changed>=100&&change.max>=10,'real 3D geometry did not change');
+      const native=await auditA08NativeControls(page,mobile);verifyNative(native);
+      menu=await openMenu();profile=menu.locator('a[data-a08-profile="refinado"]');
+      assert.equal(await profile.getAttribute('aria-current'),'page');
+      const restoreLink=menu.locator('a[data-a08-mode="revision-satinado"]');
+      assert.equal(await restoreLink.getAttribute('aria-current'),null);
+      const restoreTarget=new URL(await restoreLink.getAttribute('href'),page.url());
+      assert(!restoreTarget.searchParams.has('morro'));
+      await Promise.all([page.waitForURL(u=>!u.searchParams.has('morro')),activate(restoreLink)]);
+      const restored=await ready(false);proofs.push(await requireA08Package(transfers,2));
+      const returned=await capture('restored');
+      assert.deepEqual(restored,baseline);assert.deepEqual(returned.png.data,original.png.data,'exact full framebuffer return');
+      // The profile parameter alone must never silently activate an inspection.
+      const invalid=new URL(base);invalid.searchParams.set('unidad',alias);invalid.searchParams.set('morro','refinado');
+      assert((await page.goto(invalid.href,{waitUntil:'domcontentloaded',timeout:60000}))?.ok());
+      await page.waitForFunction(()=>window.__tarvokaA08Entry?.role==='bomber',null,{timeout:180000});
+      const rejected=await page.evaluate(()=>window.__tarvokaA08Entry);
+      assert.equal(rejected.review,undefined);assert.equal(rejected.rounded_profile,undefined);
+      assert.equal(rejected.triangles,3656);assert.equal(rejected.visible_meshes,83);
+      proofs.push(await requireA08Package(transfers,3));await awaitA08Render(page);
+      assert.equal(transfers.length,4);
+      for(const p of proofs)assert.equal(p.bytes,direct.bytes);
+      assert.deepEqual(errors,[]);
+      reports.push({alias,width,height,baseline,selected,restored,rejected,change,native,
+        runtime:[original.render,candidate.render,returned.render],frames:[original.sha256,candidate.sha256,returned.sha256],transfers:proofs});
+      await cdp.detach();await page.close();
+    }
+    fs.writeFileSync(out+'/receipt.json',JSON.stringify({manifest,served,direct,reports},null,2));
+    console.log('PASS A08 ROUNDED PROFILE REAL WEBGL: desktop and touch, eight exact PCK transfers, native LOD controls and two exact restores');
+  }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});
