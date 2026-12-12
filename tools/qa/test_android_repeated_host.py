@@ -57,7 +57,7 @@ esac
 '''
 FAST_PYTHON = '''#!/bin/sh
 if [ "$1" = "-" ]; then exec "$QA_PYTHON" "$@"; fi
-exec "$QA_PYTHON" -c 'import runpy, sys, time; time.sleep=lambda seconds: None; sys.argv=sys.argv[1:]; runpy.run_path(sys.argv[0], run_name="__main__")' "$@"
+exec "$QA_PYTHON" -c 'import os, runpy, sys, time; time.sleep=lambda seconds: None; sys.argv=sys.argv[1:]; sys.path.insert(0, os.path.dirname(os.path.abspath(sys.argv[0]))); runpy.run_path(sys.argv[0], run_name="__main__")' "$@"
 '''
 
 
