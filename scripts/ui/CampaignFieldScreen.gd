@@ -18,6 +18,7 @@ var selected := ""
 var pending := Vector2i(-1,-1)
 var pending_order := ""
 var board: Control
+var zoom_button: Button
 var status_label: Label
 var radio: Label
 var notice: Label
@@ -54,6 +55,7 @@ func _ready() -> void:
     var title := _label(header,briefing["title"],24)
     title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    zoom_button = _button(header,"ACERCAR",_zoom)
     _button(header,"VOLVER",_back)
     var columns := HBoxContainer.new()
     columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -233,6 +235,7 @@ func _refresh() -> void:
     if active and not choosing and briefing.has("coverage"):
         board.attack_tiles = briefing["coverage"].call(view,selected,pending if pending_order.begins_with("move:") else Vector2i(-1,-1))
     board.set_snapshot(_public_view(view),selected,pending,mission_rules.reachable(view,selected) if active and not choosing else {},active and not choosing)
+    zoom_button.visible = board.grid().x > 10
     if mission.is_empty():
         status_label.text = briefing["locked"] if begin.disabled else ""
         return
@@ -254,6 +257,10 @@ func _refresh() -> void:
         radio.text = briefing["events"][mission["events_seen"].back()]
     else:
         radio.text = briefing["opening"]
+
+func _zoom() -> void:
+    board.toggle_zoom()
+    zoom_button.text = "VISTA GENERAL" if board.magnification > 1.0 else "ACERCAR"
 
 func _public_view(state: Dictionary) -> Dictionary:
     return briefing["presentation"].call(state) if briefing.has("presentation") else state

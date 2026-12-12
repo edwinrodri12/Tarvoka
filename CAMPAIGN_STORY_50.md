@@ -186,7 +186,9 @@ Estructura de capítulo: briefing de 20–40 s → tablero y objetivos visibles 
 - C18 «No cruzar la línea». Los dos puestos exteriores se capturan por tierra y el G13 intercepta el dron antes del perímetro neutral. La prueba táctica verifica victoria con la ciudad intacta, derrota por incursión aérea, restricciones del arco y protección de los intercambios. CI de escena pendiente.
 - C16 fusionado en `adc6375a` (#1682). C17 y C18 pasaron escena y OpenGL (48930467501 y 48930820490). C18 publicado en `6923a18c` (#1684).
 - C19 «El invierno en ruta». Dos entregas jugables por ramal central o desvío forestal, costes de nieve del motor e inventario finito del G16. Ambas rutas ganadoras y el plazo vencido se verificaron en Godot 4.3. CI de escena pendiente.
-- Punto de reanudación. C20 «El estrecho vacío» cierra el Acto II con una operación anfibia amplia, M03 y el perfil M02. C20–C50 pendientes de implementación jugable. Android físico pendiente.
+- C17 fusionado en `6684a160` (#1683). C19 publicado en `07bed357` (#1685).
+- C20 «El estrecho vacío». Mapa 24×18, tablero con acercamiento y arrastre, escolta M03/M02 con alcances distintos, desembarco y captura del puerto. La victoria y el plazo vencido pasaron en Godot 4.3. CI de Android y controles pendiente.
+- Punto de reanudación. C21 «Una guerra rentable» abre el Acto III con escolta de equipos y guerra electrónica G15. C21–C50 pendientes de implementación jugable. Android físico pendiente.
 
 ## 8. Referencias de investigación (inspiración de principios, nunca copia)
 
