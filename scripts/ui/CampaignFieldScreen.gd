@@ -150,7 +150,7 @@ func _confirm_restart() -> void:
 func _restart() -> void:
     if not _preserve_award():
         return
-    var fresh: Dictionary = mission_rules.start()
+    var fresh: Dictionary = briefing["setup"].call() if briefing.has("setup") else mission_rules.start()
     if not store.save(fresh,checkpoint_path):
         notice.text = "No se pudo guardar el inicio. Inténtalo de nuevo."
         return

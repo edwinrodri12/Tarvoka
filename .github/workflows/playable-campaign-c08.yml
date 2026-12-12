@@ -1,4 +1,4 @@
-name: TARVOKA ground campaign C08 through C11
+name: TARVOKA ground campaign C08 through C12
 on:
   pull_request:
     paths:
@@ -11,6 +11,9 @@ on:
       - 'scenes/CampaignChapter09.tscn'
       - 'scenes/CampaignChapter10.tscn'
       - 'scenes/CampaignChapter11.tscn'
+      - 'scenes/CampaignChapter12.tscn'
+      - 'tests/test_campaign_valley_mission.gd'
+      - 'tests/test_playable_campaign_c12.gd'
       - 'tests/test_campaign_bridge_mission.gd'
       - 'tests/test_playable_campaign_c11.gd'
       - 'tests/test_campaign_crossing_mission.gd'
@@ -111,6 +114,22 @@ jobs:
             tests/test_playable_campaign_c11.gd 2>&1 | tee "$TARVOKA_C11_RENDER_DIR/results.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C11_RENDER_DIR/results.log"; then exit 1; fi
           test -s "$TARVOKA_C11_RENDER_DIR/960x540_bridge_order.png"
+      - name: Verify C12 inherited route, valley shipments and G08
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C12_RENDER_DIR: /tmp/c12-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C12_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_valley_mission.gd 'PASS C12 valley: both inherited routes, one-seat VCI, civilian reserves, shipment failure and G08 profile' \
+            tests/test_campaign_valley_mission.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c12.gd 'PASS C12 playable: archived bridge outcome, town controls, shipment victory and separate G08 profile' \
+            tests/test_playable_campaign_c12.gd 2>&1 | tee "$TARVOKA_C12_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C12_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C12_RENDER_DIR/960x540_valley.png"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -120,3 +139,4 @@ jobs:
             /tmp/c09-frames
             /tmp/c10-frames
             /tmp/c11-frames
+            /tmp/c12-frames
