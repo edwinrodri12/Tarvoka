@@ -172,7 +172,9 @@ Estructura de capítulo: briefing de 20–40 s → tablero y objetivos visibles 
 - C11 «Un puente para nadie». Desembarco táctico de G07 con dos plazas y combustible real. Dos desenlaces jugables en Godot 4.3, con archivo que conserva el estado del puente. Escena conectada al cierre de C10. Prueba táctica aprobada; CI de controles y OpenGL pendiente.
 - C11 publicado en `7c86394e` (#1677).
 - C12 «Las reservas del valle». El primer resultado de C11 determina las reservas de arranque. Defiende el agua y la granja, entrega envíos y protege o solicita las reservas civiles. El VCI transporta una sola escuadra y G08 se archiva como perfil. Dos victorias y una derrota por falta de reservas aprobadas en Godot 4.3. CI de escena y Android pendiente.
-- Punto de reanudación. C13 «Suelo de ceniza» recupera una refinería intacta y presenta el perfil G09. C13–C50 pendientes de implementación jugable. Android físico pendiente.
+- C08–C10 fusionados en `f0897b14`, `3a759fe7` y `509eb02c`. Las escenas de C11 (48927663194) y C12 (48928135169) pasaron su CI de campaña y OpenGL. C12 publicado en `40fd972d` (#1678).
+- C13 «Suelo de ceniza». Taller de G09 con coste, combustible limitado y camión de suministro, dron hostil y batería local que debe activar la infantería. La refinería solo se recupera intacta y ocupada por una escuadra viva. Dos victorias y derrota por destrucción verificadas en Godot 4.3. CI de escena pendiente.
+- Punto de reanudación. C14 «Turno de noche» defiende un complejo industrial durante producción y evacuación. C14–C50 pendientes de implementación jugable. Android físico pendiente.
 
 ## 8. Referencias de investigación (inspiración de principios, nunca copia)
 

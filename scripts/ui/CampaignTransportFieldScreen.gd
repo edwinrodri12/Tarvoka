@@ -1,7 +1,8 @@
 extends "res://scripts/ui/CampaignFieldScreen.gd"
 
 const ACTIONS := {
-    "embark":"EMBARCAR","unload":"DESEMBARCAR","cut_bridge":"INUTILIZAR PUENTE","town":"RECOGER RESERVAS"
+    "embark":"EMBARCAR","unload":"DESEMBARCAR","cut_bridge":"INUTILIZAR PUENTE","town":"RECOGER RESERVAS",
+    "fabricate":"FABRICAR G09","aa":"ACTIVAR DEFENSA","supply":"ABASTECER"
 }
 
 var special_button: Button

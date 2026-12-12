@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Rules = preload("res://scripts/core/Rules.gd")
+const Domains = preload("res://scripts/core/Domains.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
 const Combat = preload("res://scripts/core/BattleActions.gd")
 const Turns = preload("res://scripts/core/Turns.gd")
@@ -20,14 +21,14 @@ static func reachable(field: Dictionary, id: String, side: int, terrain: Array) 
     var blocked: Array[Vector2i] = []
     var friendly: Array[Vector2i] = []
     for other in field["units"]:
-        if other["id"] == id or other["hp"] <= 0:
+        if other["id"] == id or other["hp"] <= 0 or Domains.layer(other) != Domains.layer(actor):
             continue
         if other["faction"] == side:
             friendly.append(other["pos"])
         else:
             blocked.append(other["pos"])
     var cells: Dictionary = Rules.reachable(actor["pos"],Logistics.movement_budget(actor),terrain,
-        blocked,"ground",Logistics.road_fast(actor),friendly)
+        blocked,Domains.domain(actor),Logistics.road_fast(actor),friendly)
     cells.erase(actor["pos"])
     return cells
 

@@ -1,5 +1,7 @@
 extends "res://scripts/ui/CampaignReconBoard.gd"
 
+const Domains = preload("res://scripts/core/Domains.gd")
+
 var markers: Dictionary = {}
 var player_faction := 0
 var attack_tiles: Dictionary = {}
@@ -37,6 +39,8 @@ func _draw() -> void:
         if unit["hp"] <= 0:
             continue
         var center: Vector2 = _center(unit["pos"])
+        if Domains.domain(unit) == Domains.AIR:
+            center += Vector2(tile_size*0.15,-tile_size*0.15)
         var ally: bool = unit["faction"] == 0
         var color: Color = Style.faction_color(player_faction) if ally else Color("#F1AA75")
         draw_circle(center,tile_size*0.27,Color("#121B26"))
