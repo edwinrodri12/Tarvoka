@@ -1,0 +1,150 @@
+name: TARVOKA Android Main resume instrumentation diagnostic
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/android-main-resume-probe-qa.yml'
+      - 'tests/android_resume_probe/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  resume-probe:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: harness
+      - uses: actions/checkout@v4
+        with:
+          ref: ba571f4a4837ab051aa504f74c190a21f4ecd85e
+          persist-credentials: false
+          path: snapshot
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Enable emulator acceleration
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - name: Install Godot 4.3 and Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager)"; fi
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          BASE=https://github.com/godotengine/godot/releases/download/4.3-stable
+          curl -fL --retry 3 "$BASE/Godot_v4.3-stable_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          curl -fL --retry 3 "$BASE/Godot_v4.3-stable_export_templates.tpz" -o /tmp/templates.tpz
+          mkdir -p /tmp/templates "$HOME/.local/share/godot/export_templates/4.3.stable"
+          unzip -q /tmp/templates.tpz -d /tmp/templates
+          cp /tmp/templates/templates/android_debug.apk "$HOME/.local/share/godot/export_templates/4.3.stable/"
+          printf '%s\n' 4.3.stable > "$HOME/.local/share/godot/export_templates/4.3.stable/version.txt"
+      - name: Verify frame evidence fixtures
+        run: |
+          python3 -m pip install Pillow==11.3.0
+          python3 snapshot/tools/qa/test_check_android_playable_frames.py
+          bash -n snapshot/tools/qa/android_playable_smoke.sh
+      - name: Export exact failing Main snapshot with disposable diagnostic autoload
+        shell: bash
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/tarvoka-playable-qa.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          set -euo pipefail
+          cd snapshot
+          test "$(git rev-parse HEAD)" = "ba571f4a4837ab051aa504f74c190a21f4ecd85e"
+          mkdir -p build artifacts/android_playable
+          git rev-parse HEAD > artifacts/android_playable/source_commit.txt
+          git -C ../harness rev-parse HEAD > artifacts/android_playable/harness_commit.txt
+          sha256sum project.godot scenes/Main.tscn scripts/ui/Main.gd > artifacts/android_playable/original-main-source.sha256
+          sha256sum --check artifacts/android_playable/original-main-source.sha256
+          sha256sum scenes/Main.tscn scripts/ui/Main.gd scripts/ui/TouchBoard.gd scripts/core/SaveStore.gd > artifacts/android_playable/main-source.sha256
+          cp ../harness/tests/android_resume_probe/probe.gd resume_probe.gd
+          sha256sum resume_probe.gd > artifacts/android_playable/probe.sha256
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("export_presets.cfg")
+          text = p.read_text()
+          pairs = [
+              ("architectures/x86_64=false", "architectures/x86_64=true"),
+              ("architectures/arm64-v8a=true", "architectures/arm64-v8a=false"),
+              ('package/unique_name="com.edwinrodri12.tarvoka"', 'package/unique_name="com.edwinrodri12.tarvoka.resumeprobeqa"'),
+              ('package/name="TARVOKA"', 'package/name="TARVOKA Resume Probe QA"'),
+          ]
+          for old, new in pairs:
+              assert text.count(old) == 1, old
+              text = text.replace(old, new)
+          p.write_text(text)
+          project = Path("project.godot")
+          config = project.read_text()
+          assert 'run/main_scene="res://scenes/Main.tscn"' in config
+          assert "[autoload]" not in config
+          project.write_text(config + '\n[autoload]\n\nResumeProbe="*res://resume_probe.gd"\n')
+          host = Path("tools/qa/android_playable_smoke.sh").read_text()
+          for old, new in [
+              ("PKG=com.edwinrodri12.tarvoka.playableqa", "PKG=com.edwinrodri12.tarvoka.resumeprobeqa"),
+              ("PASS Android playable lifecycle: real Main startup, foreground resume and cold relaunch; not physical device or gameplay certification",
+               "PASS Android resume probe lifecycle: instrumented snapshot only; inspect probe intervention timing"),
+          ]:
+              assert host.count(old) == 1, old
+              host = host.replace(old, new)
+          Path("/tmp/android-main-resume-probe-host.sh").write_text(host)
+          PY
+          keytool -genkeypair -keystore /tmp/tarvoka-playable-qa.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 30 -storepass android -keypass android -dname "CN=TARVOKA Playable QA" >/dev/null 2>&1
+          ENGINE=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 120s "$ENGINE" --headless --path . --script res://tools/export_unit_atlas.gd
+          timeout 300s "$ENGINE" --headless --editor --path . --import --quit 2>&1 | tee artifacts/android_playable/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' artifacts/android_playable/import.log; then exit 1; fi
+          APK=build/TARVOKA-playable-emulator-qa.apk
+          timeout 300s "$ENGINE" --headless --path . --export-debug Android "$APK" 2>&1 | tee artifacts/android_playable/export.log
+          if grep -E 'ERROR:|Assertion failed|Parse Error:' artifacts/android_playable/export.log; then exit 1; fi
+          sha256sum --check artifacts/android_playable/main-source.sha256
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$APK"
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$APK" > artifacts/android_playable/badging.txt
+          grep -F "package: name='com.edwinrodri12.tarvoka.resumeprobeqa'" artifacts/android_playable/badging.txt
+          unzip -Z1 "$APK" > artifacts/android_playable/entries.txt
+          grep -Fx 'lib/x86_64/libgodot_android.so' artifacts/android_playable/entries.txt
+          if grep -E '^lib/(arm64-v8a|armeabi-v7a|x86)/' artifacts/android_playable/entries.txt; then exit 1; fi
+          # Diagnostic APK intentionally includes one autoload, never an APK for delivery.
+          grep -E '^assets/resume_probe\.(gdc|gd|gd\.remap)$' artifacts/android_playable/entries.txt
+          sha256sum --check artifacts/android_playable/probe.sha256
+          bash -n /tmp/android-main-resume-probe-host.sh
+          sha256sum "$APK" > artifacts/android_playable/apk.sha256
+      - name: Observe Main process, render signals and controlled redraw on resume
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: cd snapshot && bash /tmp/android-main-resume-probe-host.sh
+      - name: Preserve probe-only records even on failure
+        if: always()
+        run: |
+          mkdir -p snapshot/artifacts/android_playable
+          grep -hF 'TARVOKA_RESUME_PROBE ' snapshot/artifacts/android_playable/*process-logcat.txt > snapshot/artifacts/android_playable/probe-events.txt || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-main-resume-probe-evidence
+          path: snapshot/artifacts/android_playable/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Erase disposable QA key
+        if: always()
+        run: rm -f /tmp/tarvoka-playable-qa.keystore
