@@ -1,7 +1,7 @@
 name: TARVOKA isolated Guard pack textile real WebGL pointer QA
 on:
   push:
-    branches: ['qa/guard-pack-textile-webgl-20261211']
+    branches: ['qa/guard-pack-textile-webgl-20261211', 'qa/guard-pack-source-binding-20261211']
     paths:
       - 'tools/check_guard_pack_textile_webgl.cjs'
       - 'tools/check_guard_lower_face_webgl.cjs'
@@ -110,8 +110,8 @@ jobs:
         run: |
           set -euo pipefail
           out=build/qa/guard-pack-textile-webgl
-          python3 tools/review_guard_pack_textile_webgl.py "$out" --commit "$GITHUB_SHA" --bundle build/web/index.pck | tee "$out/independent-audit.json"
-          python3 -c 'import json; r=json.load(open("build/qa/guard-pack-textile-webgl/independent-audit.json")); assert r["bundle_checked"] is True and r["frames"] == 10 and len(r["packed_scripts"]["resources"]) == 34'
+          python3 tools/review_guard_pack_textile_webgl.py "$out" --commit "$GITHUB_SHA" --bundle build/web/index.pck --source-root . | tee "$out/independent-audit.json"
+          python3 -c 'import json; r=json.load(open("build/qa/guard-pack-textile-webgl/independent-audit.json")); assert r["bundle_checked"] is True and r["source_checked"] is True and r["frames"] == 10 and len(r["packed_scripts"]["resources"]) == 34'
           cp build/web/index.pck "$out/index.pck"
       - uses: actions/upload-artifact@v4
         if: always()
