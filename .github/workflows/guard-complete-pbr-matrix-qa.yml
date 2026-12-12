@@ -1,0 +1,74 @@
+name: TARVOKA full Guard PBR and Bastion native matrix
+on:
+  push:
+    branches: ['qa/guard-complete-pbr-matrix-20261211']
+    paths:
+      - 'tests/test_guard_complete_pbr_matrix.gd'
+      - '.github/workflows/guard-complete-pbr-matrix-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Capture all eight factions with all surface layers and fixed lighting
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
+          out=build/qa/guard-complete-pbr-matrix
+          mkdir -p "$out"
+          sha256sum scripts/ui/BastionStudioAdapter.gd scripts/ui/InfantryGuard*.gd tests/test_guard_complete_pbr_matrix.gd > "$out/source.sha256"
+          timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          timeout 480s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_guard_complete_pbr_matrix.gd 2>&1 | tee "$out/native.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/native.log"; then exit 1; fi
+          grep -Fq 'PASS GUARD COMPLETE PBR MATRIX' "$out/native.log"
+          sha256sum -c "$out/source.sha256"
+          python3 - <<'PY'
+          import json,os,hashlib
+          from pathlib import Path
+          from PIL import Image,ImageChops
+          p=Path('build/qa/guard-complete-pbr-matrix')
+          r=json.loads((p/'metrics.json').read_text())
+          assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0 and r['frames']==75
+          assert [x['faction'] for x in r['rows']]==list(range(8)) and len({x['color'] for x in r['rows']})==8
+          hashes={}
+          views=('body','rear','face')
+          for row in r['rows']:
+              assert row['poses']==36 and row['damage']==5 and row['finished_pieces']==6 and row['restored'] is True
+              modes=row['modes'];a,b,c=(modes[k]['metrics'] for k in ('base','complete','restored'))
+              assert a==c and a['triangles']==b['triangles']==5804 and a['meshes']==b['meshes']==67
+              assert a['transparent_meshes']==b['transparent_meshes']==0 and b['image_payload_bytes']-a['image_payload_bytes']==480594 and b['unique_textures']-a['unique_textures']==8
+              for v in views:
+                  images=[]
+                  for mode in ('base','complete','restored'):
+                      file=p/f"f{row['faction']}_{mode}_{v}.png"
+                      hashes[file.name]=hashlib.sha256(file.read_bytes()).hexdigest()
+                      with Image.open(file) as im:images.append(im.convert('RGBA'))
+                      assert modes[mode]['frames'][v]['camera']==modes['base']['frames'][v]['camera']
+                  assert images[0].tobytes()==images[2].tobytes() and images[0].tobytes()!=images[1].tobytes()
+          for v in views:
+              file=p/f'bastion_{v}.png'
+              hashes[file.name]=hashlib.sha256(file.read_bytes()).hexdigest()
+          assert len(hashes)==75 and set(hashes)=={x.name for x in p.glob('*.png')}
+          (p/'independent-audit.json').write_text(json.dumps({'source_commit':r['source_commit'],'frames':75,'exact_restorations':24,'poses':288,'damage':40,'hashes':hashes},indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guard-complete-pbr-matrix
+          path: build/qa/guard-complete-pbr-matrix/
+          if-no-files-found: error
