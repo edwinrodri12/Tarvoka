@@ -16,6 +16,8 @@ DEFAULT = Path("build/qa/a08-nose-seam")
 def geometry(proof):
     assert 0 < proof["triangles_added"] <= 256
     assert proof["preserved_triangles"] >= 400
+    assert proof["preserved_vertices"] == 3 * proof["preserved_triangles"]
+    assert proof["preserved_normal_error"] == 0 and proof["preserved_normals_changed"] == 0
     assert proof["mesh_delta"] == proof["material_delta"] == 0
     r, s = proof["radial"], proof["support"]
     assert r["samples"] == 1728
