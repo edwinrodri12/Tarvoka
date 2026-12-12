@@ -34,5 +34,20 @@ func _initialize() -> void:
         assert(idle["status"] == "lost" and not op.completed(idle),op.CHAPTER)
         records[number] = op.narrative_record(state)
         print("%s victory R%d / defeat %s" % [op.CHAPTER,state["turn"],idle["failure"]])
+    _branch(36,["secure","move:H:6:3","task:technician","end","move:H:6:5","task:families","end",
+        "move:H:2:4","task:shelter","end","task:yard"],"secure")
+    for decision in ["keep","delay"]:
+        var path: Array = Routes.ROUTES[40].duplicate()
+        path[-1] = decision
+        _branch(40,path,decision)
     print("PASS campaign operations: tactical routes, defeats, replay and immutable state")
     quit()
+
+func _branch(number: int, path: Array, choice: String) -> void:
+    var op := Catalog.mission(number)
+    var state: Dictionary = op.begin({})
+    for command in path:
+        var result: Dictionary = op.act(state,command)
+        assert(result["valid"],command)
+        state = result["state"]
+    assert(op.completed(state) and op.narrative_record(state)["decision"]["choice"] == choice)
