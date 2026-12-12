@@ -22,5 +22,20 @@ const ROUTES := {
         "move:R:3:4","move:D:7:2","task:relay","end",
         "attack:G:N","move:R:7:4","task:east","end",
         "move:R:5:6","end",
-        "move:R:3:6","task:return"]
+        "move:R:3:6","task:return"],
+    36:["testify","move:H:6:3","task:technician","move:R:6:6","task:deposition","end",
+        "move:R:3:6","move:H:6:5","task:families","end",
+        "move:H:2:4","task:shelter","end",
+        "task:yard"],
+    37:["move:F:4:2","task:sonar","move:C:2:5","task:west","end",
+        "attack:F:S","move:C:5:5","end",
+        "move:C:8:5","task:east"],
+    38:["move:B:4:1","attack:B:X","move:N:3:2","move:E:3:5","move:R:4:4","task:verify","end",
+        "move:N:5:2","task:north","move:E:5:5","task:south"],
+    39:["move:R:3:3","attack:D:P","end",
+        "move:R:3:2","task:hq","move:D:7:4","task:buoy","end",
+        "move:R:5:3","task:pier"],
+    40:["move:U:7:4","attack:U:L","move:C:6:2","move:R:2:2","move:G:4:3","end",
+        "move:C:7:2","task:sea","move:R:3:2","task:land","end",
+        "move:R:2:4","task:seal","transmit"]
 }

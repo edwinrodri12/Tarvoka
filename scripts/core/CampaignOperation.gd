@@ -71,7 +71,7 @@ func present(state: Dictionary, id: String, cell: Vector2i, radius := 0) -> bool
     return actor.get("hp",0) > 0 and Field.distance(actor["pos"],cell) <= radius
 
 func reachable(state: Dictionary, id: String) -> Dictionary:
-    if state.get("status") != "active" or choice_pending(state) or not id in spec["units"] or id in spec["opponents"]:
+    if state.get("status") != "active" or choice_pending(state) or not id in spec["units"] or id in spec["opponents"] or id in spec.get("stationary",[]):
         return {}
     var field: Dictionary = state["field"]
     var moves := Field.reachable(field,id,0,field["terrain"])
