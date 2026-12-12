@@ -26,6 +26,50 @@ static func _intersection(a:Dictionary,b:Dictionary)->Dictionary:
     point.z=CUT
     return {"p":point,"n":n0.lerp(n1,t).normalized()}
 
+# Preserve encoded normals/tangents rather than decode/re-encode them.
+# Godot 4.3 exposes the surface buffers and their format-dependent offsets.
+# Only the new mesh is updated; the certified predecessor stays untouched.
+static func _preserve_normal_bytes(source:ArrayMesh,candidate:ArrayMesh,pairs:Array[Vector2i])->bool:
+    var a:Dictionary=RenderingServer.mesh_get_surface(source.get_rid(),0)
+    var b:Dictionary=RenderingServer.mesh_get_surface(candidate.get_rid(),0)
+    if a.is_empty() or b.is_empty():return false
+    var af:int=a.get("format",0)
+    var bf:int=b.get("format",0)
+    var ac:int=a.get("vertex_count",0)
+    var bc:int=b.get("vertex_count",0)
+    if af!=bf or ac<=0 or bc<=0 or (af&Mesh.ARRAY_FORMAT_NORMAL)==0:
+        print("A08 SEAM: buffer format rejected ",af," ",bf)
+        return false
+    var av:PackedByteArray=a.get("vertex_data",PackedByteArray())
+    var bv:PackedByteArray=b.get("vertex_data",PackedByteArray())
+    var sa:int=RenderingServer.mesh_surface_get_format_normal_tangent_stride(af,ac)
+    var sb:int=RenderingServer.mesh_surface_get_format_normal_tangent_stride(bf,bc)
+    var oa:int=RenderingServer.mesh_surface_get_format_offset(af,ac,Mesh.ARRAY_NORMAL)
+    var ob:int=RenderingServer.mesh_surface_get_format_offset(bf,bc,Mesh.ARRAY_NORMAL)
+    if sa<=0 or sa!=sb or oa<0 or ob<0 or oa+ac*sa>av.size() or ob+bc*sb>bv.size():
+        print("A08 SEAM: invalid normal buffer layout ",[oa,ob,sa,sb,ac,bc,av.size(),bv.size()])
+        return false
+    var original:PackedByteArray=bv.duplicate()
+    var changed:int=0
+    for pair in pairs:
+        if pair.x<0 or pair.x>=ac or pair.y<0 or pair.y>=bc:return false
+        for k in range(sa):
+            var dst:int=ob+pair.y*sb+k
+            var value:int=av[oa+pair.x*sa+k]
+            if bv[dst]!=value:
+                bv[dst]=value
+                changed+=1
+    # No writes to the vertex-position block or any unrelated buffer.
+    if bv.slice(0,ob)!=original.slice(0,ob) or bv.slice(ob+bc*sb)!=original.slice(ob+bc*sb):return false
+    candidate.surface_update_vertex_region(0,ob,bv.slice(ob,ob+bc*sb))
+    var actual:Dictionary=RenderingServer.mesh_get_surface(candidate.get_rid(),0)
+    if actual.get("vertex_data",PackedByteArray())!=bv:
+        print("A08 SEAM: native buffer readback mismatch")
+        return false
+    if RenderingServer.mesh_get_surface(source.get_rid(),0).get("vertex_data",PackedByteArray())!=av:return false
+    print("A08 SEAM: copied ",pairs.size()," encoded normal/tangent records, ",changed," changed bytes")
+    return true
+
 static func _build(source:Mesh,hull:Mesh)->Dictionary:
     if not source is ArrayMesh or not hull is ArrayMesh or source.get_surface_count()!=1 or hull.get_surface_count()!=1:return {}
     var arrays:Array=source.surface_get_arrays(0)
@@ -123,6 +167,7 @@ static func _build(source:Mesh,hull:Mesh)->Dictionary:
     if delta<=0 or delta>MAX_EXTRA_TRIANGLES:return {}
     # Compare the actual GPU-facing decoded arrays, not the snapped query mesh.
     # The unchanged front may not move even by one float32 position.
+    if not _preserve_normal_bytes(source as ArrayMesh,candidate,preserved_indices):return {}
     var result_arrays:Array=candidate.surface_get_arrays(0)
     var result_vertices:PackedVector3Array=result_arrays[Mesh.ARRAY_VERTEX]
     var result_normals:PackedVector3Array=result_arrays[Mesh.ARRAY_NORMAL]
@@ -136,7 +181,7 @@ static func _build(source:Mesh,hull:Mesh)->Dictionary:
         var after:Vector3=result_normals[pair.y]
         if before!=after:normals_changed+=1
         normal_error=maxf(normal_error,before.distance_to(after))
-    if preserved_indices.size()!=3*preserved or normal_error>0.0002:
+    if preserved_indices.size()!=3*preserved or normal_error!=0.0 or normals_changed!=0:
         print("A08 SEAM: preserved normal error ",normal_error)
         return {}
     return {"mesh":candidate,"preserved":preserved,"delta":delta,"preserved_vertices":preserved_indices.size(),"preserved_normal_error":normal_error,"preserved_normals_changed":normals_changed}
