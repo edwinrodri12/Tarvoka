@@ -11,6 +11,7 @@ layer=['check_a08_shared_webgl.cjs','check_a08_ventral_webgl.cjs','layered-pck.j
        'check_a08_nine_mode_webgl.cjs','nine/receipt.json','check_a08_ten_mode_webgl.cjs',
        'ten/receipt.json','check_a08_eleven_mode_webgl.cjs','eleven/receipt.json',
        'check_a08_twelve_mode_webgl.cjs','twelve/receipt.json']
+profile=['check_a08_rounded_profile_webgl.cjs','profile/receipt.json']
 class Replay(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.root=Path(self.temp.name)
@@ -56,6 +57,36 @@ class Replay(unittest.TestCase):
             return subprocess.run(['bash','-euo','pipefail','-c','node(){ :; }\n'+code],env=env,capture_output=True,text=True)
         self.assertEqual(run().returncode,0)
         (self.root/'twelve/receipt.json').unlink()
+        self.assertNotEqual(run().returncode,0)
+    def profile_fixture(self):
+        self.env['EXPECTED_A08_PROFILE_REVIEW']='rounded-v1'
+        for n in profile:
+            p=self.root/n;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(n)
+        self.sign(legacy+layer+profile)
+    def test_profile_signed_inventory(self):
+        self.profile_fixture()
+        self.assertEqual(self.gate().returncode,0)
+        for n in profile:
+            p=self.root/n;old=p.read_bytes();p.write_bytes(old+b'x')
+            self.assertNotEqual(self.gate().returncode,0,n);p.write_bytes(old)
+            self.sign([x for x in legacy+layer+profile if x!=n])
+            self.assertNotEqual(self.gate().returncode,0,n)
+            self.sign(legacy+layer+profile)
+    def test_profile_requires_satin(self):
+        self.profile_fixture()
+        self.env['EXPECTED_A08_SATIN_REVIEW']=''
+        self.assertNotEqual(self.gate().returncode,0)
+    def test_exact_public_profile_receipt(self):
+        self.profile_fixture()
+        start='          if [[ "${EXPECTED_A08_PROFILE_REVIEW:-}" == rounded-v1 ]]; then\n            node /tmp/a08-tested/check_a08_rounded_profile_webgl.cjs'
+        end='\n      - name: Archive actual PUBLIC A08 desktop and mobile evidence'
+        self.assertEqual(w.count(start),1)
+        code=textwrap.dedent(w[w.index(start):w.index(end,w.index(start))])
+        env=dict(self.env,A08_PROFILE_EVIDENCE_DIR=str(self.root/'profile'))
+        def run():
+            return subprocess.run(['bash','-euo','pipefail','-c','node(){ :; }\n'+code],env=env,capture_output=True,text=True)
+        self.assertEqual(run().returncode,0)
+        (self.root/'profile/receipt.json').unlink()
         self.assertNotEqual(run().returncode,0)
     def test_eleven_compatible(self):
         self.sign(legacy+layer[:-2])
