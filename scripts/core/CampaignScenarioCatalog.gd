@@ -3,7 +3,7 @@ extends RefCounted
 # Chapters with the common checkpoint and completion contract. The original
 # chapters retain their own stores and gates for existing player profiles.
 const FIRST_CHAPTER := 14
-const LAST_CHAPTER := 27
+const LAST_CHAPTER := 28
 const ENTRIES := {
     14:{
         "mission":preload("res://scripts/core/CampaignNightShiftMission.gd"),
@@ -102,6 +102,13 @@ const ENTRIES := {
         "counterpart":"ARRECIFES · BÚSQUEDA BAJO NIEBLA",
         "briefing":"Dominio Turquesa sigue las balizas de un convoy desaparecido y prepara el rescate entre los arrecifes.",
         "objective":"Rastrea dos balizas, escolta al buque de rescate y lleva a las tripulaciones al puerto."
+    },
+    28:{
+        "mission":preload("res://scripts/core/CampaignDividedOrdersMission.gd"),
+        "scene":"res://scenes/CampaignChapter28.tscn",
+        "counterpart":"MANDO DIVIDIDO · INFRAESTRUCTURA EN DISPUTA",
+        "briefing":"Legión Ámbar recibe dos órdenes al mismo tiempo. La reserva del G15 solo sostiene una respuesta.",
+        "objective":"Protege la subestación con una guarnición o interfiere el repetidor y extrae el registro."
     }
 }
 

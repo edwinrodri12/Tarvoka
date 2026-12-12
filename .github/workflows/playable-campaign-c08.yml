@@ -1,4 +1,4 @@
-name: TARVOKA campaign scenarios C08 through C27
+name: TARVOKA campaign scenarios C08 through C28
 on:
   pull_request:
     paths:
@@ -27,6 +27,9 @@ on:
       - 'scenes/CampaignChapter25.tscn'
       - 'scenes/CampaignChapter26.tscn'
       - 'scenes/CampaignChapter27.tscn'
+      - 'scenes/CampaignChapter28.tscn'
+      - 'tests/test_campaign_divided_orders.gd'
+      - 'tests/test_playable_campaign_c28.gd'
       - 'tests/test_campaign_missing_convoy.gd'
       - 'tests/test_playable_campaign_c27.gd'
       - 'tests/test_campaign_humanitarian_mission.gd'
@@ -415,6 +418,22 @@ jobs:
             tests/test_playable_campaign_c27.gd 2>&1 | tee "$TARVOKA_C27_RENDER_DIR/results.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C27_RENDER_DIR/results.log"; then exit 1; fi
           test -s "$TARVOKA_C27_RENDER_DIR/960x540_naval_fog.png"
+      - name: Verify C28 divided orders and electronic warfare branches
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C28_RENDER_DIR: /tmp/c28-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C28_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_divided_orders.gd 'PASS C28 divided orders: grid defense, relay extraction, finite electronics and infrastructure loss' \
+            tests/test_campaign_divided_orders.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c28.gd 'PASS C28 playable: C27 gate, order choice, protection control and infrastructure archive' \
+            tests/test_playable_campaign_c28.gd 2>&1 | tee "$TARVOKA_C28_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C28_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C28_RENDER_DIR/960x540_grid.png"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -440,3 +459,4 @@ jobs:
             /tmp/c25-frames
             /tmp/c26-frames
             /tmp/c27-frames
+            /tmp/c28-frames
