@@ -1,0 +1,41 @@
+name: TARVOKA M03 V1.38 public cross-proof from retained production archive
+on:
+  push:
+    branches: [qa/m03-v138-public-cross-proof-20261211]
+    paths: ['.github/workflows/m03-v138-public-cross-proof.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify live public studio evidence against exact native and retained original production package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NATIVE_SHA: '43af14524a65f1a8d59d3a00efdcc9ad72ab093571da707fbe740af610ebeeaa'
+          BROWSER_SHA: 'fb61eade83341289d8dc6e84ab5fdc8e0ab33cf5843f08766207e93125d09ae0'
+          PUBLIC_SHA: '393af76acdeb109e7211e2ecc4ed45da65d799edea35447811f1b8f4e80335a9'
+          RETAINED_SHA: '9a0058bf32b425917cb50a647be3d1f43e9e7241f0872c274b890809577b83ed'
+          ORIGINAL_PAGES_SHA: '1b9a42963764378e2dda0551577b43f846f904ef0a0c7c781ab504243f35c84b'
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s tools -p 'test_review_m03_cross_proof.py' -v
+          python3 -B tools/download_m03_archive.py "$GITHUB_REPOSITORY" 16593535764 "$NATIVE_SHA" /tmp/native.zip
+          python3 -B tools/download_m03_archive.py "$GITHUB_REPOSITORY" 16593593703 "$BROWSER_SHA" /tmp/browser.zip
+          python3 -B tools/download_m03_archive.py "$GITHUB_REPOSITORY" 16595236173 "$PUBLIC_SHA" /tmp/public.zip
+          python3 -B tools/download_m03_archive.py "$GITHUB_REPOSITORY" 16594863286 "$RETAINED_SHA" /tmp/retained.zip
+          unzip -p /tmp/retained.zip original-pages.zip > /tmp/pages.zip
+          echo "$ORIGINAL_PAGES_SHA  /tmp/pages.zip" | sha256sum -c -
+          mkdir -p build/qa/m03-public-cross-proof
+          python3 -B tools/review_m03_cross_proof.py /tmp/native.zip /tmp/browser.zip --candidate e919c7c17b9eb17d6deab3a660537a257adf69ae --public /tmp/public.zip --bundle /tmp/pages.zip | tee build/qa/m03-public-cross-proof/receipt.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: m03-v138-public-cross-proof
+          path: build/qa/m03-public-cross-proof/
+          if-no-files-found: error
+          retention-days: 14
