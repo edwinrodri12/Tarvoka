@@ -49,7 +49,7 @@ jobs:
           set -euo pipefail
           mkdir -p build artifacts/android_m03_tactical qa_android_m03_tactical
           git rev-parse HEAD > artifacts/android_m03_tactical/source_commit.txt
-          sha256sum tests/test_m03_tactical_v1.gd tools/prepare_m03_android_tactical.py tools/qa/m03_android_tactical.sh tools/verify_m03_android_tactical.py scripts/ui/M03CorvetteV1.gd scripts/ui/M03StudioControlsV1.gd scripts/ui/M03StudioFrameV1.gd project.godot export_presets.cfg > artifacts/android_m03_tactical/source.sha256
+          sha256sum tests/test_m03_tactical_v1.gd tools/prepare_m03_android_tactical.py tools/qa/m03_android_tactical.sh tools/verify_m03_android_tactical.py scripts/ui/M03CorvetteV1.gd scripts/ui/M03StudioControlsV1.gd scripts/ui/M03StudioFrameV1.gd scripts/ui/BattleTerrain3D.gd scripts/core/BattleSession.gd scripts/core/UnitRoles.gd scripts/core/ModernArsenal.gd scripts/ui/FactionIdentity.gd scripts/ui/VisualStyle.gd project.godot export_presets.cfg > artifacts/android_m03_tactical/source.sha256
           python3 -B tools/prepare_m03_android_tactical.py qa_android_m03_tactical
           sha256sum qa_android_m03_tactical/runner.{gd,tscn} > artifacts/android_m03_tactical/generated-runner.sha256
           python3 - <<'PY'
