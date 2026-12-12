@@ -3840,6 +3840,12 @@ jobs:
                               assert all(marker in wing_adapter for marker in (b'res://scripts/ui/A08ControlSurfaceSatinReview.gd',b'A08SatinReview.parts',b'"satin_visible"')), 'Incomplete A08 satin Studio'
                               info['a08_satin_source_sha256']=hashlib.sha256(satin.read_bytes()).hexdigest()
                               info['a08_satin_review']='satin-v1'
+                              if b'_a08_profile_requested' in wing_adapter:
+                                  profile=Path('scripts/ui/A08ForwardProfilePrototype.gd')
+                                  assert profile.is_file() and b'a08_forward_profile_prototype_bank' in profile.read_bytes(), 'Missing certified A08 rounded profile'
+                                  assert all(marker in wing_adapter for marker in (b'res://scripts/ui/A08ForwardProfilePrototype.gd',b'_a08_profile_key',b'A08RoundedProfile.apply',b'"rounded_profile"')), 'Incomplete optional A08 profile integration'
+                                  info['a08_rounded_profile']='rounded-v1'
+                                  info['a08_rounded_profile_source_sha256']=hashlib.sha256(profile.read_bytes()).hexdigest()
           required_nine = Path('/tmp/tarvoka-a08-required-nine')
           if required_nine.is_file():
               assert info.get('a08_relief_review') == required_nine.read_text().strip(), 'Required A08 nine review lost during export'
@@ -4007,6 +4013,8 @@ jobs:
                   links.append('<a data-a08-mode="' + mode + '" href="' + href + '">' + html.escape(label) + '</a>')
               if info.get('a08_engine_macro') == 'rear-pair-v1' and info.get('a08_exhaust_review') == 'conformal-v1':
                   links.append('<a data-a08-view="motores" href="?unidad=a08&amp;arte=revision-motores&amp;vista=motores">Motores · acercamiento</a>')
+              if info.get('a08_rounded_profile')=='rounded-v1' and info.get('a08_satin_review')=='satin-v1' and re.fullmatch('[a-f0-9]{64}',info.get('a08_rounded_profile_source_sha256','')) and any('data-a08-mode="revision-satinado"' in link for link in links):
+                  links.append('<a data-a08-profile="refinado" href="?unidad=a08&amp;arte=revision-satinado&amp;morro=refinado">Morro refinado · revisión</a>')
               a08_menu = '<section id="tarvoka-a08-review-menu" hidden aria-label="Acabados de A08"><strong>Acabados A08 · no finales</strong>' + ''.join(links) + '</section>'
           a02_menu = """<script>
           (() => {
@@ -4038,6 +4046,8 @@ jobs:
               const links = [...a08ReviewMenu.querySelectorAll('a[data-a08-mode]')];
               const active = links.some(link => link.dataset.a08Mode === requested) ? requested : '';
               const macroLink = a08ReviewMenu.querySelector('a[data-a08-view="motores"]');
+              const profileLink = a08ReviewMenu.querySelector('a[data-a08-profile="refinado"]');
+              const profileActive = !!profileLink && active === 'revision-satinado' && (query.get('morro') || '').trim().toLowerCase() === 'refinado';
               const macroActive = !!macroLink && active === 'revision-motores' && (query.get('vista') || '').trim().toLowerCase() === 'motores';
               a08ReviewMenu.style.cssText = 'display:grid;gap:5px;padding:7px 0;border-top:1px solid #e1c275';
               for (const link of links) {
@@ -4046,7 +4056,7 @@ jobs:
                 if (mode) target.set('arte',mode);
                 link.href = '?' + target.toString();
                 link.style.cssText = 'display:block;padding:9px 8px;color:#ffe5a0;background:#111d2e;border:1px solid #e1c275;border-radius:4px;text-decoration:none;min-height:24px';
-                if (mode === active && !macroActive) {
+                if (mode === active && !macroActive && !profileActive) {
                   link.setAttribute('aria-current','page');
                   link.style.fontWeight = '700';
                   link.style.background = '#394355';
@@ -4059,6 +4069,15 @@ jobs:
                   macroLink.setAttribute('aria-current','page');
                   macroLink.style.fontWeight = '700';
                   macroLink.style.background = '#394355';
+                }
+              }
+              if (profileLink) {
+                profileLink.href = '?' + new URLSearchParams({unidad:alias,arte:'revision-satinado',morro:'refinado'}).toString();
+                profileLink.style.cssText = 'display:block;padding:9px 8px;color:#ffe5a0;background:#111d2e;border:1px solid #e1c275;border-radius:4px;text-decoration:none;min-height:24px';
+                if (profileActive) {
+                  profileLink.setAttribute('aria-current','page');
+                  profileLink.style.fontWeight = '700';
+                  profileLink.style.background = '#394355';
                 }
               }
               a08ReviewMenu.hidden = false;
