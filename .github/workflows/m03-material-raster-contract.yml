@@ -16,6 +16,13 @@ on:
       - 'tools/test_review_m03_v139_sink_mask.py'
       - 'tools/review_m03_v139_budget.py'
       - 'tools/test_review_m03_v139_budget.py'
+      - 'tools/verify_m03_android_render.py'
+      - 'tools/test_verify_m03_android_render.py'
+      - 'tools/verify_m03_android_touch.py'
+      - 'tools/test_verify_m03_android_touch.py'
+      - 'tools/recover_m03_review_bundle.py'
+      - 'tools/test_recover_m03_review_bundle.py'
+      - 'tools/review_m03_mobile_touch.py'
       - 'tools/review_m03_cross_proof.py'
       - 'tools/review_m01_evidence.py'
       - '.github/workflows/m03-material-raster-contract.yml'
@@ -36,6 +43,13 @@ on:
       - 'tools/test_review_m03_v139_sink_mask.py'
       - 'tools/review_m03_v139_budget.py'
       - 'tools/test_review_m03_v139_budget.py'
+      - 'tools/verify_m03_android_render.py'
+      - 'tools/test_verify_m03_android_render.py'
+      - 'tools/verify_m03_android_touch.py'
+      - 'tools/test_verify_m03_android_touch.py'
+      - 'tools/recover_m03_review_bundle.py'
+      - 'tools/test_recover_m03_review_bundle.py'
+      - 'tools/review_m03_mobile_touch.py'
       - 'tools/review_m03_cross_proof.py'
       - 'tools/review_m01_evidence.py'
       - '.github/workflows/m03-material-raster-contract.yml'
@@ -64,3 +78,9 @@ jobs:
         run: python3 -B -m unittest discover -s tools -p 'test_review_m03_v139_sink_mask.py' -v
       - name: Verify v139 budget
         run: python3 -B -m unittest discover -s tools -p 'test_review_m03_v139_budget.py' -v
+      - name: Verify verify m03 android render
+        run: python3 -B -m unittest discover -s tools -p 'test_verify_m03_android_render.py' -v
+      - name: Verify verify m03 android touch
+        run: python3 -B -m unittest discover -s tools -p 'test_verify_m03_android_touch.py' -v
+      - name: Verify recover m03 review bundle
+        run: python3 -B -m unittest discover -s tools -p 'test_recover_m03_review_bundle.py' -v
