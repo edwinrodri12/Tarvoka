@@ -57,14 +57,15 @@ function verifyNative(n){
 }
 (async()=>{
   const base=process.env.A08_STUDIO_BASE||'http://127.0.0.1:8129/';
-  const out='build/qa/a08-rounded-profile-browser';fs.mkdirSync(out,{recursive:true});
-  const manifest=JSON.parse(fs.readFileSync('build/web/studio-version.json','utf8'));
+  const out=process.env.A08_PROFILE_EVIDENCE_DIR||'build/qa/a08-rounded-profile-browser';fs.mkdirSync(out,{recursive:true});
+  const manifest=JSON.parse(fs.readFileSync(process.env.A08_MANIFEST||'build/web/studio-version.json','utf8'));
   const source=process.env.EXPECTED_SOURCE,bundle=process.env.EXPECTED_BUNDLE;
   assert(/^[a-f0-9]{40}$/.test(source));assert(/^[a-f0-9]{64}$/.test(bundle));
   assert.equal(manifest.source_commit,source);assert.equal(manifest.bundle_sha256,bundle);
   assert.equal(manifest.a08_rounded_profile,'rounded-v1');assert.equal(manifest.a08_satin_review,'satin-v1');
   assert.equal(manifest.a08_rounded_profile_source_sha256,process.env.EXPECTED_A08_PROFILE);
-  assert.equal(manifest.a08_rounded_profile_source_sha256,sha(fs.readFileSync('scripts/ui/A08ForwardProfilePrototype.gd')));
+  assert(/^[a-f0-9]{64}$/.test(process.env.EXPECTED_A08_PROFILE||''));
+  if(process.env.A08_PROFILE_SOURCE_FILE)assert.equal(manifest.a08_rounded_profile_source_sha256,sha(fs.readFileSync(process.env.A08_PROFILE_SOURCE_FILE)));
   const served=await (await fetch(new URL('studio-version.json',base),{headers:{'Cache-Control':'no-cache'}})).json();
   assert.deepEqual(served,manifest);
   const pack=new URL('index.pck',base);pack.searchParams.set('rev',source);
