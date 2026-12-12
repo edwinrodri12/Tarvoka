@@ -190,7 +190,9 @@ Estructura de capítulo: briefing de 20–40 s → tablero y objetivos visibles 
 - C20 «El estrecho vacío». Mapa 24×18, tablero con acercamiento y arrastre, escolta M03/M02 con alcances distintos, desembarco y captura del puerto. La victoria y el plazo vencido pasaron en Godot 4.3. CI de Android y controles pendiente.
 - C18 fusionado en `94881f94` (#1684). C19 y C20 pasaron sus escenas y OpenGL (48931407690 y 48931762091). C20 publicado en `d4abe3e0` (#1686).
 - C21 «Una guerra rentable». Escolta de equipos, escucha e interferencia de gasto finito, detección enemiga dependiente de la estación y decisión de publicación. Ambos resultados y el efecto táctico de G15 pasaron en Godot 4.3. CI de escena pendiente.
-- Punto de reanudación. C22 «La ciudad que se negó» desbloquea el FPV A02 y pone la negociación y el daño colateral en el centro. C22–C50 pendientes de implementación jugable. Android físico pendiente.
+- C19 fusionado en `6e7f63fc` (#1685). C21 publicado en `cb6acf15` (#1687).
+- C22 «La ciudad que se negó». Los contratos de C21 afectan la apertura. El cerco protege la zona civil y termina en una rendición negociada. La incursión del FPV se consume al disparar y añade una ronda de negociación. Ambas victorias y la derrota por plazo pasaron en Godot 4.3. CI de escena pendiente.
+- Punto de reanudación. C23 «Agua por combustible» defiende una presa y negocia un rescate técnico con Confederación Solar. C23–C50 pendientes de implementación jugable. Android físico pendiente.
 
 ## 8. Referencias de investigación (inspiración de principios, nunca copia)
 

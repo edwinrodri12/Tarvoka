@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
+const Boundary = preload("res://scripts/core/CampaignFireBoundary.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
 const Turns = preload("res://scripts/core/Turns.gd")
@@ -66,17 +67,7 @@ static func _protected_exchange(field: Dictionary, source: String, target: Strin
     var defender: Dictionary = Field.unit(field,target)
     if attacker.is_empty() or defender.is_empty():
         return true
-    return _protected_line(attacker["pos"],defender["pos"])
-
-static func _protected_line(origin: Vector2i, destination: Vector2i) -> bool:
-    for cell in CITY:
-        if cell == origin or cell == destination:
-            return true
-        var forward: Vector2i = cell-origin
-        var ray: Vector2i = destination-origin
-        if forward.x*ray.y == forward.y*ray.x and (forward.x*ray.x+forward.y*ray.y) > 0 and forward.length_squared() < ray.length_squared():
-            return true
-    return false
+    return Boundary.crosses(CITY,attacker["pos"],defender["pos"])
 
 static func _fire(state: Dictionary, source: String, target: String, side: int) -> bool:
     if _protected_exchange(state["field"],source,target):
@@ -173,7 +164,7 @@ static func coverage(state: Dictionary, id: String, pending: Vector2i) -> Dictio
         for x in range(map[y].size()):
             var cell := Vector2i(x,y)
             var range_to_cell: int = Field.distance(origin,cell)
-            if range_to_cell >= actor["attack_min_range"] and range_to_cell <= actor["attack_range"] and not _protected_line(origin,cell):
+            if range_to_cell >= actor["attack_min_range"] and range_to_cell <= actor["attack_range"] and not Boundary.crosses(CITY,origin,cell):
                 result[cell] = true
     return result
 
