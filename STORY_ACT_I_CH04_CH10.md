@@ -1,9 +1,16 @@
 # TARVOKA — ACTO I / GUIONES DE MISIÓN 04–10
 
-**Obra:** *La Red de Meridian*. **Estado:** guiones jugables de diseño (v0.1), no mapas Godot conectados. **Fecha:** 2026-11-12.  
+**Obra:** *La Red de Meridian*. **Estado:** guiones de misión (v0.1) y registro de integración. **Fecha:** 2026-11-12.
 **Continuidad:** [C01 Escudo compartido](STORY_CHAPTER_01.md) → [C02 Dos minutos de silencio](STORY_CHAPTER_02.md) → [C03 Nudo Siete](STORY_CHAPTER_03.md).  
 **Facciones / retratos:** usar exclusivamente nombres, colores, emblemas y comandantes oficiales aprobados. Cuando se lee «COMANDANCIA» es un rol de guion temporal, **no renombrar** al personaje aprobado.  
 **Progresión:** según [CAMPAIGN_UNIT_PROGRESSION.md](CAMPAIGN_UNIT_PROGRESSION.md), sólo nuevas familias G04 (C04), G16 (C06), M01 (C07), G06 (C08), G11 (C09); C05 aporta nivel/perfil urbano de G01 y C10 prueba combinada. Mantener munición/combustible por unidad, captura sólo por infantería.
+
+## Registro de implementación — 2026-12-11
+
+- `main` en `19fa1011`: C01–C05 con escena y desbloqueo. C06 tiene núcleo y pruebas de logística en `cfa91445` (#1003).
+- `campaign/meridian-integration-20261211`: reconciliación del candidato C06 `aaa30a1b` (#1007) sobre `main`, con escena y tablero de logística, rutas del menú, archivo G16 y registro narrativo C01–C06. El candidato anterior pasó sus 24 flujos. Este corte requiere su propia ejecución en CI.
+- QA del nuevo corte: Lanzador aislado de TESTS.md para C05/C06, pruebas de combustible y carga, persistencia, archivo narrativo y OpenGL en dos resoluciones. QA física Android pendiente.
+- Reanudar en C07 «Un puerto cerrado» después de certificar C06. C07–C50 pendientes de implementación jugable.
 
 ## Estructura de drama a lo largo de C04–C10
 

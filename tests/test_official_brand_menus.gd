@@ -4,6 +4,12 @@ const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const SaveStore = preload("res://scripts/core/SaveStore.gd")
 const SavedUI = preload("res://scripts/ui/SavedMatchesMenu.gd")
 const CreditsUI = preload("res://scripts/ui/CreditsHomeScreen.gd")
+const LocalProfile = preload("res://tests/qa_isolated_user_data.gd")
+const ExternalProfile = preload("res://tests/helpers/ExternalQaProfile.gd")
+const PROFILE_SLOTS := [
+    SavedUI.AUTO_PATH, SavedUI.MANUAL_PATH,
+    "user://tarvoka_display_preferences_v1.cfg"
+]
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -33,6 +39,18 @@ func _compact_credits_fit() -> bool:
     return true
 
 func _run() -> void:
+    # Historical direct headless runs remain supported, but cannot read
+    # the real player's saved games. GL must be isolated before startup.
+    var external: bool = not OS.get_environment("TARVOKA_QA_PROFILE").is_empty()
+    var isolated: bool = false
+    if external:
+        isolated = ExternalProfile.begin(PROFILE_SLOTS)
+    elif DisplayServer.get_name() == "headless":
+        isolated = LocalProfile.begin("official_brand_menus")
+    if not isolated:
+        push_error("Official menu QA requires an isolated profile; use tools/run_isolated_godot_qa.py")
+        quit(1)
+        return
     if not await _compact_credits_fit():
         quit(1)
         return
@@ -268,9 +286,12 @@ func _run() -> void:
     assert(home.primary_buttons["Escaramuza"].disabled == false)
     assert(home.primary_buttons["Continuar"].disabled == false)
     screen.queue_free()
-    for path in [SavedUI.AUTO_PATH,SavedUI.MANUAL_PATH]:
-        for suffix in ["",".bak",".tmp"]:
-            if FileAccess.file_exists(path+suffix):
-                DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))
+    await process_frame
+    var cleaned: bool = ExternalProfile.finish() if external else LocalProfile.finish(PROFILE_SLOTS)
+    if not cleaned:
+        push_error("Official menu QA profile verification/cleanup failed")
+        quit(1)
+        return
+    print("PASS official menus profile isolation: production slots confined to temporary player data")
     print("PASS official brand home and save selection: fictional planet icon, functional routes, live scenario preview and safe slots")
     quit(0)
