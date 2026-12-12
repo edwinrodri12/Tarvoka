@@ -180,7 +180,9 @@ Estructura de capítulo: briefing de 20–40 s → tablero y objetivos visibles 
 - C15 «Mar de separación». El M07 embarca dos escuadras y cruza por un canal norte o sur con dos patrulleros. Cada ruta ganó en Godot 4.3 con desembarcos en tierra y captura del puerto por infantería. CI de escena pendiente.
 - C13 fusionado en `5ef0429d` (#1679). C14 pasó su escena y OpenGL (48929236276). C15 publicado en `73309ae8` (#1681) y verificado en su escena (48929628386).
 - C16 «Posiciones imposibles». Defensa de tres accesos, apoyo de G12 con distancia mínima real, y derrota si caen dos sectores. Prueba táctica de victoria y colapso aprobada en Godot 4.3. CI de escena pendiente.
-- Punto de reanudación. C17 «Las voces del apagón» recupera un repetidor y registros con reconocimiento bajo niebla. C17–C50 pendientes de implementación jugable. Android físico pendiente.
+- C14 fusionado en `b1314927` (#1680). C16 publicado en `715cca29` (#1682).
+- C17 «Las voces del apagón». Repetidor recuperable por tierra, fragmentos que el A01 debe detectar bajo niebla y retirada con combustible finito. Recuperación completa, proyección sin contactos ocultos y derrota bajo fuego antiaéreo aprobadas en Godot 4.3. CI de escena pendiente.
+- Punto de reanudación. C18 «No cruzar la línea» enfrenta disciplina militar, protección de una ciudad neutral y la introducción del G13. C18–C50 pendientes de implementación jugable. Android físico pendiente.
 
 ## 8. Referencias de investigación (inspiración de principios, nunca copia)
 

@@ -23,7 +23,7 @@ func _ready() -> void:
         "events":Mission.EVENTS,
         "choices":{},"night":true,"support_actions":{"fabricate":"FABRICAR G10"},
         "markers":{Mission.DEPOT:"NAVE",Mission.EXIT:"SALIDA"},
-        "crew_marker":_crew_marker,
+        "dynamic_markers":_crew_marker,
         "failures":{"depot":"El rival tomó la nave.","crew":"La escolta quedó fuera de servicio.","deadline":"La operación no terminó antes del cierre."}
     }
     super._ready()

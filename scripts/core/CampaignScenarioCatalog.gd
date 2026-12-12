@@ -3,7 +3,7 @@ extends RefCounted
 # Chapters with the common checkpoint and completion contract. The original
 # chapters retain their own stores and gates for existing player profiles.
 const FIRST_CHAPTER := 14
-const LAST_CHAPTER := 16
+const LAST_CHAPTER := 17
 const ENTRIES := {
     14:{
         "mission":preload("res://scripts/core/CampaignNightShiftMission.gd"),
@@ -25,6 +25,13 @@ const ENTRIES := {
         "counterpart":"TRES ACCESOS · PASO DE MONTAÑA",
         "briefing":"Legión Ámbar cubre tres pasos con infantería, terreno defensivo y el alcance del G12.",
         "objective":"Sostén los tres accesos al cierre de seis rondas y usa la artillería sin exponerla a corta distancia."
+    },
+    17:{
+        "mission":preload("res://scripts/core/CampaignSignalMission.gd"),
+        "scene":"res://scenes/CampaignChapter17.tscn",
+        "counterpart":"REPETIDOR AISLADO · RECONOCIMIENTO",
+        "briefing":"Orden Ónix busca fragmentos de emisiones del apagón y despliega su primer dron de reconocimiento.",
+        "objective":"Restablece el repetidor, lee dos fragmentos y retira la escuadra y el dron antes de diez rondas."
     }
 }
 

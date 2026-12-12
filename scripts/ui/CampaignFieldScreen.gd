@@ -171,7 +171,7 @@ func _cell_pressed(cell: Vector2i) -> void:
     pending_order = ""
     pending = Vector2i(-1,-1)
     var order: String = "" if selected.is_empty() else mission_rules.move_order(selected,cell)
-    for unit in mission["field"]["units"]:
+    for unit in board.view["field"]["units"]:
         if unit["hp"] <= 0 or unit["pos"] != cell:
             continue
         if unit["faction"] == 0:
@@ -220,12 +220,12 @@ func _refresh() -> void:
     restart.visible = not mission.is_empty()
     var view: Dictionary = mission if not mission.is_empty() else mission_rules.start()
     board.markers = briefing["markers"].duplicate()
-    if briefing.has("crew_marker"):
-        board.markers.merge(briefing["crew_marker"].call(view))
+    if briefing.has("dynamic_markers"):
+        board.markers.merge(briefing["dynamic_markers"].call(view))
     board.attack_tiles = {}
     if active and not choosing and briefing.has("coverage"):
         board.attack_tiles = briefing["coverage"].call(view,selected,pending if pending_order.begins_with("move:") else Vector2i(-1,-1))
-    board.set_snapshot(view,selected,pending,mission_rules.reachable(view,selected) if active and not choosing else {},active and not choosing)
+    board.set_snapshot(_public_view(view),selected,pending,mission_rules.reachable(view,selected) if active and not choosing else {},active and not choosing)
     if mission.is_empty():
         status_label.text = briefing["locked"] if begin.disabled else ""
         return
@@ -247,6 +247,9 @@ func _refresh() -> void:
         radio.text = briefing["events"][mission["events_seen"].back()]
     else:
         radio.text = briefing["opening"]
+
+func _public_view(state: Dictionary) -> Dictionary:
+    return briefing["presentation"].call(state) if briefing.has("presentation") else state
 
 func _back() -> void:
     var chapter: int = int(str(mission_rules.CHAPTER).trim_prefix("C"))
