@@ -170,7 +170,9 @@ Estructura de capítulo: briefing de 20–40 s → tablero y objetivos visibles 
 
 - Acto I. C01–C07 tienen escenas integradas en `main`. C08–C10 tienen escenas y pruebas tácticas publicadas en #1673, #1675 y #1676. La evidencia CI y la navegación C09→C10 se registran en [el guion del acto](STORY_ACT_I_CH04_CH10.md).
 - C11 «Un puente para nadie». Desembarco táctico de G07 con dos plazas y combustible real. Dos desenlaces jugables en Godot 4.3, con archivo que conserva el estado del puente. Escena conectada al cierre de C10. Prueba táctica aprobada; CI de controles y OpenGL pendiente.
-- Punto de reanudación. C12 «Las reservas del valle» debe leer el estado del puente desde el primer resultado de C11 y materializar su efecto logístico. C12–C50 pendientes de implementación jugable. Android físico pendiente.
+- C11 publicado en `7c86394e` (#1677).
+- C12 «Las reservas del valle». El primer resultado de C11 determina las reservas de arranque. Defiende el agua y la granja, entrega envíos y protege o solicita las reservas civiles. El VCI transporta una sola escuadra y G08 se archiva como perfil. Dos victorias y una derrota por falta de reservas aprobadas en Godot 4.3. CI de escena y Android pendiente.
+- Punto de reanudación. C13 «Suelo de ceniza» recupera una refinería intacta y presenta el perfil G09. C13–C50 pendientes de implementación jugable. Android físico pendiente.
 
 ## 8. Referencias de investigación (inspiración de principios, nunca copia)
 

@@ -26,7 +26,9 @@ const Crossing = preload("res://scripts/core/CampaignCrossingMission.gd")
 const CrossingStore = preload("res://scripts/core/CampaignCrossingStore.gd")
 const Bridge = preload("res://scripts/core/CampaignBridgeMission.gd")
 const BridgeStore = preload("res://scripts/core/CampaignBridgeStore.gd")
-const CHAPTER_COUNT := 11
+const Valley = preload("res://scripts/core/CampaignValleyMission.gd")
+const ValleyStore = preload("res://scripts/core/CampaignValleyStore.gd")
+const CHAPTER_COUNT := 12
 const EVIDENCE := {
     "meridian_integrity":["c03_hospital_operativo","c03_ruta_evacuacion_abierta","c05_corredor_conservado","c06_entregas_completadas"],
     "coalition_trust":["c01_ejercicio_aprobado","c04_puesto_intacto","c05_evacuacion_completa","c07_convoy_humanitario","c07_intercepcion_sin_fuego"],
@@ -87,6 +89,11 @@ static func _record(chapter: int,state: Dictionary) -> Dictionary:
             flags = Bridge.narrative_flags(state)
             if not flags.is_empty():
                 decision["bridge_intact"] = state["bridge_intact"]
+        12:
+            flags = Valley.narrative_flags(state)
+            if not flags.is_empty():
+                decision["used_town_reserves"] = state["town_aid"]
+                decision["supply_route"] = state["route"]
         _:
             return {}
     if flags.is_empty():
@@ -129,7 +136,7 @@ static func from_states(current: Array,archives: Array) -> Dictionary:
 
 static func snapshot() -> Dictionary:
     return from_states(
-        [FirstStore.load(),ReconStore.load(),RescueStore.load(),ConvoyStore.load(),EvacuationStore.load(),SupplyStore.load(),HarborStore.load(),PassStore.load(),DepotStore.load(),CrossingStore.load(),BridgeStore.load()],
+        [FirstStore.load(),ReconStore.load(),RescueStore.load(),ConvoyStore.load(),EvacuationStore.load(),SupplyStore.load(),HarborStore.load(),PassStore.load(),DepotStore.load(),CrossingStore.load(),BridgeStore.load(),ValleyStore.load()],
         [FirstStore.load("user://tarvoka_campaign_c01_completed_v1.json"),
          ReconStore.load("user://tarvoka_campaign_c02_completed_v1.json"),
          RescueStore.load("user://tarvoka_campaign_c03_completed_v1.json"),
@@ -140,7 +147,8 @@ static func snapshot() -> Dictionary:
          PassStore.load("user://tarvoka_campaign_c08_completed_v1.json"),
          DepotStore.load("user://tarvoka_campaign_c09_completed_v1.json"),
          CrossingStore.load("user://tarvoka_campaign_c10_completed_v1.json"),
-         BridgeStore.load("user://tarvoka_campaign_c11_completed_v1.json")])
+         BridgeStore.load("user://tarvoka_campaign_c11_completed_v1.json"),
+         ValleyStore.load("user://tarvoka_campaign_c12_completed_v1.json")])
 
 # This factual recap is also usable in isolated scene tests. Optional road
 # preservation changes dialogue, not G16 stats or a new global resource.
