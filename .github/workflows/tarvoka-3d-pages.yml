@@ -3853,6 +3853,16 @@ jobs:
                                           assert part.is_file() and marker in part.read_bytes(), 'Missing A08 sculpt dependency '+stem
                                           info[key]=hashlib.sha256(part.read_bytes()).hexdigest()
                                       info['a08_combined_sculpt']='sculpt-v1'
+                                      if b'_a08_integral_requested' in wing_adapter:
+                                          assert all(marker in wing_adapter for marker in (b'res://scripts/ui/A08IntegralAirframeReview.gd',b'A08IntegralAirframe.apply',b'"integral_airframe"')), 'Incomplete A08 integral integration'
+                                          for stem,key,marker in [('A08FinPanelFinishPrototype','a08_fin_finish_source_sha256',b'a08_fin_panel_finish_bank'),('A08MachinedAirframeReview','a08_machined_source_sha256',b'a08_machined_airframe_bank'),('A08CanopyOpticalFinishPrototype','a08_optical_source_sha256',b'a08_canopy_optical_finish_bank'),('A08IntegralAirframeReview','a08_integral_source_sha256',b'a08_integral_airframe_bank')]:
+                                              part=Path('scripts/ui/'+stem+'.gd')
+                                              assert part.is_file() and marker in part.read_bytes(), 'Missing A08 integral dependency '+stem
+                                              info[key]=hashlib.sha256(part.read_bytes()).hexdigest()
+                                          seam=Path('scripts/ui/A08NoseSeamPrototype.gd')
+                                          assert all(marker in seam.read_bytes() for marker in (b'MAX_GEOMETRY_CACHE',b'_mesh_payload',b'_radial_builds')), 'Missing validated bounded seam cache'
+                                          info['a08_integral_airframe']='integral-v1'
+                                          info['a08_seam_cache']='exact-v1'
           required_nine = Path('/tmp/tarvoka-a08-required-nine')
           if required_nine.is_file():
               assert info.get('a08_relief_review') == required_nine.read_text().strip(), 'Required A08 nine review lost during export'
@@ -4024,6 +4034,8 @@ jobs:
                   links.append('<a data-a08-profile="refinado" href="?unidad=a08&amp;arte=revision-satinado&amp;morro=refinado">Morro refinado · revisión</a>')
                   if info.get('a08_combined_sculpt')=='sculpt-v1' and all(re.fullmatch('[a-f0-9]{64}',info.get(key,'')) for key in ('a08_seam_source_sha256','a08_fin_source_sha256','a08_sculpt_source_sha256')):
                       links.append('<a data-a08-sculpt="escultura" href="?unidad=a08&amp;arte=revision-satinado&amp;morro=escultura">Escultura aerodinámica · revisión</a>')
+                      if info.get('a08_integral_airframe')=='integral-v1' and info.get('a08_seam_cache')=='exact-v1' and all(re.fullmatch('[a-f0-9]{64}',info.get(key,'')) for key in ('a08_fin_finish_source_sha256','a08_machined_source_sha256','a08_optical_source_sha256','a08_integral_source_sha256')):
+                          links.append('<a data-a08-integral="integral" href="?unidad=a08&amp;arte=revision-satinado&amp;morro=integral">Acabado integral · revisión</a>')
               a08_menu = '<section id="tarvoka-a08-review-menu" hidden aria-label="Acabados de A08"><strong>Acabados A08 · no finales</strong>' + ''.join(links) + '</section>'
           a02_menu = """<script>
           (() => {
@@ -4059,6 +4071,8 @@ jobs:
               const profileActive = !!profileLink && active === 'revision-satinado' && (query.get('morro') || '').trim().toLowerCase() === 'refinado';
               const sculptLink = a08ReviewMenu.querySelector('a[data-a08-sculpt="escultura"]');
               const sculptActive = !!sculptLink && active === 'revision-satinado' && (query.get('morro') || '').trim().toLowerCase() === 'escultura';
+              const integralLink = a08ReviewMenu.querySelector('a[data-a08-integral="integral"]');
+              const integralActive = !!integralLink && active === 'revision-satinado' && (query.get('morro') || '').trim().toLowerCase() === 'integral';
               const macroActive = !!macroLink && active === 'revision-motores' && (query.get('vista') || '').trim().toLowerCase() === 'motores';
               a08ReviewMenu.style.cssText = 'display:grid;gap:5px;padding:7px 0;border-top:1px solid #e1c275';
               for (const link of links) {
@@ -4067,7 +4081,7 @@ jobs:
                 if (mode) target.set('arte',mode);
                 link.href = '?' + target.toString();
                 link.style.cssText = 'display:block;padding:9px 8px;color:#ffe5a0;background:#111d2e;border:1px solid #e1c275;border-radius:4px;text-decoration:none;min-height:24px';
-                if (mode === active && !macroActive && !profileActive && !sculptActive) {
+                if (mode === active && !macroActive && !profileActive && !sculptActive && !integralActive) {
                   link.setAttribute('aria-current','page');
                   link.style.fontWeight = '700';
                   link.style.background = '#394355';
@@ -4098,6 +4112,15 @@ jobs:
                   sculptLink.setAttribute('aria-current','page');
                   sculptLink.style.fontWeight = '700';
                   sculptLink.style.background = '#394355';
+                }
+              }
+              if (integralLink) {
+                integralLink.href = '?' + new URLSearchParams({unidad:alias,arte:'revision-satinado',morro:'integral'}).toString();
+                integralLink.style.cssText = 'display:block;padding:9px 8px;color:#ffe5a0;background:#111d2e;border:1px solid #e1c275;border-radius:4px;text-decoration:none;min-height:24px';
+                if (integralActive) {
+                  integralLink.setAttribute('aria-current','page');
+                  integralLink.style.fontWeight = '700';
+                  integralLink.style.background = '#394355';
                 }
               }
               a08ReviewMenu.hidden = false;
