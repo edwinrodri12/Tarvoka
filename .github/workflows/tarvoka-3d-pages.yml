@@ -3846,6 +3846,13 @@ jobs:
                                   assert all(marker in wing_adapter for marker in (b'res://scripts/ui/A08ForwardProfilePrototype.gd',b'_a08_profile_key',b'A08RoundedProfile.apply',b'"rounded_profile"')), 'Incomplete optional A08 profile integration'
                                   info['a08_rounded_profile']='rounded-v1'
                                   info['a08_rounded_profile_source_sha256']=hashlib.sha256(profile.read_bytes()).hexdigest()
+                                  if b'_a08_sculpt_requested' in wing_adapter:
+                                      assert all(marker in wing_adapter for marker in (b'res://scripts/ui/A08CombinedAirframeSculpt.gd',b'A08CombinedSculpt.apply',b'"combined_sculpt"')), 'Incomplete A08 sculpt integration'
+                                      for stem,key,marker in [('A08NoseSeamPrototype','a08_seam_source_sha256',b'a08_nose_seam_prototype_bank'),('A08ConformalFinPanelsPrototype','a08_fin_source_sha256',b'a08_conformal_fin_panel_bank'),('A08CombinedAirframeSculpt','a08_sculpt_source_sha256',b'a08_combined_airframe_sculpt')]:
+                                          part=Path('scripts/ui/'+stem+'.gd')
+                                          assert part.is_file() and marker in part.read_bytes(), 'Missing A08 sculpt dependency '+stem
+                                          info[key]=hashlib.sha256(part.read_bytes()).hexdigest()
+                                      info['a08_combined_sculpt']='sculpt-v1'
           required_nine = Path('/tmp/tarvoka-a08-required-nine')
           if required_nine.is_file():
               assert info.get('a08_relief_review') == required_nine.read_text().strip(), 'Required A08 nine review lost during export'
@@ -4015,6 +4022,8 @@ jobs:
                   links.append('<a data-a08-view="motores" href="?unidad=a08&amp;arte=revision-motores&amp;vista=motores">Motores · acercamiento</a>')
               if info.get('a08_rounded_profile')=='rounded-v1' and info.get('a08_satin_review')=='satin-v1' and re.fullmatch('[a-f0-9]{64}',info.get('a08_rounded_profile_source_sha256','')) and any('data-a08-mode="revision-satinado"' in link for link in links):
                   links.append('<a data-a08-profile="refinado" href="?unidad=a08&amp;arte=revision-satinado&amp;morro=refinado">Morro refinado · revisión</a>')
+                  if info.get('a08_combined_sculpt')=='sculpt-v1' and all(re.fullmatch('[a-f0-9]{64}',info.get(key,'')) for key in ('a08_seam_source_sha256','a08_fin_source_sha256','a08_sculpt_source_sha256')):
+                      links.append('<a data-a08-sculpt="escultura" href="?unidad=a08&amp;arte=revision-satinado&amp;morro=escultura">Escultura aerodinámica · revisión</a>')
               a08_menu = '<section id="tarvoka-a08-review-menu" hidden aria-label="Acabados de A08"><strong>Acabados A08 · no finales</strong>' + ''.join(links) + '</section>'
           a02_menu = """<script>
           (() => {
@@ -4048,6 +4057,8 @@ jobs:
               const macroLink = a08ReviewMenu.querySelector('a[data-a08-view="motores"]');
               const profileLink = a08ReviewMenu.querySelector('a[data-a08-profile="refinado"]');
               const profileActive = !!profileLink && active === 'revision-satinado' && (query.get('morro') || '').trim().toLowerCase() === 'refinado';
+              const sculptLink = a08ReviewMenu.querySelector('a[data-a08-sculpt="escultura"]');
+              const sculptActive = !!sculptLink && active === 'revision-satinado' && (query.get('morro') || '').trim().toLowerCase() === 'escultura';
               const macroActive = !!macroLink && active === 'revision-motores' && (query.get('vista') || '').trim().toLowerCase() === 'motores';
               a08ReviewMenu.style.cssText = 'display:grid;gap:5px;padding:7px 0;border-top:1px solid #e1c275';
               for (const link of links) {
@@ -4056,7 +4067,7 @@ jobs:
                 if (mode) target.set('arte',mode);
                 link.href = '?' + target.toString();
                 link.style.cssText = 'display:block;padding:9px 8px;color:#ffe5a0;background:#111d2e;border:1px solid #e1c275;border-radius:4px;text-decoration:none;min-height:24px';
-                if (mode === active && !macroActive && !profileActive) {
+                if (mode === active && !macroActive && !profileActive && !sculptActive) {
                   link.setAttribute('aria-current','page');
                   link.style.fontWeight = '700';
                   link.style.background = '#394355';
@@ -4078,6 +4089,15 @@ jobs:
                   profileLink.setAttribute('aria-current','page');
                   profileLink.style.fontWeight = '700';
                   profileLink.style.background = '#394355';
+                }
+              }
+              if (sculptLink) {
+                sculptLink.href = '?' + new URLSearchParams({unidad:alias,arte:'revision-satinado',morro:'escultura'}).toString();
+                sculptLink.style.cssText = 'display:block;padding:9px 8px;color:#ffe5a0;background:#111d2e;border:1px solid #e1c275;border-radius:4px;text-decoration:none;min-height:24px';
+                if (sculptActive) {
+                  sculptLink.setAttribute('aria-current','page');
+                  sculptLink.style.fontWeight = '700';
+                  sculptLink.style.background = '#394355';
                 }
               }
               a08ReviewMenu.hidden = false;
