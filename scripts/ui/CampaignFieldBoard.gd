@@ -147,6 +147,7 @@ func _draw() -> void:
     var terrain: Array = view["field"]["terrain"]
     var climate: String = Weather.from_state(view["field"])
     var viewport := Rect2(Vector2.ZERO,size)
+    var captions := {}
     for y in range(terrain.size()):
         for x in range(terrain[y].size()):
             var cell := Vector2i(x,y)
@@ -163,9 +164,18 @@ func _draw() -> void:
                 var owner: int = view.get("ownership",{}).get(cell,-1)
                 var marker_color := Color("#F6A482") if owner == 1 else (Color("#B5FAC8") if owner == 0 else Chrome.GOLD)
                 draw_rect(tile.grow(-2),marker_color,false,2.5)
-                _tag(markers[cell],tile.get_center()+Vector2(0,-tile_size*0.31),marker_color,maxi(9,font_size-7))
+                captions[cell] = marker_color
             if pending == cell:
                 draw_rect(tile.grow(-5),Chrome.GOLD,false,2.0)
+    # A caption can be wider than its tile at overview scale. Paint it
+    # after all terrain so the next tile cannot cover the end of the name.
+    for cell in captions:
+        var point := _center(cell)+Vector2(0,-tile_size*0.39)
+        var pixels := maxi(9,font_size-7)
+        var half := ThemeDB.fallback_font.get_string_size(markers[cell],HORIZONTAL_ALIGNMENT_LEFT,-1,pixels).x*0.5+3.0
+        point.x = clampf(point.x,half,size.x-half)
+        point.y = clampf(point.y,pixels*0.5+2.0,size.y-pixels*0.5-2.0)
+        _tag(markers[cell],point,captions[cell],pixels)
     for unit in view["field"]["units"]:
         if unit["hp"] <= 0:
             continue
@@ -179,4 +189,5 @@ func _draw() -> void:
         if unit["id"] == selected:
             draw_arc(center,tile_size*0.34,0,TAU,28,Chrome.GOLD,3.0,true)
         _label_at(str(unit["id"]),center,Color.WHITE,font_size)
-        _tag(str(unit["hp"]),center+Vector2(0,tile_size*0.35),Color.WHITE,maxi(9,font_size-5))
+        var hp_offset := maxf(tile_size*0.35,12.0)
+        _tag(str(unit["hp"]),center+Vector2(0,hp_offset),Color.WHITE,maxi(9,font_size-5))
