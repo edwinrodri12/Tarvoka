@@ -3,7 +3,7 @@ extends RefCounted
 # Chapters with the common checkpoint and completion contract. The original
 # chapters retain their own stores and gates for existing player profiles.
 const FIRST_CHAPTER := 14
-const LAST_CHAPTER := 23
+const LAST_CHAPTER := 24
 const ENTRIES := {
     14:{
         "mission":preload("res://scripts/core/CampaignNightShiftMission.gd"),
@@ -74,6 +74,13 @@ const ENTRIES := {
         "counterpart":"PRESA · RESCATE AÉREO",
         "briefing":"Unión Verde defiende una presa y necesita sacar dos técnicos de la orilla oriental. Confederación Solar ofrece combustible a cambio de agua.",
         "objective":"Mantén la presa y evacúa a los dos técnicos con el A06. Negocia combustible o confía en la reserva de a bordo."
+    },
+    24:{
+        "mission":preload("res://scripts/core/CampaignRearGuardMission.gd"),
+        "scene":"res://scenes/CampaignChapter24.tscn",
+        "counterpart":"RETIRADA · SIN RELEVO",
+        "briefing":"Alianza Norte debe sacar a la retaguardia antes de perder el paso occidental. No hay relevo en camino.",
+        "objective":"Rescata al grupo y ordena la retirada. Si el paso cae, la campaña conserva el saldo de la derrota."
     }
 }
 

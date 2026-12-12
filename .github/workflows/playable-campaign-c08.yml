@@ -1,4 +1,4 @@
-name: TARVOKA campaign scenarios C08 through C23
+name: TARVOKA campaign scenarios C08 through C24
 on:
   pull_request:
     paths:
@@ -23,6 +23,9 @@ on:
       - 'scenes/CampaignChapter21.tscn'
       - 'scenes/CampaignChapter22.tscn'
       - 'scenes/CampaignChapter23.tscn'
+      - 'scenes/CampaignChapter24.tscn'
+      - 'tests/test_campaign_rear_guard_mission.gd'
+      - 'tests/test_playable_campaign_c24.gd'
       - 'tests/test_campaign_dam_mission.gd'
       - 'tests/test_playable_campaign_c23.gd'
       - 'tests/test_campaign_surrender_mission.gd'
@@ -339,6 +342,22 @@ jobs:
             tests/test_playable_campaign_c23.gd 2>&1 | tee "$TARVOKA_C23_RENDER_DIR/results.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C23_RENDER_DIR/results.log"; then exit 1; fi
           test -s "$TARVOKA_C23_RENDER_DIR/960x540_dam.png"
+      - name: Verify C24 rear guard, SAM coverage and persistent defeat
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C24_RENDER_DIR: /tmp/c24-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C24_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_rear_guard_mission.gd 'PASS C24 rear guard: SAM coverage, rescued withdrawal, voluntary defeat and persisted continuation' \
+            tests/test_campaign_rear_guard_mission.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c24.gd 'PASS C24 playable: C23 gate, tactical defeat archive, campaign continuation, review and G14' \
+            tests/test_playable_campaign_c24.gd 2>&1 | tee "$TARVOKA_C24_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C24_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C24_RENDER_DIR/960x540_retreat.png"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -360,3 +379,4 @@ jobs:
             /tmp/c21-frames
             /tmp/c22-frames
             /tmp/c23-frames
+            /tmp/c24-frames

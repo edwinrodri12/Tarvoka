@@ -162,9 +162,9 @@ func _restart() -> void:
     _clear()
 
 func _preserve_award() -> bool:
-    if mission.get("status") != "won" or _archive():
+    if not _campaign_resolved() or _archive():
         return true
-    notice.text = "Victoria guardada. El archivo de campaña requiere otro intento."
+    notice.text = "Resultado guardado. El archivo de campaña requiere otro intento."
     return false
 
 func _cell_pressed(cell: Vector2i) -> void:
@@ -265,7 +265,12 @@ func _zoom() -> void:
 func _public_view(state: Dictionary) -> Dictionary:
     return briefing["presentation"].call(state) if briefing.has("presentation") else state
 
+func _campaign_resolved() -> bool:
+    if briefing.has("campaign_resolved"):
+        return briefing["campaign_resolved"].call(mission)
+    return mission.get("status") == "won"
+
 func _back() -> void:
     var chapter: int = int(str(mission_rules.CHAPTER).trim_prefix("C"))
-    get_tree().set_meta("tarvoka_return_to_story",chapter+1 if mission.get("status") == "won" else chapter)
+    get_tree().set_meta("tarvoka_return_to_story",chapter+1 if _campaign_resolved() else chapter)
     get_tree().change_scene_to_file("res://scenes/Main.tscn")
