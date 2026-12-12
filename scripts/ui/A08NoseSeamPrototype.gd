@@ -225,6 +225,66 @@ static func _radial_proof(candidate:Mesh,hull:Mesh)->Dictionary:
     if outside<0.002 or inside<0.002 or crossing_max-crossing_min>0.006:return {}
     return {"samples":samples,"min_outer":outside,"min_inner":inside,"crossing_min":crossing_min,"crossing_max":crossing_max,"crossing_spread":crossing_max-crossing_min}
 
+# Bounded immutable geometry cache. The expensive radial proof depends
+# only on the exact source/hull bytes; live service supports are still
+# checked for every actor below, including on a warm cache hit.
+const MAX_GEOMETRY_CACHE:int=2
+static var _geometry_cache:Dictionary={}
+static var _geometry_hits:int=0
+static var _geometry_misses:int=0
+static var _geometry_invalid:int=0
+static var _radial_builds:int=0
+
+static func _mesh_payload(mesh:Mesh)->PackedByteArray:
+    if not mesh is ArrayMesh or mesh.get_surface_count()!=1:return PackedByteArray()
+    var raw:Dictionary=RenderingServer.mesh_get_surface(mesh.get_rid(),0)
+    if raw.is_empty():return PackedByteArray()
+    var vertex_data:PackedByteArray=raw.get("vertex_data",PackedByteArray())
+    if vertex_data.is_empty():return PackedByteArray()
+    # Include raw normal/tangent bytes, attributes, index layout and decoded
+    # arrays. Exact payload equality (not only a hash or resource identity).
+    return var_to_bytes([raw.get("format",0),raw.get("primitive",0),raw.get("vertex_count",0),raw.get("index_count",0),vertex_data,raw.get("attribute_data",PackedByteArray()),raw.get("skin_data",PackedByteArray()),raw.get("index_data",PackedByteArray()),mesh.get_aabb(),mesh.surface_get_arrays(0)])
+
+static func geometry_cache_stats()->Dictionary:
+    return {"entries":_geometry_cache.size(),"limit":MAX_GEOMETRY_CACHE,"hits":_geometry_hits,"misses":_geometry_misses,"invalid":_geometry_invalid,"radial_builds":_radial_builds}
+
+static func reset_geometry_cache()->void:
+    _geometry_cache.clear()
+    _geometry_hits=0
+    _geometry_misses=0
+    _geometry_invalid=0
+    _radial_builds=0
+
+static func _geometry(source:Mesh,hull:Mesh)->Dictionary:
+    var a:PackedByteArray=_mesh_payload(source)
+    var b:PackedByteArray=_mesh_payload(hull)
+    if a.is_empty() or b.is_empty():return {}
+    var payload:PackedByteArray=var_to_bytes([a,b])
+    var key:String=payload.hex_encode().sha256_text()
+    if _geometry_cache.has(key):
+        var stored:Dictionary=_geometry_cache[key]
+        var saved:Dictionary=stored.get("result",{})
+        var candidate:=saved.get("mesh") as ArrayMesh
+        if stored.get("payload")==payload and candidate!=null and stored.get("candidate_payload")==_mesh_payload(candidate):
+            _geometry_hits+=1
+            return saved.duplicate(true)
+        _geometry_invalid+=1
+        _geometry_cache.erase(key)
+    _geometry_misses+=1
+    var result:Dictionary=_build(source,hull)
+    if result.is_empty():return {}
+    var candidate:=result.get("mesh") as ArrayMesh
+    if candidate==null:return {}
+    _radial_builds+=1
+    var radial:Dictionary=_radial_proof(candidate,hull)
+    if radial.is_empty():return {}
+    result["radial"]=radial
+    var candidate_payload:PackedByteArray=_mesh_payload(candidate)
+    if candidate_payload.is_empty():return {}
+    if _geometry_cache.size()<MAX_GEOMETRY_CACHE:
+        _geometry_cache[key]={"payload":payload,"candidate_payload":candidate_payload,"result":result.duplicate(true)}
+    return result
+
 static func apply(root:Node3D)->bool:
     if not is_instance_valid(root) or root.has_meta(BANK) or root.get_meta("a08_lod",0)!=13 or root.get_meta("a08_damage",-1)!=0 or Profile.evidence(root).is_empty():return false
     var nose:=root.get_node_or_null("Airframe/NoseCap") as MeshInstance3D
@@ -232,11 +292,11 @@ static func apply(root:Node3D)->bool:
     if nose==null or hull==null or nose.mesh==null or hull.mesh==null or nose.transform!=Transform3D.IDENTITY or hull.transform!=Transform3D.IDENTITY:return false
     var mat:=nose.material_override as StandardMaterial3D
     if mat==null or not mat.uv1_triplanar or mat.normal_enabled or mat.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED:return false
-    var result:=_build(nose.mesh,hull.mesh)
+    var result:=_geometry(nose.mesh,hull.mesh)
     if result.is_empty():return false
     var candidate:Mesh=result["mesh"]
     var support:=Profile._support_proof(root,nose,candidate)
-    var radial:=_radial_proof(candidate,hull.mesh)
+    var radial:Dictionary=result["radial"]
     if support.is_empty() or radial.is_empty() or support["support_error"]>0.00001 or support["query_error"]>0.0002 or support["minimum_seat"]<0.003 or support["minimum_raise"]<0.015:
         print("A08 SEAM: preflight support ",support," radial ",radial)
         return false
