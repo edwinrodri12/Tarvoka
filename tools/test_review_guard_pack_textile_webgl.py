@@ -57,16 +57,50 @@ class PackAuditTests(unittest.TestCase):
             self.report['rows'].append(row)
         (self.root/'mobile-scroll.jsonl').write_text(json.dumps(scroll())+'\n')
     def tearDown(self):self.tmp.cleanup()
-    def verify(self,base=BASES[0]):
+    def verify(self,base=BASES[0],source_root=None):
         (self.root/'report.json').write_text(json.dumps(self.report))
         (self.root/'studio-version.json').write_text(json.dumps(self.manifest))
-        return audit(self.root,self.bundle,COMMIT,base)
+        return audit(self.root,self.bundle,COMMIT,base,source_root)
     def set_bundle(self,data):
         self.bundle.write_bytes(data);h=hashlib.sha256(data).hexdigest()
         self.manifest['bundle_sha256']=self.report['bundle_sha256']=h
         for row in self.report['rows']:row['package'].update(sha256=h,bytes=len(data))
     def test_valid(self):
         result=self.verify();self.assertEqual(result['frames'],10);self.assertEqual(len(result['packed_scripts']['resources']),34)
+    def trusted_sources(self):
+        root=self.root/'trusted'
+        for key,stem in zip(KEYS,reversed(EXTRAS)):
+            path=root/'scripts'/'ui'/(stem+'.gd')
+            path.parent.mkdir(parents=True,exist_ok=True)
+            path.write_bytes(stem.encode())
+            self.manifest[key]=self.report[key]=hashlib.sha256(path.read_bytes()).hexdigest()
+        return root
+    def test_trusted_sources(self):
+        root=self.trusted_sources()
+        self.assertTrue(self.verify(source_root=root)['source_checked'])
+        self.assertFalse(self.verify()['source_checked'])
+    def test_consistent_but_forged_manifest_and_report(self):
+        root=self.trusted_sources()
+        for key in KEYS:
+            original=self.manifest[key]
+            with self.subTest(key=key):
+                self.manifest[key]=self.report[key]='0'*64
+                with self.assertRaisesRegex(ValueError,'trusted source digest mismatch'):
+                    self.verify(source_root=root)
+                self.manifest[key]=self.report[key]=original
+    def test_missing_or_modified_trusted_helper(self):
+        root=self.trusted_sources()
+        for stem in EXTRAS:
+            path=root/'scripts'/'ui'/(stem+'.gd')
+            original=path.read_bytes()
+            with self.subTest(stem=stem):
+                path.write_bytes(original+b' stale')
+                with self.assertRaisesRegex(ValueError,'trusted source digest mismatch'):
+                    self.verify(source_root=root)
+                path.unlink()
+                with self.assertRaisesRegex(ValueError,'missing trusted source'):
+                    self.verify(source_root=root)
+                path.write_bytes(original)
     def test_public_origin(self):
         self.report['studio_base']=BASES[1]
         for row in self.report['rows']:row['package']['url']=BASES[1]+'index.pck'
