@@ -3,7 +3,7 @@ extends RefCounted
 # Chapters with the common checkpoint and completion contract. The original
 # chapters retain their own stores and gates for existing player profiles.
 const FIRST_CHAPTER := 14
-const LAST_CHAPTER := 45
+const LAST_CHAPTER := 48
 const Operation = preload("res://scripts/core/CampaignOperation.gd")
 const OPERATIONS := {
     30:preload("res://scripts/core/CampaignAllianceBreak.gd"),
@@ -21,7 +21,10 @@ const OPERATIONS := {
     42:preload("res://scripts/core/CampaignOutstandingAccounts.gd"),
     43:preload("res://scripts/core/CampaignReturnMarch.gd"),
     44:preload("res://scripts/core/CampaignLastShips.gd"),
-    45:preload("res://scripts/core/CampaignEmptyFortress.gd")
+    45:preload("res://scripts/core/CampaignEmptyFortress.gd"),
+    46:preload("res://scripts/core/CampaignAbsentMap.gd"),
+    47:preload("res://scripts/core/CampaignLastOrder.gd"),
+    48:preload("res://scripts/core/CampaignSevenBridges.gd")
 }
 const ENTRIES := {
     14:{
