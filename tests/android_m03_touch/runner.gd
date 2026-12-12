@@ -97,15 +97,21 @@ func wait_tap(panel:Control,label:String,index:int)->bool:
     await get_tree().process_frame
     await RenderingServer.frame_post_draw
     var rect:Rect2=button.get_global_rect()
-    var screen:Vector2=button.get_screen_transform()*(button.size*0.5)
+    # Canvas-items + expand uses logical coordinates in the root viewport.
+    # ADB addresses the physical Android display, not that logical canvas.
+    var viewport_rect:Rect2=get_viewport().get_visible_rect()
     var window_size:Vector2i=DisplayServer.window_get_size()
     var screen_size:Vector2i=DisplayServer.screen_get_size()
-    print("M03_ANDROID_TOUCH_REQUEST "+str(index)+" "+label+" screen="+str(screen)+" window="+str(window_size)+" display="+str(screen_size))
-    if not check(rect.has_area() and button.size.y>=44.0 and window_size==screen_size and Rect2(Vector2.ZERO,Vector2(screen_size)).has_point(screen),"actual fullscreen button mapping"):
+    if not check(viewport_rect.has_area() and viewport_rect.has_point(rect.get_center()),"logical button center within root viewport"):
+        return false
+    var factor:Vector2=Vector2(window_size)/viewport_rect.size
+    var screen:Vector2=(rect.get_center()-viewport_rect.position)*factor
+    print("M03_ANDROID_TOUCH_REQUEST "+str(index)+" "+label+" screen="+str(screen)+" window="+str(window_size)+" display="+str(screen_size)+" viewport="+str(viewport_rect)+" scale="+str(factor))
+    if not check(rect.has_area() and button.size.y>=44.0 and window_size==screen_size and factor.is_finite() and factor.x>0.0 and absf(factor.x-factor.y)<0.01 and Rect2(Vector2.ZERO,Vector2(screen_size)).has_point(screen),"actual fullscreen uniform stretch mapping"):
         return false
     var offset:int=events.size()
     var serial:int=pressed_labels.size()
-    var request:Dictionary={"index":index,"label":label,"x":roundi(screen.x),"y":roundi(screen.y),"screen":[screen_size.x,screen_size.y],"bounds":[rect.position.x,rect.position.y,rect.size.x,rect.size.y]}
+    var request:Dictionary={"index":index,"label":label,"x":roundi(screen.x),"y":roundi(screen.y),"screen":[screen_size.x,screen_size.y],"bounds":[rect.position.x,rect.position.y,rect.size.x,rect.size.y],"viewport":[viewport_rect.position.x,viewport_rect.position.y,viewport_rect.size.x,viewport_rect.size.y],"scale":[factor.x,factor.y]}
     if not check(write_receipt(OUT+"step_%02d.json"%index,request),"publish step coordinates"):
         return false
     var deadline:int=Time.get_ticks_msec()+150000
@@ -115,6 +121,7 @@ func wait_tap(panel:Control,label:String,index:int)->bool:
             break
     await get_tree().process_frame
     var observed:Array=events.slice(offset)
+    print("M03_ANDROID_TOUCH_OBSERVED "+str(index)+" "+JSON.stringify(observed)+" labels="+JSON.stringify(pressed_labels.slice(serial)))
     if not check(pressed_labels.size()==serial+1 and pressed_labels[serial]==label,"exact native button signal "+label):
         return false
     if not check(observed.size()==2,"one real touch down and up "+label):
@@ -123,6 +130,10 @@ func wait_tap(panel:Control,label:String,index:int)->bool:
     var up:Dictionary=observed[1]
     if not check(down["pressed"]==true and up["pressed"]==false and down["index"]==up["index"] and rect.has_point(Vector2(down["x"],down["y"])) and rect.has_point(Vector2(up["x"],up["y"])),"touch events inside actual button "+label):
         return false
+    for e in observed:
+        var physical:Vector2=(Vector2(e["x"],e["y"])-viewport_rect.position)*factor
+        if not check(absf(physical.x-float(request["x"]))<=2.0 and absf(physical.y-float(request["y"]))<=2.0,"native event maps back to actual ADB coordinate"):
+            return false
     request["events"]=observed
     tap_receipts.append(request)
     return true

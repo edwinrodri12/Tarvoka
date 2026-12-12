@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import math
 from pathlib import Path
 from review_m03_cross_proof import action_delta, need
 from review_m03_material_delta import native_frame_rgb
@@ -27,6 +28,17 @@ def audit(root):
         need(down["pressed"] is True and up["pressed"] is False and down["index"]==up["index"],"actual touch down/up")
         x,y,w,h=row["bounds"]
         need(w>0 and h>=44 and all(x<=e["x"]<x+w and y<=e["y"]<y+h for e in (down,up)),"actual touch inside native button")
+        vx,vy,vw,vh=row["viewport"]
+        sx,sy=row["scale"]
+        width,height=row["screen"]
+        need(all(type(n) in (int,float) and math.isfinite(n) for n in (vx,vy,vw,vh,sx,sy))
+             and vw>0 and vh>0 and sx>0 and sy>0 and abs(sx-sy)<0.01,
+             "logical viewport and uniform physical scale")
+        need(abs(vw*sx-width)<1 and abs(vh*sy-height)<1,"physical viewport dimensions")
+        need(abs((x+w/2-vx)*sx-row["x"])<=1 and abs((y+h/2-vy)*sy-row["y"])<=1,
+             "ADB coordinate maps to actual logical button center")
+        need(all(abs((e["x"]-vx)*sx-row["x"])<=2 and abs((e["y"]-vy)*sy-row["y"])<=2
+                 for e in (down,up)),"native touch maps to actual ADB position")
         screenshot=(root/"requests"/f"step-{i}-screen.png").read_bytes()
         need(screenshot[:8]==b'\x89PNG\r\n\x1a\n' and [int.from_bytes(screenshot[16:20],"big"),int.from_bytes(screenshot[20:24],"big")]==row["screen"],"device screenshot dimensions")
     need(len(r["workloads"])==27 and {(x["faction"],x["lod"]) for x in r["workloads"]}=={(f,l) for f in range(-1,8) for l in (6,8,13)},"variant inventory")

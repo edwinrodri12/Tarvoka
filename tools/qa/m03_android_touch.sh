@@ -12,6 +12,11 @@ adb shell pm list packages "$PKG" > "$OUT/initial-packages.txt"
 if grep -Fxq "package:$PKG" "$OUT/initial-packages.txt"; then exit 1; fi
 adb install build/TARVOKA-m03-touch-qa.apk | tee "$OUT/install.txt"
 grep -Fxq Success "$OUT/install.txt"
+# Disable the first-run immersive tutorial only in this disposable emulator.
+# It intercepts touches before Godot; it is not a game UI element.
+adb shell settings put secure immersive_mode_confirmations confirmed
+adb shell settings get secure immersive_mode_confirmations | tr -d '\r' > "$OUT/immersive-confirmation.txt"
+grep -Fxq confirmed "$OUT/immersive-confirmation.txt"
 adb logcat -c
 adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 > "$OUT/launch.txt"
 for step in $(seq 0 10); do
@@ -26,6 +31,8 @@ try:
     assert isinstance(r,dict) and r['index']==int(sys.argv[2])
     assert type(r['x']) is int and type(r['y']) is int
     assert isinstance(r['screen'],list) and len(r['screen'])==2
+    assert isinstance(r['viewport'],list) and len(r['viewport'])==4
+    assert isinstance(r['scale'],list) and len(r['scale'])==2
 except (ValueError,KeyError,TypeError,AssertionError):
     sys.exit(1)
 PY
@@ -39,6 +46,7 @@ PY
   if [[ "$received" != 1 ]]; then
     echo "No valid native request for step $step" >&2
     adb logcat -d -v brief > "$OUT/request-timeout-$step.log" || true
+    adb exec-out screencap -p > "$OUT/request-timeout-$step.png" || true
     exit 1
   fi
   # Match actual device screenshot dimensions to Godot's screen mapping.
