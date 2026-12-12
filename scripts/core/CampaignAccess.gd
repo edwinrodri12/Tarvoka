@@ -25,6 +25,9 @@ const Bridge = preload("res://scripts/core/CampaignBridgeMission.gd")
 const BridgeStore = preload("res://scripts/core/CampaignBridgeStore.gd")
 const Valley = preload("res://scripts/core/CampaignValleyMission.gd")
 const ValleyStore = preload("res://scripts/core/CampaignValleyStore.gd")
+const Refinery = preload("res://scripts/core/CampaignRefineryMission.gd")
+const RefineryStore = preload("res://scripts/core/CampaignRefineryStore.gd")
+const C13_ARCHIVE := "user://tarvoka_campaign_c13_completed_v1.json"
 const C12_ARCHIVE := "user://tarvoka_campaign_c12_completed_v1.json"
 const C11_ARCHIVE := "user://tarvoka_campaign_c11_completed_v1.json"
 const C10_ARCHIVE := "user://tarvoka_campaign_c10_completed_v1.json"
@@ -240,15 +243,32 @@ static func remember_c12(state: Dictionary, archive: String = C12_ARCHIVE) -> bo
 static func can_start_c12(c11: String = BridgeStore.DEFAULT_PATH,
         completion_c11: String = C11_ARCHIVE, c12: String = ValleyStore.DEFAULT_PATH,
         completion_c12: String = C12_ARCHIVE) -> bool:
-    return not ValleyStore.load(c12).is_empty() or Valley.earned_profiles(ValleyStore.load(completion_c12)) == ["G08"] or has_completed_c11(c11,completion_c11)
+    return not ValleyStore.load(c12).is_empty() or has_completed_c12(c12,completion_c12) or has_completed_c11(c11,completion_c11)
+
+static func has_completed_c12(c12: String = ValleyStore.DEFAULT_PATH,
+        completion: String = C12_ARCHIVE) -> bool:
+    return Valley.earned_profiles(ValleyStore.load(c12)) == ["G08"] or \
+        Valley.earned_profiles(ValleyStore.load(completion)) == ["G08"]
+
+static func remember_c13(state: Dictionary, archive: String = C13_ARCHIVE) -> bool:
+    if Refinery.earned_profiles(state) != ["G09"]:
+        return false
+    if Refinery.earned_profiles(RefineryStore.load(archive)) == ["G09"]:
+        return true
+    return RefineryStore.save(state,archive)
+
+static func can_start_c13(c12: String = ValleyStore.DEFAULT_PATH,
+        completion_c12: String = C12_ARCHIVE, c13: String = RefineryStore.DEFAULT_PATH,
+        completion_c13: String = C13_ARCHIVE) -> bool:
+    return not RefineryStore.load(c13).is_empty() or Refinery.earned_profiles(RefineryStore.load(completion_c13)) == ["G09"] or has_completed_c12(c12,completion_c12)
 
 # Read-only campaign presentation, based exclusively on validated checkpoints.
 # Planned introductions in CampaignProgression are not earned awards.
 static func progress_snapshot() -> Dictionary:
-    var current: Array = [FirstStore.load(),ReconStore.load(),RescueStore.load(),ConvoyStore.load(),EvacuationStore.load(),SupplyStore.load(),HarborStore.load(),PassStore.load(),DepotStore.load(),CrossingStore.load(),BridgeStore.load(),ValleyStore.load()]
-    var archive: Array = [FirstStore.load(C01_ARCHIVE),ReconStore.load(C02_ARCHIVE),RescueStore.load(C03_ARCHIVE),ConvoyStore.load(C04_ARCHIVE),EvacuationStore.load(C05_ARCHIVE),SupplyStore.load(C06_ARCHIVE),HarborStore.load(C07_ARCHIVE),PassStore.load(C08_ARCHIVE),DepotStore.load(C09_ARCHIVE),CrossingStore.load(C10_ARCHIVE),BridgeStore.load(C11_ARCHIVE),ValleyStore.load(C12_ARCHIVE)]
-    var codecs: Array[Callable] = [First.available_unlocks,Recon.available_unlocks,Rescue.available_unlocks,Convoy.available_unlocks,Evacuation.earned_profiles,Supply.available_unlocks,Harbor.available_unlocks,Pass.available_unlocks,Depot.available_unlocks,Crossing.completed,Bridge.available_unlocks,Valley.earned_profiles]
-    var expected: Array = ["G01","G03","G05","G04","G02","G16","M01","G06","G11","","G07","G08"]
+    var current: Array = [FirstStore.load(),ReconStore.load(),RescueStore.load(),ConvoyStore.load(),EvacuationStore.load(),SupplyStore.load(),HarborStore.load(),PassStore.load(),DepotStore.load(),CrossingStore.load(),BridgeStore.load(),ValleyStore.load(),RefineryStore.load()]
+    var archive: Array = [FirstStore.load(C01_ARCHIVE),ReconStore.load(C02_ARCHIVE),RescueStore.load(C03_ARCHIVE),ConvoyStore.load(C04_ARCHIVE),EvacuationStore.load(C05_ARCHIVE),SupplyStore.load(C06_ARCHIVE),HarborStore.load(C07_ARCHIVE),PassStore.load(C08_ARCHIVE),DepotStore.load(C09_ARCHIVE),CrossingStore.load(C10_ARCHIVE),BridgeStore.load(C11_ARCHIVE),ValleyStore.load(C12_ARCHIVE),RefineryStore.load(C13_ARCHIVE)]
+    var codecs: Array[Callable] = [First.available_unlocks,Recon.available_unlocks,Rescue.available_unlocks,Convoy.available_unlocks,Evacuation.earned_profiles,Supply.available_unlocks,Harbor.available_unlocks,Pass.available_unlocks,Depot.available_unlocks,Crossing.completed,Bridge.available_unlocks,Valley.earned_profiles,Refinery.earned_profiles]
+    var expected: Array = ["G01","G03","G05","G04","G02","G16","M01","G06","G11","","G07","G08","G09"]
     var completed: Array = []
     var earned: Array = []
     var earned_profiles: Array = []
@@ -259,7 +279,7 @@ static func progress_snapshot() -> Dictionary:
         var done: bool = codecs[i].call(archive[i]) == award or codecs[i].call(current[i]) == award
         if done:
             completed.append(chapter)
-            if chapter in [5,12]:
+            if chapter in [5,12,13]:
                 earned_profiles.append(expected[i])
             elif not expected[i].is_empty():
                 earned.append(expected[i])

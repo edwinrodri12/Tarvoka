@@ -1,4 +1,4 @@
-name: TARVOKA ground campaign C08 through C12
+name: TARVOKA ground campaign C08 through C13
 on:
   pull_request:
     paths:
@@ -12,6 +12,9 @@ on:
       - 'scenes/CampaignChapter10.tscn'
       - 'scenes/CampaignChapter11.tscn'
       - 'scenes/CampaignChapter12.tscn'
+      - 'scenes/CampaignChapter13.tscn'
+      - 'tests/test_campaign_refinery_mission.gd'
+      - 'tests/test_playable_campaign_c13.gd'
       - 'tests/test_campaign_valley_mission.gd'
       - 'tests/test_playable_campaign_c12.gd'
       - 'tests/test_campaign_bridge_mission.gd'
@@ -130,6 +133,22 @@ jobs:
             tests/test_playable_campaign_c12.gd 2>&1 | tee "$TARVOKA_C12_RENDER_DIR/results.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C12_RENDER_DIR/results.log"; then exit 1; fi
           test -s "$TARVOKA_C12_RENDER_DIR/960x540_valley.png"
+      - name: Verify C13 paid fabrication, air defense and refinery recovery
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C13_RENDER_DIR: /tmp/c13-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C13_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_refinery_mission.gd 'PASS C13 refinery: paid manufacturing, finite fuel, field supply, air intercept, capture and destruction defeat' \
+            tests/test_campaign_refinery_mission.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c13.gd 'PASS C13 playable: C12 gate, factory and defense controls, air raid, refinery and G09 profile' \
+            tests/test_playable_campaign_c13.gd 2>&1 | tee "$TARVOKA_C13_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C13_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C13_RENDER_DIR/960x540_refinery.png"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -140,3 +159,4 @@ jobs:
             /tmp/c10-frames
             /tmp/c11-frames
             /tmp/c12-frames
+            /tmp/c13-frames

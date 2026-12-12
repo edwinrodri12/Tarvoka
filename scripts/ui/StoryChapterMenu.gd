@@ -17,7 +17,7 @@ const ACTS = [
     "EL PRECIO DE DETENERSE"
 ]
 # The actual 50-chapter narrative is specified in CAMPAIGN_STORY_50.md.
-# C01–C12 have native scenes. Chapters 13–50 remain read-only.
+# C01–C13 have native scenes. Chapters 14–50 remain read-only.
 const CHAPTERS = [
     "Escudo compartido","Dos minutos de silencio","Nudo Siete",
     "Convoy perdido","Los primeros evacuados","Informe incompleto",
@@ -329,7 +329,7 @@ func _select_chapter(chapter: int) -> void:
     _status.add_theme_color_override("font_color",
         Color("#84DDB6") if playable else Chrome.GOLD)
     var protagonist: int = int(FACTION_BY_CHAPTER[chapter_index])
-    var opponent: int = 1 if selected_chapter == 1 else (-1 if selected_chapter in [2,3,4,5,6,7,8,9,10,11,12] else (protagonist+1)%8)
+    var opponent: int = 1 if selected_chapter == 1 else (-1 if selected_chapter in [2,3,4,5,6,7,8,9,10,11,12,13] else (protagonist+1)%8)
     _set_official_character(_player_portrait,_player_crest,_player_name,protagonist)
     _set_official_character(_rival_portrait,_rival_crest,_rival_name,opponent)
     if selected_chapter == 1:
@@ -379,6 +379,10 @@ func _select_chapter(chapter: int) -> void:
         _rival_name.text = "RESERVAS CIVILES · VALLE AGRÍCOLA"
         _briefing.text = "Unión Verde protege el agua y las granjas. El estado del puente determina qué reservas llegan al principio."
         _objective.text = "Defiende ambos centros y completa cinco envíos de agua y cinco de alimentos antes de que terminen seis rondas."
+    elif selected_chapter == 13:
+        _rival_name.text = "REFINERÍA · AMENAZA AÉREA"
+        _briefing.text = "Confederación Solar debe recuperar una refinería antes de perder el suministro. Un dron se acerca desde el noreste."
+        _objective.text = "Fabrica el G09, activa la batería antiaérea y toma la planta intacta con infantería."
     else:
         _briefing.text = ("ACTO %s · %s\n\n%s" % [
             ["I","II","III","IV","V"][active_act],ACTS[active_act],
@@ -386,7 +390,7 @@ func _select_chapter(chapter: int) -> void:
             "Esta misión pertenece a la campaña de 50 capítulos. Su guion está planificado, pero todavía no dispone de una escena jugable."])
         _objective.text = "La misión estará disponible cuando se integren sus reglas, contenido y pruebas de calidad."
     _play.disabled = not playable
-    _play.text = ("REPETIR / REVISAR %02d" % selected_chapter) if status == "completed" else (("INICIAR CAPÍTULO %02d" % selected_chapter) if playable else ("COMPLETA CAPÍTULO %02d" % (selected_chapter-1) if selected_chapter in [2,3,4,5,6,7,8,9,10,11,12] else "CAPÍTULO EN DESARROLLO"))
+    _play.text = ("REPETIR / REVISAR %02d" % selected_chapter) if status == "completed" else (("INICIAR CAPÍTULO %02d" % selected_chapter) if playable else ("COMPLETA CAPÍTULO %02d" % (selected_chapter-1) if selected_chapter in [2,3,4,5,6,7,8,9,10,11,12,13] else "CAPÍTULO EN DESARROLLO"))
 
 func _set_official_character(portrait: TextureRect, crest: TextureRect,
         name: Label, index: int) -> void:
@@ -400,7 +404,7 @@ func _set_official_character(portrait: TextureRect, crest: TextureRect,
     name.text = str(Style.FACTIONS[index]["name"]).to_upper()
 
 func _launch_selected() -> void:
-    # C02–C12 present their own read-only preflight and explicit begin button.
+    # C02–C13 present their own read-only preflight and explicit begin button.
     if selected_chapter == 2 and Access.can_start_c02():
         play_chapter_requested.emit(2)
         return
@@ -433,6 +437,9 @@ func _launch_selected() -> void:
         return
     if selected_chapter == 12 and Access.can_start_c12():
         play_chapter_requested.emit(12)
+        return
+    if selected_chapter == 13 and Access.can_start_c13():
+        play_chapter_requested.emit(13)
         return
     if selected_chapter != 1 or _mission_briefing == null:
         return
