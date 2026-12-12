@@ -2,7 +2,7 @@ name: TARVOKA A08 read-only pinned main reconciliation
 on:
   push:
     branches: ['qa/a08-main-merge-readiness-20261211']
-    paths: ['tools/audit_a08_merge_readiness.py','.github/workflows/a08-main-merge-readiness.yml']
+    paths: ['tools/audit_a08_merge_readiness.py','.github/workflows/a08-main-merge-readiness.yml','.github/workflows/tarvoka-3d-pages.yml']
 permissions:
   contents: read
 jobs:
@@ -27,14 +27,14 @@ jobs:
           out=build/qa/a08-main-merge-readiness
           mkdir -p "$out"
           git --version
-          python3 tools/audit_a08_merge_readiness.py --main "$MAIN_PIN" --candidate "$GUARD_PARENT" --candidate "$TWELVE_PIN" --candidate "$PROFILE_PIN" --candidate "$INTEGRAL_PIN" --output "$out/receipt.json" | tee "$out/merge.log"
+          python3 tools/audit_a08_merge_readiness.py --main "$MAIN_PIN" --candidate "$GUARD_PARENT" --candidate "$TWELVE_PIN" --candidate "$PROFILE_PIN" --candidate "$INTEGRAL_PIN" --candidate "$GITHUB_SHA" --output "$out/receipt.json" | tee "$out/merge.log"
           python3 - <<'PY'
           import json,os
           from pathlib import Path
           r=json.loads(Path('build/qa/a08-main-merge-readiness/receipt.json').read_text())
           assert r['main']==os.environ['MAIN_PIN']
-          assert [x['candidate'] for x in r['results']]==[os.environ[k] for k in ('GUARD_PARENT','TWELVE_PIN','PROFILE_PIN','INTEGRAL_PIN')]
-          target=r['results'][2]
+          assert [x['candidate'] for x in r['results']]==[os.environ[k] for k in ('GUARD_PARENT','TWELVE_PIN','PROFILE_PIN','INTEGRAL_PIN','GITHUB_SHA')]
+          target=r['results'][4]
           with open(os.environ['GITHUB_OUTPUT'],'a') as f:
               f.write('clean='+str(target['clean']).lower()+'\n')
               if target['clean']:f.write('tree='+target['merge_tree']+'\n')
@@ -48,7 +48,7 @@ jobs:
           out=build/qa/a08-main-merge-readiness
           export GIT_AUTHOR_NAME='TARVOKA isolated QA' GIT_AUTHOR_EMAIL='qa@example.invalid'
           export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
-          commit=$(printf '%s\n' 'Ephemeral A08 native reconciliation; never pushed' | git commit-tree "$MERGE_TREE" -p "$MAIN_PIN" -p "$PROFILE_PIN")
+          commit=$(printf '%s\n' 'Ephemeral A08 native reconciliation; never pushed' | git commit-tree "$MERGE_TREE" -p "$MAIN_PIN" -p "$GITHUB_SHA")
           test "$(git rev-parse "$commit^{tree}")" = "$MERGE_TREE"
           git worktree add --detach /tmp/a08-reconciled "$commit"
           test -z "$(git -C /tmp/a08-reconciled status --porcelain)"
@@ -103,7 +103,8 @@ jobs:
       - name: Report unresolved merge without publishing
         if: steps.merge.outputs.clean != 'true'
         run: |
-          echo 'Pinned rounded candidate has a merge conflict; preserved merge-tree evidence. No automatic resolution or remote write.'
+          echo 'Reconciled candidate still has a merge conflict; preserved merge-tree evidence. No remote write.'
+          exit 1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
