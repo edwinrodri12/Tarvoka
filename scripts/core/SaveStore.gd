@@ -6,7 +6,8 @@ const DEFAULT_PATH := "user://tarvoka_battle_v1.json"
 const MAX_BYTES := 262144
 
 # The caller owns state. The previous *valid* snapshot is retained as .bak.
-# A deliberate new game can drop the backup only once replacement succeeds.
+# A deliberate new game retires old recovery history before publishing a
+# new primary, while keeping at least the latest valid checkpoint.
 static func save(state: Dictionary, path: String = DEFAULT_PATH, retain_previous: bool = true) -> bool:
     if not _valid_path(path):
         return false
@@ -32,6 +33,11 @@ static func save(state: Dictionary, path: String = DEFAULT_PATH, retain_previous
 
     var existing := FileAccess.file_exists(path)
     var existing_valid := existing and not _load_single(path).is_empty()
+    if not retain_previous:
+        var reset_ok := _promote_reset(path, tmp_abs, main_abs, backup_abs, existing_valid)
+        if not reset_ok:
+            DirAccess.remove_absolute(tmp_abs)
+        return reset_ok
     if existing_valid:
         # No old backup should mask a newer valid main file.
         if FileAccess.file_exists(backup) and DirAccess.remove_absolute(backup_abs) != OK:
@@ -53,11 +59,29 @@ static func save(state: Dictionary, path: String = DEFAULT_PATH, retain_previous
         DirAccess.remove_absolute(tmp_abs)
         return false
 
-    if not retain_previous and FileAccess.file_exists(backup):
-        # Intentional New Game cannot resurrect an older campaign if the
-        # newly created primary later becomes corrupt.
-        DirAccess.remove_absolute(backup_abs)
     return true
+
+# Reset has a different recovery contract from ordinary rotation. Never
+# publish a new campaign while an old backup is still eligible for load.
+# The validated staging file is already on disk. If only the backup is
+# valid, promote it to primary first; a failed rename leaves it recoverable.
+# Godot 4.3 rename_absolute can overwrite an unprotected destination file.
+# No new disk format or recovery marker is needed. A failed reset may retire
+# the older backup, but preserves the latest valid checkpoint under normal
+# single-writer filesystem rename semantics.
+static func _promote_reset(path: String, tmp_abs: String, main_abs: String, backup_abs: String, existing_valid: bool) -> bool:
+    var backup := path + ".bak"
+    if DirAccess.dir_exists_absolute(backup_abs):
+        return false # Never remove an unexpected directory as a save file.
+    if FileAccess.file_exists(backup):
+        if not existing_valid and not _load_single(backup).is_empty():
+            if DirAccess.rename_absolute(backup_abs, main_abs) != OK:
+                return false
+        elif DirAccess.remove_absolute(backup_abs) != OK:
+            return false
+    # The old latest checkpoint is now the primary, if one existed.
+    # Replacement does not first remove it or rotate it back into .bak.
+    return DirAccess.rename_absolute(tmp_abs, main_abs) == OK
 
 static func load(path: String = DEFAULT_PATH) -> Dictionary:
     return load_report(path)["state"]
