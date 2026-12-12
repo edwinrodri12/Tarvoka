@@ -15,6 +15,7 @@ on:
       - 'tests/test_commander_presentation.gd'
       - 'tests/test_official_brand_menus.gd'
       - 'tests/test_immersive_battle_3d_hud.gd'
+      - 'tests/test_autosave_warning_hud.gd'
       - 'tests/helpers/ExternalQaProfile.gd'
       - 'tools/run_isolated_godot_qa.py'
       - 'tests/test_3d_multiturn_hotseat.gd'
@@ -86,6 +87,13 @@ jobs:
           grep -Fxq 'PASS 3D external order return: four exact tickets, read-only 3D controls and 2D cancellation across both sides' /tmp/hud-multiturn.log
           grep -Fxq 'PASS 3D external order sync: four returns, two external and two local releases, equal-hash replacement and modal isolation' /tmp/hud-multiturn.log
           grep -Fxq 'PASS TARVOKA 3D multi-turn hotseat: both sides, own fog, camera gestures, safe movement, attack, round trip' /tmp/hud-multiturn.log
+      - name: Validate mobile autosave warning through actual compact and 3D scenes
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 python3 tools/run_isolated_godot_qa.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --renderer gl_compatibility --timeout 170 --require-receipt tests/test_autosave_warning_hud.gd 'PASS mobile autosave warning: real blocked saves, unchanged battle, compact and live 3D visibility, retry clears notice and no input interception' tests/test_autosave_warning_hud.gd 2>&1 | tee /tmp/hud-autosave-warning.log
+          grep -F 'OpenGL API' /tmp/hud-autosave-warning.log
+          if grep -E 'ERROR:|Assertion failed|Parse Error:|Invalid call\.|CanvasItem.*leaked|ObjectDB instances leaked' /tmp/hud-autosave-warning.log; then exit 1; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
