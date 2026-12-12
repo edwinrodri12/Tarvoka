@@ -1,7 +1,7 @@
 """Synthetic negative controls for Android native touch evidence."""
 import copy
 import unittest
-from verify_m03_android_touch import validate_tap,validate_receipt,STEPS,COUNTS,COUNT_KEYS,INPUT_SCOPE,NAMES
+from verify_m03_android_touch import validate_tap,validate_receipt,validate_physical_mapping,STEPS,COUNTS,COUNT_KEYS,INPUT_SCOPE,NAMES
 
 class TouchContract(unittest.TestCase):
     def setUp(self):
@@ -47,5 +47,44 @@ class TouchContract(unittest.TestCase):
     def test_reject_duplicate_variant(self):
         self.receipt["workloads"][0]=copy.deepcopy(self.receipt["workloads"][1])
         with self.assertRaisesRegex(ValueError,"variant inventory"):validate_receipt(self.receipt)
+
+class PhysicalMappingContract(unittest.TestCase):
+    def setUp(self):
+        # Actual failing screenshot: root logical 1520x720, Android 2280x1080.
+        # The old 979x122 request missed the physical button.
+        self.row=dict(bounds=[800,100,358,44],viewport=[0,0,1520,720],
+                      scale=[1.5,1.5],screen=[2280,1080],x=1469,y=183,
+                      events=[dict(x=979.333333,y=122),dict(x=979.333333,y=122)])
+
+    def test_real_observed_scale(self):
+        validate_physical_mapping(self.row)
+
+    def test_old_logical_coordinates_rejected(self):
+        self.row.update(x=979,y=122)
+        with self.assertRaisesRegex(ValueError,"logical button center"):
+            validate_physical_mapping(self.row)
+
+    def test_wrong_event_but_inside_hitbox(self):
+        self.row["events"][0]["x"]=950
+        with self.assertRaisesRegex(ValueError,"actual ADB position"):
+            validate_physical_mapping(self.row)
+
+    def test_nonuniform_scale(self):
+        self.row["scale"]=[1.5,1.4]
+        with self.assertRaisesRegex(ValueError,"uniform physical scale"):
+            validate_physical_mapping(self.row)
+
+    def test_false_display_size(self):
+        self.row["screen"]=[1920,1080]
+        with self.assertRaisesRegex(ValueError,"physical viewport dimensions"):
+            validate_physical_mapping(self.row)
+
+    def test_nonzero_viewport_origin(self):
+        self.row["viewport"]=[10,20,1520,720]
+        self.row["bounds"]=[810,120,358,44]
+        for e in self.row["events"]:
+            e["x"]+=10
+            e["y"]+=20
+        validate_physical_mapping(self.row)
 
 if __name__=="__main__":unittest.main()

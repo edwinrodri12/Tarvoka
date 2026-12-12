@@ -39,6 +39,23 @@ def validate_tap(row,request,tap,screen,i):
          all(finite(e["x"]) and finite(e["y"]) and x<=e["x"]<x+w and y<=e["y"]<y+h for e in events),
          "actual touch inside native button")
 
+def validate_physical_mapping(row):
+    x,y,w,h=row["bounds"]
+    vx,vy,vw,vh=row["viewport"]
+    sx,sy=row["scale"]
+    width,height=row["screen"]
+    need(all(finite(n) for n in (vx,vy,vw,vh,sx,sy,x,y,w,h))
+         and vw>0 and vh>0 and sx>0 and sy>0 and abs(sx-sy)<0.01,
+         "logical viewport and uniform physical scale")
+    need(abs(vw*sx-width)<1 and abs(vh*sy-height)<1,
+         "physical viewport dimensions")
+    need(vx<=x+w/2<vx+vw and vy<=y+h/2<vy+vh,
+         "logical center outside viewport")
+    need(abs((x+w/2-vx)*sx-row["x"])<=1 and abs((y+h/2-vy)*sy-row["y"])<=1,
+         "ADB coordinate maps to actual logical button center")
+    need(all(abs((e["x"]-vx)*sx-row["x"])<=2 and abs((e["y"]-vy)*sy-row["y"])<=2
+             for e in row["events"]),"native touch maps to actual ADB position")
+
 def validate_receipt(r):
     need(r["schema"]==1 and r["revision"]=="1.39" and r["runtime_os"]=="Android"
          and r["android_feature"] is True and r["physical_phone"] is False and r["failures"]==[],
@@ -63,6 +80,7 @@ def audit(root):
         request=json.loads((root/"requests"/f"step_{i:02d}.json").read_text())
         screenshot=(root/"requests"/f"step-{i}-screen.png").read_bytes()
         validate_tap(row,request,taps[i],png_size(screenshot),i)
+        validate_physical_mapping(row)
     frames={}
     for name in NAMES:
         data=(root/"runtime"/(name+".png")).read_bytes()
