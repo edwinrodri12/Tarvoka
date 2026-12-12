@@ -199,9 +199,15 @@ func _run() -> void:
     assert(not screen.command_menu.visible and not home.visible)
     screen._show_home_menu()
 
+    # Compact battle shortcuts used to cover Act II on Android.
+    screen._set_compact_hud(true)
+    await process_frame
+    assert(not screen.compact_tactical_shortcuts.is_visible_in_tree())
     # Story navigation shows approved chapters without replacing battle state.
     home.primary_buttons["Modo historia"].pressed.emit()
     assert(screen.story_chapter_menu.visible and not home.visible)
+    screen._layout_compact_tactical_shortcuts()
+    assert(not screen.compact_tactical_shortcuts.is_visible_in_tree())
     assert(screen.story_chapter_menu._play.disabled == false)
     # A real pre-battle briefing is now required before a C01 scene change.
     screen.story_chapter_menu._launch_selected()
@@ -229,6 +235,10 @@ func _run() -> void:
     assert(home.primary_buttons["Modo historia"].disabled == false)
     assert(home.primary_buttons["Escaramuza"].disabled == false)
     assert(home.primary_buttons["Continuar"].disabled == false)
+    screen._continue_from_home()
+    await process_frame
+    screen._layout_compact_tactical_shortcuts()
+    assert(screen.compact_tactical_shortcuts.is_visible_in_tree())
     screen.queue_free()
     for path in [SavedUI.AUTO_PATH,SavedUI.MANUAL_PATH]:
         for suffix in ["",".bak",".tmp"]:

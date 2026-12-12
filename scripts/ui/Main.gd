@@ -971,6 +971,10 @@ func _ready() -> void:
 
     story_chapter_menu = StoryChapterMenu.new()
     add_child(story_chapter_menu)
+    # The mobile shortcut strip draws above the map. Re-evaluate it
+    # immediately when entering or leaving the story navigation screens.
+    home_menu.visibility_changed.connect(_layout_compact_tactical_shortcuts)
+    story_chapter_menu.visibility_changed.connect(_layout_compact_tactical_shortcuts)
     story_chapter_menu.back_requested.connect(_story_to_home)
     story_chapter_menu.play_chapter_requested.connect(_launch_story_chapter)
 
@@ -1741,7 +1745,9 @@ func _find_tactical_shortcut_slot(dims: Vector2, minimum: Vector2, obstacles: Ar
 func _layout_compact_tactical_shortcuts() -> void:
     if not is_instance_valid(compact_tactical_shortcuts) or not is_instance_valid(immersive_battle_hud) or board == null:
         return
-    if not battle_hud_compact or board.compare_mode:
+    if not battle_hud_compact or board.compare_mode \
+            or (is_instance_valid(home_menu) and home_menu.visible) \
+            or (is_instance_valid(story_chapter_menu) and story_chapter_menu.visible):
         compact_tactical_shortcuts.hide()
         return
     var hud: Control = immersive_battle_hud
