@@ -15,6 +15,9 @@ const Supply = preload("res://scripts/core/CampaignLogisticsMission.gd")
 const SupplyStore = preload("res://scripts/core/CampaignLogisticsStore.gd")
 const Harbor = preload("res://scripts/core/CampaignHarborMission.gd")
 const HarborStore = preload("res://scripts/core/CampaignHarborStore.gd")
+const Pass = preload("res://scripts/core/CampaignPassMission.gd")
+const PassStore = preload("res://scripts/core/CampaignPassStore.gd")
+const C08_ARCHIVE := "user://tarvoka_campaign_c08_completed_v1.json"
 const C07_ARCHIVE := "user://tarvoka_campaign_c07_completed_v1.json"
 const C06_ARCHIVE := "user://tarvoka_campaign_c06_completed_v1.json"
 const C05_ARCHIVE := "user://tarvoka_campaign_c05_completed_v1.json"
@@ -143,15 +146,32 @@ static func remember_c07(state: Dictionary, archive: String = C07_ARCHIVE) -> bo
 static func can_start_c07(c06: String = SupplyStore.DEFAULT_PATH,
         completion_c06: String = C06_ARCHIVE, c07: String = HarborStore.DEFAULT_PATH,
         completion_c07: String = C07_ARCHIVE) -> bool:
-    return not HarborStore.load(c07).is_empty() or Harbor.available_unlocks(HarborStore.load(completion_c07)) == ["M01"] or has_completed_c06(c06,completion_c06)
+    return not HarborStore.load(c07).is_empty() or has_completed_c07(c07,completion_c07) or has_completed_c06(c06,completion_c06)
+
+static func has_completed_c07(c07: String = HarborStore.DEFAULT_PATH,
+        completion: String = C07_ARCHIVE) -> bool:
+    return Harbor.available_unlocks(HarborStore.load(c07)) == ["M01"] or \
+        Harbor.available_unlocks(HarborStore.load(completion)) == ["M01"]
+
+static func remember_c08(state: Dictionary, archive: String = C08_ARCHIVE) -> bool:
+    if Pass.available_unlocks(state) != ["G06"]:
+        return false
+    if Pass.available_unlocks(PassStore.load(archive)) == ["G06"]:
+        return true
+    return PassStore.save(state,archive)
+
+static func can_start_c08(c07: String = HarborStore.DEFAULT_PATH,
+        completion_c07: String = C07_ARCHIVE, c08: String = PassStore.DEFAULT_PATH,
+        completion_c08: String = C08_ARCHIVE) -> bool:
+    return not PassStore.load(c08).is_empty() or Pass.available_unlocks(PassStore.load(completion_c08)) == ["G06"] or has_completed_c07(c07,completion_c07)
 
 # Read-only campaign presentation, based exclusively on validated checkpoints.
 # Planned introductions in CampaignProgression are not earned awards.
 static func progress_snapshot() -> Dictionary:
-    var current: Array = [FirstStore.load(),ReconStore.load(),RescueStore.load(),ConvoyStore.load(),EvacuationStore.load(),SupplyStore.load(),HarborStore.load()]
-    var archive: Array = [FirstStore.load(C01_ARCHIVE),ReconStore.load(C02_ARCHIVE),RescueStore.load(C03_ARCHIVE),ConvoyStore.load(C04_ARCHIVE),EvacuationStore.load(C05_ARCHIVE),SupplyStore.load(C06_ARCHIVE),HarborStore.load(C07_ARCHIVE)]
-    var codecs: Array[Callable] = [First.available_unlocks,Recon.available_unlocks,Rescue.available_unlocks,Convoy.available_unlocks,Evacuation.earned_profiles,Supply.available_unlocks,Harbor.available_unlocks]
-    var expected: Array = ["G01","G03","G05","G04","G02","G16","M01"]
+    var current: Array = [FirstStore.load(),ReconStore.load(),RescueStore.load(),ConvoyStore.load(),EvacuationStore.load(),SupplyStore.load(),HarborStore.load(),PassStore.load()]
+    var archive: Array = [FirstStore.load(C01_ARCHIVE),ReconStore.load(C02_ARCHIVE),RescueStore.load(C03_ARCHIVE),ConvoyStore.load(C04_ARCHIVE),EvacuationStore.load(C05_ARCHIVE),SupplyStore.load(C06_ARCHIVE),HarborStore.load(C07_ARCHIVE),PassStore.load(C08_ARCHIVE)]
+    var codecs: Array[Callable] = [First.available_unlocks,Recon.available_unlocks,Rescue.available_unlocks,Convoy.available_unlocks,Evacuation.earned_profiles,Supply.available_unlocks,Harbor.available_unlocks,Pass.available_unlocks]
+    var expected: Array = ["G01","G03","G05","G04","G02","G16","M01","G06"]
     var completed: Array = []
     var earned: Array = []
     var earned_profiles: Array = []

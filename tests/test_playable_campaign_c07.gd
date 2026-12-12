@@ -130,7 +130,7 @@ func _run() -> void:
     screen._restart()
     assert(Store.load() == Harbor.start() and Store.load(Access.C07_ARCHIVE) == completion)
     assert(Access.progress_snapshot()["earned"] == ["G16","M01"])
-    assert(Access.progress_snapshot()["status"][8] == "planned")
+    assert(Access.progress_snapshot()["status"][8] == "available")
     assert(Ledger.snapshot()["chapters"][7]["decision"] == {"inspection_policy":"escort","interception":"intercepted"})
     var file := FileAccess.open(Store.DEFAULT_PATH,FileAccess.WRITE)
     file.store_string("broken")
