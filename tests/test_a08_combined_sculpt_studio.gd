@@ -50,7 +50,7 @@ func direct_matrix()->Array[Dictionary]:
     var variants:Array[Dictionary]=[]
     for lod in [6,8,13]:
         for faction in range(-1,8):
-            var actor:=Art.build(faction,lod,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true)
+            var actor:=Art.build(faction,lod,true,true,true,true,true,true,true,true,true,true,true,true,true,true)
             if lod==13:check(Stack.set_level(actor,6),"satin predecessor")
             var original:=resources(actor)
             if lod<13:
