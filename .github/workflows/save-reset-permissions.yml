@@ -7,6 +7,9 @@ on:
       - 'scripts/core/SaveCodec.gd'
       - 'scripts/core/BattleSession.gd'
       - 'tests/test_save_reset_permissions.gd'
+      - 'scripts/ui/TouchBoard.gd'
+      - 'tests/test_autosave_reset_joint.gd'
+      - 'tools/run_isolated_godot_qa.py'
       - 'tests/helpers/ExternalQaProfile.gd'
       - 'tests/helpers/IsolatedProfileProbe.gd'
       - '.github/workflows/save-reset-permissions.yml'
@@ -17,6 +20,9 @@ on:
       - 'scripts/core/SaveCodec.gd'
       - 'scripts/core/BattleSession.gd'
       - 'tests/test_save_reset_permissions.gd'
+      - 'scripts/ui/TouchBoard.gd'
+      - 'tests/test_autosave_reset_joint.gd'
+      - 'tools/run_isolated_godot_qa.py'
       - 'tests/helpers/ExternalQaProfile.gd'
       - 'tests/helpers/IsolatedProfileProbe.gd'
       - '.github/workflows/save-reset-permissions.yml'
@@ -75,3 +81,9 @@ jobs:
             --require-receipt tests/test_save_store.gd 'PASS save recovery matrix: 40 primary/backup/staging combinations, read-only recovery' \
             --require-receipt tests/test_save_recovery.gd 'PASS recovery: valid backup, damaged primary, preserved backup, deliberate new game' \
             tests/test_save_store.gd tests/test_save_recovery.gd
+      - name: Verify joint board and store recovery after failed promotion
+        run: |
+          set -euo pipefail
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --timeout 90 \
+            --require-receipt tests/test_autosave_reset_joint.gd 'PASS joint autosave reset promotion: two real blocked promotions preserve prior checkpoint, retry clears lineage and manual bytes stay exact' \
+            tests/test_autosave_reset_joint.gd
