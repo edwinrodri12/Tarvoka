@@ -83,23 +83,30 @@ func _run() -> void:
     assert(home.get_script()._load_brand_texture("res://assets/branding/nonexistent_test_asset.png") == null)
     print("PASS home branding: imported HD texture identity, 64px fallback and missing-resource denial")
 
+    var board_mode: int = screen.board.process_mode
+    var board_processing: bool = screen.board.is_processing()
     screen._show_home_menu()
     assert(home.visible)
+    assert(not screen.main_layout.visible and not screen.board.is_visible_in_tree())
     var baseline: Dictionary = screen.board.state.duplicate(true)
+    assert(screen.board.process_mode == board_mode and screen.board.is_processing() == board_processing)
 
     # Landscape navigation uses the same real save and battle controls.
     home._reflow()
     home.primary_buttons["Partidas guardadas"].pressed.emit()
     var slots = screen.saved_matches_menu
     assert(not home.visible and slots.visible)
+    assert(not screen.main_layout.visible)
     assert(slots.slot_buttons.size() == 2)
     assert(screen.board.state == baseline)
     slots.back_requested.emit()
     assert(home.visible and not slots.visible)
+    assert(not screen.main_layout.visible)
 
     screen._prepare_skirmish()
     var setup = screen.skirmish_setup
     assert(setup.visible and not home.visible)
+    assert(not screen.main_layout.visible)
     assert(setup.map_preview != null)
     setup.apply_preset(2)
     assert(setup.active_preset == 2)
@@ -120,6 +127,10 @@ func _run() -> void:
     assert(setup.map_preview.preview_map == Scenarios.seeded_terrain(77137))
     assert(setup.map_preview.preview_map != old_tiles)
     assert(screen.board.state == baseline)
+    screen._open_faction_selection()
+    assert(screen.faction_selector.visible and not screen.main_layout.visible)
+    screen._cancel_faction_selection()
+    assert(setup.visible and not screen.main_layout.visible)
 
     # User-readable save slots only enable after a real, validated file
     # is written. Requesting the list cannot load or erase the battle.
@@ -140,6 +151,7 @@ func _run() -> void:
     slots.slot_buttons["manual"].pressed.emit()
     slots.confirm_load_button.pressed.emit()
     assert(not slots.visible and screen.board.state == baseline)
+    assert(screen.main_layout.visible and screen.board.is_visible_in_tree())
 
     # A rejected arbitrary save path cannot reach disk through this UI.
     screen._show_home_menu()
@@ -153,6 +165,7 @@ func _run() -> void:
     home.primary_buttons["Créditos"].pressed.emit()
     var credits: Control = screen.home_credits_menu
     assert(credits.visible and not home.visible)
+    assert(not screen.main_layout.visible)
     assert(credits.category_buttons.size() == 4)
     assert(credits.crest_buttons.size() == 8)
     assert(credits.hero_mark.texture is AtlasTexture)
@@ -170,6 +183,7 @@ func _run() -> void:
     assert(not credits.compact_landscape)
     credits.done_button.pressed.emit()
     assert(home.visible and not credits.visible)
+    assert(not screen.main_layout.visible)
     assert(screen.board.state == baseline)
 
     # Settings/Arsenal opened from the title screen must return to Inicio,
@@ -177,6 +191,7 @@ func _run() -> void:
     home.primary_buttons["Ajustes"].pressed.emit()
     var preferences: Control = screen.home_settings_menu
     assert(preferences.visible and not home.visible)
+    assert(not screen.main_layout.visible)
     assert(not screen.command_menu.visible)
     assert(preferences.setting_buttons.size() == 4)
     assert(preferences.category_buttons.size() == 4)
@@ -200,18 +215,23 @@ func _run() -> void:
     assert(not preferences.compact_landscape)
     preferences.close_requested.emit()
     assert(home.visible and not preferences.visible)
+    assert(not screen.main_layout.visible)
     assert(not screen.command_menu.visible)
     home.primary_buttons["Arsenal"].pressed.emit()
     assert(screen._gallery_from_home and not home.visible)
     # The new official full-screen landscape Arsenal is a themed
     # PanelContainer, not the retired AcceptDialog with a confirmed signal.
-    assert(screen.unit_art_gallery.visible)
+    assert(screen.unit_art_gallery.visible and not screen.main_layout.visible)
     screen.unit_art_gallery.close_requested.emit()
     assert(not screen.unit_art_gallery.visible)
     assert(home.visible and not screen._gallery_from_home)
+    assert(not screen.main_layout.visible)
     screen._continue_from_home()
     assert(not home.visible)
+    assert(screen.main_layout.visible and screen.board.is_visible_in_tree())
+    assert(screen.board.process_mode == board_mode and screen.board.is_processing() == board_processing)
     screen._open_command_menu()
+    assert(screen.main_layout.visible and screen.board.is_visible_in_tree())
     assert(not screen._command_from_home)
     screen.command_menu.close_requested.emit()
     assert(not screen.command_menu.visible and not home.visible)
@@ -220,6 +240,7 @@ func _run() -> void:
     # Story navigation shows approved chapters without replacing battle state.
     home.primary_buttons["Modo historia"].pressed.emit()
     assert(screen.story_chapter_menu.visible and not home.visible)
+    assert(not screen.main_layout.visible)
     assert(screen.story_chapter_menu._play.disabled == false)
     # A real pre-battle briefing is now required before a C01 scene change.
     screen.story_chapter_menu._launch_selected()
@@ -241,7 +262,24 @@ func _run() -> void:
     assert(not screen.story_chapter_menu._play.disabled)
     screen.story_chapter_menu.back_requested.emit()
     assert(home.visible and not screen.story_chapter_menu.visible)
+    assert(not screen.main_layout.visible)
     assert(screen.board.state == baseline)
+    assert(screen.board.process_mode == board_mode and screen.board.is_processing() == board_processing)
+    # Two visible opaque siblings must never reveal the board when just one
+    # closes. Direct visibility transitions exercise the aggregate authority.
+    slots.show()
+    home.hide()
+    assert(slots.visible and not screen.main_layout.visible)
+    slots.hide()
+    assert(screen.main_layout.visible and screen.board.is_visible_in_tree())
+    screen._open_unit_art_gallery()
+    assert(screen.unit_art_gallery.visible and not screen.main_layout.visible)
+    screen.unit_art_gallery.close_requested.emit()
+    assert(screen.main_layout.visible and not screen.unit_art_gallery.visible)
+    screen._show_home_menu()
+    assert(not screen.main_layout.visible)
+    assert(screen.board.state == baseline)
+    print("PASS opaque navigation visibility: eight full-screen menus suppress tactical layout, overlapping visibility and battle command routes preserved")
 
     # The campaign button stays wired, but tests do not switch the scene.
     assert(home.primary_buttons["Modo historia"].disabled == false)
