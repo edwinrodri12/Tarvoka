@@ -10,6 +10,7 @@ const Backdrop = preload("res://scripts/ui/GameUiBackdrop.gd")
 const StoryMap = preload("res://scripts/ui/StoryCampaignMap.gd")
 const MissionBriefing = preload("res://scripts/ui/StoryMissionBriefing.gd")
 const Access = preload("res://scripts/core/CampaignAccess.gd")
+const Catalog = preload("res://scripts/core/CampaignScenarioCatalog.gd")
 
 const ACTS = [
     "LAS PRIMERAS 72 HORAS","FRONTERAS EN LLAMAS",
@@ -17,7 +18,7 @@ const ACTS = [
     "EL PRECIO DE DETENERSE"
 ]
 # The actual 50-chapter narrative is specified in CAMPAIGN_STORY_50.md.
-# C01–C13 have native scenes. Chapters 14–50 remain read-only.
+# Chapters added to the common catalog use the same gated presentation.
 const CHAPTERS = [
     "Escudo compartido","Dos minutos de silencio","Nudo Siete",
     "Convoy perdido","Los primeros evacuados","Informe incompleto",
@@ -330,6 +331,9 @@ func _select_chapter(chapter: int) -> void:
         Color("#84DDB6") if playable else Chrome.GOLD)
     var protagonist: int = int(FACTION_BY_CHAPTER[chapter_index])
     var opponent: int = 1 if selected_chapter == 1 else (-1 if selected_chapter in [2,3,4,5,6,7,8,9,10,11,12,13] else (protagonist+1)%8)
+    var scenario: Dictionary = Catalog.entry(selected_chapter)
+    if not scenario.is_empty():
+        opponent = -1
     _set_official_character(_player_portrait,_player_crest,_player_name,protagonist)
     _set_official_character(_rival_portrait,_rival_crest,_rival_name,opponent)
     if selected_chapter == 1:
@@ -383,6 +387,10 @@ func _select_chapter(chapter: int) -> void:
         _rival_name.text = "REFINERÍA · AMENAZA AÉREA"
         _briefing.text = "Confederación Solar debe recuperar una refinería antes de perder el suministro. Un dron se acerca desde el noreste."
         _objective.text = "Fabrica el G09, activa la batería antiaérea y toma la planta intacta con infantería."
+    elif not scenario.is_empty():
+        _rival_name.text = scenario["counterpart"]
+        _briefing.text = scenario["briefing"]
+        _objective.text = scenario["objective"]
     else:
         _briefing.text = ("ACTO %s · %s\n\n%s" % [
             ["I","II","III","IV","V"][active_act],ACTS[active_act],
@@ -390,7 +398,7 @@ func _select_chapter(chapter: int) -> void:
             "Esta misión pertenece a la campaña de 50 capítulos. Su guion está planificado, pero todavía no dispone de una escena jugable."])
         _objective.text = "La misión estará disponible cuando se integren sus reglas, contenido y pruebas de calidad."
     _play.disabled = not playable
-    _play.text = ("REPETIR / REVISAR %02d" % selected_chapter) if status == "completed" else (("INICIAR CAPÍTULO %02d" % selected_chapter) if playable else ("COMPLETA CAPÍTULO %02d" % (selected_chapter-1) if selected_chapter in [2,3,4,5,6,7,8,9,10,11,12,13] else "CAPÍTULO EN DESARROLLO"))
+    _play.text = ("REPETIR / REVISAR %02d" % selected_chapter) if status == "completed" else (("INICIAR CAPÍTULO %02d" % selected_chapter) if playable else ("COMPLETA CAPÍTULO %02d" % (selected_chapter-1) if status == "locked" else "CAPÍTULO EN DESARROLLO"))
 
 func _set_official_character(portrait: TextureRect, crest: TextureRect,
         name: Label, index: int) -> void:
@@ -440,6 +448,9 @@ func _launch_selected() -> void:
         return
     if selected_chapter == 13 and Access.can_start_c13():
         play_chapter_requested.emit(13)
+        return
+    if Access.can_start_scenario(selected_chapter):
+        play_chapter_requested.emit(selected_chapter)
         return
     if selected_chapter != 1 or _mission_briefing == null:
         return

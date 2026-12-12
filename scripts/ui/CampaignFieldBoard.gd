@@ -2,6 +2,7 @@ extends "res://scripts/ui/CampaignReconBoard.gd"
 
 const Domains = preload("res://scripts/core/Domains.gd")
 
+var night := false
 var markers: Dictionary = {}
 var player_faction := 0
 var attack_tiles: Dictionary = {}
@@ -18,7 +19,10 @@ func _draw() -> void:
             var cell := Vector2i(x,y)
             var kind: String = terrain[y][x]
             var tile := Rect2(_origin()+Vector2(cell)*tile_size,Vector2.ONE*(tile_size-1))
-            draw_rect(tile,Style.terrain_color(kind,x,y))
+            var shade: Color = Style.terrain_color(kind,x,y)
+            if night:
+                shade = shade.lerp(Color("#121D35"),0.43)
+            draw_rect(tile,shade)
             if kind == "road":
                 draw_line(tile.position+Vector2(0,tile_size*0.5),tile.end-Vector2(0,tile_size*0.5),Color("#F3DE9455"),2.0)
             elif kind == "forest":

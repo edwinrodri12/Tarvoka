@@ -1,0 +1,29 @@
+extends RefCounted
+
+# Chapters with the common checkpoint and completion contract. The original
+# chapters retain their own stores and gates for existing player profiles.
+const FIRST_CHAPTER := 14
+const LAST_CHAPTER := 14
+const ENTRIES := {
+    14:{
+        "mission":preload("res://scripts/core/CampaignNightShiftMission.gd"),
+        "scene":"res://scenes/CampaignChapter14.tscn",
+        "counterpart":"COMPLEJO INDUSTRIAL · EVACUACIÓN NOCTURNA",
+        "briefing":"Sindicato Violeta intenta terminar una tanda de producción antes de evacuar a la cuadrilla.",
+        "objective":"Mantén la nave, termina sus tres lotes, fabrica el G10 y escolta a la cuadrilla a la salida oeste."
+    }
+}
+
+static func entry(chapter: int) -> Dictionary:
+    return ENTRIES.get(chapter,{})
+
+static func mission(chapter: int) -> GDScript:
+    return entry(chapter).get("mission")
+
+static func completed(chapter: int, state: Dictionary) -> bool:
+    var rules: GDScript = mission(chapter)
+    return rules != null and rules.completed(state)
+
+static func record(chapter: int, state: Dictionary) -> Dictionary:
+    var rules: GDScript = mission(chapter)
+    return rules.narrative_record(state) if rules != null else {}

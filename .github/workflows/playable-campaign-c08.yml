@@ -1,4 +1,4 @@
-name: TARVOKA ground campaign C08 through C13
+name: TARVOKA ground campaign C08 through C14
 on:
   pull_request:
     paths:
@@ -13,6 +13,9 @@ on:
       - 'scenes/CampaignChapter11.tscn'
       - 'scenes/CampaignChapter12.tscn'
       - 'scenes/CampaignChapter13.tscn'
+      - 'scenes/CampaignChapter14.tscn'
+      - 'tests/test_campaign_night_shift_mission.gd'
+      - 'tests/test_playable_campaign_c14.gd'
       - 'tests/test_campaign_refinery_mission.gd'
       - 'tests/test_playable_campaign_c13.gd'
       - 'tests/test_campaign_valley_mission.gd'
@@ -149,6 +152,22 @@ jobs:
             tests/test_playable_campaign_c13.gd 2>&1 | tee "$TARVOKA_C13_RENDER_DIR/results.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C13_RENDER_DIR/results.log"; then exit 1; fi
           test -s "$TARVOKA_C13_RENDER_DIR/960x540_refinery.png"
+      - name: Verify C14 factory defense, crew evacuation and G10
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C14_RENDER_DIR: /tmp/c14-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C14_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_night_shift_mission.gd 'PASS C14 night shift: factory defense, paid G10, indirect combat, civilian escort and facility defeat' \
+            tests/test_campaign_night_shift_mission.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c14.gd 'PASS C14 playable: registered gate, nighttime controls, paid artillery, escort and G10 archive' \
+            tests/test_playable_campaign_c14.gd 2>&1 | tee "$TARVOKA_C14_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C14_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C14_RENDER_DIR/960x540_night_shift.png"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -160,3 +179,4 @@ jobs:
             /tmp/c11-frames
             /tmp/c12-frames
             /tmp/c13-frames
+            /tmp/c14-frames

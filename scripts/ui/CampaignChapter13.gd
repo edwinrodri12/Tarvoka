@@ -22,7 +22,7 @@ func _ready() -> void:
         "locked":"Completa el capítulo 12 para iniciar la recuperación.",
         "victory":"VICTORIA · PERFIL G09 TANQUE DESBLOQUEADO",
         "events":Mission.EVENTS,
-        "choices":{},
+        "choices":{},"support_actions":{"fabricate":"FABRICAR G09"},
         "markers":{Mission.WORKSHOP:"TALLER",Mission.CONSOLE:"CONTROL",Mission.REFINERY:"REFINERÍA"},
         "failures":{"refinery":"El dron alcanzó la planta.","infantry":"Ninguna escuadra puede recuperar la refinería.","deadline":"Terminó el plazo sin asegurar la planta."}
     }

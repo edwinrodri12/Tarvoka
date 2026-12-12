@@ -3080,6 +3080,10 @@ func _launch_story_chapter(chapter_id: int) -> void:
         get_tree().change_scene_to_file("res://scenes/CampaignChapter12.tscn")
     elif chapter_id == 13 and CampaignAccess.can_start_c13():
         get_tree().change_scene_to_file("res://scenes/CampaignChapter13.tscn")
+    else:
+        var scene: String = CampaignAccess.scenario_scene(chapter_id)
+        if not scene.is_empty():
+            get_tree().change_scene_to_file(scene)
 
 func _open_campaign() -> void:
     # Main keeps the existing skirmish autosave unchanged. Campaign resumes

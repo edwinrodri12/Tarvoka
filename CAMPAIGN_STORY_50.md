@@ -174,7 +174,9 @@ Estructura de capítulo: briefing de 20–40 s → tablero y objetivos visibles 
 - C12 «Las reservas del valle». El primer resultado de C11 determina las reservas de arranque. Defiende el agua y la granja, entrega envíos y protege o solicita las reservas civiles. El VCI transporta una sola escuadra y G08 se archiva como perfil. Dos victorias y una derrota por falta de reservas aprobadas en Godot 4.3. CI de escena y Android pendiente.
 - C08–C10 fusionados en `f0897b14`, `3a759fe7` y `509eb02c`. Las escenas de C11 (48927663194) y C12 (48928135169) pasaron su CI de campaña y OpenGL. C12 publicado en `40fd972d` (#1678).
 - C13 «Suelo de ceniza». Taller de G09 con coste, combustible limitado y camión de suministro, dron hostil y batería local que debe activar la infantería. La refinería solo se recupera intacta y ocupada por una escuadra viva. Dos victorias y derrota por destrucción verificadas en Godot 4.3. CI de escena pendiente.
-- Punto de reanudación. C14 «Turno de noche» defiende un complejo industrial durante producción y evacuación. C14–C50 pendientes de implementación jugable. Android físico pendiente.
+- C11 fusionado en `4b4deda8` (#1677). C13 publicado en `1dd114df` (#1679).
+- C14 «Turno de noche». Defiende tres lotes de producción, fabrica el G10 y escolta la cuadrilla. Victoria con combate indirecto y derrota por pérdida de la nave verificadas en Godot 4.3. C14 usa el catálogo y el almacén común de escenarios. CI de escena pendiente.
+- Punto de reanudación. C15 «Mar de separación» incorpora M07 y escolta naval para un desembarco. C15–C50 pendientes de implementación jugable. Android físico pendiente.
 
 ## 8. Referencias de investigación (inspiración de principios, nunca copia)
 
