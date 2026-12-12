@@ -1,4 +1,4 @@
-name: TARVOKA ground campaign C08 and C09
+name: TARVOKA ground campaign C08 through C10
 on:
   pull_request:
     paths:
@@ -9,6 +9,9 @@ on:
       - 'scripts/core/Rules.gd'
       - 'scripts/ui/Campaign*.gd'
       - 'scenes/CampaignChapter09.tscn'
+      - 'scenes/CampaignChapter10.tscn'
+      - 'tests/test_campaign_crossing_mission.gd'
+      - 'tests/test_playable_campaign_c10.gd'
       - 'tests/test_campaign_depot_mission.gd'
       - 'tests/test_playable_campaign_c09.gd'
       - 'scripts/ui/StoryChapterMenu.gd'
@@ -73,6 +76,22 @@ jobs:
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C09_RENDER_DIR/results.log"; then exit 1; fi
           test -s "$TARVOKA_C09_RENDER_DIR/960x540_range.png"
           test -s "$TARVOKA_C09_RENDER_DIR/1280x720_victory.png"
+      - name: Verify C10 conquest, two outcomes and the Act I ending
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C10_RENDER_DIR: /tmp/c10-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C10_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_crossing_mission.gd 'PASS C10 crossing: both routes, full-round control, transport requirement and actual first-shot narrative' \
+            tests/test_campaign_crossing_mission.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c10.gd 'PASS C10 playable: C09 gate, conquest resume, Act I ending, bridge evidence and no extra family' \
+            tests/test_playable_campaign_c10.gd 2>&1 | tee "$TARVOKA_C10_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C10_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C10_RENDER_DIR/960x540_act_one.png"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -80,3 +99,4 @@ jobs:
           path: |
             /tmp/c08-frames
             /tmp/c09-frames
+            /tmp/c10-frames
