@@ -1,0 +1,107 @@
+name: TARVOKA M03 Android actual tactical renderer QA
+on:
+  push:
+    branches: [qa/m03-v139-android-tactical-20261211]
+    paths: ['.github/workflows/m03-android-tactical-qa.yml','tests/test_m03_tactical_v1.gd','tools/qa/m03_android_tactical.sh','tools/verify_m03_android_tactical.py','tools/prepare_m03_android_tactical.py']
+permissions:
+  contents: read
+jobs:
+  android-render:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Enable emulator acceleration
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - name: Install Godot 4.3 and Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager)"; fi
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          BASE=https://github.com/godotengine/godot/releases/download/4.3-stable
+          curl -fL --retry 3 "$BASE/Godot_v4.3-stable_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          curl -fL --retry 3 "$BASE/Godot_v4.3-stable_export_templates.tpz" -o /tmp/templates.tpz
+          mkdir -p /tmp/templates "$HOME/.local/share/godot/export_templates/4.3.stable"
+          unzip -q /tmp/templates.tpz -d /tmp/templates
+          cp /tmp/templates/templates/android_debug.apk "$HOME/.local/share/godot/export_templates/4.3.stable/"
+          printf '%s\n' 4.3.stable > "$HOME/.local/share/godot/export_templates/4.3.stable/version.txt"
+      - name: Export one disposable isolated Android render QA package
+        shell: bash
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/m03-tactical-qa.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          set -euo pipefail
+          mkdir -p build artifacts/android_m03_tactical qa_android_m03_tactical
+          git rev-parse HEAD > artifacts/android_m03_tactical/source_commit.txt
+          sha256sum tests/test_m03_tactical_v1.gd tools/prepare_m03_android_tactical.py tools/qa/m03_android_tactical.sh tools/verify_m03_android_tactical.py scripts/ui/M03CorvetteV1.gd scripts/ui/M03StudioControlsV1.gd scripts/ui/M03StudioFrameV1.gd project.godot export_presets.cfg > artifacts/android_m03_tactical/source.sha256
+          python3 -B tools/prepare_m03_android_tactical.py qa_android_m03_tactical
+          sha256sum qa_android_m03_tactical/runner.{gd,tscn} > artifacts/android_m03_tactical/generated-runner.sha256
+          python3 - <<'PY'
+          from pathlib import Path
+          for path,pairs in [("project.godot",[('run/main_scene="res://scenes/Main.tscn"','run/main_scene="res://qa_android_m03_tactical/runner.tscn"')]),
+                             ("export_presets.cfg",[("architectures/x86_64=false","architectures/x86_64=true"),
+                              ("architectures/arm64-v8a=true","architectures/arm64-v8a=false"),
+                              ('package/unique_name="com.edwinrodri12.tarvoka"','package/unique_name="com.edwinrodri12.tarvoka.m03tacticalqa"'),
+                              ('package/name="TARVOKA"','package/name="TARVOKA M03 Tactical QA"')])]:
+              p=Path(path)
+              s=p.read_text()
+              for a,b in pairs:
+                  assert s.count(a)==1,a
+                  s=s.replace(a,b)
+              p.write_text(s)
+          PY
+          keytool -genkeypair -keystore /tmp/m03-tactical-qa.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 30 -storepass android -keypass android -dname "CN=TARVOKA disposable M03 render QA" >/dev/null 2>&1
+          ENGINE=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 120s "$ENGINE" --headless --path . --script res://tools/export_unit_atlas.gd
+          timeout 300s "$ENGINE" --headless --editor --path . --import --quit 2>&1 | tee artifacts/android_m03_tactical/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' artifacts/android_m03_tactical/import.log; then exit 1; fi
+          timeout 300s "$ENGINE" --headless --path . --export-debug Android build/TARVOKA-m03-tactical-qa.apk 2>&1 | tee artifacts/android_m03_tactical/export.log
+          if grep -E 'ERROR:|Assertion failed|Parse Error:' artifacts/android_m03_tactical/export.log; then exit 1; fi
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs build/TARVOKA-m03-tactical-qa.apk > artifacts/android_m03_tactical/signing.txt
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging build/TARVOKA-m03-tactical-qa.apk > artifacts/android_m03_tactical/badging.txt
+          grep -F "package: name='com.edwinrodri12.tarvoka.m03tacticalqa' versionCode='1'" artifacts/android_m03_tactical/badging.txt
+          unzip -Z1 build/TARVOKA-m03-tactical-qa.apk > artifacts/android_m03_tactical/entries.txt
+          grep -E '^lib/x86_64/libgodot_android[.]so$' artifacts/android_m03_tactical/entries.txt
+          if grep -E '^lib/(arm64-v8a|armeabi-v7a|x86)/' artifacts/android_m03_tactical/entries.txt; then exit 1; fi
+          sha256sum build/TARVOKA-m03-tactical-qa.apk > artifacts/android_m03_tactical/apk.sha256
+          bash -n tools/qa/m03_android_tactical.sh
+      - name: Run canonical M03 tactical assertions inside actual Android engine
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash tools/qa/m03_android_tactical.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-v139-android-tactical-evidence
+          path: artifacts/android_m03_tactical/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Erase disposable key
+        if: always()
+        run: rm -f /tmp/m03-tactical-qa.keystore
