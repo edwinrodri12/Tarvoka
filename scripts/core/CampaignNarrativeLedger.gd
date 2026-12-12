@@ -20,7 +20,9 @@ const Harbor = preload("res://scripts/core/CampaignHarborMission.gd")
 const HarborStore = preload("res://scripts/core/CampaignHarborStore.gd")
 const Pass = preload("res://scripts/core/CampaignPassMission.gd")
 const PassStore = preload("res://scripts/core/CampaignPassStore.gd")
-const CHAPTER_COUNT := 8
+const Depot = preload("res://scripts/core/CampaignDepotMission.gd")
+const DepotStore = preload("res://scripts/core/CampaignDepotStore.gd")
+const CHAPTER_COUNT := 9
 const EVIDENCE := {
     "meridian_integrity":["c03_hospital_operativo","c03_ruta_evacuacion_abierta","c05_corredor_conservado","c06_entregas_completadas"],
     "coalition_trust":["c01_ejercicio_aprobado","c04_puesto_intacto","c05_evacuacion_completa","c07_convoy_humanitario","c07_intercepcion_sin_fuego"],
@@ -68,6 +70,10 @@ static func _record(chapter: int,state: Dictionary) -> Dictionary:
             if not flags.is_empty():
                 decision["order"] = state["order"]
                 decision["valley_deployed"] = state["pivot"]
+        9:
+            flags = Depot.narrative_flags(state)
+            if not flags.is_empty():
+                decision["order"] = state["order"]
         _:
             return {}
     if flags.is_empty():
@@ -110,7 +116,7 @@ static func from_states(current: Array,archives: Array) -> Dictionary:
 
 static func snapshot() -> Dictionary:
     return from_states(
-        [FirstStore.load(),ReconStore.load(),RescueStore.load(),ConvoyStore.load(),EvacuationStore.load(),SupplyStore.load(),HarborStore.load(),PassStore.load()],
+        [FirstStore.load(),ReconStore.load(),RescueStore.load(),ConvoyStore.load(),EvacuationStore.load(),SupplyStore.load(),HarborStore.load(),PassStore.load(),DepotStore.load()],
         [FirstStore.load("user://tarvoka_campaign_c01_completed_v1.json"),
          ReconStore.load("user://tarvoka_campaign_c02_completed_v1.json"),
          RescueStore.load("user://tarvoka_campaign_c03_completed_v1.json"),
@@ -118,7 +124,8 @@ static func snapshot() -> Dictionary:
          EvacuationStore.load("user://tarvoka_campaign_c05_completed_v1.json"),
          SupplyStore.load("user://tarvoka_campaign_c06_completed_v1.json"),
          HarborStore.load("user://tarvoka_campaign_c07_completed_v1.json"),
-         PassStore.load("user://tarvoka_campaign_c08_completed_v1.json")])
+         PassStore.load("user://tarvoka_campaign_c08_completed_v1.json"),
+         DepotStore.load("user://tarvoka_campaign_c09_completed_v1.json")])
 
 # This factual recap is also usable in isolated scene tests. Optional road
 # preservation changes dialogue, not G16 stats or a new global resource.
