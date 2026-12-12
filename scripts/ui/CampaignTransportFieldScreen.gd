@@ -56,4 +56,4 @@ func _refresh() -> void:
     board.set_snapshot(_public_view(mission),selected,pending,{},active and not choosing)
     if not pending_order.is_empty():
         var action: String = pending_order.get_slice(":",0)
-        confirm.text = briefing.get("support_actions",{}).get(action,ACTIONS[action])
+        confirm.text = briefing.get("support_actions",{}).get(action,ACTIONS.get(action,"CONFIRMAR"))

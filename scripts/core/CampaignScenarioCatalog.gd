@@ -3,7 +3,11 @@ extends RefCounted
 # Chapters with the common checkpoint and completion contract. The original
 # chapters retain their own stores and gates for existing player profiles.
 const FIRST_CHAPTER := 14
-const LAST_CHAPTER := 29
+const LAST_CHAPTER := 30
+const Operation = preload("res://scripts/core/CampaignOperation.gd")
+const OPERATIONS := {
+    30:preload("res://scripts/core/CampaignAllianceBreak.gd")
+}
 const ENTRIES := {
     14:{
         "mission":preload("res://scripts/core/CampaignNightShiftMission.gd"),
@@ -120,15 +124,21 @@ const ENTRIES := {
 }
 
 static func entry(chapter: int) -> Dictionary:
+    if OPERATIONS.has(chapter):
+        var definition: Dictionary = OPERATIONS[chapter].definition()
+        return {"counterpart":definition["counterpart"],"briefing":definition["briefing"],
+            "objective":definition["objective"],"scene":"res://scenes/CampaignChapter%02d.tscn" % chapter}
     return ENTRIES.get(chapter,{})
 
-static func mission(chapter: int) -> GDScript:
+static func mission(chapter: int) -> Object:
+    if OPERATIONS.has(chapter):
+        return Operation.new(chapter,OPERATIONS[chapter].definition())
     return entry(chapter).get("mission")
 
 static func completed(chapter: int, state: Dictionary) -> bool:
-    var rules: GDScript = mission(chapter)
+    var rules: Object = mission(chapter)
     return rules != null and rules.completed(state)
 
 static func record(chapter: int, state: Dictionary) -> Dictionary:
-    var rules: GDScript = mission(chapter)
+    var rules: Object = mission(chapter)
     return rules.narrative_record(state) if rules != null else {}

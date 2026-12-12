@@ -7,7 +7,7 @@ const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Board = preload("res://scripts/ui/CampaignFieldBoard.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 
-var mission_rules: GDScript
+var mission_rules: Object
 var store: Object
 var checkpoint_path: String
 var completion_path: String
