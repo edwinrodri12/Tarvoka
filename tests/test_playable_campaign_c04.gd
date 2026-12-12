@@ -193,7 +193,9 @@ func _test() -> void:
     assert(requests.is_empty())
     var empty_progress: Dictionary = Access.progress_snapshot()
     assert(empty_progress["completed"].is_empty() and empty_progress["earned"].is_empty())
-    assert(empty_progress["status"][1] == "available" and empty_progress["status"][4] == "locked" and empty_progress["status"][50] == "planned")
+    assert(empty_progress["status"][1] == "available" and empty_progress["status"][4] == "locked")
+    for chapter in range(2,51):
+        assert(empty_progress["status"][chapter] == "locked")
     assert(Access.remember_c03(_complete_c03()))
     var progress: Dictionary = Access.progress_snapshot()
     assert(progress["completed"] == [3] and progress["earned"] == ["G05"])

@@ -217,7 +217,9 @@ Estructura de capítulo: briefing de 20–40 s → tablero y objetivos visibles 
 - C49–C50. CampaignMeridianHolds usa un mapa 24×18 con objetivos en tres dominios. CampaignPriceOfPeace selecciona el mandato por los resultados archivados. Godot 4.3 reprodujo las victorias, derrotas y los tres finales mediante decisiones anteriores, incluyendo las tres composiciones de apoyo aéreo.
 - C36–C40 integrados en `ccd27d8e` y C41–C45 en `6204049f`. C46–C48 pasaron su escena (49020970369). C49–C50 publicados en `8ec167fc` (#1702), con escena hasta el epílogo (49021341823) y APK de depuración (49021341843).
 - Integración. CampaignChapter01–07 ahora regresan al capítulo correspondiente. StoryChapterMenu y StoryCampaignMap comparten el progreso del acto visible. La prueba campaign_journey reutiliza partidas de los tests jugables para enlazar C01–C29 con las escenas C30–C50 en el mismo perfil de QA.
-- Punto de reanudación. Verificar CI del perfil completo, cronometraje del selector y fusiones finales. Android físico y calibración con jugadores pendientes.
+- C46–C48 integrados en f34c94da y C49–C50 en 12687264. La ejecución [49022087813](https://github.com/edwinrodri12/Tarvoka/actions/runs/49022087813) de a51a10f4 recorrió C01–C50 en un perfil aislado y confirmó 23 familias, 9 perfiles y Armisticio. Muestra inicial del selector de 11 selecciones en 1222 ms en CI. APK ARM64 de depuración verificado con apksigner y las 50 escenas empaquetadas.
+- Revisión de CampaignFieldBoard, CampaignFieldScreen, CampaignOperationScreen y StoryChapterMenu. Biomas visuales del juego, carreteras ocultas bajo niebla, cierre visible a 960 × 540 y reutilización del historial y de actos terminados. test_playable_campaign_c04 sustituye la expectativa obsoleta de que C50 seguía en diseño y exige C02–C50 bloqueados en un perfil nuevo.
+- Punto de reanudación. Revalidar cambios de interfaz y prueba de C04 en #1703. Android físico y calibración con jugadores pendientes.
 
 ## 8. Referencias de investigación (inspiración de principios, nunca copia)
 

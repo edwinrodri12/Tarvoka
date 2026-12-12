@@ -8,6 +8,9 @@ const Ledger = preload("res://scripts/core/CampaignNarrativeLedger.gd")
 
 @export var chapter: int
 
+# Decisions in earlier chapters are immutable during this screen's lifetime.
+var history: Dictionary = {}
+
 func _ready() -> void:
     mission_rules = Catalog.mission(chapter)
     store = ScenarioStore.new(chapter)
@@ -25,8 +28,12 @@ func _ready() -> void:
         "setup":_setup,"dynamic_markers":mission_rules.markers,"presentation":mission_rules.observed,
         "failures":failures,"closing":_closing,"night":spec.get("night",false)
     }
-    if chapter >= 41 and _allowed():
-        var history: Dictionary = Ledger.snapshot()["chapters"]
+    if (chapter >= 41 or spec.has("context")) and _allowed():
+        history = Ledger.snapshot()["chapters"]
+        for number in history.keys():
+            if number >= chapter:
+                history.erase(number)
+    if chapter >= 41 and not history.is_empty():
         briefing["optional"] += "\n"+Outcome.summary(history)
         if chapter == 49:
             briefing["optional"] += "\nMesa conjunta: integridad 5, confianza 4, transparencia 3, coste hasta 2 y supremacía menor que 4. Mando único: supremacía 4. Sin esos apoyos, la red se divide."
@@ -35,10 +42,7 @@ func _ready() -> void:
     super._ready()
 
 func _setup() -> Dictionary:
-    var records := {}
-    if mission_rules.spec.has("context"):
-        records = Ledger.snapshot()["chapters"]
-    return mission_rules.begin(records)
+    return mission_rules.begin(history)
 
 func _closing(state: Dictionary) -> String:
     var ending: Variant = mission_rules.spec["closing"]

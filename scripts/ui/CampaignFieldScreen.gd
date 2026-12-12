@@ -19,6 +19,9 @@ var pending := Vector2i(-1,-1)
 var pending_order := ""
 var board: Control
 var zoom_button: Button
+var briefing_scroll: ScrollContainer
+var instructions: VBoxContainer
+var return_button: Button
 var status_label: Label
 var radio: Label
 var notice: Label
@@ -56,12 +59,13 @@ func _ready() -> void:
     title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
     zoom_button = _button(header,"ACERCAR",_zoom)
-    _button(header,"VOLVER",_back)
+    return_button = _button(header,"VOLVER",_back)
     var columns := HBoxContainer.new()
     columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
     columns.add_theme_constant_override("separation",10)
     frame.add_child(columns)
     board = Board.new()
+    board.set_region(mission_rules.CHAPTER)
     board.night = briefing.get("night",false)
     board.player_faction = briefing["faction"]
     board.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -73,17 +77,20 @@ func _ready() -> void:
     columns.add_child(side)
     var panel := VBoxContainer.new()
     side.add_child(panel)
-    var scroll := ScrollContainer.new()
-    scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-    scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-    panel.add_child(scroll)
+    briefing_scroll = ScrollContainer.new()
+    briefing_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    briefing_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    panel.add_child(briefing_scroll)
     var detail := VBoxContainer.new()
     detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    scroll.add_child(detail)
-    _label(detail,briefing["objective"],16)
-    _label(detail,briefing["optional"],14)
+    briefing_scroll.add_child(detail)
     status_label = _label(detail,"",16)
+    status_label.add_theme_color_override("font_color",Chrome.GOLD)
     radio = _label(detail,briefing["opening"],15)
+    instructions = VBoxContainer.new()
+    detail.add_child(instructions)
+    _label(instructions,briefing["objective"],16)
+    _label(instructions,briefing["optional"],14)
     notice = _label(panel,"",14)
     notice.add_theme_color_override("font_color",Chrome.GOLD)
     begin = _button(panel,"INICIAR MISIÓN",_begin)
@@ -218,6 +225,11 @@ func _clear() -> void:
 func _refresh() -> void:
     var active: bool = mission.get("status") == "active"
     var choosing: bool = active and mission_rules.choice_pending(mission)
+    var finished := not active and not mission.is_empty()
+    instructions.visible = not finished
+    return_button.text = "MAPA DE CAMPAÑA" if finished else "VOLVER"
+    if finished or choosing or not pending_order.is_empty():
+        briefing_scroll.scroll_vertical = 0
     begin.visible = mission.is_empty()
     begin.disabled = not _allowed() if mission.is_empty() else true
     choices.visible = choosing
@@ -236,9 +248,11 @@ func _refresh() -> void:
         board.attack_tiles = briefing["coverage"].call(view,selected,pending if pending_order.begins_with("move:") else Vector2i(-1,-1))
     board.set_snapshot(_public_view(view),selected,pending,mission_rules.reachable(view,selected) if active and not choosing else {},active and not choosing)
     zoom_button.visible = board.grid().x > 10
+    status_label.visible = not mission.is_empty() or begin.disabled
     if mission.is_empty():
         status_label.text = briefing["locked"] if begin.disabled else ""
         return
+    var previous_message := radio.text
     match mission["status"]:
         "won":
             status_label.text = briefing["victory"]
@@ -257,6 +271,8 @@ func _refresh() -> void:
         radio.text = briefing["events"][mission["events_seen"].back()]
     else:
         radio.text = briefing["opening"]
+    if previous_message != radio.text:
+        briefing_scroll.scroll_vertical = 0
 
 func _zoom() -> void:
     board.toggle_zoom()

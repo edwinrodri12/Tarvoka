@@ -44,6 +44,12 @@ func _issue(screen: Control, order: String) -> void:
     assert(screen.mission["history"].size() == count+1,order)
 
 func _run() -> void:
+    var terrain_board := preload("res://scripts/ui/CampaignFieldBoard.gd").new()
+    terrain_board.view = {"field":{"terrain":[["road","road"]]},"explored":{Vector2i.ZERO:true}}
+    assert(terrain_board._road_links(Vector2i.ZERO).is_empty())
+    terrain_board.view["explored"][Vector2i.RIGHT] = true
+    assert(terrain_board._road_links(Vector2i.ZERO) == [Vector2i.RIGHT])
+    terrain_board.free()
     assert(not Access.can_start_scenario(30))
     Journey.through_orders()
     assert(Access.can_start_scenario(29))
@@ -64,6 +70,9 @@ func _run() -> void:
         await process_frame
         assert(not screen.begin.disabled)
         screen.begin.pressed.emit()
+        assert(screen.instructions.visible)
+        if number == 49:
+            assert(screen.board.biome == "coastal")
         var storage := Store.new(number)
         for order in Routes.ROUTES[number]:
             _issue(screen,order)
@@ -80,6 +89,9 @@ func _run() -> void:
         assert(screen.mission["status"] == "won" and screen.mission == storage.load(storage.archive_path()))
         await process_frame
         await process_frame
+        assert(not screen.instructions.visible and screen.briefing_scroll.scroll_vertical == 0)
+        assert(screen.status_label.visible and not screen.radio.text.is_empty())
+        assert(screen.radio.get_global_rect().end.y <= screen.briefing_scroll.get_global_rect().end.y + 1.0)
         var directory := OS.get_environment("TARVOKA_OPERATION_RENDER_DIR")
         if not directory.is_empty():
             var image: Image = viewport.get_texture().get_image()
@@ -101,6 +113,7 @@ func _run() -> void:
     for number in [1,10,11,20,21,30,31,40,41,49,50]:
         menu.focus_chapter(number)
         assert(not menu._play.disabled and menu._status.text.contains("COMPLETADO"))
+    assert(menu._finished_acts.size() == 5)
     menu._launch_selected()
     assert(requests == [50])
     print("PASS C01-C50 profile, 23 families, 9 profiles, selector sample ms ",Time.get_ticks_msec()-start)
