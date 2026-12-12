@@ -1,0 +1,77 @@
+name: TARVOKA save reset permission regression
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'scripts/core/SaveStore.gd'
+      - 'scripts/core/SaveCodec.gd'
+      - 'scripts/core/BattleSession.gd'
+      - 'tests/test_save_reset_permissions.gd'
+      - 'tests/helpers/ExternalQaProfile.gd'
+      - 'tests/helpers/IsolatedProfileProbe.gd'
+      - '.github/workflows/save-reset-permissions.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/core/SaveStore.gd'
+      - 'scripts/core/SaveCodec.gd'
+      - 'scripts/core/BattleSession.gd'
+      - 'tests/test_save_reset_permissions.gd'
+      - 'tests/helpers/ExternalQaProfile.gd'
+      - 'tests/helpers/IsolatedProfileProbe.gd'
+      - '.github/workflows/save-reset-permissions.yml'
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/reset-godot.zip
+          unzip -q /tmp/reset-godot.zip -d /tmp
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --version
+      - name: Verify real reset permission failures without touching a player profile
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          profile="$(mktemp -d /tmp/tarvoka-reset-permissions.XXXXXXXX)"
+          trap 'sudo chown -R "$(id -u):$(id -g)" "$profile"; rm -rf -- "$profile"' EXIT
+          export TARVOKA_QA_PROFILE="$profile"
+          export HOME="$profile/home" XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache" XDG_STATE_HOME="$profile/state" TMPDIR="$profile/tmp"
+          mkdir -p "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME" "$TMPDIR"
+          engine=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 120s "$engine" --headless --editor --path . --import --quit 2>&1 | tee "$profile/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$profile/import.log"; then exit 1; fi
+          timeout 30s "$engine" --headless --path . --script res://tests/helpers/IsolatedProfileProbe.gd 2>&1 | tee "$profile/probe.log"
+          grep -Fxq 'PASS isolated QA profile probe' "$profile/probe.log"
+          timeout 40s "$engine" --headless --path . --script res://tests/test_save_reset_permissions.gd -- prepare 2>&1 | tee "$profile/prepare.log"
+          grep -Fxq 'PASS reset permission fixture: eleven isolated cases prepared with real snapshots' "$profile/prepare.log"
+          fixture="$(sed -n 's/^RESET_PERMISSION_FIXTURE_DIR=//p' "$profile/prepare.log")"
+          test "$fixture" = "$XDG_DATA_HOME/godot/app_userdata/TARVOKA/reset_permission_qa"
+          test -d "$fixture"
+          for name in protected_backup_corrupt protected_backup_only protected_backup_valid protected_primary_corrupt protected_primary_valid; do
+            dir="$fixture/$name"
+            test -d "$dir" && test ! -L "$dir"
+            sudo chown root:root "$dir" "$dir/permission-probe.txt"
+            sudo chmod 1777 "$dir"
+            case "$name" in
+              protected_backup_*) sudo chown root:root "$dir/battle.json.bak"; sudo chmod 0644 "$dir/battle.json.bak";;
+              protected_primary_*) sudo chown root:root "$dir/battle.json"; sudo chmod 0644 "$dir/battle.json";;
+            esac
+          done
+          timeout 60s "$engine" --headless --path . --script res://tests/test_save_reset_permissions.gd -- verify 2>&1 | tee "$profile/verify.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$profile/verify.log" "$profile/prepare.log" "$profile/probe.log"; then exit 1; fi
+          grep -Fxq 'PASS reset promotion permissions: six refused replacements preserve valid checkpoint; five successful resets cannot recover old campaigns' "$profile/verify.log"
+      - name: Verify legacy store and recovery contracts
+        run: |
+          set -euo pipefail
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --timeout 90 \
+            --require-receipt tests/test_save_store.gd 'PASS save recovery matrix: 40 primary/backup/staging combinations, read-only recovery' \
+            --require-receipt tests/test_save_recovery.gd 'PASS recovery: valid backup, damaged primary, preserved backup, deliberate new game' \
+            tests/test_save_store.gd tests/test_save_recovery.gd
