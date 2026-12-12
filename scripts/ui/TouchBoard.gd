@@ -58,6 +58,9 @@ const AI_PRESENTATION_INTERVAL := 0.60
 var autosave_enabled := false # Enabled by Main after board initializes; tests opt in explicitly.
 var autosave_path := "user://tarvoka_autosave_v1.json"
 var autosave_warning := ""
+# A failed New Game save must not turn the old battle into the new
+# battle's recovery point on the next ordinary autosave.
+var _autosave_reset_pending := false
 var campaign_locked := false
 var campaign_markers: Array[Vector2i] = []
 var selected_id := ""
@@ -1738,6 +1741,10 @@ func load_game(path: String = SaveStore.DEFAULT_PATH) -> bool:
     if restored.is_empty():
         message = "No se pudo cargar la partida."
         return false
+    # Selecting the autosave slot in the saved-games menu also abandons
+    # an uncommitted reset. Loading an independent manual slot does not.
+    if path == autosave_path:
+        _autosave_reset_pending = false
     _reset_ai_presentation()
     _reset_battle_interaction()
     state = restored
@@ -1789,6 +1796,8 @@ func resume_autosave() -> bool:
     var restored: Dictionary = report["state"]
     if restored.is_empty():
         return false
+    # Explicitly restoring the committed battle abandons an unsaved reset.
+    _autosave_reset_pending = false
     _reset_ai_presentation()
     _reset_battle_interaction()
     state = restored
@@ -1824,7 +1833,11 @@ func resume_autosave() -> bool:
 func _write_autosave(retain_previous: bool = true) -> bool:
     if not autosave_enabled:
         return false
-    var ok: bool = SaveStore.save(state, autosave_path, retain_previous)
+    if not retain_previous:
+        _autosave_reset_pending = true
+    var ok: bool = SaveStore.save(state, autosave_path, not _autosave_reset_pending)
+    if ok:
+        _autosave_reset_pending = false
     # An interrupted or unwritable save must not silently imply progress is safe.
     autosave_warning = "" if ok else "Atencion: no se pudo guardar automaticamente. Guarda la partida manualmente."
     return ok

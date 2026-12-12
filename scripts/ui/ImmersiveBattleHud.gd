@@ -36,6 +36,9 @@ var board: Control
 var top_bar: PanelContainer
 var faction_crest: TextureRect
 var turn_label: Label
+var turn_status: VBoxContainer
+var autosave_notice: Label
+var _last_autosave_warning := ""
 var game_label: Label
 var credits_label: Label
 var weather_label: Label
@@ -75,7 +78,9 @@ func _ready() -> void:
     mouse_filter = Control.MOUSE_FILTER_IGNORE
     set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     _build()
+    visibility_changed.connect(_sync_autosave_processing)
     hide()
+    _sync_autosave_processing()
 
 func _label(parent: Node, message: String, font_size: int, color: Color) -> Label:
     var label := Label.new()
@@ -111,10 +116,22 @@ func _build() -> void:
     faction_crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
     faction_crest.mouse_filter = Control.MOUSE_FILTER_IGNORE
     top_content.add_child(faction_crest)
-    turn_label = _label(top_content,"TURNO",15,Chrome.TEXT)
+    # The save warning shares the turn slot: no extra horizontal button
+    # or interactive overlay on the battlefield.
+    turn_status = VBoxContainer.new()
+    turn_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    turn_status.alignment = BoxContainer.ALIGNMENT_CENTER
+    turn_status.add_theme_constant_override("separation",0)
+    top_content.add_child(turn_status)
+    turn_label = _label(turn_status,"TURNO",15,Chrome.TEXT)
     turn_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
     turn_label.clip_text = true
     turn_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+    autosave_notice = _label(turn_status,"SIN GUARDAR",11,Color("#FFC078"))
+    autosave_notice.name = "AvisoAutoguardadoMovil"
+    autosave_notice.clip_text = true
+    autosave_notice.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+    autosave_notice.hide()
     game_label = _label(top_content,"TARVOKA",23,Chrome.GOLD)
     game_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     game_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -353,6 +370,41 @@ func attach_board(next_board: Control) -> void:
     if radar != null:
         radar.call("set_board",board)
         radar.custom_minimum_size = Vector2.ZERO
+    _refresh_autosave_notice()
+
+func _sync_autosave_processing() -> void:
+    # Only a visible HUD polls this single presentation string. The battle
+    # summary hash deliberately does not include a disk failure.
+    set_process(is_visible_in_tree())
+    if is_visible_in_tree():
+        _refresh_autosave_notice()
+
+func _process(_delta: float) -> void:
+    _refresh_autosave_notice()
+
+func _refresh_autosave_notice() -> void:
+    if autosave_notice == null:
+        return
+    var warning := ""
+    if is_instance_valid(board) and "autosave_warning" in board:
+        warning = str(board.get("autosave_warning"))
+    if warning == _last_autosave_warning:
+        return
+    _last_autosave_warning = warning
+    autosave_notice.visible = not warning.is_empty()
+    autosave_notice.tooltip_text = warning
+    _layout_turn_status()
+
+func _layout_turn_status() -> void:
+    if turn_status == null or autosave_notice == null:
+        return
+    turn_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL if compact_phone else Control.SIZE_FILL
+    var width: float = 0.0 if compact_phone else 180.0
+    if autosave_notice.visible:
+        var font := autosave_notice.get_theme_font("font")
+        var font_size := autosave_notice.get_theme_font_size("font_size")
+        width = maxf(width,ceilf(font.get_string_size(autosave_notice.text,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x)+2.0)
+    turn_status.custom_minimum_size.x = width
 
 # An untrusted or incomplete snapshot must not select a viewer or
 # manufacture a live turn by coercing strings/bools into faction IDs.
@@ -427,6 +479,7 @@ func bind_order_advisory(order: Dictionary, move: Dictionary, attack: Dictionary
     order_advisory.show()
 
 func refresh_from_board() -> void:
+    _refresh_autosave_notice()
     pending_order_available=false
     _advisory_state_ref={}
     _advisory_order_ref={}
@@ -602,8 +655,9 @@ func reflow_for_size(viewport: Vector2) -> void:
     turn_label.add_theme_font_size_override("font_size",12 if compact_phone else 15)
     # A clipped label has no intrinsic width. The old compact row hid the
     # only expanding sibling (game_label), collapsing the turn title.
-    turn_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL if compact_phone else Control.SIZE_FILL
-    turn_label.custom_minimum_size.x = 0.0 if compact_phone else 180.0
+    turn_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    turn_label.custom_minimum_size.x = 0.0
+    _layout_turn_status()
     turn_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
     idle_label.clip_text = true
     idle_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS

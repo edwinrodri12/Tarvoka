@@ -197,19 +197,102 @@ Esto certifica el procedimiento ensayado, no demuestra que el transporte
 incremental sea la causa ni garantiza el comportamiento de todos los
 instaladores o revisiones.
 
-### Arranque jugable y modo offline (candidatos)
+### Arranque jugable y recuperación gráfica (defecto abierto)
 
-El [PR #1645](https://github.com/edwinrodri12/Tarvoka/pull/1645)
-(`4d63716b`) exporta Main sin reemplazar la escena, en paquete aislado
-x86_64, verifica APK, primer plano, segundo plano, resume con el mismo PID,
-relanzamiento en frío, capturas de pantalla y errores de runtime/ANR.
-Sus pruebas Android están en curso al corte de este registro.
+El [PR #1645](https://github.com/edwinrodri12/Tarvoka/pull/1645) exporta
+Main original, sin reemplazar la escena, en paquete aislado x86_64.
+Se conservan las evidencias negativas del 10 y 11 de diciembre (EST):
+
+| Run / candidato | Evidencia real |
+| --- | --- |
+| [48637186152](https://github.com/edwinrodri12/Tarvoka/actions/runs/48637186152) / `4d63716b` | CI verde con heurística débil; artefacto 16451512128 mostró aviso inmersivo sobre el menú y 69% negro en resume. No certificó recuperación visual. |
+| [48639514129](https://github.com/edwinrodri12/Tarvoka/actions/runs/48639514129) / `c78d7bb2` | Fallo del comprobador de foco (windows-only no expone mCurrentFocus), artefacto 16452023193. Se corrigió para consultar DisplayContent. |
+| [48641010585](https://github.com/edwinrodri12/Tarvoka/actions/runs/48641010585) / `15fa4c8b` | Foco/actividad correctos; ambas aperturas en frío aún mostraban splash de Godot, resume completamente negro. Artefacto 16454037198. |
+| [48917164132](https://github.com/edwinrodri12/Tarvoka/actions/runs/48917164132) / `76b35ffd` | 11/11 fixtures Python, exportación y arranque visual PASS parcial (dos frames de menú a 18.130/24.309s de muestreo); resume FAIL en ventana de 120s, 22/22 PNG idénticas y negras con PID 2727 conservado. Artefacto 16591039291, 62 archivos, CRC ZIP válido. |
+
+El último log de recuperación registró OnResume, BufferQueue abandonado,
+EGL_BAD_SURFACE (0x300d) y aviso GLSurfaceView. El renderer Compatibility
+usa ANGLE/SwiftShader bajo el emulador API33 x86_64 con
+`-gpu lavapipe` (gfxstream, gles_mode_selected:swangle).
+No atribuir causa exclusivamente a Godot, a Main o al driver, ni inferir
+que afecta a un teléfono ARM64 físico. El menú inicial limpio mostró
+también una pequeña superposición de indicadores tácticos en el
+encabezado, registrada para el frente UI/HUD sin modificar sus fuentes.
+
+El gate corregido espera hasta 120s por fase, exige dos frames consecutivos
+de tamaño constante, mismo PID y foco, sin aviso y con contenido en
+ambos bordes. Conserva todos los intentos, recibos y logs; no cambia
+el motor, no reinicia el proceso para fabricar una recuperación.
+Las otras tres CI del candidato 76b35ffd pasaron. No integrar #1645
+hasta certificar recuperación visual y revisar capturas reales.
+
+### Control diferencial y repetibilidad de recuperación
+
+El [PR #1649](https://github.com/edwinrodri12/Tarvoka/pull/1649)
+(`9f260705`, base rama #1645, no main) pasó 4/4 CI.
+Su [run 48917861448](https://github.com/edwinrodri12/Tarvoka/actions/runs/48917861448)
+(job 150449288938, artifact 16591487842, checkout real 116a701a)
+ejecutó una escena mínima Godot 4.3, sin lógica de juego ni shaders,
+con el mismo renderer, viewport, ABI y backend ANGLE/SwiftShader.
+Se verificó CRC del ZIP y tres capturas 2280×1080 con 12/12 sectores,
+3/3 sectores por borde y 0% negro. PID 3688 en launch/resume,
+4812 en relaunch; readiness 10.551/8.345/8.101s.
+No hubo EGL_BAD_SURFACE en sus logs de proceso. El control mínimo
+funcionó; no acredita recuperación del juego ni excluye un problema
+intermitente del backend bajo carga.
+
+El [PR #1655](https://github.com/edwinrodri12/Tarvoka/pull/1655)
+(`a1b79411`) fijó exactamente el checkout fallido `ba571f4a4837ab051aa504f74c190a21f4ecd85e`.
+Sólo en una copia descartable se añadió un autoload que registra
+notificaciones, Engine.get_process_frames, frame_post_draw, visibilidad
+y viewport; solicita una invalidación visible una única vez después
+de 30s de resume. No modifica Main, TouchBoard ni SaveStore.
+El [run 48920227049](https://github.com/edwinrodri12/Tarvoka/actions/runs/48920227049)
+(job 150457306340, artefacto 16593415225, harness checkout 102cecb7)
+aprobó launch/resume/relaunch (17.921/6.288/12.196s).
+ZIP CRC válido, 63 entradas, tres PNG 2280×1080 del menú completo
+con el mismo SHA-256 b5ed04f35c7f7dd7f320031ccaae6980ab72a111fdae7b8d914d9242832102ed.
+PID 3493 conservado, relaunch 5371. El log contiene EGL_BAD_SURFACE
+en la transición, pero posteriormente OnResume y nueve avances
+de proceso y nueve post_draw durante 6867ms; árbol no pausado y
+Main visible. No se ejecutó redraw_requested. Este PASS demuestra
+que la variante instrumentada pudo recuperarse, no que la sonda
+repare el defecto ni que un único éxito certifique repetibilidad.
+
+La rama `faro/android-resume-probe-analysis-staged-20261211`
+(`794b9fb4`) conserva el analizador de telemetría y 9/9 fixtures
+locales exactas. Ejecutado sobre el artefacto real, devolvió
+SHORT_ENGINE_OBSERVATION, visual_readiness PASS, process_frame_delta 9,
+post_draw_delta 9, intervention null. Los contadores no prueban
+presentación por sí mismos. La rama `6ace8f86` prepara un control
+adicional que oculta sólo main_layout bajo la portada opaca, sin
+detener lógica/IA, sin editar producción; no ejecutado.
+Las muestras EGL app_time_stats sugieren una carga de render mayor
+en Main (arranque, media ponderada 2605.45ms sobre 11 muestras)
+que en stock (156.35ms sobre 67 muestras), con ventanas y workloads
+distintos. No son FPS ni medida comparable de rendimiento físico.
+
+El [PR #1657](https://github.com/edwinrodri12/Tarvoka/pull/1657)
+(`165da8d9`) repite tres ciclos sobre el snapshot fallido original,
+sin sonda. Después de cada resume exige PID y portada inicial,
+dos capturas de transición al pulsar Ajustes y retorno a portada,
+sin cambiar preferencias. Coordenadas fijas sólo para el emulador
+2280×1080 y snapshot. 7/7 fixtures locales exactas del verificador.
+El resultado nativo está pendiente; revisar manualmente las pantallas
+antes de afirmar navegación. No integrar #1645 hasta resolver el
+defecto intermitente o delimitarlo con evidencia reproducible.
+
+### Modo offline (candidato)
+
 La rama dependiente `faro/android-playable-offline-staged-20261210`
-(`07bc81ec`) añade prueba de modo avión sin red predeterminada antes,
-durante y después de los arranques, y diagnósticos de memoria y gráficos.
-16/16 fixtures locales del host con ADB simulado; no es evidencia offline
-en Android ni prueba de rendimiento de un teléfono. No declarar arranque,
-offline o experiencia de juego certificados hasta recibir resultados nativos.
+(`e152fd43`) añade modo avión sin default network antes/después de
+arranques, diagnósticos de memoria y gráficos y espera visual acotada.
+22/22 métodos de host locales con ADB simulado (18.021s),
+script/helper/test blobs exactos. Las siete pruebas enfocadas del helper
+de readiness (incluidas capturas reales rechazadas) pasaron localmente;
+las 11 fixtures del candidato activo pasaron en CI. El modo offline
+no se ha ejecutado en Android. Reconciliar tras certificar recuperación.
+No cambiar Godot 4.3, renderer de entrega ni mecánicas por un fallo de QA.
 
 ### Validación final de actualización en dispositivo (pendiente)
 

@@ -16,6 +16,7 @@ on:
       - 'tests/test_camp_order_hud.gd'
       - 'tests/test_camp_map_overlays.gd'
       - 'tests/helpers/ExternalQaProfile.gd'
+      - 'tests/helpers/IsolatedProfileProbe.gd'
       - 'tools/run_isolated_godot_qa.py'
       - '.github/workflows/a08-ai-movement-live.yml'
   push:
@@ -48,6 +49,7 @@ on:
       - 'tests/test_camp_order_hud.gd'
       - 'tests/test_camp_map_overlays.gd'
       - 'tests/helpers/ExternalQaProfile.gd'
+      - 'tests/helpers/IsolatedProfileProbe.gd'
       - 'tools/run_isolated_godot_qa.py'
       - '.github/workflows/a08-ai-movement-live.yml'
   workflow_dispatch:
@@ -135,9 +137,7 @@ jobs:
       - name: Verify integrated camp HUD lifecycle
         run: |
           set -euo pipefail
-          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 python3 tools/run_isolated_godot_qa.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --renderer gl_compatibility --timeout 170 tests/test_camp_order_hud.gd 2>&1 | tee /tmp/a08-camp-hud.log
-          grep -Fxq 'PASS isolated QA profile probe' /tmp/a08-camp-hud.log
-          grep -Fxq 'PASS camp_order_hud profile isolation: live Main and disk fixtures use temporary player data' /tmp/a08-camp-hud.log
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 python3 tools/run_isolated_godot_qa.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --renderer gl_compatibility --timeout 170 --require-receipt tests/test_camp_order_hud.gd 'PASS camp_order_hud profile isolation: live Main and disk fixtures use temporary player data' --require-receipt tests/test_camp_order_hud.gd 'PASS camp order HUD: opt-in real 3D, explicit confirmation, cancellation, separate structural target, save and restore lifecycle' tests/test_camp_order_hud.gd 2>&1 | tee /tmp/a08-camp-hud.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-camp-hud.log; then exit 1; fi
           grep -F 'PASS camp live AI playback:' /tmp/a08-camp-hud.log
           grep -F 'PASS camp order HUD:' /tmp/a08-camp-hud.log
@@ -145,18 +145,13 @@ jobs:
         run: |
           set -euo pipefail
           for name in camp_battle_3d camp_map_overlays; do
-            if [ "$name" = camp_map_overlays ]; then
-              timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 python3 tools/run_isolated_godot_qa.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --renderer gl_compatibility --timeout 230 "tests/test_${name}.gd" 2>&1 | tee "/tmp/a08-${name}.log"
-              grep -Fxq 'PASS isolated QA profile probe' "/tmp/a08-${name}.log"
-              grep -Fxq 'PASS camp_map_overlays profile isolation: temporary player data preserved through native scene lifecycle' "/tmp/a08-${name}.log"
-            else
-            timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/test_${name}.gd" 2>&1 | tee "/tmp/a08-${name}.log"
-            fi
+            timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 python3 tools/run_isolated_godot_qa.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --renderer gl_compatibility --timeout 230 "tests/test_${name}.gd" 2>&1 | tee "/tmp/a08-${name}.log"
             if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "/tmp/a08-${name}.log"; then exit 1; fi
           done
           grep -F 'PASS camp ambiguous 3D cells:' /tmp/a08-camp_battle_3d.log
           grep -F 'PASS native tactical camps:' /tmp/a08-camp_battle_3d.log
           grep -F 'PASS camp ambiguous public cells:' /tmp/a08-camp_map_overlays.log
+          grep -Fxq 'PASS camp_map_overlays profile isolation: temporary player data preserved through native scene lifecycle' /tmp/a08-camp_map_overlays.log
           grep -F 'PASS camp map overlays:' /tmp/a08-camp_map_overlays.log
       - name: Verify integrated M07 native tactical navigation
         run: |
