@@ -100,6 +100,8 @@ func _available(state: Dictionary, task: String) -> bool:
     var item: Dictionary = spec["tasks"][task]
     if task in state["done"] or not _met(state,item.get("after",[])):
         return false
+    if item.has("opening") and state["context"] != item["opening"]:
+        return false
     if item.has("route") and state["decision"] != item["route"]:
         return false
     if item.get("hidden",false) and not Visibility.explored_cells(state["field"],0).has(item["cell"]):

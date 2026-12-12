@@ -44,14 +44,48 @@ func _initialize() -> void:
         var path: Array = Routes.ROUTES[40].duplicate()
         path[-1] = decision
         _branch(40,path,decision)
+    _alternative_ending(records,"iron")
+    _alternative_ending(records,"borders")
+    assert(records[50]["decision"]["opening"] == "armistice")
     print("PASS campaign operations: tactical routes, defeats, replay and immutable state")
     quit()
 
-func _branch(number: int, path: Array, choice: String) -> void:
+func _alternative_ending(base: Dictionary, ending: String) -> void:
+    var records := base.duplicate(true)
+    records.erase(49)
+    records.erase(50)
+    records[36] = _branch(36,["secure","move:H:6:3","task:technician","end","move:H:6:5","task:families","end",
+        "move:H:2:4","task:shelter","end","task:yard"],"secure")
+    records[40] = _branch(40,Routes.ROUTES[40].slice(0,-1)+["delay"],"delay")
+    records[45] = _branch(45,Routes.ROUTES[45].slice(0,-1)+["retain"],"retain")
+    var finale: Array = Routes.ROUTES[50].duplicate()
+    var mandate := "joint"
+    var coalition := "local"
+    if ending == "iron":
+        records[42] = _branch(42,Routes.ROUTES[42].slice(0,-1)+["factory"],"factory")
+        records[46] = _branch(46,["cover","move:U:6:3","attack:U:P","move:I:3:3","task:west","end",
+            "move:I:5:3","end","move:I:7:3","task:east"],"cover")
+        mandate = "command"
+        coalition = "force"
+        finale[finale.find("move:I:3:3")] = "move:I:5:4"
+        finale[finale.find("move:I:3:2")] = "move:I:7:4"
+        finale[finale.find("task:commission")] = "task:control"
+    else:
+        finale[finale.find("move:I:3:3")] = "move:I:3:5"
+        finale[finale.find("move:I:3:2")] = "move:I:2:6"
+        finale[finale.find("task:commission")] = "task:partition"
+    records[49] = _branch(49,Routes.ROUTES[49].slice(0,-1)+[mandate],mandate,records)
+    assert(records[49]["decision"]["opening"] == coalition)
+    records[50] = _branch(50,finale,"",records)
+    assert(records[50]["decision"]["opening"] == ending)
+    print("PASS C50 "+ending)
+
+func _branch(number: int, path: Array, choice: String, records := {}) -> Dictionary:
     var op := Catalog.mission(number)
-    var state: Dictionary = op.begin({})
+    var state: Dictionary = op.begin(records)
     for command in path:
         var result: Dictionary = op.act(state,command)
         assert(result["valid"],command)
         state = result["state"]
     assert(op.completed(state) and op.narrative_record(state)["decision"]["choice"] == choice)
+    return op.narrative_record(state)

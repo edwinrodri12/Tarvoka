@@ -28,6 +28,8 @@ func _ready() -> void:
     if chapter >= 41 and _allowed():
         var history: Dictionary = Ledger.snapshot()["chapters"]
         briefing["optional"] += "\n"+Outcome.summary(history)
+        if chapter == 49:
+            briefing["optional"] += "\nMesa conjunta: integridad 5, confianza 4, transparencia 3, coste hasta 2 y supremacía menor que 4. Mando único: supremacía 4. Sin esos apoyos, la red se divide."
         if chapter < 49:
             briefing["optional"] += "\nLa cooperación y las pruebas favorecen el armisticio. El control militar favorece la hegemonía. El aislamiento divide la red."
     super._ready()
