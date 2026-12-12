@@ -1,0 +1,17 @@
+name: TARVOKA M03 retained exact package contract
+on:
+  push:
+    branches: [qa/m03-retained-package-contract-20261211]
+    paths: ['.github/workflows/m03-retained-package-contract.yml','tools/recover_m03_review_bundle.py','tools/test_recover_m03_review_bundle.py']
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reject corrupt or substituted review packages
+        run: python3 -B -m unittest discover -s tools -p 'test_recover_m03_review_bundle.py' -v
