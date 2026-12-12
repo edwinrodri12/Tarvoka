@@ -11,6 +11,9 @@ trap collect EXIT
 adb shell getprop ro.product.cpu.abilist > "$OUT/device_abis.txt"
 grep -F x86_64 "$OUT/device_abis.txt"
 adb shell getprop ro.build.version.sdk > "$OUT/device_sdk.txt"
+adb shell getprop ro.build.type > "$OUT/device_build_type.txt"
+adb shell getprop ro.debuggable > "$OUT/device_debuggable.txt"
+adb version > "$OUT/adb-version.txt"
 # This job must start with a fresh isolated QA package. Never clear or uninstall
 # an existing package to manufacture successful persistence.
 adb shell pm list packages "$PKG" > "$OUT/initial-packages.txt"
@@ -36,7 +39,10 @@ reject_install() {
   local stage="$1" apk="$2" error="$3" expected_version="$4" baseline="$5"
   # Exit status and the PackageManager's specific reason are both required.
   # Never add -d, uninstall, or clear app data to make the test pass.
-  if adb install -r "$apk" > "$OUT/$stage-install.txt" 2>&1; then
+  if adb install --no-incremental --no-streaming -r "$apk" > "$OUT/$stage-install.txt" 2>&1; then
+    cat "$OUT/$stage-install.txt" >&2
+    adb shell dumpsys package "$PKG" > "$OUT/$stage-unexpected-package.txt" || true
+    snapshot "$stage-unexpected" || true
     echo "Unexpected successful incompatible installation: $stage" >&2
     return 1
   fi
@@ -72,14 +78,14 @@ launch() {
   test -s "$OUT/$stage-receipt.json"
   adb shell am force-stop "$PKG"
 }
-adb install build/TARVOKA-update-qa-v1.apk | tee "$OUT/install-v1.txt"
+adb install --no-incremental --no-streaming build/TARVOKA-update-qa-v1.apk | tee "$OUT/install-v1.txt"
 grep -Fxq Success "$OUT/install-v1.txt"
 version seed 1
 launch seed
 snapshot seed
 reject_install wrong-signer build/TARVOKA-update-qa-wrong-key.apk INSTALL_FAILED_UPDATE_INCOMPATIBLE 1 seed
 # No clear/uninstall/downgrade flags: real Android PackageManager update.
-adb install -r build/TARVOKA-update-qa-v2.apk | tee "$OUT/install-v2.txt"
+adb install --no-incremental --no-streaming -r build/TARVOKA-update-qa-v2.apk | tee "$OUT/install-v2.txt"
 grep -Fxq Success "$OUT/install-v2.txt"
 version upgrade 2
 snapshot before-launch

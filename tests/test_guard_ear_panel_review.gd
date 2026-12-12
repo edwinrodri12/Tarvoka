@@ -24,6 +24,7 @@ func _ear_maps(mat:StandardMaterial3D)->Dictionary:
         if im==null or im.get_size()!=EarPanel.SIZE or not im.has_mipmaps():return {}
         images.append(im)
         bytes+=im.get_data().size()
+    if images[0].get_format()!=Image.FORMAT_RGB8 or images[1].get_format()!=Image.FORMAT_R8 or images[2].get_format()!=Image.FORMAT_RGB8 or mat.roughness_texture_channel!=BaseMaterial3D.TEXTURE_CHANNEL_RED:return {}
     var dark:int=0
     var relief:int=0
     for y in range(EarPanel.SIZE.y):
@@ -33,8 +34,26 @@ func _ear_maps(mat:StandardMaterial3D)->Dictionary:
             if a.r<.95:dark+=1
             if absf(n.r-.5)>.02 or absf(n.g-.5)>.02:relief+=1
             if x>=105 and (a.r<.999 or absf(n.r-.5)>.005 or absf(n.g-.5)>.005):return {}
-    if dark<100 or relief<100 or bytes>200000:return {}
-    return {"bytes":bytes,"dark":dark,"relief":relief}
+    if dark<100 or relief<100 or bytes!=152915:return {}
+    return {"bytes":bytes,"dark":dark,"relief":relief,"roughness_format":"R8"}
+
+# Reconstruct the previous grayscale RGB8 allocation from the exact R8
+# base texels; prove every mip-level red byte and actual GL output equal.
+func _legacy_roughness(mat:StandardMaterial3D)->ImageTexture:
+    var scalar:Image=mat.roughness_texture.get_image()
+    if scalar==null or scalar.get_format()!=Image.FORMAT_R8 or not scalar.has_mipmaps():return null
+    var rgb:=Image.create(scalar.get_width(),scalar.get_height(),false,Image.FORMAT_RGB8)
+    for y in range(scalar.get_height()):
+        for x in range(scalar.get_width()):
+            var r:float=scalar.get_pixel(x,y).r
+            rgb.set_pixel(x,y,Color(r,r,r,1))
+    if rgb.generate_mipmaps()!=OK:return null
+    var src:PackedByteArray=scalar.get_data()
+    var dst:PackedByteArray=rgb.get_data()
+    if dst.size()!=src.size()*3:return null
+    for i in range(src.size()):
+        if dst[i*3]!=src[i] or dst[i*3+1]!=src[i] or dst[i*3+2]!=src[i]:return null
+    return ImageTexture.create_from_image(rgb)
 
 func _run()->void:
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(EAR_PANEL_OUT))==OK,"output")
@@ -134,6 +153,29 @@ func _run()->void:
         var after:PackedByteArray=await _ear_panel_frame(view,label+"_candidate")
         var proof:Dictionary=_pixel_proof(before,after,view.size,region)
         check(_pixel_gate(proof),"localized bilateral cup detail "+label)
+        var helmet:MeshInstance3D=actor.find_child(HelmetBoot.HELMET,true,false) as MeshInstance3D
+        var left:MeshInstance3D=actor.find_child(Face.EAR%-1,true,false) as MeshInstance3D
+        var right:MeshInstance3D=actor.find_child(Face.EAR%1,true,false) as MeshInstance3D
+        var materials:Array[StandardMaterial3D]=[]
+        var originals:Array[Texture2D]=[]
+        var legacy:Array[ImageTexture]=[]
+        for part in [helmet,left,right]:
+            var mat:StandardMaterial3D=part.material_override as StandardMaterial3D
+            if mat in materials:continue
+            materials.append(mat)
+            originals.append(mat.roughness_texture)
+            legacy.append(_legacy_roughness(mat))
+        var unique:bool=materials.size()==2 and not legacy.has(null)
+        check(unique,"exact shared ear and separate helmet RGB8 mip equivalence")
+        if unique:
+            for i in range(materials.size()):materials[i].roughness_texture=legacy[i]
+        var rgb_frame:PackedByteArray=await _ear_panel_frame(view,label+"_legacy_rgb8")
+        for i in range(materials.size()):materials[i].roughness_texture=originals[i]
+        var r8_frame:PackedByteArray=await _ear_panel_frame(view,label+"_warm_r8")
+        check(unique and after==rgb_frame and after==r8_frame,"pixel-identical R8 and legacy RGB8 render "+label)
+        proof["r8_equals_rgb8"]=unique and after==rgb_frame and after==r8_frame
+        proof["old_payload_bytes"]=589824
+        proof["new_payload_bytes"]=458752
         check(EarPanel.select(actor,false) and _state(actor)==baseline,"restore "+label)
         var restored:PackedByteArray=await _ear_panel_frame(view,label+"_restored")
         check(restored==before and studio.model_root==actor and studio.preview==view and studio.camera.global_transform==camera and studio.camera.size==zoom,"exact raster and framing")

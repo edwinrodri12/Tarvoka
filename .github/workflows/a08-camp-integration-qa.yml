@@ -17,9 +17,12 @@ on:
       - 'scripts/ui/TouchBoard.gd'
       - 'scripts/ui/UnitModels3D.gd'
       - 'scripts/ui/BastionStudioAdapter.gd'
+      - 'tests/test_camp_order_hud.gd'
+      - 'tests/helpers/ExternalQaProfile.gd'
+      - 'tools/run_isolated_godot_qa.py'
       - '.github/workflows/a08-camp-integration-qa.yml'
   push:
-    branches: [main, 'qa/a08-camp-actions-20261202', 'qa/a08-postmerge-regression-20261202']
+    branches: [main, 'qa/a08-camp-actions-20261202', 'qa/a08-postmerge-regression-20261202', 'staging/guard-chest-release-current-main-20261210']
     paths:
       - 'scripts/ui/A08BomberV1.gd'
       - 'scripts/ui/BattleTerrain3D.gd'
@@ -35,6 +38,9 @@ on:
       - 'scripts/ui/TouchBoard.gd'
       - 'scripts/ui/UnitModels3D.gd'
       - 'scripts/ui/BastionStudioAdapter.gd'
+      - 'tests/test_camp_order_hud.gd'
+      - 'tests/helpers/ExternalQaProfile.gd'
+      - 'tools/run_isolated_godot_qa.py'
       - '.github/workflows/a08-camp-integration-qa.yml'
 permissions:
   contents: read
@@ -65,7 +71,13 @@ jobs:
         run: |
           set -euo pipefail
           for script in a08_camp_actions a08_live_battle_actions a08_shared_studio camp_battle_3d camp_order_hud; do
+            if [ "$script" = camp_order_hud ]; then
+              timeout 180s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 python3 tools/run_isolated_godot_qa.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --renderer gl_compatibility --timeout 170 "tests/test_${script}.gd" 2>&1 | tee "build/qa/a08-camp/${script}.log"
+              grep -Fxq 'PASS isolated QA profile probe' "build/qa/a08-camp/${script}.log"
+              grep -Fxq 'PASS camp_order_hud profile isolation: live Main and disk fixtures use temporary player data' "build/qa/a08-camp/${script}.log"
+            else
             timeout 180s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/test_${script}.gd" 2>&1 | tee "build/qa/a08-camp/${script}.log"
+            fi
             if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "build/qa/a08-camp/${script}.log"; then exit 1; fi
             grep -E '^PASS([ :]|$)' "build/qa/a08-camp/${script}.log"
           done

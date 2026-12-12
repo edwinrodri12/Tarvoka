@@ -140,6 +140,8 @@ jobs:
           grep -F 'PASS camp confirmed playback:' /tmp/tarvoka-camp-battle-3d.log
           grep -Fxq 'PASS camp_order_hud profile isolation: live Main and disk fixtures use temporary player data' /tmp/tarvoka-camp_order_hud.log
           grep -Fxq 'PASS immersive_battle_3d_hud profile isolation: live Main and disk fixtures use temporary player data' /tmp/tarvoka-immersive_battle_3d_hud.log
+          grep -Fxq 'PASS camp_map_overlays profile isolation: temporary player data preserved through native scene lifecycle' /tmp/tarvoka-camp_map_overlays.log
+          grep -Fxq 'PASS camp_order_classic profile isolation: temporary player data preserved through native scene lifecycle' /tmp/tarvoka-camp_order_classic.log
           # Critical integrated scenarios must actually execute; a generic
           # PASS from an unrelated test cannot satisfy this evidence gate.
           while IFS='|' read -r log marker; do

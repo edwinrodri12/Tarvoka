@@ -38,7 +38,7 @@ MAX_PACK = 128 * 1024 * 1024
 
 def inspect_guard_pack(data, extra_stems=()):
     """Verify actual compiled resources and remaps, not source equivalence."""
-    require(isinstance(extra_stems,(tuple,list)) and len(extra_stems)==len(set(extra_stems)) and all(s in ('InfantryGuardHelmetPanelReview','InfantryGuardEarPanelReview','InfantryGuardVisorLaminateReview') for s in extra_stems),'invalid optional Guard compiled resource request')
+    require(isinstance(extra_stems,(tuple,list)) and len(extra_stems)==len(set(extra_stems)) and all(s in ('InfantryGuardHelmetPanelReview','InfantryGuardEarPanelReview','InfantryGuardVisorLaminateReview','InfantryGuardChestPanelReview','InfantryGuardPackTextileReview') for s in extra_stems),'invalid optional Guard compiled resource request')
     require(100 <= len(data) <= MAX_PACK, 'invalid Guard PCK size')
     magic, version, major, minor, patch, flags, base = struct.unpack_from('<4sIIIIIQ', data)
     require((magic,version,major,minor,patch,flags)==(b'GDPC',2,4,3,0,0), 'unsupported/encrypted Guard PCK')
