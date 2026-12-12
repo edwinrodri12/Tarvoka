@@ -1,4 +1,4 @@
-name: TARVOKA campaign scenarios C08 through C18
+name: TARVOKA campaign scenarios C08 through C19
 on:
   pull_request:
     paths:
@@ -18,6 +18,9 @@ on:
       - 'scenes/CampaignChapter16.tscn'
       - 'scenes/CampaignChapter17.tscn'
       - 'scenes/CampaignChapter18.tscn'
+      - 'scenes/CampaignChapter19.tscn'
+      - 'tests/test_campaign_winter_mission.gd'
+      - 'tests/test_playable_campaign_c19.gd'
       - 'tests/test_campaign_neutral_city_mission.gd'
       - 'tests/test_playable_campaign_c18.gd'
       - 'tests/test_campaign_signal_mission.gd'
@@ -244,6 +247,22 @@ jobs:
             tests/test_playable_campaign_c18.gd 2>&1 | tee "$TARVOKA_C18_RENDER_DIR/results.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C18_RENDER_DIR/results.log"; then exit 1; fi
           test -s "$TARVOKA_C18_RENDER_DIR/960x540_city.png"
+      - name: Verify C19 snowy routes and the provisions convoy
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C19_RENDER_DIR: /tmp/c19-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C19_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_winter_mission.gd 'PASS C19 winter: rail and forest deliveries, single escorted step, snow fuel and missed deadline' \
+            tests/test_campaign_winter_mission.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c19.gd 'PASS C19 playable: C18 gate, route control, snow escort input, six legs and preserved convoy evidence' \
+            tests/test_playable_campaign_c19.gd 2>&1 | tee "$TARVOKA_C19_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C19_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C19_RENDER_DIR/960x540_winter.png"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -260,3 +279,4 @@ jobs:
             /tmp/c16-frames
             /tmp/c17-frames
             /tmp/c18-frames
+            /tmp/c19-frames

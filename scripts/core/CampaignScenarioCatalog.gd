@@ -3,7 +3,7 @@ extends RefCounted
 # Chapters with the common checkpoint and completion contract. The original
 # chapters retain their own stores and gates for existing player profiles.
 const FIRST_CHAPTER := 14
-const LAST_CHAPTER := 18
+const LAST_CHAPTER := 19
 const ENTRIES := {
     14:{
         "mission":preload("res://scripts/core/CampaignNightShiftMission.gd"),
@@ -39,6 +39,13 @@ const ENTRIES := {
         "counterpart":"CIUDAD NEUTRAL · PUESTOS EXTERIORES",
         "briefing":"Pacto Escarlata debe asegurar la línea sin comprometer a la ciudad. El G13 puede defender su perímetro aéreo.",
         "objective":"Controla los puestos exteriores e intercepta el dron antes de que penetre en la ciudad neutral."
+    },
+    19:{
+        "mission":preload("res://scripts/core/CampaignWinterMission.gd"),
+        "scene":"res://scenes/CampaignChapter19.tscn",
+        "counterpart":"CORREDOR INVERNAL · CONVOY CIVIL",
+        "briefing":"Unión Verde lleva alimentos por un ramal nevado. El desvío de los guardabosques evita parte de la exposición.",
+        "objective":"Elige una de dos salidas y escolta todos los alimentos dentro de doce rondas."
     }
 }
 

@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Rules = preload("res://scripts/core/Rules.gd")
+const Weather = preload("res://scripts/core/Weather.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
 const Combat = preload("res://scripts/core/BattleActions.gd")
@@ -28,7 +29,7 @@ static func reachable(field: Dictionary, id: String, side: int, terrain: Array) 
         else:
             blocked.append(other["pos"])
     var cells: Dictionary = Rules.reachable(actor["pos"],Logistics.movement_budget(actor),terrain,
-        blocked,Domains.domain(actor),Logistics.road_fast(actor),friendly)
+        blocked,Domains.domain(actor),Logistics.road_fast(actor),friendly,Weather.from_state(field),Weather.traction(actor))
     cells.erase(actor["pos"])
     return cells
 
@@ -65,6 +66,6 @@ static func approach(field: Dictionary, id: String, side: int, goal: Vector2i) -
             remaining = score
     if target == actor["pos"]:
         return
-    var result: Dictionary = Move.move(field["units"],id,target,side,terrain)
+    var result: Dictionary = Move.move(field["units"],id,target,side,terrain,Weather.from_state(field))
     if result["valid"]:
         field["units"] = result["units"]
