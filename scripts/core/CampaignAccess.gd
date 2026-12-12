@@ -13,6 +13,9 @@ const Evacuation = preload("res://scripts/core/CampaignEvacuationMission.gd")
 const EvacuationStore = preload("res://scripts/core/CampaignEvacuationStore.gd")
 const Supply = preload("res://scripts/core/CampaignLogisticsMission.gd")
 const SupplyStore = preload("res://scripts/core/CampaignLogisticsStore.gd")
+const Harbor = preload("res://scripts/core/CampaignHarborMission.gd")
+const HarborStore = preload("res://scripts/core/CampaignHarborStore.gd")
+const C07_ARCHIVE := "user://tarvoka_campaign_c07_completed_v1.json"
 const C06_ARCHIVE := "user://tarvoka_campaign_c06_completed_v1.json"
 const C05_ARCHIVE := "user://tarvoka_campaign_c05_completed_v1.json"
 const C01_ARCHIVE := "user://tarvoka_campaign_c01_completed_v1.json"
@@ -130,18 +133,30 @@ static func can_start_c06(c05: String = EvacuationStore.DEFAULT_PATH,
         return true
     return has_completed_c05(c05,completion_c05)
 
+static func remember_c07(state: Dictionary, archive: String = C07_ARCHIVE) -> bool:
+    if Harbor.available_unlocks(state) != ["M01"]:
+        return false
+    if Harbor.available_unlocks(HarborStore.load(archive)) == ["M01"]:
+        return true
+    return HarborStore.save(state,archive)
+
+static func can_start_c07(c06: String = SupplyStore.DEFAULT_PATH,
+        completion_c06: String = C06_ARCHIVE, c07: String = HarborStore.DEFAULT_PATH,
+        completion_c07: String = C07_ARCHIVE) -> bool:
+    return not HarborStore.load(c07).is_empty() or Harbor.available_unlocks(HarborStore.load(completion_c07)) == ["M01"] or has_completed_c06(c06,completion_c06)
+
 # Read-only campaign presentation, based exclusively on validated checkpoints.
 # Planned introductions in CampaignProgression are not earned awards.
 static func progress_snapshot() -> Dictionary:
-    var current: Array = [FirstStore.load(),ReconStore.load(),RescueStore.load(),ConvoyStore.load(),EvacuationStore.load(),SupplyStore.load()]
-    var archive: Array = [FirstStore.load(C01_ARCHIVE),ReconStore.load(C02_ARCHIVE),RescueStore.load(C03_ARCHIVE),ConvoyStore.load(C04_ARCHIVE),EvacuationStore.load(C05_ARCHIVE),SupplyStore.load(C06_ARCHIVE)]
-    var codecs: Array[Callable] = [First.available_unlocks,Recon.available_unlocks,Rescue.available_unlocks,Convoy.available_unlocks,Evacuation.earned_profiles,Supply.available_unlocks]
-    var expected: Array = ["G01","G03","G05","G04","G02","G16"]
+    var current: Array = [FirstStore.load(),ReconStore.load(),RescueStore.load(),ConvoyStore.load(),EvacuationStore.load(),SupplyStore.load(),HarborStore.load()]
+    var archive: Array = [FirstStore.load(C01_ARCHIVE),ReconStore.load(C02_ARCHIVE),RescueStore.load(C03_ARCHIVE),ConvoyStore.load(C04_ARCHIVE),EvacuationStore.load(C05_ARCHIVE),SupplyStore.load(C06_ARCHIVE),HarborStore.load(C07_ARCHIVE)]
+    var codecs: Array[Callable] = [First.available_unlocks,Recon.available_unlocks,Rescue.available_unlocks,Convoy.available_unlocks,Evacuation.earned_profiles,Supply.available_unlocks,Harbor.available_unlocks]
+    var expected: Array = ["G01","G03","G05","G04","G02","G16","M01"]
     var completed: Array = []
     var earned: Array = []
     var earned_profiles: Array = []
     var statuses := {}
-    for i in range(6):
+    for i in range(expected.size()):
         var chapter: int = i+1
         var done: bool = codecs[i].call(archive[i]) == [expected[i]] or codecs[i].call(current[i]) == [expected[i]]
         if done:
@@ -155,6 +170,6 @@ static func progress_snapshot() -> Dictionary:
             statuses[chapter] = "available"
         else:
             statuses[chapter] = "locked"
-    for chapter in range(7,51):
+    for chapter in range(expected.size()+1,51):
         statuses[chapter] = "planned"
     return {"completed":completed,"earned":earned,"earned_profiles":earned_profiles,"status":statuses}
