@@ -203,7 +203,9 @@ Estructura de capítulo: briefing de 20–40 s → tablero y objetivos visibles 
 - C28 «Dos órdenes contrarias». Legión Ámbar elige entre sostener una subestación o interferir el canal y retirar el registro oriental. Se archiva la infraestructura elegida y la rama G15. Godot 4.3 pasó las dos victorias y la pérdida de la subestación. CI de escena pendiente.
 - C25 y C26 integrados en `fb175764` y `bbfceddc`. C27 corrigió marcadores bajo niebla en `c2a41bdb`. C28 publicado en `8fdd546c` (#1695).
 - C29 «Las cifras del enemigo». El registro de C28 permite cotejar el servidor. Godot 4.3 pasó dos salidas del A04, respaldo opcional y pérdidas por testigos y borrado.
-- Punto de reanudación. C30 «La victoria que nos separó» cierra el Acto III con la ruptura de la alianza. C30–C50 pendientes de implementación jugable. Android físico pendiente.
+- C27 y C28 pasaron sus escenas OpenGL (49019263958 y 49019294899). C29 publicado en `d1d93089` (#1696).
+- C30 «La victoria que nos separó». Retener dos posiciones exige acciones de tierra y apoyo aéreo. El rescate en C24 altera la carga y el manifiesto precipita la ruptura. CampaignOperation y CampaignOperationScreen comparten reglas, UI y guardado reproducible. Godot 4.3 pasó victoria, plazo e integridad del guardado.
+- Punto de reanudación. C31–C50 pendientes. Iniciar «Nueve minutos» con niebla y reconstrucción de señales. Android físico pendiente.
 
 ## 8. Referencias de investigación (inspiración de principios, nunca copia)
 

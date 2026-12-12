@@ -1,4 +1,4 @@
-name: TARVOKA campaign scenarios C08 through C29
+name: TARVOKA campaign scenarios from C08
 on:
   pull_request:
     paths:
@@ -8,6 +8,10 @@ on:
       - 'scripts/core/UrbanEconomy.gd'
       - 'scripts/core/Rules.gd'
       - 'scripts/ui/Campaign*.gd'
+      - 'scenes/CampaignChapter*.tscn'
+      - 'tests/campaign_operation_routes.gd'
+      - 'tests/test_campaign_operations.gd'
+      - 'tests/test_playable_campaign_operations.gd'
       - 'scenes/CampaignChapter09.tscn'
       - 'scenes/CampaignChapter10.tscn'
       - 'scenes/CampaignChapter11.tscn'
@@ -453,6 +457,22 @@ jobs:
             tests/test_playable_campaign_c29.gd 2>&1 | tee "$TARVOKA_C29_RENDER_DIR/results.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C29_RENDER_DIR/results.log"; then exit 1; fi
           test -s "$TARVOKA_C29_RENDER_DIR/960x540_report.png"
+      - name: Play consecutive operations from C30
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_OPERATION_RENDER_DIR: /tmp/operations
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_OPERATION_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_operations.gd 'PASS campaign operations: tactical routes, defeats, replay and immutable state' \
+            tests/test_campaign_operations.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 240 \
+            --require-receipt tests/test_playable_campaign_operations.gd 'PASS playable operations: consecutive gates, support input, resume and archives' \
+            tests/test_playable_campaign_operations.gd 2>&1 | tee "$TARVOKA_OPERATION_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_OPERATION_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_OPERATION_RENDER_DIR/c30.png"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -480,3 +500,4 @@ jobs:
             /tmp/c27-frames
             /tmp/c28-frames
             /tmp/c29-frames
+            /tmp/operations
