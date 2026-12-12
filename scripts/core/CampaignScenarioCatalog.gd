@@ -3,7 +3,7 @@ extends RefCounted
 # Chapters with the common checkpoint and completion contract. The original
 # chapters retain their own stores and gates for existing player profiles.
 const FIRST_CHAPTER := 14
-const LAST_CHAPTER := 28
+const LAST_CHAPTER := 29
 const ENTRIES := {
     14:{
         "mission":preload("res://scripts/core/CampaignNightShiftMission.gd"),
@@ -109,6 +109,13 @@ const ENTRIES := {
         "counterpart":"MANDO DIVIDIDO · INFRAESTRUCTURA EN DISPUTA",
         "briefing":"Legión Ámbar recibe dos órdenes al mismo tiempo. La reserva del G15 solo sostiene una respuesta.",
         "objective":"Protege la subestación con una guarnición o interfiere el repetidor y extrae el registro."
+    },
+    29:{
+        "mission":preload("res://scripts/core/CampaignEnemyFiguresMission.gd"),
+        "scene":"res://scenes/CampaignChapter29.tscn",
+        "counterpart":"INVENTARIO · TESTIGOS BAJO PROTECCIÓN",
+        "briefing":"Sindicato Violeta descubre una discrepancia entre las cifras del servidor y su propio parte de guerra.",
+        "objective":"Protege a los testigos, captura el servidor y certifica el informe antes del cierre."
     }
 }
 
