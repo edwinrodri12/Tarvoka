@@ -3,7 +3,7 @@ extends RefCounted
 # Chapters with the common checkpoint and completion contract. The original
 # chapters retain their own stores and gates for existing player profiles.
 const FIRST_CHAPTER := 14
-const LAST_CHAPTER := 22
+const LAST_CHAPTER := 23
 const ENTRIES := {
     14:{
         "mission":preload("res://scripts/core/CampaignNightShiftMission.gd"),
@@ -67,6 +67,13 @@ const ENTRIES := {
         "counterpart":"CERCO EXTERIOR · CONSEJO CIVIL",
         "briefing":"Pacto Escarlata rodea la ciudad. El consejo discute una rendición que conserve los servicios civiles.",
         "objective":"Controla los puestos exteriores, envía un representante y respeta el alto el fuego hasta la respuesta."
+    },
+    23:{
+        "mission":preload("res://scripts/core/CampaignDamMission.gd"),
+        "scene":"res://scenes/CampaignChapter23.tscn",
+        "counterpart":"PRESA · RESCATE AÉREO",
+        "briefing":"Unión Verde defiende una presa y necesita sacar dos técnicos de la orilla oriental. Confederación Solar ofrece combustible a cambio de agua.",
+        "objective":"Mantén la presa y evacúa a los dos técnicos con el A06. Negocia combustible o confía en la reserva de a bordo."
     }
 }
 
