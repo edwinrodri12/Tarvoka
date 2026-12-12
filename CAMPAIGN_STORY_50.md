@@ -194,7 +194,9 @@ Estructura de capítulo: briefing de 20–40 s → tablero y objetivos visibles 
 - C22 «La ciudad que se negó». Los contratos de C21 afectan la apertura. El cerco protege la zona civil y termina en una rendición negociada. La incursión del FPV se consume al disparar y añade una ronda de negociación. Ambas victorias y la derrota por plazo pasaron en Godot 4.3. CI de escena pendiente.
 - C20 fusionado en `b9e3e6b6` (#1686). C21 pasó su escena y OpenGL (48932182892). C22 publicado en `2b75185a` (#1688).
 - C23 «Agua por combustible». Defiende la presa y rescata a dos técnicos con el A06. La reserva de a bordo permite un vuelo sin desvíos, y el acuerdo con Solar permite repostar a cambio de agua. Ambos rescates y la pérdida de la presa pasaron en Godot 4.3. CI de escena pendiente.
-- Punto de reanudación. C24 «El relevo no llegó» exige retirada con rescate de retaguardia y debe permitir que una derrota táctica continúe la campaña. C24–C50 pendientes de implementación jugable. Android físico pendiente.
+- C21 fusionado en `c0d9f71d` (#1687). C22 pasó su escena y OpenGL (48932535594). C23 publicado en `09878d95` (#1689).
+- C24 «El relevo no llegó». La batería G14 cubre la evacuación de retaguardia. El rescate o la derrota táctica quedan archivados y ambos dan continuidad a la campaña. Godot 4.3 pasó rescate, retirada anticipada, derrota y reconstrucción del resultado. CI de escena pendiente.
+- Punto de reanudación. C25 «Alas sobre las cenizas» defiende corredores aéreos con munición escasa y reabastecimiento real. C25–C50 pendientes de implementación jugable. Android físico pendiente.
 
 ## 8. Referencias de investigación (inspiración de principios, nunca copia)
 
