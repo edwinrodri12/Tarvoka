@@ -21,6 +21,9 @@ const Depot = preload("res://scripts/core/CampaignDepotMission.gd")
 const DepotStore = preload("res://scripts/core/CampaignDepotStore.gd")
 const Crossing = preload("res://scripts/core/CampaignCrossingMission.gd")
 const CrossingStore = preload("res://scripts/core/CampaignCrossingStore.gd")
+const Bridge = preload("res://scripts/core/CampaignBridgeMission.gd")
+const BridgeStore = preload("res://scripts/core/CampaignBridgeStore.gd")
+const C11_ARCHIVE := "user://tarvoka_campaign_c11_completed_v1.json"
 const C10_ARCHIVE := "user://tarvoka_campaign_c10_completed_v1.json"
 const C09_ARCHIVE := "user://tarvoka_campaign_c09_completed_v1.json"
 const C08_ARCHIVE := "user://tarvoka_campaign_c08_completed_v1.json"
@@ -201,39 +204,50 @@ static func remember_c10(state: Dictionary, archive: String = C10_ARCHIVE) -> bo
 static func can_start_c10(c09: String = DepotStore.DEFAULT_PATH,
         completion_c09: String = C09_ARCHIVE, c10: String = CrossingStore.DEFAULT_PATH,
         completion_c10: String = C10_ARCHIVE) -> bool:
-    return not CrossingStore.load(c10).is_empty() or Crossing.completed(CrossingStore.load(completion_c10)) or has_completed_c09(c09,completion_c09)
+    return not CrossingStore.load(c10).is_empty() or has_completed_c10(c10,completion_c10) or has_completed_c09(c09,completion_c09)
+
+static func has_completed_c10(c10: String = CrossingStore.DEFAULT_PATH,
+        completion: String = C10_ARCHIVE) -> bool:
+    return Crossing.completed(CrossingStore.load(c10)) or Crossing.completed(CrossingStore.load(completion))
+
+static func remember_c11(state: Dictionary, archive: String = C11_ARCHIVE) -> bool:
+    if Bridge.available_unlocks(state) != ["G07"]:
+        return false
+    if Bridge.available_unlocks(BridgeStore.load(archive)) == ["G07"]:
+        return true
+    return BridgeStore.save(state,archive)
+
+static func can_start_c11(c10: String = CrossingStore.DEFAULT_PATH,
+        completion_c10: String = C10_ARCHIVE, c11: String = BridgeStore.DEFAULT_PATH,
+        completion_c11: String = C11_ARCHIVE) -> bool:
+    return not BridgeStore.load(c11).is_empty() or Bridge.available_unlocks(BridgeStore.load(completion_c11)) == ["G07"] or has_completed_c10(c10,completion_c10)
 
 # Read-only campaign presentation, based exclusively on validated checkpoints.
 # Planned introductions in CampaignProgression are not earned awards.
 static func progress_snapshot() -> Dictionary:
-    var current: Array = [FirstStore.load(),ReconStore.load(),RescueStore.load(),ConvoyStore.load(),EvacuationStore.load(),SupplyStore.load(),HarborStore.load(),PassStore.load(),DepotStore.load()]
-    var archive: Array = [FirstStore.load(C01_ARCHIVE),ReconStore.load(C02_ARCHIVE),RescueStore.load(C03_ARCHIVE),ConvoyStore.load(C04_ARCHIVE),EvacuationStore.load(C05_ARCHIVE),SupplyStore.load(C06_ARCHIVE),HarborStore.load(C07_ARCHIVE),PassStore.load(C08_ARCHIVE),DepotStore.load(C09_ARCHIVE)]
-    var codecs: Array[Callable] = [First.available_unlocks,Recon.available_unlocks,Rescue.available_unlocks,Convoy.available_unlocks,Evacuation.earned_profiles,Supply.available_unlocks,Harbor.available_unlocks,Pass.available_unlocks,Depot.available_unlocks]
-    var expected: Array = ["G01","G03","G05","G04","G02","G16","M01","G06","G11"]
+    var current: Array = [FirstStore.load(),ReconStore.load(),RescueStore.load(),ConvoyStore.load(),EvacuationStore.load(),SupplyStore.load(),HarborStore.load(),PassStore.load(),DepotStore.load(),CrossingStore.load(),BridgeStore.load()]
+    var archive: Array = [FirstStore.load(C01_ARCHIVE),ReconStore.load(C02_ARCHIVE),RescueStore.load(C03_ARCHIVE),ConvoyStore.load(C04_ARCHIVE),EvacuationStore.load(C05_ARCHIVE),SupplyStore.load(C06_ARCHIVE),HarborStore.load(C07_ARCHIVE),PassStore.load(C08_ARCHIVE),DepotStore.load(C09_ARCHIVE),CrossingStore.load(C10_ARCHIVE),BridgeStore.load(C11_ARCHIVE)]
+    var codecs: Array[Callable] = [First.available_unlocks,Recon.available_unlocks,Rescue.available_unlocks,Convoy.available_unlocks,Evacuation.earned_profiles,Supply.available_unlocks,Harbor.available_unlocks,Pass.available_unlocks,Depot.available_unlocks,Crossing.completed,Bridge.available_unlocks]
+    var expected: Array = ["G01","G03","G05","G04","G02","G16","M01","G06","G11","","G07"]
     var completed: Array = []
     var earned: Array = []
     var earned_profiles: Array = []
     var statuses := {}
     for i in range(expected.size()):
         var chapter: int = i+1
-        var done: bool = codecs[i].call(archive[i]) == [expected[i]] or codecs[i].call(current[i]) == [expected[i]]
+        var award = true if expected[i].is_empty() else [expected[i]]
+        var done: bool = codecs[i].call(archive[i]) == award or codecs[i].call(current[i]) == award
         if done:
             completed.append(chapter)
             if chapter == 5:
                 earned_profiles.append(expected[i])
-            else:
+            elif not expected[i].is_empty():
                 earned.append(expected[i])
             statuses[chapter] = "completed"
         elif chapter == 1 or not current[i].is_empty() or (chapter-1) in completed:
             statuses[chapter] = "available"
         else:
             statuses[chapter] = "locked"
-    var crossing: Dictionary = CrossingStore.load()
-    if Crossing.completed(CrossingStore.load(C10_ARCHIVE)) or Crossing.completed(crossing):
-        completed.append(10)
-        statuses[10] = "completed"
-    else:
-        statuses[10] = "available" if not crossing.is_empty() or 9 in completed else "locked"
-    for chapter in range(11,51):
+    for chapter in range(expected.size()+1,51):
         statuses[chapter] = "planned"
     return {"completed":completed,"earned":earned,"earned_profiles":earned_profiles,"status":statuses}

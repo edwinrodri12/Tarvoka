@@ -1,4 +1,4 @@
-name: TARVOKA ground campaign C08 through C10
+name: TARVOKA ground campaign C08 through C11
 on:
   pull_request:
     paths:
@@ -10,6 +10,9 @@ on:
       - 'scripts/ui/Campaign*.gd'
       - 'scenes/CampaignChapter09.tscn'
       - 'scenes/CampaignChapter10.tscn'
+      - 'scenes/CampaignChapter11.tscn'
+      - 'tests/test_campaign_bridge_mission.gd'
+      - 'tests/test_playable_campaign_c11.gd'
       - 'tests/test_campaign_crossing_mission.gd'
       - 'tests/test_playable_campaign_c10.gd'
       - 'tests/test_campaign_depot_mission.gd'
@@ -92,6 +95,22 @@ jobs:
             tests/test_playable_campaign_c10.gd 2>&1 | tee "$TARVOKA_C10_RENDER_DIR/results.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C10_RENDER_DIR/results.log"; then exit 1; fi
           test -s "$TARVOKA_C10_RENDER_DIR/960x540_act_one.png"
+      - name: Verify C11 transport, both bridge outcomes and the Act II gate
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C11_RENDER_DIR: /tmp/c11-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C11_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_bridge_mission.gd 'PASS C11 bridge: two passengers, fuel, verified unloading, both bridge outcomes and replay' \
+            tests/test_campaign_bridge_mission.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c11.gd 'PASS C11 playable: Act II gate, boarding controls, unloading, bridge decision and persistent G07' \
+            tests/test_playable_campaign_c11.gd 2>&1 | tee "$TARVOKA_C11_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C11_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C11_RENDER_DIR/960x540_bridge_order.png"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -100,3 +119,4 @@ jobs:
             /tmp/c08-frames
             /tmp/c09-frames
             /tmp/c10-frames
+            /tmp/c11-frames

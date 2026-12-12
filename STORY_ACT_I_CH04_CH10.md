@@ -17,7 +17,8 @@
 - C09 «Setenta y dos horas»: escenario de defensa del depósito, opción de replegarse bajo fuego defensivo o usar el Lanzador, previsualización de alcance, guardado y archivo G11. Las dos victorias y las derrotas por pérdida del depósito o por retirada incompleta pasaron en Godot 4.3. CI de escena y OpenGL pendiente.
 - C09 publicado en `10b8a72f` (#1675).
 - C10 «El primer disparo oficial»: conquista del puesto y protección del vehículo logístico, cruce por dos rutas y epílogo según las acciones reales. Conserva el resultado de C09 en la apertura. La prueba táctica de Godot 4.3 cubre victoria sin disparar y con combate, control sostenido y derrota sin transporte en posición. CI de escena y OpenGL pendiente.
-- Reanudar en C11 «Un puente para nadie». C11–C50 pendientes de implementación jugable.
+- C07 fusionado en `2e3684c4` (#1671), 26/26 flujos. C09 pasó escena, alcance y OpenGL (48926642382). C10 publicado en `80e10d9b` (#1676).
+- El Acto II comienza en C11 «Un puente para nadie». El estado del acto y el punto de reanudación continúan en [la biblia narrativa](CAMPAIGN_STORY_50.md#registro-de-implementación).
 
 ## Estructura de drama a lo largo de C04–C10
 

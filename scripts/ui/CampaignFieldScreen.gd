@@ -244,5 +244,6 @@ func _refresh() -> void:
         radio.text = briefing["opening"]
 
 func _back() -> void:
-    get_tree().set_meta("tarvoka_return_to_story",true)
+    var chapter: int = int(str(mission_rules.CHAPTER).trim_prefix("C"))
+    get_tree().set_meta("tarvoka_return_to_story",chapter+1 if mission.get("status") == "won" else chapter)
     get_tree().change_scene_to_file("res://scenes/Main.tscn")
