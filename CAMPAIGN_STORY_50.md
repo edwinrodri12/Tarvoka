@@ -176,7 +176,9 @@ Estructura de capítulo: briefing de 20–40 s → tablero y objetivos visibles 
 - C13 «Suelo de ceniza». Taller de G09 con coste, combustible limitado y camión de suministro, dron hostil y batería local que debe activar la infantería. La refinería solo se recupera intacta y ocupada por una escuadra viva. Dos victorias y derrota por destrucción verificadas en Godot 4.3. CI de escena pendiente.
 - C11 fusionado en `4b4deda8` (#1677). C13 publicado en `1dd114df` (#1679).
 - C14 «Turno de noche». Defiende tres lotes de producción, fabrica el G10 y escolta la cuadrilla. Victoria con combate indirecto y derrota por pérdida de la nave verificadas en Godot 4.3. C14 usa el catálogo y el almacén común de escenarios. CI de escena pendiente.
-- Punto de reanudación. C15 «Mar de separación» incorpora M07 y escolta naval para un desembarco. C15–C50 pendientes de implementación jugable. Android físico pendiente.
+- C12 fusionado en `5bbcb67f` (#1678). C13 pasó escena, fabricación y OpenGL (48928768538). C14 publicado en `10c0f212` (#1680).
+- C15 «Mar de separación». El M07 embarca dos escuadras y cruza por un canal norte o sur con dos patrulleros. Cada ruta ganó en Godot 4.3 con desembarcos en tierra y captura del puerto por infantería. CI de escena pendiente.
+- Punto de reanudación. C16 «Posiciones imposibles» usa tres accesos montañosos y contrataque con el perfil G12. C16–C50 pendientes de implementación jugable. Android físico pendiente.
 
 ## 8. Referencias de investigación (inspiración de principios, nunca copia)
 

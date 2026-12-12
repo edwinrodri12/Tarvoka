@@ -3,7 +3,7 @@ extends RefCounted
 # Chapters with the common checkpoint and completion contract. The original
 # chapters retain their own stores and gates for existing player profiles.
 const FIRST_CHAPTER := 14
-const LAST_CHAPTER := 14
+const LAST_CHAPTER := 15
 const ENTRIES := {
     14:{
         "mission":preload("res://scripts/core/CampaignNightShiftMission.gd"),
@@ -11,6 +11,13 @@ const ENTRIES := {
         "counterpart":"COMPLEJO INDUSTRIAL · EVACUACIÓN NOCTURNA",
         "briefing":"Sindicato Violeta intenta terminar una tanda de producción antes de evacuar a la cuadrilla.",
         "objective":"Mantén la nave, termina sus tres lotes, fabrica el G10 y escolta a la cuadrilla a la salida oeste."
+    },
+    15:{
+        "mission":preload("res://scripts/core/CampaignLandfallMission.gd"),
+        "scene":"res://scenes/CampaignChapter15.tscn",
+        "counterpart":"CORREDOR NAVAL · PUERTO DISPUTADO",
+        "briefing":"Dominio Turquesa necesita desembarcar dos escuadras. El buque de desembarco depende de los patrulleros en ambos canales.",
+        "objective":"Embarca, cruza entre las islas, desembarca ambas escuadras y ocupa el puerto con infantería."
     }
 }
 
