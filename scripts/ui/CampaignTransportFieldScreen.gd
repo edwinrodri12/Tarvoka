@@ -3,7 +3,8 @@ extends "res://scripts/ui/CampaignFieldScreen.gd"
 const ACTIONS := {
     "embark":"EMBARCAR","unload":"DESEMBARCAR","cut_bridge":"INUTILIZAR PUENTE","town":"RECOGER RESERVAS",
     "fabricate":"FABRICAR","aa":"ACTIVAR DEFENSA","supply":"ABASTECER","escort":"ESCOLTAR CUADRILLA",
-    "restore":"REPARAR REPETIDOR","scan":"LEER REGISTRO","extract":"RETIRAR EQUIPOS"
+    "restore":"REPARAR REPETIDOR","scan":"LEER REGISTRO","extract":"RETIRAR EQUIPOS",
+    "listen":"LEER CONTRATO","jam":"INTERFERIR ESTACIÓN"
 }
 
 var special_button: Button

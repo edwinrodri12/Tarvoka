@@ -188,7 +188,9 @@ Estructura de capítulo: briefing de 20–40 s → tablero y objetivos visibles 
 - C19 «El invierno en ruta». Dos entregas jugables por ramal central o desvío forestal, costes de nieve del motor e inventario finito del G16. Ambas rutas ganadoras y el plazo vencido se verificaron en Godot 4.3. CI de escena pendiente.
 - C17 fusionado en `6684a160` (#1683). C19 publicado en `07bed357` (#1685).
 - C20 «El estrecho vacío». Mapa 24×18, tablero con acercamiento y arrastre, escolta M03/M02 con alcances distintos, desembarco y captura del puerto. La victoria y el plazo vencido pasaron en Godot 4.3. CI de Android y controles pendiente.
-- Punto de reanudación. C21 «Una guerra rentable» abre el Acto III con escolta de equipos y guerra electrónica G15. C21–C50 pendientes de implementación jugable. Android físico pendiente.
+- C18 fusionado en `94881f94` (#1684). C19 y C20 pasaron sus escenas y OpenGL (48931407690 y 48931762091). C20 publicado en `d4abe3e0` (#1686).
+- C21 «Una guerra rentable». Escolta de equipos, escucha e interferencia de gasto finito, detección enemiga dependiente de la estación y decisión de publicación. Ambos resultados y el efecto táctico de G15 pasaron en Godot 4.3. CI de escena pendiente.
+- Punto de reanudación. C22 «La ciudad que se negó» desbloquea el FPV A02 y pone la negociación y el daño colateral en el centro. C22–C50 pendientes de implementación jugable. Android físico pendiente.
 
 ## 8. Referencias de investigación (inspiración de principios, nunca copia)
 
