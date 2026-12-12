@@ -1,10 +1,12 @@
 extends SceneTree
 
+const Journey = preload("res://tests/campaign_journey.gd")
 const Catalog = preload("res://scripts/core/CampaignScenarioCatalog.gd")
 const Routes = preload("res://tests/campaign_operation_routes.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 
 func _initialize() -> void:
+    assert(Journey.First.available_unlocks(Journey.exercise()) == ["G01"])
     var records := {}
     for number in range(30,Catalog.LAST_CHAPTER+1):
         var op := Catalog.mission(number)

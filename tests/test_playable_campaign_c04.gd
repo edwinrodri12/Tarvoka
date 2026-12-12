@@ -21,11 +21,11 @@ func _cleanup() -> void:
         for suffix in ["",".tmp",".bak"]:
             DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))
 
-func _rescue_step(result: Dictionary) -> Dictionary:
+static func _rescue_step(result: Dictionary) -> Dictionary:
     assert(result["valid"])
     return result["state"]
 
-func _complete_c03() -> Dictionary:
+static func _complete_c03() -> Dictionary:
     var s: Dictionary = Rescue.start()
     s = _rescue_step(Rescue.move(s,"C03_E1",Vector2i(3,3)))
     s = _rescue_step(Rescue.move(s,"C03_E2",Vector2i(4,5)))

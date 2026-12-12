@@ -11,7 +11,7 @@ const Scene = preload("res://scenes/CampaignChapter07.tscn")
 func _initialize() -> void:
     call_deferred("_run")
 
-func _completed_supply() -> Dictionary:
+static func _completed_supply() -> Dictionary:
     var state: Dictionary = Supply.start()
     state = Supply.move(state,Supply.TRUCK,Vector2i(4,3))["state"]
     state = Supply.supply(state,Supply.RECIPIENTS[0])["state"]

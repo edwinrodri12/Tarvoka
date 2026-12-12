@@ -23,11 +23,11 @@ func _cleanup() -> void:
         for suffix in ["",".tmp",".bak"]:
             DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))
 
-func _step(result: Dictionary) -> Dictionary:
+static func _step(result: Dictionary) -> Dictionary:
     assert(result["valid"])
     return result["state"]
 
-func _complete_c04() -> Dictionary:
+static func _complete_c04() -> Dictionary:
     var s: Dictionary = Convoy.start()
     s = _step(Convoy.move(s,"C04_P1",Vector2i(3,3)))
     s = _step(Convoy.inspect(s,"C04_P1","truck"))

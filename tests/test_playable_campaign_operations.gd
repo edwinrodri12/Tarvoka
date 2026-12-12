@@ -1,5 +1,8 @@
 extends SceneTree
 
+const Journey = preload("res://tests/campaign_journey.gd")
+const Menu = preload("res://scripts/ui/StoryChapterMenu.gd")
+const Ledger = preload("res://scripts/core/CampaignNarrativeLedger.gd")
 const Catalog = preload("res://scripts/core/CampaignScenarioCatalog.gd")
 const Routes = preload("res://tests/campaign_operation_routes.gd")
 const Access = preload("res://scripts/core/CampaignAccess.gd")
@@ -42,7 +45,9 @@ func _issue(screen: Control, order: String) -> void:
 
 func _run() -> void:
     assert(not Access.can_start_scenario(30))
-    var previous := Figures.begin(false)
+    Journey.through_orders()
+    assert(Access.can_start_scenario(29))
+    var previous := Figures.begin(true)
     for order in Prior.ROUTE:
         previous = Figures.act(previous,order)["state"]
     assert(Access.remember_scenario(29,previous))
@@ -84,7 +89,21 @@ func _run() -> void:
         screen.queue_free()
         await process_frame
     var progress := Access.progress_snapshot()
-    assert(progress["status"][50] == "completed")
+    assert(progress["completed"] == range(1,51))
+    assert(progress["earned"].size() == 23 and progress["earned_profiles"].size() == 9)
+    assert(Ledger.snapshot()["completed"] == range(1,51))
+    var menu := Menu.new()
+    viewport.add_child(menu)
+    await process_frame
+    var requests := []
+    menu.play_chapter_requested.connect(func(number: int): requests.append(number))
+    var start := Time.get_ticks_msec()
+    for number in [1,10,11,20,21,30,31,40,41,49,50]:
+        menu.focus_chapter(number)
+        assert(not menu._play.disabled and menu._status.text.contains("COMPLETADO"))
+    menu._launch_selected()
+    assert(requests == [50])
+    print("PASS C01-C50 profile, 23 families, 9 profiles, selector sample ms ",Time.get_ticks_msec()-start)
     var final_store := Store.new(50)
     var archived := final_store.load(final_store.archive_path())
     assert(archived["context"] == "armistice")

@@ -10,6 +10,8 @@ on:
       - 'scripts/ui/Campaign*.gd'
       - 'scenes/CampaignChapter*.tscn'
       - 'tests/campaign_operation_routes.gd'
+      - 'tests/campaign_journey.gd'
+      - 'scripts/ui/StoryCampaignMap.gd'
       - 'tests/test_campaign_operations.gd'
       - 'tests/test_playable_campaign_operations.gd'
       - 'scenes/CampaignChapter09.tscn'
@@ -472,7 +474,8 @@ jobs:
             --require-receipt tests/test_playable_campaign_operations.gd 'PASS playable operations: consecutive gates, support input, resume and archives' \
             tests/test_playable_campaign_operations.gd 2>&1 | tee "$TARVOKA_OPERATION_RENDER_DIR/results.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_OPERATION_RENDER_DIR/results.log"; then exit 1; fi
-          test -s "$TARVOKA_OPERATION_RENDER_DIR/c30.png"
+          grep -F 'PASS C01-C50 profile, 23 families, 9 profiles' "$TARVOKA_OPERATION_RENDER_DIR/results.log"
+          for chapter in {30..50}; do test -s "$TARVOKA_OPERATION_RENDER_DIR/c$chapter.png"; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -10,7 +10,7 @@ const Scene = preload("res://scenes/CampaignChapter09.tscn")
 func _initialize() -> void:
     call_deferred("_run")
 
-func _earn_c08() -> void:
+static func _earn_c08() -> void:
     var state: Dictionary = Pass.start()
     for order in ["move:B:4:5","move:G2:4:4","end","move:G2:4:3","attack:B:R2","end","hold",
             "attack:G2:R1","attack:G1:R1","attack:B:R2","end","attack:G2:R3","attack:G1:R4",

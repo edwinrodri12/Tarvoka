@@ -11,7 +11,7 @@ const Scene = preload("res://scenes/CampaignChapter11.tscn")
 func _initialize() -> void:
     call_deferred("_run")
 
-func _earn_c10() -> void:
+static func _earn_c10() -> void:
     var state: Dictionary = Crossing.start()
     for order in ["move:R:6:2","move:G:6:5","move:T:5:5","end","move:R:6:3","end","end"]:
         var result: Dictionary = Crossing.act(state,order)

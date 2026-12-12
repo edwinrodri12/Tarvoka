@@ -10,7 +10,7 @@ const Scene = preload("res://scenes/CampaignChapter16.tscn")
 func _initialize() -> void:
     call_deferred("_run")
 
-func _earn_c15() -> void:
+static func _earn_c15() -> void:
     var state: Dictionary = Sea.start()
     for order in ["embark:G","move:R:1:4","embark:R","move:P1:4:5","move:P2:6:6","move:D:3:5","end",
             "attack:P1:C","move:P2:5:6","attack:P2:C","move:D:6:5","end","move:D:7:5","unload:8:5",

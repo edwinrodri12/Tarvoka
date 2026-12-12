@@ -25,11 +25,11 @@ func _cleanup() -> void:
         for suffix in ["",".tmp",".bak"]:
             DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))
 
-func _step(result: Dictionary) -> Dictionary:
+static func _step(result: Dictionary) -> Dictionary:
     assert(result["valid"])
     return result["state"]
 
-func _complete_c05() -> Dictionary:
+static func _complete_c05() -> Dictionary:
     var s: Dictionary = Evac.start()
     s = _step(Evac.move(s,"C05_N",Evac.POSTS["north"]))
     s = _step(Evac.capture(s,"C05_N","north"))

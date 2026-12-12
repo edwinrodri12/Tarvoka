@@ -10,7 +10,7 @@ const Scene = preload("res://scenes/CampaignChapter08.tscn")
 func _initialize() -> void:
     call_deferred("_run")
 
-func _earn_c07() -> void:
+static func _earn_c07() -> void:
     var state: Dictionary = Harbor.start()
     for order in ["move:P1:7:2","inspect:P1","move:P2:7:6","relief:P2","rigorous","end",
             "move:P2:8:3","intercept:P2","move:P1:7:4","relief:P1","end","end","end","end","end","end","end"]:

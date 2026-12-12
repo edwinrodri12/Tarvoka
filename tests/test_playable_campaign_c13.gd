@@ -10,7 +10,7 @@ const Scene = preload("res://scenes/CampaignChapter13.tscn")
 func _initialize() -> void:
     call_deferred("_run")
 
-func _earn_c12() -> void:
+static func _earn_c12() -> void:
     var state: Dictionary = Valley.begin(true)
     for order in ["move:V:4:5","end","attack:V:S","end","attack:V:S","attack:G1:N","end",
             "attack:G1:N","end","attack:G2:P","end","end"]:
