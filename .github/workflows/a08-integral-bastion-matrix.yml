@@ -1,0 +1,48 @@
+name: TARVOKA A08 integral Bastion matrix
+on:
+  push:
+    branches: ['qa/a08-integral-bastion-matrix-20261211']
+    paths:
+      - 'scripts/ui/A08*.gd'
+      - 'tests/test_a08*.gd'
+      - 'tools/review_a08*.py'
+      - '.github/workflows/a08-integral-bastion-matrix.yml'
+permissions:
+  contents: read
+jobs:
+  fins:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Validate conformal geometry and actual native Studio
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
+          out=build/qa/a08-integral-bastion-matrix
+          mkdir -p "$out"
+          sha256sum scripts/ui/A08*.gd scripts/ui/BastionStudioAdapter.gd scripts/ui/UnitModels3D.gd scripts/ui/APCClosedTiresV25.gd scenes/UnitArtStudioWeb.tscn tests/test_a08*.gd tools/review_a08_forward_profile.py tools/review_a08_integral_bastion_matrix.py > "$out/source.sha256"
+          /usr/bin/python3 tools/review_a08_integral_bastion_matrix.py --self-test | tee "$out/fixtures.log"
+          timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          timeout 600s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_integral_bastion_matrix.gd 2>&1 | tee "$out/native.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/native.log"; then exit 1; fi
+          grep -F 'PASS A08 INTEGRAL BASTION MATRIX' "$out/native.log"
+          sha256sum -c "$out/source.sha256"
+          /usr/bin/python3 tools/review_a08_integral_bastion_matrix.py | tee "$out/raster.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a08-integral-bastion-matrix
+          path: build/qa/a08-integral-bastion-matrix/
+          retention-days: 14
