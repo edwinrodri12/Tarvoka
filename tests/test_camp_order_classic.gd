@@ -1,4 +1,6 @@
 extends SceneTree
+
+const Storage = preload("res://tests/helpers/ExternalQaProfile.gd")
 const Session=preload("res://scripts/core/BattleSession.gd")
 const Roles=preload("res://scripts/core/UnitRoles.gd")
 const Scenarios=preload("res://scripts/core/Scenarios.gd")
@@ -132,6 +134,10 @@ func _check_ai_structure_privacy(board:Control,rules:Dictionary)->void:
     print("PASS camp AI presentation: actual hidden/visible attacks, pacing, private report and state parity")
 
 func _run()->void:
+    if not Storage.begin(["user://tarvoka_autosave_v1.json", "user://tarvoka_battle_v1.json", "user://tarvoka_display_preferences_v1.cfg"]):
+        push_error("camp_order_classic QA requires a pre-start isolated profile; use tools/run_isolated_godot_qa.py")
+        quit(1)
+        return
     var main:Control=load("res://scenes/Main.tscn").instantiate()
     root.add_child(main)
     await process_frame
@@ -211,6 +217,11 @@ func _run()->void:
     main.queue_free()
     await process_frame
     print("PASS camp classic orders: actual Main controls, explicit confirm, cancel, occupied target and save")
+    if not Storage.finish():
+        push_error("camp_order_classic QA profile changed during test")
+        quit(1)
+        return
+    print("PASS camp_order_classic profile isolation: temporary player data preserved through native scene lifecycle")
     quit(0)
 
 

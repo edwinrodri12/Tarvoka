@@ -33,8 +33,39 @@ entonces ejecuta la suite. Rechaza fallos del probe, errores de script,
 assertions, timeout o salida no cero; detiene la lista al primer fallo y
 elimina los temporales al terminar normalmente o ante esos errores. No
 garantiza limpieza si el proceso es terminado de forma forzada desde fuera.
-El código de salida cero no sustituye el recibo PASS específico que debe
-emitir cada suite. Revisar ambos antes de registrar evidencia.
+El código de salida cero no sustituye el recibo PASS específico de cada
+suite. En modo estricto, repetir `--require-receipt RUTA "PASS ..."` para
+cada línea esperada, antes de la lista de pruebas. Si se proporciona alguna
+exigencia, todas las suites solicitadas deben tener al menos una. Se acepta
+solo la línea completa en stdout del proceso correspondiente; no sirve un
+recibo del probe, otro proceso, stderr ni una coincidencia parcial. Los
+errores y la salida no cero siguen siendo causa de fallo.
+
+```bash
+python3 tools/run_isolated_godot_qa.py --godot /opt/godot \
+  --require-receipt tests/test_main_buttons.gd \
+  'PASS main UI: end turn, save, load, new game and autosave wired to battle state' \
+  tests/test_main_buttons.gd
+```
+
+Para pruebas gráficas reales, usar un entorno Linux con display disponible
+(o Xvfb/Mesa en CI). El modo OpenGL integrado en #1633 configura los
+directorios antes de arrancar el renderer, verifica el perfil con un probe
+headless y conserva sus cachés hasta que el proceso finaliza.
+
+```bash
+xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 \
+  python3 tools/run_isolated_godot_qa.py --godot /opt/godot \
+  --renderer gl_compatibility --verbose --timeout 170 \
+  --require-receipt tests/test_immersive_battle_3d_hud.gd \
+  'PASS immersive_battle_3d_hud profile isolation: live Main and disk fixtures use temporary player data' \
+  tests/test_immersive_battle_3d_hud.gd
+```
+
+No redirigir `user://` ni borrar sus directorios en mitad de una suite GL.
+Los tests de batalla 3D y campamentos requieren el perfil preconfigurado;
+no ejecutarlos mediante el antiguo comando directo. Revisar los recibos
+funcionales y los errores del renderer, además de la prueba de aislamiento.
 
 No es un sandbox de seguridad para código no confiable; no impide por sí
 mismo accesos explícitos a otras rutas, escrituras a `res://`, red ni
@@ -50,6 +81,11 @@ siete archivos de jugador simulados conservados byte a byte.
 interrupciones del turno enemigo respectivamente, certificados e integrados.
 #1621 protege el tablero clásico contra liberaciones táctiles canceladas;
 18/18 CI aprobados, [job nativo 149358817445](https://github.com/edwinrodri12/Tarvoka/actions/runs/48604306391/job/149358817445).
+#1633 (merge `3bd6675e`, 6/6 CI) certifica aislamiento antes de arrancar
+OpenGL: [V16 nativo](https://github.com/edwinrodri12/Tarvoka/actions/runs/48620833254/job/149418327538)
+y [campamentos](https://github.com/edwinrodri12/Tarvoka/actions/runs/48620833110/job/149418327652)
+en Mesa software, sin errores de caché; 62 recibos de campamentos y
+[cuatro suites headless con siete archivos simulados intactos](https://github.com/edwinrodri12/Tarvoka/actions/runs/48620833018/job/149418325880).
 Estas evidencias remotas no certifican el comportamiento en un Android
 físico ni sustituyen la validación de la entrega agrupada.
 
