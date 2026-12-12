@@ -7,6 +7,72 @@ var night := false
 var markers: Dictionary = {}
 var player_faction := 0
 var attack_tiles: Dictionary = {}
+var magnification := 1.0
+var pan := Vector2.ZERO
+var _press := Vector2.ZERO
+var _pressed := false
+var _dragged := false
+
+func _ready() -> void:
+    super._ready()
+    clip_contents = true
+
+func grid() -> Vector2i:
+    var terrain: Array = view.get("field",{}).get("terrain",[])
+    return Vector2i(10,8) if terrain.is_empty() else Vector2i(terrain[0].size(),terrain.size())
+
+func _tile_size() -> float:
+    var dims: Vector2i = grid()
+    return maxf(1.0,floorf(minf((size.x-16)/dims.x,(size.y-16)/dims.y)))*magnification
+
+func _bound(value: Vector2) -> Vector2:
+    var limit: Vector2 = (Vector2(grid())*_tile_size()-size).max(Vector2.ZERO)*0.5
+    return value.clamp(-limit,limit)
+
+func _origin() -> Vector2:
+    return (size-Vector2(grid())*_tile_size())*0.5+_bound(pan)
+
+func cell_at(point: Vector2) -> Vector2i:
+    var local: Vector2 = (point-_origin())/_tile_size()
+    var cell := Vector2i(floori(local.x),floori(local.y))
+    return cell if Rect2i(Vector2i.ZERO,grid()).has_point(cell) else Vector2i(-1,-1)
+
+func toggle_zoom() -> void:
+    if magnification > 1.0:
+        magnification = 1.0
+        pan = Vector2.ZERO
+    else:
+        magnification = 1.8
+        var focus: Vector2 = Vector2(grid())*0.5
+        for unit in view.get("field",{}).get("units",[]):
+            if unit["faction"] == 0 and (unit["id"] == selected or selected.is_empty()):
+                focus = Vector2(unit["pos"])+Vector2.ONE*0.5
+                break
+        pan = _bound((Vector2(grid())*0.5-focus)*_tile_size())
+    queue_redraw()
+
+func _gui_input(event: InputEvent) -> void:
+    if is_equal_approx(magnification,1.0):
+        super._gui_input(event)
+        return
+    if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+        if event.pressed:
+            _press = event.position
+            _pressed = true
+            _dragged = false
+        elif _pressed:
+            var cell: Vector2i = cell_at(event.position)
+            if not _dragged and not event.canceled and interactive and cell.x >= 0:
+                cell_pressed.emit(cell)
+            _pressed = false
+        accept_event()
+    elif event is InputEventMouseMotion and _pressed:
+        if not _dragged and event.position.distance_to(_press) >= 8.0:
+            _dragged = true
+        if _dragged:
+            pan = _bound(pan+event.relative)
+            queue_redraw()
+        accept_event()
 
 func _draw() -> void:
     draw_rect(Rect2(Vector2.ZERO,size),Chrome.BACKGROUND)
