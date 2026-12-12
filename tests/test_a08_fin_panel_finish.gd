@@ -13,7 +13,7 @@ func finish_variants()->Array[Dictionary]:
     var rows:Array[Dictionary]=[]
     for lod in [6,8,13]:
         for faction in range(-1,8):
-            var model:=Art.build(faction,lod,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true)
+            var model:=Art.build(faction,lod,true,true,true,true,true,true,true,true,true,true,true,true,true,true)
             if lod==13:check(ProfileStack.set_level(model,6),"satin predecessor")
             var base:=snapshot(model)
             check(not PanelFinish.apply(model) and snapshot(model)==base,"reject absent geometry predecessor")
