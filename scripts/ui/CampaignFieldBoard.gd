@@ -14,6 +14,8 @@ func _draw() -> void:
     var tile_size: float = _tile_size()
     var font_size: int = clampi(int(tile_size*0.31),12,24)
     var terrain: Array = view["field"]["terrain"]
+    var explored: Dictionary = view.get("explored",{})
+    var visible: Dictionary = view.get("visible",{})
     for y in range(terrain.size()):
         for x in range(terrain[y].size()):
             var cell := Vector2i(x,y)
@@ -22,6 +24,11 @@ func _draw() -> void:
             var shade: Color = Style.terrain_color(kind,x,y)
             if night:
                 shade = shade.lerp(Color("#121D35"),0.43)
+            if view.has("explored"):
+                if not explored.has(cell):
+                    shade = Color("#152330")
+                elif not visible.has(cell):
+                    shade = shade.darkened(0.38)
             draw_rect(tile,shade)
             if kind == "road":
                 draw_line(tile.position+Vector2(0,tile_size*0.5),tile.end-Vector2(0,tile_size*0.5),Color("#F3DE9455"),2.0)
