@@ -11,7 +11,9 @@
 - `campaign/meridian-integration-20261211`: reconciliación del candidato C06 `aaa30a1b` (#1007) sobre `main`, con escena y tablero de logística, rutas del menú, archivo G16 y registro narrativo C01–C06. El candidato anterior pasó sus 24 flujos. Este corte requiere su propia ejecución en CI.
 - C06 `974ab5a4` (#1665) pasó la misión jugable en Godot 4.3 y su render en dos resoluciones (48924641160), logística y guardado (48924640963), archivo narrativo (48924641027), contrato de 50 capítulos (48924641011) y exportación Android de depuración (48924640960). QA física Android pendiente.
 - C07 «Un puerto cerrado»: mapa litoral, dos patrulleras M01, inspección de ayuda y del contacto armado, decisión de inspección o escolta, intercepción, derrota por puerto/plazo/patrullas. Escena y tablero jugables, guardado verificable por reproducción de órdenes y archivo narrativo. Las dos rutas humanitarias y la intercepción no letal pasan la prueba pura en Godot 4.3; CI de escena, OpenGL y Android de este corte pendiente.
-- Reanudar en el guion C08 «La orden». C08–C50 pendientes de implementación jugable.
+- C06 fusionado en `58a18c1d` (#1665), 25/25 flujos. C07 publicado en `9c6a15f8` (#1671).
+- C08 «La orden»: mapa montañoso con dos accesos, defensa combinada, decisión en ronda 3, retirada, derrota por control/plazo y archivo G06. El nuevo tablero terrestre, escena, menú y guardado se conectan al flujo C07→C08. Godot 4.3 pasó ambas rutas, derrotas, retirada y persistencia determinista en la prueba pura. CI de escena y OpenGL pendiente.
+- Reanudar en C09 «Setenta y dos horas». C09–C50 pendientes de implementación jugable.
 
 ## Estructura de drama a lo largo de C04–C10
 

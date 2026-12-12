@@ -1,0 +1,60 @@
+name: TARVOKA C08 playable pass
+on:
+  pull_request:
+    paths:
+      - 'scripts/core/Campaign*.gd'
+      - 'scripts/core/MoveActions.gd'
+      - 'scripts/core/BattleActions.gd'
+      - 'scripts/core/UrbanEconomy.gd'
+      - 'scripts/core/Rules.gd'
+      - 'scripts/ui/Campaign*.gd'
+      - 'scripts/ui/StoryChapterMenu.gd'
+      - 'scripts/ui/Main.gd'
+      - 'scenes/CampaignChapter08.tscn'
+      - 'tests/test_campaign_pass_mission.gd'
+      - 'tests/test_playable_campaign_c08.gd'
+      - 'tools/run_isolated_godot_qa.py'
+      - '.github/workflows/playable-campaign-c08.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  campaign:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Prepare Godot and import assets
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          mv /tmp/Godot_v4.3-stable_linux.x86_64 /tmp/godot
+          chmod +x /tmp/godot
+          timeout 180s /tmp/godot --headless --editor --path . --import --quit
+      - name: Verify both orders, defense and checkpoint replay
+        run: |
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_pass_mission.gd 'PASS C08 pass: both orders, armored defense, infantry ownership, withdrawal, defeats and checkpoint replay' \
+            tests/test_campaign_pass_mission.gd
+      - name: Verify saved order and touch controls under OpenGL
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C08_RENDER_DIR: /tmp/c08-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C08_RENDER_DIR"
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c08.gd 'PASS C08 playable: C07 gate, touch confirmation, saved order, victory, G06 archive and replay' \
+            tests/test_playable_campaign_c08.gd 2>&1 | tee "$TARVOKA_C08_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C08_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C08_RENDER_DIR/960x540_order.png"
+          test -s "$TARVOKA_C08_RENDER_DIR/1280x720_victory.png"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: c08-opengl-evidence
+          path: /tmp/c08-frames
