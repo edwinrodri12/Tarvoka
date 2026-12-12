@@ -56,11 +56,11 @@ def validate_physical_mapping(row):
     need(all(abs((e["x"]-vx)*sx-row["x"])<=2 and abs((e["y"]-vy)*sy-row["y"])<=2
              for e in row["events"]),"native touch maps to actual ADB position")
 
-def validate_receipt(r):
+def validate_receipt(r, *, input_scope=INPUT_SCOPE, names=NAMES):
     need(r["schema"]==1 and r["revision"]=="1.39" and r["runtime_os"]=="Android"
          and r["android_feature"] is True and r["physical_phone"] is False and r["failures"]==[],
          "actual Android runtime receipt")
-    need(r["input"]==INPUT_SCOPE and r["frame_size"]==[900,650],"input scope or framebuffer dimensions")
+    need(r["input"]==input_scope and r["frame_size"]==[900,650],"input scope or framebuffer dimensions")
     need(r["pressed_labels"]==STEPS and len(r["touches"])==11,"native button inventory")
     rows=r["workloads"]
     need(len(rows)==27 and all(type(x["faction"]) is int and type(x["lod"]) is int for x in rows)
@@ -68,7 +68,7 @@ def validate_receipt(r):
     for row in rows:
         counts=tuple(row[k] for k in COUNT_KEYS)
         need(all(type(v) is int for v in counts) and counts==COUNTS[row["lod"]],"exact four-field native budget")
-    need(set(r["frames"])=={n+".png" for n in NAMES},"frame inventory")
+    need(set(r["frames"])=={n+".png" for n in names},"frame inventory")
 
 def audit(root):
     r=json.loads((root/"runtime/receipt.json").read_text())
