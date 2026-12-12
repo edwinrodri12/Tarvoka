@@ -1,11 +1,9 @@
 extends RefCounted
 
-const Rules = preload("res://scripts/core/Rules.gd")
+const Field = preload("res://scripts/core/CampaignGroundField.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
-const Combat = preload("res://scripts/core/BattleActions.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
 const Turns = preload("res://scripts/core/Turns.gd")
-const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
 
@@ -52,15 +50,6 @@ static func start() -> Dictionary:
         "history":[],"status":"active","turn":1,"failure":"","order":"","pivot":false,
         "events_seen":[],"ownership":{NORTH:0,SOUTH:0}}
 
-static func _unit(state: Dictionary, id: String) -> Dictionary:
-    for unit in state["field"]["units"]:
-        if unit["id"] == id:
-            return unit
-    return {}
-
-static func _distance(a: Vector2i, b: Vector2i) -> int:
-    return absi(a.x-b.x)+absi(a.y-b.y)
-
 static func _tiles(state: Dictionary) -> Array:
     var map: Array = state["field"]["terrain"]
     if state["order"] == "advance":
@@ -69,80 +58,34 @@ static func _tiles(state: Dictionary) -> Array:
     restricted[VALLEY.y][VALLEY.x] = "water"
     return restricted
 
-static func reachable(state: Dictionary, id: String, side: int = 0) -> Dictionary:
-    var unit: Dictionary = _unit(state,id)
-    if state["status"] != "active" or not Turns.can_move(unit,side):
+static func reachable(state: Dictionary, id: String) -> Dictionary:
+    if state["status"] != "active":
         return {}
-    var blocked: Array[Vector2i] = []
-    var friendly: Array[Vector2i] = []
-    for other in state["field"]["units"]:
-        if other["id"] == id or other["hp"] <= 0:
-            continue
-        if other["faction"] == side:
-            friendly.append(other["pos"])
-        else:
-            blocked.append(other["pos"])
-    var map: Array = _tiles(state) if side == 0 else state["field"]["terrain"]
-    var result: Dictionary = Rules.reachable(unit["pos"],Logistics.movement_budget(unit),map,
-        blocked,"ground",Logistics.road_fast(unit),friendly)
-    result.erase(unit["pos"])
-    return result
+    return Field.reachable(state["field"],id,0,_tiles(state))
 
 static func move_order(id: String, cell: Vector2i) -> String:
     return "move:%s:%d:%d" % [id,cell.x,cell.y]
 
-static func _fire(field: Dictionary, source: String, target: String, side: int) -> bool:
-    var shot: Dictionary = Combat.attack(field["units"],source,target,side,true,
-        Rules.map_size(field["terrain"]),field["terrain"])
-    if not shot["valid"]:
-        return false
-    field["units"] = shot["units"]
-    return true
-
-static func _occupy(state: Dictionary, side: int) -> void:
-    for unit in state["field"]["units"]:
-        if unit["faction"] == side and Economy.can_capture(unit) and state["ownership"].has(unit["pos"]):
-            state["ownership"][unit["pos"]] = side
-
-static func _approach(state: Dictionary, id: String, goal: Vector2i) -> void:
-    var unit: Dictionary = _unit(state,id)
-    if unit["hp"] <= 0:
-        return
-    var possible: Dictionary = reachable(state,id,1)
-    var target: Vector2i = unit["pos"]
-    var remaining: int = _distance(target,goal)
-    for cell in possible:
-        var score: int = _distance(cell,goal)
-        if score < remaining or (score == remaining and target != unit["pos"] and cell.y < target.y):
-            target = cell
-            remaining = score
-    if target == unit["pos"]:
-        return
-    var field: Dictionary = state["field"]
-    var moved: Dictionary = Move.move(field["units"],id,target,1,field["terrain"])
-    if moved["valid"]:
-        field["units"] = moved["units"]
-
 static func _end_round(state: Dictionary) -> void:
-    _occupy(state,0)
+    Field.occupy(state["field"],state["ownership"],0)
     var field: Dictionary = state["field"]
     field["units"] = Turns.begin_turn(field["units"],1)
     for id in RIVALS:
         var goal: Vector2i = RIVALS[id]
         if id == "R3" and state["pivot"]:
             goal = Vector2i(8,3)
-        _approach(state,id,goal)
+        Field.approach(field,id,1,goal)
         for target in PLAYER:
-            if _fire(field,id,target,1):
+            if Field.fire(field,id,target,1):
                 break
-    _occupy(state,1)
+    Field.occupy(field,state["ownership"],1)
     field["units"] = Turns.begin_turn(field["units"],0)
 
 static func _resolve(state: Dictionary) -> void:
     if state["ownership"][NORTH] == 1 and state["ownership"][SOUTH] == 1:
         state["status"] = "lost"
         state["failure"] = "passes"
-    elif PLAYER.all(func(id): return _unit(state,id)["hp"] <= 0):
+    elif PLAYER.all(func(id): return Field.unit(state["field"],id)["hp"] <= 0):
         state["status"] = "lost"
         state["failure"] = "army"
     elif state["turn"] == LIMIT:
@@ -193,7 +136,7 @@ static func act(state: Dictionary, command: String) -> Dictionary:
         if not _move(next,parts,command):
             return denied
     elif parts.size() == 3 and parts[0] == "attack" and parts[1] in PLAYER and RIVALS.has(parts[2]):
-        if not _fire(next["field"],parts[1],parts[2],0):
+        if not Field.fire(next["field"],parts[1],parts[2],0):
             return denied
     else:
         return denied

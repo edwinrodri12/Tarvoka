@@ -219,6 +219,9 @@ func _refresh() -> void:
     pass_turn.disabled = confirm.visible
     restart.visible = not mission.is_empty()
     var view: Dictionary = mission if not mission.is_empty() else mission_rules.start()
+    board.attack_tiles = {}
+    if active and not choosing and briefing.has("coverage"):
+        board.attack_tiles = briefing["coverage"].call(view,selected,pending if pending_order.begins_with("move:") else Vector2i(-1,-1))
     board.set_snapshot(view,selected,pending,mission_rules.reachable(view,selected) if active and not choosing else {},active and not choosing)
     if mission.is_empty():
         status_label.text = briefing["locked"] if begin.disabled else ""

@@ -13,7 +13,9 @@
 - C07 «Un puerto cerrado»: mapa litoral, dos patrulleras M01, inspección de ayuda y del contacto armado, decisión de inspección o escolta, intercepción, derrota por puerto/plazo/patrullas. Escena y tablero jugables, guardado verificable por reproducción de órdenes y archivo narrativo. Las dos rutas humanitarias y la intercepción no letal pasan la prueba pura en Godot 4.3; CI de escena, OpenGL y Android de este corte pendiente.
 - C06 fusionado en `58a18c1d` (#1665), 25/25 flujos. C07 publicado en `9c6a15f8` (#1671).
 - C08 «La orden»: mapa montañoso con dos accesos, defensa combinada, decisión en ronda 3, retirada, derrota por control/plazo y archivo G06. El nuevo tablero terrestre, escena, menú y guardado se conectan al flujo C07→C08. Godot 4.3 pasó ambas rutas, derrotas, retirada y persistencia determinista en la prueba pura. CI de escena y OpenGL pendiente.
-- Reanudar en C09 «Setenta y dos horas». C09–C50 pendientes de implementación jugable.
+- C08 publicado en `dd92e48b` (#1673).
+- C09 «Setenta y dos horas»: escenario de defensa del depósito, opción de replegarse bajo fuego defensivo o usar el Lanzador, previsualización de alcance, guardado y archivo G11. Las dos victorias y las derrotas por pérdida del depósito o por retirada incompleta pasaron en Godot 4.3. CI de escena y OpenGL pendiente.
+- Reanudar en C10 «El primer disparo oficial». C10–C50 pendientes de implementación jugable.
 
 ## Estructura de drama a lo largo de C04–C10
 

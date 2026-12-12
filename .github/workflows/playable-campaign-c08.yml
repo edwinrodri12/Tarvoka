@@ -1,4 +1,4 @@
-name: TARVOKA C08 playable pass
+name: TARVOKA ground campaign C08 and C09
 on:
   pull_request:
     paths:
@@ -8,6 +8,9 @@ on:
       - 'scripts/core/UrbanEconomy.gd'
       - 'scripts/core/Rules.gd'
       - 'scripts/ui/Campaign*.gd'
+      - 'scenes/CampaignChapter09.tscn'
+      - 'tests/test_campaign_depot_mission.gd'
+      - 'tests/test_playable_campaign_c09.gd'
       - 'scripts/ui/StoryChapterMenu.gd'
       - 'scripts/ui/Main.gd'
       - 'scenes/CampaignChapter08.tscn'
@@ -53,8 +56,27 @@ jobs:
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C08_RENDER_DIR/results.log"; then exit 1; fi
           test -s "$TARVOKA_C08_RENDER_DIR/960x540_order.png"
           test -s "$TARVOKA_C08_RENDER_DIR/1280x720_victory.png"
+      - name: Verify C09 depot routes and the moved-origin range overlay
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C09_RENDER_DIR: /tmp/c09-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C09_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_depot_mission.gd 'PASS C09 depot: direct and indirect ranges, both orders, convoy safety, withdrawal, defeat and G11 evidence' \
+            tests/test_campaign_depot_mission.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c09.gd 'PASS C09 playable: C08 gate, moved-origin range, no-fire path, G11 archive and chapter ledger' \
+            tests/test_playable_campaign_c09.gd 2>&1 | tee "$TARVOKA_C09_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C09_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C09_RENDER_DIR/960x540_range.png"
+          test -s "$TARVOKA_C09_RENDER_DIR/1280x720_victory.png"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: c08-opengl-evidence
-          path: /tmp/c08-frames
+          name: ground-campaign-opengl-evidence
+          path: |
+            /tmp/c08-frames
+            /tmp/c09-frames

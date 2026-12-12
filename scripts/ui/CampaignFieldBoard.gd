@@ -2,6 +2,7 @@ extends "res://scripts/ui/CampaignReconBoard.gd"
 
 var markers: Dictionary = {}
 var player_faction := 0
+var attack_tiles: Dictionary = {}
 
 func _draw() -> void:
     draw_rect(Rect2(Vector2.ZERO,size),Chrome.BACKGROUND)
@@ -23,6 +24,8 @@ func _draw() -> void:
             if reachable.has(cell):
                 draw_rect(tile,Style.movement_fill())
                 draw_rect(tile,Color("#6CBFFA"),false,1.5)
+            if attack_tiles.has(cell):
+                draw_rect(tile.grow(-4),Color("#FFB88E"),false,1.5)
             if markers.has(cell):
                 var owner: int = view.get("ownership",{}).get(cell,-1)
                 var marker_color := Color("#F6A482") if owner == 1 else (Color("#B5FAC8") if owner == 0 else Chrome.GOLD)
