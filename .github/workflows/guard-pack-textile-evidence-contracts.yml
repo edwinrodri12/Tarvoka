@@ -1,7 +1,7 @@
 name: Guard pack textile browser evidence contracts
 on:
   push:
-    branches: ['qa/guard-pack-textile-contracts-20261211', 'staging/guard-pack-full-release-20261211']
+    branches: ['qa/guard-pack-textile-contracts-20261211', 'staging/guard-pack-full-release-20261211', 'qa/guard-pack-source-binding-20261211']
     paths:
       - 'tools/test_guard_pack_shared_export_contract.py'
       - '.github/workflows/tarvoka-3d-pages.yml'
