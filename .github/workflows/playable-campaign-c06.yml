@@ -1,0 +1,100 @@
+name: TARVOKA C06 playable supply mission
+on:
+  pull_request:
+    paths:
+      - 'scripts/core/CampaignLogistics*.gd'
+      - 'scripts/core/Logistics.gd'
+      - 'scripts/core/CampaignEvacuationStore.gd'
+      - 'scripts/core/CampaignCivilianEscort.gd'
+      - 'scripts/core/CampaignConvoyStore.gd'
+      - 'scripts/core/CampaignEscort.gd'
+      - 'scripts/core/CampaignCheckpointDisk.gd'
+      - 'scripts/core/CampaignRescueStore.gd'
+      - 'scripts/core/CampaignAccess.gd'
+      - 'scripts/core/CampaignMission.gd'
+      - 'scripts/core/CampaignStore.gd'
+      - 'scripts/ui/CampaignChapter*.gd'
+      - 'scripts/ui/CampaignReconBoard.gd'
+      - 'scripts/ui/CampaignLogisticsBoard.gd'
+      - 'scripts/ui/StoryChapterMenu.gd'
+      - 'scripts/ui/StoryCampaignMap.gd'
+      - 'scripts/ui/Main.gd'
+      - 'scenes/CampaignChapter06.tscn'
+      - 'tests/test_playable_campaign_c06.gd'
+      - 'tests/test_campaign_c06_render.gd'
+      - '.github/workflows/playable-campaign-c06.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  playable:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Exercise C06 UI, real movement, persistence and campaign gates
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/c06-playable
+          git rev-parse HEAD > /tmp/c06-playable/commit.txt
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --timeout 180 \
+            --require-receipt tests/test_playable_campaign_c06.gd 'PASS C06 selector: earned C05 gate, G16 family and G02 profile, archived narrative, C07 unavailable' \
+            --require-receipt tests/test_playable_campaign_c06.gd 'PASS C06 native scene: earned C05 access, fuel and hostile warnings, staged service/combat, document decision, recovery and G16 archive' \
+            tests/test_playable_campaign_c06.gd 2>&1 | tee /tmp/c06-playable/results.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/c06-playable/results.log; then exit 1; fi
+          grep -F 'PASS C06 selector: earned C05 gate, G16 family and G02 profile, archived narrative, C07 unavailable' /tmp/c06-playable/results.log
+          grep -F 'PASS C06 native scene: earned C05 access, fuel and hostile warnings, staged service/combat, document decision, recovery and G16 archive' /tmp/c06-playable/results.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: c06-playable-evidence
+          path: /tmp/c06-playable
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot and software OpenGL
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          if ! command -v xvfb-run >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          fi
+      - name: Render actual C06 at 960x540 and 1280x720
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/c06-render
+          git rev-parse HEAD > /tmp/c06-render/commit.txt
+          timeout --signal=TERM --kill-after=10s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/c06-render/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/c06-render/import.log; then exit 1; fi
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export TARVOKA_C06_RENDER_DIR=/tmp/c06-render
+          xvfb-run -a -s "-screen 0 1280x720x24" python3 tools/run_isolated_godot_qa.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --timeout 120 --renderer gl_compatibility \
+            --require-receipt tests/test_campaign_c06_render.gd 'PASS C06 OpenGL render: two landscape sizes, 16 screenshots, fixed actions, visible delivery and fuel warnings' \
+            tests/test_campaign_c06_render.gd 2>&1 | tee /tmp/c06-render/render.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/c06-render/render.log; then exit 1; fi
+          grep -F 'PASS C06 OpenGL render: two landscape sizes, 16 screenshots, fixed actions, visible delivery and fuel warnings' /tmp/c06-render/render.log
+          for size in 960x540 1280x720; do
+            for state in briefing initial risk_staged supply_staged first_delivery decision both_deliveries completed; do
+              test -s "/tmp/c06-render/${size}_${state}.png"
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: c06-opengl-render-evidence
+          path: /tmp/c06-render
