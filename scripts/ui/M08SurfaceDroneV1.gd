@@ -176,8 +176,9 @@ static func _duct(sides:int)->ArrayMesh:
         Vector2(.155,.094),Vector2(.149,.10),Vector2(.125,.10)])
     for i in range(sides):
         var a:float=TAU*float(i)/float(sides)
-        var b:float=TAU*float(i+1)/float(sides)
-        var mid:float=(a+b)*.5
+        var next:float=TAU*float(i+1)/float(sides)
+        var b:float=0.0 if i==sides-1 else next
+        var mid:float=(a+next)*.5
         for j in range(section.size()):
             var k:int=(j+1)%section.size()
             var p:Vector2=section[j]
