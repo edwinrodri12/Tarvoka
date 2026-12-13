@@ -14,6 +14,7 @@ static var _meshes:Dictionary={}
 static var _deck_texture:ImageTexture
 static var _mounts:Dictionary={}
 static var _inspection_maps:Dictionary={}
+static var _smoke_texture:ImageTexture
 
 static func _mat(color:Color,rough:float,metal:float=0.15)->StandardMaterial3D:
     var m:=StandardMaterial3D.new()
@@ -344,6 +345,102 @@ static func _inspection_coating(mat:StandardMaterial3D,kind:String,scale:Vector3
     mat.uv1_triplanar=true
     mat.uv1_scale=scale
 
+# Adapt the approved M07 procedural smoke technique without changing its
+# source or coupling the USV factory to another unit. Only intentional FX
+# sprites use alpha. All physical hull panels remain closed opaque meshes.
+static func _hash_noise(x:int,y:int,seed:int)->float:
+    var n:int=(x*374761393)^(y*668265263)^(seed*69069)
+    n=(n^(n>>13))&0x7fffffff
+    n=(n*1274126177)&0x7fffffff
+    n=(n^(n>>16))&0x7fffffff
+    return float(n)/2147483647.0
+
+static func _noise(p:Vector2,seed:int)->float:
+    var x:int=floori(p.x)
+    var y:int=floori(p.y)
+    var f:Vector2=p-Vector2(x,y)
+    f=f*f*(Vector2(3.0,3.0)-2.0*f)
+    return lerpf(lerpf(_hash_noise(x,y,seed),_hash_noise(x+1,y,seed),f.x),
+        lerpf(_hash_noise(x,y+1,seed),_hash_noise(x+1,y+1,seed),f.x),f.y)
+
+static func _turbulence(p:Vector2,seed:int)->float:
+    return 0.59*_noise(p*2.7+Vector2(9.4,12.7),seed)+0.28*_noise(p*5.8+Vector2(21.2,6.3),seed+17)+0.13*_noise(p*13.1+Vector2(17.9,33.4),seed+43)
+
+static func _smoke()->ImageTexture:
+    if _smoke_texture!=null:
+        return _smoke_texture
+    var image:=Image.create(128,128,false,Image.FORMAT_RGBA8)
+    var lobes:Array[Vector3]=[Vector3(-0.26,-0.16,0.55),Vector3(0.25,-0.14,0.51),
+        Vector3(-0.19,0.26,0.52),Vector3(0.24,0.27,0.48),Vector3(0.0,0.03,0.64)]
+    for y in range(128):
+        for x in range(128):
+            var p:=Vector2((float(x)+0.5)/64.0-1.0,(float(y)+0.5)/64.0-1.0)
+            var grain:float=_turbulence(p,37)
+            var warp:=Vector2(_noise(p*3.1+Vector2(8,13),91)-0.5,
+                _noise(p*3.1+Vector2(19,7),113)-0.5)*0.27
+            var density:float=0.0
+            for lobe in lobes:
+                var d:float=(p+warp).distance_to(Vector2(lobe.x,lobe.y))/lobe.z
+                var local:float=1.0-smoothstep(0.24,1.03,d)
+                # Smooth optical union, without hard maximum boundaries.
+                density=1.0-(1.0-density)*(1.0-local*0.82)
+            var edge:float=1.0-smoothstep(0.73,0.99,maxf(absf(p.x),absf(p.y)))
+            var alpha:float=clampf(density*(0.73+grain*0.22)*edge,0.0,0.88)
+            var c:float=0.66+0.13*grain+0.11*(1.0-density)
+            image.set_pixel(x,y,Color(c,c*0.98,c*0.96,alpha))
+    image.generate_mipmaps()
+    _smoke_texture=ImageTexture.create_from_image(image)
+    return _smoke_texture
+
+
+static func flank_x(ship:Node3D,y:float,z:float)->float:
+    var hull:=ship.get_node("Casco") as MeshInstance3D
+    var faces:PackedVector3Array=hull.mesh.get_faces()
+    var edge:float=-INF
+    for i in range(0,faces.size(),3):
+        var a:Vector3=faces[i]
+        var u:Vector3=faces[i+1]-a
+        var v:Vector3=faces[i+2]-a
+        var det:float=u.y*v.z-u.z*v.y
+        if absf(det)<.00000001:
+            continue
+        var p:float=((y-a.y)*v.z-(z-a.z)*v.y)/det
+        var q:float=(u.y*(z-a.z)-u.z*(y-a.y))/det
+        if p>=-.000001 and q>=-.000001 and p+q<=1.000001:
+            edge=maxf(edge,a.x+p*u.x+q*v.x)
+    return edge
+
+static func _flank_plate(ship:Node3D,label:String,side:int,z0:float,z1:float,y0:float,y1:float,relief:float,mat:Material)->MeshInstance3D:
+    var key:String="flank:%s"%label
+    if not _meshes.has(key):
+        var outline:=PackedVector2Array([Vector2(z0,y0+.012),Vector2(z0+.025,y0),Vector2(z1-.025,y0),Vector2(z1,y0+.012),
+            Vector2(z1,y1-.012),Vector2(z1-.025,y1),Vector2(z0+.025,y1),Vector2(z0,y1-.012)])
+        var inner:=PackedVector3Array()
+        var outer:=PackedVector3Array()
+        for p in outline:
+            var x:float=flank_x(ship,p.y,p.x)
+            if not is_finite(x):
+                push_error("M08 invalid flank plate "+label)
+                return null
+            inner.append(Vector3(float(side)*(x-.003),p.y,p.x))
+            outer.append(Vector3(float(side)*(x+relief),p.y,p.x))
+        var tool:=SurfaceTool.new()
+        tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+        tool.set_smooth_group(-1)
+        var normal:=Vector3(float(side),0,0)
+        for i in range(1,7):
+            _face(tool,outer[0],outer[i],outer[i+1],normal,false)
+            _face(tool,inner[0],inner[i],inner[i+1],-normal,false)
+        for i in range(8):
+            var j:int=(i+1)%8
+            var d:Vector2=outline[j]-outline[i]
+            var out:=Vector3(0,-d.x,d.y)
+            _face(tool,inner[i],inner[j],outer[j],out,false)
+            _face(tool,inner[i],outer[j],outer[i],out,false)
+        tool.generate_normals()
+        _meshes[key]=tool.commit()
+    return _part(ship,label,_meshes[key],mat)
+
 static func _inspection_finish(ship:Node3D,faction:int)->void:
     var hull:=ship.get_node("Casco") as MeshInstance3D
     var deck:=ship.get_node("CubiertaCarenada") as MeshInstance3D
@@ -389,13 +486,60 @@ static func _inspection_finish(ship:Node3D,faction:int)->void:
     second.scale=Vector3(.65,.78,.65)
     var material:Material=(smoke.get_node("Penacho") as MeshInstance3D).material_override
     _part(second,"Volumen",_effect_mesh("smoke",12),material)
-    ship.set_meta("m08_inspection_finish","1.2")
+    # Relief follows the sloped side hull exactly; no decorative floating
+    # boxes or gaps. The neutral coating leaves the faction band legible.
+    var panel:=_mat(Color("#52646e"),.76,.34)
+    var seam:=_mat(Color("#35454e"),.88,.12)
+    _inspection_coating(panel,"hull",Vector3(3,3,3))
+    for side in [-1,1]:
+        _flank_plate(ship,"PanelProa_%d"%side,side,-.72,-.43,.14,.22,.014,panel)
+        _flank_plate(ship,"PanelPopa_%d"%side,side,.58,.87,.14,.22,.014,panel)
+        _flank_plate(ship,"BordeProa_%d"%side,side,-.70,-.45,.16,.20,.023,seam)
+        _flank_plate(ship,"BordePopa_%d"%side,side,.60,.85,.16,.20,.023,seam)
+    # Replace the solid plume with four intentionally translucent soft
+    # lobes. They follow the existing severity, scale animation and repair.
+    smoke.get_node("Penacho").free()
+    second.free()
+    var sizes:Array[float]=[.17,.23,.29,.32]
+    for i in range(4):
+        var puff:=Sprite3D.new()
+        puff.name="Voluta_%d"%i
+        puff.texture=_smoke()
+        puff.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+        puff.shaded=false
+        puff.pixel_size=sizes[i]/128.0
+        puff.position=Vector3(.027*float(i),.09+.105*float(i),.024*float(i*i))
+        puff.modulate=Color("#454b4e").lerp(Color("#879095"),float(i)/3.0)
+        puff.no_depth_test=false
+        puff.render_priority=i
+        smoke.add_child(puff)
+    var ember:StandardMaterial3D=(flame.get_node("Lengua") as MeshInstance3D).material_override
+    ember.emission_enabled=true
+    ember.emission=Color("#f5a33a")
+    ember.emission_energy_multiplier=.35
+    for i in range(2):
+        var tongue:=_part(flame,"Llama_%d"%i,_effect_mesh("flame",8),ember,Vector3(.055*float(i*2-1),0,.035))
+        tongue.scale=Vector3(.62,.70 if i==0 else .52,.62)
+        tongue.rotation.y=.8*float(i+1)
+    var wreck:Node3D=_group(damage,"Restos")
+    var charred:=_mat(Color("#36312e"),.98,.02)
+    var exposed:=_mat(Color("#817d73"),.89,.34)
+    var scar:=_flank_plate(ship,"Quemadura",1,.60,.84,.145,.215,.028,charred)
+    ship.remove_child(scar)
+    wreck.add_child(scar)
+    # These small fractured covers are seated on the existing aft hatch.
+    var hatch:=ship.get_node("EscotillaPopa") as MeshInstance3D
+    var hatch_y:float=hatch.position.y+(hatch.mesh as BoxMesh).size.y*.5
+    for i in range(2):
+        var piece:=_box(wreck,"Fragmento_%d"%i,Vector3(-.04+.07*i,hatch_y+.016,.56+.045*i),Vector3(.047,.035,.058),exposed)
+        piece.rotation.y=.35*float(i*2-1)
+    ship.set_meta("m08_inspection_finish","1.3")
 
 static func build(faction:int=-1,detail:int=8)->Node3D:
     var lod:int=6 if detail<8 else (8 if detail<13 else 13)
     var root:=Node3D.new()
     root.name="Modelo3D_M08"
-    root.set_meta("m08_art_revision","1.2")
+    root.set_meta("m08_art_revision","1.3" if lod==13 else "1.2")
     root.set_meta("m08_lod",lod)
     var ship:Node3D=_group(root,"Buque")
     var hull_mat:=_mat(Color.WHITE,.79,.28)
@@ -511,6 +655,8 @@ static func set_damage(root:Node3D,stage:int,phase:float=0.0)->bool:
     damage.get_node("Marca").visible=stage>=1
     damage.get_node("Humo").visible=stage>=2
     damage.get_node("Fuego").visible=stage>=3
+    if damage.has_node("Restos"):
+        damage.get_node("Restos").visible=stage>=3
     damage.get_node("Humo").scale=Vector3.ONE
     damage.get_node("Fuego").scale=Vector3.ONE
     ship.get_node("Impacto").visible=false
