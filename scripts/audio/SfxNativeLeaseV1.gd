@@ -7,6 +7,7 @@ var _player: WeakRef
 var _owner: WeakRef
 var _loop: Dictionary={}
 var _epoch: int=-1
+var _fired:=false
 
 func bind(audio: Node, owner: Control) -> bool:
     cancel()
@@ -35,6 +36,11 @@ func loop(name: String, gain: float, seconds: float) -> void:
         audio.stop_cue(_loop)
         _loop=audio.play_cue(name,gain,seconds)
 
+func once_at(progress: float,marker: float,name: String,gain: float) -> void:
+    if not _fired and is_finite(progress) and progress>=marker and live():
+        _fired=true
+        cue(name,gain)
+
 func cancel() -> void:
     var audio: Variant=_player.get_ref() if _player!=null else null
     if is_instance_valid(audio):
@@ -43,3 +49,4 @@ func cancel() -> void:
     _player=null
     _owner=null
     _epoch=-1
+    _fired=false

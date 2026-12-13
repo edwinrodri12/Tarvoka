@@ -884,6 +884,24 @@ func claim_native_hit(owner: Control, unit_id: String, role: String) -> Dictiona
         return {"audio":_sfx,"cue":cue}
     return {}
 
+# Destruction is separately owned by an accepted, public wreck controller.
+# A matching target that is still alive or a counterattack is not a claim.
+func claim_native_wreck(owner: Control, unit_id: String, role: String) -> Node:
+    if not _sfx_live_3d() or _sfx_3d_owner.get_ref()!=owner or not is_instance_valid(_sfx):
+        return null
+    if unit_id.is_empty() or role not in ["corvette","landing_ship","patrol","fighter","bomber"]:
+        return null
+    for i in range(_sfx_3d_receipts.size()-1,-1,-1):
+        var receipt: Dictionary=_sfx_3d_receipts[i]
+        if receipt.get("kind")!="attack" or receipt.get("target_id")!=unit_id or bool(receipt.get("native_wreck",false)):
+            continue
+        var effect: Dictionary=receipt["effect"]
+        if effect.get("defender_role")!=role or not bool(effect.get("destroyed",false)) or bool(effect.get("structure",false)) or int(effect.get("damage",0))<=0:
+            continue
+        receipt["native_wreck"]=true
+        return _sfx
+    return null
+
 func _play_sfx_receipt(receipt: Dictionary) -> void:
     if receipt.get("kind")=="move":
         if not bool(receipt.get("native",false)):
@@ -894,7 +912,7 @@ func _play_sfx_receipt(receipt: Dictionary) -> void:
         var native: bool=bool(receipt.get("native",false))
         var payload: bool=bool(receipt.get("payload_impact",false))
         var impact_delay: float=0.55 if payload else (0.38 if native and receipt.get("role")=="mlrs" else (0.28 if native and receipt.get("role") in ["fighter","corvette"] else 0.16))
-        _sfx.play_receipt(receipt["effect"],native,impact_delay,payload or bool(receipt.get("native_target",false)))
+        _sfx.play_receipt(receipt["effect"],native,impact_delay,payload or bool(receipt.get("native_target",false)),bool(receipt.get("native_wreck",false)))
 
 func _play_public_action_sfx(cue: String) -> void:
     # Only call after an actual successful human action, not preview or rejection.

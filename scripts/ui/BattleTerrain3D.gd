@@ -339,6 +339,14 @@ class LandingActions extends Node:
         _refresh_processing()
         return true
 
+    func bind_confirmed_wreck_sfx(model: Node3D,audio: Node,owner: Control) -> void:
+        for entry in _wrecks:
+            if entry.get("model")==model and not entry.has("sfx_wreck"):
+                var lease:=SfxLease.new()
+                if lease.bind(audio,owner):
+                    entry["sfx_wreck"]=lease
+                return
+
     func take_wrecks_for_refresh() -> Array[Dictionary]:
         var carried: Array[Dictionary]=[]
         for entry in _wrecks:
@@ -381,6 +389,8 @@ class LandingActions extends Node:
                 _wrecks.remove_at(index)
             else:
                 Art.set_damage(wreck,4,phase)
+                if entry.has("sfx_wreck"):
+                    entry["sfx_wreck"].once_at(phase,0.24,"sinking_hull",-15.0)
                 entry["elapsed"]=next
                 _wrecks[index]=entry
         _refresh_processing()
@@ -663,6 +673,7 @@ class BomberActions extends Node:
 # This root owns its meshes; it has no selectable unit or tactical state.
 class BomberWrecks extends Node3D:
     const Art=preload("res://scripts/ui/A08BomberV1.gd")
+    const SfxLease=preload("res://scripts/audio/SfxNativeLeaseV1.gd")
     const DELAY: float=0.22
     const FALL: float=1.2
     const LIFE: float=2.0
@@ -695,6 +706,14 @@ class BomberWrecks extends Node3D:
         set_process(true)
         return true
 
+    func bind_confirmed_wreck_sfx(model: Node3D,audio: Node,owner: Control) -> void:
+        for entry in _entries:
+            if entry.get("model")==model and not entry.has("sfx_wreck"):
+                var lease:=SfxLease.new()
+                if lease.bind(audio,owner):
+                    entry["sfx_wreck"]=lease
+                return
+
     func _apply(record: Dictionary) -> void:
         var actor: Node3D=record["model"]
         var elapsed: float=record["elapsed"]
@@ -712,6 +731,8 @@ class BomberWrecks extends Node3D:
             return
         Art.pose(actor,"destroy",t,4)
         Art.emphasize_tactical_wreck(actor,t,elapsed)
+        if record.has("sfx_wreck"):
+            record["sfx_wreck"].once_at(t,1.0,"airframe_crash",-14.0)
 
     func advance(delta: float) -> void:
         if not is_finite(delta) or delta<0.0:
@@ -968,6 +989,7 @@ class FighterWrecks extends Node3D:
     const FALL_TIME: float=1.0
     const HOLD_TIME: float=0.65
     const MAX_WRECKS: int=2
+    const SfxLease=preload("res://scripts/audio/SfxNativeLeaseV1.gd")
     var _entries: Array[Dictionary]=[]
 
     func _ready() -> void:
@@ -1001,6 +1023,14 @@ class FighterWrecks extends Node3D:
         set_process(true)
         return true
 
+    func bind_confirmed_wreck_sfx(model: Node3D,audio: Node,owner: Control) -> void:
+        for entry in _entries:
+            if entry.get("model")==model and not entry.has("sfx_wreck"):
+                var lease:=SfxLease.new()
+                if lease.bind(audio,owner):
+                    entry["sfx_wreck"]=lease
+                return
+
     func advance(delta: float) -> void:
         if not is_finite(delta) or delta<0.0:
             return
@@ -1028,6 +1058,8 @@ class FighterWrecks extends Node3D:
             aircraft.position=origin
             aircraft.position.y=lerpf(origin.y,float(entry["ground_y"]),t*t)
             Art.pose_fighter(aircraft,"destroy",t)
+            if entry.has("sfx_wreck"):
+                entry["sfx_wreck"].once_at(t,1.0,"airframe_crash",-14.0)
             Art.animate_fighter_damage(aircraft,elapsed)
         if _entries.is_empty():
             set_process(false)

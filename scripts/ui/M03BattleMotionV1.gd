@@ -218,6 +218,14 @@ func adopt_wreck(entry:Dictionary)->bool:
     _refresh()
     return true
 
+func bind_confirmed_wreck_sfx(model: Node3D,audio: Node,owner: Control) -> void:
+    for entry in _wrecks:
+        if entry.get("model")==model and not entry.has("sfx_wreck"):
+            var lease:=SfxLease.new()
+            if lease.bind(audio,owner):
+                entry["sfx_wreck"]=lease
+            return
+
 func take_wrecks_for_refresh()->Array[Dictionary]:
     var result:Array[Dictionary]=[]
     for entry in _wrecks:
@@ -327,6 +335,8 @@ func _process(delta:float)->void:
             elapsed=SINK_TIME*0.5
         e["elapsed"]=elapsed
         Art.set_damage(wreck,4,_sink_pose(elapsed))
+        if e.has("sfx_wreck"):
+            e["sfx_wreck"].once_at(elapsed/SINK_TIME,0.24,"sinking_hull",-15.0)
         if elapsed>=SINK_TIME:
             wreck.queue_free()
             _wrecks.remove_at(i)

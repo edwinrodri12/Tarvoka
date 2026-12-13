@@ -201,7 +201,7 @@ static func collect(receipt:Dictionary,scene:Node3D,current:Dictionary,span:floa
                 wrecks.append(wreck)
     return {"after":current,"viewer":saved["viewer"],"observed":saved["observed"],"expected":expected,"wrecks":wrecks}
 
-static func adopt(scene:Node3D,entries:Array,span:float)->int:
+static func adopt(scene:Node3D,entries:Array,span:float,on_native_action:Callable=Callable())->int:
     if entries.is_empty():
         return 0
     var adopted:int=0
@@ -213,6 +213,8 @@ static func adopt(scene:Node3D,entries:Array,span:float)->int:
                 wreck.free()
             else:
                 adopted+=1
+                if on_native_action.is_valid() and float(entry.get("elapsed",0.0))==0.0:
+                    on_native_action.call(driver,str(entry.get("id","")),"wreck",wreck)
     entries.clear()
     return adopted
 
@@ -225,7 +227,7 @@ static func play(effects:Dictionary,scene:Node3D,current:Dictionary,span:float,o
     if not is_instance_valid(scene) or scene.get_meta("viewer",-1)!=saved["viewer"] or not is_same(saved.get("after"),current) or not _still_matches(saved["expected"],current):
         adopt(null,entries,span)
         return false
-    var played:bool=adopt(scene,entries,span)>0
+    var played:bool=adopt(scene,entries,span,on_native_action)>0
     var driver:Motion=ensure(scene,span)
     if driver==null:
         return played

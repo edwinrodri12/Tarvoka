@@ -515,7 +515,17 @@ func _claim_target_audio(actions: Node, id: String, role: String) -> void:
     if not claim.is_empty():
         actions.call("bind_confirmed_hit_sfx",id,claim["audio"],self,claim["cue"])
 
-func _claim_m03_audio(actions: Node, id: String, kind: String) -> void:
+func _claim_wreck_audio(actions: Node, model: Node3D, id: String, role: String) -> void:
+    if not is_instance_valid(model) or not is_instance_valid(actions) or not actions.has_method("bind_confirmed_wreck_sfx") or not is_instance_valid(_live_board) or not _live_board.has_method("claim_native_wreck"):
+        return
+    var audio: Node=_live_board.call("claim_native_wreck",self,id,role) as Node
+    if is_instance_valid(audio):
+        actions.call("bind_confirmed_wreck_sfx",model,audio,self)
+
+func _claim_m03_audio(actions: Node, id: String, kind: String, wreck: Node3D=null) -> void:
+    if kind=="wreck":
+        _claim_wreck_audio(actions,wreck,id,"corvette")
+        return
     if kind=="hit":
         _claim_target_audio(actions,id,"corvette")
         return
@@ -1367,8 +1377,13 @@ func _show_defeated_patrols(wrecks: Array[Node3D]) -> void:
             actions.name="M01_AccionesBatalla"
             _scene.add_child(actions)
     for wreck in wrecks:
-        if is_instance_valid(wreck) and (actions==null or not bool(actions.call("play_wreck",wreck))):
+        if not is_instance_valid(wreck):
+            continue
+        var id: String=str(wreck.name).trim_prefix("Unidad3D_")
+        if actions==null or not bool(actions.call("play_wreck",wreck)):
             wreck.free()
+        else:
+            _claim_wreck_audio(actions,wreck,id,"patrol")
 
 func _resume_patrol_wrecks(carried: Array[Dictionary]) -> void:
     if carried.is_empty():
@@ -1497,6 +1512,8 @@ func _adopt_m07_wrecks(entries: Array) -> void:
             if wreck.get_parent()==null:
                 wreck.free()
             continue
+        if float(entry.get("elapsed",0.0))==0.0:
+            _claim_wreck_audio(actions,wreck,str(entry.get("unit_id","")),"landing_ship")
         # The yellow ring is a cell-inspection cursor, not part of the ship.
         # Avoid suggesting a selectable actor at a newly defeated position.
         # An explicit subsequent inspect_cell() restores normal inspection.
@@ -1776,7 +1793,7 @@ func _take_a07_confirmed_wrecks(public_models: Dictionary,pre_hp: Dictionary) ->
         var origin: Vector3=Terrain.world_at(cell)+Vector3(0,
             Terrain.height_at(_cells,cell)+2.45,0)
         _scene.remove_child(aircraft)
-        wrecks.append({"model":aircraft,"cell":cell,"origin":origin})
+        wrecks.append({"model":aircraft,"cell":cell,"origin":origin,"unit_id":id})
     return wrecks
 
 func _adopt_a07_public_wrecks(wrecks: Array[Dictionary]) -> void:
@@ -1798,6 +1815,8 @@ func _adopt_a07_public_wrecks(wrecks: Array[Dictionary]) -> void:
         var ground_y: float=Terrain.height_at(_cells,cell)+0.23
         if not bool(driver.call("adopt",aircraft,record["origin"],ground_y,0.25)):
             aircraft.free()
+        else:
+            _claim_wreck_audio(driver,aircraft,str(record.get("unit_id","")),"fighter")
     if driver!=null and int(driver.call("count"))==0:
         driver.queue_free()
 
@@ -1868,6 +1887,8 @@ func _adopt_a08_public_wrecks(wrecks: Array[Dictionary]) -> void:
         if not driver.adopt(record,Terrain.height_at(_cells,cell)+0.23):
             aircraft.free()
             continue
+        if first_adoption:
+            _claim_wreck_audio(driver,aircraft,str(record.get("unit_id","")),"bomber")
         if first_adoption and cell==_selected_cell and is_instance_valid(_cursor):
             _cursor.hide()
     if driver!=null and driver.count()==0:

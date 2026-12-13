@@ -224,6 +224,14 @@ func play_wreck(wreck: Node3D) -> bool:
 # Transfer only during a confirmed order's visual rebuild. The original
 # viewer and public cell are controller bookkeeping, not tactical metadata.
 # The caller owns detached nodes until a new controller accepts them.
+func bind_confirmed_wreck_sfx(model: Node3D,audio: Node,owner: Control) -> void:
+    for entry in _wrecks:
+        if entry.get("model")==model and not entry.has("sfx_wreck"):
+            var lease:=SfxLease.new()
+            if lease.bind(audio,owner):
+                entry["sfx_wreck"]=lease
+            return
+
 func take_wrecks_for_refresh() -> Array[Dictionary]:
     var carried: Array[Dictionary]=[]
     var scene: Node=get_parent()
@@ -296,6 +304,10 @@ func advance_wrecks(delta: float) -> void:
             elapsed=SINK_TIME*0.5
         var phase: float=clampf(elapsed/SINK_TIME,0.0,1.0)
         Models.set_patrol_damage(wreck,4,phase)
+        var cells: Dictionary=get_parent().get_meta("public_cells",{}) if get_parent()!=null else {}
+        var public_cell: Dictionary=cells.get(entry["cell"],{})
+        if entry.has("sfx_wreck") and bool(public_cell.get("visible",false)) and int(get_parent().get_meta("viewer",-1))==int(entry["viewer"]):
+            entry["sfx_wreck"].once_at(phase,0.24,"sinking_hull",-15.0)
         if phase>=1.0:
             # Remove from the scene immediately; no ghost/selection target
             # remains for subsequent orders. Queue destruction safely.
