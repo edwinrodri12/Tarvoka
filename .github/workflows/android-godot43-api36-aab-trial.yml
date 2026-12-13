@@ -83,6 +83,8 @@ jobs:
           W="$RUNNER_TEMP/api36-inputs"
           PROFILE="$RUNNER_TEMP/api36-profile"
           export HOME="$PROFILE/home" XDG_DATA_HOME="$PROFILE/data" XDG_CONFIG_HOME="$PROFILE/config" XDG_CACHE_HOME="$PROFILE/cache" GRADLE_USER_HOME="$PROFILE/gradle"
+          # Godot 4.3 config.gradle checks project.hasProperty("doNotStrip").
+          export ORG_GRADLE_PROJECT_doNotStrip=true
           mkdir -p "$HOME" "$XDG_CONFIG_HOME/godot" "$XDG_DATA_HOME/godot/export_templates/4.3.stable" "$XDG_CACHE_HOME" "$GRADLE_USER_HOME" "$RUNNER_TEMP/api36-results"
           cat > "$XDG_CONFIG_HOME/godot/editor_settings-4.3.tres" <<EOF
           [gd_resource type="EditorSettings" format=3]
@@ -172,7 +174,10 @@ jobs:
               if len(names)!=len(set(names)) or z.testzip() is not None or {n for n in names if '/lib/' in n and n.endswith('.so')}!=set(expected):
                   raise SystemExit('Unexpected AAB native inventory')
               for n,pin in expected.items():
-                  if hashlib.sha256(z.read(n)).hexdigest()!=pin:raise SystemExit('AAB native bytes changed '+n)
+                  raw=z.read(n)
+                  actual=hashlib.sha256(raw).hexdigest()
+                  print(n,len(raw),actual,flush=True)
+                  if actual!=pin:raise SystemExit('AAB native bytes changed '+n+' expected '+pin+' actual '+actual)
               if not {'installTime/assets/project.binary','installTime/assets/scenes/Main.tscn.remap'}<=set(names):
                   raise SystemExit('Missing Godot entry point in install-time pack')
           PY
@@ -231,6 +236,13 @@ jobs:
           (e/'universal-asset-receipt.json').write_text(json.dumps({'status':'PASS','asset_entries':len(old),'asset_sha256':old,'apk_sha256':sha((r/'universal.apk').read_bytes()),'scope':'Disposable API36 ARM64 debug bundle and local universal APK; no device or Play certification'},indent=2)+'\n')
           PY
           git diff --quiet -- project.godot scripts scenes export_presets.cfg
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: godot43-api36-failed-debug-bundle-diagnostic-only
+          path: ${{ runner.temp }}/api36-results/TARVOKA-api36-debug-qa.aab
+          retention-days: 7
+          if-no-files-found: warn
       - name: Preserve diagnostic evidence and erase disposable keys
         if: always()
         run: |
