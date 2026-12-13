@@ -33,6 +33,23 @@ class CrossArchiveContract(unittest.TestCase):
         self.assertFalse(result['release_approved'])
         self.assertTrue(result['requires_visual_review'])
 
+    def test_failed_raster_report_retains_all_angles(self):
+        self.candidate[2]['final', 'right'].putpixel((2, 3), (41, 80, 120, 255))
+        self.candidate[2]['bastion', 'top'].putpixel((1, 1), (41, 80, 120, 255))
+        report = audit.compare(self.baseline, self.candidate, report_only=True)
+        self.assertFalse(report['contract_passed'])
+        self.assertFalse(report['release_approved'])
+        self.assertEqual(report['checks'], {'strict_rgba': False, 'bastion_exact': False, 'approved_alpha_exact': True})
+        for key in ('strict_candidate', 'cross_version_approved', 'bastion_control'):
+            self.assertEqual(set(report[key]), set(audit.ANGLES))
+        self.assertEqual(report['strict_candidate']['right']['pixels'], 1)
+        self.assertEqual(report['bastion_control']['top']['pixels'], 1)
+
+    def test_report_only_does_not_bypass_tactical_contract(self):
+        self.candidate[1][8, 0]['reference'] = 'changed'
+        with self.assertRaisesRegex(ValueError, 'tactical variant changed'):
+            audit.compare(self.baseline, self.candidate, report_only=True)
+
     def test_rejects_tactical_change(self):
         self.candidate[1][6, -1]['reference'] = 'changed'
         self.check_rejects('tactical variant changed')

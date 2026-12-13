@@ -58,7 +58,7 @@ def difference(a, b):
             'bbox': mask.getbbox(), 'max_rgba_delta': [band.getextrema()[1] for band in bands]}
 
 
-def compare(baseline, candidate):
+def compare(baseline, candidate, *, report_only=False):
     br, bv, bi = baseline
     cr, cv, ci = candidate
     require(br['source_commit'] != cr['source_commit'], 'candidate must be a different commit')
@@ -77,10 +77,18 @@ def compare(baseline, candidate):
         report['strict_candidate'][angle] = difference(ci['final', angle], ci['approved', angle])
         report['cross_version_approved'][angle] = difference(bi['approved', angle], ci['final', angle])
         report['bastion_control'][angle] = difference(bi['bastion', angle], ci['bastion', angle])
-    require(all(v['pixels'] == 0 for v in report['strict_candidate'].values()), 'candidate strict RGBA mismatch')
-    require(all(v['pixels'] == 0 for v in report['bastion_control'].values()), 'Bastion control changed')
-    require(all(v['alpha_pixels'] == 0 for v in report['cross_version_approved'].values()), 'alpha changed versus approved baseline')
+    checks = {
+        'strict_rgba': all(v['pixels'] == 0 for v in report['strict_candidate'].values()),
+        'bastion_exact': all(v['pixels'] == 0 for v in report['bastion_control'].values()),
+        'approved_alpha_exact': all(v['alpha_pixels'] == 0 for v in report['cross_version_approved'].values()),
+    }
+    report['checks'] = checks
+    report['contract_passed'] = all(checks.values())
     report['requires_visual_review'] = True
+    if not report_only:
+        require(checks['strict_rgba'], 'candidate strict RGBA mismatch')
+        require(checks['bastion_exact'], 'Bastion control changed')
+        require(checks['approved_alpha_exact'], 'alpha changed versus approved baseline')
     return report
 
 
@@ -94,8 +102,10 @@ def main():
     a = p.parse_args()
     baseline = archive(a.baseline, BASE_SHA256, BASE_COMMIT)
     candidate = archive(a.candidate, a.candidate_sha256, a.candidate_commit)
-    report = compare(baseline, candidate)
+    report = compare(baseline, candidate, report_only=True)
     a.output.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+    if not report['contract_passed']:
+        p.exit(1, 'FAIL A08 cross-archive raster contract; full seven-angle report saved\n')
     print('PASS A08 cross-archive contract; inspect cross-version deltas; NOT release approval')
 
 
