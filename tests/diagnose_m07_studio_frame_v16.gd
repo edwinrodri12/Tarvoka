@@ -107,9 +107,10 @@ func exercise(model:Node3D,camera:Camera3D,viewport:SubViewport,tag:String)->voi
             var state:Array=camera_state(camera)
             check(not Frame.fit(camera,model,viewport,PackedVector3Array()) and camera_state(camera)==state,"empty fit leaves camera unchanged")
             check(not Frame.fit(camera,model,viewport,points,NAN) and camera_state(camera)==state,"nonfinite zoom leaves camera unchanged")
-            # Detailed phase checks are performed on both common landscape
-            # viewport sizes; other aspect modes still check initial fit.
-            var detailed:bool=size!=Vector2i(420,720) and keep==Camera3D.KEEP_HEIGHT
+            # The full phase sweep targets the two distinct inspection
+            # models at both landscape sizes. Lower LOD6/8 use the exact
+            # same factory, so avoid repeating their equivalent animations.
+            var detailed:bool=tag.ends_with("-13") and size!=Vector2i(420,720) and keep==Camera3D.KEEP_HEIGHT
             if detailed:
                 for action in ["move","deploy","recover"]:
                     for i in range(33):
