@@ -747,6 +747,7 @@ class BomberWrecks extends Node3D:
         Art.pose(actor,"destroy",t,4)
         Art.emphasize_tactical_wreck(actor,t,elapsed)
         if record.has("sfx_wreck"):
+            record["sfx_wreck"].fire_if_visible(actor,NodePath("Effects/Fire"),maxf(0.0,LIFE-elapsed))
             record["sfx_wreck"].once_at(t,1.0,"airframe_crash",-14.0)
 
     func advance(delta: float) -> void:
@@ -756,6 +757,7 @@ class BomberWrecks extends Node3D:
             var record: Dictionary=_entries[i]
             var actor: Node3D=record["model"]
             if not is_instance_valid(actor):
+                _cancel_wreck_audio(record)
                 _entries.remove_at(i)
                 continue
             var before: float=float(record["elapsed"])
@@ -763,6 +765,7 @@ class BomberWrecks extends Node3D:
             if record.has("sfx_wreck") and record["sfx_wreck"].live() and before<DELAY+FALL and float(record["elapsed"])>=LIFE:
                 record["elapsed"]=DELAY+FALL
             if float(record["elapsed"])>=LIFE:
+                _cancel_wreck_audio(record)
                 actor.queue_free()
                 _entries.remove_at(i)
             else:
@@ -778,9 +781,19 @@ class BomberWrecks extends Node3D:
             if is_instance_valid(actor) and actor.get_parent()==self and not actor.is_queued_for_deletion():
                 remove_child(actor)
                 carried.append(record)
+            else:
+                _cancel_wreck_audio(record)
         _entries.clear()
         set_process(false)
         return carried
+
+    func _cancel_wreck_audio(record: Dictionary) -> void:
+        if record.has("sfx_wreck"):
+            record["sfx_wreck"].cancel()
+
+    func _exit_tree() -> void:
+        for record in _entries:
+            _cancel_wreck_audio(record)
 
     func _process(delta: float) -> void:
         advance(delta)
@@ -1071,10 +1084,12 @@ class FighterWrecks extends Node3D:
             var entry: Dictionary=_entries[i]
             var reference: Variant=entry["model"]
             if not is_instance_valid(reference):
+                _cancel_wreck_audio(entry)
                 _entries.remove_at(i)
                 continue
             var aircraft:=reference as Node3D
             if aircraft==null or aircraft.is_queued_for_deletion():
+                _cancel_wreck_audio(entry)
                 _entries.remove_at(i)
                 continue
             var before: float=float(entry["elapsed"])
@@ -1085,6 +1100,7 @@ class FighterWrecks extends Node3D:
             if elapsed<0.0:
                 continue
             if elapsed>=FALL_TIME+HOLD_TIME:
+                _cancel_wreck_audio(entry)
                 aircraft.queue_free()
                 _entries.remove_at(i)
                 continue
@@ -1095,11 +1111,20 @@ class FighterWrecks extends Node3D:
             aircraft.position.y=lerpf(origin.y,float(entry["ground_y"]),t*t)
             Art.pose_fighter(aircraft,"destroy",t)
             if entry.has("sfx_wreck"):
+                entry["sfx_wreck"].fire_if_visible(aircraft,NodePath("FighterAirframe/FighterDamageFlame"),maxf(0.0,FALL_TIME+HOLD_TIME-elapsed))
                 entry["sfx_wreck"].once_at(t,1.0,"airframe_crash",-14.0)
             Art.animate_fighter_damage(aircraft,elapsed)
         if _entries.is_empty():
             set_process(false)
             queue_free()
+
+    func _cancel_wreck_audio(entry: Dictionary) -> void:
+        if entry.has("sfx_wreck"):
+            entry["sfx_wreck"].cancel()
+
+    func _exit_tree() -> void:
+        for entry in _entries:
+            _cancel_wreck_audio(entry)
 
     func _process(delta: float) -> void:
         advance(delta)
