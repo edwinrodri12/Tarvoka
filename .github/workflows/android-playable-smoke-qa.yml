@@ -10,6 +10,8 @@ on:
       - 'tools/qa/check_android_menu_transition.py'
       - 'tools/qa/test_check_android_menu_transition.py'
       - 'tools/qa/test_android_repeated_host.py'
+      - 'tools/qa/audit_android_lifecycle_artifacts.py'
+      - 'tools/qa/test_audit_android_lifecycle_artifacts.py'
       - 'scripts/ui/Main.gd'
       - 'scripts/ui/HomeMenu.gd'
       - 'scripts/ui/SettingsHomeScreen.gd'
@@ -55,6 +57,7 @@ jobs:
           python3 tools/qa/test_android_playable_host.py
           python3 tools/qa/test_check_android_menu_transition.py
           python3 tools/qa/test_android_repeated_host.py
+          python3 tools/qa/test_audit_android_lifecycle_artifacts.py
       - name: Export actual playable Main scene to isolated x86_64 package
         shell: bash
         env:
@@ -172,5 +175,50 @@ jobs:
         with:
           name: playable-lifecycle-evidence-${{ matrix.mode }}
           path: artifacts/android_playable/
+          if-no-files-found: warn
+          retention-days: 14
+
+  audit-evidence:
+    needs: [build-once, lifecycle]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: playable-lifecycle-one-apk
+          path: archive/apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: playable-lifecycle-build-evidence
+          path: archive/build
+      - uses: actions/download-artifact@v4
+        with:
+          name: playable-lifecycle-evidence-normal
+          path: archive/normal
+      - uses: actions/download-artifact@v4
+        with:
+          name: playable-lifecycle-evidence-offline
+          path: archive/offline
+      - name: Independently verify all evidence from this workflow run
+        run: |
+          set -euo pipefail
+          python -m pip install Pillow==11.3.0
+          mkdir -p evidence
+          python tools/qa/audit_android_lifecycle_artifacts.py \
+            "$(git rev-parse HEAD)" \
+            archive/apk archive/build archive/normal archive/offline \
+            | tee evidence/replay.json
+          test -s evidence/replay.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playable-lifecycle-independent-audit
+          path: evidence/
           if-no-files-found: warn
           retention-days: 14

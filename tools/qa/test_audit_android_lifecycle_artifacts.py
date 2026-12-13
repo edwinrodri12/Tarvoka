@@ -1,0 +1,128 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from PIL import Image
+from audit_android_lifecycle_artifacts import APK, PACKAGE, audit, delta, digest, frame
+
+CHECKOUT = 'a' * 40
+
+
+def write(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(str(value) + '\n', encoding='utf-8')
+
+
+def fixture(root):
+    dirs = [root / n for n in ('apk', 'build', 'normal', 'offline')]
+    for d in dirs:
+        d.mkdir()
+        write(d / 'source_commit.txt', CHECKOUT)
+    (dirs[0] / APK).write_bytes(b'fake APK fixture')
+    sha = digest(dirs[0] / APK)
+    for d in dirs:
+        write(d / 'apk.sha256', sha + '  ' + ('build/' if d == dirs[1] else '') + APK)
+    images = []
+    for offset in (0, 100):
+        im = Image.new('RGB', (80, 45))
+        im.putdata([((x*19+y*13+offset)%256, (x*3+y*29+offset)%256, (x*31+y*7+offset)%256) for y in range(45) for x in range(80)])
+        p = root / f'img-{offset}.png'
+        im.resize((2280, 1080), Image.Resampling.NEAREST).save(p)
+        images.append((p.read_bytes(), *frame(p)))
+    home, settings = images
+    fraction = delta(home[2], settings[2])
+    def stage(d, s, pid, image, nav=False):
+        d.mkdir(parents=True, exist_ok=True)
+        rows = []
+        for i in (1, 2):
+            name = f'{s}-attempt-{i:02d}.png'
+            (d / name).write_bytes(image[0])
+            row = dict(file=name, elapsed_seconds=i, status='MATCH' if nav else 'READY', consecutive=i, evidence={'sha256':image[1]})
+            if nav:
+                row['fraction'] = round(fraction if s == 'settings' else 0, 4)
+            rows.append(row)
+        (d / (s + '.png')).write_bytes(image[0])
+        write(d / (s + ('-trace.json' if nav else '-readiness.json')), json.dumps(dict(stage=s, status='PASS', expected_pid=pid, samples=rows)))
+    def network(d, s):
+        for suffix, v in [('airplane', 'enabled'), ('wifi', '0'), ('connectivity', 'Active default network: none')]:
+            write(d / f'{s}-{suffix}.txt', v)
+    for d in dirs[2:]:
+        for name, value in [('network-mode', d.name), ('requested-cycles', '3'), ('device-qemu', '1'), ('device-abis','x86_64,x86'), ('device-sdk','33'), ('install','Success'), ('launcher',PACKAGE+'/.Main'), ('launch-pid','100'), ('relaunch-pid','200'), ('events',''), ('resume-last-cycle','cycle-03/resume.png')]:
+            write(d / (name + '.txt'), value)
+        stage(d, 'launch', '100', home)
+        stage(d, 'relaunch', '200', home)
+        (d / 'resume.png').write_bytes(home[0])
+        write(d / 'frame-receipt.json', json.dumps(dict(status='PASS', physical_phone=False, frames={s:{'sha256':home[1]} for s in ('launch','resume','relaunch')})))
+        if d.name == 'offline':
+            for s in ('before-launch','launch','launch-after','relaunch','relaunch-after','final'):
+                network(d,s)
+        for i in range(1,4):
+            c = d / f'cycle-{i:02d}'
+            stage(c,'resume','100',home)
+            stage(c,'settings','100',settings,True)
+            stage(c,'return','100',home,True)
+            for s in ('resume','navigation'):
+                write(c / (s+'-pid.txt'), '100')
+            write(c / 'background-resumed.txt','launcher/.Home')
+            if d.name == 'offline':
+                for s in ('resume','resume-after','before-navigation','settings','return'):
+                    network(c,s)
+    return dirs
+
+
+class AuditTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.dirs = fixture(Path(cls.tmp.name))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_valid(self):
+        out = audit(CHECKOUT, *self.dirs)
+        self.assertEqual(out['offline']['offline_snapshots'], 21)
+        self.assertEqual(len(out['normal']['cycles']), 3)
+
+    def check_mutation(self, path, data):
+        old = path.read_bytes() if path.exists() else None
+        try:
+            if data is None:
+                path.unlink()
+            else:
+                path.write_bytes(data)
+            with self.assertRaises((ValueError, OSError)):
+                audit(CHECKOUT, *self.dirs)
+        finally:
+            if old is None:
+                path.unlink(missing_ok=True)
+            else:
+                path.write_bytes(old)
+
+    def test_reject_mutations(self):
+        a,b,n,o = self.dirs
+        for path, data in [(a/APK,b'tampered'), (b/'source_commit.txt',b'b'*40), (n/'apk.sha256',b'bad'),
+                           (o/'cycle-02/settings-wifi.txt',b'1'), (o/'final-airplane.txt',None),
+                           (o/'launch-connectivity.txt',b'Active default network: none\nActive default network: 100'),
+                           (n/'launch-wifi.txt',b'0'), (n/'cycle-02/navigation-pid.txt',b'999'),
+                           (o/'cycle-03/resume.png',b'not a PNG'), (n/'resume.png',b'tampered'),
+                           (o/'events.txt',f'am_anr {PACKAGE}'.encode()),
+                           (n/'cycle-01/background-resumed.txt',f'{PACKAGE}/.Main'.encode()),
+                           (n/'cycle-01/settings-trace.json',b'{}')]:
+            with self.subTest(path=path.name):
+                if path.name == 'settings-trace.json':
+                    old = path.read_bytes()
+                    try:
+                        path.write_bytes(data)
+                        with self.assertRaises(KeyError):
+                            audit(CHECKOUT,*self.dirs)
+                    finally:
+                        path.write_bytes(old)
+                else:
+                    self.check_mutation(path,data)
+
+
+if __name__ == '__main__':
+    unittest.main()
