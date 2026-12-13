@@ -42,11 +42,15 @@ func _ready() -> void:
         var voice := AudioStreamPlayer.new()
         voice.max_polyphony=1
         voice.bus=Mixer.SFX
+        # Godot 4.3 pauses players at NOTIFICATION_EXIT_TREE. Stop their
+        # actual playback first so a removed owner cannot leave paused audio.
+        voice.tree_exiting.connect(voice.stop)
         add_child(voice)
         _voices.append(voice)
     _weather=AudioStreamPlayer.new()
     _weather.volume_db=-60.0
     _weather.bus=Mixer.AMBIENCE
+    _weather.tree_exiting.connect(_weather.stop)
     add_child(_weather)
     # Bounded opportunistic synthesis: one cached cue per idle interval.
     if DisplayServer.get_name()!="headless":
@@ -464,7 +468,14 @@ func stop_all() -> void:
     _scope_epoch+=1
     _pending.clear()
     for voice in _voices:
-        voice.stop()
-        voice.set_meta("sfx_remaining",-1.0)
+        if is_instance_valid(voice):
+            voice.stop()
+            voice.stream=null
+            voice.set_meta("sfx_remaining",-1.0)
     _clear_ambience()
     _weather_mode=""
+
+func _exit_tree() -> void:
+    # Child tree_exiting hooks have stopped playbacks before the engine's
+    # pause notification. Retire public receipts and remaining stream refs.
+    stop_all()
