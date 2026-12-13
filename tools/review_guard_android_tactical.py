@@ -28,6 +28,7 @@ def audit_tactical(root, receipt, viewport):
     need(all(receipt.get(k) is True for k in ('state_unchanged', 'same_resources', 'banks_released', 'exact_restore', 'peer_exact', 'selected_exact')), 'tactical runtime proof')
     need(receipt.get('masks') == [0, 4095, 0, 4095, 0, 0, 4095, 0], 'tactical owner masks')
     need(receipt.get('textures') == 39 and receipt.get('parts') == 29, 'tactical resource inventory')
+    need(receipt.get('texture_retirements') == [39, 39, 39] and receipt.get('retained_textures') == [0, 0, 0], 'tactical texture retirement')
     clip = receipt.get('depth_clip', {})
     values = [clip.get(k) for k in ('near', 'far', 'default_far')]
     need(all(type(x) in (int, float) and math.isfinite(x) for x in values), 'tactical clip values')

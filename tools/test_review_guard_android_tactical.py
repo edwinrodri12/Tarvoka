@@ -10,7 +10,7 @@ class TacticalTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name); self.size = [400, 300]
         self.receipt = {k: True for k in ('state_unchanged','same_resources','banks_released','exact_restore','peer_exact','selected_exact')}
-        self.receipt.update(masks=[0,4095,0,4095,0,0,4095,0], textures=39, parts=29, actor_bbox=[80,80,160,160], depth_clip={'near':.05,'far':48,'default_far':4000})
+        self.receipt.update(masks=[0,4095,0,4095,0,0,4095,0], textures=39, parts=29, texture_retirements=[39]*3, retained_textures=[0]*3, actor_bbox=[80,80,160,160], depth_clip={'near':.05,'far':48,'default_far':4000})
         base=Image.new('RGBA',self.size,(20,30,40,255))
         for i in range(64): base.putpixel((i,0),(i,0,0,255))
         active=base.copy(); active.paste((255,0,0,255),(100,100,110,110))
@@ -51,6 +51,15 @@ class TacticalTests(unittest.TestCase):
     def test_whole_screen(self):
         self.receipt['actor_bbox']=[0,0,400,300]
         with self.assertRaisesRegex(ValueError,'region too broad'):self.audit()
+    def test_retained_texture(self):
+        self.receipt['retained_textures'][2]=1
+        with self.assertRaisesRegex(ValueError,'texture retirement'):self.audit()
+    def test_missing_retirement(self):
+        del self.receipt['texture_retirements']
+        with self.assertRaisesRegex(ValueError,'texture retirement'):self.audit()
+    def test_incomplete_retirement(self):
+        self.receipt['texture_retirements'][0]=38
+        with self.assertRaisesRegex(ValueError,'texture retirement'):self.audit()
     def test_no_visual_change(self):
         (self.root/'map_active.png').write_bytes((self.root/'map_original.png').read_bytes())
         with self.assertRaisesRegex(ValueError,'localized'):self.audit()
