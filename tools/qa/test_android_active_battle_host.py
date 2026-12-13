@@ -245,6 +245,26 @@ class ActiveHostTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'Home identity missing'):
             qa.require_surface('cold-home',command)
 
+    def test_command_hud_rejects_retained_distinctive_controls(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);battle=root/"battle.png";command=root/"command.png"
+            im=Image.new("RGB",(2280,1080),(10,25,40))
+            draw=ImageDraw.Draw(im)
+            for box in qa.COMMAND_HUD_REGIONS.values():
+                draw.rectangle(box,fill=(20,130,190))
+            im.save(battle)
+            im.save(command)
+            with self.assertRaisesRegex(ValueError,"Tactical HUD overlaps command center"):
+                qa.command_hud_clear(battle,command)
+            clean=Image.new("RGB",(2280,1080),(10,25,40))
+            clean.save(command)
+            result=qa.command_hud_clear(battle,command)
+            self.assertEqual(set(result),set(qa.COMMAND_HUD_REGIONS))
+            self.assertTrue(all(row["retained_fraction"]==0 for row in result.values()))
+            clean.save(battle)
+            with self.assertRaisesRegex(ValueError,"Missing battle HUD reference"):
+                qa.command_hud_clear(battle,command)
+
     def exercise(self, fault=None, message=None):
         ref=reference(); device=FakeDevice(ref,fault); clock=Clock()
         with tempfile.TemporaryDirectory() as temp:
