@@ -108,6 +108,16 @@ func _run()->void:
         check(press_integral(studio) and Body.mask(actor)==prior_mask and state(actor)["rows"]==prior_state["rows"] and not actor.has_meta(Body.FLAG) and not actor.has_meta(Integral.FLAG),"button restores zero or mixed body")
         prior_state={}
         check(Body.toggle(actor),"body baseline")
+        if faction==0:
+            # Manual composition is visually valid but has no integral owner.
+            var manual_base:Dictionary=state(actor)
+            check(Integral.Head.select(actor,true) and Integral.Shell.select(actor,true) and Integral.Helmet.select(actor,true) and Integral.Ear.select(actor,true) and Integral.Lens.select(actor,true),"assemble independent complete head")
+            var manual:Dictionary=state(actor)
+            check(not Integral.evidence(actor).is_empty() and not actor.has_meta(Integral.FLAG),"manual finish without owner")
+            check(not Integral.apply(actor) and not Integral.restore(actor) and state(actor)==manual,"unowned finish rejected without mutation")
+            check(Integral.Lens.select(actor,false) and Integral.Ear.select(actor,false) and Integral.Helmet.select(actor,false) and Integral.Head.select(actor,false) and Integral.Shell.select(actor,false),"independent manual restore")
+            check(state(actor)["rows"]==manual_base["rows"] and actor.get_meta(Body.FLAG)==manual_base["meta"][Body.FLAG],"manual restoration preserves prior body owner")
+            manual={};manual_base={}
         var body:Dictionary=Body.part_evidence(actor)
         var before:Dictionary=state(actor)
         var base:Dictionary=studio.call("_guard_entry_evidence")
