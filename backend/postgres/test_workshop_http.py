@@ -42,6 +42,7 @@ class HTTPTests(unittest.TestCase):
         self.store.status.return_value = RECEIPT
         self.store.withdraw.return_value = {**RECEIPT,'status':'withdrawn'}
         self.store.catalogue.return_value = {'ok':True,'items':[],'next':None}
+        self.store.submissions.return_value = {'ok':True,'items':[],'next':None}
         self.store.download.return_value = {'ok':True,'id':I,'map_id':HASH,'document':DOC.decode()}
 
     def call(self, method, path, body=b'', **overrides):
@@ -71,7 +72,7 @@ class HTTPTests(unittest.TestCase):
         self.validate.assert_not_called()
 
     def test_auth_required_for_every_operation(self):
-        for method,path,body in (('POST',SUB,DOC),('GET',SUB,b''),('POST',SUB+'/withdraw',b'{}'),('GET',CAT,b''),('GET',CAT+'/'+I,b'')):
+        for method,path,body in (('POST',SUB,DOC),('GET',SUB,b''),('POST',SUB+'/withdraw',b'{}'),('GET',CAT,b''),('GET',CAT+'/'+I,b''),('GET','/v1/workshop/submissions',b'')):
             self.assertEqual(self.call(method,path,body,HTTP_AUTHORIZATION='Basic bad')[0],401)
         self.assertEqual(self.store.mock_calls,[])
         self.auth.assert_not_called()
@@ -86,6 +87,15 @@ class HTTPTests(unittest.TestCase):
         self.store.catalogue.assert_called_with('v1',I)
         self.assertEqual(self.call('GET',CAT+'/'+I)[1]['document'],DOC.decode())
         self.validate.assert_not_called()
+
+    def test_own_submission_list_is_actor_scoped(self):
+        path='/v1/workshop/submissions'
+        self.assertEqual(self.call('GET',path),(200,{'ok':True,'items':[],'next':None}))
+        self.store.submissions.assert_called_once_with(A,'v1',None)
+        self.assertEqual(self.call('GET',path+'/after/'+I)[0],200)
+        self.store.submissions.assert_called_with(A,'v1',I)
+        self.assertEqual(self.call('GET',path,QUERY_STRING='actor='+B)[0],404)
+        self.assertEqual(self.call('POST',path,DOC)[0],413)
 
     def test_no_admin_routes_or_actor_override(self):
         for path in (SUB+'/approve',SUB+'/reject','/v1/workshop/review',CAT+'?actor='+B):
