@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
+const RenderLifecycle = preload("res://scripts/ui/AndroidRenderLifecycle.gd")
 const SaveStore = preload("res://scripts/core/SaveStore.gd")
 const SavedUI = preload("res://scripts/ui/SavedMatchesMenu.gd")
 const CreditsUI = preload("res://scripts/ui/CreditsHomeScreen.gd")
@@ -38,7 +39,45 @@ func _compact_credits_fit() -> bool:
     viewport.queue_free()
     return true
 
+func _render_lifecycle_contract() -> bool:
+    var gate = RenderLifecycle.new()
+    var enabled := true
+    enabled = gate.apply_event(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT,enabled)
+    if enabled or not gate.is_suspended(): return false
+    enabled = gate.apply_event(MainLoop.NOTIFICATION_APPLICATION_PAUSED,enabled)
+    if enabled: return false
+    enabled = gate.apply_event(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN,enabled)
+    if enabled or not gate.is_suspended(): return false
+    enabled = gate.apply_event(MainLoop.NOTIFICATION_APPLICATION_RESUMED,enabled)
+    if not enabled or gate.is_suspended(): return false
+    # Reordered and duplicate notifications must not overwrite the lease.
+    for i in range(3):
+        enabled = gate.apply_event(MainLoop.NOTIFICATION_APPLICATION_PAUSED,enabled)
+        enabled = gate.apply_event(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT,enabled)
+        enabled = gate.apply_event(MainLoop.NOTIFICATION_APPLICATION_PAUSED,enabled)
+        if enabled: return false
+        enabled = gate.apply_event(MainLoop.NOTIFICATION_APPLICATION_RESUMED,enabled)
+        enabled = gate.apply_event(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN,enabled)
+        if not enabled or gate.is_suspended(): return false
+    enabled = gate.apply_event(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT,enabled)
+    enabled = gate.apply_event(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN,enabled)
+    if not enabled: return false
+    # Respect an independently disabled renderer and release at teardown.
+    enabled = gate.apply_event(MainLoop.NOTIFICATION_APPLICATION_PAUSED,false)
+    enabled = gate.apply_event(MainLoop.NOTIFICATION_APPLICATION_RESUMED,enabled)
+    if enabled or gate.is_suspended(): return false
+    gate.apply_event(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT,true)
+    if not gate.release(false) or gate.is_suspended(): return false
+    if gate.release(false): return false
+    if not gate.apply_event(123456,true): return false
+    print("PASS Android render lifecycle: focus/pause order, duplicate events, prior state and teardown")
+    return true
+
 func _run() -> void:
+    if not _render_lifecycle_contract():
+        push_error("Android rendering lifecycle contract failed")
+        quit(1)
+        return
     # Historical direct headless runs remain supported, but cannot read
     # the real player's saved games. GL must be isolated before startup.
     var external: bool = not OS.get_environment("TARVOKA_QA_PROFILE").is_empty()
