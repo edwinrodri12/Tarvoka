@@ -120,12 +120,14 @@ func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> Dictionary:
     # Generation token prevents an old movement timer killing a reused voice.
     var generation: int=int(voice.get_meta("generation",0))+1
     voice.set_meta("generation",generation)
+    # A bounded per-voice countdown avoids detached SceneTreeTimer coroutines
+    # when a battle or Studio owner is destroyed during a finite loop.
+    voice.set_meta("sfx_remaining",seconds if seconds>0.0 else (0.32 if seconds==0.0 else -1.0) if Bank.is_loop(cue) else -1.0)
+    if not Bank.is_loop(cue):
+        voice.set_meta("sfx_remaining",-1.0)
     cue_started.emit(cue)
     if _scope_epoch!=epoch or not is_inside_tree():
         return {}
-    # Negative duration is explicitly owned by a continuous preview controller.
-    if Bank.is_loop(cue) and seconds>=0.0:
-        _schedule_stop(voice,generation,seconds if seconds>0.0 else 0.32)
     return {"index":index,"generation":generation}
 
 func stop_cue(handle: Dictionary) -> void:
@@ -135,11 +137,20 @@ func stop_cue(handle: Dictionary) -> void:
     var voice: AudioStreamPlayer=_voices[index]
     if int(voice.get_meta("generation",-1))==int(handle.get("generation",-2)):
         voice.stop()
+        voice.set_meta("sfx_remaining",-1.0)
 
-func _schedule_stop(voice: AudioStreamPlayer, generation: int, seconds: float) -> void:
-    await get_tree().create_timer(seconds,false).timeout
-    if is_instance_valid(voice) and int(voice.get_meta("generation",-1))==generation:
-        voice.stop()
+func _advance_voice_lifetimes(delta: float) -> void:
+    for voice in _voices:
+        if not is_instance_valid(voice) or not voice.playing:
+            continue
+        var remaining: float=float(voice.get_meta("sfx_remaining",-1.0))
+        if remaining<0.0:
+            continue
+        remaining=maxf(0.0,remaining-delta)
+        voice.set_meta("sfx_remaining",remaining)
+        if remaining<=0.0:
+            voice.stop()
+            voice.set_meta("sfx_remaining",-1.0)
 
 func enqueue(cue: String, delay: float, gain: float=-14.0) -> void:
     if not Bank.SPECS.has(cue) or not enabled or not _active or _suspended or not is_finite(delay) or not is_finite(gain):
@@ -330,6 +341,7 @@ func _start_pending_ambience() -> void:
 func _process(delta: float) -> void:
     if not _active or not enabled or _suspended or not is_finite(delta) or delta<0.0:
         return
+    _advance_voice_lifetimes(delta)
     # Preserve chronological order if one frame crosses multiple events.
     for event in _pending:
         event["delay"]=float(event["delay"])-delta
@@ -382,6 +394,7 @@ func stop_all() -> void:
     _pending.clear()
     for voice in _voices:
         voice.stop()
+        voice.set_meta("sfx_remaining",-1.0)
     if is_instance_valid(_weather):
         _weather.stop()
     _weather_mode=""

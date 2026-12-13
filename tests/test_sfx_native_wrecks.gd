@@ -263,6 +263,7 @@ func _run()->void:
     air_scene.free()
     cues.clear()
     _check_surviving_naval_fire()
+    _check_finite_voice_lifetime()
     audio.free()
     owner.free()
     print("SFX native wrecks: failures=%d"%failures)
@@ -329,3 +330,29 @@ func _check_surviving_naval_fire() -> void:
         p.advance_hits(1.0)
         check(cues.is_empty(),"M01 no delayed hit or fire after public visibility lost")
         s.free()
+
+func _check_finite_voice_lifetime() -> void:
+    # This suite uses a real display/Dummy audio driver, not headless.
+    if DisplayServer.get_name()=="headless":
+        return
+    audio.stop_all()
+    var handle: Dictionary=audio.play_cue("engine_wheeled",-20.0,0.32)
+    check(not handle.is_empty(),"native finite voice allocated")
+    if handle.is_empty():
+        return
+    var voice: AudioStreamPlayer=audio.get("_voices")[handle["index"]]
+    audio._advance_voice_lifetimes(0.20)
+    check(voice.playing and is_equal_approx(float(voice.get_meta("sfx_remaining")),0.12),"finite loop has exact remaining duration")
+    audio._advance_voice_lifetimes(0.13)
+    check(not voice.playing,"finite loop expires without detached timer")
+    var next: Dictionary=audio.play_cue("fire_loop",-30.0,-1.0)
+    if next.is_empty():
+        check(false,"native indefinite voice allocated")
+        return
+    var next_voice: AudioStreamPlayer=audio.get("_voices")[next["index"]]
+    audio.stop_cue(handle)
+    audio._advance_voice_lifetimes(4.0)
+    check(next_voice.playing,"old handle or elapsed time cannot stop replacement owned loop")
+    audio.stop_cue(next)
+    check(not next_voice.playing,"explicit stop releases owned loop")
+    audio.stop_all()
