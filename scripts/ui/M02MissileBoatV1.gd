@@ -248,6 +248,7 @@ static func build(faction: int = -1, detail: int = 13) -> Node3D:
         for side in [-1,1]:
             _fitted_part(body,"HullStripe_%d"%side,"stripe:%d:%d"%[lod,side],hull.mesh,side,Rect2(-0.65,0.32,1.77,0.06),16,4,accent)
             _fitted_part(cabin,"Frame_%d"%side,"frame:%d"%side,bridge.mesh,side,Rect2(-0.49,0.95,0.045,0.20),1,1,steel)
+            cabin.get_node("Frame_%d"%side).position.x = side*0.008
             _box(body,"Vent_%d"%side,Vector3(side*0.34,0.60,0.42),Vector3(0.26,0.16,0.24),dark)
             _box(body,"NavLamp_%d"%side,Vector3(side*0.49,1.14,-0.12),Vector3(0.11,0.085,0.12),_mat(Color("#b94036") if side==-1 else Color("#46a47b"),0.05,0.44))
     if lod==13:
@@ -262,8 +263,6 @@ static func build(faction: int = -1, detail: int = 13) -> Node3D:
         _fitted_part(cabin,"FrontDivider","front-divider",bridge.mesh,0,Rect2(-0.019,0.98,0.038,0.18),1,1,steel)
         # Dividers overlay glass rather than sharing exactly the same depth.
         cabin.get_node("FrontDivider").position.z = -0.008
-        for side in [-1,1]:
-            cabin.get_node("Frame_%d"%side).position.x = side*0.008
         for i in range(5):
             _box(body,"SternGrip_%d"%i,Vector3(0,0.61,1.66+i*0.075),Vector3(0.43,0.025,0.035),dark)
         _rod(sensor,"Antenna",Vector3(0.12,0.76,0.02),0.018,0.42,steel,lod)

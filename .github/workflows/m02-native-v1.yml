@@ -2,7 +2,7 @@ name: TARVOKA M02 native missile boat candidate
 on:
   push:
     branches: ['art/m02-missile-boat-v1-20261213']
-    paths: ['scripts/ui/M02MissileBoatV1.gd','tests/test_m02_missile_boat_v1.gd','.github/workflows/m02-native-v1.yml']
+    paths: ['scripts/ui/M02MissileBoatV1.gd','tests/test_m02_missile_boat_v1.gd','tests/test_m02_shared_studio.gd','scripts/ui/UnitModels3D.gd','scripts/ui/BastionStudioAdapter.gd','.github/workflows/m02-native-v1.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -46,10 +46,18 @@ jobs:
               path=p/name
               with Image.open(path) as im:
                   assert im.format=='PNG' and im.size==(960,720)
-                  assert im.convert('RGB').getcolors(32) is None
+                  rgb=im.convert('RGB')
+                  assert len(rgb.resize((160,120)).quantize(colors=64).getcolors())>=8
+                  assert max(sum(channel[1:]) for channel in rgb.getextrema())>0
               proof[name]=hashlib.sha256(path.read_bytes()).hexdigest()
           (p/'frames.json').write_text(json.dumps(proof,indent=2))
           PY
+      - name: Real shared native Studio
+        run: |
+          set -euo pipefail
+          timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m02_shared_studio.gd 2>&1 | tee build/qa/m02-v1/studio.log
+          grep -F 'PASS M02 SHARED STUDIO' build/qa/m02-v1/studio.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m02-v1/studio.log; then exit 1; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

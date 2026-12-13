@@ -1,6 +1,7 @@
 extends SceneTree
 const Art = preload("res://scripts/ui/M02MissileBoatV1.gd")
 const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
+const Models = preload("res://scripts/ui/UnitModels3D.gd")
 const OUT: String = "res://build/qa/m02-v1"
 var failures: int = 0
 
@@ -75,11 +76,12 @@ func _run() -> void:
     camera.position = Vector3(6,4.5,-7)
     camera.look_at(Vector3(0,0.3,0))
     camera.current = true
+    check(Models.ROLES[-1]=="missile_boat" and Models.supports("missile_boat"),"factory role appended")
     var rows: Array = []
     var budgets: Array[Vector2i] = []
     for lod in [6,8,13]:
         for faction in range(-1,8):
-            var actor := Art.build(faction,lod)
+            var actor := Models.build("missile_boat",faction,true,lod)
             check(Art.has_model(actor),"actor identity")
             if actor==null:
                 continue
@@ -110,7 +112,10 @@ func _run() -> void:
                 check(actor.get_node("Body/Damage/Fire").visible==(stage>=3),"fire state")
             Art.pose(actor,"idle",0.0,0)
             check(body.transform.is_equal_approx(baseline_transform) and counts(actor)==baseline,"exact D0 restoration")
-            check(Art.repaint(actor,7) and Art.repaint(actor,faction),"repaint restores faction")
+            check(Models.apply_faction_palette(actor,7)==1 and Models.apply_faction_palette(actor,faction)==1,"factory repaint restores faction")
+            check(Models.pose_model("missile_boat",actor,"move",0.5),"factory movement pose")
+            Models.restore_model_pose("missile_boat",actor)
+            check(body.transform.is_equal_approx(baseline_transform),"factory restore")
             check(not Art.repaint(actor,99),"reject invalid faction")
             rows.append({"lod":lod,"faction":faction,"meshes":baseline.x,"triangles":baseline.y})
             if lod==13:
