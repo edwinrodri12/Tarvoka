@@ -5,6 +5,7 @@ const OUT:String="res://build/qa/a08-six-finish-matrix"
 const MODES:Array[String]=["standard","structural","cockpit","exhaust","neutral","wing"]
 const ANGLES:Array[String]=["front","rear","left","right","top","bottom","three_quarter"]
 const DIRS:Array[Vector3]=[Vector3(0,0,-1),Vector3(0,0,1),Vector3(-1,0,0),Vector3(1,0,0),Vector3(0,1,0),Vector3(0,-1,0),Vector3(5.3,4.2,-6.3)]
+var _matrix_clip_override:Vector2=Vector2.ZERO
 const BUDGETS:Array[Vector2i]=[Vector2i(83,3656),Vector2i(100,4132),Vector2i(106,4572),Vector2i(110,4820),Vector2i(110,4820),Vector2i(116,4988)]
 
 func select_catalog(studio:Control,role:String)->void:
@@ -41,6 +42,10 @@ func matrix_capture(studio:Control,model:Node3D,reference:PackedVector3Array,tag
     camera.current=true
     camera.near=0.05
     camera.far=maxf(100.0,distance*3.0)
+    if _matrix_clip_override!=Vector2.ZERO:
+        check(_matrix_clip_override.x>0.0 and _matrix_clip_override.y>_matrix_clip_override.x,"valid explicit capture depth range")
+        camera.near=_matrix_clip_override.x
+        camera.far=_matrix_clip_override.y
     var original_environment:Environment=camera.environment
     var neutral:=Environment.new()
     neutral.background_mode=Environment.BG_COLOR
@@ -78,12 +83,16 @@ func matrix_capture(studio:Control,model:Node3D,reference:PackedVector3Array,tag
             var local:Vector3=camera.to_local(p)
             check(absf(local.x)<camera.size*aspect*0.5 and absf(local.y)<camera.size*0.5 and -local.z>camera.near and -local.z<camera.far,"no clipping "+tag+"/"+ANGLES[i])
         await process_frame
+        if _matrix_clip_override!=Vector2.ZERO:await process_frame
         await RenderingServer.frame_post_draw
         var image:Image=viewport.get_texture().get_image()
         check(image!=null and not image.is_empty(),"real framebuffer "+tag+"/"+ANGLES[i])
         if image!=null and not image.is_empty():
             check(image.save_png(folder+"/%s_%s.png"%[tag,ANGLES[i]])==OK,"saved frame")
         frames[ANGLES[i]]={"camera":str(camera.global_transform),"size":camera.size,"width":viewport.size.x,"height":viewport.size.y}
+        if _matrix_clip_override!=Vector2.ZERO:
+            frames[ANGLES[i]]["near"]=camera.near
+            frames[ANGLES[i]]["far"]=camera.far
     key.free()
     fill.free()
     camera.environment=original_environment
