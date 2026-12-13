@@ -42,6 +42,8 @@ var camera: Camera3D
 var inspection: Label
 var stats_label: Label
 var _scene: Node3D
+var _guard_body_review_enabled:bool=false
+var _guard_body_review_receipt:Dictionary={}
 # Android visual-only optimization. Web and desktop default to the existing path.
 var _engineer_index = EngineerIndexController.new()
 var _engineer_index_enabled: bool = OS.has_feature("android")
@@ -928,7 +930,7 @@ func _focus_for_selected(state: Dictionary, selected_id: String) -> Vector2i:
     return Vector2i(_dims.x/2,_dims.y/2)
 
 func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 0,
-        show_ranges: bool = true) -> bool:
+        show_ranges: bool = true, guard_body_review:bool=false) -> bool:
     # Reject invalid maps before modifying any displayed scene or pending order.
     var terrain: Variant = state.get("terrain",[])
     if not terrain is Array or not Rules.valid_terrain(terrain) or not state.get("units",[]) is Array:
@@ -963,7 +965,11 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     if is_instance_valid(_scene):
         _scene.free()
     _scene = null
-    var model: Node3D = Terrain.build(state,public_selection,_viewing_side)
+    # Explicit detached inspection only. Existing live-game callers retain
+    # their original factory path and cost; no setting is written to saves.
+    _guard_body_review_enabled=guard_body_review
+    _guard_body_review_receipt={}
+    var model: Node3D = Terrain.build(state,public_selection,_viewing_side,true,true,true,true,true,true) if guard_body_review else Terrain.build(state,public_selection,_viewing_side)
     if model == null:
         _selected_cell = Vector2i(-1,-1)
         _dims = Vector2i.ZERO
@@ -1952,7 +1958,12 @@ func _friendly_unit_at(cell: Vector2i) -> String:
             return str(unit.get("id",""))
     return ""
 
+func guard_body_review_receipt()->Dictionary:
+    return _guard_body_review_receipt.duplicate(true)
+
 func _refresh_ranges() -> void:
+    if _guard_body_review_enabled and is_instance_valid(_scene) and _live_board==null:
+        _guard_body_review_receipt=Terrain.sync_selected_guard_body(_scene,_selected_hint_unit_id,_viewing_side)
     if _ranges_node != null:
         _ranges_node.get_parent().remove_child(_ranges_node)
         _ranges_node.queue_free()
@@ -2169,6 +2180,8 @@ func close_view(restore_map_focus: bool = true) -> void:
     _cells = {}
     _state_snapshot = {}
     _selected_hint_unit_id = ""
+    _guard_body_review_enabled=false
+    _guard_body_review_receipt={}
     _reset_gesture()
     if restore_map_focus and _selected_cell.x >= 0:
         focus_requested.emit(_selected_cell)

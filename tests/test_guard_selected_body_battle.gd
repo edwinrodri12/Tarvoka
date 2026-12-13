@@ -1,6 +1,7 @@
 extends "res://tests/test_guard_face_battle.gd"
 const Body=preload("res://scripts/ui/InfantryGuardBodyPreset.gd")
 const BODY_OUT="res://build/qa/guard-selected-body-battle"
+const ReviewView=preload("res://scripts/ui/Battle3DMapView.gd")
 
 func _body_map_frame(view:SubViewport,label:String)->PackedByteArray:
     for i in range(2):
@@ -75,6 +76,39 @@ func _body_public_map()->Dictionary:
     proof["exact_restore"]=before==restored and not restored.is_empty()
     view.free()
     return proof
+
+func _body_detached_view()->bool:
+    var state:Dictionary=Context.make_state(0,Biomes.TEMPERATE)
+    state["units"]=[Roles.make_unit("qa_first",0,Vector2i(3,3),"line"),Roles.make_unit("qa_second",0,Vector2i(4,3),"line")]
+    for y in range(2,5):
+        for x in range(2,6):state["terrain"][y][x]="plain"
+    var saved:Dictionary=state.duplicate(true)
+    var view:Control=ReviewView.new()
+    root.add_child(view)
+    await process_frame
+    if not view.open_from_state(state,"qa_first",0,false,true):
+        check(false,"open detached full body review");view.free();return false
+    var scene:Node3D=view._scene
+    var a:Node3D=scene.get_node_or_null("Unidad3D_qa_first") as Node3D
+    var b:Node3D=scene.get_node_or_null("Unidad3D_qa_second") as Node3D
+    if a==null or b==null:
+        check(false,"real detached public actors");view.free();return false
+    var start:int=failures
+    check(Body.mask(a)==Body.FULL and Body.mask(b)==0 and view.guard_body_review_receipt().get("active")=="qa_first","initial detached selection")
+    var original:WeakRef=weakref(scene)
+    check(view.inspect_cell(Vector2i(4,3),false),"detached cell selection")
+    check(view._scene==scene and Body.mask(a)==0 and Body.mask(b)==Body.FULL and view.guard_body_review_receipt().get("active")=="qa_second","same scene transfer through real view")
+    for key in Body.BANKS:check(not a.has_meta(key),"view old bank released")
+    check(state==saved,"view read-only")
+    check(not view.open_from_state({"terrain":[]},"",0,false,false) and view._scene==scene and view.guard_body_review_receipt().get("active")=="qa_second","invalid open preserves review")
+    check(view.open_from_state(state,"qa_first",0,false),"default normal view")
+    check(original.get_ref()==null and view.guard_body_review_receipt().is_empty(),"normal rebuild releases opt-in scene")
+    var normal:Node3D=view._scene.get_node_or_null("Unidad3D_qa_first") as Node3D
+    check(normal!=null and Body.mask(normal)==0 and not normal.has_meta(Body.FLAG),"normal path unchanged")
+    view.close_view(false)
+    check(view.guard_body_review_receipt().is_empty(),"closed review reset")
+    view.free()
+    return failures==start
 
 func _run()->void:
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(BODY_OUT))==OK,"output")
@@ -157,10 +191,11 @@ func _run()->void:
     parent.free()
     check(fixture==saved,"no simulation mutation")
     var map_proof:Dictionary=await _body_public_map()
+    var view_proof:bool=await _body_detached_view()
     var file:FileAccess=FileAccess.open(BODY_OUT+"/receipt.json",FileAccess.WRITE)
     if file==null:check(false,"receipt")
     else:
-        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"report":report,"map":map_proof,"retired_textures":retained,"tracked_textures":refs.size(),"parts":inventory.get("parts",[]).size(),"textures":inventory.get("unique_textures",-1),"failures":failures},"  "))
+        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"report":report,"map":map_proof,"detached_view":view_proof,"retired_textures":retained,"tracked_textures":refs.size(),"parts":inventory.get("parts",[]).size(),"textures":inventory.get("unique_textures",-1),"failures":failures},"  "))
         file.close()
     if failures==0:print("PASS GUARD SELECTED BODY BATTLE")
     quit(0 if failures==0 else 1)
