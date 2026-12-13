@@ -28,7 +28,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          RUN=48926469568
+          RUN=49048222073
           mkdir -p archive
           for name in playable-lifecycle-one-apk playable-lifecycle-build-evidence playable-lifecycle-evidence-normal playable-lifecycle-evidence-offline; do
             gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --name "$name" --dir "archive/$name"
@@ -38,7 +38,7 @@ jobs:
           set -euo pipefail
           mkdir -p evidence
           python tools/qa/audit_android_lifecycle_artifacts.py \
-            a1ece5c59986507b44a969a26e25fcc3447d5860 \
+            8be0b9bef6c7055d632726da582829484f63283e \
             archive/playable-lifecycle-one-apk \
             archive/playable-lifecycle-build-evidence \
             archive/playable-lifecycle-evidence-normal \
