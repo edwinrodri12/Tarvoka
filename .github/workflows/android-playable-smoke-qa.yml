@@ -43,6 +43,7 @@ on:
       - 'tools/run_isolated_godot_qa.py'
       - 'tools/export_unit_atlas.gd'
       - 'tools/audit_android_studio_boundary.py'
+      - 'tools/test_audit_android_studio_boundary.py'
       - 'project.godot'
       - 'export_presets.cfg'
   workflow_dispatch:
@@ -90,6 +91,7 @@ jobs:
           python3 tools/qa/test_check_android_menu_hud_clear.py
           python3 tools/qa/test_android_active_battle_host.py
           python3 tools/qa/test_audit_android_active_battle.py
+          python3 tools/test_audit_android_studio_boundary.py
       - name: Export actual playable Main scene to isolated x86_64 package
         shell: bash
         env:
@@ -131,14 +133,16 @@ jobs:
             "$MENU_TEST" 2>&1 | tee artifacts/android_playable/opaque-navigation-headless.log
           # Generate reference with real Main and isolated user data after
           # importing the exact checkout; no instrumentation in the APK.
-          mkdir -p lifecycle-input
-          export TARVOKA_BATTLE_REFERENCE="$PWD/lifecycle-input/battle-reference.json"
+          # Godot all_resources includes JSON in the project directory.
+          # Keep the generated reference entirely outside res:// until
+          # AFTER export, and explicitly audit the final APK boundary.
+          BATTLE_REFERENCE_DIR=$(mktemp -d "$RUNNER_TEMP/tarvoka-battle-reference.XXXXXX")
+          export TARVOKA_BATTLE_REFERENCE="$BATTLE_REFERENCE_DIR/battle-reference.json"
           python3 tools/run_isolated_godot_qa.py --godot "$ENGINE" \
             --timeout 120 --require-receipt tests/test_android_active_battle_reference.gd \
             'PASS active battle reference: real controls, three legal turns, manual and automatic save parity' \
             tests/test_android_active_battle_reference.gd | tee artifacts/android_playable/battle-reference.log
           test -s "$TARVOKA_BATTLE_REFERENCE"
-          (cd lifecycle-input && sha256sum battle-reference.json > battle-reference.sha256)
           APK=build/TARVOKA-playable-emulator-qa.apk
           timeout 300s "$ENGINE" --headless --path . --export-debug Android "$APK" 2>&1 | tee artifacts/android_playable/export.log
           if grep -E 'ERROR:|Assertion failed|Parse Error:' artifacts/android_playable/export.log; then exit 1; fi
@@ -150,6 +154,11 @@ jobs:
           grep -Fx 'lib/x86_64/libgodot_android.so' artifacts/android_playable/entries.txt
           if grep -E '^lib/(arm64-v8a|armeabi-v7a|x86)/' artifacts/android_playable/entries.txt; then exit 1; fi
           python3 tools/audit_android_studio_boundary.py "$APK" --apk
+          mkdir -p lifecycle-input
+          cp "$TARVOKA_BATTLE_REFERENCE" lifecycle-input/battle-reference.json
+          (cd lifecycle-input && sha256sum battle-reference.json > battle-reference.sha256)
+          rm -f "$TARVOKA_BATTLE_REFERENCE"
+          rmdir "$BATTLE_REFERENCE_DIR"
           sha256sum "$APK" > artifacts/android_playable/apk.sha256
       - name: Archive one immutable QA APK for normal and offline tests
         run: |
