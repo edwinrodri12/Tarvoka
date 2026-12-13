@@ -955,6 +955,67 @@ comparar base/head sin solapes y proceder a merge seguro sólo
 si la matriz completa es verde. Mantener 5eabb6f7 como head de
 diagnósticos aislados y preservar las ramas paralelas.
 
+### Recibo conjunto de procedencia y separación segura de diagnósticos
+
+Se implementa `tools/qa/audit_android_suite_bundle.py` y su prueba
+`test_audit_android_suite_bundle.py` en los commits `34a0be0d` y
+`79ff8c62`, en la rama histórica de diagnósticos. Los blobs
+`c4c4ae072f6542fb5e7fa34bd3a05a226a10642a` y
+`6524634e6cf348cf23e7480e254888697c3bea21` coinciden con los
+probados localmente. 41/41 métodos unittest únicos, 9 nuevos.
+El auditor exige las siete funciones de artifact sin duplicar rutas
+o contenido, CRC, un único commit/manifiesto, SHA de APK firmada,
+ambas referencias con sus SHA, recibos y modos correspondientes,
+inventario de APK exacto al build y ausencia de JSON de referencia
+en el paquete. Rechaza estados FAIL, referencias autoconsistentes
+pero ajenas al build, manifiestos divergentes y rutas ambiguas.
+
+Sobre los siete ZIP reales de 49076426022 (APK/build/menús normal
+y offline/batallas normal y offline/órdenes): PASS. 947 entradas
+totales de los ZIP externos, 1320 entradas de la APK, 1238 assets,
+13 fuentes declaradas, manifiesto SHA-256
+`5bcc6751e0fa50f2549c4aebb344247f7fccf6876febeb36782d68647ca459e8`.
+Recibo JSON local SHA-256
+`92a05298ba3bf1c75433035daac13972540ceb006390255c46bfe2b78458a6bb`.
+Esto acredita consistencia del bundle archivado, no sustituye al
+auditor semántico de CI ni a la validación física. Las referencias y
+el manifiesto se comparan, no se pretende que estén firmados por
+Android fuera del APK. El recibo es reproducible con:
+
+```sh
+python tools/qa/audit_android_suite_bundle.py APK.zip \
+  --build BUILD.zip --menu-normal MENU_NORMAL.zip \
+  --menu-offline MENU_OFFLINE.zip --battle-normal BATTLE_NORMAL.zip \
+  --battle-offline BATTLE_OFFLINE.zip --pending PENDING.zip
+```
+
+Requiere Python con Pillow y cryptography. Ejecutar las cinco pruebas
+test_ correspondientes mediante unittest discover en un directorio
+aislado que contenga sólo los diez archivos de diagnóstico.
+
+**Separación de riesgo:** la comparación de la rama histórica con main
+mostró cambios heredados experimentales de AndroidRenderLifecycle.gd,
+Main.gd y harness. No fusionar esa rama completa. Se creó rama limpia
+`faro/android-archive-diagnostics-clean-staged-20261213`
+@`fe88d1eb83efe3ecb7b3f089890d40ac1bda7a25` con parent
+f359aea28568af50e3dfe803ee5885bc9a591437 y tree
+8b17202bcde66fa74865edc2aed9b2e28d383f68. Reutiliza los diez blobs
+exactos de los cinco analizadores y sus cinco pruebas. Compare
+confirma un único commit por delante de ese main y exclusivamente
+diez archivos tools/qa añadidos, sin modificaciones de producción
+ni workflows. Todos los blobs son iguales a los probados (41/41).
+No abrir otro CI mientras siga en cola el gate de #1741; reconciliar
+esta rama limpia tras el merge certificado y verificar ausencia de
+solapes. La rama experimental y las ramas paralelas se conservan.
+
+Corte: los seis jobs anteriores siguen PASS; audit-evidence
+150972651362 y build-variants experimental 150962765708 permanecen
+en cola. Próxima prioridad: recuperar el recibo del auditor de CI,
+verificarlo contra el bundle y fusionar #1741 sólo si el resultado
+es PASS y la base/head siguen compatibles. Después preparar la
+integración de los diagnósticos limpios y el registro. No existe
+todavía una certificación ARM64 física ni firma persistente.
+
 ### Validación final de actualización en dispositivo (pendiente)
 
 La prueba debe hacerse con un perfil de QA o dispositivo de prueba, no con
