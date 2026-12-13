@@ -227,6 +227,27 @@ static func build(faction:int=-1,detail:int=13)->Node3D:
         # Navigation lamps kept opaque; no transparent geometry or effect.
         Art._box(group,"LuzNavegacion_%d"%side,Vector3(0.13+s*0.435,1.372,1.0),Vector3(0.047,0.05,0.07),
             Art._mat(Color("#b9594d") if side==-1 else Color("#468b73"),0.44,0.12))
+    # Existing V1.5 hatch and second engine vent overlap. Refit the port
+    # service walkway: each housing rests on the original aft deck and
+    # has its own footprint, clear of bridge glazing and the deck bevel.
+    var hatch:MeshInstance3D=ship.get_node("EscotillaServicio")
+    hatch.position=Vector3(-0.49,0.94,1.27)
+    hatch.mesh=_beveled(Vector3(0.23,0.06,0.22),0.018,0.008)
+    Art._box(group,"TapaEscotillaV16",Vector3(-0.49,0.971,1.27),Vector3(0.175,0.016,0.170),steel)
+    Art._box(group,"AsaEscotillaV16",Vector3(-0.49,0.990,1.27),Vector3(0.074,0.024,0.020),hardware)
+    for n in range(2):
+        var vent:MeshInstance3D=ship.get_node("Ventilacion_%d"%n)
+        var z:float=0.73+0.23*n
+        vent.position.z=z
+        vent.mesh=_beveled(Vector3(0.19,0.10,0.20),0.018,0.008)
+        Art._box(group,"MarcoVentilacionV16_%d"%n,Vector3(-0.48,1.017,z),Vector3(0.145,0.012,0.155),dark)
+        for i in range(4):
+            Art._box(group,"AletaSuperiorV16_%d_%d"%[n,i],Vector3(-0.48,1.025,z-0.0525+0.035*i),Vector3(0.13,0.012,0.018),hardware)
+    # Guide strips and raised anchors must not occupy the same space.
+    # The guide remains the lane boundary; the tie-downs sit outboard.
+    for side in [-1,1]:
+        var guide:MeshInstance3D=ship.get_node("GuiaCarga_%d"%side)
+        guide.position.x=float(side)*0.46
     var ramp:Node3D=ship.get_node("Rampa")
     # The actuated panel carries its own physical stiffeners; all remain
     # within the existing width and travel with the original hinge pivot.
