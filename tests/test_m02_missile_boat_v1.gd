@@ -154,7 +154,7 @@ func verify_surface_finish(actor: Node3D) -> void:
             if front or back:
                 var depth: float=finish_depth(support.mesh,(points[0]+points[1]+points[2])/3.0,side)
                 check(is_finite(depth) and (depth>0.0005 if front else depth< -0.0005),"continuous visible or embedded finish skin")
-    check(panels==29,"all twenty-nine inspection finish surfaces")
+    check(panels==36,"all thirty-six inspection finish surfaces")
 
 func verify_hull_normals(actor: Node3D) -> void:
     var hull: Mesh=actor.get_node("Body/Hull").mesh
@@ -198,11 +198,14 @@ func verify_inspection_equipment(actor: Node3D) -> void:
     var paint:=actor.get_meta("m02_paint") as StandardMaterial3D
     var deck_mat:=actor.get_node("Body/Deck").material_override as StandardMaterial3D
     var steel:=actor.get_node("Body/Bridge/Roof").material_override as StandardMaterial3D
-    check(paint.albedo_texture!=null and paint.albedo_texture==deck_mat.albedo_texture and paint.albedo_texture==steel.albedo_texture,"shared inspection texture")
+    check(paint.albedo_texture!=null and deck_mat.albedo_texture!=null and steel.albedo_texture!=null,"all inspection textures present")
+    check(paint.albedo_texture!=deck_mat.albedo_texture and paint.albedo_texture!=steel.albedo_texture and deck_mat.albedo_texture!=steel.albedo_texture,"distinct material treatment textures")
     check(paint.uv1_triplanar and deck_mat.uv1_triplanar and steel.uv1_triplanar,"triplanar material without UV seams")
-    var image:=paint.albedo_texture.get_image()
-    check(image.get_size()==Vector2i(64,64) and image.has_mipmaps() and image.get_format()==Image.FORMAT_RGB8,"bounded opaque inspection texture")
-    check(not image.get_pixel(0,0).is_equal_approx(image.get_pixel(1,0)),"real surface variation")
+    for material in [paint,deck_mat,steel]:
+        var image: Image=material.albedo_texture.get_image()
+        check(image.get_size()==Vector2i(64,64) and image.has_mipmaps() and image.get_format()==Image.FORMAT_RGB8,"bounded opaque inspection texture")
+        check(not image.get_pixel(0,0).is_equal_approx(image.get_pixel(8,8)),"real surface variation")
+    check(paint.albedo_texture==Art._inspection_texture("paint") and deck_mat.albedo_texture==Art._inspection_texture("deck") and steel.albedo_texture==Art._inspection_texture("steel"),"textures shared across inspection actors")
 
 func capture(label: String) -> void:
     await process_frame
@@ -270,7 +273,7 @@ func _run() -> void:
             elif lod==8:
                 check(baseline==Vector2i(24,1200),"unchanged LOD8 budget")
             else:
-                check(baseline==Vector2i(86,4400),"bounded exact hero finish budget")
+                check(baseline==Vector2i(93,4648),"bounded exact hero finish budget")
             check(baseline.x>8 and baseline.y>100,"nonempty visible model")
             if faction==-1:
                 budgets.append(baseline)
