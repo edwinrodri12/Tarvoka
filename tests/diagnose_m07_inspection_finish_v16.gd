@@ -82,8 +82,9 @@ func check_uncached_atlas(kind:String,mat:StandardMaterial3D)->void:
                 var dy:float=(Surface._height(kind,zone,sx,clampi(sy+1,0,119))-Surface._height(kind,zone,sx,clampi(sy-1,0,119)))*0.5
                 var n:=Vector3(-dx*2.5,dy*2.5,1.0).normalized()
                 var grain:float=float(posmod(sx*73+sy*151+sx*sy*17,251))/250.0
-                var shade:float=clampf(0.955+(grain-0.5)*0.035+(h-0.5)*0.37,0.78,1.0)
-                var rough:float=clampf((0.91 if kind=="deck" else 0.82)+(grain-0.5)*0.05-(h-0.5)*0.18,0.60,0.98)
+                var wear:Vector2=Surface._weather(kind,zone,sx,sy)
+                var shade:float=clampf(0.955+(grain-0.5)*0.035+(h-0.5)*0.37+wear.x,0.66,1.0)
+                var rough:float=clampf((0.91 if kind=="deck" else 0.82)+(grain-0.5)*0.05-(h-0.5)*0.18+wear.y,0.60,0.98)
                 var target:int=zone*128+x
                 albedo.set_pixel(target,y,Color(shade,shade,shade))
                 roughness.set_pixel(target,y,Color(rough,rough,rough))
@@ -94,6 +95,37 @@ func check_uncached_atlas(kind:String,mat:StandardMaterial3D)->void:
         expected[i].generate_mipmaps()
         var received:Image=actual[i].get_image()
         check(received!=null and received.get_format()==expected[i].get_format() and received.get_data()==expected[i].get_data(),"cached and direct actual full atlas bytes "+kind+"/"+str(i))
+
+func check_glazing(original:Node3D,candidate:Node3D)->void:
+    check(candidate.get_meta("m07_material_polish","")=="1.6-weather-glass","actual material polish applied")
+    var atlas:Texture2D=null
+    for label in ["CristalFrontal_0","CristalFrontal_1","CristalFrontal_2",
+        "CristalLateral_-1","CristalLateral_1","CristalPopa_-1","CristalPopa_1"]:
+        var base:MeshInstance3D=original.get_node("Buque/"+label)
+        var pane:MeshInstance3D=candidate.get_node("Buque/"+label)
+        check(base.transform==pane.transform and base.mesh.get_faces()==pane.mesh.get_faces(),"exact opaque pane geometry "+label)
+        var mat:=pane.material_override as StandardMaterial3D
+        check(mat!=null and mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and not mat.uv1_triplanar and mat.albedo_texture!=null,"opaque UV glazing "+label)
+        if mat==null or mat.albedo_texture==null:
+            continue
+        if atlas==null:
+            atlas=mat.albedo_texture
+        check(atlas==mat.albedo_texture,"one shared glass atlas")
+    if atlas==null:
+        return
+    var im:Image=atlas.get_image()
+    check(im!=null and im.get_size()==Vector2i(384,128) and im.has_mipmaps(),"padded mipmapped glass")
+    if im==null:
+        return
+    for zone in range(3):
+        var off:int=zone*128
+        check(im.get_pixel(off,60)==im.get_pixel(off+4,60) and im.get_pixel(off+127,60)==im.get_pixel(off+123,60),"glass edge padding")
+        var upper:Color=im.get_pixel(off+64,36)
+        var lower:Color=im.get_pixel(off+64,100)
+        check(upper.get_luminance()>lower.get_luminance()+0.06,"visible vertical glazing reflection gradient")
+        check(im.get_pixel(off+4,60).get_luminance()<im.get_pixel(off+64,60).get_luminance(),"darker glass perimeter")
+    check(Surface._weather("hull",0,60,119).x<Surface._weather("hull",0,60,60).x,"weathered hull edge darker")
+    check(Surface._weather("deck",2,60,60).y<Surface._weather("deck",2,0,60).y,"deck traffic wear roughness contrast")
 
 func check_surface_finish(original:Node3D,candidate:Node3D)->void:
     check(candidate.get_meta("m07_uv_finish_candidate","")=="1.6","actual UV finish applied")
@@ -481,6 +513,7 @@ func _run()->void:
                 for label in ["BloquePopa","Puente","TechoPuente"]:
                     closed(candidate.get_node("Buque/"+label) as MeshInstance3D)
                 check_surface_finish(original,candidate)
+                check_glazing(original,candidate)
                 var group:Node3D=candidate.get_node("Buque/AcabadoInspeccionV16")
                 check(group.get_child_count()>60,"substantial fitted geometry")
                 for side in [-1,1]:
