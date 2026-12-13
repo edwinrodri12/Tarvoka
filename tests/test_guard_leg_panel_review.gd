@@ -53,6 +53,7 @@ func _run()->void:
         var keys:Array[String]=[]
         var maps:Dictionary={}
         var textures:Array[Texture2D]=[]
+        var seats:Array[Dictionary]=[]
         for i in range(Legs.PIECES.size()):
             var p:MeshInstance3D=actor.find_child(Legs.PIECES[i],true,false) as MeshInstance3D
             keys.append(str(actor.get_path_to(p)))
@@ -61,6 +62,10 @@ func _run()->void:
             check(not _pack_maps(mat,materials[i]).is_empty(),"valid PBR mipmapped maps")
             maps["%d:%d:%d"%[mat.albedo_texture.get_instance_id(),mat.roughness_texture.get_instance_id(),mat.normal_texture.get_instance_id()]]=true
             textures.append(mat.albedo_texture)
+            if Legs.PIECES[i].begins_with("Bolsillo"):
+                var seated:Dictionary=Legs.pocket_seat(actor,p,base[keys[i]]["transform"],originals[i])
+                check(not seated.is_empty() and p.transform==seated.get("target") and seated.get("clearance",0.0)>=.01999 and seated.get("overlap",0.0)>=.015,"measured pocket envelope and embedding")
+                if not seated.is_empty():seats.append({"shift":seated["shift"],"clearance":seated["clearance"],"overlap":seated["overlap"]})
         check(maps.size()==2 and textures[0]==textures[1] and textures[2]==textures[3] and textures[0]!=textures[2],"two distinct shared material motifs")
         check(textures[0].get_image().get_data()!=textures[2].get_image().get_data(),"polymer and textile differ")
         var changed:int=0
@@ -68,8 +73,9 @@ func _run()->void:
             if base[key]==active[key]:continue
             changed+=1
             check(key in keys,"only four intended pieces")
-            for k in ["parent","transform","visible","bounds"]:check(base[key][k]==active[key][k],"preserve "+k)
-        check(changed==4 and base.size()==active.size() and _visible_triangles(actor)==budget,"zero extra triangles")
+            for k in ["parent","visible","bounds"]:check(base[key][k]==active[key][k],"preserve "+k)
+            if not str(key).contains("BolsilloPierna"):check(base[key]["transform"]==active[key]["transform"],"preserve knee transform")
+        check(seats.size()==2 and changed==4 and base.size()==active.size() and _visible_triangles(actor)==budget,"zero extra triangles")
         check(not LegBevel.select(actor,false) and _state(actor)==active,"reject conflicting bevel restore")
         var last:MeshInstance3D=actor.find_child(Legs.PIECES[3],true,false) as MeshInstance3D
         var mat:StandardMaterial3D=last.material_override as StandardMaterial3D
@@ -95,7 +101,7 @@ func _run()->void:
             for key in keys:
                 var p:MeshInstance3D=actor.get_node(NodePath(key)) as MeshInstance3D
                 check(p.mesh.get_instance_id()==active[key]["mesh"] and p.material_override.get_instance_id()==active[key]["material"],"retained leg panel")
-        rows.append({"faction":faction,"poses":poses,"damage":5,"parts":4,"triangle_delta":0,"texture_sets":maps.size(),"texture_bytes":maps.size()*152915})
+        rows.append({"faction":faction,"poses":poses,"damage":5,"parts":4,"triangle_delta":0,"texture_sets":maps.size(),"texture_bytes":maps.size()*152915,"pocket_seats":seats})
         actor.free()
     root.size=Vector2i(1280,720)
     var scene:PackedScene=load("res://scenes/UnitArtStudioWeb.tscn") as PackedScene
@@ -142,6 +148,11 @@ func _run()->void:
         var before:PackedByteArray=await _leg_capture(view,label+"_original")
         check(_leg_press(studio,"Piernas PBR") and actor.has_meta(Legs.FLAG),"native PBR control")
         var active:Dictionary=_state(actor)
+        for part_name in Legs.PIECES:
+            var p:MeshInstance3D=actor.find_child(part_name,true,false) as MeshInstance3D
+            region=region.merge(_pack_rect(p,camera,view.size))
+        var click:Dictionary=studio.call("_guard_web_controls_snapshot").get("last_leg_panel_selection",{})
+        check(click.get("accepted")==true and click.get("active")==true and click.get("same_actor")==true and click.get("same_camera")==true and click.get("same_viewport")==true,"actual native click receipt")
         check(_leg_press(studio,"Biselado inferior · comparar") and _state(actor)==active and actor.has_meta(LegBevel.FLAG),"native dependency protected")
         var after:PackedByteArray=await _leg_capture(view,label+"_candidate")
         var proof:Dictionary=_pixel_proof(before,after,view.size,region)
@@ -152,6 +163,12 @@ func _run()->void:
         check(restored==before,"exact restored raster")
         views[label]=proof
     studio.set_process(true)
+    root.size=Vector2i(844,390)
+    await process_frame
+    await process_frame
+    check(studio.call("_guard_web_controls_snapshot").get("buttons",{}).get("leg_panel",{}).get("label_fits")==true,"landscape label fits")
+    check(_leg_press(studio,"Piernas PBR") and actor.has_meta(Legs.FLAG),"landscape activation")
+    check(_leg_press(studio,"Piernas PBR") and not actor.has_meta(Legs.FLAG),"landscape restore")
     check(_leg_press(studio,"Biselado inferior · comparar") and not actor.has_meta(LegBevel.FLAG),"base bevel reversible again")
     studio.free()
     var other:Node3D=Models.build("infantry_engineer",0,true,8)

@@ -86,6 +86,46 @@ static func _hardware(actor:Node3D)->Array[Dictionary]:
         result.append({"id":part.get_instance_id(),"mesh":part.mesh,"material":part.material_override,"transform":part.transform,"visible":part.visible})
     return result
 
+# Evaluate the actual sculpted thigh in its common parent coordinates.
+# A conservative outer envelope prevents clipping across the pocket bevel;
+# barycentric section at its center proves the inner face still embeds.
+static func pocket_seat(actor:Node3D,part:MeshInstance3D,original:Transform3D,mesh:Mesh)->Dictionary:
+    if not is_instance_valid(part) or mesh==null or not original.basis.is_equal_approx(Basis.IDENTITY):return {}
+    var side:float=-1.0 if str(part.name).ends_with("_-1") else 1.0
+    var thigh:MeshInstance3D=actor.find_child("V2_MusloTaper_%d"%int(side),true,false) as MeshInstance3D
+    if not is_instance_valid(thigh) or not thigh.visible or thigh.get_parent()!=part.get_parent() or not Head._opaque(thigh,part.get_parent() as Node3D):return {}
+    var faces:PackedVector3Array=thigh.mesh.get_faces()
+    if faces.size()<24 or faces.size()%3!=0:return {}
+    var outer:float=-INF
+    var section:float=-INF
+    var p:=Vector2(original.origin.y,original.origin.z)
+    for i in range(0,faces.size(),3):
+        var va:Vector3=thigh.transform*faces[i]
+        var vb:Vector3=thigh.transform*faces[i+1]
+        var vc:Vector3=thigh.transform*faces[i+2]
+        if not va.is_finite() or not vb.is_finite() or not vc.is_finite():return {}
+        outer=maxf(outer,maxf(va.x*side,maxf(vb.x*side,vc.x*side)))
+        var a:=Vector2(va.y,va.z)
+        var b:=Vector2(vb.y,vb.z)
+        var c:=Vector2(vc.y,vc.z)
+        var den:float=(b-a).cross(c-a)
+        if absf(den)<1e-10:continue
+        var u:float=(p-a).cross(c-a)/den
+        var v:float=(b-a).cross(p-a)/den
+        if u>=-.00001 and v>=-.00001 and u+v<=1.00001:
+            section=maxf(section,side*(va.x+u*(vb.x-va.x)+v*(vc.x-va.x)))
+    if not is_finite(outer) or not is_finite(section):return {}
+    var box:AABB=mesh.get_aabb()
+    if not box.size.is_finite() or not is_equal_approx(box.get_center().x,0.0):return {}
+    var half:float=box.size.x*.5
+    var shift:float=maxf(0.0,outer+.020-(side*original.origin.x+half))
+    var target:Transform3D=original
+    target.origin.x+=side*shift
+    var gap:float=side*target.origin.x+half-outer
+    var overlap:float=section-(side*target.origin.x-half)
+    if shift<.005 or shift>.035 or gap<.01999 or overlap<.015:return {}
+    return {"target":target,"shift":shift,"clearance":gap,"overlap":overlap,"thigh_id":thigh.get_instance_id(),"thigh_mesh":thigh.mesh,"thigh_transform":thigh.transform}
+
 static func select(actor:Node3D,enabled:bool)->bool:
     if not is_instance_valid(actor) or actor.is_queued_for_deletion() or str(actor.get_meta("tarvoka_infantry_role",""))!="line" or int(actor.get_meta("tarvoka_infantry_lod",0))!=8 or actor.get_meta(Lower.FLAG,false)!=true:return false
     var hardware:Array[Dictionary]=_hardware(actor)
@@ -119,7 +159,13 @@ static func select(actor:Node3D,enabled:bool)->bool:
                     coats[material_key]=coat
                     maps_by_roughness[atlas_key]=coat
             if next==null or coat==null:return false
-            rows.append({"id":part.get_instance_id(),"parent":part.get_parent().get_instance_id(),"transform":part.transform,"mesh":part.mesh,"material":original,"next":next,"coat":coat,"source_roughness":original.roughness,"maps":[coat.albedo_texture,coat.roughness_texture,coat.normal_texture]})
+            var placement:Dictionary={}
+            var target:Transform3D=part.transform
+            if style==1:
+                placement=pocket_seat(actor,part,part.transform,part.mesh)
+                if placement.is_empty():return false
+                target=placement["target"]
+            rows.append({"placement":placement,"target_transform":target,"id":part.get_instance_id(),"parent":part.get_parent().get_instance_id(),"transform":part.transform,"mesh":part.mesh,"material":original,"next":next,"coat":coat,"source_roughness":original.roughness,"maps":[coat.albedo_texture,coat.roughness_texture,coat.normal_texture]})
         bank={"rows":rows,"hardware":hardware}
     var stored_rows:Variant=bank.get("rows",[])
     if not stored_rows is Array:return false
@@ -141,10 +187,18 @@ static func select(actor:Node3D,enabled:bool)->bool:
         if row.get("maps")!=[coat.albedo_texture,coat.roughness_texture,coat.normal_texture]:return false
         for tex in [coat.albedo_texture,coat.roughness_texture,coat.normal_texture]:
             if tex.get_width()!=SIZE.x or tex.get_height()!=SIZE.y:return false
-        if part.get_instance_id()!=row.get("id") or part.get_parent().get_instance_id()!=row.get("parent") or part.transform!=row.get("transform") or part.mesh!=(next if active else original) or part.material_override!=(coat if active else mat):return false
+        var original_transform:Variant=row.get("transform")
+        var target_transform:Variant=row.get("target_transform")
+        if not original_transform is Transform3D or not target_transform is Transform3D:return false
+        if PIECES[i].begins_with("Bolsillo"):
+            var placement:Dictionary=pocket_seat(actor,part,original_transform,original)
+            if placement.is_empty() or placement!=row.get("placement") or placement["target"]!=target_transform:return false
+        elif target_transform!=original_transform or row.get("placement")!={}:return false
+        if part.get_instance_id()!=row.get("id") or part.get_parent().get_instance_id()!=row.get("parent") or part.transform!=(target_transform if active else original_transform) or part.mesh!=(next if active else original) or part.material_override!=(coat if active else mat):return false
         pads.append(part)
     if active==enabled:return true
     for i in range(pads.size()):
+        pads[i].transform=rows[i]["target_transform"] if enabled else rows[i]["transform"]
         pads[i].mesh=rows[i]["next"] if enabled else rows[i]["mesh"]
         pads[i].material_override=rows[i]["coat"] if enabled else rows[i]["material"]
     if enabled:

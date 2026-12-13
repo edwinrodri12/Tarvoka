@@ -370,6 +370,8 @@ var _guard_face_click_serial: int = 0
 var _guard_face_click_receipt: Dictionary = {}
 var _guard_lower_body_click_serial: int = 0
 var _guard_lower_body_click_receipt: Dictionary = {}
+var _guard_leg_panel_click_serial:int=0
+var _guard_leg_panel_click_receipt:Dictionary={}
 var _guard_head_click_serial: int = 0
 var _guard_head_click_receipt: Dictionary = {}
 var _guard_shell_click_serial: int = 0
@@ -1043,6 +1045,7 @@ func _guard_clear_web_receipts()->void:
     _guard_control_clock=0.0
     _guard_face_click_receipt={}
     _guard_lower_body_click_receipt={}
+    _guard_leg_panel_click_receipt={}
     _guard_head_click_receipt={}
     _guard_shell_click_receipt={}
     _guard_mask_surface_click_receipt={}
@@ -1061,7 +1064,7 @@ func _guard_clear_web_receipts()->void:
 func _guard_web_controls_snapshot()->Dictionary:
     if not _guard_web_role_active() or not is_instance_valid(_guard_grip_panel):
         return {}
-    var result: Dictionary={"role":"line","tab":studio_active_tab,"camera":_logistic_control_rect(studio_tab_camera),"buttons":{},"scroll":[],"scrollbar":{},"last_face_selection":_guard_face_click_receipt,"last_lower_body_selection":_guard_lower_body_click_receipt,"last_head_selection":_guard_head_click_receipt,"last_shell_selection":_guard_shell_click_receipt,"last_mask_surface_selection":_guard_mask_surface_click_receipt,"last_mask_mode_selection":_guard_mask_mode_click_receipt,"last_helmet_panel_selection":_guard_helmet_panel_click_receipt,"last_ear_panel_selection":_guard_ear_panel_click_receipt,"last_visor_laminate_selection":_guard_visor_laminate_click_receipt,"last_chest_panel_selection":_guard_chest_panel_click_receipt,"last_pack_textile_selection":_guard_pack_textile_click_receipt,"last_shoulder_panel_selection":_guard_shoulder_panel_click_receipt,"last_sole_surface_selection":_guard_sole_surface_click_receipt,"last_equipment_shell_selection":_guard_equipment_shell_click_receipt}
+    var result: Dictionary={"role":"line","tab":studio_active_tab,"camera":_logistic_control_rect(studio_tab_camera),"buttons":{},"scroll":[],"scrollbar":{},"last_face_selection":_guard_face_click_receipt,"last_lower_body_selection":_guard_lower_body_click_receipt,"last_leg_panel_selection":_guard_leg_panel_click_receipt,"last_head_selection":_guard_head_click_receipt,"last_shell_selection":_guard_shell_click_receipt,"last_mask_surface_selection":_guard_mask_surface_click_receipt,"last_mask_mode_selection":_guard_mask_mode_click_receipt,"last_helmet_panel_selection":_guard_helmet_panel_click_receipt,"last_ear_panel_selection":_guard_ear_panel_click_receipt,"last_visor_laminate_selection":_guard_visor_laminate_click_receipt,"last_chest_panel_selection":_guard_chest_panel_click_receipt,"last_pack_textile_selection":_guard_pack_textile_click_receipt,"last_shoulder_panel_selection":_guard_shoulder_panel_click_receipt,"last_sole_surface_selection":_guard_sole_surface_click_receipt,"last_equipment_shell_selection":_guard_equipment_shell_click_receipt}
     var ancestor: Node=_guard_grip_panel.get_parent()
     while ancestor!=null:
         if ancestor is ScrollContainer:
@@ -1085,6 +1088,7 @@ func _guard_web_controls_snapshot()->Dictionary:
             "Acercar casco": key="face_closeup"
             "Cuerpo completo": key="body"
             "Biselado inferior · comparar": key="lower_body"
+            "Piernas PBR": key="leg_panel"
             "Casco curvo · comparar": key="head_compare"
             "Carcasa y cuello · comparar": key="shell_compare"
             "Acabado de máscara · comparar": key="mask_surface"
@@ -3715,8 +3719,16 @@ func _guard_head_comparison_button()->void:
 
 func _guard_leg_panel_button()->void:
     if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview):return
+    var actor_id:int=model_root.get_instance_id()
+    var pose:Transform3D=camera.global_transform
+    var zoom:float=camera.size
+    var viewport_id:int=preview.get_instance_id()
     var enabled:bool=not model_root.has_meta(GuardLegPanelReview.FLAG)
     var accepted:bool=GuardLegPanelReview.select(model_root,enabled)
+    _guard_leg_panel_click_serial+=1
+    _guard_leg_panel_click_receipt={"serial":_guard_leg_panel_click_serial,"requested":enabled,"accepted":accepted,
+        "active":model_root.has_meta(GuardLegPanelReview.FLAG),"same_actor":model_root.get_instance_id()==actor_id,
+        "same_camera":camera.global_transform==pose and camera.size==zoom,"same_viewport":preview.get_instance_id()==viewport_id}
     if status_label!=null:
         status_label.text=("Guardia · rodilleras y bolsillos PBR" if enabled else "Guardia · paneles inferiores originales") if accepted else "Guardia · activa primero Biselado inferior"
     if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()

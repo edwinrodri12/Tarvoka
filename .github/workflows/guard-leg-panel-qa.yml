@@ -48,6 +48,11 @@ jobs:
           assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0 and r['native_button'] is True
           assert [x['faction'] for x in r['rows']]==list(range(8))
           assert all(x['poses']==36 and x['damage']==5 and x['triangle_delta']==0 and x['parts']==4 and x['texture_sets']==2 and x['texture_bytes']==305830 for x in r['rows'])
+          for row in r['rows']:
+              assert len(row['pocket_seats'])==2
+              for seat in row['pocket_seats']:
+                  assert .005<=seat['shift']<=.035 and seat['clearance']>=.01999 and seat['overlap']>=.015
+              print('pocket seating faction',row['faction'],row['pocket_seats'])
           print('paired unique texture sets:', [x['texture_sets'] for x in r['rows']])
           for name in ('front','oblique','opposite'):
               a,b,c=[Image.open(p/f'{name}_{k}.png').convert('RGBA') for k in ('original','candidate','restored')]
