@@ -5,6 +5,8 @@ const OUT:="res://build/qa/m07-v16-inspection/"
 var failures:int=0
 var rows:Array[Dictionary]=[]
 var hashes:Dictionary={}
+var shared_surface_maps:Dictionary={}
+var shared_surface_meshes:Dictionary={}
 func _initialize()->void:
     call_deferred("_run")
 func check(ok:bool,label:String)->void:
@@ -61,6 +63,61 @@ func hull_skin_parity(original:MeshInstance3D,candidate:MeshInstance3D)->void:
         if i<240 and (not normals[i].is_equal_approx(normals[i+1]) or not normals[i].is_equal_approx(normals[i+2])):
             distinct=true
     check(distinct,"actual longitudinal shading beyond flat triangle normals")
+
+func check_surface_finish(original:Node3D,candidate:Node3D)->void:
+    check(candidate.get_meta("m07_uv_finish_candidate","")=="1.6","actual UV finish applied")
+    var config:Dictionary={"CascoBiselado":"hull","BloquePopa":"armor","Puente":"armor","TechoPuente":"armor","CubiertaCarga":"deck","Rampa/Plataforma":"deck"}
+    var expected:Dictionary={"CascoBiselado":Finish._hull_skin(),
+        "BloquePopa":Finish._beveled(Vector3(1.35,0.47,0.92),0.075,0.025),
+        "Puente":Finish._beveled(Vector3(0.88,0.37,0.63),0.045,0.018),
+        "TechoPuente":Finish._beveled(Vector3(0.95,0.09,0.70),0.055,0.015)}
+    for label in config:
+        var part:MeshInstance3D=candidate.get_node("Buque/"+label)
+        var raw:Mesh=expected.get(label,(original.get_node("Buque/"+label) as MeshInstance3D).mesh)
+        check(part.mesh.get_faces()==raw.get_faces(),"exact geometry before UV "+label)
+        var arrays:Array=part.mesh.surface_get_arrays(0)
+        var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+        var uv:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
+        var normals:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+        var tangents:PackedFloat32Array=arrays[Mesh.ARRAY_TANGENT]
+        check(uv.size()==vertices.size() and normals.size()==vertices.size() and tangents.size()==vertices.size()*4,"complete UV normal tangent attributes "+label)
+        for i in range(0,uv.size(),3):
+            var zone:int=floori(uv[i].x*3.0)
+            check(zone in [0,1,2],"valid atlas zone")
+            check(absf((uv[i+1]-uv[i]).cross(uv[i+2]-uv[i]))>0.00000001,"nondegenerate UV triangle "+label)
+            for j in range(3):
+                var value:Vector2=uv[i+j]
+                check(floori(value.x*3.0)==zone and value.x*384.0>=float(zone*128)+4.49 and value.x*384.0<=float(zone*128)+123.51 and value.y*128.0>=4.49 and value.y*128.0<=123.51,"UV inside padded tile "+label)
+                var k:int=(i+j)*4
+                var tangent:=Vector3(tangents[k],tangents[k+1],tangents[k+2])
+                check(tangent.is_finite() and absf(tangent.length()-1.0)<0.01 and absf(tangent.dot(normals[i+j]))<0.02,"valid tangent frame "+label)
+        var mat:StandardMaterial3D=part.material_override as StandardMaterial3D
+        check(mat!=null and mat.albedo_texture!=null and mat.roughness_texture!=null and mat.normal_enabled and mat.normal_texture!=null and not mat.uv1_triplanar and mat.uv1_scale==Vector3.ONE and mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"three actual opaque material channels "+label)
+        var ids:Array[int]=[]
+        for texture in [mat.albedo_texture,mat.roughness_texture,mat.normal_texture]:
+            var image:Image=texture.get_image()
+            check(image!=null and image.get_size()==Vector2i(384,128) and image.has_mipmaps(),"padded mipmapped atlas "+label)
+            ids.append(texture.get_instance_id())
+            for zone in range(3):
+                var offset:int=zone*128
+                check(image.get_pixel(offset,60)==image.get_pixel(offset+4,60) and image.get_pixel(offset+127,60)==image.get_pixel(offset+123,60),"actual duplicated atlas gutters "+label)
+        var normal_image:Image=mat.normal_texture.get_image()
+        var min_x:float=1.0
+        var max_x:float=0.0
+        for y in range(4,124,3):
+            for x in range(4,124,3):
+                var color:Color=normal_image.get_pixel(x,y)
+                min_x=minf(min_x,color.r)
+                max_x=maxf(max_x,color.r)
+                check(color.b>0.8,"positive encoded tangent normal")
+        check(max_x-min_x>0.04,"actual normal relief variation "+label)
+        var kind:String=config[label]
+        if not shared_surface_maps.has(kind):
+            shared_surface_maps[kind]=ids
+        check(shared_surface_maps[kind]==ids,"shared atlas across parts and factions "+label)
+        if not shared_surface_meshes.has(label):
+            shared_surface_meshes[label]=part.mesh.get_instance_id()
+        check(shared_surface_meshes[label]==part.mesh.get_instance_id(),"immutable mapped mesh shared across factions "+label)
 
 func check_mechanisms(candidate:Node3D)->void:
     check(candidate.get_meta("m07_mechanism_finish_candidate","")=="1.6","actual detailed mechanisms")
@@ -169,9 +226,7 @@ func _run()->void:
                 hull_skin_parity(original.get_node("Buque/CascoBiselado") as MeshInstance3D,candidate.get_node("Buque/CascoBiselado") as MeshInstance3D)
                 for label in ["BloquePopa","Puente","TechoPuente"]:
                     closed(candidate.get_node("Buque/"+label) as MeshInstance3D)
-                for label in ["CascoBiselado","Puente","CubiertaCarga","Rampa/Plataforma"]:
-                    var mat:StandardMaterial3D=(candidate.get_node("Buque/"+label) as MeshInstance3D).material_override as StandardMaterial3D
-                    check(mat.albedo_texture!=null and mat.roughness_texture!=null and mat.uv1_triplanar,"actual material channels "+label)
+                check_surface_finish(original,candidate)
                 var group:Node3D=candidate.get_node("Buque/AcabadoInspeccionV16")
                 check(group.get_child_count()>60,"substantial fitted geometry")
                 for side in [-1,1]:
@@ -215,6 +270,7 @@ func _run()->void:
             rows.append({"faction":faction,"lod":lod,"original_triangles":before,"candidate_triangles":after})
             original.free()
             candidate.free()
+    check(shared_surface_maps.size()==3 and shared_surface_meshes.size()==6,"three shared atlas sets and six mapped meshes")
     var view:=SubViewport.new()
     view.size=Vector2i(1200,900)
     view.own_world_3d=true
