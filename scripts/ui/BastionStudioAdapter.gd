@@ -4182,6 +4182,7 @@ func _studio_quick_action(kind: String) -> void:
             status_label.text="Este modelo no tiene animación propia implementada."
 
 func _studio_quick_stop() -> void:
+    _sfx_preview_cancel()
     if _role=="bomber":
         _a08_stop()
         return
@@ -5001,6 +5002,8 @@ func _heli_play(kind: String,speed: float=1.0) -> void:
     _heli_animation=kind
     _heli_playback_speed=clampf(speed,0.25,2.0)
     _heli_time=0.0
+    var seconds: float=HeliV13.DESTROY_DURATION if kind=="destroy" else (HeliV1.MOVE_DURATION if kind=="move" else (HeliV1.ATTACK_DURATION if kind in ["attack","fire_missiles"] else HeliV1.HIT_DURATION))
+    _sfx_preview_begin(_role,kind,seconds/_heli_playback_speed)
     var native_kind: String="hover" if kind=="fire_missiles" else kind
     if HeliV13.has_model(model_root):
         HeliV13.pose(model_root,native_kind,0.0)
@@ -6651,6 +6654,8 @@ func _g11_play(kind: String, speed: float = 1.0) -> void:
     _g11_animation = kind
     _g11_time = 0.0
     _g11_playback_speed = clampf(speed,0.20,2.0)
+    var seconds: float=G11Rig.MOVE_DURATION if kind=="move" else (G11Rig.SHOT_DURATION if kind=="attack" else (G11Rig.COOLDOWN_DURATION if kind=="cooldown" else G11Rig.IMPACT_DURATION))
+    _sfx_preview_begin(_role,kind,seconds/_g11_playback_speed)
     G11Rig.pose(model_root,kind,0.0)
 
 func _g11_stop() -> void:
@@ -6946,6 +6951,7 @@ func _stage_p06() -> int:
         "tarvoka_apc_v3_damage_stage",0)),0,4)
 
 func _display_role(role: String) -> void:
+    _sfx_preview_cancel()
     # Role selection unconditionally replaces the preview model.
     _guard_face_cache_clear(_guard_face_cache_owner_id)
     _guard_inspection_frame=false
@@ -7967,6 +7973,8 @@ func _play(kind: String) -> void:
     P06Audio.stop(model_root)
     _animation = kind
     _animation_time = 0.0
+    var seconds: float=P06Visual.MOVE_DURATION if kind in ["move","move_turn"] else (P06Visual.RAMP_DURATION if kind in ["open_ramp","close_ramp"] else P06Visual.SHOT_DURATION)
+    _sfx_preview_begin(_role,kind,seconds)
     P06Visual.pose(model_root,kind,0.0,42.0)
     P06Finish.animate_impact(model_root,kind,0.0)
     if kind=="attack":
@@ -8026,6 +8034,7 @@ func _process(delta: float) -> void:
                 HeliCombatV14.pose(model_root,_heli_animation,t)
         else:
             HeliV1.pose(model_root,native_kind,t)
+        _sfx_preview_tick(t)
         if t>=1.0:
             if _heli_animation=="destroy":
                 _heli_wreck_frozen=true
@@ -8044,12 +8053,16 @@ func _process(delta: float) -> void:
             G11Rig.COOLDOWN_DURATION if _g11_animation == "cooldown" else G11Rig.IMPACT_DURATION))
         var t: float = minf(1.0,_g11_time/maxf(duration,0.01))
         G11Rig.pose(model_root,_g11_animation,t)
+        _sfx_preview_tick(t)
         if t >= 1.0:
             if _g11_animation == "attack" and G11Art.stage(model_root) < 4:
                 # Preserve the end of the rocket salvo and continue directly
                 # with a separate slow mechanical return to the home pose.
                 _g11_animation = "cooldown"
                 _g11_time = 0.0
+                # Keep launch tails; the return servo is a separate clock.
+                _studio_sfx_clock.begin(_role,"cooldown",G11Rig.COOLDOWN_DURATION/_g11_playback_speed)
+                _sfx_preview_tick(0.0)
                 G11Rig.pose(model_root,"cooldown",0.0)
             else:
                 _g11_stop()
@@ -8101,6 +8114,7 @@ func _process(delta: float) -> void:
     var t: float = minf(1.0,_animation_time/maxf(duration,0.01))
     P06Visual.pose(model_root,_animation,t,42.0)
     P06Finish.animate_impact(model_root,_animation,t)
+    _sfx_preview_tick(t)
     if t >= 1.0:
         _stop_animation()
         _update_details()
@@ -8442,6 +8456,7 @@ func _a08_play(kind: String) -> void:
     var stage: int=A08PreviewArt.stage(art)
     if stage==4 and kind!="destroy":
         return
+    _sfx_preview_begin(_role,kind,1.35 if kind=="destroy" else 0.9)
     _a08_tween=create_tween()
     _a08_tween.tween_method(Callable(self,"_a08_tick").bind(art,kind,stage),0.0,1.0,1.35 if kind=="destroy" else 0.9)
     _a08_tween.tween_callback(Callable(self,"_a08_done").bind(art))
@@ -8449,6 +8464,7 @@ func _a08_play(kind: String) -> void:
 func _a08_tick(t: float,art: Node3D,kind: String,stage: int) -> void:
     if _role=="bomber" and is_instance_valid(art) and art==model_root:
         A08PreviewArt.pose(art,kind,t,stage)
+        _sfx_preview_tick(t)
 
 func _a08_done(art: Node3D) -> void:
     _a08_tween=null
