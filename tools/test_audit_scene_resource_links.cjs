@@ -1,0 +1,18 @@
+"use strict";
+const test=require("node:test"),assert=require("node:assert/strict");
+const {audit}=require("./audit_scene_resource_links.cjs");
+const scene=(target,id="1")=>'[gd_scene load_steps=2 format=3]\n[ext_resource type="Script" path="res://'+target+'" id="'+id+'"]\n[node name="Test" type="Control"]\nscript = ExtResource("'+id+'")\n';
+const fixture=()=>({"project.godot":'run/main_scene="res://scenes/Main.tscn"\n; ignored="res://not-real.png"\n',"scenes/Main.tscn":scene("scripts/Main.gd"),"scripts/Main.gd":"extends Control"});
+const run=f=>audit(Object.keys(f),p=>f[p]);
+test("direct references and main scene",()=>{const r=run(fixture());assert.equal(r.pass,true);assert.equal(r.scene_external_declarations,1);assert.equal(r.project_links,1);assert.equal(r.engine_import_verified,false)});
+test("missing resource is reported",()=>{const f=fixture();delete f["scripts/Main.gd"];assert.equal(run(f).issues[0].reason,"missing_resource")});
+test("case mismatches are not silently accepted",()=>{const f=fixture();f["scripts/main.gd"]=f["scripts/Main.gd"];delete f["scripts/Main.gd"];assert.equal(run(f).pass,false)});
+test("undeclared resource id rejected",()=>{const f=fixture();f["scenes/Main.tscn"]=f["scenes/Main.tscn"].replace('ExtResource("1")','ExtResource("2")');assert.equal(run(f).issues[0].reason,"undeclared_external_id")});
+test("duplicate resource id rejected",()=>{const f=fixture();f["scenes/Main.tscn"]+='\n[ext_resource type="Script" path="res://scripts/Main.gd" id="1"]';assert.equal(run(f).issues[0].reason,"duplicate_external_id")});
+test("unsupported uid-only declaration fails closed",()=>{const f=fixture();f["scenes/Main.tscn"]=f["scenes/Main.tscn"].replace('path="res://scripts/Main.gd"','uid="uid://abc"');assert.equal(run(f).issues[0].reason,"unsupported_external_declaration")});
+const staged=()=>({...fixture(),"tests/android_update_persistence/runner.tscn":scene("qa_android_update/runner.gd"),"tests/android_update_persistence/runner.gd":"extends Control",".github/workflows/android-update-emulator-qa.yml":"run: |\n    cp tests/android_update_persistence/runner.{gd,tscn} qa_android_update/\n"});
+test("exact staged Android QA exception",()=>{const r=run(staged());assert.equal(r.pass,true);assert.equal(r.staged_references.length,1);assert.equal(r.engine_import_verified,false)});
+test("staging requires source and exact workflow copy",()=>{for(const p of ["tests/android_update_persistence/runner.gd",".github/workflows/android-update-emulator-qa.yml"]){const f=staged();delete f[p];assert.equal(run(f).pass,false)}const f=staged();f[".github/workflows/android-update-emulator-qa.yml"]="# cp tests/android_update_persistence/runner.{gd,tscn} qa_android_update/";assert.equal(run(f).pass,false)});
+test("staging cannot exempt production scene",()=>{const f=staged();f["scenes/Main.tscn"]=scene("qa_android_update/runner.gd");assert.equal(run(f).pass,false)});
+test("missing project or main scene rejected",()=>{const f=fixture();delete f["project.godot"];assert.equal(run(f).pass,false);const g=fixture();g["project.godot"]="config/name=\"test\"";assert.equal(run(g).pass,false)});
+test("invalid scene header and duplicate tree paths rejected",()=>{const f=fixture();f["scenes/Main.tscn"]="not scene";assert.equal(run(f).issues[0].reason,"invalid_scene_header");assert.throws(()=>audit(["a","a"],()=>""),/Invalid file inventory/)});
