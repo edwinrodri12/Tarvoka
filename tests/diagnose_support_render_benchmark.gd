@@ -137,7 +137,7 @@ func _run() -> void:
         quit(1)
         return
     file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"diagnosis_only":true,"failures":failures,"records":benchmark_records,
-        "renderer":RenderingServer.get_current_rendering_method(),"adapter":RenderingServer.get_video_adapter_name(),
+        "renderer_requested":"gl_compatibility","command_line":OS.get_cmdline_args(),"adapter":RenderingServer.get_video_adapter_name(),"api_version":RenderingServer.get_video_adapter_api_version(),
         "limits":["Desktop Mesa offscreen render; not device FPS or thermal/RAM performance.",
         "Pose training not timed; setup time reports only creation of batches, not a production implementation.",
         "Visible-pass counters may be unavailable on a renderer; zero counters never establish a reduction.",

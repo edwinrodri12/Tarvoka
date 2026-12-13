@@ -4,6 +4,9 @@ on:
     branches: ['qa/support-render-benchmark-20261213']
 permissions:
   contents: read
+concurrency:
+  group: support-render-benchmark-20261213
+  cancel-in-progress: true
 jobs:
   benchmark:
     if: github.ref == 'refs/heads/qa/support-render-benchmark-20261213'
@@ -69,7 +72,7 @@ jobs:
               baseline=(med['baseline-a']['visible_draw_calls']+med['baseline-b']['visible_draw_calls'])/2
               reduction=1-med['batched']['visible_draw_calls']/baseline if measurable else None
               summary[workload]={'actor_count':count,'render_nodes_saved':saved,'median_counters':med,'draw_calls_measurable':measurable,'draw_call_reduction_fraction':reduction,'batch_setup_us':group['batched']['batch_setup_us'],'pairs':pairs,'visual_threshold_met':all(v['delta_gt_8_fraction']<=0.005 and v['mean_channel_error']<=0.5 for v in pairs.values())}
-          report={'source_commit':r['source_commit'],'diagnosis_only':True,'renderer':r['renderer'],'adapter':r['adapter'],'workloads':summary,'measured_frames':144,'mobile_certified':False}
+          report={'source_commit':r['source_commit'],'diagnosis_only':True,'renderer_requested':r['renderer_requested'],'command_line':r['command_line'],'adapter':r['adapter'],'api_version':r['api_version'],'workloads':summary,'measured_frames':144,'mobile_certified':False}
           (p/'benchmark-independent.json').write_text(json.dumps(report,indent=2)+'\n')
           print(json.dumps(report,sort_keys=True))
           PY
