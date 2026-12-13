@@ -1,7 +1,7 @@
 name: TARVOKA M07 corrected visual finish vs Bastion
 on:
   push:
-    branches: [art/m07-v16-visual-review-corrections-20261213]
+    branches: [art/m07-v16-visual-review-corrections-20261213, art/m07-v16-plate-definition-20261213]
     paths: ['tests/test_m07_bastion_inspection_comparison.gd','.github/workflows/m07-v16-bastion-comparison.yml','scripts/ui/M07InspectionFinishV16.gd','scripts/ui/M07InspectionDamageV16.gd','scripts/ui/M07InspectionMechanismsV16.gd','scripts/ui/M07InspectionSurfaceV16.gd']
   pull_request:
     branches: [main]
