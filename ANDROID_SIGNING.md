@@ -761,3 +761,51 @@ binary available locally. Next inspect 49087671028 (signed pair),
 49088186007 (API21 stub), 49087244657 (migration), 49085897370 (EGL)
 and the five #1748 jobs; only then reconcile applicable changes.
 Main was not modified. No install, release signature or Play approval.
+
+
+### Signed ARM64 APK pair — static PASS, 13 December 2026
+
+Run 49087671028/job 150996830251 SUCCESS at
+78310e3dc28de9d4704c890f19acbe57076e089c. Independently downloaded:
+- evidence artifact 16665328005, 12 entries, ZIP SHA256
+  0ca26fb1663c82216f3e1ccc4aa7f0e79716fa8f486de534b01e3a018a0e17b5;
+- signed artifact 16666215999, four entries (two APKs and two idsig
+  sidecars), ZIP SHA256
+  dee4a130a3d75eeca2ae3db1d804e97aa8ab535397e8125e23cab9f40fbe3f9d.
+Both match Actions metadata and CRC. Both actual APKs have 1316
+entries, CRC intact. Control 82,192,551 bytes, SHA
+8cbde005cdc473d277ee6985665d1e9e9958821485fb23f289f94232782a0b54;
+backport 85,268,647 bytes, SHA
+f2e2e8b9c4a7ccc8c9599111654a45f010bd2a0edf4e19a3f8c377691407481d.
+Control payload identical to original archived APK; only the two
+pinned native libraries differ in backport; 1311 unchanged
+non-native non-signature entries.
+
+Independent local ZIP/ELF read: stored libc++ data offset 2097152
+in both, Godot offsets 9043968/control and 11337728/backport.
+All four offsets divisible by 16384. Control seven PT_LOADs at
+4096, expected FAIL. Backport eight PT_LOADs at 16384, PASS,
+full alignment congruence, native bytes match the original pins.
+SDK zipalign/apksigner CI checks passed. Independently re-executed
+existing tools/qa/audit_qa_apk_signatures.py (local Git blob matches
+f9175863d19c3b8924682382953699a702631bce), verified RSA-2048 v2/v3
+signatures and actual chunked content digests for both APKs; same
+certificate SHA256 7d242e0fed8f5f171ba0b248f400ad3b5ca1ffa0bb71ecca436504da15fb4987.
+Control content digest 1c5c87512467548b3a9db2b1b59d5d4b37d2727fac703a548ff0c413a9f16fb3;
+backport 95ee5114818b517dfe679fc8c857b14f081af543d73c84c9e04203a678de7695.
+Two one-byte mutations (in-memory copies) rejected by content digest.
+Independent signature JSON SHA256
+708fe57b33e38f4eae86d51c77652b8c26066ad676ae19f8bb3f5ccfd396fefc.
+JAR PKCS7 certificate in both also matches; this is not an independent
+v1 or v4 verification. idsig files not certified by this audit.
+No release signing, personal device, physical ARM64 or runtime claim.
+
+Android documentation https://developer.android.com/guide/practices/page-sizes
+confirms actual PAGE_SIZE=16384 and the separate compatibility-mode
+controls. A true runtime gate must record page size and reject fallback
+rather than merely observe launch. GitHub-hosted ARM nested virtualization
+is not officially supported (GitHub hosted runner docs); local adb/KVM
+are absent. Keep these exact ARM64 APKs for a disposable genuine ARM64
+device/emulator only; they use the production package identifier and
+must never replace a player's installation. Consider x86_64 16 KiB
+emulation as additional, not equivalent ARM64, evidence.
