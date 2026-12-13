@@ -61,6 +61,7 @@ jobs:
           grep -Fx '4.3.stable.official.77dcf97d8' "$E/engine-version.txt"
           unzip -p Godot_v4.3-stable_export_templates.tpz templates/android_source.zip > official-android-source.zip
           test -s official-android-source.zip
+          printf '%s\n' '492ed16bfca85c03125be370e29670e07b457085fce6e06e9bbbca5edb0b556a  official-android-source.zip' | sha256sum --check
           sha256sum official-android-source.zip > "$E/official-android-source.sha256"
           gh run download 49084100411 --repo "$GITHUB_REPOSITORY" --name godot43-native-16k-arm64-experimental --dir "$W/native"
           curl -fL --retry 3 https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar -o bundletool.jar
@@ -125,9 +126,19 @@ jobs:
           timeout 1800s "$ENGINE" --headless --path . --install-android-build-template --export-debug Android "$AAB" 2>&1 | tee "$E/export.log"
           if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed|ERROR:' "$E/export.log"; then exit 1; fi
           test -s "$AAB"
+          sha256sum "$AAB" > "$E/aab-before-signing.sha256"
+          # Godot's debug AAB export can be unsigned even with a debug key.
+          # Explicitly sign the trial AAB with its disposable bundle key.
+          jarsigner -verify "$AAB" > "$E/aab-before-signing-jarsigner.txt" 2>&1
+          if grep -F 'jar is unsigned.' "$E/aab-before-signing-jarsigner.txt"; then
+            mv "$AAB" "$W/unsigned-debug.aab"
+            jarsigner -keystore "$KEY" -storepass android -keypass android -sigalg SHA256withRSA -digestalg SHA-256 -signedjar "$AAB" "$W/unsigned-debug.aab" androiddebugkey
+          fi
           sha256sum "$AAB" > "$E/aab.sha256"
           jarsigner -verify "$AAB" > "$E/aab-jarsigner.txt"
           grep -F 'jar verified.' "$E/aab-jarsigner.txt"
+          CERT="$(cut -d' ' -f1 "$E/bundle-cert.sha256")"
+          java tools/qa/VerifyAabUploadSignature.java "$AAB" "$CERT" | tee "$E/aab-signature-receipt.json"
           git diff --quiet -- project.godot scripts scenes
       - name: Validate actual AAB and install-time asset module with pinned bundletool
         run: |
