@@ -65,6 +65,11 @@ func _initialize() -> void:
         [0, order(0, "end_turn", {"seat":1})],
         [0, '{"version":1,"revision":0,"kind":"end_turn","args":{},"seat":0}'],
         [0, " ".repeat(Authority.MAX_ORDER_BYTES+1)],
+        [0, order(0, "purchase", {"role":"line","x":1,"y":0})],
+        [0, order(0, "purchase", {"role":"line","x":-1,"y":0})],
+        [0, order(0, "resupply", {"unit":"map_1"})],
+        [0, order(0, "deploy_camp", {"unit":"map_0","kind":"medico","profile":{"cost":0}})],
+        [0, order(0, "attack_camp", {"attacker":"map_0","x":9,"y":7})],
         [0, "[]"],
         [0, "{malformed"]
     ]
