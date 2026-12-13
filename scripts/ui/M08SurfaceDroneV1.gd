@@ -196,6 +196,96 @@ static func _duct(sides:int)->ArrayMesh:
     _meshes[key]=mesh
     return mesh
 
+# Stylized closed FX meshes. All coordinates are visual only. Keep the
+# animated scale pivot at the point of contact with the hull.
+static func _effect_mesh(kind:String,sides:int)->ArrayMesh:
+    var key:String="effect:%s:%d"%[kind,sides]
+    if _meshes.has(key):
+        return _meshes[key] as ArrayMesh
+    var smoke:bool=kind=="smoke"
+    var heights:Array[float]=[0.0,.10,.24,.40,.54] if smoke else [0.0,.045,.12,.22]
+    var radii:Array[float]=[.035,.105,.14,.105,.045] if smoke else [.055,.082,.048,.006]
+    var rings:Array[PackedVector3Array]=[]
+    for j in range(heights.size()):
+        var ring:PackedVector3Array=PackedVector3Array()
+        for i in range(sides):
+            var a:float=TAU*float(i)/float(sides)
+            var radius:float=radii[j]*(1.0+.12*cos(3.0*a+float(j)*.8))
+            var drift:float=.075*heights[j]/heights.back() if smoke else .025*heights[j]/heights.back()
+            ring.append(Vector3(cos(a)*radius+drift,heights[j],sin(a)*radius))
+        rings.append(ring)
+    var t:=SurfaceTool.new()
+    t.begin(Mesh.PRIMITIVE_TRIANGLES)
+    t.set_smooth_group(0 if smoke else -1)
+    for j in range(rings.size()-1):
+        for i in range(sides):
+            var k:int=(i+1)%sides
+            var a:Vector3=rings[j][i]
+            var b:Vector3=rings[j][k]
+            var c:Vector3=rings[j+1][k]
+            var d:Vector3=rings[j+1][i]
+            var mid:float=TAU*(float(i)+.5)/float(sides)
+            var normal:=Vector3(cos(mid),0,sin(mid))
+            _effect_face(t,a,b,c,normal,smoke)
+            _effect_face(t,a,c,d,normal,smoke)
+    for j in [0,rings.size()-1]:
+        var ring:PackedVector3Array=rings[j]
+        for i in range(1,sides-1):
+            _effect_face(t,ring[0],ring[i],ring[i+1],Vector3.DOWN if j==0 else Vector3.UP,smoke)
+    t.generate_normals()
+    var mesh:ArrayMesh=t.commit()
+    _meshes[key]=mesh
+    return mesh
+
+static func _effect_vertex(t:SurfaceTool,p:Vector3,smoke:bool)->void:
+    var c:Color=Color("#30383e").lerp(Color("#777d80"),smoothstep(0.0,.54,p.y)) if smoke else Color("#ffd27b").lerp(Color("#c95427"),smoothstep(0.0,.22,p.y))
+    t.set_color(c)
+    t.add_vertex(p)
+
+static func _effect_face(t:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,out:Vector3,smoke:bool)->void:
+    _effect_vertex(t,a,smoke)
+    if (b-a).cross(c-a).dot(out)>0:
+        _effect_vertex(t,c,smoke)
+        _effect_vertex(t,b,smoke)
+    else:
+        _effect_vertex(t,b,smoke)
+        _effect_vertex(t,c,smoke)
+
+# Closed tapered foam ribbons: the visible outline narrows and curves
+# towards the far end instead of rendering a rectangular bar.
+static func _wake_mesh(side:int)->ArrayMesh:
+    var key:String="wake:%d"%side
+    if _meshes.has(key):
+        return _meshes[key] as ArrayMesh
+    var t:=SurfaceTool.new()
+    t.begin(Mesh.PRIMITIVE_TRIANGLES)
+    t.set_smooth_group(-1)
+    var rings:Array[PackedVector3Array]=[]
+    for i in range(5):
+        var u:float=float(i)/4.0
+        var x:float=float(side)*(.23+.10*u*u)
+        var w:float=.018+.045*sin(PI*u)
+        var z:float=1.18+.78*u
+        rings.append(PackedVector3Array([Vector3(x-w,-.068,z),Vector3(x+w,-.068,z),Vector3(x+w,-.054,z),Vector3(x-w,-.054,z)]))
+    for i in range(4):
+        for j in range(4):
+            var k:int=(j+1)%4
+            var a:Vector3=rings[i][j]
+            var b:Vector3=rings[i][k]
+            var c:Vector3=rings[i+1][k]
+            var d:Vector3=rings[i+1][j]
+            var n:=Vector3((b-a).y,-(b-a).x,0)
+            _face(t,a,b,c,n,false)
+            _face(t,a,c,d,n,false)
+    for i in [0,4]:
+        var n:=Vector3(0,0,-1 if i==0 else 1)
+        _face(t,rings[i][0],rings[i][1],rings[i][2],n,false)
+        _face(t,rings[i][0],rings[i][2],rings[i][3],n,false)
+    t.generate_normals()
+    var mesh:ArrayMesh=t.commit()
+    _meshes[key]=mesh
+    return mesh
+
 static func _deck_mat(detail:int)->StandardMaterial3D:
     var m:=_mat(DECK,.9,.12)
     if detail<8:
@@ -278,15 +368,21 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     _mount_cyl(ship,"Antena",.13,.32,.012,.25,8,dark)
     _mount_cyl(ship,"AntenaCorta",-.14,.30,.013,.12,8,dark)
     var wake:Node3D=_group(root,"Estela")
+    var foam:=_mat(Color("#b0d2d3"),.94,0)
     for side in [-1,1]:
-        var strip:MeshInstance3D=_box(wake,"Espuma_%d"%side,Vector3(float(side)*.23,-.06,1.47),Vector3(.09,.018,.7),_mat(Color("#b0d2d3"),.94,0))
-        strip.rotation.y=float(side)*.08
+        _part(wake,"Espuma_%d"%side,_wake_mesh(side),foam)
     var damage:Node3D=_group(ship,"Dano")
     var mark:MeshInstance3D=_mount_box(ship,"Marca",0,-.35,.19,.18,.006,_mat(Color("#392f2c"),.97,0))
     mark.reparent(damage,false)
-    var smoke:=_cyl(damage,"Humo",Vector3(.11,.70,.43),.14,.45,8,_mat(Color("#464c50"),.98,0))
-    smoke.rotation.z=-.16
-    _cyl(damage,"Fuego",Vector3(.10,.54,.42),.075,.18,8,_mat(Color("#e67b36"),.8,0))
+    var smoke_mat:=_mat(Color.WHITE,.98,0)
+    smoke_mat.vertex_color_use_as_albedo=true
+    var flame_mat:=_mat(Color.WHITE,.78,0)
+    flame_mat.vertex_color_use_as_albedo=true
+    var origin:=Vector3(.10,surface_height(ship,.10,.42)-.006,.42)
+    var smoke:Node3D=_group(damage,"Humo",origin)
+    var flame:Node3D=_group(damage,"Fuego",origin)
+    _part(smoke,"Penacho",_effect_mesh("smoke",12 if lod==13 else 8),smoke_mat)
+    _part(flame,"Lengua",_effect_mesh("flame",12 if lod==13 else 8),flame_mat)
     var impact:Node3D=_group(ship,"Impacto",Vector3(0,.55,-.42))
     _cyl(impact,"Destello",Vector3.ZERO,.15,.08,8,_mat(Color("#ffd58a"),.7,0))
     set_damage(root,0)
@@ -306,7 +402,11 @@ static func pose(root:Node3D,action:String,phase:float)->bool:
         ship.get_node("Propulsor_%d/Rotor"%side).rotation.z=TAU*t*3.0 if active else 0.0
     var wake:Node3D=root.get_node("Estela")
     wake.visible=active
-    wake.scale=Vector3(1,1,.88+.12*cos(TAU*t)) if active else Vector3.ONE
+    # Scale around the stern attachment instead of pulling the leading edge
+    # through the hull. Only the foam node's transform changes.
+    var stretch:float=.88+.12*cos(TAU*t) if active else 1.0
+    wake.scale=Vector3(1,1,stretch)
+    wake.position.z=1.18*(1.0-stretch)
     return true
 
 static func set_damage(root:Node3D,stage:int,phase:float=0.0)->bool:
@@ -329,6 +429,7 @@ static func set_damage(root:Node3D,stage:int,phase:float=0.0)->bool:
     var wake:Node3D=root.get_node("Estela")
     wake.visible=false
     wake.scale=Vector3.ONE
+    wake.position=Vector3.ZERO
     ship.get_node("SensorGiratorio").rotation.y=0.0
     for side in [-1,1]:
         ship.get_node("Propulsor_%d/Rotor"%side).rotation.z=0.0
