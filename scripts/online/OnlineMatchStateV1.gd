@@ -69,6 +69,7 @@ func restore_pending(request: Dictionary, seat: int) -> bool:
     _match_id=request["id"]
     _seat=seat
     _pending=request.duplicate(true)
+    _ack_revision=int(request["order"]["revision"])
     _uncertain=true
     return true
 
