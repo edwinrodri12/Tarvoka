@@ -4,6 +4,9 @@ on:
     branches: ['art/guard-integral-finish-20261213']
     paths: ['scripts/ui/InfantryGuardIntegralReview.gd', 'scripts/ui/BastionStudioAdapter.gd', 'tests/test_guard_integral_finish.gd', '.github/workflows/guard-integral-finish-qa.yml']
   workflow_dispatch:
+concurrency:
+  group: guard-integral-inspection-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -43,12 +46,18 @@ jobs:
           assert [x['faction'] for x in r['rows']]==list(range(8))
           assert all(x['body_textures']==39 and x['head_textures']>=8 and x['parts']==8 and x['visible_meshes']==67 and x['triangles']>x['base_triangles'] for x in r['rows'])
           for i in range(8):
-              a,b,c=[Image.open(p/f'f{i}_{n}.png').convert('RGBA') for n in ('body','integral','closeup')]
-              assert a.size==b.size and a.tobytes()!=b.tobytes()
+              a,b,c,restored,warm=[Image.open(p/f'f{i}_{n}.png').convert('RGBA') for n in ('body','integral','closeup','restored','warm')]
+              row=r['rows'][i]
+              assert row['prior_mask']==(0 if i%2==0 else 2048) and row['exact_restore'] is True and row['warm_exact'] is True
+              assert a.size==b.size==restored.size==warm.size and a.tobytes()!=b.tobytes()
+              assert a.tobytes()==restored.tobytes() and b.tobytes()==warm.tobytes()
               d=ImageChops.difference(a,b).split()
               mask=d[0]
               for ch in d[1:]:mask=ImageChops.lighter(mask,ch)
-              assert sum(mask.histogram()[1:])>=64 and c.getcolors(32) is None
+              x0,y0,x1,y1=row['head_bbox']
+              assert 0<=x0<x1<=a.width and 0<=y0<y1<=a.height
+              changed=sum(mask.histogram()[1:])
+              assert changed>=64 and changed==sum(mask.crop((x0,y0,x1,y1)).histogram()[1:]) and c.getcolors(32) is None
           print('PASS independent integral finish raster and eight faction receipts')
           PY
       - uses: actions/upload-artifact@v4

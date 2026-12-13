@@ -23,7 +23,7 @@ func state(actor:Node3D)->Dictionary:
         var p:MeshInstance3D=node as MeshInstance3D
         rows[str(actor.get_path_to(p))]=[p.get_instance_id(),p.mesh.get_instance_id() if p.mesh!=null else 0,p.material_override.get_instance_id() if p.material_override!=null else 0,p.transform,p.visible]
     var meta:Dictionary={}
-    for key in Body.FLAGS+Body.BANKS+[Body.FLAG]+Integral.HEAD_FLAGS+Integral.HEAD_BANKS:
+    for key in Body.FLAGS+Body.BANKS+[Body.FLAG]+Integral.HEAD_FLAGS+Integral.HEAD_BANKS+[Integral.FLAG]:
         if actor.has_meta(key):meta[key]=actor.get_meta(key)
     return {"rows":rows,"meta":meta}
 
@@ -36,6 +36,35 @@ func capture(view:SubViewport,label:String)->PackedByteArray:
     image.convert(Image.FORMAT_RGBA8)
     check(image.save_png(OUT+"/"+label+".png")==OK,"capture "+label)
     return image.get_data()
+
+func press_integral(studio:Control)->bool:
+    var matches:Array[Button]=[]
+    for node in studio._guard_grip_panel.find_children("*","Button",true,false):
+        var button:Button=node as Button
+        if button.text in ["Acabado integral · aplicar","Integral · restaurar"]:matches.append(button)
+    if matches.size()!=1 or not matches[0].is_visible_in_tree() or matches[0].disabled:return false
+    matches[0].pressed.emit()
+    return true
+
+func head_region(actor:Node3D,cam:Camera3D,size:Vector2i)->Rect2i:
+    var head:Node3D=actor.find_child("CabezaRig",true,false) as Node3D
+    if not is_instance_valid(head):return Rect2i()
+    var lo:=Vector2(INF,INF)
+    var hi:=Vector2(-INF,-INF)
+    for node in head.find_children("*","MeshInstance3D",true,false):
+        var part:MeshInstance3D=node as MeshInstance3D
+        if part.mesh==null or not part.is_visible_in_tree():continue
+        for corner in range(8):
+            var world:Vector3=part.to_global(part.mesh.get_aabb().get_endpoint(corner))
+            if cam.is_position_behind(world):return Rect2i()
+            var p:Vector2=cam.unproject_position(world)
+            if not p.is_finite():return Rect2i()
+            lo=lo.min(p)
+            hi=hi.max(p)
+    if not lo.is_finite() or not hi.is_finite():return Rect2i()
+    var a:=Vector2i(int(floor(lo.x))-4,int(floor(lo.y))-4)
+    var b:=Vector2i(int(ceil(hi.x))+5,int(ceil(hi.y))+5)
+    return Rect2i(a,b-a).intersection(Rect2i(Vector2i.ZERO,size))
 
 func _run()->void:
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))==OK,"output")
@@ -71,12 +100,20 @@ func _run()->void:
             check(not Integral.apply(actor) and state(actor)==rejected and Body.mask(actor)==0,"late failure exact rollback")
             rejected={}
             lens.material_override=old
+        # Start from a different prior body selection on alternating factions.
+        var prior_mask:int=0 if faction%2==0 else 2048
+        if prior_mask!=0:check(Body.Arm.select(actor,true),"prior arm")
+        var prior_state:Dictionary=state(actor)
+        check(press_integral(studio) and not Integral.evidence(actor).is_empty(),"real integral button")
+        check(press_integral(studio) and Body.mask(actor)==prior_mask and state(actor)["rows"]==prior_state["rows"] and not actor.has_meta(Body.FLAG) and not actor.has_meta(Integral.FLAG),"button restores zero or mixed body")
+        prior_state={}
         check(Body.toggle(actor),"body baseline")
         var body:Dictionary=Body.part_evidence(actor)
         var before:Dictionary=state(actor)
         var base:Dictionary=studio.call("_guard_entry_evidence")
         var camera_pose:Transform3D=camera.global_transform
         var zoom:float=camera.size
+        var region:Rect2i=head_region(actor,camera,view.size)
         var original:PackedByteArray=await capture(view,prefix+"body")
         check(studio.call("_studio_apply_guard_entry","acabado-integral"),"integral entry")
         var active:Dictionary=Integral.evidence(actor)
@@ -85,18 +122,24 @@ func _run()->void:
         check(studio.model_root==actor and studio.preview==view and camera.global_transform==camera_pose and camera.size==zoom and Body.part_evidence(actor)==body,"same actor camera and twelve body layers")
         var live:Dictionary=state(actor)
         check(studio.call("_studio_apply_guard_entry","acabado-integral") and state(actor)==live and Integral.evidence(actor)==active,"idempotent entry")
+        region=region.merge(head_region(actor,camera,view.size))
+        check(region.has_area(),"projected head region")
         var candidate:PackedByteArray=await capture(view,prefix+"integral")
         check(not original.is_empty() and original!=candidate,"visible integral improvement")
+        # Explicit partial manual change remains reversible by the integral owner.
+        check(Integral.Lens.select(actor,false),"individual lens comparison")
+        check(press_integral(studio),"restore integral with manually disabled lens")
+        check(state(actor)["rows"]==before["rows"] and Body.part_evidence(actor)==body and Integral.evidence(actor).is_empty() and not actor.has_meta(Integral.FLAG) and actor.get_meta(Body.FLAG)==before["meta"][Body.FLAG],"exact previous full body and receipt")
+        var restored:PackedByteArray=await capture(view,prefix+"restored")
+        check(restored==original and not restored.is_empty(),"exact full frame restore")
+        # Reopen from warm banks without replacing the actor.
+        check(Integral.apply(actor) and state(actor)["rows"]==live["rows"] and Integral.evidence(actor)==active,"warm resource reuse")
+        var warm:PackedByteArray=await capture(view,prefix+"warm")
+        check(warm==candidate and not warm.is_empty(),"exact warm frame")
         studio.call("_infantry_review_focus",true)
         studio.call("_infantry_review_look",270.0,"side")
         await capture(view,prefix+"closeup")
-        studio.call("_infantry_review_focus",false)
-        # Existing controls remain independently reversible, in dependency order.
-        check(Integral.Lens.select(actor,false) and Integral.Ear.select(actor,false) and Integral.Helmet.select(actor,false) and Integral.Shell.select(actor,false) and Integral.Head.select(actor,false),"restore individual head layers")
-        check(state(actor)["rows"]==before["rows"] and Body.part_evidence(actor)==body and Integral.evidence(actor).is_empty(),"exact original mesh/material identity")
-        # Reopen from warm banks without replacing the actor.
-        check(Integral.apply(actor) and state(actor)["rows"]==live["rows"] and Integral.evidence(actor)==active,"warm resource reuse")
-        rows.append({"faction":faction,"body_textures":body.get("unique_textures"),"head_textures":active.get("head_textures"),"base_triangles":base.get("visible_triangles"),"triangles":current.get("visible_triangles"),"visible_meshes":current.get("visible_meshes"),"parts":active.get("parts",[]).size()})
+        rows.append({"faction":faction,"body_textures":body.get("unique_textures"),"head_textures":active.get("head_textures"),"base_triangles":base.get("visible_triangles"),"triangles":current.get("visible_triangles"),"visible_meshes":current.get("visible_meshes"),"parts":active.get("parts",[]).size(),"prior_mask":prior_mask,"exact_restore":restored==original,"warm_exact":warm==candidate,"head_bbox":[region.position.x,region.position.y,region.end.x,region.end.y]})
         before={};live={};retired.append(weakref(actor))
         studio.call("_display_role","infantry_engineer")
         await process_frame

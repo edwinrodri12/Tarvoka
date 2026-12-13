@@ -453,6 +453,7 @@ var _guard_face_saved_zoom: float=1.0
 var _guard_face_saved_viewport: Vector2i=Vector2i.ZERO
 var _guard_grip_panel: VBoxContainer
 var _guard_body_readout:Label
+var _guard_integral_action:Button
 var _guard_body_readout_clock:float=0.0
 var _logistic_v95_requested: bool = false
 var _logistic_v95_panel: VBoxContainer
@@ -1116,6 +1117,7 @@ func _guard_web_controls_snapshot()->Dictionary:
     result["arm_textile"]=_guard_lower_extra_evidence(GuardArmTextileReview.PIECES,GuardArmTextileReview.FLAG)
     result["last_arm_textile_selection"]=_guard_arm_textile_click_receipt
     result["last_body_preset_selection"]=_guard_body_preset_click_receipt
+    result["integral_preset"]={"available":_guard_face_focus_available() and GuardIntegralReview.eligible(model_root),"owned":is_instance_valid(model_root) and model_root.has_meta(GuardIntegralReview.FLAG)}
     result["body_preset"]={"actor":str(model_root.get_instance_id()) if is_instance_valid(model_root) else "","mask":GuardBodyPreset.mask(model_root),"full_mask":GuardBodyPreset.FULL,"active":is_instance_valid(model_root) and model_root.has_meta(GuardBodyPreset.FLAG),"available":_guard_face_focus_available()}
     var ancestor: Node=_guard_grip_panel.get_parent()
     while ancestor!=null:
@@ -1145,7 +1147,7 @@ func _guard_web_controls_snapshot()->Dictionary:
             "Uniforme PBR": key="uniform_textile"
             "Mangas PBR": key="arm_textile"
             "Cuerpo completo · acabado": key="body_preset"
-            "Acabado integral · aplicar": key="integral_review"
+            "Acabado integral · aplicar","Integral · restaurar": key="integral_review"
             "Casco curvo · comparar": key="head_compare"
             "Carcasa y cuello · comparar": key="shell_compare"
             "Acabado de máscara · comparar": key="mask_surface"
@@ -1180,6 +1182,9 @@ func _guard_body_readout_refresh()->void:
     if not is_instance_valid(_guard_body_readout):return
     var next:String=GuardBodyPreset.status_text(model_root) if _guard_face_focus_available() else "Acabados · activa protección facial"
     if _guard_body_readout.text!=next:_guard_body_readout.text=next
+    if is_instance_valid(_guard_integral_action):
+        var label:String="Integral · restaurar" if is_instance_valid(model_root) and model_root.has_meta(GuardIntegralReview.FLAG) else "Acabado integral · aplicar"
+        if _guard_integral_action.text!=label:_guard_integral_action.text=label
 
 func _guard_body_readout_tick(delta:float)->void:
     if not is_instance_valid(_guard_body_readout) or not _guard_body_readout.is_visible_in_tree():return
@@ -1883,7 +1888,13 @@ func _studio_apply_guard_integral_entry()->bool:
 
 func _guard_integral_review_button()->void:
     if not _guard_face_focus_available():return
-    _studio_apply_guard_integral_entry()
+    if not model_root.has_meta(GuardIntegralReview.FLAG):
+        _studio_apply_guard_integral_entry()
+        return
+    var restored:bool=GuardIntegralReview.restore(model_root)
+    _guard_body_readout_refresh()
+    if status_label!=null:status_label.text="Guardia · combinación integral anterior restaurada" if restored else "Guardia · vuelve a protección facial o revisa las capas activas"
+    if restored and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
 
 func _studio_apply_medical_entry_view(value: String)->bool:
     if _role!="infantry_medic" or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
@@ -2117,8 +2128,8 @@ func _install_unified_studio_navigation() -> void:
     _button(_guard_grip_panel,"Insignias ajustadas",_guard_knee_badge_button)
     var body_preset_button:Button=_button(_guard_grip_panel,"Cuerpo completo · acabado",_guard_body_preset_button)
     body_preset_button.tooltip_text="Activa los doce acabados o recupera la selección que tenías antes."
-    var integral_button:Button=_button(_guard_grip_panel,"Acabado integral · aplicar",_guard_integral_review_button)
-    integral_button.tooltip_text="Combina cuerpo, casco curvo, cuello, orejeras y cristal. Puedes comparar cada acabado con sus controles individuales."
+    _guard_integral_action=_button(_guard_grip_panel,"Acabado integral · aplicar",_guard_integral_review_button)
+    _guard_integral_action.tooltip_text="Aplica cuerpo, casco, cuello, orejeras y cristal. Vuelve a pulsar para recuperar tu combinación anterior."
     _guard_body_readout=_title(_guard_grip_panel,"Acabados · activa protección facial",12)
     _guard_body_readout.name="GuardiaAcabadosActivos"
     _guard_body_readout.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
