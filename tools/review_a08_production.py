@@ -10,11 +10,33 @@ assert [(v["lod"],v["faction"]) for v in r["variants"]]==[(l,f) for l in (6,8,13
 assert all(v["production"]["version"]=="1.11.0" and v["production"]["coating_active"]==(v["lod"]==13) for v in r["variants"])
 assert r["final"]["metrics"]["triangles"]==6756 and r["final"]["metrics"]["visible_meshes"]==128 and r["final"]["metrics"]["transparent_meshes"]==0
 pairs={}
+differences={}
 for angle in r["final"]["frames"]:
     a,b,c=[Image.open(p/f"{tag}_{angle}.png").convert("RGBA") for tag in ("final","approved","bastion")]
-    assert a.size==b.size==c.size and a.tobytes()==b.tobytes()
+    assert a.size==b.size==c.size
     assert len(a.getcolors(a.width*a.height))>32 and len(c.getcolors(c.width*c.height))>32
-    pairs[angle]={"exact_rgba":hashlib.sha256(a.tobytes()).hexdigest(),"bastion_sha256":hashlib.sha256((p/f"bastion_{angle}.png").read_bytes()).hexdigest()}
+    left,right=a.tobytes(),b.tobytes()
+    if left!=right:
+        coords=[]
+        count=alpha_count=0
+        max_delta=[0]*4
+        xmin,ymin,xmax,ymax=a.width,a.height,-1,-1
+        for i in range(0,len(left),4):
+            l,rr=left[i:i+4],right[i:i+4]
+            if l==rr:continue
+            x,y=(i//4)%a.width,(i//4)//a.width
+            count+=1
+            alpha_count+=int(l[3]!=rr[3])
+            xmin,ymin,xmax,ymax=min(xmin,x),min(ymin,y),max(xmax,x),max(ymax,y)
+            max_delta=[max(d,abs(v-w)) for d,v,w in zip(max_delta,l,rr)]
+            if len(coords)<256:
+                coords.append({"xy":[x,y],"final":list(l),"approved":list(rr)})
+        differences[angle]={"pixels":count,"alpha_pixels":alpha_count,"bbox_inclusive":[xmin,ymin,xmax,ymax],"max_rgba_delta":max_delta,"samples":coords,"samples_truncated":count>len(coords),"final_sha256":hashlib.sha256(left).hexdigest(),"approved_sha256":hashlib.sha256(right).hexdigest()}
+    else:
+        pairs[angle]={"exact_rgba":hashlib.sha256(left).hexdigest(),"bastion_sha256":hashlib.sha256((p/f"bastion_{angle}.png").read_bytes()).hexdigest()}
+assert len(pairs)+len(differences)==7
+(p/"raster-diagnostics.json").write_text(json.dumps({"source_commit":r["source_commit"],"exact_frames":sorted(pairs),"different_frames":differences,"total_different_pixels":sum(v["pixels"] for v in differences.values())},indent=2)+"\n")
+assert not differences, f"Strict RGBA gate: {sum(v['pixels'] for v in differences.values())} changed pixels in {len(differences)} frames; see raster-diagnostics.json"
 assert len(pairs)==7
 (p/"raster.json").write_text(json.dumps(pairs,indent=2)+"\n")
 print("PASS A08 PRODUCTION: seven exact accepted renders and seven common-lighting Bastion references")
