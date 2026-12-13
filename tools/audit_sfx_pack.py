@@ -34,6 +34,29 @@ def inventory(folder):
     return files, manifest
 
 
+def verify_pcm_reference(manifest, reference):
+    """Pin manifest PCM to certified native WAVs, not merely the current bake."""
+    def require(ok, message):
+        if not ok:
+            raise ValueError(message)
+    require(type(reference) is dict and reference.get("schema") == 1 and reference.get("sample_rate") == 22050, "invalid PCM reference")
+    cues = manifest["cues"]
+    rows = {}
+    loops = 0
+    for name, row in cues.items():
+        require(type(row) is dict and type(row.get("bytes")) is int and row["bytes"] > 0 and row["bytes"] % 2 == 0, "invalid PCM byte count: " + name)
+        require(type(row.get("pcm_sha256")) is str and re.fullmatch(r"[0-9a-f]{64}", row["pcm_sha256"]) is not None, "invalid PCM digest: " + name)
+        require(type(row.get("loop")) is bool, "invalid loop metadata: " + name)
+        rows[name] = {"bytes": row["bytes"], "pcm_sha256": row["pcm_sha256"]}
+        loops += row["loop"]
+    total = sum(row["bytes"] for row in rows.values())
+    require(manifest.get("count") == reference.get("count") == len(rows) and manifest.get("pcm_bytes") == reference.get("pcm_bytes") == total, "PCM reference totals differ")
+    require(manifest.get("loops") == loops, "PCM loop total differs")
+    digest = hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+    require(digest == reference.get("identity_sha256"), "packaged PCM differs from certified reference")
+    return digest
+
+
 def apk_resources(path, files):
     with zipfile.ZipFile(path) as archive:
         names = archive.namelist()
@@ -87,9 +110,11 @@ def main():
     kind = p.add_mutually_exclusive_group(required=True)
     kind.add_argument("--apk", type=Path)
     kind.add_argument("--pck", type=Path)
+    p.add_argument("--reference", type=Path, help="pinned certified native PCM identity")
     p.add_argument("--output", type=Path, required=True)
     args = p.parse_args()
     files, manifest = inventory(args.generated)
+    pcm_identity = verify_pcm_reference(manifest, json.loads(args.reference.read_text(encoding="utf-8"))) if args.reference else None
     if args.apk:
         apk_resources(args.apk, files)
     else:
@@ -97,6 +122,9 @@ def main():
     receipt = {"schema": 1, "package": (args.apk or args.pck).name,
                "count": len(files), "pcm_bytes": manifest["pcm_bytes"], "loops": manifest["loops"],
                "resources": {name: {"bytes":len(data),"sha256":hashlib.sha256(data).hexdigest()} for name,data in files.items()}}
+    receipt["reference_comparison"] = pcm_identity is not None
+    if pcm_identity is not None:
+        receipt["pcm_identity_sha256"] = pcm_identity
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(receipt,indent=2)+"\n",encoding="utf-8")
     print(f"PASS packaged SFX: {len(files)} exact native binary resources, {manifest['pcm_bytes']} PCM bytes")
