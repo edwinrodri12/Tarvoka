@@ -86,7 +86,16 @@ function audit(source){
   assert(lo>=0&&.10+first*s<=.62&&.10+second*s<=.62+first*s,"ramp ground and overlap");min=Math.min(min,lo);if(i===5000)peak=lo;
  }
  assert(peak<.015,"ground reach");
- return {topology,ramp_samples:10001,min_clearance:min,peak_clearance:peak,engine_lip_depth:L[2][0]-L[4][0]};
+ const readPivot=name=>{const m=source.match(new RegExp('_group\\(body,"'+name+'",Vector3\\(([^)]+)\\)\\)'));assert(m,name+" pivot");return vector(m[1])};
+ const main=readPivot("MainRotor"),tail=readPivot("TailRotor");
+ assert(source.includes('Vector4(-2.12,0.0,0.095,0.018)')&&source.includes('Vector3(0.04,0.11,0.48),Vector3(0,0,-0.25)')&&source.includes('0.25,0.12,Vector3.ZERO'),"actual rotor envelope source");
+ const mainRadius=Math.hypot(2.12,.15),mainHalfHeight=.06,tailRadius=Math.hypot(.49,.055);
+ const dy=Math.max(0,Math.abs(main[1]-tail[1])-mainHalfHeight);
+ const dx=Math.max(0,Math.abs(tail[0]-main[0])-.0375);
+ const dz=Math.max(0,Math.abs(tail[2]-main[2])-Math.sqrt(Math.max(0,tailRadius**2-dy**2)));
+ const rotorClearance=Math.hypot(dx,dz)-mainRadius;
+ assert(rotorClearance>.04,"conservative rotor swept-volume clearance");
+ return {topology,ramp_samples:10001,min_clearance:min,peak_clearance:peak,engine_lip_depth:L[2][0]-L[4][0],rotor_clearance:rotorClearance};
 }
 if(require.main===module){const fs=require('node:fs');const path=require('node:path');console.log(JSON.stringify(audit(fs.readFileSync(path.resolve(__dirname,'../scripts/ui/A06TransportHelicopterV1.gd'),'utf8')),null,2));}
 module.exports={audit};

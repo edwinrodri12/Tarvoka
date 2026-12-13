@@ -319,14 +319,14 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     _part(body,"CockpitDivider",_loft(CANOPY_DIVIDER,4,0.60),trim)
     _part(body,"TailBoom",_loft([
         Vector4(0.65,1.52,0.26,0.20),Vector4(1.14,1.52,0.23,0.17),
-        Vector4(2.05,1.55,0.14,0.12),Vector4(2.49,1.64,0.12,0.11)
+        Vector4(2.05,1.55,0.14,0.12),Vector4(2.70,1.64,0.12,0.11)
     ],sides),skin)
     # Swept closed airfoils, not slabs. The fin root joins the tail boom
     # and retains the tail rotor support.
     _part(body,"TailFin",_loft([
         Vector4(0.00,0.02,0.09,0.20),Vector4(0.14,0.0,0.09,0.23),
         Vector4(0.48,-0.08,0.065,0.18),Vector4(0.64,-0.12,0.04,0.11)
-    ],sides,0.72),paint,Vector3(0,1.52,2.27),Vector3(-90,0,0))
+    ],sides,0.72),paint,Vector3(0,1.52,2.45),Vector3(-90,0,0))
     _part(body,"Stabilizer",_loft([
         Vector4(-0.61,0.0,0.07,0.025),Vector4(-0.43,0.0,0.14,0.038),
         Vector4(0.0,0.0,0.18,0.042),Vector4(0.43,0.0,0.14,0.038),
@@ -415,8 +415,8 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
             Vector4(-0.51,0.0,0.15,0.028),Vector4(-0.43,0.0,0.09,0.025)
         ],8,0.60),trim)
         _box(arm,"TipMark",Vector3(0.19,0.018,0.12),Vector3(0,0.024,-1.98),paint)
-    _cyl(body,"TailMast",0.10,0.20,Vector3(0.12,1.83,2.42),steel,sides,Vector3(0,0,90))
-    var tail:=_group(body,"TailRotor",Vector3(0.25,1.83,2.42))
+    _cyl(body,"TailMast",0.10,0.20,Vector3(0.12,1.83,2.60),steel,sides,Vector3(0,0,90))
+    var tail:=_group(body,"TailRotor",Vector3(0.25,1.83,2.60))
     _cyl(tail,"Hub",0.12,0.075,Vector3.ZERO,steel,sides,Vector3(0,0,90))
     for blade in range(3):
         var arm:=_group(tail,"Blade_%d"%blade)

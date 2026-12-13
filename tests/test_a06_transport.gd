@@ -126,7 +126,43 @@ func y_intersections(mesh:Mesh,x:float,z:float)->PackedFloat32Array:
     ys.sort()
     return ys
 
+# Conservative swept-volume test from actual mesh AABB corners, including
+# all hub/airfoil/grip geometry. Actor-local so flight and wreck pose do not
+# affect the relative clearance between the two rotor assemblies.
+func rotor_envelope(rotor:Node3D,axis:int)->Vector3:
+    var radius:float=0.0
+    var low:float=INF
+    var high:float=-INF
+    for node in rotor.find_children("*","MeshInstance3D",true,false):
+        var part:=node as MeshInstance3D
+        var local:Transform3D=part.transform
+        var parent:=part.get_parent() as Node3D
+        while parent!=rotor:
+            local=parent.transform*local
+            parent=parent.get_parent() as Node3D
+        for i in range(8):
+            var p:Vector3=local*part.get_aabb().get_endpoint(i)
+            var axial:float=p.y if axis==1 else p.x
+            var radial:float=Vector2(p.x,p.z).length() if axis==1 else Vector2(p.y,p.z).length()
+            radius=maxf(radius,radial)
+            low=minf(low,axial)
+            high=maxf(high,axial)
+    return Vector3(radius,low,high)
+
+func rotor_clearance(actor:Node3D)->float:
+    var main:=actor.get_node("Airframe/MainRotor") as Node3D
+    var tail:=actor.get_node("Airframe/TailRotor") as Node3D
+    var m:Vector3=rotor_envelope(main,1)
+    var t:Vector3=rotor_envelope(tail,0)
+    var offset:Vector3=tail.position-main.position
+    var dy:float=maxf(0.0,maxf(m.y-offset.y,offset.y-m.z))
+    if dy>t.x:return dy-t.x
+    var dx:float=maxf(0.0,maxf(offset.x+t.y,-offset.x-t.z))
+    var dz:float=maxf(0.0,absf(offset.z)-sqrt(maxf(0.0,t.x*t.x-dy*dy)))
+    return Vector2(dx,dz).length()-m.x
+
 func mechanical_contract(actor:Node3D,lod:int)->void:
+    check(rotor_clearance(actor)>0.04,"main and tail rotor swept volumes remain separate")
     var visor:=actor.get_node("Airframe/CockpitVisor") as MeshInstance3D
     var divider:=actor.get_node("Airframe/CockpitDivider") as MeshInstance3D
     for i in range(1,41):
