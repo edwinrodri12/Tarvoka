@@ -218,7 +218,7 @@ static func build(faction:int=-1,detail:int=13)->Node3D:
         # leaving the middle 0.90 units and the full ramp path open.
         for i in range(5):
             var z:float=-1.23+0.38*i
-            Art._box(group,"AnclajeBase_%d_%d"%[side,i],Vector3(s*0.51,0.512,z),Vector3(0.07,0.015,0.095),dark)
+            Art._box(group,"AnclajeBase_%d_%d"%[side,i],Vector3(s*0.51,0.512,z),Vector3(0.060,0.015,0.095),dark)
             Art._box(group,"AnclajePuente_%d_%d"%[side,i],Vector3(s*0.51,0.528,z),Vector3(0.038,0.018,0.065),hardware)
         # Aft transom inspection panels, stable clear of rotating propellers.
         Art._box(group,"PanelEspejo_%d"%side,Vector3(s*0.36,0.68,1.475),Vector3(0.29,0.23,0.022),tinted)
@@ -247,7 +247,7 @@ static func build(faction:int=-1,detail:int=13)->Node3D:
     # The guide remains the lane boundary; the tie-downs sit outboard.
     for side in [-1,1]:
         var guide:MeshInstance3D=ship.get_node("GuiaCarga_%d"%side)
-        guide.position.x=float(side)*0.46
+        guide.position.x=float(side)*0.465
     var ramp:Node3D=ship.get_node("Rampa")
     # The actuated panel carries its own physical stiffeners; all remain
     # within the existing width and travel with the original hinge pivot.
