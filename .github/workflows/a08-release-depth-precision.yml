@@ -1,0 +1,71 @@
+name: TARVOKA A08 release depth precision experiment
+on:
+  push:
+    branches: ['qa/a08-release-depth-precision-20261213']
+    paths: ['tests/diagnose_a08_release_precision.gd','.github/workflows/a08-release-depth-precision.yml']
+permissions:
+  contents: read
+jobs:
+  depth:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Capture independent actors and quantify actual raster differences
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
+          out=build/qa/a08-depth-precision
+          mkdir -p "$out"
+          timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          timeout 900s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/diagnose_a08_release_precision.gd 2>&1 | tee "$out/native.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' "$out/native.log"; then exit 1; fi
+          grep -F 'PASS A08 DEPTH PRECISION EXPERIMENT' "$out/native.log"
+          /usr/bin/python3 - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          from PIL import Image
+          p=Path('build/qa/a08-depth-precision')
+          r=json.loads((p/'receipt.json').read_text())
+          assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
+          assert set(r['cases'])=={'original','door_clearance'}
+          report={}
+          for case,v in r['cases'].items():
+              assert v['final']==v['approved']
+              report[case]={}
+              for clip,frame in v['final'].items():
+                  assert len(frame['frames'])==7
+                  rows={}
+                  for angle,meta in frame['frames'].items():
+                      files=[p/f'{case}_{tag}_{clip}_{angle}.png' for tag in ('final','approved')]
+                      a,b=[Image.open(f).convert('RGBA') for f in files]
+                      assert a.size==b.size==(meta['width'],meta['height'])
+                      aa,bb=a.tobytes(),b.tobytes()
+                      coords=[]
+                      for i in range(0,len(aa),4):
+                          if aa[i:i+4]!=bb[i:i+4]:
+                              coords.append([(i//4)%a.width,(i//4)//a.width,aa[i+3]!=bb[i+3]])
+                      rows[angle]={'changed':len(coords),'alpha':sum(c[2] for c in coords),'samples':coords[:256],'sha256':[hashlib.sha256(x).hexdigest() for x in (aa,bb)]}
+                  report[case][clip]={'total':sum(x['changed'] for x in rows.values()),'alpha':sum(x['alpha'] for x in rows.values()),'frames':rows}
+          assert len(list(p.glob('*.png')))==84
+          (p/'comparison.json').write_text(json.dumps(report,indent=2)+'\n')
+          for case,clips in report.items():
+              for clip,v in clips.items():print(case,clip,'changed=',v['total'],'alpha=',v['alpha'])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a08-release-depth-precision
+          path: build/qa/a08-depth-precision/
+          retention-days: 14
