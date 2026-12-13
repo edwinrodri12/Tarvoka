@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import subprocess
 import threading
+import tempfile
 import unittest
 import uuid
 
@@ -114,19 +115,25 @@ def run(binary, root):
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
-            command = [str(binary), "--headless", "--path", str(root), "--script",
-                       "res://tests/test_online_android_http.gd", "--",
-                       f"http://127.0.0.1:{server.server_port}"]
-            result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                    timeout=80, check=True, text=True)
-            assert "PASS Android online HTTP: session renewal, exact retry, redirect rejection and expiry" in result.stdout
-            assert not any(marker in result.stdout for marker in ("SCRIPT ERROR:", "ERROR:", "Assertion failed"))
-            assert fixture.step == 8 and fixture.accepted == 1 and not fixture.errors
+            with tempfile.TemporaryDirectory(prefix="tarvoka-order-journal-") as journal:
+                command = [str(binary), "--headless", "--path", str(root), "--script",
+                           "res://tests/test_online_android_http.gd", "--",
+                           f"http://127.0.0.1:{server.server_port}", journal]
+                phases = [("first", "PASS Android journal phase one: ambiguous order persisted"),
+                          ("recover", "PASS Android journal phase two: restart recovery, redirect rejection and expiry")]
+                for index, (phase, marker) in enumerate(phases):
+                    result = subprocess.run(command + [phase], stdout=subprocess.PIPE,
+                                            stderr=subprocess.STDOUT, timeout=40, check=True, text=True)
+                    assert marker in result.stdout
+                    assert not any(error in result.stdout for error in ("SCRIPT ERROR:", "ERROR:", "Assertion failed"))
+                    assert fixture.step == (4 if index == 0 else 8) and fixture.accepted == 1 and not fixture.errors
+                    assert len(list(Path(journal).glob("*.json"))) == (1 if index == 0 else 0)
+                    assert not list(Path(journal).glob("*.tmp"))
         finally:
             server.shutdown()
             worker.join(5)
         assert not worker.is_alive()
-    print("PASS Android online HTTP fixture: eight requests, one committed order and exact replay")
+    print("PASS Android online HTTP fixture: two processes, eight requests, one committed order and exact replay")
 
 
 class FixtureTests(unittest.TestCase):
