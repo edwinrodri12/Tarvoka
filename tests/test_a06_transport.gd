@@ -56,10 +56,38 @@ func inventory(actor:Node3D,mesh_cache:Dictionary)->Dictionary:
         if p.mesh is ArrayMesh and not mesh_cache.has(p.mesh):
             check(closed(p.mesh as ArrayMesh),"watertight mesh "+str(actor.get_path_to(p)))
             mesh_cache[p.mesh]=true
-        triangles+=p.mesh.get_faces().size()/3
+        triangles+=floori(float(p.mesh.get_faces().size())/3.0)
         meshes+=1
         materials[m]=true
     return {"triangles":triangles,"meshes":meshes,"materials":materials.size()}
+
+func panel_contract(actor:Node3D,lod:int)->void:
+    var sides:int=8 if lod==6 else (16 if lod==13 else 12)
+    for side in [-1,1]:
+        for name in ["FactionPanel_%d"%side,"CabinWindow_%d_0"%side,"CabinWindow_%d_1"%side]:
+            var part:=actor.get_node("Airframe/"+name) as MeshInstance3D
+            var faces:PackedVector3Array=part.mesh.get_faces()
+            var inside:int=0
+            var outside:int=0
+            for i in range(0,faces.size(),3):
+                var offsets:=PackedFloat32Array()
+                for j in range(3):
+                    var p:Vector3=faces[i+j]
+                    var d:float=absf(p.x)-Art.hull_x(p.y,p.z,sides)
+                    offsets.append(d)
+                    if d>0.0:
+                        outside+=1
+                        check(absf(d-0.022)<0.0002,"outer panel is seated")
+                    else:
+                        inside+=1
+                        check(absf(d+0.050)<0.0002,"embedded panel anchor")
+                var center:Vector3=(faces[i]+faces[i+1]+faces[i+2])/3.0
+                var clearance:float=absf(center.x)-Art.hull_x(center.y,center.z,sides)
+                if offsets[0]>0.0 and offsets[1]>0.0 and offsets[2]>0.0:
+                    check(clearance>0.0,"outer panel triangle clears hull")
+                elif offsets[0]<0.0 and offsets[1]<0.0 and offsets[2]<0.0:
+                    check(clearance<0.0,"inner panel triangle intersects hull")
+            check(inside>0 and outside>0,"closed embedded panel")
 
 func matrix()->Array[Dictionary]:
     var records:Array[Dictionary]=[]
@@ -73,7 +101,9 @@ func matrix()->Array[Dictionary]:
             if actor==null:continue
             check(actor.has_meta(Art.FLAG) and actor.get_meta("a06_lod")==lod and actor.get_meta("a06_faction")==faction,"identity")
             var stats:=inventory(actor,mesh_cache)
-            if baseline.is_empty():baseline=stats
+            if baseline.is_empty():
+                baseline=stats
+                panel_contract(actor,lod)
             check(stats==baseline,"same geometry budget across factions")
             var saved:=snapshot(actor)
             var ramp:=actor.get_node("Airframe/CargoRamp") as Node3D
