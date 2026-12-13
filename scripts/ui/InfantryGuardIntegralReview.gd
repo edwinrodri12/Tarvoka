@@ -65,11 +65,12 @@ static func evidence(actor:Node3D)->Dictionary:
     var lower:Dictionary=LowerArmor.evidence(actor)
     if lower.is_empty():return {}
     rows.append_array(lower["parts"])
+    for id in lower["textures"]:textures[int(id)]=true
     var body:Dictionary=Body.part_evidence(actor)
-    if body.get("parts",[]).size()!=29 or body.get("unique_textures")!=39 or textures.size() not in [8,11]:return {}
+    if body.get("parts",[]).size()!=29 or body.get("unique_textures")!=39 or textures.size() not in [11,14]:return {}
     for row in body["parts"]:
         if row.get("opaque")!=true:return {}
-    return {"actor":str(actor.get_instance_id()),"body_mask":Body.FULL,"body_textures":39,"head_textures":textures.size(),"parts":rows,"lower_original_triangles":lower["original_triangles"],"lower_triangles":lower["triangles"]}
+    return {"actor":str(actor.get_instance_id()),"body_mask":Body.FULL,"body_textures":39,"head_textures":textures.size(),"parts":rows,"lower_original_triangles":lower["original_triangles"],"lower_triangles":lower["triangles"],"lower_contact":lower["contact"],"lower_textures":lower["textures"]}
 
 static func _valid_mask(value:Variant)->bool:
     return typeof(value)==TYPE_INT and value>=0 and value<=Body.FULL and ((value&(1<<6))==0 or (value&1)!=0)

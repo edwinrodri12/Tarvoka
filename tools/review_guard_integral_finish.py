@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from PIL import Image, ImageChops
 
-STATES = ('body', 'integral', 'closeup', 'restored', 'warm')
+STATES = ('body', 'integral', 'closeup', 'front', 'restored', 'warm')
 
 
 def need(ok, message):
@@ -53,11 +53,13 @@ def audit(root, source):
     expected = {f'f{i}_{name}.png' for i in range(8) for name in STATES}
     need({p.name for p in root.glob('*.png')} == expected, 'exact capture inventory')
     hashes, reports = {}, []
-    seen = {'body': set(), 'integral': set(), 'closeup': set()}
+    seen = {'body': set(), 'integral': set(), 'closeup': set(), 'front': set()}
     for i, row in enumerate(rows):
-        need(exact_fields(row, {'body_textures': 39, 'parts': 11, 'visible_meshes': 67, 'lower_triangles': 364}) and type(row.get('head_textures')) is int and row['head_textures'] in (8, 11), 'resource inventory')
+        need(exact_fields(row, {'body_textures': 39, 'parts': 11, 'visible_meshes': 67, 'lower_triangles': 512, 'lower_original_triangles': 864, 'lower_textures': 3, 'head_textures': 11}), 'resource inventory')
         need(exact_fields(row, {'base_triangles': 5720}) and type(row.get('triangles')) is int and 5720 < row['triangles'] <= 6500, 'inspection triangle budget')
-        need(type(row.get('lower_original_triangles')) is int and row['lower_original_triangles'] > 284 and row['triangles'] == 6400-row['lower_original_triangles']+364, 'exact lower armor triangle delta')
+        need(exact_fields(row, {'triangles': 6048}), 'exact lower armor triangle delta')
+        contact=row.get('lower_contact')
+        need(type(contact) in (int,float) and math.isfinite(contact) and .002<=contact<=.009, 'visor contact')
         need(exact_fields(row, {'prior_mask': 0 if i % 2 == 0 else 2048}) and row.get('exact_restore') is True and row.get('warm_exact') is True, 'selection restoration')
         def load(name):
             file = root / f'f{i}_{name}.png'
@@ -68,8 +70,8 @@ def audit(root, source):
                 need(rgba.getcolors(32) is None, 'blank frame')
                 return rgba
         a, b, c = (load(k) for k in ('body', 'integral', 'closeup'))
-        restored, warm = load('restored'), load('warm')
-        need(a.size == b.size == restored.size == warm.size == c.size, 'paired viewport')
+        restored, warm, front = load('restored'), load('warm'), load('front')
+        need(a.size == b.size == restored.size == warm.size == c.size == front.size, 'paired viewport')
         need(a.tobytes() == restored.tobytes() and b.tobytes() == warm.tobytes(), 'exact RGBA restoration')
         box = row.get('head_bbox')
         area = bounds(box, a.size)
@@ -84,9 +86,11 @@ def audit(root, source):
         need(all(type(v) in (float, int) and math.isfinite(v) for v in sizes) and 0 < sizes[1] < sizes[0], 'closeup camera magnification')
         close_area = bounds(focus.get('head_bbox'), c.size)
         need(close_area > area, 'closeup projected head enlargement')
+        need(bounds(row.get('front_bbox'),front.size)>area, 'front projected head enlargement')
+        need(min(sum(pixel_delta(front,reference).histogram()[1:]) for reference in (a,b,c))>=64,'distinct front raster')
         close_delta = min(sum(pixel_delta(c, reference).histogram()[1:]) for reference in (a, b))
         need(close_delta >= 64, 'distinct closeup raster')
-        for key, image in [('body', a), ('integral', b), ('closeup', c)]:
+        for key, image in [('body', a), ('integral', b), ('closeup', c), ('front', front)]:
             digest = hashlib.sha256(image.tobytes()).hexdigest()
             need(digest not in seen[key], 'duplicate faction raster')
             seen[key].add(digest)
