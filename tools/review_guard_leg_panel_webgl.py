@@ -34,6 +34,11 @@ def audit(folder,bundle,source,source_root):
         for i,f in enumerate(frames):
             active=i%2==1;name=f'{w}x{height}_{i}.png';p=root/name
             require(f['file']==name and name not in files and f['active'] is active and f['camera']==camera and f['independent']==other and f['triangles']==5496 and f['meshes']==67 and f['transparent']==0,'frame identity')
+            fr=f['framing']
+            require(fr['holder_normalized']==holder and fr['camera_size']==camera['size'] and fr['face_focus'] is False,'stable viewport')
+            require(all(type(fr[k]) in (int,float) and math.isfinite(fr[k]) for k in ('width_ratio','height_ratio','center_x_ratio','center_y_ratio')),'finite framing')
+            require(0<fr['width_ratio']<=1 and 0<fr['height_ratio']<=1 and abs(fr['center_x_ratio'])+fr['width_ratio']/2<=.55 and abs(fr['center_y_ratio'])+fr['height_ratio']/2<=.55,'model fits viewport')
+            require(len(f['contacts'])==2 and all(q['visible'] is True and q['inside_grip'] is True and all(type(q[k]) in (int,float) and math.isfinite(q[k]) and 0<=q[k]<1e-5 for k in ('palm_error','wrist_error','elbow_error')) for q in f['contacts']),'physical contact tolerance')
             files.add(name);d=f['detail'];body=f['lower_body']
             require(d['active'] is active and d['actor']==actor and tuple(q['name'] for q in d['parts'])==NAMES and d['hardware']==base['hardware'] and len(d['hardware'])==3,'parts/hardware')
             require(all(q['visible'] is True and all(resource(q[k]) for k in ('id','mesh_id','material_id')) for q in d['hardware']),'fixed resource identity')

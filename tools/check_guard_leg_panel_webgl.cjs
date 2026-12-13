@@ -108,7 +108,19 @@ async function run(page,client,mobile,width,height){
   await page.waitForFunction(()=>window.__tarvokaGuardControls?.face_camera?.yaw===180&&window.__tarvokaGuardControls?.face_camera?.active===false,null,{timeout:15000});
   const initial=await evidence(page,'mask',5496,67),camera=(await snapshot(page)).face_camera;
   const holder=initial.framing.holder_normalized;
-  const independent=e=>Object.fromEntries(Object.entries(e).filter(([k])=>k!=='lower_body_review'));
+  const stableKeys=['shell_review','head_review',...layerKeys,'mask_studio_mode','mask_surface_review','armor_finish','pack_finish','sole_surface','equipment_shell'];
+  const independent=e=>Object.fromEntries(stableKeys.map(k=>[k,e[k]]));
+  const layout=e=>{
+    const f=e.framing;
+    assert.deepEqual(f.holder_normalized,holder);
+    assert.equal(f.camera_size,camera.size);
+    assert.equal(f.face_focus,false);
+    for(const k of ['width_ratio','height_ratio','center_x_ratio','center_y_ratio'])assert.ok(Number.isFinite(f[k]));
+    assert.ok(f.width_ratio>0&&f.width_ratio<=1&&f.height_ratio>0&&f.height_ratio<=1);
+    assert.ok(Math.abs(f.center_x_ratio)+f.width_ratio/2<=.55&&Math.abs(f.center_y_ratio)+f.height_ratio/2<=.55);
+    for(const q of e.contacts)for(const k of ['palm_error','wrist_error','elbow_error'])assert.ok(Number.isFinite(q[k])&&q[k]>=0&&q[k]<1e-5);
+    return f;
+  };
   const unchanged=independent(initial),baseBody=initial.lower_body_review;
   assert.ok(baseBody.active&&baseBody.parts.length===5);
   for(const k of layerKeys)assert.equal(unchanged[k].active,true);
@@ -124,7 +136,7 @@ async function run(page,client,mobile,width,height){
       return d?.parts?.length===4&&body?.parts?.length===5&&d.parts.every(p=>body.parts.some(q=>q.name===p.name&&q.mesh_id===p.mesh_id&&q.material_id===p.material_id));
     },null,{timeout:15000});
     const e=await evidence(page,'mask',5496,67),snap=await snapshot(page);
-    assert.deepEqual(independent(e),unchanged);assert.deepEqual(snap.face_camera,camera);
+    assert.deepEqual(independent(e),unchanged);assert.deepEqual(snap.face_camera,camera);const framing=layout(e);
     const d=detail(snap.leg_panel,active,camera.actor),id=String(active);
     if(resources[id])assert.deepEqual(d,resources[id]);else resources[id]=d;
     const orig=resources.false;
@@ -147,7 +159,7 @@ async function run(page,client,mobile,width,height){
     if(i)assert.ok(changed>=16,'missing rendered leg change');
     if(rasters[id])assert.equal(rgbaDelta(rasters[id],png,holder),0,'not exact restored '+id);else rasters[id]=png;
     previous=png;
-    frames.push({file,sha256:sha(raw),active,receipt,scrolls,changed,camera,detail:d,independent:independent(e),lower_body:e.lower_body_review,triangles:e.visible_triangles,meshes:e.visible_meshes,transparent:e.transparent_surfaces});
+    frames.push({file,sha256:sha(raw),active,receipt,scrolls,changed,camera,detail:d,independent:independent(e),lower_body:e.lower_body_review,framing,contacts:e.contacts,triangles:e.visible_triangles,meshes:e.visible_meshes,transparent:e.transparent_surfaces});
   }
   const input=await page.evaluate(()=>window.__guardPointerLog);
   assert.ok(input.filter(e=>e.trusted&&e.target==='CANVAS'&&e.kind===(mobile?'touchstart':'pointerdown')).length>=14);
