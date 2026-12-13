@@ -4177,7 +4177,7 @@ func _a06_done(actor:Node3D)->void:
         _update_details()
 
 func _a06_play(kind:String)->void:
-    if _role!="transport_heli" or not is_instance_valid(model_root):return
+    if _role!="transport_heli" or not is_instance_valid(model_root) or not A06PreviewArt.ACTIONS.has(kind) or kind=="idle":return
     var stage:int=int(model_root.get_meta("a06_damage",0))
     if stage==4 and kind!="destroy":return
     _a06_stop()
@@ -8110,6 +8110,9 @@ func _stop_animation() -> void:
 
 func _process(delta: float) -> void:
     super._process(delta)
+    if _role=="transport_heli" and is_instance_valid(model_root) and int(model_root.get_meta("a06_damage",0))>=2 and (_a06_tween==null or not _a06_tween.is_running()):
+        _effect_time+=maxf(delta,0.0)
+        A06PreviewArt.animate_damage(model_root,_effect_time)
     _guard_web_control_tick(delta)
     if _role=="fighter" and is_instance_valid(model_root) and P06Models.fighter_damage_stage(model_root)>=2:
         _effect_time+=maxf(0.0,delta)

@@ -28,6 +28,7 @@ func closed(mesh:ArrayMesh)->bool:
     var faces:PackedVector3Array=mesh.get_faces()
     if faces.is_empty() or faces.size()%3!=0:return false
     var edges:Dictionary={}
+    var orientation:Dictionary={}
     for i in range(0,faces.size(),3):
         var a:Vector3=faces[i]
         var b:Vector3=faces[i+1]
@@ -38,8 +39,9 @@ func closed(mesh:ArrayMesh)->bool:
             var y:String=vkey(faces[i+(j+1)%3])
             var key:String=x+"|"+y if x<y else y+"|"+x
             edges[key]=int(edges.get(key,0))+1
-    for count in edges.values():
-        if count!=2:return false
+            orientation[key]=int(orientation.get(key,0))+(1 if x<y else -1)
+    for key in edges:
+        if edges[key]!=2 or orientation[key]!=0:return false
     return true
 
 func inventory(actor:Node3D,mesh_cache:Dictionary)->Dictionary:
@@ -89,6 +91,28 @@ func panel_contract(actor:Node3D,lod:int)->void:
                     check(clearance<0.0,"inner panel triangle intersects hull")
             check(inside>0 and outside>0,"closed embedded panel")
 
+func ramp_contract(actor:Node3D)->void:
+    var saved:=snapshot(actor)
+    var ramp:=actor.get_node("Airframe/CargoRamp") as Node3D
+    var first:=ramp.get_node("ExtensionFirst") as MeshInstance3D
+    var second:=ramp.get_node("ExtensionSecond") as MeshInstance3D
+    for i in range(101):
+        var t:float=float(i)/100.0
+        check(Art.pose(actor,"load",t,0),"actual staged ramp")
+        var low:float=INF
+        for label in ["RampShell","ExtensionFirst","ExtensionSecond","Guide_-1","Guide_1"]:
+            var part:=ramp.get_node(label) as MeshInstance3D
+            for corner in range(8):
+                var p:Vector3=ramp.transform*(part.transform*part.get_aabb().get_endpoint(corner))
+                low=minf(low,p.y)
+        check(low>=-0.001,"ramp never penetrates ground")
+        var a:float=first.position.y
+        var b:float=second.position.y
+        check(a-0.26<=0.62 and b-0.26<=a+0.26,"overlapping telescopic stages")
+        if i==50:
+            check(low>=0.0 and low<=0.015 and a>0.65 and b>0.98,"deployed ramp reaches ground")
+    check(Art.pose(actor,"idle",0.0,0) and snapshot(actor)==saved,"ramp exact stow")
+
 func matrix()->Array[Dictionary]:
     var records:Array[Dictionary]=[]
     var mesh_cache:Dictionary={}
@@ -104,6 +128,7 @@ func matrix()->Array[Dictionary]:
             if baseline.is_empty():
                 baseline=stats
                 panel_contract(actor,lod)
+                ramp_contract(actor)
             check(stats==baseline,"same geometry budget across factions")
             var saved:=snapshot(actor)
             var ramp:=actor.get_node("Airframe/CargoRamp") as Node3D
@@ -135,7 +160,7 @@ func matrix()->Array[Dictionary]:
             neighbor.free()
             actor.free()
         var count:int=int(baseline.get("triangles",0))
-        check(count>previous and count<={6:2500,8:3500,13:4500}[lod],"ascending bounded triangle budgets")
+        check(count>previous and count<={6:2700,8:3800,13:5000}[lod],"ascending bounded triangle budgets")
         previous=count
     check(records.size()==27,"complete matrix")
     return records

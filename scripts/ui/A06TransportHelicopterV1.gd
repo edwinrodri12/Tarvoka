@@ -4,6 +4,9 @@ extends RefCounted
 const Style=preload("res://scripts/ui/VisualStyle.gd")
 const FLAG:String="tarvoka_a06_transport_v1"
 const PAINT:String="a06_faction_material"
+const RAMP_ANGLE:float=2.1866913763561473
+const RAMP_FIRST_TRAVEL:float=0.34
+const RAMP_SECOND_TRAVEL:float=0.67
 const ACTIONS:Array[String]=["idle","move","hover","land","load","unload","impact","destroy"]
 const HULL:Array[Vector4]=[
     Vector4(-1.61,0.93,0.20,0.20),Vector4(-1.30,1.01,0.48,0.42),
@@ -234,13 +237,30 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         Vector4(0.65,1.52,0.26,0.20),Vector4(1.14,1.52,0.23,0.17),
         Vector4(2.05,1.55,0.14,0.12),Vector4(2.49,1.64,0.12,0.11)
     ],sides),skin)
-    _box(body,"TailFin",Vector3(0.12,0.65,0.40),Vector3(0,1.83,2.27),paint,Vector3(-22,0,0))
-    _box(body,"Stabilizer",Vector3(1.21,0.08,0.32),Vector3(0,1.48,2.01),skin)
+    # Swept closed airfoils, not slabs. The fin root joins the tail boom
+    # and retains the tail rotor support.
+    _part(body,"TailFin",_loft([
+        Vector4(0.00,0.02,0.09,0.20),Vector4(0.14,0.0,0.09,0.23),
+        Vector4(0.48,-0.08,0.065,0.18),Vector4(0.64,-0.12,0.04,0.11)
+    ],sides,0.72),paint,Vector3(0,1.52,2.27),Vector3(-90,0,0))
+    _part(body,"Stabilizer",_loft([
+        Vector4(-0.61,0.0,0.07,0.025),Vector4(-0.43,0.0,0.14,0.038),
+        Vector4(0.0,0.0,0.18,0.042),Vector4(0.43,0.0,0.14,0.038),
+        Vector4(0.61,0.0,0.07,0.025)
+    ],sides,0.78),skin,Vector3(0,1.48,2.01),Vector3(0,90,0))
     var ramp:=_group(body,"CargoRamp",Vector3(0,0.69,1.10))
     _box(ramp,"RampShell",Vector3(0.76,0.62,0.08),Vector3(0,0.31,0),paint)
     _box(ramp,"RampTread",Vector3(0.66,0.52,0.025),Vector3(0,0.31,-0.047),trim)
-    for i in range(4 if lod==13 else 2):
-        _box(ramp,"RampGrip_%d"%i,Vector3(0.63,0.025,0.018),Vector3(0,0.12+float(i)*0.12,-0.063),steel)
+    # Nested rigid stages extend after the door swings clear. Their
+    # different widths/depths provide a visible guide and continuous path.
+    _box(ramp,"ExtensionFirst",Vector3(0.64,0.52,0.030),Vector3(0,0.36,-0.067),steel)
+    _box(ramp,"ExtensionSecond",Vector3(0.56,0.52,0.030),Vector3(0,0.36,-0.090),trim)
+    for side in [-1,1]:
+        _box(ramp,"Guide_%d"%side,Vector3(0.045,0.60,0.065),Vector3(float(side)*0.35,0.31,-0.045),steel)
+        _cyl(body,"RampHinge_%d"%side,0.052,0.13,Vector3(float(side)*0.32,0.69,1.075),steel,sides,Vector3(0,0,90))
+    if lod==13:
+        for i in range(3):
+            _box(ramp,"GuideStop_%d"%i,Vector3(0.027,0.032,0.025),Vector3(0.35,0.16+float(i)*0.14,-0.087),trim)
     _box(body,"CargoFloor",Vector3(0.66,0.035,0.54),Vector3(0,0.70,0.76),trim)
     for side in [-1,1]:
         var s:float=float(side)
@@ -248,7 +268,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
             Vector4(-0.42,1.55,0.12,0.12),Vector4(-0.18,1.62,0.22,0.20),
             Vector4(0.64,1.62,0.21,0.18),Vector4(0.89,1.60,0.13,0.12)
         ],sides),skin,Vector3(s*0.35,0,0))
-        _cyl(body,"Intake_%d"%side,0.115,0.055,Vector3(s*0.35,1.55,-0.45),trim,sides,Vector3(90,0,0))
+        _cyl(body,"Intake_%d"%side,0.115,0.055,Vector3(s*0.35,1.55,-0.43),trim,sides,Vector3(90,0,0))
         _cyl(body,"Exhaust_%d"%side,0.12,0.15,Vector3(s*0.35,1.60,0.90),trim,sides,Vector3(90,0,0))
         _part(body,"FactionPanel_%d"%side,_panel(side,1.00,-0.08,0.26,0.69,sides),paint)
         for j in range(2):
@@ -264,14 +284,23 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
             _box(body,"ServiceStep_%d"%side,Vector3(0.23,0.045,0.52),Vector3(s*0.76,0.51,-0.55),trim)
             for step_z in [-0.73,-0.37]:
                 _box(body,"StepBrace_%d_%d"%[side,roundi(step_z*100)],Vector3(0.46,0.055,0.065),Vector3(s*0.54,0.58,step_z),steel,Vector3(0,0,-s*17.0))
-            _box(body,"SideRail_%d"%side,Vector3(0.035,0.038,0.59),Vector3(s*0.69,0.79,-0.06),steel)
+            _part(body,"SideRail_%d"%side,_panel(side,0.79,-0.06,0.038,0.59,sides),steel)
         if lod==13:
             for j in range(4):
                 _box(body,"CoolingLouver_%d_%d"%[side,j],Vector3(0.035,0.085,0.024),Vector3(s*0.55,1.65,0.10+float(j)*0.10),trim)
-            _box(body,"PositionLight_%d"%side,Vector3(0.055,0.06,0.10),Vector3(s*0.79,0.69,0.52),heat)
+            var light_color:Color=Color("#c83c3c") if side<0 else Color("#32a86a")
+            var light_mat:=_material(light_color,0.05,0.36)
+            light_mat.emission_enabled=true
+            light_mat.emission=light_color
+            light_mat.emission_energy_multiplier=0.55
+            _box(body,"PositionLight_%d"%side,Vector3(0.055,0.06,0.10),Vector3(s*0.79,0.69,0.52),light_mat)
     _cyl(body,"NoseStrut",0.06,0.45,Vector3(0,0.36,-1.13),steel,sides)
     for side in [-1,1]:
         _cyl(body,"NoseWheel_%d"%side,0.15,0.105,Vector3(float(side)*0.075,0.15,-1.13),rubber,sides,Vector3(0,0,90))
+    _part(body,"TransmissionFairing",_loft([
+        Vector4(-0.32,1.62,0.12,0.11),Vector4(-0.16,1.68,0.29,0.17),
+        Vector4(0.20,1.68,0.28,0.18),Vector4(0.40,1.61,0.16,0.10)
+    ],sides),skin)
     _cyl(body,"RotorMast",0.13,0.26,Vector3(0,1.92,-0.03),steel,sides)
     var rotor:=_group(body,"MainRotor",Vector3(0,2.08,-0.03))
     _cyl(rotor,"Hub",0.25,0.12,Vector3.ZERO,trim,sides)
@@ -294,7 +323,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var fx:=_group(body,"Effects")
     _part(fx,"Smoke",_loft([Vector4(-0.20,0,0.10,0.10),Vector4(0,0.12,0.20,0.17),Vector4(0.26,0.27,0.07,0.08)],8),smoke,Vector3(0.45,1.83,0.54))
     _part(fx,"Fire",_loft([Vector4(-0.14,0,0.10,0.09),Vector4(0,0.12,0.17,0.13),Vector4(0.25,0.26,0.035,0.04)],8),heat,Vector3(0.38,1.72,0.52))
-    _box(fx,"Scorch",Vector3(0.035,0.21,0.27),Vector3(0.695,1.01,-0.02),rubber)
+    _part(fx,"Scorch",_panel(1,0.77,0.44,0.16,0.22,sides),rubber)
     _part(fx,"Impact",_loft([Vector4(-0.1,0,0.07,0.07),Vector4(0,0,0.16,0.14),Vector4(0.1,0,0.06,0.06)],8),heat,Vector3(-0.70,1.02,0.23))
     repaint(root,faction)
     pose(root,"idle",0.0,0)
@@ -330,15 +359,29 @@ static func pose(root:Node3D,action:String,progress:float,damage:int=0)->bool:
     (main.get_node("Blade_2") as Node3D).visible=not wreck
     (tail.get_node("Blade_1") as Node3D).visible=not wreck
     var ramp:=body.get_node("CargoRamp") as Node3D
-    ramp.rotation.x=1.95*wave if action in ["load","unload"] and not wreck else 0.0
+    _ramp_pose(ramp,wave if action in ["load","unload"] and not wreck else 0.0)
     var fx:=body.get_node("Effects") as Node3D
     (fx.get_node("Scorch") as Node3D).visible=damage>=1 or wreck
     (fx.get_node("Smoke") as Node3D).visible=damage>=2 or wreck
     (fx.get_node("Fire") as Node3D).visible=damage>=3 or wreck
     (fx.get_node("Impact") as Node3D).visible=action=="impact" and t>0.10 and t<0.75 and not wreck
+    root.set_meta("a06_damage",4 if wreck else damage)
+    animate_damage(root,t)
+    return true
+
+static func _ramp_pose(ramp:Node3D,fraction:float)->void:
+    var f:float=clampf(fraction,0.0,1.0)
+    var travel:float=smoothstep(0.55,1.0,f)
+    ramp.rotation.x=RAMP_ANGLE*f
+    var first:=ramp.get_node("ExtensionFirst") as Node3D
+    var second:=ramp.get_node("ExtensionSecond") as Node3D
+    first.position.y=0.36+RAMP_FIRST_TRAVEL*travel
+    second.position.y=0.36+RAMP_SECOND_TRAVEL*travel
+
+static func animate_damage(root:Node3D,t:float)->void:
+    if not is_instance_valid(root) or not root.has_meta(FLAG) or not is_finite(t):return
+    var fx:=root.get_node("Airframe/Effects") as Node3D
     var plume:=fx.get_node("Smoke") as Node3D
     var flame:=fx.get_node("Fire") as Node3D
     plume.scale=Vector3.ONE*(1.0+0.14*sin(TAU*t)) if plume.visible else Vector3.ONE
     flame.scale=Vector3.ONE*(1.0+0.09*sin(TAU*2.0*t)) if flame.visible else Vector3.ONE
-    root.set_meta("a06_damage",4 if wreck else damage)
-    return true
