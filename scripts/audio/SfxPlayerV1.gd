@@ -21,6 +21,7 @@ var _environment_cue := ""
 var _environment_pending := ""
 var _environment_gain := -60.0
 var _environment_transition:=false
+var _environment_generation: int=-1
 var _thunder_clock := 12.0
 var _pending: Array[Dictionary] = []
 var _pending_serial:=0
@@ -94,12 +95,17 @@ func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> Dictionary:
     if not Bank.SPECS.has(cue) or not is_finite(gain) or not is_finite(seconds):
         return {}
     var epoch: int=_scope_epoch
+    var bus: String=cue_bus(cue)
+    var was_muted: bool=Mixer.bus_muted(bus)
+    var mute_generation: int=Mixer.mute_generation(bus)
     cue_requested.emit(cue)
     if _scope_epoch!=epoch or not _active or not enabled or _suspended or not is_inside_tree() or DisplayServer.get_name()=="headless":
         return {}
-    var bus: String=cue_bus(cue)
-    if Mixer.bus_muted(bus):
+    if was_muted or Mixer.bus_muted(bus) or Mixer.mute_generation(bus)!=mute_generation:
         return {}
+    # Free invalidated voices before priority selection, including a mute
+    # transition between two native action callbacks in the same frame.
+    _advance_voice_lifetimes(0.0)
     var slots: Array[Dictionary]=[]
     for voice in _voices:
         slots.append({"playing":voice.playing,"priority":int(voice.get_meta("priority",0)),"serial":int(voice.get_meta("serial",0))})
@@ -346,6 +352,8 @@ func set_weather(mode: String, active: bool, biome: String="temperate") -> void:
     if Mixer.bus_muted(Mixer.AMBIENCE):
         _clear_ambience()
         return
+    if _environment_generation!=Mixer.mute_generation(Mixer.AMBIENCE):
+        _clear_ambience()
     if cue==_environment_pending and _environment_transition:
         return
     if cue==_environment_cue and (cue.is_empty() or _weather.playing):
@@ -370,6 +378,7 @@ func _clear_ambience() -> void:
     _environment_cue=""
     _environment_pending=""
     _environment_transition=false
+    _environment_generation=-1
     _weather_target=-60.0
     _environment_gain=-60.0
 
@@ -382,6 +391,7 @@ func _start_pending_ambience() -> void:
     if not _environment_cue.is_empty() and not Mixer.bus_muted(Mixer.AMBIENCE):
         _weather.stream=Bank.clip(_environment_cue)
         _weather.volume_db=-60.0
+        _environment_generation=Mixer.mute_generation(Mixer.AMBIENCE)
         _weather.play()
 
 func _process(delta: float) -> void:
@@ -427,7 +437,7 @@ func _process(delta: float) -> void:
                     _warm_queue.remove_at(index)
                     Bank.clip(next_cue)
                     break
-    if is_instance_valid(_weather) and _weather.playing and Mixer.bus_muted(Mixer.AMBIENCE):
+    if is_instance_valid(_weather) and _weather.playing and (Mixer.bus_muted(Mixer.AMBIENCE) or _environment_generation!=Mixer.mute_generation(Mixer.AMBIENCE)):
         _clear_ambience()
     if is_instance_valid(_weather) and _weather.playing:
         _weather.volume_db=move_toward(_weather.volume_db,_weather_target,delta*35.0)

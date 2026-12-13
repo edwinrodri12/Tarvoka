@@ -1,0 +1,102 @@
+extends SceneTree
+# Isolated actual Godot contract: no art stubs, no alternate audio code.
+const Player=preload("res://scripts/audio/SfxPlayerV1.gd")
+const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
+const Bank=preload("res://scripts/audio/SfxBankV1.gd")
+const Lease=preload("res://scripts/audio/SfxNativeLeaseV1.gd")
+var failures: int=0
+var requested: Array[String]=[]
+var started: Array[String]=[]
+
+func _initialize() -> void:
+    call_deferred("_run")
+
+func check(ok: bool,label: String) -> void:
+    if not ok:
+        failures+=1
+        push_error("SFX isolated: "+label)
+
+func _run() -> void:
+    if DisplayServer.get_name()=="headless":
+        push_error("SFX isolated requires actual display and Dummy audio")
+        quit(1)
+        return
+    var owner:=Control.new()
+    root.add_child(owner)
+    var audio:=Player.new()
+    owner.add_child(audio)
+    audio.set_process(false)
+    audio.prewarm_enabled=false
+    audio.cue_requested.connect(func(cue: String):requested.append(cue))
+    audio.cue_started.connect(func(cue: String):started.append(cue))
+    check(Mixer.set_level("effects",80) and Mixer.set_level("ambience",65),"isolated profile saves")
+    check(Mixer.load_config()=={"effects":80,"ambience":65},"isolated profile reload")
+    check(audio._voices.size()==Player.MAX_VOICES,"bounded native voice pool")
+    var fx: int=AudioServer.get_bus_index(Mixer.SFX)
+    var env: int=AudioServer.get_bus_index(Mixer.AMBIENCE)
+    var handle: Dictionary=audio.play_cue("engine_wheeled",-20.0,0.32)
+    check(not handle.is_empty() and started==["engine_wheeled"],"actual bounded loop starts")
+    if not handle.is_empty():
+        var voice: AudioStreamPlayer=audio._voices[handle["index"]]
+        audio._advance_voice_lifetimes(0.20)
+        check(voice.playing,"finite loop before expiry")
+        audio._advance_voice_lifetimes(0.13)
+        check(not voice.playing,"finite loop after expiry")
+    audio.stop_all()
+    requested.clear()
+    started.clear()
+    for i in range(Player.MAX_VOICES):
+        check(not audio.play_cue("explosion_heavy").is_empty(),"fill native priority pool")
+    check(audio.play_cue("step_grass").is_empty(),"lower priority cannot steal destruction")
+    check(Mixer.set_level("effects",0) and Mixer.set_level("effects",80),"fast mute/unmute via actual settings")
+    check(not audio.play_cue("step_grass").is_empty(),"old voices reclaimed before priority selection")
+    audio.stop_all()
+    audio.enqueue("explosion_heavy",0.4)
+    audio.enqueue("thunder",0.2)
+    check(Mixer.set_level("effects",0) and Mixer.set_level("effects",80),"deferred group rapid transition")
+    audio.enqueue("rifle",0.1)
+    requested.clear()
+    started.clear()
+    audio._process(0.5)
+    check(requested==["rifle","thunder"] and started==["rifle","thunder"],"only fresh effects and independent ambience dispatch")
+    audio.stop_all()
+    requested.clear()
+    started.clear()
+    audio.cue_requested.connect(func(_cue: String):
+        Mixer.set_level("effects",0)
+        Mixer.set_level("effects",80),CONNECT_ONE_SHOT)
+    check(audio.play_cue("rifle").is_empty() and requested==["rifle"] and started.is_empty(),"reentrant mute/unmute cannot resurrect current request")
+    audio.set_weather("clear",true,"coastal")
+    check(audio._weather.playing and audio._environment_cue=="waves","native public coastal bed")
+    var old_generation: int=audio._environment_generation
+    check(Mixer.set_level("ambience",0) and Mixer.set_level("ambience",65),"rapid ambient mute/unmute")
+    audio._process(0.01)
+    check(not audio._weather.playing and audio._weather.stream==null,"old ambient bed discarded after transition")
+    audio.set_weather("rain",true,"coastal")
+    check(audio._weather.playing and audio._environment_cue=="rain" and audio._environment_generation!=old_generation,"fresh current ambience, not stale wave")
+    var lease:=Lease.new()
+    check(lease.bind(audio,owner),"native owner lease")
+    lease.loop("fire_loop",-30.0,1.0)
+    audio.enqueue("airframe_crash",0.5)
+    audio.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+    check(not lease.live() and audio._pending.is_empty() and not audio._weather.playing,"pause invalidates lease and ambience")
+    check(audio.play_cue("rifle").is_empty(),"suspended mixer rejects playback")
+    audio.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+    audio.set_weather("clear",true,"urban")
+    check(audio._weather.playing and audio._environment_cue=="urban_air","resume only current public ambience")
+    check(not audio.play_cue("rifle").is_empty(),"fresh effect after resume")
+    audio.stop_all()
+    check(AudioServer.get_bus_count()>=3 and not AudioServer.is_bus_mute(fx) and not AudioServer.is_bus_mute(env),"independent buses survive")
+    var folder: String=ProjectSettings.globalize_path("res://qa_sfx_wavs")
+    check(DirAccess.make_dir_recursive_absolute(folder)==OK,"WAV proof output")
+    var count: int=0
+    for key in Bank.SPECS:
+        var cue: String=str(key)
+        var stream: AudioStreamWAV=Bank.clip(cue)
+        check(stream!=null and Bank.source_of(cue)=="baked","actual precompiled source "+cue)
+        if stream!=null:
+            check(stream.save_to_wav("res://qa_sfx_wavs/"+cue+".wav")==OK,"export native PCM "+cue)
+            count+=1
+    owner.free()
+    print("SFX isolated core: %d cues; failures=%d" % [count,failures])
+    quit(1 if failures else 0)
