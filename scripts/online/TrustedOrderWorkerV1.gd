@@ -1,9 +1,7 @@
 extends SceneTree
 # Trusted one-shot development worker. Never accepts client paths or identity.
 # Input/output live in a private directory created by the backend adapter.
-const Authority = preload("res://scripts/online/MatchAuthorityV1.gd")
-const MAX_SNAPSHOT_BYTES := 1048576
-const MAX_FILE_BYTES := 6291456
+const Core = preload("res://scripts/online/TrustedOrderCoreV1.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -14,7 +12,7 @@ func _run() -> void:
         quit(2)
         return
     var input := FileAccess.open(args[0],FileAccess.READ)
-    if input==null or input.get_length()>MAX_FILE_BYTES:
+    if input==null or input.get_length()>Core.MAX_FILE_BYTES:
         quit(2)
         return
     var parser := JSON.new()
@@ -24,28 +22,10 @@ func _run() -> void:
         quit(2)
         return
     var data: Dictionary = parser.data
-    var view_only: bool = Authority.exact_keys(data,["snapshot","seat","revision","op"]) and data.get("op")=="view"
-    if not view_only and not Authority.exact_keys(data,["snapshot","seat","revision","order"]):
+    var result := Core.execute(data)
+    if result.is_empty():
         quit(2)
         return
-    if not data["snapshot"] is String or data["snapshot"].to_utf8_buffer().size()>MAX_SNAPSHOT_BYTES or not Authority.whole(data["seat"],0,1) or not Authority.whole(data["revision"],0,Authority.MAX_REVISION):
-        quit(2)
-        return
-    if not view_only and (not data["order"] is String or data["order"].to_utf8_buffer().size()>Authority.MAX_ORDER_BYTES):
-        quit(2)
-        return
-    var host := Authority.new()
-    if not host.restore(data["snapshot"],int(data["revision"])):
-        quit(2)
-        return
-    var result: Dictionary = {"ok":true,"view":host.view_for(int(data["seat"]))} if view_only else host.submit(int(data["seat"]),data["order"])
-    if not view_only and result.get("ok",false):
-        var checkpoint := host.checkpoint()
-        var snapshot: String = checkpoint.get("snapshot","")
-        if snapshot.is_empty() or snapshot.to_utf8_buffer().size()>MAX_SNAPSHOT_BYTES:
-            quit(2)
-            return
-        result["snapshot"] = snapshot
     var output := FileAccess.open(args[1],FileAccess.WRITE)
     if output==null:
         quit(2)
