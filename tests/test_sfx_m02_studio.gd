@@ -69,6 +69,13 @@ func _run() -> void:
     studio.call("_studio_quick_stop")
     for voice in audio.get("_voices"):
         check(not voice.playing,"stop clears movement")
+    tween=play("move")
+    if tween!=null:
+        tween.custom_step(1.20)
+        check(started==["boat_light"] and not actor.get_node("WaterFX/Wake").is_visible_in_tree(),"actual motion completed once")
+        for voice in audio.get("_voices"):
+            if voice.get_meta("cue","")=="boat_light":
+                check(not voice.playing,"natural tween completion retires motor immediately")
     tween=play("attack")
     if tween!=null:
         tween.custom_step(0.20)

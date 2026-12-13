@@ -17,6 +17,7 @@ var _studio_sfx_player: Node
 var _studio_sfx_clock := StudioSfxClock.new()
 var _studio_sfx_epoch: int=-1
 var _studio_sfx_generation: int=-1
+var _studio_preview_loops: Array[Dictionary]=[]
 var _studio_fire_lease:=StudioSfxLease.new()
 var _studio_fire_path:=NodePath()
 var _studio_fire_model: WeakRef
@@ -57,6 +58,7 @@ func _sfx_preview_begin(role: String, kind: String, seconds: float) -> void:
     if not is_instance_valid(_studio_sfx_player):
         return
     _sfx_preview_clear_fire()
+    _sfx_preview_clear_loops()
     _studio_sfx_player.stop_all()
     _studio_sfx_epoch=_studio_sfx_player.scope_epoch()
     _studio_sfx_generation=StudioSfxMixer.mute_generation(StudioSfxMixer.SFX)
@@ -73,14 +75,33 @@ func _sfx_preview_tick(progress: float) -> void:
     if not _sfx_preview_scope_current():
         _studio_sfx_clock.cancel()
         _sfx_preview_clear_fire()
+        _sfx_preview_clear_loops()
         return
     var epoch: int=_studio_sfx_epoch
     var generation: int=_studio_sfx_generation
     for event in _studio_sfx_clock.advance(progress):
-        _studio_sfx_player.play_cue(str(event["cue"]),float(event["gain"]),float(event.get("seconds",0.0)))
+        var player: Node=_studio_sfx_player
+        var handle: Dictionary=player.play_cue(str(event["cue"]),float(event["gain"]),float(event.get("seconds",0.0)))
         if _studio_sfx_epoch!=epoch or _studio_sfx_generation!=generation or not _sfx_preview_scope_current():
+            # A synchronous mixer listener may replace the action. Retire
+            # only this generation-safe handle, never the replacement loop.
+            if is_instance_valid(player):
+                player.stop_cue(handle)
             return
+        if bool(event.get("loop",false)) and not handle.is_empty():
+            _studio_preview_loops.append(handle)
     _sfx_preview_fire_tick(progress)
+    if is_finite(progress) and progress>=1.0:
+        _sfx_preview_clear_loops()
+
+# Natural completion must release its actual motor/rotor voice even when
+# a tween completes in a dropped frame, before the mixer's lifetime tick.
+# Do not cut one-shot reports or voices reused by a different action.
+func _sfx_preview_clear_loops() -> void:
+    if is_instance_valid(_studio_sfx_player):
+        for handle in _studio_preview_loops:
+            _studio_sfx_player.stop_cue(handle)
+    _studio_preview_loops.clear()
 
 func _sfx_preview_scope_current() -> bool:
     return is_instance_valid(_studio_sfx_player) and is_visible_in_tree() and _studio_sfx_player.scope_epoch()==_studio_sfx_epoch and not StudioSfxMixer.bus_muted(StudioSfxMixer.SFX) and StudioSfxMixer.mute_generation(StudioSfxMixer.SFX)==_studio_sfx_generation
@@ -115,6 +136,7 @@ func _sfx_preview_clear_fire() -> void:
 
 func _sfx_preview_cancel() -> void:
     _sfx_preview_clear_fire()
+    _sfx_preview_clear_loops()
     _studio_sfx_epoch=-1
     _studio_sfx_generation=-1
     _studio_sfx_clock.cancel()

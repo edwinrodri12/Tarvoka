@@ -78,6 +78,17 @@ func _run() -> void:
         tween.pause()
         tween.custom_step(0.10)
         check(started==["boat_light" if role=="patrol" else "ship_heavy"],"actual movement loop "+role)
+        tween.custom_step(3.0)
+        for voice in audio.get("_voices"):
+            if voice.get_meta("cue","") in ["boat_light","ship_heavy"]:
+                check(not voice.playing,"natural naval movement completes without motor tail "+role)
+        started.clear()
+        studio.call(prefix+"play","move")
+        tween=studio.get(tween_key) as Tween
+        if tween!=null:
+            tween.pause()
+            tween.custom_step(0.10)
+        check(started==["boat_light" if role=="patrol" else "ship_heavy"],"fresh movement after completion "+role)
         studio.call(prefix+"stop")
         for voice in audio.get("_voices"):
             check(not voice.playing,"explicit stop clears active voice "+role)
