@@ -673,3 +673,37 @@ EGL_BAD_SURFACE and both saves intact. Native 16KiB backport 49084100411
 is compiling; EGL trial 49085897370 queued; post-merge rules 49084188294
 in progress. Resume on these results; do not duplicate the same CI
 or bypass gates. Main remains 152393b8.
+
+
+### Archived real Android save migration PASS — 13 December 2026
+
+Run 49087244657/job 150995492650 SUCCESS, exact trial checkout
+b16a1e9f556f05fcf75d60071dc536862be5f0c1. Engine
+4.6.3.stable.official.7d41c59c4 (desktop only), imported disposable
+checkout, isolated profile probe, restore real original manual/auto
+slots, actual next turn, cold scene recreation, manual load
+confirmation and original file preservation all passed.
+
+Independently downloaded artifact 16665687358, ZIP SHA256
+0a27e8c50af155334d492cd252f6cf895431518c9c8e6f01fe3623522314a22a
+matches CI; 17 entries, CRC intact. All three original files exactly
+match android/ slots in original certified artifact 16662070648.
+Both new output files are byte-identical, not merely value equivalent:
+- new-third-auto.json: 1191 bytes, SHA
+  996cc7b38026758e4c0e84d68345d57d4673ff03dc9d955f9217d02a2e8fcd9c
+  equals original third-auto.json.
+- new-auto-from-manual.json: 1163 bytes, SHA
+  1a3e3a6b2a5bf09da052755575eab69977de9ee4b44ad766194a02e390caf471
+  equals original first-manual.json.
+Second original auto SHA fedc1746e38e6ef9d3fbc7adc0c7aa8bd510e7e36bb38e00c7c5265344fbb712
+unchanged. Both comparison counts zero integer-to-decimal changes.
+Production source patch empty. Disposable checkout contains untracked
+Godot cache/import/UID and generated assets; no production migration.
+
+This is strong desktop SaveStore/Main scene evidence for the archived
+classic tactical training battle. It does not establish full campaign,
+modern skirmish save migration, Android update/install, ABI, rendering,
+16 KiB runtime, API36 or commercial signature readiness. Production
+Godot stays 4.3. Next: verify exact official Android export templates
+and build an isolated candidate (or document a tooling blocker) before
+comparing actual Android execution and additional save formats.
