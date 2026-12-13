@@ -273,6 +273,55 @@ func verify_surface_finish(actor: Node3D) -> void:
                 check(is_finite(depth) and (depth>0.0005 if front else depth< -0.0005),"continuous visible or embedded finish skin")
     check(panels==36,"all thirty-six inspection finish surfaces")
 
+func verify_inspection_hardware(actor: Node3D) -> void:
+    var batches: int=0
+    var fasteners: int=0
+    for node in actor.find_children("*","MeshInstance3D",true,false):
+        var part:=node as MeshInstance3D
+        if not part.has_meta("m02_hardware"):
+            continue
+        batches+=1
+        var amount: int=int(part.get_meta("m02_hardware_count"))
+        fasteners+=amount
+        check(part.mesh.get_faces().size()==amount*72,"batched fastener triangles")
+        verify_closed_panel(part)
+        var support:=actor.find_child(str(part.get_meta("m02_hardware_support")),true,false) as MeshInstance3D
+        check(support!=null,"fastener support")
+        if support==null:
+            continue
+        var side: int=int(part.get_meta("m02_hardware_side"))
+        var depths: Vector2=part.get_meta("m02_hardware_depths")
+        for vertex in part.mesh.get_faces():
+            var depth: float=finish_depth(support.mesh,vertex,side)
+            check(is_finite(depth) and (absf(depth-depths.x)<0.0002 or absf(depth-depths.y)<0.0002),"hardware exact fitted vertex")
+    var hero: bool=int(actor.get_meta("m02_lod"))==13
+    check(batches==(8 if hero else 0) and fasteners==(24 if hero else 0),"all inspection hardware, no tactical allocation")
+    if not hero:
+        check(not actor.has_node("Body/Sensor/MastCollar"),"no tactical collar")
+        return
+    var sensor:=actor.get_node("Body/Sensor") as Node3D
+    var collar:=sensor.get_node("MastCollar") as MeshInstance3D
+    var scanner:=sensor.get_node("Scanner") as MeshInstance3D
+    var roof: Mesh=actor.get_node("Body/Bridge/Roof").mesh
+    var cylinder:=collar.mesh as CylinderMesh
+    check(cylinder!=null,"mast collar")
+    if cylinder!=null:
+        for step in range(12):
+            var angle: float=TAU*float(step)/12.0
+            var foot: Vector3=sensor.position+collar.position+Vector3(cylinder.bottom_radius*cos(angle),-cylinder.height*0.5,cylinder.bottom_radius*sin(angle))
+            var top: Vector3=Art._surface_point(roof,foot.x,foot.z,2)
+            check(top.is_finite() and foot.y<top.y and foot.y+cylinder.height>top.y,"collar embedded in roof")
+    verify_closed_panel(scanner)
+    for side in [-1,1]:
+        var lens:=actor.get_node("Body/NavLamp_%d"%side) as MeshInstance3D
+        var seat:=actor.get_node("Body/NavLampSeat_%d"%side) as MeshInstance3D
+        verify_closed_panel(lens)
+        var bridge: Mesh=actor.get_node("Body/Bridge/Superstructure").mesh
+        var contact:=Art._surface_point(bridge,seat.position.z,seat.position.y,side)
+        var seat_box:=seat.mesh as BoxMesh
+        check(contact.is_finite() and absf(seat.position.x-contact.x)<seat_box.size.x*0.5,"lamp seat intersects cabin")
+        check((lens.transform*lens.mesh.get_aabb()).intersects(seat.transform*seat.mesh.get_aabb()),"lamp seated")
+
 func verify_hull_normals(actor: Node3D) -> void:
     var hull: Mesh=actor.get_node("Body/Hull").mesh
     var arrays: Array=hull.surface_get_arrays(0)
@@ -382,15 +431,18 @@ func _run() -> void:
                 verify_surface_finish(actor)
                 verify_inspection_equipment(actor)
                 verify_hull_normals(actor)
+                verify_inspection_hardware(actor)
             check(actor.has_meta("m02_finish_version")==(lod==13),"no inspection allocation in tactical LODs")
             if lod<13:
+                if faction==-1:
+                    verify_inspection_hardware(actor)
                 check((actor.get_meta("m02_paint") as StandardMaterial3D).albedo_texture==null and (actor.get_node("Body/Deck").material_override as StandardMaterial3D).albedo_texture==null,"tactical materials unchanged")
             if lod==6:
                 check(baseline==Vector2i(14,424),"unchanged LOD6 budget")
             elif lod==8:
                 check(baseline==Vector2i(24,1200),"unchanged LOD8 budget")
             else:
-                check(baseline==Vector2i(93,4648),"bounded exact hero finish budget")
+                check(baseline==Vector2i(105,5416),"bounded exact hero finish budget")
             check(baseline.x>8 and baseline.y>100,"nonempty visible model")
             if faction==-1:
                 budgets.append(baseline)

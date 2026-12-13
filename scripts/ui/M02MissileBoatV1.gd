@@ -1,7 +1,7 @@
 extends RefCounted
 ## M02 original fictional naval game model; all dimensions are artistic units.
 ## Independent candidate: no simulation rules or shared Studio changes.
-const REVISION: String = "1.4.5"
+const REVISION: String = "1.4.6"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const FLAG: String = "m02_art_revision"
 static var _meshes: Dictionary = {}
@@ -382,9 +382,54 @@ static func _finish_panel(parent: Node3D,label: String,support: MeshInstance3D,s
     part.set_meta("m02_finish_side",side)
     part.set_meta("m02_finish_offset",offset)
 
+# One batched closed hexagonal hardware mesh per support. Both rings and
+# caps are projected onto the actual support, rather than a floating decal.
+static func _inspection_fasteners(parent: Node3D,label: String,support: MeshInstance3D,side: int,centers: Array,radius: float,bottom: float,top: float,material: Material) -> void:
+    var key: String="hardware-v146:"+label
+    if not _meshes.has(key):
+        var surface:=SurfaceTool.new()
+        surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+        var outward: Vector3=Vector3.UP if side==2 else Vector3(side,0,0)
+        for center in centers:
+            var uv: Vector2=center
+            var lo: Array[Vector3]=[]
+            var hi: Array[Vector3]=[]
+            for j in range(6):
+                var angle: float=TAU*float(j)/6.0
+                var direction:=Vector2(cos(angle),sin(angle))
+                var a: Vector2=uv+direction*radius
+                var b: Vector2=uv+direction*radius*0.82
+                var low: Vector3=_surface_point(support.mesh,a.x,a.y,side)
+                var high: Vector3=_surface_point(support.mesh,b.x,b.y,side)
+                if not low.is_finite() or not high.is_finite():
+                    push_error("M02 hardware projection failed: "+label)
+                    return
+                lo.append(low+outward*bottom)
+                hi.append(high+outward*top)
+            var middle: Vector3=_surface_point(support.mesh,uv.x,uv.y,side)
+            if not middle.is_finite():
+                push_error("M02 hardware center failed: "+label)
+                return
+            for j in range(6):
+                var k: int=(j+1)%6
+                var radial: Vector3=(lo[j]+lo[k])*0.5-middle
+                radial-=outward*radial.dot(outward)
+                _tri(surface,lo[j],lo[k],hi[k],radial)
+                _tri(surface,lo[j],hi[k],hi[j],radial)
+                _tri(surface,middle+outward*bottom,lo[j],lo[k],-outward)
+                _tri(surface,middle+outward*top,hi[j],hi[k],outward)
+        _meshes[key]=surface.commit()
+    var part:=_part(parent,label,_meshes[key],material)
+    part.set_meta("m02_hardware",true)
+    part.set_meta("m02_hardware_support",str(support.name))
+    part.set_meta("m02_hardware_side",side)
+    part.set_meta("m02_hardware_depths",Vector2(bottom,top))
+    part.set_meta("m02_hardware_count",centers.size())
+
 static func _apply_surface_finish(body: Node3D,cabin: Node3D,hull: MeshInstance3D,deck: MeshInstance3D,bridge: MeshInstance3D,roof: MeshInstance3D,dark: Material,steel: Material) -> void:
     var hull_finish:=_node(body,"InspectionHullFinish")
     var cabin_finish:=_node(cabin,"InspectionCabinFinish")
+    var hardware:=_mat(Color("#9ba5aa"),0.44,0.58)
     for side in [-1,1]:
         _finish_panel(hull_finish,"Belt_%d"%side,hull,side,Rect2(-1.60,0.055,3.40,0.10),32,4,dark)
         _finish_panel(hull_finish,"RubRail_%d"%side,hull,side,Rect2(-1.45,0.395,3.20,0.035),16,1,steel)
@@ -411,6 +456,11 @@ static func _apply_surface_finish(body: Node3D,cabin: Node3D,hull: MeshInstance3
         var walk_x: float=-0.44 if side==-1 else 0.35
         _finish_panel(hull_finish,"AftWalk_%d"%side,deck,2,Rect2(walk_x,1.61,0.09,0.24),2,2,steel)
     _finish_panel(cabin_finish,"MastSeat",roof,2,Rect2(-0.13,-0.34,0.26,0.18),2,2,dark)
+    for side in [-1,1]:
+        _inspection_fasteners(hull_finish,"HullFasteners_%d"%side,hull,side,[Vector2(1.37,0.29),Vector2(1.67,0.29)],0.020,0.014,0.032,hardware)
+        _inspection_fasteners(cabin_finish,"CabinFasteners_%d"%side,bridge,side,[Vector2(-0.59,0.73),Vector2(-0.37,0.73),Vector2(-0.59,0.78),Vector2(-0.37,0.78)],0.014,0.011,0.029,hardware)
+    _inspection_fasteners(hull_finish,"BowFasteners",deck,2,[Vector2(-0.10,-1.84),Vector2(0.10,-1.84),Vector2(-0.10,-1.56),Vector2(0.10,-1.56)],0.017,0.014,0.031,hardware)
+    _inspection_fasteners(cabin_finish,"RoofFasteners",roof,2,[Vector2(-0.145,-0.685),Vector2(0.145,-0.685),Vector2(-0.145,-0.475),Vector2(0.145,-0.475)],0.018,0.014,0.031,hardware)
 
 # Local equipment supports follow the hull through all actions. The raised
 # pod bases intentionally penetrate the deck and housing, not float above it.
@@ -420,6 +470,7 @@ static func _inspection_equipment(pod: Node3D,housing: MeshInstance3D,side: int,
     _finish_panel(pod,"PodForward_%d"%side,housing,2,Rect2(-0.11,-0.28,0.22,0.16),2,2,dark)
     _finish_panel(pod,"PodAft_%d"%side,housing,2,Rect2(-0.13,0.18,0.26,0.21),2,2,dark)
     _finish_panel(pod,"PodService_%d"%side,housing,side,Rect2(-0.19,0.16,0.38,0.08),3,2,dark)
+    _inspection_fasteners(pod,"PodFasteners_%d"%side,housing,2,[Vector2(-0.09,0.34),Vector2(0.09,0.34)],0.018,0.006,0.025,steel)
 
 # Low, closed tapered foam crests instead of detached oval volumes.
 # The tactical effects are deliberately left byte-for-byte equivalent.
@@ -481,7 +532,12 @@ static func build(faction: int = -1, detail: int = 13) -> Node3D:
         _fitted_part(cabin,"SideGlazing_%d"%side,"side-glass:%d"%side,bridge.mesh,side,Rect2(-0.82,0.96,0.57,0.18),2,1,glass)
     var sensor := _node(body,"Sensor",Vector3(0,1.28,-0.25))
     _rod(sensor,"Mast",Vector3(0,0.25,0),0.065,0.50,steel,lod)
-    _box(sensor,"Scanner",Vector3(0,0.52,0),Vector3(0.40,0.09,0.14),dark)
+    if lod==13:
+        _rod(sensor,"MastCollar",Vector3(0,0.035,0),0.095,0.10,steel,lod)
+        _part(sensor,"Scanner",_loft("scanner-v146",[[-0.075,0.14,-0.025,0.025],[-0.05,0.20,-0.045,0.045],[0.05,0.20,-0.045,0.045],[0.075,0.14,-0.025,0.025]]),dark,Vector3(0,0.52,0))
+        _box(sensor,"ScannerCap",Vector3(0,0.565,0),Vector3(0.25,0.018,0.045),steel)
+    else:
+        _box(sensor,"Scanner",Vector3(0,0.52,0),Vector3(0.40,0.09,0.14),dark)
     # Abstract sealed pods are visual identifiers for the fictional game role.
     var equipment := _node(body,"Equipment",Vector3(0,0.48,0.89))
     for side in [-1,1]:
@@ -499,7 +555,12 @@ static func build(faction: int = -1, detail: int = 13) -> Node3D:
             _fitted_part(cabin,"Frame_%d"%side,"frame:%d"%side,bridge.mesh,side,Rect2(-0.49,0.95,0.045,0.20),1,1,steel)
             cabin.get_node("Frame_%d"%side).position.x = side*0.008
             _box(body,"Vent_%d"%side,Vector3(side*0.34,0.60,0.42),Vector3(0.26,0.16,0.24),dark)
-            _box(body,"NavLamp_%d"%side,Vector3(side*0.49,1.14,-0.12),Vector3(0.11,0.085,0.12),_mat(Color("#b94036") if side==-1 else Color("#46a47b"),0.05,0.44))
+            var lamp_material:=_mat(Color("#b94036") if side==-1 else Color("#46a47b"),0.05,0.44)
+            if lod==13:
+                _box(body,"NavLampSeat_%d"%side,Vector3(side*0.46,1.14,-0.12),Vector3(0.07,0.095,0.13),dark)
+                _part(body,"NavLamp_%d"%side,_loft("lamp-v146",[[-0.06,0.038,-0.032,0.032],[-0.04,0.055,-0.042,0.042],[0.04,0.055,-0.042,0.042],[0.06,0.038,-0.032,0.032]]),lamp_material,Vector3(side*0.51,1.14,-0.12))
+            else:
+                _box(body,"NavLamp_%d"%side,Vector3(side*0.49,1.14,-0.12),Vector3(0.11,0.085,0.12),lamp_material)
     if lod==13:
         for side in [-1,1]:
             for i in range(4):
@@ -523,7 +584,7 @@ static func build(faction: int = -1, detail: int = 13) -> Node3D:
             _box(body,"SternGrip_%d"%i,Vector3(0,0.61,1.66+i*0.075),Vector3(0.43,0.025,0.035),dark)
         _rod(sensor,"Antenna",Vector3(0.12,0.76,0.02),0.018,0.42,steel,lod)
         _apply_surface_finish(body,cabin,hull,deck_part,bridge,roof,dark,steel)
-        root.set_meta("m02_finish_version","surface-v144")
+        root.set_meta("m02_finish_version","surface-v146")
     var damage := _node(body,"Damage")
     # D1 must read from either side, not just as a hidden deck mark.
     var scorch := _node(damage,"Scorch")
