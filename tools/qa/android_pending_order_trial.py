@@ -131,6 +131,8 @@ def run(apk,reference,out,*,cancel_with_back=False):
             time.sleep(2)
             (out/(name+"-after.png")).write_bytes(qa.adb("exec-out","screencap","-p"))
             qa.focus(pid,out/f"focus-tap-{name}-after.json")
+            if cancel_with_back:
+                action["captures"]=back_action.capture_receipt(out,name)
             (out/(name+"-tap.json")).write_text(json.dumps(action))
         def frame(stage,pid,reference=None,changed=False):
             return qa.await_frame(out,stage,pid,reference,changed)

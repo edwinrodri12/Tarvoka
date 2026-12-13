@@ -125,6 +125,8 @@ def audit(apk,reference,root,*,cancel_with_back=False):
             {name+"-tap.json" for name in trial.POINTS},"Tap inventory mismatch")
     for name,point in ref["points"].items():
         expected=back_action.action_record(name,point,cold if name in COLD_TAPS else original,cancel_with_back)
+        if cancel_with_back:
+            expected["captures"]=back_action.capture_receipt(root,name)
         require(load(root/(name+"-tap.json"))==expected,"Tap evidence mismatch: "+name)
         for suffix in ("before","after"):
             expected_focus[f"focus-tap-{name}-{suffix}.json"]=expected["pid"]

@@ -12,6 +12,7 @@ from PIL import Image
 import android_pending_order_trial as trial
 import audit_android_pending_order as audit
 from test_android_pending_order_audit import reference
+from test_audit_android_active_battle import pattern
 
 qa=trial.qa
 
@@ -144,7 +145,10 @@ class PendingHostTests(unittest.TestCase):
                     self.assertEqual(receipt["schema"],5 if cancel_with_back else 4)
                     trial.back_action.validate_contract(receipt,len(trial.POINTS),cancel_with_back)
                     action=json.loads((out/"cancel_a-tap.json").read_text())
-                    self.assertEqual(action,trial.back_action.action_record("cancel_a",ref["points"]["cancel_a"],"111",cancel_with_back))
+                    expected=trial.back_action.action_record("cancel_a",ref["points"]["cancel_a"],"111",cancel_with_back)
+                    if cancel_with_back:
+                        expected["captures"]=trial.back_action.capture_receipt(out,"cancel_a")
+                    self.assertEqual(action,expected)
                     self.assertEqual(len(receipt["focus"]),28)
                     self.assertEqual(receipt["startup_sha256"],trial.sha((out/"startup-preflight.json").read_bytes()))
                     trial.validate_startup(json.loads((out/"startup-preflight.json").read_text()))
@@ -186,6 +190,39 @@ class PendingHostTests(unittest.TestCase):
     def test_listing_failure(self): self.exercise("missing_listing","Missing autosave")
     def test_manual_backup_created(self): self.exercise("manual_slot","Unexpected manual save")
     def test_runtime_anr(self): self.exercise("anr","Crash/ANR")
+
+    def test_full_producer_to_audit_both_cancellation_modes(self):
+        # Use the real frame recognizer and audit, not the simplified frame
+        # stub used by the other host-only control-flow tests.
+        class VisualDevice(Device):
+            def __init__(self, ref, images):
+                super().__init__(ref)
+                self.images=images
+            def adb(self,*a,**kwargs):
+                if a==("exec-out","screencap","-p"):
+                    self.calls.append(a)
+                    return self.images[self.screen]
+                return super().adb(*a,**kwargs)
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);path=root/"ref.json";apk=root/"test.apk"
+            ref=reference();path.write_text(json.dumps(ref));apk.write_bytes(b"synthetic APK")
+            images={}
+            for mode in ("home","battle"):
+                image=root/(mode+".png");pattern(image,mode);images[mode]=image.read_bytes()
+            for back in (False,True):
+                with self.subTest(cancel_with_back=back):
+                    out=root/("back" if back else "touch")
+                    device=VisualDevice(ref,images);clock=Clock()
+                    with patch.object(qa,"adb",device.adb),patch.object(qa,"string",device.string), \
+                         patch.object(trial.time,"monotonic",clock.monotonic),patch.object(trial.time,"sleep",clock.sleep):
+                        trial.run(apk,path,out,cancel_with_back=back)
+                    result=audit.audit(apk,path,out,cancel_with_back=back)
+                    self.assertEqual(result["checkpoints"],15)
+                    self.assertEqual(len(result["frames"]),12)
+                    self.assertEqual(result["focus_samples"],64)
+                    self.assertEqual(result["taps"],13 if back else 14)
+                    if back:
+                        self.assertEqual(result["back_events"],1)
 
     def test_reference_mutations(self):
         with tempfile.TemporaryDirectory() as temp:

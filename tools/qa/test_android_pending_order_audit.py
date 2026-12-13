@@ -109,7 +109,10 @@ class AuditFixtures(unittest.TestCase):
         q=r/"pending-order-receipt.json";receipt=json.loads(q.read_text())
         receipt.update(trial.back_action.contract(len(trial.POINTS),True));write(q,receipt)
         ref=json.loads((p/"reference.json").read_text())
-        write(r/"cancel_a-tap.json",trial.back_action.action_record("cancel_a",ref["points"]["cancel_a"],"111",True))
+        for name,point in ref["points"].items():
+            action=trial.back_action.action_record(name,point,"333" if name in audit.COLD_TAPS else "111",True)
+            action["captures"]=trial.back_action.capture_receipt(r,name)
+            write(r/(name+"-tap.json"),action)
     def test_valid_native_back_archive(self):
         self.case(self.back_receipts,cancel_with_back=True)
     def test_legacy_archive_cannot_certify_native_back(self):
@@ -121,6 +124,16 @@ class AuditFixtures(unittest.TestCase):
             self.back_receipts(p,r)
             ref=json.loads((p/"reference.json").read_text())
             write(r/"cancel_a-tap.json",trial.back_action.action_record("cancel_a",ref["points"]["cancel_a"],"111"))
+        self.case(mutate,"Tap evidence mismatch",cancel_with_back=True)
+    def test_native_back_capture_substitution_refused(self):
+        def mutate(p,r):
+            self.back_receipts(p,r)
+            shutil.copyfile(p/"battle.png",r/"cancel_a-after.png")
+        self.case(mutate,"Tap evidence mismatch",cancel_with_back=True)
+    def test_native_back_capture_missing_digest_refused(self):
+        def mutate(p,r):
+            self.back_receipts(p,r)
+            f=r/"confirm_b-tap.json";v=json.loads(f.read_text());v.pop("captures");write(f,v)
         self.case(mutate,"Tap evidence mismatch",cancel_with_back=True)
     def test_preview_mutation(self):
         self.case(lambda p,r:shutil.copyfile(r/"after_a.json",r/"preview-a.json"),"Uncommitted order")

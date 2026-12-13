@@ -1,4 +1,5 @@
 """Explicit native Back variant of the disposable pending-order QA trial."""
+import hashlib
 import re
 
 CANCEL = 'cancel_a'
@@ -36,6 +37,12 @@ def dispatch(action, adb, current_pid):
         args = ('shell', 'input', 'tap', *map(str, point))
     require(current_pid() == pid, 'Process changed immediately before pending-order action')
     adb(*args)
+
+
+def capture_receipt(root, name):
+    """Bind the before/after captures to the native variant's action record."""
+    return {phase: hashlib.sha256((root / f'{name}-{phase}.png').read_bytes()).hexdigest()
+            for phase in ('before', 'after')}
 
 
 def contract(total_actions, cancel_with_back=False):

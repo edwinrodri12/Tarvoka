@@ -190,6 +190,8 @@ jobs:
           python3 tools/run_isolated_godot_qa.py --godot "$ENGINE" --timeout 100 \
             --require-receipt tests/test_android_pending_order_reference.gd \
             'PASS pending order reference: cancellation, two real moves, uncommitted cold reset and save parity' \
+            --require-receipt tests/test_android_pending_order_reference.gd \
+            'PASS native Back legal order: single cancel, selection preserved, all save bytes unchanged' \
             tests/test_android_pending_order_reference.gd | tee artifacts/android_playable/pending-reference.log
           test -s "$TARVOKA_PENDING_REFERENCE"
           python3 -c 'import sys; from pathlib import Path; sys.path.insert(0,"tools/qa"); import android_pending_order_trial as qa; qa.load_reference(Path(sys.argv[1]))' "$TARVOKA_PENDING_REFERENCE"
