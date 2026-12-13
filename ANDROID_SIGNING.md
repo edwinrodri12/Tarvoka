@@ -725,6 +725,48 @@ consolidación paralela avanzó a 651a4d2a; no modificarla.
 Reanudar desde 0ae3fea4 y este registro, verificar los nuevos
 artefactos y no fusionar hasta completar la certificación.
 
+### Comprobación criptográfica offline de APK históricas — 13 diciembre 2026
+
+Head de diagnóstico independiente `11adc5c3`: commits
+`5426bb5d` (tools/qa/audit_qa_apk_signatures.py) y
+`11adc5c3` (tools/qa/test_audit_qa_apk_signatures.py).
+Blobs Git iguales a los ejecutados localmente:
+`f9175863d19c3b8924682382953699a702631bce`,
+`803255b2888fb33e89e7ac111cd2153825a21672`.
+Usa Python cryptography para verificar RSA PKCS#1 v1.5 SHA-256
+(2048 bits), clave pública DER del certificado, firma sobre signed
+data v2/v3 y digest de contenido por bloques de 1 MiB, incluyendo
+directorio central y EOCD ajustado. Rechaza layouts no soportados,
+múltiples firmantes, rotación y algoritmos distintos del observado.
+
+25/25 métodos unittest de los tres módulos de diagnóstico (5 nuevos,
+incluidos seis subcasos negativos); las tres APK reales pasaron
+ambas firmas y digest completo. Se probaron además seis mutaciones
+reales en memoria (un byte de payload y otro de directorio central
+por APK): 6/6 rechazadas por digest. No se modificaron archivos
+originales. Los certificados de v2/v3 coinciden dentro de cada APK
+y son distintos entre las tres:
+
+| Artifact | APK SHA (prefijo) | Certificado SHA-256 |
+| --- | --- | --- |
+| 16654876092 | 854846c7 | 112b30d023a270ca8c3ecd56f1fb024a950b25de38b2c0acb6ca8a38ed9a4c87 |
+| 16655976064 | 3ee524b2 | db4afab4ad380c2a5a6a3668e86a59d18e47230bcc8fbce79ceb8be40d12b89f |
+| 16659569803 | c5d868fe | 798f6a6fda61b5e0db2676852956335e88333fea9bf8f1a8c46701d26403cdcf |
+
+Esto confirma integridad criptográfica de los esquemas v2/v3
+observados, no verifica v1, confianza externa, firma comercial,
+aceptación por Android ni persistencia de identidad. Son paquetes
+de QA con firmas efímeras distintas; no usarlos como pareja de
+actualización. El verificador limitado no sustituye apksigner ni
+se incorpora aún a CI. No se accedió a claves de producción.
+
+En run 49076426022, job pending-orders 150962308693: preparación
+y comprobación de APK y referencia PASS, fase de movimientos y
+reanudación en curso; los otros cuatro jobs continúan en cola.
+49076858422 build-variants en cola. No fusionar sin resultados
+y evidencia real. Continuar desde 11adc5c3; preservar rama
+paralela de consolidación @651a4d2a.
+
 ### Validación final de actualización en dispositivo (pendiente)
 
 La prueba debe hacerse con un perfil de QA o dispositivo de prueba, no con
