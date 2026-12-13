@@ -157,6 +157,55 @@ static func _beam(parent:Node3D,label:String,a:Vector3,b:Vector3,width:float,mat
     part.basis=Basis(right,up,axis)
     return part
 
+# These stations match the authored closed lower hull, not the narrower
+# cargo sidewalls. Use its actual tapered side planes to seat the external
+# rubbing strakes and reinforcement plates without floating geometry.
+const LOWER_Z:Array[float]=[-1.56,-1.26,-0.65,0.66,1.35,1.56]
+const LOWER_X:Array[float]=[0.61,0.83,0.92,0.92,0.78,0.64]
+
+static func lower_width(z:float)->float:
+    for i in range(1,LOWER_Z.size()):
+        if z<=LOWER_Z[i]:
+            return lerpf(LOWER_X[i-1],LOWER_X[i],clampf(inverse_lerp(LOWER_Z[i-1],LOWER_Z[i],z),0.0,1.0))
+    return LOWER_X[-1]
+
+static func _lower_strip(side:int,z0:float,z1:float,y:float,height:float,projection:float,taper:bool)->ArrayMesh:
+    var key:String="lower_strip:%d:%.5f:%.5f:%.5f:%.5f:%.5f:%s"%[side,z0,z1,y,height,projection,str(taper)]
+    if _mesh_cache.has(key):
+        return _mesh_cache[key] as ArrayMesh
+    var stations:Array[float]=[z0]
+    for station in LOWER_Z:
+        if station>z0 and station<z1:
+            stations.append(station)
+    stations.append(z1)
+    var rings:Array[PackedVector3Array]=[]
+    for i in range(stations.size()):
+        var z:float=stations[i]
+        var width:float=lower_width(z)
+        var edge:bool=taper and (i==0 or i==stations.size()-1)
+        var half:float=height*0.5*(0.56 if edge else 1.0)
+        var inner:float=float(side)*(width-0.004)
+        var outer:float=float(side)*(width+(0.010 if edge else projection))
+        rings.append(PackedVector3Array([Vector3(inner,y-half,z),Vector3(outer,y-half,z),
+            Vector3(outer,y+half,z),Vector3(inner,y+half,z)]))
+    var tool:=SurfaceTool.new()
+    tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+    tool.set_smooth_group(-1)
+    var normals:Array[Vector3]=[Vector3.DOWN,Vector3(float(side),0,0),Vector3.UP,Vector3(-float(side),0,0)]
+    for i in range(rings.size()-1):
+        for j in range(4):
+            var k:int=(j+1)%4
+            Art._face(tool,rings[i][j],rings[i][k],rings[i+1][k],normals[j])
+            Art._face(tool,rings[i][j],rings[i+1][k],rings[i+1][j],normals[j])
+    for i in [0,rings.size()-1]:
+        var outward:=Vector3(0,0,-1 if i==0 else 1)
+        Art._face(tool,rings[i][0],rings[i][1],rings[i][2],outward)
+        Art._face(tool,rings[i][0],rings[i][2],rings[i][3],outward)
+    tool.generate_normals()
+    var result:ArrayMesh=tool.commit()
+    _mesh_cache[key]=result
+    return result
+
 static func _finish_material(part:MeshInstance3D,kind:String,scale:Vector3)->void:
     part.material_override=_coated(part.material_override as StandardMaterial3D,kind,scale)
 
@@ -227,6 +276,21 @@ static func build(faction:int=-1,detail:int=13)->Node3D:
         # Navigation lamps kept opaque; no transparent geometry or effect.
         Art._box(group,"LuzNavegacion_%d"%side,Vector3(0.13+s*0.435,1.372,1.0),Vector3(0.047,0.05,0.07),
             Art._mat(Color("#b9594d") if side==-1 else Color("#468b73"),0.44,0.12))
+    # A long sacrificial rubbing strake and ten mounted reinforcement
+    # plates break the broad bare lower-hull surface seen in the matched
+    # Bastion comparison. All attachments are outboard of the cargo hold.
+    var strake_mat:=_coated(Art._mat(Color("#475b66"),0.76,0.37),"steel",Vector3(2.0,2.0,2.0))
+    var pad_mat:=_coated(Art._mat(Color("#60737e"),0.72,0.31),"steel",Vector3(3.0,3.0,3.0))
+    for side in [-1,1]:
+        Art._mesh(group,"CinturonCascoV16_%d"%side,_lower_strip(side,-1.48,1.48,0.33,0.050,0.027,true),strake_mat,Vector3.ZERO)
+        for i in range(Art.HATCH_CENTERS.size()):
+            var z:float=Art.HATCH_CENTERS[i]
+            Art._mesh(group,"PlacaCascoV16_%d_%d"%[side,i],_lower_strip(side,z-0.065,z+0.065,0.22,0.090,0.016,false),pad_mat,Vector3.ZERO)
+            for j in [-1,1]:
+                var bolt_z:float=z+float(j)*0.035
+                var bolt:=Art._cylinder(group,"PernoCascoV16_%d_%d_%d"%[side,i,j],
+                    Vector3(float(side)*(lower_width(bolt_z)+0.017),0.22,bolt_z),0.010,0.012,6,hardware)
+                bolt.rotation.z=PI*0.5
     # Existing V1.5 hatch and second engine vent overlap. Refit the port
     # service walkway: each housing rests on the original aft deck and
     # has its own footprint, clear of bridge glazing and the deck bevel.
