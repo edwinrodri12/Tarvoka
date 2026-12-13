@@ -31,3 +31,41 @@ test("separate audio preferences and explicit scene adapter are distinguished",(
     assert.deepEqual(r.audio.media_files,["assets/audio/v1/menu_loop.wav"]);
     assert.throws(()=>audit({...sources,audio_prefs:null},files),/Optional audio source/);
 });
+
+test("all 32 legacy roles distinguished from 23 families; profile art is not base art",()=>{
+    const r=audit(base.sources,base.files);
+    assert.equal(r.all_roles.length,32);
+    assert.equal(r.all_roles.filter(v=>v.profile_id!=="base").length,9);
+    const g11=r.all_roles.find(v=>v.code==="G11"),g12=r.all_roles.find(v=>v.code==="G12");
+    assert.equal(g11.battle_path,"no_direct_route");
+    assert.equal(g12.family_code,"G11");assert.equal(g12.role,"mlrs");assert.equal(g12.battle_path,"explicit");
+});
+test("timeline covers approved families and profiles but never grants conditional family",()=>{
+    const c=audit(base.sources,base.files).campaign.source_coverage;
+    assert.equal(c.planned_families.length,23);assert.equal(c.planned_profiles.length,9);
+    assert.deepEqual(c.planned_conditional,[{chapter:27,code:"M09"}]);
+    assert.throws(()=>audit({...base.sources,progression:base.sources.progression.replace('1:"G01"','1:"G02"')},base.files),/Family timeline mismatch/);
+});
+test("operation route and source inventory, no runtime certification from files",()=>{
+    const c=audit(base.sources,base.files).campaign.source_coverage;
+    assert.deepEqual(c.operation_ids,Array.from({length:21},(_,i)=>30+i));
+    assert.equal(c.operation_routes.length,21);assert.deepEqual(c.missing_operation_routes,[]);
+    assert.deepEqual(c.missing_operation_sources,[]);assert.equal(c.journey_test_source_present,true);
+    assert.equal(c.workflow_invokes_journey,true);assert.equal(c.workflow_requires_journey_receipt,true);
+    assert.equal(c.workflow_has_manual_dispatch,true);assert.equal(c.workflow_has_push_trigger,false);
+    assert.equal(c.runtime_certified,false);
+});
+test("missing and unexpected route IDs are reported separately",()=>{
+    const c=audit({...base.sources,campaign_routes:base.sources.campaign_routes.replace("    30:[","    51:[")},base.files).campaign.source_coverage;
+    assert.deepEqual(c.missing_operation_routes,[30]);assert.deepEqual(c.unexpected_operation_routes,[51]);
+});
+test("missing operation source and out-of-range scene are visible",()=>{
+    const c=audit(base.sources,base.files.filter(p=>p!=="scripts/core/CampaignPriceOfPeace.gd").concat("scenes/CampaignChapter51.tscn")).campaign.source_coverage;
+    assert.deepEqual(c.missing_operation_sources,[{chapter:50,source:"scripts/core/CampaignPriceOfPeace.gd"}]);
+    assert.deepEqual(c.invalid_scene_paths,["scenes/CampaignChapter51.tscn"]);
+});
+test("comment-like or missing invocation cannot count as an executable workflow line",()=>{
+    const c=audit({...base.sources,campaign_workflow:base.sources.campaign_workflow.replace("            tests/test_playable_campaign_operations.gd 2>&1","            # tests/test_playable_campaign_operations.gd 2>&1")},base.files).campaign.source_coverage;
+    assert.equal(c.workflow_invokes_journey,false);assert.equal(c.runtime_certified,false);
+});
+test("duplicate profile code rejected",()=>assert.throws(()=>audit({...base.sources,families:base.sources.families.replace('"G08":["G07"','"G02":["G07"')},base.files),/Duplicate variant/));

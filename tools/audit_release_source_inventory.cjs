@@ -10,6 +10,9 @@ const SOURCE_PATHS = {
   "terrain": "scripts/ui/BattleTerrain3D.gd",
   "campaign": "scripts/core/CampaignScenarioCatalog.gd",
   "progression": "scripts/core/CampaignProgression.gd",
+  "campaign_routes": "tests/campaign_operation_routes.gd",
+  "campaign_playtest": "tests/test_playable_campaign_operations.gd",
+  "campaign_workflow": ".github/workflows/playable-campaign-c08.yml",
   "settings": "scripts/ui/SettingsHomeScreen.gd",
   "prefs": "scripts/ui/DisplayPreferences.gd"
 };
@@ -53,6 +56,19 @@ function audit(s,files) {
         const role=roleFor.get(code),condition=routes.get(role);
         return {code,role,factory_literal:visual.includes(role),battle_path:condition!==undefined?(condition.includes("MAX_DETAILED_UNITS")?"explicit_slot_limited":condition===""?"explicit":"explicit_conditional"):visual.includes(role)?"generic_slot_limited":"no_direct_route"};
     });
+    // An art route for a profile does not establish coverage of its base family.
+    const variantBlock=s.families.match(/^const VARIANTS\s*:=\s*\{([\s\S]*?)^\}/m);
+    requireFact(variantBlock,"Missing variant registry");
+    const variants=[...variantBlock[1].matchAll(/"([^"]+)"\s*:\s*\["([^"]+)","([^"]+)"\]/g)].map(m=>({code:m[1],family_code:m[2],profile_id:m[3]}));
+    unique(variants.map(v=>v.code),"variant code");
+    requireFact(variants.every(v=>roleFor.has(v.code)&&active.includes(v.family_code)&&!active.includes(v.code)),"Invalid variant family mapping");
+    requireFact(logical.length===active.length+variants.length,"Unclassified legacy role");
+    const variantByCode=new Map(variants.map(v=>[v.code,v]));
+    const allRoles=codes.map(([role,code])=>{
+        const variant=variantByCode.get(code),condition=routes.get(role);
+        requireFact(active.includes(code)||variant,"Unclassified role "+role);
+        return {code,role,family_code:variant?variant.family_code:code,profile_id:variant?variant.profile_id:"base",factory_literal:visual.includes(role),battle_path:condition!==undefined?(condition.includes("MAX_DETAILED_UNITS")?"explicit_slot_limited":condition===""?"explicit":"explicit_conditional"):visual.includes(role)?"generic_slot_limited":"no_direct_route"};
+    });
     const candidateAliases=[["G04","piercer","infantry_antitank"],["G11","artillery","mlrs"],["G15","ew","ew_mobile"],["G16","logistics","logistics_mobile"]];
     const aliases=candidateAliases.filter(([code,role,art])=>families.some(x=>x.code===code&&x.role===role&&x.battle_path==="no_direct_route")&&visual.includes(art)).map(([code,role,art])=>({code,role,art,action:"inspect mapping; not automatically approved"}));
     const chapterCount=s.progression.match(/^const CHAPTER_COUNT\s*:=\s*(\d+)/m);
@@ -64,6 +80,49 @@ function audit(s,files) {
     requireFact(catalogStart&&catalogEnd,"Missing common campaign range");
     const catalogIds=unique([...s.campaign.matchAll(/^ {4}(\d+):(?:preload\(|\{)/gm)].map(m=>Number(m[1])),"campaign catalog ID").sort((a,b)=>a-b);
     const missingCatalog=Array.from({length:Number(catalogEnd[1])-Number(catalogStart[1])+1},(_,i)=>i+Number(catalogStart[1])).filter(i=>!catalogIds.includes(i));
+    // Static campaign contract, explicitly not a successful playthrough.
+    const timeline=(name)=>{
+        const m=s.progression.match(new RegExp("^const "+name+"\\s*:=\\s*\\{([^}]+)\\}","m"));
+        requireFact(m,"Missing timeline "+name);
+        const rows=[...m[1].matchAll(/(\d+)\s*:\s*"([^"]+)"/g)].map(x=>({chapter:Number(x[1]),code:x[2]}));
+        unique(rows.map(x=>x.chapter),name+" chapter");
+        unique(rows.map(x=>x.code),name+" code");
+        requireFact(rows.every(x=>x.chapter>=1&&x.chapter<=Number(chapterCount[1])),"Timeline chapter outside range");
+        return rows;
+    };
+    const familyTimeline=timeline("FAMILY_INTRODUCTIONS"),profileTimeline=timeline("PROFILE_INTRODUCTIONS"),conditionalTimeline=timeline("CONDITIONAL_INTRODUCTIONS");
+    const sameSet=(a,b)=>a.length===b.length&&a.every(x=>b.includes(x));
+    requireFact(sameSet(familyTimeline.map(x=>x.code),active),"Family timeline mismatch");
+    requireFact(sameSet(profileTimeline.map(x=>x.code),variants.map(x=>x.code)),"Profile timeline mismatch");
+    const operationBlock=s.campaign.match(/^const OPERATIONS\s*:=\s*\{([\s\S]*?)^\}/m);
+    requireFact(operationBlock,"Missing operation registry");
+    const operationRows=[...operationBlock[1].matchAll(/^ {4}(\d+):preload\("res:\/\/([^"]+)"\)/gm)].map(x=>({chapter:Number(x[1]),source:x[2]}));
+    const operationIds=unique(operationRows.map(x=>x.chapter),"operation chapter").sort((a,b)=>a-b);
+    requireFact(operationRows.length>0,"Empty operation registry");
+    const routeBlock=s.campaign_routes.match(/^const ROUTES\s*:=\s*\{([\s\S]*?)^\}/m);
+    requireFact(routeBlock,"Missing operation routes");
+    const routeRows=[...routeBlock[1].matchAll(/^ {4}(\d+):(\[[\s\S]*?\])/gm)].map(x=>{
+        const orders=JSON.parse(x[2]);
+        requireFact(Array.isArray(orders)&&orders.length>0&&orders.every(v=>typeof v==="string"&&v.trim().length>0),"Invalid operation route "+x[1]);
+        return {chapter:Number(x[1]),orders:orders.length};
+    });
+    const routeIds=unique(routeRows.map(x=>x.chapter),"operation route chapter").sort((a,b)=>a-b);
+    const invalidScenePaths=files.filter(p=>{const m=p.match(/^scenes\/CampaignChapter(\d+)\.tscn$/);return m&&(Number(m[1])<1||Number(m[1])>Number(chapterCount[1])||m[1]!==String(Number(m[1])).padStart(2,"0"));});
+    const sourceCoverage={
+        planned_families:familyTimeline,planned_profiles:profileTimeline,planned_conditional:conditionalTimeline,
+        invalid_scene_paths:invalidScenePaths,
+        unexpected_catalog_ids:catalogIds.filter(i=>i<Number(catalogStart[1])||i>Number(catalogEnd[1])),
+        operation_ids:operationIds,operation_routes:routeRows,
+        missing_operation_routes:operationIds.filter(i=>!routeIds.includes(i)),
+        unexpected_operation_routes:routeIds.filter(i=>!operationIds.includes(i)),
+        missing_operation_sources:operationRows.filter(x=>!files.includes(x.source)),
+        journey_test_source_present:s.campaign_playtest.includes("Journey.through_orders()")&&s.campaign_playtest.includes('progress["completed"] == range(1,51)')&&s.campaign_playtest.includes('Ledger.snapshot()["completed"] == range(1,51)'),
+        workflow_invokes_journey:/^\s+tests\/test_playable_campaign_operations\.gd 2>&1/m.test(s.campaign_workflow),
+        workflow_requires_journey_receipt:s.campaign_workflow.includes("--require-receipt tests/test_playable_campaign_operations.gd 'PASS playable operations: consecutive gates, support input, resume and archives'"),
+        workflow_has_manual_dispatch:/^ {2}workflow_dispatch:/m.test(s.campaign_workflow),
+        workflow_has_push_trigger:/^ {2}push:/m.test(s.campaign_workflow),
+        runtime_certified:false
+    };
     const audioFiles=files.filter(path=>/\.(?:wav|ogg|mp3|flac|opus|m4a|aac|aiff?|mid|midi)$/i.test(path));
     const audioNamed=files.filter(path=>/^(?:scripts|scenes|assets|tests)\//.test(path)&&/audio|music|sound/i.test(path));
     const prefs=array(s.prefs,"FIELDS");
@@ -77,7 +136,8 @@ function audit(s,files) {
     const proposed=s.families.match(/^const PROPOSED_NAVAL_LOGISTICS\s*:=\s*"([^"]+)"/m);
     requireFact(proposed,"Missing conditional family marker");
     requireFact(!active.includes(proposed[1]),"Proposed family now active; review audit");
-    return {scope:"static_source_inventory_only_not_runtime_or_art_approval",logical_roles:logical.length,active_families:active.length,proposed_family:proposed[1],factory_literals:visual.length,families,candidate_aliases:aliases,campaign:{declared_chapters:Number(chapterCount[1]),scene_ids:chapterScenes,missing:missingChapters,common_catalog_ids:catalogIds,common_catalog_missing:missingCatalog},audio:{media_files:audioFiles,named_paths:audioNamed,display_preference_keys:prefs,audio_preference_keys:audioControls,standalone_audio_preference_keys:standaloneAudioKeys,main_audio_bridge_reference:audioBridgeReferenced,source_audio_binding:audioBindingFound,settings_audio_term_lines:s.settings.split("\n").filter(line=>/\b(?:audio|music|sound|volume|mute|sonido|música|musica|volumen|silencio)\b/i.test(line))},limits:["Direct source allocation only; does not resolve dynamic aliases, external publishing overlays or branch candidates.","A scene file is not a completed playthrough.","Audio filename search does not prove absence of procedural audio.","No engine, hardware, public deployment or commercial certification."]};
+    requireFact(sameSet(conditionalTimeline.map(x=>x.code),[proposed[1]]),"Conditional timeline mismatch");
+    return {scope:"static_source_inventory_only_not_runtime_or_art_approval",logical_roles:logical.length,active_families:active.length,proposed_family:proposed[1],factory_literals:visual.length,families,all_roles:allRoles,candidate_aliases:aliases,campaign:{declared_chapters:Number(chapterCount[1]),scene_ids:chapterScenes,missing:missingChapters,common_catalog_ids:catalogIds,common_catalog_missing:missingCatalog,source_coverage:sourceCoverage},audio:{media_files:audioFiles,named_paths:audioNamed,display_preference_keys:prefs,audio_preference_keys:audioControls,standalone_audio_preference_keys:standaloneAudioKeys,main_audio_bridge_reference:audioBridgeReferenced,source_audio_binding:audioBindingFound,settings_audio_term_lines:s.settings.split("\n").filter(line=>/\b(?:audio|music|sound|volume|mute|sonido|música|musica|volumen|silencio)\b/i.test(line))},limits:["Direct source allocation only; does not resolve dynamic aliases, external publishing overlays or branch candidates.","A scene file is not a completed playthrough.","Audio filename search does not prove absence of procedural audio.","No engine, hardware, public deployment or commercial certification."]};
 }
 
 module.exports = {audit, SOURCE_PATHS, OPTIONAL_SOURCE_PATHS};
