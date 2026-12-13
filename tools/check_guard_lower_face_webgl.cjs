@@ -70,7 +70,7 @@ async function press(page,canvas,mobile,r){
   if(mobile)await page.touchscreen.tap(p.x,p.y);else await page.mouse.click(p.x,p.y);
 }
 // Drag the actual native VScrollBar thumb, not a child button's touch area.
-function scrollbarDrag(bar,b,dir){
+function scrollbarDrag(bar,b,dir,targetDelta=null){
   assert.ok(bar&&inside(bar.rect)&&[bar.value,bar.min,bar.max,bar.page].every(Number.isFinite),'missing native scrollbar evidence');
   const range=bar.max-bar.min,travel=range-bar.page;
   assert.ok(bar.page>0&&travel>0,'native sidebar has no scrollable range');
@@ -79,12 +79,14 @@ function scrollbarDrag(bar,b,dir){
   const thumb=h*Math.min(1,bar.page/range);
   const position=Math.max(0,Math.min(1,(bar.value-bar.min)/travel));
   const start=top+thumb/2+(h-thumb)*position;
-  const end=Math.max(top+thumb/2,Math.min(top+h-thumb/2,start+dir*Math.max(18,(h-thumb)*0.28)));
+  const coarse=Math.max(18,(h-thumb)*0.28);
+  const distance=targetDelta===null?coarse:Math.min(coarse,Math.max(3,Math.abs(targetDelta)*(h-thumb)/travel));
+  const end=Math.max(top+thumb/2,Math.min(top+h-thumb/2,start+dir*distance));
   assert.ok(Math.abs(end-start)>2,'scroll target is beyond native sidebar limit');
   return {x:center(bar.rect,b).x,start,end};
 }
-async function dragScrollbar(client,bar,b,dir){
-  const {x,start,end}=scrollbarDrag(bar,b,dir);
+async function dragScrollbar(client,bar,b,dir,targetDelta=null){
+  const {x,start,end}=scrollbarDrag(bar,b,dir,targetDelta);
   const touch=(type,y)=>client.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x,y,radiusX:3,radiusY:3,force:1,id:0}]});
   await touch('touchStart',start);
   try{
@@ -111,7 +113,10 @@ async function select(page,canvas,client,mobile,key,traceOut=out){
       const before=c.scrollbar?.value;
       const trace={key,attempt,dir,before:c.scrollbar,buttonBefore:item.full};
       try{
-        trace.drag=await dragScrollbar(client,c.scrollbar,b,dir);
+        const centerDelta=((item.full[1]+item.full[3])-(c.scroll[1]+c.scroll[3]))/2;
+        const targetDelta=Math.abs(centerDelta)*c.scrollbar.page/(c.scroll[3]-c.scroll[1]);
+        trace.targetDelta=targetDelta;
+        trace.drag=await dragScrollbar(client,c.scrollbar,b,dir,targetDelta);
         await page.waitForFunction(({before,dir})=>Number.isFinite(window.__tarvokaGuardControls?.scrollbar?.value)&&dir*(window.__tarvokaGuardControls.scrollbar.value-before)>0.1,{before,dir},{timeout:5000});
         const after=await snapshot(page);
         trace.after=after.scrollbar;trace.buttonAfter=after.buttons[key].full;
