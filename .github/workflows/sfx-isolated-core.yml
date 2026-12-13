@@ -14,7 +14,8 @@ permissions:
   contents: read
 concurrency:
   group: tarvoka-audio-isolated-core-${{ github.ref }}
-  cancel-in-progress: true
+  # Preserve any already-running evidence; queued older candidates may be superseded.
+  cancel-in-progress: false
 jobs:
   native-core:
     runs-on: ubuntu-22.04
@@ -37,9 +38,12 @@ jobs:
           done
           cp tools/bake_sfx_bank.gd "$P/tools/"
           cp tests/test_sfx_baked_bank.gd tests/test_sfx_isolated_core.gd "$P/tests/"
+          cmp tests/test_sfx_baked_bank.gd "$P/tests/test_sfx_baked_bank.gd"
+          cmp tests/test_sfx_isolated_core.gd "$P/tests/test_sfx_isolated_core.gd"
+          cmp tools/bake_sfx_bank.gd "$P/tools/bake_sfx_bank.gd"
           printf '%s\n' 'config_version=5' '[application]' 'config/name="TARVOKA isolated audio QA"' '[rendering]' 'renderer/rendering_method="gl_compatibility"' > "$P/project.godot"
           git rev-parse HEAD > "$P/receipts/source-commit.txt"
-          sha256sum scripts/audio/*.gd > "$P/receipts/source-sha256.txt"
+          sha256sum scripts/audio/*.gd tests/test_sfx_baked_bank.gd tests/test_sfx_isolated_core.gd tools/bake_sfx_bank.gd tools/audit_sfx_baked_pcm.py docs/sfx_pcm_v32_reference.json > "$P/receipts/source-sha256.txt"
       - name: Install pinned Godot and audio test display
         shell: bash
         run: |
@@ -84,6 +88,9 @@ jobs:
           test -s "$P/assets/generated/sfx_pcm_v32/manifest.json"
           test -d "$P/qa_sfx_wavs"
           python3 tools/audit_sfx_baked_pcm.py --wavs "$P/qa_sfx_wavs" --manifest "$P/assets/generated/sfx_pcm_v32/manifest.json" --reference docs/sfx_pcm_v32_reference.json --output "$P/receipts/pcm-identity.json"
+      - name: Verify exact checked out source identity
+        if: always()
+        run: sha256sum -c "$RUNNER_TEMP/tarvoka-audio-core/receipts/source-sha256.txt"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

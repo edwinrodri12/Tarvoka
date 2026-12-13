@@ -7,6 +7,11 @@ on:
       - 'scripts/ui/M02BattleActionsV1.gd'
       - 'scripts/ui/M02MissileBoatV1.gd'
       - 'scripts/ui/BastionStudioAdapter.gd'
+      - 'scripts/ui/UnitArtStudioWeb.gd'
+      - 'tools/bake_sfx_bank.gd'
+      - 'tools/audit_sfx_pack.py'
+      - 'tests/test_sfx_baked_bank.gd'
+      - 'docs/sfx_pcm_v32_reference.json'
       - 'scripts/ui/Battle3DMapView.gd'
       - 'scripts/ui/TouchBoard.gd'
       - 'tests/test_sfx_m02_*.gd'
@@ -15,7 +20,8 @@ permissions:
   contents: read
 concurrency:
   group: tarvoka-m02-audio-successor
-  cancel-in-progress: true
+  # Preserve any already-running evidence; queued older candidates may be superseded.
+  cancel-in-progress: false
 jobs:
   native-m02-audio:
     runs-on: ubuntu-22.04
@@ -30,9 +36,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p build/qa/m02-sfx
+          mkdir -p build/qa/m02-sfx "$RUNNER_TEMP/tarvoka-m02-audio-user"
+          echo "XDG_DATA_HOME=$RUNNER_TEMP/tarvoka-m02-audio-user" >> "$GITHUB_ENV"
           git rev-parse HEAD > build/qa/m02-sfx/source-commit.txt
-          sha256sum scripts/audio/*.gd scripts/ui/M02MissileBoatV1.gd scripts/ui/M02BattleActionsV1.gd scripts/ui/BastionStudioAdapter.gd scripts/ui/Battle3DMapView.gd scripts/ui/TouchBoard.gd tests/test_sfx_m02_*.gd > build/qa/m02-sfx/source-sha256.txt
+          sha256sum scripts/audio/*.gd scripts/ui/M02MissileBoatV1.gd scripts/ui/M02BattleActionsV1.gd scripts/ui/BastionStudioAdapter.gd scripts/ui/Battle3DMapView.gd scripts/ui/TouchBoard.gd scripts/ui/UnitArtStudioWeb.gd tests/test_sfx_m02_*.gd tests/test_sfx_baked_bank.gd tools/bake_sfx_bank.gd tools/audit_sfx_pack.py docs/sfx_pcm_v32_reference.json > build/qa/m02-sfx/source-sha256.txt
       - name: Install pinned Godot 4.3 and actual renderer
         run: |
           set -euo pipefail
@@ -55,6 +62,17 @@ jobs:
           grep -E 'SFX baked bank: .*failures=0' build/qa/m02-sfx/load.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|ObjectDB instances leaked' build/qa/m02-sfx/{bake,load}.log; then exit 1; fi
           cp assets/generated/sfx_pcm_v32/*.json build/qa/m02-sfx/
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from tools.audit_sfx_pack import inventory, verify_pcm_reference
+          files, manifest = inventory(Path("assets/generated/sfx_pcm_v32"))
+          reference = json.loads(Path("docs/sfx_pcm_v32_reference.json").read_text())
+          identity = verify_pcm_reference(manifest, reference)
+          receipt = {"count":len(files),"pcm_bytes":manifest["pcm_bytes"],"loops":manifest["loops"],"reference_comparison":True,"pcm_identity_sha256":identity}
+          Path("build/qa/m02-sfx/pcm-reference.json").write_text(json.dumps(receipt,indent=2)+"\n")
+          print("PASS M02 original PCM reference",identity)
+          PY
       - name: Actual M02 public receipts and visual action timing
         if: always() && steps.native_import.outcome == 'success'
         shell: bash
