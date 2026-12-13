@@ -6,14 +6,14 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from PIL import Image
-from audit_guard_tactical_raster import audit, main, measure, BASE, EXTRA, REPLAY, SIZE
+from audit_guard_tactical_raster import audit, main, measure, BASE, EXTRA, REPLAY, FIRST, SIZE
 
 SHA = "a" * 40
 BOX = [10, 10, 50, 50]
 
 
 class AuditTests(unittest.TestCase):
-    def make(self, *, restore=False, outside=False, extra=False, replay=False, mutation=None, duplicate=False, missing=None, failures=0, no_change=False, peer_receipt=False, diagnostics=False, public_change=False):
+    def make(self, *, restore=False, outside=False, extra=False, replay=False, mutation=None, duplicate=False, missing=None, failures=0, no_change=False, peer_receipt=False, diagnostics=False, public_change=False, first=False, first_restore=False, first_outside=False):
         a = Image.new("RGBA", SIZE, (5, 7, 9, 255))
         b = a.copy()
         if not no_change:
@@ -42,6 +42,17 @@ class AuditTests(unittest.TestCase):
                     im.putpixel((0, 0), (5, 7, 9, 254))
                 images[name] = im
                 proof["diagnostic_replay"][key] = measure(reference, im, BOX)
+        if first:
+            active, returned, peer = b.copy(), a.copy(), a.copy()
+            if first_restore:
+                returned.putpixel((15, 15), (5, 7, 9, 254))
+            if first_outside:
+                active.putpixel((0, 0), (5, 7, 9, 254))
+            images.update(zip(FIRST, (active, returned, peer)))
+            proof["initial_transaction"] = {"activation": measure(a, active, BOX), "restoration": measure(a, returned, BOX), "unmodified_peer": measure(a, peer, BOX), "same_resources": True, "root_equal": True, "banks_released": True, "exact_restore": not first_restore}
+            proof["ray_samples"] = []
+            if restore:
+                proof["ray_samples"].append({"pixel": [15, 15], "baseline_rgba": list(a.getpixel((15, 15))), "restored_rgba": list(c.getpixel((15, 15))), "baseline_hits": [], "restored_hits": []})
         if mutation:
             mutation(r)
         tmp = tempfile.TemporaryDirectory()
@@ -134,6 +145,36 @@ class AuditTests(unittest.TestCase):
     def test_structural_mismatch_fails(self):
         r = audit(self.make(diagnostics=True, mutation=lambda r: r["map"]["restored_structure"].update(root_equal=False)), SHA)
         self.assertFalse(r["passed"])
+
+    def test_initial_transaction_exact(self):
+        r = audit(self.make(first=True), SHA)
+        self.assertTrue(r["passed"])
+        self.assertTrue(r["initial_transaction_passed"])
+        self.assertEqual(len(r["frame_sha256"]), 6)
+
+    def test_initial_transaction_does_not_waive_cross_build(self):
+        r = audit(self.make(first=True, restore=True), SHA)
+        self.assertFalse(r["passed"])
+        self.assertTrue(r["initial_transaction_passed"])
+        self.assertEqual(r["ray_samples"][0]["pixel"], [15, 15])
+
+    def test_initial_restore_failure(self):
+        r = audit(self.make(first=True, first_restore=True), SHA)
+        self.assertFalse(r["passed"])
+        self.assertFalse(r["initial_transaction_passed"])
+
+    def test_initial_outside_failure(self):
+        r = audit(self.make(first=True, first_outside=True), SHA)
+        self.assertFalse(r["passed"])
+        self.assertEqual(r["initial_transaction"]["activation"]["outside_actor"], 1)
+
+    def test_initial_missing_frame(self):
+        with self.assertRaises(ValueError):
+            audit(self.make(first=True, missing=FIRST[2]), SHA)
+
+    def test_initial_ray_lie(self):
+        with self.assertRaisesRegex(ValueError, "ray pixel receipt mismatch"):
+            audit(self.make(first=True, restore=True, mutation=lambda r: r["map"]["ray_samples"][0].update(pixel=[16, 16])), SHA)
 
     def test_missing_replay(self):
         with self.assertRaises(ValueError): audit(self.make(extra=True, missing=EXTRA[0]), SHA)

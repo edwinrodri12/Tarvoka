@@ -1,7 +1,7 @@
 name: TARVOKA optional selected Guard full body battle QA
 on:
   push:
-    branches: ['integration/guard-selected-battle-20261213']
+    branches: ['integration/guard-selected-battle-20261213', 'qa/guard-tactical-independent-20261213']
     paths:
       - 'scripts/ui/BattleTerrain3D.gd'
       - 'scripts/ui/Battle3DMapView.gd'
@@ -87,7 +87,7 @@ jobs:
           from pathlib import Path
           from zipfile import ZipFile, ZIP_DEFLATED
           p=Path('build/qa/guard-selected-body-battle')
-          names=('receipt.json','map_face.png','map_body.png','map_restored.png','map_body_reactivated.png','map_restored_again.png','map_face_repeated.png','map_face_returned.png','map_public_cleared.png','map_public_reactivated.png')
+          names=('receipt.json','map_face.png','map_body.png','map_restored.png','map_body_reactivated.png','map_restored_again.png','map_face_repeated.png','map_face_returned.png','map_public_cleared.png','map_public_reactivated.png','map_initial_active.png','map_initial_return.png','map_unmodified_peer.png')
           with ZipFile(p/'tactical-evidence.zip','w',compression=ZIP_DEFLATED) as z:
               for n in names:
                   if (p/n).is_file():

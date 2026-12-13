@@ -28,6 +28,52 @@ func _body_restored_structure(a:Node3D,b:Node3D)->Dictionary:
     var ground_equal:bool=a.get_meta("tarvoka_infantry_ground_contact",false)==true and b.get_meta("tarvoka_infantry_ground_contact",false)==true and a.has_meta("tarvoka_infantry_ground_offset") and b.has_meta("tarvoka_infantry_ground_offset") and a.get_meta("tarvoka_infantry_ground_offset")==b.get_meta("tarvoka_infantry_ground_offset")
     return {"root_equal":a.global_transform==b.global_transform,"ground_equal":ground_equal,"node_differences":differences,"root_position_delta":str(a.global_position-b.global_position)}
 
+# Diagnose the actual nearest mesh surfaces at a discrepant raster pixel.
+# This is a geometric ray probe, not a claim to reproduce shader sampling.
+# Ignore the visibility of the other map's root, but respect actor-local flags.
+func _body_ray_hits(actor:Node3D,camera:Camera3D,pixel:Vector2i)->Array[Dictionary]:
+    var screen:=Vector2(pixel)+Vector2(.5,.5)
+    var origin:Vector3=camera.project_ray_origin(screen)
+    var direction:Vector3=camera.project_ray_normal(screen).normalized()
+    var hits:Array[Dictionary]=[]
+    for item in actor.find_children("*","MeshInstance3D",true,false):
+        var part:MeshInstance3D=item as MeshInstance3D
+        if part.mesh==null:continue
+        var cursor:Node=part
+        var shown:bool=true
+        while cursor!=actor:
+            if not cursor is Node3D or not (cursor as Node3D).visible:
+                shown=false
+                break
+            cursor=cursor.get_parent()
+        if not shown:continue
+        var local_origin:Vector3=part.to_local(origin)
+        var local_direction:Vector3=part.to_local(origin+direction)-local_origin
+        if local_direction.length_squared()<1e-12:continue
+        local_direction=local_direction.normalized()
+        var faces:PackedVector3Array=part.mesh.get_faces()
+        for i in range(0,faces.size(),3):
+            var hit:Variant=Geometry3D.ray_intersects_triangle(local_origin,local_direction,faces[i],faces[i+1],faces[i+2])
+            if not hit is Vector3:continue
+            var distance:float=(part.to_global(hit)-origin).dot(direction)
+            if not is_finite(distance) or distance<0.0:continue
+            var material:StandardMaterial3D=part.get_active_material(0) as StandardMaterial3D
+            hits.append({"part":str(actor.get_path_to(part)),"triangle":int(i/3),"distance":distance,"albedo":str(material.albedo_color) if material!=null else ""})
+    hits.sort_custom(func(a:Dictionary,b:Dictionary)->bool:return float(a["distance"])<float(b["distance"]))
+    return hits.slice(0,mini(6,hits.size()))
+
+func _body_ray_samples(a:Node3D,b:Node3D,before:PackedByteArray,restored:PackedByteArray,camera:Camera3D,size:Vector2i)->Array[Dictionary]:
+    var rows:Array[Dictionary]=[]
+    if before.size()!=size.x*size.y*4 or restored.size()!=before.size():return rows
+    for y in range(size.y):
+        for x in range(size.x):
+            var i:int=(y*size.x+x)*4
+            if before[i]==restored[i] and before[i+1]==restored[i+1] and before[i+2]==restored[i+2] and before[i+3]==restored[i+3]:continue
+            var point:=Vector2i(x,y)
+            rows.append({"pixel":[x,y],"baseline_rgba":[before[i],before[i+1],before[i+2],before[i+3]],"restored_rgba":[restored[i],restored[i+1],restored[i+2],restored[i+3]],"baseline_hits":_body_ray_hits(a,camera,point),"restored_hits":_body_ray_hits(b,camera,point)})
+            if rows.size()>=16:return rows
+    return rows
+
 func _body_public_map()->Dictionary:
     var state:Dictionary=Context.make_state(0,Biomes.TEMPERATE)
     state["units"]=[Roles.make_unit("guard_art",0,Vector2i(3,3),"line")]
@@ -37,10 +83,12 @@ func _body_public_map()->Dictionary:
     var saved:Dictionary=state.duplicate(true)
     var baseline:Node3D=Battle.build(state,"guard_art",0,true,true,true,true,true)
     var candidate:Node3D=Battle.build(state,"guard_art",0,true,true,true,true,true,true)
-    if baseline==null or candidate==null:
+    var peer:Node3D=Battle.build(state,"guard_art",0,true,true,true,true,true)
+    if baseline==null or candidate==null or peer==null:
         check(false,"public selected body map build")
         if baseline!=null:baseline.free()
         if candidate!=null:candidate.free()
+        if peer!=null:peer.free()
         return {}
     var view:=SubViewport.new()
     view.size=Vector2i(640,400)
@@ -70,16 +118,40 @@ func _body_public_map()->Dictionary:
     camera.current=true
     view.add_child(baseline)
     view.add_child(candidate)
+    view.add_child(peer)
+    peer.hide()
     var a:Node3D=baseline.get_node_or_null("Unidad3D_guard_art") as Node3D
     var b:Node3D=candidate.get_node_or_null("Unidad3D_guard_art") as Node3D
-    if a==null or b==null:
+    var peer_actor:Node3D=peer.get_node_or_null("Unidad3D_guard_art") as Node3D
+    if a==null or b==null or peer_actor==null:
         check(false,"actual public selected Guard");view.free();return {}
     check(Body.mask(a)==0 and Body.mask(b)==Body.FULL and _geometry(b)==Vector2i(68,5720),"public factory forwards selected option")
     candidate.hide()
     var rect_a:Rect2i=_project_actor(a,camera,view.size)
     var before:PackedByteArray=await _body_map_frame(view,"map_face")
     var baseline_idle:PackedByteArray=await _body_map_frame(view,"map_face_repeated")
+    # First activation on this exact actor, before any review bank exists.
+    var initial_identity:Dictionary=_identity(a)
+    var initial_root:Transform3D=a.global_transform
+    var initial_on:Dictionary=Battle.sync_selected_guard_body(baseline,"guard_art",0)
+    check(initial_on.get("accepted")==true and initial_on.get("active")=="guard_art" and Body.mask(a)==Body.FULL,"initial cold public activation")
+    rect_a=rect_a.merge(_project_actor(a,camera,view.size))
+    var initial_active:PackedByteArray=await _body_map_frame(view,"map_initial_active")
+    var initial_off:Dictionary=Battle.sync_selected_guard_body(baseline,"",0)
+    check(initial_off.get("accepted")==true and initial_off.get("active")=="" and Body.mask(a)==0,"initial cold public clear")
+    var initial_return:PackedByteArray=await _body_map_frame(view,"map_initial_return")
+    var initial_same:bool=_identity(a)==initial_identity
+    var initial_root_equal:bool=a.global_transform==initial_root
+    var initial_banks_released:bool=true
+    for key in Body.BANKS:initial_banks_released=initial_banks_released and not a.has_meta(key)
+    check(initial_same and initial_root_equal and initial_banks_released and before==initial_return and not before.is_empty(),"first actual same-actor exact restoration")
+    # Independent control was never touched by any PBR transaction.
     baseline.hide()
+    peer.show()
+    var peer_frame:PackedByteArray=await _body_map_frame(view,"map_unmodified_peer")
+    var peer_structure:Dictionary=_body_restored_structure(a,peer_actor)
+    check(Body.mask(peer_actor)==0 and peer_structure["root_equal"] and peer_structure["ground_equal"] and peer_structure["node_differences"].is_empty(),"independent unmodified peer structure")
+    peer.free()
     candidate.show()
     var rect_b:Rect2i=_project_actor(b,camera,view.size)
     var after:PackedByteArray=await _body_map_frame(view,"map_body")
@@ -95,6 +167,11 @@ func _body_public_map()->Dictionary:
     proof["cross_build_restore_delta"]=_map_raster(before,restored,view.size,rect_a.merge(rect_b))
     proof["baseline_transform"]=str(a.transform)
     proof["candidate_transform"]=str(b.transform)
+    var initial_region:Rect2i=rect_a.merge(rect_b)
+    var initial_delta:Dictionary=_map_raster(before,initial_active,view.size,initial_region)
+    check(_map_gate(initial_delta),"first localized activation")
+    proof["initial_transaction"]={"activation":initial_delta,"restoration":_map_raster(before,initial_return,view.size,initial_region),"unmodified_peer":_map_raster(before,peer_frame,view.size,initial_region),"same_resources":initial_same,"root_equal":initial_root_equal,"banks_released":initial_banks_released,"exact_restore":before==initial_return and not before.is_empty()}
+    proof["ray_samples"]=_body_ray_samples(a,b,before,restored,camera,view.size)
     var structure:Dictionary=_body_restored_structure(a,b)
     proof["restored_structure"]=structure
     check(structure["root_equal"] and structure["ground_equal"] and structure["node_differences"].is_empty(),"public map restored structural equivalence "+str(structure))
