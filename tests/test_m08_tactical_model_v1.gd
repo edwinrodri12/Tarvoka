@@ -1,4 +1,6 @@
 extends SceneTree
+const Rules=preload("res://scripts/core/Rules.gd")
+const Visibility=preload("res://scripts/core/Visibility.gd")
 const Terrain=preload("res://scripts/ui/BattleTerrain3D.gd")
 const Session=preload("res://scripts/core/BattleSession.gd")
 const Roles=preload("res://scripts/core/UnitRoles.gd")
@@ -19,21 +21,23 @@ func run()->void:
     var sea:Array=[]
     for y in range(18):
         var row:Array=[]
-        for x in range(20):
+        for x in range(24):
             row.append("plain" if y==0 else "water")
         sea.append(row)
+    check(Rules.valid_terrain(sea),"supported map fixture")
     var fleet:Array=[]
     for i in range(10):
         var u:Dictionary=Roles.make_unit("usv-%d"%i,0,Vector2i(i+1,2),"usv")
         u["hp"]=3-i%3
         fleet.append(u)
     fleet.append(Roles.make_unit("enemy-visible",1,Vector2i(4,3),"usv"))
-    fleet.append(Roles.make_unit("enemy-hidden",1,Vector2i(19,17),"usv"))
+    fleet.append(Roles.make_unit("enemy-hidden",1,Vector2i(23,17),"usv"))
     var state:Dictionary=Session.start(fleet,sea,0,true)
     state["visual_factions"]={"0":"dominio_turquesa","1":"confederacion_solar"}
     var dead:Dictionary=Roles.make_unit("dead",0,Vector2i(2,4),"usv")
     dead["hp"]=0
     state["units"].append(dead)
+    check(Visibility.is_unit_visible(state,0,"enemy-visible") and not Visibility.is_unit_visible(state,0,"enemy-hidden"),"actual fog fixture")
     var before:Dictionary=state.duplicate(true)
     var scene:Node3D=Terrain.build(state,"usv-0",0)
     check(scene!=null,"actual battle terrain builds")
