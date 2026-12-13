@@ -30,6 +30,27 @@ func closed(mesh:Mesh,expected:int)->void:
         check(edges[key]==Vector2i(2,0),"closed oriented edge")
     check(volume<0,"clockwise outward winding")
 
+# Verify fixture contact independently on a dense sampling of its footprint.
+func mounted(ship:Node3D,part:MeshInstance3D)->void:
+    var bounds:AABB=part.mesh.get_aabb()
+    var base:float=part.position.y+bounds.position.y
+    var top:float=base+bounds.size.y
+    var is_box:bool=part.mesh is BoxMesh
+    var radius:float=bounds.size.x*.5
+    var min_surface:float=INF
+    var max_surface:float=-INF
+    for i in range(9):
+        for j in range(9):
+            var x:float=bounds.position.x+bounds.size.x*float(i)/8
+            var z:float=bounds.position.z+bounds.size.z*float(j)/8
+            if not is_box and Vector2(x,z).length()>radius+.00001:
+                continue
+            var h:float=Art.surface_height(ship,part.position.x+x,part.position.z+z)
+            check(is_finite(h),"finite fixture support "+str(part.name))
+            min_surface=minf(min_surface,h)
+            max_surface=maxf(max_surface,h)
+    check(base<=min_surface+.004 and top>max_surface,"fixture not floating or buried "+str(part.name))
+
 func inventory(n:Node)->Vector2i:
     var result:=Vector2i.ZERO
     if n is MeshInstance3D:
@@ -70,6 +91,31 @@ func run()->void:
                 closed((model.get_node("Buque/CubiertaCarenada") as MeshInstance3D).mesh,60)
                 closed((model.get_node("Buque/ModuloSensores") as MeshInstance3D).mesh,60)
             check(hull.mesh==shared,"immutable hull reused")
+            if faction==-1:
+                var ship:=model.get_node("Buque") as Node3D
+                var mounted_count:int=0
+                for child in ship.get_children():
+                    if child is MeshInstance3D and child.has_meta("m08_surface_mounted"):
+                        mounted(ship,child)
+                        mounted_count+=1
+                mounted(ship,ship.get_node("Dano/Marca") as MeshInstance3D)
+                check(mounted_count==(6 if lod==6 else (14 if lod==8 else 22)),"mounted fixture inventory")
+                var duct:=ship.get_node("Propulsor_1/Carenado") as MeshInstance3D
+                closed(duct.mesh,192 if lod==13 else 144)
+                var rotor:=ship.get_node("Propulsor_1/Rotor") as Node3D
+                var tip:float=0.0
+                for child in rotor.get_children():
+                    if child is MeshInstance3D:
+                        for point in child.mesh.get_faces():
+                            var v:Vector3=child.transform*point
+                            tip=maxf(tip,Vector2(v.x,v.y).length())
+                check(tip<.125*cos(PI/float(16 if lod==13 else 12)),"visible rotor clears faceted opening")
+                var hatch:=ship.get_node("EscotillaPopa") as MeshInstance3D
+                if lod==13:
+                    for side in [-1,1]:
+                        for i in range(2):
+                            var bolt:=ship.get_node("Fijacion_%d_%d"%[side,i]) as MeshInstance3D
+                            check(bolt.position.y+bolt.mesh.get_aabb().position.y<hatch.position.y+(hatch.mesh as BoxMesh).size.y*.5,"fastener seated on hatch")
             var stats:Vector2i=inventory(model)
             if not counts.has(lod):
                 counts[lod]=stats
@@ -139,11 +185,11 @@ func run()->void:
             hashes[file]=FileAccess.get_sha256(folder+"/"+file)
     var receipt:=FileAccess.open(folder+"/receipt.json",FileAccess.WRITE)
     if receipt!=null:
-        receipt.store_string(JSON.stringify({"revision":"1.0","variants":27,"counts":{"6":counts[6].y,"8":counts[8].y,"13":counts[13].y},"frames":hashes,"failures":failures},"  "))
+        receipt.store_string(JSON.stringify({"revision":"1.1","variants":27,"counts":{"6":counts[6].y,"8":counts[8].y,"13":counts[13].y},"frames":hashes,"failures":failures},"  "))
         receipt.close()
     else:
         check(false,"receipt saved")
     view.free()
     if failures==0:
-        print("PASS M08 V1.0: 27 variants, six native frames, closed lofts and reversible visual lifecycle")
+        print("PASS M08 V1.1: 27 variants, six native frames, closed lofts and reversible visual lifecycle")
     quit(0 if failures==0 else 1)
