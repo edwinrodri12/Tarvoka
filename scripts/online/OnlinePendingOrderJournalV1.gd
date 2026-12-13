@@ -61,7 +61,9 @@ func _decode(path: String, scope: String) -> Dictionary:
         return {}
     if parser.parse(payload)!=OK or not parser.data is Dictionary or request_from(parser.data).is_empty():
         return {}
-    return parser.data
+    var decoded: Dictionary=parser.data
+    decoded["seat"]=int(decoded["seat"])
+    return decoded
 
 func load_pending(origin: String, actor: String) -> Dictionary:
     if not Protocol.valid_uuid(actor) or not Protocol.valid_origin(origin,true):
