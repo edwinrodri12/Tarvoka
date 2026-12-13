@@ -224,6 +224,16 @@ func _run() -> void:
     check(Player.movement_cue("line","clear","road","desert")=="step_urban","road precedence")
     check(Player.movement_cue("line","clear","forest","urban")=="step_grass","forest tile remains soft in city")
     check(Player.movement_cue("tank","snow","mountain","winter")=="engine_tracked","no surface remap for chassis")
+    for cue in ["rain","thunder","snow_wind","waves","wind","forest_air","urban_air","desert_air"]:
+        check(Player.is_ambient_cue(cue),"ambient preference owns "+cue)
+    for cue in ["fire_loop","engine_tracked","step_sand","step_gravel","explosion_heavy"]:
+        check(not Player.is_ambient_cue(cue),"unit-linked effect stays on SFX bus "+cue)
+    player.set_weather("rain",true,"urban")
+    player._thunder_clock=3.0
+    player.set_weather("rain",true,"desert")
+    check(player._thunder_clock==3.0,"same rain keeps cadence despite biome change")
+    player.set_weather("clear",true,"desert")
+    check(player._thunder_clock==12.0 and player._weather_mode=="clear","leaving rain resets thunder clock")
     player.set_weather("clear",false)
     var idle_epoch: int=player.scope_epoch()
     player.set_weather("clear",false)

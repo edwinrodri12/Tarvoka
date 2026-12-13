@@ -25,6 +25,7 @@ var _thunder_clock := 12.0
 var _pending: Array[Dictionary] = []
 var _pending_serial:=0
 var _local_rng := RandomNumberGenerator.new()
+var _weather_rng := RandomNumberGenerator.new()
 var _active := true
 var _suspended := false
 var _scope_epoch:=0
@@ -34,6 +35,7 @@ var _warm_queue: Array[String]=[]
 
 func _ready() -> void:
     _local_rng.seed=19731
+    _weather_rng.seed=81473
     Mixer.ensure()
     for i in range(MAX_VOICES):
         var voice := AudioStreamPlayer.new()
@@ -80,6 +82,9 @@ static func choose_voice(slots: Array[Dictionary], incoming: int) -> int:
             oldest=serial
     return victim
 
+static func is_ambient_cue(cue: String) -> bool:
+    return cue in ["thunder","rain","snow_wind","wind","waves","forest_air","urban_air","desert_air"]
+
 func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> Dictionary:
     if not enabled or not _active or _suspended or cue.is_empty() or _voices.is_empty():
         return {}
@@ -106,10 +111,11 @@ func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> Dictionary:
     _voice_serial+=1
     voice.set_meta("priority",priority)
     voice.set_meta("serial",_voice_serial)
+    voice.set_meta("cue",cue)
     voice.stream=stream
-    voice.bus=Mixer.AMBIENCE if cue in ["thunder","rain","snow_wind","wind","waves","forest_air","urban_air","desert_air"] else Mixer.SFX
+    voice.bus=Mixer.AMBIENCE if is_ambient_cue(cue) else Mixer.SFX
     voice.volume_db=clampf(gain,-50.0,-6.0)
-    voice.pitch_scale=1.0 if Bank.is_loop(cue) else _local_rng.randf_range(0.95,1.05)
+    voice.pitch_scale=1.0 if Bank.is_loop(cue) else (_weather_rng.randf_range(0.95,1.05) if is_ambient_cue(cue) else _local_rng.randf_range(0.95,1.05))
     voice.play()
     # Generation token prevents an old movement timer killing a reused voice.
     var generation: int=int(voice.get_meta("generation",0))+1
@@ -285,6 +291,12 @@ func set_weather(mode: String, active: bool, biome: String="temperate") -> void:
         _active=false
         return
     if mode!=_weather_mode:
+        # Do not carry an old rain thunder tail into a new climate. Do not
+        # interrupt combat voices or fire bound to an actual wreck.
+        if _weather_mode=="rain" and mode!="rain":
+            for voice in _voices:
+                if voice.playing and voice.get_meta("cue","")=="thunder":
+                    voice.stop()
         _weather_mode=mode
         _thunder_clock=12.0
     var cue: String=ambience_for(mode,biome)
@@ -292,7 +304,7 @@ func set_weather(mode: String, active: bool, biome: String="temperate") -> void:
         return
     if cue==_environment_pending and _environment_transition:
         return
-    if cue==_environment_cue:
+    if cue==_environment_cue and (cue.is_empty() or _weather.playing):
         _environment_pending=cue
         _environment_transition=false
         _weather_target=ambience_gain(cue)
@@ -354,8 +366,9 @@ func _process(delta: float) -> void:
         if _weather_mode=="rain" and _environment_cue=="rain" and not _environment_transition:
             _thunder_clock-=delta
             if _thunder_clock<=0.0:
-                play_cue("thunder",-24.0)
-                _thunder_clock=_local_rng.randf_range(18.0,42.0)
+                if Mixer.level("ambience")>0:
+                    play_cue("thunder",-24.0)
+                _thunder_clock=_weather_rng.randf_range(18.0,42.0)
 
 func _notification(what: int) -> void:
     if what==NOTIFICATION_APPLICATION_PAUSED:
