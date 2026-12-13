@@ -26,7 +26,7 @@ jobs:
       - name: Validate Python authority, projection and signed identity boundary
         run: |
           cd backend/postgres
-          /tmp/tarvoka-auth-venv/bin/python -m unittest -v test_authority_worker test_godot_process_engine test_projection_worker test_projection_process test_match_service test_token_verifier
+          /tmp/tarvoka-auth-venv/bin/python -m unittest -v test_authority_worker test_godot_process_engine test_projection_worker test_projection_process test_match_service test_token_verifier test_http_adapter
   joint:
     runs-on: ubuntu-22.04
     timeout-minutes: 12
@@ -66,7 +66,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m venv /tmp/tarvoka-joint-venv
-          /tmp/tarvoka-joint-venv/bin/pip install 'psycopg[binary]==3.2.3'
+          /tmp/tarvoka-joint-venv/bin/pip install 'psycopg[binary]==3.2.3' -r backend/postgres/requirements-auth-qa.txt
           curl --fail --location --retry 3 --output /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
           unzip -q /tmp/godot.zip -d /tmp
           chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
