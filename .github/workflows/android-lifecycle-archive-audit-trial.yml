@@ -1,0 +1,53 @@
+name: TARVOKA Android archived lifecycle audit trial
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/android-lifecycle-archive-audit-trial.yml'
+      - 'tools/qa/audit_android_lifecycle_artifacts.py'
+      - 'tools/qa/test_audit_android_lifecycle_artifacts.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  archived-replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Run independent positive and negative fixtures
+        run: |
+          python -m pip install Pillow==11.3.0
+          python tools/qa/test_audit_android_lifecycle_artifacts.py
+      - name: Download existing real emulator artifacts without rebuilding APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          RUN=48926469568
+          mkdir -p archive
+          for name in playable-lifecycle-one-apk playable-lifecycle-build-evidence playable-lifecycle-evidence-normal playable-lifecycle-evidence-offline; do
+            gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --name "$name" --dir "archive/$name"
+          done
+      - name: Independently audit exact archived checkout
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python tools/qa/audit_android_lifecycle_artifacts.py \
+            a1ece5c59986507b44a969a26e25fcc3447d5860 \
+            archive/playable-lifecycle-one-apk \
+            archive/playable-lifecycle-build-evidence \
+            archive/playable-lifecycle-evidence-normal \
+            archive/playable-lifecycle-evidence-offline \
+            | tee evidence/replay.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-lifecycle-archive-audit-trial
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
