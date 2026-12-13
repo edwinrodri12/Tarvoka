@@ -34,7 +34,7 @@ MENU=section('          a08_modes = [','          viewer.write_text(page.replace
 class IntegralPages(unittest.TestCase):
     def setUp(self):
         self.info={}
-        exec(IDENTITY,dict(Path=Path,hashlib=hashlib,re=re,info=self.info))
+        exec(IDENTITY,dict(Path=Path,hashlib=hashlib,re=re,os=os,info=self.info))
 
     def test_real_source_identity(self):
         self.assertEqual(self.info['a08_integral_airframe'],'integral-v1')
@@ -49,7 +49,7 @@ class IntegralPages(unittest.TestCase):
 
     def test_actual_missing_component_and_marker_rejected(self):
         original=Path.cwd()
-        adapter=(ROOT/'scripts/ui/BastionStudioAdapter.gd').read_bytes()
+        adapter=(ROOT/'scripts/ui/BastionStudioAdapter.gd').read_bytes().replace(b'_a08_coated_requested',b'not_coated').replace(b'_a08_production_requested',b'not_production')
         with tempfile.TemporaryDirectory() as temp:
             folder=Path(temp)/'scripts/ui';folder.mkdir(parents=True)
             paths=[]

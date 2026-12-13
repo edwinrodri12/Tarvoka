@@ -53,7 +53,7 @@ class CoatedContract(unittest.TestCase):
             bad=dict(self.info);bad[key]='0'*64
             self.assertNotIn(COATED,self.menu(bad),key)
     def test_missing_component_marker_and_no_public_gate(self):
-        adapter=(ROOT/'scripts/ui/BastionStudioAdapter.gd').read_bytes()
+        adapter=(ROOT/'scripts/ui/BastionStudioAdapter.gd').read_bytes().replace(b'_a08_production_requested',b'not_production')
         original=Path.cwd()
         with tempfile.TemporaryDirectory() as temp:
             folder=Path(temp)/'scripts/ui';folder.mkdir(parents=True)

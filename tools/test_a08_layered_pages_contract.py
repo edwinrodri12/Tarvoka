@@ -173,4 +173,37 @@ class Replay(unittest.TestCase):
         self.sign(legacy)
         for k in ('RELIEF','AFT','SKIN','DORSAL','SATIN'):self.env['EXPECTED_A08_'+k+'_REVIEW']=''
         self.assertEqual(self.gate().returncode,0)
+    def production_fixture(self):
+        previous=self.seven_fixture()
+        self.env.update(EXPECTED_A08_RELEASE='1.11.0',EXPECTED_A08_INTEGRAL_COATED_REVIEW='coated-integral-v1',EXPECTED_A08_COATED_IDENTITY='d'*64,EXPECTED_A08_PRODUCTION_IDENTITY='e'*64)
+        extra=['check_a08_production_webgl.cjs','production/receipt.json']
+        for n in extra:
+            p=self.root/n;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(n)
+        names=legacy+layer+profile+integral+previous+extra
+        self.sign(names)
+        return names,extra
+    def test_production_signed_inventory_and_identity(self):
+        names,extra=self.production_fixture()
+        self.assertEqual(self.gate().returncode,0,self.gate().stderr)
+        for n in extra:
+            p=self.root/n;old=p.read_bytes();p.write_bytes(old+b'x')
+            self.assertNotEqual(self.gate().returncode,0,n);p.write_bytes(old)
+            self.sign([x for x in names if x!=n])
+            self.assertNotEqual(self.gate().returncode,0,n)
+            self.sign(names)
+        for key in ('EXPECTED_A08_INTEGRAL_COATED_REVIEW','EXPECTED_A08_COATED_IDENTITY','EXPECTED_A08_PRODUCTION_IDENTITY','EXPECTED_A08_INTEGRAL_LATCHES_REVIEW'):
+            old=self.env[key];self.env[key]=''
+            self.assertNotEqual(self.gate().returncode,0,key);self.env[key]=old
+    def test_production_public_receipt_required(self):
+        self.production_fixture()
+        start='          if [[ "${EXPECTED_A08_RELEASE:-}" == 1.11.0 ]]; then\n            node /tmp/a08-tested/check_a08_production_webgl.cjs'
+        end='\n      - name: Archive actual PUBLIC A08 desktop and mobile evidence'
+        self.assertEqual(w.count(start),1)
+        code=textwrap.dedent(w[w.index(start):w.index(end,w.index(start))])
+        env=dict(self.env,A08_PRODUCTION_EVIDENCE_DIR=str(self.root/'production'))
+        def run():return subprocess.run(['bash','-euo','pipefail','-c','node(){ :; }\n'+code],env=env,capture_output=True,text=True)
+        self.assertEqual(run().returncode,0)
+        (self.root/'production/receipt.json').unlink()
+        self.assertNotEqual(run().returncode,0)
+
 if __name__=='__main__':unittest.main()

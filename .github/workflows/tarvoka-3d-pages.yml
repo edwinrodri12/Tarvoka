@@ -4358,6 +4358,9 @@ jobs:
                               coat_keys=('a08_wing_coating_source_sha256','a08_coated_airframe_source_sha256')
                               if info.get('a08_integral_coated')=='coated-integral-v1' and all(re.fullmatch('[a-f0-9]{64}',info.get(key,'')) for key in coat_keys) and hashlib.sha256((info['a08_integral_latches_identity_sha256']+''.join(info[key] for key in coat_keys)).encode('ascii')).hexdigest()==info.get('a08_integral_coated_identity_sha256'):
                                   links.append('<a data-a08-integral-coated="integral-coated" href="?unidad=a08&amp;arte=revision-satinado&amp;morro=integral-coated">Integral revestido · revisión</a>')
+              if production_menu and not any('data-a08-integral-coated="integral-coated"' in link for link in links):
+                  production_menu=False
+                  links=[link.replace("Modelo final V1.11.0","Estándar") for link in links if 'data-a08-mode="base"' not in link]
               a08_menu = '<section id="tarvoka-a08-review-menu" hidden aria-label="Acabados de A08"><strong>' + ('A08 V1.11.0 · modelo oficial y archivo técnico' if production_menu else 'Acabados A08 · no finales') + '</strong>' + ''.join(links) + '</section>'
           a02_menu = """<script>
           (() => {
