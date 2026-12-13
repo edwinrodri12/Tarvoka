@@ -34,11 +34,12 @@ static func signature(mat:StandardMaterial3D)->Dictionary:
         return {}
     return {"key":var_to_bytes(key).hex_encode(),"actual":actual}
 
-static func share(model:Node3D,pool:Dictionary)->Dictionary:
+static func share(model:Node3D,pool:Dictionary,only_paths:Array[String]=[])->Dictionary:
     var result:Dictionary={"eligible":0,"reused":0,"unique":pool.size()}
     if not is_instance_valid(model) or not model.has_meta("m03_art_revision") or int(model.get_meta("m03_lod",13)) not in [6,8] or not model.has_node("Buque"):
         return result
     var excluded:Dictionary={}
+    var selected:Dictionary={}
     var parts:Array[MeshInstance3D]=[]
     for child in model.find_children("*","MeshInstance3D",true,false):
         var part:=child as MeshInstance3D
@@ -50,6 +51,8 @@ static func share(model:Node3D,pool:Dictionary)->Dictionary:
             excluded[material.get_instance_id()]=true
         else:
             parts.append(part)
+            if path in only_paths:
+                selected[material.get_instance_id()]=true
     # A resource shared with any excluded node must stay model-local.
     # Compute each material signature once per model, not once per mesh.
     var resolved:Dictionary={}
@@ -58,6 +61,8 @@ static func share(model:Node3D,pool:Dictionary)->Dictionary:
         if mat==null or excluded.has(mat.get_instance_id()):
             continue
         var id:int=mat.get_instance_id()
+        if not only_paths.is_empty() and not selected.has(id):
+            continue
         if not resolved.has(id):
             var sig:Dictionary=signature(mat)
             if sig.is_empty():
