@@ -75,7 +75,8 @@ jobs:
               assert row["poses"]==36 and set(row["shells"])=={"-1","1"}
               for shell in row["shells"].values():
                   assert shell["vertices"]==26 and shell["triangles"]==48
-                  assert abs(shell["min_offset"]+.007)<.0001 and abs(shell["max_offset"]-.031)<.0001
+                  assert abs(shell["min_offset"]+.007)<.0001 and abs(shell["max_offset"]-.022)<.0001
+                  assert shell["dense_front_samples"]==1224 and shell["dense_front_min"]>.003
                   assert shell["front_samples"]==32 and shell["front_min"]>.002
           finish=p.parent/"guard-finish-integration"
           z=json.loads((finish/"receipt.json").read_text())
