@@ -6,6 +6,7 @@ run on a genuine 16 KiB device separately. Compressed .so ZIP offsets are
 not direct-mapping offsets and cannot repair a 4 KiB ELF.
 """
 import argparse
+import hashlib
 import io
 import json
 import re
@@ -13,7 +14,13 @@ import struct
 import zipfile
 from pathlib import Path
 
-from audit_qa_apk_signatures import need, sha
+def need(ok, msg):
+    if not ok:
+        raise ValueError(msg)
+
+
+def sha(raw):
+    return hashlib.sha256(raw).hexdigest()
 
 PAGE = 16384
 MACHINES = {'arm64-v8a':183, 'x86_64':62}
