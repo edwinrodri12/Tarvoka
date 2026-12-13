@@ -11,6 +11,7 @@ var faction_picker:OptionButton
 var lod_picker:OptionButton
 var damage_picker:OptionButton
 var _model:Node3D
+var _faction:int=0
 var _stage:int=0
 var _action:String="idle"
 var _phase:float=0.0
@@ -31,7 +32,7 @@ func _ready()->void:
     faction_picker.add_item("Neutral")
     for faction in Style.FACTIONS:
         faction_picker.add_item(str(faction["name"]))
-    faction_picker.select(1)
+    faction_picker.select(_faction+1)
     faction_picker.fit_to_longest_item=false
     _button(faction_picker)
     add_child(faction_picker)
@@ -42,7 +43,7 @@ func _ready()->void:
     lod_picker.name="LOD"
     for caption in ["LOD6 · Ligero","LOD8 · Táctico","LOD13 · Inspección"]:
         lod_picker.add_item(caption)
-    lod_picker.select(2)
+    lod_picker.select(LEVELS.find(int(_model.get_meta("m08_lod",13))) if _valid(_model) else 2)
     lod_picker.fit_to_longest_item=false
     _button(lod_picker)
     lod_picker.size_flags_stretch_ratio=2.0
@@ -84,7 +85,12 @@ func _selector_changed(_index:int)->void:
         rebuild_requested.emit(faction_picker.selected-1,LEVELS[lod_picker.selected])
 
 func _valid(model:Node3D)->bool:
-    return is_instance_valid(model) and model.has_meta("m08_art_revision") and model.has_node("Buque/SensorGiratorio") and model.has_node("Buque/Impacto") and model.has_node("Buque/Dano/Humo") and model.has_node("Estela") and int(model.get_meta("m08_lod",-1)) in LEVELS
+    if not is_instance_valid(model) or not model.has_meta("m08_art_revision") or int(model.get_meta("m08_lod",-1)) not in LEVELS:
+        return false
+    for path in ["Buque","Buque/SensorGiratorio","Buque/Impacto","Buque/Dano","Buque/Dano/Marca","Buque/Dano/Humo","Buque/Dano/Fuego","Buque/Propulsor_-1/Rotor","Buque/Propulsor_1/Rotor","Estela"]:
+        if not model.get_node_or_null(path) is Node3D:
+            return false
+    return true
 
 func attach_model(model:Node3D,faction:int=-1)->bool:
     if not _valid(model) or faction< -1 or faction>=Style.FACTIONS.size():
@@ -92,6 +98,7 @@ func attach_model(model:Node3D,faction:int=-1)->bool:
     if is_instance_valid(_model) and _model!=model:
         _release(_model)
     _model=model
+    _faction=faction
     if faction_picker!=null:
         faction_picker.select(faction+1)
         lod_picker.select(LEVELS.find(int(model.get_meta("m08_lod"))))
@@ -116,6 +123,9 @@ func detach_model()->void:
     _reset(0,0.0)
     if damage_picker!=null:
         damage_picker.select(0)
+
+func _exit_tree()->void:
+    detach_model()
 
 func _reset(stage:int,phase:float)->void:
     _stage=stage
