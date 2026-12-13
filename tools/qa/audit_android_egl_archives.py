@@ -22,12 +22,58 @@ FRAMES = ('launch', 'battle-initial', 'battle-first', 'command', 'battle-saved',
 TOUCHES = ('home', 'end_initial', 'menu_after_first', 'save', 'resume', 'end_after_first', 'home_relaunch', 'end_relaunch')
 CHECKPOINTS = {'resume-auto':'first', 'resume-manual':'manual', 'second-manual':'manual',
                'cold-auto':'second', 'cold-manual':'manual', 'third-manual':'manual'}
-NETWORK = {'before-launch', 'after-launch-initial', 'before-background', 'background',
-           'before-launch-resume', 'after-launch-resume', 'before-force-stop', 'after-force-stop',
-           'before-launch-cold', 'after-launch-cold', 'final'} | {
-    'frame-'+name for name in FRAMES} | {'save-'+name for name in ('first','manual','second','third')} | {
-    'checkpoint-'+name for name in CHECKPOINTS} | {phase+'-tap-'+name for name in TOUCHES for phase in ('before','after')}
+# The original 295a8b6 harness checks every boundary in this order.
+NETWORK_ORDER = (
+    'before-launch', 'after-launch-initial', 'frame-launch',
+    'before-tap-home', 'after-tap-home', 'frame-battle-initial',
+    'before-tap-end_initial', 'after-tap-end_initial', 'save-first',
+    'frame-battle-first', 'before-tap-menu_after_first',
+    'after-tap-menu_after_first', 'frame-command',
+    'before-tap-save', 'after-tap-save', 'save-manual',
+    'before-tap-resume', 'after-tap-resume', 'frame-battle-saved',
+    'before-background', 'background', 'before-launch-resume',
+    'after-launch-resume', 'frame-battle-resumed',
+    'checkpoint-resume-auto', 'checkpoint-resume-manual',
+    'before-tap-end_after_first', 'after-tap-end_after_first', 'save-second',
+    'checkpoint-second-manual', 'frame-battle-second',
+    'before-force-stop', 'after-force-stop', 'before-launch-cold',
+    'after-launch-cold', 'frame-cold-home', 'checkpoint-cold-auto',
+    'checkpoint-cold-manual', 'before-tap-home_relaunch',
+    'after-tap-home_relaunch', 'frame-battle-cold',
+    'before-tap-end_relaunch', 'after-tap-end_relaunch', 'save-third',
+    'checkpoint-third-manual', 'frame-battle-third', 'final',
+)
+NETWORK = frozenset(NETWORK_ORDER)
 
+
+def is_offline(value):
+    require(isinstance(value, dict) and set(value) == {'airplane', 'wifi', 'connectivity'} and
+            all(isinstance(v, str) for v in value.values()), 'Invalid network evidence fields/types')
+    active = re.findall(r'^\s*Active default network:\s*(.*?)\s*$', value['connectivity'], re.M)
+    return value['airplane'].strip() == 'enabled' and value['wifi'].strip() == '0' and active == ['none']
+
+
+def audit_network(run, proof):
+    """Separate bounded rejected preflight from all mandatory offline boundaries."""
+    require(isinstance(proof, dict) and set(proof) == {'mode', 'snapshots'} and proof['mode'] == 'offline' and
+            isinstance(proof['snapshots'], dict), 'Invalid offline network receipt')
+    snapshots = proof['snapshots']
+    require(tuple(snapshots) == NETWORK_ORDER, 'Network inventory/order mismatch')
+    expected = {'android/network-'+n+'.json' for n in NETWORK_ORDER}
+    observed = {n for n in run.namelist() if n.startswith('android/network-') and n.endswith('.json')}
+    extras = observed - expected
+    # The harness attempts at most 30 times and must eventually succeed.
+    # Rejected pre-launch snapshots are not included in its positive receipts.
+    require(expected <= observed and len(extras) <= 29 and
+            extras == {f'android/network-preflight-reject-{i:02d}.json' for i in range(1, len(extras)+1)},
+            'Network inventory or preflight sequence mismatch')
+    for name in sorted(extras):
+        require(not is_offline(obj(run, name)), 'Preflight rejection is already offline: '+name)
+    for name, digest in snapshots.items():
+        raw = read(run, 'android/network-'+name+'.json')
+        value = strict_receipt(raw.decode())
+        require(sha(raw) == digest and is_offline(value), 'Invalid offline receipt: '+name)
+    return len(snapshots), len(extras)
 
 def sha(raw):
     return hashlib.sha256(raw).hexdigest()
@@ -102,12 +148,7 @@ def audit(build_path, runtime_path, build_digest, runtime_digest, variant, *, ve
         require(receipt['saves']['first'] == receipt['saves']['manual'], 'First manual save differs')
         for key,source in CHECKPOINTS.items():
             require(sha(read(run,'android/'+key+'.json')) == receipt['checkpoints'][key] == receipt['saves'][source], 'Save checkpoint mismatch: '+key)
-        snapshots = receipt['network']['snapshots']
-        require(set(snapshots) == NETWORK and {n for n in run.namelist() if n.startswith('android/network-') and n.endswith('.json')} == {'android/network-'+n+'.json' for n in NETWORK}, 'Network inventory mismatch')
-        for name,digest in snapshots.items():
-            raw = read(run,'android/network-'+name+'.json')
-            value = strict_receipt(raw.decode())
-            require(sha(raw) == digest and value['airplane'] == 'enabled' and value['wifi'] == '0' and re.findall(r'^\s*Active default network: (.+)$',value['connectivity'],re.M) == ['none'], 'Invalid offline receipt: '+name)
+        snapshot_count, preflight_count = audit_network(run, receipt['network'])
         count, rejected = 0,0
         for stage in FRAMES:
             trace = obj(run,'android/'+stage+'-trace.json')
@@ -141,7 +182,7 @@ def audit(build_path, runtime_path, build_digest, runtime_digest, variant, *, ve
             visual = replay(run, ref, pid, cold)
         return dict(visual_replay=visual, scope='Archived matched APK and receipt integrity; not pixel, signature, causal or hardware certification', variant=variant,
                     apk_sha256=hashes, apk_entries=len(a), changed_entries=sorted(changed), other_dex=len(other_dex),
-                    original_pid=pid,cold_pid=cold,offline_snapshots=len(snapshots),save_receipts=len(saves)+len(CHECKPOINTS),
+                    original_pid=pid,cold_pid=cold,offline_snapshots=snapshot_count,offline_preflight_rejections=preflight_count,save_receipts=len(saves)+len(CHECKPOINTS),
                     frame_stages=len(FRAMES),frame_attempts=count,rejected_attempts=rejected,
                     resumed_frame_sha256=sha(read(run,'android/battle-resumed.png',32*1024*1024)),
                     egl_bad_surface_warnings=len(errors),renewal_markers=len(renewals),renewal_after_warning=any(e<r for e in errors for r in renewals))

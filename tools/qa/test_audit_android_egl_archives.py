@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from zipfile import ZipFile
 
-from audit_android_egl_archives import audit, sha, DEX, SIGNATURES, FRAMES, NETWORK, CHECKPOINTS
+from audit_android_egl_archives import audit, sha, DEX, SIGNATURES, FRAMES, NETWORK_ORDER, CHECKPOINTS
 
 
 def dump(value):
@@ -54,7 +54,7 @@ class ArchiveTests(unittest.TestCase):
             raw = next(v for n,v in run.items() if n.endswith('.json') and sha(v)==saves[source])
             run['android/'+key+'.json']=raw;checkpoints[key]=sha(raw)
         snapshots = {}
-        for name in NETWORK:
+        for name in NETWORK_ORDER:
             raw=dump(dict(airplane='enabled',wifi='0',connectivity='Active default network: none\n'))
             run['android/network-'+name+'.json']=raw;snapshots[name]=sha(raw)
         for stage in FRAMES:
@@ -99,6 +99,45 @@ class ArchiveTests(unittest.TestCase):
         build,run=self.fixture();raw=dump(dict(airplane='enabled',wifi='0',connectivity='Active default network: 1\n'));run[key]=raw
         receipt=json.loads(run['android/active-battle-receipt.json']);receipt['network']['snapshots']['final']=sha(raw);run['android/active-battle-receipt.json']=dump(receipt)
         with self.assertRaisesRegex(ValueError,'Invalid offline receipt'):self.verify(build,run)
+
+    def preflight(self, connected=True):
+        return dump(dict(airplane='enabled',wifi='0',connectivity='Active default network: '+('100' if connected else 'none')+'\n'))
+
+    def test_preflight_rejections_kept_separate(self):
+        build,run=self.fixture()
+        self.assertEqual(self.verify(build,run)['offline_preflight_rejections'],0)
+        for i in range(1,30):
+            run[f'android/network-preflight-reject-{i:02d}.json']=self.preflight()
+        result=self.verify(build,run)
+        self.assertEqual(result['offline_preflight_rejections'],29)
+        self.assertEqual(result['offline_snapshots'],47)
+
+    def test_preflight_inventory_gap_limit_and_unknown(self):
+        for names in (['android/network-preflight-reject-02.json'],
+                      ['android/network-preflight-reject-1.json'],
+                      ['android/network-unexpected.json'],
+                      [f'android/network-preflight-reject-{i:02d}.json' for i in range(1,31)]):
+            build,run=self.fixture();run.update({n:self.preflight() for n in names})
+            with self.subTest(names=names),self.assertRaisesRegex(ValueError,'Network inventory'):
+                self.verify(build,run)
+
+    def test_preflight_false_rejection_and_malformed(self):
+        for raw in (self.preflight(False),b'{}',b'[]',b'{"airplane":"enabled","wifi":0,"connectivity":"Active default network: 100"}'):
+            build,run=self.fixture();run['android/network-preflight-reject-01.json']=raw
+            with self.subTest(raw=raw),self.assertRaises(ValueError):self.verify(build,run)
+
+    def test_preflight_cannot_replace_positive_boundary(self):
+        build,run=self.fixture();run['android/network-preflight-reject-01.json']=self.preflight()
+        del run['android/network-before-launch.json']
+        with self.assertRaisesRegex(ValueError,'Network inventory'):self.verify(build,run)
+
+    def test_network_order_and_fields(self):
+        build,run=self.fixture();key='android/active-battle-receipt.json';r=json.loads(run[key])
+        r['network']['snapshots']=dict(reversed(list(r['network']['snapshots'].items())));run[key]=dump(r)
+        with self.assertRaisesRegex(ValueError,'Network inventory/order'):self.verify(build,run)
+        build,run=self.fixture();raw=dump(dict(airplane='enabled',wifi='0',connectivity='Active default network: none\n',extra='unexpected'))
+        run['android/network-final.json']=raw;r=json.loads(run[key]);r['network']['snapshots']['final']=sha(raw);run[key]=dump(r)
+        with self.assertRaisesRegex(ValueError,'Invalid network evidence'):self.verify(build,run)
 
     def test_frame_hash_pid_and_final(self):
         for name,value in (('android/battle-resumed-attempt-01.png',b'changed'),('android/battle-resumed.png',b'changed')):
