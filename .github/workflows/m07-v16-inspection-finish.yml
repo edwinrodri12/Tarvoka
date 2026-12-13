@@ -62,3 +62,30 @@ jobs:
           path: build/qa/m07-v16-inspection/
           if-no-files-found: warn
           retention-days: 14
+      - name: Validate actual animated M07 Studio camera framing
+        run: |
+          set -euo pipefail
+          out=build/qa/m07-v16-frame
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/checkout.txt"
+          sha256sum scripts/ui/M07LandingShipV1.gd scripts/ui/M07InspectionSurfaceV16.gd scripts/ui/M07InspectionMechanismsV16.gd scripts/ui/M07InspectionDamageV16.gd scripts/ui/M07InspectionFinishV16.gd scripts/ui/M07StudioFrameV16.gd tests/diagnose_m07_studio_frame_v16.gd > "$out/source-sha256.txt"
+          timeout 300s xvfb-run -a -s '-screen 0 1440x1000x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/diagnose_m07_studio_frame_v16.gd 2>&1 | tee "$out/frame.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' "$out/frame.log"; then exit 1; fi
+          grep -F 'PASS M07 STUDIO FRAME: continuous rigid sweep, 36 actual camera fits' "$out/frame.log"
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          r=json.loads(Path("build/qa/m07-v16-frame/report.json").read_text())
+          assert r["failures"]==0 and len(r["cases"])==36
+          assert {(c["tag"],tuple(c["size"]),c["keep"]) for c in r["cases"]}=={(f"{m}-{l}",s,k) for m in ("baseline","candidate") for l in (6,8,13) for s in ((966,720),(530,390),(420,720)) for k in (0,1)}
+          assert sum(c["phase_sweep"] for c in r["cases"])==4
+          assert all(c["envelope_points"]>100 and all(0<x<=1.001 for x in c["healthy_coverage"]) for c in r["cases"])
+          print("PASS independent M07 Studio framing inventory")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m07-v16-corrected-studio-frame
+          path: build/qa/m07-v16-frame/
+          if-no-files-found: ignore
+          retention-days: 14
