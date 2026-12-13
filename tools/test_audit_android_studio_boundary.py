@@ -50,6 +50,8 @@ class BoundaryFixtures(unittest.TestCase):
                "qa_android_engineer/runner.gdc",
                "lifecycle-input/battle-reference.json",
                "battle-reference.sha256",
+               "pending-reference.json",
+               "pending-reference.sha256",
                "artifacts/android_playable/frame-receipt.json")
         for apk in (False, True):
             for name in bad:

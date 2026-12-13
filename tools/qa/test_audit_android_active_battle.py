@@ -15,6 +15,8 @@ import android_active_battle_lifecycle as qa
 from check_android_playable_frames import inspect
 from check_android_menu_transition import difference_fraction
 from test_android_active_battle_host import reference, encoded
+from test_android_battle_focus import sample as focus_sample
+import android_battle_focus as focus_proof
 
 SHA = "a"*40
 
@@ -70,12 +72,18 @@ class AuditTests(unittest.TestCase):
             source=audit.SAVES[key][0]
             shutil.copyfile(root/(source+".json"),root/(name+".json"))
             checks[name]=saved[key]
-        write(root/"active-battle-receipt.json",dict(schema=2,status="PASS",physical_phone=False,
-              apk_sha256=apk_sha,original_pid="111",cold_pid="333",saves=saved,checkpoints=checks))
+        write(root/"startup-preflight.json",dict(broadcast_idle="All broadcast queues are idle!",
+              samples=[dict(boot_completed="1",bootanim="stopped",game_pid="",windows="mCurrentFocus=Window{ launcher/.Home}") for _ in range(3)]))
+        for stage,pid in (("initial","111"),("resume","111"),("cold","333")):
+            (root/(stage+"-launch.txt")).write_text("Status: ok\n")
+            (root/(stage+"-pid.txt")).write_text(pid+"\n")
+        receipt=dict(schema=5,status="PASS",physical_phone=False,network={"mode":"normal","snapshots":{}},
+              startup_sha256=audit.digest(root/"startup-preflight.json"),
+              apk_sha256=apk_sha,original_pid="111",cold_pid="333",saves=saved,checkpoints=checks)
         for name,value in {"device-qemu.txt":"1\n0","device-abis.txt":"x86_64,x86","device-sdk.txt":"33",
                            "initial-packages.txt":"","install.txt":"Success","launcher.txt":qa.PKG+"/.Game",
                            "background-activities.txt":"mResumedActivity: com.android.launcher/.Home",
-                           "events.txt":"","final-logcat.txt":""}.items():
+                           "events.txt":"","final-logcat.txt":"","network-mode.txt":"normal\n"}.items():
             (root/name).write_text(value)
         for mode in ("home","command","battle"): pattern(cls.template/(mode+".png"),mode)
         for stage,(previous,changed) in audit.STAGES.items():
@@ -87,7 +95,10 @@ class AuditTests(unittest.TestCase):
             evidence=inspect(dest)
             delta=difference_fraction(root/(previous+".png"),dest) if previous else None
             rows=[]
+            pid="333" if stage in ("cold-home","battle-cold","battle-third") else "111"
+            write(root/f"focus-{stage}-accepted.json",focus_sample(pid))
             for i in (1,2):
+                write(root/f"focus-{stage}-attempt-{i:02d}.json",focus_sample(pid))
                 name=f"{stage}-attempt-{i:02d}.png"
                 shutil.copyfile(dest,root/name)
                 rows.append(dict(file=name,pid="333" if stage in ("cold-home","battle-cold","battle-third") else "111",
@@ -101,6 +112,9 @@ class AuditTests(unittest.TestCase):
                   pid="333" if name in ("home_relaunch","end_relaunch") else "111"))
             for suffix in ("before","after"):
                 shutil.copyfile(cls.template/"home.png",root/f"{name}-{suffix}-tap.png")
+                write(root/f"focus-tap-{name}-{suffix}.json",focus_sample("333" if name in ("home_relaunch","end_relaunch") else "111"))
+        receipt["focus"]=focus_proof.manifest(root)
+        write(root/"active-battle-receipt.json",receipt)
 
     def case(self,mutation=None,error=None):
         with tempfile.TemporaryDirectory() as temp:
@@ -117,8 +131,11 @@ class AuditTests(unittest.TestCase):
                 self.assertEqual(len(result["frames"]),10)
                 self.assertEqual(result["taps"],8)
                 self.assertEqual(len(result["checkpoints"]),6)
+                self.assertEqual(result["focus_samples"],46)
 
     def test_valid_archive(self): self.case()
+    def test_bad_launch_pid(self):
+        self.case(lambda a,b,c:(c/"resume-pid.txt").write_text("222"),"Launch evidence mismatch")
     def test_wrong_apk(self):
         self.case(lambda a,b,c:(a/audit.APK).write_bytes(b"changed"),"APK digest mismatch")
     def test_reference_identity(self):
@@ -143,6 +160,16 @@ class AuditTests(unittest.TestCase):
         self.case(mutate,"Trace filename/PID mismatch")
     def test_external_vs_game_anr(self):
         self.case(lambda a,b,c:(c/"events.txt").write_text("am_anr: "+qa.PKG),"Game crash/ANR")
+    def test_focus_archive_rejects_foreign_dialog_with_rehashed_receipt(self):
+        def mutate(a,b,c):
+            path=c/"focus-battle-resumed-accepted.json"
+            data=json.loads(path.read_text())
+            data["windows"]="mCurrentFocus=Window{2 u0 Application Not Responding: com.google.android.apps.nexuslauncher}"
+            write(path,data)
+            receipt=c/"active-battle-receipt.json"
+            v=json.loads(receipt.read_text());v["focus"]=focus_proof.manifest(c);write(receipt,v)
+        self.case(mutate,"EMULATOR_INFRASTRUCTURE_FAILURE")
+
     def test_wrong_surface_with_consistent_hash(self):
         def mutate(a,b,c):
             p=c/"command-trace.json";rows=json.loads(p.read_text())
