@@ -1,0 +1,80 @@
+name: TARVOKA Guard all-faction native visual gallery
+on:
+  push:
+    branches: ['qa/guard-full-visual-gallery-20261213']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gallery:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Render full actual studio model with eight factions and actions
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
+          out=build/qa/guard-full-visual-gallery
+          mkdir -p "$out"
+          sha256sum scripts/ui/InfantryGuard*.gd scripts/ui/BastionStudioAdapter.gd tests/test_guard_full_visual_gallery.gd > "$out/source.sha256"
+          timeout 240s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          timeout 600s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_guard_full_visual_gallery.gd 2>&1 | tee "$out/native.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/native.log"; then exit 1; fi
+          grep -Fq 'PASS GUARD FULL VISUAL GALLERY' "$out/native.log"
+          sha256sum -c "$out/source.sha256"
+          python3 - <<'PY'
+          import json,os,hashlib
+          from pathlib import Path
+          from PIL import Image,ImageDraw,ImageChops
+          p=Path('build/qa/guard-full-visual-gallery')
+          r=json.loads((p/'receipt.json').read_text())
+          assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
+          assert [x['faction'] for x in r['rows']]==list(range(8))
+          assert all(len(x['shots'])==6 and x['exact_warm'] is True for x in r['rows'])
+          expected={f'f{i}_{k}.png' for i in range(8) for k in ('front','oblique','rear','move','attack','damage','comparison_full','comparison_base','comparison_warm')}
+          assert {x.name for x in p.glob('*.png')}==expected
+          hashes={}
+          for name in sorted(expected):
+              raw=(p/name).read_bytes()
+              with Image.open(p/name) as im:
+                  assert im.format=='PNG' and min(im.size)>300
+                  rgb=im.convert('RGB')
+                  assert len(rgb.getcolors(rgb.width*rgb.height))>32,name
+              hashes[name]=hashlib.sha256(raw).hexdigest()
+          for i in range(8):
+              a,b,c=[Image.open(p/f'f{i}_comparison_{k}.png').convert('RGBA') for k in ('base','full','warm')]
+              assert b.tobytes()==c.tobytes() and a.tobytes()!=b.tobytes()
+          # Actual renders only: contact sheets contain no synthetic art.
+          for kind,cols in [('factions',('front','oblique','rear')),('actions',('move','attack','damage')),('comparison',('comparison_base','comparison_full'))]:
+              tw,th=420,320
+              sheet=Image.new('RGB',(len(cols)*tw,8*(th+24)),(15,23,31))
+              draw=ImageDraw.Draw(sheet)
+              for i in range(8):
+                  for j,k in enumerate(cols):
+                      im=Image.open(p/f'f{i}_{k}.png').convert('RGB')
+                      im.thumbnail((tw,th))
+                      x=j*tw+(tw-im.width)//2;y=i*(th+24)
+                      sheet.paste(im,(x,y))
+                      draw.text((j*tw+10,y+th+3),f'FACTION {i+1} | {k.upper()}',fill=(220,232,240))
+              sheet.save(p/f'gallery-{kind}.png')
+          (p/'independent-audit.json').write_text(json.dumps({'source_commit':r['source_commit'],'frames':len(expected),'exact_warm_returns':8,'hashes':hashes},indent=2))
+          print('PASS 72 actual frames; eight exact warm returns; three contact sheets')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guard-full-visual-gallery
+          path: build/qa/guard-full-visual-gallery/
+          if-no-files-found: error
