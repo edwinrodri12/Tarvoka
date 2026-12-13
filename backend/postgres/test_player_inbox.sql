@@ -51,7 +51,7 @@ BEGIN
     END IF;
     FOR item_ IN SELECT value FROM jsonb_array_elements((first_->'items')||(second_->'items')) LOOP
         IF (SELECT count(*) FROM jsonb_object_keys(item_))<>7
-           OR NOT item_ ?& ARRAY['id','opponent','ruleset','revision','seat','active_seat','winner']
+           OR NOT (item_ ?& ARRAY['id','opponent','ruleset','revision','seat','active_seat','winner'])
            OR item_->>'opponent'<>b::text OR item_->>'active_seat'<>'1'
            OR item_->>'winner'<>'-1'
            OR (item_->>'seat')::int<>(item_->>'revision')::int%2 THEN
@@ -66,7 +66,7 @@ BEGIN
     END IF;
     FOR item_ IN SELECT value FROM jsonb_array_elements(invites_->'items') LOOP
         IF (SELECT count(*) FROM jsonb_object_keys(item_))<>6
-           OR NOT item_ ?& ARRAY['id','opponent','ruleset','template','direction','expires_epoch']
+           OR NOT (item_ ?& ARRAY['id','opponent','ruleset','template','direction','expires_epoch'])
            OR item_->>'opponent'<>b::text THEN
             RAISE EXCEPTION 'bad or private invitation summary';
         END IF;
