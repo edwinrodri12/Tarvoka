@@ -55,10 +55,29 @@ jobs:
           set -euo pipefail
           PROJECT="$RUNNER_TEMP/tarvoka-pending-source"
           export TARVOKA_PENDING_REFERENCE="$PWD/evidence/pending-reference.json"
-          python3 "$PROJECT/tools/run_isolated_godot_qa.py" --project "$PROJECT" --godot /tmp/Godot_v4.3-stable_linux.x86_64 \
-            --timeout 150 --require-receipt tests/test_android_pending_order_reference.gd \
-            'PASS pending order reference: cancellation, two real moves, uncommitted cold reset and save parity' \
-            tests/test_android_pending_order_reference.gd | tee evidence/reference.log
+          # Keep the exact native runner and source manifest intact. Preserve
+          # partial subprocess output if Godot exits no SceneTree on assertion.
+          python3 - "$PROJECT" 2>&1 <<'PY' | tee evidence/reference.log
+          import subprocess, sys
+          from pathlib import Path
+          project=Path(sys.argv[1])
+          sys.path.insert(0,str(project/"tools"))
+          import run_isolated_godot_qa as runner
+          execute=runner.execute
+          def traced(*args,**kwargs):
+              try:
+                  return execute(*args,**kwargs)
+              except subprocess.TimeoutExpired as error:
+                  for name,value in (("stdout",error.stdout),("stderr",error.stderr)):
+                      if value:
+                          print("QA timeout partial "+name+":",flush=True)
+                          print((value.decode("utf-8","replace") if isinstance(value,bytes) else str(value))[-65536:],flush=True)
+                  raise
+          runner.execute=traced
+          script="tests/test_android_pending_order_reference.gd"
+          sys.exit(runner.run(project,"/tmp/Godot_v4.3-stable_linux.x86_64",[script],timeout=75,
+              requirements=[(script,"PASS pending order reference: cancellation, two real moves, uncommitted cold reset and save parity")]))
+          PY
           test -s "$TARVOKA_PENDING_REFERENCE"
           python3 -m pip install Pillow==11.3.0
           python3 -m py_compile "$PROJECT/tools/qa/android_pending_order_trial.py"
