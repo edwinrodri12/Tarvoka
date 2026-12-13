@@ -1,12 +1,13 @@
 """Host-only controls for pre-touch denial, focus and archived receipt replay."""
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 from PIL import Image
 from check_android_menu_identity import TEMPLATES, VIEWPORT, unpack_mask
-from check_android_menu_tap import PACKAGE, POINTS, replay, touch
+from check_android_menu_tap import PACKAGE, POINTS, replay, replay_system_back, touch
 
 
 def render(path, target):
@@ -46,7 +47,9 @@ class Device:
         if args == ('exec-out','screencap','-p'):
             self.captured = True
             return self.png.read_bytes()
-        if args[:3] == ('shell','input','tap'):
+        if args[:3] == ('shell','input','tap') or args == ('shell','input','keyevent','KEYCODE_BACK'):
+            if self.fault == 'dispatch':
+                raise subprocess.CalledProcessError(1, args)
             return b''
         raise AssertionError(args)
 
@@ -86,6 +89,35 @@ class MenuTapTests(unittest.TestCase):
                 device = Device(self.root/'home.png',fault)
                 with self.assertRaises(ValueError): touch(self.root,'home','111',device)
                 self.assertFalse(device.taps)
+
+    def test_system_back_is_fixed_to_settings(self):
+        device = Device(self.root/'settings.png')
+        result = touch(self.root,'settings','111',device,system_back=True)
+        self.assertEqual(device.calls[-1],('shell','input','keyevent','KEYCODE_BACK'))
+        self.assertEqual(result['method'],'KEYCODE_BACK')
+        self.assertIsNone(result['physical'])
+        self.assertFalse(device.taps)
+        wrong = Device(self.root/'home.png')
+        with self.assertRaisesRegex(ValueError,'only permitted from Settings'):
+            touch(self.root,'home','111',wrong,system_back=True)
+        self.assertFalse(wrong.calls)
+
+    def test_dispatch_failure_cannot_leave_success_receipt(self):
+        for target,back in (('home',False),('settings',True)):
+            path = self.root/f'pre-tap-{target}.json'
+            touch(self.root,target,'111',Device(self.root/(target+'.png')),system_back=back)
+            self.assertTrue(path.exists())
+            with self.subTest(target=target), self.assertRaises(subprocess.CalledProcessError):
+                touch(self.root,target,'111',Device(self.root/(target+'.png'),'dispatch'),system_back=back)
+            self.assertFalse(path.exists())
+
+    def test_back_replay_rejects_tap_substitution(self):
+        touch(self.root,'home','111',Device(self.root/'home.png'))
+        touch(self.root,'settings','111',Device(self.root/'settings.png'),system_back=True)
+        self.assertEqual(replay_system_back(self.root,'111')['settings']['method'],'KEYCODE_BACK')
+        touch(self.root,'settings','111',Device(self.root/'settings.png'))
+        with self.assertRaisesRegex(ValueError,'System Back pre-action receipt mismatch'):
+            replay_system_back(self.root,'111')
 
     def test_replay_and_mutations(self):
         (self.root/'launch-pid.txt').write_text('111')
