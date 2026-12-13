@@ -16,6 +16,10 @@ var _voice_serial:=0
 var _weather: AudioStreamPlayer
 var _weather_mode := ""
 var _weather_target := -60.0
+var _environment_cue := ""
+var _environment_pending := ""
+var _environment_gain := -60.0
+var _environment_transition:=false
 var _thunder_clock := 12.0
 var _pending: Array[Dictionary] = []
 var _local_rng := RandomNumberGenerator.new()
@@ -194,29 +198,69 @@ func play_move(role: String, weather: String, terrain: String="") -> void:
 func scope_epoch() -> int:
     return _scope_epoch
 
-func set_weather(mode: String, active: bool) -> void:
+# Public visual biome only. Weather takes precedence over background ambience.
+static func ambience_for(mode: String, biome: String) -> String:
+    if mode=="rain":
+        return "rain"
+    if mode=="snow" or biome=="winter":
+        return "snow_wind"
+    if biome=="coastal":
+        return "waves"
+    if biome in ["canyon","desert"]:
+        return "wind"
+    return ""
+
+static func ambience_gain(cue: String) -> float:
+    match cue:
+        "rain": return -25.0
+        "snow_wind": return -31.0
+        "waves": return -30.0
+        "wind": return -34.0
+    return -60.0
+
+func set_weather(mode: String, active: bool, biome: String="temperate") -> void:
+    var was_active: bool=_active
     _active=active
     if _weather==null:
         return
     if not active or not enabled or _suspended:
-        stop_all()
-        return
-    if DisplayServer.get_name()=="headless":
+        if was_active or not _pending.is_empty() or _weather.playing:
+            stop_all()
+        _active=false
         return
     if mode!=_weather_mode:
         _weather_mode=mode
-        _weather.stop()
-        _weather_target=-60.0
         _thunder_clock=12.0
-        var cue: String="rain" if mode=="rain" else ("snow_wind" if mode=="snow" else "")
-        if not cue.is_empty():
-            _weather.stream=Bank.clip(cue)
-            _weather.volume_db=-60.0
-            _weather_target=-25.0 if mode=="rain" else -31.0
-            _weather.play()
+    var cue: String=ambience_for(mode,biome)
+    if DisplayServer.get_name()=="headless":
+        return
+    if cue==_environment_pending and _environment_transition:
+        return
+    if cue==_environment_cue:
+        _environment_pending=cue
+        _environment_transition=false
+        _weather_target=ambience_gain(cue)
+        return
+    _environment_pending=cue
+    _environment_gain=ambience_gain(cue)
+    if _weather.playing:
+        _environment_transition=true
+        _weather_target=-60.0
+    else:
+        _start_pending_ambience()
+
+func _start_pending_ambience() -> void:
+    _weather.stop()
+    _environment_cue=_environment_pending
+    _environment_transition=false
+    _weather_target=_environment_gain
+    if not _environment_cue.is_empty():
+        _weather.stream=Bank.clip(_environment_cue)
+        _weather.volume_db=-60.0
+        _weather.play()
 
 func _process(delta: float) -> void:
-    if not _active or not enabled or _suspended:
+    if not _active or not enabled or _suspended or not is_finite(delta) or delta<0.0:
         return
     # Preserve chronological order if one frame crosses multiple events.
     for event in _pending:
@@ -240,7 +284,9 @@ func _process(delta: float) -> void:
                     break
     if is_instance_valid(_weather) and _weather.playing:
         _weather.volume_db=move_toward(_weather.volume_db,_weather_target,delta*35.0)
-        if _weather_mode=="rain":
+        if _environment_transition and _weather.volume_db<=-59.9:
+            _start_pending_ambience()
+        if _weather_mode=="rain" and _environment_cue=="rain" and not _environment_transition:
             _thunder_clock-=delta
             if _thunder_clock<=0.0:
                 play_cue("thunder",-24.0)
@@ -261,3 +307,8 @@ func stop_all() -> void:
     if is_instance_valid(_weather):
         _weather.stop()
     _weather_mode=""
+    _environment_cue=""
+    _environment_pending=""
+    _environment_transition=false
+    _weather_target=-60.0
+    _environment_gain=-60.0

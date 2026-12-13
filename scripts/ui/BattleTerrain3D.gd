@@ -743,7 +743,10 @@ class BomberWrecks extends Node3D:
             if not is_instance_valid(actor):
                 _entries.remove_at(i)
                 continue
-            record["elapsed"]=float(record["elapsed"])+delta
+            var before: float=float(record["elapsed"])
+            record["elapsed"]=before+delta
+            if record.has("sfx_wreck") and record["sfx_wreck"].live() and before<DELAY+FALL and float(record["elapsed"])>=LIFE:
+                record["elapsed"]=DELAY+FALL
             if float(record["elapsed"])>=LIFE:
                 actor.queue_free()
                 _entries.remove_at(i)
@@ -1044,7 +1047,10 @@ class FighterWrecks extends Node3D:
             if aircraft==null or aircraft.is_queued_for_deletion():
                 _entries.remove_at(i)
                 continue
-            var elapsed: float=float(entry["elapsed"])+delta
+            var before: float=float(entry["elapsed"])
+            var elapsed: float=before+delta
+            if entry.has("sfx_wreck") and entry["sfx_wreck"].live() and before<FALL_TIME and elapsed>=FALL_TIME+HOLD_TIME:
+                elapsed=FALL_TIME
             entry["elapsed"]=elapsed
             if elapsed<0.0:
                 continue

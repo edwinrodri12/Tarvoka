@@ -761,7 +761,7 @@ func _process(delta: float) -> void:
     var current_weather: String = Weather.from_state(state)
     if is_instance_valid(_sfx):
         _sfx.prewarm_enabled=not battery_saver
-        _sfx.set_weather(current_weather,(is_visible_in_tree() or _sfx_live_3d()) and not state.is_empty())
+        _sfx.set_weather(current_weather,(is_visible_in_tree() or _sfx_live_3d()) and not state.is_empty(),Winter.from_state(state))
     if current_weather != weather_visual_current:
         weather_visual_previous = weather_visual_current
         weather_visual_current = current_weather
@@ -822,7 +822,7 @@ func set_sfx_3d_owner(owner: Control) -> void:
     if is_instance_valid(_sfx):
         _sfx.stop_all()
         if not state.is_empty():
-            _sfx.set_weather(Weather.from_state(state),true)
+            _sfx.set_weather(Weather.from_state(state),true,Winter.from_state(state))
 
 func release_sfx_3d_owner(owner: Control) -> void:
     if _sfx_3d_owner==null or _sfx_3d_owner.get_ref()!=owner:
