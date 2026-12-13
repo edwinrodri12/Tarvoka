@@ -1428,6 +1428,86 @@ ramas paralelas de otros agentes. La corrección 16 KiB/API36,
 exportación comercial AAB, ARM64 física y actualización con
 firma persistente siguen pendientes; no se han certificado.
 
+### Preflight comercial AAB y verificación de certificado de subida — 13 diciembre 2026
+
+Se añade rama independiente
+`faro/android-commercial-preflight-staged-20261213`, parent
+7fd32cc68319e39795d14e9510e3dd523bf2b40e (candidato de exportación
+G11 y diagnósticos). No se abre PR ni se modifican workflows.
+Commits:
+- 0e8c0d3d421deb67b124e2f1e2b621a69237c2ce: auditor preflight
+  comercial y sus pruebas. Blobs ef00693cbf9a016b84c258cb73fa7c6ef3c25d03
+  y 61e82c9665f8be4d6f7b36e6ef4311d83e5489b0.
+- 1f237fc3764c59dd5b69f9b8797dde626b9aa5aa: verificador Java
+  VerifyAabUploadSignature.java y sus pruebas. Blobs
+  2a6d23496989d6867f1a36f63c48572bc7edd7d7 y
+  cc1385f2f565024e782332ace972601e85af194e.
+- ad500858309733cfd3882264f43534de33448ae7: runbook actualizado,
+  blob ab576d8a02e28e4268259f70fce208713a3c0743.
+
+Los cuatro blobs de código/pruebas se cotejaron con git hash-object
+local antes de publicar. Se ejecutaron 61/61 diagnósticos previos,
+7/7 nuevas pruebas Python de preflight y 6/6 de firma JDK:
+74/74 métodos en esta ejecución. La revisión de APK usa lectura
+AXML real UTF-8/UTF-16, tipos y límites de chunks, no un dump
+desvinculado. Gate de política comprueba package, versionCode
+ascendente respecto al código anterior suministrado, targetSdk>=36,
+minSdk válido, no debuggable/testOnly. Para AAB exige bundletool
+con SHA fijado, validate y dump manifest/config del mismo archivo,
+ambas bibliotecas base ARM64, ELF PT_LOAD de 16 KiB y configuración
+explícita PAGE_ALIGNMENT_16K/64K. Se verifican hashes antes y después.
+Es gate conservador del proyecto, no soporta fallback comprimido ni
+ABIs fuera de ARM64/x86_64; AAB con tales formatos requiere revisión.
+No certifica APKs generados ni runtime. Las pruebas AAB Python usan
+ZIP sintéticos y salida bundletool simulada, no un AAB Android válido.
+
+Resultado real sobre ARM64 artifact 16659944199, APK SHA
+05af80cfa672244390b5341281976b4ed15c831d48a0eb8b71837dc1d32fdb8c:
+preflight FAIL, exit 1 tanto normal como Python -O, JSON idéntico.
+Motivos target_sdk_below_36, debuggable, native_alignment, not_aab.
+Recibo local /tmp/tarvoka-release-preflight.json SHA256
+c5d1740fe5c8ebfca344330171cf44c42d86b0b84248eea01c501c4b8e35492e.
+Lectura AXML de x86_64 16659569803 confirma package separado
+com.edwinrodri12.tarvoka.playableqa, versionCode 1, minSdk21,
+targetSdk34, debuggable true. No ejecutar gate ARM64 sobre ABI x86.
+Estos FAIL comerciales esperados no invalidan la certificación QA.
+
+La firma JDK verifica con JarFile y lectura completa cada entrada
+de payload, exactamente un signer, certificado SHA-256 esperado
+suministrado independientemente, sin duplicados, rutas ambiguas,
+entradas añadidas sin firma ni metadatos AAB obligatorios sin firma.
+Los seis tests generaron un JAR con extensión AAB de laboratorio
+firmado realmente mediante keytool/jarsigner RSA 2048 y tres
+archivos de payload; PASS. Rechazados certificado distinto, ZIP
+sin firma, payload alterado, entrada nueva sin firma y duplicado.
+Clave temporal eliminada al cerrar test; ninguna credencial
+TARVOKA generada, consultada o modificada. No es un AAB válido
+para Android, no valida confianza de certificado ni Play-managed
+app signing. Comprobación del certificado de subida real pendiente.
+
+Se consultó metadata oficial de google/bundletool releases/latest:
+1.18.3, asset bundletool-all-1.18.3.jar 32,520,401 bytes,
+SHA256 a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29.
+El runbook documenta URL, pin y comandos de ambos gates, cuyos
+recibos deben tener el mismo SHA exacto del AAB. No se descargó
+ni ejecutó el JAR bundletool ni existe AAB comercial real. Próximo
+paso tras compilación compatible: exportar AAB, ejecutar gates
+estáticos y firma, generar APKs con tooling oficial, comprobar
+instalación/actualización y runtime 4/16 KiB. Mantener separadas
+identidad de subida, QA y Play app-signing. Política confirmada
+https://support.google.com/googleplay/android-developer/answer/11926878
+y https://developer.android.com/guide/practices/page-sizes.
+
+Corte: main 152393b8 intacto; post-merge G15 49084188225 SUCCESS,
+headless rules 49084188294 queued. Las cinco ejecuciones de
+exportación/compatibilidad/EGL 49084100411, 49084337401,
+49084337413, 49084582833, 49082137579 siguen queued.
+No lanzar otro CI ni duplicar compilaciones mientras continúe
+bloqueo. Reanudar en ad500858, junto con las ramas de ensayos
+365c9811, 7fd32cc6, 1ff7575f y 5bc6d59a; certificar artefactos
+cuando existan y reconciliar sólo cambios validados. No declarar
+el videojuego listo para Play ni certificar hardware físico.
+
 ### Validación final de actualización en dispositivo (pendiente)
 
 La prueba debe hacerse con un perfil de QA o dispositivo de prueba, no con
