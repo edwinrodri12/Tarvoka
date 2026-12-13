@@ -39,6 +39,28 @@ func check_sweeps()->void:
     check(Frame.sweep_vertex(Vector3.ONE,Vector3.ZERO,PI,8).is_empty(),"invalid axis rejected")
     check(Frame.sweep_vertex(Vector3.ONE,Vector3.RIGHT,NAN,8).is_empty(),"nonfinite rotation rejected")
 
+func check_depth_fit()->void:
+    var points:=PackedVector3Array([Vector3(-1,-2,-6),Vector3(1,2,-9)])
+    var original:Transform3D=Transform3D.IDENTITY
+    var bounds:Vector2=Frame.depth_interval(original,original,points)
+    check(bounds.is_equal_approx(Vector2(6,9)),"original depth interval")
+    var narrowed:Dictionary=Frame.fit_depth(original,original,points,0.1,5.0)
+    check(not narrowed.is_empty(),"feasible far-plane correction")
+    if not narrowed.is_empty():
+        var shifted:Transform3D=narrowed["transform"]
+        var interval:Vector2=Frame.depth_interval(shifted,original,points)
+        check(interval.x>0.1 and interval.y<5.0 and shifted.origin.z<0.0,"move towards model without far clipping")
+        check(Frame.projected(original,points).is_equal_approx(Frame.projected(shifted.affine_inverse(),points)),"depth shift leaves XY framing intact")
+    var forward:Dictionary=Frame.fit_depth(original,original,points,8.0,20.0)
+    var forward_transform:Transform3D=forward.get("transform",original)
+    check(not forward.is_empty() and forward_transform.origin.z>0.0,"move away to respect near plane")
+    var untouched:Dictionary=Frame.fit_depth(original,original,points,0.1,20.0)
+    check(not untouched.is_empty() and untouched.get("transform")==original,"valid depth keeps exact transform")
+    check(Frame.fit_depth(original,original,points,0.1,2.0).is_empty(),"impossible depth lease rejected")
+    check(Frame.fit_depth(original,original,points,NAN,20.0).is_empty(),"invalid near plane rejected")
+    check(Frame.fit_depth(original,original,points,0.1,INF).is_empty(),"invalid far plane rejected")
+    check(Frame.fit_depth(original,original,PackedVector3Array([Vector3(NAN,0,0)]),0.1,20.0).is_empty(),"nonfinite depth geometry rejected")
+
 func snapshot(model:Node3D)->Dictionary:
     var state:Dictionary={"damage":model.get_meta("m07_damage"),"sink":model.get_meta("m07_sink_phase"),"ramp":model.get_meta("m07_ramp_phase")}
     for item in model.find_children("*","Node3D",true,false):
@@ -60,7 +82,7 @@ func actual_bounds(model:Node3D,camera:Camera3D)->Rect2:
         var xf:Transform3D=inv*part.global_transform
         for vertex in part.mesh.get_faces():
             var p:Vector3=xf*vertex
-            check(p.is_finite() and p.z< -camera.near,"physical point in front of camera")
+            check(p.is_finite() and p.z< -camera.near and p.z> -camera.far,"physical point within camera depth lease")
             lo=lo.min(Vector2(p.x,p.y))
             hi=hi.max(Vector2(p.x,p.y))
     for item in model.find_children("*","Sprite3D",true,false):
@@ -80,6 +102,7 @@ func actual_bounds(model:Node3D,camera:Camera3D)->Rect2:
                 var direction:=Vector3(sin(phi)*cos(theta),cos(phi),sin(phi)*sin(theta))
                 max_scale=maxf(max_scale,(xf.basis*direction).length())
         var radius:float=size.length()*0.5*max_scale
+        check(-xf.origin.z-radius>camera.near and -xf.origin.z+radius<camera.far,"sprite orientation within depth lease")
         var center:=Vector2(xf.origin.x,xf.origin.y)
         lo=lo.min(center-Vector2.ONE*radius)
         hi=hi.max(center+Vector2.ONE*radius)
@@ -107,6 +130,19 @@ func exercise(model:Node3D,camera:Camera3D,viewport:SubViewport,tag:String)->voi
             var state:Array=camera_state(camera)
             check(not Frame.fit(camera,model,viewport,PackedVector3Array()) and camera_state(camera)==state,"empty fit leaves camera unchanged")
             check(not Frame.fit(camera,model,viewport,points,NAN) and camera_state(camera)==state,"nonfinite zoom leaves camera unchanged")
+            if size==Vector2i(966,720) and keep==Camera3D.KEEP_HEIGHT:
+                var original_far:float=camera.far
+                var depths:Vector2=Frame.depth_interval(camera.global_transform,model.global_transform,points)
+                camera.far=camera.near+(depths.y-depths.x)+0.5
+                check(Frame.fit(camera,model,viewport,points),"actual model fits shortened depth lease")
+                var short_depths:Vector2=Frame.depth_interval(camera.global_transform,model.global_transform,points)
+                check(short_depths.x>camera.near and short_depths.y<camera.far,"actual envelope inside shortened depth lease")
+                assert_frame(model,camera,viewport,tag+" short depth")
+                camera.far=camera.near+0.05
+                var narrow_state:Array=camera_state(camera)
+                check(not Frame.fit(camera,model,viewport,points) and camera_state(camera)==narrow_state,"impossible lease leaves camera unchanged")
+                camera.far=original_far
+                check(Frame.fit(camera,model,viewport,points) and camera_state(camera)==state,"restored lease reproduces original fit")
             # The full phase sweep targets the two distinct inspection
             # models at both landscape sizes. Lower LOD6/8 use the exact
             # same factory, so avoid repeating their equivalent animations.
@@ -145,6 +181,7 @@ func exercise(model:Node3D,camera:Camera3D,viewport:SubViewport,tag:String)->voi
 
 func _run()->void:
     check_sweeps()
+    check_depth_fit()
     var viewport:=SubViewport.new()
     viewport.own_world_3d=true
     viewport.size=Vector2i(966,720)
