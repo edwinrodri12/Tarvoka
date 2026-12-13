@@ -707,3 +707,35 @@ modern skirmish save migration, Android update/install, ABI, rendering,
 Godot stays 4.3. Next: verify exact official Android export templates
 and build an isolated candidate (or document a tooling blocker) before
 comparing actual Android execution and additional save formats.
+
+
+### Official Android template export experiment — 13 December 2026
+
+Added .github/workflows/android-godot463-export-trial.yml at
+dd90a7a900d479edd3b2b74d5821e925603d869f; local Git blob ID
+ab14175caea9f2f4264975ec40646f0486fb2363 equals published file.
+YAML parses, all five shell blocks pass bash -n, all three embedded
+Python blocks compile. No local Android export executed (Godot,
+Android SDK absent).
+
+Official documentation https://docs.godotengine.org/en/4.6/tutorials/export/exporting_for_android.html
+specifies SDK platform 35, build-tools 35.0.1 and recommends JDK 17.
+The experiment retrieves release metadata for exact public official
+4.6.3-stable tag and requires the previously pinned editor SHA plus
+the official asset SHA256 for the export template, exact URL/version.
+The template SHA could not be retrieved independently from this local
+session, so this is metadata-derived verification at CI runtime,
+not an independently pre-pinned template hash; missing digest fails
+closed. Preserve that receipt for later exact pinning.
+
+Uses disposable profile, key and package .playableqa, temporary preset
+changes restored on exit, two native architecture exports from prebuilt
+debug templates, actual SDK certificate and zipalign verification,
+asset studio boundary, exact template library bytes and readelf
+PT_LOAD alignment. No production engine switch, no Gradle/AAB/API36
+claim, no runtime test. Compressed native libraries (if present)
+are reported, not treated as directly mapped stored ZIP offsets.
+No release secrets accessed. Do not distribute these debug APKs.
+Initial run 49089569368 queued.
+Next inspect export evidence, compare actual Android runtime only if
+export succeeds, and reconcile signed 4.3 pair, EGL and #1748 gates.
