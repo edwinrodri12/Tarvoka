@@ -1617,6 +1617,11 @@ jobs:
                 test -s "hq-android-v15/$part"
                 cp "hq-android-v15/$part" "/tmp/tarvoka-sfx-bake/$(basename "$part")"
               done
+              # Historical candidates predate this independent PCM baseline.
+              if test -e hq-android-v15/docs/sfx_pcm_v32_reference.json; then
+                test -s hq-android-v15/docs/sfx_pcm_v32_reference.json
+                cp hq-android-v15/docs/sfx_pcm_v32_reference.json /tmp/tarvoka-sfx-bake/
+              fi
             fi
           fi
           rm -rf hq-android-v15
@@ -3356,7 +3361,12 @@ jobs:
           test -s build/web/index.pck
           test -s build/web/index.wasm
           if test -s /tmp/tarvoka-sfx-bake/audit_sfx_pack.py; then
-            python3 /tmp/tarvoka-sfx-bake/audit_sfx_pack.py --generated assets/generated/sfx_pcm_v32 --pck build/web/index.pck --output build/qa/sfx-web-pack.json
+            reference_args=()
+            if test -e /tmp/tarvoka-sfx-bake/sfx_pcm_v32_reference.json; then
+              test -s /tmp/tarvoka-sfx-bake/sfx_pcm_v32_reference.json
+              reference_args=(--reference /tmp/tarvoka-sfx-bake/sfx_pcm_v32_reference.json)
+            fi
+            python3 /tmp/tarvoka-sfx-bake/audit_sfx_pack.py --generated assets/generated/sfx_pcm_v32 --pck build/web/index.pck "${reference_args[@]}" --output build/qa/sfx-web-pack.json
           fi
           touch build/web/.nojekyll
 
