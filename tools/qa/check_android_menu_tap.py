@@ -12,6 +12,7 @@ import subprocess
 from pathlib import Path
 
 from check_android_menu_identity import check
+from android_qa_focus import foreground_component
 
 PACKAGE = 'com.edwinrodri12.tarvoka.playableqa'
 POINTS = {'home': (456, 750), 'settings': (2160, 60)}
@@ -39,16 +40,7 @@ def validate_focus(directory, prefix, expected):
     files = {field: directory / f'{prefix}-{field}.txt' for field in FOCUS_FIELDS}
     require(valid_pid(expected), 'Invalid expected navigation PID')
     require(files['pid'].read_text().strip() == expected, 'Process changed before menu touch')
-    activities = files['activities'].read_text()
-    resumed = [line for line in activities.splitlines()
-               if re.search(r'mResumedActivity|topResumedActivity|ResumedActivity:', line)]
-    require(any(PACKAGE + '/' in line for line in resumed), 'Game not resumed before menu touch')
-    displays = files['displays'].read_text()
-    current = [line for line in displays.splitlines() if re.match(r'\s*mCurrentFocus=', line)]
-    require(len(current) == 1 and re.match(r'\s*mCurrentFocus=Window\{', current[0])
-            and PACKAGE + '/' in current[0]
-            and not re.search(r'Application Not Responding:|Application Error:', current[0]),
-            'Game not focused before menu touch')
+    foreground_component(files['activities'].read_text(), files['displays'].read_text())
     return {field: digest(path) for field, path in files.items()}
 
 

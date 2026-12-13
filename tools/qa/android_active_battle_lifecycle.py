@@ -18,6 +18,7 @@ from check_android_playable_frames import inspect
 from check_android_menu_transition import difference_fraction
 from android_battle_network import NetworkProof
 from android_qa_startup import settle_install, launch as launch_activity, audit_startup
+from android_qa_focus import foreground_component
 from android_battle_failure_diagnostics import collect as collect_failure
 from check_android_battle_navigation import stage_identity, tap_identity
 
@@ -54,11 +55,9 @@ def pid():
 def focus(expected):
     require(pid() == expected, "Unexpected process identity")
     activities = string("shell", "dumpsys", "activity", "activities")
-    require(any(PKG + "/" in line and re.search(r"mResumedActivity|topResumedActivity|ResumedActivity:", line)
-                for line in activities.splitlines()), "Game not resumed")
     windows = string("shell", "dumpsys", "window", "displays")
-    require(any("mCurrentFocus=Window{" in line and PKG + "/" in line
-                for line in windows.splitlines()), "Game not focused")
+    foreground_component(activities, windows)
+    require(pid() == expected, "Unexpected process identity")
 
 
 def snapshot(name):

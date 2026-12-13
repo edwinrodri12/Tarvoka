@@ -218,6 +218,20 @@ class ActiveHostTests(unittest.TestCase):
             self.assertEqual([x['status'] for x in trace], ['READY','REJECT','READY','READY'])
             self.assertTrue(all(x['capture_sha256']==hashlib.sha256(b'fake-png').hexdigest() for x in trace))
 
+    def test_focus_requires_same_pid_after_reading_windows(self):
+        with patch.object(qa,'pid',side_effect=['111','222']), \
+             patch.object(qa,'string',side_effect=['topResumedActivity='+qa.PKG+'/.Game',
+                                                  'mCurrentFocus=Window{1 '+qa.PKG+'/.Game}']):
+            with self.assertRaisesRegex(ValueError,'Unexpected process identity'):
+                qa.focus('111')
+
+    def test_focus_refuses_app_anr_window(self):
+        with patch.object(qa,'pid',return_value='111'), \
+             patch.object(qa,'string',side_effect=['topResumedActivity='+qa.PKG+'/.Game',
+                                                  'mCurrentFocus=Window{Application Not Responding: '+qa.PKG+'/.Game}']):
+            with self.assertRaisesRegex(ValueError,'Game not focused'):
+                qa.focus('111')
+
     def test_focus_loss_during_capture_stops_before_acceptance(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp)
