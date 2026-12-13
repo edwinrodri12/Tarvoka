@@ -257,6 +257,26 @@ func check_lower_hull_details(candidate:Node3D)->void:
                     outer+=1
             check(inner>0 and outer>0,"actual lower hull fitting intersects solid and projects out")
 
+func check_polished_scars(candidate:Node3D)->void:
+    var ship:Node3D=candidate.get_node("Buque")
+    for side in [-1,1]:
+        var mark:MeshInstance3D=ship.get_node("Dano/Marca_%d"%side)
+        closed(mark,32)
+        var mat:=mark.material_override as StandardMaterial3D
+        check(mat!=null and mat.vertex_color_use_as_albedo and mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"opaque shaded paint loss")
+        var bounds:AABB=mark.get_aabb()
+        var low:float=minf(absf(mark.position.x+bounds.position.x),absf(mark.position.x+bounds.end.x))
+        var high:float=maxf(absf(mark.position.x+bounds.position.x),absf(mark.position.x+bounds.end.x))
+        check(low<0.85 and high>0.86 and high<0.87,"scar seated through sidewall and faction band")
+        check(mark.position.z+bounds.position.z>-0.65 and mark.position.z+bounds.end.z<0.66,"scar on flat sidewall section")
+        check(mark.position.y+bounds.position.y>0.445 and mark.position.y+bounds.end.y<0.775,"scar within sidewall height")
+        var colors:PackedColorArray=mark.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+        check(colors.size()==96,"scar vertex colors")
+        var distinct:Dictionary={}
+        for color in colors:
+            distinct[color]=true
+        check(distinct.size()==2,"dark scar core and exposed edge")
+
 func check_review_corrections(candidate:Node3D)->void:
     var ship:Node3D=candidate.get_node("Buque")
     var radar:Node3D=ship.get_node("Radar")
@@ -514,6 +534,7 @@ func _run()->void:
                     closed(candidate.get_node("Buque/"+label) as MeshInstance3D)
                 check_surface_finish(original,candidate)
                 check_glazing(original,candidate)
+                check_polished_scars(candidate)
                 var group:Node3D=candidate.get_node("Buque/AcabadoInspeccionV16")
                 check(group.get_child_count()>60,"substantial fitted geometry")
                 for side in [-1,1]:
