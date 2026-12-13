@@ -10,6 +10,12 @@ var _a06_lod:int=13
 var _a06_tween:Tween
 var _a06_camera_owned:bool=false
 var _a06_camera_saved:Dictionary={}
+var _a06_control_clock:float=0.0
+var _a06_control_last:String=""
+var _a06_action_serial:int=0
+var _a06_last_action:String=""
+var _a06_peak_ramp:float=0.0
+var _a06_peak_rotor:float=0.0
 const InfantryV1 = preload("res://scripts/ui/InfantryFamilyV1.gd")
 const GuardGripReview = preload("res://scripts/ui/InfantryGuardGripReview.gd")
 const GuardShoulderReview = preload("res://scripts/ui/InfantryGuardShoulderReview.gd")
@@ -2535,6 +2541,8 @@ func _studio_rebuild_animation_catalog() -> void:
         button.tooltip_text=title
         if _role=="bomber":
             button.set_meta("a08_native_action",action)
+        elif _role=="transport_heli":
+            button.set_meta("a06_native_action",action)
 
 func _studio_run_animation(action: String) -> void:
     if model_root==null or category_picker==null or category_picker.selected!=0:
@@ -2542,6 +2550,11 @@ func _studio_run_animation(action: String) -> void:
     if not _studio_animation_specs(_role).any(
             func(entry: Dictionary)->bool: return str(entry.get("action",""))==action):
         return
+    if _role=="transport_heli":
+        _a06_action_serial+=1
+        _a06_last_action=action
+        _a06_peak_ramp=0.0
+        _a06_peak_rotor=0.0
     if _role=="bomber":
         _a08_action_serial+=1
         _a08_last_action=action
@@ -4196,6 +4209,7 @@ func _fighter_fit_full_view(aspect: float, bounds: Rect2) -> float:
 func _fighter_viewport_resized() -> void:
     if _role=="transport_heli":
         _a06_fit_camera()
+        _a06_publish_entry()
     if _role=="bomber":
         _a08_camera_update()
     if _role=="fighter" and is_instance_valid(model_root):
@@ -4696,6 +4710,10 @@ func _a06_stop()->void:
 func _a06_tick(t:float,actor:Node3D,kind:String,stage:int)->void:
     if _role=="transport_heli" and is_instance_valid(actor) and actor==model_root:
         A06PreviewArt.pose(actor,kind,t,stage)
+        var ramp:=actor.get_node("Airframe/CargoRamp") as Node3D
+        var rotor:=actor.get_node("Airframe/MainRotor") as Node3D
+        _a06_peak_ramp=maxf(_a06_peak_ramp,absf(ramp.rotation.x))
+        _a06_peak_rotor=maxf(_a06_peak_rotor,absf(rotor.rotation.y))
 
 func _a06_done(actor:Node3D)->void:
     _a06_tween=null
@@ -7570,6 +7588,7 @@ func _stage_p06() -> int:
 func _display_role(role: String) -> void:
     _a06_stop()
     if role!="transport_heli":
+        _a06_clear_web_receipts()
         _a06_release_camera()
         _a06_lod=13
     _guard_face_focus_release()
@@ -7947,7 +7966,9 @@ func _display_role(role: String) -> void:
 
 func _switch_category(index: int) -> void:
     _a06_stop()
-    if index!=0:_a06_release_camera()
+    if index!=0:
+        _a06_clear_web_receipts()
+        _a06_release_camera()
     if index!=0:
         _guard_face_focus_release()
         _guard_depth_release()
@@ -8689,6 +8710,7 @@ func _process(delta: float) -> void:
         A06PreviewArt.animate_damage(model_root,_effect_time)
     _guard_web_control_tick(delta)
     _a08_web_control_tick(delta)
+    _a06_web_control_tick(delta)
     if _role=="fighter" and is_instance_valid(model_root) and P06Models.fighter_damage_stage(model_root)>=2:
         _effect_time+=maxf(0.0,delta)
         P06Models.animate_fighter_damage(model_root,_effect_time)
@@ -8797,6 +8819,7 @@ func _update_details() -> void:
     if _role=="transport_heli" and is_instance_valid(model_root) and detail_label!=null and status_label!=null:
         detail_label.text="A06 V1 EN REVISIÓN · LOD%d · %d mallas · D%d/4"%[int(model_root.get_meta("a06_lod",8)),P06Models.inspect_meshes(model_root),int(model_root.get_meta("a06_damage",0))]
         status_label.text="Transporte sin armamento · rampa y rotores · solo arte 3D"
+        _a06_publish_entry()
         return
     if _role=="bomber" and A08PreviewArt.has_model(model_root) and detail_label!=null and status_label!=null:
         var edition:String="V%s FINAL"%A08Production.RELEASE if _a08_production_requested and A08Production.valid(model_root) else "V%s EN REVISIÓN"%A08PreviewArt.REVISION
@@ -9847,3 +9870,104 @@ func _a08_web_entry_report() -> void:
         JavaScriptBridge.eval("window.__tarvokaA08Entry="+JSON.stringify(_a08_entry_evidence()),true)
     else:
         _a08_clear_web_receipts()
+
+# Read-only browser evidence. All actions still require genuine native
+# button input. No JavaScript-callable controls and no private game state.
+func _a06_active_model()->bool:
+    return _role=="transport_heli" and category_picker!=null and category_picker.selected==0 and is_instance_valid(model_root) and model_root.has_meta(A06PreviewArt.FLAG)
+
+func _a06_entry_evidence()->Dictionary:
+    if not _a06_active_model() or not is_instance_valid(camera) or not is_instance_valid(preview):return {}
+    var meshes:int=0
+    var triangles:int=0
+    var transparent:int=0
+    var lo:=Vector2(INF,INF)
+    var hi:=Vector2(-INF,-INF)
+    var depth_ok:bool=true
+    for node in model_root.find_children("*","MeshInstance3D",true,false):
+        var part:=node as MeshInstance3D
+        if part.mesh==null or not part.is_visible_in_tree():continue
+        meshes+=1
+        triangles+=int(part.mesh.get_faces().size()/3.0)
+        var mat:=part.material_override as StandardMaterial3D
+        if mat==null or mat.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED or mat.albedo_color.a<0.999:transparent+=1
+        for i in range(8):
+            var p:Vector3=part.to_global(part.get_aabb().get_endpoint(i))
+            var local:Vector3=camera.to_local(p)
+            depth_ok=depth_ok and -local.z>camera.near and -local.z<camera.far
+            var screen:Vector2=camera.unproject_position(p)
+            lo=lo.min(screen)
+            hi=hi.max(screen)
+    var dimensions:=Vector2(preview.size)
+    var actions:Array[String]=[]
+    for spec in _studio_animation_specs(_role):
+        if spec.has("action"):actions.append(str(spec["action"]))
+    var livery:=model_root.get_meta(A06PreviewArt.LIVERY) as StandardMaterial3D
+    var texture:Texture2D=livery.albedo_texture if livery!=null else null
+    return {"role":"transport_heli","candidate":true,"same_selector":role_picker.selected==P06Models.ROLES.find(_role),
+        "lod":int(model_root.get_meta("a06_lod")),"stage":int(model_root.get_meta("a06_damage")),
+        "faction":int(model_root.get_meta("a06_faction")),"factions":faction_picker.item_count,"damage_states":damage_picker.item_count,
+        "meshes":meshes,"triangles":triangles,"transparent":transparent,"actions":actions,
+        "livery_size":[texture.get_width(),texture.get_height()] if texture!=null else [],
+        "near":camera.near,"far":camera.far,"depth_ok":depth_ok,
+        "inside_frame":meshes>0 and lo.x>=0.0 and lo.y>=0.0 and hi.x<=dimensions.x and hi.y<=dimensions.y,
+        "model_holder":_guard_control_full_rect(model_holder)}
+
+func _a06_publish_entry()->void:
+    if OS.has_feature("web") and _a06_active_model():
+        JavaScriptBridge.eval("window.__tarvokaA06Entry="+JSON.stringify(_a06_entry_evidence()),true)
+
+func _a06_web_controls_snapshot()->Dictionary:
+    if not _a06_active_model() or not is_instance_valid(studio_animation_inventory):return {}
+    var result:Dictionary={"role":"transport_heli","tab":studio_active_tab,"animate_tab":_logistic_control_rect(studio_tab_animations),
+        "buttons":{},"scroll":[],"scrollbar":{},"faction_picker":_logistic_control_rect(faction_picker)}
+    var ancestor:Node=studio_animation_inventory.get_parent()
+    while ancestor!=null:
+        if ancestor is ScrollContainer:
+            var scroll:=ancestor as ScrollContainer
+            result["scroll"]=_guard_control_full_rect(scroll)
+            var bar:VScrollBar=scroll.get_v_scroll_bar()
+            if is_instance_valid(bar) and bar.is_visible_in_tree():
+                result["scrollbar"]={"rect":_guard_control_full_rect(bar),"value":bar.value,"min":bar.min_value,"max":bar.max_value,"page":bar.page}
+            break
+        ancestor=ancestor.get_parent()
+    for node in studio_animation_inventory.find_children("*","Button",true,false):
+        var button:=node as Button
+        var key:String=str(button.get_meta("a06_native_action",""))
+        if key.is_empty():continue
+        var width:float=button.get_theme_font("font").get_string_size(button.text,HORIZONTAL_ALIGNMENT_LEFT,-1,button.get_theme_font_size("font_size")).x
+        var padding:float=button.get_theme_stylebox("normal").get_minimum_size().x
+        result["buttons"][key]={"visible":_logistic_control_rect(button),"full":_guard_control_full_rect(button),"label_fits":button.size.x>=width+padding}
+    var body:=model_root.get_node("Airframe") as Node3D
+    var ramp:=body.get_node("CargoRamp") as Node3D
+    var main:=body.get_node("MainRotor") as Node3D
+    var tail:=body.get_node("TailRotor") as Node3D
+    result["state"]={"actor":str(model_root.get_instance_id()),"lod":int(model_root.get_meta("a06_lod")),
+        "stage":int(model_root.get_meta("a06_damage")),"faction":int(model_root.get_meta("a06_faction")),
+        "playing":_a06_tween!=null and _a06_tween.is_running(),"ramp":ramp.rotation.x,"rotor":main.rotation.y,
+        "main_blade":(main.get_node("Blade_2") as Node3D).visible,"tail_blade":(tail.get_node("Blade_1") as Node3D).visible,
+        "smoke":(body.get_node("Effects/Smoke") as Node3D).visible,"fire":(body.get_node("Effects/Fire") as Node3D).visible}
+    result["last"]={"serial":_a06_action_serial,"action":_a06_last_action,"peak_ramp":_a06_peak_ramp,"peak_rotor":_a06_peak_rotor}
+    return result
+
+func _a06_clear_web_receipts()->void:
+    _a06_control_clock=0.0
+    _a06_control_last=""
+    _a06_last_action=""
+    _a06_peak_ramp=0.0
+    _a06_peak_rotor=0.0
+    if OS.has_feature("web"):
+        JavaScriptBridge.eval("window.__tarvokaA06Controls={};window.__tarvokaA06Entry={}",true)
+
+func _a06_web_control_tick(delta:float)->void:
+    if not OS.has_feature("web"):return
+    if not _a06_active_model():
+        if not _a06_control_last.is_empty():_a06_clear_web_receipts()
+        return
+    _a06_control_clock+=maxf(delta,0.0)
+    if _a06_control_clock<0.20:return
+    _a06_control_clock=0.0
+    var encoded:String=JSON.stringify(_a06_web_controls_snapshot())
+    if encoded!=_a06_control_last:
+        JavaScriptBridge.eval("window.__tarvokaA06Controls="+encoded,true)
+        _a06_control_last=encoded
