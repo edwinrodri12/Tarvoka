@@ -839,10 +839,17 @@ func _route_sfx_receipt(receipt: Dictionary) -> void:
         return
     if _sfx_live_3d():
         # Only same-turn confirmed, already public receipts can be claimed.
-        # The synchronous 3D confirmation/rebuild finishes before this flush.
+        # Stamp the mixer scope so a pause/resume before deferred delivery
+        # cannot resurrect events from the old view or local-player turn.
+        var epoch: int=_sfx.scope_epoch()
+        var owner: Variant=_sfx_3d_owner.get_ref()
         if _sfx_3d_receipts.size()>=24:
             _flush_sfx_receipts()
-        _sfx_3d_receipts.append(receipt)
+        if not _sfx_live_3d() or _sfx_3d_owner.get_ref()!=owner or _sfx.scope_epoch()!=epoch:
+            return
+        var public_receipt: Dictionary=receipt.duplicate()
+        public_receipt["sfx_epoch"]=epoch
+        _sfx_3d_receipts.append(public_receipt)
         if not _sfx_flush_scheduled:
             _sfx_flush_scheduled=true
             _flush_sfx_receipts.call_deferred()
@@ -858,6 +865,8 @@ func claim_native_sfx(owner: Control, unit_id: String, kind: String, role: Strin
         return null
     for i in range(_sfx_3d_receipts.size()-1,-1,-1):
         var receipt: Dictionary=_sfx_3d_receipts[i]
+        if int(receipt.get("sfx_epoch",-1))!=_sfx.scope_epoch():
+            continue
         if receipt.get("id")==unit_id and receipt.get("kind")==kind and receipt.get("role")==role and not bool(receipt.get("native",false)):
             receipt["native"]=true
             receipt["payload_impact"]=payload_impact
@@ -873,6 +882,8 @@ func claim_native_hit(owner: Control, unit_id: String, role: String) -> Dictiona
         return {}
     for i in range(_sfx_3d_receipts.size()-1,-1,-1):
         var receipt: Dictionary=_sfx_3d_receipts[i]
+        if int(receipt.get("sfx_epoch",-1))!=_sfx.scope_epoch():
+            continue
         if receipt.get("kind")!="attack":
             continue
         var effect: Dictionary=receipt["effect"]
@@ -896,6 +907,8 @@ func claim_native_wreck(owner: Control, unit_id: String, role: String) -> Node:
         return null
     for i in range(_sfx_3d_receipts.size()-1,-1,-1):
         var receipt: Dictionary=_sfx_3d_receipts[i]
+        if int(receipt.get("sfx_epoch",-1))!=_sfx.scope_epoch():
+            continue
         if receipt.get("kind")!="attack":
             continue
         var effect: Dictionary=receipt["effect"]
@@ -933,8 +946,13 @@ func _flush_sfx_receipts() -> void:
     _sfx_3d_receipts=[]
     if not _sfx_live_3d() or not is_instance_valid(_sfx):
         return
+    var epoch: int=_sfx.scope_epoch()
+    var owner: Variant=_sfx_3d_owner.get_ref()
     for receipt in batch:
-        _play_sfx_receipt(receipt)
+        if not _sfx_live_3d() or _sfx_3d_owner.get_ref()!=owner or _sfx.scope_epoch()!=epoch:
+            return
+        if int(receipt.get("sfx_epoch",-1))==epoch:
+            _play_sfx_receipt(receipt)
 
 func _record_move_effect(before: Dictionary, after: Dictionary, unit_id: String) -> void:
     if unit_id.is_empty():
