@@ -111,7 +111,8 @@ static func build(faction:int=-1,detail:int=13)->Node3D:
     var hardware:=Art._mat(Color("#68747a"),0.68,0.40)
     var rubber:=Art._mat(Color("#222c31"),0.94,0.02)
     var safety:=Art._mat(Color("#b99a52"),0.80,0.15)
-    var paint:Color=(ship.get_node("Puente") as MeshInstance3D).material_override.albedo_color
+    var bridge_material:=((ship.get_node("Puente") as MeshInstance3D).material_override as StandardMaterial3D)
+    var paint:Color=bridge_material.albedo_color
     var tinted:=Art._mat(paint.darkened(0.16),0.75,0.24)
     var group:Node3D=Art._group(ship,"AcabadoInspeccionV16")
     var hull:MeshInstance3D=ship.get_node("CascoBiselado")
@@ -139,7 +140,7 @@ static func build(faction:int=-1,detail:int=13)->Node3D:
         # Rail stations follow the existing top cap. No rail crosses the
         # loading lane, bow ramp or hinge. Posts contact the top at y=.7945.
         var points:Array[Vector3]=[]
-        for z in [-1.05,-0.65,-0.25,0.15,0.55]:
+        for z in [-1.25,-0.85,-0.45,0.05,0.64]:
             var x:float=s*(Art.side_outer(z)-0.10)
             points.append(Vector3(x,0.9445,z))
             Art._box(group,"Poste_%d_%d"%[side,points.size()],Vector3(x,0.8695,z),Vector3(0.033,0.15,0.033),hardware)
