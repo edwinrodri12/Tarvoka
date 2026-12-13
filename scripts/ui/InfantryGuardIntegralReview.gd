@@ -12,6 +12,7 @@ const Lens=preload("res://scripts/ui/InfantryGuardVisorLaminateReview.gd")
 const Jaw=preload("res://scripts/ui/InfantryGuardJawReview.gd")
 const Mask=preload("res://scripts/ui/InfantryGuardLowerMaskReview.gd")
 const Modes=preload("res://scripts/ui/InfantryGuardMaskStudioModes.gd")
+const Lower=preload("res://scripts/ui/InfantryGuardIntegralMaskReview.gd")
 # Only scalar ownership/selection metadata persists; no resource snapshots.
 const FLAG:String="tarvoka_guard_integral_selection"
 const HEAD_FLAGS:Array[String]=[Head.Curved.FLAG,Head.Ear.FLAG,Shell.Shell.FLAG,Shell.Collar.FLAG,Helmet.FLAG,Ear.FLAG,Lens.FLAG]
@@ -65,7 +66,18 @@ static func evidence(actor:Node3D)->Dictionary:
     if body.get("parts",[]).size()!=29 or body.get("unique_textures")!=39 or textures.size() not in [8,11]:return {}
     for row in body["parts"]:
         if row.get("opaque")!=true:return {}
-    return {"actor":str(actor.get_instance_id()),"body_mask":Body.FULL,"body_textures":39,"head_textures":textures.size(),"parts":rows}
+    var result:Dictionary={"actor":str(actor.get_instance_id()),"body_mask":Body.FULL,"body_textures":39,"head_textures":textures.size(),"parts":rows}
+    if actor.has_meta(Lower.FLAG):
+        var lower:Dictionary=Lower.evidence(actor)
+        if lower.is_empty():return {}
+        result["lower_mask"]=lower
+    return result
+
+# This is a separate comparison, not the default integral geometry.
+static func mask_select(actor:Node3D,enabled:bool)->bool:
+    if not eligible(actor) or _saved(actor).is_empty():return false
+    if enabled and evidence(actor).is_empty():return false
+    return Lower.select(actor,enabled)
 
 static func _valid_mask(value:Variant)->bool:
     return typeof(value)==TYPE_INT and value>=0 and value<=Body.FULL and ((value&(1<<6))==0 or (value&1)!=0)
@@ -83,13 +95,13 @@ static func _saved(actor:Node3D)->Dictionary:
 
 static func _head_snapshot(actor:Node3D)->Dictionary:
     var result:Dictionary={}
-    for key in HEAD_FLAGS+HEAD_BANKS+[FLAG]:
+    for key in HEAD_FLAGS+HEAD_BANKS+[FLAG,Lower.FLAG,Lower.BANK]:
         if actor.has_meta(key):result[key]=actor.get_meta(key)
     return result
 
 static func _rollback(actor:Node3D,body:Dictionary,head:Dictionary)->void:
     Body._restore(actor,body)
-    for key in HEAD_FLAGS+HEAD_BANKS+[FLAG]:
+    for key in HEAD_FLAGS+HEAD_BANKS+[FLAG,Lower.FLAG,Lower.BANK]:
         if head.has(key):actor.set_meta(key,head[key])
         elif actor.has_meta(key):actor.remove_meta(key)
 
@@ -105,7 +117,8 @@ static func restore(actor:Node3D)->bool:
     var prior:Dictionary=Body._snapshot(actor)
     var head_meta:Dictionary=_head_snapshot(actor)
     var ok:bool=true
-    if actor.has_meta(Lens.FLAG):ok=Lens.select(actor,false)
+    if actor.has_meta(Lower.FLAG):ok=Lower.select(actor,false)
+    if ok and actor.has_meta(Lens.FLAG):ok=Lens.select(actor,false)
     if ok and actor.has_meta(Ear.FLAG):ok=Ear.select(actor,false)
     if ok and actor.has_meta(Helmet.FLAG):ok=Helmet.select(actor,false)
     if ok and Head.active(actor):ok=Head.select(actor,false)
@@ -120,6 +133,7 @@ static func restore(actor:Node3D)->bool:
     if saved["body"]==null:
         if actor.has_meta(Body.FLAG):actor.remove_meta(Body.FLAG)
     else:actor.set_meta(Body.FLAG,(saved["body"] as Dictionary).duplicate(true))
+    if actor.has_meta(Lower.BANK):actor.remove_meta(Lower.BANK)
     actor.remove_meta(FLAG)
     return true
 
@@ -128,7 +142,7 @@ static func apply(actor:Node3D)->bool:
     # A manually assembled finish has no integral rollback owner. Never
     # report successful ownership or silently adopt that combination.
     if not evidence(actor).is_empty():return not _saved(actor).is_empty()
-    if actor.has_meta(FLAG):return false
+    if actor.has_meta(FLAG) or actor.has_meta(Lower.FLAG) or actor.has_meta(Lower.BANK):return false
     # Do not override a user's partially active head comparison. Warm banks
     # without flags are allowed; each existing selector validates its bank.
     for key in HEAD_FLAGS:
