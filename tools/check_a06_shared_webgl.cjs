@@ -95,9 +95,9 @@ async function main(){
   const base=process.env.A06_STUDIO_BASE||'http://127.0.0.1:8129/';
   const out=process.env.A06_EVIDENCE_DIR||'build/qa/a06-browser';
   const manifest=JSON.parse(fs.readFileSync(process.env.A06_MANIFEST||'build/web/studio-version.json','utf8'));
-  const source=process.env.EXPECTED_SOURCE,bundle=process.env.EXPECTED_BUNDLE,model=process.env.EXPECTED_A06_MODEL,adapter=process.env.EXPECTED_A06_ADAPTER;
-  assert.match(source||'',/^[a-f0-9]{40}$/);for(const d of [bundle,model,adapter])assert.match(d||'',/^[a-f0-9]{64}$/);
-  assert.equal(manifest.source_commit,source);assert.equal(manifest.bundle_sha256,bundle);assert.equal(manifest.a06_source_sha256,model);assert.equal(manifest.a06_adapter_sha256,adapter);assert.equal(manifest.a06,'V1 EN REVISION');
+  const source=process.env.EXPECTED_SOURCE,bundle=process.env.EXPECTED_BUNDLE,model=process.env.EXPECTED_A06_MODEL,adapter=process.env.EXPECTED_A06_ADAPTER,factory=process.env.EXPECTED_A06_FACTORY;
+  assert.match(source||'',/^[a-f0-9]{40}$/);for(const d of [bundle,model,adapter,factory])assert.match(d||'',/^[a-f0-9]{64}$/);
+  assert.equal(manifest.source_commit,source);assert.equal(manifest.bundle_sha256,bundle);assert.equal(manifest.a06_source_sha256,model);assert.equal(manifest.a06_adapter_sha256,adapter);assert.equal(manifest.a06_factory_sha256,factory);assert.equal(manifest.a06,'V1 EN REVISION');
   assert.deepEqual(await (await fetch(new URL('studio-version.json',base),{headers:{'Cache-Control':'no-cache'}})).json(),manifest);
   const direct=await verifyPackage(await fetch(new URL('index.pck?rev='+source,base),{headers:{'Cache-Control':'no-cache'}}),bundle);
   fs.mkdirSync(out,{recursive:true});
@@ -119,6 +119,7 @@ async function main(){
       const png=PNG.sync.read(frame);assert.equal(png.width,width);assert.equal(png.height,height);
       const native=await auditNativeControls(page,touch);
       const final=await page.screenshot({path:out+'/'+alias+'-restored.png'});
+      const restored=PNG.sync.read(final);assert.equal(restored.width,width);assert.equal(restored.height,height);
       assert.deepEqual(errors,[]);assert.equal(transfers.length,1);
       reports.push({alias,width,height,touch,initial,transfer,render,native,initial_png:sha(frame),restored_png:sha(final)});
       await cdp.detach();await page.close();

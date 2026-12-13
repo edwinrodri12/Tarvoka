@@ -79,6 +79,7 @@ def finalize():
         "EXPECTED_SOURCE": commit, "EXPECTED_BUNDLE": manifest["bundle_sha256"],
         "EXPECTED_A06_MODEL": manifest["a06_source_sha256"],
         "EXPECTED_A06_ADAPTER": manifest["a06_adapter_sha256"],
+        "EXPECTED_A06_FACTORY": manifest["a06_factory_sha256"],
     }
     (EVIDENCE / "expected.json").write_text(json.dumps(env, indent=2) + "\n")
     if os.environ.get("GITHUB_ENV"):
