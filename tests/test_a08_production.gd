@@ -96,24 +96,19 @@ func actual_role(studio:Control,role:String)->void:
 
 func _run()->void:
     # Certify the actual A08 Studio depth range, not an artificial 100-unit frustum.
-    # Android-only CI deliberately removes the web Studio adapter before
-    # importing resources. Keep this script importable there, but require
-    # the actual adapter (and its real constants) when this QA is executed.
-    if not ResourceLoader.exists(STUDIO_ADAPTER_PATH):
-        check(false,"actual Studio adapter required for production QA")
-        quit(1)
-        return
+    # Android-only import jobs intentionally remove the browser adapters.
+    # Resolve this dependency only when the full Studio test is executed.
     var adapter:=load(STUDIO_ADAPTER_PATH) as Script
     if adapter==null:
-        check(false,"actual Studio adapter failed to load")
+        check(false,"production Studio adapter is required for this test")
         quit(1)
         return
-    var constants: Dictionary=adapter.get_script_constant_map()
+    var constants:Dictionary=adapter.get_script_constant_map()
     if not constants.has("A08_REVIEW_NEAR") or not constants.has("A08_REVIEW_FAR"):
-        check(false,"actual Studio clipping constants missing")
+        check(false,"production Studio clipping constants are required")
         quit(1)
         return
-    _matrix_clip_override=Vector2(float(constants["A08_REVIEW_NEAR"]),float(constants["A08_REVIEW_FAR"]))
+    _matrix_clip_override=Vector2(constants["A08_REVIEW_NEAR"],constants["A08_REVIEW_FAR"])
     check(_matrix_clip_override==Vector2(0.5,24.0),"certified actual Studio clipping planes")
     var folder:String=ProjectSettings.globalize_path(RELEASE_OUT)
     check(DirAccess.make_dir_recursive_absolute(folder)==OK,"output")

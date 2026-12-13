@@ -27,6 +27,12 @@ on:
       - 'tools/test_audit_sfx_movies.py'
       - 'tools/bake_sfx_bank.gd'
       - 'tests/test_sfx_baked_bank.gd'
+      - 'tools/audit_sfx_baked_pcm.py'
+      - 'tools/test_audit_sfx_baked_pcm.py'
+      - 'tools/audit_sfx_pack.py'
+      - 'tools/test_audit_sfx_pack.py'
+      - 'scripts/ui/SettingsHomeScreen.gd'
+      - 'tests/test_landscape_command_results.gd'
       - 'scripts/ui/UnitArtStudioWeb.gd'
       - 'scripts/ui/M03StudioControlsV1.gd'
       - 'scripts/ui/M07StudioControlsV1.gd'
@@ -47,6 +53,8 @@ jobs:
         run: python3 tools/test_build_sfx_audition.py
       - name: APK and PCK resource audit fixtures
         run: python3 tools/test_audit_sfx_pack.py
+      - name: Independent PCM audit fixtures
+        run: python3 tools/test_audit_sfx_baked_pcm.py
       - name: Download Godot 4.3
         id: godot_download
         if: always() && steps.sfx_checkout.outcome == 'success'
@@ -85,6 +93,9 @@ jobs:
           timeout 90s "$G" --headless --path . --script res://tests/test_sfx_baked_bank.gd 2>&1 | tee /tmp/sfx-baked-load.log
           grep -E 'SFX baked bank: .*failures=0' /tmp/sfx-baked-load.log
           if grep -E 'SCRIPT ERROR:|ERROR:' /tmp/sfx-baked-load.log; then exit 1; fi
+      - name: Compare native WAV PCM against the independently baked manifest
+        if: always() && hashFiles('assets/generated/sfx_pcm_v32/manifest.json') != '' && hashFiles('qa_sfx_wavs/*.wav') != ''
+        run: python3 tools/audit_sfx_baked_pcm.py --wavs qa_sfx_wavs --manifest assets/generated/sfx_pcm_v32/manifest.json --output qa_sfx_reference/baked-pcm-identity.json
       - name: Native naval request timing and rejection contracts
         if: always() && steps.godot_import.outcome == 'success'
         shell: bash
@@ -138,7 +149,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: tarvoka-sfx-baked-inventory
-          path: assets/generated/sfx_pcm_v32/manifest.json
+          path: |
+            assets/generated/sfx_pcm_v32/manifest.json
+            qa_sfx_reference/baked-pcm-identity.json
           if-no-files-found: warn
       - name: Upload actual WAV audition library
         if: always()
