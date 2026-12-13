@@ -6,8 +6,18 @@ p=Path("build/qa/a08-production")
 r=json.loads((p/"receipt.json").read_text())
 assert r["source_commit"]==os.environ["TARVOKA_QA_SOURCE"] and r["failures"]==0
 assert r["final"]==r["approved"]
+assert set(r["final"]["frames"])=={"front","rear","left","right","top","bottom","three_quarter"}
+for tag in ("final","approved","bastion"):
+    for view in r[tag]["frames"].values():
+        assert (view["near"],view["far"])==(0.5,24.0), "Expected actual Studio clipping planes"
 assert [(v["lod"],v["faction"]) for v in r["variants"]]==[(l,f) for l in (6,8,13) for f in range(-1,8)]
 assert all(v["production"]["version"]=="1.11.0" and v["production"]["coating_active"]==(v["lod"]==13) for v in r["variants"])
+for v in r["variants"]:
+    proof=v["production"].get("proof",{})
+    if v["lod"]==13:
+        assert proof["bay_end_clearance"]=={"scale_z":0.995,"paths":["Airframe/Bay/Door_-1/DoorShell","Airframe/Bay/Door_1/DoorShell"]}
+    else:
+        assert "bay_end_clearance" not in proof
 assert r["final"]["metrics"]["triangles"]==6756 and r["final"]["metrics"]["visible_meshes"]==128 and r["final"]["metrics"]["transparent_meshes"]==0
 pairs={}
 differences={}
