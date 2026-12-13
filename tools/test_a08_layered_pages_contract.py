@@ -12,6 +12,7 @@ layer=['check_a08_shared_webgl.cjs','check_a08_ventral_webgl.cjs','layered-pck.j
        'ten/receipt.json','check_a08_eleven_mode_webgl.cjs','eleven/receipt.json',
        'check_a08_twelve_mode_webgl.cjs','twelve/receipt.json']
 profile=['check_a08_rounded_profile_webgl.cjs','profile/receipt.json']
+integral=['check_a08_combined_sculpt_webgl.cjs','sculpt/receipt.json','check_a08_integral_webgl.cjs','integral/receipt.json']
 class Replay(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.root=Path(self.temp.name)
@@ -88,6 +89,45 @@ class Replay(unittest.TestCase):
         self.assertEqual(run().returncode,0)
         (self.root/'profile/receipt.json').unlink()
         self.assertNotEqual(run().returncode,0)
+    def integral_fixture(self):
+        self.profile_fixture()
+        self.env['EXPECTED_A08_INTEGRAL_REVIEW']='integral-v1'
+        self.env['EXPECTED_A08_INTEGRAL_IDENTITY']='a'*64
+        for n in integral:
+            p=self.root/n;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(n)
+        self.sign(legacy+layer+profile+integral)
+    def test_integral_signed_inventory(self):
+        self.integral_fixture()
+        self.assertEqual(self.gate().returncode,0)
+        for n in integral:
+            p=self.root/n;old=p.read_bytes();p.write_bytes(old+b'x')
+            self.assertNotEqual(self.gate().returncode,0,n);p.write_bytes(old)
+            self.sign([x for x in legacy+layer+profile+integral if x!=n])
+            self.assertNotEqual(self.gate().returncode,0,n)
+            self.sign(legacy+layer+profile+integral)
+    def test_integral_requires_profile_and_valid_identity(self):
+        self.integral_fixture()
+        for key in ('EXPECTED_A08_PROFILE_REVIEW','EXPECTED_A08_INTEGRAL_IDENTITY','EXPECTED_A08_SATIN_REVIEW'):
+            original=self.env[key]
+            self.env[key]=''
+            self.assertNotEqual(self.gate().returncode,0,key)
+            self.env[key]=original
+        self.env['EXPECTED_A08_INTEGRAL_IDENTITY']='bad'
+        self.assertNotEqual(self.gate().returncode,0)
+    def test_exact_public_integral_receipts(self):
+        self.integral_fixture()
+        start='          if [[ "${EXPECTED_A08_INTEGRAL_REVIEW:-}" == integral-v1 ]]; then\n            node /tmp/a08-tested/check_a08_combined_sculpt_webgl.cjs'
+        end='\n      - name: Archive actual PUBLIC A08 desktop and mobile evidence'
+        self.assertEqual(w.count(start),1)
+        code=textwrap.dedent(w[w.index(start):w.index(end,w.index(start))])
+        env=dict(self.env,A08_SCULPT_EVIDENCE_DIR=str(self.root/'sculpt'),A08_INTEGRAL_EVIDENCE_DIR=str(self.root/'integral'))
+        def run():
+            return subprocess.run(['bash','-euo','pipefail','-c','node(){ :; }\n'+code],env=env,capture_output=True,text=True)
+        self.assertEqual(run().returncode,0)
+        for n in ('sculpt/receipt.json','integral/receipt.json'):
+            p=self.root/n;old=p.read_bytes();p.unlink()
+            self.assertNotEqual(run().returncode,0,n)
+            p.write_bytes(old)
     def test_eleven_compatible(self):
         self.sign(legacy+layer[:-2])
         self.env['EXPECTED_A08_SATIN_REVIEW']=''
