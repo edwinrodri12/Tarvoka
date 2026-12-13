@@ -8,7 +8,7 @@ CREATE TABLE tarvoka_online.invitations (
     ruleset text NOT NULL CHECK (ruleset ~ '^[a-z0-9._-]{1,80}$'),
     snapshot text,
     snapshot_digest bytea NOT NULL CHECK (octet_length(snapshot_digest)=32),
-    status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','joined','cancelled')),
+    status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','joined','cancelled','expired')),
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     expires_at timestamptz NOT NULL,
     CHECK (creator<>invitee),
@@ -49,6 +49,10 @@ BEGIN
     -- Serialize creators, including simultaneous quota checks.
     PERFORM pg_advisory_xact_lock(hashtextextended(p_creator::text,71783));
     now_:=clock_timestamp();
+    -- Release expired snapshot storage when the creator next uses the service.
+    -- Keep the ID as a tombstone to prevent a delayed request recreating it.
+    UPDATE tarvoka_online.invitations SET status='expired',snapshot=NULL
+      WHERE creator=p_creator AND status='pending' AND expires_at<=now_;
     SELECT * INTO entry FROM tarvoka_online.invitations WHERE id=p_id FOR UPDATE;
     IF NOT FOUND THEN
         IF (SELECT count(*) FROM tarvoka_online.invitations
@@ -99,7 +103,11 @@ BEGIN
     IF p_action='cancel' AND entry.status='cancelled' THEN
         RETURN jsonb_build_object('ok',true,'code','cancelled','invitation_id',p_id);
     END IF;
-    IF entry.status<>'pending' OR entry.expires_at<=clock_timestamp() THEN
+    IF entry.status='pending' AND entry.expires_at<=clock_timestamp() THEN
+        UPDATE tarvoka_online.invitations SET status='expired',snapshot=NULL WHERE id=p_id;
+        RETURN jsonb_build_object('ok',false,'code','unavailable');
+    END IF;
+    IF entry.status<>'pending' THEN
         RETURN jsonb_build_object('ok',false,'code','unavailable');
     END IF;
     IF p_action='cancel' THEN
