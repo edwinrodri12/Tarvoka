@@ -125,10 +125,22 @@ static func mesh_with_uv(source:ArrayMesh)->ArrayMesh:
         var e2:Vector3=v[i+2]-v[i]
         var raw:Vector3=(e1*b.y-e2*a.y)/det
         var bitangent:Vector3=(e2*a.x-e1*b.x)/det
+        var bottom:bool=true
+        for j in range(3):
+            bottom=bottom and absf(v[i+j].y-bounds.position.y)<1e-5
         for j in range(3):
             var k:int=i+j
             var n:Vector3=ns[k]
-            var t:Vector3=(raw-n*raw.dot(n)).normalized()
+            # Cylindrical atlas: use its analytic increasing-U direction
+            # on the elliptical shell. A per-triangle UV derivative
+            # produces tangent discontinuities on shared ring vertices,
+            # even when their smooth crown normals are identical.
+            # Keep the planar bottom island and singular top pole local.
+            var q:Vector3=v[k]-bounds.get_center()
+            var tangent_source:Vector3=raw
+            if not bottom and Vector2(q.x,q.z).length_squared()>1e-12:
+                tangent_source=Vector3(-q.z*bounds.size.x/bounds.size.z,0.0,q.x*bounds.size.z/bounds.size.x)
+            var t:Vector3=(tangent_source-n*tangent_source.dot(n)).normalized()
             if not t.is_finite() or absf(t.length()-1.0)>.0002 or absf(n.dot(t))>.0002:return null
             uv[k]=coords[j]
             tangents[4*k]=t.x
