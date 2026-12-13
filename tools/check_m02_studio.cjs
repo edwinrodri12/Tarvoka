@@ -3,9 +3,8 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const {createHash}=require('node:crypto');
-const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
-const {PNG}=require(process.cwd()+'/node_modules/pngjs');
-const {observeA08Canvas,awaitA08Render,watchA08Packages,requireA08Package}=require('./check_a08_shared_webgl.cjs');
+// Browser dependencies are lazy-loaded so the pure raster self-test runs on plain Node.
+let chromium,PNG,observeA08Canvas,awaitA08Render,watchA08Packages,requireA08Package;
 const base=process.env.M02_STUDIO_BASE||'http://127.0.0.1:8142/';
 const out=process.env.M02_EVIDENCE_DIR||'build/qa/m02-browser';
 const hash=b=>createHash('sha256').update(b).digest('hex');
@@ -47,6 +46,10 @@ async function tapNative(page,cdp,key,touch){
 }
 function rasterChange(a,b){
   assert(a&&b&&a.width===b.width&&a.height===b.height,'native viewport dimensions changed between captures');
+  assert(Number.isSafeInteger(a.width)&&Number.isSafeInteger(a.height)&&a.width>0&&a.height>0,'invalid viewport dimensions');
+  assert(Array.isArray(a.crop)&&Array.isArray(b.crop)&&a.crop.length===4&&b.crop.length===4&&a.crop.every(Number.isSafeInteger)&&b.crop.every(Number.isSafeInteger),'invalid viewport crop');
+  assert(a.crop[0]>=0&&a.crop[1]>=0&&a.crop[2]-a.crop[0]===a.width&&a.crop[3]-a.crop[1]===a.height,'invalid crop size');
+  assert.deepEqual(a.crop,b.crop,'native viewport moved between captures; raster comparison invalid');
   assert.equal(a.bytes.length,a.width*a.height*4);
   assert.equal(b.bytes.length,b.width*b.height*4);
   let changed=0,warmChanged=0;
@@ -76,10 +79,37 @@ async function capture(page,name){
   }
   assert(colors.size>=12,'native viewport is blank or flat');
   const crop=Buffer.concat(pixels);
-  rasterEvidence.set(name,{width:x1-x0,height:y1-y0,bytes:crop});
+  rasterEvidence.set(name,{width:x1-x0,height:y1-y0,crop:[x0,y0,x1,y1],bytes:crop});
   return {frame:hash(bytes),viewport:hash(crop),colors:colors.size,warm,crop:[x0,y0,x1,y1]};
 }
-(async()=>{
+function rasterSelfTest(){
+  const frame=(width=10,height=10,x=0,y=0)=>({width,height,crop:[x,y,x+width,y+height],bytes:Buffer.alloc(width*height*4)});
+  const a=frame(),b=frame();
+  let passed=0;
+  const check=(label,fn)=>{fn();passed++;console.log('PASS '+label);};
+  check('identical RGB',()=>assert.deepEqual(rasterChange(a,b),{changed_pixels:0,warm_changed_pixels:0}));
+  b.bytes[0]=11;
+  check('delta 11 ignored',()=>assert.equal(rasterChange(a,b).changed_pixels,0));
+  b.bytes[0]=12;
+  check('delta 12 counted',()=>assert.equal(rasterChange(a,b).changed_pixels,1));
+  for(let i=0;i<35;i++){b.bytes[i*4]=200;b.bytes[i*4+1]=100;b.bytes[i*4+2]=60;}
+  check('35 real warm pixels',()=>assert.deepEqual(rasterChange(a,b),{changed_pixels:35,warm_changed_pixels:35}));
+  b.bytes[35*4+3]=255;
+  check('alpha-only difference ignored',()=>assert.equal(rasterChange(a,b).changed_pixels,35));
+  check('dimension mismatch',()=>assert.throws(()=>rasterChange(a,frame(20,5)),/dimensions changed/));
+  check('shifted crop',()=>assert.throws(()=>rasterChange(a,frame(10,10,1,0)),/viewport moved/));
+  check('missing crop',()=>assert.throws(()=>rasterChange(a,{...b,crop:null}),/invalid viewport crop/));
+  check('fractional crop',()=>assert.throws(()=>rasterChange(a,{...b,crop:[0.5,0,10.5,10]}),/invalid viewport crop/));
+  check('wrong crop size',()=>assert.throws(()=>rasterChange({...a,crop:[0,0,9,10]},b),/invalid crop size/));
+  check('truncated RGBA',()=>assert.throws(()=>rasterChange(a,{...b,bytes:Buffer.alloc(399)})));
+  check('empty viewport',()=>assert.throws(()=>rasterChange(frame(0,10),frame(0,10)),/invalid viewport dimensions/));
+  console.log('PASS M02 raster self-test: '+passed+' cases');
+}
+if(process.argv.includes('--self-test')) rasterSelfTest();
+else (async()=>{
+  ({chromium}=require(process.cwd()+'/node_modules/playwright-core'));
+  ({PNG}=require(process.cwd()+'/node_modules/pngjs'));
+  ({observeA08Canvas,awaitA08Render,watchA08Packages,requireA08Package}=require('./check_a08_shared_webgl.cjs'));
   fs.mkdirSync(out,{recursive:true});
   const manifestUrl=new URL('studio-version.json',base);
   manifestUrl.searchParams.set('rev',process.env.EXPECTED_SOURCE||'');
