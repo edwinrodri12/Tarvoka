@@ -44,6 +44,26 @@ function generateAudio() {
   results.turn=wav(.43,t=>.13*tone(t<.19?392:523.25,t)*Math.exp(-3*t));
   results.victory=wav(1.6,t=>{const notes=[62,65,69,74],idx=Math.min(3,Math.floor(t/.4)),p=t-idx*.4;return .18*tone(midi(notes[idx]),p)*env(p,.4,.025,.10)+.04*tone(midi(50),t)*env(t,1.6,.05,.3)});
   results.defeat=wav(1.6,t=>{const notes=[65,62,58,50],idx=Math.min(3,Math.floor(t/.4)),p=t-idx*.4;return .16*tone(midi(notes[idx]),p)*env(p,.4,.035,.13)});
+  // Separate 16-bar narrative theme; preserve all V1 waveform generation.
+  const storyChords=[[50,57,62,65],[46,53,60,65],[53,60,65,69],[48,55,60,64],
+    [50,57,62,65],[43,50,55,62],[46,53,58,65],[45,52,57,64],
+    [50,57,62,69],[53,60,65,69],[55,62,67,70],[48,55,60,67],
+    [46,53,58,65],[43,50,55,62],[45,52,57,64],[45,52,57,62]];
+  const storyNotes=[[74,77,81,77],[70,74,77,72],[69,72,77,81],[76,72,67,72],
+    [74,77,81,84],[79,74,70,67],[70,74,77,82],[76,72,69,64],
+    [74,81,77,74],[77,81,84,81],[79,82,86,82],[84,79,76,72],
+    [77,74,70,65],[67,70,74,79],[76,72,69,64],[69,72,74,69]];
+  results.campaign_loop=wav(32,t=>{
+    const bar=Math.min(15,Math.floor(t/2)),bt=t-bar*2,ch=storyChords[bar];
+    let pad=0;
+    for(let i=0;i<ch.length;i++){const f=midi(ch[i]);pad+=.048*(Math.sin(tau*f*bt)+.20*Math.sin(tau*f*1.002*bt)+.12*Math.sin(tau*2*f*bt))*env(bt,2,.25,.30)}
+    const beat=Math.min(3,Math.floor(bt/.5)),p=bt-beat*.5;
+    const note=storyNotes[bar][beat],lead=.083*(Math.sin(tau*midi(note)*p)+.18*Math.sin(tau*midi(note)*2*p))*env(p,.5,.04,.21);
+    const bass=.10*tone(midi(ch[0]-12),bt)*env(bt,2,.035,.29);
+    const eighth=Math.floor(bt/.25),ep=bt-eighth*.25;
+    const arp=(bar>=8?.048:.027)*tone(midi(ch[(eighth+bar)%4]+12),ep)*env(ep,.25,.02,.115);
+    return pad+lead+bass+arp;
+  });
   return results;
 }
 module.exports={generateAudio};
