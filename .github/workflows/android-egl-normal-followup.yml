@@ -1,0 +1,67 @@
+name: TARVOKA EGL matched normal-network follow-up
+on:
+  push:
+    branches: [faro/android-egl-generation-trial-20261212]
+    paths:
+      - '.github/workflows/android-egl-normal-followup.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare-runtime:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [control, patched]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Retrieve previous exact matched APKs without rebuilding
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download 49085897370 --repo "$GITHUB_REPOSITORY" --name egl-matched-qa-apks --dir variants
+          cd variants
+          printf '%s\n' '2c9ea3755784dd322fc7bbaf234c3c86c6d86bd251cff1d7eeb8f235362209d8  control.apk' '89aa3cd1f124c9ee7f77a4b377e35b6e944b24b129071a3b40494d79ffe24c31  patched.apk' '1f244a0e790bed5bdb35c74e99b5100269e8cba9d89425804efdf92504d290d5  battle-reference.json' | sha256sum --check
+      - name: Verify APK identity and checkout exact historical battle harness
+        run: |
+          set -euo pipefail
+          (cd variants && sha256sum --check apks.sha256 && sha256sum --check battle-reference.sha256)
+          SOURCE=295a8b6b90dfa7fdd65ebf5811ffe93a09a669ee
+          test "$(git rev-parse "$SOURCE^{tree}")" = 6658197d90154e692df57d78dd10ad4bdb8fc470
+          git worktree add --detach "$RUNNER_TEMP/tarvoka-egl-source" "$SOURCE"
+          mkdir -p evidence
+          cp variants/{apks.sha256,battle-reference.sha256,battle-reference.json,variant-comparison.json,class-splice.json} evidence/
+          printf '%s\n' '${{ matrix.variant }}' > evidence/variant.txt
+          python3 -m pip install Pillow==11.3.0
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - name: Same normal-network battle on lavapipe with the matched Java variant
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          TARVOKA_VARIANT: ${{ matrix.variant }}
+        with:
+          api-level: 33
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash -c 'set -u; rc=0; python3 "$RUNNER_TEMP/tarvoka-egl-source/tools/qa/android_active_battle_lifecycle.py" "variants/$TARVOKA_VARIANT.apk" variants/battle-reference.json evidence/android --network-mode normal || rc=$?; printf "%s\n" "$rc" > evidence/exit-code.txt; adb shell dumpsys SurfaceFlinger > evidence/final-surfaceflinger.txt || true; adb shell dumpsys window displays > evidence/final-displays.txt || true; adb shell dumpsys activity activities > evidence/final-activities.txt || true; adb logcat -d -b events -v brief > evidence/final-events.txt || true; exit "$rc"'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: egl-normal-runtime-${{ matrix.variant }}
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
