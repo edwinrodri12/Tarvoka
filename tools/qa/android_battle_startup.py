@@ -4,6 +4,8 @@ import json
 import re
 import subprocess
 
+BROADCAST_TIMEOUT_SECONDS = 180
+
 
 def require(ok,message):
     if not ok: raise ValueError(message)
@@ -39,7 +41,19 @@ def settle_install(out,package,adb,string,sleep):
     path=out/"startup-preflight.json"
     def save(): path.write_text(json.dumps(evidence,indent=2))
     save()
-    evidence["broadcast_idle"]=adb("shell","am","wait-for-broadcast-idle",timeout=60).decode("utf-8",errors="replace").strip()
+    # Run 49086442278 normal timed out at 60s before any app launch;
+    # allow one longer bounded wait, never bypass the positive idle marker.
+    try:
+        raw=adb("shell","am","wait-for-broadcast-idle",timeout=BROADCAST_TIMEOUT_SECONDS)
+    except (subprocess.TimeoutExpired,subprocess.CalledProcessError) as exc:
+        def text(value):
+            return value.decode("utf-8",errors="replace") if isinstance(value,bytes) else (value or "")
+        failure=dict(kind="timeout" if isinstance(exc,subprocess.TimeoutExpired) else "command_error",
+                     limit_seconds=BROADCAST_TIMEOUT_SECONDS,returncode=getattr(exc,"returncode",None),
+                     stdout=text(exc.stdout),stderr=text(exc.stderr))
+        (out/"startup-broadcast-failure.json").write_text(json.dumps(failure,indent=2))
+        raise ValueError("Install broadcast synchronization failed: "+failure["kind"]) from exc
+    evidence["broadcast_idle"]=raw.decode("utf-8",errors="replace").strip()
     save()
     require(evidence["broadcast_idle"].splitlines()[-1:]==["All broadcast queues are idle!"],
                "Install broadcasts did not settle")

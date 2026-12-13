@@ -222,6 +222,8 @@ class AuditFixtures(unittest.TestCase):
             s=r/"startup-preflight.json";v=json.loads(s.read_text());v["samples"][-1]["game_pid"]="111";write(s,v)
             q=r/"pending-order-receipt.json";d=json.loads(q.read_text());d["startup_sha256"]=audit.digest(s);write(q,d)
         self.case(mutate,"startup did not stabilize")
+    def test_refuses_archived_broadcast_failure(self):
+        self.case(lambda p,r:write(r/"startup-broadcast-failure.json",{"kind":"timeout"}),"Startup broadcast failure evidence present")
     def test_bad_launch_pid(self):
         self.case(lambda p,r:(r/"resume-pid.txt").write_text("222"),"Launch evidence mismatch")
     def test_rehashed_focus_wrong_pid(self):

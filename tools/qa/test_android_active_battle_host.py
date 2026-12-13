@@ -109,7 +109,11 @@ class FakeDevice:
     def adb(self, *args, **kwargs):
         self.commands.append(args)
         if args==('shell','am','wait-for-broadcast-idle'):
-            assert kwargs=={'timeout':60}
+            assert kwargs=={'timeout':qa.startup_proof.BROADCAST_TIMEOUT_SECONDS}
+            if self.fault=='broadcast-timeout':
+                raise subprocess.TimeoutExpired(args,kwargs['timeout'],output=b'Waiting for queue background',stderr=b'partial stderr')
+            if self.fault=='broadcast-error':
+                raise subprocess.CalledProcessError(1,args,output=b'busy',stderr=b'device offline')
             return b'not idle' if self.fault=='broadcast-busy' else b'All broadcast queues are idle!\n'
         if args == ('exec-out', 'screencap', '-p'):
             if self.fault == 'pid-before-input': self.pid='999'
@@ -343,6 +347,15 @@ class ActiveHostTests(unittest.TestCase):
                                                          round(ref['points']['menu_after_first'][1]*1080)])
                     self.assertEqual((out/'menu_after_first-before-tap.png').read_bytes(),b'fake-screen-battle')
                     self.assertEqual((out/'menu_after_first-after-tap.png').read_bytes(),b'fake-screen-command')
+            if fault in ('broadcast-timeout','broadcast-error'):
+                self.assertFalse(any(c[:3]==('shell','am','start') for c in device.commands))
+                self.assertEqual(device.commands.count(('shell','am','wait-for-broadcast-idle')),1)
+                failure=json.loads((out/'startup-broadcast-failure.json').read_text())
+                self.assertEqual(failure['limit_seconds'],180)
+                self.assertEqual(failure['kind'],'timeout' if fault=='broadcast-timeout' else 'command_error')
+                self.assertEqual(failure['stdout'],'Waiting for queue background' if fault=='broadcast-timeout' else 'busy')
+                self.assertEqual(failure['stderr'],'partial stderr' if fault=='broadcast-timeout' else 'device offline')
+                self.assertEqual(json.loads((out/'startup-preflight.json').read_text())['samples'],[])
             if fault in ('physical','preinstalled'):
                 self.assertFalse(any(c[0]=='install' for c in device.commands))
             if fault in ('physical','preinstalled') or network_mode=='normal':
@@ -356,6 +369,8 @@ class ActiveHostTests(unittest.TestCase):
     def test_offline_refuses_preinstalled(self): self.exercise('preinstalled','Refusing existing package','offline')
     def test_refuses_physical(self): self.exercise('physical','Refusing non-QA emulator')
     def test_broadcast_busy(self): self.exercise('broadcast-busy','Install broadcasts did not settle')
+    def test_broadcast_timeout(self): self.exercise('broadcast-timeout','Install broadcast synchronization failed: timeout')
+    def test_broadcast_error(self): self.exercise('broadcast-error','Install broadcast synchronization failed: command_error')
     def test_boot_unstable(self): self.exercise('boot-unstable','Emulator startup did not stabilize')
     def test_refuses_existing_package(self): self.exercise('preinstalled','Refusing existing package')
     def test_stale_first_turn(self): self.exercise('stale-first','Expected actual on-device save never appeared')

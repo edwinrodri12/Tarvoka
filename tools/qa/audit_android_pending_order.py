@@ -69,6 +69,7 @@ def audit(apk,reference,root,*,cancel_with_back=False,require_trace=False):
             and "package:"+qa.PKG not in device["initial_packages"].splitlines(),
             "Invalid emulator isolation")
     require("Success" in read(root/"install.txt").splitlines(),"Install evidence missing")
+    require(not (root/"startup-broadcast-failure.json").exists(),"Startup broadcast failure evidence present")
     startup=root/"startup-preflight.json"
     require(digest(startup)==receipt["startup_sha256"],"Startup evidence hash mismatch")
     trial.validate_startup(load(startup))

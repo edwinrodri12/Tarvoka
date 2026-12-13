@@ -100,7 +100,9 @@ class Device:
     def adb(self,*a,**kwargs):
         self.calls.append(a)
         if a==("shell","am","wait-for-broadcast-idle"):
-            assert kwargs=={"timeout":60}
+            assert kwargs=={"timeout":qa.startup_proof.BROADCAST_TIMEOUT_SECONDS}
+            if self.fault=="broadcast_timeout":
+                raise subprocess.TimeoutExpired(a,kwargs["timeout"],output=b"Waiting for queue",stderr=b"partial")
             return b"not idle" if self.fault=="broadcasts_busy" else b"All broadcast queues are idle!\n"
         if a==("exec-out","screencap","-p"): return self.png
         if a[:4]==("exec-out","run-as",qa.PKG,"cat"):
@@ -195,6 +197,11 @@ class PendingHostTests(unittest.TestCase):
                 self.assertNotIn(("shell","input","keyevent","KEYCODE_BACK"),device.calls)
             if fault=="runtime":
                 self.assertIn("SCRIPT ERROR",(out/"final-logcat.txt").read_text())
+            if fault=="broadcast_timeout":
+                self.assertEqual(device.launches,0)
+                self.assertEqual(device.calls.count(("shell","am","wait-for-broadcast-idle")),1)
+                failure=json.loads((out/"startup-broadcast-failure.json").read_text())
+                self.assertEqual(failure,dict(kind="timeout",limit_seconds=180,returncode=None,stdout="Waiting for queue",stderr="partial"))
             if fault in ("broadcasts_busy","boot_unstable"):
                 self.assertEqual(device.launches,0)
                 self.assertTrue((out/"startup-preflight.json").is_file())
@@ -210,6 +217,7 @@ class PendingHostTests(unittest.TestCase):
     def test_refuses_physical(self): self.exercise("physical","Refusing non-QA emulator")
     def test_refuses_existing(self): self.exercise("installed","Refusing existing package")
     def test_broadcasts_busy(self): self.exercise("broadcasts_busy","Install broadcasts did not settle")
+    def test_broadcast_timeout(self): self.exercise("broadcast_timeout","Install broadcast synchronization failed: timeout",cancel_with_back=True)
     def test_boot_unstable(self): self.exercise("boot_unstable","Emulator startup did not stabilize")
     def test_preview_autocommit(self): self.exercise("preview_commits","Uncommitted order changed autosave: preview-a")
     def test_cancel_ignored(self): self.exercise("ignored_cancel","Uncommitted order changed autosave: restaged-a")

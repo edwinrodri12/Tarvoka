@@ -251,6 +251,9 @@ class AuditTests(unittest.TestCase):
             shutil.copyfile(source,rejected);write(trace,rows)
             with self.assertRaisesRegex(ValueError,"Trace continued after acceptance"): replay()
 
+    def test_refuses_archived_broadcast_failure(self):
+        self.case(lambda a,b,c:write(c/"startup-broadcast-failure.json",{"kind":"timeout"}),"Startup broadcast failure evidence present")
+
     def test_bad_launch_pid(self):
         self.case(lambda a,b,c:(c/"resume-pid.txt").write_text("222"),"Launch evidence mismatch")
     def test_wrong_apk(self):

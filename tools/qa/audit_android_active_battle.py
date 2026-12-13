@@ -160,6 +160,7 @@ def audit(checkout, apk_dir, active, network_mode="normal", *, require_terminal=
     require("package:" + qa.PKG not in read(root / "initial-packages.txt").splitlines()
             and "Success" in read(root / "install.txt").splitlines()
             and read(root / "launcher.txt").startswith(qa.PKG + "/"), "Install/launcher evidence mismatch")
+    require(not (root/"startup-broadcast-failure.json").exists(),"Startup broadcast failure evidence present")
     startup=root/"startup-preflight.json"
     require(digest(startup)==receipt["startup_sha256"],"Startup evidence hash mismatch")
     startup_proof.validate_startup(load(startup),qa.PKG)
