@@ -60,6 +60,13 @@ static func _apply() -> void:
         AudioServer.set_bus_mute(index,volume<=0.0)
         AudioServer.set_bus_volume_db(index,linear_to_db(maxf(volume,0.001)))
 
+# Query the actual audio bus: Movie Maker may deliberately override
+# preferences for capture, and 0% must not allocate silent playback.
+static func bus_muted(name: String) -> bool:
+    ensure()
+    var index: int=AudioServer.get_bus_index(name)
+    return index<0 or AudioServer.is_bus_mute(index)
+
 static func level(key: String) -> int:
     ensure()
     return int(_levels.get(key,0))
