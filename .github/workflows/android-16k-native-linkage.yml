@@ -1,0 +1,59 @@
+name: TARVOKA isolated ARM64 API 21 native linkage
+on:
+  push:
+    branches: [faro/android-16k-apk-pair-staged-20261213]
+    paths:
+      - '.github/workflows/android-16k-native-linkage.yml'
+      - 'tools/qa/audit_android_native_linkage.py'
+      - 'tools/qa/test_audit_android_native_linkage.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  api21-stub:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Check contracts and retrieve pinned historical native pair
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence "$RUNNER_TEMP/original" "$RUNNER_TEMP/native"
+          git rev-parse HEAD > evidence/source-commit.txt
+          readelf --version > evidence/readelf-version.txt
+          PYTHONPATH=tools/qa python -m unittest -v test_audit_android_native_linkage test_prepare_android_16k_apk_pair 2>&1 | tee evidence/host-tests.log
+          gh run download 49084337401 --repo "$GITHUB_REPOSITORY" --name TARVOKA-Android-debug-arm64 --dir "$RUNNER_TEMP/original"
+          gh run download 49084100411 --repo "$GITHUB_REPOSITORY" --name godot43-native-16k-arm64-experimental --dir "$RUNNER_TEMP/native"
+      - name: Verify six new imports against NDK r28b ARM64 API 21 stub
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager)"; fi
+          NDK="$ANDROID_HOME/ndk/28.1.13356709"
+          if [ ! -f "$NDK/source.properties" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null || true
+            "$SDKMANAGER" --install 'ndk;28.1.13356709'
+          fi
+          cp "$NDK/source.properties" evidence/ndk-source.properties
+          grep -E '^Pkg.Revision[[:space:]]*=[[:space:]]*28[.]1[.]13356709$' evidence/ndk-source.properties
+          STUB="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/21/libc.so"
+          test -f "$STUB"
+          readelf -hW "$STUB" > evidence/api21-libc-header.txt
+          readelf --dyn-syms -W "$STUB" > evidence/api21-libc-dynsym.txt
+          python tools/qa/audit_android_native_linkage.py "$RUNNER_TEMP/original/TARVOKA-debug.apk" "$RUNNER_TEMP/native" --api21-libc-stub "$STUB" | tee evidence/native-linkage.json
+          git diff --quiet -- project.godot scripts scenes export_presets.cfg
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: godot43-native-api21-linkage-evidence
+          path: evidence/
+          retention-days: 14
+          if-no-files-found: warn
