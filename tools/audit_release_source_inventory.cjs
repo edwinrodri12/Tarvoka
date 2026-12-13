@@ -53,6 +53,11 @@ function audit(s,files) {
     requireFact(chapterCount,"Missing chapter count");
     const chapterScenes=unique(files.map(path=>path.match(/^scenes\/CampaignChapter(\d+)\.tscn$/)).filter(Boolean).map(x=>Number(x[1])),"chapter scene").sort((a,b)=>a-b);
     const missingChapters=Array.from({length:Number(chapterCount[1])},(_,i)=>i+1).filter(i=>!chapterScenes.includes(i));
+    const catalogStart=s.campaign.match(/^const FIRST_CHAPTER\s*:=\s*(\d+)/m);
+    const catalogEnd=s.campaign.match(/^const LAST_CHAPTER\s*:=\s*(\d+)/m);
+    requireFact(catalogStart&&catalogEnd,"Missing common campaign range");
+    const catalogIds=unique([...s.campaign.matchAll(/^ {4}(\d+):(?:preload\(|\{)/gm)].map(m=>Number(m[1])),"campaign catalog ID").sort((a,b)=>a-b);
+    const missingCatalog=Array.from({length:Number(catalogEnd[1])-Number(catalogStart[1])+1},(_,i)=>i+Number(catalogStart[1])).filter(i=>!catalogIds.includes(i));
     const audioFiles=files.filter(path=>/\.(?:wav|ogg|mp3|flac|opus|m4a|aac|aiff?|mid|midi)$/i.test(path));
     const audioNamed=files.filter(path=>/^(?:scripts|scenes|assets|tests)\//.test(path)&&/audio|music|sound/i.test(path));
     const prefs=array(s.prefs,"FIELDS");
@@ -60,7 +65,7 @@ function audit(s,files) {
     const proposed=s.families.match(/^const PROPOSED_NAVAL_LOGISTICS\s*:=\s*"([^"]+)"/m);
     requireFact(proposed,"Missing conditional family marker");
     requireFact(!active.includes(proposed[1]),"Proposed family now active; review audit");
-    return {scope:"static_source_inventory_only_not_runtime_or_art_approval",logical_roles:logical.length,active_families:active.length,proposed_family:proposed[1],factory_literals:visual.length,families,candidate_aliases:aliases,campaign:{declared_chapters:Number(chapterCount[1]),scene_ids:chapterScenes,missing:missingChapters},audio:{media_files:audioFiles,named_paths:audioNamed,display_preference_keys:prefs,audio_preference_keys:audioControls,settings_mentions_audio:/audio|music|sound|volume|mute/i.test(s.settings)},limits:["Direct source allocation only; does not resolve dynamic aliases, external publishing overlays or branch candidates.","A scene file is not a completed playthrough.","Audio filename search does not prove absence of procedural audio.","No engine, hardware, public deployment or commercial certification."]};
+    return {scope:"static_source_inventory_only_not_runtime_or_art_approval",logical_roles:logical.length,active_families:active.length,proposed_family:proposed[1],factory_literals:visual.length,families,candidate_aliases:aliases,campaign:{declared_chapters:Number(chapterCount[1]),scene_ids:chapterScenes,missing:missingChapters,common_catalog_ids:catalogIds,common_catalog_missing:missingCatalog},audio:{media_files:audioFiles,named_paths:audioNamed,display_preference_keys:prefs,audio_preference_keys:audioControls,settings_audio_term_lines:s.settings.split("\n").filter(line=>/\b(?:audio|music|sound|volume|mute|sonido|música|musica|volumen|silencio)\b/i.test(line))},limits:["Direct source allocation only; does not resolve dynamic aliases, external publishing overlays or branch candidates.","A scene file is not a completed playthrough.","Audio filename search does not prove absence of procedural audio.","No engine, hardware, public deployment or commercial certification."]};
 }
 
 module.exports = {audit, SOURCE_PATHS};
