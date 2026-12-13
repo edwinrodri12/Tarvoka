@@ -47,11 +47,16 @@ jobs:
           assert len(rows)==64 and {(x['role'],x['stage'],x['faction']) for x in rows}==expected
           assert sum(x['samples'] for x in rows)==1792
           assert set(r['plans'])=={f'{role}-d{stage}' for role,stage,_ in expected}
+          excluded=r['excluded_damage_paths']
+          assert excluded and len(excluded)==len(set(excluded)) and all('G15_V5_PhysicalDamageParts' in p.split('/') for p in excluded)
           summary={}
           for key,groups in r['plans'].items():
               members=[s for group in groups for s in group]
               assert groups and all(len(g)>=2 and g==sorted(g) for g in groups)
               assert len(members)==len(set(members)) and all(isinstance(s,str) and s and not s.startswith('/') and '..' not in s.split('/') for s in members)
+              if key.startswith('ew-'):
+                  assert not set(members).intersection(excluded)
+                  assert all('G15_V5_PhysicalDamageParts' not in p.split('/') for p in members)
               saved=len(members)-len(groups)
               role,stage=key.split('-d')
               samples=[x for x in rows if x['role']==role and x['stage']==int(stage)]
@@ -62,9 +67,10 @@ jobs:
               delta=list(ImageChops.difference(a,b).getdata())
               fraction=sum(max(rgb)>8 for rgb in delta)/len(delta)
               mean=sum(sum(rgb) for rgb in delta)/(3*len(delta))
+              assert all(bool(x['first_mismatch'])==bool(x['invalid_samples']) for x in samples)
               invalid=sum(x['invalid_samples'] for x in samples)
-              summary[key]={'groups':len(groups),'source_nodes':len(members),'saved_render_nodes':saved,'invalid_samples':invalid,'median_setup_us':statistics.median(x['setup_us'] for x in samples),'fraction_pixels_delta_gt_8':fraction,'mean_absolute_channel_error':mean,'accepted':invalid==0 and fraction<=0.005 and mean<=0.5,'original_sha256':hashlib.sha256((p/(key+'-original.png')).read_bytes()).hexdigest(),'candidate_sha256':hashlib.sha256((p/(key+'-candidate.png')).read_bytes()).hexdigest()}
-          report={'source_commit':r['source_commit'],'diagnosis_only':True,'plans':summary,'all_plans_accepted':all(x['accepted'] for x in summary.values()),'plan_json_sha256':hashlib.sha256((p/'plan.json').read_bytes()).hexdigest(),'mobile_certified':False}
+              summary[key]={'groups':len(groups),'source_nodes':len(members),'saved_render_nodes':saved,'invalid_samples':invalid,'first_mismatches':sorted({x['first_mismatch'] for x in samples if x['first_mismatch']}),'median_setup_us':statistics.median(x['setup_us'] for x in samples),'fraction_pixels_delta_gt_8':fraction,'mean_absolute_channel_error':mean,'accepted':invalid==0 and fraction<=0.005 and mean<=0.5,'original_sha256':hashlib.sha256((p/(key+'-original.png')).read_bytes()).hexdigest(),'candidate_sha256':hashlib.sha256((p/(key+'-candidate.png')).read_bytes()).hexdigest()}
+          report={'source_commit':r['source_commit'],'diagnosis_only':True,'plans':summary,'all_plans_accepted':all(x['accepted'] for x in summary.values()),'excluded_damage_paths':excluded,'plan_json_sha256':hashlib.sha256((p/'plan.json').read_bytes()).hexdigest(),'mobile_certified':False}
           (p/'plan-independent.json').write_text(json.dumps(report,indent=2)+'\n')
           print(json.dumps(report,sort_keys=True))
           PY

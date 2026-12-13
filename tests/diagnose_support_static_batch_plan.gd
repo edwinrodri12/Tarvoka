@@ -9,6 +9,7 @@ const LOG_DAMAGE=preload("res://scripts/ui/G16PremiumMaterialsDamageV5.gd")
 const PLAN_OUT="res://build/qa/support-static-batch-plan"
 var plans: Dictionary={}
 var validation: Array[Dictionary]=[]
+var excluded_damage_paths: Dictionary={}
 
 func art_role(role: String) -> String:
     return Preview.role_art(role)
@@ -39,6 +40,12 @@ func create_actor(role: String,faction: int,hp: int) -> Node3D:
         viewport.add_child(model)
     return model
 
+# V5.set_damage explicitly assigns visibility to every impact and shard on
+# every call. Even a constant living stage would show the hidden originals.
+# Exclude the whole controller-owned subtree, not just observed pairs.
+func controller_owned_path(role: String,path: String) -> bool:
+    return role=="ew" and str(EW_DAMAGE.DAMAGE) in path.split("/")
+
 func train_groups(model: Node3D,role: String,stage: int) -> Dictionary:
     var candidates: Dictionary={}
     var samples: int=0
@@ -53,9 +60,13 @@ func train_groups(model: Node3D,role: String,stage: int) -> Dictionary:
                     var parts: Array[MeshInstance3D]=[]
                     mesh_nodes(model,parts)
                     for part: MeshInstance3D in parts:
+                        var path: String=str(model.get_path_to(part))
+                        if controller_owned_path(role,path):
+                            excluded_damage_paths[path]=true
+                            continue
                         var key: String=mesh_key(part)
                         if not key.is_empty():
-                            candidates[str(model.get_path_to(part))]={"key":key,"transform":part.transform}
+                            candidates[path]={"key":key,"transform":part.transform}
                 else:
                     for path in candidates.keys():
                         var part:=model.get_node_or_null(NodePath(path)) as MeshInstance3D
@@ -102,7 +113,7 @@ func prepare_plan(role: String,hp: int) -> Array:
     check(not result.is_empty(),"common group paths for all palettes")
     return result
 
-func apply_plan(model: Node3D,groups: Array) -> Dictionary:
+func apply_plan(model: Node3D,groups: Array,role: String) -> Dictionary:
     # Validate every member and equivalence before allocating or hiding any
     # originals. No expensive pose training, no partial application on drift.
     var allowed: Dictionary={}
@@ -114,6 +125,8 @@ func apply_plan(model: Node3D,groups: Array) -> Dictionary:
             return {}
         var key: String=""
         for path: String in paths:
+            if controller_owned_path(role,path):
+                return {}
             var part:=model.get_node_or_null(NodePath(path)) as MeshInstance3D
             if part==null or allowed.has(part.get_instance_id()):
                 return {}
@@ -179,9 +192,9 @@ func validate_fresh(role: String,hp: int,faction: int,groups: Array) -> void:
         var bad: Array=groups.duplicate(true)
         if not bad.is_empty():
             bad.append(bad[0])
-            check(apply_plan(model,bad).is_empty() and snapshot(model)==initial,"bad plan atomic rejection")
+            check(apply_plan(model,bad,role).is_empty() and snapshot(model)==initial,"bad plan atomic rejection")
     var started: int=Time.get_ticks_usec()
-    var result: Dictionary=apply_plan(model,groups)
+    var result: Dictionary=apply_plan(model,groups,role)
     var setup_us: int=Time.get_ticks_usec()-started
     check(not result.is_empty(),"fresh static plan applied without training")
     if result.is_empty():
@@ -191,6 +204,7 @@ func validate_fresh(role: String,hp: int,faction: int,groups: Array) -> void:
     for part: MeshInstance3D in result["hidden"]:
         hidden[str(model.get_path_to(part))]={"node":part,"transform":part.transform,"key":mesh_key(part,false)}
     var invalid: int=0
+    var first_mismatch: String=""
     for index in range(steps.size()):
         var step: Dictionary=steps[index]
         var ok: bool=pose_fixed(model,role,stage,step["kind"],step["phase"],step["direction"])
@@ -200,20 +214,28 @@ func validate_fresh(role: String,hp: int,faction: int,groups: Array) -> void:
         for path in baseline:
             if not equal or not observed.has(path):
                 equal=false
+                if first_mismatch.is_empty():
+                    first_mismatch="pose or missing source "+str(path)
                 break
             var old: Array=baseline[path]
             var now: Array=observed[path]
             if old[0]!=now[0]:
                 equal=false
+                if first_mismatch.is_empty():
+                    first_mismatch="transform "+str(path)
                 break
             if hidden.has(path):
                 var item: Dictionary=hidden[path]
                 var part: MeshInstance3D=item["node"]
                 if not bool(old[1]) or bool(now[1]) or part.visible or part.transform!=item["transform"] or mesh_key(part,false)!=item["key"]:
                     equal=false
+                    if first_mismatch.is_empty():
+                        first_mismatch="batched source "+str(path)
                     break
             elif old[1]!=now[1]:
                 equal=false
+                if first_mismatch.is_empty():
+                    first_mismatch="unbatched visibility "+str(path)
                 break
         if not equal:
             invalid+=1
@@ -223,7 +245,7 @@ func validate_fresh(role: String,hp: int,faction: int,groups: Array) -> void:
     clear_experiment(result)
     var restored: bool=reset_fixed(model,role,stage) and snapshot(model)==initial
     check(restored,"fresh plan teardown restores living damage")
-    validation.append({"role":role,"stage":stage,"faction":faction,"samples":steps.size(),"invalid_samples":invalid,"saved_render_nodes":saved,"setup_us":setup_us,"restored":restored})
+    validation.append({"role":role,"stage":stage,"faction":faction,"samples":steps.size(),"invalid_samples":invalid,"first_mismatch":first_mismatch,"saved_render_nodes":saved,"setup_us":setup_us,"restored":restored})
     model.free()
 
 func _run() -> void:
@@ -265,7 +287,7 @@ func _run() -> void:
     if file==null:
         quit(1)
         return
-    file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"diagnosis_only":true,"failures":failures,"plans":plans,"validation":validation,"limits":["Static plan generated in QA for each living damage stage, eight palettes.","Fixed HP during sampled poses; no confirmed-order playback or HP transition certified.","Do not use a plan on a different source or damage stage.","No per-spawn pose training in the plan application; original nodes retained.","No production, Android or FPS certification."]},"  ")+"\n")
+    file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"diagnosis_only":true,"failures":failures,"plans":plans,"validation":validation,"excluded_damage_paths":excluded_damage_paths.keys(),"limits":["Static plan generated in QA for each living damage stage, eight palettes.","Fixed HP during sampled poses; no confirmed-order playback or HP transition certified.","Do not use a plan on a different source or damage stage.","No per-spawn pose training in the plan application; original nodes retained.","No production, Android or FPS certification."]},"  ")+"\n")
     file.close()
     viewport.free()
     if failures>0:
