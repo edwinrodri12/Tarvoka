@@ -4,6 +4,9 @@ on:
     branches: ['art/m02-missile-boat-v1-20261213']
     paths: ['scripts/ui/M02MissileBoatV1.gd','tests/test_m02_missile_boat_v1.gd','tests/test_m02_shared_studio.gd','tests/test_m02_tactical.gd','scripts/ui/M02BattleActionsV1.gd','scripts/ui/BattleTerrain3D.gd','scripts/ui/Battle3DMapView.gd','scripts/ui/UnitModels3D.gd','scripts/ui/BastionStudioAdapter.gd','.github/workflows/m02-native-v1.yml']
   workflow_dispatch:
+concurrency:
+  group: m02-native-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
