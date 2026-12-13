@@ -7,6 +7,10 @@ on:
       - "scripts/ui/A01Recon*.gd"
       - "tests/test_a01_recon_*.gd"
       - "scripts/ui/A02FpvArtV1.gd"
+      - "scripts/ui/M02MissileBoatV1.gd"
+      - "scripts/ui/M02BattleActionsV1.gd"
+      - "tests/test_m02_shared_studio.gd"
+      - "tools/check_m02_studio.cjs"
       - "scripts/ui/A08BomberV1.gd"
       - "scripts/ui/A08InspectionFinishV110.gd"
       - "scripts/ui/A08ExhaustInspectionReview.gd"
@@ -373,6 +377,10 @@ on:
       - "scripts/ui/A01Recon*.gd"
       - "tests/test_a01_recon_*.gd"
       - "scripts/ui/A02FpvArtV1.gd"
+      - "scripts/ui/M02MissileBoatV1.gd"
+      - "scripts/ui/M02BattleActionsV1.gd"
+      - "tests/test_m02_shared_studio.gd"
+      - "tools/check_m02_studio.cjs"
       - "scripts/ui/A08BomberV1.gd"
       - "scripts/ui/A08InspectionFinishV110.gd"
       - "scripts/ui/A08ExhaustInspectionReview.gd"
@@ -546,6 +554,7 @@ jobs:
     outputs:
       studio_source: ${{ steps.studio_identity.outputs.source_commit }}
       studio_bundle: ${{ steps.studio_identity.outputs.bundle_sha256 }}
+      m02_replay_sha256: ${{ steps.m02_browser.outputs.replay_sha256 }}
       guard_navigation_sha256: ${{ steps.studio_identity.outputs.guard_navigation_sha256 }}
       guard_preset_entry_sha256: ${{ steps.studio_identity.outputs.guard_preset_entry_sha256 }}
       a07_edition: ${{ steps.studio_identity.outputs.a07_edition }}
@@ -709,6 +718,26 @@ jobs:
           fi
           copy_infantry_dependency Battle3DMapView.gd InfantryEngineerBattleIndexController.gd
           copy_infantry_dependency InfantryEngineerBattleIndexController.gd InfantryEngineerLod8IndexReview.gd
+          # M02 must be copied with the same source as the shared factory and
+          # tactical terrain adapter; older snapshots have no M02 dependency.
+          if grep -Fq 'res://scripts/ui/M02MissileBoatV1.gd' scripts/ui/UnitModels3D.gd; then
+            for item in M02MissileBoatV1.gd M02BattleActionsV1.gd; do
+              test -s "hq-android-v15/scripts/ui/$item"
+              cp "hq-android-v15/scripts/ui/$item" "scripts/ui/$item"
+              cmp -s "hq-android-v15/scripts/ui/$item" "scripts/ui/$item"
+            done
+            test -s hq-android-v15/tools/check_m02_studio.cjs
+            test -s hq-android-v15/tools/check_a08_shared_webgl.cjs
+            test -s hq-android-v15/tests/test_m02_shared_studio.gd
+            mkdir -p tests
+            cp hq-android-v15/tests/test_m02_shared_studio.gd tests/
+            cmp -s hq-android-v15/tests/test_m02_shared_studio.gd tests/test_m02_shared_studio.gd
+            mkdir -p /tmp/tarvoka-m02-browser
+            sha256sum tests/test_m02_shared_studio.gd > /tmp/tarvoka-m02-browser/native-test.sha256
+            cp hq-android-v15/tools/check_m02_studio.cjs hq-android-v15/tools/check_a08_shared_webgl.cjs /tmp/tarvoka-m02-browser/
+            sha256sum /tmp/tarvoka-m02-browser/*.cjs > /tmp/tarvoka-m02-browser/tools.sha256
+            sha256sum scripts/ui/M02MissileBoatV1.gd scripts/ui/M02BattleActionsV1.gd > /tmp/tarvoka-m02-browser/source.sha256
+          fi
           # A08 must come from the identical source as its shared factory.
           if grep -Fq "res://scripts/ui/A08BomberV1.gd" scripts/ui/UnitModels3D.gd; then
             test -s hq-android-v15/scripts/ui/A08BomberV1.gd
@@ -1490,9 +1519,8 @@ jobs:
             fi
             if grep -Fq '_a08_production_requested' scripts/ui/BastionStudioAdapter.gd; then
               sha256sum scripts/ui/A08WingPanelCoatingPrototype.gd scripts/ui/A08CoatedAirframeReview.gd scripts/ui/A08ProductionArt.gd tests/test_a08_integral_coated_studio.gd tests/test_a08_wing_panel_coating.gd tests/test_a08_production.gd tests/test_a08_optional_studio_review.gd tools/review_a08_wing_panel_coating.py tools/review_a08_integral_coated_studio.py tools/review_a08_production.py >> /tmp/tarvoka-a08-model.sha256
-              # Shared files receive two authorized G09 transformations later.
-              # Bind their inputs now and their outputs at each exact write.
-              sha256sum scripts/ui/UnitModels3D.gd scripts/ui/BastionStudioAdapter.gd > /tmp/tarvoka-a08-shared-input.sha256
+              # Keep pristine shared sources separate from immutable A08 assets.
+              sha256sum scripts/ui/UnitModels3D.gd scripts/ui/BastionStudioAdapter.gd > /tmp/tarvoka-a08-shared-source.sha256
             fi
             if grep -Fq '_a08_integral_latches_requested' scripts/ui/BastionStudioAdapter.gd; then
               sha256sum scripts/ui/A08WingLatchGeometryPrototype.gd scripts/ui/A08IntegralLatchesReview.gd tests/test_a08_integral_latches_studio.gd tests/test_a08_wing_latch_geometry.gd tests/test_a08_integral_bastion_matrix.gd tests/test_a08_six_finish_bastion_matrix.gd tests/test_a08_accumulated_bastion_review.gd tests/test_a08_bastion_comparison.gd tools/review_a08_forward_profile.py tools/review_a08_wing_latch_geometry.py tools/review_a08_integral_latches_studio.py >> /tmp/tarvoka-a08-model.sha256
@@ -1682,14 +1710,15 @@ jobs:
           # Only the tank-specific modules and the compatible base inspector
           # are exchanged. HQ, naval base, airbase, barracks, APC, G11 and
           # helicopter modules retain their existing tested implementations.
-          if test -s /tmp/tarvoka-a08-shared-input.sha256; then
-            sha256sum -c /tmp/tarvoka-a08-shared-input.sha256
-          fi
           cp g09-unified-source/scripts/ui/Tank*.gd scripts/ui/
           # Keep the latest main catalogue, including APC, G11 and G13.
           # Bring the approved G09 geometry+animations only; never replace
           # modern UnitModels3D.gd with a 2026-11-14 snapshot.
           cp g09-unified-source/scripts/ui/UnitArtStudioWeb.gd scripts/ui/UnitArtStudioWeb.gd
+          if [ -f /tmp/tarvoka-a08-shared-source.sha256 ] || grep -Fq '_a08_production_requested' scripts/ui/BastionStudioAdapter.gd; then
+            test -s /tmp/tarvoka-a08-shared-source.sha256
+            sha256sum -c /tmp/tarvoka-a08-shared-source.sha256
+          fi
           python3 - <<'PY'
           from pathlib import Path
           import re
@@ -1739,8 +1768,9 @@ jobs:
           main_path.write_text(current)
           print('PASS G09 NATIVE MERGE: V32 sculpt in current P06/G11/G13/A01 catalogue')
           PY
-          if test -s /tmp/tarvoka-a08-shared-input.sha256; then
-            sha256sum scripts/ui/UnitModels3D.gd > /tmp/tarvoka-a08-shared-output.sha256
+          # Capture the exact output of the approved scoped factory merge.
+          if [ -f /tmp/tarvoka-a08-shared-source.sha256 ]; then
+            sha256sum scripts/ui/UnitModels3D.gd > /tmp/tarvoka-a08-shared-assembled.sha256
           fi
           test -s scripts/ui/G13MobileAirDefenseV1.gd
           test -s scripts/ui/G13GroundAirFinishV4.gd
@@ -1894,8 +1924,9 @@ jobs:
           # Select the ALREADY APPROVED V31/V32 preview by default. This
           # changes no tank mesh/animation/physics source and leaves all
           # explicit earlier-version comparison controls available.
-          if test -s /tmp/tarvoka-a08-shared-input.sha256; then
-            grep -F '  scripts/ui/BastionStudioAdapter.gd' /tmp/tarvoka-a08-shared-input.sha256 | sha256sum -c -
+          if [ -f /tmp/tarvoka-a08-shared-source.sha256 ] || grep -Fq '_a08_production_requested' scripts/ui/BastionStudioAdapter.gd; then
+            test -s /tmp/tarvoka-a08-shared-source.sha256
+            grep -E '^[a-f0-9]{64}  scripts/ui/BastionStudioAdapter\.gd$' /tmp/tarvoka-a08-shared-source.sha256 | sha256sum -c -
           fi
           python3 - <<'PY'
           from pathlib import Path
@@ -1915,10 +1946,10 @@ jobs:
           tank.write_text(source,encoding="utf-8")
           print("Default unified G09 selection uses approved V31/V32 model")
           PY
-          if test -s /tmp/tarvoka-a08-shared-input.sha256; then
-            sha256sum scripts/ui/BastionStudioAdapter.gd >> /tmp/tarvoka-a08-shared-output.sha256
-            test "$(wc -l < /tmp/tarvoka-a08-shared-output.sha256)" -eq 2
-            sha256sum -c /tmp/tarvoka-a08-shared-output.sha256
+          if [ -f /tmp/tarvoka-a08-shared-source.sha256 ]; then
+            test -s /tmp/tarvoka-a08-shared-assembled.sha256
+            sha256sum -c /tmp/tarvoka-a08-shared-assembled.sha256
+            sha256sum scripts/ui/BastionStudioAdapter.gd >> /tmp/tarvoka-a08-shared-assembled.sha256
           fi
           rm -rf city-v43-unified-source
       - name: Read the cancellation policy from the exact workflow revision
@@ -2512,9 +2543,9 @@ jobs:
             ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(studio): ship civilian city V16 unified buildings') }}
         run: |
           set -euo pipefail
-          if test -s /tmp/tarvoka-a08-shared-input.sha256; then
-            test -s /tmp/tarvoka-a08-shared-output.sha256
-            sha256sum -c /tmp/tarvoka-a08-shared-output.sha256
+          if test -s /tmp/tarvoka-a08-shared-source.sha256; then
+            test -s /tmp/tarvoka-a08-shared-assembled.sha256
+            sha256sum -c /tmp/tarvoka-a08-shared-assembled.sha256
           fi
           /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/studio-pages-import.log
           if grep -E "SCRIPT ERROR:|ERROR:|Import failed" /tmp/studio-pages-import.log; then
@@ -2522,6 +2553,15 @@ jobs:
             exit 1
           fi
           test -d .godot/imported
+          # Test the FINAL assembled shared scene, after historical overlays
+          # and all building/naval/weather adapter inheritance changes.
+          if grep -Fq 'res://scripts/ui/M02MissileBoatV1.gd' scripts/ui/UnitModels3D.gd; then
+            sha256sum -c /tmp/tarvoka-m02-browser/native-test.sha256
+            mkdir -p build/qa/m02-browser
+            timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m02_shared_studio.gd 2>&1 | tee build/qa/m02-browser/assembled-native-studio.log
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m02-browser/assembled-native-studio.log; then exit 1; fi
+            grep -F 'PASS M02 SHARED STUDIO:' build/qa/m02-browser/assembled-native-studio.log
+          fi
           if [ -s scripts/ui/A08BomberV1.gd ]; then
             timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_shared_studio.gd 2>&1 | tee /tmp/a08-studio-pages.log
             if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-studio-pages.log; then exit 1; fi
@@ -3960,10 +4000,13 @@ jobs:
           if [ -s scripts/ui/A08BomberV1.gd ]; then
             sha256sum -c /tmp/tarvoka-a08-model.sha256
             sha256sum -c /tmp/tarvoka-a08-auditor.sha256
-            if grep -Fq '_a08_production_requested' scripts/ui/BastionStudioAdapter.gd; then
-              test -s /tmp/tarvoka-a08-shared-input.sha256
-              test "$(wc -l < /tmp/tarvoka-a08-shared-output.sha256)" -eq 2
-              sha256sum -c /tmp/tarvoka-a08-shared-output.sha256
+            if [ -f /tmp/tarvoka-a08-shared-source.sha256 ] || grep -Fq '_a08_production_requested' scripts/ui/BastionStudioAdapter.gd; then
+              test -s /tmp/tarvoka-a08-shared-source.sha256
+              test -s /tmp/tarvoka-a08-shared-assembled.sha256
+              test "$(wc -l < /tmp/tarvoka-a08-shared-assembled.sha256)" -eq 2
+              test "$(grep -Ec '^[a-f0-9]{64}  scripts/ui/UnitModels3D\.gd$' /tmp/tarvoka-a08-shared-assembled.sha256)" -eq 1
+              test "$(grep -Ec '^[a-f0-9]{64}  scripts/ui/BastionStudioAdapter\.gd$' /tmp/tarvoka-a08-shared-assembled.sha256)" -eq 1
+              sha256sum -c /tmp/tarvoka-a08-shared-assembled.sha256
             fi
           fi
           if grep -Fq 'res://scripts/ui/InfantryGroundContact.gd' scripts/ui/BattleTerrain3D.gd; then
@@ -4195,7 +4238,7 @@ jobs:
                                                       info['a08_production_source_sha256']=hashlib.sha256(production.read_bytes()).hexdigest()
                                                       info['a08_factory_source_sha256']=hashlib.sha256(factory.read_bytes()).hexdigest()
                                                       info['a08_adapter_source_sha256']=hashlib.sha256(wing_adapter).hexdigest()
-                                                      shared_inputs=dict((name,digest) for digest,name in (line.split() for line in Path('/tmp/tarvoka-a08-shared-input.sha256').read_text().splitlines()))
+                                                      shared_inputs=dict((name,digest) for digest,name in (line.split() for line in Path('/tmp/tarvoka-a08-shared-source.sha256').read_text().splitlines()))
                                                       assert set(shared_inputs)=={'scripts/ui/UnitModels3D.gd','scripts/ui/BastionStudioAdapter.gd'} and all(re.fullmatch('[a-f0-9]{64}',v) for v in shared_inputs.values()), 'Missing pre-G09 shared input identity'
                                                       info['a08_factory_pre_g09_sha256']=shared_inputs['scripts/ui/UnitModels3D.gd']
                                                       info['a08_adapter_pre_g09_sha256']=shared_inputs['scripts/ui/BastionStudioAdapter.gd']
@@ -4315,6 +4358,17 @@ jobs:
                   info["guard_pointer_replay_sha256"] = hashlib.sha256(pointer_replay.read_bytes()).hexdigest()
           else:
               assert 'func _guard_entry_evidence()' not in adapter_text, 'Missing required Guard provenance receipt'
+          m02_source = Path('scripts/ui/M02MissileBoatV1.gd')
+          if m02_source.is_file() and 'res://scripts/ui/M02MissileBoatV1.gd' in Path('scripts/ui/UnitModels3D.gd').read_text():
+              m02_revision = re.search(r'const REVISION: String = "([0-9.]+)"', m02_source.read_text())
+              assert m02_revision and 'func _m02_web_snapshot()' in Path('scripts/ui/BastionStudioAdapter.gd').read_text()
+              recorded = Path('/tmp/tarvoka-m02-browser/source.sha256').read_text().splitlines()
+              assert len(recorded) == 2
+              assert recorded[0].split()[0] == hashlib.sha256(m02_source.read_bytes()).hexdigest()
+              assert recorded[1].split()[0] == hashlib.sha256(Path('scripts/ui/M02BattleActionsV1.gd').read_bytes()).hexdigest()
+              info['m02_revision'] = m02_revision.group(1)
+              info['m02_entry'] = '?unidad=m02'
+              info['m02_source_sha256'] = hashlib.sha256(m02_source.read_bytes()).hexdigest()
           closure = Path('/tmp/tarvoka-guard-closure.json')
           if closure.is_file():
               import subprocess
@@ -4351,6 +4405,7 @@ jobs:
               + ' · <a style="color:inherit" href="?unidad=destroyer" aria-label="Revisar destructor naval en el mismo visor">Destructor</a>'
               + ' · <a style="color:inherit" href="?unidad=patrol" aria-label="Revisar patrullero naval en el mismo visor">M01 Patrullero V' + html.escape(patrol_revision) + '</a>'
               + (' · <a style="color:inherit" href="?unidad=m07" aria-label="Revisar M07 buque de desembarco en el mismo visor">M07 Desembarco ' + html.escape(info.get('m07_inspection_revision', info['m07'])) + '</a>' if 'm07' in info else '')
+              + (' · <a style="color:inherit" href="?unidad=m02" aria-label="Revisar M02 lancha misilera en el mismo visor">M02 Lancha V' + html.escape(info['m02_revision']) + '</a>' if 'm02_revision' in info else '')
               + (' · <a style="color:inherit" href="?unidad=m03" aria-label="Revisar M03 corbeta en el mismo visor">M03 Corbeta ' + html.escape(info['m03']) + '</a>' if 'm03' in info else '')
               + (' · <a style="color:inherit" href="?unidad=a07" aria-label="Revisar A07 en el mismo visor">A07 ' + html.escape(info['a07']) + '</a>' if 'a07' in info else '')
               + (' · <a style="color:inherit" href="?unidad=a08" aria-label="Revisar A08 en el mismo visor">A08 ' + html.escape(info['a08']) + '</a>' if 'a08' in info else '')
@@ -6259,6 +6314,58 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      - name: Verify M02 in the exact shared WebGL package before publication
+        id: m02_browser
+        shell: bash
+        env:
+          EXPECTED_SOURCE: ${{ steps.studio_identity.outputs.source_commit }}
+          EXPECTED_BUNDLE: ${{ steps.studio_identity.outputs.bundle_sha256 }}
+          M02_STUDIO_BASE: http://127.0.0.1:8142/
+        run: |
+          set -euo pipefail
+          if ! grep -Fq '"m02_revision"' build/web/studio-version.json; then
+            if grep -Fq 'res://scripts/ui/M02MissileBoatV1.gd' scripts/ui/UnitModels3D.gd; then exit 1; fi
+            exit 0
+          fi
+          sha256sum -c /tmp/tarvoka-m02-browser/tools.sha256
+          sha256sum -c /tmp/tarvoka-m02-browser/source.sha256
+          node --check /tmp/tarvoka-m02-browser/check_m02_studio.cjs
+          export M02_MANIFEST="$PWD/build/web/studio-version.json"
+          export EXPECTED_M02_REVISION="$(python3 -c 'import json,os; print(json.load(open(os.environ["M02_MANIFEST"]))["m02_revision"])')"
+          export EXPECTED_M02_SOURCE="$(sha256sum scripts/ui/M02MissileBoatV1.gd | cut -d' ' -f1)"
+          npm install --no-save playwright-core pngjs
+          mkdir -p build/qa/m02-browser
+          python3 -m http.server 8142 --bind 127.0.0.1 --directory build/web >/tmp/m02-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 20); do curl -fsS http://127.0.0.1:8142/studio-version.json >/dev/null && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8142/studio-version.json >/dev/null
+          node /tmp/tarvoka-m02-browser/check_m02_studio.cjs | tee build/qa/m02-browser/browser.log
+          grep -F 'PASS M02 REAL SHARED WEBGL' build/qa/m02-browser/browser.log
+          test -s build/qa/m02-browser/receipt.json
+          mkdir -p build/qa/m02-replay
+          cp /tmp/tarvoka-m02-browser/check_m02_studio.cjs /tmp/tarvoka-m02-browser/check_a08_shared_webgl.cjs build/qa/m02-replay/
+          cp build/web/studio-version.json build/qa/m02-replay/
+          cp build/qa/m02-browser/receipt.json build/qa/m02-replay/
+          (cd build/qa/m02-replay && sha256sum check_m02_studio.cjs check_a08_shared_webgl.cjs studio-version.json receipt.json > SHA256SUMS)
+          echo "replay_sha256=$(sha256sum build/qa/m02-replay/SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Archive exact M02 browser auditor for public replay
+        if: steps.m02_browser.outputs.replay_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m02-webgl-replay
+          path: build/qa/m02-replay/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Archive M02 real shared viewer evidence
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-m02-shared-webgl
+          path: build/qa/m02-browser/
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Upload GitHub Pages web site
         uses: actions/upload-pages-artifact@v3
         with:
@@ -7107,5 +7214,42 @@ jobs:
         with:
           name: tarvoka-m01-public-studio-confirmation
           path: /tmp/m01-public-evidence/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Retrieve exact tested M02 auditor and manifest
+        if: needs.build.outputs.m02_replay_sha256 != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-m02-webgl-replay
+          path: /tmp/m02-tested
+      - name: Confirm M02 in actual PUBLIC shared Godot Studio
+        id: m02_public
+        if: needs.build.outputs.m02_replay_sha256 != ''
+        shell: bash
+        env:
+          EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
+          EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
+          EXPECTED_REPLAY: ${{ needs.build.outputs.m02_replay_sha256 }}
+          M02_STUDIO_BASE: https://edwinrodri12.github.io/Tarvoka/
+          M02_MANIFEST: /tmp/m02-tested/studio-version.json
+          M02_EVIDENCE_DIR: /tmp/m02-public-evidence
+        run: |
+          set -euo pipefail
+          test "$(sha256sum /tmp/m02-tested/SHA256SUMS | cut -d' ' -f1)" = "$EXPECTED_REPLAY"
+          (cd /tmp/m02-tested && sha256sum -c SHA256SUMS)
+          export EXPECTED_M02_REVISION="$(python3 -c 'import json,os; print(json.load(open(os.environ["M02_MANIFEST"]))["m02_revision"])')"
+          export EXPECTED_M02_SOURCE="$(python3 -c 'import json,os; print(json.load(open(os.environ["M02_MANIFEST"]))["m02_source_sha256"])')"
+          npm install --no-save playwright-core pngjs
+          mkdir -p "$M02_EVIDENCE_DIR"
+          node /tmp/m02-tested/check_m02_studio.cjs | tee "$M02_EVIDENCE_DIR/browser.log"
+          grep -F 'PASS M02 REAL SHARED WEBGL' "$M02_EVIDENCE_DIR/browser.log"
+          test -s "$M02_EVIDENCE_DIR/receipt.json"
+      - name: Archive actual PUBLIC M02 desktop and touch evidence
+        if: always() && steps.m02_public.outcome != 'skipped' && needs.build.outputs.m02_replay_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m02-public-studio-confirmation
+          path: /tmp/m02-public-evidence/
           if-no-files-found: error
           retention-days: 14
