@@ -49,10 +49,11 @@ jobs:
           if row.get('status')!='PASS':raise SystemExit('Missing signed pair PASS')
           for variant in ('control','backport'):
               raw=(r/'x86-pair'/f'{variant}-experimental.apk').read_bytes()
-              actual=audit_apk(raw)
+              actual=json.loads(json.dumps(audit_apk(raw)))
               if actual!=row['variants'][variant]['signature'] or actual['v2']['certificate_sha256']!=pin or actual['v3']['certificate_sha256']!=pin:
                   raise SystemExit('Unexpected APK signature '+variant)
           (r/'x86-runtime/source-commit.txt').write_text(os.environ['GITHUB_SHA']+'\n')
+          (r/'x86-runtime/verified-signatures.json').write_text(json.dumps({v:row['variants'][v]['signature'] for v in ('control','backport')},indent=2)+'\n')
           PY
       - name: Enable KVM and install emulator tools on disposable runner
         run: |
