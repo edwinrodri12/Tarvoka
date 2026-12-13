@@ -15,6 +15,8 @@ on:
       - 'scripts/ui/Battle3DMapView.gd'
       - 'scripts/ui/TouchBoard.gd'
       - 'tests/test_sfx_m02_*.gd'
+      - 'scripts/ui/A08PayloadImpact3D.gd'
+      - 'tests/test_sfx_a08_payload.gd'
       - '.github/workflows/sfx-m02-native.yml'
 permissions:
   contents: read
@@ -39,7 +41,7 @@ jobs:
           mkdir -p build/qa/m02-sfx "$RUNNER_TEMP/tarvoka-m02-audio-user"
           echo "XDG_DATA_HOME=$RUNNER_TEMP/tarvoka-m02-audio-user" >> "$GITHUB_ENV"
           git rev-parse HEAD > build/qa/m02-sfx/source-commit.txt
-          sha256sum scripts/audio/*.gd scripts/ui/M02MissileBoatV1.gd scripts/ui/M02BattleActionsV1.gd scripts/ui/BastionStudioAdapter.gd scripts/ui/Battle3DMapView.gd scripts/ui/TouchBoard.gd scripts/ui/UnitArtStudioWeb.gd tests/test_sfx_m02_*.gd tests/test_sfx_baked_bank.gd tools/bake_sfx_bank.gd tools/audit_sfx_pack.py docs/sfx_pcm_v32_reference.json > build/qa/m02-sfx/source-sha256.txt
+          sha256sum scripts/audio/*.gd scripts/ui/M02MissileBoatV1.gd scripts/ui/M02BattleActionsV1.gd scripts/ui/BastionStudioAdapter.gd scripts/ui/Battle3DMapView.gd scripts/ui/TouchBoard.gd scripts/ui/UnitArtStudioWeb.gd scripts/ui/A08PayloadImpact3D.gd tests/test_sfx_a08_payload.gd tests/test_sfx_m02_*.gd tests/test_sfx_baked_bank.gd tools/bake_sfx_bank.gd tools/audit_sfx_pack.py docs/sfx_pcm_v32_reference.json > build/qa/m02-sfx/source-sha256.txt
       - name: Install pinned Godot 4.3 and actual renderer
         run: |
           set -euo pipefail
@@ -89,6 +91,14 @@ jobs:
           timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' /tmp/Godot_v4.3-stable_linux.x86_64 --verbose --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 --script res://tests/test_sfx_m02_studio.gd 2>&1 | tee build/qa/m02-sfx/studio.log
           grep -F 'M02 SFX Studio: failures=0' build/qa/m02-sfx/studio.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|ObjectDB instances leaked' build/qa/m02-sfx/studio.log; then exit 1; fi
+      - name: Actual A08 committed player and AI payload audio
+        if: always() && steps.native_import.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' /tmp/Godot_v4.3-stable_linux.x86_64 --verbose --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1152x648 --script res://tests/test_sfx_a08_payload.gd 2>&1 | tee build/qa/m02-sfx/a08-payload.log
+          grep -F 'A08 SFX payload: failures=0' build/qa/m02-sfx/a08-payload.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|ObjectDB instances leaked' build/qa/m02-sfx/a08-payload.log; then exit 1; fi
       - name: Verify source untouched during test
         if: always() && steps.native_import.outcome == 'success'
         run: sha256sum -c build/qa/m02-sfx/source-sha256.txt
