@@ -313,6 +313,7 @@ func request_system_back() -> void:
 func _ask_exit() -> void:
     if not is_exit_confirmation_open():
         _exit_dialog.popup_centered()
+        _exit_dialog.get_cancel_button().grab_focus()
 
 func _open_credits() -> void:
     credits_requested.emit()

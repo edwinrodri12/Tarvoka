@@ -364,16 +364,9 @@ func _route_system_back() -> void:
     elif skirmish_setup.is_visible_in_tree():
         _back_from_skirmish()
     elif saved_matches_menu.is_visible_in_tree():
-        if saved_matches_menu.confirmation_panel.visible:
-            saved_matches_menu.cancel_load_button.pressed.emit()
-        else:
-            _back_from_saved_matches()
+        saved_matches_menu.request_system_back()
     elif story_chapter_menu.is_visible_in_tree():
-        var briefing = story_chapter_menu._mission_briefing
-        if is_instance_valid(briefing) and briefing.visible:
-            briefing.back_requested.emit()
-        else:
-            _story_to_home()
+        story_chapter_menu.request_system_back()
     elif home_settings_menu.is_visible_in_tree():
         _close_settings_from_home()
     elif home_credits_menu.is_visible_in_tree():

@@ -102,7 +102,7 @@ jobs:
           set -euo pipefail
           mkdir -p build artifacts/android_playable
           git rev-parse HEAD > artifacts/android_playable/source_commit.txt
-          sha256sum project.godot scenes/Main.tscn scripts/ui/Main.gd scripts/ui/TouchBoard.gd scripts/ui/HomeMenu.gd scripts/ui/SettingsHomeScreen.gd scripts/core/SaveStore.gd tests/test_official_brand_menus.gd tools/run_isolated_godot_qa.py > artifacts/android_playable/main-source.sha256
+          sha256sum project.godot scenes/Main.tscn scripts/ui/Main.gd scripts/ui/TouchBoard.gd scripts/ui/HomeMenu.gd scripts/ui/SavedMatchesMenu.gd scripts/ui/StoryChapterMenu.gd scripts/ui/SettingsHomeScreen.gd scripts/core/SaveStore.gd tests/test_official_brand_menus.gd tools/run_isolated_godot_qa.py > artifacts/android_playable/main-source.sha256
           python3 - <<'PY'
           from pathlib import Path
           p = Path("export_presets.cfg")

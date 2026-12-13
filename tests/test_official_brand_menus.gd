@@ -47,15 +47,22 @@ func _system_back_contract(screen: Control) -> bool:
         return false
     screen._show_home_menu()
     var state_before: Dictionary = screen.board.state.duplicate(true)
-    var auto_before: PackedByteArray = FileAccess.get_file_as_bytes(SavedUI.AUTO_PATH)
-    var manual_before: PackedByteArray = FileAccess.get_file_as_bytes(SavedUI.MANUAL_PATH)
+    var saved_before := {}
+    for path in [SavedUI.AUTO_PATH,SavedUI.MANUAL_PATH,SavedUI.AUTO_PATH+".bak",SavedUI.MANUAL_PATH+".bak"]:
+        saved_before[path] = {"exists":FileAccess.file_exists(path),
+            "bytes":FileAccess.get_file_as_bytes(path) if FileAccess.file_exists(path) else PackedByteArray()}
+    if not saved_before[SavedUI.AUTO_PATH]["exists"] or not saved_before[SavedUI.MANUAL_PATH]["exists"]:
+        return false
     var home = screen.home_menu
 
     home.primary_buttons["Ajustes"].pressed.emit()
     screen.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
     screen.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
-    await process_frame
-    if not home.visible or screen.home_settings_menu.visible or home.is_exit_confirmation_open():
+    for frame in range(3):
+        if not screen._system_back_queued:
+            break
+        await process_frame
+    if screen._system_back_queued or not home.visible or screen.home_settings_menu.visible or home.is_exit_confirmation_open():
         return false
 
     home.primary_buttons["Partidas guardadas"].pressed.emit()
@@ -72,6 +79,13 @@ func _system_back_contract(screen: Control) -> bool:
     screen._open_faction_selection()
     screen._route_system_back()
     if not screen.skirmish_setup.visible or screen.faction_selector.visible:
+        return false
+    # An already-open new-game confirmation takes priority over setup.
+    # Showing the existing Window does not run the new-game action.
+    screen._pending_visual_factions = {"back_contract":true}
+    screen.new_game_dialog.show()
+    screen._route_system_back()
+    if screen.new_game_dialog.visible or not screen._pending_visual_factions.is_empty() or not screen.skirmish_setup.visible:
         return false
     screen._route_system_back()
     if not home.visible:
@@ -128,8 +142,19 @@ func _system_back_contract(screen: Control) -> bool:
     screen._release_system_back()
     if quit_on_go_back != previous_quit or screen.board.state != state_before:
         return false
-    if FileAccess.get_file_as_bytes(SavedUI.AUTO_PATH) != auto_before or FileAccess.get_file_as_bytes(SavedUI.MANUAL_PATH) != manual_before:
+    for path in saved_before:
+        var existed: bool = FileAccess.file_exists(path)
+        if existed != saved_before[path]["exists"]:
+            return false
+        if existed and FileAccess.get_file_as_bytes(path) != saved_before[path]["bytes"]:
+            return false
+    # Preserve a caller's pre-existing disabled policy as well.
+    quit_on_go_back = false
+    screen._acquire_system_back()
+    screen._release_system_back()
+    if quit_on_go_back:
         return false
+    quit_on_go_back = previous_quit
     screen._show_home_menu()
     print("PASS Android Back routing: one deferred navigation, cancel-only modals, unchanged battle and save bytes")
     return true
