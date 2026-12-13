@@ -9447,6 +9447,8 @@ func _m02_apply_rest(actor: Node3D, stage: int, sink_phase: float=0.0) -> void:
         M02PreviewArt.pose(actor,"idle",0.0,stage)
 
 func _m02_stop() -> void:
+    if _role=="missile_boat":
+        _sfx_preview_cancel()
     if _m02_tween!=null and _m02_tween.is_valid():
         _m02_tween.kill()
     _m02_tween=null
@@ -9493,17 +9495,25 @@ func _m02_play(kind: String) -> void:
     actor.set_meta("m02_studio_sink_phase",0.0)
     damage_picker.select(stage)
     M02PreviewArt.pose(actor,kind,0.0,stage)
+    var seconds: float=2.0 if kind=="sink" else 1.15
+    _sfx_preview_begin("missile_boat",kind,seconds)
+    if kind in ["impact","sink"] and stage>=3:
+        _sfx_preview_bind_fire("Fire",0.0)
+        _sfx_preview_tick(0.0)
     _m02_tween=create_tween()
-    _m02_tween.tween_method(Callable(self,"_m02_tick").bind(actor,kind,stage),0.0,1.0,2.0 if kind=="sink" else 1.15)
+    _m02_tween.tween_method(Callable(self,"_m02_tick").bind(actor,kind,stage),0.0,1.0,seconds)
     _m02_tween.tween_callback(Callable(self,"_m02_done").bind(actor,kind,stage))
 
 func _m02_tick(progress: float, actor: Node3D, kind: String, stage: int) -> void:
     if _role=="missile_boat" and is_instance_valid(actor) and actor==model_root:
-        if M02PreviewArt.pose(actor,kind,progress,stage) and kind=="sink":
-            actor.set_meta("m02_studio_sink_phase",clampf(progress,0.0,1.0))
+        if M02PreviewArt.pose(actor,kind,progress,stage):
+            if kind=="sink":
+                actor.set_meta("m02_studio_sink_phase",clampf(progress,0.0,1.0))
+            _sfx_preview_tick(progress)
 
 func _m02_done(actor: Node3D, kind: String, stage: int) -> void:
     if _role=="missile_boat" and is_instance_valid(actor) and actor==model_root:
+        _sfx_preview_tick(1.0)
         _m02_apply_rest(actor,stage,1.0 if kind=="sink" else 0.0)
         _m02_tween=null
         _update_details()
