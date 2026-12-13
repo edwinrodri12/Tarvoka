@@ -135,7 +135,8 @@ func clear_experiment(result: Dictionary) -> void:
 # the original mesh nodes hidden and exercise the real pose API unchanged.
 # No per-frame re-hiding, re-keying, group replacement or repair is allowed.
 func exercise_persistent(model: Node3D,code: String,role: String,faction: int,stable: Dictionary,initial: Dictionary) -> void:
-    var kinds: Array[String]=["idle","move","deploy","scan","jam","damage"] if code=="G15" else ["idle","move","deploy","unload","resupply","camp","pack","hit"]
+    var kinds: Array[String]=[]
+    kinds.assign(["idle","move","deploy","scan","jam","damage"] if code=="G15" else ["idle","move","deploy","unload","resupply","camp","pack","hit"])
     var sequence: Array[Dictionary]=[]
     var baseline: Array[Dictionary]=[]
     var capture_geometry: Dictionary={}
