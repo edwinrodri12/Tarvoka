@@ -297,3 +297,35 @@ receipt, AAB/JAR/source mutation, wrong pin/symlink, and actual subprocess
 exit-code handling. Actual static and Java signing gate calls in these
 orchestration tests are mocked; no commercial AAB was supplied.
 No CI workflow or production path changed.
+
+
+### Concurrent Android results and resumption — 13 December 2026
+
+- G11/device-lab and playable export candidate 7fd32cc6: both runs
+  49084337401 and 49084337413 SUCCESS. Independently downloaded both
+  ZIPs (16663979221 and 16664446895), verified ZIP/APK SHA and CRC.
+  Playable APK 61948a7c has 1316 entries; lab 9a5beec1 has 1320.
+  The asset-set difference is exactly the four intended G11 resources
+  (compiled scene and remap, compiled script and remap); both ARM64
+  native libraries byte-identical. Draft PR #1748 records the evidence
+  and requires fresh integration CI; no merge or physical QA claim.
+- Godot 4.6.3 isolated run 49084582833: all three native suites PASS,
+  original strict serialization comparator FAIL. Independently replayed
+  artifact 16664471734 on branch
+  faro/android-godot463-value-parity-staged-20261213 @3231e8af:
+  seven state values and 22 taps agree exactly, 248 int-to-decimal
+  spellings only, raw bytes differ. Six tests pass, three new.
+  No cross-engine save migration or Android 4.6.3 build yet.
+- #1743 run 49076756086: both menu jobs and build SUCCESS,
+  active-battle FAIL (25 black resume frames, PID 5040 preserved,
+  EGL_BAD_SURFACE after OnResume, both saves byte-exact).
+  Artifact 16664537984 SHA 7f1bcda76f4a68ae82e14ce5ae789bfaac5dcb47e869dc726ac4abd780efe4a9,
+  98 entries, CRC intact; diagnostic recorded in PR comment 7668933632.
+  Do not merge this candidate or relax the visual gate.
+- Next: inspect native backport 49084100411, EGL trial 49085897370,
+  post-merge rules 49084188294 and integration PR #1748. Compare actual
+  cross-version saves before any engine migration. Commercial AAB and
+  physical 4/16 KiB installation and update remain uncertified.
+
+The production branch was not changed by this checkpoint. The commercial
+wrapper and engine comparator remain on separate branches.
