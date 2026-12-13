@@ -1,9 +1,11 @@
 """Reduced historical evidence and targeted negative fixtures, not renderer QA."""
 import tempfile
+import hashlib
+import json
 import unittest
 from pathlib import Path
 from PIL import Image
-from check_android_menu_hud_clear import CLEAN, REGIONS, SIZE, VIEWPORT, check, compare, decode
+from check_android_menu_hud_clear import CLEAN, REGIONS, SIZE, VIEWPORT, accepted_samples, check, compare, decode
 
 # Actual overlapping HUD from artifacts 16593415225 (Home resume) and
 # 16595495168 (Settings cycle-01). Only 4 x 12x8 RGB samples are retained.
@@ -48,6 +50,38 @@ class HudClearTests(unittest.TestCase):
             Image.new('RGB', VIEWPORT).save(path, format='JPEG')
             with self.assertRaisesRegex(ValueError, 'PNG'):
                 check(path, 'home')
+
+    def test_accepted_samples_and_tampering(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for stage, status, suffix in [('launch','READY','-readiness.json'), ('settings','MATCH','-trace.json')]:
+                rows = []
+                for i in range(1,3):
+                    path = root/f'{stage}-attempt-{i:02d}.png'
+                    path.write_bytes(f'sample-{i}'.encode())
+                    rows.append({'file':path.name, 'status':status, 'consecutive':i,
+                                 'evidence':{'sha256':hashlib.sha256(path.read_bytes()).hexdigest()}})
+                final = root/(stage+'.png')
+                final.write_bytes((root/rows[-1]['file']).read_bytes())
+                trace = {'stage':stage, 'status':'PASS', 'samples':rows}
+                trace_path = root/(stage+suffix)
+                trace_path.write_text(json.dumps(trace))
+                self.assertEqual(len(accepted_samples(root,stage)),2)
+                for key, value in [('file','../foreign.png'),('status','REJECT'),('consecutive',0)]:
+                    old = rows[0][key]
+                    rows[0][key] = value
+                    trace_path.write_text(json.dumps(trace))
+                    with self.assertRaises(ValueError):
+                        accepted_samples(root,stage)
+                    rows[0][key] = old
+                trace_path.write_text(json.dumps(trace))
+                final.write_bytes(b'wrong')
+                with self.assertRaisesRegex(ValueError,'Final frame'):
+                    accepted_samples(root,stage)
+                final.write_bytes((root/rows[-1]['file']).read_bytes())
+                (root/rows[0]['file']).write_bytes(b'altered')
+                with self.assertRaisesRegex(ValueError,'SHA mismatch'):
+                    accepted_samples(root,stage)
 
     def test_blank_and_solid(self):
         with tempfile.TemporaryDirectory() as directory:

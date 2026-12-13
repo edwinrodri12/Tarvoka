@@ -9,11 +9,13 @@ Reviewed layout or palette changes require regenerating the references.
 """
 import argparse
 import base64
+import hashlib
 import json
 import zlib
 from pathlib import Path
 
 from PIL import Image
+from check_android_menu_identity import check as check_identity
 
 VIEWPORT = (2280, 1080)
 SIZE = (12, 8)
@@ -73,15 +75,43 @@ def check(path, target):
     return result
 
 
+def accepted_samples(directory, stage):
+    navigation = stage in ('settings', 'return')
+    suffix = '-trace.json' if navigation else '-readiness.json'
+    trace = json.loads((directory / (stage + suffix)).read_text())
+    status = 'MATCH' if navigation else 'READY'
+    rows = trace['samples']
+    if trace['stage'] != stage or trace['status'] != 'PASS' or len(rows) < 2:
+        raise ValueError(f'Invalid accepted trace: {directory}/{stage}')
+    accepted = []
+    for i, row in enumerate(rows[-2:], len(rows)-1):
+        name = f'{stage}-attempt-{i:02d}.png'
+        if row['file'] != name or row['status'] != status or row['consecutive'] != i-len(rows)+2:
+            raise ValueError(f'Invalid accepted sample: {directory}/{stage}')
+        path = directory / name
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        if row['evidence']['sha256'] != digest:
+            raise ValueError(f'Accepted sample SHA mismatch: {path}')
+        accepted.append((path, digest))
+    if hashlib.sha256((directory/(stage+'.png')).read_bytes()).hexdigest() != accepted[-1][1]:
+        raise ValueError(f'Final frame differs from accepted trace: {directory}/{stage}')
+    return accepted
+
+
 def audit(directory):
     directory = Path(directory)
-    frames = [('launch.png', 'home'), ('relaunch.png', 'home')]
+    frames = [(directory, 'launch', 'home'), (directory, 'relaunch', 'home')]
     for i in range(1, 4):
-        frames.extend((f'cycle-{i:02d}/{stage}.png', target) for stage, target in
+        frames.extend((directory/f'cycle-{i:02d}', stage, target) for stage, target in
                       [('resume', 'home'), ('settings', 'settings'), ('return', 'home')])
-    return {'status': 'PASS', 'viewport': list(VIEWPORT), 'sample': list(SIZE),
-            'frames': {name: {'target': target, 'regions': check(directory/name, target)}
-                       for name, target in frames}}
+    result = {}
+    for root, stage, target in frames:
+        name = (root/(stage+'.png')).relative_to(directory).as_posix()
+        result[name] = {'target': target, 'regions': check(root/(stage+'.png'), target),
+                        'accepted': [{'file': path.relative_to(directory).as_posix(), 'sha256': digest,
+                                      'identity': check_identity(path, target), 'regions': check(path, target)}
+                                     for path, digest in accepted_samples(root, stage)]}
+    return {'status': 'PASS', 'viewport': list(VIEWPORT), 'sample': list(SIZE), 'frames': result}
 
 
 def main():
