@@ -890,3 +890,27 @@ Main advanced independently to 759304672da78730c4ff12c2c45e05bfa601a523
 by a single changed path .github/workflows/tarvoka-3d-pages.yml
 (pinned Pillow dependency fix for Studio export). No overlap with
 Android/A08 integration or production write by this session.
+
+
+### Actual A08 export, AAB signature and x86 receipt corrections — 13 December 2026
+
+49129541452 A08 combined export SUCCESS; actual APK 16682363641
+SHA 237ac1f4bdc81f84a3109ebe6c0d9da08c5671c35f44cffc07dd9ddbf2062723,
+31,734,616 bytes, 1366 ZIP entries, independent 31/31 compiled
+resource SHA/remap checks, zero removed entry names vs 16665752338,
+50 new entries (25 scripts/remaps), same two 4 KiB ARM64 native libs.
+Independent v2/v3 cryptographic check passed. No runtime or art
+approval, no production merge. AAB 49129607831 signed 1345 entries
+and passed actual bundletool validation; actual API36/min23,
+install-time asset pack and PAGE_ALIGNMENT_16K confirmed in
+artifact 16682608352. Native bytes differ for Godot: hypothesis
+Gradle stripping, enabled existing doNotStrip property, new
+49131203942. Previous actual failed AAB not retained; next failure
+will preserve diagnostic AAB. x86 old 49129818261 failed in two
+scenarios at tuple/list signature comparison; independent local
+RSA v2/v3 and mutation checks on both exact APKs confirm canonical
+JSON equality. Workflow fixed 88dca51a; new 49131178881. EGL normal
+49129877791 and 4.6.3 runtime 49130007259 pending. Main remains
+759304672da78730c4ff12c2c45e05bfa601a523. No new production
+edits or actual physical Android test. Resume from these five
+run IDs, including the known-bad old x86 matrix only for closure.
