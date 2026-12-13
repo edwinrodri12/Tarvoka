@@ -102,6 +102,13 @@ static func markers(role: String, action: String) -> Array[Dictionary]:
                     # Native V4 opens left/right components at D2/D3 and
                     # exposes the smoke/sparks only at D4 (floor(t*5)).
                     out=[{"at":0.40,"cue":"impact_metal","gain":-16.0},{"at":0.60,"cue":"debris","gain":-16.0},{"at":0.80,"cue":"explosion_heavy","gain":-12.0}]
+    elif role=="missile_boat":
+        # Match native M02MissileBoatV1 peak flashes and sinking midpoint.
+        match action:
+            "move": out=[{"at":0.0,"cue":"boat_light","gain":-20.0,"loop":true}]
+            "attack": out=[{"at":0.30,"cue":"missile","gain":-13.0}]
+            "impact": out=[{"at":0.20,"cue":"impact_metal","gain":-12.0}]
+            "sink": out=[{"at":0.50,"cue":"sinking_hull","gain":-15.0}]
     elif role in ["patrol","destroyer"]:
         # Exact visible windows in UnitModels3D.pose_patrol/pose_destroyer.
         # Aiming/radar idle are not weapon reports.
