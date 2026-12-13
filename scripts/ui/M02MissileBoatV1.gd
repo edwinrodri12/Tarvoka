@@ -1,0 +1,256 @@
+extends RefCounted
+## M02 original fictional naval game model; all dimensions are artistic units.
+## Independent candidate: no simulation rules or shared Studio changes.
+const REVISION: String = "1.0.0"
+const Style = preload("res://scripts/ui/VisualStyle.gd")
+const FLAG: String = "m02_art_revision"
+static var _meshes: Dictionary = {}
+
+static func lod_for(detail: int) -> int:
+    return 13 if detail >= 13 else (8 if detail >= 8 else 6)
+
+static func _paint(faction: int) -> Color:
+    return Color("#526674").lerp(Style.faction_color(faction), 0.82) if faction >= 0 and faction < Style.FACTIONS.size() else Color("#526674")
+
+static func _mat(color: Color, metal: float, rough: float) -> StandardMaterial3D:
+    var m := StandardMaterial3D.new()
+    m.albedo_color = color
+    m.metallic = metal
+    m.roughness = rough
+    return m
+
+# Cross sections are convex and ordered around the transverse perimeter.
+# Explicit clockwise triangle winding, with outward flat normals.
+static func _tri(s: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, outward: Vector3) -> void:
+    var normal := (c-a).cross(b-a).normalized()
+    if normal.dot(outward) < 0.0:
+        var swap := b
+        b = c
+        c = swap
+        normal = -normal
+    for vertex in [a,b,c]:
+        s.set_normal(normal)
+        s.add_vertex(vertex)
+
+static func _section(z: float, width: float, low: float, high: float) -> Array[Vector3]:
+    var middle := lerpf(low,high,0.47)
+    return [Vector3(-width*0.56,low,z),Vector3(width*0.56,low,z),Vector3(width,middle,z),
+        Vector3(width*0.88,high,z),Vector3(-width*0.88,high,z),Vector3(-width,middle,z)]
+
+static func _loft(key: String, rows: Array) -> ArrayMesh:
+    if _meshes.has(key):
+        return _meshes[key] as ArrayMesh
+    var rings: Array = []
+    for row in rows:
+        rings.append(_section(row[0],row[1],row[2],row[3]))
+    var s := SurfaceTool.new()
+    s.begin(Mesh.PRIMITIVE_TRIANGLES)
+    for i in range(rings.size()-1):
+        var first: Array = rings[i]
+        var second: Array = rings[i+1]
+        var center := Vector3.ZERO
+        for v in first+second:
+            center += v
+        center /= 12.0
+        for j in range(6):
+            var k := (j+1)%6
+            var a: Vector3 = first[j]
+            var b: Vector3 = first[k]
+            var c: Vector3 = second[k]
+            var d: Vector3 = second[j]
+            var outward := (a+b+c+d)*0.25-center
+            _tri(s,a,b,c,outward)
+            _tri(s,a,c,d,outward)
+    for end in [0,rings.size()-1]:
+        var ring: Array = rings[end]
+        var center := Vector3.ZERO
+        for v in ring:
+            center += v
+        center /= 6.0
+        var outward := Vector3.FORWARD if end==0 else Vector3.BACK
+        for j in range(6):
+            _tri(s,center,ring[j],ring[(j+1)%6],outward)
+    var mesh := s.commit()
+    _meshes[key] = mesh
+    return mesh
+
+static func _node(parent: Node3D, label: String, at: Vector3 = Vector3.ZERO) -> Node3D:
+    var n := Node3D.new()
+    n.name = label
+    n.position = at
+    parent.add_child(n)
+    return n
+
+static func _part(parent: Node3D, label: String, mesh: Mesh, mat: Material, at: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+    var n := MeshInstance3D.new()
+    n.name = label
+    n.mesh = mesh
+    n.material_override = mat
+    n.position = at
+    parent.add_child(n)
+    return n
+
+static func _box(parent: Node3D, label: String, at: Vector3, extent: Vector3, mat: Material) -> MeshInstance3D:
+    var key := "box:"+str(extent)
+    if not _meshes.has(key):
+        var mesh := BoxMesh.new()
+        mesh.size = extent
+        _meshes[key] = mesh
+    return _part(parent,label,_meshes[key],mat,at)
+
+static func _rod(parent: Node3D, label: String, at: Vector3, radius: float, height: float, mat: Material, lod: int) -> MeshInstance3D:
+    var sides := 12 if lod==13 else (8 if lod==8 else 6)
+    var key := "rod:%s:%s:%d"%[radius,height,sides]
+    if not _meshes.has(key):
+        var mesh := CylinderMesh.new()
+        mesh.top_radius = radius
+        mesh.bottom_radius = radius
+        mesh.height = height
+        mesh.radial_segments = sides
+        mesh.rings = 0
+        _meshes[key] = mesh
+    return _part(parent,label,_meshes[key],mat,at)
+
+static func _orb(parent: Node3D, label: String, at: Vector3, extent: Vector3, mat: Material, lod: int) -> MeshInstance3D:
+    var key := "orb:%d"%lod
+    if not _meshes.has(key):
+        var mesh := SphereMesh.new()
+        mesh.radius = 0.5
+        mesh.height = 1.0
+        mesh.radial_segments = 12 if lod==13 else 6
+        mesh.rings = 6 if lod==13 else 3
+        _meshes[key] = mesh
+    var n := _part(parent,label,_meshes[key],mat,at)
+    n.scale = extent
+    return n
+
+static func build(faction: int = -1, detail: int = 13) -> Node3D:
+    if faction < -1 or faction >= Style.FACTIONS.size():
+        return null
+    var lod := lod_for(detail)
+    var root := Node3D.new()
+    root.name = "M02LanchaMisilera"
+    root.set_meta(FLAG,REVISION)
+    root.set_meta("m02_lod",lod)
+    root.set_meta("m02_faction",faction)
+    var paint := _mat(_paint(faction),0.22,0.72)
+    var steel := _mat(Color("#46535a"),0.46,0.62)
+    var deck := _mat(Color("#353f43"),0.16,0.86)
+    var dark := _mat(Color("#20282e"),0.08,0.91)
+    var glass := _mat(Color("#263d49"),0.30,0.28)
+    var accent := _mat(Color("#b8a279"),0.08,0.66)
+    root.set_meta("m02_paint",paint)
+    var body := _node(root,"Body")
+    var hull_rows: Array = [[-2.46,0.08,0.18,0.70],[-1.66,0.58,-0.13,0.60],[-0.75,0.78,-0.27,0.51],[0.82,0.80,-0.26,0.49],[2.03,0.62,-0.08,0.45]]
+    if lod==13:
+        hull_rows.insert(1,[-2.05,0.32,0.00,0.66])
+        hull_rows.insert(4,[0.03,0.83,-0.28,0.50])
+        hull_rows.append([2.20,0.57,-0.04,0.43])
+    _part(body,"Hull",_loft("hull:%d"%lod,hull_rows),paint)
+    _part(body,"Deck",_loft("deck",[[-2.18,0.14,0.59,0.66],[-1.52,0.49,0.53,0.60],[-0.65,0.70,0.48,0.55],[1.85,0.59,0.44,0.49],[2.08,0.49,0.43,0.48]]),deck)
+    var cabin := _node(body,"Bridge")
+    _part(cabin,"Superstructure",_loft("bridge",[[-1.25,0.30,0.50,0.93],[-0.92,0.48,0.50,1.25],[-0.13,0.49,0.50,1.27],[0.38,0.38,0.50,0.90]]),paint)
+    _part(cabin,"Roof",_loft("roof",[[-0.96,0.38,1.18,1.28],[-0.17,0.46,1.20,1.32],[0.23,0.34,1.11,1.21]]),steel)
+    _box(cabin,"FrontGlazing",Vector3(0,1.025,-0.993),Vector3(0.57,0.20,0.075),glass).rotation.x = -0.35
+    for side in [-1,1]:
+        _box(cabin,"SideGlazing_%d"%side,Vector3(side*0.405,1.06,-0.48),Vector3(0.065,0.19,0.46),glass)
+    var sensor := _node(body,"Sensor",Vector3(0,1.28,-0.25))
+    _rod(sensor,"Mast",Vector3(0,0.25,0),0.065,0.50,steel,lod)
+    _box(sensor,"Scanner",Vector3(0,0.52,0),Vector3(0.40,0.09,0.14),dark)
+    # Abstract sealed pods are visual identifiers for the fictional game role.
+    var equipment := _node(body,"Equipment",Vector3(0,0.48,0.89))
+    for side in [-1,1]:
+        var pod := _node(equipment,"Pod_%d"%side,Vector3(side*0.33,0.16,0.12))
+        _part(pod,"Housing",_loft("pod",[[-0.49,0.18,0.0,0.29],[-0.32,0.24,0.0,0.34],[0.43,0.24,0.0,0.32],[0.55,0.18,0.0,0.26]]),steel)
+        _box(pod,"Identification",Vector3(0,0.34,0.04),Vector3(0.30,0.035,0.17),accent)
+        if lod>=8:
+            _box(pod,"AccessCover",Vector3(0,0.17,0.55),Vector3(0.29,0.17,0.045),dark)
+    _box(body,"SternDeck",Vector3(0,0.54,1.83),Vector3(0.63,0.12,0.45),steel)
+    if lod>=8:
+        for side in [-1,1]:
+            _box(body,"HullStripe_%d"%side,Vector3(side*0.68,0.35,0.16),Vector3(0.035,0.07,1.75),accent)
+            _box(cabin,"Frame_%d"%side,Vector3(side*0.41,1.06,-0.46),Vector3(0.072,0.24,0.045),steel)
+            _box(body,"Vent_%d"%side,Vector3(side*0.34,0.60,0.42),Vector3(0.26,0.16,0.24),dark)
+            _box(body,"NavLamp_%d"%side,Vector3(side*0.49,1.14,-0.12),Vector3(0.11,0.085,0.12),_mat(Color("#b94036") if side==-1 else Color("#46a47b"),0.05,0.44))
+    if lod==13:
+        for side in [-1,1]:
+            for i in range(4):
+                _box(body,"DeckSeam_%d_%d"%[side,i],Vector3(side*0.50,0.555,-0.74+i*0.38),Vector3(0.12,0.025,0.025),steel)
+            for i in range(3):
+                _rod(body,"RailPost_%d_%d"%[side,i],Vector3(side*0.56,0.67,1.32+i*0.25),0.023,0.27,steel,lod)
+            _box(body,"Rail_%d"%side,Vector3(side*0.56,0.80,1.57),Vector3(0.042,0.042,0.55),steel)
+            for i in range(3):
+                _box(cabin,"VentSlat_%d_%d"%[side,i],Vector3(side*0.37,0.79+i*0.055,0.28),Vector3(0.04,0.028,0.19),dark)
+        _box(cabin,"FrontDivider",Vector3(0,1.03,-1.04),Vector3(0.045,0.23,0.04),steel).rotation.x=-0.35
+        _rod(sensor,"Antenna",Vector3(0.12,0.76,0.02),0.018,0.42,steel,lod)
+    var damage := _node(body,"Damage")
+    _box(damage,"Scorch",Vector3(0.23,0.57,0.60),Vector3(0.31,0.045,0.40),dark)
+    var smoke := _node(damage,"Smoke",Vector3(0.27,0.81,0.70))
+    var smoke_mat := _mat(Color("#383c40"),0.0,1.0)
+    _orb(smoke,"PuffA",Vector3(0,0.21,0),Vector3(0.36,0.48,0.34),smoke_mat,lod)
+    _orb(smoke,"PuffB",Vector3(0.08,0.49,0.06),Vector3(0.43,0.48,0.40),smoke_mat,lod)
+    var flame := _orb(damage,"Fire",Vector3(0.26,0.82,0.70),Vector3(0.24,0.38,0.23),_mat(Color("#f28b36"),0.0,0.95),lod)
+    var flame_mat := flame.material_override as StandardMaterial3D
+    flame_mat.emission_enabled = true
+    flame_mat.emission = Color("#e85d23")
+    var flash := _orb(damage,"ActionFlash",Vector3(0,0.95,0.78),Vector3(0.18,0.18,0.18),flame_mat,lod)
+    flash.visible = false
+    pose(root,"idle",0.0,0)
+    return root
+
+static func has_model(root: Node3D) -> bool:
+    return is_instance_valid(root) and root.get_meta(FLAG,"")==REVISION and root.has_node("Body/Hull") and root.has_node("Body/Damage/Fire")
+
+static func repaint(root: Node3D, faction: int) -> bool:
+    if not has_model(root) or faction < -1 or faction >= Style.FACTIONS.size():
+        return false
+    var m := root.get_meta("m02_paint") as StandardMaterial3D
+    if m==null:
+        return false
+    m.albedo_color = _paint(faction)
+    root.set_meta("m02_faction",faction)
+    return true
+
+static func pose(root: Node3D, action: String, progress: float, stage: int = 0) -> bool:
+    if not has_model(root) or not action in ["idle","move","attack","impact","sink"]:
+        return false
+    var t := clampf(progress,0.0,1.0)
+    var d := clampi(stage,0,4)
+    var body := root.get_node("Body") as Node3D
+    var sensor := root.get_node("Body/Sensor") as Node3D
+    var damage := root.get_node("Body/Damage") as Node3D
+    var smoke := damage.get_node("Smoke") as Node3D
+    var fire := damage.get_node("Fire") as Node3D
+    var flash := damage.get_node("ActionFlash") as Node3D
+    body.position = Vector3.ZERO
+    body.rotation = Vector3.ZERO
+    sensor.rotation.y = 0.0
+    damage.get_node("Scorch").visible = d>=1
+    smoke.visible = d>=2
+    smoke.position = Vector3(0.27,0.81,0.70)
+    fire.visible = d>=3
+    fire.scale = Vector3(0.24,0.38,0.23)
+    flash.visible = false
+    if d>=4:
+        body.rotation.z = 0.15
+        body.position.y = -0.28
+    match action:
+        "move":
+            body.rotation.z += sin(t*TAU)*0.09
+            body.position.y += sin(t*TAU)*0.06
+            sensor.rotation.y = t*TAU
+        "attack":
+            flash.visible = t>0.20 and t<0.42 and d<4
+            body.rotation.x = -sin(t*PI)*0.045
+        "impact":
+            flash.visible = t>0.08 and t<0.28
+            body.rotation.z += sin(t*TAU)*0.12*(1.0-t)
+        "sink":
+            body.position.y -= 1.45*t
+            body.rotation.z += 0.55*t
+    if smoke.visible:
+        smoke.position.y += 0.10*sin(t*TAU)
+    if fire.visible:
+        fire.scale.y *= 1.0+0.12*sin(t*TAU)
+    root.set_meta("m02_damage",d)
+    return true

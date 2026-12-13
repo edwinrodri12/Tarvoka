@@ -1,0 +1,119 @@
+extends SceneTree
+const Art = preload("res://scripts/ui/M02MissileBoatV1.gd")
+const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
+const OUT: String = "res://build/qa/m02-v1"
+var failures: int = 0
+
+func _initialize() -> void:
+    call_deferred("_run")
+
+func check(ok: bool, label: String) -> void:
+    if not ok:
+        failures += 1
+        push_error("M02: "+label)
+
+func counts(actor: Node3D) -> Vector2i:
+    var result := Vector2i.ZERO
+    for part in actor.find_children("*","MeshInstance3D",true,false):
+        var mesh := part as MeshInstance3D
+        check(mesh.mesh!=null and mesh.mesh.get_surface_count()>0,"valid mesh")
+        var mat := mesh.material_override as StandardMaterial3D
+        check(mat!=null and mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"opaque material")
+        if mesh.is_visible_in_tree():
+            result.x += 1
+            result.y += int(mesh.mesh.get_faces().size()/3.0)
+    return result
+
+func capture(label: String) -> void:
+    await process_frame
+    await RenderingServer.frame_post_draw
+    var image := root.get_texture().get_image()
+    check(image!=null and not image.is_empty(),"native frame "+label)
+    if image!=null and not image.is_empty():
+        check(image.save_png(OUT+"/"+label+".png")==OK,"save "+label)
+
+func _run() -> void:
+    check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))==OK,"output")
+    var p: Dictionary = Arsenal.profile("missile_boat")
+    check(p.get("code")=="M02" and p.get("domain")=="naval" and p.get("target_domains")==["naval"],"existing catalog identity")
+    root.size = Vector2i(960,720)
+    var scene := Node3D.new()
+    root.add_child(scene)
+    var env := WorldEnvironment.new()
+    env.environment = Environment.new()
+    env.environment.background_mode = Environment.BG_COLOR
+    env.environment.background_color = Color("#25323c")
+    env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+    env.environment.ambient_light_color = Color("#dce6ec")
+    env.environment.ambient_light_energy = 0.65
+    scene.add_child(env)
+    for angle in [Vector3(-45,-35,0),Vector3(-35,145,0)]:
+        var light := DirectionalLight3D.new()
+        light.rotation_degrees = angle
+        light.light_energy = 0.85
+        scene.add_child(light)
+    var camera := Camera3D.new()
+    camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+    camera.size = 6.7
+    scene.add_child(camera)
+    camera.position = Vector3(6,4.5,-7)
+    camera.look_at(Vector3(0,0.3,0))
+    camera.current = true
+    var rows: Array = []
+    var budgets: Array[Vector2i] = []
+    for lod in [6,8,13]:
+        for faction in range(-1,8):
+            var actor := Art.build(faction,lod)
+            check(Art.has_model(actor),"actor identity")
+            if actor==null:
+                continue
+            scene.add_child(actor)
+            var baseline := counts(actor)
+            check(baseline.x>8 and baseline.y>100,"nonempty visible model")
+            if faction==-1:
+                budgets.append(baseline)
+            else:
+                check(baseline==budgets[-1],"faction topology parity")
+            var body := actor.get_node("Body") as Node3D
+            var baseline_transform := body.transform
+            for stage in range(5):
+                for action in ["idle","move","attack","impact","sink"]:
+                    for t in [0.0,0.25,0.5,0.75,1.0]:
+                        check(Art.pose(actor,action,t,stage),"pose")
+                        check(body.transform.is_finite(),"finite pose")
+                Art.pose(actor,"idle",0.0,stage)
+                check(actor.get_node("Body/Damage/Scorch").visible==(stage>=1),"scorch state")
+                check(actor.get_node("Body/Damage/Smoke").visible==(stage>=2),"smoke state")
+                check(actor.get_node("Body/Damage/Fire").visible==(stage>=3),"fire state")
+            Art.pose(actor,"idle",0.0,0)
+            check(body.transform.is_equal_approx(baseline_transform) and counts(actor)==baseline,"exact D0 restoration")
+            check(Art.repaint(actor,7) and Art.repaint(actor,faction),"repaint restores faction")
+            check(not Art.repaint(actor,99),"reject invalid faction")
+            rows.append({"lod":lod,"faction":faction,"meshes":baseline.x,"triangles":baseline.y})
+            if lod==13:
+                await capture("faction_%d"%faction)
+                if faction==0:
+                    for view in [Vector3(0,2,-8),Vector3(0,2,8),Vector3(8,2,0),Vector3(-8,2,0),Vector3(0,8,0.1),Vector3(0,-8,0.1)]:
+                        camera.position=view
+                        camera.look_at(Vector3(0,0.3,0))
+                        await capture("view_%d"%[ [Vector3(0,2,-8),Vector3(0,2,8),Vector3(8,2,0),Vector3(-8,2,0),Vector3(0,8,0.1),Vector3(0,-8,0.1)].find(view)])
+                    camera.position=Vector3(6,4.5,-7)
+                    camera.look_at(Vector3(0,0.3,0))
+                    for stage in range(1,5):
+                        Art.pose(actor,"idle",0.0,stage)
+                        await capture("damage_%d"%stage)
+                    Art.pose(actor,"sink",0.7,4)
+                    await capture("sinking")
+            actor.free()
+    check(budgets.size()==3 and budgets[0].y<budgets[1].y and budgets[1].y<budgets[2].y,"strict LOD budget")
+    check(rows.size()==27,"all 27 variants")
+    var receipt := FileAccess.open(OUT+"/receipt.json",FileAccess.WRITE)
+    if receipt!=null:
+        receipt.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"revision":Art.REVISION,"variants":rows,"failures":failures},"  "))
+        receipt.close()
+    else:
+        check(false,"receipt write")
+    scene.free()
+    if failures==0:
+        print("PASS M02 NATIVE V1: 27 variants, five damage stages, reversible poses and real frames")
+    quit(0 if failures==0 else 1)

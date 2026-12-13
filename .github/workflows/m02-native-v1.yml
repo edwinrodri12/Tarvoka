@@ -1,0 +1,58 @@
+name: TARVOKA M02 native missile boat candidate
+on:
+  push:
+    branches: ['art/m02-missile-boat-v1-20261213']
+    paths: ['scripts/ui/M02MissileBoatV1.gd','tests/test_m02_missile_boat_v1.gd','.github/workflows/m02-native-v1.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Native import and candidate capture
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m02-v1
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/m02-v1/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/m02-v1/import.log; then exit 1; fi
+          timeout 360s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m02_missile_boat_v1.gd 2>&1 | tee build/qa/m02-v1/native.log
+          grep -F 'PASS M02 NATIVE V1' build/qa/m02-v1/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m02-v1/native.log; then exit 1; fi
+          python3 - <<'PY'
+          import json,os,hashlib
+          from pathlib import Path
+          from PIL import Image
+          p=Path('build/qa/m02-v1')
+          r=json.loads((p/'receipt.json').read_text())
+          assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
+          assert len(r['variants'])==27
+          assert {(v['lod'],v['faction']) for v in r['variants']}=={(l,f) for l in (6,8,13) for f in range(-1,8)}
+          expected={f'faction_{f}.png' for f in range(-1,8)}|{f'view_{v}.png' for v in range(6)}|{f'damage_{d}.png' for d in range(1,5)}|{'sinking.png'}
+          assert {f.name for f in p.glob('*.png')}==expected
+          proof={}
+          for name in sorted(expected):
+              path=p/name
+              with Image.open(path) as im:
+                  assert im.format=='PNG' and im.size==(960,720)
+                  assert im.convert('RGB').getcolors(32) is None
+              proof[name]=hashlib.sha256(path.read_bytes()).hexdigest()
+          (p/'frames.json').write_text(json.dumps(proof,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m02-native-v1
+          path: build/qa/m02-v1/
+          retention-days: 14
