@@ -6,6 +6,7 @@ class_name TarvokaInfantryGuardUniformTextileReview
 const Face=preload("res://scripts/ui/InfantryGuardFaceFinish.gd")
 const Head=preload("res://scripts/ui/InfantryGuardHeadComparison.gd")
 const BadgeSeat=preload("res://scripts/ui/InfantryGuardKneeBadgeReview.gd")
+const Lower=preload("res://scripts/ui/InfantryGuardLowerBodyReview.gd")
 const UV=preload("res://scripts/ui/InfantryGuardHelmetPanelReview.gd")
 const TangentCheck=preload("res://scripts/ui/InfantryGuardMaskSurfaceReview.gd")
 const FLAG:String="tarvoka_guard_uniform_textile_review"
@@ -152,7 +153,7 @@ static func _hardware(actor:Node3D,canonical:bool=false)->Array[Dictionary]:
         var p:MeshInstance3D=actor.find_child(label,true,false) as MeshInstance3D
         if not is_instance_valid(p) or not p.visible or not Head._opaque(p,p.get_parent() as Node3D):return []
         if canonical:
-            var entry:Dictionary=BadgeSeat.canonical(actor,p)
+            var entry:Dictionary=Lower.canonical_belt(actor,p) if label=="FaccionCinturon" else BadgeSeat.canonical(actor,p)
             if entry.is_empty():return []
             entry.erase("visible")
             result.append(entry)

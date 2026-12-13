@@ -8,7 +8,7 @@ func _meta(actor:Node3D)->Dictionary:
         if actor.has_meta(key):d[key]=actor.get_meta(key)
     return d
 
-func _frame(view:SubViewport,label:String)->PackedByteArray:
+func _preset_frame(view:SubViewport,label:String)->PackedByteArray:
     for i in range(2):
         await process_frame
         await RenderingServer.frame_post_draw
@@ -29,9 +29,13 @@ func _run()->void:
             check(false,"certified base");actor.free();continue
         var base:Dictionary=_state(actor)
         var tris:int=_visible_triangles(actor)
+        actor.set_meta(Toe.BANK,{"rows":[]})
+        var cold_bad:Dictionary=_meta(actor)
+        check(not Preset.toggle(actor) and _state(actor)==base and _meta(actor)==cold_bad and Preset.mask(actor)==0,"cold failure removes all new banks")
+        actor.remove_meta(Toe.BANK)
         check(Preset.mask(actor)==0 and Preset.toggle(actor) and Preset.mask(actor)==Preset.FULL,"cold full body")
         var full:Dictionary=_state(actor)
-        check(_visible_triangles(actor)==tris+212-256+Exterior.EXTRA_TRIANGLES+128,"full budget including lower bevel")
+        check(_visible_triangles(actor)==tris+212-256+Exterior.EXTRA_TRIANGLES+32*Lower.PIECES.size(),"full budget including lower bevel")
         check(Preset.toggle(actor) and Preset.mask(actor)==0 and _state(actor)==base,"cold exact restore")
         check(Preset.toggle(actor) and _state(actor)==full and Preset.toggle(actor) and _state(actor)==base,"warm exact restore")
         check(Lower.select(actor,true) and LegsPBR.select(actor,true) and ClothPBR.select(actor,true) and Knee.select(actor,true),"mixed state")
@@ -40,6 +44,10 @@ func _run()->void:
         check(Preset.toggle(actor) and _state(actor)==full and Preset.toggle(actor) and _state(actor)==mixed and Preset.mask(actor)==mixed_mask,"exact prior mix")
         check(Preset.toggle(actor) and Toe.select(actor,false) and Preset.toggle(actor) and _state(actor)==mixed,"manual edit while preset active restores saved mix")
         check(Knee.select(actor,false) and ClothPBR.select(actor,false) and LegsPBR.select(actor,false) and Lower.select(actor,false) and _state(actor)==base,"base again")
+        check(ClothPBR.select(actor,true),"uniform without lower bevel")
+        var cloth_only:Dictionary=_state(actor)
+        check(Preset.toggle(actor) and _state(actor)==full and Preset.toggle(actor) and _state(actor)==cloth_only,"uniform-first preset compatibility")
+        check(ClothPBR.select(actor,false) and _state(actor)==base,"restore uniform-only")
         # Corrupt the final bank after the first successful cycle. Earlier
         # layer toggles must roll back, including any allocated metadata.
         var bank:Variant=actor.get_meta(Toe.BANK)
@@ -76,12 +84,12 @@ func _run()->void:
     var original:Dictionary=_state(actor)
     var pose:Transform3D=camera.global_transform
     var zoom:float=camera.size
-    var before:PackedByteArray=await _frame(view,"body_original")
+    var before:PackedByteArray=await _preset_frame(view,"body_original")
     check(_press_equipment(studio,"Cuerpo completo · acabado") and Preset.mask(actor)==Preset.FULL,"native full preset")
-    var after:PackedByteArray=await _frame(view,"body_candidate")
+    var after:PackedByteArray=await _preset_frame(view,"body_candidate")
     check(before!=after and not after.is_empty(),"real changed frame")
     check(_press_equipment(studio,"Cuerpo completo · acabado") and _state(actor)==original,"native exact restore")
-    var restored:PackedByteArray=await _frame(view,"body_restored")
+    var restored:PackedByteArray=await _preset_frame(view,"body_restored")
     check(before==restored and camera.global_transform==pose and camera.size==zoom and studio.model_root==actor and studio.preview==view,"exact raster and camera")
     studio.set_process(true)
     root.size=Vector2i(844,390)

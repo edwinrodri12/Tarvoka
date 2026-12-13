@@ -49,10 +49,37 @@ static func apply(model: Node3D)->bool:
 static func _eligible(model: Node3D)->bool:
     return is_instance_valid(model) and not model.is_queued_for_deletion() and bool(model.get_meta(Armor.FLAG,false)) and bool(model.get_meta(Pack.FLAG,false)) and bool(model.get_meta(Face.FLAG,false)) and str(model.get_meta("tarvoka_infantry_role",""))=="line" and int(model.get_meta("tarvoka_infantry_lod",0))==8
 
+# Belt geometry is a reversible dependency of the independent uniform layer.
+# Check only the belt bank row: leg PBR may legitimately own the other four
+# beveled meshes. The live renderer continues to report the actual belt.
+static func canonical_belt(model:Node3D,part:MeshInstance3D)->Dictionary:
+    if not _eligible(model) or not is_instance_valid(part) or str(part.name)!="FaccionCinturon":return {}
+    var actual:Dictionary={"id":part.get_instance_id(),"mesh":part.mesh,"material":part.material_override,"transform":part.transform,"visible":part.visible}
+    var active:bool=model.has_meta(FLAG)
+    if active and model.get_meta(FLAG)!=true:return {}
+    if not model.has_meta(BANK):
+        return actual if not active and part.mesh is BoxMesh else {}
+    var stored:Variant=model.get_meta(BANK)
+    if not stored is Array or stored.size()!=PIECES.size():return {}
+    var row:Dictionary={}
+    for item in stored:
+        if not item is Dictionary:return {}
+        if item.get("label")=="FaccionCinturon":
+            if not row.is_empty():return {}
+            row=item
+    if row.is_empty():return {}
+    var original:Mesh=row.get("original") as Mesh
+    var candidate:Mesh=row.get("candidate") as Mesh
+    if not original is BoxMesh or not candidate is ArrayMesh or candidate.get_faces().size()!=132 or not Face._same_bounds(original.get_aabb(),candidate.get_aabb()):return {}
+    if part.get_instance_id()!=row.get("id") or part.mesh!=(candidate if active else original) or part.material_override!=row.get("material") or part.transform!=row.get("transform") or part.visible!=row.get("visible"):return {}
+    actual["mesh"]=original
+    return actual
+
 static func select(model: Node3D,enabled: bool)->bool:
     if not _eligible(model):
         return false
     var active: bool=model.has_meta(FLAG)
+    if active and model.get_meta(FLAG)!=true:return false
     if not model.has_meta(BANK):
         if active:
             return false
