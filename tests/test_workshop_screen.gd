@@ -83,6 +83,16 @@ func _run() -> void:
     assert(screen._pending.is_empty() and screen._list.item_count==0)
     screen._confirm.confirmed.emit()
     assert(not session.busy())
+    assert(not screen._submit.disabled)
+    screen._submit.pressed.emit()
+    assert(screen._pending["action"]=="submit")
+    screen._tabs.current_tab=0
+    await process_frame
+    assert(screen._pending.is_empty())
+    screen._confirm.confirmed.emit()
+    assert(not session.busy())
+    screen._tabs.current_tab=1
+    await process_frame
     session.logout()
     assert(screen._submit.disabled and screen._refresh_button.disabled)
     screen._tabs.current_tab=2

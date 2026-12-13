@@ -92,8 +92,9 @@ func _ready() -> void:
     main.size_flags_vertical=Control.SIZE_EXPAND_FILL
     column.add_child(main)
     var left := _panel(main)
-    left.get_parent().custom_minimum_size.x=300
-    left.get_parent().size_flags_stretch_ratio=1.0
+    var left_panel := left.get_parent() as PanelContainer
+    left_panel.custom_minimum_size.x=300
+    left_panel.size_flags_stretch_ratio=1.0
     var tools := HBoxContainer.new()
     left.add_child(tools)
     _refresh_button=_button(tools,"Actualizar",func(): _refresh(false))
@@ -113,7 +114,8 @@ func _ready() -> void:
     _empty=_label(left,"",17)
     _empty.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
     var right := _panel(main)
-    right.get_parent().size_flags_stretch_ratio=1.45
+    var right_panel := right.get_parent() as PanelContainer
+    right_panel.size_flags_stretch_ratio=1.45
     var scroll := ScrollContainer.new()
     scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
     scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
@@ -194,6 +196,8 @@ func _button(parent: Control, value: String, action: Callable) -> Button:
 func _tab_changed(index: int) -> void:
     if index<0 or index>=KINDS.size():
         return
+    _pending={}
+    _confirm.hide()
     _kind=KINDS[index]
     _selected={}
     _search.clear()
@@ -246,6 +250,8 @@ func _refresh_drafts() -> void:
         _draft_choice.set_item_metadata(index,entry["id"])
         if entry["id"]==selected:
             _draft_choice.select(index)
+    if _draft_choice.item_count>0 and _draft_choice.selected<0:
+        _draft_choice.select(0)
     _update_actions()
 
 func _draft_id() -> String:
