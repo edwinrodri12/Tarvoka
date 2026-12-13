@@ -7,6 +7,7 @@ state. Every action must independently produce the expected on-device save.
 import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 import time
@@ -202,7 +203,7 @@ def load_reference(path):
     return ref
 
 
-def run(apk, reference, out):
+def run(apk, reference, out, *, page_trial=None):
     ref = load_reference(reference)
     out.mkdir(parents=True, exist_ok=True)
     qemu = [string("shell", "getprop", p) for p in ("ro.kernel.qemu","ro.boot.qemu")]
@@ -211,7 +212,15 @@ def run(apk, reference, out):
     (out / "device-qemu.txt").write_text("\n".join(qemu))
     (out / "device-abis.txt").write_text(abis)
     (out / "device-sdk.txt").write_text(sdk)
-    require("1" in qemu and "x86_64" in abis.split(",") and sdk == "33", "Refusing non-QA emulator")
+    device_before = None
+    if page_trial is None:
+        require("1" in qemu and "x86_64" in abis.split(",") and sdk == "33", "Refusing non-QA emulator")
+    else:
+        from android_x86_page_device import DeviceContract, PACKAGE
+        require(isinstance(page_trial, DeviceContract) and PKG == PACKAGE and os.environ.get("ANDROID_SERIAL") == page_trial.serial, "Invalid explicit experimental device contract")
+        device_before = page_trial.inspect(string)
+        page_trial.ensure_clean(string)
+        (out / "page-device-before.json").write_text(json.dumps(device_before, indent=2))
     initial_packages = string("shell", "pm", "list", "packages", PKG)
     (out / "initial-packages.txt").write_text(initial_packages)
     require("package:" + PKG not in initial_packages.splitlines(), "Refusing existing package")
@@ -219,6 +228,9 @@ def run(apk, reference, out):
         installed = string("install", "--no-incremental", "--no-streaming", str(apk))
         (out / "install.txt").write_text(installed)
         require("Success" in installed.splitlines(), "APK install failed")
+        if page_trial is not None:
+            installed_before = page_trial.verify_installed(string, hashlib.sha256(apk.read_bytes()).hexdigest())
+            (out / "page-installed-before.json").write_text(json.dumps(installed_before, indent=2))
         component = string("shell", "cmd", "package", "resolve-activity", "--brief", "-a",
                            "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", PKG).splitlines()[-1]
         (out / "launcher.txt").write_text(component)
@@ -301,6 +313,13 @@ def run(apk, reference, out):
                       saves={k: hashlib.sha256(v).hexdigest() for k,v in
                              (("first",first),("manual",manual),("second",second),("third",third))},
                       physical_phone=False, scope="actual touch turns, active-battle resume and cold restore")
+        if page_trial is not None:
+            device_after = page_trial.inspect(string)
+            installed_after = page_trial.verify_installed(string, result["apk_sha256"])
+            require(device_after == device_before and installed_after == installed_before, "Experimental device or installed APK changed during battle")
+            (out / "page-device-after.json").write_text(json.dumps(device_after, indent=2))
+            (out / "page-installed-after.json").write_text(json.dumps(installed_after, indent=2))
+            result["page_size_trial"] = {"before": device_before, "after": device_after, "installed": installed_after}
         (out / "active-battle-receipt.json").write_text(json.dumps(result, indent=2))
         print("PASS Android active battle: real touch turns, same PID resume, cold restoration, manual slot unchanged")
     finally:
@@ -315,9 +334,17 @@ def main():
     p.add_argument("apk", type=Path)
     p.add_argument("reference", type=Path)
     p.add_argument("out", type=Path)
+    p.add_argument("--experimental-sdk", type=int, choices=(35, 36))
+    p.add_argument("--experimental-page-size", type=int, choices=(4096, 16384))
     args = p.parse_args()
     try:
-        run(args.apk, args.reference, args.out)
+        trial = None
+        if args.experimental_sdk is not None or args.experimental_page_size is not None:
+            from android_x86_page_device import DeviceContract
+            require(args.experimental_sdk is not None and args.experimental_page_size is not None, "Both experimental options are required")
+            trial = DeviceContract(os.environ.get("ANDROID_SERIAL"), args.experimental_sdk, args.experimental_page_size)
+            require(not args.out.exists(), "Experimental evidence directory must be new")
+        run(args.apk, args.reference, args.out, page_trial=trial)
     except (ValueError, OSError, RuntimeError, subprocess.SubprocessError, KeyError, TypeError) as exc:
         p.exit(1, "Android active battle QA failed: " + str(exc) + "\n")
 
