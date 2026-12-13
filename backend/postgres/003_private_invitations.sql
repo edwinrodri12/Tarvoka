@@ -53,7 +53,7 @@ BEGIN
     -- Keep the ID as a tombstone to prevent a delayed request recreating it.
     UPDATE tarvoka_online.invitations SET status='expired',snapshot=NULL
       WHERE creator=p_creator AND status='pending' AND expires_at<=now_;
-    SELECT * INTO entry FROM tarvoka_online.invitations WHERE id=p_id FOR UPDATE;
+    SELECT * INTO entry FROM tarvoka_online.invitations WHERE id=p_id AND creator=p_creator FOR UPDATE;
     IF NOT FOUND THEN
         IF (SELECT count(*) FROM tarvoka_online.invitations
             WHERE creator=p_creator AND created_at>now_-interval '1 day')>=64
@@ -65,9 +65,9 @@ BEGIN
             (id,creator,invitee,template,ruleset,snapshot,snapshot_digest,created_at,expires_at)
         VALUES (p_id,p_creator,p_invitee,p_template,p_ruleset,p_snapshot,digest_,now_,now_+interval '1 day')
         ON CONFLICT (id) DO NOTHING;
-        SELECT * INTO entry FROM tarvoka_online.invitations WHERE id=p_id FOR UPDATE;
+        SELECT * INTO entry FROM tarvoka_online.invitations WHERE id=p_id AND creator=p_creator FOR UPDATE;
     END IF;
-    IF entry.creator<>p_creator THEN
+    IF NOT FOUND THEN
         RETURN jsonb_build_object('ok',false,'code','unavailable');
     END IF;
     IF entry.invitee<>p_invitee OR entry.template<>p_template OR entry.ruleset<>p_ruleset
@@ -77,7 +77,7 @@ BEGIN
     IF entry.status='joined' THEN
         RETURN jsonb_build_object('ok',true,'code','joined','invitation_id',p_id,'match_id',p_id);
     END IF;
-    IF entry.status<>'pending' OR entry.expires_at<=now_ THEN
+    IF entry.status<>'pending' OR entry.expires_at<=clock_timestamp() THEN
         RETURN jsonb_build_object('ok',false,'code','unavailable');
     END IF;
     RETURN jsonb_build_object('ok',true,'code','pending','invitation_id',p_id);
