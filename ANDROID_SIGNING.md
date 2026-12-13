@@ -697,3 +697,67 @@ symbol table. Even success does not certify minimum SDK runtime.
 Next inspect signed pair, stub report and ongoing integration/migration/
 EGL gates; do not install over an existing player profile. No production
 code or signing credentials changed.
+
+
+### Static native loader invariants — 13 December 2026
+
+The exact pinned native artifact 16664693809 and original APK artifact
+16663979221 were re-extracted locally; ZIP CRC and SHA-256 agree with
+the prior CI receipts. Independent readelf recheck: old/new strong
+imports 595/570, external 456/447, Godot imports resolved by libc++
+139/123. All 18 newly introduced Godot imports are resolved by the
+matched libc++; six added external @LIBC imports, 15 removed.
+
+New stdlib-only auditor `tools/qa/audit_android_native_loader.py`,
+commit 9c70e121a545585ec0ce3a5c8feebcda9d43bfa7, blob
+4469b74dab6ed14f2d01007d4a5378a82c5bcc91; six synthetic unit tests in
+`tools/qa/test_audit_android_native_loader.py`, commit
+270c2fe56c069e6490ad26a6cdb2ed4c136470f6, blob
+58eb58c3815e72efc02c5add0ee8e45edbfbd769. Both local Git blob IDs
+were verified against GitHub. Reproduce after extracting the two
+pinned candidate libraries into an otherwise empty directory:
+
+```sh
+PYTHONPATH=tools/qa python -m unittest -v test_audit_android_native_loader
+PYTHONPATH=tools/qa python -O -m unittest -v test_audit_android_native_loader
+python tools/qa/audit_android_native_loader.py native > loader.json
+python -O tools/qa/audit_android_native_loader.py native | cmp - loader.json
+```
+
+All six tests PASS in both modes. Exact real binary replay PASS;
+identical stdout SHA256 in both modes:
+344986a4f67f1461f8c9f7703e91a9f251a47674204c270877430c92790eb2eb.
+Real ELF metadata: Godot 1036 dynsym entries including null, 155314
+RELA + 669 PLT = 155983 relocations; libc++ 2502 dynsym entries including
+null, 3788 RELA + 479 PLT = 4267 relocations; total 160250.
+All targets distinct, 8-byte aligned and within writable PT_LOAD ranges.
+Both libraries have four nonoverlapping 16 KiB load mappings, no W+X
+loads, nonexecutable GNU_STACK, immediate binding, separate RELRO load,
+bounded symbol/table ranges and standard RELA relocation types.
+The original libraries both fail the new alignment check. Six additional
+negative probes on in-memory copies of the genuine candidate binaries
+(three each: executable-page target, unknown relocation type, API note
+drift) were rejected. No input artifact was changed.
+
+The Android identification notes in both libraries declare API 21.
+Godot note r28b/13356709; libc++ note r27-beta1/11883388 (the native
+workflow copied the distributed NDK r28b sysroot libc++, not a fresh
+libc++ compile). Record this distinction; the note is metadata, not
+proof of full API 21 support or compiler provenance. The auditor
+intentionally checks a narrow pinned layout, not every valid ELF
+layout, runtime address resolution, arbitrary dynamic tags, or security.
+
+Rechecked the original 4.6.3 reference artifact 16664471734 locally:
+its exact SHA, seven state comparisons, 248 integer-to-decimal
+changes and all 22 unchanged normalized tap coordinates agree with
+the previous checkpoint. The three actual 4.3 saved slots in artifact
+16662070648 match the migration trial pins. This is not a cross-engine
+runtime migration PASS.
+
+All nine pending jobs still queued at this checkpoint. Do not
+rebuild or modify their triggering paths merely to obtain more
+activity. No new CI launched in this block; no SDK, adb or Godot
+binary available locally. Next inspect 49087671028 (signed pair),
+49088186007 (API21 stub), 49087244657 (migration), 49085897370 (EGL)
+and the five #1748 jobs; only then reconcile applicable changes.
+Main was not modified. No install, release signature or Play approval.
