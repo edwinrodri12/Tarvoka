@@ -1,0 +1,64 @@
+name: Online joint integration
+on:
+  pull_request:
+    paths:
+      - 'backend/postgres/**'
+      - 'scripts/online/**'
+      - 'scripts/core/**'
+      - 'tests/online_process_acceptance.py'
+      - '.github/workflows/online-joint-integration.yml'
+  workflow_dispatch:
+concurrency:
+  group: online-joint-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  joint:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local_joint_qa_only
+          POSTGRES_DB: tarvoka_joint_qa
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: local_joint_qa_only
+      PGDATABASE: tarvoka_joint_qa
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run isolated Python contract tests
+        run: |
+          cd backend/postgres
+          python3 -m unittest -v test_authority_worker test_godot_process_engine test_projection_worker
+      - name: Initialize private PostgreSQL QA schema
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 -c 'CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS;'
+          psql -X -v ON_ERROR_STOP=1 -f backend/postgres/001_online_match_cas.sql
+          psql -X -v ON_ERROR_STOP=1 -f backend/postgres/002_online_match_preflight.sql
+      - name: Prepare pinned development dependencies
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/tarvoka-joint-venv
+          /tmp/tarvoka-joint-venv/bin/pip install 'psycopg[binary]==3.2.3'
+          curl --fail --location --retry 3 --output /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Exercise real engine and database together
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=5s 240s /tmp/tarvoka-joint-venv/bin/python backend/postgres/test_joint_online_acceptance.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --root . 2>&1 | tee /tmp/online-joint.log
+          grep -Fx 'PASS joint online integration: Godot, PostgreSQL, privacy, replay and concurrent CAS' /tmp/online-joint.log
