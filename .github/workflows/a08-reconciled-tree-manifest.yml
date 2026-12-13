@@ -1,0 +1,56 @@
+name: TARVOKA A08 exact reconciled tree manifest
+on:
+  push:
+    branches: ['qa/a08-current-main-reconciliation-20261212']
+    paths: ['.github/workflows/a08-reconciled-tree-manifest.yml']
+permissions:
+  contents: read
+jobs:
+  manifest:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Recompute exact tree already tested in native CI and emit existing object inventory
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,json,os,sys
+          from pathlib import Path
+          sys.path.insert(0,'tools')
+          from audit_a08_merge_readiness import audit,tree,git
+          main='374bf234cfae070ab24a23da1a72f949a990df4e'
+          resolution='caae8359e5741f0b32f8511131ac4cfbb5964fc9'
+          original='a8e2254aa03d2dae0e3af4551d44dc3b89781365'
+          expected='da8cc33cbf01d90631f94ab40f0e783b0860260a'
+          r=audit(main,resolution,original)
+          assert r['resolution_verified'] and r['resolved_tree']==expected
+          a,b=tree(main),tree(expected)
+          delta=[]
+          for p in sorted(a.keys()|b.keys()):
+              if a.get(p)==b.get(p):continue
+              if p in b:
+                  mode,kind,sha=b[p]
+                  assert mode in ('100644','100755','120000','160000') and kind in ('blob','commit')
+                  assert git('cat-file','-t',sha).stdout.decode().strip()==kind
+                  delta.append(dict(path=os.fsdecode(p),mode=mode,type=kind,sha=sha))
+              else:
+                  mode,kind,sha=a[p]
+                  delta.append(dict(path=os.fsdecode(p),mode=mode,type=kind,sha=None))
+          assert len(delta)==119 and len({e['path'] for e in delta})==119
+          assert not any(e['path']=='.github/workflows/a08-main-merge-readiness.yml' for e in delta)
+          manifest=dict(main=main,resolution=resolution,original=original,tree=expected,base_tree=git('rev-parse',main+'^{tree}').stdout.decode().strip(),entries=delta,source_commit=os.environ['GITHUB_SHA'])
+          raw=json.dumps(manifest,sort_keys=True,separators=(',',':'))
+          out=Path('build/qa/a08-reconciled-tree');out.mkdir(parents=True,exist_ok=True)
+          (out/'manifest.json').write_text(raw+'\n')
+          print('A08_EXACT_TREE_MANIFEST '+raw)
+          print('PASS A08 RECONCILED TREE MANIFEST',hashlib.sha256(raw.encode()).hexdigest())
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-a08-reconciled-tree-manifest
+          path: build/qa/a08-reconciled-tree/
+          retention-days: 14
