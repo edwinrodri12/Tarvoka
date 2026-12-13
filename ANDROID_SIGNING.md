@@ -865,6 +865,60 @@ y audit-evidence. Reanudar con los tres resultados pendientes y sus
 ZIP; si hay FAIL, conservarlo y diagnosticarlo sin marcar PASS.
 El auditor histórico permanece en 91a7b423.
 
+### Recuperación de menús normal y offline — evidencia verificada
+
+Run [49076426022](https://github.com/edwinrodri12/Tarvoka/actions/runs/49076426022),
+jobs 150962308658 y 150962308704: ambos PASS. Se descargaron y
+comprobaron nuevamente los ZIP:
+
+| Modo | Artifact | Entradas | SHA-256 |
+| --- | --- | ---: | --- |
+| Normal | 16660999907 | 151 | 911f89989b9ddb309cca4b1efb96c1c6ff90803263b3f70d24c74c11fc766ff9 |
+| Offline | 16660774906 | 213 | d757f81958e773bd34928a5d50deaa5c6fec26c85a662f4b16da1d3bcf28ba83 |
+
+CRC íntegro. Ambos vinculan exactamente commit cef08e84, manifiesto
+de fuentes y APK c5d868fe del artifact firmado 16659569803.
+Replay local complementario con Pillow: 63 intentos PNG (44 aceptados,
+19 rechazados coherentemente con arranque/transición, ninguno RGB
+totalmente negro), inventarios completos, tiempos ordenados, hashes
+de los aceptados y deltas recalculados. 22 PNG finales de etapas y
+44 muestras aceptadas reproducen las máscaras de identidad y cuatro
+regiones HUD; informes menu-identity/menu-hud-clear coinciden.
+Tres ciclos por modo con PID 3536→6967 y 4061→6022 (sólo cambia
+al relanzar). Inicio/reanudar/volver/relanzar: SHA 29440df0; Ajustes:
+SHA 2dbea0af, delta 0.52229; retorno delta 0. Los 21 registros
+offline confirman modo avión enabled, Wi-Fi 0 y red default none
+en los límites muestreados. Tiempos de espera de readiness resume
+normal 8.963/8.787/9.871 s; offline 13.815/11.750/11.078 s.
+No son tiempos de renderizado ni benchmark de FPS.
+
+Se añade auditor específico de cronología EGL acumulativa en
+rama aislada: `a61779aa` (audit_android_menu_egl_chronology.py),
+`5eabb6f7` (test_audit_android_menu_egl_chronology.py), head actual.
+Blobs publicados coinciden con probados:
+`c0ba9ab25877c588277f1ac273625163989ef241`,
+`6157913d991c0a50602ed68bf4838029a8d2c150`.
+32/32 unittest (6 nuevos). Exige tres logs, historial acumulativo
+sin truncamiento, orden de pausa/reanudación, PID original, par
+de PNG READY y vínculo con APK firmada independiente. Cuenta cada
+evento GLThread una sola vez incluso si se repite en los tres logs.
+Sobre los dos ZIP reales: normal 0/1/1 errores durante pausa;
+offline 1/1/1; cero después de OnResume; seis capturas resume
+idénticas a Inicio. Correlación observada, no causalidad.
+El auditor sólo cubre la estructura de tres ciclos exitosos.
+
+**Integración:** #1741 sigue abierto, head 95ae9540, mergeable.
+Comparación fc0594315..main f359aea2: 10 commits, único archivo
+modificado docs/M03_CORVETTE_ART_V1.md (68 líneas de cambio).
+No hay solape de producción según esa comparación; volver a
+verificar el head real antes de fusionar. Rama paralela consolidada
+avanzó a 98d8595b, preserva M03 y añade trabajo QA no duplicado.
+Mantenerla intacta. Corte: 5/6 jobs actuales PASS; active-battle
+normal todavía en ejecución, falta audit-evidence. Experimental
+49076858422 build-variants en cola. No fusionar hasta comprobar
+la matriz completa, evidencia, auditor y cambios concurrentes.
+Reanudar desde 5eabb6f7 y este registro.
+
 ### Validación final de actualización en dispositivo (pendiente)
 
 La prueba debe hacerse con un perfil de QA o dispositivo de prueba, no con
