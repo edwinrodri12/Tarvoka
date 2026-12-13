@@ -68,8 +68,16 @@ def run(godot,root):
         try:
             command=[str(godot),'--headless','--path',str(root),'--script','res://tests/test_online_lobby_screen.gd','--',
                      f'http://127.0.0.1:{server.server_port}',str(Path(folder)/'journal')]
-            result=subprocess.run(command,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=120,check=False)
+            try:
+                result=subprocess.run(command,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=120,check=False)
+            except subprocess.TimeoutExpired as exc:
+                # subprocess captures bytes on timeout even with text=True.
+                partial=exc.stdout or b''
+                print(partial.decode('utf-8',errors='replace') if isinstance(partial,bytes) else partial,flush=True)
+                print(f'QA timeout after HTTP step {fixture.step}; rejected requests: {len(fixture.errors)}',flush=True)
+                raise
             print(result.stdout)
+            print(f'QA HTTP steps: {fixture.step}; rejected requests: {len(fixture.errors)}')
             assert result.returncode==0
             assert 'PASS Online lobby: actual login, profile, invitation retry, join, scoped match view and logout' in result.stdout.splitlines()
             assert not any(x in result.stdout for x in ('SCRIPT ERROR:','ERROR:','Assertion failed'))

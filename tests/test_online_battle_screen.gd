@@ -7,7 +7,12 @@ const KEY := "sb_publishable_qa_test_only_123"
 const MATCH := "00000000-0000-0000-0000-000000000003"
 
 func _initialize() -> void:
+    create_timer(70.0).timeout.connect(_watchdog)
     call_deferred("_run")
+
+func _watchdog() -> void:
+    push_error("Native QA watchdog: script did not complete")
+    quit(2)
 
 func _run() -> void:
     var args:=OS.get_cmdline_user_args()
@@ -19,15 +24,19 @@ func _run() -> void:
     root.add_child(provider)
     assert(provider.configure(session,args[0],args[0],KEY,true))
     assert(provider.sign_in("qa@example.invalid","test-password-only"))
+    print("QA tactical: await provider login")
     var auth: Dictionary=await provider.completed
     assert(auth["ok"])
+    print("QA tactical: request inbox")
     assert(session.refresh_inbox("matches"))
     var result: Array=await session.operation_result
     assert(result[1]["ok"])
+    print("QA tactical: request match view")
     assert(session.open_match(MATCH))
     result=await session.operation_result
     assert(result[1]["ok"] and session.can_order())
     var original: Dictionary=session.current_view()
+    print("QA tactical: construct tactical screen")
     var screen=Scene.instantiate()
     assert(screen.bind_match(session,provider,MATCH))
     root.add_child(screen)
@@ -41,6 +50,7 @@ func _run() -> void:
     var tampered:=original.duplicate(true)
     tampered["units"][1]["pos"]=[9,7]
     assert(Model.build(tampered,0,"end_turn").is_empty())
+    print("QA tactical: select move")
     screen._mode.select(0)
     screen._own.select(0)
     screen._selected_cell(Vector2i(1,0))
@@ -57,6 +67,7 @@ func _run() -> void:
     result=await session.operation_result
     assert(not result[1]["ok"] and not session.pending_order().is_empty())
     assert(session.current_view()==original and screen._submit.disabled and not screen._retry.disabled)
+    print("QA tactical: retry original move")
     var pending: Dictionary=session.pending_order()
     screen._ask_retry()
     assert(screen._pending["retry"]==pending)
@@ -68,6 +79,7 @@ func _run() -> void:
     screen._refresh.pressed.emit()
     result=await session.operation_result
     assert(result[1]["ok"] and session.current_view()["units"][0]["pos"]==[1,0])
+    print("QA tactical: select attack")
     screen._mode.select(1)
     screen._own.select(0)
     screen._enemy.select(0)
@@ -81,6 +93,7 @@ func _run() -> void:
     screen._refresh.pressed.emit()
     result=await session.operation_result
     assert(result[1]["ok"] and int(session.current_view()["units"][1]["hp"])==4)
+    print("QA tactical: select end turn")
     screen._mode.select(3)
     screen._actions()
     screen._ask_order()

@@ -7,7 +7,12 @@ const INVITE := "00000000-0000-0000-0000-000000000003"
 var _opened := ""
 
 func _initialize() -> void:
+    create_timer(70.0).timeout.connect(_watchdog)
     call_deferred("_run")
+
+func _watchdog() -> void:
+    push_error("Native QA watchdog: script did not complete")
+    quit(2)
 
 func _run() -> void:
     var args := OS.get_cmdline_user_args()
