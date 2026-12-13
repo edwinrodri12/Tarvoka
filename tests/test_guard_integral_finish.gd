@@ -164,7 +164,10 @@ func _run()->void:
         studio.call("_infantry_review_focus",true)
         studio.call("_infantry_review_look",270.0,"side")
         await capture(view,prefix+"closeup")
-        rows.append({"faction":faction,"body_textures":body.get("unique_textures"),"head_textures":active.get("head_textures"),"base_triangles":base.get("visible_triangles"),"triangles":current.get("visible_triangles"),"visible_meshes":current.get("visible_meshes"),"parts":active.get("parts",[]).size(),"prior_mask":prior_mask,"exact_restore":restored==original,"warm_exact":warm==candidate,"head_bbox":[region.position.x,region.position.y,region.end.x,region.end.y]})
+        var close_region:Rect2i=head_region(actor,camera,view.size)
+        var focus:Dictionary={"same_actor":studio.model_root==actor and studio.preview==view and studio.camera==camera,"same_resources":Integral.evidence(actor)==active and state(actor)["rows"]==live["rows"],"focus_active":bool(studio.get("_guard_face_focus")),"body_camera_size":zoom,"camera_size":camera.size,"head_bbox":[close_region.position.x,close_region.position.y,close_region.end.x,close_region.end.y]}
+        check(focus["same_actor"] and focus["same_resources"] and focus["focus_active"] and camera.size>0.0 and camera.size<zoom and close_region.get_area()>region.get_area(),"real same-actor closeup magnification")
+        rows.append({"faction":faction,"body_textures":body.get("unique_textures"),"head_textures":active.get("head_textures"),"base_triangles":base.get("visible_triangles"),"triangles":current.get("visible_triangles"),"visible_meshes":current.get("visible_meshes"),"parts":active.get("parts",[]).size(),"prior_mask":prior_mask,"exact_restore":restored==original,"warm_exact":warm==candidate,"head_bbox":[region.position.x,region.position.y,region.end.x,region.end.y],"closeup":focus})
         before={};live={};retired.append(weakref(actor))
         studio.call("_display_role","infantry_engineer")
         await process_frame
