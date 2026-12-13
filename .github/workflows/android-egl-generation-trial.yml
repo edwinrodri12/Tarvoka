@@ -1,4 +1,4 @@
-name: TARVOKA experimental Godot 4.3 EGL surface generation
+name: TARVOKA experimental EGL current-candidate normal recovery
 on:
   pull_request:
     paths:
@@ -27,24 +27,32 @@ jobs:
         run: |
           python3 tools/qa/test_patch_godot43_egl_surface.py
           python3 tools/qa/test_repack_godot43_egl_classes.py
-      - name: Retrieve exact game source and historical reference
+      - name: Checkout exact failed Android candidate and its tested harness
+        uses: actions/checkout@v4
+        with:
+          ref: f15e9b37d29f455e79b2dee6d50f13db14926a7a
+          path: qa-source
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Retrieve exact failed APK and verify complete declared source manifest
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p archive evidence variants
-          gh run download 49065028896 --repo "$GITHUB_REPOSITORY" --name playable-lifecycle-one-apk --dir archive
+          gh run download 49129859382 --repo "$GITHUB_REPOSITORY" --name playable-lifecycle-one-apk --dir archive
           (cd archive && sha256sum --check apk.sha256 && sha256sum --check battle-reference.sha256)
-          test "$(cat archive/source_commit.txt)" = 736c7a91875865832514e78eae1b4041c48c688c
-          test "$(cut -d' ' -f1 archive/apk.sha256)" = 3ee524b267bbee94411dd5bb5aeea929d16f2ce726bbdf8e2d67c56cdebd3db5
-          SOURCE=295a8b6b90dfa7fdd65ebf5811ffe93a09a669ee
-          test "$(git rev-parse "$SOURCE^{tree}")" = 6658197d90154e692df57d78dd10ad4bdb8fc470
-          git worktree add --detach "$RUNNER_TEMP/tarvoka-egl-project" "$SOURCE"
-          cd "$RUNNER_TEMP/tarvoka-egl-project"
+          (cd archive && printf '%s\n' '0c46f42bdfc81ee51b8602d6a2d52797a4652ad57c94781a60e89b66c0d13513  TARVOKA-playable-emulator-qa.apk' '1f244a0e790bed5bdb35c74e99b5100269e8cba9d89425804efdf92504d290d5  battle-reference.json' 'e37ba994986fadc092ed96ccfd8bd3259957e98bb9acb82d34d7d89f9edb4cfc  main-source.sha256' | sha256sum --check)
+          SOURCE=f15e9b37d29f455e79b2dee6d50f13db14926a7a
+          test "$(cat archive/source_commit.txt)" = "$SOURCE"
+          test "$(git -C qa-source rev-parse HEAD)" = "$SOURCE"
+          test "$(git -C qa-source rev-parse 'HEAD^{tree}')" = 35e30acc041b838b583369decfbbc505c183e1f3
+          cd "$GITHUB_WORKSPACE/qa-source"
           sha256sum --check "$GITHUB_WORKSPACE/archive/main-source.sha256"
+          python3 tools/qa/android_source_manifest.py verify "$GITHUB_WORKSPACE/archive/main-source.sha256"
           cd "$GITHUB_WORKSPACE"
           cp archive/{source_commit.txt,apk.sha256,battle-reference.json,battle-reference.sha256,main-source.sha256} evidence/
-          cp archive/{battle-reference.json,battle-reference.sha256} variants/
+          cp archive/{source_commit.txt,apk.sha256,battle-reference.json,battle-reference.sha256,main-source.sha256} variants/
           sha256sum tools/qa/patch_godot43_egl_surface.py tools/qa/test_patch_godot43_egl_surface.py tools/qa/repack_godot43_egl_classes.py tools/qa/test_repack_godot43_egl_classes.py > evidence/patch-tools.sha256
       - name: Prove historical DEX round trip before downloading engine templates
         run: |
@@ -134,7 +142,7 @@ jobs:
             "$BUILD_TOOLS/zipalign" -c -p 4 "$APK"
             "$BUILD_TOOLS/aapt" dump badging "$APK" > "evidence/badging-$mode.txt"
             grep -F "package: name='com.edwinrodri12.tarvoka.playableqa'" "evidence/badging-$mode.txt"
-            python3 "$RUNNER_TEMP/tarvoka-egl-project/tools/audit_android_studio_boundary.py" "$APK" --apk
+            python3 "$GITHUB_WORKSPACE/qa-source/tools/audit_android_studio_boundary.py" "$APK" --apk
           done
           diff <(grep -F 'certificate SHA-256 digest:' evidence/signing-control.txt) <(grep -F 'certificate SHA-256 digest:' evidence/signing-patched.txt)
           python3 tools/qa/repack_godot43_egl_classes.py compare "$HIST" variants/control.apk variants/patched.apk | tee evidence/variant-comparison.json
@@ -170,20 +178,34 @@ jobs:
         with:
           name: egl-matched-qa-apks
           path: variants
-      - name: Verify APK identity and checkout exact historical battle harness
+      - name: Checkout exact failed Android candidate and its tested harness
+        uses: actions/checkout@v4
+        with:
+          ref: f15e9b37d29f455e79b2dee6d50f13db14926a7a
+          path: qa-source
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Verify matched APK identity and exact current battle harness
         run: |
           set -euo pipefail
           (cd variants && sha256sum --check apks.sha256 && sha256sum --check battle-reference.sha256)
-          SOURCE=295a8b6b90dfa7fdd65ebf5811ffe93a09a669ee
-          test "$(git rev-parse "$SOURCE^{tree}")" = 6658197d90154e692df57d78dd10ad4bdb8fc470
-          git worktree add --detach "$RUNNER_TEMP/tarvoka-egl-source" "$SOURCE"
+          (cd variants && printf '%s\n' '1f244a0e790bed5bdb35c74e99b5100269e8cba9d89425804efdf92504d290d5  battle-reference.json' 'e37ba994986fadc092ed96ccfd8bd3259957e98bb9acb82d34d7d89f9edb4cfc  main-source.sha256' | sha256sum --check)
+          SOURCE=f15e9b37d29f455e79b2dee6d50f13db14926a7a
+          test "$(cat variants/source_commit.txt)" = "$SOURCE"
+          test "$(cut -d' ' -f1 variants/apk.sha256)" = 0c46f42bdfc81ee51b8602d6a2d52797a4652ad57c94781a60e89b66c0d13513
+          test "$(git -C qa-source rev-parse HEAD)" = "$SOURCE"
+          test "$(git -C qa-source rev-parse 'HEAD^{tree}')" = 35e30acc041b838b583369decfbbc505c183e1f3
+          python3 qa-source/tools/qa/android_source_manifest.py verify variants/main-source.sha256 --root qa-source
+          for receipt in variants/{variant-comparison,class-splice}.json; do
+            jq -e '.status == "PASS" and .historical_sha256 == "0c46f42bdfc81ee51b8602d6a2d52797a4652ad57c94781a60e89b66c0d13513"' "$receipt" >/dev/null
+          done
           mkdir -p evidence
-          cp variants/{apks.sha256,battle-reference.sha256,battle-reference.json,variant-comparison.json,class-splice.json} evidence/
+          cp variants/{source_commit.txt,apk.sha256,main-source.sha256,apks.sha256,battle-reference.sha256,battle-reference.json,variant-comparison.json,class-splice.json} evidence/
           printf '%s\n' '${{ matrix.variant }}' > evidence/variant.txt
           python3 -m pip install Pillow==11.3.0
           test -e /dev/kvm
           sudo chmod 666 /dev/kvm
-      - name: Same offline battle on lavapipe with the matched Java variant
+      - name: Same normal-network battle with current startup and focus harness
         uses: reactivecircus/android-emulator-runner@v2
         env:
           TARVOKA_VARIANT: ${{ matrix.variant }}
@@ -198,7 +220,7 @@ jobs:
           disk-size: 4096M
           emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: bash -c 'set -u; rc=0; python3 "$RUNNER_TEMP/tarvoka-egl-source/tools/qa/android_active_battle_lifecycle.py" "variants/$TARVOKA_VARIANT.apk" variants/battle-reference.json evidence/android --network-mode offline || rc=$?; printf "%s\n" "$rc" > evidence/exit-code.txt; adb shell dumpsys SurfaceFlinger > evidence/final-surfaceflinger.txt || true; adb shell dumpsys window displays > evidence/final-displays.txt || true; adb shell dumpsys activity activities > evidence/final-activities.txt || true; adb logcat -d -b events -v brief > evidence/final-events.txt || true; exit "$rc"'
+          script: bash -c 'set -u; rc=0; python3 "$GITHUB_WORKSPACE/qa-source/tools/qa/android_active_battle_lifecycle.py" "variants/$TARVOKA_VARIANT.apk" variants/battle-reference.json evidence/android --network-mode normal || rc=$?; printf "%s\n" "$rc" > evidence/exit-code.txt; adb shell dumpsys SurfaceFlinger > evidence/final-surfaceflinger.txt || true; adb shell dumpsys window displays > evidence/final-displays.txt || true; adb shell dumpsys activity activities > evidence/final-activities.txt || true; adb logcat -d -b events -v brief > evidence/final-events.txt || true; exit "$rc"'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
