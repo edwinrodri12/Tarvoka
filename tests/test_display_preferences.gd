@@ -199,13 +199,6 @@ func _run() -> void:
     root.add_child(restored)
     await process_frame
     restored.board.autosave_enabled = false
-    restored._show_home_menu()
-    restored.home_menu.primary_buttons["Ajustes"].pressed.emit()
-    restored.home_settings_menu.category_buttons[4].pressed.emit()
-    assert(restored.home_settings_menu.sound_levels["effects"].value==50)
-    assert(restored.home_settings_menu.sound_levels["ambience"].value==35)
-    assert(SfxMixer.load_config()=={"effects":50,"ambience":35})
-    restored.home_settings_menu.close_requested.emit()
     assert(restored.board.iso_enabled)
     assert(restored.board.battery_saver)
     assert(restored.board.ai_detailed)
@@ -215,6 +208,13 @@ func _run() -> void:
     assert(not restored.battle_minimap.visible)
     assert(not restored.immersive_battle_hud.radar_panel.visible)
     assert(not Preferences.load_config(false)["minimap_enabled"])
+    restored._show_home_menu()
+    restored.home_menu.primary_buttons["Ajustes"].pressed.emit()
+    restored.home_settings_menu.category_buttons[4].pressed.emit()
+    assert(restored.home_settings_menu.sound_levels["effects"].value==50)
+    assert(restored.home_settings_menu.sound_levels["ambience"].value==35)
+    assert(SfxMixer.load_config()=={"effects":50,"ambience":35})
+    restored.home_settings_menu.close_requested.emit()
     restored.queue_free()
     await process_frame
     _remove(Preferences.FILE_PATH)

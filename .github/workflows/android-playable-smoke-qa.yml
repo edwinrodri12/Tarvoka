@@ -62,6 +62,12 @@ on:
       - 'tools/test_audit_android_studio_boundary.py'
       - 'project.godot'
       - 'export_presets.cfg'
+  # Explicit audio candidate preview only. Do not start the full PR suite
+  # just to validate an Android package and settings regression.
+  push:
+    branches: ['audio/sfx-m02-integration-20261213']
+    paths:
+      - '.github/workflows/android-playable-smoke-qa.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -143,7 +149,7 @@ jobs:
           keytool -genkeypair -keystore /tmp/tarvoka-playable-qa.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 30 -storepass android -keypass android -dname "CN=TARVOKA Playable QA" >/dev/null 2>&1
           ENGINE=/tmp/Godot_v4.3-stable_linux.x86_64
           # Use the same exact baked resources as the distribution APK.
-          sha256sum scripts/audio/*.gd tools/bake_sfx_bank.gd tests/test_sfx_baked_bank.gd tools/audit_sfx_pack.py docs/sfx_pcm_v32_reference.json >> artifacts/android_playable/main-source.sha256
+          sha256sum scripts/audio/*.gd tools/bake_sfx_bank.gd tests/test_sfx_baked_bank.gd tests/test_display_preferences.gd tools/audit_sfx_pack.py docs/sfx_pcm_v32_reference.json >> artifacts/android_playable/main-source.sha256
           timeout 240s "$ENGINE" --headless --path . --script res://tools/bake_sfx_bank.gd 2>&1 | tee artifacts/android_playable/sfx-bake.log
           grep -F "PASS SFX baked resources:" artifacts/android_playable/sfx-bake.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' artifacts/android_playable/sfx-bake.log; then exit 1; fi
@@ -153,6 +159,10 @@ jobs:
           timeout 90s "$ENGINE" --headless --path . --script res://tests/test_sfx_baked_bank.gd 2>&1 | tee artifacts/android_playable/sfx-load.log
           grep -E 'SFX baked bank: .*failures=0' artifacts/android_playable/sfx-load.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' artifacts/android_playable/sfx-load.log; then exit 1; fi
+          # The real Settings UI must write only its isolated audio preferences.
+          timeout 150s "$ENGINE" --headless --path . --script res://tests/test_display_preferences.gd 2>&1 | tee artifacts/android_playable/sfx-settings.log
+          grep -F 'PASS persistent audio preferences:' artifacts/android_playable/sfx-settings.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' artifacts/android_playable/sfx-settings.log; then exit 1; fi
           # The native menu suite requires a disposable profile and exact stdout receipts.
           MENU_TEST=tests/test_official_brand_menus.gd
           python3 tools/run_isolated_godot_qa.py --godot "$ENGINE" --timeout 150 \
