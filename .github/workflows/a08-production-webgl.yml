@@ -1,7 +1,7 @@
-name: TARVOKA A08 production default focal real WebGL
+name: TARVOKA A08 production diagnostic WebGL (never deploy)
 on:
   push:
-    branches: ['qa/a08-production-webgl-20261212']
+    branches: ['qa/a08-production-webgl-diagnostic-20261213']
     paths: ['scripts/ui/A08*.gd','scripts/ui/BastionStudioAdapter.gd','tools/*a08*','.github/workflows/a08-production-webgl.yml','.github/workflows/tarvoka-3d-pages.yml']
 permissions:
   contents: read
@@ -51,7 +51,14 @@ jobs:
           timeout 500s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_production.gd 2>&1 | tee "$out/native.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/native.log"; then exit 1; fi
           grep -F 'PASS A08 PRODUCTION DEFAULT' "$out/native.log"
-          /usr/bin/python3 tools/review_a08_production.py | tee "$out/production-raster.log"
+          # Diagnostic continuation only. Keep the native gate result and fail
+          # the entire job at the end even if independent WebGL checks pass.
+          if /usr/bin/python3 tools/review_a08_production.py 2>&1 | tee "$out/production-raster.log"; then
+            printf 'PASS\n' > "$out/native-raster-gate.txt"
+          else
+            printf 'FAIL\n' > "$out/native-raster-gate.txt"
+            echo '::warning::Native raster gate failed; continuing only to gather isolated browser evidence.'
+          fi
           timeout 500s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_seam_geometry_cache.gd 2>&1 | tee "$out/cache.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/cache.log"; then exit 1; fi
           grep -F 'PASS A08 SEAM EXACT GEOMETRY CACHE' "$out/cache.log"
@@ -81,6 +88,12 @@ jobs:
           node tools/check_a08_production_webgl.cjs | tee "$A08_PRODUCTION_EVIDENCE_DIR/browser.log"
           test -s "$A08_PRODUCTION_EVIDENCE_DIR/receipt.json"
           grep -F 'PASS A08 PRODUCTION REAL WEBGL' "$A08_PRODUCTION_EVIDENCE_DIR/browser.log"
+      - name: Enforce original native raster gate after independent evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          test -s build/qa/a08-focal-export/native-raster-gate.txt
+          grep -Fx PASS build/qa/a08-focal-export/native-raster-gate.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
