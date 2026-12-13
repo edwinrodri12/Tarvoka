@@ -130,11 +130,11 @@ static func apply(root:Node3D)->void:
     var char:=Art._mat(Color("#4c423b"),0.95,0.05)
     var deck:MeshInstance3D=root.get_node("Buque/CubiertaCarga")
     var old:MeshInstance3D=wreck.get_node("PanelCaido")
-    old.position=Vector3(0.28,0.575,0.24)
+    old.position=Vector3(0.235,0.575,0.24)
     old.rotation=Vector3(0.08,0.35,0.18)
     old.material_override=exposed
     _seat_debris(old,deck)
-    var offsets:Array[float]=[0.36,0.41,0.34]
+    var offsets:Array[float]=[0.315,0.365,0.295]
     for i in range(3):
         var z:float=-0.14-0.11*i
         var plate:=Art._box(wreck,"FragmentoV16_%d"%i,Vector3(offsets[i],0.555,z),
@@ -146,5 +146,5 @@ static func apply(root:Node3D)->void:
     Art._box(wreck,"QuemaduraMotorV16",Vector3(-0.678,0.86,0.965),Vector3(0.012,0.055,0.19),char)
     var bent:=Art._box(wreck,"ChapaMotorV16",Vector3(-0.703,0.78,0.95),Vector3(0.025,0.13,0.12),exposed)
     bent.rotation.z=-0.28
-    Art._box(wreck,"ResiduosMotorV16",Vector3(-0.43,0.925,0.95),Vector3(0.16,0.012,0.23),soot)
+    Art._box(wreck,"ResiduosMotorV16",Vector3(-0.48,0.925,1.105),Vector3(0.16,0.012,0.065),soot)
     root.set_meta("m07_damage_finish_candidate","1.6")
