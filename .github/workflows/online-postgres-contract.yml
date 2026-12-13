@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           cd backend/postgres
-          python3 -m unittest -v test_authority_worker test_godot_process_engine test_invitation_service test_invitation_routes
+          python3 -m unittest -v test_authority_worker test_godot_process_engine test_invitation_service test_invitation_routes test_player_inbox
   postgres:
     runs-on: ubuntu-22.04
     timeout-minutes: 5
@@ -51,6 +51,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f backend/postgres/001_online_match_cas.sql
           psql -X -v ON_ERROR_STOP=1 -f backend/postgres/002_online_match_preflight.sql
           psql -X -v ON_ERROR_STOP=1 -f backend/postgres/003_private_invitations.sql
+          psql -X -v ON_ERROR_STOP=1 -f backend/postgres/004_player_inbox.sql
       - name: Validate permissions and transactions
         run: |
           set -euo pipefail
@@ -72,3 +73,8 @@ jobs:
           set -euo pipefail
           python3 backend/postgres/test_invitation_race.py | tee /tmp/invite-race.log
           grep -Fx 'PASS private invitation races: duplicate join and join versus cancellation' /tmp/invite-race.log
+      - name: Verify private player summaries
+        run: |
+          set -euo pipefail
+          psql -X -At -v ON_ERROR_STOP=1 -f backend/postgres/test_player_inbox.sql | tee /tmp/player-inbox.log
+          grep -Fx 'PASS player inbox: private scopes, metadata, expiry and keyset pagination' /tmp/player-inbox.log
