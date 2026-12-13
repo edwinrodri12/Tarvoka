@@ -73,7 +73,45 @@ func run()->void:
     var enemy:=scene.get_node_or_null("Unidad3D_enemy-visible") as Node3D
     check(enemy!=null and enemy.has_meta("m08_art_revision") and int(enemy.get_meta("m08_lod",-1))==6 and int(enemy.get_meta("tarvoka_m08_visual_faction",-1))==Identity.index_for("confederacion_solar"),"visible opposing faction")
     check(state==before,"authoritative state untouched")
-    scene.free()
+    var battle_view:=SubViewport.new()
+    battle_view.size=Vector2i(900,650)
+    battle_view.own_world_3d=true
+    battle_view.transparent_bg=false
+    battle_view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+    root.add_child(battle_view)
+    scene.reparent(battle_view,false)
+    var world:=WorldEnvironment.new()
+    var env:=Environment.new()
+    env.background_mode=Environment.BG_COLOR
+    env.background_color=Color("#263a48")
+    env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
+    env.ambient_light_color=Color("#d6e5ef")
+    env.ambient_light_energy=.75
+    world.environment=env
+    battle_view.add_child(world)
+    var light:=DirectionalLight3D.new()
+    light.rotation_degrees=Vector3(-52,-35,0)
+    light.light_energy=1.2
+    battle_view.add_child(light)
+    var camera:=Camera3D.new()
+    camera.projection=Camera3D.PROJECTION_ORTHOGONAL
+    camera.size=8.0
+    battle_view.add_child(camera)
+    var focus:Vector3=Terrain.world_at(Vector2i(4,2))
+    camera.position=focus+Vector3(5,8,6)
+    camera.look_at(focus)
+    camera.current=true
+    await process_frame
+    await process_frame
+    await RenderingServer.frame_post_draw
+    var frame:Image=battle_view.get_texture().get_image()
+    var folder:String=ProjectSettings.globalize_path("res://build/qa/m08-tactical")
+    check(DirAccess.make_dir_recursive_absolute(folder)==OK,"tactical capture folder")
+    check(frame!=null and not frame.is_empty() and frame.get_size()==Vector2i(900,650),"actual tactical raster")
+    if frame!=null and not frame.is_empty():
+        check(frame.save_png(folder+"/m08-battle-fleet.png")==OK,"save actual fleet")
+    check(state==before,"GPU readback preserves authoritative state")
+    battle_view.free()
     if failures==0:
         print("PASS M08 tactical map: dedicated role, fleet LOD, HP, faction, fog and read-only state")
     quit(0 if failures==0 else 1)
