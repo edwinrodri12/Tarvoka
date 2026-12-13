@@ -41,9 +41,24 @@ func _run() -> void:
         studio.call("_on_faction",faction)
         check(studio.get("model_root")==actor and actor.get_meta("m02_faction")==faction,"same actor recolor")
     studio.call("_studio_run_animation","m02_move")
-    check(studio.get("_m02_tween")!=null,"real tween")
+    var move_tween := studio.get("_m02_tween") as Tween
+    check(move_tween!=null,"real tween")
+    if move_tween!=null:
+        move_tween.pause()
+        move_tween.custom_step(0.30)
+        check(actor.get_node("WaterFX/Wake").visible,"shared tween animates real wake")
     studio.call("_studio_run_animation","stop")
-    check(studio.get("_m02_tween")==null,"stop clears tween")
+    check(studio.get("_m02_tween")==null and not actor.get_node("WaterFX/Wake").visible,"stop clears tween and wake")
+    studio.call("_studio_run_animation","m02_impact")
+    var impact_tween := studio.get("_m02_tween") as Tween
+    check(impact_tween!=null,"shared impact tween")
+    if impact_tween!=null:
+        impact_tween.pause()
+        impact_tween.custom_step(0.23)
+        check(actor.get_node("Body/Damage/ImpactFlash").visible and actor.get_node("WaterFX/Disturbance").visible,"actual impact and surface FX")
+        check(not actor.get_node("Body/Damage/ActionFlash").visible,"impact distinct from attack")
+    studio.call("_studio_run_animation","stop")
+    check(not actor.get_node("WaterFX/Disturbance").visible and not actor.get_node("Body/Damage/ImpactFlash").visible,"stop clears impact FX")
     for lod in [6,8,13]:
         var old:=weakref(studio.get("model_root"))
         studio.call("_studio_run_animation","m02_lod%d"%lod)
@@ -55,8 +70,14 @@ func _run() -> void:
         check(studio.get("preview")==preview and studio.get("camera")==camera,"same native viewport")
     studio.call("_studio_run_animation","damage_4")
     check(actor.get_meta("m02_damage")==4 and studio.get("_m02_tween")!=null,"sinking animation")
+    var sink_tween := studio.get("_m02_tween") as Tween
+    if sink_tween!=null:
+        sink_tween.pause()
+        sink_tween.custom_step(1.0)
+        check(actor.get_node("WaterFX/Disturbance").visible and actor.get_node("Body").position.y < -1.0,"shared sinking progresses")
     studio.call("_studio_run_animation","damage_0")
     check(actor.get_meta("m02_damage")==0 and studio.get("_m02_tween")==null,"D0 restoration")
+    check(not actor.get_node("WaterFX/Disturbance").visible and not actor.get_node("WaterFX/Wake").visible,"restored D0 clears surface FX")
     studio.call("_studio_run_animation","m02_attack")
     var prior:=weakref(actor)
     selector.select(Models.ROLES.find("bomber"))
