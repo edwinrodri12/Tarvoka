@@ -59,13 +59,27 @@ func _run()->void:
             check(p.mesh.get_aabb().is_equal_approx(base[key]["bounds"]),"preserve bounds")
             var mat:StandardMaterial3D=p.material_override as StandardMaterial3D
             check(mat.normal_enabled and mat.normal_texture!=null and mat.albedo_texture!=null and mat.roughness_texture!=null and mat.roughness_texture_channel==BaseMaterial3D.TEXTURE_CHANNEL_RED,"PBR shell")
+        var contact:MeshInstance3D=gun.get_node(NodePath(Exterior.CONTACT)) as MeshInstance3D
+        var contact_key:String=str(actor.get_path_to(contact))
+        check(contact.mesh is BoxMesh and Exterior._box_regions(contact.mesh as BoxMesh).size()==6,"original contact primitive and six UV faces")
+        check(base[contact_key]["mesh"]==active[contact_key]["mesh"] and base[contact_key]["material"]!=active[contact_key]["material"],"contact material only")
+        var contact_mat:StandardMaterial3D=contact.material_override as StandardMaterial3D
+        check(contact_mat.normal_enabled and contact_mat.albedo_texture!=null and contact_mat.roughness_texture!=null and contact_mat.normal_texture!=null,"visible exterior PBR maps")
         var changed:int=0
         for key in base:
             if base[key]==active[key]:continue
             changed+=1
-            check(key in expected,"only shell nodes changed")
+            check(key in expected or key==contact_key,"only shell and outer contact material changed")
             for f in ["parent","transform","visible"]:check(base[key][f]==active[key][f],"preserve "+f)
-        check(changed==3 and base.size()==active.size() and _visible_triangles(actor)==budget+Exterior.EXTRA_TRIANGLES,"bounded geometry")
+        check(changed==4 and base.size()==active.size() and _visible_triangles(actor)==budget+Exterior.EXTRA_TRIANGLES,"bounded geometry")
+        var saved:Dictionary=actor.get_meta(Exterior.BANK)
+        actor.set_meta(Exterior.BANK,{"rows":1})
+        check(not Exterior.select(actor,false) and _state(actor)==active,"malformed bank rejected atomically")
+        actor.set_meta(Exterior.BANK,saved)
+        contact.hide()
+        var malformed:Dictionary=_state(actor)
+        check(not Exterior.select(actor,false) and not Exterior.select(actor,true) and _state(actor)==malformed,"hidden contact rejected atomically")
+        contact.show()
         check(Exterior.select(actor,false) and _state(actor)==base,"exact restore")
         check(Exterior.select(actor,true) and _state(actor)==active,"warm reuse")
         var poses:int=0
@@ -78,10 +92,10 @@ func _run()->void:
                     poses+=1
         for stage in range(5):
             check(Family.set_damage(actor,stage),"damage")
-            for key in expected:
+            for key in expected+[contact_key]:
                 var p:MeshInstance3D=actor.get_node(NodePath(key)) as MeshInstance3D
                 check(p.mesh.get_instance_id()==active[key]["mesh"] and p.material_override.get_instance_id()==active[key]["material"],"retained shell")
-        rows.append({"faction":faction,"poses":poses,"damage":5,"added_triangles":Exterior.EXTRA_TRIANGLES,"shells":3})
+        rows.append({"faction":faction,"poses":poses,"damage":5,"added_triangles":Exterior.EXTRA_TRIANGLES,"shells":3,"contact_material_only":true})
         actor.free()
     root.size=Vector2i(1280,720)
     var scene:PackedScene=load("res://scenes/UnitArtStudioWeb.tscn") as PackedScene
@@ -113,7 +127,7 @@ func _run()->void:
         camera.look_at(center,Vector3.UP)
         var base:Dictionary=_state(actor)
         var region:=Rect2i()
-        for part_name in Exterior.PIECES:
+        for part_name in Exterior.PIECES+[Exterior.CONTACT]:
             var part:MeshInstance3D=gun.get_node(NodePath(part_name)) as MeshInstance3D
             var r:Rect2i=_pack_rect(part,camera,view.size)
             region=r if not region.has_area() else region.merge(r)

@@ -1,8 +1,8 @@
 extends RefCounted
 class_name TarvokaInfantryGuardEquipmentShellReview
 
-# Fictional exterior art only. Never alters the grips, barrel, lens,
-# attachments, muzzle effects, combat properties, or default tactical model.
+# Fictional exterior art only. Keep the contact BoxMesh and all rig transforms.
+# A material-only outer finish improves visibility without mechanical changes.
 const Grip=preload("res://scripts/ui/InfantryGuardGripReview.gd")
 const Armor=preload("res://scripts/ui/InfantryGuardArmorFinish.gd")
 const Panels=preload("res://scripts/ui/InfantryGuardShoulderPanelReview.gd")
@@ -11,7 +11,8 @@ const FLAG:String="tarvoka_guard_equipment_shell_review"
 const BANK:String=FLAG+"_bank"
 const SIZE:Vector2i=Vector2i(128,128)
 const PIECES:Array[String]=["ReceptorFusil","CulataFusil","OpticaFusil"]
-const FIXED:Array[String]=["CanonFusil","CargadorFusil","LenteOptica","FaccionMarcadorFusil","V2_GuardamanosFusil","V2_Empunadura","V2_RielSuperior","V2_FaccionCargador"]
+const FIXED:Array[String]=["CanonFusil","CargadorFusil","LenteOptica","FaccionMarcadorFusil","V2_Empunadura","V2_RielSuperior","V2_FaccionCargador"]
+const CONTACT:String="V2_GuardamanosFusil"
 const EXTRA_TRIANGLES:int=96
 
 static func _distance(p:Vector2,c:Vector2,half:Vector2,r:float)->float:
@@ -30,7 +31,50 @@ static func _height(uv:Vector2)->float:
         motif=maxf(motif,(1.0-smoothstep(.012,.036,d))*inset)
     return -maxf(.006*border,.007*motif)
 
-static func _coat(source:StandardMaterial3D,shared:StandardMaterial3D=null)->StandardMaterial3D:
+# Derive the atlas from the actual Godot primitive UVs; the contact mesh
+# itself remains the original BoxMesh, so the grip solver is unchanged.
+static func _box_regions(mesh:BoxMesh)->Array[Rect2]:
+    var result:Array[Rect2]=[]
+    if mesh==null or mesh.get_surface_count()!=1:return result
+    var a:Array=mesh.surface_get_arrays(0)
+    var uv:PackedVector2Array=a[Mesh.ARRAY_TEX_UV]
+    var normals:PackedVector3Array=a[Mesh.ARRAY_NORMAL]
+    if uv.size()!=normals.size() or uv.size()<24:return result
+    var bounds:Dictionary={}
+    for i in range(uv.size()):
+        var p:Vector2=uv[i]
+        var n:Vector3=normals[i]
+        if not p.is_finite() or not n.is_finite() or p.x<-.00001 or p.y<-.00001 or p.x>1.00001 or p.y>1.00001:return []
+        var axis:int=n.abs().max_axis_index()
+        if absf(n[axis])<.9999:return []
+        var key:int=axis*2+int(n[axis]>0.0)
+        var row:Dictionary=bounds.get(key,{"lo":Vector2(INF,INF),"hi":Vector2(-INF,-INF)})
+        row["lo"]=(row["lo"] as Vector2).min(p)
+        row["hi"]=(row["hi"] as Vector2).max(p)
+        bounds[key]=row
+    if bounds.size()!=6:return []
+    for key in range(6):
+        var row:Dictionary=bounds[key]
+        var rect:=Rect2(row["lo"],row["hi"]-row["lo"])
+        if minf(rect.size.x,rect.size.y)<.05:return []
+        for other in result:
+            var overlap:Rect2=rect.intersection(other)
+            if overlap.size.x>.00001 and overlap.size.y>.00001:return []
+        result.append(rect)
+    return result
+
+static func _sample_height(uv:Vector2,regions:Array[Rect2])->float:
+    if regions.is_empty():return _height(uv)
+    for rect in regions:
+        if not rect.has_point(uv):continue
+        var p:Vector2=(uv-rect.position)/rect.size
+        var margin:float=smoothstep(.06,.16,p.x)*(1.0-smoothstep(.84,.94,p.x))*smoothstep(.06,.16,p.y)*(1.0-smoothstep(.84,.94,p.y))
+        var stripe:float=1.0-smoothstep(.035,.12,absf(fposmod(p.x*3.0+p.y*.35,1.0)-.5))
+        var border:float=1.0-smoothstep(.02,.08,absf(p.y-.74))
+        return -.009*maxf(stripe*.85,border)*margin
+    return 0.0
+
+static func _coat(source:StandardMaterial3D,shared:StandardMaterial3D=null,regions:Array[Rect2]=[])->StandardMaterial3D:
     if source==null or source.normal_enabled or source.albedo_texture!=null or source.roughness_texture!=null or source.vertex_color_use_as_albedo or source.uv1_triplanar or source.uv1_scale!=Vector3.ONE or source.uv1_offset!=Vector3.ZERO or source.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED or source.albedo_color.a<.999 or source.emission_enabled:return null
     # Map content depends only on roughness, not on faction tint or source RID.
     # Preserve each distinct material while sharing the immutable texture set.
@@ -55,16 +99,17 @@ static func _coat(source:StandardMaterial3D,shared:StandardMaterial3D=null)->Sta
     grid.resize(stride*(SIZE.y+2))
     for y in range(-1,SIZE.y+1):
         for x in range(-1,SIZE.x+1):
-            grid[(y+1)*stride+x+1]=_height(Vector2((float(x)+.5)*step.x,(float(y)+.5)*step.y))
+            grid[(y+1)*stride+x+1]=_sample_height(Vector2((float(x)+.5)*step.x,(float(y)+.5)*step.y),regions)
     for y in range(SIZE.y):
         for x in range(SIZE.x):
             var i:int=(y+1)*stride+x+1
             var depth:float=clampf(-grid[i]/.009,0.0,1.0)
-            var tone:float=lerpf(1.0,.66,depth)
+            var tone:float=lerpf(1.0,.42 if not regions.is_empty() else .66,depth)
             var r:float=lerpf(source.roughness,minf(1.0,source.roughness+.14),depth)
             var dx:float=(grid[i+1]-grid[i-1])/(2.0*step.x)
             var dy:float=(grid[i+stride]-grid[i-stride])/(2.0*step.y)
-            var n:=Vector3(-dx*.24,-dy*.24,1.0).normalized()
+            var strength:float=.10 if not regions.is_empty() else .24
+            var n:=Vector3(-dx*strength,-dy*strength,1.0).normalized()
             albedo.set_pixel(x,y,Color(tone,tone,tone,1))
             rough.set_pixel(x,y,Color(r,0,0,1))
             normal.set_pixel(x,y,Color(n.x*.5+.5,n.y*.5+.5,n.z*.5+.5,1))
@@ -96,6 +141,8 @@ static func select(actor:Node3D,enabled:bool)->bool:
     if not is_instance_valid(gun) or gun.is_queued_for_deletion():return false
     var fixed:Array[Dictionary]=_fixed(gun)
     if fixed.size()!=FIXED.size():return false
+    var contact:MeshInstance3D=gun.get_node_or_null(NodePath(CONTACT)) as MeshInstance3D
+    if not Head._opaque(contact,gun) or not contact.visible or not contact.mesh is BoxMesh:return false
     var active:bool=actor.has_meta(FLAG)
     if active and actor.get_meta(FLAG)!=true:return false
     var bank:Dictionary={}
@@ -123,8 +170,21 @@ static func select(actor:Node3D,enabled:bool)->bool:
             if not next.get_aabb().position.is_equal_approx(original.get_aabb().position) or not next.get_aabb().size.is_equal_approx(original.get_aabb().size):return false
             maps[mat.roughness]=coat
             rows.append({"id":p.get_instance_id(),"transform":p.transform,"mesh":original,"material":mat,"next":next,"coat":coat})
-        bank={"rows":rows,"fixed":fixed,"gun":gun.get_instance_id()}
-    var rows:Array=bank.get("rows",[])
+        var regions:Array[Rect2]=_box_regions(contact.mesh as BoxMesh)
+        if regions.size()!=6:return false
+        var contact_mat:StandardMaterial3D=contact.material_override as StandardMaterial3D
+        var contact_coat:StandardMaterial3D=_coat(contact_mat,null,regions)
+        if contact_coat==null:return false
+        bank={"rows":rows,"fixed":fixed,"gun":gun.get_instance_id(),"contact":{"id":contact.get_instance_id(),"mesh":contact.mesh,"transform":contact.transform,"material":contact_mat,"coat":contact_coat}}
+    var stored_rows:Variant=bank.get("rows",[])
+    var stored_contact:Variant=bank.get("contact")
+    if not stored_rows is Array or not stored_contact is Dictionary:return false
+    var rows:Array=stored_rows
+    var contact_row:Dictionary=stored_contact
+    var contact_mat:StandardMaterial3D=contact_row.get("material") as StandardMaterial3D
+    var contact_coat:StandardMaterial3D=contact_row.get("coat") as StandardMaterial3D
+    if contact_mat==null or contact_coat==null or contact_mat==contact_coat or not contact_coat.normal_enabled or contact_coat.albedo_texture==null or contact_coat.roughness_texture==null or contact_coat.normal_texture==null or contact_coat.albedo_color!=contact_mat.albedo_color or contact_coat.metallic!=contact_mat.metallic:return false
+    if contact.get_instance_id()!=contact_row.get("id") or contact.mesh!=contact_row.get("mesh") or contact.transform!=contact_row.get("transform") or contact.material_override!=(contact_coat if active else contact_mat):return false
     if rows.size()!=PIECES.size() or bank.get("fixed")!=fixed or bank.get("gun")!=gun.get_instance_id():return false
     var parts:Array[MeshInstance3D]=[]
     for i in range(PIECES.size()):
@@ -144,6 +204,7 @@ static func select(actor:Node3D,enabled:bool)->bool:
     for i in range(parts.size()):
         parts[i].mesh=rows[i]["next"] if enabled else rows[i]["mesh"]
         parts[i].material_override=rows[i]["coat"] if enabled else rows[i]["material"]
+    contact.material_override=contact_coat if enabled else contact_mat
     if enabled:
         actor.set_meta(BANK,bank)
         actor.set_meta(FLAG,true)

@@ -47,7 +47,7 @@ jobs:
           r=json.loads((p/'receipt.json').read_text())
           assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
           assert [x['faction'] for x in r['rows']]==list(range(8))
-          assert all(x['poses']==36 and x['damage']==5 and x['added_triangles']==96 and x['shells']==3 for x in r['rows'])
+          assert all(x['poses']==36 and x['damage']==5 and x['added_triangles']==96 and x['shells']==3 and x['contact_material_only'] is True for x in r['rows'])
           for name in ('side','opposite','oblique'):
               a,b,c=[Image.open(p/f'{name}_{k}.png').convert('RGBA') for k in ('original','candidate','restored')]
               assert a.tobytes()==c.tobytes()
