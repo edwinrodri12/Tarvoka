@@ -16,7 +16,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 4946be7bcc3d5abde3c7bef9cb4ecc00e391e5cd
+          ref: 8ba30a6645aee460fb7b7a93569ec7a1d995722e
           path: original
           persist-credentials: false
       - name: Replay signed original APK, public identity and production M03 resource inventory
@@ -24,12 +24,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          test "$(git -C original rev-parse HEAD^{tree})" = b680b03f4486a690cf1a5321f583f98bc3cee3d0
           mkdir -p build/qa/m03-exact-arm64
           gh api /repos/${{ github.repository }}/actions/artifacts/16652443686/zip > /tmp/m03-apk.zip
           gh api /repos/${{ github.repository }}/actions/artifacts/16652363843/zip > /tmp/m03-identity.zip
           test -x "$ANDROID_HOME/build-tools/34.0.0/apksigner"
           test -x "$ANDROID_HOME/build-tools/34.0.0/aapt"
-          python3 -B tools/review_m03_arm64_apk.py --apk-zip /tmp/m03-apk.zip --apk-sha 559eaedd1559c6cab863cc45a4fb53021ae51890599c761b15b4df85a56d18f3 --receipt-zip /tmp/m03-identity.zip --receipt-sha c83418ec9a7c03d7f70dbc7822333e7e7ec4421386995ca9d49f6b6527eb4f7b --source original --sdk "$ANDROID_HOME/build-tools/34.0.0" --work /tmp/m03-apk-replay --commit 4946be7bcc3d5abde3c7bef9cb4ecc00e391e5cd | tee build/qa/m03-exact-arm64/report.log
+          python3 -B tools/review_m03_arm64_apk.py --apk-zip /tmp/m03-apk.zip --apk-sha 559eaedd1559c6cab863cc45a4fb53021ae51890599c761b15b4df85a56d18f3 --receipt-zip /tmp/m03-identity.zip --receipt-sha c83418ec9a7c03d7f70dbc7822333e7e7ec4421386995ca9d49f6b6527eb4f7b --source original --sdk "$ANDROID_HOME/build-tools/34.0.0" --work /tmp/m03-apk-replay --commit 8ba30a6645aee460fb7b7a93569ec7a1d995722e | tee build/qa/m03-exact-arm64/report.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
