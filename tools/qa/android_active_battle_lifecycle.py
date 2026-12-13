@@ -16,6 +16,8 @@ from PIL import Image
 
 from check_android_playable_frames import inspect
 from check_android_menu_transition import difference_fraction
+from android_qa_startup import settle_install, launch as launch_activity, audit_startup
+from android_battle_failure_diagnostics import collect as collect_failure
 
 PKG = "com.edwinrodri12.tarvoka.playableqa"
 AUTO = "tarvoka_autosave_v1.json"
@@ -205,6 +207,7 @@ def load_reference(path):
 def run(apk, reference, out):
     ref = load_reference(reference)
     out.mkdir(parents=True, exist_ok=True)
+    require(not any(out.iterdir()), "Refusing nonempty battle evidence directory")
     qemu = [string("shell", "getprop", p) for p in ("ro.kernel.qemu","ro.boot.qemu")]
     abis = string("shell", "getprop", "ro.product.cpu.abilist")
     sdk = string("shell", "getprop", "ro.build.version.sdk")
@@ -225,10 +228,9 @@ def run(apk, reference, out):
         require(component.startswith(PKG + "/"), "Launcher mismatch")
         adb("shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
         adb("logcat", "-c")
-        def launch():
-            require("Status: ok" in string("shell", "am", "start", "-W", "-n", component), "Launch failed")
-            time.sleep(3)
-            return pid()
+        startup_sha = settle_install(out, adb, time.sleep)
+        def launch(stage):
+            return launch_activity(out, stage, component, adb, time.sleep, pid)
         def tap(name, expected):
             focus(expected)
             x,y = ref["points"][name]
@@ -247,7 +249,7 @@ def run(apk, reference, out):
             require(raw == expected, failure)
             (out / (name + ".json")).write_bytes(raw)
             checkpoints[name] = hashlib.sha256(raw).hexdigest()
-        original = launch()
+        original = launch("initial")
         home = await_frame(out, "launch", original)
         tap("home", original)
         await_frame(out, "battle-initial", original, home, changed=True)
@@ -269,7 +271,7 @@ def run(apk, reference, out):
         require(not any(PKG + "/" in l and re.search(r"mResumedActivity|topResumedActivity|ResumedActivity:", l)
                         for l in activity.splitlines()), "Game never backgrounded")
         require(pid() == original, "Background killed process")
-        require(launch() == original, "Resume restarted game")
+        require(launch("resume") == original, "Resume restarted game")
         await_frame(out, "battle-resumed", original, battle)
         preserve("resume-auto", AUTO, first, "Background/resume changed saved data")
         preserve("resume-manual", MANUAL, manual, "Background/resume changed saved data")
@@ -279,7 +281,7 @@ def run(apk, reference, out):
         await_frame(out, "battle-second", original, home, changed=True)
         # Force stop only the disposable QA package, preserving its files.
         adb("shell", "am", "force-stop", PKG)
-        cold = launch()
+        cold = launch("cold")
         require(cold != original, "Cold relaunch retained previous PID")
         cold_home = await_frame(out, "cold-home", cold, home)
         preserve("cold-auto", AUTO, second, "Cold launch changed checkpoint")
@@ -295,18 +297,27 @@ def run(apk, reference, out):
         require(not any(PKG in l and re.search(r"am_crash|am_anr", l) for l in events.splitlines()), "Crash or ANR")
         log = string("logcat", "-d", "-v", "brief")
         require(not re.search(r"SCRIPT ERROR:|Parse Error:|Assertion failed|FATAL EXCEPTION", log), "Runtime error in emulator log")
+        startup = audit_startup(out, original, cold)
+        require(startup["preflight_sha256"] == startup_sha, "Startup proof changed during run")
         result = dict(schema=2, status="PASS", original_pid=original, cold_pid=cold,
-                      checkpoints=checkpoints,
+                      startup=startup, checkpoints=checkpoints,
                       apk_sha256=hashlib.sha256(apk.read_bytes()).hexdigest(),
                       saves={k: hashlib.sha256(v).hexdigest() for k,v in
                              (("first",first),("manual",manual),("second",second),("third",third))},
                       physical_phone=False, scope="actual touch turns, active-battle resume and cold restore")
         (out / "active-battle-receipt.json").write_text(json.dumps(result, indent=2))
         print("PASS Android active battle: real touch turns, same PID resume, cold restoration, manual slot unchanged")
+    except (ValueError, OSError, RuntimeError, subprocess.SubprocessError, KeyError, TypeError) as failure:
+        # Only after a failure, on the verified disposable emulator.
+        try:
+            collect_failure(out, failure, adb)
+        except Exception as diagnostic_failure:
+            print("Failure diagnostics incomplete: " + str(diagnostic_failure), flush=True)
+        raise
     finally:
         try:
             (out / "final-logcat.txt").write_text(string("logcat", "-d", "-v", "brief"))
-        except subprocess.SubprocessError:
+        except (OSError, subprocess.SubprocessError):
             pass
 
 

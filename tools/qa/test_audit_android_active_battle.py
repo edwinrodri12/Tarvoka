@@ -70,8 +70,14 @@ class AuditTests(unittest.TestCase):
             source=audit.SAVES[key][0]
             shutil.copyfile(root/(source+".json"),root/(name+".json"))
             checks[name]=saved[key]
+        sample = dict(boot_completed="1",bootanim="stopped",game_pid="",windows="mCurrentFocus=Window{123 launcher/.Home}")
+        write(root/"startup-preflight.json",dict(broadcast_idle="All broadcast queues are idle!",samples=[sample]*3))
+        for stage,pid in (("initial","111"),("resume","111"),("cold","333")):
+            (root/("launch-"+stage+"-start.txt")).write_text("Status: ok\n")
+            (root/("launch-"+stage+"-pid.txt")).write_text(pid+"\n")
         write(root/"active-battle-receipt.json",dict(schema=2,status="PASS",physical_phone=False,
-              apk_sha256=apk_sha,original_pid="111",cold_pid="333",saves=saved,checkpoints=checks))
+              apk_sha256=apk_sha,original_pid="111",cold_pid="333",saves=saved,checkpoints=checks,
+              startup=audit.audit_startup(root,"111","333")))
         for name,value in {"device-qemu.txt":"1\n0","device-abis.txt":"x86_64,x86","device-sdk.txt":"33",
                            "initial-packages.txt":"","install.txt":"Success","launcher.txt":qa.PKG+"/.Game",
                            "background-activities.txt":"mResumedActivity: com.android.launcher/.Home",
@@ -119,6 +125,23 @@ class AuditTests(unittest.TestCase):
                 self.assertEqual(len(result["checkpoints"]),6)
 
     def test_valid_archive(self): self.case()
+    def test_startup_receipt_tampering(self):
+        def mutate(a,b,c):
+            p=c/"startup-preflight.json"; proof=json.loads(p.read_text())
+            proof["samples"][0]["windows"]="mCurrentFocus=Window{456 other/.Home}"
+            write(p,proof)
+        self.case(mutate,"Emulator startup did not stabilize")
+
+    def test_startup_valid_but_digest_changed(self):
+        def mutate(a,b,c):
+            p=c/"startup-preflight.json"; proof=json.loads(p.read_text())
+            proof["broadcast_idle"]="Waiting...\nAll broadcast queues are idle!"
+            write(p,proof)
+        self.case(mutate,"Startup receipt mismatch")
+
+    def test_launch_receipt_wrong_pid(self):
+        self.case(lambda a,b,c:(c/"launch-resume-pid.txt").write_text("999\n"),"Launch PID mismatch")
+
     def test_wrong_apk(self):
         self.case(lambda a,b,c:(a/audit.APK).write_bytes(b"changed"),"APK digest mismatch")
     def test_reference_identity(self):

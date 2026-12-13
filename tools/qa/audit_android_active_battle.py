@@ -15,6 +15,7 @@ from PIL import Image
 import android_active_battle_lifecycle as qa
 from check_android_playable_frames import inspect
 from check_android_menu_transition import difference_fraction
+from android_qa_startup import audit_startup
 
 APK = "TARVOKA-playable-emulator-qa.apk"
 STAGES = {
@@ -115,6 +116,8 @@ def audit(checkout, apk_dir, active):
     original, cold = receipt["original_pid"],receipt["cold_pid"]
     require(all(re.fullmatch(r"[1-9][0-9]*",p) for p in (original,cold))
             and original != cold, "Invalid process transition")
+    startup = audit_startup(root, original, cold)
+    require(startup == receipt["startup"], "Startup receipt mismatch")
     require("1" in read(root / "device-qemu.txt").splitlines()
             and "x86_64" in read(root / "device-abis.txt").split(",")
             and read(root / "device-sdk.txt") == "33", "Not expected emulator")
@@ -161,7 +164,7 @@ def audit(checkout, apk_dir, active):
                           read(root / "final-logcat.txt")), "Runtime error recorded")
     return dict(schema=1,status="PASS",checkout=checkout,apk_sha256=apk_sha,
                 reference_sha256=ref_sha,original_pid=original,cold_pid=cold,
-                saves=saved,checkpoints=checks,frames=frames,taps=len(qa.POINTS),
+                startup=startup,saves=saved,checkpoints=checks,frames=frames,taps=len(qa.POINTS),
                 scope="Archived active battle consistency; Android x86_64 emulator only")
 
 
