@@ -193,8 +193,27 @@ java tools/qa/VerifyAabUploadSignature.java TARVOKA.aab \
   "$EXPECTED_UPLOAD_CERT_SHA256" > upload-signature.json
 ```
 
-Both commands must exit 0 and their reported `sha256` and `aab_sha256`
-must equal the SHA-256 of the exact candidate. The static checker invokes
+Both commands must exit 0. Then cross-bind their receipts to the exact
+candidate and independently supplied release parameters:
+
+```sh
+python tools/qa/audit_android_release_receipts.py TARVOKA.aab \
+  release-preflight.json upload-signature.json \
+  --upload-certificate-sha256 "$EXPECTED_UPLOAD_CERT_SHA256" \
+  --bundletool-sha256 "$BUNDLETOOL_SHA" \
+  --previous-version-code "$PREVIOUS_VERSION_CODE" > release-receipts.json
+```
+
+The new gate checks exact SHA-256 of the AAB and both receipts, package,
+version, SDK, signing identity, pinned bundletool and 16 KiB native
+alignment fields. It rejects mismatched or failed receipts, duplicate
+JSON keys, invalid field types and a changing candidate. Its PASS means
+consistency only: detached receipts are not cryptographically authenticated
+by this gate, and both original commands must be executed and succeed in
+the trusted release process. It is not a substitute for actual signing,
+bundletool validation, device or Play Console tests.
+
+The static checker invokes
 bundletool validate and dumps the manifest/config of that same file; it
 does not trust preexisting detached text reports. It requires the production
 package, valid/increasing version, target SDK >=36, non-debug/test manifest,
@@ -217,3 +236,27 @@ permission to distribute. No real AAB has passed these gates yet.
 
 The archived ARM64 QA candidate 16659944199 is explicitly rejected by the
 new preflight: target 34, debuggable, native 4 KiB alignment and not an AAB.
+
+
+### Receipt cross-binding checkpoint — 13 December 2026
+
+Staged on `faro/android-release-receipt-binding-staged-20261213`,
+parent commercial preflight `ad500858309733cfd3882264f43534de33448ae7`.
+Two added files, code commit `8112ed48cbc10bdb1e41510e0542543b18ea5a36`
+and tests commit `65aaf4517e5b64b543b585490f0778567155154e`.
+Verified Git blobs against local git hash-object:
+`142f5b2cb88ca8cc3f31e7e854e2d44fd3260343` and
+`f5f66add022bf9ebbb837f79dc597d7f5c74ca68`.
+Six local unittest methods pass with both ordinary Python and Python -O;
+synthetic receipts only, no real AAB or upload certificate was supplied.
+No changes to production, main or CI workflows. No new CI was launched.
+
+At this checkpoint #1741 is merged in `152393b8`; run 49076426022
+has seven successful jobs, including five emulator scenarios and
+independent evidence audit. #1743 run 49076756086 has successful build
+and both menu lifecycle jobs, active-battle queued. Native backport run
+49084100411 in progress; G11 device lab 49084337413, Godot 4.6.3
+parity 49084582833, EGL 49085897370 and post-merge rules 49084188294
+queued. Resume by inspecting those gates and their artifacts, and
+reconcile only certified changes. Physical ARM64, 16 KiB runtime, actual
+signed commercial AAB and update persistence remain unverified.
