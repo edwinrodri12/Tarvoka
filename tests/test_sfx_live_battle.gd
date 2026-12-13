@@ -101,6 +101,27 @@ func _run() -> void:
     check(cues==["impact_metal","sinking_hull"],"sink marker once across carried frames")
     audio.stop_all()
     cues.clear()
+    # Counter casualties use their own participant, not the primary target.
+    var counter: Dictionary={"origin":Vector2i(1,1),"target":Vector2i(2,1),"attacker_role":"patrol","defender_role":"tank","damage":2,"counter_damage":5,"counter_destroyed":true}
+    board._route_sfx_receipt({"kind":"attack","id":"M01","role":"patrol","target_id":"G09","effect":counter})
+    check(board.claim_native_wreck(outsider,"M01","patrol")==null,"foreign counter wreck owner rejected")
+    check(board.claim_native_wreck(owner,"M01","corvette")==null,"wrong counter casualty role rejected")
+    check(board.claim_native_wreck(owner,"M01","patrol")==audio,"public counter casualty native wreck accepted")
+    check(board.claim_native_wreck(owner,"M01","patrol")==null,"counter wreck claimed exactly once")
+    board._flush_sfx_receipts()
+    check(cues==["mounted_mg"] and audio._pending.size()==3,"native counter wreck preserves launch, initial hit and counter exchange")
+    audio._process(1.0)
+    check(cues==["mounted_mg","impact_metal","tank_cannon","explosion_heavy"],"counter exchange uses visible weapon and no duplicate wreck")
+    audio.stop_all()
+    cues.clear()
+    counter["origin"]=Vector2i(-1,-1)
+    board._route_sfx_receipt({"kind":"attack","id":"M01","role":"patrol","target_id":"G09","effect":counter})
+    check(board.claim_native_wreck(owner,"M01","patrol")==null,"hidden origin cannot claim a counter wreck")
+    board._flush_sfx_receipts()
+    audio._process(1.0)
+    check(cues==["impact_metal"],"hidden counter casualty emits only public target material")
+    audio.stop_all()
+    cues.clear()
     # A08 cannot claim a launch unless the caller supplies a real payload pulse.
     var bomb: Dictionary={"origin":Vector2i(1,1),"target":Vector2i(2,1),"attacker_role":"bomber","defender_role":"tank","damage":2}
     board._route_sfx_receipt({"kind":"attack","id":"A08-H","role":"bomber","effect":bomb})

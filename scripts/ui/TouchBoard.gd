@@ -885,7 +885,7 @@ func claim_native_hit(owner: Control, unit_id: String, role: String) -> Dictiona
     return {}
 
 # Destruction is separately owned by an accepted, public wreck controller.
-# A matching target that is still alive or a counterattack is not a claim.
+# A primary or counter casualty must match its own public participant.
 func claim_native_wreck(owner: Control, unit_id: String, role: String) -> Node:
     if not _sfx_live_3d() or _sfx_3d_owner.get_ref()!=owner or not is_instance_valid(_sfx):
         return null
@@ -893,13 +893,18 @@ func claim_native_wreck(owner: Control, unit_id: String, role: String) -> Node:
         return null
     for i in range(_sfx_3d_receipts.size()-1,-1,-1):
         var receipt: Dictionary=_sfx_3d_receipts[i]
-        if receipt.get("kind")!="attack" or receipt.get("target_id")!=unit_id or bool(receipt.get("native_wreck",false)):
+        if receipt.get("kind")!="attack":
             continue
         var effect: Dictionary=receipt["effect"]
-        if effect.get("defender_role")!=role or not bool(effect.get("destroyed",false)) or bool(effect.get("structure",false)) or int(effect.get("damage",0))<=0:
+        if bool(effect.get("structure",false)):
             continue
-        receipt["native_wreck"]=true
-        return _sfx
+        if receipt.get("target_id")==unit_id and effect.get("defender_role")==role and bool(effect.get("destroyed",false)) and int(effect.get("damage",0))>0 and not bool(receipt.get("native_wreck",false)):
+            receipt["native_wreck"]=true
+            return _sfx
+        var origin: Vector2i=effect.get("origin",Vector2i(-1,-1))
+        if origin.x>=0 and receipt.get("id")==unit_id and receipt.get("role")==role and effect.get("attacker_role")==role and bool(effect.get("counter_destroyed",false)) and int(effect.get("counter_damage",0))>0 and not bool(effect.get("consumed",false)) and not bool(receipt.get("native_counter_wreck",false)):
+            receipt["native_counter_wreck"]=true
+            return _sfx
     return null
 
 func _play_sfx_receipt(receipt: Dictionary) -> void:
@@ -912,7 +917,7 @@ func _play_sfx_receipt(receipt: Dictionary) -> void:
         var native: bool=bool(receipt.get("native",false))
         var payload: bool=bool(receipt.get("payload_impact",false))
         var impact_delay: float=0.55 if payload else (0.38 if native and receipt.get("role")=="mlrs" else (0.28 if native and receipt.get("role") in ["fighter","corvette"] else 0.16))
-        _sfx.play_receipt(receipt["effect"],native,impact_delay,payload or bool(receipt.get("native_target",false)),bool(receipt.get("native_wreck",false)))
+        _sfx.play_receipt(receipt["effect"],native,impact_delay,payload or bool(receipt.get("native_target",false)),bool(receipt.get("native_wreck",false)),bool(receipt.get("native_counter_wreck",false)))
 
 func _play_public_action_sfx(cue: String) -> void:
     # Only call after an actual successful human action, not preview or rejection.
@@ -972,6 +977,7 @@ func _record_attack_effect(before: Dictionary, result: Dictionary, attacker_id: 
     var target := Vector2i(-1,-1)
     var target_was_alive := false
     var defender_before_hp := 0
+    var attacker_before_hp := 0
     var attacker_role := ""
     var defender_role := ""
     for unit in before.get("units", []):
@@ -980,6 +986,7 @@ func _record_attack_effect(before: Dictionary, result: Dictionary, attacker_id: 
         if str(unit.get("id","")) == attacker_id:
             shot_from = unit["pos"]
             attacker_role = str(unit.get("role","line"))
+            attacker_before_hp = int(unit.get("hp",0))
         elif str(unit.get("id","")) == defender_id:
             target = unit["pos"]
             defender_role = str(unit.get("role","line"))
@@ -996,21 +1003,29 @@ func _record_attack_effect(before: Dictionary, result: Dictionary, attacker_id: 
         attacker_role = ""
     # Destroyed units may be removed entirely from the next state's array.
     var defender_after_hp := 0
+    var attacker_after_hp := 0
     for unit in result.get("state", {}).get("units", []):
-        if unit is Dictionary and str(unit.get("id","")) == defender_id:
+        if not unit is Dictionary:
+            continue
+        if str(unit.get("id","")) == defender_id:
             defender_after_hp = maxi(0,int(unit.get("hp",0)))
-            break
+        elif str(unit.get("id","")) == attacker_id:
+            attacker_after_hp = maxi(0,int(unit.get("hp",0)))
     var target_destroyed := defender_after_hp == 0
     # Use observed HP loss, never theoretical overkill damage.
     var confirmed_damage: int = maxi(0,defender_before_hp-defender_after_hp)
     if shot_from.x >= 0:
         unit_headings[attacker_id] = target - shot_from
+    var counter_damage: int=maxi(0,int(result.get("counter_damage",0))) if shot_from.x>=0 else 0
+    # A consumable disappearing is not a counterattack casualty. Only a
+    # formerly living public attacker, with committed counter damage, qualifies.
+    var counter_destroyed: bool=counter_damage>0 and attacker_before_hp>0 and attacker_after_hp==0 and str(result.get("consumed_unit_id",""))!=attacker_id
     var effect: Dictionary={
         "origin":shot_from, "target":target,
         "elapsed":0.0, "destroyed":target_destroyed,
         "attacker_role":attacker_role, "defender_role":defender_role,
         "damage":confirmed_damage,
-        "counter_damage":int(result.get("counter_damage",0)) if shot_from.x >= 0 else 0,
+        "counter_damage":counter_damage, "counter_destroyed":counter_destroyed,
         "consumed":shot_from.x >= 0 and not str(result.get("consumed_unit_id", "")).is_empty()
     }
     combat_effects.append(effect)

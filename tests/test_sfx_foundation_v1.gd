@@ -171,6 +171,26 @@ func _run() -> void:
     var idle_epoch: int=player.scope_epoch()
     player.set_weather("clear",false)
     check(player.scope_epoch()==idle_epoch,"inactive frames do not invalidate scope repeatedly")
+    player.set_weather("clear",true)
+    requests.clear()
+    var counter: Dictionary={"origin":Vector2i(1,1),"attacker_role":"patrol","defender_role":"tank","damage":2,"counter_damage":5,"counter_destroyed":true}
+    player.play_receipt(counter)
+    player._process(1.0)
+    check(requests==["mounted_mg","impact_metal","tank_cannon","explosion_heavy","sinking_hull"],"unclaimed counter casualty preserves material-specific wreck")
+    player.stop_all()
+    requests.clear()
+    counter["counter_destroyed"]=false
+    player.play_receipt(counter)
+    player._process(1.0)
+    check(requests==["mounted_mg","impact_metal","tank_cannon","explosion_heavy"],"surviving attacker has no wreck tail")
+    player.stop_all()
+    requests.clear()
+    counter["counter_destroyed"]=true
+    counter["consumed"]=true
+    player.play_receipt(counter)
+    player._process(1.0)
+    check(not requests.has("sinking_hull"),"consumable is not a counter casualty")
+    player.stop_all()
     check(Profiles.cue("line","destroy")=="body_fall","infantry fall not generic explosion")
     check(Profiles.cue("landing_ship","destroy")=="sinking_hull","naval sinking distinct")
     check(Profiles.cue("bomber","destroy")=="airframe_crash","airframe crash distinct")

@@ -152,7 +152,7 @@ static func public_impact_cue(effect: Dictionary) -> String:
 
 # Only already visibility-filtered presentation records may reach here.
 # Hidden origins never reveal weapon type, identity, counterfire or position.
-func play_receipt(effect: Dictionary, native_attack: bool=false, impact_delay: float=0.16, native_impact: bool=false, native_wreck: bool=false) -> void:
+func play_receipt(effect: Dictionary, native_attack: bool=false, impact_delay: float=0.16, native_impact: bool=false, native_wreck: bool=false, native_counter_wreck: bool=false) -> void:
     var origin: Vector2i=effect.get("origin",Vector2i(-1,-1))
     var attacker: String=str(effect.get("attacker_role",""))
     var defender: String=str(effect.get("defender_role",""))
@@ -178,7 +178,15 @@ func play_receipt(effect: Dictionary, native_attack: bool=false, impact_delay: f
             enqueue(hit,impact_delay,-12.0)
     if origin.x>=0 and int(effect.get("counter_damage",0))>0:
         enqueue(Profiles.cue(defender,"attack"),impact_delay+0.16,-14.0)
-        enqueue(Profiles.cue(attacker,"impact"),impact_delay+0.30,-18.0)
+        # Both endpoints are public here; reverse the roles for material/weapon
+        # selection. Native wreck ownership replaces only the destruction tail.
+        var counter_hit: String=public_impact_cue({"origin":origin,"attacker_role":defender,"defender_role":attacker})
+        enqueue(counter_hit,impact_delay+0.30,-18.0)
+        if bool(effect.get("counter_destroyed",false)) and not bool(effect.get("consumed",false)) and not native_counter_wreck:
+            var counter_wreck: String=Profiles.cue(attacker,"destroy")
+            if counter_wreck.is_empty(): counter_wreck="body_fall"
+            if counter_wreck!=counter_hit:
+                enqueue(counter_wreck,impact_delay+0.42,-17.0)
 
 func play_move(role: String, weather: String, terrain: String="") -> void:
     var move: String=Profiles.cue(role,"move")
