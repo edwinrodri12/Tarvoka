@@ -5,6 +5,11 @@ const Style=preload("res://scripts/ui/VisualStyle.gd")
 const FLAG:String="tarvoka_a06_transport_v1"
 const PAINT:String="a06_faction_material"
 const ACTIONS:Array[String]=["idle","move","hover","land","load","unload","impact","destroy"]
+const HULL:Array[Vector4]=[
+    Vector4(-1.61,0.93,0.20,0.20),Vector4(-1.30,1.01,0.48,0.42),
+    Vector4(-0.79,1.02,0.64,0.52),Vector4(0.32,1.02,0.67,0.53),
+    Vector4(0.91,1.01,0.57,0.46),Vector4(1.07,1.01,0.48,0.42),
+    Vector4(1.07,1.00,0.37,0.31),Vector4(0.43,1.00,0.37,0.31)]
 static var _meshes:Dictionary={}
 static var _skin_texture:ImageTexture
 
@@ -132,6 +137,71 @@ static func _loft(stations:Array[Vector4],sides:int,power:float=0.75,cavity:int=
     _meshes[key]=mesh
     return mesh
 
+## Sample the actual triangular outer hull, not an idealized ellipse.
+## Ray at fixed (y,z), returning the outermost positive X intersection.
+static func hull_x(y:float,z:float,sides:int)->float:
+    var faces:PackedVector3Array=_loft(HULL,sides,0.60,2).get_faces()
+    var best:float=0.0
+    var query:=Vector2(y,z)
+    for i in range(0,faces.size(),3):
+        var a:Vector3=faces[i]
+        var b:Vector3=faces[i+1]
+        var c:Vector3=faces[i+2]
+        var v0:=Vector2(b.y-a.y,b.z-a.z)
+        var v1:=Vector2(c.y-a.y,c.z-a.z)
+        var v2:Vector2=query-Vector2(a.y,a.z)
+        var det:float=v0.cross(v1)
+        if absf(det)<0.00000001:continue
+        var u:float=v2.cross(v1)/det
+        var v:float=v0.cross(v2)/det
+        if u>=-0.00001 and v>=-0.00001 and u+v<=1.00001:
+            best=maxf(best,a.x+u*(b.x-a.x)+v*(c.x-a.x))
+    return best
+
+static func _panel(side:int,y:float,z:float,h:float,w:float,sides:int)->ArrayMesh:
+    # Sixteen surface samples on each side; inward wall anchors the closed
+    # panel even across the low-LOD polygon facets.
+    var key:String="panel:"+str([side,y,z,h,w,sides])
+    var cached:=_meshes.get(key) as ArrayMesh
+    if cached!=null:return cached
+    var outer:=PackedVector3Array()
+    var inner:=PackedVector3Array()
+    var n:int=4
+    for row in range(n):
+        for col in range(n):
+            var py:float=y+h*(float(row)/float(n-1)-0.5)
+            var pz:float=z+w*(float(col)/float(n-1)-0.5)
+            var x:float=hull_x(py,pz,sides)
+            outer.append(Vector3(float(side)*(x+0.022),py,pz))
+            inner.append(Vector3(float(side)*(x-0.050),py,pz))
+    var st:=SurfaceTool.new()
+    st.begin(Mesh.PRIMITIVE_TRIANGLES)
+    st.set_smooth_group(0)
+    var normal:=Vector3(float(side),0,0)
+    for row in range(n-1):
+        for col in range(n-1):
+            var i:int=row*n+col
+            var j:int=i+1
+            var k:int=i+n+1
+            var l:int=i+n
+            _face(st,outer[i],outer[j],outer[k],normal)
+            _face(st,outer[i],outer[k],outer[l],normal)
+            _face(st,inner[i],inner[j],inner[k],-normal)
+            _face(st,inner[i],inner[k],inner[l],-normal)
+    st.set_smooth_group(-1)
+    var border:=PackedInt32Array([0,1,2,3,7,11,15,14,13,12,8,4])
+    for index in range(border.size()):
+        var a:int=border[index]
+        var b:int=border[(index+1)%border.size()]
+        var mid:Vector3=(outer[a]+outer[b])*0.5
+        var outward:=Vector3(0,mid.y-y,mid.z-z)
+        _face(st,outer[a],outer[b],inner[b],outward)
+        _face(st,outer[a],inner[b],inner[a],outward)
+    st.generate_normals()
+    var mesh:ArrayMesh=st.commit()
+    _meshes[key]=mesh
+    return mesh
+
 static func build(faction:int=-1,detail:int=8)->Node3D:
     if faction< -1 or faction>=8:return null
     var lod:int=6 if detail<=6 else (13 if detail>=13 else 8)
@@ -154,12 +224,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     heat.emission_energy_multiplier=1.3
     root.set_meta(PAINT,paint)
     var body:=_group(root,"Airframe")
-    _part(body,"CargoMonocoque",_loft([
-        Vector4(-1.61,0.93,0.20,0.20),Vector4(-1.30,1.01,0.48,0.42),
-        Vector4(-0.79,1.02,0.64,0.52),Vector4(0.32,1.02,0.67,0.53),
-        Vector4(0.91,1.01,0.57,0.46),Vector4(1.07,1.01,0.48,0.42),
-        Vector4(1.07,1.00,0.37,0.31),Vector4(0.43,1.00,0.37,0.31)
-    ],sides,0.60,2),skin)
+    _part(body,"CargoMonocoque",_loft(HULL,sides,0.60,2),skin)
     _part(body,"CockpitVisor",_loft([
         Vector4(-1.57,1.10,0.20,0.12),Vector4(-1.32,1.24,0.46,0.22),
         Vector4(-1.00,1.32,0.55,0.23),Vector4(-0.70,1.39,0.49,0.17)
@@ -185,9 +250,9 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         ],sides),skin,Vector3(s*0.35,0,0))
         _cyl(body,"Intake_%d"%side,0.115,0.055,Vector3(s*0.35,1.55,-0.45),trim,sides,Vector3(90,0,0))
         _cyl(body,"Exhaust_%d"%side,0.12,0.15,Vector3(s*0.35,1.60,0.90),trim,sides,Vector3(90,0,0))
-        _box(body,"FactionPanel_%d"%side,Vector3(0.036,0.26,0.69),Vector3(s*0.674,1.00,-0.08),paint)
+        _part(body,"FactionPanel_%d"%side,_panel(side,1.00,-0.08,0.26,0.69,sides),paint)
         for j in range(2):
-            _box(body,"CabinWindow_%d_%d"%[side,j],Vector3(0.04,0.19,0.26),Vector3(s*0.657,1.30,-0.34+float(j)*0.39),glass)
+            _part(body,"CabinWindow_%d_%d"%[side,j],_panel(side,1.30,-0.34+float(j)*0.39,0.19,0.26,sides),glass)
         _part(body,"WheelSponson_%d"%side,_loft([
             Vector4(-0.14,0.64,0.08,0.08),Vector4(0.07,0.62,0.22,0.15),
             Vector4(0.65,0.62,0.21,0.14),Vector4(0.83,0.65,0.07,0.07)
@@ -197,6 +262,8 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         _cyl(body,"MainHub_%d"%side,0.085,0.025,Vector3(s*0.89,0.19,0.43),steel,sides,Vector3(0,0,90))
         if lod>=8:
             _box(body,"ServiceStep_%d"%side,Vector3(0.23,0.045,0.52),Vector3(s*0.76,0.51,-0.55),trim)
+            for step_z in [-0.73,-0.37]:
+                _box(body,"StepBrace_%d_%d"%[side,roundi(step_z*100)],Vector3(0.46,0.055,0.065),Vector3(s*0.54,0.58,step_z),steel,Vector3(0,0,-s*17.0))
             _box(body,"SideRail_%d"%side,Vector3(0.035,0.038,0.59),Vector3(s*0.69,0.79,-0.06),steel)
         if lod==13:
             for j in range(4):
