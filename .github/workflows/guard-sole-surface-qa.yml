@@ -1,7 +1,7 @@
 name: TARVOKA isolated Guard molded sole surface PBR
 on:
   push:
-    branches: ['art/guard-sole-surface-pbr-20261212']
+    branches: ['art/guard-sole-surface-pbr-20261212', 'art/guard-sole-surface-studio-20261212']
     paths:
       - 'scripts/ui/InfantryGuardSoleSurfaceReview.gd'
       - 'tests/test_guard_sole_surface_review.gd'
@@ -45,7 +45,7 @@ jobs:
           from PIL import Image,ImageChops
           p=Path('build/qa/guard-sole-surface')
           r=json.loads((p/'receipt.json').read_text())
-          assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
+          assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0 and r['native_button'] is True
           assert [x['faction'] for x in r['rows']]==list(range(8))
           assert all(x['poses']==36 and x['damage']==5 and x['triangle_delta']==0 and x['panels']==2 and x['maps_ok'] is True and 1<=x['texture_sets']<=2 and x['texture_bytes']==x['texture_sets']*152915 and 1<=x['materials']<=2 for x in r['rows'])
           print('paired unique texture sets:', [x['texture_sets'] for x in r['rows']])
