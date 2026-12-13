@@ -155,6 +155,66 @@ func _run() -> void:
             check(not voice.playing,"surviving fire scope ends")
     reset_audio()
 
+    # Counterfire is a distinct public defender action, never a second
+    # claim on the primary attacker. Real impact precedes its queued launch.
+    var reverse_cell:=Vector2i(0,0)
+    var reverse_boat:=boat(scene,"REVERSE",reverse_cell)
+    reverse_boat.set_meta("faction",1)
+    var reverse_effect: Dictionary={"origin":cell,"target":reverse_cell,"attacker_role":"tank","defender_role":"missile_boat","damage":2,"counter_damage":3}
+    var outsider:=Control.new()
+    root.add_child(outsider)
+    receipt("G09","REVERSE",reverse_effect)
+    check(board.claim_native_counter_sfx(outsider,"REVERSE","missile_boat")==null,"foreign counter owner rejected")
+    check(board.claim_native_counter_sfx(owner,"G09","missile_boat")==null,"primary attacker cannot claim defender launch")
+    check(board.claim_native_counter_sfx(owner,"REVERSE","patrol")==null,"wrong counter role rejected")
+    var reverse_hit: Dictionary={"id":"REVERSE","kind":"impact","cell":reverse_cell,"faction":1}
+    var reverse_attack: Dictionary={"id":"REVERSE","kind":"attack","cell":reverse_cell,"faction":1,"counter":true,"viewer":0}
+    check(ctrl.play(reverse_hit) and ctrl.play(reverse_attack),"real defender hit and queued counter accepted")
+    var reverse_claim: Dictionary=board.claim_native_hit(owner,"REVERSE","missile_boat")
+    check(reverse_claim.get("audio")==audio and reverse_claim.get("cue")=="explosion_heavy","public primary impact claimed separately")
+    if not reverse_claim.is_empty():
+        ctrl.bind_confirmed_hit_sfx("REVERSE",reverse_claim["audio"],owner,reverse_claim["cue"])
+    var reverse_audio: Node=board.claim_native_counter_sfx(owner,"REVERSE","missile_boat")
+    check(reverse_audio==audio,"exact live counter launch accepted")
+    ctrl.bind_confirmed_sfx("REVERSE","attack",reverse_audio,owner)
+    check(board.claim_native_counter_sfx(owner,"REVERSE","missile_boat")==null,"counter launch claimed once")
+    board._flush_sfx_receipts()
+    check(cues==["tank_cannon"],"primary launch preserved without generic duplicate")
+    ctrl.advance(0.15)
+    check(cues==["tank_cannon","explosion_heavy"] and reverse_boat.get_node("Body/Damage/ImpactFlash").is_visible_in_tree(),"actual defender impact first")
+    ctrl.advance(0.50)
+    ctrl.advance(0.18)
+    check(cues.size()==2,"queued counter silent before its flash")
+    ctrl.advance(0.12)
+    check(cues==["tank_cannon","explosion_heavy","missile"] and reverse_boat.get_node("Body/Damage/ActionFlash").is_visible_in_tree(),"actual counter flash owns one missile")
+    audio._process(0.99)
+    check(cues.size()==3,"fallback reverse hit waits for nominal counter flash")
+    audio._process(0.02)
+    check(cues==["tank_cannon","explosion_heavy","missile","explosion_light"],"reverse damage remains audible")
+    ctrl.advance(2.0)
+    check(cues.size()==4,"completed counter never repeats")
+    reset_audio()
+
+    receipt("G09","REVERSE",reverse_effect)
+    board._flush_sfx_receipts()
+    audio._process(1.0)
+    check(cues==["tank_cannon","explosion_heavy","missile","explosion_light"],"rejected/unclaimed counter retains generic path")
+    reset_audio()
+    for invalid in [{"counter_damage":0},{"destroyed":true},{"consumed":true},{"structure":true},{"origin":Vector2i(-1,-1)},{"target":Vector2i(-1,-1)}]:
+        var invalid_effect: Dictionary=reverse_effect.duplicate()
+        invalid_effect.merge(invalid,true)
+        receipt("G09","REVERSE",invalid_effect)
+        check(board.claim_native_counter_sfx(owner,"REVERSE","missile_boat")==null,"invalid counter receipt rejected "+str(invalid))
+        board._flush_sfx_receipts()
+        reset_audio()
+    receipt("G09","REVERSE",reverse_effect)
+    reset_audio()
+    check(board.claim_native_counter_sfx(owner,"REVERSE","missile_boat")==null,"old mixer epoch cannot claim counter")
+    board._flush_sfx_receipts()
+    check(cues.is_empty(),"stale counter receipt never replays")
+    outsider.queue_free()
+    reverse_boat.queue_free()
+
     var wreck:=boat(null,"W",cell,3)
     var wreck_entry: Dictionary={"actor":wreck,"unit_id":"W","cell":cell,"faction":0,"viewer":0}
     hit["destroyed"]=true
