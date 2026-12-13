@@ -4,6 +4,7 @@ from match_service import Admission, BEARER, MAX_TOKEN, MAX_BODY, canonical_uuid
 from map_admission import MAX_BYTES
 
 SUBMISSION = re.compile(r"/v1/workshop/submissions/([0-9a-f-]{36})(/withdraw)?", re.ASCII)
+OWN = re.compile(r"/v1/workshop/submissions(?:/after/([0-9a-f-]{36}))?", re.ASCII)
 CATALOGUE = re.compile(r"/v1/workshop/maps(?:/after/([0-9a-f-]{36}))?", re.ASCII)
 DOWNLOAD = re.compile(r"/v1/workshop/maps/([0-9a-f-]{36})", re.ASCII)
 
@@ -11,7 +12,7 @@ DOWNLOAD = re.compile(r"/v1/workshop/maps/([0-9a-f-]{36})", re.ASCII)
 def route(method, target):
     if type(target) is not str or len(target) > 100:
         return None
-    for pattern, operations in ((SUBMISSION, None), (CATALOGUE, ("catalogue", "GET")),
+    for pattern, operations in ((SUBMISSION, None), (OWN, ("submissions", "GET")), (CATALOGUE, ("catalogue", "GET")),
                                 (DOWNLOAD, ("download", "GET"))):
         matched = pattern.fullmatch(target)
         if not matched:
@@ -76,6 +77,8 @@ class WorkshopHTTP:
                 result = self.service.status(actor, ident)
             elif operation == "withdraw":
                 result = self.service.withdraw(actor, ident)
+            elif operation == "submissions":
+                result = self.service.submissions(actor, ident)
             elif operation == "catalogue":
                 result = self.service.catalogue(ident)
             else:
