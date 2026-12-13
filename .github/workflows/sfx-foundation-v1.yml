@@ -4,6 +4,8 @@ on:
     paths:
       - 'scripts/audio/**'
       - 'scripts/ui/TouchBoard.gd'
+      - 'scripts/ui/APCWeaponAudioV8.gd'
+      - 'tests/test_bastion_v8_audio.gd'
       - 'tests/test_sfx_foundation_v1.gd'
       - 'tests/capture_sfx_native_studio.gd'
       - 'tests/capture_sfx_native_wrecks.gd'
@@ -109,6 +111,14 @@ jobs:
           /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_sfx_native_controls.gd 2>&1 | tee /tmp/sfx-controls.log
           grep -F 'SFX native controls: failures=0' /tmp/sfx-controls.log
           if grep -E 'SCRIPT ERROR:|ERROR:' /tmp/sfx-controls.log; then exit 1; fi
+      - name: Original Bastion six-shot audio and mobile lifecycle
+        if: always() && steps.godot_import.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 120s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_bastion_v8_audio.gd 2>&1 | tee /tmp/sfx-apc.log
+          grep -F 'PASS P06 V8 AUDIO:' /tmp/sfx-apc.log
+          if grep -E 'SCRIPT ERROR:|ERROR:' /tmp/sfx-apc.log; then exit 1; fi
       - name: Public live battle ownership and native G11/G13 timing
         if: always() && steps.godot_import.outcome == 'success' && steps.tactical_renderer.outcome == 'success'
         shell: bash
