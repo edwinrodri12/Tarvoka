@@ -17,20 +17,20 @@ const INFANTRY_ROLES := ["line","scout","piercer","assault","engineer"]
 const STATUS := ["active","holding","completed","failed"]
 const EVENTS := {
     "C01_START": [
-        {"speaker":"alianza_norte","text":"Preferiria demostrar que no necesitamos volver a combatir."},
-        {"speaker":"pacto_escarlata","text":"Entonces sera el ejercicio mas valioso que hemos organizado."}
+        {"speaker":"alianza_norte","text":"Preferiría demostrar que no necesitamos volver a combatir."},
+        {"speaker":"pacto_escarlata","text":"Entonces será el ejercicio mas valioso que hemos organizado."}
     ],
     "C01_FIRST_CAPTURE": [
-        {"speaker":"control","text":"Baliza asegurada. Transmision confirmada."},
-        {"speaker":"control","text":"Un paquete de Nudo Siete llego fuera de secuencia."}
+        {"speaker":"control","text":"Baliza asegurada. Transmisión confirmada."},
+        {"speaker":"control","text":"Un paquete de Nudo Siete llegó fuera de secuencia."}
     ],
     "C01_FIRST_ATTACK": [
-        {"speaker":"alianza_norte","text":"Una posicion ganada tambien hay que sostenerla."},
-        {"speaker":"control","text":"Perdidas simuladas. Sin bajas reales."}
+        {"speaker":"alianza_norte","text":"Una posición ganada también hay que sostenerla."},
+        {"speaker":"control","text":"Pérdidas simuladas. Sin bajas reales."}
     ],
     "C01_SUCCESS": [
         {"speaker":"pacto_escarlata","text":"Espero que nunca necesitemos probar esto en otra clase de campo."},
-        {"speaker":"alianza_norte","text":"Entonces mantengamos abiertas estas lineas."}
+        {"speaker":"alianza_norte","text":"Entonces mantengamos abiertas estas líneas."}
     ]
 }
 

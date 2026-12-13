@@ -971,12 +971,9 @@ func _ready() -> void:
 
     story_chapter_menu = StoryChapterMenu.new()
     add_child(story_chapter_menu)
-    # The mobile shortcut strip draws above the map. Re-evaluate it
-    # immediately when entering or leaving the story navigation screens.
-    home_menu.visibility_changed.connect(_layout_compact_tactical_shortcuts)
-    story_chapter_menu.visibility_changed.connect(_layout_compact_tactical_shortcuts)
     story_chapter_menu.back_requested.connect(_story_to_home)
-    story_chapter_menu.play_chapter_requested.connect(_launch_story_chapter)
+    # Finish dispatching the touch before replacing its source scene.
+    story_chapter_menu.play_chapter_requested.connect(_launch_story_chapter,CONNECT_DEFERRED)
 
     saved_matches_menu = SavedMatchesMenu.new()
     add_child(saved_matches_menu)
@@ -994,6 +991,13 @@ func _ready() -> void:
     add_child(faction_selector)
     faction_selector.back_requested.connect(_cancel_faction_selection)
     faction_selector.confirmed.connect(_confirm_faction_selection)
+
+    # These eight full-screen opaque siblings own the viewport during menu
+    # navigation. Partial tactical overlays (command/results/objectives)
+    # intentionally are NOT included: their underlying battle stays visible.
+    for screen: Control in _opaque_navigation_screens():
+        screen.visibility_changed.connect(_sync_tactical_layout_visibility)
+    _sync_tactical_layout_visibility()
 
     _bind_touch_feedback()
     get_viewport().size_changed.connect(_on_viewport_resized)
@@ -1745,9 +1749,7 @@ func _find_tactical_shortcut_slot(dims: Vector2, minimum: Vector2, obstacles: Ar
 func _layout_compact_tactical_shortcuts() -> void:
     if not is_instance_valid(compact_tactical_shortcuts) or not is_instance_valid(immersive_battle_hud) or board == null:
         return
-    if not battle_hud_compact or board.compare_mode \
-            or (is_instance_valid(home_menu) and home_menu.visible) \
-            or (is_instance_valid(story_chapter_menu) and story_chapter_menu.visible):
+    if not battle_hud_compact or board.compare_mode:
         compact_tactical_shortcuts.hide()
         return
     var hud: Control = immersive_battle_hud
@@ -2592,6 +2594,21 @@ func _refresh_production_catalog() -> void:
         production_picker.set_item_metadata(n,str(role))
     if production_picker.item_count > 0:
         production_picker.select(0)
+
+# Rendering visibility only: do not pause AI, alter orders, replace state,
+# toggle the compact HUD preference or change the saved battle.
+func _opaque_navigation_screens() -> Array:
+    return [home_menu,home_settings_menu,home_credits_menu,story_chapter_menu,
+        saved_matches_menu,skirmish_setup,faction_selector,unit_art_gallery]
+
+func _sync_tactical_layout_visibility() -> void:
+    if not is_instance_valid(main_layout):
+        return
+    for screen: Control in _opaque_navigation_screens():
+        if is_instance_valid(screen) and screen.visible:
+            main_layout.hide()
+            return
+    main_layout.show()
 
 # Central navigation is an independent non-destructive overlay. It never
 # changes saved battle rules, campaign ownership, or confirmation semantics.

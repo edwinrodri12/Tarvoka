@@ -123,3 +123,28 @@ Evidencia automatizada integrada:
 | A07 actualización | Sólo con certificado persistente verificado en dos exportaciones de main; conservar respaldo y comparar SHA-256 públicas antes de instalar. | Actualización sin desinstalar ni perder manual/autosave. Si firma no coincide, detener y dejar pendiente; no destruir partidas. |
 
 Registro por caso: commit completo, run y huella APK, dispositivo/Android/dimensiones reales, resultado PASS/FAIL/BLOCKED, pasos, evidencia y defecto vinculado. Un caso no ejecutado nunca cuenta como aprobado. Los casos A01–A04 respaldan #79 y A05 respalda #80; mantener ambos abiertos hasta evidencia física. No declarar firma persistente, rendimiento Android o lanzamiento comercial basándose en CI. [#1441](https://github.com/edwinrodri12/Tarvoka/pull/1441) integrado después de este corte, `2bcbd0f6` (9/9 CI; GL `146394287594` PASS 20 casos de órdenes caducadas más 76 previos y P0-08 `146394288468` PASS anclajes sin aviso). A02 incluye explícitamente cancelar una previsión que dejó de ser válida. [#1443](https://github.com/edwinrodri12/Tarvoka/pull/1443) integrado `da8d241c` (24/24 CI; GL `146395695585` PASS cuatro tickets exactos, ambos bandos, regreso seguro a 2D; APK `47748499571`, cuatro biomas `47748499607`, G11 `146395696026`). A04 conserva orden de la vista de origen y vuelve a 2D para resolverla cuando corresponda. Los escenarios de sustitución de tickets y órdenes artificialmente invalidadas son regresiones automatizadas; no exigir a QA física inyectar estados internos. [#1447](https://github.com/edwinrodri12/Tarvoka/pull/1447) integrado `132fba2b` tras 35/35 CI del head `477f7f34`: V16 `146412262351` 12 recibos GL exactos, rules `146412261111` 127/127 etapas (compra, suministro y caché), ocho blobs cotejados. El head anterior falló una prueba con clave manual obsoleta, corregida y recertificada. A02/A04 incluyen bloqueos de campaña/IA y recuperación de controles. [#1453](https://github.com/edwinrodri12/Tarvoka/pull/1453) integrado `8db489b9` tras 25/25 CI del head `eb903439`, 14 blobs exactos cotejados. Rules `146437691217` PASS 127/127 etapas: orden pendiente conserva identidad, cancelación explícita y transición legal; APK `146437691159` PASS 19/19 etapas, 22 fixtures, 12 PNG exactos/seis densidades, manifiesto fijo landscape, ARM64/versión/huellas y firma efímera. A02 exige resolver orden antes de terminar turno; A04 incluye confirmar producción en fábrica original. Icono interno provisional aprobado para debug, no arte adaptativo comercial. Advertencia de lectura original WebP permanece en comprobador de #1453; [#1466](https://github.com/edwinrodri12/Tarvoka/pull/1466) integrado `3b1ec2a3` tras 25/25 CI del head `cd5921dd`, 12 blobs exactos. UI `146446365771` PASS 73 recibos sin avisos, GL `146446365089` PASS 12 recibos (sólo VSync driver), rules `146446365728` PASS 127/127, APK `146446365292` PASS 19/19 y 12 PNG exactos sin warning WebP; firma efímera. A04 incluye menú abierto durante cambios de contexto y conservación de previsiones autorizadas; A02 comprueba que una orden inválida sólo permite cancelación. [#1475](https://github.com/edwinrodri12/Tarvoka/pull/1475) candidato `310ffbde` añade identidad de botones/selector/fichas, confirmación de salida de partida, caducidad de comparación y preservación de scroll; no contabilizar integrado hasta CI. La exportación real aprobada no sustituye QA física ni dos exportaciones con certificado persistente.
+
+## 2026-12-11 — Aceptación adicional de persistencia y reanudación
+
+**Alcance:** suplemento de la matriz A01–A07 de 7 dic, no una entrega de
+APK ni aprobación en teléfono. Se mantiene landscape exclusivo. En
+emulador se certificó migración #1650 entre revisiones exactas; los ensayos
+de resume gráfico intermitente de Faro siguen abiertos, consultar
+[ANDROID_SIGNING.md](ANDROID_SIGNING.md). No extrapolar los resultados de
+Mesa ni de emulador a un dispositivo físico.
+
+| Caso | Evidencia automática integrada | Criterio para entrega agrupada |
+| --- | --- | --- |
+| A08 guardado y retorno | #1644 (18/18), #1652 (4/4), main rules 48919645809 job 150455329326 | Guardar manual, continuar, salir y volver; verificar turno, unidades, clima, recursos, niebla y estado recuperado. |
+| A09 reemplazo deliberado | #1650 8/8, 11 casos de permisos reales y matriz 40; #1652 dos bloqueos reales | Confirmar Nueva partida, avanzar, reabrir; comprobar que se recupera la nueva batalla. Guardado manual anterior disponible por su ranura, no como recuperación automática de una campaña abandonada. |
+| A10 aviso de persistencia | #1656 9/9, [GL V16 job 150458266360](https://github.com/edwinrodri12/Tarvoka/actions/runs/48920508522/job/150458266360) | Si aparece un fallo real de guardado, verificar aviso legible en compacto y 3D, sin impedir acciones; guardar por la ruta manual y comprobar reintento. Si no ocurre, registrar no ejercitado, no simular fallo en datos reales. |
+| A11 actualización y reanudación | [Migración #1650](https://github.com/edwinrodri12/Tarvoka/actions/runs/48917986835/job/150449726794), cuatro archivos prelaunch intactos y rechazos seguros | Dos paquetes con identidad compatible verificada, actualización sin desinstalar; volver de fondo varias veces y reabrir en frío, comprobar imagen, controles y partidas. |
+
+Todos los casos físicos siguen pendientes. No corromper archivos reales ni
+alterar permisos del teléfono para provocar fallos. Los fixtures
+adversariales de #1650/#1652 se ejecutan en perfiles temporales de CI; se
+validan seis rechazos y cinco resets válidos, no la resistencia ante un
+corte de alimentación. No ofrecer una APK intermedia para completar este
+registro. Registrar SHA completo, firma/huella, dispositivo, resultado
+y evidencia en la entrega agrupada.
+

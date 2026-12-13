@@ -18,6 +18,8 @@ on:
       - 'tools/test_review_m03_v139_budget.py'
       - 'tools/verify_m03_android_render.py'
       - 'tools/test_verify_m03_android_render.py'
+      - 'tools/verify_m03_android_natural_clock.py'
+      - 'tools/test_verify_m03_android_natural_clock.py'
       - 'tools/verify_m03_android_touch.py'
       - 'tools/test_verify_m03_android_touch.py'
       - 'tools/recover_m03_review_bundle.py'
@@ -45,6 +47,8 @@ on:
       - 'tools/test_review_m03_v139_budget.py'
       - 'tools/verify_m03_android_render.py'
       - 'tools/test_verify_m03_android_render.py'
+      - 'tools/verify_m03_android_natural_clock.py'
+      - 'tools/test_verify_m03_android_natural_clock.py'
       - 'tools/verify_m03_android_touch.py'
       - 'tools/test_verify_m03_android_touch.py'
       - 'tools/recover_m03_review_bundle.py'
@@ -84,3 +88,5 @@ jobs:
         run: python3 -B -m unittest discover -s tools -p 'test_verify_m03_android_touch.py' -v
       - name: Verify recover m03 review bundle
         run: python3 -B -m unittest discover -s tools -p 'test_recover_m03_review_bundle.py' -v
+      - name: Verify Android natural animation clock
+        run: python3 -B -m unittest discover -s tools -p 'test_verify_m03_android_natural_clock.py' -v
