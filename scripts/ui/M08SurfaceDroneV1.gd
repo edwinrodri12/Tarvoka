@@ -495,6 +495,15 @@ static func _inspection_finish(ship:Node3D,faction:int)->void:
         _mount_box(ship,"RaizPanel_%d"%side,s*.075,-.37,.055,.09,.012,graphite)
         _mount_box(ship,"Insignia_%d"%side,s*.10,.23,.055,.10,.012,insignia_material)
         _mount_box(ship,"RegistroPopa_%d"%side,s*.15,.80,.055,.06,.018,steel)
+    # Small inspection-only service covers. Sample the actual support
+    # rather than allowing decorative hardware to float above the deck.
+    _mount_box(ship,"TapaServicioProa",0,-.93,.075,.075,.012,steel)
+    _mount_box(ship,"TapaServicioCentral",0,-.02,.13,.095,.011,graphite)
+    for side in [-1,1]:
+        var sign_side:float=float(side)
+        _mount_box(ship,"GuiaCubierta_%d"%side,sign_side*.16,-.49,.045,.125,.012,steel)
+        _mount_box(ship,"TapaServicioPopa_%d"%side,sign_side*.115,.91,.065,.07,.014,graphite)
+        _mount_box(ship,"ReflectorPopa_%d"%side,sign_side*.22,.86,.042,.055,.017,optical)
     var sensor:=ship.get_node("SensorGiratorio") as Node3D
     var head:=sensor.get_node("Cabezal") as MeshInstance3D
     head.material_override=graphite
