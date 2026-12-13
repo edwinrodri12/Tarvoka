@@ -1,7 +1,7 @@
 name: TARVOKA campaign audio V2
 on:
   push:
-    branches: ['feat/audio-campaign-v2-20261213']
+    branches: ['feat/audio-campaign-v2-20261213', 'qa/release-audio-credits-integration-20261213']
 permissions:
   contents: read
 concurrency:
@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   native:
-    if: github.ref == 'refs/heads/feat/audio-campaign-v2-20261213'
+    if: github.ref == 'refs/heads/feat/audio-campaign-v2-20261213' || github.ref == 'refs/heads/qa/release-audio-credits-integration-20261213'
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     steps:
@@ -63,7 +63,7 @@ jobs:
           export HOME="$profile/home" XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache" XDG_STATE_HOME="$profile/state"
           mkdir -p "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME"
           engine=/tmp/Godot_v4.3-stable_linux.x86_64
-          sha256sum project.godot scripts/audio/*.gd scenes/Main.tscn scenes/CampaignChapter*.tscn assets/audio/v1/*.wav tests/test_audio_foundation_v1.gd tests/test_campaign_audio_v2.gd > "$out/source.sha256"
+          sha256sum project.godot scripts/audio/*.gd scenes/Main.tscn scenes/CampaignChapter*.tscn assets/audio/v1/*.wav tests/test_audio_foundation_v1.gd tests/test_campaign_audio_v2.gd scripts/ui/SettingsHomeScreen.gd tools/generate_audio_v1.cjs .github/workflows/audio-campaign-v2.yml > "$out/source.sha256"
           timeout 180s "$engine" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
           timeout 180s "$engine" --headless --audio-driver Dummy --path . --script res://tests/test_campaign_audio_v2.gd 2>&1 | tee "$out/campaign.log"
