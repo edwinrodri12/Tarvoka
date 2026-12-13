@@ -6,7 +6,10 @@ const MAX_REVISION := 2147483647
 
 static func _matches(pattern: String, value: String) -> bool:
     var expression := RegEx.new()
-    return expression.compile(pattern)==OK and expression.search(value)!=null
+    if expression.compile(pattern)!=OK:
+        return false
+    var found := expression.search(value)
+    return found!=null and found.get_start()==0 and found.get_end()==value.length()
 
 static func valid_uuid(value: Variant) -> bool:
     return value is String and _matches("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",value)
@@ -26,8 +29,8 @@ static func valid_origin(value: String, local_qa: bool = false) -> bool:
     if local_qa and OS.is_debug_build() and _matches("^http://127\\.0\\.0\\.1:[0-9]{1,5}$",value):
         var port := int(value.get_slice(":",2))
         return port>=1024 and port<=65535
-    # Explicit origin only. No path, query, userinfo, redirects or IP literal.
-    return _matches("^https://[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$",value)
+    # Explicit HTTPS DNS origin only. No path, query, userinfo or redirects.
+    return not _matches("^https://[0-9.]+$",value) and _matches("^https://[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$",value)
 
 static func valid_token(value: String) -> bool:
     return value.length()<=8192 and _matches("^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$",value)
@@ -87,6 +90,9 @@ static func build(operation: String, data: Dictionary = {}) -> Dictionary:
             var order: Dictionary=data["order"]
             if not exact(order,["version","revision","kind","args"]) or not whole(order["version"],1,1) or not whole(order["revision"],0,MAX_REVISION) or not order["args"] is Dictionary: return {}
             if order["kind"] not in ["move","attack","end_turn","purchase","resupply","deploy_camp","attack_camp"]: return {}
+            order=order.duplicate(true)
+            order["version"]=1
+            order["revision"]=int(order["revision"])
             if JSON.stringify(order).to_utf8_buffer().size()>2048: return {}
             path="/v1/matches/"+data["id"]+"/orders"
             method="POST"
@@ -108,10 +114,10 @@ static func parse_response(status: int, raw: PackedByteArray) -> Dictionary:
     if parser.parse(text)!=OK or not parser.data is Dictionary:
         return {"ok":false,"code":"invalid_response"}
     var data: Dictionary=parser.data
-    if status==200 and data.get("ok")==true:
+    if status==200 and data.get("ok") is bool and data["ok"]:
         return data
     # Do not relay unexpected response fields or any server diagnostics.
-    if status>=400 and status<=599 and data.get("ok")==false and data.get("code") is String:
+    if status>=400 and status<=599 and data.get("ok") is bool and not data["ok"] and data.get("code") is String:
         var code: String=data["code"]
         if code in ["unauthorized","unavailable","busy","rate_limited","not_found","invalid_request","invalid_order","illegal_order","stale_revision","not_available","request_id_conflict","ruleset_mismatch","invalid_transition","template_unavailable","invitation_conflict","invitation_limit","handle_taken","handle_immutable"]:
             var result := {"ok":false,"code":code}
