@@ -347,6 +347,54 @@ las 11 fixtures del candidato activo pasaron en CI. El modo offline
 no se ha ejecutado en Android. Reconciliar tras certificar recuperación.
 No cambiar Godot 4.3, renderer de entrega ni mecánicas por un fallo de QA.
 
+### Recuperación de menús y modo offline (integrados, 12 dic EST)
+
+El [PR #1664](https://github.com/edwinrodri12/Tarvoka/pull/1664) se integró
+en `0e11025b`. El candidato `2e5bd6c2` pasó 20/20 workflows de CI
+sobre la campaña actual; el tree de producción `f59b8731` coincide
+exactamente antes y después de integrar. El cambio oculta el tablero/HUD
+sólo bajo pantallas opacas, sin alterar el estado de batalla.
+
+El [PR #1674](https://github.com/edwinrodri12/Tarvoka/pull/1674) se integró
+en `0e89b5ae` tras 4/4 workflows. El tree integrado `186c7e9d`
+coincide con el head `cb59078f` y el merge de prueba `8be0b9be`.
+El [run 49048222073](https://github.com/edwinrodri12/Tarvoka/actions/runs/49048222073)
+ejecutó una sola APK de QA y tres jobs exitosos (build-once, normal y offline).
+
+| Modo | Resumes de mismo proceso (s) | Ajustes y retorno |
+| --- | --- | --- |
+| Normal | 11.152 / 10.376 / 11.397 | 3/3, delta retorno 0.0000 |
+| Offline | 12.118 / 11.716 / 10.861 | 3/3, delta retorno 0.0000 |
+
+Los logs confirman relanzamiento en frío, seis ciclos completos y
+comprobaciones de red desconectada en el modo offline. La prueba es
+Android API 33 x86_64 en emulador, no teléfono ARM64 físico.
+Los deltas son comparaciones de imágenes reducidas, no métricas de FPS.
+
+El [PR #1707](https://github.com/edwinrodri12/Tarvoka/pull/1707)
+certificó un auditor independiente sobre los cuatro artefactos reales
+del run anterior 48926469568: [replay 49048538516](https://github.com/edwinrodri12/Tarvoka/actions/runs/49048538516),
+artifact 16648373591, checkout `a1ece5c5`, APK SHA-256
+`50ab02ee95dc39b4ca0ae85191ce8ad85e4b06dfc20ccb78350c69ae466cb3a8`.
+Pasaron 2 métodos unittest (13 alteraciones negativas), seis ciclos,
+PID, SHA de capturas y 21 snapshots offline. El auditor no sustituye
+la inspección visual semántica ni acredita gameplay.
+
+Siguientes controles, aún no certificados al registrar este bloque:
+- #1707 head `ee89bd26`: replay independiente del run reciente
+  49048222073, no sustituir por el PASS anterior.
+- #1712 head `fe29580b`: gate permanente de evidencia del mismo run,
+  sin depender de artefactos históricos que caduquen.
+- #1710 head `f0c8acff`: ensayo de partida activa con APK inalterada,
+  referencia Godot de tres turnos y ADB real; verificar guardado manual,
+  continuidad de turno después de HOME y después de relanzamiento.
+  El primer run 49049440564 falló antes del emulador porque el objeto
+  de merge temporal no estaba descargado. Se conserva ese FAIL; la
+  corrección verifica el tree durable exacto del candidato.
+
+No se declara resuelta la recuperación de una batalla activa ni se
+certifica la firma persistente o la actualización en teléfono físico.
+
 ### Validación final de actualización en dispositivo (pendiente)
 
 La prueba debe hacerse con un perfil de QA o dispositivo de prueba, no con
