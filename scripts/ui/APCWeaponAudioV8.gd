@@ -6,6 +6,7 @@ class_name TarvokaAPCWeaponAudioV8
 # Generated once, shared by all 8 faction variants; NO file downloads,
 # subscriptions, microphone access, per-frame synthesis or extra combat hits.
 const Burst = preload("res://scripts/ui/APCMachineGunV7.gd")
+const Mixer = preload("res://scripts/audio/SfxMixerV1.gd")
 const FLAG := "tarvoka_apc_weapon_audio_v8"
 const PLAYER_NAME := "P06V8_SonidoMetralladora"
 const STREAM_KEY := "tarvoka_apc_audio_player_v8"
@@ -13,6 +14,47 @@ const RATE := 22050
 const SHOT_DECAY := 0.092
 const CLIP_LENGTH := Burst.BURST_DURATION + 0.08
 static var _clip: AudioStreamWAV
+
+# Preserve the original per-model Studio burst. Its single playback node
+# follows the same lifecycle as the central SFX pool without duplicating PCM.
+class BurstVoice extends AudioStreamPlayer:
+    var _generation: int=-1
+    var _suspended: bool=false
+
+    func _ready() -> void:
+        set_process(false)
+        finished.connect(_finish_burst)
+        # Stop before the Godot 4.3 exit-tree notification pauses playback.
+        tree_exiting.connect(stop_burst)
+
+    func start_burst() -> bool:
+        stop_burst()
+        if _suspended or not is_inside_tree() or Mixer.bus_muted(Mixer.SFX):
+            return false
+        _generation=Mixer.mute_generation(Mixer.SFX)
+        play()
+        set_process(true)
+        return true
+
+    func stop_burst() -> void:
+        stop()
+        _generation=-1
+        set_process(false)
+
+    func _finish_burst() -> void:
+        _generation=-1
+        set_process(false)
+
+    func _process(_delta: float) -> void:
+        if not playing or Mixer.bus_muted(Mixer.SFX) or Mixer.mute_generation(Mixer.SFX)!=_generation:
+            stop_burst()
+
+    func _notification(what: int) -> void:
+        if what==NOTIFICATION_APPLICATION_PAUSED:
+            _suspended=true
+            stop_burst()
+        elif what==NOTIFICATION_APPLICATION_RESUMED:
+            _suspended=false
 
 static func _wave() -> AudioStreamWAV:
     if _clip != null:
@@ -59,9 +101,11 @@ static func prepare(model: Node3D) -> bool:
         "ArmaEstabilizadaP06",true,false) as Node3D
     if gun==null:
         return false
-    var player:=AudioStreamPlayer.new()
+    var player:=BurstVoice.new()
     player.name=PLAYER_NAME
     player.stream=_wave()
+    Mixer.ensure()
+    player.bus=Mixer.SFX
     player.volume_db=-7.0
     player.max_polyphony=1
     player.autoplay=false
@@ -76,17 +120,15 @@ static func player(model: Node3D) -> AudioStreamPlayer:
     return model.get_meta(STREAM_KEY,null) as AudioStreamPlayer
 
 static func play(model: Node3D) -> bool:
-    var audio: AudioStreamPlayer=player(model)
-    if audio==null or not is_instance_valid(audio):
+    var audio: BurstVoice=player(model) as BurstVoice
+    if not is_instance_valid(audio):
         return false
-    audio.stop()
-    audio.play()
-    return true
+    return audio.start_burst()
 
 static func stop(model: Node3D) -> void:
-    var audio: AudioStreamPlayer=player(model)
-    if audio!=null and is_instance_valid(audio):
-        audio.stop()
+    var audio: BurstVoice=player(model) as BurstVoice
+    if is_instance_valid(audio):
+        audio.stop_burst()
 
 static func bytes_in_clip() -> int:
     return _wave().data.size()
