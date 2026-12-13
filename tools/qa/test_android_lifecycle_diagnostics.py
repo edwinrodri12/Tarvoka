@@ -267,6 +267,96 @@ class DiagnosticsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'network receipt inventory'):
             summarize(self.archive(files))
 
+    def add_navigation(self, files, modern=True, back=False):
+        folders = [f'cycle-{i:02d}' for i in range(1, 4)]
+        if back:
+            folders.append('system-back')
+            files['system-back/return-method.txt'] = 'KEYCODE_BACK'
+            if files['network-mode.txt'] == 'offline':
+                add_network(files, BACK_NETWORK_STAGES)
+        for folder in folders:
+            for name in ('settings', 'return'):
+                stage = folder+'/'+name
+                rows = []
+                for i in (1, 2, 3):
+                    file = f'{name}-attempt-{i:02d}.png'
+                    raw = f'{stage} {i}'.encode()
+                    files[folder+'/'+file] = raw
+                    fraction = (.0 if i == 1 else .5) if name == 'settings' else (.5 if i == 1 else .0)
+                    row = dict(file=file, elapsed_seconds=i, status='REJECT' if i == 1 else 'MATCH',
+                               fraction=fraction, consecutive=i-1,
+                               evidence=dict(sha256=hashlib.sha256(raw).hexdigest(), width=2280, height=1080))
+                    if modern:
+                        row.update(pid='100', capture_sha256=row['evidence']['sha256'])
+                    rows.append(row)
+                files[stage+'.png'] = raw
+                files[stage+'-trace.json'] = json.dumps(dict(stage=name, status='PASS', expected_pid='100', samples=rows))
+        return files
+
+    def test_navigation_timings_and_legacy_coverage(self):
+        for modern, back in ((False, False), (True, True)):
+            n = self.add_navigation(fixture('normal'), modern, back)
+            o = self.add_navigation(fixture('offline'), modern, back)
+            pair = compare(self.archive(n,'n'), self.archive(o,'o'))
+            for mode in ('normal','offline'):
+                nav = pair[mode]['navigation']
+                self.assertEqual(nav['coverage'], 'recorded_transition_receipts')
+                self.assertEqual(len(nav['stages']), 8 if back else 6)
+                self.assertTrue(all(r['attempts']==3 and r['first_stable_match_seconds']==2 and
+                                    r['completion_seconds']==3 and r['capture_pid_digests']==modern for r in nav['stages']))
+        self.assertEqual(summarize(self.archive(fixture('normal')))['navigation'], dict(coverage='absent', stages=[]))
+
+    def test_navigation_rejects_receipt_and_capture_mutations(self):
+        key = 'cycle-01/settings-trace.json'
+        for field, value in [('file','../outside.png'), ('elapsed_seconds',46), ('elapsed_seconds',float('nan')),
+                             ('elapsed_seconds',True), ('pid','999'), ('capture_sha256','0'*64),
+                             ('fraction',.5), ('fraction',True), ('status','MATCH'), ('consecutive',2),
+                             ('evidence',{}), ('reason','invented')]:
+            files = self.add_navigation(fixture('normal'))
+            t = json.loads(files[key]); t['samples'][0][field] = value; files[key] = json.dumps(t)
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                summarize(self.archive(files))
+        for name,value in [(key,None), ('cycle-01/settings-attempt-01.png',b'tampered'),
+                           ('cycle-01/settings-attempt-99.png',b'extra'), ('cycle-01/settings.png',b'tampered')]:
+            files = self.add_navigation(fixture('normal'))
+            if value is None: del files[name]
+            else: files[name] = value
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                summarize(self.archive(files))
+        files = self.add_navigation(fixture('normal'))
+        for name in list(files):
+            if name.endswith('-trace.json'): del files[name]
+        with self.assertRaisesRegex(ValueError,'captures without traces'):
+            summarize(self.archive(files))
+
+    def test_navigation_failed_decode_resets_streak(self):
+        files = self.add_navigation(fixture('normal'))
+        key = 'cycle-01/settings-trace.json'; trace = json.loads(files[key]); rows = trace['samples']
+        rejected = rows[0]
+        rejected.pop('fraction'); rejected.pop('evidence'); rejected['reason'] = 'invalid surface'
+        files[key] = json.dumps(trace)
+        self.assertEqual(summarize(self.archive(files))['navigation']['stages'][0]['first_stable_match_seconds'],2)
+        rejected['reason'] = ''
+        files[key] = json.dumps(trace)
+        with self.assertRaisesRegex(ValueError,'rejected navigation'):
+            summarize(self.archive(files))
+
+    def test_pair_requires_matching_protocol_and_coverage(self):
+        n = self.add_navigation(fixture('normal'))
+        for o,error in ((self.add_navigation(fixture('offline'),back=True),'system Back'),
+                        (fixture('offline'),'navigation receipt coverage'),
+                        (self.add_navigation(fixture('offline'),modern=False),'capture receipt protocols')):
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError,error):
+                compare(self.archive(n,'n'),self.archive(o,'o'))
+        n = self.add_navigation(fixture('normal'),back=True)
+        o = self.add_navigation(fixture('offline'),back=True)
+        old = compare(self.archive(fixture('normal'),'oldn'), self.archive(fixture('offline'),'oldo'))
+        new = compare(self.archive(n,'n'),self.archive(o,'o'))
+        delta = compare_revisions(old,new)
+        self.assertFalse(delta['normal']['same_system_back_protocol'])
+        self.assertTrue(delta['offline']['candidate_system_back_trial'])
+        self.assertFalse(delta['offline']['reference_system_back_trial'])
+
     def test_manifest_structure_and_core_inventory(self):
         original = fixture('normal')['main-source.sha256']
         for altered in ('', original+'not a hash  bad.gd\n', original+original.splitlines()[0]+'\n',
