@@ -1,0 +1,115 @@
+name: TARVOKA Guard final art and terminal candidate QA
+on:
+  push:
+    branches: ['integration/guard-final-art-terminal-20261213']
+    paths:
+      - 'scripts/ui/InfantryGuard*.gd'
+      - 'tests/test_guard*.gd'
+      - '.github/workflows/guard-final-art-terminal-qa.yml'
+  workflow_dispatch:
+concurrency:
+  group: guard-final-art-terminal-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3 and Mesa once
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Same-commit source and import
+        id: import
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/guard-final-art-terminal
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sha256sum scripts/ui/InfantryGuard*.gd scripts/ui/InfantryFamilyV1.gd scripts/ui/InfantrySculptFinishV2.gd scripts/ui/UnitModels3D.gd scripts/ui/BastionStudioAdapter.gd tests/test_guard*.gd .github/workflows/guard-final-art-terminal-qa.yml > build/qa/guard-final-art-terminal/source.sha256
+          timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/guard-final-art-terminal/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/guard-final-art-terminal/import.log; then exit 1; fi
+      - name: Terminal visual rig and eight faction grip
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$GITHUB_SHA"
+          mkdir -p build/qa/guard-grip-review
+          timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_guard_grip_review.gd 2>&1 | tee build/qa/guard-grip-review/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/guard-grip-review/native.log; then exit 1; fi
+          grep -Fq 'PASS GUARD GRIP REVIEW' build/qa/guard-grip-review/native.log
+      - name: Low profile shoulder against prior curved shell
+        if: ${{ !cancelled() && steps.import.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$GITHUB_SHA"
+          mkdir -p build/qa/guard-shoulder-review
+          timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_guard_shoulder_review.gd 2>&1 | tee build/qa/guard-shoulder-review/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/guard-shoulder-review/native.log; then exit 1; fi
+          grep -Fq 'PASS GUARD CURVED SHOULDER REVIEW' build/qa/guard-shoulder-review/native.log
+      - name: Twelve layers and terminal state on same full actor
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$GITHUB_SHA"
+          mkdir -p build/qa/guard-body-preset
+          timeout 420s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_guard_body_preset.gd 2>&1 | tee build/qa/guard-body-preset/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/guard-body-preset/native.log; then exit 1; fi
+          grep -Fq 'PASS GUARD BODY PRESET' build/qa/guard-body-preset/native.log
+      - name: Independent receipt and decoded raster checks
+        run: |
+          set -euo pipefail
+          sha256sum -c build/qa/guard-final-art-terminal/source.sha256
+          python3 - <<'PY'
+          from pathlib import Path
+          import json,os
+          from PIL import Image
+          p=Path('build/qa')
+          def receipt(name):
+              r=json.loads((p/name/'receipt.json').read_text())
+              assert r['source_commit']==os.environ['GITHUB_SHA'] and r['failures']==0
+              assert sorted(x['faction'] for x in r['rows'])==list(range(8))
+              return r
+          def rgba(path):
+              with Image.open(path) as im:
+                  assert im.format=='PNG'
+                  return im.convert('RGBA').size,im.convert('RGBA').tobytes()
+          grip=receipt('guard-grip-review')
+          assert all(x['poses']==60 and x['terminal']['passed'] is True and x['terminal']['late_actions']==33 and 0<=x['max_wrist_error']<1e-5 and 0<=x['max_elbow_error']<1e-5 for x in grip['rows'])
+          shoulder=receipt('guard-shoulder-review')
+          for row in shoulder['rows']:
+              assert row['poses']==36 and set(row['shells'])=={'-1','1'}
+              for v in row['shells'].values():
+                  assert v['vertices']==26 and v['triangles']==48 and abs(v['min_offset']+.007)<.0001 and abs(v['max_offset']-.022)<.0001
+                  assert v['dense_front_samples']==1224 and v['dense_front_min']>.003 and v['front_samples']==32 and v['front_min']>.002
+          for side in (-1,1):
+              a,b=[rgba(p/'guard-shoulder-review'/f'side_{side}_{x}.png') for x in ('original','curved')]
+              assert a[0]==b[0]==(640,400) and a[1]!=b[1]
+          body=receipt('guard-body-preset')
+          assert body['native_button'] is True
+          for row in body['rows']:
+              a=row['animation']
+              assert a['passed'] is True and a['poses']==72 and a['damage_states']==5 and a['terminal']['passed'] is True and a['terminal']['late_actions']==33
+              assert 0<=a['max_wrist']<1e-5 and 0<=a['max_elbow']<1e-5
+              assert row['atomic_rollback'] and row['warm_exact'] and row['manual_edit_restored'] and row['rollback_banks']==12 and row['reverse_rollback'] is True
+              assert row['texture_sets']==13 and row['texture_count']==39 and row['texture_bytes']==1987895 and row['warm_texture_reuse'] is True
+          a,b,c=[rgba(p/'guard-body-preset'/f'body_{k}.png') for k in ('original','candidate','restored')]
+          assert a==c and a[0]==b[0] and a[1]!=b[1]
+          print('PASS independent low-profile shoulder, terminal rig and full preset receipts')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guard-final-art-terminal
+          path: |
+            build/qa/guard-final-art-terminal/
+            build/qa/guard-grip-review/
+            build/qa/guard-shoulder-review/
+            build/qa/guard-body-preset/
+          if-no-files-found: warn
