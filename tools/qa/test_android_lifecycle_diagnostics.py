@@ -8,7 +8,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from android_lifecycle_diagnostics import (APK, PACKAGE, STAGES, NETWORK_STAGES, BACK_NETWORK_STAGES,
-    MANIFEST_REQUIRED, compare, compare_revisions, sha256, summarize, verify_apk_archive)
+    MANIFEST_REQUIRED, compare, compare_revisions, sha256, summarize, verify_apk_archive, verify_build_evidence)
 
 
 def add_network(files, stages):
@@ -460,6 +460,78 @@ class RevisionProtocolTests(unittest.TestCase):
     def test_readiness_inventory_still_hard_fail(self):
         a=self.fixture();b=deepcopy(a);b['normal']['stages'].reverse()
         with self.assertRaisesRegex(ValueError,'stage inventory'):compare_revisions(a,b)
+
+
+class BuildEvidenceTests(unittest.TestCase):
+    setUp = DiagnosticsTests.setUp
+    archive = DiagnosticsTests.archive
+    def test_build_evidence_valid_pair(self):
+        apk, build = self.build_pair()
+        report = self.verify_pair(apk, build)
+        self.assertEqual(report['apk_entries'], 3)
+        self.assertEqual(report['source_manifest_entries'], len(MANIFEST_REQUIRED))
+        self.assertEqual(set(report['reference_sha256']), {'battle-reference.json','pending-reference.json'})
+
+    def build_pair(self, entries=None):
+        from io import BytesIO
+        stream = BytesIO()
+        if entries is None:
+            entries = ['AndroidManifest.xml','assets/project.binary','lib/x86_64/libgodot_android.so']
+        with ZipFile(stream, 'w') as archive:
+            for name in entries:
+                archive.writestr(name, b'fixture')
+        raw = stream.getvalue()
+        digest = hashlib.sha256(raw).hexdigest()
+        original = fixture('normal')
+        apk = {k:original[k] for k in ('source_commit.txt','main-source.sha256')}
+        apk.update({APK:raw,'apk.sha256':digest+'  '+APK})
+        build = {k:apk[k] for k in ('source_commit.txt','main-source.sha256')}
+        build.update({'apk.sha256':digest+'  build/'+APK,'entries.txt':'\n'.join(entries)+'\n'})
+        for stem in ('battle-reference','pending-reference'):
+            data = b'{"schema":1}'
+            apk[stem+'.json'] = data
+            apk[stem+'.sha256'] = hashlib.sha256(data).hexdigest()+'  '+stem+'.json'
+        return apk, build
+
+    def verify_pair(self, apk, build, digests=None):
+        a,b = self.archive(apk,'buildapk'),self.archive(build,'buildev')
+        return verify_build_evidence(a,b,*(digests if digests is not None else (sha256(a),sha256(b))))
+
+    def test_build_outer_digest_required(self):
+        apk,build=self.build_pair()
+        for bad in ('0'*64,'bad'):
+            with self.subTest(bad=bad),self.assertRaises(ValueError):
+                self.verify_pair(apk,build,(bad,bad))
+
+    def test_build_cross_archive_mismatch(self):
+        for field, value in [('source_commit.txt','c'*40),('main-source.sha256',fixture('normal')['main-source.sha256'].replace('a'*64,'c'*64,1)),('apk.sha256','0'*64+'  build/'+APK),('entries.txt','unexpected')]:
+            apk,build=self.build_pair();build[field]=value
+            with self.subTest(field=field),self.assertRaises(ValueError):self.verify_pair(apk,build)
+
+    def test_build_reference_corruption_and_ambiguity(self):
+        for stem in ('battle-reference','pending-reference'):
+            for raw in (b'altered',b'{"schema":1,"schema":2}',b'[]',b'{"schema":NaN}'):
+                apk,build=self.build_pair();apk[stem+'.json']=raw
+                if raw!=b'altered':apk[stem+'.sha256']=hashlib.sha256(raw).hexdigest()+'  '+stem+'.json'
+                with self.subTest(stem=stem,raw=raw),self.assertRaises(ValueError):self.verify_pair(apk,build)
+
+    def test_build_apk_binary_substitution(self):
+        apk,build=self.build_pair();apk[APK]=b'not the original APK'
+        with self.assertRaisesRegex(ValueError,'binary SHA-256'):self.verify_pair(apk,build)
+
+    def test_build_invalid_abi_or_missing_entry(self):
+        entries=['AndroidManifest.xml','assets/project.binary','lib/x86_64/libgodot_android.so']
+        for names in (entries+['lib/arm64-v8a/libgodot_android.so'],entries[1:],entries[:-1]):
+            apk,build=self.build_pair(names)
+            with self.subTest(names=names),self.assertRaises(ValueError):self.verify_pair(apk,build)
+
+    def test_build_duplicate_and_missing_receipts(self):
+        apk,build=self.build_pair()
+        apk['network-mode.txt']='normal'
+        a,b=self.archive(apk,'dup',duplicate=True),self.archive(build,'buildev')
+        with self.assertRaisesRegex(ValueError,'Duplicate build archive'):verify_build_evidence(a,b,sha256(a),sha256(b))
+        del apk['pending-reference.sha256']
+        with self.assertRaises(KeyError):self.verify_pair(apk,build)
 
 
 if __name__ == '__main__':

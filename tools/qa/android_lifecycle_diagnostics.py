@@ -5,6 +5,8 @@ import hashlib
 import json
 import math
 import re
+import sys
+import tempfile
 from pathlib import Path, PurePosixPath
 from zipfile import ZipFile, BadZipFile
 
@@ -365,6 +367,67 @@ def verify_apk_archive(path, pair, expected_sha256=None):
                 source_manifest_sha256=mode['source_manifest_sha256'], source_manifest_entries=count)
 
 
+def verify_build_evidence(apk_archive, build_archive, apk_digest, build_digest):
+    """Check the immutable build pair before any device trial; not a runtime pass."""
+    with Path(apk_archive).open('rb') as a, Path(build_archive).open('rb') as b:
+        for stream, expected in ((a, apk_digest), (b, build_digest)):
+            require(stream_sha256(stream) == verify_sha(expected), 'Build archive SHA-256 mismatch')
+            stream.seek(0)
+        with ZipFile(a) as apk, ZipFile(b) as build:
+            for archive in (apk, build):
+                names = archive.namelist()
+                require(len(names) == len(set(names)), 'Duplicate build archive member')
+            def small(archive, name):
+                entry = archive.getinfo(name)
+                require(0 < entry.file_size <= 2 * 1024 * 1024, 'Invalid build receipt size: '+name)
+                return archive.read(entry)
+            source = small(apk, 'source_commit.txt')
+            require(source == small(build, 'source_commit.txt') and re.fullmatch(rb'[0-9a-f]{40}\n?', source),
+                    'Build checkout mismatch')
+            manifest, count = source_manifest_info(apk)
+            require((manifest, count) == source_manifest_info(build), 'Build source manifest mismatch')
+            checksum = small(apk, 'apk.sha256').decode().split()
+            require(len(checksum) == 2 and checksum[1] == APK and re.fullmatch(r'[0-9a-f]{64}', checksum[0]),
+                    'Invalid build APK receipt')
+            require(small(build, 'apk.sha256').decode().split() == [checksum[0], 'build/'+APK], 'Build APK receipt mismatch')
+            references = {}
+            for stem in ('battle-reference', 'pending-reference'):
+                name = stem+'.json'
+                raw = small(apk, name)
+                digest = hashlib.sha256(raw).hexdigest()
+                require(small(apk, stem+'.sha256').decode().split() == [digest, name], 'Reference digest mismatch: '+name)
+                require(isinstance(strict_receipt(raw.decode()), dict), 'Invalid reference JSON: '+name)
+                references[name] = digest
+            entry = apk.getinfo(APK)
+            require(0 < entry.file_size <= 1024 * 1024 * 1024, 'Invalid APK size')
+            # Spooled storage avoids retaining a large APK in memory.
+            with tempfile.SpooledTemporaryFile(max_size=8*1024*1024) as nested, apk.open(entry) as reader:
+                digest = hashlib.sha256()
+                for chunk in iter(lambda: reader.read(1024*1024), b''):
+                    digest.update(chunk)
+                    nested.write(chunk)
+                require(digest.hexdigest() == checksum[0], 'Build APK binary SHA-256 mismatch')
+                nested.seek(0)
+                with ZipFile(nested) as binary:
+                    names = binary.namelist()
+                    require(len(names) == len(set(names)), 'Duplicate APK member')
+                    require(names == small(build, 'entries.txt').decode().splitlines(), 'APK entry inventory mismatch')
+                    require('AndroidManifest.xml' in names and 'assets/project.binary' in names and
+                            'lib/x86_64/libgodot_android.so' in names, 'Missing required QA APK entries')
+                    require(not any(n.startswith(('lib/arm64-v8a/', 'lib/armeabi-v7a/', 'lib/x86/')) for n in names),
+                            'Unexpected QA APK ABI')
+                    require(binary.testzip() is None, 'Corrupted APK member')
+            require(apk.testzip() is None and build.testzip() is None, 'Corrupted build archive member')
+        for stream, expected in ((a, apk_digest), (b, build_digest)):
+            stream.seek(0)
+            require(stream_sha256(stream) == verify_sha(expected), 'Build archive changed during audit')
+    return dict(scope='Build artifact consistency only; no signing or runtime certification',
+                checkout=source.decode().strip(), apk_sha256=checksum[0], apk_size_bytes=entry.file_size,
+                source_manifest_sha256=manifest, source_manifest_entries=count, apk_entries=len(names),
+                apk_archive_sha256=verify_sha(apk_digest), build_archive_sha256=verify_sha(build_digest),
+                reference_sha256=references)
+
+
 def navigation_delta(old, new):
     """Compare only complete matching navigation protocols; no causal inference."""
     a, b = old['navigation'], new['navigation']
@@ -424,6 +487,17 @@ def compare_revisions(reference, candidate):
 
 
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == 'build':
+        parser = argparse.ArgumentParser(description='Verify the two immutable build archives before device trials')
+        parser.add_argument('apk_archive', type=Path)
+        parser.add_argument('build_archive', type=Path)
+        parser.add_argument('--sha256', nargs=2, required=True, metavar=('APK_ZIP_SHA', 'BUILD_ZIP_SHA'))
+        args = parser.parse_args(sys.argv[2:])
+        try:
+            print(json.dumps(verify_build_evidence(args.apk_archive, args.build_archive, *args.sha256), indent=2))
+        except (ValueError, OSError, KeyError, TypeError, BadZipFile, RuntimeError) as error:
+            parser.exit(1, f'Build evidence failed: {error}\n')
+        return
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('normal', type=Path)
     parser.add_argument('offline', type=Path)
