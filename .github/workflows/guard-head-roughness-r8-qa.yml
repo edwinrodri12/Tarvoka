@@ -1,0 +1,74 @@
+name: TARVOKA isolated Guard helmet and ear scalar roughness optimization
+on:
+  push:
+    branches: ['art/guard-head-roughness-r8-20261210']
+    paths:
+      - 'scripts/ui/InfantryGuardHelmetPanelReview.gd'
+      - 'scripts/ui/InfantryGuardEarPanelReview.gd'
+      - 'tests/test_guard_helmet_panel_review.gd'
+      - 'tests/test_guard_ear_panel_review.gd'
+      - '.github/workflows/guard-head-roughness-r8-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Verify actual scalar maps, shared ear allocation and exact GL output
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
+          mkdir -p build/qa/guard-head-roughness
+          sha256sum scripts/ui/InfantryGuardHelmetPanelReview.gd scripts/ui/InfantryGuardEarPanelReview.gd tests/test_guard_helmet_panel_review.gd tests/test_guard_ear_panel_review.gd > build/qa/guard-head-roughness/source.sha256
+          timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/guard-head-roughness/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/guard-head-roughness/import.log; then exit 1; fi
+          for name in helmet ear; do
+            out="build/qa/guard-${name}-panel-review"
+            mkdir -p "$out"
+            timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/test_guard_${name}_panel_review.gd" 2>&1 | tee "$out/native.log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/native.log"; then exit 1; fi
+          done
+          grep -Fq 'PASS GUARD HELMET PANEL PBR' build/qa/guard-helmet-panel-review/native.log
+          grep -Fq 'PASS GUARD EAR PANEL PBR' build/qa/guard-ear-panel-review/native.log
+          sha256sum -c build/qa/guard-head-roughness/source.sha256
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          from PIL import Image
+          for name,views in [('helmet',('oblique','side','rear')),('ear',('left','right','oblique'))]:
+              p=Path(f'build/qa/guard-{name}-panel-review');r=json.loads((p/'receipt.json').read_text())
+              assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
+              assert [x['faction'] for x in r['rows']]==list(range(8))
+              for x in r['rows']:
+                  assert x['poses']==36 and x['damage']==5 and x['triangle_delta']==0
+                  maps=[x['maps']] if name=='helmet' else x['maps']
+                  assert all(m['roughness_format']=='R8' and m['bytes']==(305837 if name=='helmet' else 152915) for m in maps)
+              for view in views:
+                  def pixels(k):return Image.open(p/f'{view}_{k}.png').convert('RGBA').tobytes()
+                  assert pixels('original')==pixels('restored')
+                  if name=='ear':
+                      assert pixels('candidate')==pixels('legacy_rgb8')==pixels('warm_r8') and r['views'][view]['r8_equals_rgb8'] is True
+                      assert r['views'][view]['old_payload_bytes']==589824 and r['views'][view]['new_payload_bytes']==458752
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guard-head-roughness-r8
+          path: |
+            build/qa/guard-head-roughness/
+            build/qa/guard-helmet-panel-review/
+            build/qa/guard-ear-panel-review/
+          if-no-files-found: error

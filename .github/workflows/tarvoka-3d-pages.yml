@@ -10,11 +10,56 @@ on:
       - "scripts/ui/A08BomberV1.gd"
       - "scripts/ui/A08InspectionFinishV110.gd"
       - "scripts/ui/A08ExhaustInspectionReview.gd"
+      - "scripts/ui/A08NeutralPanelFinishReview.gd"
+      - "scripts/ui/A08SeatedWingJoinReview.gd"
+      - "scripts/ui/A08WingJoinFinishReview.gd"
+      - "scripts/ui/A08VentralServiceReview.gd"
+      - "scripts/ui/A08VentralDetailStack.gd"
+      - "scripts/ui/A08VentralReliefReview.gd"
+      - "scripts/ui/A08AftVentralRailsReview.gd"
+      - "tests/test_a08_nine_native_studio.gd"
+      - "tools/check_a08_nine_mode_webgl.cjs"
+      - "scripts/ui/A08VentralSkinDetailReview.gd"
+      - "tests/test_a08_four_layer_stack.gd"
+      - "tests/test_a08_ten_native_studio.gd"
+      - "tools/check_a08_ten_mode_webgl.cjs"
+      - "scripts/ui/A08DorsalControlFairingsReview.gd"
+      - "tests/test_a08_five_layer_stack.gd"
+      - "tests/test_a08_eleven_native_studio.gd"
+      - "tools/check_a08_eleven_mode_webgl.cjs"
+      - "scripts/ui/A08ControlSurfaceSatinReview.gd"
+      - "tests/test_a08_six_layer_stack.gd"
+      - "tests/test_a08_twelve_native_studio.gd"
+      - "tools/check_a08_twelve_mode_webgl.cjs"
+      - "scripts/ui/A08ForwardProfilePrototype.gd"
+      - "tests/test_a08_rounded_profile_studio.gd"
+      - "tools/check_a08_rounded_profile_webgl.cjs"
+      - "tests/test_a08_ventral_studio.gd"
+      - "tools/check_a08_ventral_webgl.cjs"
+      - "tools/review_a08_pck.py"
+      - "tools/test_a08_export_finish_identity.py"
+      - "tests/test_a08_wing_studio.gd"
       - "tests/test_a08_shared_studio.gd"
       - "tools/check_a08_shared_webgl.cjs"
       - "tools/check_guard_lower_face_webgl.cjs"
       - "tools/review_guard_pointer_evidence.py"
       - "tools/audit_guard_webgl_provenance.py"
+      - "tools/check_guard_mask_studio_modes_webgl.cjs"
+      - "tools/review_guard_mask_studio_modes.py"
+      - "tools/test_review_guard_mask_studio_modes.py"
+      - "tools/check_guard_ear_panel_webgl.cjs"
+      - "tools/review_guard_ear_panel_webgl.py"
+      - "tools/check_guard_visor_laminate_webgl.cjs"
+      - "tools/review_guard_visor_laminate_webgl.py"
+      - "tools/check_guard_chest_panel_webgl.cjs"
+      - "tools/review_guard_chest_panel_webgl.py"
+      - "tools/check_guard_pack_textile_webgl.cjs"
+      - "tools/review_guard_pack_textile_webgl.py"
+      - "tests/test_guard_ear_panel_studio.gd"
+      - "tests/test_guard_helmet_panel_studio.gd"
+      - "tools/test_audit_guard_webgl_provenance.py"
+      - "tests/test_guard_mask_studio_modes.gd"
+      - "tests/test_guard_mask_relief_review.gd"
       - "tests/test_a02_fpv_art_v1.gd"
       - "tests/test_a02_fpv_shared_studio_v16.gd"
       - "scripts/publishing/CampUnifiedStudioAdapterV1.gd.txt"
@@ -289,11 +334,56 @@ on:
       - "scripts/ui/A08BomberV1.gd"
       - "scripts/ui/A08InspectionFinishV110.gd"
       - "scripts/ui/A08ExhaustInspectionReview.gd"
+      - "scripts/ui/A08NeutralPanelFinishReview.gd"
+      - "scripts/ui/A08SeatedWingJoinReview.gd"
+      - "scripts/ui/A08WingJoinFinishReview.gd"
+      - "scripts/ui/A08VentralServiceReview.gd"
+      - "scripts/ui/A08VentralDetailStack.gd"
+      - "scripts/ui/A08VentralReliefReview.gd"
+      - "scripts/ui/A08AftVentralRailsReview.gd"
+      - "tests/test_a08_nine_native_studio.gd"
+      - "tools/check_a08_nine_mode_webgl.cjs"
+      - "scripts/ui/A08VentralSkinDetailReview.gd"
+      - "tests/test_a08_four_layer_stack.gd"
+      - "tests/test_a08_ten_native_studio.gd"
+      - "tools/check_a08_ten_mode_webgl.cjs"
+      - "scripts/ui/A08DorsalControlFairingsReview.gd"
+      - "tests/test_a08_five_layer_stack.gd"
+      - "tests/test_a08_eleven_native_studio.gd"
+      - "tools/check_a08_eleven_mode_webgl.cjs"
+      - "scripts/ui/A08ControlSurfaceSatinReview.gd"
+      - "tests/test_a08_six_layer_stack.gd"
+      - "tests/test_a08_twelve_native_studio.gd"
+      - "tools/check_a08_twelve_mode_webgl.cjs"
+      - "scripts/ui/A08ForwardProfilePrototype.gd"
+      - "tests/test_a08_rounded_profile_studio.gd"
+      - "tools/check_a08_rounded_profile_webgl.cjs"
+      - "tests/test_a08_ventral_studio.gd"
+      - "tools/check_a08_ventral_webgl.cjs"
+      - "tools/review_a08_pck.py"
+      - "tools/test_a08_export_finish_identity.py"
+      - "tests/test_a08_wing_studio.gd"
       - "tests/test_a08_shared_studio.gd"
       - "tools/check_a08_shared_webgl.cjs"
       - "tools/check_guard_lower_face_webgl.cjs"
       - "tools/review_guard_pointer_evidence.py"
       - "tools/audit_guard_webgl_provenance.py"
+      - "tools/check_guard_mask_studio_modes_webgl.cjs"
+      - "tools/review_guard_mask_studio_modes.py"
+      - "tools/test_review_guard_mask_studio_modes.py"
+      - "tools/check_guard_ear_panel_webgl.cjs"
+      - "tools/review_guard_ear_panel_webgl.py"
+      - "tools/check_guard_visor_laminate_webgl.cjs"
+      - "tools/review_guard_visor_laminate_webgl.py"
+      - "tools/check_guard_chest_panel_webgl.cjs"
+      - "tools/review_guard_chest_panel_webgl.py"
+      - "tools/check_guard_pack_textile_webgl.cjs"
+      - "tools/review_guard_pack_textile_webgl.py"
+      - "tests/test_guard_ear_panel_studio.gd"
+      - "tests/test_guard_helmet_panel_studio.gd"
+      - "tools/test_audit_guard_webgl_provenance.py"
+      - "tests/test_guard_mask_studio_modes.gd"
+      - "tests/test_guard_mask_relief_review.gd"
       - "tests/test_a02_fpv_art_v1.gd"
       - "tests/test_a02_fpv_shared_studio_v16.gd"
       - ".github/workflows/tarvoka-3d-pages.yml"
@@ -381,11 +471,19 @@ jobs:
   build:
     if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-22.04
-    timeout-minutes: 50
+    # Both exact A08 previews exhausted the old 50-minute all-unit budget.
+    # Keep every production check, with a larger shared runner budget.
+    timeout-minutes: 120 # Extra real WebGL inspection modes; individual test deadlines unchanged.
     outputs:
       studio_source: ${{ steps.studio_identity.outputs.source_commit }}
       studio_bundle: ${{ steps.studio_identity.outputs.bundle_sha256 }}
       guard_navigation_sha256: ${{ steps.studio_identity.outputs.guard_navigation_sha256 }}
+      guard_mask_studio_modes_sha256: ${{ steps.studio_identity.outputs.guard_mask_studio_modes_sha256 }}
+      guard_ear_panel_sha256: ${{ steps.studio_identity.outputs.guard_ear_panel_sha256 }}
+      guard_visor_laminate_sha256: ${{ steps.studio_identity.outputs.guard_visor_laminate_sha256 }}
+      guard_chest_panel_sha256: ${{ steps.studio_identity.outputs.guard_chest_panel_sha256 }}
+      guard_pack_textile_sha256: ${{ steps.studio_identity.outputs.guard_pack_textile_sha256 }}
+      guard_helmet_panel_sha256: ${{ steps.studio_identity.outputs.guard_helmet_panel_sha256 }}
       a07_edition: ${{ steps.studio_identity.outputs.a07_edition }}
       a08_edition: ${{ steps.studio_identity.outputs.a08_edition }}
       a08_source_sha256: ${{ steps.studio_identity.outputs.a08_source_sha256 }}
@@ -393,6 +491,27 @@ jobs:
       a08_exhaust_source_sha256: ${{ steps.studio_identity.outputs.a08_exhaust_source_sha256 }}
       a08_exhaust_review: ${{ steps.studio_identity.outputs.a08_exhaust_review }}
       a08_engine_macro: ${{ steps.studio_identity.outputs.a08_engine_macro }}
+      a08_neutral_source_sha256: ${{ steps.studio_identity.outputs.a08_neutral_source_sha256 }}
+      a08_neutral_review: ${{ steps.studio_identity.outputs.a08_neutral_review }}
+      a08_wing_seated_source_sha256: ${{ steps.studio_identity.outputs.a08_wing_seated_source_sha256 }}
+      a08_wing_source_sha256: ${{ steps.studio_identity.outputs.a08_wing_source_sha256 }}
+      a08_wing_review: ${{ steps.studio_identity.outputs.a08_wing_review }}
+      a08_ventral_source_sha256: ${{ steps.studio_identity.outputs.a08_ventral_source_sha256 }}
+      a08_ventral_review: ${{ steps.studio_identity.outputs.a08_ventral_review }}
+      a08_ventral_stack_source_sha256: ${{ steps.studio_identity.outputs.a08_ventral_stack_source_sha256 }}
+      a08_relief_source_sha256: ${{ steps.studio_identity.outputs.a08_relief_source_sha256 }}
+      a08_relief_review: ${{ steps.studio_identity.outputs.a08_relief_review }}
+      a08_aft_source_sha256: ${{ steps.studio_identity.outputs.a08_aft_source_sha256 }}
+      a08_aft_review: ${{ steps.studio_identity.outputs.a08_aft_review }}
+      a08_skin_source_sha256: ${{ steps.studio_identity.outputs.a08_skin_source_sha256 }}
+      a08_skin_review: ${{ steps.studio_identity.outputs.a08_skin_review }}
+      a08_dorsal_source_sha256: ${{ steps.studio_identity.outputs.a08_dorsal_source_sha256 }}
+      a08_dorsal_review: ${{ steps.studio_identity.outputs.a08_dorsal_review }}
+      a08_satin_source_sha256: ${{ steps.studio_identity.outputs.a08_satin_source_sha256 }}
+      a08_satin_review: ${{ steps.studio_identity.outputs.a08_satin_review }}
+      a08_rounded_profile: ${{ steps.studio_identity.outputs.a08_rounded_profile }}
+      a08_rounded_profile_source_sha256: ${{ steps.studio_identity.outputs.a08_rounded_profile_source_sha256 }}
+      a08_replay_sha256: ${{ steps.a08_browser.outputs.replay_sha256 }}
       a07_source_sha256: ${{ steps.studio_identity.outputs.a07_source_sha256 }}
       medic_revision: ${{ steps.studio_identity.outputs.medic_revision }}
       medic_sculpt_sha: ${{ steps.studio_identity.outputs.medic_sculpt_sha }}
@@ -490,6 +609,82 @@ jobs:
           copy_infantry_dependency BattleTerrain3D.gd InfantryGuardFaceFinish.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardJawReview.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardLowerMaskReview.gd
+          copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardMaskSurfaceReview.gd
+          copy_infantry_dependency InfantryGuardMaskSurfaceReview.gd InfantryGuardLowerMaskReview.gd
+          copy_infantry_dependency InfantryGuardMaskSurfaceReview.gd InfantryGuardJawReview.gd
+          copy_infantry_dependency InfantryGuardMaskSurfaceReview.gd InfantryGuardFaceFinish.gd
+          copy_infantry_dependency InfantryGuardMaskSurfaceReview.gd InfantryGuardHeadComparison.gd
+          copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardMaskStudioModes.gd
+          copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardHelmetPanelReview.gd
+          copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardEarPanelReview.gd
+          copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardVisorLaminateReview.gd
+          copy_infantry_dependency InfantryGuardVisorLaminateReview.gd InfantryGuardFaceFinish.gd
+          copy_infantry_dependency InfantryGuardVisorLaminateReview.gd InfantryGuardHeadComparison.gd
+          copy_infantry_dependency InfantryGuardVisorLaminateReview.gd InfantryGuardCurvedVisorReview.gd
+          copy_infantry_dependency InfantryGuardVisorLaminateReview.gd InfantryGuardMaskSurfaceReview.gd
+          copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardChestPanelReview.gd
+          copy_infantry_dependency InfantryGuardChestPanelReview.gd InfantryGuardArmorFinish.gd
+          copy_infantry_dependency InfantryGuardChestPanelReview.gd InfantryGuardPackFinish.gd
+          copy_infantry_dependency InfantryGuardChestPanelReview.gd InfantryGuardHeadComparison.gd
+          copy_infantry_dependency InfantryGuardChestPanelReview.gd InfantryGuardMaskSurfaceReview.gd
+          copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardPackTextileReview.gd
+          copy_infantry_dependency InfantryGuardPackTextileReview.gd InfantryGuardArmorFinish.gd
+          copy_infantry_dependency InfantryGuardPackTextileReview.gd InfantryGuardPackFinish.gd
+          copy_infantry_dependency InfantryGuardPackTextileReview.gd InfantryGuardHeadComparison.gd
+          copy_infantry_dependency InfantryGuardPackTextileReview.gd InfantryGuardMaskSurfaceReview.gd
+          copy_infantry_dependency InfantryGuardPackTextileReview.gd InfantryGuardHelmetPanelReview.gd
+          copy_infantry_dependency InfantryGuardHelmetPanelReview.gd InfantryGuardHelmetShellReview.gd
+          copy_infantry_dependency InfantryGuardHelmetPanelReview.gd InfantryGuardShellComparison.gd
+          copy_infantry_dependency InfantryGuardHelmetPanelReview.gd InfantryGuardHeadComparison.gd
+          copy_infantry_dependency InfantryGuardHelmetPanelReview.gd InfantryGuardBootFinish.gd
+          copy_infantry_dependency InfantryGuardHelmetPanelReview.gd InfantryGuardMaskSurfaceReview.gd
+          copy_infantry_dependency InfantryGuardEarPanelReview.gd InfantryGuardFaceFinish.gd
+          copy_infantry_dependency InfantryGuardEarPanelReview.gd InfantryGuardHeadComparison.gd
+          copy_infantry_dependency InfantryGuardEarPanelReview.gd InfantryGuardMaskSurfaceReview.gd
+          copy_infantry_dependency InfantryGuardMaskStudioModes.gd InfantryGuardHeadComparison.gd
+          copy_infantry_dependency InfantryGuardMaskStudioModes.gd InfantryGuardJawReview.gd
+          copy_infantry_dependency InfantryGuardMaskStudioModes.gd InfantryGuardLowerMaskReview.gd
+          copy_infantry_dependency InfantryGuardMaskStudioModes.gd InfantryGuardMaskSurfaceReview.gd
+          copy_infantry_dependency InfantryGuardMaskStudioModes.gd InfantryGuardRoundedMaskReview.gd
+          copy_infantry_dependency InfantryGuardMaskStudioModes.gd InfantryGuardContinuousMaskReview.gd
+          copy_infantry_dependency InfantryGuardMaskStudioModes.gd InfantryGuardMaskReliefReview.gd
+          copy_infantry_dependency InfantryGuardRoundedMaskReview.gd InfantryGuardJawReview.gd
+          copy_infantry_dependency InfantryGuardRoundedMaskReview.gd InfantryGuardLowerMaskReview.gd
+          copy_infantry_dependency InfantryGuardRoundedMaskReview.gd InfantryGuardFaceFinish.gd
+          copy_infantry_dependency InfantryGuardRoundedMaskReview.gd InfantryGuardHeadComparison.gd
+          copy_infantry_dependency InfantryGuardRoundedMaskReview.gd InfantryGuardMaskSurfaceReview.gd
+          copy_infantry_dependency InfantryGuardContinuousMaskReview.gd InfantryGuardRoundedMaskReview.gd
+          copy_infantry_dependency InfantryGuardContinuousMaskReview.gd InfantryGuardHeadComparison.gd
+          copy_infantry_dependency InfantryGuardContinuousMaskReview.gd InfantryGuardFaceFinish.gd
+          copy_infantry_dependency InfantryGuardContinuousMaskReview.gd InfantryGuardJawReview.gd
+          copy_infantry_dependency InfantryGuardContinuousMaskReview.gd InfantryGuardMaskSurfaceReview.gd
+          copy_infantry_dependency InfantryGuardMaskReliefReview.gd InfantryGuardContinuousMaskReview.gd
+          copy_infantry_dependency InfantryGuardMaskReliefReview.gd InfantryGuardRoundedMaskReview.gd
+          copy_infantry_dependency InfantryGuardMaskReliefReview.gd InfantryGuardMaskSurfaceReview.gd
+          copy_infantry_dependency InfantryGuardMaskReliefReview.gd InfantryGuardJawReview.gd
+          copy_infantry_dependency InfantryGuardMaskReliefReview.gd InfantryGuardHeadComparison.gd
+          copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardHeadComparison.gd
+          copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardShellComparison.gd
+          copy_infantry_dependency InfantryGuardShellComparison.gd InfantryGuardHelmetShellReview.gd
+          copy_infantry_dependency InfantryGuardShellComparison.gd InfantryGuardNeckCollarReview.gd
+          copy_infantry_dependency InfantryGuardShellComparison.gd InfantryGuardHeadComparison.gd
+          copy_infantry_dependency InfantryGuardShellComparison.gd InfantryGuardFaceFinish.gd
+          copy_infantry_dependency InfantryGuardShellComparison.gd InfantryGuardBootFinish.gd
+          copy_infantry_dependency InfantryGuardShellComparison.gd InfantryGuardHelmetTrim.gd
+          copy_infantry_dependency InfantryGuardNeckCollarReview.gd InfantryGuardHelmetShellReview.gd
+          copy_infantry_dependency InfantryGuardNeckCollarReview.gd InfantryGuardFaceFinish.gd
+          copy_infantry_dependency InfantryGuardHelmetShellReview.gd InfantryGuardFaceFinish.gd
+          copy_infantry_dependency InfantryGuardHelmetShellReview.gd InfantryGuardBootFinish.gd
+          copy_infantry_dependency InfantryGuardHelmetShellReview.gd InfantryGuardHelmetTrim.gd
+          copy_infantry_dependency InfantryGuardHeadComparison.gd InfantryGuardCurvedVisorReview.gd
+          copy_infantry_dependency InfantryGuardHeadComparison.gd InfantryGuardEarSurfaceReview.gd
+          copy_infantry_dependency InfantryGuardHeadComparison.gd InfantryGuardFaceFinish.gd
+          copy_infantry_dependency InfantryGuardCurvedVisorReview.gd InfantryGuardFaceFinish.gd
+          copy_infantry_dependency InfantryGuardEarSurfaceReview.gd InfantryGuardFaceFinish.gd
+          copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardLowerBodyReview.gd
+          copy_infantry_dependency InfantryGuardLowerBodyReview.gd InfantryGuardFaceFinish.gd
+          copy_infantry_dependency InfantryGuardLowerBodyReview.gd InfantryGuardArmorFinish.gd
+          copy_infantry_dependency InfantryGuardLowerBodyReview.gd InfantryGuardPackFinish.gd
           copy_infantry_dependency InfantryGuardLowerMaskReview.gd InfantryGuardJawReview.gd
           copy_infantry_dependency InfantryGuardLowerMaskReview.gd InfantryGuardFaceFinish.gd
           copy_infantry_dependency InfantryGuardJawReview.gd InfantryGuardFaceFinish.gd
@@ -518,6 +713,72 @@ jobs:
               test -s hq-android-v15/scripts/ui/A08ExhaustInspectionReview.gd
               cp hq-android-v15/scripts/ui/A08ExhaustInspectionReview.gd scripts/ui/
               cmp -s hq-android-v15/scripts/ui/A08ExhaustInspectionReview.gd scripts/ui/A08ExhaustInspectionReview.gd
+            fi
+            if grep -Fq "res://scripts/ui/A08NeutralPanelFinishReview.gd" scripts/ui/A08BomberV1.gd; then
+              test -s hq-android-v15/scripts/ui/A08NeutralPanelFinishReview.gd
+              cp hq-android-v15/scripts/ui/A08NeutralPanelFinishReview.gd scripts/ui/
+              cmp -s hq-android-v15/scripts/ui/A08NeutralPanelFinishReview.gd scripts/ui/A08NeutralPanelFinishReview.gd
+            fi
+            if grep -Fq "res://scripts/ui/A08SeatedWingJoinReview.gd" scripts/ui/A08BomberV1.gd; then
+              test -s hq-android-v15/scripts/ui/A08SeatedWingJoinReview.gd
+              cp hq-android-v15/scripts/ui/A08SeatedWingJoinReview.gd scripts/ui/
+              cmp -s hq-android-v15/scripts/ui/A08SeatedWingJoinReview.gd scripts/ui/A08SeatedWingJoinReview.gd
+            fi
+            if grep -Fq "res://scripts/ui/A08WingJoinFinishReview.gd" scripts/ui/A08BomberV1.gd; then
+              test -s hq-android-v15/scripts/ui/A08WingJoinFinishReview.gd
+              cp hq-android-v15/scripts/ui/A08WingJoinFinishReview.gd scripts/ui/
+              cmp -s hq-android-v15/scripts/ui/A08WingJoinFinishReview.gd scripts/ui/A08WingJoinFinishReview.gd
+            fi
+            if grep -Fq 'revision-alas' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+              # The sixth native test inherits the certified three-stage QA chain.
+              for wing_test in test_a08_optional_studio_review.gd test_a08_exhaust_studio.gd test_a08_neutral_panel_studio.gd test_a08_wing_studio.gd; do
+                test -s "hq-android-v15/tests/$wing_test"
+                cp "hq-android-v15/tests/$wing_test" tests/
+                cmp -s "hq-android-v15/tests/$wing_test" "tests/$wing_test"
+              done
+            fi
+            if grep -Fq 'revision-ventral' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+              for ventral_file in scripts/ui/A08VentralServiceReview.gd tests/test_a08_ventral_studio.gd; do
+                test -s "hq-android-v15/$ventral_file"
+                cp "hq-android-v15/$ventral_file" "$ventral_file"
+                cmp -s "hq-android-v15/$ventral_file" "$ventral_file"
+              done
+            fi
+            if grep -Fq 'revision-rejillas' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+              for layer_file in scripts/ui/A08VentralDetailStack.gd scripts/ui/A08VentralReliefReview.gd scripts/ui/A08AftVentralRailsReview.gd tests/test_a08_nine_native_studio.gd; do
+                test -s "hq-android-v15/$layer_file"
+                cp "hq-android-v15/$layer_file" "$layer_file"
+                cmp -s "hq-android-v15/$layer_file" "$layer_file"
+              done
+            fi
+            if grep -Fq 'revision-piel' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+              for layer_file in scripts/ui/A08VentralSkinDetailReview.gd tests/test_a08_four_layer_stack.gd tests/test_a08_ten_native_studio.gd; do
+                test -s "hq-android-v15/$layer_file"
+                cp "hq-android-v15/$layer_file" "$layer_file"
+                cmp -s "hq-android-v15/$layer_file" "$layer_file"
+              done
+            fi
+            if grep -Fq 'revision-dorsal' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+              for layer_file in scripts/ui/A08DorsalControlFairingsReview.gd tests/test_a08_five_layer_stack.gd tests/test_a08_eleven_native_studio.gd; do
+                test -s "hq-android-v15/$layer_file"
+                cp "hq-android-v15/$layer_file" "$layer_file"
+                cmp -s "hq-android-v15/$layer_file" "$layer_file"
+              done
+            fi
+
+            if grep -Fq 'revision-satinado' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+              for layer_file in scripts/ui/A08ControlSurfaceSatinReview.gd tests/test_a08_six_layer_stack.gd tests/test_a08_twelve_native_studio.gd; do
+                test -s "hq-android-v15/$layer_file"
+                cp "hq-android-v15/$layer_file" "$layer_file"
+                cmp -s "hq-android-v15/$layer_file" "$layer_file"
+              done
+            fi
+            if grep -Fq '_a08_profile_requested' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+              for layer_file in scripts/ui/A08ForwardProfilePrototype.gd tests/test_a08_rounded_profile_studio.gd; do
+                test -s "hq-android-v15/$layer_file"
+                cp "hq-android-v15/$layer_file" "$layer_file"
+                cmp -s "hq-android-v15/$layer_file" "$layer_file"
+              done
             fi
             test -s hq-android-v15/tests/test_a08_shared_studio.gd
             cp hq-android-v15/tests/test_a08_shared_studio.gd tests/
@@ -966,6 +1227,50 @@ jobs:
             grep -Fq 'result["focus"]="engines"' scripts/ui/BastionStudioAdapter.gd
             printf '%s\n' 'rear-pair-v1' >/tmp/tarvoka-a08-required-engine-macro
           fi
+          if grep -Fq 'revision-paneles' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+            grep -Fq 'revision-paneles' scripts/ui/BastionStudioAdapter.gd
+            grep -Fq '_a08_neutral_requested' scripts/ui/BastionStudioAdapter.gd
+            test -s scripts/ui/A08NeutralPanelFinishReview.gd
+            cmp -s hq-android-v15/scripts/ui/A08NeutralPanelFinishReview.gd scripts/ui/A08NeutralPanelFinishReview.gd
+            printf '%s\n' 'neutral-v1' >/tmp/tarvoka-a08-required-neutral-review
+          fi
+          if grep -Fq 'revision-alas' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+            grep -Fq 'revision-alas' scripts/ui/BastionStudioAdapter.gd
+            grep -Fq '_a08_wing_requested' scripts/ui/BastionStudioAdapter.gd
+            test -s scripts/ui/A08SeatedWingJoinReview.gd
+            cmp -s hq-android-v15/scripts/ui/A08SeatedWingJoinReview.gd scripts/ui/A08SeatedWingJoinReview.gd
+            test -s scripts/ui/A08WingJoinFinishReview.gd
+            cmp -s hq-android-v15/scripts/ui/A08WingJoinFinishReview.gd scripts/ui/A08WingJoinFinishReview.gd
+            printf '%s\n' 'wing-v1' >/tmp/tarvoka-a08-required-wing-review
+          fi
+          if grep -Fq 'revision-ventral' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+            grep -Fq 'revision-ventral' scripts/ui/BastionStudioAdapter.gd
+            grep -Fq '_a08_ventral_requested' scripts/ui/BastionStudioAdapter.gd
+            test -s scripts/ui/A08VentralServiceReview.gd
+            cmp -s hq-android-v15/scripts/ui/A08VentralServiceReview.gd scripts/ui/A08VentralServiceReview.gd
+            printf '%s\n' 'ventral-v1' >/tmp/tarvoka-a08-required-ventral-review
+          fi
+          if grep -Fq 'revision-rejillas' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+            grep -Fq 'revision-rejillas' scripts/ui/BastionStudioAdapter.gd
+            printf '%s\n' 'relief-v1' >/tmp/tarvoka-a08-required-nine
+          fi
+          if grep -Fq 'revision-piel' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+            grep -Fq 'revision-piel' scripts/ui/BastionStudioAdapter.gd
+            printf '%s\n' 'skin-v1' >/tmp/tarvoka-a08-required-ten
+          fi
+          if grep -Fq 'revision-dorsal' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+            grep -Fq 'revision-dorsal' scripts/ui/BastionStudioAdapter.gd
+            printf '%s\n' 'dorsal-v1' >/tmp/tarvoka-a08-required-eleven
+          fi
+
+          if grep -Fq 'revision-satinado' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+            grep -Fq 'revision-satinado' scripts/ui/BastionStudioAdapter.gd
+            printf '%s\n' 'satin-v1' >/tmp/tarvoka-a08-required-twelve
+          fi
+          if grep -Fq '_a08_profile_requested' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+            grep -Fq '_a08_profile_requested' scripts/ui/BastionStudioAdapter.gd
+            printf '%s\n' 'rounded-v1' >/tmp/tarvoka-a08-required-profile
+          fi
           if [[ "$GITHUB_REF" == "refs/heads/feat/weather-biomes-v21-20261202" || "$GITHUB_REF" == "refs/heads/integration/m07-v13-studio-20261202" || "$GITHUB_REF" == "refs/heads/fix/approved-buildings-retire-power-20261202" ]]; then
             test "$(cat /tmp/tarvoka-studio-source-sha)" = "$GITHUB_SHA"
           fi
@@ -985,6 +1290,57 @@ jobs:
             cp hq-android-v15/tools/check_a08_shared_webgl.cjs /tmp/tarvoka-check-a08.cjs
             cmp -s hq-android-v15/tools/check_a08_shared_webgl.cjs /tmp/tarvoka-check-a08.cjs
             sha256sum /tmp/tarvoka-check-a08.cjs > /tmp/tarvoka-a08-auditor.sha256
+            if grep -Fq 'revision-ventral' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+              test -s hq-android-v15/tools/check_a08_ventral_webgl.cjs
+              cp hq-android-v15/tools/check_a08_ventral_webgl.cjs /tmp/tarvoka-check-a08-ventral.cjs
+              cmp -s hq-android-v15/tools/check_a08_ventral_webgl.cjs /tmp/tarvoka-check-a08-ventral.cjs
+              sha256sum /tmp/tarvoka-check-a08-ventral.cjs >> /tmp/tarvoka-a08-auditor.sha256
+            fi
+            if grep -Fq 'revision-rejillas' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+              mkdir -p /tmp/tarvoka-a08-layered
+              for helper in check_a08_shared_webgl.cjs check_a08_ventral_webgl.cjs review_a08_pck.py; do
+                test -s "hq-android-v15/tools/$helper"
+                cp "hq-android-v15/tools/$helper" "/tmp/tarvoka-a08-layered/$helper"
+                cmp -s "hq-android-v15/tools/$helper" "/tmp/tarvoka-a08-layered/$helper"
+                sha256sum "/tmp/tarvoka-a08-layered/$helper" >> /tmp/tarvoka-a08-auditor.sha256
+              done
+              if grep -Fq 'revision-rejillas' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+                helper=check_a08_nine_mode_webgl.cjs
+                test -s "hq-android-v15/tools/$helper"
+                cp "hq-android-v15/tools/$helper" "/tmp/tarvoka-a08-layered/$helper"
+                cmp -s "hq-android-v15/tools/$helper" "/tmp/tarvoka-a08-layered/$helper"
+                sha256sum "/tmp/tarvoka-a08-layered/$helper" >> /tmp/tarvoka-a08-auditor.sha256
+              fi
+              if grep -Fq 'revision-piel' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+                helper=check_a08_ten_mode_webgl.cjs
+                test -s "hq-android-v15/tools/$helper"
+                cp "hq-android-v15/tools/$helper" "/tmp/tarvoka-a08-layered/$helper"
+                cmp -s "hq-android-v15/tools/$helper" "/tmp/tarvoka-a08-layered/$helper"
+                sha256sum "/tmp/tarvoka-a08-layered/$helper" >> /tmp/tarvoka-a08-auditor.sha256
+              fi
+              if grep -Fq 'revision-dorsal' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+                helper=check_a08_eleven_mode_webgl.cjs
+                test -s "hq-android-v15/tools/$helper"
+                cp "hq-android-v15/tools/$helper" "/tmp/tarvoka-a08-layered/$helper"
+                cmp -s "hq-android-v15/tools/$helper" "/tmp/tarvoka-a08-layered/$helper"
+                sha256sum "/tmp/tarvoka-a08-layered/$helper" >> /tmp/tarvoka-a08-auditor.sha256
+              fi
+
+              if grep -Fq 'revision-satinado' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+                helper=check_a08_twelve_mode_webgl.cjs
+                test -s "hq-android-v15/tools/$helper"
+                cp "hq-android-v15/tools/$helper" "/tmp/tarvoka-a08-layered/$helper"
+                cmp -s "hq-android-v15/tools/$helper" "/tmp/tarvoka-a08-layered/$helper"
+                sha256sum "/tmp/tarvoka-a08-layered/$helper" >> /tmp/tarvoka-a08-auditor.sha256
+              fi
+              if grep -Fq '_a08_profile_requested' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+                helper=check_a08_rounded_profile_webgl.cjs
+                test -s "hq-android-v15/tools/$helper"
+                cp "hq-android-v15/tools/$helper" "/tmp/tarvoka-a08-layered/$helper"
+                cmp -s "hq-android-v15/tools/$helper" "/tmp/tarvoka-a08-layered/$helper"
+                sha256sum "/tmp/tarvoka-a08-layered/$helper" >> /tmp/tarvoka-a08-auditor.sha256
+              fi
+            fi
             sha256sum scripts/ui/A08BomberV1.gd > /tmp/tarvoka-a08-model.sha256
             if grep -Fq "res://scripts/ui/A08InspectionFinishV110.gd" scripts/ui/A08BomberV1.gd; then
               test -s scripts/ui/A08InspectionFinishV110.gd
@@ -993,6 +1349,38 @@ jobs:
             if grep -Fq "res://scripts/ui/A08ExhaustInspectionReview.gd" scripts/ui/A08BomberV1.gd; then
               test -s scripts/ui/A08ExhaustInspectionReview.gd
               sha256sum scripts/ui/A08ExhaustInspectionReview.gd >> /tmp/tarvoka-a08-model.sha256
+            fi
+            if grep -Fq "res://scripts/ui/A08NeutralPanelFinishReview.gd" scripts/ui/A08BomberV1.gd; then
+              test -s scripts/ui/A08NeutralPanelFinishReview.gd
+              sha256sum scripts/ui/A08NeutralPanelFinishReview.gd >> /tmp/tarvoka-a08-model.sha256
+            fi
+            if grep -Fq "res://scripts/ui/A08SeatedWingJoinReview.gd" scripts/ui/A08BomberV1.gd; then
+              test -s scripts/ui/A08SeatedWingJoinReview.gd
+              sha256sum scripts/ui/A08SeatedWingJoinReview.gd >> /tmp/tarvoka-a08-model.sha256
+            fi
+            if grep -Fq "res://scripts/ui/A08WingJoinFinishReview.gd" scripts/ui/A08BomberV1.gd; then
+              test -s scripts/ui/A08WingJoinFinishReview.gd
+              sha256sum scripts/ui/A08WingJoinFinishReview.gd >> /tmp/tarvoka-a08-model.sha256
+            fi
+            if grep -Fq 'revision-ventral' scripts/ui/BastionStudioAdapter.gd; then
+              test -s scripts/ui/A08VentralServiceReview.gd
+              sha256sum scripts/ui/A08VentralServiceReview.gd >> /tmp/tarvoka-a08-model.sha256
+            fi
+            if grep -Fq 'revision-rejillas' scripts/ui/BastionStudioAdapter.gd; then
+              sha256sum scripts/ui/A08VentralDetailStack.gd scripts/ui/A08VentralReliefReview.gd scripts/ui/A08AftVentralRailsReview.gd tests/test_a08_nine_native_studio.gd >> /tmp/tarvoka-a08-model.sha256
+            fi
+            if grep -Fq 'revision-piel' scripts/ui/BastionStudioAdapter.gd; then
+              sha256sum scripts/ui/A08VentralSkinDetailReview.gd tests/test_a08_four_layer_stack.gd tests/test_a08_ten_native_studio.gd >> /tmp/tarvoka-a08-model.sha256
+            fi
+            if grep -Fq 'revision-dorsal' scripts/ui/BastionStudioAdapter.gd; then
+              sha256sum scripts/ui/A08DorsalControlFairingsReview.gd tests/test_a08_five_layer_stack.gd tests/test_a08_eleven_native_studio.gd >> /tmp/tarvoka-a08-model.sha256
+            fi
+
+            if grep -Fq 'revision-satinado' scripts/ui/BastionStudioAdapter.gd; then
+              sha256sum scripts/ui/A08ControlSurfaceSatinReview.gd tests/test_a08_six_layer_stack.gd tests/test_a08_twelve_native_studio.gd >> /tmp/tarvoka-a08-model.sha256
+            fi
+            if grep -Fq '_a08_profile_requested' scripts/ui/BastionStudioAdapter.gd; then
+              sha256sum scripts/ui/A08ForwardProfilePrototype.gd tests/test_a08_rounded_profile_studio.gd >> /tmp/tarvoka-a08-model.sha256
             fi
           fi
           # Preserve exact M01 proof sources alongside the other QA helper.
@@ -1107,6 +1495,61 @@ jobs:
               echo 'Guard pointer audit and replay schema are inconsistent' >&2
               exit 1
             fi
+          fi
+          rm -rf /tmp/tarvoka-guard-mask-modes
+          if grep -Fq 'InfantryGuardMaskStudioModes.gd' scripts/ui/BastionStudioAdapter.gd; then
+            mkdir -p /tmp/tarvoka-guard-mask-modes
+            for file in check_guard_lower_face_webgl.cjs check_guard_mask_studio_modes_webgl.cjs review_guard_mask_studio_modes.py; do
+              test -s "hq-android-v15/tools/$file"
+              cp "hq-android-v15/tools/$file" "/tmp/tarvoka-guard-mask-modes/$file"
+              cmp "hq-android-v15/tools/$file" "/tmp/tarvoka-guard-mask-modes/$file"
+            done
+            node --check /tmp/tarvoka-guard-mask-modes/check_guard_mask_studio_modes_webgl.cjs
+            (cd /tmp/tarvoka-guard-mask-modes && sha256sum *.cjs *.py > SHA256SUMS)
+          fi
+          rm -rf /tmp/tarvoka-guard-panel-modes
+          if grep -Fq 'InfantryGuardEarPanelReview.gd' scripts/ui/BastionStudioAdapter.gd; then
+            mkdir -p /tmp/tarvoka-guard-panel-modes
+            for file in check_guard_lower_face_webgl.cjs check_guard_ear_panel_webgl.cjs review_guard_mask_studio_modes.py review_guard_ear_panel_webgl.py; do
+              test -s "hq-android-v15/tools/$file"
+              cp "hq-android-v15/tools/$file" "/tmp/tarvoka-guard-panel-modes/$file"
+              cmp "hq-android-v15/tools/$file" "/tmp/tarvoka-guard-panel-modes/$file"
+            done
+            node --check /tmp/tarvoka-guard-panel-modes/check_guard_ear_panel_webgl.cjs
+            (cd /tmp/tarvoka-guard-panel-modes && sha256sum *.cjs *.py > SHA256SUMS)
+          fi
+          rm -rf /tmp/tarvoka-guard-visor-replay
+          if grep -Fq 'InfantryGuardVisorLaminateReview.gd' scripts/ui/BastionStudioAdapter.gd; then
+            mkdir -p /tmp/tarvoka-guard-visor-replay
+            for file in check_guard_lower_face_webgl.cjs check_guard_visor_laminate_webgl.cjs review_guard_mask_studio_modes.py review_guard_visor_laminate_webgl.py; do
+              test -s "hq-android-v15/tools/$file"
+              cp "hq-android-v15/tools/$file" "/tmp/tarvoka-guard-visor-replay/$file"
+              cmp "hq-android-v15/tools/$file" "/tmp/tarvoka-guard-visor-replay/$file"
+            done
+            node --check /tmp/tarvoka-guard-visor-replay/check_guard_visor_laminate_webgl.cjs
+            (cd /tmp/tarvoka-guard-visor-replay && sha256sum *.cjs *.py > SHA256SUMS)
+          fi
+          rm -rf /tmp/tarvoka-guard-chest-replay
+          if grep -Fq 'InfantryGuardChestPanelReview.gd' scripts/ui/BastionStudioAdapter.gd; then
+            mkdir -p /tmp/tarvoka-guard-chest-replay
+            for file in check_guard_lower_face_webgl.cjs check_guard_chest_panel_webgl.cjs review_guard_mask_studio_modes.py review_guard_visor_laminate_webgl.py review_guard_chest_panel_webgl.py; do
+              test -s "hq-android-v15/tools/$file"
+              cp "hq-android-v15/tools/$file" "/tmp/tarvoka-guard-chest-replay/$file"
+              cmp "hq-android-v15/tools/$file" "/tmp/tarvoka-guard-chest-replay/$file"
+            done
+            node --check /tmp/tarvoka-guard-chest-replay/check_guard_chest_panel_webgl.cjs
+            (cd /tmp/tarvoka-guard-chest-replay && sha256sum *.cjs *.py > SHA256SUMS)
+          fi
+          rm -rf /tmp/tarvoka-guard-pack-textile-replay
+          if grep -Fq 'InfantryGuardPackTextileReview.gd' scripts/ui/BastionStudioAdapter.gd; then
+            mkdir -p /tmp/tarvoka-guard-pack-textile-replay
+            for file in check_guard_lower_face_webgl.cjs check_guard_pack_textile_webgl.cjs review_guard_mask_studio_modes.py review_guard_visor_laminate_webgl.py review_guard_pack_textile_webgl.py review_guard_chest_panel_webgl.py; do
+              test -s "hq-android-v15/tools/$file"
+              cp "hq-android-v15/tools/$file" "/tmp/tarvoka-guard-pack-textile-replay/$file"
+              cmp "hq-android-v15/tools/$file" "/tmp/tarvoka-guard-pack-textile-replay/$file"
+            done
+            node --check /tmp/tarvoka-guard-pack-textile-replay/check_guard_pack_textile_webgl.cjs
+            (cd /tmp/tarvoka-guard-pack-textile-replay && sha256sum *.cjs *.py > SHA256SUMS)
           fi
           # Preserve the exact candidate mobile verifier before source overlay cleanup.
           # Only the M03 integration review consumes this isolated helper set.
@@ -1988,6 +2431,65 @@ jobs:
             timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_shared_studio.gd 2>&1 | tee /tmp/a08-studio-pages.log
             if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-studio-pages.log; then exit 1; fi
             grep -F 'PASS A08 shared Studio' /tmp/a08-studio-pages.log
+          fi
+          if grep -Fq 'revision-alas' scripts/ui/BastionStudioAdapter.gd; then
+            test -s tests/test_a08_wing_studio.gd
+            timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_wing_studio.gd 2>&1 | tee /tmp/a08-wing-pages.log
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-wing-pages.log; then exit 1; fi
+            grep -F 'PASS A08 WING STUDIO:' /tmp/a08-wing-pages.log
+          fi
+          if grep -Fq 'revision-ventral' scripts/ui/BastionStudioAdapter.gd; then
+            test -s tests/test_a08_ventral_studio.gd
+            timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_ventral_studio.gd 2>&1 | tee /tmp/a08-ventral-pages.log
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-ventral-pages.log; then exit 1; fi
+            grep -F 'PASS A08 VENTRAL STUDIO:' /tmp/a08-ventral-pages.log
+          fi
+          if grep -Fq 'revision-rejillas' scripts/ui/BastionStudioAdapter.gd; then
+            export TARVOKA_QA_SOURCE="$(cat /tmp/tarvoka-studio-source-sha)"
+            for script in test_a08_nine_native_studio; do
+              test -s "tests/$script.gd"
+              timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/$script.gd" 2>&1 | tee "/tmp/$script-pages.log"
+              if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "/tmp/$script-pages.log"; then exit 1; fi
+            done
+            grep -F 'PASS A08 NINE NATIVE STUDIO' /tmp/test_a08_nine_native_studio-pages.log
+          fi
+          if grep -Fq 'revision-piel' scripts/ui/BastionStudioAdapter.gd; then
+            export TARVOKA_QA_SOURCE="$(cat /tmp/tarvoka-studio-source-sha)"
+            for script in test_a08_four_layer_stack test_a08_ten_native_studio; do
+              test -s "tests/$script.gd"
+              timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/$script.gd" 2>&1 | tee "/tmp/$script-pages.log"
+              if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "/tmp/$script-pages.log"; then exit 1; fi
+            done
+            grep -F 'PASS A08 FOUR-LAYER STACK: 648 active transitions, 45 exact rejections, 27 variants' /tmp/test_a08_four_layer_stack-pages.log
+            grep -F 'PASS A08 TEN NATIVE STUDIO' /tmp/test_a08_ten_native_studio-pages.log
+          fi
+          if grep -Fq 'revision-dorsal' scripts/ui/BastionStudioAdapter.gd; then
+            export TARVOKA_QA_SOURCE="$(cat /tmp/tarvoka-studio-source-sha)"
+            for script in test_a08_five_layer_stack test_a08_eleven_native_studio; do
+              test -s "tests/$script.gd"
+              timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/$script.gd" 2>&1 | tee "/tmp/$script-pages.log"
+              if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "/tmp/$script-pages.log"; then exit 1; fi
+            done
+            grep -F 'PASS A08 FIVE-LAYER STACK: 648 transitions, 63 exact rejections, 27 variants' /tmp/test_a08_five_layer_stack-pages.log
+            grep -F 'PASS A08 ELEVEN NATIVE STUDIO' /tmp/test_a08_eleven_native_studio-pages.log
+          fi
+
+          if grep -Fq 'revision-satinado' scripts/ui/BastionStudioAdapter.gd; then
+            export TARVOKA_QA_SOURCE="$(cat /tmp/tarvoka-studio-source-sha)"
+            for script in test_a08_six_layer_stack test_a08_twelve_native_studio; do
+              test -s "tests/$script.gd"
+              timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/$script.gd" 2>&1 | tee "/tmp/$script-pages.log"
+              if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "/tmp/$script-pages.log"; then exit 1; fi
+            done
+            grep -F 'PASS A08 SIX-LAYER STACK: 729 transitions, 63 exact rejections, 27 variants' /tmp/test_a08_six_layer_stack-pages.log
+            grep -F 'PASS A08 TWELVE NATIVE STUDIO' /tmp/test_a08_twelve_native_studio-pages.log
+          fi
+          if grep -Fq '_a08_profile_requested' scripts/ui/BastionStudioAdapter.gd; then
+            export TARVOKA_QA_SOURCE="$(cat /tmp/tarvoka-studio-source-sha)"
+            test -s tests/test_a08_rounded_profile_studio.gd
+            timeout 500s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_rounded_profile_studio.gd 2>&1 | tee /tmp/test_a08_rounded_profile_studio-pages.log
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/test_a08_rounded_profile_studio-pages.log; then exit 1; fi
+            grep -F 'PASS A08 ROUNDED PROFILE STUDIO' /tmp/test_a08_rounded_profile_studio-pages.log
           fi
           # Test V21 after the editor import, before other shared Studio QA.
           if [ -s tests/test_weather_biome_studio.gd ]; then
@@ -3413,6 +3915,103 @@ jobs:
                       assert b'const FLAG:String="a08_exhaust_conformal_review"' in exhaust_source.read_bytes() and b'_a08_exhaust_requested' in adapter.read_bytes(), 'Incomplete exhaust Studio integration'
                       assert info.get('a08_cockpit_review') == 'conformal-v1', 'Missing predecessor cockpit review'
                       info['a08_exhaust_review'] = 'conformal-v1'
+              if b'res://scripts/ui/A08NeutralPanelFinishReview.gd' in bomber_source.read_bytes():
+                  neutral_source = Path('scripts/ui/A08NeutralPanelFinishReview.gd')
+                  assert neutral_source.is_file() and neutral_source.stat().st_size > 0, 'Missing A08 neutral panel dependency'
+                  assert b'const FLAG:String="a08_neutral_panel_finish_review"' in neutral_source.read_bytes(), 'Wrong A08 neutral panel source'
+                  info['a08_neutral_source_sha256'] = hashlib.sha256(neutral_source.read_bytes()).hexdigest()
+                  neutral_adapter = Path('scripts/ui/BastionStudioAdapter.gd')
+                  if neutral_adapter.is_file() and b'revision-paneles' in neutral_adapter.read_bytes():
+                      assert b'_a08_neutral_requested' in neutral_adapter.read_bytes() and b'A08NeutralReview.FLAG' in neutral_adapter.read_bytes(), 'Incomplete A08 neutral Studio integration'
+                      assert info.get('a08_exhaust_review') == 'conformal-v1', 'Missing exhaust predecessor for neutral panels'
+                      info['a08_neutral_review'] = 'neutral-v1'
+              wing_paths = [["scripts/ui/A08SeatedWingJoinReview.gd","a08_wing_seated_source_sha256","a08_seated_wing_join_review"],["scripts/ui/A08WingJoinFinishReview.gd","a08_wing_source_sha256","a08_wing_join_detail_review"]]
+              wing_refs = [b'res://'+path.encode() in bomber_source.read_bytes() for path,_,_ in wing_paths]
+              wing_adapter_path = Path('scripts/ui/BastionStudioAdapter.gd')
+              wing_adapter = wing_adapter_path.read_bytes() if wing_adapter_path.is_file() else b''
+              wing_requested = b'revision-alas' in wing_adapter
+              if any(wing_refs) or wing_requested:
+                  assert all(wing_refs), 'Incomplete A08 wing model dependencies'
+                  for path,key,flag in wing_paths:
+                      dep = Path(path)
+                      assert dep.is_file() and dep.stat().st_size > 0, 'Missing A08 wing dependency: '+path
+                      assert ('const FLAG:String="'+flag+'"').encode() in dep.read_bytes(), 'Wrong A08 wing source: '+path
+                      info[key] = hashlib.sha256(dep.read_bytes()).hexdigest()
+                  if wing_requested:
+                      assert all(marker in wing_adapter for marker in (b'_a08_wing_requested',b'A08WingReview.FLAG',b'A08SeatedWingReview.FLAG')), 'Incomplete A08 wing Studio integration'
+                      assert info.get('a08_neutral_review') == 'neutral-v1', 'Missing neutral predecessor for A08 wings'
+                      info['a08_wing_review'] = 'wing-v1'
+              if b'revision-ventral' in wing_adapter:
+                  assert info.get('a08_wing_review') == 'wing-v1', 'Missing wing predecessor for A08 ventral'
+                  assert all(marker in wing_adapter for marker in (b'res://scripts/ui/A08VentralServiceReview.gd',b'_a08_ventral_requested',b'A08VentralReview.FLAG',b'_a08_ventral_fitting_evidence')), 'Incomplete A08 ventral Studio integration'
+                  assert b'A08VentralReview.apply' in wing_adapter or b'A08VentralStack.set_level' in wing_adapter, 'Incomplete A08 ventral Studio integration'
+                  ventral_source = Path('scripts/ui/A08VentralServiceReview.gd')
+                  assert ventral_source.is_file() and ventral_source.stat().st_size > 0, 'Missing A08 ventral dependency'
+                  assert b'const FLAG:String="a08_ventral_service_review"' in ventral_source.read_bytes(), 'Wrong A08 ventral source'
+                  info['a08_ventral_source_sha256'] = hashlib.sha256(ventral_source.read_bytes()).hexdigest()
+                  info['a08_ventral_review'] = 'ventral-v1'
+              if b'revision-rejillas' in wing_adapter or b'revision-refuerzos' in wing_adapter:
+                  assert info.get('a08_ventral_review')=='ventral-v1', 'Missing ventral predecessor for A08 stack'
+                  assert all(marker in wing_adapter for marker in (b'revision-rejillas',b'revision-refuerzos',b'A08VentralStack.set_level',b'_a08_ventral_level_requested',b'_a08_stack_evidence',b'A08ReliefReview.parts',b'A08AftReview.parts')), 'Incomplete A08 dorsal/ventral stack Studio'
+                  for name,key,marker in [
+                      ('A08VentralDetailStack','a08_ventral_stack_source_sha256',('const MAX_LEVEL:int=6' if b'revision-satinado' in wing_adapter else ('const MAX_LEVEL:int=5' if b'revision-dorsal' in wing_adapter else ('const MAX_LEVEL:int=4' if b'revision-piel' in wing_adapter else 'const MAX_LEVEL:int=3')))),
+                      ('A08VentralReliefReview','a08_relief_source_sha256','const FLAG:String="a08_ventral_relief_review"'),
+                      ('A08AftVentralRailsReview','a08_aft_source_sha256','const FLAG:String="a08_aft_rails_review"')]:
+                      dep=Path('scripts/ui/'+name+'.gd')
+                      assert dep.is_file() and dep.stat().st_size>0, 'Missing A08 stack dependency '+name
+                      assert marker.encode() in dep.read_bytes(), 'Wrong A08 stack dependency '+name
+                      assert ('res://scripts/ui/'+name+'.gd').encode() in wing_adapter, 'Missing A08 stack preload '+name
+                      info[key]=hashlib.sha256(dep.read_bytes()).hexdigest()
+                  info['a08_relief_review']='relief-v1'
+                  info['a08_aft_review']='aft-v1'
+                  if b'revision-piel' in wing_adapter:
+                      skin=Path('scripts/ui/A08VentralSkinDetailReview.gd')
+                      assert skin.is_file() and b'const FLAG:String="a08_ventral_skin_review"' in skin.read_bytes(), 'Wrong A08 skin dependency'
+                      assert b'res://scripts/ui/A08VentralSkinDetailReview.gd' in wing_adapter, 'Missing A08 skin preload'
+                      info['a08_skin_source_sha256']=hashlib.sha256(skin.read_bytes()).hexdigest()
+                      info['a08_skin_review']='skin-v1'
+                      if b'revision-dorsal' in wing_adapter:
+                          dorsal=Path('scripts/ui/A08DorsalControlFairingsReview.gd')
+                          assert dorsal.is_file() and b'const FLAG:String="a08_dorsal_control_fairings_review"' in dorsal.read_bytes(), 'Wrong A08 dorsal dependency'
+                          assert all(marker in wing_adapter for marker in (b'res://scripts/ui/A08DorsalControlFairingsReview.gd',b'A08DorsalReview.parts',b'"dorsal_visible"',b'requested_view=="superior"')), 'Incomplete A08 dorsal Studio'
+                          info['a08_dorsal_source_sha256']=hashlib.sha256(dorsal.read_bytes()).hexdigest()
+                          info['a08_dorsal_review']='dorsal-v1'
+                          if b'revision-satinado' in wing_adapter:
+                              satin=Path('scripts/ui/A08ControlSurfaceSatinReview.gd')
+                              assert satin.is_file() and b'const FLAG:String="a08_control_surface_satin_review"' in satin.read_bytes(), 'Wrong A08 satin dependency'
+                              assert all(marker in wing_adapter for marker in (b'res://scripts/ui/A08ControlSurfaceSatinReview.gd',b'A08SatinReview.parts',b'"satin_visible"')), 'Incomplete A08 satin Studio'
+                              info['a08_satin_source_sha256']=hashlib.sha256(satin.read_bytes()).hexdigest()
+                              info['a08_satin_review']='satin-v1'
+                              if b'_a08_profile_requested' in wing_adapter:
+                                  profile=Path('scripts/ui/A08ForwardProfilePrototype.gd')
+                                  assert profile.is_file() and b'a08_forward_profile_prototype_bank' in profile.read_bytes(), 'Missing certified A08 rounded profile'
+                                  assert all(marker in wing_adapter for marker in (b'res://scripts/ui/A08ForwardProfilePrototype.gd',b'_a08_profile_key',b'A08RoundedProfile.apply',b'"rounded_profile"')), 'Incomplete optional A08 profile integration'
+                                  info['a08_rounded_profile']='rounded-v1'
+                                  info['a08_rounded_profile_source_sha256']=hashlib.sha256(profile.read_bytes()).hexdigest()
+          required_nine = Path('/tmp/tarvoka-a08-required-nine')
+          if required_nine.is_file():
+              assert info.get('a08_relief_review') == required_nine.read_text().strip(), 'Required A08 nine review lost during export'
+          required_ten = Path('/tmp/tarvoka-a08-required-ten')
+          if required_ten.is_file():
+              assert info.get('a08_skin_review') == required_ten.read_text().strip(), 'Required A08 ten review lost during export'
+          required_eleven = Path('/tmp/tarvoka-a08-required-eleven')
+          if required_eleven.is_file():
+              assert info.get('a08_dorsal_review') == required_eleven.read_text().strip(), 'Required A08 eleven review lost during export'
+          required_twelve = Path('/tmp/tarvoka-a08-required-twelve')
+          if required_twelve.is_file():
+              assert info.get('a08_satin_review') == required_twelve.read_text().strip(), 'Required A08 twelve review lost during export'
+          required_profile = Path('/tmp/tarvoka-a08-required-profile')
+          if required_profile.is_file():
+              assert info.get('a08_rounded_profile') == required_profile.read_text().strip(), 'Required A08 rounded profile lost during export'
+          required_ventral = Path('/tmp/tarvoka-a08-required-ventral-review')
+          if required_ventral.is_file():
+              assert info.get('a08_ventral_review') == required_ventral.read_text().strip(), 'Required A08 ventral review lost during export'
+          required_neutral = Path('/tmp/tarvoka-a08-required-neutral-review')
+          if required_neutral.is_file():
+              assert info.get('a08_neutral_review') == required_neutral.read_text().strip(), 'Required A08 neutral review lost during export'
+          required_wing = Path('/tmp/tarvoka-a08-required-wing-review')
+          if required_wing.is_file():
+              assert info.get('a08_wing_review') == required_wing.read_text().strip(), 'Required A08 wing review lost during export'
           required_exhaust = Path('/tmp/tarvoka-a08-required-exhaust-review')
           if required_exhaust.is_file():
               assert info.get('a08_exhaust_review') == required_exhaust.read_text().strip(), 'Required A08 exhaust capability lost during export'
@@ -3480,6 +4079,40 @@ jobs:
                   assert pointer_replay.is_file() and 'guard_jaw_sha256' in info and 'guard_lower_mask_sha256' in info
                   info["guard_pointer_audit_sha256"] = hashlib.sha256(pointer_audit.read_bytes()).hexdigest()
                   info["guard_pointer_replay_sha256"] = hashlib.sha256(pointer_replay.read_bytes()).hexdigest()
+              if "guard_mask_studio_modes_sha256" in info:
+                  mode_root = Path("/tmp/tarvoka-guard-mask-modes")
+                  for filename,key in (("check_guard_mask_studio_modes_webgl.cjs","guard_mask_mode_replay_sha256"),("review_guard_mask_studio_modes.py","guard_mask_mode_audit_sha256")):
+                      resource = mode_root / filename
+                      assert resource.is_file(), filename
+                      info[key] = hashlib.sha256(resource.read_bytes()).hexdigest()
+              if "guard_ear_panel_sha256" in info:
+                  assert "guard_helmet_panel_sha256" in info and "guard_mask_studio_modes_sha256" in info
+                  panel_root = Path("/tmp/tarvoka-guard-panel-modes")
+                  for filename,key in (("check_guard_ear_panel_webgl.cjs","guard_ear_panel_replay_sha256"),("review_guard_ear_panel_webgl.py","guard_ear_panel_audit_sha256")):
+                      resource = panel_root / filename
+                      assert resource.is_file(), filename
+                      info[key] = hashlib.sha256(resource.read_bytes()).hexdigest()
+              if "guard_visor_laminate_sha256" in info:
+                  assert "guard_helmet_panel_sha256" in info and "guard_ear_panel_sha256" in info
+                  visor_root = Path("/tmp/tarvoka-guard-visor-replay")
+                  for filename,key in (("check_guard_visor_laminate_webgl.cjs","guard_visor_laminate_replay_sha256"),("review_guard_visor_laminate_webgl.py","guard_visor_laminate_audit_sha256")):
+                      resource = visor_root / filename
+                      assert resource.is_file(), filename
+                      info[key] = hashlib.sha256(resource.read_bytes()).hexdigest()
+              if "guard_chest_panel_sha256" in info:
+                  assert all(k in info for k in ("guard_helmet_panel_sha256","guard_ear_panel_sha256","guard_visor_laminate_sha256","guard_mask_studio_modes_sha256"))
+                  chest_root = Path("/tmp/tarvoka-guard-chest-replay")
+                  for filename,key in (("check_guard_chest_panel_webgl.cjs","guard_chest_panel_replay_sha256"),("review_guard_chest_panel_webgl.py","guard_chest_panel_audit_sha256")):
+                      resource = chest_root / filename
+                      assert resource.is_file(), filename
+                      info[key] = hashlib.sha256(resource.read_bytes()).hexdigest()
+              if "guard_pack_textile_sha256" in info:
+                  assert all(k in info for k in ("guard_helmet_panel_sha256","guard_ear_panel_sha256","guard_visor_laminate_sha256","guard_chest_panel_sha256","guard_mask_studio_modes_sha256"))
+                  textile_root = Path("/tmp/tarvoka-guard-pack-textile-replay")
+                  for filename,key in (("check_guard_pack_textile_webgl.cjs","guard_pack_textile_replay_sha256"),("review_guard_pack_textile_webgl.py","guard_pack_textile_audit_sha256")):
+                      resource = textile_root / filename
+                      assert resource.is_file(), filename
+                      info[key] = hashlib.sha256(resource.read_bytes()).hexdigest()
           else:
               assert 'func _guard_entry_evidence()' not in adapter_text, 'Missing required Guard provenance receipt'
           (root / 'studio-version.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
@@ -3516,17 +4149,45 @@ jobs:
               ('revision-estructural', 'Estructural · revisión', 'a08_optional_review'),
               ('revision-cabina', 'Cabina · revisión', 'a08_cockpit_review'),
               ('revision-motores', 'Motores · revisión', 'a08_exhaust_review'),
+              ('revision-paneles', 'Paneles · revisión', 'a08_neutral_review'),
+              ('revision-alas', 'Alas · revisión', 'a08_wing_review'),
+              ('revision-ventral', 'Vientre · revisión', 'a08_ventral_review'),
+              ('revision-rejillas', 'Rejillas · revisión', 'a08_relief_review'),
+              ('revision-refuerzos', 'Refuerzos · revisión', 'a08_aft_review'),
+              ('revision-piel', 'Piel · revisión', 'a08_skin_review'),
+              ('revision-dorsal', 'Actuadores · revisión', 'a08_dorsal_review'),
+              ('revision-satinado', 'Mandos satinados · revisión', 'a08_satin_review'),
           ]
           a08_menu = ''
           if info.get('a08_optional_review') == 'structural-v1':
               links = []
               for mode, label, capability in a08_modes:
-                  if mode and info.get(capability) != ('structural-v1' if mode == 'revision-estructural' else 'conformal-v1'):
+                  expected_mode = {'revision-estructural':'structural-v1','revision-paneles':'neutral-v1','revision-alas':'wing-v1','revision-ventral':'ventral-v1','revision-rejillas':'relief-v1','revision-refuerzos':'aft-v1','revision-piel':'skin-v1','revision-dorsal':'dorsal-v1','revision-satinado':'satin-v1'}.get(mode,'conformal-v1')
+                  if mode and info.get(capability) != expected_mode:
                       continue
+                  if mode == 'revision-ventral' and (info.get('a08_wing_review') != 'wing-v1' or not re.fullmatch('[a-f0-9]{64}',info.get('a08_ventral_source_sha256',''))):
+                      continue
+                  if mode in ('revision-rejillas','revision-refuerzos','revision-piel','revision-dorsal','revision-satinado'):
+                      if info.get('a08_ventral_review')!='ventral-v1' or info.get('a08_wing_review')!='wing-v1' or info.get('a08_relief_review')!='relief-v1':
+                          continue
+                      keys=['a08_ventral_source_sha256','a08_ventral_stack_source_sha256','a08_relief_source_sha256']
+                      if mode in ('revision-refuerzos','revision-piel','revision-dorsal','revision-satinado'):keys.append('a08_aft_source_sha256')
+                      if mode in ('revision-piel','revision-dorsal','revision-satinado'):
+                          if info.get('a08_aft_review')!='aft-v1':continue
+                          keys.append('a08_skin_source_sha256')
+                      if mode in ('revision-dorsal','revision-satinado'):
+                          if info.get('a08_skin_review')!='skin-v1':continue
+                          keys.append('a08_dorsal_source_sha256')
+                      if mode=='revision-satinado':
+                          if info.get('a08_dorsal_review')!='dorsal-v1':continue
+                          keys.append('a08_satin_source_sha256')
+                      if not all(re.fullmatch('[a-f0-9]{64}',info.get(key,'')) for key in keys):continue
                   href = '?unidad=a08' + ('&amp;arte=' + mode if mode else '')
                   links.append('<a data-a08-mode="' + mode + '" href="' + href + '">' + html.escape(label) + '</a>')
               if info.get('a08_engine_macro') == 'rear-pair-v1' and info.get('a08_exhaust_review') == 'conformal-v1':
                   links.append('<a data-a08-view="motores" href="?unidad=a08&amp;arte=revision-motores&amp;vista=motores">Motores · acercamiento</a>')
+              if info.get('a08_rounded_profile')=='rounded-v1' and info.get('a08_satin_review')=='satin-v1' and re.fullmatch('[a-f0-9]{64}',info.get('a08_rounded_profile_source_sha256','')) and any('data-a08-mode="revision-satinado"' in link for link in links):
+                  links.append('<a data-a08-profile="refinado" href="?unidad=a08&amp;arte=revision-satinado&amp;morro=refinado">Morro refinado · revisión</a>')
               a08_menu = '<section id="tarvoka-a08-review-menu" hidden aria-label="Acabados de A08"><strong>Acabados A08 · no finales</strong>' + ''.join(links) + '</section>'
           a02_menu = """<script>
           (() => {
@@ -3558,6 +4219,8 @@ jobs:
               const links = [...a08ReviewMenu.querySelectorAll('a[data-a08-mode]')];
               const active = links.some(link => link.dataset.a08Mode === requested) ? requested : '';
               const macroLink = a08ReviewMenu.querySelector('a[data-a08-view="motores"]');
+              const profileLink = a08ReviewMenu.querySelector('a[data-a08-profile="refinado"]');
+              const profileActive = !!profileLink && active === 'revision-satinado' && (query.get('morro') || '').trim().toLowerCase() === 'refinado';
               const macroActive = !!macroLink && active === 'revision-motores' && (query.get('vista') || '').trim().toLowerCase() === 'motores';
               a08ReviewMenu.style.cssText = 'display:grid;gap:5px;padding:7px 0;border-top:1px solid #e1c275';
               for (const link of links) {
@@ -3566,7 +4229,7 @@ jobs:
                 if (mode) target.set('arte',mode);
                 link.href = '?' + target.toString();
                 link.style.cssText = 'display:block;padding:9px 8px;color:#ffe5a0;background:#111d2e;border:1px solid #e1c275;border-radius:4px;text-decoration:none;min-height:24px';
-                if (mode === active && !macroActive) {
+                if (mode === active && !macroActive && !profileActive) {
                   link.setAttribute('aria-current','page');
                   link.style.fontWeight = '700';
                   link.style.background = '#394355';
@@ -3579,6 +4242,15 @@ jobs:
                   macroLink.setAttribute('aria-current','page');
                   macroLink.style.fontWeight = '700';
                   macroLink.style.background = '#394355';
+                }
+              }
+              if (profileLink) {
+                profileLink.href = '?' + new URLSearchParams({unidad:alias,arte:'revision-satinado',morro:'refinado'}).toString();
+                profileLink.style.cssText = 'display:block;padding:9px 8px;color:#ffe5a0;background:#111d2e;border:1px solid #e1c275;border-radius:4px;text-decoration:none;min-height:24px';
+                if (profileActive) {
+                  profileLink.setAttribute('aria-current','page');
+                  profileLink.style.fontWeight = '700';
+                  profileLink.style.background = '#394355';
                 }
               }
               a08ReviewMenu.hidden = false;
@@ -3604,6 +4276,12 @@ jobs:
               output.write('m03_controls_sha256=' + info.get('m03_controls_sha256', '') + '\n')
               output.write('m03_frame_sha256=' + info.get('m03_frame_sha256', '') + '\n')
               output.write('guard_navigation_sha256=' + info.get('guard_navigation_sha256', '') + '\n')
+              output.write('guard_mask_studio_modes_sha256=' + info.get('guard_mask_studio_modes_sha256', '') + '\n')
+              output.write('guard_ear_panel_sha256=' + info.get('guard_ear_panel_sha256', '') + '\n')
+              output.write('guard_visor_laminate_sha256=' + info.get('guard_visor_laminate_sha256', '') + '\n')
+              output.write('guard_chest_panel_sha256=' + info.get('guard_chest_panel_sha256', '') + '\n')
+              output.write('guard_pack_textile_sha256=' + info.get('guard_pack_textile_sha256', '') + '\n')
+              output.write('guard_helmet_panel_sha256=' + info.get('guard_helmet_panel_sha256', '') + '\n')
               output.write('a07_edition=' + info.get('a07', '') + '\n')
               output.write('a08_edition=' + info.get('a08', '') + '\n')
               output.write('a08_source_sha256=' + info.get('a08_source_sha256', '') + '\n')
@@ -3611,6 +4289,26 @@ jobs:
               output.write('a08_exhaust_source_sha256=' + info.get('a08_exhaust_source_sha256', '') + '\n')
               output.write('a08_exhaust_review=' + info.get('a08_exhaust_review', '') + '\n')
               output.write('a08_engine_macro=' + info.get('a08_engine_macro', '') + '\n')
+              output.write('a08_neutral_source_sha256=' + info.get('a08_neutral_source_sha256', '') + '\n')
+              output.write('a08_neutral_review=' + info.get('a08_neutral_review', '') + '\n')
+              output.write('a08_wing_seated_source_sha256=' + info.get('a08_wing_seated_source_sha256', '') + '\n')
+              output.write('a08_wing_source_sha256=' + info.get('a08_wing_source_sha256', '') + '\n')
+              output.write('a08_wing_review=' + info.get('a08_wing_review', '') + '\n')
+              output.write('a08_ventral_source_sha256=' + info.get('a08_ventral_source_sha256', '') + '\n')
+              output.write('a08_ventral_review=' + info.get('a08_ventral_review', '') + '\n')
+              output.write('a08_ventral_stack_source_sha256=' + info.get('a08_ventral_stack_source_sha256', '') + '\n')
+              output.write('a08_relief_source_sha256=' + info.get('a08_relief_source_sha256', '') + '\n')
+              output.write('a08_relief_review=' + info.get('a08_relief_review', '') + '\n')
+              output.write('a08_aft_source_sha256=' + info.get('a08_aft_source_sha256', '') + '\n')
+              output.write('a08_aft_review=' + info.get('a08_aft_review', '') + '\n')
+              output.write('a08_skin_source_sha256=' + info.get('a08_skin_source_sha256', '') + '\n')
+              output.write('a08_skin_review=' + info.get('a08_skin_review', '') + '\n')
+              output.write('a08_dorsal_source_sha256=' + info.get('a08_dorsal_source_sha256', '') + '\n')
+              output.write('a08_dorsal_review=' + info.get('a08_dorsal_review', '') + '\n')
+              output.write('a08_satin_source_sha256=' + info.get('a08_satin_source_sha256', '') + '\n')
+              output.write('a08_satin_review=' + info.get('a08_satin_review', '') + '\n')
+              output.write('a08_rounded_profile=' + info.get('a08_rounded_profile', '') + '\n')
+              output.write('a08_rounded_profile_source_sha256=' + info.get('a08_rounded_profile_source_sha256', '') + '\n')
               output.write('a07_source_sha256=' + info.get('a07_source_sha256', '') + '\n')
               output.write('medic_revision=' + info['medic_preview_revision'] + '\n')
               output.write('medic_sculpt_sha=' + info['medic_preview_sculpt_sha256'] + '\n')
@@ -3621,6 +4319,179 @@ jobs:
               output.write('sniper_kit_sha=' + info['sniper_preview_kit_sha256'] + '\n')
           print('Verified shared Studio export source:', info['engineer'], commit, 'A07:', info.get('a07', 'not included'))
           PY
+
+      - name: Verify A08 in the same native WebGL Studio
+        id: a08_browser
+        shell: bash
+        env:
+          EXPECTED_A08_FINISH: ${{ steps.studio_identity.outputs.a08_finish_source_sha256 }}
+          EXPECTED_A08_EXHAUST: ${{ steps.studio_identity.outputs.a08_exhaust_source_sha256 }}
+          EXPECTED_A08_EXHAUST_REVIEW: ${{ steps.studio_identity.outputs.a08_exhaust_review }}
+          EXPECTED_A08_ENGINE_MACRO: ${{ steps.studio_identity.outputs.a08_engine_macro }}
+          EXPECTED_A08_NEUTRAL: ${{ steps.studio_identity.outputs.a08_neutral_source_sha256 }}
+          EXPECTED_A08_NEUTRAL_REVIEW: ${{ steps.studio_identity.outputs.a08_neutral_review }}
+          EXPECTED_A08_WING_SEATED: ${{ steps.studio_identity.outputs.a08_wing_seated_source_sha256 }}
+          EXPECTED_A08_WING: ${{ steps.studio_identity.outputs.a08_wing_source_sha256 }}
+          EXPECTED_A08_WING_REVIEW: ${{ steps.studio_identity.outputs.a08_wing_review }}
+          EXPECTED_A08_VENTRAL: ${{ steps.studio_identity.outputs.a08_ventral_source_sha256 }}
+          EXPECTED_A08_VENTRAL_REVIEW: ${{ steps.studio_identity.outputs.a08_ventral_review }}
+          EXPECTED_A08_STACK: ${{ steps.studio_identity.outputs.a08_ventral_stack_source_sha256 }}
+          EXPECTED_A08_RELIEF: ${{ steps.studio_identity.outputs.a08_relief_source_sha256 }}
+          EXPECTED_A08_RELIEF_REVIEW: ${{ steps.studio_identity.outputs.a08_relief_review }}
+          EXPECTED_A08_AFT: ${{ steps.studio_identity.outputs.a08_aft_source_sha256 }}
+          EXPECTED_A08_AFT_REVIEW: ${{ steps.studio_identity.outputs.a08_aft_review }}
+          EXPECTED_A08_SKIN: ${{ steps.studio_identity.outputs.a08_skin_source_sha256 }}
+          EXPECTED_A08_SKIN_REVIEW: ${{ steps.studio_identity.outputs.a08_skin_review }}
+          EXPECTED_A08_DORSAL: ${{ steps.studio_identity.outputs.a08_dorsal_source_sha256 }}
+          EXPECTED_A08_DORSAL_REVIEW: ${{ steps.studio_identity.outputs.a08_dorsal_review }}
+          EXPECTED_A08_SATIN: ${{ steps.studio_identity.outputs.a08_satin_source_sha256 }}
+          EXPECTED_A08_SATIN_REVIEW: ${{ steps.studio_identity.outputs.a08_satin_review }}
+          EXPECTED_A08_PROFILE: ${{ steps.studio_identity.outputs.a08_rounded_profile_source_sha256 }}
+          EXPECTED_A08_PROFILE_REVIEW: ${{ steps.studio_identity.outputs.a08_rounded_profile }}
+          A08_PROFILE_SOURCE_FILE: scripts/ui/A08ForwardProfilePrototype.gd
+          A08_PROFILE_EVIDENCE_DIR: build/qa/a08-browser/profile
+          EXPECTED_SOURCE: ${{ steps.studio_identity.outputs.source_commit }}
+          EXPECTED_BUNDLE: ${{ steps.studio_identity.outputs.bundle_sha256 }}
+        run: |
+          set -euo pipefail
+          if [ ! -s scripts/ui/A08BomberV1.gd ]; then exit 0; fi
+          # The sixth mode is now part of this source; do not silently omit it.
+          test "$EXPECTED_A08_WING_REVIEW" = wing-v1
+          mkdir -p build/qa/a08-browser
+          npm install --no-save playwright-core pngjs
+          python3 -m http.server 8129 --directory build/web > /tmp/a08-browser-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          test -s /tmp/tarvoka-check-a08.cjs
+          sha256sum -c /tmp/tarvoka-a08-auditor.sha256
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8129/studio-version.json -o /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8129/studio-version.json -o /dev/null
+          cp /tmp/tarvoka-check-a08.cjs build/qa/a08-browser/check-a08.cjs
+          cp build/web/studio-version.json build/qa/a08-browser/studio-version.json
+          node build/qa/a08-browser/check-a08.cjs
+          if [[ "$EXPECTED_A08_VENTRAL_REVIEW" == ventral-v1 ]]; then
+            test -s /tmp/tarvoka-check-a08-ventral.cjs
+            cp /tmp/tarvoka-check-a08-ventral.cjs build/qa/a08-browser/check-ventral.cjs
+            node build/qa/a08-browser/check-ventral.cjs
+            test -s build/qa/a08-browser/ventral/receipt.json
+          fi
+          if [[ "${EXPECTED_A08_RELIEF_REVIEW:-}" == relief-v1 ]]; then
+            test "$EXPECTED_A08_AFT_REVIEW" = aft-v1
+            cp /tmp/tarvoka-a08-layered/check_a08_shared_webgl.cjs /tmp/tarvoka-a08-layered/check_a08_ventral_webgl.cjs build/qa/a08-browser/
+            cmp -s build/qa/a08-browser/check_a08_shared_webgl.cjs build/qa/a08-browser/check-a08.cjs
+            cmp -s build/qa/a08-browser/check_a08_ventral_webgl.cjs build/qa/a08-browser/check-ventral.cjs
+            PYTHONPATH=/tmp/tarvoka-a08-layered python3 - <<'PY'
+          import json,os,hashlib
+          from pathlib import Path
+          from review_a08_pck import inspect_pack,SIX_MODE_EXTRA
+          manifest=json.loads(Path('build/web/studio-version.json').read_text())
+          pack=Path('build/web/index.pck').read_bytes()
+          digest=hashlib.sha256(pack).hexdigest()
+          assert manifest['source_commit']==os.environ['EXPECTED_SOURCE'] and digest==manifest['bundle_sha256']==os.environ['EXPECTED_BUNDLE']
+          extras=[*SIX_MODE_EXTRA,'A08VentralServiceReview','A08VentralDetailStack','A08VentralReliefReview','A08AftVentralRailsReview']
+          if os.environ.get('EXPECTED_A08_SKIN_REVIEW')=='skin-v1':extras.append('A08VentralSkinDetailReview')
+          if os.environ.get('EXPECTED_A08_DORSAL_REVIEW')=='dorsal-v1':
+              assert extras[-1]=='A08VentralSkinDetailReview'
+              extras.append('A08DorsalControlFairingsReview')
+          if os.environ.get('EXPECTED_A08_SATIN_REVIEW')=='satin-v1':
+              assert extras[-1]=='A08DorsalControlFairingsReview'
+              extras.append('A08ControlSurfaceSatinReview')
+          if os.environ.get('EXPECTED_A08_PROFILE_REVIEW'):
+              assert os.environ['EXPECTED_A08_PROFILE_REVIEW']=='rounded-v1' and extras[-1]=='A08ControlSurfaceSatinReview'
+              assert manifest['a08_rounded_profile_source_sha256']==os.environ['EXPECTED_A08_PROFILE']
+              assert manifest['a08_rounded_profile_source_sha256']==hashlib.sha256(Path('scripts/ui/A08ForwardProfilePrototype.gd').read_bytes()).hexdigest()
+              extras.append('A08ForwardProfilePrototype')
+          compiled=inspect_pack(pack,True,extras)
+          assert len(compiled['resources'])==2*(2+len(extras))
+          Path('build/qa/a08-browser/layered-pck.json').write_text(json.dumps(dict(source_commit=manifest['source_commit'],bundle_sha256=digest,**compiled),indent=2)+'\n')
+          print('PASS A08 LAYERED COMPOSED PCK',len(compiled['resources']))
+          PY
+            if [[ "${EXPECTED_A08_RELIEF_REVIEW:-}" == relief-v1 ]]; then
+              cp "/tmp/tarvoka-a08-layered/check_a08_nine_mode_webgl.cjs" build/qa/a08-browser/
+              node "build/qa/a08-browser/check_a08_nine_mode_webgl.cjs"
+              test -s "build/qa/a08-browser/nine/receipt.json"
+            fi
+            if [[ "${EXPECTED_A08_SKIN_REVIEW:-}" == skin-v1 ]]; then
+              cp "/tmp/tarvoka-a08-layered/check_a08_ten_mode_webgl.cjs" build/qa/a08-browser/
+              node "build/qa/a08-browser/check_a08_ten_mode_webgl.cjs"
+              test -s "build/qa/a08-browser/ten/receipt.json"
+            fi
+            if [[ "${EXPECTED_A08_DORSAL_REVIEW:-}" == dorsal-v1 ]]; then
+              cp "/tmp/tarvoka-a08-layered/check_a08_eleven_mode_webgl.cjs" build/qa/a08-browser/
+              node "build/qa/a08-browser/check_a08_eleven_mode_webgl.cjs"
+              test -s "build/qa/a08-browser/eleven/receipt.json"
+            fi
+
+            if [[ "${EXPECTED_A08_SATIN_REVIEW:-}" == satin-v1 ]]; then
+              cp "/tmp/tarvoka-a08-layered/check_a08_twelve_mode_webgl.cjs" build/qa/a08-browser/
+              node "build/qa/a08-browser/check_a08_twelve_mode_webgl.cjs"
+              test -s "build/qa/a08-browser/twelve/receipt.json"
+            fi
+            if [[ "${EXPECTED_A08_PROFILE_REVIEW:-}" == rounded-v1 ]]; then
+              cp "/tmp/tarvoka-a08-layered/check_a08_rounded_profile_webgl.cjs" build/qa/a08-browser/
+              node "build/qa/a08-browser/check_a08_rounded_profile_webgl.cjs"
+              test -s "$A08_PROFILE_EVIDENCE_DIR/receipt.json"
+            fi
+          fi
+          (
+            cd build/qa/a08-browser
+            files=(check-a08.cjs studio-version.json)
+            if [[ "$EXPECTED_A08_VENTRAL_REVIEW" == ventral-v1 ]]; then
+              files+=(check-ventral.cjs ventral/receipt.json)
+            fi
+            if [[ "${EXPECTED_A08_RELIEF_REVIEW:-}" == relief-v1 ]]; then
+              files+=(check_a08_shared_webgl.cjs check_a08_ventral_webgl.cjs layered-pck.json)
+              if [[ "${EXPECTED_A08_RELIEF_REVIEW:-}" == relief-v1 ]]; then
+                files+=(check_a08_nine_mode_webgl.cjs nine/receipt.json)
+              fi
+              if [[ "${EXPECTED_A08_SKIN_REVIEW:-}" == skin-v1 ]]; then
+                files+=(check_a08_ten_mode_webgl.cjs ten/receipt.json)
+              fi
+              if [[ "${EXPECTED_A08_DORSAL_REVIEW:-}" == dorsal-v1 ]]; then
+                files+=(check_a08_eleven_mode_webgl.cjs eleven/receipt.json)
+              fi
+
+              if [[ "${EXPECTED_A08_SATIN_REVIEW:-}" == satin-v1 ]]; then
+                files+=(check_a08_twelve_mode_webgl.cjs twelve/receipt.json)
+              fi
+              if [[ "${EXPECTED_A08_PROFILE_REVIEW:-}" == rounded-v1 ]]; then
+                files+=(check_a08_rounded_profile_webgl.cjs profile/receipt.json)
+              fi
+            fi
+            sha256sum "${files[@]}" > SHA256SUMS
+            sha256sum -c SHA256SUMS
+            printf 'replay_sha256=%s\n' "$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          )
+      - name: Preserve exact A08 browser replay for public deployment
+        if: steps.studio_identity.outputs.a08_edition != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-a08-webgl-replay
+          path: build/qa/a08-browser/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Archive A08 shared native and browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-a08-shared-studio-webgl
+          path: |
+            build/qa/a08-browser/
+            build/qa/a08-v1/a08-shared-studio.png
+            /tmp/a08-studio-pages.log
+          if-no-files-found: warn
+      # Preserve failed candidates for exact replay; never label them tested.
+      - name: Archive exact A08 pull request candidate bundle
+        if: always() && github.event_name == 'pull_request' && steps.studio_identity.outputs.source_commit == github.event.pull_request.head.sha
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-a08-priority-candidate-package
+          path: build/web/
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Capture real Engineer WebGL canvas in Chromium
         shell: bash
@@ -4000,6 +4871,51 @@ jobs:
           curl -fsS http://127.0.0.1:8139/studio-version.json -o /dev/null
           node /tmp/tarvoka-guard-lower-face-webgl.cjs 2>&1 | tee build/qa/guard-lower-face-webgl/pointer.log
           grep -Fq 'PASS GUARD LOWER FACE REAL WEBGL POINTER' build/qa/guard-lower-face-webgl/pointer.log
+          if grep -Fq 'result["face_camera"]=' scripts/ui/BastionStudioAdapter.gd; then
+            grep -Fq 'PASS GUARD REAL LOD8 FACIAL FOCUS' build/qa/guard-lower-face-webgl/pointer.log
+            test -s build/qa/guard-face-focus-webgl/report.json
+            cp build/web/studio-version.json build/qa/guard-face-focus-webgl/
+          fi
+          if grep -Fq '"guard_lower_body_sha256"' build/web/studio-version.json; then
+            grep -Fq 'PASS GUARD LOWER BODY REAL WEBGL POINTER' build/qa/guard-lower-face-webgl/pointer.log
+            test -s build/qa/guard-lower-body-webgl/report.json
+            cp /tmp/tarvoka-guard-lower-face-webgl.cjs /tmp/tarvoka-guard-lower-face-webgl.sha256 build/web/studio-version.json build/qa/guard-lower-body-webgl/
+            cp build/qa/guard-lower-face-webgl/pointer.log build/qa/guard-lower-body-webgl/
+            test -s /tmp/tarvoka-guard-pointer-audit.py
+            test -x /tmp/tarvoka-guard-audit-venv/bin/python
+            /tmp/tarvoka-guard-audit-venv/bin/python /tmp/tarvoka-guard-pointer-audit.py build/qa/guard-lower-body-webgl --lower-body --commit "$(cat /tmp/tarvoka-studio-source-sha)" --bundle build/web/index.pck > /tmp/guard-lower-body-pointer-independent.json
+            cp /tmp/guard-lower-body-pointer-independent.json /tmp/tarvoka-guard-pointer-audit.py build/qa/guard-lower-body-webgl/
+          fi
+          if grep -Fq '"guard_head_comparison_sha256"' build/web/studio-version.json; then
+            grep -Fq 'PASS GUARD COMBINED HEAD BODY REAL WEBGL POINTER' build/qa/guard-lower-face-webgl/pointer.log
+            test -s build/qa/guard-head-comparison-webgl/report.json
+            cp /tmp/tarvoka-guard-lower-face-webgl.cjs /tmp/tarvoka-guard-lower-face-webgl.sha256 build/web/studio-version.json build/qa/guard-head-comparison-webgl/
+            cp build/qa/guard-lower-face-webgl/pointer.log build/qa/guard-head-comparison-webgl/
+            test -s /tmp/tarvoka-guard-pointer-audit.py
+            test -x /tmp/tarvoka-guard-audit-venv/bin/python
+            /tmp/tarvoka-guard-audit-venv/bin/python /tmp/tarvoka-guard-pointer-audit.py build/qa/guard-head-comparison-webgl --combined-head --commit "$(cat /tmp/tarvoka-studio-source-sha)" --bundle build/web/index.pck > /tmp/guard-head-pointer-independent.json
+            cp /tmp/guard-head-pointer-independent.json /tmp/tarvoka-guard-pointer-audit.py build/qa/guard-head-comparison-webgl/
+          fi
+          if grep -Fq '"guard_shell_comparison_sha256"' build/web/studio-version.json; then
+            grep -Fq 'PASS GUARD THREE INDEPENDENT COMPARISONS WEBGL POINTER' build/qa/guard-lower-face-webgl/pointer.log
+            test -s build/qa/guard-shell-comparison-webgl/report.json
+            cp /tmp/tarvoka-guard-lower-face-webgl.cjs /tmp/tarvoka-guard-lower-face-webgl.sha256 build/web/studio-version.json build/qa/guard-shell-comparison-webgl/
+            cp build/qa/guard-lower-face-webgl/pointer.log build/qa/guard-shell-comparison-webgl/
+            test -s /tmp/tarvoka-guard-pointer-audit.py
+            test -x /tmp/tarvoka-guard-audit-venv/bin/python
+            /tmp/tarvoka-guard-audit-venv/bin/python /tmp/tarvoka-guard-pointer-audit.py build/qa/guard-shell-comparison-webgl --combined-shell --commit "$(cat /tmp/tarvoka-studio-source-sha)" --bundle build/web/index.pck > /tmp/guard-shell-pointer-independent.json
+            cp /tmp/guard-shell-pointer-independent.json /tmp/tarvoka-guard-pointer-audit.py build/qa/guard-shell-comparison-webgl/
+          fi
+          if grep -Fq '"guard_mask_surface_sha256"' build/web/studio-version.json; then
+            grep -Fq 'PASS GUARD FOUR INDEPENDENT COMPARISONS WEBGL POINTER' build/qa/guard-lower-face-webgl/pointer.log
+            test -s build/qa/guard-mask-surface-webgl/report.json
+            cp /tmp/tarvoka-guard-lower-face-webgl.cjs /tmp/tarvoka-guard-lower-face-webgl.sha256 build/web/studio-version.json build/qa/guard-mask-surface-webgl/
+            cp build/qa/guard-lower-face-webgl/pointer.log build/qa/guard-mask-surface-webgl/
+            test -s /tmp/tarvoka-guard-pointer-audit.py
+            test -x /tmp/tarvoka-guard-audit-venv/bin/python
+            /tmp/tarvoka-guard-audit-venv/bin/python /tmp/tarvoka-guard-pointer-audit.py build/qa/guard-mask-surface-webgl --combined-mask --commit "$(cat /tmp/tarvoka-studio-source-sha)" --bundle build/web/index.pck > /tmp/guard-mask-pointer-independent.json
+            cp /tmp/guard-mask-pointer-independent.json /tmp/tarvoka-guard-pointer-audit.py build/qa/guard-mask-surface-webgl/
+          fi
           if test -s /tmp/tarvoka-guard-pointer-audit.py; then
             test -x /tmp/tarvoka-guard-audit-venv/bin/python
             /tmp/tarvoka-guard-audit-venv/bin/python /tmp/tarvoka-guard-pointer-audit.py build/qa/guard-lower-face-webgl --commit "$(cat /tmp/tarvoka-studio-source-sha)" --bundle build/web/index.pck > /tmp/guard-pointer-independent.json
@@ -4015,12 +4931,346 @@ jobs:
             echo 'Missing required independent Guard pointer audit' >&2
             exit 1
           fi
+      - name: Verify optional Guard four-mode mask using actual shared export
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! grep -Fq '"guard_mask_studio_modes_sha256"' build/web/studio-version.json; then
+            if grep -Fq 'InfantryGuardMaskStudioModes.gd' scripts/ui/BastionStudioAdapter.gd; then
+              echo 'Missing four-mode mask export provenance' >&2
+              exit 1
+            fi
+            exit 0
+          fi
+          mode_dir=/tmp/tarvoka-guard-mask-modes
+          out=build/qa/guard-mask-studio-webgl
+          mkdir -p "$out"
+          (cd "$mode_dir" && sha256sum -c SHA256SUMS)
+          cmp "$mode_dir/check_guard_lower_face_webgl.cjs" /tmp/tarvoka-guard-lower-face-webgl.cjs
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          m=json.loads(Path('build/web/studio-version.json').read_text())
+          root=Path('/tmp/tarvoka-guard-mask-modes')
+          for n,k in (('check_guard_mask_studio_modes_webgl.cjs','guard_mask_mode_replay_sha256'),('review_guard_mask_studio_modes.py','guard_mask_mode_audit_sha256')):
+              assert hashlib.sha256((root/n).read_bytes()).hexdigest()==m[k]
+          PY
+          python3 -m http.server 8139 --bind 127.0.0.1 --directory build/web > /tmp/guard-mask-mode-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8139/studio-version.json -o /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8139/studio-version.json -o /dev/null
+          node "$mode_dir/check_guard_mask_studio_modes_webgl.cjs" 2>&1 | tee "$out/pointer.log"
+          grep -Fq 'PASS GUARD FOUR NATIVE MASK STUDIO MODES REAL WEBGL POINTER' "$out/pointer.log"
+          test -x /tmp/tarvoka-guard-audit-venv/bin/python
+          cp build/web/studio-version.json "$out/"
+          /tmp/tarvoka-guard-audit-venv/bin/python "$mode_dir/review_guard_mask_studio_modes.py" "$out" --commit "$(cat /tmp/tarvoka-studio-source-sha)" --bundle build/web/index.pck | tee "$out/independent-audit.json"
+          python3 -c 'import json; r=json.load(open("build/qa/guard-mask-studio-webgl/independent-audit.json")); assert r["bundle_checked"] is True and r["frames"] == 18 and len(r["packed_scripts"]["resources"]) == 24'
+          cp "$mode_dir"/*.cjs "$mode_dir"/*.py "$mode_dir/SHA256SUMS" "$out/"
+          replay=build/qa/guard-mask-mode-replay
+          mkdir -p "$replay"
+          cp "$mode_dir"/*.cjs "$mode_dir"/*.py build/web/studio-version.json scripts/ui/InfantryGuardMaskStudioModes.gd "$out/independent-audit.json" "$replay/"
+          (cd "$replay" && sha256sum *.cjs *.py *.gd *.json > SHA256SUMS)
+      - name: Preserve exact tested Guard four-mode replay for public confirmation
+        if: steps.studio_identity.outputs.guard_mask_studio_modes_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-mask-mode-replay
+          path: build/qa/guard-mask-mode-replay/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Archive optional Guard four-mode mask WebGL evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-mask-studio-modes-webgl
+          path: build/qa/guard-mask-studio-webgl/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Verify optional Guard ear and helmet PBR in actual shared export
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! grep -Fq '"guard_ear_panel_sha256"' build/web/studio-version.json; then
+            if grep -Fq 'InfantryGuardEarPanelReview.gd' scripts/ui/BastionStudioAdapter.gd; then
+              echo 'Missing ear panel export provenance' >&2
+              exit 1
+            fi
+            exit 0
+          fi
+          panel=/tmp/tarvoka-guard-panel-modes
+          out=build/qa/guard-ear-panel-webgl
+          mkdir -p "$out"
+          (cd "$panel" && sha256sum -c SHA256SUMS)
+          cmp "$panel/check_guard_lower_face_webgl.cjs" /tmp/tarvoka-guard-lower-face-webgl.cjs
+          cmp "$panel/review_guard_mask_studio_modes.py" /tmp/tarvoka-guard-mask-modes/review_guard_mask_studio_modes.py
+          python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          m=json.loads(Path('build/web/studio-version.json').read_text())
+          root=Path('/tmp/tarvoka-guard-panel-modes')
+          for file,key in (('check_guard_ear_panel_webgl.cjs','guard_ear_panel_replay_sha256'),('review_guard_ear_panel_webgl.py','guard_ear_panel_audit_sha256'),('review_guard_mask_studio_modes.py','guard_mask_mode_audit_sha256')):
+              assert hashlib.sha256((root/file).read_bytes()).hexdigest()==m[key]
+          PY
+          python3 -m http.server 8139 --bind 127.0.0.1 --directory build/web >/tmp/guard-panel-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8139/studio-version.json -o /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8139/studio-version.json -o /dev/null
+          node "$panel/check_guard_ear_panel_webgl.cjs" 2>&1 | tee "$out/pointer.log"
+          grep -Fq 'PASS GUARD EAR PANEL REAL WEBGL POINTER' "$out/pointer.log"
+          cp build/web/studio-version.json "$out/"
+          /tmp/tarvoka-guard-audit-venv/bin/python "$panel/review_guard_ear_panel_webgl.py" "$out" --commit "$(cat /tmp/tarvoka-studio-source-sha)" --bundle build/web/index.pck | tee "$out/independent-audit.json"
+          python3 -c 'import json; r=json.load(open("build/qa/guard-ear-panel-webgl/independent-audit.json")); assert r["bundle_checked"] is True and r["frames"]==10 and len(r["packed_scripts"]["resources"])==28'
+          replay=build/qa/guard-ear-panel-replay
+          mkdir -p "$replay"
+          cp "$panel"/*.cjs "$panel"/*.py build/web/studio-version.json scripts/ui/InfantryGuardEarPanelReview.gd scripts/ui/InfantryGuardHelmetPanelReview.gd "$out/independent-audit.json" "$replay/"
+          (cd "$replay" && sha256sum *.cjs *.py *.gd *.json > SHA256SUMS)
+      - name: Preserve exact tested Guard panel replay for public confirmation
+        if: steps.studio_identity.outputs.guard_ear_panel_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-ear-panel-replay
+          path: build/qa/guard-ear-panel-replay/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Archive optional Guard ear and helmet WebGL evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-ear-panel-webgl
+          path: build/qa/guard-ear-panel-webgl/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Verify optional Guard optical visor in actual shared export
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! grep -Fq '"guard_visor_laminate_sha256"' build/web/studio-version.json; then
+            if grep -Fq 'InfantryGuardVisorLaminateReview.gd' scripts/ui/BastionStudioAdapter.gd; then
+              echo 'Missing optical visor export provenance' >&2
+              exit 1
+            fi
+            exit 0
+          fi
+          panel=/tmp/tarvoka-guard-visor-replay
+          out=build/qa/guard-visor-laminate-webgl
+          mkdir -p "$out"
+          (cd "$panel" && sha256sum -c SHA256SUMS)
+          cmp "$panel/check_guard_lower_face_webgl.cjs" /tmp/tarvoka-guard-lower-face-webgl.cjs
+          cmp "$panel/review_guard_mask_studio_modes.py" /tmp/tarvoka-guard-mask-modes/review_guard_mask_studio_modes.py
+          python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          m=json.loads(Path('build/web/studio-version.json').read_text())
+          root=Path('/tmp/tarvoka-guard-visor-replay')
+          for file,key in (('check_guard_visor_laminate_webgl.cjs','guard_visor_laminate_replay_sha256'),('review_guard_visor_laminate_webgl.py','guard_visor_laminate_audit_sha256'),('review_guard_mask_studio_modes.py','guard_mask_mode_audit_sha256')):
+              assert hashlib.sha256((root/file).read_bytes()).hexdigest()==m[key]
+          PY
+          python3 -m http.server 8139 --bind 127.0.0.1 --directory build/web >/tmp/guard-panel-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8139/studio-version.json -o /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8139/studio-version.json -o /dev/null
+          node "$panel/check_guard_visor_laminate_webgl.cjs" 2>&1 | tee "$out/pointer.log"
+          grep -Fq 'PASS GUARD OPTICAL VISOR REAL WEBGL POINTER' "$out/pointer.log"
+          cp build/web/studio-version.json "$out/"
+          /tmp/tarvoka-guard-audit-venv/bin/python "$panel/review_guard_visor_laminate_webgl.py" "$out" --commit "$(cat /tmp/tarvoka-studio-source-sha)" --bundle build/web/index.pck | tee "$out/independent-audit.json"
+          python3 -c 'import json; r=json.load(open("build/qa/guard-visor-laminate-webgl/independent-audit.json")); assert r["bundle_checked"] is True and r["frames"]==10 and len(r["packed_scripts"]["resources"])==30'
+          replay=build/qa/guard-visor-laminate-replay
+          mkdir -p "$replay"
+          cp "$panel"/*.cjs "$panel"/*.py build/web/studio-version.json scripts/ui/InfantryGuardVisorLaminateReview.gd scripts/ui/InfantryGuardHelmetPanelReview.gd scripts/ui/InfantryGuardEarPanelReview.gd "$out/independent-audit.json" "$replay/"
+          (cd "$replay" && sha256sum *.cjs *.py *.gd *.json > SHA256SUMS)
+      - name: Preserve exact tested Guard optical replay for public confirmation
+        if: steps.studio_identity.outputs.guard_visor_laminate_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-visor-laminate-replay
+          path: build/qa/guard-visor-laminate-replay/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Archive optional Guard optical visor WebGL evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-visor-laminate-webgl
+          path: build/qa/guard-visor-laminate-webgl/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Verify optional Guard chest panel in actual shared export
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! grep -Fq '"guard_chest_panel_sha256"' build/web/studio-version.json; then
+            if grep -Fq 'InfantryGuardChestPanelReview.gd' scripts/ui/BastionStudioAdapter.gd; then
+              echo 'Missing chest panel export provenance' >&2
+              exit 1
+            fi
+            exit 0
+          fi
+          panel=/tmp/tarvoka-guard-chest-replay
+          out=build/qa/guard-chest-panel-webgl
+          mkdir -p "$out"
+          (cd "$panel" && sha256sum -c SHA256SUMS)
+          cmp "$panel/check_guard_lower_face_webgl.cjs" /tmp/tarvoka-guard-lower-face-webgl.cjs
+          cmp "$panel/review_guard_mask_studio_modes.py" /tmp/tarvoka-guard-mask-modes/review_guard_mask_studio_modes.py
+          cmp "$panel/review_guard_visor_laminate_webgl.py" /tmp/tarvoka-guard-visor-replay/review_guard_visor_laminate_webgl.py
+          python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          m=json.loads(Path('build/web/studio-version.json').read_text())
+          root=Path('/tmp/tarvoka-guard-chest-replay')
+          for file,key in (('check_guard_chest_panel_webgl.cjs','guard_chest_panel_replay_sha256'),('review_guard_chest_panel_webgl.py','guard_chest_panel_audit_sha256'),('review_guard_mask_studio_modes.py','guard_mask_mode_audit_sha256'),('review_guard_visor_laminate_webgl.py','guard_visor_laminate_audit_sha256')):
+              assert hashlib.sha256((root/file).read_bytes()).hexdigest()==m[key]
+          PY
+          python3 -m http.server 8139 --bind 127.0.0.1 --directory build/web >/tmp/guard-panel-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8139/studio-version.json -o /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8139/studio-version.json -o /dev/null
+          node "$panel/check_guard_chest_panel_webgl.cjs" 2>&1 | tee "$out/pointer.log"
+          grep -Fq 'PASS GUARD CHEST PANEL REAL WEBGL POINTER' "$out/pointer.log"
+          cp build/web/studio-version.json "$out/"
+          /tmp/tarvoka-guard-audit-venv/bin/python "$panel/review_guard_chest_panel_webgl.py" "$out" --commit "$(cat /tmp/tarvoka-studio-source-sha)" --bundle build/web/index.pck | tee "$out/independent-audit.json"
+          python3 -c 'import json; r=json.load(open("build/qa/guard-chest-panel-webgl/independent-audit.json")); assert r["bundle_checked"] is True and r["frames"]==10 and len(r["packed_scripts"]["resources"])==32'
+          replay=build/qa/guard-chest-panel-replay
+          mkdir -p "$replay"
+          cp "$panel"/*.cjs "$panel"/*.py build/web/studio-version.json scripts/ui/InfantryGuardChestPanelReview.gd scripts/ui/InfantryGuardVisorLaminateReview.gd scripts/ui/InfantryGuardHelmetPanelReview.gd scripts/ui/InfantryGuardEarPanelReview.gd "$out/independent-audit.json" "$replay/"
+          (cd "$replay" && sha256sum *.cjs *.py *.gd *.json > SHA256SUMS)
+      - name: Preserve exact tested Guard chest replay for public confirmation
+        if: steps.studio_identity.outputs.guard_chest_panel_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-chest-panel-replay
+          path: build/qa/guard-chest-panel-replay/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Archive optional Guard chest panel WebGL evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-chest-panel-webgl
+          path: build/qa/guard-chest-panel-webgl/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Verify optional Guard pack textile in actual shared export
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! grep -Fq '"guard_pack_textile_sha256"' build/web/studio-version.json; then
+            if grep -Fq 'InfantryGuardPackTextileReview.gd' scripts/ui/BastionStudioAdapter.gd; then
+              echo 'Missing pack textile export provenance' >&2
+              exit 1
+            fi
+            exit 0
+          fi
+          panel=/tmp/tarvoka-guard-pack-textile-replay
+          out=build/qa/guard-pack-textile-webgl
+          mkdir -p "$out"
+          (cd "$panel" && sha256sum -c SHA256SUMS)
+          cmp "$panel/check_guard_lower_face_webgl.cjs" /tmp/tarvoka-guard-lower-face-webgl.cjs
+          cmp "$panel/review_guard_mask_studio_modes.py" /tmp/tarvoka-guard-mask-modes/review_guard_mask_studio_modes.py
+          cmp "$panel/review_guard_visor_laminate_webgl.py" /tmp/tarvoka-guard-visor-replay/review_guard_visor_laminate_webgl.py
+          cmp "$panel/review_guard_chest_panel_webgl.py" /tmp/tarvoka-guard-chest-replay/review_guard_chest_panel_webgl.py
+          python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          m=json.loads(Path('build/web/studio-version.json').read_text())
+          root=Path('/tmp/tarvoka-guard-pack-textile-replay')
+          for file,key in (('check_guard_pack_textile_webgl.cjs','guard_pack_textile_replay_sha256'),('review_guard_pack_textile_webgl.py','guard_pack_textile_audit_sha256'),('review_guard_mask_studio_modes.py','guard_mask_mode_audit_sha256'),('review_guard_visor_laminate_webgl.py','guard_visor_laminate_audit_sha256'),('review_guard_chest_panel_webgl.py','guard_chest_panel_audit_sha256')):
+              assert hashlib.sha256((root/file).read_bytes()).hexdigest()==m[key]
+          PY
+          python3 -m http.server 8139 --bind 127.0.0.1 --directory build/web >/tmp/guard-panel-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8139/studio-version.json -o /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8139/studio-version.json -o /dev/null
+          node "$panel/check_guard_pack_textile_webgl.cjs" 2>&1 | tee "$out/pointer.log"
+          grep -Fq 'PASS GUARD PACK TEXTILE REAL WEBGL POINTER' "$out/pointer.log"
+          cp build/web/studio-version.json "$out/"
+          /tmp/tarvoka-guard-audit-venv/bin/python "$panel/review_guard_pack_textile_webgl.py" "$out" --commit "$(cat /tmp/tarvoka-studio-source-sha)" --bundle build/web/index.pck --source-root . | tee "$out/independent-audit.json"
+          python3 -c 'import json; r=json.load(open("build/qa/guard-pack-textile-webgl/independent-audit.json")); assert r["bundle_checked"] is True and r["source_checked"] is True and r["frames"]==10 and len(r["packed_scripts"]["resources"])==34'
+          replay=build/qa/guard-pack-textile-replay
+          mkdir -p "$replay"
+          cp "$panel"/*.cjs "$panel"/*.py build/web/studio-version.json scripts/ui/InfantryGuardPackTextileReview.gd scripts/ui/InfantryGuardChestPanelReview.gd scripts/ui/InfantryGuardVisorLaminateReview.gd scripts/ui/InfantryGuardHelmetPanelReview.gd scripts/ui/InfantryGuardEarPanelReview.gd "$out/independent-audit.json" "$replay/"
+          (cd "$replay" && sha256sum *.cjs *.py *.gd *.json > SHA256SUMS)
+      - name: Preserve exact tested Guard pack textile replay for public confirmation
+        if: steps.studio_identity.outputs.guard_pack_textile_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-pack-textile-replay
+          path: build/qa/guard-pack-textile-replay/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Archive optional Guard pack textile WebGL evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-pack-textile-webgl
+          path: build/qa/guard-pack-textile-webgl/
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Archive real Guard experimental WebGL pointer comparison
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: tarvoka-guard-lower-face-webgl
           path: build/qa/guard-lower-face-webgl/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Archive real Guard facial focus WebGL evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-face-focus-webgl
+          path: build/qa/guard-face-focus-webgl/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Archive real Guard lower-body WebGL comparison
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-lower-body-webgl
+          path: build/qa/guard-lower-body-webgl/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Archive real Guard combined head and body WebGL comparison
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-head-comparison-webgl
+          path: build/qa/guard-head-comparison-webgl/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Archive three independent Guard comparison controls
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-shell-comparison-webgl
+          path: build/qa/guard-shell-comparison-webgl/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Archive four independent Guard comparison controls
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-mask-surface-webgl
+          path: build/qa/guard-mask-surface-webgl/
           if-no-files-found: ignore
           retention-days: 14
       - name: Preserve tested Guard browser replay for public deployment
@@ -4902,48 +6152,6 @@ jobs:
           JS
           node build/qa/a07-browser/check-a07.cjs
           cp build/web/studio-version.json build/qa/a07-browser/studio-version.json
-      - name: Verify A08 in the same native WebGL Studio
-        shell: bash
-        env:
-          EXPECTED_A08_FINISH: ${{ steps.studio_identity.outputs.a08_finish_source_sha256 }}
-          EXPECTED_A08_EXHAUST: ${{ steps.studio_identity.outputs.a08_exhaust_source_sha256 }}
-          EXPECTED_A08_EXHAUST_REVIEW: ${{ steps.studio_identity.outputs.a08_exhaust_review }}
-          EXPECTED_A08_ENGINE_MACRO: ${{ steps.studio_identity.outputs.a08_engine_macro }}
-        run: |
-          set -euo pipefail
-          if [ ! -s scripts/ui/A08BomberV1.gd ]; then exit 0; fi
-          mkdir -p build/qa/a08-browser
-          python3 -m http.server 8129 --directory build/web > /tmp/a08-browser-http.log 2>&1 &
-          server=$!
-          trap 'kill "$server" 2>/dev/null || true' EXIT
-          test -s /tmp/tarvoka-check-a08.cjs
-          sha256sum -c /tmp/tarvoka-a08-auditor.sha256
-          for i in $(seq 1 20); do
-            if curl -fsS http://127.0.0.1:8129/studio-version.json -o /dev/null; then break; fi
-            sleep 1
-          done
-          curl -fsS http://127.0.0.1:8129/studio-version.json -o /dev/null
-          cp /tmp/tarvoka-check-a08.cjs build/qa/a08-browser/check-a08.cjs
-          cp build/web/studio-version.json build/qa/a08-browser/studio-version.json
-          node build/qa/a08-browser/check-a08.cjs
-      - name: Preserve exact A08 browser replay for public deployment
-        if: steps.studio_identity.outputs.a08_edition != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: tarvoka-a08-webgl-replay
-          path: build/qa/a08-browser/
-          if-no-files-found: error
-          retention-days: 14
-      - name: Archive A08 shared native and browser evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: tarvoka-a08-shared-studio-webgl
-          path: |
-            build/qa/a08-browser/
-            build/qa/a08-v1/a08-shared-studio.png
-            /tmp/a08-studio-pages.log
-          if-no-files-found: warn
       - name: Archive real A07 unified WebGL proof
         if: always()
         uses: actions/upload-artifact@v4
@@ -4994,6 +6202,7 @@ jobs:
         uses: actions/upload-pages-artifact@v3
         with:
           path: build/web/
+          retention-days: 7
 
   deploy:
     # Preview branch builds never update the public site.
@@ -5019,6 +6228,26 @@ jobs:
           EXPECTED_A08_EXHAUST: ${{ needs.build.outputs.a08_exhaust_source_sha256 }}
           EXPECTED_A08_EXHAUST_REVIEW: ${{ needs.build.outputs.a08_exhaust_review }}
           EXPECTED_A08_ENGINE_MACRO: ${{ needs.build.outputs.a08_engine_macro }}
+          EXPECTED_A08_NEUTRAL: ${{ needs.build.outputs.a08_neutral_source_sha256 }}
+          EXPECTED_A08_NEUTRAL_REVIEW: ${{ needs.build.outputs.a08_neutral_review }}
+          EXPECTED_A08_WING_SEATED: ${{ needs.build.outputs.a08_wing_seated_source_sha256 }}
+          EXPECTED_A08_WING: ${{ needs.build.outputs.a08_wing_source_sha256 }}
+          EXPECTED_A08_WING_REVIEW: ${{ needs.build.outputs.a08_wing_review }}
+          EXPECTED_A08_VENTRAL: ${{ needs.build.outputs.a08_ventral_source_sha256 }}
+          EXPECTED_A08_VENTRAL_REVIEW: ${{ needs.build.outputs.a08_ventral_review }}
+          EXPECTED_A08_STACK: ${{ needs.build.outputs.a08_ventral_stack_source_sha256 }}
+          EXPECTED_A08_RELIEF: ${{ needs.build.outputs.a08_relief_source_sha256 }}
+          EXPECTED_A08_RELIEF_REVIEW: ${{ needs.build.outputs.a08_relief_review }}
+          EXPECTED_A08_AFT: ${{ needs.build.outputs.a08_aft_source_sha256 }}
+          EXPECTED_A08_AFT_REVIEW: ${{ needs.build.outputs.a08_aft_review }}
+          EXPECTED_A08_SKIN: ${{ needs.build.outputs.a08_skin_source_sha256 }}
+          EXPECTED_A08_SKIN_REVIEW: ${{ needs.build.outputs.a08_skin_review }}
+          EXPECTED_A08_DORSAL: ${{ needs.build.outputs.a08_dorsal_source_sha256 }}
+          EXPECTED_A08_DORSAL_REVIEW: ${{ needs.build.outputs.a08_dorsal_review }}
+          EXPECTED_A08_SATIN: ${{ needs.build.outputs.a08_satin_source_sha256 }}
+          EXPECTED_A08_SATIN_REVIEW: ${{ needs.build.outputs.a08_satin_review }}
+          EXPECTED_A08_PROFILE: ${{ needs.build.outputs.a08_rounded_profile_source_sha256 }}
+          EXPECTED_A08_PROFILE_REVIEW: ${{ needs.build.outputs.a08_rounded_profile }}
           EXPECTED_MEDIC: ${{ needs.build.outputs.medic_revision }}
           EXPECTED_MEDIC_SCULPT: ${{ needs.build.outputs.medic_sculpt_sha }}
           EXPECTED_MEDIC_KIT: ${{ needs.build.outputs.medic_kit_sha }}
@@ -5054,6 +6283,23 @@ jobs:
           a08_exhaust = os.environ['EXPECTED_A08_EXHAUST']
           a08_exhaust_review = os.environ['EXPECTED_A08_EXHAUST_REVIEW']
           a08_engine_macro = os.environ['EXPECTED_A08_ENGINE_MACRO']
+          a08_neutral = os.environ['EXPECTED_A08_NEUTRAL']
+          a08_neutral_review = os.environ['EXPECTED_A08_NEUTRAL_REVIEW']
+          assert not a08_neutral or re.fullmatch('[a-f0-9]{64}',a08_neutral)
+          assert a08_neutral_review in ('','neutral-v1')
+          assert not a08_neutral_review or (a08_neutral and a08_exhaust_review=='conformal-v1')
+          a08_wing_seated = os.environ['EXPECTED_A08_WING_SEATED']
+          a08_wing = os.environ['EXPECTED_A08_WING']
+          a08_wing_review = os.environ['EXPECTED_A08_WING_REVIEW']
+          assert bool(a08_wing_seated) == bool(a08_wing)
+          assert all(not d or re.fullmatch('[a-f0-9]{64}',d) for d in (a08_wing_seated,a08_wing))
+          assert a08_wing_review in ('','wing-v1')
+          assert not a08_wing_review or (a08_wing and a08_neutral_review=='neutral-v1')
+          a08_ventral = os.environ['EXPECTED_A08_VENTRAL']
+          a08_ventral_review = os.environ['EXPECTED_A08_VENTRAL_REVIEW']
+          assert a08_ventral_review in ('','ventral-v1')
+          assert bool(a08_ventral)==bool(a08_ventral_review)
+          assert not a08_ventral or (re.fullmatch('[a-f0-9]{64}',a08_ventral) and a08_wing_review=='wing-v1')
           assert a08_engine_macro in ('', 'rear-pair-v1')
           assert not a08_engine_macro or a08_exhaust_review == 'conformal-v1'
           assert a08_exhaust_review in ('', 'conformal-v1')
@@ -5147,12 +6393,23 @@ jobs:
                       assert manifest.get('a08_exhaust_source_sha256', '') == a08_exhaust, 'Public A08 exhaust dependency differs from tested source'
                       assert manifest.get('a08_exhaust_review', '') == a08_exhaust_review, 'Public A08 exhaust capability differs from tested source'
                       assert manifest.get('a08_engine_macro', '') == a08_engine_macro, 'Public A08 macro capability differs from tested source'
+                      assert manifest.get('a08_neutral_source_sha256','') == a08_neutral, 'Public A08 neutral source differs from tested source'
+                      assert manifest.get('a08_neutral_review','') == a08_neutral_review, 'Public A08 neutral capability differs from tested source'
+                      assert manifest.get('a08_wing_seated_source_sha256','') == a08_wing_seated, 'Public A08 wing identity differs: a08_wing_seated_source_sha256'
+                      assert manifest.get('a08_wing_source_sha256','') == a08_wing, 'Public A08 wing identity differs: a08_wing_source_sha256'
+                      assert manifest.get('a08_wing_review','') == a08_wing_review, 'Public A08 wing identity differs: a08_wing_review'
+                      assert manifest.get('a08_ventral_source_sha256','') == a08_ventral, 'Public A08 ventral identity differs: source'
+                      assert manifest.get('a08_ventral_review','') == a08_ventral_review, 'Public A08 ventral identity differs: capability'
                       assert 'href="?unidad=a08"' in page and a08 in page
                   with fetch('index.pck', attempt) as response:
                       actual = hashlib.sha256()
                       for chunk in iter(lambda: response.read(1024 * 1024), b''):
                           actual.update(chunk)
                   assert actual.hexdigest() == digest, 'Public Godot package differs from tested package'
+                  for key,env_name in [["a08_ventral_stack_source_sha256","EXPECTED_A08_STACK"],["a08_relief_source_sha256","EXPECTED_A08_RELIEF"],["a08_relief_review","EXPECTED_A08_RELIEF_REVIEW"],["a08_aft_source_sha256","EXPECTED_A08_AFT"],["a08_aft_review","EXPECTED_A08_AFT_REVIEW"],["a08_skin_source_sha256","EXPECTED_A08_SKIN"],["a08_skin_review","EXPECTED_A08_SKIN_REVIEW"],["a08_dorsal_source_sha256","EXPECTED_A08_DORSAL"],["a08_dorsal_review","EXPECTED_A08_DORSAL_REVIEW"],["a08_satin_source_sha256","EXPECTED_A08_SATIN"],["a08_satin_review","EXPECTED_A08_SATIN_REVIEW"],["a08_rounded_profile","EXPECTED_A08_PROFILE_REVIEW"],["a08_rounded_profile_source_sha256","EXPECTED_A08_PROFILE"]]:
+                      expected=os.environ[env_name]
+                      assert manifest.get(key,'')==expected, 'Public A08 layered identity differs: '+key
+                      if expected and key.endswith('_sha256'):assert re.fullmatch('[a-f0-9]{64}',expected)
                   print('PASS PUBLIC STUDIO SOURCE AND PACKAGE:', source, digest, 'A07:', a07 or 'not included', 'M01', patrol)
                   break
               except Exception as exc:
@@ -5222,6 +6479,317 @@ jobs:
         with:
           name: tarvoka-guard-public-studio-confirmation
           path: /tmp/guard-public-evidence/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Retrieve exact tested Guard four-mode browser replay
+        if: needs.build.outputs.guard_mask_studio_modes_sha256 != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-guard-mask-mode-replay
+          path: /tmp/guard-mask-mode-tested
+      - name: Confirm actual public Guard four-mode mask desktop and landscape
+        id: guard_mask_mode_public
+        if: needs.build.outputs.guard_mask_studio_modes_sha256 != ''
+        shell: bash
+        env:
+          GUARD_MODE_BASE: https://edwinrodri12.github.io/Tarvoka/
+          GUARD_MODE_MANIFEST: /tmp/guard-mask-mode-tested/studio-version.json
+          GUARD_MODE_PCK: /tmp/guard-public-index.pck
+          GUARD_MODE_SOURCE: /tmp/guard-mask-mode-tested/InfantryGuardMaskStudioModes.gd
+          GUARD_MODE_EVIDENCE: /tmp/guard-mask-mode-public
+          EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
+          EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
+          EXPECTED_MASK: ${{ needs.build.outputs.guard_mask_studio_modes_sha256 }}
+        run: |
+          set -euo pipefail
+          root=/tmp/guard-mask-mode-tested
+          (cd "$root" && sha256sum -c SHA256SUMS)
+          mkdir -p "$GUARD_MODE_EVIDENCE"
+          python3 - <<'PY'
+          import os,hashlib,json
+          from pathlib import Path
+          root=Path('/tmp/guard-mask-mode-tested')
+          def digest(p):
+              return hashlib.sha256(p.read_bytes()).hexdigest()
+          m=json.loads((root/'studio-version.json').read_text())
+          assert m==json.loads(Path('/tmp/guard-public-evidence/studio-version.json').read_text())
+          assert m['source_commit']==os.environ['EXPECTED_SOURCE'] and m['bundle_sha256']==os.environ['EXPECTED_BUNDLE'] and m['guard_mask_studio_modes_sha256']==os.environ['EXPECTED_MASK']
+          for file,key in (('InfantryGuardMaskStudioModes.gd','guard_mask_studio_modes_sha256'),('check_guard_lower_face_webgl.cjs','guard_pointer_replay_sha256'),('check_guard_mask_studio_modes_webgl.cjs','guard_mask_mode_replay_sha256'),('review_guard_mask_studio_modes.py','guard_mask_mode_audit_sha256')):
+              assert digest(root/file)==m[key], file
+          assert digest(Path(os.environ['GUARD_MODE_PCK']))==m['bundle_sha256']
+          pre=json.loads((root/'independent-audit.json').read_text())
+          assert pre['bundle_checked'] is True and pre['frames']==18 and pre['source_commit']==m['source_commit'] and pre['bundle_sha256']==m['bundle_sha256'] and len(pre['packed_scripts']['resources'])==24
+          PY
+          cp "$GUARD_MODE_MANIFEST" "$GUARD_MODE_EVIDENCE/studio-version.json"
+          node "$root/check_guard_mask_studio_modes_webgl.cjs" 2>&1 | tee "$GUARD_MODE_EVIDENCE/pointer.log"
+          grep -Fq 'PASS GUARD FOUR NATIVE MASK STUDIO MODES REAL WEBGL POINTER' "$GUARD_MODE_EVIDENCE/pointer.log"
+          /tmp/guard-public-venv/bin/python "$root/review_guard_mask_studio_modes.py" "$GUARD_MODE_EVIDENCE" --commit "$EXPECTED_SOURCE" --bundle "$GUARD_MODE_PCK" --base-url "$GUARD_MODE_BASE" | tee "$GUARD_MODE_EVIDENCE/independent-audit.json"
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          pre=json.loads(Path('/tmp/guard-mask-mode-tested/independent-audit.json').read_text())
+          post=json.loads(Path(os.environ['GUARD_MODE_EVIDENCE'],'independent-audit.json').read_text())
+          assert post['bundle_checked'] is True and post['frames']==18
+          assert post['packed_scripts']==pre['packed_scripts']
+          PY
+          cp "$root/SHA256SUMS" "$GUARD_MODE_EVIDENCE/"
+      - name: Archive public Guard four-mode mask confirmation
+        if: always() && steps.guard_mask_mode_public.outcome != 'skipped' && needs.build.outputs.guard_mask_studio_modes_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-mask-mode-public-confirmation
+          path: /tmp/guard-mask-mode-public/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Retrieve exact tested Guard ear and helmet panel replay
+        if: needs.build.outputs.guard_ear_panel_sha256 != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-guard-ear-panel-replay
+          path: /tmp/guard-ear-panel-tested
+      - name: Confirm actual public Guard ear and helmet PBR desktop and landscape
+        id: guard_ear_panel_public
+        if: needs.build.outputs.guard_ear_panel_sha256 != ''
+        shell: bash
+        env:
+          GUARD_MODE_BASE: https://edwinrodri12.github.io/Tarvoka/
+          GUARD_MODE_MANIFEST: /tmp/guard-ear-panel-tested/studio-version.json
+          GUARD_MODE_PCK: /tmp/guard-public-index.pck
+          GUARD_MODE_SOURCE: /tmp/guard-ear-panel-tested/InfantryGuardEarPanelReview.gd
+          GUARD_MODE_EVIDENCE: /tmp/guard-ear-panel-public
+          EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
+          EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
+          EXPECTED_EAR: ${{ needs.build.outputs.guard_ear_panel_sha256 }}
+          EXPECTED_HELMET: ${{ needs.build.outputs.guard_helmet_panel_sha256 }}
+        run: |
+          set -euo pipefail
+          root=/tmp/guard-ear-panel-tested
+          (cd "$root" && sha256sum -c SHA256SUMS)
+          mkdir -p "$GUARD_MODE_EVIDENCE"
+          python3 - <<'PY'
+          import os,hashlib,json
+          from pathlib import Path
+          root=Path('/tmp/guard-ear-panel-tested')
+          def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+          m=json.loads((root/'studio-version.json').read_text())
+          assert m==json.loads(Path('/tmp/guard-public-evidence/studio-version.json').read_text())
+          assert m['source_commit']==os.environ['EXPECTED_SOURCE'] and m['bundle_sha256']==os.environ['EXPECTED_BUNDLE'] and m['guard_ear_panel_sha256']==os.environ['EXPECTED_EAR'] and m['guard_helmet_panel_sha256']==os.environ['EXPECTED_HELMET']
+          for file,key in (('InfantryGuardEarPanelReview.gd','guard_ear_panel_sha256'),('InfantryGuardHelmetPanelReview.gd','guard_helmet_panel_sha256'),('check_guard_lower_face_webgl.cjs','guard_pointer_replay_sha256'),('check_guard_ear_panel_webgl.cjs','guard_ear_panel_replay_sha256'),('review_guard_mask_studio_modes.py','guard_mask_mode_audit_sha256'),('review_guard_ear_panel_webgl.py','guard_ear_panel_audit_sha256')):
+              assert digest(root/file)==m[key],file
+          assert digest(Path(os.environ['GUARD_MODE_PCK']))==m['bundle_sha256']
+          pre=json.loads((root/'independent-audit.json').read_text())
+          assert pre['bundle_checked'] is True and pre['frames']==10 and pre['source_commit']==m['source_commit'] and pre['bundle_sha256']==m['bundle_sha256'] and len(pre['packed_scripts']['resources'])==28
+          PY
+          cp "$GUARD_MODE_MANIFEST" "$GUARD_MODE_EVIDENCE/studio-version.json"
+          node "$root/check_guard_ear_panel_webgl.cjs" 2>&1 | tee "$GUARD_MODE_EVIDENCE/pointer.log"
+          grep -Fq 'PASS GUARD EAR PANEL REAL WEBGL POINTER' "$GUARD_MODE_EVIDENCE/pointer.log"
+          /tmp/guard-public-venv/bin/python "$root/review_guard_ear_panel_webgl.py" "$GUARD_MODE_EVIDENCE" --commit "$EXPECTED_SOURCE" --bundle "$GUARD_MODE_PCK" --base-url "$GUARD_MODE_BASE" | tee "$GUARD_MODE_EVIDENCE/independent-audit.json"
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          pre=json.loads(Path('/tmp/guard-ear-panel-tested/independent-audit.json').read_text())
+          post=json.loads(Path(os.environ['GUARD_MODE_EVIDENCE'],'independent-audit.json').read_text())
+          assert post['bundle_checked'] is True and post['frames']==10 and post['packed_scripts']==pre['packed_scripts']
+          PY
+          cp "$root/SHA256SUMS" "$GUARD_MODE_EVIDENCE/"
+      - name: Archive public Guard ear and helmet panel confirmation
+        if: always() && steps.guard_ear_panel_public.outcome != 'skipped' && needs.build.outputs.guard_ear_panel_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-ear-panel-public-confirmation
+          path: /tmp/guard-ear-panel-public/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Retrieve exact tested Guard optical visor replay
+        if: needs.build.outputs.guard_visor_laminate_sha256 != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-guard-visor-laminate-replay
+          path: /tmp/guard-visor-laminate-tested
+      - name: Confirm actual public Guard optical visor desktop and landscape
+        id: guard_visor_laminate_public
+        if: needs.build.outputs.guard_visor_laminate_sha256 != ''
+        shell: bash
+        env:
+          GUARD_MODE_BASE: https://edwinrodri12.github.io/Tarvoka/
+          GUARD_MODE_MANIFEST: /tmp/guard-visor-laminate-tested/studio-version.json
+          GUARD_MODE_PCK: /tmp/guard-public-index.pck
+          GUARD_MODE_SOURCE: /tmp/guard-visor-laminate-tested/InfantryGuardVisorLaminateReview.gd
+          GUARD_MODE_EVIDENCE: /tmp/guard-visor-laminate-public
+          EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
+          EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
+          EXPECTED_VISOR: ${{ needs.build.outputs.guard_visor_laminate_sha256 }}
+          EXPECTED_HELMET: ${{ needs.build.outputs.guard_helmet_panel_sha256 }}
+          EXPECTED_EAR: ${{ needs.build.outputs.guard_ear_panel_sha256 }}
+        run: |
+          set -euo pipefail
+          root=/tmp/guard-visor-laminate-tested
+          (cd "$root" && sha256sum -c SHA256SUMS)
+          mkdir -p "$GUARD_MODE_EVIDENCE"
+          python3 - <<'PY'
+          import os,hashlib,json
+          from pathlib import Path
+          root=Path('/tmp/guard-visor-laminate-tested')
+          def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+          m=json.loads((root/'studio-version.json').read_text())
+          assert m==json.loads(Path('/tmp/guard-public-evidence/studio-version.json').read_text())
+          assert m['source_commit']==os.environ['EXPECTED_SOURCE'] and m['bundle_sha256']==os.environ['EXPECTED_BUNDLE'] and m['guard_visor_laminate_sha256']==os.environ['EXPECTED_VISOR'] and m['guard_helmet_panel_sha256']==os.environ['EXPECTED_HELMET'] and m['guard_ear_panel_sha256']==os.environ['EXPECTED_EAR']
+          for file,key in (('InfantryGuardVisorLaminateReview.gd','guard_visor_laminate_sha256'),('InfantryGuardHelmetPanelReview.gd','guard_helmet_panel_sha256'),('InfantryGuardEarPanelReview.gd','guard_ear_panel_sha256'),('check_guard_lower_face_webgl.cjs','guard_pointer_replay_sha256'),('check_guard_visor_laminate_webgl.cjs','guard_visor_laminate_replay_sha256'),('review_guard_mask_studio_modes.py','guard_mask_mode_audit_sha256'),('review_guard_visor_laminate_webgl.py','guard_visor_laminate_audit_sha256')):
+              assert digest(root/file)==m[key],file
+          assert digest(Path(os.environ['GUARD_MODE_PCK']))==m['bundle_sha256']
+          pre=json.loads((root/'independent-audit.json').read_text())
+          assert pre['bundle_checked'] is True and pre['frames']==10 and pre['source_commit']==m['source_commit'] and pre['bundle_sha256']==m['bundle_sha256'] and len(pre['packed_scripts']['resources'])==30
+          PY
+          cp "$GUARD_MODE_MANIFEST" "$GUARD_MODE_EVIDENCE/studio-version.json"
+          node "$root/check_guard_visor_laminate_webgl.cjs" 2>&1 | tee "$GUARD_MODE_EVIDENCE/pointer.log"
+          grep -Fq 'PASS GUARD OPTICAL VISOR REAL WEBGL POINTER' "$GUARD_MODE_EVIDENCE/pointer.log"
+          /tmp/guard-public-venv/bin/python "$root/review_guard_visor_laminate_webgl.py" "$GUARD_MODE_EVIDENCE" --commit "$EXPECTED_SOURCE" --bundle "$GUARD_MODE_PCK" --base-url "$GUARD_MODE_BASE" | tee "$GUARD_MODE_EVIDENCE/independent-audit.json"
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          pre=json.loads(Path('/tmp/guard-visor-laminate-tested/independent-audit.json').read_text())
+          post=json.loads(Path(os.environ['GUARD_MODE_EVIDENCE'],'independent-audit.json').read_text())
+          assert post['bundle_checked'] is True and post['frames']==10 and post['packed_scripts']==pre['packed_scripts']
+          PY
+          cp "$root/SHA256SUMS" "$GUARD_MODE_EVIDENCE/"
+      - name: Archive public Guard optical visor confirmation
+        if: always() && steps.guard_visor_laminate_public.outcome != 'skipped' && needs.build.outputs.guard_visor_laminate_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-visor-laminate-public-confirmation
+          path: /tmp/guard-visor-laminate-public/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Retrieve exact tested Guard chest panel replay
+        if: needs.build.outputs.guard_chest_panel_sha256 != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-guard-chest-panel-replay
+          path: /tmp/guard-chest-panel-tested
+      - name: Confirm actual public Guard chest panel desktop and landscape
+        id: guard_chest_panel_public
+        if: needs.build.outputs.guard_chest_panel_sha256 != ''
+        shell: bash
+        env:
+          GUARD_MODE_BASE: https://edwinrodri12.github.io/Tarvoka/
+          GUARD_MODE_MANIFEST: /tmp/guard-chest-panel-tested/studio-version.json
+          GUARD_MODE_PCK: /tmp/guard-public-index.pck
+          GUARD_MODE_SOURCE: /tmp/guard-chest-panel-tested/InfantryGuardChestPanelReview.gd
+          GUARD_MODE_EVIDENCE: /tmp/guard-chest-panel-public
+          EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
+          EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
+          EXPECTED_CHEST: ${{ needs.build.outputs.guard_chest_panel_sha256 }}
+          EXPECTED_VISOR: ${{ needs.build.outputs.guard_visor_laminate_sha256 }}
+          EXPECTED_HELMET: ${{ needs.build.outputs.guard_helmet_panel_sha256 }}
+          EXPECTED_EAR: ${{ needs.build.outputs.guard_ear_panel_sha256 }}
+        run: |
+          set -euo pipefail
+          root=/tmp/guard-chest-panel-tested
+          (cd "$root" && sha256sum -c SHA256SUMS)
+          mkdir -p "$GUARD_MODE_EVIDENCE"
+          python3 - <<'PY'
+          import os,hashlib,json
+          from pathlib import Path
+          root=Path('/tmp/guard-chest-panel-tested')
+          def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+          m=json.loads((root/'studio-version.json').read_text())
+          assert m==json.loads(Path('/tmp/guard-public-evidence/studio-version.json').read_text())
+          assert m['source_commit']==os.environ['EXPECTED_SOURCE'] and m['bundle_sha256']==os.environ['EXPECTED_BUNDLE'] and m['guard_chest_panel_sha256']==os.environ['EXPECTED_CHEST'] and m['guard_visor_laminate_sha256']==os.environ['EXPECTED_VISOR'] and m['guard_helmet_panel_sha256']==os.environ['EXPECTED_HELMET'] and m['guard_ear_panel_sha256']==os.environ['EXPECTED_EAR']
+          for file,key in (('InfantryGuardChestPanelReview.gd','guard_chest_panel_sha256'),('InfantryGuardVisorLaminateReview.gd','guard_visor_laminate_sha256'),('InfantryGuardHelmetPanelReview.gd','guard_helmet_panel_sha256'),('InfantryGuardEarPanelReview.gd','guard_ear_panel_sha256'),('check_guard_lower_face_webgl.cjs','guard_pointer_replay_sha256'),('check_guard_chest_panel_webgl.cjs','guard_chest_panel_replay_sha256'),('review_guard_mask_studio_modes.py','guard_mask_mode_audit_sha256'),('review_guard_chest_panel_webgl.py','guard_chest_panel_audit_sha256'),('review_guard_visor_laminate_webgl.py','guard_visor_laminate_audit_sha256')):
+              assert digest(root/file)==m[key],file
+          assert digest(Path(os.environ['GUARD_MODE_PCK']))==m['bundle_sha256']
+          pre=json.loads((root/'independent-audit.json').read_text())
+          assert pre['bundle_checked'] is True and pre['frames']==10 and pre['source_commit']==m['source_commit'] and pre['bundle_sha256']==m['bundle_sha256'] and len(pre['packed_scripts']['resources'])==32
+          PY
+          cp "$GUARD_MODE_MANIFEST" "$GUARD_MODE_EVIDENCE/studio-version.json"
+          node "$root/check_guard_chest_panel_webgl.cjs" 2>&1 | tee "$GUARD_MODE_EVIDENCE/pointer.log"
+          grep -Fq 'PASS GUARD CHEST PANEL REAL WEBGL POINTER' "$GUARD_MODE_EVIDENCE/pointer.log"
+          /tmp/guard-public-venv/bin/python "$root/review_guard_chest_panel_webgl.py" "$GUARD_MODE_EVIDENCE" --commit "$EXPECTED_SOURCE" --bundle "$GUARD_MODE_PCK" --base-url "$GUARD_MODE_BASE" | tee "$GUARD_MODE_EVIDENCE/independent-audit.json"
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          pre=json.loads(Path('/tmp/guard-chest-panel-tested/independent-audit.json').read_text())
+          post=json.loads(Path(os.environ['GUARD_MODE_EVIDENCE'],'independent-audit.json').read_text())
+          assert post['bundle_checked'] is True and post['frames']==10 and post['packed_scripts']==pre['packed_scripts']
+          PY
+          cp "$root/SHA256SUMS" "$GUARD_MODE_EVIDENCE/"
+      - name: Archive public Guard chest panel confirmation
+        if: always() && steps.guard_chest_panel_public.outcome != 'skipped' && needs.build.outputs.guard_chest_panel_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-chest-panel-public-confirmation
+          path: /tmp/guard-chest-panel-public/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Retrieve exact tested Guard pack textile replay
+        if: needs.build.outputs.guard_pack_textile_sha256 != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-guard-pack-textile-replay
+          path: /tmp/guard-pack-textile-tested
+      - name: Confirm actual public Guard pack textile desktop and landscape
+        id: guard_pack_textile_public
+        if: needs.build.outputs.guard_pack_textile_sha256 != ''
+        shell: bash
+        env:
+          GUARD_MODE_BASE: https://edwinrodri12.github.io/Tarvoka/
+          GUARD_MODE_MANIFEST: /tmp/guard-pack-textile-tested/studio-version.json
+          GUARD_MODE_PCK: /tmp/guard-public-index.pck
+          GUARD_MODE_SOURCE: /tmp/guard-pack-textile-tested/InfantryGuardPackTextileReview.gd
+          GUARD_MODE_EVIDENCE: /tmp/guard-pack-textile-public
+          EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
+          EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
+          EXPECTED_TEXTILE: ${{ needs.build.outputs.guard_pack_textile_sha256 }}
+          EXPECTED_CHEST: ${{ needs.build.outputs.guard_chest_panel_sha256 }}
+          EXPECTED_VISOR: ${{ needs.build.outputs.guard_visor_laminate_sha256 }}
+          EXPECTED_HELMET: ${{ needs.build.outputs.guard_helmet_panel_sha256 }}
+          EXPECTED_EAR: ${{ needs.build.outputs.guard_ear_panel_sha256 }}
+        run: |
+          set -euo pipefail
+          root=/tmp/guard-pack-textile-tested
+          (cd "$root" && sha256sum -c SHA256SUMS)
+          mkdir -p "$GUARD_MODE_EVIDENCE"
+          python3 - <<'PY'
+          import os,hashlib,json
+          from pathlib import Path
+          root=Path('/tmp/guard-pack-textile-tested')
+          def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+          m=json.loads((root/'studio-version.json').read_text())
+          assert m==json.loads(Path('/tmp/guard-public-evidence/studio-version.json').read_text())
+          assert m['source_commit']==os.environ['EXPECTED_SOURCE'] and m['bundle_sha256']==os.environ['EXPECTED_BUNDLE'] and m['guard_pack_textile_sha256']==os.environ['EXPECTED_TEXTILE'] and m['guard_chest_panel_sha256']==os.environ['EXPECTED_CHEST'] and m['guard_visor_laminate_sha256']==os.environ['EXPECTED_VISOR'] and m['guard_helmet_panel_sha256']==os.environ['EXPECTED_HELMET'] and m['guard_ear_panel_sha256']==os.environ['EXPECTED_EAR']
+          for file,key in (('InfantryGuardPackTextileReview.gd','guard_pack_textile_sha256'),('InfantryGuardChestPanelReview.gd','guard_chest_panel_sha256'),('InfantryGuardVisorLaminateReview.gd','guard_visor_laminate_sha256'),('InfantryGuardHelmetPanelReview.gd','guard_helmet_panel_sha256'),('InfantryGuardEarPanelReview.gd','guard_ear_panel_sha256'),('check_guard_lower_face_webgl.cjs','guard_pointer_replay_sha256'),('check_guard_pack_textile_webgl.cjs','guard_pack_textile_replay_sha256'),('review_guard_mask_studio_modes.py','guard_mask_mode_audit_sha256'),('review_guard_pack_textile_webgl.py','guard_pack_textile_audit_sha256'),('review_guard_visor_laminate_webgl.py','guard_visor_laminate_audit_sha256'),('review_guard_chest_panel_webgl.py','guard_chest_panel_audit_sha256')):
+              assert digest(root/file)==m[key],file
+          assert digest(Path(os.environ['GUARD_MODE_PCK']))==m['bundle_sha256']
+          pre=json.loads((root/'independent-audit.json').read_text())
+          assert pre['bundle_checked'] is True and pre['source_checked'] is True and pre['frames']==10 and pre['source_commit']==m['source_commit'] and pre['bundle_sha256']==m['bundle_sha256'] and len(pre['packed_scripts']['resources'])==34
+          PY
+          cp "$GUARD_MODE_MANIFEST" "$GUARD_MODE_EVIDENCE/studio-version.json"
+          node "$root/check_guard_pack_textile_webgl.cjs" 2>&1 | tee "$GUARD_MODE_EVIDENCE/pointer.log"
+          grep -Fq 'PASS GUARD PACK TEXTILE REAL WEBGL POINTER' "$GUARD_MODE_EVIDENCE/pointer.log"
+          mkdir -p "$root/scripts/ui"
+          for piece in PackTextileReview ChestPanelReview VisorLaminateReview HelmetPanelReview EarPanelReview; do
+            cp "$root/InfantryGuard$piece.gd" "$root/scripts/ui/"
+          done
+          /tmp/guard-public-venv/bin/python "$root/review_guard_pack_textile_webgl.py" "$GUARD_MODE_EVIDENCE" --commit "$EXPECTED_SOURCE" --bundle "$GUARD_MODE_PCK" --base-url "$GUARD_MODE_BASE" --source-root "$root" | tee "$GUARD_MODE_EVIDENCE/independent-audit.json"
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          pre=json.loads(Path('/tmp/guard-pack-textile-tested/independent-audit.json').read_text())
+          post=json.loads(Path(os.environ['GUARD_MODE_EVIDENCE'],'independent-audit.json').read_text())
+          assert post['bundle_checked'] is True and post['source_checked'] is True and post['frames']==10 and post['packed_scripts']==pre['packed_scripts']
+          PY
+          cp "$root/SHA256SUMS" "$GUARD_MODE_EVIDENCE/"
+      - name: Archive public Guard pack textile confirmation
+        if: always() && steps.guard_pack_textile_public.outcome != 'skipped' && needs.build.outputs.guard_pack_textile_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-pack-textile-public-confirmation
+          path: /tmp/guard-pack-textile-public/
           if-no-files-found: error
           retention-days: 14
 
@@ -5479,18 +7047,132 @@ jobs:
           A08_STUDIO_BASE: https://edwinrodri12.github.io/Tarvoka/
           A08_MANIFEST: /tmp/a08-tested/studio-version.json
           A08_EVIDENCE_DIR: /tmp/a08-public-evidence
+          A08_VENTRAL_EVIDENCE_DIR: /tmp/a08-public-evidence/ventral
+          A08_NINE_EVIDENCE_DIR: /tmp/a08-public-evidence/nine
+          A08_TEN_EVIDENCE_DIR: /tmp/a08-public-evidence/ten
+          A08_ELEVEN_EVIDENCE_DIR: /tmp/a08-public-evidence/eleven
+          A08_TWELVE_EVIDENCE_DIR: /tmp/a08-public-evidence/twelve
+          A08_PROFILE_EVIDENCE_DIR: /tmp/a08-public-evidence/profile
+          EXPECTED_A08_REPLAY: ${{ needs.build.outputs.a08_replay_sha256 }}
           EXPECTED_A08: ${{ needs.build.outputs.a08_edition }}
           EXPECTED_A08_SOURCE: ${{ needs.build.outputs.a08_source_sha256 }}
           EXPECTED_A08_FINISH: ${{ needs.build.outputs.a08_finish_source_sha256 }}
           EXPECTED_A08_EXHAUST: ${{ needs.build.outputs.a08_exhaust_source_sha256 }}
           EXPECTED_A08_EXHAUST_REVIEW: ${{ needs.build.outputs.a08_exhaust_review }}
           EXPECTED_A08_ENGINE_MACRO: ${{ needs.build.outputs.a08_engine_macro }}
+          EXPECTED_A08_NEUTRAL: ${{ needs.build.outputs.a08_neutral_source_sha256 }}
+          EXPECTED_A08_NEUTRAL_REVIEW: ${{ needs.build.outputs.a08_neutral_review }}
+          EXPECTED_A08_WING_SEATED: ${{ needs.build.outputs.a08_wing_seated_source_sha256 }}
+          EXPECTED_A08_WING: ${{ needs.build.outputs.a08_wing_source_sha256 }}
+          EXPECTED_A08_WING_REVIEW: ${{ needs.build.outputs.a08_wing_review }}
+          EXPECTED_A08_VENTRAL: ${{ needs.build.outputs.a08_ventral_source_sha256 }}
+          EXPECTED_A08_VENTRAL_REVIEW: ${{ needs.build.outputs.a08_ventral_review }}
+          EXPECTED_A08_STACK: ${{ needs.build.outputs.a08_ventral_stack_source_sha256 }}
+          EXPECTED_A08_RELIEF: ${{ needs.build.outputs.a08_relief_source_sha256 }}
+          EXPECTED_A08_RELIEF_REVIEW: ${{ needs.build.outputs.a08_relief_review }}
+          EXPECTED_A08_AFT: ${{ needs.build.outputs.a08_aft_source_sha256 }}
+          EXPECTED_A08_AFT_REVIEW: ${{ needs.build.outputs.a08_aft_review }}
+          EXPECTED_A08_SKIN: ${{ needs.build.outputs.a08_skin_source_sha256 }}
+          EXPECTED_A08_SKIN_REVIEW: ${{ needs.build.outputs.a08_skin_review }}
+          EXPECTED_A08_DORSAL: ${{ needs.build.outputs.a08_dorsal_source_sha256 }}
+          EXPECTED_A08_DORSAL_REVIEW: ${{ needs.build.outputs.a08_dorsal_review }}
+          EXPECTED_A08_SATIN: ${{ needs.build.outputs.a08_satin_source_sha256 }}
+          EXPECTED_A08_SATIN_REVIEW: ${{ needs.build.outputs.a08_satin_review }}
+          EXPECTED_A08_PROFILE: ${{ needs.build.outputs.a08_rounded_profile_source_sha256 }}
+          EXPECTED_A08_PROFILE_REVIEW: ${{ needs.build.outputs.a08_rounded_profile }}
+          EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
+          EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
         run: |
           set -euo pipefail
           npm install --no-save playwright-core pngjs
           test -s /tmp/a08-tested/check-a08.cjs
           test -s "$A08_MANIFEST"
+          (
+            cd /tmp/a08-tested
+            # Higher inspection layers may never bypass the signed predecessor inventory.
+            if [[ "${EXPECTED_A08_PROFILE_REVIEW:-}" != '' ]]; then
+              test "$EXPECTED_A08_PROFILE_REVIEW" = rounded-v1
+              test "${EXPECTED_A08_SATIN_REVIEW:-}" = satin-v1
+            fi
+            if [[ "${EXPECTED_A08_SATIN_REVIEW:-}" != '' ]]; then
+              test "$EXPECTED_A08_SATIN_REVIEW" = satin-v1
+              test "${EXPECTED_A08_DORSAL_REVIEW:-}" = dorsal-v1
+            fi
+            if [[ "${EXPECTED_A08_DORSAL_REVIEW:-}" != '' ]]; then
+              test "$EXPECTED_A08_DORSAL_REVIEW" = dorsal-v1
+              test "${EXPECTED_A08_SKIN_REVIEW:-}" = skin-v1
+            fi
+            if [[ "${EXPECTED_A08_SKIN_REVIEW:-}" != '' ]]; then
+              test "$EXPECTED_A08_SKIN_REVIEW" = skin-v1
+              test "${EXPECTED_A08_RELIEF_REVIEW:-}" = relief-v1
+            fi
+            if [[ "${EXPECTED_A08_RELIEF_REVIEW:-}" != '' || "${EXPECTED_A08_AFT_REVIEW:-}" != '' ]]; then
+              test "${EXPECTED_A08_RELIEF_REVIEW:-}" = relief-v1
+              test "${EXPECTED_A08_AFT_REVIEW:-}" = aft-v1
+              test "$EXPECTED_A08_VENTRAL_REVIEW" = ventral-v1
+            fi
+            test -n "$EXPECTED_A08_REPLAY"
+            test "$(sha256sum SHA256SUMS | cut -d' ' -f1)" = "$EXPECTED_A08_REPLAY"
+            sha256sum -c SHA256SUMS
+            grep -Eq '^[a-f0-9]{64}  check-a08.cjs$' SHA256SUMS
+            grep -Eq '^[a-f0-9]{64}  studio-version.json$' SHA256SUMS
+            if [[ "$EXPECTED_A08_VENTRAL_REVIEW" == ventral-v1 ]]; then
+              grep -Eq '^[a-f0-9]{64}  check-ventral.cjs$' SHA256SUMS
+              grep -Eq '^[a-f0-9]{64}  ventral/receipt.json$' SHA256SUMS
+            fi
+            if [[ "${EXPECTED_A08_RELIEF_REVIEW:-}" == relief-v1 ]]; then
+              grep -Eq '^[a-f0-9]{64}  check_a08_shared_webgl\.cjs$' SHA256SUMS
+              grep -Eq '^[a-f0-9]{64}  check_a08_ventral_webgl\.cjs$' SHA256SUMS
+              grep -Eq '^[a-f0-9]{64}  layered-pck\.json$' SHA256SUMS
+              if [[ "${EXPECTED_A08_RELIEF_REVIEW:-}" == relief-v1 ]]; then
+                grep -Eq '^[a-f0-9]{64}  check_a08_nine_mode_webgl\.cjs$' SHA256SUMS
+                grep -Eq '^[a-f0-9]{64}  nine/receipt\.json$' SHA256SUMS
+              fi
+              if [[ "${EXPECTED_A08_SKIN_REVIEW:-}" == skin-v1 ]]; then
+                grep -Eq '^[a-f0-9]{64}  check_a08_ten_mode_webgl\.cjs$' SHA256SUMS
+                grep -Eq '^[a-f0-9]{64}  ten/receipt\.json$' SHA256SUMS
+              fi
+              if [[ "${EXPECTED_A08_DORSAL_REVIEW:-}" == dorsal-v1 ]]; then
+                grep -Eq '^[a-f0-9]{64}  check_a08_eleven_mode_webgl\.cjs$' SHA256SUMS
+                grep -Eq '^[a-f0-9]{64}  eleven/receipt\.json$' SHA256SUMS
+              fi
+
+              if [[ "${EXPECTED_A08_SATIN_REVIEW:-}" == satin-v1 ]]; then
+                grep -Eq '^[a-f0-9]{64}  check_a08_twelve_mode_webgl\.cjs$' SHA256SUMS
+                grep -Eq '^[a-f0-9]{64}  twelve/receipt\.json$' SHA256SUMS
+              fi
+              if [[ "${EXPECTED_A08_PROFILE_REVIEW:-}" == rounded-v1 ]]; then
+                grep -Eq '^[a-f0-9]{64}  check_a08_rounded_profile_webgl\.cjs$' SHA256SUMS
+                grep -Eq '^[a-f0-9]{64}  profile/receipt\.json$' SHA256SUMS
+              fi
+            fi
+          )
           node /tmp/a08-tested/check-a08.cjs
+          if [[ "$EXPECTED_A08_VENTRAL_REVIEW" == ventral-v1 ]]; then
+            node /tmp/a08-tested/check-ventral.cjs
+            test -s "$A08_VENTRAL_EVIDENCE_DIR/receipt.json"
+          fi
+          if [[ "${EXPECTED_A08_RELIEF_REVIEW:-}" == relief-v1 ]]; then
+            node /tmp/a08-tested/check_a08_nine_mode_webgl.cjs
+            test -s "$A08_NINE_EVIDENCE_DIR/receipt.json"
+          fi
+          if [[ "${EXPECTED_A08_SKIN_REVIEW:-}" == skin-v1 ]]; then
+            node /tmp/a08-tested/check_a08_ten_mode_webgl.cjs
+            test -s "$A08_TEN_EVIDENCE_DIR/receipt.json"
+          fi
+          if [[ "${EXPECTED_A08_DORSAL_REVIEW:-}" == dorsal-v1 ]]; then
+            node /tmp/a08-tested/check_a08_eleven_mode_webgl.cjs
+            test -s "$A08_ELEVEN_EVIDENCE_DIR/receipt.json"
+          fi
+
+          if [[ "${EXPECTED_A08_SATIN_REVIEW:-}" == satin-v1 ]]; then
+            node /tmp/a08-tested/check_a08_twelve_mode_webgl.cjs
+            test -s "$A08_TWELVE_EVIDENCE_DIR/receipt.json"
+          fi
+          if [[ "${EXPECTED_A08_PROFILE_REVIEW:-}" == rounded-v1 ]]; then
+            node /tmp/a08-tested/check_a08_rounded_profile_webgl.cjs
+            test -s "$A08_PROFILE_EVIDENCE_DIR/receipt.json"
+          fi
       - name: Archive actual PUBLIC A08 desktop and mobile evidence
         if: always() && steps.a08_public.outcome != 'skipped'
         uses: actions/upload-artifact@v4
