@@ -63,11 +63,27 @@ jobs:
           grep -F 'PASS SFX baked resources:' "$P/receipts/bake.log"
           timeout 60s "$G" --headless --path "$P" --script res://tests/test_sfx_baked_bank.gd 2>&1 | tee "$P/receipts/load.log"
           grep -E 'SFX baked bank: .*failures=0' "$P/receipts/load.log"
-          timeout 60s xvfb-run -a -s '-screen 0 640x480x24' "$G" --path "$P" --rendering-method gl_compatibility --audio-driver Dummy --resolution 640x480 --script res://tests/test_sfx_isolated_core.gd 2>&1 | tee "$P/receipts/lifecycle.log"
-          grep -E 'SFX isolated core: .*failures=0' "$P/receipts/lifecycle.log"
-          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' "$P"/receipts/*.log; then exit 1; fi
-          python3 tools/audit_sfx_baked_pcm.py --wavs "$P/qa_sfx_wavs" --manifest "$P/assets/generated/sfx_pcm_v32/manifest.json" --reference docs/sfx_pcm_v32_reference.json --output "$P/receipts/pcm-identity.json"
           cp "$P"/assets/generated/sfx_pcm_v32/*.json "$P/receipts/"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|ObjectDB instances leaked' "$P"/receipts/*.log; then exit 1; fi
+      - name: Native lifecycle with explicit shutdown diagnostics
+        shell: bash
+        run: |
+          set -euo pipefail
+          P="$RUNNER_TEMP/tarvoka-audio-core"
+          export XDG_DATA_HOME="$RUNNER_TEMP/tarvoka-isolated-user"
+          G=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 60s xvfb-run -a -s '-screen 0 640x480x24' "$G" --verbose --path "$P" --rendering-method gl_compatibility --audio-driver Dummy --resolution 640x480 --script res://tests/test_sfx_isolated_core.gd 2>&1 | tee "$P/receipts/lifecycle.log"
+          grep -E 'SFX isolated core: .*failures=0' "$P/receipts/lifecycle.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|ObjectDB instances leaked' "$P/receipts/lifecycle.log"; then exit 1; fi
+      - name: Independently certify native exported PCM against pinned baseline
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          P="$RUNNER_TEMP/tarvoka-audio-core"
+          test -s "$P/assets/generated/sfx_pcm_v32/manifest.json"
+          test -d "$P/qa_sfx_wavs"
+          python3 tools/audit_sfx_baked_pcm.py --wavs "$P/qa_sfx_wavs" --manifest "$P/assets/generated/sfx_pcm_v32/manifest.json" --reference docs/sfx_pcm_v32_reference.json --output "$P/receipts/pcm-identity.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
