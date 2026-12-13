@@ -368,6 +368,7 @@ func _check_muted_bus_lifecycle() -> void:
     var prior_fx: bool=AudioServer.is_bus_mute(fx)
     var prior_env: bool=AudioServer.is_bus_mute(env)
     var original_warm: bool=audio.prewarm_enabled
+    var original_queue: Array[String]=audio._warm_queue.duplicate()
     var actual: Array[String]=[]
     var listener: Callable=func(cue: String):actual.append(cue)
     audio.cue_started.connect(listener)
@@ -400,6 +401,16 @@ func _check_muted_bus_lifecycle() -> void:
     check(audio._weather.playing,"ambience resumes from same public state")
     check(actual==["engine_wheeled"],"only actual unmuted combat cue reported")
     audio.stop_all()
+    audio._warm_queue=["desert_air","pistol"]
+    audio.prewarm_enabled=true
+    AudioServer.set_bus_mute(fx,true)
+    AudioServer.set_bus_mute(env,true)
+    audio._process(0.25)
+    check(audio._warm_queue==["desert_air","pistol"],"both muted buses defer prewarm")
+    AudioServer.set_bus_mute(fx,false)
+    audio._process(0.25)
+    check(audio._warm_queue==["desert_air"],"one unmuted prewarm does not synthesize muted ambience")
+    audio._warm_queue=original_queue
     audio.prewarm_enabled=original_warm
     audio.cue_started.disconnect(listener)
     AudioServer.set_bus_mute(fx,prior_fx)

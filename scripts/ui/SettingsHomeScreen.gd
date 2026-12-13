@@ -13,6 +13,7 @@ const Style = preload("res://scripts/ui/VisualStyle.gd")
 const SfxMixer = preload("res://scripts/audio/SfxMixerV1.gd")
 
 const TAB_NAMES := ["PANTALLA","RENDIMIENTO","CONTROLES","INFORMACIÓN","SONIDO"]
+const COMPACT_TAB_NAMES := ["PANTALLA","REND.","CONTROL","INFO","SONIDO"]
 var sound_panel: VBoxContainer
 var sound_levels: Dictionary={}
 var sound_labels: Dictionary={}
@@ -83,6 +84,7 @@ func _ready() -> void:
     for index in range(TAB_NAMES.size()):
         var action := Button.new()
         action.text = TAB_NAMES[index]
+        action.tooltip_text = TAB_NAMES[index]
         action.custom_minimum_size.y = 46
         action.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         action.pressed.connect(_change_category.bind(index))
@@ -226,6 +228,9 @@ func _change_category(index: int) -> void:
     category_index = index
     for i in range(category_buttons.size()):
         Chrome.emphasize(category_buttons[i],"primary" if i == index else "secondary")
+        # The theme helper sets its own font size; preserve compact sizing
+        # on every category switch rather than only after a viewport resize.
+        category_buttons[i].add_theme_font_size_override("font_size",12 if compact_landscape else 16)
     _refresh()
 
 func _refresh() -> void:
@@ -305,6 +310,7 @@ func reflow_for_size(viewport: Vector2) -> void:
     back_button.custom_minimum_size = (
         Vector2(90,44) if compact_landscape else Vector2(124,48))
     for i in range(category_buttons.size()):
+        category_buttons[i].text = COMPACT_TAB_NAMES[i] if viewport.x<720.0 else TAB_NAMES[i]
         category_buttons[i].custom_minimum_size.y = (
             44 if compact_landscape else 46)
         category_buttons[i].add_theme_font_size_override(
