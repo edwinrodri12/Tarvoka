@@ -27,9 +27,10 @@ BEGIN
         SELECT jsonb_build_object(
             'ok',true,
             'items',coalesce(jsonb_agg(jsonb_build_object('id',id,'opponent',opponent,'ruleset',ruleset,
-                'revision',revision,'seat',seat,'active_seat',snapshot::jsonb->'faction',
-                'winner',snapshot::jsonb->'winner') ORDER BY id) FILTER (WHERE n<=32),'[]'::jsonb),
-            'next',CASE WHEN count(*)>32 THEN max(id::text) FILTER (WHERE n<=32) ELSE NULL END)
+                'revision',revision,'seat',seat,'active_seat',CASE WHEN snapshot::jsonb->'faction'='0'::jsonb THEN 0 ELSE 1 END,
+                'winner',CASE WHEN snapshot::jsonb->'winner'='-1'::jsonb THEN -1
+                    WHEN snapshot::jsonb->'winner'='0'::jsonb THEN 0 ELSE 1 END) ORDER BY id) FILTER (WHERE n<=32),'[]'::jsonb),
+            'next',CASE WHEN count(*)>32 THEN max(id::text COLLATE "C") FILTER (WHERE n<=32) ELSE NULL END)
           INTO result_ FROM numbered;
     ELSE
         WITH selected AS (
@@ -48,7 +49,7 @@ BEGIN
             'items',coalesce(jsonb_agg(jsonb_build_object('id',id,'opponent',opponent,'ruleset',ruleset,
                 'template',template,'direction',direction,'expires_epoch',floor(extract(epoch FROM expires_at))::bigint)
                 ORDER BY id) FILTER (WHERE n<=32),'[]'::jsonb),
-            'next',CASE WHEN count(*)>32 THEN max(id::text) FILTER (WHERE n<=32) ELSE NULL END)
+            'next',CASE WHEN count(*)>32 THEN max(id::text COLLATE "C") FILTER (WHERE n<=32) ELSE NULL END)
           INTO result_ FROM numbered;
     END IF;
     RETURN result_;
