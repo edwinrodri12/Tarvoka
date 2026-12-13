@@ -43,6 +43,25 @@ func closed(part:MeshInstance3D)->void:
     for key in edges:
         check(edges[key]==Vector2i(2,0),"closed consistently oriented edge "+str(part.name))
 
+func hull_skin_parity(original:MeshInstance3D,candidate:MeshInstance3D)->void:
+    var baseline:PackedVector3Array=original.mesh.get_faces()
+    var actual:PackedVector3Array=candidate.mesh.get_faces()
+    check(actual.size()==276 and actual==baseline,"exact 92-triangle hull positions and winding")
+    var a:Array=original.mesh.surface_get_arrays(0)
+    var b:Array=candidate.mesh.surface_get_arrays(0)
+    check(a[Mesh.ARRAY_COLOR]==b[Mesh.ARRAY_COLOR],"exact hull color per vertex")
+    var normals:PackedVector3Array=b[Mesh.ARRAY_NORMAL]
+    check(normals.size()==276,"authored normal per vertex")
+    var distinct:bool=false
+    for i in range(0,actual.size(),3):
+        var face:Vector3=(actual[i+2]-actual[i]).cross(actual[i+1]-actual[i]).normalized()
+        for j in range(3):
+            var n:Vector3=normals[i+j]
+            check(n.is_finite() and is_equal_approx(n.length(),1.0) and n.dot(face)>0.75,"outward unit hull normal")
+        if i<240 and (not normals[i].is_equal_approx(normals[i+1]) or not normals[i].is_equal_approx(normals[i+2])):
+            distinct=true
+    check(distinct,"actual longitudinal shading beyond flat triangle normals")
+
 func inventory(model:Node3D)->Dictionary:
     var result:Dictionary={}
     for node in model.find_children("*","MeshInstance3D",true,false):
@@ -81,6 +100,7 @@ func _run()->void:
             else:
                 check(candidate.get_meta("m07_finish_candidate","")=="1.6-inspection","actual candidate identity")
                 check(after>before and after<6500,"bounded inspection budget")
+                hull_skin_parity(original.get_node("Buque/CascoBiselado") as MeshInstance3D,candidate.get_node("Buque/CascoBiselado") as MeshInstance3D)
                 for label in ["BloquePopa","Puente","TechoPuente"]:
                     closed(candidate.get_node("Buque/"+label) as MeshInstance3D)
                 for label in ["CascoBiselado","Puente","CubiertaCarga","Rampa/Plataforma"]:
