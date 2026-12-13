@@ -153,7 +153,7 @@ jobs:
           G=/tmp/Godot_v4.3-stable_linux.x86_64
           mkdir -p qa_sfx_movies
           failures=0
-          for spec in 'mlrs:attack' 'attack_heli:fire_missiles' 'apc:attack' 'fighter:fighter_attack' 'bomber:a08_attack' 'aa_mobile:g13_attack_air' 'corvette:attack' 'landing_ship:deploy' 'attack_heli:hit_bullet' 'uav_recon:damage_4' 'fpv:a02_d4' 'logistics_mobile:g16_v4_wreck' 'tank:attack'; do
+          for spec in 'mlrs:attack' 'attack_heli:fire_missiles' 'apc:attack' 'fighter:fighter_attack' 'bomber:a08_attack' 'aa_mobile:g13_attack_air' 'corvette:attack' 'landing_ship:deploy' 'attack_heli:hit_bullet' 'attack_heli:heli_destroy_slow' 'uav_recon:damage_4' 'fpv:a02_d4' 'logistics_mobile:g16_v4_wreck' 'tank:attack'; do
             role=${spec%:*}
             action=${spec#*:}
             name="${role}_${action}"

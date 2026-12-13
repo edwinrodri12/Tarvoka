@@ -155,6 +155,18 @@ func _run() -> void:
     if role=="uav_recon" and action=="damage_4" and played.count("airframe_crash")!=1:
         _fail("expected one A01 ground impact")
         return
+    if role=="logistics_mobile" and action=="g16_v4_wreck" and played!=["impact_metal","debris","explosion_heavy","fire_loop"]:
+        _fail("G16 D4 fire must follow the actual visible flame stage: "+str(played))
+        return
+    if role=="attack_heli" and action=="heli_destroy_slow" and played!=["explosion_heavy","explosion_light","fire_loop","debris"]:
+        _fail("helicopter destruction pulse/fire sequence: "+str(played))
+        return
+    if role=="logistics_mobile" and action=="g16_v4_wreck" or role=="attack_heli" and action=="heli_destroy_slow":
+        var player: Node=studio.get("_studio_sfx_player") as Node
+        for voice in player.get("_voices"):
+            if voice.get_meta("cue","")=="fire_loop" and voice.playing:
+                _fail("fire loop survives completed preview")
+                return
     print("SFX_CAPTURE_EVENTS "+JSON.stringify(event_frames))
     if naval:
         panel.call("stop")

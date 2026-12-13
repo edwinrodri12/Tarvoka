@@ -11,9 +11,14 @@ const TankDamage = preload("res://scripts/ui/TankDamage3D.gd")
 const TankRig = preload("res://scripts/ui/TankVisualRig3D.gd")
 const StudioSfxPlayer = preload("res://scripts/audio/SfxPlayerV1.gd")
 const StudioSfxClock = preload("res://scripts/audio/SfxRigClockV1.gd")
+const StudioSfxLease = preload("res://scripts/audio/SfxNativeLeaseV1.gd")
 var _studio_sfx_player: Node
 var _studio_sfx_clock := StudioSfxClock.new()
 var _studio_sfx_epoch: int=-1
+var _studio_fire_lease:=StudioSfxLease.new()
+var _studio_fire_path:=NodePath()
+var _studio_fire_model: WeakRef
+var _studio_fire_phase:=1.0
 
 var model_root: Node3D
 var preview: SubViewport
@@ -49,6 +54,7 @@ func _ready() -> void:
 func _sfx_preview_begin(role: String, kind: String, seconds: float) -> void:
     if not is_instance_valid(_studio_sfx_player):
         return
+    _sfx_preview_clear_fire()
     _studio_sfx_player.stop_all()
     _studio_sfx_epoch=_studio_sfx_player.scope_epoch()
     _studio_sfx_clock.begin(role,kind,seconds)
@@ -59,11 +65,42 @@ func _sfx_preview_tick(progress: float) -> void:
         return
     if not is_visible_in_tree() or _studio_sfx_player.scope_epoch()!=_studio_sfx_epoch:
         _studio_sfx_clock.cancel()
+        _sfx_preview_clear_fire()
         return
     for event in _studio_sfx_clock.advance(progress):
         _studio_sfx_player.play_cue(str(event["cue"]),float(event["gain"]),float(event.get("seconds",0.0)))
+    _sfx_preview_fire_tick(progress)
+
+# Cache the exact flame node once per action, not a recursive scan per frame.
+# Use the same lease as tactical destruction; role/model changes invalidate it.
+func _sfx_preview_bind_fire(flame_name: String,first_phase: float) -> void:
+    _sfx_preview_clear_fire()
+    if not is_instance_valid(model_root) or not is_instance_valid(_studio_sfx_player):
+        return
+    var flame:=model_root.find_child(flame_name,true,false) as Node3D
+    if flame==null or not _studio_fire_lease.bind(_studio_sfx_player,self):
+        return
+    _studio_fire_model=weakref(model_root)
+    _studio_fire_path=model_root.get_path_to(flame)
+    _studio_fire_phase=clampf(first_phase,0.0,1.0)
+
+func _sfx_preview_fire_tick(progress: float) -> void:
+    if _studio_fire_model==null:
+        return
+    if not is_finite(progress) or progress>=1.0 or _studio_fire_model.get_ref()!=model_root:
+        _sfx_preview_clear_fire()
+        return
+    if progress>=_studio_fire_phase:
+        _studio_fire_lease.fire_if_visible(model_root,_studio_fire_path,_studio_sfx_clock.duration*(1.0-progress))
+
+func _sfx_preview_clear_fire() -> void:
+    _studio_fire_lease.cancel()
+    _studio_fire_model=null
+    _studio_fire_path=NodePath()
+    _studio_fire_phase=1.0
 
 func _sfx_preview_cancel() -> void:
+    _sfx_preview_clear_fire()
     _studio_sfx_epoch=-1
     _studio_sfx_clock.cancel()
     if is_instance_valid(_studio_sfx_player):
