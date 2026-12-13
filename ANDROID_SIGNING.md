@@ -739,3 +739,31 @@ No release secrets accessed. Do not distribute these debug APKs.
 Initial run 49089569368 queued.
 Next inspect export evidence, compare actual Android runtime only if
 export succeeds, and reconcile signed 4.3 pair, EGL and #1748 gates.
+
+
+### Official 4.6.3 Android exports PASS; actual runtime trial — 13 December 2026
+
+Run 49089569368/job 151002770194 SUCCESS at dd90a7a9.
+Downloaded evidence 16668714648 SHA
+11ed394a70a8949f123fdf93f46ff6f0ef1aad8a33d56d86a962bc2940f42617
+(29 entries) and APKs 16668774273 SHA
+260bc16690abb095f5c6645648c698a320618de010bca22aaed73ecc89e6fffb
+(4 entries), CRC intact. Official TPZ pinned by release metadata:
+3fbe2c0e2dec9d537ab9ec97bcf8da91dcf23357fc51f67092dd068d839290a8
+(1,255,918,323 bytes). Both APK inventories 1338 entries, exact
+hashes/sizes verified against receipt. ARM64 APK SHA
+ced4d081cc6da015672f786d6ea4cabea5d6854c8dee4a5ee7282c3939cfa86d
+35,004,196 bytes; x86_64 SHA
+53c5f4d2d75da999de6b126393ec50cf03c1b9dff9cca451e6f0e7a858610d57
+37,973,790 bytes. Independent local native inspection agrees with
+all four library hashes, each has three 16384-aligned PT_LOADs,
+full congruence and bounds. All four ZIP libraries compressed:
+not stored/direct-map alignment certification. CI signature
+certificate dee629dcc4d3400ee2707cf3355de63e2f8c1f3483276e1c7717144109d5953d.
+No local rerun of SDK signer. GitHub comparison of historical
+cef08e84 to dd90a7a9 lists eight changed paths, no project/scripts/
+scenes source changes. New runtime workflow 5be31d4a9f522194f249936157395cb742e04a34
+uses exact dd90a7a9 checkout and exported x86_64 APK, exact certified
+battle reference from 49076426022, API33 normal-network emulator.
+Run 49130007259 queued. No repeated export, no production migration
+or API36/physical device claim. Production stays Godot 4.3.
