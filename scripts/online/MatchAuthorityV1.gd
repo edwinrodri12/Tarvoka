@@ -136,5 +136,24 @@ func view_for(seat: int) -> Dictionary:
         var pos: Vector2i = unit["pos"]
         roster.append({"id": unit["id"], "faction": unit["faction"], "hp": unit["hp"],
             "pos": [pos.x, pos.y], "role": unit.get("role", "line")})
-    return {"version": VERSION, "revision": _revision, "active_seat": _state["faction"],
-        "winner": _state["winner"], "units": roster}
+    # Explicit unknown marker; do not send the real tile or conflate it with water.
+    var sight: Dictionary = Vision.sight_snapshot(_state, seat)
+    var known: Dictionary = sight["explored"]
+    var visible: Dictionary = sight["visible"]
+    var terrain: Array = []
+    var fog: Array = []
+    var size := Rules.map_size(_state["terrain"])
+    for y in range(size.y):
+        var row: Array = []
+        var mask: Array = []
+        for x in range(size.x):
+            var cell := Vector2i(x,y)
+            row.append(_state["terrain"][y][x] if known.has(cell) else "unknown")
+            mask.append("visible" if visible.has(cell) else ("explored" if known.has(cell) else "unknown"))
+        terrain.append(row)
+        fog.append(mask)
+    var result := {"version": VERSION, "revision": _revision, "active_seat": _state["faction"],
+        "winner": _state["winner"], "units": roster, "terrain":terrain, "fog":fog}
+    if _state.has("economy"):
+        result["own_credits"] = _state["economy"]["credits"][seat]
+    return result
