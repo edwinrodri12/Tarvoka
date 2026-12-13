@@ -29,6 +29,7 @@ from projection_worker import view_match
 from match_service import MatchService
 from token_verifier import TokenVerifier
 from http_adapter import MatchWSGI
+from invitation_service import Invitations
 
 RULESET = "godot-4.3-online-v1"
 
@@ -148,7 +149,7 @@ def run(binary, root):
 def assert_signed_http(store, engine, snapshot):
     actors = [str(uuid.uuid4()) for _ in range(2)]
     stranger = str(uuid.uuid4())
-    match = make_match(snapshot, actors)
+    match = str(uuid.uuid4())
     key = ec.generate_private_key(ec.SECP256R1())
     wrong_key = ec.generate_private_key(ec.SECP256R1())
     public = key.public_key().public_bytes(serialization.Encoding.PEM,
@@ -156,7 +157,8 @@ def assert_signed_http(store, engine, snapshot):
     issuer = "https://auth.example.invalid/auth/v1"
     verifier = TokenVerifier(issuer=issuer, audience="authenticated",
                              public_keys={"qa": ("ES256", public)})
-    service = MatchService(store, engine, verifier, RULESET)
+    service = MatchService(store, engine, verifier, RULESET,
+                           invitations=Invitations(store, {"qa-map-v1":snapshot}, RULESET))
     path = "/v1/matches/" + match
 
     def token(actor, private=key):
@@ -190,6 +192,16 @@ def assert_signed_http(store, engine, snapshot):
         try:
             assert request("GET",path,token(actors[0],wrong_key))[0]==401
             assert request("GET",path,token(stranger))==(404,{"ok":False,"code":"unavailable"})
+            create = {"invitation_id":match,"invitee_id":actors[1],"template":"qa-map-v1"}
+            pending = (200,{"ok":True,"code":"pending","invitation_id":match})
+            assert request("POST","/v1/invitations",token(actors[0]),create)==pending
+            assert request("POST","/v1/invitations",token(actors[0]),create)==pending
+            join = "/v1/invitations/"+match+"/join"
+            assert request("GET",path,token(actors[0]))[0]==404
+            assert request("POST",join,token(stranger),{})[0]==404
+            joined = (200,{"ok":True,"code":"joined","invitation_id":match,"match_id":match})
+            assert request("POST",join,token(actors[1]),{})==joined
+            assert request("POST",join,token(actors[1]),{})==joined
             status, a = request("GET",path,token(actors[0]))
             assert status==200 and [u["id"] for u in a["view"]["units"]]==["map_0"]
             status, b = request("GET",path,token(actors[1]))
