@@ -5,6 +5,7 @@ const Bank=preload("res://scripts/audio/SfxBankV1.gd")
 const Profiles=preload("res://scripts/audio/SfxProfilesV1.gd")
 const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
 const MAX_VOICES := 8
+const MAX_PENDING := 24
 # Actual playback evidence only; never emitted by the headless no-audio path.
 signal cue_started(cue: String)
 # Accepted request diagnostic also works headless; never means audible output.
@@ -56,9 +57,9 @@ func _ready() -> void:
 static func cue_priority(cue: String) -> int:
     if cue in ["explosion_heavy","explosion_light","airframe_crash","sinking_hull","body_fall","impact_structure"]:
         return 3
-    if cue in ["tank_cannon","artillery","naval_cannon","missile","rocket","rocket_salvo","impact_metal","impact_airframe","impact_water","impact_soft"]:
+    if cue in ["pistol","rifle","rifle_single","sniper","mounted_mg","autocannon","autocannon_pulse","tank_cannon","artillery","naval_cannon","missile","rocket","rocket_pulse","rocket_salvo","torpedo","bomb_release","impact_metal","impact_airframe","impact_water","impact_soft"]:
         return 2
-    if Bank.is_loop(cue) or cue.begins_with("step_") or cue.begins_with("ui_"):
+    if Bank.is_loop(cue) or cue.begins_with("step_") or cue.begins_with("ui_") or cue=="thunder":
         return 0
     return 1
 
@@ -130,9 +131,26 @@ func _schedule_stop(voice: AudioStreamPlayer, generation: int, seconds: float) -
         voice.stop()
 
 func enqueue(cue: String, delay: float, gain: float=-14.0) -> void:
-    if cue.is_empty() or not enabled or not _active or _suspended or _pending.size()>=24:
+    if not Bank.SPECS.has(cue) or not enabled or not _active or _suspended or not is_finite(delay) or not is_finite(gain):
         return
-    _pending.append({"cue":cue,"delay":delay,"gain":gain})
+    # Keep the same bounded memory budget, but a pending footstep must not
+    # cause a confirmed destruction to be discarded during a burst.
+    if _pending.size()>=MAX_PENDING:
+        var victim: int=-1
+        var lowest: int=cue_priority(cue)
+        var latest: float=-INF
+        for i in range(_pending.size()):
+            var old: Dictionary=_pending[i]
+            var priority: int=cue_priority(str(old["cue"]))
+            var remaining: float=float(old["delay"])
+            if priority<lowest or (victim>=0 and priority==lowest and remaining>latest):
+                victim=i
+                lowest=priority
+                latest=remaining
+        if victim<0:
+            return
+        _pending.remove_at(victim)
+    _pending.append({"cue":cue,"delay":maxf(0.0,delay),"gain":gain})
 
 # The exact same public cue is used by fallback and accepted native hits.
 # Never derive the weapon from an unseen source, severity or private model.

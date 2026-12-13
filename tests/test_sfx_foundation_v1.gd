@@ -139,6 +139,26 @@ func _run() -> void:
     slots[1]["playing"]=false
     check(Player.choose_voice(slots,0)==1,"free voice always preferred")
     check(Player.cue_priority("explosion_heavy")>Player.cue_priority("rocket_pulse"),"destruction priority above burst")
+    check(Player.cue_priority("rocket_pulse")==Player.cue_priority("rifle_single") and Player.cue_priority("autocannon_pulse")==Player.cue_priority("autocannon"),"all native weapon pulses share weapon priority")
+    check(Player.cue_priority("thunder")<Player.cue_priority("rifle"),"ambient thunder cannot displace gunfire")
+    for i in range(Player.MAX_PENDING):
+        player.enqueue("step_grass",float(i)+1.0)
+    player.enqueue("sinking_hull",0.2)
+    check(player._pending.size()==Player.MAX_PENDING and player._pending.back()["cue"]=="sinking_hull","full queue reserves destruction by evicting lower priority")
+    check(float(player._pending[Player.MAX_PENDING-2]["delay"])==float(Player.MAX_PENDING-1),"latest low-priority event displaced first")
+    player.stop_all()
+    for i in range(Player.MAX_PENDING):
+        player.enqueue("explosion_heavy",1.0)
+    player.enqueue("step_grass",0.1)
+    check(player._pending.size()==Player.MAX_PENDING and player._pending.back()["cue"]=="explosion_heavy","low priority cannot displace destruction")
+    player.stop_all()
+    player.enqueue("unknown_cue",0.1)
+    player.enqueue("rifle",INF)
+    player.enqueue("rifle",0.1,NAN)
+    check(player._pending.is_empty(),"invalid cue or non-finite scheduling rejected")
+    player.enqueue("rifle",-0.1)
+    check(player._pending.size()==1 and float(player._pending[0]["delay"])==0.0,"negative delay clamped to immediate next tick")
+    player.stop_all()
     var requests: Array[String]=[]
     player.cue_requested.connect(func(cue: String):requests.append(cue))
     player.play_receipt({"origin":Vector2i(1,1),"attacker_role":"mlrs","defender_role":"tank","damage":2,"counter_damage":0},true,0.38)
