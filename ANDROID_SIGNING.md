@@ -828,3 +828,62 @@ The artifact contains the header and symbol table, not the stub
 binary itself; independent verification here covers those archived
 records rather than rerunning readelf on the NDK stub. No complete
 minimum-SDK/runtime claim.
+
+
+### Isolated Godot 4.3 API36 debug AAB trial — 13 December 2026
+
+New branch from ARM64 checkpoint 18a48c0eda4ef4be2b0f6bb8c18bfaf6f6e71b9a.
+No changes to production engine or main. The proven experimental ARM64
+debug pair is reused, not recompiled. Release AAR and other ABIs remain
+untouched; this is not a release-capable template.
+
+Official engine 77dcf97d Java Gradle source uses AGP 8.2.0, Gradle 8.2,
+SDK34 and NDK23. Trial changes config.gradle to AGP 8.10.1, compile/
+target SDK36, build-tools35.0.0, Kotlin 2.2.21, NDK28.1.13356709,
+wrapper Gradle8.11.1 with distribution SHA256
+f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6.
+JDK17 and default minSdk21 remain unchanged in template. A disposable
+AAB preset explicitly selects minSdk23 for direct-map native packaging,
+target36, ARM64 only, .bundleqa package and debug signature; this does
+not change production minimum SDK policy. Toolchain selection:
+https://developer.android.com/build/releases/agp-8-10-0-release-notes
+https://kotlinlang.org/docs/gradle-configure-project.html
+https://gradle.org/release-checksums/
+
+The new tools/qa/prepare_godot43_api36_template.py commit
+60c17e18c173abd28dbe5a20cebd4fa2269fbbdd (blob
+d81b91c7d9d09a534efd84e95e912b6307b1970c) validates six exact
+official source blobs, external template SHA, pinned candidate ELF
+loader and JNI/SONAME/dependencies, and rewrites only config.gradle,
+gradle wrapper properties and the ARM64 pair inside the debug AAR.
+All other payloads compared by SHA256 before/after. The output is
+published atomically to a fresh path; no release credentials.
+Five local unit tests commit 1513d8a4c7d774a30f2f1a7659ed82591941c328
+(blob da10a70e473d324561cd793b57d371ea82fcf967) PASS ordinary and -O
+Python. Both Git blobs match exact locally tested files.
+All six replacement anchors checked against real upstream config,
+wrapper source checked independently. Real native replay on a synthetic
+AAR/template (not official ZIP) preserved 37 JNI exports, exact candidate
+library hashes and untouched fixture release/other ABI data; prepared
+fixture SHA 06922cd3d5b3ca0c96c7975185451c6d3fb437575d95ca3a815897350340b05d.
+Only source pins substituted for synthetic fixture; actual native checks
+ran. Local SDK, Gradle, Godot and official template archive absent.
+
+New actual debug bundle CI workflow
+.github/workflows/android-godot43-api36-aab-trial.yml commit
+ca1f22b09bce7613313b2b5163907b0b601eb0ab, blob
+789fb22617ca640bce9f0300d7005334bf90e2aa, run 49092293532 queued.
+It retrieves official 4.3 release SHA512-SUMS.txt and verifies editor
+and TPZ before deriving inner source ZIP SHA; no preexisting
+independent local TPZ pin. Native artifact 16664693809 via
+49084100411, pinned bundletool 1.18.3. Builds one disposable debug AAB,
+checks package/SDK/debug flags, installTime delivery, AAB alignment
+configuration, exact native bytes, then attempts universal APK with
+independent temporary signer, apksigner, zipalign and asset byte parity.
+The exported Java/Gradle compatibility, official template source pins,
+SDK availability, AAB and universal export, and install-time manifest
+layout are not yet tested on CI. Treat first failure as diagnostic,
+do not weaken gates or claim commercial readiness. No real release
+AAB or API36 runtime. All ten previously pending jobs preserved.
+Next inspect 49092293532 and prior x86, EGL, 4.6.3 and combined A08
+runs; retrieve actual receipts and resolve first proven blocker.
