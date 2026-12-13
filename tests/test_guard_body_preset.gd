@@ -105,9 +105,13 @@ func _run()->void:
     var zoom:float=camera.size
     var before:PackedByteArray=await _preset_frame(view,"body_original")
     check(_press_equipment(studio,"Cuerpo completo · acabado") and Preset.mask(actor)==Preset.FULL,"native full preset")
+    var activation:Dictionary=studio.call("_guard_web_controls_snapshot").get("last_body_preset_selection",{})
+    check(activation.get("accepted")==true and activation.get("requested")==true and activation.get("active")==true and activation.get("before_mask")==0 and activation.get("after_mask")==Preset.FULL and activation.get("same_actor")==true and activation.get("same_camera")==true and activation.get("same_viewport")==true,"actual preset activation receipt")
     var after:PackedByteArray=await _preset_frame(view,"body_candidate")
     check(before!=after and not after.is_empty(),"real changed frame")
     check(_press_equipment(studio,"Cuerpo completo · acabado") and _state(actor)==original,"native exact restore")
+    var restoration:Dictionary=studio.call("_guard_web_controls_snapshot").get("last_body_preset_selection",{})
+    check(restoration.get("serial",-1)==int(activation.get("serial",-2))+1 and restoration.get("accepted")==true and restoration.get("requested")==false and restoration.get("active")==false and restoration.get("before_mask")==Preset.FULL and restoration.get("after_mask")==0 and restoration.get("same_actor")==true and restoration.get("same_camera")==true and restoration.get("same_viewport")==true,"actual preset restoration receipt")
     var restored:PackedByteArray=await _preset_frame(view,"body_restored")
     check(before==restored and camera.global_transform==pose and camera.size==zoom and studio.model_root==actor and studio.preview==view,"exact raster and camera")
     studio.set_process(true)

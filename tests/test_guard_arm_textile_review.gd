@@ -133,11 +133,15 @@ func _run()->void:
         var zoom:float=camera.size
         var before:PackedByteArray=await _u_frame(view,label+"_original")
         check(_leg_press(studio,"Mangas PBR") and actor.has_meta(Uniform.FLAG),"native uniform control")
+        var activation:Dictionary=studio.call("_guard_web_controls_snapshot").get("last_arm_textile_selection",{})
+        check(activation.get("accepted")==true and activation.get("requested")==true and activation.get("active")==true and activation.get("same_actor")==true and activation.get("same_camera")==true and activation.get("same_viewport")==true,"actual arm activation receipt")
         var after:PackedByteArray=await _u_frame(view,label+"_candidate")
         var proof:Dictionary=_pixel_proof(before,after,view.size,region)
         check(_pixel_gate(proof),"localized textile raster")
         check(_leg_press(studio,"Mangas PBR") and not actor.has_meta(Uniform.FLAG) and _state(actor)==baseline,"native exact restore")
         check(studio.model_root==actor and studio.preview==view and camera.global_transform==pose and camera.size==zoom,"same actor and camera")
+        var restoration:Dictionary=studio.call("_guard_web_controls_snapshot").get("last_arm_textile_selection",{})
+        check(restoration.get("serial",-1)==int(activation.get("serial",-2))+1 and restoration.get("accepted")==true and restoration.get("requested")==false and restoration.get("active")==false and restoration.get("same_actor")==true and restoration.get("same_camera")==true and restoration.get("same_viewport")==true,"actual arm restoration receipt")
         var restored:PackedByteArray=await _u_frame(view,label+"_restored")
         check(restored==before,"exact raster restore")
         views[label]=proof
@@ -145,7 +149,7 @@ func _run()->void:
     root.size=Vector2i(844,390)
     await process_frame
     await process_frame
-    check(studio.call("_guard_web_controls_snapshot").get("buttons",{}).get("uniform_textile",{}).get("label_fits")==true,"mobile label fits")
+    check(studio.call("_guard_web_controls_snapshot").get("buttons",{}).get("arm_textile",{}).get("label_fits")==true,"mobile label fits")
     check(_leg_press(studio,"Mangas PBR") and actor.has_meta(Uniform.FLAG),"mobile control")
     check(_leg_press(studio,"Mangas PBR") and not actor.has_meta(Uniform.FLAG),"mobile restore")
     studio.free()
