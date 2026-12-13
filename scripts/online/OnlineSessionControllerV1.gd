@@ -18,6 +18,7 @@ var _journal_blocked := false
 var _api = Api.new()
 var _lobby = LobbyState.new()
 var _match = MatchState.new()
+var _session_generation := 0
 var _actor := ""
 var _origin := ""
 var _opponent: Dictionary = {}
@@ -58,6 +59,7 @@ func attach_session(origin: String, verified_actor: String, access_token: String
     if not _api.configure(origin,local_qa) or not _api.set_access_token(access_token):
         logout()
         return false
+    _session_generation+=1
     _actor=verified_actor
     _origin=origin
     _restore_journal()
@@ -65,6 +67,7 @@ func attach_session(origin: String, verified_actor: String, access_token: String
     return true
 
 func logout() -> void:
+    _session_generation+=1
     _api.clear_session()
     _actor=""
     _origin=""
@@ -74,6 +77,13 @@ func logout() -> void:
     _match.reset()
     _opponent={}
     changed.emit()
+
+# Opaque session generation for UI confirmation invalidation. No identity/token.
+func session_generation() -> int:
+    return _session_generation
+
+func workshop_has_more(kind: String) -> bool:
+    return has_session() and not _workshop.request_page(kind,true).is_empty()
 
 func busy() -> bool:
     return _api.busy()
@@ -287,6 +297,7 @@ func _completed(operation: String, context: Dictionary, result: Dictionary) -> v
         if not valid:
             reply={"ok":false,"code":"invalid_response"}
     if reply.get("code")=="unauthorized":
+        _session_generation+=1
         _match.mark_interrupted()
         _match.require_refresh()
         _workshop.reset()
