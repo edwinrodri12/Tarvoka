@@ -1,0 +1,67 @@
+name: TARVOKA isolated source import preflight
+on:
+  push:
+    branches: ['audit/release-readiness-20261213']
+    paths:
+      - 'tools/audit_scene_resource_links.cjs'
+      - 'tools/test_audit_scene_resource_links.cjs'
+      - 'tools/audit_quarantined_preloads.cjs'
+      - 'tools/test_audit_quarantined_preloads.cjs'
+      - '.github/workflows/release-source-import-preflight.yml'
+permissions:
+  contents: read
+jobs:
+  preflight:
+    if: github.ref == 'refs/heads/audit/release-readiness-20261213'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Static source links and exact quarantine regression
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/import-preflight"
+          mkdir -p "$out"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git rev-parse HEAD > "$out/auditor-commit.txt"
+          node --test tools/test_audit_scene_resource_links.cjs tools/test_audit_quarantined_preloads.cjs | tee "$out/tests.tap"
+          before=edcd131579e6b7317425cb7d3a821f78d2e2a230
+          fixed=399541c0a0a00fb7794841c31c5eef0b52f7e586
+          observed="$(git ls-remote origin refs/heads/main | cut -f1)"
+          [[ "$observed" =~ ^[0-9a-f]{40}$ ]]
+          git fetch --no-tags --depth=1 origin "$before" "$fixed" "$observed"
+          node tools/audit_scene_resource_links.cjs "$observed" | tee "$out/scenes.json"
+          set +e
+          node tools/audit_quarantined_preloads.cjs "$before" > "$out/before.json"
+          prior=$?
+          node tools/audit_quarantined_preloads.cjs "$fixed" > "$out/fixed.json"
+          corrected=$?
+          set -e
+          cat "$out/before.json" "$out/fixed.json"
+          test "$prior" -eq 1
+          test "$corrected" -eq 0
+          python3 - "$out" "$before" "$fixed" "$observed" <<'PY'
+          import json,sys
+          from pathlib import Path
+          p=Path(sys.argv[1])
+          old,new,scenes=(json.loads((p/name).read_text()) for name in ('before.json','fixed.json','scenes.json'))
+          assert old['source_commit']==sys.argv[2] and new['source_commit']==sys.argv[3]
+          assert scenes['source_commit']==sys.argv[4]
+          assert any(x['path']=='tests/test_a08_production.gd' and x['line']==4 and x['target']=='res://scripts/ui/BastionStudioAdapter.gd' for x in old['issues'])
+          assert new['pass'] and not new['issues']
+          assert scenes['pass'] and not scenes['issues']
+          assert all(x['engine_import_verified'] is False for x in (old,new,scenes))
+          print('PASS exact source preflight: known quarantine failure rejected, corrected source passes, current scene links verified')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-source-import-preflight
+          path: ${{ runner.temp }}/import-preflight
+          retention-days: 14
