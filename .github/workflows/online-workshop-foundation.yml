@@ -7,6 +7,7 @@ on:
       - 'tests/test_online_workshop_foundation.gd'
       - 'tests/test_online_loopback.gd'
       - 'tests/online_process_acceptance.py'
+      - 'tests/online_trusted_worker_acceptance.py'
       - 'tests/test_online_client_framing.py'
       - 'tests/test_community_map_editor_screen.gd'
       - 'scenes/CommunityMapEditorPrototype.tscn'
@@ -19,6 +20,7 @@ on:
       - 'tests/test_online_workshop_foundation.gd'
       - 'tests/test_online_loopback.gd'
       - 'tests/online_process_acceptance.py'
+      - 'tests/online_trusted_worker_acceptance.py'
       - 'tests/test_online_client_framing.py'
       - 'tests/test_community_map_editor_screen.gd'
       - 'scenes/CommunityMapEditorPrototype.tscn'
@@ -71,3 +73,9 @@ jobs:
           python3 -m py_compile tests/online_process_acceptance.py
           timeout --signal=TERM --kill-after=5s 100s python3 tests/online_process_acceptance.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --root . 2>&1 | tee /tmp/online-process.log
           grep -Fx 'PASS online independent processes: authenticated clients and durable restart' /tmp/online-process.log
+      - name: Verify trusted one-shot Godot worker
+        run: |
+          set -euo pipefail
+          python3 -m py_compile tests/online_trusted_worker_acceptance.py
+          timeout --signal=TERM --kill-after=5s 100s python3 tests/online_trusted_worker_acceptance.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --root . 2>&1 | tee /tmp/online-trusted-worker.log
+          grep -Fx 'PASS trusted Godot worker: authority, snapshot transition, stale and turn' /tmp/online-trusted-worker.log
