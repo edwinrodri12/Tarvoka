@@ -1,7 +1,7 @@
 """Classify the two real service contact polygons against opaque cabin sections.
 
-A closed, simple, convex cross-section with strictly positive interior margin
-is evidence of geometric containment, not a blanket visual or material claim.
+Three actual simple shell sections with strictly positive edge clearance
+provide sampled geometric containment, not a blanket visual or material claim.
 No raster/production edit. All intersections come from the archived triangles.
 """
 import argparse
@@ -30,7 +30,7 @@ def intersection_polygon(a,b):
     return [tuple(origin[i]+x*u[i]+y*v[i] for i in range(3)) for x,y in poly]
 
 def section(row,z):
-    """Trace actual triangle cuts; reject ambiguous and nonconvex sections."""
+    """Trace actual triangle cuts; reject ambiguous or self-intersecting sections."""
     vertices=row["vertices"]
     grid=1e-7
     pts={}
@@ -67,17 +67,56 @@ def section(row,z):
     poly=[pts[k] for k in loop]
     if signed_area(poly)<0:poly.reverse()
     need(signed_area(poly)>AREA_EPS,"empty cross-section")
-    # All vertices must lie in all edge halfplanes; this proves convexity.
-    for a,b in zip(poly,poly[1:]+poly[:1]):
-        ex,ey=sub(b,a)
-        scale=math.hypot(ex,ey)
-        need(scale>0,"zero edge")
-        need(all((ex*(p[1]-a[1])-ey*(p[0]-a[0]))/scale>=-2e-6 for p in poly),"nonconvex actual shell section")
+    verify_simple(poly)
     return poly
 
-def margin(poly,p):
-    return min(((b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]))/math.dist(a,b)
-        for a,b in zip(poly,poly[1:]+poly[:1]))
+EPS=1e-9
+def segments(poly):
+    return list(zip(poly,poly[1:]+poly[:1]))
+
+def orient(a,b,c):
+    return (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])
+
+def distance(p,a,b):
+    dx,dy=b[0]-a[0],b[1]-a[1]
+    den=dx*dx+dy*dy
+    if den==0:return math.dist(p,a)
+    t=max(0,min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/den))
+    return math.dist(p,(a[0]+t*dx,a[1]+t*dy))
+
+def segment_clearance(a,b,c,d):
+    # Strict crossing plus endpoint contact; handles parallel and tiny edges.
+    o1,o2,o3,o4=orient(a,b,c),orient(a,b,d),orient(c,d,a),orient(c,d,b)
+    if o1*o2<0 and o3*o4<0:return 0.0
+    return min(distance(a,c,d),distance(b,c,d),distance(c,a,b),distance(d,a,b))
+
+def verify_simple(poly):
+    es=segments(poly)
+    for i,(a,b) in enumerate(es):
+        need(math.dist(a,b)>EPS,"zero shell section edge")
+        for j in range(i+1,len(es)):
+            if j==i+1 or (i==0 and j==len(es)-1):continue
+            need(segment_clearance(a,b,*es[j])>EPS,"self intersecting shell section")
+
+def point_clearance(poly,p):
+    # Even/odd rule on a verified simple polygon, not its convex hull.
+    edges=segments(poly)
+    dist=min(distance(p,a,b) for a,b in edges)
+    if dist<=EPS:return 0.0
+    inside=False
+    for a,b in edges:
+        if (a[1]>p[1])!=(b[1]>p[1]):
+            x=a[0]+(p[1]-a[1])*(b[0]-a[0])/(b[1]-a[1])
+            if p[0]<x:inside=not inside
+    return dist if inside else -dist
+
+def polygon_clearance(shell,contact):
+    # All vertices inside is insufficient for a concave shell. Require
+    # every contact edge to stay clear of every shell edge, too.
+    p=[tuple(v[:2]) for v in contact]
+    clear=min(point_clearance(shell,v) for v in p)
+    if clear<=0:return clear
+    return min(clear,min(segment_clearance(a,b,c,d) for a,b in segments(p) for c,d in segments(shell)))
 
 def classify(data,diagnosis):
     rows={r["path"]:r for r in data["parts"]}
@@ -104,14 +143,14 @@ def classify(data,diagnosis):
         need(not any(lo<=z<=hi for z in zs),"shell vertex changes slab topology")
         need(hi-lo<1e-5,"contact not in common transverse plane")
         sections=[section(cabin,z) for z in (lo,(lo+hi)*.5,hi)]
-        # Convex section, same triangles across this tiny slab; all polygon
-        # vertices strictly within each sampled section. No arbitrary ray.
-        margins=[margin(poly,p) for poly in sections for p in points]
+        # A simple section may be nonconvex. Test complete contact polygon
+        # boundaries in three actual slices, without claiming continuum proof.
+        margins=[polygon_clearance(poly,contact) for poly in sections for contact in polys]
         minimum=min(margins)
         out.append(dict(left=a,right=b,overlap_polygons=len(polys),overlap_area=item["intersection_area_sum"],
             plane_z=[zmin,zmax],cabin_z=[min(zs),max(zs)],slice_z=[lo,(lo+hi)*.5,hi],
             min_lateral_margin=minimum,min_longitudinal_margin=min(lo-min(zs),max(zs)-hi),
-            section_vertices=[len(p) for p in sections],classification="strictly interior to opaque closed cabin slices" if minimum>1e-5 else "not proven interior"))
+            section_vertices=[len(p) for p in sections],classification="strictly interior in three sampled opaque closed cabin sections" if minimum>1e-5 else "not proven interior"))
     return out
 
 if __name__=="__main__":
