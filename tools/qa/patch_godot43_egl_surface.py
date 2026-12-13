@@ -9,6 +9,7 @@ import argparse
 import hashlib
 import io
 import json
+import os
 import re
 import subprocess
 import tempfile
@@ -31,7 +32,7 @@ def blob(data): return hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data)
 
 
 def transform(source):
-    """Only four exact, single-occurrence changes. Never add UI-thread waits."""
+    """Only five exact, single-occurrence changes. Never add UI-thread waits."""
     changes=[
         ("\t\t\t\tRunnable finishDrawingRunnable = null;\n",
          "\t\t\t\tRunnable finishDrawingRunnable = null;\n"
@@ -103,8 +104,9 @@ def patch(source,android_jar,aar,out):
     with tempfile.TemporaryDirectory(prefix="tarvoka-egl-qa-") as temp:
         root=Path(temp);java=root/"GLSurfaceView.java";java.write_bytes(changed)
         dest=root/"classes";dest.mkdir()
+        dependencies=root/"official-classes.jar";dependencies.write_bytes(nested["classes.jar"])
         # Official Godot 4.3 Android project targets Java 17; use its SDK34.
-        subprocess.run(["javac","-source","17","-target","17","-classpath",str(android_jar),
+        subprocess.run(["javac","-source","17","-target","17","-classpath",os.pathsep.join((str(android_jar),str(dependencies))),
                         "-d",str(dest),str(java)],check=True)
         compiled={p.relative_to(dest).as_posix():p.read_bytes() for p in dest.rglob("*.class")}
     require(set(compiled)==group,"Compiled class group differs from official AAR")
