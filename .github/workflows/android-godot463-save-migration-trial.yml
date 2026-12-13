@@ -1,0 +1,103 @@
+name: TARVOKA isolated Godot 4.6.3 save migration
+on:
+  push:
+    branches: [faro/android-godot463-value-parity-staged-20261213]
+    paths:
+      - '.github/workflows/android-godot463-save-migration-trial.yml'
+      - 'tests/test_android_cross_engine_saved_match.gd'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  archived-save-migration:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Retrieve and bind certified real Android save files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/migration-archive" "$RUNNER_TEMP/migration-evidence"/{originals,candidate}
+          gh run download 49076426022 --repo "$GITHUB_REPOSITORY" --name playable-active-battle-evidence-normal --dir "$RUNNER_TEMP/migration-archive"
+          cd "$RUNNER_TEMP/migration-archive"
+          test "$(cat source_commit.txt)" = cef08e84cf20ccce8f844040545781ac9181d129
+          grep -Fx 'c5d868feb0292c7bca5cd3fd1c8ba993784c3bc9af5ead8bc1dd1aedb9bd665d  TARVOKA-playable-emulator-qa.apk' apk.sha256
+          sha256sum --check battle-reference.sha256
+          printf '%s\n' \
+            '1a3e3a6b2a5bf09da052755575eab69977de9ee4b44ad766194a02e390caf471  android/first-manual.json' \
+            'fedc1746e38e6ef9d3fbc7adc0c7aa8bd510e7e36bb38e00c7c5265344fbb712  android/second-auto.json' \
+            '996cc7b38026758e4c0e84d68345d57d4673ff03dc9d955f9217d02a2e8fcd9c  android/third-auto.json' \
+            | tee "$RUNNER_TEMP/migration-evidence/originals.sha256" | sha256sum --check
+          cp android/{first-manual,second-auto,third-auto}.json "$RUNNER_TEMP/migration-evidence/originals/"
+          cp source_commit.txt apk.sha256 battle-reference.sha256 "$RUNNER_TEMP/migration-evidence/"
+          cd "$GITHUB_WORKSPACE"
+          sha256sum --check "$RUNNER_TEMP/migration-archive/main-source.sha256"
+          git rev-parse HEAD > "$RUNNER_TEMP/migration-evidence/trial-checkout.txt"
+      - name: Install exact official desktop engine (no Android templates)
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.6.3-stable/Godot_v4.6.3-stable_linux.x86_64.zip -o "$RUNNER_TEMP/godot463.zip"
+          printf '%s  %s\n' d0bc2113065e481c9c2c2b2c37daa4e8be3fe9e27f0ab9ab0b6096e9a37907f3 "$RUNNER_TEMP/godot463.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/godot463.zip" -d "$RUNNER_TEMP/godot463"
+          ENGINE="$RUNNER_TEMP/godot463/Godot_v4.6.3-stable_linux.x86_64"
+          chmod +x "$ENGINE"
+          "$ENGINE" --headless --version | tee "$RUNNER_TEMP/migration-evidence/engine-version.txt"
+          grep -E '^4[.]6[.]3[.]stable[.]official' "$RUNNER_TEMP/migration-evidence/engine-version.txt"
+          echo "ENGINE=$ENGINE" >> "$GITHUB_ENV"
+      - name: Import disposable checkout without migrating production files
+        run: |
+          set -euo pipefail
+          PROFILE="$RUNNER_TEMP/migration-import-profile"
+          mkdir -p "$PROFILE"/{home,data,config,cache}
+          export HOME="$PROFILE/home" XDG_DATA_HOME="$PROFILE/data" XDG_CONFIG_HOME="$PROFILE/config" XDG_CACHE_HOME="$PROFILE/cache"
+          timeout 120s "$ENGINE" --headless --path . --script res://tools/export_unit_atlas.gd 2>&1 | tee "$RUNNER_TEMP/migration-evidence/atlas.log"
+          timeout 300s "$ENGINE" --headless --editor --path . --import --quit 2>&1 | tee "$RUNNER_TEMP/migration-evidence/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$RUNNER_TEMP/migration-evidence/"{atlas,import}.log; then exit 1; fi
+          git diff --quiet -- project.godot scripts scenes
+      - name: Restore, play, cold-recreate and manually load original 4.3 saves
+        run: |
+          set -euo pipefail
+          export TARVOKA_MIGRATION_FIXTURES="$RUNNER_TEMP/migration-evidence/originals"
+          export TARVOKA_MIGRATION_OUTPUT="$RUNNER_TEMP/migration-evidence/candidate"
+          TEST=tests/test_android_cross_engine_saved_match.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$ENGINE" --timeout 120 \
+            --require-receipt "$TEST" 'PASS cross-engine saves: archived Android slots restore, exact next turn, cold scene, manual confirmation and original bytes' \
+            "$TEST" 2>&1 | tee "$RUNNER_TEMP/migration-evidence/migration.log"
+      - name: Independently compare migrated slot values and retain raw hashes
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools/qa python3 - <<'PY' | tee "$RUNNER_TEMP/migration-evidence/migration-replay.json"
+          import hashlib, json, os
+          from decimal import Decimal
+          from pathlib import Path
+          from compare_android_engine_references import strict, state_conversions
+          root = Path(os.environ['RUNNER_TEMP']) / 'migration-evidence'
+          rows = {}
+          for old, new in [('third-auto.json','new-third-auto.json'),('first-manual.json','new-auto-from-manual.json')]:
+              a = (root/'originals'/old).read_bytes()
+              b = (root/'candidate'/new).read_bytes()
+              count = state_conversions(strict(a,Decimal),strict(b,Decimal))
+              rows[new] = dict(status='PASS' if count is not None else 'FAIL', old_sha256=hashlib.sha256(a).hexdigest(), new_sha256=hashlib.sha256(b).hexdigest(), exact_bytes=a==b, integer_to_decimal_fields=count)
+          status = 'PASS' if all(r['status']=='PASS' for r in rows.values()) else 'FAIL'
+          print(json.dumps(dict(schema=1,status=status,slots=rows,scope='Desktop scene and archived classic Android saves only; not device upgrade or full campaign'),indent=2))
+          raise SystemExit(0 if status=='PASS' else 1)
+          PY
+          git diff --quiet -- project.godot scripts scenes
+      - name: Preserve checkout state and evidence on failure
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/migration-evidence"
+          git diff -- project.godot scripts scenes > "$RUNNER_TEMP/migration-evidence/production-source-changes.patch"
+          git status --porcelain > "$RUNNER_TEMP/migration-evidence/checkout-status.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: godot463-real-android-save-migration
+          path: ${{ runner.temp }}/migration-evidence/
+          retention-days: 14
+          if-no-files-found: warn
