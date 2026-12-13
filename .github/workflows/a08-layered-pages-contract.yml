@@ -1,0 +1,25 @@
+name: TARVOKA composed A08 rounded profile Pages contract
+on:
+  push:
+    branches: ['staging/a08-rounded-profile-shared-pages-20261211']
+    paths: ['.github/workflows/tarvoka-3d-pages.yml','tools/test_a08_layered_pages_contract.py','tools/test_a08_nine_mode_provenance.py','tools/test_a08_export_finish_identity.py','tools/check_a08_rounded_profile_webgl.cjs','.github/workflows/a08-layered-pages-contract.yml']
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate actual embedded identity, menu and replay contract
+        run: |
+          set -euo pipefail
+          python3 tools/test_a08_export_finish_identity.py -v
+          python3 tools/test_a08_nine_mode_provenance.py -v
+          python3 tools/test_a08_replay_archive_contract.py
+          python3 tools/test_a08_layered_pages_contract.py -v
+          python3 tools/test_review_a08_pck.py -v
+          for script in tools/check_a08_{nine,ten,eleven,twelve}_mode_webgl.cjs; do node --check "$script"; done
+          node --check tools/check_a08_rounded_profile_webgl.cjs
