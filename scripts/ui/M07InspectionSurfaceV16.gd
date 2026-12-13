@@ -61,7 +61,9 @@ static func _plate_detail(kind:String,zone:int,x:int,y:int)->Vector2:
     if kind=="deck":
         var tracks:float=maxf(_ridge(u,0.32,0.065),_ridge(u,0.68,0.065))
         var wear:float=tracks*(0.65+0.35*cos(TAU*(v*2.2+0.17)))
-        return Vector2(0.036*wear,-0.045*wear)
+        # Worn tracks retain their roughness response but use a restrained
+        # darker albedo. Brightening the already light tread clips detail.
+        return Vector2(-0.036*wear,-0.045*wear)
     var seam:float=0.0
     var lip:float=0.0
     # Scalar evaluation avoids allocating a typed array for every texel.
