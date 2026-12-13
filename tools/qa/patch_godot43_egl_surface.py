@@ -127,6 +127,46 @@ def patch(source,android_jar,aar,out):
                 unchanged_nonclass_entries=len(nested)-1,unchanged_other_classes=len(classes)-len(group))
 
 
+def dex_entries(entries):
+    return {n:v for n,v in entries.items() if re.fullmatch(r"classes\d*\.dex",n)}
+
+
+def signature_entry(name):
+    return bool(re.fullmatch(r"META-INF/(?:MANIFEST\.MF|[^/]+\.(?:SF|RSA|DSA|EC)|SIG-[^/]+)",name,re.I))
+
+
+def nondex_entries(entries):
+    return {n:v for n,v in entries.items() if n not in dex_entries(entries) and not signature_entry(n)}
+
+
+def transplant(control,stock_template,patched_template,out):
+    """Use one game export; modify only the exact matching template dex group."""
+    require(not out.exists() and out.resolve() not in {p.resolve() for p in (control,stock_template,patched_template)},
+            "Refusing existing or in-place APK")
+    source=control.read_bytes()
+    a=inventory(source)
+    stock=dex_entries(inventory(stock_template.read_bytes()))
+    patched=dex_entries(inventory(patched_template.read_bytes()))
+    require(stock and dex_entries(a)==stock,"Control APK dex differs from stock template")
+    require(set(stock)==set(patched) and stock!=patched,"Unexpected patched dex inventory")
+    marker=b"TARVOKA_EGL_QA"
+    require(not any(marker in v for v in stock.values()) and any(marker in v for v in patched.values()),
+            "Experimental Java marker missing or already in control")
+    require(all(v.startswith(b"dex\n") for v in (*stock.values(),*patched.values())),"Invalid dex magic")
+    with zipfile.ZipFile(io.BytesIO(source)) as src, zipfile.ZipFile(out,"w") as dst:
+        for entry in src.infolist():
+            if signature_entry(entry.filename):
+                continue
+            dst.writestr(entry,patched.get(entry.filename,src.read(entry)))
+    result=inventory(out.read_bytes())
+    require(not any(signature_entry(n) for n in result),"Unsigned output still contains signatures")
+    require(nondex_entries(result)==nondex_entries(a) and dex_entries(result)==patched,
+            "Transplant changed non-dex content")
+    return dict(schema=1,status="PASS",control_sha256=sha(source),unsigned_sha256=sha(out.read_bytes()),
+                untouched_entries=len(nondex_entries(a)),stock_dex={n:sha(v) for n,v in stock.items()},
+                patched_dex={n:sha(v) for n,v in patched.items()})
+
+
 def compare_apks(control,patched,historical):
     archives=[inventory(p.read_bytes()) for p in (control,patched,historical)]
     a,b,h=archives
@@ -138,11 +178,13 @@ def compare_apks(control,patched,historical):
     engine="lib/x86_64/libgodot_android.so"
     require(a[engine]==b[engine]==h[engine],"Native Godot library differs from historical APK")
     require(a.get("AndroidManifest.xml")==b.get("AndroidManifest.xml"),"Manifest differs")
-    da={n:sha(v) for n,v in a.items() if re.fullmatch(r"classes\d*\.dex",n)}
-    db={n:sha(v) for n,v in b.items() if re.fullmatch(r"classes\d*\.dex",n)}
+    require(nondex_entries(a)==nondex_entries(b),"Non-dex package content differs")
+    da={n:sha(v) for n,v in dex_entries(a).items()}
+    db={n:sha(v) for n,v in dex_entries(b).items()}
     require(da and db and da!=db,"No Java dex difference")
     return dict(schema=1,status="PASS",asset_count=len(files(a,"assets/")),assets_identical=True,
                 native_libraries_identical=True,engine_sha256=sha(a[engine]),manifest_identical=True,
+                all_nondex_entries_identical=True,nondex_entry_count=len(nondex_entries(a)),
                 control_sha256=sha(control.read_bytes()),patched_sha256=sha(patched.read_bytes()),
                 historical_sha256=sha(historical.read_bytes()),control_dex=da,patched_dex=db)
 
@@ -154,9 +196,13 @@ def main():
     for name in ("source","android_jar","aar","out"): a.add_argument(name,type=Path)
     b=sub.add_parser("compare")
     for name in ("control","patched","historical"): b.add_argument(name,type=Path)
+    c=sub.add_parser("transplant")
+    for name in ("control","stock_template","patched_template","out"): c.add_argument(name,type=Path)
     args=p.parse_args()
     try:
-        result=patch(args.source,args.android_jar,args.aar,args.out) if args.command=="patch" else compare_apks(args.control,args.patched,args.historical)
+        if args.command=="patch": result=patch(args.source,args.android_jar,args.aar,args.out)
+        elif args.command=="transplant": result=transplant(args.control,args.stock_template,args.patched_template,args.out)
+        else: result=compare_apks(args.control,args.patched,args.historical)
         print(json.dumps(result,indent=2))
     except (OSError,ValueError,KeyError,subprocess.SubprocessError,zipfile.BadZipFile) as e:
         p.exit(1,"Experimental EGL QA failed: "+str(e)+"\n")

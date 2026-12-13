@@ -75,7 +75,7 @@ jobs:
           cp "$RUNNER_TEMP/patched.aar" "$AAR"
           ./gradlew --no-daemon clean assembleDebug -Pexport_enabled_abis=x86_64 -Pperform_signing=false -Pperform_zipalign=false 2>&1 | tee "$GITHUB_WORKSPACE/evidence/gradle-patched.log"
           cp build/outputs/apk/debug/android_debug.apk "$RUNNER_TEMP/patched-template.apk"
-      - name: Export identical TARVOKA game resources using each debug template
+      - name: Export TARVOKA once and transplant only matched experimental DEX
         env:
           GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/tarvoka-egl-qa.keystore
           GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
@@ -90,14 +90,13 @@ jobs:
           timeout 120s "$ENGINE" --headless --path . --script res://tools/export_unit_atlas.gd
           timeout 300s "$ENGINE" --headless --editor --path . --import --quit 2>&1 | tee "$GITHUB_WORKSPACE/evidence/import.log"
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$GITHUB_WORKSPACE/evidence/import.log"; then exit 1; fi
-          for mode in control patched; do
-            python3 - "$mode" <<'PY'
-          import os,sys
+          python3 - <<'PY'
+          import os
           from pathlib import Path
           root=Path(os.environ["RUNNER_TEMP"])
           s=(root/"original-export.cfg").read_text()
           for a,b in [
-              ('custom_template/debug=""','custom_template/debug="'+str(root/(sys.argv[1]+"-template.apk"))+'"'),
+              ('custom_template/debug=""','custom_template/debug="'+str(root/"control-template.apk")+'"'),
               ('architectures/x86_64=false','architectures/x86_64=true'),
               ('architectures/arm64-v8a=true','architectures/arm64-v8a=false'),
               ('package/unique_name="com.edwinrodri12.tarvoka"','package/unique_name="com.edwinrodri12.tarvoka.playableqa"'),
@@ -106,14 +105,22 @@ jobs:
               s=s.replace(a,b)
           Path("export_presets.cfg").write_text(s)
           PY
+          APK="$GITHUB_WORKSPACE/variants/control.apk"
+          timeout 300s "$ENGINE" --headless --path . --export-debug Android "$APK" 2>&1 | tee "$GITHUB_WORKSPACE/evidence/export-control.log"
+          if grep -E 'ERROR:|Assertion failed|Parse Error:' "$GITHUB_WORKSPACE/evidence/export-control.log"; then exit 1; fi
+          python3 "$GITHUB_WORKSPACE/tools/qa/patch_godot43_egl_surface.py" transplant "$APK" "$RUNNER_TEMP/control-template.apk" "$RUNNER_TEMP/patched-template.apk" "$RUNNER_TEMP/patched-unsigned.apk" | tee "$GITHUB_WORKSPACE/evidence/transplant.json"
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
+          "$BUILD_TOOLS/zipalign" -f -p 4 "$RUNNER_TEMP/patched-unsigned.apk" "$RUNNER_TEMP/patched-aligned.apk"
+          "$BUILD_TOOLS/apksigner" sign --ks /tmp/tarvoka-egl-qa.keystore --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "$GITHUB_WORKSPACE/variants/patched.apk" "$RUNNER_TEMP/patched-aligned.apk"
+          for mode in control patched; do
             APK="$GITHUB_WORKSPACE/variants/$mode.apk"
-            timeout 300s "$ENGINE" --headless --path . --export-debug Android "$APK" 2>&1 | tee "$GITHUB_WORKSPACE/evidence/export-$mode.log"
-            if grep -E 'ERROR:|Assertion failed|Parse Error:' "$GITHUB_WORKSPACE/evidence/export-$mode.log"; then exit 1; fi
-            "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$APK"
-            "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$APK" > "$GITHUB_WORKSPACE/evidence/badging-$mode.txt"
+            "$BUILD_TOOLS/apksigner" verify --print-certs "$APK" > "$GITHUB_WORKSPACE/evidence/signing-$mode.txt"
+            "$BUILD_TOOLS/zipalign" -c -p 4 "$APK"
+            "$BUILD_TOOLS/aapt" dump badging "$APK" > "$GITHUB_WORKSPACE/evidence/badging-$mode.txt"
             grep -F "package: name='com.edwinrodri12.tarvoka.playableqa'" "$GITHUB_WORKSPACE/evidence/badging-$mode.txt"
             python3 tools/audit_android_studio_boundary.py "$APK" --apk
           done
+          diff <(grep -F 'certificate SHA-256 digest:' "$GITHUB_WORKSPACE/evidence/signing-control.txt") <(grep -F 'certificate SHA-256 digest:' "$GITHUB_WORKSPACE/evidence/signing-patched.txt")
           sha256sum --check "$GITHUB_WORKSPACE/archive/main-source.sha256"
           cd "$GITHUB_WORKSPACE"
           python3 tools/qa/patch_godot43_egl_surface.py compare variants/control.apk variants/patched.apk archive/TARVOKA-playable-emulator-qa.apk | tee evidence/variant-comparison.json

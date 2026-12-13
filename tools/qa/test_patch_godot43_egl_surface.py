@@ -58,6 +58,32 @@ class PatchTests(unittest.TestCase):
         self.assertTrue(patch.is_gl_class(patch.PREFIX+".class"))
         self.assertFalse(patch.is_gl_class(patch.PREFIX+"Other.class"))
 
+    def test_transplant_dex_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);control=root/"control.apk";stock=root/"stock.apk";new=root/"new.apk";out=root/"out.apk"
+            dex={"classes.dex":b"dex\nstock", "classes2.dex":b"dex\nunchanged"}
+            changed=dict(dex,**{"classes.dex":b"dex\nTARVOKA_EGL_QA"})
+            common={"assets/main":b"game","AndroidManifest.xml":b"manifest",
+                    "lib/x86_64/libgodot_android.so":b"native","res/icon":b"art","resources.arsc":b"metadata"}
+            control.write_bytes(zipped(dict(common,**dex,**{"META-INF/CERT.RSA":b"old","META-INF/MANIFEST.MF":b"old"})))
+            stock.write_bytes(zipped(dex));new.write_bytes(zipped(changed))
+            result=patch.transplant(control,stock,new,out)
+            self.assertEqual(result["untouched_entries"],len(common))
+            self.assertEqual(patch.inventory(out.read_bytes()),dict(common,**changed))
+            self.assertTrue(patch.compare_apks(control,out,control)["all_nondex_entries_identical"])
+            with self.assertRaisesRegex(ValueError,"existing"): patch.transplant(control,stock,new,out)
+
+    def test_transplant_rejects_wrong_stock_and_missing_marker(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);a=root/"a";b=root/"b";c=root/"c";out=root/"out"
+            a.write_bytes(zipped({"classes.dex":b"dex\nactual"}))
+            b.write_bytes(zipped({"classes.dex":b"dex\nwrong"}))
+            c.write_bytes(zipped({"classes.dex":b"dex\nTARVOKA_EGL_QA"}))
+            with self.assertRaisesRegex(ValueError,"differs from stock"): patch.transplant(a,b,c,out)
+            b.write_bytes(a.read_bytes());c.write_bytes(zipped({"classes.dex":b"dex\nchanged"}))
+            with self.assertRaisesRegex(ValueError,"marker missing"): patch.transplant(a,b,c,out)
+            self.assertFalse(out.exists())
+
     def test_control_comparison(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);a=root/"a.apk";b=root/"b.apk";h=root/"h.apk"
@@ -67,7 +93,7 @@ class PatchTests(unittest.TestCase):
             h.write_bytes(a.read_bytes())
             b.write_bytes(zipped(dict(common,**{"classes.dex":b"patched"})))
             self.assertTrue(patch.compare_apks(a,b,h)["assets_identical"])
-            for key,expected in (("assets/main","Game resources"),("lib/x86_64/libgodot_android.so","Native libraries"),("AndroidManifest.xml","Manifest differs")):
+            for key,expected in (("assets/main","Game resources"),("lib/x86_64/libgodot_android.so","Native libraries"),("AndroidManifest.xml","Manifest differs"),("resources.arsc","Non-dex package content differs")):
                 modified=dict(common,**{"classes.dex":b"patched"});modified[key]=b"different"
                 b.write_bytes(zipped(modified))
                 with self.assertRaisesRegex(ValueError,expected): patch.compare_apks(a,b,h)
