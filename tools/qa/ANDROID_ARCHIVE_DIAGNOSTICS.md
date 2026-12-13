@@ -379,3 +379,30 @@ running at last check). Migration 49087244657 and five #1748 jobs
 queued. Native branch ba341768 records exact ELF audit; do not
 duplicate pending work. Resume by retrieving signed-pair and EGL
 artifacts and inspecting the new migration/integration results.
+
+
+### EGL matched APK build success — 13 December 2026
+
+Run 49085897370 / job 150991135217 SUCCESS at PR #1737 head
+3828ef3fa3402c19a0358f4e1f78e5c7d8baa392. Two runtime jobs
+151000342633 (patched) and 151000342699 (control) queued at discovery.
+Independently downloaded both archives, SHA-256 and CRC verified:
+16665302670 = 9d4e47280cc93f2a399440adaf1557962ac39c183b05b05cbdc2a16e85db39cc,
+16665601774 = cef1e4b6339765e405ef359151965db88c9f70977fd888008262374390352ce5.
+Control APK 2c9ea3755784dd322fc7bbaf234c3c86c6d86bd251cff1d7eeb8f235362209d8;
+patched APK 89aa3cd1f124c9ee7f77a4b377e35b6e944b24b129071a3b40494d79ffe24c31.
+Each has 1320 entries; 1317 non-signature payload entries, identical
+inventory, exactly 1316 byte-identical and only classes2.dex differs.
+Both DEX SHA-1 header signature and Adler32 checksum match; declared
+file length and 212 unique class descriptors independently checked.
+Same 19 GL family descriptors and 193 others; descriptor inventory
+alone does not establish method-level equivalence. Native libraries
+and manifest are byte-identical, x86_64, disposable playableqa package.
+The two CI signing reports match certificate
+bf3bb047827b534be23df52f41966e272c5feb69d000fb0a55692dd0f0596228;
+apksigner not independently run locally. Tactical reference exactly
+matches certified artifact 16662070648, SHA
+1f244a0e790bed5bdb35c74e99b5100269e8cba9d89425804efdf92504d290d5.
+Independent evidence posted to PR #1737 comment 7669196671.
+No surface recovery claim until actual control/patched results.
+No new CI or production edits. Preserve the existing visual gate.
