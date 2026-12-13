@@ -1,0 +1,77 @@
+name: TARVOKA M03 exact merged physical matrix archive replay
+on:
+  push:
+    branches: [qa/m03-physical-matrix-merged-replay-20261212]
+    paths: ['.github/workflows/m03-physical-matrix-merged-replay.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reproduce strict actual geometry report from the exact merged sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          out=build/qa/m03-physical-matrix-merged-replay
+          mkdir -p "$out"
+          python3 -B tools/download_m03_archive.py "$REPO" 16656466042 895df33369adaf8839f0a5ecd1b87e30c3dea2d001e275660fcab43a578a8ebf "$out/original-matrix.zip"
+          python3 - <<'PY'
+          import hashlib
+          from pathlib import Path
+          from zipfile import ZipFile
+          out=Path("build/qa/m03-physical-matrix-merged-replay")
+          sources={"scripts/ui/M03CorvetteV1.gd","tests/diagnose_m03_physical_lod_matrix.gd","tools/diagnose_m03_physical_lod_matrix.py","tools/diagnose_m03_nonbox_coplanar.py","tools/diagnose_m03_triangle_topology.py","tools/diagnose_m03_service_contact.py"}
+          with ZipFile(out/"original-matrix.zip") as z:
+              names=z.namelist()
+              assert len(names)==len(set(names))
+              assert z.read("checkout.txt").decode().strip()=="ff6f78d9b34166a2362e408991ec60eabb570456"
+              assert z.read("expected-revision.txt").decode().strip()=="1.39"
+              seen=set()
+              for line in z.read("source-sha256.txt").decode().splitlines():
+                  sha,path=line.split(maxsplit=1)
+                  assert path in sources and path not in seen
+                  assert hashlib.sha256(Path(path).read_bytes()).hexdigest()==sha
+                  seen.add(path)
+              assert seen==sources
+              seen=set()
+              for line in z.read("report-sha256.txt").decode().splitlines():
+                  sha,path=line.split(maxsplit=1)
+                  name=Path(path).name
+                  assert path=="build/qa/m03-physical-lod-matrix/"+name
+                  assert name in {"matrix.json","diagnosis.json"} and name not in seen
+                  assert hashlib.sha256(z.read(name)).hexdigest()==sha
+                  seen.add(name)
+              assert seen=={"matrix.json","diagnosis.json"}
+              for name in ("matrix.json","diagnosis.json","source-sha256.txt","report-sha256.txt","checkout.txt"):
+                  (out/name).write_bytes(z.read(name))
+          print("PASS exact native matrix archive, six merged source hashes and both report hashes")
+          PY
+          python3 -B tools/diagnose_m03_physical_lod_matrix.py "$out/matrix.json" --art scripts/ui/M03CorvetteV1.gd --out "$out/replayed-diagnosis.json" --guard > "$out/replay.log"
+          cmp "$out/diagnosis.json" "$out/replayed-diagnosis.json"
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p=Path("build/qa/m03-physical-matrix-merged-replay/replayed-diagnosis.json")
+          r=json.loads(p.read_text())
+          g=r["guard"]
+          assert (g["states"],g["models"],g["restorations"],g["geometry_groups"])==(288,36,36,21)
+          assert len(g["known_interior_contact_groups"])==10
+          print("PASS M03 merged source replay: byte-identical 288-state geometry report")
+          PY
+          git rev-parse HEAD > "$out/replay-checkout.txt"
+          sha256sum "$out/replayed-diagnosis.json" > "$out/replayed-sha256.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-physical-matrix-merged-replay
+          path: build/qa/m03-physical-matrix-merged-replay/
+          if-no-files-found: warn
+          retention-days: 14
