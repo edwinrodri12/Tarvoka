@@ -24,6 +24,7 @@ const SiteActions = preload("res://scripts/ui/SiteActionBar.gd")
 const BuildingInfoCard = preload("res://scripts/ui/BuildingInfoPanel.gd")
 const CommandMenu = preload("res://scripts/ui/CommandMenu.gd")
 const HomeMenu = preload("res://scripts/ui/HomeMenu.gd")
+const WorkshopNavigation = preload("res://scenes/WorkshopNavigation.tscn")
 const CreditsHomeScreen = preload("res://scripts/ui/CreditsHomeScreen.gd")
 const SettingsHomeScreen = preload("res://scripts/ui/SettingsHomeScreen.gd")
 const StoryChapterMenu = preload("res://scripts/ui/StoryChapterMenu.gd")
@@ -97,6 +98,9 @@ var sidebar_compare_panel: Control
 var compact_compare_panel: Control
 var _destination_comparison_snapshot: Dictionary = {}
 var home_menu: Control
+var workshop_menu: Control
+var _workshop_battle_dialog: ConfirmationDialog
+var _workshop_pending: Dictionary={}
 var home_credits_menu: Control
 var home_settings_menu: Control
 var story_chapter_menu: Control
@@ -910,6 +914,12 @@ func _ready() -> void:
     new_game_dialog.confirmed.connect(_confirm_new_game)
     new_game_dialog.canceled.connect(func(): _pending_visual_factions.clear())
     add_child(new_game_dialog)
+    _workshop_battle_dialog=ConfirmationDialog.new()
+    _workshop_battle_dialog.title="Iniciar batalla Workshop"
+    _workshop_battle_dialog.dialog_text="Comenzar este mapa con las reglas actuales. Se reemplazará el autoguardado; la partida manual se conserva. ¿Continuar?"
+    _workshop_battle_dialog.confirmed.connect(_confirm_workshop_battle)
+    _workshop_battle_dialog.canceled.connect(func(): _workshop_pending={})
+    add_child(_workshop_battle_dialog)
 
     command_menu = CommandMenu.new()
     add_child(command_menu)
@@ -958,6 +968,7 @@ func _ready() -> void:
     home_menu.continue_requested.connect(_continue_from_home)
     home_menu.story_requested.connect(_open_story_selector)
     home_menu.skirmish_requested.connect(_prepare_skirmish)
+    home_menu.workshop_requested.connect(_open_workshop_from_home)
     home_menu.arsenal_requested.connect(_open_arsenal_from_home)
     home_menu.settings_requested.connect(_open_settings_from_home)
     home_menu.saves_requested.connect(_open_saved_matches_from_home)
@@ -2404,30 +2415,33 @@ func _save_game() -> void:
 
 func _load_game(path: String = "user://tarvoka_battle_v1.json") -> bool:
     if board.load_game(path):
-        # A successful restore is a new presentation lifecycle even when
-        # the saved terminal state is identical to a previously seen match.
-        # Rejected loads must not disturb the current results or renderer.
-        _close_live_3d_for_navigation(false)
-        _close_results_screen()
-        _results_seen_signature = -1
-        scenario_picker.select(board.current_scenario_id)
-        biome_picker.select(Winter.index_for(board.state))
-        var grid: Vector2i = board.map_dimensions()
-        map_size_picker.select(0 if grid == Vector2i(10,8) else (1 if grid == Vector2i(24,18) else 2))
-        balance_picker.select(1 if board.symmetric_setup else 0)
-        roster_picker.select(2 if board.modern_roster else (1 if board.specialized_roster else 0))
-        fog_picker.select(1 if board.state.get("fog_enabled", false) else 0)
-        weather_picker.select(Weather.TYPES.find(Weather.from_state(board.state)))
-        weather_cycle_picker.select(1 if board.state.has("weather_cycle") else 0)
-        relay_picker.select(1 if board.state.has("control") else 0)
-        economy_picker.select(1 if board.state.has("economy") else 0)
-        if board.state.has("map_seed"):
-            map_seed_picker.value = int(board.state["map_seed"])
-        if board.state.has("control") and board.state["control"].has("first_faction"):
-            first_picker.select(int(board.state["control"]["first_faction"]))
-        call_deferred("_frame_camera_after_layout")
+        _sync_loaded_battle_presentation()
         return true
     return false
+
+func _sync_loaded_battle_presentation() -> void:
+    # A successful restore is a new presentation lifecycle even when
+    # the saved terminal state is identical to a previously seen match.
+    # Rejected loads must not disturb the current results or renderer.
+    _close_live_3d_for_navigation(false)
+    _close_results_screen()
+    _results_seen_signature = -1
+    scenario_picker.select(board.current_scenario_id)
+    biome_picker.select(Winter.index_for(board.state))
+    var grid: Vector2i = board.map_dimensions()
+    map_size_picker.select(0 if grid == Vector2i(10,8) else (1 if grid == Vector2i(24,18) else 2))
+    balance_picker.select(1 if board.symmetric_setup else 0)
+    roster_picker.select(2 if board.modern_roster else (1 if board.specialized_roster else 0))
+    fog_picker.select(1 if board.state.get("fog_enabled", false) else 0)
+    weather_picker.select(Weather.TYPES.find(Weather.from_state(board.state)))
+    weather_cycle_picker.select(1 if board.state.has("weather_cycle") else 0)
+    relay_picker.select(1 if board.state.has("control") else 0)
+    economy_picker.select(1 if board.state.has("economy") else 0)
+    if board.state.has("map_seed"):
+        map_seed_picker.value = int(board.state["map_seed"])
+    if board.state.has("control") and board.state["control"].has("first_faction"):
+        first_picker.select(int(board.state["control"]["first_faction"]))
+    call_deferred("_frame_camera_after_layout")
 
 func _new_game() -> void:
     var mode_name := "Simetrico" if balance_picker.get_selected_id() == 1 else "Entrenamiento"
@@ -2602,7 +2616,7 @@ func _refresh_production_catalog() -> void:
 # toggle the compact HUD preference or change the saved battle.
 func _opaque_navigation_screens() -> Array:
     return [home_menu,home_settings_menu,home_credits_menu,story_chapter_menu,
-        saved_matches_menu,skirmish_setup,faction_selector,unit_art_gallery]
+        saved_matches_menu,skirmish_setup,faction_selector,unit_art_gallery,workshop_menu]
 
 func _sync_tactical_layout_visibility() -> void:
     if not is_instance_valid(main_layout):
@@ -2623,6 +2637,11 @@ func _sync_tactical_layout_visibility() -> void:
 # changes saved battle rules, campaign ownership, or confirmation semantics.
 func _show_home_menu() -> void:
     _startup_navigation_pending = false
+    _workshop_pending={}
+    if is_instance_valid(_workshop_battle_dialog):
+        _workshop_battle_dialog.hide()
+    if is_instance_valid(workshop_menu):
+        workshop_menu.hide()
     _close_live_3d_for_navigation()
     _pending_visual_factions.clear()
     if faction_selector != null:
@@ -2637,6 +2656,40 @@ func _show_home_menu() -> void:
     home_credits_menu.hide()
     home_menu.show()
     _reveal_screen(home_menu)
+
+# This entry is local-first. A future verified provider may bind the shared
+# session before showing the host; no login or public endpoint is invented.
+func _open_workshop_from_home() -> void:
+    _close_live_3d_for_navigation()
+    _close_results_screen()
+    if not is_instance_valid(workshop_menu):
+        workshop_menu=WorkshopNavigation.instantiate()
+        workshop_menu.back_requested.connect(_show_home_menu,CONNECT_DEFERRED)
+        workshop_menu.offline_battle_ready.connect(_ask_workshop_battle)
+        add_child(workshop_menu)
+        workshop_menu.visibility_changed.connect(_sync_tactical_layout_visibility)
+    home_menu.hide()
+    _reveal_screen(workshop_menu)
+    _sync_tactical_layout_visibility()
+
+func _ask_workshop_battle(initial: Dictionary) -> void:
+    if not is_instance_valid(workshop_menu) or not workshop_menu.visible or board._ai_running or board.campaign_locked:
+        return
+    _workshop_pending=initial.duplicate(true)
+    if DisplayServer.get_name()!="headless":
+        _workshop_battle_dialog.popup_centered()
+
+func _confirm_workshop_battle() -> void:
+    var initial := _workshop_pending
+    _workshop_pending={}
+    if initial.is_empty() or not is_instance_valid(workshop_menu) or not workshop_menu.visible:
+        return
+    if not board.start_workshop_battle(initial):
+        return
+    _sync_loaded_battle_presentation()
+    workshop_menu.hide()
+    _set_compact_hud(OS.has_feature("mobile"))
+    _sync_tactical_layout_visibility()
 
 func _open_saved_matches_from_home() -> void:
     home_menu.hide()
