@@ -198,13 +198,55 @@ static func solve(model_transform:Transform3D,points:PackedVector3Array,viewport
         return {}
     return {"transform":next,"size":size}
 
+# Project the complete inspection envelope onto the optical depth axis.
+# The camera looks along local -Z. Positive distance means in front.
+static func depth_interval(view:Transform3D,model_transform:Transform3D,points:PackedVector3Array)->Vector2:
+    if not view.is_finite() or absf(view.basis.determinant())<0.000001 or not model_transform.is_finite() or points.is_empty():
+        return Vector2(INF,-INF)
+    var xf:Transform3D=view.affine_inverse()*model_transform
+    var low:float=INF
+    var high:float=-INF
+    for p in points:
+        var distance:float=-(xf*p).z
+        if not is_finite(distance):
+            return Vector2(INF,-INF)
+        low=minf(low,distance)
+        high=maxf(high,distance)
+    return Vector2(low,high)
+
+# Preserve the shared camera near/far lease. Moving the orthographic
+# camera along its own Z changes depth only, not projected XY or zoom.
+# If the lease is too short, fail before writing any camera property.
+static func fit_depth(view:Transform3D,model_transform:Transform3D,points:PackedVector3Array,near_clip:float,far_clip:float)->Dictionary:
+    if not is_finite(near_clip) or not is_finite(far_clip) or near_clip<=0.0 or far_clip<=near_clip:
+        return {}
+    var depths:Vector2=depth_interval(view,model_transform,points)
+    if not depths.is_finite() or depths.x>depths.y:
+        return {}
+    var margin:float=minf(0.01,(far_clip-near_clip)*0.05)
+    var lower:float=near_clip+margin-depths.x
+    var upper:float=far_clip-margin-depths.y
+    if lower>upper:
+        return {}
+    var shift:float=clampf(0.0,lower,upper)
+    var next:Transform3D=view
+    next.origin+=next.basis.z*shift
+    # Check again after Vector3 storage/rounding, not just scalar math.
+    var actual:Vector2=depth_interval(next,model_transform,points)
+    if not actual.is_finite() or actual.x<=near_clip or actual.y>=far_clip:
+        return {}
+    return {"transform":next,"depths":actual}
+
 static func fit(camera:Camera3D,model:Node3D,viewport:SubViewport,points:PackedVector3Array,zoom:float=1.0)->bool:
     if not is_instance_valid(camera) or not is_instance_valid(model) or not is_instance_valid(viewport) or not camera.is_inside_tree() or not model.is_inside_tree() or camera.get_viewport()!=viewport or model.get_parent()!=viewport:
         return false
     var result:Dictionary=solve(model.global_transform,points,viewport.size,camera.keep_aspect==Camera3D.KEEP_WIDTH,zoom)
     if result.is_empty():
         return false
+    var depth:Dictionary=fit_depth(result["transform"],model.global_transform,points,camera.near,camera.far)
+    if depth.is_empty():
+        return false
     camera.projection=Camera3D.PROJECTION_ORTHOGONAL
-    camera.global_transform=result["transform"]
+    camera.global_transform=depth["transform"]
     camera.size=result["size"]
     return true
