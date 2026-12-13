@@ -30,24 +30,25 @@ func _ready() -> void:
     _update_nodes()
     call_deferred("_layout_nodes")
 
-func configure(act_id: int, chapter_id: int) -> void:
+func configure(act_id: int, chapter_id: int, statuses: Dictionary = {}) -> void:
     current_act = clampi(act_id,0,4)
     selected_chapter = clampi(chapter_id,1,50)
     if not _buttons.is_empty():
-        _update_nodes()
+        _update_nodes(statuses)
         _layout_nodes()
     queue_redraw()
 
 func _on_node_pressed(slot: int) -> void:
     chapter_selected.emit(current_act*10+slot+1)
 
-func _update_nodes() -> void:
-    var progress: Dictionary = Access.progress_snapshot()
+func _update_nodes(statuses: Dictionary = {}) -> void:
+    if statuses.is_empty():
+        statuses = Access.act_status(current_act)
     for slot in range(_buttons.size()):
         var chapter := current_act*10+slot+1
         var node: Button = _buttons[slot]
         node.text = "%02d" % chapter
-        var status: String = progress["status"][chapter]
+        var status: String = statuses[chapter]
         var labels := {"completed":"completado","available":"disponible","locked":"completa el capítulo anterior","planned":"en desarrollo"}
         node.tooltip_text = "Capítulo %02d · %s" % [chapter,labels[status]]
         node.disabled = false # All dossiers remain readable.

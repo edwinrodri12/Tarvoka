@@ -47,7 +47,12 @@ class BoundaryFixtures(unittest.TestCase):
                "tests/android_update_persistence/runner.gdc",
                "assets/tests/legacy.gdc",
                "qa_android_update/runner.tscn.remap",
-               "qa_android_engineer/runner.gdc")
+               "qa_android_engineer/runner.gdc",
+               "lifecycle-input/battle-reference.json",
+               "battle-reference.sha256",
+               "pending-reference.json",
+               "pending-reference.sha256",
+               "artifacts/android_playable/frame-receipt.json")
         for apk in (False, True):
             for name in bad:
                 prefix = "assets/" if apk else "res://"

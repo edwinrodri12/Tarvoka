@@ -1,0 +1,178 @@
+extends RefCounted
+class_name TarvokaCampaignNarrativeLedger
+
+# Derive story facts from the actual validated chapter checkpoints.
+# Never maintain a second mutable progression file or infer facts from the
+# planned chapter schedule. First completion archive outranks a replay.
+const First = preload("res://scripts/core/CampaignMission.gd")
+const FirstStore = preload("res://scripts/core/CampaignStore.gd")
+const Recon = preload("res://scripts/core/CampaignReconMission.gd")
+const ReconStore = preload("res://scripts/core/CampaignReconStore.gd")
+const Rescue = preload("res://scripts/core/CampaignRescueMission.gd")
+const RescueStore = preload("res://scripts/core/CampaignRescueStore.gd")
+const Convoy = preload("res://scripts/core/CampaignConvoyMission.gd")
+const ConvoyStore = preload("res://scripts/core/CampaignConvoyStore.gd")
+const Evacuation = preload("res://scripts/core/CampaignEvacuationMission.gd")
+const EvacuationStore = preload("res://scripts/core/CampaignEvacuationStore.gd")
+const Supply = preload("res://scripts/core/CampaignLogisticsMission.gd")
+const SupplyStore = preload("res://scripts/core/CampaignLogisticsStore.gd")
+const Harbor = preload("res://scripts/core/CampaignHarborMission.gd")
+const HarborStore = preload("res://scripts/core/CampaignHarborStore.gd")
+const Pass = preload("res://scripts/core/CampaignPassMission.gd")
+const PassStore = preload("res://scripts/core/CampaignPassStore.gd")
+const Depot = preload("res://scripts/core/CampaignDepotMission.gd")
+const DepotStore = preload("res://scripts/core/CampaignDepotStore.gd")
+const Crossing = preload("res://scripts/core/CampaignCrossingMission.gd")
+const CrossingStore = preload("res://scripts/core/CampaignCrossingStore.gd")
+const Bridge = preload("res://scripts/core/CampaignBridgeMission.gd")
+const BridgeStore = preload("res://scripts/core/CampaignBridgeStore.gd")
+const Valley = preload("res://scripts/core/CampaignValleyMission.gd")
+const ValleyStore = preload("res://scripts/core/CampaignValleyStore.gd")
+const Refinery = preload("res://scripts/core/CampaignRefineryMission.gd")
+const RefineryStore = preload("res://scripts/core/CampaignRefineryStore.gd")
+const Catalog = preload("res://scripts/core/CampaignScenarioCatalog.gd")
+const ScenarioStore = preload("res://scripts/core/CampaignScenarioStore.gd")
+const CHAPTER_COUNT := Catalog.LAST_CHAPTER
+const EVIDENCE := {
+    "meridian_integrity":["c03_hospital_operativo","c03_ruta_evacuacion_abierta","c05_corredor_conservado","c06_entregas_completadas"],
+    "coalition_trust":["c01_ejercicio_aprobado","c04_puesto_intacto","c05_evacuacion_completa","c07_convoy_humanitario","c07_intercepcion_sin_fuego"],
+    "transparency":["c01_paquete_fuera_secuencia","c02_registros_originales","c03_archivo_salvado","c04_convoy_registrado","c04_puesto_intacto","c06_documentos_duplicados"]
+}
+
+static func _record(chapter: int,state: Dictionary) -> Dictionary:
+    if state.is_empty():
+        return {}
+    var flags: Array = []
+    var decision := {}
+    match chapter:
+        1:
+            if First.available_unlocks(state) != ["G01"] or First.encode(state).is_empty():
+                return {}
+            flags = state["campaign_flags"].duplicate()
+        2:
+            if Recon.available_unlocks(state) != ["G03"] or Recon.encode(state).is_empty():
+                return {}
+            flags = ["c02_registros_originales"]
+        3:
+            flags = Rescue.narrative_flags(state)
+            if not flags.is_empty():
+                decision["archive_recovered"] = state["archive_recovered"]
+        4:
+            flags = Convoy.narrative_flags(state)
+            if not flags.is_empty():
+                decision["neutral_post_logged"] = state["post_logged"]
+        5:
+            flags = Evacuation.narrative_flags(state)
+            if not flags.is_empty():
+                decision["route"] = state["route"]
+                decision["road_lost"] = state["road_lost"]
+        6:
+            flags = Supply.narrative_flags(state)
+            if not flags.is_empty():
+                decision["maintenance_record"] = state["decision"]
+        7:
+            flags = Harbor.narrative_flags(state)
+            if not flags.is_empty():
+                decision["inspection_policy"] = state["method"]
+                decision["interception"] = state["neutralized"]
+        8:
+            flags = Pass.narrative_flags(state)
+            if not flags.is_empty():
+                decision["order"] = state["order"]
+                decision["valley_deployed"] = state["pivot"]
+        9:
+            flags = Depot.narrative_flags(state)
+            if not flags.is_empty():
+                decision["order"] = state["order"]
+        10:
+            flags = Crossing.narrative_flags(state)
+            if not flags.is_empty():
+                decision["local_shot"] = state["local_shot"]
+                decision["bridge_intact"] = state["bridge_intact"]
+        11:
+            flags = Bridge.narrative_flags(state)
+            if not flags.is_empty():
+                decision["bridge_intact"] = state["bridge_intact"]
+        12:
+            flags = Valley.narrative_flags(state)
+            if not flags.is_empty():
+                decision["used_town_reserves"] = state["town_aid"]
+                decision["supply_route"] = state["route"]
+        13:
+            flags = Refinery.narrative_flags(state)
+            if not flags.is_empty():
+                decision["field_supply"] = "supply" in state["events_seen"]
+        _:
+            var record: Dictionary = Catalog.record(chapter,state)
+            if record.is_empty():
+                return {}
+            flags = record["flags"]
+            decision = record["decision"]
+    if flags.is_empty():
+        return {}
+    return {"chapter":chapter,"flags":flags.duplicate(),"decision":decision}
+
+static func record_for(chapter: int,current: Dictionary,archive: Dictionary) -> Dictionary:
+    var record: Dictionary = _record(chapter,archive)
+    if not record.is_empty():
+        record["source"] = "archive"
+        return record
+    record = _record(chapter,current)
+    if not record.is_empty():
+        record["source"] = "current"
+    return record
+
+# Evidence categories are factual provenance, not weighted reputation
+# scores or alternate gameplay unlocks. The eventual ending may consume
+# these records only according to an approved narrative scoring design.
+static func from_states(current: Array,archives: Array) -> Dictionary:
+    if current.size() != CHAPTER_COUNT or archives.size() != CHAPTER_COUNT:
+        return {}
+    var result := {"completed":[],"flags":[],"chapters":{},"evidence":{"meridian_integrity":[],"coalition_trust":[],"transparency":[]}}
+    for i in range(CHAPTER_COUNT):
+        if not current[i] is Dictionary or not archives[i] is Dictionary:
+            return {}
+        var record: Dictionary = record_for(i+1,current[i],archives[i])
+        if record.is_empty():
+            continue
+        result["completed"].append(i+1)
+        result["chapters"][i+1] = record
+        for flag in record["flags"]:
+            if flag in result["flags"]:
+                continue
+            result["flags"].append(flag)
+            for category in EVIDENCE:
+                if flag in EVIDENCE[category]:
+                    result["evidence"][category].append(flag)
+    return result
+
+static func snapshot() -> Dictionary:
+    var current: Array = [FirstStore.load(),ReconStore.load(),RescueStore.load(),ConvoyStore.load(),EvacuationStore.load(),SupplyStore.load(),HarborStore.load(),PassStore.load(),DepotStore.load(),CrossingStore.load(),BridgeStore.load(),ValleyStore.load(),RefineryStore.load()]
+    var archives: Array = [FirstStore.load("user://tarvoka_campaign_c01_completed_v1.json"),
+         ReconStore.load("user://tarvoka_campaign_c02_completed_v1.json"),
+         RescueStore.load("user://tarvoka_campaign_c03_completed_v1.json"),
+         ConvoyStore.load("user://tarvoka_campaign_c04_completed_v1.json"),
+         EvacuationStore.load("user://tarvoka_campaign_c05_completed_v1.json"),
+         SupplyStore.load("user://tarvoka_campaign_c06_completed_v1.json"),
+         HarborStore.load("user://tarvoka_campaign_c07_completed_v1.json"),
+         PassStore.load("user://tarvoka_campaign_c08_completed_v1.json"),
+         DepotStore.load("user://tarvoka_campaign_c09_completed_v1.json"),
+         CrossingStore.load("user://tarvoka_campaign_c10_completed_v1.json"),
+         BridgeStore.load("user://tarvoka_campaign_c11_completed_v1.json"),
+         ValleyStore.load("user://tarvoka_campaign_c12_completed_v1.json"),
+         RefineryStore.load("user://tarvoka_campaign_c13_completed_v1.json")]
+    for chapter in range(Catalog.FIRST_CHAPTER,CHAPTER_COUNT+1):
+        var storage := ScenarioStore.new(chapter)
+        current.append(storage.load())
+        archives.append(storage.load(storage.archive_path()))
+    return from_states(current,archives)
+
+# This factual recap is also usable in isolated scene tests. Optional road
+# preservation changes dialogue, not G16 stats or a new global resource.
+static func supply_briefing(c05: Dictionary,archive: Dictionary) -> String:
+    var record: Dictionary = record_for(5,c05,archive)
+    if record.is_empty():
+        return ""
+    if "c05_corredor_conservado" in record["flags"]:
+        return "INFORME VERDE: La carretera del corredor quedó abierta para la ayuda al hospital."
+    return "INFORME VERDE: Los civiles llegaron a salvo, pero el hospital recibió menos ayuda por el cierre del corredor."

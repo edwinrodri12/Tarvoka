@@ -49,6 +49,9 @@ def forbidden_resource(name):
     # is distinct from the Android assets/ container prefix.
     if parts[0] == "tests" or parts[:2] == ("assets", "tests"):
         return True
+    # Disposable lifecycle reference/receipts are never game assets.
+    if parts[0] in ("lifecycle-input", "artifacts") or leaf in ("battle-reference.json", "battle-reference.sha256", "pending-reference.json", "pending-reference.sha256"):
+        return True
     if any(part.startswith("qa_android_") for part in parts):
         return True
     # Excluded studio scenes must not be resurrected through .tscn.remap.

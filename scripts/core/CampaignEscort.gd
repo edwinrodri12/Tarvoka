@@ -44,7 +44,7 @@ static func begin_turn(convoy: Dictionary) -> Dictionary:
 # The convoy may not pass through an occupied ground cell, even when that
 # unit is friendly; ordinary soldier movement is not modified by this helper.
 static func quote(convoy: Dictionary, units: Array, escort_id: String, faction: int,
-        exit: Vector2i, terrain: Array, obstructions: Array[Vector2i] = []) -> Dictionary:
+        exit: Vector2i, terrain: Array, obstructions: Array[Vector2i] = [], weather: String = "clear") -> Dictionary:
     if faction not in [0,1] or escort_id.is_empty() or not valid(convoy,exit,terrain):
         return {}
     if convoy["arrived"] or convoy["moved"]:
@@ -79,7 +79,7 @@ static func quote(convoy: Dictionary, units: Array, escort_id: String, faction: 
             escort = unit
     if escort.is_empty() or not Turns.can_act(escort,faction) or _distance(escort["pos"],origin) != 1:
         return {}
-    var result: Dictionary = Rules.reachable(origin,CONVOY_POINTS,terrain,blocked,"ground")
+    var result: Dictionary = Rules.reachable(origin,CONVOY_POINTS,terrain,blocked,"ground",false,[],weather)
     result.erase(origin)
     for cell in result.keys():
         if _distance(escort["pos"],cell) > 2:
@@ -88,11 +88,11 @@ static func quote(convoy: Dictionary, units: Array, escort_id: String, faction: 
 
 static func advance(convoy: Dictionary, units: Array, escort_id: String, faction: int,
         destination: Vector2i, exit: Vector2i, terrain: Array,
-        obstructions: Array[Vector2i] = []) -> Dictionary:
+        obstructions: Array[Vector2i] = [], weather: String = "clear") -> Dictionary:
     var next: Dictionary = convoy.duplicate(true)
     var army: Array = units.duplicate(true)
     var denied := {"valid":false,"convoy":next,"units":army,"cost":0}
-    var legal: Dictionary = quote(convoy,units,escort_id,faction,exit,terrain,obstructions)
+    var legal: Dictionary = quote(convoy,units,escort_id,faction,exit,terrain,obstructions,weather)
     if not legal.has(destination):
         return denied
     for unit in army:

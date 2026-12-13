@@ -51,6 +51,9 @@ const MoveRiskData = preload("res://scripts/ui/MoveRiskComparison.gd")
 const MoveRiskCard = preload("res://scripts/ui/MoveRiskCard.gd")
 const DestinationComparison = preload("res://scripts/ui/DestinationComparison.gd")
 const DestinationComparisonPanel = preload("res://scripts/ui/DestinationComparisonPanel.gd")
+# Foreground draw order only: tactical shortcuts use z=5, detail cards
+# z=16/20. Keep the live board and its state underneath the command center.
+const COMMAND_CENTER_DRAW_LAYER := 24
 
 var board: Control
 var status_label: Label
@@ -972,7 +975,8 @@ func _ready() -> void:
     story_chapter_menu = StoryChapterMenu.new()
     add_child(story_chapter_menu)
     story_chapter_menu.back_requested.connect(_story_to_home)
-    story_chapter_menu.play_chapter_requested.connect(_launch_story_chapter)
+    # Finish dispatching the touch before replacing its source scene.
+    story_chapter_menu.play_chapter_requested.connect(_launch_story_chapter,CONNECT_DEFERRED)
 
     saved_matches_menu = SavedMatchesMenu.new()
     add_child(saved_matches_menu)
@@ -991,6 +995,13 @@ func _ready() -> void:
     faction_selector.back_requested.connect(_cancel_faction_selection)
     faction_selector.confirmed.connect(_confirm_faction_selection)
 
+    # These eight full-screen opaque siblings own the viewport during menu
+    # navigation. Partial tactical overlays (command/results/objectives)
+    # intentionally are NOT included: their underlying battle stays visible.
+    for screen: Control in _opaque_navigation_screens():
+        screen.visibility_changed.connect(_sync_tactical_layout_visibility)
+    _sync_tactical_layout_visibility()
+
     _bind_touch_feedback()
     get_viewport().size_changed.connect(_on_viewport_resized)
     layout_for_size(get_viewport_rect().size)
@@ -1008,9 +1019,10 @@ func _ready() -> void:
     _apply_minimap_visibility()
     call_deferred("_frame_camera_after_layout")
     if get_tree().has_meta("tarvoka_return_to_story"):
+        var campaign_return = get_tree().get_meta("tarvoka_return_to_story")
         get_tree().remove_meta("tarvoka_return_to_story")
         _startup_navigation_pending = true
-        call_deferred("_open_story_selector")
+        call_deferred("_open_story_selector",campaign_return if campaign_return is int else 0)
     elif OS.has_feature("mobile"):
         _startup_navigation_pending = true
         call_deferred("_show_home_menu")
@@ -2586,6 +2598,27 @@ func _refresh_production_catalog() -> void:
     if production_picker.item_count > 0:
         production_picker.select(0)
 
+# Rendering visibility only: do not pause AI, alter orders, replace state,
+# toggle the compact HUD preference or change the saved battle.
+func _opaque_navigation_screens() -> Array:
+    return [home_menu,home_settings_menu,home_credits_menu,story_chapter_menu,
+        saved_matches_menu,skirmish_setup,faction_selector,unit_art_gallery]
+
+func _sync_tactical_layout_visibility() -> void:
+    if not is_instance_valid(main_layout):
+        return
+    var opaque_visible := false
+    for screen: Control in _opaque_navigation_screens():
+        if is_instance_valid(screen) and screen.visible:
+            opaque_visible = true
+            break
+    main_layout.visible = not opaque_visible
+    # Command remains a live-battle overlay, but its full panel must
+    # draw above high-z tactical shortcuts and inspectors. If a later
+    # opaque sibling is visible, restore normal sibling ordering.
+    if is_instance_valid(command_menu):
+        command_menu.z_index = 0 if opaque_visible else COMMAND_CENTER_DRAW_LAYER
+
 # Central navigation is an independent non-destructive overlay. It never
 # changes saved battle rules, campaign ownership, or confirmation semantics.
 func _show_home_menu() -> void:
@@ -3035,7 +3068,7 @@ func _open_unit_art_gallery() -> void:
         unit_art_gallery.open_for()
         _reveal_screen(unit_art_gallery)
 
-func _open_story_selector() -> void:
+func _open_story_selector(chapter_id: int = 0) -> void:
     _startup_navigation_pending = false
     # The 50-chapter overview is presentation-only; it cannot spend a turn,
     # replace an autosave or start an unimplemented chapter.
@@ -3043,6 +3076,8 @@ func _open_story_selector() -> void:
     saved_matches_menu.hide()
     skirmish_setup.hide()
     command_menu.hide()
+    if chapter_id > 0:
+        story_chapter_menu.focus_chapter(chapter_id)
     _reveal_screen(story_chapter_menu)
 
 func _story_to_home() -> void:
@@ -3061,6 +3096,26 @@ func _launch_story_chapter(chapter_id: int) -> void:
         get_tree().change_scene_to_file("res://scenes/CampaignChapter04.tscn")
     elif chapter_id == 5 and CampaignAccess.can_start_c05():
         get_tree().change_scene_to_file("res://scenes/CampaignChapter05.tscn")
+    elif chapter_id == 6 and CampaignAccess.can_start_c06():
+        get_tree().change_scene_to_file("res://scenes/CampaignChapter06.tscn")
+    elif chapter_id == 7 and CampaignAccess.can_start_c07():
+        get_tree().change_scene_to_file("res://scenes/CampaignChapter07.tscn")
+    elif chapter_id == 8 and CampaignAccess.can_start_c08():
+        get_tree().change_scene_to_file("res://scenes/CampaignChapter08.tscn")
+    elif chapter_id == 9 and CampaignAccess.can_start_c09():
+        get_tree().change_scene_to_file("res://scenes/CampaignChapter09.tscn")
+    elif chapter_id == 10 and CampaignAccess.can_start_c10():
+        get_tree().change_scene_to_file("res://scenes/CampaignChapter10.tscn")
+    elif chapter_id == 11 and CampaignAccess.can_start_c11():
+        get_tree().change_scene_to_file("res://scenes/CampaignChapter11.tscn")
+    elif chapter_id == 12 and CampaignAccess.can_start_c12():
+        get_tree().change_scene_to_file("res://scenes/CampaignChapter12.tscn")
+    elif chapter_id == 13 and CampaignAccess.can_start_c13():
+        get_tree().change_scene_to_file("res://scenes/CampaignChapter13.tscn")
+    else:
+        var scene: String = CampaignAccess.scenario_scene(chapter_id)
+        if not scene.is_empty():
+            get_tree().change_scene_to_file(scene)
 
 func _open_campaign() -> void:
     # Main keeps the existing skirmish autosave unchanged. Campaign resumes

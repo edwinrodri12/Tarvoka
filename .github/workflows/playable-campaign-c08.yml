@@ -1,0 +1,506 @@
+name: TARVOKA campaign scenarios from C08
+on:
+  pull_request:
+    paths:
+      - 'scripts/core/Campaign*.gd'
+      - 'scripts/core/MoveActions.gd'
+      - 'scripts/core/BattleActions.gd'
+      - 'scripts/core/UrbanEconomy.gd'
+      - 'scripts/core/Rules.gd'
+      - 'scripts/ui/Campaign*.gd'
+      - 'scenes/CampaignChapter*.tscn'
+      - 'tests/campaign_operation_routes.gd'
+      - 'tests/campaign_journey.gd'
+      - 'scripts/ui/StoryCampaignMap.gd'
+      - 'tests/test_campaign_operations.gd'
+      - 'tests/test_playable_campaign_operations.gd'
+      - 'scenes/CampaignChapter09.tscn'
+      - 'scenes/CampaignChapter10.tscn'
+      - 'scenes/CampaignChapter11.tscn'
+      - 'scenes/CampaignChapter12.tscn'
+      - 'scenes/CampaignChapter13.tscn'
+      - 'scenes/CampaignChapter14.tscn'
+      - 'scenes/CampaignChapter15.tscn'
+      - 'scenes/CampaignChapter16.tscn'
+      - 'scenes/CampaignChapter17.tscn'
+      - 'scenes/CampaignChapter18.tscn'
+      - 'scenes/CampaignChapter19.tscn'
+      - 'scenes/CampaignChapter20.tscn'
+      - 'scenes/CampaignChapter21.tscn'
+      - 'scenes/CampaignChapter22.tscn'
+      - 'scenes/CampaignChapter23.tscn'
+      - 'scenes/CampaignChapter24.tscn'
+      - 'scenes/CampaignChapter25.tscn'
+      - 'scenes/CampaignChapter26.tscn'
+      - 'scenes/CampaignChapter27.tscn'
+      - 'scenes/CampaignChapter28.tscn'
+      - 'scenes/CampaignChapter29.tscn'
+      - 'tests/test_campaign_enemy_figures.gd'
+      - 'tests/test_playable_campaign_c29.gd'
+      - 'tests/test_campaign_divided_orders.gd'
+      - 'tests/test_playable_campaign_c28.gd'
+      - 'tests/test_campaign_missing_convoy.gd'
+      - 'tests/test_playable_campaign_c27.gd'
+      - 'tests/test_campaign_humanitarian_mission.gd'
+      - 'tests/test_playable_campaign_c26.gd'
+      - 'tests/test_campaign_air_corridor.gd'
+      - 'tests/test_playable_campaign_c25.gd'
+      - 'tests/test_campaign_rear_guard_mission.gd'
+      - 'tests/test_playable_campaign_c24.gd'
+      - 'tests/test_campaign_dam_mission.gd'
+      - 'tests/test_playable_campaign_c23.gd'
+      - 'tests/test_campaign_surrender_mission.gd'
+      - 'tests/test_playable_campaign_c22.gd'
+      - 'tests/test_campaign_contracts_mission.gd'
+      - 'tests/test_playable_campaign_c21.gd'
+      - 'tests/test_campaign_strait_mission.gd'
+      - 'tests/test_playable_campaign_c20.gd'
+      - 'tests/test_campaign_winter_mission.gd'
+      - 'tests/test_playable_campaign_c19.gd'
+      - 'tests/test_campaign_neutral_city_mission.gd'
+      - 'tests/test_playable_campaign_c18.gd'
+      - 'tests/test_campaign_signal_mission.gd'
+      - 'tests/test_playable_campaign_c17.gd'
+      - 'tests/test_campaign_ridge_mission.gd'
+      - 'tests/test_playable_campaign_c16.gd'
+      - 'tests/test_campaign_landfall_mission.gd'
+      - 'tests/test_playable_campaign_c15.gd'
+      - 'tests/test_campaign_night_shift_mission.gd'
+      - 'tests/test_playable_campaign_c14.gd'
+      - 'tests/test_campaign_refinery_mission.gd'
+      - 'tests/test_playable_campaign_c13.gd'
+      - 'tests/test_campaign_valley_mission.gd'
+      - 'tests/test_playable_campaign_c12.gd'
+      - 'tests/test_campaign_bridge_mission.gd'
+      - 'tests/test_playable_campaign_c11.gd'
+      - 'tests/test_campaign_crossing_mission.gd'
+      - 'tests/test_playable_campaign_c10.gd'
+      - 'tests/test_campaign_depot_mission.gd'
+      - 'tests/test_playable_campaign_c09.gd'
+      - 'scripts/ui/StoryChapterMenu.gd'
+      - 'scripts/ui/Main.gd'
+      - 'scenes/CampaignChapter08.tscn'
+      - 'tests/test_campaign_pass_mission.gd'
+      - 'tests/test_playable_campaign_c08.gd'
+      - 'tools/run_isolated_godot_qa.py'
+      - '.github/workflows/playable-campaign-c08.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  campaign:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Prepare Godot and import assets
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          mv /tmp/Godot_v4.3-stable_linux.x86_64 /tmp/godot
+          chmod +x /tmp/godot
+          timeout 180s /tmp/godot --headless --editor --path . --import --quit
+      - name: Verify both orders, defense and checkpoint replay
+        run: |
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_pass_mission.gd 'PASS C08 pass: both orders, armored defense, infantry ownership, withdrawal, defeats and checkpoint replay' \
+            tests/test_campaign_pass_mission.gd
+      - name: Verify saved order and touch controls under OpenGL
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C08_RENDER_DIR: /tmp/c08-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C08_RENDER_DIR"
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c08.gd 'PASS C08 playable: C07 gate, touch confirmation, saved order, victory, G06 archive and replay' \
+            tests/test_playable_campaign_c08.gd 2>&1 | tee "$TARVOKA_C08_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C08_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C08_RENDER_DIR/960x540_order.png"
+          test -s "$TARVOKA_C08_RENDER_DIR/1280x720_victory.png"
+      - name: Verify C09 depot routes and the moved-origin range overlay
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C09_RENDER_DIR: /tmp/c09-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C09_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_depot_mission.gd 'PASS C09 depot: direct and indirect ranges, both orders, convoy safety, withdrawal, defeat and G11 evidence' \
+            tests/test_campaign_depot_mission.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c09.gd 'PASS C09 playable: C08 gate, moved-origin range, no-fire path, G11 archive and chapter ledger' \
+            tests/test_playable_campaign_c09.gd 2>&1 | tee "$TARVOKA_C09_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C09_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C09_RENDER_DIR/960x540_range.png"
+          test -s "$TARVOKA_C09_RENDER_DIR/1280x720_victory.png"
+      - name: Verify C10 conquest, two outcomes and the Act I ending
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C10_RENDER_DIR: /tmp/c10-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C10_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_crossing_mission.gd 'PASS C10 crossing: both routes, full-round control, transport requirement and actual first-shot narrative' \
+            tests/test_campaign_crossing_mission.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c10.gd 'PASS C10 playable: C09 gate, conquest resume, Act I ending, bridge evidence and no extra family' \
+            tests/test_playable_campaign_c10.gd 2>&1 | tee "$TARVOKA_C10_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C10_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C10_RENDER_DIR/960x540_act_one.png"
+      - name: Verify C11 transport, both bridge outcomes and the Act II gate
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C11_RENDER_DIR: /tmp/c11-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C11_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_bridge_mission.gd 'PASS C11 bridge: two passengers, fuel, verified unloading, both bridge outcomes and replay' \
+            tests/test_campaign_bridge_mission.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c11.gd 'PASS C11 playable: Act II gate, boarding controls, unloading, bridge decision and persistent G07' \
+            tests/test_playable_campaign_c11.gd 2>&1 | tee "$TARVOKA_C11_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C11_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C11_RENDER_DIR/960x540_bridge_order.png"
+      - name: Verify C12 inherited route, valley shipments and G08
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C12_RENDER_DIR: /tmp/c12-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C12_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_valley_mission.gd 'PASS C12 valley: both inherited routes, one-seat VCI, civilian reserves, shipment failure and G08 profile' \
+            tests/test_campaign_valley_mission.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c12.gd 'PASS C12 playable: archived bridge outcome, town controls, shipment victory and separate G08 profile' \
+            tests/test_playable_campaign_c12.gd 2>&1 | tee "$TARVOKA_C12_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C12_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C12_RENDER_DIR/960x540_valley.png"
+      - name: Verify C13 paid fabrication, air defense and refinery recovery
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C13_RENDER_DIR: /tmp/c13-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C13_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_refinery_mission.gd 'PASS C13 refinery: paid manufacturing, finite fuel, field supply, air intercept, capture and destruction defeat' \
+            tests/test_campaign_refinery_mission.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c13.gd 'PASS C13 playable: C12 gate, factory and defense controls, air raid, refinery and G09 profile' \
+            tests/test_playable_campaign_c13.gd 2>&1 | tee "$TARVOKA_C13_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C13_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C13_RENDER_DIR/960x540_refinery.png"
+      - name: Verify C14 factory defense, crew evacuation and G10
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C14_RENDER_DIR: /tmp/c14-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C14_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_night_shift_mission.gd 'PASS C14 night shift: factory defense, paid G10, indirect combat, civilian escort and facility defeat' \
+            tests/test_campaign_night_shift_mission.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c14.gd 'PASS C14 playable: registered gate, nighttime controls, paid artillery, escort and G10 archive' \
+            tests/test_playable_campaign_c14.gd 2>&1 | tee "$TARVOKA_C14_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C14_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C14_RENDER_DIR/960x540_night_shift.png"
+      - name: Verify C15 two channels, escorted landings and M07
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C15_RENDER_DIR: /tmp/c15-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C15_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_landfall_mission.gd 'PASS C15 landing: northern and southern channels, naval escort, two squads and infantry-only port control' \
+            tests/test_campaign_landfall_mission.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c15.gd 'PASS C15 playable: C14 gate, embarked resume, tactical landing, marine escort and M07 award' \
+            tests/test_playable_campaign_c15.gd 2>&1 | tee "$TARVOKA_C15_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C15_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C15_RENDER_DIR/960x540_landfall.png"
+      - name: Verify C16 mountain defense, target range and G12
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C16_RENDER_DIR: /tmp/c16-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C16_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_ridge_mission.gd 'PASS C16 ridges: three sites, rocket minimum and maximum range, counterattack and collapse defeat' \
+            tests/test_campaign_ridge_mission.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c16.gd 'PASS C16 playable: C15 gate, staged rocket attack, ridge defense and G12 profile' \
+            tests/test_playable_campaign_c16.gd 2>&1 | tee "$TARVOKA_C16_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C16_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C16_RENDER_DIR/960x540_ridges.png"
+      - name: Verify C17 fog projection, records and A01
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C17_RENDER_DIR: /tmp/c17-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C17_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_signal_mission.gd 'PASS C17 signals: no fog leakage, restored relay, two airborne records, fuel, safe return and air defeat' \
+            tests/test_campaign_signal_mission.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c17.gd 'PASS C17 playable: C16 gate, fog board, repeater and scan input, retreat and A01 archive' \
+            tests/test_playable_campaign_c17.gd 2>&1 | tee "$TARVOKA_C17_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C17_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C17_RENDER_DIR/960x540_signals.png"
+      - name: Verify C18 protected city, stacked air target and G13
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C18_RENDER_DIR: /tmp/c18-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C18_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_neutral_city_mission.gd 'PASS C18 neutral city: protected fire, air-only G13, two posts, intact city and drone-breach defeat' \
+            tests/test_campaign_neutral_city_mission.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c18.gd 'PASS C18 playable: C17 gate, clear air target above allies, protective range and G13 archive' \
+            tests/test_playable_campaign_c18.gd 2>&1 | tee "$TARVOKA_C18_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C18_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C18_RENDER_DIR/960x540_city.png"
+      - name: Verify C19 snowy routes and the provisions convoy
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C19_RENDER_DIR: /tmp/c19-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C19_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_winter_mission.gd 'PASS C19 winter: rail and forest deliveries, single escorted step, snow fuel and missed deadline' \
+            tests/test_campaign_winter_mission.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c19.gd 'PASS C19 playable: C18 gate, route control, snow escort input, six legs and preserved convoy evidence' \
+            tests/test_playable_campaign_c19.gd 2>&1 | tee "$TARVOKA_C19_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C19_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C19_RENDER_DIR/960x540_winter.png"
+      - name: Verify C20 large map, M03 escort and Act II ending
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C20_RENDER_DIR: /tmp/c20-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C20_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_strait_mission.gd 'PASS C20 strait: 24x18, distinct escorts, coastal landing, fuel, port control, Act II outcome' \
+            tests/test_campaign_strait_mission.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c20.gd 'PASS C20 playable: C19 gate, large-board zoom and drag, landing, M03 and M02 archive and Act II epilogue' \
+            tests/test_playable_campaign_c20.gd 2>&1 | tee "$TARVOKA_C20_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C20_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C20_RENDER_DIR/960x540_zoomed_strait.png"
+      - name: Verify C21 G15, convoy delivery and contract evidence
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C21_RENDER_DIR: /tmp/c21-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C21_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_contracts_mission.gd 'PASS C21 contracts: finite electronics, protected and detected escort, delivery and two evidence outcomes' \
+            tests/test_campaign_contracts_mission.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c21.gd 'PASS C21 playable: Act III gate, two electronics inputs, convoy exit, public archive and G15' \
+            tests/test_playable_campaign_c21.gd 2>&1 | tee "$TARVOKA_C21_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C21_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C21_RENDER_DIR/960x540_contracts.png"
+      - name: Verify C22 civilian boundary, ceasefire and A02
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C22_RENDER_DIR: /tmp/c22-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C22_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_surrender_mission.gd 'PASS C22 surrender: protected city, single-use FPV, negotiated ceasefire, extra wait and defeat' \
+            tests/test_campaign_surrender_mission.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c22.gd 'PASS C22 playable: C21 evidence, protected city, delegate command, ceasefire and A02 archive' \
+            tests/test_playable_campaign_c22.gd 2>&1 | tee "$TARVOKA_C22_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C22_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C22_RENDER_DIR/960x540_surrender.png"
+      - name: Verify C23 water deal, dam defense and A06 rescue
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C23_RENDER_DIR: /tmp/c23-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C23_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_dam_mission.gd 'PASS C23 dam: water-for-fuel trade, tight reserve flight, two technicians and intact dam' \
+            tests/test_campaign_dam_mission.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c23.gd 'PASS C23 playable: C22 gate, trade input, refuel controls, intact dam and A06 archive' \
+            tests/test_playable_campaign_c23.gd 2>&1 | tee "$TARVOKA_C23_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C23_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C23_RENDER_DIR/960x540_dam.png"
+      - name: Verify C24 rear guard, SAM coverage and persistent defeat
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C24_RENDER_DIR: /tmp/c24-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C24_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_rear_guard_mission.gd 'PASS C24 rear guard: SAM coverage, rescued withdrawal, voluntary defeat and persisted continuation' \
+            tests/test_campaign_rear_guard_mission.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c24.gd 'PASS C24 playable: C23 gate, tactical defeat archive, campaign continuation, review and G14' \
+            tests/test_playable_campaign_c24.gd 2>&1 | tee "$TARVOKA_C24_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C24_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C24_RENDER_DIR/960x540_retreat.png"
+      - name: Verify C25 finite ammunition and supply after tactical defeat
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C25_RENDER_DIR: /tmp/c25-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C25_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_air_corridor.gd 'PASS test_campaign_air_corridor' \
+            tests/test_campaign_air_corridor.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c25.gd 'PASS C25 playable: C24 loss continues, touch resupply, defended corridors and A05 archive' \
+            tests/test_playable_campaign_c25.gd 2>&1 | tee "$TARVOKA_C25_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C25_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C25_RENDER_DIR/960x540_airborne.png"
+      - name: Verify C26 the humanitarian corridor and A03 profile
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C26_RENDER_DIR: /tmp/c26-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C26_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_humanitarian_mission.gd 'PASS C26 humanitarian corridor: truce and drainage routes, A03 cost, families and deadline' \
+            tests/test_campaign_humanitarian_mission.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c26.gd 'PASS C26 playable: C25 gate, liaison and escort controls, ceasefire archive and A03' \
+            tests/test_playable_campaign_c26.gd 2>&1 | tee "$TARVOKA_C26_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C26_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C26_RENDER_DIR/960x540_corridor.png"
+      - name: Verify C27 naval fog and missing convoy recovery
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C27_RENDER_DIR: /tmp/c27-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C27_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_missing_convoy.gd 'PASS C27 sea search: fog, finite shipyard service, raider, manifest and survivor delivery' \
+            tests/test_campaign_missing_convoy.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c27.gd 'PASS C27 playable: C26 gate, fog markers, finite service, survivor rescue and campaign archive' \
+            tests/test_playable_campaign_c27.gd 2>&1 | tee "$TARVOKA_C27_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C27_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C27_RENDER_DIR/960x540_naval_fog.png"
+      - name: Verify C28 divided orders and electronic warfare branches
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C28_RENDER_DIR: /tmp/c28-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C28_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_divided_orders.gd 'PASS C28 divided orders: grid defense, relay extraction, finite electronics and infrastructure loss' \
+            tests/test_campaign_divided_orders.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c28.gd 'PASS C28 playable: C27 gate, order choice, protection control and infrastructure archive' \
+            tests/test_playable_campaign_c28.gd 2>&1 | tee "$TARVOKA_C28_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C28_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C28_RENDER_DIR/960x540_grid.png"
+      - name: Verify C29 server and witnesses
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_C29_RENDER_DIR: /tmp/c29-frames
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_C29_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_enemy_figures.gd 'PASS C29 figures: two A04 sorties, backup, witnesses and purge' \
+            tests/test_campaign_enemy_figures.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c29.gd 'PASS C29 playable: C28 relay, witness certification and A04 archive' \
+            tests/test_playable_campaign_c29.gd 2>&1 | tee "$TARVOKA_C29_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C29_RENDER_DIR/results.log"; then exit 1; fi
+          test -s "$TARVOKA_C29_RENDER_DIR/960x540_report.png"
+      - name: Play consecutive operations from C30
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TARVOKA_OPERATION_RENDER_DIR: /tmp/operations
+        run: |
+          set -euo pipefail
+          mkdir -p "$TARVOKA_OPERATION_RENDER_DIR"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_operations.gd 'PASS campaign operations: tactical routes, defeats, replay and immutable state' \
+            tests/test_campaign_operations.gd
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --renderer gl_compatibility --timeout 240 \
+            --require-receipt tests/test_playable_campaign_operations.gd 'PASS playable operations: consecutive gates, support input, resume and archives' \
+            tests/test_playable_campaign_operations.gd 2>&1 | tee "$TARVOKA_OPERATION_RENDER_DIR/results.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_OPERATION_RENDER_DIR/results.log"; then exit 1; fi
+          grep -F 'PASS C01-C50 profile, 23 families, 9 profiles' "$TARVOKA_OPERATION_RENDER_DIR/results.log"
+          for chapter in {30..50}; do test -s "$TARVOKA_OPERATION_RENDER_DIR/c$chapter.png"; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ground-campaign-opengl-evidence
+          path: |
+            /tmp/c08-frames
+            /tmp/c09-frames
+            /tmp/c10-frames
+            /tmp/c11-frames
+            /tmp/c12-frames
+            /tmp/c13-frames
+            /tmp/c14-frames
+            /tmp/c15-frames
+            /tmp/c16-frames
+            /tmp/c17-frames
+            /tmp/c18-frames
+            /tmp/c19-frames
+            /tmp/c20-frames
+            /tmp/c21-frames
+            /tmp/c22-frames
+            /tmp/c23-frames
+            /tmp/c24-frames
+            /tmp/c25-frames
+            /tmp/c26-frames
+            /tmp/c27-frames
+            /tmp/c28-frames
+            /tmp/c29-frames
+            /tmp/operations
