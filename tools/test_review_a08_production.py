@@ -19,12 +19,13 @@ class RasterContract(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.out = self.root / "build/qa/a08-production"
         self.out.mkdir(parents=True)
-        model = {"frames": dict.fromkeys(ANGLES, {}), "metrics": {
+        model = {"frames": {a: {"near": 0.5, "far": 24.0} for a in ANGLES}, "metrics": {
             "triangles": 6756, "visible_meshes": 128, "transparent_meshes": 0}}
         receipt = {"source_commit": SOURCE, "failures": 0, "final": model,
-                   "approved": model, "variants": [
+                   "approved": model, "bastion": model, "variants": [
                        {"lod": lod, "faction": f, "production": {
-                           "version": "1.11.0", "coating_active": lod == 13}}
+                           "version": "1.11.0", "coating_active": lod == 13,
+                           "proof": {"bay_end_clearance": {"scale_z": 0.995, "paths": ["Airframe/Bay/Door_-1/DoorShell", "Airframe/Bay/Door_1/DoorShell"]}} if lod == 13 else {}}}
                        for lod in (6, 8, 13) for f in range(-1, 8)]}
         (self.out / "receipt.json").write_text(json.dumps(receipt))
         image = Image.new("RGBA", (16, 16))
@@ -72,6 +73,17 @@ class RasterContract(unittest.TestCase):
         self.assertEqual(rear["samples"][0]["xy"], [0,0])
         self.assertEqual(rear["samples"][1]["approved"], [17,238,9,255])
         self.assertNotEqual(rear["final_sha256"], rear["approved_sha256"])
+
+    def test_reject_wrong_clip_and_missing_clearance(self):
+        path = self.out / "receipt.json"
+        r = json.loads(path.read_text())
+        r["bastion"]["frames"]["front"]["far"] = 100.0
+        path.write_text(json.dumps(r))
+        self.assertNotEqual(self.run_audit().returncode, 0)
+        r["bastion"]["frames"]["front"]["far"] = 24.0
+        r["variants"][-1]["production"]["proof"] = {}
+        path.write_text(json.dumps(r))
+        self.assertNotEqual(self.run_audit().returncode, 0)
 
     def test_reject_wrong_source(self):
         path = self.out / "receipt.json"
