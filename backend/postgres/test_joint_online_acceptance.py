@@ -32,6 +32,7 @@ from token_verifier import TokenVerifier
 from http_adapter import MatchWSGI
 from invitation_service import Invitations
 from player_inbox import PlayerInbox
+from player_directory import PlayerDirectory
 
 RULESET = "godot-4.3-online-v1"
 
@@ -171,7 +172,7 @@ def assert_signed_http(store, engine, snapshot):
                              public_keys={"qa": ("ES256", public)})
     service = MatchService(store, engine, verifier, RULESET,
                            invitations=Invitations(store, {"qa-map-v1":snapshot}, RULESET),
-                           inbox=PlayerInbox(store))
+                           inbox=PlayerInbox(store),directory=PlayerDirectory(store))
     path = "/v1/matches/" + match
 
     def token(actor, private=key):
@@ -205,7 +206,18 @@ def assert_signed_http(store, engine, snapshot):
         try:
             assert request("GET",path,token(actors[0],wrong_key))[0]==401
             assert request("GET",path,token(stranger))==(404,{"ok":False,"code":"unavailable"})
-            create = {"invitation_id":match,"invitee_id":actors[1],"template":"qa-map-v1"}
+            handles = ["qa_"+uuid.UUID(actor).hex[:16] for actor in actors]
+            for seat in (0,1):
+                profile = {"handle":handles[seat],"discoverable":False}
+                assert request("POST","/v1/profile",token(actors[seat]),profile)==(200,{"ok":True,**profile})
+            assert request("GET","/v1/profile",token(actors[0]))==(200,{"ok":True,"handle":handles[0],"discoverable":False})
+            lookup = {"handle":handles[1]}
+            assert request("POST","/v1/players/lookup",token(actors[0]),lookup)==(404,{"ok":False,"code":"unavailable"})
+            assert request("POST","/v1/profile",token(actors[1]),{"handle":handles[1],"discoverable":True})[0]==200
+            status, discovered = request("POST","/v1/players/lookup",token(actors[0]),lookup)
+            assert status==200 and discovered=={"ok":True,"player_id":actors[1],"handle":handles[1]}
+            assert request("POST","/v1/players/lookup",token(stranger),lookup)[0]==404
+            create = {"invitation_id":match,"invitee_id":discovered["player_id"],"template":"qa-map-v1"}
             pending = (200,{"ok":True,"code":"pending","invitation_id":match})
             assert request("POST","/v1/invitations",token(actors[0]),create)==pending
             assert request("POST","/v1/invitations",token(actors[0]),create)==pending

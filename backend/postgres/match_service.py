@@ -81,13 +81,14 @@ class MatchService:
     Never use decoded-but-unverified claims or a client-provided actor/ruleset.
     A future TLS HTTP adapter must cap headers/body BEFORE calling handle.
     """
-    def __init__(self, store, engine, authenticate, ruleset, admission=None, invitations=None, inbox=None):
+    def __init__(self, store, engine, authenticate, ruleset, admission=None, invitations=None, inbox=None, directory=None):
         if not re.fullmatch(r"[a-z0-9._-]{1,80}", ruleset):
             raise ValueError("ruleset configuration")
         self.store, self.engine, self.authenticate = store, engine, authenticate
         self.ruleset = ruleset
         self.invitations = invitations
         self.inbox = inbox
+        self.directory = directory
         self.admission = admission if admission is not None else Admission()
 
     def handle(self, method, target, authorization, body=b""):
@@ -97,7 +98,9 @@ class MatchService:
         invitation = INVITE_ROUTE.fullmatch(target) if self.invitations is not None else None
         create = self.invitations is not None and target == "/v1/invitations"
         inbox = INBOX_ROUTE.fullmatch(target) if self.inbox is not None else None
-        if not route and not invitation and not create and not inbox:
+        directory = {"/v1/profile": "profile" if method == "GET" else "register",
+                     "/v1/players/lookup": "lookup"}.get(target) if self.directory is not None else None
+        if not route and not invitation and not create and not inbox and not directory:
             return failure(404, "not_found")
         try:
             match = canonical_uuid(route[1]) if route else None
@@ -105,7 +108,7 @@ class MatchService:
             after = canonical_uuid(inbox[2]) if inbox and inbox[2] else None
         except ValueError:
             return failure(404, "not_found")
-        expected_method = "GET" if inbox or (route and not route[2]) else "POST"
+        expected_method = "GET" if inbox or directory == "profile" or (route and not route[2]) else "POST"
         if method != expected_method:
             return failure(405, "method_not_allowed")
         if type(body) is not bytes or len(body) > MAX_BODY:
@@ -129,7 +132,9 @@ class MatchService:
             if method == "GET":
                 if body:
                     return failure(400, "invalid_request")
-                if inbox:
+                if directory:
+                    result = self.directory.request(actor, directory, {})
+                elif inbox:
                     result = self.inbox.list(actor, inbox[1], after)
                 else:
                     result = view_match(self.store, self.engine, match_id=match,
@@ -148,7 +153,9 @@ class MatchService:
                         canonical_order(data["order"])
                 except (ValueError, TypeError, OverflowError, RecursionError):
                     return failure(400, "invalid_request")
-                if create:
+                if directory:
+                    result = self.directory.request(actor, directory, data)
+                elif create:
                     result = self.invitations.create(actor, data)
                 elif invitation:
                     result = self.invitations.act(actor, invite, invitation[2], data)
@@ -162,7 +169,8 @@ class MatchService:
                       "illegal_order": 422, "stale_revision": 409, "not_available": 409,
                       "request_id_conflict": 409, "ruleset_mismatch": 409,
                       "invalid_transition": 503, "template_unavailable": 404,
-                      "invitation_conflict": 409, "invitation_limit": 429}.get(code, 503)
+                      "invitation_conflict": 409, "invitation_limit": 429,
+                      "handle_taken": 409, "handle_immutable": 409}.get(code, 503)
             return status, result
         finally:
             self.admission.slots.release()
