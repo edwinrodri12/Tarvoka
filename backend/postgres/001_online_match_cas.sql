@@ -88,8 +88,8 @@ BEGIN
         RETURN jsonb_build_object('ok',false,'code','stale_revision','revision',current_match.revision);
     END IF;
     IF p_expected = 2147483647
-       OR (current_match.snapshot::jsonb->>'winner')::integer <> -1
-       OR (current_match.snapshot::jsonb->>'faction')::integer <> actor_seat THEN
+       OR current_match.snapshot::jsonb->'winner' <> '-1'::jsonb
+       OR current_match.snapshot::jsonb->'faction' <> to_jsonb(actor_seat) THEN
         RETURN jsonb_build_object('ok',false,'code','not_available','revision',current_match.revision);
     END IF;
     IF p_candidate IS NULL OR octet_length(p_candidate) NOT BETWEEN 2 AND 1048576 THEN
@@ -125,13 +125,19 @@ DO $$
 BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN
         EXECUTE 'REVOKE ALL ON SCHEMA tarvoka_online FROM anon';
+        EXECUTE 'REVOKE ALL ON ALL TABLES IN SCHEMA tarvoka_online FROM anon';
+        EXECUTE 'REVOKE ALL ON FUNCTION tarvoka_online.commit_accepted_order(uuid,uuid,uuid,text,bigint,text,text) FROM anon';
     END IF;
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN
         EXECUTE 'REVOKE ALL ON SCHEMA tarvoka_online FROM authenticated';
+        EXECUTE 'REVOKE ALL ON ALL TABLES IN SCHEMA tarvoka_online FROM authenticated';
+        EXECUTE 'REVOKE ALL ON FUNCTION tarvoka_online.commit_accepted_order(uuid,uuid,uuid,text,bigint,text,text) FROM authenticated';
     END IF;
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN
         EXECUTE 'GRANT USAGE ON SCHEMA tarvoka_online TO service_role';
-        EXECUTE 'GRANT SELECT, INSERT ON tarvoka_online.matches TO service_role';
+        EXECUTE 'REVOKE ALL ON ALL TABLES IN SCHEMA tarvoka_online FROM service_role';
+        EXECUTE 'GRANT SELECT ON tarvoka_online.matches TO service_role';
+        EXECUTE 'GRANT INSERT (id,seat0,seat1,ruleset,snapshot) ON tarvoka_online.matches TO service_role';
         EXECUTE 'GRANT EXECUTE ON FUNCTION tarvoka_online.commit_accepted_order(uuid,uuid,uuid,text,bigint,text,text) TO service_role';
     END IF;
 END;
