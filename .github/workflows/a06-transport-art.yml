@@ -1,0 +1,72 @@
+name: TARVOKA A06 native transport art and shared Studio
+on:
+  push:
+    branches: ['art/a06-transport-helicopter-v1-20261213']
+  pull_request:
+    paths: ['scripts/ui/A06TransportHelicopterV1.gd','tests/test_a06_transport.gd','tools/test_a06_mechanical_contract.cjs','scripts/ui/UnitModels3D.gd','scripts/ui/BastionStudioAdapter.gd','.github/workflows/a06-transport-art.yml']
+permissions:
+  contents: read
+concurrency:
+  group: a06-art-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Godot 4.3 and native renderer
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Import and render shared Studio, verify native model
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
+          out=build/qa/a06-transport
+          mkdir -p "$out"
+          node tools/test_a06_mechanical_contract.cjs | tee "$out/mechanical-contract.json"
+          sha256sum scripts/ui/A06TransportHelicopterV1.gd scripts/ui/UnitModels3D.gd scripts/ui/BastionStudioAdapter.gd tests/test_a06_transport.gd > "$out/source.sha256"
+          timeout 240s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          timeout 700s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a06_transport.gd 2>&1 | tee "$out/native.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/native.log"; then exit 1; fi
+          grep -F 'PASS A06 TRANSPORT' "$out/native.log"
+          sha256sum -c "$out/source.sha256"
+          /usr/bin/python3 - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          from PIL import Image
+          p=Path('build/qa/a06-transport')
+          r=json.loads((p/'receipt.json').read_text())
+          assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
+          assert [(v['lod'],v['faction']) for v in r['variants']]==[(l,f) for l in (6,8,13) for f in range(-1,8)]
+          assert set(r['frames'])=={'front','rear','left','right','top','bottom','three_quarter','repaired'}
+          assert set(r['poses'])=={'load_d0','move_d0','impact_d1','idle_d2','idle_d3','destroy_d4'}
+          report={}
+          for tag,meta in {**r['frames'],**r['poses']}.items():
+              f=p/(tag+'.png')
+              with Image.open(f) as raw:
+                  im=raw.convert('RGBA')
+                  assert im.size==(meta['width'],meta['height']) and min(im.size)>100
+                  assert len(im.getcolors(im.width*im.height))>32,tag
+                  report[tag]=hashlib.sha256(im.tobytes()).hexdigest()
+          assert report['three_quarter']==report['repaired'],'repair raster differs'
+          assert len(set(report.values()))>=12,'distinct viewpoints and poses required'
+          (p/'raster.json').write_text(json.dumps(report,indent=2)+'\n')
+          print('PASS A06 INDEPENDENT RASTER: 14 captures, exact repaired framebuffer')
+          for lod in (6,8,13):
+              print('LOD',lod,next(v['budget'] for v in r['variants'] if v['lod']==lod))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a06-transport-native
+          path: build/qa/a06-transport/
+          retention-days: 14
