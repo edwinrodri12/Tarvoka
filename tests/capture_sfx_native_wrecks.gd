@@ -10,6 +10,8 @@ const Bomber=preload("res://scripts/ui/A08BomberV1.gd")
 const Terrain=preload("res://scripts/ui/BattleTerrain3D.gd")
 const Motion=preload("res://scripts/ui/M03BattleMotionV1.gd")
 const Patrol=preload("res://scripts/ui/PatrolBattleActionsV1.gd")
+const M02Art=preload("res://scripts/ui/M02MissileBoatV1.gd")
+const M02Actions=preload("res://scripts/ui/M02BattleActionsV1.gd")
 var played: Array[String]=[]
 var events: Array[Dictionary]=[]
 var frame:=0
@@ -82,6 +84,7 @@ func _stage(naval: bool) -> void:
 func _prepare(role: String) -> bool:
     match role:
         "patrol": model=Models.build("patrol",1,true,6)
+        "missile_boat": model=M02Art.build(1,6)
         "corvette": model=Corvette.build(1,6)
         "landing_ship": model=Landing.build(1,6)
         "fighter": model=Models.build("fighter",1,true,6)
@@ -92,7 +95,7 @@ func _prepare(role: String) -> bool:
     model.set_meta("cell",Vector2i(2,2))
     model.set_meta("faction",1)
     model.set_meta("selected",false)
-    var naval: bool=role in ["patrol","corvette","landing_ship"]
+    var naval: bool=role in ["patrol","corvette","landing_ship","missile_boat"]
     model.set_meta("visual_layer","surface" if naval else "air")
     model.position=Vector3(4.8,0,4.8) if naval else Vector3(0,2.8,0)
     if role=="corvette":
@@ -118,6 +121,13 @@ func _defeat(role: String) -> bool:
         host.add_child(driver)
         var record:=driver.take_defeated("QA",state)
         if record.is_empty() or not driver.adopt_wreck(record):
+            return false
+        driver.bind_confirmed_wreck_sfx(model,audio,owner)
+    elif role=="missile_boat":
+        host.remove_child(model)
+        var driver:=M02Actions.new()
+        host.add_child(driver)
+        if not driver.play_wreck({"actor":model,"unit_id":"QA","cell":Vector2i(2,2),"faction":1,"viewer":0}):
             return false
         driver.bind_confirmed_wreck_sfx(model,audio,owner)
     elif role=="patrol":
@@ -153,11 +163,11 @@ func _run() -> void:
         return
     var role: String=_arg("role")
     var action: String=_arg("action")
-    if action!="tactical_wreck" or role not in ["patrol","corvette","landing_ship","fighter","bomber"]:
+    if action!="tactical_wreck" or role not in ["patrol","corvette","landing_ship","fighter","bomber","missile_boat"]:
         _fail("unsupported role/action")
         return
     root.size=Vector2i(960,540)
-    _stage(role in ["patrol","corvette","landing_ship"])
+    _stage(role in ["patrol","corvette","landing_ship","missile_boat"])
     if not _prepare(role):
         _fail("actual model unavailable")
         return
@@ -189,7 +199,7 @@ func _run() -> void:
         return
     await _frames(120)
     var expected: Array[String]=["sinking_hull"]
-    if role=="patrol":
+    if role in ["patrol","missile_boat"]:
         expected=["fire_loop","sinking_hull"]
     elif role in ["fighter","bomber"]:
         expected=["fire_loop","airframe_crash"]
