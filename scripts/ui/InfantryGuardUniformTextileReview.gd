@@ -13,20 +13,28 @@ const SIZE:Vector2i=Vector2i(128,128)
 const PIECES:Array[String]=["V2_MusloTaper_-1","V2_MusloTaper_1","V2_PantorrillaTaper_-1","V2_PantorrillaTaper_1"]
 const FIXED:Array[String]=["V3_IdentidadRodillaMapa_-1","V3_IdentidadRodillaMapa_1","FaccionCinturon","CinturaEquipo"]
 
-static func _height(uv:Vector2)->float:
+static func _height(uv:Vector2,style:int)->float:
     var p:=Vector2(fposmod(uv.x,1.0),(uv.y-.15)/.80)
-    var fade:float=smoothstep(.10,.19,p.x)*(1.0-smoothstep(.81,.90,p.x))*smoothstep(.08,.18,p.y)*(1.0-smoothstep(.82,.92,p.y))
+    var fade:float=smoothstep(.10,.19,p.x)*(1.0-smoothstep(.81,.90,p.x))*smoothstep(.09,.19,p.y)*(1.0-smoothstep(.81,.91,p.y))
     if fade<=0.0:return 0.0
-    # Broad curved fabric creases and restrained fine weave; fade at cap/seam.
-    var wave:float=sin(TAU*(p.x+.12))
-    var fold_a:float=1.0-smoothstep(.014,.055,absf(p.y-(.30+.075*wave)))
-    var fold_b:float=1.0-smoothstep(.010,.046,absf(p.y-(.66-.085*wave)))
-    var seam:float=1.0-smoothstep(.007,.022,absf(p.x-.5-.016*sin(p.y*TAU)))
-    var stitch:float=(1.0-smoothstep(.009,.018,absf(p.x-.536)))*smoothstep(.24,.80,.5+.5*sin(TAU*p.y*27.0))
-    var weave:float=(.5+.5*sin(TAU*p.x*28.0))*(.5+.5*sin(TAU*p.y*24.0))
-    return -fade*maxf(.006*fold_a,maxf(.005*fold_b,maxf(.004*seam,maxf(.003*stitch,.0015*weave))))
+    # V2: irregular, tapered wrinkles rather than circumferential dark bands.
+    # Thigh and calf use different crease positions but keep the same atlas cost.
+    var phase:float=.13 if style==0 else .32
+    var arch:float=sin(TAU*(p.x+phase))
+    var y_a:float=(.29 if style==0 else .38)+.09*arch+.045*sin(TAU*p.x*2.0)
+    var y_b:float=(.70 if style==0 else .64)-.06*arch
+    var a_gate:float=smoothstep(.16,.31,p.x)*(1.0-smoothstep(.63,.79,p.x))
+    var b_gate:float=smoothstep(.32,.44,p.x)*(1.0-smoothstep(.78,.87,p.x))
+    var fold_a:float=(1.0-smoothstep(.005,.037,absf(p.y-y_a)))*a_gate
+    var fold_b:float=(1.0-smoothstep(.004,.030,absf(p.y-y_b)))*b_gate
+    var seam_x:float=.66+.024*sin(TAU*(p.y+.17))
+    var seam:float=1.0-smoothstep(.003,.013,absf(p.x-seam_x))
+    var stitch:float=(1.0-smoothstep(.004,.010,absf(p.x-seam_x-.019)))*smoothstep(.30,.85,.5+.5*sin(TAU*p.y*24.0))
+    # Restrained diagonal weave at a frequency supported by 128 px.
+    var weave:float=(.5+.5*sin(TAU*(p.x*20.0+p.y*16.0)))*(.5+.5*sin(TAU*(p.x*17.0-p.y*21.0)))
+    return -fade*maxf(.0058*fold_a,maxf(.0047*fold_b,maxf(.004*seam,maxf(.0023*stitch,.0007*weave))))
 
-static func _coat(source:StandardMaterial3D,shared:StandardMaterial3D=null)->StandardMaterial3D:
+static func _coat(source:StandardMaterial3D,style:int,shared:StandardMaterial3D=null)->StandardMaterial3D:
     if source==null or source.normal_enabled or source.albedo_texture!=null or source.roughness_texture!=null or source.vertex_color_use_as_albedo or source.uv1_triplanar or source.uv1_scale!=Vector3.ONE or source.uv1_offset!=Vector3.ZERO or source.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED or source.albedo_color.a<.999 or source.emission_enabled:return null
     if shared!=null:
         if shared.albedo_texture==null or shared.roughness_texture==null or shared.normal_texture==null:return null
@@ -49,16 +57,16 @@ static func _coat(source:StandardMaterial3D,shared:StandardMaterial3D=null)->Sta
     grid.resize(stride*(SIZE.y+2))
     for y in range(-1,SIZE.y+1):
         for x in range(-1,SIZE.x+1):
-            grid[(y+1)*stride+x+1]=_height(Vector2((float(x)+.5)*step.x,(float(y)+.5)*step.y))
+            grid[(y+1)*stride+x+1]=_height(Vector2((float(x)+.5)*step.x,(float(y)+.5)*step.y),style)
     for y in range(SIZE.y):
         for x in range(SIZE.x):
             var i:int=(y+1)*stride+x+1
             var depth:float=clampf(-grid[i]/.007,0.0,1.0)
-            var tone:float=lerpf(1.0,.63,depth)
+            var tone:float=lerpf(1.0,.79,depth)
             var r:float=lerpf(source.roughness,minf(1.0,source.roughness+.10),depth)
             var dx:float=(grid[i+1]-grid[i-1])/(2.0*step.x)
             var dy:float=(grid[i+stride]-grid[i-stride])/(2.0*step.y)
-            var n:=Vector3(-dx*.24,-dy*.24,1.0).normalized()
+            var n:=Vector3(-dx*.17,-dy*.17,1.0).normalized()
             albedo.set_pixel(x,y,Color(tone,tone,tone,1))
             rough.set_pixel(x,y,Color(r,0,0,1))
             normal.set_pixel(x,y,Color(n.x*.5+.5,n.y*.5+.5,n.z*.5+.5,1))
@@ -168,12 +176,15 @@ static func select(actor:Node3D,enabled:bool)->bool:
             var original:StandardMaterial3D=part.material_override as StandardMaterial3D
             if original==null:return false
             var next:ArrayMesh=mesh_with_uv(part.mesh as ArrayMesh)
-            var coat:StandardMaterial3D=coats.get(original.get_instance_id()) as StandardMaterial3D
+            var style:int=0 if label.begins_with("V2_Muslo") else 1
+            var key:String="%d:%s"%[style,str(original.roughness)]
+            var material_key:String="%d:%d"%[style,original.get_instance_id()]
+            var coat:StandardMaterial3D=coats.get(material_key) as StandardMaterial3D
             if coat==null:
-                coat=_coat(original,maps_by_roughness.get(original.roughness) as StandardMaterial3D)
+                coat=_coat(original,style,maps_by_roughness.get(key) as StandardMaterial3D)
                 if coat!=null:
-                    coats[original.get_instance_id()]=coat
-                    maps_by_roughness[original.roughness]=coat
+                    coats[material_key]=coat
+                    maps_by_roughness[key]=coat
             if next==null or coat==null:return false
             rows.append({"id":part.get_instance_id(),"parent":part.get_parent().get_instance_id(),"transform":part.transform,"mesh":part.mesh,"material":original,"next":next,"coat":coat,"source_roughness":original.roughness,"maps":[coat.albedo_texture,coat.roughness_texture,coat.normal_texture]})
         bank={"rows":rows,"hardware":hardware}
