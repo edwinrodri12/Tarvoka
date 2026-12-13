@@ -145,7 +145,7 @@ $$;
 
 -- Reviewer-only queue; metadata does not expose account identifiers.
 CREATE FUNCTION tarvoka_online.list_workshop_review(p_after uuid)
-RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,tarvoka_online AS $
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,tarvoka_online AS $$
     WITH selected AS (
         SELECT id,digest,title,width,height,ruleset FROM tarvoka_online.workshop_submissions
         WHERE status='pending' AND (p_after IS NULL OR id>p_after) ORDER BY id LIMIT 17
@@ -154,7 +154,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,ta
         'id',id,'map_id',digest,'title',title,'width',width,'height',height,'ruleset',ruleset) ORDER BY id)
         FILTER (WHERE n<=16),'[]'::jsonb),'next',CASE WHEN count(*)>16 THEN max(id::text COLLATE "C") FILTER (WHERE n<=16) ELSE NULL END)
     FROM numbered;
-$;
+$$;
 
 -- Review queue is intentionally private and only accessible to reviewer role.
 CREATE FUNCTION tarvoka_online.inspect_workshop_map(p_id uuid)
