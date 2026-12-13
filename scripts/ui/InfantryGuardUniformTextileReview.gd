@@ -5,6 +5,7 @@ class_name TarvokaInfantryGuardUniformTextileReview
 # Do not modify faction markings, armor, physical contact or tactical defaults.
 const Face=preload("res://scripts/ui/InfantryGuardFaceFinish.gd")
 const Head=preload("res://scripts/ui/InfantryGuardHeadComparison.gd")
+const BadgeSeat=preload("res://scripts/ui/InfantryGuardKneeBadgeReview.gd")
 const UV=preload("res://scripts/ui/InfantryGuardHelmetPanelReview.gd")
 const TangentCheck=preload("res://scripts/ui/InfantryGuardMaskSurfaceReview.gd")
 const FLAG:String="tarvoka_guard_uniform_textile_review"
@@ -137,17 +138,22 @@ static func mesh_with_uv(source:ArrayMesh)->ArrayMesh:
         if decoded[i].dot(ns[i])<.99999:return null
     return mesh
 
-static func _hardware(actor:Node3D)->Array[Dictionary]:
+static func _hardware(actor:Node3D,canonical:bool=false)->Array[Dictionary]:
     var result:Array[Dictionary]=[]
     for label in FIXED:
         var p:MeshInstance3D=actor.find_child(label,true,false) as MeshInstance3D
         if not is_instance_valid(p) or not p.visible or not Head._opaque(p,p.get_parent() as Node3D):return []
-        result.append({"id":p.get_instance_id(),"mesh":p.mesh,"material":p.material_override,"transform":p.transform})
+        if canonical:
+            var entry:Dictionary=BadgeSeat.canonical(actor,p)
+            if entry.is_empty():return []
+            entry.erase("visible")
+            result.append(entry)
+        else:result.append({"id":p.get_instance_id(),"mesh":p.mesh,"material":p.material_override,"transform":p.transform})
     return result
 
 static func select(actor:Node3D,enabled:bool)->bool:
     if not is_instance_valid(actor) or actor.is_queued_for_deletion() or str(actor.get_meta("tarvoka_infantry_role",""))!="line" or int(actor.get_meta("tarvoka_infantry_lod",0))!=8 or actor.get_meta(Face.FLAG,false)!=true:return false
-    var hardware:Array[Dictionary]=_hardware(actor)
+    var hardware:Array[Dictionary]=_hardware(actor,true)
     if hardware.size()!=4:return false
     var active:bool=actor.has_meta(FLAG)
     if active and actor.get_meta(FLAG)!=true:return false

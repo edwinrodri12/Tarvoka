@@ -29,6 +29,7 @@ const GuardHeadComparison = preload("res://scripts/ui/InfantryGuardHeadCompariso
 const GuardShellComparison = preload("res://scripts/ui/InfantryGuardShellComparison.gd")
 const GuardLowerBodyReview = preload("res://scripts/ui/InfantryGuardLowerBodyReview.gd")
 const GuardLegPanelReview = preload("res://scripts/ui/InfantryGuardLegPanelReview.gd")
+const GuardKneeBadgeReview = preload("res://scripts/ui/InfantryGuardKneeBadgeReview.gd")
 const GuardUniformTextileReview = preload("res://scripts/ui/InfantryGuardUniformTextileReview.gd")
 const GuardLod8Review = preload("res://scripts/ui/InfantryGuardLod8Review.gd")
 const MedicFaceReview = preload("res://scripts/ui/MedicStudioSculptReview.gd")
@@ -1090,6 +1091,7 @@ func _guard_web_controls_snapshot()->Dictionary:
             "Cuerpo completo": key="body"
             "Biselado inferior · comparar": key="lower_body"
             "Piernas PBR": key="leg_panel"
+            "Insignias ajustadas": key="knee_badge"
             "Uniforme PBR": key="uniform_textile"
             "Casco curvo · comparar": key="head_compare"
             "Carcasa y cuello · comparar": key="shell_compare"
@@ -2012,6 +2014,7 @@ func _install_unified_studio_navigation() -> void:
     _button(_guard_grip_panel,"Carcasa y cuello · comparar",_guard_shell_comparison_button)
     _button(_guard_grip_panel,"Biselado inferior · comparar",_guard_lower_body_button)
     _button(_guard_grip_panel,"Piernas PBR",_guard_leg_panel_button)
+    _button(_guard_grip_panel,"Insignias ajustadas",_guard_knee_badge_button)
     _button(_guard_grip_panel,"Uniforme PBR",_guard_uniform_textile_button)
     _button(_guard_grip_panel,"Acabado de máscara · comparar",_guard_mask_surface_comparison_button)
     _button(_guard_grip_panel,"Máscara 3D · comparar",_guard_mask_studio_mode_button)
@@ -3726,6 +3729,14 @@ func _guard_uniform_textile_button()->void:
     var accepted:bool=GuardUniformTextileReview.select(model_root,enabled)
     if status_label!=null:
         status_label.text=("Guardia · tejido de uniforme PBR" if enabled else "Guardia · tejido original restaurado") if accepted else "Guardia · activa primero protección facial"
+    if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
+
+func _guard_knee_badge_button()->void:
+    if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview):return
+    var enabled:bool=not model_root.has_meta(GuardKneeBadgeReview.FLAG)
+    var accepted:bool=GuardKneeBadgeReview.select(model_root,enabled)
+    if status_label!=null:
+        status_label.text=("Guardia · insignias de rodilla ajustadas" if enabled else "Guardia · insignias originales") if accepted else "Guardia · activa primero blindaje"
     if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
 
 func _guard_leg_panel_button()->void:

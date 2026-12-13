@@ -6,6 +6,7 @@ class_name TarvokaInfantryGuardLegPanelReview
 const Lower=preload("res://scripts/ui/InfantryGuardLowerBodyReview.gd")
 const UV=preload("res://scripts/ui/InfantryGuardShoulderPanelReview.gd")
 const Head=preload("res://scripts/ui/InfantryGuardHeadComparison.gd")
+const BadgeSeat=preload("res://scripts/ui/InfantryGuardKneeBadgeReview.gd")
 const FLAG:String="tarvoka_guard_leg_panel_review"
 const BANK:String=FLAG+"_bank"
 const SIZE:Vector2i=Vector2i(128,128)
@@ -78,12 +79,16 @@ static func _coat(source:StandardMaterial3D,style:int,shared:StandardMaterial3D=
     mat.normal_texture=ImageTexture.create_from_image(normal)
     return mat
 
-static func _hardware(actor:Node3D)->Array[Dictionary]:
+static func _hardware(actor:Node3D,canonical:bool=false)->Array[Dictionary]:
     var result:Array[Dictionary]=[]
     for label in FIXED:
         var part:MeshInstance3D=actor.find_child(label,true,false) as MeshInstance3D
         if not is_instance_valid(part) or not part.visible or not Head._opaque(part,part.get_parent() as Node3D):return []
-        result.append({"id":part.get_instance_id(),"mesh":part.mesh,"material":part.material_override,"transform":part.transform,"visible":part.visible})
+        if canonical:
+            var entry:Dictionary=BadgeSeat.canonical(actor,part)
+            if entry.is_empty():return []
+            result.append(entry)
+        else:result.append({"id":part.get_instance_id(),"mesh":part.mesh,"material":part.material_override,"transform":part.transform,"visible":part.visible})
     return result
 
 # Evaluate the actual sculpted thigh in its common parent coordinates.
@@ -128,7 +133,7 @@ static func pocket_seat(actor:Node3D,part:MeshInstance3D,original:Transform3D,me
 
 static func select(actor:Node3D,enabled:bool)->bool:
     if not is_instance_valid(actor) or actor.is_queued_for_deletion() or str(actor.get_meta("tarvoka_infantry_role",""))!="line" or int(actor.get_meta("tarvoka_infantry_lod",0))!=8 or actor.get_meta(Lower.FLAG,false)!=true:return false
-    var hardware:Array[Dictionary]=_hardware(actor)
+    var hardware:Array[Dictionary]=_hardware(actor,true)
     if hardware.size()!=3:return false
     var active:bool=actor.has_meta(FLAG)
     if active and actor.get_meta(FLAG)!=true:return false

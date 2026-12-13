@@ -6,6 +6,7 @@ class_name TarvokaInfantryGuardSoleSurfaceReview
 const Boot=preload("res://scripts/ui/InfantryGuardBootFinish.gd")
 const Shoulder=preload("res://scripts/ui/InfantryGuardShoulderReview.gd")
 const Head=preload("res://scripts/ui/InfantryGuardHeadComparison.gd")
+const BadgeSeat=preload("res://scripts/ui/InfantryGuardKneeBadgeReview.gd")
 const TangentCheck=preload("res://scripts/ui/InfantryGuardMaskSurfaceReview.gd")
 const FLAG:String="tarvoka_guard_sole_surface_review"
 const BANK:String=FLAG+"_bank"
@@ -179,7 +180,7 @@ static func mesh_with_uv(source:ArrayMesh)->ArrayMesh:
         if decoded[i].dot(ns[i])<.99999:return null
     return mesh
 
-static func _hardware(actor:Node3D)->Array[Dictionary]:
+static func _hardware(actor:Node3D,canonical:bool=false)->Array[Dictionary]:
     var result:Array[Dictionary]=[]
     for side in [-1,1]:
         var pad:MeshInstance3D=actor.find_child("V2_Suela_%d"%side,true,false) as MeshInstance3D
@@ -189,12 +190,16 @@ static func _hardware(actor:Node3D)->Array[Dictionary]:
         for label in ["V2_BotaMoldeada_%d"%side,"V2_PunteraProtegida_%d"%side,"Bota_%d"%side,"V3_IdentidadRodillaMapa_%d"%side]:
             var part:MeshInstance3D=actor.find_child(label,true,false) as MeshInstance3D
             if not Head._opaque(part,parent) or part.visible==label.begins_with("Bota_"):return []
-            result.append({"id":part.get_instance_id(),"mesh":part.mesh,"material":part.material_override,"transform":part.transform,"visible":part.visible})
+            if canonical:
+                var entry:Dictionary=BadgeSeat.canonical(actor,part)
+                if entry.is_empty():return []
+                result.append(entry)
+            else:result.append({"id":part.get_instance_id(),"mesh":part.mesh,"material":part.material_override,"transform":part.transform,"visible":part.visible})
     return result
 
 static func select(actor:Node3D,enabled:bool)->bool:
     if not is_instance_valid(actor) or actor.is_queued_for_deletion() or str(actor.get_meta("tarvoka_infantry_role",""))!="line" or int(actor.get_meta("tarvoka_infantry_lod",0))!=8 or actor.get_meta(Boot.FLAG,false)!=true or actor.get_meta(Shoulder.FLAG,false)!=true:return false
-    var hardware:Array[Dictionary]=_hardware(actor)
+    var hardware:Array[Dictionary]=_hardware(actor,true)
     if hardware.size()!=8:return false
     var active:bool=actor.has_meta(FLAG)
     if active and actor.get_meta(FLAG)!=true:return false
