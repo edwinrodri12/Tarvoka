@@ -1,0 +1,92 @@
+extends RefCounted
+class_name TarvokaM08StudioFrameV1
+
+# Reuse the validated pure camera/depth solver from the M07 inspection.
+# Own only the M08 animation envelope; no extra viewport or camera lease.
+const Art=preload("res://scripts/ui/M08SurfaceDroneV1.gd")
+const Math=preload("res://scripts/ui/M07StudioFrameV16.gd")
+const PIVOTS:Array[String]=["Buque/SensorGiratorio","Buque/Propulsor_-1/Rotor","Buque/Propulsor_1/Rotor"]
+
+static func _remember(points:PackedVector3Array,seen:Dictionary,p:Vector3)->void:
+    if p.is_finite() and not seen.has(p):
+        seen[p]=true
+        points.append(p)
+
+static func _scale_envelope(model:Node3D,pivot:Node3D,points:PackedVector3Array,seen:Dictionary,lo:Vector3,hi:Vector3,anchor:Vector3=Vector3.ZERO)->void:
+    var base:Transform3D=model.global_transform.affine_inverse()*pivot.global_transform
+    for item in pivot.find_children("*","MeshInstance3D",true,false):
+        var part:=item as MeshInstance3D
+        if part.mesh==null:
+            continue
+        var local:Transform3D=pivot.global_transform.affine_inverse()*part.global_transform
+        for vertex in part.mesh.get_faces():
+            var p:Vector3=local*vertex
+            # Each coordinate is affine in its corresponding scale, so
+            # the eight extrema contain every intermediate combination.
+            for x in [lo.x,hi.x]:
+                for y in [lo.y,hi.y]:
+                    for z in [lo.z,hi.z]:
+                        _remember(points,seen,base*(anchor+(p-anchor)*Vector3(x,y,z)))
+
+static func capture_new_model(model:Node3D)->PackedVector3Array:
+    var empty:=PackedVector3Array()
+    if not is_instance_valid(model) or not model.is_inside_tree() or not model.has_meta("m08_art_revision") or int(model.get_meta("m08_damage",-1))!=0:
+        return empty
+    if not model.global_transform.is_finite() or absf(model.global_transform.basis.determinant())<.000001:
+        return empty
+    var wake:=model.get_node_or_null("Estela") as Node3D
+    var damage:=model.get_node_or_null("Buque/Dano") as Node3D
+    var impact:=model.get_node_or_null("Buque/Impacto") as Node3D
+    if wake==null or damage==null or impact==null or wake.visible or impact.visible:
+        return empty
+    var smoke:=damage.get_node_or_null("Humo") as Node3D
+    var flame:=damage.get_node_or_null("Fuego") as Node3D
+    if smoke==null or flame==null:
+        return empty
+    var pivots:Array[Node3D]=[]
+    for path in PIVOTS:
+        var n:=model.get_node_or_null(path) as Node3D
+        if n==null or not n.scale.is_equal_approx(Vector3.ONE) or not n.rotation.is_zero_approx():
+            return empty
+        pivots.append(n)
+    var points:=PackedVector3Array()
+    var seen:Dictionary={}
+    var inverse:Transform3D=model.global_transform.affine_inverse()
+    for item in model.find_children("*","MeshInstance3D",true,false):
+        var part:=item as MeshInstance3D
+        if part.mesh==null or not part.is_visible_in_tree():
+            continue
+        var rotating:int=-1
+        for i in range(pivots.size()):
+            if pivots[i].is_ancestor_of(part):
+                rotating=i
+                break
+        if rotating<0:
+            var xf:Transform3D=inverse*part.global_transform
+            for vertex in part.mesh.get_faces():
+                _remember(points,seen,xf*vertex)
+        else:
+            var pivot:Node3D=pivots[rotating]
+            var local:Transform3D=pivot.global_transform.affine_inverse()*part.global_transform
+            var base:Transform3D=inverse*pivot.global_transform
+            var axis:Vector3=Vector3.UP if rotating==0 else Vector3.BACK
+            for vertex in part.mesh.get_faces():
+                for p in Math.sweep_vertex(local*vertex,axis,TAU,16):
+                    _remember(points,seen,base*p)
+    # No mutation: even hidden meshes are measured from their canonical D0
+    # transforms. Continuous rotations use circumscribed tangent polygons.
+    _scale_envelope(model,wake,points,seen,Vector3(1,1,.76),Vector3.ONE,Vector3(0,0,1.18))
+    _scale_envelope(model,smoke,points,seen,Vector3(.92,.90,.92),Vector3(1.08,1.10,1.08))
+    _scale_envelope(model,flame,points,seen,Vector3(1,.82,1),Vector3(1,1.18,1))
+    _scale_envelope(model,impact,points,seen,Vector3.ONE*.3,Vector3.ONE)
+    var mark:=damage.get_node_or_null("Marca") as MeshInstance3D
+    if mark!=null and mark.mesh!=null:
+        var xf:Transform3D=inverse*mark.global_transform
+        for vertex in mark.mesh.get_faces():
+            _remember(points,seen,xf*vertex)
+    return points
+
+static func fit(camera:Camera3D,model:Node3D,viewport:SubViewport,points:PackedVector3Array,zoom:float=1.0)->bool:
+    if not is_instance_valid(model) or not model.has_meta("m08_art_revision"):
+        return false
+    return Math.fit(camera,model,viewport,points,zoom)
