@@ -2,7 +2,7 @@ name: TARVOKA M02 native missile boat candidate
 on:
   push:
     branches: ['art/m02-missile-boat-v1-20261213', 'art/m02-surface-finish-v130-20261213']
-    paths: ['scripts/ui/M02MissileBoatV1.gd','tests/test_m02_missile_boat_v1.gd','tests/test_m02_shared_studio.gd','tests/test_m02_tactical.gd','scripts/ui/M02BattleActionsV1.gd','scripts/ui/BattleTerrain3D.gd','scripts/ui/Battle3DMapView.gd','scripts/ui/UnitModels3D.gd','scripts/ui/BastionStudioAdapter.gd','.github/workflows/m02-native-v1.yml']
+    paths: ['scripts/ui/M02MissileBoatV1.gd','tests/test_m02_missile_boat_v1.gd','tests/test_m02_shared_studio.gd','tests/test_m02_tactical.gd','scripts/ui/M02BattleActionsV1.gd','scripts/ui/BattleTerrain3D.gd','scripts/ui/Battle3DMapView.gd','scripts/ui/UnitModels3D.gd','scripts/ui/BastionStudioAdapter.gd','tools/review_m02_native_evidence.py','tools/test_review_m02_native_evidence.py','.github/workflows/m02-native-v1.yml']
   workflow_dispatch:
 concurrency:
   group: m02-native-${{ github.ref }}
@@ -83,6 +83,30 @@ jobs:
           timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m02_tactical.gd 2>&1 | tee build/qa/m02-v1/tactical.log
           grep -F 'PASS M02 TACTICAL' build/qa/m02-v1/tactical.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m02-v1/tactical.log; then exit 1; fi
+      - name: Independently audit completed native evidence
+        run: |
+          set -euo pipefail
+          revision="$(sed -n 's/^const REVISION: String = "\([0-9.]*\)"$/\1/p' scripts/ui/M02MissileBoatV1.gd)"
+          test -n "$revision"
+          source="$(git rev-parse HEAD)"
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_DEFLATED
+          root=Path('build/qa/m02-v1')
+          with ZipFile('/tmp/m02-native-audit.zip','w',ZIP_DEFLATED) as z:
+              for path in sorted(root.iterdir()):
+                  assert path.is_file() and not path.is_symlink(), path
+                  z.write(path,path.name)
+          PY
+          python3 tools/review_m02_native_evidence.py /tmp/m02-native-audit.zip --revision "$revision" --source "$source" --archive-sha256 "$(sha256sum /tmp/m02-native-audit.zip | cut -d' ' -f1)" --output /tmp/m02-native-audit.json
+      - name: Archive independent audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m02-native-independent-audit
+          path: /tmp/m02-native-audit.json
+          if-no-files-found: ignore
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         if: always()
         with:
