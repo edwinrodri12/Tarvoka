@@ -246,7 +246,11 @@ static func build(faction: int=-1, detail: int=8, inspection_finish:bool=true, r
             _wing_ring(s*0.06,-0.52,0.83,0.035,0.125),
             _wing_ring(s*0.38,-0.39,0.77,0.025,0.109),
             _wing_ring(s*0.63,-0.20,0.60,0.017,0.090)]
-        _loft(wing,"DorsalShoulder",shoulder,skin)
+        var shoulder_mesh:=_loft(wing,"DorsalShoulder",shoulder,skin)
+        # Isolated QA experiment: the hero shoulder and fuselage cross at
+        # the failing right-view sample with only 0.000019 units of clearance.
+        # Seat each hero shoulder 0.0005 units inboard; tactical LODs unchanged.
+        if lod>=13:shoulder_mesh.position.x=-s*0.0005
         var fin := _group(body,"Fin_%d"%side,Vector3(s*0.43,0.12,0.84))
         var fin_rings: Array[PackedVector3Array]=[
             _ring(-0.12,0.075,0.18,8,0.10),_ring(0.26,0.061,0.31,8,0.22),
