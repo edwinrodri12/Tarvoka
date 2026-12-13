@@ -222,6 +222,39 @@ func ramp_contract(actor:Node3D)->void:
     for side in [-1,1]:
         check(actor.has_node("Airframe/CargoInterior/Bench_%d/Seat"%side) and actor.has_node("Airframe/CargoInterior/Bench_%d/Backrest"%side),"physical interior bench")
 
+func hero_finish_contract(actor:Node3D,lod:int)->void:
+    var body:=actor.get_node("Airframe") as Node3D
+    var skin:= (body.get_node("CargoMonocoque") as MeshInstance3D).material_override as StandardMaterial3D
+    if lod!=13:
+        check(skin.albedo_texture==null and skin.roughness_texture==null and is_equal_approx(skin.roughness,0.59),"unchanged tactical skin")
+        return
+    check(skin.albedo_texture!=null and skin.roughness_texture!=null,"hero independent PBR textures")
+    if skin.albedo_texture==null or skin.roughness_texture==null:return
+    var albedo:Image=skin.albedo_texture.get_image()
+    var roughness:Image=skin.roughness_texture.get_image()
+    for image in [albedo,roughness]:
+        check(image.get_size()==Vector2i(256,256) and image.has_mipmaps() and image.detect_alpha()==Image.ALPHA_NONE,"opaque bounded mipmapped hero texture")
+    check(albedo.get_pixel(0,0).r<albedo.get_pixel(12,12).r and albedo.get_pixel(4,8).r<albedo.get_pixel(12,12).r,"panel seams and fasteners")
+    check(roughness.get_pixel(0,0).r>roughness.get_pixel(12,12).r and roughness.get_pixel(4,8).r<roughness.get_pixel(12,12).r,"independent surface roughness")
+    var neighbor:=Models.build("transport_heli",0,true,13)
+    var other:= (neighbor.get_node("Airframe/CargoMonocoque") as MeshInstance3D).material_override as StandardMaterial3D
+    check(skin!=other and skin.albedo_texture==other.albedo_texture and skin.roughness_texture==other.roughness_texture,"shared immutable maps, isolated skin material")
+    var original:Color=skin.albedo_color
+    var other_color:Color=other.albedo_color
+    var state:=snapshot(actor)
+    check(Art.pose(actor,"idle",0.0,4),"hero wreck")
+    check(skin.albedo_color.r<original.r*0.7 and other.albedo_color==other_color,"visible damage without neighbor contamination")
+    var lowest:float=INF
+    for label in ["MainWheel_-1","MainWheel_1","NoseWheel_-1","NoseWheel_1"]:
+        var wheel:=body.get_node(label) as MeshInstance3D
+        for vertex in wheel.mesh.get_faces():
+            lowest=minf(lowest,(body.transform*(wheel.transform*vertex)).y)
+    check(lowest>=-0.0001 and lowest<0.001,"wreck rests on actual wheel geometry")
+    check((body.get_node("MainRotor/Blade_1") as Node3D).rotation.x>0.1,"bent remaining rotor")
+    check((body.get_node("Effects/Smoke") as Node3D).scale.x>1.5 and (body.get_node("Effects/Fire") as Node3D).scale.x>1.3,"larger wreck smoke and fire")
+    check(Art.pose(actor,"idle",0.0,0) and snapshot(actor)==state and skin.albedo_color==original,"exact hero material and pose restoration")
+    neighbor.free()
+
 func matrix()->Array[Dictionary]:
     var records:Array[Dictionary]=[]
     var mesh_cache:Dictionary={}
@@ -240,6 +273,7 @@ func matrix()->Array[Dictionary]:
                 panel_contract(actor,lod)
                 ramp_contract(actor)
                 mechanical_contract(actor,lod)
+                hero_finish_contract(actor,lod)
             check(stats==baseline,"same geometry budget across factions")
             var saved:=snapshot(actor)
             var ramp:=actor.get_node("Airframe/CargoRamp") as Node3D

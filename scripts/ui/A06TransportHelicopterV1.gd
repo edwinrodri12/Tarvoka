@@ -24,6 +24,8 @@ const CANOPY_DIVIDER:Array[Vector4]=[
     Vector4(-1.00,1.554,0.026,0.017),Vector4(-0.72,1.5633333333,0.026,0.017)]
 static var _meshes:Dictionary={}
 static var _skin_texture:ImageTexture
+static var _skin_roughness_texture:ImageTexture
+const HERO_SKIN_COLOR:Color=Color("#627079")
 static var _livery_textures:Dictionary={}
 
 static func _material(color:Color,metal:float,rough:float)->StandardMaterial3D:
@@ -33,18 +35,51 @@ static func _material(color:Color,metal:float,rough:float)->StandardMaterial3D:
     m.roughness=rough
     return m
 
+## Hero-only, shared immutable opaque finish. Periodic 64px sheet panels
+## with staggered joins, low-contrast fasteners and independent roughness.
+static func _prepare_skin()->void:
+    if _skin_texture!=null and _skin_roughness_texture!=null:return
+    var albedo:=Image.create(256,256,false,Image.FORMAT_RGB8)
+    var roughness:=Image.create(256,256,false,Image.FORMAT_RGB8)
+    for y in range(256):
+        for x in range(256):
+            var row:int=y/64
+            var px:int=posmod(x+32*(row%2),64)
+            var py:int=y%64
+            var panel:int=posmod(x+32*(row%2),256)/64
+            var dx:int=mini(px,64-px)
+            var dy:int=mini(py,64-py)
+            var seam:int=mini(dx,dy)
+            var grain:float=sin(float(x)*1.83+float(y)*0.69)*0.010+cos(float(y)*1.29)*0.006
+            var tone:float=0.94+float(posmod(panel+row*3,4)-1)*0.018+grain
+            var rough:float=0.59+float(posmod(panel*3+row,4))*0.026+grain
+            if seam==0:
+                tone-=0.16
+                rough+=0.10
+            elif seam==1:
+                tone+=0.035
+            var rivet:bool=(dx==4 and py%16==8) or (dy==4 and px%16==8)
+            if rivet:
+                tone-=0.21
+                rough-=0.13
+            elif (dx==5 and py%16==8) or (dy==5 and px%16==8):
+                tone+=0.025
+            tone=clampf(tone,0.0,1.0)
+            rough=clampf(rough,0.0,1.0)
+            albedo.set_pixel(x,y,Color(tone,tone,tone,1.0))
+            roughness.set_pixel(x,y,Color(rough,rough,rough,1.0))
+    albedo.generate_mipmaps()
+    roughness.generate_mipmaps()
+    _skin_texture=ImageTexture.create_from_image(albedo)
+    _skin_roughness_texture=ImageTexture.create_from_image(roughness)
+
 static func _skin()->ImageTexture:
-    if _skin_texture!=null:return _skin_texture
-    var img:=Image.create(128,128,false,Image.FORMAT_RGBA8)
-    for y in range(128):
-        for x in range(128):
-            var grain:float=sin(float(x)*1.83+float(y)*0.69)*0.012+cos(float(y)*1.29)*0.008
-            var seam:float=0.035 if x%32==0 or y%32==0 else 0.0
-            var v:float=0.96+grain-seam
-            img.set_pixel(x,y,Color(v,v,v,1.0))
-    img.generate_mipmaps()
-    _skin_texture=ImageTexture.create_from_image(img)
+    _prepare_skin()
     return _skin_texture
+
+static func _skin_roughness()->ImageTexture:
+    _prepare_skin()
+    return _skin_roughness_texture
 
 static func _enamel(faction:int)->Color:
     return Color("#75848c") if faction<0 else Color("#364955").lerp(Style.faction_color(faction),0.86)
@@ -298,8 +333,12 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     root.name="Modelo3D_A06"
     root.set_meta(FLAG,true)
     root.set_meta("a06_lod",lod)
-    var skin:=_material(Color("#627079"),0.34,0.59)
-    if lod==13:skin.albedo_texture=_skin()
+    var skin:=_material(HERO_SKIN_COLOR,0.34,0.59)
+    if lod==13:
+        skin.albedo_texture=_skin()
+        skin.roughness=1.0
+        skin.roughness_texture=_skin_roughness()
+        skin.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
     var trim:=_material(Color("#303d45"),0.35,0.69)
     var glass:=_material(Color("#254b60"),0.21,0.19)
     var steel:=_material(Color("#a4b0b7"),0.63,0.40)
@@ -459,8 +498,19 @@ static func pose(root:Node3D,action:String,progress:float,damage:int=0)->bool:
         var fall:float=t if action=="destroy" else 1.0
         body.position.y=lerpf(0.24,0.10,fall)
         body.rotation.z=0.22*fall
+    var hero:bool=int(root.get_meta("a06_lod",0))==13
+    if hero:
+        var skin:StandardMaterial3D=(body.get_node("CargoMonocoque") as MeshInstance3D).material_override as StandardMaterial3D
+        var darkening:float=0.0 if damage==0 and not wreck else (0.46 if wreck else float(damage)*0.075)
+        skin.albedo_color=HERO_SKIN_COLOR.darkened(darkening)
+        if wreck:
+            var fall:float=t if action=="destroy" else 1.0
+            body.rotation.z=0.34*fall
+            body.position.y=maxf(0.24*(1.0-fall),_hero_wheel_ground_offset(body))
     var main:=body.get_node("MainRotor") as Node3D
     var tail:=body.get_node("TailRotor") as Node3D
+    if hero:
+        (main.get_node("Blade_1") as Node3D).rotation.x=0.18 if wreck else 0.0
     main.rotation.y=TAU*5.0*t if flying else 0.0
     tail.rotation.x=TAU*9.0*t if flying else 0.0
     (main.get_node("Blade_2") as Node3D).visible=not wreck
@@ -476,6 +526,17 @@ static func pose(root:Node3D,action:String,progress:float,damage:int=0)->bool:
     animate_damage(root,t)
     return true
 
+## Use actual wheel mesh vertices, not an arbitrary floating wreck height.
+## The body is relative to the unscaled model root; no scene-tree transform
+## is required, so the same path is valid in factory and Studio tests.
+static func _hero_wheel_ground_offset(body:Node3D)->float:
+    var lowest:float=INF
+    for label in ["MainWheel_-1","MainWheel_1","NoseWheel_-1","NoseWheel_1"]:
+        var wheel:=body.get_node(label) as MeshInstance3D
+        for vertex in wheel.mesh.get_faces():
+            lowest=minf(lowest,(body.basis*(wheel.transform*vertex)).y)
+    return maxf(0.0,-lowest)
+
 static func _ramp_pose(ramp:Node3D,fraction:float)->void:
     var f:float=clampf(fraction,0.0,1.0)
     var travel:float=smoothstep(0.55,1.0,f)
@@ -490,5 +551,12 @@ static func animate_damage(root:Node3D,t:float)->void:
     var fx:=root.get_node("Airframe/Effects") as Node3D
     var plume:=fx.get_node("Smoke") as Node3D
     var flame:=fx.get_node("Fire") as Node3D
-    plume.scale=Vector3.ONE*(1.0+0.14*sin(TAU*t)) if plume.visible else Vector3.ONE
-    flame.scale=Vector3.ONE*(1.0+0.09*sin(TAU*2.0*t)) if flame.visible else Vector3.ONE
+    var hero:bool=int(root.get_meta("a06_lod",0))==13
+    var stage:int=int(root.get_meta("a06_damage",0))
+    var smoke_size:float=(1.0+0.30*float(maxi(0,stage-2))) if hero else 1.0
+    var fire_size:float=(1.0+0.35*float(maxi(0,stage-3))) if hero else 1.0
+    plume.scale=Vector3.ONE*smoke_size*(1.0+0.14*sin(TAU*t)) if plume.visible else Vector3.ONE
+    flame.scale=Vector3.ONE*fire_size*(1.0+0.09*sin(TAU*2.0*t)) if flame.visible else Vector3.ONE
+    if hero:
+        plume.rotation.x=-0.42 if plume.visible else 0.0
+        flame.rotation.x=-0.24 if flame.visible else 0.0

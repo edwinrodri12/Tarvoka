@@ -1,7 +1,7 @@
 name: TARVOKA A06 native transport art and shared Studio
 on:
   push:
-    branches: ['art/a06-transport-helicopter-v1-20261213']
+    branches: ['art/a06-transport-helicopter-v1-20261213', 'art/a06-hero-finish-review-20261213']
   pull_request:
     paths: ['scripts/ui/A06TransportHelicopterV1.gd','tests/test_a06_transport.gd','tools/test_a06_mechanical_contract.cjs','scripts/ui/UnitModels3D.gd','scripts/ui/BastionStudioAdapter.gd','.github/workflows/a06-transport-art.yml']
 permissions:
