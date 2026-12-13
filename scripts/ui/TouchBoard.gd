@@ -859,7 +859,7 @@ func _route_sfx_receipt(receipt: Dictionary) -> void:
 func claim_native_sfx(owner: Control, unit_id: String, kind: String, role: String, payload_impact: bool=false) -> Node:
     if not _sfx_live_3d() or _sfx_3d_owner.get_ref()!=owner or not is_instance_valid(_sfx):
         return null
-    if role not in ["mlrs","mobile_aa","patrol","fighter","bomber","corvette","landing_ship"] or kind not in ["move","attack"] or unit_id.is_empty():
+    if role not in ["mlrs","mobile_aa","patrol","fighter","bomber","corvette","landing_ship","missile_boat"] or kind not in ["move","attack"] or unit_id.is_empty():
         return null
     if (payload_impact and (role!="bomber" or kind!="attack")) or (role=="bomber" and kind=="attack" and not payload_impact) or (role=="landing_ship" and kind=="attack"):
         return null
@@ -878,7 +878,7 @@ func claim_native_sfx(owner: Control, unit_id: String, kind: String, role: Strin
 func claim_native_hit(owner: Control, unit_id: String, role: String) -> Dictionary:
     if not _sfx_live_3d() or _sfx_3d_owner.get_ref()!=owner or not is_instance_valid(_sfx):
         return {}
-    if unit_id.is_empty() or role not in ["corvette","landing_ship","patrol","fighter","bomber"]:
+    if unit_id.is_empty() or role not in ["corvette","landing_ship","patrol","fighter","bomber","missile_boat"]:
         return {}
     for i in range(_sfx_3d_receipts.size()-1,-1,-1):
         var receipt: Dictionary=_sfx_3d_receipts[i]
@@ -903,7 +903,7 @@ func claim_native_hit(owner: Control, unit_id: String, role: String) -> Dictiona
 func claim_native_wreck(owner: Control, unit_id: String, role: String) -> Node:
     if not _sfx_live_3d() or _sfx_3d_owner.get_ref()!=owner or not is_instance_valid(_sfx):
         return null
-    if unit_id.is_empty() or role not in ["corvette","landing_ship","patrol","fighter","bomber"]:
+    if unit_id.is_empty() or role not in ["corvette","landing_ship","patrol","fighter","bomber","missile_boat"]:
         return null
     for i in range(_sfx_3d_receipts.size()-1,-1,-1):
         var receipt: Dictionary=_sfx_3d_receipts[i]
@@ -932,7 +932,7 @@ func _play_sfx_receipt(receipt: Dictionary) -> void:
         # launch replaces the generic weapon report.
         var native: bool=bool(receipt.get("native",false))
         var payload: bool=bool(receipt.get("payload_impact",false))
-        var impact_delay: float=0.55 if payload else (0.38 if native and receipt.get("role")=="mlrs" else (0.28 if native and receipt.get("role") in ["fighter","corvette"] else 0.16))
+        var impact_delay: float=0.55 if payload else (0.40 if native and receipt.get("role")=="missile_boat" else (0.38 if native and receipt.get("role")=="mlrs" else (0.28 if native and receipt.get("role") in ["fighter","corvette"] else 0.16)))
         _sfx.play_receipt(receipt["effect"],native,impact_delay,payload or bool(receipt.get("native_target",false)),bool(receipt.get("native_wreck",false)),bool(receipt.get("native_counter_wreck",false)),bool(receipt.get("native_counter_hit",false)))
 
 func _play_public_action_sfx(cue: String) -> void:
