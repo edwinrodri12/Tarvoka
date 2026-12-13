@@ -139,3 +139,56 @@ then run on a 16 KiB emulator/device (verify getconf PAGE_SIZE=16384),
 including cold launch, suspend/resume, tactical orders and save restore.
 Re-run existing Godot, visual and physical ARM64 gates after any engine
 change. No current APK has been certified for 16 KiB runtime or Play release.
+
+
+### Combined A08 V1.11.0 and Android integration candidate — 13 December 2026
+
+Previous main 152393b8 advanced to 44745272b900d11a8b938542c2e4030b83b301d4
+through independent A08 integration #1756. Previous Android integration
+draft #1748 head 7fd32cc68319e39795d14e9510e3dd523bf2b40e remains unchanged.
+Compared both branches from old main: 111 A08 paths and 22 Android paths,
+empty intersection. Staged exact combined tree
+aeb53063636857e891cd5fbc259928a4a69a0b62 in two-parent commit
+9cbf6acc12674030d79df8ac26f3fc1d1cb2d61e on new branch
+faro/android-a08-combined-qa-staged-20261213. Both parents are ancestors.
+GitHub compare confirms exactly the 22 Android changed paths versus new
+main, and exactly the 111 A08 paths versus the old Android head. Reused
+the 22 exact Git blobs from #1748; based the new tree on new main.
+No main write, no PR merge, no overwrite of previous tests. This staged
+combined tree is not yet a certified Android runtime.
+
+Traced the explicit A08 production facade/Bomber preload chain and
+shared VisualStyle, WinterBattleBiome and UnitModels3D dependencies.
+31 exact source blobs pinned from the combined tree; none match the
+current preset exclusion patterns. These are the A08-focused script
+dependencies, not every dynamic or other-unit resource in the game.
+Do not remove review/prototype-named scripts that production uses.
+New `tools/qa/audit_android_a08_export.py` commit
+dbb211c6907789f93fbb821193a0775eabeecd82, blob
+b06a4f18ba517ce8808c696020d41a9b85759168; five host tests in
+`tools/qa/test_audit_android_a08_export.py` commit
+26a6f3001f117f84b359d1594280f8b022497612, blob
+72c1439278c207037c21ed03242ae1c300b98ebd. Remote blobs match local.
+Five tests PASS normal Python and -O; old actual APK from 16665752338
+correctly rejects missing A08ProductionArt. Positive APK fixtures are
+synthetic. Auditor checks source blob identity, exclusion patterns,
+compiled resources, exact remaps and Godot 4.3 tokenizer header, not
+full token decoding or compiler/source semantic equivalence.
+
+Single new focused ARM64 export workflow
+.github/workflows/android-a08-combined-export-qa.yml commit
+d43fedda5ea259b0a9df708da35548a8a7ffe703, blob
+77a3c9283d629093991e281b71d966c5c035b966; run 49091360033/job
+151008393639 queued. Derived from the successful #1748 debug export,
+no persistent secrets or production key, official 4.3 editor/templates,
+records engine input hashes, verifies approved source before/after
+export, original launcher/ABI/signature/resource boundary and 31
+compiled A08 remaps. Source pins are intended for this exact A08
+version and will deliberately reject later changes until reviewed.
+The artifact uses the existing production package ID with a disposable
+debug key: no distribution or existing player installation.
+No second export of the old tree. Five old lifecycle jobs, two EGL
+runtime variants, x86 pair and 4.6.3 official Android export remain
+queued. Existing #1748 old-tree receipts cannot certify combined tree.
+Resume with new export results and fresh combined runtime certification;
+preserve all concurrent work.
