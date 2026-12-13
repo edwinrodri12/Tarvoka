@@ -81,6 +81,13 @@ def verify_report(raw, expected):
     need(len(lines) == 2 and lines[1] == PASS, "independent report inventory")
     need(json.loads(lines[0]) == expected, "independent report differs from replay")
 
+def sampled_colors(rgb, width=900, height=650, step=8):
+    need(len(rgb) == width*height*3, "sample RGB dimensions")
+    # The existing decoder returns bytearray; normalize once, preserving exact values.
+    pixels = bytes(rgb)
+    return len({pixels[(y*width+x)*3:(y*width+x)*3+3]
+                for y in range(0,height,step) for x in range(0,width,step)})
+
 def audit_archive(path, expected_digest, source, expected_commit):
     need(digest(expected_digest) and sha(path.read_bytes()) == expected_digest, "archive SHA256 mismatch")
     archive = read_zip(path)
@@ -99,9 +106,7 @@ def audit_archive(path, expected_digest, source, expected_commit):
         # Recompute the independent 8-pixel sample from actual decoded PNG RGB.
         for name in sorted(FRAMES):
             rgb = native_frame_rgb(name, archive["runtime/"+name])
-            colors = {rgb[(y*900+x)*3:(y*900+x)*3+3]
-                      for y in range(0,650,8) for x in range(0,900,8)}
-            need(len(colors) == report["observations"][name.removesuffix(".png")+"_sampled_colors"],
+            need(sampled_colors(rgb) == report["observations"][name.removesuffix(".png")+"_sampled_colors"],
                  "sampled frame colors differ: " + name)
     return dict(archive_sha256=expected_digest, source_commit=expected_commit,
                 source_files=source_count, generated_runner_files=generated_count,

@@ -2,7 +2,7 @@
 import copy
 import json
 import unittest
-from review_m03_android_tactical_archive import manifest, verify_device, verify_report, PKG, APK, PASS
+from review_m03_android_tactical_archive import manifest, verify_device, verify_report, sampled_colors, PKG, APK, PASS
 
 H = "a"*64
 class ArchiveContract(unittest.TestCase):
@@ -48,6 +48,12 @@ class ArchiveContract(unittest.TestCase):
                 bad[name]=data
                 with self.assertRaises(ValueError):
                     verify_device(bad)
+    def test_sample_bytearray_exact(self):
+        rgb=bytearray([0,1,2, 0,1,2, 9,8,7, 0,1,2])
+        self.assertEqual(sampled_colors(rgb,2,2,1),2)
+        self.assertEqual(sampled_colors(rgb,2,2,2),1)
+        with self.assertRaisesRegex(ValueError,"dimensions"):
+            sampled_colors(rgb,3,2,1)
     def test_report_exact(self):
         raw=(json.dumps({"frames":2})+"\n"+PASS+"\n").encode()
         verify_report(raw, {"frames":2})
