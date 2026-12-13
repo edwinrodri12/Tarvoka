@@ -7,6 +7,7 @@ class_name TarvokaUnitModels3D
 const ROLES := ["line","scout","apc","tank","mlrs","attack_heli","fighter","destroyer","aa_mobile","mobile_aa","ew_mobile","logistics_mobile","infantry_urban","infantry_defense","infantry_antitank","infantry_engineer","infantry_sniper","infantry_logistic","infantry_medic","infantry_commando","uav_recon","fpv","patrol","bomber"]
 const VisualStyle = preload("res://scripts/ui/VisualStyle.gd")
 const A08Art = preload("res://scripts/ui/A08BomberV1.gd")
+const A08Production = preload("res://scripts/ui/A08ProductionArt.gd")
 const TankSurface = preload("res://scripts/ui/TankSurface3D.gd")
 const TankRig = preload("res://scripts/ui/TankVisualRig3D.gd")
 const TankDamage = preload("res://scripts/ui/TankDamage3D.gd")
@@ -4794,7 +4795,7 @@ static func build(role: String, faction: int = -1, finish_enabled: bool = true, 
     if not supports(role):
         return null
     if role=="bomber":
-        return A08Art.build(faction,art_level)
+        return A08Production.build(faction,art_level) if finish_enabled else A08Art.build(faction,art_level)
     var imported: Node3D = _imported_model(role)
     if imported != null:
         if role == "tank":

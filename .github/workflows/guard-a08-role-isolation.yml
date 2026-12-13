@@ -13,6 +13,7 @@ on:
       - 'scripts/ui/BastionStudioAdapter.gd'
       - 'scripts/ui/InfantryGuardFaceFinish.gd'
       - 'scripts/ui/A08InspectionFinishV110.gd'
+      - 'scripts/ui/A08ProductionArt.gd'
   workflow_dispatch:
 permissions:
   contents: read
@@ -35,7 +36,7 @@ jobs:
           set -euo pipefail
           mkdir -p build/qa/guard-a08-isolation
           export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
-          sha256sum scripts/ui/BastionStudioAdapter.gd scripts/ui/UnitModels3D.gd scripts/ui/A08BomberV1.gd scripts/ui/A08InspectionFinishV110.gd scripts/ui/InfantryGuardGripReview.gd scripts/ui/InfantryGuardPackFinish.gd scripts/ui/InfantryGuardFaceFinish.gd tests/test_guard_a08_role_isolation.gd > build/qa/guard-a08-isolation/source.sha256
+          sha256sum scripts/ui/BastionStudioAdapter.gd scripts/ui/UnitModels3D.gd scripts/ui/A08BomberV1.gd scripts/ui/A08InspectionFinishV110.gd scripts/ui/A08ProductionArt.gd scripts/ui/InfantryGuardGripReview.gd scripts/ui/InfantryGuardPackFinish.gd scripts/ui/InfantryGuardFaceFinish.gd tests/test_guard_a08_role_isolation.gd > build/qa/guard-a08-isolation/source.sha256
           timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/guard-a08-isolation/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/guard-a08-isolation/import.log; then exit 1; fi
           timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_guard_a08_role_isolation.gd 2>&1 | tee build/qa/guard-a08-isolation/native.log
@@ -51,7 +52,7 @@ jobs:
           assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
           assert r['retired']==48 and r['retained']==0
           assert len(r['rows'])==8 and {x['faction'] for x in r['rows']}==set(range(8))
-          assert all(x['layout']==x['faction']//4 and x['guard_triangles']==5700 and x['guard_face']==5508 and x['a08_default']==3656 and x['a08_review']==4132 and x['a08_cockpit']==4572 and x['roundtrip'] is True for x in r['rows'])
+          assert all(x['layout']==x['faction']//4 and x['guard_triangles']==5700 and x['guard_face']==5508 and x['a08_default']==6756 and x['a08_review']==4132 and x['a08_cockpit']==4572 and x['roundtrip'] is True for x in r['rows'])
           expected={f'{role}_{mode}_{layout}.png' for role,modes in {'guard':('default','review','face'),'a08':('default','review','cockpit')}.items() for mode in modes for layout in range(2)}
           assert {x.name for x in p.glob('*.png')}==expected
           proof={}
