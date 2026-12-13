@@ -45,6 +45,19 @@ jobs:
           roles={'G15':['idle','move','jam','damage'],'G16':['idle','move','resupply','hit']}
           expected={(code,f,pose) for code,poses in roles.items() for f in range(-1,8) for pose in poses}
           assert len(r['records'])==72 and {(x['code'],x['faction'],x['pose']) for x in r['records']}==expected
+          persistent=r['persistent_records']
+          assert len(persistent)==18 and {(x['code'],x['faction']) for x in persistent}=={(c,f) for c in roles for f in range(-1,8)}
+          persistent_summary={}
+          for c in roles:
+              rows=[x for x in persistent if x['code']==c]
+              for x in rows:
+                  assert x['samples']==24
+                  assert all(isinstance(n,int) and n>=2 for n in x['group_sizes'])
+                  assert x['groups']==len(x['group_sizes'])
+                  assert x['source_nodes']==sum(x['group_sizes'])
+                  assert 0<=x['render_nodes_saved']==x['source_nodes']-x['groups']
+                  assert 0<=x['source_nodes']<=x['stable_eligible_nodes']<=x['baseline_eligible_nodes']
+              persistent_summary[c]={'sampled_poses':sum(x['samples'] for x in rows),'median_render_nodes_saved':statistics.median(x['render_nodes_saved'] for x in rows),'min_render_nodes_saved':min(x['render_nodes_saved'] for x in rows),'max_render_nodes_saved':max(x['render_nodes_saved'] for x in rows)}
           summary={}
           pairs={}
           expected_png=set()
@@ -74,7 +87,7 @@ jobs:
           # A diagnostic may identify an unsuitable candidate: report visual
           # difference rather than treating structural success as approval.
           acceptable=all(v['fraction_pixels_delta_gt_8']<=0.005 and v['mean_absolute_channel_error']<=0.5 for v in pairs.values())
-          report={'source_commit':r['source_commit'],'diagnosis_only':True,'visual_threshold_met':acceptable,'metrics':summary,'pairs':pairs}
+          report={'source_commit':r['source_commit'],'diagnosis_only':True,'visual_threshold_met':acceptable,'metrics':summary,'pairs':pairs,'persistent_candidate_metrics':persistent_summary}
           (p/'instances-independent.json').write_text(json.dumps(report,indent=2)+'\n')
           print('PASS exact instancing receipts and independent image comparison')
           print(json.dumps(report,sort_keys=True))
