@@ -46,7 +46,7 @@ func _initialize() -> void:
     assert(not state.is_empty())
     var initial := Codec.encode(state)
     var host := Authority.new()
-    assert(not host.restore("invalid"))
+    assert(not host.restore("{}"))
     assert(host.restore(initial))
     assert(not host.restore(initial))
     assert(host.view_for(0)["units"].size() == 1)
@@ -65,7 +65,8 @@ func _initialize() -> void:
         [0, order(0, "end_turn", {"seat":1})],
         [0, '{"version":1,"revision":0,"kind":"end_turn","args":{},"seat":0}'],
         [0, " ".repeat(Authority.MAX_ORDER_BYTES+1)],
-        [0, "[]"]
+        [0, "[]"],
+        [0, "{malformed"]
     ]
     for item in cases:
         var rejected: Dictionary = host.submit(item[0], item[1])
