@@ -61,6 +61,17 @@ def native_inventory(path):
     return rows
 
 
+def identity_digest(rows):
+    # Stable order and representation, independent of WAV container metadata.
+    return hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(',', ':')).encode('utf-8')).hexdigest()
+
+
+def check_reference(rows, reference):
+    require(type(reference) is dict and reference.get('schema') == 1 and reference.get('sample_rate') == RATE, 'invalid reference metadata')
+    require(reference.get('count') == len(rows) and reference.get('pcm_bytes') == sum(row['bytes'] for row in rows.values()), 'reference totals differ')
+    require(reference.get('identity_sha256') == identity_digest(rows), 'native PCM differs from certified reference')
+
+
 def validate(rows, manifest):
     require(type(manifest) is dict and manifest.get('schema') == 1, 'invalid manifest schema')
     cues = manifest.get('cues')
@@ -81,10 +92,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--wavs', type=Path, required=True)
     parser.add_argument('--manifest', type=Path)
+    parser.add_argument('--reference', type=Path, help='optional pinned native PCM identity; update deliberately when the bank changes')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     rows = native_inventory(args.wavs)
     report = {'schema': 1, 'sample_rate': RATE, 'count': len(rows), 'pcm_bytes': sum(row['bytes'] for row in rows.values()), 'cues': rows, 'baked_comparison': False}
+    report['identity_sha256'] = identity_digest(rows)
+    report['reference_comparison'] = False
+    if args.reference:
+        check_reference(rows, unique_json(args.reference))
+        report['reference_comparison'] = True
     if args.manifest:
         report.update(validate(rows, unique_json(args.manifest)))
         report['baked_comparison'] = True

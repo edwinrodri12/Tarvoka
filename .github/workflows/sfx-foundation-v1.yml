@@ -29,6 +29,7 @@ on:
       - 'tests/test_sfx_baked_bank.gd'
       - 'tools/audit_sfx_baked_pcm.py'
       - 'tools/test_audit_sfx_baked_pcm.py'
+      - 'docs/sfx_pcm_v32_reference.json'
       - 'tools/audit_sfx_pack.py'
       - 'tools/test_audit_sfx_pack.py'
       - 'scripts/ui/SettingsHomeScreen.gd'
@@ -71,7 +72,11 @@ jobs:
       - name: Import project for native contracts
         id: godot_import
         if: always() && steps.godot_download.outcome == 'success'
-        run: /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --editor --import --quit
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 240s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --editor --import --quit 2>&1 | tee /tmp/sfx-import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/sfx-import.log; then exit 1; fi
       - name: Run SFX bank contract and export PCM
         if: always() && steps.godot_import.outcome == 'success'
         shell: bash
@@ -94,8 +99,8 @@ jobs:
           grep -E 'SFX baked bank: .*failures=0' /tmp/sfx-baked-load.log
           if grep -E 'SCRIPT ERROR:|ERROR:' /tmp/sfx-baked-load.log; then exit 1; fi
       - name: Compare native WAV PCM against the independently baked manifest
-        if: always() && hashFiles('assets/generated/sfx_pcm_v32/manifest.json') != '' && hashFiles('qa_sfx_wavs/*.wav') != ''
-        run: python3 tools/audit_sfx_baked_pcm.py --wavs qa_sfx_wavs --manifest assets/generated/sfx_pcm_v32/manifest.json --output qa_sfx_reference/baked-pcm-identity.json
+        if: always() && steps.godot_import.outcome == 'success'
+        run: python3 tools/audit_sfx_baked_pcm.py --wavs qa_sfx_wavs --manifest assets/generated/sfx_pcm_v32/manifest.json --reference docs/sfx_pcm_v32_reference.json --output qa_sfx_reference/baked-pcm-identity.json
       - name: Native naval request timing and rejection contracts
         if: always() && steps.godot_import.outcome == 'success'
         shell: bash

@@ -5,7 +5,7 @@ import tempfile
 import unittest
 import wave
 import zipfile
-from audit_sfx_baked_pcm import native_inventory, validate, unique_json
+from audit_sfx_baked_pcm import native_inventory, validate, unique_json, identity_digest, check_reference
 
 
 def make_wav(rate=22050):
@@ -28,6 +28,13 @@ class PcmAudit(unittest.TestCase):
             self.assertEqual(rows, native_inventory(root))
             manifest = {'schema': 1, 'count': 1, 'pcm_bytes': 400, 'loops': 0, 'cues': {'test': {**rows['test'], 'loop': False}}}
             self.assertEqual(validate(rows, manifest)['pcm_bytes'], 400)
+            reference = {'schema': 1, 'sample_rate': 22050, 'count': 1, 'pcm_bytes': 400, 'identity_sha256': identity_digest(rows)}
+            check_reference(rows, reference)
+            altered = copy.deepcopy(rows)
+            altered['test']['pcm_sha256'] = '0' * 64
+            with self.assertRaisesRegex(ValueError, 'certified reference'):
+                check_reference(altered, reference)
+            self.assertEqual(identity_digest(rows), identity_digest(dict(reversed(list(rows.items())))))
             for key, value, message in [('pcm_sha256', '0' * 64, 'hash differs'), ('bytes', 398, 'byte count differs'), ('loop', 0, 'invalid manifest row')]:
                 bad = copy.deepcopy(manifest)
                 bad['cues']['test'][key] = value
