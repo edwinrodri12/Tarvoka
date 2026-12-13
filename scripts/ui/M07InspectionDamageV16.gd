@@ -133,5 +133,5 @@ static func apply(root:Node3D)->void:
     Art._box(wreck,"QuemaduraMotorV16",Vector3(-0.676,0.83,0.965),Vector3(0.012,0.15,0.19),char)
     var bent:=Art._box(wreck,"ChapaMotorV16",Vector3(-0.703,0.78,0.90),Vector3(0.025,0.13,0.12),exposed)
     bent.rotation.z=-0.28
-    Art._box(wreck,"ResiduosMotorV16",Vector3(-0.43,0.943,0.95),Vector3(0.16,0.012,0.23),soot)
+    Art._box(wreck,"ResiduosMotorV16",Vector3(-0.43,0.925,0.95),Vector3(0.16,0.012,0.23),soot)
     root.set_meta("m07_damage_finish_candidate","1.6")
