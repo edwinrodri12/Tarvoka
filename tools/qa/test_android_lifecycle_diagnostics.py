@@ -6,13 +6,13 @@ import warnings
 from pathlib import Path
 from zipfile import ZipFile
 
-from android_lifecycle_diagnostics import APK, PACKAGE, STAGES, compare, compare_revisions, sha256, summarize
+from android_lifecycle_diagnostics import APK, PACKAGE, STAGES, compare, compare_revisions, sha256, summarize, verify_apk_archive
 
 
 def fixture(mode):
     files = {'network-mode.txt': mode, 'requested-cycles.txt': '3', 'source_commit.txt': 'a'*40,
              'apk.sha256': 'b'*64+'  '+APK, 'device-qemu.txt': '1\n0', 'device-sdk.txt': '33',
-             'device-abis.txt': 'x86_64,x86'}
+             'device-abis.txt': 'x86_64,x86', 'main-source.sha256': 'fixture manifest\n'}
     for i, stage in enumerate(STAGES):
         pid = '200' if i == 4 else '100'
         epoch = 2000 if i == 4 else 1000
@@ -86,7 +86,7 @@ class DiagnosticsTests(unittest.TestCase):
 
     def test_build_and_mode_mismatch(self):
         n = self.archive(fixture('normal'), 'n')
-        for field, value in [('source_commit.txt', 'c'*40), ('apk.sha256', 'c'*64+'  '+APK), ('network-mode.txt', 'normal')]:
+        for field, value in [('source_commit.txt', 'c'*40), ('apk.sha256', 'c'*64+'  '+APK), ('network-mode.txt', 'normal'), ('main-source.sha256', 'different manifest')]:
             with self.subTest(field=field):
                 files = fixture('offline'); files[field] = value
                 with self.assertRaises(ValueError):
@@ -192,6 +192,35 @@ class DiagnosticsTests(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 summarize(self.archive(files))
             row[field] = old
+
+    def test_apk_binary_and_source_manifest_binding(self):
+        raw = b'fixture APK bytes'
+        expected = hashlib.sha256(raw).hexdigest()
+        normal, offline = fixture('normal'), fixture('offline')
+        for files in (normal, offline):
+            files['apk.sha256'] = expected+'  '+APK
+        pair = compare(self.archive(normal, 'n'), self.archive(offline, 'o'))
+        files = {name: normal[name] for name in ('source_commit.txt', 'apk.sha256', 'main-source.sha256')}
+        files[APK] = raw
+        path = self.archive(files, 'apk')
+        report = verify_apk_archive(path, pair, 'sha256:'+sha256(path))
+        self.assertEqual(report['apk_sha256'], expected)
+        self.assertEqual(report['apk_size_bytes'], len(raw))
+        self.assertTrue(report['archive_sha256_verified'])
+        self.assertFalse(verify_apk_archive(path, pair)['archive_sha256_verified'])
+        with self.assertRaisesRegex(ValueError, 'APK archive SHA-256 mismatch'):
+            verify_apk_archive(path, pair, '0'*64)
+        for name, value in [(APK, b'substituted'), ('source_commit.txt', 'f'*40),
+                            ('apk.sha256', 'f'*64+'  '+APK), ('main-source.sha256', 'other manifest')]:
+            wrong = dict(files); wrong[name] = value
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                verify_apk_archive(self.archive(wrong, 'apk'), pair)
+        with self.assertRaisesRegex(ValueError, 'Duplicate APK archive member'):
+            wrong = dict(files); wrong['network-mode.txt'] = 'normal'
+            verify_apk_archive(self.archive(wrong, 'apk', duplicate=True), pair)
+        wrong = dict(files); del wrong[APK]
+        with self.assertRaises(KeyError):
+            verify_apk_archive(self.archive(wrong, 'apk'), pair)
 
     def test_duplicate_or_missing_members(self):
         with self.assertRaisesRegex(ValueError, 'Duplicate'):

@@ -124,6 +124,7 @@ def summarize_zip(source, actual_sha256, verified):
         require(mode in ('normal', 'offline') and read('requested-cycles.txt') == '3', 'Wrong lifecycle mode/cycles')
         require(re.fullmatch(r'[0-9a-f]{40}', checkout) and len(apk) == 2 and
                 re.fullmatch(r'[0-9a-f]{64}', apk[0]) and apk[1] == APK, 'Invalid build provenance')
+        source_manifest = image_sha(z, 'main-source.sha256')
         require('1' in read('device-qemu.txt').splitlines() and read('device-sdk.txt') == '33' and
                 'x86_64' in read('device-abis.txt').split(','), 'Not the pinned QA emulator')
         rows = []
@@ -156,7 +157,7 @@ def summarize_zip(source, actual_sha256, verified):
                 'Lifecycle PID continuity mismatch')
         resumes = rows[1:4]
         return dict(mode=mode, checkout=checkout, apk_sha256=apk[0], archive_sha256=actual_sha256,
-                    archive_sha256_verified=verified, stages=rows,
+                    archive_sha256_verified=verified, source_manifest_sha256=source_manifest, stages=rows,
                     resume_pss_change_kib=resumes[-1]['pss_kib']-resumes[0]['pss_kib'],
                     resume_native_alloc_change_kib=resumes[-1]['native_heap_alloc_kib']-resumes[0]['native_heap_alloc_kib'],
                     resume_peak_swap_pss_kib=max(r['swap_pss_kib'] for r in resumes))
@@ -171,8 +172,45 @@ def compare(normal, offline, expected_sha256=None):
     a, b = summarize(normal, expected_sha256[0]), summarize(offline, expected_sha256[1])
     require(a['mode'] == 'normal' and b['mode'] == 'offline', 'Expected normal then offline archives')
     require((a['checkout'], a['apk_sha256']) == (b['checkout'], b['apk_sha256']), 'Archives use different builds')
+    require(a['source_manifest_sha256'] == b['source_manifest_sha256'], 'Archives use different source manifests')
     return dict(schema=1, scope='Diagnostic only: emulator samples, Android ViewRoot counters, not Godot FPS or leak certification',
                 normal=a, offline=b)
+
+
+def verify_apk_archive(path, pair, expected_sha256=None):
+    """Bind evidence receipts to actual APK bytes, without extraction."""
+    require(pair['normal']['checkout'] == pair['offline']['checkout'] and
+            pair['normal']['apk_sha256'] == pair['offline']['apk_sha256'] and
+            pair['normal']['source_manifest_sha256'] == pair['offline']['source_manifest_sha256'],
+            'Incompatible lifecycle pair')
+    mode = pair['normal']
+    with Path(path).open('rb') as source:
+        archive_sha = stream_sha256(source)
+        if expected_sha256 is not None:
+            require(archive_sha == verify_sha(expected_sha256), 'APK archive SHA-256 mismatch')
+        source.seek(0)
+        with ZipFile(source) as z:
+            names = z.namelist()
+            require(len(names) == len(set(names)), 'Duplicate APK archive member')
+            def text(name):
+                entry = z.getinfo(name)
+                require(0 < entry.file_size <= 1024 * 1024, 'Invalid APK receipt size: ' + name)
+                return z.read(entry).decode('utf-8').strip()
+            require(text('source_commit.txt') == mode['checkout'], 'APK archive checkout mismatch')
+            require(text('apk.sha256').split() == [mode['apk_sha256'], APK], 'APK archive receipt mismatch')
+            require(image_sha(z, 'main-source.sha256') == mode['source_manifest_sha256'],
+                    'APK archive source manifest mismatch')
+            entry = z.getinfo(APK)
+            require(0 < entry.file_size <= 1024 * 1024 * 1024, 'Invalid APK size')
+            with z.open(entry) as stream:
+                actual = stream_sha256(stream)
+            require(actual == mode['apk_sha256'], 'APK binary SHA-256 mismatch')
+            size = entry.file_size
+        source.seek(0)
+        require(stream_sha256(source) == archive_sha, 'APK archive changed during diagnostics')
+    return dict(archive_sha256=archive_sha, archive_sha256_verified=expected_sha256 is not None,
+                apk_sha256=actual, apk_size_bytes=size, checkout=mode['checkout'],
+                source_manifest_sha256=mode['source_manifest_sha256'])
 
 
 def compare_revisions(reference, candidate):
@@ -205,14 +243,29 @@ def main():
     parser.add_argument('--reference', nargs=2, type=Path, metavar=('NORMAL_ZIP', 'OFFLINE_ZIP'))
     parser.add_argument('--sha256', nargs=2, metavar=('NORMAL_SHA', 'OFFLINE_SHA'))
     parser.add_argument('--reference-sha256', nargs=2, metavar=('NORMAL_SHA', 'OFFLINE_SHA'))
+    parser.add_argument('--apk-archive', type=Path)
+    parser.add_argument('--apk-archive-sha256')
+    parser.add_argument('--reference-apk-archive', type=Path)
+    parser.add_argument('--reference-apk-archive-sha256')
     args = parser.parse_args()
+    if args.apk_archive_sha256 and not args.apk_archive:
+        parser.error('--apk-archive-sha256 requires --apk-archive')
+    if args.reference_apk_archive_sha256 and not args.reference_apk_archive:
+        parser.error('--reference-apk-archive-sha256 requires --reference-apk-archive')
+    if args.reference_apk_archive and not args.reference:
+        parser.error('--reference-apk-archive requires --reference')
     if args.reference_sha256 and not args.reference:
         parser.error('--reference-sha256 requires --reference')
     try:
         candidate = compare(args.normal, args.offline, args.sha256)
+        if args.apk_archive:
+            candidate['apk_binary'] = verify_apk_archive(args.apk_archive, candidate, args.apk_archive_sha256)
         if args.reference:
             reference = compare(*args.reference, expected_sha256=args.reference_sha256)
             candidate['revision_delta'] = compare_revisions(reference, candidate)
+            if args.reference_apk_archive:
+                candidate['reference_apk_binary'] = verify_apk_archive(args.reference_apk_archive, reference,
+                                                                       args.reference_apk_archive_sha256)
         print(json.dumps(candidate, indent=2, allow_nan=False))
     except (ValueError, OSError, KeyError, TypeError, BadZipFile) as error:
         parser.exit(1, f'Lifecycle diagnostics failed: {error}\n')
