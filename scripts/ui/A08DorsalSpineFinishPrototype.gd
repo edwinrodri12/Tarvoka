@@ -139,8 +139,8 @@ static func apply(root:Node3D)->bool:
     part.material_override=active
     return true
 
-static func restore(root:Node3D)->bool:
-    if not is_instance_valid(root) or not root.has_meta(BANK):return false
+static func restore(root:Node3D,owned:bool=false)->bool:
+    if not is_instance_valid(root) or not root.has_meta(BANK) or root.has_meta("a08_integral_dorsal_bank")!=owned:return false
     var bank:Dictionary=root.get_meta(BANK)
     var part:=_spine(root)
     if part==null or part.mesh!=bank.get("candidate") or part.material_override!=bank.get("active") or bank.get("mesh")==null or bank.get("material")==null:return false
