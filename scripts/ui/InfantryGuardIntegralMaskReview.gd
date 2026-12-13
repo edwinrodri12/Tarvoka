@@ -15,6 +15,9 @@ const FACE_COUNTS:Array[int]=[240,240,132]
 static func _opaque(mat:StandardMaterial3D)->bool:
     return mat!=null and mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and mat.albedo_color.a>=0.999
 
+static func _plain_coat(mat:StandardMaterial3D)->bool:
+    return _opaque(mat) and mat.albedo_texture==null and mat.roughness_texture==null and not mat.normal_enabled and not mat.emission_enabled and not mat.vertex_color_use_as_albedo
+
 static func _parts(actor:Node3D)->Array[MeshInstance3D]:
     var parts:Array[MeshInstance3D]=[]
     if not is_instance_valid(actor) or actor.is_queued_for_deletion() or actor.get_meta("tarvoka_infantry_role","")!="line" or actor.get_meta("tarvoka_infantry_lod",0)!=8 or actor.get_meta(Face.FLAG,false)!=true or actor.has_meta(Jaw.FLAG) or actor.has_meta(Mask.FLAG):return parts
@@ -34,7 +37,7 @@ static func _build(actor:Node3D,parts:Array[MeshInstance3D])->Dictionary:
     var coat:StandardMaterial3D=parts[2].material_override as StandardMaterial3D
     # The reused plain chin material needs no UV/tangent data. Do not
     # silently put a textured or emissive shader onto a UV-less mesh.
-    if not _opaque(coat) or coat.albedo_texture!=null or coat.roughness_texture!=null or coat.normal_enabled or coat.emission_enabled or coat.vertex_color_use_as_albedo:return {}
+    if not _plain_coat(coat):return {}
     var rows:Array[Dictionary]=[]
     for i in range(parts.size()):
         var part:MeshInstance3D=parts[i]
@@ -54,7 +57,7 @@ static func _validate(actor:Node3D,parts:Array[MeshInstance3D],bank:Dictionary,a
     if bank.size()!=3 or typeof(bank.get("actor"))!=TYPE_INT or bank.get("actor")!=actor.get_instance_id():return false
     var rows:Variant=bank.get("rows")
     var coat:StandardMaterial3D=bank.get("coat") as StandardMaterial3D
-    if not rows is Array or rows.size()!=3 or not _opaque(coat):return false
+    if not rows is Array or rows.size()!=3 or not _plain_coat(coat):return false
     var total:int=0
     for i in range(3):
         var row:Variant=rows[i]
@@ -63,7 +66,7 @@ static func _validate(actor:Node3D,parts:Array[MeshInstance3D],bank:Dictionary,a
         var old:SphereMesh=row.get("original") as SphereMesh
         var next:ArrayMesh=row.get("candidate") as ArrayMesh
         var material:StandardMaterial3D=row.get("material") as StandardMaterial3D
-        if old==null or next==null or not _opaque(material) or next.get_faces().size()!=FACE_COUNTS[i] or not Face._same_bounds(old.get_aabb(),next.get_aabb()):return false
+        if old==null or next==null or not _opaque(material) or next.get_surface_count()!=1 or next.surface_get_primitive_type(0)!=Mesh.PRIMITIVE_TRIANGLES or next.get_faces().size()!=FACE_COUNTS[i] or not Face._same_bounds(old.get_aabb(),next.get_aabb()):return false
         if typeof(row.get("id"))!=TYPE_INT or row.get("id")!=part.get_instance_id() or row.get("transform")!=part.transform:return false
         if part.mesh!=(next if active else old) or part.material_override!=(coat if active else material):return false
         if i==2 and material!=coat:return false
