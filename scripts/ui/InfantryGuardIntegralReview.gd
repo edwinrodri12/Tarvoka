@@ -125,7 +125,9 @@ static func restore(actor:Node3D)->bool:
 
 static func apply(actor:Node3D)->bool:
     if not eligible(actor):return false
-    if not evidence(actor).is_empty():return not actor.has_meta(FLAG) or not _saved(actor).is_empty()
+    # A manually assembled finish has no integral rollback owner. Never
+    # report successful ownership or silently adopt that combination.
+    if not evidence(actor).is_empty():return not _saved(actor).is_empty()
     if actor.has_meta(FLAG):return false
     # Do not override a user's partially active head comparison. Warm banks
     # without flags are allowed; each existing selector validates its bank.
