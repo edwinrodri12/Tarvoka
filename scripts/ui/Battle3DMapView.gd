@@ -476,8 +476,9 @@ func _play_a08_ai_impacts(participants:Dictionary) -> void:
             if is_instance_valid(model):
                 primary=actions.play_observed_attack(str(id),model.position,heading,damaged)
                 if primary and record.get("attack_target") is Vector2i and record.get("target_anchor") is Dictionary:
-                    A08Payload.start(_scene,str(id),record["cell"],record["attack_target"],str(record.get("target_domain","")),
+                    var pulse: Node3D=A08Payload.start(_scene,str(id),record["cell"],record["attack_target"],str(record.get("target_domain","")),
                         Terrain.BomberActions.AI_COUNTER_ATTACK_TIME if damaged else Terrain.BomberActions.AI_ATTACK_TIME,record["target_anchor"])
+                    _claim_payload_audio(pulse,str(id))
         if damaged:
             if actions.queue_observed_impact(str(id),primary):
                 _claim_target_audio(actions,str(id),"bomber")
