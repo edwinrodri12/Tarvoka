@@ -1,0 +1,139 @@
+extends Node
+class_name TarvokaSfxPlayerV1
+
+const Bank=preload("res://scripts/audio/SfxBankV1.gd")
+const Profiles=preload("res://scripts/audio/SfxProfilesV1.gd")
+const MAX_VOICES := 8
+var enabled := true
+var _voices: Array[AudioStreamPlayer] = []
+var _next := 0
+var _weather: AudioStreamPlayer
+var _weather_mode := ""
+var _weather_target := -60.0
+var _thunder_clock := 12.0
+var _pending: Array[Dictionary] = []
+var _local_rng := RandomNumberGenerator.new()
+var _active := true
+
+func _ready() -> void:
+    _local_rng.seed=19731
+    for i in range(MAX_VOICES):
+        var voice := AudioStreamPlayer.new()
+        voice.max_polyphony=1
+        add_child(voice)
+        _voices.append(voice)
+    _weather=AudioStreamPlayer.new()
+    _weather.volume_db=-60.0
+    add_child(_weather)
+
+func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> void:
+    if not enabled or not _active or cue.is_empty() or _voices.is_empty():
+        return
+    if DisplayServer.get_name()=="headless":
+        return
+    var stream: AudioStreamWAV=Bank.clip(cue)
+    if stream==null:
+        return
+    var index: int=-1
+    for i in range(_voices.size()):
+        if not _voices[i].playing:
+            index=i
+            break
+    if index<0:
+        index=_next
+    _next=(index+1)%MAX_VOICES
+    var voice: AudioStreamPlayer=_voices[index]
+    voice.stop()
+    voice.stream=stream
+    voice.volume_db=clampf(gain,-50.0,-6.0)
+    voice.pitch_scale=_local_rng.randf_range(0.95,1.05)
+    voice.play()
+    # Generation token prevents an old movement timer killing a reused voice.
+    var generation: int=int(voice.get_meta("generation",0))+1
+    voice.set_meta("generation",generation)
+    if Bank.is_loop(cue):
+        _schedule_stop(voice,generation,seconds if seconds>0.0 else 0.32)
+
+func _schedule_stop(voice: AudioStreamPlayer, generation: int, seconds: float) -> void:
+    await get_tree().create_timer(seconds,false).timeout
+    if is_instance_valid(voice) and int(voice.get_meta("generation",-1))==generation:
+        voice.stop()
+
+func enqueue(cue: String, delay: float, gain: float=-14.0) -> void:
+    if cue.is_empty() or not enabled or not _active or _pending.size()>=24:
+        return
+    _pending.append({"cue":cue,"delay":delay,"gain":gain})
+
+# Only already visibility-filtered presentation records may reach here.
+# Hidden origins never reveal weapon type, identity, counterfire or position.
+func play_receipt(effect: Dictionary) -> void:
+    var origin: Vector2i=effect.get("origin",Vector2i(-1,-1))
+    var attacker: String=str(effect.get("attacker_role",""))
+    var defender: String=str(effect.get("defender_role",""))
+    if origin.x>=0:
+        var shot: String=Profiles.cue(attacker,"attack")
+        # APC's original rig keeps its own timed studio burst; this cue is
+        # used by the generic board receipt only, not a second studio player.
+        play_cue(shot,-10.0)
+    if int(effect.get("damage",0))>0 or bool(effect.get("destroyed",false)):
+        var hit: String="impact_structure" if bool(effect.get("structure",false)) else Profiles.cue(defender,"impact")
+        if hit.is_empty():
+            hit="impact_soft"
+        if bool(effect.get("destroyed",false)):
+            hit="explosion_heavy" if bool(effect.get("structure",false)) else Profiles.cue(defender,"destroy")
+            if hit.is_empty():
+                hit="explosion_light"
+        enqueue(hit,0.16,-12.0)
+    if origin.x>=0 and int(effect.get("counter_damage",0))>0:
+        enqueue(Profiles.cue(defender,"attack"),0.32,-14.0)
+
+func play_move(role: String, weather: String) -> void:
+    var move: String=Profiles.cue(role,"move")
+    if move.begins_with("step_"):
+        if weather=="rain": move="step_mud"
+        elif weather=="snow": move="step_snow"
+    play_cue(move,-20.0,0.32)
+
+func set_weather(mode: String, active: bool) -> void:
+    _active=active
+    if _weather==null:
+        return
+    if not active or not enabled or DisplayServer.get_name()=="headless":
+        stop_all()
+        return
+    if mode!=_weather_mode:
+        _weather_mode=mode
+        _weather.stop()
+        _weather_target=-60.0
+        _thunder_clock=12.0
+        var cue: String="rain" if mode=="rain" else ("snow_wind" if mode=="snow" else "")
+        if not cue.is_empty():
+            _weather.stream=Bank.clip(cue)
+            _weather.volume_db=-60.0
+            _weather_target=-25.0 if mode=="rain" else -31.0
+            _weather.play()
+
+func _process(delta: float) -> void:
+    if not _active or not enabled:
+        return
+    for i in range(_pending.size()-1,-1,-1):
+        var event: Dictionary=_pending[i]
+        event["delay"]=float(event["delay"])-delta
+        if float(event["delay"])<=0.0:
+            play_cue(str(event["cue"]),float(event["gain"]))
+            _pending.remove_at(i)
+    if is_instance_valid(_weather) and _weather.playing:
+        _weather.volume_db=move_toward(_weather.volume_db,_weather_target,delta*35.0)
+        if _weather_mode=="rain":
+            _thunder_clock-=delta
+            if _thunder_clock<=0.0:
+                play_cue("thunder",-24.0)
+                _thunder_clock=_local_rng.randf_range(18.0,42.0)
+
+func stop_all() -> void:
+    _pending.clear()
+    for voice in _voices:
+        voice.stop()
+    if is_instance_valid(_weather):
+        _weather.stop()
+    _weather_mode=""

@@ -1,0 +1,135 @@
+extends RefCounted
+class_name TarvokaSfxBankV1
+
+# Original procedural SFX; no music, external recordings or global gameplay RNG.
+# Each entry: duration, low body frequency, noise weight, body weight,
+# high mechanical component, decay, pulse count, pulse spacing, loop.
+const RATE := 22050
+const SPECS := {
+    "pistol":[0.24,175.0,0.76,0.27,1150.0,26.0,1,0.0,false],
+    "rifle":[0.35,145.0,0.82,0.36,870.0,18.0,3,0.085,false],
+    "sniper":[0.52,118.0,0.70,0.56,640.0,9.0,1,0.0,false],
+    "mounted_mg":[0.56,95.0,0.67,0.62,560.0,20.0,5,0.085,false],
+    "autocannon":[0.70,72.0,0.65,0.74,430.0,13.0,4,0.135,false],
+    "tank_cannon":[0.92,53.0,0.48,0.91,265.0,4.8,1,0.0,false],
+    "artillery":[1.12,42.0,0.54,0.94,190.0,3.9,1,0.0,false],
+    "rocket":[0.64,95.0,0.85,0.36,340.0,5.2,1,0.0,false],
+    "rocket_salvo":[1.04,85.0,0.82,0.42,310.0,7.0,3,0.23,false],
+    "missile":[0.78,112.0,0.76,0.42,410.0,4.5,1,0.0,false],
+    "naval_cannon":[1.08,47.0,0.60,0.86,220.0,4.0,1,0.0,false],
+    "torpedo":[0.82,68.0,0.50,0.60,170.0,4.2,1,0.0,false],
+    "bomb_release":[0.44,135.0,0.48,0.42,580.0,12.0,1,0.0,false],
+    "impact_soft":[0.18,125.0,0.65,0.28,0.0,23.0,1,0.0,false],
+    "impact_metal":[0.32,180.0,0.45,0.38,1450.0,13.0,1,0.0,false],
+    "impact_airframe":[0.36,240.0,0.62,0.30,1050.0,11.0,1,0.0,false],
+    "impact_water":[0.51,70.0,0.77,0.25,0.0,6.5,1,0.0,false],
+    "impact_structure":[0.48,82.0,0.72,0.45,330.0,7.0,1,0.0,false],
+    "explosion_light":[0.80,64.0,0.68,0.68,210.0,5.0,1,0.0,false],
+    "explosion_heavy":[1.50,37.0,0.60,0.97,150.0,2.8,1,0.0,false],
+    "fire_loop":[2.0,100.0,0.85,0.05,0.0,1.0,1,0.0,true],
+    "step_grass":[0.24,100.0,0.65,0.28,0.0,12.0,1,0.0,false],
+    "step_urban":[0.22,150.0,0.40,0.40,680.0,16.0,1,0.0,false],
+    "step_snow":[0.28,87.0,0.83,0.15,0.0,10.0,1,0.0,false],
+    "step_mud":[0.30,67.0,0.65,0.30,0.0,9.0,1,0.0,false],
+    "engine_wheeled":[1.8,83.0,0.20,0.72,166.0,1.0,1,0.0,true],
+    "engine_tracked":[1.8,52.0,0.34,0.85,208.0,1.0,1,0.0,true],
+    "rotor_light":[1.8,28.0,0.37,0.75,112.0,1.0,1,0.0,true],
+    "rotor_heavy":[1.8,20.0,0.38,0.86,80.0,1.0,1,0.0,true],
+    "drone_rotor":[1.4,245.0,0.22,0.62,490.0,1.0,1,0.0,true],
+    "jet_light":[1.8,136.0,0.74,0.26,540.0,1.0,1,0.0,true],
+    "jet_heavy":[1.8,77.0,0.75,0.43,308.0,1.0,1,0.0,true],
+    "boat_light":[1.8,61.0,0.50,0.55,183.0,1.0,1,0.0,true],
+    "ship_heavy":[1.8,38.0,0.44,0.78,114.0,1.0,1,0.0,true],
+    "submarine":[1.8,43.0,0.21,0.65,86.0,1.0,1,0.0,true],
+    "rain":[3.0,80.0,0.90,0.02,0.0,1.0,1,0.0,true],
+    "snow_wind":[3.0,55.0,0.82,0.04,0.0,1.0,1,0.0,true],
+    "thunder":[3.3,31.0,0.70,0.85,67.0,1.25,3,0.39,false],
+    "wind":[3.0,65.0,0.78,0.05,0.0,1.0,1,0.0,true],
+    "waves":[3.0,45.0,0.78,0.07,0.0,1.0,1,0.0,true],
+    "ramp":[0.74,74.0,0.34,0.42,370.0,4.0,2,0.32,false],
+    "reload":[0.46,160.0,0.44,0.24,1050.0,18.0,3,0.13,false],
+    "repair":[0.66,115.0,0.40,0.36,760.0,13.0,4,0.15,false],
+    "medical":[0.40,220.0,0.20,0.14,0.0,10.0,2,0.18,false],
+    "supply":[0.48,102.0,0.48,0.34,490.0,12.0,2,0.22,false],
+    "capture":[0.34,170.0,0.32,0.24,560.0,12.0,2,0.13,false],
+    "radar":[0.42,510.0,0.10,0.35,1020.0,10.0,2,0.16,false],
+    "sonar":[0.72,360.0,0.07,0.52,720.0,5.0,1,0.0,false],
+    "ew":[0.60,330.0,0.43,0.28,930.0,5.5,1,0.0,false],
+    "ui_select":[0.10,340.0,0.08,0.20,680.0,30.0,1,0.0,false],
+    "ui_confirm":[0.20,440.0,0.06,0.28,880.0,17.0,1,0.0,false],
+    "ui_error":[0.22,105.0,0.12,0.34,210.0,13.0,1,0.0,false]
+}
+static var _cache: Dictionary = {}
+
+static func is_loop(cue: String) -> bool:
+    return SPECS.has(cue) and bool(SPECS[cue][8])
+
+static func clip(cue: String) -> AudioStreamWAV:
+    if not SPECS.has(cue):
+        return null
+    if _cache.has(cue):
+        return _cache[cue] as AudioStreamWAV
+    var p: Array = SPECS[cue]
+    var frames: int = int(float(p[0])*RATE)
+    var pcm := PackedByteArray()
+    pcm.resize(frames*2)
+    var rng := RandomNumberGenerator.new()
+    rng.seed = absi(cue.hash())+19731
+    var low: float = 0.0
+    var slow: float = 0.0
+    var prev: float = 0.0
+    var looped: bool = bool(p[8])
+    var environmental: bool = cue in ["rain","snow_wind","wind","waves","fire_loop"]
+    var seam: int = int(0.055*RATE)
+    for i in range(frames):
+        var t: float = float(i)/RATE
+        var raw: float = rng.randf_range(-1.0,1.0)
+        low = lerpf(low,raw,0.045)
+        slow = lerpf(slow,raw,0.002)
+        var bright: float = raw-prev
+        prev = raw
+        var body: float = sin(TAU*float(p[1])*t)
+        var harmonic: float = sin(TAU*float(p[4])*t) if float(p[4])>0.0 else 0.0
+        var noise: float = 0.53*raw+0.31*low+0.16*bright
+        var value: float = 0.0
+        if looped:
+            if environmental:
+                var swell: float = 0.65+0.35*sin(TAU*t/float(p[0]))
+                if cue=="rain":
+                    value = 0.54*raw+0.26*bright+0.16*low
+                elif cue=="fire_loop":
+                    value = 0.25*raw+0.24*low+(0.55*raw if absf(raw)>0.985 else 0.0)
+                else:
+                    value = (0.16*raw+0.62*low+0.22*slow)*swell
+            else:
+                var pulse: float = 0.67+0.33*sin(TAU*float(p[1])*t)
+                value = (noise*float(p[2])+body*float(p[3])+0.12*harmonic)*pulse
+            # Quiet matching endpoints avoid a hard digital click at the seam.
+            var edge: float = minf(1.0,float(mini(i,frames-1-i))/float(seam))
+            value *= lerpf(0.0,1.0,edge)
+        else:
+            for shot in range(int(p[6])):
+                var age: float = t-float(shot)*float(p[7])
+                if age<0.0:
+                    continue
+                var env: float = minf(1.0,age/0.003)*exp(-age*float(p[5]))
+                var bass: float = sin(TAU*float(p[1])*(age+0.018*(1.0-exp(-age*30.0))))
+                var metal: float = sin(TAU*float(p[4])*age)*exp(-age*24.0) if float(p[4])>0.0 else 0.0
+                var texture: float = noise if cue not in ["thunder","explosion_heavy","artillery","naval_cannon"] else 0.35*raw+1.1*low
+                value += env*(texture*float(p[2])+bass*float(p[3])+0.22*metal)
+            value *= clampf(float(frames-1-i)/(0.035*RATE),0.0,1.0)
+        # Soft saturation with headroom; no integer overflow or hard clipping.
+        var sample: int = int(tanh(value*1.25)*26000.0)
+        pcm[i*2]=sample&255
+        pcm[i*2+1]=(sample>>8)&255
+    var stream := AudioStreamWAV.new()
+    stream.format=AudioStreamWAV.FORMAT_16_BITS
+    stream.mix_rate=RATE
+    stream.stereo=false
+    stream.data=pcm
+    if looped:
+        stream.loop_mode=AudioStreamWAV.LOOP_FORWARD
+        stream.loop_begin=0
+        stream.loop_end=frames
+    _cache[cue]=stream
+    return stream

@@ -24,6 +24,8 @@ const Winter = preload("res://scripts/ui/WinterBattleBiome.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const WeatherPainter = preload("res://scripts/ui/WeatherPainter.gd")
 const BattleVFX = preload("res://scripts/ui/BattleVFX.gd")
+const SfxPlayer = preload("res://scripts/audio/SfxPlayerV1.gd")
+var _sfx: Node
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const SiteOverlayData = preload("res://scripts/ui/SiteOverlayData.gd")
 const TacticalAlerts = preload("res://scripts/ui/TacticalAlertsData.gd")
@@ -117,6 +119,8 @@ var combat_effects: Array[Dictionary] = []
 
 func _ready() -> void:
     mouse_filter = Control.MOUSE_FILTER_STOP
+    _sfx=SfxPlayer.new()
+    add_child(_sfx)
     new_game()
 
 func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = false, relay_mode: bool = false, specialized: bool = false, economy_mode: bool = false, modern: bool = false, first_faction: int = 0, map_seed: int = 0, map_dimensions: Vector2i = Vector2i(10,8), chosen_factions: Dictionary = {}, weather: String = "clear", dynamic_weather: bool = false,
@@ -184,6 +188,8 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
     last_enemy_turn_report = ""
     last_economy_report = ""
     combat_effects.clear()
+    if is_instance_valid(_sfx):
+        _sfx.stop_all()
     # When the user selects Red to open a single-player battle, complete
     # precisely one real AI turn BEFORE saving the starting human state.
     # Local two-player games leave Red's opening completely manual.
@@ -749,6 +755,8 @@ func _process(delta: float) -> void:
     var dt: float = maxf(0.0, delta)
     var needs_redraw := false
     var current_weather: String = Weather.from_state(state)
+    if is_instance_valid(_sfx):
+        _sfx.set_weather(current_weather,is_visible_in_tree() and not state.is_empty())
     if current_weather != weather_visual_current:
         weather_visual_previous = weather_visual_current
         weather_visual_current = current_weather
@@ -794,7 +802,7 @@ func _process(delta: float) -> void:
         queue_redraw()
 
 func _record_move_effect(before: Dictionary, after: Dictionary, unit_id: String) -> void:
-    if not iso_enabled or unit_id.is_empty():
+    if unit_id.is_empty():
         return
     var old: Dictionary = {}
     var current: Dictionary = {}
@@ -815,6 +823,10 @@ func _record_move_effect(before: Dictionary, after: Dictionary, unit_id: String)
             return
         if Visibility.enabled(after) and not Visibility.visible_cells(after,viewer).has(current["pos"]):
             return
+    if is_instance_valid(_sfx):
+        _sfx.play_move(str(old.get("role","line")),Weather.from_state(after))
+    if not iso_enabled:
+        return
     for i in range(motion_effects.size()-1,-1,-1):
         if str(motion_effects[i]["id"]) == unit_id:
             motion_effects.remove_at(i)
@@ -864,14 +876,17 @@ func _record_attack_effect(before: Dictionary, result: Dictionary, attacker_id: 
     var confirmed_damage: int = maxi(0,defender_before_hp-defender_after_hp)
     if shot_from.x >= 0:
         unit_headings[attacker_id] = target - shot_from
-    combat_effects.append({
+    var effect: Dictionary={
         "origin":shot_from, "target":target,
         "elapsed":0.0, "destroyed":target_destroyed,
         "attacker_role":attacker_role, "defender_role":defender_role,
         "damage":confirmed_damage,
         "counter_damage":int(result.get("counter_damage",0)) if shot_from.x >= 0 else 0,
         "consumed":shot_from.x >= 0 and not str(result.get("consumed_unit_id", "")).is_empty()
-    })
+    }
+    combat_effects.append(effect)
+    if is_instance_valid(_sfx):
+        _sfx.play_receipt(effect)
     while combat_effects.size() > 8:
         combat_effects.pop_front()
     queue_redraw()
@@ -909,10 +924,13 @@ func _record_camp_attack_effect(before:Dictionary,result:Dictionary,attacker_id:
                 role=str(unit.get("role",""))
                 unit_headings[attacker_id]=target-origin
             break
-    combat_effects.append({"origin":origin,"target":target,"elapsed":0.0,
+    var effect: Dictionary={"origin":origin,"target":target,"elapsed":0.0,
         "destroyed":remaining==0,"attacker_role":role,"defender_role":"",
         "damage":damage,"counter_damage":0,"structure":true,
-        "consumed":origin.x>=0 and not str(result.get("consumed_unit_id","")).is_empty()})
+        "consumed":origin.x>=0 and not str(result.get("consumed_unit_id","")).is_empty()}
+    combat_effects.append(effect)
+    if is_instance_valid(_sfx):
+        _sfx.play_receipt(effect)
     while combat_effects.size()>8:
         combat_effects.pop_front()
     queue_redraw()
@@ -1531,6 +1549,8 @@ func finish_turn() -> void:
     if not ai_enabled and int(previous["faction"]) != int(state["faction"]):
         motion_effects.clear()
         combat_effects.clear()
+        if is_instance_valid(_sfx):
+            _sfx.stop_all()
         unit_headings.clear()
         inspected_cell = Vector2i(-1,-1)
     tactical_phase_completed.emit(int(previous["faction"]))
@@ -1758,6 +1778,8 @@ func load_game(path: String = SaveStore.DEFAULT_PATH) -> bool:
     motion_effects.clear()
     unit_headings.clear()
     combat_effects.clear()
+    if is_instance_valid(_sfx):
+        _sfx.stop_all()
     selected_factory_pos = Vector2i(-1,-1)
     inspected_cell = Vector2i(-1,-1)
     current_scenario_id = Scenarios.RANDOM_SCENARIO_ID if state.has("map_seed") else Scenarios.identify(state["terrain"])
@@ -1814,6 +1836,8 @@ func resume_autosave() -> bool:
     motion_effects.clear()
     unit_headings.clear()
     combat_effects.clear()
+    if is_instance_valid(_sfx):
+        _sfx.stop_all()
     selected_factory_pos = Vector2i(-1,-1)
     inspected_cell = Vector2i(-1,-1)
     current_scenario_id = Scenarios.RANDOM_SCENARIO_ID if state.has("map_seed") else Scenarios.identify(state["terrain"])

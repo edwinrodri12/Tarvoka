@@ -1,0 +1,65 @@
+# TARVOKA — Audio SFX V1 (2026-12-13)
+
+Scope: all sound effects, no music. Dedicated branch; preserve APCWeaponAudioV8 and other agents' native rigs. Base 152393b8dd1d9369fa3798370fb965f15c036dbf.
+
+## Delivery
+- 43 profiles: all 32 combat roles and additional studio aliases/infantry variants. Entries explicitly map movement, default weapon, hit material and special cue. Not a modification of gameplay or equipment.
+- 52 original procedural candidate cues, shared across factions, PCM 22.05 kHz mono; lazy cached, local deterministic RNG, bounded eight-player pool. No imported sound copyright. Distinct light rifle, mounted weapon, autocannon, heavy gun, air/sea powerplants. Numerical tests authored; ear/Android validation pending.
+- Tactical board integration at already filtered move/attack/camp receipts; no hidden source sound; no previews or failed orders. Generic timing only (impact +0.16 s, counter +0.32 s), not certification of native rig muzzle/impact times.
+- Public weather rain and snow-wind with rain-only intermittent thunder (presentation only; no new gameplay weather state). Rain thunder is a candidate creative decision, not yet approved. Wind/waves/fire and UI/utility cues exist but are not wired.
+- The 3D studio published scene is composed using publishing overlays. Do not claim published studio audio or modify competing art branches. Existing APC V8 audio must not be doubled. Native 3D timing is pending.
+- Source-only synthesis is a first-pass library, not commercially approved final sound. No listening test, physical device, or Godot run in this connector environment.
+
+## Matrix (candidate, not final loadout)
+| Role | Movement | Weapon | Impact | Special |
+|---|---|---|---|---|
+| line | step_grass | rifle | impact_soft |  |
+| scout | step_grass | rifle | impact_soft |  |
+| bulwark | engine_tracked | tank_cannon | impact_metal |  |
+| piercer | step_grass | rocket | impact_soft |  |
+| artillery | engine_tracked | artillery | impact_metal |  |
+| assault | step_grass | rifle | impact_soft |  |
+| engineer | step_grass | rifle | impact_soft | repair |
+| apc | engine_wheeled | mounted_mg | impact_metal | ramp |
+| ifv | engine_tracked | autocannon | impact_metal | ramp |
+| tank | engine_tracked | tank_cannon | impact_metal |  |
+| spg | engine_tracked | artillery | impact_metal |  |
+| mlrs | engine_wheeled | rocket_salvo | impact_metal |  |
+| mobile_aa | engine_tracked | autocannon | impact_metal | radar |
+| sam | engine_wheeled | missile | impact_metal | radar |
+| ew | engine_wheeled |  | impact_metal | ew |
+| logistics | engine_wheeled |  | impact_metal | supply |
+| uav_recon | drone_rotor |  | impact_airframe | radar |
+| fpv | drone_rotor |  | impact_airframe |  |
+| loitering | drone_rotor |  | impact_airframe |  |
+| ucav | jet_light | missile | impact_airframe |  |
+| attack_heli | rotor_heavy | autocannon | impact_airframe |  |
+| transport_heli | rotor_heavy |  | impact_airframe | ramp |
+| fighter | jet_light | missile | impact_airframe |  |
+| bomber | jet_heavy | bomb_release | impact_airframe |  |
+| patrol | boat_light | mounted_mg | impact_metal |  |
+| missile_boat | boat_light | missile | impact_metal |  |
+| corvette | ship_heavy | naval_cannon | impact_metal |  |
+| frigate | ship_heavy | naval_cannon | impact_metal | sonar |
+| destroyer | ship_heavy | naval_cannon | impact_metal | sonar |
+| submarine | submarine | torpedo | impact_water | sonar |
+| landing_ship | ship_heavy |  | impact_metal | ramp |
+| usv | boat_light |  | impact_water |  |
+| infantry_urban | step_urban | rifle | impact_soft |  |
+| infantry_defense | step_grass | rifle | impact_soft |  |
+| infantry_antitank | step_grass | rocket | impact_soft |  |
+| infantry_engineer | step_grass |  | impact_soft | repair |
+| infantry_sniper | step_grass | sniper | impact_soft |  |
+| infantry_logistic | step_grass |  | impact_soft | supply |
+| infantry_medic | step_grass |  | impact_soft | medical |
+| infantry_commando | step_grass | rifle | impact_soft |  |
+| aa_mobile | engine_tracked | autocannon | impact_metal | radar |
+| ew_mobile | engine_wheeled |  | impact_metal | ew |
+| logistics_mobile | engine_wheeled |  | impact_metal | supply |
+
+## Resume
+1. Check dedicated SFX workflow and correct failures before merge; inspect actual output with speakers/headphones and Android lifecycle; add persistent SFX and ambience volume/mute options before release.
+2. Audit actual publishing overlays and action clocks. Use native muzzle flash/projectile release, target hit, ramp endpoints, footsteps/rotors, damage/fire/destruction. Do not use generic fixed timings for commercial certification. Explicitly prevent double playback with APC V8.
+3. Complete current native inventory including G13 scan/air/ground, G11 salvo/slow/cooldown, infantry ten variants and work animations, A01/A02 flight/consumption, A05 rotor and missile rig, A06 transport, A07/A08, M01/M03/M05/M07 and future variants; extend on every art merge. Damage stages 0–3 silent as preview selection unless actual damage event; destroyed stage one shot only.
+4. Wire building capture/construction/repair/supply, naval water/waves, terrain-specific steps, environmental fire, UI and feedback; no music. Add source provenance and acoustic review to each cue.
+5. Verify fog masking, rapid orders, reload/scene exit, pause/background, hidden UI, Web autoplay user gesture, mix headroom and mobile performance. The dedicated branch remains unmerged until CI and review.
