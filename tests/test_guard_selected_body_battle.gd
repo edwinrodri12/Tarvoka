@@ -25,7 +25,7 @@ func _body_restored_structure(a:Node3D,b:Node3D)->Dictionary:
     for path in right:
         if not left.has(path):differences.append(str(path))
     differences.sort()
-    var ground_equal:bool=a.get_meta("tarvoka_infantry_ground_contact",false)==true and b.get_meta("tarvoka_infantry_ground_contact",false)==true and a.get_meta("tarvoka_infantry_ground_offset",null)==b.get_meta("tarvoka_infantry_ground_offset",null)
+    var ground_equal:bool=a.get_meta("tarvoka_infantry_ground_contact",false)==true and b.get_meta("tarvoka_infantry_ground_contact",false)==true and a.has_meta("tarvoka_infantry_ground_offset") and b.has_meta("tarvoka_infantry_ground_offset") and a.get_meta("tarvoka_infantry_ground_offset")==b.get_meta("tarvoka_infantry_ground_offset")
     return {"root_equal":a.global_transform==b.global_transform,"ground_equal":ground_equal,"node_differences":differences,"root_position_delta":str(a.global_position-b.global_position)}
 
 func _body_public_map()->Dictionary:

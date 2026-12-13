@@ -68,7 +68,7 @@ static func _eligible(actor:Node3D)->bool:
 # This is not a substitute for each layer's full validation when retiring.
 # Do not touch textures, geometry, transforms or flags during a repeated click.
 static func _owner_row_shape(actor:Node3D,row:Variant,old_key:String,new_key:String)->bool:
-    if not row is Dictionary or typeof(row.get("id"))!=TYPE_INT:return false
+    if not row is Dictionary or typeof(row.get("id"))!=TYPE_INT or int(row["id"])<=0:return false
     var part:Variant=instance_from_id(int(row["id"]))
     if not is_instance_valid(part) or not part is MeshInstance3D or not actor.is_ancestor_of(part):return false
     return row.get(old_key) is Mesh and row.get(new_key) is Mesh and row.get("material") is Material
@@ -79,7 +79,8 @@ static func cold_owner_bank_shape(actor:Node3D)->bool:
     if not saved is Dictionary or typeof(saved.get("actor"))!=TYPE_INT or saved.get("actor")!=actor.get_instance_id() or typeof(saved.get("mask"))!=TYPE_INT or saved.get("mask")!=0:return false
     var sizes:Array[int]=[Lower.PIECES.size(),Panels.PIECES.size(),Soles.PIECES.size(),Exterior.PIECES.size(),1,1,Legs.PIECES.size(),Cloth.PIECES.size(),Knee.PIECES.size(),Upper.PIECES.size(),Toe.PIECES.size(),Arm.PIECES.size()]
     for i in range(BANKS.size()):
-        var bank:Variant=actor.get_meta(BANKS[i],null)
+        if not actor.has_meta(BANKS[i]):return false
+        var bank:Variant=actor.get_meta(BANKS[i])
         var rows:Variant
         if i==0:
             rows=bank
