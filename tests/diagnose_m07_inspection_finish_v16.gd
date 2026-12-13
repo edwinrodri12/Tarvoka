@@ -21,9 +21,9 @@ func triangles(model:Node3D)->int:
             total+=int(part.mesh.get_faces().size()/3)
     return total
 
-func closed(part:MeshInstance3D)->void:
+func closed(part:MeshInstance3D,expected:int=60)->void:
     var faces:PackedVector3Array=part.mesh.get_faces()
-    check(faces.size()==180,"60 triangles on beveled "+str(part.name))
+    check(faces.size()==expected*3,"expected triangles on "+str(part.name))
     var edges:Dictionary={}
     var volume:float=0.0
     for i in range(0,faces.size(),3):
@@ -39,7 +39,7 @@ func closed(part:MeshInstance3D)->void:
             var entry:Vector2i=edges.get(key,Vector2i.ZERO)
             entry+=Vector2i(1,1 if p<q else -1)
             edges[key]=entry
-    check(absf(volume)>0.0001,"positive absolute volume")
+    check(volume< -0.000001,"positive outward clockwise solid volume")
     for key in edges:
         check(edges[key]==Vector2i(2,0),"closed consistently oriented edge "+str(part.name))
 
@@ -61,6 +61,59 @@ func hull_skin_parity(original:MeshInstance3D,candidate:MeshInstance3D)->void:
         if i<240 and (not normals[i].is_equal_approx(normals[i+1]) or not normals[i].is_equal_approx(normals[i+2])):
             distinct=true
     check(distinct,"actual longitudinal shading beyond flat triangle normals")
+
+func check_mechanisms(candidate:Node3D)->void:
+    check(candidate.get_meta("m07_mechanism_finish_candidate","")=="1.6","actual detailed mechanisms")
+    var ship:Node3D=candidate.get_node("Buque")
+    var finish:Node3D=ship.get_node("AcabadoInspeccionV16")
+    var ramp:Node3D=ship.get_node("Rampa")
+    var shared_duct:Mesh=null
+    var shared_blade:Mesh=null
+    var shared_eye:Mesh=null
+    for side in [-1,1]:
+        var s:float=float(side)
+        var prop:Node3D=ship.get_node("Propulsor_%d"%side)
+        var rotor:Node3D=prop.get_node("Rotor")
+        var duct:MeshInstance3D=prop.get_node("ToberaV16")
+        closed(duct,256)
+        if shared_duct==null:
+            shared_duct=duct.mesh
+        check(duct.mesh==shared_duct and duct.get_parent()==prop,"fixed shared duct")
+        var inner:float=0.212*cos(PI/16.0)
+        var max_radius:float=0.0
+        for i in range(3):
+            var blade:MeshInstance3D=rotor.get_node("Pala_%d"%i)
+            closed(blade,20)
+            if shared_blade==null:
+                shared_blade=blade.mesh
+            check(blade.mesh==shared_blade and blade.position==Vector3.ZERO,"shared blade on original rotor pivot")
+            for vertex in blade.mesh.get_faces():
+                var point:Vector3=blade.transform*vertex
+                max_radius=maxf(max_radius,Vector2(point.x,point.y).length())
+        check(inner-max_radius>0.015,"positive duct clearance at every rotation")
+        for i in range(5):
+            var eye:MeshInstance3D=finish.get_node("AnclajePuente_%d_%d"%[side,i])
+            var base:MeshInstance3D=finish.get_node("AnclajeBase_%d_%d"%[side,i])
+            closed(eye,80)
+            if shared_eye==null:
+                shared_eye=eye.mesh
+            check(eye.mesh==shared_eye,"shared solid annular tie-down geometry")
+            var bottom:float=eye.position.y+eye.get_aabb().position.y
+            var top:float=base.position.y+base.get_aabb().end.y
+            # The decagonal ring has a flat bottom; mount by actual AABB,
+            # not by ideal circular radius.
+            check(absf(bottom-top)<0.003,"annular eye contacts socket")
+            check(absf(eye.position.x)-0.026>0.45,"unobstructed central loading lane")
+        var pin:Node3D=ship.get_node("PasadorBisagraV16_%d"%side)
+        var leaf:Node3D=ramp.get_node("HojaBisagraV16_%d"%side)
+        var fixed_pose:Transform3D=pin.global_transform
+        var leaf_pose:Transform3D=leaf.global_transform
+        var fixed_duct:Transform3D=duct.transform
+        check(Art.pose(candidate,"deploy",0.5),"actual ramp intermediate")
+        check(pin.global_transform==fixed_pose and leaf.global_transform!=leaf_pose,"fixed hinge and moving leaf")
+        check(Art.pose(candidate,"move",0.25),"actual rotating propulsion")
+        check(duct.transform==fixed_duct and is_equal_approx(rotor.rotation.z,s*TAU*0.25),"fixed duct and original animated rotor")
+        Art.pose(candidate,"idle",0.0)
 
 func inventory(model:Node3D)->Dictionary:
     var result:Dictionary={}
@@ -131,6 +184,7 @@ func _run()->void:
                     var arrays:Array=flame.mesh.surface_get_arrays(0)
                     check(flame.mesh.get_faces().size()==240 and arrays[Mesh.ARRAY_COLOR]!=null,"actual irregular colored flame")
                 check(wreck.has_node("ChapaMotorV16") and wreck.has_node("FragmentoV16_0"),"preallocated structural damage")
+                check_mechanisms(candidate)
                 var original_pose:Dictionary=inventory(candidate)
                 for stage in [1,2,3,4]:
                     check(Art.set_damage(candidate,stage,0.5 if stage==4 else 0.0),"damage state")
