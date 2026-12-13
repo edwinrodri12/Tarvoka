@@ -464,8 +464,50 @@ auditor independiente de partida activa y fixtures negativos. Distingue
 Inicio/Centro de mando mediante el título y franja de reanudación;
 registra foco estable y clasifica explícitamente ANR del juego o del
 sistema, sin cerrar diálogos ni relanzar automáticamente. Ocho archivos
-QA, no cambios en las mecánicas. Run 49061746147 pendiente de validar.
-Mantener #1710 como evidencia histórica hasta certificar #1721.
+QA, no cambios en las mecánicas. El build 49061746147 aprobó 96
+métodos, pero su inventario contenía `assets/lifecycle-input/battle-reference.json`.
+No integrar esa revisión aunque los tres emuladores y auditor pasen.
+El head `062a328b` trasladó la generación fuera de res:// antes de
+exportar, añadió el auditor de frontera y preservó los 24 cambios M03.
+
+El [run 49062245636](https://github.com/edwinrodri12/Tarvoka/actions/runs/49062245636)
+aprobó 101/101 métodos de prevalidación, recibos Godot, 5/5 jobs
+y 5/5 workflows; APK SHA-256
+`854846c77e613c9e1018580c69a61e427c7506daa0feeb1a4b07e56e21b4026e`.
+Checkout `1e3fcaea` y head `062a328b` comparten tree
+`da0523833aac4c83445aa1f7c516b4bc557eb3db`. Se integró #1721 en
+`d2bcb29b`; única diferencia respecto al candidato certificado:
+23 líneas documentales de M03, sin recursos ni scripts modificados.
+#1710 se cerró sin merge redundante.
+
+Artefactos descargados y verificados localmente, CRC y SHA-256
+exactos a sus recibos:
+- 16654970949, inventario: 1238 recursos, ninguna ruta de QA prohibida.
+- 16654577823, batalla: 93 entradas, PID 3434→7171, tres turnos.
+- 16654348891, auditoría: diez frames, ocho taps, seis checkpoints.
+- 16654776520, offline: 21/21 snapshots de red, validados además
+  por el nuevo lector de red.
+
+### Siguientes regresiones
+
+El [PR #1724](https://github.com/edwinrodri12/Tarvoka/pull/1724)
+head `3a862ea6` aborda la superposición de cuatro indicadores
+tácticos sobre el Centro de mando, observada en 16652728937.
+Mantiene el tablero vivo y su proceso, sitúa el comando por encima
+de capas z5/16/20 y restaura z0 ante pantallas opacas. Añade receipt
+headless y comprobación de las cuatro regiones en ambas imágenes
+aceptadas, reproducida por el auditor. Run 49063933909 pendiente.
+
+Rama dependiente `faro/android-offline-active-battle-staged-20261212`,
+head `f7f55b3d`: añade matriz de batalla normal/offline con la misma
+APK, 47 snapshots de red con SHA y orden exacto durante turnos, taps,
+guardados y restauración, rechazo de reconexión y auditoría de
+inventario. Los dos blobs del módulo de red coinciden byte a byte
+con los ejecutados localmente: 5/5 métodos aprobados. El lector
+también aceptó 21 snapshots reales de la suite anterior. No es
+certificación de batalla offline: requiere ejecución de Android,
+la suite de host completa y la integración previa de #1724.
+No abrir una segunda suite de emuladores antes de resolver #1724.
 
 Recuperación de batalla activa demostrada en el escenario exacto anterior;
 no certifica la firma persistente, ARM64 físico, actualización en teléfono
