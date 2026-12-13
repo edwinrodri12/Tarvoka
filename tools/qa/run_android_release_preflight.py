@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Execute the three release gates in one isolated, fail-closed transaction.
 
-Requires a trusted checkout, Python 3.11+, JDK 17+, QA dependencies
-(Pillow and cryptography), and pinned bundletool.
+Requires a trusted checkout, Python 3.11+, JDK 17+,
+and pinned bundletool.
 Does not sign, build, upload or certify Android runtime.
 """
 import argparse
@@ -17,7 +17,6 @@ from audit_android_release_receipts import audit, fingerprint, require, sha256
 HERE = Path(__file__).resolve().parent
 SOURCES = ('audit_android_release_candidate.py', 'VerifyAabUploadSignature.java',
            'audit_android_release_receipts.py', 'audit_android_16k_pages.py',
-           'audit_android_ci_receipt.py', 'audit_qa_apk_signatures.py',
            'audit_android_bundle_delivery.py', 'audit_android_generated_universal.py',
            'run_android_release_preflight.py')
 OUTPUTS = ('release-preflight.json', 'upload-signature.json',
