@@ -236,7 +236,7 @@ def run(apk, reference, out, network_mode="normal"):
         adb("logcat", "-c")
         startup_sha = settle_install(out, adb, time.sleep)
         def launch(stage):
-            if stage != "initial": network.check("before-launch-" + stage)
+            network.check("before-launch-" + stage)
             current = launch_activity(out, stage, component, adb, time.sleep, pid)
             network.check("after-launch-" + stage)
             return current

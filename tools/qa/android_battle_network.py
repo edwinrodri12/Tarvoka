@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 
 STAGES = (
-    "before-launch", "after-launch-initial", "frame-launch",
+    "before-launch", "before-launch-initial", "after-launch-initial", "frame-launch",
     "before-tap-home", "after-tap-home", "frame-battle-initial",
     "before-tap-end_initial", "after-tap-end_initial", "save-first",
     "frame-battle-first", "before-tap-menu_after_first",

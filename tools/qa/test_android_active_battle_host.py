@@ -64,7 +64,10 @@ class FakeDevice:
         if args == ('shell','settings','get','global','wifi_on'):
             return '0'
         if args == ('shell','dumpsys','connectivity'):
-            return 'Active default network: 123' if self.fault == 'reconnect-battle' and self.screen == 'battle' else 'Active default network: none'
+            reconnected = (self.fault == 'reconnect-battle' and self.screen == 'battle') or (
+                self.fault == 'reconnect-after-startup' and
+                ('shell','am','wait-for-broadcast-idle') in self.commands)
+            return 'Active default network: 123' if reconnected else 'Active default network: none'
         if args[0] == 'install':
             return 'Success'
         if args[:3] == ('shell', 'cmd', 'package'):
@@ -356,13 +359,14 @@ class ActiveHostTests(unittest.TestCase):
                 self.assertFalse(any(c[0]=='install' for c in device.commands))
             if fault in ('physical','preinstalled') or network_mode=='normal':
                 self.assertFalse(any(c[:3]==('shell','svc','wifi') or c[:3]==('shell','svc','data') or c[:3]==('shell','cmd','connectivity') for c in device.commands))
-            if fault in ('broadcasts-busy','unexpected-pid'):
+            if fault in ('broadcasts-busy','unexpected-pid','reconnect-after-startup'):
                 self.assertFalse(any(c[:3]==('shell','am','start') for c in device.commands))
             self.assertFalse(any(c[:3]==('shell','pm','clear') or c[0]=='uninstall' for c in device.commands))
 
     def test_full_mock_success(self): self.exercise()
     def test_full_mock_offline(self): self.exercise(network_mode='offline')
     def test_reconnect_during_battle(self): self.exercise('reconnect-battle','Offline proof failed at after-tap-home','offline')
+    def test_reconnect_after_startup(self): self.exercise('reconnect-after-startup','Offline proof failed at before-launch-initial','offline')
     def test_offline_refuses_physical(self): self.exercise('physical','Refusing non-QA emulator','offline')
     def test_offline_refuses_preinstalled(self): self.exercise('preinstalled','Refusing existing package','offline')
     def test_refuses_physical(self): self.exercise('physical','Refusing non-QA emulator')
