@@ -3,7 +3,7 @@ import hashlib
 import struct
 import unittest
 from pathlib import Path
-from review_guard_compiled_package import verify, sha, REQUIRED, PRESET, ADAPTER
+from review_guard_compiled_package import verify, sha, REQUIRED, PRESET, ADAPTER, INTEGRAL, INTEGRAL_ENTRY
 
 
 def pack_files(files):
@@ -74,6 +74,31 @@ class GuardCompiledTests(unittest.TestCase):
         p = bytearray(pack_files(self.payload)); p[-1] ^= 1
         self.manifest['bundle_sha256'] = sha(p)
         with self.assertRaisesRegex(ValueError, 'MD5 mismatch'): verify(bytes(p),self.manifest,self.receipt)
+
+    def integral(self):
+        digest = sha(INTEGRAL.encode())
+        self.receipt['files'][INTEGRAL] = digest
+        self.manifest['guard_dependency_sha256'][INTEGRAL] = digest
+        self.manifest['guard_dependency_count'] += 1
+        self.manifest.update(guard_integral_entry=INTEGRAL_ENTRY, guard_integral_sha256=digest)
+        gdc = 'res://' + str(Path(INTEGRAL).with_suffix('.gdc'))
+        self.payload['res://' + INTEGRAL + '.remap'] = ('[remap]\n\npath="' + gdc + '"\n').encode()
+        self.payload[gdc] = b'GDSC' + bytes(range(16))
+    def test_integral(self):
+        self.integral(); r = self.verify()
+        self.assertTrue(r['integral']); self.assertEqual(r['compiled_count'], 30)
+    def test_integral_missing_script(self):
+        self.integral(); del self.payload['res://' + str(Path(INTEGRAL).with_suffix('.gdc'))]
+        with self.assertRaisesRegex(ValueError, 'missing compiled'): self.verify()
+    def test_integral_wrong_digest(self):
+        self.integral(); self.manifest['guard_integral_sha256'] = '0'*64
+        with self.assertRaisesRegex(ValueError, 'integral entry identity'): self.verify()
+    def test_integral_no_route(self):
+        self.integral(); del self.manifest['guard_integral_entry']
+        with self.assertRaisesRegex(ValueError, 'integral entry identity'): self.verify()
+    def test_integral_without_closure(self):
+        self.manifest['guard_integral_entry'] = INTEGRAL_ENTRY
+        with self.assertRaisesRegex(ValueError, 'integral capability without compiled closure'): self.verify()
 
 
 if __name__ == '__main__': unittest.main()
