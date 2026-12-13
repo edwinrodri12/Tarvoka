@@ -49,6 +49,51 @@ static func exact(data: Dictionary, keys: Array) -> bool:
 static func handle_valid(value: Variant) -> bool:
     return value is String and _matches("^[a-z][a-z0-9_]{2,23}$",value)
 
+# Wire-shape checks only. Board bounds, ownership and legality remain server-side.
+static func unit_token(value: Variant) -> bool:
+    return value is String and not value.is_empty() and value.length()<=64
+
+static func normalize_args(kind: String, args: Dictionary) -> Dictionary:
+    var keys: Array=[]
+    var token_fields: Array=[]
+    match kind:
+        "move":
+            keys=["unit","x","y"]
+            token_fields=["unit"]
+        "attack":
+            keys=["attacker","defender"]
+            token_fields=keys
+        "purchase":
+            keys=["role","x","y"]
+            token_fields=["role"]
+        "resupply":
+            keys=["unit"]
+            token_fields=keys
+        "deploy_camp":
+            keys=["unit","kind"]
+            token_fields=["unit"]
+        "attack_camp":
+            keys=["attacker","x","y"]
+            token_fields=["attacker"]
+        "end_turn":
+            pass
+        _:
+            return {"valid":false}
+    if not exact(args,keys):
+        return {"valid":false}
+    for field in token_fields:
+        if not unit_token(args[field]):
+            return {"valid":false}
+    if kind=="deploy_camp" and args["kind"] not in ["suministros","reconocimiento","defensivo","medico"]:
+        return {"valid":false}
+    var normalized:=args.duplicate(true)
+    if keys.has("x"):
+        if not whole(args["x"],0,39) or not whole(args["y"],0,29):
+            return {"valid":false}
+        normalized["x"]=int(args["x"])
+        normalized["y"]=int(args["y"])
+    return {"valid":true,"args":normalized}
+
 static func build(operation: String, data: Dictionary = {}) -> Dictionary:
     var path := ""
     var method := "GET"
@@ -89,8 +134,11 @@ static func build(operation: String, data: Dictionary = {}) -> Dictionary:
             if not exact(data,["id","request_id","order"]) or not valid_uuid(data["id"]) or not valid_uuid(data["request_id"]) or not data["order"] is Dictionary: return {}
             var order: Dictionary=data["order"]
             if not exact(order,["version","revision","kind","args"]) or not whole(order["version"],1,1) or not whole(order["revision"],0,MAX_REVISION) or not order["args"] is Dictionary: return {}
-            if order["kind"] not in ["move","attack","end_turn","purchase","resupply","deploy_camp","attack_camp"]: return {}
+            if not order["kind"] is String: return {}
+            var checked := normalize_args(order["kind"],order["args"])
+            if not checked["valid"]: return {}
             order=order.duplicate(true)
+            order["args"]=checked["args"]
             order["version"]=1
             order["revision"]=int(order["revision"])
             if JSON.stringify(order).to_utf8_buffer().size()>2048: return {}
