@@ -69,7 +69,9 @@ case "$*" in
   'shell am force-stop '*) echo 0 > "$QA_STATE/pid"; echo 0 > "$QA_STATE/foreground" ;;
   'shell dumpsys activity activities')
     if [[ $(cat "$QA_STATE/foreground") == 1 ]]; then echo "mResumedActivity: ActivityRecord $pkg/GodotApp"; else echo 'mResumedActivity: ActivityRecord com.android.launcher/.Home'; fi ;;
-  'shell pidof '*) pid=$(cat "$QA_STATE/pid"); if [[ "$pid" == 0 ]]; then exit 1; fi; echo "$pid" ;;
+  'shell pidof '*) pid=$(cat "$QA_STATE/pid"); if [[ "$pid" == 0 ]]; then
+    if [[ "$QA_MODE" == stop_adb_failure ]]; then exit 2; fi
+    exit 1; fi; echo "$pid" ;;
   'exec-out screencap -p')
     captures=$(cat "$QA_STATE/captures"); echo "$((captures + 1))" > "$QA_STATE/captures"
     if [[ "$QA_MODE" == pid_during_capture ]]; then echo 999 > "$QA_STATE/pid"; fi
@@ -77,7 +79,16 @@ case "$*" in
   'shell dumpsys meminfo '*|'shell dumpsys gfxinfo '*) echo 'mock diagnostics' ;;
   'logcat '*)
     if [[ "$QA_MODE" == runtime_error && "$*" == *--pid=* ]]; then echo 'SCRIPT ERROR: fixture'; fi
-    if [[ "$QA_MODE" == anr && "$*" == *events* ]]; then echo "am_anr: $pkg"; fi ;;
+    if [[ "$QA_MODE" == anr && "$*" == *events* ]]; then echo "am_anr: $pkg"; fi
+    if [[ "$*" == *events* ]]; then
+      if [[ "$QA_MODE" == late_anr && $(grep -c 'logcat -d -b events' "$QA_STATE/trace") == 2 ]]; then echo "am_anr: $pkg"; fi
+      if [[ "$QA_MODE" == final_events_failure && $(grep -c 'logcat -d -b events' "$QA_STATE/trace") == 2 ]]; then exit 2; fi
+    fi
+    if [[ "$*" == *--pid=* ]]; then
+      count=$(grep -c "logcat -d --pid=$(cat "$QA_STATE/pid") -v brief" "$QA_STATE/trace" || true)
+      if [[ "$QA_MODE" == late_runtime && $(cat "$QA_STATE/count") == 3 && "$count" == 2 ]]; then echo 'SCRIPT ERROR: final'; fi
+      if [[ "$QA_MODE" == pre_stop_runtime && $(cat "$QA_STATE/count") == 2 && "$count" == 3 ]]; then echo 'SCRIPT ERROR: pre-stop'; fi
+    fi ;;
   *) echo "Unexpected mocked ADB command: $*" >&2; exit 88 ;;
 esac
 '''
@@ -93,6 +104,7 @@ class HostFixtures(unittest.TestCase):
         # Accelerate only this simulated subprocess, not production readiness.
         # The real Python helper/CLI still runs, with its attempt count bound.
         fast_python = """#!/bin/sh
+if [ "$1" = "-" ]; then exec "$QA_PYTHON" "$@"; fi
 exec "$QA_PYTHON" -c 'import runpy, sys, time; time.sleep=lambda seconds: None; sys.argv=sys.argv[1:]; runpy.run_path(sys.argv[0], run_name="__main__")' "$@"
 """
         for name, content in (("adb", MOCK), ("sleep", "#!/bin/sh\nexit 0\n"), ("python3", fast_python)):
@@ -107,7 +119,8 @@ exec "$QA_PYTHON" -c 'import runpy, sys, time; time.sleep=lambda seconds: None; 
         self.out = self.root / "artifacts/android_playable"
         tools = self.root / "tools/qa"
         tools.mkdir(parents=True)
-        shutil.copyfile(HERE / "check_android_playable_frames.py", tools / "check_android_playable_frames.py")
+        for name in ("check_android_playable_frames.py", "android_qa_focus.py"):
+            shutil.copyfile(HERE / name, tools / name)
         image = Image.new("RGB", (2280, 1080), (12, 20, 28))
         draw = ImageDraw.Draw(image)
         for y in range(0, 1080, 32):
@@ -143,6 +156,11 @@ exec "$QA_PYTHON" -c 'import runpy, sys, time; time.sleep=lambda seconds: None; 
             self.assertIn("mock diagnostics", (self.out / f"{stage}-meminfo.txt").read_text())
             self.assertIn("mock diagnostics", (self.out / f"{stage}-gfxinfo.txt").read_text())
         self.assertTrue((self.out / "frame-receipt.json").exists())
+        self.assertEqual((self.out / "stopped-pid-status.txt").read_text().strip(), "1")
+        self.assertEqual((self.out / "final-pid.txt").read_bytes(), (self.out / "relaunch-pid.txt").read_bytes())
+        self.assertEqual(trace.count("logcat -d -b events -v brief\n"), 2)
+        for name in ("final-logcat.txt", "final-events.txt", "final-process-logcat.txt", "pre-stop-process-logcat.txt"):
+            self.assertTrue((self.out / name).is_file())
 
     def test_physical_refused_before_network_changes(self):
         trace = self.run_case("physical")
@@ -261,6 +279,25 @@ exec "$QA_PYTHON" -c 'import runpy, sys, time; time.sleep=lambda seconds: None; 
 
     def test_anr(self):
         self.run_case("anr", "Android reported crash or ANR")
+
+    def test_late_anr(self):
+        self.run_case("late_anr", "Android reported crash or ANR at final boundary")
+        self.assertIn("am_anr", (self.out / "final-events.txt").read_text())
+
+    def test_final_events_failure(self):
+        self.run_case("final_events_failure")
+        self.assertTrue((self.out / "final-events.txt").exists())
+
+    def test_late_runtime(self):
+        self.run_case("late_runtime", "Runtime error at final boundary")
+
+    def test_pre_stop_runtime(self):
+        self.run_case("pre_stop_runtime", "Runtime error before cold stop")
+
+    def test_stop_adb_failure(self):
+        trace = self.run_case("stop_adb_failure", "Force-stop absence not confirmed")
+        self.assertEqual(trace.count("shell am start "), 2)
+        self.assertEqual((self.out / "stopped-pid-status.txt").read_text().strip(), "2")
 
 
 if __name__ == "__main__":

@@ -185,7 +185,15 @@ def audit_mode(root, mode, checkout, apk_sha):
     if mode == 'offline':
         for d, s in stages:
             offline(d, s)
-    require(not any(PACKAGE in line and re.search(r'am_crash|am_anr', line) for line in read(root / 'events.txt').splitlines()), 'Crash or ANR recorded')
+    require(read(root / 'stopped-pid-status.txt') == '1' and not (root / 'stopped-pid.txt').read_bytes(),
+            'Force-stop absence not confirmed')
+    require(read(root / 'final-pid.txt') == cold and audit_boundary(root, 'final') == component,
+            'Final foreground or PID mismatch')
+    require(not RUNTIME_ERROR.search(read(root / 'pre-stop-process-logcat.txt')), 'Runtime error before cold stop')
+    read(root / 'final-logcat.txt')  # Required diagnostic; may contain unrelated processes.
+    for name in ('events.txt', 'final-events.txt'):
+        require(not any(PACKAGE in line and re.search(r'am_crash|am_anr', line) for line in read(root / name).splitlines()),
+                'Crash or ANR recorded: ' + name)
     return dict(pid=pid, relaunch_pid=cold, component=component, cycles=cycles, touches=actions['touches'],
                 system_back=back_report, offline_snapshots=len(stages) if mode == 'offline' else 0)
 

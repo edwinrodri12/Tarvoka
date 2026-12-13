@@ -18,9 +18,10 @@ fi
 printf '%s\n' "$NETWORK_MODE" > "$OUT/network-mode.txt"
 printf '%s\n' "$CYCLES" > "$OUT/requested-cycles.txt"
 collect() {
-  adb logcat -d -v brief > "$ROOT/final-logcat.txt" 2>/dev/null || true
-  adb shell dumpsys activity activities > "$ROOT/final-activities.txt" 2>/dev/null || true
-  adb logcat -d -b events -v brief > "$ROOT/final-events.txt" 2>/dev/null || true
+  # Failure diagnostics must not replace already-checked evidence.
+  [[ -e "$ROOT/final-logcat.txt" ]] || adb logcat -d -v brief > "$ROOT/final-logcat.txt" 2>/dev/null || true
+  [[ -e "$ROOT/final-activities.txt" ]] || adb shell dumpsys activity activities > "$ROOT/final-activities.txt" 2>/dev/null || true
+  [[ -e "$ROOT/final-events.txt" ]] || adb logcat -d -b events -v brief > "$ROOT/final-events.txt" 2>/dev/null || true
 }
 # Network changes below are permitted only in this disposable CI emulator.
 adb shell getprop ro.kernel.qemu > "$OUT/device-qemu.txt"
@@ -295,8 +296,21 @@ PY
   printf '%s\n' 'PASS Android system Back: Settings to Home, same process'
 fi
 OUT="$ROOT"
+# Close the original process only after checking its final runtime log.
+adb logcat -d --pid="$ORIGINAL_PID" -v brief > "$OUT/pre-stop-process-logcat.txt"
+if grep -Ei 'FATAL EXCEPTION|SCRIPT ERROR:|Parse Error:|Assertion failed|Failed to load script|SceneShaderGLES3: Program linking failed|shader failed to compile' "$OUT/pre-stop-process-logcat.txt"; then
+  echo 'Runtime error before cold stop' >&2
+  exit 1
+fi
+[[ "$(adb shell pidof "$PKG" | tr -d '\r')" == "$ORIGINAL_PID" ]]
 adb shell am force-stop "$PKG"
-test -z "$(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r' || true)"
+stop_status=0
+adb shell pidof "$PKG" > "$OUT/stopped-pid.txt" || stop_status=$?
+printf '%s\n' "$stop_status" > "$OUT/stopped-pid-status.txt"
+if [[ "$stop_status" != 1 || -s "$OUT/stopped-pid.txt" ]]; then
+  echo 'Force-stop absence not confirmed' >&2
+  exit 1
+fi
 launch relaunch
 if cmp -s "$OUT/launch-pid.txt" "$OUT/relaunch-pid.txt"; then
   echo 'Expected independent cold relaunch' >&2
@@ -309,6 +323,33 @@ if grep -E 'am_crash|am_anr' "$OUT/events.txt" | grep -F "$PKG"; then
 fi
 network_snapshot final
 python3 tools/qa/check_android_playable_frames.py "$OUT"
+# Terminal evidence is mandatory, not a best-effort EXIT trap after PASS.
+foreground final
+cmp "$OUT/relaunch-pid.txt" "$OUT/final-pid.txt"
+adb shell dumpsys window displays > "$OUT/final-displays.txt"
+python3 - "$OUT" "$COMPONENT" <<'PYFOCUS'
+import sys
+from pathlib import Path
+sys.path.insert(0, 'tools/qa')
+from android_qa_focus import foreground_component
+root = Path(sys.argv[1])
+if foreground_component((root/'final-activities.txt').read_text(),
+                        (root/'final-displays.txt').read_text()) != sys.argv[2]:
+    raise SystemExit('Final foreground activity changed')
+PYFOCUS
+adb logcat -d --pid="$(cat "$OUT/final-pid.txt")" -v brief > "$OUT/final-process-logcat.txt"
+if grep -Ei 'FATAL EXCEPTION|SCRIPT ERROR:|Parse Error:|Assertion failed|Failed to load script|SceneShaderGLES3: Program linking failed|shader failed to compile' "$OUT/final-process-logcat.txt"; then
+  echo 'Runtime error at final boundary' >&2
+  exit 1
+fi
+adb logcat -d -v brief > "$OUT/final-logcat.txt"
+adb logcat -d -b events -v brief > "$OUT/final-events.txt"
+if grep -E 'am_crash|am_anr' "$OUT/final-events.txt" | grep -F "$PKG"; then
+  echo 'Android reported crash or ANR at final boundary' >&2
+  exit 1
+fi
+[[ "$(adb shell pidof "$PKG" | tr -d '\r')" == "$(cat "$OUT/final-pid.txt")" ]]
+trap - EXIT
 if [[ "$NETWORK_MODE" == offline ]]; then
   printf '%s\n' 'PASS Android offline lifecycle: airplane mode enabled, Wi-Fi disabled and no active default network at every launch boundary'
 fi

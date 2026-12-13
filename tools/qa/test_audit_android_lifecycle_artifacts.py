@@ -89,6 +89,12 @@ def fixture(root):
         stage(d, 'relaunch', '200', home)
         write_boundary(d, 'launch', ready=True)
         write_boundary(d, 'relaunch', ready=True)
+        write_boundary(d, 'final')
+        write(d/'final-pid.txt', '200')
+        write(d/'stopped-pid-status.txt', '1')
+        (d/'stopped-pid.txt').write_bytes(b'')
+        for name in ('pre-stop-process-logcat.txt', 'final-logcat.txt', 'final-events.txt'):
+            write(d/name, '')
         (d / 'resume.png').write_bytes(home[0])
         write(d / 'frame-receipt.json', json.dumps(check_frames(d, QA_VIEWPORT)))
         if d.name == 'offline':
@@ -306,6 +312,17 @@ class AuditTests(unittest.TestCase):
         data = json.loads(path.read_text())
         data['frames']['launch']['width'] = 960
         self.check_mutation(path, json.dumps(data).encode())
+
+    def test_terminal_boundary_rejects_late_failure(self):
+        _, _, n, _ = self.dirs
+        for name, value in [('final-events.txt', f'am_anr {PACKAGE}'.encode()),
+                            ('final-process-logcat.txt', b'SCRIPT ERROR: late'),
+                            ('pre-stop-process-logcat.txt', b'Parse Error: late'),
+                            ('final-pid.txt', b'999'), ('stopped-pid-status.txt', b'2'),
+                            ('stopped-pid.txt', b'100'), ('final-logcat.txt', None),
+                            ('final-displays.txt', b'mCurrentFocus=null')]:
+            with self.subTest(name=name):
+                self.check_mutation(n/name, value)
 
     def test_reject_mutations(self):
         a,b,n,o = self.dirs
