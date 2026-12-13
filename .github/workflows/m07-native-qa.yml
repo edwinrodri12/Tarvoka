@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'scripts/ui/M07LandingShipV1.gd'
+      - 'scripts/ui/M07Inspection*V16.gd'
+      - 'scripts/ui/M07StudioFrameV16.gd'
+      - 'tests/diagnose_m07*_v16.gd'
       - 'scripts/ui/M07StudioControlsV1.gd'
       - 'scripts/ui/BattleTerrain3D.gd'
       - 'scripts/ui/Battle3DMapView.gd'
@@ -36,6 +39,9 @@ on:
     branches: [main, integration/m07-v13-studio-20261202]
     paths:
       - 'scripts/ui/M07LandingShipV1.gd'
+      - 'scripts/ui/M07Inspection*V16.gd'
+      - 'scripts/ui/M07StudioFrameV16.gd'
+      - 'tests/diagnose_m07*_v16.gd'
       - 'scripts/ui/M07StudioControlsV1.gd'
       - 'scripts/ui/BattleTerrain3D.gd'
       - 'scripts/ui/Battle3DMapView.gd'
