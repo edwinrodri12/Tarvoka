@@ -26,7 +26,7 @@ jobs:
       - name: Validate Python authority, projection and signed identity boundary
         run: |
           cd backend/postgres
-          /tmp/tarvoka-auth-venv/bin/python -m unittest -v test_authority_worker test_godot_process_engine test_projection_worker test_projection_process test_match_service test_token_verifier test_http_adapter test_invitation_service test_invitation_routes
+          /tmp/tarvoka-auth-venv/bin/python -m unittest -v test_authority_worker test_godot_process_engine test_projection_worker test_projection_process test_match_service test_token_verifier test_http_adapter test_invitation_service test_invitation_routes test_persistent_engine
   joint:
     runs-on: ubuntu-22.04
     timeout-minutes: 12
@@ -74,5 +74,5 @@ jobs:
       - name: Exercise real engine and database together
         run: |
           set -euo pipefail
-          timeout --signal=TERM --kill-after=5s 240s /tmp/tarvoka-joint-venv/bin/python backend/postgres/test_joint_online_acceptance.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --root . 2>&1 | tee /tmp/online-joint.log
+          timeout --signal=TERM --kill-after=5s 240s /tmp/tarvoka-joint-venv/bin/python backend/postgres/test_joint_online_acceptance.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --root . --persistent 2>&1 | tee /tmp/online-joint.log
           grep -Fx 'PASS joint online integration: Godot, PostgreSQL, privacy, replay and concurrent CAS' /tmp/online-joint.log
