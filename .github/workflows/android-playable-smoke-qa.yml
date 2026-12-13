@@ -12,6 +12,15 @@ on:
       - 'tools/qa/test_android_repeated_host.py'
       - 'tools/qa/audit_android_lifecycle_artifacts.py'
       - 'tools/qa/test_audit_android_lifecycle_artifacts.py'
+      - 'tests/test_android_active_battle_reference.gd'
+      - 'tools/qa/android_active_battle_lifecycle.py'
+      - 'tools/qa/test_android_active_battle_host.py'
+      - 'scripts/ui/TouchBoard.gd'
+      - 'scripts/ui/ImmersiveBattleHud.gd'
+      - 'scripts/ui/CommandMenu.gd'
+      - 'scripts/core/SaveStore.gd'
+      - 'scripts/core/SaveCodec.gd'
+      - 'scripts/core/BattleSession.gd'
       - 'scripts/ui/Main.gd'
       - 'scripts/ui/HomeMenu.gd'
       - 'scripts/ui/SettingsHomeScreen.gd'
@@ -58,6 +67,7 @@ jobs:
           python3 tools/qa/test_check_android_menu_transition.py
           python3 tools/qa/test_android_repeated_host.py
           python3 tools/qa/test_audit_android_lifecycle_artifacts.py
+          python3 tools/qa/test_android_active_battle_host.py
       - name: Export actual playable Main scene to isolated x86_64 package
         shell: bash
         env:
@@ -90,6 +100,16 @@ jobs:
           timeout 120s "$ENGINE" --headless --path . --script res://tools/export_unit_atlas.gd
           timeout 300s "$ENGINE" --headless --editor --path . --import --quit 2>&1 | tee artifacts/android_playable/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' artifacts/android_playable/import.log; then exit 1; fi
+          # Generate reference with real Main and isolated user data after
+          # importing the exact checkout; no instrumentation in the APK.
+          mkdir -p lifecycle-input
+          export TARVOKA_BATTLE_REFERENCE="$PWD/lifecycle-input/battle-reference.json"
+          python3 tools/run_isolated_godot_qa.py --godot "$ENGINE" \
+            --timeout 120 --require-receipt tests/test_android_active_battle_reference.gd \
+            'PASS active battle reference: real controls, three legal turns, manual and automatic save parity' \
+            tests/test_android_active_battle_reference.gd | tee artifacts/android_playable/battle-reference.log
+          test -s "$TARVOKA_BATTLE_REFERENCE"
+          (cd lifecycle-input && sha256sum battle-reference.json > battle-reference.sha256)
           APK=build/TARVOKA-playable-emulator-qa.apk
           timeout 300s "$ENGINE" --headless --path . --export-debug Android "$APK" 2>&1 | tee artifacts/android_playable/export.log
           if grep -E 'ERROR:|Assertion failed|Parse Error:' artifacts/android_playable/export.log; then exit 1; fi
@@ -220,5 +240,49 @@ jobs:
         with:
           name: playable-lifecycle-independent-audit
           path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
+
+  active-battle:
+    needs: build-once
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: playable-lifecycle-one-apk
+          path: lifecycle-input
+      - name: Verify shared APK, reference and source checkout
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/active_battle
+          (cd lifecycle-input && sha256sum --check apk.sha256 && sha256sum --check battle-reference.sha256)
+          test "$(cat lifecycle-input/source_commit.txt)" = "$(git rev-parse HEAD)"
+          cp lifecycle-input/{source_commit.txt,apk.sha256,battle-reference.sha256,battle-reference.json} artifacts/active_battle/
+          python3 -m pip install Pillow==11.3.0
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - name: Three real touch turns across active-battle resume and cold restore
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: python3 tools/qa/android_active_battle_lifecycle.py lifecycle-input/TARVOKA-playable-emulator-qa.apk lifecycle-input/battle-reference.json artifacts/active_battle/android
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playable-active-battle-evidence
+          path: artifacts/active_battle/
           if-no-files-found: warn
           retention-days: 14
