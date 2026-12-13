@@ -88,6 +88,23 @@ on:
       - "tools/check_guard_body_preset_webgl.cjs"
       - "tools/check_guard_preset_entry_webgl.cjs"
       - "tools/studio_shared_browser/*.cjs"
+      - "tools/studio_shared_browser/*.sh"
+      - "tools/studio_shared_browser/independent-manifest.py"
+      - "tools/check_guard_mask_studio_modes_webgl.cjs"
+      - "tools/review_guard_mask_studio_modes.py"
+      - "tools/test_review_guard_mask_studio_modes.py"
+      - "tools/check_guard_ear_panel_webgl.cjs"
+      - "tools/review_guard_ear_panel_webgl.py"
+      - "tools/check_guard_visor_laminate_webgl.cjs"
+      - "tools/review_guard_visor_laminate_webgl.py"
+      - "tools/check_guard_chest_panel_webgl.cjs"
+      - "tools/review_guard_chest_panel_webgl.py"
+      - "tools/check_guard_pack_textile_webgl.cjs"
+      - "tools/review_guard_pack_textile_webgl.py"
+      - "tools/check_guard_shoulder_panel_webgl.cjs"
+      - "tools/review_guard_shoulder_panel_webgl.py"
+      - "tools/run_guard_shoulder_shared.sh"
+      - "tools/run_guard_shoulder_public.sh"
       - "tools/test_guard_preset_entry_webgl.cjs"
       - "tools/review_guard_body_preset_webgl.py"
       - "tools/test_review_guard_body_preset_webgl.py"
@@ -459,6 +476,23 @@ on:
       - "tools/check_guard_body_preset_webgl.cjs"
       - "tools/check_guard_preset_entry_webgl.cjs"
       - "tools/studio_shared_browser/*.cjs"
+      - "tools/studio_shared_browser/*.sh"
+      - "tools/studio_shared_browser/independent-manifest.py"
+      - "tools/check_guard_mask_studio_modes_webgl.cjs"
+      - "tools/review_guard_mask_studio_modes.py"
+      - "tools/test_review_guard_mask_studio_modes.py"
+      - "tools/check_guard_ear_panel_webgl.cjs"
+      - "tools/review_guard_ear_panel_webgl.py"
+      - "tools/check_guard_visor_laminate_webgl.cjs"
+      - "tools/review_guard_visor_laminate_webgl.py"
+      - "tools/check_guard_chest_panel_webgl.cjs"
+      - "tools/review_guard_chest_panel_webgl.py"
+      - "tools/check_guard_pack_textile_webgl.cjs"
+      - "tools/review_guard_pack_textile_webgl.py"
+      - "tools/check_guard_shoulder_panel_webgl.cjs"
+      - "tools/review_guard_shoulder_panel_webgl.py"
+      - "tools/run_guard_shoulder_shared.sh"
+      - "tools/run_guard_shoulder_public.sh"
       - "tools/test_guard_preset_entry_webgl.cjs"
       - "tools/review_guard_body_preset_webgl.py"
       - "tools/test_review_guard_body_preset_webgl.py"
@@ -558,6 +592,14 @@ jobs:
       studio_bundle: ${{ steps.studio_identity.outputs.bundle_sha256 }}
       m02_replay_sha256: ${{ steps.m02_browser.outputs.replay_sha256 }}
       guard_navigation_sha256: ${{ steps.studio_identity.outputs.guard_navigation_sha256 }}
+      guard_mask_studio_modes_sha256: ${{ steps.studio_identity.outputs.guard_mask_studio_modes_sha256 }}
+      guard_ear_panel_sha256: ${{ steps.studio_identity.outputs.guard_ear_panel_sha256 }}
+      guard_visor_laminate_sha256: ${{ steps.studio_identity.outputs.guard_visor_laminate_sha256 }}
+      guard_chest_panel_sha256: ${{ steps.studio_identity.outputs.guard_chest_panel_sha256 }}
+      guard_pack_textile_sha256: ${{ steps.studio_identity.outputs.guard_pack_textile_sha256 }}
+      guard_shoulder_panel_sha256: ${{ steps.studio_identity.outputs.guard_shoulder_panel_sha256 }}
+      guard_helmet_panel_sha256: ${{ steps.studio_identity.outputs.guard_helmet_panel_sha256 }}
+      guard_independent_programs_sha256: ${{ steps.guard_gate_programs.outputs.sha256 }}
       guard_preset_entry_sha256: ${{ steps.studio_identity.outputs.guard_preset_entry_sha256 }}
       a07_edition: ${{ steps.studio_identity.outputs.a07_edition }}
       a08_edition: ${{ steps.studio_identity.outputs.a08_edition }}
@@ -636,9 +678,24 @@ jobs:
             tools/studio_shared_browser/guard.cjs
             tools/studio_shared_browser/medic.cjs
             tools/studio_shared_browser/sniper.cjs
+            tools/studio_shared_browser/mask-shared.sh
+            tools/studio_shared_browser/ear-shared.sh
+            tools/studio_shared_browser/visor-shared.sh
+            tools/studio_shared_browser/chest-shared.sh
+            tools/studio_shared_browser/pack-shared.sh
+            tools/studio_shared_browser/mask-public.sh
+            tools/studio_shared_browser/ear-public.sh
+            tools/studio_shared_browser/visor-public.sh
+            tools/studio_shared_browser/chest-public.sh
+            tools/studio_shared_browser/pack-public.sh
+            tools/studio_shared_browser/source-prep.sh
+            tools/studio_shared_browser/independent-manifest.py
+            tools/studio_shared_browser/pointer-shared.sh
+            tools/studio_shared_browser/full-body-shared.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Seal extracted infantry browser helpers before source assembly
+        id: guard_gate_programs
         shell: bash
         env:
           EXPECTED_WORKFLOW_SHA: ${{ github.workflow_sha }}
@@ -658,6 +715,23 @@ jobs:
           done
           sha256sum /tmp/tarvoka-studio-browser-helpers/*.cjs > /tmp/tarvoka-studio-browser-helpers.sha256
           sha256sum -c /tmp/tarvoka-studio-browser-helpers.sha256
+          mkdir -p /tmp/tarvoka-guard-gate-programs
+          for file in mask-shared.sh ear-shared.sh visor-shared.sh chest-shared.sh pack-shared.sh mask-public.sh ear-public.sh visor-public.sh chest-public.sh pack-public.sh source-prep.sh independent-manifest.py pointer-shared.sh full-body-shared.sh; do
+            rel="tools/studio_shared_browser/$file"
+            source="studio-browser-workflow-source/$rel"
+            dest="/tmp/tarvoka-guard-gate-programs/$file"
+            test -s "$source"
+            git -C studio-browser-workflow-source show "HEAD:$rel" | cmp - "$source"
+            cp "$source" "$dest"
+            cmp "$source" "$dest"
+            case "$file" in
+              *.sh) bash -n "$dest";;
+              *.py) python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' "$dest";;
+              *) exit 1;;
+            esac
+          done
+          (cd /tmp/tarvoka-guard-gate-programs && sha256sum *.sh *.py > SHA256SUMS && sha256sum -c SHA256SUMS)
+          echo "sha256=$(sha256sum /tmp/tarvoka-guard-gate-programs/SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           rm -rf studio-browser-workflow-source
       - name: Include V15 source PNGs in the HQ 3D showroom before import
         shell: bash
@@ -1673,6 +1747,8 @@ jobs:
               exit 1
             fi
           fi
+          (cd /tmp/tarvoka-guard-gate-programs && sha256sum -c SHA256SUMS)
+          bash /tmp/tarvoka-guard-gate-programs/source-prep.sh
           # The full-body replay must run on the actual combined export, not
           # just the branch-local Web Studio package. Preserve exact tools.
           if grep -Fq 'res://scripts/ui/InfantryGuardBodyPreset.gd' scripts/ui/BastionStudioAdapter.gd; then
@@ -4390,6 +4466,9 @@ jobs:
                   assert pointer_replay.is_file() and 'guard_jaw_sha256' in info and 'guard_lower_mask_sha256' in info
                   info["guard_pointer_audit_sha256"] = hashlib.sha256(pointer_audit.read_bytes()).hexdigest()
                   info["guard_pointer_replay_sha256"] = hashlib.sha256(pointer_replay.read_bytes()).hexdigest()
+              subprocess.check_call(['sha256sum','-c','SHA256SUMS'],cwd='/tmp/tarvoka-guard-gate-programs')
+              program=Path('/tmp/tarvoka-guard-gate-programs/independent-manifest.py')
+              exec(compile(program.read_bytes(),str(program),'exec'),globals())
           else:
               assert 'func _guard_entry_evidence()' not in adapter_text, 'Missing required Guard provenance receipt'
           m02_source = Path('scripts/ui/M02MissileBoatV1.gd')
@@ -4629,6 +4708,13 @@ jobs:
               output.write('m03_controls_sha256=' + info.get('m03_controls_sha256', '') + '\n')
               output.write('m03_frame_sha256=' + info.get('m03_frame_sha256', '') + '\n')
               output.write('guard_navigation_sha256=' + info.get('guard_navigation_sha256', '') + '\n')
+              output.write('guard_mask_studio_modes_sha256=' + info.get('guard_mask_studio_modes_sha256', '') + '\n')
+              output.write('guard_ear_panel_sha256=' + info.get('guard_ear_panel_sha256', '') + '\n')
+              output.write('guard_visor_laminate_sha256=' + info.get('guard_visor_laminate_sha256', '') + '\n')
+              output.write('guard_chest_panel_sha256=' + info.get('guard_chest_panel_sha256', '') + '\n')
+              output.write('guard_pack_textile_sha256=' + info.get('guard_pack_textile_sha256', '') + '\n')
+              output.write('guard_shoulder_panel_sha256=' + info.get('guard_shoulder_panel_sha256', '') + '\n')
+              output.write('guard_helmet_panel_sha256=' + info.get('guard_helmet_panel_sha256', '') + '\n')
               output.write('guard_preset_entry_sha256=' + info.get('guard_preset_entry_sha256', '') + '\n')
               output.write('a07_edition=' + info.get('a07', '') + '\n')
               output.write('a08_edition=' + info.get('a08', '') + '\n')
@@ -5083,79 +5169,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if ! grep -Fq 'func _guard_web_controls_snapshot' scripts/ui/BastionStudioAdapter.gd; then
-            echo 'Historical Studio has no experimental control evidence'
-            exit 0
-          fi
-          test -s /tmp/tarvoka-guard-lower-face-webgl.cjs
-          sha256sum -c /tmp/tarvoka-guard-lower-face-webgl.sha256
-          mkdir -p build/qa/guard-lower-face-webgl
-          cp /tmp/tarvoka-guard-lower-face-webgl.cjs /tmp/tarvoka-guard-lower-face-webgl.sha256 build/web/studio-version.json build/qa/guard-lower-face-webgl/
-          python3 -m http.server 8139 --directory build/web > /tmp/guard-lower-face-http.log 2>&1 &
-          server=$!
-          trap 'kill "$server" 2>/dev/null || true' EXIT
-          for attempt in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:8139/studio-version.json -o /dev/null; then break; fi
-            sleep 1
-          done
-          curl -fsS http://127.0.0.1:8139/studio-version.json -o /dev/null
-          node /tmp/tarvoka-guard-lower-face-webgl.cjs 2>&1 | tee build/qa/guard-lower-face-webgl/pointer.log
-          grep -Fq 'PASS GUARD LOWER FACE REAL WEBGL POINTER' build/qa/guard-lower-face-webgl/pointer.log
-          if test -s /tmp/tarvoka-guard-pointer-audit.py; then
-            test -x /tmp/tarvoka-guard-audit-venv/bin/python
-            /tmp/tarvoka-guard-audit-venv/bin/python /tmp/tarvoka-guard-pointer-audit.py build/qa/guard-lower-face-webgl --commit "$(cat /tmp/tarvoka-studio-source-sha)" --bundle build/web/index.pck > /tmp/guard-pointer-independent.json
-            python3 - <<'PY'
-          import json
-          from pathlib import Path
-          receipt = json.loads(Path('/tmp/guard-pointer-independent.json').read_text())
-          assert receipt['strict'] is True and receipt['bundle_checked'] is True
-          print('PASS independent Guard pointer raster and activation proof')
-          PY
-            cp /tmp/guard-pointer-independent.json /tmp/tarvoka-guard-pointer-audit.py build/qa/guard-lower-face-webgl/
-          elif grep -Fq '"guard_pointer_audit_sha256"' build/web/studio-version.json; then
-            echo 'Missing required independent Guard pointer audit' >&2
-            exit 1
-          fi
+          (cd /tmp/tarvoka-guard-gate-programs && sha256sum -c SHA256SUMS)
+          bash /tmp/tarvoka-guard-gate-programs/pointer-shared.sh
       - name: Verify all twelve Guard finishes on the exact combined Pages package
         shell: bash
         run: |
           set -euo pipefail
-          if ! grep -Fq 'res://scripts/ui/InfantryGuardBodyPreset.gd' scripts/ui/BastionStudioAdapter.gd; then
-            if grep -Fq '"guard_preset_sha256"' build/web/studio-version.json; then
-              echo '::error::Guard preset manifest without runtime dependency' >&2
-              exit 1
-            fi
-            exit 0
-          fi
-          test -s /tmp/tarvoka-guard-preset-tools.sha256
-          sha256sum -c /tmp/tarvoka-guard-preset-tools.sha256
-          out=build/qa/guard-body-preset-webgl
-          mkdir -p "$out"
-          cp build/web/studio-version.json build/web/index.pck "$out/"
-          test -x /tmp/tarvoka-guard-audit-venv/bin/python
-          /tmp/tarvoka-guard-audit-venv/bin/python -m unittest discover -s tools -p test_review_guard_body_preset_webgl.py -v 2>&1 | tee "$out/auditor-contract.log"
-          python3 -m http.server 8139 --bind 127.0.0.1 --directory build/web > /tmp/guard-body-preset-http.log 2>&1 &
-          server=$!
-          trap 'kill "$server" 2>/dev/null || true' EXIT
-          for attempt in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:8139/studio-version.json -o /dev/null; then break; fi
-            sleep 1
-          done
-          curl -fsS http://127.0.0.1:8139/studio-version.json -o /dev/null
-          GUARD_MODE_BASE=http://127.0.0.1:8139/ GUARD_MODE_MANIFEST=build/web/studio-version.json GUARD_MODE_PCK=build/web/index.pck node tools/check_guard_body_preset_webgl.cjs 2>&1 | tee "$out/pointer.log"
-          grep -Fq 'PASS GUARD BODY PRESET REAL WEBGL POINTER' "$out/pointer.log"
-          GITHUB_SHA="$(cat /tmp/tarvoka-studio-source-sha)" /tmp/tarvoka-guard-audit-venv/bin/python tools/review_guard_body_preset_webgl.py 2>&1 | tee "$out/independent-audit.log"
-          grep -Fq 'PASS independent Guard preset raster and pointer audit' "$out/independent-audit.log"
-          sha256sum -c /tmp/tarvoka-guard-preset-tools.sha256
-          cmp "$out/index.pck" build/web/index.pck
-          cmp "$out/studio-version.json" build/web/studio-version.json
-          cp /tmp/tarvoka-guard-preset-tools.sha256 "$out/"
-          mkdir -p build/qa/guard-preset-entry
-          node tools/check_guard_preset_entry_webgl.cjs 2>&1 | tee build/qa/guard-preset-entry/browser.log
-          grep -Fq 'PASS GUARD FULL BODY DIRECT MENU ENTRY' build/qa/guard-preset-entry/browser.log
-          mkdir -p build/qa/guard-preset-entry-replay
-          cp tools/check_guard_preset_entry_webgl.cjs build/web/studio-version.json build/qa/guard-preset-entry-replay/
-          (cd build/qa/guard-preset-entry-replay && sha256sum check_guard_preset_entry_webgl.cjs studio-version.json > SHA256SUMS)
+          (cd /tmp/tarvoka-guard-gate-programs && sha256sum -c SHA256SUMS)
+          bash /tmp/tarvoka-guard-gate-programs/full-body-shared.sh
       - name: Preserve tested Guard full-body menu entry
         if: steps.studio_identity.outputs.guard_preset_entry_sha256 != ''
         uses: actions/upload-artifact@v4
@@ -5177,6 +5198,151 @@ jobs:
           name: tarvoka-guard-body-preset-webgl
           path: build/qa/guard-body-preset-webgl/
           if-no-files-found: ignore
+          retention-days: 14
+      - name: Verify optional Guard four-mode mask using actual shared export
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd /tmp/tarvoka-guard-gate-programs && sha256sum -c SHA256SUMS)
+          bash /tmp/tarvoka-guard-gate-programs/mask-shared.sh
+      - name: Preserve exact tested Guard four-mode replay for public confirmation
+        if: steps.studio_identity.outputs.guard_mask_studio_modes_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-mask-mode-replay
+          path: build/qa/guard-mask-mode-replay/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Archive optional Guard four-mode mask WebGL evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-mask-studio-modes-webgl
+          path: build/qa/guard-mask-studio-webgl/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Verify optional Guard ear and helmet PBR in actual shared export
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd /tmp/tarvoka-guard-gate-programs && sha256sum -c SHA256SUMS)
+          bash /tmp/tarvoka-guard-gate-programs/ear-shared.sh
+      - name: Preserve exact tested Guard panel replay for public confirmation
+        if: steps.studio_identity.outputs.guard_ear_panel_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-ear-panel-replay
+          path: build/qa/guard-ear-panel-replay/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Archive optional Guard ear and helmet WebGL evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-ear-panel-webgl
+          path: build/qa/guard-ear-panel-webgl/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Verify optional Guard optical visor in actual shared export
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd /tmp/tarvoka-guard-gate-programs && sha256sum -c SHA256SUMS)
+          bash /tmp/tarvoka-guard-gate-programs/visor-shared.sh
+      - name: Preserve exact tested Guard optical replay for public confirmation
+        if: steps.studio_identity.outputs.guard_visor_laminate_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-visor-laminate-replay
+          path: build/qa/guard-visor-laminate-replay/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Archive optional Guard optical visor WebGL evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-visor-laminate-webgl
+          path: build/qa/guard-visor-laminate-webgl/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Verify optional Guard chest panel in actual shared export
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd /tmp/tarvoka-guard-gate-programs && sha256sum -c SHA256SUMS)
+          bash /tmp/tarvoka-guard-gate-programs/chest-shared.sh
+      - name: Preserve exact tested Guard chest replay for public confirmation
+        if: steps.studio_identity.outputs.guard_chest_panel_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-chest-panel-replay
+          path: build/qa/guard-chest-panel-replay/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Archive optional Guard chest panel WebGL evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-chest-panel-webgl
+          path: build/qa/guard-chest-panel-webgl/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Verify optional Guard pack textile in actual shared export
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd /tmp/tarvoka-guard-gate-programs && sha256sum -c SHA256SUMS)
+          bash /tmp/tarvoka-guard-gate-programs/pack-shared.sh
+      - name: Preserve exact tested Guard pack textile replay for public confirmation
+        if: steps.studio_identity.outputs.guard_pack_textile_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-pack-textile-replay
+          path: build/qa/guard-pack-textile-replay/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Archive optional Guard pack textile WebGL evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-pack-textile-webgl
+          path: build/qa/guard-pack-textile-webgl/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Verify optional Guard shoulder panel in actual shared export
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! grep -Fq '"guard_shoulder_panel_sha256"' build/web/studio-version.json; then
+            if grep -Fq 'InfantryGuardShoulderPanelReview.gd' scripts/ui/BastionStudioAdapter.gd; then exit 1; fi
+            exit 0
+          fi
+          panel=/tmp/tarvoka-guard-shoulder-panel-replay
+          (cd "$panel" && sha256sum -c SHA256SUMS)
+          python3 -c 'import hashlib,json,sys; from pathlib import Path; p,m,k=sys.argv[1:]; assert hashlib.sha256(Path(p).read_bytes()).hexdigest()==json.loads(Path(m).read_text())[k]' "$panel/run_guard_shoulder_shared.sh" build/web/studio-version.json guard_shoulder_shared_gate_sha256
+          bash "$panel/run_guard_shoulder_shared.sh"
+      - name: Preserve exact tested Guard shoulder panel replay for public confirmation
+        if: steps.studio_identity.outputs.guard_shoulder_panel_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-shoulder-panel-replay
+          path: build/qa/guard-shoulder-panel-replay/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Archive optional Guard shoulder panel WebGL evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-shoulder-panel-webgl
+          path: build/qa/guard-shoulder-panel-webgl/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Archive exact independent Guard gate programs
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-independent-gate-programs
+          path: /tmp/tarvoka-guard-gate-programs/
+          if-no-files-found: error
           retention-days: 14
       - name: Archive real Guard experimental WebGL pointer comparison
         if: always()
@@ -6297,6 +6463,230 @@ jobs:
           name: tarvoka-guard-preset-entry-public
           path: /tmp/guard-preset-entry-public/
           if-no-files-found: error
+      - name: Retrieve exact independent Guard gate programs
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-guard-independent-gate-programs
+          path: /tmp/tarvoka-guard-gate-programs
+      - name: Verify independent Guard executable archive
+        shell: bash
+        env:
+          EXPECTED_GUARD_PROGRAMS: ${{ needs.build.outputs.guard_independent_programs_sha256 }}
+        run: |
+          set -euo pipefail
+          cd /tmp/tarvoka-guard-gate-programs
+          test "$(sha256sum SHA256SUMS | cut -d' ' -f1)" = "$EXPECTED_GUARD_PROGRAMS"
+          test "$(wc -l < SHA256SUMS)" -eq 14
+          sha256sum -c SHA256SUMS
+      - name: Retrieve exact tested Guard four-mode browser replay
+        if: needs.build.outputs.guard_mask_studio_modes_sha256 != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-guard-mask-mode-replay
+          path: /tmp/guard-mask-mode-tested
+      - name: Confirm actual public Guard four-mode mask desktop and landscape
+        id: guard_mask_mode_public
+        if: needs.build.outputs.guard_mask_studio_modes_sha256 != ''
+        shell: bash
+        env:
+          GUARD_MODE_BASE: https://edwinrodri12.github.io/Tarvoka/
+          GUARD_MODE_MANIFEST: /tmp/guard-mask-mode-tested/studio-version.json
+          GUARD_MODE_PCK: /tmp/guard-public-index.pck
+          GUARD_MODE_SOURCE: /tmp/guard-mask-mode-tested/InfantryGuardMaskStudioModes.gd
+          GUARD_MODE_EVIDENCE: /tmp/guard-mask-mode-public
+          EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
+          EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
+          EXPECTED_MASK: ${{ needs.build.outputs.guard_mask_studio_modes_sha256 }}
+        run: |
+          set -euo pipefail
+          (cd /tmp/tarvoka-guard-gate-programs && sha256sum -c SHA256SUMS)
+          bash /tmp/tarvoka-guard-gate-programs/mask-public.sh
+      - name: Archive public Guard four-mode mask confirmation
+        if: always() && steps.guard_mask_mode_public.outcome != 'skipped' && needs.build.outputs.guard_mask_studio_modes_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-mask-mode-public-confirmation
+          path: /tmp/guard-mask-mode-public/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Retrieve exact tested Guard ear and helmet panel replay
+        if: needs.build.outputs.guard_ear_panel_sha256 != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-guard-ear-panel-replay
+          path: /tmp/guard-ear-panel-tested
+      - name: Confirm actual public Guard ear and helmet PBR desktop and landscape
+        id: guard_ear_panel_public
+        if: needs.build.outputs.guard_ear_panel_sha256 != ''
+        shell: bash
+        env:
+          GUARD_MODE_BASE: https://edwinrodri12.github.io/Tarvoka/
+          GUARD_MODE_MANIFEST: /tmp/guard-ear-panel-tested/studio-version.json
+          GUARD_MODE_PCK: /tmp/guard-public-index.pck
+          GUARD_MODE_SOURCE: /tmp/guard-ear-panel-tested/InfantryGuardEarPanelReview.gd
+          GUARD_MODE_EVIDENCE: /tmp/guard-ear-panel-public
+          EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
+          EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
+          EXPECTED_EAR: ${{ needs.build.outputs.guard_ear_panel_sha256 }}
+          EXPECTED_HELMET: ${{ needs.build.outputs.guard_helmet_panel_sha256 }}
+        run: |
+          set -euo pipefail
+          (cd /tmp/tarvoka-guard-gate-programs && sha256sum -c SHA256SUMS)
+          bash /tmp/tarvoka-guard-gate-programs/ear-public.sh
+      - name: Archive public Guard ear and helmet panel confirmation
+        if: always() && steps.guard_ear_panel_public.outcome != 'skipped' && needs.build.outputs.guard_ear_panel_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-ear-panel-public-confirmation
+          path: /tmp/guard-ear-panel-public/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Retrieve exact tested Guard optical visor replay
+        if: needs.build.outputs.guard_visor_laminate_sha256 != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-guard-visor-laminate-replay
+          path: /tmp/guard-visor-laminate-tested
+      - name: Confirm actual public Guard optical visor desktop and landscape
+        id: guard_visor_laminate_public
+        if: needs.build.outputs.guard_visor_laminate_sha256 != ''
+        shell: bash
+        env:
+          GUARD_MODE_BASE: https://edwinrodri12.github.io/Tarvoka/
+          GUARD_MODE_MANIFEST: /tmp/guard-visor-laminate-tested/studio-version.json
+          GUARD_MODE_PCK: /tmp/guard-public-index.pck
+          GUARD_MODE_SOURCE: /tmp/guard-visor-laminate-tested/InfantryGuardVisorLaminateReview.gd
+          GUARD_MODE_EVIDENCE: /tmp/guard-visor-laminate-public
+          EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
+          EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
+          EXPECTED_VISOR: ${{ needs.build.outputs.guard_visor_laminate_sha256 }}
+          EXPECTED_HELMET: ${{ needs.build.outputs.guard_helmet_panel_sha256 }}
+          EXPECTED_EAR: ${{ needs.build.outputs.guard_ear_panel_sha256 }}
+        run: |
+          set -euo pipefail
+          (cd /tmp/tarvoka-guard-gate-programs && sha256sum -c SHA256SUMS)
+          bash /tmp/tarvoka-guard-gate-programs/visor-public.sh
+      - name: Archive public Guard optical visor confirmation
+        if: always() && steps.guard_visor_laminate_public.outcome != 'skipped' && needs.build.outputs.guard_visor_laminate_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-visor-laminate-public-confirmation
+          path: /tmp/guard-visor-laminate-public/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Retrieve exact tested Guard chest panel replay
+        if: needs.build.outputs.guard_chest_panel_sha256 != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-guard-chest-panel-replay
+          path: /tmp/guard-chest-panel-tested
+      - name: Confirm actual public Guard chest panel desktop and landscape
+        id: guard_chest_panel_public
+        if: needs.build.outputs.guard_chest_panel_sha256 != ''
+        shell: bash
+        env:
+          GUARD_MODE_BASE: https://edwinrodri12.github.io/Tarvoka/
+          GUARD_MODE_MANIFEST: /tmp/guard-chest-panel-tested/studio-version.json
+          GUARD_MODE_PCK: /tmp/guard-public-index.pck
+          GUARD_MODE_SOURCE: /tmp/guard-chest-panel-tested/InfantryGuardChestPanelReview.gd
+          GUARD_MODE_EVIDENCE: /tmp/guard-chest-panel-public
+          EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
+          EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
+          EXPECTED_CHEST: ${{ needs.build.outputs.guard_chest_panel_sha256 }}
+          EXPECTED_VISOR: ${{ needs.build.outputs.guard_visor_laminate_sha256 }}
+          EXPECTED_HELMET: ${{ needs.build.outputs.guard_helmet_panel_sha256 }}
+          EXPECTED_EAR: ${{ needs.build.outputs.guard_ear_panel_sha256 }}
+        run: |
+          set -euo pipefail
+          (cd /tmp/tarvoka-guard-gate-programs && sha256sum -c SHA256SUMS)
+          bash /tmp/tarvoka-guard-gate-programs/chest-public.sh
+      - name: Archive public Guard chest panel confirmation
+        if: always() && steps.guard_chest_panel_public.outcome != 'skipped' && needs.build.outputs.guard_chest_panel_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-chest-panel-public-confirmation
+          path: /tmp/guard-chest-panel-public/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Retrieve exact tested Guard pack textile replay
+        if: needs.build.outputs.guard_pack_textile_sha256 != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-guard-pack-textile-replay
+          path: /tmp/guard-pack-textile-tested
+      - name: Confirm actual public Guard pack textile desktop and landscape
+        id: guard_pack_textile_public
+        if: needs.build.outputs.guard_pack_textile_sha256 != ''
+        shell: bash
+        env:
+          GUARD_MODE_BASE: https://edwinrodri12.github.io/Tarvoka/
+          GUARD_MODE_MANIFEST: /tmp/guard-pack-textile-tested/studio-version.json
+          GUARD_MODE_PCK: /tmp/guard-public-index.pck
+          GUARD_MODE_SOURCE: /tmp/guard-pack-textile-tested/InfantryGuardPackTextileReview.gd
+          GUARD_MODE_EVIDENCE: /tmp/guard-pack-textile-public
+          EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
+          EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
+          EXPECTED_TEXTILE: ${{ needs.build.outputs.guard_pack_textile_sha256 }}
+          EXPECTED_CHEST: ${{ needs.build.outputs.guard_chest_panel_sha256 }}
+          EXPECTED_VISOR: ${{ needs.build.outputs.guard_visor_laminate_sha256 }}
+          EXPECTED_HELMET: ${{ needs.build.outputs.guard_helmet_panel_sha256 }}
+          EXPECTED_EAR: ${{ needs.build.outputs.guard_ear_panel_sha256 }}
+        run: |
+          set -euo pipefail
+          (cd /tmp/tarvoka-guard-gate-programs && sha256sum -c SHA256SUMS)
+          bash /tmp/tarvoka-guard-gate-programs/pack-public.sh
+      - name: Archive public Guard pack textile confirmation
+        if: always() && steps.guard_pack_textile_public.outcome != 'skipped' && needs.build.outputs.guard_pack_textile_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-pack-textile-public-confirmation
+          path: /tmp/guard-pack-textile-public/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Retrieve exact tested Guard shoulder panel replay
+        if: needs.build.outputs.guard_shoulder_panel_sha256 != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-guard-shoulder-panel-replay
+          path: /tmp/guard-shoulder-panel-tested
+      - name: Confirm actual public Guard shoulder panel desktop and landscape
+        id: guard_shoulder_panel_public
+        if: needs.build.outputs.guard_shoulder_panel_sha256 != ''
+        shell: bash
+        env:
+          GUARD_MODE_BASE: https://edwinrodri12.github.io/Tarvoka/
+          GUARD_MODE_MANIFEST: /tmp/guard-shoulder-panel-tested/studio-version.json
+          GUARD_MODE_PCK: /tmp/guard-public-index.pck
+          GUARD_MODE_SOURCE: /tmp/guard-shoulder-panel-tested/InfantryGuardShoulderPanelReview.gd
+          GUARD_MODE_EVIDENCE: /tmp/guard-shoulder-panel-public
+          EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
+          EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
+          EXPECTED_SHOULDER: ${{ needs.build.outputs.guard_shoulder_panel_sha256 }}
+          EXPECTED_TEXTILE: ${{ needs.build.outputs.guard_pack_textile_sha256 }}
+          EXPECTED_CHEST: ${{ needs.build.outputs.guard_chest_panel_sha256 }}
+          EXPECTED_VISOR: ${{ needs.build.outputs.guard_visor_laminate_sha256 }}
+          EXPECTED_HELMET: ${{ needs.build.outputs.guard_helmet_panel_sha256 }}
+          EXPECTED_EAR: ${{ needs.build.outputs.guard_ear_panel_sha256 }}
+        run: |
+          set -euo pipefail
+          root=/tmp/guard-shoulder-panel-tested
+          (cd "$root" && sha256sum -c SHA256SUMS)
+          python3 -c 'import hashlib,json,sys; from pathlib import Path; p,m,k=sys.argv[1:]; assert hashlib.sha256(Path(p).read_bytes()).hexdigest()==json.loads(Path(m).read_text())[k]' "$root/run_guard_shoulder_public.sh" /tmp/guard-public-evidence/studio-version.json guard_shoulder_public_gate_sha256
+          bash "$root/run_guard_shoulder_public.sh"
+      - name: Archive public Guard shoulder panel confirmation
+        if: always() && steps.guard_shoulder_panel_public.outcome != 'skipped' && needs.build.outputs.guard_shoulder_panel_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-shoulder-panel-public-confirmation
+          path: /tmp/guard-shoulder-panel-public/
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Retrieve the exact medical WebGL test used before deployment
         uses: actions/download-artifact@v4
         with:

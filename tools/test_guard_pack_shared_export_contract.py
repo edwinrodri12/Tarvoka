@@ -17,6 +17,19 @@ def get(steps,name):
     rows=[s for s in steps if s.get('name')==name]
     require(len(rows)==1,'missing/duplicate gate '+name)
     return rows[0],steps.index(rows[0])
+def expanded(doc):
+    doc=copy.deepcopy(doc)
+    for job,name,mode in (('build',SHARED,'shared'),('deploy',PUBLIC,'public')):
+        step,_=get(doc['jobs'][job]['steps'],name)
+        file='pack-'+mode+'.sh'
+        root='/tmp/tarvoka-guard-gate-programs'
+        expected='set -euo pipefail\n(cd '+root+' && sha256sum -c SHA256SUMS)\nbash '+root+'/'+file
+        require(step['run'].strip()==expected,'missing exact delegated checksum or executable')
+        script=(ROOT/'tools/studio_shared_browser'/file).read_text()
+        require(script.startswith('set -euo pipefail\n'),'unsafe delegated script')
+        step['run']=script
+    return doc
+
 def validate(doc):
     jobs=doc['jobs'];build=jobs['build'];deploy=jobs['deploy'];bs=build['steps'];ds=deploy['steps']
     for event in ('push','pull_request'):
@@ -48,7 +61,17 @@ def validate(doc):
     require(archive['with']['if-no-files-found']=='error','missing public evidence')
     return True
 class SharedExportContract(unittest.TestCase):
-    def setUp(self):self.doc=yaml.load(FILE.read_text(),Loader=yaml.BaseLoader)
+    def setUp(self):self.doc=expanded(yaml.load(FILE.read_text(),Loader=yaml.BaseLoader))
+    def test_missing_delegate_checksum(self):
+        doc=yaml.load(FILE.read_text(),Loader=yaml.BaseLoader)
+        step,_=get(doc['jobs']['build']['steps'],SHARED)
+        step['run']=step['run'].replace('sha256sum -c SHA256SUMS','true')
+        with self.assertRaisesRegex(ValueError,'delegated checksum'):expanded(doc)
+    def test_wrong_delegate(self):
+        doc=yaml.load(FILE.read_text(),Loader=yaml.BaseLoader)
+        step,_=get(doc['jobs']['deploy']['steps'],PUBLIC)
+        step['run']=step['run'].replace('pack-public.sh','other.sh')
+        with self.assertRaisesRegex(ValueError,'delegated checksum'):expanded(doc)
     def test_actual_workflow(self):self.assertTrue(validate(self.doc))
     def test_missing_gate(self):
         self.doc['jobs']['build']['steps']=[s for s in self.doc['jobs']['build']['steps'] if s.get('name')!=SHARED]
