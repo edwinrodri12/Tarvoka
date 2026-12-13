@@ -1,3 +1,4 @@
+import hashlib
 import json
 import tempfile
 import unittest
@@ -5,7 +6,7 @@ import warnings
 from pathlib import Path
 from zipfile import ZipFile
 
-from android_lifecycle_diagnostics import APK, PACKAGE, STAGES, compare, compare_revisions, summarize
+from android_lifecycle_diagnostics import APK, PACKAGE, STAGES, compare, compare_revisions, sha256, summarize
 
 
 def fixture(mode):
@@ -22,9 +23,19 @@ def fixture(mode):
             f' TOTAL PSS: {200+i} TOTAL RSS: 300 TOTAL SWAP PSS: 5\n')
         files[stage+'-gfxinfo.txt'] = (f'** Graphics info for pid {pid} [{PACKAGE}] **\n'
             f'Stats since: {epoch}ns\nTotal frames rendered: {frames}\nJanky frames: 2 (50.00%)\n')
-        files[stage+'-readiness.json'] = json.dumps(dict(stage=stage.split('/')[-1], expected_pid=pid,
-            status='PASS', samples=[dict(status='READY', consecutive=1, elapsed_seconds=1),
-                                    dict(status='READY', consecutive=2, elapsed_seconds=2)]))
+        name = stage.split('/')[-1]
+        prefix = stage[:-len(name)]
+        samples = []
+        for attempt in (1, 2):
+            filename = f'{name}-attempt-{attempt:02d}.png'
+            raw = f'fixture {stage} {attempt}'.encode()
+            files[prefix+filename] = raw
+            samples.append(dict(attempt=attempt, file=filename, status='READY', consecutive=attempt,
+                                elapsed_seconds=attempt, evidence=dict(sha256=hashlib.sha256(raw).hexdigest(),
+                                                                       width=2280, height=1080)))
+        files[stage+'.png'] = raw
+        files[stage+'-readiness.json'] = json.dumps(dict(stage=name, expected_pid=pid, status='PASS',
+            timeout_seconds=120, interval_seconds=5, required_consecutive=2, samples=samples))
     return files
 
 
@@ -67,6 +78,8 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(delta['normal']['stages'][1]['readiness_seconds'], 0)
         self.assertNotIn('android_ui_frames', delta['normal']['stages'][0])
         self.assertEqual(delta['normal']['reference_apk_sha256'], 'b'*64)
+        self.assertEqual(delta['normal']['reference_archive_sha256'], old['normal']['archive_sha256'])
+        self.assertFalse(delta['normal']['reference_archive_sha256_verified'])
         new['normal']['stages'].reverse()
         with self.assertRaisesRegex(ValueError, 'stage inventory'):
             compare_revisions(old, new)
@@ -110,6 +123,75 @@ class DiagnosticsTests(unittest.TestCase):
             trace = json.loads(files[key]); trace[field] = value; files[key] = json.dumps(trace)
             with self.subTest(field=field), self.assertRaises(ValueError):
                 summarize(self.archive(files))
+
+    def test_external_archive_sha256_binding(self):
+        n, o = self.archive(fixture('normal'), 'n'), self.archive(fixture('offline'), 'o')
+        hashes = [sha256(n), sha256(o)]
+        self.assertFalse(compare(n, o)['normal']['archive_sha256_verified'])
+        self.assertTrue(compare(n, o, ['sha256:'+h for h in hashes])['offline']['archive_sha256_verified'])
+        for wrong in ([hashes[1], hashes[0]], ['0'*64, hashes[1]], ['bad', hashes[1]], [hashes[0], None]):
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                compare(n, o, wrong)
+        files = fixture('normal'); files['launch-meminfo.txt'] += '\nmodified'
+        with self.assertRaisesRegex(ValueError, 'Archive SHA-256 mismatch'):
+            summarize(self.archive(files, 'n'), hashes[0])
+
+    def test_readiness_chronology_inventory_and_evidence(self):
+        key = 'launch-readiness.json'
+        for field, value in [('elapsed_seconds', 3), ('elapsed_seconds', float('nan')),
+                             ('elapsed_seconds', True), ('attempt', 2), ('file', '../wrong.png'),
+                             ('status', 'UNKNOWN'), ('consecutive', 2), ('evidence', {})]:
+            files = fixture('normal'); data = json.loads(files[key]); data['samples'][0][field] = value
+            files[key] = json.dumps(data)
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                summarize(self.archive(files))
+        for name, value in [('launch-attempt-01.png', b'changed'), ('launch.png', b'changed'),
+                            ('launch-attempt-99.png', b'extra')]:
+            files = fixture('normal'); files[name] = value
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                summarize(self.archive(files))
+
+    def test_rejected_attempt_resets_streak_and_binds_modern_capture(self):
+        files = fixture('normal'); key = 'launch-readiness.json'; data = json.loads(files[key])
+        first, second = data['samples']
+        first.update(pid='100', capture_sha256=first['evidence']['sha256'])
+        reject = dict(attempt=2, file='launch-attempt-02.png', elapsed_seconds=2,
+                      status='REJECT', reason='fixture invalid surface', pid='100',
+                      capture_sha256=hashlib.sha256(b'black').hexdigest())
+        files[reject['file']] = b'black'
+        accepted = files['launch.png']
+        for i in (3, 4):
+            filename = f'launch-attempt-{i:02d}.png'
+            files[filename] = accepted
+            if i == 3:
+                third = dict(second, attempt=i, file=filename, elapsed_seconds=i, consecutive=1,
+                             pid='100', capture_sha256=second['evidence']['sha256'])
+            else:
+                fourth = dict(third, attempt=i, file=filename, elapsed_seconds=i, consecutive=2)
+        data['samples'] = [first, reject, third, fourth]
+        files[key] = json.dumps(data)
+        self.assertEqual(summarize(self.archive(files))['stages'][0]['attempts'], 4)
+        files['launch-attempt-02.png'] = b'changed rejected frame'
+        with self.assertRaisesRegex(ValueError, 'capture PID or digest'):
+            summarize(self.archive(files))
+        files['launch-attempt-02.png'] = b'black'
+        first['consecutive'] = 2
+        files[key] = json.dumps(data)
+        with self.assertRaisesRegex(ValueError, 'Invalid accepted attempt'):
+            summarize(self.archive(files))
+
+    def test_modern_capture_pid_and_digest_required_for_every_row(self):
+        files = fixture('normal'); key = 'launch-readiness.json'; data = json.loads(files[key])
+        for row in data['samples']:
+            row.update(pid='100', capture_sha256=row['evidence']['sha256'])
+        files[key] = json.dumps(data)
+        self.assertTrue(summarize(self.archive(files))['stages'][0]['capture_pid_digests'])
+        for field, wrong in [('pid','999'), ('capture_sha256','0'*64)]:
+            row = data['samples'][0]; old = row[field]; row[field] = wrong
+            files[key] = json.dumps(data)
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                summarize(self.archive(files))
+            row[field] = old
 
     def test_duplicate_or_missing_members(self):
         with self.assertRaisesRegex(ValueError, 'Duplicate'):
