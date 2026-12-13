@@ -90,9 +90,11 @@ jobs:
           for key,file in {'guard_lower_body':'LowerBodyReview','guard_head_comparison':'HeadComparison','guard_curved_visor':'CurvedVisorReview','guard_ear_surface':'EarSurfaceReview','guard_shell_comparison':'ShellComparison','guard_helmet_shell':'HelmetShellReview','guard_neck_collar':'NeckCollarReview','guard_trim':'HelmetTrim','guard_mask_surface':'MaskSurfaceReview','guard_jaw':'JawReview','guard_lower_mask':'LowerMaskReview','guard_mask_studio_modes':'MaskStudioModes','guard_helmet_panel':'HelmetPanelReview','guard_ear_panel':'EarPanelReview','guard_visor_laminate':'VisorLaminateReview','guard_chest_panel':'ChestPanelReview','guard_pack_textile':'PackTextileReview','guard_shoulder_panel':'ShoulderPanelReview','guard_sole_surface':'SoleSurfaceReview','guard_equipment_shell':'EquipmentShellReview'}.items():
               manifest[key+'_sha256']=digest('scripts/ui/InfantryGuard'+file+'.gd')
           manifest['guard_studio_sha256']=digest('scripts/ui/BastionStudioAdapter.gd')
+          manifest['guard_pointer_replay_sha256']=digest('tools/check_guard_lower_face_webgl.cjs')
+          manifest['guard_pointer_audit_sha256']=digest('tools/review_guard_pointer_evidence.py')
           Path('build/web/studio-version.json').write_text(json.dumps(manifest,indent=2))
           PY
-          cp build/web/studio-version.json "$out/"
+          cp build/web/studio-version.json build/web/index.pck "$out/"
       - name: Real desktop and mobile full Guard comparison replay
         run: |
           set -euo pipefail
@@ -115,14 +117,18 @@ jobs:
           set -euo pipefail
           out=build/qa/guard-adaptive-scroll
           for folder in guard-lower-face-webgl guard-face-focus-webgl guard-lower-body-webgl guard-head-comparison-webgl guard-shell-comparison-webgl guard-mask-surface-webgl; do
-            cp build/web/studio-version.json "build/qa/$folder/"
+            dest="build/qa/$folder"
+            cp build/web/studio-version.json "$out/pointer.log" "$dest/"
+            cp tools/check_guard_lower_face_webgl.cjs "$dest/tarvoka-guard-lower-face-webgl.cjs"
+            (cd "$dest" && sha256sum tarvoka-guard-lower-face-webgl.cjs > tarvoka-guard-lower-face-webgl.sha256)
           done
           python3 tools/review_guard_pointer_evidence.py build/qa/guard-lower-face-webgl --commit "$GITHUB_SHA" --bundle build/web/index.pck > "$out/lower-face-audit.json"
           python3 tools/review_guard_pointer_evidence.py build/qa/guard-lower-body-webgl --lower-body --commit "$GITHUB_SHA" --bundle build/web/index.pck > "$out/lower-body-audit.json"
           python3 tools/review_guard_pointer_evidence.py build/qa/guard-head-comparison-webgl --combined-head --commit "$GITHUB_SHA" --bundle build/web/index.pck > "$out/head-audit.json"
           python3 tools/review_guard_pointer_evidence.py build/qa/guard-shell-comparison-webgl --combined-shell --commit "$GITHUB_SHA" --bundle build/web/index.pck > "$out/shell-audit.json"
           python3 tools/review_guard_pointer_evidence.py build/qa/guard-mask-surface-webgl --combined-mask --commit "$GITHUB_SHA" --bundle build/web/index.pck > "$out/mask-audit.json"
-          cp build/web/index.pck "$out/index.pck"
+          sha256sum -c "$out/source.sha256"
+          python3 -c 'import json,pathlib; p=pathlib.Path("build/qa/guard-adaptive-scroll"); assert all(json.loads((p/(k+"-audit.json")).read_text())["strict"] is True for k in ("lower-face","lower-body","head","shell","mask"))'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

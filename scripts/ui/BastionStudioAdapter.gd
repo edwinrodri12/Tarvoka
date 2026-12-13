@@ -376,6 +376,10 @@ var _guard_lower_body_click_serial: int = 0
 var _guard_lower_body_click_receipt: Dictionary = {}
 var _guard_leg_panel_click_serial:int=0
 var _guard_leg_panel_click_receipt:Dictionary={}
+var _guard_knee_badge_click_serial:int=0
+var _guard_knee_badge_click_receipt:Dictionary={}
+var _guard_uniform_textile_click_serial:int=0
+var _guard_uniform_textile_click_receipt:Dictionary={}
 var _guard_head_click_serial: int = 0
 var _guard_head_click_receipt: Dictionary = {}
 var _guard_shell_click_serial: int = 0
@@ -1050,6 +1054,8 @@ func _guard_clear_web_receipts()->void:
     _guard_face_click_receipt={}
     _guard_lower_body_click_receipt={}
     _guard_leg_panel_click_receipt={}
+    _guard_knee_badge_click_receipt={}
+    _guard_uniform_textile_click_receipt={}
     _guard_head_click_receipt={}
     _guard_shell_click_receipt={}
     _guard_mask_surface_click_receipt={}
@@ -1068,8 +1074,10 @@ func _guard_clear_web_receipts()->void:
 func _guard_web_controls_snapshot()->Dictionary:
     if not _guard_web_role_active() or not is_instance_valid(_guard_grip_panel):
         return {}
-    var result: Dictionary={"role":"line","tab":studio_active_tab,"camera":_logistic_control_rect(studio_tab_camera),"buttons":{},"scroll":[],"scrollbar":{},"last_face_selection":_guard_face_click_receipt,"last_lower_body_selection":_guard_lower_body_click_receipt,"last_leg_panel_selection":_guard_leg_panel_click_receipt,"last_head_selection":_guard_head_click_receipt,"last_shell_selection":_guard_shell_click_receipt,"last_mask_surface_selection":_guard_mask_surface_click_receipt,"last_mask_mode_selection":_guard_mask_mode_click_receipt,"last_helmet_panel_selection":_guard_helmet_panel_click_receipt,"last_ear_panel_selection":_guard_ear_panel_click_receipt,"last_visor_laminate_selection":_guard_visor_laminate_click_receipt,"last_chest_panel_selection":_guard_chest_panel_click_receipt,"last_pack_textile_selection":_guard_pack_textile_click_receipt,"last_shoulder_panel_selection":_guard_shoulder_panel_click_receipt,"last_sole_surface_selection":_guard_sole_surface_click_receipt,"last_equipment_shell_selection":_guard_equipment_shell_click_receipt}
+    var result: Dictionary={"role":"line","tab":studio_active_tab,"camera":_logistic_control_rect(studio_tab_camera),"buttons":{},"scroll":[],"scrollbar":{},"last_face_selection":_guard_face_click_receipt,"last_lower_body_selection":_guard_lower_body_click_receipt,"last_leg_panel_selection":_guard_leg_panel_click_receipt,"last_knee_badge_selection":_guard_knee_badge_click_receipt,"last_uniform_textile_selection":_guard_uniform_textile_click_receipt,"last_head_selection":_guard_head_click_receipt,"last_shell_selection":_guard_shell_click_receipt,"last_mask_surface_selection":_guard_mask_surface_click_receipt,"last_mask_mode_selection":_guard_mask_mode_click_receipt,"last_helmet_panel_selection":_guard_helmet_panel_click_receipt,"last_ear_panel_selection":_guard_ear_panel_click_receipt,"last_visor_laminate_selection":_guard_visor_laminate_click_receipt,"last_chest_panel_selection":_guard_chest_panel_click_receipt,"last_pack_textile_selection":_guard_pack_textile_click_receipt,"last_shoulder_panel_selection":_guard_shoulder_panel_click_receipt,"last_sole_surface_selection":_guard_sole_surface_click_receipt,"last_equipment_shell_selection":_guard_equipment_shell_click_receipt}
     result["leg_panel"]=_guard_leg_panel_evidence()
+    result["knee_badge"]=_guard_lower_extra_evidence(GuardKneeBadgeReview.PIECES,GuardKneeBadgeReview.FLAG)
+    result["uniform_textile"]=_guard_lower_extra_evidence(GuardUniformTextileReview.PIECES,GuardUniformTextileReview.FLAG)
     var ancestor: Node=_guard_grip_panel.get_parent()
     while ancestor!=null:
         if ancestor is ScrollContainer:
@@ -3732,19 +3740,47 @@ func _guard_head_comparison_button()->void:
 
 func _guard_uniform_textile_button()->void:
     if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview):return
+    var id:int=model_root.get_instance_id()
+    var pose:Transform3D=camera.global_transform
+    var zoom:float=camera.size
+    var viewport:int=preview.get_instance_id()
     var enabled:bool=not model_root.has_meta(GuardUniformTextileReview.FLAG)
     var accepted:bool=GuardUniformTextileReview.select(model_root,enabled)
+    _guard_uniform_textile_click_serial+=1
+    _guard_uniform_textile_click_receipt={"serial":_guard_uniform_textile_click_serial,"requested":enabled,"accepted":accepted,"active":model_root.has_meta(GuardUniformTextileReview.FLAG),
+        "same_actor":model_root.get_instance_id()==id,"same_camera":camera.global_transform==pose and camera.size==zoom,"same_viewport":preview.get_instance_id()==viewport}
     if status_label!=null:
         status_label.text=("Guardia · tejido de uniforme PBR" if enabled else "Guardia · tejido original restaurado") if accepted else "Guardia · activa primero protección facial"
     if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
 
 func _guard_knee_badge_button()->void:
     if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview):return
+    var id:int=model_root.get_instance_id()
+    var pose:Transform3D=camera.global_transform
+    var zoom:float=camera.size
+    var viewport:int=preview.get_instance_id()
     var enabled:bool=not model_root.has_meta(GuardKneeBadgeReview.FLAG)
     var accepted:bool=GuardKneeBadgeReview.select(model_root,enabled)
+    _guard_knee_badge_click_serial+=1
+    _guard_knee_badge_click_receipt={"serial":_guard_knee_badge_click_serial,"requested":enabled,"accepted":accepted,"active":model_root.has_meta(GuardKneeBadgeReview.FLAG),
+        "same_actor":model_root.get_instance_id()==id,"same_camera":camera.global_transform==pose and camera.size==zoom,"same_viewport":preview.get_instance_id()==viewport}
     if status_label!=null:
         status_label.text=("Guardia · insignias de rodilla ajustadas" if enabled else "Guardia · insignias originales") if accepted else "Guardia · activa primero blindaje"
     if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
+
+func _guard_lower_extra_evidence(names:Array[String],flag:String)->Dictionary:
+    if not _guard_web_role_active() or not is_instance_valid(model_root):return {}
+    var rows:Array[Dictionary]=[]
+    for name in names:
+        var part:MeshInstance3D=model_root.find_child(name,true,false) as MeshInstance3D
+        if not is_instance_valid(part) or not part.visible or not part.mesh is ArrayMesh or not part.material_override is StandardMaterial3D:return {}
+        var mat:StandardMaterial3D=part.material_override as StandardMaterial3D
+        var b:AABB=part.mesh.get_aabb()
+        rows.append({"name":name,"id":str(part.get_instance_id()),"mesh_id":str(part.mesh.get_instance_id()),"material_id":str(mat.get_instance_id()),
+            "triangles":int(part.mesh.get_faces().size()/3),"position":[part.position.x,part.position.y,part.position.z],"size":[b.size.x,b.size.y,b.size.z],
+            "normal_map":mat.normal_enabled and mat.normal_texture!=null,"albedo_map":mat.albedo_texture!=null,"roughness_map":mat.roughness_texture!=null,
+            "color":[mat.albedo_color.r,mat.albedo_color.g,mat.albedo_color.b,mat.albedo_color.a]})
+    return {"actor":str(model_root.get_instance_id()),"active":model_root.get_meta(flag,false)==true,"parts":rows}
 
 func _guard_leg_panel_evidence()->Dictionary:
     if not _guard_web_role_active() or not is_instance_valid(model_root) or model_root.get_meta(GuardLowerBodyReview.FLAG,false)!=true:return {}
