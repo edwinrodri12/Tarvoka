@@ -8372,7 +8372,9 @@ func _display_role(role: String) -> void:
     _fighter_queue_web_report()
 
 func _switch_category(index: int) -> void:
-    if index!=0:
+    # The parent replaces the actor even when reselecting Units (index 0).
+    # Release the Guard camera and receipts before either valid transition.
+    if index!=0 or _role=="line":
         _guard_face_focus_release()
         _guard_depth_release()
         if _role=="line":
@@ -9058,6 +9060,14 @@ func _play(kind: String) -> void:
         P06Audio.play(model_root)
 
 func _stop_animation() -> void:
+    # The inherited unit/building navigation also calls this stop path.
+    # Do not let a paused Guard tween outlive the actor it belongs to.
+    if _role=="line":
+        _guard_cancel_motion()
+        if is_instance_valid(model_root) and not model_root.is_queued_for_deletion():
+            P06Models.restore_model_pose("line",model_root)
+        super._stop_animation()
+        return
     if _role=="infantry_logistic":
         _logistic_cancel_motion()
     if _role=="bomber":

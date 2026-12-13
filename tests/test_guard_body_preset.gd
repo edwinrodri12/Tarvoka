@@ -384,6 +384,40 @@ func _run()->void:
     var specialist_state:Dictionary=_state(specialist)
     studio.call("_guard_pose_tick",.375,"attack",prior_role,role_serial)
     check(role_motion!=null and not role_motion.is_valid() and studio._infantry_tween==null and _state(specialist)==specialist_state,"Guard callback cannot animate specialist")
+    # Both the inherited stop action and category navigation use a
+    # different entry point from the Studio animation catalog.
+    studio.call("_display_role","line")
+    check(studio.call("_studio_apply_guard_entry","cuerpo-completo"),"Guard before inherited stop")
+    var stop_actor:Node3D=studio.model_root
+    studio.call("_studio_run_animation","attack")
+    var legacy_motion:Tween=studio._infantry_tween
+    var legacy_serial:int=studio._guard_motion_serial
+    if legacy_motion!=null:legacy_motion.pause()
+    studio.call("_stop_animation")
+    check(legacy_motion!=null and not legacy_motion.is_valid() and studio._infantry_tween==null and studio._guard_motion_serial>legacy_serial,"inherited stop cancels paused Guard")
+    var stopped_pose:Dictionary=Grip._pose_snapshot(stop_actor)
+    var stopped_parts:Dictionary=_state(stop_actor)
+    studio.call("_guard_pose_tick",.375,"attack",weakref(stop_actor),legacy_serial)
+    check(Grip._pose_snapshot(stop_actor)==stopped_pose and _state(stop_actor)==stopped_parts and Preset.mask(stop_actor)==Preset.FULL,"inherited stop rejects stale callback and preserves finish")
+    for target in [0,1]:
+        studio.call("_studio_jump_category",0)
+        studio.call("_display_role","line")
+        check(studio.call("_studio_apply_guard_entry","cuerpo-completo"),"Guard before category "+str(target))
+        var category_actor:Node3D=studio.model_root
+        check(_press_equipment(studio,"Cuerpo completo · acabado"),"receipt before category "+str(target))
+        check(not studio.get("_guard_body_preset_click_receipt").is_empty(),"live receipt before category")
+        studio.call("_studio_run_animation","attack")
+        var category_motion:Tween=studio._infantry_tween
+        var category_serial:int=studio._guard_motion_serial
+        var category_owner:WeakRef=weakref(category_actor)
+        if category_motion!=null:category_motion.pause()
+        studio.call("_studio_jump_category",target)
+        var category_replacement:Node3D=studio.model_root
+        check(category_motion!=null and not category_motion.is_valid() and studio._infantry_tween==null and studio._guard_motion_serial>category_serial,"category cancels paused Guard "+str(target))
+        check(category_replacement!=category_actor and studio.category_picker.selected==target and studio.get("_guard_body_preset_click_receipt").is_empty(),"category clears old actor and receipt "+str(target))
+        var replacement_before:Dictionary=_state(category_replacement)
+        studio.call("_guard_pose_tick",.375,"attack",category_owner,category_serial)
+        check(_state(category_replacement)==replacement_before,"stale Guard callback cannot animate category "+str(target))
     studio.free()
     var file:FileAccess=FileAccess.open(PRESET_OUT+"/receipt.json",FileAccess.WRITE)
     if file==null:check(false,"receipt")
