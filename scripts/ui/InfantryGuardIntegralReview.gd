@@ -20,10 +20,27 @@ const HEAD_BANKS:Array[String]=[Head.BANK,Shell.BANK,Helmet.BANK,Ear.BANK,Lens.B
 static func eligible(actor:Node3D)->bool:
     return Body._eligible(actor) and not actor.has_meta(Jaw.FLAG) and not actor.has_meta(Mask.FLAG) and Modes.mode(actor)==0
 
+# Check the actual layered resource chain, not just its metadata flags.
+static func _head_resource_bound(actor:Node3D,part:MeshInstance3D,index:int)->bool:
+    var bank:Variant=actor.get_meta(Shell.BANK if index<3 else Head.BANK,null)
+    if not bank is Array or bank.size()!=(3 if index<3 else 5):return false
+    var base:Variant=bank[index if index<3 else index-3]
+    if not base is Dictionary or base.get("id")!=part.get_instance_id() or base.get("transform")!=part.transform or not base.get("candidate") is Mesh or not base.get("original") is Mesh or not base.get("material") is StandardMaterial3D:return false
+    if index not in [0,4,5,6]:
+        return part.mesh==base.get("candidate") and part.material_override==base.get("material")
+    var coat:Variant
+    if index==0:coat=actor.get_meta(Helmet.BANK,null)
+    elif index==4:coat=actor.get_meta(Lens.BANK,null)
+    else:
+        var ears:Variant=actor.get_meta(Ear.BANK,null)
+        if not ears is Array or ears.size()!=2:return false
+        coat=ears[index-5]
+    return coat is Dictionary and coat.get("id")==part.get_instance_id() and coat.get("transform")==part.transform and coat.get("mesh")==base.get("candidate") and coat.get("material")==base.get("material") and coat.get("next")==part.mesh and coat.get("coat")==part.material_override
+
 static func evidence(actor:Node3D)->Dictionary:
     if not eligible(actor) or Body.mask(actor)!=Body.FULL:return {}
     for key in HEAD_FLAGS:
-        if actor.get_meta(key,false)!=true:return {}
+        if typeof(actor.get_meta(key,false))!=TYPE_BOOL or actor.get_meta(key,false)!=true:return {}
     for key in HEAD_BANKS:
         if not actor.has_meta(key):return {}
     var head:Node3D=actor.find_child("CabezaRig",true,false) as Node3D
@@ -34,7 +51,7 @@ static func evidence(actor:Node3D)->Dictionary:
     var textures:Dictionary={}
     for i in range(names.size()):
         var part:MeshInstance3D=head.get_node_or_null(NodePath(names[i])) as MeshInstance3D
-        if not Head._opaque(part,head) or part.visible!=(i!=7) or part.mesh.get_faces().size()!=expected[i]*3:return {}
+        if not Head._opaque(part,head) or part.visible!=(i!=7) or part.mesh.get_faces().size()!=expected[i]*3 or not _head_resource_bound(actor,part,i):return {}
         var mat:StandardMaterial3D=part.material_override as StandardMaterial3D
         if i in [0,4,5,6]:
             if mat.albedo_texture==null or mat.roughness_texture==null:return {}
@@ -45,7 +62,9 @@ static func evidence(actor:Node3D)->Dictionary:
                 if tex!=null:textures[tex.get_instance_id()]=true
         rows.append({"name":names[i],"triangles":expected[i],"visible":part.visible,"mesh":str(part.mesh.get_instance_id()),"material":str(mat.get_instance_id())})
     var body:Dictionary=Body.part_evidence(actor)
-    if body.get("parts",[]).size()!=29 or body.get("unique_textures")!=39:return {}
+    if body.get("parts",[]).size()!=29 or body.get("unique_textures")!=39 or textures.size() not in [8,11]:return {}
+    for row in body["parts"]:
+        if row.get("opaque")!=true:return {}
     return {"actor":str(actor.get_instance_id()),"body_mask":Body.FULL,"body_textures":39,"head_textures":textures.size(),"parts":rows}
 
 static func _valid_mask(value:Variant)->bool:
@@ -57,7 +76,7 @@ static func _valid_body_receipt(actor:Node3D,value:Variant)->bool:
 static func _saved(actor:Node3D)->Dictionary:
     if not is_instance_valid(actor) or not actor.has_meta(FLAG):return {}
     var value:Variant=actor.get_meta(FLAG)
-    if not value is Dictionary or value.size()!=3 or typeof(value.get("actor"))!=TYPE_INT or value.get("actor")!=actor.get_instance_id() or not _valid_mask(value.get("mask")):return {}
+    if not value is Dictionary or value.size()!=3 or not value.has("body") or typeof(value.get("actor"))!=TYPE_INT or value.get("actor")!=actor.get_instance_id() or not _valid_mask(value.get("mask")):return {}
     var body:Variant=value.get("body")
     if body!=null and not _valid_body_receipt(actor,body):return {}
     return value
@@ -80,7 +99,7 @@ static func restore(actor:Node3D)->bool:
     if saved.is_empty() or Body.mask(actor)<0:return false
     # Refuse malformed paired geometry or flags before touching any resource.
     for key in HEAD_FLAGS:
-        if actor.has_meta(key) and actor.get_meta(key)!=true:return false
+        if actor.has_meta(key) and (typeof(actor.get_meta(key))!=TYPE_BOOL or actor.get_meta(key)!=true):return false
     if actor.has_meta(Head.Curved.FLAG)!=actor.has_meta(Head.Ear.FLAG) or actor.has_meta(Shell.Shell.FLAG)!=actor.has_meta(Shell.Collar.FLAG):return false
     if actor.has_meta(Body.FLAG) and not _valid_body_receipt(actor,actor.get_meta(Body.FLAG)):return false
     var prior:Dictionary=Body._snapshot(actor)

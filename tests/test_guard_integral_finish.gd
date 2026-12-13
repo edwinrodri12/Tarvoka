@@ -122,6 +122,21 @@ func _run()->void:
         check(studio.model_root==actor and studio.preview==view and camera.global_transform==camera_pose and camera.size==zoom and Body.part_evidence(actor)==body,"same actor camera and twelve body layers")
         var live:Dictionary=state(actor)
         check(studio.call("_studio_apply_guard_entry","acabado-integral") and state(actor)==live and Integral.evidence(actor)==active,"idempotent entry")
+        if faction==0:
+            var receipt:Dictionary=(actor.get_meta(Integral.FLAG) as Dictionary).duplicate(true)
+            actor.set_meta(Integral.FLAG,{"actor":actor.get_instance_id(),"mask":0,"wrong_key":null})
+            var malformed:Dictionary=state(actor)
+            check(not Integral.restore(actor) and state(actor)==malformed,"reject malformed owner receipt")
+            actor.set_meta(Integral.FLAG,receipt)
+            var helmet:MeshInstance3D=actor.find_child(Integral.Shell.LABELS[0],true,false) as MeshInstance3D
+            var mat:Material=helmet.material_override
+            helmet.material_override=mat.duplicate()
+            malformed=state(actor)
+            check(Integral.evidence(actor).is_empty() and not Integral.apply(actor) and state(actor)==malformed,"reject substituted helmet material")
+            check(not Integral.restore(actor) and state(actor)==malformed,"late restore rollback on substituted helmet")
+            helmet.material_override=mat
+            check(state(actor)==live,"negative controls leave original integral state")
+            malformed={}
         region=region.merge(head_region(actor,camera,view.size))
         check(region.has_area(),"projected head region")
         var candidate:PackedByteArray=await capture(view,prefix+"integral")

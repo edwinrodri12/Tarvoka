@@ -1,0 +1,59 @@
+"""Synthetic controls: no Godot/renderer claims."""
+import json
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+from PIL import Image
+from review_guard_integral_finish import audit, STATES
+
+
+class IntegralAuditTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name); self.source = 'a'*40
+        self.r = {'source_commit': self.source, 'failures': 0, 'retired': 8, 'retained': 0, 'rows': []}
+        for i in range(8):
+            self.r['rows'].append(dict(faction=i, body_textures=39, head_textures=8, parts=8, visible_meshes=67, base_triangles=5720, triangles=6200, prior_mask=0 if i%2==0 else 2048, exact_restore=True, warm_exact=True, head_bbox=[20,20,60,60]))
+            a = Image.new('RGBA', (160,120), (30,40,50,255))
+            for j in range(64): a.putpixel((j,0),(j,i,100,255))
+            b = a.copy(); b.paste((220,20,30,255),(30,30,40,40))
+            for name in STATES: (b if name in ('integral','warm','closeup') else a).save(self.root/f'f{i}_{name}.png')
+        self.write()
+    def write(self): (self.root/'receipt.json').write_text(json.dumps(self.r))
+    def run_audit(self): return audit(self.root,self.source)
+    def pixel(self,name,point):
+        p=self.root/name
+        with Image.open(p) as im: frame=im.copy()
+        frame.putpixel(point,(0,0,0,0));frame.save(p)
+    def test_pass(self):
+        out=self.run_audit();self.assertEqual(out['frames'],40);self.assertEqual(out['rows'][0]['changed_pixels'],100)
+    def test_outside(self):
+        for name in ('integral','warm'):self.pixel(f'f0_{name}.png',(1,1))
+        with self.assertRaisesRegex(ValueError,'localized'):self.run_audit()
+    def test_restore_alpha(self):
+        self.pixel('f0_restored.png',(1,1))
+        with self.assertRaisesRegex(ValueError,'exact RGBA'):self.run_audit()
+    def test_warm(self):
+        self.pixel('f0_warm.png',(30,30))
+        with self.assertRaisesRegex(ValueError,'exact RGBA'):self.run_audit()
+    def test_missing(self):
+        (self.root/'f7_closeup.png').unlink()
+        with self.assertRaisesRegex(ValueError,'inventory'):self.run_audit()
+    def test_duplicate(self):
+        for name in STATES:shutil.copyfile(self.root/f'f0_{name}.png',self.root/f'f7_{name}.png')
+        with self.assertRaisesRegex(ValueError,'duplicate faction'):self.run_audit()
+    def test_false_scope(self):
+        self.r['rows'][0]['head_bbox']=[0,0,160,120];self.write()
+        with self.assertRaisesRegex(ValueError,'head bounds'):self.run_audit()
+    def test_old_body(self):
+        self.r['rows'][0]['base_triangles']=5508;self.write()
+        with self.assertRaisesRegex(ValueError,'triangle budget'):self.run_audit()
+    def test_wrong_prior(self):
+        self.r['rows'][1]['prior_mask']=0;self.write()
+        with self.assertRaisesRegex(ValueError,'selection restoration'):self.run_audit()
+    def test_wrong_source(self):
+        self.r['source_commit']='b'*40;self.write()
+        with self.assertRaisesRegex(ValueError,'source identity'):self.run_audit()
+
+if __name__ == '__main__':unittest.main()
