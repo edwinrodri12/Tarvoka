@@ -49,15 +49,25 @@ static func _texels(kind:String)->Array[ImageTexture]:
     var roughness:=Image.create(WIDTH,TILE,false,Image.FORMAT_RGB8)
     var normal:=Image.create(WIDTH,TILE,false,Image.FORMAT_RGB8)
     for zone in range(3):
+        # Cache each authored height once in 64-bit precision. The same
+        # clamped sample coordinates and arithmetic produce the same
+        # color/roughness/normal texels as direct repeated evaluation.
+        var heights:=PackedFloat64Array()
+        heights.resize(120*120)
+        for sy in range(120):
+            for sx in range(120):
+                heights[sy*120+sx]=_height(kind,zone,sx,sy)
         for y in range(TILE):
+            var sy:int=clampi(y-PAD,0,119)
+            var row:int=sy*120
+            var above:int=clampi(sy+1,0,119)*120
+            var below:int=clampi(sy-1,0,119)*120
             for x in range(TILE):
-                # Clamp within each tile before computing both gradient
-                # and grain: four pixels of actual edge padding.
+                # Four pixels of duplicated actual edge padding.
                 var sx:int=clampi(x-PAD,0,119)
-                var sy:int=clampi(y-PAD,0,119)
-                var h:float=_height(kind,zone,sx,sy)
-                var dx:float=(_height(kind,zone,clampi(sx+1,0,119),sy)-_height(kind,zone,clampi(sx-1,0,119),sy))*0.5
-                var dy:float=(_height(kind,zone,sx,clampi(sy+1,0,119))-_height(kind,zone,sx,clampi(sy-1,0,119)))*0.5
+                var h:float=heights[row+sx]
+                var dx:float=(heights[row+clampi(sx+1,0,119)]-heights[row+clampi(sx-1,0,119)])*0.5
+                var dy:float=(heights[above+sx]-heights[below+sx])*0.5
                 var n:=Vector3(-dx*2.5,dy*2.5,1.0).normalized()
                 var grain:float=float(posmod(sx*73+sy*151+sx*sy*17,251))/250.0
                 var shade:float=clampf(0.955+(grain-0.5)*0.035+(h-0.5)*0.37,0.78,1.0)
