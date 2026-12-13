@@ -417,8 +417,60 @@ def verify_native_build_receipts(read, references):
                 target_sdk=34, abi='x86_64', shared_first_turn_state=True)
 
 
+# These preview modules are statically preloaded by the shared UnitModels3D.
+# A studio-only call path does NOT make its preload safe to remove from Android.
+PROTECTED_INFANTRY_PRELOADS = ('UnitModels3D', 'InfantryFamilyV1',
+    'MedicStudioSculptReview', 'MedicStudioKitReview', 'SniperStudioSculptReview',
+    'SniperStudioKitReview', 'LogisticStudioPackReview')
+
+
+def verify_export_remaps(binary):
+    """Audit the pinned Godot 4.3 compiled export layout, without loading code."""
+    entries = binary.infolist()
+    require(len(entries) == len({e.filename for e in entries}), 'Duplicate APK member')
+    assets = {}
+    for entry in entries:
+        if not entry.filename.startswith('assets/') or entry.is_dir():
+            continue
+        name = entry.filename.removeprefix('assets/')
+        path = PurePosixPath(name)
+        require(name and not path.is_absolute() and path.as_posix() == name and
+                '..' not in path.parts and '\\' not in name and not any(ord(c) < 32 for c in name),
+                'Unsafe exported resource path: '+name)
+        assets[name] = entry
+    targets = set()
+    scripts, scenes = 0, 0
+    for name, entry in sorted(assets.items()):
+        if not name.endswith(('.gd.remap', '.tscn.remap')):
+            continue
+        require(0 < entry.file_size <= 4096, 'Invalid remap size: '+name)
+        raw = binary.read(entry).decode('utf-8')
+        found = re.fullmatch(r'\[remap\]\n\npath="res://([^"\r\n]+)"\n', raw)
+        require(found is not None, 'Invalid remap contents: '+name)
+        target = found[1]
+        if name.endswith('.gd.remap'):
+            require(target == name.removesuffix('.gd.remap')+'.gdc', 'Redirected compiled script: '+name)
+            scripts += 1
+        else:
+            stem = PurePosixPath(name.removesuffix('.tscn.remap')).name
+            require(re.fullmatch(r'\.godot/exported/[0-9]+/export-[0-9a-f]{32}-'+re.escape(stem)+r'\.scn', target),
+                    'Invalid compiled scene target: '+name)
+            scenes += 1
+        require(target in assets and assets[target].file_size > 0, 'Missing or empty compiled target: '+target)
+        require(target not in targets, 'Duplicate compiled target: '+target)
+        targets.add(target)
+    compiled = {n for n in assets if n.endswith(('.gdc', '.scn'))}
+    require(targets == compiled, 'Orphan compiled resource')
+    require('scenes/Main.tscn.remap' in assets and scripts > 0 and scenes > 0, 'Missing compiled Main or scripts')
+    protected = ['scripts/ui/'+stem+'.gd.remap' for stem in PROTECTED_INFANTRY_PRELOADS]
+    require(all(n in assets for n in protected), 'Missing shared infantry preload dependency')
+    return dict(coverage='compiled_export_inventory', scripts=scripts, scenes=scenes,
+                protected_preloads=len(protected),
+                scope='Compiled targets and known static dependencies only; not runtime or unused-resource certification')
+
+
 def verify_build_evidence(apk_archive, build_archive, apk_digest, build_digest, *,
-                          expected_checkout=None, require_native_receipts=False):
+                          expected_checkout=None, require_native_receipts=False, require_remaps=False):
     """Check the immutable build pair before any device trial; not a runtime pass."""
     with Path(apk_archive).open('rb') as a, Path(build_archive).open('rb') as b:
         for stream, expected in ((a, apk_digest), (b, build_digest)):
@@ -474,6 +526,7 @@ def verify_build_evidence(apk_archive, build_archive, apk_digest, build_digest, 
                     require(not any(n.startswith(('lib/arm64-v8a/', 'lib/armeabi-v7a/', 'lib/x86/')) for n in names),
                             'Unexpected QA APK ABI')
                     require(binary.testzip() is None, 'Corrupted APK member')
+                    compiled = verify_export_remaps(binary) if require_remaps else dict(coverage='not_requested')
             require(apk.testzip() is None and build.testzip() is None, 'Corrupted build archive member')
         for stream, expected in ((a, apk_digest), (b, build_digest)):
             stream.seek(0)
@@ -482,7 +535,8 @@ def verify_build_evidence(apk_archive, build_archive, apk_digest, build_digest, 
                 checkout=source.decode().strip(), apk_sha256=checksum[0], apk_size_bytes=entry.file_size,
                 source_manifest_sha256=manifest, source_manifest_entries=count, apk_entries=len(names),
                 apk_archive_sha256=verify_sha(apk_digest), build_archive_sha256=verify_sha(build_digest),
-                reference_sha256=references, checkout_verified=expected_checkout is not None, native_receipts=native)
+                reference_sha256=references, checkout_verified=expected_checkout is not None, native_receipts=native,
+                compiled_resources=compiled)
 
 
 def navigation_delta(old, new):
@@ -551,10 +605,12 @@ def main():
         parser.add_argument('--sha256', nargs=2, required=True, metavar=('APK_ZIP_SHA', 'BUILD_ZIP_SHA'))
         parser.add_argument('--checkout', help='Independently obtained exact merge checkout SHA')
         parser.add_argument('--require-native-receipts', action='store_true')
+        parser.add_argument('--require-remaps', action='store_true', help='Verify Godot 4.3 compiled resources and protected preloads')
         args = parser.parse_args(sys.argv[2:])
         try:
             print(json.dumps(verify_build_evidence(args.apk_archive, args.build_archive, *args.sha256,
-                expected_checkout=args.checkout, require_native_receipts=args.require_native_receipts), indent=2))
+                expected_checkout=args.checkout, require_native_receipts=args.require_native_receipts,
+                require_remaps=args.require_remaps), indent=2))
         except (ValueError, OSError, KeyError, TypeError, BadZipFile, RuntimeError) as error:
             parser.exit(1, f'Build evidence failed: {error}\n')
         return

@@ -479,7 +479,7 @@ class BuildEvidenceTests(unittest.TestCase):
             entries = ['AndroidManifest.xml','assets/project.binary','lib/x86_64/libgodot_android.so']
         with ZipFile(stream, 'w') as archive:
             for name in entries:
-                archive.writestr(name, b'fixture')
+                archive.writestr(name, entries[name] if isinstance(entries, dict) else b'fixture')
         raw = stream.getvalue()
         digest = hashlib.sha256(raw).hexdigest()
         original = fixture('normal')
@@ -586,6 +586,63 @@ class BuildEvidenceTests(unittest.TestCase):
             ref=json.loads(apk[name]);ref[key]=value;apk[name]=json.dumps(ref).encode()
             apk['pending-reference.sha256']=hashlib.sha256(apk[name]).hexdigest()+'  '+name
             with self.subTest(key=key,value=value),self.assertRaises(ValueError): self.verify_pair(apk, build, require_native_receipts=True)
+
+
+    def remap_pair(self, mutate=None):
+        from android_lifecycle_diagnostics import PROTECTED_INFANTRY_PRELOADS
+        entries = {'AndroidManifest.xml':b'fixture','assets/project.binary':b'fixture',
+                   'lib/x86_64/libgodot_android.so':b'fixture'}
+        for stem in PROTECTED_INFANTRY_PRELOADS:
+            path = 'scripts/ui/'+stem
+            entries['assets/'+path+'.gd.remap'] = ('[remap]\n\npath="res://'+path+'.gdc"\n').encode()
+            entries['assets/'+path+'.gdc'] = b'compiled'
+        scene = '.godot/exported/123/export-'+'a'*32+'-Main.scn'
+        entries['assets/scenes/Main.tscn.remap'] = ('[remap]\n\npath="res://'+scene+'"\n').encode()
+        entries['assets/'+scene] = b'compiled'
+        if mutate:
+            mutate(entries)
+        return self.build_pair(entries)
+
+    def test_remap_inventory_opt_in(self):
+        apk, build = self.remap_pair()
+        self.assertEqual(self.verify_pair(apk,build)['compiled_resources']['coverage'],'not_requested')
+        result = self.verify_pair(apk,build,require_remaps=True)['compiled_resources']
+        self.assertEqual((result['scripts'], result['scenes'], result['protected_preloads']), (7,1,7))
+
+    def test_remap_missing_empty_and_orphan_targets(self):
+        key = 'assets/scripts/ui/MedicStudioKitReview.gdc'
+        for mutation in (lambda e:e.pop(key), lambda e:e.update({key:b''}),
+                         lambda e:e.update({'assets/scripts/ui/Orphan.gdc':b'compiled'}),
+                         lambda e:e.update({'assets/.godot/exported/123/orphan.scn':b'compiled'})):
+            apk,build=self.remap_pair(mutation)
+            with self.assertRaises(ValueError): self.verify_pair(apk,build,require_remaps=True)
+
+    def test_remap_redirect_and_malformed_text(self):
+        key = 'assets/scripts/ui/MedicStudioKitReview.gd.remap'
+        for data in (b'[remap]\n\npath="res://scripts/ui/MedicStudioSculptReview.gdc"\n',
+                     b'[remap]\n\npath="res://../bad.gdc"\n', b'garbage', b'\xff', b'x'*4097):
+            apk,build=self.remap_pair(lambda e:e.update({key:data}))
+            with self.subTest(data=data[:40]),self.assertRaises(ValueError):self.verify_pair(apk,build,require_remaps=True)
+
+    def test_remap_protected_dependency_and_main(self):
+        for prefix in ('assets/scripts/ui/SniperStudioSculptReview','assets/scenes/Main'):
+            def mutation(entries):
+                for name in list(entries):
+                    if name.startswith(prefix) or (prefix.endswith('/Main') and name.endswith('-Main.scn')):
+                        del entries[name]
+            apk,build=self.remap_pair(mutation)
+            with self.assertRaises(ValueError):self.verify_pair(apk,build,require_remaps=True)
+
+    def test_remap_scene_name_and_duplicate_target(self):
+        for extra in ('assets/scenes/Other.tscn.remap','assets/other/Main.tscn.remap'):
+            apk,build=self.remap_pair(lambda e:e.update({extra:e['assets/scenes/Main.tscn.remap']}))
+            with self.assertRaises(ValueError):self.verify_pair(apk,build,require_remaps=True)
+
+    def test_remap_unsafe_paths(self):
+        for name in ('assets/scripts/../ui/alias.gdc','assets/scripts//ui/alias.gdc','assets/scripts\\ui/alias.gdc'):
+            apk,build=self.remap_pair(lambda e:e.update({name:b'compiled'}))
+            with self.assertRaisesRegex(ValueError,'Unsafe exported resource path'):
+                self.verify_pair(apk,build,require_remaps=True)
 
 
 if __name__ == '__main__':
