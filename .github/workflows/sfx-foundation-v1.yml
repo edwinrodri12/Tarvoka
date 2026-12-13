@@ -23,6 +23,8 @@ on:
       - 'tools/build_sfx_audition.py'
       - 'tools/test_build_sfx_audition.py'
       - 'tools/capture_sfx_clip.sh'
+      - 'tools/audit_sfx_movies.py'
+      - 'tools/test_audit_sfx_movies.py'
       - 'scripts/ui/UnitArtStudioWeb.gd'
       - 'scripts/ui/M03StudioControlsV1.gd'
       - 'scripts/ui/M07StudioControlsV1.gd'
@@ -144,6 +146,8 @@ jobs:
           unzip -q /tmp/godot.zip -d /tmp
           chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
           /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --editor --import --quit
+      - name: Media audit positive and negative regression fixtures
+        run: python3 tools/test_audit_sfx_movies.py
       - name: Capture actual Studio frames and mixer
         shell: bash
         env:
@@ -165,6 +169,11 @@ jobs:
             fi
           done
           test "$failures" -eq 0
+      - name: Audit decoded media and recorded marker windows
+        run: |
+          set -euo pipefail
+          python3 tools/audit_sfx_movies.py qa_sfx_movies --output qa_sfx_movies/media-audit.json
+          python3 -c 'import json; d=json.load(open("qa_sfx_movies/media-audit.json")); assert d["clip_count"]==14, d["clip_count"]'
       - name: Upload native audiovisual review clips
         if: always()
         uses: actions/upload-artifact@v4
@@ -173,6 +182,7 @@ jobs:
           path: |
             qa_sfx_movies/*.mp4
             qa_sfx_movies/*.log
+            qa_sfx_movies/media-audit.json
           if-no-files-found: warn
 
   native-wreck-movies:
@@ -207,6 +217,11 @@ jobs:
             fi
           done
           test "$failures" -eq 0
+      - name: Audit decoded media and recorded marker windows
+        run: |
+          set -euo pipefail
+          python3 tools/audit_sfx_movies.py qa_sfx_movies --output qa_sfx_movies/media-audit.json
+          python3 -c 'import json; d=json.load(open("qa_sfx_movies/media-audit.json")); assert d["clip_count"]==5, d["clip_count"]'
       - name: Upload tactical destruction audiovisual evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -215,4 +230,5 @@ jobs:
           path: |
             qa_sfx_movies/*.mp4
             qa_sfx_movies/*.log
+            qa_sfx_movies/media-audit.json
           if-no-files-found: warn

@@ -777,9 +777,13 @@ class BomberWrecks extends Node3D:
                 continue
             var before: float=float(record["elapsed"])
             record["elapsed"]=before+delta
-            if record.has("sfx_wreck") and record["sfx_wreck"].live() and before<DELAY+FALL and float(record["elapsed"])>=LIFE:
-                record["elapsed"]=DELAY+FALL
             if float(record["elapsed"])>=LIFE:
+                # Preserve the approved absolute visual lifetime. A late frame
+                # may cross contact and expiry together; finish the contact pose
+                # and its one-shot without keeping an expired wreck or fire.
+                if before<DELAY+FALL and record.has("sfx_wreck") and record["sfx_wreck"].live():
+                    record["elapsed"]=LIFE
+                    _apply(record)
                 _cancel_wreck_audio(record)
                 actor.queue_free()
                 _entries.remove_at(i)
@@ -1119,12 +1123,13 @@ class FighterWrecks extends Node3D:
                 continue
             var before: float=float(entry["elapsed"])
             var elapsed: float=before+delta
-            if entry.has("sfx_wreck") and entry["sfx_wreck"].live() and before<FALL_TIME and elapsed>=FALL_TIME+HOLD_TIME:
-                elapsed=FALL_TIME
             entry["elapsed"]=elapsed
             if elapsed<0.0:
                 continue
-            if elapsed>=FALL_TIME+HOLD_TIME:
+            var expired: bool=elapsed>=FALL_TIME+HOLD_TIME
+            # Complete a crossed ground-contact marker but never extend the
+            # approved visual lifetime to accommodate the audio callback.
+            if expired and not (before<FALL_TIME and entry.has("sfx_wreck") and entry["sfx_wreck"].live()):
                 _cancel_wreck_audio(entry)
                 aircraft.queue_free()
                 _entries.remove_at(i)
@@ -1139,6 +1144,10 @@ class FighterWrecks extends Node3D:
                 entry["sfx_wreck"].fire_if_visible(aircraft,NodePath("FighterAirframe/FighterDamageFlame"),maxf(0.0,FALL_TIME+HOLD_TIME-elapsed))
                 entry["sfx_wreck"].once_at(t,1.0,"airframe_crash",-14.0)
             Art.animate_fighter_damage(aircraft,elapsed)
+            if expired:
+                _cancel_wreck_audio(entry)
+                aircraft.queue_free()
+                _entries.remove_at(i)
         if _entries.is_empty():
             set_process(false)
             queue_free()
