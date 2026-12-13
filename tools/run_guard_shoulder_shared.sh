@@ -40,4 +40,8 @@ python3 -c 'import json; r=json.load(open("build/qa/guard-shoulder-panel-webgl/i
 replay=build/qa/guard-shoulder-panel-replay
 mkdir -p "$replay"
 cp "$panel"/*.cjs "$panel"/*.py "$panel"/*.sh build/web/studio-version.json scripts/ui/InfantryGuardShoulderPanelReview.gd scripts/ui/InfantryGuardPackTextileReview.gd scripts/ui/InfantryGuardChestPanelReview.gd scripts/ui/InfantryGuardVisorLaminateReview.gd scripts/ui/InfantryGuardHelmetPanelReview.gd scripts/ui/InfantryGuardEarPanelReview.gd "$out/independent-audit.json" "$replay/"
+if grep -Eq '"guard_(sole_surface|equipment_shell)_sha256"' build/web/studio-version.json; then
+  python3 -c 'import hashlib,json,sys; from pathlib import Path; p,m=sys.argv[1:]; assert hashlib.sha256(Path(p).read_bytes()).hexdigest()==json.loads(Path(m).read_text())["guard_body_gate_sha256"]' "$panel/run_guard_combined_body_gate.sh" build/web/studio-version.json
+  bash "$panel/run_guard_combined_body_gate.sh" shared "$panel" "$out/body" "$replay"
+fi
 (cd "$replay" && sha256sum *.cjs *.py *.sh *.gd *.json > SHA256SUMS)

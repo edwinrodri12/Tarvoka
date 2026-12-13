@@ -313,7 +313,7 @@ class GuardReceiptTest(unittest.TestCase):
     def panel_fixture(self):
         self.mask_modes_fixture()
         adapter=(self.source/audit.ADAPTER).read_bytes()+b"const GuardShellComparison = preload('shell.gd')\n"
-        for marker,path in (("GuardHelmetPanelReview",audit.HELMET_PANEL),("GuardEarPanelReview",audit.EAR_PANEL),("GuardVisorLaminateReview",audit.VISOR_LAMINATE),("GuardChestPanelReview",audit.CHEST_PANEL),("GuardPackTextileReview",audit.PACK_TEXTILE),("GuardShoulderPanelReview",audit.SHOULDER_PANEL)):
+        for marker,path in (("GuardHelmetPanelReview",audit.HELMET_PANEL),("GuardEarPanelReview",audit.EAR_PANEL),("GuardVisorLaminateReview",audit.VISOR_LAMINATE),("GuardChestPanelReview",audit.CHEST_PANEL),("GuardPackTextileReview",audit.PACK_TEXTILE),("GuardShoulderPanelReview",audit.SHOULDER_PANEL),("GuardSoleSurfaceReview",audit.SOLE_SURFACE),("GuardEquipmentShellReview",audit.EQUIPMENT_SHELL)):
             adapter+=('const %s = preload("res://%s")\n'%(marker,path)).encode()
         for root in (self.source,self.target):
             self.write(root,audit.ADAPTER,adapter)
@@ -363,6 +363,13 @@ class GuardReceiptTest(unittest.TestCase):
         self.panel_fixture()
         adapter=(self.source/audit.ADAPTER).read_bytes()
         for marker in (b"GuardShoulderReview",b"GuardPackTextileReview"):
+            with self.subTest(marker=marker),self.assertRaises(ValueError):
+                audit.lower_face_files(adapter.replace(marker,b""))
+
+    def test_combined_body_requires_both_preloads(self):
+        self.panel_fixture()
+        adapter=(self.source/audit.ADAPTER).read_bytes()
+        for marker in (b"GuardSoleSurfaceReview",b"GuardEquipmentShellReview",b"GuardShoulderPanelReview",b"GuardBootFinish"):
             with self.subTest(marker=marker),self.assertRaises(ValueError):
                 audit.lower_face_files(adapter.replace(marker,b""))
 

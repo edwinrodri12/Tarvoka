@@ -32,4 +32,8 @@ pre=json.loads(Path('/tmp/guard-shoulder-panel-tested/independent-audit.json').r
 post=json.loads(Path(os.environ['GUARD_MODE_EVIDENCE'],'independent-audit.json').read_text())
 assert post['bundle_checked'] is True and post['source_checked'] is True and post['frames']==10 and post['packed_scripts']==pre['packed_scripts']
 PY
+if grep -Eq '"guard_(sole_surface|equipment_shell)_sha256"' "$GUARD_MODE_MANIFEST"; then
+  python3 -c 'import hashlib,json,sys; from pathlib import Path; p,m=sys.argv[1:]; assert hashlib.sha256(Path(p).read_bytes()).hexdigest()==json.loads(Path(m).read_text())["guard_body_gate_sha256"]' "$root/run_guard_combined_body_gate.sh" "$GUARD_MODE_MANIFEST"
+  bash "$root/run_guard_combined_body_gate.sh" public "$root" "$GUARD_MODE_EVIDENCE/body" "$root"
+fi
 cp "$root/SHA256SUMS" "$GUARD_MODE_EVIDENCE/"

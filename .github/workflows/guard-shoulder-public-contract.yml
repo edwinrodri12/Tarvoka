@@ -1,7 +1,7 @@
 name: Guard shoulder panel shared publication contracts
 on:
   push:
-    branches: ['staging/guard-shoulder-public-contract-20261212', 'qa/guard-shoulder-gate-integrity-20261212']
+    branches: ['staging/guard-shoulder-public-contract-20261212', 'qa/guard-shoulder-gate-integrity-20261212', 'staging/guard-body-public-contract-20261212']
     paths:
       - 'tools/audit_guard_webgl_provenance.py'
       - 'tools/test_audit_guard_webgl_provenance.py'
@@ -10,6 +10,9 @@ on:
       - 'tools/review_guard_shoulder_panel_webgl.py'
       - 'tools/run_guard_shoulder_shared.sh'
       - 'tools/run_guard_shoulder_public.sh'
+      - 'tools/run_guard_combined_body_gate.sh'
+      - 'tools/test_guard_combined_body_shared_contract.py'
+      - 'tools/review_guard_combined_body_finishes_webgl.py'
       - '.github/workflows/tarvoka-3d-pages.yml'
       - '.github/workflows/guard-shoulder-public-contract.yml'
   workflow_dispatch:
@@ -31,4 +34,4 @@ jobs:
       - run: python -m unittest discover -s tools -p 'test_guard_*shared_export_contract.py' -v
       - run: python -m unittest discover -s tools -p 'test_review_guard_*webgl.py' -v
       - run: python -m unittest discover -s tools -p 'test_review_guard_mask_studio_modes.py' -v
-      - run: node --check tools/check_guard_shoulder_panel_webgl.cjs
+      - run: node --check tools/check_guard_shoulder_panel_webgl.cjs && node --check tools/check_guard_combined_body_finishes_webgl.cjs
