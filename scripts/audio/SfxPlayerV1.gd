@@ -15,6 +15,7 @@ var _thunder_clock := 12.0
 var _pending: Array[Dictionary] = []
 var _local_rng := RandomNumberGenerator.new()
 var _active := true
+var _suspended := false
 
 func _ready() -> void:
     _local_rng.seed=19731
@@ -31,7 +32,7 @@ func _ready() -> void:
     add_child(_weather)
 
 func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> void:
-    if not enabled or not _active or cue.is_empty() or _voices.is_empty():
+    if not enabled or not _active or _suspended or cue.is_empty() or _voices.is_empty():
         return
     if DisplayServer.get_name()=="headless":
         return
@@ -65,7 +66,7 @@ func _schedule_stop(voice: AudioStreamPlayer, generation: int, seconds: float) -
         voice.stop()
 
 func enqueue(cue: String, delay: float, gain: float=-14.0) -> void:
-    if cue.is_empty() or not enabled or not _active or _pending.size()>=24:
+    if cue.is_empty() or not enabled or not _active or _suspended or _pending.size()>=24:
         return
     _pending.append({"cue":cue,"delay":delay,"gain":gain})
 
@@ -115,7 +116,7 @@ func set_weather(mode: String, active: bool) -> void:
     _active=active
     if _weather==null:
         return
-    if not active or not enabled or DisplayServer.get_name()=="headless":
+    if not active or not enabled or _suspended or DisplayServer.get_name()=="headless":
         stop_all()
         return
     if mode!=_weather_mode:
@@ -131,7 +132,7 @@ func set_weather(mode: String, active: bool) -> void:
             _weather.play()
 
 func _process(delta: float) -> void:
-    if not _active or not enabled:
+    if not _active or not enabled or _suspended:
         return
     for i in range(_pending.size()-1,-1,-1):
         var event: Dictionary=_pending[i]
@@ -146,6 +147,13 @@ func _process(delta: float) -> void:
             if _thunder_clock<=0.0:
                 play_cue("thunder",-24.0)
                 _thunder_clock=_local_rng.randf_range(18.0,42.0)
+
+func _notification(what: int) -> void:
+    if what==NOTIFICATION_APPLICATION_PAUSED:
+        _suspended=true
+        stop_all()
+    elif what==NOTIFICATION_APPLICATION_RESUMED:
+        _suspended=false
 
 func stop_all() -> void:
     _pending.clear()

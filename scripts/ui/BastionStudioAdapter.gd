@@ -1415,6 +1415,7 @@ func _logistic_spin_done(art: Node3D)->void:
 func _logistic_pose_tick(t: float,kind: String,art: Node3D)->void:
     if _logistic_motion_owned(art):
         P06Models.pose_model("infantry_logistic",art,kind,t,Vector2i(0,-1))
+        _sfx_preview_tick(t)
 
 func _logistic_motion_done(art: Node3D)->void:
     if _logistic_motion_owned(art):
@@ -2308,6 +2309,7 @@ func _studio_run_animation(action: String) -> void:
                     if A02PreviewArt.stage(model_root)==4:
                         var wreck:Node3D=model_root
                         A02PreviewArt.pose_wreck(wreck,0.0)
+                        _sfx_preview_begin(_role,"destroy",1.45)
                         _a02_preview_tween=create_tween()
                         _a02_preview_tween.tween_method(Callable(self,"_a02_wreck_tick").bind(wreck),
                             0.0,1.0,1.45)
@@ -3129,6 +3131,7 @@ func _sniper_spin_done(art: Node3D)->void:
 func _sniper_pose_tick(t: float,kind: String,art: Node3D)->void:
     if _sniper_motion_owned(art):
         P06Models.pose_model("infantry_sniper",art,kind,t,Vector2i(0,-1))
+        _sfx_preview_tick(t)
 
 func _sniper_pose_done(art: Node3D)->void:
     if _sniper_motion_owned(art):
@@ -3184,6 +3187,7 @@ func _a02_preview_play(kind:String)->void:
         status_label.text="A02 V31 · restaurar D0 antes de reproducir."
         return
     var art:Node3D=model_root
+    _sfx_preview_begin(_role,kind,2.4 if kind=="hover" else 1.5)
     _a02_preview_tween=create_tween()
     _a02_preview_tween.tween_method(Callable(self,"_a02_preview_tick").bind(art,kind),
         0.0,1.0,2.4 if kind=="hover" else 1.5)
@@ -3193,10 +3197,12 @@ func _a02_preview_play(kind:String)->void:
 func _a02_preview_tick(progress:float,art:Node3D,kind:String)->void:
     if is_instance_valid(art) and art==model_root and _role=="fpv":
         P06Models.pose_model("fpv",art,kind,progress)
+        _sfx_preview_tick(progress)
 
 func _a02_wreck_tick(progress:float,art:Node3D)->void:
     if is_instance_valid(art) and art==model_root and _role=="fpv":
         A02PreviewArt.pose_wreck(art,progress)
+        _sfx_preview_tick(progress)
 
 func _a02_preview_done(art:Node3D)->void:
     if is_instance_valid(art) and art==model_root and _role=="fpv":
@@ -3218,6 +3224,7 @@ func _a01_play(kind:String)->void:
         A01DamageV6.pose_crash(art,1.0)
     if kind=="idle":
         return
+    _sfx_preview_begin(_role,kind,2.8 if kind=="scan" else 1.5)
     _a01_tween=create_tween()
     _a01_tween.tween_method(Callable(self,"_a01_tick").bind(art,kind),
         0.0,1.0,2.8 if kind=="scan" else 1.5)
@@ -3227,6 +3234,8 @@ func _a01_play(kind:String)->void:
 func _a01_tick(progress:float,art:Node3D,kind:String)->void:
     if is_instance_valid(art):
         A01Recon.pose(art,kind,progress)
+        if art==model_root and _role=="uav_recon":
+            _sfx_preview_tick(progress)
 
 func _a01_crash_tick(progress:float,art:Node3D)->void:
     if is_instance_valid(art) and art==model_root and _role=="uav_recon":
@@ -3612,6 +3621,7 @@ func _medic_pose_tick(t: float,kind: String,art: Node3D)->void:
     if _role!="infantry_medic" or not is_instance_valid(art) or art!=model_root or category_picker==null or category_picker.selected!=0:
         return
     P06Models.pose_model("infantry_medic",art,kind,t,Vector2i(0,-1))
+    _sfx_preview_tick(t)
     if OS.has_feature("web"):
         # Only publish on physical service transitions, not every frame.
         var motion: Dictionary=_medic_service_motion()
@@ -3628,6 +3638,7 @@ func _medic_service_animation_done(art: Node3D)->void:
 func _infantry_pose_tick(t: float, kind: String) -> void:
     if model_root!=null and InfantryV1.supports(_role):
         P06Models.pose_model(_role,model_root,kind,t,Vector2i(0,-1))
+        _sfx_preview_tick(t)
 
 func _infantry_play(kind: String) -> void:
     if not InfantryV1.supports(_role) or model_root==null:
@@ -3644,6 +3655,7 @@ func _infantry_play(kind: String) -> void:
         _engineer_v6_tween.kill()
     if _infantry_tween!=null and _infantry_tween.is_running():
         _infantry_tween.kill()
+    _sfx_preview_begin(_role,kind,1.15)
     _infantry_tween=create_tween()
     if _role=="infantry_medic":
         var medical_art: Node3D=model_root
@@ -4082,6 +4094,7 @@ func _fighter_preview_stop() -> void:
 func _fighter_preview_tick(t: float, art: Node3D, kind: String) -> void:
     if _role=="fighter" and is_instance_valid(art) and art==model_root:
         P06Models.pose_model("fighter",art,kind,t)
+        _sfx_preview_tick(t)
 
 func _fighter_preview_done(art: Node3D) -> void:
     if _role=="fighter" and is_instance_valid(art) and art==model_root:
@@ -4100,6 +4113,7 @@ func _fighter_preview_play(kind: String) -> void:
     P06Models.pose_model("fighter",art,kind,0.0)
     # Reuse the wider animation-safe frame; no frame-by-frame camera pumping.
     _fighter_camera_update(true)
+    _sfx_preview_begin(_role,kind,1.5 if kind=="destroy" else 1.1)
     _fighter_preview_tween=create_tween()
     _fighter_preview_tween.tween_method(Callable(self,"_fighter_preview_tick").bind(art,kind),
         0.0,1.0,1.5 if kind=="destroy" else 1.1)
@@ -8289,6 +8303,7 @@ func _g15_play(kind: String) -> void:
     P06Models.restore_model_pose("ew_mobile",art)
     if kind=="idle":
         return
+    _sfx_preview_begin(_role,kind,1.9 if kind in ["deploy","scan"] else 1.2)
     _g15_tick(0.0,art,kind)
     _g15_tween=art.create_tween()
     _g15_tween.tween_method(
@@ -8300,6 +8315,8 @@ func _g15_play(kind: String) -> void:
 func _g15_tick(t: float,art: Node3D,kind: String) -> void:
     if is_instance_valid(art):
         P06Models.pose_model("ew_mobile",art,kind,t)
+        if art==model_root and _role=="ew_mobile":
+            _sfx_preview_tick(t)
 
 func _g15_finish(art: Node3D) -> void:
     if is_instance_valid(art):
@@ -8317,6 +8334,7 @@ func _g16_play(kind: String) -> void:
     P06Models.restore_model_pose("logistics_mobile",art)
     if kind=="idle":
         return
+    _sfx_preview_begin(_role,kind,2.10 if kind in ["camp","unload","resupply"] else 1.30)
     P06Models.pose_model("logistics_mobile",art,kind,0.02)
     _g16_tween=art.create_tween()
     _g16_tween.tween_method(
@@ -8328,6 +8346,8 @@ func _g16_play(kind: String) -> void:
 func _g16_tick(t:float,art:Node3D,kind:String)->void:
     if is_instance_valid(art):
         P06Models.pose_model("logistics_mobile",art,kind,t)
+        if art==model_root and _role=="logistics_mobile":
+            _sfx_preview_tick(t)
 
 func _g16_done(art:Node3D,kind:String)->void:
     if not is_instance_valid(art):

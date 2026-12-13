@@ -70,6 +70,17 @@ func _run() -> void:
     check(Clock.markers("apc","attack").is_empty(),"do not duplicate existing synchronized APC burst")
     for event in Clock.markers("bomber","attack"):
         check(event["cue"]!="bomb_release","A08 bay preview does not pretend a bomb was released")
+    check(Clock.markers("fighter","attack")[0]["at"]==0.14,"fighter flash begins at native 0.14")
+    check(Clock.markers("line","move").size()==4,"four provisional foot contacts")
+    check(Clock.markers("infantry_medic","attack").is_empty(),"no invented medic attack")
+    check(Clock.markers("infantry_logistic","attack").is_empty(),"no invented logistic attack")
+    check(Clock.markers("uav_recon","attack").is_empty(),"recon drone is unarmed")
+    check(Clock.markers("fpv","attack").is_empty(),"FPV preview has no invented gun")
+    check(Clock.markers("logistics_mobile","resupply").size()==2,"two service markers")
+    for role in Profiles.PROFILES:
+        for action in ["move","attack","hit","destroy","work","repair","scan","jam","resupply"]:
+            for event in Clock.markers(role,action):
+                check(Bank.SPECS.has(event["cue"]),str(role)+" "+action+" known sound")
     var config_path: String="user://tarvoka_sfx_contract_test.cfg"
     check(Mixer.save_config({"effects":35,"ambience":0},config_path),"persist both independent levels")
     check(Mixer.load_config(config_path)=={"effects":35,"ambience":0},"restore both levels")

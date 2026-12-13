@@ -57,6 +57,51 @@ static func markers(role: String, action: String) -> Array[Dictionary]:
             "cooldown": out=[{"at":0.0,"cue":"bay_servo","gain":-21.0}]
             "hit_bullet","bullet": out=[{"at":0.0,"cue":"impact_metal","gain":-13.0}]
             "hit_explosive","explosive","damaged": out=[{"at":0.0,"cue":"explosion_heavy","gain":-12.0}]
+    elif role=="fighter":
+        match action:
+            "move","hover": out=[{"at":0.0,"cue":"jet_light","gain":-20.0,"loop":true}]
+            "attack": out=[{"at":0.14,"cue":"missile","gain":-12.0}]
+            "hit","hit_bullet","damage","damaged": out=[{"at":0.04,"cue":"impact_airframe","gain":-13.0}]
+            "hit_explosive": out=[{"at":0.04,"cue":"explosion_heavy","gain":-13.0}]
+            "destroy","sink": out=[{"at":0.12,"cue":"airframe_crash","gain":-13.0}]
+    elif role in ["uav_recon","fpv"]:
+        match action:
+            "move","hover": out=[{"at":0.0,"cue":"drone_rotor","gain":-22.0,"loop":true}]
+            "scan":
+                if role=="uav_recon":
+                    out=[{"at":0.12,"cue":"optical_servo","gain":-23.0}]
+            "hit","hit_bullet": out=[{"at":0.12,"cue":"impact_airframe","gain":-15.0}]
+            "destroy": out=[{"at":0.12,"cue":"airframe_crash","gain":-16.0}]
+    elif role in ["ew_mobile","logistics_mobile"]:
+        match action:
+            "move": out=[{"at":0.0,"cue":"engine_wheeled","gain":-21.0,"loop":true}]
+            "deploy","pack": out=[{"at":0.10,"cue":"bay_servo","gain":-22.0}]
+            "scan","jam":
+                if role=="ew_mobile":
+                    out=[{"at":0.15,"cue":"ew" if action=="jam" else "radar","gain":-24.0}]
+            "camp","unload","resupply":
+                if role=="logistics_mobile":
+                    out=[{"at":0.26,"cue":"supply","gain":-20.0},{"at":0.68,"cue":"supply","gain":-23.0}]
+            "damage","hit": out=[{"at":0.12,"cue":"impact_metal","gain":-14.0}]
+    elif Profiles.cue(role,"move").begins_with("step_"):
+        # Common gait/recoil markers are provisional until individual contacts
+        # and tool contacts have been reviewed per native variant.
+        match action:
+            "move","run":
+                for at in [0.0,0.25,0.50,0.75]:
+                    out.append({"at":at,"cue":Profiles.cue(role,"move"),"gain":-23.0})
+            "attack":
+                var weapon_cue: String=Profiles.cue(role,"attack")
+                if not weapon_cue.is_empty():
+                    out=[{"at":0.12,"cue":"rifle_single" if weapon_cue=="rifle" else weapon_cue,"gain":-13.0}]
+            "work","repair","heal","resupply":
+                var tool_cue: String=Profiles.cue(role,"special")
+                if not tool_cue.is_empty():
+                    out=[{"at":0.42,"cue":tool_cue,"gain":-21.0}]
+            "capture": out=[{"at":0.55,"cue":"capture","gain":-19.0}]
+            "hit","hit_bullet","damage","damaged": out=[{"at":0.12,"cue":"impact_soft","gain":-16.0}]
+            "hit_explosive": out=[{"at":0.12,"cue":"explosion_light","gain":-15.0}]
+            "destroy": out=[{"at":0.35,"cue":"body_fall","gain":-17.0}]
     return out
 
 func begin(role: String, action: String, seconds: float) -> void:

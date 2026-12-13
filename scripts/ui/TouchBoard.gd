@@ -823,7 +823,7 @@ func _record_move_effect(before: Dictionary, after: Dictionary, unit_id: String)
             return
         if Visibility.enabled(after) and not Visibility.visible_cells(after,viewer).has(current["pos"]):
             return
-    if is_instance_valid(_sfx):
+    if is_instance_valid(_sfx) and is_visible_in_tree():
         _sfx.play_move(str(old.get("role","line")),Weather.from_state(after))
     if not iso_enabled:
         return
@@ -885,7 +885,7 @@ func _record_attack_effect(before: Dictionary, result: Dictionary, attacker_id: 
         "consumed":shot_from.x >= 0 and not str(result.get("consumed_unit_id", "")).is_empty()
     }
     combat_effects.append(effect)
-    if is_instance_valid(_sfx):
+    if is_instance_valid(_sfx) and is_visible_in_tree():
         _sfx.play_receipt(effect)
     while combat_effects.size() > 8:
         combat_effects.pop_front()
@@ -929,7 +929,7 @@ func _record_camp_attack_effect(before:Dictionary,result:Dictionary,attacker_id:
         "damage":damage,"counter_damage":0,"structure":true,
         "consumed":origin.x>=0 and not str(result.get("consumed_unit_id","")).is_empty()}
     combat_effects.append(effect)
-    if is_instance_valid(_sfx):
+    if is_instance_valid(_sfx) and is_visible_in_tree():
         _sfx.play_receipt(effect)
     while combat_effects.size()>8:
         combat_effects.pop_front()
