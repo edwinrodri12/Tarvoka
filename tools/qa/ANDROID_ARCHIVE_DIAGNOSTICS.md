@@ -756,3 +756,82 @@ lifecycle jobs. Preserve exact existing runs; no additional build
 triggered. Resume by inspecting actual artifacts and reconciling
 latest main after the old-tree certification. No real commercial
 AAB, SDK, Android device or release key available locally.
+
+
+### Device-selected ARM64 split APK gate — 13 December 2026
+
+Added tools/qa/audit_android_generated_splits.py (commit e87b60bf4a26566ba2002e1f92fe149af192a7a8, blob
+0e8449647dfabf0f2845bca3259cea3eb729a079) and seven regression
+methods in tools/qa/test_audit_android_generated_splits.py (commit
+aeacfce514b4ffa5caabdf3c393d575dfb805cf4, blob
+768b9201df78897191685ac25cefb207e4eaad15). Local git hash-object
+matches both published blobs. The existing universal APK gate is
+unchanged. This additional gate checks a local device-specific split
+set from the same trusted release preflight. It does not install
+anything or authenticate Play-generated delivery.
+
+Official command reference:
+https://developer.android.com/tools/bundletool
+https://developer.android.com/guide/playcore/asset-delivery/test
+Bundletool 1.18.3 ExtractApksCommand source
+d7e45e06ae39e73887e2bec1b10a37e6a972e4c3 confirms default inclusion
+of install-time asset modules and extraction by APK basename.
+AndroidManifest.java 7b422b5559b0620de4334ac7ede664f2ab1fdacb,
+ManifestEditor.java 5583036a476e09ab77560f5cc5a345587cd2aef3,
+ModuleSplit.java 767517568cc4ab948c4d1b62b1bc6ed547b0ddf0 and
+AssetModuleSplitter.java 54146590f5263c2e4894ef46bbea3bda1d24a5a5
+were inspected for split IDs, configForSplit and asset slices.
+No external code copied.
+
+Use a simple device spec (e.g. supportedAbis ["arm64-v8a"],
+supportedLocales ["en","es"], screenDensity 420, sdkVersion 36)
+and a previously generated local non-universal .apks with a separate
+QA certificate:
+
+```sh
+python tools/qa/audit_android_generated_splits.py TARVOKA.aab QA.apks \
+  --device-spec device-arm64.json \
+  --bundletool bundletool-all-1.18.3.jar \
+  --bundletool-sha256 "$BUNDLETOOL_SHA" \
+  --upload-certificate-sha256 "$EXPECTED_UPLOAD_CERT_SHA256" \
+  --apk-qa-certificate-sha256 "$EXPECTED_QA_APK_CERT_SHA256" \
+  --previous-version-code "$PREVIOUS_VERSION_CODE" \
+  --preflight commercial-preflight-001 \
+  --sdk-tools "$ANDROID_HOME/build-tools/35.0.0"
+```
+
+The narrow policy verifies the trusted preflight, exact APK-set
+member hashes and unique basename/hash association, base and
+installTime master split presence, package/version and config
+attachment, complete asset hashes and module ownership, ARM64
+native bytes and full ELF plus stored ZIP alignment, and invokes
+SDK apksigner v2 and zipalign on each selected APK. It checks input
+and receipt hashes again at the end. It does not compare all DEX,
+validate arbitrary targeting options, parse the protobuf TOC
+independently, prove APK-set origin, or certify installation. An
+unexpected real bundletool layout should be diagnosed, not silently
+accepted. A simple device spec is a static selection, not a physical
+device or proof of page size.
+
+59/59 commercial host unittest methods PASS in python -S and
+python -S -O, including seven new methods. Actual archived APK
+866386f3ec2a9a0653a302e6c68e69eac75fe45ca22e24a366af02a23e24eaed
+provided 1,234 assets (6,147,559 bytes); actual pinned ARM64 backport
+provided both native ELF libraries (75,514,288 bytes). Repackaged
+only into local synthetic AAB and three split ZIP fixtures with
+synthetic binary manifests; static collect PASS, asset digest
+cef4d8a7259e7861260f1425012f9413e8acf01188895e63c5dd52e2cb98c489
+matches prior inventory. Removing actual project.binary and
+misaligning actual native ZIP offsets both rejected. SDK and
+bundletool selection mocked in orchestration tests. No real AAB,
+actual bundletool extraction, Android installation, SDK signature
+verification or Play delivery performed in this block.
+
+Main remains c912df61d8864227d70da8399719b1d2eb1cb3a4.
+All eleven previously queued jobs still queued at final inspection.
+No extra build, production edit or merge. Next retrieve the actual
+API36 debug AAB/universal artifact if successful, then evaluate
+actual split generation with trusted tools, separately from commercial
+receipt policy (debug package intentionally fails commercial gate).
+Continue the existing EGL and combined-tree runtime gates as results
+become available.
