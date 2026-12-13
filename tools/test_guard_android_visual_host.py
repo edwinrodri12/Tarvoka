@@ -7,7 +7,7 @@ from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent / 'qa' / 'guard_android_visual.sh'
 STATES = ('original','candidate','warm','restored','warm_again','arm','mixed_full','mixed_restored','final','terminal_attack','terminal_fallen','terminal_late','terminal_recovered')
-EXPECTED = {'receipt.json'} | {f'f{i}_{s}.png' for i in range(8) for s in STATES} | {'eight_original.png','eight_candidate.png','eight_restored.png'}
+EXPECTED = {'receipt.json'} | {f'f{i}_{s}.png' for i in range(8) for s in STATES} | {'eight_original.png','eight_candidate.png','eight_restored.png'} | {f'tactical/map_{s}.png' for s in ('original','active','restored','reactivated','final','peer','selected','selected_restored')}
 ADB = '''#!/usr/bin/env bash
 case "$*" in
   'shell getprop ro.product.cpu.abilist') echo x86_64;;
@@ -35,6 +35,7 @@ case "$*" in
     if [ "$MODE" = incomplete ] && [ "$name" = f7_final.png ]; then exit 0; fi
     if [ "$MODE" = budget ] && [ "$name" = f0_candidate.png ]; then /bin/sleep 5; fi
     if [ "$MODE" = terminalmissing ] && [ "$name" = f7_terminal_late.png ]; then exit 1; fi
+    if [ "$MODE" = tacticalmissing ] && [ "$name" = map_peer.png ]; then exit 1; fi
     printf 'mock bytes of %s' "$name";;
   *) :;;
 esac
@@ -60,7 +61,7 @@ class HostCollectionTests(unittest.TestCase):
             def read(name):
                 path=out/name
                 return path.read_text() if path.exists() else None
-            return dict(code=run.returncode, launched=(root/'launched').exists(), startup=read('startup.txt'), launch=read('launch.txt'), audit_error=read('independent-audit.stderr.txt'), audit_failure=read('independent-audit.failed.txt'), got=set((out/'collected.txt').read_text().splitlines()), missing=set((out/'missing.txt').read_text().splitlines()), files={p.name for p in (out/'runtime').iterdir()}, audited=(out/'independent-audit.json').exists(), failed_audit=(out/'independent-audit.failed.txt').exists(), stopped=(root/'stopped').exists(), poll_errors=(out/'poll-errors.txt').read_text(), collection_errors=(out/'collection-errors.txt').read_text(), stdout=run.stdout, stderr=run.stderr)
+            return dict(code=run.returncode, launched=(root/'launched').exists(), startup=read('startup.txt'), launch=read('launch.txt'), audit_error=read('independent-audit.stderr.txt'), audit_failure=read('independent-audit.failed.txt'), got=set((out/'collected.txt').read_text().splitlines()), missing=set((out/'missing.txt').read_text().splitlines()), files={str(p.relative_to(out/'runtime')) for p in (out/'runtime').rglob('*') if p.is_file()}, audited=(out/'independent-audit.json').exists(), failed_audit=(out/'independent-audit.failed.txt').exists(), stopped=(root/'stopped').exists(), poll_errors=(out/'poll-errors.txt').read_text(), collection_errors=(out/'collection-errors.txt').read_text(), stdout=run.stdout, stderr=run.stderr)
     def test_pass_collects_every_file_and_audits(self):
         r=self.run_case('pass')
         self.assertEqual(r['code'],0,r); self.assertEqual(r['got'],EXPECTED); self.assertFalse(r['missing']); self.assertEqual(r['files'],EXPECTED); self.assertTrue(r['audited']); self.assertTrue(r['stopped'])
@@ -73,6 +74,9 @@ class HostCollectionTests(unittest.TestCase):
     def test_missing_terminal_capture_blocks_success(self):
         r=self.run_case('terminalmissing')
         self.assertNotEqual(r['code'],0); self.assertEqual(r['missing'],{'f7_terminal_late.png'}); self.assertEqual(r['got'],EXPECTED-r['missing']); self.assertFalse(r['audited'])
+    def test_missing_tactical_capture_blocks_success(self):
+        r=self.run_case("tacticalmissing")
+        self.assertNotEqual(r["code"],0);self.assertEqual(r["missing"],{"tactical/map_peer.png"});self.assertFalse(r["audited"])
     def test_collection_deadline_preserves_partial_inventory(self):
         r=self.run_case('budget')
         self.assertNotEqual(r['code'],0); self.assertEqual(r['got'],{'receipt.json','f0_original.png'}); self.assertEqual(r['missing'],EXPECTED-r['got']); self.assertEqual(r['files'],r['got']); self.assertIn('collection deadline reached',r['collection_errors']); self.assertFalse(r['audited']); self.assertTrue(r['stopped'])

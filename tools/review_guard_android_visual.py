@@ -2,6 +2,7 @@
 import argparse,hashlib,json,math,re,statistics
 from pathlib import Path
 from PIL import Image,ImageChops
+from review_guard_android_tactical import audit_tactical
 
 STATES=('original','candidate','warm','restored','warm_again','arm','mixed_full','mixed_restored','final','terminal_attack','terminal_fallen','terminal_late','terminal_recovered')
 
@@ -88,7 +89,8 @@ def audit(root,commit,apk):
         need(im.format=='PNG' and im.width>im.height,'ADB device screenshot')
         im.verify()
     need(set(hashes)==expected,'complete independently decoded inventory')
-    return {'source_commit':commit,'apk_sha256':digest,'frames':len(expected),'distinct_faction_rasters':{k:len(v) for k,v in faction_pixels.items()},'terminal_late_actions':sum(x['terminal']['late_actions'] for x in rows),'terminal_exact_raster_pairs':16,'exact_warm_returns':8,'exact_partial_returns':8,'exact_original_returns':9,'adapter':r['adapter'],'viewport':viewport,'rows':rows,'group':{k:v for k,v in g.items() if not k.endswith('_frame_ms')},'frame_wall_time':stats,'hashes':hashes,'scope':r['scope']}
+    tactical=audit_tactical(runtime/'tactical',r.get('tactical'),viewport)
+    return {'source_commit':commit,'apk_sha256':digest,'frames':len(expected)+tactical['frames'],'art_frames':len(expected),'tactical':tactical,'distinct_faction_rasters':{k:len(v) for k,v in faction_pixels.items()},'terminal_late_actions':sum(x['terminal']['late_actions'] for x in rows),'terminal_exact_raster_pairs':16,'exact_warm_returns':8,'exact_partial_returns':8,'exact_original_returns':9,'adapter':r['adapter'],'viewport':viewport,'rows':rows,'group':{k:v for k,v in g.items() if not k.endswith('_frame_ms')},'frame_wall_time':stats,'hashes':hashes,'scope':r['scope']}
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('root');p.add_argument('--commit',required=True);p.add_argument('--apk',required=True)
     a=p.parse_args();print(json.dumps(audit(a.root,a.commit,a.apk),indent=2))

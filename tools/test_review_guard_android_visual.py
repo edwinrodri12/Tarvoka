@@ -3,6 +3,7 @@ import hashlib,json,shutil,tempfile,unittest
 from pathlib import Path
 from PIL import Image
 from review_guard_android_visual import audit,STATES,file_sha256
+from review_guard_android_tactical import STATES as MAP_STATES
 
 class AndroidAuditTests(unittest.TestCase):
     def setUp(self):
@@ -15,6 +16,13 @@ class AndroidAuditTests(unittest.TestCase):
         (self.p/'device_abis.txt').write_text('x86_64')
         (self.p/'device_sdk.txt').write_text('33')
         self.report={'source_commit':self.commit,'platform':'Android','architecture':'x86_64','failures':[], 'engine':{'major':4,'minor':3},'adapter':'fixture','viewport':[400,300],'scope':'synthetic','rows':[{'faction':i,'poses':36,'damage':5,'triangle_delta':212,'parts':29,'tracked':90,'textures':39,'texture_bytes':1987895,'exact_mixed':True,'retained':0,'exact_warm':True,'terminal':{'passed':True,'late_actions':33,'exact_raster':True,'casing_absent':True}} for i in range(8)],'group':{'actors':8,'tracked':720,'retained':0,'texture_bytes':15903160,'exact_return':True,'base_frame_ms':[10]*30,'candidate_frame_ms':[12]*30}}
+        self.report['tactical']={k:True for k in ('state_unchanged','same_resources','banks_released','exact_restore','peer_exact','selected_exact')}
+        self.report['tactical'].update(masks=[0,4095,0,4095,0,0,4095,0],textures=39,parts=29,actor_bbox=[80,80,160,160],depth_clip={'near':.05,'far':48,'default_far':4000})
+        tactical=self.runtime/'tactical';tactical.mkdir()
+        base=Image.new('RGBA',(400,300),(20,30,40,255))
+        for i in range(64):base.putpixel((i,0),(i,0,0,255))
+        active=base.copy();active.paste((255,0,0,255),(100,100,110,110))
+        for name in MAP_STATES:(active if name in ('active','reactivated','selected') else base).save(tactical/f'map_{name}.png')
         self.write()
         for i in range(9):
             original=Image.new('RGBA',(400,300))
@@ -36,7 +44,7 @@ class AndroidAuditTests(unittest.TestCase):
         (self.runtime/'receipt.json').write_text(json.dumps(self.report))
     def run_audit(self):return audit(self.p,self.commit,self.apk)
     def test_valid(self):
-        result=self.run_audit();self.assertEqual(result['frames'],107);self.assertEqual(len(result['hashes']),107);self.assertEqual(result['terminal_late_actions'],264);self.assertEqual(result['terminal_exact_raster_pairs'],16)
+        result=self.run_audit();self.assertEqual(result['frames'],115);self.assertEqual(result['tactical']['frames'],8);self.assertEqual(len(result['hashes']),107);self.assertEqual(result['terminal_late_actions'],264);self.assertEqual(result['terminal_exact_raster_pairs'],16)
     def test_terminal_missing(self):
         del self.report['rows'][0]['terminal'];self.write()
         with self.assertRaisesRegex(ValueError,'terminal D4 proof'):self.run_audit()

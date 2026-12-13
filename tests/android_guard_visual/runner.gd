@@ -10,6 +10,12 @@ const Shoulder=preload("res://scripts/ui/InfantryGuardShoulderReview.gd")
 const Equipment=preload("res://scripts/ui/InfantryGuardEquipmentReview.gd")
 const Face=preload("res://scripts/ui/InfantryGuardFaceFinish.gd")
 const Body=preload("res://scripts/ui/InfantryGuardBodyPreset.gd")
+const Battle=preload("res://scripts/ui/BattleTerrain3D.gd")
+const ReviewView=preload("res://scripts/ui/Battle3DMapView.gd")
+const Context=preload("res://scripts/ui/G11BattleContextV25.gd")
+const Roles=preload("res://scripts/core/UnitRoles.gd")
+const Biomes=preload("res://scripts/ui/WinterBattleBiome.gd")
+const Style=preload("res://scripts/ui/VisualStyle.gd")
 const FULL_TEXTURES:int=39
 const FULL_BYTES:int=1987895
 const FULL_DELTA:int=212
@@ -170,6 +176,121 @@ func _frames(actors:Array[Node3D],animated:bool)->Array[float]:
         if i>=6:timings.append(float(Time.get_ticks_usec()-start)/1000.0)
     return timings
 
+
+# Real tactical factory, one map at a time to bound emulator memory.
+func _tactical_project_actor(actor: Node3D,cam: Camera3D,size: Vector2i)->Rect2i:
+    var lo:=Vector2(INF,INF)
+    var hi:=Vector2(-INF,-INF)
+    for item in actor.find_children("*","MeshInstance3D",true,false):
+        var part: MeshInstance3D=item as MeshInstance3D
+        if part.mesh==null or not part.is_visible_in_tree():
+            continue
+        for corner in range(8):
+            var world: Vector3=part.to_global(part.mesh.get_aabb().get_endpoint(corner))
+            if cam.is_position_behind(world):
+                return Rect2i()
+            var point: Vector2=cam.unproject_position(world)
+            if not point.is_finite():
+                return Rect2i()
+            lo=lo.min(point)
+            hi=hi.max(point)
+    if not lo.is_finite() or not hi.is_finite():
+        return Rect2i()
+    # Small padding covers raster edge sampling, not an arbitrary screen region.
+    var a:=Vector2i(int(floor(lo.x))-4,int(floor(lo.y))-4)
+    var b:=Vector2i(int(ceil(hi.x))+5,int(ceil(hi.y))+5)
+    return Rect2i(a,b-a).intersection(Rect2i(Vector2i.ZERO,size))
+
+
+func _tactical_map(state:Dictionary,selected:bool)->Node3D:
+    return Battle.build(state,"guard_art",0,true,true,true,true,true,selected)
+
+func _tactical_owner_clear(map:Node3D,actor:Node3D)->bool:
+    var result:Dictionary=Battle.sync_selected_guard_body(map,"",0)
+    return result.get("accepted")==true and result.get("active")=="" and Body.mask(actor)==0 and not Body.has_review_state(actor)
+
+func _tactical_owner_on(map:Node3D,actor:Node3D)->bool:
+    var result:Dictionary=Battle.sync_selected_guard_body(map,"guard_art",0)
+    return result.get("accepted")==true and result.get("active")=="guard_art" and Body.mask(actor)==Body.FULL
+
+func _tactical_proof()->Dictionary:
+    if not check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT+"tactical"))==OK,"tactical output"):return {}
+    var state:Dictionary=Context.make_state(0,Biomes.TEMPERATE)
+    state["units"]=[Roles.make_unit("guard_art",0,Vector2i(3,3),"line")]
+    for y in range(2,5):
+        for x in range(2,5):state["terrain"][y][x]="plain"
+    state["visual_factions"]={"0":Style.FACTIONS[5]["key"],"1":Style.FACTIONS[0]["key"]}
+    var saved:Dictionary=state.duplicate(true)
+    var map:Node3D=_tactical_map(state,false)
+    if not check(map!=null,"tactical public factory"):return {}
+    view.add_child(map)
+    var actor:Node3D=map.get_node_or_null("Unidad3D_guard_art") as Node3D
+    if not check(actor!=null,"tactical original actor"):map.free();return {}
+    var focus:Vector3=Battle.world_at(Vector2i(3,3))+Vector3(0,1,0)
+    cam.position=focus+Vector3(2,2.5,-5)
+    cam.look_at(focus)
+    cam.size=4.2
+    var reference_camera:=Camera3D.new()
+    var default_far:float=reference_camera.far
+    reference_camera.free()
+    cam.far=ReviewView.guard_review_far(cam.position,map.get_meta("board_size"),default_far)
+    check(cam.far>cam.near and cam.far<default_far,"Android tactical depth precision")
+    var depth:Dictionary={"near":cam.near,"far":cam.far,"default_far":default_far}
+    var masks:Array[int]=[Body.mask(actor)]
+    var resources:Dictionary=_state(actor)
+    var pose:Transform3D=actor.global_transform
+    var region:Rect2i=_tactical_project_actor(actor,cam,view.size)
+    var original:PackedByteArray=await _frame("tactical/map_original")
+    check(_tactical_owner_on(map,actor),"Android tactical first cold activation")
+    masks.append(Body.mask(actor))
+    region=region.merge(_tactical_project_actor(actor,cam,view.size))
+    var inventory:Dictionary=Body.part_evidence(actor)
+    var textures:int=int(inventory.get("unique_textures",-1))
+    var parts:int=inventory.get("parts",[]).size()
+    check(textures==39 and parts==29 and _contact(actor),"Android tactical resource and contact budget")
+    var active:PackedByteArray=await _frame("tactical/map_active")
+    var released:bool=_tactical_owner_clear(map,actor)
+    masks.append(Body.mask(actor))
+    var same:bool=_state(actor)==resources and actor.global_transform==pose
+    var restored:PackedByteArray=await _frame("tactical/map_restored")
+    check(_tactical_owner_on(map,actor),"Android tactical second cold activation")
+    masks.append(Body.mask(actor))
+    var again:PackedByteArray=await _frame("tactical/map_reactivated")
+    released=_tactical_owner_clear(map,actor) and released
+    masks.append(Body.mask(actor))
+    same=same and _state(actor)==resources and actor.global_transform==pose
+    var final_frame:PackedByteArray=await _frame("tactical/map_final")
+    var exact:bool=not original.is_empty() and original!=active and restored==original and final_frame==original and again==active
+    check(exact and same and released,"Android exact same-actor tactical replay")
+    map.free()
+    map=_tactical_map(state,false)
+    if not check(map!=null,"Android tactical independent map"):return {}
+    view.add_child(map)
+    actor=map.get_node_or_null("Unidad3D_guard_art") as Node3D
+    if not check(actor!=null,"Android tactical independent actor"):map.free();return {}
+    masks.append(Body.mask(actor))
+    var peer:PackedByteArray=await _frame("tactical/map_peer")
+    var peer_exact:bool=peer==original and not peer.is_empty() and not Body.has_review_state(actor)
+    check(peer_exact,"Android independent unmodified raster")
+    map.free()
+    map=_tactical_map(state,true)
+    if not check(map!=null,"Android tactical selected map"):return {}
+    view.add_child(map)
+    actor=map.get_node_or_null("Unidad3D_guard_art") as Node3D
+    if not check(actor!=null,"Android tactical selected actor"):map.free();return {}
+    masks.append(Body.mask(actor))
+    region=region.merge(_tactical_project_actor(actor,cam,view.size))
+    var selected:PackedByteArray=await _frame("tactical/map_selected")
+    released=_tactical_owner_clear(map,actor) and released
+    masks.append(Body.mask(actor))
+    var selected_restored:PackedByteArray=await _frame("tactical/map_selected_restored")
+    var selected_exact:bool=selected==active and selected_restored==original and not selected.is_empty()
+    check(selected_exact and released and region.has_area(),"Android exact selected-factory raster and clear")
+    map.free()
+    check(state==saved,"Android tactical state unchanged")
+    check(masks==[0,4095,0,4095,0,0,4095,0],"Android tactical mask sequence")
+    return {"state_unchanged":state==saved,"same_resources":same,"banks_released":released,"exact_restore":exact,"peer_exact":peer_exact,"selected_exact":selected_exact,"masks":masks,"textures":textures,"parts":parts,"depth_clip":depth,"actor_bbox":[region.position.x,region.position.y,region.end.x,region.end.y]}
+
 func _run()->void:
     check(OS.get_name()=="Android" and OS.has_feature("android"),"native Android runtime")
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))==OK,"output")
@@ -312,9 +433,10 @@ func _run()->void:
     for id in weak:
         if weak[id].get_ref()!=null:retained+=1
     check(retained==0,"all candidate resources released")
+    var tactical:Dictionary=await _tactical_proof()
     # Keep the final actual group screenshot available through the Android
     # artifact; the scene remains in the disposable QA app, not production.
-    var receipt:Dictionary={"source_commit":SOURCE_COMMIT,"platform":OS.get_name(),"architecture":"x86_64" if OS.has_feature("x86_64") else "unknown","engine":Engine.get_version_info(),"adapter":RenderingServer.get_video_adapter_name(),"viewport":[view.size.x,view.size.y],"rows":rows,"group":{"actors":actual_actors,"tracked":weak.size(),"retained":retained,"texture_bytes":decoded,"exact_return":restored_group==base_frame and not base_frame.is_empty(),"base_frame_ms":base_times,"candidate_frame_ms":candidate_times},"failures":failures,"scope":"Android emulator, actual native GLES compatibility renderer, isolated art scene; wall-clock sample not physical ARM64 performance"}
+    var receipt:Dictionary={"source_commit":SOURCE_COMMIT,"platform":OS.get_name(),"architecture":"x86_64" if OS.has_feature("x86_64") else "unknown","engine":Engine.get_version_info(),"adapter":RenderingServer.get_video_adapter_name(),"viewport":[view.size.x,view.size.y],"rows":rows,"group":{"actors":actual_actors,"tracked":weak.size(),"retained":retained,"texture_bytes":decoded,"exact_return":restored_group==base_frame and not base_frame.is_empty(),"base_frame_ms":base_times,"candidate_frame_ms":candidate_times},"tactical":tactical,"failures":failures,"scope":"Android emulator, actual native GLES compatibility renderer, isolated art and tactical factory scenes; wall-clock sample not physical ARM64 performance"}
     var file:=FileAccess.open(OUT+"receipt.json",FileAccess.WRITE)
     if file!=null:
         file.store_string(JSON.stringify(receipt,"  "))

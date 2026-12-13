@@ -2,12 +2,13 @@
 set -euo pipefail
 PKG=com.edwinrodri12.tarvoka.guardvisualqa
 OUT=artifacts/android_guard_visual
-mkdir -p "$OUT/runtime"
+mkdir -p "$OUT/runtime/tactical"
 # This disposable run owns only its known outputs. Never retain an old PASS
 # or stale partial frame if a new attempt fails before launching the app.
 rm -f "$OUT/independent-audit.json" "$OUT/independent-audit.json.part" "$OUT/independent-audit.failed.txt" "$OUT/device-screen.png" "$OUT/device-screen.png.part" "$OUT/runtime-logcat.txt" "$OUT/runtime-logcat.txt.part" "$OUT/final-logcat.txt"
 rm -f "$OUT/independent-audit.stderr.txt" "$OUT/final-logcat.txt.part" "$OUT/device_abis.txt" "$OUT/device_sdk.txt" "$OUT/initial-packages.txt" "$OUT/install.txt" "$OUT/launch.txt" "$OUT/startup.txt"
 rm -f "$OUT/runtime/receipt.json" "$OUT/runtime/receipt.json.part" "$OUT/runtime/"*.png "$OUT/runtime/"*.png.part
+rm -f "$OUT/runtime/tactical/"*.png "$OUT/runtime/tactical/"*.png.part
 : > "$OUT/collected.txt"
 : > "$OUT/missing.txt"
 : > "$OUT/collection-errors.txt"
@@ -113,6 +114,9 @@ for i in $(seq 0 7); do
 done
 for name in eight_original.png eight_candidate.png eight_restored.png; do
   collect_runtime "$name"
+done
+for state in original active restored reactivated final peer selected selected_restored; do
+  collect_runtime "tactical/map_${state}.png"
 done
 test "$launch_ok" -eq 1
 test "$passed" -eq 1
