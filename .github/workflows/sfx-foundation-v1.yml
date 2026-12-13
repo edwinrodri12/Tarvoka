@@ -228,7 +228,7 @@ jobs:
           G=/tmp/Godot_v4.3-stable_linux.x86_64
           mkdir -p qa_sfx_movies
           failures=0
-          for spec in 'mlrs:attack' 'attack_heli:fire_missiles' 'apc:attack' 'fighter:fighter_attack' 'bomber:a08_attack' 'aa_mobile:g13_attack_air' 'corvette:attack' 'landing_ship:deploy' 'attack_heli:hit_bullet' 'attack_heli:heli_destroy_slow' 'uav_recon:damage_4' 'fpv:a02_d4' 'logistics_mobile:g16_v4_wreck' 'tank:attack'; do
+          for spec in 'mlrs:attack' 'attack_heli:fire_missiles' 'apc:attack' 'fighter:fighter_attack' 'bomber:a08_attack' 'aa_mobile:g13_attack_air' 'corvette:attack' 'landing_ship:deploy' 'attack_heli:hit_bullet' 'attack_heli:heli_destroy_slow' 'uav_recon:damage_4' 'fpv:a02_d4' 'logistics_mobile:g16_v4_wreck' 'tank:attack' 'missile_boat:m02_move' 'missile_boat:m02_attack' 'missile_boat:m02_impact' 'missile_boat:m02_sink'; do
             role=${spec%:*}
             action=${spec#*:}
             name="${role}_${action}"
@@ -244,7 +244,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/audit_sfx_movies.py qa_sfx_movies --output qa_sfx_movies/media-audit.json
-          python3 -c 'import json; d=json.load(open("qa_sfx_movies/media-audit.json")); assert d["clip_count"]==14, d["clip_count"]'
+          python3 -c 'import json; d=json.load(open("qa_sfx_movies/media-audit.json")); assert d["clip_count"]==18, d["clip_count"]'
       - name: Upload native audiovisual review clips
         if: always()
         uses: actions/upload-artifact@v4
@@ -279,7 +279,7 @@ jobs:
           set -euo pipefail
           mkdir -p qa_sfx_movies
           failures=0
-          for role in patrol corvette landing_ship fighter bomber; do
+          for role in patrol corvette landing_ship fighter bomber missile_boat; do
             if bash tools/capture_sfx_clip.sh /tmp/Godot_v4.3-stable_linux.x86_64 "$role" tactical_wreck "${role}_tactical_wreck" res://tests/capture_sfx_native_wrecks.gd; then
               echo "PASS tactical wreck clip $role"
             else
@@ -292,7 +292,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/audit_sfx_movies.py qa_sfx_movies --output qa_sfx_movies/media-audit.json
-          python3 -c 'import json; d=json.load(open("qa_sfx_movies/media-audit.json")); assert d["clip_count"]==5, d["clip_count"]'
+          python3 -c 'import json; d=json.load(open("qa_sfx_movies/media-audit.json")); assert d["clip_count"]==6, d["clip_count"]'
       - name: Upload tactical destruction audiovisual evidence
         if: always()
         uses: actions/upload-artifact@v4
