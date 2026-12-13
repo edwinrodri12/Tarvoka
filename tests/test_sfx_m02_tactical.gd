@@ -7,7 +7,7 @@ const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
 var failures: int=0
 var cues: Array[String]=[]
 var started: Array[String]=[]
-var board: Control
+var board: Board
 var owner: Control
 var audio: Node
 
