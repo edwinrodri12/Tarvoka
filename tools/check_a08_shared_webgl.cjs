@@ -111,10 +111,13 @@ function a08ScrollbarDrag(bar,b,dir){
   if(Math.abs(end-start)<=2)throw Error('A08 scroll reached native limit');
   return {x:a08Center(bar.rect,b).x,start,end};
 }
-async function auditA08NativeControls(page,mobile){
+async function auditA08NativeControls(page,mobile,{production=false}={}){
   const canvas=page.locator('#canvas'),client=mobile?await page.context().newCDPSession(page):null;
   const snap=()=>page.evaluate(()=>window.__tarvokaA08Controls);
   const trace=[];
+  function modeState(s){
+    return s.wing_requested===!production&&(!production||(s.production_version==='1.11.0'&&s.production_active===true));
+  }
   async function press(rect){
     const b=await canvas.boundingBox();
     if(!a08Inside(rect)||!b||(rect[2]-rect[0])*b.width<8||(rect[3]-rect[1])*b.height<8)throw Error('A08 control not visibly clickable');
@@ -155,22 +158,22 @@ async function auditA08NativeControls(page,mobile){
     await page.waitForFunction(()=>window.__tarvokaA08Controls?.role==='bomber',null,{timeout:15000});
     let initial=await snap();
     if(initial.tab!==0){await press(initial.animate_tab);await page.waitForFunction(()=>window.__tarvokaA08Controls?.tab===0);initial=await snap();}
-    if(initial.state.lod!==13||initial.state.stage!==0||initial.state.wing_active!==true||initial.state.wing_visible!==6)throw Error('Wrong initial native A08 control state');
+    if(!modeState(initial.state)||initial.state.lod!==13||initial.state.stage!==0||initial.state.wing_active!==true||initial.state.wing_visible!==6)throw Error('Wrong initial native A08 control state');
     let actor=initial.state.actor;
     await select('a08_attack');
     await page.waitForFunction(()=>window.__tarvokaA08Controls?.last?.peak_bay_angle>0.5&&window.__tarvokaA08Controls.state.playing===false&&window.__tarvokaA08Controls.state.bay_angle<0.001,null,{timeout:15000});
     const attack=await snap();
-    if(attack.state.actor!==actor)throw Error('A08 bomb bay action replaced actor');
+    if(attack.state.actor!==actor||!modeState(attack.state))throw Error('A08 bomb bay action replaced actor');
     await select('damage_4');
     await page.waitForFunction(()=>window.__tarvokaA08Controls?.state?.stage===4&&window.__tarvokaA08Controls.state.playing===false,null,{timeout:15000});
     const wreck=await snap();
-    if(wreck.state.actor!==actor||wreck.state.wing_visible!==5)throw Error('Actual destroyed fitting not hidden');
+    if(wreck.state.actor!==actor||!modeState(wreck.state)||wreck.state.wing_visible!==5)throw Error('Actual destroyed fitting not hidden');
     const repaired=await select('damage_0');
-    if(repaired.state.actor!==actor||repaired.state.stage!==0||repaired.state.wing_visible!==6)throw Error('Actual native repair failed');
+    if(repaired.state.actor!==actor||!modeState(repaired.state)||repaired.state.stage!==0||repaired.state.wing_visible!==6)throw Error('Actual native repair failed');
     const lods=[];
     for(const lod of [6,8,13]){
       const result=await select('a08_lod'+lod),s=result.state;
-      if(s.actor===actor||s.lod!==lod||s.stage!==0||s.wing_requested!==true||s.wing_active!==(lod===13)||s.wing_visible!==(lod===13?6:0))throw Error('Wrong real A08 LOD change '+JSON.stringify(s));
+      if(s.actor===actor||s.lod!==lod||s.stage!==0||!modeState(s)||s.wing_active!==(lod===13)||s.wing_visible!==(lod===13?6:0))throw Error('Wrong real A08 LOD change '+JSON.stringify(s));
       actor=s.actor;lods.push(s);
     }
     await awaitA08Render(page);
