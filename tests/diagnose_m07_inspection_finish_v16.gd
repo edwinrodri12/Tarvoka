@@ -111,13 +111,35 @@ func _run()->void:
                 for side in [-1,1]:
                     var p:MeshInstance3D=group.get_node("Poste_%d_1"%side)
                     check(is_equal_approx(p.position.y-p.get_aabb().size.y*0.5,0.7945),"railing contact")
+                check(candidate.get_meta("m07_damage_finish_candidate","")=="1.6","actual damage finish candidate")
+                var smoke:Node3D=candidate.get_node("Buque/Dano/Humo")
+                var fire:Node3D=candidate.get_node("Buque/Dano/Fuego")
+                var wreck:Node3D=candidate.get_node("Buque/Dano/Restos")
+                check(smoke.get_child_count()==4 and not smoke.has_node("NubeContinua"),"four soft smoke lobes replace rigid plume")
+                var texture:Texture2D=null
+                for child in smoke.get_children():
+                    var puff:=child as Sprite3D
+                    check(puff!=null and puff.texture!=null and puff.billboard==BaseMaterial3D.BILLBOARD_ENABLED and not puff.no_depth_test,"actual depth-tested smoke sprite")
+                    if puff!=null and puff.texture!=null:
+                        if texture==null:
+                            texture=puff.texture
+                            var im:Image=texture.get_image()
+                            check(im!=null and im.get_size()==Vector2i(128,128) and im.get_pixel(0,0).a==0.0 and im.get_pixel(64,64).a>0.3,"actual soft transparent smoke texture")
+                        check(puff.texture==texture,"shared smoke texture")
+                for child in fire.get_children():
+                    var flame:=child as MeshInstance3D
+                    var arrays:Array=flame.mesh.surface_get_arrays(0)
+                    check(flame.mesh.get_faces().size()==240 and arrays[Mesh.ARRAY_COLOR]!=null,"actual irregular colored flame")
+                check(wreck.has_node("ChapaMotorV16") and wreck.has_node("FragmentoV16_0"),"preallocated structural damage")
                 var original_pose:Dictionary=inventory(candidate)
                 for stage in [1,2,3,4]:
                     check(Art.set_damage(candidate,stage,0.5 if stage==4 else 0.0),"damage state")
+                    check(smoke.visible==(stage in [2,3]) and fire.visible==(stage in [2,3]) and wreck.visible==(stage>=3),"exact existing FX stage visibility")
                     if stage in [2,3]:
                         check(Art.animate_damage(candidate,0.25),"damage motion")
                 check(Art.set_damage(candidate,4,1.0) and not (candidate.get_node("Buque") as Node3D).visible,"full sinking")
                 check(Art.set_damage(candidate,0) and inventory(candidate)==original_pose,"exact repaired geometry and transforms")
+                check(not smoke.visible and not fire.visible and not wreck.visible,"no residual damage after repair")
                 for phase in [0.0,0.5,1.0]:
                     check(Art.pose(candidate,"deploy",phase),"ramp movement")
                     var ramp:Node3D=candidate.get_node("Buque/Rampa")
