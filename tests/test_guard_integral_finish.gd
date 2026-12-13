@@ -128,6 +128,7 @@ func _run()->void:
         check(studio.call("_studio_apply_guard_entry","acabado-integral"),"integral entry")
         var active:Dictionary=Integral.evidence(actor)
         var current:Dictionary=studio.call("_guard_entry_evidence")
+        check(current.get("visible_triangles")==6400 and base.get("visible_triangles")==5720,"crown32 exact 6400-triangle inspection budget")
         check(not active.is_empty() and active.get("head_textures",0)>=8 and current.get("visible_meshes")==base.get("visible_meshes")-1 and current.get("transparent_surfaces")==0,"actual integrated geometry and maps")
         check(studio.model_root==actor and studio.preview==view and camera.global_transform==camera_pose and camera.size==zoom and Body.part_evidence(actor)==body,"same actor camera and twelve body layers")
         var live:Dictionary=state(actor)

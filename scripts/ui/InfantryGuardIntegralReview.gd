@@ -46,7 +46,7 @@ static func evidence(actor:Node3D)->Dictionary:
     var head:Node3D=actor.find_child("CabezaRig",true,false) as Node3D
     if not is_instance_valid(head):return {}
     var names:Array[String]=[Shell.LABELS[0],Shell.LABELS[1],Shell.LABELS[2],Head.LABELS[0],Head.LABELS[1],Head.LABELS[2],Head.LABELS[3],Head.LABELS[4]]
-    var expected:Array[int]=[320,176,264,112,112,160,160,12]
+    var expected:Array[int]=[Shell.Shell.TRIANGLES,176,264,112,112,160,160,12]
     var rows:Array[Dictionary]=[]
     var textures:Dictionary={}
     for i in range(names.size()):

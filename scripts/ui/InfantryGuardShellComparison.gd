@@ -24,7 +24,7 @@ static func _valid_pair(index: int,original: Mesh,candidate: Mesh)->bool:
     var a: AABB=original.get_aabb()
     var b: AABB=candidate.get_aabb()
     if index==0:
-        return original is ArrayMesh and original.get_faces().size()==300 and candidate.get_faces().size()==960 and Face._same_bounds(a,b)
+        return original is ArrayMesh and original.get_faces().size()==300 and candidate.get_faces().size()==Shell.CORNERS and Face._same_bounds(a,b)
     if index==1:
         return original is ArrayMesh and original.get_faces().size()==528 and candidate.get_faces().size()==528 and is_equal_approx(a.position.x,b.position.x) and is_equal_approx(a.position.y,b.position.y) and is_equal_approx(a.size.x,b.size.x) and is_equal_approx(a.size.y,b.size.y)
     return original is CylinderMesh and candidate.get_faces().size()==792 and Face._same_bounds(a,b)

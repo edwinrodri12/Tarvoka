@@ -1,8 +1,8 @@
 name: TARVOKA Guard integral inspection finish
 on:
   push:
-    branches: ['art/guard-integral-finish-20261213']
-    paths: ['scripts/ui/InfantryGuardIntegralReview.gd', 'scripts/ui/BastionStudioAdapter.gd', 'tests/test_guard_integral_finish.gd', 'tools/review_guard_integral_finish.py', 'tools/test_review_guard_integral_finish.py', '.github/workflows/guard-integral-finish-qa.yml']
+    branches: ['art/guard-integral-crown32-20261213']
+    paths: ['scripts/ui/InfantryGuardHelmetShellReview.gd', 'scripts/ui/InfantryGuardShellComparison.gd', 'scripts/ui/InfantryGuardHelmetPanelReview.gd', 'scripts/ui/InfantryGuardIntegralReview.gd', 'scripts/ui/BastionStudioAdapter.gd', 'tests/test_guard_integral_finish.gd', 'tools/review_guard_integral_finish.py', 'tools/test_review_guard_integral_finish.py', '.github/workflows/guard-integral-finish-qa.yml']
   workflow_dispatch:
 concurrency:
   group: guard-integral-inspection-${{ github.ref }}
@@ -29,7 +29,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           out=build/qa/guard-integral-finish
           mkdir -p "$out"
-          sha256sum scripts/ui/InfantryGuard*.gd scripts/ui/BastionStudioAdapter.gd tests/test_guard_integral_finish.gd tools/review_guard_integral_finish.py tools/test_review_guard_integral_finish.py > "$out/source.sha256"
+          sha256sum scripts/ui/InfantryGuard*.gd scripts/ui/BastionStudioAdapter.gd tests/test_guard_integral_finish.gd tests/test_guard_helmet_shell_review.gd tools/review_guard_integral_finish.py tools/test_review_guard_integral_finish.py > "$out/source.sha256"
           python3 -m unittest discover -s tools -p test_review_guard_integral_finish.py -v 2>&1 | tee "$out/auditor-unittest.log"
           timeout 240s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
@@ -38,9 +38,20 @@ jobs:
           grep -Fq 'PASS GUARD INTEGRAL FINISH' "$out/native.log"
           sha256sum -c "$out/source.sha256"
           python3 tools/review_guard_integral_finish.py "$out" --source "$GITHUB_SHA" | tee "$out/independent-raster.json"
+      - name: Certify 32-segment shell topology and badge seating
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$GITHUB_SHA"
+          out=build/qa/guard-helmet-shell-review
+          mkdir -p "$out"
+          timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_guard_helmet_shell_review.gd 2>&1 | tee "$out/native.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/native.log"; then exit 1; fi
+          grep -Fq 'PASS GUARD HELMET SHELL REVIEW' "$out/native.log"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: guard-integral-finish
-          path: build/qa/guard-integral-finish/
+          path: |
+            build/qa/guard-integral-finish/
+            build/qa/guard-helmet-shell-review/
           if-no-files-found: warn

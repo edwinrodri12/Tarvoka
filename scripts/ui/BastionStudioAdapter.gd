@@ -4298,12 +4298,12 @@ func _guard_helmet_panel_evidence()->Dictionary:
     var head:Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
     if not is_instance_valid(head):return {}
     var shell:MeshInstance3D=head.get_node_or_null(NodePath(GuardBootFinish.HELMET)) as MeshInstance3D
-    if not GuardHeadComparison._opaque(shell,head) or not shell.visible or not shell.mesh is ArrayMesh or shell.mesh.get_faces().size()!=960:return {}
+    if not GuardHeadComparison._opaque(shell,head) or not shell.visible or not shell.mesh is ArrayMesh or shell.mesh.get_faces().size()!=GuardHelmetPanelReview.Shell.CORNERS:return {}
     var material:StandardMaterial3D=shell.material_override as StandardMaterial3D
     var active:bool=model_root.has_meta(GuardHelmetPanelReview.FLAG)
     if material.normal_enabled!=active:return {}
     if active and (material.normal_texture==null or material.albedo_texture==null or material.roughness_texture==null):return {}
-    return {"active":active,"actor":str(model_root.get_instance_id()),"mesh_id":str(shell.mesh.get_instance_id()),"material_id":str(material.get_instance_id()),"triangles":320,"normal_map":active}
+    return {"active":active,"actor":str(model_root.get_instance_id()),"mesh_id":str(shell.mesh.get_instance_id()),"material_id":str(material.get_instance_id()),"triangles":GuardHelmetPanelReview.Shell.TRIANGLES,"normal_map":active}
 
 func _guard_helmet_panel_button()->void:
     if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview):return

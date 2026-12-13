@@ -4,7 +4,7 @@ const Collar=preload("res://scripts/ui/InfantryGuardNeckCollarReview.gd")
 const ShellComparison=preload("res://scripts/ui/InfantryGuardShellComparison.gd")
 const SHELL_OUT: String="res://build/qa/guard-helmet-shell-review"
 
-func _shell_topology(mesh: ArrayMesh,triangle_count: int=320,vertex_count: int=162,edge_count: int=480,min_alignment: float=0.80)->Dictionary:
+func _shell_topology(mesh: ArrayMesh,triangle_count: int=512,vertex_count: int=258,edge_count: int=768,min_alignment: float=0.80)->Dictionary:
     var faces: PackedVector3Array=mesh.get_faces()
     var ns: PackedVector3Array=mesh.surface_get_arrays(0)[Mesh.ARRAY_NORMAL]
     if faces.size()!=3*triangle_count or ns.size()!=faces.size():
@@ -204,7 +204,7 @@ func _run()->void:
                 check(Face._same_bounds(old[key]["bounds"],next[key]["bounds"]),"exact helmet envelope")
         var topology: Dictionary=_shell_topology(helmet.mesh)
         var seating: Dictionary=_band_proof(helmet,band)
-        check(changes==2 and not topology.is_empty() and not seating.is_empty() and _visible_triangles(actor)==previous_triangles+220,"closed smooth shell and physically seated identity")
+        check(changes==2 and not topology.is_empty() and not seating.is_empty() and _visible_triangles(actor)==previous_triangles+412,"closed smooth shell and physically seated identity")
         var neck: MeshInstance3D=actor.find_child(Collar.NECK,true,false) as MeshInstance3D
         var neck_original: Mesh=neck.mesh
         var neck_material: Material=neck.material_override
@@ -242,7 +242,7 @@ func _run()->void:
             check(Family.set_damage(actor,stage),"damage stage")
             for part in [helmet,band,neck]:
                 check(part.mesh.get_instance_id()==collar_state[str(actor.get_path_to(part))]["mesh"],"retain actual candidate geometry")
-        rows.append({"faction":faction,"poses":poses,"damage_stages":5,"changed_parts":changes,"triangle_delta":220,"topology":topology,"seating":seating,"collar":collar_topology,"collar_bounds":[neck_original.get_aabb().size.x,neck_original.get_aabb().size.y,neck_original.get_aabb().size.z],"collar_previous_triangles":prior_neck_triangles,"collar_delta":264-prior_neck_triangles,"refit_original":previous_parity,"refit_rounded":rounded_parity})
+        rows.append({"faction":faction,"poses":poses,"damage_stages":5,"changed_parts":changes,"triangle_delta":412,"topology":topology,"seating":seating,"collar":collar_topology,"collar_bounds":[neck_original.get_aabb().size.x,neck_original.get_aabb().size.y,neck_original.get_aabb().size.z],"collar_previous_triangles":prior_neck_triangles,"collar_delta":264-prior_neck_triangles,"refit_original":previous_parity,"refit_rounded":rounded_parity})
         actor.free()
     root.size=Vector2i(1280,720)
     var scene: PackedScene=load("res://scenes/UnitArtStudioWeb.tscn") as PackedScene

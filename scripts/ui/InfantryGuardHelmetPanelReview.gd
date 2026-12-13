@@ -103,13 +103,13 @@ static func _triangle_uv(v:PackedVector3Array,i:int,bounds:AABB)->PackedVector2A
     return result
 
 static func mesh_with_uv(source:ArrayMesh)->ArrayMesh:
-    if source==null or source.get_surface_count()!=1 or source.get_blend_shape_count()!=0 or source.get_faces().size()!=960 or source.surface_get_primitive_type(0)!=Mesh.PRIMITIVE_TRIANGLES:return null
+    if source==null or source.get_surface_count()!=1 or source.get_blend_shape_count()!=0 or source.get_faces().size()!=Shell.CORNERS or source.surface_get_primitive_type(0)!=Mesh.PRIMITIVE_TRIANGLES:return null
     if (source.surface_get_format(0)&(Mesh.ARRAY_FORMAT_INDEX|Mesh.ARRAY_FORMAT_TEX_UV|Mesh.ARRAY_FORMAT_TEX_UV2))!=0:return null
     var arrays:Array=source.surface_get_arrays(0)
     var v:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
     var ns:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
     var bounds:AABB=source.get_aabb()
-    if v.size()!=960 or ns.size()!=v.size() or not bounds.size.is_finite() or minf(bounds.size.x,minf(bounds.size.y,bounds.size.z))<=.01:return null
+    if v.size()!=Shell.CORNERS or ns.size()!=v.size() or not bounds.size.is_finite() or minf(bounds.size.x,minf(bounds.size.y,bounds.size.z))<=.01:return null
     var uv:=PackedVector2Array()
     var tangents:=PackedFloat32Array()
     uv.resize(v.size())

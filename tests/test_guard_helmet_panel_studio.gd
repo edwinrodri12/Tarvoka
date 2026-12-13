@@ -63,7 +63,7 @@ func _run()->void:
         var base_state:Dictionary=_state(actor)
         var original:Dictionary=studio.call("_guard_entry_evidence")
         var helmet:Dictionary=original.get("helmet_panel",{})
-        check(helmet.get("active")==false and helmet.get("triangles")==320,"original actual shell evidence")
+        check(helmet.get("active")==false and helmet.get("triangles")==512,"original actual shell evidence")
         var controls:Dictionary=studio.call("_guard_web_controls_snapshot")
         var control:Dictionary=controls.get("buttons",{}).get("helmet_panel",{})
         check(control.get("label_fits")==true,"helmet label fits actual native sidebar")
