@@ -1459,7 +1459,9 @@ jobs:
               sha256sum scripts/ui/A08DorsalSpineFinishPrototype.gd scripts/ui/A08IntegralDorsalReview.gd tests/test_a08_integral_dorsal_studio.gd >> /tmp/tarvoka-a08-model.sha256
             fi
             if grep -Fq '_a08_production_requested' scripts/ui/BastionStudioAdapter.gd; then
-              sha256sum scripts/ui/A08WingPanelCoatingPrototype.gd scripts/ui/A08CoatedAirframeReview.gd scripts/ui/A08ProductionArt.gd tests/test_a08_integral_coated_studio.gd tests/test_a08_wing_panel_coating.gd tests/test_a08_production.gd tests/test_a08_optional_studio_review.gd tools/review_a08_wing_panel_coating.py tools/review_a08_integral_coated_studio.py tools/review_a08_production.py scripts/ui/UnitModels3D.gd scripts/ui/BastionStudioAdapter.gd >> /tmp/tarvoka-a08-model.sha256
+              sha256sum scripts/ui/A08WingPanelCoatingPrototype.gd scripts/ui/A08CoatedAirframeReview.gd scripts/ui/A08ProductionArt.gd tests/test_a08_integral_coated_studio.gd tests/test_a08_wing_panel_coating.gd tests/test_a08_production.gd tests/test_a08_optional_studio_review.gd tools/review_a08_wing_panel_coating.py tools/review_a08_integral_coated_studio.py tools/review_a08_production.py >> /tmp/tarvoka-a08-model.sha256
+              # Keep pristine shared sources separate from immutable A08 assets.
+              sha256sum scripts/ui/UnitModels3D.gd scripts/ui/BastionStudioAdapter.gd > /tmp/tarvoka-a08-shared-source.sha256
             fi
             if grep -Fq '_a08_integral_latches_requested' scripts/ui/BastionStudioAdapter.gd; then
               sha256sum scripts/ui/A08WingLatchGeometryPrototype.gd scripts/ui/A08IntegralLatchesReview.gd tests/test_a08_integral_latches_studio.gd tests/test_a08_wing_latch_geometry.gd tests/test_a08_integral_bastion_matrix.gd tests/test_a08_six_finish_bastion_matrix.gd tests/test_a08_accumulated_bastion_review.gd tests/test_a08_bastion_comparison.gd tools/review_a08_forward_profile.py tools/review_a08_wing_latch_geometry.py tools/review_a08_integral_latches_studio.py >> /tmp/tarvoka-a08-model.sha256
@@ -1639,6 +1641,10 @@ jobs:
           # Bring the approved G09 geometry+animations only; never replace
           # modern UnitModels3D.gd with a 2026-11-14 snapshot.
           cp g09-unified-source/scripts/ui/UnitArtStudioWeb.gd scripts/ui/UnitArtStudioWeb.gd
+          if [ -f /tmp/tarvoka-a08-shared-source.sha256 ] || grep -Fq '_a08_production_requested' scripts/ui/BastionStudioAdapter.gd; then
+            test -s /tmp/tarvoka-a08-shared-source.sha256
+            sha256sum -c /tmp/tarvoka-a08-shared-source.sha256
+          fi
           python3 - <<'PY'
           from pathlib import Path
           import re
@@ -1686,6 +1692,10 @@ jobs:
           main_path.write_text(current)
           print('PASS G09 NATIVE MERGE: V32 sculpt in current P06/G11/G13/A01 catalogue')
           PY
+          # Capture the exact output of the approved scoped factory merge.
+          if [ -f /tmp/tarvoka-a08-shared-source.sha256 ]; then
+            sha256sum scripts/ui/UnitModels3D.gd > /tmp/tarvoka-a08-shared-assembled.sha256
+          fi
           test -s scripts/ui/G13MobileAirDefenseV1.gd
           test -s scripts/ui/G13GroundAirFinishV4.gd
           test -s scripts/ui/G13DetailV2.gd
@@ -1838,6 +1848,10 @@ jobs:
           # Select the ALREADY APPROVED V31/V32 preview by default. This
           # changes no tank mesh/animation/physics source and leaves all
           # explicit earlier-version comparison controls available.
+          if [ -f /tmp/tarvoka-a08-shared-source.sha256 ] || grep -Fq '_a08_production_requested' scripts/ui/BastionStudioAdapter.gd; then
+            test -s /tmp/tarvoka-a08-shared-source.sha256
+            grep -E '^[a-f0-9]{64}  scripts/ui/BastionStudioAdapter\.gd$' /tmp/tarvoka-a08-shared-source.sha256 | sha256sum -c -
+          fi
           python3 - <<'PY'
           from pathlib import Path
           tank=Path("scripts/ui/BastionStudioAdapter.gd")
@@ -1856,6 +1870,11 @@ jobs:
           tank.write_text(source,encoding="utf-8")
           print("Default unified G09 selection uses approved V31/V32 model")
           PY
+          if [ -f /tmp/tarvoka-a08-shared-source.sha256 ]; then
+            test -s /tmp/tarvoka-a08-shared-assembled.sha256
+            sha256sum -c /tmp/tarvoka-a08-shared-assembled.sha256
+            sha256sum scripts/ui/BastionStudioAdapter.gd >> /tmp/tarvoka-a08-shared-assembled.sha256
+          fi
           rm -rf city-v43-unified-source
       - name: Read the cancellation policy from the exact workflow revision
         uses: actions/checkout@v4
@@ -3892,6 +3911,14 @@ jobs:
           if [ -s scripts/ui/A08BomberV1.gd ]; then
             sha256sum -c /tmp/tarvoka-a08-model.sha256
             sha256sum -c /tmp/tarvoka-a08-auditor.sha256
+            if [ -f /tmp/tarvoka-a08-shared-source.sha256 ] || grep -Fq '_a08_production_requested' scripts/ui/BastionStudioAdapter.gd; then
+              test -s /tmp/tarvoka-a08-shared-source.sha256
+              test -s /tmp/tarvoka-a08-shared-assembled.sha256
+              test "$(wc -l < /tmp/tarvoka-a08-shared-assembled.sha256)" -eq 2
+              test "$(grep -Ec '^[a-f0-9]{64}  scripts/ui/UnitModels3D\.gd$' /tmp/tarvoka-a08-shared-assembled.sha256)" -eq 1
+              test "$(grep -Ec '^[a-f0-9]{64}  scripts/ui/BastionStudioAdapter\.gd$' /tmp/tarvoka-a08-shared-assembled.sha256)" -eq 1
+              sha256sum -c /tmp/tarvoka-a08-shared-assembled.sha256
+            fi
           fi
           if grep -Fq 'res://scripts/ui/InfantryGroundContact.gd' scripts/ui/BattleTerrain3D.gd; then
             test -s /tmp/tarvoka-infantry-ground-contact.sha256
