@@ -1,6 +1,9 @@
 name: TARVOKA Guard twelve-layer native Android emulator visual QA
 on:
-  # Deliberate dispatch only; do not add redundant queued runs.
+  # One isolated execution of the exact integration candidate. No main/PR trigger.
+  push:
+    branches: ['qa/guard-android-final-20261213']
+    paths: ['.github/workflows/guard-native-android-visual-qa.yml']
   workflow_dispatch:
 permissions:
   contents: read
