@@ -18,6 +18,17 @@ func _ready() -> void:
     add_child(_api)
     _api.completed.connect(_completed)
 
+# Android may suspend a request without a reliable delivery result. Keep
+# pending UUID, require a fresh view, and never replay on resume automatically.
+func _notification(what: int) -> void:
+    if not is_node_ready():
+        return
+    if what==NOTIFICATION_APPLICATION_PAUSED:
+        interrupt()
+    elif what==NOTIFICATION_APPLICATION_RESUMED:
+        _match.require_refresh()
+        changed.emit()
+
 func attach_session(origin: String, verified_actor: String, access_token: String, local_qa: bool = false) -> bool:
     if not Protocol.valid_origin(origin,local_qa) or not Protocol.valid_uuid(verified_actor) or not Protocol.valid_token(access_token):
         return false
