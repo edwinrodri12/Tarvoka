@@ -2,28 +2,28 @@ extends "res://tests/test_a08_twelve_native_studio.gd"
 const Sculpt=preload("res://scripts/ui/A08CombinedAirframeSculpt.gd")
 const Machined=preload("res://scripts/ui/A08MachinedAirframeReview.gd")
 const Integral=preload("res://scripts/ui/A08IntegralAirframeReview.gd")
-const Dorsal=preload("res://scripts/ui/A08IntegralDorsalReview.gd")
+const IntegralDorsal=preload("res://scripts/ui/A08IntegralDorsalReview.gd")
 const DORSAL_STUDIO_OUT:String="res://build/qa/a08-integral-dorsal-studio"
 
-func dorsal_receipt(studio:Control,lod:int,stage:int,requested:bool)->Dictionary:
+func integral_dorsal_receipt(studio:Control,lod:int,stage:int,requested:bool)->Dictionary:
     var r:Dictionary=studio.call("_a08_entry_evidence")
     var actor:=studio.get("model_root") as Node3D
     var active:bool=requested and lod==13
     check(r.get("review")=="satin" and r.get("lod")==lod and r.get("stage")==stage and r.get("transparent")==0,"native sculpt state")
-    check(Stack.level(actor)==(6 if lod==13 else 0) and actor.has_meta(Dorsal.BANK)==active,"actual combined layer")
+    check(Stack.level(actor)==(6 if lod==13 else 0) and actor.has_meta(IntegralDorsal.BANK)==active,"actual combined layer")
     check(r.has("integral_dorsal")==requested and not r.has("rounded_profile") and not r.has("combined_sculpt") and not r.has("machined_airframe") and not r.has("integral_airframe"),"independent receipts")
     if requested:
         var entry:Dictionary=r.get("integral_dorsal",{})
         check(entry.get("requested")==true and entry.get("active")==active,"requested versus active")
         var proof:Dictionary=entry.get("proof",{})
         if active:
-            check(proof==Dorsal.evidence(actor),"live exact composition proof")
+            check(proof==IntegralDorsal.evidence(actor),"live exact composition proof")
             check_dorsal(proof)
             if stage==0:check(r.get("triangles")==6500 and r.get("visible_meshes")==128,"exact combined inventory")
-        else:check(proof.is_empty() and Dorsal.clean(actor),"no tactical sculpture")
+        else:check(proof.is_empty() and IntegralDorsal.clean(actor),"no tactical sculpture")
     else:
         satin_receipt(studio,lod,stage)
-        check(Dorsal.clean(actor),"ordinary actor contains no experimental banks")
+        check(IntegralDorsal.clean(actor),"ordinary actor contains no experimental banks")
     var controls:Dictionary=studio.call("_a08_web_controls_snapshot")
     var state:Dictionary=controls.get("state",{})
     check(state.has("integral_dorsal_requested")==requested and not state.has("rounded_profile_requested") and not state.has("combined_sculpt_requested") and not state.has("machined_airframe_requested") and not state.has("integral_airframe_requested"),"control receipt isolation")
@@ -73,7 +73,7 @@ func direct_matrix()->Array[Dictionary]:
             if lod==13:check(Stack.set_level(actor,6),"satin predecessor")
             var original:=resources(actor)
             if lod<13:
-                check(not Dorsal.apply(actor) and Dorsal.clean(actor) and resources(actor)==original,"direct tactical rejection")
+                check(not IntegralDorsal.apply(actor) and IntegralDorsal.clean(actor) and resources(actor)==original,"direct tactical rejection")
                 variants.append({"lod":lod,"faction":faction,"active":false})
                 actor.free()
                 continue
@@ -83,7 +83,7 @@ func direct_matrix()->Array[Dictionary]:
                 var right_material:Material=right.material_override
                 right.material_override=null
                 var invalid:=resources(actor)
-                check(not Dorsal.apply(actor) and Dorsal.clean(actor) and resources(actor)==invalid,"late fin failure rolls back both nose layers")
+                check(not IntegralDorsal.apply(actor) and IntegralDorsal.clean(actor) and resources(actor)==invalid,"late fin failure rolls back both nose layers")
                 right.material_override=right_material
                 check(resources(actor)==original,"exact original repaired")
             # Deliberately make the fin material unacceptable only to the
@@ -97,7 +97,7 @@ func direct_matrix()->Array[Dictionary]:
                 right.material_override=incompatible
                 left.material_override=incompatible
                 var late_invalid:=resources(actor)
-                check(not Dorsal.apply(actor) and Dorsal.clean(actor) and resources(actor)==late_invalid,"late finish rejection restores complete geometry")
+                check(not IntegralDorsal.apply(actor) and IntegralDorsal.clean(actor) and resources(actor)==late_invalid,"late finish rejection restores complete geometry")
                 right.material_override=original_material
                 left.material_override=original_left
                 check(resources(actor)==original,"original material recovered")
@@ -108,7 +108,7 @@ func direct_matrix()->Array[Dictionary]:
                 incompatible.emission_enabled=true
                 canopy.material_override=incompatible
                 var invalid_optical:=resources(actor)
-                check(not Dorsal.apply(actor) and Dorsal.clean(actor) and resources(actor)==invalid_optical,"fifth-layer failure rolls back all previous layers")
+                check(not IntegralDorsal.apply(actor) and IntegralDorsal.clean(actor) and resources(actor)==invalid_optical,"fifth-layer failure rolls back all previous layers")
                 canopy.material_override=old_mat
                 check(resources(actor)==original,"exact canopy restored")
             if faction==-1:
@@ -118,14 +118,14 @@ func direct_matrix()->Array[Dictionary]:
                 incompatible.emission_enabled=true
                 spine.material_override=incompatible
                 var invalid_spine:=resources(actor)
-                check(not Dorsal.apply(actor) and Dorsal.clean(actor) and resources(actor)==invalid_spine,"sixth-layer failure rolls back all five prior layers")
+                check(not IntegralDorsal.apply(actor) and IntegralDorsal.clean(actor) and resources(actor)==invalid_spine,"sixth-layer failure rolls back all five prior layers")
                 spine.material_override=original_spine
                 check(resources(actor)==original,"exact spine recovered")
-            if not Dorsal.apply(actor):
+            if not IntegralDorsal.apply(actor):
                 check(false,"direct sculpture rejected")
                 actor.free()
                 continue
-            var proof:=Dorsal.evidence(actor)
+            var proof:=IntegralDorsal.evidence(actor)
             check_dorsal(proof)
             var changed:=resources(actor)
             var allowed:Array[String]=["Airframe/NoseCap","Airframe/Fin_-1/FinStripe","Airframe/Fin_1/FinStripe","Airframe/OpaqueCanopy","Airframe/DorsalSpine"]
@@ -155,34 +155,34 @@ func direct_matrix()->Array[Dictionary]:
             var new_arrays:Array=spine.mesh.surface_get_arrays(0)
             for slot in range(Mesh.ARRAY_MAX):
                 if slot!=Mesh.ARRAY_TEX_UV:check(old_arrays[slot]==new_arrays[slot],"exact original spine support")
-            check(not Dorsal.apply(actor) and resources(actor)==changed,"duplicate direct request rejected")
+            check(not IntegralDorsal.apply(actor) and resources(actor)==changed,"duplicate direct request rejected")
             if faction==-1:
                 var valid_mesh:Mesh=right.mesh
                 right.mesh=original["Airframe/Fin_1/FinStripe"][0]
                 var corrupted:=resources(actor)
-                check(not Dorsal.restore(actor) and resources(actor)==corrupted and actor.has_meta(Dorsal.BANK),"late corrupted resource prevents partial restore")
+                check(not IntegralDorsal.restore(actor) and resources(actor)==corrupted and actor.has_meta(IntegralDorsal.BANK),"late corrupted resource prevents partial restore")
                 right.mesh=valid_mesh
                 check(resources(actor)==changed,"candidate recovered")
-                check(not Sculpt.restore(actor) and not Sculpt.Profile.restore(actor) and not Integral.restore(actor) and not Dorsal.Spine.restore(actor) and resources(actor)==changed,"out of order geometry restoration rejected")
+                check(not Sculpt.restore(actor) and not Sculpt.Profile.restore(actor) and not Integral.restore(actor) and not IntegralDorsal.Spine.restore(actor) and resources(actor)==changed,"out of order geometry restoration rejected")
                 var live_spine:Material=spine.material_override
                 spine.material_override=original["Airframe/DorsalSpine"][1]
                 var stale:=resources(actor)
-                check(not Dorsal.restore(actor) and resources(actor)==stale,"stale dorsal material prevents any restoration")
+                check(not IntegralDorsal.restore(actor) and resources(actor)==stale,"stale dorsal material prevents any restoration")
                 spine.material_override=live_spine
-                var bank:Dictionary=actor.get_meta(Dorsal.Spine.BANK)
+                var bank:Dictionary=actor.get_meta(IntegralDorsal.Spine.BANK)
                 var saved:Mesh=bank["mesh"]
                 bank["mesh"]=null
-                actor.set_meta(Dorsal.Spine.BANK,bank)
-                check(not Dorsal.restore(actor) and resources(actor)==changed,"missing original prevents partial restore")
+                actor.set_meta(IntegralDorsal.Spine.BANK,bank)
+                check(not IntegralDorsal.restore(actor) and resources(actor)==changed,"missing original prevents partial restore")
                 bank["mesh"]=saved
-                actor.set_meta(Dorsal.Spine.BANK,bank)
+                actor.set_meta(IntegralDorsal.Spine.BANK,bank)
             for stage in range(5):
-                check(Art.pose(actor,"idle",0.0,stage) and not Dorsal.evidence(actor).is_empty(),"damage preserves sculpture")
+                check(Art.pose(actor,"idle",0.0,stage) and not IntegralDorsal.evidence(actor).is_empty(),"damage preserves sculpture")
             for action in ["move","attack","impact"]:
-                check(Art.pose(actor,action,0.35,0) and not Dorsal.evidence(actor).is_empty(),"actions preserve all three resources")
+                check(Art.pose(actor,action,0.35,0) and not IntegralDorsal.evidence(actor).is_empty(),"actions preserve all three resources")
             check(Art.pose(actor,"idle",0.0,0),"repair")
-            check(Dorsal.restore(actor) and resources(actor)==original and Dorsal.clean(actor),"transaction restores exact original resources")
-            check(not Dorsal.restore(actor),"duplicate restore")
+            check(IntegralDorsal.restore(actor) and resources(actor)==original and IntegralDorsal.clean(actor),"transaction restores exact original resources")
+            check(not IntegralDorsal.restore(actor),"duplicate restore")
             variants.append({"lod":lod,"faction":faction,"active":true,"proof":proof})
             actor.free()
     return variants
@@ -221,7 +221,7 @@ func _run()->void:
             factions.select(faction)
             factions.item_selected.emit(faction)
             await process_frame
-            dorsal_receipt(studio,13,0,false)
+            integral_dorsal_receipt(studio,13,0,false)
             var original_digest:String=state_digest(studio)
             var original_transform:Transform3D=camera.global_transform
             var original_size:float=camera.size
@@ -229,7 +229,7 @@ func _run()->void:
             await capture(studio,folder+"/satin_"+key+".png")
             retired.append(weakref(studio.get("model_root")))
             check(studio.call("_a08_set_integral_dorsal_review",true),"actual profile opt-in")
-            var selected:=dorsal_receipt(studio,13,0,true)
+            var selected:=integral_dorsal_receipt(studio,13,0,true)
             var candidate_digest:String=state_digest(studio)
             var actor:=studio.get("model_root") as Node3D
             check(candidate_digest!=original_digest and actor.get_meta("a08_faction")==faction,"actual changed native model")
@@ -239,13 +239,13 @@ func _run()->void:
             check(not studio.call("_a08_set_profile_review",true) and not studio.call("_a08_set_sculpt_review",true) and not studio.call("_a08_set_machined_review",true) and not studio.call("_a08_set_integral_review",true) and studio.get("model_root")==actor,"mutually exclusive comparison")
             for damage in range(1,5):
                 studio.call("_studio_run_animation","damage_%d"%damage)
-                dorsal_receipt(studio,13,damage,true)
+                integral_dorsal_receipt(studio,13,damage,true)
                 studio.call("_studio_run_animation","damage_0")
-                dorsal_receipt(studio,13,0,true)
+                integral_dorsal_receipt(studio,13,0,true)
                 check(studio.get("model_root")==actor and state_digest(studio)==candidate_digest,"same actor exact damage recovery")
             retired.append(weakref(actor))
             check(studio.call("_a08_set_integral_dorsal_review",false),"opt-out")
-            dorsal_receipt(studio,13,0,false)
+            integral_dorsal_receipt(studio,13,0,false)
             check(state_digest(studio)==original_digest and camera.global_transform.is_equal_approx(original_transform) and is_equal_approx(camera.size,original_size),"exact ordinary satin restored")
             await capture(studio,folder+"/restored_"+key+".png")
             rows.append({"layout":suffix,"faction":faction,"proof":selected["integral_dorsal"]["proof"],"baseline":original_digest,"candidate":candidate_digest,"restored":state_digest(studio)})
@@ -253,20 +253,20 @@ func _run()->void:
         factions.item_selected.emit(0)
         check(studio.call("_a08_set_integral_dorsal_review",true),"prepare lifecycle")
         await native_pointer_contract(studio)
-        dorsal_receipt(studio,13,0,true)
+        integral_dorsal_receipt(studio,13,0,true)
         for lod in [6,8]:
             studio.call("_studio_run_animation","a08_lod%d"%lod)
-            dorsal_receipt(studio,lod,0,true)
+            integral_dorsal_receipt(studio,lod,0,true)
             var requested_digest:String=state_digest(studio)
             check(studio.call("_a08_set_integral_dorsal_review",false),"tactical opt-out")
-            dorsal_receipt(studio,lod,0,false)
+            integral_dorsal_receipt(studio,lod,0,false)
             check(state_digest(studio)==requested_digest,"tactical arrays and material state exact")
             check(studio.call("_a08_set_integral_dorsal_review",true),"tactical opt-in only request")
-            dorsal_receipt(studio,lod,0,true)
+            integral_dorsal_receipt(studio,lod,0,true)
             check(state_digest(studio)==requested_digest,"no tactical mutation")
             lifecycle.append({"layout":suffix,"lod":lod,"digest":requested_digest})
         studio.call("_studio_run_animation","a08_lod13")
-        dorsal_receipt(studio,13,0,true)
+        integral_dorsal_receipt(studio,13,0,true)
         check(studio.call("_a08_set_review_mode","dorsal") and not studio.get("_a08_integral_dorsal_requested"),"different finish clears opt-in")
         check(studio.call("_a08_set_review_mode","satin") and studio.call("_a08_set_integral_dorsal_review",true),"re-enter")
         select_role(studio,"line")
