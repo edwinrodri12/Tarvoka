@@ -380,17 +380,47 @@ Pasaron 2 métodos unittest (13 alteraciones negativas), seis ciclos,
 PID, SHA de capturas y 21 snapshots offline. El auditor no sustituye
 la inspección visual semántica ni acredita gameplay.
 
-Siguientes controles, aún no certificados al registrar este bloque:
-- #1707 head `ee89bd26`: replay independiente del run reciente
-  49048222073, no sustituir por el PASS anterior.
-- #1712 head `fe29580b`: gate permanente de evidencia del mismo run,
-  sin depender de artefactos históricos que caduquen.
-- #1710 head `f0c8acff`: ensayo de partida activa con APK inalterada,
-  referencia Godot de tres turnos y ADB real; verificar guardado manual,
-  continuidad de turno después de HOME y después de relanzamiento.
-  El primer run 49049440564 falló antes del emulador porque el objeto
-  de merge temporal no estaba descargado. Se conserva ese FAIL; la
-  corrección verifica el tree durable exacto del candidato.
+### Auditoría independiente y batalla activa (continuidad)
+
+El segundo replay independiente de #1707, run
+[49049544442](https://github.com/edwinrodri12/Tarvoka/actions/runs/49049544442),
+aprobó checkout `8be0b9be`, APK SHA-256
+`be085ffad3fe09c7aa292f13b6a2bf681641a2b1f9d3a775c279c032a1eaf943`,
+artifact 16649325956. Seis ciclos, PID preservado durante resume,
+21 snapshots offline y retorno visual delta 0. El ensayo temporal
+se cerró sin merge; sus dos blobs se preservan en #1712.
+
+El gate permanente [#1712](https://github.com/edwinrodri12/Tarvoka/pull/1712)
+head `fe29580b` pasó 4/4 workflows y los cuatro jobs reales de
+[49049670135](https://github.com/edwinrodri12/Tarvoka/actions/runs/49049670135),
+incluido audit-evidence (checkout `4048401b`, APK SHA-256
+`58b60cd30b4450fefca9f250d6383e7ec6d1c38b71a50ff53d069d5460b3ada2`).
+Se reconciliaron exactamente sus tres archivos sobre main
+`ec8fa5c5`, preservando campaña/M03 sin solape, head `18004c8d`;
+la nueva certificación 49059302218 sigue pendiente al corte.
+
+El ensayo [#1710](https://github.com/edwinrodri12/Tarvoka/pull/1710)
+conserva dos fallos diagnósticos. El run 49049440564 falló antes
+del emulador por un objeto de merge temporal no descargado; se corrigió
+la comprobación con el tree durable idéntico. El run
+[49049584752](https://github.com/edwinrodri12/Tarvoka/actions/runs/49049584752)
+sí aprobó importación, referencia Godot, entrada al tablero y primer
+turno táctico real: autoguardado SHA-256
+`1a3e3a6b2a5bf09da052755575eab69977de9ee4b44ad766194a02e390caf471`.
+Falló al esperar el guardado manual. El ZIP real 16649231467
+(CRC correcto, 28 entradas) confirma que el tap desktop x2135/y61
+activó vista 3D en vez de Centro de mando (menú derecho en Android 2D).
+El cambio de cámara produjo un falso positivo de delta 0.919375;
+el archivo de guardado manual no existía. No atribuir este FAIL
+a pérdida de guardados de producción.
+
+Head `612626a8` corrige la posición Android 2D a x2216/y60,
+registra capturas y coordenadas de cada tap, rechaza texto de error
+de cat como JSON y exige huellas de HUD/mapa para rechazar ambos
+modos de batalla como Centro de mando. Run 49059251980 pendiente.
+Rama permanente reconciliada `1954f4a5`: conserva cuatro archivos
+sobre #1712 y añade regresiones del falso positivo, coordenada
+real y errores de lectura. No fusionar hasta certificar ambas suites.
 
 No se declara resuelta la recuperación de una batalla activa ni se
 certifica la firma persistente o la actualización en teléfono físico.

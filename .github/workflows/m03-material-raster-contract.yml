@@ -3,6 +3,12 @@ on:
   pull_request:
     paths:
       - 'tools/review_m03_material_delta.py'
+      - 'tools/prepare_m03_android_tactical.py'
+      - 'tools/verify_m03_android_tactical.py'
+      - 'tools/test_verify_m03_android_tactical.py'
+      - 'tools/review_m03_android_tactical_archive.py'
+      - 'tools/test_review_m03_android_tactical_archive.py'
+      - 'tests/test_m03_tactical_v1.gd'
       - 'tools/test_review_m03_material_delta.py'
       - 'tools/review_m03_causal_locality.py'
       - 'tools/test_review_m03_causal_locality.py'
@@ -32,6 +38,12 @@ on:
     branches: [main]
     paths:
       - 'tools/review_m03_material_delta.py'
+      - 'tools/prepare_m03_android_tactical.py'
+      - 'tools/verify_m03_android_tactical.py'
+      - 'tools/test_verify_m03_android_tactical.py'
+      - 'tools/review_m03_android_tactical_archive.py'
+      - 'tools/test_review_m03_android_tactical_archive.py'
+      - 'tests/test_m03_tactical_v1.gd'
       - 'tools/test_review_m03_material_delta.py'
       - 'tools/review_m03_causal_locality.py'
       - 'tools/test_review_m03_causal_locality.py'
@@ -90,3 +102,7 @@ jobs:
         run: python3 -B -m unittest discover -s tools -p 'test_recover_m03_review_bundle.py' -v
       - name: Verify Android natural animation clock
         run: python3 -B -m unittest discover -s tools -p 'test_verify_m03_android_natural_clock.py' -v
+      - name: Verify Android tactical receipt and canonical adapter
+        run: python3 -B -m unittest discover -s tools -p 'test_verify_m03_android_tactical.py' -v
+      - name: Verify exact Android tactical archive provenance
+        run: python3 -B -m unittest discover -s tools -p 'test_review_m03_android_tactical_archive.py' -v
