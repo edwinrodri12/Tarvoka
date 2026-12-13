@@ -41,6 +41,9 @@ class WorkshopStore:
     def catalogue(self, ruleset, after):
         return self.call("SELECT tarvoka_online.list_workshop_maps(%s,%s::uuid)", (ruleset, after))
 
+    def submissions(self, actor, ruleset, after):
+        return self.call("SELECT tarvoka_online.list_own_workshop_submissions(%s::uuid,%s,%s::uuid)", (actor, ruleset, after))
+
     def download(self, ruleset, entry):
         return self.call("SELECT tarvoka_online.download_workshop_map(%s,%s::uuid)", (ruleset, entry))
 
@@ -95,29 +98,45 @@ class WorkshopService:
         except Exception:
             return fail()
 
+    @staticmethod
+    def _page(result, after, own=False):
+        if type(result) is not dict or set(result) != {"ok", "items", "next"} or result["ok"] is not True:
+            return fail()
+        items, cursor = result["items"], result["next"]
+        if type(items) is not list or len(items) > PAGE:
+            return fail()
+        keys = {"id", "map_id", "title", "width", "height"}
+        if own:
+            keys.add("status")
+        previous = after or ""
+        for item in items:
+            if type(item) is not dict or set(item) != keys:
+                return fail()
+            if (uid(item["id"]) <= previous or not digest(item["map_id"])
+                    or type(item["title"]) is not str or not item["title"].strip() or len(item["title"]) > 80
+                    or type(item["width"]) is not int or type(item["height"]) is not int
+                    or (item["width"], item["height"]) not in SIZES
+                    or (own and item["status"] not in STATES)):
+                return fail()
+            previous = item["id"]
+        if cursor is not None and (len(items) != PAGE or cursor != previous):
+            return fail()
+        return result
+
     def catalogue(self, after=None):
         try:
             if after is not None:
                 after = uid(after)
-            result = self.store.catalogue(self.ruleset, after)
-            if type(result) is not dict or set(result) != {"ok", "items", "next"} or result["ok"] is not True:
-                return fail()
-            items, cursor = result["items"], result["next"]
-            if type(items) is not list or len(items) > PAGE:
-                return fail()
-            previous = after or ""
-            for item in items:
-                if type(item) is not dict or set(item) != {"id", "map_id", "title", "width", "height"}:
-                    return fail()
-                if (uid(item["id"]) <= previous or not digest(item["map_id"])
-                        or type(item["title"]) is not str or not item["title"].strip() or len(item["title"]) > 80
-                        or type(item["width"]) is not int or type(item["height"]) is not int
-                        or (item["width"], item["height"]) not in SIZES):
-                    return fail()
-                previous = item["id"]
-            if cursor is not None and (len(items) != PAGE or cursor != previous):
-                return fail()
-            return result
+            return self._page(self.store.catalogue(self.ruleset, after), after)
+        except Exception:
+            return fail()
+
+    def submissions(self, actor, after=None):
+        try:
+            actor = uid(actor)
+            if after is not None:
+                after = uid(after)
+            return self._page(self.store.submissions(actor, self.ruleset, after), after, own=True)
         except Exception:
             return fail()
 
