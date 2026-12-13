@@ -70,6 +70,7 @@ func _run()->void:
         var active:Dictionary=_state(actor)
         var keys:Array[String]=[]
         var material_ids:Dictionary={}
+        var map_ids:Dictionary={}
         var maps_ok:bool=true
         for i in range(pads.size()):
             var part:MeshInstance3D=pads[i]
@@ -77,8 +78,14 @@ func _run()->void:
             check(_panel_uv(originals[i],part.mesh as ArrayMesh),"44 triangle geometry and 12 planar faces "+Panels.PIECES[i])
             maps_ok=maps_ok and not _pack_maps(part.material_override as StandardMaterial3D,materials[i]).is_empty()
             material_ids[part.material_override.get_instance_id()]=true
+            var mat:StandardMaterial3D=part.material_override as StandardMaterial3D
+            if mat.albedo_texture!=null and mat.roughness_texture!=null and mat.normal_texture!=null:
+                map_ids["%d:%d:%d"%[mat.albedo_texture.get_instance_id(),mat.roughness_texture.get_instance_id(),mat.normal_texture.get_instance_id()]]=true
         check(maps_ok,"bounded scalar roughness and quiet UV island")
         if materials[0]==materials[1]:check(pads[0].material_override==pads[1].material_override,"share identical source coating")
+        else:check(material_ids.size()==2,"preserve distinct source materials")
+        var expected_sets:int=1 if materials[0].roughness==materials[1].roughness else 2
+        check(map_ids.size()==expected_sets,"share exact roughness atlas without tint loss")
         var changed:int=0
         for key in base:
             if base[key]==active[key]:continue
@@ -105,7 +112,7 @@ func _run()->void:
             check(Family.set_damage(actor,stage),"damage")
             for i in range(pads.size()):
                 check(pads[i].mesh.get_instance_id()==active[keys[i]]["mesh"] and pads[i].material_override.get_instance_id()==active[keys[i]]["material"],"retain both panels during damage")
-        rows.append({"faction":faction,"poses":poses,"damage":5,"triangle_delta":0,"panels":2,"texture_sets":material_ids.size(),"maps_ok":maps_ok})
+        rows.append({"faction":faction,"poses":poses,"damage":5,"triangle_delta":0,"panels":2,"texture_sets":map_ids.size(),"materials":material_ids.size(),"texture_bytes":map_ids.size()*152915,"maps_ok":maps_ok})
         actor.free()
     root.size=Vector2i(1280,720)
     var scene:PackedScene=load("res://scenes/UnitArtStudioWeb.tscn") as PackedScene

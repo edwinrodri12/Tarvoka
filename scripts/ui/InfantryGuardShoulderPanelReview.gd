@@ -27,8 +27,22 @@ static func _height(uv:Vector2)->float:
             fasteners=maxf(fasteners,1.0-smoothstep(.005,.019,absf(p.distance_to(Vector2(x,y))-.034)))
     return -maxf(.006*rim,maxf(.009*seam,.007*fasteners))
 
-static func _coat(source:StandardMaterial3D)->StandardMaterial3D:
+static func _coat(source:StandardMaterial3D,shared:StandardMaterial3D=null)->StandardMaterial3D:
     if source==null or source.normal_enabled or source.albedo_texture!=null or source.roughness_texture!=null or source.vertex_color_use_as_albedo or source.uv1_triplanar or source.uv1_scale!=Vector3.ONE or source.uv1_offset!=Vector3.ZERO or source.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED or source.albedo_color.a<.999 or source.emission_enabled:return null
+    # Map content depends only on roughness, not on faction tint or source RID.
+    # Preserve each distinct material while sharing the immutable texture set.
+    if shared!=null:
+        if shared.albedo_texture==null or shared.roughness_texture==null or shared.normal_texture==null:return null
+        var copy:StandardMaterial3D=source.duplicate() as StandardMaterial3D
+        if copy==null:return null
+        copy.albedo_texture=shared.albedo_texture
+        copy.roughness=1.0
+        copy.roughness_texture=shared.roughness_texture
+        copy.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
+        copy.normal_enabled=true
+        copy.normal_scale=1.0
+        copy.normal_texture=shared.normal_texture
+        return copy
     var albedo:=Image.create(SIZE.x,SIZE.y,false,Image.FORMAT_RGB8)
     var rough:=Image.create(SIZE.x,SIZE.y,false,Image.FORMAT_R8)
     var normal:=Image.create(SIZE.x,SIZE.y,false,Image.FORMAT_RGB8)
@@ -181,6 +195,7 @@ static func select(actor:Node3D,enabled:bool)->bool:
         if not enabled:return true
         var rows:Array[Dictionary]=[]
         var coats:Dictionary={}
+        var maps_by_roughness:Dictionary={}
         for label in PIECES:
             var part:MeshInstance3D=actor.find_child(label,true,false) as MeshInstance3D
             if not part.mesh is ArrayMesh:return false
@@ -188,8 +203,10 @@ static func select(actor:Node3D,enabled:bool)->bool:
             var next:ArrayMesh=mesh_with_uv(part.mesh as ArrayMesh)
             var coat:StandardMaterial3D=coats.get(original.get_instance_id()) as StandardMaterial3D
             if coat==null:
-                coat=_coat(original)
-                if coat!=null:coats[original.get_instance_id()]=coat
+                coat=_coat(original,maps_by_roughness.get(original.roughness) as StandardMaterial3D)
+                if coat!=null:
+                    coats[original.get_instance_id()]=coat
+                    maps_by_roughness[original.roughness]=coat
             if next==null or coat==null:return false
             rows.append({"id":part.get_instance_id(),"parent":part.get_parent().get_instance_id(),"transform":part.transform,"mesh":part.mesh,"material":original,"next":next,"coat":coat})
         bank={"rows":rows,"hardware":hardware}
