@@ -5,7 +5,7 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from audit_android_resume_context import audit, canonical, digest_line
+from audit_android_resume_context import audit, bind_apk_archive, canonical, digest_line
 from analyze_android_resume_archive import sha
 import test_analyze_android_resume_archive as fixtures
 
@@ -77,6 +77,30 @@ class ResumeContextTests(unittest.TestCase):
     def test_digest_filename(self):
         with self.assertRaisesRegex(ValueError, "Invalid digest declaration"):
             digest_line(b"a" * 64 + b"  another.apk", "expected.apk")
+
+    def test_bind_independent_signed_archive(self):
+        from test_audit_qa_apk_signatures import SignatureTests
+        SignatureTests.setUpClass()
+        raw = SignatureTests().fixture()
+        for stage, refname in (("battle-resumed", "battle-reference.json"),
+                               ("battle-resumed-pending", "pending-reference.json")):
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory() as temp:
+                path = Path(temp) / "apk.zip"
+                reference = b'{"test":true}'
+                result = dict(stage=stage, declared_apk_sha256=sha(raw), source_commit="b" * 40,
+                              reference_sha256=sha(reference))
+                with zipfile.ZipFile(path, "w") as z:
+                    z.writestr("TARVOKA-playable-emulator-qa.apk", raw)
+                    z.writestr("apk.sha256", sha(raw) + "  TARVOKA-playable-emulator-qa.apk\n")
+                    z.writestr("source_commit.txt", "b" * 40 + "\n")
+                    z.writestr(refname, reference)
+                    z.writestr(refname.replace(".json", ".sha256"), sha(reference) + "  " + refname + "\n")
+                self.assertTrue(bind_apk_archive(result, path)["apk_archive_context_verified"])
+                for key, error in (("declared_apk_sha256", "digest mismatch"),
+                                   ("source_commit", "source mismatch"),
+                                   ("reference_sha256", "reference mismatch")):
+                    with self.subTest(key=key), self.assertRaisesRegex(ValueError, error):
+                        bind_apk_archive(dict(result, **{key: "wrong"}), path)
 
 
 if __name__ == "__main__":
