@@ -16,6 +16,15 @@ on:
       - 'tools/qa/test_android_repeated_host.py'
       - 'tools/qa/audit_android_lifecycle_artifacts.py'
       - 'tools/qa/test_audit_android_lifecycle_artifacts.py'
+      - 'tests/test_android_active_battle_reference.gd'
+      - 'tools/qa/android_active_battle_lifecycle.py'
+      - 'tools/qa/test_android_active_battle_host.py'
+      - 'tools/qa/audit_android_active_battle.py'
+      - 'tools/qa/test_audit_android_active_battle.py'
+      - 'scripts/ui/ImmersiveBattleHud.gd'
+      - 'scripts/ui/CommandMenu.gd'
+      - 'scripts/core/SaveCodec.gd'
+      - 'scripts/core/BattleSession.gd'
       - 'scripts/ui/Main.gd'
       - 'scripts/ui/HomeMenu.gd'
       - 'scripts/ui/SettingsHomeScreen.gd'
@@ -34,6 +43,7 @@ on:
       - 'tools/run_isolated_godot_qa.py'
       - 'tools/export_unit_atlas.gd'
       - 'tools/audit_android_studio_boundary.py'
+      - 'tools/test_audit_android_studio_boundary.py'
       - 'project.godot'
       - 'export_presets.cfg'
   workflow_dispatch:
@@ -79,6 +89,9 @@ jobs:
           python3 tools/qa/test_audit_android_lifecycle_artifacts.py
           python3 tools/qa/test_check_android_menu_identity.py
           python3 tools/qa/test_check_android_menu_hud_clear.py
+          python3 tools/qa/test_android_active_battle_host.py
+          python3 tools/qa/test_audit_android_active_battle.py
+          python3 tools/test_audit_android_studio_boundary.py
       - name: Export actual playable Main scene to isolated x86_64 package
         shell: bash
         env:
@@ -118,6 +131,18 @@ jobs:
             --require-receipt "$MENU_TEST" 'PASS official menus profile isolation: production slots confined to temporary player data' \
             --require-receipt "$MENU_TEST" 'PASS official brand home and save selection: fictional planet icon, functional routes, live scenario preview and safe slots' \
             "$MENU_TEST" 2>&1 | tee artifacts/android_playable/opaque-navigation-headless.log
+          # Generate reference with real Main and isolated user data after
+          # importing the exact checkout; no instrumentation in the APK.
+          # Godot all_resources includes JSON in the project directory.
+          # Keep the generated reference entirely outside res:// until
+          # AFTER export, and explicitly audit the final APK boundary.
+          BATTLE_REFERENCE_DIR=$(mktemp -d "$RUNNER_TEMP/tarvoka-battle-reference.XXXXXX")
+          export TARVOKA_BATTLE_REFERENCE="$BATTLE_REFERENCE_DIR/battle-reference.json"
+          python3 tools/run_isolated_godot_qa.py --godot "$ENGINE" \
+            --timeout 120 --require-receipt tests/test_android_active_battle_reference.gd \
+            'PASS active battle reference: real controls, three legal turns, manual and automatic save parity' \
+            tests/test_android_active_battle_reference.gd | tee artifacts/android_playable/battle-reference.log
+          test -s "$TARVOKA_BATTLE_REFERENCE"
           APK=build/TARVOKA-playable-emulator-qa.apk
           timeout 300s "$ENGINE" --headless --path . --export-debug Android "$APK" 2>&1 | tee artifacts/android_playable/export.log
           if grep -E 'ERROR:|Assertion failed|Parse Error:' artifacts/android_playable/export.log; then exit 1; fi
@@ -129,6 +154,11 @@ jobs:
           grep -Fx 'lib/x86_64/libgodot_android.so' artifacts/android_playable/entries.txt
           if grep -E '^lib/(arm64-v8a|armeabi-v7a|x86)/' artifacts/android_playable/entries.txt; then exit 1; fi
           python3 tools/audit_android_studio_boundary.py "$APK" --apk
+          mkdir -p lifecycle-input
+          cp "$TARVOKA_BATTLE_REFERENCE" lifecycle-input/battle-reference.json
+          (cd lifecycle-input && sha256sum battle-reference.json > battle-reference.sha256)
+          rm -f "$TARVOKA_BATTLE_REFERENCE"
+          rmdir "$BATTLE_REFERENCE_DIR"
           sha256sum "$APK" > artifacts/android_playable/apk.sha256
       - name: Archive one immutable QA APK for normal and offline tests
         run: |
@@ -216,7 +246,7 @@ jobs:
           retention-days: 14
 
   audit-evidence:
-    needs: [build-once, lifecycle]
+    needs: [build-once, lifecycle, active-battle]
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     steps:
@@ -242,6 +272,10 @@ jobs:
         with:
           name: playable-lifecycle-evidence-offline
           path: archive/offline
+      - uses: actions/download-artifact@v4
+        with:
+          name: playable-active-battle-evidence
+          path: archive/active
       - name: Independently verify all evidence from this workflow run
         run: |
           set -euo pipefail
@@ -264,10 +298,56 @@ jobs:
             cmp "evidence/$mode-menu-identity.json" "archive/$mode/menu-identity.json"
             cmp "evidence/$mode-menu-hud-clear.json" "archive/$mode/menu-hud-clear.json"
           done
+          python tools/qa/audit_android_active_battle.py "$(git rev-parse HEAD)" archive/apk archive/active | tee evidence/active-battle.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: playable-lifecycle-independent-audit
           path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
+
+  active-battle:
+    needs: build-once
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: playable-lifecycle-one-apk
+          path: lifecycle-input
+      - name: Verify shared APK, reference and source checkout
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/active_battle
+          (cd lifecycle-input && sha256sum --check apk.sha256 && sha256sum --check battle-reference.sha256)
+          test "$(cat lifecycle-input/source_commit.txt)" = "$(git rev-parse HEAD)"
+          sha256sum --check lifecycle-input/main-source.sha256
+          cp lifecycle-input/{source_commit.txt,main-source.sha256,apk.sha256,battle-reference.sha256,battle-reference.json} artifacts/active_battle/
+          python3 -m pip install Pillow==11.3.0
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - name: Three real touch turns across active-battle resume and cold restore
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: python3 tools/qa/android_active_battle_lifecycle.py lifecycle-input/TARVOKA-playable-emulator-qa.apk lifecycle-input/battle-reference.json artifacts/active_battle/android
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playable-active-battle-evidence
+          path: artifacts/active_battle/
           if-no-files-found: warn
           retention-days: 14

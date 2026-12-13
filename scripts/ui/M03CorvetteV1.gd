@@ -1486,7 +1486,7 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.38")
+    root.set_meta("m03_art_revision","1.39")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -1602,12 +1602,22 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
     for i in [-1,0,1]:
         _box(ship,"Ventana_%d"%i,Vector3(float(i)*0.16,0.95,-0.689),Vector3(0.135,0.105,0.018),glass)
     var exhaust_finish:StandardMaterial3D=_exhaust_finish() if lod>=13 else dark
+    # V1.39 experiment: two housing shells share the same model-local
+    # coating and cached UV mesh; do not mutate the common dark material.
+    var housing_finish:StandardMaterial3D=dark
+    if lod>=13:
+        housing_finish=dark.duplicate() as StandardMaterial3D
+        _cabin_shell_finish(housing_finish,true)
+        housing_finish.uv1_triplanar=false
+        housing_finish.uv1_scale=Vector3.ONE
     for side in [-1,1]:
         var s:float=float(side)
         _box(ship,"PanelFaccion_%d"%side,Vector3(s*0.654,0.27,0.05),Vector3(0.020,0.10,0.87),painted).rotation.y=s*0.037
         _box(ship,"CristalLateral_%d"%side,Vector3(s*0.356,0.95,-0.42),Vector3(0.019,0.105,0.26),glass)
         _box(ship,"Pasillo_%d"%side,Vector3(s*0.50,0.457,0.00),Vector3(0.09,0.025,1.18),deck)
-        _block(ship,"CajonServicio_%d"%side,Vector3(s*0.31,0.57,0.66),Vector3(0.23,0.24,0.31),dark,lod>=13)
+        var housing:=_block(ship,"CajonServicio_%d"%side,Vector3(s*0.31,0.57,0.66),Vector3(0.23,0.24,0.31),housing_finish,lod>=13)
+        if lod>=13:
+            housing.mesh=_cabin_uv_shell(housing.mesh as ArrayMesh,"service_housing_uv_shell_v139")
         var stack:=_round(ship,"Escape_%d"%side,Vector3(s*0.16,0.93,0.33),0.087,0.24,8,exhaust_finish,0.85)
         if lod>=13:
             stack.mesh=_exhaust_uv_shell(stack.mesh)

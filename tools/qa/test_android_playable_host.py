@@ -28,7 +28,20 @@ case "$*" in
   'shell settings get secure immersive_mode_confirmations')
     if [[ "$QA_MODE" == unconfirmed ]]; then echo null; else echo confirmed; fi ;;
   'shell dumpsys window displays')
-    if [[ "$QA_MODE" == wrong_focus || ( "$QA_MODE" == late_focus_loss && $(cat "$QA_STATE/captures") -gt 0 ) ]]; then echo 'mCurrentFocus=Window{1 u0 com.android.systemui/Dialog}'; else echo "mCurrentFocus=Window{1 u0 $pkg/GodotApp}"; fi ;;
+    pid=$(cat "$QA_STATE/pid")
+    if [[ "$pid" == 0 ]]; then
+      if [[ "$QA_MODE" == external_anr_preflight ]]; then
+        echo 'mCurrentFocus=Window{2 u0 Application Not Responding: com.google.android.apps.nexuslauncher}'
+      else echo 'mCurrentFocus=Window{1 u0 com.android.launcher/.Home}'; fi
+    elif [[ "$QA_MODE" == external_anr_launch ]]; then
+      echo 'mCurrentFocus=Window{2 u0 Application Not Responding: com.google.android.apps.nexuslauncher}'
+    elif [[ "$QA_MODE" == game_anr_launch ]]; then
+      echo "mCurrentFocus=Window{2 u0 Application Not Responding: $pkg}"
+    elif [[ "$QA_MODE" == transient_focus && ! -f "$QA_STATE/focus_seen" ]]; then
+      touch "$QA_STATE/focus_seen"; echo 'mCurrentFocus=null'
+    elif [[ "$QA_MODE" == wrong_focus || ( "$QA_MODE" == late_focus_loss && $(cat "$QA_STATE/captures") -gt 0 ) ]]; then
+      echo 'mCurrentFocus=Window{1 u0 com.android.systemui/Dialog}'
+    else echo "mCurrentFocus=Window{1 u0 $pkg/GodotApp}"; fi ;;
   'shell dumpsys window windows')
     echo "Window #9 Window{1 u0 $pkg/GodotApp}:"
     if [[ "$QA_MODE" == immersive_overlay ]]; then echo 'Window{2 u0 ImmersiveModeConfirmation}'; fi ;;
@@ -114,12 +127,12 @@ exec "$QA_PYTHON" -c 'import runpy, sys, time; time.sleep=lambda seconds: None; 
                                 cwd=self.root, env=dict(self.env, QA_MODE=mode),
                                 capture_output=True, text=True, timeout=30)
         log = result.stdout + result.stderr
-        self.assertEqual(result.returncode == 0, mode in ("ok", "transient_blank"), log)
+        self.assertEqual(result.returncode == 0, mode in ("ok", "transient_blank", "transient_focus"), log)
         self.assertNotIn("Unexpected mocked ADB command", log)
         if expected:
             self.assertIn(expected, log)
-        self.assertEqual("PASS Android offline lifecycle" in log, mode in ("ok", "transient_blank"), log)
-        self.assertEqual("PASS Android playable lifecycle" in log, mode in ("ok", "transient_blank"), log)
+        self.assertEqual("PASS Android offline lifecycle" in log, mode in ("ok", "transient_blank", "transient_focus"), log)
+        self.assertEqual("PASS Android playable lifecycle" in log, mode in ("ok", "transient_blank", "transient_focus"), log)
         return self.trace.read_text()
 
     def test_valid_offline_lifecycle(self):
@@ -166,6 +179,27 @@ exec "$QA_PYTHON" -c 'import runpy, sys, time; time.sleep=lambda seconds: None; 
 
     def test_unconfirmed_immersive_mode(self):
         self.run_case("unconfirmed")
+
+    def test_transient_focus_waits_without_relaunch(self):
+        trace = self.run_case("transient_focus")
+        self.assertEqual(trace.count("shell am start "), 3)
+        self.assertTrue((self.out / "launch-focus-attempt-02.txt").exists())
+        self.assertIn("mCurrentFocus=null", (self.out / "launch-focus-attempt-01.txt").read_text())
+
+    def test_external_launcher_anr_before_launch(self):
+        trace = self.run_case("external_anr_preflight", "EMULATOR_INFRASTRUCTURE_FAILURE")
+        self.assertNotIn("shell am start", trace)
+        self.assertTrue((self.out / "preflight-focus-failure.png").exists())
+
+    def test_external_launcher_anr_after_launch(self):
+        trace = self.run_case("external_anr_launch", "EMULATOR_INFRASTRUCTURE_FAILURE")
+        self.assertEqual(trace.count("shell am start "), 1)
+        self.assertNotIn("KEYCODE_HOME", trace)
+
+    def test_game_anr_is_not_infrastructure(self):
+        trace = self.run_case("game_anr_launch", "TARVOKA_RUNTIME_FAILURE")
+        self.assertEqual(trace.count("shell am start "), 1)
+        self.assertFalse((self.out / "launch.png").exists())
 
     def test_wrong_window_focus(self):
         self.run_case("wrong_focus", "Game window focus not confirmed")
