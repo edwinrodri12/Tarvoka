@@ -13,6 +13,12 @@ const SOURCE_PATHS = {
   "settings": "scripts/ui/SettingsHomeScreen.gd",
   "prefs": "scripts/ui/DisplayPreferences.gd"
 };
+const OPTIONAL_SOURCE_PATHS = {
+  audio_prefs: "scripts/audio/AudioPreferences.gd",
+  audio_bridge: "scripts/audio/MainAudioBridge.gd",
+  audio_director: "scripts/audio/AudioDirector.gd",
+  main_scene: "scenes/Main.tscn"
+};
 function audit(s,files) {
     const requireFact=(ok,msg)=>{if(!ok)throw Error(msg)};
     const unique=(a,label)=>{requireFact(new Set(a).size===a.length,"Duplicate "+label);return a};
@@ -62,13 +68,19 @@ function audit(s,files) {
     const audioNamed=files.filter(path=>/^(?:scripts|scenes|assets|tests)\//.test(path)&&/audio|music|sound/i.test(path));
     const prefs=array(s.prefs,"FIELDS");
     const audioControls=prefs.filter(key=>/audio|music|sound|volume|mute/i.test(key));
+    const standaloneAudioKeys=s.audio_prefs?array(s.audio_prefs,"FIELDS"):[];
+    const audioBridgeReferenced=Boolean(s.main_scene&&s.main_scene.includes('res://scripts/audio/MainAudioBridge.gd'));
+    const audioBindingFound=Boolean(s.audio_bridge&&s.audio_director&&s.settings.includes("func bind_audio")&&s.audio_bridge.includes('tactical_action_committed')&&s.audio_bridge.includes('set_context('));
+    const missingAudioSources=Object.entries(OPTIONAL_SOURCE_PATHS).filter(([key,p])=>files.includes(p)&&!s[key]).map(([key,p])=>p);
+    requireFact(missingAudioSources.length===0,"Optional audio source exists but was not read: "+missingAudioSources.join(", "));
+
     const proposed=s.families.match(/^const PROPOSED_NAVAL_LOGISTICS\s*:=\s*"([^"]+)"/m);
     requireFact(proposed,"Missing conditional family marker");
     requireFact(!active.includes(proposed[1]),"Proposed family now active; review audit");
-    return {scope:"static_source_inventory_only_not_runtime_or_art_approval",logical_roles:logical.length,active_families:active.length,proposed_family:proposed[1],factory_literals:visual.length,families,candidate_aliases:aliases,campaign:{declared_chapters:Number(chapterCount[1]),scene_ids:chapterScenes,missing:missingChapters,common_catalog_ids:catalogIds,common_catalog_missing:missingCatalog},audio:{media_files:audioFiles,named_paths:audioNamed,display_preference_keys:prefs,audio_preference_keys:audioControls,settings_audio_term_lines:s.settings.split("\n").filter(line=>/\b(?:audio|music|sound|volume|mute|sonido|música|musica|volumen|silencio)\b/i.test(line))},limits:["Direct source allocation only; does not resolve dynamic aliases, external publishing overlays or branch candidates.","A scene file is not a completed playthrough.","Audio filename search does not prove absence of procedural audio.","No engine, hardware, public deployment or commercial certification."]};
+    return {scope:"static_source_inventory_only_not_runtime_or_art_approval",logical_roles:logical.length,active_families:active.length,proposed_family:proposed[1],factory_literals:visual.length,families,candidate_aliases:aliases,campaign:{declared_chapters:Number(chapterCount[1]),scene_ids:chapterScenes,missing:missingChapters,common_catalog_ids:catalogIds,common_catalog_missing:missingCatalog},audio:{media_files:audioFiles,named_paths:audioNamed,display_preference_keys:prefs,audio_preference_keys:audioControls,standalone_audio_preference_keys:standaloneAudioKeys,main_audio_bridge_reference:audioBridgeReferenced,source_audio_binding:audioBindingFound,settings_audio_term_lines:s.settings.split("\n").filter(line=>/\b(?:audio|music|sound|volume|mute|sonido|música|musica|volumen|silencio)\b/i.test(line))},limits:["Direct source allocation only; does not resolve dynamic aliases, external publishing overlays or branch candidates.","A scene file is not a completed playthrough.","Audio filename search does not prove absence of procedural audio.","No engine, hardware, public deployment or commercial certification."]};
 }
 
-module.exports = {audit, SOURCE_PATHS};
+module.exports = {audit, SOURCE_PATHS, OPTIONAL_SOURCE_PATHS};
 if (require.main === module) {
     const {execFileSync}=require("node:child_process");
     const git=(args)=>execFileSync("git",args,{encoding:"utf8",maxBuffer:16*1024*1024});
@@ -77,5 +89,8 @@ if (require.main === module) {
     if(!/^[a-f0-9]{40}$/.test(sha))throw Error("Expected an exact Git commit");
     const files=git(["ls-tree","-r","--name-only","-z",sha]).split("\0").filter(Boolean);
     const sources=Object.fromEntries(Object.entries(SOURCE_PATHS).map(([key,path])=>[key,git(["show",sha+":"+path])]));
+    for(const [key,path] of Object.entries(OPTIONAL_SOURCE_PATHS)){
+        if(files.includes(path))sources[key]=git(["show",sha+":"+path]);
+    }
     console.log(JSON.stringify({source_commit:sha,tracked_paths:files.length,...audit(sources,files)},null,2));
 }

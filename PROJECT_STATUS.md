@@ -222,3 +222,9 @@ Este corte sustituye únicamente las conclusiones de estado de los registros his
 2. Resolver la cobertura literal del tablero con el frente gameplay/integración. No reabrir modelos artísticamente cerrados ni competir sobre BattleTerrain3D con M03/A06/Guard; aislar cambios y comprobar el estado público.
 3. Iniciar audio general como bloque propio si no existe agente reservado. Primero diseño de buses y contratos de preferencia/evento; después contenido original y pruebas auditivas/Android. No modificar mecánicas.
 4. Continuar revisión de campaña, balance y preparación comercial. No inventar plazos o porcentajes a partir de recuentos de ramas; distinguir integrado, certificado, publicado y probado físicamente.
+
+### Continuación — fundamento sonoro y nueva certificación P0
+
+- P0-08 exacto `c3afea525`: focal 49086394002 job 150992701770 SUCCESS; recibos de doce geometrías 2D/3D y recuperación real de guardado confirmados en log. Otros gates pendientes al corte; no merge.
+- Frente audio separado `feat/audio-foundation-v1-20261213`: `bdccfd845` dos temas originales de 16 s y nueve efectos, `a1600d6e` controlador/buses/preferencias y escena Main real sin editar Main.gd ni TouchBoard, `d34b8153` QA nativa y documentación. Los 11 WAV reextraídos del commit exacto coinciden byte a byte con la ejecución del generador guardado en JS. Auditor independiente de encabezados PCM, 1.647.180 bytes, cero recorte, pico máximo teórico 0.779683 (-2.16 dBFS) con cuatro efectos y música al máximo. Run 49087364506 en cola; no afirmación Godot, escucha ni APK certificada. Mantener música/efectos de campaña, integración IA visible y Bastion como pendientes. No duplicar #1747 que modifica Main.gd.
+- Auditor estático ampliado para distinguir preferencias sonoras separadas y referencia explícita en escena. Pruebas persistentes Node test; verificar sobre el snapshot exacto antes de integrar. No equivale a ejecución nativa.
