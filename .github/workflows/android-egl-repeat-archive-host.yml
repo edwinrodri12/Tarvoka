@@ -49,25 +49,29 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/egl-replay" evidence
           cd "$RUNNER_TEMP/egl-replay"
-          for id in 16684171717 16700786949 16703456403 16685828694 16683773763 16685384536; do
+          for id in 16684171717 16700786949 16703456403 16703880579 16685828694 16683773763 16685384536; do
             gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$id.zip"
           done
           sha256sum --check <<'SHA'
           62a147e7570a3b9a565add1409907c0c9215a6047339f91ef4d9220689a297b6  16684171717.zip
           4cda41168bff240b861c72c170e73be38c6ca4994e7ae5ea365864670a292999  16700786949.zip
           da348bf997dbd5c218b3785da9092ed6a68cf6ae091ea866e38b422700ec960d  16703456403.zip
+          82b419317106e92e2d4eb39ab588b1af45c0f36069cf599ec99ded7d2666e072  16703880579.zip
           2ed606b79ee968a711fce07aa5aa8688606d7374959e9db76ef8d0c81eef0b81  16685828694.zip
           4224f46b7ce149f567f69bb44cc87fc3ab7491a1c965aaa98cbe328f4998924b  16683773763.zip
           ce6cd9db7fa22ab1a85d3671fb4f2ac0b7c5cfefa145d31440b5677ec220e6ff  16685384536.zip
           SHA
           test "$(git -C "$GITHUB_WORKSPACE/qa-source" rev-parse 'HEAD^{tree}')" = 35e30acc041b838b583369decfbbc505c183e1f3
-      - name: Replay completed control cycles and two distinct known failures
+      - name: Replay both completed variants and two distinct known failures
         run: |
           set -euo pipefail
           root="$RUNNER_TEMP/egl-replay"
           python tools/qa/audit_android_egl_stress.py "$root/16684171717.zip" "$root/16700786949.zip" "$root/16703456403.zip" \
             --sha256 62a147e7570a3b9a565add1409907c0c9215a6047339f91ef4d9220689a297b6 4cda41168bff240b861c72c170e73be38c6ca4994e7ae5ea365864670a292999 da348bf997dbd5c218b3785da9092ed6a68cf6ae091ea866e38b422700ec960d \
             --checkout f15e9b37d29f455e79b2dee6d50f13db14926a7a --source-root qa-source --variant control --cycles 5 > evidence/control.json
+          python tools/qa/audit_android_egl_stress.py "$root/16684171717.zip" "$root/16700786949.zip" "$root/16703880579.zip" \
+            --sha256 62a147e7570a3b9a565add1409907c0c9215a6047339f91ef4d9220689a297b6 4cda41168bff240b861c72c170e73be38c6ca4994e7ae5ea365864670a292999 82b419317106e92e2d4eb39ab588b1af45c0f36069cf599ec99ded7d2666e072 \
+            --checkout f15e9b37d29f455e79b2dee6d50f13db14926a7a --source-root qa-source --variant patched --cycles 5 > evidence/patched.json
           python tools/qa/audit_android_egl_failure.py "$root/16684171717.zip" "$root/16685828694.zip" \
             --sha256 62a147e7570a3b9a565add1409907c0c9215a6047339f91ef4d9220689a297b6 2ed606b79ee968a711fce07aa5aa8688606d7374959e9db76ef8d0c81eef0b81 \
             --kind black-resume --checkout f15e9b37d29f455e79b2dee6d50f13db14926a7a > evidence/black-resume.json
@@ -82,19 +86,24 @@ jobs:
                   raise SystemExit(reason)
           def load(name):
               return json.loads((Path('evidence')/(name+'.json')).read_text())
-          control=load('control'); stress=control['stress_audit']
-          check(control['status']==control['canonical_audit']['status']==stress['status']=='PASS' and control['variant']=='control' and stress['completed_cycles']==5, 'Incomplete control replay')
-          check(stress['capture_attempts']==10 and stress['focus_samples']==36 and stress['save_receipts']==10, 'Control archive counts changed')
-          check(all(c['delta']==0.0 and c['frame_sha256']==stress['reference_sha256'] for c in stress['cycles']), 'Recovered frame changed')
+          reports={}
+          for variant in ('control','patched'):
+              report=load(variant); stress=report['stress_audit']
+              check(report['status']==report['canonical_audit']['status']==stress['status']=='PASS' and report['variant']==variant and stress['completed_cycles']==5, 'Incomplete variant replay: '+variant)
+              check(stress['capture_attempts']==10 and stress['focus_samples']==36 and stress['save_receipts']==10, 'Variant archive counts changed: '+variant)
+              check(all(c['delta']==0.0 and c['frame_sha256']==stress['reference_sha256'] for c in stress['cycles']), 'Recovered frame changed: '+variant)
+              reports[variant]=stress
+          for key in ('reference_sha256','auto_sha256','manual_sha256'):
+              check(reports['control'][key]==reports['patched'][key], 'Matched baseline changed: '+key)
           for name,signature,attempts in [('black-resume','SAME_PROCESS_BLACK_RESUME',25),('launcher-anr','LAUNCHER_ANR_BEFORE_FIRST_FRAME',0)]:
               r=load(name)
               check(r['classification_verified'] is True and r['runtime_status']=='FAIL' and r['classification']==signature and r['black_attempts']==attempts, 'Known failure incorrectly classified: '+name)
-          print('PASS archived regression: five control resumes; both known failures retained as FAIL')
+          print('PASS archived regression: ten matched resumes; both known failures retained as FAIL')
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: egl-repeat-control-and-failure-replay
+          name: egl-repeat-matched-and-failure-replay
           path: evidence/
           if-no-files-found: warn
           retention-days: 14
