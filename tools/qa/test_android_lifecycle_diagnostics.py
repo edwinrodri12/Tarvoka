@@ -5,7 +5,7 @@ import warnings
 from pathlib import Path
 from zipfile import ZipFile
 
-from android_lifecycle_diagnostics import APK, PACKAGE, STAGES, compare, summarize
+from android_lifecycle_diagnostics import APK, PACKAGE, STAGES, compare, compare_revisions, summarize
 
 
 def fixture(mode):
@@ -55,6 +55,21 @@ class DiagnosticsTests(unittest.TestCase):
             self.assertEqual(row['stages'][1]['android_ui_interval'], dict(frames=1, janky_frames=0))
             self.assertNotIn('android_ui_interval', row['stages'][-1])
             self.assertEqual(len(row['archive_sha256']), 64)
+
+    def test_revision_delta_uses_same_stage_and_mode(self):
+        old = compare(self.archive(fixture('normal'), 'n'), self.archive(fixture('offline'), 'o'))
+        files = fixture('normal')
+        files['launch-meminfo.txt'] = files['launch-meminfo.txt'].replace('TOTAL PSS: 200', 'TOTAL PSS: 220')
+        new = compare(self.archive(files, 'new'), self.archive(fixture('offline'), 'o'))
+        delta = compare_revisions(old, new)
+        self.assertEqual(delta['normal']['stages'][0]['pss_kib'], 20)
+        self.assertEqual(delta['offline']['stages'][0]['pss_kib'], 0)
+        self.assertEqual(delta['normal']['stages'][1]['readiness_seconds'], 0)
+        self.assertNotIn('android_ui_frames', delta['normal']['stages'][0])
+        self.assertEqual(delta['normal']['reference_apk_sha256'], 'b'*64)
+        new['normal']['stages'].reverse()
+        with self.assertRaisesRegex(ValueError, 'stage inventory'):
+            compare_revisions(old, new)
 
     def test_build_and_mode_mismatch(self):
         n = self.archive(fixture('normal'), 'n')

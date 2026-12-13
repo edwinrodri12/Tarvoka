@@ -23,3 +23,28 @@ Run [49076756086](https://github.com/edwinrodri12/Tarvoka/actions/runs/490767560
 Both real emulator archives parsed successfully; six synthetic test methods passed, covering rejection and counter-reset cases. The sample is only three resumes per mode, on two separate virtual devices. Normal PSS decreased while swap rose; it would be misleading to treat that as an optimization or to declare absence of leaks. Android ViewRoot/gfxinfo counters are not Godot renderer FPS. No mobile performance threshold or physical-device certification is imposed. The baseline APK predates the new native Back route; its results do not certify PR #1747.
 
 This branch deliberately does not modify the active candidate or its CI. Next: compare the new candidate's artifacts when available; use Godot frame timing and physical ARM64 tests for a commercial performance gate.
+
+## Cross-revision comparison
+
+    python3 tools/qa/android_lifecycle_diagnostics.py candidate-normal.zip candidate-offline.zip --reference baseline-normal.zip baseline-offline.zip
+
+The additional revision_delta object contains candidate minus reference values for matched mode/stage, not a regression score. Each pair must independently share an APK and checkout. Android UI counters are deliberately excluded from cross-run deltas. Seven test methods pass including stage-inventory mismatch.
+
+Second observed pair: [run 49076426022 / PR #1741](https://github.com/edwinrodri12/Tarvoka/actions/runs/49076426022), checkout cef08e84cf20ccce8f844040545781ac9181d129, APK c5d868feb0292c7bca5cd3fd1c8ba993784c3bc9af5ead8bc1dd1aedb9bd665d. Normal ZIP 16660999907 SHA-256 911f89989b9ddb309cca4b1efb96c1c6ff90803263b3f70d24c74c11fc766ff9 (151 entries); offline ZIP 16660774906 SHA-256 d757f81958e773bd34928a5d50deaa5c6fec26c85a662f4b16da1d3bcf28ba83 (213 entries). Both CRC checks passed. The independent audit ZIP 16663357626 SHA-256 c9cc2ebbac4e6f8157d7601e65cf6e62ea93b338b046140f3b9ad81c7c54ea37 (8 entries CRC OK) reports PASS for both menu modes, both active battle modes and pending orders; all seven jobs succeeded.
+
+| Metric | Normal | Offline |
+| --- | ---: | ---: |
+| Initial readiness (s) | 20.961 | 21.320 |
+| Resume 1 / 2 / 3 readiness (s) | 8.963 / 8.787 / 9.871 | 13.815 / 11.750 / 11.078 |
+| Cold relaunch readiness (s) | 19.600 | 15.813 |
+| Resume 1 to 3 PSS change (KiB) | -38520 | +1368 |
+| Resume 1 to 3 native allocation change (KiB) | +144 | +133 |
+| Peak resume swap PSS (KiB) | 63 | 53 |
+
+The two pairs show similar native allocation changes across three resumes. Different runners and builds prevent attributing time or PSS changes to a specific code change.
+
+## Active battle recurrence: #1743
+
+Run 49076756086 job 150975703184 failed at battle-resumed after first auto/manual save. Independent audit job 150994378643 was skipped. Artifact 16664537984 SHA-256 7f1bcda76f4a68ae82e14ce5ae789bfaac5dcb47e869dc726ac4abd780efe4a9 (98 entries CRC OK). Process 5040 remained focused/resumed; the archived trace rejected 25 captures. The inspected first, last and diagnostic screenshot are completely black at 2280x1080. Process log records OnPause/OnStop then OnStart/OnResume, BufferQueue abandoned, EGL_BAD_SURFACE and !readyToDraw. Crash log is empty; a separate earlier Godot can_process condition error is also present and must not be silently ignored. Both first save files and failure diagnostic saves share SHA-256 1a3e3a6b2a5bf09da052755575eab69977de9ee4b44ad766194a02e390caf471. SurfaceFlinger lists a Godot BLAST layer with a 0x0 active buffer. This supports the known same-PID black surface failure; it does not establish why the renderer failed.
+
+#1741 succeeded on a different build. #1735 render suspension experiment failed its offline battle job despite normal battle success. #1737 native surface-generation experiment remains separate (latest run 49085897370 queued at review). Do not infer recovery from successful menus, preserved saves, or a different revision. Do not change the active #1747 candidate while its exact CI run 49086442278 is pending.

@@ -101,13 +101,37 @@ def compare(normal, offline):
                 normal=a, offline=b)
 
 
+def compare_revisions(reference, candidate):
+    """Signed diagnostic differences; never infer causality across runners."""
+    metrics = ('readiness_seconds', 'attempts', 'pss_kib', 'rss_kib',
+               'swap_pss_kib', 'native_heap_alloc_kib')
+    result = {}
+    for mode in ('normal', 'offline'):
+        old, new = reference[mode], candidate[mode]
+        require([r['stage'] for r in old['stages']] == list(STAGES) and
+                [r['stage'] for r in new['stages']] == list(STAGES), 'Different stage inventory')
+        result[mode] = dict(reference_checkout=old['checkout'], candidate_checkout=new['checkout'],
+                            reference_apk_sha256=old['apk_sha256'], candidate_apk_sha256=new['apk_sha256'],
+                            stages=[dict(stage=a['stage'], **{m: round(b[m]-a[m], 3) for m in metrics})
+                                    for a, b in zip(old['stages'], new['stages'])],
+                            resume_native_alloc_change_delta_kib=(new['resume_native_alloc_change_kib']-
+                                                                   old['resume_native_alloc_change_kib']))
+    return dict(scope='Candidate minus reference; separate emulator runs; no causal or pass/fail inference',
+                **result)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('normal', type=Path)
     parser.add_argument('offline', type=Path)
+    parser.add_argument('--reference', nargs=2, type=Path, metavar=('NORMAL_ZIP', 'OFFLINE_ZIP'))
     args = parser.parse_args()
     try:
-        print(json.dumps(compare(args.normal, args.offline), indent=2, allow_nan=False))
+        candidate = compare(args.normal, args.offline)
+        if args.reference:
+            reference = compare(*args.reference)
+            candidate['revision_delta'] = compare_revisions(reference, candidate)
+        print(json.dumps(candidate, indent=2, allow_nan=False))
     except (ValueError, OSError, KeyError, TypeError, BadZipFile) as error:
         parser.exit(1, f'Lifecycle diagnostics failed: {error}\n')
 
