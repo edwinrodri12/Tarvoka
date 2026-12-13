@@ -1,6 +1,7 @@
 set -euo pipefail
+# Refuse previous receipts; a new audit must never inherit a PASS.
+mkdir evidence
 python -m pip install Pillow==11.3.0
-mkdir -p evidence
 checkout="$(git rev-parse HEAD)"
 audit_menu() {
   python - "$checkout" <<'PY'
@@ -34,7 +35,7 @@ audit_case() {
   shift
   local tmp="evidence/$name.tmp" log="evidence/$name.log"
   # Do not manufacture a PASS receipt if the command failed or produced invalid JSON.
-  if "$@" > "$tmp" 2> "$log" && python - "$tmp" <<'PY'
+  if "$@" > "$tmp" 2> "$log" && python - "$tmp" 2>> "$log" <<'PY'
 import json, sys
 from pathlib import Path
 value = json.loads(Path(sys.argv[1]).read_text())

@@ -2,7 +2,7 @@
 import os, tempfile, subprocess, json, hashlib, pathlib, sys, shlex
 script=pathlib.Path(__file__).with_name('android_partial_audit.sh')
 
-def run(case, envchanges=None, breakfile=None, expected_fail=None, expected_cases=None):
+def run(case, envchanges=None, breakfile=None, expected_fail=None, expected_cases=None, stale=False):
  with tempfile.TemporaryDirectory() as tmp:
   root=pathlib.Path(tmp);bin=root/'bin';bin.mkdir(); (bin/'git').write_text('#!/bin/sh\nprintf "fixture-sha\\n"\n');(bin/'git').chmod(0o755)
   (bin/'python').write_text('''#!/bin/bash
@@ -29,12 +29,20 @@ exec '''+shlex.quote(sys.executable)+''' "$@"
    for k in ('identity','hud-clear','taps'):(d/f'{mode}-menu-{k}.json').write_text('{"status":"PASS"}')
   if breakfile:(root/breakfile).unlink()
   env=os.environ|{'PATH':str(bin)+':'+os.environ['PATH'],'BUILD_RESULT':'success','MENU_RESULT':'success','ACTIVE_RESULT':'success','PENDING_RESULT':'success','FAIL_NORMAL':'0','BAD_JSON':'0','NON_PASS':'0'}|(envchanges or {})
+  if stale:
+   (root/'evidence').mkdir();(root/'evidence/active-battle-normal.json').write_text('{"status":"PASS"}')
   p=subprocess.run(['bash',str(script)],cwd=root,env=env,capture_output=True,text=True,timeout=30)
+  if stale:
+   assert p.returncode!=0 and not (root/'evidence/audit-status.json').exists(),(case,p.stdout,p.stderr)
+   print(case,'PASS');return
   report=json.loads((root/'evidence/audit-status.json').read_text())
   expected_cases=set(expected_cases or []); actual={k for k,v in report['archive_audits'].items() if v=='FAIL'}
   assert actual==expected_cases,(case,actual,p.stdout,p.stderr)
   assert (p.returncode!=0)==bool(expected_fail),(case,p.returncode,report)
   assert report['status']==('FAIL' if expected_fail else 'PASS'),(case,report)
+  if env.get('BAD_JSON')=='1' or env.get('NON_PASS')=='1':
+   log=(root/'evidence/active-battle-offline.log').read_text()
+   assert 'JSONDecodeError' in log or 'Audit did not emit a PASS report' in log,(case,log)
   print(case,'PASS')
 CASES = [
     lambda: run('all pass'),
@@ -46,6 +54,7 @@ CASES = [
     lambda: run('malformed output',{'BAD_JSON':'1'},expected_fail=True,expected_cases=['active-battle-offline']),
     lambda: run('non-PASS receipt',{'NON_PASS':'1'},expected_fail=True,expected_cases=['active-battle-offline']),
     lambda: run('upstream pending failure even with valid receipts',{'PENDING_RESULT':'failure'},expected_fail=True),
+    lambda: run('stale evidence refused',stale=True),
 
 ]
 
