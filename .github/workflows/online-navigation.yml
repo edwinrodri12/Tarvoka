@@ -1,0 +1,39 @@
+name: Online shared navigation acceptance
+on:
+  push:
+    branches: ['feat/online-provider-session-20261213']
+    paths:
+      - 'scripts/online/OnlineNavigationV1.gd'
+      - 'scenes/OnlineNavigation.tscn'
+      - 'tests/test_online_navigation.gd'
+      - '.github/workflows/online-navigation.yml'
+  pull_request:
+    paths:
+      - 'scripts/online/OnlineNavigationV1.gd'
+      - 'scenes/OnlineNavigation.tscn'
+      - 'tests/test_online_navigation.gd'
+      - '.github/workflows/online-navigation.yml'
+permissions:
+  contents: read
+jobs:
+  navigation:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download official Godot 4.3
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Verify native shared navigation host
+        run: |
+          set -euo pipefail
+          qa="$(mktemp -d)"
+          trap 'rm -rf "$qa"' EXIT
+          export XDG_DATA_HOME="$qa/data" XDG_CONFIG_HOME="$qa/config" XDG_CACHE_HOME="$qa/cache"
+          mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
+          timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_online_navigation.gd 2>&1 | tee /tmp/online-navigation.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/online-navigation.log; then exit 1; fi
+          grep -Fx 'PASS Online host: shared session, local Workshop fallback, tactical navigation and private logout' /tmp/online-navigation.log
