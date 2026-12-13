@@ -1,0 +1,68 @@
+name: TARVOKA opt-in support tactical preview
+on:
+  push:
+    branches: ['qa/support-tactical-preview-20261213']
+permissions:
+  contents: read
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/qa/support-tactical-preview-20261213'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Verify native support preview without changing default map
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
+          out=build/qa/support-tactical-preview
+          mkdir -p "$out"
+          sha256sum scripts/ui/G15*.gd scripts/ui/G16*.gd scripts/ui/UnitModels3D.gd scripts/ui/SupportTacticalPreview.gd scripts/ui/BattleTerrain3D.gd tests/test_support_tactical_preview.gd > "$out/source.sha256"
+          engine=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 180s "$engine" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          timeout 420s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 "$engine" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_support_tactical_preview.gd 2>&1 | tee "$out/preview.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/preview.log"; then exit 1; fi
+          grep -Fxq 'PASS SUPPORT TACTICAL PREVIEW: 64 factory configurations, bounded public allocation and real map' "$out/preview.log"
+          sha256sum -c "$out/source.sha256"
+          /usr/bin/python3 - <<'PY'
+          import json,os,math,hashlib
+          from pathlib import Path
+          from PIL import Image
+          p=Path('build/qa/support-tactical-preview')
+          r=json.loads((p/'receipt.json').read_text())
+          assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
+          assert r['preview_only'] is True and r['production_enabled'] is False and r['captured'] is True
+          rows=r['records']
+          expected={(role,f,h) for role,hp in [('ew',7),('logistics',8)] for f in range(8) for h in [hp,hp-2,hp-4,1]}
+          assert len(rows)==64 and {(x['role'],x['faction'],x['hp']) for x in rows}==expected
+          for x in rows:
+              assert all(math.isfinite(x[k]) and x[k]>0 for k in ['scale','radius','triangles','mesh_nodes'])
+              hp=7 if x['role']=='ew' else 8
+              assert x['stage']==min(3,max(0,int((hp-x['hp'])*4/hp)))
+              assert x['radius']<=1.0801
+          c=r['public_counters']
+          assert c['support_preview_models']==4 and c['support_preview_deferred']==2 and c['support_preview_failed']==0
+          assert c['visible']==6 and c['hidden_enemies']==1
+          image=Image.open(p/'support-map.png').convert('RGB')
+          assert image.size==(960,720) and len(image.getcolors(maxcolors=960*720))>128
+          receipt={'source_commit':r['source_commit'],'factory_rows':len(rows),'public_counters':c,'map_sha256':hashlib.sha256((p/'support-map.png').read_bytes()).hexdigest(),'preview_only':True}
+          (p/'independent.json').write_text(json.dumps(receipt,indent=2)+'\n')
+          print('PASS independent support preview receipt and nonblank real map')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: support-tactical-preview
+          path: build/qa/support-tactical-preview/
+          retention-days: 14

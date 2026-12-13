@@ -18,6 +18,7 @@ const GuardEquipmentReview = preload("res://scripts/ui/InfantryGuardEquipmentRev
 const GuardFaceReview = preload("res://scripts/ui/InfantryGuardFaceFinish.gd")
 const RoadShore = preload("res://scripts/ui/TerrainStudioRoadShore3D.gd")
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
+const SupportPreview = preload("res://scripts/ui/SupportTacticalPreview.gd")
 const InfantryBarracks = preload("res://scripts/ui/InfantryBarracksBattle3D.gd")
 const ArmoredWorkshop = preload("res://scripts/ui/ArmoredWorkshopBattle3D.gd")
 const ArmoredWorkshopLOD = preload("res://scripts/ui/ArmoredWorkshopBattleLOD.gd")
@@ -1735,8 +1736,11 @@ static func _share_patrol_primitives(model: Node3D,pool: Dictionary) -> Vector2i
 
 static func _make_units(parent: Node3D,state: Dictionary,
         cells: Dictionary, selected_id: String, viewer: int = 0,
-        share_guard_primitives: bool = true, guard_sculpt: bool = false, guard_grip: bool = false, guard_finish: bool = false, guard_equipment: bool = false, guard_face: bool = false) -> Dictionary:
+        share_guard_primitives: bool = true, guard_sculpt: bool = false, guard_grip: bool = false, guard_finish: bool = false, guard_equipment: bool = false, guard_face: bool = false, support_preview: bool = false) -> Dictionary:
     var visible_count := 0
+    var support_preview_count: int=0
+    var support_preview_deferred: int=0
+    var support_preview_failed: int=0
     var detailed := 0
     var apc_lod := 0
     var g11_lod := 0
@@ -1948,6 +1952,20 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 model.set_meta("tarvoka_engineer_game_role","engineer")
                 model.set_meta("tarvoka_engineer_visual_faction",engineer_faction)
                 detailed+=1
+        elif support_preview and role in ["ew","logistics"]:
+            # Explicit experimental allocation after the existing public
+            # visibility filter. Bounded combined budget, default unchanged.
+            if support_preview_count>=SupportPreview.MAX_MODELS:
+                support_preview_deferred+=1
+            else:
+                var art_faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
+                if art_faction<0:
+                    art_faction=faction
+                model=SupportPreview.build(role,art_faction,int(unit.get("hp",0)),CELL)
+                if model!=null:
+                    support_preview_count+=1
+                else:
+                    support_preview_failed+=1
         elif detailed < MAX_DETAILED_UNITS and Models.supports(role):
             if role=="line" and guard_sculpt:
                 var guard_faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
@@ -2005,6 +2023,17 @@ static func _make_units(parent: Node3D,state: Dictionary,
             altitude=-0.04
         if role=="missile_boat" and M02Art.has_model(model):
             altitude=-0.02
+        if bool(model.get_meta(SupportPreview.FLAG,false)):
+            # The terrain fan is linear within each of four triangles, so
+            # the highest center/corner bounds all heights on the tile.
+            # Conservative clearance; slope wheel contact needs later QA.
+            var support_bounds: AABB=model.get_meta("support_preview_bounds")
+            var center_y: float=height_at(cells,cell)
+            var high_y: float=center_y
+            for corner_y: float in _corners(cells,cell):
+                high_y=maxf(high_y,corner_y)
+            altitude=high_y-center_y-support_bounds.position.y+SupportPreview.GROUND_CLEARANCE
+            model.set_meta("support_preview_ground_y",high_y)
         model.position = world_at(cell)+Vector3(0,height_at(cells,cell)+altitude,0)
         if role=="missile_boat" and M02Art.has_model(model):
             model.set_meta("m02_rest_position",model.position)
@@ -2027,7 +2056,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
         model.set_meta("selected",str(unit["id"])==selected_id)
         parent.add_child(model)
         visible_count += 1
-    return {"visible":visible_count,"detailed":detailed,
+    var unit_counters: Dictionary={"visible":visible_count,"detailed":detailed,
         "apc_lod":apc_lod,"g11_lod":g11_lod,
         "g13_visible":g13_visible,"g13_lod8":g13_lod8,
         "patrol_visible":patrol_visible,"patrol_lod8":patrol_lod8,
@@ -2051,6 +2080,11 @@ static func _make_units(parent: Node3D,state: Dictionary,
         "fighter_visible":fighter_visible,"fighter_lod8":fighter_lod8,
         "bomber_visible":bomber_visible,"bomber_lod8":bomber_lod8,
         "hidden_enemies":hidden_enemies}
+    if support_preview:
+        unit_counters["support_preview_models"]=support_preview_count
+        unit_counters["support_preview_deferred"]=support_preview_deferred
+        unit_counters["support_preview_failed"]=support_preview_failed
+    return unit_counters
 
 # Build only from already-sanitized public cells. One conforming overlay
 # and a bounded set of particle origins; no collision or state mutations.
@@ -2179,7 +2213,7 @@ static func ensure_landing_actions(scene: Node3D) -> LandingActions:
     scene.add_child(actions)
     return actions
 
-static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, guard_sculpt: bool = false, guard_grip: bool = false, guard_finish: bool = false, guard_equipment: bool = false, guard_face: bool = false) -> Node3D:
+static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, guard_sculpt: bool = false, guard_grip: bool = false, guard_finish: bool = false, guard_equipment: bool = false, guard_face: bool = false, support_preview: bool = false) -> Node3D:
     var biome: String = Biomes.from_state(state)
     var terrain: Array = state.get("terrain",[])
     if not Rules.valid_terrain(terrain):
@@ -2273,7 +2307,7 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     else:
         drone_lod.free()
     counters["drone_center_lod_models"]=drone_count
-    counters["units"] = _make_units(scene,state,cells,selected_id,viewer,true,guard_sculpt,guard_grip,guard_finish,guard_equipment,guard_face)
+    counters["units"] = _make_units(scene,state,cells,selected_id,viewer,true,guard_sculpt,guard_grip,guard_finish,guard_equipment,guard_face,support_preview)
     # Android-safe, 4 Hz dynamic LOD: only cities already visible to the
     # public viewer are registered. Model roots and selection cells persist.
     var city_lod: Node=CityDistance.new()
