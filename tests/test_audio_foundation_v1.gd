@@ -114,6 +114,12 @@ func _run() -> void:
         panel._restore_defaults()
         check(live.preferences()["master"]==63,"draft reset is not committed")
     host.call("_close_settings_from_home")
+    host.call("_open_settings_from_home")
+    settings.category_buttons[4].pressed.emit()
+    await process_frame
+    if panel!=null:
+        check(int(panel.sliders["master"].value)==63 and int(panel.sliders["music"].value)==24,"reopen discards unapplied draft")
+    host.call("_close_settings_from_home")
     host.call("_continue_from_home")
     await process_frame
     await process_frame

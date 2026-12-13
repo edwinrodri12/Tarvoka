@@ -173,6 +173,8 @@ func _label(parent: Node, value: String, font_size: int, tint: Color) -> Label:
 
 func open_for(board: Control, minimap_preference: bool) -> void:
     sync_from(board,minimap_preference)
+    if audio_panel!=null:
+        audio_panel.reload()
     _change_category(0)
     show()
     _reflow()
