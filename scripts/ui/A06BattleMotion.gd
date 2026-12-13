@@ -5,6 +5,11 @@ const Art=preload("res://scripts/ui/A06TransportHelicopterV1.gd")
 const MOVE_TIME:float=0.85
 const AMBIENT_INTERVAL:float=0.125
 const FLAG:String="tarvoka_a06_live_action"
+const HIT_TIME:float=0.45
+const CRASH_TIME:float=1.45
+var _duration:float=MOVE_TIME
+var _hits:Dictionary={}
+var _wrecks:Array[Dictionary]=[]
 var cell_span:float=0.0
 var _actor:Node3D
 var _origin:Vector3
@@ -25,14 +30,33 @@ func active()->bool:
     return is_instance_valid(_actor) and not _actor.is_queued_for_deletion()
 
 func _refresh()->void:
-    set_process(active() or not _damaged.is_empty())
+    set_process(active() or not _damaged.is_empty() or not _hits.is_empty() or not _wrecks.is_empty())
 
 func _public(id:String)->Node3D:
     if id.is_empty() or get_parent()==null:return null
     var actor:=get_parent().find_child("Unidad3D_"+id,false,false) as Node3D
-    if not is_instance_valid(actor) or actor.is_queued_for_deletion() or not actor.has_meta(Art.FLAG):return null
-    if actor.get_meta("visual_layer","")!="air" or int(actor.get_meta("a06_damage",4))>=4:return null
+    if not is_instance_valid(actor) or actor.is_queued_for_deletion() or not actor.has_meta(Art.FLAG) or actor.get_parent()!=get_parent() or str(actor.name)!="Unidad3D_"+id or not actor.visible:return null
+    if actor.get_meta("visual_layer","")!="air" or actor.get_meta("tarvoka_a06_game_role","")!="transport_heli" or actor.get_meta("faction",-1) not in [0,1] or int(actor.get_meta("a06_damage",4))>=4:return null
+    if not _visible_cell(actor.get_meta("cell",null)):return null
     return actor
+
+func _visible_cell(cell:Variant)->bool:
+    var scene:Node=get_parent()
+    if scene==null or not bool(scene.get_meta("visual_only",false)) or scene.get_meta("viewer",-1) not in [0,1] or not cell is Vector2i:return false
+    var tile:Dictionary=(scene.get_meta("public_cells",{}) as Dictionary).get(cell,{})
+    return tile.get("seen")==true and tile.get("visible")==true
+
+func play_move(id:String,origin:Vector2i,world:Vector3,observed:bool=false)->bool:
+    var actor:=_public(id)
+    if actor==null or not _visible_cell(origin):return false
+    var viewer:int=int(get_parent().get_meta("viewer",-1))
+    if actor.get_meta("faction",-1)!=(1-viewer if observed else viewer):return false
+    var target:Vector2i=actor.get_meta("cell")
+    var step:Vector2i=target-origin
+    if observed and absi(step.x)+absi(step.y)!=1:return false
+    if not play(id,"move",world,step):return false
+    if observed:_duration=0.50
+    return true
 
 func play(id:String,kind:String,origin:Vector3,heading:Vector2i)->bool:
     if kind!="move" or not origin.is_finite() or heading==Vector2i.ZERO or not is_finite(cell_span) or cell_span<=0.0 or active():return false
@@ -50,6 +74,7 @@ func play(id:String,kind:String,origin:Vector3,heading:Vector2i)->bool:
     _destination=actor.position
     _rotation=actor.rotation
     _elapsed=0.0
+    _duration=MOVE_TIME
     actor.rotation.y=atan2(-float(heading.x),-float(heading.y))
     actor.set_meta(FLAG,"move")
     advance(0.0)
@@ -69,13 +94,44 @@ func stop()->void:
 func advance(delta:float)->void:
     if not is_finite(delta) or delta<0.0:return
     if active():
-        _elapsed=minf(MOVE_TIME,_elapsed+delta)
-        var t:float=_elapsed/MOVE_TIME
+        _elapsed=minf(_duration,_elapsed+delta)
+        var t:float=_elapsed/_duration
         _actor.position=_origin.lerp(_destination,smoothstep(0.0,1.0,t))
         Art.pose(_actor,"move",t,int(_actor.get_meta("a06_damage",0)))
         if t>=1.0:stop()
     elif _actor!=null:
         _actor=null
+    for id in _hits.keys():
+        var entry:Dictionary=_hits[id]
+        var target:=_public(id)
+        if target==null or target!=entry["model"]:
+            _hits.erase(id)
+            continue
+        var phase:float=minf(1.0,float(entry["phase"])+delta/HIT_TIME)
+        if not entry["shown"] and phase>=0.75:phase=0.35
+        if phase>0.10 and phase<0.75:entry["shown"]=true
+        entry["phase"]=phase
+        Art.pose(target,"impact",phase,int(target.get_meta("a06_damage",0)))
+        if phase>=1.0:
+            Art.pose(target,"idle",0.0,int(target.get_meta("a06_damage",0)))
+            _hits.erase(id)
+    for i in range(_wrecks.size()-1,-1,-1):
+        var entry:Dictionary=_wrecks[i]
+        var wreck:Node3D=entry["model"]
+        if not is_instance_valid(wreck) or wreck.get_parent()!=get_parent():
+            _wrecks.remove_at(i)
+            continue
+        if not _visible_cell(entry["cell"]):
+            wreck.queue_free()
+            _wrecks.remove_at(i)
+            continue
+        entry["elapsed"]=minf(CRASH_TIME,float(entry["elapsed"])+delta)
+        var phase:float=float(entry["elapsed"])/CRASH_TIME
+        wreck.position=entry["start"]+Vector3(0,-2.30*smoothstep(0.0,1.0,phase),0)
+        Art.pose(wreck,"destroy",phase,4)
+        if phase>=1.0:
+            wreck.queue_free()
+            _wrecks.remove_at(i)
     _pending+=delta
     if _pending>=AMBIENT_INTERVAL:
         _ambient+=_pending
@@ -84,9 +140,71 @@ func advance(delta:float)->void:
             var actor:Node3D=_damaged[i]
             if not is_instance_valid(actor) or actor.is_queued_for_deletion():
                 _damaged.remove_at(i)
-            elif actor!=_actor:
+            elif actor!=_actor and not _hits.has(str(actor.name).trim_prefix("Unidad3D_")):
                 Art.animate_damage(actor,_ambient)
     _refresh()
 
 func _process(delta:float)->void:
     advance(delta)
+
+func play_hit(id:String,_kind:String)->bool:
+    var actor:=_public(id)
+    if actor==null or actor==_actor or _hits.has(id) or _hits.size()>=4:return false
+    _hits[id]={"model":actor,"phase":0.0,"shown":false}
+    _refresh()
+    return true
+
+func take_defeated(id:String,after:Dictionary)->Dictionary:
+    var actor:=_public(id)
+    if actor==null or not after.get("units") is Array:return {}
+    var cell:Vector2i=actor.get_meta("cell")
+    var faction:int=int(actor.get_meta("faction"))
+    var matches:int=0
+    for unit in after["units"]:
+        if not unit is Dictionary:return {}
+        if unit.get("id")!=id:continue
+        matches+=1
+        if unit.get("role")!="transport_heli" or not unit.get("hp") is int or unit["hp"]!=0 or unit.get("pos")!=cell or unit.get("faction")!=faction:return {}
+    if matches!=1:return {}
+    if actor==_actor:stop()
+    _hits.erase(id)
+    _damaged.erase(actor)
+    get_parent().remove_child(actor)
+    actor.name="EfectoCaidaA06_"+id
+    for key in ["cell","selected","faction","visual_layer","tarvoka_a06_game_role","tarvoka_a06_visual_faction",FLAG]:
+        if actor.has_meta(key):actor.remove_meta(key)
+    actor.set_meta("a06_wreck_visual",true)
+    Art.pose(actor,"destroy",0.0,4)
+    _refresh()
+    return {"model":actor,"id":id,"cell":cell,"viewer":get_parent().get_meta("viewer"),"defeated_faction":faction,"elapsed":0.0,"start":actor.position}
+
+func adopt_wreck(entry:Dictionary)->bool:
+    var wreck:Variant=entry.get("model")
+    if not is_instance_valid(wreck) or not wreck is Node3D or wreck.get_parent()!=null or wreck.is_queued_for_deletion() or _wrecks.size()>=2:return false
+    if entry.get("viewer")!=get_parent().get_meta("viewer",-1) or entry.get("defeated_faction") not in [0,1] or not _visible_cell(entry.get("cell")) or not entry.get("id") is String:return false
+    var id:String=entry["id"]
+    if id.is_empty() or str(wreck.name)!="EfectoCaidaA06_"+id or wreck.get_meta("a06_wreck_visual")!=true or wreck.get_meta("a06_damage")!=4:return false
+    for key in ["cell","selected","faction","visual_layer","tarvoka_a06_game_role"]:
+        if wreck.has_meta(key):return false
+    if get_parent().find_child("Unidad3D_"+id,false,false)!=null or get_parent().find_child(str(wreck.name),false,false)!=null:return false
+    var start:Variant=entry.get("start")
+    var elapsed:Variant=entry.get("elapsed")
+    if not start is Vector3 or not start.is_finite() or not (elapsed is float or elapsed is int) or not is_finite(float(elapsed)) or elapsed<0.0 or elapsed>=CRASH_TIME:return false
+    if not Vector2(start.x,start.z).is_equal_approx(Vector2(entry["cell"])*cell_span):return false
+    if not wreck.position.is_equal_approx(start+Vector3(0,-2.30*smoothstep(0.0,1.0,float(elapsed)/CRASH_TIME),0)):return false
+    get_parent().add_child(wreck)
+    _wrecks.append(entry.duplicate())
+    _refresh()
+    return true
+
+func take_wrecks_for_refresh()->Array[Dictionary]:
+    var result:Array[Dictionary]=[]
+    for entry in _wrecks:
+        var wreck:Node3D=entry["model"]
+        if not is_instance_valid(wreck) or wreck.get_parent()!=get_parent():continue
+        get_parent().remove_child(wreck)
+        if _visible_cell(entry["cell"]):result.append(entry.duplicate())
+        else:wreck.free()
+    _wrecks.clear()
+    _refresh()
+    return result
