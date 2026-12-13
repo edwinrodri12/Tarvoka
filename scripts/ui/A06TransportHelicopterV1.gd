@@ -250,9 +250,12 @@ static func pose(root:Node3D,action:String,progress:float,damage:int=0)->bool:
     var body:=root.get_node("Airframe") as Node3D
     body.position=Vector3(0,0.20*wave if flying else 0.0,0)
     body.rotation=Vector3(-0.12*wave if action=="move" and not wreck else 0.0,0,0.05*wave if action=="impact" and not wreck else 0.0)
+    if action=="land" and not wreck:
+        body.position.y=0.22*(1.0-t)
     if wreck:
-        body.position.y=0.10
-        body.rotation.z=0.22
+        var fall:float=t if action=="destroy" else 1.0
+        body.position.y=lerpf(0.24,0.10,fall)
+        body.rotation.z=0.22*fall
     var main:=body.get_node("MainRotor") as Node3D
     var tail:=body.get_node("TailRotor") as Node3D
     main.rotation.y=TAU*5.0*t if flying else 0.0
@@ -260,11 +263,15 @@ static func pose(root:Node3D,action:String,progress:float,damage:int=0)->bool:
     (main.get_node("Blade_2") as Node3D).visible=not wreck
     (tail.get_node("Blade_1") as Node3D).visible=not wreck
     var ramp:=body.get_node("CargoRamp") as Node3D
-    ramp.rotation.x=1.42*wave if action in ["load","unload"] and not wreck else 0.0
+    ramp.rotation.x=1.95*wave if action in ["load","unload"] and not wreck else 0.0
     var fx:=body.get_node("Effects") as Node3D
     (fx.get_node("Scorch") as Node3D).visible=damage>=1 or wreck
     (fx.get_node("Smoke") as Node3D).visible=damage>=2 or wreck
     (fx.get_node("Fire") as Node3D).visible=damage>=3 or wreck
     (fx.get_node("Impact") as Node3D).visible=action=="impact" and t>0.10 and t<0.75 and not wreck
+    var plume:=fx.get_node("Smoke") as Node3D
+    var flame:=fx.get_node("Fire") as Node3D
+    plume.scale=Vector3.ONE*(1.0+0.14*sin(TAU*t)) if plume.visible else Vector3.ONE
+    flame.scale=Vector3.ONE*(1.0+0.09*sin(TAU*2.0*t)) if flame.visible else Vector3.ONE
     root.set_meta("a06_damage",4 if wreck else damage)
     return true
