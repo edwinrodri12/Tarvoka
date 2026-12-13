@@ -49,6 +49,31 @@ def verify_sha(value):
     return value.removeprefix('sha256:')
 
 
+def strict_receipt(text):
+    """Reject ambiguous or nonfinite JSON before evaluating evidence."""
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            require(key not in result, 'Duplicate JSON receipt key: ' + key)
+            result[key] = value
+        return result
+
+    def nonfinite(value):
+        raise ValueError('Nonfinite JSON receipt value: ' + value)
+
+    def finite_float(value):
+        number = float(value)
+        require(math.isfinite(number), 'Nonfinite JSON receipt value: ' + value)
+        return number
+
+    return json.loads(text, object_pairs_hook=unique, parse_constant=nonfinite, parse_float=finite_float)
+
+
+def navigation_stages(has_back):
+    stages = tuple(f'cycle-{i:02d}/{name}' for i in range(1, 4) for name in ('settings', 'return'))
+    return stages + (('system-back/settings', 'system-back/return') if has_back else ())
+
+
 def readiness(z, stage, pid, trace):
     name = stage.split('/')[-1]
     prefix = stage[:-len(name)]
@@ -66,7 +91,7 @@ def readiness(z, stage, pid, trace):
         require(isinstance(row, dict) and type(row.get('attempt')) is int and row['attempt'] == i and
                 row.get('file') == filename, 'Invalid readiness attempt identity: ' + stage)
         t = row.get('elapsed_seconds')
-        require(type(t) in (int, float) and math.isfinite(t) and elapsed <= t <= 120,
+        require(type(t) in (int, float) and elapsed <= t <= 120 and math.isfinite(t),
                 'Invalid readiness chronology: ' + stage)
         elapsed = t
         member = prefix + filename
@@ -145,9 +170,7 @@ def network_evidence(z, mode, read):
 
 def navigation_diagnostics(z, pid, has_back, read):
     """Replay transition receipts; actual visual identity belongs to the visual auditor."""
-    stages = tuple(f'cycle-{i:02d}/{name}' for i in range(1, 4) for name in ('settings', 'return'))
-    if has_back:
-        stages += ('system-back/settings', 'system-back/return')
+    stages = navigation_stages(has_back)
     names = set(z.namelist())
     observed = {name for name in names if name.endswith(('/settings-trace.json', '/return-trace.json'))}
     if not observed:
@@ -160,7 +183,7 @@ def navigation_diagnostics(z, pid, has_back, read):
     for stage in stages:
         name = stage.split('/')[-1]
         prefix = stage[:-len(name)]
-        trace = json.loads(read(stage+'-trace.json'))
+        trace = strict_receipt(read(stage+'-trace.json'))
         require(isinstance(trace, dict) and trace.get('stage') == name and
                 trace.get('status') == 'PASS' and trace.get('expected_pid') == pid,
                 'Invalid navigation receipt: '+stage)
@@ -174,7 +197,7 @@ def navigation_diagnostics(z, pid, has_back, read):
             require(isinstance(row, dict) and row.get('file') == filename,
                     'Invalid navigation attempt identity: '+stage)
             t = row.get('elapsed_seconds')
-            require(type(t) in (int, float) and math.isfinite(t) and elapsed <= t <= 45,
+            require(type(t) in (int, float) and elapsed <= t <= 45 and math.isfinite(t),
                     'Invalid navigation chronology: '+stage)
             elapsed = t
             member = prefix+filename
@@ -190,7 +213,7 @@ def navigation_diagnostics(z, pid, has_back, read):
                 streak, first_match = 0, None
             else:
                 fraction, evidence = row.get('fraction'), row.get('evidence')
-                require(type(fraction) in (int, float) and math.isfinite(fraction) and 0 <= fraction <= 1 and
+                require(type(fraction) in (int, float) and 0 <= fraction <= 1 and math.isfinite(fraction) and
                         isinstance(evidence, dict) and evidence.get('sha256') == capture and
                         evidence.get('width') == 2280 and evidence.get('height') == 1080,
                         'Invalid navigation evidence: '+member)
@@ -261,7 +284,7 @@ def summarize_zip(source, actual_sha256, verified):
             frames = int(match(gfx, r'^Total frames rendered: (\d+)$'))
             jank = int(match(gfx, r'^Janky frames: (\d+) \([\d.]+%\)$'))
             require(jank <= frames, 'Impossible jank count')
-            trace = json.loads(read(stage + '-readiness.json'))
+            trace = strict_receipt(read(stage + '-readiness.json'))
             elapsed, attempts, modern = readiness(z, stage, pid, trace)
             row = dict(stage=stage, pid=pid, readiness_seconds=elapsed, attempts=attempts,
                        capture_pid_digests=modern,
@@ -354,6 +377,10 @@ def navigation_delta(old, new):
         reasons.append('navigation_receipts_absent')
     if [r['stage'] for r in a['stages']] != [r['stage'] for r in b['stages']]:
         reasons.append('different_navigation_stage_inventory')
+    elif a['coverage'] == b['coverage'] == 'recorded_transition_receipts' and (
+            tuple(r['stage'] for r in a['stages']) != navigation_stages(old['network']['system_back_trial']) or
+            tuple(r['stage'] for r in b['stages']) != navigation_stages(new['network']['system_back_trial'])):
+        reasons.append('incomplete_navigation_stage_inventory')
     if [r['capture_pid_digests'] for r in a['stages']] != [r['capture_pid_digests'] for r in b['stages']]:
         reasons.append('different_navigation_capture_protocol')
     if not a['stages'] or not b['stages']:

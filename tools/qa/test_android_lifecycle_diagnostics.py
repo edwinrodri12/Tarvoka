@@ -358,6 +358,36 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertTrue(delta['offline']['candidate_system_back_trial'])
         self.assertFalse(delta['offline']['reference_system_back_trial'])
 
+    def test_ambiguous_json_receipts_rejected_at_any_depth(self):
+        for key, original, duplicate in (
+                ('launch-readiness.json', '"status": "PASS"', '"status": "FAIL", "status": "PASS"'),
+                ('launch-readiness.json', '"width": 2280', '"width": 1, "width": 2280'),
+                ('cycle-01/settings-trace.json', '"status": "PASS"', '"status": "FAIL", "status": "PASS"'),
+                ('cycle-01/settings-trace.json', '"width": 2280', '"width": 1, "width": 2280')):
+            files = self.add_navigation(fixture('normal'))
+            self.assertIn(original, files[key])
+            files[key] = files[key].replace(original, duplicate, 1)
+            with self.subTest(key=key, original=original), self.assertRaisesRegex(ValueError, 'Duplicate JSON receipt key'):
+                summarize(self.archive(files))
+
+    def test_nonfinite_json_receipts_rejected_even_in_unused_fields(self):
+        for key in ('launch-readiness.json', 'cycle-01/settings-trace.json'):
+            for invalid in ('NaN', 'Infinity', '-Infinity', '1e999', '-1e999'):
+                files = self.add_navigation(fixture('normal'))
+                files[key] = files[key][:-1] + ', "extra": ' + invalid + '}'
+                with self.subTest(key=key, invalid=invalid), self.assertRaisesRegex(ValueError, 'Nonfinite JSON receipt'):
+                    summarize(self.archive(files))
+
+    def test_oversized_numeric_receipts_rejected_without_overflow(self):
+        for key, field in (('launch-readiness.json', 'elapsed_seconds'),
+                           ('cycle-01/settings-trace.json', 'elapsed_seconds'),
+                           ('cycle-01/settings-trace.json', 'fraction')):
+            files = self.add_navigation(fixture('normal'))
+            trace = json.loads(files[key]); trace['samples'][0][field] = 10**400
+            files[key] = json.dumps(trace)
+            with self.subTest(key=key, field=field), self.assertRaises(ValueError):
+                summarize(self.archive(files))
+
     def test_manifest_structure_and_core_inventory(self):
         original = fixture('normal')['main-source.sha256']
         for altered in ('', original+'not a hash  bad.gd\n', original+original.splitlines()[0]+'\n',
@@ -417,6 +447,16 @@ class RevisionProtocolTests(unittest.TestCase):
         a=self.fixture();b=deepcopy(a)
         for v in (a,b):v['normal']['navigation']['stages']=[]
         self.assertFalse(compare_revisions(a,b)['normal']['navigation']['comparable_protocol'])
+    def test_identical_partial_navigation_inventory_is_not_comparable(self):
+        for back in (False, True):
+            a=self.fixture(back=back); b=deepcopy(a)
+            for v in (a,b):
+                v['normal']['navigation']['stages'].pop()
+            out=compare_revisions(a,b)['normal']['navigation']
+            self.assertIn('incomplete_navigation_stage_inventory',out['exclusions'])
+            self.assertFalse(out['comparable_protocol'])
+            self.assertEqual(out['stages'],[])
+
     def test_readiness_inventory_still_hard_fail(self):
         a=self.fixture();b=deepcopy(a);b['normal']['stages'].reverse()
         with self.assertRaisesRegex(ValueError,'stage inventory'):compare_revisions(a,b)
