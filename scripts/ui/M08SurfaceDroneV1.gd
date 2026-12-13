@@ -229,6 +229,7 @@ static func set_damage(root:Node3D,stage:int,phase:float=0.0)->bool:
     damage.get_node("Humo").scale=Vector3.ONE
     damage.get_node("Fuego").scale=Vector3.ONE
     ship.get_node("Impacto").visible=false
+    ship.get_node("Impacto").scale=Vector3.ONE
     var wake:Node3D=root.get_node("Estela")
     wake.visible=false
     wake.scale=Vector3.ONE
