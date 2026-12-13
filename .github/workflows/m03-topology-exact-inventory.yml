@@ -1,0 +1,76 @@
+name: TARVOKA isolated M03 exact geometry inventory replay and topology
+on:
+  push:
+    branches: [qa/m03-v139-topology-exact-inventory-20261212]
+    paths: ['.github/workflows/m03-topology-exact-inventory.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: f0d33cf5acca252e49bfda1739068b3b858955bd
+          path: original
+          persist-credentials: false
+      - name: Verify exact geometry archive and replay both diagnostics
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m03-topology-replay
+          gh api /repos/${{ github.repository }}/actions/artifacts/16648852198/zip > /tmp/m03-triangles.zip
+          echo 'a612d77b983fa1969c15c115530e9e47678b3c60f11b7b0ef551eed4379e5abf  /tmp/m03-triangles.zip' | sha256sum -c
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path
+          import hashlib
+          import re
+          with ZipFile('/tmp/m03-triangles.zip') as z:
+              assert z.testzip() is None
+              files={i.filename:i for i in z.infolist() if not i.is_dir()}
+              assert len(files)==len([i for i in z.infolist() if not i.is_dir()])
+              assert {'triangle-inventory.json','diagnosis.json','source-sha256.txt','checkout.txt','report-sha256.txt'}<=files.keys()
+              assert z.read('checkout.txt').decode().strip()=='f0d33cf5acca252e49bfda1739068b3b858955bd'
+              for line in z.read('source-sha256.txt').decode().splitlines():
+                  h,p=line.split('  ',1)
+                  assert p in ['scripts/ui/M03CorvetteV1.gd','tests/diagnose_m03_nonbox_coplanar.gd','tools/diagnose_m03_nonbox_coplanar.py']
+                  assert hashlib.sha256((Path('original')/p).read_bytes()).hexdigest()==h
+              for line in z.read('report-sha256.txt').decode().splitlines():
+                  h,p=line.split('  ',1)
+                  assert p in ['build/qa/m03-nonbox-coplanar/triangle-inventory.json','build/qa/m03-nonbox-coplanar/diagnosis.json']
+                  assert hashlib.sha256(z.read(Path(p).name)).hexdigest()==h
+              for name in ['triangle-inventory.json','diagnosis.json']:
+                  (Path('build/qa/m03-topology-replay')/name).write_bytes(z.read(name))
+          PY
+          python3 -B tools/diagnose_m03_nonbox_coplanar.py build/qa/m03-topology-replay/triangle-inventory.json --out build/qa/m03-topology-replay/replayed-diagnosis.json
+          cmp build/qa/m03-topology-replay/diagnosis.json build/qa/m03-topology-replay/replayed-diagnosis.json
+          python3 -B tools/diagnose_m03_triangle_topology.py build/qa/m03-topology-replay/triangle-inventory.json --out build/qa/m03-topology-replay/topology.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p=Path('build/qa/m03-topology-replay')
+          d=json.loads((p/'diagnosis.json').read_text())
+          t=json.loads((p/'topology.json').read_text())
+          for key,v in d['groups'].items():
+              print('COPLANAR_PAIRS',json.dumps(v['candidate_pairs'],sort_keys=True))
+              rows=t['groups'][key]['parts']
+              for metric in ['boundary_edges','nonmanifold_edges','inconsistent_winding_edges','duplicate_same_facing_pairs','duplicate_opposite_facing_pairs','degenerate','collapsed_by_grid']:
+                  candidates=[{'path':r['path'],'mesh_type':r['mesh_type'],'count':r[metric],'triangles':r['triangles']} for r in rows if r[metric]]
+                  candidates.sort(key=lambda r:(-r['count'],r['path']))
+                  print('TOPOLOGY',metric,'affected',len(candidates),'top',json.dumps(candidates[:12],sort_keys=True))
+          PY
+          echo 'PASS exact historical geometry inventory, identical coplanar report and topology triage'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-v139-exact-topology-replay
+          path: build/qa/m03-topology-replay/
+          if-no-files-found: warn
+          retention-days: 14
