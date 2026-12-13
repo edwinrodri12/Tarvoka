@@ -17,7 +17,7 @@ class ReleaseContract(unittest.TestCase):
         self.info={}
         exec(IDENTITY,dict(Path=Path,hashlib=hashlib,re=re,os=os,info=self.info))
     def menu(self,info):
-        ctx=dict(info=info,html=html,re=re);exec(MENU,ctx)
+        ctx=dict(info=info,html=html,re=re,hashlib=hashlib);exec(MENU,ctx)
         return ctx['a08_menu']
     def test_real_production_identity(self):
         values=[self.info['a08_integral_coated_identity_sha256']]
