@@ -128,14 +128,23 @@ def audit(apk,reference,root,*,cancel_with_back=False):
         if cancel_with_back:
             expected["captures"]=back_action.capture_receipt(root,name)
         require(load(root/(name+"-tap.json"))==expected,"Tap evidence mismatch: "+name)
+        if cancel_with_back:
+            expected_focus[f"focus-tap-{name}-dispatch.json"]=expected["pid"]
         for suffix in ("before","after"):
             expected_focus[f"focus-tap-{name}-{suffix}.json"]=expected["pid"]
             with Image.open(root/(name+"-"+suffix+".png")) as image:
                 require(image.format=="PNG" and image.size==(2280,1080),"Invalid tap capture: "+name)
                 image.verify()
     focus_count=focus_proof.audit(root,receipt["focus"],expected_focus,qa.PKG)
-    require(not any(qa.PKG+"/" in l and re.search(r"mResumedActivity|topResumedActivity|ResumedActivity:",l)
-                    for l in read(root/"background-activities.txt").splitlines()),"Invalid background evidence")
+    back_action.background_component(read(root/"background-activities.txt"))
+    if cancel_with_back:
+        require(receipt["terminal_evidence"]==back_action.terminal_receipt(root),"Terminal evidence digest mismatch")
+        require(read(root/"background-pid.txt")==original,"Background PID mismatch")
+        require(not read(root/"stopped-pid.txt"),"Force-stop evidence mismatch")
+        component=read(root/"launcher.txt")
+        for name in trial.POINTS:
+            for suffix in ("before","dispatch","after"):
+                back_action.require_foreground(load(root/f"focus-tap-{name}-{suffix}.json"),component)
     require(not any(qa.PKG in l and re.search(r"am_crash|am_anr",l)
                     for l in read(root/"events.txt").splitlines()),"Game crash/ANR recorded")
     require(not re.search(r"SCRIPT ERROR:|Parse Error:|Assertion failed|FATAL EXCEPTION",

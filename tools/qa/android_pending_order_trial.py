@@ -110,6 +110,8 @@ def run(apk,reference,out,*,cancel_with_back=False):
         component=qa.string("shell","cmd","package","resolve-activity","--brief","-a",
                             "android.intent.action.MAIN","-c","android.intent.category.LAUNCHER",qa.PKG).splitlines()[-1]
         qa.require(component.startswith(qa.PKG+"/"),"Launcher mismatch")
+        if cancel_with_back:
+            (out/"launcher.txt").write_text(component+"\n")
         qa.adb("shell","settings","put","secure","immersive_mode_confirmations","confirmed")
         qa.adb("logcat","-c")
         startup=settle_install(out)
@@ -122,16 +124,22 @@ def run(apk,reference,out,*,cancel_with_back=False):
             (out/(stage+"-pid.txt")).write_text(result+"\n")
             return result
         def tap(name,pid):
-            qa.focus(pid,out/f"focus-tap-{name}-before.json")
+            before=qa.focus(pid,out/f"focus-tap-{name}-before.json")
+            if cancel_with_back:
+                back_action.require_foreground(before,component)
             action=back_action.action_record(name,ref["points"][name],pid,cancel_with_back)
             (out/(name+"-before.png")).write_bytes(qa.adb("exec-out","screencap","-p"))
             with Image.open(out/(name+"-before.png")) as im:
                 qa.require(im.size==(2280,1080),"Unexpected tap viewport")
+            if cancel_with_back:
+                dispatch_focus=qa.focus(pid,out/f"focus-tap-{name}-dispatch.json")
+                back_action.require_foreground(dispatch_focus,component)
             back_action.dispatch(action,qa.adb,qa.pid)
             time.sleep(2)
             (out/(name+"-after.png")).write_bytes(qa.adb("exec-out","screencap","-p"))
-            qa.focus(pid,out/f"focus-tap-{name}-after.json")
+            after=qa.focus(pid,out/f"focus-tap-{name}-after.json")
             if cancel_with_back:
+                back_action.require_foreground(after,component)
                 action["captures"]=back_action.capture_receipt(out,name)
             (out/(name+"-tap.json")).write_text(json.dumps(action))
         def frame(stage,pid,reference=None,changed=False):
@@ -161,9 +169,11 @@ def run(apk,reference,out,*,cancel_with_back=False):
         time.sleep(3)
         activity=qa.string("shell","dumpsys","activity","activities")
         (out/"background-activities.txt").write_text(activity)
-        qa.require(not any(qa.PKG+"/" in line and re.search(r"mResumedActivity|topResumedActivity|ResumedActivity:",line)
-                           for line in activity.splitlines()),"Game never backgrounded")
-        qa.require(qa.pid()==original and launch("resume")==original,"Resume restarted game")
+        back_action.background_component(activity)
+        background_pid=qa.pid()
+        if cancel_with_back:
+            (out/"background-pid.txt").write_text(background_pid+"\n")
+        qa.require(background_pid==original and launch("resume")==original,"Resume restarted game")
         frame("battle-resumed-pending",original,pending)
         guard("resumed-a",baseline)
         # Single tap must commit the already staged move. If the preview
@@ -180,8 +190,12 @@ def run(apk,reference,out,*,cancel_with_back=False):
         qa.adb("shell","am","force-stop",qa.PKG)
         try:
             stopped=qa.string("shell","pidof",qa.PKG)
-        except subprocess.CalledProcessError:
+        except subprocess.CalledProcessError as exc:
+            if exc.returncode!=1:
+                raise
             stopped=""
+        if cancel_with_back:
+            (out/"stopped-pid.txt").write_text(stopped)
         qa.require(not stopped,"Force-stop did not stop process")
         guard("stopped-pending-b",a)
         cold=launch("cold")
@@ -206,6 +220,7 @@ def run(apk,reference,out,*,cancel_with_back=False):
         (out/"events.txt").write_text(events)
         qa.require(not any(qa.PKG in l and re.search(r"am_crash|am_anr",l) for l in events.splitlines()),"Crash/ANR")
         log=qa.string("logcat","-d","-v","brief")
+        (out/"final-logcat.txt").write_text(log)
         qa.require(not re.search(r"SCRIPT ERROR:|Parse Error:|Assertion failed|FATAL EXCEPTION",log),"Runtime error")
         receipt=dict(**action_contract,status="PASS",physical_phone=False,original_pid=original,cold_pid=cold,
                      focus=focus_proof.manifest(out),
@@ -213,15 +228,18 @@ def run(apk,reference,out,*,cancel_with_back=False):
                      apk_sha256=sha(apk.read_bytes()),reference_sha256=sha(reference.read_bytes()),
                      states={k:sha(v) for k,v in zip(STATES,(baseline,a,b))},checkpoints=checkpoints,
                      manual_slot_absent=True)
+        if cancel_with_back:
+            receipt["terminal_evidence"]=back_action.terminal_receipt(out)
         (out/"pending-order-receipt.json").write_text(json.dumps(receipt,indent=2))
         print("PASS Android pending orders: cancel, same-PID confirmation, cold discard, two moves")
         if cancel_with_back:
             print("PASS Android pending orders native Back: 13 taps and one KEYCODE_BACK")
     finally:
-        try:
-            (out/"final-logcat.txt").write_text(qa.string("logcat","-d","-v","brief"))
-        except subprocess.SubprocessError:
-            pass
+        if not (out/"final-logcat.txt").exists():
+            try:
+                (out/"final-logcat.txt").write_text(qa.string("logcat","-d","-v","brief"))
+            except subprocess.SubprocessError:
+                pass
 
 
 def main():

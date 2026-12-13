@@ -1,6 +1,7 @@
 """Explicit native Back variant of the disposable pending-order QA trial."""
 import hashlib
 import re
+from android_qa_focus import ACTIVITY, PACKAGE, foreground_component
 
 CANCEL = 'cancel_a'
 BACK = 'KEYCODE_BACK'
@@ -37,6 +38,27 @@ def dispatch(action, adb, current_pid):
         args = ('shell', 'input', 'tap', *map(str, point))
     require(current_pid() == pid, 'Process changed immediately before pending-order action')
     adb(*args)
+
+
+def require_foreground(sample, component):
+    require(foreground_component(sample['activities'], sample['windows']) == component,
+            'Pending-order foreground activity changed')
+
+
+def background_component(raw):
+    rows = [m.group(1) for line in raw.splitlines() if (m := ACTIVITY.match(line))]
+    components = [re.findall(r'(?<![\w.])([\w.]+)/([\w.$]+)(?![\w.$])', row) for row in rows]
+    require(components and all(len(c) == 1 and c[0][0] != PACKAGE for c in components) and
+            len({c[0] for c in components}) == 1, 'Missing or ambiguous foreign background activity')
+    return '/'.join(components[0][0])
+
+
+TERMINAL_FILES = ('launcher.txt', 'background-activities.txt', 'background-pid.txt',
+                  'stopped-pid.txt', 'events.txt', 'final-logcat.txt')
+
+
+def terminal_receipt(root):
+    return {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in TERMINAL_FILES}
 
 
 def capture_receipt(root, name):

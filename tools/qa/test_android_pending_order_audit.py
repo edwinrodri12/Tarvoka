@@ -101,18 +101,24 @@ class AuditFixtures(unittest.TestCase):
                     self.assertEqual(result["back_events"],1)
                     self.assertEqual(result["cancel_method"],"KEYCODE_BACK")
                 self.assertEqual(len(result["frames"]),12)
-                self.assertEqual(result["focus_samples"],64)
+                self.assertEqual(result["focus_samples"],78 if cancel_with_back else 64)
 
     def test_valid_archive(self): self.case()
     @staticmethod
     def back_receipts(p,r):
         q=r/"pending-order-receipt.json";receipt=json.loads(q.read_text())
-        receipt.update(trial.back_action.contract(len(trial.POINTS),True));write(q,receipt)
+        receipt.update(trial.back_action.contract(len(trial.POINTS),True))
+        (r/"launcher.txt").write_text(trial.qa.PKG+"/com.godot.game.GodotApp\n")
+        (r/"background-pid.txt").write_text("111\n")
+        (r/"stopped-pid.txt").write_text("")
+        receipt["terminal_evidence"]=trial.back_action.terminal_receipt(r)
         ref=json.loads((p/"reference.json").read_text())
         for name,point in ref["points"].items():
             action=trial.back_action.action_record(name,point,"333" if name in audit.COLD_TAPS else "111",True)
             action["captures"]=trial.back_action.capture_receipt(r,name)
             write(r/(name+"-tap.json"),action)
+            shutil.copyfile(r/f"focus-tap-{name}-before.json",r/f"focus-tap-{name}-dispatch.json")
+        receipt["focus"]=focus_proof.manifest(r);write(q,receipt)
     def test_valid_native_back_archive(self):
         self.case(self.back_receipts,cancel_with_back=True)
     def test_legacy_archive_cannot_certify_native_back(self):
@@ -135,6 +141,31 @@ class AuditFixtures(unittest.TestCase):
             self.back_receipts(p,r)
             f=r/"confirm_b-tap.json";v=json.loads(f.read_text());v.pop("captures");write(f,v)
         self.case(mutate,"Tap evidence mismatch",cancel_with_back=True)
+    def test_native_back_terminal_evidence_mutations(self):
+        for name,value,error in (("background-pid.txt","999","Background PID mismatch"),
+                                 ("stopped-pid.txt","111","Force-stop evidence mismatch"),
+                                 ("background-activities.txt","","foreign background activity"),
+                                 ("final-logcat.txt","SCRIPT ERROR: fixture","Runtime error recorded")):
+            def mutate(p,r):
+                self.back_receipts(p,r);(r/name).write_text(value)
+                q=r/"pending-order-receipt.json";receipt=json.loads(q.read_text())
+                receipt["terminal_evidence"]=trial.back_action.terminal_receipt(r);write(q,receipt)
+            with self.subTest(name=name):
+                self.case(mutate,error,cancel_with_back=True)
+    def test_native_back_terminal_digest_mismatch(self):
+        def mutate(p,r):
+            self.back_receipts(p,r);(r/"final-logcat.txt").write_text("changed")
+        self.case(mutate,"Terminal evidence digest mismatch",cancel_with_back=True)
+    def test_native_back_dispatch_activity_mutation(self):
+        def mutate(p,r):
+            self.back_receipts(p,r)
+            sample=focus_sample("111")
+            for key in ("activities","windows"):
+                sample[key]=sample[key].replace("com.godot.game.GodotApp","OtherActivity")
+            write(r/"focus-tap-cancel_a-dispatch.json",sample)
+            q=r/"pending-order-receipt.json";receipt=json.loads(q.read_text())
+            receipt["focus"]=focus_proof.manifest(r);write(q,receipt)
+        self.case(mutate,"foreground activity changed",cancel_with_back=True)
     def test_preview_mutation(self):
         self.case(lambda p,r:shutil.copyfile(r/"after_a.json",r/"preview-a.json"),"Uncommitted order")
     def test_cold_pending_leak(self):

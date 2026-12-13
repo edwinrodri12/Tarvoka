@@ -61,15 +61,27 @@ class Device:
             else:
                 raise AssertionError("Unexpected launch: "+self.screen)
             return "Status: ok"
-        if a[:2]==("shell","pidof"): return self.process
+        if a[:2]==("shell","pidof"):
+            if self.fault=="stop_adb_error" and self.launches==2 and self.screen=="stopped":
+                raise subprocess.CalledProcessError(2,a)
+            return self.process
         if a[:3]==("shell","dumpsys","activity"):
+            if self.screen=="background" and self.fault=="empty_background": return ""
+            if self.screen=="background" and self.fault=="ambiguous_background": return "topResumedActivity: launcher/.Home\nResumedActivity: other/.Home"
+            if self.fault=="dispatch_activity" and self.next_tap==4 and self.calls.count(("exec-out","screencap","-p"))>=9:
+                return "mResumedActivity: "+qa.PKG+"/.Other"
             return "mResumedActivity: launcher/.Home" if self.screen=="background" else "mResumedActivity: "+qa.PKG+"/.Game"
         if a[:3]==("shell","dumpsys","window"):
+            if self.fault=="dispatch_activity" and self.next_tap==4 and self.calls.count(("exec-out","screencap","-p"))>=9:
+                return "mCurrentFocus=Window{ "+qa.PKG+"/.Other}"
             return "mCurrentFocus=Window{ launcher/.Home}" if not self.process else "mCurrentFocus=Window{ "+qa.PKG+"/.Game}"
         if a[:4]==("shell","run-as",qa.PKG,"ls"):
             if self.fault=="missing_listing": return "ls: failed"
             return qa.AUTO+("\n"+qa.MANUAL+".bak" if self.fault=="manual_slot" else "")
         if a[:2]==("logcat","-d"):
+            if "-b" not in a:
+                if self.fault=="log_failure": raise subprocess.CalledProcessError(2,a)
+                if self.fault=="runtime": return "SCRIPT ERROR: fixture"
             return "am_anr "+qa.PKG if self.fault=="anr" and "-b" in a else ""
         raise AssertionError(a)
 
@@ -137,7 +149,8 @@ class PendingHostTests(unittest.TestCase):
                  patch.object(qa,"await_frame",device.frame), \
                  patch.object(trial.time,"monotonic",clock.monotonic),patch.object(trial.time,"sleep",clock.sleep):
                 if fault:
-                    with self.assertRaisesRegex(ValueError,message): trial.run(apk,path,out,cancel_with_back=cancel_with_back)
+                    error=subprocess.CalledProcessError if fault in ("stop_adb_error","log_failure") else ValueError
+                    with self.assertRaisesRegex(error,message): trial.run(apk,path,out,cancel_with_back=cancel_with_back)
                     self.assertFalse((out/"pending-order-receipt.json").exists())
                 else:
                     trial.run(apk,path,out,cancel_with_back=cancel_with_back)
@@ -149,7 +162,10 @@ class PendingHostTests(unittest.TestCase):
                     if cancel_with_back:
                         expected["captures"]=trial.back_action.capture_receipt(out,"cancel_a")
                     self.assertEqual(action,expected)
-                    self.assertEqual(len(receipt["focus"]),28)
+                    self.assertEqual(len(receipt["focus"]),42 if cancel_with_back else 28)
+                    self.assertTrue((out/"final-logcat.txt").exists())
+                    if cancel_with_back:
+                        self.assertEqual(receipt["terminal_evidence"],trial.back_action.terminal_receipt(out))
                     self.assertEqual(receipt["startup_sha256"],trial.sha((out/"startup-preflight.json").read_bytes()))
                     trial.validate_startup(json.loads((out/"startup-preflight.json").read_text()))
                     self.assertEqual(receipt["original_pid"],"111")
@@ -165,6 +181,10 @@ class PendingHostTests(unittest.TestCase):
                         self.assertEqual(json.loads(raw),ref[state])
                         self.assertEqual(receipt["checkpoints"][name],trial.sha(raw))
                         self.assertEqual((out/(name+"-files.txt")).read_text().strip(),qa.AUTO)
+            if fault=="dispatch_activity":
+                self.assertNotIn(("shell","input","keyevent","KEYCODE_BACK"),device.calls)
+            if fault=="runtime":
+                self.assertIn("SCRIPT ERROR",(out/"final-logcat.txt").read_text())
             if fault in ("broadcasts_busy","boot_unstable"):
                 self.assertEqual(device.launches,0)
                 self.assertTrue((out/"startup-preflight.json").is_file())
@@ -190,6 +210,12 @@ class PendingHostTests(unittest.TestCase):
     def test_listing_failure(self): self.exercise("missing_listing","Missing autosave")
     def test_manual_backup_created(self): self.exercise("manual_slot","Unexpected manual save")
     def test_runtime_anr(self): self.exercise("anr","Crash/ANR")
+    def test_native_back_empty_background(self): self.exercise("empty_background","foreign background activity",cancel_with_back=True)
+    def test_native_back_ambiguous_background(self): self.exercise("ambiguous_background","foreign background activity",cancel_with_back=True)
+    def test_native_back_dispatch_activity_changed(self): self.exercise("dispatch_activity","foreground activity changed",cancel_with_back=True)
+    def test_force_stop_adb_error(self): self.exercise("stop_adb_error","returned non-zero exit status 2")
+    def test_final_log_read_failure(self): self.exercise("log_failure","returned non-zero exit status 2",cancel_with_back=True)
+    def test_final_log_runtime_error(self): self.exercise("runtime","Runtime error",cancel_with_back=True)
 
     def test_full_producer_to_audit_both_cancellation_modes(self):
         # Use the real frame recognizer and audit, not the simplified frame
@@ -219,7 +245,7 @@ class PendingHostTests(unittest.TestCase):
                     result=audit.audit(apk,path,out,cancel_with_back=back)
                     self.assertEqual(result["checkpoints"],15)
                     self.assertEqual(len(result["frames"]),12)
-                    self.assertEqual(result["focus_samples"],64)
+                    self.assertEqual(result["focus_samples"],78 if back else 64)
                     self.assertEqual(result["taps"],13 if back else 14)
                     if back:
                         self.assertEqual(result["back_events"],1)
