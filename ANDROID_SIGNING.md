@@ -532,8 +532,12 @@ de inventario. Los dos blobs del módulo de red coinciden byte a byte
 con los ejecutados localmente (5/5), y el lector aceptó 21 snapshots
 reales de la suite anterior. [Run 49065028896](https://github.com/edwinrodri12/Tarvoka/actions/runs/49065028896):
 111/111 métodos de prevalidación, importación, referencia Godot y
-exportación limpia de 1238 recursos aprobados; cuatro emuladores y
-auditor pendientes al corte. No es certificación de batalla offline.
+exportación limpia de 1238 recursos aprobados. Menús normal/offline
+PASS; batalla normal/offline FAIL al volver de HOME, 25/25 cuadros
+negros cada una, PID conservado, EGL_BAD_SURFACE. Auditor skipped.
+APK SHA-256 `3ee524b267bbee94411dd5bb5aeea929d16f2ce726bbdf8e2d67c56cdebd3db5`.
+Offline alcanzó 23/47 snapshots de red antes del fallo; no pérdida
+de guardado demostrada. No integrar #1729 en ese estado.
 
 El ensayo temporal [#1727](https://github.com/edwinrodri12/Tarvoka/pull/1727)
 head `9e7dbbe7` recupera la APK inmutable del run 49062245636,
@@ -547,20 +551,89 @@ no el stdout parcial del proceso bloqueado. No atribuir a fallo de
 producción ni afirmar que se ha ejecutado movimiento real.
 Head `03ae93df` añade trazas de fase, watchdog de 45 s y recuperación
 de stdout/stderr parcial en wrapper sin modificar el runner histórico;
-run 49065356665 pendiente. Rama dependiente
-`faro/android-pending-order-audit-staged-20261212` @`5ff795e2`
-añade auditor de guardados, taps, 12 etapas, PID y listados de archivos
-de app; rechaza texto de error de ls como ausencia del slot manual,
-diez fixtures pendientes de ejecutar. No promover hasta resolver
-la referencia y confirmar ejecución Android.
+run 49065356665 reveló la aserción de coordenadas JSON. Head
+`06027d2e` compara Vector2i nativo y Session.move autoritativo.
+Run 49065714843: referencia Godot PASS dos movimientos, preview,
+cancelación y restauración fría. Emulador falló antes de primera
+captura, recreación de actividad con duplicación de singleton y SIGILL,
+ZIP 16656315683 (CRC y SHA comprobados). No confundir con fallo EGL.
+
+PR dependiente [#1732](https://github.com/edwinrodri12/Tarvoka/pull/1732),
+head `38bd25b3`, 13/13 host y 10/10 auditor de guardados/taps/PID,
+run 49065873070 PASS. Run Android 49065873032 alcanzó preview A;
+seis snapshots de autoguardado byte-idénticos, cinco listados sin
+slot manual; 25 cuadros negros al reanudar con PID 3259. No confirmó
+A ni B real. Head `18b23f1c` agrega preflight post-instalación
+API33 con espera acotada de broadcasts, tres focos consecutivos y
+ningún PID del juego, tres recibos de arranque y auditor obligatorio.
+No reintenta lanzamiento ni oculta crash. Nuevo ensayo SwiftShader
+49067790565 y host 49067790563 pendientes. No integrar workflow
+temporal a main; transferir regresiones tras validar.
 
 El [PR #1730](https://github.com/edwinrodri12/Tarvoka/pull/1730)
 head `2db63409` corrige el runner común para conservar hasta
 65536 caracteres de cada stream cuando vence timeout, identificar
 fase y rechazar cualquier PASS parcial. Run 49065312245: 15/15
 unittest (incluidos tres nuevos), cuatro suites Godot reales y
-siete archivos simulados de jugador sin cambios. Otros workflows
-pendientes de validación.
+siete archivos simulados de jugador sin cambios. 12/12 workflows
+y 5/5 jobs Android del [run 49065312413](https://github.com/edwinrodri12/Tarvoka/actions/runs/49065312413)
+PASS. Checkout `e8c3cbe2`, APK SHA-256
+`7bfd49a0c6778c6a1f93721cb2ec3dc5155157346be9dfa647599a9a1a2c0ea5`,
+PID 3483→6563. Artifact 16656586375 (6 archivos, CRC íntegro,
+SHA d5545e0e7c870312465d54689a802616bd12bb8464834ba2f537da66ab26456d)
+y 16655931924 (9, CRC íntegro, SHA
+a62d10925dc6517bc1bd782882065ba5fa41a344e7755ca56d5632fccfa7775e):
+inventario de 1238 recursos sin archivos QA prohibidos. Integrado
+`fc059431` preservando diez archivos concurrentes, sin solape.
+
+### Diagnóstico EGL y contraste controlado
+
+PR temporal [#1734](https://github.com/edwinrodri12/Tarvoka/pull/1734),
+run 49066224998: 2/2 jobs PASS con la APK exacta de #1729,
+47/47 estados de red offline y 6/6 checkpoints verificados localmente
+por variante. SwiftShader (16655639517, PID 3501→5952) y lavapipe
+(16655967629, PID 3265→5813) se recuperaron aun con EGL_BAD_SURFACE.
+No reemplazan resultados FAIL del run original, ni demuestran una
+causa exclusiva del backend.
+
+PR [#1739](https://github.com/edwinrodri12/Tarvoka/pull/1739),
+head `2124794e`, analizador ZIP de sólo lectura con 10/10 métodos
+locales (blobs exactos 90aff84c/de485ce3). CRC, SHA, PID y PNG
+verificados. En todos los ocho archivos compatibles disponibles
+con trace de PID:
+
+| Artefacto | Resultado visual | EGL_BAD_SURFACE respecto a OnResume |
+| --- | --- | --- |
+| 16655424253 | 25/25 negros | Después |
+| 16656047308 | 25/25 negros | Después |
+| 16655629374 | 25/25 negros | Después |
+| 16654577823 | Recuperado | Antes |
+| 16654823420 | Recuperado | Antes |
+| 16655639517 | Recuperado | Antes |
+| 16655967629 | Recuperado | Antes |
+| 16655948535 | Recuperado | Antes |
+
+Se excluye 16652728937 por trace antiguo sin PID; no se fuerza el
+resultado. El orden de líneas del logcat no prueba tiempo absoluto
+ni causalidad; correlación 5 recuperaciones y 3 fallos en esta
+muestra, no estimación de frecuencia poblacional.
+
+PR experimental [#1737](https://github.com/edwinrodri12/Tarvoka/pull/1737):
+Godot 4.3 oficial rev 77dcf97d, GLSurfaceView blob 6a4e9da6. Guardia
+por generación de superficie: si el callback destroy/create se
+intercala con el swap antiguo, renovar superficie sin destruir
+contexto ni bloquear UI. Head `1aa724de` falló un fixture de
+reaplicación antes de compilar (run 49066709858). Head `b8563e36`
+rechaza fuente ya transformada; run 49067546405 pasó la etapa
+Java/Gradle control y parche, exportando APKs al corte. Requiere
+comparación exacta de recursos/bibliotecas/manifiesto, ejecución
+emulador y revisión de cronología; no usar en producción antes de
+validación real ARM64. No cambia Godot de producción.
+
+Rama dependiente `faro/android-battle-focus-evidence-staged-20261212`
+@`1e6851e8`: conserva PID/actividad/ventana por cada muestra y tap,
+audita inventario SHA; 6/6 métodos locales previos. No promover
+antes de resolver #1729 y comprobar suite host/Android completa.
 
 Recuperación de batalla activa demostrada en el escenario exacto anterior;
 no certifica la firma persistente, ARM64 físico, actualización en teléfono
