@@ -681,6 +681,50 @@ los resultados de ambos runs, comprobar los artifacts de cualquier
 FAIL o PASS y ejecutar el analizador actualizado en los ZIP nuevos
 compatibles; sólo después reconciliar candidatos certificados.
 
+### Contexto de recuperación y contraste de APK — 13 diciembre 2026
+
+En la rama de diagnóstico aislada, head `0ae3fea4`:
+`b4baeaac` añade `tools/qa/audit_android_resume_context.py`;
+`0ae3fea4` añade `tools/qa/test_audit_android_resume_context.py`.
+Blobs verificados contra los ejecutados localmente:
+`673c5b3b84e938e28487c96fbb8de2858e95d120`,
+`6767e880d51b2f97d79e5355ec9d8beef9d1fcb7`.
+20/20 unittest, incluidos 8 métodos nuevos. El auditor compara los
+guardados exactos con la referencia canónica, vincula PID del tap y
+captura previa, comprueba los SHA declarados y no interpreta la falta
+de checkpoint posterior como pérdida de partida.
+
+Reevaluación directa de los seis ZIP (CRC correcto), agrupados por
+APK y referencia: cuatro ensayos de batalla con APK 3ee524b2 y
+referencia 1f244a0e (2 fallos, 2 recuperaciones); dos de órdenes
+con APK 854846c7 y referencia a56c4180 (1 fallo, 1 recuperación).
+En los tres éxitos los PNG previo/posterior son idénticos byte a
+byte y los cinco guardados posteriores esperados coinciden con
+la referencia (5/5). En los tres fallos no se archivó ninguno de
+los cinco checkpoints posteriores esperados (no verificado).
+Todos los guardados previos coinciden con la referencia.
+
+Verificación adicional de artifacts 16654876092, 16655976064 y
+16659569803: CRC de ZIP externo e interno correcto; SHA-256 real
+de las tres APK coincide con el declarado (854846c7, 3ee524b2,
+c5d868fe). 1320 entradas APK cada una, cuatro DEX idénticas
+entre las tres y engine x86_64 SHA
+`e22959e2b4ef7b4cb8a1da646a6586020ba64fe87ee20b5304128fd0e956e80d`.
+Sin JSON de referencia dentro del paquete. Excluyendo META-INF,
+1317 entradas por APK; diferencias de bytes exclusivamente en
+assets (495, 507 y 498 entre pares en ese orden). No significa
+que cada diferencia de exportación sea un cambio semántico.
+La referencia de batalla es idéntica en las tres y la de órdenes
+del candidato nuevo coincide con la histórica. No se ha probado
+la firma criptográfica en esta revisión ni el runtime del candidato.
+
+Al último corte el job pending-orders 150962308693 del run
+49076426022 empezó; los otros cuatro emuladores aún en cola.
+Build-variants de 49076858422 sigue en cola. La rama de
+consolidación paralela avanzó a 651a4d2a; no modificarla.
+Reanudar desde 0ae3fea4 y este registro, verificar los nuevos
+artefactos y no fusionar hasta completar la certificación.
+
 ### Validación final de actualización en dispositivo (pendiente)
 
 La prueba debe hacerse con un perfil de QA o dispositivo de prueba, no con
