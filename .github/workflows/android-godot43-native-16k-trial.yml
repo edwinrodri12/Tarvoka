@@ -1,0 +1,93 @@
+name: TARVOKA isolated Godot 4.3 native 16 KiB trial
+on:
+  push:
+    branches: [faro/android-16k-native-backport-staged-20261213]
+    paths:
+      - '.github/workflows/android-godot43-native-16k-trial.yml'
+      - 'tools/qa/prepare_godot43_android16k.py'
+      - 'tools/qa/test_prepare_godot43_android16k.py'
+      - 'tools/qa/audit_godot43_native_16k.py'
+      - 'tools/qa/test_audit_godot43_native_16k.py'
+      - 'tools/qa/audit_android_16k_pages.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-arm64:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    env:
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Local contract tests
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python -m pip install 'cryptography==46.0.4' 'scons==4.8.1'
+          PYTHONPATH=tools/qa python -m unittest -v test_prepare_godot43_android16k test_audit_godot43_native_16k test_audit_android_16k_pages 2>&1 | tee evidence/host-tests.log
+      - name: Prepare pinned official 4.3 source before installing NDK
+        run: |
+          set -euo pipefail
+          ENGINE="$RUNNER_TEMP/godot43"
+          git clone --depth 1 --branch 4.3-stable https://github.com/godotengine/godot.git "$ENGINE"
+          test "$(git -C "$ENGINE" rev-parse HEAD)" = 77dcf97d82cbfe4e4615475fa52ca03da645dbd8
+          python tools/qa/prepare_godot43_android16k.py "$ENGINE" > evidence/source-dry-run.json
+          python tools/qa/prepare_godot43_android16k.py "$ENGINE" --apply > evidence/source-applied.json
+          git -C "$ENGINE" diff --check
+          git -C "$ENGINE" diff > evidence/native-backport.patch
+          git -C "$ENGINE" diff --name-only > evidence/changed-source-files.txt
+          test "$(wc -l < evidence/changed-source-files.txt)" -eq 3
+          git rev-parse HEAD > evidence/tarvoka-qa-commit.txt
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install NDK r28b only
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager)"; fi
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" --install 'ndk;28.1.13356709' 2>&1 | tee evidence/ndk-install.log
+          NDK="$ANDROID_HOME/ndk/28.1.13356709"
+          cp "$NDK/source.properties" evidence/ndk-source.properties
+          grep -E '^Pkg.Revision[[:space:]]*=[[:space:]]*28[.]1[.]13356709$' evidence/ndk-source.properties
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++" --version > evidence/clang-version.txt
+          scons --version > evidence/scons-version.txt
+          test -s "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so"
+      - name: Build native ARM64 debug template libraries, no Gradle or APK
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/godot43"
+          scons platform=android target=template_debug arch=arm64 production=yes debug_symbols=no generate_apk=no -j2 2>&1 | tee "$GITHUB_WORKSPACE/evidence/native-build.log"
+      - name: Verify both real ELF binaries and preserve exact outputs
+        run: |
+          set -euo pipefail
+          LIBS="$RUNNER_TEMP/godot43/platform/android/java/lib/libs/debug/arm64-v8a"
+          for library in libgodot_android.so libc++_shared.so; do
+            readelf -lW "$LIBS/$library" > "evidence/$library.readelf.txt"
+          done
+          python tools/qa/audit_godot43_native_16k.py "$LIBS" | tee evidence/native-alignment.json
+          mkdir -p native
+          cp "$LIBS/libgodot_android.so" "$LIBS/libc++_shared.so" native/
+          (cd native && sha256sum *.so) > evidence/native-libraries.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: godot43-native-16k-trial-evidence
+          path: evidence/
+          retention-days: 14
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: godot43-native-16k-arm64-experimental
+          path: native/
+          retention-days: 14
+          if-no-files-found: error
