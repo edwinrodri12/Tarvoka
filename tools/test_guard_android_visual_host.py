@@ -31,6 +31,7 @@ case "$*" in
       echo 'missing or interrupted' >&2; exit 1
     fi
     if [ "$MODE" = incomplete ] && [ "$name" = f7_final.png ]; then exit 0; fi
+    if [ "$MODE" = budget ] && [ "$name" = f0_candidate.png ]; then /bin/sleep 5; fi
     if [ "$MODE" = terminalmissing ] && [ "$name" = f7_terminal_late.png ]; then exit 1; fi
     printf 'mock bytes of %s' "$name";;
   *) :;;
@@ -50,9 +51,9 @@ class HostCollectionTests(unittest.TestCase):
             (out/'source_commit.txt').write_text('a'*40)
             (out/'runtime').mkdir(); (out/'runtime/f0_warm.png').write_text('stale')
             (out/'independent-audit.json').write_text('stale success')
-            env = dict(os.environ, PATH=str(bin_dir)+os.pathsep+os.environ['PATH'], MODE=mode, MOCK_ROOT=str(root))
+            env = dict(os.environ, PATH=str(bin_dir)+os.pathsep+os.environ['PATH'], MODE=mode, MOCK_ROOT=str(root), TARVOKA_QA_COLLECTION_SECONDS="2" if mode=="budget" else "360")
             run = subprocess.run(['bash',str(SCRIPT)],cwd=root,env=env,capture_output=True,text=True,timeout=30)
-            return dict(code=run.returncode, got=set((out/'collected.txt').read_text().splitlines()), missing=set((out/'missing.txt').read_text().splitlines()), files={p.name for p in (out/'runtime').iterdir()}, audited=(out/'independent-audit.json').exists(), failed_audit=(out/'independent-audit.failed.txt').exists(), stopped=(root/'stopped').exists(), poll_errors=(out/'poll-errors.txt').read_text(), stdout=run.stdout, stderr=run.stderr)
+            return dict(code=run.returncode, got=set((out/'collected.txt').read_text().splitlines()), missing=set((out/'missing.txt').read_text().splitlines()), files={p.name for p in (out/'runtime').iterdir()}, audited=(out/'independent-audit.json').exists(), failed_audit=(out/'independent-audit.failed.txt').exists(), stopped=(root/'stopped').exists(), poll_errors=(out/'poll-errors.txt').read_text(), collection_errors=(out/'collection-errors.txt').read_text(), stdout=run.stdout, stderr=run.stderr)
     def test_pass_collects_every_file_and_audits(self):
         r=self.run_case('pass')
         self.assertEqual(r['code'],0,r); self.assertEqual(r['got'],EXPECTED); self.assertFalse(r['missing']); self.assertEqual(r['files'],EXPECTED); self.assertTrue(r['audited']); self.assertTrue(r['stopped'])
@@ -65,6 +66,9 @@ class HostCollectionTests(unittest.TestCase):
     def test_missing_terminal_capture_blocks_success(self):
         r=self.run_case('terminalmissing')
         self.assertNotEqual(r['code'],0); self.assertEqual(r['missing'],{'f7_terminal_late.png'}); self.assertEqual(r['got'],EXPECTED-r['missing']); self.assertFalse(r['audited'])
+    def test_collection_deadline_preserves_partial_inventory(self):
+        r=self.run_case('budget')
+        self.assertNotEqual(r['code'],0); self.assertEqual(r['got'],{'receipt.json','f0_original.png'}); self.assertEqual(r['missing'],EXPECTED-r['got']); self.assertEqual(r['files'],r['got']); self.assertIn('collection deadline reached',r['collection_errors']); self.assertFalse(r['audited']); self.assertTrue(r['stopped'])
     def test_transient_disconnect_retries(self):
         r=self.run_case('transient')
         self.assertEqual(r['code'],0,r); self.assertIn('logcat failure 1',r['poll_errors']); self.assertTrue(r['audited']); self.assertTrue(r['stopped'])

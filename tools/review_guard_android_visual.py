@@ -14,13 +14,20 @@ def changed(a,b):
     for ch in channels[1:]:mask=ImageChops.lighter(mask,ch)
     return sum(mask.histogram()[1:])
 
+def file_sha256(path):
+    digest=hashlib.sha256()
+    with Path(path).open('rb') as stream:
+        for block in iter(lambda: stream.read(1024*1024),b''):
+            digest.update(block)
+    return digest.hexdigest()
+
 def audit(root,commit,apk):
     p=Path(root);runtime=p/'runtime'
     r=json.loads((runtime/'receipt.json').read_text())
     need(re.fullmatch(r'[0-9a-f]{40}',commit) and r['source_commit']==commit and r['platform']=='Android' and r['failures']==[],'actual Android source and no runtime errors')
     need(r['architecture'] in ('x86_64','x86_64-linux-android') and 'x86_64' in (p/'device_abis.txt').read_text().strip().split(',') and (p/'device_sdk.txt').read_text().strip()=='33','emulator architecture/API')
     need(r['engine']['major']==4 and r['engine']['minor']==3 and r['adapter'],'native engine and GPU adapter')
-    digest=hashlib.sha256(Path(apk).read_bytes()).hexdigest()
+    digest=file_sha256(apk)
     need((p/'apk.sha256').read_text().split()[0]==digest,'actual signed APK identity')
     need("package: name='com.edwinrodri12.tarvoka.guardvisualqa'" in (p/'badging.txt').read_text(),'isolated app identity')
     viewport=r['viewport']
@@ -35,7 +42,7 @@ def audit(root,commit,apk):
     faction_pixels={k:set() for k in ('original','candidate','arm','terminal_attack','terminal_fallen')}
     def load(name):
         file=runtime/name
-        hashes[name]=hashlib.sha256(file.read_bytes()).hexdigest()
+        hashes[name]=file_sha256(file)
         with Image.open(file) as im:
             need(im.format=='PNG' and list(im.size)==viewport,'actual viewport PNG')
             rgba=im.convert('RGBA')
@@ -52,10 +59,11 @@ def audit(root,commit,apk):
             need(changed(first,second)>=16,'missing rendered layer contribution')
         for k,reference in (('restored',a),('final',a),('warm',b),('warm_again',b),('mixed_full',b),('mixed_restored',arm)):
             need(changed(load(f'f{i}_{k}.png'),reference)==0,'exact restoration '+k)
+        del first,second,reference,frame,a,arm
         attack=load(f'f{i}_terminal_attack.png')
         need(changed(b,attack)>=16,'terminal living attack differs from idle')
+        del b
         need(changed(attack,load(f'f{i}_terminal_recovered.png'))==0,'terminal explicit recovery raster')
-        del a,b,arm
         fallen=load(f'f{i}_terminal_fallen.png')
         need(changed(attack,fallen)>=16,'terminal visible fallen contribution')
         need(changed(fallen,load(f'f{i}_terminal_late.png'))==0,'terminal late attack changed fallen raster')
@@ -63,7 +71,7 @@ def audit(root,commit,apk):
             pixels=hashlib.sha256(frame.tobytes()).hexdigest()
             need(pixels not in faction_pixels[state],'duplicate faction raster '+state)
             faction_pixels[state].add(pixels)
-        del attack,fallen
+        del attack,fallen,frame
     a,b,c=(load(f'eight_{k}.png') for k in ('original','candidate','restored'))
     need(changed(a,b)>=16 and changed(a,c)==0,'eight actual actors rendered and exact returned')
     for state,frame in (('original',a),('candidate',b)):
@@ -76,7 +84,9 @@ def audit(root,commit,apk):
         need(len(v)==30 and all(type(x) in (int,float) and math.isfinite(x) and x>0 for x in v),'native frame timings')
         s=sorted(v)
         stats[key]={'samples':len(v),'median_ms':statistics.median(v),'p95_ms':s[math.ceil(.95*len(s))-1],'maximum_ms':max(v)}
-    with Image.open(p/'device-screen.png') as im:need(im.format=='PNG' and im.width>im.height,'ADB device screenshot')
+    with Image.open(p/'device-screen.png') as im:
+        need(im.format=='PNG' and im.width>im.height,'ADB device screenshot')
+        im.verify()
     need(set(hashes)==expected,'complete independently decoded inventory')
     return {'source_commit':commit,'apk_sha256':digest,'frames':len(expected),'distinct_faction_rasters':{k:len(v) for k,v in faction_pixels.items()},'terminal_late_actions':sum(x['terminal']['late_actions'] for x in rows),'terminal_exact_raster_pairs':16,'exact_warm_returns':8,'exact_partial_returns':8,'exact_original_returns':9,'adapter':r['adapter'],'viewport':viewport,'rows':rows,'group':{k:v for k,v in g.items() if not k.endswith('_frame_ms')},'frame_wall_time':stats,'hashes':hashes,'scope':r['scope']}
 if __name__=='__main__':

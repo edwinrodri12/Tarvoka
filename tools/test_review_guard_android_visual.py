@@ -2,7 +2,7 @@
 import hashlib,json,shutil,tempfile,unittest
 from pathlib import Path
 from PIL import Image
-from review_guard_android_visual import audit,STATES
+from review_guard_android_visual import audit,STATES,file_sha256
 
 class AndroidAuditTests(unittest.TestCase):
     def setUp(self):
@@ -99,6 +99,14 @@ class AndroidAuditTests(unittest.TestCase):
     def test_retained_group(self):
         self.report['group']['retained']=1;self.write()
         with self.assertRaisesRegex(ValueError,'concurrent lifecycle'):self.run_audit()
+    def test_streamed_hash_matches_multiblock(self):
+        path=self.p/'multi.bin'; data=b'guard'*(1024*1024)
+        path.write_bytes(data)
+        self.assertEqual(file_sha256(path),hashlib.sha256(data).hexdigest())
+    def test_truncated_device_screenshot(self):
+        path=self.p/'device-screen.png';path.write_bytes(path.read_bytes()[:-18])
+        with self.assertRaises((OSError,SyntaxError,ValueError)):
+            self.run_audit()
     def test_apk_tampering(self):
         self.apk.write_bytes(b'tampered')
         with self.assertRaisesRegex(ValueError,'APK identity'):self.run_audit()

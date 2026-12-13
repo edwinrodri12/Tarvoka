@@ -62,10 +62,28 @@ if [ "$launch_ok" -eq 1 ]; then
 fi
 # Preserve all available evidence before enforcing the pass condition.
 collect_failed=0
+# Keep time for uploading partial evidence even after a sustained transport
+# failure. Mark every skipped file missing instead of silently truncating.
+collection_limit="${TARVOKA_QA_COLLECTION_SECONDS:-360}"
+[[ "$collection_limit" =~ ^[1-9][0-9]{0,3}$ ]] && [ "$collection_limit" -le 3600 ] || exit 1
+collection_deadline=$((SECONDS+collection_limit))
+collection_deadline_hit=0
+bounded_collect() {
+  local remaining=$((collection_deadline-SECONDS))
+  if [ "$remaining" -le 0 ]; then
+    if [ "$collection_deadline_hit" -eq 0 ]; then
+      printf 'collection deadline reached\n' >&2
+      collection_deadline_hit=1
+    fi
+    return 124
+  fi
+  if [ "$remaining" -gt 15 ]; then remaining=15; fi
+  timeout --kill-after=2s "${remaining}s" adb "$@"
+}
 collect_runtime() {
   local name="$1" dest="$OUT/runtime/$1"
   rm -f "$dest" "$dest.part"
-  if timeout 15s adb exec-out run-as "$PKG" cat "files/guard-android-visual/$name" > "$dest.part" 2>> "$OUT/collection-errors.txt" && test -s "$dest.part"; then
+  if bounded_collect exec-out run-as "$PKG" cat "files/guard-android-visual/$name" > "$dest.part" 2>> "$OUT/collection-errors.txt" && test -s "$dest.part"; then
     mv "$dest.part" "$dest"
     printf '%s\n' "$name" >> "$OUT/collected.txt"
   else
@@ -74,7 +92,7 @@ collect_runtime() {
     collect_failed=1
   fi
 }
-if timeout 15s adb exec-out screencap -p > "$OUT/device-screen.png.part" 2>> "$OUT/collection-errors.txt" && test -s "$OUT/device-screen.png.part"; then
+if bounded_collect exec-out screencap -p > "$OUT/device-screen.png.part" 2>> "$OUT/collection-errors.txt" && test -s "$OUT/device-screen.png.part"; then
   mv "$OUT/device-screen.png.part" "$OUT/device-screen.png"
 else
   rm -f "$OUT/device-screen.png.part"
