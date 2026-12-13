@@ -1,6 +1,6 @@
 extends SceneTree
 const Art=preload("res://scripts/ui/M08SurfaceDroneV1.gd")
-const Panel=preload("res://scripts/ui/M08StudioControlsV1.gd")
+const DroneControls=preload("res://scripts/ui/M08StudioControlsV1.gd")
 var failures:int=0
 var received:Array[Vector2i]=[]
 
@@ -17,7 +17,7 @@ func run()->void:
     var replacement:Node3D=Art.build(7,6)
     root.add_child(original)
     root.add_child(replacement)
-    var panel:Panel=Panel.new()
+    var panel:DroneControls=DroneControls.new()
     check(panel.attach_model(original,2),"attach before ready")
     root.add_child(panel)
     panel.set_process(false)
