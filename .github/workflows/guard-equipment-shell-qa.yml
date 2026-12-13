@@ -1,7 +1,7 @@
 name: TARVOKA isolated Guard fictional equipment shell PBR
 on:
   push:
-    branches: ['art/guard-equipment-shell-pbr-20261212']
+    branches: ['art/guard-equipment-shell-pbr-20261212', 'art/guard-equipment-studio-combined-20261212']
     paths:
       - 'scripts/ui/InfantryGuardEquipmentShellReview.gd'
       - 'tests/test_guard_equipment_shell_review.gd'
@@ -32,7 +32,7 @@ jobs:
           test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
           out=build/qa/guard-equipment-shell
           mkdir -p "$out"
-          sha256sum scripts/ui/InfantryGuardEquipmentShellReview.gd scripts/ui/InfantryGuardArmorFinish.gd scripts/ui/BastionStudioAdapter.gd tests/test_guard_equipment_shell_review.gd > "$out/source.sha256"
+          sha256sum scripts/ui/InfantryGuardEquipmentShellReview.gd scripts/ui/InfantryGuardSoleSurfaceReview.gd scripts/ui/InfantryGuardShoulderPanelReview.gd scripts/ui/InfantryGuardArmorFinish.gd scripts/ui/BastionStudioAdapter.gd tests/test_guard_equipment_shell_review.gd > "$out/source.sha256"
           timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
           timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_guard_equipment_shell_review.gd 2>&1 | tee "$out/native.log"
@@ -45,7 +45,7 @@ jobs:
           from PIL import Image,ImageChops
           p=Path('build/qa/guard-equipment-shell')
           r=json.loads((p/'receipt.json').read_text())
-          assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
+          assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0 and r['native_button'] is True
           assert [x['faction'] for x in r['rows']]==list(range(8))
           assert all(x['poses']==36 and x['damage']==5 and x['added_triangles']==96 and x['shells']==3 and x['contact_material_only'] is True for x in r['rows'])
           for name in ('side','opposite','oblique'):

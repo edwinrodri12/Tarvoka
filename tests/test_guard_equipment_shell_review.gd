@@ -1,5 +1,6 @@
 extends "res://tests/test_guard_shoulder_panel_review.gd"
 const Exterior=preload("res://scripts/ui/InfantryGuardEquipmentShellReview.gd")
+const Soles=preload("res://scripts/ui/InfantryGuardSoleSurfaceReview.gd")
 const SHELL_OUT:String="res://build/qa/guard-equipment-shell"
 
 func _shell_capture(view:SubViewport,label:String)->PackedByteArray:
@@ -30,6 +31,15 @@ func _sealed(mesh:ArrayMesh)->bool:
         if edges[key]!=Vector2i(2,0):return false
     return edges.size()==66
 
+func _press_equipment(studio:Control,label:String)->bool:
+    var buttons:Array[Button]=[]
+    for node in studio._guard_grip_panel.find_children("*","Button",true,false):
+        var b:Button=node as Button
+        if b.text==label:buttons.append(b)
+    if buttons.size()!=1 or not buttons[0].is_visible_in_tree() or buttons[0].disabled:return false
+    buttons[0].pressed.emit()
+    return true
+
 func _run()->void:
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(SHELL_OUT))==OK,"output")
     var rows:Array[Dictionary]=[]
@@ -37,7 +47,7 @@ func _run()->void:
         var actor:Node3D=Models.build("line",faction,true,8)
         root.add_child(actor)
         check(not Exterior.select(actor,true),"tactical default excluded")
-        if not Grip.apply(actor) or not Shoulder.apply(actor) or not Equipment.apply(actor) or not Face.apply(actor) or not HeadComparison.select(actor,true) or not Lens.select(actor,true) or not Chest.select(actor,true) or not Textile.select(actor,true) or not Panels.select(actor,true):
+        if not Grip.apply(actor) or not Shoulder.apply(actor) or not Equipment.apply(actor) or not Face.apply(actor) or not HeadComparison.select(actor,true) or not Lens.select(actor,true) or not Chest.select(actor,true) or not Textile.select(actor,true) or not Panels.select(actor,true) or not Soles.select(actor,true):
             check(false,"certified layers");actor.free();continue
         var gun:Node3D=actor.find_child("ArmamentoRig",true,false) as Node3D
         var base:Dictionary=_state(actor)
@@ -109,7 +119,10 @@ func _run()->void:
     studio.call("_display_role","line")
     check(studio.call("_guard_grip_compare",true,true,true,true,true,true,2),"actual studio")
     var actor:Node3D=studio.model_root
-    check(HeadComparison.select(actor,true) and Lens.select(actor,true) and Chest.select(actor,true) and Textile.select(actor,true) and Panels.select(actor,true),"other finishes coexist")
+    check(HeadComparison.select(actor,true) and Lens.select(actor,true) and Chest.select(actor,true) and Textile.select(actor,true) and Panels.select(actor,true) and Soles.select(actor,true),"other finishes coexist")
+    await process_frame
+    await process_frame
+    check(studio.call("_guard_web_controls_snapshot").get("buttons",{}).get("equipment_shell",{}).get("label_fits")==true,"desktop label fits")
     studio.set_process(false)
     var gun:Node3D=actor.find_child("ArmamentoRig",true,false) as Node3D
     var view:SubViewport=studio.preview
@@ -132,14 +145,46 @@ func _run()->void:
             var r:Rect2i=_pack_rect(part,camera,view.size)
             region=r if not region.has_area() else region.merge(r)
         var before:PackedByteArray=await _shell_capture(view,label+"_original")
-        check(Exterior.select(actor,true),"activate shell "+label)
+        var entry:Dictionary=studio.call("_guard_entry_evidence")
+        var pose:Transform3D=camera.global_transform
+        var zoom:float=camera.size
+        check(_press_equipment(studio,"Equipo PBR") and actor.has_meta(Exterior.FLAG),"activate native equipment "+label)
+        var current:Dictionary=studio.call("_guard_entry_evidence")
+        var detail:Dictionary=current.get("equipment_shell",{})
+        check(detail.get("active")==true and detail.get("parts",[]).size()==4 and detail.get("hardware")==entry.get("equipment_shell",{}).get("hardware"),"actual equipment evidence")
+        check(current.get("visible_triangles")==int(entry.get("visible_triangles",0))+Exterior.EXTRA_TRIANGLES,"exact triangle delta")
+        for key in entry:
+            if key not in ["equipment_shell","visible_triangles"]:check(current.get(key)==entry[key],"independent "+key)
         var after:PackedByteArray=await _shell_capture(view,label+"_candidate")
         var proof:Dictionary=_pixel_proof(before,after,view.size,region)
         check(_pixel_gate(proof),"localized exterior raster "+label)
-        check(Exterior.select(actor,false) and _state(actor)==base,"restore "+label)
+        check(_press_equipment(studio,"Equipo PBR") and not actor.has_meta(Exterior.FLAG) and _state(actor)==base,"restore "+label)
+        check(studio.call("_guard_entry_evidence")==entry and camera.global_transform==pose and camera.size==zoom and studio.preview==view and studio.model_root==actor,"exact native actor and camera")
         var restored:PackedByteArray=await _shell_capture(view,label+"_restored")
         check(restored==before,"exact raster "+label)
         views[label]=proof
+    studio.set_process(true)
+    root.size=Vector2i(844,390)
+    await process_frame
+    await process_frame
+    check(studio.call("_guard_web_controls_snapshot").get("buttons",{}).get("equipment_shell",{}).get("label_fits")==true,"landscape equipment label fits")
+    var base:Dictionary=_state(actor)
+    check(_press_equipment(studio,"Equipo PBR") and actor.has_meta(Exterior.FLAG),"mobile equipment activate")
+    var live:Dictionary=studio.call("_guard_equipment_shell_evidence")
+    check(_press_equipment(studio,"Suelas PBR") and not actor.has_meta(Soles.FLAG),"independent sole restore")
+    check(studio.call("_guard_equipment_shell_evidence")==live,"sole switch preserves equipment")
+    check(_press_equipment(studio,"Suelas PBR") and actor.has_meta(Soles.FLAG),"independent sole activation")
+    check(_press_equipment(studio,"Equipo PBR") and _state(actor)==base,"mobile exact restore")
+    check(_press_equipment(studio,"Equipo PBR") and actor.has_meta(Exterior.FLAG),"active before role switch")
+    var retired:WeakRef=weakref(actor)
+    studio.call("_display_role","infantry_engineer")
+    await process_frame
+    var specialist:Node3D=studio.model_root
+    studio.call("_guard_equipment_shell_button")
+    check(studio.model_root==specialist and not specialist.has_meta(Exterior.FLAG) and studio.call("_guard_equipment_shell_evidence").is_empty(),"role isolation")
+    await process_frame
+    await process_frame
+    check(retired.get_ref()==null,"retired actor released")
     studio.free()
     var other:Node3D=Models.build("infantry_engineer",0,true,8)
     root.add_child(other)
@@ -148,7 +193,7 @@ func _run()->void:
     var file:FileAccess=FileAccess.open(SHELL_OUT+"/receipt.json",FileAccess.WRITE)
     if file==null:check(false,"receipt")
     else:
-        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"views":views,"failures":failures,"scope":"optional exterior fictional equipment shell; no combat changes"},"  "))
+        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"views":views,"failures":failures,"native_button":true,"scope":"optional exterior fictional equipment shell; no combat changes"},"  "))
         file.close()
     if failures==0:print("PASS GUARD EQUIPMENT SHELL PBR")
     quit(0 if failures==0 else 1)

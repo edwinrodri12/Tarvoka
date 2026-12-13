@@ -24,6 +24,7 @@ const GuardChestPanelReview = preload("res://scripts/ui/InfantryGuardChestPanelR
 const GuardPackTextileReview = preload("res://scripts/ui/InfantryGuardPackTextileReview.gd")
 const GuardShoulderPanelReview = preload("res://scripts/ui/InfantryGuardShoulderPanelReview.gd")
 const GuardSoleSurfaceReview = preload("res://scripts/ui/InfantryGuardSoleSurfaceReview.gd")
+const GuardEquipmentShellReview = preload("res://scripts/ui/InfantryGuardEquipmentShellReview.gd")
 const GuardHeadComparison = preload("res://scripts/ui/InfantryGuardHeadComparison.gd")
 const GuardShellComparison = preload("res://scripts/ui/InfantryGuardShellComparison.gd")
 const GuardLowerBodyReview = preload("res://scripts/ui/InfantryGuardLowerBodyReview.gd")
@@ -390,6 +391,8 @@ var _guard_shoulder_panel_click_serial: int = 0
 var _guard_shoulder_panel_click_receipt: Dictionary = {}
 var _guard_sole_surface_click_serial: int = 0
 var _guard_sole_surface_click_receipt: Dictionary = {}
+var _guard_equipment_shell_click_serial: int = 0
+var _guard_equipment_shell_click_receipt: Dictionary = {}
 # One live actor, at most three variants; no global resource pool.
 var _guard_face_cache_owner_id: int = 0
 var _guard_face_cache: Dictionary = {}
@@ -842,7 +845,7 @@ func _guard_entry_evidence()->Dictionary:
         "contacts":contacts,"curved_shoulders":bool(model_root.get_meta(GuardShoulderReview.FLAG,false)),
         "seated_damage":bool(model_root.get_meta("tarvoka_guard_damage_seated",false)),
         "framing":_guard_framing_evidence(),"boot_finish":_guard_boot_evidence(),"helmet_trim":_guard_trim_evidence(),"armor_finish":_guard_armor_evidence(),"pack_finish":_guard_pack_evidence(),"face_finish":_guard_face_evidence(),"lower_face_review":_guard_lower_face_evidence(),
-        "lower_body_review":_guard_lower_body_evidence(),"head_review":_guard_head_comparison_evidence(),"shell_review":_guard_shell_comparison_evidence(),"mask_surface_review":_guard_mask_surface_evidence(),"mask_studio_mode":_guard_mask_studio_evidence(),"helmet_panel":_guard_helmet_panel_evidence(),"ear_panel":_guard_ear_panel_evidence(),"visor_laminate":_guard_visor_laminate_evidence(),"chest_panel":_guard_chest_panel_evidence(),"pack_textile":_guard_pack_textile_evidence(),"shoulder_panel":_guard_shoulder_panel_evidence(),"sole_surface":_guard_sole_surface_evidence()}
+        "lower_body_review":_guard_lower_body_evidence(),"head_review":_guard_head_comparison_evidence(),"shell_review":_guard_shell_comparison_evidence(),"mask_surface_review":_guard_mask_surface_evidence(),"mask_studio_mode":_guard_mask_studio_evidence(),"helmet_panel":_guard_helmet_panel_evidence(),"ear_panel":_guard_ear_panel_evidence(),"visor_laminate":_guard_visor_laminate_evidence(),"chest_panel":_guard_chest_panel_evidence(),"pack_textile":_guard_pack_textile_evidence(),"shoulder_panel":_guard_shoulder_panel_evidence(),"sole_surface":_guard_sole_surface_evidence(),"equipment_shell":_guard_equipment_shell_evidence()}
 
 func _guard_boot_evidence()->Dictionary:
     if not is_instance_valid(model_root) or not bool(model_root.get_meta(GuardBootFinish.FLAG,false)):
@@ -1050,13 +1053,14 @@ func _guard_clear_web_receipts()->void:
     _guard_pack_textile_click_receipt={}
     _guard_shoulder_panel_click_receipt={}
     _guard_sole_surface_click_receipt={}
+    _guard_equipment_shell_click_receipt={}
     if OS.has_feature("web"):
         JavaScriptBridge.eval("window.__tarvokaGuardControls={};window.__tarvokaGuardEntry={}",true)
 
 func _guard_web_controls_snapshot()->Dictionary:
     if not _guard_web_role_active() or not is_instance_valid(_guard_grip_panel):
         return {}
-    var result: Dictionary={"role":"line","tab":studio_active_tab,"camera":_logistic_control_rect(studio_tab_camera),"buttons":{},"scroll":[],"scrollbar":{},"last_face_selection":_guard_face_click_receipt,"last_lower_body_selection":_guard_lower_body_click_receipt,"last_head_selection":_guard_head_click_receipt,"last_shell_selection":_guard_shell_click_receipt,"last_mask_surface_selection":_guard_mask_surface_click_receipt,"last_mask_mode_selection":_guard_mask_mode_click_receipt,"last_helmet_panel_selection":_guard_helmet_panel_click_receipt,"last_ear_panel_selection":_guard_ear_panel_click_receipt,"last_visor_laminate_selection":_guard_visor_laminate_click_receipt,"last_chest_panel_selection":_guard_chest_panel_click_receipt,"last_pack_textile_selection":_guard_pack_textile_click_receipt,"last_shoulder_panel_selection":_guard_shoulder_panel_click_receipt,"last_sole_surface_selection":_guard_sole_surface_click_receipt}
+    var result: Dictionary={"role":"line","tab":studio_active_tab,"camera":_logistic_control_rect(studio_tab_camera),"buttons":{},"scroll":[],"scrollbar":{},"last_face_selection":_guard_face_click_receipt,"last_lower_body_selection":_guard_lower_body_click_receipt,"last_head_selection":_guard_head_click_receipt,"last_shell_selection":_guard_shell_click_receipt,"last_mask_surface_selection":_guard_mask_surface_click_receipt,"last_mask_mode_selection":_guard_mask_mode_click_receipt,"last_helmet_panel_selection":_guard_helmet_panel_click_receipt,"last_ear_panel_selection":_guard_ear_panel_click_receipt,"last_visor_laminate_selection":_guard_visor_laminate_click_receipt,"last_chest_panel_selection":_guard_chest_panel_click_receipt,"last_pack_textile_selection":_guard_pack_textile_click_receipt,"last_shoulder_panel_selection":_guard_shoulder_panel_click_receipt,"last_sole_surface_selection":_guard_sole_surface_click_receipt,"last_equipment_shell_selection":_guard_equipment_shell_click_receipt}
     var ancestor: Node=_guard_grip_panel.get_parent()
     while ancestor!=null:
         if ancestor is ScrollContainer:
@@ -1091,6 +1095,7 @@ func _guard_web_controls_snapshot()->Dictionary:
             "Mochila PBR": key="pack_textile"
             "Hombreras PBR": key="shoulder_panel"
             "Suelas PBR": key="sole_surface"
+            "Equipo PBR": key="equipment_shell"
             "Frente": key="front"
             "Espalda": key="rear"
             "Perfil": key="profile"
@@ -2008,6 +2013,7 @@ func _install_unified_studio_navigation() -> void:
     _button(_guard_grip_panel,"Mochila PBR",_guard_pack_textile_button)
     _button(_guard_grip_panel,"Hombreras PBR",_guard_shoulder_panel_button)
     _button(_guard_grip_panel,"Suelas PBR",_guard_sole_surface_button)
+    _button(_guard_grip_panel,"Equipo PBR",_guard_equipment_shell_button)
     _guard_grip_panel.hide()
     _engineer_history_panel=VBoxContainer.new()
     _engineer_history_panel.name="IngenieroHistorialInspeccion"
@@ -3959,6 +3965,50 @@ func _guard_sole_surface_button()->void:
             "same_camera":camera.global_transform==transform and camera.size==size,"same_viewport":preview.get_instance_id()==viewport_id}
     if status_label!=null:
         status_label.text=("Guardia · suelas PBR de prueba" if enabled else "Guardia · suelas originales restauradas") if accepted else "Guardia · activa primero la revisión de protección"
+    if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
+
+func _guard_equipment_shell_evidence()->Dictionary:
+    if not _guard_web_role_active() or not is_instance_valid(model_root):return {}
+    if model_root.get_meta(GuardGripReview.FLAG,false)!=true or model_root.get_meta(GuardArmorFinish.FLAG,false)!=true:return {}
+    var rig:Dictionary=GuardGripReview._parts(model_root)
+    if rig.is_empty():return {}
+    var gun:Node3D=rig["gun"] as Node3D
+    if not is_instance_valid(gun):return {}
+    var fixed:Array[Dictionary]=GuardEquipmentShellReview._fixed(gun)
+    if fixed.size()!=GuardEquipmentShellReview.FIXED.size():return {}
+    var active:bool=model_root.has_meta(GuardEquipmentShellReview.FLAG)
+    var rows:Array[Dictionary]=[]
+    for label in GuardEquipmentShellReview.PIECES+[GuardEquipmentShellReview.CONTACT]:
+        var part:MeshInstance3D=gun.get_node_or_null(NodePath(label)) as MeshInstance3D
+        if not GuardHeadComparison._opaque(part,gun) or not part.visible:return {}
+        var contact:bool=label==GuardEquipmentShellReview.CONTACT
+        var expected:int=12 if contact or not active else 44
+        if part.mesh.get_faces().size()!=expected*3:return {}
+        var mat:StandardMaterial3D=part.material_override as StandardMaterial3D
+        if mat.normal_enabled!=active or (mat.albedo_texture!=null)!=active or (mat.roughness_texture!=null)!=active:return {}
+        if active and (mat.normal_texture==null or mat.roughness_texture_channel!=BaseMaterial3D.TEXTURE_CHANNEL_RED):return {}
+        rows.append({"name":label,"mesh_id":str(part.mesh.get_instance_id()),"material_id":str(mat.get_instance_id()),"triangles":expected,"normal_map":active,"albedo_map":active,"roughness_map":active,"contact":contact})
+    var retained:Array[Dictionary]=[]
+    for i in range(fixed.size()):
+        var item:Dictionary=fixed[i]
+        retained.append({"name":GuardEquipmentShellReview.FIXED[i],"id":str(item["id"]),"mesh_id":str(item["mesh"].get_instance_id()),"material_id":str(item["material"].get_instance_id())})
+    return {"active":active,"actor":str(model_root.get_instance_id()),"parts":rows,"hardware":retained,"triangle_delta":GuardEquipmentShellReview.EXTRA_TRIANGLES if active else 0}
+
+func _guard_equipment_shell_button()->void:
+    if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview):return
+    var actor_id:int=model_root.get_instance_id()
+    var transform:Transform3D=camera.global_transform
+    var size:float=camera.size
+    var viewport_id:int=preview.get_instance_id()
+    var enabled:bool=not model_root.has_meta(GuardEquipmentShellReview.FLAG)
+    var accepted:bool=GuardEquipmentShellReview.select(model_root,enabled)
+    if OS.has_feature("web"):
+        _guard_equipment_shell_click_serial+=1
+        _guard_equipment_shell_click_receipt={"serial":_guard_equipment_shell_click_serial,"requested":enabled,"accepted":accepted,
+            "active":model_root.has_meta(GuardEquipmentShellReview.FLAG),"same_actor":model_root.get_instance_id()==actor_id,
+            "same_camera":camera.global_transform==transform and camera.size==size,"same_viewport":preview.get_instance_id()==viewport_id}
+    if status_label!=null:
+        status_label.text=("Guardia · equipo PBR de prueba" if enabled else "Guardia · equipo original restaurado") if accepted else "Guardia · activa primero la revisión de protección"
     if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
 
 func _guard_helmet_panel_evidence()->Dictionary:
