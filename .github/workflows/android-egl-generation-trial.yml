@@ -1,0 +1,187 @@
+name: TARVOKA experimental Godot 4.3 EGL surface generation
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/android-egl-generation-trial.yml'
+      - 'tools/qa/patch_godot43_egl_surface.py'
+      - 'tools/qa/test_patch_godot43_egl_surface.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build-variants:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify source patch boundaries
+        run: python3 tools/qa/test_patch_godot43_egl_surface.py
+      - name: Retrieve exact game source and historical reference
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p archive evidence variants
+          gh run download 49065028896 --repo "$GITHUB_REPOSITORY" --name playable-lifecycle-one-apk --dir archive
+          (cd archive && sha256sum --check apk.sha256 && sha256sum --check battle-reference.sha256)
+          test "$(cat archive/source_commit.txt)" = 736c7a91875865832514e78eae1b4041c48c688c
+          test "$(cut -d' ' -f1 archive/apk.sha256)" = 3ee524b267bbee94411dd5bb5aeea929d16f2ce726bbdf8e2d67c56cdebd3db5
+          SOURCE=295a8b6b90dfa7fdd65ebf5811ffe93a09a669ee
+          test "$(git rev-parse "$SOURCE^{tree}")" = 6658197d90154e692df57d78dd10ad4bdb8fc470
+          git worktree add --detach "$RUNNER_TEMP/tarvoka-egl-project" "$SOURCE"
+          cd "$RUNNER_TEMP/tarvoka-egl-project"
+          sha256sum --check "$GITHUB_WORKSPACE/archive/main-source.sha256"
+          cd "$GITHUB_WORKSPACE"
+          cp archive/{source_commit.txt,apk.sha256,battle-reference.json,battle-reference.sha256,main-source.sha256} evidence/
+          cp archive/{battle-reference.json,battle-reference.sha256} variants/
+          sha256sum tools/qa/patch_godot43_egl_surface.py tools/qa/test_patch_godot43_egl_surface.py > evidence/patch-tools.sha256
+      - name: Install pinned Godot templates and Java SDK
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager)"; fi
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;23.2.8568313"
+          BASE=https://github.com/godotengine/godot/releases/download/4.3-stable
+          curl -fL --retry 3 "$BASE/Godot_v4.3-stable_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          curl -fL --retry 3 "$BASE/Godot_v4.3-stable_export_templates.tpz" -o /tmp/templates.tpz
+          unzip -q /tmp/templates.tpz templates/android_source.zip templates/android_debug.apk -d /tmp/templates
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable" "$RUNNER_TEMP/template"
+          cp /tmp/templates/templates/android_debug.apk "$HOME/.local/share/godot/export_templates/4.3.stable/"
+          printf '%s\n' 4.3.stable > "$HOME/.local/share/godot/export_templates/4.3.stable/version.txt"
+          unzip -q /tmp/templates/templates/android_source.zip -d "$RUNNER_TEMP/template"
+          curl -fL --retry 3 https://raw.githubusercontent.com/godotengine/godot/77dcf97d82cbfe4e4615475fa52ca03da645dbd8/platform/android/java/lib/src/org/godotengine/godot/gl/GLSurfaceView.java -o "$RUNNER_TEMP/GLSurfaceView.java"
+          sha256sum /tmp/templates/templates/android_source.zip "$RUNNER_TEMP/GLSurfaceView.java" > evidence/template-inputs.sha256
+      - name: Build matched stock and experimental Java-only debug templates
+        run: |
+          set -euo pipefail
+          TEMPLATE="$RUNNER_TEMP/template"
+          AAR="$TEMPLATE/libs/debug/godot-lib.template_debug.aar"
+          test -s "$AAR"
+          chmod +x "$TEMPLATE/gradlew"
+          python3 tools/qa/patch_godot43_egl_surface.py patch "$RUNNER_TEMP/GLSurfaceView.java" "$ANDROID_HOME/platforms/android-34/android.jar" "$AAR" "$RUNNER_TEMP/patched.aar" | tee evidence/patch.json
+          cd "$TEMPLATE"
+          ./gradlew --no-daemon assembleDebug -Pexport_enabled_abis=x86_64 -Pperform_signing=false -Pperform_zipalign=false 2>&1 | tee "$GITHUB_WORKSPACE/evidence/gradle-control.log"
+          cp build/outputs/apk/debug/android_debug.apk "$RUNNER_TEMP/control-template.apk"
+          cp "$RUNNER_TEMP/patched.aar" "$AAR"
+          ./gradlew --no-daemon clean assembleDebug -Pexport_enabled_abis=x86_64 -Pperform_signing=false -Pperform_zipalign=false 2>&1 | tee "$GITHUB_WORKSPACE/evidence/gradle-patched.log"
+          cp build/outputs/apk/debug/android_debug.apk "$RUNNER_TEMP/patched-template.apk"
+      - name: Export identical TARVOKA game resources using each debug template
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/tarvoka-egl-qa.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          set -euo pipefail
+          PROJECT="$RUNNER_TEMP/tarvoka-egl-project"
+          ENGINE=/tmp/Godot_v4.3-stable_linux.x86_64
+          keytool -genkeypair -keystore /tmp/tarvoka-egl-qa.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 30 -storepass android -keypass android -dname "CN=TARVOKA EGL Experiment" >/dev/null 2>&1
+          cd "$PROJECT"
+          cp export_presets.cfg "$RUNNER_TEMP/original-export.cfg"
+          timeout 120s "$ENGINE" --headless --path . --script res://tools/export_unit_atlas.gd
+          timeout 300s "$ENGINE" --headless --editor --path . --import --quit 2>&1 | tee "$GITHUB_WORKSPACE/evidence/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$GITHUB_WORKSPACE/evidence/import.log"; then exit 1; fi
+          for mode in control patched; do
+            python3 - "$mode" <<'PY'
+          import os,sys
+          from pathlib import Path
+          root=Path(os.environ["RUNNER_TEMP"])
+          s=(root/"original-export.cfg").read_text()
+          for a,b in [
+              ('custom_template/debug=""','custom_template/debug="'+str(root/(sys.argv[1]+"-template.apk"))+'"'),
+              ('architectures/x86_64=false','architectures/x86_64=true'),
+              ('architectures/arm64-v8a=true','architectures/arm64-v8a=false'),
+              ('package/unique_name="com.edwinrodri12.tarvoka"','package/unique_name="com.edwinrodri12.tarvoka.playableqa"'),
+              ('package/name="TARVOKA"','package/name="TARVOKA Playable QA"')]:
+              assert s.count(a)==1,a
+              s=s.replace(a,b)
+          Path("export_presets.cfg").write_text(s)
+          PY
+            APK="$GITHUB_WORKSPACE/variants/$mode.apk"
+            timeout 300s "$ENGINE" --headless --path . --export-debug Android "$APK" 2>&1 | tee "$GITHUB_WORKSPACE/evidence/export-$mode.log"
+            if grep -E 'ERROR:|Assertion failed|Parse Error:' "$GITHUB_WORKSPACE/evidence/export-$mode.log"; then exit 1; fi
+            "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$APK"
+            "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$APK" > "$GITHUB_WORKSPACE/evidence/badging-$mode.txt"
+            grep -F "package: name='com.edwinrodri12.tarvoka.playableqa'" "$GITHUB_WORKSPACE/evidence/badging-$mode.txt"
+            python3 tools/audit_android_studio_boundary.py "$APK" --apk
+          done
+          sha256sum --check "$GITHUB_WORKSPACE/archive/main-source.sha256"
+          cd "$GITHUB_WORKSPACE"
+          python3 tools/qa/patch_godot43_egl_surface.py compare variants/control.apk variants/patched.apk archive/TARVOKA-playable-emulator-qa.apk | tee evidence/variant-comparison.json
+          cp evidence/variant-comparison.json variants/
+          (cd variants && sha256sum control.apk patched.apk > apks.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: egl-matched-qa-apks
+          path: variants/
+          retention-days: 2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: egl-build-diagnostics
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
+
+  compare-runtime:
+    needs: build-variants
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [control, patched]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: egl-matched-qa-apks
+          path: variants
+      - name: Verify APK identity and checkout exact historical battle harness
+        run: |
+          set -euo pipefail
+          (cd variants && sha256sum --check apks.sha256 && sha256sum --check battle-reference.sha256)
+          SOURCE=295a8b6b90dfa7fdd65ebf5811ffe93a09a669ee
+          test "$(git rev-parse "$SOURCE^{tree}")" = 6658197d90154e692df57d78dd10ad4bdb8fc470
+          git worktree add --detach "$RUNNER_TEMP/tarvoka-egl-source" "$SOURCE"
+          mkdir -p evidence
+          cp variants/{apks.sha256,battle-reference.sha256,battle-reference.json,variant-comparison.json} evidence/
+          printf '%s\n' '${{ matrix.variant }}' > evidence/variant.txt
+          python3 -m pip install Pillow==11.3.0
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - name: Same offline battle on lavapipe with the matched Java variant
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          TARVOKA_VARIANT: ${{ matrix.variant }}
+        with:
+          api-level: 33
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash -c 'set -u; rc=0; python3 "$RUNNER_TEMP/tarvoka-egl-source/tools/qa/android_active_battle_lifecycle.py" "variants/$TARVOKA_VARIANT.apk" variants/battle-reference.json evidence/android --network-mode offline || rc=$?; printf "%s\n" "$rc" > evidence/exit-code.txt; adb shell dumpsys SurfaceFlinger > evidence/final-surfaceflinger.txt || true; adb shell dumpsys window displays > evidence/final-displays.txt || true; adb shell dumpsys activity activities > evidence/final-activities.txt || true; adb logcat -d -b events -v brief > evidence/final-events.txt || true; exit "$rc"'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: egl-runtime-${{ matrix.variant }}
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
