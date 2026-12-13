@@ -102,6 +102,59 @@ class PackageTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'duplicate JSON'):
             audit.unique_json(b'{"m07":"V1.5","m07":"V1.6"}')
 
+    def test_json_nonfinite_or_nonobject(self):
+        for raw in (b'{"x":NaN}', b'{"x":Infinity}', b'{"x":-Infinity}', b'[]', b'null'):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                audit.unique_json(raw)
+
+    def test_pck_noncanonical_paths(self):
+        files = resources(audit.BASE + audit.FINISH)
+        for name in ('res://scripts/../x', 'res://scripts//x', 'res://./x',
+                     'res://scripts\\x', 'res://scripts/x\x01', 'res://'):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'PCK path'):
+                audit.inventory(pack({**files, name: b'bad'}))
+        self.assertIn('res://.godot/exported/x', audit.inventory(pack({'res://.godot/exported/x': b''})))
+
+    def test_overlapping_pck_payloads(self):
+        data = bytearray(pack({'res://a': b'abcdef', 'res://b': b'cdef'}))
+        second = 100 + 4 + 8 + 36 + 4 + 8
+        struct.pack_into('<Q', data, second, 2)
+        # The second MD5 remains valid because its aliased bytes match.
+        with self.assertRaisesRegex(ValueError, 'overlapping PCK entries'):
+            audit.inventory(bytes(data))
+        good = pack({'res://a': b'abcdef', 'res://empty': b'', 'res://b': b'cdef'})
+        self.assertEqual(len(audit.inventory(good)), 3)
+
+    def test_tar_alias_link_and_duplicate(self):
+        manifest = json.dumps(self.manifest).encode()
+        for name, kind in (('././index.pck', 'file'), ('./index.pck', 'file'),
+                           ('../index.pck', 'file'), ('extra', 'link'),
+                           ('a//b', 'file')):
+            t = io.BytesIO()
+            with tarfile.open(fileobj=t, mode='w') as tar:
+                for n, data in (('index.pck', self.pack), ('studio-version.json', manifest)):
+                    item = tarfile.TarInfo(n)
+                    item.size = len(data)
+                    tar.addfile(item, io.BytesIO(data))
+                item = tarfile.TarInfo(name)
+                if kind == 'link':
+                    item.type = tarfile.SYMTYPE
+                    item.linkname = 'index.pck'
+                tar.addfile(item, io.BytesIO(b''))
+            p = self.root / 'bad.zip'
+            with ZipFile(p, 'w') as z:
+                z.writestr('artifact.tar', t.getvalue())
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'tar path'):
+                audit.read_pages(p, audit.sha(p.read_bytes()))
+
+    def test_empty_tar_digest(self):
+        p = self.root / 'empty-digest.zip'
+        with ZipFile(p, 'w') as z:
+            z.writestr('artifact.tar', b'not read')
+            z.writestr('tar-sha256.txt', b'  \n')
+        with self.assertRaisesRegex(ValueError, 'tar SHA mismatch'):
+            audit.read_pages(p, audit.sha(p.read_bytes()))
+
     def test_archive_receipts(self):
         manifest = json.dumps(self.manifest).encode()
         t = io.BytesIO()
