@@ -7,11 +7,11 @@ BEGIN
         RAISE EXCEPTION 'expected %, received %', expected, actual;
     END IF;
 END;
-$;
+$$;
 REVOKE ALL ON FUNCTION public.tarvoka_test_expect(jsonb,jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.tarvoka_test_expect(jsonb,jsonb) TO service_role;
 
-DO $
+DO $$
 BEGIN
     IF has_schema_privilege('anon','tarvoka_online','USAGE')
        OR has_schema_privilege('authenticated','tarvoka_online','USAGE')
