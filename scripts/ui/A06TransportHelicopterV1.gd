@@ -12,7 +12,8 @@ const HULL:Array[Vector4]=[
     Vector4(-1.61,0.93,0.20,0.20),Vector4(-1.30,1.01,0.48,0.42),
     Vector4(-0.79,1.02,0.64,0.52),Vector4(0.32,1.02,0.67,0.53),
     Vector4(0.91,1.01,0.57,0.46),Vector4(1.07,1.01,0.48,0.42),
-    Vector4(1.07,1.00,0.37,0.31),Vector4(0.43,1.00,0.37,0.31)]
+    Vector4(1.07,1.00,0.37,0.31),Vector4(0.43,1.00,0.37,0.31),
+    Vector4(-0.32,1.00,0.37,0.31),Vector4(-0.53,1.00,0.35,0.29)]
 static var _meshes:Dictionary={}
 static var _skin_texture:ImageTexture
 
@@ -143,7 +144,7 @@ static func _loft(stations:Array[Vector4],sides:int,power:float=0.75,cavity:int=
 ## Sample the actual triangular outer hull, not an idealized ellipse.
 ## Ray at fixed (y,z), returning the outermost positive X intersection.
 static func hull_x(y:float,z:float,sides:int)->float:
-    var faces:PackedVector3Array=_loft(HULL,sides,0.60,2).get_faces()
+    var faces:PackedVector3Array=_loft(HULL,sides,0.60,4).get_faces()
     var best:float=0.0
     var query:=Vector2(y,z)
     for i in range(0,faces.size(),3):
@@ -227,7 +228,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     heat.emission_energy_multiplier=1.3
     root.set_meta(PAINT,paint)
     var body:=_group(root,"Airframe")
-    _part(body,"CargoMonocoque",_loft(HULL,sides,0.60,2),skin)
+    _part(body,"CargoMonocoque",_loft(HULL,sides,0.60,4),skin)
     _part(body,"CockpitVisor",_loft([
         Vector4(-1.57,1.10,0.20,0.12),Vector4(-1.32,1.24,0.46,0.22),
         Vector4(-1.00,1.32,0.55,0.23),Vector4(-0.70,1.39,0.49,0.17)
@@ -261,7 +262,22 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     if lod==13:
         for i in range(3):
             _box(ramp,"GuideStop_%d"%i,Vector3(0.027,0.032,0.025),Vector3(0.35,0.16+float(i)*0.14,-0.087),trim)
-    _box(body,"CargoFloor",Vector3(0.66,0.035,0.54),Vector3(0,0.70,0.76),trim)
+    # One continuous cargo floor from the rear lip to a closed forward
+    # bulkhead. Seats are real sealed geometry within the cavity, not decals.
+    var interior:=_group(body,"CargoInterior")
+    _box(interior,"CargoFloor",Vector3(0.66,0.035,1.52),Vector3(0,0.70,0.28),trim)
+    for side in [-1,1]:
+        var s:float=float(side)
+        var bench:=_group(interior,"Bench_%d"%side)
+        _box(bench,"Seat",Vector3(0.15,0.06,1.12),Vector3(s*0.25,0.80,0.20),rubber)
+        _box(bench,"Backrest",Vector3(0.035,0.24,1.10),Vector3(s*0.32,0.94,0.20),rubber)
+        for z in [-0.26,0.62]:
+            var key:int=roundi(z*100)
+            _box(bench,"FloorPost_%d"%key,Vector3(0.045,0.07,0.055),Vector3(s*0.23,0.745,z),steel)
+            _box(bench,"WallMount_%d"%key,Vector3(0.09,0.17,0.04),Vector3(s*0.35,0.93,z),steel)
+    if lod==13:
+        for z in [-0.33,0.02,0.37,0.72]:
+            _box(interior,"FloorTrack_%d"%roundi(z*100),Vector3(0.18,0.009,0.025),Vector3(0,0.722,z),steel)
     for side in [-1,1]:
         var s:float=float(side)
         _part(body,"EnginePod_%d"%side,_loft([

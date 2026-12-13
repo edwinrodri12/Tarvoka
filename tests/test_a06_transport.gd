@@ -112,6 +112,10 @@ func ramp_contract(actor:Node3D)->void:
         if i==50:
             check(low>=0.0 and low<=0.015 and a>0.65 and b>0.98,"deployed ramp reaches ground")
     check(Art.pose(actor,"idle",0.0,0) and snapshot(actor)==saved,"ramp exact stow")
+    var floor:=actor.get_node("Airframe/CargoInterior/CargoFloor") as MeshInstance3D
+    check(floor.get_aabb().size.z>=1.5 and floor.position.z-floor.get_aabb().size.z*0.5< -0.45,"extended physical cargo floor")
+    for side in [-1,1]:
+        check(actor.has_node("Airframe/CargoInterior/Bench_%d/Seat"%side) and actor.has_node("Airframe/CargoInterior/Bench_%d/Backrest"%side),"physical interior bench")
 
 func matrix()->Array[Dictionary]:
     var records:Array[Dictionary]=[]
@@ -173,6 +177,21 @@ func view_corners(actor:Node3D)->PackedVector3Array:
         for i in range(8):points.append(p.to_global(p.get_aabb().get_endpoint(i)))
     return points
 
+func camera_contract(studio:Control,actor:Node3D)->void:
+    var viewport:=studio.get("preview") as SubViewport
+    var camera:=studio.get("camera") as Camera3D
+    var aspect:float=float(viewport.size.x)/float(viewport.size.y)
+    check(camera.near==0.5 and camera.far==24.0 and camera.size>0.0,"real A06 clipping planes")
+    for yaw in range(0,360,45):
+        actor.rotation_degrees.y=float(yaw)
+        for entry in [["idle",0.0,0],["load",0.5,0],["move",0.37,0],["destroy",1.0,4]]:
+            check(Art.pose(actor,entry[0],entry[1],entry[2]),"camera pose")
+            for p in view_corners(actor):
+                var local:Vector3=camera.to_local(p)
+                check(absf(local.x)<camera.size*aspect*0.5 and absf(local.y)<camera.size*0.5 and -local.z>camera.near and -local.z<camera.far,"actual default camera contains every pose")
+    actor.rotation_degrees.y=0.0
+    Art.pose(actor,"idle",0.0,0)
+
 func capture(studio:Control,actor:Node3D,tag:String,folder:String,direction:Vector3)->Dictionary:
     var viewport:=studio.get("preview") as SubViewport
     var camera:=studio.get("camera") as Camera3D
@@ -226,6 +245,9 @@ func _run()->void:
     await process_frame
     await process_frame
     check(studio.call("_studio_role_from_link_key","a06")=="transport_heli" and studio.call("_studio_role_from_link_key","helicoptero_transporte")=="transport_heli","fixed entry aliases")
+    var shared_camera:=studio.get("camera") as Camera3D
+    var original_camera:Transform3D=shared_camera.transform
+    var original_clip:=Vector2(shared_camera.near,shared_camera.far)
     await choose(studio,"transport_heli")
     var actor:=studio.get("model_root") as Node3D
     check(actor!=null and actor.has_meta(Art.FLAG) and actor.get_meta("a06_lod")==13,"shared hero")
@@ -251,8 +273,18 @@ func _run()->void:
         studio.call("_studio_run_animation","a06_lod%d"%lod)
         actor=studio.get("model_root") as Node3D
         check(actor.has_meta(Art.FLAG) and actor.get_meta("a06_lod")==lod and actor.get_meta("a06_faction")==0,"native LOD")
-    var frames:Dictionary={}
+    # Real desktop and compact layout, default camera before manual matrix.
     studio.set_process(false)
+    for layout in [Vector2i(1280,720),Vector2i(844,390)]:
+        root.size=layout
+        await process_frame
+        await process_frame
+        studio.call("_update_camera")
+        camera_contract(studio,actor)
+    root.size=Vector2i(1280,720)
+    await process_frame
+    await process_frame
+    var frames:Dictionary={}
     actor.rotation_degrees.y=0.0
     for i in range(ANGLES.size()):
         frames[ANGLES[i]]=await capture(studio,actor,ANGLES[i],folder,DIRS[i])
@@ -267,6 +299,7 @@ func _run()->void:
     await choose(studio,"apc")
     var apc:=studio.get("model_root") as Node3D
     check(apc!=null and not apc.has_meta(Art.FLAG),"neighbor role unaffected")
+    check(shared_camera.transform.is_equal_approx(original_camera) and Vector2(shared_camera.near,shared_camera.far).is_equal_approx(original_clip),"shared camera restoration")
     await choose(studio,"transport_heli")
     check((studio.get("model_root") as Node3D).get_meta("a06_lod")==13,"clean reentry")
     studio.queue_free()

@@ -8,6 +8,8 @@ const A02PreviewArt = preload("res://scripts/ui/A02FpvArtV1.gd")
 const A06PreviewArt = preload("res://scripts/ui/A06TransportHelicopterV1.gd")
 var _a06_lod:int=13
 var _a06_tween:Tween
+var _a06_camera_owned:bool=false
+var _a06_camera_saved:Dictionary={}
 const InfantryV1 = preload("res://scripts/ui/InfantryFamilyV1.gd")
 const GuardGripReview = preload("res://scripts/ui/InfantryGuardGripReview.gd")
 const GuardShoulderReview = preload("res://scripts/ui/InfantryGuardShoulderReview.gd")
@@ -3805,6 +3807,8 @@ func _fighter_fit_full_view(aspect: float, bounds: Rect2) -> float:
     return maxf(1.0,height*(safe_aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else 1.0))
 
 func _fighter_viewport_resized() -> void:
+    if _role=="transport_heli":
+        _a06_fit_camera()
     if _role=="bomber":
         _a08_camera_update()
     if _role=="fighter" and is_instance_valid(model_root):
@@ -4158,6 +4162,38 @@ func _fighter_preview_lod(lod: int) -> void:
         damage_picker.select(stage)
         _update_camera()
         _update_details()
+
+# Keep the shared camera isolated. A fixed yaw-independent flight envelope
+# covers the whole rotor disk, open ramp and wreck even on a narrow viewport.
+func _a06_acquire_camera()->void:
+    if _a06_camera_owned or not is_instance_valid(camera):return
+    _a06_camera_saved={"transform":camera.transform,"size":camera.size,"near":camera.near,"far":camera.far,"keep":camera.keep_aspect}
+    _a06_camera_owned=true
+
+func _a06_release_camera()->void:
+    if not _a06_camera_owned:return
+    if is_instance_valid(camera):
+        camera.transform=_a06_camera_saved["transform"]
+        camera.size=_a06_camera_saved["size"]
+        camera.near=_a06_camera_saved["near"]
+        camera.far=_a06_camera_saved["far"]
+        camera.keep_aspect=_a06_camera_saved["keep"]
+    _a06_camera_saved.clear()
+    _a06_camera_owned=false
+
+func _a06_fit_camera()->void:
+    if not _a06_camera_owned or _role!="transport_heli" or not is_instance_valid(camera) or not is_instance_valid(preview):return
+    if preview.size.x<=0 or preview.size.y<=0:return
+    var center:=Vector3(0,1.25,0)
+    camera.position=center+Vector3(5.3,4.2,6.3).normalized()*9.0
+    camera.look_at(center,Vector3.UP)
+    camera.near=0.5
+    camera.far=24.0
+    camera.keep_aspect=Camera3D.KEEP_HEIGHT
+    var aspect:float=float(preview.size.x)/float(preview.size.y)
+    var y_axis:Vector3=camera.global_transform.basis.y.normalized()
+    var vertical:float=3.10*Vector2(y_axis.x,y_axis.z).length()+1.45*absf(y_axis.y)
+    camera.size=2.0*maxf(3.10/maxf(aspect,0.10),vertical)*1.10/maxf(0.65,_zoom)
 
 func _a06_stop()->void:
     if _a06_tween!=null:
@@ -6846,6 +6882,9 @@ func _show_p06_fleet(count: int) -> void:
 
 func _update_camera() -> void:
     super._update_camera()
+    if _role=="transport_heli":
+        _a06_fit_camera()
+        return
     if _role=="line" and _guard_inspection_frame and infantry_review_lod==8:
         _guard_review_camera_fit()
     if _role=="bomber":
@@ -7036,7 +7075,9 @@ func _stage_p06() -> int:
 
 func _display_role(role: String) -> void:
     _a06_stop()
-    if role!="transport_heli":_a06_lod=13
+    if role!="transport_heli":
+        _a06_release_camera()
+        _a06_lod=13
     # Role selection unconditionally replaces the preview model.
     _guard_face_cache_clear(_guard_face_cache_owner_id)
     _guard_inspection_frame=false
@@ -7137,6 +7178,7 @@ func _display_role(role: String) -> void:
         _heli_focus_local=Vector3.ZERO
     if not _g13_reflection_saved_v53.is_empty():
         _g13_v53_set_reflections(false)
+    if role=="transport_heli":_a06_acquire_camera()
     super._display_role(role)
     if role=="transport_heli":
         _a06_rebuild(_a06_lod,0)
@@ -7394,6 +7436,7 @@ func _display_role(role: String) -> void:
 
 func _switch_category(index: int) -> void:
     _a06_stop()
+    if index!=0:_a06_release_camera()
     if index!=0:
         _logistic_v95_requested=false
     if _role=="infantry_logistic":
