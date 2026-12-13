@@ -136,6 +136,27 @@ class AuditTests(unittest.TestCase):
             with self.subTest(mutation=mutation), self.assertRaises(ValueError):
                 audit.verify_native(receipt, declared, hashes, rgb)
 
+    def test_native_duplicate_state_rasters_with_matching_receipts(self):
+        # Preserve all receipt equality checks: only the decoded RGB
+        # duplicates reveal that different states reused the same image.
+        for mode in ('baseline', 'candidate'):
+            for target, source in (('ramp', 'damage'), ('deck-macro', 'stern-macro'),
+                                   ('damage', '1')):
+                _, receipt, declared, hashes, rgb = copy.deepcopy(self.n)
+                a, b = f'{mode}-{target}.png', f'{mode}-{source}.png'
+                rgb[a] = declared[a] = rgb[b]
+                hashes[a] = receipt['frames'][a] = hashes[b]
+                with self.subTest(mode=mode, target=target, source=source), self.assertRaisesRegex(
+                        ValueError, 'duplicate native state/view raster'):
+                    audit.verify_native(receipt, declared, hashes, rgb)
+
+    def test_strict_json_receipts(self):
+        self.assertEqual(audit.load_json(b'{"a":[1,{"b":2}]}'), {'a': [1, {'b': 2}]})
+        for raw in (b'{"failures":1,"failures":0}', b'{"nested":{"key":1,"key":2}}',
+                    b'{"a":NaN}', b'{"a":Infinity}', b'{"a":-Infinity}'):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                audit.load_json(raw)
+
     def test_comparison_metrics_and_duplicate_frames(self):
         for mutation in ('coverage', 'budget', 'smoke', 'normal', 'duplicate'):
             _, report, declared, hashes, rgb = copy.deepcopy(self.c)
