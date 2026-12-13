@@ -175,8 +175,7 @@ func advance(delta:float,preserve_first_visible_frame:bool=false) -> void:
     # but retain real elapsed time and NEVER extend the expiry deadline.
     if preserve_first_visible_frame and not _shown:
         t=minf(t,0.25)
-    if not _shown:
-        _sfx_lease.cue("explosion_light",-11.0)
+    var first_frame: bool=not _shown
     _shown=true
     visible=true
     _flash.visible=t<0.55
@@ -187,6 +186,10 @@ func advance(delta:float,preserve_first_visible_frame:bool=false) -> void:
     var cloud:float=smoothstep(0.08,0.42,t)*(1.0-smoothstep(0.78,1.0,t))
     _smoke.position=Vector3.UP*(0.09+0.22*t)
     _smoke.scale=Vector3.ONE*maxf(0.01,0.42*cloud)
+    # Publish the actual visible pose before emitting audio; an expired or
+    # smoke-only first frame must not invent a flash that was never shown.
+    if first_frame and _flash.is_visible_in_tree():
+        _sfx_lease.cue("explosion_light",-11.0)
 
 func _process(delta:float) -> void:
     advance(delta,true)
