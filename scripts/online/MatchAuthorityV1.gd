@@ -49,7 +49,10 @@ func submit(seat: int, raw: String) -> Dictionary:
         return {"ok": false, "code": "unavailable"}
     if raw.to_utf8_buffer().size() > MAX_ORDER_BYTES:
         return _reply(false, "invalid_order")
-    var parsed: Variant = JSON.parse_string(raw)
+    var parser := JSON.new()
+    if parser.parse(raw) != OK:
+        return _reply(false, "invalid_order")
+    var parsed: Variant = parser.data
     if not parsed is Dictionary:
         return _reply(false, "invalid_order")
     var order: Dictionary = parsed
