@@ -40,6 +40,11 @@ class LabTests(unittest.TestCase):
                     for name in list(self.before)+[extra]: z.writestr(name,b'x')
                 with self.assertRaises(ValueError): lab.payload(p)
 
+    def test_streamed_digest_on_older_python(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)/'payload';data=b'a'*(lab.MIB+9);p.write_bytes(data)
+            self.assertEqual(lab.file_sha(p),lab.sha(data))
+
     def test_existing_destination_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             p=Path(tmp)/'fixture.apk';p.write_bytes(b'original')
