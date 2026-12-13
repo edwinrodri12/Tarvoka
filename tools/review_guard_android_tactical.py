@@ -16,6 +16,10 @@ def exact_counts(value, expected):
     return isinstance(value, list) and all(type(x) is int for x in value) and value == expected
 
 
+def static_png(im):
+    return im.format == 'PNG' and getattr(im, 'n_frames', 1) == 1 and im.get_format_mimetype() == 'image/png'
+
+
 def delta(a, b, box):
     channels = ImageChops.difference(a, b).split()
     mask = channels[0]
@@ -53,7 +57,7 @@ def audit_tactical(root, receipt, viewport):
         file = root / f'map_{state}.png'
         hashes[file.name] = hashlib.sha256(file.read_bytes()).hexdigest()
         with Image.open(file) as im:
-            need(im.format == 'PNG' and list(im.size) == viewport, 'tactical viewport')
+            need(static_png(im) and list(im.size) == viewport, 'tactical viewport')
             rgba = im.convert('RGBA')
             need(rgba.getcolors(32) is None, 'tactical blank raster')
             return rgba
