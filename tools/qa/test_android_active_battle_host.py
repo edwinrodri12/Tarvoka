@@ -205,7 +205,7 @@ class ActiveHostTests(unittest.TestCase):
         # 16649231467. In particular the alleged "command" was the 3D map.
         for green,title,end,left in ((.6224305556,.0772222222,.0990277778,.0465972222),
                                     (.4407638889,.0334027778,.0375694444,.0026388889)):
-            marks=dict(map_green=green,battle_title_gold=title,battle_end_gold=end,left_title_gold=left)
+            marks=dict(map_green=green,battle_title_gold=title,battle_end_gold=end,left_title_gold=left,command_resume_gold=0)
             qa.require_surface('battle-first',marks)
             with self.assertRaisesRegex(ValueError,'Command identity missing'):
                 qa.require_surface('command',marks)
@@ -222,11 +222,28 @@ class ActiveHostTests(unittest.TestCase):
             qa.require_surface('battle-first',marks)
             with self.assertRaises(ValueError): qa.require_surface('command',marks)
             image=Image.new('RGB',(2280,1080),(10,25,40))
-            ImageDraw.Draw(image).rectangle((30,20,550,50),fill=(241,213,140))
+            draw=ImageDraw.Draw(image)
+            draw.rectangle((30,20,550,50),fill=(241,213,140))
+            draw.rectangle((50,320,1100,385),fill=(241,213,140))
             image.save(p)
             marks=qa.surface_evidence(p)
             qa.require_surface('command',marks)
             with self.assertRaises(ValueError): qa.require_surface('battle-first',marks)
+
+    def test_real_home_and_command_measurements_are_not_interchangeable(self):
+        # Accepted actual archive 16652728937. Home does not expose the
+        # wide gold Resume Battle strip of the command screen.
+        home=dict(map_green=.016111,battle_title_gold=0,battle_end_gold=0,
+                  left_title_gold=.039514,command_resume_gold=.000694)
+        command=dict(map_green=.027708,battle_title_gold=0,battle_end_gold=0,
+                     left_title_gold=.084861,command_resume_gold=.065486)
+        qa.require_surface('launch',home)
+        qa.require_surface('cold-home',home)
+        qa.require_surface('command',command)
+        with self.assertRaisesRegex(ValueError,'Command identity missing'):
+            qa.require_surface('command',home)
+        with self.assertRaisesRegex(ValueError,'Home identity missing'):
+            qa.require_surface('cold-home',command)
 
     def exercise(self, fault=None, message=None):
         ref=reference(); device=FakeDevice(ref,fault); clock=Clock()
@@ -244,6 +261,13 @@ class ActiveHostTests(unittest.TestCase):
                     receipt=json.loads((out/'active-battle-receipt.json').read_text())
                     self.assertEqual(receipt['original_pid'],'111')
                     self.assertEqual(receipt['cold_pid'],'333')
+                    self.assertEqual(receipt['schema'],2)
+                    for name,key in (('resume-auto','after_first'),('resume-manual','after_first'),
+                                     ('second-manual','after_first'),('cold-auto','after_second'),
+                                     ('cold-manual','after_first'),('third-manual','after_first')):
+                        raw=(out/(name+'.json')).read_bytes()
+                        self.assertEqual(json.loads(raw),ref[key])
+                        self.assertEqual(receipt['checkpoints'][name],hashlib.sha256(raw).hexdigest())
                     self.assertEqual(receipt['saves']['manual'],hashlib.sha256(encoded(ref['after_first'])).hexdigest())
                     self.assertEqual(receipt['saves']['third'],hashlib.sha256(encoded(ref['after_third'])).hexdigest())
                     menu = json.loads((out/'menu_after_first-tap.json').read_text())

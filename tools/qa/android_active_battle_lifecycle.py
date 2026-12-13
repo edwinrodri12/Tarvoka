@@ -104,7 +104,8 @@ def surface_evidence(path):
     return {"map_green": fraction((350,100,1930,980), green),
             "battle_title_gold": fraction((850,12,1430,85), gold),
             "battle_end_gold": fraction((1940,930,2260,1050), gold),
-            "left_title_gold": fraction((15,12,740,85), gold)}
+            "left_title_gold": fraction((15,12,740,85), gold),
+            "command_resume_gold": fraction((45,310,1160,410), gold)}
 
 
 def require_surface(stage, marks):
@@ -113,8 +114,12 @@ def require_surface(stage, marks):
         require(battle, "Expected actual battle HUD and training map")
     elif stage == "command":
         require(not battle and marks["map_green"] < .18 and
-                marks["left_title_gold"] >= .002,
+                marks["left_title_gold"] >= .06 and marks["command_resume_gold"] >= .015,
                 "Command identity missing; changed camera is not command navigation")
+    elif stage in ("launch", "cold-home"):
+        require(not battle and marks["map_green"] < .18 and
+                .005 <= marks["left_title_gold"] < .055 and marks["command_resume_gold"] < .015,
+                "Home identity missing; command surface is not home")
 
 
 def await_frame(out, stage, expected_pid, reference=None, changed=False):
@@ -128,7 +133,7 @@ def await_frame(out, stage, expected_pid, reference=None, changed=False):
         focus(expected_pid)
         path = out / f"{stage}-attempt-{i:02d}.png"
         path.write_bytes(adb("exec-out", "screencap", "-p"))
-        row = {"file": path.name}
+        row = {"file": path.name, "pid": expected_pid}
         try:
             evidence = inspect(path)
             require((evidence["width"], evidence["height"]) == (2280, 1080), "Unexpected physical viewport")
@@ -172,15 +177,23 @@ def load_reference(path):
 def run(apk, reference, out):
     ref = load_reference(reference)
     out.mkdir(parents=True, exist_ok=True)
-    require("1" in (string("shell", "getprop", "ro.kernel.qemu"), string("shell", "getprop", "ro.boot.qemu"))
-            and "x86_64" in string("shell", "getprop", "ro.product.cpu.abilist").split(",")
-            and string("shell", "getprop", "ro.build.version.sdk") == "33", "Refusing non-QA emulator")
-    require("package:" + PKG not in string("shell", "pm", "list", "packages", PKG).splitlines(), "Refusing existing package")
+    qemu = [string("shell", "getprop", p) for p in ("ro.kernel.qemu","ro.boot.qemu")]
+    abis = string("shell", "getprop", "ro.product.cpu.abilist")
+    sdk = string("shell", "getprop", "ro.build.version.sdk")
+    (out / "device-qemu.txt").write_text("\n".join(qemu))
+    (out / "device-abis.txt").write_text(abis)
+    (out / "device-sdk.txt").write_text(sdk)
+    require("1" in qemu and "x86_64" in abis.split(",") and sdk == "33", "Refusing non-QA emulator")
+    initial_packages = string("shell", "pm", "list", "packages", PKG)
+    (out / "initial-packages.txt").write_text(initial_packages)
+    require("package:" + PKG not in initial_packages.splitlines(), "Refusing existing package")
     try:
         installed = string("install", "--no-incremental", "--no-streaming", str(apk))
+        (out / "install.txt").write_text(installed)
         require("Success" in installed.splitlines(), "APK install failed")
         component = string("shell", "cmd", "package", "resolve-activity", "--brief", "-a",
                            "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", PKG).splitlines()[-1]
+        (out / "launcher.txt").write_text(component)
         require(component.startswith(PKG + "/"), "Launcher mismatch")
         adb("shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
         adb("logcat", "-c")
@@ -200,6 +213,12 @@ def run(apk, reference, out):
             adb("shell", "input", "tap", *map(str,physical))
             time.sleep(2)
             (out / (name + "-after-tap.png")).write_bytes(adb("exec-out", "screencap", "-p"))
+        checkpoints = {}
+        def preserve(name, slot, expected, failure):
+            raw = snapshot(slot)
+            require(raw == expected, failure)
+            (out / (name + ".json")).write_bytes(raw)
+            checkpoints[name] = hashlib.sha256(raw).hexdigest()
         original = launch()
         home = await_frame(out, "launch", original)
         tap("home", original)
@@ -224,29 +243,32 @@ def run(apk, reference, out):
         require(pid() == original, "Background killed process")
         require(launch() == original, "Resume restarted game")
         await_frame(out, "battle-resumed", original, battle)
-        require(snapshot(AUTO) == first and snapshot(MANUAL) == manual, "Background/resume changed saved data")
+        preserve("resume-auto", AUTO, first, "Background/resume changed saved data")
+        preserve("resume-manual", MANUAL, manual, "Background/resume changed saved data")
         tap("end_after_first", original)
         second = wait_save(AUTO, ref["after_second"], out, "second-auto")
-        require(snapshot(MANUAL) == manual, "Second turn changed manual slot")
+        preserve("second-manual", MANUAL, manual, "Second turn changed manual slot")
         await_frame(out, "battle-second", original, home, changed=True)
         # Force stop only the disposable QA package, preserving its files.
         adb("shell", "am", "force-stop", PKG)
         cold = launch()
         require(cold != original, "Cold relaunch retained previous PID")
         cold_home = await_frame(out, "cold-home", cold, home)
-        require(snapshot(AUTO) == second and snapshot(MANUAL) == manual, "Cold launch changed checkpoint")
+        preserve("cold-auto", AUTO, second, "Cold launch changed checkpoint")
+        preserve("cold-manual", MANUAL, manual, "Cold launch changed checkpoint")
         tap("home_relaunch", cold)
         await_frame(out, "battle-cold", cold, cold_home, changed=True)
         tap("end_relaunch", cold)
         third = wait_save(AUTO, ref["after_third"], out, "third-auto")
-        require(snapshot(MANUAL) == manual, "Third turn changed manual slot")
+        preserve("third-manual", MANUAL, manual, "Third turn changed manual slot")
         await_frame(out, "battle-third", cold, cold_home, changed=True)
         events = string("logcat", "-d", "-b", "events", "-v", "brief")
         (out / "events.txt").write_text(events)
         require(not any(PKG in l and re.search(r"am_crash|am_anr", l) for l in events.splitlines()), "Crash or ANR")
         log = string("logcat", "-d", "-v", "brief")
         require(not re.search(r"SCRIPT ERROR:|Parse Error:|Assertion failed|FATAL EXCEPTION", log), "Runtime error in emulator log")
-        result = dict(status="PASS", original_pid=original, cold_pid=cold,
+        result = dict(schema=2, status="PASS", original_pid=original, cold_pid=cold,
+                      checkpoints=checkpoints,
                       apk_sha256=hashlib.sha256(apk.read_bytes()).hexdigest(),
                       saves={k: hashlib.sha256(v).hexdigest() for k,v in
                              (("first",first),("manual",manual),("second",second),("third",third))},
