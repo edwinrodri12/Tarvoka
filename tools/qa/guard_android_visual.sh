@@ -83,7 +83,7 @@ else
 fi
 collect_runtime receipt.json
 for i in $(seq 0 7); do
-  for state in original candidate warm restored warm_again arm mixed_full mixed_restored final; do
+  for state in original candidate warm restored warm_again arm mixed_full mixed_restored final terminal_attack terminal_fallen terminal_late terminal_recovered; do
     collect_runtime "f${i}_${state}.png"
   done
 done

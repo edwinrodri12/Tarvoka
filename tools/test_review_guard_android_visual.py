@@ -14,7 +14,7 @@ class AndroidAuditTests(unittest.TestCase):
         (self.p/'badging.txt').write_text("package: name='com.edwinrodri12.tarvoka.guardvisualqa'")
         (self.p/'device_abis.txt').write_text('x86_64')
         (self.p/'device_sdk.txt').write_text('33')
-        self.report={'source_commit':self.commit,'platform':'Android','architecture':'x86_64','failures':[], 'engine':{'major':4,'minor':3},'adapter':'fixture','viewport':[400,300],'scope':'synthetic','rows':[{'faction':i,'poses':36,'damage':5,'triangle_delta':212,'parts':29,'tracked':90,'textures':39,'texture_bytes':1987895,'exact_mixed':True,'retained':0,'exact_warm':True,'terminal':{'passed':True,'late_actions':33}} for i in range(8)],'group':{'actors':8,'tracked':720,'retained':0,'texture_bytes':15903160,'exact_return':True,'base_frame_ms':[10]*30,'candidate_frame_ms':[12]*30}}
+        self.report={'source_commit':self.commit,'platform':'Android','architecture':'x86_64','failures':[], 'engine':{'major':4,'minor':3},'adapter':'fixture','viewport':[400,300],'scope':'synthetic','rows':[{'faction':i,'poses':36,'damage':5,'triangle_delta':212,'parts':29,'tracked':90,'textures':39,'texture_bytes':1987895,'exact_mixed':True,'retained':0,'exact_warm':True,'terminal':{'passed':True,'late_actions':33,'exact_raster':True}} for i in range(8)],'group':{'actors':8,'tracked':720,'retained':0,'texture_bytes':15903160,'exact_return':True,'base_frame_ms':[10]*30,'candidate_frame_ms':[12]*30}}
         self.write()
         for i in range(9):
             original=Image.new('RGBA',(400,300))
@@ -24,7 +24,9 @@ class AndroidAuditTests(unittest.TestCase):
             original.paste((i*20,100,200,255),(60,60,80,80))
             arm=original.copy();arm.paste((0,255,0,255),(10,20,20,30))
             full=arm.copy();full.paste((255,0,0,255),(30,40,40,50))
-            mapping={'original':original,'candidate':full,'warm':full,'restored':original,'warm_again':full,'arm':arm,'mixed_full':full,'mixed_restored':arm,'final':original}
+            attack=full.copy();attack.paste((220,180,10,255),(100,70,120,90))
+            fallen=full.copy();fallen.paste((70,80,90,255),(130,130,170,160))
+            mapping={'original':original,'candidate':full,'warm':full,'restored':original,'warm_again':full,'arm':arm,'mixed_full':full,'mixed_restored':arm,'final':original,'terminal_attack':attack,'terminal_fallen':fallen,'terminal_late':fallen,'terminal_recovered':attack}
             if i<8:
                 for state in STATES:mapping[state].save(self.runtime/f'f{i}_{state}.png')
             else:
@@ -34,7 +36,7 @@ class AndroidAuditTests(unittest.TestCase):
         (self.runtime/'receipt.json').write_text(json.dumps(self.report))
     def run_audit(self):return audit(self.p,self.commit,self.apk)
     def test_valid(self):
-        result=self.run_audit();self.assertEqual(result['frames'],75);self.assertEqual(len(result['hashes']),75);self.assertEqual(result['terminal_late_actions'],264)
+        result=self.run_audit();self.assertEqual(result['frames'],107);self.assertEqual(len(result['hashes']),107);self.assertEqual(result['terminal_late_actions'],264);self.assertEqual(result['terminal_exact_raster_pairs'],16)
     def test_terminal_missing(self):
         del self.report['rows'][0]['terminal'];self.write()
         with self.assertRaisesRegex(ValueError,'terminal D4 proof'):self.run_audit()
@@ -47,6 +49,26 @@ class AndroidAuditTests(unittest.TestCase):
     def test_terminal_bool_count(self):
         self.report['rows'][7]['terminal']['late_actions']=True;self.write()
         with self.assertRaisesRegex(ValueError,'terminal D4 proof'):self.run_audit()
+    def test_terminal_missing_raster_receipt(self):
+        del self.report['rows'][0]['terminal']['exact_raster'];self.write()
+        with self.assertRaisesRegex(ValueError,'terminal D4 proof'):self.run_audit()
+    def test_terminal_late_alpha_change(self):
+        path=self.runtime/'f0_terminal_late.png'
+        with Image.open(path) as im:frame=im.copy()
+        frame.putpixel((0,1),(0,0,0,255));frame.save(path)
+        with self.assertRaisesRegex(ValueError,'late attack changed'):self.run_audit()
+    def test_terminal_recovery_wrong(self):
+        shutil.copyfile(self.runtime/'f0_terminal_fallen.png',self.runtime/'f0_terminal_recovered.png')
+        with self.assertRaisesRegex(ValueError,'explicit recovery'):self.run_audit()
+    def test_terminal_no_visible_fall(self):
+        for state in ('fallen','late'):shutil.copyfile(self.runtime/'f0_terminal_attack.png',self.runtime/f'f0_terminal_{state}.png')
+        with self.assertRaisesRegex(ValueError,'visible fallen'):self.run_audit()
+    def test_terminal_idle_substituted_for_attack(self):
+        for state in ('attack','recovered'):shutil.copyfile(self.runtime/'f0_candidate.png',self.runtime/f'f0_terminal_{state}.png')
+        with self.assertRaisesRegex(ValueError,'attack differs from idle'):self.run_audit()
+    def test_terminal_duplicate_faction(self):
+        for state in ('fallen','late'):shutil.copyfile(self.runtime/f'f0_terminal_{state}.png',self.runtime/f'f7_terminal_{state}.png')
+        with self.assertRaisesRegex(ValueError,'duplicate faction raster terminal_fallen'):self.run_audit()
     def test_alias_full_to_arm(self):
         for state in ('candidate','warm','warm_again','mixed_full'):shutil.copyfile(self.runtime/'f3_arm.png',self.runtime/f'f3_{state}.png')
         with self.assertRaisesRegex(ValueError,'layer contribution'):self.run_audit()

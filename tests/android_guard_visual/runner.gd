@@ -101,21 +101,26 @@ func _contact(actor:Node3D)->bool:
 
 # Verify a destroyed rig with the full twelve-layer transaction active.
 # Late notifications must neither move it nor resurrect firing effects.
-func _terminal(actor:Node3D)->Dictionary:
+func _terminal(actor:Node3D,faction:int)->Dictionary:
     var start:int=failures.size()
     var rig:Node3D=actor.find_child("Infanteria_3D",true,false) as Node3D
     var flash:Node3D=actor.find_child("V2_DestelloDisparo3D",true,false) as Node3D
     var casing:Node3D=actor.find_child("V2_CasquilloFisico",true,false) as Node3D
     if not check(rig!=null and flash!=null and casing!=null,"terminal rig nodes"):
-        return {"passed":false,"late_actions":0}
-    check(Family.set_damage(actor,2) and Models.pose_model("line",actor,"attack",.375) and flash.visible and casing.visible,"living attack effects")
+        return {"passed":false,"late_actions":0,"exact_raster":false}
+    var prefix:String="f%d_terminal_"%faction
+    check(Family.set_damage(actor,2) and Models.pose_model("line",actor,"attack",.375,Vector2i(1,0)) and flash.visible and casing.visible,"living attack effects")
+    var attack:PackedByteArray=await _frame(prefix+"attack")
     check(Models.pose_model("line",actor,"damage",1.0,Vector2i(1,0)) and Family.damage_stage(actor)==4 and is_equal_approx(rig.rotation_degrees.z,-74.0) and is_equal_approx(rig.position.y,-.22) and not flash.visible and not casing.visible,"same-frame terminal rest")
+    var fallen:PackedByteArray=await _frame(prefix+"fallen")
+    check(not attack.is_empty() and not fallen.is_empty() and attack!=fallen,"visible terminal transition")
     var expected:Dictionary=Grip._pose_snapshot(actor)["nodes"]
     for row in Grip._parts(actor).get("rows",[]):
         for label in ["palm","forearm"]:
             var part:Node3D=row[label]
             expected[part]=[part.transform,part.visible]
     var count:int=0
+    var late_exact:bool=false
     for kind in ["idle","move","aim","attack","capture","work","repair","damage","damaged","hit_bullet","hit_explosive"]:
         for phase in [0.0,.375,1.0]:
             check(Models.pose_model("line",actor,kind,phase,Vector2i(-1,0)),"late action "+kind)
@@ -123,9 +128,16 @@ func _terminal(actor:Node3D)->Dictionary:
             for node in expected:
                 stable=stable and is_instance_valid(node) and node.transform.is_equal_approx(expected[node][0]) and node.visible==expected[node][1]
             check(stable and _contact(actor) and Body.mask(actor)==Body.FULL,"terminal stable full rig "+kind)
+            if kind=="attack" and phase==.375:
+                var late:PackedByteArray=await _frame(prefix+"late")
+                late_exact=not late.is_empty() and late==fallen
             count+=1
-    check(Family.set_damage(actor,2) and Models.pose_model("line",actor,"attack",.375) and flash.visible and casing.visible and is_zero_approx(rig.rotation_degrees.z),"explicit fixture reset only")
-    return {"passed":failures.size()==start,"late_actions":count}
+    check(late_exact,"late attack does not change fallen raster")
+    check(Family.set_damage(actor,2) and Models.pose_model("line",actor,"attack",.375,Vector2i(1,0)) and flash.visible and casing.visible and is_zero_approx(rig.rotation_degrees.z),"explicit fixture reset only")
+    var recovered:PackedByteArray=await _frame(prefix+"recovered")
+    var recovered_exact:bool=not recovered.is_empty() and recovered==attack
+    check(recovered_exact,"explicit fixture reset restores living attack raster")
+    return {"passed":failures.size()==start,"late_actions":count,"exact_raster":late_exact and recovered_exact}
 
 func _frame(label:String)->PackedByteArray:
     for i in range(3):
@@ -219,7 +231,7 @@ func _run()->void:
                     check(Models.pose_model("line",actor,kind,phase,heading) and _contact(actor),"pose contact")
                     check(Body.mask(actor)==Body.FULL,"animation retains full body")
                     poses+=1
-        var terminal:Dictionary=_terminal(actor)
+        var terminal:Dictionary=await _terminal(actor,faction)
         for damage in range(5):check(Family.set_damage(actor,damage),"damage")
         check(Family.set_damage(actor,0) and Models.pose_model("line",actor,"idle",0.0,Vector2i(0,-1)),"return idle")
         check(_set_all(actor,false),"restore layers")

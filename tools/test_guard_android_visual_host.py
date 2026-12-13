@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent / 'qa' / 'guard_android_visual.sh'
-STATES = ('original','candidate','warm','restored','warm_again','arm','mixed_full','mixed_restored','final')
+STATES = ('original','candidate','warm','restored','warm_again','arm','mixed_full','mixed_restored','final','terminal_attack','terminal_fallen','terminal_late','terminal_recovered')
 EXPECTED = {'receipt.json'} | {f'f{i}_{s}.png' for i in range(8) for s in STATES} | {'eight_original.png','eight_candidate.png','eight_restored.png'}
 ADB = '''#!/usr/bin/env bash
 case "$*" in
@@ -31,6 +31,7 @@ case "$*" in
       echo 'missing or interrupted' >&2; exit 1
     fi
     if [ "$MODE" = incomplete ] && [ "$name" = f7_final.png ]; then exit 0; fi
+    if [ "$MODE" = terminalmissing ] && [ "$name" = f7_terminal_late.png ]; then exit 1; fi
     printf 'mock bytes of %s' "$name";;
   *) :;;
 esac
@@ -61,6 +62,9 @@ class HostCollectionTests(unittest.TestCase):
     def test_pass_marker_with_empty_file_still_fails(self):
         r=self.run_case('incomplete')
         self.assertNotEqual(r['code'],0); self.assertEqual(r['missing'],{'f7_final.png'}); self.assertEqual(r['got'],EXPECTED-r['missing']); self.assertEqual(r['files'],r['got']); self.assertFalse(r['audited'])
+    def test_missing_terminal_capture_blocks_success(self):
+        r=self.run_case('terminalmissing')
+        self.assertNotEqual(r['code'],0); self.assertEqual(r['missing'],{'f7_terminal_late.png'}); self.assertEqual(r['got'],EXPECTED-r['missing']); self.assertFalse(r['audited'])
     def test_transient_disconnect_retries(self):
         r=self.run_case('transient')
         self.assertEqual(r['code'],0,r); self.assertIn('logcat failure 1',r['poll_errors']); self.assertTrue(r['audited']); self.assertTrue(r['stopped'])
