@@ -1212,6 +1212,102 @@ recibo oficial de #1741 y diferencias GLUtils si existen,
 verificar y fusionar sólo lo certificado. No se ha certificado
 hardware ARM64, actualización persistente ni corrección EGL.
 
+### Comparación ARM64 real y bloqueo comercial de páginas 16 KiB — 13 diciembre 2026
+
+Se descargaron los artifacts ARM64 del run 49076426005
+(export-android-debug 150961405684 PASS, mismo checkout cef08e84):
+16659944199 TARVOKA-Android-debug-arm64 (ZIP SHA-256
+22e84085add9ed2899c6127ea217e6b3d75f5fa3dabf386a5c9421e9aa2a2c7d)
+y 16660158269 TARVOKA-Android-debug-identity (ZIP SHA
+0cd92b4da622cad6a79723e2625404fbac180d128932fc01c28b51d2aa81fa99).
+CRC de ZIP externos e internos correcto. APK real 31,607,364 bytes,
+SHA-256 05af80cfa672244390b5341281976b4ed15c831d48a0eb8b71837dc1d32fdb8c,
+certificado f614d1738cd090f9dd610e588304be897203d97cb99eb58e5b7014105260f4e1.
+Recalculadas firmas v2/v3 RSA/SHA-256, ambas PASS, y tamaño/SHA/cert
+idénticos al recibo público. El recibo declara com.edwinrodri12.tarvoka,
+0.1.0, versionCode 1, landscape, ARM64 y modo ephemeral. No se
+repite aapt ni apksigner oficial local; no hay hardware físico.
+
+**Comparación cruzada** con APK x86_64 c5d868fe (16659569803):
+1320 entradas en cada APK, 1238 rutas de recursos iguales.
+Cuatro DEX idénticos. En cada ABI dos bibliotecas ELF64 ET_DYN,
+machine 183 ARM64 y 62 x86_64, nombres libc++_shared y libgodot_android.
+SHA raw distinto en 469 recursos, distribuido así:
+- 769/1238 recursos idénticos byte por byte.
+- 402 GDC difieren exclusivamente en bytes 12–15 del payload interno
+  descomprimido. Los otros 148 GDC son idénticos sin normalizar.
+- 14 .import difieren exclusivamente en la línea UID; uid_cache.bin
+  difiere en IDs, pero ambos caches contienen las mismas 14 rutas
+  y cada UID coincide exactamente con su import en su propia APK.
+- 52 .scn difieren únicamente en un sufijo de cinco caracteres
+  PackedScene_XXXXX. Se clasifica la diferencia, no se afirma que
+  se haya cargado ni demostrado equivalencia semántica en Godot.
+
+Verificado contra código fuente oficial tag 4.3-stable:
+modules/gdscript/gdscript_tokenizer_buffer.cpp blob e53bc5bc41ae1526e571932c67da88948d543aaa
+(TOKENIZER_VERSION 100, lector lee palabras 0,4,8,16 y comienza
+identifiers en 20; escritor reserva 20 bytes sin escribir palabra 12).
+core/io/resource_uid.cpp blob c14121a53b3e92776b0280a9bdf069a17800847d
+(base 34 y cache u32 count, u64 ID, u32 length, bytes de ruta).
+550/550 payloads GDC coinciden tras normalizar sólo esa palabra.
+Reporte local /tmp/tarvoka-cross-abi.json SHA
+33fbd3cedc85df63a08d52d6549c0031b66b4dd65e40b6e86af7a68e46a381d3.
+No se modificaron los APK ni se ocultó una divergencia de instrucciones.
+
+Se repitió la comprobación de remaps con blob bb897983 del fix G11
+sobre ARM64: 614/614 referencias legítimas válidas, incluyendo 50
+escenas CampaignChapter01..50. Se confirmó la misma fuga de cuatro
+entradas G11. La nueva exportación sin laboratorio sigue pendiente.
+No se afirma jugabilidad de los 50 capítulos por su presencia.
+
+**Bloqueo P0 comercial 16 KiB:** inspección real de program headers:
+libc++_shared.so tiene 3 PT_LOAD con p_align=0x1000;
+libgodot_android.so tiene 4 PT_LOAD con p_align=0x1000.
+Confirmado independientemente con GNU readelf -lW en los dos ELF
+extraídos temporalmente. 0/7 segmentos cumplen 16 KiB; ambos .so
+comprimidos DEFLATE (alineación ZIP directa no aplicable).
+No es un defecto de firma o de ZIP; no basta modificar p_align
+ni empaquetado. Auditor local devuelve FAIL, CLI Python -O exit 1.
+Reporte /tmp/tarvoka-16k-alignment.json SHA
+975e5f042ad4e7c45b8c285238f29c83cd94d32288dbe1ba6ac58b0170cf8ecb.
+No se afirma que falle en todo teléfono, ni se conoce el estado
+de un AAB final; no hay prueba real de runtime 16 KiB.
+
+Guía Android oficial vigente:
+https://developer.android.com/guide/practices/page-sizes
+exige 16 KiB para apps Play orientadas a API 35 o posterior.
+Godot 4.5 incorpora soporte nativo:
+https://godotengine.org/releases/4.5/#android
+Conservar baseline aprobado Godot 4.3; evaluar backport aislado de
+plantilla compatible (ambas bibliotecas) frente a actualización de
+motor aislada. No cambiar versión en main sin validación. Comprobar
+ELF/AAB/APK generadas con tooling oficial y runtime en entorno de
+16 KiB (getconf PAGE_SIZE=16384), repetir gates de Godot y ARM64.
+
+**Persistencia:** rama limpia faro/android-archive-diagnostics-clean-staged-20261213:
+a893072a añade audit_android_cross_abi.py y test correspondiente,
+blobs e345c612de64509174596456e3b890375cd2f8f9 y
+8ff14a886964d5acde516409db41c1778fb3389c (7 métodos nuevos).
+4933c4a3 añade audit_android_16k_pages.py y test correspondiente,
+blobs ae41edf471348b670f619779dca6cd387a4162bd y
+8575d0010b91bc5bdf493a9e6890662b327ec106 (6 métodos nuevos).
+Blobs exactos cotejados con git hash-object antes de avanzar refs.
+61/61 unittest locales en conjunto de 8 módulos, PASS; la prueba
+real de alineación deliberadamente FAIL, no un fallo de unittest.
+a9e191b7 actualiza runbook ANDROID_ARCHIVE_DIAGNOSTICS.md,
+blob dae098a20a02bd7a2883bdd3afe981b4927b68dc.
+Compare main..head: 7 commits, 0 detrás, 17 archivos añadidos
+exclusivamente tools/qa, sin modificaciones de producción ni CI.
+
+Corte: main f359aea2 intacto, 6/6 trabajos previos PASS,
+audit-evidence 150972651362 todavía queued; EGL nuevo
+150979325233 queued. No más CI redundante durante bloqueo.
+Reanudar desde a9e191b7, fix G11 9f4e2d1c, EGL 5bc6d59a.
+Tras auditor oficial y reconciliación, cerrar #1741 y abordar
+prioritariamente plantilla 16 KiB / ARM64 / exportación comercial.
+No se ha corregido todavía el motor ni validado actualización
+persistente; nueva APK comercial no certificada.
+
 ### Validación final de actualización en dispositivo (pendiente)
 
 La prueba debe hacerse con un perfil de QA o dispositivo de prueba, no con
