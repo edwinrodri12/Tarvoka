@@ -1,0 +1,103 @@
+"""Independent cross-archive review of an A08 hero-only repair; never release approval."""
+import argparse
+import hashlib
+import io
+import json
+from pathlib import Path
+import zipfile
+
+from PIL import Image, ImageChops
+
+ANGLES = ('front', 'rear', 'left', 'right', 'top', 'bottom', 'three_quarter')
+KEYS = {(lod, faction) for lod in (6, 8, 13) for faction in range(-1, 8)}
+BASE_COMMIT = '2771ec75a283ee002d4f99f1f411ab937223cac8'
+BASE_SHA256 = '97debb4d81cb9e0b47e4e5bd9e3309b1a2ea2a5e5a66106fb6c603391f5ee7cc'
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def archive(path, expected_sha, source):
+    actual = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    require(actual == expected_sha, 'archive SHA256 mismatch')
+    with zipfile.ZipFile(path) as z:
+        names = z.namelist()
+        matches = [n for n in names if n.endswith('a08-production/receipt.json')]
+        require(len(matches) == 1, 'missing or ambiguous production receipt')
+        prefix = matches[0].removesuffix('receipt.json')
+        receipt = json.loads(z.read(matches[0]))
+        require(receipt['source_commit'] == source and type(receipt['failures']) is int and receipt['failures'] == 0, 'receipt source or failure count')
+        rows = {(v['lod'], v['faction']): v for v in receipt['variants']}
+        require(len(receipt['variants']) == 27 and set(rows) == KEYS, 'variant inventory')
+        require(receipt['final'] == receipt['approved'], 'within-run camera/metric mismatch')
+        images = {}
+        for tag in ('final', 'approved', 'bastion'):
+            views = receipt[tag]['frames']
+            require(set(views) == set(ANGLES), 'angle inventory')
+            for angle in ANGLES:
+                n = prefix + tag + '_' + angle + '.png'
+                require(names.count(n) == 1, 'missing or duplicate PNG: ' + n)
+                with Image.open(io.BytesIO(z.read(n))) as img:
+                    require(img.format == 'PNG' and img.size == (966, 720), 'unexpected raster format/size')
+                    require(img.size == (views[angle]['width'], views[angle]['height']), 'raster/receipt size mismatch')
+                    rgba = img.convert('RGBA')
+                    require(rgba.getcolors(32) is None, 'blank or low-detail raster')
+                    images[tag, angle] = rgba
+    return receipt, rows, images
+
+
+def difference(a, b):
+    require(a.size == b.size, 'different image dimensions')
+    bands = ImageChops.difference(a, b).split()
+    rgb = ImageChops.lighter(ImageChops.lighter(bands[0], bands[1]), bands[2])
+    mask = ImageChops.lighter(rgb, bands[3])
+    return {'pixels': a.width * a.height - mask.histogram()[0],
+            'alpha_pixels': a.width * a.height - bands[3].histogram()[0],
+            'bbox': mask.getbbox(), 'max_rgba_delta': [band.getextrema()[1] for band in bands]}
+
+
+def compare(baseline, candidate):
+    br, bv, bi = baseline
+    cr, cv, ci = candidate
+    require(br['source_commit'] != cr['source_commit'], 'candidate must be a different commit')
+    require(br['final'] == cr['final'] and br['bastion'] == cr['bastion'], 'camera, framing or visual inventory changed')
+    for key in sorted(KEYS):
+        require(bv[key]['production'] == cv[key]['production'], 'production evidence changed: ' + str(key))
+        if key[0] < 13:
+            require(bv[key] == cv[key], 'tactical variant changed: ' + str(key))
+    changed_hero = [key[1] for key in sorted(KEYS) if key[0] == 13 and bv[key]['reference'] != cv[key]['reference']]
+    require(len(changed_hero) == 9, 'expected geometry change in all nine hero variants')
+    report = {'baseline': br['source_commit'], 'candidate': cr['source_commit'],
+              'tactical_variants_exact': 18, 'hero_variants_changed': changed_hero,
+              'strict_candidate': {}, 'cross_version_approved': {}, 'bastion_control': {},
+              'release_approved': False}
+    for angle in ANGLES:
+        report['strict_candidate'][angle] = difference(ci['final', angle], ci['approved', angle])
+        report['cross_version_approved'][angle] = difference(bi['approved', angle], ci['final', angle])
+        report['bastion_control'][angle] = difference(bi['bastion', angle], ci['bastion', angle])
+    require(all(v['pixels'] == 0 for v in report['strict_candidate'].values()), 'candidate strict RGBA mismatch')
+    require(all(v['pixels'] == 0 for v in report['bastion_control'].values()), 'Bastion control changed')
+    require(all(v['alpha_pixels'] == 0 for v in report['cross_version_approved'].values()), 'alpha changed versus approved baseline')
+    report['requires_visual_review'] = True
+    return report
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('baseline', type=Path)
+    p.add_argument('candidate', type=Path)
+    p.add_argument('--candidate-sha256', required=True)
+    p.add_argument('--candidate-commit', required=True)
+    p.add_argument('--output', required=True, type=Path)
+    a = p.parse_args()
+    baseline = archive(a.baseline, BASE_SHA256, BASE_COMMIT)
+    candidate = archive(a.candidate, a.candidate_sha256, a.candidate_commit)
+    report = compare(baseline, candidate)
+    a.output.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+    print('PASS A08 cross-archive contract; inspect cross-version deltas; NOT release approval')
+
+
+if __name__ == '__main__':
+    main()
