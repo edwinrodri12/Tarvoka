@@ -48,6 +48,8 @@ on:
       - 'tools/qa/android_battle_startup.py'
       - 'tests/test_android_pending_order_reference.gd'
       - 'tools/qa/android_pending_order_trial.py'
+      - 'tools/qa/android_pending_back_action.py'
+      - 'tools/qa/test_android_pending_back_action.py'
       - 'tools/qa/audit_android_pending_order.py'
       - 'tools/qa/test_android_pending_order_host.py'
       - 'tools/qa/test_android_pending_order_audit.py'
@@ -127,6 +129,7 @@ jobs:
           python3 tools/qa/test_audit_android_active_battle.py
           python3 tools/qa/test_android_battle_network.py
           python3 tools/qa/test_android_battle_focus.py
+          python3 tools/qa/test_android_pending_back_action.py
           python3 tools/qa/test_android_pending_order_host.py
           python3 tools/qa/test_android_pending_order_audit.py
           python3 tools/test_audit_android_studio_boundary.py
@@ -338,6 +341,10 @@ jobs:
         with:
           name: playable-pending-order-evidence
           path: archive/pending
+      - uses: actions/download-artifact@v4
+        with:
+          name: playable-pending-native-back-evidence
+          path: archive/pending-back
       - name: Independently verify all evidence from this workflow run
         run: |
           set -euo pipefail
@@ -368,8 +375,10 @@ jobs:
           (cd archive/apk && sha256sum --check pending-reference.sha256)
           for name in source_commit.txt main-source.sha256 apk.sha256 pending-reference.sha256 pending-reference.json; do
             cmp "archive/apk/$name" "archive/pending/$name"
+            cmp "archive/apk/$name" "archive/pending-back/$name"
           done
           python tools/qa/audit_android_pending_order.py archive/apk/TARVOKA-playable-emulator-qa.apk archive/apk/pending-reference.json archive/pending/android | tee evidence/pending-orders.json
+          python tools/qa/audit_android_pending_order.py archive/apk/TARVOKA-playable-emulator-qa.apk archive/apk/pending-reference.json archive/pending-back/android --cancel-with-back | tee evidence/pending-native-back.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -433,6 +442,16 @@ jobs:
     needs: build-once
     runs-on: ubuntu-22.04
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: touch
+            artifact: playable-pending-order-evidence
+            flag: ''
+          - mode: native-back
+            artifact: playable-pending-native-back-evidence
+            flag: '--cancel-with-back'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -452,7 +471,7 @@ jobs:
           python3 -m pip install Pillow==11.3.0
           test -e /dev/kvm
           sudo chmod 666 /dev/kvm
-      - name: Actual moves, cancel, same PID resume and uncommitted cold discard
+      - name: Actual moves, cancel, same PID resume and uncommitted cold discard (${{ matrix.mode }})
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 33
@@ -465,11 +484,11 @@ jobs:
           disk-size: 4096M
           emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: python3 tools/qa/android_pending_order_trial.py lifecycle-input/TARVOKA-playable-emulator-qa.apk lifecycle-input/pending-reference.json artifacts/pending_orders/android
+          script: python3 tools/qa/android_pending_order_trial.py lifecycle-input/TARVOKA-playable-emulator-qa.apk lifecycle-input/pending-reference.json artifacts/pending_orders/android ${{ matrix.flag }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: playable-pending-order-evidence
+          name: ${{ matrix.artifact }}
           path: artifacts/pending_orders/
           if-no-files-found: warn
           retention-days: 14
