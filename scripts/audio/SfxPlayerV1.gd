@@ -5,6 +5,8 @@ const Bank=preload("res://scripts/audio/SfxBankV1.gd")
 const Profiles=preload("res://scripts/audio/SfxProfilesV1.gd")
 const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
 const MAX_VOICES := 8
+# Actual playback evidence only; never emitted by the headless no-audio path.
+signal cue_started(cue: String)
 var enabled := true
 var _voices: Array[AudioStreamPlayer] = []
 var _next := 0
@@ -54,6 +56,7 @@ func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> void:
     voice.volume_db=clampf(gain,-50.0,-6.0)
     voice.pitch_scale=_local_rng.randf_range(0.95,1.05)
     voice.play()
+    cue_started.emit(cue)
     # Generation token prevents an old movement timer killing a reused voice.
     var generation: int=int(voice.get_meta("generation",0))+1
     voice.set_meta("generation",generation)

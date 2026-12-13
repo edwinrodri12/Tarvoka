@@ -5,6 +5,11 @@ on:
       - 'scripts/audio/**'
       - 'scripts/ui/TouchBoard.gd'
       - 'tests/test_sfx_foundation_v1.gd'
+      - 'tests/capture_sfx_native_studio.gd'
+      - 'tools/export_sfx_reference.py'
+      - 'scripts/ui/M03StudioControlsV1.gd'
+      - 'scripts/ui/M07StudioControlsV1.gd'
+      - 'scripts/ui/BastionStudioAdapter.gd'
       - '.github/workflows/sfx-foundation-v1.yml'
   push:
     branches: ['audio/sfx-foundation-20261213']
@@ -29,9 +34,61 @@ jobs:
           "$G" --headless --path . --script res://tests/test_sfx_foundation_v1.gd -- --export-sfx 2>&1 | tee /tmp/sfx.log
           grep -E 'SFX bank: .*failures=0' /tmp/sfx.log
           if grep -E 'SCRIPT ERROR:|ERROR:' /tmp/sfx.log; then exit 1; fi
+      - name: Compare native engine PCM to offline reference
+        run: python3 tools/export_sfx_reference.py --output qa_sfx_reference --godot-wavs qa_sfx_wavs
       - name: Upload actual WAV audition library
         uses: actions/upload-artifact@v4
         with:
           name: tarvoka-sfx-v1-wav-audition
           path: qa_sfx_wavs/*.wav
           if-no-files-found: error
+      - name: Upload PCM comparison
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-sfx-pcm-comparison
+          path: qa_sfx_reference/validation.csv
+          if-no-files-found: error
+  native-movies:
+    needs: sfx
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install capture tools and Godot
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb ffmpeg libgl1-mesa-dri
+          curl -fL --retry 3 -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --editor --import --quit
+      - name: Capture actual Studio frames and mixer
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          set -euo pipefail
+          G=/tmp/Godot_v4.3-stable_linux.x86_64
+          mkdir -p qa_sfx_movies
+          for spec in 'mlrs:attack' 'attack_heli:fire_missiles' 'apc:attack' 'fighter:fighter_attack' 'bomber:a08_attack' 'aa_mobile:g13_attack_air' 'corvette:attack' 'landing_ship:deploy'; do
+            role=${spec%:*}
+            action=${spec#*:}
+            name="${role}_${action}"
+            timeout 150s xvfb-run -a -s '-screen 0 1280x720x24' "$G" --path . --resolution 960x540 --write-movie "$PWD/qa_sfx_movies/$name.avi" --fixed-fps 30 --quit-after 300 --script res://tests/capture_sfx_native_studio.gd -- "role=$role" "action=$action" 2>&1 | tee "qa_sfx_movies/$name.log"
+            grep -F "PASS native SFX capture: $role $action" "qa_sfx_movies/$name.log"
+            if grep -E 'SCRIPT ERROR:|ERROR:' "qa_sfx_movies/$name.log"; then exit 1; fi
+            ffmpeg -hide_banner -loglevel error -y -i "qa_sfx_movies/$name.avi" -map 0:v:0 -map 0:a:0 -c:v libx264 -preset veryfast -crf 22 -pix_fmt yuv420p -c:a aac -b:a 128k -movflags +faststart "qa_sfx_movies/$name.mp4"
+            ffmpeg -hide_banner -i "qa_sfx_movies/$name.mp4" -vn -af volumedetect -f null - 2>"qa_sfx_movies/$name.audio.log"
+            python3 -c 'import re,sys; s=open(sys.argv[1]).read(); m=re.search(r"max_volume: (-?[0-9.]+) dB",s); assert m and float(m.group(1)) > -55, "missing or silent audio"' "qa_sfx_movies/$name.audio.log"
+            rm "qa_sfx_movies/$name.avi"
+          done
+      - name: Upload native audiovisual review clips
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-native-sfx-movies
+          path: |
+            qa_sfx_movies/*.mp4
+            qa_sfx_movies/*.log
+          if-no-files-found: warn
