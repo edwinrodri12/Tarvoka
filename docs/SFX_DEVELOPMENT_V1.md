@@ -191,3 +191,5 @@ Scope: all sound effects, no music. Dedicated branch; preserve APCWeaponAudioV8 
 
 ## V3.3 Studio visible destruction fire
 - G16 V5 D4 flame group is activated by the existing native destruction progression at 0.80. Cache that exact node once; play one quiet finite fire loop after the D4 explosion, only if the group is visible. Helicopter V13 motor-fire group gets a finite loop after its two real explosion pulses (0.29 onward), following normalized progress even in slow motion. Same bounded player, no duplicate APC audio. Role/model changes, Stop, completion and lost scope cancel the lease. Do not start expired engine/rotor loops after an entire animation frame is skipped; crossed one-shots retain their prior behavior. Added duration/expiry checks and exact G16/slow-heli capture sequences, with fire-expiry check. New Studio clip count target 14. Native certification pending.
+
+- Reconciled main's two isolated A08 publishing fixes (pinned Pillow and exact reversed known-edge-pixel audit) on the V3.3 follow-on, preserving all audio workflow additions. No changes to main or V3.2 PR. Both source versions checked against the common ancestor before merging.
