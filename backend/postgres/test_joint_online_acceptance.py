@@ -3,13 +3,20 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+import http.client
 import json
 from pathlib import Path
 import secrets
 import sys
 import tempfile
 import threading
+import time
 import uuid
+from wsgiref.simple_server import make_server, WSGIRequestHandler
+
+import jwt
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 
 import psycopg
 
@@ -19,6 +26,9 @@ from online_process_acceptance import Host, blank_map, free_port
 from authority_worker import PostgresStore, submit
 from godot_process_engine import GodotProcessEngine
 from projection_worker import view_match
+from match_service import MatchService
+from token_verifier import TokenVerifier
+from http_adapter import MatchWSGI
 
 RULESET = "godot-4.3-online-v1"
 
@@ -131,7 +141,71 @@ def run(binary, root):
     assert view(actors[0])["view"]["active_seat"] == 0
     assert view(actors[1])["view"]["units"][0]["pos"] == [8,7]
     assert_counts(other_match,0)
+    assert_signed_http(store,engine,snapshot)
     print("PASS joint online integration: Godot, PostgreSQL, privacy, replay and concurrent CAS")
+
+
+def assert_signed_http(store, engine, snapshot):
+    actors = [str(uuid.uuid4()) for _ in range(2)]
+    stranger = str(uuid.uuid4())
+    match = make_match(snapshot, actors)
+    key = ec.generate_private_key(ec.SECP256R1())
+    wrong_key = ec.generate_private_key(ec.SECP256R1())
+    public = key.public_key().public_bytes(serialization.Encoding.PEM,
+                                          serialization.PublicFormat.SubjectPublicKeyInfo)
+    issuer = "https://auth.example.invalid/auth/v1"
+    verifier = TokenVerifier(issuer=issuer, audience="authenticated",
+                             public_keys={"qa": ("ES256", public)})
+    service = MatchService(store, engine, verifier, RULESET)
+    path = "/v1/matches/" + match
+
+    def token(actor, private=key):
+        now = int(time.time())
+        return jwt.encode({"iss":issuer,"aud":"authenticated","sub":actor,
+                           "role":"authenticated","iat":now-1,"exp":now+120},
+                          private,algorithm="ES256",headers={"kid":"qa"})
+
+    class QuietHandler(WSGIRequestHandler):
+        def log_message(self, *args):
+            pass
+
+    with make_server("127.0.0.1",0,MatchWSGI(service),handler_class=QuietHandler) as server:
+        worker = threading.Thread(target=server.serve_forever,daemon=True)
+        worker.start()
+
+        def request(method, route, credential, body=None):
+            client = http.client.HTTPConnection("127.0.0.1",server.server_port,timeout=30)
+            try:
+                headers = {"Authorization":"Bearer "+credential}
+                payload = None if body is None else json.dumps(body).encode()
+                if payload is not None:
+                    headers["Content-Type"] = "application/json"
+                client.request(method,route,payload,headers)
+                response = client.getresponse()
+                assert response.getheader("Cache-Control")=="no-store"
+                return response.status,json.loads(response.read())
+            finally:
+                client.close()
+
+        try:
+            assert request("GET",path,token(actors[0],wrong_key))[0]==401
+            assert request("GET",path,token(stranger))==(404,{"ok":False,"code":"unavailable"})
+            status, a = request("GET",path,token(actors[0]))
+            assert status==200 and [u["id"] for u in a["view"]["units"]]==["map_0"]
+            status, b = request("GET",path,token(actors[1]))
+            assert status==200 and [u["id"] for u in b["view"]["units"]]==["map_1"]
+            body = {"request_id":str(uuid.uuid4()),"order":order(0,"end_turn")}
+            assert request("POST",path+"/orders",token(actors[1]),body)[0]==409
+            accepted = request("POST",path+"/orders",token(actors[0]),body)
+            assert accepted==(200,{"ok":True,"code":"accepted","revision":1})
+            assert request("POST",path+"/orders",token(actors[0]),body)==accepted
+            status, b = request("GET",path,token(actors[1]))
+            assert status==200 and b["view"]["active_seat"]==1
+            assert_counts(match,1)
+        finally:
+            server.shutdown()
+            worker.join(5)
+        assert not worker.is_alive()
 
 
 if __name__ == "__main__":
