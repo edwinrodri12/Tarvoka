@@ -101,7 +101,7 @@ class AuditFixtures(unittest.TestCase):
                     self.assertEqual(result["back_events"],1)
                     self.assertEqual(result["cancel_method"],"KEYCODE_BACK")
                 self.assertEqual(len(result["frames"]),12)
-                self.assertEqual(result["focus_samples"],78 if cancel_with_back else 64)
+                self.assertEqual(result["focus_samples"],79 if cancel_with_back else 64+int((root/"focus-final.json").exists()))
 
     def test_valid_archive(self): self.case()
     def test_legacy_trace_cannot_certify_new_run(self):
@@ -110,9 +110,8 @@ class AuditFixtures(unittest.TestCase):
                 audit.audit(a/"test.apk",a/"reference.json",r,require_trace=True)
         self.case(mutate)
     @staticmethod
-    def back_receipts(p,r):
+    def terminal_receipts(p,r):
         q=r/"pending-order-receipt.json";receipt=json.loads(q.read_text())
-        receipt.update(trial.back_action.contract(len(trial.POINTS),True))
         (r/"launcher.txt").write_text(trial.qa.PKG+"/com.godot.game.GodotApp\n")
         (r/"background-pid.txt").write_text("111\n")
         (r/"stopped-pid.txt").write_text("")
@@ -120,6 +119,13 @@ class AuditFixtures(unittest.TestCase):
         (r/"stopped-pid-stderr.txt").write_text("")
         receipt["stop_evidence"]=trial.qa.validate_stopped(r)
         receipt["terminal_evidence"]=trial.back_action.terminal_receipt(r)
+        write(r/"focus-final.json",focus_sample("333"))
+        receipt["focus"]=focus_proof.manifest(r);write(q,receipt)
+    @staticmethod
+    def back_receipts(p,r):
+        AuditFixtures.terminal_receipts(p,r)
+        q=r/"pending-order-receipt.json";receipt=json.loads(q.read_text())
+        receipt.update(trial.back_action.contract(len(trial.POINTS),True))
         ref=json.loads((p/"reference.json").read_text())
         for name,point in ref["points"].items():
             action=trial.back_action.action_record(name,point,"333" if name in audit.COLD_TAPS else "111",True)
@@ -127,6 +133,19 @@ class AuditFixtures(unittest.TestCase):
             write(r/(name+"-tap.json"),action)
             shutil.copyfile(r/f"focus-tap-{name}-before.json",r/f"focus-tap-{name}-dispatch.json")
         receipt["focus"]=focus_proof.manifest(r);write(q,receipt)
+    def test_touch_terminal_archive(self):
+        self.case(self.terminal_receipts)
+    def test_touch_terminal_final_focus_mutations(self):
+        for missing in (True,False):
+            def mutate(p,r):
+                self.terminal_receipts(p,r)
+                f=r/"focus-final.json"
+                if missing: f.unlink()
+                else: write(f,focus_sample("111"))
+                q=r/"pending-order-receipt.json";receipt=json.loads(q.read_text())
+                receipt["focus"]=focus_proof.manifest(r);write(q,receipt)
+            with self.subTest(missing=missing):
+                self.case(mutate,"Focus receipt inventory mismatch" if missing else "Archived focus failed")
     def test_valid_native_back_archive(self):
         self.case(self.back_receipts,cancel_with_back=True)
     def test_legacy_archive_cannot_certify_native_back(self):

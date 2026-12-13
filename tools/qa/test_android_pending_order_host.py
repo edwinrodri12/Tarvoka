@@ -72,10 +72,14 @@ class Device:
         if a[:3]==("shell","dumpsys","activity"):
             if self.screen=="background" and self.fault=="empty_background": return ""
             if self.screen=="background" and self.fault=="ambiguous_background": return "topResumedActivity: launcher/.Home\nResumedActivity: other/.Home"
+            if self.fault=="final_activity" and self.next_tap==14 and self.calls.count(("shell","run-as",qa.PKG,"ls","-1","files"))==15:
+                return "mResumedActivity: "+qa.PKG+"/.Other"
             if self.fault=="dispatch_activity" and self.next_tap==4 and self.calls.count(("exec-out","screencap","-p"))>=9:
                 return "mResumedActivity: "+qa.PKG+"/.Other"
             return "mResumedActivity: launcher/.Home" if self.screen=="background" else "mResumedActivity: "+qa.PKG+"/.Game"
         if a[:3]==("shell","dumpsys","window"):
+            if self.fault=="final_activity" and self.next_tap==14 and self.calls.count(("shell","run-as",qa.PKG,"ls","-1","files"))==15:
+                return "mCurrentFocus=Window{ "+qa.PKG+"/.Other}"
             if self.fault=="dispatch_activity" and self.next_tap==4 and self.calls.count(("exec-out","screencap","-p"))>=9:
                 return "mCurrentFocus=Window{ "+qa.PKG+"/.Other}"
             return "mCurrentFocus=Window{ launcher/.Home}" if not self.process else "mCurrentFocus=Window{ "+qa.PKG+"/.Game}"
@@ -84,6 +88,7 @@ class Device:
             return qa.AUTO+("\n"+qa.MANUAL+".bak" if self.fault=="manual_slot" else "")
         if a[:2]==("logcat","-d"):
             if "-b" not in a:
+                if self.fault=="late_pid": self.process="999"
                 if self.fault=="log_failure": raise subprocess.CalledProcessError(2,a)
                 if self.fault=="runtime": return "SCRIPT ERROR: fixture"
             return "am_anr "+qa.PKG if self.fault=="anr" and "-b" in a else ""
@@ -166,11 +171,11 @@ class PendingHostTests(unittest.TestCase):
                     if cancel_with_back:
                         expected["captures"]=trial.back_action.capture_receipt(out,"cancel_a")
                     self.assertEqual(action,expected)
-                    self.assertEqual(len(receipt["focus"]),42 if cancel_with_back else 28)
+                    self.assertEqual(len(receipt["focus"]),43 if cancel_with_back else 29)
                     self.assertTrue((out/"final-logcat.txt").exists())
                     self.assertEqual(receipt["stop_evidence"],qa.validate_stopped(out))
-                    if cancel_with_back:
-                        self.assertEqual(receipt["terminal_evidence"],trial.back_action.terminal_receipt(out))
+                    self.assertEqual(receipt["terminal_evidence"],trial.back_action.terminal_receipt(out))
+                    self.assertEqual(json.loads((out/"focus-final.json").read_text())["pid"],"333")
                     self.assertEqual(receipt["startup_sha256"],trial.sha((out/"startup-preflight.json").read_bytes()))
                     trial.validate_startup(json.loads((out/"startup-preflight.json").read_text()))
                     self.assertEqual(receipt["original_pid"],"111")
@@ -224,6 +229,12 @@ class PendingHostTests(unittest.TestCase):
     def test_force_stop_error_stderr(self): self.exercise("stop_error_stderr","Force-stop absence not confirmed",cancel_with_back=True)
     def test_final_log_read_failure(self): self.exercise("log_failure","returned non-zero exit status 2",cancel_with_back=True)
     def test_final_log_runtime_error(self): self.exercise("runtime","Runtime error",cancel_with_back=True)
+    def test_final_pid_changed(self):
+        for back in (False,True):
+            with self.subTest(back=back): self.exercise("late_pid","Final pending-order process changed",cancel_with_back=back)
+    def test_final_activity_changed(self):
+        for back in (False,True):
+            with self.subTest(back=back): self.exercise("final_activity","foreground activity changed",cancel_with_back=back)
 
     def test_full_producer_to_audit_both_cancellation_modes(self):
         # Use the real frame recognizer and audit, not the simplified frame
@@ -253,7 +264,7 @@ class PendingHostTests(unittest.TestCase):
                     result=audit.audit(apk,path,out,cancel_with_back=back,require_trace=True)
                     self.assertEqual(result["checkpoints"],15)
                     self.assertEqual(len(result["frames"]),12)
-                    self.assertEqual(result["focus_samples"],102 if back else 88)
+                    self.assertEqual(result["focus_samples"],103 if back else 89)
                     self.assertEqual(result["taps"],13 if back else 14)
                     if back:
                         self.assertEqual(result["back_events"],1)

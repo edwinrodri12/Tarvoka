@@ -110,8 +110,7 @@ def run(apk,reference,out,*,cancel_with_back=False):
         component=qa.string("shell","cmd","package","resolve-activity","--brief","-a",
                             "android.intent.action.MAIN","-c","android.intent.category.LAUNCHER",qa.PKG).splitlines()[-1]
         qa.require(component.startswith(qa.PKG+"/"),"Launcher mismatch")
-        if cancel_with_back:
-            (out/"launcher.txt").write_text(component+"\n")
+        (out/"launcher.txt").write_text(component+"\n")
         qa.adb("shell","settings","put","secure","immersive_mode_confirmations","confirmed")
         qa.adb("logcat","-c")
         startup=settle_install(out)
@@ -171,8 +170,7 @@ def run(apk,reference,out,*,cancel_with_back=False):
         (out/"background-activities.txt").write_text(activity)
         back_action.background_component(activity)
         background_pid=qa.pid()
-        if cancel_with_back:
-            (out/"background-pid.txt").write_text(background_pid+"\n")
+        (out/"background-pid.txt").write_text(background_pid+"\n")
         qa.require(background_pid==original and launch("resume")==original,"Resume restarted game")
         frame("battle-resumed-pending",original,pending)
         guard("resumed-a",baseline)
@@ -208,20 +206,22 @@ def run(apk,reference,out,*,cancel_with_back=False):
         b=qa.wait_save(qa.AUTO,ref["after_b"],out,"after_b")
         frame("battle-committed-b",cold)
         guard("committed-b",b)
+        final=qa.focus(cold,out/"focus-final.json")
+        back_action.require_foreground(final,component)
         events=qa.string("logcat","-d","-b","events","-v","brief")
         (out/"events.txt").write_text(events)
         qa.require(not any(qa.PKG in l and re.search(r"am_crash|am_anr",l) for l in events.splitlines()),"Crash/ANR")
         log=qa.string("logcat","-d","-v","brief")
         (out/"final-logcat.txt").write_text(log)
         qa.require(not re.search(r"SCRIPT ERROR:|Parse Error:|Assertion failed|FATAL EXCEPTION",log),"Runtime error")
+        qa.require(qa.pid()==cold,"Final pending-order process changed")
         receipt=dict(**action_contract,status="PASS",physical_phone=False,original_pid=original,cold_pid=cold,
                      focus=focus_proof.manifest(out),
                      startup_sha256=startup,
                      apk_sha256=sha(apk.read_bytes()),reference_sha256=sha(reference.read_bytes()),
                      states={k:sha(v) for k,v in zip(STATES,(baseline,a,b))},checkpoints=checkpoints,
                      manual_slot_absent=True,stop_evidence=stop_evidence)
-        if cancel_with_back:
-            receipt["terminal_evidence"]=back_action.terminal_receipt(out)
+        receipt["terminal_evidence"]=back_action.terminal_receipt(out)
         (out/"pending-order-receipt.json").write_text(json.dumps(receipt,indent=2))
         print("PASS Android pending orders: cancel, same-PID confirmation, cold discard, two moves")
         if cancel_with_back:
