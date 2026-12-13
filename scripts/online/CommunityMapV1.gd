@@ -67,7 +67,10 @@ static func encode(data: Dictionary) -> String:
 static func decode(raw: String) -> Dictionary:
     if raw.to_utf8_buffer().size() > MAX_BYTES:
         return {}
-    var data: Variant = JSON.parse_string(raw)
+    var parser := JSON.new()
+    if parser.parse(raw) != OK:
+        return {}
+    var data: Variant = parser.data
     if not data is Dictionary or not validate(data):
         return {}
     # Normalize whole JSON numbers without coercing invalid source values.
