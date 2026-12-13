@@ -2,10 +2,7 @@ name: TARVOKA A06 and A08 exact combined native QA
 on:
   push:
     branches: ['integration/a06-a08-combined-staging-20261213']
-    paths:
-      - '.github/workflows/a06-combined-native.yml'
-      - 'tools/run_a06_combined_qa.py'
-      - 'tools/a06_qa_matrix.py'
+    # Certify every exact staging head; test-only fixes must also run.
   workflow_dispatch:
 permissions:
   contents: read

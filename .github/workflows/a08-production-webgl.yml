@@ -2,7 +2,7 @@ name: TARVOKA A08 production default focal real WebGL
 on:
   push:
     branches: ['qa/a08-production-webgl-20261212', 'release/a08-v1110-integration-20261212']
-    paths: ['scripts/ui/A08*.gd','scripts/ui/BastionStudioAdapter.gd','tools/*a08*','tests/test_a08_production.gd','tests/test_a08_six_finish_bastion_matrix.gd','.github/workflows/a08-production-webgl.yml','.github/workflows/tarvoka-3d-pages.yml']
+    # Re-certify every exact release/QA head, including main-only reconciliations.
 concurrency:
   group: a08-production-webgl-${{ github.ref }}
   cancel-in-progress: true

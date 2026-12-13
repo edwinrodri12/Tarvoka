@@ -80,7 +80,7 @@ func _run()->void:
         studio.call("_studio_run_animation","a08_lod%d"%lod)
         actor=studio.get("model_root") as Node3D
         bomber_valid(studio,actor,lod)
-        var saved_bomber:=weakref(actor)
+        var saved_bomber:WeakRef=weakref(actor)
         actor=await select_role(studio,"transport_heli")
         transport_valid(studio,actor,13,0)
         await process_frame
@@ -105,7 +105,7 @@ func _run()->void:
         studio.call("_a06_tick",0.5,actor,"load",0)
         var after:Dictionary=studio.call("_a06_web_controls_snapshot")
         check(after["last"]["serial"]==before["last"]["serial"]+1 and after["last"]["action"]=="a06_load" and after["last"]["peak_ramp"]>2.0 and after["state"]["ramp"]>2.0,"native ramp telemetry")
-        var saved_transport:=weakref(actor)
+        var saved_transport:WeakRef=weakref(actor)
         actor=await select_role(studio,"bomber")
         bomber_valid(studio,actor,lod)
         await process_frame
