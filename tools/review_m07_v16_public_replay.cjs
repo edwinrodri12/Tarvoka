@@ -57,9 +57,9 @@ function audit(m, hashes, native, receipt, pre, pub, commit) {
     for(const d of [0,3])need(stable.every(p=>map.get('1280:'+d).r.info[p]===map.get('844:'+d).r.info[p]),'desktop/mobile model mismatch');
     return map;
   }
-  const a=rows(pre,false),b=rows(pub,true);
-  for(const [k,v] of a)need(stable.every(p=>v.r.info[p]===b.get(k).r.info[p]),'predeploy/public model mismatch');
-  return {source_commit:commit,bundle_sha256:m.bundle_sha256,profile,native_budget:budget,matched_native_art:5,verified_sources:8,predeploy_cases:4,public_cases:4,manual_selector_cases:4,scope:'Offline extracted evidence consistency only; independently verify artifact digests, native audit, PCK and successful CI. Not live or artistic approval.'};
+  const a=rows(pre,false),b=pub===null?null:rows(pub,true);
+  if(b)for(const [k,v] of a)need(stable.every(p=>v.r.info[p]===b.get(k).r.info[p]),'predeploy/public model mismatch');
+  return {source_commit:commit,bundle_sha256:m.bundle_sha256,profile,native_budget:budget,matched_native_art:5,verified_sources:8,predeploy_cases:4,public_cases:b?4:0,manual_selector_cases:b?4:2,mode:b?'predeploy-public-cross-check':'predeploy-only-public-not-verified',scope:'Offline extracted evidence consistency only; independently verify artifact digests, native audit, PCK and successful CI. Not live or artistic approval.'};
 }
 
 function selfTest(){
@@ -74,16 +74,18 @@ function selfTest(){
   }))}
   const args=()=>JSON.parse(JSON.stringify([m,hashes,hashes,receipt,cases(false),cases(true),commit]));
   if(audit(...args()).public_cases!==4)throw Error('positive fixture');
+  const pending=args();pending[5]=null;const preOnly=audit(...pending);
+  if(preOnly.public_cases!==0||preOnly.manual_selector_cases!==2||preOnly.mode!=='predeploy-only-public-not-verified')throw Error('predeploy-only claimed public evidence');
   const changes=[a=>delete a[0].m07_inspection_profile,a=>a[1][paths[2]]=H(99),a=>a[2][paths[4]]=H(99),a=>a[3].states[2].candidate_triangles=6500,a=>a[3].states[3]=a[3].states[0],a=>a[4].pop(),a=>a[4][0].row.inspection.m07_inspection_profile='legacy',a=>a[5][0].row.url=a[4][0].row.url,a=>a[5][0].row.url+='&dano=0',a=>a[4][0].row.direct_info.polished_glass=6,a=>a[5][1].row.info.intentional_visible_smoke_quads=3,a=>a[5][0].row.info.inspection_envelope.max_depth=20,a=>a[5][0].row.info.compact_panel.min_touch_height=43,a=>a[5][0].row.manual_selection.returned_model='2',a=>a[5][1].row.manual_selection={},a=>a[4][0].frame.rgb=H(99),a=>{a[5][1].frame.rgb=a[5][0].frame.rgb;a[5][1].row.rgb_sha256=a[5][0].frame.rgb},a=>{a[5][0].row.info.triangles++;a[5][0].row.direct_info.triangles++},a=>{for(const i of [0,2]){a[5][i].row.info.triangles++;a[5][i].row.direct_info.triangles++}},a=>a[5][0].row.errors=['Parse Error'],a=>a[5][0].row.bundle_sha256=H(90),a=>a[4][0].row.info.same_viewport=false];
   for(const [i,change] of changes.entries()){const a=args();change(a);let rejected=false;try{audit(...a)}catch{rejected=true}if(!rejected)throw Error('accepted invalid fixture '+i)}
-  return {positive:1,negative:changes.length};
+  return {positive:2,negative:changes.length};
 }
 
 function main(){
   const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
   const sha=data=>crypto.createHash('sha256').update(data).digest('hex');
   const [nativeDir,preDir,publicDir,commit]=process.argv.slice(2);
-  if(!commit||process.argv.length!==6)throw Error('usage: node tools/review_m07_v16_public_replay.cjs NATIVE_DIR PREDEPLOY_DIR PUBLIC_DIR SOURCE_COMMIT');
+  if(!commit||process.argv.length!==6)throw Error('usage: node tools/review_m07_v16_public_replay.cjs NATIVE_DIR PREDEPLOY_DIR PUBLIC_DIR|--predeploy-only SOURCE_COMMIT');
   const {PNG}=require('pngjs');
   const read=(dir,name)=>{const p=path.join(dir,name),s=fs.lstatSync(p);if(!s.isFile()||s.size>16000000)throw Error('invalid evidence file '+p);return fs.readFileSync(p)};
   const json=(dir,name)=>JSON.parse(read(dir,name).toString('utf8'));
@@ -111,7 +113,7 @@ function main(){
       return {row,frame:{width:png.width,height:png.height,png:sha(data),rgb:sha(rgb)}};
     });
   }
-  console.log(JSON.stringify(audit(manifest,hashes,native,json(nativeDir,'receipt.json'),records(preDir),records(publicDir),commit),null,2));
+  console.log(JSON.stringify(audit(manifest,hashes,native,json(nativeDir,'receipt.json'),records(preDir),publicDir==='--predeploy-only'?null:records(publicDir),commit),null,2));
 }
 module.exports={audit,selfTest};
 if(require.main===module){try{if(process.argv.includes('--self-test'))console.log(JSON.stringify(selfTest()));else main()}catch(e){console.error(e.message);process.exitCode=1}}
