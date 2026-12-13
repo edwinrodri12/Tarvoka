@@ -16,15 +16,20 @@ class AndroidAuditTests(unittest.TestCase):
         (self.p/'device_sdk.txt').write_text('33')
         self.report={'source_commit':self.commit,'platform':'Android','architecture':'x86_64','failures':[], 'engine':{'major':4,'minor':3},'adapter':'fixture','viewport':[400,300],'scope':'synthetic','rows':[{'faction':i,'poses':36,'damage':5,'triangle_delta':212,'parts':29,'tracked':90,'textures':39,'texture_bytes':1987895,'exact_mixed':True,'retained':0,'exact_warm':True} for i in range(8)],'group':{'actors':8,'tracked':720,'retained':0,'texture_bytes':15903160,'exact_return':True,'base_frame_ms':[10]*30,'candidate_frame_ms':[12]*30}}
         self.write()
-        original=Image.new('RGBA',(400,300))
-        for i in range(64):original.putpixel((i,0),(i,64,128,255))
-        arm=original.copy();arm.paste((0,255,0,255),(10,20,20,30))
-        full=arm.copy();full.paste((255,0,0,255),(30,40,40,50))
-        mapping={'original':original,'candidate':full,'warm':full,'restored':original,'warm_again':full,'arm':arm,'mixed_full':full,'mixed_restored':arm,'final':original}
-        for i in range(8):
-            for state in STATES:mapping[state].save(self.runtime/f'f{i}_{state}.png')
-        for state in ('original','candidate','restored'):mapping[state].save(self.runtime/f'eight_{state}.png')
-        original.save(self.p/'device-screen.png')
+        for i in range(9):
+            original=Image.new('RGBA',(400,300))
+            for j in range(64):original.putpixel((j,0),(j,64,128,255))
+            # Stable faction distinction shared by base/arm/full. The ninth
+            # fixture represents the separately framed concurrent group.
+            original.paste((i*20,100,200,255),(60,60,80,80))
+            arm=original.copy();arm.paste((0,255,0,255),(10,20,20,30))
+            full=arm.copy();full.paste((255,0,0,255),(30,40,40,50))
+            mapping={'original':original,'candidate':full,'warm':full,'restored':original,'warm_again':full,'arm':arm,'mixed_full':full,'mixed_restored':arm,'final':original}
+            if i<8:
+                for state in STATES:mapping[state].save(self.runtime/f'f{i}_{state}.png')
+            else:
+                for state in ('original','candidate','restored'):mapping[state].save(self.runtime/f'eight_{state}.png')
+                original.save(self.p/'device-screen.png')
     def write(self):
         (self.runtime/'receipt.json').write_text(json.dumps(self.report))
     def run_audit(self):return audit(self.p,self.commit,self.apk)
@@ -41,6 +46,16 @@ class AndroidAuditTests(unittest.TestCase):
     def test_wrong_partial_restore(self):
         shutil.copyfile(self.runtime/'f2_original.png',self.runtime/'f2_mixed_restored.png')
         with self.assertRaisesRegex(ValueError,'restoration mixed_restored'):self.run_audit()
+    def test_duplicate_faction_raster(self):
+        # Different encoded PNG hashes must not conceal duplicate pixels.
+        for state in STATES:
+            with Image.open(self.runtime/f'f0_{state}.png') as im:
+                im.save(self.runtime/f'f7_{state}.png',compress_level=1)
+        with self.assertRaisesRegex(ValueError,'duplicate faction raster'):self.run_audit()
+    def test_single_actor_substituted_for_group(self):
+        for state in ('original','candidate','restored'):
+            shutil.copyfile(self.runtime/f'f0_{state}.png',self.runtime/f'eight_{state}.png')
+        with self.assertRaisesRegex(ValueError,'group aliases single actor'):self.run_audit()
     def test_missing_png(self):
         (self.runtime/'f7_final.png').unlink()
         with self.assertRaisesRegex(ValueError,'image inventory'):self.run_audit()

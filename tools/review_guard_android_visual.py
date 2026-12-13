@@ -31,6 +31,7 @@ def audit(root,commit,apk):
     expected={f'f{i}_{k}.png' for i in range(8) for k in STATES}|{'eight_original.png','eight_candidate.png','eight_restored.png'}
     need({x.name for x in runtime.glob('*.png')}==expected,'exact image inventory')
     hashes={}
+    faction_pixels={k:set() for k in ('original','candidate','arm')}
     def load(name):
         file=runtime/name
         hashes[name]=hashlib.sha256(file.read_bytes()).hexdigest()
@@ -42,6 +43,10 @@ def audit(root,commit,apk):
     # Retain at most three reference images and one comparison at a time.
     for i in range(8):
         a,b,arm=(load(f'f{i}_{k}.png') for k in ('original','candidate','arm'))
+        for state,frame in zip(('original','candidate','arm'),(a,b,arm)):
+            pixels=hashlib.sha256(frame.tobytes()).hexdigest()
+            need(pixels not in faction_pixels[state],'duplicate faction raster '+state)
+            faction_pixels[state].add(pixels)
         for first,second in ((a,b),(a,arm),(arm,b)):
             need(changed(first,second)>=16,'missing rendered layer contribution')
         for k,reference in (('restored',a),('final',a),('warm',b),('warm_again',b),('mixed_full',b),('mixed_restored',arm)):
@@ -49,6 +54,8 @@ def audit(root,commit,apk):
         del a,b,arm
     a,b,c=(load(f'eight_{k}.png') for k in ('original','candidate','restored'))
     need(changed(a,b)>=16 and changed(a,c)==0,'eight actual actors rendered and exact returned')
+    for state,frame in (('original',a),('candidate',b)):
+        need(hashlib.sha256(frame.tobytes()).hexdigest() not in faction_pixels[state],'group aliases single actor '+state)
     g=r['group']
     need(g['actors']==8 and g['tracked']==sum(x['tracked'] for x in rows) and g['retained']==0 and g['texture_bytes']==15903160 and g['exact_return'] is True,'concurrent lifecycle')
     stats={}
@@ -59,7 +66,7 @@ def audit(root,commit,apk):
         stats[key]={'samples':len(v),'median_ms':statistics.median(v),'p95_ms':s[math.ceil(.95*len(s))-1],'maximum_ms':max(v)}
     with Image.open(p/'device-screen.png') as im:need(im.format=='PNG' and im.width>im.height,'ADB device screenshot')
     need(set(hashes)==expected,'complete independently decoded inventory')
-    return {'source_commit':commit,'apk_sha256':digest,'frames':len(expected),'exact_warm_returns':9,'exact_partial_returns':8,'exact_original_returns':9,'adapter':r['adapter'],'viewport':viewport,'rows':rows,'group':{k:v for k,v in g.items() if not k.endswith('_frame_ms')},'frame_wall_time':stats,'hashes':hashes,'scope':r['scope']}
+    return {'source_commit':commit,'apk_sha256':digest,'frames':len(expected),'distinct_faction_rasters':{k:len(v) for k,v in faction_pixels.items()},'exact_warm_returns':8,'exact_partial_returns':8,'exact_original_returns':9,'adapter':r['adapter'],'viewport':viewport,'rows':rows,'group':{k:v for k,v in g.items() if not k.endswith('_frame_ms')},'frame_wall_time':stats,'hashes':hashes,'scope':r['scope']}
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('root');p.add_argument('--commit',required=True);p.add_argument('--apk',required=True)
     a=p.parse_args();print(json.dumps(audit(a.root,a.commit,a.apk),indent=2))
