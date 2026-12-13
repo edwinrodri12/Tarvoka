@@ -59,6 +59,17 @@ static func _plate_detail(kind:String,zone:int,x:int,y:int)->Vector2:
     var u:float=float(x)/119.0
     var v:float=float(y)/119.0
     if kind=="deck":
+        # The top faces use a broad service-wear footprint that survives
+        # downsampling: two traffic lanes, restrained perimeter grime and
+        # two transverse plate joints. Keep side-facing tiles unchanged.
+        if zone==2:
+            var distance:float=minf(absf(u-0.32),absf(u-0.68))
+            var lanes:float=1.0-smoothstep(0.028,0.105,distance)
+            var traffic:float=lanes*(0.82+0.18*cos(TAU*(v*2.2+0.17)))
+            var perimeter:float=1.0-smoothstep(0.025,0.12,minf(u,1.0-u))
+            var joint:float=maxf(_ridge(v,0.25,0.016),_ridge(v,0.75,0.016))
+            return Vector2(-0.16*traffic-0.055*perimeter-0.095*joint,
+                -0.075*traffic+0.04*perimeter+0.045*joint)
         var tracks:float=maxf(_ridge(u,0.32,0.065),_ridge(u,0.68,0.065))
         var wear:float=tracks*(0.65+0.35*cos(TAU*(v*2.2+0.17)))
         # Worn tracks retain their roughness response but use a restrained
