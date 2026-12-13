@@ -1,0 +1,87 @@
+name: TARVOKA isolated exact support instancing
+on:
+  push:
+    branches: ['qa/support-exact-instancing-20261213']
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    if: github.ref == 'refs/heads/qa/support-exact-instancing-20261213'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Compare exact original geometry and instanced renders
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
+          out=build/qa/support-tactical-preflight
+          mkdir -p "$out"
+          sha256sum scripts/ui/G15*.gd scripts/ui/G16*.gd scripts/ui/UnitModels3D.gd tests/diagnose_support_tactical_art.gd tests/diagnose_support_exact_instancing.gd > "$out/source.sha256"
+          engine=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 180s "$engine" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          timeout 420s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 "$engine" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/diagnose_support_exact_instancing.gd 2>&1 | tee "$out/instances.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/instances.log"; then exit 1; fi
+          grep -Fxq 'PASS SUPPORT EXACT INSTANCING: 72 poses, 16 paired captures and restored original rigs' "$out/instances.log"
+          sha256sum -c "$out/source.sha256"
+          /usr/bin/python3 - <<'PY'
+          import json,os,statistics,hashlib
+          from pathlib import Path
+          from PIL import Image,ImageChops
+          p=Path('build/qa/support-tactical-preflight')
+          r=json.loads((p/'instances.json').read_text())
+          assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['diagnosis_only'] is True and r['failures']==0
+          roles={'G15':['idle','move','jam','damage'],'G16':['idle','move','resupply','hit']}
+          expected={(code,f,pose) for code,poses in roles.items() for f in range(-1,8) for pose in poses}
+          assert len(r['records'])==72 and {(x['code'],x['faction'],x['pose']) for x in r['records']}==expected
+          summary={}
+          pairs={}
+          expected_png=set()
+          for c,poses in roles.items():
+              for pose in poses:
+                  rows=[x for x in r['records'] if x['code']==c and x['pose']==pose]
+                  for x in rows:
+                      assert x['source_triangles']==x['instance_triangles']
+                      assert x['groups']==len(x['group_sizes']) and all(n>=2 for n in x['group_sizes'])
+                      assert x['hidden_sources']==sum(x['group_sizes'])
+                      assert 0<x['candidate_render_nodes']==x['original_nodes']-x['hidden_sources']+x['groups']<=x['original_nodes']
+                  name=f'instances-{c.lower()}-{pose}'
+                  orig=p/(name+'-original.png')
+                  cand=p/(name+'-candidate.png')
+                  expected_png.update([orig.name,cand.name])
+                  a=Image.open(orig).convert('RGB')
+                  b=Image.open(cand).convert('RGB')
+                  assert a.size==b.size==(960,720)
+                  assert len(a.getcolors(maxcolors=960*720))>128 and len(b.getcolors(maxcolors=960*720))>128
+                  diff=ImageChops.difference(a,b)
+                  pixels=list(diff.getdata())
+                  changed=sum(max(rgb)>8 for rgb in pixels)
+                  mae=sum(sum(rgb) for rgb in pixels)/(3*len(pixels))
+                  pairs[name]={'fraction_pixels_delta_gt_8':changed/len(pixels),'mean_absolute_channel_error':mae,'original_sha256':hashlib.sha256(orig.read_bytes()).hexdigest(),'candidate_sha256':hashlib.sha256(cand.read_bytes()).hexdigest()}
+                  summary[c+'-'+pose]={'original_nodes_median':statistics.median(x['original_nodes'] for x in rows),'candidate_nodes_median':statistics.median(x['candidate_render_nodes'] for x in rows),'groups_median':statistics.median(x['groups'] for x in rows)}
+          assert len(r['captures'])==16 and set(r['captures'])==expected_png
+          # A diagnostic may identify an unsuitable candidate: report visual
+          # difference rather than treating structural success as approval.
+          acceptable=all(v['fraction_pixels_delta_gt_8']<=0.005 and v['mean_absolute_channel_error']<=0.5 for v in pairs.values())
+          report={'source_commit':r['source_commit'],'diagnosis_only':True,'visual_threshold_met':acceptable,'metrics':summary,'pairs':pairs}
+          (p/'instances-independent.json').write_text(json.dumps(report,indent=2)+'\n')
+          print('PASS exact instancing receipts and independent image comparison')
+          print(json.dumps(report,sort_keys=True))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: support-exact-instancing
+          path: build/qa/support-tactical-preflight/
+          retention-days: 14
