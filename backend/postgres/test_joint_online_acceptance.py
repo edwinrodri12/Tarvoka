@@ -25,6 +25,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 from online_process_acceptance import Host, blank_map, free_port
 from authority_worker import PostgresStore, submit
 from godot_process_engine import GodotProcessEngine
+from persistent_engine import PersistentEngine
 from projection_worker import view_match
 from match_service import MatchService
 from token_verifier import TokenVerifier
@@ -78,9 +79,19 @@ def assert_counts(match, revision):
     assert row == (revision, revision), row
 
 
-def run(binary, root):
-    engine = GodotProcessEngine([str(binary),"--headless","--path",str(root),"--script",
-                                  "res://scripts/online/TrustedOrderWorkerV1.gd","--"])
+def run(binary, root, persistent=False):
+    if persistent:
+        command = [str(binary),"--headless","--max-fps","60","--path",str(root),"--script",
+                   "res://scripts/online/PersistentOrderWorkerV1.gd","--"]
+        with PersistentEngine(command,size=2,acquire_timeout=2) as engine:
+            run_with_engine(binary,root,engine)
+    else:
+        engine = GodotProcessEngine([str(binary),"--headless","--path",str(root),"--script",
+                                     "res://scripts/online/TrustedOrderWorkerV1.gd","--"])
+        run_with_engine(binary,root,engine)
+
+
+def run_with_engine(binary, root, engine):
     store = PostgresStore(service_connection)
     snapshot = fixture_snapshot(binary, root)
     actors = [str(uuid.uuid4()) for _ in range(2)]
@@ -224,5 +235,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--godot",type=Path,required=True)
     parser.add_argument("--root",type=Path,default=ROOT)
+    parser.add_argument("--persistent",action="store_true")
     args = parser.parse_args()
-    run(args.godot.resolve(),args.root.resolve())
+    run(args.godot.resolve(),args.root.resolve(),persistent=args.persistent)
