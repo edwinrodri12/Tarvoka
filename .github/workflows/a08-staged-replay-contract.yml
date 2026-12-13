@@ -1,0 +1,25 @@
+name: TARVOKA A08 staged seven-mode replay contract
+on:
+  push:
+    branches: ['staging/a08-seven-guard-reconciled-20261209']
+    paths: ['.github/workflows/a08-staged-replay-contract.yml','.github/workflows/tarvoka-3d-pages.yml','tools/test_a08_export_finish_identity.py','tools/check_a08_ventral_webgl.cjs','tools/check_a08_shared_webgl.cjs','tools/test_a08_replay_archive_contract.py']
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate exact pre-deploy and public replay contract
+        run: |
+          set -euo pipefail
+          python3 tools/test_a08_export_finish_identity.py -v
+          python3 tools/build_a08_navigation_fixtures.py
+          node --check tools/check_a08_shared_webgl.cjs
+          node --check tools/check_a08_ventral_webgl.cjs
+          npm install --no-save playwright-core pngjs
+          node tools/test_a08_ventral_webgl_contract.cjs
+          python3 tools/test_a08_replay_archive_contract.py
