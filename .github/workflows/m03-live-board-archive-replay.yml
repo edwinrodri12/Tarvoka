@@ -1,0 +1,40 @@
+name: TARVOKA isolated M03 live board exact archive replay
+on:
+  push:
+    branches: [qa/m03-live-board-exact-archive-20261212]
+    paths: ['.github/workflows/m03-live-board-archive-replay.yml','tools/review_m03_live_board_archive.py','tools/test_review_m03_live_board_archive.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: fd3848e81c3b8970513b0eda5efb2ff0590a5ac0
+          path: original
+          persist-credentials: false
+      - name: Verify both independent contracts
+        run: |
+          python3 -B -m unittest discover -s tools -p 'test_verify_m03_android_live_board.py' -v
+          python3 -B -m unittest discover -s tools -p 'test_review_m03_live_board_archive.py' -v
+      - name: Replay actual historical Android archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m03-live-board-replay
+          gh api /repos/${{ github.repository }}/actions/artifacts/16649086497/zip > /tmp/m03-live-board.zip
+          python3 -B tools/review_m03_live_board_archive.py /tmp/m03-live-board.zip --sha 8fc464e271287a231d58692c1d0d4fbaf3b0bccd00917d576ca993dfc6fd78dc --source original --commit fd3848e81c3b8970513b0eda5efb2ff0590a5ac0 | tee build/qa/m03-live-board-replay/report.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-live-board-exact-archive-replay
+          path: build/qa/m03-live-board-replay/
+          if-no-files-found: warn
+          retention-days: 14
