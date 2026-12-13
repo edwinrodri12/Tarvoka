@@ -3,9 +3,7 @@ class_name TarvokaBattleMinimap
 
 # Camera navigation only. Never issues tactical commands, marks explored
 # cells, changes fog visibility or touches the battle/save state.
-const Visibility = preload("res://scripts/core/Visibility.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
-const ReviewVisibility = preload("res://scripts/ui/BattleReviewVisibility.gd")
 const VisualStyle = preload("res://scripts/ui/VisualStyle.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const Winter = preload("res://scripts/ui/WinterBattleBiome.gd")
@@ -98,10 +96,10 @@ static func safe_snapshot(state: Dictionary, viewer: int = 0,
     if viewer not in [0,1] or not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]):
         result["size"] = Vector2i.ZERO
         return result
-    var fog: bool = ReviewVisibility.fog_active(state)
-    var sight: Dictionary = Visibility.sight_snapshot(state,viewer) if fog else {}
-    var visible: Dictionary = sight.get("visible",{})
-    var explored: Dictionary = sight.get("explored",{})
+    var context: Dictionary = TacticalAlerts.build_minimap_context(state,viewer,vs_ai)
+    var fog: bool = context["fog"]
+    var visible: Dictionary = context["visible"]
+    var explored: Dictionary = context["explored"]
     for y in range(dims.y):
         for x in range(dims.x):
             var cell := Vector2i(x,y)
@@ -112,15 +110,7 @@ static func safe_snapshot(state: Dictionary, viewer: int = 0,
                 "kind":str(state["terrain"][y][x]) if is_known else "unknown",
                 "visible":is_visible,"explored":is_known
             })
-    var units: Variant = state.get("units")
-    for unit in (units if units is Array else []):
-        if not unit is Dictionary or not unit.get("id") is String or unit["id"].is_empty() or not unit.get("hp") is int or unit["hp"] <= 0 or not unit.get("faction") is int or unit["faction"] not in [0,1] or not unit.get("pos") is Vector2i or not Rules.inside(unit["pos"],state["terrain"]):
-            continue
-        var cell: Vector2i = unit["pos"]
-        var faction: int = unit["faction"]
-        if faction != viewer and fog and not visible.has(cell):
-            continue
-        result["units"].append({"pos":cell,"faction":faction})
+    result["units"] = context["units"]
     # Preserve the existing explored-only minimap contract. Unknown or
     # malformed owners use the same uncolored marker as a hidden owner;
     # never coerce a string/bool to a visible faction color.
@@ -150,7 +140,7 @@ static func safe_snapshot(state: Dictionary, viewer: int = 0,
     # This snapshot is cached alongside terrain, never on camera panning.
     if state.has("camps"):
         result["camps"]=CampOverlay.snapshots(state,viewer,visible)
-    result["alerts"] = TacticalAlerts.build(state,viewer,vs_ai).get("markers",[])
+    result["alerts"] = context["markers"]
     return result
 
 static func viewport_corners(canvas_size: Vector2, state: Dictionary,
