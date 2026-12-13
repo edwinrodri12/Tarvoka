@@ -2,6 +2,7 @@ import io
 import json
 from pathlib import Path
 import tempfile
+import tarfile
 import unittest
 from zipfile import ZipFile
 
@@ -51,6 +52,41 @@ class ReleaseLink(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             result=audit(*self.fixture(Path(root)))
             self.assertEqual((result['matched_art_sources'],result['compiled_resources'],result['browser_cases']),(5,16,4))
+
+    def test_merged_pages_with_explicit_native_checkout(self):
+        with tempfile.TemporaryDirectory() as root:
+            commit, inputs = self.fixture(Path(root))
+            native_commit = 'c'*40
+            for kind in ('native', 'comparison', 'frame'):
+                path, _ = inputs[kind]
+                with ZipFile(path) as z:
+                    entries = {name: z.read(name) for name in z.namelist()}
+                entries['checkout.txt'] = native_commit.encode()
+                with ZipFile(path, 'w') as z:
+                    for name, data in entries.items(): z.writestr(name, data)
+                inputs[kind] = (path, sha(path.read_bytes()))
+            path, _ = inputs['preview']
+            with ZipFile(path) as z:
+                entries = {name: z.read(name) for name in z.namelist()}
+            payload = io.BytesIO()
+            with tarfile.open(fileobj=payload, mode='w') as tar:
+                for name, data in entries.items():
+                    item = tarfile.TarInfo('./' + name)
+                    item.size = len(data)
+                    tar.addfile(item, io.BytesIO(data))
+            with ZipFile(path, 'w') as z:
+                z.writestr('artifact.tar', payload.getvalue())
+            inputs['preview'] = (path, sha(path.read_bytes()))
+            with self.assertRaisesRegex(ValueError, 'native checkout mismatch'):
+                audit(commit, inputs)
+            result = audit(commit, inputs, native_commit)
+            self.assertEqual((result['source_commit'], result['native_commit'], result['package_format']),
+                             (commit, native_commit, 'pages-tar'))
+            with ZipFile(path, 'a') as z:
+                z.writestr('index.pck', entries['index.pck'])
+            inputs['preview'] = (path, sha(path.read_bytes()))
+            with self.assertRaisesRegex(ValueError, 'ambiguous package format'):
+                audit(commit, inputs, native_commit)
 
     def test_mixed_evidence(self):
         for defect, error in [('art','art source mismatch'),('frame','frame helper source mismatch'),('counts','visible geometry mismatch'),('rgb','RGB digest mismatch'),('pck','PCK SHA mismatch')]:
