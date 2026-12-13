@@ -75,13 +75,13 @@ class AuditTests(unittest.TestCase):
         for stage,pid in (("initial","111"),("resume","111"),("cold","333")):
             (root/("launch-"+stage+"-start.txt")).write_text("Status: ok\n")
             (root/("launch-"+stage+"-pid.txt")).write_text(pid+"\n")
-        write(root/"active-battle-receipt.json",dict(schema=2,status="PASS",physical_phone=False,
+        write(root/"active-battle-receipt.json",dict(schema=3,status="PASS",physical_phone=False,network={"mode":"normal","snapshots":{}},
               apk_sha256=apk_sha,original_pid="111",cold_pid="333",saves=saved,checkpoints=checks,
               startup=audit.audit_startup(root,"111","333")))
         for name,value in {"device-qemu.txt":"1\n0","device-abis.txt":"x86_64,x86","device-sdk.txt":"33",
                            "initial-packages.txt":"","install.txt":"Success","launcher.txt":qa.PKG+"/.Game",
                            "background-activities.txt":"mResumedActivity: com.android.launcher/.Home",
-                           "events.txt":"","final-logcat.txt":""}.items():
+                           "events.txt":"","final-logcat.txt":"","network-mode.txt":"normal\n"}.items():
             (root/name).write_text(value)
         for mode in ("home","command","battle"): pattern(cls.template/(mode+".png"),mode)
         for stage,(previous,changed) in audit.STAGES.items():

@@ -13,9 +13,10 @@ from pathlib import Path
 from PIL import Image
 
 import android_active_battle_lifecycle as qa
+from android_battle_network import audit_network
+from android_qa_startup import audit_startup
 from check_android_playable_frames import inspect
 from check_android_menu_transition import difference_fraction
-from android_qa_startup import audit_startup
 
 APK = "TARVOKA-playable-emulator-qa.apk"
 STAGES = {
@@ -95,7 +96,7 @@ def verified_trace(root, stage, expected_pid, reference, changed):
     return dict(sha256=digest(final), samples=len(rows), delta=rows[-1]["delta"])
 
 
-def audit(checkout, apk_dir, active):
+def audit(checkout, apk_dir, active, network_mode="normal"):
     require(re.fullmatch(r"[0-9a-f]{40}",checkout), "Full checkout SHA required")
     for name in ("source_commit.txt","main-source.sha256","apk.sha256",
                  "battle-reference.sha256","battle-reference.json"):
@@ -110,9 +111,10 @@ def audit(checkout, apk_dir, active):
     ref = qa.load_reference(active / "battle-reference.json")
     root = active / "android"
     receipt = load(root / "active-battle-receipt.json")
-    require(receipt["schema"] == 2 and receipt["status"] == "PASS"
+    require(receipt["schema"] == 3 and receipt["status"] == "PASS"
             and receipt["physical_phone"] is False and receipt["apk_sha256"] == apk_sha,
             "Invalid active battle receipt")
+    network = audit_network(root, receipt["network"], network_mode)
     original, cold = receipt["original_pid"],receipt["cold_pid"]
     require(all(re.fullmatch(r"[1-9][0-9]*",p) for p in (original,cold))
             and original != cold, "Invalid process transition")
@@ -164,7 +166,7 @@ def audit(checkout, apk_dir, active):
                           read(root / "final-logcat.txt")), "Runtime error recorded")
     return dict(schema=1,status="PASS",checkout=checkout,apk_sha256=apk_sha,
                 reference_sha256=ref_sha,original_pid=original,cold_pid=cold,
-                startup=startup,saves=saved,checkpoints=checks,frames=frames,taps=len(qa.POINTS),
+                startup=startup,saves=saved,checkpoints=checks,frames=frames,taps=len(qa.POINTS),network=network,
                 scope="Archived active battle consistency; Android x86_64 emulator only")
 
 
@@ -173,9 +175,10 @@ def main():
     parser.add_argument("checkout")
     parser.add_argument("apk_dir",type=Path)
     parser.add_argument("active",type=Path)
+    parser.add_argument("--network-mode", choices=("normal", "offline"), default="normal")
     args = parser.parse_args()
     try:
-        print(json.dumps(audit(args.checkout,args.apk_dir,args.active),indent=2))
+        print(json.dumps(audit(args.checkout,args.apk_dir,args.active,args.network_mode),indent=2))
     except (ValueError,OSError,KeyError,TypeError,IndexError) as exc:
         parser.exit(1,"Active battle evidence audit failed: " + str(exc) + "\n")
 
