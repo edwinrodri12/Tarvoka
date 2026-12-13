@@ -3,6 +3,7 @@ extends RefCounted
 # Exercise the same validated routes as the individual playable tests in
 # one isolated profile. Preserve the bridge, then take the C24 loss.
 const Access = preload("res://scripts/core/CampaignAccess.gd")
+const Opponent = preload("res://scripts/core/BasicAI.gd")
 const Battle = preload("res://scripts/core/BattleSession.gd")
 const First = preload("res://scripts/core/CampaignMission.gd")
 const Bridge = preload("res://scripts/core/CampaignBridgeMission.gd")
@@ -37,17 +38,30 @@ const C27 = preload("res://tests/test_playable_campaign_c27.gd")
 
 static func exercise() -> Dictionary:
     var mission := First.start_c01()
-    for destinations in [[Vector2i(3,3),Vector2i(4,4)],[Vector2i(4,2),Vector2i(5,5)]]:
+    # The two exposed guards cannot both survive the normal AI response
+    # without the third guard. Match TouchBoard's action budget and policy.
+    for destinations in [[Vector2i(3,3),Vector2i(4,4),Vector2i(4,6)],
+            [Vector2i(4,2),Vector2i(5,5),Vector2i(5,4)]]:
         var battle: Dictionary = mission["battle"]
-        for index in range(2):
+        for index in range(3):
             var move := Battle.move(battle,"C01_N%d" % (index+1),destinations[index])
             assert(move["valid"])
             battle = move["state"]
         for side in [0,1]:
+            if side == 1:
+                var actions := 0
+                for _step in range(battle["units"].size()*2):
+                    var response := Opponent.step(battle)
+                    if not response["valid"]:
+                        break
+                    battle = response["state"]
+                    actions += 1
+                assert(actions > 0)
             var phase := Battle.end_turn(battle)
             assert(phase["valid"])
             battle = phase["state"]
             mission = First.after_phase(mission,battle,side)
+    assert(mission["status"] == "completed" and mission["phase_count"] == 4)
     return mission
 
 static func _route(rules: GDScript, path: Array) -> Dictionary:
