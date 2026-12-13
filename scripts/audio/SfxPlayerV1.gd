@@ -117,14 +117,15 @@ func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> Dictionary:
     voice.volume_db=clampf(gain,-50.0,-6.0)
     voice.pitch_scale=1.0 if Bank.is_loop(cue) else (_weather_rng.randf_range(0.95,1.05) if is_ambient_cue(cue) else _local_rng.randf_range(0.95,1.05))
     voice.play()
-    # Generation token prevents an old movement timer killing a reused voice.
+    # Generation token prevents a stale controller handle killing a reused voice.
     var generation: int=int(voice.get_meta("generation",0))+1
     voice.set_meta("generation",generation)
     # A bounded per-voice countdown avoids detached SceneTreeTimer coroutines
     # when a battle or Studio owner is destroyed during a finite loop.
-    voice.set_meta("sfx_remaining",seconds if seconds>0.0 else (0.32 if seconds==0.0 else -1.0) if Bank.is_loop(cue) else -1.0)
-    if not Bank.is_loop(cue):
-        voice.set_meta("sfx_remaining",-1.0)
+    var remaining: float=-1.0
+    if Bank.is_loop(cue) and seconds>=0.0:
+        remaining=seconds if seconds>0.0 else 0.32
+    voice.set_meta("sfx_remaining",remaining)
     cue_started.emit(cue)
     if _scope_epoch!=epoch or not is_inside_tree():
         return {}

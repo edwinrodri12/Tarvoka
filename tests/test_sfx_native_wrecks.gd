@@ -270,7 +270,7 @@ func _run()->void:
     quit(1 if failures else 0)
 
 func _check_surviving_naval_fire() -> void:
-    for stage in [1,3]:
+    for stage in [1,2,3]:
         audio.stop_all()
         cues.clear()
         var s:=sea()
@@ -286,7 +286,7 @@ func _check_surviving_naval_fire() -> void:
         d._process(0.10)
         d._process(0.10)
         d._process(1.0)
-        check(cues==(["explosion_light","fire_loop"] if stage==3 else ["explosion_light"]),"M03 flame stage "+str(stage))
+        check(cues==(["explosion_light","fire_loop"] if stage>=2 else ["explosion_light"]),"M03 flame stage "+str(stage))
         s.free()
         audio.stop_all()
         cues.clear()
@@ -303,7 +303,7 @@ func _check_surviving_naval_fire() -> void:
         l.advance(0.10)
         l.advance(0.10)
         l.advance(1.0)
-        check(cues==(["explosion_light","fire_loop"] if stage==3 else ["explosion_light"]),"M07 flame stage "+str(stage))
+        check(cues==(["explosion_light","fire_loop"] if stage>=2 else ["explosion_light"]),"M07 flame stage "+str(stage))
         s.free()
         audio.stop_all()
         cues.clear()
