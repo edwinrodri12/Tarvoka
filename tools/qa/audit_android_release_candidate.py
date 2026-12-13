@@ -15,7 +15,7 @@ import zipfile
 from pathlib import Path
 
 from audit_android_16k_pages import audit as apk_alignment, load_segments, MACHINES
-from audit_android_ci_receipt import strict_json
+from audit_android_release_receipts import unique_object, reject_constant
 from audit_android_bundle_delivery import audit_delivery
 
 ANDROID = 'http://schemas.android.com/apk/res/android'
@@ -185,7 +185,7 @@ def audit(path,previous=0,jar=None,jar_sha=None):
         root=ET.fromstring(bundletool(jar,path,'dump','manifest','--module=base'))
         manifest=manifest_policy(root,previous)
         delivery=audit_delivery(path,bundletool(jar,path,'dump','manifest','--module=installTime'),manifest['package'])
-        config=strict_json(bundletool(jar,path,'dump','config'))
+        config=json.loads(bundletool(jar,path,'dump','config'),object_pairs_hook=unique_object,parse_constant=reject_constant)
         align=config.get('optimizations',{}).get('uncompressNativeLibraries',{}).get('alignment')
         extra.update(native_libraries=native,bundle_page_alignment=align,bundletool_sha256=jar_sha,bundletool_validated=True,game_delivery=delivery)
         if not all(r['passed'] for r in native.values()): issues.append('native_alignment')
