@@ -98,6 +98,11 @@ on:
       - "scripts/ui/UnitModels3D.gd"
       - "scripts/ui/M07LandingShipV1.gd"
       - "scripts/ui/M07StudioControlsV1.gd"
+      - "scripts/ui/M07Inspection*V16.gd"
+      - "scripts/ui/M07StudioFrameV16.gd"
+      - "scripts/publishing/M07InspectionV16.enabled"
+      - "tools/prepare_m07_v16_studio_overlay.cjs"
+      - "tools/review_m07_v16_package.py"
       - "tools/check_m07_studio.cjs"
       - "scripts/ui/M03CorvetteV1.gd"
       - "scripts/ui/M03StudioControlsV1.gd"
@@ -272,6 +277,11 @@ on:
       - "scripts/ui/UnitModels3D.gd"
       - "scripts/ui/M07LandingShipV1.gd"
       - "scripts/ui/M07StudioControlsV1.gd"
+      - "scripts/ui/M07Inspection*V16.gd"
+      - "scripts/ui/M07StudioFrameV16.gd"
+      - "scripts/publishing/M07InspectionV16.enabled"
+      - "tools/prepare_m07_v16_studio_overlay.cjs"
+      - "tools/review_m07_v16_package.py"
       - "tools/check_m07_studio.cjs"
       - "scripts/ui/M03CorvetteV1.gd"
       - "scripts/ui/M03StudioControlsV1.gd"
@@ -340,6 +350,11 @@ on:
       - "scripts/ui/UnitModels3D.gd"
       - "scripts/ui/M07LandingShipV1.gd"
       - "scripts/ui/M07StudioControlsV1.gd"
+      - "scripts/ui/M07Inspection*V16.gd"
+      - "scripts/ui/M07StudioFrameV16.gd"
+      - "scripts/publishing/M07InspectionV16.enabled"
+      - "tools/prepare_m07_v16_studio_overlay.cjs"
+      - "tools/review_m07_v16_package.py"
       - "tools/check_m07_studio.cjs"
       - "scripts/ui/M03CorvetteV1.gd"
       - "scripts/ui/M03StudioControlsV1.gd"
@@ -565,6 +580,7 @@ jobs:
       studio_patrol: ${{ steps.studio_identity.outputs.patrol_revision }}
       patrol_source_sha256: ${{ steps.studio_identity.outputs.patrol_source_sha256 }}
       m07_edition: ${{ steps.studio_identity.outputs.m07_edition }}
+      m07_inspection_profile: ${{ steps.studio_identity.outputs.m07_inspection_profile }}
       m07_source_sha256: ${{ steps.studio_identity.outputs.m07_source_sha256 }}
       m07_controls_sha256: ${{ steps.studio_identity.outputs.m07_controls_sha256 }}
       m03_edition: ${{ steps.studio_identity.outputs.m03_edition }}
@@ -1179,6 +1195,22 @@ jobs:
           test -s hq-android-v15/scripts/publishing/CampUnifiedStudioAdapterV1.gd.txt
           cp hq-android-v15/scripts/publishing/CampUnifiedStudioAdapterV1.gd.txt \
             scripts/ui/CampUnifiedStudioAdapterV1.gd
+          # Explicit candidate activation; legacy snapshots retain the original host.
+          # Copy the five modules from the same checkout as the base and host.
+          if test -f hq-android-v15/scripts/publishing/M07InspectionV16.enabled; then
+            test "$(cat hq-android-v15/scripts/publishing/M07InspectionV16.enabled)" = "1.6-weather-glass"
+            test -s /tmp/tarvoka-check-m07.cjs
+            for m07_part in M07InspectionFinishV16.gd M07InspectionDamageV16.gd M07InspectionMechanismsV16.gd M07InspectionSurfaceV16.gd M07StudioFrameV16.gd; do
+              test -s "hq-android-v15/scripts/ui/$m07_part"
+              cp "hq-android-v15/scripts/ui/$m07_part" "scripts/ui/$m07_part"
+              cmp -s "hq-android-v15/scripts/ui/$m07_part" "scripts/ui/$m07_part"
+            done
+            node hq-android-v15/tools/prepare_m07_v16_studio_overlay.cjs scripts/ui/CampUnifiedStudioAdapterV1.gd /tmp/tarvoka-m07-v16-host.gd.txt
+            cp /tmp/tarvoka-m07-v16-host.gd.txt scripts/ui/CampUnifiedStudioAdapterV1.gd
+            cp hq-android-v15/tools/review_m07_v16_package.py /tmp/tarvoka-m07-v16-package.py
+            python3 /tmp/tarvoka-m07-v16-package.py identity . > /tmp/tarvoka-m07-v16-source-identity.json
+            printf '%s\n' '1.6-weather-glass' > /tmp/tarvoka-m07-v16-profile
+          fi
           test -s hq-android-v15/scripts/publishing/TestFourCampsSharedStudio.gd.txt
           cp hq-android-v15/scripts/publishing/TestFourCampsSharedStudio.gd.txt \
             tests/test_four_camps_shared_studio.gd
@@ -4143,6 +4175,19 @@ jobs:
               info['m07_status'] = 'EN REVISION'
               info['m07_source_sha256'] = hashlib.sha256(landing_art).hexdigest()
               info['m07_controls_sha256'] = hashlib.sha256(landing_controls).hexdigest()
+          m07_profile_file = Path('/tmp/tarvoka-m07-v16-profile')
+          if m07_profile_file.is_file():
+              import runpy
+              m07_review = runpy.run_path('/tmp/tarvoka-m07-v16-package.py')
+              expected = m07_review['identity'](Path('.'))
+              assert expected == json.loads(Path('/tmp/tarvoka-m07-v16-source-identity.json').read_text()), 'M07 assembly sources changed after preflight'
+              assert m07_profile_file.read_text().strip() == '1.6-weather-glass'
+              expected['m07_inspection_profile'] = '1.6-weather-glass'
+              info.update(expected)
+              pack = (root / 'index.pck').read_bytes()
+              m07_review['verify_candidate'](pack, info, expected, commit)
+          else:
+              assert 'res://scripts/ui/M07InspectionFinishV16.gd' not in landing_adapter, 'Unattested M07 V1.6 host'
           if 'res://scripts/ui/M03CorvetteV1.gd' in landing_adapter:
               corvette_art = Path('scripts/ui/M03CorvetteV1.gd').read_bytes()
               corvette_controls = Path('scripts/ui/M03StudioControlsV1.gd').read_bytes()
@@ -4202,7 +4247,7 @@ jobs:
               + ' · <a style="color:inherit" href="?unidad=a02" aria-label="Revisar A02 FPV en el mismo visor">A02 FPV</a>'
               + ' · <a style="color:inherit" href="?unidad=destroyer" aria-label="Revisar destructor naval en el mismo visor">Destructor</a>'
               + ' · <a style="color:inherit" href="?unidad=patrol" aria-label="Revisar patrullero naval en el mismo visor">M01 Patrullero V' + html.escape(patrol_revision) + '</a>'
-              + (' · <a style="color:inherit" href="?unidad=m07" aria-label="Revisar M07 buque de desembarco en el mismo visor">M07 Desembarco ' + html.escape(info['m07']) + '</a>' if 'm07' in info else '')
+              + (' · <a style="color:inherit" href="?unidad=m07" aria-label="Revisar M07 buque de desembarco en el mismo visor">M07 Desembarco ' + html.escape(info.get('m07_inspection_revision', info['m07'])) + '</a>' if 'm07' in info else '')
               + (' · <a style="color:inherit" href="?unidad=m03" aria-label="Revisar M03 corbeta en el mismo visor">M03 Corbeta ' + html.escape(info['m03']) + '</a>' if 'm03' in info else '')
               + (' · <a style="color:inherit" href="?unidad=a07" aria-label="Revisar A07 en el mismo visor">A07 ' + html.escape(info['a07']) + '</a>' if 'a07' in info else '')
               + (' · <a style="color:inherit" href="?unidad=a08" aria-label="Revisar A08 en el mismo visor">A08 ' + html.escape(info['a08']) + '</a>' if 'a08' in info else '')
@@ -4383,6 +4428,7 @@ jobs:
               output.write('patrol_revision=' + info['patrol'] + '\n')
               output.write('patrol_source_sha256=' + info['patrol_source_sha256'] + '\n')
               output.write('m07_edition=' + info.get('m07', '') + '\n')
+              output.write('m07_inspection_profile=' + info.get('m07_inspection_profile', '') + '\n')
               output.write('m07_source_sha256=' + info.get('m07_source_sha256', '') + '\n')
               output.write('m07_controls_sha256=' + info.get('m07_controls_sha256', '') + '\n')
               output.write('m03_edition=' + info.get('m03', '') + '\n')
@@ -5663,6 +5709,14 @@ jobs:
           python3 -m http.server 8127 --directory build/web > /tmp/m07-browser-http.log 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
+          if test -f /tmp/tarvoka-m07-v16-profile; then
+            export EXPECTED_M07_INSPECTION=V1.6
+            export EXPECTED_M07_PROFILE="$(cat /tmp/tarvoka-m07-v16-profile)"
+            for m07_part in M07LandingShipV1.gd M07StudioControlsV1.gd CampUnifiedStudioAdapterV1.gd M07InspectionFinishV16.gd M07InspectionDamageV16.gd M07InspectionMechanismsV16.gd M07InspectionSurfaceV16.gd M07StudioFrameV16.gd; do
+              mkdir -p build/qa/m07-browser/scripts/ui
+              cp "scripts/ui/$m07_part" "build/qa/m07-browser/scripts/ui/$m07_part"
+            done
+          fi
           node build/qa/m07-browser/check-m07.cjs
           cp build/web/studio-version.json build/qa/m07-browser/studio-version.json
           cp scripts/ui/M07LandingShipV1.gd build/qa/m07-browser/M07LandingShipV1.gd
@@ -5676,7 +5730,7 @@ jobs:
           retention-days: 14
 
       - name: Archive verified M07 review bundle without public deployment
-        if: (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'integration/m07-v13-studio-20261202') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/integration/m07-v13-studio-20261202')
+        if: (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'integration/m07-v13-studio-20261202') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/integration/m07-v13-studio-20261202') || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'integration/m07-v16-unified-studio-20261213')
         uses: actions/upload-artifact@v4
         with:
           name: tarvoka-m07-unified-web-preview
@@ -6107,6 +6161,7 @@ jobs:
           EXPECTED_SNIPER_KIT: ${{ needs.build.outputs.sniper_kit_sha }}
           EXPECTED_PATROL: ${{ needs.build.outputs.studio_patrol }}
           EXPECTED_M07: ${{ needs.build.outputs.m07_edition }}
+          EXPECTED_M07_PROFILE: ${{ needs.build.outputs.m07_inspection_profile }}
           EXPECTED_M07_SOURCE: ${{ needs.build.outputs.m07_source_sha256 }}
           EXPECTED_M07_CONTROLS: ${{ needs.build.outputs.m07_controls_sha256 }}
           EXPECTED_PATROL_SOURCE: ${{ needs.build.outputs.patrol_source_sha256 }}
@@ -6223,7 +6278,16 @@ jobs:
                       assert manifest.get('m07_status') == 'EN REVISION'
                       assert manifest.get('m07_source_sha256') == m07_source
                       assert manifest.get('m07_controls_sha256') == m07_controls
-                      assert 'href="?unidad=m07"' in page and ('M07 Desembarco ' + m07) in page
+                      profile = os.environ['EXPECTED_M07_PROFILE']
+                      if profile:
+                          assert profile == '1.6-weather-glass'
+                          assert manifest.get('m07_inspection_profile') == profile
+                          assert manifest.get('m07_inspection_revision') == 'V1.6' and manifest.get('m07_inspection_status') == 'EN REVISION'
+                          hashes = manifest.get('m07_inspection_sources_sha256', {})
+                          assert len(hashes) == 8 and all(re.fullmatch('[a-f0-9]{64}', v) for v in hashes.values())
+                      else:
+                          assert not manifest.get('m07_inspection_revision'), 'Unexpected M07 inspection revision'
+                      assert 'href="?unidad=m07"' in page and ('M07 Desembarco ' + ('V1.6' if profile else m07)) in page
                   m03 = os.environ['EXPECTED_M03']
                   if m03:
                       assert manifest.get('m03') == m03 and manifest.get('m03_entry') == '?unidad=m03'
@@ -6513,6 +6577,7 @@ jobs:
         shell: bash
         env:
           EXPECTED_M07: ${{ needs.build.outputs.m07_edition }}
+          EXPECTED_M07_PROFILE: ${{ needs.build.outputs.m07_inspection_profile }}
           EXPECTED_M07_SOURCE: ${{ needs.build.outputs.m07_source_sha256 }}
           EXPECTED_M07_CONTROLS: ${{ needs.build.outputs.m07_controls_sha256 }}
           EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
@@ -6522,10 +6587,14 @@ jobs:
           M07_ART_SOURCE: /tmp/m07-tested/M07LandingShipV1.gd
           M07_CONTROLS_SOURCE: /tmp/m07-tested/M07StudioControlsV1.gd
           M07_EVIDENCE_DIR: /tmp/m07-public-evidence
+          M07_INSPECTION_SOURCE_ROOT: /tmp/m07-tested
         run: |
           set -euo pipefail
           npm install --no-save playwright-core pngjs
           test -s /tmp/m07-tested/check-m07.cjs
+          if test -n "$EXPECTED_M07_PROFILE"; then
+            export EXPECTED_M07_INSPECTION=V1.6
+          fi
           node /tmp/m07-tested/check-m07.cjs
       - name: Archive actual PUBLIC M07 desktop and mobile evidence
         if: always() && needs.build.outputs.m07_edition != ''
