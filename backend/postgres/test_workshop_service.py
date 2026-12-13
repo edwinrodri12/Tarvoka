@@ -66,6 +66,21 @@ class ServiceTests(unittest.TestCase):
             self.store.catalogue.return_value=bad
             self.assertFalse(self.service.catalogue()['ok'])
 
+    def test_own_submission_pages_and_privacy(self):
+        entries=[{'id':f'10000000-0000-0000-0000-{i:012d}','map_id':HASH,'title':'Mapa','width':10,'height':8,'status':'pending'} for i in range(1,17)]
+        page={'ok':True,'items':entries,'next':entries[-1]['id']}
+        self.store.submissions.return_value=page
+        self.assertEqual(self.service.submissions(A),page)
+        self.store.submissions.assert_called_once_with(A,'v1',None)
+        self.assertFalse(self.service.submissions(A,entries[0]['id'])['ok'])
+        for status in ('approved','withdrawn','rejected','revoked'):
+            result={'ok':True,'items':[{**entries[0],'status':status}],'next':None}
+            self.store.submissions.return_value=result
+            self.assertEqual(self.service.submissions(A),result)
+        for item in ({**entries[0],'creator':B},{**entries[0],'document':'private'},{**entries[0],'status':'hidden'}):
+            self.store.submissions.return_value={'ok':True,'items':[item],'next':None}
+            self.assertFalse(self.service.submissions(A)['ok'])
+
     def test_download_integrity(self):
         receipt={'ok':True,'id':I,'map_id':HASH,'document':DOC.decode()}
         self.store.download.return_value=receipt
@@ -85,6 +100,7 @@ class ServiceTests(unittest.TestCase):
         store.withdraw(A,I); self.assertEqual(call.call_args.args[1],(A,I))
         store.catalogue('v1',None); self.assertEqual(call.call_args.args[1],('v1',None))
         store.download('v1',I); self.assertEqual(call.call_args.args[1],('v1',I))
+        store.submissions(A,'v1',I); self.assertEqual(call.call_args.args[1],(A,'v1',I))
         self.assertFalse(hasattr(store,'review'))
 
 if __name__=='__main__': unittest.main(verbosity=2)
