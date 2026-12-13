@@ -182,3 +182,6 @@ Scope: all sound effects, no music. Dedicated branch; preserve APCWeaponAudioV8 
 
 ## M01 visible wreck combustion
 - The M01 D4 art keeps actual `DanoPatrulla/Fuego` visible; attach the existing finite quiet fire voice to the exposed first half of the sink. Stop that loop without resetting the sink cue marker, cancel on lost visibility/viewer, rejected transfer, expiry and controller exit. Test transfer and visibility loss. M03 and M07 D4 art intentionally hides Fuego/Humo; do not invent a fire cue for their submerged wrecks. No geometry or gameplay changes. Native validation pending.
+
+## Tactical destruction Movie Maker evidence
+- Added a separate real-renderer capture runner for M01, M03, M07, A07 and A08. It builds the existing tactical LOD6 models on a neutral QA stage and runs their actual accepted public wreck controllers (not alternative animations); records actual mixer and frames. Tests require no pre-defeat audio, exact one-shot sink/crash and fire order, actual aircraft ground-contact position, and no fire voice after wreck expiry. Independent CI job exports five MP4s with strict log and non-silent audio gate. Not yet run; the prior 13 Studio captures remain the verified baseline.
