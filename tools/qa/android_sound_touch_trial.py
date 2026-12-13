@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+"""Drive real Android sound sliders; run-as is used only for read-only evidence.
+
+The disposable x86_64 emulator has no physical audio device in this test.
+"""
+import argparse
+import configparser
+import hashlib
+import json
+import math
+from pathlib import Path
+import re
+import subprocess
+import time
+from PIL import Image, ImageChops
+
+CANVAS = (1520, 720)
+PHYSICAL = (2280, 1080)
+AUDIO = 'tarvoka_sfx_v1.cfg'
+PROTECTED = tuple(base + suffix for base in (
+    'tarvoka_display_preferences_v1.cfg', 'tarvoka_autosave_v1.json',
+    'tarvoka_battle_v1.json') for suffix in ('', '.bak', '.tmp'))
+RECTS = {'settings', 'sound', 'back', 'effects_slider', 'ambience_slider',
+         'effects_label', 'ambience_label'}
+STEPS = (('effects_low', (0, 65)), ('ambience_high', (0, 100)),
+         ('effects_high', (100, 100)), ('ambience_low', (100, 0)))
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def load_reference(path):
+    ref = json.loads(path.read_text())
+    require(ref.get('schema') == 1 and ref.get('canvas') == list(CANVAS) and
+            ref.get('physical') == list(PHYSICAL), 'Incorrect reference geometry')
+    rects = ref.get('rects', {})
+    require(type(rects) is dict and set(rects) == RECTS, 'Missing native control rectangles')
+    for name, box in rects.items():
+        require(type(box) is list and len(box) == 4 and all(type(n) in (int, float) and math.isfinite(n) for n in box), 'Invalid rectangle: '+name)
+        x0, y0, x1, y1 = box
+        require(0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1, 'Offscreen control: '+name)
+        require((x1-x0)*CANVAS[0] >= (100 if name.endswith('_slider') else 20) and
+                (y1-y0)*CANVAS[1] >= (44 if name.endswith('_slider') or name in ('settings','sound','back') else 12),
+                'Control too small: '+name)
+    for name, xy in {'settings':(456,750), 'sound':(2043,140), 'back':(2160,60)}.items():
+        box = rects[name]
+        center = ((box[0]+box[2])*PHYSICAL[0]/2, (box[1]+box[3])*PHYSICAL[1]/2)
+        require(math.dist(center, xy) < 90, 'Native control differs from certified Android anchor: '+name)
+    require(rects['effects_slider'][3] < rects['ambience_slider'][1], 'Sliders overlap or are reversed')
+    return rects
+
+
+def point(rects, name):
+    if name.endswith(('_low','_high')):
+        key, end = name.rsplit('_', 1)
+        x0,y0,x1,y1 = rects[key+'_slider']
+        x = x0*PHYSICAL[0]+3 if end == 'low' else x1*PHYSICAL[0]-3
+    else:
+        x0,y0,x1,y1 = rects[name]
+        x = (x0+x1)*PHYSICAL[0]/2
+    return round(x), round((y0+y1)*PHYSICAL[1]/2)
+
+
+def parse_config(raw):
+    require(0 < len(raw) <= 4096, 'Invalid audio preference file size')
+    cfg = configparser.ConfigParser(interpolation=None, strict=True)
+    cfg.optionxform = str
+    try:
+        cfg.read_string(raw.decode('utf-8'))
+    except (UnicodeError, configparser.Error) as error:
+        raise ValueError('Invalid audio preference syntax') from error
+    require(cfg.sections() == ['audio'] and not cfg.defaults() and set(cfg['audio']) == {'version','effects','ambience'}, 'Invalid audio preference schema')
+    row = cfg['audio']
+    require(row['version'] == '1' and all(re.fullmatch(r'0|[1-9][0-9]?|100', row[key]) for key in ('effects','ambience')), 'Invalid audio preference values')
+    return int(row['effects']), int(row['ambience'])
+
+
+def crop_delta(first, second, box):
+    pixels = tuple(round(n*PHYSICAL[i%2]) for i,n in enumerate(box))
+    with Image.open(first) as a, Image.open(second) as b:
+        require(a.size == b.size == PHYSICAL, 'Unexpected screenshot dimensions')
+        delta = ImageChops.difference(a.convert('RGB').crop(pixels), b.convert('RGB').crop(pixels))
+        return sum(max(p) >= 24 for p in delta.getdata()) / (delta.width*delta.height)
+
+
+def trial(apk, reference, out):
+    import android_active_battle_lifecycle as qa
+    import android_battle_startup as startup
+    from check_android_menu_identity import check, scores, MIN_DICE
+    rects = load_reference(reference)
+    out.mkdir(parents=True, exist_ok=False)
+    qemu = [qa.string('shell','getprop',p) for p in ('ro.kernel.qemu','ro.boot.qemu')]
+    abis = qa.string('shell','getprop','ro.product.cpu.abilist')
+    sdk = qa.string('shell','getprop','ro.build.version.sdk')
+    require('1' in qemu and 'x86_64' in abis.split(',') and sdk == '33', 'Refusing non-QA emulator')
+    packages = qa.string('shell','pm','list','packages',qa.PKG)
+    require('package:'+qa.PKG not in packages.splitlines(), 'Refusing existing game installation')
+    (out/'device.json').write_text(json.dumps(dict(qemu=qemu,abis=abis,sdk=sdk,initial_packages=packages)))
+    installed = qa.string('install','--no-incremental','--no-streaming',str(apk))
+    require('Success' in installed.splitlines(), 'APK install failed')
+    (out/'install.txt').write_text(installed)
+    component = qa.string('shell','cmd','package','resolve-activity','--brief','-a','android.intent.action.MAIN','-c','android.intent.category.LAUNCHER',qa.PKG).splitlines()[-1]
+    require(component.startswith(qa.PKG+'/'), 'Launcher mismatch')
+    (out/'launcher.txt').write_text(component)
+    qa.adb('shell','settings','put','secure','immersive_mode_confirmations','confirmed')
+    qa.adb('logcat','-c')
+    startup.settle_install(out,qa.PKG,qa.adb,qa.string,time.sleep)
+    pids = []
+
+    def launch(stage):
+        raw = qa.string('shell','am','start','-W','-n',component)
+        (out/(stage+'-launch.txt')).write_text(raw)
+        require('Status: ok' in raw.splitlines(), 'Launch failed')
+        time.sleep(3)
+        pid = qa.pid()
+        pids.append(pid)
+        (out/(stage+'-pid.txt')).write_text(pid)
+        home = qa.await_frame(out, 'launch' if stage == 'initial' else 'cold-home', pid)
+        check(home,'home')
+        return pid
+
+    def capture(stage, pid):
+        qa.focus(pid,out/f'focus-{stage}-before.json')
+        path = out/(stage+'.png')
+        path.write_bytes(qa.adb('exec-out','screencap','-p'))
+        with Image.open(path) as image:
+            require(image.format == 'PNG' and image.size == PHYSICAL, 'Unexpected physical viewport')
+        qa.focus(pid,out/f'focus-{stage}-after.json')
+        return path
+
+    def tap(name, stage, pid):
+        capture(stage+'-pre',pid)
+        xy = point(rects,name)
+        (out/(stage+'-tap.json')).write_text(json.dumps(dict(control=name,physical=xy,pid=pid)))
+        qa.adb('shell','input','tap',*map(str,xy))
+        time.sleep(1.2)
+        return capture(stage+'-post',pid)
+
+    def panel(stage, pid, sound_from=None):
+        consecutive = 0
+        for i in range(10):
+            frame = capture(f'{stage}-{i+1:02d}',pid)
+            marks = scores(frame,'settings')
+            ready = marks['title'] >= MIN_DICE if sound_from else min(marks.values()) >= MIN_DICE
+            if sound_from:
+                ready = ready and all(crop_delta(sound_from,frame,rects[key+'_label']) > .003 for key in ('effects','ambience'))
+            consecutive = consecutive + 1 if ready else 0
+            if consecutive >= 2:
+                return frame
+            time.sleep(1)
+        raise ValueError('Expected Settings header not rendered: '+stage)
+
+    def open_sound(stage,pid):
+        tap('settings',stage+'-settings',pid)
+        screen = panel(stage+'-screen',pid)
+        tap('sound',stage+'-sound',pid)
+        return panel(stage+'-sound-panel',pid,screen)
+
+    def listing():
+        return set(qa.string('shell','run-as',qa.PKG,'ls','-1','files').splitlines())
+
+    def read_file(name):
+        raw = qa.adb('exec-out','run-as',qa.PKG,'cat','files/'+name)
+        require(0 < len(raw) <= 262144, 'Unexpected protected file size: '+name)
+        return raw
+
+    def protected(stage):
+        files = listing()
+        result = {name: sha(read_file(name)) if name in files else None for name in PROTECTED}
+        (out/(stage+'-protected.json')).write_text(json.dumps(result,sort_keys=True))
+        require(AUDIO+'.tmp' not in files, 'Stale temporary audio preferences')
+        return result
+
+    def expect_config(stage, expected, pid):
+        for _ in range(12):
+            if AUDIO in listing():
+                raw = read_file(AUDIO)
+                if parse_config(raw) == expected:
+                    qa.focus(pid,out/f'focus-{stage}-config.json')
+                    (out/(stage+'.cfg')).write_bytes(raw)
+                    return raw
+            time.sleep(.5)
+        raise ValueError('Actual touch did not persist expected audio levels: '+stage)
+
+    try:
+        original = launch('initial')
+        baseline = protected('baseline')
+        require(AUDIO not in listing(), 'Fresh QA profile unexpectedly has audio config')
+        initial_panel = open_sound('initial',original)
+        require(AUDIO not in listing() and protected('open') == baseline, 'Read-only sound navigation wrote preferences')
+        config_hashes = {}
+        for control, values in STEPS:
+            tap(control,control,original)
+            raw = expect_config(control,values,original)
+            config_hashes[control] = sha(raw)
+            require(protected(control) == baseline, 'Sound slider modified non-audio state')
+        tap('back','back-before-cold',original)
+        reopen = out/'reopen-home'
+        reopen.mkdir()
+        check(qa.await_frame(reopen,'launch',original),'home')
+        before = open_sound('persisted-before-cold',original)
+        raw_before = expect_config('persisted-before-cold',STEPS[-1][1],original)
+        # The two labels actually changed, not just an unrendered backing file.
+        require(all(crop_delta(initial_panel,before,rects[key+'_label']) > .003 for key in ('effects','ambience')), 'Visible audio labels did not change')
+        qa.adb('shell','am','force-stop',qa.PKG)
+        try:
+            old = qa.string('shell','pidof',qa.PKG)
+        except subprocess.CalledProcessError as error:
+            if error.returncode != 1:
+                raise
+            old = ''
+        require(not old, 'Force-stop did not retire original process')
+        cold = launch('cold')
+        require(cold != original, 'Expected a new Android PID')
+        after = open_sound('persisted-after-cold',cold)
+        raw_after = expect_config('persisted-after-cold',STEPS[-1][1],cold)
+        require(raw_before == raw_after and protected('cold') == baseline, 'Cold start altered saved settings or non-audio state')
+        deltas = {key: crop_delta(before,after,rects[key]) for key in RECTS if key.endswith(('_slider','_label'))}
+        require(max(deltas.values()) <= .04, 'Cold-start visible controls differ from committed sound settings')
+        events = qa.string('logcat','-d','-b','events','-v','brief')
+        (out/'events.txt').write_text(events)
+        require(not any(qa.PKG in row and re.search(r'am_crash|am_anr',row) for row in events.splitlines()), 'Game crash or ANR')
+        for pid in pids:
+            log = qa.string('logcat','-d','--pid='+pid,'-v','brief')
+            (out/f'logcat-{pid}.txt').write_text(log)
+            require(not re.search(r'FATAL EXCEPTION|SCRIPT ERROR:|Parse Error:|Assertion failed|Failed to load script',log,re.I), 'Game runtime error in sound settings trial')
+        report = dict(status='PASS',apk_sha256=sha(apk.read_bytes()),reference_sha256=sha(reference.read_bytes()),
+                      original_pid=original,cold_pid=cold,config_sha256=config_hashes,
+                      persisted_levels=list(STEPS[-1][1]),cold_visual_delta=deltas,
+                      protected=baseline,physical_device=False,audio_output_tested=False)
+        (out/'receipt.json').write_text(json.dumps(report,indent=2))
+        print('PASS Android sound settings: actual touch, independent persisted values, cold relaunch, protected state')
+    finally:
+        for pid in pids:
+            try:
+                (out/f'logcat-{pid}.txt').write_bytes(qa.adb('logcat','-d','--pid='+pid,'-v','brief'))
+            except subprocess.SubprocessError:
+                pass
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('reference',type=Path)
+    p.add_argument('--apk',type=Path)
+    p.add_argument('--out',type=Path)
+    p.add_argument('--validate-reference',action='store_true')
+    a = p.parse_args()
+    if a.validate_reference:
+        load_reference(a.reference)
+        print('PASS native sound control reference geometry')
+    else:
+        require(a.apk is not None and a.out is not None, 'APK and output required')
+        trial(a.apk,a.reference,a.out)
+
+
+if __name__ == '__main__':
+    main()
