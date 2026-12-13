@@ -20,6 +20,7 @@ CREATE TABLE tarvoka_online.workshop_submissions (
         AND encode(sha256(convert_to(document,'UTF8')),'hex')=digest))
 );
 CREATE INDEX workshop_creator_created ON tarvoka_online.workshop_submissions(creator,created_at);
+CREATE INDEX workshop_pending_id ON tarvoka_online.workshop_submissions(id) WHERE status='pending';
 CREATE INDEX workshop_approved_ruleset_id ON tarvoka_online.workshop_submissions(ruleset,id) WHERE status='approved';
 ALTER TABLE tarvoka_online.workshop_submissions ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON tarvoka_online.workshop_submissions FROM PUBLIC;
@@ -142,6 +143,19 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,ta
       '{"ok":false,"code":"unavailable"}'::jsonb);
 $$;
 
+-- Reviewer-only queue; metadata does not expose account identifiers.
+CREATE FUNCTION tarvoka_online.list_workshop_review(p_after uuid)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,tarvoka_online AS $
+    WITH selected AS (
+        SELECT id,digest,title,width,height,ruleset FROM tarvoka_online.workshop_submissions
+        WHERE status='pending' AND (p_after IS NULL OR id>p_after) ORDER BY id LIMIT 17
+    ), numbered AS (SELECT *,row_number() OVER (ORDER BY id) AS n FROM selected)
+    SELECT jsonb_build_object('ok',true,'items',coalesce(jsonb_agg(jsonb_build_object(
+        'id',id,'map_id',digest,'title',title,'width',width,'height',height,'ruleset',ruleset) ORDER BY id)
+        FILTER (WHERE n<=16),'[]'::jsonb),'next',CASE WHEN count(*)>16 THEN max(id::text COLLATE "C") FILTER (WHERE n<=16) ELSE NULL END)
+    FROM numbered;
+$;
+
 -- Review queue is intentionally private and only accessible to reviewer role.
 CREATE FUNCTION tarvoka_online.inspect_workshop_map(p_id uuid)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,tarvoka_online AS $$
@@ -154,7 +168,7 @@ DO $$
 DECLARE role_ text; signature_ text;
     ordinary text[]:=ARRAY['submit_workshop_map(uuid,uuid,text,text,text)','get_workshop_submission(uuid,uuid)',
       'withdraw_workshop_map(uuid,uuid)','list_workshop_maps(text,uuid)','download_workshop_map(text,uuid)'];
-    review_ text[]:=ARRAY['review_workshop_map(uuid,text)','inspect_workshop_map(uuid)'];
+    review_ text[]:=ARRAY['review_workshop_map(uuid,text)','inspect_workshop_map(uuid)','list_workshop_review(uuid)'];
 BEGIN
     FOREACH signature_ IN ARRAY ordinary||review_ LOOP
         EXECUTE 'REVOKE ALL ON FUNCTION tarvoka_online.'||signature_||' FROM PUBLIC';
