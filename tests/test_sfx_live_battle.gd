@@ -334,7 +334,7 @@ func _run() -> void:
     reset_callback=Callable()
     audio.disconnect("cue_requested",_on_cue)
     audio.stop_all()
-    await process_frame
+    await create_timer(0.35,true,false,true).timeout
     scene.queue_free()
     board.queue_free()
     owner.queue_free()
