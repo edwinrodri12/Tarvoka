@@ -92,8 +92,8 @@ func _ready() -> void:
     main.size_flags_vertical=Control.SIZE_EXPAND_FILL
     column.add_child(main)
     var left := _panel(main)
-    left.custom_minimum_size.x=300
-    left.size_flags_stretch_ratio=1.0
+    left.get_parent().custom_minimum_size.x=300
+    left.get_parent().size_flags_stretch_ratio=1.0
     var tools := HBoxContainer.new()
     left.add_child(tools)
     _refresh_button=_button(tools,"Actualizar",func(): _refresh(false))
@@ -103,7 +103,7 @@ func _ready() -> void:
     _search.max_length=80
     _search.custom_minimum_size.y=44
     left.add_child(_search)
-    _search.text_changed.connect(func(_text: String): _render_list())
+    _search.text_changed.connect(func(_text: String): _render_list(false))
     _list=ItemList.new()
     _list.size_flags_vertical=Control.SIZE_EXPAND_FILL
     _list.add_theme_font_size_override("font_size",20)
@@ -113,7 +113,7 @@ func _ready() -> void:
     _empty=_label(left,"",17)
     _empty.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
     var right := _panel(main)
-    right.size_flags_stretch_ratio=1.45
+    right.get_parent().size_flags_stretch_ratio=1.45
     var scroll := ScrollContainer.new()
     scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
     scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
@@ -212,9 +212,10 @@ func _session_changed() -> void:
         _last_draft_generation=-1
     _render_list()
 
-func _render_list() -> void:
+func _render_list(reload: bool = true) -> void:
     var previous: String=str(_selected.get("map_id" if _kind=="offline" else "id",""))
-    _rows=_session.offline_maps() if _kind=="offline" else _session.workshop_items(_kind)
+    if reload:
+        _rows=_session.offline_maps() if _kind=="offline" else _session.workshop_items(_kind)
     _list.clear()
     _selected={}
     var filter_text := _search.text.strip_edges().to_lower()
@@ -225,7 +226,8 @@ func _render_list() -> void:
         var line := "%s  ·  %d × %d" % [title,int(item["width"]),int(item["height"])]
         if _kind=="own":
             line+="  ·  "+STATES.get(item["status"],"")
-        var index := _list.add_item(line)
+        _list.add_item(line)
+        var index := _list.item_count-1
         _list.set_item_metadata(index,item.duplicate(true))
         if str(item.get("map_id" if _kind=="offline" else "id",""))==previous:
             _list.select(index)
