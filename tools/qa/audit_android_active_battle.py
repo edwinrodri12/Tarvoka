@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+"""Replay archived active-battle evidence without ADB or a new APK export.
+
+Checks consistency/provenance of this workflow's files, not cryptographic
+attestation of an untrusted runner or physical-device certification.
+"""
+import argparse
+import hashlib
+import json
+import re
+from pathlib import Path
+
+from PIL import Image
+
+import android_active_battle_lifecycle as qa
+from android_battle_network import audit_network
+import android_battle_focus as focus_proof
+import android_battle_startup as startup_proof
+from check_android_playable_frames import inspect
+from check_android_menu_transition import difference_fraction
+
+APK = "TARVOKA-playable-emulator-qa.apk"
+STAGES = {
+    "launch": (None, False),
+    "battle-initial": ("launch", True),
+    "battle-first": ("launch", True),
+    "command": ("battle-first", True),
+    "battle-saved": ("launch", True),
+    "battle-resumed": ("battle-saved", False),
+    "battle-second": ("launch", True),
+    "cold-home": ("launch", False),
+    "battle-cold": ("cold-home", True),
+    "battle-third": ("cold-home", True),
+}
+SAVES = {
+    "first": ("first-auto", "after_first"),
+    "manual": ("first-manual", "after_first"),
+    "second": ("second-auto", "after_second"),
+    "third": ("third-auto", "after_third"),
+}
+CHECKPOINTS = {
+    "resume-auto": "first",
+    "resume-manual": "manual",
+    "second-manual": "manual",
+    "cold-auto": "second",
+    "cold-manual": "manual",
+    "third-manual": "manual",
+}
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def digest(path):
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for block in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def read(path):
+    return path.read_text(encoding="utf-8").strip()
+
+
+def load(path):
+    return json.loads(read(path))
+
+
+def verified_trace(root, stage, expected_pid, reference, changed):
+    rows = load(root / (stage + "-trace.json"))
+    require(isinstance(rows, list) and 2 <= len(rows) <= 25, "Bad trace length: " + stage)
+    require(all(row["file"] == f"{stage}-attempt-{i:02d}.png" and row["pid"] == expected_pid
+                for i, row in enumerate(rows, 1)), "Trace filename/PID mismatch: " + stage)
+    require(all(row["status"] in ("READY","REJECT") for row in rows)
+            and all(row["status"] == "READY" for row in rows[-2:]), "Missing two accepted frames: " + stage)
+    # Independently decode/recompute both accepted images, never just trust
+    # the stage name, recorded delta or PASS field.
+    for row in rows[-2:]:
+        path = root / row["file"]
+        evidence = inspect(path)
+        require((evidence["width"], evidence["height"]) == (2280,1080)
+                and evidence == row["evidence"], "Frame evidence mismatch: " + stage)
+        marks = qa.surface_evidence(path)
+        qa.require_surface(stage, marks)
+        require(marks == row["surface"], "Surface evidence mismatch: " + stage)
+        delta = difference_fraction(reference, path) if reference else None
+        require(delta == row["delta"], "Image delta mismatch: " + stage)
+        if stage == "command":
+            require(qa.command_hud_clear(reference,path) == row["hud_clear"], "Command HUD evidence mismatch")
+        if reference:
+            require(delta >= .15 if changed else delta <= .15, "Wrong transition: " + stage)
+    final = root / (stage + ".png")
+    require(digest(final) == rows[-1]["evidence"]["sha256"], "Final frame does not match trace: " + stage)
+    return dict(sha256=digest(final), samples=len(rows), delta=rows[-1]["delta"])
+
+
+def audit(checkout, apk_dir, active, network_mode="normal"):
+    require(re.fullmatch(r"[0-9a-f]{40}",checkout), "Full checkout SHA required")
+    for name in ("source_commit.txt","main-source.sha256","apk.sha256",
+                 "battle-reference.sha256","battle-reference.json"):
+        require((apk_dir / name).read_bytes() == (active / name).read_bytes(),
+                "Shared artifact mismatch: " + name)
+    require(read(active / "source_commit.txt") == checkout, "Wrong checkout")
+    apk_sha = digest(apk_dir / APK)
+    require(read(apk_dir / "apk.sha256").split() == [apk_sha,APK], "APK digest mismatch")
+    ref_sha = digest(active / "battle-reference.json")
+    require(read(active / "battle-reference.sha256").split() == [ref_sha,"battle-reference.json"],
+            "Reference digest mismatch")
+    ref = qa.load_reference(active / "battle-reference.json")
+    root = active / "android"
+    receipt = load(root / "active-battle-receipt.json")
+    require(receipt["schema"] == 5 and receipt["status"] == "PASS"
+            and receipt["physical_phone"] is False and receipt["apk_sha256"] == apk_sha,
+            "Invalid active battle receipt")
+    network = audit_network(root, receipt["network"], network_mode)
+    original, cold = receipt["original_pid"],receipt["cold_pid"]
+    require(all(re.fullmatch(r"[1-9][0-9]*",p) for p in (original,cold))
+            and original != cold, "Invalid process transition")
+    require("1" in read(root / "device-qemu.txt").splitlines()
+            and "x86_64" in read(root / "device-abis.txt").split(",")
+            and read(root / "device-sdk.txt") == "33", "Not expected emulator")
+    require("package:" + qa.PKG not in read(root / "initial-packages.txt").splitlines()
+            and "Success" in read(root / "install.txt").splitlines()
+            and read(root / "launcher.txt").startswith(qa.PKG + "/"), "Install/launcher evidence mismatch")
+    startup=root/"startup-preflight.json"
+    require(digest(startup)==receipt["startup_sha256"],"Startup evidence hash mismatch")
+    startup_proof.validate_startup(load(startup),qa.PKG)
+    startup_proof.validate_launches(root,original,cold)
+    saved = {}
+    for key,(filename,state) in SAVES.items():
+        raw = (root / (filename + ".json")).read_bytes()
+        require(0 < len(raw) <= 262144 and json.loads(raw) == ref[state],
+                "Saved state differs from Godot reference: " + key)
+        saved[key] = hashlib.sha256(raw).hexdigest()
+    require(saved == receipt["saves"] and saved["first"] == saved["manual"]
+            and len({saved[k] for k in ("first","second","third")}) == 3,
+            "Save identity/advancement mismatch")
+    checks = {name:digest(root / (name + ".json")) for name in CHECKPOINTS}
+    require(checks == receipt["checkpoints"] and
+            all(checks[name] == saved[key] for name,key in CHECKPOINTS.items()),
+            "Checkpoint bytes changed during resume/restore")
+    require({p.name for p in root.glob("*-trace.json")} ==
+            {stage + "-trace.json" for stage in STAGES}, "Trace inventory mismatch")
+    frames = {}
+    expected_focus = {}
+    for stage,(reference,changed) in STAGES.items():
+        pid = cold if stage in ("cold-home","battle-cold","battle-third") else original
+        frames[stage] = verified_trace(root,stage,pid,
+                                        root / (reference + ".png") if reference else None,changed)
+        for i in range(1,frames[stage]["samples"]+1):
+            expected_focus[f"focus-{stage}-attempt-{i:02d}.json"] = pid
+        expected_focus[f"focus-{stage}-accepted.json"] = pid
+    require({p.name for p in root.glob("*-tap.json")} ==
+            {name + "-tap.json" for name in qa.POINTS}, "Tap inventory mismatch")
+    for name,point in ref["points"].items():
+        tap = load(root / (name + "-tap.json"))
+        expected = list(qa.ANDROID_2D_MENU) if name == "menu_after_first" else [
+            round(2280*point[0]),round(1080*point[1])]
+        require(tap == dict(control=name,desktop_normalized=point,physical=expected,
+                            pid=cold if name in ("home_relaunch","end_relaunch") else original),
+                "Tap identity mismatch: " + name)
+        for suffix in ("before","after"):
+            expected_focus[f"focus-tap-{name}-{suffix}.json"] = tap["pid"]
+            with Image.open(root / f"{name}-{suffix}-tap.png") as im:
+                require(im.format == "PNG" and im.size == (2280,1080), "Invalid tap image: " + name)
+                im.verify()
+    focus_count = focus_proof.audit(root,receipt["focus"],expected_focus,qa.PKG)
+    require(not any(qa.PKG + "/" in line and re.search(r"mResumedActivity|topResumedActivity|ResumedActivity:",line)
+                    for line in read(root / "background-activities.txt").splitlines()), "Background evidence invalid")
+    require(not any(qa.PKG in line and re.search(r"am_crash|am_anr",line)
+                    for line in read(root / "events.txt").splitlines()), "Game crash/ANR recorded")
+    require(not re.search(r"SCRIPT ERROR:|Parse Error:|Assertion failed|FATAL EXCEPTION",
+                          read(root / "final-logcat.txt")), "Runtime error recorded")
+    return dict(schema=1,status="PASS",checkout=checkout,apk_sha256=apk_sha,
+                reference_sha256=ref_sha,original_pid=original,cold_pid=cold,
+                saves=saved,checkpoints=checks,frames=frames,taps=len(qa.POINTS),network=network,focus_samples=focus_count,
+                scope="Archived active battle consistency; Android x86_64 emulator only")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("checkout")
+    parser.add_argument("apk_dir",type=Path)
+    parser.add_argument("active",type=Path)
+    parser.add_argument("--network-mode", choices=("normal", "offline"), default="normal")
+    args = parser.parse_args()
+    try:
+        print(json.dumps(audit(args.checkout,args.apk_dir,args.active,args.network_mode),indent=2))
+    except (ValueError,OSError,KeyError,TypeError,IndexError) as exc:
+        parser.exit(1,"Active battle evidence audit failed: " + str(exc) + "\n")
+
+
+if __name__ == "__main__":
+    main()

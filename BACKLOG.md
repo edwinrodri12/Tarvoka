@@ -1,4 +1,33 @@
 # Backlog
+
+## Corte vigente P0 — estabilidad y persistencia (2026-12-11)
+
+Este corte actualiza las prioridades de este frente sin borrar el backlog
+histórico ni declarar cerrado el P0 global. La validación comercial en
+Android físico permanece pendiente.
+
+| Área | Estado confirmado en main | Evidencia |
+| --- | --- | --- |
+| P0-02, reinicio y recuperación | Retirar respaldo de campaña anterior antes de publicar nuevo primary; reintento conserva intención de reset | #1650 `d14ae346` 8/8; #1644 `03905b8b` 18/18 |
+| P0-02, prueba conjunta | Dos promociones bloqueadas conservan checkpoint; retry crea historial nuevo y manual intacto | #1652 `63a6fbc5` 4/4; job 150455776038 |
+| P0-02, aviso de fallo | Estado visible en HUD compacto y GL 3D, sin interceptar input | #1656 `19fa1011` 9/9; job 150458266360 |
+| P0-02, migración | Emulador entre revisiones, cuatro archivos intactos, acción/relaunch, rechazo de firma/downgrade | #1650 job 150449726794; no teléfono físico |
+| P0-05, toque cancelado | Clásico y GL 3D, pinch, orden intencional posterior | #1621 18/18; #1626 24/24 |
+| QA de perfiles | Lanzador headless/GL, recibos exactos, aislamiento de suites Main/camps; corrección de llamadas A08 | #1612, #1633, #1640, #1643, #1647 |
+
+**Siguientes gates:** finalizar los candidatos de reset desactivado/restore
+(#1661) y aislamiento de menús (#1663), sin contar pruebas anteriores como
+aprobación de un SHA nuevo; confirmar comportamiento real agrupado y
+compatibilidad de actualización sin desinstalar. El problema intermitente
+de reanudación gráfica Android está reservado al frente Faro; consultar
+[ANDROID_SIGNING.md](ANDROID_SIGNING.md) y sus PR específicos.
+
+Los ensayos de permisos no certifican fsync, pérdida de alimentación ni
+escrituras simultáneas externas. Los candidatos #1661/#1663 aún no se
+contabilizan como integrados en este corte. La evidencia de la entrega
+agrupada se registra en [NEXT_RELEASE.md](NEXT_RELEASE.md).
+
+## Registro histórico
 - [ ] Review and reconcile open movement PRs without overlapping changes.
 - [ ] Import/reconcile the local v1.1 source archive (23 entries), preferably after repository is made private.
 - [ ] Validate full battle loop: selection, movement, combat, turns, victory, AI and save/restore.

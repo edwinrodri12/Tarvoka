@@ -21,11 +21,11 @@ func _cleanup() -> void:
         for suffix in ["",".tmp",".bak"]:
             DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))
 
-func _recon_step(result: Dictionary) -> Dictionary:
+static func _recon_step(result: Dictionary) -> Dictionary:
     assert(result["valid"])
     return result["state"]
 
-func _complete_recon() -> Dictionary:
+static func _complete_recon() -> Dictionary:
     var s: Dictionary = Recon.start()
     s = _recon_step(Recon.move(s,"C02_S1",Vector2i(4,3)))
     s = _recon_step(Recon.move(s,"C02_S2",Vector2i(4,4)))
