@@ -15,6 +15,9 @@ func check(ok: bool,label: String) -> void:
         failures+=1
         push_error("Shared naval SFX: "+label)
 
+func _on_started(cue: String) -> void:
+    started.append(cue)
+
 func _run() -> void:
     if DisplayServer.get_name()=="headless":
         push_error("Shared naval SFX needs real display and Dummy audio")
@@ -38,7 +41,7 @@ func _run() -> void:
         push_error("Shared naval SFX requires exact assembled audio host")
         quit(1)
         return
-    audio.cue_started.connect(func(cue: String):started.append(cue))
+    audio.cue_started.connect(_on_started)
     audio.prewarm_enabled=false
     for role in ["patrol","destroyer"]:
         studio.call("_display_role",role)
@@ -97,7 +100,31 @@ func _run() -> void:
         studio.call("_display_role","tank")
         for voice in audio.get("_voices"):
             check(not voice.playing,"role transition cancels naval tails "+role)
+    # Exit the actual assembled host during active motion, not just after a
+    # completed animation. Native player teardown must retire its stream.
+    studio.call("_display_role","patrol")
+    started.clear()
+    studio.call("_patrol_studio_play","move")
+    var active_tween: Tween=studio.get("_patrol_tween") as Tween
+    if active_tween==null:
+        check(false,"active motion exists before closing Studio")
+    else:
+        active_tween.pause()
+        active_tween.custom_step(0.10)
+    check(started==["boat_light"],"active patrol motor before closing Studio")
+    var active_playbacks: Array[WeakRef]=[]
+    for voice in audio.get("_voices"):
+        if voice.playing and voice.has_stream_playback():
+            active_playbacks.append(weakref(voice.get_stream_playback()))
+    check(not active_playbacks.is_empty(),"actual native playback before owner deletion")
+    audio.cue_started.disconnect(_on_started)
+    await create_timer(0.08,true,false,true).timeout
     studio.queue_free()
     await process_frame
+    await process_frame
+    check(not is_instance_valid(studio) and not is_instance_valid(audio),"actual shared host and mixer deleted")
+    await create_timer(0.35,true,false,true).timeout
+    for playback in active_playbacks:
+        check(playback.get_ref()==null,"native playback retired after shared host deletion")
     print("SFX shared naval Studio: failures=%d"%failures)
     quit(1 if failures else 0)
