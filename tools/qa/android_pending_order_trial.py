@@ -51,17 +51,24 @@ def load_reference(path):
     return ref
 
 
-def manual_absent():
-    names=qa.string("shell","run-as",qa.PKG,"ls","files").splitlines()
-    qa.require(qa.MANUAL not in names and qa.MANUAL+".bak" not in names and qa.MANUAL+".tmp" not in names,
+def validate_listing(raw):
+    names=raw.splitlines()
+    qa.require(qa.AUTO in names,"Missing autosave in app file listing")
+    qa.require(not any(name in names for name in (qa.MANUAL,qa.MANUAL+".bak",qa.MANUAL+".tmp")),
                "Unexpected manual save created")
+
+
+def manual_absent(out,name):
+    raw=qa.string("shell","run-as",qa.PKG,"ls","-1","files")
+    (out/(name+"-files.txt")).write_text(raw+"\n")
+    validate_listing(raw)
 
 
 def unchanged(out,name,expected):
     raw=qa.snapshot(qa.AUTO)
     (out/(name+".json")).write_bytes(raw)
     qa.require(raw==expected,"Uncommitted order changed autosave: "+name)
-    manual_absent()
+    manual_absent(out,name)
     return sha(raw)
 
 
@@ -173,7 +180,7 @@ def run(apk,reference,out):
         qa.require(not any(qa.PKG in l and re.search(r"am_crash|am_anr",l) for l in events.splitlines()),"Crash/ANR")
         log=qa.string("logcat","-d","-v","brief")
         qa.require(not re.search(r"SCRIPT ERROR:|Parse Error:|Assertion failed|FATAL EXCEPTION",log),"Runtime error")
-        receipt=dict(schema=1,status="PASS",physical_phone=False,original_pid=original,cold_pid=cold,
+        receipt=dict(schema=2,status="PASS",physical_phone=False,original_pid=original,cold_pid=cold,
                      apk_sha256=sha(apk.read_bytes()),reference_sha256=sha(reference.read_bytes()),
                      states={k:sha(v) for k,v in zip(STATES,(baseline,a,b))},checkpoints=checkpoints,
                      taps=len(POINTS),manual_slot_absent=True)
