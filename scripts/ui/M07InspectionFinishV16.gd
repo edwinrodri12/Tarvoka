@@ -13,7 +13,7 @@ static func _texture(kind:String)->ImageTexture:
     var image:=Image.create(128,128,false,Image.FORMAT_RGB8)
     for y in range(128):
         for x in range(128):
-            # Tileable integer grain: original generated artwork, no imports.
+            # Deterministic integer grain: original generated artwork, no imports.
             var n:float=float(posmod(x*73+y*151+x*y*17,251))/250.0
             var grain:float=(n-0.5)*0.055
             var shade:float=0.94+grain
@@ -44,6 +44,62 @@ static func _coated(source:StandardMaterial3D,kind:String,scale:Vector3)->Standa
     mat.uv1_scale=scale
     mat.uv1_triplanar_sharpness=8.0
     return mat
+
+# Preserve the exact closed 92-triangle authored hull, but replace the
+# flat per-station shading with longitudinally continuous strip normals.
+# Chines remain hard boundaries; bow/stern cap normals remain planar.
+static func _hull_normal(rings:Array[PackedVector3Array],station:int,band:int,vertex:int)->Vector3:
+    var across:Vector3=rings[station][(band+1)%8]-rings[station][band]
+    var along:Vector3=rings[mini(station+1,rings.size()-1)][vertex]-rings[maxi(station-1,0)][vertex]
+    return across.cross(along).normalized()
+
+static func _skin_vertex(tool:SurfaceTool,v:Vector3,n:Vector3)->void:
+    tool.set_normal(n)
+    tool.set_color(Art.HULL_LOWER.lerp(Art.STEEL,smoothstep(0.015,0.28,v.y)))
+    tool.add_vertex(v)
+
+static func _skin_face(tool:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,outward:Vector3,na:Vector3,nb:Vector3,nc:Vector3)->void:
+    _skin_vertex(tool,a,na)
+    if (b-a).cross(c-a).dot(outward)>0.0:
+        _skin_vertex(tool,c,nc)
+        _skin_vertex(tool,b,nb)
+    else:
+        _skin_vertex(tool,b,nb)
+        _skin_vertex(tool,c,nc)
+
+static func _hull_skin()->ArrayMesh:
+    var key:String="hull_strip_normals_v16"
+    if _mesh_cache.has(key):
+        return _mesh_cache[key] as ArrayMesh
+    var rings:Array[PackedVector3Array]=[Art._hull_ring(-1.56,0.61,0.12,0.46),
+        Art._hull_ring(-1.26,0.83,-0.03,0.46),Art._hull_ring(-0.65,0.92,-0.12,0.46),
+        Art._hull_ring(0.66,0.92,-0.12,0.46),Art._hull_ring(1.35,0.78,-0.06,0.46),
+        Art._hull_ring(1.56,0.64,0.04,0.46)]
+    var tool:=SurfaceTool.new()
+    tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+    for i in range(rings.size()-1):
+        for j in range(8):
+            var k:int=(j+1)%8
+            var a:Vector3=rings[i][j]
+            var b:Vector3=rings[i][k]
+            var c:Vector3=rings[i+1][k]
+            var d:Vector3=rings[i+1][j]
+            var mid:Vector3=(a+b+c+d)*0.25
+            var outward:=Vector3(mid.x,mid.y-0.22,0)
+            var na:Vector3=_hull_normal(rings,i,j,j)
+            var nb:Vector3=_hull_normal(rings,i,j,k)
+            var nc:Vector3=_hull_normal(rings,i+1,j,k)
+            var nd:Vector3=_hull_normal(rings,i+1,j,j)
+            _skin_face(tool,a,b,c,outward,na,nb,nc)
+            _skin_face(tool,a,c,d,outward,na,nc,nd)
+    for i in [0,rings.size()-1]:
+        var ring:PackedVector3Array=rings[i]
+        var n:=Vector3(0,0,-1 if i==0 else 1)
+        for j in range(1,7):
+            _skin_face(tool,ring[0],ring[j],ring[j+1],n,n,n,n)
+    var result:ArrayMesh=tool.commit()
+    _mesh_cache[key]=result
+    return result
 
 static func _ring(x:float,z:float,y:float,c:float)->PackedVector3Array:
     return PackedVector3Array([Vector3(-x+c,y,-z),Vector3(x-c,y,-z),
@@ -116,6 +172,7 @@ static func build(faction:int=-1,detail:int=13)->Node3D:
     var tinted:=Art._mat(paint.darkened(0.16),0.75,0.24)
     var group:Node3D=Art._group(ship,"AcabadoInspeccionV16")
     var hull:MeshInstance3D=ship.get_node("CascoBiselado")
+    hull.mesh=_hull_skin()
     _finish_material(hull,"steel",Vector3(1.5,1.5,1.5))
     for label in ["Borda_-1","Borda_1","BandaFaccion_-1","BandaFaccion_1","HombroProa_-1","HombroProa_1"]:
         _finish_material(ship.get_node(label) as MeshInstance3D,"steel",Vector3(2.0,2.0,2.0))
