@@ -12,6 +12,7 @@ const SENSOR:=Color("#41758a")
 const AMBER:=Color("#e3b354")
 static var _meshes:Dictionary={}
 static var _deck_texture:ImageTexture
+static var _mounts:Dictionary={}
 
 static func _mat(color:Color,rough:float,metal:float=0.15)->StandardMaterial3D:
     var m:=StandardMaterial3D.new()
@@ -101,6 +102,99 @@ static func _loft(key:String,rings:Array[PackedVector3Array],gradient:bool=false
     _meshes[key]=mesh
     return mesh
 
+# Surface queries use the actual closed loft triangles, not a guessed AABB.
+# These fixtures are static across factions, so fits are cached by fixed label.
+static func surface_height(ship:Node3D,x:float,z:float)->float:
+    var height:float=-INF
+    for label in ["Casco","CubiertaCarenada","ModuloSensores"]:
+        var part:=ship.get_node(label) as MeshInstance3D
+        var faces:PackedVector3Array=part.mesh.get_faces()
+        for i in range(0,faces.size(),3):
+            var a:Vector3=faces[i]
+            var u:Vector3=faces[i+1]-a
+            var v:Vector3=faces[i+2]-a
+            var det:float=u.x*v.z-u.z*v.x
+            if absf(det)<0.00000001:
+                continue
+            var dx:float=x-a.x
+            var dz:float=z-a.z
+            var p:float=(dx*v.z-dz*v.x)/det
+            var q:float=(u.x*dz-u.z*dx)/det
+            if p>=-0.000001 and q>=-0.000001 and p+q<=1.000001:
+                height=maxf(height,a.y+p*u.y+q*v.y)
+    return height
+
+static func _mount_box(ship:Node3D,label:String,x:float,z:float,w:float,l:float,relief:float,mat:Material)->MeshInstance3D:
+    if not _mounts.has(label):
+        var lo:float=INF
+        var hi:float=-INF
+        for dx in [-w*.5,0.0,w*.5]:
+            for dz in [-l*.5,0.0,l*.5]:
+                var y:float=surface_height(ship,x+float(dx),z+float(dz))
+                if not is_finite(y):
+                    push_error("M08 unsupported mount: "+label)
+                    return _box(ship,label,Vector3(x,0,z),Vector3(w,relief,l),mat)
+                lo=minf(lo,y)
+                hi=maxf(hi,y)
+        lo-=.004
+        hi+=relief
+        _mounts[label]=Vector2(lo,hi)
+    var fit:Vector2=_mounts[label]
+    var part:MeshInstance3D=_box(ship,label,Vector3(x,(fit.x+fit.y)*.5,z),Vector3(w,fit.y-fit.x,l),mat)
+    part.set_meta("m08_surface_mounted",true)
+    return part
+
+static func _mount_cyl(ship:Node3D,label:String,x:float,z:float,r:float,h:float,sides:int,mat:Material)->MeshInstance3D:
+    if not _mounts.has(label):
+        var lo:float=surface_height(ship,x,z)
+        var hi:float=lo
+        for i in range(sides):
+            var a:float=TAU*float(i)/float(sides)
+            var y:float=surface_height(ship,x+cos(a)*r,z+sin(a)*r)
+            lo=minf(lo,y)
+            hi=maxf(hi,y)
+        if not is_finite(lo) or not is_finite(hi):
+            push_error("M08 unsupported cylinder: "+label)
+            return _cyl(ship,label,Vector3(x,0,z),r,h,sides,mat)
+        _mounts[label]=Vector2(lo-.004,hi+h)
+    var fit:Vector2=_mounts[label]
+    var part:MeshInstance3D=_cyl(ship,label,Vector3(x,(fit.x+fit.y)*.5,z),r,fit.y-fit.x,sides,mat)
+    part.set_meta("m08_surface_mounted",true)
+    return part
+
+# Closed, hollow cosmetic stern ducts. The rotor lives inside the visible
+# aperture, with independent transforms and no per-frame mesh allocation.
+static func _duct(sides:int)->ArrayMesh:
+    var key:String="duct:%d"%sides
+    if _meshes.has(key):
+        return _meshes[key] as ArrayMesh
+    var t:=SurfaceTool.new()
+    t.begin(Mesh.PRIMITIVE_TRIANGLES)
+    t.set_smooth_group(-1)
+    var section:PackedVector2Array=PackedVector2Array([
+        Vector2(.125,-.10),Vector2(.149,-.10),Vector2(.155,-.094),
+        Vector2(.155,.094),Vector2(.149,.10),Vector2(.125,.10)])
+    for i in range(sides):
+        var a:float=TAU*float(i)/float(sides)
+        var b:float=TAU*float(i+1)/float(sides)
+        var mid:float=(a+b)*.5
+        for j in range(section.size()):
+            var k:int=(j+1)%section.size()
+            var p:Vector2=section[j]
+            var q:Vector2=section[k]
+            var v0:=Vector3(cos(a)*p.x,sin(a)*p.x,p.y)
+            var v1:=Vector3(cos(b)*p.x,sin(b)*p.x,p.y)
+            var v2:=Vector3(cos(b)*q.x,sin(b)*q.x,q.y)
+            var v3:=Vector3(cos(a)*q.x,sin(a)*q.x,q.y)
+            var delta:Vector2=q-p
+            var out:=Vector3(cos(mid)*delta.y,sin(mid)*delta.y,-delta.x)
+            _face(t,v0,v1,v2,out,false)
+            _face(t,v0,v2,v3,out,false)
+    t.generate_normals()
+    var mesh:ArrayMesh=t.commit()
+    _meshes[key]=mesh
+    return mesh
+
 static func _deck_mat(detail:int)->StandardMaterial3D:
     var m:=_mat(DECK,.9,.12)
     if detail<8:
@@ -124,7 +218,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var lod:int=6 if detail<8 else (8 if detail<13 else 13)
     var root:=Node3D.new()
     root.name="Modelo3D_M08"
-    root.set_meta("m08_art_revision","1.0")
+    root.set_meta("m08_art_revision","1.1")
     root.set_meta("m08_lod",lod)
     var ship:Node3D=_group(root,"Buque")
     var hull_mat:=_mat(Color.WHITE,.79,.28)
@@ -148,22 +242,21 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         _ring(-.22,.15,.45,.54),_ring(-.06,.23,.45,.65),
         _ring(.29,.23,.45,.65),_ring(.44,.16,.45,.54)]
     _part(ship,"ModuloSensores",_loft("hood",hood_rings),paint)
-    _box(ship,"VisorFrontal",Vector3(0,.535,-.161),Vector3(.21,.065,.035),optic)
-    _box(ship,"EscotillaPopa",Vector3(0,.43,.57),Vector3(.29,.07,.23),steel)
+    _mount_box(ship,"VisorFrontal",0,-.161,.21,.035,.015,optic)
+    var hatch:MeshInstance3D=_mount_box(ship,"EscotillaPopa",0,.57,.29,.23,.025,steel)
     var sensor:Node3D=_group(ship,"SensorGiratorio",Vector3(0,.64,.12))
     _cyl(sensor,"Base",Vector3(0,.025,0),.09,.05,10,dark)
-    _box(sensor,"Cabezal",Vector3(0,.095,0),Vector3(.19,.09,.12),steel)
-    _box(sensor,"Optica",Vector3(0,.095,-.063),Vector3(.115,.05,.025),optic)
+    _box(sensor,"Cabezal",Vector3(0,.09,0),Vector3(.19,.09,.12),steel)
+    _box(sensor,"Optica",Vector3(0,.09,-.063),Vector3(.115,.05,.025),optic)
     for side in [-1,1]:
         var s:float=float(side)
-        var band:MeshInstance3D=_box(ship,"Pigmento_%d"%side,Vector3(s*.49,.235,.11),Vector3(.018,.075,.62),paint)
+        var band:MeshInstance3D=_box(ship,"Pigmento_%d"%side,Vector3(s*.49,.205,.11),Vector3(.018,.075,.62),paint)
         band.set_meta("m08_faction_panel",true)
-        _box(ship,"Luz_%d"%side,Vector3(s*.22,.48,.31),Vector3(.07,.045,.075),amber)
+        _mount_box(ship,"Luz_%d"%side,s*.27,.31,.05,.06,.025,amber)
         _box(ship,"Protector_%d"%side,Vector3(s*.475,.13,.17),Vector3(.045,.08,.68),dark)
-        var prop:Node3D=_group(ship,"Propulsor_%d"%side,Vector3(s*.23,.055,1.00))
-        var housing:MeshInstance3D=_cyl(prop,"Carenado",Vector3.ZERO,.11,.19,10,steel)
-        housing.rotation.x=PI*.5
-        var rotor:Node3D=_group(prop,"Rotor",Vector3(0,0,.105))
+        var prop:Node3D=_group(ship,"Propulsor_%d"%side,Vector3(s*.23,.055,1.09))
+        _part(prop,"Carenado",_duct(16 if lod==13 else 12),steel)
+        var rotor:Node3D=_group(prop,"Rotor",Vector3(0,0,.045))
         var hub:MeshInstance3D=_cyl(rotor,"Eje",Vector3.ZERO,.035,.045,8,dark)
         hub.rotation.x=PI*.5
         for j in range(3):
@@ -173,21 +266,23 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
             blade.position=Vector3(-sin(angle)*.047,cos(angle)*.047,0)
         if lod>=8:
             for i in range(3):
-                _box(ship,"Registro_%d_%d"%[side,i],Vector3(s*.285,.446,-.33+.19*i),Vector3(.07,.025,.12),steel)
-            _cyl(ship,"Amarre_%d"%side,Vector3(s*.23,.385,.73),.036,.09,8,dark)
+                _mount_box(ship,"Registro_%d_%d"%[side,i],s*.285,-.33+.19*i,.05,.105,.015,steel)
+            _mount_cyl(ship,"Amarre_%d"%side,s*.20,.73,.026,.05,8,dark)
         if lod==13:
             for i in range(4):
-                _box(ship,"Ventila_%d_%d"%[side,i],Vector3(s*.236,.519,.035+.065*i),Vector3(.026,.026,.044),dark)
+                _mount_box(ship,"Ventila_%d_%d"%[side,i],s*.26,.035+.065*i,.026,.044,.012,dark)
+            var hatch_top:float=hatch.position.y+(hatch.mesh as BoxMesh).size.y*.5
             for i in range(2):
-                _cyl(ship,"Fijacion_%d_%d"%[side,i],Vector3(s*.105,.473,.51+.13*i),.016,.018,8,dark)
-    _cyl(ship,"Antena",Vector3(.13,.755,.32),.012,.25,8,dark)
-    _cyl(ship,"AntenaCorta",Vector3(-.14,.68,.30),.013,.12,8,dark)
+                _cyl(ship,"Fijacion_%d_%d"%[side,i],Vector3(s*.105,hatch_top+.004,.51+.13*i),.016,.018,8,dark)
+    _mount_cyl(ship,"Antena",.13,.32,.012,.25,8,dark)
+    _mount_cyl(ship,"AntenaCorta",-.14,.30,.013,.12,8,dark)
     var wake:Node3D=_group(root,"Estela")
     for side in [-1,1]:
         var strip:MeshInstance3D=_box(wake,"Espuma_%d"%side,Vector3(float(side)*.23,-.06,1.47),Vector3(.09,.018,.7),_mat(Color("#b0d2d3"),.94,0))
         strip.rotation.y=float(side)*.08
     var damage:Node3D=_group(ship,"Dano")
-    _box(damage,"Marca",Vector3(0,.493,-.35),Vector3(.19,.012,.18),_mat(Color("#392f2c"),.97,0))
+    var mark:MeshInstance3D=_mount_box(ship,"Marca",0,-.35,.19,.18,.006,_mat(Color("#392f2c"),.97,0))
+    mark.reparent(damage,false)
     var smoke:=_cyl(damage,"Humo",Vector3(.11,.70,.43),.14,.45,8,_mat(Color("#464c50"),.98,0))
     smoke.rotation.z=-.16
     _cyl(damage,"Fuego",Vector3(.10,.54,.42),.075,.18,8,_mat(Color("#e67b36"),.8,0))
