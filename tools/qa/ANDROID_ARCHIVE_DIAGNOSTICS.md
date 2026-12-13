@@ -478,3 +478,39 @@ pins and official desktop engine setup passed; disposable import running.
 EGL comparison, signed native pair, API21 stub, remaining integration
 gates not yet certified. No duplicate workflows, production edits or
 merge. Resume on the new runtime and migration evidence.
+
+
+### Additional PR integration successes — 13 December 2026
+
+Fresh #1748 PR Android ARM64 export 49086979383 SUCCESS, rules
+49086979362 SUCCESS, HQ quality 49086979335 SUCCESS. G11 native
+quality 49086979358 running; five playable emulator jobs pending.
+Downloaded ARM64 APK archive 16665752338 SHA
+b0075ec0ef055ce3b90dbebb641a7ca20e2cb2d10b5fca7dd983f035118d0019
+and identity 16666201457 SHA
+9b6dee1705fea402e8c822e8c494f224f03d58f22fe0625d6376cda64c668d71.
+Both CRC intact. APK SHA
+866386f3ec2a9a0653a302e6c68e69eac75fe45ca22e24a366af02a23e24eaed,
+31,594,669 bytes, 1316 entries; receipt matches exact bytes, checkout
+5c6281ada944bb04d1c0181554a73a926d2f6438, ephemeral certificate
+04511dc9f29be4b240a6507ad1b542332879ae0cded696b51901b2e35400a7b9,
+no physical Android certification. Both native library hashes
+match original 16663979221. The two APK inventories are identical
+but 558 entries differ in bytes (489 compiled GDScript, 51 compiled
+scenes, 14 import metadata, 1 UID cache and 3 signature metadata).
+GitHub comparison of head 7fd32cc6 to the synthetic merge checkout
+5c6281ad reports zero changed files. This is observed build output
+non-reproducibility, not evidence of gameplay source changes;
+do not claim byte-identical exports or assume cause without
+investigation. Preserve exact APK pins for each runtime run.
+
+HQ archive 16666295699 SHA
+2a595581c0160f29514878c2f922cb93c93c6dab05da95184ab357dbceaa709c,
+CRC intact, four valid decoded nonuniform PNGs, dimensions
+1200x370, 1280x720 twice and 1280x480. This verifies integrity,
+not independent visual sign-off. No production changes or merge.
+
+Engine migration 49087244657 SUCCESS, independently verified
+artifact 16665687358; both restored files exactly match originals.
+Engine branch 80b45062 records evidence and new official-template
+Android trial run 49089569368 queued. Production stays Godot 4.3.
