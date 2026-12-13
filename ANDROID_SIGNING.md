@@ -819,6 +819,52 @@ restantes y cualquier evidencia de recuperación/fallo, usando
 el nuevo auditor donde el formato sea compatible. La prueba
 sigue limitada a API 33 x86_64 y al escenario táctico certificado.
 
+### Batalla offline del candidato actual — evidencia verificada
+
+Run [49076426022](https://github.com/edwinrodri12/Tarvoka/actions/runs/49076426022),
+job active-battle (offline) 150962308681: PASS.
+Artifact 16661846643, 201 entradas, ZIP CRC correcto, SHA-256
+`b849be763347792ab8b44a0614b1732ba466eaeb9411b5e23720c1586f4cb0b7`.
+APK c5d868fe, checkout cef08e84, referencia de batalla
+`1f244a0e790bed5bdb35c74e99b5100269e8cba9d89425804efdf92504d290d5`.
+El auditor de contexto @91a7b423 verifica ambas firmas y vínculo
+con el artifact independiente 16659569803. Replay local complementario
+(sin ejecutar de nuevo el emulador): 47/47 snapshots offline con SHA
+y orden exacto, modo avión enabled, Wi-Fi 0 y Active default network none;
+4 guardados primarios exactos a referencia, 6 checkpoints exactos,
+8 taps/16 PNG de toque, 10 PNG finales, 20 READY y 4 REJECT,
+50 registros de foco/PID con actividad y ventana inequívocas.
+Se verificó ausencia de errores de script/crash/ANR del juego en logs.
+Inspección visual de seis PNG confirma Centro de mando sin HUD
+superpuesto, retorno al tablero y tres turnos con cambios de unidades/HP.
+
+PID 4960 se mantiene tras HOME; 6147 tras force-stop.
+Pre/post-resume PNG idénticos SHA-256
+`252d7ad2ec847fb09b82a106a96acc635475e1b34703be970b3a269ca4309b07`.
+0/2 muestras negras; un EGL_BAD_SURFACE durante pausa y ninguno
+después de OnResume. Los guardados auto/manual conservan exactamente
+los SHA históricos de tres turnos 1a3e3a6b, fedc1746 y 996cc7b3.
+La ausencia de red se comprobó en los 47 límites de muestreo, no
+continuamente entre ellos. No equivale a certificación ARM64 física.
+
+**Proveniencia del checkout:** se comparó main-source.sha256 de ambos
+artifacts actuales y el artifact de APK: los tres manifiestos son
+idénticos. Se descargaron por API los 13 archivos enumerados desde el
+commit exacto cef08e84cf20ccce8f844040545781ac9181d129 y se recalculó
+SHA-256 de su contenido UTF-8: 13/13 coinciden, incluyendo project.godot,
+Main.tscn, Main.gd, TouchBoard.gd, HomeMenu.gd, SettingsHomeScreen.gd,
+SaveStore.gd y los seis archivos de pruebas/harness. No se certifica
+todo el árbol por un manifiesto parcial.
+
+Corte: build-once, pending-orders y active-battle offline PASS.
+Lifecycle normal y offline en ejecución; active-battle normal aún
+en cola. Experimental EGL 49076858422 en cola. La rama paralela
+de consolidación avanzó a c7727d47 (fixture end-to-end).
+No duplicar ese trabajo ni fusionar #1741 antes de la matriz completa
+y audit-evidence. Reanudar con los tres resultados pendientes y sus
+ZIP; si hay FAIL, conservarlo y diagnosticarlo sin marcar PASS.
+El auditor histórico permanece en 91a7b423.
+
 ### Validación final de actualización en dispositivo (pendiente)
 
 La prueba debe hacerse con un perfil de QA o dispositivo de prueba, no con
