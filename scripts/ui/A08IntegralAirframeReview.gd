@@ -4,7 +4,7 @@ const Machined=preload("res://scripts/ui/A08MachinedAirframeReview.gd")
 const Optical=preload("res://scripts/ui/A08CanopyOpticalFinishPrototype.gd")
 const BANK:String="a08_integral_airframe_bank"
 static func clean(root:Node3D)->bool:
-    return is_instance_valid(root) and not root.has_meta(BANK) and not root.has_meta(Optical.BANK) and Machined.clean(root)
+    return is_instance_valid(root) and not root.has_meta(BANK) and not root.has_meta(Optical.BANK) and not root.has_meta("a08_wing_latch_geometry_bank") and Machined.clean(root)
 
 static func _valid(root:Node3D)->bool:
     if not is_instance_valid(root) or not root.has_meta(BANK):return false
@@ -30,7 +30,7 @@ static func apply(root:Node3D)->bool:
     return true
 
 static func restore(root:Node3D)->bool:
-    if not _valid(root) or root.has_meta("a08_spine_finish_bank"):return false
+    if not _valid(root) or root.has_meta("a08_spine_finish_bank") or root.has_meta("a08_wing_latch_geometry_bank"):return false
     if not Optical.restore(root) or not Machined.restore(root):
         push_error("A08 integral: preflighted rollback unexpectedly failed")
         return false

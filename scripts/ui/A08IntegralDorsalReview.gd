@@ -29,7 +29,7 @@ static func apply(root:Node3D)->bool:
     return true
 
 static func restore(root:Node3D)->bool:
-    if not _valid(root):return false
+    if not _valid(root) or root.has_meta("a08_wing_latch_geometry_bank"):return false
     if not Spine.restore(root,true) or not Integral.restore(root):
         push_error("A08 dorsal assembly: preflighted restore unexpectedly failed")
         return false

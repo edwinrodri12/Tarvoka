@@ -203,8 +203,8 @@ static func _valid(root:Node3D)->bool:
         if part==null or entry.get("mesh")==null or entry.get("material")==null or part.mesh!=entry.get("candidate") or part.material_override!=entry.get("material"):return false
     return true
 
-static func restore(root:Node3D)->bool:
-    if not _valid(root):return false
+static func restore(root:Node3D,owned:bool=false)->bool:
+    if not _valid(root) or root.has_meta("a08_integral_latches_bank")!=owned:return false
     for entry in root.get_meta(BANK):
         var part:=root.get_node(entry["path"]) as MeshInstance3D
         part.mesh=entry["mesh"]
