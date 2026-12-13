@@ -69,6 +69,19 @@ func _run() -> void:
     assert(host._session.offline_map(digest)==map)
     assert(screen._draft_choice.item_count==2)
 
+    # Regression: switching from a populated offline cache with a filter
+    # must never render local records using the own-submission schema.
+    screen._search.text="navegación"
+    screen._search.text_changed.emit("navegación")
+    assert(screen._list.item_count==1)
+    screen._tabs.current_tab=1
+    await process_frame
+    assert(screen._search.text.is_empty() and screen._list.item_count==0)
+    assert(screen._rows.is_empty() and screen._selected.is_empty())
+    screen._tabs.current_tab=2
+    await process_frame
+    assert(screen._list.item_count==1 and screen._rows.size()==1)
+
     # A downloaded map must not replace the active battle before explicit
     # confirmation, even when the requested starting side is different.
     screen._select(0)

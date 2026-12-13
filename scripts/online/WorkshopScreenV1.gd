@@ -230,9 +230,12 @@ func _tab_changed(index: int) -> void:
     _kind=KINDS[index]
     _feedback={}
     _selected={}
+    # Clear the filter without emitting text_changed against the old tab cache.
+    _search.set_block_signals(true)
     _search.clear()
-    _refresh_drafts()
+    _search.set_block_signals(false)
     _render_list()
+    _refresh_drafts()
     _status.text="Biblioteca local disponible sin conexión." if _kind=="offline" else "Pulsa Actualizar para consultar el servidor."
 
 func _session_changed() -> void:
