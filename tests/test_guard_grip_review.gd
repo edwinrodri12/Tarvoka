@@ -52,6 +52,43 @@ func _capture(view: SubViewport,label: String)->PackedByteArray:
     image.convert(Image.FORMAT_RGBA8)
     check(image.get_size()==Vector2i(640,400) and image.save_png(OUT+"/"+label+".png")==OK,"archive "+label)
     return image.get_data()
+# Exact same physical rig and persistent visual damage, with transform
+# tolerance for the engine's repeated Euler/quaternion round trip.
+func _fallen_pose_equal(model:Node3D,expected:Dictionary)->bool:
+    if Family.damage_stage(model)!=4:return false
+    for node in expected:
+        if not is_instance_valid(node) or not node.transform.is_equal_approx(expected[node][0]) or node.visible!=expected[node][1]:return false
+    return true
+
+func _terminal_damage_contract(model:Node3D)->Dictionary:
+    var start:int=failures
+    var rig:Node3D=model.find_child("Infanteria_3D",true,false) as Node3D
+    var flash:Node3D=model.find_child("V2_DestelloDisparo3D",true,false) as Node3D
+    var casing:Node3D=model.find_child("V2_CasquilloFisico",true,false) as Node3D
+    if rig==null or flash==null or casing==null:
+        check(false,"terminal rig missing")
+        return {"passed":false,"late_actions":0}
+    check(Family.set_damage(model,2) and Models.pose_model("line",model,"attack",.375),"living attack fixture")
+    check(flash.visible and casing.visible and Family.damage_stage(model)==2,"living attack effects retained")
+    check(Models.pose_model("line",model,"damage",1.0,Vector2i(1,0)),"terminal damage transition")
+    check(Family.damage_stage(model)==4 and is_equal_approx(rig.rotation_degrees.z,-74.0) and is_equal_approx(rig.position.y,-.22) and not flash.visible and not casing.visible,"same frame fallen and effects cleared")
+    var expected:Dictionary=Grip._pose_snapshot(model)["nodes"]
+    for row in Grip._parts(model)["rows"]:
+        for label in ["palm","forearm"]:
+            var part:Node3D=row[label]
+            expected[part]=[part.transform,part.visible]
+    var count:int=0
+    for kind in ["idle","move","aim","attack","capture","work","repair","damage","damaged","hit_bullet","hit_explosive"]:
+        for phase in [.0,.375,1.0]:
+            check(Models.pose_model("line",model,kind,phase,Vector2i(-1,0)),"late terminal animation "+kind)
+            check(_fallen_pose_equal(model,expected) and not flash.visible and not casing.visible,"terminal state unchanged "+kind)
+            var e:Dictionary=_error(model)
+            check(e.get("wrist",1.0)<1e-5 and e.get("elbow",1.0)<1e-5,"terminal grip retained")
+            count+=1
+    check(not Grip.pose(model,"unknown",.375) and _fallen_pose_equal(model,expected),"invalid terminal action is nonmutating")
+    check(Family.set_damage(model,2) and Models.pose_model("line",model,"attack",.375) and flash.visible and casing.visible and is_zero_approx(rig.rotation_degrees.z),"explicit fixture reset re-enables living effects")
+    return {"passed":failures==start,"late_actions":count}
+
 func _run()->void:
     var rows: Array[Dictionary]=[]
     for faction in range(8):
@@ -79,8 +116,9 @@ func _run()->void:
                         max_elbow=maxf(max_elbow,e["elbow"])
                     count+=1
         check(max_wrist<0.00001 and max_elbow<0.00001,"actual forearm endpoints and palm anchor")
+        var terminal:Dictionary=_terminal_damage_contract(model)
         check(_resources(model)==before,"no mesh or material changed")
-        rows.append({"faction":faction,"poses":count,"initial_wrist_error":initial.get("wrist",0.0),"max_wrist_error":max_wrist,"max_elbow_error":max_elbow})
+        rows.append({"faction":faction,"poses":count,"terminal":terminal,"initial_wrist_error":initial.get("wrist",0.0),"max_wrist_error":max_wrist,"max_elbow_error":max_elbow})
         model.free()
     var hero: Node3D=Models.build("line",0,true,13)
     check(not Grip.apply(hero),"hero excluded")
