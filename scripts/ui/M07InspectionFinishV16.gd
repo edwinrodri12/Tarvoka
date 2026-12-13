@@ -276,6 +276,15 @@ static func build(faction:int=-1,detail:int=13)->Node3D:
         # Navigation lamps kept opaque; no transparent geometry or effect.
         Art._box(group,"LuzNavegacion_%d"%side,Vector3(0.13+s*0.435,1.372,1.0),Vector3(0.047,0.05,0.07),
             Art._mat(Color("#b9594d") if side==-1 else Color("#468b73"),0.44,0.12))
+    # Stern service ladder occupies the unpanelled central strip of the
+    # aft housing. Rails are seated inside the planar face at z=1.47;
+    # four projecting rungs intersect both rails, clear of the propellers.
+    var ladder_rail:=_coated(Art._mat(Color("#45545d"),0.78,0.27),"steel",Vector3(4.0,4.0,4.0))
+    var ladder_tread:=_coated(Art._mat(Color("#839096"),0.74,0.34),"steel",Vector3(5.0,5.0,5.0))
+    for side in [-1,1]:
+        Art._box(group,"GuiaEscaleraPopaV16_%d"%side,Vector3(float(side)*0.10,0.685,1.476),Vector3(0.026,0.410,0.025),ladder_rail)
+    for i in range(4):
+        Art._box(group,"PeldañoPopaV16_%d"%i,Vector3(0,0.535+0.10*i,1.497),Vector3(0.226,0.020,0.027),ladder_tread)
     # A long sacrificial rubbing strake and ten mounted reinforcement
     # plates break the broad bare lower-hull surface seen in the matched
     # Bastion comparison. All attachments are outboard of the cargo hold.
