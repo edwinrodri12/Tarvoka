@@ -61,6 +61,8 @@ func _run() -> void:
     assert(Protocol.normalize_args("move",{"unit":"map_0","x":1.0,"y":2.0})["args"]=={"unit":"map_0","x":1,"y":2})
     assert(Protocol.parse_response(200,'{"ok":1}'.to_utf8_buffer())["code"]=="invalid_response")
     assert(Protocol.parse_response(409,'{"ok":false,"code":"stale_revision","revision":2,"snapshot":"private"}'.to_utf8_buffer())=={"ok":false,"code":"stale_revision","revision":2})
+    assert(Protocol.parse_response(503,'{"ok":false,"code":"illegal_order","revision":0}'.to_utf8_buffer())["code"]=="invalid_response")
+    assert(Protocol.parse_response(422,'{"ok":false,"code":"illegal_order","revision":0}'.to_utf8_buffer())["code"]=="illegal_order")
     assert(Protocol.parse_response(302,'{"ok":true}'.to_utf8_buffer())["code"]=="invalid_response")
 
     var lobby = Lobby.new()
@@ -119,6 +121,7 @@ func _run() -> void:
 
     var controller = Controller.new()
     root.add_child(controller)
+    assert(controller.configure_test_journal("user://protocol_qa_"+str(OS.get_process_id())+"_"+str(Time.get_ticks_usec())))
     assert(controller.attach_session("https://online.example.invalid",A,"a.b.c"))
     assert(controller.has_session())
     assert(controller._lobby.accept_profile({"ok":true,"handle":"player_a","discoverable":false}))

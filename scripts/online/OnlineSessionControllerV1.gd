@@ -7,12 +7,22 @@ const Protocol = preload("res://scripts/online/OnlineClientProtocolV1.gd")
 const Api = preload("res://scripts/online/OnlineApiClientV1.gd")
 const MatchState = preload("res://scripts/online/OnlineMatchStateV1.gd")
 const LobbyState = preload("res://scripts/online/OnlineLobbyStateV1.gd")
+const Journal = preload("res://scripts/online/OnlinePendingOrderJournalV1.gd")
+var _journal = Journal.new()
+var _journal_blocked := false
 var _api = Api.new()
 var _lobby = LobbyState.new()
 var _match = MatchState.new()
 var _actor := ""
 var _origin := ""
 var _opponent: Dictionary = {}
+
+# Trusted QA-only path override, before attaching a session.
+func configure_test_journal(directory: String) -> bool:
+    if not OS.is_debug_build() or not _actor.is_empty() or directory.is_empty():
+        return false
+    _journal=Journal.new(directory)
+    return true
 
 func _ready() -> void:
     add_child(_api)
@@ -44,6 +54,7 @@ func attach_session(origin: String, verified_actor: String, access_token: String
         return false
     _actor=verified_actor
     _origin=origin
+    _restore_journal()
     changed.emit()
     return true
 
@@ -51,6 +62,7 @@ func logout() -> void:
     _api.clear_session()
     _actor=""
     _origin=""
+    _journal_blocked=false
     _lobby.reset()
     _match.reset()
     _opponent={}
@@ -63,19 +75,22 @@ func has_session() -> bool:
     return _api.has_session()
 
 func profile() -> Dictionary:
-    return _lobby.profile()
+    return _lobby.profile() if has_session() else {}
 
 func inbox(kind: String) -> Array:
-    return _lobby.items(kind)
+    return _lobby.items(kind) if has_session() else []
 
 func current_view() -> Dictionary:
-    return _match.current_view()
+    return _match.current_view() if has_session() else {}
 
 func pending_order() -> Dictionary:
-    return _match.pending_order()
+    return _match.pending_order() if has_session() else {}
+
+func journal_blocked() -> bool:
+    return _journal_blocked
 
 func can_order() -> bool:
-    return has_session() and not busy() and _match.can_order()
+    return has_session() and not busy() and not _journal_blocked and _match.can_order()
 
 func refresh_profile() -> bool:
     return _api.send("profile")
@@ -90,7 +105,7 @@ func lookup(handle: String) -> bool:
     return _api.send("lookup",{"handle":handle})
 
 func selected_opponent() -> Dictionary:
-    return _opponent.duplicate(true)
+    return _opponent.duplicate(true) if has_session() else {}
 
 func invite_selected(invitation_id: String, template: String) -> bool:
     if _opponent.is_empty():
@@ -105,7 +120,7 @@ func refresh_inbox(kind: String, more: bool = false) -> bool:
     return not request.is_empty() and _api.send("inbox",request)
 
 func open_match(id: String) -> bool:
-    if busy() or not has_session() or not _match.pending_order().is_empty():
+    if busy() or not has_session() or _journal_blocked or not _match.pending_order().is_empty():
         return false
     var seat: int=_lobby.match_seat(id)
     if seat<0 or not _match.select_match(id,seat):
@@ -126,6 +141,12 @@ func send_order(kind: String, args: Dictionary = {}) -> bool:
     var request: Dictionary=_match.queue_order(kind,args)
     if request.is_empty():
         return false
+    var entry: Dictionary=Journal.record(request,_match.selected_seat())
+    if not _journal.save_pending(_origin,_actor,entry):
+        _journal_blocked=true
+        _match.mark_interrupted()
+        changed.emit()
+        return false
     var sent: bool=_api.send("submit",request)
     if not sent:
         _match.mark_interrupted()
@@ -134,7 +155,13 @@ func send_order(kind: String, args: Dictionary = {}) -> bool:
 
 func retry_order() -> bool:
     var request: Dictionary=_match.pending_order()
-    return not request.is_empty() and _api.send("submit",request)
+    if request.is_empty() or not has_session() or busy() or _journal_blocked:
+        return false
+    if not _journal.save_pending(_origin,_actor,Journal.record(request,_match.selected_seat())):
+        _journal_blocked=true
+        changed.emit()
+        return false
+    return _api.send("submit",request)
 
 func interrupt() -> void:
     _match.mark_interrupted()
@@ -143,17 +170,42 @@ func interrupt() -> void:
     changed.emit()
 
 func abandon_pending() -> bool:
-    if busy() or _match.pending_order().is_empty():
+    if busy() or not has_session() or _journal_blocked or _match.pending_order().is_empty():
+        return false
+    if not _journal.clear_pending(_origin,_actor,Journal.record(_match.pending_order(),_match.selected_seat())):
+        _journal_blocked=true
+        changed.emit()
         return false
     _match.abandon_pending()
     changed.emit()
     return true
 
+func _restore_journal() -> void:
+    var loaded: Dictionary=_journal.load_pending(_origin,_actor)
+    _journal_blocked=loaded["status"]=="blocked"
+    if loaded["status"]=="empty":
+        if not _match.pending_order().is_empty():
+            _journal_blocked=true
+        return
+    if _journal_blocked:
+        return
+    var entry: Dictionary=loaded["record"]
+    if not _match.pending_order().is_empty():
+        _journal_blocked=Journal.record(_match.pending_order(),_match.selected_seat())!=entry
+        return
+    _journal_blocked=not _match.restore_pending(Journal.request_from(entry),int(entry["seat"]))
+
 func _completed(operation: String, context: Dictionary, result: Dictionary) -> void:
     var reply := result
     if operation=="submit":
+        var pending: Dictionary=_match.pending_order()
+        var seat: int=_match.selected_seat()
         var resolved: bool=_match.accept_receipt(context,result)
-        if result.get("ok")==true and not resolved:
+        if resolved and not _journal.clear_pending(_origin,_actor,Journal.record(pending,seat)):
+            _match.restore_pending(pending,seat)
+            _journal_blocked=true
+            reply={"ok":false,"code":"journal_blocked"}
+        elif result.get("ok")==true and not resolved:
             reply={"ok":false,"code":"invalid_response"}
     elif result.get("ok")==true:
         var valid := false
