@@ -20,6 +20,9 @@ const SHOT_COUNT: int=12
 const FLASH_DURATION: float=0.062
 const FLASH_NAME := "G11V29_DestelloLote"
 const SMOKE_NAME := "G11V29_HumoLote"
+var _sfx: Node
+var _sfx_move: Dictionary={}
+var _sfx_shots:=0
 var _model: Node3D=null
 var _kind: String=""
 var _elapsed: float=0.0
@@ -121,8 +124,31 @@ func play(unit_id: String,kind: String,from_position: Vector3,
     advance(0.0)
     return true
 
+# Only the live map can bind a player after claiming a matching public
+# receipt. Direct showroom calls never create a second sound source.
+func bind_confirmed_sfx(audio: Node) -> void:
+    if not active() or not is_instance_valid(audio) or is_instance_valid(_sfx):
+        return
+    _sfx=audio
+    _sfx_shots=0
+    if _kind=="move":
+        _sfx_move=_sfx.play_cue("engine_tracked",-20.0,MOVE_TIME)
+
+func _release_sfx() -> void:
+    if is_instance_valid(_sfx):
+        _sfx.stop_cue(_sfx_move)
+    _sfx_move={}
+    _sfx=null
+    _sfx_shots=0
+
+func _exit_tree() -> void:
+    _release_sfx()
+
 func advance(delta: float) -> void:
     if not active():
+        _release_sfx()
+        return
+    if not is_finite(delta) or delta<0.0:
         return
     _elapsed+=maxf(0.0,delta)
     var duration: float=MOVE_TIME if _kind=="move" else ATTACK_TIME
@@ -136,6 +162,10 @@ func advance(delta: float) -> void:
         # calls BattleSession.attack or changes the tactical target.
         Models.pose_model("mlrs",_model,"attack",minf(t*1.5,1.0),_heading)
         _update_salvo(_elapsed)
+        if is_instance_valid(_sfx):
+            while _sfx_shots<SHOT_COUNT and _elapsed>=FIRST_SHOT+float(_sfx_shots)*SHOT_STEP:
+                _sfx.play_cue("rocket_pulse",-21.0)
+                _sfx_shots+=1
     if t>=1.0:
         stop()
 
@@ -187,6 +217,7 @@ func _update_salvo(elapsed: float) -> void:
                     0.16*puff_age,0.33+0.58*puff_age)))
 
 func stop() -> void:
+    _release_sfx()
     set_process(false)
     if active():
         _model.position=_end

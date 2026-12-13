@@ -9,6 +9,10 @@ const FLAG := "tarvoka_g13_v70_live_battle_action"
 const MOVE_TIME: float = 0.85
 const ATTACK_TIME: float = 1.12
 
+const SfxClock=preload("res://scripts/audio/SfxRigClockV1.gd")
+var _sfx_clock:=SfxClock.new()
+var _sfx: Node
+var _sfx_move: Dictionary={}
 var _model: Node3D = null
 var _kind: String = ""
 var _elapsed: float = 0.0
@@ -51,8 +55,31 @@ func play(unit_id: String,kind: String,from_position: Vector3,
     advance(0.0)
     return true
 
+# Only the live map can bind a player after claiming a matching public
+# receipt. Direct showroom calls never create a second sound source.
+func bind_confirmed_sfx(audio: Node) -> void:
+    if not active() or not is_instance_valid(audio) or is_instance_valid(_sfx):
+        return
+    _sfx=audio
+    _sfx_clock.begin("mobile_aa","attack_air",ATTACK_TIME)
+    if _kind=="move":
+        _sfx_move=_sfx.play_cue("engine_wheeled",-20.0,MOVE_TIME)
+
+func _release_sfx() -> void:
+    if is_instance_valid(_sfx):
+        _sfx.stop_cue(_sfx_move)
+    _sfx_move={}
+    _sfx=null
+    _sfx_clock.cancel()
+
+func _exit_tree() -> void:
+    _release_sfx()
+
 func advance(delta: float) -> void:
     if not active():
+        _release_sfx()
+        return
+    if not is_finite(delta) or delta<0.0:
         return
     _elapsed += maxf(0.0,delta)
     var duration: float = MOVE_TIME if _kind=="move" else ATTACK_TIME
@@ -63,10 +90,14 @@ func advance(delta: float) -> void:
         Models.pose_model("mobile_aa",_model,"move",t,_heading)
     elif _kind=="attack":
         Models.pose_model("mobile_aa",_model,"attack_air",t,_heading)
+        if is_instance_valid(_sfx):
+            for event in _sfx_clock.advance(t):
+                _sfx.play_cue(str(event["cue"]),float(event["gain"]))
     if t>=1.0:
         stop()
 
 func stop() -> void:
+    _release_sfx()
     set_process(false)
     if active():
         _model.position = _end

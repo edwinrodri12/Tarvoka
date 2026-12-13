@@ -860,7 +860,12 @@ func engineer_index_receipt() -> Dictionary:
     return _engineer_index.receipt()
 
 func _exit_tree() -> void:
+    _release_live_sfx()
     _engineer_index.close()
+
+func _release_live_sfx() -> void:
+    if is_instance_valid(_live_board) and _live_board.has_method("release_sfx_3d_owner"):
+        _live_board.call("release_sfx_3d_owner",self)
 
 func _refresh_camera() -> void:
     if camera == null:
@@ -928,7 +933,7 @@ func _focus_for_selected(state: Dictionary, selected_id: String) -> Vector2i:
     return Vector2i(_dims.x/2,_dims.y/2)
 
 func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 0,
-        show_ranges: bool = true) -> bool:
+        show_ranges: bool = true, preserve_sfx_owner: bool = false) -> bool:
     # Reject invalid maps before modifying any displayed scene or pending order.
     var terrain: Variant = state.get("terrain",[])
     if not terrain is Array or not Rules.valid_terrain(terrain) or not state.get("units",[]) is Array:
@@ -946,6 +951,8 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     _viewing_side = viewer if viewer in [0,1] else 0
     var public_selection: String = _friendly_selection(state,selected_id,_viewing_side)
     # Standalone and browser tests remain read-only.
+    if not preserve_sfx_owner:
+        _release_live_sfx()
     _set_immersive_mode(false)
     _disconnect_a08_ai_events()
     _disconnect_m07_ai_events()
@@ -1053,9 +1060,11 @@ func open_from_board(board: Control, show_ranges: bool = true) -> bool:
     if not state is Dictionary:
         return false
     var viewer: int = 0 if bool(board.get("ai_enabled")) else int(state.get("faction",0))
-    if not open_from_state(state,str(board.get("selected_id")),viewer,show_ranges):
+    if not open_from_state(state,str(board.get("selected_id")),viewer,show_ranges,_live_board==board):
         return false
     _live_board = board
+    if board.has_method("set_sfx_3d_owner"):
+        board.call("set_sfx_3d_owner",self)
     CorvetteReceipts.ensure(_scene,Terrain.CELL)
     if board.has_signal("tactical_action_committed") and not board.is_connected("tactical_action_committed",_record_a08_ai_attack):
         board.connect("tactical_action_committed",_record_a08_ai_attack)
@@ -1665,8 +1674,12 @@ func _confirm_3d_order() -> void:
                         if played and not player_payload.is_empty():
                             A08Payload.start(_scene,player_payload["source"],player_payload["origin"],player_payload["target"],player_payload["domain"],1.10,player_payload["target_anchor"],_viewing_side,_viewing_side)
                     else:
-                        actions.call("play",str(visual["unit_id"]),
-                            str(visual["kind"]),start_at,target-origin)
+                        var accepted: bool=bool(actions.call("play",str(visual["unit_id"]),
+                            str(visual["kind"]),start_at,target-origin))
+                        if accepted and actions.has_method("bind_confirmed_sfx") and _live_board.has_method("claim_native_sfx"):
+                            var audio: Node=_live_board.call("claim_native_sfx",self,str(visual["unit_id"]),str(visual["kind"]),str(visual["role"])) as Node
+                            if is_instance_valid(audio):
+                                actions.call("bind_confirmed_sfx",audio)
                 break
         if _scene!=null and not patrol_hits.is_empty():
             var patrol_controller: Node=_scene.get_node_or_null("M01_AccionesBatalla")
@@ -2144,6 +2157,7 @@ func _on_viewport_input(event: InputEvent) -> void:
         accept_event()
 
 func close_view(restore_map_focus: bool = true) -> void:
+    _release_live_sfx()
     _engineer_index.close()
     _disconnect_a08_ai_events()
     _disconnect_m07_ai_events()

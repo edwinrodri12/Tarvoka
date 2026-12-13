@@ -63,12 +63,12 @@ const PROFILES := {
         "impact_metal"
     ],
     "mlrs": [
-        "engine_wheeled",
+        "engine_tracked",
         "rocket_salvo",
         "impact_metal"
     ],
     "mobile_aa": [
-        "engine_tracked",
+        "engine_wheeled",
         "autocannon",
         "impact_metal",
         "radar"
@@ -221,7 +221,7 @@ const PROFILES := {
         "impact_soft"
     ],
     "aa_mobile": [
-        "engine_tracked",
+        "engine_wheeled",
         "autocannon",
         "impact_metal",
         "radar"

@@ -35,17 +35,17 @@ func _ready() -> void:
     _weather.bus=Mixer.AMBIENCE
     add_child(_weather)
 
-func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> void:
+func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> Dictionary:
     if not enabled or not _active or _suspended or cue.is_empty() or _voices.is_empty():
-        return
+        return {}
     if not Bank.SPECS.has(cue):
-        return
+        return {}
     cue_requested.emit(cue)
     if DisplayServer.get_name()=="headless":
-        return
+        return {}
     var stream: AudioStreamWAV=Bank.clip(cue)
     if stream==null:
-        return
+        return {}
     var index: int=-1
     for i in range(_voices.size()):
         if not _voices[i].playing:
@@ -68,6 +68,15 @@ func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> void:
     # Negative duration is explicitly owned by a continuous preview controller.
     if Bank.is_loop(cue) and seconds>=0.0:
         _schedule_stop(voice,generation,seconds if seconds>0.0 else 0.32)
+    return {"index":index,"generation":generation}
+
+func stop_cue(handle: Dictionary) -> void:
+    var index: int=int(handle.get("index",-1))
+    if index<0 or index>=_voices.size():
+        return
+    var voice: AudioStreamPlayer=_voices[index]
+    if int(voice.get_meta("generation",-1))==int(handle.get("generation",-2)):
+        voice.stop()
 
 func _schedule_stop(voice: AudioStreamPlayer, generation: int, seconds: float) -> void:
     await get_tree().create_timer(seconds,false).timeout
@@ -81,7 +90,7 @@ func enqueue(cue: String, delay: float, gain: float=-14.0) -> void:
 
 # Only already visibility-filtered presentation records may reach here.
 # Hidden origins never reveal weapon type, identity, counterfire or position.
-func play_receipt(effect: Dictionary) -> void:
+func play_receipt(effect: Dictionary, native_attack: bool=false, impact_delay: float=0.16) -> void:
     var origin: Vector2i=effect.get("origin",Vector2i(-1,-1))
     var attacker: String=str(effect.get("attacker_role",""))
     var defender: String=str(effect.get("defender_role",""))
@@ -90,7 +99,8 @@ func play_receipt(effect: Dictionary) -> void:
         shot=Profiles.cue(attacker,"attack")
         # APC's original rig keeps its own timed studio burst; this cue is
         # used by the generic board receipt only, not a second studio player.
-        play_cue(shot,-10.0)
+        if not native_attack:
+            play_cue(shot,-10.0)
     if int(effect.get("damage",0))>0 or bool(effect.get("destroyed",false)):
         var hit: String="impact_structure" if bool(effect.get("structure",false)) else Profiles.cue(defender,"impact")
         if hit.is_empty():
@@ -106,13 +116,13 @@ func play_receipt(effect: Dictionary) -> void:
             var wreck: String="explosion_heavy" if bool(effect.get("structure",false)) else Profiles.cue(defender,"destroy")
             if wreck.is_empty(): wreck="body_fall"
             if explosive and wreck!=hit:
-                enqueue(wreck,0.28,-17.0)
+                enqueue(wreck,impact_delay+0.12,-17.0)
             else:
                 hit=wreck
-        enqueue(hit,0.16,-12.0)
+        enqueue(hit,impact_delay,-12.0)
     if origin.x>=0 and int(effect.get("counter_damage",0))>0:
-        enqueue(Profiles.cue(defender,"attack"),0.32,-14.0)
-        enqueue(Profiles.cue(attacker,"impact"),0.46,-18.0)
+        enqueue(Profiles.cue(defender,"attack"),impact_delay+0.16,-14.0)
+        enqueue(Profiles.cue(attacker,"impact"),impact_delay+0.30,-18.0)
 
 func play_move(role: String, weather: String) -> void:
     var move: String=Profiles.cue(role,"move")
@@ -125,8 +135,10 @@ func set_weather(mode: String, active: bool) -> void:
     _active=active
     if _weather==null:
         return
-    if not active or not enabled or _suspended or DisplayServer.get_name()=="headless":
+    if not active or not enabled or _suspended:
         stop_all()
+        return
+    if DisplayServer.get_name()=="headless":
         return
     if mode!=_weather_mode:
         _weather_mode=mode
@@ -143,12 +155,17 @@ func set_weather(mode: String, active: bool) -> void:
 func _process(delta: float) -> void:
     if not _active or not enabled or _suspended:
         return
-    for i in range(_pending.size()-1,-1,-1):
-        var event: Dictionary=_pending[i]
+    # Preserve chronological order if one frame crosses multiple events.
+    for event in _pending:
         event["delay"]=float(event["delay"])-delta
-        if float(event["delay"])<=0.0:
-            play_cue(str(event["cue"]),float(event["gain"]))
+    var due: Array[Dictionary]=[]
+    for i in range(_pending.size()-1,-1,-1):
+        if float(_pending[i]["delay"])<=0.0:
+            due.push_front(_pending[i])
             _pending.remove_at(i)
+    due.sort_custom(func(a: Dictionary,b: Dictionary): return float(a["delay"])<float(b["delay"]))
+    for event in due:
+        play_cue(str(event["cue"]),float(event["gain"]))
     if is_instance_valid(_weather) and _weather.playing:
         _weather.volume_db=move_toward(_weather.volume_db,_weather_target,delta*35.0)
         if _weather_mode=="rain":

@@ -26,6 +26,10 @@ const WeatherPainter = preload("res://scripts/ui/WeatherPainter.gd")
 const BattleVFX = preload("res://scripts/ui/BattleVFX.gd")
 const SfxPlayer = preload("res://scripts/audio/SfxPlayerV1.gd")
 var _sfx: Node
+# One audio owner for the live board and its optional 3D presentation.
+var _sfx_3d_owner: WeakRef
+var _sfx_3d_receipts: Array[Dictionary]=[]
+var _sfx_flush_scheduled:=false
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const SiteOverlayData = preload("res://scripts/ui/SiteOverlayData.gd")
 const TacticalAlerts = preload("res://scripts/ui/TacticalAlertsData.gd")
@@ -756,7 +760,7 @@ func _process(delta: float) -> void:
     var needs_redraw := false
     var current_weather: String = Weather.from_state(state)
     if is_instance_valid(_sfx):
-        _sfx.set_weather(current_weather,is_visible_in_tree() and not state.is_empty())
+        _sfx.set_weather(current_weather,(is_visible_in_tree() or _sfx_live_3d()) and not state.is_empty())
     if current_weather != weather_visual_current:
         weather_visual_previous = weather_visual_current
         weather_visual_current = current_weather
@@ -801,6 +805,77 @@ func _process(delta: float) -> void:
     if needs_redraw:
         queue_redraw()
 
+func _sfx_live_3d() -> bool:
+    if _sfx_3d_owner==null:
+        return false
+    var owner: Variant=_sfx_3d_owner.get_ref()
+    return is_instance_valid(owner) and owner is Control and owner.is_visible_in_tree()
+
+func set_sfx_3d_owner(owner: Control) -> void:
+    if not is_instance_valid(owner):
+        return
+    if _sfx_3d_owner!=null and _sfx_3d_owner.get_ref()==owner:
+        return
+    _sfx_3d_receipts.clear()
+    _sfx_3d_owner=weakref(owner)
+    if is_instance_valid(_sfx):
+        _sfx.stop_all()
+
+func release_sfx_3d_owner(owner: Control) -> void:
+    if _sfx_3d_owner==null or _sfx_3d_owner.get_ref()!=owner:
+        return
+    _sfx_3d_owner=null
+    _sfx_3d_receipts.clear()
+    if is_instance_valid(_sfx):
+        _sfx.stop_all()
+
+func _route_sfx_receipt(receipt: Dictionary) -> void:
+    if not is_instance_valid(_sfx):
+        return
+    if _sfx_live_3d():
+        # Only same-turn confirmed, already public receipts can be claimed.
+        # The synchronous 3D confirmation/rebuild finishes before this flush.
+        if _sfx_3d_receipts.size()>=24:
+            _flush_sfx_receipts()
+        _sfx_3d_receipts.append(receipt)
+        if not _sfx_flush_scheduled:
+            _sfx_flush_scheduled=true
+            _flush_sfx_receipts.call_deferred()
+    elif is_visible_in_tree():
+        _play_sfx_receipt(receipt)
+
+func claim_native_sfx(owner: Control, unit_id: String, kind: String, role: String) -> Node:
+    if not _sfx_live_3d() or _sfx_3d_owner.get_ref()!=owner or not is_instance_valid(_sfx):
+        return null
+    if role not in ["mlrs","mobile_aa"] or kind not in ["move","attack"] or unit_id.is_empty():
+        return null
+    for i in range(_sfx_3d_receipts.size()-1,-1,-1):
+        var receipt: Dictionary=_sfx_3d_receipts[i]
+        if receipt.get("id")==unit_id and receipt.get("kind")==kind and receipt.get("role")==role and not bool(receipt.get("native",false)):
+            receipt["native"]=true
+            return _sfx
+    return null
+
+func _play_sfx_receipt(receipt: Dictionary) -> void:
+    if receipt.get("kind")=="move":
+        if not bool(receipt.get("native",false)):
+            _sfx.play_move(str(receipt["role"]),str(receipt["weather"]))
+    elif receipt.get("kind")=="attack":
+        # Retain public target damage/counterfire; only the accepted native
+        # launch replaces the generic weapon report.
+        var native: bool=bool(receipt.get("native",false))
+        var impact_delay: float=0.38 if native and receipt.get("role")=="mlrs" else 0.16
+        _sfx.play_receipt(receipt["effect"],native,impact_delay)
+
+func _flush_sfx_receipts() -> void:
+    _sfx_flush_scheduled=false
+    var batch: Array[Dictionary]=_sfx_3d_receipts
+    _sfx_3d_receipts=[]
+    if not _sfx_live_3d() or not is_instance_valid(_sfx):
+        return
+    for receipt in batch:
+        _play_sfx_receipt(receipt)
+
 func _record_move_effect(before: Dictionary, after: Dictionary, unit_id: String) -> void:
     if unit_id.is_empty():
         return
@@ -823,8 +898,7 @@ func _record_move_effect(before: Dictionary, after: Dictionary, unit_id: String)
             return
         if Visibility.enabled(after) and not Visibility.visible_cells(after,viewer).has(current["pos"]):
             return
-    if is_instance_valid(_sfx) and is_visible_in_tree():
-        _sfx.play_move(str(old.get("role","line")),Weather.from_state(after))
+    _route_sfx_receipt({"kind":"move","id":unit_id,"role":str(old.get("role","line")),"weather":Weather.from_state(after)})
     if not iso_enabled:
         return
     for i in range(motion_effects.size()-1,-1,-1):
@@ -885,8 +959,7 @@ func _record_attack_effect(before: Dictionary, result: Dictionary, attacker_id: 
         "consumed":shot_from.x >= 0 and not str(result.get("consumed_unit_id", "")).is_empty()
     }
     combat_effects.append(effect)
-    if is_instance_valid(_sfx) and is_visible_in_tree():
-        _sfx.play_receipt(effect)
+    _route_sfx_receipt({"kind":"attack","id":attacker_id if effect["origin"].x>=0 else "","role":str(effect["attacker_role"]),"effect":effect})
     while combat_effects.size() > 8:
         combat_effects.pop_front()
     queue_redraw()
@@ -929,8 +1002,7 @@ func _record_camp_attack_effect(before:Dictionary,result:Dictionary,attacker_id:
         "damage":damage,"counter_damage":0,"structure":true,
         "consumed":origin.x>=0 and not str(result.get("consumed_unit_id","")).is_empty()}
     combat_effects.append(effect)
-    if is_instance_valid(_sfx) and is_visible_in_tree():
-        _sfx.play_receipt(effect)
+    _route_sfx_receipt({"kind":"attack","id":attacker_id if effect["origin"].x>=0 else "","role":str(effect["attacker_role"]),"effect":effect})
     while combat_effects.size()>8:
         combat_effects.pop_front()
     queue_redraw()
