@@ -38,7 +38,11 @@ def unique_json(data):
             need(key not in result, 'duplicate JSON key: ' + key)
             result[key] = value
         return result
-    return json.loads(data, object_pairs_hook=pairs)
+    def reject_constant(value):
+        raise ValueError('nonfinite JSON constant: ' + value)
+    result = json.loads(data, object_pairs_hook=pairs, parse_constant=reject_constant)
+    need(isinstance(result, dict), 'manifest must be a JSON object')
+    return result
 
 
 def identity(root):
@@ -66,8 +70,10 @@ def read_pages(path, expected_sha):
         need(sum(x.file_size for x in infos) <= MAX_ARCHIVE, 'oversized ZIP contents')
         payload = z.read('artifact.tar')
         if 'tar-sha256.txt' in names:
-            need(z.read('tar-sha256.txt').decode().split()[0] == sha(payload), 'tar SHA mismatch')
+            tokens = z.read('tar-sha256.txt').decode().split()
+            need(tokens and tokens[0] == sha(payload), 'tar SHA mismatch')
         resources = {}
+        seen = set()
         count = total = 0
         import io
         with tarfile.open(fileobj=io.BytesIO(payload), mode='r:*') as tar:
@@ -76,6 +82,13 @@ def read_pages(path, expected_sha):
                 total += member.size
                 need(count <= 20000 and total <= MAX_ARCHIVE, 'oversized tar')
                 name = member.name.removeprefix('./')
+                # GNU tar may include a root directory entry; other names
+                # must identify exactly one ordinary file or directory.
+                if name in ('', '.') and member.isdir():
+                    continue
+                need(canonical_relative(name) and name not in seen and
+                     (member.isfile() or member.isdir()), 'invalid/duplicate tar path: ' + member.name)
+                seen.add(name)
                 if name not in ('index.pck', 'studio-version.json'):
                     continue
                 limit = MAX_PACK if name == 'index.pck' else 65536
@@ -90,6 +103,11 @@ def read_pages(path, expected_sha):
         return pack, manifest
 
 
+def canonical_relative(path):
+    return bool(path) and '\\' not in path and all(ord(c) >= 32 and ord(c) != 127 for c in path) and all(
+        part not in ('', '.', '..') for part in path.split('/'))
+
+
 def inventory(pack):
     need(100 <= len(pack) <= MAX_PACK, 'invalid PCK size')
     magic, version, major, minor, patch, flags, base = struct.unpack_from('<4sIIIIIQ', pack)
@@ -98,6 +116,7 @@ def inventory(pack):
     need(100 <= base <= len(pack) and 0 < count <= 20000, 'invalid PCK index bounds')
     pos = 100
     entries = {}
+    checksums = {}
     for _ in range(count):
         need(pos + 4 <= base, 'truncated path length')
         length, = struct.unpack_from('<I', pack, pos)
@@ -106,15 +125,25 @@ def inventory(pack):
         raw = pack[pos:pos + length]
         pos += length
         path = raw.rstrip(b'\0').decode('utf-8')
-        need(path.startswith('res://') and '\0' not in path and path not in entries, 'invalid/duplicate PCK path')
+        need(path.startswith('res://') and canonical_relative(path[6:]) and path not in entries,
+             'invalid/duplicate PCK path')
         offset, size, checksum, entry_flags = struct.unpack_from('<QQ16sI', pack, pos)
         pos += 36
         start = base + offset
         need(entry_flags == 0 and start <= len(pack) and size <= len(pack) - start, 'invalid PCK entry: ' + path)
-        data = pack[start:start + size]
-        need(hashlib.md5(data).digest() == checksum, 'PCK MD5 mismatch: ' + path)
         entries[path] = (start, size)
+        checksums[path] = checksum
     need(pos <= base, 'index overlaps data')
+    # The Godot export contract uses disjoint resource payloads. Validate
+    # all ranges before hashing to prevent overlapping entries from
+    # repeatedly scanning the same large byte ranges. Empty entries are OK.
+    previous_end = base
+    for start, size, path in sorted((start, size, path) for path, (start, size) in entries.items() if size):
+        need(start >= previous_end, 'overlapping PCK entries: ' + path)
+        previous_end = start + size
+    view = memoryview(pack)
+    for path, (start, size) in entries.items():
+        need(hashlib.md5(view[start:start + size]).digest() == checksums[path], 'PCK MD5 mismatch: ' + path)
     return entries
 
 
