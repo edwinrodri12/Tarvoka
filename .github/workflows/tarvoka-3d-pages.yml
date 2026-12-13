@@ -56,6 +56,11 @@ on:
       - "scripts/ui/A08WingPanelCoatingPrototype.gd"
       - "scripts/ui/A08CoatedAirframeReview.gd"
       - "scripts/ui/A08ProductionArt.gd"
+      - "scripts/ui/A06TransportHelicopterV1.gd"
+      - "scripts/ui/A06BattleMotion.gd"
+      - "scripts/ui/A06BattleReceipts.gd"
+      - "tests/test_a06_transport.gd"
+      - "tools/test_a06_mechanical_contract.cjs"
       - "tests/test_a08_production.gd"
       - "tools/review_a08_production.py"
       - "tools/check_a08_production_webgl.cjs"
@@ -405,6 +410,11 @@ on:
       - "scripts/ui/A08WingPanelCoatingPrototype.gd"
       - "scripts/ui/A08CoatedAirframeReview.gd"
       - "scripts/ui/A08ProductionArt.gd"
+      - "scripts/ui/A06TransportHelicopterV1.gd"
+      - "scripts/ui/A06BattleMotion.gd"
+      - "scripts/ui/A06BattleReceipts.gd"
+      - "tests/test_a06_transport.gd"
+      - "tools/test_a06_mechanical_contract.cjs"
       - "tests/test_a08_production.gd"
       - "tools/review_a08_production.py"
       - "tools/check_a08_production_webgl.cjs"
@@ -725,6 +735,30 @@ jobs:
           copy_infantry_dependency InfantryGuardShoulderReview.gd InfantryGuardGripReview.gd
           copy_infantry_dependency Battle3DMapView.gd InfantryEngineerBattleIndexController.gd
           copy_infantry_dependency InfantryEngineerBattleIndexController.gd InfantryEngineerLod8IndexReview.gd
+          # A06 is an additive candidate in the same shared Studio. Keep
+          # every referenced dependency from the exact factory snapshot.
+          copy_infantry_dependency UnitModels3D.gd A06TransportHelicopterV1.gd
+          copy_infantry_dependency BastionStudioAdapter.gd A06TransportHelicopterV1.gd
+          copy_infantry_dependency BattleTerrain3D.gd A06BattleMotion.gd
+          copy_infantry_dependency Battle3DMapView.gd A06BattleReceipts.gd
+          copy_infantry_dependency A06BattleReceipts.gd A06BattleMotion.gd
+          copy_infantry_dependency A06BattleMotion.gd A06TransportHelicopterV1.gd
+          if grep -Fq 'res://scripts/ui/A06TransportHelicopterV1.gd' scripts/ui/UnitModels3D.gd; then
+            for file in scripts/ui/A06TransportHelicopterV1.gd tests/test_a06_transport.gd tools/test_a06_mechanical_contract.cjs; do
+              test -s "hq-android-v15/$file"
+              cp "hq-android-v15/$file" "$file"
+              cmp -s "hq-android-v15/$file" "$file"
+            done
+            grep -Fq 'A06Transport.build' scripts/ui/UnitModels3D.gd
+            grep -Fq 'A06PreviewArt' scripts/ui/BastionStudioAdapter.gd
+            sha256sum scripts/ui/A06TransportHelicopterV1.gd tests/test_a06_transport.gd tools/test_a06_mechanical_contract.cjs > /tmp/tarvoka-a06-model.sha256
+            for file in scripts/ui/A06BattleMotion.gd scripts/ui/A06BattleReceipts.gd; do
+              if test -s "$file"; then
+                cmp -s "hq-android-v15/$file" "$file"
+                sha256sum "$file" >> /tmp/tarvoka-a06-model.sha256
+              fi
+            done
+          fi
           # A08 must come from the identical source as its shared factory.
           if grep -Fq "res://scripts/ui/A08BomberV1.gd" scripts/ui/UnitModels3D.gd; then
             test -s hq-android-v15/scripts/ui/A08BomberV1.gd
@@ -2495,6 +2529,13 @@ jobs:
             exit 1
           fi
           test -d .godot/imported
+          if test -s /tmp/tarvoka-a06-model.sha256; then
+            sha256sum -c /tmp/tarvoka-a06-model.sha256
+            node tools/test_a06_mechanical_contract.cjs
+            timeout 600s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a06_transport.gd 2>&1 | tee /tmp/a06-studio-pages.log
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a06-studio-pages.log; then exit 1; fi
+            grep -F 'PASS A06 TRANSPORT:' /tmp/a06-studio-pages.log
+          fi
           if [ -s scripts/ui/A08BomberV1.gd ]; then
             timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_shared_studio.gd 2>&1 | tee /tmp/a08-studio-pages.log
             if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-studio-pages.log; then exit 1; fi
@@ -3926,6 +3967,7 @@ jobs:
         run: |
           set -euo pipefail
           sha256sum -c /tmp/tarvoka-engineer-source.sha256
+          if test -s /tmp/tarvoka-a06-model.sha256; then sha256sum -c /tmp/tarvoka-a06-model.sha256; fi
           if [ -s scripts/ui/A08BomberV1.gd ]; then
             sha256sum -c /tmp/tarvoka-a08-model.sha256
             sha256sum -c /tmp/tarvoka-a08-auditor.sha256
@@ -4005,6 +4047,11 @@ jobs:
               assert fighter_revision, 'A07 revision missing from native factory'
               info['a07'] = 'V' + fighter_revision.group(1).decode() + ' EN REVISION'
               info['a07_source_sha256'] = hashlib.sha256(model_source).hexdigest()
+          transport_source = Path('scripts/ui/A06TransportHelicopterV1.gd')
+          if transport_source.is_file() and b'A06Transport.build' in Path('scripts/ui/UnitModels3D.gd').read_bytes():
+              assert b'A06PreviewArt' in Path('scripts/ui/BastionStudioAdapter.gd').read_bytes(), 'Missing A06 shared selector'
+              info['a06'] = 'V1 EN REVISION'
+              info['a06_source_sha256'] = hashlib.sha256(transport_source.read_bytes()).hexdigest()
           bomber_source = Path('scripts/ui/A08BomberV1.gd')
           if bomber_source.is_file():
               bomber_revision = re.search(rb'const REVISION := "([0-9.]+)"', bomber_source.read_bytes())
