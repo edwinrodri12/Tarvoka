@@ -73,7 +73,7 @@ func pose_all(phase:int)->void:
 func physical_path(path:String)->bool:
     return path.begins_with("Buque/") and not path.begins_with("Buque/Dano/") and not path.begins_with("Buque/Impacto/") and not path.begins_with("Buque/TorreProa/DestelloProa/")
 
-func make_fleet(pooled:bool,parent:Node3D=null)->Dictionary:
+func make_fleet(pooled:bool,parent:Node=null)->Dictionary:
     var pool:Dictionary={}
     var out:Array[Node3D]=[]
     var start:int=Time.get_ticks_usec()
