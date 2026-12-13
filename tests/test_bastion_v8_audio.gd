@@ -82,8 +82,21 @@ func _run() -> void:
                 _check(not source.playing,"resume never replays prior burst")
                 _check(Audio.play(model),"fresh native burst after resume")
                 Audio.stop(model)
+        var active_playback: WeakRef=null
+        if faction==7 and source!=null:
+            _check(Audio.play(model),"active original burst before model removal")
+            if source.has_stream_playback():
+                active_playback=weakref(source.get_stream_playback())
+            _check(active_playback!=null,"actual native burst playback exists")
+            await create_timer(0.08,true,false,true).timeout
         model.queue_free()
         await process_frame
+        await process_frame
+        _check(not is_instance_valid(model) and not is_instance_valid(source),"model and burst node freed")
+        if active_playback!=null:
+            await create_timer(0.35,true,false,true).timeout
+            _check(active_playback.get_ref()==null,"native original burst retired")
+    await create_timer(0.35,true,false,true).timeout
     AudioServer.set_bus_mute(bus,old_mute)
     if failures>0:
         push_error("P06 V8 audio: %d failures" % failures)
