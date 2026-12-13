@@ -28,6 +28,7 @@ const GuardEquipmentShellReview = preload("res://scripts/ui/InfantryGuardEquipme
 const GuardHeadComparison = preload("res://scripts/ui/InfantryGuardHeadComparison.gd")
 const GuardShellComparison = preload("res://scripts/ui/InfantryGuardShellComparison.gd")
 const GuardLowerBodyReview = preload("res://scripts/ui/InfantryGuardLowerBodyReview.gd")
+const GuardLegPanelReview = preload("res://scripts/ui/InfantryGuardLegPanelReview.gd")
 const GuardLod8Review = preload("res://scripts/ui/InfantryGuardLod8Review.gd")
 const MedicFaceReview = preload("res://scripts/ui/MedicStudioSculptReview.gd")
 const LogisticPackReview = preload("res://scripts/ui/LogisticStudioPackReview.gd")
@@ -2004,6 +2005,7 @@ func _install_unified_studio_navigation() -> void:
     _button(_guard_grip_panel,"Casco curvo · comparar",_guard_head_comparison_button)
     _button(_guard_grip_panel,"Carcasa y cuello · comparar",_guard_shell_comparison_button)
     _button(_guard_grip_panel,"Biselado inferior · comparar",_guard_lower_body_button)
+    _button(_guard_grip_panel,"Piernas PBR",_guard_leg_panel_button)
     _button(_guard_grip_panel,"Acabado de máscara · comparar",_guard_mask_surface_comparison_button)
     _button(_guard_grip_panel,"Máscara 3D · comparar",_guard_mask_studio_mode_button)
     _button(_guard_grip_panel,"Casco PBR · comparar",_guard_helmet_panel_button)
@@ -3711,7 +3713,18 @@ func _guard_head_comparison_button()->void:
     if OS.has_feature("web"):
         _guard_web_entry_report.call_deferred()
 
+func _guard_leg_panel_button()->void:
+    if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview):return
+    var enabled:bool=not model_root.has_meta(GuardLegPanelReview.FLAG)
+    var accepted:bool=GuardLegPanelReview.select(model_root,enabled)
+    if status_label!=null:
+        status_label.text=("Guardia · rodilleras y bolsillos PBR" if enabled else "Guardia · paneles inferiores originales") if accepted else "Guardia · activa primero Biselado inferior"
+    if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
+
 func _guard_lower_body_button()->void:
+    if is_instance_valid(model_root) and model_root.has_meta(GuardLegPanelReview.FLAG):
+        if status_label!=null:status_label.text="Guardia · desactiva primero Piernas PBR"
+        return
     if _role!="line" or infantry_review_lod!=8 or not infantry_review_v2 or not _guard_inspection_frame or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
         return
     var actor_id: int=model_root.get_instance_id()
