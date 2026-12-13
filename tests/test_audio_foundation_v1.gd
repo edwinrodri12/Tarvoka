@@ -2,7 +2,7 @@ extends SceneTree
 
 const Prefs=preload("res://scripts/audio/AudioPreferences.gd")
 const Director=preload("res://scripts/audio/AudioDirector.gd")
-const Panel=preload("res://scripts/audio/AudioSettingsPanel.gd")
+const AudioPanelScript=preload("res://scripts/audio/AudioSettingsPanel.gd")
 const Hints=preload("res://scripts/core/TacticalHints.gd")
 const QA_PATH="user://tarvoka_audio_qa_v1.cfg"
 var failures: int=0
@@ -100,7 +100,7 @@ func _run() -> void:
     check(settings.category_buttons.size()==5,"real audio category")
     settings.category_buttons[4].pressed.emit()
     await process_frame
-    var panel: Panel=settings.audio_panel as Panel
+    var panel: AudioPanelScript=settings.audio_panel as AudioPanelScript
     check(panel!=null and panel.visible and panel.sliders.size()==3,"real audio sliders")
     if panel!=null:
         panel.sliders["master"].value=63
