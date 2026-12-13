@@ -1,7 +1,7 @@
-name: TARVOKA M07 full UV finish vs Bastion
+name: TARVOKA M07 corrected visual finish vs Bastion
 on:
   push:
-    branches: [art/m07-v16-uv-surface-finish-20261213]
+    branches: [art/m07-v16-visual-review-corrections-20261213]
     paths: ['tests/test_m07_bastion_inspection_comparison.gd','.github/workflows/m07-v16-bastion-comparison.yml','scripts/ui/M07InspectionFinishV16.gd','scripts/ui/M07InspectionDamageV16.gd','scripts/ui/M07InspectionMechanismsV16.gd','scripts/ui/M07InspectionSurfaceV16.gd']
 permissions:
   contents: read
@@ -59,7 +59,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: m07-v16-full-uv-bastion-comparison
+          name: m07-v16-corrected-visual-bastion
           path: build/qa/m07-v16-bastion/
           if-no-files-found: warn
           retention-days: 14
