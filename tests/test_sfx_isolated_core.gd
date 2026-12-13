@@ -16,6 +16,16 @@ func check(ok: bool,label: String) -> void:
         failures+=1
         push_error("SFX isolated: "+label)
 
+func _on_requested(cue: String) -> void:
+    requested.append(cue)
+
+func _on_started(cue: String) -> void:
+    started.append(cue)
+
+func _mute_during_request(_cue: String) -> void:
+    Mixer.set_level("effects",0)
+    Mixer.set_level("effects",80)
+
 func _run() -> void:
     if DisplayServer.get_name()=="headless":
         push_error("SFX isolated requires actual display and Dummy audio")
@@ -27,8 +37,8 @@ func _run() -> void:
     owner.add_child(audio)
     audio.set_process(false)
     audio.prewarm_enabled=false
-    audio.cue_requested.connect(func(cue: String):requested.append(cue))
-    audio.cue_started.connect(func(cue: String):started.append(cue))
+    audio.cue_requested.connect(_on_requested)
+    audio.cue_started.connect(_on_started)
     check(Mixer.set_level("effects",80) and Mixer.set_level("ambience",65),"isolated profile saves")
     check(Mixer.load_config()=={"effects":80,"ambience":65},"isolated profile reload")
     check(audio._voices.size()==Player.MAX_VOICES,"bounded native voice pool")
@@ -62,9 +72,7 @@ func _run() -> void:
     audio.stop_all()
     requested.clear()
     started.clear()
-    audio.cue_requested.connect(func(_cue: String):
-        Mixer.set_level("effects",0)
-        Mixer.set_level("effects",80),CONNECT_ONE_SHOT)
+    audio.cue_requested.connect(_mute_during_request,CONNECT_ONE_SHOT)
     check(audio.play_cue("rifle").is_empty() and requested==["rifle"] and started.is_empty(),"reentrant mute/unmute cannot resurrect current request")
     audio.set_weather("clear",true,"coastal")
     check(audio._weather.playing and audio._environment_cue=="waves","native public coastal bed")
@@ -97,6 +105,21 @@ func _run() -> void:
         if stream!=null:
             check(stream.save_to_wav("res://qa_sfx_wavs/"+cue+".wav")==OK,"export native PCM "+cue)
             count+=1
-    owner.free()
+    # Exercise explicit scope teardown and give the native mixer and scene
+    # tree a chance to retire playback references before process shutdown.
+    lease.cancel()
+    lease=null
+    audio.stop_all()
+    audio.cue_requested.disconnect(_on_requested)
+    audio.cue_started.disconnect(_on_started)
+    check(not audio.cue_requested.is_connected(_mute_during_request),"one-shot callback disconnected")
+    for voice in audio._voices:
+        check(not voice.playing,"voice stopped at teardown")
+    check(not audio._weather.playing and audio._weather.stream==null,"ambience released at teardown")
+    await process_frame
+    owner.queue_free()
+    await process_frame
+    await process_frame
+    check(not is_instance_valid(owner) and not is_instance_valid(audio),"all owner nodes freed")
     print("SFX isolated core: %d cues; failures=%d" % [count,failures])
     quit(1 if failures else 0)
