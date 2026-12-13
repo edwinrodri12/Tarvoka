@@ -35,6 +35,7 @@ const GuardKneeBadgeReview = preload("res://scripts/ui/InfantryGuardKneeBadgeRev
 const GuardUniformTextileReview = preload("res://scripts/ui/InfantryGuardUniformTextileReview.gd")
 const GuardArmTextileReview = preload("res://scripts/ui/InfantryGuardArmTextileReview.gd")
 const GuardBodyPreset = preload("res://scripts/ui/InfantryGuardBodyPreset.gd")
+const GuardIntegralReview = preload("res://scripts/ui/InfantryGuardIntegralReview.gd")
 const GuardLod8Review = preload("res://scripts/ui/InfantryGuardLod8Review.gd")
 const MedicFaceReview = preload("res://scripts/ui/MedicStudioSculptReview.gd")
 const LogisticPackReview = preload("res://scripts/ui/LogisticStudioPackReview.gd")
@@ -888,7 +889,7 @@ func _guard_entry_evidence()->Dictionary:
         "contacts":contacts,"curved_shoulders":bool(model_root.get_meta(GuardShoulderReview.FLAG,false)),
         "seated_damage":bool(model_root.get_meta("tarvoka_guard_damage_seated",false)),
         "framing":_guard_framing_evidence(),"boot_finish":_guard_boot_evidence(),"helmet_trim":_guard_trim_evidence(),"armor_finish":_guard_armor_evidence(),"pack_finish":_guard_pack_evidence(),"face_finish":_guard_face_evidence(),"lower_face_review":_guard_lower_face_evidence(),
-        "lower_body_review":_guard_lower_body_evidence(),"head_review":_guard_head_comparison_evidence(),"shell_review":_guard_shell_comparison_evidence(),"mask_surface_review":_guard_mask_surface_evidence(),"mask_studio_mode":_guard_mask_studio_evidence(),"helmet_panel":_guard_helmet_panel_evidence(),"ear_panel":_guard_ear_panel_evidence(),"visor_laminate":_guard_visor_laminate_evidence(),"chest_panel":_guard_chest_panel_evidence(),"pack_textile":_guard_pack_textile_evidence(),"shoulder_panel":_guard_shoulder_panel_evidence(),"sole_surface":_guard_sole_surface_evidence(),"equipment_shell":_guard_equipment_shell_evidence(),"body_preset_resources":GuardBodyPreset.part_evidence(model_root)}
+        "lower_body_review":_guard_lower_body_evidence(),"head_review":_guard_head_comparison_evidence(),"shell_review":_guard_shell_comparison_evidence(),"mask_surface_review":_guard_mask_surface_evidence(),"mask_studio_mode":_guard_mask_studio_evidence(),"helmet_panel":_guard_helmet_panel_evidence(),"ear_panel":_guard_ear_panel_evidence(),"visor_laminate":_guard_visor_laminate_evidence(),"chest_panel":_guard_chest_panel_evidence(),"pack_textile":_guard_pack_textile_evidence(),"shoulder_panel":_guard_shoulder_panel_evidence(),"sole_surface":_guard_sole_surface_evidence(),"equipment_shell":_guard_equipment_shell_evidence(),"body_preset_resources":GuardBodyPreset.part_evidence(model_root),"integral_review":GuardIntegralReview.evidence(model_root)}
 
 func _guard_boot_evidence()->Dictionary:
     if not is_instance_valid(model_root) or not bool(model_root.get_meta(GuardBootFinish.FLAG,false)):
@@ -1144,6 +1145,7 @@ func _guard_web_controls_snapshot()->Dictionary:
             "Uniforme PBR": key="uniform_textile"
             "Mangas PBR": key="arm_textile"
             "Cuerpo completo · acabado": key="body_preset"
+            "Acabado integral · aplicar": key="integral_review"
             "Casco curvo · comparar": key="head_compare"
             "Carcasa y cuello · comparar": key="shell_compare"
             "Acabado de máscara · comparar": key="mask_surface"
@@ -1849,6 +1851,8 @@ func _studio_apply_guard_entry(value: String)->bool:
             return _guard_grip_compare(true,true,true,true,true,true)
         "cuerpo-completo":
             return _studio_apply_guard_full_entry()
+        "acabado-integral":
+            return _studio_apply_guard_integral_entry()
         _:
             return false
 
@@ -1865,6 +1869,21 @@ func _studio_apply_guard_full_entry()->bool:
     if status_label!=null:status_label.text="Guardia · acabado corporal completo · acceso directo"
     if OS.has_feature("web"):_guard_web_entry_report.call_deferred()
     return true
+
+# The integral preview is opt-in and separate from the certified body entry.
+# Never silently switch a live experimental face or overwrite partial head art.
+func _studio_apply_guard_integral_entry()->bool:
+    if not _guard_web_role_active() or not is_instance_valid(model_root):return false
+    if not _guard_face_focus_available() and not _guard_grip_compare(true,true,true,true,true,true):return false
+    var accepted:bool=GuardIntegralReview.apply(model_root)
+    _guard_body_readout_refresh()
+    if status_label!=null:status_label.text="Guardia · acabado integral de inspección" if accepted else "Guardia · restaura primero las comparaciones de casco y cara"
+    if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
+    return accepted
+
+func _guard_integral_review_button()->void:
+    if not _guard_face_focus_available():return
+    _studio_apply_guard_integral_entry()
 
 func _studio_apply_medical_entry_view(value: String)->bool:
     if _role!="infantry_medic" or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
@@ -2098,6 +2117,8 @@ func _install_unified_studio_navigation() -> void:
     _button(_guard_grip_panel,"Insignias ajustadas",_guard_knee_badge_button)
     var body_preset_button:Button=_button(_guard_grip_panel,"Cuerpo completo · acabado",_guard_body_preset_button)
     body_preset_button.tooltip_text="Activa los doce acabados o recupera la selección que tenías antes."
+    var integral_button:Button=_button(_guard_grip_panel,"Acabado integral · aplicar",_guard_integral_review_button)
+    integral_button.tooltip_text="Combina cuerpo, casco curvo, cuello, orejeras y cristal. Puedes comparar cada acabado con sus controles individuales."
     _guard_body_readout=_title(_guard_grip_panel,"Acabados · activa protección facial",12)
     _guard_body_readout.name="GuardiaAcabadosActivos"
     _guard_body_readout.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -3278,6 +3299,7 @@ func _infantry_review_edition() -> String:
             # entry. The separate body readout retains restore instructions.
             var body_mask:int=GuardBodyPreset.mask(model_root)
             if body_mask<0:return "V2 LOD8 · acabado no válido"
+            if body_mask==GuardBodyPreset.FULL and not GuardIntegralReview.evidence(model_root).is_empty():return "V2 LOD8 · acabado integral"
             if body_mask>0:return "V2 LOD8 · cuerpo %d/12"%GuardBodyPreset.layer_count(body_mask)
             return "V2 LOD8 · protección facial (revisión)"
         if model_root.has_meta(GuardArmorFinish.FLAG):
