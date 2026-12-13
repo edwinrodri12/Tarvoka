@@ -281,13 +281,20 @@ class ActiveHostTests(unittest.TestCase):
             root=Path(temp); path=root/'ref.json'; apk=root/'test.apk'; out=root/'out'
             path.write_text(json.dumps(ref)); apk.write_bytes(b'APK fixture, not an Android package')
             with patch.object(qa,'string',device.string), patch.object(qa,'adb',device.adb), \
-                 patch.object(qa,'await_frame',device.frame), patch.object(qa.time,'monotonic',clock.monotonic), \
+                 patch.object(qa,'await_frame',device.frame), patch.object(qa,'collect_failure') as diagnostics, \
+                 patch.object(qa.time,'monotonic',clock.monotonic), \
                  patch.object(qa.time,'sleep',clock.sleep):
                 if fault:
                     with self.assertRaisesRegex(ValueError,message): qa.run(apk,path,out,network_mode)
                     self.assertFalse((out/'active-battle-receipt.json').exists())
+                    if fault in ('physical','preinstalled'):
+                        diagnostics.assert_not_called()
+                    else:
+                        diagnostics.assert_called_once()
+                        self.assertIn(message,str(diagnostics.call_args.args[1]))
                 else:
                     qa.run(apk,path,out,network_mode)
+                    diagnostics.assert_not_called()
                     receipt=json.loads((out/'active-battle-receipt.json').read_text())
                     self.assertEqual(receipt['original_pid'],'111')
                     self.assertEqual(receipt['cold_pid'],'333')
@@ -327,6 +334,16 @@ class ActiveHostTests(unittest.TestCase):
     def test_cold_pid_reused(self): self.exercise('cold-pid','Cold relaunch retained previous PID')
     def test_cold_save_clobbered(self): self.exercise('cold-clobber','Cold launch changed checkpoint')
     def test_detects_anr(self): self.exercise('anr','Crash or ANR')
+    def test_diagnostic_failure_does_not_replace_primary_error(self):
+        ref=reference(); device=FakeDevice(ref,'resume-pid'); clock=Clock()
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp); path=root/'ref.json'; apk=root/'test.apk'; out=root/'out'
+            path.write_text(json.dumps(ref)); apk.write_bytes(b'fixture')
+            with patch.object(qa,'string',device.string), patch.object(qa,'adb',device.adb), \
+                 patch.object(qa,'await_frame',device.frame), patch.object(qa,'collect_failure',side_effect=OSError('disk unavailable')), \
+                 patch.object(qa.time,'monotonic',clock.monotonic), patch.object(qa.time,'sleep',clock.sleep):
+                with self.assertRaisesRegex(ValueError,'Resume restarted game'):
+                    qa.run(apk,path,out)
 
 
 if __name__ == '__main__':

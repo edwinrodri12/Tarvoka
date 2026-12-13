@@ -17,6 +17,7 @@ from PIL import Image
 from check_android_playable_frames import inspect
 from check_android_menu_transition import difference_fraction
 from android_battle_network import NetworkProof
+from android_battle_failure_diagnostics import collect as collect_failure
 
 PKG = "com.edwinrodri12.tarvoka.playableqa"
 AUTO = "tarvoka_autosave_v1.json"
@@ -326,10 +327,18 @@ def run(apk, reference, out, network_mode="normal"):
                       physical_phone=False, scope="actual touch turns, active-battle resume and cold restore")
         (out / "active-battle-receipt.json").write_text(json.dumps(result, indent=2))
         print("PASS Android active battle: real touch turns, same PID resume, cold restoration, manual slot unchanged")
+    except (ValueError, OSError, RuntimeError, subprocess.SubprocessError, KeyError, TypeError) as failure:
+        # Only after the actual failure, on the previously verified disposable
+        # emulator. Diagnostic failures must never mask the primary exception.
+        try:
+            collect_failure(out, failure, adb)
+        except Exception as diagnostic_failure:
+            print("Failure diagnostics incomplete: " + str(diagnostic_failure), flush=True)
+        raise
     finally:
         try:
             (out / "final-logcat.txt").write_text(string("logcat", "-d", "-v", "brief"))
-        except subprocess.SubprocessError:
+        except (OSError, subprocess.SubprocessError):
             pass
 
 
