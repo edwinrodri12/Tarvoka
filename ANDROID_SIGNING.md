@@ -919,6 +919,42 @@ normal todavía en ejecución, falta audit-evidence. Experimental
 la matriz completa, evidencia, auditor y cambios concurrentes.
 Reanudar desde 5eabb6f7 y este registro.
 
+### Matriz de emuladores completa — batalla normal verificada
+
+Run 49076426022, job active-battle normal 150962308678: PASS.
+Artifact 16662070648: 147 entradas, CRC correcto, SHA-256
+`f1d87d86ae3da1d25607d52b31fe5920a5413feae1598ed1542449e019787abc`.
+Replay local complementario de ambos modos: 4 guardados primarios
+y 6 checkpoints exactos por modo, 8 taps/16 PNG por modo, 10 etapas
+finales y 20 READY en cada uno, 2 REJECT normal/4 offline,
+48/50 registros de foco respectivamente. Recalculadas las huellas
+de tablero y Centro de mando, cuatro regiones de HUD, deltas y SHA.
+PID normal 6263→7209; previo/posterior al HOME idénticos, 0/2
+muestras negras y un EGL_BAD_SURFACE durante pausa, cero posterior.
+El modo normal no tiene snapshots de desconexión. Los 47 offline
+conservan SHA y estado desconectado. Los 10 PNG finales por modo
+son idénticos byte por byte entre ambas pruebas y los tres estados
+de turno y guardado manual también. No es prueba de todos los
+escenarios ni de determinismo general.
+
+Se volvió a descargar artifact de build 16660695914 (10 entradas,
+CRC, SHA 36d385c23accabdfa05e51af3827d9a728b554b7887ce03f8a4b82aad5a07df7).
+Coinciden checkout, manifiesto de fuentes y SHA real de APK.
+Inventario entries.txt = 1320/1320 entradas APK, 1238 assets;
+sin battle-reference, pending-reference ni lifecycle-input.
+Logs Godot 4.3 nativos PASS para referencias tácticas y navegación
+opaca, capas del Centro de mando y aislamiento de perfil.
+Todos los cinco emuladores del candidato y build-once PASS (6/6);
+los cuatro workflows adicionales del head 95ae9540 también PASS.
+El job audit-evidence 150972651362 todavía en cola en este corte.
+No confundir replay local complementario con ejecución del auditor
+oficial de CI. No fusionar #1741 hasta confirmar el último job y
+revisar el main vigente. El experimento EGL 49076858422 continúa
+en cola. Próximo paso: comprobar artifact final independiente,
+comparar base/head sin solapes y proceder a merge seguro sólo
+si la matriz completa es verde. Mantener 5eabb6f7 como head de
+diagnósticos aislados y preservar las ramas paralelas.
+
 ### Validación final de actualización en dispositivo (pendiente)
 
 La prueba debe hacerse con un perfil de QA o dispositivo de prueba, no con
