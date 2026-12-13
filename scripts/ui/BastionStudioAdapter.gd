@@ -15,6 +15,26 @@ const GuardPackFinish = preload("res://scripts/ui/InfantryGuardPackFinish.gd")
 const GuardFaceFinish = preload("res://scripts/ui/InfantryGuardFaceFinish.gd")
 const GuardJawReview = preload("res://scripts/ui/InfantryGuardJawReview.gd")
 const GuardMaskReview = preload("res://scripts/ui/InfantryGuardLowerMaskReview.gd")
+const GuardMaskSurfaceReview = preload("res://scripts/ui/InfantryGuardMaskSurfaceReview.gd")
+const GuardMaskStudioModes = preload("res://scripts/ui/InfantryGuardMaskStudioModes.gd")
+const GuardHelmetPanelReview = preload("res://scripts/ui/InfantryGuardHelmetPanelReview.gd")
+const GuardEarPanelReview = preload("res://scripts/ui/InfantryGuardEarPanelReview.gd")
+const GuardVisorLaminateReview = preload("res://scripts/ui/InfantryGuardVisorLaminateReview.gd")
+const GuardChestPanelReview = preload("res://scripts/ui/InfantryGuardChestPanelReview.gd")
+const GuardPackTextileReview = preload("res://scripts/ui/InfantryGuardPackTextileReview.gd")
+const GuardShoulderPanelReview = preload("res://scripts/ui/InfantryGuardShoulderPanelReview.gd")
+const GuardSoleSurfaceReview = preload("res://scripts/ui/InfantryGuardSoleSurfaceReview.gd")
+const GuardBootUpperReview = preload("res://scripts/ui/InfantryGuardBootUpperReview.gd")
+const GuardToeCapReview = preload("res://scripts/ui/InfantryGuardToeCapReview.gd")
+const GuardEquipmentShellReview = preload("res://scripts/ui/InfantryGuardEquipmentShellReview.gd")
+const GuardHeadComparison = preload("res://scripts/ui/InfantryGuardHeadComparison.gd")
+const GuardShellComparison = preload("res://scripts/ui/InfantryGuardShellComparison.gd")
+const GuardLowerBodyReview = preload("res://scripts/ui/InfantryGuardLowerBodyReview.gd")
+const GuardLegPanelReview = preload("res://scripts/ui/InfantryGuardLegPanelReview.gd")
+const GuardKneeBadgeReview = preload("res://scripts/ui/InfantryGuardKneeBadgeReview.gd")
+const GuardUniformTextileReview = preload("res://scripts/ui/InfantryGuardUniformTextileReview.gd")
+const GuardArmTextileReview = preload("res://scripts/ui/InfantryGuardArmTextileReview.gd")
+const GuardBodyPreset = preload("res://scripts/ui/InfantryGuardBodyPreset.gd")
 const GuardLod8Review = preload("res://scripts/ui/InfantryGuardLod8Review.gd")
 const MedicFaceReview = preload("res://scripts/ui/MedicStudioSculptReview.gd")
 const LogisticPackReview = preload("res://scripts/ui/LogisticStudioPackReview.gd")
@@ -311,6 +331,7 @@ var g16_360_panel: VBoxContainer
 var _g16_review_tween: Tween = null
 var _g16_review_focus: String = "general"
 var _infantry_tween: Tween
+var _guard_motion_serial:int=0
 var _medic_motion_receipt_key: Vector3i=Vector3i(-1,-1,-1)
 var _engineer_v6_tween: Tween = null
 var _g11_animation: String = ""
@@ -368,6 +389,42 @@ var _guard_face_requested: bool = false
 var _guard_lower_face_review: int = 0
 var _guard_face_click_serial: int = 0
 var _guard_face_click_receipt: Dictionary = {}
+var _guard_lower_body_click_serial: int = 0
+var _guard_lower_body_click_receipt: Dictionary = {}
+var _guard_leg_panel_click_serial:int=0
+var _guard_leg_panel_click_receipt:Dictionary={}
+var _guard_knee_badge_click_serial:int=0
+var _guard_knee_badge_click_receipt:Dictionary={}
+var _guard_uniform_textile_click_serial:int=0
+var _guard_uniform_textile_click_receipt:Dictionary={}
+var _guard_arm_textile_click_serial:int=0
+var _guard_arm_textile_click_receipt:Dictionary={}
+var _guard_body_preset_click_serial:int=0
+var _guard_body_preset_click_receipt:Dictionary={}
+var _guard_head_click_serial: int = 0
+var _guard_head_click_receipt: Dictionary = {}
+var _guard_shell_click_serial: int = 0
+var _guard_shell_click_receipt: Dictionary = {}
+var _guard_mask_surface_click_serial: int = 0
+var _guard_mask_surface_click_receipt: Dictionary = {}
+var _guard_mask_mode_click_serial: int = 0
+var _guard_mask_mode_click_receipt: Dictionary = {}
+var _guard_helmet_panel_click_serial: int = 0
+var _guard_helmet_panel_click_receipt: Dictionary = {}
+var _guard_ear_panel_click_serial: int = 0
+var _guard_ear_panel_click_receipt: Dictionary = {}
+var _guard_visor_laminate_click_serial: int = 0
+var _guard_visor_laminate_click_receipt: Dictionary = {}
+var _guard_chest_panel_click_serial: int = 0
+var _guard_chest_panel_click_receipt: Dictionary = {}
+var _guard_pack_textile_click_serial: int = 0
+var _guard_pack_textile_click_receipt: Dictionary = {}
+var _guard_shoulder_panel_click_serial: int = 0
+var _guard_shoulder_panel_click_receipt: Dictionary = {}
+var _guard_sole_surface_click_serial: int = 0
+var _guard_sole_surface_click_receipt: Dictionary = {}
+var _guard_equipment_shell_click_serial: int = 0
+var _guard_equipment_shell_click_receipt: Dictionary = {}
 # One live actor, at most three variants; no global resource pool.
 var _guard_face_cache_owner_id: int = 0
 var _guard_face_cache: Dictionary = {}
@@ -382,7 +439,20 @@ var _a08_action_serial:int=0
 var _a08_last_action:String=""
 var _a08_action_peak:float=0.0
 var _guard_inspection_frame: bool = false
+const GUARD_REVIEW_NEAR:float=0.5
+const GUARD_REVIEW_FAR:float=24.0
+var _guard_depth_owned:bool=false
+var _guard_depth_saved:Vector2=Vector2.ZERO
+# Explicit LOD8 facial close-up owns only the existing camera, never a second rig.
+var _guard_face_focus: bool=false
+var _guard_face_saved_transform: Transform3D
+var _guard_face_saved_size: float=1.0
+var _guard_face_saved_yaw: float=0.0
+var _guard_face_saved_zoom: float=1.0
+var _guard_face_saved_viewport: Vector2i=Vector2i.ZERO
 var _guard_grip_panel: VBoxContainer
+var _guard_body_readout:Label
+var _guard_body_readout_clock:float=0.0
 var _logistic_v95_requested: bool = false
 var _logistic_v95_panel: VBoxContainer
 var _engineer_history_panel: VBoxContainer
@@ -777,7 +847,7 @@ func _a02_web_entry_report()->void:
 # input, remote callbacks, alternate geometry or scene manipulation.
 # Runtime evidence reads the actual rendered model, not the requested URL.
 func _guard_entry_evidence()->Dictionary:
-    if _role!="line" or not is_instance_valid(model_root):
+    if not _guard_web_role_active() or not is_instance_valid(model_root):
         return {}
     var physical: bool=bool(model_root.get_meta(GuardGripReview.FLAG,false))
     var visible_meshes: int=0
@@ -817,7 +887,8 @@ func _guard_entry_evidence()->Dictionary:
         "visible_meshes":visible_meshes,"visible_triangles":triangles,"transparent_surfaces":transparent,
         "contacts":contacts,"curved_shoulders":bool(model_root.get_meta(GuardShoulderReview.FLAG,false)),
         "seated_damage":bool(model_root.get_meta("tarvoka_guard_damage_seated",false)),
-        "framing":_guard_framing_evidence(),"boot_finish":_guard_boot_evidence(),"helmet_trim":_guard_trim_evidence(),"armor_finish":_guard_armor_evidence(),"pack_finish":_guard_pack_evidence(),"face_finish":_guard_face_evidence(),"lower_face_review":_guard_lower_face_evidence()}
+        "framing":_guard_framing_evidence(),"boot_finish":_guard_boot_evidence(),"helmet_trim":_guard_trim_evidence(),"armor_finish":_guard_armor_evidence(),"pack_finish":_guard_pack_evidence(),"face_finish":_guard_face_evidence(),"lower_face_review":_guard_lower_face_evidence(),
+        "lower_body_review":_guard_lower_body_evidence(),"head_review":_guard_head_comparison_evidence(),"shell_review":_guard_shell_comparison_evidence(),"mask_surface_review":_guard_mask_surface_evidence(),"mask_studio_mode":_guard_mask_studio_evidence(),"helmet_panel":_guard_helmet_panel_evidence(),"ear_panel":_guard_ear_panel_evidence(),"visor_laminate":_guard_visor_laminate_evidence(),"chest_panel":_guard_chest_panel_evidence(),"pack_textile":_guard_pack_textile_evidence(),"shoulder_panel":_guard_shoulder_panel_evidence(),"sole_surface":_guard_sole_surface_evidence(),"equipment_shell":_guard_equipment_shell_evidence(),"body_preset_resources":GuardBodyPreset.part_evidence(model_root)}
 
 func _guard_boot_evidence()->Dictionary:
     if not is_instance_valid(model_root) or not bool(model_root.get_meta(GuardBootFinish.FLAG,false)):
@@ -899,6 +970,97 @@ func _guard_lower_face_evidence()->Dictionary:
         parts.append({"name":label,"triangles":int(part.mesh.get_faces().size()/3),"visible":part.is_visible_in_tree(),"opaque":material.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and material.albedo_color.a>=0.999})
     return {"variant":"mask" if model_root.has_meta(GuardMaskReview.FLAG) else "jaw","parts":parts}
 
+# Read-only evidence from the five actual mesh instances, including stable
+# resource identity within this actor. An absent/invalid part fails closed.
+func _guard_lower_body_evidence()->Dictionary:
+    if not GuardLowerBodyReview._eligible(model_root):
+        return {}
+    var active: bool=model_root.has_meta(GuardLowerBodyReview.FLAG)
+    var parts: Array[Dictionary]=[]
+    for label in GuardLowerBodyReview.PIECES:
+        var part: MeshInstance3D=model_root.find_child(label,true,false) as MeshInstance3D
+        if part==null or part.mesh==null or not part.material_override is StandardMaterial3D:
+            return {}
+        if active and not part.mesh is ArrayMesh:
+            return {}
+        if not active and not part.mesh is BoxMesh:
+            return {}
+        var material: StandardMaterial3D=part.material_override as StandardMaterial3D
+        # Godot IDs are 64-bit; export decimal strings to avoid JS rounding.
+        parts.append({"name":label,"mesh_id":str(part.mesh.get_instance_id()),
+            "material_id":str(material.get_instance_id()),"triangles":int(part.mesh.get_faces().size()/3),
+            "visible":part.is_visible_in_tree(),"opaque":material.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and material.albedo_color.a>=0.999})
+    return {"active":active,"parts":parts}
+
+func _guard_head_comparison_evidence()->Dictionary:
+    if not GuardHeadComparison.eligible(model_root):
+        return {}
+    var active: bool=GuardHeadComparison.active(model_root)
+    var head: Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
+    if head==null:
+        return {}
+    var parts: Array[Dictionary]=[]
+    for i in range(GuardHeadComparison.LABELS.size()):
+        var label: String=GuardHeadComparison.LABELS[i]
+        var part: MeshInstance3D=head.get_node_or_null(NodePath(label)) as MeshInstance3D
+        if not GuardHeadComparison._opaque(part,head):
+            return {}
+        var count: int=int(part.mesh.get_faces().size()/3)
+        var expected: int=(112 if active else 44) if i<2 else (160 if i<4 else 12)
+        if count!=expected or part.visible!=(not active or i!=4):
+            return {}
+        parts.append({"name":label,"mesh_id":str(part.mesh.get_instance_id()),
+            "material_id":str(part.material_override.get_instance_id()),"triangles":count,
+            "visible":part.is_visible_in_tree(),"opaque":true})
+    return {"active":active,"parts":parts}
+
+func _guard_shell_comparison_evidence()->Dictionary:
+    if not GuardShellComparison.eligible(model_root):
+        return {}
+    var active: bool=GuardShellComparison.active(model_root)
+    var head: Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
+    if head==null:
+        return {}
+    var parts: Array[Dictionary]=[]
+    for i in range(GuardShellComparison.LABELS.size()):
+        var label: String=GuardShellComparison.LABELS[i]
+        var part: MeshInstance3D=head.get_node_or_null(NodePath(label)) as MeshInstance3D
+        if not GuardHeadComparison._opaque(part,head) or not part.visible:
+            return {}
+        var count: int=int(part.mesh.get_faces().size()/3)
+        if i==0 and (not part.mesh is ArrayMesh or count!=(320 if active else 100)):
+            return {}
+        if i==1 and (not part.mesh is ArrayMesh or count!=176):
+            return {}
+        if i==2 and ((active and (not part.mesh is ArrayMesh or count!=264)) or (not active and (not part.mesh is CylinderMesh or count<=0))):
+            return {}
+        parts.append({"name":label,"mesh_id":str(part.mesh.get_instance_id()),
+            "material_id":str(part.material_override.get_instance_id()),"triangles":count,
+            "kind":"array" if part.mesh is ArrayMesh else "cylinder",
+            "visible":part.is_visible_in_tree(),"opaque":true})
+    return {"active":active,"parts":parts}
+
+# Read-only identity from the actual three UV-free armor meshes.
+func _guard_mask_surface_evidence()->Dictionary:
+    if not _guard_web_role_active() or not GuardHeadComparison.eligible(model_root) or not model_root.has_meta(GuardMaskReview.FLAG) or not model_root.has_meta(GuardJawReview.FLAG):
+        return {}
+    var head: Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
+    if not is_instance_valid(head):
+        return {}
+    var parts: Array[Dictionary]=[]
+    for i in range(GuardMaskSurfaceReview.LABELS.size()):
+        var label: String=GuardMaskSurfaceReview.LABELS[i]
+        var part: MeshInstance3D=head.get_node_or_null(NodePath(label)) as MeshInstance3D
+        if not GuardHeadComparison._opaque(part,head) or not part.visible or not part.mesh is ArrayMesh:
+            return {}
+        var count: int=int(part.mesh.get_faces().size()/3)
+        if count!=(44 if i==0 else 80) or (part.material_override as StandardMaterial3D).normal_enabled:
+            return {}
+        parts.append({"name":label,"mesh_id":str(part.mesh.get_instance_id()),
+            "material_id":str(part.material_override.get_instance_id()),"triangles":count,
+            "visible":part.is_visible_in_tree(),"opaque":true})
+    return {"active":model_root.has_meta(GuardMaskSurfaceReview.FLAG),"parts":parts}
+
 # Read-only browser pointer evidence, using real clipped native controls.
 # Report only changes, at a bounded rate; never expose callable game actions.
 func _guard_control_full_rect(control: Control)->Array[float]:
@@ -913,10 +1075,47 @@ func _guard_control_full_rect(control: Control)->Array[float]:
     var b: Vector2=(box.end-area.position)/area.size
     return [a.x,a.y,b.x,b.y]
 
+func _guard_web_role_active()->bool:
+    return _role=="line" and (category_picker==null or category_picker.selected==0)
+
+# Receipts belong to the current actor. Retain monotonic serials, but clear
+# all actor-specific values synchronously at selection boundaries.
+func _guard_clear_web_receipts()->void:
+    _guard_control_last=""
+    _guard_control_clock=0.0
+    _guard_face_click_receipt={}
+    _guard_lower_body_click_receipt={}
+    _guard_leg_panel_click_receipt={}
+    _guard_knee_badge_click_receipt={}
+    _guard_uniform_textile_click_receipt={}
+    _guard_arm_textile_click_receipt={}
+    _guard_body_preset_click_receipt={}
+    _guard_head_click_receipt={}
+    _guard_shell_click_receipt={}
+    _guard_mask_surface_click_receipt={}
+    _guard_mask_mode_click_receipt={}
+    _guard_helmet_panel_click_receipt={}
+    _guard_ear_panel_click_receipt={}
+    _guard_visor_laminate_click_receipt={}
+    _guard_chest_panel_click_receipt={}
+    _guard_pack_textile_click_receipt={}
+    _guard_shoulder_panel_click_receipt={}
+    _guard_sole_surface_click_receipt={}
+    _guard_equipment_shell_click_receipt={}
+    if OS.has_feature("web"):
+        JavaScriptBridge.eval("window.__tarvokaGuardControls={};window.__tarvokaGuardEntry={}",true)
+
 func _guard_web_controls_snapshot()->Dictionary:
-    if _role!="line" or (category_picker!=null and category_picker.selected!=0) or not is_instance_valid(_guard_grip_panel):
+    if not _guard_web_role_active() or not is_instance_valid(_guard_grip_panel):
         return {}
-    var result: Dictionary={"role":"line","tab":studio_active_tab,"camera":_logistic_control_rect(studio_tab_camera),"buttons":{},"scroll":[],"scrollbar":{},"last_face_selection":_guard_face_click_receipt}
+    var result: Dictionary={"role":"line","tab":studio_active_tab,"camera":_logistic_control_rect(studio_tab_camera),"buttons":{},"scroll":[],"scrollbar":{},"last_face_selection":_guard_face_click_receipt,"last_lower_body_selection":_guard_lower_body_click_receipt,"last_leg_panel_selection":_guard_leg_panel_click_receipt,"last_knee_badge_selection":_guard_knee_badge_click_receipt,"last_uniform_textile_selection":_guard_uniform_textile_click_receipt,"last_head_selection":_guard_head_click_receipt,"last_shell_selection":_guard_shell_click_receipt,"last_mask_surface_selection":_guard_mask_surface_click_receipt,"last_mask_mode_selection":_guard_mask_mode_click_receipt,"last_helmet_panel_selection":_guard_helmet_panel_click_receipt,"last_ear_panel_selection":_guard_ear_panel_click_receipt,"last_visor_laminate_selection":_guard_visor_laminate_click_receipt,"last_chest_panel_selection":_guard_chest_panel_click_receipt,"last_pack_textile_selection":_guard_pack_textile_click_receipt,"last_shoulder_panel_selection":_guard_shoulder_panel_click_receipt,"last_sole_surface_selection":_guard_sole_surface_click_receipt,"last_equipment_shell_selection":_guard_equipment_shell_click_receipt}
+    result["leg_panel"]=_guard_leg_panel_evidence()
+    result["knee_badge"]=_guard_lower_extra_evidence(GuardKneeBadgeReview.PIECES,GuardKneeBadgeReview.FLAG)
+    result["uniform_textile"]=_guard_lower_extra_evidence(GuardUniformTextileReview.PIECES,GuardUniformTextileReview.FLAG)
+    result["arm_textile"]=_guard_lower_extra_evidence(GuardArmTextileReview.PIECES,GuardArmTextileReview.FLAG)
+    result["last_arm_textile_selection"]=_guard_arm_textile_click_receipt
+    result["last_body_preset_selection"]=_guard_body_preset_click_receipt
+    result["body_preset"]={"actor":str(model_root.get_instance_id()) if is_instance_valid(model_root) else "","mask":GuardBodyPreset.mask(model_root),"full_mask":GuardBodyPreset.FULL,"active":is_instance_valid(model_root) and model_root.has_meta(GuardBodyPreset.FLAG),"available":_guard_face_focus_available()}
     var ancestor: Node=_guard_grip_panel.get_parent()
     while ancestor!=null:
         if ancestor is ScrollContainer:
@@ -928,25 +1127,71 @@ func _guard_web_controls_snapshot()->Dictionary:
                     "value":bar.value,"min":bar.min_value,"max":bar.max_value,"page":bar.page}
             break
         ancestor=ancestor.get_parent()
-    for item in _guard_grip_panel.find_children("*","Button",true,false):
+    # Report the real camera controls in the same scroll container; no JS action API.
+    var candidates: Array[Node]=infantry_360_panel.find_children("*","Button",true,false)
+    for item in candidates:
         var button: Button=item as Button
         var key: String=""
         match button.text:
             "Protección facial · revisión": key="protection"
             "Mandíbula · prueba": key="jaw"
             "Máscara · prueba": key="mask"
+            "Acercar casco": key="face_closeup"
+            "Cuerpo completo": key="body"
+            "Biselado inferior · comparar": key="lower_body"
+            "Piernas PBR": key="leg_panel"
+            "Insignias ajustadas": key="knee_badge"
+            "Uniforme PBR": key="uniform_textile"
+            "Mangas PBR": key="arm_textile"
+            "Cuerpo completo · acabado": key="body_preset"
+            "Casco curvo · comparar": key="head_compare"
+            "Carcasa y cuello · comparar": key="shell_compare"
+            "Acabado de máscara · comparar": key="mask_surface"
+            "Máscara 3D · comparar": key="mask_studio_mode"
+            "Casco PBR · comparar": key="helmet_panel"
+            "Orejeras PBR · comparar": key="ear_panel"
+            "Cristal óptico": key="visor_laminate"
+            "Coraza PBR": key="chest_panel"
+            "Mochila PBR": key="pack_textile"
+            "Hombreras PBR": key="shoulder_panel"
+            "Suelas PBR": key="sole_surface"
+            "Botas curvas PBR": key="boot_upper"
+            "Punteras ajustadas": key="toe_cap"
+            "Equipo PBR": key="equipment_shell"
+            "Frente": key="front"
+            "Espalda": key="rear"
+            "Perfil": key="profile"
         if not key.is_empty():
             var font: Font=button.get_theme_font("font")
             var text_width: float=font.get_string_size(button.text,HORIZONTAL_ALIGNMENT_LEFT,-1,button.get_theme_font_size("font_size")).x
             var padding: float=button.get_theme_stylebox("normal").get_minimum_size().x
             result["buttons"][key]={"visible":_logistic_control_rect(button),"full":_guard_control_full_rect(button),
                 "label_fits":button.size.x>=text_width+padding}
+    if is_instance_valid(model_root) and is_instance_valid(camera) and is_instance_valid(preview):
+        result["face_camera"]={"available":_guard_face_focus_available(),"active":_guard_face_focus,
+            "actor":str(model_root.get_instance_id()),"viewport":str(preview.get_instance_id()),
+            "lod":infantry_review_lod,"yaw":_yaw,"zoom":_zoom,"size":camera.size,
+            "transform":str(camera.global_transform)}
     return result
+
+func _guard_body_readout_refresh()->void:
+    if not is_instance_valid(_guard_body_readout):return
+    var next:String=GuardBodyPreset.status_text(model_root) if _guard_face_focus_available() else "Acabados · activa protección facial"
+    if _guard_body_readout.text!=next:_guard_body_readout.text=next
+
+func _guard_body_readout_tick(delta:float)->void:
+    if not is_instance_valid(_guard_body_readout) or not _guard_body_readout.is_visible_in_tree():return
+    _guard_body_readout_clock+=maxf(0.0,delta)
+    if _guard_body_readout_clock<.20:return
+    _guard_body_readout_clock=0.0
+    _guard_body_readout_refresh()
 
 func _guard_web_control_tick(delta: float)->void:
     if not OS.has_feature("web"):
         return
-    if _role!="line" and _guard_control_last.is_empty():
+    if not _guard_web_role_active():
+        if not _guard_control_last.is_empty():
+            _guard_clear_web_receipts()
         return
     _guard_control_clock+=maxf(0.0,delta)
     if _guard_control_clock<0.20:
@@ -958,12 +1203,15 @@ func _guard_web_control_tick(delta: float)->void:
         JavaScriptBridge.eval("window.__tarvokaGuardControls="+encoded,true)
         _guard_control_last=encoded
     if snapshot.is_empty():
-        _guard_control_last=""
+        _guard_clear_web_receipts()
 
 func _guard_web_entry_report()->void:
     if not OS.has_feature("web"):
         return
     await get_tree().process_frame
+    if not _guard_web_role_active():
+        _guard_clear_web_receipts()
+        return
     var evidence: Dictionary=_guard_entry_evidence()
     JavaScriptBridge.eval("window.__tarvokaGuardEntry="+JSON.stringify(evidence),true)
 
@@ -1599,8 +1847,24 @@ func _studio_apply_guard_entry(value: String)->bool:
             return _guard_grip_compare(true,true,true,true,true)
         "proteccion":
             return _guard_grip_compare(true,true,true,true,true,true)
+        "cuerpo-completo":
+            return _studio_apply_guard_full_entry()
         _:
             return false
+
+# Explicit opt-in to the same native LOD8 inspection model. Reopening the
+# entry does not toggle off a full preset, nor overwrite a saved mixed state.
+# No synthetic button receipt: entry selection is not a pointer event.
+func _studio_apply_guard_full_entry()->bool:
+    if not _guard_web_role_active() or not is_instance_valid(model_root):return false
+    if model_root.has_meta(GuardBodyPreset.FLAG):
+        return _guard_face_focus_available() and GuardBodyPreset.mask(model_root)==GuardBodyPreset.FULL
+    if not _guard_face_focus_available() and not _guard_grip_compare(true,true,true,true,true,true):return false
+    if not GuardBodyPreset.toggle(model_root):return false
+    _guard_body_readout_refresh()
+    if status_label!=null:status_label.text="Guardia · acabado corporal completo · acceso directo"
+    if OS.has_feature("web"):_guard_web_entry_report.call_deferred()
+    return true
 
 func _studio_apply_medical_entry_view(value: String)->bool:
     if _role!="infantry_medic" or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
@@ -1827,6 +2091,31 @@ func _install_unified_studio_navigation() -> void:
     # Full-width controls preserve the explicit experimental label in narrow landscape panels.
     _button(_guard_grip_panel,"Mandíbula · prueba",func(): _guard_face_button(1))
     _button(_guard_grip_panel,"Máscara · prueba",func(): _guard_face_button(2))
+    _button(_guard_grip_panel,"Casco curvo · comparar",_guard_head_comparison_button)
+    _button(_guard_grip_panel,"Carcasa y cuello · comparar",_guard_shell_comparison_button)
+    _button(_guard_grip_panel,"Biselado inferior · comparar",_guard_lower_body_button)
+    _button(_guard_grip_panel,"Piernas PBR",_guard_leg_panel_button)
+    _button(_guard_grip_panel,"Insignias ajustadas",_guard_knee_badge_button)
+    var body_preset_button:Button=_button(_guard_grip_panel,"Cuerpo completo · acabado",_guard_body_preset_button)
+    body_preset_button.tooltip_text="Activa los doce acabados o recupera la selección que tenías antes."
+    _guard_body_readout=_title(_guard_grip_panel,"Acabados · activa protección facial",12)
+    _guard_body_readout.name="GuardiaAcabadosActivos"
+    _guard_body_readout.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+    _guard_body_readout.add_theme_color_override("font_color",Color("#E7BE70"))
+    _button(_guard_grip_panel,"Uniforme PBR",_guard_uniform_textile_button)
+    _button(_guard_grip_panel,"Mangas PBR",_guard_arm_textile_button)
+    _button(_guard_grip_panel,"Acabado de máscara · comparar",_guard_mask_surface_comparison_button)
+    _button(_guard_grip_panel,"Máscara 3D · comparar",_guard_mask_studio_mode_button)
+    _button(_guard_grip_panel,"Casco PBR · comparar",_guard_helmet_panel_button)
+    _button(_guard_grip_panel,"Orejeras PBR · comparar",_guard_ear_panel_button)
+    _button(_guard_grip_panel,"Cristal óptico",_guard_visor_laminate_button)
+    _button(_guard_grip_panel,"Coraza PBR",_guard_chest_panel_button)
+    _button(_guard_grip_panel,"Mochila PBR",_guard_pack_textile_button)
+    _button(_guard_grip_panel,"Hombreras PBR",_guard_shoulder_panel_button)
+    _button(_guard_grip_panel,"Suelas PBR",_guard_sole_surface_button)
+    _button(_guard_grip_panel,"Botas curvas PBR",_guard_boot_upper_button)
+    _button(_guard_grip_panel,"Punteras ajustadas",_guard_toe_cap_button)
+    _button(_guard_grip_panel,"Equipo PBR",_guard_equipment_shell_button)
     _guard_grip_panel.hide()
     _engineer_history_panel=VBoxContainer.new()
     _engineer_history_panel.name="IngenieroHistorialInspeccion"
@@ -2665,11 +2954,12 @@ func _studio_run_animation(action: String) -> void:
                         _a01_tween.tween_method(Callable(self,"_a01_crash_tick").bind(wreck),
                             0.0,1.0,1.65).set_trans(Tween.TRANS_LINEAR)
             elif InfantryV1.supports(_role):
-                if _role=="line" and _infantry_tween!=null and _infantry_tween.is_valid():
-                    _infantry_tween.kill()
-                    _infantry_tween=null
+                if _role=="line":
+                    _guard_cancel_motion()
                 if InfantryV1.set_damage(model_root,selected_stage):
-                    if selected_stage==4:
+                    if _role=="line":
+                        _guard_settle_pose()
+                    elif selected_stage==4:
                         P06Models.pose_model(_role,model_root,"idle",1.0)
                     else:
                         P06Models.pose_model(_role,model_root,"idle",0.0)
@@ -2763,6 +3053,7 @@ func _studio_g11_turn_done(art: Node3D) -> void:
 # Reset the original Godot camera AND any specialized G16 close-up.
 # Otherwise the shared "Restablecer cámara" button did not exit hose view.
 func _studio_review_reset_camera() -> void:
+    _guard_face_focus_release()
     if _role=="bomber":
         _a08_look("general")
     if _role=="infantry_medic":
@@ -2958,6 +3249,9 @@ func _g16_review_spin() -> void:
 func _infantry_review_focus(closeup: bool) -> void:
     if model_root==null or not InfantryV1.supports(_role):
         return
+    if _guard_face_focus or (closeup and _guard_face_focus_available()):
+        _guard_face_focus_select(closeup)
+        return
     if closeup and infantry_review_lod!=13:
         _infantry_review_lod(13)
     if _role in ["infantry_medic","infantry_sniper","infantry_logistic"]:
@@ -2980,6 +3274,11 @@ func _infantry_review_edition() -> String:
         if model_root.has_meta(GuardJawReview.FLAG):
             return "V2 LOD8 · mandíbula (experimental)"
         if model_root.has_meta(GuardFaceFinish.FLAG):
+            # The edition is the live actor's finish, not the last clicked
+            # entry. The separate body readout retains restore instructions.
+            var body_mask:int=GuardBodyPreset.mask(model_root)
+            if body_mask<0:return "V2 LOD8 · acabado no válido"
+            if body_mask>0:return "V2 LOD8 · cuerpo %d/12"%GuardBodyPreset.layer_count(body_mask)
             return "V2 LOD8 · protección facial (revisión)"
         if model_root.has_meta(GuardArmorFinish.FLAG):
             return "V2 LOD8 · blindaje y mochila (revisión)"
@@ -3355,6 +3654,8 @@ func _guard_face_cache_clear(owner_id: int)->void:
     _guard_face_cache_builds=0
     _guard_face_cache_hits=0
 
+# The lower-face variant cache owns the base resources, not the optional
+# shading overlay. A corrupt active overlay must fail the same preflight.
 func _guard_face_rows(actor: Node3D)->Array[Dictionary]:
     var rows: Array[Dictionary]=[]
     if not is_instance_valid(actor):
@@ -3362,11 +3663,19 @@ func _guard_face_rows(actor: Node3D)->Array[Dictionary]:
     var head: Node3D=actor.find_child("CabezaRig",true,false) as Node3D
     if head==null:
         return rows
+    var originals: Dictionary={}
+    if actor.has_meta(GuardMaskSurfaceReview.FLAG):
+        originals=GuardMaskSurfaceReview.original_meshes(actor)
+        if originals.size()!=3:
+            return []
     for label in [GuardJawReview.CHEEK%-1,GuardJawReview.CHEEK%1,GuardJawReview.CHIN]:
         var part: MeshInstance3D=head.get_node_or_null(NodePath(label)) as MeshInstance3D
         if not GuardFaceFinish._valid(part,head):
             return []
-        rows.append({"mesh":part.mesh,"material":part.material_override,"transform":part.transform})
+        var mesh: Mesh=originals.get(label,part.mesh) as Mesh
+        if mesh==null:
+            return []
+        rows.append({"mesh":mesh,"material":part.material_override,"transform":part.transform})
     return rows
 
 func _guard_swap_lower_face()->bool:
@@ -3408,7 +3717,12 @@ func _guard_swap_lower_face()->bool:
         elif not mesh is ArrayMesh or mesh.get_faces().size()!=expected*3:
             return false
         live_parts.append(live)
+    # Restore an optional overlay only after the target variant is valid.
+    # If preflight fails, the current candidate and cache remain untouched.
+    if model_root.has_meta(GuardMaskSurfaceReview.FLAG) and not GuardMaskSurfaceReview.select(model_root,false):
+        return false
     # Commit only after all three candidates and their envelopes are valid.
+    GuardMaskStudioModes.clear_inactive_banks(model_root)
     if not same_owner:
         _guard_face_cache_clear(_guard_face_cache_owner_id)
         _guard_face_cache_owner_id=owner_id
@@ -3443,6 +3757,561 @@ func _guard_swap_lower_face()->bool:
 # Re-selecting an already installed facial edition is a no-op, not a
 # model rebuild. Validate the actual live mesh envelope first.
 # Only an actual native button callback advances this read-only Web QA receipt.
+func _guard_shell_comparison_button()->void:
+    if _guard_web_role_active() and model_root.has_meta(GuardHelmetPanelReview.FLAG):
+        if status_label!=null:status_label.text="Guardia · restaura primero casco PBR"
+        return
+    if _role!="line" or infantry_review_lod!=8 or not infantry_review_v2 or not _guard_inspection_frame or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
+        return
+    var actor_id: int=model_root.get_instance_id()
+    var viewport_id: int=preview.get_instance_id() if is_instance_valid(preview) else 0
+    var prior_camera: Transform3D=camera.global_transform if is_instance_valid(camera) else Transform3D.IDENTITY
+    var prior_size: float=camera.size if is_instance_valid(camera) else 0.0
+    var enabled: bool=not GuardShellComparison.active(model_root)
+    var accepted: bool=GuardShellComparison.select(model_root,enabled)
+    if OS.has_feature("web"):
+        _guard_shell_click_serial+=1
+        _guard_shell_click_receipt={"serial":_guard_shell_click_serial,"requested":enabled,
+            "accepted":accepted,"active":GuardShellComparison.active(model_root),
+            "same_actor":is_instance_valid(model_root) and model_root.get_instance_id()==actor_id,
+            "same_viewport":viewport_id!=0 and is_instance_valid(preview) and preview.get_instance_id()==viewport_id,
+            "same_camera":is_instance_valid(camera) and camera.global_transform==prior_camera and camera.size==prior_size}
+    if not accepted:
+        if status_label!=null:
+            status_label.text="Guardia · carcasa y cuello no disponibles para esta selección"
+        return
+    if status_label!=null:
+        status_label.text="Guardia · carcasa y cuello de prueba" if enabled else "Guardia · carcasa y cuello originales"
+    if OS.has_feature("web"):
+        _guard_web_entry_report.call_deferred()
+
+func _guard_head_comparison_button()->void:
+    if _guard_web_role_active() and is_instance_valid(model_root) and model_root.has_meta(GuardVisorLaminateReview.FLAG):
+        if status_label!=null:status_label.text="Guardia · restaura primero cristal óptico"
+        return
+    if _guard_web_role_active() and model_root.has_meta(GuardEarPanelReview.FLAG):
+        if status_label!=null:status_label.text="Guardia · restaura primero orejeras PBR"
+        return
+    if _guard_web_role_active() and GuardMaskStudioModes.mode(model_root)>0:
+        if status_label!=null:status_label.text="Guardia · vuelve primero a máscara 3D original"
+        return
+    if _role!="line" or infantry_review_lod!=8 or not infantry_review_v2 or not _guard_inspection_frame or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
+        return
+    var actor_id: int=model_root.get_instance_id()
+    var viewport_id: int=preview.get_instance_id() if is_instance_valid(preview) else 0
+    var prior_camera: Transform3D=camera.global_transform if is_instance_valid(camera) else Transform3D.IDENTITY
+    var prior_size: float=camera.size if is_instance_valid(camera) else 0.0
+    var enabled: bool=not GuardHeadComparison.active(model_root)
+    var accepted: bool=GuardHeadComparison.select(model_root,enabled)
+    if OS.has_feature("web"):
+        _guard_head_click_serial+=1
+        _guard_head_click_receipt={"serial":_guard_head_click_serial,"requested":enabled,
+            "accepted":accepted,"active":GuardHeadComparison.active(model_root),
+            "same_actor":is_instance_valid(model_root) and model_root.get_instance_id()==actor_id,
+            "same_viewport":viewport_id!=0 and is_instance_valid(preview) and preview.get_instance_id()==viewport_id,
+            "same_camera":is_instance_valid(camera) and camera.global_transform==prior_camera and camera.size==prior_size}
+    if not accepted:
+        if status_label!=null:
+            status_label.text="Guardia · casco curvo no disponible para esta selección"
+        return
+    if status_label!=null:
+        status_label.text="Guardia · casco curvo de prueba" if enabled else "Guardia · casco original restaurado"
+    if OS.has_feature("web"):
+        _guard_web_entry_report.call_deferred()
+
+func _guard_body_preset_button()->void:
+    if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview):return
+    var restoring:bool=model_root.has_meta(GuardBodyPreset.FLAG)
+    var before:int=GuardBodyPreset.mask(model_root)
+    var id:int=model_root.get_instance_id()
+    var pose:Transform3D=camera.global_transform
+    var zoom:float=camera.size
+    var viewport:int=preview.get_instance_id()
+    var accepted:bool=GuardBodyPreset.toggle(model_root)
+    _guard_body_readout_refresh()
+    _guard_body_preset_click_serial+=1
+    _guard_body_preset_click_receipt={"actor":str(id),"serial":_guard_body_preset_click_serial,"requested":not restoring,"accepted":accepted,"active":model_root.has_meta(GuardBodyPreset.FLAG),"before_mask":before,"after_mask":GuardBodyPreset.mask(model_root),"same_actor":model_root.get_instance_id()==id,"same_camera":camera.global_transform==pose and camera.size==zoom,"same_viewport":preview.get_instance_id()==viewport}
+    if status_label!=null:
+        status_label.text=("Guardia · combinación anterior restaurada" if restoring else "Guardia · acabado corporal completo") if accepted else "Guardia · no se pudo aplicar el acabado; estado anterior conservado"
+    if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
+
+func _guard_arm_textile_button()->void:
+    if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview):return
+    var id:int=model_root.get_instance_id()
+    var pose:Transform3D=camera.global_transform
+    var zoom:float=camera.size
+    var viewport:int=preview.get_instance_id()
+    var enabled:bool=not model_root.has_meta(GuardArmTextileReview.FLAG)
+    var accepted:bool=GuardArmTextileReview.select(model_root,enabled)
+    _guard_body_readout_refresh()
+    _guard_arm_textile_click_serial+=1
+    _guard_arm_textile_click_receipt={"actor":str(id),"serial":_guard_arm_textile_click_serial,"requested":enabled,"accepted":accepted,"active":model_root.has_meta(GuardArmTextileReview.FLAG),"same_actor":model_root.get_instance_id()==id,"same_camera":camera.global_transform==pose and camera.size==zoom,"same_viewport":preview.get_instance_id()==viewport}
+    if status_label!=null:
+        status_label.text=("Guardia · mangas y antebrazos PBR" if enabled else "Guardia · mangas originales") if accepted else "Guardia · activa primero protección y agarre"
+    if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
+
+func _guard_uniform_textile_button()->void:
+    if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview):return
+    var id:int=model_root.get_instance_id()
+    var pose:Transform3D=camera.global_transform
+    var zoom:float=camera.size
+    var viewport:int=preview.get_instance_id()
+    var enabled:bool=not model_root.has_meta(GuardUniformTextileReview.FLAG)
+    var accepted:bool=GuardUniformTextileReview.select(model_root,enabled)
+    _guard_uniform_textile_click_serial+=1
+    _guard_uniform_textile_click_receipt={"serial":_guard_uniform_textile_click_serial,"requested":enabled,"accepted":accepted,"active":model_root.has_meta(GuardUniformTextileReview.FLAG),
+        "same_actor":model_root.get_instance_id()==id,"same_camera":camera.global_transform==pose and camera.size==zoom,"same_viewport":preview.get_instance_id()==viewport}
+    if status_label!=null:
+        status_label.text=("Guardia · tejido de uniforme PBR" if enabled else "Guardia · tejido original restaurado") if accepted else "Guardia · activa primero protección facial"
+    if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
+
+func _guard_knee_badge_button()->void:
+    if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview):return
+    var id:int=model_root.get_instance_id()
+    var pose:Transform3D=camera.global_transform
+    var zoom:float=camera.size
+    var viewport:int=preview.get_instance_id()
+    var enabled:bool=not model_root.has_meta(GuardKneeBadgeReview.FLAG)
+    var accepted:bool=GuardKneeBadgeReview.select(model_root,enabled)
+    _guard_knee_badge_click_serial+=1
+    _guard_knee_badge_click_receipt={"serial":_guard_knee_badge_click_serial,"requested":enabled,"accepted":accepted,"active":model_root.has_meta(GuardKneeBadgeReview.FLAG),
+        "same_actor":model_root.get_instance_id()==id,"same_camera":camera.global_transform==pose and camera.size==zoom,"same_viewport":preview.get_instance_id()==viewport}
+    if status_label!=null:
+        status_label.text=("Guardia · insignias de rodilla ajustadas" if enabled else "Guardia · insignias originales") if accepted else "Guardia · activa primero blindaje"
+    if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
+
+func _guard_lower_extra_evidence(names:Array[String],flag:String)->Dictionary:
+    if not _guard_web_role_active() or not is_instance_valid(model_root):return {}
+    var rows:Array[Dictionary]=[]
+    for name in names:
+        var part:MeshInstance3D=model_root.find_child(name,true,false) as MeshInstance3D
+        if not is_instance_valid(part) or not part.visible or not part.mesh is ArrayMesh or not part.material_override is StandardMaterial3D:return {}
+        var mat:StandardMaterial3D=part.material_override as StandardMaterial3D
+        var b:AABB=part.mesh.get_aabb()
+        rows.append({"name":name,"id":str(part.get_instance_id()),"mesh_id":str(part.mesh.get_instance_id()),"material_id":str(mat.get_instance_id()),
+            "triangles":int(part.mesh.get_faces().size()/3),"position":[part.position.x,part.position.y,part.position.z],"size":[b.size.x,b.size.y,b.size.z],
+            "normal_map":mat.normal_enabled and mat.normal_texture!=null,"albedo_map":mat.albedo_texture!=null,"roughness_map":mat.roughness_texture!=null,
+            "color":[mat.albedo_color.r,mat.albedo_color.g,mat.albedo_color.b,mat.albedo_color.a]})
+    return {"actor":str(model_root.get_instance_id()),"active":model_root.get_meta(flag,false)==true,"parts":rows}
+
+func _guard_leg_panel_evidence()->Dictionary:
+    if not _guard_web_role_active() or not is_instance_valid(model_root) or model_root.get_meta(GuardLowerBodyReview.FLAG,false)!=true:return {}
+    var active:bool=model_root.get_meta(GuardLegPanelReview.FLAG,false)==true
+    var hardware:Array[Dictionary]=GuardLegPanelReview._hardware(model_root)
+    if hardware.size()!=3:return {}
+    var rows:Array[Dictionary]=[]
+    var fixed:Array[Dictionary]=[]
+    var bank:Dictionary=model_root.get_meta(GuardLegPanelReview.BANK,{})
+    for i in range(GuardLegPanelReview.PIECES.size()):
+        var label:String=GuardLegPanelReview.PIECES[i]
+        var part:MeshInstance3D=model_root.find_child(label,true,false) as MeshInstance3D
+        if not is_instance_valid(part) or not part.mesh is ArrayMesh or part.mesh.get_faces().size()!=132:return {}
+        var mat:StandardMaterial3D=part.material_override as StandardMaterial3D
+        if mat==null or mat.normal_enabled!=active or (mat.albedo_texture!=null)!=active or (mat.roughness_texture!=null)!=active:return {}
+        var shift:float=0.0
+        var clearance:float=0.0
+        var overlap:float=0.0
+        if active and label.begins_with("Bolsillo"):
+            var item:Dictionary=bank["rows"][i]
+            var seat:Dictionary=item["placement"]
+            if part.transform!=seat["target"]:return {}
+            shift=seat["shift"]
+            clearance=seat["clearance"]
+            overlap=seat["overlap"]
+        rows.append({"name":label,"mesh_id":str(part.mesh.get_instance_id()),"material_id":str(mat.get_instance_id()),"triangles":44,"normal_map":active,"albedo_map":active,"roughness_map":active,
+            "position":[part.position.x,part.position.y,part.position.z],"shift":shift,"clearance":clearance,"overlap":overlap})
+    for item in hardware:
+        fixed.append({"id":str(item["id"]),"mesh_id":str(item["mesh"].get_instance_id()),"material_id":str(item["material"].get_instance_id()),"visible":item["visible"]})
+    return {"active":active,"actor":str(model_root.get_instance_id()),"parts":rows,"hardware":fixed}
+
+func _guard_leg_panel_button()->void:
+    if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview):return
+    var actor_id:int=model_root.get_instance_id()
+    var pose:Transform3D=camera.global_transform
+    var zoom:float=camera.size
+    var viewport_id:int=preview.get_instance_id()
+    var enabled:bool=not model_root.has_meta(GuardLegPanelReview.FLAG)
+    var accepted:bool=GuardLegPanelReview.select(model_root,enabled)
+    _guard_leg_panel_click_serial+=1
+    _guard_leg_panel_click_receipt={"serial":_guard_leg_panel_click_serial,"requested":enabled,"accepted":accepted,
+        "active":model_root.has_meta(GuardLegPanelReview.FLAG),"same_actor":model_root.get_instance_id()==actor_id,
+        "same_camera":camera.global_transform==pose and camera.size==zoom,"same_viewport":preview.get_instance_id()==viewport_id}
+    if status_label!=null:
+        status_label.text=("Guardia · rodilleras y bolsillos PBR" if enabled else "Guardia · paneles inferiores originales") if accepted else "Guardia · activa primero Biselado inferior"
+    if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
+
+func _guard_lower_body_button()->void:
+    if is_instance_valid(model_root) and model_root.has_meta(GuardLegPanelReview.FLAG):
+        if status_label!=null:status_label.text="Guardia · desactiva primero Piernas PBR"
+        return
+    if _role!="line" or infantry_review_lod!=8 or not infantry_review_v2 or not _guard_inspection_frame or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
+        return
+    var actor_id: int=model_root.get_instance_id()
+    var enabled: bool=not model_root.has_meta(GuardLowerBodyReview.FLAG)
+    var accepted: bool=GuardLowerBodyReview.select(model_root,enabled)
+    if OS.has_feature("web"):
+        _guard_lower_body_click_serial+=1
+        _guard_lower_body_click_receipt={"serial":_guard_lower_body_click_serial,"requested":enabled,
+            "accepted":accepted,"active":model_root.has_meta(GuardLowerBodyReview.FLAG),
+            "same_actor":is_instance_valid(model_root) and model_root.get_instance_id()==actor_id}
+    if not accepted:
+        if status_label!=null:
+            status_label.text="Guardia · biselado no disponible para esta selección"
+        return
+    if status_label!=null:
+        status_label.text="Guardia · biselado inferior de prueba · misma malla base" if enabled else "Guardia · equipamiento inferior original"
+    if OS.has_feature("web"):
+        _guard_web_entry_report.call_deferred()
+
+func _guard_mask_surface_comparison_button()->void:
+    if _guard_web_role_active() and GuardMaskStudioModes.mode(model_root)>0:
+        if status_label!=null:status_label.text="Guardia · vuelve primero a máscara 3D original"
+        return
+    if _role!="line" or infantry_review_lod!=8 or not infantry_review_v2 or not _guard_inspection_frame or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
+        return
+    if _guard_lower_face_review!=2 or not _guard_face_selection_current(2):
+        if status_label!=null:
+            status_label.text="Guardia · selecciona primero Máscara · prueba"
+        return
+    var actor_id: int=model_root.get_instance_id()
+    var viewport_id: int=preview.get_instance_id() if is_instance_valid(preview) else 0
+    var prior_camera: Transform3D=camera.global_transform if is_instance_valid(camera) else Transform3D.IDENTITY
+    var prior_size: float=camera.size if is_instance_valid(camera) else 0.0
+    var enabled: bool=not model_root.has_meta(GuardMaskSurfaceReview.FLAG)
+    var accepted: bool=GuardMaskSurfaceReview.select(model_root,enabled)
+    if OS.has_feature("web"):
+        _guard_mask_surface_click_serial+=1
+        _guard_mask_surface_click_receipt={"serial":_guard_mask_surface_click_serial,"requested":enabled,
+            "accepted":accepted,"active":model_root.has_meta(GuardMaskSurfaceReview.FLAG),
+            "same_actor":is_instance_valid(model_root) and model_root.get_instance_id()==actor_id,
+            "same_viewport":viewport_id!=0 and is_instance_valid(preview) and preview.get_instance_id()==viewport_id,
+            "same_camera":is_instance_valid(camera) and camera.global_transform==prior_camera and camera.size==prior_size}
+    if not accepted:
+        if status_label!=null:
+            status_label.text="Guardia · acabado de máscara no disponible para esta selección"
+        return
+    if status_label!=null:
+        status_label.text="Guardia · máscara con acabado superficial" if enabled else "Guardia · máscara original restaurada"
+    if OS.has_feature("web"):
+        _guard_web_entry_report.call_deferred()
+
+func _guard_ear_panel_evidence()->Dictionary:
+    if not _guard_web_role_active() or not GuardHeadComparison.active(model_root):return {}
+    var head:Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
+    if not is_instance_valid(head):return {}
+    var active:bool=model_root.has_meta(GuardEarPanelReview.FLAG)
+    var rows:Array[Dictionary]=[]
+    for side in [-1,1]:
+        var part:MeshInstance3D=head.get_node_or_null(NodePath(GuardFaceFinish.EAR%side)) as MeshInstance3D
+        if not GuardHeadComparison._opaque(part,head) or not part.visible or not part.mesh is ArrayMesh or part.mesh.get_faces().size()!=480:return {}
+        var mat:StandardMaterial3D=part.material_override as StandardMaterial3D
+        if mat.normal_enabled!=active:return {}
+        if active and (mat.normal_texture==null or mat.albedo_texture==null or mat.roughness_texture==null):return {}
+        rows.append({"name":str(part.name),"mesh_id":str(part.mesh.get_instance_id()),"material_id":str(mat.get_instance_id()),"triangles":160,"normal_map":active})
+    return {"active":active,"actor":str(model_root.get_instance_id()),"parts":rows}
+
+func _guard_ear_panel_button()->void:
+    if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview):return
+    var actor_id:int=model_root.get_instance_id()
+    var transform:Transform3D=camera.global_transform
+    var size:float=camera.size
+    var viewport_id:int=preview.get_instance_id()
+    var enabled:bool=not model_root.has_meta(GuardEarPanelReview.FLAG)
+    var accepted:bool=GuardEarPanelReview.select(model_root,enabled)
+    if OS.has_feature("web"):
+        _guard_ear_panel_click_serial+=1
+        _guard_ear_panel_click_receipt={"serial":_guard_ear_panel_click_serial,"requested":enabled,"accepted":accepted,
+            "active":model_root.has_meta(GuardEarPanelReview.FLAG),"same_actor":model_root.get_instance_id()==actor_id,
+            "same_camera":camera.global_transform==transform and camera.size==size,"same_viewport":preview.get_instance_id()==viewport_id}
+    if status_label!=null:
+        status_label.text=("Guardia · orejeras PBR de prueba" if enabled else "Guardia · orejeras originales") if accepted else "Guardia · activa primero casco curvo"
+    if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
+
+func _guard_visor_laminate_evidence()->Dictionary:
+    if not _guard_web_role_active() or not GuardHeadComparison.active(model_root):return {}
+    var head:Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
+    if not is_instance_valid(head):return {}
+    var part:MeshInstance3D=head.get_node_or_null(NodePath(GuardFaceFinish.VISOR)) as MeshInstance3D
+    var highlight:MeshInstance3D=head.get_node_or_null(NodePath(GuardHeadComparison.LABELS[4])) as MeshInstance3D
+    if not GuardHeadComparison._opaque(part,head) or not GuardHeadComparison._opaque(highlight,head) or not part.visible or highlight.visible or not part.mesh is ArrayMesh or part.mesh.get_faces().size()!=336:return {}
+    var mat:StandardMaterial3D=part.material_override as StandardMaterial3D
+    var active:bool=model_root.has_meta(GuardVisorLaminateReview.FLAG)
+    if not mat.clearcoat_enabled or mat.normal_enabled or mat.emission_enabled:return {}
+    if (mat.albedo_texture!=null)!=active or (mat.roughness_texture!=null)!=active:return {}
+    return {"active":active,"actor":str(model_root.get_instance_id()),"mesh_id":str(part.mesh.get_instance_id()),"material_id":str(mat.get_instance_id()),"triangles":112,"albedo_map":active,"roughness_map":active,"reflection_hidden":true}
+
+func _guard_visor_laminate_button()->void:
+    if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview):return
+    var actor_id:int=model_root.get_instance_id()
+    var transform:Transform3D=camera.global_transform
+    var size:float=camera.size
+    var viewport_id:int=preview.get_instance_id()
+    var enabled:bool=not model_root.has_meta(GuardVisorLaminateReview.FLAG)
+    var accepted:bool=GuardVisorLaminateReview.select(model_root,enabled)
+    if OS.has_feature("web"):
+        _guard_visor_laminate_click_serial+=1
+        _guard_visor_laminate_click_receipt={"serial":_guard_visor_laminate_click_serial,"requested":enabled,"accepted":accepted,
+            "active":model_root.has_meta(GuardVisorLaminateReview.FLAG),"same_actor":model_root.get_instance_id()==actor_id,
+            "same_camera":camera.global_transform==transform and camera.size==size,"same_viewport":preview.get_instance_id()==viewport_id}
+    if status_label!=null:
+        status_label.text=("Guardia · cristal óptico de prueba" if enabled else "Guardia · cristal original restaurado") if accepted else "Guardia · activa primero casco curvo"
+    if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
+
+func _guard_chest_panel_evidence()->Dictionary:
+    if not _guard_web_role_active() or not is_instance_valid(model_root):return {}
+    if not bool(model_root.get_meta(GuardArmorFinish.FLAG,false)) or not bool(model_root.get_meta(GuardPackFinish.FLAG,false)):return {}
+    var torso:Node3D=model_root.find_child("TorsoRig",true,false) as Node3D
+    if not is_instance_valid(torso):return {}
+    var part:MeshInstance3D=torso.get_node_or_null(NodePath(GuardChestPanelReview.PLATE)) as MeshInstance3D
+    if not GuardHeadComparison._opaque(part,torso) or not part.visible or not part.mesh is ArrayMesh or part.mesh.get_faces().size()!=144:return {}
+    var active:bool=model_root.has_meta(GuardChestPanelReview.FLAG)
+    var mat:StandardMaterial3D=part.material_override as StandardMaterial3D
+    if mat.normal_enabled!=active or (mat.albedo_texture!=null)!=active or (mat.roughness_texture!=null)!=active:return {}
+    if active and (mat.normal_texture==null or mat.roughness_texture_channel!=BaseMaterial3D.TEXTURE_CHANNEL_RED):return {}
+    var badges:Array[Dictionary]=[]
+    for label in GuardChestPanelReview.BADGES:
+        var badge:MeshInstance3D=torso.get_node_or_null(NodePath(label)) as MeshInstance3D
+        if not GuardHeadComparison._opaque(badge,torso):return {}
+        badges.append({"name":label,"mesh_id":str(badge.mesh.get_instance_id()),"material_id":str(badge.material_override.get_instance_id()),"visible":badge.visible})
+    return {"active":active,"actor":str(model_root.get_instance_id()),"mesh_id":str(part.mesh.get_instance_id()),"material_id":str(mat.get_instance_id()),"triangles":48,"normal_map":active,"albedo_map":active,"roughness_map":active,"badges":badges}
+
+func _guard_chest_panel_button()->void:
+    if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview):return
+    var actor_id:int=model_root.get_instance_id()
+    var transform:Transform3D=camera.global_transform
+    var size:float=camera.size
+    var viewport_id:int=preview.get_instance_id()
+    var enabled:bool=not model_root.has_meta(GuardChestPanelReview.FLAG)
+    var accepted:bool=GuardChestPanelReview.select(model_root,enabled)
+    if OS.has_feature("web"):
+        _guard_chest_panel_click_serial+=1
+        _guard_chest_panel_click_receipt={"serial":_guard_chest_panel_click_serial,"requested":enabled,"accepted":accepted,
+            "active":model_root.has_meta(GuardChestPanelReview.FLAG),"same_actor":model_root.get_instance_id()==actor_id,
+            "same_camera":camera.global_transform==transform and camera.size==size,"same_viewport":preview.get_instance_id()==viewport_id}
+    if status_label!=null:
+        status_label.text=("Guardia · coraza PBR de prueba" if enabled else "Guardia · coraza original restaurada") if accepted else "Guardia · activa primero blindaje y mochila"
+    if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
+
+func _guard_pack_textile_evidence()->Dictionary:
+    if not _guard_web_role_active() or not is_instance_valid(model_root):return {}
+    if not bool(model_root.get_meta(GuardArmorFinish.FLAG,false)) or not bool(model_root.get_meta(GuardPackFinish.FLAG,false)):return {}
+    var torso:Node3D=model_root.find_child("TorsoRig",true,false) as Node3D
+    if not is_instance_valid(torso):return {}
+    var part:MeshInstance3D=torso.get_node_or_null(NodePath(GuardPackTextileReview.BODY)) as MeshInstance3D
+    if not GuardHeadComparison._opaque(part,torso) or not part.visible or not part.mesh is ArrayMesh or part.mesh.get_faces().size()!=300:return {}
+    var active:bool=model_root.has_meta(GuardPackTextileReview.FLAG)
+    var mat:StandardMaterial3D=part.material_override as StandardMaterial3D
+    if mat.normal_enabled!=active or (mat.albedo_texture!=null)!=active or (mat.roughness_texture!=null)!=active:return {}
+    if active and (mat.normal_texture==null or mat.roughness_texture_channel!=BaseMaterial3D.TEXTURE_CHANNEL_RED):return {}
+    var badges:Array[Dictionary]=[]
+    for label in GuardPackTextileReview.ATTACHMENTS:
+        var badge:MeshInstance3D=torso.get_node_or_null(NodePath(label)) as MeshInstance3D
+        if not GuardHeadComparison._opaque(badge,torso):return {}
+        badges.append({"name":label,"mesh_id":str(badge.mesh.get_instance_id()),"material_id":str(badge.material_override.get_instance_id()),"visible":badge.visible})
+    return {"active":active,"actor":str(model_root.get_instance_id()),"mesh_id":str(part.mesh.get_instance_id()),"material_id":str(mat.get_instance_id()),"triangles":100,"normal_map":active,"albedo_map":active,"roughness_map":active,"attachments":badges}
+
+func _guard_pack_textile_button()->void:
+    if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview):return
+    var actor_id:int=model_root.get_instance_id()
+    var transform:Transform3D=camera.global_transform
+    var size:float=camera.size
+    var viewport_id:int=preview.get_instance_id()
+    var enabled:bool=not model_root.has_meta(GuardPackTextileReview.FLAG)
+    var accepted:bool=GuardPackTextileReview.select(model_root,enabled)
+    if OS.has_feature("web"):
+        _guard_pack_textile_click_serial+=1
+        _guard_pack_textile_click_receipt={"serial":_guard_pack_textile_click_serial,"requested":enabled,"accepted":accepted,
+            "active":model_root.has_meta(GuardPackTextileReview.FLAG),"same_actor":model_root.get_instance_id()==actor_id,
+            "same_camera":camera.global_transform==transform and camera.size==size,"same_viewport":preview.get_instance_id()==viewport_id}
+    if status_label!=null:
+        status_label.text=("Guardia · mochila PBR de prueba" if enabled else "Guardia · mochila original restaurada") if accepted else "Guardia · activa primero blindaje y mochila"
+    if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
+
+func _guard_shoulder_panel_evidence()->Dictionary:
+    if not _guard_web_role_active() or not is_instance_valid(model_root):return {}
+    if model_root.get_meta(GuardArmorFinish.FLAG,false)!=true or model_root.get_meta(GuardShoulderReview.FLAG,false)!=true:return {}
+    var hardware:Array[Dictionary]=GuardShoulderPanelReview._hardware(model_root)
+    if hardware.size()!=6:return {}
+    var active:bool=model_root.has_meta(GuardShoulderPanelReview.FLAG)
+    var rows:Array[Dictionary]=[]
+    var badges:Array[Dictionary]=[]
+    for label in GuardShoulderPanelReview.PIECES:
+        var part:MeshInstance3D=model_root.find_child(label,true,false) as MeshInstance3D
+        if not is_instance_valid(part) or not part.mesh is ArrayMesh or part.mesh.get_faces().size()!=132:return {}
+        var mat:StandardMaterial3D=part.material_override as StandardMaterial3D
+        if mat==null or mat.normal_enabled!=active or (mat.albedo_texture!=null)!=active or (mat.roughness_texture!=null)!=active:return {}
+        if active and (mat.normal_texture==null or mat.roughness_texture_channel!=BaseMaterial3D.TEXTURE_CHANNEL_RED):return {}
+        rows.append({"name":label,"mesh_id":str(part.mesh.get_instance_id()),"material_id":str(mat.get_instance_id()),"triangles":44,"normal_map":active,"albedo_map":active,"roughness_map":active})
+    for item in hardware:
+        badges.append({"id":str(item["id"]),"mesh_id":str(item["mesh"].get_instance_id()),"material_id":str(item["material"].get_instance_id()),"visible":item["visible"]})
+    return {"active":active,"actor":str(model_root.get_instance_id()),"parts":rows,"hardware":badges}
+
+func _guard_shoulder_panel_button()->void:
+    if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview):return
+    var actor_id:int=model_root.get_instance_id()
+    var transform:Transform3D=camera.global_transform
+    var size:float=camera.size
+    var viewport_id:int=preview.get_instance_id()
+    var enabled:bool=not model_root.has_meta(GuardShoulderPanelReview.FLAG)
+    var accepted:bool=GuardShoulderPanelReview.select(model_root,enabled)
+    if OS.has_feature("web"):
+        _guard_shoulder_panel_click_serial+=1
+        _guard_shoulder_panel_click_receipt={"serial":_guard_shoulder_panel_click_serial,"requested":enabled,"accepted":accepted,
+            "active":model_root.has_meta(GuardShoulderPanelReview.FLAG),"same_actor":model_root.get_instance_id()==actor_id,
+            "same_camera":camera.global_transform==transform and camera.size==size,"same_viewport":preview.get_instance_id()==viewport_id}
+    if status_label!=null:
+        status_label.text=("Guardia · hombreras PBR de prueba" if enabled else "Guardia · hombreras originales restauradas") if accepted else "Guardia · activa primero blindaje y mochila"
+    if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
+
+func _guard_sole_surface_evidence()->Dictionary:
+    if not _guard_web_role_active() or not is_instance_valid(model_root):return {}
+    if model_root.get_meta(GuardBootFinish.FLAG,false)!=true or model_root.get_meta(GuardShoulderReview.FLAG,false)!=true:return {}
+    var hardware:Array[Dictionary]=GuardSoleSurfaceReview._hardware(model_root)
+    if hardware.size()!=8:return {}
+    var active:bool=model_root.has_meta(GuardSoleSurfaceReview.FLAG)
+    var rows:Array[Dictionary]=[]
+    var retained:Array[Dictionary]=[]
+    for label in GuardSoleSurfaceReview.PIECES:
+        var part:MeshInstance3D=model_root.find_child(label,true,false) as MeshInstance3D
+        if not is_instance_valid(part) or not part.mesh is ArrayMesh or part.mesh.get_faces().size()!=192:return {}
+        var mat:StandardMaterial3D=part.material_override as StandardMaterial3D
+        if mat==null or mat.normal_enabled!=active or (mat.albedo_texture!=null)!=active or (mat.roughness_texture!=null)!=active:return {}
+        if active and (mat.normal_texture==null or mat.roughness_texture_channel!=BaseMaterial3D.TEXTURE_CHANNEL_RED):return {}
+        rows.append({"name":label,"mesh_id":str(part.mesh.get_instance_id()),"material_id":str(mat.get_instance_id()),"triangles":64,"normal_map":active,"albedo_map":active,"roughness_map":active})
+    for item in hardware:
+        retained.append({"id":str(item["id"]),"mesh_id":str(item["mesh"].get_instance_id()),"material_id":str(item["material"].get_instance_id()),"visible":item["visible"]})
+    return {"active":active,"actor":str(model_root.get_instance_id()),"parts":rows,"hardware":retained}
+
+func _guard_toe_cap_button()->void:
+    if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview):return
+    var enabled:bool=not model_root.has_meta(GuardToeCapReview.FLAG)
+    var accepted:bool=GuardToeCapReview.select(model_root,enabled)
+    if status_label!=null:
+        status_label.text=("Guardia · punteras moldeadas" if enabled else "Guardia · punteras originales") if accepted else "Guardia · activa primero protección"
+    if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
+
+func _guard_boot_upper_button()->void:
+    if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview):return
+    var enabled:bool=not model_root.has_meta(GuardBootUpperReview.FLAG)
+    var accepted:bool=GuardBootUpperReview.select(model_root,enabled)
+    if status_label!=null:
+        status_label.text=("Guardia · botas curvas PBR" if enabled else "Guardia · botas originales") if accepted else "Guardia · activa primero protección"
+    if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
+
+func _guard_sole_surface_button()->void:
+    if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview):return
+    var actor_id:int=model_root.get_instance_id()
+    var transform:Transform3D=camera.global_transform
+    var size:float=camera.size
+    var viewport_id:int=preview.get_instance_id()
+    var enabled:bool=not model_root.has_meta(GuardSoleSurfaceReview.FLAG)
+    var accepted:bool=GuardSoleSurfaceReview.select(model_root,enabled)
+    if OS.has_feature("web"):
+        _guard_sole_surface_click_serial+=1
+        _guard_sole_surface_click_receipt={"serial":_guard_sole_surface_click_serial,"requested":enabled,"accepted":accepted,
+            "active":model_root.has_meta(GuardSoleSurfaceReview.FLAG),"same_actor":model_root.get_instance_id()==actor_id,
+            "same_camera":camera.global_transform==transform and camera.size==size,"same_viewport":preview.get_instance_id()==viewport_id}
+    if status_label!=null:
+        status_label.text=("Guardia · suelas PBR de prueba" if enabled else "Guardia · suelas originales restauradas") if accepted else "Guardia · activa primero la revisión de protección"
+    if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
+
+func _guard_equipment_shell_evidence()->Dictionary:
+    if not _guard_web_role_active() or not is_instance_valid(model_root):return {}
+    if model_root.get_meta(GuardGripReview.FLAG,false)!=true or model_root.get_meta(GuardArmorFinish.FLAG,false)!=true:return {}
+    var rig:Dictionary=GuardGripReview._parts(model_root)
+    if rig.is_empty():return {}
+    var gun:Node3D=rig["gun"] as Node3D
+    if not is_instance_valid(gun):return {}
+    var fixed:Array[Dictionary]=GuardEquipmentShellReview._fixed(gun)
+    if fixed.size()!=GuardEquipmentShellReview.FIXED.size():return {}
+    var active:bool=model_root.has_meta(GuardEquipmentShellReview.FLAG)
+    var rows:Array[Dictionary]=[]
+    for label in GuardEquipmentShellReview.PIECES+[GuardEquipmentShellReview.CONTACT]:
+        var part:MeshInstance3D=gun.get_node_or_null(NodePath(label)) as MeshInstance3D
+        if not GuardHeadComparison._opaque(part,gun) or not part.visible:return {}
+        var contact:bool=label==GuardEquipmentShellReview.CONTACT
+        var expected:int=12 if contact or not active else 44
+        if part.mesh.get_faces().size()!=expected*3:return {}
+        var mat:StandardMaterial3D=part.material_override as StandardMaterial3D
+        if mat.normal_enabled!=active or (mat.albedo_texture!=null)!=active or (mat.roughness_texture!=null)!=active:return {}
+        if active and (mat.normal_texture==null or mat.roughness_texture_channel!=BaseMaterial3D.TEXTURE_CHANNEL_RED):return {}
+        rows.append({"name":label,"mesh_id":str(part.mesh.get_instance_id()),"material_id":str(mat.get_instance_id()),"triangles":expected,"normal_map":active,"albedo_map":active,"roughness_map":active,"contact":contact})
+    var retained:Array[Dictionary]=[]
+    for i in range(fixed.size()):
+        var item:Dictionary=fixed[i]
+        retained.append({"name":GuardEquipmentShellReview.FIXED[i],"id":str(item["id"]),"mesh_id":str(item["mesh"].get_instance_id()),"material_id":str(item["material"].get_instance_id())})
+    return {"active":active,"actor":str(model_root.get_instance_id()),"parts":rows,"hardware":retained,"triangle_delta":GuardEquipmentShellReview.EXTRA_TRIANGLES if active else 0}
+
+func _guard_equipment_shell_button()->void:
+    if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview):return
+    var actor_id:int=model_root.get_instance_id()
+    var transform:Transform3D=camera.global_transform
+    var size:float=camera.size
+    var viewport_id:int=preview.get_instance_id()
+    var enabled:bool=not model_root.has_meta(GuardEquipmentShellReview.FLAG)
+    var accepted:bool=GuardEquipmentShellReview.select(model_root,enabled)
+    if OS.has_feature("web"):
+        _guard_equipment_shell_click_serial+=1
+        _guard_equipment_shell_click_receipt={"serial":_guard_equipment_shell_click_serial,"requested":enabled,"accepted":accepted,
+            "active":model_root.has_meta(GuardEquipmentShellReview.FLAG),"same_actor":model_root.get_instance_id()==actor_id,
+            "same_camera":camera.global_transform==transform and camera.size==size,"same_viewport":preview.get_instance_id()==viewport_id}
+    if status_label!=null:
+        status_label.text=("Guardia · equipo PBR de prueba" if enabled else "Guardia · equipo original restaurado") if accepted else "Guardia · activa primero la revisión de protección"
+    if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
+
+func _guard_helmet_panel_evidence()->Dictionary:
+    if not _guard_web_role_active() or not GuardShellComparison.active(model_root):
+        return {}
+    var head:Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
+    if not is_instance_valid(head):return {}
+    var shell:MeshInstance3D=head.get_node_or_null(NodePath(GuardBootFinish.HELMET)) as MeshInstance3D
+    if not GuardHeadComparison._opaque(shell,head) or not shell.visible or not shell.mesh is ArrayMesh or shell.mesh.get_faces().size()!=960:return {}
+    var material:StandardMaterial3D=shell.material_override as StandardMaterial3D
+    var active:bool=model_root.has_meta(GuardHelmetPanelReview.FLAG)
+    if material.normal_enabled!=active:return {}
+    if active and (material.normal_texture==null or material.albedo_texture==null or material.roughness_texture==null):return {}
+    return {"active":active,"actor":str(model_root.get_instance_id()),"mesh_id":str(shell.mesh.get_instance_id()),"material_id":str(material.get_instance_id()),"triangles":320,"normal_map":active}
+
+func _guard_helmet_panel_button()->void:
+    if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview):return
+    var actor_id:int=model_root.get_instance_id()
+    var transform:Transform3D=camera.global_transform
+    var size:float=camera.size
+    var viewport_id:int=preview.get_instance_id()
+    var enabled:bool=not model_root.has_meta(GuardHelmetPanelReview.FLAG)
+    var accepted:bool=GuardHelmetPanelReview.select(model_root,enabled)
+    if OS.has_feature("web"):
+        _guard_helmet_panel_click_serial+=1
+        _guard_helmet_panel_click_receipt={"serial":_guard_helmet_panel_click_serial,"requested":enabled,"accepted":accepted,
+            "active":model_root.has_meta(GuardHelmetPanelReview.FLAG),"same_actor":model_root.get_instance_id()==actor_id,
+            "same_camera":camera.global_transform==transform and camera.size==size,"same_viewport":preview.get_instance_id()==viewport_id}
+    if status_label!=null:
+        status_label.text=("Guardia · casco PBR de prueba" if enabled else "Guardia · casco original") if accepted else "Guardia · activa primero carcasa y cuello"
+    if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
+
+func _guard_mask_studio_evidence()->Dictionary:
+    if not _guard_web_role_active():return {}
+    return GuardMaskStudioModes.evidence(model_root)
+
+func _guard_mask_studio_mode_button()->void:
+    if not _guard_face_focus_available() or _guard_lower_face_review!=2:return
+    var old:int=GuardMaskStudioModes.mode(model_root)
+    if old==0 and not _guard_face_selection_current(2):return
+    var actor_id:int=model_root.get_instance_id()
+    var transform:Transform3D=camera.global_transform
+    var size:float=camera.size
+    var viewport_id:int=preview.get_instance_id()
+    var accepted:bool=GuardMaskStudioModes.cycle(model_root)
+    var current:int=GuardMaskStudioModes.mode(model_root)
+    if OS.has_feature("web"):
+        _guard_mask_mode_click_serial+=1
+        _guard_mask_mode_click_receipt={"serial":_guard_mask_mode_click_serial,"accepted":accepted,
+            "previous":old,"current":current,"same_actor":model_root.get_instance_id()==actor_id,
+            "same_camera":camera.global_transform==transform and camera.size==size,"same_viewport":preview.get_instance_id()==viewport_id}
+    if status_label!=null:
+        status_label.text=("Guardia · máscara 3D "+GuardMaskStudioModes.NAMES[current]) if accepted else "Guardia · activa casco curvo y desactiva acabado superficial"
+    if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
+
 func _guard_face_button(variant: int)->void:
     var before_actor: int=model_root.get_instance_id() if is_instance_valid(model_root) else 0
     var before_variant: int=_guard_lower_face_review
@@ -3480,6 +4349,9 @@ func _guard_grip_compare(enabled: bool,finish: bool=false,detail: bool=false,tri
     if lower_face not in [0,1,2] or (lower_face!=0 and not (enabled and finish and detail and trim and armor and face)):
         return false
     if _role!="line" or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
+        return false
+    if GuardMaskStudioModes.mode(model_root)>0:
+        if status_label!=null:status_label.text="Guardia · vuelve primero a máscara 3D original"
         return false
     if enabled and finish and detail and trim and armor and face and infantry_review_v2 and infantry_review_lod==8 and _guard_inspection_frame and _guard_grip_requested and _guard_finish_requested and _guard_detail_requested and _guard_trim_requested and _guard_armor_requested and _guard_face_requested and _guard_lower_face_review==lower_face:
         # Reject a corrupted live selection rather than rebuilding over it.
@@ -3576,7 +4448,9 @@ func _infantry_review_rebuild(latest: bool, lod: int) -> bool:
         _sniper_cancel_motion()
     elif infantry_360_tween!=null and infantry_360_tween.is_running():
         infantry_360_tween.kill()
-    if _infantry_tween!=null and _infantry_tween.is_running():
+    if _role=="line":
+        _guard_cancel_motion()
+    elif _infantry_tween!=null and _infantry_tween.is_running():
         _infantry_tween.kill()
     var candidate: Node3D=null
     if latest:
@@ -3596,6 +4470,10 @@ func _infantry_review_rebuild(latest: bool, lod: int) -> bool:
             return false
     var previous_damage:int=InfantryV1.damage_stage(model_root)
     var previous: Node3D=model_root
+    # Release old actor-specific browser evidence only after a successful
+    # replacement. Faction, LOD and revision changes reuse this same path.
+    if _role=="line":
+        _guard_clear_web_receipts()
     # Release the old bank synchronously after a successful new build.
     _guard_face_cache_clear(previous.get_instance_id())
     preview.remove_child(previous)
@@ -3604,10 +4482,14 @@ func _infantry_review_rebuild(latest: bool, lod: int) -> bool:
     preview.add_child(model_root)
     model_root.rotation_degrees.y=_yaw
     InfantryV1.set_damage(model_root,previous_damage)
-    if latest:
+    if _role=="line":
+        _guard_settle_pose()
+    elif latest:
         P06Models.pose_model(_role,model_root,"idle",0.0,Vector2i(0,-1))
     infantry_review_v2=latest
     infantry_review_lod=lod
+    if _guard_face_focus and not _guard_face_focus_available():
+        _guard_face_focus_release()
     _update_camera()
     _update_details()
     if _role in ["infantry_medic","infantry_logistic"]:
@@ -3628,6 +4510,7 @@ func _infantry_review_lod(lod: int) -> void:
     _infantry_helmet_focus=false
     if _infantry_review_rebuild(infantry_review_v2,lod):
         if _role=="line":
+            _guard_face_focus_release()
             _guard_inspection_frame=false
         # Orthographic preview at reduced visual size, not a separate map.
         # LOD8 uses physically rebuilt low-poly geometry; players may still
@@ -3695,13 +4578,56 @@ func _medic_service_animation_done(art: Node3D)->void:
         _infantry_tween=null
         _medic_web_entry_report.call_deferred()
 
+# An animation belongs to one live Guard and one request. A paused tween
+# must not survive a replacement or a new command on the same actor.
+func _guard_cancel_motion()->void:
+    _guard_motion_serial+=1
+    if _infantry_tween!=null and _infantry_tween.is_valid():
+        _infantry_tween.kill()
+    _infantry_tween=null
+
+# Stopping a preview is not the explicit D0 repair command. The generic
+# infantry restore clears damage; keep the current stage and settled pose.
+func _guard_stop_motion()->void:
+    _guard_cancel_motion()
+    _guard_settle_pose()
+
+# Use the same settled pose on explicit damage changes and model rebuilds.
+func _guard_settle_pose()->void:
+    if not is_instance_valid(model_root) or model_root.is_queued_for_deletion():return
+    var stage:int=InfantryV1.damage_stage(model_root)
+    if stage<0:return
+    if model_root.get_meta(GuardGripReview.FLAG,false)==true:
+        P06Models.pose_model("line",model_root,"idle",0.0,Vector2i(0,-1))
+        return
+    # The older preview has no physical contact solver. Reset its transient
+    # roll and weapon transforms, then reapply the previous damage stage.
+    P06Models.restore_model_pose("line",model_root)
+    InfantryV1.set_damage(model_root,stage)
+    P06Models.pose_model("line",model_root,"idle",0.0,Vector2i(0,-1))
+
+func _guard_pose_tick(t:float,kind:String,owner:WeakRef,serial:int)->void:
+    if serial!=_guard_motion_serial or _role!="line" or category_picker==null or category_picker.selected!=0:return
+    var art:Node3D=owner.get_ref() as Node3D
+    if not is_instance_valid(art) or art!=model_root or art.is_queued_for_deletion():return
+    if InfantryV1.damage_stage(art)>=4:return
+    P06Models.pose_model("line",art,kind,t,Vector2i(0,-1))
+
 func _infantry_pose_tick(t: float, kind: String) -> void:
     if model_root!=null and InfantryV1.supports(_role):
         P06Models.pose_model(_role,model_root,kind,t,Vector2i(0,-1))
 
 func _infantry_play(kind: String) -> void:
-    if not InfantryV1.supports(_role) or model_root==null:
+    if not InfantryV1.supports(_role) or not is_instance_valid(model_root) or model_root.is_queued_for_deletion():
         return
+    if _role=="line":
+        _guard_cancel_motion()
+        if InfantryV1.damage_stage(model_root)>=4:
+            # D4 is terminal for every Guard revision. In particular the
+            # legacy V2 rig must not show attack effects on a fallen actor.
+            if status_label!=null:status_label.text="Guardia · D4 destruido · restaurar D0"
+            return
+        _guard_settle_pose()
     if _role=="infantry_medic":
         _medic_cancel_spin()
         _medic_cancel_service_animation()
@@ -3727,6 +4653,8 @@ func _infantry_play(kind: String) -> void:
         var sniper_art: Node3D=model_root
         _infantry_tween.tween_method(Callable(self,"_sniper_pose_tick").bind(kind,sniper_art),0.0,1.0,1.15)
         _infantry_tween.tween_callback(Callable(self,"_sniper_pose_done").bind(sniper_art))
+    elif _role=="line":
+        _infantry_tween.tween_method(Callable(self,"_guard_pose_tick").bind(kind,weakref(model_root),_guard_motion_serial),0.0,1.0,1.15)
     else:
         _infantry_tween.tween_method(Callable(self,"_infantry_pose_tick").bind(kind),0.0,1.0,1.15)
     status_label.text="Infantería · animación %s · modelo %s" % [kind,
@@ -3737,7 +4665,8 @@ func _rotate(degrees: float) -> void:
         _a08_stop_spin()
     if _role=="fighter":
         _fighter_stop_spin()
-    elif _role in ["infantry_medic","infantry_sniper","infantry_logistic"]:
+    elif _role in ["infantry_medic","infantry_sniper","infantry_logistic"] or (_role=="line" and _guard_face_focus):
+        # A manual drag must own the visible face angle immediately.
         _medic_cancel_spin()
     super._rotate(degrees)
     if _role in ["fighter","infantry_medic","infantry_sniper","infantry_logistic","bomber"]:
@@ -3857,11 +4786,11 @@ func _fighter_viewport_resized() -> void:
 # Full-body and helmet inspections use the actual visible meshes. During
 # a turntable rotation, the radial envelope conservatively covers EVERY yaw
 # with a single bounds calculation, rather than moving the camera per frame.
-func _medic_projected_bounds(orbit: bool=false) -> Rect2:
+func _medic_projected_bounds(orbit: bool=false,force_head: bool=false) -> Rect2:
     if not is_instance_valid(camera) or not is_instance_valid(model_root):
         return Rect2()
     var head: Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
-    var helmet_only: bool=_infantry_helmet_focus and head!=null
+    var helmet_only: bool=(_infantry_helmet_focus or force_head) and head!=null
     var inverse: Transform3D=camera.global_transform.affine_inverse()
     var axis_x: Vector3=camera.global_transform.basis.x.normalized()
     var axis_y: Vector3=camera.global_transform.basis.y.normalized()
@@ -3897,7 +4826,111 @@ func _medic_projected_bounds(orbit: bool=false) -> Rect2:
 
 # Keep the shared camera transform and the user's zoom. An all-yaw envelope
 # only expands the existing frame when a narrow viewport would clip geometry.
+func _guard_face_focus_available()->bool:
+    return _role=="line" and infantry_review_v2 and infantry_review_lod==8 and _guard_inspection_frame and is_instance_valid(model_root) and model_root.has_meta(GuardFaceFinish.FLAG) and (category_picker==null or category_picker.selected==0)
+
+func _guard_face_focus_release()->void:
+    if not _guard_face_focus:
+        return
+    _guard_face_focus=false
+    _medic_cancel_spin()
+    if is_instance_valid(camera):
+        camera.global_transform=_guard_face_saved_transform
+        camera.size=_guard_face_saved_size
+    _yaw=_guard_face_saved_yaw
+    _zoom=_guard_face_saved_zoom
+    if _role=="line" and is_instance_valid(model_root):
+        model_root.rotation_degrees.y=_yaw
+    if _guard_face_focus_available() and is_instance_valid(preview) and preview.size!=_guard_face_saved_viewport:
+        # A resized screen must refit the original body view, not reuse stale dimensions.
+        _update_camera()
+
+func _guard_face_focus_select(closeup: bool)->void:
+    if not closeup:
+        _guard_face_focus_release()
+    elif not _guard_face_focus_available() or not is_instance_valid(camera):
+        return
+    elif not _guard_face_focus:
+        var head: Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
+        if head==null:
+            return
+        _medic_cancel_spin()
+        _guard_face_saved_transform=camera.global_transform
+        _guard_face_saved_size=camera.size
+        _guard_face_saved_yaw=_yaw
+        _guard_face_saved_zoom=_zoom
+        _guard_face_saved_viewport=preview.size
+        _guard_face_focus=true
+        _yaw=180.0
+        _zoom=1.0
+        model_root.rotation_degrees.y=_yaw
+        _guard_face_focus_fit()
+    _guard_depth_sync()
+    if status_label!=null:
+        status_label.text="Guardia · rostro LOD8 · misma variante y malla" if closeup else "Guardia · cuerpo completo · misma variante y malla"
+    if OS.has_feature("web"):
+        _guard_web_entry_report.call_deferred()
+
+func _guard_face_focus_fit()->void:
+    if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview) or preview.size.x<=0 or preview.size.y<=0:
+        return
+    var head: Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
+    if head==null:
+        return
+    var target: Vector3=head.global_position
+    camera.global_position=target+Vector3(0,0.10,6.3)
+    camera.look_at(target,Vector3.UP)
+    var bounds: Rect2=_medic_projected_bounds(true,true)
+    if not bounds.has_area():
+        return
+    var center: Vector2=bounds.get_center()
+    camera.global_position+=camera.global_transform.basis.x*center.x+camera.global_transform.basis.y*center.y
+    var aspect: float=float(preview.size.x)/float(preview.size.y)
+    var height: float=maxf(bounds.size.y/0.78,bounds.size.x/(0.82*aspect))
+    camera.size=maxf(0.1,height*(aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else 1.0))/maxf(0.35,_zoom)
+
+# Scope the precision improvement to the live Guard inspection, never the
+# common camera or tactical LOD. A full visible-mesh depth envelope prevents
+# clipping and leaves at least one game-space unit of animation margin.
+func _guard_depth_eligible()->bool:
+    return _role=="line" and _guard_inspection_frame and infantry_review_lod==8 and infantry_review_v2 and is_instance_valid(model_root) and is_instance_valid(camera) and (category_picker==null or category_picker.selected==0)
+
+func _guard_depth_release()->void:
+    if _guard_depth_owned and is_instance_valid(camera):
+        camera.near=_guard_depth_saved.x
+        camera.far=_guard_depth_saved.y
+    _guard_depth_owned=false
+    _guard_depth_saved=Vector2.ZERO
+
+func _guard_depth_sync()->void:
+    if not _guard_depth_eligible():
+        _guard_depth_release()
+        return
+    var inverse:Transform3D=camera.global_transform.affine_inverse()
+    var minimum:float=INF
+    var maximum:float=-INF
+    for node in model_root.find_children("*","MeshInstance3D",true,false):
+        var part:=node as MeshInstance3D
+        if part.mesh==null or not part.is_visible_in_tree():continue
+        var local:Transform3D=inverse*part.global_transform
+        var bounds:AABB=part.get_aabb()
+        for corner in range(8):
+            var depth:float=-(local*bounds.get_endpoint(corner)).z
+            minimum=minf(minimum,depth)
+            maximum=maxf(maximum,depth)
+    if not is_finite(minimum) or not is_finite(maximum) or minimum<=GUARD_REVIEW_NEAR+1.0 or maximum>=GUARD_REVIEW_FAR-1.0:
+        _guard_depth_release()
+        return
+    if not _guard_depth_owned:
+        _guard_depth_saved=Vector2(camera.near,camera.far)
+        _guard_depth_owned=true
+    camera.near=GUARD_REVIEW_NEAR
+    camera.far=GUARD_REVIEW_FAR
+
 func _guard_review_camera_fit()->void:
+    if _guard_face_focus:
+        _guard_face_focus_fit()
+        return
     if not is_instance_valid(preview) or not is_instance_valid(camera) or preview.size.x<=0 or preview.size.y<=0:
         return
     var bounds: Rect2=_medic_projected_bounds(true)
@@ -3913,7 +4946,7 @@ func _guard_review_camera_fit()->void:
 func _guard_framing_evidence()->Dictionary:
     if not is_instance_valid(preview) or not is_instance_valid(camera) or preview.size.x<=0 or preview.size.y<=0 or camera.size<=0.0:
         return {}
-    var bounds: Rect2=_medic_projected_bounds()
+    var bounds: Rect2=_medic_projected_bounds(false,_guard_face_focus)
     if not bounds.has_area():
         return {}
     var aspect: float=float(preview.size.x)/float(preview.size.y)
@@ -3931,7 +4964,7 @@ func _guard_framing_evidence()->Dictionary:
         "width_ratio":bounds.size.x/width,"height_ratio":bounds.size.y/height,
         "center_x_ratio":bounds.get_center().x/width,"center_y_ratio":bounds.get_center().y/height,
         "holder_normalized":holder,"zoom":_zoom,"camera_size":camera.size,
-        "inspection":_guard_inspection_frame}
+        "inspection":_guard_inspection_frame,"face_focus":_guard_face_focus}
 
 func _medic_framing_evidence() -> Dictionary:
     if not _medic_camera_owned or not is_instance_valid(preview) or not is_instance_valid(camera) or not is_instance_valid(model_root) or preview.size.y<=0 or camera.size<=0.0:
@@ -4276,10 +5309,16 @@ func _studio_quick_stop() -> void:
             _sniper_cancel_motion()
         if _engineer_v6_tween!=null and _engineer_v6_tween.is_running():
             _engineer_v6_tween.kill()
-        if _infantry_tween!=null and _infantry_tween.is_running():
-            _infantry_tween.kill()
-        if model_root!=null:
-            P06Models.restore_model_pose(_role,model_root)
+        if _role=="line":
+            _guard_stop_motion()
+            if status_label!=null and is_instance_valid(model_root):
+                var guard_stage:int=InfantryV1.damage_stage(model_root)
+                status_label.text=("Guardia · D4 destruido · restaurar D0" if guard_stage==4 else "Guardia · animación detenida · D%d"%guard_stage)
+        else:
+            if _infantry_tween!=null and _infantry_tween.is_running():
+                _infantry_tween.kill()
+            if model_root!=null:
+                P06Models.restore_model_pose(_role,model_root)
         if _role in ["infantry_medic","infantry_sniper","infantry_logistic"]:
             _update_camera()
             _medic_web_entry_report.call_deferred()
@@ -4377,6 +5416,7 @@ func _refresh_unified_studio_navigation() -> void:
         infantry_360_panel.visible=not building and InfantryV1.supports(_role)
     if _guard_grip_panel!=null:
         _guard_grip_panel.visible=not building and _role=="line"
+        _guard_body_readout_refresh()
     if _logistic_v95_panel!=null:
         _logistic_v95_panel.visible=not building and _role=="infantry_logistic"
     if _engineer_history_panel!=null:
@@ -6826,9 +7866,12 @@ func _show_p06_fleet(count: int) -> void:
     _update_details()
 
 func _update_camera() -> void:
+    if _guard_depth_owned and not _guard_depth_eligible():
+        _guard_depth_release()
     super._update_camera()
     if _role=="line" and _guard_inspection_frame and infantry_review_lod==8:
         _guard_review_camera_fit()
+        _guard_depth_sync()
     if _role=="bomber":
         _a08_camera_update()
     if _role=="fighter":
@@ -7016,6 +8059,11 @@ func _stage_p06() -> int:
         "tarvoka_apc_v3_damage_stage",0)),0,4)
 
 func _display_role(role: String) -> void:
+    _guard_face_focus_release()
+    _guard_depth_release()
+    if _role=="line":
+        _guard_cancel_motion()
+        _guard_clear_web_receipts()
     # Role selection unconditionally replaces the preview model.
     _guard_face_cache_clear(_guard_face_cache_owner_id)
     _guard_inspection_frame=false
@@ -7383,7 +8431,13 @@ func _display_role(role: String) -> void:
     _fighter_queue_web_report()
 
 func _switch_category(index: int) -> void:
-    if index!=0:
+    # The parent replaces the actor even when reselecting Units (index 0).
+    # Release the Guard camera and receipts before either valid transition.
+    if index!=0 or _role=="line":
+        _guard_face_focus_release()
+        _guard_depth_release()
+        if _role=="line":
+            _guard_clear_web_receipts()
         _logistic_v95_requested=false
     if _role=="infantry_logistic":
         _logistic_cancel_motion()
@@ -8072,6 +9126,12 @@ func _play(kind: String) -> void:
         P06Audio.play(model_root)
 
 func _stop_animation() -> void:
+    # The inherited unit/building navigation also calls this stop path.
+    # Do not let a paused Guard tween outlive the actor it belongs to.
+    if _role=="line":
+        _guard_stop_motion()
+        super._stop_animation()
+        return
     if _role=="infantry_logistic":
         _logistic_cancel_motion()
     if _role=="bomber":
@@ -8099,6 +9159,7 @@ func _stop_animation() -> void:
 
 func _process(delta: float) -> void:
     super._process(delta)
+    _guard_body_readout_tick(delta)
     _guard_web_control_tick(delta)
     _a08_web_control_tick(delta)
     if _role=="fighter" and is_instance_valid(model_root) and P06Models.fighter_damage_stage(model_root)>=2:

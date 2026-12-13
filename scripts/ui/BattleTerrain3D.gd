@@ -16,6 +16,7 @@ const GuardGripReview = preload("res://scripts/ui/InfantryGuardGripReview.gd")
 const GuardShoulderReview = preload("res://scripts/ui/InfantryGuardShoulderReview.gd")
 const GuardEquipmentReview = preload("res://scripts/ui/InfantryGuardEquipmentReview.gd")
 const GuardFaceReview = preload("res://scripts/ui/InfantryGuardFaceFinish.gd")
+const GuardBodyReview = preload("res://scripts/ui/InfantryGuardBodyPreset.gd")
 const RoadShore = preload("res://scripts/ui/TerrainStudioRoadShore3D.gd")
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
 const InfantryBarracks = preload("res://scripts/ui/InfantryBarracksBattle3D.gd")
@@ -1731,9 +1732,67 @@ static func _share_patrol_primitives(model: Node3D,pool: Dictionary) -> Vector2i
             pool[key]=part.mesh
     return Vector2i(instances,reused)
 
+# Only the optional map review owns these cold banks. Studio presets and
+# independently installed finishes are never retired by the map controller.
+const GUARD_BODY_OWNER:String="tarvoka_guard_selected_body_owner"
+
+static func _activate_selected_guard_body(actor:Node3D)->bool:
+    if not is_instance_valid(actor) or actor.is_queued_for_deletion() or not actor.has_meta(GuardFaceReview.FLAG) or GuardBodyReview.mask(actor)!=0 or actor.has_meta(GuardBodyReview.FLAG) or actor.has_meta(GUARD_BODY_OWNER):return false
+    for key in GuardBodyReview.BANKS:
+        if actor.has_meta(key):return false
+    if not GuardBodyReview.toggle(actor):return false
+    actor.set_meta(GUARD_BODY_OWNER,true)
+    return true
+
+static func _retire_selected_guard_body(actor:Node3D)->bool:
+    if not is_instance_valid(actor) or actor.is_queued_for_deletion() or actor.get_meta(GUARD_BODY_OWNER,false)!=true:return false
+    # This owner was activated cold with all layers. A missing flag can
+    # otherwise make toggle skip a still-applied layer and orphan its bank.
+    if not GuardBodyReview.cold_owner_bank_shape(actor):return false
+    if not GuardBodyReview.toggle(actor) or GuardBodyReview.mask(actor)!=0:return false
+    for key in GuardBodyReview.BANKS:
+        actor.remove_meta(key)
+    actor.remove_meta(GUARD_BODY_OWNER)
+    return true
+
+# Explicit opt-in callers may transfer the visual selection without rebuilding
+# terrain. A failed retirement blocks allocation for the next actor. Never
+# resolve a hidden or dead unit from simulation data: only public scene roots.
+static func sync_selected_guard_body(parent:Node3D,selected_id:String,viewer:int)->Dictionary:
+    if not is_instance_valid(parent) or parent.is_queued_for_deletion():return {"accepted":false,"active":""}
+    var previous:Node3D=null
+    var target:Node3D=null
+    for child in parent.get_children():
+        if not child is Node3D:continue
+        if child.has_meta(GUARD_BODY_OWNER):
+            var marker:Variant=child.get_meta(GUARD_BODY_OWNER)
+            if typeof(marker)!=TYPE_BOOL or not marker:
+                return {"accepted":false,"active":str(child.name).trim_prefix("Unidad3D_"),"reason":"owner_marker_invalid"}
+            if previous!=null:return {"accepted":false,"active":"","reason":"multiple_owners"}
+            # queue_free is deferred: its cold bank may still own textures.
+            # Refuse a second allocation until the retiring actor is gone.
+            if child.is_queued_for_deletion():return {"accepted":false,"active":str(child.name).trim_prefix("Unidad3D_"),"reason":"owner_queued_for_deletion"}
+            previous=child
+        elif str(child.name).begins_with("Unidad3D_") and GuardBodyReview.has_review_state(child):
+            # A lost marker or stray bank is not permission to allocate a
+            # second body. Preserve all evidence and refuse the transaction.
+            return {"accepted":false,"active":str(child.name).trim_prefix("Unidad3D_"),"reason":"orphaned_body_state"}
+        if child.is_queued_for_deletion() or not child.visible:continue
+        if not selected_id.is_empty() and str(child.name)=="Unidad3D_"+selected_id and int(child.get_meta("faction",-1))==viewer and child.has_meta(GuardFaceReview.FLAG):
+            target=child
+    if previous!=null and previous==target:
+        if not GuardBodyReview.cold_owner_bank_shape(previous):
+            return {"accepted":false,"active":selected_id,"reason":"owner_bank_invalid"}
+        return {"accepted":true,"active":selected_id}
+    if previous!=null and not _retire_selected_guard_body(previous):
+        return {"accepted":false,"active":str(previous.name).trim_prefix("Unidad3D_"),"reason":"retirement_failed"}
+    if target==null:return {"accepted":true,"active":""}
+    if not _activate_selected_guard_body(target):return {"accepted":false,"active":"","reason":"activation_failed"}
+    return {"accepted":true,"active":selected_id}
+
 static func _make_units(parent: Node3D,state: Dictionary,
         cells: Dictionary, selected_id: String, viewer: int = 0,
-        share_guard_primitives: bool = true, guard_sculpt: bool = false, guard_grip: bool = false, guard_finish: bool = false, guard_equipment: bool = false, guard_face: bool = false) -> Dictionary:
+        share_guard_primitives: bool = true, guard_sculpt: bool = false, guard_grip: bool = false, guard_finish: bool = false, guard_equipment: bool = false, guard_face: bool = false, guard_selected_body: bool = false) -> Dictionary:
     var visible_count := 0
     var detailed := 0
     var apc_lod := 0
@@ -1759,6 +1818,8 @@ static func _make_units(parent: Node3D,state: Dictionary,
     var guard_finish_count: int=0
     var guard_equipment_count: int=0
     var guard_face_count: int=0
+    var guard_selected_body_count: int=0
+    var guard_selected_body_rejected: int=0
     var patrol_primitive_instances: int=0
     var patrol_primitive_reused: int=0
     var fighter_visible := 0
@@ -1973,6 +2034,15 @@ static func _make_units(parent: Node3D,state: Dictionary,
             disk.material = mat
             disc.mesh = disk
             model.add_child(disc)
+        # Full PBR resources are per actor and must never enter the primitive
+        # or array sharing pools after their reversible banks are allocated.
+        # An explicit review enables at most the selected detailed Guard;
+        # all other units retain their existing tactical cost and art.
+        if guard_selected_body and guard_selected_body_count==0 and role=="line" and faction==viewer and str(unit["id"])==selected_id and model.has_meta(GuardFaceReview.FLAG):
+            if _activate_selected_guard_body(model):
+                guard_selected_body_count+=1
+            else:
+                guard_selected_body_rejected+=1
         model.name = "Unidad3D_%s" % str(unit["id"])
         # Distinct layers may share exactly one logical grid coordinate.
         # Air models must be visibly ABOVE ground/naval models rather than
@@ -2017,6 +2087,8 @@ static func _make_units(parent: Node3D,state: Dictionary,
         "guard_finish_count":guard_finish_count,
         "guard_equipment_count":guard_equipment_count,
         "guard_face_count":guard_face_count,
+        "guard_selected_body_count":guard_selected_body_count,
+        "guard_selected_body_rejected":guard_selected_body_rejected,
         "guard_array_selected":guard_array_selected,
         "guard_array_unique":guard_arrays["entries"],
         "guard_array_reused":guard_arrays["hits"],
@@ -2151,7 +2223,7 @@ static func ensure_landing_actions(scene: Node3D) -> LandingActions:
     scene.add_child(actions)
     return actions
 
-static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, guard_sculpt: bool = false, guard_grip: bool = false, guard_finish: bool = false, guard_equipment: bool = false, guard_face: bool = false) -> Node3D:
+static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, guard_sculpt: bool = false, guard_grip: bool = false, guard_finish: bool = false, guard_equipment: bool = false, guard_face: bool = false, guard_selected_body: bool = false) -> Node3D:
     var biome: String = Biomes.from_state(state)
     var terrain: Array = state.get("terrain",[])
     if not Rules.valid_terrain(terrain):
@@ -2245,7 +2317,7 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     else:
         drone_lod.free()
     counters["drone_center_lod_models"]=drone_count
-    counters["units"] = _make_units(scene,state,cells,selected_id,viewer,true,guard_sculpt,guard_grip,guard_finish,guard_equipment,guard_face)
+    counters["units"] = _make_units(scene,state,cells,selected_id,viewer,true,guard_sculpt,guard_grip,guard_finish,guard_equipment,guard_face,guard_selected_body)
     # Android-safe, 4 Hz dynamic LOD: only cities already visible to the
     # public viewer are registered. Model roots and selection cells persist.
     var city_lod: Node=CityDistance.new()
