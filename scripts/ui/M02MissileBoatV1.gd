@@ -1,11 +1,13 @@
 extends RefCounted
 ## M02 original fictional naval game model; all dimensions are artistic units.
 ## Independent candidate: no simulation rules or shared Studio changes.
-const REVISION: String = "1.3.1"
+const REVISION: String = "1.4.4"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const FLAG: String = "m02_art_revision"
 static var _meshes: Dictionary = {}
 static var _contacts: Dictionary = {}
+static var _inspection_textures: Dictionary = {}
+
 
 static func lod_for(detail: int) -> int:
     return 13 if detail >= 13 else (8 if detail >= 8 else 6)
@@ -19,6 +21,35 @@ static func _mat(color: Color, metal: float, rough: float) -> StandardMaterial3D
     m.metallic = metal
     m.roughness = rough
     return m
+
+# Three distinct, tileable surface treatments for close inspection only.
+# All materials remain opaque and share one cached texture per treatment.
+static func _inspection_texture(kind: String) -> ImageTexture:
+    if not _inspection_textures.has(kind):
+        var image:=Image.create(64,64,false,Image.FORMAT_RGB8)
+        for y in range(64):
+            for x in range(64):
+                var u: float=float(x)/64.0
+                var v: float=float(y)/64.0
+                var fine: float=0.5+0.5*sin(TAU*(13.0*u+7.0*v))*cos(TAU*(9.0*u-11.0*v))
+                var broad: float=0.5+0.5*cos(TAU*2.0*u)*cos(TAU*2.0*v)
+                var value: float=0.91+0.035*fine+0.055*broad
+                match kind:
+                    "steel":
+                        var brush: float=0.5+0.5*cos(TAU*(24.0*v+0.10*sin(TAU*2.0*u)))
+                        value=0.82+0.10*brush+0.05*broad+0.03*fine
+                    "deck":
+                        var ribs: float=maxf(0.0,cos(TAU*4.0*(u+v)))*maxf(0.0,cos(TAU*4.0*(u-v)))
+                        value=0.79+0.13*ribs+0.05*broad+0.03*fine
+                image.set_pixel(x,y,Color(value,value,value))
+        image.generate_mipmaps()
+        _inspection_textures[kind]=ImageTexture.create_from_image(image)
+    return _inspection_textures[kind] as ImageTexture
+
+static func _inspection_finish_material(material: StandardMaterial3D,kind: String,scale: float) -> void:
+    material.albedo_texture=_inspection_texture(kind)
+    material.uv1_triplanar=true
+    material.uv1_scale=Vector3.ONE*scale
 
 # Cross sections are convex and ordered around the transverse perimeter.
 # Explicit clockwise triangle winding, with outward flat normals.
@@ -38,12 +69,51 @@ static func _section(z: float, width: float, low: float, high: float) -> Array[V
     return [Vector3(-width*0.56,low,z),Vector3(width*0.56,low,z),Vector3(width,middle,z),
         Vector3(width*0.88,high,z),Vector3(-width*0.88,high,z),Vector3(-width,middle,z)]
 
-static func _loft(key: String, rows: Array) -> ArrayMesh:
+# Smooth only along a strip of the hull; the six transverse structural
+# chines and both end caps retain independent normals and exact positions.
+static func _strip_normal(a: Vector3,b: Vector3,c: Vector3,d: Vector3,outward: Vector3) -> Vector3:
+    var normal: Vector3=((c-a).cross(b-a)+(d-a).cross(c-a)).normalized()
+    return normal if normal.dot(outward)>=0.0 else -normal
+
+static func _tri_smooth(s: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,na: Vector3,nb: Vector3,nc: Vector3,outward: Vector3) -> void:
+    if (c-a).cross(b-a).dot(outward)<0.0:
+        var swap: Vector3=b
+        b=c
+        c=swap
+        swap=nb
+        nb=nc
+        nc=swap
+    s.set_normal(na)
+    s.add_vertex(a)
+    s.set_normal(nb)
+    s.add_vertex(b)
+    s.set_normal(nc)
+    s.add_vertex(c)
+
+static func _loft(key: String, rows: Array, smooth_length: bool=false) -> ArrayMesh:
     if _meshes.has(key):
         return _meshes[key] as ArrayMesh
     var rings: Array = []
     for row in rows:
         rings.append(_section(row[0],row[1],row[2],row[3]))
+    var strip_normals: Array=[]
+    if smooth_length:
+        for i in range(rings.size()-1):
+            var first: Array=rings[i]
+            var second: Array=rings[i+1]
+            var center:=Vector3.ZERO
+            for vertex in first+second:
+                center+=vertex
+            center/=12.0
+            var normals: Array[Vector3]=[]
+            for j in range(6):
+                var k: int=(j+1)%6
+                var a: Vector3=first[j]
+                var b: Vector3=first[k]
+                var c: Vector3=second[k]
+                var d: Vector3=second[j]
+                normals.append(_strip_normal(a,b,c,d,(a+b+c+d)*0.25-center))
+            strip_normals.append(normals)
     var s := SurfaceTool.new()
     s.begin(Mesh.PRIMITIVE_TRIANGLES)
     for i in range(rings.size()-1):
@@ -60,8 +130,17 @@ static func _loft(key: String, rows: Array) -> ArrayMesh:
             var c: Vector3 = second[k]
             var d: Vector3 = second[j]
             var outward := (a+b+c+d)*0.25-center
-            _tri(s,a,b,c,outward)
-            _tri(s,a,c,d,outward)
+            if smooth_length:
+                var current: Vector3=strip_normals[i][j]
+                var previous: Vector3=strip_normals[maxi(0,i-1)][j]
+                var following: Vector3=strip_normals[mini(strip_normals.size()-1,i+1)][j]
+                var near_normal: Vector3=(previous+current).normalized()
+                var far_normal: Vector3=(current+following).normalized()
+                _tri_smooth(s,a,b,c,near_normal,near_normal,far_normal,outward)
+                _tri_smooth(s,a,c,d,near_normal,far_normal,far_normal,outward)
+            else:
+                _tri(s,a,b,c,outward)
+                _tri(s,a,c,d,outward)
     for end in [0,rings.size()-1]:
         var ring: Array = rings[end]
         var center := Vector3.ZERO
@@ -260,6 +339,43 @@ static func _apply_surface_finish(body: Node3D,cabin: Node3D,hull: MeshInstance3
     _finish_panel(cabin_finish,"RoofInset",roof,2,Rect2(-0.19,-0.73,0.38,0.30),2,2,steel,0.008)
     _finish_panel(cabin_finish,"FrontSill",bridge,0,Rect2(-0.275,0.955,0.55,0.035),2,1,steel)
     _finish_panel(cabin_finish,"FrontHeader",bridge,0,Rect2(-0.275,1.15,0.55,0.025),2,1,steel)
+    # Narrow fitted inspection plates on the exposed forward walkway and hull.
+    for side in [-1,1]:
+        var x: float=-0.30 if side==-1 else 0.19
+        _finish_panel(hull_finish,"WalkPlate_%d"%side,deck,2,Rect2(x,-1.48,0.11,0.18),2,2,steel)
+        _finish_panel(hull_finish,"HullAccess_%d"%side,hull,side,Rect2(0.62,0.17,0.36,0.10),4,2,steel)
+        # Recessed service detailing beneath the glazing, clear of its frame.
+        _finish_panel(cabin_finish,"CabinServiceBase_%d"%side,bridge,side,Rect2(-0.65,0.68,0.34,0.15),3,2,dark)
+        _finish_panel(cabin_finish,"CabinServiceInset_%d"%side,bridge,side,Rect2(-0.62,0.705,0.28,0.10),2,2,steel,0.006)
+        # Aft walkway texture plates sit outside the central stern deck.
+        var walk_x: float=-0.44 if side==-1 else 0.35
+        _finish_panel(hull_finish,"AftWalk_%d"%side,deck,2,Rect2(walk_x,1.61,0.09,0.24),2,2,steel)
+    _finish_panel(cabin_finish,"MastSeat",roof,2,Rect2(-0.13,-0.34,0.26,0.18),2,2,dark)
+
+# Local equipment supports follow the hull through all actions. The raised
+# pod bases intentionally penetrate the deck and housing, not float above it.
+static func _inspection_equipment(pod: Node3D,housing: MeshInstance3D,side: int,steel: Material,dark: Material) -> void:
+    for i in range(2):
+        _box(pod,"MountFoot_%d"%i,Vector3(0,-0.075,-0.26+0.53*i),Vector3(0.28,0.17,0.17),steel)
+    _finish_panel(pod,"PodForward_%d"%side,housing,2,Rect2(-0.11,-0.28,0.22,0.16),2,2,dark)
+    _finish_panel(pod,"PodAft_%d"%side,housing,2,Rect2(-0.13,0.18,0.26,0.21),2,2,dark)
+    _finish_panel(pod,"PodService_%d"%side,housing,side,Rect2(-0.19,0.16,0.38,0.08),3,2,dark)
+
+# Low, closed tapered foam crests instead of detached oval volumes.
+# The tactical effects are deliberately left byte-for-byte equivalent.
+static func _inspection_foam() -> ArrayMesh:
+    return _loft("inspection_foam_v141",[
+        [-0.50,0.10,-0.22,0.08],[-0.28,0.46,-0.32,0.50],
+        [0.13,0.37,-0.24,0.32],[0.50,0.055,-0.08,0.025]])
+
+static func _wake_rest(part: MeshInstance3D,side: int,index: int,inspection: bool) -> void:
+    if inspection:
+        part.position=Vector3(side*(0.49+0.17*index),0.025,1.93+0.38*index)
+        part.scale=Vector3(0.24-0.025*index,0.035-0.004*index,0.70-0.035*index)
+    else:
+        part.position=Vector3(side*(0.55+0.19*index),0.025,1.86+0.41*index)
+        part.scale=Vector3(0.16,0.035,0.54)
+    part.rotation.y=0.0
 
 static func build(faction: int = -1, detail: int = 13) -> Node3D:
     if faction < -1 or faction >= Style.FACTIONS.size():
@@ -276,6 +392,18 @@ static func build(faction: int = -1, detail: int = 13) -> Node3D:
     var dark := _mat(Color("#20282e"),0.08,0.91)
     var glass := _mat(Color("#263d49"),0.30,0.28)
     var accent := _mat(Color("#b8a279"),0.08,0.66)
+    if lod==13:
+        steel.albedo_color=Color("#657278")
+        steel.metallic=0.55
+        steel.roughness=0.52
+        deck.albedo_color=Color("#4b5558")
+        deck.roughness=0.78
+        paint.roughness=0.64
+        glass.albedo_color=Color("#344d5c")
+        glass.roughness=0.22
+        _inspection_finish_material(steel,"steel",2.8)
+        _inspection_finish_material(deck,"deck",3.6)
+        _inspection_finish_material(paint,"paint",1.8)
     root.set_meta("m02_paint",paint)
     var body := _node(root,"Body")
     var hull_rows: Array = [[-2.46,0.08,0.18,0.70],[-1.66,0.58,-0.13,0.60],[-0.75,0.78,-0.27,0.51],[0.82,0.80,-0.26,0.49],[2.20,0.57,-0.04,0.43]]
@@ -283,7 +411,7 @@ static func build(faction: int = -1, detail: int = 13) -> Node3D:
         hull_rows.insert(1,[-2.05,0.32,0.00,0.66])
         hull_rows.insert(4,[0.03,0.83,-0.28,0.50])
         hull_rows.insert(hull_rows.size()-1,[2.03,0.62,-0.08,0.45])
-    var hull := _part(body,"Hull",_loft("hull:%d"%lod,hull_rows),paint)
+    var hull := _part(body,"Hull",_loft("hull:%d"%lod,hull_rows,lod==13),paint)
     var deck_part := _part(body,"Deck",_loft("deck",[[-2.18,0.14,0.59,0.66],[-1.52,0.49,0.53,0.60],[-0.65,0.70,0.48,0.55],[1.85,0.59,0.44,0.49],[2.08,0.49,0.43,0.48]]),deck)
     var cabin := _node(body,"Bridge")
     var bridge := _part(cabin,"Superstructure",_loft("bridge",[[-1.25,0.30,0.50,0.93],[-0.92,0.48,0.50,1.25],[-0.13,0.49,0.50,1.27],[0.38,0.38,0.50,0.90]]),paint)
@@ -298,10 +426,12 @@ static func build(faction: int = -1, detail: int = 13) -> Node3D:
     var equipment := _node(body,"Equipment",Vector3(0,0.48,0.89))
     for side in [-1,1]:
         var pod := _node(equipment,"Pod_%d"%side,Vector3(side*0.33,0.16,0.12))
-        _part(pod,"Housing",_loft("pod",[[-0.49,0.18,0.0,0.29],[-0.32,0.24,0.0,0.34],[0.43,0.24,0.0,0.32],[0.55,0.18,0.0,0.26]]),steel)
+        var housing := _part(pod,"Housing",_loft("pod",[[-0.49,0.18,0.0,0.29],[-0.32,0.24,0.0,0.34],[0.43,0.24,0.0,0.32],[0.55,0.18,0.0,0.26]]),steel)
         _box(pod,"Identification",Vector3(0,0.34,0.04),Vector3(0.30,0.035,0.17),accent)
         if lod>=8:
             _box(pod,"AccessCover",Vector3(0,0.17,0.55),Vector3(0.29,0.17,0.045),dark)
+        if lod==13:
+            _inspection_equipment(pod,housing,side,steel,dark)
     _box(body,"SternDeck",Vector3(0,0.54,1.83),Vector3(0.63,0.12,0.45),steel)
     if lod>=8:
         for side in [-1,1]:
@@ -333,7 +463,7 @@ static func build(faction: int = -1, detail: int = 13) -> Node3D:
             _box(body,"SternGrip_%d"%i,Vector3(0,0.61,1.66+i*0.075),Vector3(0.43,0.025,0.035),dark)
         _rod(sensor,"Antenna",Vector3(0.12,0.76,0.02),0.018,0.42,steel,lod)
         _apply_surface_finish(body,cabin,hull,deck_part,bridge,roof,dark,steel)
-        root.set_meta("m02_finish_version","surface-v130")
+        root.set_meta("m02_finish_version","surface-v144")
     var damage := _node(body,"Damage")
     # D1 must read from either side, not just as a hidden deck mark.
     var scorch := _node(damage,"Scorch")
@@ -385,11 +515,18 @@ static func build(faction: int = -1, detail: int = 13) -> Node3D:
     var foam := _mat(Color("#a8c5cd"),0.0,0.97)
     var ripple := _mat(Color("#71949f"),0.0,0.94)
     for side in [-1,1]:
-        for i in range(3 if lod==13 else 2):
-            _orb(wake,"Trail_%d_%d"%[side,i],Vector3(side*(0.55+0.19*i),0.025,1.86+0.41*i),Vector3(0.16,0.035,0.54),foam if i==0 else ripple,lod)
+        for i in range(4 if lod==13 else 2):
+            if lod==13:
+                var crest:=_part(wake,"Trail_%d_%d"%[side,i],_inspection_foam(),foam if i<2 else ripple)
+                _wake_rest(crest,side,i,true)
+            else:
+                _orb(wake,"Trail_%d_%d"%[side,i],Vector3(side*(0.55+0.19*i),0.025,1.86+0.41*i),Vector3(0.16,0.035,0.54),foam if i==0 else ripple,lod)
     var disturbance := _node(water,"Disturbance")
-    for i in range(6 if lod==13 else 4):
-        _orb(disturbance,"Foam_%d"%i,Vector3.ZERO,Vector3(0.25,0.035,0.12),foam,lod)
+    for i in range(8 if lod==13 else 4):
+        if lod==13:
+            _part(disturbance,"Foam_%d"%i,_inspection_foam(),foam if i%2==0 else ripple)
+        else:
+            _orb(disturbance,"Foam_%d"%i,Vector3.ZERO,Vector3(0.25,0.035,0.12),foam,lod)
     var impact := _orb(damage,"ImpactFlash",Vector3(0.30,0.71,0.45),Vector3(0.40,0.34,0.40),_mat(Color("#f4c080"),0.0,0.90),lod)
     var impact_mat := impact.material_override as StandardMaterial3D
     impact_mat.emission_enabled = true
@@ -415,6 +552,7 @@ static func pose(root: Node3D, action: String, progress: float, stage: int = 0) 
         return false
     var t := clampf(progress,0.0,1.0)
     var d := clampi(stage,0,4)
+    var inspection: bool=int(root.get_meta("m02_lod"))==13
     var body := root.get_node("Body") as Node3D
     var sensor := root.get_node("Body/Sensor") as Node3D
     var damage := root.get_node("Body/Damage") as Node3D
@@ -449,14 +587,12 @@ static func pose(root: Node3D, action: String, progress: float, stage: int = 0) 
         var part := trail as MeshInstance3D
         var index := int(str(part.name).get_slice("_",2))
         var side := int(str(part.name).get_slice("_",1))
-        part.position = Vector3(side*(0.55+0.19*index),0.025,1.86+0.41*index)
-        part.scale = Vector3(0.16,0.035,0.54)
-        part.rotation.y = 0.0
+        _wake_rest(part,side,index,inspection)
     for foam_part in disturbance.get_children():
         var part := foam_part as MeshInstance3D
         part.position = Vector3.ZERO
         part.rotation = Vector3.ZERO
-        part.scale = Vector3(0.25,0.035,0.12)
+        part.scale = Vector3(0.18,0.035,0.58) if inspection else Vector3(0.25,0.035,0.12)
     if d>=4:
         body.rotation.z = 0.15
         body.position.y = -0.28
@@ -471,10 +607,18 @@ static func pose(root: Node3D, action: String, progress: float, stage: int = 0) 
                 var index := int(str(part.name).get_slice("_",2))
                 var side := int(str(part.name).get_slice("_",1))
                 var wave := sin(t*TAU-index*1.3)
-                part.position.x += side*0.06*wave
-                part.position.z += 0.10*wave
-                part.scale.x *= 1.0+0.18*wave
-                part.rotation.y = side*0.28
+                if inspection:
+                    # Shared drift keeps neighboring crests connected.
+                    var drift: float=sin(t*TAU)
+                    part.position.x += side*(0.025*wave+0.025*drift)
+                    part.position.z += 0.035*wave+0.045*drift
+                    part.scale.x *= 1.0+0.12*wave
+                    part.rotation.y=side*(0.42+0.035*wave)
+                else:
+                    part.position.x += side*0.06*wave
+                    part.position.z += 0.10*wave
+                    part.scale.x *= 1.0+0.18*wave
+                    part.rotation.y = side*0.28
         "attack":
             flash.visible = t>0.20 and t<0.42 and d<4
             var pulse := sin(clampf((t-0.20)/0.22,0.0,1.0)*PI)
@@ -498,7 +642,12 @@ static func pose(root: Node3D, action: String, progress: float, stage: int = 0) 
             var part := disturbance.get_child(i) as MeshInstance3D
             var angle := TAU*float(i)/float(amount)
             part.position = Vector3(cos(angle)*expansion,0.025,sin(angle)*expansion*1.65)
-            part.rotation.y = -angle-PI*0.5
+            if inspection:
+                # Tangent to the expanding ellipse, with staggered lengths.
+                part.rotation.y=atan2(-sin(angle),1.65*cos(angle))
+                part.scale.z *= 1.0+0.15*float(i%2)
+            else:
+                part.rotation.y = -angle-PI*0.5
             part.scale *= envelope
     _damage_motion(smoke,fire,t)
     root.set_meta("m02_damage",d)
