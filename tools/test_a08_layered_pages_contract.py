@@ -128,6 +128,43 @@ class Replay(unittest.TestCase):
             p=self.root/n;old=p.read_bytes();p.unlink()
             self.assertNotEqual(run().returncode,0,n)
             p.write_bytes(old)
+    def seven_fixture(self):
+        self.integral_fixture()
+        self.env.update(EXPECTED_A08_INTEGRAL_DORSAL_REVIEW='dorsal-integral-v1',EXPECTED_A08_DORSAL_INTEGRAL_IDENTITY='b'*64,EXPECTED_A08_INTEGRAL_LATCHES_REVIEW='latches-integral-v1',EXPECTED_A08_LATCHES_IDENTITY='c'*64)
+        extra=['check_a08_integral_dorsal_webgl.cjs','integral-dorsal/receipt.json','check_a08_integral_latches_webgl.cjs','integral-latches/receipt.json']
+        for n in extra:
+            p=self.root/n;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(n)
+        self.sign(legacy+layer+profile+integral+extra)
+        return extra
+    def test_seven_layer_signed_inventory(self):
+        extra=self.seven_fixture()
+        all_files=legacy+layer+profile+integral+extra
+        self.assertEqual(self.gate().returncode,0)
+        for n in extra:
+            p=self.root/n;old=p.read_bytes();p.write_bytes(old+b'x')
+            self.assertNotEqual(self.gate().returncode,0,n);p.write_bytes(old)
+            self.sign([x for x in all_files if x!=n])
+            self.assertNotEqual(self.gate().returncode,0,n)
+            self.sign(all_files)
+    def test_seven_layer_predecessors(self):
+        self.seven_fixture()
+        for key in ('EXPECTED_A08_INTEGRAL_REVIEW','EXPECTED_A08_INTEGRAL_DORSAL_REVIEW','EXPECTED_A08_DORSAL_INTEGRAL_IDENTITY','EXPECTED_A08_LATCHES_IDENTITY'):
+            old=self.env[key];self.env[key]=''
+            self.assertNotEqual(self.gate().returncode,0,key)
+            self.env[key]=old
+    def test_seven_layer_public_receipts(self):
+        self.seven_fixture()
+        start='          if [[ "${EXPECTED_A08_INTEGRAL_DORSAL_REVIEW:-}" == dorsal-integral-v1 ]]; then\n            node /tmp/a08-tested/check_a08_integral_dorsal_webgl.cjs'
+        end='\n      - name: Archive actual PUBLIC A08 desktop and mobile evidence'
+        self.assertEqual(w.count(start),1)
+        code=textwrap.dedent(w[w.index(start):w.index(end,w.index(start))])
+        env=dict(self.env,A08_DORSAL_INTEGRAL_EVIDENCE_DIR=str(self.root/'integral-dorsal'),A08_LATCHES_INTEGRAL_EVIDENCE_DIR=str(self.root/'integral-latches'))
+        def run():
+            return subprocess.run(['bash','-euo','pipefail','-c','node(){ :; }\n'+code],env=env,capture_output=True,text=True)
+        self.assertEqual(run().returncode,0)
+        for n in ('integral-dorsal/receipt.json','integral-latches/receipt.json'):
+            p=self.root/n;old=p.read_bytes();p.unlink()
+            self.assertNotEqual(run().returncode,0,n);p.write_bytes(old)
     def test_eleven_compatible(self):
         self.sign(legacy+layer[:-2])
         self.env['EXPECTED_A08_SATIN_REVIEW']=''

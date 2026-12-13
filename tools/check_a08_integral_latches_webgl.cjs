@@ -92,32 +92,36 @@ function verifyNative(n){
 }
 (async()=>{
   const base=process.env.A08_STUDIO_BASE||'http://127.0.0.1:8129/';
-  const out='build/qa/a08-integral-latches-browser';fs.mkdirSync(out,{recursive:true});
-  const manifest=JSON.parse(fs.readFileSync('build/web/studio-version.json','utf8'));
+  const out=process.env.A08_LATCHES_INTEGRAL_EVIDENCE_DIR||'build/qa/a08-integral-latches-browser';fs.mkdirSync(out,{recursive:true});
+  const manifest=JSON.parse(fs.readFileSync(process.env.A08_MANIFEST||'build/web/studio-version.json','utf8'));
   const source=process.env.EXPECTED_SOURCE,bundle=process.env.EXPECTED_BUNDLE;
   assert(/^[a-f0-9]{40}$/.test(source));assert(/^[a-f0-9]{64}$/.test(bundle));
   assert.equal(manifest.source_commit,source);assert.equal(manifest.bundle_sha256,bundle);
   assert.equal(manifest.a08_rounded_profile,'rounded-v1');assert.equal(manifest.a08_satin_review,'satin-v1');
   assert.equal(manifest.a08_rounded_profile_source_sha256,process.env.EXPECTED_A08_PROFILE);
-  assert.equal(manifest.a08_rounded_profile_source_sha256,sha(fs.readFileSync('scripts/ui/A08ForwardProfilePrototype.gd')));
+  if(process.env.A08_PROFILE_SOURCE_FILE)assert.equal(manifest.a08_rounded_profile_source_sha256,sha(fs.readFileSync(process.env.A08_PROFILE_SOURCE_FILE)));
   assert.equal(manifest.a08_combined_sculpt,'sculpt-v1');
   for(const [stem,key,expected] of [['A08NoseSeamPrototype','a08_seam_source_sha256','EXPECTED_A08_SEAM'],['A08ConformalFinPanelsPrototype','a08_fin_source_sha256','EXPECTED_A08_FIN'],['A08CombinedAirframeSculpt','a08_sculpt_source_sha256','EXPECTED_A08_SCULPT']]){
-    assert.equal(manifest[key],process.env[expected]);assert.equal(manifest[key],sha(fs.readFileSync('scripts/ui/'+stem+'.gd')));
+    assert(/^[a-f0-9]{64}$/.test(manifest[key]));if(process.env[expected])assert.equal(manifest[key],process.env[expected]);if(process.env.A08_INTEGRAL_SOURCE_DIR)assert.equal(manifest[key],sha(fs.readFileSync(process.env.A08_INTEGRAL_SOURCE_DIR+'/'+stem+'.gd')));
   }
   assert.equal(manifest.a08_integral_airframe,'integral-v1');assert.equal(manifest.a08_seam_cache,'exact-v1');
   for(const [stem,key,expected] of [['A08FinPanelFinishPrototype','a08_fin_finish_source_sha256','EXPECTED_A08_FIN_FINISH'],['A08MachinedAirframeReview','a08_machined_source_sha256','EXPECTED_A08_MACHINED'],['A08CanopyOpticalFinishPrototype','a08_optical_source_sha256','EXPECTED_A08_OPTICAL'],['A08IntegralAirframeReview','a08_integral_source_sha256','EXPECTED_A08_INTEGRAL']]){
-    assert.equal(manifest[key],process.env[expected]);assert.equal(manifest[key],sha(fs.readFileSync('scripts/ui/'+stem+'.gd')));
+    assert(/^[a-f0-9]{64}$/.test(manifest[key]));if(process.env[expected])assert.equal(manifest[key],process.env[expected]);if(process.env.A08_INTEGRAL_SOURCE_DIR)assert.equal(manifest[key],sha(fs.readFileSync(process.env.A08_INTEGRAL_SOURCE_DIR+'/'+stem+'.gd')));
   }
+  const integralKeys=['a08_seam_source_sha256','a08_fin_source_sha256','a08_sculpt_source_sha256','a08_fin_finish_source_sha256','a08_machined_source_sha256','a08_optical_source_sha256','a08_integral_source_sha256'];
+  assert.equal(sha(Buffer.from(integralKeys.map(k=>manifest[k]).join(''),'ascii')),manifest.a08_integral_identity_sha256);
+  if(process.env.EXPECTED_A08_INTEGRAL_IDENTITY)assert.equal(manifest.a08_integral_identity_sha256,process.env.EXPECTED_A08_INTEGRAL_IDENTITY);
   assert.equal(manifest.a08_integral_dorsal,'dorsal-integral-v1');
   for(const [stem,key,expected] of [['A08DorsalSpineFinishPrototype','a08_spine_source_sha256','EXPECTED_A08_SPINE'],['A08IntegralDorsalReview','a08_integral_dorsal_source_sha256','EXPECTED_A08_INTEGRAL_DORSAL']]){
-    assert.equal(manifest[key],process.env[expected]);assert.equal(manifest[key],sha(fs.readFileSync('scripts/ui/'+stem+'.gd')));
+    assert(/^[a-f0-9]{64}$/.test(manifest[key]));if(process.env[expected])assert.equal(manifest[key],process.env[expected]);if(process.env.A08_INTEGRAL_SOURCE_DIR)assert.equal(manifest[key],sha(fs.readFileSync(process.env.A08_INTEGRAL_SOURCE_DIR+'/'+stem+'.gd')));
   }
   assert.equal(manifest.a08_integral_latches,'latches-integral-v1');
   for(const [stem,key,expected] of [['A08WingLatchGeometryPrototype','a08_latch_source_sha256','EXPECTED_A08_LATCH'],['A08IntegralLatchesReview','a08_integral_latches_source_sha256','EXPECTED_A08_INTEGRAL_LATCHES']]){
-    assert.equal(manifest[key],process.env[expected]);assert.equal(manifest[key],sha(fs.readFileSync('scripts/ui/'+stem+'.gd')));
+    assert(/^[a-f0-9]{64}$/.test(manifest[key]));if(process.env[expected])assert.equal(manifest[key],process.env[expected]);if(process.env.A08_INTEGRAL_SOURCE_DIR)assert.equal(manifest[key],sha(fs.readFileSync(process.env.A08_INTEGRAL_SOURCE_DIR+'/'+stem+'.gd')));
   }
   const dorsalIdentity=sha(Buffer.from(manifest.a08_integral_identity_sha256+manifest.a08_spine_source_sha256+manifest.a08_integral_dorsal_source_sha256,'ascii'));
   assert.equal(dorsalIdentity,manifest.a08_integral_dorsal_identity_sha256);
+  if(process.env.EXPECTED_A08_DORSAL_INTEGRAL_IDENTITY)assert.equal(dorsalIdentity,process.env.EXPECTED_A08_DORSAL_INTEGRAL_IDENTITY);
   const latchIdentity=sha(Buffer.from(dorsalIdentity+manifest.a08_latch_source_sha256+manifest.a08_integral_latches_source_sha256,'ascii'));
   assert.equal(latchIdentity,manifest.a08_integral_latches_identity_sha256);assert.equal(latchIdentity,process.env.EXPECTED_A08_LATCHES_IDENTITY);
   const served=await (await fetch(new URL('studio-version.json',base),{headers:{'Cache-Control':'no-cache'}})).json();

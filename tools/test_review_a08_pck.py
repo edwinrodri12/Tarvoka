@@ -59,6 +59,17 @@ class Tests(unittest.TestCase):
             with self.subTest(corruption=corruption),self.assertRaises(ValueError):
                 inspect_pack(fixture(stems,bad=corruption),True,SIX_MODE_EXTRA)
 
+    def test_seven_layer_compiled_inventory(self):
+        extra=(*SIX_MODE_EXTRA,'A08VentralServiceReview','A08VentralDetailStack','A08VentralReliefReview','A08AftVentralRailsReview','A08VentralSkinDetailReview','A08DorsalControlFairingsReview','A08ControlSurfaceSatinReview','A08ForwardProfilePrototype','A08NoseSeamPrototype','A08ConformalFinPanelsPrototype','A08CombinedAirframeSculpt','A08FinPanelFinishPrototype','A08MachinedAirframeReview','A08CanopyOpticalFinishPrototype','A08IntegralAirframeReview','A08DorsalSpineFinishPrototype','A08IntegralDorsalReview','A08WingLatchGeometryPrototype','A08IntegralLatchesReview')
+        stems=(MODEL,FINISH)+extra
+        self.assertEqual(len(inspect_pack(fixture(stems),True,extra)['resources']),52)
+        for missing in extra[-4:]:
+            with self.subTest(missing=missing),self.assertRaisesRegex(ValueError,'Missing packaged resource'):
+                inspect_pack(fixture(tuple(s for s in stems if s!=missing)),True,extra)
+        for corruption in ('header','md5','remap','bounds','encrypted','duplicate'):
+            with self.subTest(corruption=corruption),self.assertRaises(ValueError):
+                inspect_pack(fixture(stems,bad=corruption),True,extra)
+
     def test_corruption(self):
         for mode in ('duplicate', 'remap', 'header', 'encrypted', 'md5', 'bounds'):
             with self.subTest(mode=mode), self.assertRaises(ValueError):

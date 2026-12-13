@@ -20,6 +20,8 @@ PAIRS=[
 ('A08MachinedAirframeReview','a08_machined_source_sha256'),
 ('A08CanopyOpticalFinishPrototype','a08_optical_source_sha256'),
 ('A08IntegralAirframeReview','a08_integral_source_sha256')]
+DORSAL_PAIRS=[('A08DorsalSpineFinishPrototype','a08_spine_source_sha256'),('A08IntegralDorsalReview','a08_integral_dorsal_source_sha256')]
+LATCH_PAIRS=[('A08WingLatchGeometryPrototype','a08_latch_source_sha256'),('A08IntegralLatchesReview','a08_integral_latches_source_sha256')]
 
 def section(start,end):
     assert WORKFLOW.count(start)==WORKFLOW.count(end)==1
@@ -51,7 +53,7 @@ class IntegralPages(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             folder=Path(temp)/'scripts/ui';folder.mkdir(parents=True)
             paths=[]
-            for stem,_ in PAIRS:
+            for stem,_ in PAIRS+DORSAL_PAIRS+LATCH_PAIRS:
                 p=folder/f'{stem}.gd'
                 p.write_bytes((ROOT/'scripts/ui'/p.name).read_bytes())
                 paths.append(p)
@@ -61,12 +63,20 @@ class IntegralPages(unittest.TestCase):
                     info={};exec(INTEGRAL,dict(Path=Path,hashlib=hashlib,re=re,info=info,wing_adapter=a))
                     return info
                 self.assertEqual(run()['a08_integral_identity_sha256'],self.info['a08_integral_identity_sha256'])
-                for p in paths:
+                for p in paths[:len(PAIRS)]:
                     data=p.read_bytes();p.unlink()
                     with self.assertRaisesRegex(AssertionError,'Missing A08 integral dependency'):run()
                     p.write_bytes(b'wrong module')
                     with self.assertRaisesRegex(AssertionError,'Missing A08 integral dependency'):run()
                     p.write_bytes(data)
+                for p in paths[len(PAIRS):]:
+                    data=p.read_bytes();p.unlink()
+                    with self.assertRaisesRegex(AssertionError,'Missing A08 (dorsal|latch) dependency'):run()
+                    p.write_bytes(b'wrong module')
+                    with self.assertRaisesRegex(AssertionError,'Missing A08 (dorsal|latch) dependency'):run()
+                    p.write_bytes(data)
+                for marker in (b'A08IntegralDorsal.apply',b'A08IntegralLatches.apply'):
+                    with self.assertRaisesRegex(AssertionError,'Incomplete A08 integral (dorsal|latch) integration'):run(adapter.replace(marker,b'BAD'))
                 seam=paths[0];data=seam.read_bytes()
                 seam.write_bytes(data.replace(b'MAX_GEOMETRY_CACHE',b'INVALID_CACHE_FLAG'))
                 with self.assertRaisesRegex(AssertionError,'Missing validated bounded seam cache'):run()
@@ -92,6 +102,36 @@ class IntegralPages(unittest.TestCase):
         for _,key in PAIRS:
             bad=dict(self.info);bad[key]='0'*64 if self.info[key]!='0'*64 else '1'*64
             self.assertEqual(present(bad),(False,False),key)
+
+    def test_seven_layer_chain(self):
+        previous=self.info['a08_integral_identity_sha256']
+        for pairs,capability,revision,identity in [(DORSAL_PAIRS,'a08_integral_dorsal','dorsal-integral-v1','a08_integral_dorsal_identity_sha256'),(LATCH_PAIRS,'a08_integral_latches','latches-integral-v1','a08_integral_latches_identity_sha256')]:
+            values=[previous]
+            for stem,key in pairs:
+                value=hashlib.sha256((ROOT/'scripts/ui'/f'{stem}.gd').read_bytes()).hexdigest()
+                self.assertEqual(self.info[key],value)
+                values.append(value)
+            previous=hashlib.sha256(''.join(values).encode('ascii')).hexdigest()
+            self.assertEqual(self.info[identity],previous)
+            self.assertEqual(self.info[capability],revision)
+        dorsal='data-a08-integral-dorsal="integral-dorsal"'
+        latch='data-a08-integral-latches="integral-latches"'
+        self.assertIn(dorsal,self.menu(self.info))
+        self.assertIn(latch,self.menu(self.info))
+        for key in [k for _,k in DORSAL_PAIRS]+['a08_integral_dorsal','a08_integral_dorsal_identity_sha256']:
+            for value in (None,'0'*64):
+                bad=dict(self.info)
+                if value is None:bad.pop(key)
+                else:bad[key]=value
+                self.assertNotIn(dorsal,self.menu(bad),key)
+                self.assertNotIn(latch,self.menu(bad),key)
+        for key in [k for _,k in LATCH_PAIRS]+['a08_integral_latches','a08_integral_latches_identity_sha256']:
+            for value in (None,'0'*64):
+                bad=dict(self.info)
+                if value is None:bad.pop(key)
+                else:bad[key]=value
+                self.assertIn(dorsal,self.menu(bad))
+                self.assertNotIn(latch,self.menu(bad),key)
 
     def test_real_browser_aggregate(self):
         for name in ('check_a08_combined_sculpt_webgl.cjs','check_a08_integral_webgl.cjs'):

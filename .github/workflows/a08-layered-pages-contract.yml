@@ -1,8 +1,8 @@
 name: TARVOKA composed A08 integral Pages contract
 on:
   push:
-    branches: ['staging/a08-integral-current-main-20261212']
-    paths: ['.github/workflows/tarvoka-3d-pages.yml','tools/test_a08_layered_pages_contract.py','tools/test_a08_nine_mode_provenance.py','tools/test_a08_export_finish_identity.py','tools/check_a08_rounded_profile_webgl.cjs','tools/test_a08_integral_pages_identity.py','tools/check_a08_combined_sculpt_webgl.cjs','tools/check_a08_integral_webgl.cjs','.github/workflows/a08-layered-pages-contract.yml']
+    branches: ['staging/a08-integral-current-main-20261212','staging/a08-seven-layer-shared-pages-20261212']
+    paths: ['.github/workflows/tarvoka-3d-pages.yml','tools/test_a08_layered_pages_contract.py','tools/test_a08_nine_mode_provenance.py','tools/test_a08_export_finish_identity.py','tools/check_a08_rounded_profile_webgl.cjs','tools/test_a08_integral_pages_identity.py','tools/check_a08_combined_sculpt_webgl.cjs','tools/check_a08_integral_webgl.cjs','tools/check_a08_integral_dorsal_webgl.cjs','tools/check_a08_integral_latches_webgl.cjs','tools/test_review_a08_pck.py','.github/workflows/a08-layered-pages-contract.yml']
 permissions:
   contents: read
 jobs:
@@ -26,3 +26,5 @@ jobs:
           node --check tools/check_a08_rounded_profile_webgl.cjs
           node --check tools/check_a08_combined_sculpt_webgl.cjs
           node --check tools/check_a08_integral_webgl.cjs
+          node --check tools/check_a08_integral_dorsal_webgl.cjs
+          node --check tools/check_a08_integral_latches_webgl.cjs
