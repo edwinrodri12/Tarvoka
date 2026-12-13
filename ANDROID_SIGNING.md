@@ -1508,6 +1508,88 @@ bloqueo. Reanudar en ad500858, junto con las ramas de ensayos
 cuando existan y reconciliar sólo cambios validados. No declarar
 el videojuego listo para Play ni certificar hardware físico.
 
+### Resultado de exportación G11 jugable y resolución del preflight GLUtils — 13 diciembre 2026
+
+**Exportación ARM64 corregida:** run 49084337401, job
+150986213277 SUCCESS sobre 7fd32cc6. Logs CI confirman
+31 tests identidad, 8 ELF, 8 boundary y 61 diagnósticos PASS,
+12 PNG launcher verificados, apksigner PASS, 1234 recursos
+legítimos, 614 remaps/imports resueltos, no fuentes studio/QA.
+Descargados y auditados localmente:
+- 16663979221 TARVOKA-Android-debug-arm64, ZIP SHA256
+  1e8ada920bdad7864117760919d4c31fa4e126cd1675e9ee268396a85a71a8de.
+- 16664720619 TARVOKA-Android-debug-identity, ZIP SHA256
+  4bee16c95ab332102ae63341e1324e90097e3a662f061380474743780277d2ac.
+CRC externo/interno correcto. APK SHA
+61948a7cc3651b7aeb68401a7052e9a579ad4102f083312bf79d3ab707c79929,
+31,594,669 bytes, certificado SHA
+ba1235b9f71e9b11ecba832e695d89c8756478940706913c4831b1413e652bf9.
+Firma v2/v3 RSA/SHA256 recalculada localmente PASS. Identidad,
+tamaño y SHA coinciden con recibo @7fd32cc6, modo ephemeral,
+physical_android_validation=false.
+
+Auditor boundary exacto blob bb897983 sobre APK nueva PASS:
+1234 recursos, 614 remaps/imports. Comparación de inventario
+con ARM64 anterior 16659944199: 1320→1316 entradas totales;
+exactamente las cuatro entradas G11 previstas desaparecen,
+sin ninguna añadida. Las cuatro DEX y ambas bibliotecas ARM64
+son idénticas byte por byte, ningún otro archivo fuera de assets
+y META-INF cambia. Comparación en memoria de recursos comunes
+(no modificar APK firmadas), mediante audit_android_cross_abi:
+671 exactos, 497 GDC difieren sólo en palabra no leída de
+encabezado interno 4.3, 14 import UID, 1 cache UID, 51 sufijos
+PackedScene. Todas las rutas legítimas permanecen. No se afirma
+equivalencia visual o runtime general. APK nueva sigue target34,
+debuggable, ELF 4KiB, no AAB: nuevo preflight comercial FAIL
+esperado. Certificado efímero distinto; no prueba de actualización.
+G11 lab dedicado 49084337413 aún queued; no integrar el candidato
+completo antes de certificar que el lab mantiene sus 4 recursos.
+
+**EGL:** run 49082137579 FAIL en preflight DEX, compare-runtime
+SKIP, los 18 hashes Maven PASS. El gate temprano evitó descargar
+plantillas/NDK. Artifact 16663963811 (13 entradas, CRC correcto)
+SHA256 6f54d492117e242dacb197ff93bedfaf2bb8b1e943e08d2897f38baebdecb6bd.
+Se comprobó el único diff real y sus 3 hashes:
+GLUtils.smali antes f10ae56e572276b9cd13bdbd059ed97bd6a23af7ff033904aa644d5474fb67d9;
+después 9b0df71d43c03d07b39b9f60bf66862407748cee3d3b6732e03cb3a96db8922c;
+diff 3c9ff38ee56243092fd0d9489ae803b427287abea1592dd24a3cea51b4793a76.
+Única diferencia exacta: .field public static final DEBUG:Z = false
+pasa a .field public static final DEBUG:Z. No clases añadidas
+ni eliminadas, instrucciones/otros bytes de la representación
+iguales. AOSP DEX static_values_off define cero/null por defecto
+para campos estáticos omitidos; VALUE_BOOLEAN 0 = false.
+https://source.android.com/docs/core/runtime/dex-format
+Por ello la diferencia observada tiene la misma inicialización
+en DEX. No se generaliza a otros campos/clases/versiones.
+
+Commit experimental 3828ef3fa3402c19a0358f4e1f78e5c7d8baa392
+en #1737, dos archivos repack y tests, blobs
+5b12f981625fed4f8852a476be9e54fd3fcfee0d,
+ec2187f4f9e577d3b3b2f04cc351298edce90e17.
+Admite exclusivamente la ruta GLUtils y ambos SHA exactos,
+y exige que la sustitución de una sola línea reproduzca todos
+los bytes del after. Se usa para el preflight y control histórico,
+se registra la equivalencia en recibo; mantiene comparación
+control vs patched de todas las clases no-GL estrictamente exacta,
+igualdad de inventarios y todos los otros rechazos. 8/8 métodos
+unittest (2 nuevos); replay de los bytes reales del artifact PASS,
+mutación de un byte/salto de línea rechazada. No se ejecutó
+smali local ni se certificó el roundtrip nuevo. Nuevo run
+49085897370 job 150991135217 queued, otros workflows de PR
+49085897319/342/312 también queued. No merge del experimento.
+
+Total comprobado esta ejecución: 82 métodos unittest locales
+(74 preflight/diagnósticos + 8 EGL; 15 nuevos), además de
+replay de APK y firma reales. Main 152393b8 intacto.
+Punto de reanudación ad500858 (preflight comercial), 3828ef3f
+(EGL), 7fd32cc6 (exportación jugable PASS). Pendientes en cola:
+49084337413 G11 lab, 49084100411 native 16KiB,
+49084582833 Godot 4.6.3, 49085897370 EGL y
+49084188294 reglas post-merge. Esperar resultados de esos gates
+antes de otra integración; no duplicar pruebas ni lanzar más
+CI sin nueva evidencia. Sin AAB, ARM64 física o corrección
+universal EGL certificada.
+
 ### Validación final de actualización en dispositivo (pendiente)
 
 La prueba debe hacerse con un perfil de QA o dispositivo de prueba, no con
