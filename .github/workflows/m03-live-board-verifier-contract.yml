@@ -1,0 +1,17 @@
+name: TARVOKA isolated M03 live board verifier contract
+on:
+  push:
+    branches: [qa/m03-live-board-verifier-contract-20261212]
+    paths: ['.github/workflows/m03-live-board-verifier-contract.yml','tools/test_verify_m03_android_live_board.py']
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify actual live board receipt and raster rejection controls
+        run: python3 -B -m unittest discover -s tools -p 'test_verify_m03_android_live_board.py' -v
