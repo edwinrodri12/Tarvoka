@@ -136,7 +136,7 @@ func _run()->void:
     var target:Dictionary=Roles.make_unit("target",1,Vector2i(3,2),"line")
     var order_state:Dictionary=Session.start([moving,target],map)
     check(not Session.attack(order_state,"move","target").get("valid",false),"transport cannot attack")
-    var moved:Dictionary=Session.move(order_state,"move",Vector2i(3,3))
+    var moved:Dictionary=Session.move(order_state,"move",Vector2i(2,3))
     check(moved.get("valid",false),"existing air move accepted")
     if moved.get("valid",false):
         var current:Dictionary=moved["state"]
@@ -146,7 +146,7 @@ func _run()->void:
         if battle!=null:
             root.add_child(battle)
             var aircraft:=read_model(battle,"move")
-            check(aircraft!=null and aircraft.get_meta("cell")==Vector2i(3,3),"committed cell visually reproduced")
+            check(aircraft!=null and aircraft.get_meta("cell")==Vector2i(2,3),"committed cell visually reproduced")
             var motion:=battle.get_node_or_null("A06_AccionesBatalla") as Motion
             check(motion!=null,"confirmed movement controller")
             if aircraft!=null and motion!=null:
@@ -156,8 +156,8 @@ func _run()->void:
                 origin.y=destination.y
                 var rotor:=aircraft.get_node("Airframe/MainRotor") as Node3D
                 var initial_rotor:Vector3=rotor.rotation
-                check(not motion.play("move","move",origin+Vector3(0.5,0,0),Vector2i.ONE),"stale origin rejected")
-                check(motion.play("move","move",origin,Vector2i.ONE),"confirmed real actor playback")
+                check(not motion.play("move","move",origin+Vector3(0.5,0,0),Vector2i.DOWN),"stale origin rejected")
+                check(motion.play("move","move",origin,Vector2i.DOWN),"confirmed real actor playback")
                 check(aircraft.position.is_equal_approx(origin) and motion.active(),"starts at old public cell")
                 motion.advance(Motion.MOVE_TIME*0.37)
                 check(aircraft.position.distance_to(origin)>0.01 and aircraft.position.distance_to(destination)>0.01,"visible interpolated flight")
@@ -166,6 +166,8 @@ func _run()->void:
                 check(not motion.active() and not aircraft.has_meta(Motion.FLAG),"playback retired")
                 check(aircraft.position.is_equal_approx(destination) and aircraft.rotation.is_equal_approx(initial_rotation) and rotor.rotation.is_equal_approx(initial_rotor),"exact committed transform restoration")
             check(current==snapshot,"postmove state unchanged")
+            if aircraft!=null and motion!=null:
+                check(not motion.play_move("move",Vector2i(2,2),Vector3.ZERO,true),"own actor cannot use enemy authorization")
             battle.free()
     if failures==0:print("PASS A06 TACTICAL REPRESENTATION: fleet, 2 fog viewers, unarmed role and committed air movement")
     quit(0 if failures==0 else 1)

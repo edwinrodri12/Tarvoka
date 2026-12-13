@@ -19,6 +19,8 @@ var _elapsed:float=0.0
 var _damaged:Array[Node3D]=[]
 var _ambient:float=0.0
 var _pending:float=0.0
+var _ambient_cursor:int=0
+const AMBIENT_BATCH:int=8
 
 func _ready()->void:
     for child in get_parent().get_children():
@@ -54,7 +56,7 @@ func play_move(id:String,origin:Vector2i,world:Vector3,observed:bool=false)->boo
     var target:Vector2i=actor.get_meta("cell")
     var step:Vector2i=target-origin
     if observed and absi(step.x)+absi(step.y)!=1:return false
-    if not play(id,"move",world,step):return false
+    if not _start_move(id,world,step):return false
     if observed:_duration=0.50
     elif absi(step.x)+absi(step.y)>1:
         # Endpoints are confirmed, not a route. For longer friendly moves
@@ -64,7 +66,16 @@ func play_move(id:String,origin:Vector2i,world:Vector3,observed:bool=false)->boo
     return true
 
 func play(id:String,kind:String,origin:Vector3,heading:Vector2i)->bool:
-    if kind!="move" or not origin.is_finite() or heading==Vector2i.ZERO or not is_finite(cell_span) or cell_span<=0.0 or active():return false
+    # Legacy caller has no observed-enemy authorization. Route it through
+    # the same public origin, faction and long-move checks as all receipts.
+    if kind!="move":return false
+    var actor:=_public(id)
+    if actor==null:return false
+    var target:Vector2i=actor.get_meta("cell")
+    return play_move(id,target-heading,origin,false)
+
+func _start_move(id:String,origin:Vector3,heading:Vector2i)->bool:
+    if not origin.is_finite() or heading==Vector2i.ZERO or not is_finite(cell_span) or cell_span<=0.0 or active():return false
     var actor:=_public(id)
     if actor==null or _hits.has(id):return false
     var cell:Variant=actor.get_meta("cell",null)
@@ -98,6 +109,8 @@ func stop()->void:
 
 func advance(delta:float)->void:
     if not is_finite(delta) or delta<0.0:return
+    if active() and _public(str(_actor.name).trim_prefix("Unidad3D_"))!=_actor:
+        stop()
     if active():
         _elapsed=minf(_duration,_elapsed+delta)
         var t:float=_elapsed/_duration
@@ -144,14 +157,20 @@ func advance(delta:float)->void:
             _wrecks.remove_at(i)
     _pending+=delta
     if _pending>=AMBIENT_INTERVAL:
-        _ambient+=_pending
+        _ambient=fposmod(_ambient+fposmod(_pending,2.0),2.0)
         _pending=0.0
-        for i in range(_damaged.size()-1,-1,-1):
-            var actor:Node3D=_damaged[i]
-            if not is_instance_valid(actor) or actor.is_queued_for_deletion():
-                _damaged.remove_at(i)
-            elif actor!=_actor and not _hits.has(str(actor.name).trim_prefix("Unidad3D_")):
+        # Rotate a bounded set of public damage actors on mobile; never
+        # spend time on hidden or detached actors after a scene change.
+        for i in range(mini(AMBIENT_BATCH,_damaged.size())):
+            if _damaged.is_empty():break
+            _ambient_cursor=posmod(_ambient_cursor,_damaged.size())
+            var actor:Node3D=_damaged[_ambient_cursor]
+            if not is_instance_valid(actor) or _public(str(actor.name).trim_prefix("Unidad3D_"))!=actor:
+                _damaged.remove_at(_ambient_cursor)
+                continue
+            if actor!=_actor and not _hits.has(str(actor.name).trim_prefix("Unidad3D_")):
                 Art.animate_damage(actor,_ambient)
+            _ambient_cursor+=1
     _refresh()
 
 func _process(delta:float)->void:

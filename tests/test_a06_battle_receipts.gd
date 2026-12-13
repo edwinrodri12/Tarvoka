@@ -163,6 +163,32 @@ func run_hit(hp:int)->void:
     check(after==frozen,"combat read-only")
     if is_instance_valid(rebuilt):rebuilt.free()
 
+func run_long_move()->void:
+    var prior:Dictionary=Session.start([Roles.make_unit("fly-long",0,Vector2i(2,2),"transport_heli"),Roles.make_unit("reserve",1,Vector2i(8,6),"line")],plain())
+    var before:=scene(prior)
+    var order:=order_move("fly-long",Vector2i(4,2))
+    var cap:=Bridge.capture(before,prior,order,0,Terrain.CELL)
+    var result:Dictionary=Session.move(prior,"fly-long",Vector2i(4,2))
+    check(result.get("valid",false),"real long move")
+    if result.get("valid",false):
+        var after:Dictionary=result["state"]
+        var sealed:=Bridge.seal(cap,{"kind":"move","unit_id":"fly-long","result":result},after)
+        var effects:=Bridge.collect(sealed,before,after,Terrain.CELL)
+        var next:=scene(after)
+        check(Bridge.play(effects,next,after,Terrain.CELL),"long move presentation")
+        if next!=null:
+            var actor:=next.get_node_or_null("Unidad3D_fly-long") as Node3D
+            var d:=next.get_node_or_null(Bridge.DRIVER) as Motion
+            if d!=null and actor!=null:
+                check(is_equal_approx(actor.position.x,4*Terrain.CELL),"no invented long route")
+                d.advance(Motion.MOVE_TIME*0.37)
+                check(is_equal_approx(actor.position.x,4*Terrain.CELL) and d.active(),"long flight animation in place")
+                d.advance(Motion.MOVE_TIME)
+                check(not d.active(),"long flight completes")
+            else:check(false,"long move actor and driver")
+            next.free()
+    if before!=null:before.free()
+
 func run_observed()->void:
     var own:=Roles.make_unit("own",0,Vector2i(2,2),"mobile_aa")
     var enemy:=Roles.make_unit("enemy",1,Vector2i(4,2),"transport_heli")
@@ -200,5 +226,6 @@ func _run()->void:
     await run_hit(9)
     await run_hit(1)
     run_observed()
+    run_long_move()
     if failures==0:print("PASS A06 COMMITTED RECEIPTS: board move, engine impact and defeat, observer policy, single-use wreck lifecycle")
     quit(0 if failures==0 else 1)
