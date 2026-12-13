@@ -1,3 +1,4 @@
+import io
 import unittest
 from PIL import Image
 import review_m07_v16_raster_delta as audit
@@ -13,6 +14,21 @@ class DeltaTests(unittest.TestCase):
                'images': {n: base for n in audit.NAMES}, 'commit': 'old', 'digest': 'oldzip'}
         new = {**old, 'images': dict(old['images']), 'sources': dict(sources), 'commit': 'new', 'digest': 'newzip'}
         return old, new, change
+
+    def test_png_effective_opacity(self):
+        rgb = Image.new('RGB', (1200, 900), (20, 40, 60))
+        rgb.putpixel((2, 1), (30, 40, 60))
+        rgba = rgb.convert('RGBA')
+        for image, options in ((rgb, {}), (rgb, {'transparency': (1, 2, 3)}), (rgba, {})):
+            out = io.BytesIO()
+            image.save(out, format='PNG', **options)
+            self.assertEqual(audit.decode_opaque_frame(out.getvalue(), 'opaque.png').tobytes(), rgb.tobytes())
+        rgba.putpixel((2, 1), (30, 40, 60, 128))
+        for image, options in ((rgb, {'transparency': (20, 40, 60)}), (rgba, {})):
+            out = io.BytesIO()
+            image.save(out, format='PNG', **options)
+            with self.assertRaisesRegex(ValueError, 'nonopaque frame'):
+                audit.decode_opaque_frame(out.getvalue(), 'transparent.png')
 
     def test_exact_control(self):
         old, new, _ = self.pair()
