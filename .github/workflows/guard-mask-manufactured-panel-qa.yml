@@ -1,0 +1,49 @@
+name: TARVOKA isolated Guard manufactured mask panel review
+on:
+  push:
+    branches: ['art/guard-mask-manufactured-panel-20261209']
+    paths:
+      - 'scripts/ui/InfantryGuardMaskReliefReview.gd'
+      - 'tests/test_guard_mask_relief_review.gd'
+      - '.github/workflows/guard-mask-manufactured-panel-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Verify localized manufactured detail against prior PBR and all eight factions
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
+          out=build/qa/guard-mask-relief-review
+          mkdir -p "$out"
+          sha256sum scripts/ui/InfantryGuardMaskReliefReview.gd tests/test_guard_mask_relief_review.gd > "$out/source.sha256"
+          timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_guard_mask_relief_review.gd 2>&1 | tee "$out/native.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/native.log"; then exit 1; fi
+          grep -Fq 'GUARD MANUFACTURED PANEL changed_height_texels=' "$out/native.log"
+          grep -Fq 'PASS GUARD MASK PBR RELIEF' "$out/native.log"
+          test -s "$out/front_prior_pbr.png"
+          test -s "$out/oblique_prior_pbr.png"
+          sha256sum -c "$out/source.sha256"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guard-mask-manufactured-panel
+          path: build/qa/guard-mask-relief-review/
+          if-no-files-found: error

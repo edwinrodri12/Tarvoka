@@ -1,0 +1,49 @@
+name: TARVOKA A08 production release native and live battle
+on:
+  push:
+    branches: ['release/a08-v1-11-0-20261212', 'release/a08-v1110-integration-20261212']
+  pull_request:
+    paths: ['scripts/ui/A08ProductionArt.gd','scripts/ui/UnitModels3D.gd','scripts/ui/BastionStudioAdapter.gd','tests/test_a08_production.gd','tests/test_a08_live_battle_actions.gd','tools/review_a08_production.py','tools/test_review_a08_production.py','.github/workflows/a08-production.yml']
+permissions:
+  contents: read
+jobs:
+  production:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Production factory, actual native Studio and real confirmed battle orders
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 tools/test_review_a08_production.py -v
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          out=build/qa/a08-production
+          mkdir -p "$out"
+          sha256sum scripts/ui/A08*.gd scripts/ui/UnitModels3D.gd scripts/ui/BastionStudioAdapter.gd scripts/ui/BattleTerrain3D.gd scripts/ui/Battle3DMapView.gd tests/test_a08*.gd tools/review_a08_production.py tools/test_review_a08_production.py > "$out/source.sha256"
+          timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          for script in test_a08_production test_a08_live_battle_actions test_a08_integral_coated_studio test_a08_bomber_v1; do
+            timeout 700s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/$script.gd" 2>&1 | tee "$out/$script.log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/$script.log"; then exit 1; fi
+          done
+          grep -F 'PASS A08 PRODUCTION DEFAULT' "$out/test_a08_production.log"
+          grep -F 'PASS A08 INTEGRAL COATED STUDIO' "$out/test_a08_integral_coated_studio.log"
+          sha256sum -c "$out/source.sha256"
+          /usr/bin/python3 tools/review_a08_production.py | tee "$out/raster.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a08-production-native
+          path: |
+            build/qa/a08-production/
+            build/qa/a08-integral-coated-studio/
+          retention-days: 14

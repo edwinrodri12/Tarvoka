@@ -1,0 +1,22 @@
+name: TARVOKA A08 coated focal identity and package contract
+on:
+  push:
+    branches: ['qa/a08-coating-manifest-contract-20261212']
+    paths: ['tools/test_a08_coated_focal_contract.py','tools/review_a08_pck.py','tools/check_a08_integral_coated_webgl.cjs','.github/workflows/tarvoka-3d-pages.yml','.github/workflows/a08-coated-focal-contract.yml']
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate actual isolated manifest, tamper rejection and package contract
+        run: |
+          set -euo pipefail
+          python3 tools/test_a08_coated_focal_contract.py -v
+          python3 tools/test_review_a08_pck.py -v
+          node --check tools/check_a08_integral_coated_webgl.cjs
+          python3 -m py_compile tools/prepare_a08_integral_coated_focal_export.py
