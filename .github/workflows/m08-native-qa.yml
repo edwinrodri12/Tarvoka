@@ -1,10 +1,11 @@
 name: TARVOKA M08 native surface drone QA
 on:
   push:
-    branches: [art/m08-v11-surface-fit-20261213]
+    branches: [art/m08-v12-inspection-finish-20261213]
     paths:
       - 'scripts/ui/M08SurfaceDroneV1.gd'
       - 'tests/test_m08_surface_drone_v1.gd'
+      - 'tests/test_m08_bastion_comparison.gd'
       - '.github/workflows/m08-native-qa.yml'
   workflow_dispatch:
 permissions:
@@ -33,7 +34,7 @@ jobs:
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
           timeout 180s xvfb-run -a -s '-screen 0 1280x960x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m08_surface_drone_v1.gd 2>&1 | tee "$out/native.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' "$out/native.log"; then exit 1; fi
-          grep -F 'PASS M08 V1.1: 27 variants, six native frames, closed lofts and reversible visual lifecycle' "$out/native.log"
+          grep -F 'PASS M08 V1.2: 27 variants, ten native frames, closed lofts and reversible visual lifecycle' "$out/native.log"
       - name: Independently check rendered pixels and receipt
         run: |
           set -euo pipefail
@@ -44,9 +45,9 @@ jobs:
           from review_m01_evidence import png_size
           p=Path('build/qa/m08-native')
           r=json.loads((p/'receipt.json').read_text())
-          assert r['revision']=='1.1' and r['failures']==0 and r['variants']==27
+          assert r['revision']=='1.2' and r['failures']==0 and r['variants']==27
           assert 0<r['counts']['6']<r['counts']['8']<r['counts']['13']<3500
-          names={f'm08-{i}.png' for i in range(6)}
+          names={f'm08-{i}.png' for i in range(10)}
           assert names==set(r['frames'])=={x.name for x in p.glob('*.png')}
           rgb={}
           for name in sorted(names):
@@ -54,14 +55,53 @@ jobs:
               assert hashlib.sha256(data).hexdigest()==r['frames'][name]
               assert png_size(data)==(1000,750)
               rgb[name]=opaque_rgb_sha(data)
-          assert len(set(rgb.values()))==6,'duplicate rendered RGB'
+          assert len(set(rgb.values()))==10,'duplicate rendered RGB'
           (p/'rgb-audit.json').write_text(json.dumps(rgb,indent=2)+'\n')
           print('PASS M08 independent RGB:',rgb)
+          PY
+      - name: Render actual M08 and Bastion under common lighting
+        run: |
+          set -euo pipefail
+          out=build/qa/m08-v12-bastion
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/checkout.txt"
+          sha256sum scripts/ui/M08SurfaceDroneV1.gd scripts/ui/UnitModels3D.gd tests/test_m08_bastion_comparison.gd tests/test_m03_bastion_comparison.gd > "$out/source-sha256.txt"
+          timeout 180s xvfb-run -a -s '-screen 0 1280x960x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m08_bastion_comparison.gd 2>&1 | tee "$out/native.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' "$out/native.log"; then exit 1; fi
+          grep -F 'PASS M08 Bastion comparison: 12 native D0/D3 frames, two real models, equal projected framing' "$out/native.log"
+          PYTHONPATH=tools python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          from review_m07_cross_proof import opaque_rgb_sha
+          from review_m01_evidence import png_size
+          p=Path('build/qa/m08-v12-bastion')
+          report=json.loads((p/'comparison.json').read_text())
+          assert report['failures']==0 and set(report['models'])=={'bastion_D0','bastion_D3','candidate_D0','candidate_D3'}
+          expected={f'{tag}_{i}.png' for tag in report['models'] for i in range(3)}
+          assert {f.name for f in p.glob('*.png')}==expected
+          receipts={}
+          for name in sorted(expected):
+              data=(p/name).read_bytes()
+              assert png_size(data)==(1000,750)
+              receipts[name]={'png':hashlib.sha256(data).hexdigest(),'rgb':opaque_rgb_sha(data)}
+          assert len({r['rgb'] for r in receipts.values()})==12
+          for model in report['models'].values():
+              assert model['triangles']>0 and model['textured_meshes']>0
+              assert len(model['detail_frame'])==3
+              assert all(abs(v['coverage']-.8)<.001 for v in model['detail_frame'])
+          (p/'rgb-audit.json').write_text(json.dumps(receipts,indent=2)+'\n')
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tarvoka-m08-v11-native
+          name: tarvoka-m08-v12-bastion
+          path: build/qa/m08-v12-bastion/
+          if-no-files-found: warn
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-m08-v12-native
           path: build/qa/m08-native/
           if-no-files-found: error
           retention-days: 14
