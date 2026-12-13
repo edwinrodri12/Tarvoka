@@ -7,6 +7,7 @@ const Protocol = preload("res://scripts/online/OnlineClientProtocolV1.gd")
 const Api = preload("res://scripts/online/OnlineApiClientV1.gd")
 const MatchState = preload("res://scripts/online/OnlineMatchStateV1.gd")
 const LobbyState = preload("res://scripts/online/OnlineLobbyStateV1.gd")
+const Feedback = preload("res://scripts/online/WorkshopFeedbackV1.gd")
 const Workshop = preload("res://scripts/online/WorkshopClientStateV1.gd")
 const Downloads = preload("res://scripts/online/WorkshopOfflineLibraryV1.gd")
 const Maps = preload("res://scripts/online/CommunityMapV1.gd")
@@ -130,6 +131,15 @@ func withdraw_workshop_map(id: String) -> bool:
 
 func download_workshop_map(id: String) -> bool:
     return _api.send("workshop_download",{"id":id})
+
+func workshop_rating(id: String) -> bool:
+    return _api.send("workshop_rating",{"id":id})
+
+func rate_workshop_map(id: String, rating: int) -> bool:
+    return _api.send("workshop_rate",{"id":id,"rating":rating})
+
+func report_workshop_map(id: String, reason: String) -> bool:
+    return _api.send("workshop_report",{"id":id,"reason":reason})
 
 func offline_maps() -> Array:
     return _downloads.list_documents()
@@ -277,6 +287,13 @@ func _completed(operation: String, context: Dictionary, result: Dictionary) -> v
                 valid=Workshop.valid_receipt(operation,context,result)
                 if valid and operation!="workshop_status":
                     _workshop.reset()
+            "workshop_rating","workshop_rate":
+                var checked: Dictionary=Feedback.summary(context,result)
+                valid=not checked.is_empty()
+                if valid:
+                    reply=checked
+            "workshop_report":
+                valid=Feedback.reported(context,result)
             "workshop_download":
                 var local_id: String=_downloads.import_download(context.get("id",""),result)
                 valid=not local_id.is_empty()

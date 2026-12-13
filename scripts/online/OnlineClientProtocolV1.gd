@@ -142,6 +142,19 @@ static func build(operation: String, data: Dictionary = {}) -> Dictionary:
             if operation=="workshop_withdraw":
                 path+="/withdraw"
                 method="POST"
+        "workshop_rating":
+            if not exact(data,["id"]) or not valid_uuid(data["id"]): return {}
+            path="/v1/workshop/maps/"+data["id"]+"/rating"
+        "workshop_rate":
+            if not exact(data,["id","rating"]) or not valid_uuid(data["id"]) or not data["rating"] is int or not whole(data["rating"],1,5): return {}
+            path="/v1/workshop/maps/"+data["id"]+"/rating"
+            method="POST"
+            body={"rating":data["rating"]}
+        "workshop_report":
+            if not exact(data,["id","reason"]) or not valid_uuid(data["id"]) or data["reason"] not in ["inappropriate_title","copied_content","unplayable","other"]: return {}
+            path="/v1/workshop/maps/"+data["id"]+"/report"
+            method="POST"
+            body={"reason":data["reason"]}
         "workshop_submit":
             if not exact(data,["id","document"]) or not valid_uuid(data["id"]) or not data["document"] is String: return {}
             authored_map=data["document"]
@@ -192,7 +205,7 @@ static func parse_response(status: int, raw: PackedByteArray) -> Dictionary:
             "stale_revision":[409],"not_available":[409],"request_id_conflict":[409],"ruleset_mismatch":[409],
             "invalid_transition":[503],"template_unavailable":[404],"invitation_conflict":[409],
             "invitation_limit":[429],"handle_taken":[409],"handle_immutable":[409],
-            "invalid_map":[422],"submission_conflict":[409],"submission_limit":[429]}
+            "invalid_map":[422],"submission_conflict":[409],"submission_limit":[429],"feedback_limit":[429]}
         if statuses.has(code) and status in statuses[code]:
             var result := {"ok":false,"code":code}
             if whole(data.get("revision"),0,MAX_REVISION):
