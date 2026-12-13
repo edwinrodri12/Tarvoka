@@ -1,4 +1,5 @@
 import hashlib
+from copy import deepcopy
 import json
 import tempfile
 import unittest
@@ -373,6 +374,52 @@ class DiagnosticsTests(unittest.TestCase):
         files = fixture('normal'); del files['launch-meminfo.txt']
         with self.assertRaises(KeyError):
             summarize(self.archive(files))
+
+
+class RevisionProtocolTests(unittest.TestCase):
+    def fixture(self, back=False, modern=True, present=True):
+        stages=[dict(stage=s, readiness_seconds=10, attempts=2, pss_kib=100, rss_kib=200,swap_pss_kib=0,native_heap_alloc_kib=30,capture_pid_digests=modern) for s in STAGES]
+        nav=[f'cycle-{i:02d}/{name}' for i in range(1,4) for name in ('settings','return')]
+        if back: nav+=['system-back/settings','system-back/return']
+        navigation=dict(coverage='recorded_transition_receipts' if present else 'absent', stages=[dict(stage=s,attempts=3,first_stable_match_seconds=2.125,completion_seconds=4.25,capture_pid_digests=modern) for s in nav] if present else [])
+        row=dict(checkout='a'*40,apk_sha256='b'*64,archive_sha256='c'*64,archive_sha256_verified=True,network=dict(system_back_trial=back),stages=stages,navigation=navigation,resume_native_alloc_change_kib=1)
+        return {'normal':deepcopy(row),'offline':deepcopy(row)}
+    def test_signed_matched_navigation(self):
+        a=self.fixture(back=True);b=deepcopy(a)
+        b['normal']['navigation']['stages'][0].update(attempts=2,first_stable_match_seconds=1.5,completion_seconds=2.25)
+        b['offline']['navigation']['stages'][0]['completion_seconds']=5.5
+        out=compare_revisions(a,b)
+        self.assertTrue(out['normal']['navigation']['comparable_protocol'])
+        self.assertEqual(out['normal']['navigation']['stages'][0],dict(stage='cycle-01/settings',attempts=-1,first_stable_match_seconds=-.625,completion_seconds=-2.0))
+        self.assertEqual(out['offline']['navigation']['stages'][0]['completion_seconds'],1.25)
+        self.assertEqual(len(out['normal']['navigation']['stages']),8)
+    def test_back_mismatch(self):
+        out=compare_revisions(self.fixture(),self.fixture(back=True))['normal']
+        self.assertFalse(out['same_system_back_protocol']);self.assertFalse(out['navigation']['comparable_protocol']);self.assertEqual(out['navigation']['stages'],[])
+        self.assertIn('different_system_back_protocol',out['navigation']['exclusions'])
+    def test_coverage_mismatch(self):
+        out=compare_revisions(self.fixture(present=False),self.fixture())['normal']['navigation']
+        self.assertIn('different_navigation_coverage',out['exclusions']);self.assertEqual(out['stages'],[])
+    def test_both_absent(self):
+        out=compare_revisions(self.fixture(present=False),self.fixture(present=False))['normal']['navigation']
+        self.assertEqual(out['exclusions'],['navigation_receipts_absent']);self.assertFalse(out['comparable_protocol'])
+    def test_capture_protocol_mismatch(self):
+        out=compare_revisions(self.fixture(modern=False),self.fixture())['normal']
+        self.assertFalse(out['same_readiness_capture_protocol']);self.assertIn('different_navigation_capture_protocol',out['navigation']['exclusions']);self.assertEqual(out['navigation']['stages'],[])
+    def test_stage_inventory_mismatch(self):
+        a=self.fixture();b=deepcopy(a);b['normal']['navigation']['stages'].reverse()
+        out=compare_revisions(a,b)['normal']['navigation']
+        self.assertIn('different_navigation_stage_inventory',out['exclusions']);self.assertFalse(out['comparable_protocol'])
+    def test_same_legacy_protocol_is_explicit(self):
+        out=compare_revisions(self.fixture(modern=False),self.fixture(modern=False))['normal']
+        self.assertTrue(out['same_readiness_capture_protocol']);self.assertTrue(out['navigation']['comparable_protocol']);self.assertEqual(len(out['navigation']['stages']),6)
+    def test_malformed_empty_recorded_coverage(self):
+        a=self.fixture();b=deepcopy(a)
+        for v in (a,b):v['normal']['navigation']['stages']=[]
+        self.assertFalse(compare_revisions(a,b)['normal']['navigation']['comparable_protocol'])
+    def test_readiness_inventory_still_hard_fail(self):
+        a=self.fixture();b=deepcopy(a);b['normal']['stages'].reverse()
+        with self.assertRaisesRegex(ValueError,'stage inventory'):compare_revisions(a,b)
 
 
 if __name__ == '__main__':

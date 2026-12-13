@@ -342,6 +342,32 @@ def verify_apk_archive(path, pair, expected_sha256=None):
                 source_manifest_sha256=mode['source_manifest_sha256'], source_manifest_entries=count)
 
 
+def navigation_delta(old, new):
+    """Compare only complete matching navigation protocols; no causal inference."""
+    a, b = old['navigation'], new['navigation']
+    reasons = []
+    if old['network']['system_back_trial'] != new['network']['system_back_trial']:
+        reasons.append('different_system_back_protocol')
+    if a['coverage'] != b['coverage']:
+        reasons.append('different_navigation_coverage')
+    elif a['coverage'] != 'recorded_transition_receipts':
+        reasons.append('navigation_receipts_absent')
+    if [r['stage'] for r in a['stages']] != [r['stage'] for r in b['stages']]:
+        reasons.append('different_navigation_stage_inventory')
+    if [r['capture_pid_digests'] for r in a['stages']] != [r['capture_pid_digests'] for r in b['stages']]:
+        reasons.append('different_navigation_capture_protocol')
+    if not a['stages'] or not b['stages']:
+        if not reasons:
+            reasons.append('navigation_receipts_absent')
+    return dict(reference_coverage=a['coverage'], candidate_coverage=b['coverage'],
+                comparable_protocol=not reasons, exclusions=reasons,
+                stages=[] if reasons else [dict(stage=x['stage'],
+                    attempts=y['attempts']-x['attempts'],
+                    first_stable_match_seconds=round(y['first_stable_match_seconds']-x['first_stable_match_seconds'], 3),
+                    completion_seconds=round(y['completion_seconds']-x['completion_seconds'], 3))
+                    for x, y in zip(a['stages'], b['stages'])])
+
+
 def compare_revisions(reference, candidate):
     """Signed diagnostic differences; never infer causality across runners."""
     metrics = ('readiness_seconds', 'attempts', 'pss_kib', 'rss_kib',
@@ -360,6 +386,8 @@ def compare_revisions(reference, candidate):
                             reference_system_back_trial=old['network']['system_back_trial'],
                             candidate_system_back_trial=new['network']['system_back_trial'],
                             same_system_back_protocol=old['network']['system_back_trial']==new['network']['system_back_trial'],
+                            same_readiness_capture_protocol=[r['capture_pid_digests'] for r in old['stages']]==[r['capture_pid_digests'] for r in new['stages']],
+                            navigation=navigation_delta(old, new),
                             stages=[dict(stage=a['stage'], **{m: round(b[m]-a[m], 3) for m in metrics})
                                     for a, b in zip(old['stages'], new['stages'])],
                             resume_native_alloc_change_delta_kib=(new['resume_native_alloc_change_kib']-
