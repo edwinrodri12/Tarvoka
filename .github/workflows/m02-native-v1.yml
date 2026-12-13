@@ -2,7 +2,7 @@ name: TARVOKA M02 native missile boat candidate
 on:
   push:
     branches: ['art/m02-missile-boat-v1-20261213']
-    paths: ['scripts/ui/M02MissileBoatV1.gd','tests/test_m02_missile_boat_v1.gd','tests/test_m02_shared_studio.gd','scripts/ui/UnitModels3D.gd','scripts/ui/BastionStudioAdapter.gd','.github/workflows/m02-native-v1.yml']
+    paths: ['scripts/ui/M02MissileBoatV1.gd','tests/test_m02_missile_boat_v1.gd','tests/test_m02_shared_studio.gd','tests/test_m02_tactical.gd','scripts/ui/M02BattleActionsV1.gd','scripts/ui/BattleTerrain3D.gd','scripts/ui/Battle3DMapView.gd','scripts/ui/UnitModels3D.gd','scripts/ui/BastionStudioAdapter.gd','.github/workflows/m02-native-v1.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -58,6 +58,12 @@ jobs:
           timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m02_shared_studio.gd 2>&1 | tee build/qa/m02-v1/studio.log
           grep -F 'PASS M02 SHARED STUDIO' build/qa/m02-v1/studio.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m02-v1/studio.log; then exit 1; fi
+      - name: Tactical naval integration
+        run: |
+          set -euo pipefail
+          timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m02_tactical.gd 2>&1 | tee build/qa/m02-v1/tactical.log
+          grep -F 'PASS M02 TACTICAL' build/qa/m02-v1/tactical.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m02-v1/tactical.log; then exit 1; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
