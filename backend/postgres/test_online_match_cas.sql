@@ -79,6 +79,12 @@ SELECT public.tarvoka_test_expect(tarvoka_online.commit_accepted_order(
  '00000000-0000-0000-0000-000000000100',repeat('a',64),0,'godot-test-v1','{"version":1,"faction":2,"winner":-1}'),
  '{"ok":false,"code":"invalid_transition"}');
 
+-- PostgreSQL JSONB rejects escaped NUL even in otherwise valid JSON.
+SELECT public.tarvoka_test_expect(tarvoka_online.commit_accepted_order(
+ '00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000010',
+ '00000000-0000-0000-0000-000000000100',repeat('a',64),0,'godot-test-v1','{"version":1,"faction":0,"winner":-1,"bad":"\u0000"}'),
+ '{"ok":false,"code":"invalid_transition"}');
+
 -- Commit a valid envelope and retry after the turn changed.
 SELECT public.tarvoka_test_expect(tarvoka_online.commit_accepted_order(
  '00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000010',
