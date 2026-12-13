@@ -157,10 +157,11 @@ func _changed() -> void:
         var view: Dictionary=_session.current_view()
         if view!=_view:
             _clear_intent()
-            _view=view
-            _canvas.display(view,_seat)
+            _view=view if _canvas.display(view,_seat) else {}
+            if _view.is_empty():
+                _header.text="Proyección no disponible"
             _render_units()
-        if not view.is_empty():
+        if not _view.is_empty():
             _header.text="Revisión %d · %s" % [int(view["revision"]),"Finalizada" if int(view["winner"])>=0 else ("Tu turno" if int(view["active_seat"])==_seat else "Turno rival")]
     _actions()
 

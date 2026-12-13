@@ -82,10 +82,12 @@ func _draw() -> void:
         var cell:=Vector2i(int(item["pos"][0]),int(item["pos"][1]))
         var index: int=counts.get(cell,0)
         counts[cell]=index+1
+        if index>=4:
+            continue
         var center:=board.position+(Vector2(cell)+Vector2(0.5,0.5))*step
         var radius:=minf(step.x,step.y)*0.28
-        center.x+=float(index%3-1)*radius*0.7
-        center.y+=float(index/3)*radius*0.3
+        center.x+=(float(index%2)-0.5)*radius*0.8
+        center.y+=(floorf(float(index)/2.0)-0.5)*radius*0.8
         draw_circle(center,radius,Color("0d1620"))
         draw_circle(center,radius*0.8,Color("79b9ff") if int(item["faction"])==_seat else Color("ff887a"))
     if _cell.x>=0:
