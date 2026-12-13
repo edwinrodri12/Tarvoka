@@ -660,3 +660,40 @@ pair receipts, compare both APKs on 4 KiB runtime first and backport
 on a true 16 KiB runtime; no production engine switch, API36 Gradle
 upgrade or commercial AAB until the relevant gates. Avoid duplicate
 builds of the same pinned native inputs.
+
+
+### Matched native linkage — 13 December 2026
+
+The post-merge main rules run 49084188294/job 150985735514 is SUCCESS.
+Main remains 152393b8. Signed APK pair 49087671028, Godot 4.6.3 save
+migration 49087244657, EGL 49085897370 and integration #1748 still queued.
+
+New static audit `tools/qa/audit_android_native_linkage.py` at
+03a5b7149048a1ffe2ae8dd181dc022d1ab62506 and tests
+76e54a456ed6a0d2d85ebf88f4b86e4757548709. Local git hash-object matches
+remote blobs d04988ffa1fe499d8660ed3a028b74c7231ca638 and
+86f9d4b9fc8783696e1592b534bdd082c7916238. Real pinned APK/native pair
+replayed using GNU readelf; regular and -O outputs byte-identical
+(SHA256 f8a82259ff695f8f7be9d125bc47ab33b2f6e634f3cabb69975fff88a4ff945a).
+595 vs 570 distinct strong imports, 456 vs 447 external imports;
+139 vs 123 Godot imports provided by matched libc++.
+All 18 additional strong Godot imports are provided by candidate libc++.
+No unresolved strong unversioned C++ imports; 13 weak imports unchanged.
+Exactly six new external symbols (fdopendir, fputwc, getwc, openat,
+ungetwc, unlinkat, all @LIBC); 15 external symbols removed.
+This only checks names, versions and visibility, not ABI semantics,
+relocations, dynamic loading or Android runtime compatibility.
+
+Six new local unittest methods plus all 24 previous methods passed
+under both ordinary Python and -O (30/30 each). Stub checks in unit
+tests use mock fixtures; no local NDK API21 stub is installed.
+New separate workflow .github/workflows/android-16k-native-linkage.yml,
+commit 4760f2cfd064f75665436bcac9f2971e1dda059a, blob
+09932a060695e3e27b0878786bb0e2d54f136ef2, run 49088186007 queued.
+It retrieves the two historical inputs without rebuilding, installs
+the pinned NDK r28b if absent and checks the six versioned imports
+against the ARM64 API 21 libc.so stub, preserving the stub SHA and
+symbol table. Even success does not certify minimum SDK runtime.
+Next inspect signed pair, stub report and ongoing integration/migration/
+EGL gates; do not install over an existing player profile. No production
+code or signing credentials changed.
