@@ -45,6 +45,8 @@ jobs:
         id: sfx_checkout
       - name: Offline audition packaging contract
         run: python3 tools/test_build_sfx_audition.py
+      - name: APK and PCK resource audit fixtures
+        run: python3 tools/test_audit_sfx_pack.py
       - name: Download Godot 4.3
         id: godot_download
         if: always() && steps.sfx_checkout.outcome == 'success'
