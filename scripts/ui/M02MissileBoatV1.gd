@@ -60,12 +60,51 @@ static func _section(z: float, width: float, low: float, high: float) -> Array[V
     return [Vector3(-width*0.56,low,z),Vector3(width*0.56,low,z),Vector3(width,middle,z),
         Vector3(width*0.88,high,z),Vector3(-width*0.88,high,z),Vector3(-width,middle,z)]
 
-static func _loft(key: String, rows: Array) -> ArrayMesh:
+# Smooth only along a strip of the hull; the six transverse structural
+# chines and both end caps retain independent normals and exact positions.
+static func _strip_normal(a: Vector3,b: Vector3,c: Vector3,d: Vector3,outward: Vector3) -> Vector3:
+    var normal: Vector3=((c-a).cross(b-a)+(d-a).cross(c-a)).normalized()
+    return normal if normal.dot(outward)>=0.0 else -normal
+
+static func _tri_smooth(s: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,na: Vector3,nb: Vector3,nc: Vector3,outward: Vector3) -> void:
+    if (c-a).cross(b-a).dot(outward)<0.0:
+        var swap: Vector3=b
+        b=c
+        c=swap
+        swap=nb
+        nb=nc
+        nc=swap
+    s.set_normal(na)
+    s.add_vertex(a)
+    s.set_normal(nb)
+    s.add_vertex(b)
+    s.set_normal(nc)
+    s.add_vertex(c)
+
+static func _loft(key: String, rows: Array, smooth_length: bool=false) -> ArrayMesh:
     if _meshes.has(key):
         return _meshes[key] as ArrayMesh
     var rings: Array = []
     for row in rows:
         rings.append(_section(row[0],row[1],row[2],row[3]))
+    var strip_normals: Array=[]
+    if smooth_length:
+        for i in range(rings.size()-1):
+            var first: Array=rings[i]
+            var second: Array=rings[i+1]
+            var center:=Vector3.ZERO
+            for vertex in first+second:
+                center+=vertex
+            center/=12.0
+            var normals: Array[Vector3]=[]
+            for j in range(6):
+                var k: int=(j+1)%6
+                var a: Vector3=first[j]
+                var b: Vector3=first[k]
+                var c: Vector3=second[k]
+                var d: Vector3=second[j]
+                normals.append(_strip_normal(a,b,c,d,(a+b+c+d)*0.25-center))
+            strip_normals.append(normals)
     var s := SurfaceTool.new()
     s.begin(Mesh.PRIMITIVE_TRIANGLES)
     for i in range(rings.size()-1):
@@ -82,8 +121,17 @@ static func _loft(key: String, rows: Array) -> ArrayMesh:
             var c: Vector3 = second[k]
             var d: Vector3 = second[j]
             var outward := (a+b+c+d)*0.25-center
-            _tri(s,a,b,c,outward)
-            _tri(s,a,c,d,outward)
+            if smooth_length:
+                var current: Vector3=strip_normals[i][j]
+                var previous: Vector3=strip_normals[maxi(0,i-1)][j]
+                var following: Vector3=strip_normals[mini(strip_normals.size()-1,i+1)][j]
+                var near_normal: Vector3=(previous+current).normalized()
+                var far_normal: Vector3=(current+following).normalized()
+                _tri_smooth(s,a,b,c,near_normal,near_normal,far_normal,outward)
+                _tri_smooth(s,a,c,d,near_normal,far_normal,far_normal,outward)
+            else:
+                _tri(s,a,b,c,outward)
+                _tri(s,a,c,d,outward)
     for end in [0,rings.size()-1]:
         var ring: Array = rings[end]
         var center := Vector3.ZERO
@@ -331,7 +379,7 @@ static func build(faction: int = -1, detail: int = 13) -> Node3D:
         hull_rows.insert(1,[-2.05,0.32,0.00,0.66])
         hull_rows.insert(4,[0.03,0.83,-0.28,0.50])
         hull_rows.insert(hull_rows.size()-1,[2.03,0.62,-0.08,0.45])
-    var hull := _part(body,"Hull",_loft("hull:%d"%lod,hull_rows),paint)
+    var hull := _part(body,"Hull",_loft("hull:%d"%lod,hull_rows,lod==13),paint)
     var deck_part := _part(body,"Deck",_loft("deck",[[-2.18,0.14,0.59,0.66],[-1.52,0.49,0.53,0.60],[-0.65,0.70,0.48,0.55],[1.85,0.59,0.44,0.49],[2.08,0.49,0.43,0.48]]),deck)
     var cabin := _node(body,"Bridge")
     var bridge := _part(cabin,"Superstructure",_loft("bridge",[[-1.25,0.30,0.50,0.93],[-0.92,0.48,0.50,1.25],[-0.13,0.49,0.50,1.27],[0.38,0.38,0.50,0.90]]),paint)

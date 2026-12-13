@@ -156,6 +156,29 @@ func verify_surface_finish(actor: Node3D) -> void:
                 check(is_finite(depth) and (depth>0.0005 if front else depth< -0.0005),"continuous visible or embedded finish skin")
     check(panels==29,"all twenty-nine inspection finish surfaces")
 
+func verify_hull_normals(actor: Node3D) -> void:
+    var hull: Mesh=actor.get_node("Body/Hull").mesh
+    var arrays: Array=hull.surface_get_arrays(0)
+    var points: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+    var normals: PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+    check(points.size()==normals.size() and points.size()==288,"exact hero hull vertex budget")
+    # At the same interior section, longitudinal normals match within
+    # a strip while adjacent transverse strips retain different normals.
+    var shared: int=0
+    var creases: int=0
+    for i in range(points.size()):
+        check(normals[i].is_finite() and is_equal_approx(normals[i].length(),1.0),"finite unit hull normal")
+        if not is_equal_approx(points[i].z,-0.75):
+            continue
+        for j in range(i+1,points.size()):
+            if not points[i].is_equal_approx(points[j]):
+                continue
+            if normals[i].dot(normals[j])>0.99999:
+                shared+=1
+            elif normals[i].dot(normals[j])<0.95:
+                creases+=1
+    check(shared>0 and creases>0,"smooth longitudinal joins and preserved transverse chines")
+
 func verify_inspection_equipment(actor: Node3D) -> void:
     var deck: Mesh=actor.get_node("Body/Deck").mesh
     for side in [-1,1]:
@@ -238,6 +261,7 @@ func _run() -> void:
                 verify_deck_contact(actor)
                 verify_surface_finish(actor)
                 verify_inspection_equipment(actor)
+                verify_hull_normals(actor)
             check(actor.has_meta("m02_finish_version")==(lod==13),"no inspection allocation in tactical LODs")
             if lod<13:
                 check((actor.get_meta("m02_paint") as StandardMaterial3D).albedo_texture==null and (actor.get_node("Body/Deck").material_override as StandardMaterial3D).albedo_texture==null,"tactical materials unchanged")
