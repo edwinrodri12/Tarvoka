@@ -3249,6 +3249,11 @@ func _infantry_review_edition() -> String:
         if model_root.has_meta(GuardJawReview.FLAG):
             return "V2 LOD8 · mandíbula (experimental)"
         if model_root.has_meta(GuardFaceFinish.FLAG):
+            # The edition is the live actor's finish, not the last clicked
+            # entry. The separate body readout retains restore instructions.
+            var body_mask:int=GuardBodyPreset.mask(model_root)
+            if body_mask<0:return "V2 LOD8 · acabado no válido"
+            if body_mask>0:return "V2 LOD8 · cuerpo %d/12"%GuardBodyPreset.layer_count(body_mask)
             return "V2 LOD8 · protección facial (revisión)"
         if model_root.has_meta(GuardArmorFinish.FLAG):
             return "V2 LOD8 · blindaje y mochila (revisión)"
@@ -4549,7 +4554,15 @@ func _infantry_pose_tick(t: float, kind: String) -> void:
         P06Models.pose_model(_role,model_root,kind,t,Vector2i(0,-1))
 
 func _infantry_play(kind: String) -> void:
-    if not InfantryV1.supports(_role) or model_root==null:
+    if not InfantryV1.supports(_role) or not is_instance_valid(model_root) or model_root.is_queued_for_deletion():
+        return
+    if _role=="line" and model_root.get_meta(GuardGripReview.FLAG,false)==true and InfantryV1.damage_stage(model_root)>=4:
+        # The physical Guard rig treats D4 as terminal. Do not announce or
+        # schedule a living animation which the rig deliberately ignores.
+        if _infantry_tween!=null and _infantry_tween.is_valid():
+            _infantry_tween.kill()
+        _infantry_tween=null
+        if status_label!=null:status_label.text="Guardia · D4 destruido · restaurar D0"
         return
     if _role=="infantry_medic":
         _medic_cancel_spin()
