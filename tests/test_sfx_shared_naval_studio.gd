@@ -104,6 +104,19 @@ func _run() -> void:
     # completed animation. Native player teardown must retire its stream.
     studio.call("_display_role","patrol")
     started.clear()
+    # Role changes preserve the selected D4 state. A sunk hull must not
+    # restart its motor until the actual Studio damage control repairs it.
+    var patrol_model:=studio.get("model_root") as Node3D
+    if not is_instance_valid(patrol_model):
+        push_error("Shared naval SFX: missing patrol model before teardown")
+        quit(1)
+        return
+    check(int(patrol_model.get_meta("patrol_damage",-1))==4,"role return preserves D4")
+    studio.call("_patrol_studio_play","move")
+    check(studio.get("_patrol_tween")==null and started.is_empty(),"sunk patrol cannot restart motor")
+    studio.call("_patrol_studio_damage",0)
+    check(int(patrol_model.get_meta("patrol_damage",-1))==0,"real Studio repair restores D0")
+    check(started.is_empty(),"repair does not play a motor")
     studio.call("_patrol_studio_play","move")
     var active_tween: Tween=studio.get("_patrol_tween") as Tween
     if active_tween==null:
