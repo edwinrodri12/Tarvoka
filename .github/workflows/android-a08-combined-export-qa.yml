@@ -21,6 +21,10 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
       - name: Verify exact approved A08 source closure and test audit
         run: |
           set -euo pipefail
