@@ -16,6 +16,7 @@ import subprocess
 import sys
 
 from run_isolated_godot_qa import run
+from a06_qa_matrix import execute_matrix, ENGINE_ERROR
 
 ROOT = Path(__file__).resolve().parents[1]
 SUITES = [
@@ -64,6 +65,8 @@ SOURCE_PATHS = [
     "tools/review_a08_production.py",
     "tools/run_isolated_godot_qa.py",
     "tools/run_a06_combined_qa.py",
+    "tools/a06_qa_matrix.py",
+    "tools/test_a06_qa_matrix.py",
 ] + [p for p, _ in SUITES]
 
 
@@ -113,6 +116,10 @@ def main():
                           "raster_gates": ["A06 exact repair", "A08 strict 7-angle RGBA"]}, indent=2))
         return 0
     try:
+        OUT.mkdir(parents=True, exist_ok=True)
+        final_receipt = OUT / "receipt.json"
+        final_receipt.unlink(missing_ok=True)
+        (OUT / "matrix.json").unlink(missing_ok=True)
         if not args.source or not re.fullmatch(r"[0-9a-f]{40}", args.source):
             raise ValueError("An exact --source commit is required")
         actual = command(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
@@ -128,9 +135,6 @@ def main():
         if not version.startswith("4.3.stable."):
             raise ValueError("Expected Godot 4.3 stable, got " + version)
         before = hashes()
-        OUT.mkdir(parents=True, exist_ok=True)
-        final_receipt = OUT / "receipt.json"
-        final_receipt.unlink(missing_ok=True)
         # Clean only known generated evidence, never repository resources.
         for folder in ("a06-transport", "a06-live", "a08-production"):
             p = ROOT / "build/qa" / folder
@@ -139,18 +143,38 @@ def main():
         env = dict(os.environ, TARVOKA_QA_SOURCE=actual, LIBGL_ALWAYS_SOFTWARE="1")
         mechanical = command([node, "tools/test_a06_mechanical_contract.cjs"], capture_output=True, text=True, env=env)
         (OUT / "mechanical.json").write_text(mechanical.stdout)
-        imported = command([godot, "--headless", "--editor", "--path", str(ROOT), "--import", "--quit"],
-                           capture_output=True, text=True, env=env, timeout=600)
+        imported = subprocess.run([godot, "--headless", "--editor", "--path", str(ROOT), "--import", "--quit"],
+                           cwd=ROOT,
+                           capture_output=True, text=True, env=env, timeout=600, check=False)
         log = imported.stdout + "\n" + imported.stderr
         (OUT / "import.log").write_text(log)
-        if re.search(r"SCRIPT ERROR:|Parse Error:|Import failed", log, re.I):
+        if imported.returncode or ENGINE_ERROR.search(log):
             raise ValueError("Godot import failed")
-        if run(ROOT, godot, [p for p, _ in SUITES], timeout=600, base_env=env,
-               renderer="gl_compatibility", requirements=SUITES):
-            raise ValueError("A combined native suite failed")
-        a06 = verify_a06_rasters(actual)
-        command([sys.executable, "tools/review_a08_production.py"], env=env)
-        if hashes() != before:
+        def invoke(path, receipt):
+            return run(ROOT, godot, [path], timeout=600, base_env=env,
+                       renderer="gl_compatibility", requirements=[(path, receipt)])
+        results = execute_matrix(SUITES, invoke, OUT / "logs")
+        raster_results = {}
+        a06 = {}
+        for label in ("a06", "a08"):
+            try:
+                if label == "a06":
+                    a06 = verify_a06_rasters(actual)
+                else:
+                    audit = subprocess.run([sys.executable, "tools/review_a08_production.py"],
+                                           cwd=ROOT, env=env, capture_output=True, text=True)
+                    (OUT / "a08-raster.log").write_text(audit.stdout + "\n" + audit.stderr)
+                    if audit.returncode:
+                        raise ValueError("A08 strict raster gate failed")
+                raster_results[label] = {"passed": True}
+            except (ValueError, OSError, KeyError, AssertionError) as error:
+                raster_results[label] = {"passed": False, "error": str(error)}
+        (OUT / "matrix.json").write_text(json.dumps({"source_commit": actual,
+            "engine": version, "suites": results, "raster_gates": raster_results}, indent=2)+"\n")
+        if not all(r["passed"] for r in results) or not all(r["passed"] for r in raster_results.values()):
+            raise ValueError("One or more native suites or strict raster gates failed; see matrix.json")
+        if hashes() != before or command(["git", "status", "--porcelain", "--untracked-files=no"],
+                                         capture_output=True, text=True).stdout.strip():
             raise ValueError("Source changed during QA")
         final_receipt.write_text(json.dumps({"source_commit": actual, "engine": version,
             "source_sha256": before, "a06_raster": a06, "suites": SUITES,
