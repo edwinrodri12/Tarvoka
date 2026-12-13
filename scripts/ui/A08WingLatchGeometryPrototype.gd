@@ -38,6 +38,32 @@ static func _tri(vertices:PackedVector3Array,triangles:Array[Vector3i],a:int,b:i
     var normal:Vector3=(vertices[b]-vertices[a]).cross(vertices[c]-vertices[a])
     triangles.append(Vector3i(a,c,b) if normal.dot(outward)>0.0 else Vector3i(a,b,c))
 
+# TriangleMesh readback may reorder faces or rotate their starting vertex.
+# Match the exact oriented triangle multiset, not its serialization order.
+# No epsilon, reverse winding, missing face or duplicate face is accepted.
+static func _face_key(a:int,b:int,c:int)->Vector3i:
+    if b<a and b<c:return Vector3i(b,c,a)
+    if c<a and c<b:return Vector3i(c,a,b)
+    return Vector3i(a,b,c)
+
+static func _readback_matches(expected:PackedVector3Array,actual:PackedVector3Array)->bool:
+    if expected.size()!=actual.size() or expected.size()%3!=0:return false
+    var ids:Dictionary={}
+    for p in expected:
+        if not ids.has(p):ids[p]=ids.size()
+    var counts:Dictionary={}
+    for i in range(0,expected.size(),3):
+        var key:=_face_key(ids[expected[i]],ids[expected[i+1]],ids[expected[i+2]])
+        counts[key]=int(counts.get(key,0))+1
+    for i in range(0,actual.size(),3):
+        if not ids.has(actual[i]) or not ids.has(actual[i+1]) or not ids.has(actual[i+2]):return false
+        var key:=_face_key(ids[actual[i]],ids[actual[i+1]],ids[actual[i+2]])
+        var count:int=int(counts.get(key,0))
+        if count<=0:return false
+        if count==1:counts.erase(key)
+        else:counts[key]=count-1
+    return counts.is_empty()
+
 static func _build(part:MeshInstance3D,support:MeshInstance3D)->Dictionary:
     if part==null or support==null:return _rejected("missing node")
     if not part.mesh is ArrayMesh or not support.mesh is ArrayMesh:return _rejected("source mesh type",{"part":str(part.mesh),"support":str(support.mesh)})
@@ -113,7 +139,8 @@ static func _build(part:MeshInstance3D,support:MeshInstance3D)->Dictionary:
     st.generate_normals()
     var mesh:=st.commit()
     if mesh==null:return _rejected("mesh commit")
-    if mesh.get_faces()!=expected:return _rejected("render face readback",{"actual":mesh.get_faces().size(),"expected":expected.size()})
+    var actual_faces:PackedVector3Array=mesh.get_faces()
+    if not _readback_matches(expected,actual_faces):return _rejected("render oriented face readback",{"actual":actual_faces.size(),"expected":expected.size()})
     return {"mesh":mesh,"proof":{"triangles":TRIANGLES,"vertices":points.size(),"edges":edges.size(),"closed":true,"signed_volume":volume,"support_samples":samples,"support_error":max_error,"minimum_seat":min_seat,"minimum_floor":min_floor,"recess_depth":OFFSET[2]-OFFSET[4],"width":half.x*2.0,"length":half.y*2.0}}
 
 static func apply(root:Node3D)->bool:
