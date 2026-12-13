@@ -257,6 +257,29 @@ func check_lower_hull_details(candidate:Node3D)->void:
                     outer+=1
             check(inner>0 and outer>0,"actual lower hull fitting intersects solid and projects out")
 
+func check_stern_ladder(candidate:Node3D)->void:
+    var ship:Node3D=candidate.get_node("Buque")
+    var group:Node3D=ship.get_node("AcabadoInspeccionV16")
+    var rear:MeshInstance3D=ship.get_node("BloquePopa")
+    var rear_bounds:AABB=bounds_in(rear,ship)
+    var rails:Array[AABB]=[]
+    for side in [-1,1]:
+        var rail:MeshInstance3D=group.get_node("GuiaEscaleraPopaV16_%d"%side)
+        closed(rail,12)
+        var bounds:AABB=bounds_in(rail,ship)
+        rails.append(bounds)
+        check(bounds.intersects(rear_bounds) and bounds.end.z>rear_bounds.end.z,"ladder rail seated in stern")
+        for panel_side in [-1,1]:
+            var panel:MeshInstance3D=group.get_node("PanelEspejo_%d"%panel_side)
+            check(not bounds.intersects(bounds_in(panel,ship)),"rail clear of existing rear grille")
+    for i in range(4):
+        var rung:MeshInstance3D=group.get_node("PeldañoPopaV16_%d"%i)
+        closed(rung,12)
+        var bounds:AABB=bounds_in(rung,ship)
+        check(bounds.intersects(rails[0]) and bounds.intersects(rails[1]),"rung contacts both rails")
+        check(bounds.position.z>rear_bounds.end.z,"rung projects beyond stern face")
+        check(bounds.position.x> -0.215 and bounds.end.x<0.215,"rung clear of rear panels")
+
 func check_polished_scars(candidate:Node3D)->void:
     var ship:Node3D=candidate.get_node("Buque")
     for side in [-1,1]:
@@ -535,6 +558,7 @@ func _run()->void:
                 check_surface_finish(original,candidate)
                 check_glazing(original,candidate)
                 check_polished_scars(candidate)
+                check_stern_ladder(candidate)
                 var group:Node3D=candidate.get_node("Buque/AcabadoInspeccionV16")
                 check(group.get_child_count()>60,"substantial fitted geometry")
                 for side in [-1,1]:
