@@ -454,6 +454,7 @@ var _guard_face_saved_viewport: Vector2i=Vector2i.ZERO
 var _guard_grip_panel: VBoxContainer
 var _guard_body_readout:Label
 var _guard_integral_action:Button
+var _guard_integral_mask_action:Button
 var _guard_body_readout_clock:float=0.0
 var _logistic_v95_requested: bool = false
 var _logistic_v95_panel: VBoxContainer
@@ -1117,7 +1118,7 @@ func _guard_web_controls_snapshot()->Dictionary:
     result["arm_textile"]=_guard_lower_extra_evidence(GuardArmTextileReview.PIECES,GuardArmTextileReview.FLAG)
     result["last_arm_textile_selection"]=_guard_arm_textile_click_receipt
     result["last_body_preset_selection"]=_guard_body_preset_click_receipt
-    result["integral_preset"]={"available":_guard_face_focus_available() and GuardIntegralReview.eligible(model_root),"owned":is_instance_valid(model_root) and model_root.has_meta(GuardIntegralReview.FLAG)}
+    result["integral_preset"]={"available":_guard_face_focus_available() and GuardIntegralReview.eligible(model_root),"owned":is_instance_valid(model_root) and model_root.has_meta(GuardIntegralReview.FLAG),"masked":is_instance_valid(model_root) and model_root.has_meta(GuardIntegralReview.Lower.FLAG)}
     result["body_preset"]={"actor":str(model_root.get_instance_id()) if is_instance_valid(model_root) else "","mask":GuardBodyPreset.mask(model_root),"full_mask":GuardBodyPreset.FULL,"active":is_instance_valid(model_root) and model_root.has_meta(GuardBodyPreset.FLAG),"available":_guard_face_focus_available()}
     var ancestor: Node=_guard_grip_panel.get_parent()
     while ancestor!=null:
@@ -1148,6 +1149,7 @@ func _guard_web_controls_snapshot()->Dictionary:
             "Mangas PBR": key="arm_textile"
             "Cuerpo completo · acabado": key="body_preset"
             "Acabado integral · aplicar","Integral · restaurar": key="integral_review"
+            "Máscara integral · comparar","Máscara integral · restaurar": key="integral_mask"
             "Casco curvo · comparar": key="head_compare"
             "Carcasa y cuello · comparar": key="shell_compare"
             "Acabado de máscara · comparar": key="mask_surface"
@@ -1185,6 +1187,11 @@ func _guard_body_readout_refresh()->void:
     if is_instance_valid(_guard_integral_action):
         var label:String="Integral · restaurar" if is_instance_valid(model_root) and model_root.has_meta(GuardIntegralReview.FLAG) else "Acabado integral · aplicar"
         if _guard_integral_action.text!=label:_guard_integral_action.text=label
+    if is_instance_valid(_guard_integral_mask_action):
+        var owned:bool=_guard_face_focus_available() and GuardIntegralReview.eligible(model_root) and model_root.has_meta(GuardIntegralReview.FLAG)
+        _guard_integral_mask_action.disabled=not owned
+        var mask_label:String="Máscara integral · restaurar" if owned and model_root.has_meta(GuardIntegralReview.Lower.FLAG) else "Máscara integral · comparar"
+        if _guard_integral_mask_action.text!=mask_label:_guard_integral_mask_action.text=mask_label
 
 func _guard_body_readout_tick(delta:float)->void:
     if not is_instance_valid(_guard_body_readout) or not _guard_body_readout.is_visible_in_tree():return
@@ -1896,6 +1903,16 @@ func _guard_integral_review_button()->void:
     if status_label!=null:status_label.text="Guardia · combinación integral anterior restaurada" if restored else "Guardia · vuelve a protección facial o revisa las capas activas"
     if restored and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
 
+func _guard_integral_mask_button()->void:
+    if not _guard_face_focus_available() or not GuardIntegralReview.eligible(model_root) or not model_root.has_meta(GuardIntegralReview.FLAG):return
+    var enabled:bool=not model_root.has_meta(GuardIntegralReview.Lower.FLAG)
+    var accepted:bool=GuardIntegralReview.mask_select(model_root,enabled)
+    _guard_body_readout_refresh()
+    if status_label!=null:
+        if not accepted:status_label.text="Guardia · revisa primero las capas integrales activas"
+        else:status_label.text="Guardia · protección mandibular integral" if enabled else "Guardia · rostro integral original restaurado"
+    if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
+
 func _studio_apply_medical_entry_view(value: String)->bool:
     if _role!="infantry_medic" or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
         return false
@@ -2130,6 +2147,9 @@ func _install_unified_studio_navigation() -> void:
     body_preset_button.tooltip_text="Activa los doce acabados o recupera la selección que tenías antes."
     _guard_integral_action=_button(_guard_grip_panel,"Acabado integral · aplicar",_guard_integral_review_button)
     _guard_integral_action.tooltip_text="Aplica cuerpo, casco, cuello, orejeras y cristal. Vuelve a pulsar para recuperar tu combinación anterior."
+    _guard_integral_mask_action=_button(_guard_grip_panel,"Máscara integral · comparar",_guard_integral_mask_button)
+    _guard_integral_mask_action.disabled=true
+    _guard_integral_mask_action.tooltip_text="Comparación reversible de las placas mandibulares. Disponible con el acabado integral activo; no cambia la variante por defecto."
     _guard_body_readout=_title(_guard_grip_panel,"Acabados · activa protección facial",12)
     _guard_body_readout.name="GuardiaAcabadosActivos"
     _guard_body_readout.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -3310,7 +3330,7 @@ func _infantry_review_edition() -> String:
             # entry. The separate body readout retains restore instructions.
             var body_mask:int=GuardBodyPreset.mask(model_root)
             if body_mask<0:return "V2 LOD8 · acabado no válido"
-            if body_mask==GuardBodyPreset.FULL and not GuardIntegralReview.evidence(model_root).is_empty():return "V2 LOD8 · acabado integral"
+            if body_mask==GuardBodyPreset.FULL and not GuardIntegralReview.evidence(model_root).is_empty():return "V2 LOD8 · integral con máscara" if model_root.has_meta(GuardIntegralReview.Lower.FLAG) else "V2 LOD8 · acabado integral"
             if body_mask>0:return "V2 LOD8 · cuerpo %d/12"%GuardBodyPreset.layer_count(body_mask)
             return "V2 LOD8 · protección facial (revisión)"
         if model_root.has_meta(GuardArmorFinish.FLAG):
