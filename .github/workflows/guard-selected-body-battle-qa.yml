@@ -6,7 +6,11 @@ on:
       - 'scripts/ui/BattleTerrain3D.gd'
       - 'scripts/ui/Battle3DMapView.gd'
       - 'scripts/ui/InfantryGuard*.gd'
-      - 'tests/test_guard_selected_body_battle.gd'
+      - 'tests/test_guard*.gd'
+      - 'scripts/ui/BastionStudioAdapter.gd'
+      - 'scripts/ui/InfantryFamilyV1.gd'
+      - 'scripts/ui/InfantrySculptFinishV2.gd'
+      - 'scripts/ui/UnitModels3D.gd'
       - '.github/workflows/guard-selected-body-battle-qa.yml'
   workflow_dispatch:
 concurrency:
@@ -17,7 +21,7 @@ permissions:
 jobs:
   native:
     runs-on: ubuntu-22.04
-    timeout-minutes: 12
+    timeout-minutes: 23
     steps:
       - uses: actions/checkout@v4
       - name: Install Godot 4.3 and Mesa
@@ -33,7 +37,8 @@ jobs:
           set -euo pipefail
           mkdir -p build/qa/guard-selected-body-battle
           export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
-          sha256sum scripts/ui/InfantryGuard*.gd scripts/ui/BattleTerrain3D.gd scripts/ui/Battle3DMapView.gd scripts/ui/InfantryGroundContact.gd scripts/ui/UnitModels3D.gd tests/test_guard*.gd > build/qa/guard-selected-body-battle/source.sha256
+          test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
+          sha256sum scripts/ui/InfantryGuard*.gd scripts/ui/BattleTerrain3D.gd scripts/ui/Battle3DMapView.gd scripts/ui/BastionStudioAdapter.gd scripts/ui/InfantryFamilyV1.gd scripts/ui/InfantrySculptFinishV2.gd scripts/ui/InfantryGroundContact.gd scripts/ui/UnitModels3D.gd tests/test_guard*.gd > build/qa/guard-selected-body-battle/source.sha256
           timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/guard-selected-body-battle/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/guard-selected-body-battle/import.log; then exit 1; fi
           timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_guard_selected_body_battle.gd 2>&1 | tee build/qa/guard-selected-body-battle/native.log
@@ -64,9 +69,44 @@ jobs:
           assert x0<=x2<x3<=x1 and y0<=y2<y3<=y1
           assert r['report']['detailed']==8 and r['report']['visible']==9 and r['report']['hidden_enemies']==1
           PY
+      - name: Certify same-commit Studio preset, eight factions, animation and resource budget
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
+          out=build/qa/guard-body-preset
+          mkdir -p "$out"
+          sha256sum scripts/ui/InfantryGuard*.gd scripts/ui/BastionStudioAdapter.gd tests/test_guard*.gd > "$out/source.sha256"
+          cp build/qa/guard-selected-body-battle/import.log "$out/import.log"
+          timeout 420s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_guard_body_preset.gd 2>&1 | tee "$out/native.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/native.log"; then exit 1; fi
+          grep -Fq 'PASS GUARD BODY PRESET' "$out/native.log"
+          sha256sum -c "$out/source.sha256"
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          from PIL import Image
+          p=Path('build/qa/guard-body-preset')
+          r=json.loads((p/'receipt.json').read_text())
+          assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0 and r['native_button'] is True
+          assert [x['faction'] for x in r['rows']]==list(range(8))
+          assert all(x['atomic_rollback'] and x['warm_exact'] and x['manual_edit_restored'] and x['rollback_banks']==12 and x['reverse_rollback'] is True for x in r['rows'])
+          assert all(x['texture_sets']==13 and x['texture_count']==39 and x['texture_bytes']==1987895 and x['warm_texture_reuse'] is True for x in r['rows'])
+          assert all(x['animation']['passed'] is True and x['animation']['poses']==72 and x['animation']['damage_states']==5 and x['animation']['max_wrist']<1e-5 and x['animation']['max_elbow']<1e-5 for x in r['rows'])
+          lifecycle=r['lifecycle']
+          assert lifecycle['head_steps']==3 and all(lifecycle[k] is True for k in ('faction_reset','lod_reset','role_isolation'))
+          pair=r['paired']
+          assert pair['shared_textures']==pair['first_retained']==pair['peer_retained']==0
+          assert pair['peer_live']==pair['peer_tracked'] and pair['peer_tracked']>=39 and pair['combined_payload_bytes']==3975790
+          a,b,c=[Image.open(p/f'body_{k}.png').convert('RGBA') for k in ('original','candidate','restored')]
+          assert a.tobytes()==c.tobytes() and a.tobytes()!=b.tobytes()
+          print('PASS independent full body raster and eight faction rollback receipts')
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: guard-selected-body-battle
-          path: build/qa/guard-selected-body-battle/
+          path: |
+            build/qa/guard-selected-body-battle/
+            build/qa/guard-body-preset/
           if-no-files-found: warn
