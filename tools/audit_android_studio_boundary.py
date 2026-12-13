@@ -51,9 +51,7 @@ def forbidden_resource(name):
     if parts[0] == "tests" or parts[:2] == ("assets", "tests"):
         return True
     # Disposable lifecycle reference/receipts are never game assets.
-    if parts[0] in ("lifecycle-input", "artifacts") or leaf in (
-            "battle-reference.json", "battle-reference.sha256",
-            "pending-reference.json", "pending-reference.sha256"):
+    if parts[0] in ("lifecycle-input", "artifacts") or leaf in ("battle-reference.json", "battle-reference.sha256", "pending-reference.json", "pending-reference.sha256"):
         return True
     if any(part.startswith("qa_android_") for part in parts):
         return True
@@ -67,6 +65,64 @@ def forbidden_resource(name):
         if compiled and ("Studio" in compiled[1] or compiled[1] in G11_LAB_SOURCES):
             return True
     return False
+
+
+REMAP_PATH = re.compile(r'^path(?:\.[A-Za-z0-9_.-]+)?\s*=\s*"res://([^"\r\n]+)"\s*$')
+REMAP_KEY = re.compile(r'^path(?:\.[^\s=]*)?\s*=')
+MAX_REMAP_BYTES = 65536
+
+
+def remap_targets(raw, name):
+    """Read the exported Godot 4.3 remap format, not the editor import cache."""
+    require(len(raw) <= MAX_REMAP_BYTES, "Oversized remap: " + name)
+    try:
+        text = raw.removesuffix(b"\0").decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError("Invalid remap encoding: " + name) from exc
+    require("\0" not in text, "Unexpected NUL in remap: " + name)
+    section = None
+    seen_section = False
+    targets = {}
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1]
+            if section == "remap":
+                require(not seen_section, "Duplicate remap section: " + name)
+                seen_section = True
+            continue
+        if section != "remap" or not REMAP_KEY.match(line):
+            continue
+        match = REMAP_PATH.fullmatch(line)
+        require(match is not None, "Invalid remap path: " + name)
+        target = match[1]
+        key = line.split("=", 1)[0].strip()
+        require(key not in targets, "Duplicate remap path: " + name)
+        require("\\" not in target and all(part not in ("", ".", "..") for part in target.split("/"))
+                and not target.endswith((".remap", ".import")) and not forbidden_resource(target),
+                "Unsafe remap target: " + name)
+        targets[key] = target
+    require(bool(targets), "Missing remap path: " + name)
+    return tuple(targets.values())
+
+
+def verify_apk_remaps(archive):
+    """Check every exported remap/import target exists as nonempty APK data."""
+    entries = {}
+    for item in archive.infolist():
+        for name in resource_names([item.filename], True):
+            require(name not in entries, "Duplicate normalized project resource path")
+            entries[name] = item
+    checked = 0
+    for name, item in entries.items():
+        if not name.endswith((".remap", ".import")):
+            continue
+        require(item.file_size <= MAX_REMAP_BYTES, "Oversized remap: " + name)
+        for target in remap_targets(archive.read(item), name):
+            require(target in entries and entries[target].file_size > 0,
+                    "Missing or empty remap target: " + name + " -> " + target)
+        checked += 1
+    return checked
 
 
 def inspect(path, apk=False):
@@ -89,7 +145,8 @@ def inspect(path, apk=False):
         if apk:
             require("AndroidManifest.xml" in all_names, "Missing APK manifest")
             require("project.binary" in names, "Missing compiled Godot project configuration")
-            print(f"PASS Android playable APK boundary: {len(names)} resources; Main scene; 9 baked HQ sprites; no studio/QA source")
+            remaps = verify_apk_remaps(archive)
+            print(f"PASS Android playable APK boundary: {len(names)} resources; Main scene; 9 baked HQ sprites; {remaps} remaps/imports resolved; no studio/QA source")
         else:
             print(f"PASS Android studio boundary: {len(names)} entries; 9 baked HQ sprites; no studio/QA source")
         return names
