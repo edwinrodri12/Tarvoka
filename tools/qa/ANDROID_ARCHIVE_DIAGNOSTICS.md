@@ -406,3 +406,75 @@ matches certified artifact 16662070648, SHA
 Independent evidence posted to PR #1737 comment 7669196671.
 No surface recovery claim until actual control/patched results.
 No new CI or production edits. Preserve the existing visual gate.
+
+
+### Local universal APK validation — 13 December 2026
+
+After the real signed AAB preflight succeeds, obtain a local universal
+APK set using the same pinned bundletool and an independent disposable
+QA signing certificate (never the upload key or production signing
+key). Check the resulting archive from the trusted local build:
+
+```sh
+python tools/qa/audit_android_generated_universal.py TARVOKA.aab QA.apks \
+  --bundletool bundletool-all-1.18.3.jar \
+  --bundletool-sha256 "$BUNDLETOOL_SHA" \
+  --upload-certificate-sha256 "$EXPECTED_UPLOAD_CERT_SHA256" \
+  --apk-qa-certificate-sha256 "$EXPECTED_QA_APK_CERT_SHA256" \
+  --previous-version-code "$PREVIOUS_VERSION_CODE" \
+  --preflight commercial-preflight-001 \
+  --sdk-tools "$ANDROID_HOME/build-tools/35.0.0"
+```
+
+This gate requires the two certificate pins to be distinct. It verifies
+the complete prior receipt transaction, exact AAB/native inventory
+and bytes against the APK, binary manifest policy equality, ELF and
+stored 16 KiB ZIP alignment, actual SDK apksigner v2 verification and
+zipalign -c -P 16 4, with final input and receipt hashes. The narrow
+contract expects a base-only native inventory and a universal APK set
+containing toc.pb and universal.apk; rejects split sets, unexpected
+native modules/ABIs, compression and ambiguous ZIP paths. It does not
+parse toc.pb, generate the APK set, certify its provenance, compare
+all DEX/assets, certify Play-generated split delivery or installation.
+SDK executable file hashes are recorded, not a complete toolchain
+attestation. Trusted checkout/tools and stable inputs required.
+Future actual APK set or bundletool layout drift must be investigated,
+not handled by weakening the gate.
+
+Implementation 5e9102bd1c9ae0f8ece6a0bf3a529eda6c745800,
+tests da421c81ee2936dc26f806130d91dd9a57d4231c.
+Local git hash-object equals remote blobs
+6b1702a3c2ca800191618036ce8a51f57eb21f86 and
+874c978048e130746c4e4cf0a4c720da790eed82.
+Six new methods PASS, all 24 commercial methods PASS in both ordinary
+Python and -O. Pure ZIP checks exercised with actual candidate
+libraries from 16664693809 and real experimental unsigned APK
+201daeaff8806478dafa0a1f59e3f2790a9434108365e220ad6aa59a7ab639f8:
+native payload equality PASS against synthetic ZIP bundle, control
+a9cce9e0f1754da086c03574c781e8d156a609f7a6c9e8008fbcd51ddfa8ed67
+rejected, exact APK set extraction PASS. Those archives were local
+fixtures, not a real bundletool build. External gate, parser and SDK
+calls mocked in orchestration tests. No real signed AAB, SDK or
+bundletool available locally, no release or SDK PASS claim.
+
+### PR #1748 fresh lifecycle export — 13 December 2026
+
+Run 49086979345 build-once job 150994604326 SUCCESS. Independent
+artifact verification: evidence 16666135422 SHA
+088dda2c849afc15be2a711eb021dd7d83c5f0888a3e84a4e9f8eca364f03784;
+APK set 16666120478 SHA
+868461ed2e12f7ced4acbc53cc277a0c24441e17d8f8348490e93f81607a5263.
+Both downloaded, CRC intact. Actual checkout 5c6281ada944bb04d1c0181554a73a926d2f6438
+is GitHub merge ref of head 7fd32cc6 into base 152393b8, not the head
+itself. APK SHA e32af87f039b45fa780eea984407fe605b9890e637afe6a9015d45ff8b99f293,
+33,974,439 bytes, 1316 entries CRC intact, x86_64 playableqa SDK21/34.
+Battle reference and 13-file main-source manifest exactly match
+certified historical archive 16662070648. Pending reference SHA
+a56c4180388b739c6bec6ad6b128095cc390fcfe3da37e0e173df6c55b4e67f6
+matches the new receipt. Posted PR comment 7669252886.
+Five runtime jobs queued at discovery. Rules run 49086979362 running.
+Godot 4.6.3 archived migration run 49087244657 started: source save
+pins and official desktop engine setup passed; disposable import running.
+EGL comparison, signed native pair, API21 stub, remaining integration
+gates not yet certified. No duplicate workflows, production edits or
+merge. Resume on the new runtime and migration evidence.
