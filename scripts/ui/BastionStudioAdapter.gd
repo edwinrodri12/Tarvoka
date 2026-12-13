@@ -9498,7 +9498,7 @@ func _m02_play(kind: String) -> void:
     var seconds: float=2.0 if kind=="sink" else 1.15
     _sfx_preview_begin("missile_boat",kind,seconds)
     if kind in ["impact","sink"] and stage>=3:
-        _sfx_preview_bind_fire("Fire",0.0)
+        _sfx_preview_bind_fire("Fire",0.20 if kind=="impact" else 0.0)
         _sfx_preview_tick(0.0)
     _m02_tween=create_tween()
     _m02_tween.tween_method(Callable(self,"_m02_tick").bind(actor,kind,stage),0.0,1.0,seconds)
