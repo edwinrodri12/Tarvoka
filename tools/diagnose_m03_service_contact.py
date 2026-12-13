@@ -118,7 +118,7 @@ def polygon_clearance(shell,contact):
     if clear<=0:return clear
     return min(clear,min(segment_clearance(a,b,c,d) for a,b in segments(p) for c,d in segments(shell)))
 
-def classify(data,diagnosis):
+def classify(data,diagnosis,allowed_pairs=None):
     rows={r["path"]:r for r in data["parts"]}
     cabin=rows["Superestructura"]
     top=topology(cabin["vertices"])
@@ -126,7 +126,10 @@ def classify(data,diagnosis):
     out=[]
     for item in diagnosis["candidate_pairs"]:
         a,b=item["left"],item["right"]
-        need(a.startswith("AcabadoNavalV16/TapaServicio_") and b.startswith("AcabadoSuperestructuraV110/MarcoServicioPopa_"),"unexpected contact path")
+        if allowed_pairs is None:
+            need(a.startswith("AcabadoNavalV16/TapaServicio_") and b.startswith("AcabadoSuperestructuraV110/MarcoServicioPopa_"),"unexpected contact path")
+        else:
+            need((a,b) in allowed_pairs,"unexpected contact path")
         polys=[]
         for ta in faces(rows[a]):
             for tb in faces(rows[b]):

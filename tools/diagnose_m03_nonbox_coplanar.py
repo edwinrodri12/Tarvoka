@@ -80,7 +80,7 @@ def face_overlap(a,b):
     area=abs(signed_area(poly)) if len(poly)>=3 else 0.
     return area if area>AREA_EPS else 0.
 
-def audit_geometry(data):
+def audit_geometry(data,include_box_pairs=False):
     rows=data["parts"]
     need(data["visible"]==data["included"]+len(data["excluded"]) and data["included"]==len(rows),"coverage inventory")
     paths=[r["path"] for r in rows]+[r["path"] for r in data["excluded"]]
@@ -101,7 +101,7 @@ def audit_geometry(data):
     count=box_excluded=broad=0
     hits=[]
     for left,right in itertools.combinations(entries,2):
-        if left[1] and right[1]:
+        if left[1] and right[1] and not include_box_pairs:
             box_excluded+=1
             continue
         count+=1
@@ -170,6 +170,9 @@ class GeometryContract(unittest.TestCase):
         self.assertEqual(result["box_box_excluded"],1)
         self.assertEqual(result["eligible_mesh_pairs"],2)
         self.assertEqual(len(result["candidate_pairs"]),2)
+        all_pairs=audit_geometry(data,include_box_pairs=True)
+        self.assertEqual(all_pairs["box_box_excluded"],0)
+        self.assertEqual(len(all_pairs["candidate_pairs"]),3)
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
