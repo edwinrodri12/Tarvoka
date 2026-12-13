@@ -385,7 +385,16 @@ func _check_muted_bus_lifecycle() -> void:
     check(not audio._weather.playing and audio._weather.stream==null,"muted ambience releases stream")
     check(audio.scope_epoch()==epoch,"environment mute preserves combat receipt epoch")
     AudioServer.set_bus_mute(fx,false)
-    check(not audio.play_cue("engine_wheeled",-20.0,0.32).is_empty(),"unmuted effects regain playback")
+    var resumed: Dictionary=audio.play_cue("engine_wheeled",-20.0,0.32)
+    check(not resumed.is_empty(),"unmuted effects regain playback")
+    if not resumed.is_empty():
+        var voice: AudioStreamPlayer=audio.get("_voices")[resumed["index"]]
+        AudioServer.set_bus_mute(fx,true)
+        audio._process(0.01)
+        check(not voice.playing,"muting active effects releases finite voice")
+        AudioServer.set_bus_mute(fx,false)
+        audio._process(0.01)
+        check(not voice.playing,"unmute does not resurrect stale effect")
     AudioServer.set_bus_mute(env,false)
     audio.set_weather("clear",true,"temperate")
     check(audio._weather.playing,"ambience resumes from same public state")

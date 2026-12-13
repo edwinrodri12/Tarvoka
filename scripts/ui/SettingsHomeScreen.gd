@@ -3,7 +3,7 @@ class_name TarvokaSettingsHomeScreen
 
 # A standalone, read-only-until-tapped settings dashboard for Home.
 # All real changes use Main.gd's original saved preferences handlers.
-# No new settings file, combat rule or second source of truth.
+# Sound sliders own a separate versioned audio config, never a battle rule or save.
 signal close_requested
 signal setting_requested(key: String)
 
@@ -16,6 +16,7 @@ const TAB_NAMES := ["PANTALLA","RENDIMIENTO","CONTROLES","INFORMACIÓN","SONIDO"
 var sound_panel: VBoxContainer
 var sound_levels: Dictionary={}
 var sound_labels: Dictionary={}
+var sound_save_notice: Label
 var category_buttons: Array[Button] = []
 var setting_buttons: Dictionary = {}
 var category_index := 0
@@ -142,6 +143,8 @@ func _ready() -> void:
         sound_levels[key]=slider
         sound_labels[key]=label
         slider.value_changed.connect(_sound_level_changed.bind(key))
+    sound_save_notice=_label(sound_panel,"Volumen aplicado; no se pudo guardar. Intenta cambiarlo de nuevo.",12,Chrome.GOLD)
+    sound_save_notice.hide()
     info_panel = PanelContainer.new()
     info_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     info_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -203,7 +206,9 @@ func sync_from(board: Control, minimap_preference: bool) -> void:
     _refresh()
 
 func _sound_level_changed(value: float,key: String) -> void:
-    if not SfxMixer.set_level(key,int(value)):
+    var saved: bool=SfxMixer.set_level(key,int(value))
+    sound_save_notice.visible=not saved
+    if not saved:
         footer_note.text="No se pudo guardar el volumen."
     else:
         footer_note.text="LOS CAMBIOS SE GUARDAN AUTOMÁTICAMENTE"

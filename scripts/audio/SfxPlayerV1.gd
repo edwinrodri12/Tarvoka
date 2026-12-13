@@ -144,8 +144,14 @@ func stop_cue(handle: Dictionary) -> void:
         voice.set_meta("sfx_remaining",-1.0)
 
 func _advance_voice_lifetimes(delta: float) -> void:
+    var effects_muted: bool=Mixer.bus_muted(Mixer.SFX)
+    var ambience_muted: bool=Mixer.bus_muted(Mixer.AMBIENCE)
     for voice in _voices:
         if not is_instance_valid(voice) or not voice.playing:
+            continue
+        if (voice.bus==Mixer.SFX and effects_muted) or (voice.bus==Mixer.AMBIENCE and ambience_muted):
+            voice.stop()
+            voice.set_meta("sfx_remaining",-1.0)
             continue
         var remaining: float=float(voice.get_meta("sfx_remaining",-1.0))
         if remaining<0.0:
@@ -338,7 +344,7 @@ func set_weather(mode: String, active: bool, biome: String="temperate") -> void:
 # Silence and release only the environmental channel. Combat leases and
 # pending receipts retain their own epoch and lifetime.
 func _clear_ambience() -> void:
-    if is_instance_valid(_weather):
+    if is_instance_valid(_weather) and (_weather.playing or _weather.stream!=null):
         _weather.stop()
         _weather.stream=null
     _environment_cue=""
@@ -349,6 +355,7 @@ func _clear_ambience() -> void:
 
 func _start_pending_ambience() -> void:
     _weather.stop()
+    _weather.stream=null
     _environment_cue=_environment_pending
     _environment_transition=false
     _weather_target=_environment_gain
