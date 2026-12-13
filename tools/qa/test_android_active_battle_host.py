@@ -291,7 +291,9 @@ class ActiveHostTests(unittest.TestCase):
                     receipt=json.loads((out/'active-battle-receipt.json').read_text())
                     self.assertEqual(receipt['original_pid'],'111')
                     self.assertEqual(receipt['cold_pid'],'333')
-                    self.assertEqual(receipt['schema'],3)
+                    self.assertEqual(receipt['schema'],4)
+                    self.assertEqual(len(receipt['focus']),16)
+                    self.assertTrue(all((out/name).is_file() for name in receipt['focus']))
                     self.assertEqual(receipt['network']['mode'],network_mode)
                     self.assertEqual(tuple(receipt['network']['snapshots']),STAGES if network_mode=='offline' else ())
                     for name,key in (('resume-auto','after_first'),('resume-manual','after_first'),

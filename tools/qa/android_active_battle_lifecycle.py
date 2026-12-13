@@ -17,6 +17,7 @@ from PIL import Image
 from check_android_playable_frames import inspect
 from check_android_menu_transition import difference_fraction
 from android_battle_network import NetworkProof
+import android_battle_focus as focus_proof
 
 PKG = "com.edwinrodri12.tarvoka.playableqa"
 AUTO = "tarvoka_autosave_v1.json"
@@ -48,14 +49,15 @@ def pid():
     return p
 
 
-def focus(expected):
-    require(pid() == expected, "Unexpected process identity")
-    activities = string("shell", "dumpsys", "activity", "activities")
-    require(any(PKG + "/" in line and re.search(r"mResumedActivity|topResumedActivity|ResumedActivity:", line)
-                for line in activities.splitlines()), "Game not resumed")
-    windows = string("shell", "dumpsys", "window", "displays")
-    require(any("mCurrentFocus=Window{" in line and PKG + "/" in line
-                for line in windows.splitlines()), "Game not focused")
+def focus(expected, evidence=None):
+    sample = dict(pid=string("shell","pidof",PKG),
+                  activities=string("shell","dumpsys","activity","activities"),
+                  windows=string("shell","dumpsys","window","displays"))
+    if evidence is not None:
+        focus_proof.save(evidence,sample,expected,PKG)
+    else:
+        focus_proof.validate(sample,expected,PKG)
+    return sample
 
 
 def snapshot(name):
@@ -157,7 +159,7 @@ def await_frame(out, stage, expected_pid, reference=None, changed=False):
     for i in range(1, 26):
         if time.monotonic() >= end:
             break
-        focus(expected_pid)
+        focus(expected_pid, out / f"focus-{stage}-attempt-{i:02d}.json")
         path = out / f"{stage}-attempt-{i:02d}.png"
         path.write_bytes(adb("exec-out", "screencap", "-p"))
         row = {"file": path.name, "pid": expected_pid}
@@ -181,7 +183,7 @@ def await_frame(out, stage, expected_pid, reference=None, changed=False):
         trace.append(row)
         (out / (stage + "-trace.json")).write_text(json.dumps(trace, indent=2))
         if streak >= 2:
-            focus(expected_pid)
+            focus(expected_pid, out / f"focus-{stage}-accepted.json")
             result = out / (stage + ".png")
             result.write_bytes(path.read_bytes())
             print("PASS Android active battle frame: " + stage, flush=True)
@@ -246,7 +248,7 @@ def run(apk, reference, out, network_mode="normal"):
             return raw
         def tap(name, expected):
             network.check("before-tap-" + name)
-            focus(expected)
+            focus(expected, out / f"focus-tap-{name}-before.json")
             x,y = ref["points"][name]
             physical = ANDROID_2D_MENU if name == "menu_after_first" else (round(2280*x), round(1080*y))
             # Desktop has an extra camera mode control. The archived real
@@ -257,6 +259,7 @@ def run(apk, reference, out, network_mode="normal"):
             adb("shell", "input", "tap", *map(str,physical))
             time.sleep(2)
             (out / (name + "-after-tap.png")).write_bytes(adb("exec-out", "screencap", "-p"))
+            focus(expected, out / f"focus-tap-{name}-after.json")
             network.check("after-tap-" + name)
         checkpoints = {}
         def preserve(name, slot, expected, failure):
@@ -317,7 +320,8 @@ def run(apk, reference, out, network_mode="normal"):
         require(not any(PKG in l and re.search(r"am_crash|am_anr", l) for l in events.splitlines()), "Crash or ANR")
         log = string("logcat", "-d", "-v", "brief")
         require(not re.search(r"SCRIPT ERROR:|Parse Error:|Assertion failed|FATAL EXCEPTION", log), "Runtime error in emulator log")
-        result = dict(schema=3, status="PASS", original_pid=original, cold_pid=cold,
+        result = dict(schema=4, status="PASS", original_pid=original, cold_pid=cold,
+                      focus=focus_proof.manifest(out),
                       network=network.finish(),
                       checkpoints=checkpoints,
                       apk_sha256=hashlib.sha256(apk.read_bytes()).hexdigest(),

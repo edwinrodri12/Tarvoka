@@ -23,6 +23,8 @@ on:
       - 'tools/qa/test_audit_android_active_battle.py'
       - 'tools/qa/android_battle_network.py'
       - 'tools/qa/test_android_battle_network.py'
+      - 'tools/qa/android_battle_focus.py'
+      - 'tools/qa/test_android_battle_focus.py'
       - 'scripts/ui/ImmersiveBattleHud.gd'
       - 'scripts/ui/CommandMenu.gd'
       - 'scripts/core/SaveCodec.gd'
@@ -94,6 +96,7 @@ jobs:
           python3 tools/qa/test_android_active_battle_host.py
           python3 tools/qa/test_audit_android_active_battle.py
           python3 tools/qa/test_android_battle_network.py
+          python3 tools/qa/test_android_battle_focus.py
           python3 tools/test_audit_android_studio_boundary.py
       - name: Export actual playable Main scene to isolated x86_64 package
         shell: bash
