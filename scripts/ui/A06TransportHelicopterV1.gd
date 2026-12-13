@@ -1,0 +1,270 @@
+extends RefCounted
+## A06 original medium utility transport, visual only. No weapon or tactical
+## capacity logic. Closed meshes, opaque optics, 3 LODs, actor-owned paint.
+const Style=preload("res://scripts/ui/VisualStyle.gd")
+const FLAG:String="tarvoka_a06_transport_v1"
+const PAINT:String="a06_faction_material"
+const ACTIONS:Array[String]=["idle","move","hover","land","load","unload","impact","destroy"]
+static var _meshes:Dictionary={}
+static var _skin_texture:ImageTexture
+
+static func _material(color:Color,metal:float,rough:float)->StandardMaterial3D:
+    var m:=StandardMaterial3D.new()
+    m.albedo_color=color
+    m.metallic=metal
+    m.roughness=rough
+    return m
+
+static func _skin()->ImageTexture:
+    if _skin_texture!=null:return _skin_texture
+    var img:=Image.create(128,128,false,Image.FORMAT_RGBA8)
+    for y in range(128):
+        for x in range(128):
+            var grain:float=sin(float(x)*1.83+float(y)*0.69)*0.012+cos(float(y)*1.29)*0.008
+            var seam:float=0.035 if x%32==0 or y%32==0 else 0.0
+            var v:float=0.96+grain-seam
+            img.set_pixel(x,y,Color(v,v,v,1.0))
+    img.generate_mipmaps()
+    _skin_texture=ImageTexture.create_from_image(img)
+    return _skin_texture
+
+static func _group(parent:Node3D,label:String,pos:Vector3=Vector3.ZERO)->Node3D:
+    var n:=Node3D.new()
+    n.name=label
+    n.position=pos
+    parent.add_child(n)
+    return n
+
+static func _part(parent:Node3D,label:String,mesh:Mesh,mat:StandardMaterial3D,pos:Vector3=Vector3.ZERO,rot:Vector3=Vector3.ZERO)->MeshInstance3D:
+    var n:=MeshInstance3D.new()
+    n.name=label
+    n.mesh=mesh
+    n.material_override=mat
+    n.position=pos
+    n.rotation_degrees=rot
+    parent.add_child(n)
+    return n
+
+static func _box(parent:Node3D,label:String,size:Vector3,pos:Vector3,mat:StandardMaterial3D,rot:Vector3=Vector3.ZERO)->MeshInstance3D:
+    var key:String="box:"+str(size)
+    var shape:=_meshes.get(key) as BoxMesh
+    if shape==null:
+        shape=BoxMesh.new()
+        shape.size=size
+        _meshes[key]=shape
+    return _part(parent,label,shape,mat,pos,rot)
+
+static func _cyl(parent:Node3D,label:String,radius:float,length:float,pos:Vector3,mat:StandardMaterial3D,sides:int,rot:Vector3=Vector3.ZERO)->MeshInstance3D:
+    var key:String="cyl:"+str([radius,length,sides])
+    var shape:=_meshes.get(key) as CylinderMesh
+    if shape==null:
+        shape=CylinderMesh.new()
+        shape.top_radius=radius
+        shape.bottom_radius=radius
+        shape.height=length
+        shape.radial_segments=sides
+        shape.rings=0
+        _meshes[key]=shape
+    return _part(parent,label,shape,mat,pos,rot)
+
+static func _ring(z:float,y:float,w:float,h:float,sides:int,power:float)->PackedVector3Array:
+    var points:=PackedVector3Array()
+    for i in range(sides):
+        var a:float=TAU*float(i)/float(sides)
+        var c:float=cos(a)
+        var s:float=sin(a)
+        points.append(Vector3(signf(c)*pow(absf(c),power)*w,y+signf(s)*pow(absf(s),power)*h,z))
+    return points
+
+static func _center(r:PackedVector3Array)->Vector3:
+    var p:=Vector3.ZERO
+    for v in r:p+=v
+    return p/float(r.size())
+
+static func _vertex(st:SurfaceTool,p:Vector3)->void:
+    # Continuous planar projection; solid geometry remains independent of paint.
+    st.set_uv(Vector2(p.x*0.65+p.y*0.21,p.z*0.44))
+    st.add_vertex(p)
+
+static func _face(st:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,outward:Vector3)->void:
+    _vertex(st,a)
+    if (b-a).cross(c-a).dot(outward)>0.0:
+        _vertex(st,c)
+        _vertex(st,b)
+    else:
+        _vertex(st,b)
+        _vertex(st,c)
+
+static func _loft(stations:Array[Vector4],sides:int,power:float=0.75,cavity:int=0)->ArrayMesh:
+    # Cavity=number of aft inner rings: outer wall, end lip and interior wall
+    # are one closed solid; its rear cargo opening is not a missing face.
+    var key:String="loft:"+str(stations)+":"+str([sides,power,cavity])
+    var cached:=_meshes.get(key) as ArrayMesh
+    if cached!=null:return cached
+    var rings:Array[PackedVector3Array]=[]
+    for s in stations:rings.append(_ring(s.x,s.y,s.z,s.w,sides,power))
+    var st:=SurfaceTool.new()
+    st.begin(Mesh.PRIMITIVE_TRIANGLES)
+    st.set_smooth_group(0)
+    for i in range(rings.size()-1):
+        var mid:Vector3=(_center(rings[i])+_center(rings[i+1]))*0.5
+        for j in range(sides):
+            var k:int=(j+1)%sides
+            var a:Vector3=rings[i][j]
+            var b:Vector3=rings[i][k]
+            var c:Vector3=rings[i+1][k]
+            var d:Vector3=rings[i+1][j]
+            var outward:Vector3=(a+b+c+d)*0.25-mid
+            if cavity>0 and i==rings.size()-cavity-1:outward=Vector3.BACK
+            elif cavity>0 and i>=rings.size()-cavity:outward=-outward
+            _face(st,a,b,c,outward)
+            _face(st,a,c,d,outward)
+    st.set_smooth_group(-1)
+    for end in [0,rings.size()-1]:
+        var r:PackedVector3Array=rings[end]
+        var center:Vector3=_center(r)
+        var neighbor:int=1 if end==0 else rings.size()-2
+        var outward:Vector3=center-_center(rings[neighbor])
+        if cavity>0 and end>0:outward=Vector3.BACK
+        for j in range(sides):_face(st,center,r[j],r[(j+1)%sides],outward)
+    st.generate_normals()
+    var mesh:ArrayMesh=st.commit()
+    _meshes[key]=mesh
+    return mesh
+
+static func build(faction:int=-1,detail:int=8)->Node3D:
+    if faction< -1 or faction>=8:return null
+    var lod:int=6 if detail<=6 else (13 if detail>=13 else 8)
+    var sides:int=8 if lod==6 else (16 if lod==13 else 12)
+    var root:=Node3D.new()
+    root.name="Modelo3D_A06"
+    root.set_meta(FLAG,true)
+    root.set_meta("a06_lod",lod)
+    var skin:=_material(Color("#627079"),0.34,0.59)
+    if lod==13:skin.albedo_texture=_skin()
+    var trim:=_material(Color("#303d45"),0.35,0.69)
+    var glass:=_material(Color("#254b60"),0.21,0.19)
+    var steel:=_material(Color("#a4b0b7"),0.63,0.40)
+    var rubber:=_material(Color("#20272c"),0.05,0.91)
+    var paint:=_material(Color("#75848c") if faction<0 else Style.faction_color(faction),0.23,0.56)
+    var smoke:=_material(Color("#41474a"),0.0,1.0)
+    var heat:=_material(Color("#f48328"),0.0,0.71)
+    heat.emission_enabled=true
+    heat.emission=Color("#ff6c23")
+    heat.emission_energy_multiplier=1.3
+    root.set_meta(PAINT,paint)
+    var body:=_group(root,"Airframe")
+    _part(body,"CargoMonocoque",_loft([
+        Vector4(-1.61,0.93,0.20,0.20),Vector4(-1.30,1.01,0.48,0.42),
+        Vector4(-0.79,1.02,0.64,0.52),Vector4(0.32,1.02,0.67,0.53),
+        Vector4(0.91,1.01,0.57,0.46),Vector4(1.07,1.01,0.48,0.42),
+        Vector4(1.07,1.00,0.37,0.31),Vector4(0.43,1.00,0.37,0.31)
+    ],sides,0.60,2),skin)
+    _part(body,"CockpitVisor",_loft([
+        Vector4(-1.57,1.10,0.20,0.12),Vector4(-1.32,1.24,0.46,0.22),
+        Vector4(-1.00,1.32,0.55,0.23),Vector4(-0.70,1.39,0.49,0.17)
+    ],sides,0.78),glass)
+    _box(body,"CockpitDivider",Vector3(0.045,0.055,0.66),Vector3(0,1.47,-1.05),trim,Vector3(-25,0,0))
+    _part(body,"TailBoom",_loft([
+        Vector4(0.65,1.52,0.26,0.20),Vector4(1.14,1.52,0.23,0.17),
+        Vector4(2.05,1.55,0.14,0.12),Vector4(2.49,1.64,0.12,0.11)
+    ],sides),skin)
+    _box(body,"TailFin",Vector3(0.12,0.65,0.40),Vector3(0,1.83,2.27),paint,Vector3(-22,0,0))
+    _box(body,"Stabilizer",Vector3(1.21,0.08,0.32),Vector3(0,1.48,2.01),skin)
+    var ramp:=_group(body,"CargoRamp",Vector3(0,0.69,1.10))
+    _box(ramp,"RampShell",Vector3(0.76,0.62,0.08),Vector3(0,0.31,0),paint)
+    _box(ramp,"RampTread",Vector3(0.66,0.52,0.025),Vector3(0,0.31,-0.047),trim)
+    for i in range(4 if lod==13 else 2):
+        _box(ramp,"RampGrip_%d"%i,Vector3(0.63,0.025,0.018),Vector3(0,0.12+float(i)*0.12,-0.063),steel)
+    _box(body,"CargoFloor",Vector3(0.66,0.035,0.54),Vector3(0,0.70,0.76),trim)
+    for side in [-1,1]:
+        var s:float=float(side)
+        _part(body,"EnginePod_%d"%side,_loft([
+            Vector4(-0.42,1.55,0.12,0.12),Vector4(-0.18,1.62,0.22,0.20),
+            Vector4(0.64,1.62,0.21,0.18),Vector4(0.89,1.60,0.13,0.12)
+        ],sides),skin,Vector3(s*0.35,0,0))
+        _cyl(body,"Intake_%d"%side,0.115,0.055,Vector3(s*0.35,1.55,-0.45),trim,sides,Vector3(90,0,0))
+        _cyl(body,"Exhaust_%d"%side,0.12,0.15,Vector3(s*0.35,1.60,0.90),trim,sides,Vector3(90,0,0))
+        _box(body,"FactionPanel_%d"%side,Vector3(0.036,0.26,0.69),Vector3(s*0.674,1.00,-0.08),paint)
+        for j in range(2):
+            _box(body,"CabinWindow_%d_%d"%[side,j],Vector3(0.04,0.19,0.26),Vector3(s*0.657,1.30,-0.34+float(j)*0.39),glass)
+        _part(body,"WheelSponson_%d"%side,_loft([
+            Vector4(-0.14,0.64,0.08,0.08),Vector4(0.07,0.62,0.22,0.15),
+            Vector4(0.65,0.62,0.21,0.14),Vector4(0.83,0.65,0.07,0.07)
+        ],sides),skin,Vector3(s*0.58,0,0))
+        _cyl(body,"MainGearStrut_%d"%side,0.055,0.39,Vector3(s*0.76,0.35,0.43),steel,sides)
+        _cyl(body,"MainWheel_%d"%side,0.19,0.16,Vector3(s*0.80,0.19,0.43),rubber,sides,Vector3(0,0,90))
+        _cyl(body,"MainHub_%d"%side,0.085,0.025,Vector3(s*0.89,0.19,0.43),steel,sides,Vector3(0,0,90))
+        if lod>=8:
+            _box(body,"ServiceStep_%d"%side,Vector3(0.23,0.045,0.52),Vector3(s*0.76,0.51,-0.55),trim)
+            _box(body,"SideRail_%d"%side,Vector3(0.035,0.038,0.59),Vector3(s*0.69,0.79,-0.06),steel)
+        if lod==13:
+            for j in range(4):
+                _box(body,"CoolingLouver_%d_%d"%[side,j],Vector3(0.035,0.085,0.024),Vector3(s*0.55,1.65,0.10+float(j)*0.10),trim)
+            _box(body,"PositionLight_%d"%side,Vector3(0.055,0.06,0.10),Vector3(s*0.79,0.69,0.52),heat)
+    _cyl(body,"NoseStrut",0.06,0.45,Vector3(0,0.36,-1.13),steel,sides)
+    for side in [-1,1]:
+        _cyl(body,"NoseWheel_%d"%side,0.15,0.105,Vector3(float(side)*0.075,0.15,-1.13),rubber,sides,Vector3(0,0,90))
+    _cyl(body,"RotorMast",0.13,0.26,Vector3(0,1.92,-0.03),steel,sides)
+    var rotor:=_group(body,"MainRotor",Vector3(0,2.08,-0.03))
+    _cyl(rotor,"Hub",0.25,0.12,Vector3.ZERO,trim,sides)
+    for blade in range(4):
+        var arm:=_group(rotor,"Blade_%d"%blade)
+        arm.rotation_degrees.y=float(blade)*90.0
+        _box(arm,"Grip",Vector3(0.19,0.085,0.47),Vector3(0,0,-0.28),steel)
+        _part(arm,"Airfoil",_loft([
+            Vector4(-2.12,0.0,0.095,0.018),Vector4(-1.96,0.0,0.15,0.025),
+            Vector4(-0.51,0.0,0.15,0.028),Vector4(-0.43,0.0,0.09,0.025)
+        ],8,0.60),trim)
+        _box(arm,"TipMark",Vector3(0.19,0.018,0.12),Vector3(0,0.024,-1.98),paint)
+    _cyl(body,"TailMast",0.10,0.20,Vector3(0.12,1.83,2.42),steel,sides,Vector3(0,0,90))
+    var tail:=_group(body,"TailRotor",Vector3(0.25,1.83,2.42))
+    _cyl(tail,"Hub",0.12,0.075,Vector3.ZERO,steel,sides,Vector3(0,0,90))
+    for blade in range(3):
+        var arm:=_group(tail,"Blade_%d"%blade)
+        arm.rotation_degrees.x=float(blade)*120.0
+        _box(arm,"Airfoil",Vector3(0.04,0.11,0.48),Vector3(0,0,-0.25),trim)
+    var fx:=_group(body,"Effects")
+    _part(fx,"Smoke",_loft([Vector4(-0.20,0,0.10,0.10),Vector4(0,0.12,0.20,0.17),Vector4(0.26,0.27,0.07,0.08)],8),smoke,Vector3(0.45,1.83,0.54))
+    _part(fx,"Fire",_loft([Vector4(-0.14,0,0.10,0.09),Vector4(0,0.12,0.17,0.13),Vector4(0.25,0.26,0.035,0.04)],8),heat,Vector3(0.38,1.72,0.52))
+    _box(fx,"Scorch",Vector3(0.035,0.21,0.27),Vector3(0.695,1.01,-0.02),rubber)
+    _part(fx,"Impact",_loft([Vector4(-0.1,0,0.07,0.07),Vector4(0,0,0.16,0.14),Vector4(0.1,0,0.06,0.06)],8),heat,Vector3(-0.70,1.02,0.23))
+    repaint(root,faction)
+    pose(root,"idle",0.0,0)
+    return root
+
+static func repaint(root:Node3D,faction:int)->bool:
+    if not is_instance_valid(root) or not root.has_meta(FLAG) or faction< -1 or faction>=8:return false
+    var paint:=root.get_meta(PAINT,null) as StandardMaterial3D
+    if paint==null:return false
+    paint.albedo_color=Color("#75848c") if faction<0 else Style.faction_color(faction)
+    root.set_meta("a06_faction",faction)
+    return true
+
+static func pose(root:Node3D,action:String,progress:float,damage:int=0)->bool:
+    if not is_instance_valid(root) or not root.has_meta(FLAG) or not ACTIONS.has(action) or not is_finite(progress) or damage<0 or damage>4:return false
+    var t:float=clampf(progress,0.0,1.0)
+    var wave:float=sin(PI*t)
+    var wreck:bool=damage==4 or action=="destroy"
+    var flying:bool=action in ["move","hover","land"] and not wreck
+    var body:=root.get_node("Airframe") as Node3D
+    body.position=Vector3(0,0.20*wave if flying else 0.0,0)
+    body.rotation=Vector3(-0.12*wave if action=="move" and not wreck else 0.0,0,0.05*wave if action=="impact" and not wreck else 0.0)
+    if wreck:
+        body.position.y=0.10
+        body.rotation.z=0.22
+    var main:=body.get_node("MainRotor") as Node3D
+    var tail:=body.get_node("TailRotor") as Node3D
+    main.rotation.y=TAU*5.0*t if flying else 0.0
+    tail.rotation.x=TAU*9.0*t if flying else 0.0
+    (main.get_node("Blade_2") as Node3D).visible=not wreck
+    (tail.get_node("Blade_1") as Node3D).visible=not wreck
+    var ramp:=body.get_node("CargoRamp") as Node3D
+    ramp.rotation.x=1.42*wave if action in ["load","unload"] and not wreck else 0.0
+    var fx:=body.get_node("Effects") as Node3D
+    (fx.get_node("Scorch") as Node3D).visible=damage>=1 or wreck
+    (fx.get_node("Smoke") as Node3D).visible=damage>=2 or wreck
+    (fx.get_node("Fire") as Node3D).visible=damage>=3 or wreck
+    (fx.get_node("Impact") as Node3D).visible=action=="impact" and t>0.10 and t<0.75 and not wreck
+    root.set_meta("a06_damage",4 if wreck else damage)
+    return true
