@@ -97,7 +97,8 @@ class AuditTests(unittest.TestCase):
                 name=f"{stage}-attempt-{i:02d}.png"
                 shutil.copyfile(dest,root/name)
                 rows.append(dict(file=name,pid="333" if stage in ("cold-home","battle-cold","battle-third") else "111",
-                                 status="READY",surface=marks,evidence=evidence,delta=delta))
+                                 status="READY",surface=marks,evidence=evidence,delta=delta,
+                                 capture_sha256=evidence["sha256"]))
                 if stage=="command":
                     rows[-1]["hud_clear"]=qa.command_hud_clear(root/(previous+".png"),dest)
             write(root/(stage+"-trace.json"),rows)
@@ -142,6 +143,12 @@ class AuditTests(unittest.TestCase):
     def test_launch_receipt_wrong_pid(self):
         self.case(lambda a,b,c:(c/"launch-resume-pid.txt").write_text("999\n"),"Launch PID mismatch")
 
+    def test_missing_early_capture(self):
+        self.case(lambda a,b,c:(c/"launch-attempt-01.png").unlink(),"Missing or unsafe trace capture")
+
+    def test_unrecorded_capture(self):
+        self.case(lambda a,b,c:shutil.copyfile(c/"launch.png",c/"launch-attempt-03.png"),"Trace capture inventory mismatch")
+
     def test_wrong_apk(self):
         self.case(lambda a,b,c:(a/audit.APK).write_bytes(b"changed"),"APK digest mismatch")
     def test_reference_identity(self):
@@ -171,7 +178,7 @@ class AuditTests(unittest.TestCase):
             p=c/"command-trace.json";rows=json.loads(p.read_text())
             for row in rows:
                 path=c/row["file"];shutil.copyfile(c/"launch.png",path)
-                row["evidence"]=inspect(path);row["surface"]=qa.surface_evidence(path)
+                row["evidence"]=inspect(path);row["capture_sha256"]=row["evidence"]["sha256"];row["surface"]=qa.surface_evidence(path)
                 row["delta"]=difference_fraction(c/"battle-first.png",path)
             shutil.copyfile(c/"launch.png",c/"command.png");write(p,rows)
         self.case(mutate,"Command identity missing")

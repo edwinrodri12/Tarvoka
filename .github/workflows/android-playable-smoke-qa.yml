@@ -47,6 +47,8 @@ on:
       - 'tools/qa/test_classify_android_battle_failure.py'
       - 'tools/qa/audit_android_battle_failure_diagnostics.py'
       - 'tools/qa/test_audit_android_battle_failure_diagnostics.py'
+      - 'tools/qa/android_battle_trace_integrity.py'
+      - 'tools/qa/test_android_battle_trace_integrity.py'
       - 'scripts/ui/ImmersiveBattleHud.gd'
       - 'scripts/ui/CommandMenu.gd'
       - 'scripts/core/SaveCodec.gd'
@@ -124,6 +126,7 @@ jobs:
           python3 tools/qa/test_android_battle_failure_diagnostics.py
           python3 tools/qa/test_classify_android_battle_failure.py
           python3 tools/qa/test_audit_android_battle_failure_diagnostics.py
+          python3 tools/qa/test_android_battle_trace_integrity.py
           python3 tools/test_audit_android_studio_boundary.py
       - name: Export actual playable Main scene to isolated x86_64 package
         shell: bash
@@ -181,7 +184,9 @@ jobs:
             tools/qa/classify_android_battle_failure.py \
             tools/qa/test_classify_android_battle_failure.py \
             tools/qa/audit_android_battle_failure_diagnostics.py \
-            tools/qa/test_audit_android_battle_failure_diagnostics.py > artifacts/android_playable/main-source.sha256
+            tools/qa/test_audit_android_battle_failure_diagnostics.py \
+            tools/qa/android_battle_trace_integrity.py \
+            tools/qa/test_android_battle_trace_integrity.py > artifacts/android_playable/main-source.sha256
           python3 - <<'PY'
           from pathlib import Path
           p = Path("export_presets.cfg")

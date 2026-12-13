@@ -216,6 +216,19 @@ class ActiveHostTests(unittest.TestCase):
             self.assertTrue(path.exists())
             trace=json.loads((root/'stage-trace.json').read_text())
             self.assertEqual([x['status'] for x in trace], ['READY','REJECT','READY','READY'])
+            self.assertTrue(all(x['capture_sha256']==hashlib.sha256(b'fake-png').hexdigest() for x in trace))
+
+    def test_focus_loss_during_capture_stops_before_acceptance(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp)
+            with patch.object(qa,'focus',side_effect=[None,ValueError('Game not focused')]), \
+                 patch.object(qa,'adb',return_value=b'fake-png'), patch.object(qa,'inspect') as inspect:
+                with self.assertRaisesRegex(ValueError,'Game not focused'):
+                    qa.await_frame(root,'stage','111')
+            inspect.assert_not_called()
+            self.assertTrue((root/'stage-attempt-01.png').exists())
+            self.assertFalse((root/'stage.png').exists())
+            self.assertFalse((root/'stage-trace.json').exists())
 
     def test_wrong_viewport_never_passes(self):
         with tempfile.TemporaryDirectory() as temp:

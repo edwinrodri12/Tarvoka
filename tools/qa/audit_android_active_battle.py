@@ -15,6 +15,7 @@ from PIL import Image
 import android_active_battle_lifecycle as qa
 from android_battle_network import audit_network
 from android_qa_startup import audit_startup
+from android_battle_trace_integrity import verify_attempts
 from check_android_playable_frames import inspect
 from check_android_menu_transition import difference_fraction
 
@@ -70,14 +71,11 @@ def load(path):
 
 def verified_trace(root, stage, expected_pid, reference, changed):
     rows = load(root / (stage + "-trace.json"))
-    require(isinstance(rows, list) and 2 <= len(rows) <= 25, "Bad trace length: " + stage)
-    require(all(row["file"] == f"{stage}-attempt-{i:02d}.png" and row["pid"] == expected_pid
-                for i, row in enumerate(rows, 1)), "Trace filename/PID mismatch: " + stage)
-    require(all(row["status"] in ("READY","REJECT") for row in rows)
-            and all(row["status"] == "READY" for row in rows[-2:]), "Missing two accepted frames: " + stage)
-    # Independently decode/recompute both accepted images, never just trust
-    # the stage name, recorded delta or PASS field.
-    for row in rows[-2:]:
+    counts = verify_attempts(root, stage, expected_pid, rows)
+    # Replay every accepted frame, including those before a rejected sample.
+    for row in rows:
+        if row["status"] != "READY":
+            continue
         path = root / row["file"]
         evidence = inspect(path)
         require((evidence["width"], evidence["height"]) == (2280,1080)
@@ -93,7 +91,7 @@ def verified_trace(root, stage, expected_pid, reference, changed):
             require(delta >= .15 if changed else delta <= .15, "Wrong transition: " + stage)
     final = root / (stage + ".png")
     require(digest(final) == rows[-1]["evidence"]["sha256"], "Final frame does not match trace: " + stage)
-    return dict(sha256=digest(final), samples=len(rows), delta=rows[-1]["delta"])
+    return dict(sha256=digest(final), samples=len(rows), delta=rows[-1]["delta"], attempts=counts)
 
 
 def audit(checkout, apk_dir, active, network_mode="normal"):
