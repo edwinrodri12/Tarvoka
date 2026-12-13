@@ -17,7 +17,7 @@ func damage_points(model:Node3D)->PackedVector3Array:
         var radius:float=size.length()*0.5*maxf(basis.x.length(),maxf(basis.y.length(),basis.z.length()))
         var center:Vector3=sprite.global_position
         for i in range(8):
-            points.append(center+Vector3(1 if i&1 else -1,1 if i&2 else -1,1 if i&4 else -1)*radius)
+            points.append(center+Vector3(1 if (i & 1)!=0 else -1,1 if (i & 2)!=0 else -1,1 if (i & 4)!=0 else -1)*radius)
     return points
 
 func supplemental_metrics(model:Node3D)->Dictionary:
