@@ -47,6 +47,24 @@ static func _height(kind:String,zone:int,x:int,y:int)->float:
         seam=_ridge(v,0.50,0.009)
     return h-0.12*seam
 
+# Continuous restrained paint wear, not faction-specific camouflage.
+# Values are shared by all faction colors, and do not change geometry.
+# Return albedo and roughness offsets; the height atlas remains intact.
+static func _weather(kind:String,zone:int,x:int,y:int)->Vector2:
+    var u:float=float(x)/119.0
+    var v:float=float(y)/119.0
+    var mottling:float=sin(TAU*(u*1.7+v*0.83+float(zone)*0.21))*sin(TAU*(v*1.13-u*0.39))
+    if kind=="deck":
+        var traffic:float=1.0-smoothstep(0.12,0.44,absf(u-0.5))
+        var wear:float=traffic*(0.65+0.35*cos(TAU*(v*1.2+0.13)))
+        return Vector2(0.045*wear+0.012*mottling,-0.075*wear)
+    var edge:float=1.0-smoothstep(0.025,0.12,minf(v,1.0-v))
+    var wash:float=smoothstep(0.48,1.0,v) if zone!=2 else 0.0
+    var streak:float=pow(0.5+0.5*sin(TAU*(u*8.7+float(zone)*0.27)),8.0)*wash
+    var panel:float=0.5+0.5*sin(TAU*(u*2.4+float(zone)*0.19))
+    return Vector2(-0.075*edge-0.055*wash-0.045*streak+0.028*mottling+0.025*panel,
+        0.075*edge+0.055*wash+0.035*streak-0.035*panel)
+
 static func _texels(kind:String)->Array[ImageTexture]:
     if _maps.has(kind):
         return _maps[kind]
@@ -75,8 +93,9 @@ static func _texels(kind:String)->Array[ImageTexture]:
                 var dy:float=(heights[above+sx]-heights[below+sx])*0.5
                 var n:=Vector3(-dx*2.5,dy*2.5,1.0).normalized()
                 var grain:float=float(posmod(sx*73+sy*151+sx*sy*17,251))/250.0
-                var shade:float=clampf(0.955+(grain-0.5)*0.035+(h-0.5)*0.37,0.78,1.0)
-                var rough:float=clampf((0.91 if kind=="deck" else 0.82)+(grain-0.5)*0.05-(h-0.5)*0.18,0.60,0.98)
+                var wear:Vector2=_weather(kind,zone,sx,sy)
+                var shade:float=clampf(0.955+(grain-0.5)*0.035+(h-0.5)*0.37+wear.x,0.66,1.0)
+                var rough:float=clampf((0.91 if kind=="deck" else 0.82)+(grain-0.5)*0.05-(h-0.5)*0.18+wear.y,0.60,0.98)
                 var target:int=zone*TILE+x
                 albedo.set_pixel(target,y,Color(shade,shade,shade))
                 roughness.set_pixel(target,y,Color(rough,rough,rough))
@@ -127,6 +146,30 @@ static func _uv_shell(raw:Mesh)->ArrayMesh:
     _geometry[raw]=mesh
     return mesh
 
+# Opaque stylized bridge glazing with a broad sky reflection and dark
+# perimeter. Each existing pane keeps its exact closed geometry.
+static var _glass_atlas:ImageTexture
+
+static func _glazing()->ImageTexture:
+    if _glass_atlas!=null:
+        return _glass_atlas
+    var image:=Image.create(WIDTH,TILE,false,Image.FORMAT_RGB8)
+    for zone in range(3):
+        for y in range(TILE):
+            var v:float=float(clampi(y-PAD,0,119))/119.0
+            for x in range(TILE):
+                var u:float=float(clampi(x-PAD,0,119))/119.0
+                var border:float=smoothstep(0.01,0.075,minf(minf(u,1.0-u),minf(v,1.0-v)))
+                var sky:float=1.0-smoothstep(0.17,0.85,v)
+                var reflection:float=1.0-smoothstep(0.025,0.19,absf(v-(0.19+0.18*u)))
+                var color:Color=Color("#203b49").lerp(Color("#557c8d"),sky*0.72)
+                color=color.lerp(Color("#7c9ba6"),reflection*0.23)
+                color=Color("#1a303c").lerp(color,border)
+                image.set_pixel(zone*TILE+x,y,color)
+    image.generate_mipmaps()
+    _glass_atlas=ImageTexture.create_from_image(image)
+    return _glass_atlas
+
 static func apply(root:Node3D)->void:
     if root.get_meta("m07_finish_candidate","")!="1.6-inspection" or root.has_meta("m07_uv_finish_candidate"):
         return
@@ -153,8 +196,27 @@ static func apply(root:Node3D)->void:
         mat.uv1_scale=Vector3.ONE
         mat.uv1_offset=Vector3.ZERO
         pending.append({"part":part,"mesh":mapped,"material":mat})
+    # Add the seven glass panes to the same transactional preflight.
+    for label in ["CristalFrontal_0","CristalFrontal_1","CristalFrontal_2",
+        "CristalLateral_-1","CristalLateral_1","CristalPopa_-1","CristalPopa_1"]:
+        var part:=ship.get_node_or_null(label) as MeshInstance3D
+        if part==null or part.mesh==null or not part.material_override is StandardMaterial3D:
+            return
+        var mapped:=_uv_shell(part.mesh)
+        if mapped==null:
+            return
+        var mat:StandardMaterial3D=(part.material_override as StandardMaterial3D).duplicate() as StandardMaterial3D
+        mat.albedo_color=Color.WHITE
+        mat.albedo_texture=_glazing()
+        mat.roughness=0.29
+        mat.metallic=0.27
+        mat.uv1_triplanar=false
+        mat.uv1_scale=Vector3.ONE
+        mat.uv1_offset=Vector3.ZERO
+        pending.append({"part":part,"mesh":mapped,"material":mat})
     for row in pending:
         var part:MeshInstance3D=row["part"]
         part.mesh=row["mesh"]
         part.material_override=row["material"]
     root.set_meta("m07_uv_finish_candidate","1.6")
+    root.set_meta("m07_material_polish","1.6-weather-glass")
