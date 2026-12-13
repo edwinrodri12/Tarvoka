@@ -19,6 +19,8 @@ on:
       - 'scripts/ui/Battle3DMapView.gd'
       - 'tools/patch_studio_sfx_overlay.py'
       - 'tools/export_sfx_reference.py'
+      - 'tools/build_sfx_audition.py'
+      - 'tools/test_build_sfx_audition.py'
       - 'tools/capture_sfx_clip.sh'
       - 'scripts/ui/UnitArtStudioWeb.gd'
       - 'scripts/ui/M03StudioControlsV1.gd'
@@ -35,6 +37,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - name: Offline audition packaging contract
+        run: python3 tools/test_build_sfx_audition.py
       - name: Download Godot 4.3
         run: |
           curl -fL --retry 3 -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
@@ -72,6 +76,16 @@ jobs:
           if grep -E 'SCRIPT ERROR:|ERROR:' /tmp/sfx-wrecks.log; then exit 1; fi
       - name: Compare native engine PCM to offline reference
         run: python3 tools/export_sfx_reference.py --output qa_sfx_reference --godot-wavs qa_sfx_wavs
+      - name: Build offline audition from actual native WAVs
+        if: always() && hashFiles('qa_sfx_wavs/*.wav') != ''
+        run: python3 tools/build_sfx_audition.py --wavs qa_sfx_wavs --output qa_sfx_audition/index.html --source godot --revision "${{ github.sha }}"
+      - name: Upload offline listening page
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-sfx-listening-page
+          path: qa_sfx_audition/index.html
+          if-no-files-found: warn
       - name: Upload actual WAV audition library
         if: always()
         uses: actions/upload-artifact@v4
