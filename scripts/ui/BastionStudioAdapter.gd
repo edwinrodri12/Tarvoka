@@ -314,6 +314,7 @@ var studio_impact_button: Button
 var studio_g13_ground_button: Button
 var studio_animation_inventory: VBoxContainer
 var studio_animation_message: Label
+var _studio_sfx_readout: Label
 var studio_animation_role: String = ""
 var studio_animation_rebuild_count: int = 0
 # Shared-viewport V1/V2 comparison and orbit: no second viewer or scene.
@@ -1606,6 +1607,12 @@ func _install_unified_studio_navigation() -> void:
     studio_animation_message=_title(studio_animation_panel,
         "Animaciones disponibles del modelo seleccionado",12)
     studio_animation_message.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+    _studio_sfx_readout=_title(studio_animation_panel,"SFX · sin reproducción del banco",11)
+    _studio_sfx_readout.name="Estudio3D_SFX_Actividad"
+    _studio_sfx_readout.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+    if is_instance_valid(_studio_sfx_player):
+        _studio_sfx_player.connect("cue_started",_studio_sfx_on_started)
+    visibility_changed.connect(_studio_sfx_visibility_changed)
     studio_animation_inventory=VBoxContainer.new()
     studio_animation_inventory.name="CatalogoCompletoDeAnimaciones"
     studio_animation_inventory.add_theme_constant_override("separation",5)
@@ -2304,6 +2311,7 @@ func _studio_run_animation(action: String) -> void:
         "a02_d0","a02_d1","a02_d2","a02_d3","a02_d4":
             if _role=="fpv":
                 _a02_preview_stop()
+                _sfx_preview_cancel()
                 if A02PreviewArt.set_stage(model_root,int(action.right(1))):
                     status_label.text="A02 V31 · daño visual D%d" % A02PreviewArt.stage(model_root)
                     if A02PreviewArt.stage(model_root)==4:
@@ -2586,6 +2594,7 @@ func _studio_run_animation(action: String) -> void:
                 if _a01_tween!=null and _a01_tween.is_running():
                     _a01_tween.kill()
                 A01Recon.restore(model_root)
+                _sfx_preview_cancel()
                 if A01DamageV6.set_stage(model_root,selected_stage):
                     status_label.text=(
                         "A01 V30 · %s · SOLO ARTE · sin cambios a HP, visión o combate" %
@@ -2593,6 +2602,7 @@ func _studio_run_animation(action: String) -> void:
                     if selected_stage==4:
                         var wreck:Node3D=model_root
                         A01DamageV6.pose_crash(wreck,0.0)
+                        _sfx_preview_begin(_role,"destroy",1.65)
                         _a01_tween=create_tween()
                         _a01_tween.tween_method(Callable(self,"_a01_crash_tick").bind(wreck),
                             0.0,1.0,1.65).set_trans(Tween.TRANS_LINEAR)
@@ -3241,6 +3251,7 @@ func _a01_tick(progress:float,art:Node3D,kind:String)->void:
 func _a01_crash_tick(progress:float,art:Node3D)->void:
     if is_instance_valid(art) and art==model_root and _role=="uav_recon":
         A01DamageV6.pose_crash(art,progress)
+        _sfx_preview_tick(progress)
 
 func _a01_done(art:Node3D)->void:
     if is_instance_valid(art):
@@ -4200,8 +4211,18 @@ func _studio_quick_action(kind: String) -> void:
             # No misleading animation button on units without a native rig.
             status_label.text="Este modelo no tiene animación propia implementada."
 
+func _studio_sfx_on_started(cue: String) -> void:
+    if is_instance_valid(_studio_sfx_readout):
+        _studio_sfx_readout.text="SFX · último efecto del banco: "+cue
+
+func _studio_sfx_visibility_changed() -> void:
+    if not is_visible_in_tree():
+        _sfx_preview_cancel()
+
 func _studio_quick_stop() -> void:
     _sfx_preview_cancel()
+    if is_instance_valid(_studio_sfx_readout):
+        _studio_sfx_readout.text="SFX · detenido"
     if _role=="bomber":
         _a08_stop()
         return
@@ -7331,6 +7352,9 @@ func _display_role(role: String) -> void:
     _fighter_queue_web_report()
 
 func _switch_category(index: int) -> void:
+    _sfx_preview_cancel()
+    if is_instance_valid(_studio_sfx_readout):
+        _studio_sfx_readout.text="SFX · sin reproducción del banco"
     if index!=0:
         _logistic_v95_requested=false
     if _role=="infantry_logistic":
@@ -7523,6 +7547,7 @@ func _on_damage(index: int) -> void:
     _set_damage(index)
 
 func _set_damage(stage: int) -> void:
+    _sfx_preview_cancel()
     if _role=="infantry_sniper":
         _sniper_cancel_pose()
     if _role=="bomber":
@@ -8390,6 +8415,7 @@ func _g16_v4_destroy() -> void:
         G16MaterialsV5.set_damage(art,0)
     else:
         G16SculptV4.set_damage(art,0)
+    _sfx_preview_begin(_role,"destroy",2.80)
     _g16_tween=art.create_tween()
     _g16_tween.tween_method(Callable(self,"_g16_v4_tick").bind(art),
         0.0,1.0,2.80)
@@ -8404,6 +8430,8 @@ func _g16_v4_tick(t:float,art:Node3D)->void:
             G16SculptV4.pose_wreck(art,t)
         # Existing closed cab stays at every stage; shake the whole model.
         art.rotation_degrees.z=sin(t*TAU*6.0)*1.2*(1.0-t)
+        if art==model_root and _role=="logistics_mobile":
+            _sfx_preview_tick(t)
 
 func _g16_v4_done(art:Node3D)->void:
     if not is_instance_valid(art):

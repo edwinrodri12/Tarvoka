@@ -13,6 +13,8 @@ on:
       - 'scripts/ui/Battle3DMapView.gd'
       - 'tools/patch_studio_sfx_overlay.py'
       - 'tools/export_sfx_reference.py'
+      - 'tools/capture_sfx_clip.sh'
+      - 'scripts/ui/UnitArtStudioWeb.gd'
       - 'scripts/ui/M03StudioControlsV1.gd'
       - 'scripts/ui/M07StudioControlsV1.gd'
       - 'scripts/ui/BastionStudioAdapter.gd'
@@ -71,7 +73,7 @@ jobs:
   native-movies:
     needs: sfx
     runs-on: ubuntu-22.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Install capture tools and Godot
@@ -91,18 +93,19 @@ jobs:
           set -euo pipefail
           G=/tmp/Godot_v4.3-stable_linux.x86_64
           mkdir -p qa_sfx_movies
-          for spec in 'mlrs:attack' 'attack_heli:fire_missiles' 'apc:attack' 'fighter:fighter_attack' 'bomber:a08_attack' 'aa_mobile:g13_attack_air' 'corvette:attack' 'landing_ship:deploy'; do
+          failures=0
+          for spec in 'mlrs:attack' 'attack_heli:fire_missiles' 'apc:attack' 'fighter:fighter_attack' 'bomber:a08_attack' 'aa_mobile:g13_attack_air' 'corvette:attack' 'landing_ship:deploy' 'attack_heli:hit_bullet' 'uav_recon:damage_4' 'fpv:a02_d4' 'logistics_mobile:g16_v4_wreck' 'tank:attack'; do
             role=${spec%:*}
             action=${spec#*:}
             name="${role}_${action}"
-            timeout 150s xvfb-run -a -s '-screen 0 1280x720x24' "$G" --path . --resolution 960x540 --write-movie "$PWD/qa_sfx_movies/$name.avi" --fixed-fps 30 --quit-after 300 --script res://tests/capture_sfx_native_studio.gd -- "role=$role" "action=$action" 2>&1 | tee "qa_sfx_movies/$name.log"
-            grep -F "PASS native SFX capture: $role $action" "qa_sfx_movies/$name.log"
-            if grep -E 'SCRIPT ERROR:|ERROR:' "qa_sfx_movies/$name.log"; then exit 1; fi
-            ffmpeg -hide_banner -loglevel error -y -i "qa_sfx_movies/$name.avi" -map 0:v:0 -map 0:a:0 -c:v libx264 -preset veryfast -crf 22 -pix_fmt yuv420p -c:a aac -b:a 128k -movflags +faststart "qa_sfx_movies/$name.mp4"
-            ffmpeg -hide_banner -i "qa_sfx_movies/$name.mp4" -vn -af volumedetect -f null - 2>"qa_sfx_movies/$name.audio.log"
-            python3 -c 'import re,sys; s=open(sys.argv[1]).read(); m=re.search(r"max_volume: (-?[0-9.]+) dB",s); assert m and float(m.group(1)) > -55, "missing or silent audio"' "qa_sfx_movies/$name.audio.log"
-            rm "qa_sfx_movies/$name.avi"
+            if bash tools/capture_sfx_clip.sh "$G" "$role" "$action" "$name"; then
+              echo "PASS clip $name"
+            else
+              echo "::error::Native audiovisual capture failed: $name"
+              failures=$((failures+1))
+            fi
           done
+          test "$failures" -eq 0
       - name: Upload native audiovisual review clips
         if: always()
         uses: actions/upload-artifact@v4

@@ -13,6 +13,7 @@ const StudioSfxPlayer = preload("res://scripts/audio/SfxPlayerV1.gd")
 const StudioSfxClock = preload("res://scripts/audio/SfxRigClockV1.gd")
 var _studio_sfx_player: Node
 var _studio_sfx_clock := StudioSfxClock.new()
+var _studio_sfx_epoch: int=-1
 
 var model_root: Node3D
 var preview: SubViewport
@@ -49,16 +50,21 @@ func _sfx_preview_begin(role: String, kind: String, seconds: float) -> void:
     if not is_instance_valid(_studio_sfx_player):
         return
     _studio_sfx_player.stop_all()
+    _studio_sfx_epoch=_studio_sfx_player.scope_epoch()
     _studio_sfx_clock.begin(role,kind,seconds)
     _sfx_preview_tick(0.0)
 
 func _sfx_preview_tick(progress: float) -> void:
     if not is_instance_valid(_studio_sfx_player):
         return
+    if not is_visible_in_tree() or _studio_sfx_player.scope_epoch()!=_studio_sfx_epoch:
+        _studio_sfx_clock.cancel()
+        return
     for event in _studio_sfx_clock.advance(progress):
         _studio_sfx_player.play_cue(str(event["cue"]),float(event["gain"]),float(event.get("seconds",0.0)))
 
 func _sfx_preview_cancel() -> void:
+    _studio_sfx_epoch=-1
     _studio_sfx_clock.cancel()
     if is_instance_valid(_studio_sfx_player):
         _studio_sfx_player.stop_all()

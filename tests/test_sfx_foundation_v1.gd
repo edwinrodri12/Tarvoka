@@ -88,6 +88,9 @@ func _run() -> void:
     check(clock.advance(0.17).is_empty() and clock.advance(0.18).size()==1 and clock.advance(0.36).size()==1,"two heli missiles on native normalized markers")
     clock.cancel()
     check(clock.advance(1.0).is_empty(),"cancelled animation silent")
+    check(Clock.markers("attack_heli","hit_bullet").size()==3,"three visible V14 ricochet sparks")
+    check(Clock.markers("uav_recon","destroy")[0]["at"]==0.78,"A01 ground contact")
+    check(Clock.markers("logistics_mobile","destroy")[2]["at"]==0.80,"G16 D4 sparks stage")
     check(Clock.markers("apc","attack").is_empty(),"do not duplicate existing synchronized APC burst")
     for event in Clock.markers("bomber","attack"):
         check(event["cue"]!="bomb_release","A08 bay preview does not pretend a bomb was released")

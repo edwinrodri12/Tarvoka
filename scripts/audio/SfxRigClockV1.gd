@@ -25,7 +25,7 @@ static func markers(role: String, action: String) -> Array[Dictionary]:
             "fire_missiles":
                 out=[{"at":0.18,"cue":"rocket","gain":-13.0},{"at":0.36,"cue":"rocket","gain":-13.0}]
             "hit_bullet":
-                out=[{"at":0.13,"cue":"impact_airframe","gain":-15.0},{"at":0.31,"cue":"impact_airframe","gain":-17.0}]
+                out=[{"at":0.13,"cue":"impact_airframe","gain":-15.0},{"at":0.31,"cue":"impact_airframe","gain":-17.0},{"at":0.49,"cue":"impact_airframe","gain":-17.0}]
             "hit_explosive":
                 out=[{"at":0.10,"cue":"explosion_heavy","gain":-12.0},{"at":0.24,"cue":"explosion_light","gain":-19.0}]
             "destroy":
@@ -83,7 +83,9 @@ static func markers(role: String, action: String) -> Array[Dictionary]:
                 if role=="uav_recon":
                     out=[{"at":0.12,"cue":"optical_servo","gain":-23.0}]
             "hit","hit_bullet": out=[{"at":0.12,"cue":"impact_airframe","gain":-15.0}]
-            "destroy": out=[{"at":0.12,"cue":"airframe_crash","gain":-16.0}]
+            "destroy":
+                # A01 reaches ground at 0.78 (V6 crash); A02 eases to rest.
+                out=[{"at":0.78 if role=="uav_recon" else 0.85,"cue":"airframe_crash","gain":-16.0}]
     elif role in ["ew_mobile","logistics_mobile"]:
         match action:
             "move": out=[{"at":0.0,"cue":"engine_wheeled","gain":-21.0,"loop":true}]
@@ -95,6 +97,11 @@ static func markers(role: String, action: String) -> Array[Dictionary]:
                 if role=="logistics_mobile":
                     out=[{"at":0.26,"cue":"supply","gain":-20.0},{"at":0.68,"cue":"supply","gain":-23.0}]
             "damage","hit": out=[{"at":0.12,"cue":"impact_metal","gain":-14.0}]
+            "destroy":
+                if role=="logistics_mobile":
+                    # Native V4 opens left/right components at D2/D3 and
+                    # exposes the smoke/sparks only at D4 (floor(t*5)).
+                    out=[{"at":0.40,"cue":"impact_metal","gain":-16.0},{"at":0.60,"cue":"debris","gain":-16.0},{"at":0.80,"cue":"explosion_heavy","gain":-12.0}]
     elif Profiles.cue(role,"move").begins_with("step_"):
         # Common gait/recoil markers are provisional until individual contacts
         # and tool contacts have been reviewed per native variant.

@@ -8,6 +8,8 @@ const LandingControls=preload("res://scripts/ui/M07StudioControlsV1.gd")
 const Frame=preload("res://scripts/ui/M03StudioFrameV1.gd")
 const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
 var played: Array[String]=[]
+var event_frames: Array[Dictionary]=[]
+var _capture_frame:=0
 var studio: Control
 var panel: Control
 var caption: Label
@@ -24,11 +26,14 @@ func _arg(key: String) -> String:
 func _frames(count: int) -> void:
     for i in range(count):
         await process_frame
+        _capture_frame+=1
 
 func _listen(player: Node) -> bool:
     if not is_instance_valid(player) or not player.has_signal("cue_started"):
         return false
-    player.connect("cue_started",func(cue: String): played.append(cue))
+    player.connect("cue_started",func(cue: String):
+        played.append(cue)
+        event_frames.append({"cue":cue,"frame":_capture_frame}))
     return true
 
 func _label(content: String) -> void:
@@ -135,7 +140,7 @@ func _run() -> void:
             panel.call("play_action",action)
     else:
         studio.call("_studio_run_animation",action)
-    await _frames(120)
+    await _frames(180 if action=="heli_destroy_slow" else 120)
     # APC's preserved existing native player does not belong to the bank.
     # Its audio is independently verified from the actual AVI audio track.
     if role!="apc" and played.is_empty():
@@ -144,6 +149,13 @@ func _run() -> void:
     if role=="mlrs" and action=="attack" and played.count("rocket_pulse")!=12:
         _fail("expected 12 actual G11 sound reports; got "+str(played))
         return
+    if role=="attack_heli" and action=="hit_bullet" and played.count("impact_airframe")!=3:
+        _fail("expected three ricochet reports")
+        return
+    if role=="uav_recon" and action=="damage_4" and played.count("airframe_crash")!=1:
+        _fail("expected one A01 ground impact")
+        return
+    print("SFX_CAPTURE_EVENTS "+JSON.stringify(event_frames))
     if naval:
         panel.call("stop")
     else:
