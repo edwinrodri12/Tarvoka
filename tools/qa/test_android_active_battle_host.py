@@ -198,6 +198,19 @@ class ActiveHostTests(unittest.TestCase):
             trace=json.loads((root/'stage-trace.json').read_text())
             self.assertEqual([x['status'] for x in trace], ['READY','REJECT','READY','READY'])
 
+    def test_capture_pid_change_cannot_certify_even_first_sample(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);clock=Clock();device=FakeDevice(reference(),"pid-before-input")
+            device.screen="home"
+            with patch.object(qa,"adb",device.adb),patch.object(qa,"string",device.string), \
+                 patch.object(qa.time,"monotonic",clock.monotonic),patch.object(qa.time,"sleep",clock.sleep):
+                with self.assertRaisesRegex(ValueError,"process identity"):
+                    qa.await_frame(root,"launch","111")
+            self.assertTrue((root/"launch-attempt-01.png").exists())
+            self.assertTrue((root/"focus-launch-attempt-01-after.json").exists())
+            self.assertFalse((root/"launch.png").exists())
+            self.assertFalse((root/"launch-trace.json").exists())
+
     def test_wrong_viewport_never_passes(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp); clock = Clock()

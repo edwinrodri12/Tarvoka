@@ -118,6 +118,17 @@ def verified_trace(root, stage, expected_pid, reference, changed, *, require_has
     return dict(sha256=digest(final), samples=len(rows), delta=rows[-1]["delta"])
 
 
+def expect_frame_focus(expected, root, stage, samples, pid, *, require_after=False):
+    # New captures require both sampled boundaries. Historical reports have
+    # only the before and accepted records and retain their original counts.
+    after = require_after or bool(list(root.glob(f"focus-{stage}-attempt-*-after.json")))
+    for i in range(1, samples+1):
+        expected[f"focus-{stage}-attempt-{i:02d}.json"] = pid
+        if after:
+            expected[f"focus-{stage}-attempt-{i:02d}-after.json"] = pid
+    expected[f"focus-{stage}-accepted.json"] = pid
+
+
 def audit(checkout, apk_dir, active, network_mode="normal", *, require_terminal=False):
     require(re.fullmatch(r"[0-9a-f]{40}",checkout), "Full checkout SHA required")
     for name in ("source_commit.txt","main-source.sha256","apk.sha256",
@@ -175,9 +186,8 @@ def audit(checkout, apk_dir, active, network_mode="normal", *, require_terminal=
         frames[stage] = verified_trace(root,stage,pid,
                                         root / (reference + ".png") if reference else None,changed,
                                         require_hashes=(schema == 6))
-        for i in range(1,frames[stage]["samples"]+1):
-            expected_focus[f"focus-{stage}-attempt-{i:02d}.json"] = pid
-        expected_focus[f"focus-{stage}-accepted.json"] = pid
+        expect_frame_focus(expected_focus,root,stage,frames[stage]["samples"],pid,
+                           require_after=(schema == 6))
     require({p.name for p in root.glob("*-tap.json")} ==
             {name + "-tap.json" for name in qa.POINTS}, "Tap inventory mismatch")
     for name,point in ref["points"].items():

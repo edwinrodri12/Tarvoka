@@ -131,7 +131,7 @@ class AuditTests(unittest.TestCase):
                 self.assertEqual(len(result["frames"]),10)
                 self.assertEqual(result["taps"],8)
                 self.assertEqual(len(result["checkpoints"]),6)
-                self.assertEqual(result["focus_samples"],47 if require_terminal else 46)
+                self.assertEqual(result["focus_samples"],67 if require_terminal else 46)
 
     def test_valid_archive(self): self.case()
     @staticmethod
@@ -146,13 +146,28 @@ class AuditTests(unittest.TestCase):
         write(c/"focus-final.json",sample)
         for trace in c.glob("*-trace.json"):
             rows=json.loads(trace.read_text())
-            for row in rows: row["capture_sha256"]=audit.digest(c/row["file"])
+            for row in rows:
+                row["capture_sha256"]=audit.digest(c/row["file"])
+                name="focus-"+Path(row["file"]).stem
+                shutil.copyfile(c/(name+".json"),c/(name+"-after.json"))
             write(trace,rows)
         d.update(schema=6,terminal_evidence=qa.terminal_receipt(c),focus=focus_proof.manifest(c))
         write(receipt,d)
 
     def test_valid_terminal_archive(self):
         self.case(self.terminal_receipts,require_terminal=True)
+
+    def test_terminal_rejects_missing_or_changed_post_capture_focus(self):
+        for missing in (True,False):
+            def mutate(a,b,c):
+                self.terminal_receipts(a,b,c)
+                path=c/"focus-battle-resumed-attempt-01-after.json"
+                if missing: path.unlink()
+                else: write(path,focus_sample("999"))
+                receipt=c/"active-battle-receipt.json";d=json.loads(receipt.read_text())
+                d["focus"]=focus_proof.manifest(c);write(receipt,d)
+            with self.subTest(missing=missing):
+                self.case(mutate,"Focus receipt inventory mismatch" if missing else "Archived focus failed",require_terminal=True)
 
     def test_legacy_not_new_certification(self):
         self.case(error="Required active battle terminal evidence missing",require_terminal=True)
@@ -199,7 +214,7 @@ class AuditTests(unittest.TestCase):
                     qa.run(apk/audit.APK,apk/"battle-reference.json",active/"android",mode)
                 result=audit.audit(SHA,apk,active,mode,require_terminal=True)
                 self.assertEqual(len(result["frames"]),10)
-                self.assertEqual(result["focus_samples"],47)
+                self.assertEqual(result["focus_samples"],67)
                 self.assertEqual(result["network"]["offline_snapshots"],47 if mode=="offline" else 0)
                 self.assertEqual(len(result["checkpoints"]),6)
 

@@ -253,7 +253,7 @@ class PendingHostTests(unittest.TestCase):
                     result=audit.audit(apk,path,out,cancel_with_back=back,require_trace=True)
                     self.assertEqual(result["checkpoints"],15)
                     self.assertEqual(len(result["frames"]),12)
-                    self.assertEqual(result["focus_samples"],78 if back else 64)
+                    self.assertEqual(result["focus_samples"],102 if back else 88)
                     self.assertEqual(result["taps"],13 if back else 14)
                     if back:
                         self.assertEqual(result["back_events"],1)

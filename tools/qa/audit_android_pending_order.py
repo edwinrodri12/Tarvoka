@@ -11,7 +11,7 @@ import android_pending_order_trial as trial
 import android_battle_focus as focus_proof
 import android_battle_startup as startup_proof
 import android_pending_back_action as back_action
-from audit_android_active_battle import verified_trace
+from audit_android_active_battle import verified_trace, expect_frame_focus
 
 CHECKPOINTS={
     "baseline-stable":"baseline", "selected-a":"baseline", "preview-a":"baseline",
@@ -94,9 +94,8 @@ def audit(apk,reference,root,*,cancel_with_back=False,require_trace=False):
         pid=cold if stage in COLD_STAGES else original
         frames[stage]=verified_trace(root,stage,pid,root/(previous+".png") if previous else None,changed,
                                      require_hashes=require_trace)
-        for i in range(1,frames[stage]["samples"]+1):
-            expected_focus[f"focus-{stage}-attempt-{i:02d}.json"]=pid
-        expected_focus[f"focus-{stage}-accepted.json"]=pid
+        expect_frame_focus(expected_focus,root,stage,frames[stage]["samples"],pid,
+                           require_after=require_trace)
     require({p.name for p in root.glob("*-tap.json")}==
             {name+"-tap.json" for name in trial.POINTS},"Tap inventory mismatch")
     for name,point in ref["points"].items():
