@@ -4,7 +4,7 @@ class_name TarvokaM08StudioFrameV1
 # Reuse the validated pure camera/depth solver from the M07 inspection.
 # Own only the M08 animation envelope; no extra viewport or camera lease.
 const Art=preload("res://scripts/ui/M08SurfaceDroneV1.gd")
-const Math=preload("res://scripts/ui/M07StudioFrameV16.gd")
+const CameraMath=preload("res://scripts/ui/M07StudioFrameV16.gd")
 const PIVOTS:Array[String]=["Buque/SensorGiratorio","Buque/Propulsor_-1/Rotor","Buque/Propulsor_1/Rotor"]
 
 static func _remember(points:PackedVector3Array,seen:Dictionary,p:Vector3)->void:
@@ -43,6 +43,9 @@ static func capture_new_model(model:Node3D)->PackedVector3Array:
     var flame:=damage.get_node_or_null("Fuego") as Node3D
     if smoke==null or flame==null:
         return empty
+    var ship:=model.get_node_or_null("Buque") as Node3D
+    if ship==null or not ship.transform.is_equal_approx(Transform3D.IDENTITY) or not wake.transform.is_equal_approx(Transform3D.IDENTITY) or not smoke.scale.is_equal_approx(Vector3.ONE) or not flame.scale.is_equal_approx(Vector3.ONE) or not impact.scale.is_equal_approx(Vector3.ONE):
+        return empty
     var pivots:Array[Node3D]=[]
     for path in PIVOTS:
         var n:=model.get_node_or_null(path) as Node3D
@@ -71,7 +74,7 @@ static func capture_new_model(model:Node3D)->PackedVector3Array:
             var base:Transform3D=inverse*pivot.global_transform
             var axis:Vector3=Vector3.UP if rotating==0 else Vector3.BACK
             for vertex in part.mesh.get_faces():
-                for p in Math.sweep_vertex(local*vertex,axis,TAU,16):
+                for p in CameraMath.sweep_vertex(local*vertex,axis,TAU,16):
                     _remember(points,seen,base*p)
     # No mutation: even hidden meshes are measured from their canonical D0
     # transforms. Continuous rotations use circumscribed tangent polygons.
@@ -89,4 +92,4 @@ static func capture_new_model(model:Node3D)->PackedVector3Array:
 static func fit(camera:Camera3D,model:Node3D,viewport:SubViewport,points:PackedVector3Array,zoom:float=1.0)->bool:
     if not is_instance_valid(model) or not model.has_meta("m08_art_revision"):
         return false
-    return Math.fit(camera,model,viewport,points,zoom)
+    return CameraMath.fit(camera,model,viewport,points,zoom)
