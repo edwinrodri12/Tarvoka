@@ -260,3 +260,40 @@ parity 49084582833, EGL 49085897370 and post-merge rules 49084188294
 queued. Resume by inspecting those gates and their artifacts, and
 reconcile only certified changes. Physical ARM64, 16 KiB runtime, actual
 signed commercial AAB and update persistence remain unverified.
+
+
+### Transactional release preflight — 13 December 2026
+
+The preceding manual commands can now be executed together from a trusted
+checkout (Python 3.11+, JDK 17+, Pillow, cryptography). Use a fresh output
+directory, not an existing receipt directory:
+
+```sh
+python tools/qa/run_android_release_preflight.py TARVOKA.aab \
+  --bundletool bundletool-all-1.18.3.jar \
+  --bundletool-sha256 "$BUNDLETOOL_SHA" \
+  --upload-certificate-sha256 "$EXPECTED_UPLOAD_CERT_SHA256" \
+  --previous-version-code "$PREVIOUS_VERSION_CODE" \
+  --output commercial-preflight-001
+```
+
+The wrapper runs both actual gate subprocesses and the receipt binder
+in a disposable work directory. Nonzero exit, timeout, mismatched inputs,
+direct gate source mutation or invalid receipts prevent a successful
+output. It reserves a new output directory exclusively and writes the
+execution marker last. A crash can leave incomplete output; reject any
+directory without a complete, matching execution.json and never reuse
+an existing directory. This is a trusted-local procedure, not signed
+runner attestation or proof of all transitive dependencies. It never
+creates or accesses a private signing key.
+
+Code `620104c8d631aaf5e06a0962f4348d7864fa9407`, tests
+`93012913f4c17e41b197c69404ea64ba397b8023`; local Git hashes match
+published blobs d3c3be3ffe316915a14dd5756ee039344cbed102 and
+c7c72bd03e5804232b8497ee24a8cca4dcf03db4. Twelve unittest methods
+(six prior, six new) passed both ordinary Python and Python -O.
+New cases cover fresh destination, failure/timeout, invalid signature
+receipt, AAB/JAR/source mutation, wrong pin/symlink, and actual subprocess
+exit-code handling. Actual static and Java signing gate calls in these
+orchestration tests are mocked; no commercial AAB was supplied.
+No CI workflow or production path changed.
