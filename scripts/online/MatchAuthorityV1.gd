@@ -80,6 +80,26 @@ func submit(seat: int, raw: String) -> Dictionary:
             if not exact_keys(args, ["attacker", "defender"]) or not token(args["attacker"]) or not token(args["defender"]):
                 return _reply(false, "invalid_order")
             result = Session.attack(_state, args["attacker"], args["defender"])
+        "purchase":
+            if not exact_keys(args, ["role", "x", "y"]) or not token(args["role"]) or not _valid_cell(args):
+                return _reply(false, "invalid_order")
+            result = Session.purchase(_state, Vector2i(int(args["x"]), int(args["y"])), args["role"])
+        "resupply":
+            if not exact_keys(args, ["unit"]) or not token(args["unit"]):
+                return _reply(false, "invalid_order")
+            result = Session.resupply(_state, args["unit"])
+        "deploy_camp":
+            if not exact_keys(args, ["unit", "kind"]) or not token(args["unit"]) or not args["kind"] is String or args["kind"] not in ["suministros", "reconocimiento", "defensivo", "medico"]:
+                return _reply(false, "invalid_order")
+            if not _state.has("camp_rules"):
+                return _reply(false, "illegal_order")
+            result = Session.deploy_camp(_state, args["unit"], args["kind"])
+        "attack_camp":
+            if not exact_keys(args, ["attacker", "x", "y"]) or not token(args["attacker"]) or not _valid_cell(args):
+                return _reply(false, "invalid_order")
+            if Vision.enabled(_state) and not Vision.visible_cells(_state, seat).has(Vector2i(int(args["x"]), int(args["y"]))):
+                return _reply(false, "illegal_order")
+            result = Session.attack_camp(_state, args["attacker"], Vector2i(int(args["x"]), int(args["y"])))
         "end_turn":
             if not args.is_empty():
                 return _reply(false, "invalid_order")
@@ -95,6 +115,10 @@ func submit(seat: int, raw: String) -> Dictionary:
     _state = candidate
     _revision += 1
     return _reply(true, "accepted")
+
+func _valid_cell(args: Dictionary) -> bool:
+    var size := Rules.map_size(_state["terrain"])
+    return whole(args["x"], 0, size.x-1) and whole(args["y"], 0, size.y-1)
 
 func _reply(ok: bool, code: String) -> Dictionary:
     return {"ok": ok, "code": code, "revision": _revision}
