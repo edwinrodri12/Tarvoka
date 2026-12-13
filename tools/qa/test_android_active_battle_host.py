@@ -79,6 +79,8 @@ class FakeDevice:
                 raise AssertionError('Unexpected launch: '+self.screen)
             return 'Status: ok'
         if args[:2] == ('shell', 'pidof'):
+            if self.fault == 'startup-pid' and self.screen == 'home':
+                raise subprocess.CalledProcessError(1,args)
             return self.pid
         if args[:3] == ('shell', 'dumpsys', 'activity'):
             return ('mResumedActivity: com.android.launcher/.Home' if self.screen == 'background'
@@ -89,8 +91,22 @@ class FakeDevice:
             return 'am_anr '+qa.PKG if self.fault == 'anr' and '-b' in args else ''
         raise AssertionError('Unexpected string: '+repr(args))
 
-    def adb(self, *args):
+    def adb(self, *args, timeout=30):
         self.commands.append(args)
+        if args == ('shell','am','wait-for-broadcast-idle'):
+            if timeout != 60: raise AssertionError('Wrong broadcast bound')
+            return b'Waiting' if self.fault == 'broadcasts-busy' else b'All broadcast queues are idle!\n'
+        if args == ('shell','pidof',qa.PKG) and self.screen == 'not-running':
+            if self.fault == 'unexpected-pid': return b'111'
+            raise subprocess.CalledProcessError(1,args)
+        if args == ('shell','getprop','sys.boot_completed'): return b'1'
+        if args == ('shell','getprop','init.svc.bootanim'): return b'stopped'
+        if args == ('shell','dumpsys','window','displays') and self.screen == 'not-running':
+            return b'mCurrentFocus=Window{123 launcher/.Home}'
+        if args[:3] == ('shell','am','start'):
+            # Execute the existing fake state transition exactly once.
+            self.commands.pop()
+            return (self.string(*args)+'\n').encode()
         if args == ('exec-out', 'screencap', '-p'):
             return b'fake-screen-' + self.screen.encode()
         if args[:4] == ('exec-out', 'run-as', qa.PKG, 'cat'):
@@ -271,17 +287,25 @@ class ActiveHostTests(unittest.TestCase):
             root=Path(temp); path=root/'ref.json'; apk=root/'test.apk'; out=root/'out'
             path.write_text(json.dumps(ref)); apk.write_bytes(b'APK fixture, not an Android package')
             with patch.object(qa,'string',device.string), patch.object(qa,'adb',device.adb), \
-                 patch.object(qa,'await_frame',device.frame), patch.object(qa.time,'monotonic',clock.monotonic), \
+                 patch.object(qa,'await_frame',device.frame), patch.object(qa,'collect_failure') as diagnostics, \
+                 patch.object(qa.time,'monotonic',clock.monotonic), \
                  patch.object(qa.time,'sleep',clock.sleep):
                 if fault:
                     with self.assertRaisesRegex(ValueError,message): qa.run(apk,path,out)
                     self.assertFalse((out/'active-battle-receipt.json').exists())
+                    if fault in ('physical','preinstalled'):
+                        diagnostics.assert_not_called()
+                    else:
+                        diagnostics.assert_called_once()
+                        self.assertIn(message,str(diagnostics.call_args.args[1]))
                 else:
                     qa.run(apk,path,out)
                     receipt=json.loads((out/'active-battle-receipt.json').read_text())
                     self.assertEqual(receipt['original_pid'],'111')
                     self.assertEqual(receipt['cold_pid'],'333')
                     self.assertEqual(receipt['schema'],2)
+                    diagnostics.assert_not_called()
+                    self.assertEqual(receipt['startup'],qa.audit_startup(out,'111','333'))
                     for name,key in (('resume-auto','after_first'),('resume-manual','after_first'),
                                      ('second-manual','after_first'),('cold-auto','after_second'),
                                      ('cold-manual','after_first'),('third-manual','after_first')):
@@ -298,6 +322,8 @@ class ActiveHostTests(unittest.TestCase):
                     self.assertEqual((out/'menu_after_first-after-tap.png').read_bytes(),b'fake-screen-command')
             if fault in ('physical','preinstalled'):
                 self.assertFalse(any(c[0]=='install' for c in device.commands))
+            if fault in ('broadcasts-busy','unexpected-pid'):
+                self.assertFalse(any(c[:3]==('shell','am','start') for c in device.commands))
             self.assertFalse(any(c[:3]==('shell','pm','clear') or c[0]=='uninstall' for c in device.commands))
 
     def test_full_mock_success(self): self.exercise()
@@ -309,6 +335,33 @@ class ActiveHostTests(unittest.TestCase):
     def test_cold_pid_reused(self): self.exercise('cold-pid','Cold relaunch retained previous PID')
     def test_cold_save_clobbered(self): self.exercise('cold-clobber','Cold launch changed checkpoint')
     def test_detects_anr(self): self.exercise('anr','Crash or ANR')
+    def test_busy_install_refuses_launch(self): self.exercise('broadcasts-busy','Install broadcasts did not settle')
+    def test_unexpected_prelaunch_process(self): self.exercise('unexpected-pid','Game started before initial launch')
+
+    def test_start_receipt_survives_missing_initial_pid(self):
+        ref=reference(); device=FakeDevice(ref,'startup-pid'); clock=Clock()
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp); path=root/'ref.json'; apk=root/'test.apk'; out=root/'out'
+            path.write_text(json.dumps(ref)); apk.write_bytes(b'fixture')
+            with patch.object(qa,'string',device.string), patch.object(qa,'adb',device.adb), \
+                 patch.object(qa,'collect_failure') as diagnostics, patch.object(qa.time,'sleep',clock.sleep):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    qa.run(apk,path,out)
+            self.assertEqual((out/'launch-initial-start.txt').read_text(),'Status: ok\n')
+            self.assertFalse((out/'active-battle-receipt.json').exists())
+            diagnostics.assert_called_once()
+            self.assertEqual(sum(c[:3]==('shell','am','start') for c in device.commands),1)
+
+    def test_diagnostic_failure_does_not_replace_primary_error(self):
+        ref=reference(); device=FakeDevice(ref,'resume-pid'); clock=Clock()
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp); path=root/'ref.json'; apk=root/'test.apk'; out=root/'out'
+            path.write_text(json.dumps(ref)); apk.write_bytes(b'fixture')
+            with patch.object(qa,'string',device.string), patch.object(qa,'adb',device.adb), \
+                 patch.object(qa,'await_frame',device.frame), patch.object(qa,'collect_failure',side_effect=OSError('disk unavailable')), \
+                 patch.object(qa.time,'monotonic',clock.monotonic), patch.object(qa.time,'sleep',clock.sleep):
+                with self.assertRaisesRegex(ValueError,'Resume restarted game'):
+                    qa.run(apk,path,out)
 
 
 if __name__ == '__main__':
