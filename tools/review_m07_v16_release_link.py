@@ -1,7 +1,9 @@
 """Link already validated native, comparison, frame and unified WebGL archives.
 
 Independent offline cross-check; does not replace their runtime gates or visual review.
-Pass the exact Actions archive digests, and the source commit of the candidate.
+Pass exact Actions archive digests and explicit checkout identities.
+A merged deployment may reuse native art evidence only if source hashes match;
+this does not certify unrelated changes in the merged checkout.
 """
 import argparse
 import hashlib
@@ -13,7 +15,7 @@ from urllib.parse import parse_qs, urlsplit
 from zipfile import ZipFile
 
 from PIL import Image
-from review_m07_v16_package import SOURCES, need, sha, unique_json, verify_candidate
+from review_m07_v16_package import MAX_PACK, SOURCES, need, read_pages, sha, unique_json, verify_candidate
 
 ART = set(SOURCES[:1] + SOURCES[3:7])
 CASES = {(w, h, d) for w, h in ((1280, 720), (844, 390)) for d in (0, 3)}
@@ -41,7 +43,10 @@ def archive(path, digest):
     p = Path(path)
     need(re.fullmatch('[a-f0-9]{64}', digest) and p.stat().st_size <= 512 * 1024 * 1024, 'invalid archive identity/size')
     with p.open('rb') as f:
-        need(hashlib.file_digest(f, 'sha256').hexdigest() == digest, 'archive digest mismatch')
+        actual = hashlib.sha256()
+        for chunk in iter(lambda: f.read(1024 * 1024), b''):
+            actual.update(chunk)
+        need(actual.hexdigest() == digest, 'archive digest mismatch')
     z = ZipFile(p)
     try:
         entries = z.infolist()
@@ -88,20 +93,30 @@ def check_browser(browser, manifest, commit, comparison):
     return len(seen)
 
 
-def audit(commit, inputs):
+def audit(commit, inputs, native_commit=None):
     from contextlib import ExitStack
     need(re.fullmatch('[a-f0-9]{40}', commit), 'invalid source commit')
+    native_commit = commit if native_commit is None else native_commit
+    need(re.fullmatch('[a-f0-9]{40}', native_commit), 'invalid native source commit')
     with ExitStack() as stack:
         n, c, f, b, p = [stack.enter_context(archive(*inputs[k])) for k in ('native', 'comparison', 'frame', 'browser', 'preview')]
-        receipts = [hashes(z.read('source-sha256.txt'), commit, z.read('checkout.txt')) for z in (n, c, f)]
+        receipts = [hashes(z.read('source-sha256.txt'), native_commit, z.read('checkout.txt')) for z in (n, c, f)]
         manifest = unique_json(b.read('studio-version.json'))
-        need(b.read('studio-version.json') == p.read('studio-version.json'), 'preview/browser manifest mismatch')
+        names = set(p.namelist())
+        if 'artifact.tar' in names:
+            need('index.pck' not in names, 'ambiguous package format')
+            pack, packed_manifest = read_pages(*inputs['preview'])
+            need(packed_manifest == manifest, 'preview/browser manifest mismatch')
+            package_format = 'pages-tar'
+        else:
+            need(b.read('studio-version.json') == p.read('studio-version.json'), 'preview/browser manifest mismatch')
+            need(p.getinfo('index.pck').file_size <= MAX_PACK, 'oversized PCK')
+            pack = p.read('index.pck')
+            package_format = 'preview-zip'
         need(manifest.get('m07_inspection_profile') == PROFILE, 'wrong inspection profile')
         sources = {path: sha(b.read(path)) for path in SOURCES}
         link_sources(receipts, sources)
         identity = {'m07_inspection_revision': 'V1.6', 'm07_inspection_status': 'EN REVISION', 'm07_inspection_sources_sha256': sources, 'm07_inspection_profile': PROFILE}
-        need(p.getinfo('index.pck').file_size <= 128 * 1024 * 1024, 'oversized PCK')
-        pack = p.read('index.pck')
         receipt = verify_candidate(pack, manifest, identity, commit)
         comp = unique_json(c.read('comparison.json'))
         native = unique_json(n.read('receipt.json'))
@@ -109,16 +124,17 @@ def audit(commit, inputs):
         need(native['failures'] == comp['failures'] == frame['failures'] == 0, 'reported runtime failure')
         need(len(native['states']) == 27 and len(frame['cases']) == 36, 'native/frame inventory mismatch')
         cases = check_browser(b, manifest, commit, comp)
-        return {'source_commit': commit, 'bundle_sha256': receipt['bundle_sha256'], 'matched_art_sources': len(ART), 'compiled_resources': len(receipt['compiled']), 'browser_cases': cases, 'scope': 'offline archive linkage only; requires successful runtime gates and visual approval'}
+        return {'source_commit': commit, 'native_commit': native_commit, 'package_format': package_format, 'bundle_sha256': receipt['bundle_sha256'], 'matched_art_sources': len(ART), 'compiled_resources': len(receipt['compiled']), 'browser_cases': cases, 'scope': 'offline archive linkage only; requires successful runtime gates and visual approval'}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--commit', required=True)
+    parser.add_argument('--commit', required=True, help='exact WebGL source commit')
+    parser.add_argument('--native-commit', help='exact native/comparison/frame checkout if different')
     for kind in ('native', 'comparison', 'frame', 'browser', 'preview'):
         parser.add_argument('--' + kind, nargs=2, metavar=('ZIP', 'SHA256'), required=True)
     args = parser.parse_args()
-    print(json.dumps(audit(args.commit, vars(args)), indent=2))
+    print(json.dumps(audit(args.commit, vars(args), args.native_commit), indent=2))
 
 
 if __name__ == '__main__':
