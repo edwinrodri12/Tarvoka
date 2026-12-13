@@ -1765,6 +1765,8 @@ static func _make_units(parent: Node3D,state: Dictionary,
     var fighter_lod8 := 0
     var bomber_lod8 := 0
     var bomber_visible := 0
+    var transport_visible := 0
+    var transport_lod8 := 0
     var hidden_enemies := 0
     var player: int = viewer
     for unit in state.get("units",[]):
@@ -1821,6 +1823,26 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 var bomber_stage: int=0 if bomber_hp>=9 else (1 if bomber_hp>=6 else (2 if bomber_hp>=3 else 3))
                 Models.A08Art.pose(model,"idle",0.0,bomber_stage)
                 Models.A08Art.batch_tactical(model)
+        elif role=="transport_heli":
+            # Existing A06 gameplay role; the authored aircraft must not
+            # consume generic detailed slots or become a fallback disk.
+            var transport_faction:int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
+            if transport_faction<0:
+                transport_faction=faction
+            var transport_level:int=8 if transport_lod8<MAX_DETAILED_UNITS else 6
+            model=Models.build("transport_heli",transport_faction,true,transport_level)
+            if model!=null:
+                transport_visible+=1
+                if transport_level==8:
+                    transport_lod8+=1
+                model.set_meta("tarvoka_a06_game_role","transport_heli")
+                model.set_meta("tarvoka_a06_visual_faction",transport_faction)
+                # The full 3.1-unit radial swept envelope fits half a 2.4
+                # tile at this scale, including arbitrary rotor orientation.
+                model.scale=Vector3.ONE*0.38
+                var transport_hp:int=int(unit.get("hp",0))
+                var transport_stage:int=0 if transport_hp>=7 else (1 if transport_hp>=5 else (2 if transport_hp>=3 else 3))
+                Models.A06Transport.pose(model,"idle",0.0,transport_stage)
         elif role=="patrol":
             var patrol_faction: int = FactionIdentity.index_for(
                 FactionIdentity.key_for(state,faction))
@@ -2022,6 +2044,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
         "guard_array_reused":guard_arrays["hits"],
         "fighter_visible":fighter_visible,"fighter_lod8":fighter_lod8,
         "bomber_visible":bomber_visible,"bomber_lod8":bomber_lod8,
+        "a06_visible":transport_visible,"a06_lod8":transport_lod8,
         "hidden_enemies":hidden_enemies}
 
 # Build only from already-sanitized public cells. One conforming overlay
