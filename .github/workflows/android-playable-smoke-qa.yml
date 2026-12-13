@@ -9,6 +9,8 @@ on:
       - 'tools/qa/test_android_playable_host.py'
       - 'tools/qa/check_android_menu_transition.py'
       - 'tools/qa/test_check_android_menu_transition.py'
+      - 'tools/qa/check_android_menu_identity.py'
+      - 'tools/qa/test_check_android_menu_identity.py'
       - 'tools/qa/test_android_repeated_host.py'
       - 'scripts/ui/Main.gd'
       - 'scripts/ui/HomeMenu.gd'
@@ -70,6 +72,7 @@ jobs:
           python3 tools/qa/test_android_playable_host.py
           python3 tools/qa/test_check_android_menu_transition.py
           python3 tools/qa/test_android_repeated_host.py
+          python3 tools/qa/test_check_android_menu_identity.py
       - name: Export actual playable Main scene to isolated x86_64 package
         shell: bash
         env:
@@ -190,6 +193,10 @@ jobs:
           emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: bash tools/qa/android_playable_smoke.sh
+      - name: Verify identity of final Home and Settings frames
+        run: |
+          set -euo pipefail
+          python3 tools/qa/check_android_menu_identity.py artifacts/android_playable | tee artifacts/android_playable/menu-identity.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
