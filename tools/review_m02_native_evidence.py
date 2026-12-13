@@ -8,6 +8,7 @@ commercial art signoff, or a WebGL/Android release approval.
 import argparse
 import hashlib
 import io
+import itertools
 import json
 import re
 import sys
@@ -48,11 +49,24 @@ def unique_json(data):
         return out
     return json.loads(data, object_pairs_hook=pairs)
 
+def change_mask(a, b):
+    r, g, blue = ImageChops.difference(a, b).split()
+    return ImageChops.lighter(ImageChops.lighter(r, g), blue).point([0]*12+[255]*244)
+
+def verify_distinct(images, names, label, minimum=35):
+    """Reject re-encoded duplicates and nominally different, near-identical images."""
+    require(len({sha(images[n].tobytes()) for n in names}) == len(names), f'duplicate {label} raster')
+    lowest = None
+    for a, b in itertools.combinations(sorted(names), 2):
+        count = change_mask(images[a], images[b]).histogram()[255]
+        require(count >= minimum, f'near-duplicate {label} raster: {a}, {b} ({count} changed pixels)')
+        if lowest is None or count < lowest['changed_pixels']:
+            lowest = {'frames': [a,b], 'changed_pixels': count}
+    return lowest
+
 def diff(a, b):
     """Match the native workflow threshold; separately count newly warm changes."""
-    delta = ImageChops.difference(a, b)
-    r, g, blue = delta.split()
-    mask = ImageChops.lighter(ImageChops.lighter(r, g), blue).point([0]*12+[255]*244)
+    mask = change_mask(a, b)
     changed = mask.histogram()[255]
     rr, gg, bb = b.split()
     warm = sum(1 for flag, r, g, blue in zip(mask.tobytes(), rr.tobytes(), gg.tobytes(), bb.tobytes())
@@ -92,7 +106,7 @@ def audit(blob, revision, source, archive_sha=None, historical=False):
             require((v['meshes'], v['triangles']) == BUDGETS[revision][key[0]], f'budget drift: {key}')
         for name, marker in LOGS.items():
             log = z.read(name).decode('utf-8')
-            require(marker in log, f'missing native PASS marker: {name}')
+            require(any(line.startswith(marker) for line in log.splitlines()), f'missing native PASS marker: {name}')
             require(not re.search(r'(?m)^\s*(?:SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|Import failed)', log), f'engine error: {name}')
         manifest = unique_json(z.read('frames.json'))
         require(set(manifest) == frames, 'frame manifest inventory mismatch')
@@ -102,6 +116,7 @@ def audit(blob, revision, source, archive_sha=None, historical=False):
             require(sha(raw) == manifest[name], f'frame hash mismatch: {name}')
             with Image.open(io.BytesIO(raw)) as im:
                 require(im.format == 'PNG' and im.size == (960, 720), f'invalid native frame: {name}')
+                require(im.convert('RGBA').getchannel('A').getextrema() == (255,255), f'nonopaque native frame: {name}')
                 rgb = im.convert('RGB')
                 require(len(rgb.resize((160,120)).quantize(colors=64).getcolors()) >= 8, f'blank/flat frame: {name}')
                 images[name] = rgb
@@ -128,16 +143,17 @@ def audit(blob, revision, source, archive_sha=None, historical=False):
         for key, actual in actions.items():
             if actual['changed_pixels'] < 35:
                 blockers.append(f'visually indistinct action: {key}')
-        # Duplicate images with different logical faction IDs are not valid repaint evidence.
-        faction_frames = [f'faction_{i}.png' for i in range(-1,8)]
-        require(len({manifest[k] for k in faction_frames}) == 9, 'duplicate faction raster')
-        views = [f'view_{i}.png' for i in range(6)]
-        require(len({manifest[k] for k in views}) == 6, 'duplicate inspection raster')
+        # File hashes prove integrity, not visual uniqueness: encoding and metadata
+        # can differ with identical pixels. Test actual decoded RGB evidence.
+        separation = {
+            'factions': verify_distinct(images, [f'faction_{i}.png' for i in range(-1,8)], 'faction'),
+            'views': verify_distinct(images, [f'view_{i}.png' for i in range(6)], 'inspection'),
+        }
         if MACROS <= frames:
-            require(len({manifest[k] for k in MACROS}) == 4, 'duplicate macro raster')
+            separation['macros'] = verify_distinct(images, sorted(MACROS), 'macro')
         report = {'revision': revision, 'source_commit': source, 'archive_sha256': archive_digest,
                   'archive_identity_pinned': archive_sha is not None, 'frames': len(frames), 'variants': len(seen),
-                  'budgets': BUDGETS[revision], 'damage': damage, 'actions': actions,
+                  'budgets': BUDGETS[revision], 'damage': damage, 'actions': actions, 'raster_separation': separation,
                   'evidence_integrity': 'pass', 'native_raster_gate': 'fail' if blockers else 'pass',
                   'raster_blockers': blockers, 'release_approved': False}
         if blockers and not historical:

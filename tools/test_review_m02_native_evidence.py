@@ -1,6 +1,7 @@
 """Mutation tests with the exact original native V1.2.1 and V1.2.2 archives."""
 import io, json, zipfile, hashlib, sys, warnings
 from pathlib import Path
+from PIL import Image, PngImagePlugin
 from review_m02_native_evidence import audit, EvidenceError
 root=Path(sys.argv[1] if len(sys.argv)>1 else '/mnt/data')
 old=(root/'m02-v1.2.1-native.zip').read_bytes(); new=(root/'m02-v1.2.2-native.zip').read_bytes()
@@ -47,4 +48,16 @@ with warnings.catch_warnings():
     warnings.simplefilter('ignore')
     with zipfile.ZipFile(buffer,'a') as z:z.writestr('receipt.json',original['receipt.json'])
 reject('duplicate ZIP member',buffer.getvalue(),expected='duplicate archive entry')
-print('PASS: 2 authentic archives, 15 negative cases')
+def reencode(d, source, target, modify=None):
+    im=Image.open(io.BytesIO(d[source])).convert('RGBA')
+    if modify: modify(im)
+    b=io.BytesIO(); meta=PngImagePlugin.PngInfo(); meta.add_text('test_encoding','different')
+    im.save(b,format='PNG',pnginfo=meta)
+    d[target]=b.getvalue()
+    edit(d,'frames.json',lambda x:x.update({target:hashlib.sha256(d[target]).hexdigest()}))
+reject('re-encoded faction duplicate',mutate(lambda d:reencode(d,'faction_0.png','faction_1.png')),expected='duplicate faction raster')
+reject('re-encoded view duplicate',mutate(lambda d:reencode(d,'view_0.png','view_1.png')),expected='duplicate inspection raster')
+reject('near duplicate faction',mutate(lambda d:reencode(d,'faction_0.png','faction_1.png',lambda im:im.putpixel((0,0),(255,0,0,255)))),expected='near-duplicate faction raster')
+reject('transparent evidence',mutate(lambda d:reencode(d,'view_0.png','view_0.png',lambda im:im.putalpha(0))),expected='nonopaque native frame')
+reject('quoted PASS without actual marker',mutate(lambda d:d.update({'studio.log':b'Godot Engine v4.3.\nnot executed: PASS M02 SHARED STUDIO: forged\n'})),expected='missing native PASS')
+print('PASS: 2 authentic archives, 20 negative cases')
