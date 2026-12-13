@@ -92,6 +92,8 @@ class AuditTests(unittest.TestCase):
                 shutil.copyfile(dest,root/name)
                 rows.append(dict(file=name,pid="333" if stage in ("cold-home","battle-cold","battle-third") else "111",
                                  status="READY",surface=marks,evidence=evidence,delta=delta))
+                if stage=="command":
+                    rows[-1]["hud_clear"]=qa.command_hud_clear(root/(previous+".png"),dest)
             write(root/(stage+"-trace.json"),rows)
         for name,point in ref["points"].items():
             physical=list(qa.ANDROID_2D_MENU) if name=="menu_after_first" else [round(2280*point[0]),round(1080*point[1])]

@@ -128,6 +128,7 @@ jobs:
           MENU_TEST=tests/test_official_brand_menus.gd
           python3 tools/run_isolated_godot_qa.py --godot "$ENGINE" --timeout 150 \
             --require-receipt "$MENU_TEST" 'PASS opaque navigation visibility: eight full-screen menus suppress tactical layout, overlapping visibility and battle command routes preserved' \
+            --require-receipt "$MENU_TEST" 'PASS command center layering: tactical controls behind command, battle state/process preserved' \
             --require-receipt "$MENU_TEST" 'PASS official menus profile isolation: production slots confined to temporary player data' \
             --require-receipt "$MENU_TEST" 'PASS official brand home and save selection: fictional planet icon, functional routes, live scenario preview and safe slots' \
             "$MENU_TEST" 2>&1 | tee artifacts/android_playable/opaque-navigation-headless.log
