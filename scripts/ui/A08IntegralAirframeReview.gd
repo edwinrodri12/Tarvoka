@@ -30,7 +30,7 @@ static func apply(root:Node3D)->bool:
     return true
 
 static func restore(root:Node3D)->bool:
-    if not _valid(root):return false
+    if not _valid(root) or root.has_meta("a08_spine_finish_bank"):return false
     if not Optical.restore(root) or not Machined.restore(root):
         push_error("A08 integral: preflighted rollback unexpectedly failed")
         return false
