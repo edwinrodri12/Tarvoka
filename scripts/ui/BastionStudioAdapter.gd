@@ -239,13 +239,47 @@ var _g16_tween: Tween
 const A08PreviewArt=preload("res://scripts/ui/A08BomberV1.gd")
 const A08ReviewFinish=preload("res://scripts/ui/A08InspectionFinishV110.gd")
 const A08ExhaustReview=preload("res://scripts/ui/A08ExhaustInspectionReview.gd")
+const A08NeutralReview=preload("res://scripts/ui/A08NeutralPanelFinishReview.gd")
+const A08SeatedWingReview=preload("res://scripts/ui/A08SeatedWingJoinReview.gd")
+const A08WingReview=preload("res://scripts/ui/A08WingJoinFinishReview.gd")
+const A08VentralReview=preload("res://scripts/ui/A08VentralServiceReview.gd")
+const A08VentralStack=preload("res://scripts/ui/A08VentralDetailStack.gd")
+const A08ReliefReview=preload("res://scripts/ui/A08VentralReliefReview.gd")
+const A08AftReview=preload("res://scripts/ui/A08AftVentralRailsReview.gd")
+const A08SkinReview=preload("res://scripts/ui/A08VentralSkinDetailReview.gd")
+const A08DorsalReview=preload("res://scripts/ui/A08DorsalControlFairingsReview.gd")
+const A08SatinReview=preload("res://scripts/ui/A08ControlSurfaceSatinReview.gd")
+const A08RoundedProfile=preload("res://scripts/ui/A08ForwardProfilePrototype.gd")
+const A08CombinedSculpt=preload("res://scripts/ui/A08CombinedAirframeSculpt.gd")
+const A08MachinedAirframe=preload("res://scripts/ui/A08MachinedAirframeReview.gd")
+const A08IntegralAirframe=preload("res://scripts/ui/A08IntegralAirframeReview.gd")
+const A08IntegralDorsal=preload("res://scripts/ui/A08IntegralDorsalReview.gd")
+const A08IntegralLatches=preload("res://scripts/ui/A08IntegralLatchesReview.gd")
+const A08CoatedAirframe=preload("res://scripts/ui/A08CoatedAirframeReview.gd")
+const A08Production=preload("res://scripts/ui/A08ProductionArt.gd")
 var _a08_review_requested:bool=false
 var _a08_cockpit_requested:bool=false
 var _a08_exhaust_requested:bool=false
+var _a08_neutral_requested:bool=false
+var _a08_wing_requested:bool=false
+var _a08_ventral_requested:bool=false
+var _a08_ventral_level_requested:int=0
+# Separate explicit opt-in: never changes the twelve original finish keys.
+var _a08_profile_requested:bool=false
+var _a08_sculpt_requested:bool=false
+var _a08_machined_requested:bool=false
+var _a08_integral_requested:bool=false
+var _a08_integral_dorsal_requested:bool=false
+var _a08_integral_latches_requested:bool=false
+var _a08_coated_requested:bool=false
+var _a08_production_requested:bool=true
 var _a08_tween: Tween
 var _a08_lod: int=13
 var _a08_camera_owned: bool=false
 var _a08_saved_camera: Transform3D=Transform3D.IDENTITY
+var _a08_saved_clip: Vector2=Vector2.ZERO
+const A08_REVIEW_NEAR: float=0.5
+const A08_REVIEW_FAR: float=24.0
 var _a08_focus: String="general"
 var _a08_spin: Tween
 var _a08_fill: DirectionalLight3D
@@ -342,6 +376,12 @@ var _guard_face_cache_builds: int = 0
 var _guard_face_cache_hits: int = 0
 var _guard_control_clock: float = 0.0
 var _guard_control_last: String = ""
+# Read-only A08 native-control audit, bounded to the active web inspection.
+var _a08_control_clock:float=0.0
+var _a08_control_last:String=""
+var _a08_action_serial:int=0
+var _a08_last_action:String=""
+var _a08_action_peak:float=0.0
 var _guard_inspection_frame: bool = false
 var _guard_grip_panel: VBoxContainer
 var _logistic_v95_requested: bool = false
@@ -386,7 +426,7 @@ func _ready() -> void:
             "A01 · Dron de reconocimiento · V30 FINAL")
     var bomber_index: int=P06Models.ROLES.find("bomber")
     if bomber_index>=0 and role_picker!=null:
-        role_picker.set_item_text(bomber_index,"A08 · Bombardero táctico · V%s EN REVISIÓN"%A08PreviewArt.REVISION)
+        role_picker.set_item_text(bomber_index,"A08 · Bombardero táctico · V%s"%A08Production.RELEASE)
     var fighter_index: int=P06Models.ROLES.find("fighter")
     if fighter_index>=0 and role_picker!=null:
         role_picker.set_item_text(fighter_index,("A07 · Caza multifunción · V%s EN REVISIÓN"%P06Models.FIGHTER_CANDIDATE_REVISION))
@@ -432,8 +472,21 @@ func _ready() -> void:
     if OS.has_feature("web") and launch_role=="bomber":
         var a08_art:Variant=JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('arte') || ''",true)
         _a08_review_requested=_a08_review_key(str(a08_art))
-        _a08_cockpit_requested=str(a08_art).strip_edges().to_lower() in ["revision-cabina","revision-motores"]
-        _a08_exhaust_requested=str(a08_art).strip_edges().to_lower()=="revision-motores"
+        _a08_cockpit_requested=str(a08_art).strip_edges().to_lower() in ["revision-cabina","revision-motores","revision-paneles","revision-alas","revision-ventral","revision-rejillas","revision-refuerzos","revision-piel","revision-dorsal","revision-satinado"]
+        _a08_exhaust_requested=str(a08_art).strip_edges().to_lower() in ["revision-motores","revision-paneles","revision-alas","revision-ventral","revision-rejillas","revision-refuerzos","revision-piel","revision-dorsal","revision-satinado"]
+        _a08_neutral_requested=str(a08_art).strip_edges().to_lower() in ["revision-paneles","revision-alas","revision-ventral","revision-rejillas","revision-refuerzos","revision-piel","revision-dorsal","revision-satinado"]
+        _a08_wing_requested=str(a08_art).strip_edges().to_lower() in ["revision-alas","revision-ventral","revision-rejillas","revision-refuerzos","revision-piel","revision-dorsal","revision-satinado"]
+        _a08_ventral_level_requested=["revision-ventral","revision-rejillas","revision-refuerzos","revision-piel","revision-dorsal","revision-satinado"].find(str(a08_art).strip_edges().to_lower())+1
+        _a08_ventral_requested=_a08_ventral_level_requested>0
+        var profile_key:Variant=JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('morro') || ''",true)
+        _a08_production_requested=str(a08_art).strip_edges().to_lower() in ["","final"] and str(profile_key).strip_edges().is_empty()
+        _a08_profile_requested=_a08_ventral_level_requested==6 and _a08_profile_key(str(profile_key))
+        _a08_sculpt_requested=_a08_ventral_level_requested==6 and _a08_sculpt_key(str(profile_key))
+        _a08_machined_requested=_a08_ventral_level_requested==6 and _a08_machined_key(str(profile_key))
+        _a08_integral_requested=_a08_ventral_level_requested==6 and _a08_integral_key(str(profile_key))
+        _a08_integral_dorsal_requested=_a08_ventral_level_requested==6 and _a08_integral_dorsal_key(str(profile_key))
+        _a08_integral_latches_requested=_a08_ventral_level_requested==6 and _a08_integral_latches_key(str(profile_key))
+        _a08_coated_requested=_a08_ventral_level_requested==6 and _a08_coated_key(str(profile_key))
     var launch_index: int=P06Models.ROLES.find(launch_role)
     if launch_index>=0:
         role_picker.select(launch_index)
@@ -459,9 +512,20 @@ func _ready() -> void:
     if launch_role=="fighter":
         _fighter_queue_web_report()
     if launch_role=="bomber":
-        if OS.has_feature("web") and _a08_exhaust_requested:
+        if OS.has_feature("web"):
             var a08_view:Variant=JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('vista') || ''",true)
-            if str(a08_view).strip_edges().to_lower()=="motores":
+            var requested_view:String=str(a08_view).strip_edges().to_lower()
+            if _a08_production_requested and requested_view in ["superior","inferior"]:
+                _a08_look("top" if requested_view=="superior" else "bottom")
+            elif _a08_ventral_level_requested>=5 and model_root.has_meta(A08DorsalReview.FLAG):
+                _a08_look("bottom" if requested_view=="inferior" else "top")
+            elif requested_view=="superior" and _a08_wing_requested and model_root.has_meta(A08WingReview.FLAG):
+                _a08_look("top")
+            elif _a08_ventral_requested and model_root.has_meta(A08VentralReview.FLAG):
+                _a08_look("bottom")
+            elif requested_view=="inferior" and _a08_wing_requested and model_root.has_meta(A08WingReview.FLAG):
+                _a08_look("bottom")
+            elif requested_view=="motores" and _a08_exhaust_requested and not _a08_neutral_requested:
                 _a08_look("engines")
         _a08_web_entry_report.call_deferred()
 
@@ -2288,6 +2352,8 @@ func _studio_rebuild_animation_catalog() -> void:
         button.custom_minimum_size.y=42
         button.clip_text=true
         button.tooltip_text=title
+        if _role=="bomber":
+            button.set_meta("a08_native_action",action)
 
 func _studio_run_animation(action: String) -> void:
     if model_root==null or category_picker==null or category_picker.selected!=0:
@@ -2295,6 +2361,10 @@ func _studio_run_animation(action: String) -> void:
     if not _studio_animation_specs(_role).any(
             func(entry: Dictionary)->bool: return str(entry.get("action",""))==action):
         return
+    if _role=="bomber":
+        _a08_action_serial+=1
+        _a08_last_action=action
+        _a08_action_peak=0.0
     match action:
         "a08_move","a08_attack","a08_impact":
             _a08_play(action.trim_prefix("a08_"))
@@ -4306,7 +4376,7 @@ func _refresh_unified_studio_navigation() -> void:
             "attack_heli": label="A01 · Helicóptero HAT-29 · V14"
             "uav_recon": label="A01 · Dron de reconocimiento · V30 FINAL"
             "fpv": label="A02 · Dron FPV · V31 EN REVISIÓN"
-            "bomber": label="A08 · Bombardero táctico · V%s EN REVISIÓN"%A08PreviewArt.REVISION
+            "bomber": label="A08 · Bombardero táctico · V%s"%A08Production.RELEASE
             "fighter": label=("A07 · Caza multifunción · V%s EN REVISIÓN"%P06Models.FIGHTER_CANDIDATE_REVISION)
             "logistics_mobile": label="G16 · Logística blindada 6×6 · V6 PBR y suministros articulados"
             "ew_mobile": label="G15 · Guerra electrónica · V11 (neumáticos, óptica y electrónica 3D)"
@@ -7018,9 +7088,22 @@ func _display_role(role: String) -> void:
     _a08_stop()
     _a08_stop_spin()
     if role!="bomber":
+        if _role=="bomber":_a08_clear_web_receipts()
         _a08_review_requested=false
         _a08_cockpit_requested=false
         _a08_exhaust_requested=false
+        _a08_neutral_requested=false
+        _a08_wing_requested=false
+        _a08_ventral_requested=false
+        _a08_ventral_level_requested=0
+        _a08_profile_requested=false
+        _a08_sculpt_requested=false
+        _a08_machined_requested=false
+        _a08_integral_requested=false
+        _a08_integral_dorsal_requested=false
+        _a08_integral_latches_requested=false
+        _a08_coated_requested=false
+        _a08_production_requested=true
         _a08_release_camera()
     elif _role!="bomber":
         _a08_focus="general"
@@ -7366,6 +7449,22 @@ func _switch_category(index: int) -> void:
     _a08_stop()
     _a08_stop_spin()
     if index!=0:
+        if _role=="bomber":_a08_clear_web_receipts()
+        _a08_review_requested=false
+        _a08_cockpit_requested=false
+        _a08_exhaust_requested=false
+        _a08_neutral_requested=false
+        _a08_wing_requested=false
+        _a08_ventral_requested=false
+        _a08_ventral_level_requested=0
+        _a08_profile_requested=false
+        _a08_sculpt_requested=false
+        _a08_machined_requested=false
+        _a08_integral_requested=false
+        _a08_integral_dorsal_requested=false
+        _a08_integral_latches_requested=false
+        _a08_coated_requested=false
+        _a08_production_requested=true
         _a08_release_camera()
     if index in [0,1] and _role=="infantry_medic":
         _medic_cancel_spin()
@@ -8059,6 +8158,7 @@ func _stop_animation() -> void:
 func _process(delta: float) -> void:
     super._process(delta)
     _guard_web_control_tick(delta)
+    _a08_web_control_tick(delta)
     if _role=="fighter" and is_instance_valid(model_root) and P06Models.fighter_damage_stage(model_root)>=2:
         _effect_time+=maxf(0.0,delta)
         P06Models.animate_fighter_damage(model_root,_effect_time)
@@ -8171,10 +8271,34 @@ func _process(delta: float) -> void:
 
 func _update_details() -> void:
     if _role=="bomber" and A08PreviewArt.has_model(model_root) and detail_label!=null and status_label!=null:
-        detail_label.text="A08 V%s EN REVISIÓN · LOD%d · %d mallas · D%d/4"%[A08PreviewArt.REVISION,int(model_root.get_meta("a08_lod")),P06Models.inspect_meshes(model_root),A08PreviewArt.stage(model_root)]
+        var edition:String="V%s FINAL"%A08Production.RELEASE if _a08_production_requested and A08Production.valid(model_root) else "V%s EN REVISIÓN"%A08PreviewArt.REVISION
+        detail_label.text="A08 %s · LOD%d · %d mallas · D%d/4"%[edition,int(model_root.get_meta("a08_lod")),P06Models.inspect_meshes(model_root),A08PreviewArt.stage(model_root)]
         status_label.text="A08 · %s · modelo y acciones visuales"%str(Factions.FACTIONS[_faction]["name"])
         if _a08_review_requested:
-            if model_root.has_meta(A08ExhaustReview.FLAG):
+            if model_root.has_meta(A08SatinReview.FLAG):
+                status_label.text+=" · CANDIDATO MANDOS SATINADOS NO FINAL"
+                if model_root.has_meta(A08CoatedAirframe.BANK):status_label.text+=" · INTEGRAL REVESTIDO"
+                elif model_root.has_meta(A08IntegralLatches.BANK):status_label.text+=" · INTEGRAL CIERRES"
+                elif model_root.has_meta(A08IntegralDorsal.BANK):status_label.text+=" · INTEGRAL DORSAL"
+                elif model_root.has_meta(A08IntegralAirframe.BANK):status_label.text+=" · ACABADO INTEGRAL"
+                elif model_root.has_meta(A08MachinedAirframe.BANK):status_label.text+=" · FUSELAJE MECANIZADO"
+                elif model_root.has_meta(A08CombinedSculpt.BANK):status_label.text+=" · ESCULTURA AERODINÁMICA"
+                elif model_root.has_meta(A08RoundedProfile.BANK):status_label.text+=" · MORRO REFINADO"
+            elif model_root.has_meta(A08DorsalReview.FLAG):
+                status_label.text+=" · CANDIDATO ACTUADORES DORSALES NO FINAL"
+            elif model_root.has_meta(A08SkinReview.FLAG):
+                status_label.text+=" · CANDIDATO PIEL VENTRAL NO FINAL"
+            elif model_root.has_meta(A08AftReview.FLAG):
+                status_label.text+=" · CANDIDATO REFUERZOS NO FINAL"
+            elif model_root.has_meta(A08ReliefReview.FLAG):
+                status_label.text+=" · CANDIDATO REJILLAS NO FINAL"
+            elif model_root.has_meta(A08VentralReview.FLAG):
+                status_label.text+=" · CANDIDATO VENTRAL NO FINAL"
+            elif model_root.has_meta(A08WingReview.FLAG):
+                status_label.text+=" · CANDIDATO ALAS NO FINAL"
+            elif model_root.has_meta(A08NeutralReview.FLAG):
+                status_label.text+=" · CANDIDATO PANELES NO FINAL"
+            elif model_root.has_meta(A08ExhaustReview.FLAG):
                 status_label.text+=" · CANDIDATO MOTORES NO FINAL"
             elif model_root.has_meta(A08ReviewFinish.COCKPIT_FLAG):
                 status_label.text+=" · CANDIDATO CABINA NO FINAL"
@@ -8451,46 +8575,259 @@ func _a08_stop() -> void:
     if _role=="bomber" and A08PreviewArt.has_model(model_root):
         A08PreviewArt.pose(model_root,"idle",0.0,A08PreviewArt.stage(model_root))
 
-# Explicit opt-in only. Standard URLs and all tactical builds stay V1.10.3.
+# Historical review keys remain available for controlled QA; normal entry uses the certified production composition.
 func _a08_review_key(key:String) -> bool:
-    return key.strip_edges().to_lower() in ["revision-estructural","revision-cabina","revision-motores"]
+    return key.strip_edges().to_lower() in ["revision-estructural","revision-cabina","revision-motores","revision-paneles","revision-alas","revision-ventral","revision-rejillas","revision-refuerzos","revision-piel","revision-dorsal","revision-satinado"]
 
 func _a08_set_review(enabled:bool) -> bool:
     return _a08_set_review_mode("structural" if enabled else "standard")
 
 func _a08_set_review_mode(mode:String) -> bool:
-    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or mode not in ["standard","structural","cockpit","exhaust"]:
+    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or mode not in ["standard","structural","cockpit","exhaust","neutral","wing","ventral","relief","aft","skin","dorsal","satin"]:
         return false
+    _a08_production_requested=false
+    if mode!="satin":
+        _a08_profile_requested=false
+        _a08_sculpt_requested=false
+        _a08_machined_requested=false
+        _a08_integral_requested=false
+        _a08_integral_dorsal_requested=false
+        _a08_integral_latches_requested=false
+        _a08_coated_requested=false
     _a08_review_requested=mode!="standard"
-    _a08_cockpit_requested=mode in ["cockpit","exhaust"]
-    _a08_exhaust_requested=mode=="exhaust"
+    _a08_cockpit_requested=mode in ["cockpit","exhaust","neutral","wing","ventral","relief","aft","skin","dorsal","satin"]
+    _a08_exhaust_requested=mode in ["exhaust","neutral","wing","ventral","relief","aft","skin","dorsal","satin"]
+    _a08_neutral_requested=mode in ["neutral","wing","ventral","relief","aft","skin","dorsal","satin"]
+    _a08_wing_requested=mode in ["wing","ventral","relief","aft","skin","dorsal","satin"]
+    _a08_ventral_requested=mode in ["ventral","relief","aft","skin","dorsal","satin"]
+    _a08_ventral_level_requested=["ventral","relief","aft","skin","dorsal","satin"].find(mode)+1
     _a08_rebuild(_a08_lod,A08PreviewArt.stage(model_root))
-    return (_a08_review_requested==(mode!="standard") and _a08_cockpit_requested==(mode in ["cockpit","exhaust"])
-        and _a08_exhaust_requested==(mode=="exhaust")
+    return (_a08_review_requested==(mode!="standard") and _a08_cockpit_requested==(mode in ["cockpit","exhaust","neutral","wing","ventral","relief","aft","skin","dorsal","satin"])
+        and _a08_exhaust_requested==(mode in ["exhaust","neutral","wing","ventral","relief","aft","skin","dorsal","satin"])
+        and _a08_neutral_requested==(mode in ["neutral","wing","ventral","relief","aft","skin","dorsal","satin"])
+        and _a08_wing_requested==(mode in ["wing","ventral","relief","aft","skin","dorsal","satin"])
+        and _a08_ventral_requested==(mode in ["ventral","relief","aft","skin","dorsal","satin"])
+        and _a08_ventral_level_requested==["ventral","relief","aft","skin","dorsal","satin"].find(mode)+1
         and model_root.has_meta(A08ReviewFinish.STRUCTURE_FLAG)==(mode!="standard" and _a08_lod==13)
-        and model_root.has_meta(A08ReviewFinish.COCKPIT_FLAG)==((mode in ["cockpit","exhaust"]) and _a08_lod==13)
-        and model_root.has_meta(A08ExhaustReview.FLAG)==(mode=="exhaust" and _a08_lod==13))
+        and model_root.has_meta(A08ReviewFinish.COCKPIT_FLAG)==((mode in ["cockpit","exhaust","neutral","wing","ventral","relief","aft","skin","dorsal","satin"]) and _a08_lod==13)
+        and model_root.has_meta(A08ExhaustReview.FLAG)==((mode in ["exhaust","neutral","wing","ventral","relief","aft","skin","dorsal","satin"]) and _a08_lod==13)
+        and model_root.has_meta(A08NeutralReview.FLAG)==((mode in ["neutral","wing","ventral","relief","aft","skin","dorsal","satin"]) and _a08_lod==13)
+        and model_root.has_meta(A08SeatedWingReview.FLAG)==((mode in ["wing","ventral","relief","aft","skin","dorsal","satin"]) and _a08_lod==13)
+        and model_root.has_meta(A08WingReview.FLAG)==((mode in ["wing","ventral","relief","aft","skin","dorsal","satin"]) and _a08_lod==13)
+        and model_root.has_meta(A08VentralReview.FLAG)==((mode in ["ventral","relief","aft","skin","dorsal","satin"]) and _a08_lod==13)
+        and A08VentralStack.level(model_root)==(_a08_ventral_level_requested if _a08_lod==13 else 0))
+
+# Native opt-in uses the same actual actor-rebuild path as the browser key.
+# Low LODs retain the request but must never contain the experimental mesh.
+func _a08_profile_key(key:String)->bool:
+    return key.strip_edges().to_lower()=="refinado"
+
+func _a08_set_profile_review(enabled:bool)->bool:
+    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or _a08_ventral_level_requested!=6 or _a08_sculpt_requested or _a08_machined_requested or _a08_integral_requested or _a08_integral_dorsal_requested or _a08_integral_latches_requested or _a08_coated_requested:
+        return false
+    if _a08_profile_requested==enabled:
+        return model_root.has_meta(A08RoundedProfile.BANK)==(enabled and _a08_lod==13)
+    _a08_profile_requested=enabled
+    _a08_rebuild(_a08_lod,A08PreviewArt.stage(model_root))
+    return _a08_profile_requested==enabled and model_root.has_meta(A08RoundedProfile.BANK)==(enabled and _a08_lod==13)
+
+# Separate non-published comparison of all three certified geometry changes.
+func _a08_sculpt_key(key:String)->bool:
+    return key.strip_edges().to_lower()=="escultura"
+
+func _a08_set_sculpt_review(enabled:bool)->bool:
+    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or _a08_ventral_level_requested!=6 or _a08_profile_requested or _a08_machined_requested or _a08_integral_requested or _a08_integral_dorsal_requested or _a08_integral_latches_requested or _a08_coated_requested:
+        return false
+    if _a08_sculpt_requested==enabled:
+        return model_root.has_meta(A08CombinedSculpt.BANK)==(enabled and _a08_lod==13)
+    _a08_sculpt_requested=enabled
+    _a08_rebuild(_a08_lod,A08PreviewArt.stage(model_root))
+    return _a08_sculpt_requested==enabled and model_root.has_meta(A08CombinedSculpt.BANK)==(enabled and _a08_lod==13)
+
+func _a08_machined_key(key:String)->bool:
+    return key.strip_edges().to_lower()=="mecanizado"
+
+func _a08_set_machined_review(enabled:bool)->bool:
+    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or _a08_ventral_level_requested!=6 or _a08_profile_requested or _a08_sculpt_requested or _a08_integral_requested or _a08_integral_dorsal_requested or _a08_integral_latches_requested or _a08_coated_requested:
+        return false
+    if _a08_machined_requested==enabled:
+        return model_root.has_meta(A08MachinedAirframe.BANK)==(enabled and _a08_lod==13)
+    _a08_machined_requested=enabled
+    _a08_rebuild(_a08_lod,A08PreviewArt.stage(model_root))
+    return _a08_machined_requested==enabled and model_root.has_meta(A08MachinedAirframe.BANK)==(enabled and _a08_lod==13)
+
+func _a08_integral_key(key:String)->bool:
+    return key.strip_edges().to_lower()=="integral"
+
+func _a08_set_integral_review(enabled:bool)->bool:
+    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or _a08_ventral_level_requested!=6 or _a08_profile_requested or _a08_sculpt_requested or _a08_machined_requested or _a08_integral_dorsal_requested or _a08_integral_latches_requested or _a08_coated_requested:
+        return false
+    if _a08_integral_requested==enabled:
+        return model_root.has_meta(A08IntegralAirframe.BANK)==(enabled and _a08_lod==13)
+    _a08_integral_requested=enabled
+    _a08_rebuild(_a08_lod,A08PreviewArt.stage(model_root))
+    return _a08_integral_requested==enabled and model_root.has_meta(A08IntegralAirframe.BANK)==(enabled and _a08_lod==13)
+
+func _a08_integral_dorsal_key(key:String)->bool:
+    return key.strip_edges().to_lower()=="integral-dorsal"
+
+func _a08_set_integral_dorsal_review(enabled:bool)->bool:
+    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or _a08_ventral_level_requested!=6 or _a08_profile_requested or _a08_sculpt_requested or _a08_machined_requested or _a08_integral_requested or _a08_integral_latches_requested or _a08_coated_requested:
+        return false
+    if _a08_integral_dorsal_requested==enabled:
+        return model_root.has_meta(A08IntegralDorsal.BANK)==(enabled and _a08_lod==13)
+    _a08_integral_dorsal_requested=enabled
+    _a08_rebuild(_a08_lod,A08PreviewArt.stage(model_root))
+    return _a08_integral_dorsal_requested==enabled and model_root.has_meta(A08IntegralDorsal.BANK)==(enabled and _a08_lod==13)
+
+func _a08_integral_latches_key(key:String)->bool:
+    return key.strip_edges().to_lower()=="integral-latches"
+
+func _a08_set_integral_latches_review(enabled:bool)->bool:
+    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or _a08_ventral_level_requested!=6 or _a08_profile_requested or _a08_sculpt_requested or _a08_machined_requested or _a08_integral_requested or _a08_integral_dorsal_requested or _a08_coated_requested:
+        return false
+    if _a08_integral_latches_requested==enabled:
+        return model_root.has_meta(A08IntegralLatches.BANK)==(enabled and _a08_lod==13)
+    _a08_integral_latches_requested=enabled
+    _a08_rebuild(_a08_lod,A08PreviewArt.stage(model_root))
+    return _a08_integral_latches_requested==enabled and model_root.has_meta(A08IntegralLatches.BANK)==(enabled and _a08_lod==13)
+
+func _a08_coated_key(key:String)->bool:
+    return key.strip_edges().to_lower()=="integral-coated"
+
+func _a08_set_coated_review(enabled:bool)->bool:
+    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or _a08_ventral_level_requested!=6 or _a08_profile_requested or _a08_sculpt_requested or _a08_machined_requested or _a08_integral_requested or _a08_integral_dorsal_requested or _a08_integral_latches_requested:
+        return false
+    if _a08_coated_requested==enabled:
+        return model_root.has_meta(A08CoatedAirframe.BANK)==(enabled and _a08_lod==13)
+    _a08_coated_requested=enabled
+    _a08_rebuild(_a08_lod,A08PreviewArt.stage(model_root))
+    return _a08_coated_requested==enabled and model_root.has_meta(A08CoatedAirframe.BANK)==(enabled and _a08_lod==13)
+
+func _a08_set_production()->bool:
+    if _role!="bomber" or not A08PreviewArt.has_model(model_root):return false
+    _a08_review_requested=false
+    _a08_cockpit_requested=false
+    _a08_exhaust_requested=false
+    _a08_neutral_requested=false
+    _a08_wing_requested=false
+    _a08_ventral_requested=false
+    _a08_ventral_level_requested=0
+    _a08_profile_requested=false
+    _a08_sculpt_requested=false
+    _a08_machined_requested=false
+    _a08_integral_requested=false
+    _a08_integral_dorsal_requested=false
+    _a08_integral_latches_requested=false
+    _a08_coated_requested=false
+    _a08_production_requested=true
+    _a08_rebuild(_a08_lod,A08PreviewArt.stage(model_root))
+    return A08Production.valid(model_root)
 
 func _a08_rebuild(lod: int,stage: int) -> void:
     if _role!="bomber" or lod not in [6,8,13]:
         return
     _a08_stop()
     var replacement:Node3D
-    if _a08_review_requested and lod==13:
-        replacement=A08PreviewArt.build(_faction,lod,true,true,true,true,true,true,true,true,true,_a08_cockpit_requested,_a08_exhaust_requested)
-        if (not A08PreviewArt.has_model(replacement) or not replacement.has_meta(A08ReviewFinish.STRUCTURE_FLAG)
+    if _a08_production_requested:
+        replacement=P06Models.build("bomber",_faction,true,lod)
+        if not A08Production.valid(replacement):
+            if is_instance_valid(replacement):replacement.free()
+            push_error("A08 production build failed; retaining previous actor")
+            return
+    elif _a08_review_requested and lod==13:
+        replacement=A08PreviewArt.build(_faction,lod,true,true,true,true,true,true,true,true,true,_a08_cockpit_requested,_a08_exhaust_requested,_a08_neutral_requested,_a08_wing_requested,_a08_wing_requested)
+        var ventral_ok:bool=not _a08_ventral_requested or A08VentralStack.set_level(replacement,_a08_ventral_level_requested)
+        if (not ventral_ok or not A08PreviewArt.has_model(replacement) or not replacement.has_meta(A08ReviewFinish.STRUCTURE_FLAG)
                 or (_a08_cockpit_requested and not replacement.has_meta(A08ReviewFinish.COCKPIT_FLAG))
-                or (_a08_exhaust_requested and not replacement.has_meta(A08ExhaustReview.FLAG))):
+                or (_a08_exhaust_requested and not replacement.has_meta(A08ExhaustReview.FLAG))
+                or (_a08_neutral_requested and not replacement.has_meta(A08NeutralReview.FLAG))
+                or (_a08_wing_requested and (not replacement.has_meta(A08SeatedWingReview.FLAG) or not replacement.has_meta(A08WingReview.FLAG)))):
             if is_instance_valid(replacement): replacement.free()
             _a08_review_requested=false
             _a08_cockpit_requested=false
             _a08_exhaust_requested=false
+            _a08_neutral_requested=false
+            _a08_wing_requested=false
+            _a08_ventral_requested=false
+            _a08_ventral_level_requested=0
+            _a08_profile_requested=false
+            _a08_sculpt_requested=false
+            _a08_machined_requested=false
+            _a08_integral_requested=false
+            _a08_integral_dorsal_requested=false
+            _a08_integral_latches_requested=false
+            _a08_coated_requested=false
             push_error("A08 optional candidate failed; restoring published default")
-            replacement=P06Models.build("bomber",_faction,true,lod)
+            replacement=A08PreviewArt.build(_faction,lod)
     else:
-        replacement=P06Models.build("bomber",_faction,true,lod)
+        replacement=A08PreviewArt.build(_faction,lod)
     if not A08PreviewArt.has_model(replacement):
         return
+    if _a08_coated_requested and lod==13:
+        if _a08_ventral_level_requested!=6 or not A08CoatedAirframe.apply(replacement):
+            _a08_coated_requested=false
+            push_error("A08 coated airframe rejected; retaining certified satin")
+            if not A08CoatedAirframe.clean(replacement):
+                replacement.free()
+                replacement=A08PreviewArt.build(_faction,lod,true,true,true,true,true,true,true,true,true,_a08_cockpit_requested,_a08_exhaust_requested,_a08_neutral_requested,_a08_wing_requested,_a08_wing_requested)
+                if not A08PreviewArt.has_model(replacement) or not A08VentralStack.set_level(replacement,6):
+                    if is_instance_valid(replacement):replacement.free()
+                    return
+    if _a08_integral_latches_requested and lod==13:
+        if _a08_ventral_level_requested!=6 or not A08IntegralLatches.apply(replacement):
+            _a08_integral_latches_requested=false
+            push_error("A08 integral latches rejected; retaining certified satin")
+            if not A08IntegralLatches.clean(replacement):
+                replacement.free()
+                replacement=A08PreviewArt.build(_faction,lod,true,true,true,true,true,true,true,true,true,_a08_cockpit_requested,_a08_exhaust_requested,_a08_neutral_requested,_a08_wing_requested,_a08_wing_requested)
+                if not A08PreviewArt.has_model(replacement) or not A08VentralStack.set_level(replacement,6):
+                    if is_instance_valid(replacement):replacement.free()
+                    return
+    if _a08_integral_dorsal_requested and lod==13:
+        if _a08_ventral_level_requested!=6 or not A08IntegralDorsal.apply(replacement):
+            _a08_integral_dorsal_requested=false
+            push_error("A08 integral dorsal rejected; retaining certified satin")
+            if not A08IntegralDorsal.clean(replacement):
+                replacement.free()
+                replacement=A08PreviewArt.build(_faction,lod,true,true,true,true,true,true,true,true,true,_a08_cockpit_requested,_a08_exhaust_requested,_a08_neutral_requested,_a08_wing_requested,_a08_wing_requested)
+                if not A08PreviewArt.has_model(replacement) or not A08VentralStack.set_level(replacement,6):
+                    if is_instance_valid(replacement):replacement.free()
+                    return
+    if _a08_integral_requested and lod==13:
+        if _a08_ventral_level_requested!=6 or not A08IntegralAirframe.apply(replacement):
+            _a08_integral_requested=false
+            push_error("A08 integral airframe rejected; retaining certified satin")
+            if not A08IntegralAirframe.clean(replacement):
+                replacement.free()
+                replacement=A08PreviewArt.build(_faction,lod,true,true,true,true,true,true,true,true,true,_a08_cockpit_requested,_a08_exhaust_requested,_a08_neutral_requested,_a08_wing_requested,_a08_wing_requested)
+                if not A08PreviewArt.has_model(replacement) or not A08VentralStack.set_level(replacement,6):
+                    if is_instance_valid(replacement):replacement.free()
+                    return
+    if _a08_machined_requested and lod==13:
+        if _a08_ventral_level_requested!=6 or not A08MachinedAirframe.apply(replacement):
+            _a08_machined_requested=false
+            push_error("A08 machined airframe rejected; retaining certified satin")
+            if not A08MachinedAirframe.clean(replacement):
+                replacement.free()
+                replacement=A08PreviewArt.build(_faction,lod,true,true,true,true,true,true,true,true,true,_a08_cockpit_requested,_a08_exhaust_requested,_a08_neutral_requested,_a08_wing_requested,_a08_wing_requested)
+                if not A08PreviewArt.has_model(replacement) or not A08VentralStack.set_level(replacement,6):
+                    if is_instance_valid(replacement):replacement.free()
+                    return
+    if _a08_sculpt_requested and lod==13:
+        if _a08_ventral_level_requested!=6 or not A08CombinedSculpt.apply(replacement):
+            _a08_sculpt_requested=false
+            push_error("A08 combined sculpt rejected; retaining certified satin")
+            if not A08CombinedSculpt.clean(replacement):
+                replacement.free()
+                replacement=A08PreviewArt.build(_faction,lod,true,true,true,true,true,true,true,true,true,_a08_cockpit_requested,_a08_exhaust_requested,_a08_neutral_requested,_a08_wing_requested,_a08_wing_requested)
+                if not A08PreviewArt.has_model(replacement) or not A08VentralStack.set_level(replacement,6):
+                    if is_instance_valid(replacement):replacement.free()
+                    return
+    if _a08_profile_requested and lod==13:
+        if _a08_ventral_level_requested!=6 or not A08RoundedProfile.apply(replacement):
+            _a08_profile_requested=false
+            push_error("A08 rounded profile opt-in rejected; preserving original satin candidate")
     if model_root!=null:
         preview.remove_child(model_root)
         model_root.queue_free()
@@ -8524,6 +8861,10 @@ func _a08_tick(t: float,art: Node3D,kind: String,stage: int) -> void:
     if _role=="bomber" and is_instance_valid(art) and art==model_root:
         A08PreviewArt.pose(art,kind,t,stage)
         _sfx_preview_tick(t)
+        if kind=="attack" and _a08_last_action=="a08_attack":
+            var door:=art.get_node_or_null("Airframe/Bay/Door_1") as Node3D
+            if door!=null:
+                _a08_action_peak=maxf(_a08_action_peak,absf(door.rotation.z))
 
 func _a08_done(art: Node3D) -> void:
     _a08_tween=null
@@ -8542,6 +8883,8 @@ func _a08_release_camera() -> void:
         _a08_fill.hide()
     if _a08_camera_owned and is_instance_valid(camera):
         camera.global_transform=_a08_saved_camera
+        camera.near=_a08_saved_clip.x
+        camera.far=_a08_saved_clip.y
     _a08_camera_owned=false
     _a08_focus="general"
 
@@ -8549,7 +8892,7 @@ func _a08_look(focus: String) -> void:
     if _role!="bomber" or not A08PreviewArt.has_model(model_root) or focus not in ["general","front","rear","left","right","top","bottom","engines"]:
         return
     if focus=="engines":
-        if not _a08_exhaust_requested or not model_root.has_meta(A08ExhaustReview.FLAG) or A08PreviewArt.stage(model_root)!=0:
+        if _a08_neutral_requested or not _a08_exhaust_requested or not model_root.has_meta(A08ExhaustReview.FLAG) or A08PreviewArt.stage(model_root)!=0:
             return
         _a08_stop()
     _a08_stop_spin()
@@ -8587,8 +8930,13 @@ func _a08_camera_update(conservative: bool=false) -> void:
         return
     if not _a08_camera_owned:
         _a08_saved_camera=camera.global_transform
+        _a08_saved_clip=Vector2(camera.near,camera.far)
         _a08_camera_owned=true
-    if _a08_focus=="engines" and (conservative or not _a08_exhaust_requested or not model_root.has_meta(A08ExhaustReview.FLAG) or A08PreviewArt.stage(model_root)!=0):
+    # Orthographic inspection only: narrow depth range to avoid depth-buffer
+    # ambiguity between close, seated surfaces. Preserve shared camera on exit.
+    camera.near=A08_REVIEW_NEAR
+    camera.far=A08_REVIEW_FAR
+    if _a08_focus=="engines" and (conservative or _a08_neutral_requested or not _a08_exhaust_requested or not model_root.has_meta(A08ExhaustReview.FLAG) or A08PreviewArt.stage(model_root)!=0):
         _a08_focus="rear"
         _yaw=0.0
         _zoom=1.0
@@ -8667,6 +9015,145 @@ func _a08_spin_done(art: Node3D) -> void:
         _a08_camera_update()
 
 # Runtime receipt from the actual shared native viewport, not HTML claims.
+# Read actual inspection hardware, not just the actor's review flag.
+# This evidence is read-only and uses the six existing native mesh instances.
+# Project the actual vertices of each fitting through the same native camera.
+# The browser consumes only normalized coordinates, never a new render rig.
+func _a08_fitting_screen_rect(part:MeshInstance3D,vertices:PackedVector3Array)->Array[float]:
+    if not is_instance_valid(model_holder) or not is_instance_valid(preview) or not is_instance_valid(camera) or preview.size.x<=0 or preview.size.y<=0 or vertices.is_empty():
+        return []
+    var holder:Array[float]=_guard_control_full_rect(model_holder)
+    if holder.size()!=4:return []
+    var low:=Vector2(INF,INF)
+    var high:=Vector2(-INF,-INF)
+    for vertex in vertices:
+        var world:Vector3=part.global_transform*vertex
+        if camera.is_position_behind(world):return []
+        var pixel:Vector2=camera.unproject_position(world)/Vector2(preview.size)
+        low=low.min(pixel)
+        high=high.max(pixel)
+    var origin:=Vector2(holder[0],holder[1])
+    var extent:=Vector2(holder[2],holder[3])-origin
+    var first:Vector2=origin+low*extent
+    var last:Vector2=origin+high*extent
+    return [first.x,first.y,last.x,last.y]
+
+func _a08_wing_fitting_evidence()->Dictionary:
+    if _role!="bomber" or not is_instance_valid(model_root) or int(model_root.get_meta("a08_lod",0))!=13 or not model_root.has_meta(A08WingReview.FLAG) or not model_root.has_meta(A08SeatedWingReview.FLAG):
+        return {}
+    var parts:Array[Dictionary]=[]
+    var materials:Dictionary={}
+    var atlases:Dictionary={}
+    var visible_count:int=0
+    var triangles:int=0
+    for side in [-1,1]:
+        for names in [["LeadingEdgeArmor","ReviewLeadingJoint"],["DorsalShoulder","ReviewShoulderService"],["OuterWing","ReviewOuterService"]]:
+            var path:String="Airframe/Wing_%d/%s/%s"%[side,names[0],names[1]]
+            var part:=model_root.get_node_or_null(NodePath(path)) as MeshInstance3D
+            if part==null or not part.mesh is ArrayMesh or part.mesh.get_surface_count()!=1 or part.mesh.get_faces().size()!=84:
+                return {}
+            var support:=part.get_parent() as MeshInstance3D
+            var mat:=part.material_override as StandardMaterial3D
+            if support==null or support.name!=StringName(names[0]) or str(part.get_meta("a08_wing_join_support",""))!=str(support.name) or mat==null:
+                return {}
+            if mat.albedo_texture==null or mat.roughness_texture==null or mat.albedo_texture!=A08WingReview._plate_atlas(false) or mat.roughness_texture!=A08WingReview._plate_atlas(true):
+                return {}
+            var arrays:Array=part.mesh.surface_get_arrays(0)
+            var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+            var uv:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
+            if vertices.is_empty() or uv.size()!=vertices.size():
+                return {}
+            var visible:bool=part.is_visible_in_tree()
+            var opaque:bool=mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and mat.albedo_color.a>=0.999
+            if not opaque or not part.visible or visible!=support.is_visible_in_tree() or mat.texture_repeat or mat.texture_filter!=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS:
+                return {}
+            materials[mat.get_instance_id()]=true
+            atlases[mat.albedo_texture.get_instance_id()]=true
+            atlases[mat.roughness_texture.get_instance_id()]=true
+            triangles+=28
+            if visible:visible_count+=1
+            parts.append({"path":path,"triangles":28,"vertices":vertices.size(),"uv_count":uv.size(),"visible":visible,"support_visible":support.is_visible_in_tree(),"opaque":opaque,
+                "albedo_size":[mat.albedo_texture.get_width(),mat.albedo_texture.get_height()],"roughness_size":[mat.roughness_texture.get_width(),mat.roughness_texture.get_height()],
+                "screen_rect":_a08_fitting_screen_rect(part,vertices) if visible else []})
+    if parts.size()!=6 or materials.size()!=2 or atlases.size()!=2:
+        return {}
+    return {"parts":parts,"triangles":triangles,"visible_count":visible_count,"materials":materials.size(),"atlases":atlases.size(),"holder":_guard_control_full_rect(model_holder)}
+
+func _a08_ventral_fitting_evidence()->Dictionary:
+    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or not model_root.has_meta(A08VentralReview.FLAG):
+        return {}
+    var parts:=A08VentralReview.parts(model_root)
+    if parts.size()!=4:return {}
+    var rows:Array[Dictionary]=[]
+    var material:StandardMaterial3D=null
+    var shared:=model_root.get_node_or_null("Airframe/Wing_-1/DorsalShoulder/ReviewShoulderService") as MeshInstance3D
+    if shared==null:return {}
+    for part in parts:
+        var support:=part.get_parent() as MeshInstance3D
+        var mat:=part.material_override as StandardMaterial3D
+        if support==null or str(support.name)!="Fuselage" or mat==null or mat!=shared.material_override or part.mesh==null or part.mesh.get_faces().size()!=96 or part.mesh.get_surface_count()!=1:return {}
+        if mat.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED or mat.albedo_texture!=A08WingReview._plate_atlas(false) or mat.roughness_texture!=A08WingReview._plate_atlas(true):return {}
+        if material!=null and material!=mat:return {}
+        material=mat
+        var arrays:Array=part.mesh.surface_get_arrays(0)
+        var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+        var uv:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
+        if uv.size()!=vertices.size() or not part.visible or part.is_visible_in_tree()!=support.is_visible_in_tree():return {}
+        rows.append({"path":str(model_root.get_path_to(part)),"triangles":32,"uv_count":uv.size(),"visible":part.is_visible_in_tree(),"screen_rect":_a08_fitting_screen_rect(part,vertices) if part.is_visible_in_tree() else []})
+    return {"parts":rows,"triangles":128,"materials":1,"new_materials":0,"new_textures":0,"holder":_guard_control_full_rect(model_holder)}
+
+func _a08_stack_evidence()->Dictionary:
+    var active:int=A08VentralStack.level(model_root)
+    if active<0:return {}
+    var groups:Array[Dictionary]=[]
+    var material:Material=null
+    var plates:=A08VentralReview.parts(model_root)
+    if not plates.is_empty():material=plates[0].material_override
+    for parts in [A08ReliefReview.parts(model_root),A08AftReview.parts(model_root)]:
+        var rows:Array[Dictionary]=[]
+        for part in parts:
+            if part.mesh==null or part.material_override!=material or part.mesh.get_surface_count()!=1:return {}
+            var arrays:Array=part.mesh.surface_get_arrays(0)
+            var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+            var uv:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
+            if uv.size()!=vertices.size():return {}
+            rows.append({"path":str(model_root.get_path_to(part)),"triangles":int(part.mesh.get_faces().size()/3.0),"visible":part.is_visible_in_tree(),"uv_count":uv.size(),"screen_rect":_a08_fitting_screen_rect(part,vertices) if part.is_visible_in_tree() else []})
+        groups.append({"parts":rows})
+    var result:Dictionary={"requested":_a08_ventral_level_requested,"active":active,"relief":groups[0]["parts"],"aft":groups[1]["parts"],"holder":_guard_control_full_rect(model_holder)}
+    if _a08_ventral_level_requested>=4:
+        result["skin"]={"active":active>=4,"mesh_delta":0,"triangle_delta":0,"materials":0,"textures":0}
+        if active>=4:
+            var hull:=model_root.get_node_or_null("Airframe/Fuselage") as MeshInstance3D
+            var mat:=hull.material_override as StandardMaterial3D if hull!=null else null
+            if mat==null or mat.albedo_texture!=A08SkinReview.texture(false) or mat.roughness_texture!=A08SkinReview.texture(true):return {}
+            result["skin"]["materials"]=1
+            result["skin"]["textures"]=2
+            result["skin"]["size"]=[mat.albedo_texture.get_width(),mat.albedo_texture.get_height()]
+            result["skin"]["path"]=str(model_root.get_path_to(hull))
+            result["skin"]["screen_rect"]=_a08_fitting_screen_rect(hull,hull.mesh.get_faces())
+    if _a08_ventral_level_requested>=5:
+        var dorsal_rows:Array[Dictionary]=[]
+        for part in A08DorsalReview.parts(model_root):
+            var arrays:Array=part.mesh.surface_get_arrays(0)
+            var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+            var uv:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
+            if uv.size()!=vertices.size():return {}
+            dorsal_rows.append({"path":str(model_root.get_path_to(part)),"triangles":int(part.mesh.get_faces().size()/3.0),"uv_count":uv.size(),"visible":part.is_visible_in_tree(),"screen_rect":_a08_fitting_screen_rect(part,vertices) if part.is_visible_in_tree() else []})
+        result["dorsal"]={"active":active>=5,"parts":dorsal_rows,"triangles":int(model_root.get_meta("a08_dorsal_control_triangles",0)),"new_materials":0,"new_textures":0}
+    if _a08_ventral_level_requested==6:
+        var satin_rows:Array[Dictionary]=[]
+        if active==6:
+            var satin_material:=model_root.get_meta(A08SatinReview.ACTIVE) as StandardMaterial3D
+            if satin_material==null or satin_material.albedo_texture!=A08SatinReview.texture(false) or satin_material.roughness_texture!=A08SatinReview.texture(true):return {}
+            for part in A08SatinReview.parts(model_root):
+                var arrays:Array=part.mesh.surface_get_arrays(0)
+                var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+                var uv:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
+                if uv.size()!=vertices.size() or part.material_override!=satin_material:return {}
+                satin_rows.append({"path":str(model_root.get_path_to(part)),"triangles":int(part.mesh.get_faces().size()/3.0),"uv_count":uv.size(),"visible":part.is_visible_in_tree(),"screen_rect":_a08_fitting_screen_rect(part,vertices) if part.is_visible_in_tree() else []})
+        result["satin"]={"active":active==6,"parts":satin_rows,"mesh_delta":0,"triangle_delta":0,"materials":1 if active==6 else 0,"textures":2 if active==6 else 0,"size":[128,128] if active==6 else []}
+    return result
+
 func _a08_entry_evidence() -> Dictionary:
     if _role!="bomber" or not A08PreviewArt.has_model(model_root) or category_picker==null or category_picker.selected!=0:
         return {}
@@ -8690,20 +9177,156 @@ func _a08_entry_evidence() -> Dictionary:
         if spec.has("action"):
             actions.append(str(spec["action"]))
     var result:Dictionary={"role":_role,"revision":str(model_root.get_meta("a08_revision","")),"same_selector":role_picker.selected==P06Models.ROLES.find("bomber"),"lod":int(model_root.get_meta("a08_lod",0)),"stage":A08PreviewArt.stage(model_root),"factions":faction_picker.item_count,"damage_states":damage_picker.item_count,"visible_meshes":meshes,"triangles":triangles,"transparent":transparent,"actions":actions,"width_ratio":bounds.size.x/maxf(0.001,h*aspect),"height_ratio":bounds.size.y/maxf(0.001,h)}
+    result["model_holder"]=_guard_control_full_rect(model_holder)
+    if _a08_production_requested:
+        result["production"]=A08Production.evidence(model_root)
+    if _a08_coated_requested:
+        result["integral_coated"]={"requested":true,"active":model_root.has_meta(A08CoatedAirframe.BANK),"proof":A08CoatedAirframe.evidence(model_root)}
+    if _a08_integral_latches_requested:
+        result["integral_latches"]={"requested":true,"active":model_root.has_meta(A08IntegralLatches.BANK),"proof":A08IntegralLatches.evidence(model_root)}
+    if _a08_integral_dorsal_requested:
+        result["integral_dorsal"]={"requested":true,"active":model_root.has_meta(A08IntegralDorsal.BANK),"proof":A08IntegralDorsal.evidence(model_root)}
+    if _a08_integral_requested:
+        result["integral_airframe"]={"requested":true,"active":model_root.has_meta(A08IntegralAirframe.BANK),"proof":A08IntegralAirframe.evidence(model_root)}
+    if _a08_machined_requested:
+        result["machined_airframe"]={"requested":true,"active":model_root.has_meta(A08MachinedAirframe.BANK),"proof":A08MachinedAirframe.evidence(model_root)}
+    if _a08_sculpt_requested:
+        result["combined_sculpt"]={"requested":true,"active":model_root.has_meta(A08CombinedSculpt.BANK),"proof":A08CombinedSculpt.evidence(model_root)}
+    if _a08_profile_requested:
+        result["rounded_profile"]={"requested":true,"active":model_root.has_meta(A08RoundedProfile.BANK),"proof":A08RoundedProfile.evidence(model_root)}
+    if _a08_focus=="bottom" and _a08_wing_requested:
+        result["focus"]="bottom"
+    elif _a08_focus=="top" and _a08_ventral_level_requested>=4:
+        result["focus"]="top"
     if _a08_focus=="engines":
         result["focus"]="engines"
         result["center_x_ratio"]=bounds.get_center().x/maxf(0.001,h*aspect)
         result["center_y_ratio"]=bounds.get_center().y/maxf(0.001,h)
     if _a08_review_requested:
-        result["review"]="exhaust" if _a08_exhaust_requested else ("cockpit" if _a08_cockpit_requested else "structural")
-        result["review_active"]=model_root.has_meta(A08ExhaustReview.FLAG if _a08_exhaust_requested else (A08ReviewFinish.COCKPIT_FLAG if _a08_cockpit_requested else A08ReviewFinish.STRUCTURE_FLAG))
-        result["review_extra_triangles"]=int(model_root.get_meta("a08_structure_triangles",0))+int(model_root.get_meta("a08_cockpit_triangles",0))+int(model_root.get_meta("a08_exhaust_triangles",0))
+        result["review"]=["ventral","relief","aft","skin","dorsal","satin"][_a08_ventral_level_requested-1] if _a08_ventral_requested else ("wing" if _a08_wing_requested else ("neutral" if _a08_neutral_requested else ("exhaust" if _a08_exhaust_requested else ("cockpit" if _a08_cockpit_requested else "structural"))))
+        result["review_active"]=model_root.has_meta((A08SkinReview.FLAG if _a08_ventral_level_requested==4 else (A08AftReview.FLAG if _a08_ventral_level_requested==3 else (A08ReliefReview.FLAG if _a08_ventral_level_requested==2 else A08VentralReview.FLAG))) if _a08_ventral_requested else (A08WingReview.FLAG if _a08_wing_requested else (A08NeutralReview.FLAG if _a08_neutral_requested else (A08ExhaustReview.FLAG if _a08_exhaust_requested else (A08ReviewFinish.COCKPIT_FLAG if _a08_cockpit_requested else A08ReviewFinish.STRUCTURE_FLAG)))))
+        result["review_extra_triangles"]=int(model_root.get_meta("a08_structure_triangles",0))+int(model_root.get_meta("a08_cockpit_triangles",0))+int(model_root.get_meta("a08_exhaust_triangles",0))+int(model_root.get_meta("a08_wing_join_triangles",0))+int(model_root.get_meta("a08_ventral_triangles",0))+int(model_root.get_meta("a08_ventral_relief_triangles",0))+int(model_root.get_meta("a08_aft_rail_triangles",0))
+        if _a08_ventral_level_requested>=5:
+            result["review_active"]=model_root.has_meta(A08SatinReview.FLAG if _a08_ventral_level_requested==6 else A08DorsalReview.FLAG)
+            result["review_extra_triangles"]+=int(model_root.get_meta("a08_dorsal_control_triangles",0))
+        if _a08_wing_requested and result["review_active"]:
+            result["wing_fittings"]=_a08_wing_fitting_evidence()
+        if _a08_ventral_requested and result["review_active"]:
+            result["ventral_fittings"]=_a08_ventral_fitting_evidence()
+        if _a08_ventral_level_requested>=2:
+            result["ventral_stack"]=_a08_stack_evidence()
     return result
+
+# Only native Control bounds and live actor state are exposed; there is no
+# browser-callable action API. Use the same clipping rules as Guard.
+func _a08_web_controls_snapshot()->Dictionary:
+    if _role!="bomber" or category_picker==null or category_picker.selected!=0 or not A08PreviewArt.has_model(model_root) or not is_instance_valid(studio_animation_inventory):
+        return {}
+    var result:Dictionary={"role":"bomber","tab":studio_active_tab,"animate_tab":_logistic_control_rect(studio_tab_animations),"buttons":{},"scroll":[],"scrollbar":{}}
+    var ancestor:Node=studio_animation_inventory.get_parent()
+    while ancestor!=null:
+        if ancestor is ScrollContainer:
+            var scroll:=ancestor as ScrollContainer
+            result["scroll"]=_guard_control_full_rect(scroll)
+            var bar:VScrollBar=scroll.get_v_scroll_bar()
+            if is_instance_valid(bar) and bar.is_visible_in_tree():
+                result["scrollbar"]={"rect":_guard_control_full_rect(bar),"value":bar.value,"min":bar.min_value,"max":bar.max_value,"page":bar.page}
+            break
+        ancestor=ancestor.get_parent()
+    for node in studio_animation_inventory.find_children("*","Button",true,false):
+        var button:=node as Button
+        var key:String=str(button.get_meta("a08_native_action",""))
+        if key.is_empty():continue
+        var text_width:float=button.get_theme_font("font").get_string_size(button.text,HORIZONTAL_ALIGNMENT_LEFT,-1,button.get_theme_font_size("font_size")).x
+        var padding:float=button.get_theme_stylebox("normal").get_minimum_size().x
+        result["buttons"][key]={"visible":_logistic_control_rect(button),"full":_guard_control_full_rect(button),"label_fits":button.size.x>=text_width+padding}
+    var lod:int=int(model_root.get_meta("a08_lod",0))
+    var wing_active:bool=model_root.has_meta(A08WingReview.FLAG)
+    var wing_visible:int=0
+    if wing_active:
+        for side in [-1,1]:
+            for names in [["LeadingEdgeArmor","ReviewLeadingJoint"],["DorsalShoulder","ReviewShoulderService"],["OuterWing","ReviewOuterService"]]:
+                var fitting:=model_root.get_node_or_null("Airframe/Wing_%d/%s/%s"%[side,names[0],names[1]]) as MeshInstance3D
+                if fitting!=null and fitting.is_visible_in_tree():wing_visible+=1
+    var door:=model_root.get_node_or_null("Airframe/Bay/Door_1") as Node3D
+    result["state"]={"actor":str(model_root.get_instance_id()),"lod":lod,"stage":A08PreviewArt.stage(model_root),"wing_requested":_a08_wing_requested,"wing_active":wing_active,"wing_visible":wing_visible,"playing":_a08_tween!=null and _a08_tween.is_running(),"bay_angle":absf(door.rotation.z) if door!=null else -1.0}
+    if _a08_ventral_requested:
+        result["state"]["ventral_requested"]=true
+        result["state"]["ventral_active"]=model_root.has_meta(A08VentralReview.FLAG)
+        var ventral_visible:int=0
+        for part in A08VentralReview.parts(model_root):
+            if part.is_visible_in_tree():ventral_visible+=1
+        result["state"]["ventral_visible"]=ventral_visible
+        if _a08_ventral_level_requested>=2:
+            result["state"]["ventral_stack_requested"]=_a08_ventral_level_requested
+            result["state"]["ventral_stack_active"]=A08VentralStack.level(model_root)
+        if _a08_ventral_level_requested>=5:
+            var dorsal_visible:int=0
+            for part in A08DorsalReview.parts(model_root):
+                if part.is_visible_in_tree():dorsal_visible+=1
+            result["state"]["dorsal_visible"]=dorsal_visible
+        if _a08_ventral_level_requested==6:
+            var satin_visible:int=0
+            if model_root.has_meta(A08SatinReview.FLAG):
+                for part in A08SatinReview.parts(model_root):
+                    if part.is_visible_in_tree():satin_visible+=1
+            result["state"]["satin_visible"]=satin_visible
+    if _a08_production_requested:
+        result["state"]["production_version"]=A08Production.RELEASE
+        result["state"]["production_active"]=A08Production.valid(model_root)
+    if _a08_coated_requested:
+        result["state"]["integral_coated_requested"]=true
+        result["state"]["integral_coated_active"]=model_root.has_meta(A08CoatedAirframe.BANK)
+    if _a08_integral_latches_requested:
+        result["state"]["integral_latches_requested"]=true
+        result["state"]["integral_latches_active"]=model_root.has_meta(A08IntegralLatches.BANK)
+    if _a08_integral_dorsal_requested:
+        result["state"]["integral_dorsal_requested"]=true
+        result["state"]["integral_dorsal_active"]=model_root.has_meta(A08IntegralDorsal.BANK)
+    if _a08_integral_requested:
+        result["state"]["integral_airframe_requested"]=true
+        result["state"]["integral_airframe_active"]=model_root.has_meta(A08IntegralAirframe.BANK)
+    if _a08_machined_requested:
+        result["state"]["machined_airframe_requested"]=true
+        result["state"]["machined_airframe_active"]=model_root.has_meta(A08MachinedAirframe.BANK)
+    if _a08_sculpt_requested:
+        result["state"]["combined_sculpt_requested"]=true
+        result["state"]["combined_sculpt_active"]=model_root.has_meta(A08CombinedSculpt.BANK)
+    if _a08_profile_requested:
+        result["state"]["rounded_profile_requested"]=true
+        result["state"]["rounded_profile_active"]=model_root.has_meta(A08RoundedProfile.BANK)
+    result["last"]={"serial":_a08_action_serial,"action":_a08_last_action,"peak_bay_angle":_a08_action_peak}
+    return result
+
+func _a08_clear_web_receipts()->void:
+    _a08_control_last=""
+    _a08_last_action=""
+    _a08_action_peak=0.0
+    if OS.has_feature("web"):
+        JavaScriptBridge.eval("window.__tarvokaA08Controls={};window.__tarvokaA08Entry={}",true)
+
+func _a08_web_control_tick(delta:float)->void:
+    if not OS.has_feature("web"):return
+    var active:bool=_role=="bomber" and category_picker!=null and category_picker.selected==0
+    if not active and _a08_control_last.is_empty():return
+    _a08_control_clock+=maxf(0.0,delta)
+    if _a08_control_clock<0.20:return
+    _a08_control_clock=0.0
+    var snapshot:Dictionary=_a08_web_controls_snapshot()
+    if snapshot.is_empty():
+        if not _a08_control_last.is_empty():_a08_clear_web_receipts()
+        return
+    var encoded:String=JSON.stringify(snapshot)
+    if encoded!=_a08_control_last:
+        JavaScriptBridge.eval("window.__tarvokaA08Controls="+encoded,true)
+        _a08_control_last=encoded
 
 func _a08_web_entry_report() -> void:
     if not OS.has_feature("web"):
         return
     await get_tree().process_frame
     await get_tree().process_frame
-    if _role=="bomber":
+    if _role=="bomber" and category_picker!=null and category_picker.selected==0:
         JavaScriptBridge.eval("window.__tarvokaA08Entry="+JSON.stringify(_a08_entry_evidence()),true)
+    else:
+        _a08_clear_web_receipts()

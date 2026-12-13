@@ -2,6 +2,7 @@ extends SceneTree
 
 const Models=preload("res://scripts/ui/UnitModels3D.gd")
 const Art=preload("res://scripts/ui/A08BomberV1.gd")
+const Production=preload("res://scripts/ui/A08ProductionArt.gd")
 var failures: int=0
 
 func check(ok: bool,label: String) -> void:
@@ -28,10 +29,10 @@ func _run() -> void:
     if index<0 or index>=roles.item_count:
         quit(1)
         return
-    var expected_label:String="A08 · Bombardero táctico · V%s EN REVISIÓN"%Art.REVISION
+    var expected_label:String="A08 · Bombardero táctico · V%s"%Production.RELEASE
     var count:int=0
     for i in range(roles.item_count):
-        if roles.get_item_text(i)==expected_label:
+        if roles.get_item_text(i).begins_with("A08 ·"):
             count+=1
     check(count==1 and roles.get_item_text(index)==expected_label,"unique visible A08 label in real catalog")
     check(not roles.is_item_disabled(index),"A08 enabled in catalog")
@@ -47,6 +48,7 @@ func _run() -> void:
     await process_frame
     var model := studio.get("model_root") as Node3D
     check(Art.has_model(model) and factions.visible and damage.visible,"native model and controls")
+    check(Production.valid(model) and model.has_meta(Production.FLAG),"official hero selected by default")
     check(studio.call("_studio_role_from_link_key","a08")=="bomber","deep link")
     var evidence: Dictionary=studio.call("_a08_entry_evidence")
     check(evidence.get("role")=="bomber" and evidence.get("revision")==Art.REVISION and bool(evidence.get("same_selector")) and int(evidence.get("factions",0))==8,"native evidence from actual selector")
