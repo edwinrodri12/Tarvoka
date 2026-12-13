@@ -68,6 +68,12 @@ function checkInspectionModel(info,inspection,stage){
     info.stage!==stage||info.lod!==13||info.unexpected_alpha!==0||
     info.intentional_visible_smoke_quads!==(stage===3?4:0))
     throw Error('M07 inspection model/FX identity mismatch: '+JSON.stringify(info));
+  const e=info.inspection_envelope;
+  if(!e||e.valid!==true||!Number.isInteger(e.points)||e.points<=0||e.points!==info.frame_points||
+    ![e.left,e.top,e.right,e.bottom,e.min_depth,e.max_depth,e.near,e.far].every(Number.isFinite)||
+    e.left<0||e.top<0||e.right>1||e.bottom>1||e.right<=e.left||e.bottom<=e.top||
+    e.near<=0||e.far<=e.near||e.min_depth<=e.near||e.max_depth>=e.far||e.max_depth<e.min_depth)
+    throw Error('M07 complete animated envelope clipped or invalid: '+JSON.stringify(e));
 }
 
 function selfTest(){
@@ -103,13 +109,22 @@ function selfTest(){
     assert.throws(()=>inspectionIdentity({...manifest,m07_inspection_sources_sha256:incomplete}),/source inventory/);
   }
   assert.throws(()=>inspectionIdentity({...manifest,m07_inspection_sources_sha256:{...sources,extra:'0'.repeat(64)}}),/source inventory/);
-  const healthy={inspection_finish:'1.6',stage:0,lod:13,unexpected_alpha:0,intentional_visible_smoke_quads:0};
+  const envelope={valid:true,points:100,left:.05,top:.08,right:.95,bottom:.92,
+    min_depth:2,max_depth:8,near:.1,far:20};
+  const healthy={inspection_finish:'1.6',stage:0,lod:13,unexpected_alpha:0,intentional_visible_smoke_quads:0,
+    frame_points:100,inspection_envelope:envelope};
   const damaged={...healthy,stage:3,intentional_visible_smoke_quads:4};
   checkInspectionModel(healthy,inspection,0);checkInspectionModel(damaged,inspection,3);
   for(const invalid of [{...damaged,inspection_finish:''},{...damaged,intentional_visible_smoke_quads:3},
     {...damaged,unexpected_alpha:1},{...damaged,lod:8},{...damaged,stage:0}])
     assert.throws(()=>checkInspectionModel(invalid,inspection,3),/inspection model\/FX/);
-  console.log('PASS M07 browser RGB and inspection identity self-test');
+  for(const patch of [{valid:false},{points:99},{left:-.01},{top:-.01},{right:1.01},{bottom:1.01},
+    {right:.04},{min_depth:.1},{max_depth:20},{max_depth:1},{near:0},{far:Infinity},{top:NaN}]){
+    assert.throws(()=>checkInspectionModel({...damaged,inspection_envelope:{...envelope,...patch}},inspection,3),
+      /complete animated envelope/);
+  }
+  assert.throws(()=>checkInspectionModel({...damaged,inspection_envelope:null},inspection,3),/complete animated envelope/);
+  console.log('PASS M07 browser RGB, inspection identity and complete envelope self-test');
 }
 
 // Navigate the actual Godot OptionButton popup through real browser input.
