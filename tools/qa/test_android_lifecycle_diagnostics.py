@@ -493,9 +493,9 @@ class BuildEvidenceTests(unittest.TestCase):
             apk[stem+'.sha256'] = hashlib.sha256(data).hexdigest()+'  '+stem+'.json'
         return apk, build
 
-    def verify_pair(self, apk, build, digests=None):
+    def verify_pair(self, apk, build, digests=None, **kwargs):
         a,b = self.archive(apk,'buildapk'),self.archive(build,'buildev')
-        return verify_build_evidence(a,b,*(digests if digests is not None else (sha256(a),sha256(b))))
+        return verify_build_evidence(a,b,*(digests if digests is not None else (sha256(a),sha256(b))), **kwargs)
 
     def test_build_outer_digest_required(self):
         apk,build=self.build_pair()
@@ -532,6 +532,60 @@ class BuildEvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'Duplicate build archive'):verify_build_evidence(a,b,sha256(a),sha256(b))
         del apk['pending-reference.sha256']
         with self.assertRaises(KeyError):self.verify_pair(apk,build)
+
+
+    def native_pair(self):
+        from android_lifecycle_diagnostics import NATIVE_BUILD_RECEIPTS
+        apk, build = self.build_pair()
+        for name, markers in NATIVE_BUILD_RECEIPTS.items():
+            build[name] = 'Godot Engine v4.3.stable.official.77dcf97d8\n'+'\n'.join(markers)+'\n'
+        build['badging.txt'] = (f"package: name='{PACKAGE}' versionCode='1'\n"
+                                "native-code: 'x86_64'\ntargetSdkVersion:'34'\n")
+        for stem, state in (('battle-reference','after_first'),('pending-reference','baseline')):
+            data = json.dumps(dict(schema=1, canvas=[1520,720], physical=[2280,1080],
+                                   **{state: {'version':1,'faction':0}})).encode()
+            apk[stem+'.json'] = data
+            apk[stem+'.sha256'] = hashlib.sha256(data).hexdigest()+'  '+stem+'.json'
+        return apk, build
+
+    def test_expected_checkout(self):
+        apk, build = self.build_pair()
+        self.assertFalse(self.verify_pair(apk, build)['checkout_verified'])
+        self.assertTrue(self.verify_pair(apk, build, expected_checkout='a'*40)['checkout_verified'])
+        for bad in ('b'*40, 'a'*7, 'A'*40, ''):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.verify_pair(apk, build, expected_checkout=bad)
+
+    def test_native_receipts_opt_in(self):
+        apk, build = self.native_pair()
+        self.assertEqual(self.verify_pair(apk, build)['native_receipts']['coverage'], 'not_requested')
+        result = self.verify_pair(apk, build, require_native_receipts=True)['native_receipts']
+        self.assertEqual(result['coverage'], 'archived_native_receipts')
+        self.assertEqual(result['package'], PACKAGE)
+        self.assertTrue(result['shared_first_turn_state'])
+        self.assertEqual(sum(result['logs'].values()), 14)
+
+    def test_native_receipts_missing_duplicate_and_error(self):
+        key = 'pending-reference.log'
+        marker = 'PASS native Back legal order: single cancel, selection preserved, all save bytes unchanged'
+        for transform in (lambda t:t.replace(marker,''), lambda t:t+'\n'+marker+'\n',
+                          lambda t:t+'\nSCRIPT ERROR: broken\n', lambda t:t.replace('4.3.stable','4.4.stable')):
+            apk, build = self.native_pair();build[key]=transform(build[key])
+            with self.assertRaises(ValueError): self.verify_pair(apk, build, require_native_receipts=True)
+        apk, build = self.native_pair();del build[key]
+        with self.assertRaises(KeyError): self.verify_pair(apk, build, require_native_receipts=True)
+
+    def test_native_receipts_badging_mismatch(self):
+        for old, new in ((PACKAGE,'other.package'),('x86_64','arm64-v8a'),("'34'","'33'")):
+            apk, build = self.native_pair();build['badging.txt']=build['badging.txt'].replace(old,new)
+            with self.subTest(old=old),self.assertRaises(ValueError): self.verify_pair(apk, build, require_native_receipts=True)
+
+    def test_native_reference_geometry_and_shared_state(self):
+        for key,value in (('schema',True),('physical',[1080,2280]),('baseline',{}),('baseline',{'version':2,'faction':0})):
+            apk, build = self.native_pair();name='pending-reference.json'
+            ref=json.loads(apk[name]);ref[key]=value;apk[name]=json.dumps(ref).encode()
+            apk['pending-reference.sha256']=hashlib.sha256(apk[name]).hexdigest()+'  '+name
+            with self.subTest(key=key,value=value),self.assertRaises(ValueError): self.verify_pair(apk, build, require_native_receipts=True)
 
 
 if __name__ == '__main__':

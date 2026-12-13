@@ -367,7 +367,58 @@ def verify_apk_archive(path, pair, expected_sha256=None):
                 source_manifest_sha256=mode['source_manifest_sha256'], source_manifest_entries=count)
 
 
-def verify_build_evidence(apk_archive, build_archive, apk_digest, build_digest):
+NATIVE_BUILD_RECEIPTS = {
+    'opaque-navigation-headless.log': (
+        'PASS isolated QA profile probe',
+        'PASS home branding: imported HD texture identity, 64px fallback and missing-resource denial',
+        'PASS opaque navigation visibility: eight full-screen menus suppress tactical layout, overlapping visibility and battle command routes preserved',
+        'PASS command center layering: tactical controls behind command, battle state/process preserved',
+        'PASS Android Back routing: one deferred navigation, cancel-only modals, unchanged battle and save bytes',
+        'PASS official menus profile isolation: production slots confined to temporary player data',
+        'PASS official brand home and save selection: fictional planet icon, functional routes, live scenario preview and safe slots',
+    ),
+    'battle-reference.log': (
+        'PASS isolated QA profile probe',
+        'PASS active battle reference: real controls, three legal turns, manual and automatic save parity',
+    ),
+    'pending-reference.log': (
+        'PASS isolated QA profile probe',
+        'PASS native Back legal order: single cancel, selection preserved, all save bytes unchanged',
+        'PASS pending order reference: cancellation, two real moves, uncommitted cold reset and save parity',
+    ),
+    'export.log': ('Signed', 'export: end'),
+    'import.log': (),
+}
+
+
+def verify_native_build_receipts(read, references):
+    """Check exact archived host receipts, not independent execution or signing."""
+    checked = {}
+    for name, markers in NATIVE_BUILD_RECEIPTS.items():
+        log = read(name).decode('utf-8')
+        require(re.search(r'^Godot Engine v4\.3\.stable\.', log, re.M), 'Missing pinned Godot receipt: '+name)
+        require(not re.search(r'SCRIPT ERROR:|Parse Error:|Assertion failed|Import failed|\bERROR:', log),
+                'Native build error recorded: '+name)
+        lines = log.splitlines()
+        require(all(lines.count(marker) == 1 for marker in markers), 'Missing or duplicate native receipt: '+name)
+        checked[name] = len(markers)
+    badging = read('badging.txt').decode('utf-8')
+    require(match(badging, r"^package: name='([^']+)' .*$") == PACKAGE, 'Unexpected QA package')
+    require(match(badging, r"^native-code: (.+)$") == "'x86_64'", 'Unexpected badging ABI')
+    require(match(badging, r"^targetSdkVersion:'(\d+)'$") == '34', 'Unexpected QA target SDK')
+    battle, pending = (references[name] for name in ('battle-reference.json', 'pending-reference.json'))
+    for ref in (battle, pending):
+        require(type(ref.get('schema')) is int and ref['schema'] == 1 and
+                ref.get('canvas') == [1520, 720] and ref.get('physical') == [2280, 1080],
+                'Invalid native reference geometry/schema')
+    require(isinstance(battle.get('after_first'), dict) and battle['after_first'] and
+            battle['after_first'] == pending.get('baseline'), 'Native references disagree on first-turn state')
+    return dict(coverage='archived_native_receipts', logs=checked, package=PACKAGE,
+                target_sdk=34, abi='x86_64', shared_first_turn_state=True)
+
+
+def verify_build_evidence(apk_archive, build_archive, apk_digest, build_digest, *,
+                          expected_checkout=None, require_native_receipts=False):
     """Check the immutable build pair before any device trial; not a runtime pass."""
     with Path(apk_archive).open('rb') as a, Path(build_archive).open('rb') as b:
         for stream, expected in ((a, apk_digest), (b, build_digest)):
@@ -384,20 +435,26 @@ def verify_build_evidence(apk_archive, build_archive, apk_digest, build_digest):
             source = small(apk, 'source_commit.txt')
             require(source == small(build, 'source_commit.txt') and re.fullmatch(rb'[0-9a-f]{40}\n?', source),
                     'Build checkout mismatch')
+            if expected_checkout is not None:
+                require(isinstance(expected_checkout, str) and re.fullmatch(r'[0-9a-f]{40}', expected_checkout) and
+                        source.decode().strip() == expected_checkout, 'Unexpected independently supplied checkout')
             manifest, count = source_manifest_info(apk)
             require((manifest, count) == source_manifest_info(build), 'Build source manifest mismatch')
             checksum = small(apk, 'apk.sha256').decode().split()
             require(len(checksum) == 2 and checksum[1] == APK and re.fullmatch(r'[0-9a-f]{64}', checksum[0]),
                     'Invalid build APK receipt')
             require(small(build, 'apk.sha256').decode().split() == [checksum[0], 'build/'+APK], 'Build APK receipt mismatch')
-            references = {}
+            references, decoded_references = {}, {}
             for stem in ('battle-reference', 'pending-reference'):
                 name = stem+'.json'
                 raw = small(apk, name)
                 digest = hashlib.sha256(raw).hexdigest()
                 require(small(apk, stem+'.sha256').decode().split() == [digest, name], 'Reference digest mismatch: '+name)
-                require(isinstance(strict_receipt(raw.decode()), dict), 'Invalid reference JSON: '+name)
+                decoded = strict_receipt(raw.decode())
+                require(isinstance(decoded, dict), 'Invalid reference JSON: '+name)
+                decoded_references[name] = decoded
                 references[name] = digest
+            native = verify_native_build_receipts(lambda name: small(build, name), decoded_references) if require_native_receipts else dict(coverage='not_requested')
             entry = apk.getinfo(APK)
             require(0 < entry.file_size <= 1024 * 1024 * 1024, 'Invalid APK size')
             # Spooled storage avoids retaining a large APK in memory.
@@ -425,7 +482,7 @@ def verify_build_evidence(apk_archive, build_archive, apk_digest, build_digest):
                 checkout=source.decode().strip(), apk_sha256=checksum[0], apk_size_bytes=entry.file_size,
                 source_manifest_sha256=manifest, source_manifest_entries=count, apk_entries=len(names),
                 apk_archive_sha256=verify_sha(apk_digest), build_archive_sha256=verify_sha(build_digest),
-                reference_sha256=references)
+                reference_sha256=references, checkout_verified=expected_checkout is not None, native_receipts=native)
 
 
 def navigation_delta(old, new):
@@ -492,9 +549,12 @@ def main():
         parser.add_argument('apk_archive', type=Path)
         parser.add_argument('build_archive', type=Path)
         parser.add_argument('--sha256', nargs=2, required=True, metavar=('APK_ZIP_SHA', 'BUILD_ZIP_SHA'))
+        parser.add_argument('--checkout', help='Independently obtained exact merge checkout SHA')
+        parser.add_argument('--require-native-receipts', action='store_true')
         args = parser.parse_args(sys.argv[2:])
         try:
-            print(json.dumps(verify_build_evidence(args.apk_archive, args.build_archive, *args.sha256), indent=2))
+            print(json.dumps(verify_build_evidence(args.apk_archive, args.build_archive, *args.sha256,
+                expected_checkout=args.checkout, require_native_receipts=args.require_native_receipts), indent=2))
         except (ValueError, OSError, KeyError, TypeError, BadZipFile, RuntimeError) as error:
             parser.exit(1, f'Build evidence failed: {error}\n')
         return
