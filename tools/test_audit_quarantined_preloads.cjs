@@ -1,0 +1,15 @@
+"use strict";
+const test=require("node:test"),assert=require("node:assert/strict");
+const {audit,inspect,QUARANTINE}=require("./audit_quarantined_preloads.cjs");
+const p="res://"+QUARANTINE[0],q="res://"+QUARANTINE[1],file="tests/test.gd";
+test("actual literal preload is rejected",()=>{const r=audit({[file]:'extends SceneTree\nconst X=preload("'+p+'")'});assert.equal(r.pass,false);assert.equal(r.issues[0].line,2);assert.equal(r.engine_import_verified,false)});
+test("whitespace, comments and multiline preload",()=>{const r=inspect(file,"const X=preload (\n# line\n  '"+p+"'\n)");assert.equal(r.length,1);assert.equal(r[0].line,1)});
+test("dynamic load remains allowed",()=>assert.equal(audit({[file]:'const P="'+p+'"\nvar x=load(P)'}).pass,true));
+test("direct runtime load remains allowed",()=>assert.equal(inspect(file,'var x=load("'+p+'")').length,0));
+test("comment and documentation string ignored",()=>assert.equal(inspect(file,'# preload("'+p+'")\nvar x = \'preload("'+p+'")\'').length,0));
+test("multiline documentation string ignored",()=>assert.equal(inspect(file,'var x="""\npreload("'+p+'")\n"""\n').length,0));
+test("identifiers and string punctuation not mistaken for builtin",()=>assert.equal(inspect(file,'var x=my_preload("'+p+'")\nvar y="preload" ("'+p+'")').length,0));
+test("both targets and multiple references reported",()=>assert.equal(inspect(file,'const A=preload("'+p+'")\nconst B=preload("'+q+'")').length,2));
+test("removed scripts are excluded, other scripts not",()=>{assert.equal(inspect(QUARANTINE[0],'const A=preload("'+q+'")').length,0);assert.equal(inspect("scripts/ui/Other.gd",'const A=preload("'+q+'")').length,1)});
+test("unrelated dependency preserved",()=>assert.equal(inspect(file,'const A=preload("res://scripts/core/Rules.gd")').length,0));
+test("invalid quarantine policy denied",()=>assert.throws(()=>audit({},["../a.gd"]),/Invalid quarantine/));
