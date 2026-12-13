@@ -11,6 +11,12 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  worker-unit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 backend/postgres/test_authority_worker.py
   postgres:
     runs-on: ubuntu-22.04
     timeout-minutes: 5
