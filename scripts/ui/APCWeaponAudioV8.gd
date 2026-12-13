@@ -24,6 +24,8 @@ class BurstVoice extends AudioStreamPlayer:
     func _ready() -> void:
         set_process(false)
         finished.connect(_finish_burst)
+        # Stop before the Godot 4.3 exit-tree notification pauses playback.
+        tree_exiting.connect(stop_burst)
 
     func start_burst() -> bool:
         stop_burst()
