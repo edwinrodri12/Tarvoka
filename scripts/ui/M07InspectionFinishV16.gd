@@ -274,7 +274,7 @@ static func build(faction:int=-1,detail:int=13)->Node3D:
     for side in [-1,1]:
         var s:float=float(side)
         for i in range(2):
-            Art._box(radar,"FijacionRadarV16_%d_%d"%[side,i],Vector3(s*0.146,-0.012+0.024*i,0.058),Vector3(0.011,0.009,0.009),hardware)
+            Art._box(radar,"FijacionRadarV16_%d_%d"%[side,i],Vector3(s*0.123,-0.012+0.024*i,0.058),Vector3(0.011,0.009,0.009),hardware)
         # Refine the existing radio aerial without changing its location.
         var base:MeshInstance3D=ship.get_node("AntenaBase_%d"%side)
         var radio:MeshInstance3D=ship.get_node("AntenaRadio_%d"%side)
