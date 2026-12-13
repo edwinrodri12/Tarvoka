@@ -17,6 +17,12 @@ func check(ok: bool,message: String) -> void:
     if not ok:
         failures+=1
         push_error("SFX live battle: "+message)
+func _on_cue(cue: String) -> void:
+    cues.append(cue)
+
+func _reset_on_cue(_cue: String, audio: Node) -> void:
+    audio.stop_all()
+
 func _run() -> void:
     var board:=Board.new()
     root.add_child(board)
@@ -27,7 +33,7 @@ func _run() -> void:
     root.add_child(outsider)
     var audio: Node=board.get("_sfx") as Node
     audio.set_process(false)
-    audio.connect("cue_requested",func(cue: String):cues.append(cue))
+    audio.connect("cue_requested",_on_cue)
     board.set_sfx_3d_owner(owner)
     var effect: Dictionary={"origin":Vector2i(1,1),"target":Vector2i(2,1),"attacker_role":"mlrs","defender_role":"tank","damage":2}
     board._route_sfx_receipt({"kind":"attack","id":"G11-H","role":"mlrs","effect":effect})
@@ -218,7 +224,8 @@ func _run() -> void:
     check(cues.is_empty() and audio._pending.is_empty(),"both stale deferred board receipts are dropped")
     board._route_sfx_receipt({"kind":"attack","id":"G11-H","role":"mlrs","effect":effect})
     board._route_sfx_receipt({"kind":"attack","id":"G11-H","role":"mlrs","effect":effect})
-    audio.connect("cue_requested",func(_cue: String):audio.stop_all(),CONNECT_ONE_SHOT)
+    var reset_callback: Callable=_reset_on_cue.bind(audio)
+    audio.connect("cue_requested",reset_callback,CONNECT_ONE_SHOT)
     board._flush_sfx_receipts()
     check(cues==["rocket_salvo"] and audio._pending.is_empty(),"reset during board batch cancels remaining receipts and delayed hits")
     cues.clear()
@@ -318,10 +325,22 @@ func _run() -> void:
     board.release_sfx_3d_owner(owner)
     board._flush_sfx_receipts()
     check(cues.is_empty(),"close clears pending 3D audio")
+    # Finish native scopes before freeing the real battle and board.
+    wreck_lease.cancel()
+    old_lease.cancel()
+    wreck_lease=null
+    old_lease=null
+    check(not audio.is_connected("cue_requested",reset_callback),"one-shot battle reset disconnected")
+    reset_callback=Callable()
+    audio.disconnect("cue_requested",_on_cue)
+    audio.stop_all()
+    await process_frame
     scene.queue_free()
     board.queue_free()
     owner.queue_free()
     outsider.queue_free()
     await process_frame
+    await process_frame
+    check(not is_instance_valid(scene) and not is_instance_valid(board) and not is_instance_valid(audio),"battle and mixer freed")
     print("SFX live battle: failures=%d" % failures)
     quit(1 if failures else 0)
