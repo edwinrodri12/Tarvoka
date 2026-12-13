@@ -1065,6 +1065,7 @@ func _guard_web_controls_snapshot()->Dictionary:
     if not _guard_web_role_active() or not is_instance_valid(_guard_grip_panel):
         return {}
     var result: Dictionary={"role":"line","tab":studio_active_tab,"camera":_logistic_control_rect(studio_tab_camera),"buttons":{},"scroll":[],"scrollbar":{},"last_face_selection":_guard_face_click_receipt,"last_lower_body_selection":_guard_lower_body_click_receipt,"last_leg_panel_selection":_guard_leg_panel_click_receipt,"last_head_selection":_guard_head_click_receipt,"last_shell_selection":_guard_shell_click_receipt,"last_mask_surface_selection":_guard_mask_surface_click_receipt,"last_mask_mode_selection":_guard_mask_mode_click_receipt,"last_helmet_panel_selection":_guard_helmet_panel_click_receipt,"last_ear_panel_selection":_guard_ear_panel_click_receipt,"last_visor_laminate_selection":_guard_visor_laminate_click_receipt,"last_chest_panel_selection":_guard_chest_panel_click_receipt,"last_pack_textile_selection":_guard_pack_textile_click_receipt,"last_shoulder_panel_selection":_guard_shoulder_panel_click_receipt,"last_sole_surface_selection":_guard_sole_surface_click_receipt,"last_equipment_shell_selection":_guard_equipment_shell_click_receipt}
+    result["leg_panel"]=_guard_leg_panel_evidence()
     var ancestor: Node=_guard_grip_panel.get_parent()
     while ancestor!=null:
         if ancestor is ScrollContainer:
@@ -3716,6 +3717,36 @@ func _guard_head_comparison_button()->void:
         status_label.text="Guardia · casco curvo de prueba" if enabled else "Guardia · casco original restaurado"
     if OS.has_feature("web"):
         _guard_web_entry_report.call_deferred()
+
+func _guard_leg_panel_evidence()->Dictionary:
+    if not _guard_web_role_active() or not is_instance_valid(model_root) or model_root.get_meta(GuardLowerBodyReview.FLAG,false)!=true:return {}
+    var active:bool=model_root.get_meta(GuardLegPanelReview.FLAG,false)==true
+    var hardware:Array[Dictionary]=GuardLegPanelReview._hardware(model_root)
+    if hardware.size()!=3:return {}
+    var rows:Array[Dictionary]=[]
+    var fixed:Array[Dictionary]=[]
+    var bank:Dictionary=model_root.get_meta(GuardLegPanelReview.BANK,{})
+    for i in range(GuardLegPanelReview.PIECES.size()):
+        var label:String=GuardLegPanelReview.PIECES[i]
+        var part:MeshInstance3D=model_root.find_child(label,true,false) as MeshInstance3D
+        if not is_instance_valid(part) or not part.mesh is ArrayMesh or part.mesh.get_faces().size()!=132:return {}
+        var mat:StandardMaterial3D=part.material_override as StandardMaterial3D
+        if mat==null or mat.normal_enabled!=active or (mat.albedo_texture!=null)!=active or (mat.roughness_texture!=null)!=active:return {}
+        var shift:float=0.0
+        var clearance:float=0.0
+        var overlap:float=0.0
+        if active and label.begins_with("Bolsillo"):
+            var item:Dictionary=bank["rows"][i]
+            var seat:Dictionary=item["placement"]
+            if part.transform!=seat["target"]:return {}
+            shift=seat["shift"]
+            clearance=seat["clearance"]
+            overlap=seat["overlap"]
+        rows.append({"name":label,"mesh_id":str(part.mesh.get_instance_id()),"material_id":str(mat.get_instance_id()),"triangles":44,"normal_map":active,"albedo_map":active,"roughness_map":active,
+            "position":[part.position.x,part.position.y,part.position.z],"shift":shift,"clearance":clearance,"overlap":overlap})
+    for item in hardware:
+        fixed.append({"id":str(item["id"]),"mesh_id":str(item["mesh"].get_instance_id()),"material_id":str(item["material"].get_instance_id()),"visible":item["visible"]})
+    return {"active":active,"actor":str(model_root.get_instance_id()),"parts":rows,"hardware":fixed}
 
 func _guard_leg_panel_button()->void:
     if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview):return
