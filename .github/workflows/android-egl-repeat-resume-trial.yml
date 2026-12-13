@@ -1,0 +1,89 @@
+name: TARVOKA experimental repeated active-battle EGL recovery
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/android-egl-repeat-resume-trial.yml'
+      - 'tools/qa/android_egl_resume_stress.py'
+      - 'tools/qa/test_android_egl_resume_stress.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  stress:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [control, patched]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify repeated resume orchestration fixtures
+        run: |
+          python -m py_compile tools/qa/android_egl_resume_stress.py tools/qa/test_android_egl_resume_stress.py
+          python -m unittest discover -s tools/qa -p 'test_android_egl_resume_stress.py' -v
+      - name: Checkout exact current canonical battle harness
+        uses: actions/checkout@v4
+        with:
+          ref: f15e9b37d29f455e79b2dee6d50f13db14926a7a
+          path: qa-source
+          persist-credentials: false
+      - name: Retrieve previously verified matched APKs without rebuilding
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p variants evidence
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16700786949/zip" > "$RUNNER_TEMP/matched.zip"
+          printf '%s  %s\n' 4cda41168bff240b861c72c170e73be38c6ca4994e7ae5ea365864670a292999 "$RUNNER_TEMP/matched.zip" | sha256sum --check
+          python - "$RUNNER_TEMP/matched.zip" <<'PY'
+          import sys, zipfile
+          from pathlib import Path
+          files = ('source_commit.txt','main-source.sha256','apk.sha256','battle-reference.json','battle-reference.sha256',
+                   'apks.sha256','class-splice.json','variant-comparison.json','control.apk','patched.apk')
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              if len(z.namelist()) != len(set(z.namelist())) or z.testzip() is not None:
+                  raise SystemExit('Invalid matched archive')
+              for name in files:
+                  (Path('variants')/name).write_bytes(z.read(name))
+          PY
+          (cd variants && sha256sum --check apks.sha256 && sha256sum --check battle-reference.sha256)
+          (cd variants && printf '%s\n' '787e3138c249ba7b8997fdb1426ed1d36358409c4e330f5623432a69645d5fbf  control.apk' '80d5973dfaee4786d6807549d303367314b14a13b00fa8bf1525e0c4bcf744a4  patched.apk' '1f244a0e790bed5bdb35c74e99b5100269e8cba9d89425804efdf92504d290d5  battle-reference.json' 'e37ba994986fadc092ed96ccfd8bd3259957e98bb9acb82d34d7d89f9edb4cfc  main-source.sha256' | sha256sum --check)
+          test "$(cat variants/source_commit.txt)" = f15e9b37d29f455e79b2dee6d50f13db14926a7a
+          test "$(git -C qa-source rev-parse HEAD)" = f15e9b37d29f455e79b2dee6d50f13db14926a7a
+          test "$(git -C qa-source rev-parse 'HEAD^{tree}')" = 35e30acc041b838b583369decfbbc505c183e1f3
+          python qa-source/tools/qa/android_source_manifest.py verify variants/main-source.sha256 --root qa-source
+          cp variants/{source_commit.txt,main-source.sha256,apk.sha256,battle-reference.json,battle-reference.sha256,apks.sha256,class-splice.json,variant-comparison.json} evidence/
+          printf '%s\n' '${{ matrix.variant }}' > evidence/variant.txt
+          python -m pip install Pillow==11.3.0
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - name: Canonical battle plus five additional same-process active resumes
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          TARVOKA_VARIANT: ${{ matrix.variant }}
+        with:
+          api-level: 33
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash -c 'set -u; rc=0; python tools/qa/android_egl_resume_stress.py "variants/$TARVOKA_VARIANT.apk" variants/battle-reference.json evidence/runtime --source-root qa-source --checkout f15e9b37d29f455e79b2dee6d50f13db14926a7a --manifest variants/main-source.sha256 --cycles 5 || rc=$?; printf "%s\n" "$rc" > evidence/exit-code.txt; adb shell dumpsys SurfaceFlinger > evidence/final-surfaceflinger.txt || true; adb shell dumpsys window displays > evidence/final-displays.txt || true; adb shell dumpsys activity activities > evidence/final-activities.txt || true; adb logcat -d -b events -v brief > evidence/final-events.txt || true; exit "$rc"'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: egl-repeat-resume-${{ matrix.variant }}
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
