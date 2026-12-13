@@ -91,6 +91,18 @@ const WEAPON_LAYERS := {
     "rocket_salvo":[0.74,86,0.47,16,0.32,7],
     "missile":[0.66,75,0.44,13,0.36,4.7]
 }
+# V3.1 impact layers: transient gain/decay, thump gain/decay,
+# modal gain/decay, scatter gain/decay. Original synthetic material textures.
+const MATERIAL_LAYERS := {
+    "impact_soft":[0.38,95,0.48,31,0,1,0.22,22],
+    "body_fall":[0.28,70,0.82,19,0,1,0.28,12],
+    "impact_metal":[0.72,155,0.2,52,0.62,16,0.08,19],
+    "impact_airframe":[0.66,120,0.24,36,0.45,12,0.26,16],
+    "impact_water":[0.48,82,0.22,18,0,1,0.92,7],
+    "impact_structure":[0.66,95,0.55,21,0.12,25,0.62,9],
+    "debris":[0.55,130,0.22,37,0.48,22,0.5,12],
+    "sinking_hull":[0.12,28,0.42,3,0.48,2.1,0.85,1.8]
+}
 static var _cache: Dictionary = {}
 
 static func is_cached(cue: String) -> bool:
@@ -106,6 +118,7 @@ static func clip(cue: String) -> AudioStreamWAV:
         return _cache[cue] as AudioStreamWAV
     var p: Array = SPECS[cue]
     var layers: Array=WEAPON_LAYERS.get(cue,[])
+    var material_layers: Array=MATERIAL_LAYERS.get(cue,[])
     var rocket_layer: bool=cue in ["rocket","rocket_pulse","rocket_salvo","missile"]
     var mid: float=0.0
     var frames: int = int(float(p[0])*RATE)
@@ -164,6 +177,25 @@ static func clip(cue: String) -> AudioStreamWAV:
                     value=(0.07*raw+0.72*low+0.72*slow)*swell
             else:
                 value=(noise*float(p[2])+body*float(p[3])+0.12*harmonic)*(0.67+0.33*body)
+        elif not material_layers.is_empty():
+            for shot in range(int(p[6])):
+                var age: float=t-float(shot)*float(p[7])
+                if age<0.0:
+                    continue
+                var onset: float=minf(1.0,age/0.0025)
+                var snap: float=(0.55*(raw-mid)+0.45*bright)*float(material_layers[0])*exp(-age*float(material_layers[1]))
+                var thump: float=(0.58*sin(TAU*float(p[1])*(0.72*age+0.007*(1.0-exp(-age*55.0))))+0.42*low)*float(material_layers[2])*exp(-age*float(material_layers[3]))
+                var ring: float=0.0
+                if float(p[4])>0.0:
+                    var phase: float=TAU*float(p[4])*age
+                    if cue=="sinking_hull":
+                        phase=TAU*float(p[4])*(0.38*age+0.14*(1.0-exp(-age*3.0)))
+                    ring=(0.66*sin(phase)+0.23*sin(phase*1.47)+0.11*sin(phase*2.13))*float(material_layers[4])*exp(-age*float(material_layers[5]))
+                var scatter: float=(0.18*raw+0.42*mid+0.62*low)*float(material_layers[6])*(1.0-exp(-age*35.0))*exp(-age*float(material_layers[7]))
+                if cue in ["impact_water","sinking_hull"]:
+                    scatter=(0.35*raw+0.33*mid+0.75*low+0.55*slow)*float(material_layers[6])*(1.0-exp(-age*18.0))*exp(-age*float(material_layers[7]))*(0.72+0.28*sin(TAU*(11.0*age+2.0*age*age)))
+                value+=onset*(snap+thump+ring+scatter)
+            value*=clampf(float(frames-1-i)/(0.035*RATE),0.0,1.0)
         elif not layers.is_empty():
             for shot in range(int(p[6])):
                 var age: float=t-float(shot)*float(p[7])

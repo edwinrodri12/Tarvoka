@@ -39,6 +39,18 @@ def weapon_layers():
 
 WEAPON_LAYERS = weapon_layers()
 
+def material_layers():
+    source = BANK.read_text(encoding="utf-8")
+    match = re.search(r"const MATERIAL_LAYERS := \{(.*?)\n\}", source, re.S)
+    if not match:
+        raise ValueError("Bank MATERIAL_LAYERS not found")
+    result = json.loads("{" + match.group(1) + "}")
+    if any(len(v) != 8 for v in result.values()):
+        raise ValueError("Invalid material layer schema")
+    return result
+
+MATERIAL_LAYERS = material_layers()
+
 def render(cue, p):
     frames = int(float(p[0]) * RATE)
     pcm = array.array("h", [0]) * frames
@@ -47,6 +59,7 @@ def render(cue, p):
         seed = (seed * 31 + ord(char)) & 0xffffffff
     low = slow = prev = transient = mid = 0.0
     layers = WEAPON_LAYERS.get(cue)
+    material = MATERIAL_LAYERS.get(cue)
     rocket_layer = cue in ("rocket","rocket_pulse","rocket_salvo","missile")
     looped = bool(p[8])
     environment = cue in ("rain", "snow_wind", "wind", "waves", "fire_loop")
@@ -90,6 +103,25 @@ def render(cue, p):
                     value = (0.07*raw+0.72*low+0.72*slow)*swell
             else:
                 value = (noise*p[2]+body*p[3]+0.12*harmonic)*(0.67+0.33*body)
+        elif material:
+            for shot in range(int(p[6])):
+                age=t-shot*p[7]
+                if age<0:
+                    continue
+                onset=min(1.0,age/0.0025)
+                snap=(0.55*(raw-mid)+0.45*bright)*material[0]*math.exp(-age*material[1])
+                thump=(0.58*math.sin(math.tau*p[1]*(0.72*age+0.007*(1.0-math.exp(-age*55.0))))+0.42*low)*material[2]*math.exp(-age*material[3])
+                ring=0.0
+                if p[4]>0:
+                    phase=math.tau*p[4]*age
+                    if cue=="sinking_hull":
+                        phase=math.tau*p[4]*(0.38*age+0.14*(1.0-math.exp(-age*3.0)))
+                    ring=(0.66*math.sin(phase)+0.23*math.sin(phase*1.47)+0.11*math.sin(phase*2.13))*material[4]*math.exp(-age*material[5])
+                scatter=(0.18*raw+0.42*mid+0.62*low)*material[6]*(1.0-math.exp(-age*35.0))*math.exp(-age*material[7])
+                if cue in ("impact_water","sinking_hull"):
+                    scatter=(0.35*raw+0.33*mid+0.75*low+0.55*slow)*material[6]*(1.0-math.exp(-age*18.0))*math.exp(-age*material[7])*(0.72+0.28*math.sin(math.tau*(11.0*age+2.0*age*age)))
+                value+=onset*(snap+thump+ring+scatter)
+            value*=max(0.0,min(1.0,(frames-1-i)/(0.035*RATE)))
         elif layers:
             for shot in range(int(p[6])):
                 age = t-shot*p[7]

@@ -127,6 +127,9 @@ func _run() -> void:
     check(player._pending.size()==1 and player._pending[0]["cue"]=="explosion_light","consumable detonation even when target survives")
     player.stop_all()
     check(Bank.WEAPON_LAYERS.size()==18,"18 original layered V3 designs")
+    check(Bank.MATERIAL_LAYERS.size()==8,"eight layered V3.1 material effects")
+    for cue in Bank.MATERIAL_LAYERS:
+        check(Bank.SPECS.has(cue) and not Bank.is_loop(cue) and not Bank.WEAPON_LAYERS.has(cue),"distinct material design "+str(cue))
     for cue in Bank.WEAPON_LAYERS:
         check(Bank.SPECS.has(cue) and not Bank.is_loop(cue),"layered impulse schema "+str(cue))
     var slots: Array[Dictionary]=[{"playing":true,"priority":3,"serial":1},{"playing":true,"priority":1,"serial":4},{"playing":true,"priority":1,"serial":2}]
