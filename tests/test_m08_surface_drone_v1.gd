@@ -36,7 +36,7 @@ func inventory(n:Node)->Vector2i:
         var part:=n as MeshInstance3D
         check(part.mesh!=null and part.material_override is StandardMaterial3D,"valid opaque mesh material")
         if part.mesh!=null:
-            result=Vector2i(1,part.mesh.get_faces().size()/3)
+            result=Vector2i(1,int(part.mesh.get_faces().size()/3.0))
         if part.material_override is StandardMaterial3D:
             var m:=part.material_override as StandardMaterial3D
             check(m.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and is_equal_approx(m.albedo_color.a,1.0),"opaque material")
