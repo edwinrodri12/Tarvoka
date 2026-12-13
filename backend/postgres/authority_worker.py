@@ -7,6 +7,38 @@ MAX_REVISION = 2147483647
 MAX_ORDER_BYTES = 2048
 MAX_SNAPSHOT_BYTES = 1048576
 
+# Keep this wire contract aligned with MatchAuthorityV1 and OnlineClientProtocolV1.
+# These are only shape/global bounds; actual map bounds, ownership and legality
+# are still evaluated by Godot. Preserve raw valid numeric types for replay hashes.
+ORDER_FIELDS = {
+    "move": ({"unit", "x", "y"}, ("unit",)),
+    "attack": ({"attacker", "defender"}, ("attacker", "defender")),
+    "purchase": ({"role", "x", "y"}, ("role",)),
+    "resupply": ({"unit"}, ("unit",)),
+    "deploy_camp": ({"unit", "kind"}, ("unit",)),
+    "attack_camp": ({"attacker", "x", "y"}, ("attacker",)),
+    "end_turn": (set(), ()),
+}
+CAMP_KINDS = {"suministros", "reconocimiento", "defensivo", "medico"}
+
+
+def _coordinate(value, maximum):
+    return type(value) in (int, float) and 0 <= value <= maximum and value == int(value)
+
+
+def _validate_args(kind, args):
+    if kind not in ORDER_FIELDS:
+        raise ValueError("unknown order")
+    keys, tokens = ORDER_FIELDS[kind]
+    if set(args) != keys:
+        raise ValueError("order arguments")
+    if any(type(args[key]) is not str or not 0 < len(args[key]) <= 64 for key in tokens):
+        raise ValueError("unit or role token")
+    if kind == "deploy_camp" and (type(args["kind"]) is not str or args["kind"] not in CAMP_KINDS):
+        raise ValueError("camp kind")
+    if "x" in keys and not (_coordinate(args["x"], 39) and _coordinate(args["y"], 29)):
+        raise ValueError("coordinate")
+
 
 def canonical_order(order):
     if type(order) is not dict or set(order) != {"version", "revision", "kind", "args"}:
@@ -17,6 +49,7 @@ def canonical_order(order):
         raise ValueError("revision")
     if type(order["kind"]) is not str or type(order["args"]) is not dict:
         raise ValueError("order shape")
+    _validate_args(order["kind"], order["args"])
     raw = json.dumps(order, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
     if len(raw.encode("utf-8")) > MAX_ORDER_BYTES:
         raise ValueError("order too large")
