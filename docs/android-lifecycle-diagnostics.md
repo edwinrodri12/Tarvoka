@@ -1,0 +1,80 @@
+# Android lifecycle diagnostics (host-only)
+
+The tool reads the two archived **playable-lifecycle-evidence** ZIPs directly, with no emulator, third-party packages or extraction. It complements (does not replace) functional lifecycle audit. Run from the repository root:
+
+    python3 tools/qa/test_android_lifecycle_diagnostics.py
+    python3 tools/qa/android_lifecycle_diagnostics.py normal.zip offline.zip > lifecycle-diagnostics.json
+
+It checks the declared checkout/APK, mode, API 33 x86_64 emulator, PID continuity, diagnostic process identity and readiness receipts. It reports sampled PSS/RSS/swap PSS/native allocation in KiB, readiness time from the producer's polling start (not full app startup), attempts and Android UI cumulative counters. Counter intervals are emitted only within the same process and statistics epoch. Archive SHA-256 values are emitted for comparison against trusted GitHub metadata; a matching declared APK hash alone does not authenticate the archive or establish that the APK bytes were independently verified.
+
+## Baseline — 2026-12-13
+
+Run [49076756086](https://github.com/edwinrodri12/Tarvoka/actions/runs/49076756086), checkout 98c2eda6a10878fda2df3f4404858158df8fdc73, APK SHA-256 5007764605adb8ae9b35aabf884f8d1d66627a61d224acb468fa15bc090a1076. Normal ZIP 16664800896 (SHA-256 1b76600bf576fc4359c64b4cc0c5b5e1b207389f06a196bc11f4625313c8d927); offline ZIP 16663868690 (SHA-256 4733da6a638dcbdf2884a13265a7e1a34573c4e0086de51c7fda3fe8f145482d).
+
+| Metric | Normal | Offline |
+| --- | ---: | ---: |
+| Initial readiness (s) | 30.531 | 22.483 |
+| Resume 1 / 2 / 3 readiness (s) | 13.170 / 14.448 / 13.573 | 14.244 / 11.564 / 9.212 |
+| Cold relaunch readiness (s) | 28.007 | 16.084 |
+| Resume 1 to 3 PSS change (KiB) | -29315 | +1352 |
+| Resume 1 to 3 native heap allocation change (KiB) | +147 | +130 |
+| Peak resume swap PSS (KiB) | 15982 | 50 |
+
+Both real emulator archives parsed successfully; six synthetic test methods passed, covering rejection and counter-reset cases. The sample is only three resumes per mode, on two separate virtual devices. Normal PSS decreased while swap rose; it would be misleading to treat that as an optimization or to declare absence of leaks. Android ViewRoot/gfxinfo counters are not Godot renderer FPS. No mobile performance threshold or physical-device certification is imposed. The baseline APK predates the new native Back route; its results do not certify PR #1747.
+
+This branch deliberately does not modify the active candidate or its CI. Next: compare the new candidate's artifacts when available; use Godot frame timing and physical ARM64 tests for a commercial performance gate.
+
+## Cross-revision comparison
+
+    python3 tools/qa/android_lifecycle_diagnostics.py candidate-normal.zip candidate-offline.zip --reference baseline-normal.zip baseline-offline.zip
+
+The additional revision_delta object contains candidate minus reference values for matched mode/stage, not a regression score. Each pair must independently share an APK and checkout. Android UI counters are deliberately excluded from cross-run deltas. Seven test methods pass including stage-inventory mismatch.
+
+Second observed pair: [run 49076426022 / PR #1741](https://github.com/edwinrodri12/Tarvoka/actions/runs/49076426022), checkout cef08e84cf20ccce8f844040545781ac9181d129, APK c5d868feb0292c7bca5cd3fd1c8ba993784c3bc9af5ead8bc1dd1aedb9bd665d. Normal ZIP 16660999907 SHA-256 911f89989b9ddb309cca4b1efb96c1c6ff90803263b3f70d24c74c11fc766ff9 (151 entries); offline ZIP 16660774906 SHA-256 d757f81958e773bd34928a5d50deaa5c6fec26c85a662f4b16da1d3bcf28ba83 (213 entries). Both CRC checks passed. The independent audit ZIP 16663357626 SHA-256 c9cc2ebbac4e6f8157d7601e65cf6e62ea93b338b046140f3b9ad81c7c54ea37 (8 entries CRC OK) reports PASS for both menu modes, both active battle modes and pending orders; all seven jobs succeeded.
+
+| Metric | Normal | Offline |
+| --- | ---: | ---: |
+| Initial readiness (s) | 20.961 | 21.320 |
+| Resume 1 / 2 / 3 readiness (s) | 8.963 / 8.787 / 9.871 | 13.815 / 11.750 / 11.078 |
+| Cold relaunch readiness (s) | 19.600 | 15.813 |
+| Resume 1 to 3 PSS change (KiB) | -38520 | +1368 |
+| Resume 1 to 3 native allocation change (KiB) | +144 | +133 |
+| Peak resume swap PSS (KiB) | 63 | 53 |
+
+The two pairs show similar native allocation changes across three resumes. Different runners and builds prevent attributing time or PSS changes to a specific code change.
+
+## Active battle recurrence: #1743
+
+Run 49076756086 job 150975703184 failed at battle-resumed after first auto/manual save. Independent audit job 150994378643 was skipped. Artifact 16664537984 SHA-256 7f1bcda76f4a68ae82e14ce5ae789bfaac5dcb47e869dc726ac4abd780efe4a9 (98 entries CRC OK). Process 5040 remained focused/resumed; the archived trace rejected 25 captures. The inspected first, last and diagnostic screenshot are completely black at 2280x1080. Process log records OnPause/OnStop then OnStart/OnResume, BufferQueue abandoned, EGL_BAD_SURFACE and !readyToDraw. Crash log is empty; a separate earlier Godot can_process condition error is also present and must not be silently ignored. Both first save files and failure diagnostic saves share SHA-256 1a3e3a6b2a5bf09da052755575eab69977de9ee4b44ad766194a02e390caf471. SurfaceFlinger lists a Godot BLAST layer with a 0x0 active buffer. This supports the known same-PID black surface failure; it does not establish why the renderer failed.
+
+#1741 succeeded on a different build. #1735 render suspension experiment failed its offline battle job despite normal battle success. #1737 native surface-generation experiment remains separate (latest run 49085897370 queued at review). Do not infer recovery from successful menus, preserved saves, or a different revision. Do not change the active #1747 candidate while its exact CI run 49086442278 is pending.
+
+## Provenance and readiness receipt hardening
+
+Pass independently obtained GitHub artifact digests (bare lowercase SHA-256 or the API's sha256: prefix) to verify the four archives before using their metrics:
+
+    python3 tools/qa/android_lifecycle_diagnostics.py candidate-normal.zip candidate-offline.zip --sha256 NORMAL_SHA OFFLINE_SHA --reference baseline-normal.zip baseline-offline.zip --reference-sha256 REF_NORMAL_SHA REF_OFFLINE_SHA
+
+Without an expected digest, the report explicitly sets archive_sha256_verified=false; with a matching supplied digest it sets true, including both sides of the revision delta. This establishes a match to the supplied digest, not the trustworthiness of its source. The reader hashes the same open archive before and after analysis. All 56 readiness attempts across the four historical ZIPs were read with CRC checking and their order, timing, file inventory and successful capture hashes checked. Newer traces also require the per-attempt PID and capture_sha256, including rejected attempts. Older traces lack those fields; capture_pid_digests=false makes this limitation explicit. No visual decoding or functional certification is implied; use the independent lifecycle visual auditor for that. Eleven host test methods passed, including bad digest, reordered samples, extra or substituted captures, and rejection streak reset. Both real pairs reproduced with all four expected digests verified.
+
+## APK binary provenance
+
+The normal/offline pair must now share the exact bytes of main-source.sha256. Optionally add --apk-archive candidate-one-apk.zip --apk-archive-sha256 APK_ZIP_SHA and --reference-apk-archive baseline-one-apk.zip --reference-apk-archive-sha256 REF_APK_ZIP_SHA to the cross-revision command above. This streams the APK itself out of the ZIP, checks its SHA-256 against both emulator receipts, binds source_commit.txt and main-source.sha256, and checks the container archive before and after analysis. This is not an Android signing or reproducible-build verification.
+
+Both real APK ZIPs verified with independently retrieved GitHub digests:
+- #1743 artifact 16662037594 SHA-256 e7b2fe235aabcfddd702827d412879be574b5eca7940eb3f7ba9389455d54abb; APK 33,983,038 bytes; source manifest digest 19e84985c12203c4d6a09580d639f32298bb0f35263a160167d456479c962826.
+- #1741 artifact 16659569803 SHA-256 f9fb18d0d77421a60ff150d29d70326bbfffe448ce1d45e9639dbe373c75f25e; APK 33,983,038 bytes; source manifest digest 5bcc6751e0fa50f2549c4aebb344247f7fccf6876febeb36782d68647ca459e8.
+
+Twelve host tests pass, including substituted APK, mismatched checkout/manifest, missing/duplicate entries and incorrect archive digest. Full CLI reproduction passed with all six real ZIPs verified; all 56 historical readiness attempts bound to their archive, and separately all ten modern readiness traces from the host ADB simulation accepted with per-capture PID/digest fields. Simulated traces are not emulator execution.
+
+## Host CI
+
+The isolated android-lifecycle-diagnostics-host.yml workflow is scoped to its own scripts and workflow path. It compiles Python, runs all fixture tests and checks CLI help with Python 3.11; it does not install dependencies, download historical artifacts or start emulators. All its commands passed in the local Python 3.13.5 environment; YAML structure was parsed and permissions/path filters checked. GitHub Actions execution on Python 3.11 remains pending integration. Do not open overlapping PRs merely to rerun the large emulator matrix.
+
+## Network and source receipt classification
+
+The comparison now rejects offline labels without a complete, disconnected network receipt inventory: 21 historical boundaries, or 24 for archives containing the separate system Back trial. Every boundary must record airplane mode enabled, Wi-Fi disabled and exactly one disconnected default-network line. Normal archives must not contain offline receipts; this does not prove the normal device was continuously online. The system Back method receipt is checked when present, not a substitute for visual/native Back certification.
+
+The source manifest must contain unique, safe relative paths with SHA-256 digests and the seven core game/scene/save files. Historical manifests have 19 entries (#1743) and 13 (#1741). Exact coverage of the checkout remains the build auditor's responsibility.
+
+Local validation: 15/15 test methods passed, including missing/extra/connected network evidence, 24-boundary Back fixtures, malformed/duplicate/path-traversal manifest entries and omitted core files. Python compilation passed. Full comparison of six authentic historical ZIPs passed with all supplied archive digests, 42 real offline boundaries, 56 historical readiness attempts and both APK binaries. No change to main or the existing Android/EGL CI candidates.
