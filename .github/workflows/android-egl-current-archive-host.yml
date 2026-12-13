@@ -1,0 +1,74 @@
+name: TARVOKA current EGL strict archive replay
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/android-egl-current-archive-host.yml'
+      - 'tools/qa/audit_android_current_egl.py'
+      - 'tools/qa/test_audit_android_current_egl.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test exact variant archive binding and strict auditor handoff
+        run: |
+          python -m py_compile tools/qa/audit_android_current_egl.py tools/qa/test_audit_android_current_egl.py
+          python -m unittest discover -s tools/qa -p 'test_audit_android_current_egl.py' -v
+      - name: Checkout exact source of current strict runtime auditor
+        uses: actions/checkout@v4
+        with:
+          ref: f15e9b37d29f455e79b2dee6d50f13db14926a7a
+          path: qa-source
+          persist-credentials: false
+      - name: Verify historical raw ZIP bytes and install producer Pillow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/egl-archives" evidence
+          cd "$RUNNER_TEMP/egl-archives"
+          for id in 16684171717 16700786949 16701800204 16701212407; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$id.zip"
+          done
+          sha256sum --check <<'SHA'
+          62a147e7570a3b9a565add1409907c0c9215a6047339f91ef4d9220689a297b6  16684171717.zip
+          4cda41168bff240b861c72c170e73be38c6ca4994e7ae5ea365864670a292999  16700786949.zip
+          629c6448aa66addd53195aabfc49493d097b6f967872bd2109637b65a7324eab  16701800204.zip
+          557774eb728b3c8381bfc669d263dffdff85f3bb3f2b8b7fcff488d676350923  16701212407.zip
+          SHA
+          test "$(git -C "$GITHUB_WORKSPACE/qa-source" rev-parse 'HEAD^{tree}')" = 35e30acc041b838b583369decfbbc505c183e1f3
+          python -m pip install Pillow==11.3.0
+      - name: Replay both current matched runtime archives with strict schema 6
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/egl-archives"
+          rc=0
+          for variant in control patched; do
+            if [ "$variant" = control ]; then
+              id=16701800204; digest=629c6448aa66addd53195aabfc49493d097b6f967872bd2109637b65a7324eab
+            else
+              id=16701212407; digest=557774eb728b3c8381bfc669d263dffdff85f3bb3f2b8b7fcff488d676350923
+            fi
+            python tools/qa/audit_android_current_egl.py "$root/16684171717.zip" "$root/16700786949.zip" "$root/$id.zip" \
+              --sha256 62a147e7570a3b9a565add1409907c0c9215a6047339f91ef4d9220689a297b6 4cda41168bff240b861c72c170e73be38c6ca4994e7ae5ea365864670a292999 "$digest" \
+              --checkout f15e9b37d29f455e79b2dee6d50f13db14926a7a --source-root qa-source --variant "$variant" --network-mode normal \
+              | tee "evidence/$variant.json" || rc=1
+          done
+          exit "$rc"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: egl-current-strict-archive-audit
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
