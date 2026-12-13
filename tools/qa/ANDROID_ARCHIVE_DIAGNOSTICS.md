@@ -139,3 +139,81 @@ then run on a 16 KiB emulator/device (verify getconf PAGE_SIZE=16384),
 including cold launch, suspend/resume, tactical orders and save restore.
 Re-run existing Godot, visual and physical ARM64 gates after any engine
 change. No current APK has been certified for 16 KiB runtime or Play release.
+
+
+## Commercial submission preflight (separate from emulator QA)
+
+This is a staged release check, not permission to upload a package or claim
+Play approval. Keep QA, upload and Play-managed app-signing certificates
+distinct. Do not generate, publish or transmit a production key in these tools.
+
+The official Play requirement for new phone apps is target API 36 or later
+from August 31, 2026; Android 15+ apps must support 16 KiB page sizes.
+See [Play target API policy](https://support.google.com/googleplay/android-developer/answer/11926878),
+[Android page-size guidance](https://developer.android.com/guide/practices/page-sizes),
+and [Android app signing](https://developer.android.com/studio/publish/app-signing).
+
+Run the two new test modules (JDK 17+ required; tests generate and delete
+a disposable signing key in a temporary directory):
+
+```sh
+PYTHONPATH=tools/qa python -m unittest -v \
+  test_audit_android_release_candidate test_verify_aab_upload_signature
+```
+
+Inspect an actual APK (QA is expected to fail this *commercial* check):
+
+```sh
+python tools/qa/audit_android_release_candidate.py TARVOKA-debug.apk
+```
+
+For the eventual AAB, download bundletool only from its official release.
+Version 1.18.3's release asset and SHA-256, verified through the official
+GitHub release metadata on December 13, 2026:
+
+```sh
+curl -fL --retry 3 \
+  https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar \
+  -o bundletool-all-1.18.3.jar
+BUNDLETOOL_SHA=a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29
+printf '%s  %s\n' "$BUNDLETOOL_SHA" bundletool-all-1.18.3.jar | sha256sum --check
+```
+
+With the exact final signed AAB, specify the last published version code
+(0 for a first release only) and the independently approved SHA-256
+fingerprint of the public **upload certificate**, never a private key or a
+fingerprint simply copied from the candidate:
+
+```sh
+python tools/qa/audit_android_release_candidate.py TARVOKA.aab \
+  --previous-version-code "$PREVIOUS_VERSION_CODE" \
+  --bundletool bundletool-all-1.18.3.jar \
+  --bundletool-sha256 "$BUNDLETOOL_SHA" > release-preflight.json
+java tools/qa/VerifyAabUploadSignature.java TARVOKA.aab \
+  "$EXPECTED_UPLOAD_CERT_SHA256" > upload-signature.json
+```
+
+Both commands must exit 0 and their reported `sha256` and `aab_sha256`
+must equal the SHA-256 of the exact candidate. The static checker invokes
+bundletool validate and dumps the manifest/config of that same file; it
+does not trust preexisting detached text reports. It requires the production
+package, valid/increasing version, target SDK >=36, non-debug/test manifest,
+both ARM64 Godot libraries and 16 KiB-aligned ELF segments in all supported
+64-bit native modules, and an explicit 16/64 KiB alignment request in the
+bundle configuration. This is a deliberately conservative project gate;
+it does not accept compressed-library fallback or unsupported ABI layouts.
+The JDK checker reads every signed payload entry to completion, rejects
+unsigned/duplicate entries and unexpected/multiple signer identities, and
+checks that both mandatory AAB metadata entries are signed. It does not
+certify Play-managed app signing, certificate trust or key rotation.
+
+Next use official bundletool to generate the actual APK set, validate its
+signatures/zipalign, and test the install and update path on 4 KiB and 16 KiB
+Android hardware or an appropriate emulator (record actual page size and
+disable compatibility fallback for the 16 KiB test). Repeat tactical,
+save, cold-start, background-resume and visual gates. A static PASS is not
+a device test, proof of Play acceptance, store listing approval, or
+permission to distribute. No real AAB has passed these gates yet.
+
+The archived ARM64 QA candidate 16659944199 is explicitly rejected by the
+new preflight: target 34, debuggable, native 4 KiB alignment and not an AAB.
