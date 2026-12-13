@@ -4,6 +4,12 @@ class_name TarvokaBastionStudioAdapter
 # Published P06 presentation uses the sculpted V5 art, not the initial native
 # prototype. Other HQ / Airbase / G09 studio categories remain unchanged.
 const P06Models = preload("res://scripts/ui/UnitModels3D.gd")
+const M02PreviewArt = preload("res://scripts/ui/M02MissileBoatV1.gd")
+var _m02_tween: Tween
+var _m02_lod: int = 13
+var _m02_web_elapsed: float = 0.0
+var _m02_web_active: bool = false
+var _m02_ambient_clock: float = 0.0
 const A02PreviewArt = preload("res://scripts/ui/A02FpvArtV1.gd")
 const InfantryV1 = preload("res://scripts/ui/InfantryFamilyV1.gd")
 const GuardGripReview = preload("res://scripts/ui/InfantryGuardGripReview.gd")
@@ -495,6 +501,11 @@ func _ready() -> void:
             role_picker.add_item(P06Models.ROLES[role_picker.item_count])
         role_picker.set_item_text(recon_index,
             "A01 · Dron de reconocimiento · V30 FINAL")
+    var m02_index: int=P06Models.ROLES.find("missile_boat")
+    if m02_index>=0 and role_picker!=null:
+        while role_picker.item_count<=m02_index:
+            role_picker.add_item(P06Models.ROLES[role_picker.item_count])
+        role_picker.set_item_text(m02_index,"M02 · Lancha misilera · V%s EN REVISIÓN"%M02PreviewArt.REVISION)
     var bomber_index: int=P06Models.ROLES.find("bomber")
     if bomber_index>=0 and role_picker!=null:
         role_picker.set_item_text(bomber_index,"A08 · Bombardero táctico · V%s"%A08Production.RELEASE)
@@ -1813,6 +1824,8 @@ func _studio_role_from_link_key(value:String) -> String:
             return "fighter"
         "a08", "bomber", "bombardero":
             return "bomber"
+        "m02", "missile_boat", "lancha_misilera":
+            return "missile_boat"
         "g01", "guardia", "line", "infanteria", "infantería":
             return "line"
         "comando", "fs24", "fs-24", "infantry_commando":
@@ -2382,6 +2395,22 @@ func _studio_animation_specs(role: String) -> Array[Dictionary]:
         ])
         return actions
     match role:
+        "missile_boat":
+            return [
+                {"group":"M02 · NAVEGACIÓN Y ACCIONES VISUALES"},
+                {"title":"Navegar","action":"m02_move"},
+                {"title":"Ataque visual","action":"m02_attack"},
+                {"title":"Impacto","action":"m02_impact"},
+                {"title":"Hundimiento","action":"m02_sink"},
+                {"title":"LOD6 · flota","action":"m02_lod6"},
+                {"title":"LOD8 · Android","action":"m02_lod8"},
+                {"title":"LOD13 · detalle","action":"m02_lod13"},
+                {"title":"D0 · intacta","action":"damage_0"},
+                {"title":"D1 · marcas","action":"damage_1"},
+                {"title":"D2 · humo","action":"damage_2"},
+                {"title":"D3 · incendio","action":"damage_3"},
+                {"title":"D4 · destrucción","action":"damage_4"},
+                {"title":"Detener","action":"stop"}]
         "bomber":
             return [
                 {"group":"A08 · MODELO NATIVO EN REVISIÓN"},
@@ -2667,6 +2696,8 @@ func _studio_rebuild_animation_catalog() -> void:
         button.tooltip_text=title
         if _role=="bomber":
             button.set_meta("a08_native_action",action)
+        elif _role=="missile_boat":
+            button.set_meta("m02_native_action",action)
 
 func _studio_run_animation(action: String) -> void:
     if model_root==null or category_picker==null or category_picker.selected!=0:
@@ -2679,6 +2710,11 @@ func _studio_run_animation(action: String) -> void:
         _a08_last_action=action
         _a08_action_peak=0.0
     match action:
+        "m02_move","m02_attack","m02_impact","m02_sink":
+            _m02_play(action.trim_prefix("m02_"))
+        "m02_lod6","m02_lod8","m02_lod13":
+            if M02PreviewArt.has_model(model_root):
+                _m02_rebuild(int(action.trim_prefix("m02_lod")),int(model_root.get_meta("m02_damage",0)))
         "a08_move","a08_attack","a08_impact":
             _a08_play(action.trim_prefix("a08_"))
         "a08_lod6","a08_lod8","a08_lod13":
@@ -5267,6 +5303,13 @@ func _studio_quick_action(kind: String) -> void:
     if model_root==null or category_picker==null or category_picker.selected!=0:
         return
     match _role:
+        "missile_boat":
+            if kind=="move":
+                _m02_play("move")
+            elif kind in ["attack","attack_air","attack_ground"]:
+                _m02_play("attack")
+            elif kind in ["hit","hit_bullet","hit_explosive"]:
+                _m02_play("impact")
         "bomber":
             if kind in ["attack_air","attack_ground","attack"]:
                 _a08_play("attack")
@@ -5318,6 +5361,9 @@ func _studio_quick_action(kind: String) -> void:
             status_label.text="Este modelo no tiene animación propia implementada."
 
 func _studio_quick_stop() -> void:
+    if _role=="missile_boat":
+        _m02_stop()
+        return
     if _role=="bomber":
         _a08_stop()
         return
@@ -5407,6 +5453,7 @@ func _refresh_unified_studio_navigation() -> void:
             "attack_heli": label="A01 · Helicóptero HAT-29 · V14"
             "uav_recon": label="A01 · Dron de reconocimiento · V30 FINAL"
             "fpv": label="A02 · Dron FPV · V31 EN REVISIÓN"
+            "missile_boat": label="M02 · Lancha misilera · V%s EN REVISIÓN"%M02PreviewArt.REVISION
             "bomber": label="A08 · Bombardero táctico · V%s"%A08Production.RELEASE
             "fighter": label=("A07 · Caza multifunción · V%s EN REVISIÓN"%P06Models.FIGHTER_CANDIDATE_REVISION)
             "logistics_mobile": label="G16 · Logística blindada 6×6 · V6 PBR y suministros articulados"
@@ -7902,6 +7949,9 @@ func _update_camera() -> void:
     if _guard_depth_owned and not _guard_depth_eligible():
         _guard_depth_release()
     super._update_camera()
+    if _role=="missile_boat" and is_instance_valid(camera) and is_instance_valid(preview):
+        var aspect := float(preview.size.x)/maxf(1.0,float(preview.size.y))
+        camera.size=5.9/maxf(0.1,minf(1.0,aspect))/maxf(0.65,_zoom)
     if _role=="line" and _guard_inspection_frame and infantry_review_lod==8:
         _guard_review_camera_fit()
         _guard_depth_sync()
@@ -8092,6 +8142,9 @@ func _stage_p06() -> int:
         "tarvoka_apc_v3_damage_stage",0)),0,4)
 
 func _display_role(role: String) -> void:
+    _m02_stop()
+    if role!="missile_boat":
+        _m02_lod=13
     _guard_face_focus_release()
     _guard_depth_release()
     if _role=="line":
@@ -8211,6 +8264,8 @@ func _display_role(role: String) -> void:
     if not _g13_reflection_saved_v53.is_empty():
         _g13_v53_set_reflections(false)
     super._display_role(role)
+    if role=="missile_boat":
+        _m02_rebuild(_m02_lod,0)
     if role=="bomber":
         _a08_rebuild(_a08_lod,0)
     if role=="fighter":
@@ -8464,6 +8519,7 @@ func _display_role(role: String) -> void:
     _fighter_queue_web_report()
 
 func _switch_category(index: int) -> void:
+    _m02_stop()
     # The parent replaces the actor even when reselecting Units (index 0).
     # Release the Guard camera and receipts before either valid transition.
     if index!=0 or _role=="line":
@@ -8526,6 +8582,12 @@ func _switch_category(index: int) -> void:
     _fighter_queue_web_report()
 
 func _on_faction(index: int) -> void:
+    if _role=="missile_boat":
+        if M02PreviewArt.repaint(model_root,index):
+            _faction=index
+            faction_picker.select(index)
+            _update_details()
+        return
     if _role=="bomber":
         if A08PreviewArt.repaint(model_root,index):
             _faction=index
@@ -8678,6 +8740,15 @@ func _on_damage(index: int) -> void:
     _set_damage(index)
 
 func _set_damage(stage: int) -> void:
+    if _role=="missile_boat":
+        _m02_stop()
+        if M02PreviewArt.pose(model_root,"idle",0.0,stage):
+            model_root.set_meta("m02_studio_sink_phase",0.0)
+            damage_picker.select(clampi(stage,0,4))
+            _update_details()
+            if stage==4:
+                _m02_play("sink")
+        return
     if _role=="infantry_sniper":
         _sniper_cancel_pose()
     if _role=="bomber":
@@ -9159,6 +9230,9 @@ func _play(kind: String) -> void:
         P06Audio.play(model_root)
 
 func _stop_animation() -> void:
+    if _role=="missile_boat":
+        _m02_stop()
+        return
     # The inherited unit/building navigation also calls this stop path.
     # Do not let a paused Guard tween outlive the actor it belongs to.
     if _role=="line":
@@ -9195,6 +9269,12 @@ func _process(delta: float) -> void:
     _guard_body_readout_tick(delta)
     _guard_web_control_tick(delta)
     _a08_web_control_tick(delta)
+    _m02_web_tick(delta)
+    if _role=="missile_boat" and _m02_tween==null and M02PreviewArt.has_model(model_root):
+        var stage: int=int(model_root.get_meta("m02_damage",0))
+        if stage in [2,3] and is_finite(delta):
+            _m02_ambient_clock=fposmod(_m02_ambient_clock+maxf(0.0,delta),2.4)
+            M02PreviewArt.animate_ambient(model_root,_m02_ambient_clock/2.4)
     if _role=="fighter" and is_instance_valid(model_root) and P06Models.fighter_damage_stage(model_root)>=2:
         _effect_time+=maxf(0.0,delta)
         P06Models.animate_fighter_damage(model_root,_effect_time)
@@ -9300,6 +9380,10 @@ func _process(delta: float) -> void:
         _update_details()
 
 func _update_details() -> void:
+    if _role=="missile_boat" and M02PreviewArt.has_model(model_root) and detail_label!=null and status_label!=null:
+        detail_label.text="M02 V%s EN REVISIÓN · LOD%d · %d mallas · D%d/4"%[M02PreviewArt.REVISION,int(model_root.get_meta("m02_lod")),P06Models.inspect_meshes(model_root),int(model_root.get_meta("m02_damage",0))]
+        status_label.text="M02 · modelo candidato y acciones visuales"
+        return
     if _role=="bomber" and A08PreviewArt.has_model(model_root) and detail_label!=null and status_label!=null:
         var edition:String="V%s FINAL"%A08Production.RELEASE if _a08_production_requested and A08Production.valid(model_root) else "V%s EN REVISIÓN"%A08PreviewArt.REVISION
         detail_label.text="A08 %s · LOD%d · %d mallas · D%d/4"%[edition,int(model_root.get_meta("a08_lod")),P06Models.inspect_meshes(model_root),A08PreviewArt.stage(model_root)]
@@ -10349,3 +10433,140 @@ func _a08_web_entry_report() -> void:
         JavaScriptBridge.eval("window.__tarvokaA08Entry="+JSON.stringify(_a08_entry_evidence()),true)
     else:
         _a08_clear_web_receipts()
+
+# M02 uses the existing native viewport and selector. Animation ownership
+# stays local to this role; no animation callbacks can mutate a replacement.
+# Store sinking phase on the actual preview actor, not global Studio state.
+# Stop and LOD replacement retain the wreck pose without freezing surface FX.
+func _m02_apply_rest(actor: Node3D, stage: int, sink_phase: float=0.0) -> void:
+    if not M02PreviewArt.has_model(actor):
+        return
+    if stage==4:
+        var phase: float=clampf(sink_phase,0.0,1.0) if is_finite(sink_phase) else 1.0
+        actor.set_meta("m02_studio_sink_phase",phase)
+        M02PreviewArt.pose(actor,"sink",phase,4)
+        actor.get_node("WaterFX/Disturbance").visible=false
+    else:
+        actor.set_meta("m02_studio_sink_phase",0.0)
+        M02PreviewArt.pose(actor,"idle",0.0,stage)
+
+func _m02_stop() -> void:
+    if _m02_tween!=null and _m02_tween.is_valid():
+        _m02_tween.kill()
+    _m02_tween=null
+    if _role=="missile_boat" and M02PreviewArt.has_model(model_root):
+        _m02_apply_rest(model_root,int(model_root.get_meta("m02_damage",0)),float(model_root.get_meta("m02_studio_sink_phase",0.0)))
+
+func _m02_rebuild(lod: int, stage: int) -> void:
+    if _role!="missile_boat" or lod not in [6,8,13]:
+        return
+    var replacement := P06Models.build("missile_boat",_faction,true,lod)
+    if not M02PreviewArt.has_model(replacement):
+        if is_instance_valid(replacement):
+            replacement.free()
+        return
+    _m02_stop()
+    var sink_phase: float=1.0
+    if stage==4 and M02PreviewArt.has_model(model_root) and int(model_root.get_meta("m02_damage",0))==4:
+        sink_phase=float(model_root.get_meta("m02_studio_sink_phase",1.0))
+    if is_instance_valid(model_root):
+        preview.remove_child(model_root)
+        model_root.queue_free()
+    model_root=replacement
+    preview.add_child(model_root)
+    model_root.rotation_degrees.y=_yaw
+    _m02_lod=lod
+    _m02_apply_rest(model_root,stage,sink_phase)
+    if stage in [2,3]:
+        M02PreviewArt.animate_ambient(model_root,_m02_ambient_clock/2.4)
+    faction_picker.visible=true
+    faction_picker.select(_faction)
+    damage_picker.visible=true
+    damage_picker.select(clampi(stage,0,4))
+    _update_camera()
+    _update_details()
+
+func _m02_play(kind: String) -> void:
+    if _role!="missile_boat" or not M02PreviewArt.has_model(model_root) or kind not in ["move","attack","impact","sink"]:
+        return
+    var actor: Node3D=model_root
+    var stage: int=4 if kind=="sink" else int(actor.get_meta("m02_damage",0))
+    if stage==4 and kind!="sink":
+        return
+    _m02_stop()
+    actor.set_meta("m02_studio_sink_phase",0.0)
+    damage_picker.select(stage)
+    M02PreviewArt.pose(actor,kind,0.0,stage)
+    _m02_tween=create_tween()
+    _m02_tween.tween_method(Callable(self,"_m02_tick").bind(actor,kind,stage),0.0,1.0,2.0 if kind=="sink" else 1.15)
+    _m02_tween.tween_callback(Callable(self,"_m02_done").bind(actor,kind,stage))
+
+func _m02_tick(progress: float, actor: Node3D, kind: String, stage: int) -> void:
+    if _role=="missile_boat" and is_instance_valid(actor) and actor==model_root:
+        if M02PreviewArt.pose(actor,kind,progress,stage) and kind=="sink":
+            actor.set_meta("m02_studio_sink_phase",clampf(progress,0.0,1.0))
+
+func _m02_done(actor: Node3D, kind: String, stage: int) -> void:
+    if _role=="missile_boat" and is_instance_valid(actor) and actor==model_root:
+        _m02_apply_rest(actor,stage,1.0 if kind=="sink" else 0.0)
+        _m02_tween=null
+        _update_details()
+
+# Read-only native evidence used by the real WebGL smoke test. No web-side
+# action API, model substitution, private gameplay data or arbitrary JS.
+func _m02_web_snapshot() -> Dictionary:
+    if _role!="missile_boat" or category_picker==null or category_picker.selected!=0 or not M02PreviewArt.has_model(model_root):
+        return {}
+    var holder_rect: Array[float]=[]
+    if is_instance_valid(model_holder):
+        var viewport_rect: Rect2=get_viewport().get_visible_rect()
+        if viewport_rect.size.x>0.0 and viewport_rect.size.y>0.0:
+            var tr: Transform2D=model_holder.get_global_transform_with_canvas()
+            var first: Vector2=(tr*Vector2.ZERO-viewport_rect.position)/viewport_rect.size
+            var last: Vector2=(tr*model_holder.size-viewport_rect.position)/viewport_rect.size
+            holder_rect=[first.x,first.y,last.x,last.y]
+    var buttons: Dictionary={}
+    var scroll_rect: Array[float]=[]
+    if is_instance_valid(studio_animation_inventory):
+        var ancestor: Node=studio_animation_inventory.get_parent()
+        while ancestor!=null:
+            if ancestor is ScrollContainer:
+                scroll_rect=_guard_control_full_rect(ancestor as ScrollContainer)
+                break
+            ancestor=ancestor.get_parent()
+        for node in studio_animation_inventory.find_children("*","Button",true,false):
+            var button:=node as Button
+            var action: String=str(button.get_meta("m02_native_action",""))
+            if not action.is_empty():
+                buttons[action]={"visible":_logistic_control_rect(button),"full":_guard_control_full_rect(button)}
+    var body:=model_root.get_node("Body") as Node3D
+    var wake:=model_root.get_node("WaterFX/Wake") as Node3D
+    var foam:=model_root.get_node("WaterFX/Disturbance") as Node3D
+    var flash:=model_root.get_node("Body/Damage/ActionFlash") as Node3D
+    var impact:=model_root.get_node("Body/Damage/ImpactFlash") as Node3D
+    return {"role":_role,"revision":M02PreviewArt.REVISION,
+        "actor":str(model_root.get_instance_id()),"native_viewport":model_root.get_parent()==preview,
+        "selector":role_picker.selected,"same_selector":role_picker.selected==P06Models.ROLES.find("missile_boat"),
+        "lod":int(model_root.get_meta("m02_lod",0)),"faction":int(model_root.get_meta("m02_faction",-1)),
+        "stage":int(model_root.get_meta("m02_damage",0)),"playing":_m02_tween!=null and _m02_tween.is_running(),
+        "wake":wake.is_visible_in_tree(),"foam":foam.is_visible_in_tree(),"attack":flash.is_visible_in_tree(),
+        "impact":impact.is_visible_in_tree(),"sink_y":body.position.y,
+        "sink_phase":float(model_root.get_meta("m02_studio_sink_phase",0.0)),
+        "holder":holder_rect,"buttons":buttons,"scroll":scroll_rect,"tab":studio_active_tab}
+
+func _m02_web_tick(delta: float) -> void:
+    if not OS.has_feature("web"):
+        return
+    var active: bool=_role=="missile_boat" and category_picker!=null and category_picker.selected==0 and M02PreviewArt.has_model(model_root)
+    if not active:
+        if _m02_web_active:
+            JavaScriptBridge.eval("delete window.__tarvokaM02Entry",true)
+        _m02_web_active=false
+        _m02_web_elapsed=0.0
+        return
+    _m02_web_elapsed+=maxf(0.0,delta)
+    if _m02_web_active and _m02_web_elapsed<0.08:
+        return
+    _m02_web_active=true
+    _m02_web_elapsed=0.0
+    JavaScriptBridge.eval("window.__tarvokaM02Entry="+JSON.stringify(_m02_web_snapshot()),true)
