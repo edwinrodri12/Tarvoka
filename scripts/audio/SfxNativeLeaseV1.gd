@@ -9,6 +9,7 @@ var _loop: Dictionary={}
 var _epoch: int=-1
 var _fired:=false
 var _fire_started:=false
+var _revision: int=0
 
 func bind(audio: Node, owner: Control) -> bool:
     cancel()
@@ -28,14 +29,30 @@ func live() -> bool:
     return true
 
 func cue(name: String, gain: float) -> void:
-    if live():
-        _player.get_ref().play_cue(name,gain)
+    if not live():
+        return
+    var audio: Node=_player.get_ref() as Node
+    var revision: int=_revision
+    var handle: Dictionary=audio.play_cue(name,gain)
+    # Signal listeners can invalidate/rebind the lease synchronously.
+    if is_instance_valid(audio) and (_revision!=revision or not live()):
+        audio.stop_cue(handle)
 
 func loop(name: String, gain: float, seconds: float) -> void:
-    if live():
-        var audio: Node=_player.get_ref() as Node
-        audio.stop_cue(_loop)
-        _loop=audio.play_cue(name,gain,seconds)
+    if not live():
+        return
+    var audio: Node=_player.get_ref() as Node
+    _revision+=1
+    var revision: int=_revision
+    audio.stop_cue(_loop)
+    _loop={}
+    var handle: Dictionary=audio.play_cue(name,gain,seconds)
+    if not is_instance_valid(audio):
+        return
+    if _revision!=revision or not live():
+        audio.stop_cue(handle)
+        return
+    _loop=handle
 
 # One quiet, finite loop only if the actual native flame is visible.
 # The flag travels with the lease when a public wreck is carried across a rebuild.
@@ -55,6 +72,7 @@ func fire_if_visible(model: Node3D, flame_path: NodePath, remaining: float) -> v
 # A later refresh must not resurrect a flame whose audible window ended.
 func stop_fire() -> void:
     if _fire_started:
+        _revision+=1
         var audio: Variant=_player.get_ref() if _player!=null else null
         if is_instance_valid(audio):
             audio.stop_cue(_loop)
@@ -66,6 +84,7 @@ func once_at(progress: float,marker: float,name: String,gain: float) -> void:
         cue(name,gain)
 
 func cancel() -> void:
+    _revision+=1
     var audio: Variant=_player.get_ref() if _player!=null else null
     if is_instance_valid(audio):
         audio.stop_cue(_loop)

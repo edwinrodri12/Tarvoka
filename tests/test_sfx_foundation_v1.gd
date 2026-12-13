@@ -8,6 +8,7 @@ const Player=preload("res://scripts/audio/SfxPlayerV1.gd")
 const Clock=preload("res://scripts/audio/SfxRigClockV1.gd")
 const Salvo=preload("res://scripts/ui/G11SequentialSalvoV8.gd")
 const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
+const Lease=preload("res://scripts/audio/SfxNativeLeaseV1.gd")
 var failures:=0
 
 func check(ok: bool, message: String) -> void:
@@ -267,6 +268,24 @@ func _run() -> void:
     check(Profiles.cue("landing_ship","destroy")=="sinking_hull","naval sinking distinct")
     check(Profiles.cue("bomber","destroy")=="airframe_crash","airframe crash distinct")
     check(AudioServer.get_bus_index(Mixer.SFX)>=0 and AudioServer.get_bus_index(Mixer.AMBIENCE)>=0,"separate sound buses")
+    # A signal listener can cancel or replace a native action while the
+    # mixer is returning its voice handle. Never resurrect the old lease.
+    var owner:=Control.new()
+    root.add_child(owner)
+    var lease:=Lease.new()
+    check(lease.bind(player,owner),"native lease binds visible owner")
+    requests.clear()
+    player.cue_requested.connect(func(_name: String):lease.cancel(),CONNECT_ONE_SHOT)
+    lease.loop("fire_loop",-30.0,1.0)
+    lease.once_at(1.0,0.5,"airframe_crash",-14.0)
+    check(requests==["fire_loop"] and lease._loop.is_empty() and not lease.live(),"cancel in loop dispatch cannot resurrect lease")
+    check(lease.bind(player,owner),"native lease rebinds")
+    requests.clear()
+    player.cue_requested.connect(func(_name: String):lease.bind(player,owner),CONNECT_ONE_SHOT)
+    lease.loop("engine_wheeled",-20.0,1.0)
+    check(lease.live() and lease._loop.is_empty(),"rebind in dispatch keeps replacement lease clean")
+    lease.cancel()
+    owner.free()
     player.queue_free()
     print("SFX bank: %d cues, %d profiles, %d PCM bytes, failures=%d" % [Bank.SPECS.size(),Profiles.PROFILES.size(),total,failures])
     quit(1 if failures>0 else 0)
