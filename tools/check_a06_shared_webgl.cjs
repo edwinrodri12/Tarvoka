@@ -6,19 +6,7 @@ const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
 const {PNG}=require(process.cwd()+'/node_modules/pngjs');
 const {observeA08Canvas,awaitA08Render,watchA08Packages,requireA08Package,verifyPackage}=require('./check_a08_shared_webgl.cjs');
 const sha=b=>createHash('sha256').update(b).digest('hex');
-const REQUIRED=['a06_move','a06_hover','a06_land','a06_load','a06_unload','a06_impact','a06_lod6','a06_lod8','a06_lod13','damage_0','damage_1','damage_2','damage_3','damage_4','stop'];
-function verifyEntry(info,lod=13,stage=0){
-  if(!info||info.role!=='transport_heli'||info.candidate!==true||info.same_selector!==true||info.lod!==lod||info.stage!==stage)throw Error('A06 identity or state');
-  if(info.factions!==8||info.damage_states!==5||!Number.isInteger(info.faction)||info.faction<0||info.faction>7)throw Error('A06 faction controls');
-  if(!Number.isInteger(info.meshes)||info.meshes<=0||!Number.isInteger(info.triangles)||info.triangles<=0||info.triangles>{6:2700,8:3800,13:5000}[lod]||info.transparent!==0)throw Error('A06 visible inventory');
-  if(!Array.isArray(info.actions)||info.actions.length!==REQUIRED.length||new Set(info.actions).size!==REQUIRED.length||REQUIRED.some(k=>!info.actions.includes(k)))throw Error('A06 action catalog');
-  if(JSON.stringify(info.livery_size)!==JSON.stringify(lod===6?[]:[128,48]))throw Error('A06 livery texture');
-  if(info.near!==0.5||info.far!==24||info.depth_ok!==true||info.inside_frame!==true||!inside(info.model_holder))throw Error('A06 framing');
-  return info;
-}
-
-function validRect(r){return Array.isArray(r)&&r.length===4&&r.every(Number.isFinite)&&r[2]>r[0]&&r[3]>r[1];}
-function inside(r){return validRect(r)&&r.every(v=>v>=-0.001&&v<=1.001);}
+const {REQUIRED,validRect,inside,verifyEntry}=require('./a06_webgl_contract.cjs');
 function center(r,b){
   if(!validRect(r)||!b||!(b.width>0&&b.height>0))throw Error('Invalid A06 native control geometry');
   return {x:b.x+b.width*(r[0]+r[2])/2,y:b.y+b.height*(r[1]+r[3])/2};

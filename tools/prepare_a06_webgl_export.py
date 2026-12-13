@@ -24,6 +24,8 @@ PATHS = (
     "scripts/ui/UnitModels3D.gd",
     "scenes/UnitArtStudioWeb.tscn",
     "tools/check_a06_shared_webgl.cjs",
+    "tools/a06_webgl_contract.cjs",
+    "tools/test_a06_webgl_contract.cjs",
     "tools/check_a08_shared_webgl.cjs",
     "tools/review_a08_pck.py",
     "tools/prepare_a06_webgl_export.py",
