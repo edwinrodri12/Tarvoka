@@ -6,6 +6,9 @@ on:
       - 'backend/postgres/map_admission.py'
       - 'backend/postgres/test_map_admission*.py'
       - 'backend/postgres/006_workshop_submissions.sql'
+      - 'backend/postgres/007_workshop_owner_list.sql'
+      - 'backend/postgres/workshop_http.py'
+      - 'backend/postgres/http_adapter.py'
       - 'backend/postgres/workshop_service.py'
       - 'backend/postgres/test_workshop*'
       - 'scripts/online/TrustedMapAdmissionV1.gd'
@@ -15,6 +18,9 @@ on:
       - 'backend/postgres/map_admission.py'
       - 'backend/postgres/test_map_admission*.py'
       - 'backend/postgres/006_workshop_submissions.sql'
+      - 'backend/postgres/007_workshop_owner_list.sql'
+      - 'backend/postgres/workshop_http.py'
+      - 'backend/postgres/http_adapter.py'
       - 'backend/postgres/workshop_service.py'
       - 'backend/postgres/test_workshop*'
       - 'scripts/online/TrustedMapAdmissionV1.gd'
@@ -31,10 +37,12 @@ jobs:
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
-      - name: Validate Python map boundary
+      - name: Validate Python map and HTTP boundary
         run: |
+          python3 -m venv /tmp/workshop-http-venv
+          /tmp/workshop-http-venv/bin/pip install -r backend/postgres/requirements-auth-qa.txt
           cd backend/postgres
-          python3 -m unittest -v test_map_admission test_workshop_service
+          /tmp/workshop-http-venv/bin/python -m unittest -v test_map_admission test_workshop_service test_workshop_http test_http_adapter test_match_service test_boundary_hardening
       - name: Download official Godot 4.3
         run: |
           set -euo pipefail
@@ -75,7 +83,7 @@ jobs:
         run: |
           set -euo pipefail
           psql -X -v ON_ERROR_STOP=1 -c 'CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS; CREATE ROLE tarvoka_workshop_reviewer NOLOGIN;'
-          for migration in backend/postgres/00[1-6]_*.sql; do
+          for migration in backend/postgres/00[1-7]_*.sql; do
             psql -X -v ON_ERROR_STOP=1 -f "$migration"
           done
       - name: Verify moderation and permission contract
@@ -87,7 +95,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m venv /tmp/workshop-venv
-          /tmp/workshop-venv/bin/pip install 'psycopg[binary]==3.2.3'
+          /tmp/workshop-venv/bin/pip install 'psycopg[binary]==3.2.3' -r backend/postgres/requirements-auth-qa.txt
           curl --fail --location --retry 3 --output /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
           unzip -q /tmp/godot.zip -d /tmp
           chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
@@ -96,3 +104,4 @@ jobs:
           set -euo pipefail
           timeout --signal=TERM --kill-after=5s 180s /tmp/workshop-venv/bin/python backend/postgres/test_workshop_joint.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --root . 2>&1 | tee /tmp/workshop-joint.log
           grep -Fx 'PASS Workshop joint: real Godot admission, PostgreSQL moderation, pagination and concurrent withdrawal' /tmp/workshop-joint.log
+          grep -Fx 'PASS Workshop signed HTTP: large upload, private owner list, approval, download and withdrawal' /tmp/workshop-joint.log
