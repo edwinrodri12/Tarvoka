@@ -2,6 +2,9 @@
 
 No key discovery, token-controlled URLs, symmetric secrets or account setup.
 """
+import base64
+import json
+import math
 import re
 import uuid
 
@@ -11,6 +14,52 @@ from cryptography.hazmat.primitives.asymmetric import ec, rsa
 
 KEY_ID = re.compile(r"[A-Za-z0-9._-]{1,128}", re.ASCII)
 TOKEN = re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+", re.ASCII)
+
+
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate claim or header")
+        result[key] = value
+    return result
+
+
+def _reject_constant(value):
+    raise ValueError("nonfinite JSON")
+
+
+def _finite_float(value):
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError("nonfinite JSON")
+    return number
+
+
+def _strict_segment(segment):
+    raw = base64.b64decode(segment + '=' * (-len(segment) % 4), altchars=b'-_', validate=True)
+    if base64.urlsafe_b64encode(raw).rstrip(b'=').decode('ascii') != segment:
+        raise ValueError("noncanonical base64url")
+    return raw
+
+
+def _strict_object(segment):
+    raw = _strict_segment(segment)
+    value = json.loads(raw.decode('utf-8'), object_pairs_hook=_unique_object,
+                       parse_constant=_reject_constant, parse_float=_finite_float)
+    if type(value) is not dict:
+        raise ValueError("JWT object required")
+    # Do not rely on interpreter-specific JSON recursion limits.
+    pending = [(value, 0)]
+    while pending:
+        node, depth = pending.pop()
+        if depth > 32:
+            raise ValueError("JWT nesting too deep")
+        if isinstance(node, dict):
+            pending.extend((child, depth + 1) for child in node.values())
+        elif isinstance(node, list):
+            pending.extend((child, depth + 1) for child in node)
+    return value
 
 
 class TokenVerifier:
@@ -42,7 +91,10 @@ class TokenVerifier:
             raise ValueError("invalid credential")
         try:
             # Unverified header only selects an explicitly trusted local key.
-            header = jwt.get_unverified_header(token)
+            encoded_header, encoded_claims, encoded_signature = token.split(".")
+            header = _strict_object(encoded_header)
+            _strict_object(encoded_claims)
+            _strict_segment(encoded_signature)
             if not {"alg", "kid"} <= set(header) <= {"alg", "kid", "typ"}:
                 raise ValueError("invalid header")
             if "typ" in header and header["typ"] != "JWT":
@@ -68,6 +120,6 @@ class TokenVerifier:
             if type(actor) is not str or str(uuid.UUID(actor)) != actor:
                 raise ValueError("invalid subject")
             return actor
-        except (jwt.InvalidTokenError, ValueError, TypeError, OverflowError, KeyError):
+        except (jwt.InvalidTokenError, ValueError, TypeError, OverflowError, KeyError, RecursionError):
             # Never forward token contents or details of cryptographic failure.
             raise ValueError("invalid credential") from None
