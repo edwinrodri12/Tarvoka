@@ -1,0 +1,25 @@
+name: TARVOKA Android lifecycle diagnostics host QA
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/android-lifecycle-diagnostics-host.yml'
+      - 'tools/qa/android_lifecycle_diagnostics.py'
+      - 'tools/qa/test_android_lifecycle_diagnostics.py'
+permissions:
+  contents: read
+jobs:
+  archive-fixtures:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Check archive diagnostics and command-line contract
+        run: |
+          python -m py_compile tools/qa/android_lifecycle_diagnostics.py tools/qa/test_android_lifecycle_diagnostics.py
+          python -m unittest discover -s tools/qa -p 'test_android_lifecycle_diagnostics.py' -v
+          python tools/qa/android_lifecycle_diagnostics.py --help

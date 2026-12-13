@@ -27,6 +27,62 @@ function checkPixelPair(hashes){
     throw Error('M07 D0 and D3 decoded pixels identical');
 }
 
+// Opt in only via an explicit, complete inspection identity. Legacy
+// manifests keep their original contract; a partial candidate fails closed.
+const INSPECTION_SOURCES=[
+  'M07LandingShipV1','M07StudioControlsV1','CampUnifiedStudioAdapterV1',
+  'M07InspectionFinishV16','M07InspectionDamageV16','M07InspectionMechanismsV16',
+  'M07InspectionSurfaceV16','M07StudioFrameV16'
+].map(stem=>'scripts/ui/'+stem+'.gd');
+const INSPECTION_KEYS=['m07_inspection_revision','m07_inspection_status','m07_inspection_sources_sha256','m07_inspection_profile'];
+
+function inspectionIdentity(manifest,expectedRevision,readSource){
+  const present=INSPECTION_KEYS.some(key=>Object.hasOwn(manifest,key));
+  if(!present&&!expectedRevision)return null;
+  if(manifest.m07!=='V1.5'||manifest.m07_inspection_revision!=='V1.6'||
+    manifest.m07_inspection_status!=='EN REVISION'||
+    (expectedRevision&&expectedRevision!==manifest.m07_inspection_revision))
+    throw Error('M07 inspection revision/status mismatch');
+  const sources=manifest.m07_inspection_sources_sha256;
+  if(!sources||typeof sources!=='object'||Array.isArray(sources)||
+    Object.keys(sources).length!==INSPECTION_SOURCES.length)
+    throw Error('M07 inspection source inventory mismatch');
+  const ordered={};
+  for(const source of INSPECTION_SOURCES){
+    if(!Object.hasOwn(sources,source)||!(/^[a-f0-9]{64}$/.test(sources[source])))
+      throw Error('M07 inspection source missing: '+source);
+    if(readSource&&sha(readSource(source))!==sources[source])
+      throw Error('M07 inspection source bytes differ: '+source);
+    ordered[source]=sources[source];
+  }
+  if(ordered[INSPECTION_SOURCES[0]]!==manifest.m07_source_sha256||
+    ordered[INSPECTION_SOURCES[1]]!==manifest.m07_controls_sha256)
+    throw Error('M07 inspection/base source disagreement');
+  const profile=manifest.m07_inspection_profile;
+  if(profile!==undefined&&profile!=='1.6-weather-glass')throw Error('M07 unknown inspection profile');
+  return {m07_inspection_revision:manifest.m07_inspection_revision,
+    m07_inspection_status:manifest.m07_inspection_status,m07_inspection_sources_sha256:ordered,
+    ...(profile?{m07_inspection_profile:profile}:{})};
+}
+
+function checkInspectionModel(info,inspection,stage){
+  if(!inspection)return;
+  if(!info||info.inspection_finish!==inspection.m07_inspection_revision.slice(1)||
+    info.stage!==stage||info.lod!==13||info.unexpected_alpha!==0||
+    info.intentional_visible_smoke_quads!==(stage===3?4:0))
+    throw Error('M07 inspection model/FX identity mismatch: '+JSON.stringify(info));
+  if(inspection.m07_inspection_profile==='1.6-weather-glass'&&
+    (info.material_polish!=='1.6-weather-glass'||info.polished_glass!==7||
+      info.polished_scars!==2||info.polished_ladder!==6))
+    throw Error('M07 polished component inventory mismatch: '+JSON.stringify(info));
+  const e=info.inspection_envelope;
+  if(!e||e.valid!==true||!Number.isInteger(e.points)||e.points<=0||e.points!==info.frame_points||
+    ![e.left,e.top,e.right,e.bottom,e.min_depth,e.max_depth,e.near,e.far].every(Number.isFinite)||
+    e.left<0||e.top<0||e.right>1||e.bottom>1||e.right<=e.left||e.bottom<=e.top||
+    e.near<=0||e.far<=e.near||e.min_depth<=e.near||e.max_depth>=e.far||e.max_depth<e.min_depth)
+    throw Error('M07 complete animated envelope clipped or invalid: '+JSON.stringify(e));
+}
+
 function selfTest(){
   const assert=require('node:assert/strict');
   const sample={width:2,height:1,data:Buffer.from([1,2,3,255,4,5,6,255])};
@@ -44,7 +100,45 @@ function selfTest(){
   assert.throws(()=>opaqueRgbSha({...sample,width:3}),/invalid decoded framebuffer/);
   assert.throws(()=>opaqueRgbSha({...sample,data:Buffer.alloc(7)}),/invalid decoded framebuffer/);
   assert.throws(()=>opaqueRgbSha({...sample,width:4097}),/invalid decoded framebuffer/);
-  console.log('PASS M07 browser RGB self-test');
+  const sources=Object.fromEntries(INSPECTION_SOURCES.map(p=>[p,sha(Buffer.from(p))]));
+  const manifest={m07:'V1.5',m07_source_sha256:sources[INSPECTION_SOURCES[0]],
+    m07_controls_sha256:sources[INSPECTION_SOURCES[1]],m07_inspection_revision:'V1.6',
+    m07_inspection_status:'EN REVISION',m07_inspection_sources_sha256:sources};
+  const inspection=inspectionIdentity(manifest,'V1.6',p=>Buffer.from(p));
+  assert.equal(inspectionIdentity({m07:'V1.5'}),null);
+  assert.throws(()=>inspectionIdentity({m07:'V1.5'},'V1.6'),/revision\/status/);
+  assert.throws(()=>inspectionIdentity({...manifest,m07_inspection_status:'PUBLICADO'}),/revision\/status/);
+  assert.throws(()=>inspectionIdentity(manifest,'V1.7'),/revision\/status/);
+  assert.throws(()=>inspectionIdentity(manifest,'V1.6',p=>Buffer.from(p+'wrong')),/source bytes differ/);
+  assert.throws(()=>inspectionIdentity({...manifest,m07_source_sha256:'0'.repeat(64)}),/base source disagreement/);
+  for(const missing of INSPECTION_SOURCES){
+    const incomplete={...sources};delete incomplete[missing];
+    assert.throws(()=>inspectionIdentity({...manifest,m07_inspection_sources_sha256:incomplete}),/source inventory/);
+  }
+  assert.throws(()=>inspectionIdentity({...manifest,m07_inspection_sources_sha256:{...sources,extra:'0'.repeat(64)}}),/source inventory/);
+  const envelope={valid:true,points:100,left:.05,top:.08,right:.95,bottom:.92,
+    min_depth:2,max_depth:8,near:.1,far:20};
+  const healthy={inspection_finish:'1.6',stage:0,lod:13,unexpected_alpha:0,intentional_visible_smoke_quads:0,
+    frame_points:100,inspection_envelope:envelope};
+  const damaged={...healthy,stage:3,intentional_visible_smoke_quads:4};
+  checkInspectionModel(healthy,inspection,0);checkInspectionModel(damaged,inspection,3);
+  const polished=inspectionIdentity({...manifest,m07_inspection_profile:'1.6-weather-glass'},'V1.6');
+  const components={material_polish:'1.6-weather-glass',polished_glass:7,polished_scars:2,polished_ladder:6};
+  checkInspectionModel({...healthy,...components},polished,0);
+  checkInspectionModel({...damaged,...components},polished,3);
+  assert.throws(()=>inspectionIdentity({...manifest,m07_inspection_profile:'unknown'}),/unknown inspection profile/);
+  for(const bad of [{material_polish:''},{polished_glass:6},{polished_scars:1},{polished_ladder:5}])
+    assert.throws(()=>checkInspectionModel({...healthy,...components,...bad},polished,0),/polished component inventory/);
+  for(const invalid of [{...damaged,inspection_finish:''},{...damaged,intentional_visible_smoke_quads:3},
+    {...damaged,unexpected_alpha:1},{...damaged,lod:8},{...damaged,stage:0}])
+    assert.throws(()=>checkInspectionModel(invalid,inspection,3),/inspection model\/FX/);
+  for(const patch of [{valid:false},{points:99},{left:-.01},{top:-.01},{right:1.01},{bottom:1.01},
+    {right:.04},{min_depth:.1},{max_depth:20},{max_depth:1},{near:0},{far:Infinity},{top:NaN}]){
+    assert.throws(()=>checkInspectionModel({...damaged,inspection_envelope:{...envelope,...patch}},inspection,3),
+      /complete animated envelope/);
+  }
+  assert.throws(()=>checkInspectionModel({...damaged,inspection_envelope:null},inspection,3),/complete animated envelope/);
+  console.log('PASS M07 browser RGB, inspection identity and complete envelope self-test');
 }
 
 // Navigate the actual Godot OptionButton popup through real browser input.
@@ -126,6 +220,10 @@ async function main(){
     throw Error('M07 manifest revision/source mismatch');
   for(const [env,key] of [['EXPECTED_M07','m07'],['EXPECTED_M07_SOURCE','m07_source_sha256'],['EXPECTED_M07_CONTROLS','m07_controls_sha256']])
     if(process.env[env]&&process.env[env]!==manifest[key])throw Error('M07 expected identity mismatch: '+key);
+  const inspection=inspectionIdentity(manifest,process.env.EXPECTED_M07_INSPECTION,
+    p=>fs.readFileSync(path.join(process.env.M07_INSPECTION_SOURCE_ROOT||process.cwd(),p)));
+  if(process.env.EXPECTED_M07_PROFILE&&inspection?.m07_inspection_profile!==process.env.EXPECTED_M07_PROFILE)
+    throw Error('M07 expected inspection profile mismatch');
   const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',
     args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   const reports=[];
@@ -142,6 +240,9 @@ async function main(){
       const actual=await served.json();
       for(const key of identity)
         if(actual[key]!==manifest[key])throw Error('M07 served identity differs: '+key);
+      const servedInspection=inspectionIdentity(actual,process.env.EXPECTED_M07_INSPECTION);
+      if(JSON.stringify(servedInspection)!==JSON.stringify(inspection))
+        throw Error('M07 served inspection identity differs');
       const hashes=[],pixelHashes=[];
       for(const stage of [0,3]){
         const url=new URL(base);
@@ -151,12 +252,15 @@ async function main(){
         await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000});
         await page.waitForFunction(stage=>window.__tarvokaM07Entry?.stage===stage,stage,{timeout:180000});
         let info=await page.evaluate(()=>window.__tarvokaM07Entry);
+        const direct_info=info;
+        checkInspectionModel(direct_info,inspection,stage);
         let manual_selection=null;
         if(stage===0){
           const roundtrip=await checkManualSelector(page,info);
           info=roundtrip.info;
           manual_selection=roundtrip.evidence;
         }
+        checkInspectionModel(info,inspection,stage);
         if(info.role!=='m07_landing'||'V'+info.revision!==manifest.m07||info.lod!==13||
           info.stage!==stage||!info.same_selector||!info.same_viewport||
           info.factions!==9||info.damage_states!==5||info.lod_states!==3||
@@ -185,7 +289,7 @@ async function main(){
           throw Error('M07 compact menu missing');
         await summary.click();
         const entryLink=menu.locator('#tarvoka-engineer-build a[href="?unidad=m07"]');
-        if(!(await entryLink.isVisible())||(await entryLink.innerText())!=='M07 Desembarco '+manifest.m07)
+        if(!(await entryLink.isVisible())||(await entryLink.innerText())!=='M07 Desembarco '+(inspection?inspection.m07_inspection_revision:manifest.m07))
           throw Error('M07 versioned navigation link missing');
         await summary.click();
         if(await menu.getAttribute('open')!==null||await entryLink.isVisible())
@@ -198,7 +302,7 @@ async function main(){
         const rgbSha=opaqueRgbSha(png);
         hashes.push(sha(shot));
         pixelHashes.push(rgbSha);
-        reports.push({width,height,stage,info,manual_selection,errors:[...errors],url:page.url(),source_commit:manifest.source_commit,bundle_sha256:manifest.bundle_sha256,art_sha256:localArtSha,controls_sha256:localControlsSha,png_sha256:sha(shot),rgb_sha256:rgbSha});
+        reports.push({width,height,stage,info,...(inspection?{inspection,direct_info}:{}),manual_selection,errors:[...errors],url:page.url(),source_commit:manifest.source_commit,bundle_sha256:manifest.bundle_sha256,art_sha256:localArtSha,controls_sha256:localControlsSha,png_sha256:sha(shot),rgb_sha256:rgbSha});
       }
       if(hashes[0]===hashes[1])throw Error('M07 D0 and D3 screenshots identical');
       checkPixelPair(pixelHashes);
@@ -209,7 +313,7 @@ async function main(){
   }finally{await browser.close();}
 }
 
-module.exports={opaqueRgbSha,checkPixelPair,selfTest};
+module.exports={opaqueRgbSha,checkPixelPair,inspectionIdentity,checkInspectionModel,selfTest};
 if(require.main===module){
   if(process.argv.includes('--self-test'))selfTest();
   else main().catch(e=>{console.error(e);process.exitCode=1;});
