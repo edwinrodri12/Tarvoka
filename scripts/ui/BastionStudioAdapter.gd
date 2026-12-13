@@ -25,6 +25,7 @@ const GuardPackTextileReview = preload("res://scripts/ui/InfantryGuardPackTextil
 const GuardShoulderPanelReview = preload("res://scripts/ui/InfantryGuardShoulderPanelReview.gd")
 const GuardSoleSurfaceReview = preload("res://scripts/ui/InfantryGuardSoleSurfaceReview.gd")
 const GuardBootUpperReview = preload("res://scripts/ui/InfantryGuardBootUpperReview.gd")
+const GuardToeCapReview = preload("res://scripts/ui/InfantryGuardToeCapReview.gd")
 const GuardEquipmentShellReview = preload("res://scripts/ui/InfantryGuardEquipmentShellReview.gd")
 const GuardHeadComparison = preload("res://scripts/ui/InfantryGuardHeadComparison.gd")
 const GuardShellComparison = preload("res://scripts/ui/InfantryGuardShellComparison.gd")
@@ -1107,6 +1108,7 @@ func _guard_web_controls_snapshot()->Dictionary:
             "Hombreras PBR": key="shoulder_panel"
             "Suelas PBR": key="sole_surface"
             "Botas curvas PBR": key="boot_upper"
+            "Punteras ajustadas": key="toe_cap"
             "Equipo PBR": key="equipment_shell"
             "Frente": key="front"
             "Espalda": key="rear"
@@ -2029,6 +2031,7 @@ func _install_unified_studio_navigation() -> void:
     _button(_guard_grip_panel,"Hombreras PBR",_guard_shoulder_panel_button)
     _button(_guard_grip_panel,"Suelas PBR",_guard_sole_surface_button)
     _button(_guard_grip_panel,"Botas curvas PBR",_guard_boot_upper_button)
+    _button(_guard_grip_panel,"Punteras ajustadas",_guard_toe_cap_button)
     _button(_guard_grip_panel,"Equipo PBR",_guard_equipment_shell_button)
     _guard_grip_panel.hide()
     _engineer_history_panel=VBoxContainer.new()
@@ -4030,6 +4033,14 @@ func _guard_sole_surface_evidence()->Dictionary:
     for item in hardware:
         retained.append({"id":str(item["id"]),"mesh_id":str(item["mesh"].get_instance_id()),"material_id":str(item["material"].get_instance_id()),"visible":item["visible"]})
     return {"active":active,"actor":str(model_root.get_instance_id()),"parts":rows,"hardware":retained}
+
+func _guard_toe_cap_button()->void:
+    if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview):return
+    var enabled:bool=not model_root.has_meta(GuardToeCapReview.FLAG)
+    var accepted:bool=GuardToeCapReview.select(model_root,enabled)
+    if status_label!=null:
+        status_label.text=("Guardia · punteras moldeadas" if enabled else "Guardia · punteras originales") if accepted else "Guardia · activa primero protección"
+    if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
 
 func _guard_boot_upper_button()->void:
     if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview):return

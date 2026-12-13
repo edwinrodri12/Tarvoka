@@ -8,6 +8,7 @@ const Shoulder=preload("res://scripts/ui/InfantryGuardShoulderReview.gd")
 const Head=preload("res://scripts/ui/InfantryGuardHeadComparison.gd")
 const BadgeSeat=preload("res://scripts/ui/InfantryGuardKneeBadgeReview.gd")
 const Upper=preload("res://scripts/ui/InfantryGuardBootUpperReview.gd")
+const Toe=preload("res://scripts/ui/InfantryGuardToeCapReview.gd")
 const TangentCheck=preload("res://scripts/ui/InfantryGuardMaskSurfaceReview.gd")
 const FLAG:String="tarvoka_guard_sole_surface_review"
 const BANK:String=FLAG+"_bank"
@@ -192,7 +193,7 @@ static func _hardware(actor:Node3D,canonical:bool=false)->Array[Dictionary]:
             var part:MeshInstance3D=actor.find_child(label,true,false) as MeshInstance3D
             if not Head._opaque(part,parent) or part.visible==label.begins_with("Bota_"):return []
             if canonical:
-                var entry:Dictionary=Upper.canonical(actor,part) if label.begins_with("V2_BotaMoldeada_") else BadgeSeat.canonical(actor,part)
+                var entry:Dictionary=Upper.canonical(actor,part) if label.begins_with("V2_BotaMoldeada_") else (Toe.canonical(actor,part) if label.begins_with("V2_PunteraProtegida_") else BadgeSeat.canonical(actor,part))
                 if entry.is_empty():return []
                 result.append(entry)
             else:result.append({"id":part.get_instance_id(),"mesh":part.mesh,"material":part.material_override,"transform":part.transform,"visible":part.visible})
