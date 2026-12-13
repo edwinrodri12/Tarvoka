@@ -1,5 +1,6 @@
 extends Control
-# Standalone offline Workshop prototype. No Main menu or online publishing.
+# Offline authored-map editor. The host owns navigation and the shared library.
+signal back_requested
 const Maps = preload("res://scripts/online/CommunityMapV1.gd")
 const Editor = preload("res://scripts/online/CommunityMapEditorV1.gd")
 const Library = preload("res://scripts/online/CommunityMapDraftStoreV1.gd")
@@ -23,6 +24,19 @@ var _status: Label
 var _confirm: ConfirmationDialog
 var _pending := ""
 var _last_saved := ""
+var _initial_document: Dictionary={}
+
+func bind_library(library: Variant, draft_id: String = "") -> bool:
+    if is_inside_tree() or not library is Library:
+        return false
+    var selected: Dictionary={}
+    if not draft_id.is_empty():
+        selected=library.load_document(draft_id)
+        if selected.is_empty():
+            return false
+    _library=library
+    _initial_document=selected
+    return true
 
 func _ready() -> void:
     var root := VBoxContainer.new()
@@ -31,7 +45,11 @@ func _ready() -> void:
     var heading := Label.new()
     heading.text = "TARVOKA | Workshop — editor local"
     heading.add_theme_font_size_override("font_size",24)
-    root.add_child(heading)
+    var header := HBoxContainer.new()
+    root.add_child(header)
+    heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+    header.add_child(heading)
+    _button(header,"Volver al Workshop",func(): _ask("back"))
     var body := HBoxContainer.new()
     body.size_flags_vertical = Control.SIZE_EXPAND_FILL
     root.add_child(body)
@@ -82,7 +100,11 @@ func _ready() -> void:
     _confirm.dialog_text = "Se perderán los cambios no guardados. ¿Continuar?"
     add_child(_confirm)
     _confirm.confirmed.connect(_perform_pending)
-    _editor.load_document(Maps.encode(Maps.blank(SIZES[0])))
+    _confirm.canceled.connect(func(): _pending="")
+    var initial: Dictionary=Maps.blank(SIZES[0]) if _initial_document.is_empty() else _initial_document
+    _editor.load_document(Maps.encode(initial))
+    _last_saved=_editor.export_document() if not _initial_document.is_empty() else ""
+    _size_choice.select(SIZES.find(Vector2i(initial["terrain"][0].size(),initial["terrain"].size())))
     _refresh()
     _refresh_drafts()
     _status.text = "Selecciona una herramienta y toca una casilla."
@@ -159,6 +181,10 @@ func _ask(action: String) -> void:
         _perform_pending()
 
 func _perform_pending() -> void:
+    if _pending=="back":
+        _pending=""
+        back_requested.emit()
+        return
     var data: Dictionary = {}
     if _pending=="new":
         data = Maps.blank(SIZES[_size_choice.selected])

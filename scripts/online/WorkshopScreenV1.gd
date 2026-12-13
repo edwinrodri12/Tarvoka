@@ -216,6 +216,12 @@ func _button(parent: Control, value: String, action: Callable) -> Button:
     parent.add_child(button)
     return button
 
+func refresh_local_library() -> void:
+    if not is_node_ready():
+        return
+    _refresh_drafts()
+    _render_list()
+
 func _tab_changed(index: int) -> void:
     if index<0 or index>=KINDS.size():
         return
