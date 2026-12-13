@@ -3,16 +3,21 @@ on:
   push:
     branches: [art/m07-v16-visual-review-corrections-20261213]
     paths: ['tests/test_m07_bastion_inspection_comparison.gd','.github/workflows/m07-v16-bastion-comparison.yml','scripts/ui/M07InspectionFinishV16.gd','scripts/ui/M07InspectionDamageV16.gd','scripts/ui/M07InspectionMechanismsV16.gd','scripts/ui/M07InspectionSurfaceV16.gd']
+  pull_request:
+    branches: [main]
+    paths: ['scripts/ui/M07Inspection*V16.gd','scripts/ui/M07StudioFrameV16.gd','scripts/publishing/M07InspectionV16.enabled','tests/diagnose_m07*V16.gd','tests/test_m07_bastion_inspection_comparison.gd','.github/workflows/m07-v16-*.yml']
 permissions:
   contents: read
 jobs:
   comparison:
+    if: github.event_name == 'push' || github.event.pull_request.head.ref == 'integration/m07-v16-unified-studio-20261213'
     runs-on: ubuntu-22.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
       - name: Render actual M07 and Bastion models in Godot 4.3
         run: |
           set -euo pipefail
