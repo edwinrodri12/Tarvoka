@@ -2,10 +2,13 @@
 import re
 from match_service import Admission, BEARER, MAX_TOKEN, MAX_BODY, canonical_uuid, failure
 from map_admission import MAX_BYTES
+from workshop_feedback import MAX_FEEDBACK_BODY
 
 SUBMISSION = re.compile(r"/v1/workshop/submissions/([0-9a-f-]{36})(/withdraw)?", re.ASCII)
 OWN = re.compile(r"/v1/workshop/submissions(?:/after/([0-9a-f-]{36}))?", re.ASCII)
 CATALOGUE = re.compile(r"/v1/workshop/maps(?:/after/([0-9a-f-]{36}))?", re.ASCII)
+RATING = re.compile(r"/v1/workshop/maps/([0-9a-f-]{36})/rating", re.ASCII)
+REPORT = re.compile(r"/v1/workshop/maps/([0-9a-f-]{36})/report", re.ASCII)
 DOWNLOAD = re.compile(r"/v1/workshop/maps/([0-9a-f-]{36})", re.ASCII)
 
 
@@ -13,7 +16,9 @@ def route(method, target):
     if type(target) is not str or len(target) > 100:
         return None
     for pattern, operations in ((SUBMISSION, None), (OWN, ("submissions", "GET")), (CATALOGUE, ("catalogue", "GET")),
-                                (DOWNLOAD, ("download", "GET"))):
+                                (DOWNLOAD, ("download", "GET")),
+                                (RATING, ("summary", "GET") if method == "GET" else ("rate", "POST")),
+                                (REPORT, ("report", "POST"))):
         matched = pattern.fullmatch(target)
         if not matched:
             continue
@@ -29,8 +34,9 @@ def route(method, target):
 
 
 class WorkshopHTTP:
-    def __init__(self, service, authenticate, admission=None, uploads=None):
+    def __init__(self, service, authenticate, admission=None, uploads=None, feedback=None):
         self.service, self.authenticate = service, authenticate
+        self.feedback = feedback
         self.admission = admission if admission is not None else Admission(concurrent=4)
         # Native validation is more expensive than metadata queries.
         self.uploads = uploads if uploads is not None else Admission(concurrent=1, burst=2, per_second=1/60)
@@ -38,6 +44,8 @@ class WorkshopHTTP:
     @staticmethod
     def body_limit(method, target):
         selected = route(method, target)
+        if selected and selected[0] in ("rate", "report") and method == "POST":
+            return MAX_FEEDBACK_BODY
         return MAX_BYTES if selected and selected[:2] == ("submit", "POST") and method == "POST" else MAX_BODY
 
     def handle(self, method, target, authorization, body=b""):
@@ -73,6 +81,10 @@ class WorkshopHTTP:
                 if not self.uploads.allow(actor):
                     return failure(429, "rate_limited")
                 result = self.service.submit(actor, ident, body)
+            elif operation in ("summary", "rate", "report"):
+                if self.feedback is None:
+                    return failure(404, "not_found")
+                result = self.feedback.handle(operation, actor, ident, body)
             elif operation == "status":
                 result = self.service.status(actor, ident)
             elif operation == "withdraw":
@@ -87,7 +99,7 @@ class WorkshopHTTP:
                 return 200, result
             code = result.get("code") if type(result) is dict else None
             status = {"invalid_request": 400, "invalid_map": 422, "submission_conflict": 409,
-                      "submission_limit": 429, "unavailable": 404}.get(code, 503)
+                      "submission_limit": 429, "feedback_limit": 429, "unavailable": 404}.get(code, 503)
             return failure(status, code if status != 503 else "unavailable")
         except Exception:
             return failure(503, "unavailable")
