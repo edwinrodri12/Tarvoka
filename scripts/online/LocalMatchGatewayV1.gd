@@ -122,4 +122,9 @@ func recover(record: Dictionary, tokens: Array) -> bool:
         return false
     _receipts = record["receipts"].duplicate(true)
     _queues = record["queues"].duplicate(true)
+    # JSON.parse restores numbers as floats. Keep cached receipt revision
+    # identical to a live authority receipt, including its Variant type.
+    for seat in range(2):
+        for id in _queues[seat]:
+            _receipts[seat][id]["reply"]["revision"] = int(_receipts[seat][id]["reply"]["revision"])
     return true
