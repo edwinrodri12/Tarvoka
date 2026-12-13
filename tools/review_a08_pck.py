@@ -16,6 +16,7 @@ MAX_FILES = 20000
 PREFIX = 'res://scripts/ui/'
 MODEL = 'A08BomberV1'
 FINISH = 'A08InspectionFinishV110'
+SIX_MODE_EXTRA = ('A08ExhaustInspectionReview','A08NeutralPanelFinishReview','A08SeatedWingJoinReview','A08WingJoinFinishReview','BastionStudioAdapter')
 
 
 def need(condition, message):
@@ -65,7 +66,8 @@ def read_archive(path):
     return resources['index.pck'], json_unique(resources['studio-version.json'])
 
 
-def inspect_pack(pack, require_finish):
+def inspect_pack(pack, require_finish, extra_stems=()):
+    need(isinstance(extra_stems,(tuple,list)) and len(extra_stems)==len(set(extra_stems)) and all(stem in (*SIX_MODE_EXTRA,'A08VentralServiceReview') for stem in extra_stems), 'Invalid additional packaged script request')
     need(100 <= len(pack) <= MAX_PACK, 'Invalid PCK size')
     magic, version, major, minor, patch, flags, base = struct.unpack_from('<4sIIIIIQ', pack)
     need((magic, version, major, minor, patch, flags) == (b'GDPC', 2, 4, 3, 0, 0), 'Unsupported or encrypted PCK format')
@@ -88,7 +90,7 @@ def inspect_pack(pack, require_finish):
         entries[path] = (base + offset, size, checksum, entry_flags)
     need(pos <= base, 'Index overlaps data')
     receipt = {}
-    for stem in [MODEL] + ([FINISH] if require_finish else []):
+    for stem in [MODEL] + ([FINISH] if require_finish else []) + list(extra_stems):
         remap = PREFIX + stem + '.gd.remap'
         compiled = PREFIX + stem + '.gdc'
         for path in (remap, compiled):
