@@ -1,0 +1,76 @@
+name: TARVOKA support fixed-damage static batch plan
+on:
+  push:
+    branches: ['qa/support-static-batch-plan-20261213']
+permissions:
+  contents: read
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/qa/support-static-batch-plan-20261213'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Generate and independently replay static groups on fresh tactical rigs
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
+          out=build/qa/support-static-batch-plan
+          mkdir -p "$out"
+          sha256sum scripts/ui/G15*.gd scripts/ui/G16*.gd scripts/ui/UnitModels3D.gd scripts/ui/SupportTacticalPreview.gd tests/diagnose_support_tactical_art.gd tests/diagnose_support_exact_instancing.gd tests/diagnose_support_static_batch_plan.gd > "$out/source.sha256"
+          engine=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 180s "$engine" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          timeout 900s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 "$engine" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/diagnose_support_static_batch_plan.gd 2>&1 | tee "$out/plan.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/plan.log"; then exit 1; fi
+          grep -Fxq 'PASS SUPPORT STATIC PLAN: eight plans, 64 fresh rigs and 1792 holdout poses' "$out/plan.log"
+          sha256sum -c "$out/source.sha256"
+          /usr/bin/python3 - <<'PY'
+          import json,hashlib,os,statistics
+          from pathlib import Path
+          from PIL import Image,ImageChops
+          p=Path('build/qa/support-static-batch-plan')
+          r=json.loads((p/'plan.json').read_text())
+          assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['diagnosis_only'] is True and r['failures']==0
+          expected={(role,stage,faction) for role in ['ew','logistics'] for stage in range(4) for faction in range(8)}
+          rows=r['validation']
+          assert len(rows)==64 and {(x['role'],x['stage'],x['faction']) for x in rows}==expected
+          assert sum(x['samples'] for x in rows)==1792
+          assert set(r['plans'])=={f'{role}-d{stage}' for role,stage,_ in expected}
+          summary={}
+          for key,groups in r['plans'].items():
+              members=[s for group in groups for s in group]
+              assert groups and all(len(g)>=2 and g==sorted(g) for g in groups)
+              assert len(members)==len(set(members)) and all(isinstance(s,str) and s and not s.startswith('/') and '..' not in s.split('/') for s in members)
+              saved=len(members)-len(groups)
+              role,stage=key.split('-d')
+              samples=[x for x in rows if x['role']==role and x['stage']==int(stage)]
+              assert len(samples)==8 and all(x['saved_render_nodes']==saved and x['restored'] is True and x['setup_us']>=0 and x['samples']==(24 if role=='ew' else 32) and 0<=x['invalid_samples']<=x['samples'] for x in samples)
+              a=Image.open(p/(key+'-original.png')).convert('RGB')
+              b=Image.open(p/(key+'-candidate.png')).convert('RGB')
+              assert a.size==b.size==(960,720) and len(a.getcolors(maxcolors=960*720))>128 and len(b.getcolors(maxcolors=960*720))>128
+              delta=list(ImageChops.difference(a,b).getdata())
+              fraction=sum(max(rgb)>8 for rgb in delta)/len(delta)
+              mean=sum(sum(rgb) for rgb in delta)/(3*len(delta))
+              invalid=sum(x['invalid_samples'] for x in samples)
+              summary[key]={'groups':len(groups),'source_nodes':len(members),'saved_render_nodes':saved,'invalid_samples':invalid,'median_setup_us':statistics.median(x['setup_us'] for x in samples),'fraction_pixels_delta_gt_8':fraction,'mean_absolute_channel_error':mean,'accepted':invalid==0 and fraction<=0.005 and mean<=0.5,'original_sha256':hashlib.sha256((p/(key+'-original.png')).read_bytes()).hexdigest(),'candidate_sha256':hashlib.sha256((p/(key+'-candidate.png')).read_bytes()).hexdigest()}
+          report={'source_commit':r['source_commit'],'diagnosis_only':True,'plans':summary,'all_plans_accepted':all(x['accepted'] for x in summary.values()),'plan_json_sha256':hashlib.sha256((p/'plan.json').read_bytes()).hexdigest(),'mobile_certified':False}
+          (p/'plan-independent.json').write_text(json.dumps(report,indent=2)+'\n')
+          print(json.dumps(report,sort_keys=True))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: support-static-batch-plan
+          path: build/qa/support-static-batch-plan/
+          retention-days: 14
