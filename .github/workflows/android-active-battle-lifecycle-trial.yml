@@ -1,0 +1,79 @@
+name: TARVOKA Android active battle lifecycle trial
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/android-active-battle-lifecycle-trial.yml'
+      - 'tools/qa/android_active_battle_lifecycle.py'
+      - 'tests/test_android_active_battle_reference.gd'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  active-battle:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Retrieve exact previous candidate APK (no new export)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p archive evidence
+          gh run download 49048222073 --repo "$GITHUB_REPOSITORY" --name playable-lifecycle-one-apk --dir archive
+          (cd archive && sha256sum --check apk.sha256)
+          SOURCE=$(cat archive/source_commit.txt)
+          test "$SOURCE" = 8be0b9bef6c7055d632726da582829484f63283e
+          git cat-file -e "$SOURCE^{commit}"
+          git diff --exit-code "$SOURCE" HEAD -- . \
+            ':!tests/test_android_active_battle_reference.gd' \
+            ':!tools/qa/android_active_battle_lifecycle.py' \
+            ':!.github/workflows/android-active-battle-lifecycle-trial.yml'
+          cp archive/{source_commit.txt,apk.sha256} evidence/
+      - name: Install Godot 4.3 and import the exact source
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          ENGINE=/tmp/Godot_v4.3-stable_linux.x86_64
+          chmod +x "$ENGINE"
+          timeout 120s "$ENGINE" --headless --path . --script res://tools/export_unit_atlas.gd
+          timeout 300s "$ENGINE" --headless --editor --path . --import --quit 2>&1 | tee evidence/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' evidence/import.log; then exit 1; fi
+      - name: Build independent expected states and coordinate reference
+        run: |
+          set -euo pipefail
+          export TARVOKA_BATTLE_REFERENCE="$PWD/evidence/battle-reference.json"
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 \
+            --timeout 120 --require-receipt tests/test_android_active_battle_reference.gd \
+            'PASS active battle reference: real controls, three legal turns, manual and automatic save parity' \
+            tests/test_android_active_battle_reference.gd | tee evidence/reference.log
+          test -s "$TARVOKA_BATTLE_REFERENCE"
+          python3 -m pip install Pillow==11.3.0
+          python3 -m py_compile tools/qa/android_active_battle_lifecycle.py
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - name: Real Android inputs, active-battle resume and cold restore
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: python3 tools/qa/android_active_battle_lifecycle.py archive/TARVOKA-playable-emulator-qa.apk evidence/battle-reference.json evidence/android
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: active-battle-lifecycle-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
