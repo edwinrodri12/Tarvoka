@@ -8,7 +8,7 @@ jobs:
   diagnose:
     if: github.ref == 'refs/heads/qa/support-exact-instancing-20261213'
     runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,9 +31,9 @@ jobs:
           engine=/tmp/Godot_v4.3-stable_linux.x86_64
           timeout 180s "$engine" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
-          timeout 420s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 "$engine" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/diagnose_support_exact_instancing.gd 2>&1 | tee "$out/instances.log"
+          timeout 720s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 "$engine" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/diagnose_support_exact_instancing.gd 2>&1 | tee "$out/instances.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/instances.log"; then exit 1; fi
-          grep -Fxq 'PASS SUPPORT EXACT INSTANCING: 72 poses, 16 paired captures and restored original rigs' "$out/instances.log"
+          grep -Fxq 'PASS SUPPORT EXACT INSTANCING: 72 per-pose records, 432 training poses, 1512 continuous holdouts, 44 captures' "$out/instances.log"
           sha256sum -c "$out/source.sha256"
           /usr/bin/python3 - <<'PY'
           import json,os,statistics,hashlib
@@ -83,11 +83,39 @@ jobs:
                   mae=sum(sum(rgb) for rgb in pixels)/(3*len(pixels))
                   pairs[name]={'fraction_pixels_delta_gt_8':changed/len(pixels),'mean_absolute_channel_error':mae,'original_sha256':hashlib.sha256(orig.read_bytes()).hexdigest(),'candidate_sha256':hashlib.sha256(cand.read_bytes()).hexdigest()}
                   summary[c+'-'+pose]={'original_nodes_median':statistics.median(x['original_nodes'] for x in rows),'candidate_nodes_median':statistics.median(x['candidate_render_nodes'] for x in rows),'groups_median':statistics.median(x['groups'] for x in rows)}
-          assert len(r['captures'])==16 and set(r['captures'])==expected_png
+          live_roles={'G15':['idle','move','deploy','scan','jam','damage'],'G16':['idle','move','deploy','unload','resupply','camp','pack','hit']}
+          live=r['live_records']
+          assert len(live)==18 and {(x['code'],x['faction']) for x in live}=={(c,f) for c in live_roles for f in range(-1,8)}
+          live_summary={}
+          live_pairs={}
+          trained={(x['code'],x['faction']):x for x in persistent}
+          for c,kinds in live_roles.items():
+              rows=[x for x in live if x['code']==c]
+              for x in rows:
+                  assert x['samples']==len(kinds)*12
+                  assert x['restored'] is True
+                  assert x['render_nodes_saved']==x['source_nodes']-x['groups_created_once']==trained[(c,x['faction'])]['render_nodes_saved']
+                  assert 0<=x['invalid_samples']<=x['samples']
+                  assert bool(x['first_mismatch'])==bool(x['invalid_samples'])
+              live_summary[c]={'samples':sum(x['samples'] for x in rows),'invalid_samples':sum(x['invalid_samples'] for x in rows),'first_mismatches':sorted({x['first_mismatch'] for x in rows if x['first_mismatch']})}
+              for pose in kinds:
+                  label=f'persistent-{c.lower()}-{pose}'
+                  orig=p/(label+'-original.png')
+                  cand=p/(label+'-candidate.png')
+                  expected_png.update([orig.name,cand.name])
+                  a=Image.open(orig).convert('RGB')
+                  b=Image.open(cand).convert('RGB')
+                  assert a.size==b.size==(960,720)
+                  assert len(a.getcolors(maxcolors=960*720))>128 and len(b.getcolors(maxcolors=960*720))>128
+                  pixels=list(ImageChops.difference(a,b).getdata())
+                  live_pairs[label]={'fraction_pixels_delta_gt_8':sum(max(rgb)>8 for rgb in pixels)/len(pixels),'mean_absolute_channel_error':sum(sum(rgb) for rgb in pixels)/(3*len(pixels)),'original_sha256':hashlib.sha256(orig.read_bytes()).hexdigest(),'candidate_sha256':hashlib.sha256(cand.read_bytes()).hexdigest()}
+          assert sum(x['samples'] for x in live)==1512
+          assert len(r['captures'])==44 and set(r['captures'])==expected_png
+          live_acceptable=all(x['invalid_samples']==0 for x in live) and all(v['fraction_pixels_delta_gt_8']<=0.005 and v['mean_absolute_channel_error']<=0.5 for v in live_pairs.values())
           # A diagnostic may identify an unsuitable candidate: report visual
           # difference rather than treating structural success as approval.
           acceptable=all(v['fraction_pixels_delta_gt_8']<=0.005 and v['mean_absolute_channel_error']<=0.5 for v in pairs.values())
-          report={'source_commit':r['source_commit'],'diagnosis_only':True,'visual_threshold_met':acceptable,'metrics':summary,'pairs':pairs,'persistent_candidate_metrics':persistent_summary}
+          report={'source_commit':r['source_commit'],'diagnosis_only':True,'visual_threshold_met':acceptable,'metrics':summary,'pairs':pairs,'persistent_candidate_metrics':persistent_summary,'live_candidate_metrics':live_summary,'live_pairs':live_pairs,'live_candidate_threshold_met':live_acceptable}
           (p/'instances-independent.json').write_text(json.dumps(report,indent=2)+'\n')
           print('PASS exact instancing receipts and independent image comparison')
           print(json.dumps(report,sort_keys=True))
