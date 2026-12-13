@@ -93,6 +93,9 @@ def verify_native(receipt, declared_rgb, png_hashes, rgb):
         require(len({rgb[f"{mode}-{i}.png"] for i in range(5)}) == 5, "duplicate healthy views")
         for state in ("damage", "ramp"):
             require(rgb[f"{mode}-{state}.png"] != rgb[f"{mode}-2.png"], "state raster unchanged")
+        independent_views = {name for name in NATIVE_PNG if name.startswith(mode + "-") and name != f"{mode}-repair.png"}
+        require(len({rgb[name] for name in independent_views}) == len(independent_views),
+                f"duplicate native state/view raster: {mode}")
     for view in ("0", "1", "2", "3", "4", "bridge-macro", "stern-macro", "deck-macro", "ramp-macro"):
         require(rgb[f"baseline-{view}.png"] != rgb[f"candidate-{view}.png"], "candidate view unchanged")
     return seen
@@ -130,6 +133,21 @@ def verify_compare(report, declared, png_hashes, rgb, native_states):
     return rows
 
 
+def load_json(raw):
+    """Reject ambiguous evidence, including repeated keys at every depth."""
+    def unique_object(pairs):
+        result = {}
+        for key, value in pairs:
+            require(key not in result, f"duplicate JSON key: {key}")
+            result[key] = value
+        return result
+
+    def invalid_constant(value):
+        raise ValueError(f"nonfinite JSON constant: {value}")
+
+    return json.loads(raw, object_pairs_hook=unique_object, parse_constant=invalid_constant)
+
+
 def read_archive(path, expected_hash, expected_commit, comparison=False):
     require(HEX64.fullmatch(expected_hash) and HEX40.fullmatch(expected_commit), "invalid expected identity")
     require(Path(path).stat().st_size <= 100_000_000, "archive too large")
@@ -158,7 +176,7 @@ def read_archive(path, expected_hash, expected_commit, comparison=False):
             data = archive.read(name)
             require(png_size(data) == ((1000, 750) if comparison else (1200, 900)), f"invalid frame size: {name}")
             png_hashes[name], rgb[name] = sha(data), opaque_rgb_sha(data)
-        return sources, json.loads(archive.read(receipt)), json.loads(archive.read(rgb_receipt)), png_hashes, rgb
+        return sources, load_json(archive.read(receipt)), load_json(archive.read(rgb_receipt)), png_hashes, rgb
 
 
 def git_source(repo, commit, path):
