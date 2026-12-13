@@ -7,9 +7,60 @@ const MAX_ACTIONS := 3
 const MAX_WRECKS := 2
 var _effects: Array[Dictionary] = []
 var cell_span: float = 2.40
+const AMBIENT_INTERVAL: float=0.125
+const AMBIENT_PERIOD: float=2.4
+const AMBIENT_BATCH: int=8
+var _ambient: Array[Node3D]=[]
+var _ambient_cursor: int=0
+var _ambient_clock: float=0.0
+var _ambient_pending: float=0.0
 
 func _ready() -> void:
-    set_process(false)
+    var scene:=get_parent() as Node3D
+    if is_instance_valid(scene):
+        for child in scene.get_children():
+            if child is Node3D and _is_ambient(child as Node3D):
+                _ambient.append(child as Node3D)
+    _update_processing()
+
+func _is_ambient(actor: Node3D) -> bool:
+    if not Art.has_model(actor) or actor.is_queued_for_deletion() or actor.get_parent()!=get_parent() or not str(actor.name).begins_with("Unidad3D_"):
+        return false
+    var stage:=int(actor.get_meta("m02_damage",0))
+    return stage in [2,3] and public_cell(get_parent() as Node3D,actor.get_meta("cell",null))
+
+func _update_processing() -> void:
+    set_process(not _effects.is_empty() or not _ambient.is_empty())
+
+func advance_ambient(delta: float) -> void:
+    if not is_finite(delta) or delta<=0.0 or _ambient.is_empty():
+        return
+    _ambient_clock=fposmod(_ambient_clock+fposmod(delta,AMBIENT_PERIOD),AMBIENT_PERIOD)
+    _ambient_pending+=minf(delta,AMBIENT_INTERVAL)
+    if _ambient_pending<AMBIENT_INTERVAL:
+        return
+    _ambient_pending=fposmod(_ambient_pending,AMBIENT_INTERVAL)
+    var count: int=mini(_ambient.size(),AMBIENT_BATCH)
+    for i in range(count):
+        if _ambient.is_empty():
+            break
+        var index:=posmod(_ambient_cursor,_ambient.size())
+        var actor:=_ambient[index]
+        if not _is_ambient(actor):
+            _ambient.remove_at(index)
+            _ambient_cursor=index
+            continue
+        _ambient_cursor=(index+1)%_ambient.size()
+        var busy:=false
+        for entry in _effects:
+            if is_instance_valid(entry.get("actor")) and entry["actor"]==actor:
+                busy=true
+                break
+        if busy:
+            continue
+        var cell: Vector2i=actor.get_meta("cell")
+        Art.animate_ambient(actor,fposmod(_ambient_clock/AMBIENT_PERIOD+float(cell.x*3+cell.y*5)*0.071,1.0))
+    _update_processing()
 
 static func public_cell(scene: Node3D, cell: Variant) -> bool:
     if not is_instance_valid(scene) or not bool(scene.get_meta("visual_only",false)) or not cell is Vector2i:
@@ -276,7 +327,7 @@ func take_wrecks(prior: Dictionary, current: Dictionary) -> Array[Dictionary]:
         scene.remove_child(actor)
         carried.append(entry)
     _effects=kept
-    set_process(not _effects.is_empty())
+    _update_processing()
     return carried
 
 func resume_wreck(entry: Dictionary) -> bool:
@@ -352,7 +403,7 @@ func advance(delta: float) -> void:
         else:
             next.append(entry)
     _effects=next
-    set_process(not _effects.is_empty())
+    _update_processing()
 
 func _restore(actor: Node3D, entry: Dictionary) -> void:
     actor.position=entry["end"]
@@ -363,3 +414,4 @@ func _restore(actor: Node3D, entry: Dictionary) -> void:
 
 func _process(delta: float) -> void:
     advance(delta)
+    advance_ambient(delta)
