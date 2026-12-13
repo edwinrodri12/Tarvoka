@@ -85,7 +85,12 @@ class Device:
             assert a[4]=="files/"+qa.AUTO
             return self.raw()
         if a[:3]==("shell","settings","put") or a==("logcat","-c"): return b""
-        if a[:3]==("shell","input","keyevent"):
+        if a==("shell","input","keyevent","KEYCODE_BACK"):
+            assert trial.POINTS[self.next_tap]=="cancel_a" and self.screen=="battle"
+            self.next_tap+=1
+            if self.fault!="ignored_cancel": self.pending=None
+            return b""
+        if a==("shell","input","keyevent","KEYCODE_HOME"):
             self.screen="background";return b""
         if a[:3]==("shell","am","force-stop"):
             if self.fault!="stop_failed":
@@ -122,7 +127,7 @@ class Device:
 
 
 class PendingHostTests(unittest.TestCase):
-    def exercise(self,fault=None,message=None):
+    def exercise(self,fault=None,message=None,*,cancel_with_back=False):
         ref=reference();device=Device(ref,fault);clock=Clock()
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);path=root/"ref.json";apk=root/"test.apk";out=root/"out"
@@ -131,18 +136,23 @@ class PendingHostTests(unittest.TestCase):
                  patch.object(qa,"await_frame",device.frame), \
                  patch.object(trial.time,"monotonic",clock.monotonic),patch.object(trial.time,"sleep",clock.sleep):
                 if fault:
-                    with self.assertRaisesRegex(ValueError,message): trial.run(apk,path,out)
+                    with self.assertRaisesRegex(ValueError,message): trial.run(apk,path,out,cancel_with_back=cancel_with_back)
                     self.assertFalse((out/"pending-order-receipt.json").exists())
                 else:
-                    trial.run(apk,path,out)
+                    trial.run(apk,path,out,cancel_with_back=cancel_with_back)
                     receipt=json.loads((out/"pending-order-receipt.json").read_text())
-                    self.assertEqual(receipt["schema"],4)
+                    self.assertEqual(receipt["schema"],5 if cancel_with_back else 4)
+                    trial.back_action.validate_contract(receipt,len(trial.POINTS),cancel_with_back)
+                    action=json.loads((out/"cancel_a-tap.json").read_text())
+                    self.assertEqual(action,trial.back_action.action_record("cancel_a",ref["points"]["cancel_a"],"111",cancel_with_back))
                     self.assertEqual(len(receipt["focus"]),28)
                     self.assertEqual(receipt["startup_sha256"],trial.sha((out/"startup-preflight.json").read_bytes()))
                     trial.validate_startup(json.loads((out/"startup-preflight.json").read_text()))
                     self.assertEqual(receipt["original_pid"],"111")
                     self.assertEqual(receipt["cold_pid"],"333")
-                    self.assertEqual(receipt["taps"],14)
+                    self.assertEqual(receipt["taps"],13 if cancel_with_back else 14)
+                    self.assertEqual(sum(a[:3]==("shell","input","tap") for a in device.calls),receipt["taps"])
+                    self.assertEqual(device.calls.count(("shell","input","keyevent","KEYCODE_BACK")),int(cancel_with_back))
                     self.assertEqual(set(receipt["checkpoints"]),set(audit.CHECKPOINTS))
                     self.assertEqual(device.next_tap,14)
                     self.assertEqual(device.launches,3)
@@ -161,6 +171,8 @@ class PendingHostTests(unittest.TestCase):
                                  for a in device.calls))
 
     def test_success(self): self.exercise()
+    def test_native_back_success(self): self.exercise(cancel_with_back=True)
+    def test_native_back_ignored(self): self.exercise("ignored_cancel","Uncommitted order changed autosave: restaged-a",cancel_with_back=True)
     def test_refuses_physical(self): self.exercise("physical","Refusing non-QA emulator")
     def test_refuses_existing(self): self.exercise("installed","Refusing existing package")
     def test_broadcasts_busy(self): self.exercise("broadcasts_busy","Install broadcasts did not settle")

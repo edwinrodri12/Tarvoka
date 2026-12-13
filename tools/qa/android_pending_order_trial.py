@@ -13,6 +13,7 @@ from PIL import Image
 import android_active_battle_lifecycle as qa
 import android_battle_startup as startup_proof
 import android_battle_focus as focus_proof
+import android_pending_back_action as back_action
 
 POINTS = ("home","end_initial","select_a","preview_a","cancel_a","restage_a",
           "confirm_a","select_b","preview_b","home_cold","unselected_b_dest",
@@ -91,7 +92,8 @@ def settle_install(out):
     return startup_proof.settle_install(out,qa.PKG,qa.adb,qa.string,time.sleep)
 
 
-def run(apk,reference,out):
+def run(apk,reference,out,*,cancel_with_back=False):
+    action_contract=back_action.contract(len(POINTS),cancel_with_back)
     ref=load_reference(reference)
     out.mkdir(parents=True,exist_ok=False)
     qemu=[qa.string("shell","getprop",p) for p in ("ro.kernel.qemu","ro.boot.qemu")]
@@ -121,16 +123,15 @@ def run(apk,reference,out):
             return result
         def tap(name,pid):
             qa.focus(pid,out/f"focus-tap-{name}-before.json")
-            point=ref["points"][name]
-            xy=round(2280*point[0]),round(1080*point[1])
+            action=back_action.action_record(name,ref["points"][name],pid,cancel_with_back)
             (out/(name+"-before.png")).write_bytes(qa.adb("exec-out","screencap","-p"))
             with Image.open(out/(name+"-before.png")) as im:
                 qa.require(im.size==(2280,1080),"Unexpected tap viewport")
-            (out/(name+"-tap.json")).write_text(json.dumps(dict(name=name,physical=xy,pid=pid)))
-            qa.adb("shell","input","tap",*map(str,xy))
+            back_action.dispatch(action,qa.adb,qa.pid)
             time.sleep(2)
             (out/(name+"-after.png")).write_bytes(qa.adb("exec-out","screencap","-p"))
             qa.focus(pid,out/f"focus-tap-{name}-after.json")
+            (out/(name+"-tap.json")).write_text(json.dumps(action))
         def frame(stage,pid,reference=None,changed=False):
             return qa.await_frame(out,stage,pid,reference,changed)
         checkpoints={}
@@ -204,14 +205,16 @@ def run(apk,reference,out):
         qa.require(not any(qa.PKG in l and re.search(r"am_crash|am_anr",l) for l in events.splitlines()),"Crash/ANR")
         log=qa.string("logcat","-d","-v","brief")
         qa.require(not re.search(r"SCRIPT ERROR:|Parse Error:|Assertion failed|FATAL EXCEPTION",log),"Runtime error")
-        receipt=dict(schema=4,status="PASS",physical_phone=False,original_pid=original,cold_pid=cold,
+        receipt=dict(**action_contract,status="PASS",physical_phone=False,original_pid=original,cold_pid=cold,
                      focus=focus_proof.manifest(out),
                      startup_sha256=startup,
                      apk_sha256=sha(apk.read_bytes()),reference_sha256=sha(reference.read_bytes()),
                      states={k:sha(v) for k,v in zip(STATES,(baseline,a,b))},checkpoints=checkpoints,
-                     taps=len(POINTS),manual_slot_absent=True)
+                     manual_slot_absent=True)
         (out/"pending-order-receipt.json").write_text(json.dumps(receipt,indent=2))
         print("PASS Android pending orders: cancel, same-PID confirmation, cold discard, two moves")
+        if cancel_with_back:
+            print("PASS Android pending orders native Back: 13 taps and one KEYCODE_BACK")
     finally:
         try:
             (out/"final-logcat.txt").write_text(qa.string("logcat","-d","-v","brief"))
@@ -222,9 +225,10 @@ def run(apk,reference,out):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("apk",type=Path); p.add_argument("reference",type=Path); p.add_argument("out",type=Path)
+    p.add_argument("--cancel-with-back",action="store_true",help="Replace only the cancellation touch with KEYCODE_BACK")
     args=p.parse_args()
     try:
-        run(args.apk,args.reference,args.out)
+        run(args.apk,args.reference,args.out,cancel_with_back=args.cancel_with_back)
     except (OSError,ValueError,RuntimeError,subprocess.SubprocessError,KeyError,TypeError) as exc:
         p.exit(1,"Pending-order trial failed: "+str(exc)+"\n")
 

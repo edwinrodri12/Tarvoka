@@ -10,6 +10,7 @@ import android_active_battle_lifecycle as qa
 import android_pending_order_trial as trial
 import android_battle_focus as focus_proof
 import android_battle_startup as startup_proof
+import android_pending_back_action as back_action
 from check_android_playable_frames import inspect
 from check_android_menu_transition import difference_fraction
 
@@ -75,11 +76,12 @@ def verify_trace(root,stage,pid,ref,changed):
     return {"sha256":digest(path),"samples":len(rows),"delta":rows[-1]["delta"]}
 
 
-def audit(apk,reference,root):
+def audit(apk,reference,root,*,cancel_with_back=False):
     reference=Path(reference); root=Path(root)
     ref=trial.load_reference(reference)
     receipt=load(root/"pending-order-receipt.json")
-    require(receipt["schema"]==4 and receipt["status"]=="PASS"
+    action_contract=back_action.validate_contract(receipt,len(trial.POINTS),cancel_with_back)
+    require(receipt["status"]=="PASS"
             and receipt["physical_phone"] is False and receipt["manual_slot_absent"] is True,
             "Invalid pending-order receipt")
     require(receipt["apk_sha256"]==digest(apk),"APK digest mismatch")
@@ -119,11 +121,10 @@ def audit(apk,reference,root):
         for i in range(1,frames[stage]["samples"]+1):
             expected_focus[f"focus-{stage}-attempt-{i:02d}.json"]=pid
         expected_focus[f"focus-{stage}-accepted.json"]=pid
-    require(receipt["taps"]==len(trial.POINTS) and {p.name for p in root.glob("*-tap.json")}==
+    require({p.name for p in root.glob("*-tap.json")}==
             {name+"-tap.json" for name in trial.POINTS},"Tap inventory mismatch")
     for name,point in ref["points"].items():
-        expected={"name":name,"physical":[round(2280*point[0]),round(1080*point[1])],
-                  "pid":cold if name in COLD_TAPS else original}
+        expected=back_action.action_record(name,point,cold if name in COLD_TAPS else original,cancel_with_back)
         require(load(root/(name+"-tap.json"))==expected,"Tap evidence mismatch: "+name)
         for suffix in ("before","after"):
             expected_focus[f"focus-tap-{name}-{suffix}.json"]=expected["pid"]
@@ -137,18 +138,22 @@ def audit(apk,reference,root):
                     for l in read(root/"events.txt").splitlines()),"Game crash/ANR recorded")
     require(not re.search(r"SCRIPT ERROR:|Parse Error:|Assertion failed|FATAL EXCEPTION",
                           read(root/"final-logcat.txt")),"Runtime error recorded")
-    return dict(schema=1,status="PASS",apk_sha256=receipt["apk_sha256"],
+    report=dict(schema=1,status="PASS",apk_sha256=receipt["apk_sha256"],
                 reference_sha256=receipt["reference_sha256"],original_pid=original,cold_pid=cold,
-                states=states,checkpoints=len(CHECKPOINTS),taps=len(trial.POINTS),frames=frames,focus_samples=focus_count,
+                states=states,checkpoints=len(CHECKPOINTS),taps=action_contract["taps"],frames=frames,focus_samples=focus_count,
                 scope="Archived pending-order consistency; emulator only")
+    if cancel_with_back:
+        report.update(back_events=1,cancel_method=back_action.BACK)
+    return report
 
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("apk",type=Path);p.add_argument("reference",type=Path);p.add_argument("root",type=Path)
+    p.add_argument("--cancel-with-back",action="store_true",help="Require native Back cancellation evidence, not legacy touch evidence")
     args=p.parse_args()
     try:
-        print(json.dumps(audit(args.apk,args.reference,args.root),indent=2))
+        print(json.dumps(audit(args.apk,args.reference,args.root,cancel_with_back=args.cancel_with_back),indent=2))
     except (OSError,ValueError,KeyError,TypeError,IndexError) as exc:
         p.exit(1,"Pending-order evidence audit failed: "+str(exc)+"\n")
 

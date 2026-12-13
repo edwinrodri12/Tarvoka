@@ -86,21 +86,42 @@ class AuditFixtures(unittest.TestCase):
         receipt["focus"]=focus_proof.manifest(root)
         write(root/"pending-order-receipt.json",receipt)
 
-    def case(self,mutate=None,error=None):
+    def case(self,mutate=None,error=None,*,cancel_with_back=False):
         with tempfile.TemporaryDirectory() as temp:
             p=Path(temp)/"copy";shutil.copytree(self.template,p);root=p/"android"
             if mutate: mutate(p,root)
             if error:
                 with self.assertRaisesRegex(ValueError,error):
-                    audit.audit(p/"test.apk",p/"reference.json",root)
+                    audit.audit(p/"test.apk",p/"reference.json",root,cancel_with_back=cancel_with_back)
             else:
-                result=audit.audit(p/"test.apk",p/"reference.json",root)
+                result=audit.audit(p/"test.apk",p/"reference.json",root,cancel_with_back=cancel_with_back)
                 self.assertEqual(result["checkpoints"],15)
-                self.assertEqual(result["taps"],14)
+                self.assertEqual(result["taps"],13 if cancel_with_back else 14)
+                if cancel_with_back:
+                    self.assertEqual(result["back_events"],1)
+                    self.assertEqual(result["cancel_method"],"KEYCODE_BACK")
                 self.assertEqual(len(result["frames"]),12)
                 self.assertEqual(result["focus_samples"],64)
 
     def test_valid_archive(self): self.case()
+    @staticmethod
+    def back_receipts(p,r):
+        q=r/"pending-order-receipt.json";receipt=json.loads(q.read_text())
+        receipt.update(trial.back_action.contract(len(trial.POINTS),True));write(q,receipt)
+        ref=json.loads((p/"reference.json").read_text())
+        write(r/"cancel_a-tap.json",trial.back_action.action_record("cancel_a",ref["points"]["cancel_a"],"111",True))
+    def test_valid_native_back_archive(self):
+        self.case(self.back_receipts,cancel_with_back=True)
+    def test_legacy_archive_cannot_certify_native_back(self):
+        self.case(error="cancellation mode or action count mismatch",cancel_with_back=True)
+    def test_native_back_archive_requires_explicit_audit_mode(self):
+        self.case(self.back_receipts,"cancellation mode or action count mismatch")
+    def test_native_back_tap_substitution_refused(self):
+        def mutate(p,r):
+            self.back_receipts(p,r)
+            ref=json.loads((p/"reference.json").read_text())
+            write(r/"cancel_a-tap.json",trial.back_action.action_record("cancel_a",ref["points"]["cancel_a"],"111"))
+        self.case(mutate,"Tap evidence mismatch",cancel_with_back=True)
     def test_preview_mutation(self):
         self.case(lambda p,r:shutil.copyfile(r/"after_a.json",r/"preview-a.json"),"Uncommitted order")
     def test_cold_pending_leak(self):
