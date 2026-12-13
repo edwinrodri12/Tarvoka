@@ -7,6 +7,7 @@ var _origin := ""
 var _token := ""
 var _request: HTTPRequest
 var _epoch := 0
+var _suspended := false
 
 func configure(origin: String, local_qa: bool = false) -> bool:
     if not Protocol.valid_origin(origin,local_qa):
@@ -40,8 +41,12 @@ func busy() -> bool:
 func has_session() -> bool:
     return not _token.is_empty()
 
+# Controller owns the reservation across the provider's two HTTP exchanges.
+func suspend_requests(value: bool) -> void:
+    _suspended=value
+
 func send(operation: String, data: Dictionary = {}) -> bool:
-    if not is_inside_tree() or busy() or not has_session():
+    if not is_inside_tree() or _suspended or busy() or not has_session():
         return false
     var built := Protocol.build(operation,data)
     if built.is_empty():

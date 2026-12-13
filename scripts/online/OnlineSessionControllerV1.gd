@@ -20,6 +20,7 @@ var _api = Api.new()
 var _lobby = LobbyState.new()
 var _match = MatchState.new()
 var _session_generation := 0
+var _renewal_generation := -1
 var _actor := ""
 var _origin := ""
 var _opponent: Dictionary = {}
@@ -46,7 +47,34 @@ func _notification(what: int) -> void:
         _match.require_refresh()
         changed.emit()
 
+func begin_session_renewal(expected_generation: int) -> bool:
+    if expected_generation!=_session_generation or busy() or not has_session():
+        return false
+    _renewal_generation=expected_generation
+    _api.suspend_requests(true)
+    changed.emit()
+    return _renewal_generation==expected_generation and _session_generation==expected_generation
+
+func _release_renewal() -> void:
+    _renewal_generation=-1
+    _api.suspend_requests(false)
+
+func replace_renewed_session(expected_generation: int, origin: String, verified_actor: String, access_token: String, local_qa: bool = false) -> bool:
+    if expected_generation!=_session_generation or expected_generation!=_renewal_generation or origin!=_origin or verified_actor!=_actor:
+        return false
+    return _attach_session(origin,verified_actor,access_token,local_qa,true)
+
+func finish_session_renewal(expected_generation: int) -> bool:
+    if _renewal_generation!=expected_generation or _session_generation!=expected_generation+1 or not has_session():
+        return false
+    _release_renewal()
+    changed.emit()
+    return _session_generation==expected_generation+1 and has_session()
+
 func attach_session(origin: String, verified_actor: String, access_token: String, local_qa: bool = false) -> bool:
+    return _attach_session(origin,verified_actor,access_token,local_qa,false)
+
+func _attach_session(origin: String, verified_actor: String, access_token: String, local_qa: bool, renewing: bool) -> bool:
     if not Protocol.valid_origin(origin,local_qa) or not Protocol.valid_uuid(verified_actor) or not Protocol.valid_token(access_token):
         return false
     if _actor!=verified_actor or _origin!=origin:
@@ -64,12 +92,15 @@ func attach_session(origin: String, verified_actor: String, access_token: String
     _actor=verified_actor
     _origin=origin
     _restore_journal()
+    if not renewing:
+        _release_renewal()
     changed.emit()
     return true
 
 func logout() -> void:
     _session_generation+=1
     _api.clear_session()
+    _release_renewal()
     _actor=""
     _origin=""
     _journal_blocked=false
@@ -87,7 +118,7 @@ func workshop_has_more(kind: String) -> bool:
     return has_session() and not _workshop.request_page(kind,true).is_empty()
 
 func busy() -> bool:
-    return _api.busy()
+    return _renewal_generation>=0 or _api.busy()
 
 func has_session() -> bool:
     return _api.has_session()

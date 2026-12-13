@@ -67,6 +67,14 @@ func renew() -> bool:
     if not has_session() or busy() or _controller.busy() or _refresh.is_empty():
         return false
     _phase="refresh"
+    var expected := _generation
+    if not _controller.begin_session_renewal(expected):
+        if _controller.session_generation()!=expected:
+            _invalidate_external()
+        else:
+            _phase=""
+            changed.emit()
+        return false
     # Refresh credentials rotate. Never retry an ambiguous refresh automatically.
     var value := _refresh
     _refresh=""
@@ -209,8 +217,15 @@ func _done(result: int, status: int, _headers: PackedStringArray, body: PackedBy
         _fail("invalid_response")
         return
     var verified := _candidate
-    var expected_generation := _generation+1
-    if not _controller.attach_session(_game_origin,verified["actor"],verified["access"],_local_qa):
+    var previous_generation := _generation
+    var expected_generation := previous_generation+1
+    var renewing := not _actor.is_empty()
+    var attached: bool
+    if renewing:
+        attached=_controller.replace_renewed_session(previous_generation,_game_origin,verified["actor"],verified["access"],_local_qa)
+    else:
+        attached=_controller.attach_session(_game_origin,verified["actor"],verified["access"],_local_qa)
+    if not attached:
         _fail("session_rejected")
         return
     # Attach emits changed synchronously. A listener may switch or close
@@ -224,5 +239,8 @@ func _done(result: int, status: int, _headers: PackedStringArray, body: PackedBy
     _expires_at=verified["expires_at"]
     _candidate={}
     _phase=""
+    if renewing and not _controller.finish_session_renewal(previous_generation):
+        _fail("session_changed")
+        return
     changed.emit()
     completed.emit({"ok":true})
