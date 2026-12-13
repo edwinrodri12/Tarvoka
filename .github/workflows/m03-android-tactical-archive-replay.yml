@@ -1,0 +1,38 @@
+name: TARVOKA isolated M03 Android tactical archive replay
+on:
+  push:
+    branches: [qa/m03-android-tactical-archive-replay-20261212]
+    paths: ['.github/workflows/m03-android-tactical-archive-replay.yml','tools/review_m03_android_tactical_archive.py','tools/test_review_m03_android_tactical_archive.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 6848e799deaaf95b11ea1c320422a37a974134f6
+          path: original
+          persist-credentials: false
+      - name: Test archive provenance rejection controls
+        run: python3 -B -m unittest discover -s tools -p 'test_review_m03_android_tactical_archive.py' -v
+      - name: Download and replay the exact historical Android tactical artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m03-android-tactical-replay
+          gh api /repos/${{ github.repository }}/actions/artifacts/16595976871/zip > /tmp/m03-tactical.zip
+          python3 -B tools/review_m03_android_tactical_archive.py /tmp/m03-tactical.zip --source original --commit 6848e799deaaf95b11ea1c320422a37a974134f6 --sha 842fdfb8bfdedb492276f77ac143d8d84014b8e20406518d84338d8acbae3f6d | tee build/qa/m03-android-tactical-replay/receipt.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-android-tactical-exact-archive-replay
+          path: build/qa/m03-android-tactical-replay/
+          if-no-files-found: warn
+          retention-days: 14
