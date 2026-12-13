@@ -5,12 +5,22 @@ on:
     paths:
       - 'scripts/online/SupabaseSessionProviderV1.gd'
       - 'tests/test_supabase_session_provider.gd'
+      - 'scripts/online/OnlineLobbyScreenV1.gd'
+      - 'scripts/online/OnlineSessionControllerV1.gd'
+      - 'scenes/OnlineLobbyPrototype.tscn'
+      - 'tests/test_online_lobby_screen.gd'
+      - 'tests/online_lobby_http_acceptance.py'
       - 'tests/online_provider_http_acceptance.py'
       - '.github/workflows/online-provider-session.yml'
   pull_request:
     paths:
       - 'scripts/online/SupabaseSessionProviderV1.gd'
       - 'tests/test_supabase_session_provider.gd'
+      - 'scripts/online/OnlineLobbyScreenV1.gd'
+      - 'scripts/online/OnlineSessionControllerV1.gd'
+      - 'scenes/OnlineLobbyPrototype.tscn'
+      - 'tests/test_online_lobby_screen.gd'
+      - 'tests/online_lobby_http_acceptance.py'
       - 'tests/online_provider_http_acceptance.py'
       - '.github/workflows/online-provider-session.yml'
 permissions:
@@ -21,11 +31,13 @@ concurrency:
 jobs:
   provider:
     runs-on: ubuntu-22.04
-    timeout-minutes: 6
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Test controlled provider fixture
-        run: python3 tests/online_provider_http_acceptance.py --self-test
+        run: |
+          python3 tests/online_provider_http_acceptance.py --self-test
+          python3 tests/online_lobby_http_acceptance.py --self-test
       - name: Download Godot 4.3
         run: |
           set -euo pipefail
@@ -41,3 +53,12 @@ jobs:
           mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
           python3 tests/online_provider_http_acceptance.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --root . | tee /tmp/provider.log
           grep -Fx 'PASS auth fixture: seven real Godot HTTP requests; no redirect follow or credential persistence' /tmp/provider.log
+      - name: Verify real native lobby HTTP flow
+        run: |
+          set -euo pipefail
+          qa="$(mktemp -d)"
+          trap 'rm -rf "$qa"' EXIT
+          export XDG_DATA_HOME="$qa/data" XDG_CONFIG_HOME="$qa/config" XDG_CACHE_HOME="$qa/cache"
+          mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
+          python3 tests/online_lobby_http_acceptance.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --root . | tee /tmp/lobby.log
+          grep -Fx 'PASS lobby fixture: eleven HTTP exchanges and exact invitation retry' /tmp/lobby.log
