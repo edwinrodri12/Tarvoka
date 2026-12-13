@@ -13,7 +13,7 @@ func check(ok: bool,label: String) -> void:
         push_error("M02 TACTICAL: "+label)
 
 func unit(id: String,cell: Vector2i,hp: int,faction: int=0) -> Dictionary:
-    return {"id":id,"role":"missile_boat","pos":cell,"hp":hp,"faction":faction}
+    return {"id":id,"role":"missile_boat","domain":"naval","target_domains":["naval"],"pos":cell,"hp":hp,"faction":faction}
 
 func make_scene(units: Array,cells: Dictionary) -> Node3D:
     var scene := Node3D.new()
@@ -62,6 +62,12 @@ func _run() -> void:
     var snapshot:=moved.duplicate(true)
     var effects:=Actions.collect(captured,moved,old)
     check(effects["actions"].size()==1 and effects["actions"][0]["translate"],"confirmed adjacent water move")
+    var long_order: Dictionary={"kind":"move","unit_id":"a","cell":Vector2i(4,0)}
+    var long_capture:=Actions.capture(old,before,long_order,0)
+    var long_result:=Actions.collect(long_capture,{"units":[unit("a",Vector2i(4,0),8)]},old)
+    check(long_result["actions"].size()==1 and not long_result["actions"][0]["translate"],"unknown multi-cell route never interpolated")
+    var unchanged_result:=Actions.collect(captured,before,old)
+    check(unchanged_result["actions"].is_empty(),"uncommitted destination does not animate")
     old.free()
     scene=make_scene(moved["units"],cells)
     var controller:=scene.get_node("M02_AccionesBatalla") as Actions
@@ -113,8 +119,9 @@ func _run() -> void:
         controller.advance(5.0)
         check(wreck.get_parent()==null,"expired wreck removed")
     var hidden_order: Dictionary={"kind":"attack","unit_id":"a","target_id":"hidden","cell":Vector2i(13,1)}
-    captured=Actions.capture(scene,before,hidden_order,0)
-    check(not captured.get("participants",{}).has("hidden"),"no hidden receipt")
+    var hidden_prior: Dictionary={"units":[unit("a",Vector2i(1,0),6),unit("hidden",Vector2i(13,1),8,1)]}
+    captured=Actions.capture(scene,hidden_prior,hidden_order,0)
+    check(captured.get("participants",{}).has("a") and not captured["participants"].has("hidden"),"visible attacker but no hidden target receipt")
     scene.free()
     if failures==0:
         print("PASS M02 TACTICAL: fleet LOD, public receipts, movement, combat, wreck cleanup")
