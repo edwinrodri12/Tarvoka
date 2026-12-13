@@ -85,6 +85,8 @@ on:
       - "tools/check_guard_preset_entry_webgl.cjs"
       - "tools/test_guard_preset_entry_webgl.cjs"
       - "scripts/ui/InfantryGuardIntegralReview.gd"
+      - "tools/review_guard_compiled_package.py"
+      - "tools/test_review_guard_compiled_package.py"
       - "tools/review_guard_body_preset_webgl.py"
       - "tools/test_review_guard_body_preset_webgl.py"
       - "scripts/ui/InfantryGuard*.gd"
@@ -452,6 +454,8 @@ on:
       - "tools/check_guard_preset_entry_webgl.cjs"
       - "tools/test_guard_preset_entry_webgl.cjs"
       - "scripts/ui/InfantryGuardIntegralReview.gd"
+      - "tools/review_guard_compiled_package.py"
+      - "tools/test_review_guard_compiled_package.py"
       - "tools/review_guard_body_preset_webgl.py"
       - "tools/test_review_guard_body_preset_webgl.py"
       - "scripts/ui/InfantryGuard*.gd"
@@ -1626,6 +1630,17 @@ jobs:
             node --check tools/check_guard_preset_entry_webgl.cjs
             node --test tools/test_guard_preset_entry_webgl.cjs
             sha256sum tools/check_guard_body_preset_webgl.cjs tools/review_guard_body_preset_webgl.py tools/test_review_guard_body_preset_webgl.py tools/check_guard_lower_face_webgl.cjs tools/check_guard_preset_entry_webgl.cjs tools/test_guard_preset_entry_webgl.cjs > /tmp/tarvoka-guard-preset-tools.sha256
+          fi
+          # Preserve the package auditor and its dependencies from the same checkout.
+          if grep -Fq 'res://scripts/ui/InfantryGuardIntegralReview.gd' scripts/ui/BastionStudioAdapter.gd; then
+            mkdir -p /tmp/tarvoka-guard-package
+            for item in review_guard_compiled_package.py test_review_guard_compiled_package.py review_m07_v16_package.py guard_pages_closure.py; do
+              test -s "hq-android-v15/tools/$item"
+              cp "hq-android-v15/tools/$item" "/tmp/tarvoka-guard-package/$item"
+              cmp "hq-android-v15/tools/$item" "/tmp/tarvoka-guard-package/$item"
+            done
+            (cd /tmp/tarvoka-guard-package && sha256sum *.py > SHA256SUMS)
+            python3 -m unittest discover -s /tmp/tarvoka-guard-package -p test_review_guard_compiled_package.py -v
           fi
           # Preserve the exact candidate mobile verifier before source overlay cleanup.
           # Only the M03 integration review consumes this isolated helper set.
@@ -5279,6 +5294,13 @@ jobs:
           out=build/qa/guard-body-preset-webgl
           mkdir -p "$out"
           cp build/web/studio-version.json build/web/index.pck "$out/"
+          if grep -Fq '"guard_integral_entry"' build/web/studio-version.json; then
+            (cd /tmp/tarvoka-guard-package && sha256sum -c SHA256SUMS)
+            test -s /tmp/tarvoka-guard-closure.json
+            cp /tmp/tarvoka-guard-closure.json "$out/closure-receipt.json"
+            python3 /tmp/tarvoka-guard-package/review_guard_compiled_package.py "$out/index.pck" "$out/studio-version.json" "$out/closure-receipt.json" | tee "$out/compiled-package.json"
+            cp -a /tmp/tarvoka-guard-package "$out/package-auditor"
+          fi
           test -x /tmp/tarvoka-guard-audit-venv/bin/python
           /tmp/tarvoka-guard-audit-venv/bin/python -m unittest discover -s tools -p test_review_guard_body_preset_webgl.py -v 2>&1 | tee "$out/auditor-contract.log"
           python3 -m http.server 8139 --bind 127.0.0.1 --directory build/web > /tmp/guard-body-preset-http.log 2>&1 &
