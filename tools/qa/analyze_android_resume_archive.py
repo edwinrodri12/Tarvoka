@@ -28,6 +28,14 @@ def sha(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
+def archive_sha(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def log_order(raw, pid):
     events = []
     for number, line in enumerate(raw.decode("utf-8", errors="replace").splitlines(), 1):
@@ -87,7 +95,11 @@ def classify(path):
         launch = json.loads(read("launch-trace.json"))
         need(isinstance(launch, list) and len(launch) >= 2 and all(r["pid"] == pid for r in launch),
              "Resume PID differs from launch")
+        expected_members = {prefix + f"{stage}-attempt-{i:02d}.png" for i in range(1, len(rows) + 1)}
+        actual_members = {n for n in names if n.startswith(prefix + stage + "-attempt-") and n.endswith(".png")}
+        need(actual_members == expected_members, "Resume trace/sample inventory mismatch")
         samples = []
+        streak = 0
         for i, row in enumerate(rows, 1):
             expected = f"{stage}-attempt-{i:02d}.png"
             need(row["file"] == expected and row["pid"] == pid and row["status"] in ("READY", "REJECT"),
@@ -96,8 +108,11 @@ def classify(path):
             if row["status"] == "READY":
                 need(not value["uniform"] and row["evidence"]["sha256"] == value["sha256"],
                      "Accepted frame evidence mismatch")
-            samples.append(dict(value, status=row["status"]))
+            streak = streak + 1 if row["status"] == "READY" else 0
+            need(streak < 2 or i == len(rows), "Trace continues after accepted pair")
+            samples.append(dict(value, file=expected, status=row["status"]))
         final_exists = prefix + stage + ".png" in names
+        need(not final_exists or streak == 2, "Final PNG without accepted pair")
         if all(s["all_black"] and s["status"] == "REJECT" for s in samples) and not final_exists:
             visual = "all_black_rejected"
         elif final_exists and all(s["status"] == "READY" for s in samples[-2:]):
@@ -107,9 +122,10 @@ def classify(path):
             visual = "other_or_incomplete"
         log = read("final-logcat.txt")
         order = log_order(log, pid)
-        return {"schema": 1, "archive_sha256": sha(path.read_bytes()), "pid": pid,
+        return {"schema": 1, "archive_sha256": archive_sha(path), "pid": pid,
                 "stage": stage, "trace_sha256": sha(trace_raw), "log_sha256": sha(log),
                 "visual_outcome": visual, "samples": len(samples),
+                "sample_evidence": samples, "final_present": final_exists,
                 "black_samples": sum(s["all_black"] for s in samples), **order,
                 "scope": "Archived sampled frames and same-PID log order, not causal proof or device certification"}
 
