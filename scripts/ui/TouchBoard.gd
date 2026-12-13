@@ -760,6 +760,7 @@ func _process(delta: float) -> void:
     var needs_redraw := false
     var current_weather: String = Weather.from_state(state)
     if is_instance_valid(_sfx):
+        _sfx.prewarm_enabled=not battery_saver
         _sfx.set_weather(current_weather,(is_visible_in_tree() or _sfx_live_3d()) and not state.is_empty())
     if current_weather != weather_visual_current:
         weather_visual_previous = weather_visual_current
@@ -832,6 +833,8 @@ func release_sfx_3d_owner(owner: Control) -> void:
         _sfx.stop_all()
 
 func _route_sfx_receipt(receipt: Dictionary) -> void:
+    if _ai_running and not ai_detailed:
+        return
     if not is_instance_valid(_sfx):
         return
     if _sfx_live_3d():
@@ -864,7 +867,7 @@ func claim_native_sfx(owner: Control, unit_id: String, kind: String, role: Strin
 func _play_sfx_receipt(receipt: Dictionary) -> void:
     if receipt.get("kind")=="move":
         if not bool(receipt.get("native",false)):
-            _sfx.play_move(str(receipt["role"]),str(receipt["weather"]))
+            _sfx.play_move(str(receipt["role"]),str(receipt["weather"]),str(receipt.get("terrain","")))
     elif receipt.get("kind")=="attack":
         # Retain public target damage/counterfire; only the accepted native
         # launch replaces the generic weapon report.
@@ -872,6 +875,11 @@ func _play_sfx_receipt(receipt: Dictionary) -> void:
         var payload: bool=bool(receipt.get("payload_impact",false))
         var impact_delay: float=0.55 if payload else (0.38 if native and receipt.get("role")=="mlrs" else (0.28 if native and receipt.get("role") in ["fighter","corvette"] else 0.16))
         _sfx.play_receipt(receipt["effect"],native,impact_delay,payload)
+
+func _play_public_action_sfx(cue: String) -> void:
+    # Only call after an actual successful human action, not preview or rejection.
+    if is_instance_valid(_sfx) and (is_visible_in_tree() or _sfx_live_3d()):
+        _sfx.play_cue(cue,-17.0)
 
 func _flush_sfx_receipts() -> void:
     _sfx_flush_scheduled=false
@@ -904,7 +912,10 @@ func _record_move_effect(before: Dictionary, after: Dictionary, unit_id: String)
             return
         if Visibility.enabled(after) and not Visibility.visible_cells(after,viewer).has(current["pos"]):
             return
-    _route_sfx_receipt({"kind":"move","id":unit_id,"role":str(old.get("role","line")),"weather":Weather.from_state(after)})
+    var destination: Vector2i=current["pos"]
+    var terrain: Array=after.get("terrain",[])
+    var surface: String=str(terrain[destination.y][destination.x]) if not terrain.is_empty() and Rules.inside(destination,terrain) else ""
+    _route_sfx_receipt({"kind":"move","id":unit_id,"role":str(old.get("role","line")),"weather":Weather.from_state(after),"terrain":surface})
     if not iso_enabled:
         return
     for i in range(motion_effects.size()-1,-1,-1):
@@ -1208,6 +1219,8 @@ func _commit_order(order: Dictionary) -> bool:
         _record_camp_attack_effect(prior_state,result,unit_id)
     elif kind == "move":
         _record_move_effect(prior_state, state, unit_id)
+    elif kind=="deploy_camp":
+        _play_public_action_sfx("repair")
     selected_factory_pos = Vector2i(-1,-1)
     tactical_action_committed.emit({"kind":kind,"unit_id":unit_id,"result":result})
     _write_autosave()
@@ -1257,6 +1270,7 @@ func resupply_selected() -> bool:
         message = "Reabastecimiento rechazado."
         return false
     state = action["state"]
+    _play_public_action_sfx("supply")
     var source_label := "camion logistico" if str(action.get("source_kind", "")) == "truck" else "instalacion aliada"
     var fuel_message: String = ", +%d combustible" % int(action["fuel"]) if int(action["fuel"]) > 0 else ""
     message = "Recarga desde %s: +%d municion%s (%s)." % [
@@ -1292,6 +1306,7 @@ func buy_selected(role: String) -> bool:
         message = "No se pudo producir la unidad."
         return false
     state = action["state"]
+    _play_public_action_sfx("ui_confirm")
     selected_factory_pos = Vector2i(-1,-1)
     selected_id = ""
     pending_order.clear()
@@ -1626,6 +1641,7 @@ func finish_turn() -> void:
     # Hotseat changes the viewer. Transient effects from the old human
     # must not disclose hidden paths, shots or headings to the next one.
     if not ai_enabled and int(previous["faction"]) != int(state["faction"]):
+        _sfx_3d_receipts.clear()
         motion_effects.clear()
         combat_effects.clear()
         if is_instance_valid(_sfx):
@@ -1639,6 +1655,7 @@ func finish_turn() -> void:
     pending_order.clear()
     last_enemy_turn_report = ""
     last_economy_report = ""
+    var own_capture: bool=false
     if previous.has("economy") and state.has("economy"):
         var captured_cities := 0
         var captured_factories := 0
@@ -1651,10 +1668,21 @@ func finish_turn() -> void:
                 else:
                     captured_factories += 1
         if captured_cities + captured_factories > 0:
+            own_capture=true
             last_economy_report = "Capturas de faccion %d: %d ciudades, %d talleres." % [int(previous["faction"])+1,captured_cities,captured_factories]
     message = "Turno de faccion " + str(state["faction"] + 1)
     if state.has("control"):
         message = "Reles: " + _relay_turn_report(previous, state, presentation_viewer(previous))
+        if previous.has("control"):
+            var old_nodes: Array=previous["control"]["nodes"]
+            var new_nodes: Array=state["control"]["nodes"]
+            for i in range(mini(old_nodes.size(),new_nodes.size())):
+                if int(old_nodes[i]["owner"])!=int(previous["faction"]) and int(new_nodes[i]["owner"])==int(previous["faction"]):
+                    own_capture=true
+                    break
+    # Do not carry previous local-player audio into the next view.
+    if own_capture and presentation_viewer(previous)==presentation_viewer(state):
+        _play_public_action_sfx("capture")
     if int(state.get("winner", -1)) != -1:
         message = "Victoria de faccion %d." % (int(state["winner"]) + 1)
     if ai_enabled and int(state["faction"]) == 1:

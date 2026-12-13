@@ -20,6 +20,10 @@ var _pending: Array[Dictionary] = []
 var _local_rng := RandomNumberGenerator.new()
 var _active := true
 var _suspended := false
+var _scope_epoch:=0
+var prewarm_enabled:=true
+var _warm_elapsed:=0.0
+var _warm_queue: Array[String]=[]
 
 func _ready() -> void:
     _local_rng.seed=19731
@@ -34,6 +38,13 @@ func _ready() -> void:
     _weather.volume_db=-60.0
     _weather.bus=Mixer.AMBIENCE
     add_child(_weather)
+    # Bounded opportunistic synthesis: one cached cue per idle interval.
+    if DisplayServer.get_name()!="headless":
+        for cue in ["rifle","rifle_single","step_grass","step_urban","step_mud","step_snow","impact_metal","impact_soft","rocket_pulse","autocannon_pulse","engine_tracked","engine_wheeled","explosion_light","explosion_heavy","rain","snow_wind"]:
+            _warm_queue.append(cue)
+        for cue in Bank.SPECS:
+            if str(cue) not in _warm_queue:
+                _warm_queue.append(str(cue))
 
 func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> Dictionary:
     if not enabled or not _active or _suspended or cue.is_empty() or _voices.is_empty():
@@ -125,12 +136,23 @@ func play_receipt(effect: Dictionary, native_attack: bool=false, impact_delay: f
         enqueue(Profiles.cue(defender,"attack"),impact_delay+0.16,-14.0)
         enqueue(Profiles.cue(attacker,"impact"),impact_delay+0.30,-18.0)
 
-func play_move(role: String, weather: String) -> void:
+func play_move(role: String, weather: String, terrain: String="") -> void:
     var move: String=Profiles.cue(role,"move")
     if move.begins_with("step_"):
-        if weather=="rain": move="step_mud"
-        elif weather=="snow": move="step_snow"
+        if weather=="snow":
+            move="step_snow"
+        elif terrain=="road":
+            move="step_urban"
+        elif weather=="rain":
+            move="step_mud"
+        # Two contacts within the existing 0.32 s generic movement cue.
+        play_cue(move,-20.0)
+        enqueue(move,0.13,-24.0)
+        return
     play_cue(move,-20.0,0.32)
+
+func scope_epoch() -> int:
+    return _scope_epoch
 
 func set_weather(mode: String, active: bool) -> void:
     _active=active
@@ -167,6 +189,15 @@ func _process(delta: float) -> void:
     due.sort_custom(func(a: Dictionary,b: Dictionary): return float(a["delay"])<float(b["delay"]))
     for event in due:
         play_cue(str(event["cue"]),float(event["gain"]))
+    if prewarm_enabled and not _warm_queue.is_empty() and due.is_empty() and _pending.is_empty():
+        _warm_elapsed+=maxf(delta,0.0)
+        if _warm_elapsed>=0.20:
+            _warm_elapsed=0.0
+            while not _warm_queue.is_empty():
+                var next_cue: String=_warm_queue.pop_front()
+                if not Bank.is_cached(next_cue):
+                    Bank.clip(next_cue)
+                    break
     if is_instance_valid(_weather) and _weather.playing:
         _weather.volume_db=move_toward(_weather.volume_db,_weather_target,delta*35.0)
         if _weather_mode=="rain":
@@ -183,6 +214,7 @@ func _notification(what: int) -> void:
         _suspended=false
 
 func stop_all() -> void:
+    _scope_epoch+=1
     _pending.clear()
     for voice in _voices:
         voice.stop()

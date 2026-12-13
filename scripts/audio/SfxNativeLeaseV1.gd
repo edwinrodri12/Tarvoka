@@ -6,6 +6,7 @@ class_name TarvokaSfxNativeLeaseV1
 var _player: WeakRef
 var _owner: WeakRef
 var _loop: Dictionary={}
+var _epoch: int=-1
 
 func bind(audio: Node, owner: Control) -> bool:
     cancel()
@@ -13,12 +14,13 @@ func bind(audio: Node, owner: Control) -> bool:
         return false
     _player=weakref(audio)
     _owner=weakref(owner)
+    _epoch=audio.scope_epoch()
     return true
 
 func live() -> bool:
     var audio: Variant=_player.get_ref() if _player!=null else null
     var owner: Variant=_owner.get_ref() if _owner!=null else null
-    if not is_instance_valid(audio) or not is_instance_valid(owner) or not owner.is_visible_in_tree():
+    if not is_instance_valid(audio) or not is_instance_valid(owner) or not owner.is_visible_in_tree() or audio.scope_epoch()!=_epoch:
         cancel()
         return false
     return true
@@ -40,3 +42,4 @@ func cancel() -> void:
     _loop={}
     _player=null
     _owner=null
+    _epoch=-1

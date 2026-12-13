@@ -13,6 +13,7 @@ const SfxClock=preload("res://scripts/audio/SfxRigClockV1.gd")
 var _sfx_clock:=SfxClock.new()
 var _sfx: Node
 var _sfx_owner: WeakRef
+var _sfx_epoch: int=-1
 var _sfx_move: Dictionary={}
 var _model: Node3D = null
 var _kind: String = ""
@@ -62,6 +63,7 @@ func bind_confirmed_sfx(audio: Node, owner: Control=null) -> void:
     if not active() or not is_instance_valid(audio) or is_instance_valid(_sfx):
         return
     _sfx=audio
+    _sfx_epoch=audio.scope_epoch()
     _sfx_owner=weakref(owner) if is_instance_valid(owner) else null
     _sfx_clock.begin("mobile_aa","attack_air",ATTACK_TIME)
     if _kind=="move":
@@ -73,6 +75,7 @@ func _release_sfx() -> void:
     _sfx_move={}
     _sfx=null
     _sfx_owner=null
+    _sfx_epoch=-1
     _sfx_clock.cancel()
 
 func _exit_tree() -> void:
@@ -84,6 +87,8 @@ func advance(delta: float) -> void:
         return
     if not is_finite(delta) or delta<0.0:
         return
+    if is_instance_valid(_sfx) and _sfx.scope_epoch()!=_sfx_epoch:
+        _release_sfx()
     if _sfx_owner!=null:
         var owner: Variant=_sfx_owner.get_ref()
         if not is_instance_valid(owner) or not owner.is_visible_in_tree():

@@ -8,6 +8,7 @@ const Terrain=preload("res://scripts/ui/BattleTerrain3D.gd")
 const Roles=preload("res://scripts/core/UnitRoles.gd")
 const Biomes=preload("res://scripts/ui/WinterBattleBiome.gd")
 const Clock=preload("res://scripts/audio/SfxRigClockV1.gd")
+const Lease=preload("res://scripts/audio/SfxNativeLeaseV1.gd")
 var failures:=0
 var cues: Array[String]=[]
 func _initialize() -> void:
@@ -57,6 +58,18 @@ func _run() -> void:
     check(cues==["impact_metal"],"hidden origin only exposes public material")
     audio.stop_all()
     cues.clear()
+    # A08 cannot claim a launch unless the caller supplies a real payload pulse.
+    var bomb: Dictionary={"origin":Vector2i(1,1),"target":Vector2i(2,1),"attacker_role":"bomber","defender_role":"tank","damage":2}
+    board._route_sfx_receipt({"kind":"attack","id":"A08-H","role":"bomber","effect":bomb})
+    check(board.claim_native_sfx(owner,"A08-H","attack","bomber")==null,"bay pose alone cannot claim payload")
+    check(board.claim_native_sfx(owner,"A08-H","attack","bomber",true)==audio,"confirmed payload claim")
+    board._flush_sfx_receipts()
+    check(cues.is_empty() and audio._pending.is_empty(),"actual pulse owns its primary explosion and generic launch")
+    var old_lease:=Lease.new()
+    check(old_lease.bind(audio,owner),"shared native lease binds visible owner")
+    audio.stop_all()
+    old_lease.cue("missile",-10.0)
+    check(cues.is_empty() and not old_lease.live(),"old scope cannot emit after pause/reset")
     # Actual 3D tactical models, not a fake audio-only controller.
     var state: Dictionary=Context.make_state(0,Biomes.TEMPERATE)
     state["units"].append(Roles.make_unit("G13-H",0,Vector2i(4,6),"mobile_aa"))

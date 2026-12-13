@@ -71,6 +71,9 @@ const SPECS := {
 }
 static var _cache: Dictionary = {}
 
+static func is_cached(cue: String) -> bool:
+    return _cache.has(cue)
+
 static func is_loop(cue: String) -> bool:
     return SPECS.has(cue) and bool(SPECS[cue][8])
 
