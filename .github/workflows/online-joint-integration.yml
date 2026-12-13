@@ -26,7 +26,7 @@ jobs:
       - name: Validate Python authority, projection and signed identity boundary
         run: |
           cd backend/postgres
-          /tmp/tarvoka-auth-venv/bin/python -m unittest -v test_authority_worker test_godot_process_engine test_projection_worker test_projection_process test_match_service test_token_verifier test_http_adapter test_invitation_service test_invitation_routes test_persistent_engine
+          /tmp/tarvoka-auth-venv/bin/python -m unittest -v test_authority_worker test_godot_process_engine test_projection_worker test_projection_process test_match_service test_token_verifier test_http_adapter test_invitation_service test_invitation_routes test_player_inbox test_persistent_engine
   joint:
     runs-on: ubuntu-22.04
     timeout-minutes: 12
@@ -63,6 +63,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f backend/postgres/001_online_match_cas.sql
           psql -X -v ON_ERROR_STOP=1 -f backend/postgres/002_online_match_preflight.sql
           psql -X -v ON_ERROR_STOP=1 -f backend/postgres/003_private_invitations.sql
+          psql -X -v ON_ERROR_STOP=1 -f backend/postgres/004_player_inbox.sql
       - name: Prepare pinned development dependencies
         run: |
           set -euo pipefail
