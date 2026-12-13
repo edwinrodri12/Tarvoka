@@ -146,3 +146,6 @@ Scope: all sound effects, no music. Dedicated branch; preserve APCWeaponAudioV8 
 
 ## Burst scheduling and voice priorities
 - Preserve the eight effect voices and 24 pending-event budget. Every native and generic weapon report has consistent combat priority, ambient thunder remains below combat, and a new higher-priority delayed cue may evict only the latest event of the lowest eligible priority. Equal/lower priority cannot displace existing destruction. Reject unknown cues and non-finite scheduling; clamp negative delays to next tick. Added bounded queue, rejection, ordering and priority contract assertions. No PCM or mechanics change. Native execution pending.
+
+## Deterministic dispatch and cancellation hardening
+- Equal-time queued cues use an explicit enqueue serial, not unspecified sort stability. A stop/reset triggered during an accepted-request callback cancels the already extracted due batch, prevents old delayed combat/footstep events from being added, and prevents a stale playback handle after a started-cue callback. Reject nonfinite immediate inputs; defer clip synthesis until a voice slot is available. Added headless regression assertions for each case. No PCM, model or tactical changes; Godot validation remains queued.

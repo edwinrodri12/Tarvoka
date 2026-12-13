@@ -23,6 +23,7 @@ var _environment_gain := -60.0
 var _environment_transition:=false
 var _thunder_clock := 12.0
 var _pending: Array[Dictionary] = []
+var _pending_serial:=0
 var _local_rng := RandomNumberGenerator.new()
 var _active := true
 var _suspended := false
@@ -82,13 +83,11 @@ static func choose_voice(slots: Array[Dictionary], incoming: int) -> int:
 func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> Dictionary:
     if not enabled or not _active or _suspended or cue.is_empty() or _voices.is_empty():
         return {}
-    if not Bank.SPECS.has(cue):
+    if not Bank.SPECS.has(cue) or not is_finite(gain) or not is_finite(seconds):
         return {}
+    var epoch: int=_scope_epoch
     cue_requested.emit(cue)
-    if DisplayServer.get_name()=="headless":
-        return {}
-    var stream: AudioStreamWAV=Bank.clip(cue)
-    if stream==null:
+    if _scope_epoch!=epoch or not _active or not enabled or _suspended or not is_inside_tree() or DisplayServer.get_name()=="headless":
         return {}
     var slots: Array[Dictionary]=[]
     for voice in _voices:
@@ -96,6 +95,10 @@ func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> Dictionary:
     var priority: int=cue_priority(cue)
     var index: int=choose_voice(slots,priority)
     if index<0:
+        return {}
+    # Do not synthesize an uncached clip just to drop it under voice pressure.
+    var stream: AudioStreamWAV=Bank.clip(cue)
+    if stream==null:
         return {}
     _next=(index+1)%MAX_VOICES
     var voice: AudioStreamPlayer=_voices[index]
@@ -112,6 +115,8 @@ func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> Dictionary:
     var generation: int=int(voice.get_meta("generation",0))+1
     voice.set_meta("generation",generation)
     cue_started.emit(cue)
+    if _scope_epoch!=epoch or not is_inside_tree():
+        return {}
     # Negative duration is explicitly owned by a continuous preview controller.
     if Bank.is_loop(cue) and seconds>=0.0:
         _schedule_stop(voice,generation,seconds if seconds>0.0 else 0.32)
@@ -150,7 +155,8 @@ func enqueue(cue: String, delay: float, gain: float=-14.0) -> void:
         if victim<0:
             return
         _pending.remove_at(victim)
-    _pending.append({"cue":cue,"delay":maxf(0.0,delay),"gain":gain})
+    _pending_serial+=1
+    _pending.append({"cue":cue,"delay":maxf(0.0,delay),"gain":gain,"serial":_pending_serial})
 
 # The exact same public cue is used by fallback and accepted native hits.
 # Never derive the weapon from an unseen source, severity or private model.
@@ -172,6 +178,7 @@ static func public_impact_cue(effect: Dictionary) -> String:
 # Hidden origins never reveal weapon type, identity, counterfire or position.
 func play_receipt(effect: Dictionary, native_attack: bool=false, impact_delay: float=0.16, native_impact: bool=false, native_wreck: bool=false, native_counter_wreck: bool=false) -> void:
     var origin: Vector2i=effect.get("origin",Vector2i(-1,-1))
+    var epoch: int=_scope_epoch
     var attacker: String=str(effect.get("attacker_role",""))
     var defender: String=str(effect.get("defender_role",""))
     var shot: String=""
@@ -181,6 +188,8 @@ func play_receipt(effect: Dictionary, native_attack: bool=false, impact_delay: f
         # used by the generic board receipt only, not a second studio player.
         if not native_attack:
             play_cue(shot,-10.0)
+    if _scope_epoch!=epoch:
+        return
     if int(effect.get("damage",0))>0 or bool(effect.get("destroyed",false)):
         var hit: String=public_impact_cue(effect)
         var destroyed: bool=bool(effect.get("destroyed",false))
@@ -216,8 +225,10 @@ func play_move(role: String, weather: String, terrain: String="") -> void:
         elif weather=="rain":
             move="step_mud"
         # Two contacts within the existing 0.32 s generic movement cue.
+        var epoch: int=_scope_epoch
         play_cue(move,-20.0)
-        enqueue(move,0.13,-24.0)
+        if _scope_epoch==epoch:
+            enqueue(move,0.13,-24.0)
         return
     play_cue(move,-20.0,0.32)
 
@@ -296,9 +307,18 @@ func _process(delta: float) -> void:
         if float(_pending[i]["delay"])<=0.0:
             due.push_front(_pending[i])
             _pending.remove_at(i)
-    due.sort_custom(func(a: Dictionary,b: Dictionary): return float(a["delay"])<float(b["delay"]))
+    due.sort_custom(func(a: Dictionary,b: Dictionary):
+        if float(a["delay"])==float(b["delay"]):
+            return int(a["serial"])<int(b["serial"])
+        return float(a["delay"])<float(b["delay"])
+    )
+    var epoch: int=_scope_epoch
     for event in due:
         play_cue(str(event["cue"]),float(event["gain"]))
+        # The batch was extracted from _pending. A synchronous listener may
+        # have stopped/reset the mixer while dispatching the first cue.
+        if _scope_epoch!=epoch:
+            return
     if prewarm_enabled and not _warm_queue.is_empty() and due.is_empty() and _pending.is_empty():
         _warm_elapsed+=maxf(delta,0.0)
         if _warm_elapsed>=0.20:
