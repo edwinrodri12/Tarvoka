@@ -1626,6 +1626,12 @@ func _confirm_3d_order() -> void:
     var payload_listening:bool=false
     if wants_payload:
         payload_listening=_live_board.connect("tactical_action_committed",payload_listener)==OK
+    var m02_receipts:Array[Dictionary]=[]
+    var m02_listener:Callable=func(event:Dictionary):
+        m02_receipts.append(M02Actions.seal(m02_captured,event,_current_state()))
+    var m02_listening:bool=false
+    if not m02_captured.is_empty() and _live_board.has_signal("tactical_action_committed"):
+        m02_listening=_live_board.connect("tactical_action_committed",m02_listener)==OK
     var m03_receipts:Array[Dictionary]=[]
     var m03_listener:Callable=func(event:Dictionary):
         m03_receipts.append(CorvetteReceipts.seal(m03_captured,event,_current_state()))
@@ -1634,6 +1640,8 @@ func _confirm_3d_order() -> void:
         m03_listening=_live_board.connect("tactical_action_committed",m03_listener)==OK
     # Confirm exactly once; the camp bridge only captures public visual data.
     var confirmation:Dictionary=CampPlayback.confirm(_live_board,_order_quote,before_scene,_viewing_side)
+    if m02_listening and is_instance_valid(_live_board) and _live_board.is_connected("tactical_action_committed",m02_listener):
+        _live_board.disconnect("tactical_action_committed",m02_listener)
     if m03_listening and is_instance_valid(_live_board) and _live_board.is_connected("tactical_action_committed",m03_listener):
         _live_board.disconnect("tactical_action_committed",m03_listener)
     if payload_listening and is_instance_valid(_live_board) and _live_board.is_connected("tactical_action_committed",payload_listener):
@@ -1658,7 +1666,8 @@ func _confirm_3d_order() -> void:
         a08_wrecks.append_array(_take_a08_confirmed_wrecks(a08_public_models,a08_pre_hp))
         wrecks=_take_a07_confirmed_wrecks(a07_public_models,a07_pre_hp)
         var after: Dictionary=_current_state()
-        m02_effects=M02Actions.collect(m02_captured,after,before_scene)
+        if m02_listening and m02_receipts.size()==1:
+            m02_effects=M02Actions.consume(m02_receipts[0],after,before_scene)
         m07_effects=_collect_m07_results(m07_captured,before_scene,after)
         if m03_listening and m03_receipts.size()==1:
             m03_effects=CorvetteReceipts.collect(m03_receipts[0],before_scene,after,Terrain.CELL)
