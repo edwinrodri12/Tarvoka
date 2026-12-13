@@ -73,6 +73,45 @@ func verify_naval_fx(actor: Node3D, baseline: Vector2i) -> void:
     check(not wake.visible and not disturbance.visible and not attack.visible and not impact.visible,"all action FX reset")
     check(body.transform.is_equal_approx(Transform3D.IDENTITY) and counts(actor)==baseline,"FX restore visible budget")
     
+func verify_deck_contact(actor: Node3D) -> void:
+    var hull: Mesh=actor.get_node("Body/Hull").mesh
+    var deck: Mesh=actor.get_node("Body/Deck").mesh
+    for side in [-1,1]:
+        for i in range(3):
+            var post:=actor.get_node_or_null("Body/RailPost_%d_%d"%[side,i]) as MeshInstance3D
+            check(post!=null,"rail post present")
+            if post==null:
+                continue
+            var cylinder:=post.mesh as CylinderMesh
+            check(cylinder!=null,"rail cylinder")
+            if cylinder==null:
+                continue
+            var bottom: float=post.position.y-cylinder.height*0.5
+            var top: float=post.position.y+cylinder.height*0.5
+            var rail:=actor.get_node("Body/Rail_%d"%side) as MeshInstance3D
+            var rail_mesh:=rail.mesh as BoxMesh
+            check(top>=rail.position.y-rail_mesh.size.y*0.5 and top<=rail.position.y+rail_mesh.size.y*0.5,"rail/post joined")
+            for step in range(12):
+                var angle: float=TAU*float(step)/12.0
+                var x: float=post.position.x+0.023*cos(angle)
+                var z: float=post.position.z+0.023*sin(angle)
+                var a: Vector3=Art._surface_point(hull,x,z,2)
+                var b: Vector3=Art._surface_point(deck,x,z,2)
+                var height: float=-INF
+                if a.is_finite():
+                    height=a.y
+                if b.is_finite():
+                    height=maxf(height,b.y)
+                check(is_finite(height) and bottom<height and height-bottom<0.075,"rail footprint anchored")
+        for i in range(4):
+            var seam:=actor.get_node_or_null("Body/DeckSeam_%d_%d"%[side,i]) as MeshInstance3D
+            check(seam!=null and seam.has_meta("m02_fitted_panel"),"projected deck seam")
+            if seam==null:
+                continue
+            for vertex in seam.mesh.get_faces():
+                var contact: Vector3=Art._surface_point(deck,vertex.x,vertex.z,2)
+                check(contact.is_finite() and absf(vertex.y-contact.y)<=0.0161,"seam follows actual deck")
+
 func capture(label: String) -> void:
     await process_frame
     await RenderingServer.frame_post_draw
@@ -125,7 +164,9 @@ func _run() -> void:
                     fitted+=1
                     if faction==-1:
                         verify_closed_panel(part as MeshInstance3D)
-            check(fitted==(3 if lod==6 else (7 if lod==8 else 8)),"complete fitted glazing and trim")
+            check(fitted==(3 if lod==6 else (7 if lod==8 else 16)),"complete fitted glazing and trim")
+            if lod==13 and faction==-1:
+                verify_deck_contact(actor)
             check(baseline.x>8 and baseline.y>100,"nonempty visible model")
             if faction==-1:
                 budgets.append(baseline)
@@ -150,6 +191,7 @@ func _run() -> void:
             Models.restore_model_pose("missile_boat",actor)
             check(body.transform.is_equal_approx(baseline_transform),"factory restore")
             check(not Art.repaint(actor,99),"reject invalid faction")
+            check(not Art.pose(actor,"move",NAN,0) and not Art.pose(actor,"move",INF,0),"reject nonfinite progress")
             rows.append({"lod":lod,"faction":faction,"meshes":baseline.x,"triangles":baseline.y})
             if lod==13:
                 await capture("faction_%d"%faction)
