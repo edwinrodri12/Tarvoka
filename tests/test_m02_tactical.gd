@@ -135,6 +135,44 @@ func _run() -> void:
     captured=Actions.capture(scene,hidden_prior,hidden_order,0)
     check(captured.get("participants",{}).has("a") and not captured["participants"].has("hidden"),"visible attacker but no hidden target receipt")
     scene.free()
+
+    var ai_before: Dictionary={"faction":1,"units":[unit("a",Vector2i(1,0),8),unit("b",Vector2i(3,0),8,1)]}
+    var ai_after: Dictionary={"faction":1,"units":[unit("a",Vector2i(1,0),8),unit("b",Vector2i(2,0),8,1)]}
+    scene=make_scene(ai_before["units"],cells)
+    var ai_order: Dictionary={"kind":"move","unit_id":"b","cell":Vector2i(2,0)}
+    var event: Dictionary={"kind":"move","unit_id":"b","result":{"valid":true,"state":ai_after,"action":"move","unit_id":"b","destination":Vector2i(2,0)}}
+    captured=Actions.capture(scene,ai_before,ai_order,0,true)
+    var receipt:=Actions.seal_ai(captured,event,ai_after)
+    check(not receipt.is_empty(),"exact public AI move receipt")
+    check(Actions.consume_ai(receipt.duplicate(false),ai_after.duplicate(true),scene,true).is_empty(),"reject copied state identity")
+    check(Actions.consume_ai(receipt.duplicate(false),ai_after,scene,false).is_empty(),"reject disabled detailed AI")
+    ai_after["units"][1]["hp"]=7
+    check(Actions.consume_ai(receipt.duplicate(false),ai_after,scene,true).is_empty(),"reject in-place receipt drift")
+    ai_after["units"][1]["hp"]=8
+    effects=Actions.consume_ai(receipt,ai_after,scene,true)
+    check(receipt.is_empty() and effects.get("actions",[]).size()==1,"consume exactly once")
+    scene.free()
+    scene=make_scene(ai_after["units"],cells)
+    controller=scene.get_node("M02_AccionesBatalla") as Actions
+    if effects.get("actions",[]).size()==1:
+        check(controller.play(effects["actions"][0]),"visible observed enemy movement")
+        controller.advance(0.4)
+        var ai_actor:=Actions.public_actor(scene,"b")
+        check(ai_actor.get_node("WaterFX/Wake").visible,"AI wake in real tactical model")
+        controller.advance(1.0)
+
+    var ai_attack: Dictionary={"kind":"attack","unit_id":"b","target_id":"a"}
+    var ai_hit: Dictionary={"faction":1,"units":[unit("a",Vector2i(1,0),5),unit("b",Vector2i(2,0),6,1)]}
+    var hit_event: Dictionary={"kind":"attack","unit_id":"b","result":{"valid":true,"state":ai_hit,"action":"attack","attacker_id":"b","defender_id":"a","damage":3,"counter_damage":2}}
+    captured=Actions.capture(scene,ai_after,ai_attack,0,true)
+    receipt=Actions.seal_ai(captured,hit_event,ai_hit)
+    check(not receipt.is_empty(),"authoritative attack receipt")
+    hit_event["result"]["damage"]=4
+    check(Actions.seal_ai(captured,hit_event,ai_hit).is_empty(),"reject fabricated damage")
+    hit_event["result"]["damage"]=3
+    effects=Actions.consume_ai(receipt,ai_hit,scene,true)
+    check(effects.get("actions",[]).size()==3,"observed AI attack and two impacts")
+    scene.free()
     if failures==0:
-        print("PASS M02 TACTICAL: fleet LOD, public receipts, movement, combat, wreck cleanup")
+        print("PASS M02 TACTICAL: fleet LOD, public receipts, movement, combat, wreck cleanup, observed AI")
     quit(0 if failures==0 else 1)
