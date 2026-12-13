@@ -1,0 +1,115 @@
+name: TARVOKA M02 native missile boat candidate
+on:
+  push:
+    branches: ['art/m02-missile-boat-v1-20261213', 'art/m02-surface-finish-v130-20261213', 'art/m02-damage-fx-v131-20261213']
+    paths: ['scripts/ui/M02MissileBoatV1.gd','tests/test_m02_missile_boat_v1.gd','tests/test_m02_shared_studio.gd','tests/test_m02_tactical.gd','scripts/ui/M02BattleActionsV1.gd','scripts/ui/BattleTerrain3D.gd','scripts/ui/Battle3DMapView.gd','scripts/ui/UnitModels3D.gd','scripts/ui/BastionStudioAdapter.gd','tools/review_m02_native_evidence.py','tools/test_review_m02_native_evidence.py','.github/workflows/m02-native-v1.yml']
+  workflow_dispatch:
+concurrency:
+  group: m02-native-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Native import and candidate capture
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m02-v1
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/m02-v1/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/m02-v1/import.log; then exit 1; fi
+          timeout 360s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m02_missile_boat_v1.gd 2>&1 | tee build/qa/m02-v1/native.log
+          grep -F 'PASS M02 NATIVE V1' build/qa/m02-v1/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m02-v1/native.log; then exit 1; fi
+          python3 - <<'PY'
+          import json,os,hashlib
+          from pathlib import Path
+          from PIL import Image, ImageChops
+          p=Path('build/qa/m02-v1')
+          r=json.loads((p/'receipt.json').read_text())
+          assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
+          assert len(r['variants'])==27
+          assert {(v['lod'],v['faction']) for v in r['variants']}=={(l,f) for l in (6,8,13) for f in range(-1,8)}
+          expected={f'faction_{f}.png' for f in range(-1,8)}|{f'view_{v}.png' for v in range(6)}|{f'damage_{d}.png' for d in range(1,5)}|{'sinking.png','action_move.png','action_attack.png','action_impact.png','reverse_damage_2.png','reverse_damage_3.png','macro_bow.png','macro_bridge.png','macro_port.png','macro_starboard.png'}
+          assert {f.name for f in p.glob('*.png')}==expected
+          proof={}
+          for name in sorted(expected):
+              path=p/name
+              with Image.open(path) as im:
+                  assert im.format=='PNG' and im.size==(960,720)
+                  rgb=im.convert('RGB')
+                  assert len(rgb.resize((160,120)).quantize(colors=64).getcolors())>=8
+                  assert max(sum(channel[1:]) for channel in rgb.getextrema())>0
+              proof[name]=hashlib.sha256(path.read_bytes()).hexdigest()
+          # An enabled effect can be fully occluded. Check actual rendered
+          # changes, not only node visibility or nonblank screenshots.
+          def compare(a,b,min_changed=35,min_warm=0):
+              with Image.open(p/a) as first, Image.open(p/b) as second:
+                  x,y=first.convert('RGB'),second.convert('RGB')
+                  changed=sum(1 for px in ImageChops.difference(x,y).getdata() if max(px)>=12)
+                  warm=sum(1 for old,new in zip(x.getdata(),y.getdata()) if max(abs(o-n) for o,n in zip(old,new))>=12 and new[0]>130 and new[0]>new[1]+20 and new[1]>new[2]+10)
+                  assert changed>=min_changed and warm>=min_warm,(a,b,changed,warm)
+                  return {'changed_pixels':changed,'warm_changed_pixels':warm}
+          damage_proof={
+              'D1':compare('faction_0.png','damage_1.png'),
+              'D2':compare('damage_1.png','damage_2.png'),
+              'D3':compare('damage_2.png','damage_3.png',35,20),
+              'D3_reverse':compare('reverse_damage_2.png','reverse_damage_3.png',35,20),
+          }
+          (p/'damage-pixels.json').write_text(json.dumps(damage_proof,indent=2))
+          (p/'frames.json').write_text(json.dumps(proof,indent=2))
+          PY
+      - name: Real shared native Studio
+        run: |
+          set -euo pipefail
+          timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m02_shared_studio.gd 2>&1 | tee build/qa/m02-v1/studio.log
+          grep -F 'PASS M02 SHARED STUDIO' build/qa/m02-v1/studio.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m02-v1/studio.log; then exit 1; fi
+      - name: Tactical naval integration
+        run: |
+          set -euo pipefail
+          timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m02_tactical.gd 2>&1 | tee build/qa/m02-v1/tactical.log
+          grep -F 'PASS M02 TACTICAL' build/qa/m02-v1/tactical.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m02-v1/tactical.log; then exit 1; fi
+      - name: Independently audit completed native evidence
+        run: |
+          set -euo pipefail
+          revision="$(sed -n 's/^const REVISION: String = "\([0-9.]*\)"$/\1/p' scripts/ui/M02MissileBoatV1.gd)"
+          test -n "$revision"
+          source="$(git rev-parse HEAD)"
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_DEFLATED
+          root=Path('build/qa/m02-v1')
+          with ZipFile('/tmp/m02-native-audit.zip','w',ZIP_DEFLATED) as z:
+              for path in sorted(root.iterdir()):
+                  assert path.is_file() and not path.is_symlink(), path
+                  z.write(path,path.name)
+          PY
+          python3 tools/review_m02_native_evidence.py /tmp/m02-native-audit.zip --revision "$revision" --source "$source" --archive-sha256 "$(sha256sum /tmp/m02-native-audit.zip | cut -d' ' -f1)" --output /tmp/m02-native-audit.json
+      - name: Archive independent audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m02-native-independent-audit
+          path: /tmp/m02-native-audit.json
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m02-native-v1
+          path: build/qa/m02-v1/
+          retention-days: 14
