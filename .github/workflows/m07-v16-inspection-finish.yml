@@ -1,7 +1,7 @@
 name: TARVOKA M07 V1.6 corrected visual inspection candidate
 on:
   push:
-    branches: [art/m07-v16-visual-review-corrections-20261213, art/m07-v16-plate-definition-20261213]
+    branches: [art/m07-v16-visual-review-corrections-20261213, art/m07-v16-plate-definition-20261213, art/m07-v16-deck-contrast-20261213]
     paths: ['scripts/ui/M07InspectionSurfaceV16.gd','scripts/ui/M07InspectionMechanismsV16.gd','scripts/ui/M07InspectionDamageV16.gd','scripts/ui/M07InspectionFinishV16.gd','tests/diagnose_m07_inspection_finish_v16.gd','.github/workflows/m07-v16-inspection-finish.yml']
   pull_request:
     branches: [main]
