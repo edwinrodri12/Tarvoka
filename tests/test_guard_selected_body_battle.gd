@@ -232,6 +232,22 @@ func _run()->void:
     check(refs.size()==39,"track real texture lifetime")
     var same:Dictionary=Battle.sync_selected_guard_body(candidate,"guard_0",0)
     check(same.get("accepted")==true and Body.part_evidence(actor)==inventory,"same selection does not allocate")
+    check(Body.cold_owner_bank_shape(actor),"valid cold owner structure")
+    # Each missing bank must fail the same-owner fast path without altering
+    # the actor, the current pose or any other layer. Restore only the
+    # deliberately damaged fixture before testing the next bank.
+    for key in Body.BANKS:
+        var saved_bank:Variant=actor.get_meta(key)
+        actor.remove_meta(key)
+        var bad:Dictionary=Battle.sync_selected_guard_body(candidate,"guard_0",0)
+        check(bad.get("accepted")==false and bad.get("reason")=="owner_bank_invalid" and bad.get("active")=="guard_0" and not actor.has_meta(key) and Body.part_evidence(actor)==inventory,"missing bank rejected without allocation "+key)
+        actor.set_meta(key,saved_bank)
+    var saved_owner:Variant=actor.get_meta(Body.FLAG)
+    actor.set_meta(Body.FLAG,{"actor":actor.get_instance_id()+1,"mask":0})
+    var bad_owner:Dictionary=Battle.sync_selected_guard_body(candidate,"guard_0",0)
+    check(bad_owner.get("accepted")==false and bad_owner.get("reason")=="owner_bank_invalid" and Body.part_evidence(actor)==inventory,"wrong owner receipt rejected")
+    actor.set_meta(Body.FLAG,saved_owner)
+    check(Battle.sync_selected_guard_body(candidate,"guard_0",0).get("accepted")==true and Body.part_evidence(actor)==inventory,"same valid owner resumes without rebuild")
     # Exercise both actual model rigs in identical visual actions. The
     # subsequent cold-bank retirement must keep the current pose and damage.
     var soldier:Node3D=actor.find_child("Infanteria_3D",true,false) as Node3D
@@ -250,6 +266,8 @@ func _run()->void:
     # Negative control: corrupted active bank must block the next allocation.
     var bank:Variant=actor.get_meta(Body.Toe.BANK)
     actor.set_meta(Body.Toe.BANK,{"rows":[]})
+    var bad_same:Dictionary=Battle.sync_selected_guard_body(candidate,"guard_0",0)
+    check(bad_same.get("accepted")==false and bad_same.get("reason")=="owner_bank_invalid" and Body.mask(actor)==Body.FULL,"malformed same-owner bank rejected")
     var rejected:Dictionary=Battle.sync_selected_guard_body(candidate,"guard_2",0)
     var next:Node3D=candidate.get_node("Unidad3D_guard_2") as Node3D
     check(rejected.get("accepted")==false and rejected.get("active")=="guard_0" and Body.mask(next)==0 and Body.mask(actor)==Body.FULL,"fail closed on retirement")
