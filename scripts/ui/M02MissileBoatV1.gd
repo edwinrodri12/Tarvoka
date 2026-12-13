@@ -1,7 +1,7 @@
 extends RefCounted
 ## M02 original fictional naval game model; all dimensions are artistic units.
 ## Independent candidate: no simulation rules or shared Studio changes.
-const REVISION: String = "1.0.0"
+const REVISION: String = "1.1.0"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const FLAG: String = "m02_art_revision"
 static var _meshes: Dictionary = {}
@@ -74,6 +74,84 @@ static func _loft(key: String, rows: Array) -> ArrayMesh:
     _meshes[key] = mesh
     return mesh
 
+# Project sealed decorative panels onto the actual support triangles.
+# The two skins and their perimeter form a closed mesh. No flat decal,
+# transparency or depth-offset shader is needed.
+static func _surface_point(support: Mesh, u: float, v: float, side: int) -> Vector3:
+    var start := Vector3(u,v,-3.0) if side==0 else Vector3(side*2.0,v,u)
+    var direction := Vector3.BACK if side==0 else Vector3(-side,0,0)
+    var faces := support.get_faces()
+    var best := INF
+    var result := Vector3(INF,INF,INF)
+    for i in range(0,faces.size(),3):
+        var hit: Variant = Geometry3D.ray_intersects_triangle(start,direction,faces[i],faces[i+1],faces[i+2])
+        if hit is Vector3:
+            var p: Vector3 = hit
+            var distance := start.distance_squared_to(p)
+            if distance < best:
+                best = distance
+                result = p
+    return result
+
+static func _panel(key: String, support: Mesh, side: int, bounds: Rect2, columns: int, rows: int) -> ArrayMesh:
+    if _meshes.has(key):
+        return _meshes[key] as ArrayMesh
+    var outward := Vector3.FORWARD if side==0 else Vector3(side,0,0)
+    var front: Array[Vector3] = []
+    var back: Array[Vector3] = []
+    for y in range(rows+1):
+        for x in range(columns+1):
+            var u := bounds.position.x+bounds.size.x*float(x)/columns
+            var v := bounds.position.y+bounds.size.y*float(y)/rows
+            var p := _surface_point(support,u,v,side)
+            if not p.is_finite():
+                push_error("M02 panel projection failed: "+key)
+                return null
+            front.append(p+outward*0.012)
+            back.append(p-outward*0.016)
+    var s := SurfaceTool.new()
+    s.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var stride := columns+1
+    for y in range(rows):
+        for x in range(columns):
+            var a := y*stride+x
+            var b := a+1
+            var c := b+stride
+            var d := a+stride
+            _tri(s,front[a],front[b],front[c],outward)
+            _tri(s,front[a],front[c],front[d],outward)
+            _tri(s,back[a],back[b],back[c],-outward)
+            _tri(s,back[a],back[c],back[d],-outward)
+    var perimeter: Array[int] = []
+    for x in range(columns+1):
+        perimeter.append(x)
+    for y in range(1,rows+1):
+        perimeter.append(y*stride+columns)
+    for x in range(columns-1,-1,-1):
+        perimeter.append(rows*stride+x)
+    for y in range(rows-1,0,-1):
+        perimeter.append(y*stride)
+    for i in range(perimeter.size()):
+        var a := perimeter[i]
+        var b := perimeter[(i+1)%perimeter.size()]
+        var rim := (front[b]-front[a]).cross(outward)
+        # Front panels use x/y coordinates, side panels z/y; their winding differs.
+        if side==1 or side==0:
+            rim = -rim
+        _tri(s,front[a],back[a],back[b],rim)
+        _tri(s,front[a],back[b],front[b],rim)
+    var mesh := s.commit()
+    _meshes[key] = mesh
+    return mesh
+
+static func _fitted_part(parent: Node3D, label: String, key: String, support: Mesh, side: int,
+        bounds: Rect2, columns: int, rows: int, mat: Material) -> void:
+    var mesh := _panel(key,support,side,bounds,columns,rows)
+    if mesh==null:
+        return
+    var part := _part(parent,label,mesh,mat)
+    part.set_meta("m02_fitted_panel",true)
+
 static func _node(parent: Node3D, label: String, at: Vector3 = Vector3.ZERO) -> Node3D:
     var n := Node3D.new()
     n.name = label
@@ -141,19 +219,19 @@ static func build(faction: int = -1, detail: int = 13) -> Node3D:
     var accent := _mat(Color("#b8a279"),0.08,0.66)
     root.set_meta("m02_paint",paint)
     var body := _node(root,"Body")
-    var hull_rows: Array = [[-2.46,0.08,0.18,0.70],[-1.66,0.58,-0.13,0.60],[-0.75,0.78,-0.27,0.51],[0.82,0.80,-0.26,0.49],[2.03,0.62,-0.08,0.45]]
+    var hull_rows: Array = [[-2.46,0.08,0.18,0.70],[-1.66,0.58,-0.13,0.60],[-0.75,0.78,-0.27,0.51],[0.82,0.80,-0.26,0.49],[2.20,0.57,-0.04,0.43]]
     if lod==13:
         hull_rows.insert(1,[-2.05,0.32,0.00,0.66])
         hull_rows.insert(4,[0.03,0.83,-0.28,0.50])
-        hull_rows.append([2.20,0.57,-0.04,0.43])
-    _part(body,"Hull",_loft("hull:%d"%lod,hull_rows),paint)
+        hull_rows.insert(hull_rows.size()-1,[2.03,0.62,-0.08,0.45])
+    var hull := _part(body,"Hull",_loft("hull:%d"%lod,hull_rows),paint)
     _part(body,"Deck",_loft("deck",[[-2.18,0.14,0.59,0.66],[-1.52,0.49,0.53,0.60],[-0.65,0.70,0.48,0.55],[1.85,0.59,0.44,0.49],[2.08,0.49,0.43,0.48]]),deck)
     var cabin := _node(body,"Bridge")
-    _part(cabin,"Superstructure",_loft("bridge",[[-1.25,0.30,0.50,0.93],[-0.92,0.48,0.50,1.25],[-0.13,0.49,0.50,1.27],[0.38,0.38,0.50,0.90]]),paint)
+    var bridge := _part(cabin,"Superstructure",_loft("bridge",[[-1.25,0.30,0.50,0.93],[-0.92,0.48,0.50,1.25],[-0.13,0.49,0.50,1.27],[0.38,0.38,0.50,0.90]]),paint)
     _part(cabin,"Roof",_loft("roof",[[-0.96,0.38,1.18,1.28],[-0.17,0.46,1.20,1.32],[0.23,0.34,1.11,1.21]]),steel)
-    _box(cabin,"FrontGlazing",Vector3(0,1.025,-0.993),Vector3(0.57,0.20,0.075),glass).rotation.x = -0.35
+    _fitted_part(cabin,"FrontGlazing","front-glass",bridge.mesh,0,Rect2(-0.255,0.99,0.51,0.16),1,1,glass)
     for side in [-1,1]:
-        _box(cabin,"SideGlazing_%d"%side,Vector3(side*0.405,1.06,-0.48),Vector3(0.065,0.19,0.46),glass)
+        _fitted_part(cabin,"SideGlazing_%d"%side,"side-glass:%d"%side,bridge.mesh,side,Rect2(-0.82,0.96,0.57,0.18),2,1,glass)
     var sensor := _node(body,"Sensor",Vector3(0,1.28,-0.25))
     _rod(sensor,"Mast",Vector3(0,0.25,0),0.065,0.50,steel,lod)
     _box(sensor,"Scanner",Vector3(0,0.52,0),Vector3(0.40,0.09,0.14),dark)
@@ -168,8 +246,8 @@ static func build(faction: int = -1, detail: int = 13) -> Node3D:
     _box(body,"SternDeck",Vector3(0,0.54,1.83),Vector3(0.63,0.12,0.45),steel)
     if lod>=8:
         for side in [-1,1]:
-            _box(body,"HullStripe_%d"%side,Vector3(side*0.68,0.35,0.16),Vector3(0.035,0.07,1.75),accent)
-            _box(cabin,"Frame_%d"%side,Vector3(side*0.41,1.06,-0.46),Vector3(0.072,0.24,0.045),steel)
+            _fitted_part(body,"HullStripe_%d"%side,"stripe:%d:%d"%[lod,side],hull.mesh,side,Rect2(-0.65,0.32,1.77,0.06),16,4,accent)
+            _fitted_part(cabin,"Frame_%d"%side,"frame:%d"%side,bridge.mesh,side,Rect2(-0.49,0.95,0.045,0.20),1,1,steel)
             _box(body,"Vent_%d"%side,Vector3(side*0.34,0.60,0.42),Vector3(0.26,0.16,0.24),dark)
             _box(body,"NavLamp_%d"%side,Vector3(side*0.49,1.14,-0.12),Vector3(0.11,0.085,0.12),_mat(Color("#b94036") if side==-1 else Color("#46a47b"),0.05,0.44))
     if lod==13:
@@ -181,7 +259,13 @@ static func build(faction: int = -1, detail: int = 13) -> Node3D:
             _box(body,"Rail_%d"%side,Vector3(side*0.56,0.80,1.57),Vector3(0.042,0.042,0.55),steel)
             for i in range(3):
                 _box(cabin,"VentSlat_%d_%d"%[side,i],Vector3(side*0.37,0.79+i*0.055,0.28),Vector3(0.04,0.028,0.19),dark)
-        _box(cabin,"FrontDivider",Vector3(0,1.03,-1.04),Vector3(0.045,0.23,0.04),steel).rotation.x=-0.35
+        _fitted_part(cabin,"FrontDivider","front-divider",bridge.mesh,0,Rect2(-0.019,0.98,0.038,0.18),1,1,steel)
+        # Dividers overlay glass rather than sharing exactly the same depth.
+        cabin.get_node("FrontDivider").position.z = -0.008
+        for side in [-1,1]:
+            cabin.get_node("Frame_%d"%side).position.x = side*0.008
+        for i in range(5):
+            _box(body,"SternGrip_%d"%i,Vector3(0,0.61,1.66+i*0.075),Vector3(0.43,0.025,0.035),dark)
         _rod(sensor,"Antenna",Vector3(0.12,0.76,0.02),0.018,0.42,steel,lod)
     var damage := _node(body,"Damage")
     _box(damage,"Scorch",Vector3(0.23,0.57,0.60),Vector3(0.31,0.045,0.40),dark)

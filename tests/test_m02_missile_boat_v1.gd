@@ -24,6 +24,22 @@ func counts(actor: Node3D) -> Vector2i:
             result.y += int(mesh.mesh.get_faces().size()/3.0)
     return result
 
+func verify_closed_panel(part: MeshInstance3D) -> void:
+    var faces := part.mesh.get_faces()
+    var edges: Dictionary = {}
+    for i in range(0,faces.size(),3):
+        var a := faces[i]
+        var b := faces[i+1]
+        var c := faces[i+2]
+        check((b-a).cross(c-a).length_squared()>0.000000000001,"nondegenerate fitted panel")
+        for pair in [[a,b],[b,c],[c,a]]:
+            var p: String = str(pair[0].snapped(Vector3.ONE*0.000001))
+            var q: String = str(pair[1].snapped(Vector3.ONE*0.000001))
+            var key := p+"|"+q if p<q else q+"|"+p
+            edges[key] = int(edges.get(key,0))+1
+    for count in edges.values():
+        check(count==2,"watertight fitted panel")
+
 func capture(label: String) -> void:
     await process_frame
     await RenderingServer.frame_post_draw
@@ -69,6 +85,13 @@ func _run() -> void:
                 continue
             scene.add_child(actor)
             var baseline := counts(actor)
+            var fitted := 0
+            for part in actor.find_children("*","MeshInstance3D",true,false):
+                if part.has_meta("m02_fitted_panel"):
+                    fitted+=1
+                    if faction==-1:
+                        verify_closed_panel(part as MeshInstance3D)
+            check(fitted==(3 if lod==6 else (7 if lod==8 else 8)),"complete fitted glazing and trim")
             check(baseline.x>8 and baseline.y>100,"nonempty visible model")
             if faction==-1:
                 budgets.append(baseline)
