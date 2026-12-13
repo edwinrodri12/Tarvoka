@@ -114,10 +114,63 @@ static func _seat_debris(part:MeshInstance3D,deck:MeshInstance3D)->void:
         lower=minf(lower,(part.basis*bounds.get_endpoint(i)).y)
     part.position.y=deck.position.y+deck.get_aabb().end.y-lower-0.001
 
+# Replace the conspicuous rectangular D1+ marks with a shallow,
+# closed irregular paint-loss patch. Seat the inner plane inside the
+# real sidewall, and the outer plane just outside the faction band.
+static var _scar_meshes:Dictionary={}
+
+static func _scar_vertex(tool:SurfaceTool,p:Vector3)->void:
+    var center:bool=absf(p.y)+absf(p.z)<0.00001
+    tool.set_color(Color("#23292b") if center else Color("#70665b"))
+    tool.add_vertex(p)
+
+static func _scar_face(tool:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,outward:Vector3)->void:
+    _scar_vertex(tool,a)
+    if (b-a).cross(c-a).dot(outward)>0.0:
+        _scar_vertex(tool,c)
+        _scar_vertex(tool,b)
+    else:
+        _scar_vertex(tool,b)
+        _scar_vertex(tool,c)
+
+static func _scar(side:int)->ArrayMesh:
+    if _scar_meshes.has(side):
+        return _scar_meshes[side] as ArrayMesh
+    var outline:Array[Vector2]=[Vector2(-0.11,-0.09),Vector2(-0.08,-0.18),
+        Vector2(0.015,-0.20),Vector2(0.085,-0.13),Vector2(0.11,0.035),
+        Vector2(0.065,0.17),Vector2(-0.02,0.19),Vector2(-0.095,0.08)]
+    var inner:=PackedVector3Array()
+    var outer:=PackedVector3Array()
+    var s:float=float(side)
+    for p in outline:
+        inner.append(Vector3(-0.014*s,p.x,p.y))
+        outer.append(Vector3(0.006*s,p.x,p.y))
+    var tool:=SurfaceTool.new()
+    tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+    tool.set_smooth_group(-1)
+    for i in range(outline.size()):
+        var j:int=(i+1)%outline.size()
+        _scar_face(tool,Vector3(-0.014*s,0,0),inner[i],inner[j],Vector3(-s,0,0))
+        _scar_face(tool,Vector3(0.006*s,0,0),outer[i],outer[j],Vector3(s,0,0))
+        var normal:Vector3=(inner[i]+inner[j]+outer[i]+outer[j])*0.25
+        normal.x=0.0
+        _scar_face(tool,inner[i],outer[i],outer[j],normal)
+        _scar_face(tool,inner[i],outer[j],inner[j],normal)
+    tool.generate_normals()
+    var mesh:ArrayMesh=tool.commit()
+    _scar_meshes[side]=mesh
+    return mesh
+
 static func apply(root:Node3D)->void:
     if root.get_meta("m07_finish_candidate","")!="1.6-inspection" or root.has_meta("m07_damage_finish_candidate"):
         return
     var damage:Node3D=root.get_node("Buque/Dano")
+    var scar:=Art._mat(Color.WHITE,0.97,0.0)
+    scar.vertex_color_use_as_albedo=true
+    for side in [-1,1]:
+        var mark:MeshInstance3D=damage.get_node("Marca_%d"%side)
+        mark.mesh=_scar(side)
+        mark.material_override=scar
     var smoke:Node3D=damage.get_node("Humo")
     # Explicit translucent FX only. Remove the rigid opaque plume from the
     # inspection candidate. Four preallocated soft lobes follow existing
