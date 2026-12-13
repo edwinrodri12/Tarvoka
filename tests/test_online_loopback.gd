@@ -5,6 +5,8 @@ const Editor = preload("res://scripts/online/CommunityMapEditorV1.gd")
 const Gateway = preload("res://scripts/online/LocalMatchGatewayV1.gd")
 const Server = preload("res://scripts/online/LoopbackMatchServerV1.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
+const Durable = preload("res://scripts/online/DurableLocalMatchV1.gd")
+const Journal = preload("res://scripts/online/LocalMatchJournalV1.gd")
 
 func _order(revision: int, kind: String, args: Dictionary = {}) -> Dictionary:
     return {"version":1,"revision":revision,"kind":kind,"args":args}
@@ -109,6 +111,8 @@ func _initialize() -> void:
     assert(a["view"]["units"].size()==1 and a["view"]["units"][0]["id"]=="map_0")
     assert(b["view"]["units"].size()==1 and b["view"]["units"][0]["id"]=="map_1")
     assert(not a["view"].has("snapshot") and not b["view"].has("contacts"))
+    assert(a["view"]["terrain"][7][9]=="unknown" and b["view"]["terrain"][0][0]=="unknown")
+    assert(a["view"]["fog"][0][0]=="visible" and b["view"]["fog"][7][9]=="visible")
     var wrong := _exchange(server,port,_submit(tokens[1],"turn",0,"end_turn"))
     assert(not wrong.get("ok"))
     var move := _submit(tokens[0],"move",0,"move",{"unit":"map_0","x":1,"y":0})
@@ -131,5 +135,36 @@ func _initialize() -> void:
     assert(not _exchange(server,port,_submit(tokens[1],"again",3,"end_turn")).get("ok"))
     assert(_exchange(server,port,_view(tokens[0]))["view"]["revision"]==3)
     server.stop()
+    _check_journal(snapshot,tokens)
     print("PASS online loopback: two seats, split frames, replay, reconnect and editor")
     quit(0)
+
+func _check_journal(snapshot: String, tokens: Array) -> void:
+    # Random isolated files; never touch the game or existing player saves.
+    var prefix := "user://online_qa_" + Gateway.new_token()
+    var host = Durable.new()
+    assert(host.create(prefix,snapshot,tokens))
+    var journal = Journal.new(prefix)
+    assert(journal.load_latest()["generation"]==0)
+    var move := _submit(tokens[0],"disk-move",0,"move",{"unit":"map_0","x":1,"y":0})
+    var accepted: Dictionary = host.request(move)
+    assert(accepted.get("ok") and journal.load_latest()["generation"]==1)
+    assert(host.request(move)==accepted and journal.load_latest()["generation"]==1)
+    assert(not journal.commit(host.checkpoint(),0))
+    var resumed = Durable.new()
+    assert(resumed.recover(prefix,tokens))
+    assert(resumed.request(move)==accepted)
+    assert(resumed.request(_submit(tokens[0],"disk-end",1,"end_turn")).get("ok"))
+    assert(journal.load_latest()["generation"]==2)
+    # Simulate an interrupted write to the newest slot; previous complete
+    # generation must be readable. This is not a guarantee against bit rot.
+    var file := FileAccess.open(prefix+".0.json",FileAccess.WRITE)
+    assert(file!=null)
+    file.store_string("{truncated")
+    file.close()
+    assert(journal.load_latest()["generation"]==1)
+    var recovery = Durable.new()
+    assert(recovery.recover(prefix,tokens))
+    assert(recovery.request(move)==accepted)
+    for slot in range(2):
+        assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(prefix+"."+str(slot)+".json"))==OK)
