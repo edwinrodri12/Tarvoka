@@ -1,6 +1,8 @@
 extends Control
 
 const BoardScript = preload("res://scripts/ui/TouchBoard.gd")
+const AndroidRenderLifecycle = preload("res://scripts/ui/AndroidRenderLifecycle.gd")
+var _android_render_lifecycle = AndroidRenderLifecycle.new()
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const BattleReport = preload("res://scripts/ui/BattleReport.gd")
@@ -1833,6 +1835,27 @@ func _battle_summary_key()->int:
         board.selected_id,board.inspected_enemy_id,board.selected_factory_pos,
         board.inspected_cell,board.pending_order,board.threat_preview_enabled,
         board.compare_mode,board.compare_candidates,board.comparison_state_replaced()])
+
+# Keep the Android compatibility surface quiet through background/focus
+# transitions. This is a rendering-only hypothesis for EGL_BAD_SURFACE.
+# Do not force_draw, change scene visibility, pause AI, or reload the match.
+func _notification(what: int) -> void:
+    if OS.get_name() != "Android" or _android_render_lifecycle == null:
+        return
+    if what == NOTIFICATION_EXIT_TREE:
+        if _android_render_lifecycle.is_suspended():
+            RenderingServer.render_loop_enabled = _android_render_lifecycle.release(RenderingServer.render_loop_enabled)
+        return
+    if what not in [NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_APPLICATION_RESUMED,
+            NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_APPLICATION_FOCUS_IN]:
+        return
+    var before: bool = RenderingServer.render_loop_enabled
+    var was_suspended: bool = _android_render_lifecycle.is_suspended()
+    var after: bool = _android_render_lifecycle.apply_event(what,before)
+    if before != after:
+        RenderingServer.render_loop_enabled = after
+    if was_suspended != _android_render_lifecycle.is_suspended():
+        print("TARVOKA Android render lifecycle: ", "suspended" if _android_render_lifecycle.is_suspended() else "restored", " event=",what," enabled=",after)
 
 func _process(_delta: float) -> void:
     if board == null or status_label == null or unit_label == null:
