@@ -5,6 +5,8 @@ on:
       - '.github/workflows/android-lifecycle-diagnostics-host.yml'
       - 'tools/qa/android_lifecycle_diagnostics.py'
       - 'tools/qa/test_android_lifecycle_diagnostics.py'
+      - 'tools/qa/audit_android_egl_archives.py'
+      - 'tools/qa/test_audit_android_egl_archives.py'
 permissions:
   contents: read
 jobs:
@@ -23,3 +25,8 @@ jobs:
           python -m py_compile tools/qa/android_lifecycle_diagnostics.py tools/qa/test_android_lifecycle_diagnostics.py
           python -m unittest discover -s tools/qa -p 'test_android_lifecycle_diagnostics.py' -v
           python tools/qa/android_lifecycle_diagnostics.py --help
+      - name: Check matched EGL archive diagnostics without an emulator
+        run: |
+          python -m py_compile tools/qa/audit_android_egl_archives.py tools/qa/test_audit_android_egl_archives.py
+          python -m unittest discover -s tools/qa -p 'test_audit_android_egl_archives.py' -v
+          python tools/qa/audit_android_egl_archives.py --help
