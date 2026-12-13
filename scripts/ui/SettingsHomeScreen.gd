@@ -10,8 +10,12 @@ signal setting_requested(key: String)
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Backdrop = preload("res://scripts/ui/GameUiBackdrop.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
+const SfxMixer = preload("res://scripts/audio/SfxMixerV1.gd")
 
-const TAB_NAMES := ["PANTALLA","RENDIMIENTO","CONTROLES","INFORMACIÓN"]
+const TAB_NAMES := ["PANTALLA","RENDIMIENTO","CONTROLES","INFORMACIÓN","SONIDO"]
+var sound_panel: VBoxContainer
+var sound_levels: Dictionary={}
+var sound_labels: Dictionary={}
 var category_buttons: Array[Button] = []
 var setting_buttons: Dictionary = {}
 var category_index := 0
@@ -121,6 +125,23 @@ func _ready() -> void:
         primary.add_child(button)
         setting_buttons[key] = button
 
+    sound_panel=VBoxContainer.new()
+    sound_panel.add_theme_constant_override("separation",12)
+    primary.add_child(sound_panel)
+    for key in ["effects","ambience"]:
+        var label: Label=_label(sound_panel,"",16,Chrome.TEXT)
+        var slider:=HSlider.new()
+        slider.name="Volumen_"+key
+        slider.min_value=0
+        slider.max_value=100
+        slider.step=5
+        slider.custom_minimum_size.y=46
+        slider.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+        slider.set_value_no_signal(SfxMixer.level(key))
+        sound_panel.add_child(slider)
+        sound_levels[key]=slider
+        sound_labels[key]=label
+        slider.value_changed.connect(_sound_level_changed.bind(key))
     info_panel = PanelContainer.new()
     info_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     info_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -181,6 +202,13 @@ func sync_from(board: Control, minimap_preference: bool) -> void:
     _current["minimap_enabled"] = minimap_preference
     _refresh()
 
+func _sound_level_changed(value: float,key: String) -> void:
+    if not SfxMixer.set_level(key,int(value)):
+        footer_note.text="No se pudo guardar el volumen."
+    else:
+        footer_note.text="LOS CAMBIOS SE GUARDAN AUTOMÁTICAMENTE"
+    _refresh()
+
 func _press_setting(key: String) -> void:
     if key not in ["isometric","battery_saver","minimap_enabled","ai_detailed"]:
         return
@@ -198,12 +226,13 @@ func _change_category(index: int) -> void:
 func _refresh() -> void:
     if section_heading == null or setting_buttons.is_empty():
         return
-    var titles := ["VISUALIZACIÓN TÁCTICA","RENDIMIENTO","CONTROLES","ACERCA DEL JUEGO"]
+    var titles := ["VISUALIZACIÓN TÁCTICA","RENDIMIENTO","CONTROLES","ACERCA DEL JUEGO","EFECTOS DE SONIDO"]
     var subtitles := [
         "Dos ajustes reales que se conservan al reiniciar TARVOKA.",
         "Reduce el consumo sin modificar turnos ni reglas.",
         "Resumen de controles disponibles en batalla.",
-        "Información del estado actual del proyecto."
+        "Información del estado actual del proyecto.",
+        "Ajusta los efectos tácticos y ambientales por separado."
     ]
     section_heading.text = titles[category_index]
     section_caption.text = subtitles[category_index]
@@ -213,6 +242,10 @@ func _refresh() -> void:
     setting_buttons["minimap_enabled"].visible = display
     setting_buttons["battery_saver"].visible = power
     setting_buttons["ai_detailed"].visible = power
+    sound_panel.visible=category_index==4
+    for key in sound_levels:
+        sound_levels[key].set_value_no_signal(SfxMixer.level(key))
+        sound_labels[key].text=("%s · %d%%" % ["EFECTOS" if key=="effects" else "AMBIENTE",SfxMixer.level(key)])
     setting_buttons["ai_detailed"].text = "TURNO ENEMIGO   ·   %s" % ("DETALLADO" if bool(_current["ai_detailed"]) else "RÁPIDO")
     setting_buttons["isometric"].text = "VISTA DE BATALLA   ·   %s" % (
         "ISOMÉTRICA" if bool(_current["isometric"]) else "CLÁSICA")
@@ -241,6 +274,10 @@ func _refresh() -> void:
             + "Las órdenes requieren confirmación antes de ejecutarse.\n\n"
             + "Usa los controles del mapa para acercar, alejar y centrar la cámara.")
         secondary_badges.text = "Personalización de controles: aún no disponible"
+    elif category_index==4:
+        detail_heading.text="MEZCLA DE AUDIO"
+        detail_copy.text="Efectos: unidades, disparos, impactos y acciones. Ambiente: lluvia, nieve y truenos.\n\n0% silencia el grupo correspondiente."
+        secondary_badges.text="Preferencias independientes de las partidas y de la música."
     else:
         detail_heading.text = "TARVOKA · DESARROLLO"
         detail_copy.text = ("Juego original de estrategia militar por turnos.\n"

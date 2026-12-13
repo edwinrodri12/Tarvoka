@@ -6,6 +6,7 @@ class_name TarvokaAPCWeaponAudioV8
 # Generated once, shared by all 8 faction variants; NO file downloads,
 # subscriptions, microphone access, per-frame synthesis or extra combat hits.
 const Burst = preload("res://scripts/ui/APCMachineGunV7.gd")
+const Mixer = preload("res://scripts/audio/SfxMixerV1.gd")
 const FLAG := "tarvoka_apc_weapon_audio_v8"
 const PLAYER_NAME := "P06V8_SonidoMetralladora"
 const STREAM_KEY := "tarvoka_apc_audio_player_v8"
@@ -62,6 +63,8 @@ static func prepare(model: Node3D) -> bool:
     var player:=AudioStreamPlayer.new()
     player.name=PLAYER_NAME
     player.stream=_wave()
+    Mixer.ensure()
+    player.bus=Mixer.SFX
     player.volume_db=-7.0
     player.max_polyphony=1
     player.autoplay=false

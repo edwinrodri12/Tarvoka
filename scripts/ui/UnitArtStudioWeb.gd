@@ -9,6 +9,11 @@ const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Factions = preload("res://scripts/ui/VisualStyle.gd")
 const TankDamage = preload("res://scripts/ui/TankDamage3D.gd")
 const TankRig = preload("res://scripts/ui/TankVisualRig3D.gd")
+const StudioSfxPlayer = preload("res://scripts/audio/SfxPlayerV1.gd")
+const StudioSfxClock = preload("res://scripts/audio/SfxRigClockV1.gd")
+var _studio_sfx_player: Node
+var _studio_sfx_clock := StudioSfxClock.new()
+var _studio_sfx_epoch: int=-1
 
 var model_root: Node3D
 var preview: SubViewport
@@ -36,8 +41,33 @@ var _touches: Dictionary = {}
 func _ready() -> void:
     name = "TARVOKA_3D_ArtStudio"
     set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    _studio_sfx_player=StudioSfxPlayer.new()
+    add_child(_studio_sfx_player)
     _construct()
     _display_role("tank")
+
+func _sfx_preview_begin(role: String, kind: String, seconds: float) -> void:
+    if not is_instance_valid(_studio_sfx_player):
+        return
+    _studio_sfx_player.stop_all()
+    _studio_sfx_epoch=_studio_sfx_player.scope_epoch()
+    _studio_sfx_clock.begin(role,kind,seconds)
+    _sfx_preview_tick(0.0)
+
+func _sfx_preview_tick(progress: float) -> void:
+    if not is_instance_valid(_studio_sfx_player):
+        return
+    if not is_visible_in_tree() or _studio_sfx_player.scope_epoch()!=_studio_sfx_epoch:
+        _studio_sfx_clock.cancel()
+        return
+    for event in _studio_sfx_clock.advance(progress):
+        _studio_sfx_player.play_cue(str(event["cue"]),float(event["gain"]),float(event.get("seconds",0.0)))
+
+func _sfx_preview_cancel() -> void:
+    _studio_sfx_epoch=-1
+    _studio_sfx_clock.cancel()
+    if is_instance_valid(_studio_sfx_player):
+        _studio_sfx_player.stop_all()
 
 func _title(parent: Node, content: String, font_size: int = 17) -> Label:
     var l := Label.new()
@@ -168,7 +198,9 @@ func _construct() -> void:
     _add_paired(column,"Orugas",func(): _play("move"),
         "Disparo",func(): _play("attack"))
     _add_paired(column,"Recibir impacto",func(): _play("damaged"),
-        "Detener",_stop_animation)
+        "Detener",func():
+            _sfx_preview_cancel()
+            _stop_animation())
 
     _title(column,"CONDICION DEL TANQUE",12)
     damage_picker = OptionButton.new()
@@ -192,6 +224,7 @@ func _version_text() -> String:
     return "Vista técnica local · sin instalar APK"
 
 func _display_role(role: String) -> void:
+    _sfx_preview_cancel()
     if not Models.supports(role):
         return
     _stop_animation()
@@ -270,6 +303,7 @@ func _play(kind: String) -> void:
         return
     _animation = kind
     _animation_time = 0.0
+    _sfx_preview_begin(_role,kind,TankRig.MOVE_DURATION if kind=="move" else TankRig.SHOT_DURATION)
     TankRig.pose(model_root,kind,0.0,Vector2i(1,-1))
     TankDamage.apply_stage(model_root,TankDamage.current_stage(model_root))
 
@@ -293,6 +327,7 @@ func _process(delta: float) -> void:
     var duration: float = TankRig.MOVE_DURATION if _animation == "move" else TankRig.SHOT_DURATION
     var ratio: float = minf(_animation_time/maxf(0.01,duration),1.0)
     TankRig.pose(model_root,_animation,ratio,Vector2i(1,-1))
+    _sfx_preview_tick(ratio)
     TankDamage.apply_stage(model_root,TankDamage.current_stage(model_root))
     if ratio >= 1.0:
         _stop_animation()

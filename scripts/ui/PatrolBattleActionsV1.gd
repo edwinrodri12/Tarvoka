@@ -5,6 +5,8 @@ class_name TarvokaPatrolBattleActionsV1
 # battle model. No game state, no spawned units, no additional mesh.
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
 const FLAG := "tarvoka_m01_live_battle_action"
+const SfxLease=preload("res://scripts/audio/SfxNativeLeaseV1.gd")
+var _sfx_lease:=SfxLease.new()
 const MOVE_TIME: float=0.85
 const ATTACK_TIME: float=0.95
 const SINK_TIME: float=1.7
@@ -138,7 +140,15 @@ func play(unit_id: String,kind: String,from_position: Vector3,
     advance(0.0)
     return true
 
+func bind_confirmed_sfx(audio: Node, owner: Control) -> void:
+    if active() and _sfx_lease.bind(audio,owner) and _kind=="move":
+        _sfx_lease.loop("boat_light",-20.0,MOVE_TIME)
+
+func _exit_tree() -> void:
+    _sfx_lease.cancel()
+
 func advance(delta: float) -> void:
+    _sfx_lease.live()
     if not is_finite(delta) or delta<0.0:
         return
     if not active():
@@ -156,6 +166,8 @@ func advance(delta: float) -> void:
         t=0.10
         _elapsed=duration*t
     if _kind=="attack" and t>0.02 and t<0.20:
+        if not _attack_flash_shown:
+            _sfx_lease.cue("mounted_mg",-13.0)
         _attack_flash_shown=true
     if _kind=="move":
         _model.position=_start.lerp(_end,t*t*(3.0-2.0*t))
@@ -165,6 +177,7 @@ func advance(delta: float) -> void:
         stop()
 
 func stop() -> void:
+    _sfx_lease.cancel()
     if active():
         _model.position=_end
         _model.rotation.y=_rest_yaw
@@ -211,6 +224,14 @@ func play_wreck(wreck: Node3D) -> bool:
 # Transfer only during a confirmed order's visual rebuild. The original
 # viewer and public cell are controller bookkeeping, not tactical metadata.
 # The caller owns detached nodes until a new controller accepts them.
+func bind_confirmed_wreck_sfx(model: Node3D,audio: Node,owner: Control) -> void:
+    for entry in _wrecks:
+        if entry.get("model")==model and not entry.has("sfx_wreck"):
+            var lease:=SfxLease.new()
+            if lease.bind(audio,owner):
+                entry["sfx_wreck"]=lease
+            return
+
 func take_wrecks_for_refresh() -> Array[Dictionary]:
     var carried: Array[Dictionary]=[]
     var scene: Node=get_parent()
@@ -283,6 +304,10 @@ func advance_wrecks(delta: float) -> void:
             elapsed=SINK_TIME*0.5
         var phase: float=clampf(elapsed/SINK_TIME,0.0,1.0)
         Models.set_patrol_damage(wreck,4,phase)
+        var cells: Dictionary=get_parent().get_meta("public_cells",{}) if get_parent()!=null else {}
+        var public_cell: Dictionary=cells.get(entry["cell"],{})
+        if entry.has("sfx_wreck") and bool(public_cell.get("visible",false)) and int(get_parent().get_meta("viewer",-1))==int(entry["viewer"]):
+            entry["sfx_wreck"].once_at(phase,0.24,"sinking_hull",-15.0)
         if phase>=1.0:
             # Remove from the scene immediately; no ghost/selection target
             # remains for subsequent orders. Queue destruction safely.
@@ -312,6 +337,16 @@ func play_hit(unit_id: String, delay: float=0.0) -> bool:
     _hits.append({"model":model,"elapsed":-clampf(delay,0.0,ATTACK_TIME),"started":false})
     set_process(true)
     return true
+
+func bind_confirmed_hit_sfx(id: String,audio: Node,owner: Control,cue: String) -> void:
+    for entry in _hits:
+        var model: Variant=entry.get("model")
+        if is_instance_valid(model) and str(model.name)=="Unidad3D_"+id and not bool(entry["started"]) and not entry.has("sfx"):
+            var lease:=SfxLease.new()
+            if lease.bind(audio,owner):
+                entry["sfx"]=lease
+                entry["cue"]=cue
+            return
 
 func hit_count() -> int:
     return _hits.size()
@@ -350,6 +385,9 @@ func advance_hits(delta: float,primary_id: int=0,primary_consumed: float=0.0) ->
         # Present an actual impact frame before allowing cleanup, even
         # when a slow frame has crossed the entire intended effect window.
         if not bool(entry["started"]):
+            if entry.has("sfx"):
+                entry["sfx"].cue(str(entry["cue"]),-12.0)
+                entry["sfx"].cancel()
             entry["started"]=true
             elapsed=clampf(elapsed,HIT_TIME*0.08,HIT_TIME*0.12)
             entry["elapsed"]=elapsed
