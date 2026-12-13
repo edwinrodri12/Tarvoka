@@ -7,6 +7,8 @@ const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
 const MAX_VOICES := 8
 # Actual playback evidence only; never emitted by the headless no-audio path.
 signal cue_started(cue: String)
+# Accepted request diagnostic also works headless; never means audible output.
+signal cue_requested(cue: String)
 var enabled := true
 var _voices: Array[AudioStreamPlayer] = []
 var _next := 0
@@ -36,6 +38,9 @@ func _ready() -> void:
 func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> void:
     if not enabled or not _active or _suspended or cue.is_empty() or _voices.is_empty():
         return
+    if not Bank.SPECS.has(cue):
+        return
+    cue_requested.emit(cue)
     if DisplayServer.get_name()=="headless":
         return
     var stream: AudioStreamWAV=Bank.clip(cue)

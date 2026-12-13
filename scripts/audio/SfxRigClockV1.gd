@@ -35,7 +35,8 @@ static func markers(role: String, action: String) -> Array[Dictionary]:
     elif role=="tank":
         match action:
             "attack": out=[{"at":0.0,"cue":"tank_cannon","gain":-10.0}]
-            "damaged": out=[{"at":0.0,"cue":"impact_metal","gain":-12.0}]
+            "damaged","hit_bullet": out=[{"at":0.0,"cue":"impact_metal","gain":-12.0}]
+            "hit_explosion","hit_explosive": out=[{"at":0.0,"cue":"explosion_heavy","gain":-12.0}]
             "move": out=[{"at":0.0,"cue":"engine_tracked","gain":-20.0,"loop":true}]
     elif role=="bomber":
         match action:
