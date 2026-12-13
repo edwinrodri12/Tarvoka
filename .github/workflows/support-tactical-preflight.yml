@@ -30,7 +30,7 @@ jobs:
           test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
           out=build/qa/support-tactical-preflight
           mkdir -p "$out"
-          sha256sum scripts/ui/G15*.gd scripts/ui/G16*.gd scripts/ui/UnitModels3D.gd scripts/ui/BattleTerrain3D.gd scripts/core/ModernArsenal.gd tests/diagnose_support_tactical_art.gd > "$out/source.sha256"
+          sha256sum scripts/ui/G15*.gd scripts/ui/G16*.gd scripts/ui/UnitModels3D.gd scripts/ui/BattleTerrain3D.gd scripts/core/ModernArsenal.gd tests/diagnose_support_tactical_art.gd tests/diagnose_support_tactical_stages.gd > "$out/source.sha256"
           timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
           timeout 900s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/diagnose_support_tactical_art.gd 2>&1 | tee "$out/native.log"
@@ -69,6 +69,68 @@ jobs:
               frames[name]=hashlib.sha256(f.read_bytes()).hexdigest()
           (p/'independent.json').write_text(json.dumps({'source_commit':r['source_commit'],'diagnosis_only':True,'metrics':summary,'png_sha256':frames},indent=2)+'\n')
           print('PASS independent support factory matrix and 15 PNG receipts')
+          PY
+      - name: Compare authored layer prefixes against full factories
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
+          out=build/qa/support-tactical-preflight
+          timeout 900s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/diagnose_support_tactical_stages.gd 2>&1 | tee "$out/stages.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/stages.log"; then exit 1; fi
+          grep -F 'PASS SUPPORT TACTICAL STAGE SWEEP:' "$out/stages.log"
+          sha256sum -c "$out/source.sha256"
+          /usr/bin/python3 - <<'PY'
+          import hashlib,json,math,statistics,os
+          from pathlib import Path
+          from PIL import Image
+          p=Path('build/qa/support-tactical-preflight')
+          r=json.loads((p/'stages.json').read_text())
+          b=json.loads((p/'receipt.json').read_text())
+          assert r['source_commit']==b['source_commit']==os.environ['TARVOKA_QA_SOURCE']
+          assert r['diagnosis_only'] is True and r['failures']==0
+          stages={'G15':[1,4,5,8,11],'G16':[1,3,4,6]}
+          expected={(c,s,f) for c,ss in stages.items() for s in ss for f in range(-1,8)}
+          assert len(r['records'])==81 and {(x['code'],x['stage'],x['faction']) for x in r['records']}==expected
+          baseline={(v['code'],v['lod'],v['faction']):v for v in b['records']}
+          groups={}
+          expected_png=set()
+          for v in r['records']:
+              c,s,f=v['code'],v['stage'],v['faction']
+              action,damage=('jam','damage') if c=='G15' else ('resupply','hit')
+              assert set(v['poses'])=={'move',action,damage}
+              for m in [v['idle']]+[q['geometry'] for q in v['poses'].values()]:
+                  assert 0<m['visible_triangles']<=m['allocated_triangles']
+                  assert 0<m['visible_mesh_nodes']<=m['allocated_mesh_nodes']
+                  assert all(math.isfinite(n) for n in m['conservative_world_min']+m['conservative_world_max'])
+                  assert 0<m['fit_factor_90pct_tile']<=1
+              assert all(type(q['restored']) is bool for q in v['poses'].values())
+              full=s==stages[c][-1]
+              assert v['full_factory'] is full
+              if full:
+                  old=baseline[c,6 if c=='G15' else 8,f]['idle']
+                  for k in ('visible_triangles','visible_mesh_nodes','visible_surfaces','allocated_triangles'):
+                      assert v['idle'][k]==old[k],(c,f,k)
+              groups.setdefault((c,s),[]).append(v)
+              if f==0:
+                  expected_png.update(f"stage-{c.lower()}-v{s:02d}-{pose}.png" for pose in ('idle',action,damage))
+          assert len(r['captures'])==27 and set(r['captures'])==expected_png
+          hashes={}
+          for name in sorted(expected_png):
+              f=p/name
+              with Image.open(f) as im:
+                  assert im.size==(960,720)
+                  assert len(im.convert('RGB').getcolors(maxcolors=960*720))>128
+              hashes[name]=hashlib.sha256(f.read_bytes()).hexdigest()
+          summary={}
+          for (c,s),vs in groups.items():
+              full=groups[c,stages[c][-1]]
+              tri=statistics.median(v['idle']['visible_triangles'] for v in vs)
+              full_tri=statistics.median(v['idle']['visible_triangles'] for v in full)
+              summary[f'{c}-v{s:02d}']={'variants':len(vs),'median_visible_triangles':tri,'median_visible_nodes':statistics.median(v['idle']['visible_mesh_nodes'] for v in vs),'triangle_ratio_to_full':tri/full_tri,'minimum_fit':min(v['idle']['fit_factor_90pct_tile'] for v in vs),'restored_poses':sum(q['restored'] for v in vs for q in v['poses'].values()),'pose_observations':27,'median_factory_us':statistics.median(v['construction_us'] for v in vs)}
+          (p/'stage-independent.json').write_text(json.dumps({'source_commit':r['source_commit'],'diagnosis_only':True,'metrics':summary,'png_sha256':hashes},indent=2)+'\n')
+          print('PASS 81 stage records, 243 pose observations, 18 exact full factory controls and 27 PNG receipts')
+          print(json.dumps(summary,sort_keys=True))
           PY
       - uses: actions/upload-artifact@v4
         if: always()
