@@ -1,0 +1,96 @@
+name: Workshop integrated correction and feedback
+on:
+  push:
+    branches: ['qa/workshop-integration-20261213']
+    paths:
+      - 'backend/postgres/**'
+      - '.github/workflows/workshop-integration.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: workshop-integrated-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  local-contracts:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check migration delimiters before any database operations
+        run: python3 backend/postgres/check_sql_delimiters.py backend/postgres/00[1-8]_*.sql backend/postgres/test_workshop*.sql
+      - name: Verify Python contracts
+        run: |
+          python3 -m venv /tmp/workshop-venv
+          /tmp/workshop-venv/bin/pip install -r backend/postgres/requirements-auth-qa.txt
+          cd backend/postgres
+          /tmp/workshop-venv/bin/python -m unittest -v test_map_admission test_workshop_service test_workshop_http test_http_adapter test_match_service test_boundary_hardening test_workshop_client_http test_workshop_feedback test_sql_delimiters
+  database:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local_workshop_qa_only
+          POSTGRES_DB: tarvoka_workshop_qa
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: local_workshop_qa_only
+      PGDATABASE: tarvoka_workshop_qa
+    steps:
+      - uses: actions/checkout@v4
+      - name: Initialize corrected isolated schema
+        id: schema
+        run: |
+          set -euo pipefail
+          python3 backend/postgres/check_sql_delimiters.py backend/postgres/00[1-8]_*.sql backend/postgres/test_workshop*.sql
+          psql -X -v ON_ERROR_STOP=1 -c 'CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS; CREATE ROLE tarvoka_workshop_reviewer NOLOGIN;'
+          for migration in backend/postgres/00[1-8]_*.sql; do
+            psql -X -v ON_ERROR_STOP=1 -f "$migration"
+          done
+      - name: Verify existing moderation and catalogue
+        if: ${{ !cancelled() && steps.schema.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          psql -X -At -v ON_ERROR_STOP=1 -f backend/postgres/test_workshop_submissions.sql | tee /tmp/workshop-sql.log
+          grep -Fx 'PASS Workshop SQL: role separation, moderation, immutable downloads, deduplication and quotas' /tmp/workshop-sql.log
+      - name: Verify rating/report permissions and quota
+        if: ${{ !cancelled() && steps.schema.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          psql -X -At -v ON_ERROR_STOP=1 -f backend/postgres/test_workshop_feedback.sql | tee /tmp/workshop-feedback.log
+          grep -Fx 'PASS Workshop feedback SQL: privacy, aggregates, moderation, quota and replay' /tmp/workshop-feedback.log
+      - name: Prepare Python and native engine
+        id: runtime
+        if: ${{ !cancelled() && steps.schema.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/workshop-venv
+          /tmp/workshop-venv/bin/pip install 'psycopg[binary]==3.2.3' -r backend/postgres/requirements-auth-qa.txt
+          curl --fail --location --retry 3 -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Verify concurrent feedback transactions
+        if: ${{ !cancelled() && steps.runtime.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          timeout 90s /tmp/workshop-venv/bin/python backend/postgres/test_workshop_feedback_race.py | tee /tmp/workshop-race.log
+          grep -Fx 'PASS Workshop feedback race: exact vote replay, aggregate integrity, private report deduplication and revocation' /tmp/workshop-race.log
+      - name: Verify corrected real Godot and PostgreSQL publication lifecycle
+        if: ${{ !cancelled() && steps.runtime.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=5s 180s /tmp/workshop-venv/bin/python backend/postgres/test_workshop_joint.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --root . 2>&1 | tee /tmp/workshop-joint.log
+          grep -Fx 'PASS Workshop joint: real Godot admission, PostgreSQL moderation, pagination and concurrent withdrawal' /tmp/workshop-joint.log
+          grep -Fx 'PASS Workshop signed HTTP: large upload, private owner list, approval, download and withdrawal' /tmp/workshop-joint.log
