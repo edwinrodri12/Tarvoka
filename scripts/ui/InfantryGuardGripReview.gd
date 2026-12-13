@@ -140,8 +140,35 @@ static func pose(model: Node3D,kind: String,progress: float,heading: Vector2i=Ve
     var parts: Dictionary=_parts(model)
     if parts.is_empty() or not model.has_meta(FLAG):
         return false
+    var soldier:Node3D=model.find_child("Infanteria_3D",true,false) as Node3D
+    if not is_instance_valid(soldier):return false
     var before: Dictionary=_pose_snapshot(model)
-    if Family.pose(model,kind,progress,heading) and Finish.pose(model,kind,progress) and _sync(parts):
+    # A hit's roll is transient. The base family resets yaw and vertical
+    # position but not roll, so an interrupted hit otherwise contaminates
+    # a subsequent idle, move or attack. Only this explicit Guard rig
+    # changes; other infantry roles keep their existing animation path.
+    var was_destroyed:bool=Family.damage_stage(model)>=4
+    var fallen_yaw:float=soldier.rotation_degrees.y
+    soldier.rotation_degrees.z=0.0
+    # At D4, a late movement/attack notification must not animate a corpse
+    # or show a shot/casing. Keep the original requested action only while
+    # living, including the damage action that first advances the stage.
+    var visual_kind:String="idle" if was_destroyed else kind
+    var visual_progress:float=0.0 if was_destroyed else progress
+    if not Family.pose(model,visual_kind,visual_progress,heading):
+        _rollback(model,before)
+        return false
+    if not was_destroyed and Family.damage_stage(model)>=4:
+        # Re-enter the existing family fallen rest in this same frame.
+        # It uses the newly reached damage stage and resets torso/legs.
+        visual_kind="idle"
+        visual_progress=0.0
+        if not Family.pose(model,visual_kind,visual_progress,heading):
+            _rollback(model,before)
+            return false
+    if was_destroyed:
+        soldier.rotation_degrees.y=fallen_yaw
+    if Finish.pose(model,visual_kind,visual_progress) and _sync(parts):
         return true
     _rollback(model,before)
     return false

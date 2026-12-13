@@ -1,0 +1,62 @@
+name: TARVOKA Guard integrated footwear and body review
+on:
+  push:
+    branches: ['staging/guard-footwear-integrated-20261213', 'staging/guard-full-visual-reconciled-20261213']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Exact integrated import and full native regressions
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
+          out=build/qa/guard-footwear-integrated
+          mkdir -p "$out"
+          sha256sum scripts/ui/InfantryGuard*.gd scripts/ui/BastionStudioAdapter.gd tests/test_guard*.gd > "$out/source.sha256"
+          timeout 240s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          for name in body_bank_integrity body_resource_budget full_body_budget leg_panel_review uniform_textile_review knee_badge_review boot_upper_review toe_cap_review footwear_integrated; do
+            timeout 420s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/test_guard_$name.gd" 2>&1 | tee "$out/$name.log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/$name.log"; then exit 1; fi
+            grep -Fq 'PASS GUARD ' "$out/$name.log"
+          done
+          sha256sum -c "$out/source.sha256"
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          from PIL import Image,ImageChops
+          q=Path('build/qa')
+          for folder in ('guard-body-bank-integrity','guard-body-resource-budget','guard-full-body-budget','guard-leg-panel','guard-uniform-textile','guard-knee-badge','guard-boot-upper','guard-toe-cap','guard-footwear-integrated'):
+              r=json.loads((q/folder/'receipt.json').read_text())
+              assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0,folder
+              if folder=='guard-footwear-integrated':
+                  assert [x['faction'] for x in r['rows']]==list(range(8))
+                  assert all(x['states']==1024 and x['transitions']==1024 and x['layers']==10 and x['tracked']==72 and x['retained']==0 and x['texture_bytes']==1682065 and x['toe_triangle_delta']<=0 and x['full_triangle_delta']==308+x['toe_triangle_delta'] for x in r['rows'])
+                  print('8192 combined states verified',r['rows'])
+              if folder in ('guard-leg-panel','guard-uniform-textile','guard-knee-badge','guard-boot-upper','guard-toe-cap'):
+                  for path in (q/folder).glob('*_original.png'):
+                      a,b,c=[Image.open(x).convert('RGBA') for x in (path,Path(str(path).replace('_original.png','_candidate.png')),Path(str(path).replace('_original.png','_restored.png')))]
+                      assert a.tobytes()==c.tobytes() and a.tobytes()!=b.tobytes(),path
+                  print('exact rendered restoration',folder)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guard-footwear-integrated
+          path: build/qa/guard-*/
+          if-no-files-found: error

@@ -1,0 +1,66 @@
+name: TARVOKA three Guard PBR controls and seventh A08 mode shared native QA
+on:
+  push:
+    branches: ['staging/guard-three-pbr-a08-seven-20261210']
+    paths:
+      - 'tests/test_guard_three_pbr_a08_seven.gd'
+      - '.github/workflows/guard-three-pbr-a08-seven-qa.yml'
+      - 'scripts/ui/BastionStudioAdapter.gd'
+      - 'scripts/ui/InfantryGuardHelmetPanelReview.gd'
+      - 'scripts/ui/InfantryGuardEarPanelReview.gd'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Verify live role isolation and all three Guard PBR surfaces
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
+          out=build/qa/guard-three-pbr-a08-seven
+          mkdir -p "$out"
+          sha256sum scripts/ui/BastionStudioAdapter.gd scripts/ui/InfantryGuardHelmetPanelReview.gd scripts/ui/InfantryGuardEarPanelReview.gd scripts/ui/InfantryGuardMaskStudioModes.gd scripts/ui/A08VentralServiceReview.gd tests/test_guard_three_pbr_a08_seven.gd > "$out/source.sha256"
+          timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          timeout 360s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_guard_three_pbr_a08_seven.gd 2>&1 | tee "$out/native.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/native.log"; then exit 1; fi
+          grep -Fq 'PASS GUARD THREE PBR A08 SEVEN JOINT' "$out/native.log"
+          sha256sum -c "$out/source.sha256"
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          from PIL import Image
+          p=Path('build/qa/guard-three-pbr-a08-seven')
+          r=json.loads((p/'receipt.json').read_text())
+          assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
+          assert r['retired']==32 and r['retained']==0 and r['private_retained']==0
+          assert [x['faction'] for x in r['rows']]==list(range(8))
+          assert all(x['guard_triangles']==5804 and x['a08_wing']==4988 and x['a08_ventral']==5116 and x['resources']>=16 and x['released'] and x['receipt_fields']==8 for x in r['rows'])
+          expected={f'{name}_{layout}.png' for layout in ('desktop','mobile') for name in ('guard_base','guard_three','wing','ventral','wing_restored')}
+          assert {x.name for x in p.glob('*.png')}==expected
+          for layout in ('desktop','mobile'):
+              def load(name):
+                  with Image.open(p/f'{name}_{layout}.png') as im:return im.convert('RGBA').tobytes()
+              assert load('guard_base')!=load('guard_three')
+              assert load('wing')!=load('ventral') and load('wing')==load('wing_restored')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guard-three-pbr-a08-seven
+          path: build/qa/guard-three-pbr-a08-seven/
+          if-no-files-found: error

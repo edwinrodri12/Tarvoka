@@ -42,6 +42,9 @@ var camera: Camera3D
 var inspection: Label
 var stats_label: Label
 var _scene: Node3D
+var _guard_body_review_enabled:bool=false
+var _guard_body_review_receipt:Dictionary={}
+var _guard_camera_default_far:float=4000.0
 # Android visual-only optimization. Web and desktop default to the existing path.
 var _engineer_index = EngineerIndexController.new()
 var _engineer_index_enabled: bool = OS.has_feature("android")
@@ -143,6 +146,7 @@ func _ready() -> void:
     camera = Camera3D.new()
     camera.name = "CamaraBatalla3D"
     camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+    _guard_camera_default_far=camera.far
     preview.add_child(camera)
     camera.current = true
 
@@ -862,6 +866,18 @@ func engineer_index_receipt() -> Dictionary:
 func _exit_tree() -> void:
     _engineer_index.close()
 
+# Orthographic depth resolution depends on the near/far interval. Scope a
+# tighter far plane to the detached Guard review; never change live gameplay.
+# The enclosing sphere includes every cell plus margin for raised scenery,
+# and accounts for panning away from the board. Fall back on invalid input.
+static func guard_review_far(eye:Vector3,dims:Vector2i,default_far:float)->float:
+    if dims.x<=0 or dims.y<=0 or not eye.is_finite() or not is_finite(default_far) or default_far<=0.0:
+        return default_far
+    var extent:=Vector3(float(dims.x)*Terrain.CELL*0.5,16.0,float(dims.y)*Terrain.CELL*0.5)
+    var center:=Vector3(extent.x-Terrain.CELL*0.5,0.0,extent.z-Terrain.CELL*0.5)
+    var bound:float=eye.distance_to(center)+extent.length()+2.0*Terrain.CELL
+    return minf(default_far,maxf(32.0,ceilf(bound)))
+
 func _refresh_camera() -> void:
     if camera == null:
         return
@@ -869,6 +885,7 @@ func _refresh_camera() -> void:
     var direction := Vector3(sin(_yaw),0,cos(_yaw))
     camera.position = _look_at+direction*_camera_size*0.64+Vector3.UP*_camera_size*0.83
     camera.look_at(_look_at,Vector3.UP)
+    camera.far=guard_review_far(camera.position,_dims,_guard_camera_default_far) if _guard_body_review_enabled else _guard_camera_default_far
     _sync_3d_radar_footprint()
 
 # Project the actual viewport corners onto the public reference ground
@@ -928,7 +945,7 @@ func _focus_for_selected(state: Dictionary, selected_id: String) -> Vector2i:
     return Vector2i(_dims.x/2,_dims.y/2)
 
 func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 0,
-        show_ranges: bool = true) -> bool:
+        show_ranges: bool = true, guard_body_review:bool=false) -> bool:
     # Reject invalid maps before modifying any displayed scene or pending order.
     var terrain: Variant = state.get("terrain",[])
     if not terrain is Array or not Rules.valid_terrain(terrain) or not state.get("units",[]) is Array:
@@ -963,7 +980,11 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     if is_instance_valid(_scene):
         _scene.free()
     _scene = null
-    var model: Node3D = Terrain.build(state,public_selection,_viewing_side)
+    # Explicit detached inspection only. Existing live-game callers retain
+    # their original factory path and cost; no setting is written to saves.
+    _guard_body_review_enabled=guard_body_review
+    _guard_body_review_receipt={}
+    var model: Node3D = Terrain.build(state,public_selection,_viewing_side,true,true,true,true,true,true) if guard_body_review else Terrain.build(state,public_selection,_viewing_side)
     if model == null:
         _selected_cell = Vector2i(-1,-1)
         _dims = Vector2i.ZERO
@@ -1912,6 +1933,10 @@ func inspect_cell(cell: Vector2i, recenter: bool = true) -> bool:
     if not selected_friendly.is_empty():
         _selected_hint_unit_id = selected_friendly
         _refresh_ranges()
+    elif _guard_body_review_enabled:
+        # Detached art follows the inspected cell, not the retained order/range
+        # hint. Clear an old PBR owner on an empty or nonfriendly cell.
+        _sync_guard_body_inspection()
     var tile: Dictionary = _cells[cell]
     var kind: String = str(tile.get("kind","unknown"))
     var label_text: String = "No explorada" if kind=="unknown" else kind.capitalize()
@@ -1952,7 +1977,15 @@ func _friendly_unit_at(cell: Vector2i) -> String:
             return str(unit.get("id",""))
     return ""
 
+func guard_body_review_receipt()->Dictionary:
+    return _guard_body_review_receipt.duplicate(true)
+
+func _sync_guard_body_inspection()->void:
+    if _guard_body_review_enabled and is_instance_valid(_scene) and _live_board==null:
+        _guard_body_review_receipt=Terrain.sync_selected_guard_body(_scene,_friendly_unit_at(_selected_cell),_viewing_side)
+
 func _refresh_ranges() -> void:
+    _sync_guard_body_inspection()
     if _ranges_node != null:
         _ranges_node.get_parent().remove_child(_ranges_node)
         _ranges_node.queue_free()
@@ -2169,6 +2202,9 @@ func close_view(restore_map_focus: bool = true) -> void:
     _cells = {}
     _state_snapshot = {}
     _selected_hint_unit_id = ""
+    _guard_body_review_enabled=false
+    _guard_body_review_receipt={}
+    if is_instance_valid(camera):camera.far=_guard_camera_default_far
     _reset_gesture()
     if restore_map_focus and _selected_cell.x >= 0:
         focus_requested.emit(_selected_cell)

@@ -79,6 +79,14 @@ on:
       - "tools/check_guard_lower_face_webgl.cjs"
       - "tools/review_guard_pointer_evidence.py"
       - "tools/audit_guard_webgl_provenance.py"
+      - "tools/guard_pages_closure.py"
+      - "tools/test_guard_pages_closure.py"
+      - "tools/check_guard_body_preset_webgl.cjs"
+      - "tools/check_guard_preset_entry_webgl.cjs"
+      - "tools/test_guard_preset_entry_webgl.cjs"
+      - "tools/review_guard_body_preset_webgl.py"
+      - "tools/test_review_guard_body_preset_webgl.py"
+      - "scripts/ui/InfantryGuard*.gd"
       - "tests/test_a02_fpv_art_v1.gd"
       - "tests/test_a02_fpv_shared_studio_v16.gd"
       - "scripts/publishing/CampUnifiedStudioAdapterV1.gd.txt"
@@ -437,6 +445,14 @@ on:
       - "tools/check_guard_lower_face_webgl.cjs"
       - "tools/review_guard_pointer_evidence.py"
       - "tools/audit_guard_webgl_provenance.py"
+      - "tools/guard_pages_closure.py"
+      - "tools/test_guard_pages_closure.py"
+      - "tools/check_guard_body_preset_webgl.cjs"
+      - "tools/check_guard_preset_entry_webgl.cjs"
+      - "tools/test_guard_preset_entry_webgl.cjs"
+      - "tools/review_guard_body_preset_webgl.py"
+      - "tools/test_review_guard_body_preset_webgl.py"
+      - "scripts/ui/InfantryGuard*.gd"
       - "tests/test_a02_fpv_art_v1.gd"
       - "tests/test_a02_fpv_shared_studio_v16.gd"
       - ".github/workflows/tarvoka-3d-pages.yml"
@@ -531,6 +547,7 @@ jobs:
       studio_source: ${{ steps.studio_identity.outputs.source_commit }}
       studio_bundle: ${{ steps.studio_identity.outputs.bundle_sha256 }}
       guard_navigation_sha256: ${{ steps.studio_identity.outputs.guard_navigation_sha256 }}
+      guard_preset_entry_sha256: ${{ steps.studio_identity.outputs.guard_preset_entry_sha256 }}
       a07_edition: ${{ steps.studio_identity.outputs.a07_edition }}
       a08_edition: ${{ steps.studio_identity.outputs.a08_edition }}
       a08_source_sha256: ${{ steps.studio_identity.outputs.a08_source_sha256 }}
@@ -677,6 +694,19 @@ jobs:
           copy_infantry_dependency InfantryGuardBootFinish.gd InfantryGuardShoulderReview.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardLod8Review.gd
           copy_infantry_dependency InfantryGuardShoulderReview.gd InfantryGuardGripReview.gd
+          # Copy the entire literal Guard dependency graph from the exact
+          # source, not the historical HQ overlay's incomplete helper list.
+          rm -f /tmp/tarvoka-guard-closure.py /tmp/tarvoka-guard-closure.json
+          if test -s hq-android-v15/tools/guard_pages_closure.py; then
+            cp hq-android-v15/tools/guard_pages_closure.py /tmp/tarvoka-guard-closure.py
+            cmp hq-android-v15/tools/guard_pages_closure.py /tmp/tarvoka-guard-closure.py
+            test -s hq-android-v15/tools/test_guard_pages_closure.py
+            python3 -m unittest discover -s hq-android-v15/tools -p test_guard_pages_closure.py -v
+            python3 /tmp/tarvoka-guard-closure.py capture --source hq-android-v15 --target . --commit "$(git -C hq-android-v15 rev-parse HEAD)" --receipt /tmp/tarvoka-guard-closure.json
+          elif grep -Fq 'res://scripts/ui/InfantryGuardBodyPreset.gd' scripts/ui/BastionStudioAdapter.gd; then
+            echo '::error::Missing exact Guard preset dependency copier' >&2
+            exit 1
+          fi
           copy_infantry_dependency Battle3DMapView.gd InfantryEngineerBattleIndexController.gd
           copy_infantry_dependency InfantryEngineerBattleIndexController.gd InfantryEngineerLod8IndexReview.gd
           # A08 must come from the identical source as its shared factory.
@@ -1459,7 +1489,10 @@ jobs:
               sha256sum scripts/ui/A08DorsalSpineFinishPrototype.gd scripts/ui/A08IntegralDorsalReview.gd tests/test_a08_integral_dorsal_studio.gd >> /tmp/tarvoka-a08-model.sha256
             fi
             if grep -Fq '_a08_production_requested' scripts/ui/BastionStudioAdapter.gd; then
-              sha256sum scripts/ui/A08WingPanelCoatingPrototype.gd scripts/ui/A08CoatedAirframeReview.gd scripts/ui/A08ProductionArt.gd tests/test_a08_integral_coated_studio.gd tests/test_a08_wing_panel_coating.gd tests/test_a08_production.gd tests/test_a08_optional_studio_review.gd tools/review_a08_wing_panel_coating.py tools/review_a08_integral_coated_studio.py tools/review_a08_production.py scripts/ui/UnitModels3D.gd scripts/ui/BastionStudioAdapter.gd >> /tmp/tarvoka-a08-model.sha256
+              sha256sum scripts/ui/A08WingPanelCoatingPrototype.gd scripts/ui/A08CoatedAirframeReview.gd scripts/ui/A08ProductionArt.gd tests/test_a08_integral_coated_studio.gd tests/test_a08_wing_panel_coating.gd tests/test_a08_production.gd tests/test_a08_optional_studio_review.gd tools/review_a08_wing_panel_coating.py tools/review_a08_integral_coated_studio.py tools/review_a08_production.py >> /tmp/tarvoka-a08-model.sha256
+              # Shared files receive two authorized G09 transformations later.
+              # Bind their inputs now and their outputs at each exact write.
+              sha256sum scripts/ui/UnitModels3D.gd scripts/ui/BastionStudioAdapter.gd > /tmp/tarvoka-a08-shared-input.sha256
             fi
             if grep -Fq '_a08_integral_latches_requested' scripts/ui/BastionStudioAdapter.gd; then
               sha256sum scripts/ui/A08WingLatchGeometryPrototype.gd scripts/ui/A08IntegralLatchesReview.gd tests/test_a08_integral_latches_studio.gd tests/test_a08_wing_latch_geometry.gd tests/test_a08_integral_bastion_matrix.gd tests/test_a08_six_finish_bastion_matrix.gd tests/test_a08_accumulated_bastion_review.gd tests/test_a08_bastion_comparison.gd tools/review_a08_forward_profile.py tools/review_a08_wing_latch_geometry.py tools/review_a08_integral_latches_studio.py >> /tmp/tarvoka-a08-model.sha256
@@ -1578,6 +1611,21 @@ jobs:
               exit 1
             fi
           fi
+          # The full-body replay must run on the actual combined export, not
+          # just the branch-local Web Studio package. Preserve exact tools.
+          if grep -Fq 'res://scripts/ui/InfantryGuardBodyPreset.gd' scripts/ui/BastionStudioAdapter.gd; then
+            mkdir -p tools
+            for item in check_guard_body_preset_webgl.cjs review_guard_body_preset_webgl.py test_review_guard_body_preset_webgl.py check_guard_lower_face_webgl.cjs check_guard_preset_entry_webgl.cjs test_guard_preset_entry_webgl.cjs; do
+              test -s "hq-android-v15/tools/$item"
+              cp "hq-android-v15/tools/$item" "tools/$item"
+              cmp "hq-android-v15/tools/$item" "tools/$item"
+            done
+            cmp tools/check_guard_lower_face_webgl.cjs /tmp/tarvoka-guard-lower-face-webgl.cjs
+            node --check tools/check_guard_body_preset_webgl.cjs
+            node --check tools/check_guard_preset_entry_webgl.cjs
+            node --test tools/test_guard_preset_entry_webgl.cjs
+            sha256sum tools/check_guard_body_preset_webgl.cjs tools/review_guard_body_preset_webgl.py tools/test_review_guard_body_preset_webgl.py tools/check_guard_lower_face_webgl.cjs tools/check_guard_preset_entry_webgl.cjs tools/test_guard_preset_entry_webgl.cjs > /tmp/tarvoka-guard-preset-tools.sha256
+          fi
           # Preserve the exact candidate mobile verifier before source overlay cleanup.
           # Only the M03 integration review consumes this isolated helper set.
           if test -s hq-android-v15/tools/check_m03_mobile_touch.cjs; then
@@ -1634,6 +1682,9 @@ jobs:
           # Only the tank-specific modules and the compatible base inspector
           # are exchanged. HQ, naval base, airbase, barracks, APC, G11 and
           # helicopter modules retain their existing tested implementations.
+          if test -s /tmp/tarvoka-a08-shared-input.sha256; then
+            sha256sum -c /tmp/tarvoka-a08-shared-input.sha256
+          fi
           cp g09-unified-source/scripts/ui/Tank*.gd scripts/ui/
           # Keep the latest main catalogue, including APC, G11 and G13.
           # Bring the approved G09 geometry+animations only; never replace
@@ -1646,6 +1697,7 @@ jobs:
           main_path = Path('scripts/ui/UnitModels3D.gd')
           approved_path = Path('g09-unified-source/scripts/ui/UnitModels3D.gd')
           current = main_path.read_text()
+          original = current
           approved = approved_path.read_text()
           
           # Integrate ONLY approved tank geometry passes. Never replace the newer
@@ -1683,9 +1735,13 @@ jobs:
                             'G11Art.build', 'APCClosedTiresV25.apply',
                             'static func pose_model(', 'static func restore_model_pose(']:
               assert preserved in current, 'Lost newer unit feature: ' + preserved
+          assert [line for line in current.splitlines() if re.search('a08',line,re.I)] == [line for line in original.splitlines() if re.search('a08',line,re.I)], 'G09 merge changed A08 wiring'
           main_path.write_text(current)
           print('PASS G09 NATIVE MERGE: V32 sculpt in current P06/G11/G13/A01 catalogue')
           PY
+          if test -s /tmp/tarvoka-a08-shared-input.sha256; then
+            sha256sum scripts/ui/UnitModels3D.gd > /tmp/tarvoka-a08-shared-output.sha256
+          fi
           test -s scripts/ui/G13MobileAirDefenseV1.gd
           test -s scripts/ui/G13GroundAirFinishV4.gd
           test -s scripts/ui/G13DetailV2.gd
@@ -1838,6 +1894,9 @@ jobs:
           # Select the ALREADY APPROVED V31/V32 preview by default. This
           # changes no tank mesh/animation/physics source and leaves all
           # explicit earlier-version comparison controls available.
+          if test -s /tmp/tarvoka-a08-shared-input.sha256; then
+            grep -F '  scripts/ui/BastionStudioAdapter.gd' /tmp/tarvoka-a08-shared-input.sha256 | sha256sum -c -
+          fi
           python3 - <<'PY'
           from pathlib import Path
           tank=Path("scripts/ui/BastionStudioAdapter.gd")
@@ -1856,6 +1915,11 @@ jobs:
           tank.write_text(source,encoding="utf-8")
           print("Default unified G09 selection uses approved V31/V32 model")
           PY
+          if test -s /tmp/tarvoka-a08-shared-input.sha256; then
+            sha256sum scripts/ui/BastionStudioAdapter.gd >> /tmp/tarvoka-a08-shared-output.sha256
+            test "$(wc -l < /tmp/tarvoka-a08-shared-output.sha256)" -eq 2
+            sha256sum -c /tmp/tarvoka-a08-shared-output.sha256
+          fi
           rm -rf city-v43-unified-source
       - name: Read the cancellation policy from the exact workflow revision
         uses: actions/checkout@v4
@@ -2448,6 +2512,10 @@ jobs:
             ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(studio): ship civilian city V16 unified buildings') }}
         run: |
           set -euo pipefail
+          if test -s /tmp/tarvoka-a08-shared-input.sha256; then
+            test -s /tmp/tarvoka-a08-shared-output.sha256
+            sha256sum -c /tmp/tarvoka-a08-shared-output.sha256
+          fi
           /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/studio-pages-import.log
           if grep -E "SCRIPT ERROR:|ERROR:|Import failed" /tmp/studio-pages-import.log; then
             echo "Godot HQ V8 atlas import failed" >&2
@@ -3892,6 +3960,11 @@ jobs:
           if [ -s scripts/ui/A08BomberV1.gd ]; then
             sha256sum -c /tmp/tarvoka-a08-model.sha256
             sha256sum -c /tmp/tarvoka-a08-auditor.sha256
+            if grep -Fq '_a08_production_requested' scripts/ui/BastionStudioAdapter.gd; then
+              test -s /tmp/tarvoka-a08-shared-input.sha256
+              test "$(wc -l < /tmp/tarvoka-a08-shared-output.sha256)" -eq 2
+              sha256sum -c /tmp/tarvoka-a08-shared-output.sha256
+            fi
           fi
           if grep -Fq 'res://scripts/ui/InfantryGroundContact.gd' scripts/ui/BattleTerrain3D.gd; then
             test -s /tmp/tarvoka-infantry-ground-contact.sha256
@@ -4122,6 +4195,10 @@ jobs:
                                                       info['a08_production_source_sha256']=hashlib.sha256(production.read_bytes()).hexdigest()
                                                       info['a08_factory_source_sha256']=hashlib.sha256(factory.read_bytes()).hexdigest()
                                                       info['a08_adapter_source_sha256']=hashlib.sha256(wing_adapter).hexdigest()
+                                                      shared_inputs=dict((name,digest) for digest,name in (line.split() for line in Path('/tmp/tarvoka-a08-shared-input.sha256').read_text().splitlines()))
+                                                      assert set(shared_inputs)=={'scripts/ui/UnitModels3D.gd','scripts/ui/BastionStudioAdapter.gd'} and all(re.fullmatch('[a-f0-9]{64}',v) for v in shared_inputs.values()), 'Missing pre-G09 shared input identity'
+                                                      info['a08_factory_pre_g09_sha256']=shared_inputs['scripts/ui/UnitModels3D.gd']
+                                                      info['a08_adapter_pre_g09_sha256']=shared_inputs['scripts/ui/BastionStudioAdapter.gd']
                                                       info['a08_production_identity_sha256']=hashlib.sha256((info['a08_integral_coated_identity_sha256']+info['a08_production_source_sha256']+info['a08_factory_source_sha256']+info['a08_adapter_source_sha256']).encode('ascii')).hexdigest()
           required_nine = Path('/tmp/tarvoka-a08-required-nine')
           if required_nine.is_file():
@@ -4238,6 +4315,28 @@ jobs:
                   info["guard_pointer_replay_sha256"] = hashlib.sha256(pointer_replay.read_bytes()).hexdigest()
           else:
               assert 'func _guard_entry_evidence()' not in adapter_text, 'Missing required Guard provenance receipt'
+          closure = Path('/tmp/tarvoka-guard-closure.json')
+          if closure.is_file():
+              import subprocess
+              info.update(json.loads(subprocess.check_output([
+                  'python3', '/tmp/tarvoka-guard-closure.py', 'verify',
+                  '--target', '.', '--commit', commit, '--receipt', str(closure)
+              ], text=True)))
+          else:
+              assert 'InfantryGuardBodyPreset.gd' not in adapter_text, 'Missing exact Guard closure receipt'
+          if 'InfantryGuardBodyPreset.gd' in adapter_text:
+              for filename, key in (('InfantryGuardBodyPreset.gd', 'guard_preset_sha256'),
+                                    ('InfantryGuardArmTextileReview.gd', 'guard_arm_sha256')):
+                  source = 'scripts/ui/' + filename
+                  info[key] = info['guard_dependency_sha256'][source]
+                  assert hashlib.sha256(Path(source).read_bytes()).hexdigest() == info[key]
+              for filename, key in (('check_guard_body_preset_webgl.cjs', 'guard_preset_replay_sha256'),
+                                    ('review_guard_body_preset_webgl.py', 'guard_preset_audit_sha256')):
+                  info[key] = hashlib.sha256(Path('tools', filename).read_bytes()).hexdigest()
+              assert hashlib.sha256(Path('tools/check_guard_lower_face_webgl.cjs').read_bytes()).hexdigest() == info['guard_pointer_replay_sha256']
+              assert info['guard_navigation_version'] == 3
+              info['guard_preset_entry'] = '?unidad=g01&arte=cuerpo-completo'
+              info['guard_preset_entry_sha256'] = hashlib.sha256(Path('tools/check_guard_preset_entry_webgl.cjs').read_bytes()).hexdigest()
           (root / 'studio-version.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
           viewer = root / 'index.html'
           page = viewer.read_text(encoding='utf-8')
@@ -4260,6 +4359,7 @@ jobs:
               + ' · <a style="color:inherit" href="?unidad=logistico" aria-label="Revisar logístico a pie en el mismo visor">Logístico V94.5</a>'
               + (' · <a style="color:inherit" href="?unidad=logistico&amp;arte=v95" aria-label="Comparar candidato logístico V95 en el mismo visor">Logístico V95 · revisión</a>' if 'logistic_v95_revision' in info else '')
               + ' · <a style="color:inherit" href="?unidad=francotirador" aria-label="Revisar francotirador V97 en el mismo visor">Francotirador V97 · revisión</a>'
+              + (' · <a style="color:inherit" href="?unidad=g01&amp;arte=cuerpo-completo" aria-label="Revisar Guardia con doce acabados corporales en el mismo visor">Guardia · cuerpo completo</a>' if 'guard_preset_entry' in info else '')
               + ' · <a style="color:inherit" href="studio-version.json">versión</a></div>'
           )
           # On A02 and destroyer inspection URLs the floating navigation obscures
@@ -4440,6 +4540,7 @@ jobs:
               output.write('m03_controls_sha256=' + info.get('m03_controls_sha256', '') + '\n')
               output.write('m03_frame_sha256=' + info.get('m03_frame_sha256', '') + '\n')
               output.write('guard_navigation_sha256=' + info.get('guard_navigation_sha256', '') + '\n')
+              output.write('guard_preset_entry_sha256=' + info.get('guard_preset_entry_sha256', '') + '\n')
               output.write('a07_edition=' + info.get('a07', '') + '\n')
               output.write('a08_edition=' + info.get('a08', '') + '\n')
               output.write('a08_source_sha256=' + info.get('a08_source_sha256', '') + '\n')
@@ -5155,6 +5256,68 @@ jobs:
             echo 'Missing required independent Guard pointer audit' >&2
             exit 1
           fi
+      - name: Verify all twelve Guard finishes on the exact combined Pages package
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! grep -Fq 'res://scripts/ui/InfantryGuardBodyPreset.gd' scripts/ui/BastionStudioAdapter.gd; then
+            if grep -Fq '"guard_preset_sha256"' build/web/studio-version.json; then
+              echo '::error::Guard preset manifest without runtime dependency' >&2
+              exit 1
+            fi
+            exit 0
+          fi
+          test -s /tmp/tarvoka-guard-preset-tools.sha256
+          sha256sum -c /tmp/tarvoka-guard-preset-tools.sha256
+          out=build/qa/guard-body-preset-webgl
+          mkdir -p "$out"
+          cp build/web/studio-version.json build/web/index.pck "$out/"
+          test -x /tmp/tarvoka-guard-audit-venv/bin/python
+          /tmp/tarvoka-guard-audit-venv/bin/python -m unittest discover -s tools -p test_review_guard_body_preset_webgl.py -v 2>&1 | tee "$out/auditor-contract.log"
+          python3 -m http.server 8139 --bind 127.0.0.1 --directory build/web > /tmp/guard-body-preset-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8139/studio-version.json -o /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8139/studio-version.json -o /dev/null
+          GUARD_MODE_BASE=http://127.0.0.1:8139/ GUARD_MODE_MANIFEST=build/web/studio-version.json GUARD_MODE_PCK=build/web/index.pck node tools/check_guard_body_preset_webgl.cjs 2>&1 | tee "$out/pointer.log"
+          grep -Fq 'PASS GUARD BODY PRESET REAL WEBGL POINTER' "$out/pointer.log"
+          GITHUB_SHA="$(cat /tmp/tarvoka-studio-source-sha)" /tmp/tarvoka-guard-audit-venv/bin/python tools/review_guard_body_preset_webgl.py 2>&1 | tee "$out/independent-audit.log"
+          grep -Fq 'PASS independent Guard preset raster and pointer audit' "$out/independent-audit.log"
+          sha256sum -c /tmp/tarvoka-guard-preset-tools.sha256
+          cmp "$out/index.pck" build/web/index.pck
+          cmp "$out/studio-version.json" build/web/studio-version.json
+          cp /tmp/tarvoka-guard-preset-tools.sha256 "$out/"
+          mkdir -p build/qa/guard-preset-entry
+          node tools/check_guard_preset_entry_webgl.cjs 2>&1 | tee build/qa/guard-preset-entry/browser.log
+          grep -Fq 'PASS GUARD FULL BODY DIRECT MENU ENTRY' build/qa/guard-preset-entry/browser.log
+          mkdir -p build/qa/guard-preset-entry-replay
+          cp tools/check_guard_preset_entry_webgl.cjs build/web/studio-version.json build/qa/guard-preset-entry-replay/
+          (cd build/qa/guard-preset-entry-replay && sha256sum check_guard_preset_entry_webgl.cjs studio-version.json > SHA256SUMS)
+      - name: Preserve tested Guard full-body menu entry
+        if: steps.studio_identity.outputs.guard_preset_entry_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-preset-entry-replay
+          path: build/qa/guard-preset-entry-replay/
+          if-no-files-found: error
+      - name: Archive actual Guard full-body menu entry evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-preset-entry
+          path: build/qa/guard-preset-entry/
+          if-no-files-found: ignore
+      - name: Archive exact combined Guard body preset evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-body-preset-webgl
+          path: build/qa/guard-body-preset-webgl/
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Archive real Guard experimental WebGL pointer comparison
         if: always()
         uses: actions/upload-artifact@v4
@@ -6400,6 +6563,37 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Retrieve exact tested Guard full-body menu entry
+        if: needs.build.outputs.guard_preset_entry_sha256 != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-guard-preset-entry-replay
+          path: /tmp/guard-preset-entry-tested
+      - name: Confirm public Guard full-body menu on desktop and mobile
+        if: needs.build.outputs.guard_preset_entry_sha256 != ''
+        id: guard_preset_public
+        shell: bash
+        env:
+          GUARD_ENTRY_BASE: https://edwinrodri12.github.io/Tarvoka/
+          GUARD_ENTRY_MANIFEST: /tmp/guard-preset-entry-tested/studio-version.json
+          GUARD_ENTRY_PCK: /tmp/guard-public-index.pck
+          GUARD_ENTRY_EVIDENCE: /tmp/guard-preset-entry-public
+          EXPECTED_ENTRY_SHA: ${{ needs.build.outputs.guard_preset_entry_sha256 }}
+        run: |
+          set -euo pipefail
+          (cd /tmp/guard-preset-entry-tested && sha256sum -c SHA256SUMS)
+          test "$(sha256sum /tmp/guard-preset-entry-tested/check_guard_preset_entry_webgl.cjs | cut -d' ' -f1)" = "$EXPECTED_ENTRY_SHA"
+          cmp "$GUARD_ENTRY_MANIFEST" /tmp/guard-tested/studio-version.json
+          mkdir -p "$GUARD_ENTRY_EVIDENCE"
+          node /tmp/guard-preset-entry-tested/check_guard_preset_entry_webgl.cjs 2>&1 | tee "$GUARD_ENTRY_EVIDENCE/browser.log"
+          grep -Fq 'PASS GUARD FULL BODY DIRECT MENU ENTRY' "$GUARD_ENTRY_EVIDENCE/browser.log"
+      - name: Archive public Guard full-body menu entry
+        if: always() && steps.guard_preset_public.outcome != 'skipped' && needs.build.outputs.guard_preset_entry_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-preset-entry-public
+          path: /tmp/guard-preset-entry-public/
+          if-no-files-found: error
       - name: Retrieve the exact medical WebGL test used before deployment
         uses: actions/download-artifact@v4
         with:

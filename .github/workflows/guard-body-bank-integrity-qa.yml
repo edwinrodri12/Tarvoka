@@ -1,0 +1,57 @@
+name: TARVOKA Guard body PBR bank integrity
+on:
+  push:
+    branches: ['qa/guard-body-pbr-bank-integrity-20261212']
+    paths:
+      - 'scripts/ui/InfantryGuard*.gd'
+      - 'tests/test_guard_body_bank_integrity.gd'
+      - '.github/workflows/guard-body-bank-integrity-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Verify bank faults and exact native regression
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
+          out=build/qa/guard-body-bank-integrity
+          mkdir -p "$out"
+          sha256sum scripts/ui/InfantryGuard{ChestPanel,PackTextile,SoleSurface}Review.gd tests/test_guard_body_bank_integrity.gd > "$out/source.sha256"
+          timeout 240s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          for test in test_guard_body_bank_integrity test_guard_body_resource_budget test_guard_pack_textile_review test_guard_sole_surface_review; do
+            timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/$test.gd" 2>&1 | tee "$out/$test.log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/$test.log"; then exit 1; fi
+            grep -Fq 'PASS GUARD ' "$out/$test.log"
+          done
+          sha256sum -c "$out/source.sha256"
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          r=json.loads(Path('build/qa/guard-body-bank-integrity/receipt.json').read_text())
+          assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
+          assert [x['faction'] for x in r['rows']]==list(range(8))
+          assert all(x['faults']==18 and x['layers']==3 and x['restored'] is True for x in r['rows'])
+          print('144 fault injections and exact restoration verified')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guard-body-bank-integrity
+          path: build/qa/guard-body-bank-integrity/
+          if-no-files-found: error
