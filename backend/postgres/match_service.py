@@ -11,6 +11,7 @@ from projection_worker import view_match
 MAX_BODY = 4096
 MAX_TOKEN = 8192
 ROUTE = re.compile(r"/v1/matches/([0-9a-f-]{36})(/orders)?", re.ASCII)
+INVITE_ROUTE = re.compile(r"/v1/invitations/([0-9a-f-]{36})/(join|cancel)", re.ASCII)
 BEARER = re.compile(r"Bearer ([A-Za-z0-9._~+/=-]+)", re.ASCII | re.IGNORECASE)
 
 
@@ -79,24 +80,29 @@ class MatchService:
     Never use decoded-but-unverified claims or a client-provided actor/ruleset.
     A future TLS HTTP adapter must cap headers/body BEFORE calling handle.
     """
-    def __init__(self, store, engine, authenticate, ruleset, admission=None):
+    def __init__(self, store, engine, authenticate, ruleset, admission=None, invitations=None):
         if not re.fullmatch(r"[a-z0-9._-]{1,80}", ruleset):
             raise ValueError("ruleset configuration")
         self.store, self.engine, self.authenticate = store, engine, authenticate
         self.ruleset = ruleset
+        self.invitations = invitations
         self.admission = admission if admission is not None else Admission()
 
     def handle(self, method, target, authorization, body=b""):
         if type(target) is not str or len(target) > 80:
             return failure(404, "not_found")
         route = ROUTE.fullmatch(target)
-        if not route:
+        invitation = INVITE_ROUTE.fullmatch(target) if self.invitations is not None else None
+        create = self.invitations is not None and target == "/v1/invitations"
+        if not route and not invitation and not create:
             return failure(404, "not_found")
         try:
-            match = canonical_uuid(route[1])
+            match = canonical_uuid(route[1]) if route else None
+            invite = canonical_uuid(invitation[1]) if invitation else None
         except ValueError:
             return failure(404, "not_found")
-        if method != ("POST" if route[2] else "GET"):
+        expected_method = "GET" if route and not route[2] else "POST"
+        if method != expected_method:
             return failure(405, "method_not_allowed")
         if type(body) is not bytes or len(body) > MAX_BODY:
             return failure(413, "invalid_request")
@@ -125,21 +131,31 @@ class MatchService:
                 try:
                     data = json.loads(body.decode("utf-8"), object_pairs_hook=unique_object,
                                       parse_constant=reject_constant)
-                    if type(data) is not dict or set(data) != {"request_id", "order"}:
+                    if not route:
+                        if type(data) is not dict:
+                            raise ValueError("request envelope")
+                    elif type(data) is not dict or set(data) != {"request_id", "order"}:
                         raise ValueError("request envelope")
-                    request_id = canonical_uuid(data["request_id"])
-                    canonical_order(data["order"])
+                    if route:
+                        request_id = canonical_uuid(data["request_id"])
+                        canonical_order(data["order"])
                 except (ValueError, TypeError, OverflowError, RecursionError):
                     return failure(400, "invalid_request")
-                result = submit(self.store, self.engine, match_id=match, actor_id=actor,
-                                request_id=request_id, order=data["order"], ruleset=self.ruleset)
+                if create:
+                    result = self.invitations.create(actor, data)
+                elif invitation:
+                    result = self.invitations.act(actor, invite, invitation[2], data)
+                else:
+                    result = submit(self.store, self.engine, match_id=match, actor_id=actor,
+                                    request_id=request_id, order=data["order"], ruleset=self.ruleset)
             if result.get("ok") is True:
                 return 200, result
             code = result.get("code")
             status = {"unavailable": 404, "invalid_request": 400, "invalid_order": 400,
                       "illegal_order": 422, "stale_revision": 409, "not_available": 409,
                       "request_id_conflict": 409, "ruleset_mismatch": 409,
-                      "invalid_transition": 503}.get(code, 503)
+                      "invalid_transition": 503, "template_unavailable": 404,
+                      "invitation_conflict": 409, "invitation_limit": 429}.get(code, 503)
             return status, result
         finally:
             self.admission.slots.release()
