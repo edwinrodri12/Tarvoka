@@ -1,5 +1,7 @@
 extends SceneTree
 
+const Storage = preload("res://tests/qa_isolated_user_data.gd")
+
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
@@ -9,6 +11,10 @@ func _initialize() -> void:
     call_deferred("_run")
 
 func _run() -> void:
+    if not Storage.begin("visual_chrome"):
+        push_error("Visual chrome QA requires an isolated profile")
+        quit(1)
+        return
     var skin: Theme = Chrome.create_theme()
     assert(skin != null)
     assert(skin.default_font_size >= 16)
@@ -86,10 +92,12 @@ func _run() -> void:
     # The hero chrome must not change movement, orders, fog or battle rules.
     assert(Session._active(board.state))
     screen.queue_free()
-    for suffix in ["",".bak"]:
-        var path: String = "user://tarvoka_autosave_v1.json" + suffix
-        if FileAccess.file_exists(path):
-            assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(path)) == OK)
+    await process_frame
+    if not Storage.finish(["user://tarvoka_autosave_v1.json", "user://tarvoka_battle_v1.json", "user://tarvoka_display_preferences_v1.cfg"]):
+        push_error("Visual chrome QA could not clean its isolated profile")
+        quit(1)
+        return
+    print("PASS visual chrome profile isolation: Main uses temporary player data")
     print("PASS visual chrome: themed navigation, tactical priority, battle card grouping, menu actions and state safety")
     quit(0)
 
