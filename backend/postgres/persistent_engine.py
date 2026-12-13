@@ -13,10 +13,12 @@ MAX_BYTES = 6291456
 
 
 class Worker:
-    def __init__(self, command, startup_timeout, timeout):
+    def __init__(self, command, startup_timeout, timeout, max_jobs):
         self.command = command
         self.startup_timeout = startup_timeout
         self.timeout = timeout
+        self.max_jobs = max_jobs
+        self.jobs = 0
         self.process = self.folder = None
 
     def stop(self):
@@ -32,6 +34,7 @@ class Worker:
         if self.folder is not None:
             self.folder.cleanup()
             self.folder = None
+        self.jobs = 0
 
     def _wait(self, path, deadline):
         while time.monotonic() < deadline:
@@ -81,6 +84,9 @@ class Worker:
                     or request.exists()):
                 raise RuntimeError("invalid worker receipt")
             response.unlink()
+            self.jobs += 1
+            if self.jobs >= self.max_jobs:
+                self.stop()
             return result["result"]
         except BaseException:
             self.stop()
@@ -93,13 +99,19 @@ class PersistentEngine:
     Close waits for active calls (bounded by their configured deadlines).
     A failed invocation is not automatically retried or committed.
     """
-    def __init__(self, command, size=2, startup_timeout=15, timeout=10, acquire_timeout=0.25):
+    def __init__(self, command, size=2, startup_timeout=15, timeout=10, acquire_timeout=0.25,
+                 max_waiters=None, max_jobs=256):
+        if max_waiters is None:
+            max_waiters = size
         if (not command or type(size) is not int or not 1 <= size <= 16
+                or type(max_waiters) is not int or not 0 <= max_waiters <= 64
+                or type(max_jobs) is not int or not 1 <= max_jobs <= 10000
                 or not 0 < startup_timeout <= 60 or not 0 < timeout <= 60
                 or not 0 <= acquire_timeout <= 5):
             raise ValueError("invalid pool configuration")
         self.acquire_timeout = acquire_timeout
-        self.workers = [Worker(tuple(command), startup_timeout, timeout) for _ in range(size)]
+        self.max_active = size + max_waiters
+        self.workers = [Worker(tuple(command), startup_timeout, timeout, max_jobs) for _ in range(size)]
         self.available = queue.Queue(maxsize=size)
         for worker in self.workers:
             self.available.put_nowait(worker)
@@ -117,6 +129,8 @@ class PersistentEngine:
         with self.condition:
             if self.closed:
                 raise RuntimeError("pool closed")
+            if self.active >= self.max_active:
+                raise TimeoutError("pool admission full")
             self.active += 1
         worker = None
         try:
