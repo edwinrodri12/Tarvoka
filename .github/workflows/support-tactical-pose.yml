@@ -1,0 +1,56 @@
+name: TARVOKA support tactical confirmed HP poses
+on:
+  push:
+    branches: ['qa/support-tactical-pose-20261213']
+permissions:
+  contents: read
+jobs:
+  pose:
+    if: github.ref == 'refs/heads/qa/support-tactical-pose-20261213'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install exact Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Validate living damage independently of animation
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
+          out=build/qa/support-tactical-pose
+          mkdir -p "$out"
+          sha256sum scripts/ui/G15*.gd scripts/ui/G16*.gd scripts/ui/UnitModels3D.gd scripts/ui/SupportTacticalPreview.gd scripts/ui/SupportTacticalPose.gd tests/test_support_tactical_pose.gd > "$out/source.sha256"
+          engine=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 180s "$engine" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          timeout 300s "$engine" --headless --path . --script res://tests/test_support_tactical_pose.gd 2>&1 | tee "$out/pose.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/pose.log"; then exit 1; fi
+          grep -Fxq 'PASS SUPPORT TACTICAL POSE: confirmed living HP and all authored actions on 16 rigs' "$out/pose.log"
+          sha256sum -c "$out/source.sha256"
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          r=json.loads(Path('build/qa/support-tactical-pose/pose.json').read_text())
+          assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
+          assert r['preview_only'] is True and r['production_enabled'] is False
+          rows=r['records']
+          assert len(rows)==16 and {(x['role'],x['faction']) for x in rows}=={(r,f) for r in ['ew','logistics'] for f in range(8)}
+          for x in rows:
+              hp,kinds=(7,6) if x['role']=='ew' else (8,8)
+              updates=2*hp-1
+              assert x['max_hp']==hp and x['hp_updates']==updates and x['poses']==updates*kinds*12 and x['restores']==updates*2
+              assert x['final_hp']==hp and x['final_stage']==0
+          print('PASS independent living HP receipt:',sum(x['hp_updates'] for x in rows),'HP updates,',sum(x['poses'] for x in rows),'poses,',sum(x['restores'] for x in rows),'restores')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: support-tactical-pose
+          path: build/qa/support-tactical-pose/
+          retention-days: 14

@@ -109,6 +109,7 @@ static func build(role: String,faction: int,hp: int,cell_size: float) -> Node3D:
     model.set_meta("support_preview_role",role)
     model.set_meta("support_preview_faction",faction)
     model.set_meta("support_preview_damage",damage)
+    model.set_meta("support_preview_hp",hp)
     model.set_meta("support_preview_bounds",AABB(bounds.position*fit,bounds.size*fit))
     model.set_meta("support_preview_mesh_nodes",metrics["mesh_nodes"])
     model.set_meta("support_preview_triangles",metrics["triangles"])
