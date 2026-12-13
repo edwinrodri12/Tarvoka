@@ -9,6 +9,7 @@ import re
 
 from match_service import MAX_BODY, failure
 
+MAX_RESPONSE = 262144  # Match the Android HTTP body limit.
 LENGTH = re.compile(r"(?:0|[1-9][0-9]{0,9})", re.ASCII)
 
 
@@ -19,9 +20,19 @@ class MatchWSGI:
     def __call__(self, environ, start_response):
         try:
             status, result = self.dispatch(environ)
+            if type(status) is not int or not (status == 200 or 400 <= status <= 599):
+                raise ValueError("invalid response status")
+            HTTPStatus(status)
+            if type(result) is not dict or type(result.get("ok")) is not bool or result["ok"] != (status == 200):
+                raise ValueError("invalid response envelope")
+            data = json.dumps(result, ensure_ascii=True, separators=(",", ":"), allow_nan=False).encode("ascii")
+            if len(data) > MAX_RESPONSE:
+                raise ValueError("oversized response")
         except Exception:
-            status, result = failure(503, "unavailable")
-        data = json.dumps(result, ensure_ascii=True, separators=(",", ":"), allow_nan=False).encode("ascii")
+            # Includes serialization faults. Never emit a partial success or
+            # traceback; a committed order can be recovered with its exact UUID.
+            status = 503
+            data = b'{"ok":false,"code":"unavailable"}'
         headers = [("Content-Type", "application/json"), ("Content-Length", str(len(data))),
                    ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff")]
         if status == 401:
