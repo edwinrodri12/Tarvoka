@@ -1,6 +1,7 @@
 extends SceneTree
 const Player=preload("res://scripts/audio/SfxPlayerV1.gd")
 const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
+const StudioClock=preload("res://scripts/audio/SfxRigClockV1.gd")
 const Models=preload("res://scripts/ui/UnitModels3D.gd")
 const M03=preload("res://scripts/ui/M03CorvetteV1.gd")
 const M07=preload("res://scripts/ui/M07LandingShipV1.gd")
@@ -268,6 +269,7 @@ func _run()->void:
     _check_muted_bus_lifecycle()
     _check_native_pause_resume()
     _check_muted_pending_generation()
+    _check_shared_naval_studio_poses()
     audio.free()
     owner.free()
     print("SFX native wrecks: failures=%d"%failures)
@@ -511,3 +513,43 @@ func _check_muted_pending_generation() -> void:
     audio.prewarm_enabled=warm_before
     AudioServer.set_bus_mute(fx,fx_before)
     AudioServer.set_bus_mute(env,env_before)
+
+# Actual pose/node visibility from the shared publisher's model factory.
+# This tests the timing contract, not WebGL or the host's UI wiring.
+func _check_shared_naval_studio_poses() -> void:
+    for role in ["patrol","destroyer"]:
+        var model: Node3D=Models.build(role,1,true,8)
+        check(is_instance_valid(model),"shared naval model "+role)
+        if not is_instance_valid(model):
+            continue
+        root.add_child(model)
+        var flash_path: NodePath=NodePath("ModuloVisualPatrulla/DestelloVisual" if role=="patrol" else "TorretaNavalPivot/CanonNavalPivot/DestelloVisual")
+        var hit_path: NodePath=NodePath("DanoPatrulla/ImpactoVisualPatrulla" if role=="patrol" else "DanoNavalVisual/ImpactoBreve")
+        var flame_path: NodePath=NodePath("DanoPatrulla/Fuego" if role=="patrol" else "DanoNavalVisual/Fuego_0")
+        var flash:=model.get_node_or_null(flash_path) as Node3D
+        var hit:=model.get_node_or_null(hit_path) as Node3D
+        var flame:=model.get_node_or_null(flame_path) as Node3D
+        check(flash!=null and hit!=null and flame!=null,"actual shared naval nodes "+role)
+        if flash==null or hit==null or flame==null:
+            model.free()
+            continue
+        var clock:=StudioClock.new()
+        clock.begin(role,"attack",1.5)
+        check(Models.pose_model(role,model,"attack",0.0),"initial attack pose "+role)
+        check(not flash.is_visible_in_tree() and clock.advance(0.0).is_empty(),"no flash or cue at phase zero "+role)
+        var shot_phase: float=float(StudioClock.markers(role,"attack")[0]["at"])
+        check(Models.pose_model(role,model,"attack",shot_phase),"native marker attack pose "+role)
+        var reports: Array[Dictionary]=clock.advance(shot_phase)
+        check(flash.is_visible_in_tree() and reports.size()==1,"actual flash coincides with report "+role)
+        check(Models.pose_model(role,model,"attack",1.0),"finished attack pose "+role)
+        check(not flash.is_visible_in_tree() and clock.advance(1.0).is_empty(),"flash gone and no repeated report "+role)
+        clock.begin(role,"hit",1.5)
+        var hit_phase: float=float(StudioClock.markers(role,"hit")[0]["at"])
+        check(Models.pose_model(role,model,"hit",hit_phase),"native marker impact pose "+role)
+        check(hit.is_visible_in_tree() and clock.advance(hit_phase).size()==1,"actual impact coincides with cue "+role)
+        clock.begin(role,"sink",2.5 if role=="patrol" else 2.7)
+        check(Models.pose_model(role,model,"sink",0.0),"initial sink pose "+role)
+        check(flame.is_visible_in_tree() and clock.advance(0.0).is_empty(),"visible fire before sinking report "+role)
+        check(Models.pose_model(role,model,"sink",0.24),"native descent at marker "+role)
+        check(clock.advance(0.24).size()==1 and clock.advance(1.0).is_empty(),"one sinking report "+role)
+        model.free()
