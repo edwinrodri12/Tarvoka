@@ -1,10 +1,11 @@
 name: TARVOKA isolated Guard molded shoulder PBR
 on:
   push:
-    branches: ['art/guard-shoulder-panel-pbr-20261212']
+    branches: ['art/guard-shoulder-panel-pbr-20261212', 'art/guard-shoulder-panel-studio-20261212']
     paths:
       - 'scripts/ui/InfantryGuardShoulderPanelReview.gd'
       - 'tests/test_guard_shoulder_panel_review.gd'
+      - 'scripts/ui/BastionStudioAdapter.gd'
       - '.github/workflows/guard-shoulder-panel-qa.yml'
   workflow_dispatch:
 permissions:
@@ -44,7 +45,7 @@ jobs:
           from PIL import Image,ImageChops
           p=Path('build/qa/guard-shoulder-panel')
           r=json.loads((p/'receipt.json').read_text())
-          assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
+          assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0 and r['native_button'] is True
           assert [x['faction'] for x in r['rows']]==list(range(8))
           assert all(x['poses']==36 and x['damage']==5 and x['triangle_delta']==0 and x['panels']==2 and x['maps_ok'] is True and 1<=x['texture_sets']<=2 for x in r['rows'])
           for name in ('front','oblique','opposite'):

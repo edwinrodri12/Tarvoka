@@ -31,6 +31,15 @@ func _panel_uv(old:ArrayMesh,new_mesh:ArrayMesh)->bool:
         if detail:broad+=1
     return broad==12
 
+func _press_panels(studio:Control)->bool:
+    var buttons:Array[Button]=[]
+    for node in studio._guard_grip_panel.find_children("*","Button",true,false):
+        var b:Button=node as Button
+        if b.text=="Hombreras PBR":buttons.append(b)
+    if buttons.size()!=1 or not buttons[0].is_visible_in_tree() or buttons[0].disabled:return false
+    buttons[0].pressed.emit()
+    return true
+
 func _run()->void:
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(PANEL_OUT))==OK,"output")
     check(Panels.mesh_with_uv(null)==null,"missing mesh rejected")
@@ -111,6 +120,9 @@ func _run()->void:
     check(studio.call("_guard_grip_compare",true,true,true,true,true,true,2),"actual native scene")
     var actor:Node3D=studio.model_root
     check(HeadComparison.select(actor,true) and Lens.select(actor,true) and MaskShellReview.select(actor,true) and HelmetDetail.select(actor,true) and EarPanel.select(actor,true) and Chest.select(actor,true) and Textile.select(actor,true),"all previous optional panels coexist")
+    await process_frame
+    await process_frame
+    check(studio.call("_guard_web_controls_snapshot").get("buttons",{}).get("shoulder_panel",{}).get("label_fits")==true,"desktop shoulder label fits")
     studio.set_process(false)
     var left:MeshInstance3D=actor.find_child(Panels.PIECES[0],true,false) as MeshInstance3D
     var right:MeshInstance3D=actor.find_child(Panels.PIECES[1],true,false) as MeshInstance3D
@@ -130,14 +142,41 @@ func _run()->void:
         var original:Dictionary=_state(actor)
         var region:Rect2i=_pack_rect(left,camera,view.size).merge(_pack_rect(right,camera,view.size))
         var before:PackedByteArray=await _panel_frame(view,label+"_original")
-        check(Panels.select(actor,true),"apply paired art "+label)
+        var entry:Dictionary=studio.call("_guard_entry_evidence")
+        var pose:Transform3D=camera.global_transform
+        var zoom:float=camera.size
+        check(_press_panels(studio) and actor.has_meta(Panels.FLAG),"native shoulder button "+label)
+        var current:Dictionary=studio.call("_guard_entry_evidence")
+        var panels:Dictionary=current.get("shoulder_panel",{})
+        check(panels.get("active")==true and panels.get("parts",[]).size()==2 and panels.get("hardware")==entry.get("shoulder_panel",{}).get("hardware"),"native panel evidence")
+        for key in entry:
+            if key!="shoulder_panel":check(current.get(key)==entry[key],"independent "+key)
         var after:PackedByteArray=await _panel_frame(view,label+"_candidate")
         var proof:Dictionary=_pixel_proof(before,after,view.size,region)
         check(_pixel_gate(proof),"localized shoulder raster "+label)
-        check(Panels.select(actor,false) and _state(actor)==original,"restore "+label)
+        check(_press_panels(studio) and not actor.has_meta(Panels.FLAG) and _state(actor)==original,"native restore "+label)
+        check(studio.call("_guard_entry_evidence")==entry and camera.global_transform==pose and camera.size==zoom and studio.preview==view and studio.model_root==actor,"exact native actor and camera")
         var restored:PackedByteArray=await _panel_frame(view,label+"_restored")
         check(restored==before,"exact raster "+label)
         views[label]=proof
+    studio.set_process(true)
+    root.size=Vector2i(844,390)
+    await process_frame
+    await process_frame
+    check(studio.call("_guard_web_controls_snapshot").get("buttons",{}).get("shoulder_panel",{}).get("label_fits")==true,"landscape shoulder label fits")
+    var mobile:Dictionary=_state(actor)
+    check(_press_panels(studio) and actor.has_meta(Panels.FLAG),"mobile native activate")
+    check(_press_panels(studio) and _state(actor)==mobile,"mobile native restore")
+    check(_press_panels(studio) and actor.has_meta(Panels.FLAG),"active before role switch")
+    var retired:WeakRef=weakref(actor)
+    studio.call("_display_role","infantry_engineer")
+    await process_frame
+    var specialist:Node3D=studio.model_root
+    studio.call("_guard_shoulder_panel_button")
+    check(studio.model_root==specialist and not specialist.has_meta(Panels.FLAG) and studio.call("_guard_shoulder_panel_evidence").is_empty(),"role isolation")
+    await process_frame
+    await process_frame
+    check(retired.get_ref()==null,"retired actor released")
     studio.free()
     var other:Node3D=Models.build("infantry_engineer",0,true,8)
     root.add_child(other)
@@ -146,7 +185,7 @@ func _run()->void:
     var file:FileAccess=FileAccess.open(PANEL_OUT+"/receipt.json",FileAccess.WRITE)
     if file==null:check(false,"receipt")
     else:
-        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"views":views,"failures":failures,"scope":"paired optional molded shoulder PBR; not a Studio button or tactical default"},"  "))
+        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"views":views,"failures":failures,"native_button":true,"scope":"paired optional molded shoulder PBR; tactical default unchanged"},"  "))
         file.close()
     if failures==0:print("PASS GUARD SHOULDER PANEL PBR")
     quit(0 if failures==0 else 1)
