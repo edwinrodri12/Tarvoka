@@ -79,6 +79,18 @@ def audit(candidate, static_path, signature_path, certificate, bundletool_sha, p
     require(m.get('debuggable') is False and m.get('test_only') is False, 'Non-release manifest')
     require(static.get('bundle_page_alignment') in ('PAGE_ALIGNMENT_16K', 'PAGE_ALIGNMENT_64K'),
             'Invalid bundle page alignment')
+    delivery = static.get('game_delivery')
+    require(isinstance(delivery, dict) and delivery.get('module') == 'installTime'
+            and delivery.get('delivery') == 'install-time' and delivery.get('package') == PACKAGE,
+            'Missing install-time asset delivery receipt')
+    require(fingerprint(delivery.get('manifest_sha256')) and fingerprint(delivery.get('asset_inventory_sha256')),
+            'Invalid asset delivery digest')
+    entries, size = delivery.get('asset_entries'), delivery.get('asset_bytes')
+    counts = delivery.get('module_counts')
+    require(integer(entries) and entries >= 3 and integer(size) and size > 0
+            and isinstance(counts, dict) and {'installTime'} <= counts.keys() <= {'base', 'installTime'}
+            and all(integer(v) and v > 0 for v in counts.values()) and counts['installTime'] >= 3
+            and sum(counts.values()) == entries, 'Invalid asset delivery inventory')
     native = static.get('native_libraries')
     required = {'base/lib/arm64-v8a/libgodot_android.so', 'base/lib/arm64-v8a/libc++_shared.so'}
     require(isinstance(native, dict) and required <= native.keys(), 'Missing ARM64 native receipts')
@@ -93,7 +105,8 @@ def audit(candidate, static_path, signature_path, certificate, bundletool_sha, p
     return dict(schema=1, status='PASS', aab_sha256=digest, static_receipt_sha256=static_sha,
                 signature_receipt_sha256=signed_sha, upload_certificate_sha256=certificate,
                 bundletool_sha256=bundletool_sha, previous_version_code=previous, version_code=version,
-                signed_entries=count, native_libraries=len(native),
+                signed_entries=count, native_libraries=len(native), game_asset_entries=entries,
+                game_asset_inventory_sha256=delivery['asset_inventory_sha256'],
                 scope='Receipt consistency only; requires trusted gate execution; no runtime or Play approval')
 
 
