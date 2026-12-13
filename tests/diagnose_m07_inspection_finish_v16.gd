@@ -182,7 +182,11 @@ func check_lower_hull_details(candidate:Node3D)->void:
     var hull:MeshInstance3D=ship.get_node("CascoBiselado")
     var group:Node3D=ship.get_node("AcabadoInspeccionV16")
     var sections:Dictionary={}
-    for v in hull.mesh.get_faces():
+    # Godot 4.3 Mesh.get_faces() rounds through TriangleMesh to 0.0001.
+    # Keep closed() on faces, but measure fitted tolerances on raw vertices.
+    var hull_vertices:PackedVector3Array=hull.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+    check(not hull_vertices.is_empty(),"raw hull vertices for exact contact")
+    for v in hull_vertices:
         var row:Vector2=sections.get(v.z,Vector2(0.0,INF))
         row.x=maxf(row.x,absf(v.x))
         row.y=minf(row.y,v.y)
@@ -208,7 +212,9 @@ func check_lower_hull_details(candidate:Node3D)->void:
         for part in parts:
             var inner:int=0
             var outer:int=0
-            for v in part.mesh.get_faces():
+            var vertices:PackedVector3Array=part.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+            check(not vertices.is_empty(),"raw fitting vertices for exact contact")
+            for v in vertices:
                 var section:Vector2=side_at(stations,sections,v.z)
                 var delta:float=absf(v.x)-section.x
                 check(v.y>=section.y+0.10-0.00001 and v.y<=0.395+0.00001,"reinforcement mounted on full-width hull plane")
