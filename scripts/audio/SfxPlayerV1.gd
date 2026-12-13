@@ -236,6 +236,8 @@ static func public_impact_cue(effect: Dictionary) -> String:
 func play_receipt(effect: Dictionary, native_attack: bool=false, impact_delay: float=0.16, native_impact: bool=false, native_wreck: bool=false, native_counter_wreck: bool=false, native_counter_hit: bool=false, native_counter_attack: bool=false) -> void:
     var origin: Vector2i=effect.get("origin",Vector2i(-1,-1))
     var epoch: int=_scope_epoch
+    var was_muted: bool=Mixer.bus_muted(Mixer.SFX)
+    var generation: int=Mixer.mute_generation(Mixer.SFX)
     var attacker: String=str(effect.get("attacker_role",""))
     var defender: String=str(effect.get("defender_role",""))
     var shot: String=""
@@ -245,7 +247,7 @@ func play_receipt(effect: Dictionary, native_attack: bool=false, impact_delay: f
         # used by the generic board receipt only, not a second studio player.
         if not native_attack:
             play_cue(shot,-10.0)
-    if _scope_epoch!=epoch:
+    if was_muted or not _effects_scope_current(epoch,generation):
         return
     if int(effect.get("damage",0))>0 or bool(effect.get("destroyed",false)):
         var hit: String=public_impact_cue(effect)
@@ -281,6 +283,9 @@ func play_receipt(effect: Dictionary, native_attack: bool=false, impact_delay: f
             if counter_wreck!=counter_hit:
                 enqueue(counter_wreck,reverse_hit_delay+0.12,-17.0)
 
+func _effects_scope_current(epoch: int,generation: int) -> bool:
+    return _scope_epoch==epoch and not Mixer.bus_muted(Mixer.SFX) and Mixer.mute_generation(Mixer.SFX)==generation
+
 static func movement_cue(role: String, weather: String, terrain: String="", biome: String="temperate") -> String:
     var move: String=Profiles.cue(role,"move")
     if not move.begins_with("step_"):
@@ -304,8 +309,10 @@ func play_move(role: String, weather: String, terrain: String="", biome: String=
     if move.begins_with("step_"):
         # Two contacts within the existing 0.32 s generic movement cue.
         var epoch: int=_scope_epoch
+        var was_muted: bool=Mixer.bus_muted(Mixer.SFX)
+        var generation: int=Mixer.mute_generation(Mixer.SFX)
         play_cue(move,-20.0)
-        if _scope_epoch==epoch:
+        if not was_muted and _effects_scope_current(epoch,generation):
             enqueue(move,0.13,-24.0)
         return
     play_cue(move,-20.0,0.32)
