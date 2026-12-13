@@ -19,6 +19,8 @@ on:
       - 'tests/test_android_active_battle_reference.gd'
       - 'tools/qa/android_active_battle_lifecycle.py'
       - 'tools/qa/test_android_active_battle_host.py'
+      - 'tools/qa/audit_android_active_battle.py'
+      - 'tools/qa/test_audit_android_active_battle.py'
       - 'scripts/ui/ImmersiveBattleHud.gd'
       - 'scripts/ui/CommandMenu.gd'
       - 'scripts/core/SaveCodec.gd'
@@ -87,6 +89,7 @@ jobs:
           python3 tools/qa/test_check_android_menu_identity.py
           python3 tools/qa/test_check_android_menu_hud_clear.py
           python3 tools/qa/test_android_active_battle_host.py
+          python3 tools/qa/test_audit_android_active_battle.py
       - name: Export actual playable Main scene to isolated x86_64 package
         shell: bash
         env:
@@ -234,7 +237,7 @@ jobs:
           retention-days: 14
 
   audit-evidence:
-    needs: [build-once, lifecycle]
+    needs: [build-once, lifecycle, active-battle]
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     steps:
@@ -260,6 +263,10 @@ jobs:
         with:
           name: playable-lifecycle-evidence-offline
           path: archive/offline
+      - uses: actions/download-artifact@v4
+        with:
+          name: playable-active-battle-evidence
+          path: archive/active
       - name: Independently verify all evidence from this workflow run
         run: |
           set -euo pipefail
@@ -282,6 +289,7 @@ jobs:
             cmp "evidence/$mode-menu-identity.json" "archive/$mode/menu-identity.json"
             cmp "evidence/$mode-menu-hud-clear.json" "archive/$mode/menu-hud-clear.json"
           done
+          python tools/qa/audit_android_active_battle.py "$(git rev-parse HEAD)" archive/apk archive/active | tee evidence/active-battle.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
