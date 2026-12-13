@@ -45,6 +45,21 @@ async function tapNative(page,cdp,key,touch){
   }
   throw Error('native control never became visible: '+key);
 }
+function rasterChange(a,b){
+  assert(a&&b&&a.width===b.width&&a.height===b.height,'native viewport dimensions changed between captures');
+  assert.equal(a.bytes.length,a.width*a.height*4);
+  assert.equal(b.bytes.length,b.width*b.height*4);
+  let changed=0,warmChanged=0;
+  for(let i=0;i<a.bytes.length;i+=4){
+    const r=b.bytes[i],g=b.bytes[i+1],blue=b.bytes[i+2];
+    if(Math.max(Math.abs(a.bytes[i]-r),Math.abs(a.bytes[i+1]-g),Math.abs(a.bytes[i+2]-blue))>=12){
+      changed++;
+      if(r>130&&r>g+20&&g>blue+10)warmChanged++;
+    }
+  }
+  return {changed_pixels:changed,warm_changed_pixels:warmChanged};
+}
+const rasterEvidence=new Map();
 async function capture(page,name){
   const s=await state(page),b=await page.locator('#canvas').boundingBox(),bytes=await page.screenshot({path:path.join(out,name+'.png')});
   assert(valid(s.holder)&&b);
@@ -60,7 +75,9 @@ async function capture(page,name){
     }
   }
   assert(colors.size>=12,'native viewport is blank or flat');
-  return {frame:hash(bytes),viewport:hash(Buffer.concat(pixels)),colors:colors.size,warm};
+  const crop=Buffer.concat(pixels);
+  rasterEvidence.set(name,{width:x1-x0,height:y1-y0,bytes:crop});
+  return {frame:hash(bytes),viewport:hash(crop),colors:colors.size,warm,crop:[x0,y0,x1,y1]};
 }
 (async()=>{
   fs.mkdirSync(out,{recursive:true});
@@ -109,7 +126,7 @@ async function capture(page,name){
       frames.attack=await capture(page,alias+'-attack');
       await wait(page,()=>window.__tarvokaM02Entry?.playing===false);
       await tapNative(page,cdp,'m02_impact',touch);
-      await wait(page,()=>window.__tarvokaM02Entry?.foam===true);
+      await wait(page,()=>window.__tarvokaM02Entry?.foam===true&&window.__tarvokaM02Entry?.impact===true);
       frames.impact=await capture(page,alias+'-impact');
       await wait(page,()=>window.__tarvokaM02Entry?.playing===false);
       await tapNative(page,cdp,'m02_lod6',touch);
@@ -152,8 +169,19 @@ async function capture(page,name){
       assert.equal(repaired.sink_phase,0);assert.equal(repaired.wake,false);assert.equal(repaired.foam,false);assert.equal(repaired.sink_y,0);
       frames.restored=await capture(page,alias+'-restored');
       assert.notEqual(frames.idle.viewport,frames.sink.viewport,'sinking must alter real model pixels');
+      const pixelProof={};
+      for(const [action,first,second] of [
+        ['move','idle','move'],['attack','idle','attack'],['impact','idle','impact'],
+        ['damage3','damage2','damage3'],['sink','damage3','sink'],['restoration','sink','restored']
+      ]){
+        const proof=rasterChange(rasterEvidence.get(alias+'-'+first),rasterEvidence.get(alias+'-'+second));
+        assert(proof.changed_pixels>=35,action+' has insufficient real viewport pixel changes: '+proof.changed_pixels);
+        if(action==='damage3') assert(proof.warm_changed_pixels>=20,'D3 must reveal actual warm changed pixels');
+        pixelProof[action]=proof;
+      }
+      rasterEvidence.clear();
       assert.deepEqual(errors,[]);
-      reports.push({alias,width,height,touch,entry,render,transfer,low,high,sink,settled,stopped,blocked,wreckLow,wreckHigh,repaired,frames});
+      reports.push({alias,width,height,touch,entry,render,transfer,low,high,sink,settled,stopped,blocked,wreckLow,wreckHigh,repaired,frames,pixelProof});
       await cdp.detach();await page.close();
     }
   }finally{await browser.close();}
