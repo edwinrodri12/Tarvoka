@@ -215,7 +215,8 @@ for ((cycle=1; cycle<=CYCLES; cycle++)); do
     echo 'Home key did not move game to background' >&2
     exit 1
   fi
-  [[ "$(adb shell pidof "$PKG" | tr -d '\r')" == "$ORIGINAL_PID" ]]
+  adb shell pidof "$PKG" | tr -d '\r' > "$OUT/background-pid.txt"
+  cmp "$ROOT/launch-pid.txt" "$OUT/background-pid.txt"
   launch resume
   cmp "$ROOT/launch-pid.txt" "$OUT/resume-pid.txt"
   if [[ "$CYCLES" == 3 ]]; then

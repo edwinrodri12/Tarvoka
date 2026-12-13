@@ -6,7 +6,7 @@ from pathlib import Path
 from PIL import Image
 from check_android_menu_identity import TEMPLATES, unpack_mask
 from check_android_menu_tap import receipt as action_receipt
-from audit_android_lifecycle_artifacts import APK, PACKAGE, audit, delta, digest, frame, audit_boundary, trace
+from audit_android_lifecycle_artifacts import APK, PACKAGE, audit, delta, digest, frame, audit_boundary, audit_background, trace
 from check_android_playable_frames import QA_VIEWPORT, check_frames
 
 CHECKOUT = 'a' * 40
@@ -70,11 +70,20 @@ def fixture(root):
                 write(d / (name+'-windows.txt'), 'Window{1 '+PACKAGE+'/.Main}')
         if runtime:
             write(d / (s+'-process-logcat.txt'), '')
+    def write_taps(directory, system_back=False):
+        for target, image in (('home',home),('settings',settings)):
+            prefix = 'pre-tap-' + target
+            (directory/(prefix+'.png')).write_bytes(image[0])
+            for boundary in ('before','after'):
+                write(directory/(prefix+'-'+boundary+'-pid.txt'),'100')
+                write(directory/(prefix+'-'+boundary+'-activities.txt'),'topResumedActivity: '+PACKAGE+'/.Main')
+                write(directory/(prefix+'-'+boundary+'-displays.txt'),'mCurrentFocus=Window{1 '+PACKAGE+'/.Main}')
+            write(directory/(prefix+'.json'),json.dumps(action_receipt(directory,target,'100',system_back and target=='settings')))
     def network(d, s):
         for suffix, v in [('airplane', 'enabled'), ('wifi', '0'), ('connectivity', 'Active default network: none')]:
             write(d / f'{s}-{suffix}.txt', v)
     for d in dirs[2:]:
-        for name, value in [('network-mode', d.name), ('requested-cycles', '3'), ('device-qemu', '1'), ('device-abis','x86_64,x86'), ('device-sdk','33'), ('install','Success'), ('launcher',PACKAGE+'/.Main'), ('launch-pid','100'), ('relaunch-pid','200'), ('events',''), ('resume-last-cycle','cycle-03/resume.png')]:
+        for name, value in [('network-mode', d.name), ('requested-cycles', '3'), ('device-qemu', '1'), ('device-abis','x86_64,x86'), ('device-sdk','33'), ('install','Success'), ('initial-packages',''), ('immersive-confirmation','confirmed'), ('launcher',PACKAGE+'/.Main'), ('launch-pid','100'), ('relaunch-pid','200'), ('events',''), ('resume-last-cycle','cycle-03/resume.png')]:
             write(d / (name + '.txt'), value)
         stage(d, 'launch', '100', home)
         stage(d, 'relaunch', '200', home)
@@ -94,7 +103,10 @@ def fixture(root):
             write_boundary(c, 'navigation')
             for s in ('resume','navigation'):
                 write(c / (s+'-pid.txt'), '100')
-            write(c / 'background-resumed.txt','launcher/.Home')
+            for name in ('background-resumed.txt','background-activities.txt'):
+                write(c / name,'topResumedActivity: launcher/.Home')
+            write(c / 'background-pid.txt','100')
+            write_taps(c)
             if d.name == 'offline':
                 for s in ('resume','resume-after','before-navigation','settings','return'):
                     network(c,s)
@@ -107,14 +119,7 @@ def fixture(root):
         for s in ('before','settings','navigation'):
             write(back / (s+'-pid.txt'),'100')
             write_boundary(back, s, runtime=s=='navigation')
-        for target, image in (('home',home),('settings',settings)):
-            prefix = 'pre-tap-' + target
-            (back/(prefix+'.png')).write_bytes(image[0])
-            for boundary in ('before','after'):
-                write(back/(prefix+'-'+boundary+'-pid.txt'),'100')
-                write(back/(prefix+'-'+boundary+'-activities.txt'),'topResumedActivity: '+PACKAGE+'/.Main')
-                write(back/(prefix+'-'+boundary+'-displays.txt'),'mCurrentFocus=Window{1 '+PACKAGE+'/.Main}')
-            write(back/(prefix+'.json'),json.dumps(action_receipt(back,target,'100',target=='settings')))
+        write_taps(back, system_back=True)
         if d.name == 'offline':
             for s in ('before-navigation','settings','return'):
                 network(back,s)
@@ -137,6 +142,8 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(out['normal']['system_back']['pid'], '100')
         self.assertEqual(out['normal']['system_back']['return_delta'], 0)
         self.assertEqual(len(out['normal']['cycles']), 3)
+        self.assertEqual(len(out['normal']['touches']), 6)
+        self.assertEqual(len(out['offline']['touches']), 6)
 
     def check_mutation(self, path, data):
         old = path.read_bytes() if path.exists() else None
@@ -152,6 +159,38 @@ class AuditTests(unittest.TestCase):
                 path.unlink(missing_ok=True)
             else:
                 path.write_bytes(old)
+
+    def test_background_receipts_require_real_foreign_activity_and_original_pid(self):
+        _, _, n, _ = self.dirs
+        cycle = n/'cycle-01'
+        paths = [cycle/name for name in ('background-activities.txt','background-resumed.txt','background-pid.txt')]
+        original = [p.read_bytes() for p in paths]
+        cases = [(b'', b'', b'100'), (b'topResumedActivity: launcher/.Home', b'', b'100'),
+                 (b'topResumedActivity: null', b'topResumedActivity: null', b'100'),
+                 (b'topResumedActivity: '+PACKAGE.encode()+b'/.Main',)*2+(b'100',),
+                 (original[0], original[1], b'999'),
+                 (b'topResumedActivity: launcher/.Home\nResumedActivity: other/.Home',)*2+(b'100',)]
+        try:
+            for values in cases:
+                with self.subTest(values=values):
+                    for path, value in zip(paths, values):
+                        path.write_bytes(value)
+                    with self.assertRaises(ValueError):
+                        audit_background(cycle, '100')
+        finally:
+            for path, value in zip(paths, original):
+                path.write_bytes(value)
+        audit_background(cycle, '100')
+
+    def test_independent_audit_rejects_missing_or_tampered_cycle_action(self):
+        _, _, n, _ = self.dirs
+        self.check_mutation(n/'cycle-01/pre-tap-home.json', None)
+        self.check_mutation(n/'cycle-02/pre-tap-settings-after-pid.txt', b'999')
+
+    def test_initial_install_evidence_required(self):
+        _, _, n, _ = self.dirs
+        self.check_mutation(n/'initial-packages.txt', ('package:'+PACKAGE).encode())
+        self.check_mutation(n/'immersive-confirmation.txt', b'null')
 
     def test_archived_boundaries_reject_runtime_and_focus_failures(self):
         _, _, n, o = self.dirs

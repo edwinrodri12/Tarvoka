@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Offline consistency audit of the four extracted Android lifecycle artifacts.
-Not proof of Settings identity, gameplay, physical hardware or artifact authenticity.
+Menu markers and process evidence only; not gameplay, physical hardware or artifact authenticity.
 """
 import argparse
 import hashlib
@@ -11,8 +11,8 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageStat
 from check_android_menu_identity import check as menu_identity
-from check_android_menu_tap import replay_system_back
-from android_qa_focus import foreground_component
+from check_android_menu_tap import replay, replay_system_back
+from android_qa_focus import ACTIVITY, foreground_component
 from android_lifecycle_trace_integrity import verify_attempts
 from check_android_playable_frames import QA_VIEWPORT, check_frames
 
@@ -108,18 +108,38 @@ def audit_boundary(directory, stage, ready=False, runtime=True):
     return component
 
 
+def audit_background(directory, pid):
+    require(read(directory / 'background-pid.txt') == pid, 'Background process changed')
+    raw = read(directory / 'background-activities.txt')
+    selected = [line.strip() for line in raw.splitlines() if ACTIVITY.match(line)]
+    archived = read(directory / 'background-resumed.txt').splitlines()
+    require(selected and selected == [line.strip() for line in archived],
+            'Background activity receipt mismatch')
+    components = []
+    for line in selected:
+        value = ACTIVITY.match(line).group(1)
+        matches = re.findall(r'(?<![\w.])([\w.]+)/([\w.$]+)(?![\w.$])', value)
+        require(len(matches) == 1 and matches[0][0] != PACKAGE,
+                'Background transition failed')
+        components.append(matches[0])
+    require(len(set(components)) == 1, 'Ambiguous background activity')
+
+
 def audit_mode(root, mode, checkout, apk_sha):
     require(read(root / 'network-mode.txt') == mode and read(root / 'requested-cycles.txt') == '3', 'Mode/cycles mismatch')
     require(read(root / 'source_commit.txt') == checkout, 'Lifecycle checkout mismatch')
     receipt(root / 'apk.sha256', APK, apk_sha)
     require('1' in read(root / 'device-qemu.txt').splitlines() and 'x86_64' in read(root / 'device-abis.txt').split(',')
             and read(root / 'device-sdk.txt') == '33', 'Not expected emulator')
+    require('package:' + PACKAGE not in read(root / 'initial-packages.txt').splitlines(), 'QA package already installed')
+    require(read(root / 'immersive-confirmation.txt') == 'confirmed', 'Immersive confirmation not recorded')
     require(read(root / 'install.txt') == 'Success' or 'Success' in read(root / 'install.txt').splitlines(), 'Install missing')
     require(PACKAGE + '/' in read(root / 'launcher.txt').splitlines()[-1], 'Launcher mismatch')
     pid, cold = [read(root / (stage + '-pid.txt')) for stage in ('launch', 'relaunch')]
     require(all(re.fullmatch(r'[1-9][0-9]*', p) for p in (pid, cold)) and pid != cold, 'Invalid PID transition')
-    audit_boundary(root, 'launch', ready=True)
-    audit_boundary(root, 'relaunch', ready=True)
+    component = audit_boundary(root, 'launch', ready=True)
+    require(audit_boundary(root, 'relaunch', ready=True) == component, 'Cold relaunch changed activity')
+    actions = replay(root)
     home_sha, home = trace(root, 'launch', pid)
     cold_sha, _ = trace(root, 'relaunch', cold)
     stages = [(root, s) for s in ('before-launch', 'launch', 'launch-after', 'relaunch', 'relaunch-after', 'final')]
@@ -127,9 +147,9 @@ def audit_mode(root, mode, checkout, apk_sha):
     for i in range(1, 4):
         d = root / f'cycle-{i:02d}'
         require(all(read(d / (s + '-pid.txt')) == pid for s in ('resume', 'navigation')), 'Same-process resume failed')
-        require(PACKAGE + '/' not in read(d / 'background-resumed.txt'), 'Background transition failed')
-        audit_boundary(d, 'resume', ready=True)
-        audit_boundary(d, 'navigation')
+        audit_background(d, pid)
+        require(audit_boundary(d, 'resume', ready=True) == component, 'Resume changed activity')
+        require(audit_boundary(d, 'navigation') == component, 'Navigation changed activity')
         resume_sha, resume = trace(d, 'resume', pid)
         settings_sha, settings = trace(d, 'settings', pid, home)
         return_sha, returned = trace(d, 'return', pid, home)
@@ -141,7 +161,8 @@ def audit_mode(root, mode, checkout, apk_sha):
     require(read(back / 'return-method.txt') == 'KEYCODE_BACK', 'Missing actual system Back method')
     for stage in ('before', 'settings', 'navigation'):
         require(read(back / (stage + '-pid.txt')) == pid, 'System Back changed process')
-        audit_boundary(back, stage, runtime=stage == 'navigation')
+        require(audit_boundary(back, stage, runtime=stage == 'navigation') == component,
+                'System Back changed activity')
     back_actions = replay_system_back(back, pid)
     back_home_sha, back_home = frame(back / 'resume.png')
     require(delta(home, back_home) <= .08, 'System Back precondition is not Home')
@@ -165,7 +186,8 @@ def audit_mode(root, mode, checkout, apk_sha):
         for d, s in stages:
             offline(d, s)
     require(not any(PACKAGE in line and re.search(r'am_crash|am_anr', line) for line in read(root / 'events.txt').splitlines()), 'Crash or ANR recorded')
-    return dict(pid=pid, relaunch_pid=cold, cycles=cycles, system_back=back_report, offline_snapshots=len(stages) if mode == 'offline' else 0)
+    return dict(pid=pid, relaunch_pid=cold, component=component, cycles=cycles, touches=actions['touches'],
+                system_back=back_report, offline_snapshots=len(stages) if mode == 'offline' else 0)
 
 
 def audit(checkout, apk_dir, build, normal, disconnected):
