@@ -26,3 +26,9 @@ Draft #370 (13fa82b8) holds MapBlueprintLab and MapScenarioManifest for generate
 4. Integrate editor only after native/mobile UI validation; add buildings, weather/biomes, scenario rules and actual battle preview using approved contracts. Current map format is elimination-only, no ranked eligibility.
 5. Community publication: server validation, immutable versions, authorship, quotas, reporting/moderation, deletion, download/offline cache. Ranked maps must be curated.
 6. Multi-seat engine and teams are separate; expand only after authority, fog, economics, victories and fairness validated. No visual/art changes.
+
+## 2026-12-13 continuation — trusted backend worker
+- TrustedOrderWorkerV1.gd: isolated one-shot headless adapter accepts only trusted private input/output paths and bounded snapshot/order/seat/revision, invokes actual MatchAuthorityV1 and returns an internal accepted snapshot or generic rejection. No client endpoint, no cloud, no shared gameplay edits.
+- tests/online_trusted_worker_acceptance.py exercises a real worker using a trusted checksum-verified local journal checkpoint: wrong seat, accepted movement, stale revision and end-turn, exact receipt required by dedicated CI. Godot execution still pending.
+- Related #1749 now includes PostgreSQL scoped preflight, canonical worker orchestration and process adapter. 16/16 local Python tests passed with mocked DB/engine and real controlled Python subprocesses; not actual PostgreSQL/Godot validation. The one-shot bridge is development-only; production will need a bounded persistent engine pool.
+- Resume with latest exact-head CI in both PRs; then build a joint integration candidate and certify actual DB + Godot order, concurrent CAS, replay and projection. Do not add public authentication or deploy until this passes.
