@@ -540,7 +540,9 @@ func _ready() -> void:
         if OS.has_feature("web"):
             var a08_view:Variant=JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('vista') || ''",true)
             var requested_view:String=str(a08_view).strip_edges().to_lower()
-            if _a08_ventral_level_requested>=5 and model_root.has_meta(A08DorsalReview.FLAG):
+            if _a08_production_requested and requested_view in ["superior","inferior"]:
+                _a08_look("top" if requested_view=="superior" else "bottom")
+            elif _a08_ventral_level_requested>=5 and model_root.has_meta(A08DorsalReview.FLAG):
                 _a08_look("bottom" if requested_view=="inferior" else "top")
             elif requested_view=="superior" and _a08_wing_requested and model_root.has_meta(A08WingReview.FLAG):
                 _a08_look("top")

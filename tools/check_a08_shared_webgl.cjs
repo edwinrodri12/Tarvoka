@@ -316,6 +316,7 @@ if(require.main===module){
       page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render/.test(m.text()))errors.push(m.text());});
       const url=new URL(base);
       url.searchParams.set('unidad',alias);
+      if(manifest.a08_release==='1.11.0')url.searchParams.set('arte','base');
       url.searchParams.set('rev',manifest.source_commit);
       const packageClient=await page.context().newCDPSession(page);
       const loaded=await watchA08Packages(packageClient,manifest.source_commit,manifest.bundle_sha256,base);
@@ -337,10 +338,11 @@ if(require.main===module){
       const reviewMenu=menu.locator('#tarvoka-a08-review-menu');
       if(await reviewMenu.count()){
         if(!(await reviewMenu.isVisible()))throw Error('Hidden A08 finish navigation');
-        const standardLink=reviewMenu.locator('a[data-a08-mode=""]');
+        const historical=manifest.a08_release==='1.11.0'?'base':'';
+        const standardLink=reviewMenu.locator('a[data-a08-mode="'+historical+'"]');
         if(await standardLink.count()!==1||!(await standardLink.isVisible()))throw Error('Missing or duplicate standard finish link');
         const target=new URL(await standardLink.getAttribute('href'),page.url());
-        if(target.searchParams.get('unidad')!==alias||target.searchParams.has('arte'))throw Error('Standard finish link lost alias or retains an experimental mode');
+        if(target.searchParams.get('unidad')!==alias||(target.searchParams.get('arte')||'')!==historical)throw Error('Historical finish link lost alias or retains an experimental mode');
         if(await standardLink.getAttribute('aria-current')!=='page')throw Error('Wrong initial A08 finish selection');
       }
       if(await reviewMenu.locator('a[data-a08-view="motores"]').count()!==(macroCap?1:0))throw Error('A08 macro link differs from manifest capability');
@@ -518,7 +520,7 @@ if(require.main===module){
           for(const field of ['role','revision','review','review_active','review_extra_triangles','same_selector','lod','stage','factions','damage_states','visible_meshes','triangles','transparent'])
             if(prior[field]!==review[field])throw Error('Structural mode failed restoration: '+field);
         }
-        url.searchParams.delete('arte');
+        if(manifest.a08_release==='1.11.0')url.searchParams.set('arte','base');else url.searchParams.delete('arte');
         await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000});
         await page.waitForFunction(()=>window.__tarvokaA08Entry?.role==='bomber',null,{timeout:180000});
         const restored=await page.evaluate(()=>window.__tarvokaA08Entry);

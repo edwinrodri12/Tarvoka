@@ -53,6 +53,12 @@ on:
       - "tools/check_a08_integral_dorsal_webgl.cjs"
       - "scripts/ui/A08WingLatchGeometryPrototype.gd"
       - "scripts/ui/A08IntegralLatchesReview.gd"
+      - "scripts/ui/A08WingPanelCoatingPrototype.gd"
+      - "scripts/ui/A08CoatedAirframeReview.gd"
+      - "scripts/ui/A08ProductionArt.gd"
+      - "tests/test_a08_production.gd"
+      - "tools/review_a08_production.py"
+      - "tools/check_a08_production_webgl.cjs"
       - "tests/test_a08_integral_latches_studio.gd"
       - "tests/test_a08_wing_latch_geometry.gd"
       - "tests/test_a08_integral_bastion_matrix.gd"
@@ -396,6 +402,12 @@ on:
       - "tools/check_a08_integral_dorsal_webgl.cjs"
       - "scripts/ui/A08WingLatchGeometryPrototype.gd"
       - "scripts/ui/A08IntegralLatchesReview.gd"
+      - "scripts/ui/A08WingPanelCoatingPrototype.gd"
+      - "scripts/ui/A08CoatedAirframeReview.gd"
+      - "scripts/ui/A08ProductionArt.gd"
+      - "tests/test_a08_production.gd"
+      - "tools/review_a08_production.py"
+      - "tools/check_a08_production_webgl.cjs"
       - "tests/test_a08_integral_latches_studio.gd"
       - "tests/test_a08_wing_latch_geometry.gd"
       - "tests/test_a08_integral_bastion_matrix.gd"
@@ -549,6 +561,10 @@ jobs:
       a08_integral_dorsal_identity_sha256: ${{ steps.studio_identity.outputs.a08_integral_dorsal_identity_sha256 }}
       a08_integral_latches: ${{ steps.studio_identity.outputs.a08_integral_latches }}
       a08_integral_latches_identity_sha256: ${{ steps.studio_identity.outputs.a08_integral_latches_identity_sha256 }}
+      a08_production_identity_sha256: ${{ steps.studio_identity.outputs.a08_production_identity_sha256 }}
+      a08_release: ${{ steps.studio_identity.outputs.a08_release }}
+      a08_integral_coated_identity_sha256: ${{ steps.studio_identity.outputs.a08_integral_coated_identity_sha256 }}
+      a08_integral_coated: ${{ steps.studio_identity.outputs.a08_integral_coated }}
       a08_replay_sha256: ${{ steps.a08_browser.outputs.replay_sha256 }}
       a07_source_sha256: ${{ steps.studio_identity.outputs.a07_source_sha256 }}
       medic_revision: ${{ steps.studio_identity.outputs.medic_revision }}
@@ -812,6 +828,16 @@ jobs:
                 cp "hq-android-v15/$layer_file" "$layer_file"
                 cmp -s "hq-android-v15/$layer_file" "$layer_file"
               done
+            fi
+            if grep -Fq '_a08_production_requested' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+              for layer_file in scripts/ui/A08WingPanelCoatingPrototype.gd scripts/ui/A08CoatedAirframeReview.gd scripts/ui/A08ProductionArt.gd tests/test_a08_integral_coated_studio.gd tests/test_a08_wing_panel_coating.gd tests/test_a08_production.gd tests/test_a08_optional_studio_review.gd tools/review_a08_wing_panel_coating.py tools/review_a08_integral_coated_studio.py tools/review_a08_production.py; do
+                test -s "hq-android-v15/$layer_file"
+                cp "hq-android-v15/$layer_file" "$layer_file"
+                cmp -s "hq-android-v15/$layer_file" "$layer_file"
+              done
+              cmp -s hq-android-v15/scripts/ui/UnitModels3D.gd scripts/ui/UnitModels3D.gd
+              grep -Fq 'A08Production.build' scripts/ui/UnitModels3D.gd
+              printf '%s\n' '1.11.0' >/tmp/tarvoka-a08-required-production
             fi
             test -s hq-android-v15/tests/test_a08_shared_studio.gd
             cp hq-android-v15/tests/test_a08_shared_studio.gd tests/
@@ -1400,6 +1426,13 @@ jobs:
                 cmp -s "hq-android-v15/tools/$helper" "/tmp/tarvoka-a08-layered/$helper"
                 sha256sum "/tmp/tarvoka-a08-layered/$helper" >> /tmp/tarvoka-a08-auditor.sha256
               fi
+              if grep -Fq '_a08_production_requested' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+                helper=check_a08_production_webgl.cjs
+                test -s "hq-android-v15/tools/$helper"
+                cp "hq-android-v15/tools/$helper" "/tmp/tarvoka-a08-layered/$helper"
+                cmp -s "hq-android-v15/tools/$helper" "/tmp/tarvoka-a08-layered/$helper"
+                sha256sum "/tmp/tarvoka-a08-layered/$helper" >> /tmp/tarvoka-a08-auditor.sha256
+              fi
               if grep -Fq '_a08_integral_latches_requested' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
                 helper=check_a08_integral_latches_webgl.cjs
                 test -s "hq-android-v15/tools/$helper"
@@ -1454,6 +1487,9 @@ jobs:
             fi
             if grep -Fq '_a08_integral_dorsal_requested' scripts/ui/BastionStudioAdapter.gd; then
               sha256sum scripts/ui/A08DorsalSpineFinishPrototype.gd scripts/ui/A08IntegralDorsalReview.gd tests/test_a08_integral_dorsal_studio.gd >> /tmp/tarvoka-a08-model.sha256
+            fi
+            if grep -Fq '_a08_production_requested' scripts/ui/BastionStudioAdapter.gd; then
+              sha256sum scripts/ui/A08WingPanelCoatingPrototype.gd scripts/ui/A08CoatedAirframeReview.gd scripts/ui/A08ProductionArt.gd tests/test_a08_integral_coated_studio.gd tests/test_a08_wing_panel_coating.gd tests/test_a08_production.gd tests/test_a08_optional_studio_review.gd tools/review_a08_wing_panel_coating.py tools/review_a08_integral_coated_studio.py tools/review_a08_production.py scripts/ui/UnitModels3D.gd scripts/ui/BastionStudioAdapter.gd >> /tmp/tarvoka-a08-model.sha256
             fi
             if grep -Fq '_a08_integral_latches_requested' scripts/ui/BastionStudioAdapter.gd; then
               sha256sum scripts/ui/A08WingLatchGeometryPrototype.gd scripts/ui/A08IntegralLatchesReview.gd tests/test_a08_integral_latches_studio.gd tests/test_a08_wing_latch_geometry.gd tests/test_a08_integral_bastion_matrix.gd tests/test_a08_six_finish_bastion_matrix.gd tests/test_a08_accumulated_bastion_review.gd tests/test_a08_bastion_comparison.gd tools/review_a08_forward_profile.py tools/review_a08_wing_latch_geometry.py tools/review_a08_integral_latches_studio.py >> /tmp/tarvoka-a08-model.sha256
@@ -2541,6 +2577,14 @@ jobs:
             timeout 600s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_integral_dorsal_studio.gd 2>&1 | tee /tmp/test_a08_integral_dorsal_studio-pages.log
             if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/test_a08_integral_dorsal_studio-pages.log; then exit 1; fi
             grep -F 'PASS A08 INTEGRAL DORSAL STUDIO' /tmp/test_a08_integral_dorsal_studio-pages.log
+          fi
+          if grep -Fq '_a08_production_requested' scripts/ui/BastionStudioAdapter.gd; then
+            export TARVOKA_QA_SOURCE="$(cat /tmp/tarvoka-studio-source-sha)"
+            test -s tests/test_a08_production.gd
+            timeout 700s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_production.gd 2>&1 | tee /tmp/test_a08_production-pages.log
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/test_a08_production-pages.log; then exit 1; fi
+            grep -F 'PASS A08 PRODUCTION DEFAULT' /tmp/test_a08_production-pages.log
+            /usr/bin/python3 tools/review_a08_production.py
           fi
           if grep -Fq '_a08_integral_latches_requested' scripts/ui/BastionStudioAdapter.gd; then
             export TARVOKA_QA_SOURCE="$(cat /tmp/tarvoka-studio-source-sha)"
@@ -4095,7 +4139,7 @@ jobs:
                                               info['a08_integral_latches']='latches-integral-v1'
                                               info['a08_integral_latches_identity_sha256']=hashlib.sha256((info['a08_integral_dorsal_identity_sha256']+''.join(info[key] for key in latch_keys)).encode('ascii')).hexdigest()
                                               if b'_a08_coated_requested' in wing_adapter:
-                                                  assert os.environ.get('TARVOKA_A08_COATED_FOCAL_REVIEW')=='1', 'A08 coated mode remains isolated until its shared replay gate is certified'
+                                                  assert os.environ.get('TARVOKA_A08_COATED_FOCAL_REVIEW')=='1' or b'_a08_production_requested' in wing_adapter, 'A08 coated mode remains isolated until its shared replay gate is certified'
                                                   assert all(marker in wing_adapter for marker in (b'res://scripts/ui/A08CoatedAirframeReview.gd',b'A08CoatedAirframe.apply',b'"integral_coated"')), 'Incomplete A08 coated integration'
                                                   coat_keys=[]
                                                   for stem,key,marker in [('A08WingPanelCoatingPrototype','a08_wing_coating_source_sha256',b'a08_wing_panel_coating_bank'),('A08CoatedAirframeReview','a08_coated_airframe_source_sha256',b'a08_coated_airframe_bank')]:
@@ -4105,6 +4149,17 @@ jobs:
                                                       coat_keys.append(key)
                                                   info['a08_integral_coated']='coated-integral-v1'
                                                   info['a08_integral_coated_identity_sha256']=hashlib.sha256((info['a08_integral_latches_identity_sha256']+''.join(info[key] for key in coat_keys)).encode('ascii')).hexdigest()
+                                                  if b'_a08_production_requested' in wing_adapter:
+                                                      production=Path('scripts/ui/A08ProductionArt.gd')
+                                                      factory=Path('scripts/ui/UnitModels3D.gd')
+                                                      assert production.is_file() and factory.is_file()
+                                                      assert all(marker in production.read_bytes() for marker in (b'RELEASE:String="1.11.0"',b'Coated.apply(actor)',b'a08_production_version',b'if detail<13:return Art.build(faction,detail)')), 'Invalid A08 production facade'
+                                                      assert b'A08Production.build(faction,art_level)' in factory.read_bytes() and all(marker in wing_adapter for marker in (b'A08Production.valid',b'A08Production.evidence',b'_a08_production_requested:bool=true')), 'Incomplete A08 production wiring'
+                                                      info['a08_release']='1.11.0'
+                                                      info['a08_production_source_sha256']=hashlib.sha256(production.read_bytes()).hexdigest()
+                                                      info['a08_factory_source_sha256']=hashlib.sha256(factory.read_bytes()).hexdigest()
+                                                      info['a08_adapter_source_sha256']=hashlib.sha256(wing_adapter).hexdigest()
+                                                      info['a08_production_identity_sha256']=hashlib.sha256((info['a08_integral_coated_identity_sha256']+info['a08_production_source_sha256']+info['a08_factory_source_sha256']+info['a08_adapter_source_sha256']).encode('ascii')).hexdigest()
           required_nine = Path('/tmp/tarvoka-a08-required-nine')
           if required_nine.is_file():
               assert info.get('a08_relief_review') == required_nine.read_text().strip(), 'Required A08 nine review lost during export'
@@ -4257,6 +4312,7 @@ jobs:
               ('revision-satinado', 'Mandos satinados · revisión', 'a08_satin_review'),
           ]
           a08_menu = ''
+          production_menu = info.get('a08_release')=='1.11.0' and all(re.fullmatch('[a-f0-9]{64}',info.get(key,'')) for key in ('a08_integral_coated_identity_sha256','a08_production_source_sha256','a08_factory_source_sha256','a08_adapter_source_sha256')) and hashlib.sha256(''.join(info[key] for key in ('a08_integral_coated_identity_sha256','a08_production_source_sha256','a08_factory_source_sha256','a08_adapter_source_sha256')).encode('ascii')).hexdigest()==info.get('a08_production_identity_sha256')
           if info.get('a08_optional_review') == 'structural-v1':
               links = []
               for mode, label, capability in a08_modes:
@@ -4281,7 +4337,9 @@ jobs:
                           keys.append('a08_satin_source_sha256')
                       if not all(re.fullmatch('[a-f0-9]{64}',info.get(key,'')) for key in keys):continue
                   href = '?unidad=a08' + ('&amp;arte=' + mode if mode else '')
-                  links.append('<a data-a08-mode="' + mode + '" href="' + href + '">' + html.escape(label) + '</a>')
+                  links.append('<a data-a08-mode="' + mode + '" href="' + href + '">' + html.escape('Modelo final V1.11.0' if production_menu and not mode else label) + '</a>')
+                  if production_menu and not mode:
+                      links.append('<a data-a08-mode="base" href="?unidad=a08&amp;arte=base">Referencia histórica · V1.10.3</a>')
               if info.get('a08_engine_macro') == 'rear-pair-v1' and info.get('a08_exhaust_review') == 'conformal-v1':
                   links.append('<a data-a08-view="motores" href="?unidad=a08&amp;arte=revision-motores&amp;vista=motores">Motores · acercamiento</a>')
               if info.get('a08_rounded_profile')=='rounded-v1' and info.get('a08_satin_review')=='satin-v1' and re.fullmatch('[a-f0-9]{64}',info.get('a08_rounded_profile_source_sha256','')) and any('data-a08-mode="revision-satinado"' in link for link in links):
@@ -4300,7 +4358,7 @@ jobs:
                               coat_keys=('a08_wing_coating_source_sha256','a08_coated_airframe_source_sha256')
                               if info.get('a08_integral_coated')=='coated-integral-v1' and all(re.fullmatch('[a-f0-9]{64}',info.get(key,'')) for key in coat_keys) and hashlib.sha256((info['a08_integral_latches_identity_sha256']+''.join(info[key] for key in coat_keys)).encode('ascii')).hexdigest()==info.get('a08_integral_coated_identity_sha256'):
                                   links.append('<a data-a08-integral-coated="integral-coated" href="?unidad=a08&amp;arte=revision-satinado&amp;morro=integral-coated">Integral revestido · revisión</a>')
-              a08_menu = '<section id="tarvoka-a08-review-menu" hidden aria-label="Acabados de A08"><strong>Acabados A08 · no finales</strong>' + ''.join(links) + '</section>'
+              a08_menu = '<section id="tarvoka-a08-review-menu" hidden aria-label="Acabados de A08"><strong>' + ('A08 V1.11.0 · modelo oficial y archivo técnico' if production_menu else 'Acabados A08 · no finales') + '</strong>' + ''.join(links) + '</section>'
           a02_menu = """<script>
           (() => {
             const alias = (new URLSearchParams(location.search).get('unidad') || '').trim().toLowerCase();
@@ -4329,7 +4387,7 @@ jobs:
               const query = new URLSearchParams(location.search);
               const requested = (query.get('arte') || '').trim().toLowerCase();
               const links = [...a08ReviewMenu.querySelectorAll('a[data-a08-mode]')];
-              const active = links.some(link => link.dataset.a08Mode === requested) ? requested : '';
+              const active = links.some(link => link.dataset.a08Mode === requested) ? requested : (links.some(link=>link.dataset.a08Mode==='base') && requested && requested!=='final' ? 'base' : '');
               const macroLink = a08ReviewMenu.querySelector('a[data-a08-view="motores"]');
               const profileLink = a08ReviewMenu.querySelector('a[data-a08-profile="refinado"]');
               const profileActive = !!profileLink && active === 'revision-satinado' && (query.get('morro') || '').trim().toLowerCase() === 'refinado';
@@ -4441,6 +4499,10 @@ jobs:
               output.write('a08_integral_dorsal_identity_sha256=' + info.get('a08_integral_dorsal_identity_sha256', '') + '\n')
               output.write('a08_integral_latches=' + info.get('a08_integral_latches', '') + '\n')
               output.write('a08_integral_latches_identity_sha256=' + info.get('a08_integral_latches_identity_sha256', '') + '\n')
+              output.write('a08_production_identity_sha256=' + info.get('a08_production_identity_sha256', '') + '\n')
+              output.write('a08_release=' + info.get('a08_release', '') + '\n')
+              output.write('a08_integral_coated_identity_sha256=' + info.get('a08_integral_coated_identity_sha256', '') + '\n')
+              output.write('a08_integral_coated=' + info.get('a08_integral_coated', '') + '\n')
               output.write('a07_source_sha256=' + info.get('a07_source_sha256', '') + '\n')
               output.write('medic_revision=' + info['medic_preview_revision'] + '\n')
               output.write('medic_sculpt_sha=' + info['medic_preview_sculpt_sha256'] + '\n')
@@ -4486,11 +4548,16 @@ jobs:
           EXPECTED_A08_DORSAL_INTEGRAL_IDENTITY: ${{ steps.studio_identity.outputs.a08_integral_dorsal_identity_sha256 }}
           EXPECTED_A08_INTEGRAL_LATCHES_REVIEW: ${{ steps.studio_identity.outputs.a08_integral_latches }}
           EXPECTED_A08_LATCHES_IDENTITY: ${{ steps.studio_identity.outputs.a08_integral_latches_identity_sha256 }}
+          EXPECTED_A08_PRODUCTION_IDENTITY: ${{ steps.studio_identity.outputs.a08_production_identity_sha256 }}
+          EXPECTED_A08_RELEASE: ${{ steps.studio_identity.outputs.a08_release }}
+          EXPECTED_A08_COATED_IDENTITY: ${{ steps.studio_identity.outputs.a08_integral_coated_identity_sha256 }}
+          EXPECTED_A08_INTEGRAL_COATED_REVIEW: ${{ steps.studio_identity.outputs.a08_integral_coated }}
           A08_INTEGRAL_SOURCE_DIR: scripts/ui
           A08_SCULPT_EVIDENCE_DIR: build/qa/a08-browser/sculpt
           A08_INTEGRAL_EVIDENCE_DIR: build/qa/a08-browser/integral
           A08_DORSAL_INTEGRAL_EVIDENCE_DIR: build/qa/a08-browser/integral-dorsal
           A08_LATCHES_INTEGRAL_EVIDENCE_DIR: build/qa/a08-browser/integral-latches
+          A08_PRODUCTION_EVIDENCE_DIR: build/qa/a08-browser/production
           A08_PROFILE_SOURCE_FILE: scripts/ui/A08ForwardProfilePrototype.gd
           A08_PROFILE_EVIDENCE_DIR: build/qa/a08-browser/profile
           EXPECTED_SOURCE: ${{ steps.studio_identity.outputs.source_commit }}
@@ -4571,6 +4638,24 @@ jobs:
                   assert hashlib.sha256(''.join(values).encode('ascii')).hexdigest()==manifest[identity]==os.environ[expected]
           assert not os.environ.get('EXPECTED_A08_INTEGRAL_LATCHES_REVIEW') or os.environ.get('EXPECTED_A08_INTEGRAL_DORSAL_REVIEW')=='dorsal-integral-v1'
           assert not os.environ.get('EXPECTED_A08_INTEGRAL_DORSAL_REVIEW') or os.environ.get('EXPECTED_A08_INTEGRAL_REVIEW')=='integral-v1'
+          if os.environ.get('EXPECTED_A08_INTEGRAL_COATED_REVIEW'):
+              assert os.environ['EXPECTED_A08_INTEGRAL_COATED_REVIEW']=='coated-integral-v1' and manifest['a08_integral_coated']=='coated-integral-v1' and extras[-1]=='A08IntegralLatchesReview'
+              values=[manifest['a08_integral_latches_identity_sha256']]
+              for stem,field in [('A08WingPanelCoatingPrototype','a08_wing_coating_source_sha256'),('A08CoatedAirframeReview','a08_coated_airframe_source_sha256')]:
+                  value=hashlib.sha256(Path('scripts/ui/'+stem+'.gd').read_bytes()).hexdigest()
+                  assert manifest[field]==value
+                  values.append(value);extras.append(stem)
+              assert hashlib.sha256(''.join(values).encode('ascii')).hexdigest()==manifest['a08_integral_coated_identity_sha256']==os.environ['EXPECTED_A08_COATED_IDENTITY']
+          if os.environ.get('EXPECTED_A08_RELEASE'):
+              assert os.environ['EXPECTED_A08_RELEASE']=='1.11.0' and manifest['a08_release']=='1.11.0' and extras[-1]=='A08CoatedAirframeReview'
+              values=[manifest['a08_integral_coated_identity_sha256']]
+              for stem,field in [('A08ProductionArt','a08_production_source_sha256'),('UnitModels3D','a08_factory_source_sha256'),('BastionStudioAdapter','a08_adapter_source_sha256')]:
+                  value=hashlib.sha256(Path('scripts/ui/'+stem+'.gd').read_bytes()).hexdigest()
+                  assert manifest[field]==value
+                  values.append(value)
+                  if stem not in extras:extras.append(stem)
+              assert hashlib.sha256(''.join(values).encode('ascii')).hexdigest()==manifest['a08_production_identity_sha256']==os.environ['EXPECTED_A08_PRODUCTION_IDENTITY']
+              assert len(extras)==28
           compiled=inspect_pack(pack,True,extras)
           assert len(compiled['resources'])==2*(2+len(extras))
           Path('build/qa/a08-browser/layered-pck.json').write_text(json.dumps(dict(source_commit=manifest['source_commit'],bundle_sha256=digest,**compiled),indent=2)+'\n')
@@ -4620,6 +4705,11 @@ jobs:
               node "build/qa/a08-browser/check_a08_integral_latches_webgl.cjs"
               test -s "$A08_LATCHES_INTEGRAL_EVIDENCE_DIR/receipt.json"
             fi
+            if [[ "${EXPECTED_A08_RELEASE:-}" == 1.11.0 ]]; then
+              cp "/tmp/tarvoka-a08-layered/check_a08_production_webgl.cjs" build/qa/a08-browser/
+              node "build/qa/a08-browser/check_a08_production_webgl.cjs"
+              test -s "$A08_PRODUCTION_EVIDENCE_DIR/receipt.json"
+            fi
           fi
           (
             cd build/qa/a08-browser
@@ -4654,6 +4744,9 @@ jobs:
               if [[ "${EXPECTED_A08_INTEGRAL_LATCHES_REVIEW:-}" == latches-integral-v1 ]]; then
                 files+=(check_a08_integral_latches_webgl.cjs integral-latches/receipt.json)
               fi
+              if [[ "${EXPECTED_A08_RELEASE:-}" == 1.11.0 ]]; then
+                files+=(check_a08_production_webgl.cjs production/receipt.json)
+              fi
             fi
             sha256sum "${files[@]}" > SHA256SUMS
             sha256sum -c SHA256SUMS
@@ -4680,6 +4773,8 @@ jobs:
             build/qa/a08-wing-latch-geometry/
             /tmp/test_a08_integral_dorsal_studio-pages.log
             /tmp/test_a08_integral_latches_studio-pages.log
+            /tmp/test_a08_production-pages.log
+            build/qa/a08-production/
             /tmp/test_a08_wing_latch_geometry-pages.log
             /tmp/a08-studio-pages.log
           if-no-files-found: warn
@@ -6207,6 +6302,10 @@ jobs:
           EXPECTED_A08_DORSAL_INTEGRAL_IDENTITY: ${{ needs.build.outputs.a08_integral_dorsal_identity_sha256 }}
           EXPECTED_A08_INTEGRAL_LATCHES_REVIEW: ${{ needs.build.outputs.a08_integral_latches }}
           EXPECTED_A08_LATCHES_IDENTITY: ${{ needs.build.outputs.a08_integral_latches_identity_sha256 }}
+          EXPECTED_A08_PRODUCTION_IDENTITY: ${{ needs.build.outputs.a08_production_identity_sha256 }}
+          EXPECTED_A08_RELEASE: ${{ needs.build.outputs.a08_release }}
+          EXPECTED_A08_COATED_IDENTITY: ${{ needs.build.outputs.a08_integral_coated_identity_sha256 }}
+          EXPECTED_A08_INTEGRAL_COATED_REVIEW: ${{ needs.build.outputs.a08_integral_coated }}
           EXPECTED_MEDIC: ${{ needs.build.outputs.medic_revision }}
           EXPECTED_MEDIC_SCULPT: ${{ needs.build.outputs.medic_sculpt_sha }}
           EXPECTED_MEDIC_KIT: ${{ needs.build.outputs.medic_kit_sha }}
@@ -6365,7 +6464,7 @@ jobs:
                       for chunk in iter(lambda: response.read(1024 * 1024), b''):
                           actual.update(chunk)
                   assert actual.hexdigest() == digest, 'Public Godot package differs from tested package'
-                  for key,env_name in [["a08_ventral_stack_source_sha256","EXPECTED_A08_STACK"],["a08_relief_source_sha256","EXPECTED_A08_RELIEF"],["a08_relief_review","EXPECTED_A08_RELIEF_REVIEW"],["a08_aft_source_sha256","EXPECTED_A08_AFT"],["a08_aft_review","EXPECTED_A08_AFT_REVIEW"],["a08_skin_source_sha256","EXPECTED_A08_SKIN"],["a08_skin_review","EXPECTED_A08_SKIN_REVIEW"],["a08_dorsal_source_sha256","EXPECTED_A08_DORSAL"],["a08_dorsal_review","EXPECTED_A08_DORSAL_REVIEW"],["a08_satin_source_sha256","EXPECTED_A08_SATIN"],["a08_satin_review","EXPECTED_A08_SATIN_REVIEW"],["a08_rounded_profile","EXPECTED_A08_PROFILE_REVIEW"],["a08_rounded_profile_source_sha256","EXPECTED_A08_PROFILE"],["a08_integral_airframe","EXPECTED_A08_INTEGRAL_REVIEW"],["a08_integral_identity_sha256","EXPECTED_A08_INTEGRAL_IDENTITY"],["a08_integral_dorsal","EXPECTED_A08_INTEGRAL_DORSAL_REVIEW"],["a08_integral_dorsal_identity_sha256","EXPECTED_A08_DORSAL_INTEGRAL_IDENTITY"],["a08_integral_latches","EXPECTED_A08_INTEGRAL_LATCHES_REVIEW"],["a08_integral_latches_identity_sha256","EXPECTED_A08_LATCHES_IDENTITY"]]:
+                  for key,env_name in [["a08_ventral_stack_source_sha256","EXPECTED_A08_STACK"],["a08_relief_source_sha256","EXPECTED_A08_RELIEF"],["a08_relief_review","EXPECTED_A08_RELIEF_REVIEW"],["a08_aft_source_sha256","EXPECTED_A08_AFT"],["a08_aft_review","EXPECTED_A08_AFT_REVIEW"],["a08_skin_source_sha256","EXPECTED_A08_SKIN"],["a08_skin_review","EXPECTED_A08_SKIN_REVIEW"],["a08_dorsal_source_sha256","EXPECTED_A08_DORSAL"],["a08_dorsal_review","EXPECTED_A08_DORSAL_REVIEW"],["a08_satin_source_sha256","EXPECTED_A08_SATIN"],["a08_satin_review","EXPECTED_A08_SATIN_REVIEW"],["a08_rounded_profile","EXPECTED_A08_PROFILE_REVIEW"],["a08_rounded_profile_source_sha256","EXPECTED_A08_PROFILE"],["a08_integral_airframe","EXPECTED_A08_INTEGRAL_REVIEW"],["a08_integral_identity_sha256","EXPECTED_A08_INTEGRAL_IDENTITY"],["a08_integral_dorsal","EXPECTED_A08_INTEGRAL_DORSAL_REVIEW"],["a08_integral_dorsal_identity_sha256","EXPECTED_A08_DORSAL_INTEGRAL_IDENTITY"],["a08_integral_latches","EXPECTED_A08_INTEGRAL_LATCHES_REVIEW"],["a08_integral_latches_identity_sha256","EXPECTED_A08_LATCHES_IDENTITY"],["a08_integral_coated","EXPECTED_A08_INTEGRAL_COATED_REVIEW"],["a08_integral_coated_identity_sha256","EXPECTED_A08_COATED_IDENTITY"],["a08_release","EXPECTED_A08_RELEASE"],["a08_production_identity_sha256","EXPECTED_A08_PRODUCTION_IDENTITY"]]:
                       expected=os.environ[env_name]
                       assert manifest.get(key,'')==expected, 'Public A08 layered identity differs: '+key
                       if expected and key.endswith('_sha256'):assert re.fullmatch('[a-f0-9]{64}',expected)
@@ -6705,6 +6804,7 @@ jobs:
           A08_INTEGRAL_EVIDENCE_DIR: /tmp/a08-public-evidence/integral
           A08_DORSAL_INTEGRAL_EVIDENCE_DIR: /tmp/a08-public-evidence/integral-dorsal
           A08_LATCHES_INTEGRAL_EVIDENCE_DIR: /tmp/a08-public-evidence/integral-latches
+          A08_PRODUCTION_EVIDENCE_DIR: /tmp/a08-public-evidence/production
           EXPECTED_A08_REPLAY: ${{ needs.build.outputs.a08_replay_sha256 }}
           EXPECTED_A08: ${{ needs.build.outputs.a08_edition }}
           EXPECTED_A08_SOURCE: ${{ needs.build.outputs.a08_source_sha256 }}
@@ -6738,6 +6838,10 @@ jobs:
           EXPECTED_A08_DORSAL_INTEGRAL_IDENTITY: ${{ needs.build.outputs.a08_integral_dorsal_identity_sha256 }}
           EXPECTED_A08_INTEGRAL_LATCHES_REVIEW: ${{ needs.build.outputs.a08_integral_latches }}
           EXPECTED_A08_LATCHES_IDENTITY: ${{ needs.build.outputs.a08_integral_latches_identity_sha256 }}
+          EXPECTED_A08_PRODUCTION_IDENTITY: ${{ needs.build.outputs.a08_production_identity_sha256 }}
+          EXPECTED_A08_RELEASE: ${{ needs.build.outputs.a08_release }}
+          EXPECTED_A08_COATED_IDENTITY: ${{ needs.build.outputs.a08_integral_coated_identity_sha256 }}
+          EXPECTED_A08_INTEGRAL_COATED_REVIEW: ${{ needs.build.outputs.a08_integral_coated }}
           EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
           EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
         run: |
@@ -6747,6 +6851,17 @@ jobs:
           test -s "$A08_MANIFEST"
           (
             cd /tmp/a08-tested
+            # Production is the approved eight-layer finish, never a substitute.
+            if [[ "${EXPECTED_A08_RELEASE:-}" != '' ]]; then
+              test "$EXPECTED_A08_RELEASE" = 1.11.0
+              test "${EXPECTED_A08_INTEGRAL_COATED_REVIEW:-}" = coated-integral-v1
+              [[ "${EXPECTED_A08_COATED_IDENTITY:-}" =~ ^[a-f0-9]{64}$ ]]
+              [[ "${EXPECTED_A08_PRODUCTION_IDENTITY:-}" =~ ^[a-f0-9]{64}$ ]]
+            fi
+            if [[ "${EXPECTED_A08_INTEGRAL_COATED_REVIEW:-}" != '' ]]; then
+              test "$EXPECTED_A08_INTEGRAL_COATED_REVIEW" = coated-integral-v1
+              test "${EXPECTED_A08_INTEGRAL_LATCHES_REVIEW:-}" = latches-integral-v1
+            fi
             # Higher inspection layers may never bypass the signed predecessor inventory.
             if [[ "${EXPECTED_A08_INTEGRAL_LATCHES_REVIEW:-}" != '' ]]; then
               test "$EXPECTED_A08_INTEGRAL_LATCHES_REVIEW" = latches-integral-v1
@@ -6832,6 +6947,10 @@ jobs:
                 grep -Eq '^[a-f0-9]{64}  check_a08_integral_latches_webgl\.cjs$' SHA256SUMS
                 grep -Eq '^[a-f0-9]{64}  integral-latches/receipt\.json$' SHA256SUMS
               fi
+              if [[ "${EXPECTED_A08_RELEASE:-}" == 1.11.0 ]]; then
+                grep -Eq '^[a-f0-9]{64}  check_a08_production_webgl\.cjs$' SHA256SUMS
+                grep -Eq '^[a-f0-9]{64}  production/receipt\.json$' SHA256SUMS
+              fi
             fi
           )
           node /tmp/a08-tested/check-a08.cjs
@@ -6873,6 +6992,10 @@ jobs:
           if [[ "${EXPECTED_A08_INTEGRAL_LATCHES_REVIEW:-}" == latches-integral-v1 ]]; then
             node /tmp/a08-tested/check_a08_integral_latches_webgl.cjs
             test -s "$A08_LATCHES_INTEGRAL_EVIDENCE_DIR/receipt.json"
+          fi
+          if [[ "${EXPECTED_A08_RELEASE:-}" == 1.11.0 ]]; then
+            node /tmp/a08-tested/check_a08_production_webgl.cjs
+            test -s "$A08_PRODUCTION_EVIDENCE_DIR/receipt.json"
           fi
       - name: Archive actual PUBLIC A08 desktop and mobile evidence
         if: always() && steps.a08_public.outcome != 'skipped'
