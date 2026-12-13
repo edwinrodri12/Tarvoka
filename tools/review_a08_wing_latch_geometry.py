@@ -1,4 +1,4 @@
-"""Independent A08 rear nose transition receipt and framebuffer audit."""
+"""Independent A08 recessed wing latch geometry and framebuffer audit."""
 import argparse
 import hashlib
 import json
@@ -19,6 +19,7 @@ def geometry(proof):
     assert [row["path"] for row in proof["latches"]]==paths
     for p in proof["latches"]:
         assert p["closed"] is True and (p["triangles"],p["vertices"],p["edges"])==(76,40,114)
+        assert p["render_faces_exact"] is True and p["triangle_proxy_exact"] is True
         assert p["support_samples"]==532 and math.isfinite(p["support_error"]) and 0<=p["support_error"]<=0.001
         assert math.isfinite(p["signed_volume"]) and p["signed_volume"]< -0.000001
         assert p["minimum_seat"]>=0.002 and p["minimum_floor"]>=0.005 and abs(p["recess_depth"]-0.012)<0.000001
@@ -37,6 +38,36 @@ def localized(a,b,rects):
     proof=pixel_proof(a,b)
     proof["outside"]=sum(any(x) for x in delta.getdata())
     return proof
+
+
+def rgba_restore(before, restored):
+    from PIL import Image
+    with Image.open(before) as a, Image.open(restored) as b:
+        aa, bb = a.convert("RGBA"), b.convert("RGBA")
+        assert aa.size == bb.size, "RGBA dimensions changed"
+        assert aa.tobytes() == bb.tobytes(), "RGBA restoration mismatch"
+        return hashlib.sha256(aa.tobytes()).hexdigest()
+
+
+def latch_self_test():
+    from PIL import Image
+    import tempfile
+    self_test()
+    with tempfile.TemporaryDirectory() as directory:
+        folder = Path(directory)
+        a = Image.new("RGBA", (2, 2), (10, 20, 30, 255))
+        a.save(folder / "before.png")
+        a.save(folder / "restored.png")
+        assert rgba_restore(folder / "before.png", folder / "restored.png")
+        a.putpixel((0, 0), (10, 20, 30, 254))
+        a.save(folder / "restored.png")
+        try:
+            rgba_restore(folder / "before.png", folder / "restored.png")
+        except AssertionError:
+            pass
+        else:
+            raise AssertionError("alpha-only corruption accepted")
+    print("PASS A08 LATCH RGBA RESTORE FIXTURES")
 
 
 def audit(folder, source):
@@ -58,17 +89,18 @@ def audit(folder, source):
     assert set(before)==set(after)
     for key in before:
         assert after[key]==before[key]+changes.get(key,0),(key,before[key],after[key])
-    report = {"source_commit": source, "frames": {}, "views": {}, "macros": {}}
+    report = {"source_commit": source, "frames": {}, "rgba_restores": {}, "views": {}, "macros": {}}
     for angle in ANGLES + tuple("macro_" + m for m in MACROS):
         names = [f"{tag}_{angle}.png" for tag in ("before", "candidate", "restored")]
         for name in names:
             report["frames"][name] = hashlib.sha256((folder / name).read_bytes()).hexdigest()
+        report["rgba_restores"][angle] = rgba_restore(folder / names[0], folder / names[2])
         a, b, c = [open_rgb(folder / name) for name in names]
         bucket = "macros" if angle.startswith("macro_") else "views"
         proof = localized(a,b,receipt["rects"][angle]) if bucket == "views" else pixel_proof(a, b)
         report[bucket][angle] = {"change": proof, "restore": pixel_proof(a, c)}
         sheet(folder, "comparison_" + angle, names, ["Original flat catch", "Recessed physical latch", "Exact restored"])
-    assert len(report["frames"]) == 33
+    assert len(report["frames"]) == 33 and len(report["rgba_restores"]) == 11
     (folder / "raster.json").write_text(json.dumps(report, indent=2) + "\n")
     for angle, row in report["views"].items():
         assert row["change"]["outside"] == 0 and row["restore"]["changed"] == 0, (angle, row)
@@ -88,7 +120,7 @@ if __name__ == "__main__":
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
-        self_test()
+        latch_self_test()
     else:
         if not args.source:
             parser.error("exact source commit required")
