@@ -1153,6 +1153,65 @@ certificar ambas exportaciones. Revisar el nuevo preflight EGL
 sin repetir descargas pesadas. Main no cambió, no hay certificación
 ARM64 física ni firma persistente.
 
+### Integridad de remaps de la APK y reconciliación G11 — 13 diciembre 2026
+
+Rama fix/android-g11-lab-export-isolation-20261213 actualizada
+a `9f4e2d1cb549f1bfdb002e5d4e6cdc62d35b5d0c`, parent 4cd76887.
+Sólo modifica tools/audit_android_studio_boundary.py y su prueba.
+Blobs exactos probados localmente:
+`bb89798320119ce5013f56c6f06531ad495b6d4e`,
+`782436eb932d6d622eb8e0fc3933e17fdca5d7c0`.
+8/8 métodos unittest del auditor (2 nuevos).
+Se verifica todo .remap/.import dentro de una APK jugable:
+metadatos UTF-8 acotados, sección remap única, claves de path no
+duplicadas, rutas res:// relativas inequívocas, sin traversal,
+sin destino prohibido ni encadenamiento de remaps, destino real
+no vacío dentro del inventario. Admite variantes de textura y
+el NUL final observado en .import. Se conserva el modo ZIP de
+datos de proyecto anterior; no se generaliza el parser al editor
+ni se afirma que parsea recursos binarios Godot.
+
+Reproducción directa sobre tres APK reales archivadas:
+16654876092, 16655976064 y 16659569803. Cada una contiene
+616 metadatos remap/import; al omitir los dos pertenecientes al
+laboratorio G11 (y distinguir sus otros dos archivos), los 614
+metadatos legítimos de cada APK resuelven a destinos presentes,
+no vacíos ni prohibidos: 1842/1842 comprobaciones. No se generó
+una APK corregida ni se modificaron los originales. El auditor
+completo sigue rechazando las cuatro entradas de laboratorio
+en esas APK históricas. Se conserva City3DPerfProbeV7, cuyo
+script declara mediciones opcionales en la batalla 3D real;
+no se excluyen otros recursos de diagnóstico sin demostrar
+su aislamiento respecto del juego.
+
+**Reconciliación:** se reconstruyeron localmente los dos archivos
+base @f359aea2 y los del candidato @95ae9540, cotejando sus cuatro
+SHA Git remotos:
+04f73e58 / d1959788 (base), 7823a156 / 95aa1448 (candidato).
+Se unificó la edición de referencias pending exactamente como
+#1741 y se mantuvieron los nuevos controles separados. La prueba
+`git merge-file -p` con los tres archivos exactos terminó 0/0;
+ambos resultados fueron idénticos byte por byte a los blobs
+probados de 9f4e2d1c. No se ha realizado merge remoto.
+Compare main..rama G11: 2 commits por delante, 0 detrás, sólo
+cuatro archivos del fix original. Revalidar al cambiar main o
+#1741, probar exportaciones jugable y g11lab antes de integrar.
+
+**Bloqueo medido:** consulta GitHub Actions de repositorio:
+436 workflows queued y 21 in_progress en ese corte. No es el
+número de jobs ni prueba de una cuota específica. Consulta por
+las cinco ramas propias: sólo cinco runs en cola, todos del
+head vigente (49076426022, y 49082137513/579/546/532);
+ninguno obsoleto de un head anterior. No se cancelaron jobs
+ajenos ni se abrió otro PR que aumentara la cola. El auditor
+oficial 150972651362 y nuevo preflight 150979325233 todavía
+sin resultado. Conservar los gates, no marcar CI PASS por la
+reproducción host. Reanudar en 9f4e2d1c, 7f1662d1 (diagnóstico
+limpio) y 5bc6d59a (experimento EGL). Prioridad: recuperar
+recibo oficial de #1741 y diferencias GLUtils si existen,
+verificar y fusionar sólo lo certificado. No se ha certificado
+hardware ARM64, actualización persistente ni corrección EGL.
+
 ### Validación final de actualización en dispositivo (pendiente)
 
 La prueba debe hacerse con un perfil de QA o dispositivo de prueba, no con
