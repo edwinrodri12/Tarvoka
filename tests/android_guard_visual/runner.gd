@@ -1,0 +1,272 @@
+extends Control
+# Disposable on-device GLES3 rendering and resource test. Not the playable
+# Main scene, not the Studio UI, not an ARM64 physical performance claim.
+const SOURCE_COMMIT:="EXACT_SOURCE_SHA"
+const OUT:="user://guard-android-visual/"
+const Models=preload("res://scripts/ui/UnitModels3D.gd")
+const Family=preload("res://scripts/ui/InfantryFamilyV1.gd")
+const Grip=preload("res://scripts/ui/InfantryGuardGripReview.gd")
+const Shoulder=preload("res://scripts/ui/InfantryGuardShoulderReview.gd")
+const Equipment=preload("res://scripts/ui/InfantryGuardEquipmentReview.gd")
+const Face=preload("res://scripts/ui/InfantryGuardFaceFinish.gd")
+const Lower=preload("res://scripts/ui/InfantryGuardLowerBodyReview.gd")
+const Panels=preload("res://scripts/ui/InfantryGuardShoulderPanelReview.gd")
+const Soles=preload("res://scripts/ui/InfantryGuardSoleSurfaceReview.gd")
+const Exterior=preload("res://scripts/ui/InfantryGuardEquipmentShellReview.gd")
+const Chest=preload("res://scripts/ui/InfantryGuardChestPanelReview.gd")
+const Textile=preload("res://scripts/ui/InfantryGuardPackTextileReview.gd")
+const Legs=preload("res://scripts/ui/InfantryGuardLegPanelReview.gd")
+const Cloth=preload("res://scripts/ui/InfantryGuardUniformTextileReview.gd")
+const Knee=preload("res://scripts/ui/InfantryGuardKneeBadgeReview.gd")
+const Upper=preload("res://scripts/ui/InfantryGuardBootUpperReview.gd")
+const Toe=preload("res://scripts/ui/InfantryGuardToeCapReview.gd")
+var failures:Array[String]=[]
+var view:SubViewport
+var cam:Camera3D
+var status:Label
+
+func _ready()->void:
+    call_deferred("_run")
+
+func check(ok:bool,message:String)->bool:
+    if not ok:
+        failures.append(message)
+        push_error("GUARD_ANDROID_CHECK: "+message)
+    return ok
+
+func _set_layer(actor:Node3D,index:int,on:bool)->bool:
+    match index:
+        0:return Panels.select(actor,on)
+        1:return Soles.select(actor,on)
+        2:return Exterior.select(actor,on)
+        3:return Chest.select(actor,on)
+        4:return Textile.select(actor,on)
+        5:return Legs.select(actor,on)
+        6:return Cloth.select(actor,on)
+        7:return Knee.select(actor,on)
+        8:return Upper.select(actor,on)
+        9:return Toe.select(actor,on)
+    return false
+
+func _set_all(actor:Node3D,on:bool)->bool:
+    if on:
+        for i in range(10):
+            if not _set_layer(actor,i,true):return false
+    else:
+        for i in range(9,-1,-1):
+            if not _set_layer(actor,i,false):return false
+    return true
+
+func _actor(faction:int,pos:Vector3=Vector3.ZERO)->Node3D:
+    var actor:Node3D=Models.build("line",faction,true,8)
+    if actor==null:return null
+    view.add_child(actor)
+    actor.position=pos
+    if not Grip.apply(actor) or not Shoulder.apply(actor) or not Equipment.apply(actor) or not Face.apply(actor) or not Lower.select(actor,true):
+        actor.free()
+        return null
+    return actor
+
+func _state(actor:Node3D)->Dictionary:
+    var out:Dictionary={}
+    for n in actor.find_children("*","MeshInstance3D",true,false):
+        var p:MeshInstance3D=n as MeshInstance3D
+        if p.mesh==null:continue
+        out[str(actor.get_path_to(p))]=[p.mesh.get_instance_id(),p.material_override.get_instance_id() if p.material_override!=null else 0,p.transform,p.visible]
+    return out
+
+func _triangles(actor:Node3D)->int:
+    var result:int=0
+    for n in actor.find_children("*","MeshInstance3D",true,false):
+        var p:MeshInstance3D=n as MeshInstance3D
+        if p.mesh!=null and p.is_visible_in_tree():result+=int(p.mesh.get_faces().size()/3)
+    return result
+
+func _resource_ids(actor:Node3D,base:Dictionary)->Dictionary:
+    var result:Dictionary={}
+    var textures:Dictionary={}
+    var bytes:int=0
+    for key in base:
+        var p:MeshInstance3D=actor.get_node(NodePath(key)) as MeshInstance3D
+        var old:Array=base[key]
+        if p.mesh.get_instance_id()!=old[0]:result[p.mesh.get_instance_id()]=weakref(p.mesh)
+        var mat:StandardMaterial3D=p.material_override as StandardMaterial3D
+        if mat==null or mat.get_instance_id()==old[1]:continue
+        result[mat.get_instance_id()]=weakref(mat)
+        for tex in [mat.albedo_texture,mat.roughness_texture,mat.normal_texture]:
+            if tex==null or textures.has(tex.get_instance_id()):continue
+            textures[tex.get_instance_id()]=true
+            result[tex.get_instance_id()]=weakref(tex)
+            var im:Image=tex.get_image()
+            if im==null or im.get_size()!=Vector2i(128,128) or not im.has_mipmaps():return {}
+            bytes+=im.get_data().size()
+    return {"resources":result,"textures":textures.size(),"bytes":bytes}
+
+func _contact(actor:Node3D)->bool:
+    var rig:Dictionary=Grip._parts(actor)
+    if rig.is_empty():return false
+    var gun:Node3D=rig["gun"] as Node3D
+    for row in rig["rows"]:
+        var arm:Node3D=row["arm"] as Node3D
+        var forearm:MeshInstance3D=row["forearm"] as MeshInstance3D
+        var palm:MeshInstance3D=row["palm"] as MeshInstance3D
+        var b:AABB=row["bounds"]
+        var center:Vector3=b.get_center()
+        var wrist:Vector3=gun.to_global(Grip._target(row))
+        if wrist.distance_to(palm.global_position)>=1e-5 or wrist.distance_to(forearm.to_global(Vector3(center.x,b.position.y,center.z)))>=1e-5:return false
+        if arm.to_global(Grip.ELBOW).distance_to(forearm.to_global(Vector3(center.x,b.end.y,center.z)))>=1e-5:return false
+    return true
+
+func _frame(label:String)->PackedByteArray:
+    for i in range(3):
+        await get_tree().process_frame
+        await RenderingServer.frame_post_draw
+    var im:Image=view.get_texture().get_image()
+    if im==null or im.is_empty():return PackedByteArray()
+    im.convert(Image.FORMAT_RGBA8)
+    check(im.get_size()==view.size and im.save_png(OUT+label+".png")==OK,"actual Android frame "+label)
+    return im.get_data()
+
+func _camera(target:Vector3,zoom:float)->void:
+    cam.position=target+Vector3(3.0,2.0,-6.0)
+    cam.look_at(target,Vector3.UP)
+    cam.size=zoom
+
+func _frames(actors:Array[Node3D],animated:bool)->Array[float]:
+    var timings:Array[float]=[]
+    for i in range(36):
+        var start:int=Time.get_ticks_usec()
+        if animated:
+            for j in range(actors.size()):
+                var actor:Node3D=actors[j]
+                check(Models.pose_model("line",actor,"move",float((i+j)%24)/24.0,Vector2i(0,-1)) and _contact(actor),"concurrent pose")
+        await get_tree().process_frame
+        await RenderingServer.frame_post_draw
+        if i>=6:timings.append(float(Time.get_ticks_usec()-start)/1000.0)
+    return timings
+
+func _run()->void:
+    check(OS.get_name()=="Android" and OS.has_feature("android"),"native Android runtime")
+    check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))==OK,"output")
+    var container:=SubViewportContainer.new()
+    container.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    container.stretch=true
+    add_child(container)
+    view=SubViewport.new()
+    view.own_world_3d=true
+    view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+    container.add_child(view)
+    var env_node:=WorldEnvironment.new()
+    var env:=Environment.new()
+    env.background_mode=Environment.BG_COLOR
+    env.background_color=Color("#263f50")
+    env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
+    env.ambient_light_color=Color("#dce8ef")
+    env.ambient_light_energy=.55
+    env_node.environment=env
+    view.add_child(env_node)
+    var light:=DirectionalLight3D.new()
+    light.rotation_degrees=Vector3(-56,-36,0)
+    light.light_energy=1.0
+    view.add_child(light)
+    cam=Camera3D.new()
+    cam.projection=Camera3D.PROJECTION_ORTHOGONAL
+    cam.keep_aspect=Camera3D.KEEP_HEIGHT
+    cam.near=.05
+    cam.far=100.0
+    view.add_child(cam)
+    cam.current=true
+    status=Label.new()
+    status.position=Vector2(12,8)
+    status.text="TARVOKA | GUARD ANDROID VISUAL QA"
+    status.mouse_filter=Control.MOUSE_FILTER_IGNORE
+    add_child(status)
+    await get_tree().process_frame
+    await get_tree().process_frame
+    check(view.size.x>view.size.y and view.size.y>=300,"landscape native viewport")
+    _camera(Vector3(0,.92,0),3.6)
+    var rows:Array[Dictionary]=[]
+    for faction in range(8):
+        var actor:Node3D=_actor(faction)
+        if not check(actor!=null,"build faction "+str(faction)):continue
+        var base:Dictionary=_state(actor)
+        var tri:int=_triangles(actor)
+        var original:PackedByteArray=await _frame("f%d_original"%faction)
+        if not check(_set_all(actor,true),"all ten material layers"):actor.free();continue
+        var active:Dictionary=_state(actor)
+        var resources:Dictionary=_resource_ids(actor,base)
+        if not check(not resources.is_empty(),"resource inventory"):actor.free();continue
+        check(_triangles(actor)==tri+52 and resources["resources"].size()==72 and resources["textures"]==33 and resources["bytes"]==1682065,"exact ten-layer budget")
+        var candidate:PackedByteArray=await _frame("f%d_candidate"%faction)
+        check(not original.is_empty() and candidate!=original,"visible change")
+        var poses:int=0
+        for kind in ["idle","move","aim","attack","capture","damage"]:
+            for phase in [0.0,.375,1.0]:
+                for heading in [Vector2i(0,-1),Vector2i(1,0)]:
+                    check(Models.pose_model("line",actor,kind,phase,heading) and _contact(actor),"pose contact")
+                    poses+=1
+        for damage in range(5):check(Family.set_damage(actor,damage),"damage")
+        check(Family.set_damage(actor,0) and Models.pose_model("line",actor,"idle",0.0,Vector2i(0,-1)),"return idle")
+        check(_set_all(actor,false),"restore layers")
+        # Animation may recompute the same pose; compare exact mesh/material IDs
+        # independently, and capture a fresh stable baseline before warm switch.
+        var restored_state:Dictionary=_state(actor)
+        for key in base:check(restored_state[key][0]==base[key][0] and restored_state[key][1]==base[key][1],"restore mesh/material")
+        check(_set_all(actor,true),"warm layers")
+        var warm_state:Dictionary=_state(actor)
+        for key in active:check(warm_state[key][0]==active[key][0] and warm_state[key][1]==active[key][1],"reuse same resources")
+        # Compare warm on/off at a fixed post-animation pose.
+        var warm:PackedByteArray=await _frame("f%d_warm"%faction)
+        check(_set_all(actor,false),"restore warm")
+        var restored:PackedByteArray=await _frame("f%d_restored"%faction)
+        check(_set_all(actor,true),"second warm")
+        var warm_again:PackedByteArray=await _frame("f%d_warm_again"%faction)
+        check(warm==warm_again and restored!=warm and not warm.is_empty(),"exact warm raster")
+        var refs:Dictionary=resources["resources"]
+        actor.free()
+        await get_tree().process_frame
+        await get_tree().process_frame
+        var retained:int=0
+        for id in refs:
+            if refs[id].get_ref()!=null:retained+=1
+        check(retained==0,"released native actor resources")
+        rows.append({"faction":faction,"poses":poses,"damage":5,"triangle_delta":52,"tracked":refs.size(),"textures":resources["textures"],"texture_bytes":resources["bytes"],"retained":retained,"exact_warm":true})
+    var actors:Array[Node3D]=[]
+    var weak:Dictionary={}
+    var decoded:int=0
+    for faction in range(8):
+        var actor:Node3D=_actor(faction,Vector3(float(faction%4-1.5)*1.25,0,float(faction/4)*1.55))
+        if check(actor!=null,"concurrent actor"):actors.append(actor)
+    _camera(Vector3(0,1.0,.78),5.1)
+    var base_frame:PackedByteArray=await _frame("eight_original")
+    var base_times:Array[float]=await _frames(actors,true)
+    for actor in actors:
+        var original:Dictionary=_state(actor)
+        if not check(_set_all(actor,true),"concurrent all layers"):continue
+        var res:Dictionary=_resource_ids(actor,original)
+        if not check(not res.is_empty(),"concurrent resources"):continue
+        for id in res["resources"]:
+            check(not weak.has(id),"no mutable bank shared across actors")
+            weak[id]=res["resources"][id]
+        decoded+=int(res["bytes"])
+    var candidate_frame:PackedByteArray=await _frame("eight_candidate")
+    var candidate_times:Array[float]=await _frames(actors,true)
+    check(actors.size()==8 and weak.size()==576 and decoded==13456520 and base_frame!=candidate_frame,"eight live actors")
+    for actor in actors:actor.free()
+    actors.clear()
+    await get_tree().process_frame
+    await get_tree().process_frame
+    var retained:int=0
+    for id in weak:
+        if weak[id].get_ref()!=null:retained+=1
+    check(retained==0,"all 576 candidate resources released")
+    # Keep the final actual group screenshot available through the Android
+    # artifact; the scene remains in the disposable QA app, not production.
+    var receipt:Dictionary={"source_commit":SOURCE_COMMIT,"platform":OS.get_name(),"architecture":Engine.get_architecture_name(),"engine":Engine.get_version_info(),"adapter":RenderingServer.get_video_adapter_name(),"viewport":[view.size.x,view.size.y],"rows":rows,"group":{"actors":8,"tracked":weak.size(),"retained":retained,"texture_bytes":decoded,"base_frame_ms":base_times,"candidate_frame_ms":candidate_times},"failures":failures,"scope":"Android emulator, actual native GLES compatibility renderer, isolated art scene; wall-clock sample not physical ARM64 performance"}
+    var file:=FileAccess.open(OUT+"receipt.json",FileAccess.WRITE)
+    if file!=null:
+        file.store_string(JSON.stringify(receipt,"  "))
+        file.close()
+    else:check(false,"receipt")
+    status.text="TARVOKA GUARD ANDROID QA | "+("PASS" if failures.is_empty() else "FAIL")
+    print("GUARD_ANDROID_VISUAL_PASS" if failures.is_empty() else "GUARD_ANDROID_VISUAL_FAIL")
