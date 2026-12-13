@@ -8,8 +8,8 @@ import uuid
 
 def psql(sql):
     result = subprocess.run(
-        ["psql", "-X", "-A", "-t", "-q", "-v", "ON_ERROR_STOP=1", "-c", sql],
-        capture_output=True, text=True, timeout=15, check=True)
+        ["psql", "-X", "-A", "-t", "-q", "-v", "ON_ERROR_STOP=1", "-f", "-"],
+        input=sql, capture_output=True, text=True, timeout=15, check=True)
     return [line for line in result.stdout.splitlines() if line.strip()]
 
 
