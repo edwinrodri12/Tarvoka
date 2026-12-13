@@ -82,6 +82,27 @@ static func capture_new_model(model:Node3D)->PackedVector3Array:
     _scale_envelope(model,smoke,points,seen,Vector3(.92,.90,.92),Vector3(1.08,1.10,1.08))
     _scale_envelope(model,flame,points,seen,Vector3(1,.82,1),Vector3(1,1.18,1))
     _scale_envelope(model,impact,points,seen,Vector3.ONE*.3,Vector3.ONE)
+    # Smoke billboards can face any camera orientation. Bound every
+    # scaled center by a sphere in model-local space, not a fixed quad.
+    var smoke_base:Transform3D=inverse*smoke.global_transform
+    for item in smoke.find_children("*","Sprite3D",true,false):
+        var sprite:=item as Sprite3D
+        if sprite.texture==null:
+            continue
+        var local:Transform3D=smoke.global_transform.affine_inverse()*sprite.global_transform
+        var dim:Vector2=Vector2(sprite.texture.get_size())*sprite.pixel_size
+        var extent:float=dim.length()*.5*maxf(local.basis.x.length(),maxf(local.basis.y.length(),local.basis.z.length()))*1.10
+        for sx in [.92,1.08]:
+            for sy in [.90,1.10]:
+                for sz in [.92,1.08]:
+                    var center:Vector3=smoke_base*(local.origin*Vector3(sx,sy,sz))
+                    for x in [-1,1]:
+                        for y in [-1,1]:
+                            for z in [-1,1]:
+                                _remember(points,seen,center+Vector3(x,y,z)*extent)
+    var wreck:=damage.get_node_or_null("Restos") as Node3D
+    if wreck!=null:
+        _scale_envelope(model,wreck,points,seen,Vector3.ONE,Vector3.ONE)
     var mark:=damage.get_node_or_null("Marca") as MeshInstance3D
     if mark!=null and mark.mesh!=null:
         var xf:Transform3D=inverse*mark.global_transform
