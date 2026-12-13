@@ -1,0 +1,156 @@
+extends SceneTree
+const Art=preload("res://scripts/ui/M07LandingShipV1.gd")
+const Finish=preload("res://scripts/ui/M07InspectionFinishV16.gd")
+const OUT:="res://build/qa/m07-v16-inspection/"
+var failures:int=0
+var rows:Array[Dictionary]=[]
+var hashes:Dictionary={}
+func _initialize()->void:
+    call_deferred("_run")
+func check(ok:bool,label:String)->void:
+    if not ok:
+        failures+=1
+        push_error("M07 V1.6: "+label)
+
+func triangles(model:Node3D)->int:
+    var total:int=0
+    for node in model.find_children("*","MeshInstance3D",true,false):
+        var part:=node as MeshInstance3D
+        check(part.mesh!=null and part.mesh.get_surface_count()>0,"actual mesh "+str(part.name))
+        if part.mesh!=null:
+            total+=int(part.mesh.get_faces().size()/3)
+    return total
+
+func closed(part:MeshInstance3D)->void:
+    var faces:PackedVector3Array=part.mesh.get_faces()
+    check(faces.size()==180,"60 triangles on beveled "+str(part.name))
+    var edges:Dictionary={}
+    var volume:float=0.0
+    for i in range(0,faces.size(),3):
+        var a:Vector3=faces[i]
+        var b:Vector3=faces[i+1]
+        var c:Vector3=faces[i+2]
+        check((b-a).cross(c-a).length()>0.000001,"nondegenerate "+str(part.name))
+        volume+=a.dot(b.cross(c))/6.0
+        for pair in [[a,b],[b,c],[c,a]]:
+            var p:String=str(pair[0])
+            var q:String=str(pair[1])
+            var key:String=p+"|"+q if p<q else q+"|"+p
+            var entry:Vector2i=edges.get(key,Vector2i.ZERO)
+            entry+=Vector2i(1,1 if p<q else -1)
+            edges[key]=entry
+    check(absf(volume)>0.0001,"positive absolute volume")
+    for key in edges:
+        check(edges[key]==Vector2i(2,0),"closed consistently oriented edge "+str(part.name))
+
+func inventory(model:Node3D)->Dictionary:
+    var result:Dictionary={}
+    for node in model.find_children("*","MeshInstance3D",true,false):
+        var part:=node as MeshInstance3D
+        result[str(model.get_path_to(part))]=[part.mesh.get_instance_id(),part.transform,part.visible,part.is_visible_in_tree()]
+    return result
+
+func capture(view:SubViewport,camera:Camera3D,model:Node3D,label:String,angle:int)->Image:
+    var positions:Array[Vector3]=[Vector3(5,4,6),Vector3(-5,4,-6),Vector3(5,4,-6),Vector3(-5,4,6),Vector3(0,8,0.02)]
+    camera.position=positions[angle]
+    camera.look_at(Vector3(0,0.65,0))
+    await process_frame
+    await process_frame
+    await RenderingServer.frame_post_draw
+    var image:Image=view.get_texture().get_image()
+    check(image!=null and image.get_size()==Vector2i(1200,900),"actual frame "+label)
+    if image!=null:
+        check(image.save_png(OUT+label+".png")==OK,"save "+label)
+        hashes[label+".png"]=FileAccess.get_sha256(OUT+label+".png")
+    return image
+
+func _run()->void:
+    var folder:String=ProjectSettings.globalize_path(OUT)
+    check(DirAccess.dir_exists_absolute(folder) or DirAccess.make_dir_recursive_absolute(folder)==OK,"output")
+    for faction in range(-1,8):
+        for lod in [6,8,13]:
+            var original:Node3D=Art.build(faction,lod)
+            var candidate:Node3D=Finish.build(faction,lod)
+            root.add_child(original)
+            root.add_child(candidate)
+            var before:int=triangles(original)
+            var after:int=triangles(candidate)
+            if lod<13:
+                check(not candidate.has_meta("m07_finish_candidate") and inventory(original)==inventory(candidate),"exact tactical geometry unchanged")
+                check(before==after,"tactical budget unchanged")
+            else:
+                check(candidate.get_meta("m07_finish_candidate","")=="1.6-inspection","actual candidate identity")
+                check(after>before and after<6500,"bounded inspection budget")
+                for label in ["BloquePopa","Puente","TechoPuente"]:
+                    closed(candidate.get_node("Buque/"+label) as MeshInstance3D)
+                for label in ["CascoBiselado","Puente","CubiertaCarga","Rampa/Plataforma"]:
+                    var mat:StandardMaterial3D=(candidate.get_node("Buque/"+label) as MeshInstance3D).material_override as StandardMaterial3D
+                    check(mat.albedo_texture!=null and mat.roughness_texture!=null and mat.uv1_triplanar,"actual material channels "+label)
+                var group:Node3D=candidate.get_node("Buque/AcabadoInspeccionV16")
+                check(group.get_child_count()>60,"substantial fitted geometry")
+                for side in [-1,1]:
+                    var p:MeshInstance3D=group.get_node("Poste_%d_1"%side)
+                    check(is_equal_approx(p.position.y-p.get_aabb().size.y*0.5,0.7945),"railing contact")
+                var original_pose:Dictionary=inventory(candidate)
+                for stage in [1,2,3,4]:
+                    check(Art.set_damage(candidate,stage,0.5 if stage==4 else 0.0),"damage state")
+                    if stage in [2,3]:
+                        check(Art.animate_damage(candidate,0.25),"damage motion")
+                check(Art.set_damage(candidate,4,1.0) and not (candidate.get_node("Buque") as Node3D).visible,"full sinking")
+                check(Art.set_damage(candidate,0) and inventory(candidate)==original_pose,"exact repaired geometry and transforms")
+                for phase in [0.0,0.5,1.0]:
+                    check(Art.pose(candidate,"deploy",phase),"ramp movement")
+                    var ramp:Node3D=candidate.get_node("Buque/Rampa")
+                    check(ramp.has_node("NervioExteriorV16_0") and is_equal_approx(ramp.rotation.x,lerpf(PI*0.5,0.0,smoothstep(0.0,1.0,phase))),"stiffeners follow original pivot")
+                Art.pose(candidate,"idle",0.0)
+            rows.append({"faction":faction,"lod":lod,"original_triangles":before,"candidate_triangles":after})
+            original.free()
+            candidate.free()
+    var view:=SubViewport.new()
+    view.size=Vector2i(1200,900)
+    view.own_world_3d=true
+    view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+    root.add_child(view)
+    var world:=WorldEnvironment.new()
+    var environment:=Environment.new()
+    environment.background_mode=Environment.BG_COLOR
+    environment.background_color=Color("#263a48")
+    environment.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
+    environment.ambient_light_color=Color("#e4edf3")
+    environment.ambient_light_energy=0.72
+    world.environment=environment
+    view.add_child(world)
+    var light:=DirectionalLight3D.new()
+    light.rotation_degrees=Vector3(-48,-35,0)
+    light.light_energy=1.25
+    view.add_child(light)
+    var cam:=Camera3D.new()
+    cam.projection=Camera3D.PROJECTION_ORTHOGONAL
+    cam.size=4.5
+    view.add_child(cam)
+    cam.current=true
+    var images:Dictionary={}
+    for mode in ["baseline","candidate"]:
+        var model:Node3D=Art.build(2,13) if mode=="baseline" else Finish.build(2,13)
+        view.add_child(model)
+        for angle in range(5):
+            images[mode+"-"+str(angle)]=await capture(view,cam,model,mode+"-"+str(angle),angle)
+        Art.pose(model,"deploy",1.0)
+        await capture(view,cam,model,mode+"-ramp",2)
+        Art.set_damage(model,3)
+        Art.animate_damage(model,0.25)
+        await capture(view,cam,model,mode+"-damage",2)
+        Art.set_damage(model,0)
+        var repaired:Image=await capture(view,cam,model,mode+"-repair",2)
+        check(repaired.get_data()==(images[mode+"-2"] as Image).get_data(),"exact repaired raster "+mode)
+        model.free()
+    for angle in range(5):
+        check((images["baseline-"+str(angle)] as Image).get_data()!=(images["candidate-"+str(angle)] as Image).get_data(),"visible improvement candidate differs "+str(angle))
+    var report:=FileAccess.open(OUT+"receipt.json",FileAccess.WRITE)
+    if report!=null:
+        report.store_string(JSON.stringify({"candidate":"1.6-inspection","states":rows,"frames":hashes,"failures":failures},"  "))
+        report.close()
+    view.free()
+    if failures==0:
+        print("PASS M07 V1.6 inspection: 27 variants, 16 native frames, closed bevels, unchanged tactical geometry and exact repair")
+    quit(0 if failures==0 else 1)
