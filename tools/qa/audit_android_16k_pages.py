@@ -29,8 +29,8 @@ def load_segments(raw, machine):
         kind, flags, offset, address, _, filesz, memsz, alignment = struct.unpack_from('<IIQQQQQQ',raw,phoff+i*56)
         if kind != 1:
             continue
-        need(filesz<=memsz and offset<=len(raw) and filesz<=len(raw)-offset, 'Invalid PT_LOAD bounds')
-        aligned = alignment>=PAGE and alignment&(alignment-1)==0 and offset%PAGE==address%PAGE
+        need(filesz<=memsz and offset<=len(raw) and filesz<=len(raw)-offset and address+memsz<2**64, 'Invalid PT_LOAD bounds')
+        aligned = alignment>=PAGE and alignment&(alignment-1)==0 and offset%alignment==address%alignment
         segments.append(dict(index=i,offset=offset,vaddr=address,file_size=filesz,memory_size=memsz,alignment=alignment,aligned=aligned))
     need(bool(segments), 'Missing PT_LOAD segments')
     return segments
