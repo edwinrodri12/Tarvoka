@@ -116,8 +116,20 @@ func _run() -> void:
         check(wreck.has_meta(Actions.WRECK) and not wreck.has_meta("cell") and scene.get_node_or_null("Unidad3D_b")==null,"wreck not tactical actor")
         controller.advance(5.0)
         check(wreck.get_node("WaterFX/Disturbance").visible,"slow frame preserves sinking")
-        controller.advance(5.0)
-        check(wreck.get_parent()==null,"expired wreck removed")
+        var phase_transform: Transform3D=wreck.get_node("Body").transform
+        var carried:=controller.take_wrecks(defeated,defeated)
+        check(carried.size()==1 and wreck.get_parent()==null,"same-match carry")
+        scene.free()
+        scene=make_scene(defeated["units"],cells)
+        controller=scene.get_node("M02_AccionesBatalla") as Actions
+        if carried.size()==1:
+            check(controller.resume_wreck(carried[0]),"resume verified wreck")
+            check(wreck.get_node("Body").transform.is_equal_approx(phase_transform),"preserved sinking phase")
+            controller.advance(5.0)
+            check(wreck.get_parent()==null,"expired wreck removed")
+        else:
+            if is_instance_valid(wreck) and wreck.get_parent()==null:
+                wreck.free()
     var hidden_order: Dictionary={"kind":"attack","unit_id":"a","target_id":"hidden","cell":Vector2i(13,1)}
     var hidden_prior: Dictionary={"units":[unit("a",Vector2i(1,0),6),unit("hidden",Vector2i(13,1),8,1)]}
     captured=Actions.capture(scene,hidden_prior,hidden_order,0)
