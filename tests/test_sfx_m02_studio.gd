@@ -77,6 +77,25 @@ func _run() -> void:
         check(started==["missile"] and actor.get_node("Body/Damage/ActionFlash").is_visible_in_tree(),"missile at visible flash")
         tween.custom_step(1.20)
         check(started==["missile"],"no duplicate on natural completion")
+    tween=play("attack")
+    check(Mixer.set_level("effects",0) and Mixer.set_level("effects",80),"quick mute before Studio flash")
+    if tween!=null:
+        tween.custom_step(0.36)
+        check(started.is_empty() and actor.get_node("Body/Damage/ActionFlash").is_visible_in_tree(),"visual flash survives without stale audio")
+    studio.call("_studio_quick_stop")
+    check(Mixer.set_level("effects",0),"start Studio action while muted")
+    tween=play("attack")
+    check(Mixer.set_level("effects",80),"unmute before Studio marker")
+    if tween!=null:
+        tween.custom_step(0.36)
+        check(started.is_empty(),"muted-start Studio clock never resurrects")
+    studio.call("_studio_quick_stop")
+    tween=play("attack")
+    check(Mixer.set_level("ambience",0) and Mixer.set_level("ambience",65),"separate ambient preference")
+    if tween!=null:
+        tween.custom_step(0.36)
+        check(started==["missile"],"ambient change preserves fresh Studio effect")
+    studio.call("_studio_quick_stop")
     studio.call("_set_damage",3)
     tween=play("impact")
     if tween!=null:
