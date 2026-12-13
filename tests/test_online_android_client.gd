@@ -47,6 +47,18 @@ func _run() -> void:
     assert(Protocol.build("view",{"id":M+"/orders"}).is_empty())
     assert(Protocol.build("register",{"handle":"valid_name","discoverable":false,"actor":B}).is_empty())
     assert(Protocol.build("inbox",{"kind":"matches","after":M})["path"]=="/v1/inbox/matches/after/"+M)
+    var valid_args := {"move":{"unit":"map_0","x":1,"y":0},"attack":{"attacker":"map_0","defender":"map_1"},
+        "end_turn":{},"purchase":{"role":"line","x":0,"y":3},"resupply":{"unit":"map_0"},
+        "deploy_camp":{"unit":"map_0","kind":"medico"},"attack_camp":{"attacker":"map_0","x":1,"y":1}}
+    for kind in valid_args:
+        var request := {"id":M,"request_id":A,"order":{"version":1,"revision":0,"kind":kind,"args":valid_args[kind]}}
+        assert(not Protocol.build("submit",request).is_empty())
+        request["order"]["args"]["seat"]=0
+        assert(Protocol.build("submit",request).is_empty())
+    assert(not Protocol.normalize_args("move",{"unit":"map_0","x":0.5,"y":1})["valid"])
+    assert(not Protocol.normalize_args("move",{"unit":"map_0","x":40,"y":1})["valid"])
+    assert(not Protocol.normalize_args("deploy_camp",{"unit":"map_0","kind":"unknown"})["valid"])
+    assert(Protocol.normalize_args("move",{"unit":"map_0","x":1.0,"y":2.0})["args"]=={"unit":"map_0","x":1,"y":2})
     assert(Protocol.parse_response(200,'{"ok":1}'.to_utf8_buffer())["code"]=="invalid_response")
     assert(Protocol.parse_response(409,'{"ok":false,"code":"stale_revision","revision":2,"snapshot":"private"}'.to_utf8_buffer())=={"ok":false,"code":"stale_revision","revision":2})
     assert(Protocol.parse_response(302,'{"ok":true}'.to_utf8_buffer())["code"]=="invalid_response")
