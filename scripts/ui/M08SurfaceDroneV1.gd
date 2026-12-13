@@ -13,6 +13,7 @@ const AMBER:=Color("#e3b354")
 static var _meshes:Dictionary={}
 static var _deck_texture:ImageTexture
 static var _mounts:Dictionary={}
+static var _inspection_maps:Dictionary={}
 
 static func _mat(color:Color,rough:float,metal:float=0.15)->StandardMaterial3D:
     var m:=StandardMaterial3D.new()
@@ -308,11 +309,93 @@ static func _deck_mat(detail:int)->StandardMaterial3D:
     m.uv1_scale=Vector3(3,3,3)
     return m
 
+# Inspection-only coating maps. All faction colors remain instance-local;
+# shared grayscale maps do not bake a faction into the geometry cache.
+static func _inspection_map(kind:String)->ImageTexture:
+    if _inspection_maps.has(kind):
+        return _inspection_maps[kind] as ImageTexture
+    var image:=Image.create(128,128,false,Image.FORMAT_RGB8)
+    for y in range(128):
+        for x in range(128):
+            var grain:float=float((x*37+y*19+x*y*7)%31)/31.0
+            var u:float=float(x)/128.0
+            var v:float=float(y)/128.0
+            var value:float=.88+.10*grain
+            if kind=="hull":
+                var joint:float=minf(absf(u-.25),absf(u-.75))
+                value-=.16*(1.0-smoothstep(.006,.019,joint))
+                value-=.07*(1.0-smoothstep(.025,.15,minf(v,1.0-v)))
+            elif kind=="deck":
+                var rim:float=minf(minf(u,1.0-u),minf(v,1.0-v))
+                value-=.20*(1.0-smoothstep(.018,.042,rim))
+                value-=.09*(1.0-smoothstep(.01,.028,absf(v-.5)))
+                value+=.06 if (x+2*y)%7==0 else 0.0
+            else:
+                value-=.10*(1.0-smoothstep(.007,.021,absf(v-.5)))
+            value=clampf(value,.0,1.0)
+            image.set_pixel(x,y,Color(value,value,value))
+    image.generate_mipmaps()
+    var texture:=ImageTexture.create_from_image(image)
+    _inspection_maps[kind]=texture
+    return texture
+
+static func _inspection_coating(mat:StandardMaterial3D,kind:String,scale:Vector3)->void:
+    mat.albedo_texture=_inspection_map(kind)
+    mat.uv1_triplanar=true
+    mat.uv1_scale=scale
+
+static func _inspection_finish(ship:Node3D,faction:int)->void:
+    var hull:=ship.get_node("Casco") as MeshInstance3D
+    var deck:=ship.get_node("CubiertaCarenada") as MeshInstance3D
+    var hood:=ship.get_node("ModuloSensores") as MeshInstance3D
+    _inspection_coating(hull.material_override as StandardMaterial3D,"hull",Vector3(1.0,1.0,1.0))
+    _inspection_coating(deck.material_override as StandardMaterial3D,"deck",Vector3(2.0,2.0,2.0))
+    var coated:=_mat(Style.faction_color(faction).lerp(STEEL,.43),.68,.28)
+    _inspection_coating(coated,"hood",Vector3(2,2,2))
+    hood.material_override=coated
+    var steel:=_mat(Color("#73828a"),.69,.3)
+    var graphite:=_mat(Color("#24343d"),.85,.12)
+    var optical:=_mat(Color("#326781"),.24,.38)
+    var signal:=_mat(Style.faction_color(faction),.65,.2)
+    # Each fitted panel is sampled against the existing loft, and has
+    # intentional, finite positive relief even on its sloped front face.
+    _mount_box(ship,"PlacaProa",0,-.54,.19,.16,.014,steel)
+    _mount_box(ship,"InsertoProa",0,-.72,.10,.065,.012,graphite)
+    for side in [-1,1]:
+        var s:float=float(side)
+        _mount_box(ship,"RaizPanel_%d"%side,s*.075,-.37,.055,.09,.012,graphite)
+        _mount_box(ship,"Insignia_%d"%side,s*.10,.23,.055,.10,.012,signal)
+        _mount_box(ship,"RegistroPopa_%d"%side,s*.15,.80,.055,.06,.018,steel)
+    var sensor:=ship.get_node("SensorGiratorio") as Node3D
+    var head:=sensor.get_node("Cabezal") as MeshInstance3D
+    head.material_override=graphite
+    var rings:Array[PackedVector3Array]=[
+        _ring(-.060,.071,.052,.132),_ring(-.041,.098,.042,.140),
+        _ring(.041,.098,.042,.140),_ring(.060,.071,.052,.132)]
+    head.mesh=_loft("inspection-sensor",rings)
+    head.position=Vector3.ZERO
+    var lens:=sensor.get_node("Optica") as MeshInstance3D
+    lens.material_override=optical
+    _box(sensor,"LenteAuxiliar",Vector3(.064,.091,-.065),Vector3(.038,.039,.018),optical)
+    _box(sensor,"Visera",Vector3(0,.138,-.04),Vector3(.17,.018,.075),steel)
+    var damage:=ship.get_node("Dano") as Node3D
+    var smoke:=damage.get_node("Humo") as Node3D
+    var flame:=damage.get_node("Fuego") as Node3D
+    # Separate visible flames from the smoke core, on the other side of
+    # the aft service region. Each effect remains anchored to its own hull.
+    flame.position=Vector3(-.18,surface_height(ship,-.18,.45)-.006,.45)
+    smoke.position=Vector3(.13,surface_height(ship,.13,.48)-.006,.48)
+    var second:Node3D=_group(smoke,"PenachoSecundario",Vector3(.06,.095,.035))
+    second.scale=Vector3(.65,.78,.65)
+    var material:Material=(smoke.get_node("Penacho") as MeshInstance3D).material_override
+    _part(second,"Volumen",_effect_mesh("smoke",12),material)
+    ship.set_meta("m08_inspection_finish","1.2")
+
 static func build(faction:int=-1,detail:int=8)->Node3D:
     var lod:int=6 if detail<8 else (8 if detail<13 else 13)
     var root:=Node3D.new()
     root.name="Modelo3D_M08"
-    root.set_meta("m08_art_revision","1.1")
+    root.set_meta("m08_art_revision","1.2")
     root.set_meta("m08_lod",lod)
     var ship:Node3D=_group(root,"Buque")
     var hull_mat:=_mat(Color.WHITE,.79,.28)
@@ -389,6 +472,8 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     _part(flame,"Lengua",_effect_mesh("flame",12 if lod==13 else 8),flame_mat)
     var impact:Node3D=_group(ship,"Impacto",Vector3(0,.55,-.42))
     _cyl(impact,"Destello",Vector3.ZERO,.15,.08,8,_mat(Color("#ffd58a"),.7,0))
+    if lod==13:
+        _inspection_finish(ship,faction)
     set_damage(root,0)
     pose(root,"idle",0.0)
     return root
