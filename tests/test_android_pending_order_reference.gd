@@ -2,6 +2,7 @@ extends SceneTree
 # QA-only native reference. Real Android must independently replay the
 # same touch sequence on the unmodified, previously certified APK.
 const Codec = preload("res://scripts/core/SaveCodec.gd")
+const Session = preload("res://scripts/core/BattleSession.gd")
 const SaveStore = preload("res://scripts/core/SaveStore.gd")
 const Iso = preload("res://scripts/ui/IsoProjection.gd")
 const Profile = preload("res://tests/helpers/ExternalQaProfile.gd")
@@ -55,6 +56,25 @@ func _touch(screen: Control, cell: Vector2i) -> Array:
         event.pressed=pressed
         board._gui_input(event)
     return normalized
+
+func _unit(state: Dictionary, id: String) -> Dictionary:
+    for unit in state["units"]:
+        if unit["id"]==id:
+            return unit
+    return {}
+
+func _expected_move(screen: Control, id: String, cell: Vector2i) -> Dictionary:
+    var result: Dictionary=Session.move(screen.board.state,id,cell)
+    assert(result.get("valid",false),"Expected legal move for "+id)
+    return result["state"]
+
+func _assert_committed(screen: Control, expected: Dictionary, id: String, cell: Vector2i) -> void:
+    var unit: Dictionary=_unit(screen.board.state,id)
+    print("QA committed unit: ",id," pos=",unit.get("pos")," moved=",unit.get("moved")," pending=",screen.board.pending_order," message=",screen.board.message)
+    assert(not unit.is_empty() and unit["pos"]==cell and bool(unit.get("moved",false)),"Native move did not commit for "+id)
+    assert(screen.board.pending_order.is_empty(),"Pending order survived commit")
+    assert(screen.board.state==expected,"Native commit differs from authoritative move")
+    assert(Codec.encode(screen.board.state)==Codec.encode(expected),"Portable state differs from authoritative move")
 
 func _snapshot(screen: Control) -> Dictionary:
     var raw: String = Codec.encode(screen.board.state)
@@ -132,11 +152,12 @@ func _run() -> void:
     # Host inserts an actual HOME/resume here; the reference only supplies
     # the expected committed state if the next tap confirms the exact order.
     _stage("confirm-a")
+    var expected_a: Dictionary=_expected_move(screen,"A",AD)
     points["confirm_a"]=_touch(screen,AD)
     await _settle()
-    assert(screen.board.pending_order.is_empty())
+    _assert_committed(screen,expected_a,"A",AD)
     var after_a: Dictionary=_snapshot(screen)
-    assert(after_a!=baseline and after_a["units"][0]["pos"]==[2,2] and after_a["units"][0]["moved"])
+    assert(after_a!=baseline,"Portable state unchanged after A")
     var a_bytes: String=FileAccess.get_file_as_string(AUTO)
     _assert_save(screen,after_a,a_bytes)
     _stage("select-b")
@@ -175,11 +196,13 @@ func _run() -> void:
     _pending(screen,"B",BD)
     _assert_save(screen,after_a,a_bytes)
     _stage("cold-confirm-b")
+    var expected_b: Dictionary=_expected_move(screen,"B",BD)
     points["confirm_b"]=_touch(screen,BD)
     await _settle()
+    _assert_committed(screen,expected_b,"B",BD)
     var after_b: Dictionary=_snapshot(screen)
-    assert(after_b!=after_a and after_b["units"][1]["pos"]==[2,5] and after_b["units"][1]["moved"])
-    assert(after_b["units"][0]==after_a["units"][0])
+    assert(after_b!=after_a,"Portable state unchanged after B")
+    assert(_unit(after_b,"A")==_unit(after_a,"A"),"B modified unit A")
     _assert_save(screen,after_b,FileAccess.get_file_as_string(AUTO))
     assert(screen.board.pending_order.is_empty())
     _stage("receipt")
