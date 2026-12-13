@@ -207,6 +207,9 @@ jobs:
             tools/qa/android_lifecycle_trace_integrity.py \
             tools/qa/test_android_lifecycle_trace_integrity.py \
             tools/qa/check_android_menu_transition.py \
+            tools/qa/test_check_android_menu_transition.py \
+            tools/qa/test_check_android_playable_frames.py \
+            tools/qa/test_android_playable_host.py \
             tools/qa/check_android_menu_identity.py \
             tools/qa/check_android_playable_frames.py > artifacts/android_playable/main-source.sha256
           python3 - <<'PY'
