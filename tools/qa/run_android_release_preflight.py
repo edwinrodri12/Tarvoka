@@ -18,6 +18,7 @@ HERE = Path(__file__).resolve().parent
 SOURCES = ('audit_android_release_candidate.py', 'VerifyAabUploadSignature.java',
            'audit_android_release_receipts.py', 'audit_android_16k_pages.py',
            'audit_android_ci_receipt.py', 'audit_qa_apk_signatures.py',
+           'audit_android_bundle_delivery.py', 'audit_android_generated_universal.py',
            'run_android_release_preflight.py')
 OUTPUTS = ('release-preflight.json', 'upload-signature.json',
            'release-receipts.json', 'execution.json')
