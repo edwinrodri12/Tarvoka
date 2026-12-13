@@ -767,6 +767,58 @@ reanudación en curso; los otros cuatro jobs continúan en cola.
 y evidencia real. Continuar desde 11adc5c3; preservar rama
 paralela de consolidación @651a4d2a.
 
+### Órdenes tácticas del candidato actual — evidencia verificada
+
+Run [49076426022](https://github.com/edwinrodri12/Tarvoka/actions/runs/49076426022),
+job pending-orders 150962308693: PASS. Artifact 16661646814,
+217 entradas ZIP, CRC correcto, SHA-256
+`d0baa080320f92f2edfab387393a4bd4ebd2ac1372d9f64d751d639cdd20a567`.
+APK `c5d868feb0292c7bca5cd3fd1c8ba993784c3bc9af5ead8bc1dd1aedb9bd665d`,
+fuente `cef08e84cf20ccce8f844040545781ac9181d129`,
+referencia `a56c4180388b739c6bec6ad6b128095cc390fcfe3da37e0e173df6c55b4e67f6`.
+Coinciden con APK y referencia del artifact independiente 16659569803,
+incluidas ambas firmas RSA v2/v3 y certificado 798f6a6f. Se verificaron
+localmente 15 checkpoints exactos, 14 coordenadas de toque, 28 PNG
+de toque, 12 PNG finales, 24 intentos READY y seis REJECT, y 70
+registros de foco/PID con lectura estricta de actividad y ventana
+según el criterio de la rama paralela 651a4d2a. Se inspeccionaron
+visualmente ocho capturas del tablero: selección, preview, reanudación,
+confirmación, y relanzamiento sin selección previa.
+
+PID 5010 conservado en HOME; 7719 tras force-stop. A (1,2)→(2,2),
+B (1,5)→(2,5); X/Y no se mueven. Los tres estados SHA son idénticos
+a los del ensayo histórico #1732. Pre-resume y post-resume PNG
+idénticos: SHA 26ee33b65012cc494620ce90d4389705abf9381e0a626f3c80d8e5ec90cbed0c.
+0/2 muestras negras, EGL_BAD_SURFACE durante pausa (1), después
+de OnResume (0). No se grabó orden sin confirmar ni slot manual.
+Tras confirmar A aparece tarvoka_autosave_v1.json.bak y permanece
+hasta el final; se comprobó presencia, no contenido de esa copia.
+
+Se extiende el auditor histórico aislado con --apk-archive:
+`814a1f32` y `91a7b423` (head). Blobs verificados contra pruebas locales:
+`3487467bd5c8c8b5be775d44c1406c78e72a2934`,
+`26bd61d886a965a9195deae50106ff3c67c74288`. 26/26 métodos unittest,
+incluidos casos de APK, commit y referencia incorrectos para ambas
+clases de prueba. El modo nuevo exige verificación criptográfica
+del APK real, coincidencia del commit y SHA de la referencia
+independiente. 5/7 archivos históricos/nuevos cumplen este vínculo:
+cuatro de batalla con APK 3ee524b2 y el nuevo de órdenes con c5d868fe.
+Los dos ensayos históricos de órdenes (16655629374 y 16656849927)
+mantienen sus diagnósticos previos, pero no pasan el vínculo completo
+porque la APK histórica 16654876092 no archivó pending-reference.json
+independientemente. No suplir esa evidencia con una declaración
+del propio ensayo. Esta limitación es de procedencia documental,
+no prueba de fallo táctico ni de firma.
+
+Corte: build-once y pending-orders PASS; batalla offline,
+lifecycle normal y offline en ejecución; batalla normal en cola.
+Run experimental 49076858422 sigue en cola. No fusionar #1741
+ni alterar la rama paralela hasta completar la suite y el auditor
+independiente. Próxima prioridad: analizar los cuatro resultados
+restantes y cualquier evidencia de recuperación/fallo, usando
+el nuevo auditor donde el formato sea compatible. La prueba
+sigue limitada a API 33 x86_64 y al escenario táctico certificado.
+
 ### Validación final de actualización en dispositivo (pendiente)
 
 La prueba debe hacerse con un perfil de QA o dispositivo de prueba, no con
