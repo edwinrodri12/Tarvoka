@@ -64,6 +64,31 @@ class LiveBoardContract(unittest.TestCase):
     def test_valid(self):
         result=self.run_audit()
         self.assertEqual((result["taps"],result["native_events"],result["frames"]),(7,14,5))
+    def test_revision_override_and_historical_default(self):
+        self.r["revision"]="1.40"
+        for row in self.r["touches"]:
+            row["after"]["revision"]="1.40"
+            for event in row["gui"]:
+                event["snapshot"]["revision"]="1.40"
+        self.r["observations"]["final"]["revision"]="1.40"
+        self.write("runtime/receipt.json",self.r)
+        self.assertEqual(audit(self.root,"1.40")["revision"],"1.40")
+        with self.assertRaisesRegex(ValueError,"input scope"):audit(self.root)
+    def test_reject_forged_revision(self):
+        self.state(4,revision="1.40")
+        self.reject("public M03 identity")
+    def test_reject_wrong_final_revision(self):
+        self.r["observations"]["final"]["revision"]="1.40"
+        self.reject("natural completion")
+    def test_reject_active_final_attack(self):
+        self.r["observations"]["final"]["attacks"]=1
+        self.reject("natural completion")
+    def test_reject_final_pending(self):
+        self.r["observations"]["final"]["pending"]="move"
+        self.reject("natural completion")
+    def test_reject_invalid_revision_argument(self):
+        self.write("runtime/receipt.json",self.r)
+        with self.assertRaisesRegex(ValueError,"expected authored revision"):audit(self.root,"anything")
     def test_reject_desktop(self):
         self.r["runtime_os"]="Linux"
         self.reject("input scope")
