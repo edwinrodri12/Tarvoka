@@ -261,6 +261,7 @@ const A08IntegralAirframe=preload("res://scripts/ui/A08IntegralAirframeReview.gd
 const A08IntegralDorsal=preload("res://scripts/ui/A08IntegralDorsalReview.gd")
 const A08IntegralLatches=preload("res://scripts/ui/A08IntegralLatchesReview.gd")
 const A08CoatedAirframe=preload("res://scripts/ui/A08CoatedAirframeReview.gd")
+const A08Production=preload("res://scripts/ui/A08ProductionArt.gd")
 var _a08_review_requested:bool=false
 var _a08_cockpit_requested:bool=false
 var _a08_exhaust_requested:bool=false
@@ -276,6 +277,7 @@ var _a08_integral_requested:bool=false
 var _a08_integral_dorsal_requested:bool=false
 var _a08_integral_latches_requested:bool=false
 var _a08_coated_requested:bool=false
+var _a08_production_requested:bool=true
 var _a08_tween: Tween
 var _a08_lod: int=13
 var _a08_camera_owned: bool=false
@@ -449,7 +451,7 @@ func _ready() -> void:
             "A01 · Dron de reconocimiento · V30 FINAL")
     var bomber_index: int=P06Models.ROLES.find("bomber")
     if bomber_index>=0 and role_picker!=null:
-        role_picker.set_item_text(bomber_index,"A08 · Bombardero táctico · V%s EN REVISIÓN"%A08PreviewArt.REVISION)
+        role_picker.set_item_text(bomber_index,"A08 · Bombardero táctico · V%s"%A08Production.RELEASE)
     var fighter_index: int=P06Models.ROLES.find("fighter")
     if fighter_index>=0 and role_picker!=null:
         role_picker.set_item_text(fighter_index,("A07 · Caza multifunción · V%s EN REVISIÓN"%P06Models.FIGHTER_CANDIDATE_REVISION))
@@ -502,6 +504,7 @@ func _ready() -> void:
         _a08_ventral_level_requested=["revision-ventral","revision-rejillas","revision-refuerzos","revision-piel","revision-dorsal","revision-satinado"].find(str(a08_art).strip_edges().to_lower())+1
         _a08_ventral_requested=_a08_ventral_level_requested>0
         var profile_key:Variant=JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('morro') || ''",true)
+        _a08_production_requested=str(a08_art).strip_edges().to_lower() in ["","final"] and str(profile_key).strip_edges().is_empty()
         _a08_profile_requested=_a08_ventral_level_requested==6 and _a08_profile_key(str(profile_key))
         _a08_sculpt_requested=_a08_ventral_level_requested==6 and _a08_sculpt_key(str(profile_key))
         _a08_machined_requested=_a08_ventral_level_requested==6 and _a08_machined_key(str(profile_key))
@@ -4751,7 +4754,7 @@ func _refresh_unified_studio_navigation() -> void:
             "attack_heli": label="A01 · Helicóptero HAT-29 · V14"
             "uav_recon": label="A01 · Dron de reconocimiento · V30 FINAL"
             "fpv": label="A02 · Dron FPV · V31 EN REVISIÓN"
-            "bomber": label="A08 · Bombardero táctico · V%s EN REVISIÓN"%A08PreviewArt.REVISION
+            "bomber": label="A08 · Bombardero táctico · V%s"%A08Production.RELEASE
             "fighter": label=("A07 · Caza multifunción · V%s EN REVISIÓN"%P06Models.FIGHTER_CANDIDATE_REVISION)
             "logistics_mobile": label="G16 · Logística blindada 6×6 · V6 PBR y suministros articulados"
             "ew_mobile": label="G15 · Guerra electrónica · V11 (neumáticos, óptica y electrónica 3D)"
@@ -7474,6 +7477,7 @@ func _display_role(role: String) -> void:
         _a08_integral_dorsal_requested=false
         _a08_integral_latches_requested=false
         _a08_coated_requested=false
+        _a08_production_requested=true
         _a08_release_camera()
     elif _role!="bomber":
         _a08_focus="general"
@@ -7835,6 +7839,7 @@ func _switch_category(index: int) -> void:
         _a08_integral_dorsal_requested=false
         _a08_integral_latches_requested=false
         _a08_coated_requested=false
+        _a08_production_requested=true
         _a08_release_camera()
     if index in [0,1] and _role=="infantry_medic":
         _medic_cancel_spin()
@@ -8632,7 +8637,8 @@ func _process(delta: float) -> void:
 
 func _update_details() -> void:
     if _role=="bomber" and A08PreviewArt.has_model(model_root) and detail_label!=null and status_label!=null:
-        detail_label.text="A08 V%s EN REVISIÓN · LOD%d · %d mallas · D%d/4"%[A08PreviewArt.REVISION,int(model_root.get_meta("a08_lod")),P06Models.inspect_meshes(model_root),A08PreviewArt.stage(model_root)]
+        var edition:String="V%s FINAL"%A08Production.RELEASE if _a08_production_requested and A08Production.valid(model_root) else "V%s EN REVISIÓN"%A08PreviewArt.REVISION
+        detail_label.text="A08 %s · LOD%d · %d mallas · D%d/4"%[edition,int(model_root.get_meta("a08_lod")),P06Models.inspect_meshes(model_root),A08PreviewArt.stage(model_root)]
         status_label.text="A08 · %s · modelo y acciones visuales"%str(Factions.FACTIONS[_faction]["name"])
         if _a08_review_requested:
             if model_root.has_meta(A08SatinReview.FLAG):
@@ -8926,7 +8932,7 @@ func _a08_stop() -> void:
     if _role=="bomber" and A08PreviewArt.has_model(model_root):
         A08PreviewArt.pose(model_root,"idle",0.0,A08PreviewArt.stage(model_root))
 
-# Explicit opt-in only. Standard URLs and all tactical builds stay V1.10.3.
+# Historical review keys remain available for controlled QA; normal entry uses the certified production composition.
 func _a08_review_key(key:String) -> bool:
     return key.strip_edges().to_lower() in ["revision-estructural","revision-cabina","revision-motores","revision-paneles","revision-alas","revision-ventral","revision-rejillas","revision-refuerzos","revision-piel","revision-dorsal","revision-satinado"]
 
@@ -8936,6 +8942,7 @@ func _a08_set_review(enabled:bool) -> bool:
 func _a08_set_review_mode(mode:String) -> bool:
     if _role!="bomber" or not A08PreviewArt.has_model(model_root) or mode not in ["standard","structural","cockpit","exhaust","neutral","wing","ventral","relief","aft","skin","dorsal","satin"]:
         return false
+    _a08_production_requested=false
     if mode!="satin":
         _a08_profile_requested=false
         _a08_sculpt_requested=false
@@ -9054,12 +9061,38 @@ func _a08_set_coated_review(enabled:bool)->bool:
     _a08_rebuild(_a08_lod,A08PreviewArt.stage(model_root))
     return _a08_coated_requested==enabled and model_root.has_meta(A08CoatedAirframe.BANK)==(enabled and _a08_lod==13)
 
+func _a08_set_production()->bool:
+    if _role!="bomber" or not A08PreviewArt.has_model(model_root):return false
+    _a08_review_requested=false
+    _a08_cockpit_requested=false
+    _a08_exhaust_requested=false
+    _a08_neutral_requested=false
+    _a08_wing_requested=false
+    _a08_ventral_requested=false
+    _a08_ventral_level_requested=0
+    _a08_profile_requested=false
+    _a08_sculpt_requested=false
+    _a08_machined_requested=false
+    _a08_integral_requested=false
+    _a08_integral_dorsal_requested=false
+    _a08_integral_latches_requested=false
+    _a08_coated_requested=false
+    _a08_production_requested=true
+    _a08_rebuild(_a08_lod,A08PreviewArt.stage(model_root))
+    return A08Production.valid(model_root)
+
 func _a08_rebuild(lod: int,stage: int) -> void:
     if _role!="bomber" or lod not in [6,8,13]:
         return
     _a08_stop()
     var replacement:Node3D
-    if _a08_review_requested and lod==13:
+    if _a08_production_requested:
+        replacement=P06Models.build("bomber",_faction,true,lod)
+        if not A08Production.valid(replacement):
+            if is_instance_valid(replacement):replacement.free()
+            push_error("A08 production build failed; retaining previous actor")
+            return
+    elif _a08_review_requested and lod==13:
         replacement=A08PreviewArt.build(_faction,lod,true,true,true,true,true,true,true,true,true,_a08_cockpit_requested,_a08_exhaust_requested,_a08_neutral_requested,_a08_wing_requested,_a08_wing_requested)
         var ventral_ok:bool=not _a08_ventral_requested or A08VentralStack.set_level(replacement,_a08_ventral_level_requested)
         if (not ventral_ok or not A08PreviewArt.has_model(replacement) or not replacement.has_meta(A08ReviewFinish.STRUCTURE_FLAG)
@@ -9083,9 +9116,9 @@ func _a08_rebuild(lod: int,stage: int) -> void:
             _a08_integral_latches_requested=false
             _a08_coated_requested=false
             push_error("A08 optional candidate failed; restoring published default")
-            replacement=P06Models.build("bomber",_faction,true,lod)
+            replacement=A08PreviewArt.build(_faction,lod)
     else:
-        replacement=P06Models.build("bomber",_faction,true,lod)
+        replacement=A08PreviewArt.build(_faction,lod)
     if not A08PreviewArt.has_model(replacement):
         return
     if _a08_coated_requested and lod==13:
@@ -9500,6 +9533,8 @@ func _a08_entry_evidence() -> Dictionary:
             actions.append(str(spec["action"]))
     var result:Dictionary={"role":_role,"revision":str(model_root.get_meta("a08_revision","")),"same_selector":role_picker.selected==P06Models.ROLES.find("bomber"),"lod":int(model_root.get_meta("a08_lod",0)),"stage":A08PreviewArt.stage(model_root),"factions":faction_picker.item_count,"damage_states":damage_picker.item_count,"visible_meshes":meshes,"triangles":triangles,"transparent":transparent,"actions":actions,"width_ratio":bounds.size.x/maxf(0.001,h*aspect),"height_ratio":bounds.size.y/maxf(0.001,h)}
     result["model_holder"]=_guard_control_full_rect(model_holder)
+    if _a08_production_requested:
+        result["production"]=A08Production.evidence(model_root)
     if _a08_coated_requested:
         result["integral_coated"]={"requested":true,"active":model_root.has_meta(A08CoatedAirframe.BANK),"proof":A08CoatedAirframe.evidence(model_root)}
     if _a08_integral_latches_requested:
@@ -9591,6 +9626,9 @@ func _a08_web_controls_snapshot()->Dictionary:
                 for part in A08SatinReview.parts(model_root):
                     if part.is_visible_in_tree():satin_visible+=1
             result["state"]["satin_visible"]=satin_visible
+    if _a08_production_requested:
+        result["state"]["production_version"]=A08Production.RELEASE
+        result["state"]["production_active"]=A08Production.valid(model_root)
     if _a08_coated_requested:
         result["state"]["integral_coated_requested"]=true
         result["state"]["integral_coated_active"]=model_root.has_meta(A08CoatedAirframe.BANK)

@@ -14,6 +14,10 @@ func select_role(studio:Control,role:String) -> void:
     var index:int=Models.ROLES.find(role)
     roles.select(index)
     roles.item_selected.emit(index)
+    # Archived comparisons deliberately select the historical base. The production
+    # default is checked separately using the unmodified catalog selector.
+    if role=="bomber" and studio.has_method("_a08_set_production"):
+        check(studio.call("_a08_set_review_mode","standard"),"explicit historical base")
 func report(studio:Control,active:bool,requested:bool,lod:int,stage:int) -> Dictionary:
     var r:Dictionary=studio.call("_a08_entry_evidence")
     check(r.get("role")=="bomber" and r.get("revision")==Art.REVISION and r.get("same_selector")==true,"same native catalog")
