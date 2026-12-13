@@ -1,0 +1,39 @@
+name: TARVOKA isolated M03 exact contact raster archive replay
+on:
+  push:
+    branches: [qa/m03-v139-service-contact-raster-replay-20261212]
+    paths: ['.github/workflows/m03-service-contact-archive.yml','tools/review_m03_service_contact_archive.py','tools/test_review_m03_service_contact_archive.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: f785af1673e15c310146b26d1f78e2df59603c8b
+          path: original
+          persist-credentials: false
+      - name: Reject malformed or changed evidence manifests
+        run: python3 -B -m unittest discover -s tools -p 'test_review_m03_service_contact_archive.py' -v
+      - name: Replay the two exact historical archives without rerender
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m03-contact-archive-replay
+          gh api /repos/${{ github.repository }}/actions/artifacts/16653428692/zip > /tmp/raster.zip
+          gh api /repos/${{ github.repository }}/actions/artifacts/16648852198/zip > /tmp/geometry.zip
+          python3 -B tools/review_m03_service_contact_archive.py /tmp/raster.zip --archive-sha e9770c0972c1bef3075022ce1846cb17445a2027327aed6b3feb96b00a2e861a --inventory /tmp/geometry.zip --inventory-sha a612d77b983fa1969c15c115530e9e47678b3c60f11b7b0ef551eed4379e5abf --source original --commit f785af1673e15c310146b26d1f78e2df59603c8b | tee build/qa/m03-contact-archive-replay/report.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-v139-contact-raster-archive-replay
+          path: build/qa/m03-contact-archive-replay/
+          if-no-files-found: warn
+          retention-days: 14
