@@ -97,7 +97,7 @@ BEGIN
     END IF;
     BEGIN
         candidate_json := p_candidate::jsonb;
-    EXCEPTION WHEN invalid_text_representation OR numeric_value_out_of_range THEN
+    EXCEPTION WHEN data_exception THEN
         RETURN jsonb_build_object('ok',false,'code','invalid_transition');
     END;
     IF (jsonb_typeof(candidate_json)='object'
