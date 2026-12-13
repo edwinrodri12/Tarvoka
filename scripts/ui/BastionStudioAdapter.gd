@@ -4576,7 +4576,9 @@ func _install_heli_controls() -> void:
     _heli_v8_button=_button(heli_controls,"Comparar identidad V7 / V8",_heli_toggle_v8)
     _heli_v7_button=_button(heli_controls,"Comparar legibilidad V6 / V7",_heli_toggle_v7)
     _heli_compare_button=_button(heli_controls,"Comparar casco anterior V1",_heli_toggle_v2)
-    _button(heli_controls,"Detener (para reparar: botón V13)",_heli_stop)
+    _button(heli_controls,"Detener (para reparar: botón V13)",func():
+        _sfx_preview_cancel()
+        _heli_stop())
     _title(heli_controls,
         "V12: blindaje frontal cerrado, óptica y montura móvil del cañón; "
         + "conserva V10/V11 y animaciones del original. V13 agrega 4 daños y destrucción 3D.",12)
@@ -5154,7 +5156,9 @@ func _install_p06_controls() -> void:
     _add_paired(p06_controls,"Giro con dirección 6×6",
         func(): _play("move_turn"),"Movimiento recto",func(): _play("move"))
     _add_paired(p06_controls,"Ráfaga de ametralladora (6)",func(): _play("attack"),
-        "Detener",_stop_animation)
+        "Detener",func():
+            _sfx_preview_cancel()
+            _stop_animation())
     _add_paired(p06_controls,"Impacto de balas",func(): _play("hit_bullet"),
         "Explosión",func(): _play("hit_explosive"))
     _add_paired(p06_controls,"Vista frontal",func(): _view_p06_angle(0.0),
@@ -6395,7 +6399,9 @@ func _install_g11_controls() -> void:
     _add_paired(g11_controls,"Salva lenta x0.35",func(): _g11_play("attack",0.35),
         "Salva normal",func(): _g11_play("attack",1.0))
     _add_paired(g11_controls,"Ver enfriamiento",func(): _g11_play("cooldown",0.50),
-        "Volver a reposo",_g11_stop)
+        "Volver a reposo",func():
+            _sfx_preview_cancel()
+            _g11_stop())
     _add_paired(g11_controls,"Impacto de balas",func(): _g11_play("hit_bullet"),
         "Impacto explosivo",func(): _g11_play("hit_explosive"))
     _add_paired(g11_controls,"Daño siguiente",
@@ -6405,7 +6411,9 @@ func _install_g11_controls() -> void:
         "Daño medio · blindaje",func(): _set_damage(2))
     _add_paired(g11_controls,"Daño crítico · motor",func(): _set_damage(3),
         "Destrucción · restos",func(): _set_damage(4))
-    _button(g11_controls,"Detener animación",_g11_stop)
+    _button(g11_controls,"Detener animación",func():
+        _sfx_preview_cancel()
+        _g11_stop())
     _button(g11_controls,"V33: comprobar acabados y trasera",_g11_final_audit_v33)
     _add_paired(g11_controls,"Vista frontal",func(): _g11_view(0.0),
         "Ver orugas y suspensión",func(): _g11_view(90.0))

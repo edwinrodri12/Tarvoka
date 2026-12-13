@@ -98,6 +98,18 @@ func _run() -> void:
     check(Clock.markers("uav_recon","destroy")[0]["at"]==0.78,"A01 ground contact")
     check(Clock.markers("logistics_mobile","destroy")[2]["at"]==0.80,"G16 D4 sparks stage")
     check(Clock.markers("apc","attack").is_empty(),"do not duplicate existing synchronized APC burst")
+    for role in ["patrol","destroyer"]:
+        var naval_clock:=Clock.new()
+        naval_clock.begin(role,"attack",1.5)
+        check(naval_clock.advance(0.0).is_empty(),"naval no report before visual flash "+role)
+        check(naval_clock.advance(0.03).size()==1 and naval_clock.advance(1.0).is_empty(),"one native naval report "+role)
+        naval_clock.begin(role,"sink",2.5)
+        check(naval_clock.advance(0.23).is_empty() and naval_clock.advance(0.24).size()==1 and naval_clock.advance(1.0).is_empty(),"native naval sink marker once "+role)
+        check(Clock.markers(role,"idle").is_empty() and Clock.markers(role,"aim").is_empty(),"radar/aim do not invent a shot "+role)
+        naval_clock.begin(role,"move",1.5)
+        check(naval_clock.advance(1.0).is_empty(),"expired naval engine loop not restarted "+role)
+    check(Clock.markers("patrol","hit")[0]["at"]==0.0201,"patrol visible impact marker")
+    check(Clock.markers("destroyer","hit_blast")[0]["cue"]=="explosion_heavy","destroyer explosion distinct from metal hit")
     for event in Clock.markers("bomber","attack"):
         check(event["cue"]!="bomb_release","A08 bay preview does not pretend a bomb was released")
     check(Clock.markers("fighter","attack")[0]["at"]==0.14,"fighter flash begins at native 0.14")

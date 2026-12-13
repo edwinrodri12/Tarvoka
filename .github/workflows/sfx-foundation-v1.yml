@@ -40,6 +40,7 @@ on:
       - 'scripts/ui/M03StudioControlsV1.gd'
       - 'scripts/ui/M07StudioControlsV1.gd'
       - 'scripts/ui/BastionStudioAdapter.gd'
+      - 'scripts/publishing/CampUnifiedStudioAdapterV1.gd.txt'
       - '.github/workflows/sfx-foundation-v1.yml'
   workflow_dispatch:
 concurrency:

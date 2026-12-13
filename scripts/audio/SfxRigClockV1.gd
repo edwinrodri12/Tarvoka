@@ -102,6 +102,20 @@ static func markers(role: String, action: String) -> Array[Dictionary]:
                     # Native V4 opens left/right components at D2/D3 and
                     # exposes the smoke/sparks only at D4 (floor(t*5)).
                     out=[{"at":0.40,"cue":"impact_metal","gain":-16.0},{"at":0.60,"cue":"debris","gain":-16.0},{"at":0.80,"cue":"explosion_heavy","gain":-12.0}]
+    elif role in ["patrol","destroyer"]:
+        # Exact visible windows in UnitModels3D.pose_patrol/pose_destroyer.
+        # Aiming/radar idle are not weapon reports.
+        match action:
+            "move": out=[{"at":0.0001,"cue":Profiles.cue(role,"move"),"gain":-20.0,"loop":true}]
+            "attack","fire": out=[{"at":0.0201 if role=="patrol" else 0.0101,"cue":Profiles.cue(role,"attack"),"gain":-13.0}]
+            "hit","hit_bullet": out=[{"at":0.0201 if role=="patrol" else 0.0001,"cue":"impact_metal","gain":-15.0}]
+            "hit_blast":
+                if role=="destroyer":
+                    out=[{"at":0.0001,"cue":"explosion_heavy","gain":-12.0}]
+            "sink":
+                # Match M01's existing tactical sinking marker. M05 uses
+                # the same design convention for its continuous descent.
+                out=[{"at":0.24,"cue":"sinking_hull","gain":-15.0}]
     elif Profiles.cue(role,"move").begins_with("step_"):
         # Common gait/recoil markers are provisional until individual contacts
         # and tool contacts have been reviewed per native variant.
