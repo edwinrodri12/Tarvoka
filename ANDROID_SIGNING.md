@@ -881,3 +881,39 @@ verified CRC and six nonuniform 960x640 PNGs; not a new visual signoff.
 Five PR lifecycle scenarios and both EGL runtime variants remain
 queued; no merge before actual results. Godot 4.6.3 Android export
 49089569368 pending. Main remains 152393b8.
+
+
+### Fresh x86_64 page-size scenario launcher — 13 December 2026
+
+New `tools/qa/run_android_x86_page_scenario.sh` commit
+b37339e1f6f5e239fb5b403f242a130de63b5f1f, blob
+af32cfe8770219fc70945d7eecbc565538ddc191; host guard tests
+`tools/qa/test_run_android_x86_page_scenario.py` commit
+d6cf85254d463ef00dd4ffbad7a12f36b872c4e7, local blob
+491ea5e47b640c24f1efbb6e74ebea9be49e81c2. Five methods PASS
+under ordinary Python and -O, including bash -n, refusal of non-CI/
+self-hosted environments, a preselected device, missing SDK, malformed
+scenario/digest and incorrect APK/reference pins before any device
+operation. These tests do not run ADB, SDK or an emulator.
+
+The launcher is intentionally scoped to a new GitHub-hosted runner
+with KVM and no existing ADB devices. One scenario per runner:
+control-4k, backport-4k, backport-16k. It requests API36 Google APIs
+x86_64 images (google_apis or google_apis_ps16k), Pixel 4 display,
+fresh isolated AVD home, bounded boot, verifies native page size
+and architecture, disables compatibility only in the fresh 16 KiB
+emulator according to Android's documented properties, then runs
+the existing actual battle harness with explicit device contract.
+It requires the exact APK hash from the trusted signed-pair receipt
+and independently pinned battle reference. Refuses unexpected display,
+missing compatibility properties or existing player/QA packages.
+No device wipe or production install. Actual image availability,
+emulator boot/root/property support, Android display and gameplay
+remain unverified. SDK installation and KVM setup must be done on
+the future CI runner. The 16 KiB property instructions are documented
+at https://developer.android.com/guide/practices/page-sizes; API36
+image identifier must be confirmed by SDK manager in CI.
+
+Pair build 49090110178 still queued when this launcher was staged.
+Do not launch the runtime workflow until its signed artifact has
+passed independent verification; no duplicate builds.
