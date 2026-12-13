@@ -75,14 +75,19 @@ func _run() -> void:
     fleet_controller.advance(0.5)
     scene.free()
 
-    var before: Dictionary={"units":[unit("a",Vector2i(0,0),8),unit("b",Vector2i(2,0),8,1),unit("hidden",Vector2i(13,1),8,1)]}
+    var before: Dictionary={"faction":0,"units":[unit("a",Vector2i(0,0),8),unit("b",Vector2i(2,0),8,1),unit("hidden",Vector2i(13,1),8,1)]}
     var old:=make_scene(before["units"],cells)
     var move_order: Dictionary={"kind":"move","unit_id":"a","cell":Vector2i(1,0)}
     var captured:=Actions.capture(old,before,move_order,0)
-    var moved: Dictionary={"units":[unit("a",Vector2i(1,0),8),unit("b",Vector2i(2,0),8,1)]}
+    var moved: Dictionary={"faction":0,"units":[unit("a",Vector2i(1,0),8),unit("b",Vector2i(2,0),8,1)]}
     var snapshot:=moved.duplicate(true)
-    var effects:=Actions.collect(captured,moved,old)
-    check(effects["actions"].size()==1 and effects["actions"][0]["translate"],"confirmed adjacent water move")
+    var move_event: Dictionary={"kind":"move","unit_id":"a","result":{"valid":true,"state":moved}}
+    var player_receipt:=Actions.seal(captured,move_event,moved)
+    check(not player_receipt.is_empty(),"player commit receipt")
+    check(Actions.consume(player_receipt.duplicate(false),moved.duplicate(true),old).is_empty(),"reject stale player state")
+    var effects:=Actions.consume(player_receipt,moved,old)
+    check(player_receipt.is_empty() and effects.get("actions",[]).size()==1,"player receipt consumed once")
+    check(effects["actions"][0]["translate"],"confirmed adjacent water move")
     var long_order: Dictionary={"kind":"move","unit_id":"a","cell":Vector2i(4,0)}
     var long_capture:=Actions.capture(old,before,long_order,0)
     var long_result:=Actions.collect(long_capture,{"units":[unit("a",Vector2i(4,0),8)]},old)
@@ -106,9 +111,19 @@ func _run() -> void:
 
     var attack: Dictionary={"kind":"attack","unit_id":"a","target_id":"b","cell":Vector2i(2,0)}
     captured=Actions.capture(scene,moved,attack,0)
-    var damaged: Dictionary={"units":[unit("a",Vector2i(1,0),6),unit("b",Vector2i(2,0),3,1)]}
-    effects=Actions.collect(captured,damaged,scene)
-    check(effects["actions"].size()==3 and effects["wrecks"].is_empty(),"attack and two damage reactions")
+    var damaged: Dictionary={"faction":0,"units":[unit("a",Vector2i(1,0),6),unit("b",Vector2i(2,0),3,1)]}
+    var attack_event: Dictionary={"kind":"attack","unit_id":"a","result":{"valid":true,"state":damaged,"attacker_id":"a","defender_id":"b","damage":5,"counter_damage":2}}
+    player_receipt=Actions.seal(captured,attack_event,damaged)
+    check(not player_receipt.is_empty(),"exact player exchange")
+    attack_event["result"]["counter_damage"]=1
+    check(Actions.seal(captured,attack_event,damaged).is_empty(),"reject fabricated player counterfire")
+    attack_event["result"]["counter_damage"]=2
+    attack_event["result"]["defender_id"]="hidden"
+    check(Actions.seal(captured,attack_event,damaged).is_empty(),"reject incorrect target")
+    attack_event["result"]["defender_id"]="b"
+    effects=Actions.consume(player_receipt,damaged,scene)
+    check(effects.get("actions",[]).size()==4 and effects.get("wrecks",[]).is_empty(),"two confirmed shots and two damage reactions")
+    check(effects.get("actions",[]).filter(func(e: Dictionary)->bool: return bool(e.get("counter",false))).size()==1,"one confirmed counterfire")
     scene.free()
     scene=make_scene(damaged["units"],cells)
     controller=scene.get_node("M02_AccionesBatalla") as Actions
@@ -120,13 +135,17 @@ func _run() -> void:
     check(actor.get_node("Body/Damage/ActionFlash").visible and enemy.get_node("Body/Damage/ImpactFlash").visible,"slow frame preserves flash")
     controller.advance(5.0)
     controller.advance(5.0)
-    check(actor.get_node("Body/Damage/ImpactFlash").visible,"counter-hit waits behind attack")
+    check(actor.get_node("Body/Damage/ImpactFlash").visible and enemy.get_node("Body/Damage/ActionFlash").visible,"counterfire follows initial impact")
     controller.advance(5.0)
     check(int(actor.get_meta("m02_damage"))==1 and int(enemy.get_meta("m02_damage"))==2,"damage survives restoration")
 
     captured=Actions.capture(scene,damaged,attack,0)
-    var defeated: Dictionary={"units":[unit("a",Vector2i(1,0),6),unit("b",Vector2i(2,0),0,1)]}
-    effects=Actions.collect(captured,defeated,scene)
+    var defeated: Dictionary={"faction":0,"units":[unit("a",Vector2i(1,0),6),unit("b",Vector2i(2,0),0,1)]}
+    var lethal_event: Dictionary={"kind":"attack","unit_id":"a","result":{"valid":true,"state":defeated,"attacker_id":"a","defender_id":"b","damage":3,"counter_damage":0}}
+    player_receipt=Actions.seal(captured,lethal_event,defeated)
+    check(not player_receipt.is_empty(),"verified fatal exchange")
+    effects=Actions.consume(player_receipt,defeated,scene)
+    check(effects.get("actions",[]).size()==1 and not effects["actions"][0].get("counter",false),"defeated target does not fire")
     check(effects["wrecks"].size()==1 and scene.get_node_or_null("Unidad3D_b")==null,"detached actual defeated model")
     scene.free()
     scene=make_scene(defeated["units"],cells)
@@ -192,7 +211,32 @@ func _run() -> void:
     check(Actions.seal_ai(captured,hit_event,ai_hit).is_empty(),"reject fabricated damage")
     hit_event["result"]["damage"]=3
     effects=Actions.consume_ai(receipt,ai_hit,scene,true)
-    check(effects.get("actions",[]).size()==3,"observed AI attack and two impacts")
+    check(effects.get("actions",[]).size()==4,"observed AI attack, counterfire and two impacts")
+    scene.free()
+
+    # Hidden one-way attackers are checked by scalar result, never rendered.
+    var visible_target: Dictionary=unit("target",Vector2i(1,0),8)
+    var hidden_source: Dictionary=unit("drone",Vector2i(13,1),5,1)
+    hidden_source["role"]="fpv"
+    var mixed_before: Dictionary={"faction":1,"units":[visible_target,hidden_source]}
+    scene=make_scene([visible_target],cells)
+    var mixed_order: Dictionary={"kind":"attack","unit_id":"drone","target_id":"target"}
+    captured=Actions.capture(scene,mixed_before,mixed_order,0,true)
+    check(captured.get("participants",{}).size()==1 and captured["participants"].has("target"),"only public target becomes receipt")
+    var dead_source: Dictionary=hidden_source.duplicate(true)
+    dead_source["hp"]=0
+    var hurt_target: Dictionary=visible_target.duplicate(true)
+    hurt_target["hp"]=5
+    var mixed_after: Dictionary={"faction":1,"units":[hurt_target,dead_source]}
+    var mixed_event: Dictionary={"kind":"attack","unit_id":"drone","result":{"valid":true,"state":mixed_after,"action":"attack","attacker_id":"drone","defender_id":"target","damage":3,"counter_damage":0,"consumed_unit_id":"drone"}}
+    receipt=Actions.seal_ai(captured,mixed_event,mixed_after)
+    check(not receipt.is_empty(),"mixed-role one-way exchange verified")
+    check(not receipt.get("captured",{}).has("exchange"),"private exchange not forwarded to visual capture")
+    dead_source["hp"]=1
+    check(Actions.consume_ai(receipt.duplicate(false),mixed_after,scene,true).is_empty(),"reject hidden source drift")
+    dead_source["hp"]=0
+    effects=Actions.consume_ai(receipt,mixed_after,scene,true)
+    check(effects.get("actions",[]).size()==1 and effects["actions"][0]["id"]=="target" and effects["actions"][0]["kind"]=="impact","no hidden model and no fictitious counterfire")
     scene.free()
     if failures==0:
         print("PASS M02 TACTICAL: fleet LOD, public receipts, movement, combat, wreck cleanup, observed AI")
