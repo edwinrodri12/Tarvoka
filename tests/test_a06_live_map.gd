@@ -154,6 +154,42 @@ func ai_cases(board:Control,view:Control)->void:
         check(not board.is_connected("tactical_action_committed",Callable(view,"_record_a06_ai_action")),"observer disconnected")
         board.call("_reset_ai_presentation")
 
+func ai_flight(board:Control,view:Control)->void:
+    for detailed in [true,false]:
+        var observer:=Roles.make_unit("observer",0,Vector2i(4,3),"line")
+        var heli:=Roles.make_unit("fly-ai",1,Vector2i(2,3),"transport_heli")
+        var prior:Dictionary=Session.start([observer,heli],plain(),1)
+        var expected:Dictionary=AI.step(prior)
+        check(expected.get("valid",false) and expected.get("action")=="move" and expected.get("unit_id")=="fly-ai","actual unarmed AI relocation")
+        if expected.get("action")!="move":continue
+        var target:Vector2i=expected["destination"]
+        check(target==Vector2i(3,3),"adjacent public AI fixture")
+        check(expected["state"]==Session.move(prior,"fly-ai",target).get("state",{}),"same independent authority")
+        board.state=prior.duplicate(true)
+        board.selected_id=""
+        board.ai_enabled=true
+        board.ai_detailed=detailed
+        check(view.open_from_board(board),"actual AI flight map")
+        check(board.call("_begin_ai_turn") and board.call("_advance_ai_action"),"actual AI flight confirmed")
+        check(board.state==expected["state"],"committed AI move")
+        var receipt:Dictionary=view.get("_a06_ai_receipt")
+        check(receipt.is_empty()!=detailed,"only detailed flight receipt")
+        view.sync_live_battle(902)
+        var d:=driver(view)
+        var actor:=scene(view).get_node_or_null("Unidad3D_fly-ai") as Node3D
+        check(d!=null and actor!=null and d.active()==detailed,"observable real AI flight only")
+        if d!=null and actor!=null:
+            if detailed:
+                check(is_equal_approx(actor.position.x,2*Terrain.CELL),"AI flight starts at public origin")
+                d.advance(0.25)
+                check(actor.position.x>2*Terrain.CELL and actor.position.x<3*Terrain.CELL,"actual AI midflight")
+                d.advance(0.25)
+                check(not d.active(),"AI flight fits presentation interval")
+            check(is_equal_approx(actor.position.x,float(target.x)*Terrain.CELL),"exact AI destination")
+        check(board.state==expected["state"] and (view.get("_a06_ai_receipt") as Dictionary).is_empty(),"AI flight read-only and consumed")
+        view.close_view(false)
+        board.call("_reset_ai_presentation")
+
 func _run()->void:
     root.size=Vector2i(1152,648)
     var board:=Board.new()
@@ -164,7 +200,8 @@ func _run()->void:
     root.add_child(view)
     await player_move(board,view)
     await ai_cases(board,view)
+    ai_flight(board,view)
     view.free()
     board.free()
-    if failures==0:print("PASS A06 LIVE MAP: confirmed player flight, six real AI modes, actual raster and wreck continuity")
+    if failures==0:print("PASS A06 LIVE MAP: confirmed player flight, six AI defeat modes, two AI flight modes, raster and wreck continuity")
     quit(0 if failures==0 else 1)
