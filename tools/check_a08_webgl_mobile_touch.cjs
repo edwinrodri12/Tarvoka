@@ -24,19 +24,27 @@ function thumb(png){
   return {top:ys[0],bottom:ys.at(-1),count:ys.length};
 }
 const PUBLIC_BASE='https://edwinrodri12.github.io/Tarvoka/';
-function reviewKey(mode){
-  need(['','structural','cockpit'].includes(mode),'Invalid independent review mode');
-  return mode==='cockpit'?'revision-cabina':mode==='structural'?'revision-estructural':'';
+const REVIEW_MODES={
+  '':{key:'',extra:0,topology:[83,3656],capabilities:{}},
+  structural:{key:'revision-estructural',extra:476,topology:[100,4132],capabilities:{a08_optional_review:'structural-v1'}},
+  cockpit:{key:'revision-cabina',extra:916,topology:[106,4572],capabilities:{a08_optional_review:'structural-v1',a08_cockpit_review:'conformal-v1'}},
+  exhaust:{key:'revision-motores',extra:1164,topology:[110,4820],capabilities:{a08_optional_review:'structural-v1',a08_cockpit_review:'conformal-v1',a08_exhaust_review:'conformal-v1'}},
+  neutral:{key:'revision-paneles',extra:1164,topology:[110,4820],capabilities:{a08_optional_review:'structural-v1',a08_cockpit_review:'conformal-v1',a08_exhaust_review:'conformal-v1',a08_neutral_review:'neutral-v1'}},
+  wing:{key:'revision-alas',extra:1332,topology:[116,4988],capabilities:{a08_optional_review:'structural-v1',a08_cockpit_review:'conformal-v1',a08_exhaust_review:'conformal-v1',a08_neutral_review:'neutral-v1',a08_wing_review:'wing-v1'}}
+};
+function reviewSpec(mode){need(Object.hasOwn(REVIEW_MODES,mode),'Invalid independent review mode');return REVIEW_MODES[mode];}
+function reviewKey(mode){return reviewSpec(mode).key;}
+function checkCapabilities(manifest,mode){
+  for(const [k,v] of Object.entries(reviewSpec(mode).capabilities))need(manifest[k]===v,'Missing review capability '+k);
 }
 function checkReview(v,mode,lod,stage,manifest){
-  reviewKey(mode);
+  const spec=reviewSpec(mode);
+  checkCapabilities(manifest,mode);
   if(mode){
-    need(manifest.a08_optional_review==='structural-v1','Missing structural review capability');
-    if(mode==='cockpit')need(manifest.a08_cockpit_review==='conformal-v1','Missing conformal cockpit capability');
-    need(v.review===mode&&v.review_active===(lod===13)&&v.review_extra_triangles===(lod===13?(mode==='cockpit'?916:476):0),'Wrong optional review state');
+    need(v.review===mode&&v.review_active===(lod===13)&&v.review_extra_triangles===(lod===13?spec.extra:0),'Wrong optional review state');
   }else need(!Object.keys(v).some(k=>k.startsWith('review')),'Unexpected optional review state');
   if(manifest.a08_optional_review==='structural-v1'&&stage===0){
-    const expected=lod===6?[37,1412]:lod===8?[46,2016]:mode==='cockpit'?[106,4572]:mode?[100,4132]:[83,3656];
+    const expected=lod===6?[37,1412]:lod===8?[46,2016]:spec.topology;
     need(v.visible_meshes===expected[0]&&v.triangles===expected[1],'Wrong exact review topology');
   }
 }
@@ -58,12 +66,12 @@ async function publicPackDigest(url,expected,fetcher=fetch){
   need(actual===expected,'Public PCK differs from tested package');
   return actual;
 }
-function loadedPckUrl(url,source){
-  return url===PUBLIC_BASE+'index.pck'||url===PUBLIC_BASE+'index.pck?rev='+source;
+function loadedPckUrl(url,source,base=PUBLIC_BASE){
+  return url===base+'index.pck'||url===base+'index.pck?rev='+source;
 }
-async function browserPckProof(response,source,bundle){
+async function browserPckProof(response,source,bundle,base=PUBLIC_BASE){
   const url=response.url();
-  need(loadedPckUrl(url,source)&&response.status()===200&&!response.fromServiceWorker(),'Unexpected browser PCK response');
+  need(loadedPckUrl(url,source,base)&&response.status()===200&&!response.fromServiceWorker(),'Unexpected browser PCK response');
   const body=await response.body();
   need(body.length>0&&body.length<=128*1024*1024,'Invalid browser PCK size');
   const actual=sha(body);
@@ -72,14 +80,15 @@ async function browserPckProof(response,source,bundle){
 }
 // A separate CDP Network agent owns the large-response buffer. Playwright's
 // default response cache can evict a 35+ MB PCK before response.body().
-async function watchBrowserPck(client,source,bundle){
+async function watchBrowserPck(client,source,bundle,base=PUBLIC_BASE){
+  const expected=new URL('index.pck',base);
   const loaded=[],pending=new Map();
   await client.send('Network.enable',{maxTotalBufferSize:256*1024*1024,maxResourceBufferSize:128*1024*1024});
   await client.send('Network.setCacheDisabled',{cacheDisabled:true});
   await client.send('Network.setBypassServiceWorker',{bypass:true});
   client.on('Network.responseReceived',event=>{
     const response=event.response,u=new URL(response.url);
-    if(u.origin!=='https://edwinrodri12.github.io'||u.pathname!=='/Tarvoka/index.pck')return;
+    if(u.origin!==expected.origin||u.pathname!==expected.pathname)return;
     let complete;
     const receipt=new Promise(resolve=>{complete=resolve});
     loaded.push(receipt);
@@ -103,7 +112,7 @@ async function watchBrowserPck(client,source,bundle){
           need(content.base64Encoded===true,'Expected binary PCK response');
           return Buffer.from(content.body,'base64');
         }
-      },source,bundle);
+      },source,bundle,base);
     })().then(value=>entry.complete({value}),error=>entry.complete({error:String(error)}));
   });
   return loaded;
@@ -170,7 +179,20 @@ async function selfTest(){
   assert.throws(()=>checkReview(third,'structural',13,0,three),/review state/);
   assert.throws(()=>checkReview({...third,triangles:4132},'cockpit',13,0,three),/topology/);
   assert.equal(publicUrls(PUBLIC_BASE,source,expected,'cockpit').page,urls.page+'&arte=revision-cabina');
-  console.log('PASS A08 public touch package contract');
+  for(const mode of ['exhaust','neutral','wing']){
+    const spec=reviewSpec(mode),manifest={...spec.capabilities};
+    const receipt={review:mode,review_active:true,review_extra_triangles:spec.extra,visible_meshes:spec.topology[0],triangles:spec.topology[1]};
+    checkReview(receipt,mode,13,0,manifest);
+    checkReview({...receipt,review_active:false,review_extra_triangles:0,visible_meshes:46,triangles:2016},mode,8,0,manifest);
+    assert.throws(()=>checkReview({...receipt,triangles:1},mode,13,0,manifest),/topology/);
+    const bad={...manifest};delete bad[Object.keys(spec.capabilities).at(-1)];
+    assert.throws(()=>checkReview(receipt,mode,13,0,bad),/capability/);
+    assert.equal(new URL(publicUrls(PUBLIC_BASE,source,expected,mode).page).searchParams.get('arte'),spec.key);
+  }
+  const local='http://127.0.0.1:8129/';
+  assert.equal((await browserPckProof(loaded(data,{url:()=>local+'index.pck'}),source,expected,local)).sha256,expected);
+  await assert.rejects(browserPckProof(loaded(),source,expected,local),/response/);
+  console.log('PASS A08 public and archived six-mode touch package contract');
 }
 if(process.argv.includes('--self-test')){
   selfTest().catch(e=>{console.error(e);process.exitCode=1});
@@ -201,9 +223,10 @@ if(process.argv.includes('--self-test')){
   const manifest=await res.json();
   need(manifest.source_commit===source&&manifest.a08_source_sha256===model&&manifest.a08==='V'+revision+' EN REVISION','Wrong archived build');
   need(modern ? manifest.a08_finish_source_sha256===finish : !Object.hasOwn(manifest,'a08_finish_source_sha256'),'Wrong inspection finish identity');
-  if(mode)need(manifest.a08_optional_review==='structural-v1','Missing structural review capability');
-  if(mode==='cockpit')need(manifest.a08_cockpit_review==='conformal-v1','Missing conformal cockpit capability');
-  let publicProof;
+  checkCapabilities(manifest,mode);
+  const archiveProofRequired=process.env.A08_ARCHIVE_LOADED==='true';
+  if(archiveProofRequired)need(!publicMode&&/^[0-9a-f]{64}$/.test(expectedBundle||'')&&manifest.bundle_sha256===expectedBundle,'Wrong archived package identity');
+  let publicProof,archiveLoaded;
   if(publicMode){
     need(manifest.bundle_sha256===expectedBundle,'Public manifest differs from tested package');
     publicProof={page:urls.page,pck_url:urls.pack,before:await publicPackDigest(urls.pack,expectedBundle)};
@@ -227,17 +250,18 @@ if(process.argv.includes('--self-test')){
     });
     page.on('pageerror',e=>errors.push(String(e)));
     page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render/.test(m.text()))errors.push(m.text())});
-    const network=publicMode?await page.context().newCDPSession(page):null;
-    const loaded=publicMode?await watchBrowserPck(network,source,expectedBundle):[];
+    const network=(publicMode||archiveProofRequired)?await page.context().newCDPSession(page):null;
+    const loaded=network?await watchBrowserPck(network,source,expectedBundle,base):[];
     const url=new URL(base);url.searchParams.set('unidad','bombardero');url.searchParams.set('rev',source);
     if(key)url.searchParams.set('arte',key);
     await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:90000});
     await page.waitForFunction(()=>window.__tarvokaA08Entry?.role==='bomber',null,{timeout:180000});
-    if(publicMode){
+    if(network){
       need(loaded.length===1,'Expected exactly one actual browser PCK response, got '+loaded.length);
       const observed=await loaded[0];
       need(!observed.error,observed.error);
-      publicProof.loaded=observed.value;
+      if(publicMode)publicProof.loaded=observed.value;
+      else archiveLoaded=observed.value;
     }
     const receipt=await page.evaluate(()=>window.__tarvokaA08Entry);
     need(receipt.revision===revision&&receipt.lod===13&&receipt.stage===0&&receipt.same_selector&&receipt.transparent===0&&receipt.actions.includes('a08_move'),'Invalid native entry');
@@ -334,6 +358,10 @@ if(process.argv.includes('--self-test')){
     need(events.filter(e=>e.trusted&&e.type==='touchstart').length>=2&&events.some(e=>e.trusted&&e.type==='touchmove')&&events.filter(e=>e.trusted&&e.type==='touchend').length>=2,'Missing trusted touch event sequence');
     need(errors.length===0,errors.join('\n'));
     report.events=events;
+    if(archiveProofRequired){
+      need(loaded.length===1&&archiveLoaded?.sha256===expectedBundle,'Missing exact archived loader proof');
+      report.archiveLoaded=archiveLoaded;
+    }
     if(publicMode){
       need(page.url()===urls.page,'Unexpected final public page URL');
       need(loaded.length===1,'Expected exactly one actual browser PCK response, got '+loaded.length);
@@ -341,7 +369,7 @@ if(process.argv.includes('--self-test')){
       const final=await fetch(manifestUrl,{redirect:'error',headers:{'Cache-Control':'no-cache'}});
       need(final.status===200,'Missing final public manifest');
       const after=await final.json();
-      for(const key of ['source_commit','bundle_sha256','a08','a08_source_sha256','a08_finish_source_sha256','a08_optional_review','a08_cockpit_review'])
+      for(const key of ['source_commit','bundle_sha256','a08','a08_source_sha256','a08_finish_source_sha256','a08_optional_review','a08_cockpit_review','a08_exhaust_review','a08_neutral_review','a08_wing_review','a08_exhaust_source_sha256','a08_neutral_source_sha256','a08_wing_seated_source_sha256','a08_wing_source_sha256'])
         need(after[key]===manifest[key],'Public manifest changed during touch proof: '+key);
       publicProof.after=await publicPackDigest(urls.pack,expectedBundle);
       report.publicProof=publicProof;
