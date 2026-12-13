@@ -20,31 +20,59 @@ DECLARE
     stranger uuid:='40000000-0000-0000-0000-000000000003';
     unavailable jsonb:='{"ok":false,"code":"unavailable"}';
 BEGIN
-    IF tarvoka_online.get_profile(a)<>unavailable
-       OR tarvoka_online.lookup_profile(a,'qa_rival')<>unavailable
-       OR tarvoka_online.register_profile(a,'QA_invalid',false)<>'{"ok":false,"code":"invalid_request"}'::jsonb
-       OR tarvoka_online.register_profile(a,'qa_creator',false)<>'{"ok":true,"handle":"qa_creator","discoverable":false}'::jsonb
-       OR tarvoka_online.register_profile(b,'qa_creator',true)<>'{"ok":false,"code":"handle_taken"}'::jsonb
-       OR tarvoka_online.register_profile(a,'qa_changed',true)<>'{"ok":false,"code":"handle_immutable"}'::jsonb
-       OR tarvoka_online.get_profile(a)<>'{"ok":true,"handle":"qa_creator","discoverable":false}'::jsonb THEN
-        RAISE EXCEPTION 'profile registration or immutability failure';
+    IF tarvoka_online.get_profile(a) IS DISTINCT FROM unavailable THEN
+        RAISE EXCEPTION 'directory fixture assertion 1 failed';
     END IF;
-    IF tarvoka_online.register_profile(b,'qa_rival',false)<>'{"ok":true,"handle":"qa_rival","discoverable":false}'::jsonb
-       OR tarvoka_online.lookup_profile(a,'qa_rival')<>unavailable THEN
-        RAISE EXCEPTION 'private profile leaked';
+    IF tarvoka_online.lookup_profile(a,'qa_rival') IS DISTINCT FROM unavailable THEN
+        RAISE EXCEPTION 'directory fixture assertion 2 failed';
     END IF;
-    IF tarvoka_online.register_profile(b,'qa_rival',true)<>'{"ok":true,"handle":"qa_rival","discoverable":true}'::jsonb
-       OR tarvoka_online.lookup_profile(a,'qa_rival')<>jsonb_build_object('ok',true,'handle','qa_rival','player_id',b)
-       OR tarvoka_online.lookup_profile(stranger,'qa_rival')<>unavailable
-       OR tarvoka_online.lookup_profile(b,'qa_rival')<>unavailable
-       OR tarvoka_online.lookup_profile(a,'QA_RIVAL')<>unavailable
-       OR tarvoka_online.lookup_profile(a,'qa_%')<>unavailable THEN
-        RAISE EXCEPTION 'exact lookup or actor scope failure';
+    IF tarvoka_online.register_profile(a,'QA_invalid',false) IS DISTINCT FROM '{"ok":false,"code":"invalid_request"}'::jsonb THEN
+        RAISE EXCEPTION 'directory fixture assertion 3 failed';
     END IF;
-    IF tarvoka_online.register_profile(b,'qa_rival',false)<>'{"ok":true,"handle":"qa_rival","discoverable":false}'::jsonb
-       OR tarvoka_online.lookup_profile(a,'qa_rival')<>unavailable
-       OR tarvoka_online.register_profile(b,'qa_rival',false)<>'{"ok":true,"handle":"qa_rival","discoverable":false}'::jsonb THEN
-        RAISE EXCEPTION 'opt-out or replay failure';
+    IF tarvoka_online.register_profile(a,'qa_creator',false) IS DISTINCT FROM '{"ok":true,"handle":"qa_creator","discoverable":false}'::jsonb THEN
+        RAISE EXCEPTION 'directory fixture assertion 4 failed';
+    END IF;
+    IF tarvoka_online.register_profile(b,'qa_creator',true) IS DISTINCT FROM '{"ok":false,"code":"handle_taken"}'::jsonb THEN
+        RAISE EXCEPTION 'directory fixture assertion 5 failed';
+    END IF;
+    IF tarvoka_online.register_profile(a,'qa_changed',true) IS DISTINCT FROM '{"ok":false,"code":"handle_immutable"}'::jsonb THEN
+        RAISE EXCEPTION 'directory fixture assertion 6 failed';
+    END IF;
+    IF tarvoka_online.get_profile(a) IS DISTINCT FROM '{"ok":true,"handle":"qa_creator","discoverable":false}'::jsonb THEN
+        RAISE EXCEPTION 'directory fixture assertion 7 failed';
+    END IF;
+    IF tarvoka_online.register_profile(b,'qa_rival',false) IS DISTINCT FROM '{"ok":true,"handle":"qa_rival","discoverable":false}'::jsonb THEN
+        RAISE EXCEPTION 'directory fixture assertion 8 failed';
+    END IF;
+    IF tarvoka_online.lookup_profile(a,'qa_rival') IS DISTINCT FROM unavailable THEN
+        RAISE EXCEPTION 'directory fixture assertion 9 failed';
+    END IF;
+    IF tarvoka_online.register_profile(b,'qa_rival',true) IS DISTINCT FROM '{"ok":true,"handle":"qa_rival","discoverable":true}'::jsonb THEN
+        RAISE EXCEPTION 'directory fixture assertion 10 failed';
+    END IF;
+    IF tarvoka_online.lookup_profile(a,'qa_rival') IS DISTINCT FROM jsonb_build_object('ok',true,'handle','qa_rival','player_id',b) THEN
+        RAISE EXCEPTION 'directory fixture assertion 11 failed';
+    END IF;
+    IF tarvoka_online.lookup_profile(stranger,'qa_rival') IS DISTINCT FROM unavailable THEN
+        RAISE EXCEPTION 'directory fixture assertion 12 failed';
+    END IF;
+    IF tarvoka_online.lookup_profile(b,'qa_rival') IS DISTINCT FROM unavailable THEN
+        RAISE EXCEPTION 'directory fixture assertion 13 failed';
+    END IF;
+    IF tarvoka_online.lookup_profile(a,'QA_RIVAL') IS DISTINCT FROM unavailable THEN
+        RAISE EXCEPTION 'directory fixture assertion 14 failed';
+    END IF;
+    IF tarvoka_online.lookup_profile(a,'qa_%') IS DISTINCT FROM unavailable THEN
+        RAISE EXCEPTION 'directory fixture assertion 15 failed';
+    END IF;
+    IF tarvoka_online.register_profile(b,'qa_rival',false) IS DISTINCT FROM '{"ok":true,"handle":"qa_rival","discoverable":false}'::jsonb THEN
+        RAISE EXCEPTION 'directory fixture assertion 16 failed';
+    END IF;
+    IF tarvoka_online.lookup_profile(a,'qa_rival') IS DISTINCT FROM unavailable THEN
+        RAISE EXCEPTION 'directory fixture assertion 17 failed';
+    END IF;
+    IF tarvoka_online.register_profile(b,'qa_rival',false) IS DISTINCT FROM '{"ok":true,"handle":"qa_rival","discoverable":false}'::jsonb THEN
+        RAISE EXCEPTION 'directory fixture assertion 18 failed';
     END IF;
 END;
 $$;
