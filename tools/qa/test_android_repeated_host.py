@@ -9,6 +9,7 @@ import unittest
 
 from PIL import Image, ImageDraw
 from check_android_menu_identity import TEMPLATES, unpack_mask
+from check_android_menu_tap import replay
 
 HERE = Path(__file__).resolve().parent
 MOCK = r'''#!/usr/bin/env bash
@@ -135,11 +136,13 @@ class RepeatedHostFixtures(unittest.TestCase):
         self.assertEqual(trace.count("shell input tap 2160 60\n"), 3)
         self.assertNotIn("airplane-mode", trace)
         self.assertNotIn("dumpsys connectivity", trace)
+        self.assertEqual(len(replay(self.root / "artifacts/android_playable")["touches"]), 6)
 
     def test_three_cycles_offline(self):
         trace = self.run_case("ok", 3, network="offline")
         self.assertEqual(trace.count("shell dumpsys connectivity\n"), 21)
         out = self.root / "artifacts/android_playable"
+        self.assertEqual(len(replay(out)["touches"]), 6)
         self.assertEqual((out / "resume.png").read_bytes(), (out / "cycle-03/resume.png").read_bytes())
         self.assertEqual((out / "resume-last-cycle.txt").read_text().strip(), "cycle-03/resume.png")
         for cycle in ("01", "02", "03"):
