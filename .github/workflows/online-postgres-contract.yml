@@ -84,3 +84,8 @@ jobs:
           set -euo pipefail
           psql -X -At -v ON_ERROR_STOP=1 -f backend/postgres/test_player_directory.sql | tee /tmp/player-directory.log
           grep -Fx 'PASS player directory: private profiles, unique handles, exact opt-in lookup and permissions' /tmp/player-directory.log
+      - name: Verify concurrent handle registration
+        run: |
+          set -euo pipefail
+          python3 backend/postgres/test_player_directory_race.py | tee /tmp/player-directory-race.log
+          grep -Fx 'PASS player directory race: one owner per handle and replay' /tmp/player-directory-race.log
