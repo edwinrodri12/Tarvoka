@@ -1,0 +1,198 @@
+extends RefCounted
+
+const Field = preload("res://scripts/core/CampaignGroundField.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Move = preload("res://scripts/core/MoveActions.gd")
+const Turns = preload("res://scripts/core/Turns.gd")
+const Logistics = preload("res://scripts/core/Logistics.gd")
+const Transport = preload("res://scripts/core/CampaignTransport.gd")
+const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
+
+const CHAPTER := "C11"
+const LIMIT := 8
+const BRIDGE := Vector2i(4,3)
+const CONTROL := Vector2i(5,3)
+const WEST := Vector2i(3,3)
+const APC := "A"
+const GUARD := "G"
+const SCOUT := "R"
+const RIVALS := {"N":Vector2i(6,3),"P":Vector2i(6,5)}
+const EVENTS := {
+    "embark":"OPERACIONES: La primera escuadra está a bordo. Solo la infantería desembarcada puede controlar el puesto.",
+    "unload":"OPERACIONES: La escuadra ha desembarcado. El transporte cubrirá la retirada.",
+    "choose":"COMANDANCIA: Podemos sostener el puente o inutilizarlo. Si lo destruimos, los suministros deberán tomar el vado.",
+    "hold":"COMANDANCIA: Proteged el control oriental. Las ambulancias todavía necesitan el puente.",
+    "cut":"COMANDANCIA: Replegaos a la ribera occidental. El equipo del control oeste inutilizará el puente cuando quede libre.",
+    "cut_done":"OPERACIONES: Puente inutilizado. El vado meridional tiene paso lento.",
+    "win_hold":"El puente queda abierto. Tras el despliegue militar pasan las primeras ambulancias.",
+    "win_cut":"El cruce queda inutilizado. Los convoyes deberán recorrer la ribera y buscar el vado."
+}
+
+static func terrain() -> Array:
+    return [
+        ["forest","plain","mountain","forest","water","plain","forest","mountain","plain","plain"],
+        ["forest","plain","plain","forest","water","plain","forest","plain","plain","forest"],
+        ["plain","road","road","road","water","forest","plain","plain","forest","plain"],
+        ["road","road","road","road","road","road","road","forest","plain","plain"],
+        ["plain","plain","plain","forest","water","plain","plain","forest","plain","plain"],
+        ["forest","plain","plain","forest","plain","forest","plain","road","road","road"],
+        ["plain","forest","plain","forest","water","forest","plain","forest","plain","plain"],
+        ["forest","plain","forest","mountain","water","plain","forest","plain","forest","plain"]
+    ]
+
+static func start() -> Dictionary:
+    var units: Array = Logistics.equip_army([
+        Roles.make_unit(APC,0,Vector2i(1,3),"apc"),
+        Roles.make_unit(GUARD,0,Vector2i(1,2),"line"),
+        Roles.make_unit(SCOUT,0,Vector2i(2,3),"scout"),
+        Roles.make_unit("N",1,Vector2i(8,3),"line"),
+        Roles.make_unit("P",1,Vector2i(9,5),"piercer")
+    ])
+    return {"field":{"units":Turns.begin_turn(units,0),"terrain":terrain(),"faction":0},
+        "history":[],"cargo":[],"status":"active","turn":1,"failure":"","decision":"",
+        "events_seen":[],"delivered":false,"bridge_intact":true,"ownership":{CONTROL:1}}
+
+static func reachable(state: Dictionary, id: String) -> Dictionary:
+    if state["status"] != "active":
+        return {}
+    return Field.reachable(state["field"],id,0,state["field"]["terrain"])
+
+static func move_order(id: String, cell: Vector2i) -> String:
+    return "move:%s:%d:%d" % [id,cell.x,cell.y]
+
+static func unload_order(cell: Vector2i) -> String:
+    return "unload:%d:%d" % [cell.x,cell.y]
+
+static func _position(parts: PackedStringArray, offset: int) -> Vector2i:
+    return Vector2i(parts[offset].to_int(),parts[offset+1].to_int())
+
+static func _event(state: Dictionary, id: String) -> void:
+    if not id in state["events_seen"]:
+        state["events_seen"].append(id)
+
+static func _move(state: Dictionary, command: String, parts: PackedStringArray) -> bool:
+    var destination: Vector2i = _position(parts,2)
+    if command != move_order(parts[1],destination):
+        return false
+    var field: Dictionary = state["field"]
+    var result: Dictionary = Move.move(field["units"],parts[1],destination,0,field["terrain"])
+    if not result["valid"]:
+        return false
+    field["units"] = result["units"]
+    return true
+
+static func _embark(state: Dictionary, id: String) -> bool:
+    if not Transport.embark(state["field"],state["cargo"],APC,id,2):
+        return false
+    _event(state,"embark")
+    return true
+
+static func _unload(state: Dictionary, destination: Vector2i) -> bool:
+    if not Transport.unload(state["field"],state["cargo"],APC,destination):
+        return false
+    _event(state,"unload")
+    if destination.x > BRIDGE.x and not state["delivered"]:
+        state["delivered"] = true
+        _event(state,"choose")
+    return true
+
+static func _cut_bridge(state: Dictionary, id: String) -> bool:
+    if state["decision"] != "cut" or not state["bridge_intact"]:
+        return false
+    var field: Dictionary = state["field"]
+    var actor: Dictionary = Field.unit(field,id)
+    if not Turns.can_act(actor,0) or actor["pos"] != WEST:
+        return false
+    for item in field["units"]:
+        if item["hp"] > 0 and (item["pos"] == BRIDGE or (item["faction"] == 0 and item["pos"].x > BRIDGE.x)):
+            return false
+    state["bridge_intact"] = false
+    field["terrain"][BRIDGE.y][BRIDGE.x] = "water"
+    field["units"] = Turns.mark_acted(field["units"],id,0)["units"]
+    _event(state,"cut_done")
+    return true
+
+static func _resolve(state: Dictionary, ended: bool) -> void:
+    var field: Dictionary = state["field"]
+    if Field.unit(field,APC)["hp"] <= 0:
+        state["status"] = "lost"
+        state["failure"] = "transport"
+    elif state["cargo"].is_empty() and not [GUARD,SCOUT].any(func(id): return Field.unit(field,id).get("hp",0) > 0):
+        state["status"] = "lost"
+        state["failure"] = "infantry"
+    elif ended and ((state["decision"] == "hold" and state["ownership"][CONTROL] == 0) or not state["bridge_intact"]):
+        state["status"] = "won"
+        _event(state,"win_hold" if state["bridge_intact"] else "win_cut")
+    elif ended and state["turn"] == LIMIT:
+        state["status"] = "lost"
+        state["failure"] = "deadline"
+    elif ended:
+        state["turn"] += 1
+
+static func _end_round(state: Dictionary) -> void:
+    var field: Dictionary = state["field"]
+    Field.occupy(field,state["ownership"],0)
+    field["units"] = Turns.begin_turn(field["units"],1)
+    for id in RIVALS:
+        Field.approach(field,id,1,RIVALS[id])
+        for target in [APC,GUARD,SCOUT]:
+            if Field.fire(field,id,target,1):
+                break
+    Field.occupy(field,state["ownership"],1)
+    field["units"] = Turns.begin_turn(field["units"],0)
+
+static func choice_pending(state: Dictionary) -> bool:
+    return state["delivered"] and state["decision"].is_empty()
+
+static func act(state: Dictionary, command: String) -> Dictionary:
+    var denied := {"valid":false,"state":state}
+    if state.get("status") != "active":
+        return denied
+    var next: Dictionary = state.duplicate(true)
+    var parts := command.split(":")
+    var ended: bool = command == "end"
+    if choice_pending(state):
+        if command not in ["hold","cut"]:
+            return denied
+        next["decision"] = command
+        _event(next,command)
+    elif ended:
+        _end_round(next)
+    elif parts.size() == 4 and parts[0] == "move" and parts[1] in [APC,GUARD,SCOUT]:
+        if not _move(next,command,parts):
+            return denied
+    elif parts.size() == 3 and parts[0] == "attack" and parts[1] in [APC,GUARD,SCOUT] and RIVALS.has(parts[2]):
+        if not Field.fire(next["field"],parts[1],parts[2],0):
+            return denied
+    elif parts.size() == 2 and parts[0] == "embark" and parts[1] in [GUARD,SCOUT]:
+        if not _embark(next,parts[1]):
+            return denied
+    elif parts.size() == 3 and parts[0] == "unload":
+        var destination: Vector2i = _position(parts,1)
+        if command != unload_order(destination) or not _unload(next,destination):
+            return denied
+    elif parts.size() == 2 and parts[0] == "cut_bridge" and parts[1] in [GUARD,SCOUT]:
+        if not _cut_bridge(next,parts[1]):
+            return denied
+    else:
+        return denied
+    _resolve(next,ended)
+    next["history"].append(command)
+    return {"valid":true,"state":next}
+
+static func progress_text(state: Dictionary) -> String:
+    return "Ronda %d/%d · G07 %d/2 a bordo" % [state["turn"],LIMIT,state["cargo"].size()]
+
+static func available_unlocks(state: Dictionary) -> Array:
+    return ["G07"] if state.get("status") == "won" and not encode(state).is_empty() else []
+
+static func narrative_flags(state: Dictionary) -> Array:
+    if available_unlocks(state).is_empty():
+        return []
+    return ["c11_puente_conservado"] if state["bridge_intact"] else ["c11_puente_inutilizado"]
+
+static func encode(state: Dictionary) -> String:
+    return Checkpoint.encode(CHAPTER,state,start,act)
+
+static func decode(wire: String) -> Dictionary:
+    return Checkpoint.decode(CHAPTER,wire,start,act)
