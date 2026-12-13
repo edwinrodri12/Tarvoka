@@ -1482,7 +1482,18 @@ static func _compact_inspection(root:Node3D)->void:
 
 # Compact is opt-in until render parity and actual draw-call evidence
 # are validated. Tactical LODs ignore the flag entirely.
-static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
+# Experimental opt-in factory palette. Scene-local ownership, no global material cache.
+# Only four categories proved exact in the post-build isolation experiment.
+static func _palette_mat(pool:Dictionary,role:String,color:Color,roughness:float=0.72,metallic:float=0.18,vertex_color:bool=false)->StandardMaterial3D:
+    var key:String=var_to_bytes([role,color,roughness,metallic,vertex_color]).hex_encode()
+    var mat:=pool.get(key) as StandardMaterial3D
+    if mat==null:
+        mat=_mat(color,roughness,metallic)
+        mat.vertex_color_use_as_albedo=vertex_color
+        pool[key]=mat
+    return mat
+
+static func build(faction:int=-1,detail:int=8,compact:bool=false,tactical_palette:Variant=null)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
@@ -1490,7 +1501,8 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
-    var steel:=_mat(STEEL)
+    var use_palette:bool=lod<13 and tactical_palette is Dictionary
+    var steel:StandardMaterial3D=_palette_mat(tactical_palette,"steel",STEEL) if use_palette else _mat(STEEL)
     var dark:=_mat(DARK)
     var deck:=_mat(DECK,0.88)
     if lod>=8:
@@ -1498,14 +1510,15 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
         deck.uv1_triplanar=true
         deck.uv1_scale=Vector3(3.0,3.0,3.0)
         deck.uv1_triplanar_sharpness=6.0
-    var painted:=_mat(paint,0.64)
+    var painted:StandardMaterial3D=_palette_mat(tactical_palette,"paint",paint,0.64) if use_palette else _mat(paint,0.64)
     # Preserve the faction swatch on the hull; use a subdued structural
     # finish on the bridge so the glazing remains legible at tactical zoom.
     var bridge_paint:=_mat(STEEL.lerp(paint,0.38),0.70,0.20)
     var glass:=_mat(GLASS,0.28,0.34)
-    var safety:=_mat(SAFETY,0.82)
-    var hullmat:=_mat(Color.WHITE)
-    hullmat.vertex_color_use_as_albedo=true
+    var safety:StandardMaterial3D=_palette_mat(tactical_palette,"safety",SAFETY,0.82) if use_palette else _mat(SAFETY,0.82)
+    var hullmat:StandardMaterial3D=_palette_mat(tactical_palette,"hull",Color.WHITE,0.72,0.18,true) if use_palette else _mat(Color.WHITE)
+    if not use_palette:
+        hullmat.vertex_color_use_as_albedo=true
     if lod>=13:
         _apply_hull_finish(hullmat,false)
         _inspection_steel(steel)
