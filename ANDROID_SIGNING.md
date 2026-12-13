@@ -917,3 +917,35 @@ image identifier must be confirmed by SDK manager in CI.
 Pair build 49090110178 still queued when this launcher was staged.
 Do not launch the runtime workflow until its signed artifact has
 passed independent verification; no duplicate builds.
+
+
+### Verified x86_64 signed pair and actual emulator matrix — 13 December 2026
+
+Run 49090110178/job 151004478249 SUCCESS. Independently downloaded
+evidence 16671060836 SHA b88ef971dd9f5c9c910651f269d696f181957f75ca4bb143d922b4d7b148f7f1
+(23 entries), APK artifact 16670756892 SHA
+b98ada65f2718f1d3f59059b910fa226d07061a0c551dded648ee1d091797eda
+(5 entries); CRC intact. Control APK 87,169,185 bytes SHA
+320b55ce7d52dd7809ecf1784af56418931c9abae27b5f3e60160f39f490be3d;
+backport APK 86,341,793 bytes SHA
+7749eef65599ca7f173898cd820f983c7238391b7f83fa9b3471b0248befa5e6.
+Independent ZIP comparison against original 16666120478: all
+non-signature payload names match, control contents identical, only
+two native libraries differ in backport; 1311 unchanged entries.
+Independent ELF program header checks of full declared congruence
+and bounds: control seven 4096 segments, backport eight 16384
+segments. Stored native ZIP offsets libc++ 2097152 both, Godot
+8814592/control and 10911744/backport, all divisible by 16384.
+Native hashes match signed receipt, battle reference SHA
+1f244a0e790bed5bdb35c74e99b5100269e8cba9d89425804efdf92504d290d5.
+CI v2/v3 signature receipt passes both with certificate
+d3160a4bc1d65451a43f6c8a2facc7d5f994695d38e7c97a1ddbe397d89904c3.
+Local verification here checked ZIP/ELF/hash, not fresh crypto.
+New runtime workflow repeats the independent cryptographic audit
+before any emulator run, pins both APKs and reference, runs existing
+host tests, then launches three independent disposable API36
+scenarios (control-4k, backport-4k, backport-16k). Workflow commit
+4acdff1e204ad896d39d96d520581fdedee77155, run 49129818261 queued.
+No engine rebuild, no player installation. Actual system image
+availability, compatibility property changes and execution not yet
+proven. x86 runtime cannot certify ARM64.
