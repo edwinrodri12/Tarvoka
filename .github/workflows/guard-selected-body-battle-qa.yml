@@ -93,7 +93,7 @@ jobs:
                   if (p/n).is_file():
                       z.write(p/n,n)
           PY
-          python3 tools/audit_guard_tactical_raster.py "$out/tactical-evidence.zip" --source "$GITHUB_SHA" 2>&1 | tee "$out/independent-raster.json"
+          python3 tools/audit_guard_tactical_raster.py "$out/tactical-evidence.zip" --source "$GITHUB_SHA" --require-depth-clip 2>&1 | tee "$out/independent-raster.json"
       - name: Certify same-commit Studio preset, eight factions, animation and resource budget
         if: ${{ !cancelled() && steps.source_import.outcome == 'success' }}
         run: |
@@ -115,6 +115,7 @@ jobs:
           p=Path('build/qa/guard-body-preset')
           r=json.loads((p/'receipt.json').read_text())
           assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0 and r['native_button'] is True
+          assert r['retired_paused_tweens']==7
           assert [x['faction'] for x in r['rows']]==list(range(8))
           assert all(x['atomic_rollback'] and x['warm_exact'] and x['manual_edit_restored'] and x['rollback_banks']==12 and x['reverse_rollback'] is True for x in r['rows'])
           assert all(x['texture_sets']==13 and x['texture_count']==39 and x['texture_bytes']==1987895 and x['warm_texture_reuse'] is True for x in r['rows'])

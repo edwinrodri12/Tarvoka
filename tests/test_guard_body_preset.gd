@@ -285,17 +285,21 @@ func _run()->void:
     var zoom:float=camera.size
     var readout:Label=studio.get("_guard_body_readout") as Label
     check(is_instance_valid(readout) and readout.is_visible_in_tree() and readout.text=="Acabados: 0/12 · selección libre","visible initial native readout")
+    # This fixture explicitly chose experimental lower mask variant 2.
+    # Its facial edition remains visible; the separate readout describes body layers.
+    var face_edition:String=studio.call("_infantry_review_edition")
+    check(face_edition=="V2 LOD8 · máscara inferior (experimental)","actual experimental facial edition")
     var before:PackedByteArray=await _preset_frame(view,"body_original")
     check(_press_equipment(studio,"Cuerpo completo · acabado") and Preset.mask(actor)==Preset.FULL,"native full preset")
     check(readout.text=="Acabados: 12/12 · restaurar 0","visible active native readout")
-    check(studio.call("_infantry_review_edition")=="V2 LOD8 · cuerpo 12/12","full edition from live actor")
+    check(studio.call("_infantry_review_edition")==face_edition,"experimental face edition preserved with full body")
     var activation:Dictionary=studio.call("_guard_web_controls_snapshot").get("last_body_preset_selection",{})
     check(activation.get("accepted")==true and activation.get("requested")==true and activation.get("active")==true and activation.get("before_mask")==0 and activation.get("after_mask")==Preset.FULL and activation.get("same_actor")==true and activation.get("same_camera")==true and activation.get("same_viewport")==true,"actual preset activation receipt")
     var after:PackedByteArray=await _preset_frame(view,"body_candidate")
     check(before!=after and not after.is_empty(),"real changed frame")
     check(_press_equipment(studio,"Cuerpo completo · acabado") and _state(actor)==original,"native exact restore")
     check(readout.text=="Acabados: 0/12 · selección libre","visible restored native readout")
-    check(studio.call("_infantry_review_edition")=="V2 LOD8 · protección facial (revisión)","restored edition from live actor")
+    check(studio.call("_infantry_review_edition")==face_edition,"experimental face edition preserved after restore")
     var restoration:Dictionary=studio.call("_guard_web_controls_snapshot").get("last_body_preset_selection",{})
     check(restoration.get("serial",-1)==int(activation.get("serial",-2))+1 and restoration.get("accepted")==true and restoration.get("requested")==false and restoration.get("active")==false and restoration.get("before_mask")==Preset.FULL and restoration.get("after_mask")==0 and restoration.get("same_actor")==true and restoration.get("same_camera")==true and restoration.get("same_viewport")==true,"actual preset restoration receipt")
     var restored:PackedByteArray=await _preset_frame(view,"body_restored")
@@ -320,6 +324,7 @@ func _run()->void:
     var direct_inventory:Dictionary=Preset.part_evidence(direct_actor)
     var direct_meta:Dictionary=_meta(direct_actor)
     check(Preset.mask(direct_actor)==Preset.FULL and direct_actor.has_meta(Preset.FLAG),"direct full preset installed")
+    check(studio.call("_infantry_review_edition")=="V2 LOD8 · cuerpo 12/12","full edition from live base-face actor")
     check(studio.call("_guard_web_controls_snapshot").get("last_body_preset_selection",{}).is_empty(),"direct entry is not a native click")
     check(studio.call("_studio_apply_guard_entry"," CUERPO-COMPLETO ") and studio.model_root==direct_actor and Preset.part_evidence(direct_actor)==direct_inventory and _meta(direct_actor)==direct_meta,"idempotent full entry")
     check(Preset.Arm.select(direct_actor,false),"manual partial edit")
@@ -328,6 +333,7 @@ func _run()->void:
     var partial_meta:Dictionary=_meta(direct_actor)
     check(not studio.call("_studio_apply_guard_entry","cuerpo-completo") and not studio.call("_studio_apply_guard_entry","unknown") and _state(direct_actor)==partial and _meta(direct_actor)==partial_meta,"direct entry preserves partial saved state")
     check(_press_equipment(studio,"Cuerpo completo · acabado") and Preset.mask(direct_actor)==0,"native restore after direct entry")
+    check(studio.call("_infantry_review_edition")=="V2 LOD8 · protección facial (revisión)","restored edition from live base-face actor")
     # Exercise the real Studio actions on the same opt-in actor. A late
     # animation must not create a tween or announce a successful attack.
     check(_press_equipment(studio,"Cuerpo completo · acabado") and Preset.mask(direct_actor)==Preset.FULL,"studio terminal full preset")
@@ -365,12 +371,17 @@ func _run()->void:
     check(studio._infantry_tween!=null and studio._infantry_tween.is_valid() and studio.status_label.text.contains("cuerpo 12/12"),"living animation available after explicit reset")
     # A paused command cannot be resumed over a newer request, even on
     # the same actor. Invoke the old callback directly as a negative control.
+    # Godot 4.3 Tween.kill() sets running=false/dead=true; SceneTree clears
+    # valid on the following tween-processing pass. Keep references to every
+    # deliberately paused tween and require actual removal, not just a stop.
+    var retired_motions:Array[Tween]=[]
     var old_motion:Tween=studio._infantry_tween
     var old_serial:int=studio._guard_motion_serial
     var old_actor:WeakRef=weakref(direct_actor)
     if old_motion!=null:old_motion.pause()
     studio.call("_studio_run_animation","move")
-    check(old_motion!=null and not old_motion.is_valid() and studio._infantry_tween!=old_motion and studio._guard_motion_serial>old_serial,"paused Guard command replaced")
+    check(old_motion!=null and not old_motion.is_running() and studio._infantry_tween!=old_motion and studio._guard_motion_serial>old_serial,"paused Guard command replaced")
+    if old_motion!=null:retired_motions.append(old_motion)
     var live_pose:Dictionary=Grip._pose_snapshot(direct_actor)
     var live_parts:Dictionary=_state(direct_actor)
     studio.call("_guard_pose_tick",.375,"attack",old_actor,old_serial)
@@ -379,14 +390,16 @@ func _run()->void:
     var active_serial:int=studio._guard_motion_serial
     if active_motion!=null:active_motion.pause()
     studio.call("_studio_run_animation","stop")
-    check(active_motion!=null and not active_motion.is_valid() and studio._infantry_tween==null and studio._guard_motion_serial>active_serial,"stop cancels paused Guard command")
+    check(active_motion!=null and not active_motion.is_running() and studio._infantry_tween==null and studio._guard_motion_serial>active_serial,"stop cancels paused Guard command")
+    if active_motion!=null:retired_motions.append(active_motion)
     studio.call("_studio_run_animation","attack")
     var replaced_motion:Tween=studio._infantry_tween
     var replaced_serial:int=studio._guard_motion_serial
     if replaced_motion!=null:replaced_motion.pause()
     check(studio.call("_infantry_review_rebuild",true,8),"replace Guard while animation paused")
     var replacement:Node3D=studio.model_root
-    check(replaced_motion!=null and not replaced_motion.is_valid() and studio._infantry_tween==null and replacement!=direct_actor,"rebuild cancels paused Guard command")
+    check(replaced_motion!=null and not replaced_motion.is_running() and studio._infantry_tween==null and replacement!=direct_actor,"rebuild cancels paused Guard command")
+    if replaced_motion!=null:retired_motions.append(replaced_motion)
     var replacement_pose:Dictionary=Grip._pose_snapshot(replacement)
     var replacement_parts:Dictionary=_state(replacement)
     studio.call("_guard_pose_tick",.375,"attack",old_actor,replaced_serial)
@@ -400,7 +413,8 @@ func _run()->void:
     var specialist:Node3D=studio.model_root
     var specialist_state:Dictionary=_state(specialist)
     studio.call("_guard_pose_tick",.375,"attack",prior_role,role_serial)
-    check(role_motion!=null and not role_motion.is_valid() and studio._infantry_tween==null and _state(specialist)==specialist_state,"Guard callback cannot animate specialist")
+    check(role_motion!=null and not role_motion.is_running() and studio._infantry_tween==null and _state(specialist)==specialist_state,"Guard callback cannot animate specialist")
+    if role_motion!=null:retired_motions.append(role_motion)
     # Both the inherited stop action and category navigation use a
     # different entry point from the Studio animation catalog.
     studio.call("_display_role","line")
@@ -411,7 +425,8 @@ func _run()->void:
     var legacy_serial:int=studio._guard_motion_serial
     if legacy_motion!=null:legacy_motion.pause()
     studio.call("_stop_animation")
-    check(legacy_motion!=null and not legacy_motion.is_valid() and studio._infantry_tween==null and studio._guard_motion_serial>legacy_serial,"inherited stop cancels paused Guard")
+    check(legacy_motion!=null and not legacy_motion.is_running() and studio._infantry_tween==null and studio._guard_motion_serial>legacy_serial,"inherited stop cancels paused Guard")
+    if legacy_motion!=null:retired_motions.append(legacy_motion)
     var stopped_pose:Dictionary=Grip._pose_snapshot(stop_actor)
     var stopped_parts:Dictionary=_state(stop_actor)
     studio.call("_guard_pose_tick",.375,"attack",weakref(stop_actor),legacy_serial)
@@ -430,12 +445,32 @@ func _run()->void:
         if category_motion!=null:category_motion.pause()
         studio.call("_studio_jump_category",target)
         var category_replacement:Node3D=studio.model_root
-        check(category_motion!=null and not category_motion.is_valid() and studio._infantry_tween==null and studio._guard_motion_serial>category_serial,"category cancels paused Guard "+str(target))
+        check(category_motion!=null and not category_motion.is_running() and studio._infantry_tween==null and studio._guard_motion_serial>category_serial,"category cancels paused Guard "+str(target))
+        if category_motion!=null:retired_motions.append(category_motion)
         check(category_replacement!=category_actor and studio.category_picker.selected==target and studio.get("_guard_body_preset_click_receipt").is_empty(),"category clears old actor and receipt "+str(target))
         var replacement_before:Dictionary=_state(category_replacement)
         studio.call("_guard_pose_tick",.375,"attack",category_owner,category_serial)
         check(_state(category_replacement)==replacement_before,"stale Guard callback cannot animate category "+str(target))
         await process_frame
+    # Negative control: an ordinary paused tween survives processing, so
+    # a retired animation cannot pass merely because all tweens disappear.
+    var paused_control:Tween=studio.create_tween()
+    paused_control.tween_interval(5.0)
+    paused_control.pause()
+    await process_frame
+    await process_frame
+    var processed:Array[Tween]=get_processed_tweens()
+    check(paused_control.is_valid() and not paused_control.is_running() and processed.has(paused_control),"paused negative control remains registered")
+    var retired_count:int=0
+    for motion in retired_motions:
+        var removed:bool=not motion.is_valid() and not processed.has(motion)
+        check(removed,"killed paused Guard tween removed by SceneTree")
+        if removed:retired_count+=1
+    check(retired_motions.size()==7 and retired_count==7,"all seven replaced or stopped Guard tweens retired")
+    paused_control.kill()
+    await process_frame
+    await process_frame
+    check(not paused_control.is_valid() and not get_processed_tweens().has(paused_control),"negative control cleanup")
     # The legacy comparison has no physical grip flag but must also retain
     # damage when the user stops instead of selecting explicit repair.
     studio.call("_studio_jump_category",0)
@@ -474,7 +509,7 @@ func _run()->void:
     var file:FileAccess=FileAccess.open(PRESET_OUT+"/receipt.json",FileAccess.WRITE)
     if file==null:check(false,"receipt")
     else:
-        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"paired":paired,"lifecycle":lifecycle,"failures":failures,"native_button":true},"  "))
+        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"paired":paired,"lifecycle":lifecycle,"failures":failures,"native_button":true,"retired_paused_tweens":retired_count},"  "))
         file.close()
     if failures==0:print("PASS GUARD BODY PRESET")
     quit(0 if failures==0 else 1)
