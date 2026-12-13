@@ -206,6 +206,35 @@ static func _panel(side:int,y:float,z:float,h:float,w:float,sides:int)->ArrayMes
     _meshes[key]=mesh
     return mesh
 
+## Physical recessed engine mouth. The internal cap is forward of the
+## original engine shell, so the intended cavity cannot be plugged by it.
+static func _engine_port(body:Node3D,label:String,pos:Vector3,front:bool,steel:StandardMaterial3D,trim:StandardMaterial3D,lod:int,sides:int)->void:
+    if lod==6:
+        _cyl(body,label,0.115,0.075,pos,trim,sides,Vector3(90,0,0))
+        return
+    var port:=_group(body,label,pos)
+    port.rotation_degrees.y=180.0 if front else 0.0
+    var ring_sides:int=8 if lod==8 else 12
+    _part(port,"Lip",_loft([
+        Vector4(-0.055,0.0,0.109,0.109),Vector4(0.030,0.0,0.132,0.132),
+        Vector4(0.065,0.0,0.128,0.128),Vector4(0.065,0.0,0.085,0.085),
+        Vector4(0.010,0.0,0.081,0.081)
+    ],ring_sides,1.0,2),steel)
+    _cyl(port,"Recess",0.078,0.006,Vector3(0,0,0.012),trim,ring_sides,Vector3(90,0,0))
+
+static func _wheel(body:Node3D,label:String,radius:float,width:float,pos:Vector3,rubber:StandardMaterial3D,lod:int,sides:int)->void:
+    if lod==6:
+        _cyl(body,label,radius,width,pos,rubber,sides,Vector3(0,0,90))
+        return
+    var half:float=width*0.5
+    var ring_sides:int=8 if lod==8 else 12
+    _part(body,label,_loft([
+        Vector4(-half,0.0,radius*0.83,radius*0.83),
+        Vector4(-half*0.70,0.0,radius,radius),
+        Vector4(half*0.70,0.0,radius,radius),
+        Vector4(half,0.0,radius*0.83,radius*0.83)
+    ],ring_sides,1.0),rubber,pos,Vector3(0,90,0))
+
 static func build(faction:int=-1,detail:int=8)->Node3D:
     if faction< -1 or faction>=8:return null
     var lod:int=6 if detail<=6 else (13 if detail>=13 else 8)
@@ -284,8 +313,8 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
             Vector4(-0.42,1.55,0.12,0.12),Vector4(-0.18,1.62,0.22,0.20),
             Vector4(0.64,1.62,0.21,0.18),Vector4(0.89,1.60,0.13,0.12)
         ],sides),skin,Vector3(s*0.35,0,0))
-        _cyl(body,"Intake_%d"%side,0.115,0.055,Vector3(s*0.35,1.55,-0.43),trim,sides,Vector3(90,0,0))
-        _cyl(body,"Exhaust_%d"%side,0.12,0.15,Vector3(s*0.35,1.60,0.90),trim,sides,Vector3(90,0,0))
+        _engine_port(body,"Intake_%d"%side,Vector3(s*0.35,1.55,-0.45),true,steel,trim,lod,sides)
+        _engine_port(body,"Exhaust_%d"%side,Vector3(s*0.35,1.60,0.90),false,steel,trim,lod,sides)
         _part(body,"FactionPanel_%d"%side,_panel(side,1.00,-0.08,0.26,0.69,sides),paint)
         for j in range(2):
             _part(body,"CabinWindow_%d_%d"%[side,j],_panel(side,1.30,-0.34+float(j)*0.39,0.19,0.26,sides),glass)
@@ -294,7 +323,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
             Vector4(0.65,0.62,0.21,0.14),Vector4(0.83,0.65,0.07,0.07)
         ],sides),skin,Vector3(s*0.58,0,0))
         _cyl(body,"MainGearStrut_%d"%side,0.055,0.39,Vector3(s*0.76,0.35,0.43),steel,sides)
-        _cyl(body,"MainWheel_%d"%side,0.19,0.16,Vector3(s*0.80,0.19,0.43),rubber,sides,Vector3(0,0,90))
+        _wheel(body,"MainWheel_%d"%side,0.19,0.16,Vector3(s*0.80,0.19,0.43),rubber,lod,sides)
         _cyl(body,"MainHub_%d"%side,0.085,0.025,Vector3(s*0.89,0.19,0.43),steel,sides,Vector3(0,0,90))
         if lod>=8:
             _box(body,"ServiceStep_%d"%side,Vector3(0.23,0.045,0.52),Vector3(s*0.76,0.51,-0.55),trim)
@@ -302,6 +331,9 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
                 _box(body,"StepBrace_%d_%d"%[side,roundi(step_z*100)],Vector3(0.46,0.055,0.065),Vector3(s*0.54,0.58,step_z),steel,Vector3(0,0,-s*17.0))
             _part(body,"SideRail_%d"%side,_panel(side,0.79,-0.06,0.038,0.59,sides),steel)
         if lod==13:
+            for bolt in range(5):
+                var angle:float=TAU*float(bolt)/5.0
+                _box(body,"HubBolt_%d_%d"%[side,bolt],Vector3(0.018,0.026,0.026),Vector3(s*0.908,0.19+0.055*cos(angle),0.43+0.055*sin(angle)),trim)
             for j in range(4):
                 _box(body,"CoolingLouver_%d_%d"%[side,j],Vector3(0.035,0.085,0.024),Vector3(s*0.55,1.65,0.10+float(j)*0.10),trim)
             var light_color:Color=Color("#c83c3c") if side<0 else Color("#32a86a")
@@ -312,7 +344,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
             _box(body,"PositionLight_%d"%side,Vector3(0.055,0.06,0.10),Vector3(s*0.79,0.69,0.52),light_mat)
     _cyl(body,"NoseStrut",0.06,0.45,Vector3(0,0.36,-1.13),steel,sides)
     for side in [-1,1]:
-        _cyl(body,"NoseWheel_%d"%side,0.15,0.105,Vector3(float(side)*0.075,0.15,-1.13),rubber,sides,Vector3(0,0,90))
+        _wheel(body,"NoseWheel_%d"%side,0.15,0.105,Vector3(float(side)*0.075,0.15,-1.13),rubber,lod,sides)
     _part(body,"TransmissionFairing",_loft([
         Vector4(-0.32,1.62,0.12,0.11),Vector4(-0.16,1.68,0.29,0.17),
         Vector4(0.20,1.68,0.28,0.18),Vector4(0.40,1.61,0.16,0.10)

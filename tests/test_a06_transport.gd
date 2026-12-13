@@ -91,6 +91,30 @@ func panel_contract(actor:Node3D,lod:int)->void:
                     check(clearance<0.0,"inner panel triangle intersects hull")
             check(inside>0 and outside>0,"closed embedded panel")
 
+func mechanical_contract(actor:Node3D,lod:int)->void:
+    for side in [-1,1]:
+        for name in ["Intake_%d"%side,"Exhaust_%d"%side]:
+            var path:String="Airframe/"+name
+            if lod==6:
+                check(actor.get_node(path) is MeshInstance3D and not actor.has_node(path+"/Lip"),"lightweight engine mouth")
+                continue
+            var lip:=actor.get_node(path+"/Lip") as MeshInstance3D
+            var recess:=actor.get_node(path+"/Recess") as MeshInstance3D
+            var faces:PackedVector3Array=lip.mesh.get_faces()
+            var nearest:float=-INF
+            for i in range(0,faces.size(),3):
+                var hit:Variant=Geometry3D.ray_intersects_triangle(Vector3(0,0,0.2),Vector3(0,0,-1),faces[i],faces[i+1],faces[i+2])
+                if hit is Vector3:nearest=maxf(nearest,hit.z)
+            check(absf(nearest-0.010)<0.0002 and absf(lip.get_aabb().end.z-0.065)<0.0002,"actual hollow engine mouth")
+            check(recess.position.z>nearest and recess.position.z+0.003<lip.get_aabb().end.z,"recess behind retaining rim")
+        for name in ["MainWheel_%d"%side,"NoseWheel_%d"%side]:
+            var wheel:=actor.get_node("Airframe/"+name) as MeshInstance3D
+            check((wheel.mesh is ArrayMesh)==(lod>=8),"bounded bevelled wheel profile")
+    if lod==13:
+        for side in [-1,1]:
+            for bolt in range(5):
+                check(actor.has_node("Airframe/HubBolt_%d_%d"%[side,bolt]),"hero physical wheel hub fastener")
+
 func ramp_contract(actor:Node3D)->void:
     var saved:=snapshot(actor)
     var ramp:=actor.get_node("Airframe/CargoRamp") as Node3D
@@ -133,6 +157,7 @@ func matrix()->Array[Dictionary]:
                 baseline=stats
                 panel_contract(actor,lod)
                 ramp_contract(actor)
+                mechanical_contract(actor,lod)
             check(stats==baseline,"same geometry budget across factions")
             var saved:=snapshot(actor)
             var ramp:=actor.get_node("Airframe/CargoRamp") as Node3D

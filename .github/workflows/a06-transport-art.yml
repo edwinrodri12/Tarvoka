@@ -3,7 +3,7 @@ on:
   push:
     branches: ['art/a06-transport-helicopter-v1-20261213']
   pull_request:
-    paths: ['scripts/ui/A06TransportHelicopterV1.gd','tests/test_a06_transport.gd','scripts/ui/UnitModels3D.gd','scripts/ui/BastionStudioAdapter.gd','.github/workflows/a06-transport-art.yml']
+    paths: ['scripts/ui/A06TransportHelicopterV1.gd','tests/test_a06_transport.gd','tools/test_a06_mechanical_contract.cjs','scripts/ui/UnitModels3D.gd','scripts/ui/BastionStudioAdapter.gd','.github/workflows/a06-transport-art.yml']
 permissions:
   contents: read
 concurrency:
@@ -31,6 +31,7 @@ jobs:
           test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
           out=build/qa/a06-transport
           mkdir -p "$out"
+          node tools/test_a06_mechanical_contract.cjs | tee "$out/mechanical-contract.json"
           sha256sum scripts/ui/A06TransportHelicopterV1.gd scripts/ui/UnitModels3D.gd scripts/ui/BastionStudioAdapter.gd tests/test_a06_transport.gd > "$out/source.sha256"
           timeout 240s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
