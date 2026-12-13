@@ -453,7 +453,8 @@ func _play_a08_ai_move(record:Dictionary) -> void:
     if not _cells.has(origin) or not _cells.has(target):
         return
     var world:Vector3=Terrain.world_at(origin)+Vector3(0,Terrain.height_at(_cells,origin)+2.45,0)
-    actions.play_observed_move(str(record["id"]),origin,target,world,record["heading"])
+    if actions.play_observed_move(str(record["id"]),origin,target,world,record["heading"]):
+        _claim_action_audio(actions,str(record["id"]),"move","bomber")
 
 func _play_a08_ai_impacts(participants:Dictionary) -> void:
     if not is_instance_valid(_scene):
@@ -500,12 +501,33 @@ func _record_m03_ai_action(event:Dictionary)->void:
     var captured:Dictionary=CorvetteReceipts.capture(_scene,_state_snapshot,order,_viewing_side,Terrain.CELL,true)
     _m03_ai_receipt=CorvetteReceipts.seal(captured,event,_current_state())
 
+func _claim_action_audio(actions: Node, id: String, kind: String, role: String) -> void:
+    if not is_instance_valid(actions) or not actions.has_method("bind_confirmed_sfx") or not is_instance_valid(_live_board) or not _live_board.has_method("claim_native_sfx"):
+        return
+    var audio: Node=_live_board.call("claim_native_sfx",self,id,kind,role) as Node
+    if is_instance_valid(audio):
+        actions.call("bind_confirmed_sfx",audio,self)
+
+func _claim_m03_audio(actions: Node, id: String, kind: String) -> void:
+    if not is_instance_valid(_live_board) or not _live_board.has_method("claim_native_sfx"):
+        return
+    var audio: Node=_live_board.call("claim_native_sfx",self,id,kind,"corvette") as Node
+    if is_instance_valid(audio):
+        actions.call("bind_confirmed_sfx",id,kind,audio,self)
+
+func _claim_payload_audio(effect: Node3D, source: String) -> void:
+    if not is_instance_valid(effect) or not is_instance_valid(_live_board) or not _live_board.has_method("claim_native_sfx"):
+        return
+    var audio: Node=_live_board.call("claim_native_sfx",self,source,"attack","bomber",true) as Node
+    if is_instance_valid(audio):
+        effect.call("bind_confirmed_sfx",audio,self)
+
 func _play_m03_effects(effects:Dictionary)->void:
     var ids:Array[String]=[]
     for entry in effects.get("wrecks",[]):
         if entry.get("cell")==_selected_cell:
             ids.append(str(entry.get("id","")))
-    CorvetteReceipts.play(effects,_scene,_current_state(),Terrain.CELL)
+    CorvetteReceipts.play(effects,_scene,_current_state(),Terrain.CELL,_claim_m03_audio)
     if is_instance_valid(_scene) and is_instance_valid(_cursor):
         for id in ids:
             if _scene.has_node("EfectoHundimientoM03_"+id):
@@ -1483,10 +1505,13 @@ func _play_m07_results(captured: Dictionary, effects: Dictionary) -> void:
             if not unit is Dictionary or str(unit.get("id",""))!=str(move["id"]):
                 continue
             if str(unit.get("role",""))=="landing_ship" and int(unit.get("hp",0))>0 and int(unit.get("faction",-1))==int(move["faction"]) and unit.get("pos")==move["target"]:
+                var accepted: bool=false
                 if bool(move.get("observed_ai",false)):
-                    actions.play_observed_move(str(move["id"]),move["origin"],move["world"])
+                    accepted=actions.play_observed_move(str(move["id"]),move["origin"],move["world"])
                 else:
-                    actions.play_move(str(move["id"]),move["origin"],move["world"])
+                    accepted=actions.play_move(str(move["id"]),move["origin"],move["world"])
+                if accepted:
+                    _claim_action_audio(actions,str(move["id"]),"move","landing_ship")
             break
     for hit in effects.get("hits",[]):
         actions.play_hit(str(hit["id"]),str(hit["kind"]))
@@ -1666,20 +1691,23 @@ func _confirm_3d_order() -> void:
                     var target: Vector2i=visual["target"]
                     var start_at: Vector3=visual["from_world"]
                     if str(visual["role"])=="patrol":
-                        actions.call("play",str(visual["unit_id"]),
-                            str(visual["kind"]),start_at,target-origin,bool(visual["patrol_translate"]))
+                        var accepted: bool=bool(actions.call("play",str(visual["unit_id"]),
+                            str(visual["kind"]),start_at,target-origin,bool(visual["patrol_translate"])))
+                        if accepted:
+                            _claim_action_audio(actions,str(visual["unit_id"]),str(visual["kind"]),"patrol")
                     elif str(visual["role"])=="bomber":
                         var played:bool=bool(actions.call("play",str(visual["unit_id"]),
                             str(visual["kind"]),start_at,target-origin))
+                        if played and str(visual["kind"])=="move":
+                            _claim_action_audio(actions,str(visual["unit_id"]),"move","bomber")
                         if played and not player_payload.is_empty():
-                            A08Payload.start(_scene,player_payload["source"],player_payload["origin"],player_payload["target"],player_payload["domain"],1.10,player_payload["target_anchor"],_viewing_side,_viewing_side)
+                            var pulse: Node3D=A08Payload.start(_scene,player_payload["source"],player_payload["origin"],player_payload["target"],player_payload["domain"],1.10,player_payload["target_anchor"],_viewing_side,_viewing_side)
+                            _claim_payload_audio(pulse,str(player_payload["source"]))
                     else:
                         var accepted: bool=bool(actions.call("play",str(visual["unit_id"]),
                             str(visual["kind"]),start_at,target-origin))
-                        if accepted and actions.has_method("bind_confirmed_sfx") and _live_board.has_method("claim_native_sfx"):
-                            var audio: Node=_live_board.call("claim_native_sfx",self,str(visual["unit_id"]),str(visual["kind"]),str(visual["role"])) as Node
-                            if is_instance_valid(audio):
-                                actions.call("bind_confirmed_sfx",audio,self)
+                        if accepted:
+                            _claim_action_audio(actions,str(visual["unit_id"]),str(visual["kind"]),str(visual["role"]))
                 break
         if _scene!=null and not patrol_hits.is_empty():
             var patrol_controller: Node=_scene.get_node_or_null("M01_AccionesBatalla")

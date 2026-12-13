@@ -68,6 +68,8 @@ const COLORS := {
 # renderer and the original M07 art, so no additional export dependency.
 class LandingActions extends Node:
     const Art=preload("res://scripts/ui/M07LandingShipV1.gd")
+    const SfxLease=preload("res://scripts/audio/SfxNativeLeaseV1.gd")
+    var _sfx_lease:=SfxLease.new()
     const MOVE_TIME: float=0.85
     const HIT_TIME: float=0.65
     const SINK_TIME: float=1.7
@@ -206,7 +208,15 @@ class LandingActions extends Node:
         _refresh_processing()
         return true
 
+    func bind_confirmed_sfx(audio: Node, owner: Control) -> void:
+        if moving() and _sfx_lease.bind(audio,owner):
+            _sfx_lease.loop("ship_heavy",-20.0,MOVE_TIME)
+
+    func _exit_tree() -> void:
+        _sfx_lease.cancel()
+
     func stop_move() -> void:
+        _sfx_lease.cancel()
         if moving() and _moving.get_parent()==get_parent():
             _moving.position=_end
             _moving.rotation.y=_rest_yaw
@@ -405,6 +415,7 @@ class LandingActions extends Node:
                 var t: float=_move_elapsed/MOVE_TIME
                 _moving.position=_start.lerp(_end,smoothstep(0.0,1.0,t))
                 Art.pose(_moving,"move",t)
+                _sfx_lease.live()
                 Art.animate_damage(_moving,t)
                 if t>=1.0:
                     stop_move()
@@ -441,6 +452,8 @@ class LandingActions extends Node:
 
 class BomberActions extends Node:
     const Art=preload("res://scripts/ui/A08BomberV1.gd")
+    const SfxLease=preload("res://scripts/audio/SfxNativeLeaseV1.gd")
+    var _sfx_lease:=SfxLease.new()
     # The board presents observable AI actions every 0.60 s. Keep the
     # existing full-length player poses and fit enemy playback to that
     # fixed window, with slack before the next authoritative refresh.
@@ -546,7 +559,15 @@ class BomberActions extends Node:
         _refresh()
         return true
 
+    func bind_confirmed_sfx(audio: Node, owner: Control) -> void:
+        if active() and _active.get("kind")=="move" and _sfx_lease.bind(audio,owner):
+            _sfx_lease.loop("jet_heavy",-21.0,float(_active["duration"]))
+
+    func _exit_tree() -> void:
+        _sfx_lease.cancel()
+
     func _finish() -> void:
+        _sfx_lease.cancel()
         if active():
             var actor: Node3D=_active["actor"]
             actor.position=_active["dest"]
@@ -577,9 +598,11 @@ class BomberActions extends Node:
                     var weight:float=smoothstep(0.0,0.18,t)*(1.0-smoothstep(0.70,1.0,t))
                     actor.rotation.y=lerp_angle(rest.y,float(_active["observed_heading"]),weight)
             Art.pose(actor,kind,t,Art.stage(actor))
+            _sfx_lease.live()
             if t>=1.0:
                 _finish()
         elif not _active.is_empty():
+            _sfx_lease.cancel()
             _active.clear()
         for key in _hits.keys():
             var hit: Dictionary=_hits[key]
@@ -712,6 +735,9 @@ class BomberWrecks extends Node3D:
 
 class FighterActions extends Node:
     const Art=preload("res://scripts/ui/UnitModels3D.gd")
+    const SfxLease=preload("res://scripts/audio/SfxNativeLeaseV1.gd")
+    var _sfx_lease:=SfxLease.new()
+    var _sfx_fired:=false
     const MOVE_TIME: float=0.85
     const ATTACK_TIME: float=1.1
     const HIT_TIME: float=0.48
@@ -800,7 +826,18 @@ class FighterActions extends Node:
         _refresh_processing()
         return true
 
+    func bind_confirmed_sfx(audio: Node, owner: Control) -> void:
+        if active() and _sfx_lease.bind(audio,owner):
+            _sfx_fired=false
+            if _kind=="move":
+                _sfx_lease.loop("jet_light",-20.0,MOVE_TIME)
+
+    func _exit_tree() -> void:
+        _sfx_lease.cancel()
+
     func _finish_primary() -> void:
+        _sfx_lease.cancel()
+        _sfx_fired=false
         if active():
             _model.position=_destination
             _model.rotation=_original_rotation
@@ -828,6 +865,10 @@ class FighterActions extends Node:
                 var ease: float=t*t*(3.0-2.0*t)
                 _model.position=_origin.lerp(_destination,ease)+Vector3(0,0.18*sin(PI*t),0)
             Art.pose_model("fighter",_model,_kind,t)
+            _sfx_lease.live()
+            if _kind=="attack" and not _sfx_fired and t>=0.14:
+                _sfx_lease.cue("missile",-12.0)
+                _sfx_fired=true
             if t>=1.0:
                 _finish_primary()
         elif not _kind.is_empty():

@@ -5,6 +5,7 @@ class_name TarvokaM03BattleMotionV1
 # Never reads the board, queries private actors or modifies gameplay dictionaries.
 const Art=preload("res://scripts/ui/M03CorvetteV1.gd")
 const MOVE_TIME:=0.85
+const SfxLease=preload("res://scripts/audio/SfxNativeLeaseV1.gd")
 const ATTACK_TIME:=0.70
 const HIT_TIME:=0.65
 const SINK_TIME:=1.7
@@ -99,12 +100,28 @@ func play_hit(id:String,kind:String)->bool:
     _refresh()
     return true
 
+func bind_confirmed_sfx(id: String,kind: String,audio: Node,owner: Control) -> void:
+    var entries: Dictionary=_moves if kind=="move" else _attacks
+    if kind not in ["move","attack"] or not entries.has(id) or entries[id].has("sfx"):
+        return
+    var lease:=SfxLease.new()
+    if not lease.bind(audio,owner):
+        return
+    entries[id]["sfx"]=lease
+    if kind=="move":
+        lease.loop("ship_heavy",-20.0,MOVE_TIME)
+
+func _cancel_sfx(entry: Dictionary) -> void:
+    if entry.has("sfx"):
+        entry["sfx"].cancel()
+
 func _owned(model:Variant)->bool:
     return is_instance_valid(model) and model is Node3D and model.get_parent()==get_parent() and not model.is_queued_for_deletion()
 
 func _stop_model(id:String)->void:
     if _moves.has(id):
         var move:Dictionary=_moves[id]
+        _cancel_sfx(move)
         if _owned(move["model"]):
             var model:Node3D=move["model"]
             model.position=move["end"]
@@ -112,6 +129,7 @@ func _stop_model(id:String)->void:
             Art.pose(model,"idle",0.0)
         _moves.erase(id)
     if _attacks.has(id):
+        _cancel_sfx(_attacks[id])
         var model:Variant=_attacks[id]["model"]
         if _owned(model):
             Art.pose(model,"idle",0.0)
@@ -244,6 +262,8 @@ func _process(delta:float)->void:
         var model:Node3D=e["model"]
         model.position=e["start"].lerp(e["end"],smoothstep(0.0,1.0,phase))
         Art.pose(model,"move",phase)
+        if e.has("sfx"):
+            e["sfx"].live()
         if phase>=1.0:
             _stop_model(id)
     for id in _attacks.keys():
@@ -255,11 +275,14 @@ func _process(delta:float)->void:
         if not e["shown"] and phase>=0.42:
             phase=0.25
         if phase>0.12 and phase<0.42:
+            if not e["shown"] and e.has("sfx"):
+                e["sfx"].cue("naval_cannon",-10.0)
             e["shown"]=true
         e["phase"]=phase
         Art.pose(e["model"],"attack",phase)
         if phase>=1.0:
             Art.pose(e["model"],"idle",0.0)
+            _cancel_sfx(e)
             _attacks.erase(id)
     for id in _hits.keys():
         var e:Dictionary=_hits[id]

@@ -216,7 +216,7 @@ static func adopt(scene:Node3D,entries:Array,span:float)->int:
     entries.clear()
     return adopted
 
-static func play(effects:Dictionary,scene:Node3D,current:Dictionary,span:float)->bool:
+static func play(effects:Dictionary,scene:Node3D,current:Dictionary,span:float,on_native_action:Callable=Callable())->bool:
     var saved:Dictionary=effects.duplicate(false)
     effects.clear()
     if saved.is_empty():
@@ -232,10 +232,16 @@ static func play(effects:Dictionary,scene:Node3D,current:Dictionary,span:float)-
     for id in saved["expected"]:
         var item:Dictionary=saved["expected"][id]
         if item.get("move",false):
-            played=driver.play_move(id,item["origin"],item["world"],saved["observed"]) or played
+            var accepted: bool=driver.play_move(id,item["origin"],item["world"],saved["observed"])
+            if accepted and on_native_action.is_valid():
+                on_native_action.call(driver,id,"move")
+            played=accepted or played
         elif item["hp"]>0:
             if item.get("fires",false):
-                played=driver.play_attack(id) or played
+                var accepted: bool=driver.play_attack(id)
+                if accepted and on_native_action.is_valid():
+                    on_native_action.call(driver,id,"attack")
+                played=accepted or played
             if item.get("loss",0)>0:
                 played=driver.play_hit(id,"explosive" if item["loss"]>=4 else "bullet") or played
     return played

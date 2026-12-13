@@ -5,6 +5,8 @@ class_name TarvokaPatrolBattleActionsV1
 # battle model. No game state, no spawned units, no additional mesh.
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
 const FLAG := "tarvoka_m01_live_battle_action"
+const SfxLease=preload("res://scripts/audio/SfxNativeLeaseV1.gd")
+var _sfx_lease:=SfxLease.new()
 const MOVE_TIME: float=0.85
 const ATTACK_TIME: float=0.95
 const SINK_TIME: float=1.7
@@ -138,7 +140,15 @@ func play(unit_id: String,kind: String,from_position: Vector3,
     advance(0.0)
     return true
 
+func bind_confirmed_sfx(audio: Node, owner: Control) -> void:
+    if active() and _sfx_lease.bind(audio,owner) and _kind=="move":
+        _sfx_lease.loop("boat_light",-20.0,MOVE_TIME)
+
+func _exit_tree() -> void:
+    _sfx_lease.cancel()
+
 func advance(delta: float) -> void:
+    _sfx_lease.live()
     if not is_finite(delta) or delta<0.0:
         return
     if not active():
@@ -156,6 +166,8 @@ func advance(delta: float) -> void:
         t=0.10
         _elapsed=duration*t
     if _kind=="attack" and t>0.02 and t<0.20:
+        if not _attack_flash_shown:
+            _sfx_lease.cue("mounted_mg",-13.0)
         _attack_flash_shown=true
     if _kind=="move":
         _model.position=_start.lerp(_end,t*t*(3.0-2.0*t))
@@ -165,6 +177,7 @@ func advance(delta: float) -> void:
         stop()
 
 func stop() -> void:
+    _sfx_lease.cancel()
     if active():
         _model.position=_end
         _model.rotation.y=_rest_yaw

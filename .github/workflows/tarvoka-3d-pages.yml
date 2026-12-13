@@ -1128,7 +1128,7 @@ jobs:
           # older art branch. Legacy snapshots without audio remain supported.
           if test -s hq-android-v15/scripts/audio/SfxBankV1.gd; then
             mkdir -p scripts/audio
-            for part in SfxBankV1 SfxProfilesV1 SfxPlayerV1 SfxMixerV1 SfxRigClockV1; do
+            for part in SfxBankV1 SfxProfilesV1 SfxPlayerV1 SfxMixerV1 SfxRigClockV1 SfxNativeLeaseV1; do
               test -s "hq-android-v15/scripts/audio/$part.gd"
               cp "hq-android-v15/scripts/audio/$part.gd" "scripts/audio/$part.gd"
               cmp -s "hq-android-v15/scripts/audio/$part.gd" "scripts/audio/$part.gd"

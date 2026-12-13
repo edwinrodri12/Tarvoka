@@ -90,7 +90,7 @@ func enqueue(cue: String, delay: float, gain: float=-14.0) -> void:
 
 # Only already visibility-filtered presentation records may reach here.
 # Hidden origins never reveal weapon type, identity, counterfire or position.
-func play_receipt(effect: Dictionary, native_attack: bool=false, impact_delay: float=0.16) -> void:
+func play_receipt(effect: Dictionary, native_attack: bool=false, impact_delay: float=0.16, native_impact: bool=false) -> void:
     var origin: Vector2i=effect.get("origin",Vector2i(-1,-1))
     var attacker: String=str(effect.get("attacker_role",""))
     var defender: String=str(effect.get("defender_role",""))
@@ -115,11 +115,12 @@ func play_receipt(effect: Dictionary, native_attack: bool=false, impact_delay: f
         if destroyed:
             var wreck: String="explosion_heavy" if bool(effect.get("structure",false)) else Profiles.cue(defender,"destroy")
             if wreck.is_empty(): wreck="body_fall"
-            if explosive and wreck!=hit:
+            if native_impact or (explosive and wreck!=hit):
                 enqueue(wreck,impact_delay+0.12,-17.0)
             else:
                 hit=wreck
-        enqueue(hit,impact_delay,-12.0)
+        if not native_impact:
+            enqueue(hit,impact_delay,-12.0)
     if origin.x>=0 and int(effect.get("counter_damage",0))>0:
         enqueue(Profiles.cue(defender,"attack"),impact_delay+0.16,-14.0)
         enqueue(Profiles.cue(attacker,"impact"),impact_delay+0.30,-18.0)

@@ -846,15 +846,18 @@ func _route_sfx_receipt(receipt: Dictionary) -> void:
     elif is_visible_in_tree():
         _play_sfx_receipt(receipt)
 
-func claim_native_sfx(owner: Control, unit_id: String, kind: String, role: String) -> Node:
+func claim_native_sfx(owner: Control, unit_id: String, kind: String, role: String, payload_impact: bool=false) -> Node:
     if not _sfx_live_3d() or _sfx_3d_owner.get_ref()!=owner or not is_instance_valid(_sfx):
         return null
-    if role not in ["mlrs","mobile_aa"] or kind not in ["move","attack"] or unit_id.is_empty():
+    if role not in ["mlrs","mobile_aa","patrol","fighter","bomber","corvette","landing_ship"] or kind not in ["move","attack"] or unit_id.is_empty():
+        return null
+    if (payload_impact and (role!="bomber" or kind!="attack")) or (role=="bomber" and kind=="attack" and not payload_impact) or (role=="landing_ship" and kind=="attack"):
         return null
     for i in range(_sfx_3d_receipts.size()-1,-1,-1):
         var receipt: Dictionary=_sfx_3d_receipts[i]
         if receipt.get("id")==unit_id and receipt.get("kind")==kind and receipt.get("role")==role and not bool(receipt.get("native",false)):
             receipt["native"]=true
+            receipt["payload_impact"]=payload_impact
             return _sfx
     return null
 
@@ -866,8 +869,9 @@ func _play_sfx_receipt(receipt: Dictionary) -> void:
         # Retain public target damage/counterfire; only the accepted native
         # launch replaces the generic weapon report.
         var native: bool=bool(receipt.get("native",false))
-        var impact_delay: float=0.38 if native and receipt.get("role")=="mlrs" else 0.16
-        _sfx.play_receipt(receipt["effect"],native,impact_delay)
+        var payload: bool=bool(receipt.get("payload_impact",false))
+        var impact_delay: float=0.55 if payload else (0.38 if native and receipt.get("role")=="mlrs" else (0.28 if native and receipt.get("role") in ["fighter","corvette"] else 0.16))
+        _sfx.play_receipt(receipt["effect"],native,impact_delay,payload)
 
 func _flush_sfx_receipts() -> void:
     _sfx_flush_scheduled=false
