@@ -7,6 +7,7 @@ const Roles=preload("res://scripts/core/UnitRoles.gd")
 const Arsenal=preload("res://scripts/core/ModernArsenal.gd")
 const Identity=preload("res://scripts/ui/FactionIdentity.gd")
 const Art=preload("res://scripts/ui/A06TransportHelicopterV1.gd")
+const Motion=preload("res://scripts/ui/A06BattleMotion.gd")
 var failures:int=0
 
 func _initialize()->void:
@@ -104,6 +105,11 @@ func _run()->void:
     var air:=read_model(scene,"T5")
     check(ground!=null and air!=null and air.position.y>ground.position.y+1.0,"air above ground on shared cell")
     check(state==before,"battle rendering and inspection are read-only")
+    var controller:=scene.get_node_or_null("A06_AccionesBatalla") as Motion
+    check(controller!=null and not controller.active(),"one scene-owned controller")
+    if controller!=null:
+        check(not controller.play("T0","attack",Vector3.ZERO,Vector2i.ONE),"no transport weapon playback")
+        check(not controller.play("dead","move",Vector3.ZERO,Vector2i.ONE),"no dead actor playback")
     scene.free()
 
     for viewer in [0,1]:
@@ -119,6 +125,8 @@ func _run()->void:
         check(read_model(fog_scene,"own")!=null and read_model(fog_scene,"hidden")==null,"hidden enemy receives no actor")
         var fog_stats:Dictionary=fog_scene.get_meta("render_stats",{}).get("units",{})
         check(fog_stats.get("a06_visible")==1 and fog_stats.get("a06_lod8")==1,"hidden unit consumes no detail slot")
+        var fog_motion:=fog_scene.get_node_or_null("A06_AccionesBatalla") as Motion
+        check(fog_motion!=null and not fog_motion.play("hidden","move",Vector3.ZERO,Vector2i.ONE),"no hidden actor playback")
         check(fog==frozen,"fog state unchanged")
         fog_scene.free()
     var moving:Dictionary=Roles.make_unit("move",0,Vector2i(2,2),"transport_heli")
@@ -136,6 +144,24 @@ func _run()->void:
             root.add_child(battle)
             var aircraft:=read_model(battle,"move")
             check(aircraft!=null and aircraft.get_meta("cell")==Vector2i(3,3),"committed cell visually reproduced")
+            var motion:=battle.get_node_or_null("A06_AccionesBatalla") as Motion
+            check(motion!=null,"confirmed movement controller")
+            if aircraft!=null and motion!=null:
+                var destination:Vector3=aircraft.position
+                var initial_rotation:Vector3=aircraft.rotation
+                var origin:Vector3=Terrain.world_at(Vector2i(2,2))
+                origin.y=destination.y
+                var rotor:=aircraft.get_node("Airframe/MainRotor") as Node3D
+                var initial_rotor:Vector3=rotor.rotation
+                check(not motion.play("move","move",origin+Vector3(0.5,0,0),Vector2i.ONE),"stale origin rejected")
+                check(motion.play("move","move",origin,Vector2i.ONE),"confirmed real actor playback")
+                check(aircraft.position.is_equal_approx(origin) and motion.active(),"starts at old public cell")
+                motion.advance(Motion.MOVE_TIME*0.37)
+                check(aircraft.position.distance_to(origin)>0.01 and aircraft.position.distance_to(destination)>0.01,"visible interpolated flight")
+                check(not rotor.rotation.is_equal_approx(initial_rotor),"actual rotor motion")
+                motion.advance(Motion.MOVE_TIME)
+                check(not motion.active() and not aircraft.has_meta(Motion.FLAG),"playback retired")
+                check(aircraft.position.is_equal_approx(destination) and aircraft.rotation.is_equal_approx(initial_rotation) and rotor.rotation.is_equal_approx(initial_rotor),"exact committed transform restoration")
             check(current==snapshot,"postmove state unchanged")
             battle.free()
     if failures==0:print("PASS A06 TACTICAL REPRESENTATION: fleet, 2 fog viewers, unarmed role and committed air movement")

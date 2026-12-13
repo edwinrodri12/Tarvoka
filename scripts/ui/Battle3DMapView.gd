@@ -1533,7 +1533,8 @@ func _confirm_3d_order() -> void:
     if order_kind in ["move","attack","attack_camp"]:
         for item in _state_snapshot.get("units",[]):
             if item is Dictionary and str(item.get("id",""))==command_id and (
-                    str(item.get("role","")) in ["mlrs","mobile_aa","fighter","patrol","bomber"]) and (
+                    str(item.get("role","")) in ["mlrs","mobile_aa","fighter","patrol","bomber","transport_heli"]) and (
+                    str(item.get("role",""))!="transport_heli" or order_kind=="move") and (
                     order_kind!="attack_camp" or str(item.get("role",""))=="bomber") and (
                     int(item.get("faction",-1))==_viewing_side) and (
                     int(item.get("hp",0))>0):
@@ -1542,9 +1543,9 @@ func _confirm_3d_order() -> void:
                 var target_cell: Vector2i=order.get("cell",Vector2i.ZERO)
                 var origin_world: Vector3=Terrain.world_at(item["pos"])+Vector3(
                     0,Terrain.height_at(_cells,item["pos"])+(-0.07 if is_patrol else 0.43),0)
-                if str(item.get("role","")) in ["fighter","bomber"]:
+                if str(item.get("role","")) in ["fighter","bomber","transport_heli"]:
                     var aircraft: Node3D=_scene.find_child("Unidad3D_"+command_id,false,false) as Node3D if _scene!=null else null
-                    var marker: String="a08_revision" if str(item.get("role",""))=="bomber" else "fighter_art_revision"
+                    var marker: String=str({"bomber":"a08_revision","fighter":"fighter_art_revision","transport_heli":"tarvoka_a06_transport_v1"}[str(item.get("role",""))])
                     if aircraft==null or not aircraft.has_meta(marker):
                         break
                     # Take the authoritative old cell altitude, not a transient pose.
@@ -1651,6 +1652,8 @@ func _confirm_3d_order() -> void:
                     action_name="M01_AccionesBatalla"
                 elif str(visual["role"])=="bomber":
                     action_name="A08_AccionesBatalla"
+                elif str(visual["role"])=="transport_heli":
+                    action_name="A06_AccionesBatalla"
                 var actions: Node = _scene.find_child(action_name,true,false)
                 if actions!=null:
                     var origin: Vector2i=visual["before"]

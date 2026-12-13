@@ -18,6 +18,7 @@ const GuardEquipmentReview = preload("res://scripts/ui/InfantryGuardEquipmentRev
 const GuardFaceReview = preload("res://scripts/ui/InfantryGuardFaceFinish.gd")
 const RoadShore = preload("res://scripts/ui/TerrainStudioRoadShore3D.gd")
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
+const A06Motion = preload("res://scripts/ui/A06BattleMotion.gd")
 const InfantryBarracks = preload("res://scripts/ui/InfantryBarracksBattle3D.gd")
 const ArmoredWorkshop = preload("res://scripts/ui/ArmoredWorkshopBattle3D.gd")
 const ArmoredWorkshopLOD = preload("res://scripts/ui/ArmoredWorkshopBattleLOD.gd")
@@ -2323,6 +2324,14 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
         counters["g13_v70_visual_actions"] = true
     else:
         counters["g13_v70_visual_actions"] = false
+    if int(counters["units"].get("a06_visible",0))>0:
+        var transport_actions:=A06Motion.new()
+        transport_actions.cell_span=CELL
+        transport_actions.name="A06_AccionesBatalla"
+        scene.add_child(transport_actions)
+        counters["a06_visual_actions"]=true
+    else:
+        counters["a06_visual_actions"]=false
     if int(counters["units"].get("bomber_visible",0))>0:
         var bomber_actions:=BomberActions.new()
         bomber_actions.cell_span=CELL
