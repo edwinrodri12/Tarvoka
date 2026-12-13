@@ -809,3 +809,22 @@ are absent. Keep these exact ARM64 APKs for a disposable genuine ARM64
 device/emulator only; they use the production package identifier and
 must never replace a player's installation. Consider x86_64 16 KiB
 emulation as additional, not equivalent ARM64, evidence.
+
+
+### ARM64 API 21 additional import evidence — 13 December 2026
+
+Run 49088186007/job 150998447836 SUCCESS, exact checkout
+4760f2cfd064f75665436bcac9f2971e1dda059a. Artifact 16665343746
+independently downloaded; seven entries, CRC intact, ZIP SHA256
+fa1d6449e271206b2c93be99bf9e00c2158e7b0b3d62cd67877b0fd82674c3ce.
+The actual NDK metadata identifies r28b/28.1.13356709. The archived
+API21 AArch64 libc.so stub report pins
+ceb92fbf3e0ccd987ef6e811957a9ebc55a03b9e520856e5b4aeeb77e837c17e;
+its readelf output independently confirms all six exported
+@@LIBC functions: fdopendir, fputwc, getwc, openat, ungetwc, unlinkat.
+Twelve host unittest methods passed in that CI job. Native linkage
+receipt PASS, same 595/570 strong import counts as prior local replay.
+The artifact contains the header and symbol table, not the stub
+binary itself; independent verification here covers those archived
+records rather than rerunning readelf on the NDK stub. No complete
+minimum-SDK/runtime claim.
