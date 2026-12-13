@@ -611,3 +611,28 @@ Production main unchanged, no new build, no signed commercial AAB,
 no runtime certification. The exact original APK hashes remain the
 basis of any subsequent device check. Existing queued workflows
 were not modified or restarted.
+
+
+### Concurrent main update and safe resumption — 13 December 2026
+
+During final verification, main advanced independently from
+152393b8dd1d9369fa3798370fb965f15c036dbf to
+44745272b900d11a8b938542c2e4030b83b301d4 (two commits, A08 V1.11.0
+integration #1756). No main write by this Android session.
+GitHub compare lists 111 changed paths in the concurrent update;
+intersection with #1748's 22 paths, the commercial branch's 36 paths,
+x86 trial's 37 paths, 4.6.3 trial's seven paths and ARM64 trial's
+31 paths is empty (all compared against prior main). This is only
+a file-level overlap check, not semantic integration certification.
+The new A08 production facade and UnitModels3D now depend on the
+approved A08 composition scripts; do not blanket-exclude A08 review
+names from Android packaging. No A08 edits or new art sign-off.
+
+#1748 still draft at 7fd32cc6. Its currently recorded merge ref
+5c6281ad and all existing artifacts relate to old base 152393b8.
+Do not reuse these as evidence of the new combined tree. After
+existing lifecycle jobs finish, reconcile against current main
+preserving A08 and other concurrent changes; require fresh combined
+tree certification before integration. x86/native and 4.6.3 trials
+remain intentional historical comparisons, not current main builds.
+PR comment 7669489609 records binary variability diagnosis.
