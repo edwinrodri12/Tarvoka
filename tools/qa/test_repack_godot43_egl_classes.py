@@ -6,6 +6,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 import repack_godot43_egl_classes as gl
 
 
@@ -77,6 +78,34 @@ class SpliceTests(unittest.TestCase):
             self.assertEqual(row["removed"],["old.smali"])
             self.assertEqual(row["added"],["new.smali"])
             self.assertEqual(row["mismatches"],[])
+
+    def test_pinned_default_boolean_only(self):
+        name=gl.KNOWN_DEFAULT["name"]
+        before=b".class public Lfixture;\n"+gl.EXPLICIT_FALSE+b".method public run()V\n.end method\n"
+        after=before.replace(gl.EXPLICIT_FALSE,gl.IMPLICIT_FALSE)
+        self.assertFalse(gl.known_static_default(name,before,after))
+        pin=dict(name=name,before_sha256=gl.sha(before),after_sha256=gl.sha(after))
+        with patch.object(gl,"KNOWN_DEFAULT",pin):
+            self.assertEqual(gl.verify_roundtrip({name:before},{name:after}),[pin])
+            for altered in (after.replace(b"run()V",b"run()I"),after+b"# extra\n",
+                            before.replace(b"false",b"true")):
+                with self.subTest(altered=altered),self.assertRaisesRegex(ValueError,"round-trip differs"):
+                    gl.verify_roundtrip({name:before},{name:altered})
+            with self.assertRaisesRegex(ValueError,"round-trip differs"):
+                gl.verify_roundtrip({"other.smali":before},{"other.smali":after})
+            with self.assertRaisesRegex(ValueError,"round-trip differs"):
+                gl.verify_roundtrip({name:after},{name:before})
+
+    def test_known_default_cannot_hide_other_difference(self):
+        name=gl.KNOWN_DEFAULT["name"];before=gl.EXPLICIT_FALSE;after=gl.IMPLICIT_FALSE
+        pin=dict(name=name,before_sha256=gl.sha(before),after_sha256=gl.sha(after))
+        with patch.object(gl,"KNOWN_DEFAULT",pin),tempfile.TemporaryDirectory() as tmp:
+            out=Path(tmp)/"diagnostics"
+            with self.assertRaisesRegex(ValueError,"round-trip differs"):
+                gl.verify_roundtrip({name:before,"other":b"old"},{name:after,"other":b"new"},out)
+            row=json.loads((out/"report.json").read_text())
+            self.assertEqual(row["known_default_equivalences"],[pin])
+            self.assertEqual([r["name"] for r in row["mismatches"]],["other"])
 
     def test_write_keeps_other_dex_and_original_native(self):
         with tempfile.TemporaryDirectory() as tmp:

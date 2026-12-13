@@ -24,6 +24,20 @@ from patch_godot43_egl_surface import inventory, dex_entries, nondex_entries, si
 PREFIX="Lorg/godotengine/godot/gl/GLSurfaceView"
 MARKER=b"TARVOKA_EGL_QA"
 API="23"  # historical APK uses DEX035
+# Exact archived mismatch (run 49082137579, artifact 16663963811).
+# AOSP DEX static_values_off: omitted static fields get type-appropriate 0/null.
+# VALUE_BOOLEAN 0 is false. Do not generalize this exception to any other class.
+KNOWN_DEFAULT = dict(name="org/godotengine/godot/utils/GLUtils.smali",
+    before_sha256="f10ae56e572276b9cd13bdbd059ed97bd6a23af7ff033904aa644d5474fb67d9",
+    after_sha256="9b0df71d43c03d07b39b9f60bf66862407748cee3d3b6732e03cb3a96db8922c")
+EXPLICIT_FALSE = b".field public static final DEBUG:Z = false\n"
+IMPLICIT_FALSE = b".field public static final DEBUG:Z\n"
+
+
+def known_static_default(name, before, after):
+    return (name == KNOWN_DEFAULT["name"] and sha(before) == KNOWN_DEFAULT["before_sha256"]
+            and sha(after) == KNOWN_DEFAULT["after_sha256"] and before.count(EXPLICIT_FALSE) == 1
+            and before.replace(EXPLICIT_FALSE, IMPLICIT_FALSE, 1) == after)
 
 
 def class_descriptors(data):
@@ -182,7 +196,7 @@ def repack(historical,stock,patched,cp,control_out,patched_out):
             disassemble(cp,file,root/(label+"-verify"))
         verify_control=listing(root/"control-verify");verify_patch=listing(root/"new-verify")
         require(set(original)==set(verify_control)==set(verify_patch),"Reassembled smali inventory changed")
-        require(all(original[n]==verify_control[n] for n in original),"Control round-trip changed class definitions")
+        equivalent_defaults=verify_roundtrip(original,verify_control)
         require(all(verify_control[n]==verify_patch[n] for n in original if n not in names),
                 "Non-GL class changed during splice")
         require(all(verify_patch[n]==patched_gl[n] for n in names),"Patched GL round-trip differs")
@@ -194,15 +208,18 @@ def repack(historical,stock,patched,cp,control_out,patched_out):
                     patched_target_sha256=sha(new_bytes),control_unsigned_sha256=control_sha,
                     patched_unsigned_sha256=patched_sha,gl_classes=sorted(group),
                     unchanged_target_classes=len(original)-len(names),unchanged_other_dex=len(hist)-1,
+                    historical_control_default_equivalences=equivalent_defaults,
                     historical_nondex_entries=len(nondex_entries(inventory(historical.read_bytes()))),
                     scope="QA class splice; no production template or hardware certification")
 
 
 def verify_roundtrip(original, rebuilt, diagnostics=None):
-    """Keep exact differences for diagnosis; never relax the identity gate."""
+    """Allow only the pinned default-boolean equivalence; preserve all other differences."""
     removed=sorted(set(original)-set(rebuilt))
     added=sorted(set(rebuilt)-set(original))
-    mismatches=sorted(n for n in set(original)&set(rebuilt) if original[n]!=rebuilt[n])
+    changed=sorted(n for n in set(original)&set(rebuilt) if original[n]!=rebuilt[n])
+    equivalents=[dict(KNOWN_DEFAULT) for n in changed if known_static_default(n,original[n],rebuilt[n])]
+    mismatches=[n for n in changed if not known_static_default(n,original[n],rebuilt[n])]
     if diagnostics is not None and (removed or added or mismatches):
         diagnostics=Path(diagnostics)
         diagnostics.mkdir(parents=True,exist_ok=False)
@@ -218,9 +235,10 @@ def verify_roundtrip(original, rebuilt, diagnostics=None):
             (diagnostics/(stem+".diff")).write_bytes(delta)
             rows.append(dict(name=name,stem=stem,before_sha256=sha(before),after_sha256=sha(after),diff_sha256=sha(delta)))
         (diagnostics/"report.json").write_text(json.dumps(dict(schema=1,status="FAIL",
-            removed=removed,added=added,mismatches=rows),indent=2)+"\n")
+            removed=removed,added=added,mismatches=rows,known_default_equivalences=equivalents),indent=2)+"\n")
     require(not removed and not added,"Preflight smali inventory changed")
     require(not mismatches,"Historical round-trip differs: "+repr(mismatches[:10]))
+    return equivalents
 
 
 def preflight(historical,cp,diagnostics=None):
@@ -235,9 +253,10 @@ def preflight(historical,cp,diagnostics=None):
         require(class_descriptors(result.read_bytes())==class_descriptors(dex[target]),"Preflight class inventory changed")
         disassemble(cp,result,root/"verify")
         a,b=listing(root/"source"),listing(root/"verify")
-        verify_roundtrip(a,b,diagnostics)
+        equivalents=verify_roundtrip(a,b,diagnostics)
         return dict(schema=1,status="PASS",target_dex=target,classes=len(a),
-                    historical_sha256=sha(historical.read_bytes()),roundtrip_sha256=sha(result.read_bytes()))
+                    historical_sha256=sha(historical.read_bytes()),roundtrip_sha256=sha(result.read_bytes()),
+                    known_default_equivalences=equivalents)
 
 
 def compare(historical,control,patched):
