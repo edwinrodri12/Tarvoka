@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 from review_m03_cross_proof import need, read_zip, digest, commit
 from verify_m03_android_live_board import audit as audit_runtime, FRAMES
+from prepare_m03_android_live_board import prepare, authored_revision
 
 PKG="com.edwinrodri12.tarvoka.m03liveboardqa"
 APK="build/TARVOKA-m03-live-board-qa.apk"
@@ -54,6 +55,34 @@ def verify_report(raw,expected):
     need(len(lines)==2 and lines[1]==PASS,"report inventory")
     need(json.loads(lines[0])==expected,"report differs from independent replay")
 
+ADAPTER="tools/prepare_m03_android_live_board.py"
+GENERATED={"qa_android_m03_live_board/runner.gd","qa_android_m03_live_board/runner.tscn"}
+STAGED={"adapter.sha256","generated.sha256","expected-revision.txt"}
+
+def staged_revision(a,source):
+    found=STAGED.intersection(a)
+    if not found:
+        return "1.39",None
+    need(found==STAGED,"incomplete staged runner evidence")
+    adapter=manifest(a["adapter.sha256"],{ADAPTER})
+    expected=adapter[ADAPTER]
+    need(sha((source/ADAPTER).read_bytes())==expected,"original adapter source hash")
+    # Require the replay implementation to be the same deterministic adapter.
+    need(sha(Path(__file__).with_name("prepare_m03_android_live_board.py").read_bytes())==expected,"replay adapter differs")
+    revision=authored_revision((source/"scripts/ui/M03CorvetteV1.gd").read_text())
+    need(a["expected-revision.txt"]==(revision+"\n").encode(),"independent authored revision receipt")
+    generated=manifest(a["generated.sha256"],GENERATED)
+    with tempfile.TemporaryDirectory() as temp:
+        root=Path(temp)
+        need(prepare(source/"scripts/ui/M03CorvetteV1.gd",
+                     source/"tests/android_m03_live_board/runner.gd",
+                     source/"tests/android_m03_live_board/runner.tscn",
+                     root/"qa_android_m03_live_board",root/"revision.txt")==revision,"staged revision replay")
+        for path,h in generated.items():
+            need(sha((root/path).read_bytes())==h,"generated runner SHA "+path)
+        need((root/"revision.txt").read_bytes()==a["expected-revision.txt"],"regenerated revision receipt")
+    return revision,dict(adapter_sha256=expected,generated_sha256=generated,revision=revision)
+
 def audit(path,expected_sha,source,expected_commit):
     need(digest(expected_sha) and sha(path.read_bytes())==expected_sha,"archive SHA256")
     a=read_zip(path)
@@ -62,6 +91,7 @@ def audit(path,expected_sha,source,expected_commit):
     rows=manifest(a["source.sha256"],SOURCES)
     for name,value in rows.items():
         need(sha((source/name).read_bytes())==value,"source hash "+name)
+    revision,staged=staged_revision(a,source)
     apk=device(a)
     need({n for n in a if n.startswith(("runtime/","requests/"))}==REPLAY-{"adb-taps.txt"},"exact request and runtime inventory")
     with tempfile.TemporaryDirectory() as temp:
@@ -70,9 +100,12 @@ def audit(path,expected_sha,source,expected_commit):
             target=root/name
             target.parent.mkdir(parents=True,exist_ok=True)
             target.write_bytes(a[name])
-        result=audit_runtime(root)
+        result=audit_runtime(root,revision)
     verify_report(a["independent.json.log"],result)
-    return dict(archive_sha256=expected_sha,source_commit=actual,source_files=len(rows),device_api=33,device_abi="x86_64",apk_sha256_receipt=apk,apk_bytes_included=False,device_screenshots=7,report=result)
+    report=dict(archive_sha256=expected_sha,source_commit=actual,source_files=len(rows),device_api=33,device_abi="x86_64",apk_sha256_receipt=apk,apk_bytes_included=False,device_screenshots=7,report=result)
+    if staged is not None:
+        report["staged_runner"]=staged
+    return report
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
