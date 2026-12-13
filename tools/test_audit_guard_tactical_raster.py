@@ -13,7 +13,7 @@ BOX = [10, 10, 50, 50]
 
 
 class AuditTests(unittest.TestCase):
-    def make(self, *, restore=False, outside=False, extra=False, replay=False, mutation=None, duplicate=False, missing=None, failures=0, no_change=False, peer_receipt=False, diagnostics=False, public_change=False, first=False, first_restore=False, first_outside=False):
+    def make(self, *, restore=False, outside=False, extra=False, replay=False, mutation=None, duplicate=False, missing=None, failures=0, no_change=False, peer_receipt=False, diagnostics=False, public_change=False, first=False, first_restore=False, first_outside=False, peer_change=False, depth=False):
         a = Image.new("RGBA", SIZE, (5, 7, 9, 255))
         b = a.copy()
         if not no_change:
@@ -24,6 +24,8 @@ class AuditTests(unittest.TestCase):
         if restore:
             c.putpixel((15, 15), (5, 7, 9, 254))
         proof = {**measure(a, b, BOX), "actor_bbox": BOX, "width": 640, "height": 400, "exact_restore": not restore}
+        if depth:
+            proof["depth_clip"] = {"near": .05, "far": 72.0, "default_far": 4000.0, "board_dims": [10, 12]}
         r = {"source_commit": SHA, "failures": failures, "map": proof}
         images = dict(zip(BASE, (a, b, c)))
         if extra:
@@ -48,6 +50,8 @@ class AuditTests(unittest.TestCase):
                 returned.putpixel((15, 15), (5, 7, 9, 254))
             if first_outside:
                 active.putpixel((0, 0), (5, 7, 9, 254))
+            if peer_change:
+                peer.putpixel((15, 15), (5, 7, 9, 254))
             images.update(zip(FIRST, (active, returned, peer)))
             proof["initial_transaction"] = {"activation": measure(a, active, BOX), "restoration": measure(a, returned, BOX), "unmodified_peer": measure(a, peer, BOX), "same_resources": True, "root_equal": True, "banks_released": True, "exact_restore": not first_restore}
             proof["ray_samples"] = []
@@ -175,6 +179,41 @@ class AuditTests(unittest.TestCase):
     def test_initial_ray_lie(self):
         with self.assertRaisesRegex(ValueError, "ray pixel receipt mismatch"):
             audit(self.make(first=True, restore=True, mutation=lambda r: r["map"]["ray_samples"][0].update(pixel=[16, 16])), SHA)
+
+    def test_depth_clip_exact(self):
+        r = audit(self.make(first=True, depth=True), SHA, require_depth_clip=True)
+        self.assertTrue(r["passed"])
+        self.assertTrue(r["depth_peer_exact"])
+        self.assertEqual(r["depth_clip"]["far"], 72.0)
+
+    def test_depth_peer_drift_blocks_candidate(self):
+        r = audit(self.make(first=True, depth=True, peer_change=True), SHA)
+        self.assertTrue(r["initial_transaction_passed"])
+        self.assertFalse(r["depth_peer_exact"])
+        self.assertFalse(r["passed"])
+
+    def test_historical_peer_drift_remains_diagnostic(self):
+        r = audit(self.make(first=True, peer_change=True), SHA)
+        self.assertTrue(r["passed"])
+        self.assertIsNone(r["depth_peer_exact"])
+        self.assertEqual(r["initial_transaction"]["unmodified_peer"]["changed_pixels"], 1)
+
+    def test_depth_clip_required(self):
+        with self.assertRaisesRegex(ValueError, "missing depth clip"):
+            audit(self.make(first=True), SHA, require_depth_clip=True)
+
+    def test_depth_clip_requires_peer(self):
+        with self.assertRaisesRegex(ValueError, "requires independent peer"):
+            audit(self.make(depth=True), SHA)
+
+    def test_invalid_depth_values(self):
+        for field, value in [("near", True), ("far", float("nan")), ("far", 4000.0), ("far", 31.0), ("near", 80.0), ("board_dims", [0, 12]), ("board_dims", [True, 12])]:
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                audit(self.make(first=True, depth=True, mutation=lambda r: r["map"]["depth_clip"].update({field: value})), SHA)
+
+    def test_null_depth_clip_rejected(self):
+        with self.assertRaisesRegex(ValueError, "invalid depth clip receipt"):
+            audit(self.make(first=True, mutation=lambda r: r["map"].update(depth_clip=None)), SHA)
 
     def test_missing_replay(self):
         with self.assertRaises(ValueError): audit(self.make(extra=True, missing=EXTRA[0]), SHA)

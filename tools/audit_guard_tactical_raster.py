@@ -61,7 +61,21 @@ def measure(a, b, region):
             "changed_bbox": list(box) if box else None}
 
 
-def audit(path, source):
+def depth_clip_receipt(m, required):
+    if "depth_clip" not in m:
+        require(not required, "missing depth clip receipt")
+        return None
+    clip = m["depth_clip"]
+    require(isinstance(clip, dict), "invalid depth clip receipt")
+    near, far, default = (clip.get(key) for key in ("near", "far", "default_far"))
+    require(all(type(v) in (int, float) and math.isfinite(v) for v in (near, far, default)), "invalid depth clip values")
+    require(0 < near < far < default and far >= 32, "depth clip did not improve precision")
+    dims = clip.get("board_dims")
+    require(isinstance(dims, list) and len(dims) == 2 and all(type(v) is int and v > 0 for v in dims), "invalid depth clip board dimensions")
+    return clip
+
+
+def audit(path, source, *, require_depth_clip=False):
     require(isinstance(source, str) and re.fullmatch(r"[0-9a-f]{40}", source), "full source SHA required")
     with ZipFile(path) as z:
         folder = locate(z, BASE[0])
@@ -69,6 +83,7 @@ def audit(path, source):
         require(r.get("source_commit") == source, "source mismatch")
         require(type(r.get("failures")) is int and r["failures"] >= 0, "invalid failure count")
         m = r["map"]
+        depth = depth_clip_receipt(m, require_depth_clip)
         region = m["actor_bbox"]
         require(isinstance(region, list) and len(region) == 4 and all(type(v) is int for v in region), "invalid actor bbox")
         x0, y0, x1, y1 = region
@@ -147,14 +162,19 @@ def audit(path, source):
                         require(isinstance(hit.get("part"), str) and hit["part"] and type(distance) in (int, float) and math.isfinite(distance) and distance >= 0, "invalid ray hit")
                         distances.append(distance)
                     require(distances == sorted(distances), "unsorted ray hits")
+        # The old unmodified-peer sample was diagnostic only. A claimed
+        # precision candidate must also reproduce that untouched control.
+        require(depth is None or first is not None, "depth clip requires independent peer evidence")
+        depth_passed = None if depth is None else first["unmodified_peer"]["changed_pixels"] == 0
         passed = (r["failures"] == 0 and changed["changed_pixels"] >= 64 and changed["outside_actor"] == 0
                   and restored["changed_pixels"] == 0 and (same is None or all(v["changed_pixels"] == 0 for v in same.values()))
                   and (replay is None or (all(v["changed_pixels"] == 0 for v in replay.values())
                        and structure["root_equal"] and structure["ground_equal"] and not structure["node_differences"]))
-                  and (first is None or initial_passed))
+                  and (first is None or initial_passed) and (depth is None or depth_passed))
         return {"source_commit": source, "native_failures": r["failures"], "activation": changed,
                 "cross_build_restore": restored, "same_scene_replay": same, "passed": passed,
                 "diagnostic_replay": replay, "restored_structure": m.get("restored_structure"),
+                "depth_clip": depth, "depth_peer_exact": depth_passed,
                 "initial_transaction": first, "initial_transaction_passed": initial_passed, "ray_samples": m.get("ray_samples"),
                 "frame_sha256": {n: hashlib.sha256(read_named(z, folder, n)).hexdigest() for n in BASE + (EXTRA if same is not None else ()) + (tuple(name for name, _ in REPLAY.values()) if replay is not None else ()) + (FIRST if first is not None else ())}}
 
@@ -163,9 +183,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("artifact")
     parser.add_argument("--source", required=True)
+    parser.add_argument("--require-depth-clip", action="store_true")
     args = parser.parse_args(argv)
     try:
-        result = audit(args.artifact, args.source)
+        result = audit(args.artifact, args.source, require_depth_clip=args.require_depth_clip)
     except (BadZipFile, OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as exc:
         print(json.dumps({"error": str(exc), "passed": False}), file=sys.stderr)
         return 2
