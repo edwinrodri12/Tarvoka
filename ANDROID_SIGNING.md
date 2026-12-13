@@ -562,6 +562,87 @@ unittest (incluidos tres nuevos), cuatro suites Godot reales y
 siete archivos simulados de jugador sin cambios. Otros workflows
 pendientes de validación.
 
+### Corte de QA Android — 13 diciembre 2026
+
+El PR #1730 quedó integrado en `fc0594315`, después de 12/12
+workflows, 5/5 jobs Android y auditoría 49065312413. El runner común
+conserva diagnóstico de timeout y falla incluso si existe un PASS
+parcial. No cambia el juego.
+
+**Órdenes tácticas reales:** [run 49067790565](https://github.com/edwinrodri12/Tarvoka/actions/runs/49067790565)
+del PR #1732, head `18b23f1c`, 5/5 workflows. APK histórica
+`854846c77e613c9e1018580c69a61e427c7506daa0feeb1a4b07e56e21b4026e`.
+Referencia `a56c4180388b739c6bec6ad6b128095cc390fcfe3da37e0e173df6c55b4e67f6`.
+Artifact 16656849927, 149 entradas, CRC íntegro, SHA-256
+`0598f485c73e1d8239f1ebe4a4d8fbc79e09c220266ca7ba45db8e048fa55dd5`.
+Descargado y comprobado: 14 taps, 15 checkpoints SHA exactos,
+12 PNG finales, ningún slot manual, PID 6593 (inicio/reanudación)
+→7891 (cold). A (1,2)→(2,2), B (1,5)→(2,5); X/Y sin cambios.
+Preview/cancelación no escriben autosave; imagen pending A antes/después
+de HOME idéntica byte por byte; cold descarta preview B sin confirmación.
+Estados: baseline `1a3e3a6b2a5bf09da052755575eab69977de9ee4b44ad766194a02e390caf471`,
+A `ed18a37a534b4ff9361436a57b188097b4ee0d250f5e2e1b4f299537a8f63b04`,
+B `6d37ff4fa5efb9ec71f62a171636672a34a8af9cb1cec9d7c04f57be25245091`.
+Preflight de instalación espera broadcasts idle y tres muestras estables;
+no reinicia ni borra datos. Ejecución SwiftShader con un EGL_BAD_SURFACE
+durante pausa, recuperado. No demuestra ausencia universal del defecto.
+
+**Comparación EGL reproducible:** rama
+`faro/android-battle-failure-diagnostics-staged-20261213` @`2f53511c`,
+analizador y 6/6 tests locales, blobs exactos
+`2d9b4601a6048eaf1ece1874e37608f6677f4fa1`,
+`2fd27ca743b7b9646010441ac341ceaf3de2f404`.
+Seis ZIP originales, mismo PID y orden de logs validado, RGB completo
+de cada PNG (no sólo texto de rechazo):
+
+| Artifact | Contexto | Muestras negras | EGL respecto a OnResume | Recuperación |
+| --- | --- | ---: | --- | --- |
+| 16655424253 | batalla offline #1729 | 25/25 | después | FAIL |
+| 16656047308 | batalla normal #1729 | 25/25 | después | FAIL |
+| 16655629374 | órdenes #1732 anterior | 25/25 | después | FAIL |
+| 16655639517 | contraste SwiftShader #1734 | 0/2 | durante pausa | PASS |
+| 16655967629 | contraste Lavapipe #1734 | 0/2 | durante pausa | PASS |
+| 16656849927 | órdenes #1732 actual | 0/2 | durante pausa | PASS |
+
+Correlación de seis muestras; no causa demostrada ni certificación
+física. #1729 FAIL histórico permanece sin merge. #1734 no se fusiona
+como workflow permanente. #1737 experimental: Java/AAR y ambas
+plantillas Gradle compilan, pero run 49068350977 rechazó biblioteca
+nativa distinta de la histórica aunque el par tenía recursos iguales.
+ZIP 16658560788, CRC/SHA exacto
+`b046059b07b04fa174e3a593f1487f0d78277cbcc4aab94d06220576e19dc7bd`,
+18 entradas, parche 15 clases Java, transplant anterior no autorizado
+para runtime. APK histórica 16655976064: 4 DEX, GL group 19 clases
+en classes2.dex (212 clases totales), engine SHA
+`e22959e2b4ef7b4cb8a1da646a6586020ba64fe87ee20b5304128fd0e956e80d`.
+Nuevo aislamiento smali conserva bytes no-DEX históricos, los otros
+tres DEX y clases no GL en DEX objetivo; valida grupo/ABI, roundtrip
+y firma temporal. Runs 49076208697 y 49076505531 fallaron en CLI
+baksmali antes del runtime. Head `0017a35d` separa preflight de ida/vuelta
+histórica antes de compilar Java y usa aridad booleana separada.
+Run 49076858422 pendiente. No modificar motor de producción ni
+distribuir APK experimental.
+
+**Sucesor permanente:** [PR #1741](https://github.com/edwinrodri12/Tarvoka/pull/1741)
+head `95ae9540`, basado en main fc0594315, 17 archivos QA sin cambios
+de juego, incorpora suite de órdenes a una APK del checkout actual.
+Comparte gate de arranque, 47 checkpoints de red offline, evidencia
+cruda de PID/foco/actividad por toque/cuadro y auditor de cinco
+emuladores. Run 49076426022: 149/149 métodos preflight, referencias
+nativas de batalla y órdenes aprobadas, export limpia.
+Artifact build 16660695914 (10 entradas, CRC, SHA
+`36d385c23accabdfa05e51af3827d9a728b554b7887ce03f8a4b82aad5a07df7`).
+Artifact APK 16659569803 (8 entradas, CRC, SHA
+`f9fb18d0d77421a60ff150d29d70326bbfffe448ce1d45e9639dbe373c75f25e`).
+APK `c5d868feb0292c7bca5cd3fd1c8ba993784c3bc9af5ead8bc1dd1aedb9bd665d`,
+checkout `cef08e84cf20ccce8f844040545781ac9181d129`.
+1238 assets; ambos JSON de referencia fuera de APK, verificados
+directamente en ZIP. Referencia pending exacta a la histórica.
+Cinco emuladores y auditor pendientes al corte. No integrar hasta
+confirmar todos los jobs, capturas, inventarios y ausencia de solapes.
+Reconciliar rama de diagnóstico de fallos sólo después de resolver
+este candidato, sin sobrescribir la suite ya certificada.
+
 Recuperación de batalla activa demostrada en el escenario exacto anterior;
 no certifica la firma persistente, ARM64 físico, actualización en teléfono
 real o el conjunto de mapas/unidades.
