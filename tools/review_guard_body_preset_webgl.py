@@ -12,6 +12,24 @@ assert m['bundle_sha256']==r['bundle_sha256']==digest(p/'index.pck')
 assert m['guard_preset_replay_sha256']==digest(Path('tools/check_guard_body_preset_webgl.cjs'))
 assert m['guard_preset_audit_sha256']==digest(Path(__file__))
 assert [(x['width'],x['height'],x['mobile']) for x in r['rows']]==[(1280,720,False),(844,390,True)]
+# Independent exact piece names and layer membership; do not trust the
+# browser's baseline as the authority for its own inventory.
+owners={'FaccionCinturon':1,'V2_CorazaPectoralHermetica':16,'V2_MochilaOrganica':32,
+        'ReceptorFusil':8,'CulataFusil':8,'OpticaFusil':8,'V2_GuardamanosFusil':8}
+for side in (-1,1):
+    for stem,mask in [('Hombrera',2),('V2_Suela',4),('Rodillera',65),('BolsilloPierna',65),
+                      ('V2_MusloTaper',128),('V2_PantorrillaTaper',128),('V3_IdentidadRodillaMapa',256),
+                      ('V2_BotaMoldeada',512),('V2_PunteraProtegida',1024),
+                      ('V2_MangaCerrada',2048),('V2_AntebrazoCerrado',2048)]:
+        owners[f'{stem}_{side}']=mask
+assert len(owners)==29
+def resource_id(value):
+    return isinstance(value,str) and value.isascii() and value.isdecimal() and int(value)>0
+for key,file in {'guard_preset_sha256':'scripts/ui/InfantryGuardBodyPreset.gd',
+                 'guard_arm_sha256':'scripts/ui/InfantryGuardArmTextileReview.gd',
+                 'guard_studio_sha256':'scripts/ui/BastionStudioAdapter.gd',
+                 'guard_pointer_replay_sha256':'tools/check_guard_lower_face_webgl.cjs'}.items():
+    assert m[key]==digest(Path(file)),key
 steps=['original','full','restored','arm','mixed_full','mixed_restored','final']
 for row in r['rows']:
     w,h=row['width'],row['height']
@@ -27,7 +45,9 @@ for row in r['rows']:
     assert [x['triangles'] for x in frames]==[5508,5720,5508,5508,5720,5508,5508]
     original=frames[0]['resources']['parts']
     assert len(original)==29 and len({x['name'] for x in original})==29
-    assert {x['owner_mask'] for x in original}=={1,2,4,8,16,32,65,128,256,512,1024,2048}
+    assert {x['name']:x['owner_mask'] for x in original}==owners
+    assert len({x['id'] for x in original})==29 and resource_id(row['owner'])
+    serials={}
     pbr=2|4|8|16|32|64|128|512|2048
     images=[]
     for i,f in enumerate(frames):
@@ -46,6 +66,9 @@ for row in r['rows']:
         ids=set()
         for actual,prior in zip(resources['parts'],original):
             assert all(actual[k]==prior[k] for k in ('name','owner_mask','id','color')) and actual['opaque'] is True
+            assert all(resource_id(actual[k]) for k in ('id','mesh','material'))
+            assert len(actual['maps'])==3 and all(x=='' or resource_id(x) for x in actual['maps'])
+            assert type(actual['triangles']) is int and actual['triangles']>0
             ids.update(x for x in actual['maps'] if x)
             if not actual['owner_mask'] & f['mask']:assert actual==prior
             elif actual['owner_mask'] & f['mask'] & pbr:
@@ -55,6 +78,14 @@ for row in r['rows']:
         if i:
             q=f['receipt']
             assert q['actor']==row['owner'] and all(q[k] is True for k in ('accepted','same_actor','same_camera','same_viewport'))
+            arm=i in (3,6)
+            key='arm' if arm else 'preset'
+            assert type(q['serial']) is int and q['serial']>0
+            if key in serials:assert q['serial']==serials[key]+1
+            serials[key]=q['serial']
+            active=f['mask']==2048 if arm else f['preset_active']
+            assert q['requested'] is active and q['active'] is active
+            if not arm:assert q['before_mask']==frames[i-1]['mask'] and q['after_mask']==f['mask']
         else:assert f['receipt'] is None
     assert frames[1]['resources']==frames[4]['resources'] and frames[3]['resources']==frames[5]['resources']
     assert images[1].tobytes()==images[4].tobytes()

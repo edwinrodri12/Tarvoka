@@ -12,6 +12,9 @@ on:
       - 'scripts/ui/BastionStudioAdapter.gd'
       - '.github/workflows/guard-arm-textile-qa.yml'
   workflow_dispatch:
+concurrency:
+  group: guard-native-arm-${{ github.ref }}
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:

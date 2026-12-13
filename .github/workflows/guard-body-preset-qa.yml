@@ -2,7 +2,15 @@ name: TARVOKA Guard atomic full body preset
 on:
   push:
     branches: ['integration/guard-body-arm-20261213']
+    paths:
+      - 'scripts/ui/InfantryGuard*.gd'
+      - 'scripts/ui/BastionStudioAdapter.gd'
+      - 'tests/test_guard*.gd'
+      - '.github/workflows/guard-body-preset-qa.yml'
   workflow_dispatch:
+concurrency:
+  group: guard-native-body-${{ github.ref }}
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
