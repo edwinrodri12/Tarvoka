@@ -2615,8 +2615,11 @@ func _refresh_production_catalog() -> void:
 # Rendering visibility only: do not pause AI, alter orders, replace state,
 # toggle the compact HUD preference or change the saved battle.
 func _opaque_navigation_screens() -> Array:
-    return [home_menu,home_settings_menu,home_credits_menu,story_chapter_menu,
-        saved_matches_menu,skirmish_setup,faction_selector,unit_art_gallery,workshop_menu]
+    var screens: Array=[home_menu,home_settings_menu,home_credits_menu,story_chapter_menu,
+        saved_matches_menu,skirmish_setup,faction_selector,unit_art_gallery]
+    if is_instance_valid(workshop_menu):
+        screens.append(workshop_menu)
+    return screens
 
 func _sync_tactical_layout_visibility() -> void:
     if not is_instance_valid(main_layout):

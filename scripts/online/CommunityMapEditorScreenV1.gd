@@ -1,6 +1,7 @@
 extends Control
 # Offline authored-map editor. The host owns navigation and the shared library.
 signal back_requested
+signal offline_battle_ready(state: Dictionary)
 const Maps = preload("res://scripts/online/CommunityMapV1.gd")
 const Editor = preload("res://scripts/online/CommunityMapEditorV1.gd")
 const Library = preload("res://scripts/online/CommunityMapDraftStoreV1.gd")
@@ -20,6 +21,7 @@ var _seat: OptionButton
 var _role: OptionButton
 var _drafts: OptionButton
 var _fog: CheckButton
+var _starter: OptionButton
 var _status: Label
 var _confirm: ConfirmationDialog
 var _pending := ""
@@ -92,6 +94,8 @@ func _ready() -> void:
     panel.add_child(_drafts)
     _button(panel,"Abrir mapa guardado",func(): _ask("load"))
     _button(panel,"Validar batalla",_preview)
+    _starter=_options(panel,["Inicia jugador 1","Inicia jugador 2"])
+    _button(panel,"Jugar mapa local",_play_local)
     _status = Label.new()
     _status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     root.add_child(_status)
@@ -198,6 +202,14 @@ func _perform_pending() -> void:
     _last_saved = _editor.export_document() if action=="load" else ""
     _refresh()
     _status.text = "Mapa abierto."
+
+func _play_local() -> void:
+    var battle: Dictionary=_editor.preview(_starter.selected)
+    if battle.is_empty():
+        _status.text="El mapa no produce un estado táctico válido."
+        return
+    _status.text="Mapa listo para iniciar una batalla local."
+    offline_battle_ready.emit(battle)
 
 func _preview() -> void:
     var battle: Dictionary = _editor.preview()

@@ -52,6 +52,7 @@ func _open_editor(id: String) -> void:
         return
     _editor=next
     _editor.back_requested.connect(_return_to_workshop)
+    _editor.offline_battle_ready.connect(_forward_editor_battle)
     _workshop.hide()
     add_child(_editor)
 
@@ -73,6 +74,14 @@ func _restore_workshop() -> void:
 func _forward_battle(state: Dictionary) -> void:
     if _navigation_pending or is_instance_valid(_editor) or not is_instance_valid(_workshop) or not _workshop.visible:
         return
+    _emit_validated_battle(state)
+
+func _forward_editor_battle(state: Dictionary) -> void:
+    if _navigation_pending or not is_instance_valid(_editor) or not _editor.visible:
+        return
+    _emit_validated_battle(state)
+
+func _emit_validated_battle(state: Dictionary) -> void:
     # Validate/clone rather than letting a receiver mutate the library state.
     var encoded := Codec.encode(state)
     if encoded.is_empty():
