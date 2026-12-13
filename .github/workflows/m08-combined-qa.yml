@@ -1,0 +1,85 @@
+name: TARVOKA M08 combined candidate QA
+on:
+  push:
+    branches: [integration/m08-v12-combined-20261213]
+    paths:
+      - 'scripts/ui/M08*.gd'
+      - 'scripts/ui/BattleTerrain3D.gd'
+      - 'tests/test_m08*.gd'
+      - '.github/workflows/m08-combined-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  combined:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Godot 4.3
+        run: |
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Import and test combined exact sources
+        run: |
+          set -euo pipefail
+          out=build/qa/m08-combined
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/checkout.txt"
+          sha256sum scripts/ui/M08*.gd scripts/ui/BattleTerrain3D.gd scripts/ui/M07StudioFrameV16.gd tests/test_m08*.gd > "$out/source-sha256.txt"
+          godot=/tmp/Godot_v4.3-stable_linux.x86_64
+          "$godot" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          for item in surface_drone_v1 studio_controls_v1 studio_frame_v1 tactical_model_v1 bastion_comparison; do
+            timeout 180s xvfb-run -a -s '-screen 0 1280x960x24' env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/test_m08_${item}.gd" 2>&1 | tee "$out/${item}.log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' "$out/${item}.log"; then exit 1; fi
+          done
+          grep -F 'PASS M08 V1.2: 27 variants, ten native frames' "$out/surface_drone_v1.log"
+          grep -F 'PASS M08 studio controls:' "$out/studio_controls_v1.log"
+          grep -F 'PASS M08 frame: 72 shared camera fits and 864 actual intermediate poses' "$out/studio_frame_v1.log"
+          grep -F 'PASS M08 tactical map:' "$out/tactical_model_v1.log"
+          grep -F 'PASS M08 Bastion comparison: 12 native D0/D3 frames' "$out/bastion_comparison.log"
+          PYTHONPATH=tools python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          from review_m07_cross_proof import opaque_rgb_sha
+          from review_m01_evidence import png_size
+          root=Path('build/qa')
+          native=root/'m08-native'
+          r=json.loads((native/'receipt.json').read_text())
+          assert r['revision']=='1.2' and r['failures']==0 and r['variants']==27
+          assert r['counts']=={'6':1096,'8':1232,'13':1908}
+          names={f'm08-{i}.png' for i in range(10)}
+          assert names==set(r['frames'])=={p.name for p in native.glob('*.png')}
+          comparison=root/'m08-v12-bastion'
+          c=json.loads((comparison/'comparison.json').read_text())
+          assert c['failures']==0 and set(c['models'])=={'bastion_D0','bastion_D3','candidate_D0','candidate_D3'}
+          files=[(native/name,(1000,750)) for name in sorted(names)]
+          files += [(comparison/f'{tag}_{i}.png',(1000,750)) for tag in sorted(c['models']) for i in range(3)]
+          files += [(root/'m08-tactical'/'m08-battle-fleet.png',(900,650))]
+          audit={}
+          for p,size in files:
+              data=p.read_bytes()
+              assert png_size(data)==size
+              digest=hashlib.sha256(data).hexdigest()
+              if p.parent==native:
+                  assert digest==r['frames'][p.name]
+              audit[str(p.relative_to(root))]={'png':digest,'rgb':opaque_rgb_sha(data)}
+          assert len(audit)==23 and len({v['rgb'] for v in audit.values()})==23
+          (root/'m08-combined'/'rgb-audit.json').write_text(json.dumps(audit,indent=2)+'\n')
+          print('PASS M08 combined: 23 actual opaque frames, exact LOD budgets')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-m08-combined-v12
+          path: |
+            build/qa/m08-combined/
+            build/qa/m08-native/
+            build/qa/m08-v12-bastion/
+            build/qa/m08-tactical/
+          if-no-files-found: error
+          retention-days: 14
