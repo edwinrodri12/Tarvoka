@@ -207,3 +207,28 @@ No changes to the source audit, resource list or game. New run
 49129541452 queued. The existing 31 pinned sources and APK resource
 gate remain mandatory. Main still c912df61, combined candidate
 intentionally historical; no merge or combined-tree certification.
+
+
+### Actual combined ARM64 A08 export PASS — 13 December 2026
+
+Retry 49129541452/job 151129147529 SUCCESS at 460665d42b31675e6c80c5ec12de7a1145946e9b.
+Downloaded and independently verified three archive SHA256/CRC:
+16682916436 a3edd78349fd8064ec79e0024ec93b65da9431c156aabad0ca8327d389e12f57 (12 entries);
+16682363641 c75c6f68467dfa5831e1da6bbd9e1918c062fff870afed8ebcbb003e708407c8 (APK);
+16682298901 b65d442ad1fdf1312a04295ebc84d8cf6c5011550e8edf8080002befe97c9173 (identity).
+APK 31,734,616 bytes SHA 237ac1f4bdc81f84a3109ebe6c0d9da08c5671c35f44cffc07dd9ddbf2062723,
+1366 entries CRC intact. All 31 compiled A08 dependency SHA256
+and exact remaps independently compared with receipt. Compared to
+the earlier real APK 16665752338: zero missing entry names, exactly
+50 additions (25 A08 compiled scripts and their 25 remaps), 558
+changed existing entries; no claim of equivalence of those changes.
+Both original ARM64 native library hashes unchanged (4 KiB baseline).
+Independent local RSA v2/v3 content digest and signature checks PASS
+using a narrow implementation, both Python normal and -O; same CI
+certificate 912cd6e682826a415937207a606b22cff3790ceed5e528480a39bb7f6719237a.
+APK chunked content digest
+6b29a26aee3c91b191ba8320a6eb44b13991fd568ff01f1e9e59f13ff364526d.
+Production-source-changes.patch empty. No physical installation,
+A08 visual runtime signoff or main merge. Debug signer and production
+package identifier: do not distribute or replace existing game.
+Main remains 75930467 at verification; candidate still historical.
