@@ -326,6 +326,16 @@ func play_hit(unit_id: String, delay: float=0.0) -> bool:
     set_process(true)
     return true
 
+func bind_confirmed_hit_sfx(id: String,audio: Node,owner: Control,cue: String) -> void:
+    for entry in _hits:
+        var model: Variant=entry.get("model")
+        if is_instance_valid(model) and str(model.name)=="Unidad3D_"+id and not bool(entry["started"]) and not entry.has("sfx"):
+            var lease:=SfxLease.new()
+            if lease.bind(audio,owner):
+                entry["sfx"]=lease
+                entry["cue"]=cue
+            return
+
 func hit_count() -> int:
     return _hits.size()
 
@@ -363,6 +373,9 @@ func advance_hits(delta: float,primary_id: int=0,primary_consumed: float=0.0) ->
         # Present an actual impact frame before allowing cleanup, even
         # when a slow frame has crossed the entire intended effect window.
         if not bool(entry["started"]):
+            if entry.has("sfx"):
+                entry["sfx"].cue(str(entry["cue"]),-12.0)
+                entry["sfx"].cancel()
             entry["started"]=true
             elapsed=clampf(elapsed,HIT_TIME*0.08,HIT_TIME*0.12)
             entry["elapsed"]=elapsed

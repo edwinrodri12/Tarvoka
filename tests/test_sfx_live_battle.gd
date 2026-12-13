@@ -58,6 +58,32 @@ func _run() -> void:
     check(cues==["impact_metal"],"hidden origin only exposes public material")
     audio.stop_all()
     cues.clear()
+    # Exact native target may replace its generic impact, never the launch.
+    var naval: Dictionary={"origin":Vector2i(1,1),"target":Vector2i(2,1),"attacker_role":"tank","defender_role":"corvette","damage":2}
+    board._route_sfx_receipt({"kind":"attack","id":"G09","role":"tank","target_id":"M03","effect":naval})
+    check(board.claim_native_hit(outsider,"M03","corvette").is_empty(),"foreign view cannot claim impact")
+    check(board.claim_native_hit(owner,"M07","corvette").is_empty(),"wrong target cannot claim impact")
+    check(board.claim_native_hit(owner,"M03","landing_ship").is_empty(),"wrong target role cannot claim impact")
+    var hit_claim: Dictionary=board.claim_native_hit(owner,"M03","corvette")
+    check(hit_claim.get("audio")==audio and hit_claim.get("cue")=="explosion_heavy","known visible heavy weapon supplies native target cue")
+    check(board.claim_native_hit(owner,"M03","corvette").is_empty(),"no duplicate target claim")
+    board._flush_sfx_receipts()
+    check(cues==["tank_cannon"] and audio._pending.is_empty(),"native target does not suppress actual source")
+    audio.stop_all()
+    cues.clear()
+    naval["origin"]=Vector2i(-1,-1)
+    naval["attacker_role"]=""
+    board._route_sfx_receipt({"kind":"attack","id":"","role":"","target_id":"M03","effect":naval})
+    check(board.claim_native_hit(owner,"M03","corvette").get("cue")=="impact_metal","hidden source remains material-only in native hit")
+    board._flush_sfx_receipts()
+    check(cues.is_empty() and audio._pending.is_empty(),"no duplicate or hidden weapon")
+    naval["destroyed"]=true
+    board._route_sfx_receipt({"kind":"attack","id":"","role":"","target_id":"M03","effect":naval})
+    check(board.claim_native_hit(owner,"M03","corvette").is_empty(),"wreck never claimed as surviving hit")
+    board._flush_sfx_receipts()
+    check(audio._pending.size()==1 and audio._pending[0]["cue"]=="sinking_hull","unclaimed destruction keeps fallback")
+    audio.stop_all()
+    cues.clear()
     # A08 cannot claim a launch unless the caller supplies a real payload pulse.
     var bomb: Dictionary={"origin":Vector2i(1,1),"target":Vector2i(2,1),"attacker_role":"bomber","defender_role":"tank","damage":2}
     board._route_sfx_receipt({"kind":"attack","id":"A08-H","role":"bomber","effect":bomb})

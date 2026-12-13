@@ -243,7 +243,10 @@ static func play(effects:Dictionary,scene:Node3D,current:Dictionary,span:float,o
                     on_native_action.call(driver,id,"attack")
                 played=accepted or played
             if item.get("loss",0)>0:
-                played=driver.play_hit(id,"explosive" if item["loss"]>=4 else "bullet") or played
+                var accepted: bool=driver.play_hit(id,"explosive" if item["loss"]>=4 else "bullet")
+                if accepted and on_native_action.is_valid():
+                    on_native_action.call(driver,id,"hit")
+                played=accepted or played
     return played
 
 static func carry(scene:Node3D,prior:Dictionary,current:Dictionary)->Array[Dictionary]:

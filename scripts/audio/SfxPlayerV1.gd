@@ -130,6 +130,22 @@ func enqueue(cue: String, delay: float, gain: float=-14.0) -> void:
         return
     _pending.append({"cue":cue,"delay":delay,"gain":gain})
 
+# The exact same public cue is used by fallback and accepted native hits.
+# Never derive the weapon from an unseen source, severity or private model.
+static func public_impact_cue(effect: Dictionary) -> String:
+    var origin: Vector2i=effect.get("origin",Vector2i(-1,-1))
+    var hit: String="impact_structure" if bool(effect.get("structure",false)) else Profiles.cue(str(effect.get("defender_role","")),"impact")
+    if hit.is_empty():
+        hit="impact_soft"
+    if origin.x<0:
+        return hit
+    var shot: String=Profiles.cue(str(effect.get("attacker_role","")),"attack")
+    if shot in ["tank_cannon","artillery","naval_cannon"]:
+        return "explosion_heavy"
+    if shot in ["rocket","rocket_salvo","missile","torpedo","bomb_release"] or bool(effect.get("consumed",false)):
+        return "explosion_light"
+    return hit
+
 # Only already visibility-filtered presentation records may reach here.
 # Hidden origins never reveal weapon type, identity, counterfire or position.
 func play_receipt(effect: Dictionary, native_attack: bool=false, impact_delay: float=0.16, native_impact: bool=false) -> void:
@@ -144,16 +160,9 @@ func play_receipt(effect: Dictionary, native_attack: bool=false, impact_delay: f
         if not native_attack:
             play_cue(shot,-10.0)
     if int(effect.get("damage",0))>0 or bool(effect.get("destroyed",false)):
-        var hit: String="impact_structure" if bool(effect.get("structure",false)) else Profiles.cue(defender,"impact")
-        if hit.is_empty():
-            hit="impact_soft"
+        var hit: String=public_impact_cue(effect)
         var destroyed: bool=bool(effect.get("destroyed",false))
-        var heavy: bool=shot in ["tank_cannon","artillery","naval_cannon"]
-        var explosive: bool=heavy or shot in ["rocket","rocket_salvo","missile","torpedo","bomb_release"] or (origin.x>=0 and bool(effect.get("consumed",false)))
-        # Only known firing sources may change the target effect to a weapon
-        # signature. Hidden-origin damage keeps the visible material cue.
-        if explosive:
-            hit="explosion_heavy" if heavy else "explosion_light"
+        var explosive: bool=hit in ["explosion_heavy","explosion_light"]
         if destroyed:
             var wreck: String="explosion_heavy" if bool(effect.get("structure",false)) else Profiles.cue(defender,"destroy")
             if wreck.is_empty(): wreck="body_fall"

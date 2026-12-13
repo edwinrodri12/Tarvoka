@@ -864,6 +864,26 @@ func claim_native_sfx(owner: Control, unit_id: String, kind: String, role: Strin
             return _sfx
     return null
 
+# The native hit can replace only the exact confirmed surviving public
+# target. Counterfire and wreck cues remain independent. A08 owns its
+# separate payload pulse, so do not claim its target here.
+func claim_native_hit(owner: Control, unit_id: String, role: String) -> Dictionary:
+    if not _sfx_live_3d() or _sfx_3d_owner.get_ref()!=owner or not is_instance_valid(_sfx):
+        return {}
+    if unit_id.is_empty() or role not in ["corvette","landing_ship","patrol"]:
+        return {}
+    for i in range(_sfx_3d_receipts.size()-1,-1,-1):
+        var receipt: Dictionary=_sfx_3d_receipts[i]
+        if receipt.get("kind")!="attack" or receipt.get("target_id")!=unit_id or bool(receipt.get("native_target",false)) or bool(receipt.get("payload_impact",false)):
+            continue
+        var effect: Dictionary=receipt["effect"]
+        if effect.get("defender_role")!=role or bool(effect.get("destroyed",false)) or bool(effect.get("structure",false)) or int(effect.get("damage",0))<=0 or effect.get("attacker_role")=="bomber":
+            continue
+        var cue: String=SfxPlayer.public_impact_cue(effect)
+        receipt["native_target"]=true
+        return {"audio":_sfx,"cue":cue}
+    return {}
+
 func _play_sfx_receipt(receipt: Dictionary) -> void:
     if receipt.get("kind")=="move":
         if not bool(receipt.get("native",false)):
@@ -874,7 +894,7 @@ func _play_sfx_receipt(receipt: Dictionary) -> void:
         var native: bool=bool(receipt.get("native",false))
         var payload: bool=bool(receipt.get("payload_impact",false))
         var impact_delay: float=0.55 if payload else (0.38 if native and receipt.get("role")=="mlrs" else (0.28 if native and receipt.get("role") in ["fighter","corvette"] else 0.16))
-        _sfx.play_receipt(receipt["effect"],native,impact_delay,payload)
+        _sfx.play_receipt(receipt["effect"],native,impact_delay,payload or bool(receipt.get("native_target",false)))
 
 func _play_public_action_sfx(cue: String) -> void:
     # Only call after an actual successful human action, not preview or rejection.
@@ -976,7 +996,7 @@ func _record_attack_effect(before: Dictionary, result: Dictionary, attacker_id: 
         "consumed":shot_from.x >= 0 and not str(result.get("consumed_unit_id", "")).is_empty()
     }
     combat_effects.append(effect)
-    _route_sfx_receipt({"kind":"attack","id":attacker_id if effect["origin"].x>=0 else "","role":str(effect["attacker_role"]),"effect":effect})
+    _route_sfx_receipt({"kind":"attack","id":attacker_id if effect["origin"].x>=0 else "","role":str(effect["attacker_role"]),"target_id":defender_id,"effect":effect})
     while combat_effects.size() > 8:
         combat_effects.pop_front()
     queue_redraw()

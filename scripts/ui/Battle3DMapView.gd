@@ -508,7 +508,17 @@ func _claim_action_audio(actions: Node, id: String, kind: String, role: String) 
     if is_instance_valid(audio):
         actions.call("bind_confirmed_sfx",audio,self)
 
+func _claim_target_audio(actions: Node, id: String, role: String) -> void:
+    if not is_instance_valid(actions) or not actions.has_method("bind_confirmed_hit_sfx") or not is_instance_valid(_live_board) or not _live_board.has_method("claim_native_hit"):
+        return
+    var claim: Dictionary=_live_board.call("claim_native_hit",self,id,role)
+    if not claim.is_empty():
+        actions.call("bind_confirmed_hit_sfx",id,claim["audio"],self,claim["cue"])
+
 func _claim_m03_audio(actions: Node, id: String, kind: String) -> void:
+    if kind=="hit":
+        _claim_target_audio(actions,id,"corvette")
+        return
     if not is_instance_valid(_live_board) or not _live_board.has_method("claim_native_sfx"):
         return
     var audio: Node=_live_board.call("claim_native_sfx",self,id,kind,"corvette") as Node
@@ -1514,7 +1524,8 @@ func _play_m07_results(captured: Dictionary, effects: Dictionary) -> void:
                     _claim_action_audio(actions,str(move["id"]),"move","landing_ship")
             break
     for hit in effects.get("hits",[]):
-        actions.play_hit(str(hit["id"]),str(hit["kind"]))
+        if actions.play_hit(str(hit["id"]),str(hit["kind"])):
+            _claim_target_audio(actions,str(hit["id"]),"landing_ship")
 
 func _confirm_3d_order() -> void:
     if _live_board == null or _order_quote.is_empty():
@@ -1713,7 +1724,8 @@ func _confirm_3d_order() -> void:
             var patrol_controller: Node=_scene.get_node_or_null("M01_AccionesBatalla")
             if patrol_controller!=null:
                 for hit in patrol_hits:
-                    patrol_controller.call("play_hit",str(hit["id"]),float(hit["delay"]))
+                    if bool(patrol_controller.call("play_hit",str(hit["id"]),float(hit["delay"]))):
+                        _claim_target_audio(patrol_controller,str(hit["id"]),"patrol")
         if not a08_pre_hp.is_empty() and _scene!=null:
             var bomber_actions: Node=_scene.get_node_or_null("A08_AccionesBatalla")
             if bomber_actions!=null:

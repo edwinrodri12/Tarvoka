@@ -241,6 +241,16 @@ class LandingActions extends Node:
         _refresh_processing()
         return true
 
+    func bind_confirmed_hit_sfx(id: String,audio: Node,owner: Control,cue: String) -> void:
+        for entry in _hits:
+            var model: Variant=entry.get("model")
+            if is_instance_valid(model) and str(model.name)=="Unidad3D_"+id and not bool(entry["started"]) and not entry.has("sfx"):
+                var lease:=SfxLease.new()
+                if lease.bind(audio,owner):
+                    entry["sfx"]=lease
+                    entry["cue"]=cue
+                return
+
     func _water_is_public(cell: Variant) -> bool:
         var scene: Node=get_parent()
         if scene==null or not bool(scene.get_meta("visual_only",false)) or not cell is Vector2i:
@@ -431,6 +441,9 @@ class LandingActions extends Node:
             # A delayed first frame must still show a real impact before
             # clearing it. A bullet is visible only in the first 35%.
             if live and not bool(entry.get("started",false)):
+                if entry.has("sfx"):
+                    entry["sfx"].cue(str(entry["cue"]),-12.0)
+                    entry["sfx"].cancel()
                 entry["started"]=true
                 if elapsed>=HIT_TIME*0.35:
                     elapsed=HIT_TIME*0.10

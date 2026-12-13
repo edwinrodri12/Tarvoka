@@ -111,6 +111,14 @@ func bind_confirmed_sfx(id: String,kind: String,audio: Node,owner: Control) -> v
     if kind=="move":
         lease.loop("ship_heavy",-20.0,MOVE_TIME)
 
+func bind_confirmed_hit_sfx(id: String,audio: Node,owner: Control,cue: String) -> void:
+    if not _hits.has(id) or _hits[id].has("sfx") or bool(_hits[id]["shown"]):
+        return
+    var lease:=SfxLease.new()
+    if lease.bind(audio,owner):
+        _hits[id]["sfx"]=lease
+        _hits[id]["cue"]=cue
+
 func _cancel_sfx(entry: Dictionary) -> void:
     if entry.has("sfx"):
         entry["sfx"].cancel()
@@ -136,6 +144,7 @@ func _stop_model(id:String)->void:
         _attacks.erase(id)
     if _hits.has(id):
         var entry:Dictionary=_hits[id]
+        _cancel_sfx(entry)
         if _owned(entry["model"]):
             Art.pose_impact(entry["model"],entry["kind"],1.0)
         _hits.erase(id)
@@ -294,11 +303,14 @@ func _process(delta:float)->void:
         if not e["shown"] and phase>=end:
             phase=0.10 if e["kind"]=="bullet" else 0.25
         if phase>0.05 and phase<end:
+            if not e["shown"] and e.has("sfx"):
+                e["sfx"].cue(str(e["cue"]),-12.0)
             e["shown"]=true
         e["phase"]=phase
         Art.pose_impact(e["model"],e["kind"],phase)
         if phase>=end:
             Art.pose_impact(e["model"],e["kind"],1.0)
+            _cancel_sfx(e)
             _hits.erase(id)
     for i in range(_wrecks.size()-1,-1,-1):
         var e:Dictionary=_wrecks[i]
