@@ -139,11 +139,12 @@ static func _badges(torso:Node3D)->Array[Dictionary]:
 static func select(actor:Node3D,enabled:bool)->bool:
     if not is_instance_valid(actor) or actor.is_queued_for_deletion() or str(actor.get_meta("tarvoka_infantry_role",""))!="line" or int(actor.get_meta("tarvoka_infantry_lod",0))!=8 or not bool(actor.get_meta(Armor.FLAG,false)) or not bool(actor.get_meta(Pack.FLAG,false)):return false
     var torso:Node3D=actor.find_child("TorsoRig",true,false) as Node3D
-    if not is_instance_valid(torso):return false
+    if not is_instance_valid(torso) or torso.is_queued_for_deletion():return false
     var part:MeshInstance3D=torso.get_node_or_null(NodePath(PLATE)) as MeshInstance3D
     var badges:Array[Dictionary]=_badges(torso)
     if not Head._opaque(part,torso) or not part.visible or not part.mesh is ArrayMesh or badges.size()!=2 or not badges[1]["visible"]:return false
     var active:bool=actor.has_meta(FLAG)
+    if active and actor.get_meta(FLAG)!=true:return false
     var bank:Dictionary={}
     if actor.has_meta(BANK):
         var stored:Variant=actor.get_meta(BANK)
@@ -156,13 +157,18 @@ static func select(actor:Node3D,enabled:bool)->bool:
         var next:ArrayMesh=mesh_with_uv(part.mesh as ArrayMesh)
         var coat:StandardMaterial3D=_coat(mat)
         if next==null or coat==null:return false
-        bank={"id":part.get_instance_id(),"mesh":part.mesh,"material":mat,"next":next,"coat":coat,"transform":part.transform,"badges":badges}
+        bank={"id":part.get_instance_id(),"mesh":part.mesh,"material":mat,"next":next,"coat":coat,"source_roughness":mat.roughness,"maps":[coat.albedo_texture,coat.roughness_texture,coat.normal_texture],"transform":part.transform,"badges":badges}
     var old:ArrayMesh=bank.get("mesh") as ArrayMesh
     var next:ArrayMesh=bank.get("next") as ArrayMesh
     var mat:StandardMaterial3D=bank.get("material") as StandardMaterial3D
     var coat:StandardMaterial3D=bank.get("coat") as StandardMaterial3D
     if old==null or next==null or mat==null or coat==null or old==next or mat==coat or old.get_faces()!=next.get_faces() or old.get_aabb()!=next.get_aabb():return false
     if not coat.normal_enabled or coat.normal_texture==null or coat.albedo_texture==null or coat.roughness_texture==null or coat.albedo_color!=mat.albedo_color or coat.metallic!=mat.metallic or coat.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED:return false
+    if mat.roughness!=bank.get("source_roughness") or mat.normal_enabled or mat.albedo_texture!=null or mat.roughness_texture!=null:return false
+    if coat.roughness!=1.0 or coat.normal_scale!=1.0 or coat.roughness_texture_channel!=BaseMaterial3D.TEXTURE_CHANNEL_RED:return false
+    if bank.get("maps")!=[coat.albedo_texture,coat.roughness_texture,coat.normal_texture]:return false
+    for tex in [coat.albedo_texture,coat.roughness_texture,coat.normal_texture]:
+        if tex.get_width()!=SIZE.x or tex.get_height()!=SIZE.y:return false
     if part.get_instance_id()!=bank.get("id") or part.transform!=bank.get("transform") or part.mesh!=(next if active else old) or part.material_override!=(coat if active else mat) or badges!=bank.get("badges"):return false
     if active==enabled:return true
     part.mesh=next if enabled else old
