@@ -77,7 +77,7 @@ func _run()->void:
         var samples:Array[Dictionary]=[]
         for pixel in PROBES[angle]:
             for shift in [Vector2(0.5,0.5),Vector2(0.25,0.25),Vector2(0.75,0.75),Vector2(0.25,0.75),Vector2(0.75,0.25)]:
-                var p:=Vector2(pixel[0],pixel[1])+shift
+                var p:Vector2=Vector2(pixel[0],pixel[1])+Vector2(shift)
                 samples.append({"pixel":pixel,"shift":[shift.x,shift.y],"hits":hits(actor,camera,p)})
         report[angle]={"camera":str(camera.global_transform),"size":camera.size,"samples":samples}
     var f:=FileAccess.open(folder+"/receipt.json",FileAccess.WRITE)
