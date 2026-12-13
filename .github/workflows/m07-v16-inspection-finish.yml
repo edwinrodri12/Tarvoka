@@ -1,8 +1,8 @@
-name: TARVOKA M07 V1.6 detailed ramp and propulsion candidate
+name: TARVOKA M07 V1.6 full UV inspection finish candidate
 on:
   push:
-    branches: [art/m07-v16-ramp-propulsion-20261213]
-    paths: ['scripts/ui/M07InspectionMechanismsV16.gd','scripts/ui/M07InspectionDamageV16.gd','scripts/ui/M07InspectionFinishV16.gd','tests/diagnose_m07_inspection_finish_v16.gd','.github/workflows/m07-v16-inspection-finish.yml']
+    branches: [art/m07-v16-uv-surface-finish-20261213]
+    paths: ['scripts/ui/M07InspectionSurfaceV16.gd','scripts/ui/M07InspectionMechanismsV16.gd','scripts/ui/M07InspectionDamageV16.gd','scripts/ui/M07InspectionFinishV16.gd','tests/diagnose_m07_inspection_finish_v16.gd','.github/workflows/m07-v16-inspection-finish.yml']
 permissions:
   contents: read
 jobs:
@@ -24,7 +24,7 @@ jobs:
           out=build/qa/m07-v16-inspection
           mkdir -p "$out"
           git rev-parse HEAD > "$out/checkout.txt"
-          sha256sum scripts/ui/M07LandingShipV1.gd scripts/ui/M07InspectionMechanismsV16.gd scripts/ui/M07InspectionDamageV16.gd scripts/ui/M07InspectionFinishV16.gd tests/diagnose_m07_inspection_finish_v16.gd > "$out/source-sha256.txt"
+          sha256sum scripts/ui/M07LandingShipV1.gd scripts/ui/M07InspectionSurfaceV16.gd scripts/ui/M07InspectionMechanismsV16.gd scripts/ui/M07InspectionDamageV16.gd scripts/ui/M07InspectionFinishV16.gd tests/diagnose_m07_inspection_finish_v16.gd > "$out/source-sha256.txt"
           /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
           timeout 180s xvfb-run -a -s '-screen 0 1440x1000x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/diagnose_m07_inspection_finish_v16.gd 2>&1 | tee "$out/native.log"
@@ -58,7 +58,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: m07-v16-ramp-propulsion-native
+          name: m07-v16-full-uv-native
           path: build/qa/m07-v16-inspection/
           if-no-files-found: warn
           retention-days: 14
