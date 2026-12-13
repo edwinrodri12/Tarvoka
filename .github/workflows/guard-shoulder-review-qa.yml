@@ -1,5 +1,8 @@
 name: TARVOKA Guard curved shoulder review QA
 on:
+  push:
+    branches: ['qa/guard-shoulder-raster-contract-20261213']
+    paths: ['.github/workflows/guard-shoulder-review-qa.yml']
   pull_request:
     paths:
       - 'scripts/ui/InfantryGuardShoulderReview.gd'
@@ -89,17 +92,42 @@ jobs:
           with Image.open(finish/"grip.png") as a, Image.open(finish/"finish.png") as b:
               assert a.size==b.size and a.width>=640 and a.height>=400
               assert a.convert("RGBA").tobytes()!=b.convert("RGBA").tobytes()
-          assert len(list(p.glob("*.png")))==4
-          for side in (-1,1):
-              images=[]
-              for variant in ("original","curved"):
-                  with Image.open(p/f"side_{side}_{variant}.png") as raw:
-                      assert raw.format=="PNG" and raw.size==(640,400)
-                      im=raw.convert("RGBA")
-                  assert im.getchannel("A").getextrema()==(255,255)
-                  assert any(a!=b for a,b in im.convert("RGB").getextrema())
-                  images.append(im.tobytes())
-              assert images[0]!=images[1]
+          from PIL import Image, ImageChops
+          
+          def validate_raster(p, r):
+              variants=("original","curved","original_replay","curved_replay")
+              expected={f"side_{side}_{variant}.png" for side in (-1,1) for variant in variants}
+              assert {x.name for x in p.glob("*.png")}==expected, "unexpected shoulder capture inventory"
+              raster=r["raster"]
+              assert isinstance(raster,list) and len(raster)==2
+              assert all(type(row["side"]) is int for row in raster)
+              assert {row["side"] for row in raster}=={-1,1}
+              for row in raster:
+                  side=row["side"]
+                  box=row["bbox"]
+                  assert len(box)==4 and all(type(x) is int for x in box)
+                  x0,y0,x1,y1=box
+                  assert 0<=x0<x1<=640 and 0<=y0<y1<=400 and (x1-x0)*(y1-y0)<=32000
+                  images=[]
+                  for variant in variants:
+                      with Image.open(p/f"side_{side}_{variant}.png") as raw:
+                          assert raw.format=="PNG" and raw.size==(640,400) and getattr(raw,"n_frames",1)==1
+                          im=raw.convert("RGBA")
+                      assert im.getchannel("A").getextrema()==(255,255)
+                      assert any(a!=b for a,b in im.convert("RGB").getextrema())
+                      images.append(im)
+                  assert images[0].tobytes()==images[2].tobytes() and images[1].tobytes()==images[3].tobytes()
+                  diff=ImageChops.difference(images[0].convert("RGB"),images[1].convert("RGB"))
+                  channels=diff.split()
+                  mask=ImageChops.lighter(ImageChops.lighter(channels[0],channels[1]),channels[2])
+                  changed=640*400-mask.histogram()[0]
+                  crop=mask.crop(tuple(box))
+                  outside=changed-((x1-x0)*(y1-y0)-crop.histogram()[0])
+                  assert changed>=16 and outside==0
+                  assert type(row["changed_pixels"]) is int and row["changed_pixels"]==changed
+                  assert type(row["outside"]) is int and row["outside"]==outside
+                  assert row["exact_replay"] is True and row["same_resources"] is True
+          validate_raster(p,r)
           PY
       - uses: actions/upload-artifact@v4
         if: always()
