@@ -3,6 +3,20 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const ENTRY='?unidad=g01&arte=cuerpo-completo';
 const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
+// Independent inventory, not a union of masks reported by the runtime.
+const OWNERS={FaccionCinturon:1,V2_CorazaPectoralHermetica:16,V2_MochilaOrganica:32,
+  ReceptorFusil:8,CulataFusil:8,OpticaFusil:8,V2_GuardamanosFusil:8};
+for(const side of [-1,1])for(const [stem,mask] of [
+  ['Hombrera',2],['V2_Suela',4],['Rodillera',65],['BolsilloPierna',65],
+  ['V2_MusloTaper',128],['V2_PantorrillaTaper',128],['V3_IdentidadRodillaMapa',256],
+  ['V2_BotaMoldeada',512],['V2_PunteraProtegida',1024],['V2_MangaCerrada',2048],
+  ['V2_AntebrazoCerrado',2048]])OWNERS[stem+'_'+side]=mask;
+Object.freeze(OWNERS);
+const PBR=2|4|8|16|32|64|128|512|2048;
+function resourceId(value){
+  if(typeof value!=='string'||!/^[-]?[1-9][0-9]{0,18}$/.test(value))return false;
+  const id=BigInt(value);return id>=-(1n<<63n)&&id<(1n<<63n);
+}
 function validate(entry,controls){
   assert.equal(entry.role,'line');assert.equal(entry.physical,true);
   assert.equal(entry.lod,8);assert.equal(entry.damage_stage,0);
@@ -16,10 +30,21 @@ function validate(entry,controls){
   const b=controls.body_preset,r=entry.body_preset_resources;
   assert.equal(controls.role,'line');assert.equal(b.available,true);assert.equal(b.active,true);
   assert.equal(b.full_mask,4095);assert.equal(b.mask,4095);assert.equal(r.mask,4095);
-  assert.equal(typeof b.actor,'string');assert.match(b.actor,/^-?[1-9][0-9]*$/);
+  assert.ok(resourceId(b.actor),'invalid actor resource identity');
   assert.equal(r.actor,b.actor);assert.equal(r.unique_textures,39);
   assert.equal(r.parts.length,29);assert.equal(new Set(r.parts.map(x=>x.name)).size,29);
-  assert.ok(r.parts.every(x=>x.opaque===true&&Number.isInteger(x.owner_mask)&&x.owner_mask>0));
+  assert.equal(new Set(r.parts.map(x=>x.id)).size,29,'duplicate part identity');
+  for(const p of r.parts){
+    assert.ok(Object.hasOwn(OWNERS,p.name),'unexpected part '+p.name);
+    assert.equal(p.owner_mask,OWNERS[p.name],'wrong layer ownership '+p.name);
+    assert.equal(p.opaque,true);assert.ok([p.id,p.mesh,p.material].every(resourceId),'invalid part identity '+p.name);
+    assert.ok(Number.isInteger(p.triangles)&&p.triangles>0,'invalid triangle count '+p.name);
+    assert.ok(Array.isArray(p.maps)&&p.maps.length===3&&p.maps.every(id=>id===''||resourceId(id)),'invalid map identity '+p.name);
+    if(p.owner_mask&PBR){
+      assert.ok(p.maps.every(resourceId)&&new Set(p.maps).size===3,'missing or aliased PBR maps '+p.name);
+      assert.equal(p.normal_enabled,true,'disabled normal map '+p.name);
+    }
+  }
   assert.equal(r.parts.reduce((mask,x)=>mask|x.owner_mask,0),4095);
   assert.equal(new Set(r.parts.flatMap(x=>x.maps).filter(Boolean)).size,39);
   assert.deepEqual(controls.last_body_preset_selection,{},'direct link must not fabricate a native click');
