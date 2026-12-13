@@ -135,11 +135,13 @@ func _initialize() -> void:
     assert(not _exchange(server,port,_submit(tokens[1],"again",3,"end_turn")).get("ok"))
     assert(_exchange(server,port,_view(tokens[0]))["view"]["revision"]==3)
     server.stop()
-    _check_journal(snapshot,tokens)
+    if not _check_journal(snapshot,tokens):
+        quit(1)
+        return
     print("PASS online loopback: two seats, split frames, replay, reconnect and editor")
     quit(0)
 
-func _check_journal(snapshot: String, tokens: Array) -> void:
+func _check_journal(snapshot: String, tokens: Array) -> bool:
     # Random isolated files; never touch the game or existing player saves.
     var prefix := "user://online_qa_" + Gateway.new_token()
     var host = Durable.new()
@@ -153,7 +155,10 @@ func _check_journal(snapshot: String, tokens: Array) -> void:
     assert(not journal.commit(host.checkpoint(),0))
     var resumed = Durable.new()
     assert(resumed.recover(prefix,tokens))
-    assert(resumed.request(move)==accepted)
+    var replay: Dictionary = resumed.request(move)
+    assert(replay.get("ok") and replay["revision"] is int)
+    assert(replay==accepted)
+    assert(journal.load_latest()["generation"]==1)
     assert(resumed.request(_submit(tokens[0],"disk-end",1,"end_turn")).get("ok"))
     assert(journal.load_latest()["generation"]==2)
     # Simulate an interrupted write to the newest slot; previous complete
@@ -166,5 +171,7 @@ func _check_journal(snapshot: String, tokens: Array) -> void:
     var recovery = Durable.new()
     assert(recovery.recover(prefix,tokens))
     assert(recovery.request(move)==accepted)
+    assert(journal.load_latest()["generation"]==1)
     for slot in range(2):
         assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(prefix+"."+str(slot)+".json"))==OK)
+    return true
