@@ -48,8 +48,14 @@ class AuditFixtures(unittest.TestCase):
             shutil.copyfile(root/(state+".json"),root/(name+".json"))
             checks[name]=states[state]
             (root/(name+"-files.txt")).write_text(trial.qa.AUTO+"\n")
+        write(root/"startup-preflight.json",dict(broadcast_idle="All broadcast queues are idle!",
+              samples=[dict(boot_completed="1",bootanim="stopped",game_pid="",windows="mCurrentFocus=Window{ launcher/.Home}") for _ in range(3)]))
+        for stage,pid in (("initial","111"),("resume","111"),("cold","333")):
+            (root/(stage+"-launch.txt")).write_text("Status: ok\n")
+            (root/(stage+"-pid.txt")).write_text(pid+"\n")
         write(root/"pending-order-receipt.json",
-              dict(schema=2,status="PASS",physical_phone=False,manual_slot_absent=True,
+              dict(schema=3,status="PASS",physical_phone=False,manual_slot_absent=True,
+                   startup_sha256=audit.digest(root/"startup-preflight.json"),
                    original_pid="111",cold_pid="333",apk_sha256=audit.digest(apk),
                    reference_sha256=audit.digest(path),states=states,checkpoints=checks,taps=len(trial.POINTS)))
         write(root/"device.json",dict(qemu=["1","0"],abis="x86_64,x86",sdk="33",initial_packages=""))
@@ -109,6 +115,13 @@ class AuditFixtures(unittest.TestCase):
         def mutate(p,r):
             f=p/"reference.json";v=json.loads(f.read_text());v["after_a"]["units"][2]["pos"]=[4,2];write(f,v)
         self.case(mutate,"Unexpected extra unit action")
+    def test_rehashed_startup_while_app_running(self):
+        def mutate(p,r):
+            s=r/"startup-preflight.json";v=json.loads(s.read_text());v["samples"][-1]["game_pid"]="111";write(s,v)
+            q=r/"pending-order-receipt.json";d=json.loads(q.read_text());d["startup_sha256"]=audit.digest(s);write(q,d)
+        self.case(mutate,"startup did not stabilize")
+    def test_bad_launch_pid(self):
+        self.case(lambda p,r:(r/"resume-pid.txt").write_text("222"),"Launch evidence mismatch")
     def test_manual_listing_validation(self):
         trial.validate_listing(trial.qa.AUTO+"\n")
         for bad in ("", "ls: not found", trial.qa.AUTO+"\n"+trial.qa.MANUAL+".bak"):

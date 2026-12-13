@@ -42,7 +42,8 @@ class Device:
         if a[:2]==("shell","getprop"):
             return {"ro.kernel.qemu":"0" if self.fault=="physical" else "1",
                     "ro.boot.qemu":"0","ro.product.cpu.abilist":"x86_64,x86",
-                    "ro.build.version.sdk":"33"}[a[2]]
+                    "ro.build.version.sdk":"33", "sys.boot_completed":"0" if self.fault=="boot_unstable" else "1",
+                    "init.svc.bootanim":"stopped"}[a[2]]
         if a[:4]==("shell","pm","list","packages"):
             return "package:"+qa.PKG if self.fault=="installed" else ""
         if a[0]=="install": return "Success"
@@ -63,7 +64,7 @@ class Device:
         if a[:3]==("shell","dumpsys","activity"):
             return "mResumedActivity: launcher/.Home" if self.screen=="background" else "mResumedActivity: "+qa.PKG+"/.Game"
         if a[:3]==("shell","dumpsys","window"):
-            return "mCurrentFocus=Window{ "+qa.PKG+"/.Game}"
+            return "mCurrentFocus=Window{ launcher/.Home}" if not self.process else "mCurrentFocus=Window{ "+qa.PKG+"/.Game}"
         if a[:4]==("shell","run-as",qa.PKG,"ls"):
             if self.fault=="missing_listing": return "ls: failed"
             return qa.AUTO+("\n"+qa.MANUAL+".bak" if self.fault=="manual_slot" else "")
@@ -74,8 +75,11 @@ class Device:
     def raw(self):
         return json.dumps(self.ref[self.state],sort_keys=True).encode()
 
-    def adb(self,*a):
+    def adb(self,*a,**kwargs):
         self.calls.append(a)
+        if a==("shell","am","wait-for-broadcast-idle"):
+            assert kwargs=={"timeout":60}
+            return b"not idle" if self.fault=="broadcasts_busy" else b"All broadcast queues are idle!\n"
         if a==("exec-out","screencap","-p"): return self.png
         if a[:4]==("exec-out","run-as",qa.PKG,"cat"):
             assert a[4]=="files/"+qa.AUTO
@@ -132,7 +136,9 @@ class PendingHostTests(unittest.TestCase):
                 else:
                     trial.run(apk,path,out)
                     receipt=json.loads((out/"pending-order-receipt.json").read_text())
-                    self.assertEqual(receipt["schema"],2)
+                    self.assertEqual(receipt["schema"],3)
+                    self.assertEqual(receipt["startup_sha256"],trial.sha((out/"startup-preflight.json").read_bytes()))
+                    trial.validate_startup(json.loads((out/"startup-preflight.json").read_text()))
                     self.assertEqual(receipt["original_pid"],"111")
                     self.assertEqual(receipt["cold_pid"],"333")
                     self.assertEqual(receipt["taps"],14)
@@ -144,6 +150,9 @@ class PendingHostTests(unittest.TestCase):
                         self.assertEqual(json.loads(raw),ref[state])
                         self.assertEqual(receipt["checkpoints"][name],trial.sha(raw))
                         self.assertEqual((out/(name+"-files.txt")).read_text().strip(),qa.AUTO)
+            if fault in ("broadcasts_busy","boot_unstable"):
+                self.assertEqual(device.launches,0)
+                self.assertTrue((out/"startup-preflight.json").is_file())
             if fault in ("physical","installed"):
                 self.assertFalse(any(a[0]=="install" for a in device.calls))
             self.assertFalse(any(a[:3]==("shell","pm","clear") or a[0]=="uninstall"
@@ -153,6 +162,8 @@ class PendingHostTests(unittest.TestCase):
     def test_success(self): self.exercise()
     def test_refuses_physical(self): self.exercise("physical","Refusing non-QA emulator")
     def test_refuses_existing(self): self.exercise("installed","Refusing existing package")
+    def test_broadcasts_busy(self): self.exercise("broadcasts_busy","Install broadcasts did not settle")
+    def test_boot_unstable(self): self.exercise("boot_unstable","Emulator startup did not stabilize")
     def test_preview_autocommit(self): self.exercise("preview_commits","Uncommitted order changed autosave: preview-a")
     def test_cancel_ignored(self): self.exercise("ignored_cancel","Uncommitted order changed autosave: restaged-a")
     def test_resume_pid_changed(self): self.exercise("resume_pid","Resume restarted game")

@@ -81,6 +81,58 @@ def unchanged(out,name,expected):
     return sha(raw)
 
 
+def install_sample_valid(sample):
+    focus=[l.strip() for l in sample["windows"].splitlines() if l.strip().startswith("mCurrentFocus=")]
+    return (sample["boot_completed"]=="1" and sample["bootanim"]=="stopped"
+            and sample["game_pid"]=="" and len(focus)==1
+            and focus[0].startswith("mCurrentFocus=Window{")
+            and qa.PKG not in focus[0]
+            and not re.search(r"Application Not Responding:|Application Error:",focus[0]))
+
+
+def validate_startup(evidence):
+    qa.require(evidence["broadcast_idle"].splitlines()[-1:]==["All broadcast queues are idle!"],
+               "Install broadcasts did not settle")
+    rows=evidence["samples"]
+    qa.require(isinstance(rows,list) and 3<=len(rows)<=12,"Invalid startup sample count")
+    qa.require(all(install_sample_valid(s) for s in rows[-3:]),
+               "Emulator startup did not stabilize")
+    last=[next(l.strip() for l in s["windows"].splitlines() if l.strip().startswith("mCurrentFocus="))
+          for s in rows[-3:]]
+    qa.require(last[0]==last[1]==last[2],"Emulator startup focus changed")
+
+
+def settle_install(out):
+    # API 33 exposes this read-only synchronization command. No app start,
+    # force-stop, retry or dismissal is permitted before the first launch.
+    # The earlier startup crash had a CONFIG_ASSETS_PATHS recreation shortly
+    # after install. This gate isolates that background installation race.
+    evidence={"broadcast_idle":"","samples":[]}
+    path=out/"startup-preflight.json"
+    def save(): path.write_text(json.dumps(evidence,indent=2))
+    save()
+    evidence["broadcast_idle"]=qa.adb("shell","am","wait-for-broadcast-idle",timeout=60).decode("utf-8",errors="replace").strip()
+    save()
+    qa.require(evidence["broadcast_idle"].splitlines()[-1:]==["All broadcast queues are idle!"],
+               "Install broadcasts did not settle")
+    for _ in range(12):
+        try:
+            pid=qa.string("shell","pidof",qa.PKG)
+        except subprocess.CalledProcessError as exc:
+            if exc.returncode!=1: raise
+            pid=""
+        evidence["samples"].append(dict(boot_completed=qa.string("shell","getprop","sys.boot_completed"),
+            bootanim=qa.string("shell","getprop","init.svc.bootanim"),game_pid=pid,
+            windows=qa.string("shell","dumpsys","window","displays")))
+        save()
+        try:
+            validate_startup(evidence)
+            return sha(path.read_bytes())
+        except ValueError:
+            time.sleep(2)
+    raise ValueError("Emulator startup did not stabilize")
+
+
 def run(apk,reference,out):
     ref=load_reference(reference)
     out.mkdir(parents=True,exist_ok=False)
@@ -100,10 +152,15 @@ def run(apk,reference,out):
         qa.require(component.startswith(qa.PKG+"/"),"Launcher mismatch")
         qa.adb("shell","settings","put","secure","immersive_mode_confirmations","confirmed")
         qa.adb("logcat","-c")
-        def launch():
-            qa.require("Status: ok" in qa.string("shell","am","start","-W","-n",component),"Launch failed")
+        startup=settle_install(out)
+        def launch(stage):
+            raw=qa.string("shell","am","start","-W","-n",component)
+            (out/(stage+"-launch.txt")).write_text(raw+"\n")
+            qa.require("Status: ok" in raw.splitlines(),"Launch failed")
             time.sleep(3)
-            return qa.pid()
+            result=qa.pid()
+            (out/(stage+"-pid.txt")).write_text(result+"\n")
+            return result
         def tap(name,pid):
             qa.focus(pid)
             point=ref["points"][name]
@@ -121,7 +178,7 @@ def run(apk,reference,out):
         checkpoints={}
         def guard(name,expected):
             checkpoints[name]=unchanged(out,name,expected)
-        original=launch()
+        original=launch("initial")
         home=frame("launch",original)
         tap("home",original)
         frame("battle-initial",original,home,True)
@@ -145,7 +202,7 @@ def run(apk,reference,out):
         (out/"background-activities.txt").write_text(activity)
         qa.require(not any(qa.PKG+"/" in line and re.search(r"mResumedActivity|topResumedActivity|ResumedActivity:",line)
                            for line in activity.splitlines()),"Game never backgrounded")
-        qa.require(qa.pid()==original and launch()==original,"Resume restarted game")
+        qa.require(qa.pid()==original and launch("resume")==original,"Resume restarted game")
         frame("battle-resumed-pending",original,pending)
         guard("resumed-a",baseline)
         # Single tap must commit the already staged move. If the preview
@@ -166,7 +223,7 @@ def run(apk,reference,out):
             stopped=""
         qa.require(not stopped,"Force-stop did not stop process")
         guard("stopped-pending-b",a)
-        cold=launch()
+        cold=launch("cold")
         qa.require(cold!=original,"Cold PID reused")
         cold_home=frame("cold-home",cold,home)
         guard("cold-home-stable",a)
@@ -189,7 +246,8 @@ def run(apk,reference,out):
         qa.require(not any(qa.PKG in l and re.search(r"am_crash|am_anr",l) for l in events.splitlines()),"Crash/ANR")
         log=qa.string("logcat","-d","-v","brief")
         qa.require(not re.search(r"SCRIPT ERROR:|Parse Error:|Assertion failed|FATAL EXCEPTION",log),"Runtime error")
-        receipt=dict(schema=2,status="PASS",physical_phone=False,original_pid=original,cold_pid=cold,
+        receipt=dict(schema=3,status="PASS",physical_phone=False,original_pid=original,cold_pid=cold,
+                     startup_sha256=startup,
                      apk_sha256=sha(apk.read_bytes()),reference_sha256=sha(reference.read_bytes()),
                      states={k:sha(v) for k,v in zip(STATES,(baseline,a,b))},checkpoints=checkpoints,
                      taps=len(POINTS),manual_slot_absent=True)

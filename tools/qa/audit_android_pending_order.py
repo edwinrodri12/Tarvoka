@@ -77,7 +77,7 @@ def audit(apk,reference,root):
     reference=Path(reference); root=Path(root)
     ref=trial.load_reference(reference)
     receipt=load(root/"pending-order-receipt.json")
-    require(receipt["schema"]==2 and receipt["status"]=="PASS"
+    require(receipt["schema"]==3 and receipt["status"]=="PASS"
             and receipt["physical_phone"] is False and receipt["manual_slot_absent"] is True,
             "Invalid pending-order receipt")
     require(receipt["apk_sha256"]==digest(apk),"APK digest mismatch")
@@ -90,6 +90,12 @@ def audit(apk,reference,root):
             and "package:"+qa.PKG not in device["initial_packages"].splitlines(),
             "Invalid emulator isolation")
     require("Success" in read(root/"install.txt").splitlines(),"Install evidence missing")
+    startup=root/"startup-preflight.json"
+    require(digest(startup)==receipt["startup_sha256"],"Startup evidence hash mismatch")
+    trial.validate_startup(load(startup))
+    for stage,pid in (("initial",original),("resume",original),("cold",cold)):
+        require("Status: ok" in read(root/(stage+"-launch.txt")).splitlines()
+                and read(root/(stage+"-pid.txt"))==pid,"Launch evidence mismatch: "+stage)
     states={}
     for name in trial.STATES:
         raw=(root/(name+".json")).read_bytes()
