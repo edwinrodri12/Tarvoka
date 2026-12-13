@@ -55,6 +55,13 @@ on:
       - "tools/review_guard_chest_panel_webgl.py"
       - "tools/check_guard_pack_textile_webgl.cjs"
       - "tools/review_guard_pack_textile_webgl.py"
+      - "scripts/ui/InfantryGuardShoulderPanelReview.gd"
+      - "tools/check_guard_shoulder_panel_webgl.cjs"
+      - "tools/review_guard_shoulder_panel_webgl.py"
+      - "tools/test_guard_shoulder_shared_export_contract.py"
+      - "tools/test_review_guard_shoulder_panel_webgl.py"
+      - "tools/run_guard_shoulder_shared.sh"
+      - "tools/run_guard_shoulder_public.sh"
       - "tests/test_guard_ear_panel_studio.gd"
       - "tests/test_guard_helmet_panel_studio.gd"
       - "tools/test_audit_guard_webgl_provenance.py"
@@ -379,6 +386,13 @@ on:
       - "tools/review_guard_chest_panel_webgl.py"
       - "tools/check_guard_pack_textile_webgl.cjs"
       - "tools/review_guard_pack_textile_webgl.py"
+      - "scripts/ui/InfantryGuardShoulderPanelReview.gd"
+      - "tools/check_guard_shoulder_panel_webgl.cjs"
+      - "tools/review_guard_shoulder_panel_webgl.py"
+      - "tools/test_guard_shoulder_shared_export_contract.py"
+      - "tools/test_review_guard_shoulder_panel_webgl.py"
+      - "tools/run_guard_shoulder_shared.sh"
+      - "tools/run_guard_shoulder_public.sh"
       - "tests/test_guard_ear_panel_studio.gd"
       - "tests/test_guard_helmet_panel_studio.gd"
       - "tools/test_audit_guard_webgl_provenance.py"
@@ -483,6 +497,7 @@ jobs:
       guard_visor_laminate_sha256: ${{ steps.studio_identity.outputs.guard_visor_laminate_sha256 }}
       guard_chest_panel_sha256: ${{ steps.studio_identity.outputs.guard_chest_panel_sha256 }}
       guard_pack_textile_sha256: ${{ steps.studio_identity.outputs.guard_pack_textile_sha256 }}
+      guard_shoulder_panel_sha256: ${{ steps.studio_identity.outputs.guard_shoulder_panel_sha256 }}
       guard_helmet_panel_sha256: ${{ steps.studio_identity.outputs.guard_helmet_panel_sha256 }}
       a07_edition: ${{ steps.studio_identity.outputs.a07_edition }}
       a08_edition: ${{ steps.studio_identity.outputs.a08_edition }}
@@ -633,6 +648,11 @@ jobs:
           copy_infantry_dependency InfantryGuardPackTextileReview.gd InfantryGuardHeadComparison.gd
           copy_infantry_dependency InfantryGuardPackTextileReview.gd InfantryGuardMaskSurfaceReview.gd
           copy_infantry_dependency InfantryGuardPackTextileReview.gd InfantryGuardHelmetPanelReview.gd
+          copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardShoulderPanelReview.gd
+          copy_infantry_dependency InfantryGuardShoulderPanelReview.gd InfantryGuardArmorFinish.gd
+          copy_infantry_dependency InfantryGuardShoulderPanelReview.gd InfantryGuardShoulderReview.gd
+          copy_infantry_dependency InfantryGuardShoulderPanelReview.gd InfantryGuardHeadComparison.gd
+          copy_infantry_dependency InfantryGuardShoulderPanelReview.gd InfantryGuardMaskSurfaceReview.gd
           copy_infantry_dependency InfantryGuardHelmetPanelReview.gd InfantryGuardHelmetShellReview.gd
           copy_infantry_dependency InfantryGuardHelmetPanelReview.gd InfantryGuardShellComparison.gd
           copy_infantry_dependency InfantryGuardHelmetPanelReview.gd InfantryGuardHeadComparison.gd
@@ -1550,6 +1570,17 @@ jobs:
             done
             node --check /tmp/tarvoka-guard-pack-textile-replay/check_guard_pack_textile_webgl.cjs
             (cd /tmp/tarvoka-guard-pack-textile-replay && sha256sum *.cjs *.py > SHA256SUMS)
+          fi
+          rm -rf /tmp/tarvoka-guard-shoulder-panel-replay
+          if grep -Fq 'InfantryGuardShoulderPanelReview.gd' scripts/ui/BastionStudioAdapter.gd; then
+            mkdir -p /tmp/tarvoka-guard-shoulder-panel-replay
+            for file in check_guard_lower_face_webgl.cjs check_guard_shoulder_panel_webgl.cjs review_guard_mask_studio_modes.py review_guard_visor_laminate_webgl.py review_guard_pack_textile_webgl.py review_guard_chest_panel_webgl.py review_guard_shoulder_panel_webgl.py run_guard_shoulder_shared.sh run_guard_shoulder_public.sh; do
+              test -s "hq-android-v15/tools/$file"
+              cp "hq-android-v15/tools/$file" "/tmp/tarvoka-guard-shoulder-panel-replay/$file"
+              cmp "hq-android-v15/tools/$file" "/tmp/tarvoka-guard-shoulder-panel-replay/$file"
+            done
+            node --check /tmp/tarvoka-guard-shoulder-panel-replay/check_guard_shoulder_panel_webgl.cjs
+            (cd /tmp/tarvoka-guard-shoulder-panel-replay && sha256sum *.cjs *.py *.sh > SHA256SUMS)
           fi
           # Preserve the exact candidate mobile verifier before source overlay cleanup.
           # Only the M03 integration review consumes this isolated helper set.
@@ -4113,6 +4144,13 @@ jobs:
                       resource = textile_root / filename
                       assert resource.is_file(), filename
                       info[key] = hashlib.sha256(resource.read_bytes()).hexdigest()
+              if "guard_shoulder_panel_sha256" in info:
+                  assert all(k in info for k in ("guard_helmet_panel_sha256","guard_ear_panel_sha256","guard_visor_laminate_sha256","guard_chest_panel_sha256","guard_pack_textile_sha256","guard_mask_studio_modes_sha256"))
+                  shoulder_root = Path("/tmp/tarvoka-guard-shoulder-panel-replay")
+                  for filename,key in (("check_guard_shoulder_panel_webgl.cjs","guard_shoulder_panel_replay_sha256"),("review_guard_shoulder_panel_webgl.py","guard_shoulder_panel_audit_sha256"),("run_guard_shoulder_shared.sh","guard_shoulder_shared_gate_sha256"),("run_guard_shoulder_public.sh","guard_shoulder_public_gate_sha256")):
+                      resource = shoulder_root / filename
+                      assert resource.is_file(), filename
+                      info[key] = hashlib.sha256(resource.read_bytes()).hexdigest()
           else:
               assert 'func _guard_entry_evidence()' not in adapter_text, 'Missing required Guard provenance receipt'
           (root / 'studio-version.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
@@ -4281,6 +4319,7 @@ jobs:
               output.write('guard_visor_laminate_sha256=' + info.get('guard_visor_laminate_sha256', '') + '\n')
               output.write('guard_chest_panel_sha256=' + info.get('guard_chest_panel_sha256', '') + '\n')
               output.write('guard_pack_textile_sha256=' + info.get('guard_pack_textile_sha256', '') + '\n')
+              output.write('guard_shoulder_panel_sha256=' + info.get('guard_shoulder_panel_sha256', '') + '\n')
               output.write('guard_helmet_panel_sha256=' + info.get('guard_helmet_panel_sha256', '') + '\n')
               output.write('a07_edition=' + info.get('a07', '') + '\n')
               output.write('a08_edition=' + info.get('a08', '') + '\n')
@@ -5223,6 +5262,33 @@ jobs:
         with:
           name: tarvoka-guard-pack-textile-webgl
           path: build/qa/guard-pack-textile-webgl/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Verify optional Guard shoulder panel in actual shared export
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! grep -Fq '"guard_shoulder_panel_sha256"' build/web/studio-version.json; then
+            if grep -Fq 'InfantryGuardShoulderPanelReview.gd' scripts/ui/BastionStudioAdapter.gd; then exit 1; fi
+            exit 0
+          fi
+          panel=/tmp/tarvoka-guard-shoulder-panel-replay
+          (cd "$panel" && sha256sum -c SHA256SUMS)
+          bash "$panel/run_guard_shoulder_shared.sh"
+      - name: Preserve exact tested Guard shoulder panel replay for public confirmation
+        if: steps.studio_identity.outputs.guard_shoulder_panel_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-shoulder-panel-replay
+          path: build/qa/guard-shoulder-panel-replay/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Archive optional Guard shoulder panel WebGL evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-shoulder-panel-webgl
+          path: build/qa/guard-shoulder-panel-webgl/
           if-no-files-found: ignore
           retention-days: 14
       - name: Archive real Guard experimental WebGL pointer comparison
@@ -6790,6 +6856,45 @@ jobs:
         with:
           name: tarvoka-guard-pack-textile-public-confirmation
           path: /tmp/guard-pack-textile-public/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Retrieve exact tested Guard shoulder panel replay
+        if: needs.build.outputs.guard_shoulder_panel_sha256 != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-guard-shoulder-panel-replay
+          path: /tmp/guard-shoulder-panel-tested
+      - name: Confirm actual public Guard shoulder panel desktop and landscape
+        id: guard_shoulder_panel_public
+        if: needs.build.outputs.guard_shoulder_panel_sha256 != ''
+        shell: bash
+        env:
+          GUARD_MODE_BASE: https://edwinrodri12.github.io/Tarvoka/
+          GUARD_MODE_MANIFEST: /tmp/guard-shoulder-panel-tested/studio-version.json
+          GUARD_MODE_PCK: /tmp/guard-public-index.pck
+          GUARD_MODE_SOURCE: /tmp/guard-shoulder-panel-tested/InfantryGuardShoulderPanelReview.gd
+          GUARD_MODE_EVIDENCE: /tmp/guard-shoulder-panel-public
+          EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
+          EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
+          EXPECTED_SHOULDER: ${{ needs.build.outputs.guard_shoulder_panel_sha256 }}
+          EXPECTED_TEXTILE: ${{ needs.build.outputs.guard_pack_textile_sha256 }}
+          EXPECTED_CHEST: ${{ needs.build.outputs.guard_chest_panel_sha256 }}
+          EXPECTED_VISOR: ${{ needs.build.outputs.guard_visor_laminate_sha256 }}
+          EXPECTED_HELMET: ${{ needs.build.outputs.guard_helmet_panel_sha256 }}
+          EXPECTED_EAR: ${{ needs.build.outputs.guard_ear_panel_sha256 }}
+        run: |
+          set -euo pipefail
+          root=/tmp/guard-shoulder-panel-tested
+          (cd "$root" && sha256sum -c SHA256SUMS)
+          python3 -c 'import hashlib,json; from pathlib import Path; p=Path("/tmp/guard-shoulder-panel-tested"); m=json.loads(Path("/tmp/guard-public-evidence/studio-version.json").read_text()); assert hashlib.sha256((p/"run_guard_shoulder_public.sh").read_bytes()).hexdigest()==m["guard_shoulder_public_gate_sha256"]'
+          bash "$root/run_guard_shoulder_public.sh"
+      - name: Archive public Guard shoulder panel confirmation
+        if: always() && steps.guard_shoulder_panel_public.outcome != 'skipped' && needs.build.outputs.guard_shoulder_panel_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-shoulder-panel-public-confirmation
+          path: /tmp/guard-shoulder-panel-public/
           if-no-files-found: error
           retention-days: 14
 

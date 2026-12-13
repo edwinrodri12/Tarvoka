@@ -42,17 +42,20 @@ EAR_PANEL = "scripts/ui/InfantryGuardEarPanelReview.gd"
 VISOR_LAMINATE = "scripts/ui/InfantryGuardVisorLaminateReview.gd"
 CHEST_PANEL = "scripts/ui/InfantryGuardChestPanelReview.gd"
 PACK_TEXTILE = "scripts/ui/InfantryGuardPackTextileReview.gd"
+SHOULDER_PANEL = "scripts/ui/InfantryGuardShoulderPanelReview.gd"
 PANEL_FILES = ((HELMET_PANEL, "guard_helmet_panel_sha256"),
                (EAR_PANEL, "guard_ear_panel_sha256"),
                (VISOR_LAMINATE, "guard_visor_laminate_sha256"),
                (CHEST_PANEL, "guard_chest_panel_sha256"),
-               (PACK_TEXTILE, "guard_pack_textile_sha256"))
+               (PACK_TEXTILE, "guard_pack_textile_sha256"),
+               (SHOULDER_PANEL, "guard_shoulder_panel_sha256"))
 PANEL_PRELOADS = {
     HELMET_PANEL: ("scripts/ui/InfantryGuardHelmetShellReview.gd", "scripts/ui/InfantryGuardShellComparison.gd", "scripts/ui/InfantryGuardHeadComparison.gd", "scripts/ui/InfantryGuardBootFinish.gd", "scripts/ui/InfantryGuardMaskSurfaceReview.gd"),
     EAR_PANEL: ("scripts/ui/InfantryGuardFaceFinish.gd", "scripts/ui/InfantryGuardHeadComparison.gd", "scripts/ui/InfantryGuardMaskSurfaceReview.gd"),
     VISOR_LAMINATE: (FACE, HEAD, CURVED, MASK_SURFACE),
     CHEST_PANEL: (ARMOR, PACK, HEAD, MASK_SURFACE),
     PACK_TEXTILE: (ARMOR, PACK, HEAD, MASK_SURFACE, HELMET_PANEL),
+    SHOULDER_PANEL: (ARMOR, SHOULDER, HEAD, MASK_SURFACE),
 }
 MARKER = b"func _guard_entry_evidence()"
 ANCHOR = b"func _ready() -> void:\n    super._ready()\n"
@@ -133,6 +136,9 @@ def lower_face_files(adapter):
     if b"GuardPackTextileReview" in adapter:
         require(all(marker in adapter for marker in (b"GuardArmorFinish", b"GuardPackFinish", b"GuardHeadComparison", b"GuardMaskSurfaceReview", b"GuardHelmetPanelReview")), "pack textile missing certified armor, pack or UV dependencies")
         files.append(PANEL_FILES[4])
+    if b"GuardShoulderPanelReview" in adapter:
+        require(all(marker in adapter for marker in (b"GuardArmorFinish", b"GuardShoulderReview", b"GuardHeadComparison", b"GuardMaskSurfaceReview", b"GuardPackTextileReview")), "shoulder PBR missing certified dependencies")
+        files.append(PANEL_FILES[5])
     return files
 
 
@@ -141,7 +147,8 @@ def verify_panel_preloads(root, adapter):
                            (EAR_PANEL, b"GuardEarPanelReview"),
                            (VISOR_LAMINATE, b"GuardVisorLaminateReview"),
                            (CHEST_PANEL, b"GuardChestPanelReview"),
-                           (PACK_TEXTILE, b"GuardPackTextileReview")):
+                           (PACK_TEXTILE, b"GuardPackTextileReview"),
+                           (SHOULDER_PANEL, b"GuardShoulderPanelReview")):
         if marker not in adapter:
             continue
         token = ('preload("res://' + helper + '")').encode()
