@@ -1,0 +1,42 @@
+name: TARVOKA isolated M03 reusable board historical archive compatibility
+on:
+  push:
+    branches: [qa/m03-reusable-board-archive-compatibility-20261212]
+    paths: ['.github/workflows/m03-reusable-board-archive-compatibility.yml','tools/review_m03_live_board_archive.py','tools/test_review_m03_live_board_archive.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: fd3848e81c3b8970513b0eda5efb2ff0590a5ac0
+          path: original
+          persist-credentials: false
+      - name: Verify staged runner and historical rejection contracts
+        run: |
+          python3 -B -m unittest discover -s tools -p 'test_prepare_m03_android_live_board.py' -v
+          python3 -B -m unittest discover -s tools -p 'test_verify_m03_android_live_board.py' -v
+          python3 -B -m unittest discover -s tools -p 'test_review_m03_live_board_archive.py' -v
+      - name: Replay original V1.39 real board archive unchanged
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m03-reusable-board-archive
+          python3 -B tools/download_m03_archive.py "$REPO" 16649086497 8fc464e271287a231d58692c1d0d4fbaf3b0bccd00917d576ca993dfc6fd78dc /tmp/m03-live-board.zip
+          python3 -B tools/review_m03_live_board_archive.py /tmp/m03-live-board.zip --sha 8fc464e271287a231d58692c1d0d4fbaf3b0bccd00917d576ca993dfc6fd78dc --source original --commit fd3848e81c3b8970513b0eda5efb2ff0590a5ac0 | tee build/qa/m03-reusable-board-archive/report.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-reusable-board-archive-compatibility
+          path: build/qa/m03-reusable-board-archive/
+          if-no-files-found: warn
+          retention-days: 14
