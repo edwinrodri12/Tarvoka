@@ -31,6 +31,7 @@ from match_service import MatchService
 from token_verifier import TokenVerifier
 from http_adapter import MatchWSGI
 from invitation_service import Invitations
+from player_inbox import PlayerInbox
 
 RULESET = "godot-4.3-online-v1"
 
@@ -169,7 +170,8 @@ def assert_signed_http(store, engine, snapshot):
     verifier = TokenVerifier(issuer=issuer, audience="authenticated",
                              public_keys={"qa": ("ES256", public)})
     service = MatchService(store, engine, verifier, RULESET,
-                           invitations=Invitations(store, {"qa-map-v1":snapshot}, RULESET))
+                           invitations=Invitations(store, {"qa-map-v1":snapshot}, RULESET),
+                           inbox=PlayerInbox(store))
     path = "/v1/matches/" + match
 
     def token(actor, private=key):
@@ -207,12 +209,24 @@ def assert_signed_http(store, engine, snapshot):
             pending = (200,{"ok":True,"code":"pending","invitation_id":match})
             assert request("POST","/v1/invitations",token(actors[0]),create)==pending
             assert request("POST","/v1/invitations",token(actors[0]),create)==pending
+            for seat, direction in ((0,"outgoing"),(1,"incoming")):
+                status, inbox = request("GET","/v1/inbox/invitations",token(actors[seat]))
+                assert status==200 and len(inbox["items"])==1
+                item = inbox["items"][0]
+                assert item["id"]==match and item["direction"]==direction
+                assert item["opponent"]==actors[1-seat] and item["template"]=="qa-map-v1"
+            assert request("GET","/v1/inbox/invitations",token(stranger))==(200,{"ok":True,"items":[],"next":None})
             join = "/v1/invitations/"+match+"/join"
             assert request("GET",path,token(actors[0]))[0]==404
             assert request("POST",join,token(stranger),{})[0]==404
             joined = (200,{"ok":True,"code":"joined","invitation_id":match,"match_id":match})
             assert request("POST",join,token(actors[1]),{})==joined
             assert request("POST",join,token(actors[1]),{})==joined
+            for seat in (0,1):
+                assert request("GET","/v1/inbox/invitations",token(actors[seat]))==(200,{"ok":True,"items":[],"next":None})
+                status, inbox = request("GET","/v1/inbox/matches",token(actors[seat]))
+                assert status==200 and inbox["items"]==[{"id":match,"opponent":actors[1-seat],
+                    "ruleset":RULESET,"seat":seat,"revision":0,"active_seat":0,"winner":-1}]
             status, a = request("GET",path,token(actors[0]))
             assert status==200 and [u["id"] for u in a["view"]["units"]]==["map_0"]
             status, b = request("GET",path,token(actors[1]))
@@ -225,6 +239,8 @@ def assert_signed_http(store, engine, snapshot):
             status, b = request("GET",path,token(actors[1]))
             assert status==200 and b["view"]["active_seat"]==1
             assert_counts(match,1)
+            status, inbox = request("GET","/v1/inbox/matches",token(actors[1]))
+            assert status==200 and inbox["items"][0]["revision"]==1 and inbox["items"][0]["active_seat"]==1
         finally:
             server.shutdown()
             worker.join(5)
