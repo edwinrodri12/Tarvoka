@@ -1,0 +1,32 @@
+name: Online pinned Git integration check
+on:
+  push:
+    branches: ['feat/online-provider-session-20261213']
+    paths:
+      - 'tools/qa/verify_online_merge.py'
+      - 'tools/qa/test_verify_online_merge.py'
+      - '.github/workflows/online-pinned-merge.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  merge-tree:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    env:
+      MAIN_SHA: 830df3132c372f5369f22300f862127904315492
+      CANDIDATE_SHA: 59f3fb3b90117b4d57024219f0eb8dc67e4f3b4c
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify gate with isolated Git repositories
+        run: |
+          git --version
+          python3 -m unittest discover -s tools/qa -p test_verify_online_merge.py -v
+      - name: Compare pinned integration trees without merging any branch
+        run: |
+          set -euo pipefail
+          python3 tools/qa/verify_online_merge.py --main "$MAIN_SHA" --candidate "$CANDIDATE_SHA" | tee /tmp/online-pinned-merge.log
+          grep -Fx 'PASS pinned Git integration: disjoint changes and exact merged tree' /tmp/online-pinned-merge.log
