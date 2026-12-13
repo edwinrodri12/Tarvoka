@@ -81,7 +81,7 @@ func _run() -> void:
     studio.call("_studio_run_animation","stop")
     check(not actor.get_node("WaterFX/Disturbance").visible and not actor.get_node("Body/Damage/ImpactFlash").visible,"stop clears impact FX")
     for lod in [6,8,13]:
-        var old:=weakref(studio.get("model_root"))
+        var old: WeakRef=weakref(studio.get("model_root"))
         studio.call("_studio_run_animation","m02_lod%d"%lod)
         await process_frame
         await process_frame
@@ -100,7 +100,7 @@ func _run() -> void:
     check(actor.get_meta("m02_damage")==0 and studio.get("_m02_tween")==null,"D0 restoration")
     check(not actor.get_node("WaterFX/Disturbance").visible and not actor.get_node("WaterFX/Wake").visible,"restored D0 clears surface FX")
     studio.call("_studio_run_animation","m02_attack")
-    var prior:=weakref(actor)
+    var prior: WeakRef=weakref(actor)
     selector.select(Models.ROLES.find("bomber"))
     selector.item_selected.emit(selector.selected)
     await process_frame
