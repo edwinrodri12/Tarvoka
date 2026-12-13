@@ -13,6 +13,7 @@ on:
       - 'tools/run_guard_combined_body_gate.sh'
       - 'tools/test_guard_combined_body_shared_contract.py'
       - 'tools/review_guard_combined_body_finishes_webgl.py'
+      - 'tools/test_review_guard_combined_body_finishes_webgl.py'
       - '.github/workflows/tarvoka-3d-pages.yml'
       - '.github/workflows/guard-shoulder-public-contract.yml'
   workflow_dispatch:
@@ -32,6 +33,7 @@ jobs:
       - run: python -m pip install 'Pillow==11.3.0' 'PyYAML==6.0.2'
       - run: python -m unittest discover -s tools -p 'test_audit_guard_webgl_provenance.py' -v
       - run: python -m unittest discover -s tools -p 'test_guard_*shared_export_contract.py' -v
+      - run: python -m unittest discover -s tools -p 'test_guard_combined_body_shared_contract.py' -v
       - run: python -m unittest discover -s tools -p 'test_review_guard_*webgl.py' -v
       - run: python -m unittest discover -s tools -p 'test_review_guard_mask_studio_modes.py' -v
       - run: node --check tools/check_guard_shoulder_panel_webgl.cjs && node --check tools/check_guard_combined_body_finishes_webgl.cjs
