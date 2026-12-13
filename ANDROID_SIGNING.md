@@ -647,6 +647,40 @@ Recuperación de batalla activa demostrada en el escenario exacto anterior;
 no certifica la firma persistente, ARM64 físico, actualización en teléfono
 real o el conjunto de mapas/unidades.
 
+### Revalidación del analizador EGL — 13 diciembre 2026
+
+La rama de diagnóstico independiente
+`faro/android-battle-failure-diagnostics-staged-20261213` @`ced0e03a`
+conserva dos commits: `73c3a541` (inventario y consistencia de
+capturas) y `ced0e03a` (controles negativos). El analizador exige
+inventario exacto de intentos, detención tras dos READY consecutivos
+y ausencia de PNG final sin ese par. Registra nombre, SHA-256 y estado
+RGB de cada intento; un par sin PNG final sigue siendo incompleto.
+El SHA del ZIP se calcula por streaming. Los blobs publicados coinciden
+con los probados localmente: `00b6b679507a82a0e93c2c79f43e789415367e7d`
+y `6e762021559a25f77eab5b9ab5085e9ff0028292`. 12/12 unittest
+(6 anteriores y 6 nuevos) aprobados.
+
+Se descargaron nuevamente los seis artifacts reales de la tabla
+anterior. Los seis ZIP pasaron CRC y el analizador reforzado reprodujo
+75/75 frames negros en tres ensayos fallidos y 0/6 negros en tres
+recuperaciones, 81 muestras en total. Cada fallo tiene un
+EGL_BAD_SURFACE tras OnResume; cada recuperación uno durante pausa
+y ninguno después. No es un ensayo nuevo de emulador, ni causa
+demostrada ni certificación de ARM64.
+
+En el corte de esta revisión, run 49076426022 (#1741): build-once
+PASS, cinco jobs de emulador todavía en cola; run 49076858422
+(#1737): build-variants todavía en cola. No integrar ni relanzar
+duplicados. La rama de consolidación paralela
+`faro/android-full-lifecycle-consolidated-staged-20261213`
+@`307876aa` añade evidencia por intento a la suite viva: preservar
+su trabajo y comparar solapes antes de cualquier reconciliación.
+El analizador histórico permanece separado. Próximo paso: revisar
+los resultados de ambos runs, comprobar los artifacts de cualquier
+FAIL o PASS y ejecutar el analizador actualizado en los ZIP nuevos
+compatibles; sólo después reconciliar candidatos certificados.
+
 ### Validación final de actualización en dispositivo (pendiente)
 
 La prueba debe hacerse con un perfil de QA o dispositivo de prueba, no con
