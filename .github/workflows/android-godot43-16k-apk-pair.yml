@@ -1,0 +1,111 @@
+name: TARVOKA isolated Godot 4.3 ARM64 16 KiB APK pair
+on:
+  push:
+    branches: [faro/android-16k-apk-pair-staged-20261213]
+    paths:
+      - '.github/workflows/android-godot43-16k-apk-pair.yml'
+      - 'tools/qa/prepare_android_16k_apk_pair.py'
+      - 'tools/qa/test_prepare_android_16k_apk_pair.py'
+      - 'tools/qa/audit_android_16k_pages.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  signed-static-pair:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    env:
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify host contract and retrieve exact archived inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence "$RUNNER_TEMP/original" "$RUNNER_TEMP/native"
+          python -m pip install 'cryptography==46.0.4'
+          PYTHONPATH=tools/qa python -m unittest -v test_prepare_android_16k_apk_pair test_audit_android_16k_pages 2>&1 | tee evidence/host-tests.log
+          gh run download 49084337401 --repo "$GITHUB_REPOSITORY" --name TARVOKA-Android-debug-arm64 --dir "$RUNNER_TEMP/original"
+          gh run download 49084100411 --repo "$GITHUB_REPOSITORY" --name godot43-native-16k-arm64-experimental --dir "$RUNNER_TEMP/native"
+          git rev-parse HEAD > evidence/source-commit.txt
+          python tools/qa/prepare_android_16k_apk_pair.py prepare "$RUNNER_TEMP/original/TARVOKA-debug.apk" "$RUNNER_TEMP/native" "$RUNNER_TEMP/pair" | tee evidence/unsigned-pair.json
+      - name: Align both APKs to 16 KiB and sign with the same disposable certificate
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager)"; fi
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" --install 'build-tools;35.0.0'
+          TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          KEY="$RUNNER_TEMP/tarvoka-16k-disposable.keystore"
+          trap 'rm -f "$KEY"' EXIT
+          keytool -genkeypair -keystore "$KEY" -storepass android -keypass android -alias trial -keyalg RSA -keysize 2048 -validity 30 -dname 'CN=TARVOKA isolated 16KiB QA' >/dev/null 2>&1
+          mkdir -p signed
+          for variant in control backport; do
+            "$TOOLS/zipalign" -P 16 -f 4 "$RUNNER_TEMP/pair/$variant-unsigned.apk" "$RUNNER_TEMP/pair/$variant-aligned.apk"
+            "$TOOLS/apksigner" sign --ks "$KEY" --ks-pass pass:android --key-pass pass:android --ks-key-alias trial --out "signed/$variant-experimental.apk" "$RUNNER_TEMP/pair/$variant-aligned.apk"
+            "$TOOLS/apksigner" verify --verbose --print-certs "signed/$variant-experimental.apk" | tee "evidence/$variant-signature.txt"
+            "$TOOLS/zipalign" -c -P 16 -v 4 "signed/$variant-experimental.apk" > "evidence/$variant-zipalign.txt"
+          done
+          python - <<'PY'
+          import pathlib, re
+          certs=[]
+          for variant in ('control','backport'):
+              text=pathlib.Path(f'evidence/{variant}-signature.txt').read_text()
+              rows=re.findall(r'^Signer #1 certificate SHA-256 digest: ([0-9a-f]{64})$',text,re.M)
+              if len(rows)!=1 or 'Number of signers: 1' not in text or 'Verified using v2 scheme (APK Signature Scheme v2): true' not in text:
+                  raise SystemExit('Unexpected signature verification result')
+              certs.extend(rows)
+          if certs[0]!=certs[1]:
+              raise SystemExit('Different disposable certificates')
+          pathlib.Path('evidence/certificate.sha256').write_text(certs[0]+'\n')
+          PY
+      - name: Verify signed payload equality and distinguish ELF control failure from backport PASS
+        run: |
+          set -euo pipefail
+          python tools/qa/prepare_android_16k_apk_pair.py verify "$RUNNER_TEMP/original/TARVOKA-debug.apk" signed/control-experimental.apk signed/backport-experimental.apk | tee evidence/signed-pair.json
+          rc=0
+          python tools/qa/audit_android_16k_pages.py signed/control-experimental.apk > evidence/control-alignment.json || rc=$?
+          test "$rc" -eq 1
+          python tools/qa/audit_android_16k_pages.py signed/backport-experimental.apk > evidence/backport-alignment.json
+          python - <<'PY'
+          import json,pathlib
+          a,b=[json.loads(pathlib.Path(f'evidence/{v}-alignment.json').read_text()) for v in ('control','backport')]
+          if a['status']!='FAIL' or b['status']!='PASS' or a['libraries'].keys()!=b['libraries'].keys():
+              raise SystemExit('Unexpected alignment comparison')
+          for report in (a,b):
+              if not all(r['zip_storage']=='stored' and r['zip_aligned'] is True for r in report['libraries'].values()):
+                  raise SystemExit('Native ZIP alignment missing')
+          if not all(not r['elf_aligned'] for r in a['libraries'].values()) or not all(r['elf_aligned'] for r in b['libraries'].values()):
+              raise SystemExit('Unexpected ELF comparison')
+          PY
+          (cd signed && sha256sum *.apk) > evidence/signed-apks.sha256
+          git diff --quiet -- project.godot scripts scenes export_presets.cfg
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: godot43-16k-signed-pair-evidence
+          path: evidence/
+          retention-days: 14
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: godot43-16k-arm64-experimental-not-for-distribution
+          path: signed/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Remove disposable key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/tarvoka-16k-disposable.keystore"
