@@ -93,6 +93,7 @@ def fixture(root):
         write(d/'final-pid.txt', '200')
         write(d/'stopped-pid-status.txt', '1')
         (d/'stopped-pid.txt').write_bytes(b'')
+        (d/'stopped-pid-stderr.txt').write_bytes(b'')
         for name in ('pre-stop-process-logcat.txt', 'final-logcat.txt', 'final-events.txt'):
             write(d/name, '')
         (d / 'resume.png').write_bytes(home[0])
@@ -319,7 +320,8 @@ class AuditTests(unittest.TestCase):
                             ('final-process-logcat.txt', b'SCRIPT ERROR: late'),
                             ('pre-stop-process-logcat.txt', b'Parse Error: late'),
                             ('final-pid.txt', b'999'), ('stopped-pid-status.txt', b'2'),
-                            ('stopped-pid.txt', b'100'), ('final-logcat.txt', None),
+                            ('stopped-pid.txt', b'100'), ('stopped-pid-stderr.txt', b'error: device offline'),
+                            ('final-logcat.txt', None),
                             ('final-displays.txt', b'mCurrentFocus=null')]:
             with self.subTest(name=name):
                 self.check_mutation(n/name, value)

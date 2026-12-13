@@ -46,7 +46,8 @@ def require_foreground(sample, component):
 
 
 TERMINAL_FILES = ('launcher.txt', 'background-activities.txt', 'background-pid.txt',
-                  'stopped-pid.txt', 'events.txt', 'final-logcat.txt')
+                  'stopped-pid.txt', 'stopped-pid-status.txt', 'stopped-pid-stderr.txt',
+                  'events.txt', 'final-logcat.txt')
 
 
 def terminal_receipt(root):

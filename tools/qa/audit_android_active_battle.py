@@ -199,8 +199,7 @@ def audit(checkout, apk_dir, active, network_mode="normal", *, require_terminal=
     if schema == 6:
         require(receipt["terminal_evidence"] == qa.terminal_receipt(root), "Terminal evidence digest mismatch")
         require(read(root / "background-pid.txt") == original, "Background PID mismatch")
-        require(read(root / "stopped-pid-status.txt") == "1" and not (root / "stopped-pid.txt").read_bytes(),
-                "Force-stop absence not confirmed")
+        qa.validate_stopped(root)
         final = load(root / "focus-final.json")
         require(foreground_component(final["activities"], final["windows"]) == read(root / "launcher.txt"),
                 "Final battle foreground activity changed")

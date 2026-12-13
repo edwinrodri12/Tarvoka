@@ -71,6 +71,7 @@ case "$*" in
     if [[ $(cat "$QA_STATE/foreground") == 1 ]]; then echo "mResumedActivity: ActivityRecord $pkg/GodotApp"; else echo 'mResumedActivity: ActivityRecord com.android.launcher/.Home'; fi ;;
   'shell pidof '*) pid=$(cat "$QA_STATE/pid"); if [[ "$pid" == 0 ]]; then
     if [[ "$QA_MODE" == stop_adb_failure ]]; then exit 2; fi
+    if [[ "$QA_MODE" == stop_adb_stderr ]]; then echo "error: device offline" >&2; exit 1; fi
     exit 1; fi; echo "$pid" ;;
   'exec-out screencap -p')
     captures=$(cat "$QA_STATE/captures"); echo "$((captures + 1))" > "$QA_STATE/captures"
@@ -298,6 +299,12 @@ exec "$QA_PYTHON" -c 'import runpy, sys, time; time.sleep=lambda seconds: None; 
         trace = self.run_case("stop_adb_failure", "Force-stop absence not confirmed")
         self.assertEqual(trace.count("shell am start "), 2)
         self.assertEqual((self.out / "stopped-pid-status.txt").read_text().strip(), "2")
+
+    def test_stop_adb_stderr(self):
+        trace = self.run_case("stop_adb_stderr", "Force-stop absence not confirmed")
+        self.assertEqual(trace.count("shell am start "), 2)
+        self.assertEqual((self.out / "stopped-pid-status.txt").read_text().strip(), "1")
+        self.assertIn("device offline", (self.out / "stopped-pid-stderr.txt").read_text())
 
 
 if __name__ == "__main__":

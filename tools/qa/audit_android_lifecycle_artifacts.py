@@ -185,7 +185,8 @@ def audit_mode(root, mode, checkout, apk_sha):
     if mode == 'offline':
         for d, s in stages:
             offline(d, s)
-    require(read(root / 'stopped-pid-status.txt') == '1' and not (root / 'stopped-pid.txt').read_bytes(),
+    require(read(root / 'stopped-pid-status.txt') == '1' and not (root / 'stopped-pid.txt').read_bytes()
+            and not (root / 'stopped-pid-stderr.txt').read_bytes(),
             'Force-stop absence not confirmed')
     require(read(root / 'final-pid.txt') == cold and audit_boundary(root, 'final') == component,
             'Final foreground or PID mismatch')

@@ -91,6 +91,7 @@ class FakeDevice:
                 if self.fault == 'stop-adb-error': raise subprocess.CalledProcessError(2,args)
                 if self.fault == 'stop-empty-success': return ''
                 if self.fault == 'stop-error-output': raise subprocess.CalledProcessError(1,args,output=b'error')
+                if self.fault == 'stop-error-stderr': raise subprocess.CalledProcessError(1,args,stderr=b'error: device offline')
                 raise subprocess.CalledProcessError(1,args,output=b'')
             return '' if self.screen=='not-running' else self.pid
         if args[:3] == ('shell', 'dumpsys', 'activity'):
@@ -355,6 +356,7 @@ class ActiveHostTests(unittest.TestCase):
     def test_stop_adb_error(self): self.exercise('stop-adb-error','Force-stop absence not confirmed')
     def test_stop_empty_success(self): self.exercise('stop-empty-success','Force-stop absence not confirmed')
     def test_stop_error_output(self): self.exercise('stop-error-output','Force-stop absence not confirmed')
+    def test_stop_error_stderr(self): self.exercise('stop-error-stderr','Force-stop absence not confirmed')
     def test_final_runtime_error(self): self.exercise('runtime','Runtime error in emulator log')
     def test_final_log_failure(self): self.exercise('log-failure','non-zero exit status 2')
     def test_pid_before_input(self): self.exercise('pid-before-input','Process changed immediately before battle input')

@@ -62,8 +62,12 @@ class Device:
                 raise AssertionError("Unexpected launch: "+self.screen)
             return "Status: ok"
         if a[:2]==("shell","pidof"):
-            if self.fault=="stop_adb_error" and self.launches==2 and self.screen=="stopped":
-                raise subprocess.CalledProcessError(2,a)
+            if self.launches==2 and self.screen=="stopped":
+                if self.fault=="stop_adb_error": raise subprocess.CalledProcessError(2,a)
+                if self.fault=="stop_empty_success": return ""
+                if self.fault=="stop_error_output": raise subprocess.CalledProcessError(1,a,output=b"error")
+                if self.fault=="stop_error_stderr": raise subprocess.CalledProcessError(1,a,stderr=b"error: device offline")
+                raise subprocess.CalledProcessError(1,a,output=b"")
             return self.process
         if a[:3]==("shell","dumpsys","activity"):
             if self.screen=="background" and self.fault=="empty_background": return ""
@@ -149,7 +153,7 @@ class PendingHostTests(unittest.TestCase):
                  patch.object(qa,"await_frame",device.frame), \
                  patch.object(trial.time,"monotonic",clock.monotonic),patch.object(trial.time,"sleep",clock.sleep):
                 if fault:
-                    error=subprocess.CalledProcessError if fault in ("stop_adb_error","log_failure") else ValueError
+                    error=subprocess.CalledProcessError if fault=="log_failure" else ValueError
                     with self.assertRaisesRegex(error,message): trial.run(apk,path,out,cancel_with_back=cancel_with_back)
                     self.assertFalse((out/"pending-order-receipt.json").exists())
                 else:
@@ -164,6 +168,7 @@ class PendingHostTests(unittest.TestCase):
                     self.assertEqual(action,expected)
                     self.assertEqual(len(receipt["focus"]),42 if cancel_with_back else 28)
                     self.assertTrue((out/"final-logcat.txt").exists())
+                    self.assertEqual(receipt["stop_evidence"],qa.validate_stopped(out))
                     if cancel_with_back:
                         self.assertEqual(receipt["terminal_evidence"],trial.back_action.terminal_receipt(out))
                     self.assertEqual(receipt["startup_sha256"],trial.sha((out/"startup-preflight.json").read_bytes()))
@@ -205,7 +210,7 @@ class PendingHostTests(unittest.TestCase):
     def test_cancel_ignored(self): self.exercise("ignored_cancel","Uncommitted order changed autosave: restaged-a")
     def test_resume_pid_changed(self): self.exercise("resume_pid","Resume restarted game")
     def test_resume_lost_pending(self): self.exercise("lost_pending","Expected actual on-device save never appeared")
-    def test_force_stop_failed(self): self.exercise("stop_failed","Force-stop did not stop process")
+    def test_force_stop_failed(self): self.exercise("stop_failed","Force-stop absence not confirmed")
     def test_cold_pending_leak(self): self.exercise("cold_pending","Uncommitted order changed autosave: cold-unselected-destination")
     def test_listing_failure(self): self.exercise("missing_listing","Missing autosave")
     def test_manual_backup_created(self): self.exercise("manual_slot","Unexpected manual save")
@@ -213,7 +218,10 @@ class PendingHostTests(unittest.TestCase):
     def test_native_back_empty_background(self): self.exercise("empty_background","foreign background activity",cancel_with_back=True)
     def test_native_back_ambiguous_background(self): self.exercise("ambiguous_background","foreign background activity",cancel_with_back=True)
     def test_native_back_dispatch_activity_changed(self): self.exercise("dispatch_activity","foreground activity changed",cancel_with_back=True)
-    def test_force_stop_adb_error(self): self.exercise("stop_adb_error","returned non-zero exit status 2")
+    def test_force_stop_adb_error(self): self.exercise("stop_adb_error","Force-stop absence not confirmed")
+    def test_force_stop_empty_success(self): self.exercise("stop_empty_success","Force-stop absence not confirmed")
+    def test_force_stop_error_output(self): self.exercise("stop_error_output","Force-stop absence not confirmed")
+    def test_force_stop_error_stderr(self): self.exercise("stop_error_stderr","Force-stop absence not confirmed",cancel_with_back=True)
     def test_final_log_read_failure(self): self.exercise("log_failure","returned non-zero exit status 2",cancel_with_back=True)
     def test_final_log_runtime_error(self): self.exercise("runtime","Runtime error",cancel_with_back=True)
 

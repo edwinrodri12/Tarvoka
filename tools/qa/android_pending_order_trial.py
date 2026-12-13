@@ -188,15 +188,7 @@ def run(apk,reference,out,*,cancel_with_back=False):
         frame("battle-preview-b",original)
         guard("preview-b",a)
         qa.adb("shell","am","force-stop",qa.PKG)
-        try:
-            stopped=qa.string("shell","pidof",qa.PKG)
-        except subprocess.CalledProcessError as exc:
-            if exc.returncode!=1:
-                raise
-            stopped=""
-        if cancel_with_back:
-            (out/"stopped-pid.txt").write_text(stopped)
-        qa.require(not stopped,"Force-stop did not stop process")
+        stop_evidence=qa.confirm_stopped(out)
         guard("stopped-pending-b",a)
         cold=launch("cold")
         qa.require(cold!=original,"Cold PID reused")
@@ -227,7 +219,7 @@ def run(apk,reference,out,*,cancel_with_back=False):
                      startup_sha256=startup,
                      apk_sha256=sha(apk.read_bytes()),reference_sha256=sha(reference.read_bytes()),
                      states={k:sha(v) for k,v in zip(STATES,(baseline,a,b))},checkpoints=checkpoints,
-                     manual_slot_absent=True)
+                     manual_slot_absent=True,stop_evidence=stop_evidence)
         if cancel_with_back:
             receipt["terminal_evidence"]=back_action.terminal_receipt(out)
         (out/"pending-order-receipt.json").write_text(json.dumps(receipt,indent=2))

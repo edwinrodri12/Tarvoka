@@ -305,9 +305,9 @@ fi
 [[ "$(adb shell pidof "$PKG" | tr -d '\r')" == "$ORIGINAL_PID" ]]
 adb shell am force-stop "$PKG"
 stop_status=0
-adb shell pidof "$PKG" > "$OUT/stopped-pid.txt" || stop_status=$?
+adb shell pidof "$PKG" > "$OUT/stopped-pid.txt" 2> "$OUT/stopped-pid-stderr.txt" || stop_status=$?
 printf '%s\n' "$stop_status" > "$OUT/stopped-pid-status.txt"
-if [[ "$stop_status" != 1 || -s "$OUT/stopped-pid.txt" ]]; then
+if [[ "$stop_status" != 1 || -s "$OUT/stopped-pid.txt" || -s "$OUT/stopped-pid-stderr.txt" ]]; then
   echo 'Force-stop absence not confirmed' >&2
   exit 1
 fi

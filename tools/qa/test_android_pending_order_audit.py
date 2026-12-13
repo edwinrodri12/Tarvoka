@@ -116,6 +116,9 @@ class AuditFixtures(unittest.TestCase):
         (r/"launcher.txt").write_text(trial.qa.PKG+"/com.godot.game.GodotApp\n")
         (r/"background-pid.txt").write_text("111\n")
         (r/"stopped-pid.txt").write_text("")
+        (r/"stopped-pid-status.txt").write_text("1")
+        (r/"stopped-pid-stderr.txt").write_text("")
+        receipt["stop_evidence"]=trial.qa.validate_stopped(r)
         receipt["terminal_evidence"]=trial.back_action.terminal_receipt(r)
         ref=json.loads((p/"reference.json").read_text())
         for name,point in ref["points"].items():
@@ -148,7 +151,9 @@ class AuditFixtures(unittest.TestCase):
         self.case(mutate,"Tap evidence mismatch",cancel_with_back=True)
     def test_native_back_terminal_evidence_mutations(self):
         for name,value,error in (("background-pid.txt","999","Background PID mismatch"),
-                                 ("stopped-pid.txt","111","Force-stop evidence mismatch"),
+                                 ("stopped-pid.txt","111","Force-stop absence not confirmed"),
+                                 ("stopped-pid-status.txt","0","Force-stop absence not confirmed"),
+                                 ("stopped-pid-stderr.txt","error: device offline","Force-stop absence not confirmed"),
                                  ("background-activities.txt","","foreign background activity"),
                                  ("final-logcat.txt","SCRIPT ERROR: fixture","Runtime error recorded")):
             def mutate(p,r):

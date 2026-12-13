@@ -140,6 +140,7 @@ class AuditTests(unittest.TestCase):
         (c/"background-pid.txt").write_text("111")
         (c/"stopped-pid.txt").write_bytes(b"")
         (c/"stopped-pid-status.txt").write_text("1")
+        (c/"stopped-pid-stderr.txt").write_bytes(b"")
         sample=focus_sample("333")
         (c/"launcher.txt").write_text(qa.foreground_component(sample["activities"],sample["windows"]))
         write(c/"focus-final.json",sample)
@@ -161,6 +162,7 @@ class AuditTests(unittest.TestCase):
                                  ("background-activities.txt","","foreign background activity"),
                                  ("stopped-pid-status.txt","2","Force-stop absence not confirmed"),
                                  ("stopped-pid.txt","111","Force-stop absence not confirmed"),
+                                 ("stopped-pid-stderr.txt","error: device offline","Force-stop absence not confirmed"),
                                  ("events.txt","am_anr: "+qa.PKG,"Game crash/ANR"),
                                  ("final-logcat.txt","SCRIPT ERROR: late","Runtime error recorded"),
                                  ("launcher.txt",qa.PKG+"/.Other","Final battle foreground activity changed")):

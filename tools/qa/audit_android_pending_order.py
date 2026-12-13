@@ -113,10 +113,11 @@ def audit(apk,reference,root,*,cancel_with_back=False,require_trace=False):
                 image.verify()
     focus_count=focus_proof.audit(root,receipt["focus"],expected_focus,qa.PKG)
     back_action.background_component(read(root/"background-activities.txt"))
+    if require_trace or cancel_with_back or "stop_evidence" in receipt:
+        require(receipt.get("stop_evidence")==qa.validate_stopped(root),"Force-stop evidence digest mismatch")
     if cancel_with_back:
         require(receipt["terminal_evidence"]==back_action.terminal_receipt(root),"Terminal evidence digest mismatch")
         require(read(root/"background-pid.txt")==original,"Background PID mismatch")
-        require(not read(root/"stopped-pid.txt"),"Force-stop evidence mismatch")
         component=read(root/"launcher.txt")
         for name in trial.POINTS:
             for suffix in ("before","dispatch","after"):

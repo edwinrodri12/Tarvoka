@@ -208,8 +208,29 @@ def load_reference(path):
     return ref
 
 
+STOP_FILES = ("stopped-pid.txt", "stopped-pid-status.txt", "stopped-pid-stderr.txt")
 TERMINAL_FILES = ("launcher.txt", "background-activities.txt", "background-pid.txt",
-                  "stopped-pid.txt", "stopped-pid-status.txt", "events.txt", "final-logcat.txt")
+                  *STOP_FILES, "events.txt", "final-logcat.txt")
+
+
+def validate_stopped(root):
+    require((root / STOP_FILES[1]).read_text().strip() == "1" and
+            not (root / STOP_FILES[0]).read_bytes() and not (root / STOP_FILES[2]).read_bytes(),
+            "Force-stop absence not confirmed")
+    return {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in STOP_FILES}
+
+
+def confirm_stopped(out):
+    """Accept only pidof's expected no-match exit, with no diagnostic output."""
+    status, stderr = 0, b""
+    try:
+        stopped = string("shell", "pidof", PKG).encode()
+    except subprocess.CalledProcessError as exc:
+        status, stopped, stderr = exc.returncode, exc.stdout or b"", exc.stderr or b""
+    (out / STOP_FILES[0]).write_bytes(stopped)
+    (out / STOP_FILES[1]).write_text(str(status) + "\n")
+    (out / STOP_FILES[2]).write_bytes(stderr)
+    return validate_stopped(out)
 
 
 def terminal_receipt(root):
@@ -321,15 +342,7 @@ def run(apk, reference, out, network_mode="normal"):
         # Force stop only the disposable QA package, preserving its files.
         network.check("before-force-stop")
         adb("shell", "am", "force-stop", PKG)
-        stop_status = 0
-        try:
-            stopped = string("shell", "pidof", PKG).encode()
-        except subprocess.CalledProcessError as exc:
-            stop_status = exc.returncode
-            stopped = exc.stdout or b""
-        (out / "stopped-pid.txt").write_bytes(stopped)
-        (out / "stopped-pid-status.txt").write_text(str(stop_status) + "\n")
-        require(stop_status == 1 and not stopped, "Force-stop absence not confirmed")
+        confirm_stopped(out)
         network.check("after-force-stop")
         cold = launch("cold")
         require(cold != original, "Cold relaunch retained previous PID")
