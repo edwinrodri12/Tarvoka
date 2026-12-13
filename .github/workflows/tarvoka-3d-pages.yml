@@ -545,6 +545,10 @@ jobs:
       a08_rounded_profile_source_sha256: ${{ steps.studio_identity.outputs.a08_rounded_profile_source_sha256 }}
       a08_integral_airframe: ${{ steps.studio_identity.outputs.a08_integral_airframe }}
       a08_integral_identity_sha256: ${{ steps.studio_identity.outputs.a08_integral_identity_sha256 }}
+      a08_integral_dorsal: ${{ steps.studio_identity.outputs.a08_integral_dorsal }}
+      a08_integral_dorsal_identity_sha256: ${{ steps.studio_identity.outputs.a08_integral_dorsal_identity_sha256 }}
+      a08_integral_latches: ${{ steps.studio_identity.outputs.a08_integral_latches }}
+      a08_integral_latches_identity_sha256: ${{ steps.studio_identity.outputs.a08_integral_latches_identity_sha256 }}
       a08_replay_sha256: ${{ steps.a08_browser.outputs.replay_sha256 }}
       a07_source_sha256: ${{ steps.studio_identity.outputs.a07_source_sha256 }}
       medic_revision: ${{ steps.studio_identity.outputs.medic_revision }}
@@ -4418,6 +4422,10 @@ jobs:
               output.write('a08_rounded_profile_source_sha256=' + info.get('a08_rounded_profile_source_sha256', '') + '\n')
               output.write('a08_integral_airframe=' + info.get('a08_integral_airframe', '') + '\n')
               output.write('a08_integral_identity_sha256=' + info.get('a08_integral_identity_sha256', '') + '\n')
+              output.write('a08_integral_dorsal=' + info.get('a08_integral_dorsal', '') + '\n')
+              output.write('a08_integral_dorsal_identity_sha256=' + info.get('a08_integral_dorsal_identity_sha256', '') + '\n')
+              output.write('a08_integral_latches=' + info.get('a08_integral_latches', '') + '\n')
+              output.write('a08_integral_latches_identity_sha256=' + info.get('a08_integral_latches_identity_sha256', '') + '\n')
               output.write('a07_source_sha256=' + info.get('a07_source_sha256', '') + '\n')
               output.write('medic_revision=' + info['medic_preview_revision'] + '\n')
               output.write('medic_sculpt_sha=' + info['medic_preview_sculpt_sha256'] + '\n')
@@ -4459,9 +4467,15 @@ jobs:
           EXPECTED_A08_PROFILE_REVIEW: ${{ steps.studio_identity.outputs.a08_rounded_profile }}
           EXPECTED_A08_INTEGRAL_REVIEW: ${{ steps.studio_identity.outputs.a08_integral_airframe }}
           EXPECTED_A08_INTEGRAL_IDENTITY: ${{ steps.studio_identity.outputs.a08_integral_identity_sha256 }}
+          EXPECTED_A08_INTEGRAL_DORSAL_REVIEW: ${{ steps.studio_identity.outputs.a08_integral_dorsal }}
+          EXPECTED_A08_DORSAL_INTEGRAL_IDENTITY: ${{ steps.studio_identity.outputs.a08_integral_dorsal_identity_sha256 }}
+          EXPECTED_A08_INTEGRAL_LATCHES_REVIEW: ${{ steps.studio_identity.outputs.a08_integral_latches }}
+          EXPECTED_A08_LATCHES_IDENTITY: ${{ steps.studio_identity.outputs.a08_integral_latches_identity_sha256 }}
           A08_INTEGRAL_SOURCE_DIR: scripts/ui
           A08_SCULPT_EVIDENCE_DIR: build/qa/a08-browser/sculpt
           A08_INTEGRAL_EVIDENCE_DIR: build/qa/a08-browser/integral
+          A08_DORSAL_INTEGRAL_EVIDENCE_DIR: build/qa/a08-browser/integral-dorsal
+          A08_LATCHES_INTEGRAL_EVIDENCE_DIR: build/qa/a08-browser/integral-latches
           A08_PROFILE_SOURCE_FILE: scripts/ui/A08ForwardProfilePrototype.gd
           A08_PROFILE_EVIDENCE_DIR: build/qa/a08-browser/profile
           EXPECTED_SOURCE: ${{ steps.studio_identity.outputs.source_commit }}
@@ -4527,6 +4541,21 @@ jobs:
                   assert manifest[key]==value
                   values.append(value);extras.append(stem)
               assert hashlib.sha256(''.join(values).encode('ascii')).hexdigest()==manifest['a08_integral_identity_sha256']==os.environ['EXPECTED_A08_INTEGRAL_IDENTITY']
+          for capability,revision,previous,identity,expected,components in [
+              ('EXPECTED_A08_INTEGRAL_DORSAL_REVIEW','dorsal-integral-v1','a08_integral_identity_sha256','a08_integral_dorsal_identity_sha256','EXPECTED_A08_DORSAL_INTEGRAL_IDENTITY',[('A08DorsalSpineFinishPrototype','a08_spine_source_sha256'),('A08IntegralDorsalReview','a08_integral_dorsal_source_sha256')]),
+              ('EXPECTED_A08_INTEGRAL_LATCHES_REVIEW','latches-integral-v1','a08_integral_dorsal_identity_sha256','a08_integral_latches_identity_sha256','EXPECTED_A08_LATCHES_IDENTITY',[('A08WingLatchGeometryPrototype','a08_latch_source_sha256'),('A08IntegralLatchesReview','a08_integral_latches_source_sha256')])]:
+              if os.environ.get(capability):
+                  assert os.environ[capability]==revision and previous in manifest
+                  key='a08_integral_dorsal' if revision.startswith('dorsal') else 'a08_integral_latches'
+                  assert manifest[key]==revision
+                  values=[manifest[previous]]
+                  for stem,field in components:
+                      value=hashlib.sha256(Path('scripts/ui/'+stem+'.gd').read_bytes()).hexdigest()
+                      assert manifest[field]==value
+                      values.append(value);extras.append(stem)
+                  assert hashlib.sha256(''.join(values).encode('ascii')).hexdigest()==manifest[identity]==os.environ[expected]
+          assert not os.environ.get('EXPECTED_A08_INTEGRAL_LATCHES_REVIEW') or os.environ.get('EXPECTED_A08_INTEGRAL_DORSAL_REVIEW')=='dorsal-integral-v1'
+          assert not os.environ.get('EXPECTED_A08_INTEGRAL_DORSAL_REVIEW') or os.environ.get('EXPECTED_A08_INTEGRAL_REVIEW')=='integral-v1'
           compiled=inspect_pack(pack,True,extras)
           assert len(compiled['resources'])==2*(2+len(extras))
           Path('build/qa/a08-browser/layered-pck.json').write_text(json.dumps(dict(source_commit=manifest['source_commit'],bundle_sha256=digest,**compiled),indent=2)+'\n')
@@ -4566,6 +4595,16 @@ jobs:
               test -s "$A08_SCULPT_EVIDENCE_DIR/receipt.json"
               test -s "$A08_INTEGRAL_EVIDENCE_DIR/receipt.json"
             fi
+            if [[ "${EXPECTED_A08_INTEGRAL_DORSAL_REVIEW:-}" == dorsal-integral-v1 ]]; then
+              cp "/tmp/tarvoka-a08-layered/check_a08_integral_dorsal_webgl.cjs" build/qa/a08-browser/
+              node "build/qa/a08-browser/check_a08_integral_dorsal_webgl.cjs"
+              test -s "$A08_DORSAL_INTEGRAL_EVIDENCE_DIR/receipt.json"
+            fi
+            if [[ "${EXPECTED_A08_INTEGRAL_LATCHES_REVIEW:-}" == latches-integral-v1 ]]; then
+              cp "/tmp/tarvoka-a08-layered/check_a08_integral_latches_webgl.cjs" build/qa/a08-browser/
+              node "build/qa/a08-browser/check_a08_integral_latches_webgl.cjs"
+              test -s "$A08_LATCHES_INTEGRAL_EVIDENCE_DIR/receipt.json"
+            fi
           fi
           (
             cd build/qa/a08-browser
@@ -4593,6 +4632,12 @@ jobs:
               fi
               if [[ "${EXPECTED_A08_INTEGRAL_REVIEW:-}" == integral-v1 ]]; then
                 files+=(check_a08_combined_sculpt_webgl.cjs sculpt/receipt.json check_a08_integral_webgl.cjs integral/receipt.json)
+              fi
+              if [[ "${EXPECTED_A08_INTEGRAL_DORSAL_REVIEW:-}" == dorsal-integral-v1 ]]; then
+                files+=(check_a08_integral_dorsal_webgl.cjs integral-dorsal/receipt.json)
+              fi
+              if [[ "${EXPECTED_A08_INTEGRAL_LATCHES_REVIEW:-}" == latches-integral-v1 ]]; then
+                files+=(check_a08_integral_latches_webgl.cjs integral-latches/receipt.json)
               fi
             fi
             sha256sum "${files[@]}" > SHA256SUMS
@@ -6143,6 +6188,10 @@ jobs:
           EXPECTED_A08_PROFILE_REVIEW: ${{ needs.build.outputs.a08_rounded_profile }}
           EXPECTED_A08_INTEGRAL_REVIEW: ${{ needs.build.outputs.a08_integral_airframe }}
           EXPECTED_A08_INTEGRAL_IDENTITY: ${{ needs.build.outputs.a08_integral_identity_sha256 }}
+          EXPECTED_A08_INTEGRAL_DORSAL_REVIEW: ${{ needs.build.outputs.a08_integral_dorsal }}
+          EXPECTED_A08_DORSAL_INTEGRAL_IDENTITY: ${{ needs.build.outputs.a08_integral_dorsal_identity_sha256 }}
+          EXPECTED_A08_INTEGRAL_LATCHES_REVIEW: ${{ needs.build.outputs.a08_integral_latches }}
+          EXPECTED_A08_LATCHES_IDENTITY: ${{ needs.build.outputs.a08_integral_latches_identity_sha256 }}
           EXPECTED_MEDIC: ${{ needs.build.outputs.medic_revision }}
           EXPECTED_MEDIC_SCULPT: ${{ needs.build.outputs.medic_sculpt_sha }}
           EXPECTED_MEDIC_KIT: ${{ needs.build.outputs.medic_kit_sha }}
@@ -6301,7 +6350,7 @@ jobs:
                       for chunk in iter(lambda: response.read(1024 * 1024), b''):
                           actual.update(chunk)
                   assert actual.hexdigest() == digest, 'Public Godot package differs from tested package'
-                  for key,env_name in [["a08_ventral_stack_source_sha256","EXPECTED_A08_STACK"],["a08_relief_source_sha256","EXPECTED_A08_RELIEF"],["a08_relief_review","EXPECTED_A08_RELIEF_REVIEW"],["a08_aft_source_sha256","EXPECTED_A08_AFT"],["a08_aft_review","EXPECTED_A08_AFT_REVIEW"],["a08_skin_source_sha256","EXPECTED_A08_SKIN"],["a08_skin_review","EXPECTED_A08_SKIN_REVIEW"],["a08_dorsal_source_sha256","EXPECTED_A08_DORSAL"],["a08_dorsal_review","EXPECTED_A08_DORSAL_REVIEW"],["a08_satin_source_sha256","EXPECTED_A08_SATIN"],["a08_satin_review","EXPECTED_A08_SATIN_REVIEW"],["a08_rounded_profile","EXPECTED_A08_PROFILE_REVIEW"],["a08_rounded_profile_source_sha256","EXPECTED_A08_PROFILE"],["a08_integral_airframe","EXPECTED_A08_INTEGRAL_REVIEW"],["a08_integral_identity_sha256","EXPECTED_A08_INTEGRAL_IDENTITY"]]:
+                  for key,env_name in [["a08_ventral_stack_source_sha256","EXPECTED_A08_STACK"],["a08_relief_source_sha256","EXPECTED_A08_RELIEF"],["a08_relief_review","EXPECTED_A08_RELIEF_REVIEW"],["a08_aft_source_sha256","EXPECTED_A08_AFT"],["a08_aft_review","EXPECTED_A08_AFT_REVIEW"],["a08_skin_source_sha256","EXPECTED_A08_SKIN"],["a08_skin_review","EXPECTED_A08_SKIN_REVIEW"],["a08_dorsal_source_sha256","EXPECTED_A08_DORSAL"],["a08_dorsal_review","EXPECTED_A08_DORSAL_REVIEW"],["a08_satin_source_sha256","EXPECTED_A08_SATIN"],["a08_satin_review","EXPECTED_A08_SATIN_REVIEW"],["a08_rounded_profile","EXPECTED_A08_PROFILE_REVIEW"],["a08_rounded_profile_source_sha256","EXPECTED_A08_PROFILE"],["a08_integral_airframe","EXPECTED_A08_INTEGRAL_REVIEW"],["a08_integral_identity_sha256","EXPECTED_A08_INTEGRAL_IDENTITY"],["a08_integral_dorsal","EXPECTED_A08_INTEGRAL_DORSAL_REVIEW"],["a08_integral_dorsal_identity_sha256","EXPECTED_A08_DORSAL_INTEGRAL_IDENTITY"],["a08_integral_latches","EXPECTED_A08_INTEGRAL_LATCHES_REVIEW"],["a08_integral_latches_identity_sha256","EXPECTED_A08_LATCHES_IDENTITY"]]:
                       expected=os.environ[env_name]
                       assert manifest.get(key,'')==expected, 'Public A08 layered identity differs: '+key
                       if expected and key.endswith('_sha256'):assert re.fullmatch('[a-f0-9]{64}',expected)
@@ -6639,6 +6688,8 @@ jobs:
           A08_PROFILE_EVIDENCE_DIR: /tmp/a08-public-evidence/profile
           A08_SCULPT_EVIDENCE_DIR: /tmp/a08-public-evidence/sculpt
           A08_INTEGRAL_EVIDENCE_DIR: /tmp/a08-public-evidence/integral
+          A08_DORSAL_INTEGRAL_EVIDENCE_DIR: /tmp/a08-public-evidence/integral-dorsal
+          A08_LATCHES_INTEGRAL_EVIDENCE_DIR: /tmp/a08-public-evidence/integral-latches
           EXPECTED_A08_REPLAY: ${{ needs.build.outputs.a08_replay_sha256 }}
           EXPECTED_A08: ${{ needs.build.outputs.a08_edition }}
           EXPECTED_A08_SOURCE: ${{ needs.build.outputs.a08_source_sha256 }}
@@ -6668,6 +6719,10 @@ jobs:
           EXPECTED_A08_PROFILE_REVIEW: ${{ needs.build.outputs.a08_rounded_profile }}
           EXPECTED_A08_INTEGRAL_REVIEW: ${{ needs.build.outputs.a08_integral_airframe }}
           EXPECTED_A08_INTEGRAL_IDENTITY: ${{ needs.build.outputs.a08_integral_identity_sha256 }}
+          EXPECTED_A08_INTEGRAL_DORSAL_REVIEW: ${{ needs.build.outputs.a08_integral_dorsal }}
+          EXPECTED_A08_DORSAL_INTEGRAL_IDENTITY: ${{ needs.build.outputs.a08_integral_dorsal_identity_sha256 }}
+          EXPECTED_A08_INTEGRAL_LATCHES_REVIEW: ${{ needs.build.outputs.a08_integral_latches }}
+          EXPECTED_A08_LATCHES_IDENTITY: ${{ needs.build.outputs.a08_integral_latches_identity_sha256 }}
           EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
           EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
         run: |
@@ -6678,6 +6733,16 @@ jobs:
           (
             cd /tmp/a08-tested
             # Higher inspection layers may never bypass the signed predecessor inventory.
+            if [[ "${EXPECTED_A08_INTEGRAL_LATCHES_REVIEW:-}" != '' ]]; then
+              test "$EXPECTED_A08_INTEGRAL_LATCHES_REVIEW" = latches-integral-v1
+              test "${EXPECTED_A08_INTEGRAL_DORSAL_REVIEW:-}" = dorsal-integral-v1
+              [[ "${EXPECTED_A08_LATCHES_IDENTITY:-}" =~ ^[a-f0-9]{64}$ ]]
+            fi
+            if [[ "${EXPECTED_A08_INTEGRAL_DORSAL_REVIEW:-}" != '' ]]; then
+              test "$EXPECTED_A08_INTEGRAL_DORSAL_REVIEW" = dorsal-integral-v1
+              test "${EXPECTED_A08_INTEGRAL_REVIEW:-}" = integral-v1
+              [[ "${EXPECTED_A08_DORSAL_INTEGRAL_IDENTITY:-}" =~ ^[a-f0-9]{64}$ ]]
+            fi
             if [[ "${EXPECTED_A08_INTEGRAL_REVIEW:-}" != '' ]]; then
               test "$EXPECTED_A08_INTEGRAL_REVIEW" = integral-v1
               test "${EXPECTED_A08_PROFILE_REVIEW:-}" = rounded-v1
@@ -6744,6 +6809,14 @@ jobs:
                 grep -Eq '^[a-f0-9]{64}  check_a08_integral_webgl\.cjs$' SHA256SUMS
                 grep -Eq '^[a-f0-9]{64}  integral/receipt\.json$' SHA256SUMS
               fi
+              if [[ "${EXPECTED_A08_INTEGRAL_DORSAL_REVIEW:-}" == dorsal-integral-v1 ]]; then
+                grep -Eq '^[a-f0-9]{64}  check_a08_integral_dorsal_webgl\.cjs$' SHA256SUMS
+                grep -Eq '^[a-f0-9]{64}  integral-dorsal/receipt\.json$' SHA256SUMS
+              fi
+              if [[ "${EXPECTED_A08_INTEGRAL_LATCHES_REVIEW:-}" == latches-integral-v1 ]]; then
+                grep -Eq '^[a-f0-9]{64}  check_a08_integral_latches_webgl\.cjs$' SHA256SUMS
+                grep -Eq '^[a-f0-9]{64}  integral-latches/receipt\.json$' SHA256SUMS
+              fi
             fi
           )
           node /tmp/a08-tested/check-a08.cjs
@@ -6777,6 +6850,14 @@ jobs:
             node /tmp/a08-tested/check_a08_integral_webgl.cjs
             test -s "$A08_SCULPT_EVIDENCE_DIR/receipt.json"
             test -s "$A08_INTEGRAL_EVIDENCE_DIR/receipt.json"
+          fi
+          if [[ "${EXPECTED_A08_INTEGRAL_DORSAL_REVIEW:-}" == dorsal-integral-v1 ]]; then
+            node /tmp/a08-tested/check_a08_integral_dorsal_webgl.cjs
+            test -s "$A08_DORSAL_INTEGRAL_EVIDENCE_DIR/receipt.json"
+          fi
+          if [[ "${EXPECTED_A08_INTEGRAL_LATCHES_REVIEW:-}" == latches-integral-v1 ]]; then
+            node /tmp/a08-tested/check_a08_integral_latches_webgl.cjs
+            test -s "$A08_LATCHES_INTEGRAL_EVIDENCE_DIR/receipt.json"
           fi
       - name: Archive actual PUBLIC A08 desktop and mobile evidence
         if: always() && steps.a08_public.outcome != 'skipped'
