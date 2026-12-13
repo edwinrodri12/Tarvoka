@@ -9,6 +9,7 @@ var _m02_tween: Tween
 var _m02_lod: int = 13
 var _m02_web_elapsed: float = 0.0
 var _m02_web_active: bool = false
+var _m02_ambient_clock: float = 0.0
 const A02PreviewArt = preload("res://scripts/ui/A02FpvArtV1.gd")
 const InfantryV1 = preload("res://scripts/ui/InfantryFamilyV1.gd")
 const GuardGripReview = preload("res://scripts/ui/InfantryGuardGripReview.gd")
@@ -8174,6 +8175,11 @@ func _process(delta: float) -> void:
     _guard_web_control_tick(delta)
     _a08_web_control_tick(delta)
     _m02_web_tick(delta)
+    if _role=="missile_boat" and _m02_tween==null and M02PreviewArt.has_model(model_root):
+        var stage: int=int(model_root.get_meta("m02_damage",0))
+        if stage in [2,3] and is_finite(delta):
+            _m02_ambient_clock=fposmod(_m02_ambient_clock+maxf(0.0,delta),2.4)
+            M02PreviewArt.animate_ambient(model_root,_m02_ambient_clock/2.4)
     if _role=="fighter" and is_instance_valid(model_root) and P06Models.fighter_damage_stage(model_root)>=2:
         _effect_time+=maxf(0.0,delta)
         P06Models.animate_fighter_damage(model_root,_effect_time)
@@ -9359,6 +9365,8 @@ func _m02_rebuild(lod: int, stage: int) -> void:
     model_root.rotation_degrees.y=_yaw
     _m02_lod=lod
     M02PreviewArt.pose(model_root,"idle",0.0,stage)
+    if stage in [2,3]:
+        M02PreviewArt.animate_ambient(model_root,_m02_ambient_clock/2.4)
     faction_picker.visible=true
     faction_picker.select(_faction)
     damage_picker.visible=true
