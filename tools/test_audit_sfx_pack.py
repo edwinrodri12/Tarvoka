@@ -1,3 +1,4 @@
+import copy
 import hashlib
 import json
 from pathlib import Path
@@ -5,7 +6,7 @@ import struct
 import tempfile
 import unittest
 import zipfile
-from audit_sfx_pack import PREFIX, inventory, apk_resources, pck_resources
+from audit_sfx_pack import PREFIX, inventory, apk_resources, pck_resources, verify_pcm_reference
 
 
 def make_pck(path, files):
@@ -57,6 +58,36 @@ class PackAudit(unittest.TestCase):
             (generated / "extra.res").write_bytes(b"RSRCextra")
             with self.assertRaisesRegex(ValueError,"inventory"):
                 inventory(generated)
+
+
+class PcmReferenceAudit(unittest.TestCase):
+    def test_reference_identity_and_rejection(self):
+        cues = {"two": {"bytes": 4, "pcm_sha256": "b" * 64, "loop": True}, "one": {"bytes": 2, "pcm_sha256": "a" * 64, "loop": False}}
+        manifest = {"schema": 1, "count": 2, "pcm_bytes": 6, "loops": 1, "cues": cues}
+        rows = {key: {"bytes": row["bytes"], "pcm_sha256": row["pcm_sha256"]} for key, row in cues.items()}
+        identity = hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+        reference = {"schema": 1, "sample_rate": 22050, "count": 2, "pcm_bytes": 6, "identity_sha256": identity}
+        self.assertEqual(verify_pcm_reference(manifest, reference), identity)
+        altered = copy.deepcopy(manifest)
+        altered["cues"]["one"]["pcm_sha256"] = "c" * 64
+        with self.assertRaisesRegex(ValueError, "certified reference"):
+            verify_pcm_reference(altered, reference)
+        altered = copy.deepcopy(manifest)
+        altered["cues"]["one"]["bytes"] = 3
+        with self.assertRaisesRegex(ValueError, "byte count"):
+            verify_pcm_reference(altered, reference)
+        altered = copy.deepcopy(manifest)
+        altered["cues"]["one"]["loop"] = True
+        with self.assertRaisesRegex(ValueError, "loop total"):
+            verify_pcm_reference(altered, reference)
+        altered = copy.deepcopy(manifest)
+        altered["cues"]["one"]["pcm_sha256"] = "INVALID"
+        with self.assertRaisesRegex(ValueError, "digest"):
+            verify_pcm_reference(altered, reference)
+        with self.assertRaisesRegex(ValueError, "reference totals"):
+            verify_pcm_reference(manifest, {**reference, "count": 3})
+        with self.assertRaisesRegex(ValueError, "invalid PCM reference"):
+            verify_pcm_reference(manifest, {**reference, "sample_rate": 44100})
 
 
 if __name__ == "__main__":
