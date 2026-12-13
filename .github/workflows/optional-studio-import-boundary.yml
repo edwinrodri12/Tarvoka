@@ -1,0 +1,74 @@
+name: TARVOKA optional Studio test import boundary
+on:
+  push:
+    branches: ['fix/ci-studio-optional-test-preload-20261213']
+permissions:
+  contents: read
+jobs:
+  boundary:
+    if: github.ref == 'refs/heads/fix/ci-studio-optional-test-preload-20261213'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Import with the real Studio and verify its clipping constants
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/studio-boundary"
+          mkdir -p "$out"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git rev-parse HEAD > "$out/commit.txt"
+          godot=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 180s "$godot" --headless --editor --path . --import --quit 2>&1 | tee "$out/full-import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/full-import.log"; then exit 1; fi
+          cat > "$out/clip_probe.gd" <<'GDSCRIPT'
+          extends SceneTree
+          func _initialize() -> void:
+              var script:Script=load("res://scripts/ui/BastionStudioAdapter.gd") as Script
+              if script==null:
+                  quit(1)
+                  return
+              var constants:Dictionary=script.get_script_constant_map()
+              if not constants.has("A08_REVIEW_NEAR") or not constants.has("A08_REVIEW_FAR"):
+                  quit(1)
+                  return
+              if Vector2(float(constants["A08_REVIEW_NEAR"]),float(constants["A08_REVIEW_FAR"]))!=Vector2(0.5,24.0):
+                  quit(1)
+                  return
+              print("PASS actual Studio clipping constants")
+              quit(0)
+          GDSCRIPT
+          timeout 60s "$godot" --headless --path . --script "$out/clip_probe.gd" 2>&1 | tee "$out/clip.log"
+          grep -Fxq 'PASS actual Studio clipping constants' "$out/clip.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' "$out/clip.log"; then exit 1; fi
+      - name: Reproduce unrelated Android-only import and ensure the dedicated test still refuses missing Studio
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/studio-boundary"
+          godot=/tmp/Godot_v4.3-stable_linux.x86_64
+          rm -f scripts/ui/BastionStudioAdapter.gd scripts/ui/CivilianCityStudioAdapter.gd
+          rm -rf .godot
+          timeout 180s "$godot" --headless --editor --path . --import --quit 2>&1 | tee "$out/quarantine-import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/quarantine-import.log"; then exit 1; fi
+          set +e
+          timeout 60s "$godot" --headless --path . --script res://tests/test_a08_production.gd > "$out/required-studio.log" 2>&1
+          code=$?
+          set -e
+          cat "$out/required-studio.log"
+          test "$code" -eq 1
+          grep -Fq 'A08 production QA requires the actual Studio adapter' "$out/required-studio.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|PASS A08 PRODUCTION DEFAULT' "$out/required-studio.log"; then exit 1; fi
+          echo 'PASS optional Studio import boundary and required dedicated QA guard'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: optional-studio-import-boundary
+          path: ${{ runner.temp }}/studio-boundary
+          retention-days: 14
