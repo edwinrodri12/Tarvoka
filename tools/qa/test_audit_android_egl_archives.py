@@ -67,9 +67,9 @@ class ArchiveTests(unittest.TestCase):
         run['android/active-battle-receipt.json']=dump(dict(schema=3,status='PASS',physical_phone=False,apk_sha256=hashes['patched'],original_pid='100',cold_pid='200',saves=saves,checkpoints=checkpoints,network=dict(mode='offline',snapshots=snapshots)))
         return build,run
 
-    def verify(self,build,run,digests=None,variant='patched'):
+    def verify(self,build,run,digests=None,variant='patched',**kwargs):
         a,b=pack(build),pack(run);p,q=self.root/'build.zip',self.root/'run.zip';p.write_bytes(a);q.write_bytes(b)
-        return audit(p,q,*(digests or (sha(a),sha(b))),variant)
+        return audit(p,q,*(digests or (sha(a),sha(b))),variant,**kwargs)
 
     def test_valid(self):
         result=self.verify(*self.fixture())
@@ -138,6 +138,35 @@ class ArchiveTests(unittest.TestCase):
         build,run=self.fixture();raw=dump(dict(airplane='enabled',wifi='0',connectivity='Active default network: none\n',extra='unexpected'))
         run['android/network-final.json']=raw;r=json.loads(run[key]);r['network']['snapshots']['final']=sha(raw);run[key]=dump(r)
         with self.assertRaisesRegex(ValueError,'Invalid network evidence'):self.verify(build,run)
+
+    def normal_fixture(self):
+        build,run=self.fixture();key='android/active-battle-receipt.json';r=json.loads(run[key])
+        r['network']={'mode':'normal','snapshots':{}};run[key]=dump(r);run['android/network-mode.txt']=b'normal\n'
+        for name in list(run):
+            if name.startswith('android/network-') and name.endswith('.json'):
+                del run[name]
+        return build,run
+
+    def test_normal_mode_explicit_no_offline_claim(self):
+        build,run=self.normal_fixture()
+        with self.assertRaisesRegex(ValueError,'Wrong network mode'):self.verify(build,run)
+        result=self.verify(build,run,network_mode='normal')
+        self.assertEqual(result['network_mode'],'normal')
+        self.assertEqual(result['network_scope'],'Normal mode; connectivity not measured')
+        self.assertEqual((result['offline_snapshots'],result['offline_preflight_rejections']),(0,0))
+        self.assertEqual(result['save_receipts'],10)
+
+    def test_normal_rejects_preflight_and_offline_files(self):
+        for name in ('android/network-preflight-reject-01.json','android/network-before-launch.json','android/network-extra.json'):
+            build,run=self.normal_fixture();run[name]=self.preflight()
+            with self.subTest(name=name),self.assertRaisesRegex(ValueError,'Unexpected normal-mode'):
+                self.verify(build,run,network_mode='normal')
+
+    def test_normal_rejects_inconsistent_network_receipt(self):
+        for network in ({'mode':'offline','snapshots':{}},{'mode':'normal','snapshots':{'final':'a'*64}},
+                        {'mode':'normal','snapshots':{},'extra':True}):
+            build,run=self.normal_fixture();key='android/active-battle-receipt.json';r=json.loads(run[key]);r['network']=network;run[key]=dump(r)
+            with self.subTest(network=network),self.assertRaises(ValueError):self.verify(build,run,network_mode='normal')
 
     def test_frame_hash_pid_and_final(self):
         for name,value in (('android/battle-resumed-attempt-01.png',b'changed'),('android/battle-resumed.png',b'changed')):

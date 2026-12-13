@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bind archived matched EGL APKs and a successful historical offline trial.
+"""Bind archived matched EGL APKs and a successful historical battle trial.
 
 Not a fresh device test, signature/class audit, pixel audit or causal comparison.
 """
@@ -53,11 +53,15 @@ def is_offline(value):
     return value['airplane'].strip() == 'enabled' and value['wifi'].strip() == '0' and active == ['none']
 
 
-def audit_network(run, proof):
+def audit_network(run, proof, mode):
     """Separate bounded rejected preflight from all mandatory offline boundaries."""
-    require(isinstance(proof, dict) and set(proof) == {'mode', 'snapshots'} and proof['mode'] == 'offline' and
-            isinstance(proof['snapshots'], dict), 'Invalid offline network receipt')
+    require(mode in ('normal', 'offline') and isinstance(proof, dict) and set(proof) == {'mode', 'snapshots'} and
+            proof['mode'] == mode and isinstance(proof['snapshots'], dict), 'Invalid network receipt')
     snapshots = proof['snapshots']
+    if mode == 'normal':
+        require(not snapshots and not any(n.startswith('android/network-') and n.endswith('.json')
+                    for n in run.namelist()), 'Unexpected normal-mode network evidence')
+        return 0, 0
     require(tuple(snapshots) == NETWORK_ORDER, 'Network inventory/order mismatch')
     expected = {'android/network-'+n+'.json' for n in NETWORK_ORDER}
     observed = {n for n in run.namelist() if n.startswith('android/network-') and n.endswith('.json')}
@@ -103,7 +107,7 @@ def obj(z, name):
     return strict_receipt(read(z, name).decode('utf-8'))
 
 
-def audit(build_path, runtime_path, build_digest, runtime_digest, variant, *, verify_visual=False):
+def audit(build_path, runtime_path, build_digest, runtime_digest, variant, *, verify_visual=False, network_mode="offline"):
     require(variant in ('control','patched'), 'Unknown EGL variant')
     with verified_zip(build_path, build_digest) as build, verified_zip(runtime_path, runtime_digest) as run:
         require(read(run,'variant.txt').decode().strip() == variant and read(run,'exit-code.txt').decode().strip() == '0',
@@ -138,7 +142,7 @@ def audit(build_path, runtime_path, build_digest, runtime_digest, variant, *, ve
         require(receipt.get('schema') == 3 and receipt.get('status') == 'PASS' and receipt.get('physical_phone') is False and receipt.get('apk_sha256') == hashes[variant], 'Runtime APK or result mismatch')
         pid,cold = receipt['original_pid'],receipt['cold_pid']
         require(all(isinstance(p,str) and re.fullmatch(r'[1-9][0-9]*',p) for p in (pid,cold)) and pid != cold, 'Invalid runtime PID continuity')
-        require(read(run,'android/network-mode.txt').decode().strip() == 'offline' and receipt['network']['mode'] == 'offline', 'Wrong network mode')
+        require(network_mode in ('normal', 'offline') and read(run,'android/network-mode.txt').decode().strip() == network_mode, 'Wrong network mode')
         require(read(run,'android/device-sdk.txt').decode().strip() == '33' and '1' in read(run,'android/device-qemu.txt').decode().splitlines() and 'x86_64' in read(run,'android/device-abis.txt').decode().strip().split(','), 'Wrong QA emulator')
         saves = {'first':('first-auto','after_first'),'manual':('first-manual','after_first'), 'second':('second-auto','after_second'),'third':('third-auto','after_third')}
         require(set(receipt['saves']) == set(saves) and set(receipt['checkpoints']) == set(CHECKPOINTS), 'Save receipt inventory mismatch')
@@ -148,7 +152,7 @@ def audit(build_path, runtime_path, build_digest, runtime_digest, variant, *, ve
         require(receipt['saves']['first'] == receipt['saves']['manual'], 'First manual save differs')
         for key,source in CHECKPOINTS.items():
             require(sha(read(run,'android/'+key+'.json')) == receipt['checkpoints'][key] == receipt['saves'][source], 'Save checkpoint mismatch: '+key)
-        snapshot_count, preflight_count = audit_network(run, receipt['network'])
+        snapshot_count, preflight_count = audit_network(run, receipt['network'], network_mode)
         count, rejected = 0,0
         for stage in FRAMES:
             trace = obj(run,'android/'+stage+'-trace.json')
@@ -182,7 +186,8 @@ def audit(build_path, runtime_path, build_digest, runtime_digest, variant, *, ve
             visual = replay(run, ref, pid, cold)
         return dict(visual_replay=visual, scope='Archived matched APK and receipt integrity; not pixel, signature, causal or hardware certification', variant=variant,
                     apk_sha256=hashes, apk_entries=len(a), changed_entries=sorted(changed), other_dex=len(other_dex),
-                    original_pid=pid,cold_pid=cold,offline_snapshots=snapshot_count,offline_preflight_rejections=preflight_count,save_receipts=len(saves)+len(CHECKPOINTS),
+                    original_pid=pid,cold_pid=cold,network_mode=network_mode,network_scope='Archived offline boundaries only' if network_mode == 'offline' else 'Normal mode; connectivity not measured',
+                    offline_snapshots=snapshot_count,offline_preflight_rejections=preflight_count,save_receipts=len(saves)+len(CHECKPOINTS),
                     frame_stages=len(FRAMES),frame_attempts=count,rejected_attempts=rejected,
                     resumed_frame_sha256=sha(read(run,'android/battle-resumed.png',32*1024*1024)),
                     egl_bad_surface_warnings=len(errors),renewal_markers=len(renewals),renewal_after_warning=any(e<r for e in errors for r in renewals))
@@ -194,9 +199,10 @@ def main():
     parser.add_argument('--sha256',nargs=2,required=True)
     parser.add_argument('--variant',choices=('control','patched'),required=True)
     parser.add_argument('--verify-visual',action='store_true',help='Recompute archived pixels and touch receipts (requires Pillow)')
+    parser.add_argument('--network-mode',choices=('normal','offline'),default='offline')
     args=parser.parse_args()
     try:
-        print(json.dumps(audit(args.build,args.runtime,*args.sha256,args.variant,verify_visual=args.verify_visual),indent=2))
+        print(json.dumps(audit(args.build,args.runtime,*args.sha256,args.variant,verify_visual=args.verify_visual,network_mode=args.network_mode),indent=2))
     except (ValueError,OSError,KeyError,TypeError,BadZipFile,RuntimeError) as error:
         parser.exit(1,f'EGL archive audit failed: {error}\n')
 
