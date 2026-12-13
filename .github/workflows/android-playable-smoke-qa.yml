@@ -25,6 +25,8 @@ on:
       - 'assets/branding/tarvoka_icon_fictional_planet_64.png'
       - 'tools/qa/check_android_battle_navigation.py'
       - 'tools/qa/test_check_android_battle_navigation.py'
+      - 'tools/qa/check_android_menu_tap.py'
+      - 'tools/qa/test_check_android_menu_tap.py'
       - 'tools/qa/check_android_menu_hud_clear.py'
       - 'tools/qa/test_check_android_menu_hud_clear.py'
       - 'tools/qa/test_android_repeated_host.py'
@@ -103,6 +105,7 @@ jobs:
           python3 tools/qa/test_audit_android_lifecycle_artifacts.py
           python3 tools/qa/test_check_android_menu_identity.py
           python3 tools/qa/test_check_android_battle_navigation.py
+          python3 tools/qa/test_check_android_menu_tap.py
           python3 tools/qa/test_check_android_menu_hud_clear.py
           python3 tools/qa/test_android_active_battle_host.py
           python3 tools/qa/test_audit_android_active_battle.py
@@ -287,6 +290,10 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/qa/check_android_menu_hud_clear.py artifacts/android_playable | tee artifacts/android_playable/menu-hud-clear.json
+      - name: Replay pre-touch menu identities and focus receipts
+        run: |
+          set -euo pipefail
+          python3 tools/qa/check_android_menu_tap.py artifacts/android_playable > artifacts/android_playable/menu-taps.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -347,6 +354,8 @@ jobs:
             python tools/qa/check_android_menu_hud_clear.py "archive/$mode" > "evidence/$mode-menu-hud-clear.json"
             cmp "evidence/$mode-menu-identity.json" "archive/$mode/menu-identity.json"
             cmp "evidence/$mode-menu-hud-clear.json" "archive/$mode/menu-hud-clear.json"
+            python tools/qa/check_android_menu_tap.py "archive/$mode" > "evidence/$mode-menu-taps.json"
+            cmp "evidence/$mode-menu-taps.json" "archive/$mode/menu-taps.json"
           done
           python tools/qa/audit_android_active_battle.py "$(git rev-parse HEAD)" archive/apk archive/active | tee evidence/active-battle.json
           python tools/qa/check_android_battle_navigation.py archive/active/android > evidence/active-battle-navigation.json

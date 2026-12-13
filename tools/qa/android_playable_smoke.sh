@@ -214,12 +214,12 @@ for ((cycle=1; cycle<=CYCLES; cycle++)); do
     transition=tools/qa/check_android_menu_transition.py
     python3 "$transition" "$OUT" "$ROOT/launch.png" home "$PKG" "$ORIGINAL_PID"
     network_snapshot before-navigation
-    # Fixed emulator geometry is checked by the home transition helper.
+    # Recheck a fresh semantic frame, PID and focus before each fixed touch.
     # Read-only navigation: never press the setting toggles.
-    adb shell input tap 456 750
+    python3 tools/qa/check_android_menu_tap.py "$OUT" --target home --pid "$ORIGINAL_PID"
     python3 "$transition" "$OUT" "$ROOT/launch.png" settings "$PKG" "$ORIGINAL_PID"
     network_snapshot settings
-    adb shell input tap 2160 60
+    python3 tools/qa/check_android_menu_tap.py "$OUT" --target settings --pid "$ORIGINAL_PID"
     python3 "$transition" "$OUT" "$ROOT/launch.png" return "$PKG" "$ORIGINAL_PID"
     network_snapshot return
     foreground navigation
