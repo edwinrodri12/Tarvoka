@@ -1,6 +1,7 @@
 import copy
 import json
 import unittest
+from decimal import Decimal
 import compare_android_engine_references as qa
 
 
@@ -41,6 +42,40 @@ class EngineReferenceTests(unittest.TestCase):
             with self.assertRaises(ValueError): qa.pixels(point)
         with self.assertRaises(ValueError): qa.strict(b'{"schema":1,"schema":2}')
         with self.assertRaises(ValueError): qa.strict(b'{"value":NaN}')
+
+    def test_integral_decimal_representation_only(self):
+        for name,(states,_) in qa.SPECS.items():
+            a=fixture(name); b=copy.deepcopy(a)
+            for state in states:
+                a[state]['unit']={'hp':10,'pos':[2,-3],'flag':True,'id':'A'}
+                b[state]['unit']={'hp':10.0,'pos':[2.0,-3.0],'flag':True,'id':'A'}
+                b[state]['turn']=float(b[state]['turn'])
+            row=qa.compare(name,raw(a),raw(b))
+            self.assertEqual(row['status'],'PASS')
+            self.assertFalse(row['exact_bytes'])
+            self.assertEqual(row['integer_to_decimal_fields'],{s:4 for s in states})
+
+    def test_no_coercion_rounding_or_unsafe_integers(self):
+        for old,new in [(1,True),(True,Decimal('1.0')),(1,'1'),(1,Decimal('1.00000000000000000001')),
+                        (2**53,Decimal(2**53)),(0,Decimal('-0.0')),(Decimal('1.0'),1),
+                        (Decimal('0.123456789123456789'),Decimal('0.123456789123456788')),
+                        ([1,2],[Decimal('1.0')]),({'a':1},{'b':Decimal('1.0')})]:
+            with self.subTest(old=old,new=new): self.assertIsNone(qa.state_conversions(old,new))
+        name='battle-reference.json'; a=fixture(name); b=copy.deepcopy(a)
+        b['after_first']['turn']=1.0
+        altered=raw(b).replace(b'"turn": 1.0',b'"turn": 1.00000000000000000001')
+        self.assertEqual(qa.compare(name,raw(a),altered)['state_mismatches'],['after_first'])
+
+    def test_state_structure_and_real_coordinate_regressions_still_fail(self):
+        name='pending-reference.json'; a=fixture(name); b=copy.deepcopy(a)
+        b['after_a']['turn']=1.0
+        b['after_b']['extra']=0
+        b['points']['home'][0]=0.6
+        row=qa.compare(name,raw(a),raw(b))
+        self.assertEqual(row['status'],'FAIL')
+        self.assertEqual(row['state_mismatches'],['after_b'])
+        self.assertEqual(row['integer_to_decimal_fields']['after_a'],1)
+        self.assertIn('home',row['tap_mismatches'])
 
 
 if __name__=='__main__':unittest.main()
