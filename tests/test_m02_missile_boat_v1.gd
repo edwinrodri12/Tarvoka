@@ -184,7 +184,22 @@ func _run() -> void:
                 check(actor.get_node("Body/Damage/Scorch").visible==(stage>=1),"scorch state")
                 check(actor.get_node("Body/Damage/Smoke").visible==(stage>=2),"smoke state")
                 check(actor.get_node("Body/Damage/Fire").visible==(stage>=3),"fire state")
+            Art.pose(actor,"idle",0.0,3)
+            var smoke_puff:=actor.get_node("Body/Damage/Smoke/PuffA") as Node3D
+            var fire_mesh:=actor.get_node("Body/Damage/Fire") as Node3D
+            var idle_body:=body.transform
+            var idle_puff:=smoke_puff.transform
+            var idle_fire:=fire_mesh.transform
+            var damaged_budget:=counts(actor)
+            check(Art.animate_ambient(actor,0.25),"ambient D3")
+            check(not smoke_puff.transform.is_equal_approx(idle_puff) and not fire_mesh.transform.is_equal_approx(idle_fire),"ambient visibly changes smoke and fire")
+            check(body.transform.is_equal_approx(idle_body) and counts(actor)==damaged_budget,"ambient does not move hull or allocate meshes")
+            var mid_puff:=smoke_puff.transform
+            Art.animate_ambient(actor,0.75)
+            Art.animate_ambient(actor,0.25)
+            check(smoke_puff.transform.is_equal_approx(mid_puff),"ambient deterministic phase")
             Art.pose(actor,"idle",0.0,0)
+            check(not Art.animate_ambient(actor,0.25),"no ambient D0")
             check(body.transform.is_equal_approx(baseline_transform) and counts(actor)==baseline,"exact D0 restoration")
             check(Models.apply_faction_palette(actor,7)==1 and Models.apply_faction_palette(actor,faction)==1,"factory repaint restores faction")
             check(Models.pose_model("missile_boat",actor,"move",0.5),"factory movement pose")
