@@ -40,10 +40,13 @@ func loop(name: String, gain: float, seconds: float) -> void:
 # One quiet, finite loop only if the actual native flame is visible.
 # The flag travels with the lease when a public wreck is carried across a rebuild.
 func fire_if_visible(model: Node3D, flame_path: NodePath, remaining: float) -> void:
-    if not live() or _fire_started or not is_finite(remaining) or remaining<=0.0 or not is_instance_valid(model):
+    if not live():
         return
-    var flame:=model.get_node_or_null(flame_path) as Node3D
-    if flame==null or not flame.is_visible_in_tree():
+    var flame: Node3D=model.get_node_or_null(flame_path) as Node3D if is_instance_valid(model) else null
+    if not is_finite(remaining) or remaining<=0.0 or flame==null or not flame.is_visible_in_tree():
+        stop_fire()
+        return
+    if _fire_started:
         return
     _fire_started=true
     loop("fire_loop",-30.0,remaining)
@@ -72,3 +75,8 @@ func cancel() -> void:
     _epoch=-1
     _fired=false
     _fire_started=false
+
+# Cleanup even when the model is already gone.
+static func cancel_record(entry: Dictionary,key: String="sfx") -> void:
+    if entry.has(key):
+        entry[key].cancel()

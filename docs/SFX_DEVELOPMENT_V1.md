@@ -185,3 +185,6 @@ Scope: all sound effects, no music. Dedicated branch; preserve APCWeaponAudioV8 
 
 ## Tactical destruction Movie Maker evidence
 - Added a separate real-renderer capture runner for M01, M03, M07, A07 and A08. It builds the existing tactical LOD6 models on a neutral QA stage and runs their actual accepted public wreck controllers (not alternative animations); records actual mixer and frames. Tests require no pre-defeat audio, exact one-shot sink/crash and fire order, actual aircraft ground-contact position, and no fire voice after wreck expiry. Independent CI job exports five MP4s with strict log and non-silent audio gate. Not yet run; the prior 13 Studio captures remain the verified baseline.
+
+## V3.3 follow-on: surviving naval damage
+- Add one quiet finite fire tail to an accepted surviving M01/M03/M07 impact only if the actual native flame node is visible after the impact pose. D1 and nonpublic receipts remain silent for fire; M03/M07 D4 still intentionally hides flames. Cancel owned loop on missing flame, expired phase, controller removal and M01 loss of public visibility. Native D1/D3 and delayed-hidden M01 test cases added. No tactical changes or new voice allocations. Separate descendant of 184fb91 avoids cancelling run 49129823980; main advanced concurrently (7593046 then f749383), so no main merge was attempted. Native validation pending.

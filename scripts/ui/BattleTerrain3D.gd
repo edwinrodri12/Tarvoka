@@ -214,6 +214,8 @@ class LandingActions extends Node:
 
     func _exit_tree() -> void:
         _sfx_lease.cancel()
+        for entry in _hits:
+            SfxLease.cancel_record(entry)
 
     func stop_move() -> void:
         _sfx_lease.cancel()
@@ -286,6 +288,7 @@ class LandingActions extends Node:
             stop_move()
         for i in range(_hits.size()-1,-1,-1):
             if _hits[i].get("model")==model:
+                SfxLease.cancel_record(_hits[i])
                 _hits.remove_at(i)
         _ambient.erase(model)
         _cursor=posmod(_cursor,maxi(1,_ambient.size()))
@@ -443,6 +446,7 @@ class LandingActions extends Node:
             var entry: Dictionary=_hits[index]
             var reference: Variant=entry["model"]
             if not is_instance_valid(reference):
+                SfxLease.cancel_record(entry)
                 _hits.remove_at(index)
                 continue
             var model: Node3D=reference as Node3D
@@ -453,12 +457,12 @@ class LandingActions extends Node:
             if live and not bool(entry.get("started",false)):
                 if entry.has("sfx"):
                     entry["sfx"].cue(str(entry["cue"]),-12.0)
-                    entry["sfx"].cancel()
                 entry["started"]=true
                 if elapsed>=HIT_TIME*0.35:
                     elapsed=HIT_TIME*0.10
             if not live or elapsed>=HIT_TIME:
-                if model.get_parent()==get_parent():
+                SfxLease.cancel_record(entry)
+                if is_instance_valid(model) and model.get_parent()==get_parent():
                     Art.pose_impact(model,str(entry["kind"]),1.0,int(entry["side"]))
                     model.remove_meta(HIT_FLAG)
                 _hits.remove_at(index)
@@ -466,6 +470,8 @@ class LandingActions extends Node:
             entry["elapsed"]=elapsed
             _hits[index]=entry
             Art.pose_impact(model,str(entry["kind"]),elapsed/HIT_TIME,int(entry["side"]))
+            if bool(entry["started"]) and entry.has("sfx"):
+                entry["sfx"].fire_if_visible(model,NodePath("Buque/Dano/Fuego"),HIT_TIME-elapsed)
         advance_wrecks(delta)
         advance_ambient(delta)
         _refresh_processing()

@@ -148,6 +148,8 @@ func _exit_tree() -> void:
     _sfx_lease.cancel()
     for entry in _wrecks:
         _cancel_wreck_audio(entry)
+    for entry in _hits:
+        SfxLease.cancel_record(entry)
 
 func advance(delta: float) -> void:
     _sfx_lease.live()
@@ -378,16 +380,23 @@ func advance_hits(delta: float,primary_id: int=0,primary_consumed: float=0.0) ->
         var entry: Dictionary=_hits[i]
         var reference: Variant=entry["model"]
         if not is_instance_valid(reference):
+            SfxLease.cancel_record(entry)
             _hits.remove_at(i)
             continue
         var model: Node3D=reference as Node3D
         if model==null or model.is_queued_for_deletion():
+            SfxLease.cancel_record(entry)
             _hits.remove_at(i)
             continue
         if int(model.get_meta("patrol_damage",4))>=4:
+            SfxLease.cancel_record(entry)
             model.remove_meta(HIT_FLAG)
             _hits.remove_at(i)
             continue
+        var cells: Dictionary=get_parent().get_meta("public_cells",{}) if get_parent()!=null else {}
+        var tile: Dictionary=cells.get(model.get_meta("cell",null),{})
+        if not model.is_visible_in_tree() or not bool(tile.get("visible",false)) or not bool(tile.get("seen",false)):
+            SfxLease.cancel_record(entry)
         # Never override a simultaneous firing/movement pose. The
         # counterattack feedback begins when that action has finished.
         if active() and _model==model:
@@ -407,13 +416,13 @@ func advance_hits(delta: float,primary_id: int=0,primary_consumed: float=0.0) ->
         if not bool(entry["started"]):
             if entry.has("sfx"):
                 entry["sfx"].cue(str(entry["cue"]),-12.0)
-                entry["sfx"].cancel()
             entry["started"]=true
             elapsed=clampf(elapsed,HIT_TIME*0.08,HIT_TIME*0.12)
             entry["elapsed"]=elapsed
             _hits[i]=entry
         var phase: float=clampf(elapsed/HIT_TIME,0.0,1.0)
         if phase>=1.0:
+            SfxLease.cancel_record(entry)
             Models.set_patrol_damage(model,int(model.get_meta("patrol_damage",0)))
             Models.restore_model_pose("patrol",model)
             model.remove_meta(HIT_FLAG)
@@ -421,6 +430,8 @@ func advance_hits(delta: float,primary_id: int=0,primary_consumed: float=0.0) ->
         else:
             Models.pose_model("patrol",model,"hit",phase)
             Models.animate_patrol_damage(model,phase)
+            if entry.has("sfx"):
+                entry["sfx"].fire_if_visible(model,NodePath("DanoPatrulla/Fuego"),HIT_TIME-elapsed)
     _refresh_processing()
 
 func _process(delta: float) -> void:
