@@ -1,8 +1,11 @@
 name: TARVOKA A08 production default focal real WebGL
 on:
   push:
-    branches: ['qa/a08-production-webgl-20261212']
-    paths: ['scripts/ui/A08*.gd','scripts/ui/BastionStudioAdapter.gd','tools/*a08*','.github/workflows/a08-production-webgl.yml','.github/workflows/tarvoka-3d-pages.yml']
+    branches: ['qa/a08-production-webgl-20261212', 'release/a08-v1110-integration-20261212']
+    paths: ['scripts/ui/A08*.gd','scripts/ui/BastionStudioAdapter.gd','tools/*a08*','tests/test_a08_production.gd','tests/test_a08_six_finish_bastion_matrix.gd','.github/workflows/a08-production-webgl.yml','.github/workflows/tarvoka-3d-pages.yml']
+concurrency:
+  group: a08-production-webgl-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -43,6 +46,7 @@ jobs:
           python3 tools/test_a08_coated_focal_contract.py -v
           python3 tools/test_a08_layered_pages_contract.py -v
           python3 tools/test_review_a08_pck.py -v
+          /usr/bin/python3 tools/test_review_a08_production.py -v
           node --check tools/check_a08_production_webgl.cjs
           python3 tools/prepare_a08_production_focal_export.py prepare
           out=build/qa/a08-focal-export
