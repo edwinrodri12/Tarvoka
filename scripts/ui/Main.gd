@@ -70,6 +70,9 @@ var _terminal_match_signature := -1
 var _terminal_report_valid := false
 var terminal_summary_refresh_count := 0
 var _startup_navigation_pending := false
+var _system_back_owned := false
+var _system_back_previous_quit := true
+var _system_back_queued := false
 var objectives_scrim: ColorRect
 var objectives_button: Button
 var compact_objectives_button: Button
@@ -306,6 +309,100 @@ func _touch_feedback_up(button: Button) -> void:
     tween.tween_property(button,"self_modulate",Color.WHITE,0.10).set_trans(
         Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
     _touch_feedback_tweens[button] = tween
+
+# Scope the engine's automatic Android Back exit to Main only. Other
+# scenes retain their previous policy until their own navigation is reviewed.
+func _enter_tree() -> void:
+    if OS.get_name() == "Android":
+        _acquire_system_back()
+
+func _exit_tree() -> void:
+    _release_system_back()
+
+func _acquire_system_back() -> void:
+    if _system_back_owned or not is_inside_tree():
+        return
+    _system_back_previous_quit = get_tree().quit_on_go_back
+    get_tree().quit_on_go_back = false
+    _system_back_owned = true
+
+func _release_system_back() -> void:
+    if _system_back_owned:
+        get_tree().quit_on_go_back = _system_back_previous_quit
+        _system_back_owned = false
+    _system_back_queued = false
+
+func _notification(what: int) -> void:
+    if what != NOTIFICATION_WM_GO_BACK_REQUEST or not _system_back_owned or _system_back_queued:
+        return
+    # Do not alter visibility during the native window notification or
+    # dispatch two routes for repeated requests before the deferred call.
+    _system_back_queued = true
+    call_deferred("_dispatch_system_back")
+
+func _dispatch_system_back() -> void:
+    _system_back_queued = false
+    if not _system_back_owned or not is_inside_tree() or is_queued_for_deletion() or not is_node_ready():
+        return
+    _route_system_back()
+
+func _route_system_back() -> void:
+    if _startup_navigation_pending or not is_instance_valid(board):
+        return
+    # A modal always consumes Back. No confirmation signal is emitted.
+    if is_instance_valid(new_game_dialog) and new_game_dialog.visible:
+        new_game_dialog.hide()
+        new_game_dialog.canceled.emit()
+    elif is_instance_valid(faction_gallery) and faction_gallery.visible:
+        faction_gallery.hide()
+    elif home_menu.is_exit_confirmation_open():
+        home_menu.request_system_back()
+    elif is_instance_valid(unit_art_gallery) and unit_art_gallery.is_visible_in_tree():
+        _close_arsenal_screen()
+    elif faction_selector.is_visible_in_tree():
+        _cancel_faction_selection()
+    elif skirmish_setup.is_visible_in_tree():
+        _back_from_skirmish()
+    elif saved_matches_menu.is_visible_in_tree():
+        if saved_matches_menu.confirmation_panel.visible:
+            saved_matches_menu.cancel_load_button.pressed.emit()
+        else:
+            _back_from_saved_matches()
+    elif story_chapter_menu.is_visible_in_tree():
+        var briefing = story_chapter_menu._mission_briefing
+        if is_instance_valid(briefing) and briefing.visible:
+            briefing.back_requested.emit()
+        else:
+            _story_to_home()
+    elif home_settings_menu.is_visible_in_tree():
+        _close_settings_from_home()
+    elif home_credits_menu.is_visible_in_tree():
+        _close_credits_from_home()
+    elif home_menu.is_visible_in_tree():
+        home_menu.request_system_back()
+    elif results_panel.is_visible_in_tree():
+        _close_results_screen()
+    elif objectives_panel.is_visible_in_tree():
+        _close_objectives_radar()
+    elif command_menu.is_visible_in_tree():
+        _close_command_menu()
+    elif is_instance_valid(battle_3d_view) and battle_3d_view.is_visible_in_tree():
+        # Existing 3D close discards only the preview it owns.
+        _close_live_3d_for_navigation()
+    elif is_instance_valid(unit_detail_panel) and unit_detail_panel.is_visible_in_tree():
+        _close_unit_detail()
+    elif is_instance_valid(building_info_panel) and building_info_panel.is_visible_in_tree():
+        _close_building_info()
+    elif not board.pending_order.is_empty():
+        _cancel_prepared_order()
+    elif board.compare_mode:
+        _toggle_destination_comparison()
+    elif not board.selected_id.is_empty() or not board.inspected_enemy_id.is_empty() or board.selected_factory_pos != Vector2i(-1,-1) or board.inspected_cell != Vector2i(-1,-1):
+        _cancel_selection()
+    else:
+        # From an idle tactical map, open the existing command centre;
+        # saving, returning home and exiting remain separate deliberate actions.
+        _open_command_menu()
 
 func _ready() -> void:
     # Install the same game-grade visual language on all native Godot menus,
