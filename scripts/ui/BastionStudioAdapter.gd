@@ -33,6 +33,7 @@ const GuardLowerBodyReview = preload("res://scripts/ui/InfantryGuardLowerBodyRev
 const GuardLegPanelReview = preload("res://scripts/ui/InfantryGuardLegPanelReview.gd")
 const GuardKneeBadgeReview = preload("res://scripts/ui/InfantryGuardKneeBadgeReview.gd")
 const GuardUniformTextileReview = preload("res://scripts/ui/InfantryGuardUniformTextileReview.gd")
+const GuardArmTextileReview = preload("res://scripts/ui/InfantryGuardArmTextileReview.gd")
 const GuardLod8Review = preload("res://scripts/ui/InfantryGuardLod8Review.gd")
 const MedicFaceReview = preload("res://scripts/ui/MedicStudioSculptReview.gd")
 const LogisticPackReview = preload("res://scripts/ui/LogisticStudioPackReview.gd")
@@ -1104,6 +1105,7 @@ func _guard_web_controls_snapshot()->Dictionary:
             "Piernas PBR": key="leg_panel"
             "Insignias ajustadas": key="knee_badge"
             "Uniforme PBR": key="uniform_textile"
+            "Mangas PBR": key="arm_textile"
             "Casco curvo · comparar": key="head_compare"
             "Carcasa y cuello · comparar": key="shell_compare"
             "Acabado de máscara · comparar": key="mask_surface"
@@ -2029,6 +2031,7 @@ func _install_unified_studio_navigation() -> void:
     _button(_guard_grip_panel,"Piernas PBR",_guard_leg_panel_button)
     _button(_guard_grip_panel,"Insignias ajustadas",_guard_knee_badge_button)
     _button(_guard_grip_panel,"Uniforme PBR",_guard_uniform_textile_button)
+    _button(_guard_grip_panel,"Mangas PBR",_guard_arm_textile_button)
     _button(_guard_grip_panel,"Acabado de máscara · comparar",_guard_mask_surface_comparison_button)
     _button(_guard_grip_panel,"Máscara 3D · comparar",_guard_mask_studio_mode_button)
     _button(_guard_grip_panel,"Casco PBR · comparar",_guard_helmet_panel_button)
@@ -3737,6 +3740,14 @@ func _guard_head_comparison_button()->void:
         status_label.text="Guardia · casco curvo de prueba" if enabled else "Guardia · casco original restaurado"
     if OS.has_feature("web"):
         _guard_web_entry_report.call_deferred()
+
+func _guard_arm_textile_button()->void:
+    if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview):return
+    var enabled:bool=not model_root.has_meta(GuardArmTextileReview.FLAG)
+    var accepted:bool=GuardArmTextileReview.select(model_root,enabled)
+    if status_label!=null:
+        status_label.text=("Guardia · mangas y antebrazos PBR" if enabled else "Guardia · mangas originales") if accepted else "Guardia · activa primero protección y agarre"
+    if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
 
 func _guard_uniform_textile_button()->void:
     if not _guard_face_focus_available() or not is_instance_valid(camera) or not is_instance_valid(preview):return
