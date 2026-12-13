@@ -2,12 +2,24 @@
 import argparse,hashlib,json,math,re,statistics
 from pathlib import Path
 from PIL import Image,ImageChops
-from review_guard_android_tactical import audit_tactical
+from review_guard_android_tactical import audit_tactical,static_png,exact_counts
 
 STATES=('original','candidate','warm','restored','warm_again','arm','mixed_full','mixed_restored','final','terminal_attack','terminal_fallen','terminal_late','terminal_recovered')
 
 def need(ok,message):
     if not ok:raise ValueError(message)
+
+def exact_fields(value, expected):
+    return isinstance(value,dict) and all(type(value.get(k)) is int and value[k]==v for k,v in expected.items())
+
+
+def receipt_object(pairs):
+    result={}
+    for key,value in pairs:
+        need(key not in result,'duplicate JSON receipt key '+key)
+        result[key]=value
+    return result
+
 
 def changed(a,b):
     channels=ImageChops.difference(a,b).split()
@@ -24,18 +36,20 @@ def file_sha256(path):
 
 def audit(root,commit,apk):
     p=Path(root);runtime=p/'runtime'
-    r=json.loads((runtime/'receipt.json').read_text())
+    r=json.loads((runtime/'receipt.json').read_text(),object_pairs_hook=receipt_object)
+    need(isinstance(r,dict),'Android receipt object')
     need(re.fullmatch(r'[0-9a-f]{40}',commit) and r['source_commit']==commit and r['platform']=='Android' and r['failures']==[],'actual Android source and no runtime errors')
     need(r['architecture'] in ('x86_64','x86_64-linux-android') and 'x86_64' in (p/'device_abis.txt').read_text().strip().split(',') and (p/'device_sdk.txt').read_text().strip()=='33','emulator architecture/API')
-    need(r['engine']['major']==4 and r['engine']['minor']==3 and r['adapter'],'native engine and GPU adapter')
+    need(exact_fields(r.get('engine'),{'major':4,'minor':3}) and isinstance(r.get('adapter'),str) and bool(r['adapter'].strip()),'native engine and GPU adapter')
     digest=file_sha256(apk)
-    need((p/'apk.sha256').read_text().split()[0]==digest,'actual signed APK identity')
+    apk_fields=(p/'apk.sha256').read_text().split()
+    need(bool(apk_fields) and apk_fields[0]==digest,'actual signed APK identity')
     need("package: name='com.edwinrodri12.tarvoka.guardvisualqa'" in (p/'badging.txt').read_text(),'isolated app identity')
     viewport=r['viewport']
-    need(len(viewport)==2 and all(type(x) is int for x in viewport) and 300<=viewport[1]<viewport[0]<=4096,'native landscape viewport')
+    need(isinstance(viewport,list) and len(viewport)==2 and all(type(x) is int for x in viewport) and 300<=viewport[1]<viewport[0]<=4096,'native landscape viewport')
     rows=r['rows']
-    need([x['faction'] for x in rows]==list(range(8)),'eight faction receipts')
-    need(all(x['poses']==36 and x['damage']==5 and x['triangle_delta']==212 and x['parts']==29 and type(x['tracked']) is int and x['tracked']>=39 and x['textures']==39 and x['texture_bytes']==1987895 and x['exact_mixed'] is True and x['retained']==0 and x['exact_warm'] is True for x in rows),'complete native budget and pose proof')
+    need(isinstance(rows,list) and all(isinstance(x,dict) for x in rows) and exact_counts([x.get('faction') for x in rows],list(range(8))),'eight faction receipts')
+    need(all(exact_fields(x,{'poses':36,'damage':5,'triangle_delta':212,'parts':29,'textures':39,'texture_bytes':1987895,'retained':0}) and type(x.get('tracked')) is int and x['tracked']>=39 and x.get('exact_mixed') is True and x.get('exact_warm') is True for x in rows),'complete native budget and pose proof')
     need(all(isinstance(x.get('terminal'),dict) and x['terminal'].get('passed') is True and type(x['terminal'].get('late_actions')) is int and x['terminal']['late_actions']==33 and x['terminal'].get('exact_raster') is True and x['terminal'].get('casing_absent') is True for x in rows),'terminal D4 proof in every faction')
     expected={f'f{i}_{k}.png' for i in range(8) for k in STATES}|{'eight_original.png','eight_candidate.png','eight_restored.png'}
     need({x.name for x in runtime.glob('*.png')}==expected,'exact image inventory')
@@ -45,7 +59,7 @@ def audit(root,commit,apk):
         file=runtime/name
         hashes[name]=file_sha256(file)
         with Image.open(file) as im:
-            need(im.format=='PNG' and list(im.size)==viewport,'actual viewport PNG')
+            need(static_png(im) and list(im.size)==viewport,'actual viewport PNG')
             rgba=im.convert('RGBA')
             need(rgba.getcolors(32) is None,'nonblank rendered model '+name)
             return rgba
@@ -78,16 +92,18 @@ def audit(root,commit,apk):
     for state,frame in (('original',a),('candidate',b)):
         need(hashlib.sha256(frame.tobytes()).hexdigest() not in faction_pixels[state],'group aliases single actor '+state)
     g=r['group']
-    need(g['actors']==8 and g['tracked']==sum(x['tracked'] for x in rows) and g['retained']==0 and g['texture_bytes']==15903160 and g['exact_return'] is True,'concurrent lifecycle')
+    need(exact_fields(g,{'actors':8,'tracked':sum(x['tracked'] for x in rows),'retained':0,'texture_bytes':15903160}) and g.get('exact_return') is True,'concurrent lifecycle')
     stats={}
     for key in ('base_frame_ms','candidate_frame_ms'):
         v=g[key]
-        need(len(v)==30 and all(type(x) in (int,float) and math.isfinite(x) and x>0 for x in v),'native frame timings')
+        need(isinstance(v,list) and len(v)==30 and all(type(x) in (int,float) and math.isfinite(x) and x>0 for x in v),'native frame timings')
         s=sorted(v)
         stats[key]={'samples':len(v),'median_ms':statistics.median(v),'p95_ms':s[math.ceil(.95*len(s))-1],'maximum_ms':max(v)}
     with Image.open(p/'device-screen.png') as im:
-        need(im.format=='PNG' and im.width>im.height,'ADB device screenshot')
+        need(static_png(im) and im.width>im.height,'ADB device screenshot')
         im.verify()
+    with Image.open(p/'device-screen.png') as im:
+        need(im.convert('RGBA').getcolors(32) is None,'ADB device screenshot blank')
     need(set(hashes)==expected,'complete independently decoded inventory')
     tactical=audit_tactical(runtime/'tactical',r.get('tactical'),viewport)
     return {'source_commit':commit,'apk_sha256':digest,'frames':len(expected)+tactical['frames'],'art_frames':len(expected),'tactical':tactical,'distinct_faction_rasters':{k:len(v) for k,v in faction_pixels.items()},'terminal_late_actions':sum(x['terminal']['late_actions'] for x in rows),'terminal_exact_raster_pairs':16,'exact_warm_returns':8,'exact_partial_returns':8,'exact_original_returns':9,'adapter':r['adapter'],'viewport':viewport,'rows':rows,'group':{k:v for k,v in g.items() if not k.endswith('_frame_ms')},'frame_wall_time':stats,'hashes':hashes,'scope':r['scope']}
