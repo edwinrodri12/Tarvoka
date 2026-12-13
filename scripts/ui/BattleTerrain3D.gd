@@ -582,6 +582,17 @@ class BomberActions extends Node:
         _refresh()
         return true
 
+    func bind_confirmed_hit_sfx(id: String,audio: Node,owner: Control,cue: String) -> void:
+        var actor:=_public(id)
+        if actor==null:
+            return
+        var key: int=actor.get_instance_id()
+        if _hits.has(key) and not _hits[key].has("sfx"):
+            var lease:=SfxLease.new()
+            if lease.bind(audio,owner):
+                _hits[key]["sfx"]=lease
+                _hits[key]["cue"]=cue
+
     func bind_confirmed_sfx(audio: Node, owner: Control) -> void:
         if active() and _active.get("kind")=="move" and _sfx_lease.bind(audio,owner):
             _sfx_lease.loop("jet_heavy",-21.0,float(_active["duration"]))
@@ -644,6 +655,10 @@ class BomberActions extends Node:
             hit["time"]=float(hit["time"])+step
             var elapsed: float=hit["time"]
             var hit_duration:float=float(hit["duration"])
+            # Actual native impact pose exposes its flash from the first
+            # nonnegative tick (phase is clamped to at least 0.01 below).
+            if elapsed>=0.0 and hit.has("sfx"):
+                hit["sfx"].once_at(elapsed,0.0,str(hit["cue"]),-15.0)
             if elapsed>=hit_duration:
                 Art.pose(actor,"idle",0.0,Art.stage(actor))
                 actor.remove_meta("tarvoka_a08_live_hit")
@@ -863,6 +878,17 @@ class FighterActions extends Node:
         _refresh_processing()
         return true
 
+    func bind_confirmed_hit_sfx(id: String,audio: Node,owner: Control,cue: String) -> void:
+        var aircraft:=_public_aircraft(id)
+        if aircraft==null:
+            return
+        var key: int=aircraft.get_instance_id()
+        if _impacts.has(key) and not _impacts[key].has("sfx"):
+            var lease:=SfxLease.new()
+            if lease.bind(audio,owner):
+                _impacts[key]["sfx"]=lease
+                _impacts[key]["cue"]=cue
+
     func bind_confirmed_sfx(audio: Node, owner: Control) -> void:
         if active() and _sfx_lease.bind(audio,owner):
             _sfx_fired=false
@@ -931,6 +957,10 @@ class FighterActions extends Node:
             entry["elapsed"]=elapsed
             if elapsed<0.0:
                 continue
+            # UnitModels3D shows the hit flash only above phase 0.04.
+            # Keep the crossing even when a delayed frame skips the flash.
+            if elapsed/HIT_TIME>0.04 and entry.has("sfx"):
+                entry["sfx"].once_at(elapsed,0.0,str(entry["cue"]),-15.0)
             if elapsed>=HIT_TIME:
                 Art.restore_model_pose("fighter",aircraft)
                 aircraft.remove_meta(HIT_FLAG)

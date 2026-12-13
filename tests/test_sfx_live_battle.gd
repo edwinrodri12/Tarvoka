@@ -122,6 +122,22 @@ func _run() -> void:
     check(cues==["impact_metal"],"hidden counter casualty emits only public target material")
     audio.stop_all()
     cues.clear()
+    var air: Dictionary={"origin":Vector2i(1,1),"target":Vector2i(2,1),"attacker_role":"fighter","defender_role":"bomber","damage":2,"counter_damage":3}
+    board._route_sfx_receipt({"kind":"attack","id":"A07","role":"fighter","target_id":"A08","effect":air})
+    check(board.claim_native_hit(owner,"A08","bomber").get("cue")=="explosion_light","A08 receives public missile impact")
+    check(board.claim_native_hit(owner,"A07","fighter").get("cue")=="explosion_light","A07 receives counter payload impact")
+    check(board.claim_native_hit(owner,"A07","fighter").is_empty(),"counter impact once")
+    board._flush_sfx_receipts()
+    check(cues==["missile"] and audio._pending.size()==1 and audio._pending[0]["cue"]=="bomb_release","both native hits preserve both launch reports")
+    audio.stop_all()
+    cues.clear()
+    air["origin"]=Vector2i(-1,-1)
+    board._route_sfx_receipt({"kind":"attack","id":"A07","role":"fighter","target_id":"A08","effect":air})
+    check(board.claim_native_hit(owner,"A07","fighter").is_empty(),"hidden attacker cannot claim reverse impact")
+    check(board.claim_native_hit(owner,"A08","bomber").get("cue")=="impact_airframe","hidden source remains material-only for A08")
+    board._flush_sfx_receipts()
+    check(cues.is_empty() and audio._pending.is_empty(),"no extra hidden impact or launch")
+    audio.stop_all()
     # A08 cannot claim a launch unless the caller supplies a real payload pulse.
     var bomb: Dictionary={"origin":Vector2i(1,1),"target":Vector2i(2,1),"attacker_role":"bomber","defender_role":"tank","damage":2}
     board._route_sfx_receipt({"kind":"attack","id":"A08-H","role":"bomber","effect":bomb})

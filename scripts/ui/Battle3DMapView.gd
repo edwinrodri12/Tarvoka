@@ -477,7 +477,8 @@ func _play_a08_ai_impacts(participants:Dictionary) -> void:
                     A08Payload.start(_scene,str(id),record["cell"],record["attack_target"],str(record.get("target_domain","")),
                         Terrain.BomberActions.AI_COUNTER_ATTACK_TIME if damaged else Terrain.BomberActions.AI_ATTACK_TIME,record["target_anchor"])
         if damaged:
-            actions.queue_observed_impact(str(id),primary)
+            if actions.queue_observed_impact(str(id),primary):
+                _claim_target_audio(actions,str(id),"bomber")
 
 func _disconnect_m03_ai_events() -> void:
     _m03_ai_receipt={}
@@ -1752,7 +1753,8 @@ func _confirm_3d_order() -> void:
                     var id: String=str(unit.get("id",""))
                     var hp: int=int(unit.get("hp",0))
                     if a08_pre_hp.has(id) and hp>0 and hp<int(a08_pre_hp[id]):
-                        bomber_actions.call("queue_impact",id,0.22)
+                        if bool(bomber_actions.call("queue_impact",id,0.22)):
+                            _claim_target_audio(bomber_actions,id,"bomber")
         if not a07_pre_hp.is_empty() and _scene!=null:
             var fighter_actions: Node=_scene.get_node_or_null("A07_AccionesBatalla")
             if fighter_actions!=null:
@@ -1767,7 +1769,8 @@ func _confirm_3d_order() -> void:
                     if hp>0 and loss>0:
                         # The controller checks the rebuilt public model.
                         # A severity threshold controls visual intensity ONLY.
-                        fighter_actions.call("queue_impact",id,loss>=4,0.25)
+                        if bool(fighter_actions.call("queue_impact",id,loss>=4,0.25)):
+                            _claim_target_audio(fighter_actions,id,"fighter")
     else:
         _order_note.text = "Orden no ejecutada: el estado cambió o dejó de ser válida."
 

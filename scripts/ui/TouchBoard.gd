@@ -864,24 +864,27 @@ func claim_native_sfx(owner: Control, unit_id: String, kind: String, role: Strin
             return _sfx
     return null
 
-# The native hit can replace only the exact confirmed surviving public
-# target. Counterfire and wreck cues remain independent. A08 owns its
-# separate payload pulse, so do not claim its target here.
+# Native surviving hits own only their exact public participant's impact.
+# A08's primary payload remains separate; counter reactions are independent.
 func claim_native_hit(owner: Control, unit_id: String, role: String) -> Dictionary:
     if not _sfx_live_3d() or _sfx_3d_owner.get_ref()!=owner or not is_instance_valid(_sfx):
         return {}
-    if unit_id.is_empty() or role not in ["corvette","landing_ship","patrol"]:
+    if unit_id.is_empty() or role not in ["corvette","landing_ship","patrol","fighter","bomber"]:
         return {}
     for i in range(_sfx_3d_receipts.size()-1,-1,-1):
         var receipt: Dictionary=_sfx_3d_receipts[i]
-        if receipt.get("kind")!="attack" or receipt.get("target_id")!=unit_id or bool(receipt.get("native_target",false)) or bool(receipt.get("payload_impact",false)):
+        if receipt.get("kind")!="attack":
             continue
         var effect: Dictionary=receipt["effect"]
-        if effect.get("defender_role")!=role or bool(effect.get("destroyed",false)) or bool(effect.get("structure",false)) or int(effect.get("damage",0))<=0 or effect.get("attacker_role")=="bomber":
+        if bool(effect.get("structure",false)):
             continue
-        var cue: String=SfxPlayer.public_impact_cue(effect)
-        receipt["native_target"]=true
-        return {"audio":_sfx,"cue":cue}
+        if receipt.get("target_id")==unit_id and effect.get("defender_role")==role and not bool(effect.get("destroyed",false)) and int(effect.get("damage",0))>0 and not bool(receipt.get("native_target",false)) and not bool(receipt.get("payload_impact",false)) and effect.get("attacker_role")!="bomber":
+            receipt["native_target"]=true
+            return {"audio":_sfx,"cue":SfxPlayer.public_impact_cue(effect)}
+        var origin: Vector2i=effect.get("origin",Vector2i(-1,-1))
+        if origin.x>=0 and receipt.get("id")==unit_id and receipt.get("role")==role and effect.get("attacker_role")==role and int(effect.get("counter_damage",0))>0 and not bool(effect.get("counter_destroyed",false)) and not bool(effect.get("consumed",false)) and not bool(receipt.get("native_counter_hit",false)):
+            receipt["native_counter_hit"]=true
+            return {"audio":_sfx,"cue":SfxPlayer.public_impact_cue({"origin":origin,"attacker_role":effect.get("defender_role",""),"defender_role":role})}
     return {}
 
 # Destruction is separately owned by an accepted, public wreck controller.
@@ -917,7 +920,7 @@ func _play_sfx_receipt(receipt: Dictionary) -> void:
         var native: bool=bool(receipt.get("native",false))
         var payload: bool=bool(receipt.get("payload_impact",false))
         var impact_delay: float=0.55 if payload else (0.38 if native and receipt.get("role")=="mlrs" else (0.28 if native and receipt.get("role") in ["fighter","corvette"] else 0.16))
-        _sfx.play_receipt(receipt["effect"],native,impact_delay,payload or bool(receipt.get("native_target",false)),bool(receipt.get("native_wreck",false)),bool(receipt.get("native_counter_wreck",false)))
+        _sfx.play_receipt(receipt["effect"],native,impact_delay,payload or bool(receipt.get("native_target",false)),bool(receipt.get("native_wreck",false)),bool(receipt.get("native_counter_wreck",false)),bool(receipt.get("native_counter_hit",false)))
 
 func _play_public_action_sfx(cue: String) -> void:
     # Only call after an actual successful human action, not preview or rejection.
