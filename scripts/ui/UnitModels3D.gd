@@ -670,6 +670,8 @@ static func faction_paint_color(faction: int) -> Color:
     return Color("#364955").lerp(source,0.86) if faction >= 0 and faction < VisualStyle.FACTIONS.size() else ARMOR
 
 static func apply_faction_palette(model: Node3D, faction: int) -> int:
+    if is_instance_valid(model) and model.has_meta(A06Transport.FLAG):
+        return 1 if A06Transport.repaint(model,faction) else 0
     if A08Art.has_model(model):
         return 1 if A08Art.repaint(model,faction) else 0
     # Independently generated models receive independent StandardMaterial3D
