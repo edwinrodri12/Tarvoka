@@ -1,9 +1,10 @@
 extends Node
 ## M02 visual playback; does not own or mutate battle state.
 const Art = preload("res://scripts/ui/M02MissileBoatV1.gd")
+const CombatActions = preload("res://scripts/core/BattleActions.gd")
 const FLAG := "m02_battle_action"
 const WRECK := "m02_battle_wreck"
-const MAX_ACTIONS := 3
+const MAX_ACTIONS := 4
 const MAX_WRECKS := 2
 var _effects: Array[Dictionary] = []
 var cell_span: float = 2.40
@@ -108,6 +109,12 @@ static func capture(scene: Node3D, prior: Dictionary, order: Dictionary, viewer:
         var target: Dictionary=_unique(prior,ids[1])
         if target.get("faction")!=1-side or int(target.get("hp",0))<=0 or ids[0]==ids[1]:
             return result
+    var exchange: Dictionary={}
+    for id in ids:
+        var unit: Dictionary=_unique(prior,id)
+        if not unit.get("hp") is int or unit["hp"]<=0 or not unit.get("pos") is Vector2i or not unit.get("role") is String:
+            return result
+        exchange[id]={"role":unit["role"],"hp":unit["hp"],"cell":unit["pos"],"faction":unit["faction"]}
     var participants: Dictionary = {}
     for unit in prior.get("units",[]):
         if not unit is Dictionary or str(unit.get("role",""))!="missile_boat":
@@ -122,47 +129,65 @@ static func capture(scene: Node3D, prior: Dictionary, order: Dictionary, viewer:
             continue
         participants[id]={"actor":actor,"hp":int(unit["hp"]),"cell":unit["pos"],"faction":int(unit["faction"])}
     if not participants.is_empty():
-        result={"kind":kind,"command":ids[0],"defender":ids[1] if kind=="attack" else "","target":order.get("cell"),"viewer":viewer,"participants":participants,"observed":observed,"side":side}
+        result={"kind":kind,"command":ids[0],"defender":ids[1] if kind=="attack" else "","target":order.get("cell"),"viewer":viewer,"participants":participants,"observed":observed,"side":side,"terrain":prior.get("terrain"),"exchange":exchange}
     return result
 
-# Seal only the exact observable detailed-AI event and public participants.
-# Store a reference to the committed state plus scalar validation facts.
-static func seal_ai(captured: Dictionary,event: Dictionary,current: Dictionary) -> Dictionary:
-    if captured.is_empty() or not bool(captured.get("observed",false)):
+# Seal the exact committed exchange. Both participants are checked as
+# scalar records, but only already-public M02 models become visual receipts.
+static func seal(captured: Dictionary,event: Dictionary,current: Dictionary) -> Dictionary:
+    if captured.is_empty():
         return {}
     var result: Variant=event.get("result")
-    if not result is Dictionary or result.get("valid")!=true or not is_same(result.get("state"),current) or current.get("faction")!=captured["side"]:
+    if not result is Dictionary or result.get("valid")!=true or not is_same(result.get("state"),current) or current.get("faction")!=captured["side"] or current.get("terrain")!=captured["terrain"]:
         return {}
     var kind: String=captured["kind"]
     var id: String=captured["command"]
-    if event.get("kind")!=kind or event.get("unit_id")!=id or result.get("action")!=kind:
+    var observed: bool=captured["observed"]
+    if event.get("kind")!=kind or event.get("unit_id")!=id or (observed and result.get("action")!=kind):
         return {}
     var expected: Dictionary={}
+    var fires: Dictionary={}
+    var exchange: Dictionary=captured["exchange"]
     if kind=="move":
-        if result.get("unit_id")!=id or result.get("destination")!=captured["target"] or not captured["target"] is Vector2i:
+        if not captured["target"] is Vector2i or (observed and (result.get("unit_id")!=id or result.get("destination")!=captured["target"])):
             return {}
-        var old: Dictionary=captured["participants"].get(id,{})
-        if old.is_empty():
-            return {}
+        var old: Dictionary=exchange[id]
         var target: Vector2i=captured["target"]
         var origin: Vector2i=old["cell"]
-        if absi(target.x-origin.x)+absi(target.y-origin.y)!=1:
+        if target==origin or (observed and absi(target.x-origin.x)+absi(target.y-origin.y)!=1):
             return {}
-        expected[id]={"cell":target,"hp":old["hp"],"faction":old["faction"]}
+        expected[id]={"role":old["role"],"cell":target,"hp":old["hp"],"faction":old["faction"]}
     else:
-        if result.get("attacker_id")!=id or result.get("defender_id")!=captured["defender"]:
+        var defender: String=captured["defender"]
+        if result.get("attacker_id")!=id or result.get("defender_id")!=defender:
             return {}
         if not result.get("damage") is int or not result.get("counter_damage") is int or result["damage"]<0 or result["counter_damage"]<0:
             return {}
-        for participant in captured["participants"]:
-            var old: Dictionary=captured["participants"][participant]
+        var consumed: bool=exchange[id]["role"] in CombatActions.ONE_WAY_ROLES
+        if result.get("consumed_unit_id","")!=(id if consumed else "") or (consumed and result["counter_damage"]!=0):
+            return {}
+        for participant in [id,defender]:
+            var old: Dictionary=exchange[participant]
             var loss: int=result["counter_damage"] if participant==id else result["damage"]
             if loss>int(old["hp"]):
                 return {}
-            expected[participant]={"cell":old["cell"],"hp":int(old["hp"])-loss,"faction":old["faction"]}
+            var hp: int=0 if participant==id and consumed else int(old["hp"])-loss
+            expected[participant]={"role":old["role"],"cell":old["cell"],"hp":hp,"faction":old["faction"]}
+            if hp>0 and (participant==id or result["counter_damage"]>0):
+                if captured["participants"].has(participant):
+                    fires[participant]=true
     if not _expected_matches(expected,current):
         return {}
-    return {"after":current,"captured":captured,"expected":expected}
+    var public_capture: Dictionary=captured.duplicate(false)
+    public_capture["fires"]=fires
+    public_capture.erase("exchange")
+    public_capture.erase("terrain")
+    return {"after":current,"captured":public_capture,"expected":expected,"side":captured["side"],"terrain":captured["terrain"]}
+
+static func seal_ai(captured: Dictionary,event: Dictionary,current: Dictionary) -> Dictionary:
+    if not bool(captured.get("observed",false)):
+        return {}
+    return seal(captured,event,current)
 
 static func _expected_matches(expected: Dictionary,current: Dictionary) -> bool:
     if expected.is_empty():
@@ -170,16 +195,19 @@ static func _expected_matches(expected: Dictionary,current: Dictionary) -> bool:
     for id in expected:
         var unit: Dictionary=_unique(current,id)
         var item: Dictionary=expected[id]
-        if unit.get("role")!="missile_boat" or unit.get("pos")!=item["cell"] or unit.get("faction")!=item["faction"] or unit.get("hp")!=item["hp"]:
+        if unit.get("role")!=item["role"] or unit.get("pos")!=item["cell"] or unit.get("faction")!=item["faction"] or not unit.get("hp") is int or unit["hp"]!=item["hp"]:
             return false
     return true
 
-static func consume_ai(receipt: Dictionary,current: Dictionary,scene: Node3D,enabled: bool) -> Dictionary:
+static func consume(receipt: Dictionary,current: Dictionary,scene: Node3D,enabled: bool=true) -> Dictionary:
     var saved: Dictionary=receipt.duplicate(false)
     receipt.clear()
-    if not enabled or saved.is_empty() or not is_same(saved.get("after"),current) or not _expected_matches(saved.get("expected",{}),current) or current.get("faction")!=saved["captured"]["side"]:
+    if not enabled or saved.is_empty() or not is_same(saved.get("after"),current) or not _expected_matches(saved.get("expected",{}),current) or current.get("faction")!=saved["side"] or current.get("terrain")!=saved["terrain"]:
         return {}
     return collect(saved["captured"],current,scene)
+
+static func consume_ai(receipt: Dictionary,current: Dictionary,scene: Node3D,enabled: bool) -> Dictionary:
+    return consume(receipt,current,scene,enabled)
 
 # Called only after the original order confirmation returns committed.
 # Dead actors are detached before the old public scene is destroyed.
@@ -216,10 +244,14 @@ static func collect(captured: Dictionary, after: Dictionary, scene: Node3D) -> D
                 continue
             result["actions"].append({"id":id,"kind":"move","cell":cell,"faction":old["faction"],"origin":origin,"heading":heading,"translate":translate,"observed":captured.get("observed",false),"viewer":captured["viewer"]})
         elif captured["kind"]=="attack" and cell==old["cell"]:
-            if id==captured["command"]:
+            var counter: bool=id!=captured["command"]
+            var fires: bool=bool(captured.get("fires",{}).get(id,not counter))
+            if fires and not counter:
                 result["actions"].append({"id":id,"kind":"attack","cell":cell,"faction":old["faction"],"observed":captured.get("observed",false),"viewer":captured["viewer"]})
             if hp<int(old["hp"]):
                 result["actions"].append({"id":id,"kind":"impact","cell":cell,"faction":old["faction"]})
+            if fires and counter:
+                result["actions"].append({"id":id,"kind":"attack","cell":cell,"faction":old["faction"],"observed":captured.get("observed",false),"viewer":captured["viewer"],"counter":true})
     return result
 
 func play(action: Dictionary) -> bool:
@@ -236,7 +268,9 @@ func play(action: Dictionary) -> bool:
     if kind!="impact":
         var observed: bool=bool(action.get("observed",false))
         var allowed: int=1-viewer if observed else viewer
-        if int(actor.get_meta("faction",-1))!=allowed or (observed and action.get("viewer")!=viewer):
+        if kind=="attack" and bool(action.get("counter",false)):
+            allowed=1-allowed
+        if int(actor.get_meta("faction",-1))!=allowed or ((observed or bool(action.get("counter",false))) and action.get("viewer")!=viewer):
             return false
         if observed and kind=="move" and (not bool(action.get("translate",false)) or not public_cell(scene,action.get("origin"))):
             return false
