@@ -1066,6 +1066,93 @@ Confirmar también conclusión real de GitHub, head de #1741 y
 base vigente antes del merge. No confundir el preflight ni los
 48 tests host con certificación CI/ARM64, ni con una corrección EGL.
 
+### Aislamiento del laboratorio G11 y diagnóstico del bloqueo DEX — 13 diciembre 2026
+
+Se ejecutaron de nuevo las 48 pruebas de diagnóstico de la rama
+limpia 7f1662d1: PASS. No se abrió un PR redundante: los workflows
+Godot headless y Android debug se activarían aun con cambios tools/qa.
+El candidato 95ae9540 conserva sus seis jobs PASS, pero audit-evidence
+150972651362 aún está en cola. No se fusionó.
+
+**Defecto confirmado en APK real:** artifact 16659569803, APK
+c5d868fe, contiene estas cuatro entradas de laboratorio no jugable:
+- assets/.godot/exported/133200997/export-d79e18160de2aeeb4d1ac68f1dc01592-G11AndroidStressLab.scn
+- assets/scripts/ui/G11AndroidPerfLab.gdc
+- assets/scenes/G11AndroidStressLab.tscn.remap
+- assets/scripts/ui/G11AndroidPerfLab.gd.remap
+
+El auditor antiguo @f359aea2 aprobaba las 1238 entradas. Se reprodujo
+el defecto con blobs exactos 04f73e58 y d1959788. El script de
+laboratorio documenta que no se carga en la campaña normal; Main.gd,
+UnitModels3D.gd y project.godot no contienen referencias a ambos
+nombres. La búsqueda global de código de GitHub fue incompleta;
+no afirmar un análisis exhaustivo de dependencias.
+
+Corrección aislada: rama fix/android-g11-lab-export-isolation-20261213
+@`4cd76887a0c587104bb3a3e1fab300d83e281976` (parent f359aea2).
+Exactamente cuatro archivos:
+- export_presets.cfg: excluye la escena y script dedicados.
+- .github/workflows/g11-android-stress-apk.yml: restaura sólo
+  esos dos filtros en el checkout efímero del paquete g11lab;
+  verifica las cuatro entradas reales al exportar y se activa
+  también al cambiar el preset en main.
+- tools/audit_android_studio_boundary.py: detecta ambos nombres,
+  escenas Studio compiladas .scn y referencias pending.
+- tools/test_audit_android_studio_boundary.py: nuevos casos
+  sintéticos de exclusión y recursos legítimos.
+
+6/6 métodos unittest de boundary (uno nuevo con subcasos);
+blobs publicados de Python idénticos a los probados
+de99e51e1b9e3c4512f33e33fa15aece3e34a805 y
+253aecde20c2621459aaf1c418365915947b0dd6. El auditor reforzado
+rechazó el APK real exactamente por las cuatro entradas anteriores;
+1234 restantes no activan el predicado. Preset local hash
+5d9e778a754505b0261dfba28ad00a4e53b6d584. Se reprodujo el
+fragmento shell del workflow publicado: 4/4 casos (correcto,
+ausente, duplicado, reordenado); conserva el resto de exclusiones
+y sólo el lab modifica paquete y escena principal. No se ha
+exportado un APK nuevo ni se ha probado el arranque del lab.
+#1741 modifica los dos mismos archivos de boundary para referencias
+pending; reconciliar sus cambios tras integración, no sobrescribir.
+No abrir otro PR de exportación antes de resolver ese solape.
+
+**Experimento EGL:** run 49076858422 build-variants FAIL en
+preflight, compare-runtime SKIP. smali/baksmali 2.5.2 ya funcionan
+con booleanos separados, pero el round-trip de la clase no objetivo
+org/godotengine/godot/utils/GLUtils.smali difiere. No se conserva
+la diferencia en el artefacto 16662382745 (10 entradas, CRC PASS,
+SHA b4f16cecf2eea04d1612937b60e537d8d5a91e2d18ee3afd06ad17a69dfef214);
+smali-preflight.json está vacío. No se puede concluir que la
+diferencia sea sólo textual o semántica. No se generaron variantes
+ni se realizó prueba de runtime. Sin smali local; Maven no es
+accesible desde el contenedor.
+
+Commit experimental `5bc6d59a79f66b539075dce26293b3bf16afd7b3`
+en #1737, únicamente repack, sus pruebas y workflow experimental.
+Mantiene la igualdad estricta de clases; ahora --diagnostics-dir
+conserva los bytes .before/.after, unified diff, SHA y report FAIL,
+incluido inventario añadido/eliminado. 6/6 métodos unittest
+(dos nuevos) con blobs exactos 6037affc5ab57ce394ec762d75eb29dd1a0eb044,
+7edb6dbe2cf6da052b6cac602c4a36eee4c23422 y dependencia original
+f6091c716165e673d216ce98bbcc89858dfad86e. Preflight pasa antes
+de instalar SDK/NDK y descargar Godot/templates; usa los 18 JAR
+Maven fijados con los SHA exactos del artifact anterior. Se verificó
+que coinciden las 18 parejas nombre/SHA y orden del workflow.
+Descarga y round-trip real aún pendientes. Nuevo run 49082137579
+en cola, más tres workflows disparados por los triggers existentes.
+Si vuelve a fallar, leer smali-preflight-diff/report.json y los
+archivos before/after; sólo aceptar normalización si se demuestra
+equivalencia sin ocultar cambios de instrucciones. No fusionar
+motor experimental ni distribuir APK de prueba.
+
+Punto de reanudación: 7f1662d1 (diagnóstico limpio), 4cd76887
+(fix export), 5bc6d59a (EGL). Prioridad inmediata: recuperar
+audit-evidence oficial 49076426022, contrastar con los siete ZIP
+y concluir #1741 si es seguro; después reconciliar fix G11 y
+certificar ambas exportaciones. Revisar el nuevo preflight EGL
+sin repetir descargas pesadas. Main no cambió, no hay certificación
+ARM64 física ni firma persistente.
+
 ### Validación final de actualización en dispositivo (pendiente)
 
 La prueba debe hacerse con un perfil de QA o dispositivo de prueba, no con
