@@ -115,6 +115,17 @@ func _run() -> void:
     # completed animation. Native player teardown must retire its stream.
     studio.call("_display_role","patrol")
     started.clear()
+    var patrol: Node3D=studio.get("model_root") as Node3D
+    check(is_instance_valid(patrol) and int(patrol.get_meta("patrol_damage",-1))==4,"returning to the patrol preserves the previous D4 selection")
+    studio.call("_patrol_studio_play","move")
+    check(studio.get("_patrol_tween")==null and started.is_empty(),"destroyed patrol must reject movement and audio")
+    # D4 persists intentionally across roles. Repair through the same
+    # connected native selector before requesting a real active motor.
+    var damage:=studio.get("patrol_damage") as OptionButton
+    if damage!=null:
+        damage.select(0)
+        damage.item_selected.emit(0)
+    check(damage!=null and is_instance_valid(patrol) and int(patrol.get_meta("patrol_damage",-1))==0,"native selector explicitly repairs the patrol")
     studio.call("_patrol_studio_play","move")
     var active_tween: Tween=studio.get("_patrol_tween") as Tween
     if active_tween==null:
