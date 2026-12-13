@@ -1,7 +1,7 @@
 name: TARVOKA Guard adaptive native scrollbar and full comparison replay
 on:
   push:
-    branches: ['qa/guard-adaptive-scroll-20261213']
+    branches: ['qa/guard-adaptive-scroll-20261213', 'staging/guard-full-visual-reconciled-20261213']
     paths:
       - 'tools/test_guard_scroll_geometry.cjs'
       - 'tools/check_guard_lower_face_webgl.cjs'

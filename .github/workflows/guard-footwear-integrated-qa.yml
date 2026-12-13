@@ -1,7 +1,7 @@
 name: TARVOKA Guard integrated footwear and body review
 on:
   push:
-    branches: ['staging/guard-footwear-integrated-20261213']
+    branches: ['staging/guard-footwear-integrated-20261213', 'staging/guard-full-visual-reconciled-20261213']
   workflow_dispatch:
 permissions:
   contents: read
