@@ -18,6 +18,7 @@ from check_android_playable_frames import inspect
 from check_android_menu_transition import difference_fraction
 from android_battle_network import NetworkProof
 import android_battle_focus as focus_proof
+import android_battle_startup as startup_proof
 
 PKG = "com.edwinrodri12.tarvoka.playableqa"
 AUTO = "tarvoka_autosave_v1.json"
@@ -231,11 +232,15 @@ def run(apk, reference, out, network_mode="normal"):
         network = NetworkProof(out, network_mode, string, adb, time.sleep)
         network.start()
         adb("logcat", "-c")
+        startup = startup_proof.settle_install(out,PKG,adb,string,time.sleep)
         def launch(stage):
             if stage != "initial": network.check("before-launch-" + stage)
-            require("Status: ok" in string("shell", "am", "start", "-W", "-n", component), "Launch failed")
+            raw=string("shell", "am", "start", "-W", "-n", component)
+            (out/(stage+"-launch.txt")).write_text(raw+"\n")
+            require("Status: ok" in raw.splitlines(), "Launch failed")
             time.sleep(3)
             current = pid()
+            (out/(stage+"-pid.txt")).write_text(current+"\n")
             network.check("after-launch-" + stage)
             return current
         def frame(stage, expected, reference=None, changed=False):
@@ -320,7 +325,8 @@ def run(apk, reference, out, network_mode="normal"):
         require(not any(PKG in l and re.search(r"am_crash|am_anr", l) for l in events.splitlines()), "Crash or ANR")
         log = string("logcat", "-d", "-v", "brief")
         require(not re.search(r"SCRIPT ERROR:|Parse Error:|Assertion failed|FATAL EXCEPTION", log), "Runtime error in emulator log")
-        result = dict(schema=4, status="PASS", original_pid=original, cold_pid=cold,
+        result = dict(schema=5, status="PASS", original_pid=original, cold_pid=cold,
+                      startup_sha256=startup,
                       focus=focus_proof.manifest(out),
                       network=network.finish(),
                       checkpoints=checkpoints,

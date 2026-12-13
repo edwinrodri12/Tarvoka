@@ -72,7 +72,13 @@ class AuditTests(unittest.TestCase):
             source=audit.SAVES[key][0]
             shutil.copyfile(root/(source+".json"),root/(name+".json"))
             checks[name]=saved[key]
-        receipt=dict(schema=4,status="PASS",physical_phone=False,network={"mode":"normal","snapshots":{}},
+        write(root/"startup-preflight.json",dict(broadcast_idle="All broadcast queues are idle!",
+              samples=[dict(boot_completed="1",bootanim="stopped",game_pid="",windows="mCurrentFocus=Window{ launcher/.Home}") for _ in range(3)]))
+        for stage,pid in (("initial","111"),("resume","111"),("cold","333")):
+            (root/(stage+"-launch.txt")).write_text("Status: ok\n")
+            (root/(stage+"-pid.txt")).write_text(pid+"\n")
+        receipt=dict(schema=5,status="PASS",physical_phone=False,network={"mode":"normal","snapshots":{}},
+              startup_sha256=audit.digest(root/"startup-preflight.json"),
               apk_sha256=apk_sha,original_pid="111",cold_pid="333",saves=saved,checkpoints=checks)
         for name,value in {"device-qemu.txt":"1\n0","device-abis.txt":"x86_64,x86","device-sdk.txt":"33",
                            "initial-packages.txt":"","install.txt":"Success","launcher.txt":qa.PKG+"/.Game",
@@ -128,6 +134,8 @@ class AuditTests(unittest.TestCase):
                 self.assertEqual(result["focus_samples"],46)
 
     def test_valid_archive(self): self.case()
+    def test_bad_launch_pid(self):
+        self.case(lambda a,b,c:(c/"resume-pid.txt").write_text("222"),"Launch evidence mismatch")
     def test_wrong_apk(self):
         self.case(lambda a,b,c:(a/audit.APK).write_bytes(b"changed"),"APK digest mismatch")
     def test_reference_identity(self):

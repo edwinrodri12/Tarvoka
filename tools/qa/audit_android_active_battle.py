@@ -15,6 +15,7 @@ from PIL import Image
 import android_active_battle_lifecycle as qa
 from android_battle_network import audit_network
 import android_battle_focus as focus_proof
+import android_battle_startup as startup_proof
 from check_android_playable_frames import inspect
 from check_android_menu_transition import difference_fraction
 
@@ -111,7 +112,7 @@ def audit(checkout, apk_dir, active, network_mode="normal"):
     ref = qa.load_reference(active / "battle-reference.json")
     root = active / "android"
     receipt = load(root / "active-battle-receipt.json")
-    require(receipt["schema"] == 4 and receipt["status"] == "PASS"
+    require(receipt["schema"] == 5 and receipt["status"] == "PASS"
             and receipt["physical_phone"] is False and receipt["apk_sha256"] == apk_sha,
             "Invalid active battle receipt")
     network = audit_network(root, receipt["network"], network_mode)
@@ -124,6 +125,10 @@ def audit(checkout, apk_dir, active, network_mode="normal"):
     require("package:" + qa.PKG not in read(root / "initial-packages.txt").splitlines()
             and "Success" in read(root / "install.txt").splitlines()
             and read(root / "launcher.txt").startswith(qa.PKG + "/"), "Install/launcher evidence mismatch")
+    startup=root/"startup-preflight.json"
+    require(digest(startup)==receipt["startup_sha256"],"Startup evidence hash mismatch")
+    startup_proof.validate_startup(load(startup),qa.PKG)
+    startup_proof.validate_launches(root,original,cold)
     saved = {}
     for key,(filename,state) in SAVES.items():
         raw = (root / (filename + ".json")).read_bytes()
