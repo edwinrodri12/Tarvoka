@@ -586,3 +586,77 @@ La compatibilidad de metadatos, el éxito del pipeline y la verificación de
 firma no prueban por sí solos que Android acepte la actualización ni que
 se conserven los datos. No marcar estos requisitos como aprobados hasta
 contar con evidencia física.
+
+
+### Native Godot 4.3 16 KiB backport and signed APK pair — 13 December 2026
+
+The isolated native build 49084100411/job 150985451206 on
+365c981151960b33727c1aad43374db2d6f7b064 is SUCCESS. Godot 4.3 source
+77dcf97d82cbfe4e4615475fa52ca03da645dbd8, NDK 28.1.13356709,
+SCons 4.8.1, three pinned engine source adaptations, 13m14.97s native
+build. Both original artifacts independently downloaded and checked
+(CRC intact and ZIP SHA-256 equal to CI):
+- native 16664693809:
+  caa1a42b5d26470c4ed990fe955318beff7b160bd0ba245297243f00b9d950c4
+- evidence 16664867938:
+  958e4d86037e6dd21de5cdd4c1c8d00dbe4e07b24b06f8a6c3116ca7f7fea2dc
+
+Local independent ELF header/program-header reader matches every field
+in the CI alignment receipt, including full p_align congruence and
+file bounds. Old archived playable APK has seven PT_LOAD segments at
+4096; rebuilt pair has eight at 16384 (four per library).
+libgodot_android.so 66,277,936 bytes SHA
+87909a92a5f320f6bf612901cc372307f9e5fb723c881065d86e0b5e57c616e8;
+libc++_shared.so 9,236,352 bytes SHA
+77a34d3f03b17709f3f6473f37cb7795314e51fa3e5e652b5c37d53cfd05c754.
+Independent readelf: exact same 37 JNI exports and SONAMEs;
+Godot DT_NEEDED inventory identical, libc++ adds libm.so only.
+This is static evidence, not ABI/runtime certification.
+
+Next experiment on faro/android-16k-apk-pair-staged-20261213
+(parent 365c9811): prepare two unsigned APKs from historical playable
+artifact 16663979221, APK SHA
+61948a7cc3651b7aeb68401a7052e9a579ad4102f083312bf79d3ab707c79929.
+Both have stored native libraries (unlike historical compressed
+libraries) and are repacked in the same manner. Control preserves
+all original payload; backport changes exactly both pinned native
+libraries. Independently verified 1311 unchanged non-signature,
+non-native entries (including DEX, manifest and assets), no additions
+or removals in payload. Local unsigned pair SHA-256:
+control a9cce9e0f1754da086c03574c781e8d156a609f7a6c9e8008fbcd51ddfa8ed67;
+backport 201daeaff8806478dafa0a1f59e3f2790a9434108365e220ad6aa59a7ab639f8.
+These are local unsigned outputs, not the future CI signed hashes.
+
+Code 6daa834fe5c1b903a21117c7a77facb5534fb46f,
+tests 33c9d350a73a1337bfb07b2b4d375d2a82be05a1;
+local git hash-object matches published blobs
+8f0947f54e8f9d0694aaaf0262e255f763484b34 and
+197ae3810c63e7feec85efc3dcd29b9b4720d2ee.
+6/6 new unittest methods PASS in Python and -O, rejecting changed
+DEX/assets/manifest, wrong control/native, extra or missing libraries,
+compression, duplicate paths and changed inventory. 18 previous
+release and engine comparator tests re-executed in both modes,
+24/24 in each. The actual unsigned APK replay passed separately.
+
+Workflow 78310e3dc28de9d4704c890f19acbe57076e089c
+(blob 1fde8e129d0db202fff0c01f0ce65fc74512c4cb) uses Android SDK
+build-tools 35.0.0 zipalign -P 16, same disposable signing key and
+apksigner for both variants; demands exact payload after signing,
+same verified v2 certificate, 16 KiB stored offsets in both, expected
+ELF FAIL for control and PASS for backport. Run 49087671028 queued.
+No local SDK zipalign/apksigner execution or signed APK claim.
+The APKs retain the original production package name and debug/API34
+manifest to preserve the experiment. They are NOT for distribution or
+installation over a player's existing game. No production signing
+credentials accessed. Use only a clean disposable ARM64 test device
+or emulator for subsequent runtime experiments, never a personal
+profile or an existing installed game; confirm page size and disable
+compatibility fallback before claiming native 16 KiB runtime.
+
+At this checkpoint main remains 152393b8; #1748 integration CI,
+Godot 4.6.3 real-save migration 49087244657 and EGL 49085897370 queued.
+Post-merge rules 49084188294 still in progress. Next: review signed
+pair receipts, compare both APKs on 4 KiB runtime first and backport
+on a true 16 KiB runtime; no production engine switch, API36 Gradle
+upgrade or commercial AAB until the relevant gates. Avoid duplicate
+builds of the same pinned native inputs.
