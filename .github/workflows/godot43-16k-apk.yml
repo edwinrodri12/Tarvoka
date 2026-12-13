@@ -1,0 +1,114 @@
+name: TARVOKA Godot 4.3 16KiB experimental APK package
+on:
+  push:
+    branches: ['qa/godot43-16k-apk-lab-20261213']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: godot43-16k-apk-lab
+  cancel-in-progress: true
+jobs:
+  package:
+    if: github.ref == 'refs/heads/qa/godot43-16k-apk-lab-20261213'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test exact payload lab and fetch pinned original CI artifacts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          out="$GITHUB_WORKSPACE/build/qa/godot43-16k-apk"
+          input="$RUNNER_TEMP/16k-input"
+          mkdir -p "$out" "$input"
+          git rev-parse HEAD > "$out/source_commit.txt"
+          sha256sum tools/repackage_android_16k_lab.py tools/test_repackage_android_16k_lab.py tools/verify_android_native_elf.py tools/audit_android_audio_package.py tools/audit_android_campaign_package.py .github/workflows/godot43-16k-apk.yml > "$out/source.sha256"
+          python3 tools/test_repackage_android_16k_lab.py
+          python3 tools/test_verify_android_native_elf.py
+          fetch() {
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$1/zip" -o "$input/$2.zip"
+            printf '%s  %s\n' "$3" "$input/$2.zip" | sha256sum -c -
+          }
+          fetch 16704690254 native ffc67bec4d8e3433f5b89f404c5c155a2fcceeb735ce771332821b0e17089afb
+          fetch 16703703324 apk a311a07f3f1f3fa6045a46d8f927d85d245d1d456cb227aab9d016265dd30477
+          fetch 16703803744 identity 640e7fd7116e39ed0d2db9a6e979447cd56b89b8e30db4ef18d6631375fbaf85
+          unzip -q "$input/native.zip" -d "$input/native"
+          unzip -q "$input/apk.zip" -d "$input"
+          unzip -q "$input/identity.zip" -d "$input"
+          python3 - "$input" <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          p=Path(sys.argv[1])
+          r=json.loads((p/'TARVOKA-debug.identity.json').read_text())
+          assert r['source_commit']=='05a0c8dc9495b3d7002ed29bbb493d2774e279ce' and r['run_id']=='49180508001' and r['run_attempt']=='1'
+          assert r['debug_signing_mode']=='ephemeral' and r['abis']==['arm64-v8a']
+          assert r['apk_sha256']==hashlib.sha256((p/'TARVOKA-debug.apk').read_bytes()).hexdigest()=='d876264dc274e542a8406f29997a015af54fc618bc5b647c128a4a4b15e84034'
+          n=json.loads((p/'native/native-alignment.json').read_text())
+          assert (p/'native/source_commit.txt').read_text().strip()=='ed722d465ee83c8ee439925fe3861ca4f8f9cadd'
+          assert n['native_alignment_pass'] is True and n['ndk']=='28.1.13356709' and n['upstream_commit']=='77dcf97d82cbfe4e4615475fa52ca03da645dbd8'
+          PY
+          cp "$input/TARVOKA-debug.identity.json" "$out/original-identity.json"
+          cp "$input/native"/{LICENSE.txt,COPYRIGHT.txt,backport.json,native-alignment.json,upstream-backport.patch} "$out/"
+      - name: Repackage, align and sign with a disposable laboratory certificate
+        run: |
+          set -euo pipefail
+          out="$GITHUB_WORKSPACE/build/qa/godot43-16k-apk"
+          input="$RUNNER_TEMP/16k-input"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$sdkmanager" ]; then sdkmanager="$(command -v sdkmanager)"; fi
+          yes | "$sdkmanager" --licenses >/dev/null || true
+          "$sdkmanager" --install "build-tools;35.0.0"
+          sdk="$ANDROID_HOME/build-tools/35.0.0"
+          original="$input/TARVOKA-debug.apk"
+          native="$input/native/native/arm64-v8a"
+          candidate="$out/TARVOKA-16KiB-lab-debug.apk"
+          "$sdk/apksigner" verify --verbose --print-certs "$original" > "$out/original-signature.txt"
+          "$sdk/aapt" dump xmltree "$original" AndroidManifest.xml > "$out/original-manifest.txt"
+          "$sdk/aapt" dump badging "$original" > "$out/original-badging.txt"
+          python3 tools/repackage_android_16k_lab.py --original "$original" --native-dir "$native" --candidate "$input/unsigned.apk" --out "$out/unsigned-structural.json" --repack
+          "$sdk/zipalign" -P 16 -f 4 "$input/unsigned.apk" "$input/aligned.apk"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/16k-lab.jks" -storepass android -keypass android -alias tarvokalab -keyalg RSA -keysize 2048 -validity 30 -dname 'CN=TARVOKA disposable 16KiB lab'
+          keytool -exportcert -keystore "$RUNNER_TEMP/16k-lab.jks" -storepass android -alias tarvokalab -file "$out/lab-public.der"
+          "$sdk/apksigner" sign --ks "$RUNNER_TEMP/16k-lab.jks" --ks-pass pass:android --key-pass pass:android --ks-key-alias tarvokalab --out "$candidate" "$input/aligned.apk"
+          "$sdk/apksigner" verify --verbose --print-certs "$candidate" > "$out/lab-signature.txt"
+          "$sdk/zipalign" -c -P 16 -v 4 "$candidate" > "$out/zipalign.txt"
+          "$sdk/aapt" dump xmltree "$candidate" AndroidManifest.xml > "$out/lab-manifest.txt"
+          "$sdk/aapt" dump badging "$candidate" > "$out/lab-badging.txt"
+          cmp "$out/original-manifest.txt" "$out/lab-manifest.txt"
+          cmp "$out/original-badging.txt" "$out/lab-badging.txt"
+          python3 - "$out" <<'PY'
+          import hashlib,json,re,sys
+          from pathlib import Path
+          p=Path(sys.argv[1])
+          original=json.loads((p/'original-identity.json').read_text())
+          def signer(name):
+              rows=re.findall(r'^Signer #\d+ certificate SHA-256 digest: ([a-fA-F0-9]{64})$',(p/name).read_text(),re.M)
+              assert len(rows)==1
+              return rows[0].lower()
+          expected=hashlib.sha256((p/'lab-public.der').read_bytes()).hexdigest()
+          assert signer('original-signature.txt')==original['certificate_sha256']
+          assert signer('lab-signature.txt')==expected!=original['certificate_sha256']
+          PY
+          rm -f "$RUNNER_TEMP/16k-lab.jks"
+          python3 tools/repackage_android_16k_lab.py --original "$original" --native-dir "$native" --candidate "$candidate" --out "$out/signed-structural.json"
+          python3 tools/audit_android_audio_package.py "$candidate" --require-credits --out "$out/audio.json"
+          python3 tools/audit_android_campaign_package.py "$candidate" --out "$out/campaign.json"
+          sha256sum -c "$out/source.sha256"
+          sha256sum "$candidate" > "$out/lab-apk.sha256"
+          printf '%s\n' 'EXPERIMENTAL DEBUG APK: signature and structure only, no device runtime, no store release, no production key, same package ID as original.' > "$out/README.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-godot43-16k-apk-lab
+          path: build/qa/godot43-16k-apk/
+          if-no-files-found: error
+          retention-days: 14
