@@ -434,13 +434,32 @@ static func pose(root: Node3D, action: String, progress: float, stage: int = 0) 
             part.position = Vector3(cos(angle)*expansion,0.025,sin(angle)*expansion*1.65)
             part.rotation.y = -angle-PI*0.5
             part.scale *= envelope
-    if smoke.visible:
-        var wave := sin(t*TAU)
-        puff_a.position += Vector3(0.035*wave,0.05*wave,0.025*wave)
-        puff_b.position += Vector3(0.065*sin(t*TAU+0.8),0.10*wave,0.05*wave)
-        puff_a.scale *= 1.0+0.10*wave
-        puff_b.scale *= 1.0+0.12*sin(t*TAU+0.8)
-    if fire.visible:
-        fire.scale.y *= 1.0+0.12*sin(t*TAU)
+    _damage_motion(smoke,fire,t)
     root.set_meta("m02_damage",d)
+    return true
+
+# Ambient motion modifies only existing smoke/fire transforms. No geometry,
+# material, allocation, hull pose, or visibility change during idle playback.
+static func _damage_motion(smoke: Node3D, fire: Node3D, phase: float) -> void:
+    var wave:=sin(phase*TAU)
+    if smoke.visible:
+        var puff_a:=smoke.get_node("PuffA") as Node3D
+        var puff_b:=smoke.get_node("PuffB") as Node3D
+        var drift:=sin(phase*TAU+0.8)
+        puff_a.position=Vector3(0,0.21,0)+Vector3(0.035*wave,0.05*wave,0.025*wave)
+        puff_b.position=Vector3(0.08,0.49,0.06)+Vector3(0.065*drift,0.10*wave,0.05*wave)
+        puff_a.scale=Vector3(0.36,0.48,0.34)*(1.0+0.10*wave)
+        puff_b.scale=Vector3(0.43,0.48,0.40)*(1.0+0.12*drift)
+    if fire.visible:
+        fire.scale=Vector3(0.24,0.38*(1.0+0.12*wave),0.23)
+
+static func animate_ambient(root: Node3D, phase: float) -> bool:
+    if not has_model(root) or not is_finite(phase):
+        return false
+    var stage:=int(root.get_meta("m02_damage",0))
+    if stage<2 or stage>3:
+        return false
+    var smoke:=root.get_node("Body/Damage/Smoke") as Node3D
+    var fire:=root.get_node("Body/Damage/Fire") as Node3D
+    _damage_motion(smoke,fire,fposmod(phase,1.0))
     return true
