@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageStat
+from check_android_menu_identity import check as menu_identity
 
 APK = 'TARVOKA-playable-emulator-qa.apk'
 PACKAGE = 'com.edwinrodri12.tarvoka.playableqa'
@@ -117,6 +118,30 @@ def audit_mode(root, mode, checkout, apk_sha):
         cycles.append(dict(resume=resume_sha, settings=settings_sha, returned=return_sha,
                            settings_delta=delta(home, settings), return_delta=delta(home, returned)))
         stages.extend((d, s) for s in ('resume', 'resume-after', 'before-navigation', 'settings', 'return'))
+    back = root / 'system-back'
+    require(read(back / 'return-method.txt') == 'KEYCODE_BACK', 'Missing actual system Back method')
+    for stage in ('before', 'settings', 'navigation'):
+        require(read(back / (stage + '-pid.txt')) == pid, 'System Back changed process')
+        require(any(PACKAGE + '/' in l and re.search(r'mResumedActivity|topResumedActivity|ResumedActivity:',l)
+                    for l in read(back / (stage + '-activities.txt')).splitlines()), 'System Back activity not resumed')
+        current = [l.strip() for l in read(back / (stage + '-displays.txt')).splitlines()
+                   if l.strip().startswith('mCurrentFocus=')]
+        require(len(current) == 1 and current[0].startswith('mCurrentFocus=Window{')
+                and PACKAGE + '/' in current[0] and not re.search(r'Application Not Responding:|Application Error:',current[0]),
+                'System Back focus mismatch')
+    back_home_sha, back_home = frame(back / 'resume.png')
+    require(delta(home, back_home) <= .08, 'System Back precondition is not Home')
+    back_settings_sha, back_settings = trace(back, 'settings', pid, home)
+    back_return_sha, back_return = trace(back, 'return', pid, home)
+    for name, target in (('resume','home'),('settings','settings'),('return','home')):
+        menu_identity(back / (name + '.png'), target)
+    for stage, target in (('settings','settings'),('return','home')):
+        samples = json.loads(read(back / (stage + '-trace.json')))['samples']
+        for row in samples[-2:]:
+            menu_identity(back / row['file'], target)
+    stages.extend((back, s) for s in ('before-navigation','settings','return'))
+    back_report = dict(pid=pid, before=back_home_sha, settings=back_settings_sha,
+                       returned=back_return_sha, return_delta=delta(home,back_return))
     require(read(root / 'resume-last-cycle.txt') == 'cycle-03/resume.png'
             and digest(root / 'resume.png') == cycles[-1]['resume'], 'Root resume copy mismatch')
     report = json.loads(read(root / 'frame-receipt.json'))
@@ -130,7 +155,7 @@ def audit_mode(root, mode, checkout, apk_sha):
         for d, s in stages:
             offline(d, s)
     require(not any(PACKAGE in line and re.search(r'am_crash|am_anr', line) for line in read(root / 'events.txt').splitlines()), 'Crash or ANR recorded')
-    return dict(pid=pid, relaunch_pid=cold, cycles=cycles, offline_snapshots=len(stages) if mode == 'offline' else 0)
+    return dict(pid=pid, relaunch_pid=cold, cycles=cycles, system_back=back_report, offline_snapshots=len(stages) if mode == 'offline' else 0)
 
 
 def audit(checkout, apk_dir, build, normal, disconnected):
