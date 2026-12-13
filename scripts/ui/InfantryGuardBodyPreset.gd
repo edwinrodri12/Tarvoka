@@ -64,6 +64,27 @@ static func part_evidence(actor:Node3D)->Dictionary:
 static func _eligible(actor:Node3D)->bool:
     return is_instance_valid(actor) and not actor.is_queued_for_deletion() and str(actor.get_meta("tarvoka_infantry_role",""))=="line" and int(actor.get_meta("tarvoka_infantry_lod",0))==8 and actor.get_meta(Grip.FLAG,false)==true and actor.get_meta(Face.FLAG,false)==true
 
+# Human-readable status is derived from actual actor metadata, never the
+# last clicked button. Keep the saved combination separate from live state.
+static func layer_count(value:int)->int:
+    if value<0 or value>FULL:return -1
+    var count:int=0
+    for i in range(FLAGS.size()):
+        if (value&(1<<i))!=0:count+=1
+    return count
+
+static func status_text(actor:Node3D)->String:
+    if not _eligible(actor):return "Acabados · activa protección facial"
+    var live:int=mask(actor)
+    if live<0:return "Acabados · estado no válido"
+    var current:String="Acabados: %d/%d"%[layer_count(live),FLAGS.size()]
+    if not actor.has_meta(FLAG):return current+" · selección libre"
+    var saved:Variant=actor.get_meta(FLAG)
+    if not saved is Dictionary or typeof(saved.get("actor"))!=TYPE_INT or saved.get("actor")!=actor.get_instance_id() or typeof(saved.get("mask"))!=TYPE_INT:return current+" · restauración no válida"
+    var prior:int=int(saved["mask"])
+    if prior<0 or prior>FULL or ((prior&(1<<6))!=0 and (prior&1)==0):return current+" · restauración no válida"
+    return current+" · restaurar %d"%layer_count(prior)
+
 static func _snapshot(actor:Node3D)->Dictionary:
     var rows:Array[Dictionary]=[]
     for node in actor.find_children("*","MeshInstance3D",true,false):

@@ -144,7 +144,9 @@ func _run()->void:
         var cold_bad:Dictionary=_meta(actor)
         check(not Preset.toggle(actor) and _state(actor)==base and _meta(actor)==cold_bad and Preset.mask(actor)==0,"cold failure removes all new banks")
         actor.remove_meta(Toe.BANK)
+        check(Preset.status_text(actor)=="Acabados: 0/12 · selección libre","initial readout")
         check(Preset.mask(actor)==0 and Preset.toggle(actor) and Preset.mask(actor)==Preset.FULL,"cold full body")
+        check(Preset.status_text(actor)=="Acabados: 12/12 · restaurar 0","full readout")
         var full:Dictionary=_state(actor)
         var inventory:Dictionary=Preset.part_evidence(actor)
         check(inventory.get("mask")==Preset.FULL and inventory.get("parts",[]).size()==29 and inventory.get("unique_textures")==39,"real full preset resource inventory")
@@ -160,6 +162,7 @@ func _run()->void:
         check(Preset.toggle(actor) and Toe.select(actor,false) and Preset.toggle(actor) and _state(actor)==mixed,"manual edit while preset active restores saved mix")
         check(Knee.select(actor,false) and ClothPBR.select(actor,false) and LegsPBR.select(actor,false) and Lower.select(actor,false) and _state(actor)==base,"base again")
         check(Preset.Arm.select(actor,true),"arm textile alone")
+        check(Preset.status_text(actor)=="Acabados: 1/12 · selección libre","independent arm readout")
         var arm_only:Dictionary=_state(actor)
         check(Preset.toggle(actor) and _state(actor)==full and Preset.toggle(actor) and _state(actor)==arm_only,"arm-first preset compatibility")
         check(Preset.Arm.select(actor,false) and _state(actor)==base,"restore arm-only")
@@ -196,6 +199,7 @@ func _run()->void:
         actor.set_meta(Preset.FLAG,{"actor":actor.get_instance_id(),"mask":-1})
         var invalid:Dictionary=_meta(actor)
         check(not Preset.toggle(actor) and _state(actor)==full and _meta(actor)==invalid,"malformed restore rejected")
+        check(Preset.status_text(actor).ends_with("restauración no válida"),"corrupt restore not advertised")
         actor.set_meta(Preset.FLAG,saved)
         check(Preset.toggle(actor) and _state(actor)==base,"recovery restore")
         rows.append({"faction":faction,"mixed_mask":mixed_mask,"atomic_rollback":rollback_count==Preset.BANKS.size() and reverse_ok,"warm_exact":failures==row_start,"manual_edit_restored":failures==row_start,"rollback_banks":rollback_count,"reverse_rollback":reverse_ok,"texture_sets":budget.get("atlases",[]).size(),"texture_count":budget.get("textures",[]).size(),"texture_bytes":budget.get("bytes",-1),"warm_texture_reuse":reuse})
@@ -221,13 +225,17 @@ func _run()->void:
     var original:Dictionary=_state(actor)
     var pose:Transform3D=camera.global_transform
     var zoom:float=camera.size
+    var readout:Label=studio.get("_guard_body_readout") as Label
+    check(is_instance_valid(readout) and readout.is_visible_in_tree() and readout.text=="Acabados: 0/12 · selección libre","visible initial native readout")
     var before:PackedByteArray=await _preset_frame(view,"body_original")
     check(_press_equipment(studio,"Cuerpo completo · acabado") and Preset.mask(actor)==Preset.FULL,"native full preset")
+    check(readout.text=="Acabados: 12/12 · restaurar 0","visible active native readout")
     var activation:Dictionary=studio.call("_guard_web_controls_snapshot").get("last_body_preset_selection",{})
     check(activation.get("accepted")==true and activation.get("requested")==true and activation.get("active")==true and activation.get("before_mask")==0 and activation.get("after_mask")==Preset.FULL and activation.get("same_actor")==true and activation.get("same_camera")==true and activation.get("same_viewport")==true,"actual preset activation receipt")
     var after:PackedByteArray=await _preset_frame(view,"body_candidate")
     check(before!=after and not after.is_empty(),"real changed frame")
     check(_press_equipment(studio,"Cuerpo completo · acabado") and _state(actor)==original,"native exact restore")
+    check(readout.text=="Acabados: 0/12 · selección libre","visible restored native readout")
     var restoration:Dictionary=studio.call("_guard_web_controls_snapshot").get("last_body_preset_selection",{})
     check(restoration.get("serial",-1)==int(activation.get("serial",-2))+1 and restoration.get("accepted")==true and restoration.get("requested")==false and restoration.get("active")==false and restoration.get("before_mask")==Preset.FULL and restoration.get("after_mask")==0 and restoration.get("same_actor")==true and restoration.get("same_camera")==true and restoration.get("same_viewport")==true,"actual preset restoration receipt")
     var restored:PackedByteArray=await _preset_frame(view,"body_restored")
@@ -238,6 +246,7 @@ func _run()->void:
     await process_frame
     check(studio.call("_guard_web_controls_snapshot").get("buttons",{}).get("body_preset",{}).get("label_fits")==true,"mobile label")
     check(_press_equipment(studio,"Cuerpo completo · acabado") and Preset.mask(actor)==Preset.FULL,"mobile full preset")
+    check(readout.text=="Acabados: 12/12 · restaurar 0" and readout.size.x<=readout.get_parent().size.x,"mobile readout width")
     check(_press_equipment(studio,"Cuerpo completo · acabado") and Preset.mask(actor)==0,"mobile restore")
     root.size=Vector2i(1280,720)
     await process_frame

@@ -436,6 +436,8 @@ var _guard_face_saved_yaw: float=0.0
 var _guard_face_saved_zoom: float=1.0
 var _guard_face_saved_viewport: Vector2i=Vector2i.ZERO
 var _guard_grip_panel: VBoxContainer
+var _guard_body_readout:Label
+var _guard_body_readout_clock:float=0.0
 var _logistic_v95_requested: bool = false
 var _logistic_v95_panel: VBoxContainer
 var _engineer_history_panel: VBoxContainer
@@ -1147,6 +1149,18 @@ func _guard_web_controls_snapshot()->Dictionary:
             "lod":infantry_review_lod,"yaw":_yaw,"zoom":_zoom,"size":camera.size,
             "transform":str(camera.global_transform)}
     return result
+
+func _guard_body_readout_refresh()->void:
+    if not is_instance_valid(_guard_body_readout):return
+    var next:String=GuardBodyPreset.status_text(model_root) if _guard_face_focus_available() else "Acabados · activa protección facial"
+    if _guard_body_readout.text!=next:_guard_body_readout.text=next
+
+func _guard_body_readout_tick(delta:float)->void:
+    if not is_instance_valid(_guard_body_readout) or not _guard_body_readout.is_visible_in_tree():return
+    _guard_body_readout_clock+=maxf(0.0,delta)
+    if _guard_body_readout_clock<.20:return
+    _guard_body_readout_clock=0.0
+    _guard_body_readout_refresh()
 
 func _guard_web_control_tick(delta: float)->void:
     if not OS.has_feature("web"):
@@ -2042,7 +2056,12 @@ func _install_unified_studio_navigation() -> void:
     _button(_guard_grip_panel,"Biselado inferior · comparar",_guard_lower_body_button)
     _button(_guard_grip_panel,"Piernas PBR",_guard_leg_panel_button)
     _button(_guard_grip_panel,"Insignias ajustadas",_guard_knee_badge_button)
-    _button(_guard_grip_panel,"Cuerpo completo · acabado",_guard_body_preset_button)
+    var body_preset_button:Button=_button(_guard_grip_panel,"Cuerpo completo · acabado",_guard_body_preset_button)
+    body_preset_button.tooltip_text="Activa los doce acabados o recupera la selección que tenías antes."
+    _guard_body_readout=_title(_guard_grip_panel,"Acabados · activa protección facial",12)
+    _guard_body_readout.name="GuardiaAcabadosActivos"
+    _guard_body_readout.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+    _guard_body_readout.add_theme_color_override("font_color",Color("#E7BE70"))
     _button(_guard_grip_panel,"Uniforme PBR",_guard_uniform_textile_button)
     _button(_guard_grip_panel,"Mangas PBR",_guard_arm_textile_button)
     _button(_guard_grip_panel,"Acabado de máscara · comparar",_guard_mask_surface_comparison_button)
@@ -3763,6 +3782,7 @@ func _guard_body_preset_button()->void:
     var zoom:float=camera.size
     var viewport:int=preview.get_instance_id()
     var accepted:bool=GuardBodyPreset.toggle(model_root)
+    _guard_body_readout_refresh()
     _guard_body_preset_click_serial+=1
     _guard_body_preset_click_receipt={"actor":str(id),"serial":_guard_body_preset_click_serial,"requested":not restoring,"accepted":accepted,"active":model_root.has_meta(GuardBodyPreset.FLAG),"before_mask":before,"after_mask":GuardBodyPreset.mask(model_root),"same_actor":model_root.get_instance_id()==id,"same_camera":camera.global_transform==pose and camera.size==zoom,"same_viewport":preview.get_instance_id()==viewport}
     if status_label!=null:
@@ -3777,6 +3797,7 @@ func _guard_arm_textile_button()->void:
     var viewport:int=preview.get_instance_id()
     var enabled:bool=not model_root.has_meta(GuardArmTextileReview.FLAG)
     var accepted:bool=GuardArmTextileReview.select(model_root,enabled)
+    _guard_body_readout_refresh()
     _guard_arm_textile_click_serial+=1
     _guard_arm_textile_click_receipt={"actor":str(id),"serial":_guard_arm_textile_click_serial,"requested":enabled,"accepted":accepted,"active":model_root.has_meta(GuardArmTextileReview.FLAG),"same_actor":model_root.get_instance_id()==id,"same_camera":camera.global_transform==pose and camera.size==zoom,"same_viewport":preview.get_instance_id()==viewport}
     if status_label!=null:
@@ -5294,6 +5315,7 @@ func _refresh_unified_studio_navigation() -> void:
         infantry_360_panel.visible=not building and InfantryV1.supports(_role)
     if _guard_grip_panel!=null:
         _guard_grip_panel.visible=not building and _role=="line"
+        _guard_body_readout_refresh()
     if _logistic_v95_panel!=null:
         _logistic_v95_panel.visible=not building and _role=="infantry_logistic"
     if _engineer_history_panel!=null:
@@ -9013,6 +9035,7 @@ func _stop_animation() -> void:
 
 func _process(delta: float) -> void:
     super._process(delta)
+    _guard_body_readout_tick(delta)
     _guard_web_control_tick(delta)
     _a08_web_control_tick(delta)
     if _role=="fighter" and is_instance_valid(model_root) and P06Models.fighter_damage_stage(model_root)>=2:
