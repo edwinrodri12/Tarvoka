@@ -1,0 +1,122 @@
+name: TARVOKA isolated Godot 4.3 x86_64 16 KiB APK pair
+on:
+  push:
+    branches: [faro/android-16k-x86-runtime-staged-20261213]
+    paths:
+      - '.github/workflows/android-godot43-x86-16k-pair.yml'
+      - 'tools/qa/prepare_android_x86_16k_pair.py'
+      - 'tools/qa/test_prepare_android_x86_16k_pair.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native-x86-pair:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    env:
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Local contract tests
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python -m pip install 'cryptography==46.0.4' 'scons==4.8.1'
+          PYTHONPATH=tools/qa python -m unittest -v test_prepare_godot43_android16k test_prepare_android_x86_16k_pair test_audit_qa_apk_signatures 2>&1 | tee evidence/host-tests.log
+      - name: Prepare pinned official 4.3 source before installing NDK
+        run: |
+          set -euo pipefail
+          ENGINE="$RUNNER_TEMP/godot43"
+          git clone --depth 1 --branch 4.3-stable https://github.com/godotengine/godot.git "$ENGINE"
+          test "$(git -C "$ENGINE" rev-parse HEAD)" = 77dcf97d82cbfe4e4615475fa52ca03da645dbd8
+          python tools/qa/prepare_godot43_android16k.py "$ENGINE" > evidence/source-dry-run.json
+          python tools/qa/prepare_godot43_android16k.py "$ENGINE" --apply > evidence/source-applied.json
+          git -C "$ENGINE" diff --check
+          git -C "$ENGINE" diff > evidence/native-backport.patch
+          git -C "$ENGINE" diff --name-only > evidence/changed-source-files.txt
+          test "$(wc -l < evidence/changed-source-files.txt)" -eq 3
+          git rev-parse HEAD > evidence/tarvoka-qa-commit.txt
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install NDK r28b only
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager)"; fi
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" --install 'ndk;28.1.13356709' 2>&1 | tee evidence/ndk-install.log
+          NDK="$ANDROID_HOME/ndk/28.1.13356709"
+          cp "$NDK/source.properties" evidence/ndk-source.properties
+          grep -E '^Pkg.Revision[[:space:]]*=[[:space:]]*28[.]1[.]13356709$' evidence/ndk-source.properties
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++" --version > evidence/clang-version.txt
+          scons --version > evidence/scons-version.txt
+          test -s "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/libc++_shared.so"
+      - name: Build native x86_64 debug template libraries, no Gradle or APK
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/godot43"
+          scons platform=android target=template_debug arch=x86_64 production=yes debug_symbols=no generate_apk=no -j2 2>&1 | tee "$GITHUB_WORKSPACE/evidence/native-build.log"
+      - name: Preserve exact native pair and retrieve immutable playable QA input
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          LIBS="$RUNNER_TEMP/godot43/platform/android/java/lib/libs/debug/x86_64"
+          mkdir -p native "$RUNNER_TEMP/original"
+          for library in libgodot_android.so libc++_shared.so; do
+            readelf -lW "$LIBS/$library" > "evidence/$library.readelf.txt"
+            cp "$LIBS/$library" native/
+          done
+          (cd native && sha256sum *.so) > evidence/native-libraries.sha256
+          gh run download 49086979345 --repo "$GITHUB_REPOSITORY" --name playable-lifecycle-one-apk --dir "$RUNNER_TEMP/original"
+          cd "$RUNNER_TEMP/original"
+          test "$(cat source_commit.txt)" = 5c6281ada944bb04d1c0181554a73a926d2f6438
+          printf '%s\n' 'e32af87f039b45fa780eea984407fe605b9890e637afe6a9015d45ff8b99f293  TARVOKA-playable-emulator-qa.apk' '1f244a0e790bed5bdb35c74e99b5100269e8cba9d89425804efdf92504d290d5  battle-reference.json' | sha256sum --check
+          cd "$GITHUB_WORKSPACE"
+          python tools/qa/prepare_android_x86_16k_pair.py prepare "$RUNNER_TEMP/original/TARVOKA-playable-emulator-qa.apk" native "$RUNNER_TEMP/pair" | tee evidence/unsigned-pair.json
+      - name: Align and sign both APKs with same disposable key
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager)"; fi
+          "$SDKMANAGER" --install 'build-tools;35.0.0'
+          TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          KEY="$RUNNER_TEMP/x86-16k-disposable.keystore"
+          trap 'rm -f "$KEY"' EXIT
+          keytool -genkeypair -keystore "$KEY" -storepass android -keypass android -alias trial -keyalg RSA -keysize 2048 -validity 30 -dname 'CN=TARVOKA isolated x86 16KiB QA' >/dev/null 2>&1
+          keytool -exportcert -keystore "$KEY" -alias trial -storepass android -file evidence/certificate.der >/dev/null 2>&1
+          CERT=$(sha256sum evidence/certificate.der | cut -d' ' -f1)
+          printf '%s\n' "$CERT" > evidence/certificate.sha256
+          mkdir -p signed
+          for variant in control backport; do
+            "$TOOLS/zipalign" -P 16 -f 4 "$RUNNER_TEMP/pair/$variant-unsigned.apk" "$RUNNER_TEMP/pair/$variant-aligned.apk"
+            "$TOOLS/apksigner" sign --ks "$KEY" --ks-pass pass:android --key-pass pass:android --ks-key-alias trial --out "signed/$variant-experimental.apk" "$RUNNER_TEMP/pair/$variant-aligned.apk"
+            "$TOOLS/apksigner" verify --verbose --print-certs "signed/$variant-experimental.apk" > "evidence/$variant-signature.txt"
+            "$TOOLS/zipalign" -c -P 16 -v 4 "signed/$variant-experimental.apk" > "evidence/$variant-zipalign.txt"
+          done
+          python tools/qa/prepare_android_x86_16k_pair.py verify "$RUNNER_TEMP/original/TARVOKA-playable-emulator-qa.apk" signed/control-experimental.apk signed/backport-experimental.apk evidence/unsigned-pair.json "$CERT" | tee evidence/signed-pair.json
+          cp "$RUNNER_TEMP/original/battle-reference.json" signed/
+          (cd signed && sha256sum *.apk battle-reference.json) > evidence/signed-inputs.sha256
+          git diff --quiet -- project.godot scripts scenes export_presets.cfg
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: godot43-x86-16k-pair-evidence
+          path: evidence/
+          retention-days: 14
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: godot43-x86-16k-experimental-not-for-distribution
+          path: signed/
+          retention-days: 14
+          if-no-files-found: error
