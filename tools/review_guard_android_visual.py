@@ -35,7 +35,7 @@ def audit(root,commit,apk):
     rows=r['rows']
     need([x['faction'] for x in rows]==list(range(8)),'eight faction receipts')
     need(all(x['poses']==36 and x['damage']==5 and x['triangle_delta']==212 and x['parts']==29 and type(x['tracked']) is int and x['tracked']>=39 and x['textures']==39 and x['texture_bytes']==1987895 and x['exact_mixed'] is True and x['retained']==0 and x['exact_warm'] is True for x in rows),'complete native budget and pose proof')
-    need(all(isinstance(x.get('terminal'),dict) and x['terminal'].get('passed') is True and type(x['terminal'].get('late_actions')) is int and x['terminal']['late_actions']==33 and x['terminal'].get('exact_raster') is True for x in rows),'terminal D4 proof in every faction')
+    need(all(isinstance(x.get('terminal'),dict) and x['terminal'].get('passed') is True and type(x['terminal'].get('late_actions')) is int and x['terminal']['late_actions']==33 and x['terminal'].get('exact_raster') is True and x['terminal'].get('casing_absent') is True for x in rows),'terminal D4 proof in every faction')
     expected={f'f{i}_{k}.png' for i in range(8) for k in STATES}|{'eight_original.png','eight_candidate.png','eight_restored.png'}
     need({x.name for x in runtime.glob('*.png')}==expected,'exact image inventory')
     hashes={}

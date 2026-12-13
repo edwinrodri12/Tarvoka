@@ -106,12 +106,14 @@ func _terminal(actor:Node3D,faction:int)->Dictionary:
     var rig:Node3D=actor.find_child("Infanteria_3D",true,false) as Node3D
     var flash:Node3D=actor.find_child("V2_DestelloDisparo3D",true,false) as Node3D
     var casing:Node3D=actor.find_child("V2_CasquilloFisico",true,false) as Node3D
-    if not check(rig!=null and flash!=null and casing!=null,"terminal rig nodes"):
-        return {"passed":false,"late_actions":0,"exact_raster":false}
+    # The tactical LOD8 model has a muzzle flash but not the hero-only casing.
+    var casing_absent:bool=casing==null and not actor.get_meta("tarvoka_infantry_v2_hero",true) and int(actor.get_meta("tarvoka_infantry_lod",0))==8
+    if not check(rig!=null and flash!=null and casing_absent,"terminal tactical rig and LOD effect contract"):
+        return {"passed":false,"late_actions":0,"exact_raster":false,"casing_absent":casing_absent}
     var prefix:String="f%d_terminal_"%faction
-    check(Family.set_damage(actor,2) and Models.pose_model("line",actor,"attack",.375,Vector2i(1,0)) and flash.visible and casing.visible,"living attack effects")
+    check(Family.set_damage(actor,2) and Models.pose_model("line",actor,"attack",.375,Vector2i(1,0)) and flash.visible,"living attack effects")
     var attack:PackedByteArray=await _frame(prefix+"attack")
-    check(Models.pose_model("line",actor,"damage",1.0,Vector2i(1,0)) and Family.damage_stage(actor)==4 and is_equal_approx(rig.rotation_degrees.z,-74.0) and is_equal_approx(rig.position.y,-.22) and not flash.visible and not casing.visible,"same-frame terminal rest")
+    check(Models.pose_model("line",actor,"damage",1.0,Vector2i(1,0)) and Family.damage_stage(actor)==4 and is_equal_approx(rig.rotation_degrees.z,-74.0) and is_equal_approx(rig.position.y,-.22) and not flash.visible,"same-frame terminal rest")
     var fallen:PackedByteArray=await _frame(prefix+"fallen")
     check(not attack.is_empty() and not fallen.is_empty() and attack!=fallen,"visible terminal transition")
     var expected:Dictionary=Grip._pose_snapshot(actor)["nodes"]
@@ -124,7 +126,7 @@ func _terminal(actor:Node3D,faction:int)->Dictionary:
     for kind in ["idle","move","aim","attack","capture","work","repair","damage","damaged","hit_bullet","hit_explosive"]:
         for phase in [0.0,.375,1.0]:
             check(Models.pose_model("line",actor,kind,phase,Vector2i(-1,0)),"late action "+kind)
-            var stable:bool=Family.damage_stage(actor)==4 and not flash.visible and not casing.visible
+            var stable:bool=Family.damage_stage(actor)==4 and not flash.visible
             for node in expected:
                 stable=stable and is_instance_valid(node) and node.transform.is_equal_approx(expected[node][0]) and node.visible==expected[node][1]
             check(stable and _contact(actor) and Body.mask(actor)==Body.FULL,"terminal stable full rig "+kind)
@@ -133,11 +135,12 @@ func _terminal(actor:Node3D,faction:int)->Dictionary:
                 late_exact=not late.is_empty() and late==fallen
             count+=1
     check(late_exact,"late attack does not change fallen raster")
-    check(Family.set_damage(actor,2) and Models.pose_model("line",actor,"attack",.375,Vector2i(1,0)) and flash.visible and casing.visible and is_zero_approx(rig.rotation_degrees.z),"explicit fixture reset only")
+    check(Family.set_damage(actor,2) and Models.pose_model("line",actor,"attack",.375,Vector2i(1,0)) and flash.visible and is_zero_approx(rig.rotation_degrees.z),"explicit fixture reset only")
     var recovered:PackedByteArray=await _frame(prefix+"recovered")
     var recovered_exact:bool=not recovered.is_empty() and recovered==attack
     check(recovered_exact,"explicit fixture reset restores living attack raster")
-    return {"passed":failures.size()==start,"late_actions":count,"exact_raster":late_exact and recovered_exact}
+    check(actor.find_child("V2_CasquilloFisico",true,false)==null,"no hero FX allocation during terminal transition")
+    return {"passed":failures.size()==start,"late_actions":count,"exact_raster":late_exact and recovered_exact,"casing_absent":casing_absent}
 
 func _frame(label:String)->PackedByteArray:
     for i in range(3):
