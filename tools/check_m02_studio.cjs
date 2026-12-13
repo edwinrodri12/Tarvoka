@@ -1,0 +1,111 @@
+// Real shared Godot WebGL viewer, never a browser-side model or action API.
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const {createHash}=require('node:crypto');
+const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
+const {PNG}=require(process.cwd()+'/node_modules/pngjs');
+const {observeA08Canvas,awaitA08Render,watchA08Packages,requireA08Package}=require('./check_a08_shared_webgl.cjs');
+const base=process.env.M02_STUDIO_BASE||'http://127.0.0.1:8142/';
+const out=process.env.M02_EVIDENCE_DIR||'build/qa/m02-browser';
+const hash=b=>createHash('sha256').update(b).digest('hex');
+const valid=r=>Array.isArray(r)&&r.length===4&&r.every(Number.isFinite)&&r[2]>r[0]&&r[3]>r[1];
+const center=(r,b)=>({x:b.x+(r[0]+r[2])*b.width/2,y:b.y+(r[1]+r[3])*b.height/2});
+async function state(page){return page.evaluate(()=>window.__tarvokaM02Entry);}
+async function wait(page,predicate){await page.waitForFunction(predicate,null,{timeout:15000});return state(page);}
+async function tapNative(page,cdp,key,touch){
+  for(let i=0;i<22;i++){
+    const s=await state(page),r=s.buttons[key],b=await page.locator('#canvas').boundingBox();
+    assert(r&&valid(r.full)&&b,'missing real control '+key);
+    if(valid(r.visible)&&(r.visible[3]-r.visible[1])*b.height>=22){
+      const p=center(r.visible,b);
+      if(touch) await page.touchscreen.tap(p.x,p.y); else await page.mouse.click(p.x,p.y);
+      return;
+    }
+    assert(valid(s.scroll),'missing native scroll area');
+    const dir=r.full[1]>=s.scroll[3]?1:-1;
+    const p=center(s.scroll,b);
+    if(touch){
+      const startY=p.y+dir*45,endY=p.y-dir*85;
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:p.x,y:startY}]});
+      for(let j=1;j<=5;j++) await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:p.x,y:startY+(endY-startY)*j/5}]});
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    }else{
+      await page.mouse.move(p.x,p.y);await page.mouse.wheel(0,dir*170);
+    }
+    await page.waitForTimeout(350);
+  }
+  throw Error('native control never became visible: '+key);
+}
+async function capture(page,name){
+  const s=await state(page),b=await page.locator('#canvas').boundingBox(),bytes=await page.screenshot({path:path.join(out,name+'.png')});
+  assert(valid(s.holder)&&b);
+  const png=PNG.sync.read(bytes),x0=Math.max(0,Math.ceil(b.x+b.width*s.holder[0])),x1=Math.min(png.width,Math.floor(b.x+b.width*s.holder[2])),y0=Math.max(0,Math.ceil(b.y+b.height*s.holder[1])),y1=Math.min(png.height,Math.floor(b.y+b.height*s.holder[3]));
+  assert(x1-x0>=80&&y1-y0>=80);
+  const pixels=[],colors=new Set();
+  for(let y=y0;y<y1;y++){
+    pixels.push(png.data.subarray((y*png.width+x0)*4,(y*png.width+x1)*4));
+    if(y%4===0)for(let x=x0;x<x1;x+=4){
+      const i=(y*png.width+x)*4;colors.add(png.data.readUInt32BE(i));
+    }
+  }
+  assert(colors.size>=12,'native viewport is blank or flat');
+  return {frame:hash(bytes),viewport:hash(Buffer.concat(pixels)),colors:colors.size};
+}
+(async()=>{
+  fs.mkdirSync(out,{recursive:true});
+  const manifest=await (await fetch(new URL('studio-version.json',base),{cache:'no-store'})).json();
+  assert.match(manifest.m02_revision,/^\d+\.\d+\.\d+$/);
+  assert.match(manifest.m02_source_sha256,/^[a-f0-9]{64}$/);
+  assert.equal(manifest.source_commit,process.env.EXPECTED_SOURCE);
+  assert.equal(manifest.bundle_sha256,process.env.EXPECTED_BUNDLE);
+  const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+  const reports=[];
+  try{
+    for(const [alias,width,height,touch] of [['m02',1280,720,false],['lancha_misilera',844,390,true]]){
+      const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,hasTouch:touch});
+      const errors=[];
+      page.on('pageerror',e=>errors.push(String(e)));
+      page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render/.test(m.text()))errors.push(m.text());});
+      await page.addInitScript(observeA08Canvas);
+      const cdp=await page.context().newCDPSession(page);
+      const transfers=await watchA08Packages(cdp,manifest.source_commit,manifest.bundle_sha256,base);
+      const url=new URL(base);url.searchParams.set('unidad',alias);
+      assert((await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000}))?.ok());
+      await page.waitForFunction(()=>window.__tarvokaM02Entry?.native_viewport===true,null,{timeout:180000});
+      const render=await awaitA08Render(page);
+      const entry=await state(page);
+      assert.equal(entry.role,'missile_boat');assert.equal(entry.revision,manifest.m02_revision);
+      assert.equal(entry.lod,13);assert.equal(entry.stage,0);assert.equal(entry.same_selector,true);
+      const transfer=await requireA08Package(transfers,0);
+      const frames={idle:await capture(page,alias+'-idle')};
+      await tapNative(page,cdp,'m02_move',touch);
+      await wait(page,()=>window.__tarvokaM02Entry?.wake===true);
+      frames.move=await capture(page,alias+'-move');
+      await wait(page,()=>window.__tarvokaM02Entry?.playing===false);
+      await tapNative(page,cdp,'m02_impact',touch);
+      await wait(page,()=>window.__tarvokaM02Entry?.foam===true);
+      frames.impact=await capture(page,alias+'-impact');
+      await wait(page,()=>window.__tarvokaM02Entry?.playing===false);
+      await tapNative(page,cdp,'m02_lod6',touch);
+      const low=await wait(page,()=>window.__tarvokaM02Entry?.lod===6);
+      assert.notEqual(low.actor,entry.actor);
+      await tapNative(page,cdp,'m02_lod13',touch);
+      const high=await wait(page,()=>window.__tarvokaM02Entry?.lod===13);
+      assert.notEqual(high.actor,low.actor);
+      await tapNative(page,cdp,'damage_4',touch);
+      const sink=await wait(page,()=>window.__tarvokaM02Entry?.stage===4&&window.__tarvokaM02Entry?.sink_y< -1.0);
+      frames.sink=await capture(page,alias+'-sink');
+      await tapNative(page,cdp,'damage_0',touch);
+      const repaired=await wait(page,()=>window.__tarvokaM02Entry?.stage===0&&!window.__tarvokaM02Entry?.playing);
+      assert.equal(repaired.wake,false);assert.equal(repaired.foam,false);assert.equal(repaired.sink_y,0);
+      frames.restored=await capture(page,alias+'-restored');
+      assert.notEqual(frames.idle.viewport,frames.sink.viewport,'sinking must alter real model pixels');
+      assert.deepEqual(errors,[]);
+      reports.push({alias,width,height,touch,entry,render,transfer,low,high,sink,repaired,frames});
+      await cdp.detach();await page.close();
+    }
+  }finally{await browser.close();}
+  fs.writeFileSync(path.join(out,'receipt.json'),JSON.stringify({manifest,reports},null,2));
+  console.log('PASS M02 REAL SHARED WEBGL: exact bundle, native desktop/touch controls, reversible naval FX');
+})().catch(e=>{console.error(e);process.exitCode=1;});
