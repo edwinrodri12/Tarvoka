@@ -51,6 +51,60 @@ function validate(entry,controls){
   assert.equal(controls.face_camera.actor,b.actor);assert.equal(controls.face_camera.active,false);
   return {role:entry.role,actor:b.actor,mask:b.mask,parts:r.parts.length,textures:r.unique_textures,triangles:entry.visible_triangles};
 }
+// Bind the bytes actually consumed by Chromium to the tested PCK. The
+// manifest check alone cannot detect a stale cached or mismatched package.
+function packageReceipt(response,bytes,expected,cached=false){
+  const actual=new URL(response.url),target=new URL(expected.url);
+  assert.equal(actual.origin,target.origin,'wrong package origin');
+  assert.equal(actual.pathname,target.pathname,'wrong package path');
+  assert.equal(response.status,200,'package was not delivered in full');
+  assert.ok(!cached&&!response.fromDiskCache&&!response.fromPrefetchCache&&!response.fromServiceWorker,'cached package');
+  assert.ok(Buffer.isBuffer(bytes)&&bytes.length===expected.bytes&&bytes.length>0,'package byte count mismatch');
+  const digest=sha(bytes);
+  assert.equal(digest,expected.sha256,'actual browser package digest mismatch');
+  return {url:actual.href,sha256:digest,bytes:bytes.length,status:200,cached:false};
+}
+async function watchPackage(client,expected){
+  const target=new URL(expected.url),records=[],pending=new Map(),cached=new Set();
+  let phase='protection';
+  assert.ok(expected.bytes>0&&expected.bytes<=128*1024*1024,'unsupported PCK size');
+  await client.send('Network.enable',{maxTotalBufferSize:256*1024*1024,maxResourceBufferSize:128*1024*1024});
+  await client.send('Network.setCacheDisabled',{cacheDisabled:true});
+  await client.send('Network.setBypassServiceWorker',{bypass:true});
+  client.on('Network.requestServedFromCache',e=>cached.add(e.requestId));
+  client.on('Network.responseReceived',e=>{
+    const u=new URL(e.response.url);
+    if(u.pathname!==target.pathname)return;
+    if(pending.has(e.requestId))throw Error('duplicate package response');
+    let done;const promise=new Promise(resolve=>done=resolve);
+    records.push({phase,promise});pending.set(e.requestId,{done,response:e.response});
+  });
+  client.on('Network.loadingFailed',e=>{
+    const p=pending.get(e.requestId);if(!p)return;
+    pending.delete(e.requestId);p.done({error:e.errorText||'package loading failed'});
+  });
+  client.on('Network.loadingFinished',e=>{
+    const p=pending.get(e.requestId);if(!p)return;
+    pending.delete(e.requestId);
+    (async()=>{
+      const body=await client.send('Network.getResponseBody',{requestId:e.requestId});
+      assert.equal(body.base64Encoded,true,'package is not binary');
+      return packageReceipt(p.response,Buffer.from(body.body,'base64'),expected,cached.has(e.requestId));
+    })().then(value=>p.done({value}),error=>p.done({error:String(error)}));
+  });
+  return {
+    next(){assert.equal(phase,'protection');phase='full-body';},
+    async prove(name){
+      const found=records.filter(r=>r.phase===name);
+      assert.equal(found.length,1,'expected one actual package response for '+name);
+      let timer;try{
+        const result=await Promise.race([found[0].promise,new Promise((_,reject)=>timer=setTimeout(()=>reject(Error('package proof timeout')),30000))]);
+        assert.ok(!result.error,result.error);
+        return result.value;
+      }finally{clearTimeout(timer);}
+    }
+  };
+}
 async function main(){
   const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
   const {PNG}=require(process.cwd()+'/node_modules/pngjs');
@@ -60,7 +114,10 @@ async function main(){
   assert.match(manifest.source_commit,/^[a-f0-9]{40}$/);
   assert.equal(manifest.guard_preset_entry,ENTRY);
   assert.equal(manifest.guard_preset_entry_sha256,sha(fs.readFileSync(__filename)));
-  assert.equal(manifest.bundle_sha256,sha(fs.readFileSync(process.env.GUARD_ENTRY_PCK||'build/web/index.pck')));
+  const packageFile=process.env.GUARD_ENTRY_PCK||'build/web/index.pck';
+  assert.match(manifest.bundle_sha256,/^[a-f0-9]{64}$/);
+  assert.equal(manifest.bundle_sha256,sha(fs.readFileSync(packageFile)));
+  const expectedPackage={url:new URL('index.pck',base).href,sha256:manifest.bundle_sha256,bytes:fs.statSync(packageFile).size};
   const served=await fetch(new URL('studio-version.json?guard-entry='+manifest.source_commit,base),{cache:'no-store'});
   assert.ok(served.ok);assert.deepEqual(await served.json(),manifest);
   const out=process.env.GUARD_ENTRY_EVIDENCE||'build/qa/guard-preset-entry';fs.mkdirSync(out,{recursive:true});
@@ -71,25 +128,31 @@ async function main(){
       const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,hasTouch:mobile});
       const errors=[];page.on('pageerror',e=>errors.push(String(e)));
       page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Shader compilation failed|Program linking failed/i.test(m.text()))errors.push(m.text());});
+      const client=await page.context().newCDPSession(page);
       try{
+        const network=await watchPackage(client,expectedPackage);
         await page.goto(new URL('?unidad=g01&arte=proteccion',base).href,{waitUntil:'domcontentloaded',timeout:60000});
         await page.waitForFunction(()=>window.__tarvokaGuardControls?.body_preset?.available===true&&window.__tarvokaGuardControls.body_preset.mask===0,null,{timeout:180000});
+        const protectionPackage=await network.prove('protection');
         const drawer=page.locator('#tarvoka-guard-navigation'),summary=drawer.locator('summary');
         await summary.waitFor({state:'visible',timeout:30000});
         if(mobile)await summary.tap();else await summary.click();
         const link=drawer.locator('a[href="'+ENTRY+'"]');
         assert.equal(await link.count(),1);await link.scrollIntoViewIfNeeded();
         const bounds=await link.boundingBox();assert.ok(bounds&&bounds.height>=44,'inaccessible menu link');
+        network.next();
         await Promise.all([page.waitForURL(new URL(ENTRY,base).href,{waitUntil:'domcontentloaded',timeout:60000}),mobile?link.tap():link.click()]);
         await page.waitForFunction(()=>window.__tarvokaGuardControls?.body_preset?.mask===4095&&window.__tarvokaGuardEntry?.body_preset_resources?.mask===4095,null,{timeout:180000});
         const state=await page.evaluate(()=>({entry:window.__tarvokaGuardEntry,controls:window.__tarvokaGuardControls}));
         const proof=validate(state.entry,state.controls);
+        const fullPackage=await network.prove('full-body');
+        assert.equal(fullPackage.sha256,protectionPackage.sha256,'menu loaded a different package');
         await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
         const file=width+'x'+height+'_direct.png',raw=await page.locator('canvas').first().screenshot({path:path.join(out,file)}),png=PNG.sync.read(raw);
         assert.deepEqual([png.width,png.height],[width,height]);
         const colors=new Set();for(let i=0;i<png.data.length;i+=68)colors.add(png.data.readUInt32BE(i));
         assert.ok(colors.size>=32,'blank direct entry framebuffer');assert.deepEqual(errors,[]);
-        rows.push({width,height,mobile,url:page.url(),...proof,file,sha256:sha(raw),colors:colors.size});
+        rows.push({width,height,mobile,url:page.url(),...proof,packages:{protection:protectionPackage,full_body:fullPackage},file,sha256:sha(raw),colors:colors.size});
       }finally{await page.close();}
     }
     fs.writeFileSync(path.join(out,'report.json'),JSON.stringify({source_commit:manifest.source_commit,bundle_sha256:manifest.bundle_sha256,base,rows},null,2));
@@ -97,4 +160,4 @@ async function main(){
   }finally{await browser.close();}
 }
 if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=1;});
-module.exports={validate,ENTRY};
+module.exports={validate,ENTRY,packageReceipt};
