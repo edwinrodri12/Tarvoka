@@ -129,13 +129,31 @@ async function capture(page,name){
       await tapNative(page,cdp,'damage_4',touch);
       const sink=await wait(page,()=>window.__tarvokaM02Entry?.stage===4&&window.__tarvokaM02Entry?.sink_y< -1.0);
       frames.sink=await capture(page,alias+'-sink');
+      const settled=await wait(page,()=>window.__tarvokaM02Entry?.stage===4&&window.__tarvokaM02Entry?.sink_phase===1&&!window.__tarvokaM02Entry?.playing);
+      assert(settled.sink_y< -2.0,'complete native sink');
+      await tapNative(page,cdp,'stop',touch);
+      await page.waitForTimeout(250);
+      const stopped=await state(page);
+      assert.equal(stopped.sink_phase,1);assert.equal(stopped.sink_y,settled.sink_y);
+      assert.equal(stopped.foam,false);
+      await tapNative(page,cdp,'m02_attack',touch);
+      await page.waitForTimeout(250);
+      const blocked=await state(page);
+      assert.equal(blocked.playing,false);assert.equal(blocked.attack,false);
+      assert.equal(blocked.sink_phase,1);assert.equal(blocked.sink_y,settled.sink_y);
+      await tapNative(page,cdp,'m02_lod6',touch);
+      const wreckLow=await wait(page,()=>window.__tarvokaM02Entry?.lod===6);
+      assert.notEqual(wreckLow.actor,settled.actor);assert.equal(wreckLow.stage,4);assert.equal(wreckLow.sink_phase,1);assert.equal(wreckLow.sink_y,settled.sink_y);
+      await tapNative(page,cdp,'m02_lod13',touch);
+      const wreckHigh=await wait(page,()=>window.__tarvokaM02Entry?.lod===13);
+      assert.notEqual(wreckHigh.actor,wreckLow.actor);assert.equal(wreckHigh.stage,4);assert.equal(wreckHigh.sink_phase,1);assert.equal(wreckHigh.sink_y,settled.sink_y);
       await tapNative(page,cdp,'damage_0',touch);
       const repaired=await wait(page,()=>window.__tarvokaM02Entry?.stage===0&&!window.__tarvokaM02Entry?.playing);
-      assert.equal(repaired.wake,false);assert.equal(repaired.foam,false);assert.equal(repaired.sink_y,0);
+      assert.equal(repaired.sink_phase,0);assert.equal(repaired.wake,false);assert.equal(repaired.foam,false);assert.equal(repaired.sink_y,0);
       frames.restored=await capture(page,alias+'-restored');
       assert.notEqual(frames.idle.viewport,frames.sink.viewport,'sinking must alter real model pixels');
       assert.deepEqual(errors,[]);
-      reports.push({alias,width,height,touch,entry,render,transfer,low,high,sink,repaired,frames});
+      reports.push({alias,width,height,touch,entry,render,transfer,low,high,sink,settled,stopped,blocked,wreckLow,wreckHigh,repaired,frames});
       await cdp.detach();await page.close();
     }
   }finally{await browser.close();}
