@@ -36,12 +36,13 @@ def valid_pid(pid):
     return isinstance(pid, str) and re.fullmatch(r'[1-9][0-9]*', pid)
 
 
-def validate_focus(directory, prefix, expected):
+def validate_focus(directory, prefix, expected, expected_component=None):
     files = {field: directory / f'{prefix}-{field}.txt' for field in FOCUS_FIELDS}
     require(valid_pid(expected), 'Invalid expected navigation PID')
     require(files['pid'].read_text().strip() == expected, 'Process changed before menu touch')
-    foreground_component(files['activities'].read_text(), files['displays'].read_text())
-    return {field: digest(path) for field, path in files.items()}
+    component = foreground_component(files['activities'].read_text(), files['displays'].read_text())
+    require(expected_component is None or component == expected_component, 'Activity changed before menu action')
+    return component, {field: digest(path) for field, path in files.items()}
 
 
 def capture_focus(directory, prefix, expected, run):
@@ -53,13 +54,14 @@ def capture_focus(directory, prefix, expected, run):
     return validate_focus(directory, prefix, expected)
 
 
-def receipt(directory, target, expected, system_back=False):
+def receipt(directory, target, expected, system_back=False, *, expected_component=None):
     prefix = f'pre-tap-{target}'
     path = directory / (prefix + '.png')
+    component, before = validate_focus(directory, prefix + '-before', expected, expected_component)
+    _, after = validate_focus(directory, prefix + '-after', expected, component)
     report = {'target': target, 'pid': expected, 'physical': None if system_back else list(POINTS[target]),
             'sha256': digest(path), 'scores': check(path, target),
-            'before': validate_focus(directory, prefix + '-before', expected),
-            'after': validate_focus(directory, prefix + '-after', expected)}
+            'before': before, 'after': after}
     if system_back:
         report['method'] = 'KEYCODE_BACK'
     return report
@@ -69,20 +71,22 @@ def touch(directory, target, expected, run=adb, *, system_back=False):
     directory = Path(directory)
     require(target in POINTS and valid_pid(expected), 'Invalid navigation target or PID')
     require(not system_back or target == 'settings', 'System Back only permitted from Settings')
+    prefix = f'pre-tap-{target}'
+    result = directory / (prefix + '.json')
+    result.unlink(missing_ok=True)
     qemu = [run('shell', 'getprop', key).decode().strip()
             for key in ('ro.kernel.qemu', 'ro.boot.qemu')]
     require('1' in qemu and 'x86_64' in run('shell', 'getprop', 'ro.product.cpu.abilist').decode().strip().split(',')
             and run('shell', 'getprop', 'ro.build.version.sdk').decode().strip() == '33',
             'Refusing non-QA emulator')
-    prefix = f'pre-tap-{target}'
-    result = directory / (prefix + '.json')
-    result.unlink(missing_ok=True)
     capture_focus(directory, prefix + '-before', expected, run)
     path = directory / (prefix + '.png')
     path.write_bytes(run('exec-out', 'screencap', '-p'))
     check(path, target)
     capture_focus(directory, prefix + '-after', expected, run)
     report = receipt(directory, target, expected, system_back)
+    require(run('shell', 'pidof', PACKAGE).decode().strip() == expected,
+            'Process changed immediately before menu action')
     # Fixed read-only actions only. Publish the receipt after successful dispatch.
     if system_back:
         run('shell', 'input', 'keyevent', 'KEYCODE_BACK')
@@ -92,7 +96,7 @@ def touch(directory, target, expected, run=adb, *, system_back=False):
     return report
 
 
-def replay(directory):
+def replay(directory, *, expected_component=None):
     directory = Path(directory)
     expected = (directory / 'launch-pid.txt').read_text().strip()
     require(valid_pid(expected), 'Invalid launch PID')
@@ -101,18 +105,18 @@ def replay(directory):
         cycle = directory / f'cycle-{i:02d}'
         require((cycle / 'resume-pid.txt').read_text().strip() == expected, 'Resume PID changed')
         for target in POINTS:
-            result = receipt(cycle, target, expected)
+            result = receipt(cycle, target, expected, expected_component=expected_component)
             path = cycle / f'pre-tap-{target}.json'
             require(json.loads(path.read_text()) == result, 'Pre-touch receipt mismatch: ' + str(path))
             reports[f'{cycle.name}/{target}'] = result
     return {'status': 'PASS', 'pid': expected, 'touches': reports}
 
 
-def replay_system_back(directory, expected):
+def replay_system_back(directory, expected, *, expected_component=None):
     directory = Path(directory)
     reports = {}
     for target in POINTS:
-        result = receipt(directory, target, expected, target == 'settings')
+        result = receipt(directory, target, expected, target == 'settings', expected_component=expected_component)
         path = directory / f'pre-tap-{target}.json'
         require(json.loads(path.read_text()) == result, 'System Back pre-action receipt mismatch: ' + str(path))
         reports[target] = result

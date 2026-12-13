@@ -139,7 +139,7 @@ def audit_mode(root, mode, checkout, apk_sha):
     require(all(re.fullmatch(r'[1-9][0-9]*', p) for p in (pid, cold)) and pid != cold, 'Invalid PID transition')
     component = audit_boundary(root, 'launch', ready=True)
     require(audit_boundary(root, 'relaunch', ready=True) == component, 'Cold relaunch changed activity')
-    actions = replay(root)
+    actions = replay(root, expected_component=component)
     home_sha, home = trace(root, 'launch', pid)
     cold_sha, _ = trace(root, 'relaunch', cold)
     stages = [(root, s) for s in ('before-launch', 'launch', 'launch-after', 'relaunch', 'relaunch-after', 'final')]
@@ -163,7 +163,7 @@ def audit_mode(root, mode, checkout, apk_sha):
         require(read(back / (stage + '-pid.txt')) == pid, 'System Back changed process')
         require(audit_boundary(back, stage, runtime=stage == 'navigation') == component,
                 'System Back changed activity')
-    back_actions = replay_system_back(back, pid)
+    back_actions = replay_system_back(back, pid, expected_component=component)
     back_home_sha, back_home = frame(back / 'resume.png')
     require(delta(home, back_home) <= .08, 'System Back precondition is not Home')
     back_settings_sha, back_settings = trace(back, 'settings', pid, home)

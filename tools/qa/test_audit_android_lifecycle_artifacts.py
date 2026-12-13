@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PIL import Image
 from check_android_menu_identity import TEMPLATES, unpack_mask
-from check_android_menu_tap import receipt as action_receipt
+from check_android_menu_tap import receipt as action_receipt, touch
 from audit_android_lifecycle_artifacts import APK, PACKAGE, audit, delta, digest, frame, audit_boundary, audit_background, trace
 from check_android_playable_frames import QA_VIEWPORT, check_frames
 
@@ -186,6 +186,67 @@ class AuditTests(unittest.TestCase):
         _, _, n, _ = self.dirs
         self.check_mutation(n/'cycle-01/pre-tap-home.json', None)
         self.check_mutation(n/'cycle-02/pre-tap-settings-after-pid.txt', b'999')
+
+    def test_action_component_continuity_even_with_valid_pid(self):
+        _, _, n, _ = self.dirs
+        cycle = n/'cycle-01'
+        paths = [cycle/f'pre-tap-home-{boundary}-{kind}.txt'
+                 for boundary in ('before','after') for kind in ('activities','displays')]
+        original = [path.read_bytes() for path in paths]
+        action = cycle/'pre-tap-home.json'
+        original_action = action.read_bytes()
+        try:
+            for path, value in zip(paths[2:], original[2:]):
+                path.write_bytes(value.replace(b'/.Main', b'/.Other'))
+            with self.assertRaisesRegex(ValueError, 'Activity changed before menu action'):
+                action_receipt(cycle, 'home', '100')
+            for path, value in zip(paths[:2], original[:2]):
+                path.write_bytes(value.replace(b'/.Main', b'/.Other'))
+            action.write_text(json.dumps(action_receipt(cycle, 'home', '100')))
+            with self.assertRaisesRegex(ValueError, 'Activity changed before menu action'):
+                audit(CHECKOUT, *self.dirs)
+        finally:
+            for path, value in zip(paths, original):
+                path.write_bytes(value)
+            action.write_bytes(original_action)
+
+    def test_final_live_pid_guard_and_stale_receipt(self):
+        _, _, n, _ = self.dirs
+        image = (n/'launch.png').read_bytes()
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            for fault in ('none','last-pid','physical'):
+                calls = []
+                def run(*args):
+                    calls.append(args)
+                    if args[:2] == ('shell','getprop'):
+                        return {'ro.kernel.qemu': b'0' if fault == 'physical' else b'1',
+                                'ro.boot.qemu': b'0', 'ro.product.cpu.abilist': b'x86_64',
+                                'ro.build.version.sdk': b'33'}[args[2]]
+                    if args[:2] == ('shell','pidof'):
+                        count = sum(c[:2] == ('shell','pidof') for c in calls)
+                        return b'999' if fault == 'last-pid' and count == 3 else b'100'
+                    if args[:3] == ('shell','dumpsys','activity'):
+                        return ('topResumedActivity: '+PACKAGE+'/.Main').encode()
+                    if args[:3] == ('shell','dumpsys','window'):
+                        return ('mCurrentFocus=Window{1 '+PACKAGE+'/.Main}').encode()
+                    if args == ('exec-out','screencap','-p'):
+                        return image
+                    if args[:3] == ('shell','input','tap'):
+                        return b''
+                    raise AssertionError(args)
+                receipt_path = directory/'pre-tap-home.json'
+                if fault == 'none':
+                    touch(directory, 'home', '100', run)
+                    self.assertTrue(receipt_path.exists())
+                    self.assertEqual(calls[-2], ('shell','pidof',PACKAGE))
+                    self.assertEqual(calls[-1], ('shell','input','tap','456','750'))
+                else:
+                    receipt_path.write_text('previous result')
+                    with self.assertRaises(ValueError):
+                        touch(directory, 'home', '100', run)
+                    self.assertFalse(receipt_path.exists())
+                    self.assertFalse(any(c[:2] == ('shell','input') for c in calls))
 
     def test_initial_install_evidence_required(self):
         _, _, n, _ = self.dirs
