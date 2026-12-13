@@ -119,9 +119,9 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: |
           set -euo pipefail
-          timeout 120s xvfb-run -a -s '-screen 0 1280x720x24' /tmp/Godot_v4.3-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 960x540 --script res://tests/test_bastion_v8_audio.gd 2>&1 | tee /tmp/sfx-apc.log
+          timeout 120s xvfb-run -a -s '-screen 0 1280x720x24' /tmp/Godot_v4.3-stable_linux.x86_64 --verbose --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 960x540 --script res://tests/test_bastion_v8_audio.gd 2>&1 | tee /tmp/sfx-apc.log
           grep -F 'PASS P06 V8 AUDIO:' /tmp/sfx-apc.log
-          if grep -E 'SCRIPT ERROR:|ERROR:' /tmp/sfx-apc.log; then exit 1; fi
+          if grep -E 'SCRIPT ERROR:|ERROR:|ObjectDB instances leaked' /tmp/sfx-apc.log; then exit 1; fi
       - name: Public live battle ownership and native G11/G13 timing
         if: always() && steps.godot_import.outcome == 'success' && steps.tactical_renderer.outcome == 'success'
         shell: bash
@@ -129,9 +129,9 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: |
           set -euo pipefail
-          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' /tmp/Godot_v4.3-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 960x540 --script res://tests/test_sfx_live_battle.gd 2>&1 | tee /tmp/sfx-live.log
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' /tmp/Godot_v4.3-stable_linux.x86_64 --verbose --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 960x540 --script res://tests/test_sfx_live_battle.gd 2>&1 | tee /tmp/sfx-live.log
           grep -F 'SFX live battle: failures=0' /tmp/sfx-live.log
-          if grep -E 'SCRIPT ERROR:|ERROR:' /tmp/sfx-live.log; then exit 1; fi
+          if grep -E 'SCRIPT ERROR:|ERROR:|ObjectDB instances leaked' /tmp/sfx-live.log; then exit 1; fi
       - name: Actual naval and aircraft wreck clocks
         if: always() && steps.godot_import.outcome == 'success' && steps.tactical_renderer.outcome == 'success'
         shell: bash
@@ -139,9 +139,9 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: |
           set -euo pipefail
-          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' /tmp/Godot_v4.3-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 960x540 --script res://tests/test_sfx_native_wrecks.gd 2>&1 | tee /tmp/sfx-wrecks.log
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' /tmp/Godot_v4.3-stable_linux.x86_64 --verbose --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 960x540 --script res://tests/test_sfx_native_wrecks.gd 2>&1 | tee /tmp/sfx-wrecks.log
           grep -F 'SFX native wrecks: failures=0' /tmp/sfx-wrecks.log
-          if grep -E 'SCRIPT ERROR:|ERROR:' /tmp/sfx-wrecks.log; then exit 1; fi
+          if grep -E 'SCRIPT ERROR:|ERROR:|ObjectDB instances leaked' /tmp/sfx-wrecks.log; then exit 1; fi
       - name: Compare native engine PCM to offline reference
         if: always() && hashFiles('qa_sfx_wavs/*.wav') != ''
         run: python3 tools/export_sfx_reference.py --output qa_sfx_reference --godot-wavs qa_sfx_wavs
