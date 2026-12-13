@@ -33,6 +33,16 @@ class PageAlignmentTests(unittest.TestCase):
         for kwargs in (dict(align=4096),dict(align=24576),dict(address=4096)):
             self.assertFalse(qa.load_segments(elf(**kwargs),183)[0]['aligned'])
 
+    def test_declared_alignment_must_be_fully_congruent(self):
+        for align in (32768,65536,131072):
+            self.assertFalse(qa.load_segments(elf(align,address=16384),183)[0]['aligned'])
+            self.assertTrue(qa.load_segments(elf(align,address=align),183)[0]['aligned'])
+        self.assertEqual(qa.audit(apk(elf(65536,address=16384),stored=True,aligned=True))['status'],'FAIL')
+
+    def test_virtual_address_overflow(self):
+        with self.assertRaisesRegex(ValueError,'PT_LOAD bounds'):
+            qa.load_segments(elf(address=2**64-16384,memsz=32768),183)
+
     def test_invalid_elf(self):
         for raw in (elf()[:90],elf(filesz=129,memsz=130),elf(filesz=100,memsz=20),elf(machine=62),elf(kind=2)):
             with self.assertRaises(ValueError):qa.load_segments(raw,183)
