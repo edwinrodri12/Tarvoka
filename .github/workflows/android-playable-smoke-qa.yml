@@ -42,6 +42,8 @@ on:
       - 'tools/bake_sfx_bank.gd'
       - 'tools/audit_sfx_pack.py'
       - 'tools/test_audit_sfx_pack.py'
+      - 'tools/audit_sfx_apk_receipt.py'
+      - 'tools/test_audit_sfx_apk_receipt.py'
       - 'tests/test_sfx_baked_bank.gd'
       - 'docs/sfx_pcm_v32_reference.json'
       - 'scenes/Main.tscn'
@@ -119,6 +121,7 @@ jobs:
           python3 tools/qa/test_android_pending_order_audit.py
           python3 tools/test_audit_android_studio_boundary.py
           python3 tools/test_audit_sfx_pack.py
+          python3 tools/test_audit_sfx_apk_receipt.py
       - name: Export actual playable Main scene to isolated x86_64 package
         shell: bash
         env:
@@ -149,7 +152,7 @@ jobs:
           keytool -genkeypair -keystore /tmp/tarvoka-playable-qa.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 30 -storepass android -keypass android -dname "CN=TARVOKA Playable QA" >/dev/null 2>&1
           ENGINE=/tmp/Godot_v4.3-stable_linux.x86_64
           # Use the same exact baked resources as the distribution APK.
-          sha256sum scripts/audio/*.gd tools/bake_sfx_bank.gd tests/test_sfx_baked_bank.gd tests/test_display_preferences.gd tools/audit_sfx_pack.py docs/sfx_pcm_v32_reference.json >> artifacts/android_playable/main-source.sha256
+          sha256sum scripts/audio/*.gd tools/bake_sfx_bank.gd tests/test_sfx_baked_bank.gd tests/test_display_preferences.gd tools/audit_sfx_pack.py tools/audit_sfx_apk_receipt.py tools/test_audit_sfx_apk_receipt.py docs/sfx_pcm_v32_reference.json >> artifacts/android_playable/main-source.sha256
           timeout 240s "$ENGINE" --headless --path . --script res://tools/bake_sfx_bank.gd 2>&1 | tee artifacts/android_playable/sfx-bake.log
           grep -F "PASS SFX baked resources:" artifacts/android_playable/sfx-bake.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' artifacts/android_playable/sfx-bake.log; then exit 1; fi
@@ -344,6 +347,15 @@ jobs:
             archive/apk archive/build archive/normal archive/offline \
             | tee evidence/replay.json
           test -s evidence/replay.json
+          # Recompute SFX resource hashes from the immutable archived APK,
+          # not merely the PASS line from the build-time native bake.
+          python tools/audit_sfx_apk_receipt.py \
+            --apk archive/apk/TARVOKA-playable-emulator-qa.apk \
+            --manifest archive/build/sfx-manifest.json \
+            --reference docs/sfx_pcm_v32_reference.json \
+            --receipt archive/build/sfx-pack.json \
+            --output evidence/sfx-pack-replay.json
+          python -c 'import json; from pathlib import Path; p=Path("evidence"); assert json.loads((p/"sfx-pack-replay.json").read_text())["apk_sha256"] == json.loads((p/"replay.json").read_text())["apk_sha256"]'
           # Independently reproduce both visual gates from archived PNGs, not
           # just their reported PASS status. Compare all four source receipts.
           sha256sum --check archive/apk/main-source.sha256
