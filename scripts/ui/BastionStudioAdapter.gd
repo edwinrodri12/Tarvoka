@@ -1823,8 +1823,24 @@ func _studio_apply_guard_entry(value: String)->bool:
             return _guard_grip_compare(true,true,true,true,true)
         "proteccion":
             return _guard_grip_compare(true,true,true,true,true,true)
+        "cuerpo-completo":
+            return _studio_apply_guard_full_entry()
         _:
             return false
+
+# Explicit opt-in to the same native LOD8 inspection model. Reopening the
+# entry does not toggle off a full preset, nor overwrite a saved mixed state.
+# No synthetic button receipt: entry selection is not a pointer event.
+func _studio_apply_guard_full_entry()->bool:
+    if not _guard_web_role_active() or not is_instance_valid(model_root):return false
+    if model_root.has_meta(GuardBodyPreset.FLAG):
+        return _guard_face_focus_available() and GuardBodyPreset.mask(model_root)==GuardBodyPreset.FULL
+    if not _guard_face_focus_available() and not _guard_grip_compare(true,true,true,true,true,true):return false
+    if not GuardBodyPreset.toggle(model_root):return false
+    _guard_body_readout_refresh()
+    if status_label!=null:status_label.text="Guardia · acabado corporal completo · acceso directo"
+    if OS.has_feature("web"):_guard_web_entry_report.call_deferred()
+    return true
 
 func _studio_apply_medical_entry_view(value: String)->bool:
     if _role!="infantry_medic" or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
