@@ -99,7 +99,7 @@ func run()->void:
                         mounted(ship,child)
                         mounted_count+=1
                 mounted(ship,ship.get_node("Dano/Marca") as MeshInstance3D)
-                check(mounted_count==(6 if lod==6 else (14 if lod==8 else 22)),"mounted fixture inventory")
+                check(mounted_count==(6 if lod==6 else (14 if lod==8 else 30)),"mounted fixture inventory")
                 var duct:=ship.get_node("Propulsor_1/Carenado") as MeshInstance3D
                 closed(duct.mesh,192 if lod==13 else 144)
                 var rotor:=ship.get_node("Propulsor_1/Rotor") as Node3D
@@ -114,7 +114,18 @@ func run()->void:
                 var flame:=ship.get_node("Dano/Fuego") as Node3D
                 closed((smoke.get_node("Penacho") as MeshInstance3D).mesh,116 if lod==13 else 76)
                 closed((flame.get_node("Lengua") as MeshInstance3D).mesh,92 if lod==13 else 60)
-                check(smoke.position==flame.position and absf(smoke.position.y-Art.surface_height(ship,smoke.position.x,smoke.position.z)+.006)<.00001,"shared anchored damage pivot")
+                for effect in [smoke,flame]:
+                    check(absf(effect.position.y-Art.surface_height(ship,effect.position.x,effect.position.z)+.006)<.00001,"anchored damage pivot")
+                if lod==13:
+                    check(smoke.position.distance_to(flame.position)>.25,"separate visible fire and smoke")
+                    closed((smoke.get_node("PenachoSecundario/Volumen") as MeshInstance3D).mesh,116)
+                    closed((ship.get_node("SensorGiratorio/Cabezal") as MeshInstance3D).mesh,60)
+                    for label in ["Casco","CubiertaCarenada","ModuloSensores"]:
+                        var part:=ship.get_node(label) as MeshInstance3D
+                        var material:=part.material_override as StandardMaterial3D
+                        check(material.albedo_texture!=null and material.albedo_texture.get_width()==128 and material.uv1_triplanar,"inspection coating "+label)
+                else:
+                    check(smoke.position==flame.position and not ship.has_meta("m08_inspection_finish"),"tactical FX unchanged")
                 for side in [-1,1]:
                     closed((model.get_node("Estela/Espuma_%d"%side) as MeshInstance3D).mesh,36)
                 var hatch:=ship.get_node("EscotillaPopa") as MeshInstance3D
@@ -146,7 +157,7 @@ func run()->void:
             check(Art.set_damage(model,0) and snapshot(model)==baseline,"exact pose repair")
             check(not Art.pose(model,"unknown",.5) and not Art.pose(model,"move",NAN) and not Art.set_damage(model,5) and not Art.pose_impact(model,INF),"invalid input rejected")
             model.free()
-    check(counts[6].y<counts[8].y and counts[8].y<counts[13].y,"progressive LOD budgets")
+    check(counts[6].y==1096 and counts[8].y==1232 and counts[13].y>1624 and counts[13].y<2200,"preserve validated tactical budgets, bound new inspection")
     var view:=SubViewport.new()
     view.size=Vector2i(1000,750)
     view.own_world_3d=true
@@ -176,10 +187,21 @@ func run()->void:
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(folder))==OK,"capture folder")
     var poses:Array[Vector3]=[Vector3(3,2.1,-3),Vector3(-3,1.8,-2),Vector3(2.8,1.9,3),Vector3(0,4,1),Vector3(3,2.1,-3),Vector3(3,2.1,-3)]
     var hashes:Dictionary={}
+    poses.append_array([Vector3(1.2,1.15,-1.5),Vector3(1.2,1.05,1.65),Vector3(0,2.0,-.8),Vector3(-1.6,1.35,1.4)])
     for i in range(poses.size()):
         camera.position=poses[i]
-        camera.look_at(Vector3(0,.25,0),Vector3.UP)
-        Art.set_damage(ship,3 if i==4 else 0)
+        camera.size=3.25 if i<6 else 1.35
+        var focus:Vector3=Vector3(0,.25,0)
+        if i==6:
+            focus=Vector3(0,.52,-.15)
+        elif i==7:
+            focus=Vector3(0,.23,.77)
+        elif i==8:
+            focus=Vector3(0,.38,-.47)
+        elif i==9:
+            focus=Vector3(0,.53,.43)
+        camera.look_at(focus,Vector3.UP)
+        Art.set_damage(ship,3 if i in [4,9] else 0)
         if i==5:
             Art.pose(ship,"move",.25)
         await process_frame
@@ -194,11 +216,11 @@ func run()->void:
             hashes[file]=FileAccess.get_sha256(folder+"/"+file)
     var receipt:=FileAccess.open(folder+"/receipt.json",FileAccess.WRITE)
     if receipt!=null:
-        receipt.store_string(JSON.stringify({"revision":"1.1","variants":27,"counts":{"6":counts[6].y,"8":counts[8].y,"13":counts[13].y},"frames":hashes,"failures":failures},"  "))
+        receipt.store_string(JSON.stringify({"revision":"1.2","variants":27,"counts":{"6":counts[6].y,"8":counts[8].y,"13":counts[13].y},"frames":hashes,"failures":failures},"  "))
         receipt.close()
     else:
         check(false,"receipt saved")
     view.free()
     if failures==0:
-        print("PASS M08 V1.1: 27 variants, six native frames, closed lofts and reversible visual lifecycle")
+        print("PASS M08 V1.2: 27 variants, ten native frames, closed lofts and reversible visual lifecycle")
     quit(0 if failures==0 else 1)
