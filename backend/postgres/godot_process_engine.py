@@ -15,9 +15,13 @@ class GodotProcessEngine:
         self.timeout = timeout
 
     def apply(self, snapshot, seat, revision, raw):
-        payload = json.dumps({"snapshot": snapshot, "seat": seat,
-                              "revision": revision, "order": raw},
-                             ensure_ascii=False, allow_nan=False).encode("utf-8")
+        return self._invoke({"snapshot": snapshot, "seat": seat, "revision": revision, "order": raw})
+
+    def view(self, snapshot, seat, revision):
+        return self._invoke({"snapshot": snapshot, "seat": seat, "revision": revision, "op": "view"})
+
+    def _invoke(self, data):
+        payload = json.dumps(data, ensure_ascii=False, allow_nan=False).encode("utf-8")
         if len(payload) > MAX_FILE_BYTES:
             raise ValueError("worker input too large")
         with tempfile.TemporaryDirectory(prefix="tarvoka-engine-") as directory:
