@@ -21,11 +21,11 @@ func _cleanup() -> void:
         for suffix in ["",".tmp",".bak"]:
             DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))
 
-func _rescue_step(result: Dictionary) -> Dictionary:
+static func _rescue_step(result: Dictionary) -> Dictionary:
     assert(result["valid"])
     return result["state"]
 
-func _complete_c03() -> Dictionary:
+static func _complete_c03() -> Dictionary:
     var s: Dictionary = Rescue.start()
     s = _rescue_step(Rescue.move(s,"C03_E1",Vector2i(3,3)))
     s = _rescue_step(Rescue.move(s,"C03_E2",Vector2i(4,5)))
@@ -193,7 +193,9 @@ func _test() -> void:
     assert(requests.is_empty())
     var empty_progress: Dictionary = Access.progress_snapshot()
     assert(empty_progress["completed"].is_empty() and empty_progress["earned"].is_empty())
-    assert(empty_progress["status"][1] == "available" and empty_progress["status"][4] == "locked" and empty_progress["status"][50] == "planned")
+    assert(empty_progress["status"][1] == "available" and empty_progress["status"][4] == "locked")
+    for chapter in range(2,51):
+        assert(empty_progress["status"][chapter] == "locked")
     assert(Access.remember_c03(_complete_c03()))
     var progress: Dictionary = Access.progress_snapshot()
     assert(progress["completed"] == [3] and progress["earned"] == ["G05"])

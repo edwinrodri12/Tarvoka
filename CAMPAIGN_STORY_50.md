@@ -143,7 +143,7 @@ No se necesita árbol completo de 50 misiones × múltiples rutas. **La campaña
 - **Paz de Hierro**: supremacía militar alta y coalición de fuerza; detiene combates, pero red bajo control hegemónico y tensiones futuras.
 - **Ocho Fronteras**: baja integridad/confianza y estados aislados; guerra termina por desgaste, militarización posterior.
 
-Los umbrales exactos se calibran con playtests; **nunca revelar solo al final** una condición oculta sin feedback previo. Rejugar misiones terminadas no debe reescribir accidentalmente el estado principal de campaña: usar checkpoints/selección de ruta.
+La primera calibración jugable suma resultados en CampaignMeridianOutcome. Para Armisticio, la mesa conjunta exige integridad ≥5, confianza ≥4, transparencia ≥3, coste civil ≤2 y supremacía <4. Para Paz de Hierro, el mando único exige supremacía ≥4. Las demás combinaciones conducen a Ocho Fronteras. Los umbrales se calibran con playtests, **nunca revelar solo al final** una condición oculta sin feedback previo. Rejugar misiones terminadas no debe reescribir accidentalmente el estado principal de campaña: usar checkpoints/selección de ruta.
 
 ## 6. Narrativa jugable y accesibilidad
 
@@ -166,6 +166,61 @@ Estructura de capítulo: briefing de 20–40 s → tablero y objetivos visibles 
 
 **Definición de listo narrativo:** 50 misiones completables y reanudables, objetivos probados, diálogos legibles en Android, continuidad verificada entre facciones, variables/finales reproducibles, al menos tres resultados no bloqueados accidentalmente, sin alterar equilibrio competitivo. **Nada de lo aquí descrito debe anunciarse como programado o publicado** hasta pasar CI, QA y pruebas en dispositivo.
 
+## Registro de implementación
+
+- Acto I. C01–C07 tienen escenas integradas en `main`. C08–C10 tienen escenas y pruebas tácticas publicadas en #1673, #1675 y #1676. La evidencia CI y la navegación C09→C10 se registran en [el guion del acto](STORY_ACT_I_CH04_CH10.md).
+- C11 «Un puente para nadie». Desembarco táctico de G07 con dos plazas y combustible real. Dos desenlaces jugables en Godot 4.3, con archivo que conserva el estado del puente. Escena conectada al cierre de C10. Prueba táctica aprobada.
+- C11 publicado en `7c86394e` (#1677).
+- C12 «Las reservas del valle». El primer resultado de C11 determina las reservas de arranque. Defiende el agua y la granja, entrega envíos y protege o solicita las reservas civiles. El VCI transporta una sola escuadra y G08 se archiva como perfil. Dos victorias y una derrota por falta de reservas aprobadas en Godot 4.3.
+- C08–C10 fusionados en `f0897b14`, `3a759fe7` y `509eb02c`. Las escenas de C11 (48927663194) y C12 (48928135169) pasaron su CI de campaña y OpenGL. C12 publicado en `40fd972d` (#1678).
+- C13 «Suelo de ceniza». Taller de G09 con coste, combustible limitado y camión de suministro, dron hostil y batería local que debe activar la infantería. La refinería solo se recupera intacta y ocupada por una escuadra viva. Dos victorias y derrota por destrucción verificadas en Godot 4.3.
+- C11 fusionado en `4b4deda8` (#1677). C13 publicado en `1dd114df` (#1679).
+- C14 «Turno de noche». Defiende tres lotes de producción, fabrica el G10 y escolta la cuadrilla. Victoria con combate indirecto y derrota por pérdida de la nave verificadas en Godot 4.3. C14 usa el catálogo y el almacén común de escenarios.
+- C12 fusionado en `5bbcb67f` (#1678). C13 pasó escena, fabricación y OpenGL (48928768538). C14 publicado en `10c0f212` (#1680).
+- C15 «Mar de separación». El M07 embarca dos escuadras y cruza por un canal norte o sur con dos patrulleros. Cada ruta ganó en Godot 4.3 con desembarcos en tierra y captura del puerto por infantería.
+- C13 fusionado en `5ef0429d` (#1679). C14 pasó su escena y OpenGL (48929236276). C15 publicado en `73309ae8` (#1681) y verificado en su escena (48929628386).
+- C16 «Posiciones imposibles». Defensa de tres accesos, apoyo de G12 con distancia mínima real, y derrota si caen dos sectores. Prueba táctica de victoria y colapso aprobada en Godot 4.3.
+- C14 fusionado en `b1314927` (#1680). C16 publicado en `715cca29` (#1682).
+- C17 «Las voces del apagón». Repetidor recuperable por tierra, fragmentos que el A01 debe detectar bajo niebla y retirada con combustible finito. Recuperación completa, proyección sin contactos ocultos y derrota bajo fuego antiaéreo aprobadas en Godot 4.3.
+- C15 fusionado en `0a9aae33` (#1681). C16 pasó su escena, alcance y OpenGL (48930118261). C17 publicado en `680f6e02` (#1683).
+- C18 «No cruzar la línea». Los dos puestos exteriores se capturan por tierra y el G13 intercepta el dron antes del perímetro neutral. La prueba táctica verifica victoria con la ciudad intacta, derrota por incursión aérea, restricciones del arco y protección de los intercambios.
+- C16 fusionado en `adc6375a` (#1682). C17 y C18 pasaron escena y OpenGL (48930467501 y 48930820490). C18 publicado en `6923a18c` (#1684).
+- C19 «El invierno en ruta». Dos entregas jugables por ramal central o desvío forestal, costes de nieve del motor e inventario finito del G16. Ambas rutas ganadoras y el plazo vencido se verificaron en Godot 4.3.
+- C17 fusionado en `6684a160` (#1683). C19 publicado en `07bed357` (#1685).
+- C20 «El estrecho vacío». Mapa 24×18, tablero con acercamiento y arrastre, escolta M03/M02 con alcances distintos, desembarco y captura del puerto. La victoria y el plazo vencido pasaron en Godot 4.3.
+- C18 fusionado en `94881f94` (#1684). C19 y C20 pasaron sus escenas y OpenGL (48931407690 y 48931762091). C20 publicado en `d4abe3e0` (#1686).
+- C21 «Una guerra rentable». Escolta de equipos, escucha e interferencia de gasto finito, detección enemiga dependiente de la estación y decisión de publicación. Ambos resultados y el efecto táctico de G15 pasaron en Godot 4.3.
+- C19 fusionado en `6e7f63fc` (#1685). C21 publicado en `cb6acf15` (#1687).
+- C22 «La ciudad que se negó». Los contratos de C21 afectan la apertura. El cerco protege la zona civil y termina en una rendición negociada. La incursión del FPV se consume al disparar y añade una ronda de negociación. Ambas victorias y la derrota por plazo pasaron en Godot 4.3.
+- C20 fusionado en `b9e3e6b6` (#1686). C21 pasó su escena y OpenGL (48932182892). C22 publicado en `2b75185a` (#1688).
+- C23 «Agua por combustible». Defiende la presa y rescata a dos técnicos con el A06. La reserva de a bordo permite un vuelo sin desvíos, y el acuerdo con Solar permite repostar a cambio de agua. Ambos rescates y la pérdida de la presa pasaron en Godot 4.3.
+- C21 fusionado en `c0d9f71d` (#1687). C22 pasó su escena y OpenGL (48932535594). C23 publicado en `09878d95` (#1689).
+- C22 y C23 fusionados en `a002d632` y `c2353724` (#1688 y #1689). C23 pasó su escena en OpenGL (48932936156).
+- C24 «El relevo no llegó». La batería G14 cubre la evacuación de retaguardia. El rescate o la derrota táctica quedan archivados y ambos dan continuidad a la campaña. Godot 4.3 pasó rescate, retirada anticipada, derrota y reconstrucción del resultado. Fusionado en `4eb423ab` (#1690), con escena OpenGL 48933482400.
+- C25 «Alas sobre las cenizas». Un A05 y un G13 cubren dos corredores con la carga finita del G16. El resultado de C24 cambia la reserva de combustible. Godot 4.3 pasó reabastecimiento, intercepciones, defensa aérea y derrota por entrada al corredor. `6b5c8339` (#1691) pasó 17 comprobaciones, incluida su escena táctil.
+- C26 «Los que no tienen bandera». Orden Ónix negocia dos puestos y escolta a las familias por la calzada o por el drenaje. La intervención consume A03 y activa la patrulla occidental. Godot 4.3 pasó ambas rutas, restricción de fuego y derrota por plazo. `c8f14f86` (#1692) pasó la escena táctil con OpenGL (48934204413).
+- C27 «Silencio en cubierta». Niebla naval en 24×18, búsqueda de balizas, rescate, manifiesto opcional y servicio naval finito. M09 conserva su estado condicional. La ruta demostrada usa una estación en mar y no exige otro casco. Godot 4.3 pasó victoria, derrota, visibilidad y consumo.
+- C28 «Dos órdenes contrarias». Legión Ámbar elige entre sostener una subestación o interferir el canal y retirar el registro oriental. Se archiva la infraestructura elegida y la rama G15. Godot 4.3 pasó las dos victorias y la pérdida de la subestación.
+- C25 y C26 integrados en `fb175764` y `bbfceddc`. C27 corrigió marcadores bajo niebla en `c2a41bdb`. C28 publicado en `8fdd546c` (#1695).
+- C29 «Las cifras del enemigo». El registro de C28 permite cotejar el servidor. Godot 4.3 pasó dos salidas del A04, respaldo opcional y pérdidas por testigos y borrado.
+- C27 y C28 pasaron sus escenas OpenGL (49019263958 y 49019294899). C29 publicado en `d1d93089` (#1696).
+- C30 «La victoria que nos separó». Retener dos posiciones exige acciones de tierra y apoyo aéreo. El rescate en C24 altera la carga y el manifiesto precipita la ruptura. CampaignOperation y CampaignOperationScreen comparten reglas, UI y guardado reproducible. Godot 4.3 pasó victoria, plazo e integridad del guardado.
+- C30 publicado en `b51f91cd` (#1697). C29 pasó su escena (49019442663).
+- C31–C35. Observatorios bajo niebla, extracción con A07, rescate costero con M06, archivo eléctrico y grabación completa. Definiciones en scripts/core/Campaign*.gd, escenas CampaignChapter31–35 y rutas en tests/campaign_operation_routes.gd. Godot 4.3 verificó las cinco victorias, las derrotas y los guardados reproducibles. Se corrigieron dos trayectos de prueba por visibilidad y alcance.
+- C27 y C28 integrados en `de254ad9` y `187c88c3`. C30 pasó la escena (49019869633). C31–C35 publicados en `97e24645` (#1698).
+- C36–C40. Transporte A06 de dos grupos, corredor M04, doble llave con A08, relevo costero con M05 y expediente con M08. Se amplió CampaignOperation con pasajeros estacionarios. Godot 4.3 pasó victorias y derrotas, las dos opciones de C36 y las tres de C40.
+- C31–C35 pasaron escena y reanudación (49020195962). C36–C40 publicados en `1179a841` (#1699).
+- C41–C45. Separación sin disparos, G16 con reserva finita, repliegue en G07, escolta naval en dos canales y cesión de fortaleza. Godot 4.3 pasó cinco victorias y derrotas. Se ajustó la resistencia de los submarinos para exigir una segunda intervención de la escolta.
+- C29 y C30 integrados en `ff375557` y `157abdda`. C36–C40 pasaron la escena (49020472024). C41–C45 publicados en `e5a74953` (#1700).
+- C46–C48. Redistribución eléctrica con elección de reconocimiento, cancelación de ofensiva y sincronización de siete nodos. CampaignMeridianOutcome deriva cinco indicadores de los primeros resultados y los muestra en el Acto V. Umbrales iniciales sujetos a calibración de juego.
+- C31–C35 integrados en `f1a97b8d`. C41–C45 pasaron la escena (49020715182). C46–C48 publicados en `ba3f5604` (#1701).
+- C49–C50. CampaignMeridianHolds usa un mapa 24×18 con objetivos en tres dominios. CampaignPriceOfPeace selecciona el mandato por los resultados archivados. Godot 4.3 reprodujo las victorias, derrotas y los tres finales mediante decisiones anteriores, incluyendo las tres composiciones de apoyo aéreo.
+- C36–C40 integrados en `ccd27d8e` y C41–C45 en `6204049f`. C46–C48 pasaron su escena (49020970369). C49–C50 publicados en `8ec167fc` (#1702), con escena hasta el epílogo (49021341823) y APK de depuración (49021341843).
+- Integración. CampaignChapter01–07 ahora regresan al capítulo correspondiente. StoryChapterMenu y StoryCampaignMap comparten el progreso del acto visible. La prueba campaign_journey reutiliza partidas de los tests jugables para enlazar C01–C29 con las escenas C30–C50 en el mismo perfil de QA.
+- C46–C48 integrados en f34c94da y C49–C50 en 12687264. La ejecución [49022087813](https://github.com/edwinrodri12/Tarvoka/actions/runs/49022087813) de a51a10f4 recorrió C01–C50 en un perfil aislado y confirmó 23 familias, 9 perfiles y Armisticio. Muestra inicial del selector de 11 selecciones en 1222 ms en CI. APK ARM64 de depuración verificado con apksigner y las 50 escenas empaquetadas.
+- Revisión de CampaignFieldBoard, CampaignFieldScreen, CampaignOperationScreen y StoryChapterMenu. Biomas visuales del juego, carreteras ocultas bajo niebla, cierre visible a 960 × 540 y reutilización del historial y de actos terminados. test_playable_campaign_c04 sustituye la expectativa obsoleta de que C50 seguía en diseño y exige C02–C50 bloqueados en un perfil nuevo.
+- Punto de reanudación. Revalidar cambios de interfaz y prueba de C04 en #1703. Android físico y calibración con jugadores pendientes.
+
 ## 8. Referencias de investigación (inspiración de principios, nunca copia)
 
 - Nintendo, *Advance Wars 1+2*: accesibilidad, variedad de misión y comandante — https://www.nintendo.com/us/store/products/advance-wars-1-plus-2-re-boot-camp-switch/
@@ -174,4 +229,4 @@ Estructura de capítulo: briefing de 20–40 s → tablero y objetivos visibles 
 - 11 bit studios, *This War of Mine*: consecuencias humanas y viabilidad comercial — https://11bitstudios.com/this-war-of-mine-surpasses-7-million-copies-sold/
 - Sensor Tower, *State of Gaming 2026*: el mercado de estrategia móvil no garantiza demanda de una IP nueva — https://sensortower.com/press/press-release-sensor-tower-state-of-gaming-gaming-drove-52-billion-downloads-82b-iap-revenue-on-mobile-and-12b-premium-revenue-on-steam
 
-**Decisión de alcance:** *La Red de Meridian* es propiedad narrativa original de TARVOKA; las 50 sinopsis son material de planificación, no contenido ya implementado. Mantener independientes los sistemas de juego compartidos y las características exclusivas de campaña.
+**Decisión de alcance:** *La Red de Meridian* es propiedad narrativa original de TARVOKA; las 50 sinopsis orientan las escenas descritas en el registro de implementación. Mantener independientes los sistemas de juego compartidos y las características exclusivas de campaña.

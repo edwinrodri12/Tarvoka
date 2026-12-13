@@ -1,9 +1,16 @@
 extends SceneTree
 
+const Storage = preload("res://tests/qa_isolated_user_data.gd")
+const AUTOSAVE_PATH := "user://tarvoka_autosave_v1.json"
+
 func _initialize() -> void:
     call_deferred("_run")
 
 func _run() -> void:
+    if not Storage.begin("responsive_ui"):
+        push_error("Responsive UI QA requires an isolated profile")
+        quit(1)
+        return
     var scene: PackedScene = load("res://scenes/Main.tscn")
     assert(scene != null)
     var screen: Control = scene.instantiate()
@@ -81,14 +88,17 @@ func _run() -> void:
     assert(warning != null and warning.visible)
     assert(warning.text.contains("no se pudo guardar"))
     assert(board.state == state_before_warning)
-    board.autosave_path = "user://tarvoka_autosave_v1.json"
+    board.autosave_path = AUTOSAVE_PATH
     assert(board._write_autosave())
     screen._process(0.0)
     assert(not warning.visible)
 
-    var autosave_path := "user://tarvoka_autosave_v1.json"
-    if FileAccess.file_exists(autosave_path):
-        assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(autosave_path)) == OK)
     screen.queue_free()
+    await process_frame
+    if not Storage.finish([AUTOSAVE_PATH, "user://tarvoka_battle_v1.json", "user://tarvoka_display_preferences_v1.cfg"]):
+        push_error("Responsive UI QA could not clean its isolated profile")
+        quit(1)
+        return
+    print("PASS responsive UI profile isolation: Main uses temporary player data")
     print("PASS mobile UI: adaptive orientation, readable result panel, end-turn lock and reset")
     quit(0)

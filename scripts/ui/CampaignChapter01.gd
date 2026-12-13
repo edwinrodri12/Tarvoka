@@ -290,7 +290,7 @@ func _ask_restart() -> void:
 func _back_to_main() -> void:
     # Return to the chapter selector, not a misleading skirmish screen.
     # SceneTree metadata is transient UI routing, never saved battle state.
-    get_tree().set_meta("tarvoka_return_to_story",true)
+    get_tree().set_meta("tarvoka_return_to_story",2 if mission.get("status") == "completed" else 1)
     get_tree().change_scene_to_file("res://scenes/Main.tscn")
 
 func _process(_delta: float) -> void:

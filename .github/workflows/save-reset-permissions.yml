@@ -9,6 +9,7 @@ on:
       - 'tests/test_save_reset_permissions.gd'
       - 'scripts/ui/TouchBoard.gd'
       - 'tests/test_autosave_reset_joint.gd'
+      - 'tests/test_autosave_reset_intent.gd'
       - 'tools/run_isolated_godot_qa.py'
       - 'tests/helpers/ExternalQaProfile.gd'
       - 'tests/helpers/IsolatedProfileProbe.gd'
@@ -22,6 +23,7 @@ on:
       - 'tests/test_save_reset_permissions.gd'
       - 'scripts/ui/TouchBoard.gd'
       - 'tests/test_autosave_reset_joint.gd'
+      - 'tests/test_autosave_reset_intent.gd'
       - 'tools/run_isolated_godot_qa.py'
       - 'tests/helpers/ExternalQaProfile.gd'
       - 'tests/helpers/IsolatedProfileProbe.gd'
@@ -87,3 +89,9 @@ jobs:
           python3 tools/run_isolated_godot_qa.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --timeout 90 \
             --require-receipt tests/test_autosave_reset_joint.gd 'PASS joint autosave reset promotion: two real blocked promotions preserve prior checkpoint, retry clears lineage and manual bytes stay exact' \
             tests/test_autosave_reset_joint.gd
+      - name: Verify disabled reset intent and committed restore warning lifecycle
+        run: |
+          set -euo pipefail
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --timeout 90 \
+            --require-receipt tests/test_autosave_reset_intent.gd 'PASS autosave reset intent lifecycle: five cases, disabled reset, primary and backup restore, refused restore and renewed AI failure' \
+            tests/test_autosave_reset_intent.gd

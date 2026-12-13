@@ -1796,8 +1796,11 @@ func resume_autosave() -> bool:
     var restored: Dictionary = report["state"]
     if restored.is_empty():
         return false
-    # Explicitly restoring the committed battle abandons an unsaved reset.
+    # Explicitly restoring the committed battle abandons the unsaved
+    # in-memory progress and its warning. A resumed enemy turn can raise
+    # a new warning if its subsequent checkpoint fails to write.
     _autosave_reset_pending = false
+    autosave_warning = ""
     _reset_ai_presentation()
     _reset_battle_interaction()
     state = restored
@@ -1831,10 +1834,12 @@ func resume_autosave() -> bool:
     return true
 
 func _write_autosave(retain_previous: bool = true) -> bool:
-    if not autosave_enabled:
-        return false
+    # Preserve reset intent even while writes are disabled. Startup's
+    # explicit successful resume clears it before any normal rotation.
     if not retain_previous:
         _autosave_reset_pending = true
+    if not autosave_enabled:
+        return false
     var ok: bool = SaveStore.save(state, autosave_path, not _autosave_reset_pending)
     if ok:
         _autosave_reset_pending = false

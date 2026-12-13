@@ -10,6 +10,7 @@ const Backdrop = preload("res://scripts/ui/GameUiBackdrop.gd")
 const StoryMap = preload("res://scripts/ui/StoryCampaignMap.gd")
 const MissionBriefing = preload("res://scripts/ui/StoryMissionBriefing.gd")
 const Access = preload("res://scripts/core/CampaignAccess.gd")
+const Catalog = preload("res://scripts/core/CampaignScenarioCatalog.gd")
 
 const ACTS = [
     "LAS PRIMERAS 72 HORAS","FRONTERAS EN LLAMAS",
@@ -17,7 +18,7 @@ const ACTS = [
     "EL PRECIO DE DETENERSE"
 ]
 # The actual 50-chapter narrative is specified in CAMPAIGN_STORY_50.md.
-# C01–C04 have native scenes with earned access. Chapters 05–50 remain read-only.
+# Chapters added to the common catalog use the same gated presentation.
 const CHAPTERS = [
     "Escudo compartido","Dos minutos de silencio","Nudo Siete",
     "Convoy perdido","Los primeros evacuados","Informe incompleto",
@@ -62,6 +63,9 @@ const CHAPTER_HINTS = [
     "Controla una posición que dos ejércitos reclaman como propia."
 ]
 
+# A finished act cannot lose awards on replay. Incomplete acts must
+# reflect new archives even while the selector remains open.
+var _finished_acts := {}
 var active_act := 0
 var selected_chapter := 1
 var _map: Control
@@ -306,27 +310,42 @@ func _select_act(id: int) -> void:
     active_act = clampi(id,0,4)
     _select_chapter(active_act*10+1)
 
+func focus_chapter(chapter: int) -> void:
+    _select_chapter(chapter)
+
 func _select_chapter(chapter: int) -> void:
     selected_chapter = clampi(chapter,1,50)
     active_act = (selected_chapter-1)/10
     for index in range(_act_buttons.size()):
         Chrome.emphasize(_act_buttons[index],
             "primary" if active_act == index else "secondary")
+    var statuses: Dictionary = _finished_acts.get(active_act,{})
+    if statuses.is_empty():
+        statuses = Access.act_status(active_act)
+        var finished := true
+        for number in range(active_act*10+1,active_act*10+11):
+            if statuses[number] != "completed":
+                finished = false
+                break
+        if finished:
+            _finished_acts[active_act] = statuses
     if _map != null:
-        _map.configure(active_act,selected_chapter)
+        _map.configure(active_act,selected_chapter,statuses)
     var chapter_index := selected_chapter-1
     _page_title.text = "LA RED DE MERIDIAN  ·  %02d/50" % selected_chapter
     _number.text = "ACTO %s  /  CAPÍTULO %02d" % [
         ["I","II","III","IV","V"][active_act],selected_chapter]
     _title.text = str(CHAPTERS[chapter_index]).to_upper()
-    var progress: Dictionary = Access.progress_snapshot()
-    var status: String = progress["status"][selected_chapter]
+    var status: String = statuses[selected_chapter]
     var playable: bool = status in ["available","completed"]
-    _status.text = "COMPLETADO · PUEDES REPETIR" if status == "completed" else ("DISPONIBLE · ESCENA DE PRUEBA" if playable else ("BLOQUEADO · COMPLETA CAPÍTULO %02d" % (selected_chapter-1) if status == "locked" else "EN DESARROLLO · MISIÓN NO JUGABLE"))
+    _status.text = "COMPLETADO · PUEDES REPETIR" if status == "completed" else ("DISPONIBLE" if playable else ("BLOQUEADO · COMPLETA CAPÍTULO %02d" % (selected_chapter-1) if status == "locked" else "EN DESARROLLO · MISIÓN NO JUGABLE"))
     _status.add_theme_color_override("font_color",
         Color("#84DDB6") if playable else Chrome.GOLD)
     var protagonist: int = int(FACTION_BY_CHAPTER[chapter_index])
-    var opponent: int = 1 if selected_chapter == 1 else (-1 if selected_chapter in [2,3,4,5] else (protagonist+1)%8)
+    var opponent: int = 1 if selected_chapter == 1 else (-1 if selected_chapter in [2,3,4,5,6,7,8,9,10,11,12,13] else (protagonist+1)%8)
+    var scenario: Dictionary = Catalog.entry(selected_chapter)
+    if not scenario.is_empty():
+        opponent = -1
     _set_official_character(_player_portrait,_player_crest,_player_name,protagonist)
     _set_official_character(_rival_portrait,_rival_crest,_rival_name,opponent)
     if selected_chapter == 1:
@@ -348,6 +367,42 @@ func _select_chapter(chapter: int) -> void:
         _rival_name.text = "PAUSA NEGOCIADA · EVACUACIÓN"
         _briefing.text = "Unión Verde abre dos pasos para evacuar a los primeros civiles. El avance rival tiene una pausa anunciada; conserva la carretera o usa el bosque."
         _objective.text = "Asegura ambos pasos con infantería, elige ruta y escolta dos grupos hasta la salida. Doce turnos; conservar la carretera es opcional."
+    elif selected_chapter == 6:
+        _rival_name.text = "CORREDOR DE SUMINISTRO · RIESGO LOCAL"
+        _briefing.text = "Confederación Solar envía reservas finitas a los equipos de reparación. El primer suministro revela una fecha irregular en el registro."
+        _objective.text = "Abastece ambos equipos, decide si copiar el registro y regresa a la base. Reserva combustible y evita el alcance rival. Dieciséis turnos."
+    elif selected_chapter == 7:
+        _rival_name.text = "INSPECCIÓN NAVAL · CARGAMENTO CIVIL"
+        _briefing.text = "Dominio Turquesa inspecciona el único puerto por el que todavía pueden entrar alimentos y medicinas."
+        _objective.text = "Identifica ambos contactos, intercepta la embarcación armada y permite la entrada del carguero en doce turnos."
+    elif selected_chapter == 8:
+        _rival_name.text = "PASO MONTAÑOSO · ORDEN CONTRADICTORIA"
+        _briefing.text = "Legión Ámbar debe proteger la retirada mientras su general exige un avance preventivo hacia el valle."
+        _objective.text = "Sostén ambos accesos durante siete rondas y deja abierta la salida. Responde a la orden al inicio de la tercera ronda."
+    elif selected_chapter == 9:
+        _rival_name.text = "DEPÓSITO FRONTERIZO · CANAL DE RETIRADA"
+        _briefing.text = "Alianza Norte coloca un Lanzador para defender el depósito mientras identifica el convoy desaparecido."
+        _objective.text = "Sostén el depósito durante seis rondas. Mantén abierta una salida para el Lanzador y decide si autorizar fuego."
+    elif selected_chapter == 10:
+        _rival_name.text = "CORREDOR DISPUTADO · ALIANZA NORTE"
+        _briefing.text = "Pacto Escarlata necesita reabrir el cruce para abastecer a sus rescatistas. Norte ha declarado una zona de exclusión."
+        _objective.text = "Toma y sostén el puesto durante una ronda completa. Lleva el transporte al punto de apoyo y protege el puente."
+    elif selected_chapter == 11:
+        _rival_name.text = "CONTROL ORIENTAL · CRUCE EN DISPUTA"
+        _briefing.text = "Alianza Norte necesita abrir la carretera a las ambulancias. El transporte blindado puede desembarcar una escuadra al otro lado."
+        _objective.text = "Desembarca al este. Conserva el puente, o repliega las fuerzas al oeste antes de inutilizarlo."
+    elif selected_chapter == 12:
+        _rival_name.text = "RESERVAS CIVILES · VALLE AGRÍCOLA"
+        _briefing.text = "Unión Verde protege el agua y las granjas. El estado del puente determina qué reservas llegan al principio."
+        _objective.text = "Defiende ambos centros y completa cinco envíos de agua y cinco de alimentos antes de que terminen seis rondas."
+    elif selected_chapter == 13:
+        _rival_name.text = "REFINERÍA · AMENAZA AÉREA"
+        _briefing.text = "Confederación Solar debe recuperar una refinería antes de perder el suministro. Un dron se acerca desde el noreste."
+        _objective.text = "Fabrica el G09, activa la batería antiaérea y toma la planta intacta con infantería."
+    elif not scenario.is_empty():
+        _rival_name.text = scenario["counterpart"]
+        _briefing.text = scenario["briefing"]
+        _objective.text = scenario["objective"]
     else:
         _briefing.text = ("ACTO %s · %s\n\n%s" % [
             ["I","II","III","IV","V"][active_act],ACTS[active_act],
@@ -355,7 +410,7 @@ func _select_chapter(chapter: int) -> void:
             "Esta misión pertenece a la campaña de 50 capítulos. Su guion está planificado, pero todavía no dispone de una escena jugable."])
         _objective.text = "La misión estará disponible cuando se integren sus reglas, contenido y pruebas de calidad."
     _play.disabled = not playable
-    _play.text = ("REPETIR / REVISAR %02d" % selected_chapter) if status == "completed" else (("INICIAR CAPÍTULO %02d" % selected_chapter) if playable else ("COMPLETA CAPÍTULO %02d" % (selected_chapter-1) if selected_chapter in [2,3,4,5] else "CAPÍTULO EN DESARROLLO"))
+    _play.text = ("REPETIR / REVISAR %02d" % selected_chapter) if status == "completed" else (("INICIAR CAPÍTULO %02d" % selected_chapter) if playable else ("COMPLETA CAPÍTULO %02d" % (selected_chapter-1) if status == "locked" else "CAPÍTULO EN DESARROLLO"))
 
 func _set_official_character(portrait: TextureRect, crest: TextureRect,
         name: Label, index: int) -> void:
@@ -369,7 +424,7 @@ func _set_official_character(portrait: TextureRect, crest: TextureRect,
     name.text = str(Style.FACTIONS[index]["name"]).to_upper()
 
 func _launch_selected() -> void:
-    # C02–C05 present their own read-only preflight and explicit begin button.
+    # C02–C13 present their own read-only preflight and explicit begin button.
     if selected_chapter == 2 and Access.can_start_c02():
         play_chapter_requested.emit(2)
         return
@@ -381,6 +436,33 @@ func _launch_selected() -> void:
         return
     if selected_chapter == 5 and Access.can_start_c05():
         play_chapter_requested.emit(5)
+        return
+    if selected_chapter == 6 and Access.can_start_c06():
+        play_chapter_requested.emit(6)
+        return
+    if selected_chapter == 7 and Access.can_start_c07():
+        play_chapter_requested.emit(7)
+        return
+    if selected_chapter == 8 and Access.can_start_c08():
+        play_chapter_requested.emit(8)
+        return
+    if selected_chapter == 9 and Access.can_start_c09():
+        play_chapter_requested.emit(9)
+        return
+    if selected_chapter == 10 and Access.can_start_c10():
+        play_chapter_requested.emit(10)
+        return
+    if selected_chapter == 11 and Access.can_start_c11():
+        play_chapter_requested.emit(11)
+        return
+    if selected_chapter == 12 and Access.can_start_c12():
+        play_chapter_requested.emit(12)
+        return
+    if selected_chapter == 13 and Access.can_start_c13():
+        play_chapter_requested.emit(13)
+        return
+    if Access.can_start_scenario(selected_chapter):
+        play_chapter_requested.emit(selected_chapter)
         return
     if selected_chapter != 1 or _mission_briefing == null:
         return
