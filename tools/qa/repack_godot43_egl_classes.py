@@ -7,6 +7,7 @@ Rebuilt Java is allowed to replace only the exact GLSurfaceView class group.
 This is an experimental package, never a production Android template.
 """
 import argparse
+import difflib
 import hashlib
 import io
 import json
@@ -197,7 +198,32 @@ def repack(historical,stock,patched,cp,control_out,patched_out):
                     scope="QA class splice; no production template or hardware certification")
 
 
-def preflight(historical,cp):
+def verify_roundtrip(original, rebuilt, diagnostics=None):
+    """Keep exact differences for diagnosis; never relax the identity gate."""
+    removed=sorted(set(original)-set(rebuilt))
+    added=sorted(set(rebuilt)-set(original))
+    mismatches=sorted(n for n in set(original)&set(rebuilt) if original[n]!=rebuilt[n])
+    if diagnostics is not None and (removed or added or mismatches):
+        diagnostics=Path(diagnostics)
+        diagnostics.mkdir(parents=True,exist_ok=False)
+        rows=[]
+        for i,name in enumerate(mismatches,1):
+            before,after=original[name],rebuilt[name]
+            stem=f"class-{i:04d}"
+            (diagnostics/(stem+".before.smali")).write_bytes(before)
+            (diagnostics/(stem+".after.smali")).write_bytes(after)
+            delta=b"".join(difflib.diff_bytes(difflib.unified_diff,
+                before.splitlines(keepends=True),after.splitlines(keepends=True),
+                fromfile=b"original",tofile=b"roundtrip"))
+            (diagnostics/(stem+".diff")).write_bytes(delta)
+            rows.append(dict(name=name,stem=stem,before_sha256=sha(before),after_sha256=sha(after),diff_sha256=sha(delta)))
+        (diagnostics/"report.json").write_text(json.dumps(dict(schema=1,status="FAIL",
+            removed=removed,added=added,mismatches=rows),indent=2)+"\n")
+    require(not removed and not added,"Preflight smali inventory changed")
+    require(not mismatches,"Historical round-trip differs: "+repr(mismatches[:10]))
+
+
+def preflight(historical,cp,diagnostics=None):
     """Exercise the real historical target before compiling any new template."""
     dex=dex_entries(inventory(historical.read_bytes()))
     owners=class_inventory(dex)
@@ -209,9 +235,7 @@ def preflight(historical,cp):
         require(class_descriptors(result.read_bytes())==class_descriptors(dex[target]),"Preflight class inventory changed")
         disassemble(cp,result,root/"verify")
         a,b=listing(root/"source"),listing(root/"verify")
-        require(set(a)==set(b),"Preflight smali inventory changed")
-        mismatches=[n for n in a if a[n]!=b[n]]
-        require(not mismatches,"Historical round-trip differs: "+repr(mismatches[:10]))
+        verify_roundtrip(a,b,diagnostics)
         return dict(schema=1,status="PASS",target_dex=target,classes=len(a),
                     historical_sha256=sha(historical.read_bytes()),roundtrip_sha256=sha(result.read_bytes()))
 
@@ -239,11 +263,12 @@ def main():
     a.add_argument("classpath")
     for name in ("control_out","patched_out"):a.add_argument(name,type=Path)
     p0=s.add_parser("preflight");p0.add_argument("historical",type=Path);p0.add_argument("classpath")
+    p0.add_argument("--diagnostics-dir",type=Path)
     b=s.add_parser("compare")
     for name in ("historical","control","patched"):b.add_argument(name,type=Path)
     args=p.parse_args()
     try:
-        if args.command=="preflight": result=preflight(args.historical,args.classpath)
+        if args.command=="preflight": result=preflight(args.historical,args.classpath,args.diagnostics_dir)
         elif args.command=="repack": result=repack(args.historical,args.stock,args.patched,args.classpath,args.control_out,args.patched_out)
         else: result=compare(args.historical,args.control,args.patched)
         print(json.dumps(result,indent=2))

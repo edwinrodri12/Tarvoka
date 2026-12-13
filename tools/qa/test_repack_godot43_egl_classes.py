@@ -1,5 +1,6 @@
 """Host-only class splice contract fixtures."""
 import io
+import json
 import struct
 import tempfile
 import unittest
@@ -45,6 +46,37 @@ class SpliceTests(unittest.TestCase):
             gl.verify_group({name:base},{name:base},{name:patched.replace(b"run()V",b"run()I")},{cls})
         with self.assertRaisesRegex(ValueError,"marker"):
             gl.verify_group({name:base},{name:base},{name:base+b"# no marker"},{cls})
+
+    def test_roundtrip_preserves_exact_difference_and_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest=Path(tmp)/"diagnostics";name="org/example/GLUtils.smali"
+            old=b"    const/4 v0, 0x0\n";new=b"    const/4 v0, 0x1\n"
+            gl.verify_roundtrip({name:old},{name:old},dest)
+            self.assertFalse(dest.exists())
+            with self.assertRaisesRegex(ValueError,"Historical round-trip differs"):
+                gl.verify_roundtrip({name:old},{name:new},dest)
+            row=json.loads((dest/"report.json").read_text())
+            self.assertEqual(row["status"],"FAIL")
+            item=row["mismatches"][0]
+            self.assertEqual(item["name"],name)
+            self.assertEqual(item["before_sha256"],gl.sha(old))
+            self.assertEqual(item["after_sha256"],gl.sha(new))
+            self.assertEqual((dest/(item["stem"]+".before.smali")).read_bytes(),old)
+            self.assertEqual((dest/(item["stem"]+".after.smali")).read_bytes(),new)
+            delta=(dest/(item["stem"]+".diff")).read_bytes()
+            self.assertIn(b"-    const/4 v0, 0x0",delta)
+            self.assertIn(b"+    const/4 v0, 0x1",delta)
+            self.assertEqual(item["diff_sha256"],gl.sha(delta))
+
+    def test_roundtrip_class_inventory_still_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest=Path(tmp)/"diagnostics"
+            with self.assertRaisesRegex(ValueError,"inventory changed"):
+                gl.verify_roundtrip({"old.smali":b"old"},{"new.smali":b"new"},dest)
+            row=json.loads((dest/"report.json").read_text())
+            self.assertEqual(row["removed"],["old.smali"])
+            self.assertEqual(row["added"],["new.smali"])
+            self.assertEqual(row["mismatches"],[])
 
     def test_write_keeps_other_dex_and_original_native(self):
         with tempfile.TemporaryDirectory() as tmp:
