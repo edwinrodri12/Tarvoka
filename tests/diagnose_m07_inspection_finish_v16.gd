@@ -165,6 +165,60 @@ func bounds_in(part:MeshInstance3D,ancestor:Node3D)->AABB:
 # The native macro review showed an oversimplified radar and periodic
 # smoke grain. Require mounted, sealed components on the original pivot
 # and shared, soft alpha texture instead of relying on a screenshot alone.
+# Use actual original lower-hull vertices to reconstruct each full-width
+# side plane. This is independent of Finish.lower_width's station table.
+func side_at(stations:Array,sections:Dictionary,z:float)->Vector2:
+    for i in range(1,stations.size()):
+        if z<=float(stations[i])+0.000001:
+            var a:float=stations[i-1]
+            var b:float=stations[i]
+            var p:Vector2=sections[a]
+            var q:Vector2=sections[b]
+            return p.lerp(q,clampf(inverse_lerp(a,b,z),0.0,1.0))
+    return sections[stations[-1]]
+
+func check_lower_hull_details(candidate:Node3D)->void:
+    var ship:Node3D=candidate.get_node("Buque")
+    var hull:MeshInstance3D=ship.get_node("CascoBiselado")
+    var group:Node3D=ship.get_node("AcabadoInspeccionV16")
+    var sections:Dictionary={}
+    for v in hull.mesh.get_faces():
+        var row:Vector2=sections.get(v.z,Vector2(0.0,INF))
+        row.x=maxf(row.x,absf(v.x))
+        row.y=minf(row.y,v.y)
+        sections[v.z]=row
+    var stations:Array=sections.keys()
+    stations.sort()
+    check(stations.size()==6,"actual lower hull stations")
+    for side in [-1,1]:
+        var strake:MeshInstance3D=group.get_node("CinturonCascoV16_%d"%side)
+        closed(strake,44)
+        var parts:Array[MeshInstance3D]=[strake]
+        for i in range(5):
+            var pad:MeshInstance3D=group.get_node("PlacaCascoV16_%d_%d"%[side,i])
+            closed(pad,20 if i==0 else 12)
+            parts.append(pad)
+            var pad_bounds:AABB=bounds_in(pad,ship)
+            for j in [-1,1]:
+                var bolt:MeshInstance3D=group.get_node("PernoCascoV16_%d_%d_%d"%[side,i,j])
+                var bounds:AABB=bounds_in(bolt,ship)
+                check(bounds.intersects(pad_bounds),"actual fastener touches its reinforcement")
+                var profile:Vector2=side_at(stations,sections,bolt.position.z)
+                check(absf(absf(bolt.position.x)-profile.x-0.017)<0.00001,"bolt follows actual hull station")
+        for part in parts:
+            var inner:int=0
+            var outer:int=0
+            for v in part.mesh.get_faces():
+                var section:Vector2=side_at(stations,sections,v.z)
+                var delta:float=absf(v.x)-section.x
+                check(v.y>=section.y+0.10-0.00001 and v.y<=0.395+0.00001,"reinforcement mounted on full-width hull plane")
+                check(delta>=-0.00402 and delta<=0.02702,"bounded lower hull reinforcement")
+                if delta< -0.003:
+                    inner+=1
+                if delta>0.009:
+                    outer+=1
+            check(inner>0 and outer>0,"actual lower hull fitting intersects solid and projects out")
+
 func check_review_corrections(candidate:Node3D)->void:
     var ship:Node3D=candidate.get_node("Buque")
     var radar:Node3D=ship.get_node("Radar")
@@ -449,6 +503,7 @@ func _run()->void:
                 check_mechanisms(candidate)
                 check_fitted_parts(candidate)
                 check_review_corrections(candidate)
+                check_lower_hull_details(candidate)
                 var original_pose:Dictionary=complete_pose(candidate)
                 for stage in [1,2,3,4]:
                     check(Art.set_damage(candidate,stage,0.5 if stage==4 else 0.0),"damage state")
