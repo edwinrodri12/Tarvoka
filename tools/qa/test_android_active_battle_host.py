@@ -8,6 +8,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from PIL import Image, ImageDraw
+
 import android_active_battle_lifecycle as qa
 
 
@@ -45,6 +47,7 @@ class FakeDevice:
         self.commands = []
         self.points = {(str(round(2280*x)), str(round(1080*y))): name
                        for name, (x,y) in ref['points'].items()}
+        self.points[tuple(map(str,qa.ANDROID_2D_MENU))] = 'menu_after_first'
 
     def string(self, *args):
         self.commands.append(args)
@@ -88,6 +91,8 @@ class FakeDevice:
 
     def adb(self, *args):
         self.commands.append(args)
+        if args == ('exec-out', 'screencap', '-p'):
+            return b'fake-screen-' + self.screen.encode()
         if args[:4] == ('exec-out', 'run-as', qa.PKG, 'cat'):
             name = args[4].split('/')[-1]
             if name not in self.files:
@@ -161,6 +166,7 @@ class ActiveHostTests(unittest.TestCase):
             good = {'width':2280,'height':1080}
             with patch.object(qa,'focus'), patch.object(qa,'adb',return_value=b'fake-png'), \
                  patch.object(qa,'inspect',return_value=good), \
+                 patch.object(qa,'surface_evidence',return_value={'map_green':.5,'battle_title_gold':.04}), \
                  patch.object(qa,'difference_fraction',side_effect=[.2,.01,.2,.2]), \
                  patch.object(qa.time,'monotonic',clock.monotonic), patch.object(qa.time,'sleep',clock.sleep):
                 path = qa.await_frame(root,'stage','111',root/'ref.png',changed=True)
@@ -186,6 +192,42 @@ class ActiveHostTests(unittest.TestCase):
                 self.assertEqual(qa.wait_save(qa.AUTO,expected,root,'save'),data)
             self.assertEqual((root/'save.json').read_bytes(),data)
 
+    def test_snapshot_rejects_cat_output_and_non_object_json(self):
+        for bad in (b'', b'cat: file not found', b'[]', b'null', b'0', b' '*262145):
+            with self.subTest(data=bad[:24]), patch.object(qa,'adb',return_value=bad):
+                with self.assertRaises(ValueError): qa.snapshot(qa.MANUAL)
+        good=encoded(reference()['after_first'])
+        with patch.object(qa,'adb',return_value=good):
+            self.assertEqual(qa.snapshot(qa.MANUAL),good)
+
+    def test_real_archive_surface_measurements_reject_both_battle_cameras(self):
+        # Measurements from the actual failed run 49049584752, artifact
+        # 16649231467. In particular the alleged "command" was the 3D map.
+        for green,title,end,left in ((.6224305556,.0772222222,.0990277778,.0465972222),
+                                    (.4407638889,.0334027778,.0375694444,.0026388889)):
+            marks=dict(map_green=green,battle_title_gold=title,battle_end_gold=end,left_title_gold=left)
+            qa.require_surface('battle-first',marks)
+            with self.assertRaisesRegex(ValueError,'Command identity missing'):
+                qa.require_surface('command',marks)
+
+    def test_pixel_surface_probe_detects_training_map(self):
+        with tempfile.TemporaryDirectory() as temp:
+            p=Path(temp)/'image.png'
+            image=Image.new('RGB',(2280,1080),(10,25,40))
+            draw=ImageDraw.Draw(image)
+            draw.rectangle((600,200,1700,850),fill=(66,110,75))
+            draw.rectangle((1000,20,1300,70),fill=(241,213,140))
+            image.save(p)
+            marks=qa.surface_evidence(p)
+            qa.require_surface('battle-first',marks)
+            with self.assertRaises(ValueError): qa.require_surface('command',marks)
+            image=Image.new('RGB',(2280,1080),(10,25,40))
+            ImageDraw.Draw(image).rectangle((30,20,550,50),fill=(241,213,140))
+            image.save(p)
+            marks=qa.surface_evidence(p)
+            qa.require_surface('command',marks)
+            with self.assertRaises(ValueError): qa.require_surface('battle-first',marks)
+
     def exercise(self, fault=None, message=None):
         ref=reference(); device=FakeDevice(ref,fault); clock=Clock()
         with tempfile.TemporaryDirectory() as temp:
@@ -204,6 +246,12 @@ class ActiveHostTests(unittest.TestCase):
                     self.assertEqual(receipt['cold_pid'],'333')
                     self.assertEqual(receipt['saves']['manual'],hashlib.sha256(encoded(ref['after_first'])).hexdigest())
                     self.assertEqual(receipt['saves']['third'],hashlib.sha256(encoded(ref['after_third'])).hexdigest())
+                    menu = json.loads((out/'menu_after_first-tap.json').read_text())
+                    self.assertEqual(menu['physical'],list(qa.ANDROID_2D_MENU))
+                    self.assertNotEqual(menu['physical'],[round(ref['points']['menu_after_first'][0]*2280),
+                                                         round(ref['points']['menu_after_first'][1]*1080)])
+                    self.assertEqual((out/'menu_after_first-before-tap.png').read_bytes(),b'fake-screen-battle')
+                    self.assertEqual((out/'menu_after_first-after-tap.png').read_bytes(),b'fake-screen-command')
             if fault in ('physical','preinstalled'):
                 self.assertFalse(any(c[0]=='install' for c in device.commands))
             self.assertFalse(any(c[:3]==('shell','pm','clear') or c[0]=='uninstall' for c in device.commands))

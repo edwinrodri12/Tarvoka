@@ -354,7 +354,7 @@ func _restart_confirmed() -> void:
 
 func _back() -> void:
     get_tree().set_meta("tarvoka_return_to_story",7 if mission.get("status") == "completed" else 6)
-    get_tree().change_scene_to_file("res://scenes/Main.tscn")
+    get_tree().change_scene_to_file.call_deferred("res://scenes/Main.tscn")
 
 func _refresh() -> void:
     var started: bool = not mission.is_empty()
