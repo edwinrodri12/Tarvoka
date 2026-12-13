@@ -126,6 +126,29 @@ func check_glazing(original:Node3D,candidate:Node3D)->void:
         check(im.get_pixel(off+4,60).get_luminance()<im.get_pixel(off+64,60).get_luminance(),"darker glass perimeter")
     check(Surface._weather("hull",0,60,119).x<Surface._weather("hull",0,60,60).x,"weathered hull edge darker")
     check(Surface._weather("deck",2,60,60).y<Surface._weather("deck",2,0,60).y,"deck traffic wear roughness contrast")
+    # Verify the authored low-frequency detail independently of atlas
+    # reconstruction (which deliberately uses the same weather function).
+    var hull_join:Vector2=Surface._plate_detail("hull",0,21,40)
+    var hull_lip:Vector2=Surface._plate_detail("hull",0,19,40)
+    var armor_join:Vector2=Surface._plate_detail("armor",1,39,40)
+    var armor_lip:Vector2=Surface._plate_detail("armor",1,37,40)
+    var deck_track:Vector2=Surface._plate_detail("deck",2,38,60)
+    check(hull_join.x < -0.06 and hull_join.y>0.03 and hull_lip.x>0.02 and hull_lip.y < -0.03,"readable welded hull join and adjacent metal lip")
+    check(armor_join.x < -0.06 and armor_join.y>0.03 and armor_lip.x>0.02 and armor_lip.y < -0.03,"readable superstructure join and lip")
+    check(Surface._plate_detail("hull",0,30,40)==Vector2.ZERO,"unpainted hull field between joins")
+    check(deck_track.x < -0.12 and deck_track.y < -0.05 and Surface._plate_detail("deck",2,60,60)==Vector2.ZERO,"broad top-deck traffic contrast with clean central field")
+    var deck_perimeter:Vector2=Surface._plate_detail("deck",2,4,60)
+    var deck_joint:Vector2=Surface._plate_detail("deck",2,60,30)
+    var side_track:Vector2=Surface._plate_detail("deck",0,38,60)
+    check(deck_perimeter.x < -0.05 and deck_perimeter.y > 0.03,"top-deck perimeter grime")
+    check(deck_joint.x < -0.08 and deck_joint.y > 0.04,"transverse service plate joint")
+    check(side_track.x > -0.0361 and side_track.x < -0.02,"side atlas retains restrained previous wear")
+    # Check the actual quantized top-face atlas, not just the float formula.
+    var deck_maps:Array[ImageTexture]=Surface._texels("deck")
+    var deck_image:Image=deck_maps[0].get_image()
+    var clean:float=deck_image.get_pixel(256+4+60,4+60).r
+    var lane:float=deck_image.get_pixel(256+4+38,4+60).r
+    check(clean-lane>0.055,"actual deck albedo retains service lane contrast")
 
 func check_surface_finish(original:Node3D,candidate:Node3D)->void:
     check(candidate.get_meta("m07_uv_finish_candidate","")=="1.6","actual UV finish applied")

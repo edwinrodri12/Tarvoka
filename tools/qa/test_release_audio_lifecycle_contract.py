@@ -24,6 +24,8 @@ EXACT = {
     "tests/test_engine_legal_notices.gd",
     "tools/qa/check_android_menu_identity.py",
     "tools/qa/test_check_android_menu_identity.py",
+    "tools/qa/check_android_menu_hud_clear.py",
+    "tools/qa/test_check_android_menu_hud_clear.py",
     "tools/qa/test_release_audio_lifecycle_contract.py", WORKFLOW,
 }
 
@@ -41,6 +43,15 @@ class IntegrationContract(unittest.TestCase):
             'python tools/qa/check_android_menu_identity.py "archive/$mode" --settings-layout audio-v1 > "evidence/$mode-menu-identity.json"',
         ])
         self.assertIn('cmp "evidence/$mode-menu-identity.json" "archive/$mode/menu-identity.json"', self.lines)
+
+    def test_both_hud_clearance_gates_use_the_same_explicit_layout(self):
+        commands = [line for line in self.lines
+                    if re.match(r"python3? tools/qa/check_android_menu_hud_clear\.py ", line)]
+        self.assertEqual(commands, [
+            "python3 tools/qa/check_android_menu_hud_clear.py artifacts/android_playable --settings-layout audio-v1 | tee artifacts/android_playable/menu-hud-clear.json",
+            'python tools/qa/check_android_menu_hud_clear.py "archive/$mode" --settings-layout audio-v1 > "evidence/$mode-menu-hud-clear.json"',
+        ])
+        self.assertIn('cmp "evidence/$mode-menu-hud-clear.json" "archive/$mode/menu-hud-clear.json"', self.lines)
 
     def test_receipt_pins_all_integrated_sources(self):
         receipt = [line for line in self.lines if line.startswith("sha256sum ")
@@ -78,6 +89,7 @@ class IntegrationContract(unittest.TestCase):
         check = "python3 tools/qa/test_release_audio_lifecycle_contract.py"
         self.assertEqual(self.lines.count(check), 1)
         self.assertLess(self.source.index(check), self.source.index("Export actual playable Main scene"))
+        self.assertLess(self.source.index("python3 tools/qa/test_check_android_menu_hud_clear.py"), self.source.index("Export actual playable Main scene"))
 
 
 if __name__ == "__main__":
