@@ -50,6 +50,54 @@ static func _height(kind:String,zone:int,x:int,y:int)->float:
 # Continuous restrained paint wear, not faction-specific camouflage.
 # Values are shared by all faction colors, and do not change geometry.
 # Return albedo and roughness offsets; the height atlas remains intact.
+
+# Candidate successor: make welded plates legible at tactical viewing size
+# using only the existing atlas pixels. The relief, UVs and triangle budget
+# are unchanged. Narrow dark joins have an adjacent light metal lip; deck
+# lanes gain restrained longitudinal wear without painting over faction color.
+static func _plate_detail(kind:String,zone:int,x:int,y:int)->Vector2:
+    var u:float=float(x)/119.0
+    var v:float=float(y)/119.0
+    if kind=="deck":
+        # The top faces use a broad service-wear footprint that survives
+        # downsampling: two traffic lanes, restrained perimeter grime and
+        # two transverse plate joints. Keep side-facing tiles unchanged.
+        if zone==2:
+            var distance:float=minf(absf(u-0.32),absf(u-0.68))
+            var lanes:float=1.0-smoothstep(0.028,0.105,distance)
+            var traffic:float=lanes*(0.82+0.18*cos(TAU*(v*2.2+0.17)))
+            var perimeter:float=1.0-smoothstep(0.025,0.12,minf(u,1.0-u))
+            var joint:float=maxf(_ridge(v,0.25,0.016),_ridge(v,0.75,0.016))
+            return Vector2(-0.16*traffic-0.055*perimeter-0.095*joint,
+                -0.075*traffic+0.04*perimeter+0.045*joint)
+        var tracks:float=maxf(_ridge(u,0.32,0.065),_ridge(u,0.68,0.065))
+        var wear:float=tracks*(0.65+0.35*cos(TAU*(v*2.2+0.17)))
+        # Worn tracks retain their roughness response but use a restrained
+        # darker albedo. Brightening the already light tread clips detail.
+        return Vector2(-0.036*wear,-0.045*wear)
+    var seam:float=0.0
+    var lip:float=0.0
+    # Scalar evaluation avoids allocating a typed array for every texel.
+    if zone==0:
+        var stagger:float=0.035 if v>0.55 else 0.0
+        if kind=="hull":
+            seam=maxf(maxf(_ridge(u,0.18+stagger,0.017),_ridge(u,0.39+stagger,0.017)),
+                maxf(_ridge(u,0.63+stagger,0.017),_ridge(u,0.84+stagger,0.017)))
+            lip=maxf(maxf(_ridge(u,0.18+stagger-0.021,0.012),_ridge(u,0.39+stagger-0.021,0.012)),
+                maxf(_ridge(u,0.63+stagger-0.021,0.012),_ridge(u,0.84+stagger-0.021,0.012)))
+        else:
+            seam=maxf(_ridge(u,0.29+stagger,0.017),_ridge(u,0.71+stagger,0.017))
+            lip=maxf(_ridge(u,0.29+stagger-0.021,0.012),_ridge(u,0.71+stagger-0.021,0.012))
+    elif zone==1:
+        seam=maxf(_ridge(u,0.33,0.017),_ridge(u,0.67,0.017))
+        lip=maxf(_ridge(u,0.33-0.021,0.012),_ridge(u,0.67-0.021,0.012))
+    if zone==0 or zone==2:
+        var center:float=0.55 if zone==0 else 0.50
+        seam=maxf(seam,_ridge(v,center,0.017))
+        lip=maxf(lip,_ridge(v,center-0.021,0.012))
+    var runoff:float=0.0 if zone==2 else pow(0.5+0.5*sin(TAU*(u*11.3+float(zone)*0.31)),12.0)*smoothstep(0.35,0.92,v)
+    return Vector2(-0.085*seam+0.048*lip-0.032*runoff,0.045*seam-0.055*lip+0.024*runoff)
+
 static func _weather(kind:String,zone:int,x:int,y:int)->Vector2:
     var u:float=float(x)/119.0
     var v:float=float(y)/119.0
@@ -57,13 +105,13 @@ static func _weather(kind:String,zone:int,x:int,y:int)->Vector2:
     if kind=="deck":
         var traffic:float=1.0-smoothstep(0.12,0.44,absf(u-0.5))
         var wear:float=traffic*(0.65+0.35*cos(TAU*(v*1.2+0.13)))
-        return Vector2(0.045*wear+0.012*mottling,-0.075*wear)
+        return Vector2(0.045*wear+0.012*mottling,-0.075*wear)+_plate_detail(kind,zone,x,y)
     var edge:float=1.0-smoothstep(0.025,0.12,minf(v,1.0-v))
     var wash:float=smoothstep(0.48,1.0,v) if zone!=2 else 0.0
     var streak:float=pow(0.5+0.5*sin(TAU*(u*8.7+float(zone)*0.27)),8.0)*wash
     var panel:float=0.5+0.5*sin(TAU*(u*2.4+float(zone)*0.19))
     return Vector2(-0.075*edge-0.055*wash-0.045*streak+0.028*mottling+0.025*panel,
-        0.075*edge+0.055*wash+0.035*streak-0.035*panel)
+        0.075*edge+0.055*wash+0.035*streak-0.035*panel)+_plate_detail(kind,zone,x,y)
 
 static func _texels(kind:String)->Array[ImageTexture]:
     if _maps.has(kind):
