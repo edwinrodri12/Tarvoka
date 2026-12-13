@@ -203,8 +203,11 @@ static func _effect_mesh(kind:String,sides:int)->ArrayMesh:
     if _meshes.has(key):
         return _meshes[key] as ArrayMesh
     var smoke:bool=kind=="smoke"
-    var heights:Array[float]=[0.0,.10,.24,.40,.54] if smoke else [0.0,.045,.12,.22]
-    var radii:Array[float]=[.035,.105,.14,.105,.045] if smoke else [.055,.082,.048,.006]
+    var heights:Array[float]=[0.0,.10,.24,.40,.54]
+    var radii:Array[float]=[.035,.105,.14,.105,.045]
+    if not smoke:
+        heights.assign([0.0,.045,.12,.22])
+        radii.assign([.055,.082,.048,.006])
     var rings:Array[PackedVector3Array]=[]
     for j in range(heights.size()):
         var ring:PackedVector3Array=PackedVector3Array()
@@ -373,7 +376,8 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         _part(wake,"Espuma_%d"%side,_wake_mesh(side),foam)
     var damage:Node3D=_group(ship,"Dano")
     var mark:MeshInstance3D=_mount_box(ship,"Marca",0,-.35,.19,.18,.006,_mat(Color("#392f2c"),.97,0))
-    mark.reparent(damage,false)
+    ship.remove_child(mark)
+    damage.add_child(mark)
     var smoke_mat:=_mat(Color.WHITE,.98,0)
     smoke_mat.vertex_color_use_as_albedo=true
     var flame_mat:=_mat(Color.WHITE,.78,0)
