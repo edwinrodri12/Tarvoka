@@ -74,6 +74,18 @@ func _body_public_map()->Dictionary:
     check(before==restored and not restored.is_empty(),"public map exact RGBA restoration")
     check(state==saved,"public map state read-only")
     proof["exact_restore"]=before==restored and not restored.is_empty()
+    # Separate a cross-build discrepancy from reversibility in one live scene.
+    # The independent baseline gate above remains mandatory.
+    proof["cross_build_restore_delta"]=_map_raster(before,restored,view.size,rect_a.merge(rect_b))
+    proof["baseline_transform"]=str(a.transform)
+    proof["candidate_transform"]=str(b.transform)
+    check(Body.toggle(b) and Body.mask(b)==Body.FULL,"same scene reactivation")
+    var again:PackedByteArray=await _body_map_frame(view,"map_body_reactivated")
+    check(Body.toggle(b) and Body.mask(b)==0,"same scene second restoration")
+    var restored_again:PackedByteArray=await _body_map_frame(view,"map_restored_again")
+    proof["same_scene_exact"]=restored==restored_again and not restored_again.is_empty()
+    proof["same_scene_body_exact"]=after==again and not again.is_empty()
+    check(proof["same_scene_exact"] and proof["same_scene_body_exact"],"same scene exact raster replay")
     view.free()
     return proof
 

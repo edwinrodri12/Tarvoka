@@ -1,7 +1,7 @@
 name: TARVOKA Guard molded toe cap
 on:
   push:
-    branches: ['art/guard-toe-cap-20261213']
+    branches: ['art/guard-toe-cap-20261213', 'art/guard-toe-profile-20261213']
     paths:
       - 'scripts/ui/InfantryGuardToeCapReview.gd'
       - 'scripts/ui/InfantryGuardBootUpperReview.gd'
@@ -52,6 +52,11 @@ jobs:
           assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0 and r['native_button'] is True
           assert [x['faction'] for x in r['rows']]==list(range(8))
           assert all(x['poses']==36 and x['damage']==5 and x['triangle_delta']<=0 and x['parts']==2 and len(x['fits'])==2 and x['texture_bytes']==0 for x in r['rows'])
+          if os.environ.get('GITHUB_REF_NAME')=='art/guard-toe-profile-20261213':
+              profiles=r['rows'][0]['profiles']
+              assert set(profiles)=={f'V2_PunteraProtegida_{side}_{boot}' for side in (-1,1) for boot in ('rounded','original')}
+              assert all(v['center']>=.097 and 0<=v['side_peak']<=.0071 and v['highest']>=v['center'] for v in profiles.values())
+              print('PASS measured front profile', profiles)
           for row in r['rows']:
               assert all(f['overhang']>=.02 and f['clearance']>=.00799 and f['sole_overlap']>=.00799 and f['upper_overlap']>=.04499 for f in row['fits'])
               print(row)
