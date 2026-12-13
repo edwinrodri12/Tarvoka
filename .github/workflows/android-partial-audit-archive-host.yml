@@ -1,0 +1,111 @@
+name: TARVOKA archived partial Android matrix replay
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/android-partial-audit-archive-host.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify partial gate fixtures
+        run: |
+          bash -n tools/qa/android_partial_audit.sh
+          python tools/qa/test_android_partial_audit_host.py
+      - name: Checkout exact archived primary matrix source
+        uses: actions/checkout@v4
+        with:
+          ref: f15e9b37d29f455e79b2dee6d50f13db14926a7a
+          path: qa-source
+          persist-credentials: false
+      - name: Retrieve and verify exact archived matrix inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/primary-archives"
+          cd "$RUNNER_TEMP/primary-archives"
+          for id in 16684171717 16685828694 16687499255 16687001343 16687446410 16687143500; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$id.zip"
+          done
+          sha256sum --check <<'SHA'
+          62a147e7570a3b9a565add1409907c0c9215a6047339f91ef4d9220689a297b6  16684171717.zip
+          2ed606b79ee968a711fce07aa5aa8688606d7374959e9db76ef8d0c81eef0b81  16685828694.zip
+          7efc42289b3721a0096d64d16f0790006776f6d54e90a6fa0be3e2ca247eea82  16687499255.zip
+          c722cd2fae00ea7fc99a4954073f54b787ab0e4d3ee9edf501ed1100afbbad98  16687001343.zip
+          7f5dc52cff9e91a989c6ee31477a147a15e38006e5ed85232b6452a138b1f4f4  16687446410.zip
+          95c500fda48c66df1b06991b4aef0c834f33935e9c239cc7b2e5afa9ea0be605  16687143500.zip
+          SHA
+          test "$(git -C "$GITHUB_WORKSPACE/qa-source" rev-parse HEAD)" = f15e9b37d29f455e79b2dee6d50f13db14926a7a
+          test "$(git -C "$GITHUB_WORKSPACE/qa-source" rev-parse 'HEAD^{tree}')" = 35e30acc041b838b583369decfbbc505c183e1f3
+          python - "$GITHUB_WORKSPACE/qa-source/archive" <<'PY'
+          from pathlib import Path, PurePosixPath
+          import shutil, stat, sys, zipfile
+          root = Path(sys.argv[1]); root.mkdir()
+          ids = {'apk':16684171717, 'active-normal':16685828694, 'active-offline':16687499255,
+                 'pending':16687001343, 'pending-back':16687446410, 'menu-audit':16687143500}
+          for scope, ident in ids.items():
+              target = root/scope; target.mkdir()
+              with zipfile.ZipFile(f'{ident}.zip') as z:
+                  entries = z.infolist()
+                  if len(entries) != len({e.filename for e in entries}) or sum(e.file_size for e in entries) > 2*1024**3:
+                      raise SystemExit('Invalid archive inventory: '+scope)
+                  for e in entries:
+                      p = PurePosixPath(e.filename)
+                      if (not p.parts or p.is_absolute() or p.as_posix() != e.filename or '..' in p.parts or '\\' in e.filename
+                              or any(ord(c)<32 for c in e.filename) or e.is_dir() or stat.S_IFMT(e.external_attr >> 16) not in (0, stat.S_IFREG)):
+                          raise SystemExit('Unsafe archived path: '+e.filename)
+                      out = target/p; out.parent.mkdir(parents=True,exist_ok=True)
+                      with z.open(e) as source, out.open('xb') as dest:
+                          shutil.copyfileobj(source,dest)
+                  print(scope, len(entries), 'files with CRC-checked contents')
+          PY
+          cd "$GITHUB_WORKSPACE/qa-source"
+          python tools/qa/android_source_manifest.py verify archive/apk/main-source.sha256
+      - name: Replay historical unsuccessful matrix without passing its global gate
+        run: |
+          set -euo pipefail
+          cd qa-source
+          # Historical upstream active-battle included failure and cancellation.
+          # This host job expects a failed aggregate, never converts runtime to PASS.
+          rc=0
+          BUILD_RESULT=success MENU_RESULT=success ACTIVE_RESULT=failure PENDING_RESULT=success \
+            bash "$GITHUB_WORKSPACE/tools/qa/android_partial_audit.sh" || rc=$?
+          test "$rc" -eq 1
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root=Path('evidence')
+          report=json.loads((root/'audit-status.json').read_text())
+          expected={'menu-handoff':'PASS','active-battle-normal':'FAIL','active-battle-offline':'PASS',
+                    'pending-orders':'PASS','pending-native-back':'PASS'}
+          if report.get('status') != 'FAIL' or report.get('archive_audits') != expected:
+              raise SystemExit('Historical partial audit differs from expected outcomes: '+repr(report))
+          if report.get('upstream') != {'build-once':'success','menu':'success','active-battle':'failure','pending-orders':'success'}:
+              raise SystemExit('Unexpected upstream results')
+          if (root/'active-battle-normal.json').exists() or not (root/'active-battle-normal.failed.txt').is_file():
+              raise SystemExit('Failed normal battle was incorrectly promoted')
+          if 'active-battle-receipt.json' not in (root/'active-battle-normal.log').read_text():
+              raise SystemExit('Expected missing successful runtime receipt not recorded')
+          for name,status in expected.items():
+              if status=='PASS' and json.loads((root/(name+'.json')).read_text()).get('status')!='PASS':
+                  raise SystemExit('Invalid successful case: '+name)
+          print('PASS host regression: four independent archive audits; historical global matrix remains FAIL')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: historical-partial-android-audit
+          path: qa-source/evidence/
+          if-no-files-found: warn
+          retention-days: 14
