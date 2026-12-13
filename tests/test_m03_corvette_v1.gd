@@ -562,6 +562,9 @@ func variant(faction:int,lod:int)->int:
         check(glazing.albedo_texture==null and glazing.albedo_color==Art.GLASS,"tactical glass unchanged")
         var tactical_radar:StandardMaterial3D=(m.get_node("Buque/Radar/Panel") as MeshInstance3D).material_override
         check(tactical_radar.albedo_texture==null and tactical_radar.roughness_texture==null and not tactical_radar.normal_enabled,"tactical radar unchanged")
+        for side in [-1,1]:
+            var tactical_housing:StandardMaterial3D=(m.get_node("Buque/CajonServicio_%d"%side) as MeshInstance3D).material_override
+            check(tactical_housing.albedo_texture==null and tactical_housing.roughness_texture==null and not tactical_housing.normal_enabled,"tactical housing unchanged")
         check((bridge.material_override as StandardMaterial3D).albedo_texture==null and (m.get_node("Buque/SoporteMastil") as MeshInstance3D).material_override.albedo_texture==null,"tactical bridge and mast materials unchanged")
         if lod==8:
             var vent:StandardMaterial3D=(m.get_node("Buque/Respiradero_-1_0") as MeshInstance3D).material_override
@@ -573,6 +576,26 @@ func variant(faction:int,lod:int)->int:
         var aft_deck:MeshInstance3D=m.get_node("Buque/CubiertaPopa")
         var deck_image:Image=deck_mat.albedo_texture.get_image()
         check(deck_image.get_pixel(64,12).v<deck_image.get_pixel(56,12).v,"authored deck tile seam")
+        var housing_left:MeshInstance3D=m.get_node("Buque/CajonServicio_-1")
+        var housing_right:MeshInstance3D=m.get_node("Buque/CajonServicio_1")
+        var housing_mat:=housing_left.material_override as StandardMaterial3D
+        var housing_equipment:StandardMaterial3D=(m.get_node("Buque/Puente") as MeshInstance3D).material_override
+        var housing_grille:StandardMaterial3D=(m.get_node("Buque/AcabadoNavalV16/RejillaServicio_-1_0") as MeshInstance3D).material_override
+        check(housing_left.mesh==housing_right.mesh and housing_mat==housing_right.material_override and housing_mat!=housing_grille and housing_mat!=housing_equipment,"shared pair UV resource, isolated model-local coating")
+        check(housing_mat.albedo_color==housing_grille.albedo_color and housing_mat.albedo_texture==housing_equipment.albedo_texture and housing_mat.roughness_texture==housing_equipment.roughness_texture and housing_mat.normal_texture==housing_equipment.normal_texture,"original tint and existing equipment maps")
+        check(not housing_mat.uv1_triplanar and housing_mat.uv1_scale==Vector3.ONE and not housing_mat.texture_repeat and housing_mat.normal_enabled,"housing padded UV finish")
+        check(is_equal_approx(housing_mat.roughness,0.94) and is_equal_approx(housing_mat.metallic,0.10) and is_equal_approx(housing_mat.normal_scale,0.30),"exact diagnosed material values")
+        var housing_arrays:Array=housing_left.mesh.surface_get_arrays(0)
+        var housing_uv:PackedVector2Array=housing_arrays[Mesh.ARRAY_TEX_UV]
+        var housing_normals:PackedVector3Array=housing_arrays[Mesh.ARRAY_NORMAL]
+        var housing_tangents:PackedFloat32Array=housing_arrays[Mesh.ARRAY_TANGENT]
+        check(housing_uv.size()==180 and housing_normals.size()==180 and housing_tangents.size()==720,"complete housing UV basis")
+        for j in range(housing_uv.size()):
+            var cell:float=fposmod(housing_uv[j].x*384.0,128.0)
+            check(housing_uv[j].is_finite() and cell>=3.999 and cell<=124.001 and housing_uv[j].y>=3.999/128.0 and housing_uv[j].y<=124.001/128.0,"padded housing UV coordinates")
+            if j<housing_normals.size() and j*4+3<housing_tangents.size():
+                var tangent:=Vector3(housing_tangents[j*4],housing_tangents[j*4+1],housing_tangents[j*4+2])
+                check(tangent.is_finite() and absf(tangent.length()-1.0)<0.01 and absf(tangent.dot(housing_normals[j]))<0.01 and is_equal_approx(absf(housing_tangents[j*4+3]),1.0),"valid housing tangent basis")
         var shared_drain:Texture2D=null
         for side in [-1,1]:
             closed(m.get_node("Buque/CajonServicio_%d"%side),60,0.001)
@@ -966,7 +989,7 @@ func muzzle_closeup(view:SubViewport,cam:Camera3D,model:Node3D)->void:
         check(image.save_png(folder+"/muzzle_%d.png"%i)==OK,"save actual muzzle closeup")
     check(hashes.size()==3,"three actual macro rasters")
     if failures==0:
-        print("PASS M03 V1.38 muzzle: assembled depth rays, four rim quadrants and three actual macro rasters")
+        print("PASS M03 V1.39 muzzle: assembled depth rays, four rim quadrants and three actual macro rasters")
 
 func _run()->void:
     for faction in range(-1,8):
@@ -993,6 +1016,12 @@ func _run()->void:
     var radar_mat_a:=radar_a.material_override as StandardMaterial3D
     var radar_mat_b:=radar_b.material_override as StandardMaterial3D
     check(radar_a.mesh==radar_b.mesh and radar_mat_a!=radar_mat_b,"radar UV geometry cached, materials isolated")
+    var housing_a:MeshInstance3D=first.get_node("Buque/CajonServicio_-1")
+    var housing_b:MeshInstance3D=second.get_node("Buque/CajonServicio_-1")
+    var housing_mat_a:=housing_a.material_override as StandardMaterial3D
+    var housing_mat_b:=housing_b.material_override as StandardMaterial3D
+    check(housing_a.mesh==housing_b.mesh and housing_mat_a!=housing_mat_b,"housing cached geometry and per-model material isolation")
+    check(housing_mat_a.albedo_texture==housing_mat_b.albedo_texture and housing_mat_a.roughness_texture==housing_mat_b.roughness_texture and housing_mat_a.normal_texture==housing_mat_b.normal_texture,"housing shared cached maps across factions")
     check(radar_mat_a.albedo_texture==radar_mat_b.albedo_texture and radar_mat_a.roughness_texture==radar_mat_b.roughness_texture and radar_mat_a.normal_texture==radar_mat_b.normal_texture,"radar shares cached maps across factions")
     check(roof_mat_a.albedo_texture==roof_mat_b.albedo_texture and roof_mat_a.roughness_texture==roof_mat_b.roughness_texture and roof_mat_a.normal_texture==roof_mat_b.normal_texture,"three dedicated roof maps cached across factions")
 
@@ -1082,7 +1111,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.38","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.39","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -1142,5 +1171,5 @@ func _run()->void:
     await muzzle_closeup(view,cam,model)
     view.free()
     if failures==0:
-        print("PASS M03 V1.38: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.39: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)

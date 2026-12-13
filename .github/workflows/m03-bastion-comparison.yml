@@ -6,7 +6,7 @@ on:
       - 'tests/test_m03_bastion_comparison.gd'
       - '.github/workflows/m03-bastion-comparison.yml'
   push:
-    branches: [main, qa/m03-bastion-actual-comparison-20261206, art/m03-v17-silhouette-and-effects-20261206, art/m03-v18-integrated-hull-20261206, art/m03-v19-soft-smoke-20261206, art/m03-v110-sculpted-superstructure-20261206, art/m03-v111-structural-damage-20261206, art/m03-v112-flame-finish-20261206, qa/m03-bastion-damage-comparison-20261206, art/m03-v113-deck-materials-20261206, art/m03-v114-sculpted-turret-and-relief-20261206, art/m03-v115-impact-finish-20261206, art/m03-v116-raked-stem-20261206, art/m03-v117-layered-blast-20261206, art/m03-v118-hull-uv-weathering-20261206, art/m03-v119-raked-cabin-fairleads-20261206, art/m03-v121-compact-fasteners-exhausts-20261206, art/m03-v122-continuous-hull-normals-20261206, art/m03-v123-consolidated-20261206, art/m03-v129-bridge-mast-panels-20261206, art/m03-v130-hull-contact-20261206, integration/m03-v130-cache-staged-20261207, art/m03-v131-exhaust-finish-20261207, art/m03-v132-satin-hardware-20261207, art/m03-v138-radar-uv-finish-20261209]
+    branches: [main, qa/m03-bastion-actual-comparison-20261206, art/m03-v17-silhouette-and-effects-20261206, art/m03-v18-integrated-hull-20261206, art/m03-v19-soft-smoke-20261206, art/m03-v110-sculpted-superstructure-20261206, art/m03-v111-structural-damage-20261206, art/m03-v112-flame-finish-20261206, qa/m03-bastion-damage-comparison-20261206, art/m03-v113-deck-materials-20261206, art/m03-v114-sculpted-turret-and-relief-20261206, art/m03-v115-impact-finish-20261206, art/m03-v116-raked-stem-20261206, art/m03-v117-layered-blast-20261206, art/m03-v118-hull-uv-weathering-20261206, art/m03-v119-raked-cabin-fairleads-20261206, art/m03-v121-compact-fasteners-exhausts-20261206, art/m03-v122-continuous-hull-normals-20261206, art/m03-v123-consolidated-20261206, art/m03-v129-bridge-mast-panels-20261206, art/m03-v130-hull-contact-20261206, integration/m03-v130-cache-staged-20261207, art/m03-v131-exhaust-finish-20261207, art/m03-v132-satin-hardware-20261207, qa/m03-v139-tactical-bastion-20261210]
     paths:
       - 'scripts/ui/M03CorvetteV1.gd'
       - 'tests/test_m03_bastion_comparison.gd'
@@ -45,6 +45,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: m03-v138-radar-uv-comparison
+          name: m03-v139-radar-uv-comparison
           path: build/qa/m03-bastion/
           retention-days: 14
