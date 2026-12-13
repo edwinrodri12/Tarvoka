@@ -128,3 +128,12 @@ class PostgresStore:
 
     def list_inbox(self, actor_id, kind, after=None):
         return self._call("SELECT tarvoka_online.list_inbox(%s::uuid,%s,%s::uuid)", (actor_id, kind, after))
+
+    def get_profile(self, actor):
+        return self._call("SELECT tarvoka_online.get_profile(%s::uuid)", (actor,))
+
+    def register_profile(self, actor, handle, discoverable):
+        return self._call("SELECT tarvoka_online.register_profile(%s::uuid,%s,%s::boolean)", (actor, handle, discoverable))
+
+    def lookup_profile(self, actor, handle):
+        return self._call("SELECT tarvoka_online.lookup_profile(%s::uuid,%s)", (actor, handle))
