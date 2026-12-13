@@ -34,7 +34,8 @@ jobs:
           set -euo pipefail
           mkdir -p build/qa/guard-final-art-terminal
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          sha256sum scripts/ui/InfantryGuard*.gd scripts/ui/InfantryFamilyV1.gd scripts/ui/InfantrySculptFinishV2.gd scripts/ui/UnitModels3D.gd scripts/ui/BastionStudioAdapter.gd tests/test_guard*.gd .github/workflows/guard-final-art-terminal-qa.yml > build/qa/guard-final-art-terminal/source.sha256
+          python3 -m unittest discover -s tools -p test_audit_guard_shoulder_raster.py -v
+          sha256sum tools/audit_guard_shoulder_raster.py tools/test_audit_guard_shoulder_raster.py scripts/ui/InfantryGuard*.gd scripts/ui/InfantryFamilyV1.gd scripts/ui/InfantrySculptFinishV2.gd scripts/ui/UnitModels3D.gd scripts/ui/BastionStudioAdapter.gd tests/test_guard*.gd .github/workflows/guard-final-art-terminal-qa.yml > build/qa/guard-final-art-terminal/source.sha256
           timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/guard-final-art-terminal/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/guard-final-art-terminal/import.log; then exit 1; fi
       - name: Terminal visual rig and eight faction grip
@@ -54,7 +55,13 @@ jobs:
           timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_guard_shoulder_review.gd 2>&1 | tee build/qa/guard-shoulder-review/native.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/guard-shoulder-review/native.log; then exit 1; fi
           grep -Fq 'PASS GUARD CURVED SHOULDER REVIEW' build/qa/guard-shoulder-review/native.log
+      - name: Independently decode localized shoulder replay
+        if: ${{ !cancelled() && steps.import.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          python3 tools/audit_guard_shoulder_raster.py build/qa/guard-shoulder-review --source "$GITHUB_SHA" | tee build/qa/guard-shoulder-review/raster-audit.json
       - name: Twelve layers and terminal state on same full actor
+        if: ${{ !cancelled() && steps.import.outcome == 'success' }}
         run: |
           set -euo pipefail
           export TARVOKA_QA_SOURCE="$GITHUB_SHA"
