@@ -46,7 +46,7 @@ func can_order() -> bool:
     return not _match_id.is_empty() and not _refresh_required and _pending.is_empty() and not _view.is_empty() and _view["active_seat"]==_seat and _view["winner"]==-1 and _view["revision"]<Protocol.MAX_REVISION
 
 func accept_view(context: Dictionary, reply: Dictionary) -> bool:
-    if context!=view_request() or _match_id.is_empty() or not Protocol.exact(reply,["ok","view"]) or reply.get("ok")!=true or not reply["view"] is Dictionary:
+    if context!=view_request() or _match_id.is_empty() or not Protocol.exact(reply,["ok","view"]) or not (reply.get("ok") is bool and reply["ok"]) or not reply["view"] is Dictionary:
         return false
     var next: Dictionary=reply["view"]
     if not validate_view(next,_seat):
@@ -78,7 +78,7 @@ func accept_receipt(context: Dictionary, reply: Dictionary) -> bool:
     if _pending.is_empty() or context!=_pending:
         return false
     var expected := int(_pending["order"]["revision"])+1
-    if Protocol.exact(reply,["ok","code","revision"]) and reply.get("ok")==true and reply.get("code")=="accepted" and Protocol.whole(reply.get("revision"),expected,expected):
+    if Protocol.exact(reply,["ok","code","revision"]) and reply.get("ok") is bool and reply["ok"] and reply.get("code")=="accepted" and Protocol.whole(reply.get("revision"),expected,expected):
         _ack_revision=expected
         _pending={}
         _uncertain=false
@@ -89,13 +89,16 @@ func accept_receipt(context: Dictionary, reply: Dictionary) -> bool:
     # Retry exact request after authentication/network recovery; the server
     # can return its durable accepted receipt.
     var code: Variant=reply.get("code")
-    if not _uncertain and reply.get("ok")==false and code in ["invalid_order","illegal_order","invalid_request","stale_revision","not_available"]:
+    if not _uncertain and reply.get("ok") is bool and not reply["ok"] and code in ["invalid_order","illegal_order","invalid_request","stale_revision","not_available"]:
         _pending={}
         _refresh_required=true
         return true
     _uncertain=true
     _refresh_required=true
     return false
+
+func require_refresh() -> void:
+    _refresh_required=true
 
 func mark_interrupted() -> void:
     if not _pending.is_empty():
