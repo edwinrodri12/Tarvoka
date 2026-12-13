@@ -317,6 +317,7 @@ var g16_360_panel: VBoxContainer
 var _g16_review_tween: Tween = null
 var _g16_review_focus: String = "general"
 var _infantry_tween: Tween
+var _guard_motion_serial:int=0
 var _medic_motion_receipt_key: Vector3i=Vector3i(-1,-1,-1)
 var _engineer_v6_tween: Tween = null
 var _g11_animation: String = ""
@@ -2930,9 +2931,8 @@ func _studio_run_animation(action: String) -> void:
                         _a01_tween.tween_method(Callable(self,"_a01_crash_tick").bind(wreck),
                             0.0,1.0,1.65).set_trans(Tween.TRANS_LINEAR)
             elif InfantryV1.supports(_role):
-                if _role=="line" and _infantry_tween!=null and _infantry_tween.is_valid():
-                    _infantry_tween.kill()
-                    _infantry_tween=null
+                if _role=="line":
+                    _guard_cancel_motion()
                 if InfantryV1.set_damage(model_root,selected_stage):
                     if selected_stage==4:
                         P06Models.pose_model(_role,model_root,"idle",1.0)
@@ -4423,7 +4423,9 @@ func _infantry_review_rebuild(latest: bool, lod: int) -> bool:
         _sniper_cancel_motion()
     elif infantry_360_tween!=null and infantry_360_tween.is_running():
         infantry_360_tween.kill()
-    if _infantry_tween!=null and _infantry_tween.is_running():
+    if _role=="line":
+        _guard_cancel_motion()
+    elif _infantry_tween!=null and _infantry_tween.is_running():
         _infantry_tween.kill()
     var candidate: Node3D=null
     if latest:
@@ -4549,6 +4551,21 @@ func _medic_service_animation_done(art: Node3D)->void:
         _infantry_tween=null
         _medic_web_entry_report.call_deferred()
 
+# An animation belongs to one live Guard and one request. A paused tween
+# must not survive a replacement or a new command on the same actor.
+func _guard_cancel_motion()->void:
+    _guard_motion_serial+=1
+    if _infantry_tween!=null and _infantry_tween.is_valid():
+        _infantry_tween.kill()
+    _infantry_tween=null
+
+func _guard_pose_tick(t:float,kind:String,owner:WeakRef,serial:int)->void:
+    if serial!=_guard_motion_serial or _role!="line" or category_picker==null or category_picker.selected!=0:return
+    var art:Node3D=owner.get_ref() as Node3D
+    if not is_instance_valid(art) or art!=model_root or art.is_queued_for_deletion():return
+    if art.get_meta(GuardGripReview.FLAG,false)==true and InfantryV1.damage_stage(art)>=4:return
+    P06Models.pose_model("line",art,kind,t,Vector2i(0,-1))
+
 func _infantry_pose_tick(t: float, kind: String) -> void:
     if model_root!=null and InfantryV1.supports(_role):
         P06Models.pose_model(_role,model_root,kind,t,Vector2i(0,-1))
@@ -4556,14 +4573,13 @@ func _infantry_pose_tick(t: float, kind: String) -> void:
 func _infantry_play(kind: String) -> void:
     if not InfantryV1.supports(_role) or not is_instance_valid(model_root) or model_root.is_queued_for_deletion():
         return
-    if _role=="line" and model_root.get_meta(GuardGripReview.FLAG,false)==true and InfantryV1.damage_stage(model_root)>=4:
-        # The physical Guard rig treats D4 as terminal. Do not announce or
-        # schedule a living animation which the rig deliberately ignores.
-        if _infantry_tween!=null and _infantry_tween.is_valid():
-            _infantry_tween.kill()
-        _infantry_tween=null
-        if status_label!=null:status_label.text="Guardia · D4 destruido · restaurar D0"
-        return
+    if _role=="line":
+        _guard_cancel_motion()
+        if model_root.get_meta(GuardGripReview.FLAG,false)==true and InfantryV1.damage_stage(model_root)>=4:
+            # The physical Guard rig treats D4 as terminal. Do not announce
+            # or schedule a living animation which the rig ignores.
+            if status_label!=null:status_label.text="Guardia · D4 destruido · restaurar D0"
+            return
     if _role=="infantry_medic":
         _medic_cancel_spin()
         _medic_cancel_service_animation()
@@ -4589,6 +4605,8 @@ func _infantry_play(kind: String) -> void:
         var sniper_art: Node3D=model_root
         _infantry_tween.tween_method(Callable(self,"_sniper_pose_tick").bind(kind,sniper_art),0.0,1.0,1.15)
         _infantry_tween.tween_callback(Callable(self,"_sniper_pose_done").bind(sniper_art))
+    elif _role=="line":
+        _infantry_tween.tween_method(Callable(self,"_guard_pose_tick").bind(kind,weakref(model_root),_guard_motion_serial),0.0,1.0,1.15)
     else:
         _infantry_tween.tween_method(Callable(self,"_infantry_pose_tick").bind(kind),0.0,1.0,1.15)
     status_label.text="Infantería · animación %s · modelo %s" % [kind,
@@ -5243,7 +5261,9 @@ func _studio_quick_stop() -> void:
             _sniper_cancel_motion()
         if _engineer_v6_tween!=null and _engineer_v6_tween.is_running():
             _engineer_v6_tween.kill()
-        if _infantry_tween!=null and _infantry_tween.is_running():
+        if _role=="line":
+            _guard_cancel_motion()
+        elif _infantry_tween!=null and _infantry_tween.is_running():
             _infantry_tween.kill()
         if model_root!=null:
             P06Models.restore_model_pose(_role,model_root)
@@ -7990,6 +8010,7 @@ func _display_role(role: String) -> void:
     _guard_face_focus_release()
     _guard_depth_release()
     if _role=="line":
+        _guard_cancel_motion()
         _guard_clear_web_receipts()
     # Role selection unconditionally replaces the preview model.
     _guard_face_cache_clear(_guard_face_cache_owner_id)

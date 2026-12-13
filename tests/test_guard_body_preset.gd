@@ -331,8 +331,8 @@ func _run()->void:
     # Exercise the real Studio actions on the same opt-in actor. A late
     # animation must not create a tween or announce a successful attack.
     check(_press_equipment(studio,"Cuerpo completo · acabado") and Preset.mask(direct_actor)==Preset.FULL,"studio terminal full preset")
-    var terminal_inventory:Dictionary=Preset.part_evidence(direct_actor)
     studio.call("_studio_run_animation","damage_4")
+    var terminal_inventory:Dictionary=Preset.part_evidence(direct_actor)
     var terminal_state:Dictionary=Grip._pose_snapshot(direct_actor)
     var terminal_parts:Dictionary=_state(direct_actor)
     var terminal_rig:Node3D=direct_actor.find_child("Infanteria_3D",true,false) as Node3D
@@ -346,7 +346,44 @@ func _run()->void:
     check(Family.damage_stage(direct_actor)==0 and is_zero_approx(terminal_rig.rotation_degrees.z) and Preset.mask(direct_actor)==Preset.FULL,"explicit Studio D0 reset")
     studio.call("_studio_run_animation","attack")
     check(studio._infantry_tween!=null and studio._infantry_tween.is_valid() and studio.status_label.text.contains("cuerpo 12/12"),"living animation available after explicit reset")
+    # A paused command cannot be resumed over a newer request, even on
+    # the same actor. Invoke the old callback directly as a negative control.
+    var old_motion:Tween=studio._infantry_tween
+    var old_serial:int=studio._guard_motion_serial
+    var old_actor:WeakRef=weakref(direct_actor)
+    if old_motion!=null:old_motion.pause()
+    studio.call("_studio_run_animation","move")
+    check(old_motion!=null and not old_motion.is_valid() and studio._infantry_tween!=old_motion and studio._guard_motion_serial>old_serial,"paused Guard command replaced")
+    var live_pose:Dictionary=Grip._pose_snapshot(direct_actor)
+    var live_parts:Dictionary=_state(direct_actor)
+    studio.call("_guard_pose_tick",.375,"attack",old_actor,old_serial)
+    check(Grip._pose_snapshot(direct_actor)==live_pose and _state(direct_actor)==live_parts,"stale same-actor callback ignored")
+    var active_motion:Tween=studio._infantry_tween
+    var active_serial:int=studio._guard_motion_serial
+    if active_motion!=null:active_motion.pause()
     studio.call("_studio_run_animation","stop")
+    check(active_motion!=null and not active_motion.is_valid() and studio._infantry_tween==null and studio._guard_motion_serial>active_serial,"stop cancels paused Guard command")
+    studio.call("_studio_run_animation","attack")
+    var replaced_motion:Tween=studio._infantry_tween
+    var replaced_serial:int=studio._guard_motion_serial
+    if replaced_motion!=null:replaced_motion.pause()
+    check(studio.call("_infantry_review_rebuild",true,8),"replace Guard while animation paused")
+    var replacement:Node3D=studio.model_root
+    check(replaced_motion!=null and not replaced_motion.is_valid() and studio._infantry_tween==null and replacement!=direct_actor,"rebuild cancels paused Guard command")
+    var replacement_pose:Dictionary=Grip._pose_snapshot(replacement)
+    var replacement_parts:Dictionary=_state(replacement)
+    studio.call("_guard_pose_tick",.375,"attack",old_actor,replaced_serial)
+    check(Grip._pose_snapshot(replacement)==replacement_pose and _state(replacement)==replacement_parts,"old actor callback cannot animate replacement")
+    studio.call("_studio_run_animation","attack")
+    var role_motion:Tween=studio._infantry_tween
+    var role_serial:int=studio._guard_motion_serial
+    if role_motion!=null:role_motion.pause()
+    var prior_role:WeakRef=weakref(replacement)
+    studio.call("_display_role","infantry_medic")
+    var specialist:Node3D=studio.model_root
+    var specialist_state:Dictionary=_state(specialist)
+    studio.call("_guard_pose_tick",.375,"attack",prior_role,role_serial)
+    check(role_motion!=null and not role_motion.is_valid() and studio._infantry_tween==null and _state(specialist)==specialist_state,"Guard callback cannot animate specialist")
     studio.free()
     var file:FileAccess=FileAccess.open(PRESET_OUT+"/receipt.json",FileAccess.WRITE)
     if file==null:check(false,"receipt")
