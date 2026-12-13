@@ -44,12 +44,23 @@ class MenuIdentityTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(self.save(image), 'home')
 
-    def test_missing_second_marker(self):
-        for target in TEMPLATES:
-            image = self.render(target)
-            image.paste((10, 20, 32), TEMPLATES[target][1][1])
-            with self.subTest(target=target), self.assertRaises(ValueError):
-                check(self.save(image), target)
+    def test_missing_each_marker(self):
+        for target, markers in TEMPLATES.items():
+            for name, box, *_ in markers:
+                image = self.render(target)
+                image.paste((10, 20, 32), box)
+                with self.subTest(target=target, missing=name), self.assertRaises(ValueError):
+                    check(self.save(image), target)
+
+    def test_old_four_tab_settings_is_rejected(self):
+        image = self.render('settings')
+        _, current, *_ = TEMPLATES['settings'][1]
+        old_label = image.crop(current)
+        image.paste((10, 20, 32), current)
+        image.paste(old_label, (229, 128, 354, 153))
+        image.paste((10, 20, 32), TEMPLATES['settings'][2][1])
+        with self.assertRaises(ValueError):
+            check(self.save(image), 'settings')
 
 
 if __name__ == '__main__':
