@@ -90,6 +90,12 @@ for row in r['rows']:
     assert frames[1]['resources']==frames[4]['resources'] and frames[3]['resources']==frames[5]['resources']
     assert images[1].tobytes()==images[4].tobytes()
     assert images[3].tobytes()==images[5].tobytes()
+    # A full body finish must visibly contribute beyond its arm-only layer.
+    # Matching resource receipts alone cannot prove that those surfaces render.
+    delta=ImageChops.difference(images[1],images[3]).split()
+    d=delta[0]
+    for ch in delta[1:]:d=ImageChops.lighter(d,ch)
+    assert sum(d.histogram()[1:])>=16, 'full finish is not visibly distinct from arm-only'
     assert len(images[0].getcolors(1000000))>=32
     inp=row['input']
     assert sum(e['trusted'] and e['target']=='CANVAS' and e['kind']==('touchstart' if row['mobile'] else 'pointerdown') for e in inp)>=6

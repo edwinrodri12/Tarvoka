@@ -151,6 +151,29 @@ class PresetAuditTest(unittest.TestCase):
         p['maps'][0]='9999'; self.run_audit(False)
     def test_warm_identity_drift(self):
         self.frame(4)['resources']['parts'][0]['mesh']='9999'; self.run_audit(False)
+    def test_full_arm_raster_alias(self):
+        for row in self.report['rows']:
+            arm = row['frames'][3]
+            for index in (1, 4):
+                target = row['frames'][index]
+                file = self.out / target['file']
+                shutil.copyfile(self.out / arm['file'], file)
+                target.update(sha256=sha(file), changed=arm['changed'])
+        self.run_audit(False)
+
+    def test_mobile_full_arm_single_pixel_difference(self):
+        row = self.report['rows'][1]
+        arm = row['frames'][3]
+        with Image.open(self.out / arm['file']) as source:
+            image = source.convert('RGBA')
+        image.putpixel((200, 100), (255, 0, 0, 255))
+        for index in (1, 4):
+            target = row['frames'][index]
+            file = self.out / target['file']
+            image.save(file)
+            target.update(sha256=sha(file), changed=arm['changed']+1)
+        self.run_audit(False)
+
     def test_missing_touch(self):
         self.report['rows'][1]['input'].pop(); self.run_audit(False)
     def test_visual_restore_drift(self):
