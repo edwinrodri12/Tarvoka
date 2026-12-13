@@ -1,0 +1,46 @@
+name: TARVOKA isolated M03 actual staged Android board archive replay
+on:
+  push:
+    branches: [qa/m03-reusable-board-actual-staged-replay-20261212]
+    paths: ['.github/workflows/m03-actual-staged-board-replay.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 361292a0b62efc34a8593143142934f1f450e622
+          path: original
+          persist-credentials: false
+      - name: Independently regenerate actual staged native runner and replay archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m03-actual-staged-board-replay
+          python3 -B tools/download_m03_archive.py "$REPO" 16655242930 32dd2bc97c1d4cdbba622259da799421f47e061f43368d778df47ca4be4fbc81 /tmp/m03-board.zip
+          python3 -B tools/review_m03_live_board_archive.py /tmp/m03-board.zip --sha 32dd2bc97c1d4cdbba622259da799421f47e061f43368d778df47ca4be4fbc81 --source original --commit 361292a0b62efc34a8593143142934f1f450e622 | tee build/qa/m03-actual-staged-board-replay/report.log
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          r=json.loads(Path('build/qa/m03-actual-staged-board-replay/report.log').read_text().splitlines()[0])
+          assert r['source_files']==15 and len(r['staged_runner']['generated_sha256'])==2
+          assert r['staged_runner']['revision']==r['report']['revision']=='1.39'
+          assert r['report']['taps']==7 and r['report']['frames']==5 and r['report']['native_events']==14
+          print('PASS actual staged M03 runner: exact template and generated SHA, independent revision, original Android input/raster report')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-actual-staged-board-replay
+          path: build/qa/m03-actual-staged-board-replay/
+          if-no-files-found: warn
+          retention-days: 14
