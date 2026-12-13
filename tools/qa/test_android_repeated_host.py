@@ -10,6 +10,7 @@ import unittest
 from PIL import Image, ImageDraw
 from check_android_menu_identity import TEMPLATES, unpack_mask
 from check_android_menu_tap import replay, replay_system_back
+from audit_android_lifecycle_artifacts import APK, audit_mode
 
 HERE = Path(__file__).resolve().parent
 MOCK = r'''#!/usr/bin/env bash
@@ -137,6 +138,20 @@ class RepeatedHostFixtures(unittest.TestCase):
             self.assertIn(error, log)
         return self.trace.read_text()
 
+    def audit_evidence(self, out, mode):
+        # Bind simulated host evidence to disposable fixture metadata, then
+        # replay the same independent auditor used by CI, without new ADB runs.
+        checkout, apk_sha = 'a' * 40, 'b' * 64
+        (out / 'source_commit.txt').write_text(checkout + '\n')
+        (out / 'apk.sha256').write_text(apk_sha + '  ' + APK + '\n')
+        report = audit_mode(out, mode, checkout, apk_sha)
+        self.assertEqual(report['pid'], '100')
+        self.assertNotEqual(report['relaunch_pid'], report['pid'])
+        self.assertEqual(len(report['cycles']), 3)
+        self.assertEqual(report['offline_snapshots'], 24 if mode == 'offline' else 0)
+        self.assertEqual(report['system_back']['actions']['settings']['method'], 'KEYCODE_BACK')
+        return report
+
     def test_three_cycles_complete(self):
         trace = self.run_case("ok", 3)
         self.assertEqual(trace.count("shell input tap 456 750\n"), 4)
@@ -147,6 +162,7 @@ class RepeatedHostFixtures(unittest.TestCase):
         out = self.root / "artifacts/android_playable"
         self.assertEqual(len(replay(out)["touches"]), 6)
         self.assertEqual(replay_system_back(out/"system-back", "100")["settings"]["method"], "KEYCODE_BACK")
+        self.audit_evidence(out, "normal")
 
     def test_three_cycles_offline(self):
         trace = self.run_case("ok", 3, network="offline")
@@ -155,6 +171,7 @@ class RepeatedHostFixtures(unittest.TestCase):
         out = self.root / "artifacts/android_playable"
         self.assertEqual(len(replay(out)["touches"]), 6)
         self.assertEqual(replay_system_back(out/"system-back", "100")["settings"]["method"], "KEYCODE_BACK")
+        self.audit_evidence(out, "offline")
         self.assertEqual((out / "resume.png").read_bytes(), (out / "cycle-03/resume.png").read_bytes())
         self.assertEqual((out / "resume-last-cycle.txt").read_text().strip(), "cycle-03/resume.png")
         for cycle in ("01", "02", "03"):
