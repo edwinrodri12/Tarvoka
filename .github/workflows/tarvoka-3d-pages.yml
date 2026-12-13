@@ -698,7 +698,12 @@ jobs:
             done
             test -s hq-android-v15/tools/check_m02_studio.cjs
             test -s hq-android-v15/tools/check_a08_shared_webgl.cjs
+            test -s hq-android-v15/tests/test_m02_shared_studio.gd
+            mkdir -p tests
+            cp hq-android-v15/tests/test_m02_shared_studio.gd tests/
+            cmp -s hq-android-v15/tests/test_m02_shared_studio.gd tests/test_m02_shared_studio.gd
             mkdir -p /tmp/tarvoka-m02-browser
+            sha256sum tests/test_m02_shared_studio.gd > /tmp/tarvoka-m02-browser/native-test.sha256
             cp hq-android-v15/tools/check_m02_studio.cjs hq-android-v15/tools/check_a08_shared_webgl.cjs /tmp/tarvoka-m02-browser/
             sha256sum /tmp/tarvoka-m02-browser/*.cjs > /tmp/tarvoka-m02-browser/tools.sha256
             sha256sum scripts/ui/M02MissileBoatV1.gd scripts/ui/M02BattleActionsV1.gd > /tmp/tarvoka-m02-browser/source.sha256
@@ -2478,6 +2483,15 @@ jobs:
             exit 1
           fi
           test -d .godot/imported
+          # Test the FINAL assembled shared scene, after historical overlays
+          # and all building/naval/weather adapter inheritance changes.
+          if grep -Fq 'res://scripts/ui/M02MissileBoatV1.gd' scripts/ui/UnitModels3D.gd; then
+            sha256sum -c /tmp/tarvoka-m02-browser/native-test.sha256
+            mkdir -p build/qa/m02-browser
+            timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m02_shared_studio.gd 2>&1 | tee build/qa/m02-browser/assembled-native-studio.log
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m02-browser/assembled-native-studio.log; then exit 1; fi
+            grep -F 'PASS M02 SHARED STUDIO:' build/qa/m02-browser/assembled-native-studio.log
+          fi
           if [ -s scripts/ui/A08BomberV1.gd ]; then
             timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_shared_studio.gd 2>&1 | tee /tmp/a08-studio-pages.log
             if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-studio-pages.log; then exit 1; fi
@@ -4271,6 +4285,7 @@ jobs:
               assert recorded[0].split()[0] == hashlib.sha256(m02_source.read_bytes()).hexdigest()
               assert recorded[1].split()[0] == hashlib.sha256(Path('scripts/ui/M02BattleActionsV1.gd').read_bytes()).hexdigest()
               info['m02_revision'] = m02_revision.group(1)
+              info['m02_entry'] = '?unidad=m02'
               info['m02_source_sha256'] = hashlib.sha256(m02_source.read_bytes()).hexdigest()
           (root / 'studio-version.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
           viewer = root / 'index.html'

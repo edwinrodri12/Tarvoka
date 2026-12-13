@@ -122,6 +122,7 @@ else (async()=>{
       assert.equal(manifest[key],expected[key],'served manifest '+key);
   }
   assert.match(manifest.m02_revision,/^\d+\.\d+\.\d+$/);
+  assert.equal(manifest.m02_entry,'?unidad=m02','public catalog entry must point into the same viewer');
   assert.match(manifest.m02_source_sha256,/^[a-f0-9]{64}$/);
   assert.equal(manifest.source_commit,process.env.EXPECTED_SOURCE);
   assert.equal(manifest.bundle_sha256,process.env.EXPECTED_BUNDLE);
@@ -140,6 +141,10 @@ else (async()=>{
       const transfers=await watchA08Packages(cdp,manifest.source_commit,manifest.bundle_sha256,base);
       const url=new URL(base);url.searchParams.set('unidad',alias);
       assert((await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000}))?.ok());
+      const link=page.locator('#tarvoka-engineer-build a[href="?unidad=m02"]');
+      assert.equal(await link.count(),1,'M02 must have one entry in the shared homepage links');
+      const target=await link.evaluate(el=>el.href);
+      assert.equal(target,new URL(manifest.m02_entry,base).href,'M02 link cannot route to a standalone viewer');
       await page.waitForFunction(()=>window.__tarvokaM02Entry?.native_viewport===true,null,{timeout:180000});
       const render=await awaitA08Render(page);
       const entry=await state(page);
@@ -211,7 +216,7 @@ else (async()=>{
       }
       rasterEvidence.clear();
       assert.deepEqual(errors,[]);
-      reports.push({alias,width,height,touch,entry,render,transfer,low,high,sink,settled,stopped,blocked,wreckLow,wreckHigh,repaired,frames,pixelProof});
+      reports.push({alias,width,height,touch,entry,render,transfer,low,high,sink,settled,stopped,blocked,wreckLow,wreckHigh,repaired,frames,pixelProof,catalog_link:target});
       await cdp.detach();await page.close();
     }
   }finally{await browser.close();}
