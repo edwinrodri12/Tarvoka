@@ -356,7 +356,7 @@ static func _inspection_finish(ship:Node3D,faction:int)->void:
     var steel:=_mat(Color("#73828a"),.69,.3)
     var graphite:=_mat(Color("#24343d"),.85,.12)
     var optical:=_mat(Color("#326781"),.24,.38)
-    var signal:=_mat(Style.faction_color(faction),.65,.2)
+    var insignia_material:=_mat(Style.faction_color(faction),.65,.2)
     # Each fitted panel is sampled against the existing loft, and has
     # intentional, finite positive relief even on its sloped front face.
     _mount_box(ship,"PlacaProa",0,-.54,.19,.16,.014,steel)
@@ -364,7 +364,7 @@ static func _inspection_finish(ship:Node3D,faction:int)->void:
     for side in [-1,1]:
         var s:float=float(side)
         _mount_box(ship,"RaizPanel_%d"%side,s*.075,-.37,.055,.09,.012,graphite)
-        _mount_box(ship,"Insignia_%d"%side,s*.10,.23,.055,.10,.012,signal)
+        _mount_box(ship,"Insignia_%d"%side,s*.10,.23,.055,.10,.012,insignia_material)
         _mount_box(ship,"RegistroPopa_%d"%side,s*.15,.80,.055,.06,.018,steel)
     var sensor:=ship.get_node("SensorGiratorio") as Node3D
     var head:=sensor.get_node("Cabezal") as MeshInstance3D
