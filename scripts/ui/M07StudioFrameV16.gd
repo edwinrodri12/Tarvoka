@@ -99,20 +99,31 @@ static func _append_effects(model:Node3D,points:PackedVector3Array,unique:Dictio
             if part.mesh==null or not part.is_visible_in_tree():
                 continue
             var xf:Transform3D=inverse*part.global_transform
-            for vertex in part.mesh.get_faces():
-                _padding(points,unique,xf*vertex,Vector3.ONE*pad)
+            # Effects may have many repeated triangles. A transformed
+            # eight-corner AABB is sufficient here, avoiding per-vertex
+            # padding allocations. Physical D0 geometry stays precise.
+            var bounds:AABB=part.get_aabb()
+            var envelope:=AABB(xf*bounds.get_endpoint(0),Vector3.ZERO)
+            for i in range(1,8):
+                envelope=envelope.expand(xf*bounds.get_endpoint(i))
+            _padding(points,unique,envelope.get_center(),envelope.size*0.5+Vector3.ONE*pad)
         for item in branch.find_children("*","Sprite3D",true,false):
             var sprite:=item as Sprite3D
             if sprite.texture==null or not sprite.is_visible_in_tree():
                 continue
             # The candidate sprites are centered. A sphere encloses
-            # every camera-facing orientation; sum of squared basis
-            # lengths is a conservative scale bound even with shear.
+            # every camera-facing orientation. The maximum absolute
+            # Gram-matrix row sum bounds the squared operator norm, even
+            # with shear, without the excessive sqrt(3) uniform-scale margin.
             var xf:Transform3D=inverse*sprite.global_transform
             var size:Vector2=Vector2(sprite.texture.get_size())*sprite.pixel_size
-            var scale_bound:float=sqrt(xf.basis.x.length_squared()+xf.basis.y.length_squared()+xf.basis.z.length_squared())
-            # Max transformed length of a vector in the sprite's plane
-            # is no greater than the full basis Frobenius norm.
+            var x:Vector3=xf.basis.x
+            var y:Vector3=xf.basis.y
+            var z:Vector3=xf.basis.z
+            var xy:float=absf(x.dot(y))
+            var xz:float=absf(x.dot(z))
+            var yz:float=absf(y.dot(z))
+            var scale_bound:float=sqrt(maxf(x.length_squared()+xy+xz,maxf(y.length_squared()+xy+yz,z.length_squared()+xz+yz)))
             var radius:float=size.length()*0.5*scale_bound
             _padding(points,unique,xf.origin,Vector3.ONE*(radius+pad))
 
@@ -120,6 +131,14 @@ static func capture_new_model(model:Node3D)->PackedVector3Array:
     if not is_instance_valid(model) or not model.is_inside_tree() or not model.has_meta("m07_art_revision") or int(model.get_meta("m07_damage",-1))!=0:
         return PackedVector3Array()
     if not model.global_transform.is_finite() or absf(model.global_transform.basis.determinant())<0.000001:
+        return PackedVector3Array()
+    # Reject obvious in-progress navigation, deployment and impact
+    # before changing anything. The caller must still own a fresh model.
+    var ramp:=model.get_node_or_null("Buque/Rampa") as Node3D
+    var radar:=model.get_node_or_null("Buque/Radar") as Node3D
+    var wake:=model.get_node_or_null("Estela") as Node3D
+    var impact:=model.get_node_or_null("Buque/Impactos") as Node3D
+    if ramp==null or radar==null or wake==null or impact==null or wake.visible or impact.visible or not is_equal_approx(ramp.rotation.x,PI*0.5) or not is_zero_approx(radar.rotation.y):
         return PackedVector3Array()
     var points:=PackedVector3Array()
     var unique:Dictionary={}
