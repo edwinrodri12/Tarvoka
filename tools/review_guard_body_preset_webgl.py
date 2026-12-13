@@ -24,7 +24,15 @@ for side in (-1,1):
         owners[f'{stem}_{side}']=mask
 assert len(owners)==29
 def resource_id(value):
-    return isinstance(value,str) and value.isascii() and value.isdecimal() and int(value)>0
+    # Godot ObjectID is serialized as signed int64; RefCounted resources use
+    # the high bit. Preserve the exact decimal string (never float/Number).
+    if not isinstance(value,str) or not value.isascii():
+        return False
+    digits=value[1:] if value.startswith('-') else value
+    return bool(digits) and digits.isdecimal() and digits[0]!='0' and len(digits)<=19 and -(1<<63)<=int(value)<(1<<63)
+
+assert all(resource_id(x) for x in ('1','623592350645','-9223371395763788952','-9223372036854775808','9223372036854775807'))
+assert not any(resource_id(x) for x in ('','0','-0','01','+1','1.0',' 1','9223372036854775808','-9223372036854775809',1))
 for key,file in {'guard_preset_sha256':'scripts/ui/InfantryGuardBodyPreset.gd',
                  'guard_arm_sha256':'scripts/ui/InfantryGuardArmTextileReview.gd',
                  'guard_studio_sha256':'scripts/ui/BastionStudioAdapter.gd',
@@ -72,7 +80,7 @@ for row in r['rows']:
             ids.update(x for x in actual['maps'] if x)
             if not actual['owner_mask'] & f['mask']:assert actual==prior
             elif actual['owner_mask'] & f['mask'] & pbr:
-                assert actual['material']!=prior['material'] and all(x.isdecimal() for x in actual['maps']) and actual['normal_enabled'] is True
+                assert actual['material']!=prior['material'] and all(resource_id(x) for x in actual['maps']) and actual['normal_enabled'] is True
             else:assert actual['mesh']!=prior['mesh'] and actual['material']==prior['material'] and actual['maps']==prior['maps']
         assert len(ids)==resources['unique_textures']==(39 if f['mask']==4095 else 6 if f['mask']==2048 else 0)
         if i:
