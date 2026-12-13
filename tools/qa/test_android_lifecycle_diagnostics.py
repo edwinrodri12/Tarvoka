@@ -1,4 +1,5 @@
 import hashlib
+from copy import deepcopy
 import json
 import tempfile
 import unittest
@@ -7,7 +8,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from android_lifecycle_diagnostics import (APK, PACKAGE, STAGES, NETWORK_STAGES, BACK_NETWORK_STAGES,
-    MANIFEST_REQUIRED, compare, compare_revisions, sha256, summarize, verify_apk_archive)
+    MANIFEST_REQUIRED, compare, compare_revisions, sha256, summarize, verify_apk_archive, verify_build_evidence)
 
 
 def add_network(files, stages):
@@ -267,6 +268,126 @@ class DiagnosticsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'network receipt inventory'):
             summarize(self.archive(files))
 
+    def add_navigation(self, files, modern=True, back=False):
+        folders = [f'cycle-{i:02d}' for i in range(1, 4)]
+        if back:
+            folders.append('system-back')
+            files['system-back/return-method.txt'] = 'KEYCODE_BACK'
+            if files['network-mode.txt'] == 'offline':
+                add_network(files, BACK_NETWORK_STAGES)
+        for folder in folders:
+            for name in ('settings', 'return'):
+                stage = folder+'/'+name
+                rows = []
+                for i in (1, 2, 3):
+                    file = f'{name}-attempt-{i:02d}.png'
+                    raw = f'{stage} {i}'.encode()
+                    files[folder+'/'+file] = raw
+                    fraction = (.0 if i == 1 else .5) if name == 'settings' else (.5 if i == 1 else .0)
+                    row = dict(file=file, elapsed_seconds=i, status='REJECT' if i == 1 else 'MATCH',
+                               fraction=fraction, consecutive=i-1,
+                               evidence=dict(sha256=hashlib.sha256(raw).hexdigest(), width=2280, height=1080))
+                    if modern:
+                        row.update(pid='100', capture_sha256=row['evidence']['sha256'])
+                    rows.append(row)
+                files[stage+'.png'] = raw
+                files[stage+'-trace.json'] = json.dumps(dict(stage=name, status='PASS', expected_pid='100', samples=rows))
+        return files
+
+    def test_navigation_timings_and_legacy_coverage(self):
+        for modern, back in ((False, False), (True, True)):
+            n = self.add_navigation(fixture('normal'), modern, back)
+            o = self.add_navigation(fixture('offline'), modern, back)
+            pair = compare(self.archive(n,'n'), self.archive(o,'o'))
+            for mode in ('normal','offline'):
+                nav = pair[mode]['navigation']
+                self.assertEqual(nav['coverage'], 'recorded_transition_receipts')
+                self.assertEqual(len(nav['stages']), 8 if back else 6)
+                self.assertTrue(all(r['attempts']==3 and r['first_stable_match_seconds']==2 and
+                                    r['completion_seconds']==3 and r['capture_pid_digests']==modern for r in nav['stages']))
+        self.assertEqual(summarize(self.archive(fixture('normal')))['navigation'], dict(coverage='absent', stages=[]))
+
+    def test_navigation_rejects_receipt_and_capture_mutations(self):
+        key = 'cycle-01/settings-trace.json'
+        for field, value in [('file','../outside.png'), ('elapsed_seconds',46), ('elapsed_seconds',float('nan')),
+                             ('elapsed_seconds',True), ('pid','999'), ('capture_sha256','0'*64),
+                             ('fraction',.5), ('fraction',True), ('status','MATCH'), ('consecutive',2),
+                             ('evidence',{}), ('reason','invented')]:
+            files = self.add_navigation(fixture('normal'))
+            t = json.loads(files[key]); t['samples'][0][field] = value; files[key] = json.dumps(t)
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                summarize(self.archive(files))
+        for name,value in [(key,None), ('cycle-01/settings-attempt-01.png',b'tampered'),
+                           ('cycle-01/settings-attempt-99.png',b'extra'), ('cycle-01/settings.png',b'tampered')]:
+            files = self.add_navigation(fixture('normal'))
+            if value is None: del files[name]
+            else: files[name] = value
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                summarize(self.archive(files))
+        files = self.add_navigation(fixture('normal'))
+        for name in list(files):
+            if name.endswith('-trace.json'): del files[name]
+        with self.assertRaisesRegex(ValueError,'captures without traces'):
+            summarize(self.archive(files))
+
+    def test_navigation_failed_decode_resets_streak(self):
+        files = self.add_navigation(fixture('normal'))
+        key = 'cycle-01/settings-trace.json'; trace = json.loads(files[key]); rows = trace['samples']
+        rejected = rows[0]
+        rejected.pop('fraction'); rejected.pop('evidence'); rejected['reason'] = 'invalid surface'
+        files[key] = json.dumps(trace)
+        self.assertEqual(summarize(self.archive(files))['navigation']['stages'][0]['first_stable_match_seconds'],2)
+        rejected['reason'] = ''
+        files[key] = json.dumps(trace)
+        with self.assertRaisesRegex(ValueError,'rejected navigation'):
+            summarize(self.archive(files))
+
+    def test_pair_requires_matching_protocol_and_coverage(self):
+        n = self.add_navigation(fixture('normal'))
+        for o,error in ((self.add_navigation(fixture('offline'),back=True),'system Back'),
+                        (fixture('offline'),'navigation receipt coverage'),
+                        (self.add_navigation(fixture('offline'),modern=False),'capture receipt protocols')):
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError,error):
+                compare(self.archive(n,'n'),self.archive(o,'o'))
+        n = self.add_navigation(fixture('normal'),back=True)
+        o = self.add_navigation(fixture('offline'),back=True)
+        old = compare(self.archive(fixture('normal'),'oldn'), self.archive(fixture('offline'),'oldo'))
+        new = compare(self.archive(n,'n'),self.archive(o,'o'))
+        delta = compare_revisions(old,new)
+        self.assertFalse(delta['normal']['same_system_back_protocol'])
+        self.assertTrue(delta['offline']['candidate_system_back_trial'])
+        self.assertFalse(delta['offline']['reference_system_back_trial'])
+
+    def test_ambiguous_json_receipts_rejected_at_any_depth(self):
+        for key, original, duplicate in (
+                ('launch-readiness.json', '"status": "PASS"', '"status": "FAIL", "status": "PASS"'),
+                ('launch-readiness.json', '"width": 2280', '"width": 1, "width": 2280'),
+                ('cycle-01/settings-trace.json', '"status": "PASS"', '"status": "FAIL", "status": "PASS"'),
+                ('cycle-01/settings-trace.json', '"width": 2280', '"width": 1, "width": 2280')):
+            files = self.add_navigation(fixture('normal'))
+            self.assertIn(original, files[key])
+            files[key] = files[key].replace(original, duplicate, 1)
+            with self.subTest(key=key, original=original), self.assertRaisesRegex(ValueError, 'Duplicate JSON receipt key'):
+                summarize(self.archive(files))
+
+    def test_nonfinite_json_receipts_rejected_even_in_unused_fields(self):
+        for key in ('launch-readiness.json', 'cycle-01/settings-trace.json'):
+            for invalid in ('NaN', 'Infinity', '-Infinity', '1e999', '-1e999'):
+                files = self.add_navigation(fixture('normal'))
+                files[key] = files[key][:-1] + ', "extra": ' + invalid + '}'
+                with self.subTest(key=key, invalid=invalid), self.assertRaisesRegex(ValueError, 'Nonfinite JSON receipt'):
+                    summarize(self.archive(files))
+
+    def test_oversized_numeric_receipts_rejected_without_overflow(self):
+        for key, field in (('launch-readiness.json', 'elapsed_seconds'),
+                           ('cycle-01/settings-trace.json', 'elapsed_seconds'),
+                           ('cycle-01/settings-trace.json', 'fraction')):
+            files = self.add_navigation(fixture('normal'))
+            trace = json.loads(files[key]); trace['samples'][0][field] = 10**400
+            files[key] = json.dumps(trace)
+            with self.subTest(key=key, field=field), self.assertRaises(ValueError):
+                summarize(self.archive(files))
+
     def test_manifest_structure_and_core_inventory(self):
         original = fixture('normal')['main-source.sha256']
         for altered in ('', original+'not a hash  bad.gd\n', original+original.splitlines()[0]+'\n',
@@ -283,6 +404,245 @@ class DiagnosticsTests(unittest.TestCase):
         files = fixture('normal'); del files['launch-meminfo.txt']
         with self.assertRaises(KeyError):
             summarize(self.archive(files))
+
+
+class RevisionProtocolTests(unittest.TestCase):
+    def fixture(self, back=False, modern=True, present=True):
+        stages=[dict(stage=s, readiness_seconds=10, attempts=2, pss_kib=100, rss_kib=200,swap_pss_kib=0,native_heap_alloc_kib=30,capture_pid_digests=modern) for s in STAGES]
+        nav=[f'cycle-{i:02d}/{name}' for i in range(1,4) for name in ('settings','return')]
+        if back: nav+=['system-back/settings','system-back/return']
+        navigation=dict(coverage='recorded_transition_receipts' if present else 'absent', stages=[dict(stage=s,attempts=3,first_stable_match_seconds=2.125,completion_seconds=4.25,capture_pid_digests=modern) for s in nav] if present else [])
+        row=dict(checkout='a'*40,apk_sha256='b'*64,archive_sha256='c'*64,archive_sha256_verified=True,network=dict(system_back_trial=back),stages=stages,navigation=navigation,resume_native_alloc_change_kib=1)
+        return {'normal':deepcopy(row),'offline':deepcopy(row)}
+    def test_signed_matched_navigation(self):
+        a=self.fixture(back=True);b=deepcopy(a)
+        b['normal']['navigation']['stages'][0].update(attempts=2,first_stable_match_seconds=1.5,completion_seconds=2.25)
+        b['offline']['navigation']['stages'][0]['completion_seconds']=5.5
+        out=compare_revisions(a,b)
+        self.assertTrue(out['normal']['navigation']['comparable_protocol'])
+        self.assertEqual(out['normal']['navigation']['stages'][0],dict(stage='cycle-01/settings',attempts=-1,first_stable_match_seconds=-.625,completion_seconds=-2.0))
+        self.assertEqual(out['offline']['navigation']['stages'][0]['completion_seconds'],1.25)
+        self.assertEqual(len(out['normal']['navigation']['stages']),8)
+    def test_back_mismatch(self):
+        out=compare_revisions(self.fixture(),self.fixture(back=True))['normal']
+        self.assertFalse(out['same_system_back_protocol']);self.assertFalse(out['navigation']['comparable_protocol']);self.assertEqual(out['navigation']['stages'],[])
+        self.assertIn('different_system_back_protocol',out['navigation']['exclusions'])
+    def test_coverage_mismatch(self):
+        out=compare_revisions(self.fixture(present=False),self.fixture())['normal']['navigation']
+        self.assertIn('different_navigation_coverage',out['exclusions']);self.assertEqual(out['stages'],[])
+    def test_both_absent(self):
+        out=compare_revisions(self.fixture(present=False),self.fixture(present=False))['normal']['navigation']
+        self.assertEqual(out['exclusions'],['navigation_receipts_absent']);self.assertFalse(out['comparable_protocol'])
+    def test_capture_protocol_mismatch(self):
+        out=compare_revisions(self.fixture(modern=False),self.fixture())['normal']
+        self.assertFalse(out['same_readiness_capture_protocol']);self.assertIn('different_navigation_capture_protocol',out['navigation']['exclusions']);self.assertEqual(out['navigation']['stages'],[])
+    def test_stage_inventory_mismatch(self):
+        a=self.fixture();b=deepcopy(a);b['normal']['navigation']['stages'].reverse()
+        out=compare_revisions(a,b)['normal']['navigation']
+        self.assertIn('different_navigation_stage_inventory',out['exclusions']);self.assertFalse(out['comparable_protocol'])
+    def test_same_legacy_protocol_is_explicit(self):
+        out=compare_revisions(self.fixture(modern=False),self.fixture(modern=False))['normal']
+        self.assertTrue(out['same_readiness_capture_protocol']);self.assertTrue(out['navigation']['comparable_protocol']);self.assertEqual(len(out['navigation']['stages']),6)
+    def test_malformed_empty_recorded_coverage(self):
+        a=self.fixture();b=deepcopy(a)
+        for v in (a,b):v['normal']['navigation']['stages']=[]
+        self.assertFalse(compare_revisions(a,b)['normal']['navigation']['comparable_protocol'])
+    def test_identical_partial_navigation_inventory_is_not_comparable(self):
+        for back in (False, True):
+            a=self.fixture(back=back); b=deepcopy(a)
+            for v in (a,b):
+                v['normal']['navigation']['stages'].pop()
+            out=compare_revisions(a,b)['normal']['navigation']
+            self.assertIn('incomplete_navigation_stage_inventory',out['exclusions'])
+            self.assertFalse(out['comparable_protocol'])
+            self.assertEqual(out['stages'],[])
+
+    def test_readiness_inventory_still_hard_fail(self):
+        a=self.fixture();b=deepcopy(a);b['normal']['stages'].reverse()
+        with self.assertRaisesRegex(ValueError,'stage inventory'):compare_revisions(a,b)
+
+
+class BuildEvidenceTests(unittest.TestCase):
+    setUp = DiagnosticsTests.setUp
+    archive = DiagnosticsTests.archive
+    def test_build_evidence_valid_pair(self):
+        apk, build = self.build_pair()
+        report = self.verify_pair(apk, build)
+        self.assertEqual(report['apk_entries'], 3)
+        self.assertEqual(report['source_manifest_entries'], len(MANIFEST_REQUIRED))
+        self.assertEqual(set(report['reference_sha256']), {'battle-reference.json','pending-reference.json'})
+
+    def build_pair(self, entries=None):
+        from io import BytesIO
+        stream = BytesIO()
+        if entries is None:
+            entries = ['AndroidManifest.xml','assets/project.binary','lib/x86_64/libgodot_android.so']
+        with ZipFile(stream, 'w') as archive:
+            for name in entries:
+                archive.writestr(name, entries[name] if isinstance(entries, dict) else b'fixture')
+        raw = stream.getvalue()
+        digest = hashlib.sha256(raw).hexdigest()
+        original = fixture('normal')
+        apk = {k:original[k] for k in ('source_commit.txt','main-source.sha256')}
+        apk.update({APK:raw,'apk.sha256':digest+'  '+APK})
+        build = {k:apk[k] for k in ('source_commit.txt','main-source.sha256')}
+        build.update({'apk.sha256':digest+'  build/'+APK,'entries.txt':'\n'.join(entries)+'\n'})
+        for stem in ('battle-reference','pending-reference'):
+            data = b'{"schema":1}'
+            apk[stem+'.json'] = data
+            apk[stem+'.sha256'] = hashlib.sha256(data).hexdigest()+'  '+stem+'.json'
+        return apk, build
+
+    def verify_pair(self, apk, build, digests=None, **kwargs):
+        a,b = self.archive(apk,'buildapk'),self.archive(build,'buildev')
+        return verify_build_evidence(a,b,*(digests if digests is not None else (sha256(a),sha256(b))), **kwargs)
+
+    def test_build_outer_digest_required(self):
+        apk,build=self.build_pair()
+        for bad in ('0'*64,'bad'):
+            with self.subTest(bad=bad),self.assertRaises(ValueError):
+                self.verify_pair(apk,build,(bad,bad))
+
+    def test_build_cross_archive_mismatch(self):
+        for field, value in [('source_commit.txt','c'*40),('main-source.sha256',fixture('normal')['main-source.sha256'].replace('a'*64,'c'*64,1)),('apk.sha256','0'*64+'  build/'+APK),('entries.txt','unexpected')]:
+            apk,build=self.build_pair();build[field]=value
+            with self.subTest(field=field),self.assertRaises(ValueError):self.verify_pair(apk,build)
+
+    def test_build_reference_corruption_and_ambiguity(self):
+        for stem in ('battle-reference','pending-reference'):
+            for raw in (b'altered',b'{"schema":1,"schema":2}',b'[]',b'{"schema":NaN}'):
+                apk,build=self.build_pair();apk[stem+'.json']=raw
+                if raw!=b'altered':apk[stem+'.sha256']=hashlib.sha256(raw).hexdigest()+'  '+stem+'.json'
+                with self.subTest(stem=stem,raw=raw),self.assertRaises(ValueError):self.verify_pair(apk,build)
+
+    def test_build_apk_binary_substitution(self):
+        apk,build=self.build_pair();apk[APK]=b'not the original APK'
+        with self.assertRaisesRegex(ValueError,'binary SHA-256'):self.verify_pair(apk,build)
+
+    def test_build_invalid_abi_or_missing_entry(self):
+        entries=['AndroidManifest.xml','assets/project.binary','lib/x86_64/libgodot_android.so']
+        for names in (entries+['lib/arm64-v8a/libgodot_android.so'],entries[1:],entries[:-1]):
+            apk,build=self.build_pair(names)
+            with self.subTest(names=names),self.assertRaises(ValueError):self.verify_pair(apk,build)
+
+    def test_build_duplicate_and_missing_receipts(self):
+        apk,build=self.build_pair()
+        apk['network-mode.txt']='normal'
+        a,b=self.archive(apk,'dup',duplicate=True),self.archive(build,'buildev')
+        with self.assertRaisesRegex(ValueError,'Duplicate build archive'):verify_build_evidence(a,b,sha256(a),sha256(b))
+        del apk['pending-reference.sha256']
+        with self.assertRaises(KeyError):self.verify_pair(apk,build)
+
+
+    def native_pair(self):
+        from android_lifecycle_diagnostics import NATIVE_BUILD_RECEIPTS
+        apk, build = self.build_pair()
+        for name, markers in NATIVE_BUILD_RECEIPTS.items():
+            build[name] = 'Godot Engine v4.3.stable.official.77dcf97d8\n'+'\n'.join(markers)+'\n'
+        build['badging.txt'] = (f"package: name='{PACKAGE}' versionCode='1'\n"
+                                "native-code: 'x86_64'\ntargetSdkVersion:'34'\n")
+        for stem, state in (('battle-reference','after_first'),('pending-reference','baseline')):
+            data = json.dumps(dict(schema=1, canvas=[1520,720], physical=[2280,1080],
+                                   **{state: {'version':1,'faction':0}})).encode()
+            apk[stem+'.json'] = data
+            apk[stem+'.sha256'] = hashlib.sha256(data).hexdigest()+'  '+stem+'.json'
+        return apk, build
+
+    def test_expected_checkout(self):
+        apk, build = self.build_pair()
+        self.assertFalse(self.verify_pair(apk, build)['checkout_verified'])
+        self.assertTrue(self.verify_pair(apk, build, expected_checkout='a'*40)['checkout_verified'])
+        for bad in ('b'*40, 'a'*7, 'A'*40, ''):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.verify_pair(apk, build, expected_checkout=bad)
+
+    def test_native_receipts_opt_in(self):
+        apk, build = self.native_pair()
+        self.assertEqual(self.verify_pair(apk, build)['native_receipts']['coverage'], 'not_requested')
+        result = self.verify_pair(apk, build, require_native_receipts=True)['native_receipts']
+        self.assertEqual(result['coverage'], 'archived_native_receipts')
+        self.assertEqual(result['package'], PACKAGE)
+        self.assertTrue(result['shared_first_turn_state'])
+        self.assertEqual(sum(result['logs'].values()), 14)
+
+    def test_native_receipts_missing_duplicate_and_error(self):
+        key = 'pending-reference.log'
+        marker = 'PASS native Back legal order: single cancel, selection preserved, all save bytes unchanged'
+        for transform in (lambda t:t.replace(marker,''), lambda t:t+'\n'+marker+'\n',
+                          lambda t:t+'\nSCRIPT ERROR: broken\n', lambda t:t.replace('4.3.stable','4.4.stable')):
+            apk, build = self.native_pair();build[key]=transform(build[key])
+            with self.assertRaises(ValueError): self.verify_pair(apk, build, require_native_receipts=True)
+        apk, build = self.native_pair();del build[key]
+        with self.assertRaises(KeyError): self.verify_pair(apk, build, require_native_receipts=True)
+
+    def test_native_receipts_badging_mismatch(self):
+        for old, new in ((PACKAGE,'other.package'),('x86_64','arm64-v8a'),("'34'","'33'")):
+            apk, build = self.native_pair();build['badging.txt']=build['badging.txt'].replace(old,new)
+            with self.subTest(old=old),self.assertRaises(ValueError): self.verify_pair(apk, build, require_native_receipts=True)
+
+    def test_native_reference_geometry_and_shared_state(self):
+        for key,value in (('schema',True),('physical',[1080,2280]),('baseline',{}),('baseline',{'version':2,'faction':0})):
+            apk, build = self.native_pair();name='pending-reference.json'
+            ref=json.loads(apk[name]);ref[key]=value;apk[name]=json.dumps(ref).encode()
+            apk['pending-reference.sha256']=hashlib.sha256(apk[name]).hexdigest()+'  '+name
+            with self.subTest(key=key,value=value),self.assertRaises(ValueError): self.verify_pair(apk, build, require_native_receipts=True)
+
+
+    def remap_pair(self, mutate=None):
+        from android_lifecycle_diagnostics import PROTECTED_INFANTRY_PRELOADS
+        entries = {'AndroidManifest.xml':b'fixture','assets/project.binary':b'fixture',
+                   'lib/x86_64/libgodot_android.so':b'fixture'}
+        for stem in PROTECTED_INFANTRY_PRELOADS:
+            path = 'scripts/ui/'+stem
+            entries['assets/'+path+'.gd.remap'] = ('[remap]\n\npath="res://'+path+'.gdc"\n').encode()
+            entries['assets/'+path+'.gdc'] = b'compiled'
+        scene = '.godot/exported/123/export-'+'a'*32+'-Main.scn'
+        entries['assets/scenes/Main.tscn.remap'] = ('[remap]\n\npath="res://'+scene+'"\n').encode()
+        entries['assets/'+scene] = b'compiled'
+        if mutate:
+            mutate(entries)
+        return self.build_pair(entries)
+
+    def test_remap_inventory_opt_in(self):
+        apk, build = self.remap_pair()
+        self.assertEqual(self.verify_pair(apk,build)['compiled_resources']['coverage'],'not_requested')
+        result = self.verify_pair(apk,build,require_remaps=True)['compiled_resources']
+        self.assertEqual((result['scripts'], result['scenes'], result['protected_preloads']), (7,1,7))
+
+    def test_remap_missing_empty_and_orphan_targets(self):
+        key = 'assets/scripts/ui/MedicStudioKitReview.gdc'
+        for mutation in (lambda e:e.pop(key), lambda e:e.update({key:b''}),
+                         lambda e:e.update({'assets/scripts/ui/Orphan.gdc':b'compiled'}),
+                         lambda e:e.update({'assets/.godot/exported/123/orphan.scn':b'compiled'})):
+            apk,build=self.remap_pair(mutation)
+            with self.assertRaises(ValueError): self.verify_pair(apk,build,require_remaps=True)
+
+    def test_remap_redirect_and_malformed_text(self):
+        key = 'assets/scripts/ui/MedicStudioKitReview.gd.remap'
+        for data in (b'[remap]\n\npath="res://scripts/ui/MedicStudioSculptReview.gdc"\n',
+                     b'[remap]\n\npath="res://../bad.gdc"\n', b'garbage', b'\xff', b'x'*4097):
+            apk,build=self.remap_pair(lambda e:e.update({key:data}))
+            with self.subTest(data=data[:40]),self.assertRaises(ValueError):self.verify_pair(apk,build,require_remaps=True)
+
+    def test_remap_protected_dependency_and_main(self):
+        for prefix in ('assets/scripts/ui/SniperStudioSculptReview','assets/scenes/Main'):
+            def mutation(entries):
+                for name in list(entries):
+                    if name.startswith(prefix) or (prefix.endswith('/Main') and name.endswith('-Main.scn')):
+                        del entries[name]
+            apk,build=self.remap_pair(mutation)
+            with self.assertRaises(ValueError):self.verify_pair(apk,build,require_remaps=True)
+
+    def test_remap_scene_name_and_duplicate_target(self):
+        for extra in ('assets/scenes/Other.tscn.remap','assets/other/Main.tscn.remap'):
+            apk,build=self.remap_pair(lambda e:e.update({extra:e['assets/scenes/Main.tscn.remap']}))
+            with self.assertRaises(ValueError):self.verify_pair(apk,build,require_remaps=True)
+
+    def test_remap_unsafe_paths(self):
+        for name in ('assets/scripts/../ui/alias.gdc','assets/scripts//ui/alias.gdc','assets/scripts\\ui/alias.gdc'):
+            apk,build=self.remap_pair(lambda e:e.update({name:b'compiled'}))
+            with self.assertRaisesRegex(ValueError,'Unsafe exported resource path'):
+                self.verify_pair(apk,build,require_remaps=True)
 
 
 if __name__ == '__main__':

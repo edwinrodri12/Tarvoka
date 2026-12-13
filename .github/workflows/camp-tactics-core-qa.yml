@@ -37,6 +37,7 @@ on:
       - 'scripts/ui/CampOrderPlayback3D.gd'
       - 'scripts/ui/CampModels3DV1.gd'
       - 'scripts/ui/BattleVFX.gd'
+      - 'tests/test_a08_production.gd'
       - '.github/workflows/camp-tactics-core-qa.yml'
   pull_request:
     paths:
@@ -74,6 +75,7 @@ on:
       - 'scripts/ui/CampOrderPlayback3D.gd'
       - 'scripts/ui/CampModels3DV1.gd'
       - 'scripts/ui/BattleVFX.gd'
+      - 'tests/test_a08_production.gd'
       - '.github/workflows/camp-tactics-core-qa.yml'
   workflow_dispatch:
 permissions:
@@ -99,6 +101,22 @@ jobs:
           rm -f scripts/ui/BastionStudioAdapter.gd scripts/ui/CivilianCityStudioAdapter.gd
           timeout 140s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/tarvoka-import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/tarvoka-import.log; then exit 1; fi
+      - name: Explicit A08 Studio test must refuse missing browser adapter
+        run: |
+          set -euo pipefail
+          test ! -e scripts/ui/BastionStudioAdapter.gd
+          test -f tests/test_a08_production.gd
+          if timeout 60s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_a08_production.gd > /tmp/tarvoka-a08-import-negative.log 2>&1; then
+            cat /tmp/tarvoka-a08-import-negative.log
+            echo 'A08 Studio test unexpectedly accepted an absent adapter'
+            exit 1
+          else
+            status=$?
+          fi
+          cat /tmp/tarvoka-a08-import-negative.log
+          test "$status" -eq 1
+          grep -Fq 'production Studio adapter is required for this test' /tmp/tarvoka-a08-import-negative.log
+          if grep -E 'Parse Error:|PASS A08 PRODUCTION DEFAULT' /tmp/tarvoka-a08-import-negative.log; then exit 1; fi
       - name: Native deterministic camp rules and legacy checks
         run: |
           set -euo pipefail
