@@ -949,3 +949,24 @@ scenarios (control-4k, backport-4k, backport-16k). Workflow commit
 No engine rebuild, no player installation. Actual system image
 availability, compatibility property changes and execution not yet
 proven. x86 runtime cannot certify ARM64.
+
+
+### Correct JSON signature record comparison — 13 December 2026
+
+Run 49129818261 control-4k and backport-16k failed at pre-emulator
+signature record equality, not cryptographic verification. The
+original auditor's SDK range comes from struct.unpack as tuple,
+while JSON reload returns a list. Both actual APKs were independently
+verified again using a narrow local RSA v2/v3 parser and recomputed
+chunked content digests. Raw record differs from JSON, round-trip
+json.loads(json.dumps(record)) exactly equals original signed-pair
+receipt for both variants. Both one-byte mutations rejected at
+digest check. Repeated in normal and -O Python. Exact signed APK
+pins and certificate unchanged. Workflow fix
+88dca51adbf803856a178db4e3ab07941311e1b9, blob
+18e2f5ec9b160eea9bf3cb1cd42bbecfc6a0f37c normalizes only the
+representation and saves verified-signatures.json. All previous
+crypto checks retained; no device/runtime proof yet. Corrected
+matrix 49131178881 queued; old third scenario still queued at check
+and has same known preflight error; no cancel action available in
+current connector. No repeated native build.
