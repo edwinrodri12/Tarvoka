@@ -1,0 +1,35 @@
+"use strict";
+const test=require("node:test"),assert=require("node:assert/strict");
+const {verify}=require("./audit_release_asset_provenance.cjs");
+const sha=c=>c.repeat(40);
+const blob=(path,shaChar,size=10)=>({path,sha:sha(shaChar),size,type:"blob",mode:"100644"});
+const group=(name,asset,evidence)=>({group:name,review_state:"documented_origin_not_commercial_clearance",documented_origin:"Documented, not cleared",open_items:["Verify rights"],evidence:[{path:evidence.path,git_blob:evidence.sha}],assets:[{path:asset.path,git_blob:asset.sha,bytes:asset.size}],asset_count:1,bytes:asset.size});
+function fixture(){
+    const b=blob("assets/branding/a.png","a"),f=blob("assets/factions/b.webp","b"),h=blob("assets/buildings/hq_v15/c.png","c"),w=blob("assets/audio/d.wav","d"),doc=blob("SOURCE.md","e");
+    const main={source_commit:sha("1"),tree:sha("2"),entries:[b,f,h,doc],truncated:false};
+    const candidate={source_commit:sha("3"),tree:sha("4"),entries:[b,f,h,w,doc],truncated:false};
+    const manifest={schema:1,main:{source_commit:main.source_commit,tree:main.tree,media_count:3,bytes:30,groups:[group("brand",b,doc),group("factions",f,doc),group("headquarters",h,doc)]},candidate_audio:{source_commit:candidate.source_commit,tree:candidate.tree,integrated:false,group:group("audio_candidate",w,doc)}};
+    return {manifest,main,candidate,observed:structuredClone(main)};
+}
+const run=f=>verify(f.manifest,f.main,f.candidate,f.observed);
+const reject=(mut,re)=>{const f=fixture();mut(f);assert.throws(()=>run(f),re)};
+test("exact inventory, no rights or APK claim",()=>{const r=run(fixture());assert.equal(r.main_media,3);assert.equal(r.candidate_audio,1);assert.equal(r.commercial_rights_cleared,false);assert.equal(r.apk_verified,false);assert.equal(r.observed_main_matches_manifest,true)});
+test("documentation-only advance is allowed",()=>{const f=fixture();f.observed.source_commit=sha("5");f.observed.tree=sha("6");f.observed.entries.push(blob("OTHER.md","f"));assert.equal(run(f).observed_main_matches_manifest,true)});
+test("changed media in observed main blocked",()=>{const f=fixture();f.observed.entries[0].sha=sha("f");assert.equal(run(f).observed_main_matches_manifest,false)});
+test("new media outside assets is not missed",()=>{const f=fixture();f.observed.entries.push(blob("marketing/a.PNG","f"));assert.equal(run(f).observed_main_matches_manifest,false)});
+test("deleted media blocked",()=>{const f=fixture();f.observed.entries.shift();assert.equal(run(f).observed_main_matches_manifest,false)});
+test("changed provenance document blocked",()=>{const f=fixture();f.observed.entries[3].sha=sha("f");assert.equal(run(f).observed_main_matches_manifest,false)});
+test("audio candidate remains separate",()=>{const f=fixture();f.observed.entries.push(f.candidate.entries[3]);const r=run(f);assert.deepEqual(r.candidate_media_paths_on_observed_main,["assets/audio/d.wav"]);assert.equal(r.observed_main_matches_manifest,false)});
+test("candidate missing asset rejected",()=>reject(f=>f.candidate.entries.splice(3,1),/Media changed/));
+test("candidate new audio rejected",()=>reject(f=>f.candidate.entries.push(blob("assets/audio/new.ogg","f")),/Unreviewed/));
+test("wrong tree rejected",()=>reject(f=>f.main.tree=sha("5"),/Source commit\/tree/));
+test("truncated input rejected",()=>reject(f=>f.main.truncated=true,/Incomplete tree/));
+test("duplicate tree entry rejected",()=>reject(f=>f.main.entries.push(f.main.entries[0]),/Duplicate tree/));
+test("group count and byte mismatches rejected",()=>{reject(f=>f.manifest.main.groups[0].bytes++,/Group totals/);reject(f=>f.manifest.main.media_count++,/Main totals/)});
+test("duplicate asset rejected",()=>reject(f=>f.manifest.main.groups[0].assets.push(f.manifest.main.groups[0].assets[0]),/Duplicate media/));
+test("path traversal and group substitution rejected",()=>{reject(f=>f.manifest.main.groups[0].assets[0].path="assets/branding/../a.png",/Malformed or misplaced/);reject(f=>f.manifest.main.groups[0].assets[0].path="assets/factions/b.webp",/Malformed or misplaced/)});
+test("incorrect rights state and missing pending review rejected",()=>{reject(f=>f.manifest.main.groups[0].review_state="commercially_cleared",/rights state/);reject(f=>f.manifest.main.groups[0].open_items=[],/unresolved review/)});
+test("symlink cannot pass as a regular media blob",()=>reject(f=>f.main.entries[0].mode="120000",/Media changed/));
+test("evidence must be unique and real",()=>{reject(f=>f.manifest.main.groups[0].evidence.push(f.manifest.main.groups[0].evidence[0]),/Duplicate evidence/);reject(f=>f.manifest.main.groups[0].evidence[0].git_blob=sha("f"),/Evidence changed/)});
+test("manifest cannot claim candidate integrated",()=>reject(f=>f.manifest.candidate_audio.integrated=true,/Candidate integration/));
+test("missing group rejected",()=>reject(f=>f.manifest.main.groups.pop(),/Main group coverage/));
