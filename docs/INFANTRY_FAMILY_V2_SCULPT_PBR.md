@@ -297,3 +297,7 @@ Rama qa/guard-consolidated-20261213. Se combina la integración 6035ca2fc6a0c0ba
 - tools/review_guard_android_visual.py 9585c19aaa16758c402a8016b5b4a1c0b5fedae3
 - tools/test_guard_android_visual_host.py af718a036d02a05d52ba4a2fdbceabfd591f2ba3
 - tools/test_review_guard_android_visual.py 4bc33efbb776315d96bf0b4505b5a81e213812ef
+
+### Actualización Android tras consolidación
+
+Commit 381cdca97611573b5ef035b3422348b05878686b: preparación ADB fallida bloquea launch/éxito obsoleto pero conserva evidencia; stderr y exit status de auditoría se archivan, y límites ADB con terminación forzada. Se incorporan únicamente dos blobs comprobados, sin conflicto con el árbol consolidado. 12/12 controles host locales PASS, hashes d9820a10eb552c7e921cf77c70e29b5e038da2d4 / cd6b5625e7b52812bfca292c3bef171d834071e2. Sin Godot ni emulador.
