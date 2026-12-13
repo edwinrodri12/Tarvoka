@@ -1,0 +1,55 @@
+name: Workshop Android offline library
+on:
+  push:
+    branches: ['feat/workshop-offline-library-20261213']
+    paths:
+      - 'scripts/online/Workshop*.gd'
+      - 'scripts/online/OnlineClientProtocolV1.gd'
+      - 'scripts/online/OnlineSessionControllerV1.gd'
+      - 'tests/test_workshop*.gd'
+      - 'backend/postgres/test_workshop_client_http.py'
+      - '.github/workflows/workshop-offline-library.yml'
+  pull_request:
+    paths:
+      - 'scripts/online/Workshop*.gd'
+      - 'tests/test_workshop*.gd'
+      - 'backend/postgres/test_workshop_client_http.py'
+      - '.github/workflows/workshop-offline-library.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: workshop-offline-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  client:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify controlled HTTP fixture
+        run: python3 backend/postgres/test_workshop_client_http.py --self-test
+      - name: Download Godot 4.3
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Offline library and protocol
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_workshop_offline_library.gd 2>&1 | tee /tmp/workshop-offline.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/workshop-offline.log; then exit 1; fi
+          grep -Fx 'PASS Workshop offline library: digest, isolation, restart, editable copies and safe removal' /tmp/workshop-offline.log
+      - name: Real Godot HTTP client
+        run: |
+          set -euo pipefail
+          python3 backend/postgres/test_workshop_client_http.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --root . | tee /tmp/workshop-client.log
+          grep -Fx 'PASS Workshop client fixture: six HTTP requests and verified offline download lifecycle' /tmp/workshop-client.log
+      - name: Preserve existing Android order recovery
+        run: |
+          set -euo pipefail
+          timeout 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_online_android_client.gd 2>&1 | tee /tmp/android-client.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/android-client.log; then exit 1; fi
+          grep -Fx 'PASS Android online client: routes, privacy, pagination, revision, retry and session isolation' /tmp/android-client.log
+          python3 tests/online_android_http_acceptance.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --root .
