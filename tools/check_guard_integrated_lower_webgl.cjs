@@ -71,7 +71,7 @@ async function toggle(page,canvas,client,mobile,key,active){
   await page.waitForFunction(({receiptKey,n})=>(window.__tarvokaGuardControls?.[receiptKey]?.serial||0)>n,{receiptKey,n},{timeout:15000});
   const receipt=(await snapshot(page))[receiptKey];
   assert.deepEqual(receipt,{serial:n+1,requested:active,accepted:true,active,same_actor:true,same_camera:true,same_viewport:true});
-  await page.waitForFunction(({key,active})=>(['leg_panel','uniform_textile','knee_badge'].includes(key)?window.__tarvokaGuardControls?.leg_panel?.active:window.__tarvokaGuardEntry?.[key]?.active)===active,{key,active},{timeout:15000});
+  await page.waitForFunction(({key,active})=>(['leg_panel','uniform_textile','knee_badge'].includes(key)?window.__tarvokaGuardControls?.[key]?.active:window.__tarvokaGuardEntry?.[key]?.active)===active,{key,active},{timeout:15000});
   return {receipt,scrolls};
 }
 const layerKeys=['helmet_panel','ear_panel','visor_laminate','chest_panel','pack_textile','shoulder_panel'];

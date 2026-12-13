@@ -30,6 +30,7 @@ jobs:
           done
           node --check tools/check_guard_lower_face_webgl.cjs
           node --check tools/check_guard_integrated_lower_webgl.cjs
+          python3 -m py_compile tools/review_guard_integrated_lower_webgl.py tools/review_guard_mask_studio_modes.py
       - name: Install Godot 4.3 and single threaded Web templates
         run: |
           set -euo pipefail
