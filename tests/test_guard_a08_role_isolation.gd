@@ -5,6 +5,7 @@ const GuardGrip=preload("res://scripts/ui/InfantryGuardGripReview.gd")
 const GuardPack=preload("res://scripts/ui/InfantryGuardPackFinish.gd")
 const A08=preload("res://scripts/ui/A08BomberV1.gd")
 const A08Finish=preload("res://scripts/ui/A08InspectionFinishV110.gd")
+const A08Production=preload("res://scripts/ui/A08ProductionArt.gd")
 const OUT: String="res://build/qa/guard-a08-isolation"
 const GUARD_FLAGS: Array[String]=["_guard_grip_requested","_guard_finish_requested","_guard_detail_requested","_guard_trim_requested","_guard_armor_requested","_guard_face_requested","_guard_inspection_frame"]
 var failures: int=0
@@ -62,11 +63,14 @@ func _a08_info(studio: Control,active: bool,faction: int,cockpit: bool=false)->D
     var info: Dictionary=studio.call("_a08_entry_evidence")
     var model: Node3D=studio.get("model_root") as Node3D
     check(info.get("role")=="bomber" and info.get("same_selector")==true and info.get("lod")==13 and info.get("stage")==0 and info.get("transparent")==0,"actual A08 default or review")
-    check(info.get("visible_meshes")== (106 if cockpit else 100 if active else 83) and info.get("triangles")== (4572 if cockpit else 4132 if active else 3656),"A08 exact geometry")
-    check(model.get_meta("a08_faction",-1)==faction and model.has_meta(A08Finish.STRUCTURE_FLAG)==active and info.has("review")==active,"A08 faction and review ownership")
-    check(model.has_meta(A08Finish.COCKPIT_FLAG)==cockpit,"cockpit ownership")
+    check(info.get("visible_meshes")== (106 if cockpit else 100 if active else 128) and info.get("triangles")== (4572 if cockpit else 4132 if active else 6756),"A08 exact geometry")
+    check(model.get_meta("a08_faction",-1)==faction and info.has("review")==active,"A08 faction and review ownership")
     if active:
+        check(not model.has_meta(A08Production.FLAG) and not info.has("production"),"historical review is not production")
+        check(model.has_meta(A08Finish.STRUCTURE_FLAG) and model.has_meta(A08Finish.COCKPIT_FLAG)==cockpit,"historical cockpit ownership")
         check(info.get("review")==("cockpit" if cockpit else "structural") and info.get("review_active")==true and info.get("review_extra_triangles")== (916 if cockpit else 476),"A08 actual mode receipt")
+    else:
+        check(A08Production.valid(model) and info.get("production",{}).get("version")==A08Production.RELEASE and info.get("production",{}).get("coating_active")==true,"official A08 selected by default")
     return info
 
 func _run()->void:

@@ -1,0 +1,103 @@
+name: TARVOKA M07 V1.6 corrected visual inspection candidate
+on:
+  push:
+    branches: [art/m07-v16-visual-review-corrections-20261213]
+    paths: ['scripts/ui/M07InspectionSurfaceV16.gd','scripts/ui/M07InspectionMechanismsV16.gd','scripts/ui/M07InspectionDamageV16.gd','scripts/ui/M07InspectionFinishV16.gd','tests/diagnose_m07_inspection_finish_v16.gd','.github/workflows/m07-v16-inspection-finish.yml']
+  pull_request:
+    branches: [main]
+    paths: ['scripts/ui/M07Inspection*V16.gd','scripts/ui/M07StudioFrameV16.gd','scripts/publishing/M07InspectionV16.enabled','tests/diagnose_m07*_v16.gd','tests/test_m07_bastion_inspection_comparison.gd','.github/workflows/m07-v16-*.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    if: github.event_name == 'push' || github.event.pull_request.head.ref == 'integration/m07-v16-unified-studio-20261213'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+      - name: Verify exact Studio overlay and offline evidence contracts
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          node tools/test_prepare_m07_v16_studio_overlay.cjs
+          node tools/check_m07_studio.cjs --self-test
+          PYTHONPATH=tools python3 -m unittest -v tools/test_prepare_m07_v16_web_lab.py tools/test_review_m07_v16_package.py tools/test_review_m07_v16_inspection_archives.py
+      - name: Godot 4.3 native
+        run: |
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Compare actual V1.5 and new V1.6 geometry and raster
+        run: |
+          set -euo pipefail
+          out=build/qa/m07-v16-inspection
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/checkout.txt"
+          sha256sum scripts/ui/M07LandingShipV1.gd scripts/ui/M07InspectionSurfaceV16.gd scripts/ui/M07InspectionMechanismsV16.gd scripts/ui/M07InspectionDamageV16.gd scripts/ui/M07InspectionFinishV16.gd tests/diagnose_m07_inspection_finish_v16.gd > "$out/source-sha256.txt"
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          timeout 180s xvfb-run -a -s '-screen 0 1440x1000x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/diagnose_m07_inspection_finish_v16.gd 2>&1 | tee "$out/native.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' "$out/native.log"; then exit 1; fi
+          grep -F 'PASS M07 V1.6 inspection: 27 variants, 24 native frames, closed mechanisms, unchanged tactical geometry and exact repair' "$out/native.log"
+          test "$(find "$out" -name '*.png' | wc -l)" -eq 24
+          PYTHONPATH=tools python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          from review_m07_cross_proof import opaque_rgb_sha
+          from review_m01_evidence import png_size
+          p=Path("build/qa/m07-v16-inspection")
+          r=json.loads((p/"receipt.json").read_text())
+          assert r["failures"]==0 and len(r["states"])==27
+          assert {(s["faction"],s["lod"]) for s in r["states"]}=={(f,l) for f in range(-1,8) for l in (6,8,13)}
+          assert all(s["original_triangles"]==s["candidate_triangles"] if s["lod"]<13 else s["original_triangles"]<s["candidate_triangles"]<6500 for s in r["states"])
+          assert set(r["frames"])=={x.name for x in p.glob("*.png")}
+          rgb={}
+          for name,digest in r["frames"].items():
+              data=(p/name).read_bytes()
+              assert hashlib.sha256(data).hexdigest()==digest and png_size(data)==(1200,900)
+              rgb[name]=opaque_rgb_sha(data)
+          for mode in ("baseline","candidate"):
+              assert rgb[f"{mode}-2.png"]==rgb[f"{mode}-repair.png"]
+              assert len({rgb[f"{mode}-{i}.png"] for i in range(5)})==5
+          assert all(rgb[f"baseline-{i}.png"]!=rgb[f"candidate-{i}.png"] for i in range(5))
+          assert all(rgb[f"baseline-{part}-macro.png"]!=rgb[f"candidate-{part}-macro.png"] for part in ("bridge","stern","deck","ramp"))
+          (p/"rgb-audit.json").write_text(json.dumps(rgb,indent=2)+"\n")
+          print("PASS independent M07 V1.6 native raster and budget audit")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m07-v16-corrected-visual-native
+          path: build/qa/m07-v16-inspection/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Validate actual animated M07 Studio camera framing
+        run: |
+          set -euo pipefail
+          out=build/qa/m07-v16-frame
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/checkout.txt"
+          sha256sum scripts/ui/M07LandingShipV1.gd scripts/ui/M07InspectionSurfaceV16.gd scripts/ui/M07InspectionMechanismsV16.gd scripts/ui/M07InspectionDamageV16.gd scripts/ui/M07InspectionFinishV16.gd scripts/ui/M07StudioFrameV16.gd tests/diagnose_m07_studio_frame_v16.gd > "$out/source-sha256.txt"
+          timeout 300s xvfb-run -a -s '-screen 0 1440x1000x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/diagnose_m07_studio_frame_v16.gd 2>&1 | tee "$out/frame.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' "$out/frame.log"; then exit 1; fi
+          grep -F 'PASS M07 STUDIO FRAME: continuous rigid sweep, 36 actual camera fits' "$out/frame.log"
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          r=json.loads(Path("build/qa/m07-v16-frame/report.json").read_text())
+          assert r["failures"]==0 and len(r["cases"])==36
+          assert {(c["tag"],tuple(c["size"]),c["keep"]) for c in r["cases"]}=={(f"{m}-{l}",s,k) for m in ("baseline","candidate") for l in (6,8,13) for s in ((966,720),(530,390),(420,720)) for k in (0,1)}
+          assert sum(c["phase_sweep"] for c in r["cases"])==4
+          assert all(c["envelope_points"]>100 and all(0<x<=1.001 for x in c["healthy_coverage"]) for c in r["cases"])
+          print("PASS independent M07 Studio framing inventory")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m07-v16-corrected-studio-frame
+          path: build/qa/m07-v16-frame/
+          if-no-files-found: ignore
+          retention-days: 14
