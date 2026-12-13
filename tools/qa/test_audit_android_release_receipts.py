@@ -26,6 +26,9 @@ class ReceiptTests(unittest.TestCase):
                       bundletool_validated=True, issues=[], bundle_page_alignment='PAGE_ALIGNMENT_16K',
                       manifest=dict(issues=[], package=qa.PACKAGE, version_code=2, min_sdk=24,
                                     target_sdk=36, debuggable=False, test_only=False),
+                      game_delivery=dict(module='installTime', delivery='install-time', package=qa.PACKAGE,
+                                         manifest_sha256='c'*64, asset_inventory_sha256='d'*64,
+                                         asset_entries=3, asset_bytes=100, module_counts={'installTime':3}),
                       native_libraries={f'base/lib/arm64-v8a/{name}': dict(passed=True, alignments=[16384, 65536])
                                         for name in ('libgodot_android.so', 'libc++_shared.so')})
         self.j = dict(schema=1, status='PASS', aab_sha256=digest, upload_certificate_sha256=self.cert, signed_entries=3)
@@ -87,6 +90,19 @@ class ReceiptTests(unittest.TestCase):
             with self.assertRaises(ValueError): self.audit()
         row['alignments'] = [16384]; row['passed'] = False; self.write()
         with self.assertRaises(ValueError): self.audit()
+
+    def test_delivery_receipt_is_required_and_typed(self):
+        original = copy.deepcopy(self.s['game_delivery'])
+        for key,value in [('module','other'),('delivery','on-demand'),('package','other'),
+                          ('manifest_sha256','invalid'),('asset_inventory_sha256',None),
+                          ('asset_entries',True),('asset_bytes',0),('module_counts',{'installTime':2,'base':1}),
+                          ('module_counts',{'installTime':3,'other':1}),('module_counts',{'installTime':4})]:
+            self.s['game_delivery'] = dict(original,**{key:value}); self.write()
+            with self.assertRaises(ValueError): self.audit()
+        del self.s['game_delivery']; self.write()
+        with self.assertRaisesRegex(ValueError,'Missing install-time'): self.audit()
+        self.s['game_delivery']=original;self.write()
+        self.assertEqual(self.audit()['game_asset_inventory_sha256'],'d'*64)
 
     def test_duplicate_nonfinite_and_oversized_json(self):
         for raw in ('{"schema":1,"schema":1}', '{"x":NaN}', '[]', ' ' * (qa.MAX_RECEIPT + 1)):
