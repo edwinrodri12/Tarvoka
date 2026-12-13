@@ -6,6 +6,12 @@ on:
     paths:
       - "scripts/audio/**"
       - "tools/patch_studio_sfx_overlay.py"
+      - "tools/bake_sfx_bank.gd"
+      - "tools/audit_sfx_pack.py"
+      - "tools/test_audit_sfx_pack.py"
+      - "tests/test_sfx_baked_bank.gd"
+      - "tests/test_sfx_shared_naval_studio.gd"
+      - "docs/sfx_pcm_v32_reference.json"
       - "scripts/ui/UnitArtStudioWeb.gd"
       - "scripts/ui/A01Recon*.gd"
       - "tests/test_a01_recon_*.gd"
@@ -349,6 +355,12 @@ on:
     paths:
       - "scripts/audio/**"
       - "tools/patch_studio_sfx_overlay.py"
+      - "tools/bake_sfx_bank.gd"
+      - "tools/audit_sfx_pack.py"
+      - "tools/test_audit_sfx_pack.py"
+      - "tests/test_sfx_baked_bank.gd"
+      - "tests/test_sfx_shared_naval_studio.gd"
+      - "docs/sfx_pcm_v32_reference.json"
       - "scripts/ui/UnitArtStudioWeb.gd"
       - "scripts/ui/BattleTerrain3D.gd"
       - "scripts/ui/InfantryGroundContact.gd"
@@ -1605,6 +1617,11 @@ jobs:
               cp "hq-android-v15/scripts/audio/$part.gd" "scripts/audio/$part.gd"
               cmp -s "hq-android-v15/scripts/audio/$part.gd" "scripts/audio/$part.gd"
             done
+            # Preserve source identity through every later art overlay.
+            mkdir -p /tmp/tarvoka-sfx-evidence
+            git -C hq-android-v15 rev-parse HEAD > /tmp/tarvoka-sfx-evidence/source-commit.txt
+            (cd hq-android-v15 && sha256sum scripts/audio/Sfx{Bank,Profiles,Player,Mixer,RigClock,NativeLease}V1.gd) > /tmp/tarvoka-sfx-evidence/source-sha256.txt
+            sha256sum -c /tmp/tarvoka-sfx-evidence/source-sha256.txt
             test -s hq-android-v15/tools/patch_studio_sfx_overlay.py
             cp hq-android-v15/tools/patch_studio_sfx_overlay.py /tmp/tarvoka-patch-studio-sfx.py
             cp hq-android-v15/scripts/ui/UnitArtStudioWeb.gd /tmp/tarvoka-sfx-source-inspector.gd
@@ -2508,6 +2525,9 @@ jobs:
             ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(studio): ship civilian city V16 unified buildings') }}
         run: |
           set -euo pipefail
+          if test -s /tmp/tarvoka-sfx-evidence/source-sha256.txt; then
+            sha256sum -c /tmp/tarvoka-sfx-evidence/source-sha256.txt
+          fi
           if test -s /tmp/tarvoka-sfx-bake/bake_sfx_bank.gd; then
             mkdir -p tools tests
             cp /tmp/tarvoka-sfx-bake/bake_sfx_bank.gd tools/
@@ -3379,6 +3399,9 @@ jobs:
           test -s build/web/index.js
           test -s build/web/index.pck
           test -s build/web/index.wasm
+          if test -s /tmp/tarvoka-sfx-evidence/source-sha256.txt; then
+            sha256sum -c /tmp/tarvoka-sfx-evidence/source-sha256.txt
+          fi
           if test -s /tmp/tarvoka-sfx-bake/audit_sfx_pack.py; then
             reference_args=()
             if test -e /tmp/tarvoka-sfx-bake/sfx_pcm_v32_reference.json; then
@@ -3386,8 +3409,32 @@ jobs:
               reference_args=(--reference /tmp/tarvoka-sfx-bake/sfx_pcm_v32_reference.json)
             fi
             python3 /tmp/tarvoka-sfx-bake/audit_sfx_pack.py --generated assets/generated/sfx_pcm_v32 --pck build/web/index.pck "${reference_args[@]}" --output build/qa/sfx-web-pack.json
+            test -s build/qa/sfx-web-pack.json
+            cp build/qa/sfx-web-pack.json /tmp/tarvoka-sfx-evidence/
+            cp assets/generated/sfx_pcm_v32/manifest.json /tmp/tarvoka-sfx-evidence/
+            for receipt in bake-timing.json load-timing.json; do
+              if test -s "assets/generated/sfx_pcm_v32/$receipt"; then
+                cp "assets/generated/sfx_pcm_v32/$receipt" /tmp/tarvoka-sfx-evidence/
+              fi
+            done
+            if test -e /tmp/tarvoka-sfx-bake/sfx_pcm_v32_reference.json; then
+              cp /tmp/tarvoka-sfx-bake/sfx_pcm_v32_reference.json /tmp/tarvoka-sfx-evidence/
+            fi
+            sha256sum build/web/index.pck > /tmp/tarvoka-sfx-evidence/web-pck-sha256.txt
           fi
           touch build/web/.nojekyll
+
+      - name: Archive selected audio source, native logs and exact Web PCK evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-shared-studio-audio-evidence
+          path: |
+            /tmp/tarvoka-sfx-evidence/
+            /tmp/studio-pages-sfx-*.log
+            assets/generated/sfx_pcm_v32/*.json
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Upload G13 V52 real Godot 360 inspection frames
         if: always()
