@@ -1,0 +1,62 @@
+name: TARVOKA independent M03 fast palette archive diagnosis
+on:
+  push:
+    branches: [qa/m03-fast-palette-independent-replay-20261212]
+    paths: ['.github/workflows/m03-fast-palette-independent-replay.yml','tools/review_m03_fast_palette_archive.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install image decoder and validate synthetic contracts
+        run: |
+          python3 -m pip install 'Pillow==11.3.0'
+          python3 -B tools/review_m03_fast_palette_archive.py --self-test
+      - name: Recompute timing, actual pixel differences and exact evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m03-fast-palette-independent
+          python3 -B tools/download_m03_archive.py "$REPO" 16655329407 1eca0dbc52df72d4a92c783bb9c13c01063f51eb63be220b0d6dc9c6b3698280 /tmp/m03-fast-palette.zip
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path
+          import hashlib
+          expected={"scripts/ui/M03CorvetteV1.gd","tests/diagnose_m03_fast_palette.gd"}
+          with ZipFile("/tmp/m03-fast-palette.zip") as z:
+              assert z.read("checkout.txt").decode().strip()=="f230390baae98da4a2d627bfc3a6df80042aa1b2"
+              actual={}
+              for line in z.read("source-sha256.txt").decode().splitlines():
+                  sha,path=line.split(maxsplit=1)
+                  assert path in expected and path not in actual
+                  actual[path]=sha
+              assert set(actual)==expected
+              for path,sha in actual.items():
+                  assert hashlib.sha256(Path(path).read_bytes()).hexdigest()==sha
+          print("PASS exact fast palette original source hashes")
+          PY
+          python3 -B tools/review_m03_fast_palette_archive.py /tmp/m03-fast-palette.zip --out build/qa/m03-fast-palette-independent/report.json | tee build/qa/m03-fast-palette-independent/replay.log
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          r=json.loads(Path("build/qa/m03-fast-palette-independent/report.json").read_text())
+          assert r["ordinary_repeat_stable"] is False and r["exact_candidate_parity"] is False
+          assert r["eligible_for_promotion"] is False
+          assert r["resources"]["ordinary"]["physical"]==288 and r["resources"]["palette"]["physical"]==156
+          assert r["timing"]["ordinary"]["median_us"]==14260.5 and r["timing"]["palette"]["median_us"]==14272.5
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-fast-palette-independent-replay
+          path: build/qa/m03-fast-palette-independent/
+          if-no-files-found: warn
+          retention-days: 14
