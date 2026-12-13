@@ -1,7 +1,7 @@
-name: TARVOKA A08 read-only pinned main reconciliation
+name: TARVOKA A08 current main reconciliation and isolated candidate
 on:
   push:
-    branches: ['qa/a08-main-merge-readiness-20261211']
+    branches: ['qa/a08-current-main-reconciliation-20261212']
     paths: ['tools/audit_a08_merge_readiness.py','.github/workflows/a08-main-merge-readiness.yml','.github/workflows/tarvoka-3d-pages.yml']
 permissions:
   contents: read
@@ -9,8 +9,12 @@ jobs:
   reconcile:
     runs-on: ubuntu-22.04
     timeout-minutes: 30
+    outputs:
+      tree: ${{ steps.merge.outputs.tree }}
+      candidate: ${{ steps.local.outputs.commit }}
     env:
-      MAIN_PIN: 19fa1011f69cdb50ec19bf0253ef14df35f41a7f
+      MAIN_PIN: 374bf234cfae070ab24a23da1a72f949a990df4e
+      RESOLUTION_PIN: caae8359e5741f0b32f8511131ac4cfbb5964fc9
       GUARD_PARENT: 1203a2b324716a13aee15a32315a7baed838682e
       TWELVE_PIN: b16bca773926cea6ea694959b32901d94ef1ca09
       PROFILE_PIN: a8e2254aa03d2dae0e3af4551d44dc3b89781365
@@ -27,20 +31,21 @@ jobs:
           out=build/qa/a08-main-merge-readiness
           mkdir -p "$out"
           git --version
-          python3 tools/audit_a08_merge_readiness.py --main "$MAIN_PIN" --candidate "$GUARD_PARENT" --candidate "$TWELVE_PIN" --candidate "$PROFILE_PIN" --candidate "$INTEGRAL_PIN" --candidate "$GITHUB_SHA" --resolve-last-from "$PROFILE_PIN" --output "$out/receipt.json" | tee "$out/merge.log"
+          python3 tools/audit_a08_merge_readiness.py --main "$MAIN_PIN" --candidate "$GUARD_PARENT" --candidate "$TWELVE_PIN" --candidate "$PROFILE_PIN" --candidate "$INTEGRAL_PIN" --candidate "$RESOLUTION_PIN" --resolve-last-from "$PROFILE_PIN" --output "$out/receipt.json" | tee "$out/merge.log"
           python3 - <<'PY'
           import json,os
           from pathlib import Path
           r=json.loads(Path('build/qa/a08-main-merge-readiness/receipt.json').read_text())
           assert r['main']==os.environ['MAIN_PIN']
-          assert [x['candidate'] for x in r['results']]==[os.environ[k] for k in ('GUARD_PARENT','TWELVE_PIN','PROFILE_PIN','INTEGRAL_PIN','GITHUB_SHA')]
+          assert [x['candidate'] for x in r['results']]==[os.environ[k] for k in ('GUARD_PARENT','TWELVE_PIN','PROFILE_PIN','INTEGRAL_PIN','RESOLUTION_PIN')]
           target=r['results'][4]
           ready=target['clean'] or target.get('resolution_verified',False)
           with open(os.environ['GITHUB_OUTPUT'],'a') as f:
               f.write('clean='+str(ready).lower()+'\n')
               if ready:f.write('tree='+target.get('resolved_tree',target['merge_tree'])+'\n')
           PY
-      - name: Prepare local synthetic commit without touching shared branches
+      - name: Prepare exact local merge commit without touching shared branches
+        id: local
         if: steps.merge.outputs.clean == 'true'
         env:
           MERGE_TREE: ${{ steps.merge.outputs.tree }}
@@ -49,12 +54,13 @@ jobs:
           out=build/qa/a08-main-merge-readiness
           export GIT_AUTHOR_NAME='TARVOKA isolated QA' GIT_AUTHOR_EMAIL='qa@example.invalid'
           export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
-          commit=$(printf '%s\n' 'Ephemeral A08 native reconciliation; never pushed' | git commit-tree "$MERGE_TREE" -p "$MAIN_PIN" -p "$GITHUB_SHA")
+          commit=$(printf '%s\n' 'A08 rounded review: reconcile current main and preserve exact M03 workflow' | git commit-tree "$MERGE_TREE" -p "$MAIN_PIN" -p "$RESOLUTION_PIN")
           test "$(git rev-parse "$commit^{tree}")" = "$MERGE_TREE"
           git worktree add --detach /tmp/a08-reconciled "$commit"
           test -z "$(git -C /tmp/a08-reconciled status --porcelain)"
           git -C /tmp/a08-reconciled show -s --format='%H%n%T%n%P' > "$out/local-commit.txt"
           printf 'TARVOKA_QA_SOURCE=%s\n' "$commit" >> "$GITHUB_ENV"
+          printf 'commit=%s\n' "$commit" >> "$GITHUB_OUTPUT"
       - name: Install native Godot
         if: steps.merge.outputs.clean == 'true'
         run: |
@@ -101,6 +107,16 @@ jobs:
           (p/'merge-raster.json').write_text(json.dumps(rows,indent=2)+'\n')
           print('PASS A08 LOCAL RECONCILIATION: 16 exact native restores and main HUD regression')
           PY
+      - name: Seal the tested commit for isolated integration
+        if: steps.merge.outputs.clean == 'true'
+        run: |
+          set -euo pipefail
+          out=build/qa/a08-main-merge-readiness
+          test "$(git rev-parse "$TARVOKA_QA_SOURCE^{tree}")" = "${{ steps.merge.outputs.tree }}"
+          git update-ref refs/heads/a08-certified-local "$TARVOKA_QA_SOURCE"
+          git bundle create "$out/reconciled.bundle" refs/heads/a08-certified-local "^$MAIN_PIN" "^$RESOLUTION_PIN"
+          git bundle verify "$out/reconciled.bundle"
+          sha256sum "$out/reconciled.bundle" > "$out/reconciled.bundle.sha256"
       - name: Report unresolved merge without publishing
         if: steps.merge.outputs.clean != 'true'
         run: |
@@ -112,3 +128,58 @@ jobs:
           name: tarvoka-a08-main-merge-readiness
           path: build/qa/a08-main-merge-readiness/
           retention-days: 14
+  persist-isolated:
+    needs: reconcile
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      MAIN_PIN: 374bf234cfae070ab24a23da1a72f949a990df4e
+      RESOLUTION_PIN: caae8359e5741f0b32f8511131ac4cfbb5964fc9
+      TESTED_COMMIT: ${{ needs.reconcile.outputs.candidate }}
+      TESTED_TREE: ${{ needs.reconcile.outputs.tree }}
+      DESTINATION: refs/heads/integration/a08-rounded-current-main-20261212
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-a08-main-merge-readiness
+          path: build/qa/a08-main-merge-readiness
+      - name: Verify exact tested object and fast-forward isolated branch only
+        run: |
+          set -euo pipefail
+          test "$DESTINATION" = refs/heads/integration/a08-rounded-current-main-20261212
+          test "$DESTINATION" != refs/heads/main
+          out=build/qa/a08-main-merge-readiness
+          sha256sum -c "$out/reconciled.bundle.sha256"
+          git bundle verify "$out/reconciled.bundle"
+          git fetch "$PWD/$out/reconciled.bundle" refs/heads/a08-certified-local
+          test "$(git rev-parse FETCH_HEAD)" = "$TESTED_COMMIT"
+          test "$(git rev-parse "$TESTED_COMMIT^{tree}")" = "$TESTED_TREE"
+          test "$(git show -s --format=%P "$TESTED_COMMIT")" = "$MAIN_PIN $RESOLUTION_PIN"
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          root=Path('build/qa/a08-main-merge-readiness')
+          r=json.loads((root/'receipt.json').read_text())['results'][-1]
+          assert r['main']==os.environ['MAIN_PIN'] and r['candidate']==os.environ['RESOLUTION_PIN']
+          assert r['clean'] or r.get('resolution_verified')
+          assert r.get('resolved_tree',r['merge_tree'])==os.environ['TESTED_TREE']
+          native=json.loads((root/'a08-rounded-profile-studio/receipt.json').read_text())
+          assert native['source_commit']==os.environ['TESTED_COMMIT'] and native['failures']==0
+          assert len(native['rows'])==16 and native['retained']==0
+          assert len(json.loads((root/'a08-rounded-profile-studio/merge-raster.json').read_text()))==16
+          PY
+          head=$(git ls-remote --refs origin "$DESTINATION" | cut -f1)
+          if test "$head" = "$TESTED_COMMIT"; then
+            echo 'Already persisted exact tested object'
+          else
+            test "$head" = "$MAIN_PIN"
+            git merge-base --is-ancestor "$MAIN_PIN" "$TESTED_COMMIT"
+            git push origin "$TESTED_COMMIT:$DESTINATION"
+          fi
+          test "$(git ls-remote --refs origin "$DESTINATION" | cut -f1)" = "$TESTED_COMMIT"
+          printf 'PASS A08 ISOLATED PERSISTENCE: %s %s\n' "$DESTINATION" "$TESTED_COMMIT"
