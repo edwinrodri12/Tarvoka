@@ -1,0 +1,229 @@
+{
+  "schema": 1,
+  "date": "2026-12-13",
+  "scope": "Exact tracked media inventory and project-documented origins, not legal clearance or APK contents. File hashes are Git blob IDs, not SHA256.",
+  "main": {
+    "source_commit": "e6cb76f18664f19d252d0fb8f8c2311ae02cf8f3",
+    "tree": "065c742ecdb7b015f0a031455c056239095afce6",
+    "media_count": 13,
+    "bytes": 548270,
+    "groups": [
+      {
+        "group": "brand",
+        "review_state": "documented_origin_not_commercial_clearance",
+        "documented_origin": "Derivatives of the approved fictional-planet emblem; 512px WebP in-game, 64px preview.",
+        "evidence": [
+          {
+            "path": "BRAND_IDENTITY_TARVOKA.md",
+            "git_blob": "43838336711f725a99d23483dd0d402ac00ca254"
+          }
+        ],
+        "assets": [
+          {
+            "path": "assets/branding/tarvoka_emblem_fictional_planet_512.webp",
+            "git_blob": "5f5ff81000a31942e82541fca52f2fee60c1f182",
+            "bytes": 67022
+          },
+          {
+            "path": "assets/branding/tarvoka_icon_fictional_planet_64.png",
+            "git_blob": "39a6498b8c8297fdc3ac1ec9cba2dcd9f45deaf9",
+            "bytes": 2538
+          }
+        ],
+        "asset_count": 2,
+        "bytes": 69560,
+        "open_items": [
+          "Preserve and hash lossless 1254px master; verify rights and brand clearance; final adaptive/store artwork and device review."
+        ]
+      },
+      {
+        "group": "factions",
+        "review_state": "documented_origin_not_commercial_clearance",
+        "documented_origin": "Two mobile atlases cropped from two approved eight-faction source sheets.",
+        "evidence": [
+          {
+            "path": "assets/factions/ART_SOURCES.md",
+            "git_blob": "f217ea50c42ab2bc0d15e8039dc533a4179fbc59"
+          }
+        ],
+        "assets": [
+          {
+            "path": "assets/factions/official_first_four_atlas.webp",
+            "git_blob": "c5a02a88734153db27ad8b1e80836aec9577a627",
+            "bytes": 35462
+          },
+          {
+            "path": "assets/factions/official_last_four_atlas.webp",
+            "git_blob": "139a61a34067407a09f9c8bf3dcf9177266927ab",
+            "bytes": 33926
+          }
+        ],
+        "asset_count": 2,
+        "bytes": 69388,
+        "open_items": [
+          "Locate and hash original sheets, confirm creator/usage rights and master preservation; atlas approval is not commercial clearance."
+        ]
+      },
+      {
+        "group": "headquarters",
+        "review_state": "documented_origin_not_commercial_clearance",
+        "documented_origin": "Nine 384px rendered variants from native Godot V13 headquarters geometry, including neutral.",
+        "evidence": [
+          {
+            "path": "HEADQUARTERS_V15_REAL_3D_BAKED_ANDROID.md",
+            "git_blob": "86eafc0cfbb30fcb26afb63d46a55d8fd5f8a289"
+          }
+        ],
+        "assets": [
+          {
+            "path": "assets/buildings/hq_v15/hq_0.png",
+            "git_blob": "2b7a45dc36b8c622acc68cbd0537724e1180c624",
+            "bytes": 46211
+          },
+          {
+            "path": "assets/buildings/hq_v15/hq_1.png",
+            "git_blob": "e0e1243a4393d66ba5f282b1d39015f120d33716",
+            "bytes": 46388
+          },
+          {
+            "path": "assets/buildings/hq_v15/hq_2.png",
+            "git_blob": "7c3bc60749567f0fb3f7b2241472a461a065fde0",
+            "bytes": 46154
+          },
+          {
+            "path": "assets/buildings/hq_v15/hq_3.png",
+            "git_blob": "4d42295a09b4218279df36b6e398a72a68215d50",
+            "bytes": 46529
+          },
+          {
+            "path": "assets/buildings/hq_v15/hq_4.png",
+            "git_blob": "d50e4ea0376f6ff1c826eab381b09aec24d1925b",
+            "bytes": 46344
+          },
+          {
+            "path": "assets/buildings/hq_v15/hq_5.png",
+            "git_blob": "cd03760db716d359846628b6cb01200388b5ba33",
+            "bytes": 46567
+          },
+          {
+            "path": "assets/buildings/hq_v15/hq_6.png",
+            "git_blob": "9d733dd354abe0193b29b0bb1e249fd21a1c50c2",
+            "bytes": 46210
+          },
+          {
+            "path": "assets/buildings/hq_v15/hq_7.png",
+            "git_blob": "5ee62e5c7bed148b1b3c55b5fed82d6b2733a38c",
+            "bytes": 46359
+          },
+          {
+            "path": "assets/buildings/hq_v15/hq_neutral.png",
+            "git_blob": "629c3aca9cfc9f657066f7be8b99b78fd5271fcf",
+            "bytes": 38560
+          }
+        ],
+        "asset_count": 9,
+        "bytes": 409322,
+        "open_items": [
+          "Confirm exact source model and bake receipt for release; confirm rights of incorporated emblems."
+        ]
+      }
+    ]
+  },
+  "candidate_audio": {
+    "source_commit": "6282cbdfc66027ed6f9f656c0279be66ba095d3d",
+    "tree": "7ff371e8d5a6ca123f315df6e3383bb4d75a272c",
+    "integrated": false,
+    "group": {
+      "group": "audio_candidate",
+      "review_state": "documented_origin_not_commercial_clearance",
+      "documented_origin": "Project records describe original generated PCM; prior reproducibility audit recorded byte-identical regeneration.",
+      "evidence": [
+        {
+          "path": "docs/AUDIO_FOUNDATION_V1.md",
+          "git_blob": "70961300c7bea4520af1d9f7c398522706ef4f00"
+        },
+        {
+          "path": "docs/AUDIO_CAMPAIGN_V2.md",
+          "git_blob": "9c0cff3e1f3250b8e166a49ac0f180b141d1beba"
+        },
+        {
+          "path": "tools/generate_audio_v1.cjs",
+          "git_blob": "97e01cc1b60f6e360eb25bdf2ba6246fd00d899f"
+        }
+      ],
+      "assets": [
+        {
+          "path": "assets/audio/v1/attack.wav",
+          "git_blob": "07cc867dec32c253624de6514f69a3ad8c796cea",
+          "bytes": 15920
+        },
+        {
+          "path": "assets/audio/v1/battle_loop.wav",
+          "git_blob": "dbca5e752e8f4a1c165041be3e1018c0be6e3b4b",
+          "bytes": 705644
+        },
+        {
+          "path": "assets/audio/v1/campaign_loop.wav",
+          "git_blob": "d35936f50aa78594f84468c823579fa3dce51090",
+          "bytes": 1411244
+        },
+        {
+          "path": "assets/audio/v1/defeat.wav",
+          "git_blob": "47e092f065d9edc2f0cc70af2660040f0b4a6a00",
+          "bytes": 70604
+        },
+        {
+          "path": "assets/audio/v1/impact.wav",
+          "git_blob": "be10ae390c4e4fde66e0b72c720e9ebdf5ed3af0",
+          "bytes": 21212
+        },
+        {
+          "path": "assets/audio/v1/menu_loop.wav",
+          "git_blob": "2ec63dc60ccc43fcfbd4ca327f3fb1478995d378",
+          "bytes": 705644
+        },
+        {
+          "path": "assets/audio/v1/move.wav",
+          "git_blob": "2beeff7f7a3e6f591bb3e12e4cd2fbae502f2abf",
+          "bytes": 12392
+        },
+        {
+          "path": "assets/audio/v1/turn.wav",
+          "git_blob": "1219ab0c82d6d4db4cee081fee71ea39c06e43cd",
+          "bytes": 19008
+        },
+        {
+          "path": "assets/audio/v1/ui_accept.wav",
+          "git_blob": "0749ba5057c3686c4ca7f75e6ead3cd30d127425",
+          "bytes": 7100
+        },
+        {
+          "path": "assets/audio/v1/ui_cancel.wav",
+          "git_blob": "66a965ad75e01cb91a99057ba751a1dcc77f6d0b",
+          "bytes": 7982
+        },
+        {
+          "path": "assets/audio/v1/ui_denied.wav",
+          "git_blob": "69597e3247d0c78fc95d75e4a7ee6139eab5d9dc",
+          "bytes": 11070
+        },
+        {
+          "path": "assets/audio/v1/victory.wav",
+          "git_blob": "3c01f31078e177000923ec167a1cace350f854de",
+          "bytes": 70604
+        }
+      ],
+      "asset_count": 12,
+      "bytes": 3058424,
+      "open_items": [
+        "Not in main; native QA, audible review, Android and commercial rights review still pending."
+      ]
+    }
+  },
+  "limitations": [
+    "Only selected media extensions; generated mesh/audio in GDScript, engine and SDK dependencies, code and marketing masters are not enumerated.",
+    "Evidence references document claims, not independently verified title to rights.",
+    "No asset rights marked cleared; public Git repository is not a commercial license grant.",
+    "On any changed blob, added media or changed source evidence, re-review the affected group; compare exact source tree before release."
+  ]
+}
