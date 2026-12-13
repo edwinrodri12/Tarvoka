@@ -1606,6 +1606,10 @@ jobs:
             test -s hq-android-v15/tools/patch_studio_sfx_overlay.py
             cp hq-android-v15/tools/patch_studio_sfx_overlay.py /tmp/tarvoka-patch-studio-sfx.py
             cp hq-android-v15/scripts/ui/UnitArtStudioWeb.gd /tmp/tarvoka-sfx-source-inspector.gd
+            # Optional shared-host audio contract from this same source snapshot.
+            if test -s hq-android-v15/tests/test_sfx_shared_naval_studio.gd; then
+              cp hq-android-v15/tests/test_sfx_shared_naval_studio.gd /tmp/tarvoka-sfx-shared-naval.gd
+            fi
             # Only candidates carrying the new baked-bank contract need these.
             if test -s hq-android-v15/tools/bake_sfx_bank.gd; then
               mkdir -p /tmp/tarvoka-sfx-bake
@@ -2489,6 +2493,9 @@ jobs:
             grep -F 'PASS SFX baked resources:' /tmp/studio-pages-sfx-bake.log
             if grep -E 'SCRIPT ERROR:|ERROR:' /tmp/studio-pages-sfx-bake.log; then exit 1; fi
           fi
+          if test -s /tmp/tarvoka-sfx-shared-naval.gd; then
+            cp /tmp/tarvoka-sfx-shared-naval.gd tests/test_sfx_shared_naval_studio.gd
+          fi
           /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/studio-pages-import.log
           if grep -E "SCRIPT ERROR:|ERROR:|Import failed" /tmp/studio-pages-import.log; then
             echo "Godot HQ V8 atlas import failed" >&2
@@ -2499,6 +2506,11 @@ jobs:
             timeout 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_sfx_baked_bank.gd 2>&1 | tee /tmp/studio-pages-sfx-load.log
             grep -E 'SFX baked bank: .*failures=0' /tmp/studio-pages-sfx-load.log
             if grep -E 'SCRIPT ERROR:|ERROR:' /tmp/studio-pages-sfx-load.log; then exit 1; fi
+          fi
+          if test -s /tmp/tarvoka-sfx-shared-naval.gd; then
+            timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_sfx_shared_naval_studio.gd 2>&1 | tee /tmp/studio-pages-sfx-naval.log
+            grep -F 'SFX shared naval Studio: failures=0' /tmp/studio-pages-sfx-naval.log
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' /tmp/studio-pages-sfx-naval.log; then exit 1; fi
           fi
           if [ -s scripts/ui/A08BomberV1.gd ]; then
             timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_shared_studio.gd 2>&1 | tee /tmp/a08-studio-pages.log
