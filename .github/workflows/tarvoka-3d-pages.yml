@@ -4311,6 +4311,7 @@ jobs:
               ('revision-dorsal', 'Actuadores · revisión', 'a08_dorsal_review'),
               ('revision-satinado', 'Mandos satinados · revisión', 'a08_satin_review'),
           ]
+          import hashlib
           a08_menu = ''
           production_menu = info.get('a08_release')=='1.11.0' and all(re.fullmatch('[a-f0-9]{64}',info.get(key,'')) for key in ('a08_integral_coated_identity_sha256','a08_production_source_sha256','a08_factory_source_sha256','a08_adapter_source_sha256')) and hashlib.sha256(''.join(info[key] for key in ('a08_integral_coated_identity_sha256','a08_production_source_sha256','a08_factory_source_sha256','a08_adapter_source_sha256')).encode('ascii')).hexdigest()==info.get('a08_production_identity_sha256')
           if info.get('a08_optional_review') == 'structural-v1':
@@ -4344,7 +4345,6 @@ jobs:
                   links.append('<a data-a08-view="motores" href="?unidad=a08&amp;arte=revision-motores&amp;vista=motores">Motores · acercamiento</a>')
               if info.get('a08_rounded_profile')=='rounded-v1' and info.get('a08_satin_review')=='satin-v1' and re.fullmatch('[a-f0-9]{64}',info.get('a08_rounded_profile_source_sha256','')) and any('data-a08-mode="revision-satinado"' in link for link in links):
                   links.append('<a data-a08-profile="refinado" href="?unidad=a08&amp;arte=revision-satinado&amp;morro=refinado">Morro refinado · revisión</a>')
-                  import hashlib
                   integral_keys=('a08_seam_source_sha256','a08_fin_source_sha256','a08_sculpt_source_sha256','a08_fin_finish_source_sha256','a08_machined_source_sha256','a08_optical_source_sha256','a08_integral_source_sha256')
                   if info.get('a08_integral_airframe')=='integral-v1' and info.get('a08_combined_sculpt')=='sculpt-v1' and info.get('a08_seam_cache')=='exact-v1' and any('data-a08-mode="revision-satinado"' in link for link in links) and all(re.fullmatch('[a-f0-9]{64}',info.get(key,'')) for key in integral_keys) and hashlib.sha256(''.join(info[key] for key in integral_keys).encode('ascii')).hexdigest()==info.get('a08_integral_identity_sha256'):
                       links.append('<a data-a08-sculpt="escultura" href="?unidad=a08&amp;arte=revision-satinado&amp;morro=escultura">Escultura aerodinámica · revisión</a>')
