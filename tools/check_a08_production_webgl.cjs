@@ -9,6 +9,7 @@ const sha=b=>createHash('sha256').update(b).digest('hex');
 const base=process.env.A08_STUDIO_BASE||'http://127.0.0.1:8129/';
 const out=process.env.A08_PRODUCTION_EVIDENCE_DIR||'build/qa/a08-browser/production';
 const manifest=JSON.parse(fs.readFileSync(process.env.A08_MANIFEST||'build/web/studio-version.json','utf8'));
+const expectedClearance={scale_z:0.995,paths:['Airframe/Bay/Door_-1/DoorShell','Airframe/Bay/Door_1/DoorShell']};
 function verify(info,official){
   assert.equal(info.role,'bomber');assert.equal(info.same_selector,true);assert.equal(info.lod,13);assert.equal(info.stage,0);
   assert.equal(info.triangles,6756);assert.equal(info.visible_meshes,128);assert.equal(info.transparent,0);
@@ -16,9 +17,11 @@ function verify(info,official){
   if(official){
     assert.equal(info.review,undefined);assert.equal(info.integral_coated,undefined);
     assert.equal(info.production.version,'1.11.0');assert.equal(info.production.tier,'hero');assert.equal(info.production.coating_active,true);
+    assert.deepEqual(info.production.proof.bay_end_clearance,expectedClearance);
     return info.production.proof;
   }
-  assert.equal(info.production,undefined);assert.equal(info.integral_coated.active,true);return info.integral_coated.proof;
+  assert.equal(info.production,undefined);assert.equal(info.integral_coated.active,true);
+  assert.deepEqual(info.integral_coated.proof.bay_end_clearance,expectedClearance);return info.integral_coated.proof;
 }
 function viewportPixels(png,holder,canvas){
   const [x0,y0,x1,y1]=[Math.ceil(canvas.x+holder[0]*canvas.width),Math.ceil(canvas.y+holder[1]*canvas.height),Math.floor(canvas.x+holder[2]*canvas.width),Math.floor(canvas.y+holder[3]*canvas.height)];
@@ -60,7 +63,7 @@ function viewportPixels(png,holder,canvas){
       }
       const normal=new URL(base);normal.searchParams.set('unidad',alias);normal.searchParams.set('rev',source);
       const standard=await open(normal,true),initial=await capture('official',standard);
-      const native=await auditA08NativeControls(page,touch);
+      const native=await auditA08NativeControls(page,touch,{production:true});
       for(const state of [native.wreck,native.repaired,...native.lods]){
         assert.equal(state.production_version,'1.11.0');assert.equal(state.production_active,true);
       }
