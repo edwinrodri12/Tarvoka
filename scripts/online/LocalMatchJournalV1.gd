@@ -39,7 +39,7 @@ func _read(slot: int) -> Dictionary:
         return {}
     if parser.parse(payload) != OK or not parser.data is Dictionary:
         return {}
-    return {"generation":generation,"record":parser.data}
+    return {"generation":generation,"record":parser.data,"sha256":envelope["sha256"]}
 
 func load_latest() -> Dictionary:
     var a := _read(0)
@@ -77,4 +77,4 @@ func commit(record: Dictionary, expected: int) -> bool:
     if err != OK:
         return false
     var readback := _read(slot)
-    return not readback.is_empty() and readback["generation"]==generation and JSON.stringify(readback["record"],"",true)==payload
+    return not readback.is_empty() and readback["generation"]==generation and readback["sha256"]==(str(generation)+":"+payload).sha256_text()
