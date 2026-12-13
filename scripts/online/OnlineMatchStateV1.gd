@@ -60,14 +60,32 @@ func accept_view(context: Dictionary, reply: Dictionary) -> bool:
     _refresh_required=not _pending.is_empty()
     return true
 
+# Recover only a validated local request; the server rechecks the seat,
+# revision and legality. No cached tactical state is restored.
+func restore_pending(request: Dictionary, seat: int) -> bool:
+    if seat not in [0,1] or Protocol.build("submit",request).is_empty():
+        return false
+    reset()
+    _match_id=request["id"]
+    _seat=seat
+    _pending=request.duplicate(true)
+    _uncertain=true
+    return true
+
+func selected_seat() -> int:
+    return _seat
+
 func queue_order(kind: String, args: Dictionary) -> Dictionary:
     if not can_order():
+        return {}
+    var checked := Protocol.normalize_args(kind,args)
+    if not checked["valid"]:
         return {}
     var request_id := Protocol.new_uuid()
     if request_id.is_empty():
         return {}
     var request := {"id":_match_id,"request_id":request_id,
-        "order":{"version":1,"revision":int(_view["revision"]),"kind":kind,"args":args.duplicate(true)}}
+        "order":{"version":1,"revision":int(_view["revision"]),"kind":kind,"args":checked["args"]}}
     if Protocol.build("submit",request).is_empty():
         return {}
     _pending=request
