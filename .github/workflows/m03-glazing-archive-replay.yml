@@ -1,0 +1,41 @@
+name: TARVOKA M03 exact tactical glazing archive cross replay
+on:
+  push:
+    branches: [qa/m03-glazing-exact-archive-replay-20261213]
+    paths: ['.github/workflows/m03-glazing-archive-replay.yml','tools/review_m03_glazing_batch_archive.py','tools/test_review_m03_glazing_batch_archive.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify receipt controls and immutable original archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          out=build/qa/m03-glazing-exact-replay
+          mkdir -p "$out"
+          python3 -B -m unittest discover -s tools -p 'test_review_m03_glazing_batch_archive.py' -v
+          python3 -B tools/download_m03_archive.py "$REPO" 16657687408 459e1a3b97620ad113a7b67f4c4e60aefe6765aadf38f67ac9897bf460085c47 /tmp/m03-glazing-diagnostic.zip
+          python3 -B tools/download_m03_archive.py "$REPO" 16660307585 204fae93e5eb3238094cd81a44758ae53d9eea14be247386fc4ce33be874acf1 /tmp/m03-glazing-candidate.zip
+          python3 -B tools/review_m03_glazing_batch_archive.py /tmp/m03-glazing-diagnostic.zip /tmp/m03-glazing-candidate.zip --diagnostic-checkout f02461b4cf5d952de8e13282b15e2e65428652c0 --candidate-checkout 8d4fc0067c872239b3916e0460805dbabf6deab5 --source-root . --out "$out/report.json" | tee "$out/replay.log"
+          git grep -nE 'Ventana_|CristalLateral_' -- scripts > "$out/glazing-path-references.txt"
+          if git grep -nE 'Buque/(Ventana_|CristalLateral_)' -- scripts; then
+            echo 'Review explicit ship-glazing path dependency before promoting'; exit 1
+          fi
+          git rev-parse HEAD > "$out/auditor-checkout.txt"
+          sha256sum tools/review_m03_glazing_batch_archive.py tools/test_review_m03_glazing_batch_archive.py > "$out/auditor-source-sha256.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-glazing-exact-archive-replay
+          path: build/qa/m03-glazing-exact-replay/
+          if-no-files-found: warn
+          retention-days: 14
