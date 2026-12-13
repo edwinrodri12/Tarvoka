@@ -90,10 +90,17 @@ static func clip(cue: String) -> AudioStreamWAV:
     var low: float = 0.0
     var slow: float = 0.0
     var prev: float = 0.0
+    var transient: float=0.0
     var looped: bool = bool(p[8])
     var environmental: bool = cue in ["rain","snow_wind","wind","waves","fire_loop"]
-    var seam: int = int(0.055*RATE)
-    for i in range(frames):
+    # Extend the source past the loop boundary, then splice that continuation
+    # into the start. No periodic fade-to-silence or motor speed fluctuation.
+    var seam: int=int(0.055*RATE) if looped else 0
+    var lead:=PackedFloat64Array()
+    lead.resize(seam)
+    var low_freq: float=roundf(float(p[1])*float(p[0]))/float(p[0]) if looped else float(p[1])
+    var high_freq: float=roundf(float(p[4])*float(p[0]))/float(p[0]) if looped else float(p[4])
+    for i in range(frames+seam):
         var t: float = float(i)/RATE
         seed=(seed*1664525+1013904223)&0xffffffff
         var raw: float=float(seed)/2147483647.5-1.0
@@ -101,26 +108,33 @@ static func clip(cue: String) -> AudioStreamWAV:
         slow = lerpf(slow,raw,0.002)
         var bright: float = raw-prev
         prev = raw
-        var body: float = sin(TAU*float(p[1])*t)
-        var harmonic: float = sin(TAU*float(p[4])*t) if float(p[4])>0.0 else 0.0
+        var body: float = sin(TAU*low_freq*t)
+        var harmonic: float = sin(TAU*high_freq*t) if high_freq>0.0 else 0.0
         var noise: float = 0.53*raw+0.31*low+0.16*bright
         var value: float = 0.0
         if looped:
             if environmental:
-                var swell: float = 0.65+0.35*sin(TAU*t/float(p[0]))
+                var cycle: float=TAU*t/float(p[0])
+                var swell: float=0.65+0.35*sin(cycle)
                 if cue=="rain":
-                    # Distinct drop transients over a diffuse rain bed.
-                    value = 0.38*raw+0.16*bright+0.25*low+(0.35*raw if absf(raw)>0.965 else 0.0)
+                    transient*=0.86
+                    if absf(raw)>0.997:
+                        transient+=0.7*raw
+                    value=0.26*raw+0.10*bright+0.42*low+0.24*transient
                 elif cue=="fire_loop":
-                    value = 0.25*raw+0.24*low+(0.55*raw if absf(raw)>0.985 else 0.0)
+                    transient*=0.89
+                    if absf(raw)>0.994:
+                        transient+=0.9*raw
+                    value=0.10*raw+0.32*low+0.65*transient
+                elif cue=="snow_wind":
+                    value=(0.025*raw+0.65*low+0.55*slow)*(0.78+0.22*sin(cycle))
+                elif cue=="waves":
+                    var breaker: float=pow(0.5+0.5*sin(cycle-PI*0.5),1.7)
+                    value=(0.08*raw+0.75*low+0.8*slow)*(0.18+0.82*breaker)+0.11*bright*breaker
                 else:
-                    value = (0.16*raw+0.62*low+0.22*slow)*swell
+                    value=(0.07*raw+0.72*low+0.72*slow)*swell
             else:
-                var pulse: float = 0.67+0.33*sin(TAU*float(p[1])*t)
-                value = (noise*float(p[2])+body*float(p[3])+0.12*harmonic)*pulse
-            # Quiet matching endpoints avoid a hard digital click at the seam.
-            var edge: float = minf(1.0,float(mini(i,frames-1-i))/float(seam))
-            value *= lerpf(0.0,1.0,edge)
+                value=(noise*float(p[2])+body*float(p[3])+0.12*harmonic)*(0.67+0.33*body)
         else:
             for shot in range(int(p[6])):
                 var age: float = t-float(shot)*float(p[7])
@@ -132,10 +146,18 @@ static func clip(cue: String) -> AudioStreamWAV:
                 var texture: float = noise if cue not in ["thunder","explosion_heavy","artillery","naval_cannon","sinking_hull","airframe_crash"] else 0.35*raw+1.1*low
                 value += env*(texture*float(p[2])+bass*float(p[3])+0.22*metal)
             value *= clampf(float(frames-1-i)/(0.035*RATE),0.0,1.0)
+        var index: int=i
+        if looped and i<seam:
+            lead[i]=value
+        if i>=frames:
+            index=i-frames
+            var weight: float=float(index)/float(maxi(1,seam-1))
+            weight=weight*weight*(3.0-2.0*weight)
+            value=lerpf(value,lead[index],weight)
         # Soft saturation with headroom; no integer overflow or hard clipping.
         var sample: int = int(tanh(value*1.25)*26000.0)
-        pcm[i*2]=sample&255
-        pcm[i*2+1]=(sample>>8)&255
+        pcm[index*2]=sample&255
+        pcm[index*2+1]=(sample>>8)&255
     var stream := AudioStreamWAV.new()
     stream.format=AudioStreamWAV.FORMAT_16_BITS
     stream.mix_rate=RATE

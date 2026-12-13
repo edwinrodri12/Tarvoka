@@ -1679,7 +1679,7 @@ func _confirm_3d_order() -> void:
                         if accepted and actions.has_method("bind_confirmed_sfx") and _live_board.has_method("claim_native_sfx"):
                             var audio: Node=_live_board.call("claim_native_sfx",self,str(visual["unit_id"]),str(visual["kind"]),str(visual["role"])) as Node
                             if is_instance_valid(audio):
-                                actions.call("bind_confirmed_sfx",audio)
+                                actions.call("bind_confirmed_sfx",audio,self)
                 break
         if _scene!=null and not patrol_hits.is_empty():
             var patrol_controller: Node=_scene.get_node_or_null("M01_AccionesBatalla")

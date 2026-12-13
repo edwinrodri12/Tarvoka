@@ -36,12 +36,33 @@ func _run() -> void:
         check(data.size()>100 and data.size()%2==0,cue+" valid length")
         total+=data.size()
         var peak:=0
+        var energy: float=0.0
+        var edge_energy: float=0.0
+        var first:=0
+        var previous:=0
+        var max_jump:=0
+        var edge_frames: int=int(0.055*stream.mix_rate)
         for i in range(0,data.size(),2):
             var sample:=int(data[i])|(int(data[i+1])<<8)
             if sample>=32768: sample-=65536
             peak=maxi(peak,absi(sample))
+            var squared: float=float(sample)*float(sample)
+            energy+=squared
+            if i<edge_frames*2 or i>=data.size()-edge_frames*2:
+                edge_energy+=squared
+            if i==0:
+                first=sample
+            else:
+                max_jump=maxi(max_jump,absi(sample-previous))
+            previous=sample
         check(peak>150 and peak<=26000,cue+" signal and headroom")
-        check(data[0]==0 and data[1]==0 and data[-1]==0 and data[-2]==0,cue+" click-free edges")
+        if Bank.is_loop(cue):
+            var rms: float=sqrt(energy/(float(data.size())/2.0))
+            var edge_rms: float=sqrt(edge_energy/float(edge_frames*2))
+            check(edge_rms>0.15*rms,cue+" no periodic silent seam")
+            check(absi(first-previous)<=max_jump,cue+" seam jump within natural texture")
+        else:
+            check(first==0 and previous==0,cue+" one-shot click-free edges")
         check((stream.loop_mode==AudioStreamWAV.LOOP_FORWARD)==Bank.is_loop(cue),cue+" loop contract")
     check(total<4*1024*1024,"cache under 4 MiB")
     for role in Roles.ORDER+Arsenal.ORDER+Models.ROLES:

@@ -7,6 +7,10 @@ on:
       - 'tests/test_sfx_foundation_v1.gd'
       - 'tests/capture_sfx_native_studio.gd'
       - 'tests/test_sfx_native_controls.gd'
+      - 'tests/test_sfx_live_battle.gd'
+      - 'scripts/ui/G11BattleActionsV29.gd'
+      - 'scripts/ui/G13BattleActionsV70.gd'
+      - 'scripts/ui/Battle3DMapView.gd'
       - 'tools/patch_studio_sfx_overlay.py'
       - 'tools/export_sfx_reference.py'
       - 'scripts/ui/M03StudioControlsV1.gd'
@@ -43,6 +47,13 @@ jobs:
           /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_sfx_native_controls.gd 2>&1 | tee /tmp/sfx-controls.log
           grep -F 'SFX native controls: failures=0' /tmp/sfx-controls.log
           if grep -E 'SCRIPT ERROR:|ERROR:' /tmp/sfx-controls.log; then exit 1; fi
+      - name: Public live battle ownership and native G11/G13 timing
+        shell: bash
+        run: |
+          set -euo pipefail
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_sfx_live_battle.gd 2>&1 | tee /tmp/sfx-live.log
+          grep -F 'SFX live battle: failures=0' /tmp/sfx-live.log
+          if grep -E 'SCRIPT ERROR:|ERROR:' /tmp/sfx-live.log; then exit 1; fi
       - name: Compare native engine PCM to offline reference
         run: python3 tools/export_sfx_reference.py --output qa_sfx_reference --godot-wavs qa_sfx_wavs
       - name: Upload actual WAV audition library

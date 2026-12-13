@@ -820,6 +820,8 @@ func set_sfx_3d_owner(owner: Control) -> void:
     _sfx_3d_owner=weakref(owner)
     if is_instance_valid(_sfx):
         _sfx.stop_all()
+        if not state.is_empty():
+            _sfx.set_weather(Weather.from_state(state),true)
 
 func release_sfx_3d_owner(owner: Control) -> void:
     if _sfx_3d_owner==null or _sfx_3d_owner.get_ref()!=owner:
@@ -1346,6 +1348,7 @@ func zoom_camera_anchored(scale: float, old_anchor: Vector2, new_anchor: Vector2
 # input and cached tactical readouts; preserve user display preferences.
 # A finger released after loading must never become a tap on the new map.
 func _reset_battle_interaction() -> void:
+    _sfx_3d_receipts.clear()
     _reset_touch_gesture()
     _site_overlay_key = -1
     _site_overlay_snapshot = []

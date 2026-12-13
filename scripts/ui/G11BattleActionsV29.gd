@@ -21,6 +21,7 @@ const FLASH_DURATION: float=0.062
 const FLASH_NAME := "G11V29_DestelloLote"
 const SMOKE_NAME := "G11V29_HumoLote"
 var _sfx: Node
+var _sfx_owner: WeakRef
 var _sfx_move: Dictionary={}
 var _sfx_shots:=0
 var _model: Node3D=null
@@ -126,10 +127,11 @@ func play(unit_id: String,kind: String,from_position: Vector3,
 
 # Only the live map can bind a player after claiming a matching public
 # receipt. Direct showroom calls never create a second sound source.
-func bind_confirmed_sfx(audio: Node) -> void:
+func bind_confirmed_sfx(audio: Node, owner: Control=null) -> void:
     if not active() or not is_instance_valid(audio) or is_instance_valid(_sfx):
         return
     _sfx=audio
+    _sfx_owner=weakref(owner) if is_instance_valid(owner) else null
     _sfx_shots=0
     if _kind=="move":
         _sfx_move=_sfx.play_cue("engine_tracked",-20.0,MOVE_TIME)
@@ -139,6 +141,7 @@ func _release_sfx() -> void:
         _sfx.stop_cue(_sfx_move)
     _sfx_move={}
     _sfx=null
+    _sfx_owner=null
     _sfx_shots=0
 
 func _exit_tree() -> void:
@@ -150,6 +153,10 @@ func advance(delta: float) -> void:
         return
     if not is_finite(delta) or delta<0.0:
         return
+    if _sfx_owner!=null:
+        var owner: Variant=_sfx_owner.get_ref()
+        if not is_instance_valid(owner) or not owner.is_visible_in_tree():
+            _release_sfx()
     _elapsed+=maxf(0.0,delta)
     var duration: float=MOVE_TIME if _kind=="move" else ATTACK_TIME
     var t: float=clampf(_elapsed/duration,0.0,1.0)

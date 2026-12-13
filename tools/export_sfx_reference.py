@@ -29,15 +29,18 @@ def specs():
 
 def render(cue, p):
     frames = int(float(p[0]) * RATE)
-    pcm = array.array("h")
+    pcm = array.array("h", [0]) * frames
     seed = 19731
     for char in cue:
         seed = (seed * 31 + ord(char)) & 0xffffffff
-    low = slow = prev = 0.0
+    low = slow = prev = transient = 0.0
     looped = bool(p[8])
     environment = cue in ("rain", "snow_wind", "wind", "waves", "fire_loop")
-    seam = int(0.055 * RATE)
-    for i in range(frames):
+    seam = int(0.055 * RATE) if looped else 0
+    lead = [0.0] * seam
+    low_freq = math.floor(p[1]*p[0]+0.5)/p[0] if looped else p[1]
+    high_freq = math.floor(p[4]*p[0]+0.5)/p[0] if looped else p[4]
+    for i in range(frames+seam):
         t = i / RATE
         seed = (seed * 1664525 + 1013904223) & 0xffffffff
         raw = seed / 2147483647.5 - 1.0
@@ -45,25 +48,33 @@ def render(cue, p):
         slow += (raw - slow) * 0.002
         bright = raw - prev
         prev = raw
-        body = math.sin(math.tau * p[1] * t)
-        harmonic = math.sin(math.tau * p[4] * t) if p[4] > 0 else 0.0
+        body = math.sin(math.tau * low_freq * t)
+        harmonic = math.sin(math.tau * high_freq * t) if high_freq > 0 else 0.0
         noise = 0.53 * raw + 0.31 * low + 0.16 * bright
         value = 0.0
         if looped:
             if environment:
-                swell = 0.65 + 0.35 * math.sin(math.tau * t / p[0])
+                cycle = math.tau*t/p[0]
+                swell = 0.65+0.35*math.sin(cycle)
                 if cue == "rain":
-                    value = 0.38 * raw + 0.16 * bright + 0.25 * low
-                    value += 0.35 * raw if abs(raw) > 0.965 else 0.0
+                    transient *= 0.86
+                    if abs(raw)>0.997:
+                        transient += 0.7*raw
+                    value = 0.26*raw+0.10*bright+0.42*low+0.24*transient
                 elif cue == "fire_loop":
-                    value = 0.25 * raw + 0.24 * low
-                    value += 0.55 * raw if abs(raw) > 0.985 else 0.0
+                    transient *= 0.89
+                    if abs(raw)>0.994:
+                        transient += 0.9*raw
+                    value = 0.10*raw+0.32*low+0.65*transient
+                elif cue == "snow_wind":
+                    value = (0.025*raw+0.65*low+0.55*slow)*(0.78+0.22*math.sin(cycle))
+                elif cue == "waves":
+                    breaker = math.pow(0.5+0.5*math.sin(cycle-math.pi*0.5),1.7)
+                    value = (0.08*raw+0.75*low+0.8*slow)*(0.18+0.82*breaker)+0.11*bright*breaker
                 else:
-                    value = (0.16 * raw + 0.62 * low + 0.22 * slow) * swell
+                    value = (0.07*raw+0.72*low+0.72*slow)*swell
             else:
-                pulse = 0.67 + 0.33 * math.sin(math.tau * p[1] * t)
-                value = (noise * p[2] + body * p[3] + 0.12 * harmonic) * pulse
-            value *= min(1.0, min(i, frames - 1 - i) / seam)
+                value = (noise*p[2]+body*p[3]+0.12*harmonic)*(0.67+0.33*body)
         else:
             for shot in range(int(p[6])):
                 age = t - shot * p[7]
@@ -77,7 +88,15 @@ def render(cue, p):
                     texture = 0.35 * raw + 1.1 * low
                 value += env * (texture * p[2] + bass * p[3] + 0.22 * metal)
             value *= max(0.0, min(1.0, (frames - 1 - i) / (0.035 * RATE)))
-        pcm.append(int(math.tanh(value * 1.25) * 26000.0))
+        index = i
+        if looped and i < seam:
+            lead[i] = value
+        if i >= frames:
+            index = i-frames
+            weight = index/max(1,seam-1)
+            weight = weight*weight*(3.0-2.0*weight)
+            value += (lead[index]-value)*weight
+        pcm[index] = int(math.tanh(value*1.25)*26000.0)
     return pcm
 
 def write_wav(path, pcm):
@@ -109,8 +128,17 @@ def main():
     for cue, p in specs().items():
         pcm = render(cue, p)
         peak = max(map(abs, pcm))
-        if not (150 < peak <= 26000 and pcm[0] == pcm[-1] == 0):
-            raise ValueError(f"{cue}: invalid waveform")
+        if not (150 < peak <= 26000):
+            raise ValueError(f"{cue}: invalid waveform peak")
+        if p[8]:
+            edge = int(0.055*RATE)
+            rms = math.sqrt(sum(s*s for s in pcm)/len(pcm))
+            edge_rms = math.sqrt(sum(s*s for s in pcm[:edge]+pcm[-edge:])/(2*edge))
+            max_jump = max(abs(a-b) for a,b in zip(pcm,pcm[1:]))
+            if edge_rms <= 0.15*rms or abs(pcm[0]-pcm[-1])>max_jump:
+                raise ValueError(f"{cue}: discontinuous or silent loop seam")
+        elif pcm[0] != 0 or pcm[-1] != 0:
+            raise ValueError(f"{cue}: one-shot edges not silent")
         write_wav(args.output / (cue + ".wav"), pcm)
         max_delta = rms_delta = ""
         if args.godot_wavs:
