@@ -96,8 +96,50 @@ func _run() -> void:
         sink_tween.pause()
         sink_tween.custom_step(1.0)
         check(actor.get_node("WaterFX/Disturbance").visible and actor.get_node("Body").position.y < -1.0,"shared sinking progresses")
+    var mid_body: Transform3D=actor.get_node("Body").transform
+    var mid_phase: float=float(actor.get_meta("m02_studio_sink_phase",0.0))
+    check(mid_phase>0.0 and mid_phase<1.0,"sinking phase recorded on actual actor")
+    for blocked in ["m02_move","m02_attack","m02_impact"]:
+        studio.call("_studio_run_animation",blocked)
+        check(studio.get("_m02_tween")==sink_tween,"destroyed action cannot cancel sink "+blocked)
+        check(actor.get_node("Body").transform.is_equal_approx(mid_body),"destroyed action preserves pose")
+    studio.call("_studio_run_animation","stop")
+    check(studio.get("_m02_tween")==null and actor.get_node("Body").transform.is_equal_approx(mid_body),"stop preserves interrupted wreck depth and rotation")
+    check(not actor.get_node("WaterFX/Disturbance").visible,"stop removes transient foam")
+    for lod in [6,8,13]:
+        var old_wreck: WeakRef=weakref(actor)
+        studio.call("_studio_run_animation","m02_lod%d"%lod)
+        await process_frame
+        await process_frame
+        actor=studio.get("model_root")
+        check(old_wreck.get_ref()==null and actor.get_meta("m02_damage")==4,"wreck LOD replacement")
+        check(actor.get_node("Body").transform.is_equal_approx(mid_body),"wreck LOD retains interrupted sink pose")
+        check(is_equal_approx(float(actor.get_meta("m02_studio_sink_phase")),mid_phase),"wreck phase retained")
+        check(not actor.get_node("WaterFX/Disturbance").visible,"wreck LOD no frozen foam")
+    # Explicit replay starts a new sink. Natural completion must stay sunk
+    # across stop, rejected actions, faction recolor and LOD reconstruction.
+    studio.call("_studio_run_animation","m02_sink")
+    var replay_tween:=studio.get("_m02_tween") as Tween
+    check(replay_tween!=null,"explicit sink replay")
+    if replay_tween!=null:
+        replay_tween.pause()
+        replay_tween.custom_step(2.1)
+    var final_body: Transform3D=actor.get_node("Body").transform
+    check(studio.get("_m02_tween")==null and final_body.origin.y < -2.0,"natural sink complete")
+    studio.call("_studio_run_animation","stop")
+    studio.call("_studio_run_animation","m02_attack")
+    studio.call("_on_faction",3)
+    check(actor.get_node("Body").transform.is_equal_approx(final_body),"completed wreck does not resurface")
+    studio.call("_studio_run_animation","m02_lod6")
+    await process_frame
+    await process_frame
+    actor=studio.get("model_root")
+    check(actor.get_node("Body").transform.is_equal_approx(final_body) and actor.get_meta("m02_faction")==3,"completed wreck retains depth on LOD")
+    var wreck_receipt: Dictionary=studio.call("_m02_web_snapshot")
+    check(is_equal_approx(float(wreck_receipt.get("sink_phase",-1.0)),1.0),"completed phase in native receipt")
     studio.call("_studio_run_animation","damage_0")
     check(actor.get_meta("m02_damage")==0 and studio.get("_m02_tween")==null,"D0 restoration")
+    check(actor.get_node("Body").transform.is_equal_approx(Transform3D.IDENTITY) and float(actor.get_meta("m02_studio_sink_phase"))==0.0,"D0 resets wreck transform and phase")
     check(not actor.get_node("WaterFX/Disturbance").visible and not actor.get_node("WaterFX/Wake").visible,"restored D0 clears surface FX")
     studio.call("_studio_run_animation","m02_attack")
     var prior: WeakRef=weakref(actor)

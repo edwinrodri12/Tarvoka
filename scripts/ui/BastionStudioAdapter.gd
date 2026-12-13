@@ -7656,6 +7656,7 @@ func _set_damage(stage: int) -> void:
     if _role=="missile_boat":
         _m02_stop()
         if M02PreviewArt.pose(model_root,"idle",0.0,stage):
+            model_root.set_meta("m02_studio_sink_phase",0.0)
             damage_picker.select(clampi(stage,0,4))
             _update_details()
             if stage==4:
@@ -9341,12 +9342,26 @@ func _a08_web_entry_report() -> void:
 
 # M02 uses the existing native viewport and selector. Animation ownership
 # stays local to this role; no animation callbacks can mutate a replacement.
+# Store sinking phase on the actual preview actor, not global Studio state.
+# Stop and LOD replacement retain the wreck pose without freezing surface FX.
+func _m02_apply_rest(actor: Node3D, stage: int, sink_phase: float=0.0) -> void:
+    if not M02PreviewArt.has_model(actor):
+        return
+    if stage==4:
+        var phase: float=clampf(sink_phase,0.0,1.0) if is_finite(sink_phase) else 1.0
+        actor.set_meta("m02_studio_sink_phase",phase)
+        M02PreviewArt.pose(actor,"sink",phase,4)
+        actor.get_node("WaterFX/Disturbance").visible=false
+    else:
+        actor.set_meta("m02_studio_sink_phase",0.0)
+        M02PreviewArt.pose(actor,"idle",0.0,stage)
+
 func _m02_stop() -> void:
     if _m02_tween!=null and _m02_tween.is_valid():
         _m02_tween.kill()
     _m02_tween=null
     if _role=="missile_boat" and M02PreviewArt.has_model(model_root):
-        M02PreviewArt.pose(model_root,"idle",0.0,int(model_root.get_meta("m02_damage",0)))
+        _m02_apply_rest(model_root,int(model_root.get_meta("m02_damage",0)),float(model_root.get_meta("m02_studio_sink_phase",0.0)))
 
 func _m02_rebuild(lod: int, stage: int) -> void:
     if _role!="missile_boat" or lod not in [6,8,13]:
@@ -9357,6 +9372,9 @@ func _m02_rebuild(lod: int, stage: int) -> void:
             replacement.free()
         return
     _m02_stop()
+    var sink_phase: float=1.0
+    if stage==4 and M02PreviewArt.has_model(model_root) and int(model_root.get_meta("m02_damage",0))==4:
+        sink_phase=float(model_root.get_meta("m02_studio_sink_phase",1.0))
     if is_instance_valid(model_root):
         preview.remove_child(model_root)
         model_root.queue_free()
@@ -9364,7 +9382,7 @@ func _m02_rebuild(lod: int, stage: int) -> void:
     preview.add_child(model_root)
     model_root.rotation_degrees.y=_yaw
     _m02_lod=lod
-    M02PreviewArt.pose(model_root,"idle",0.0,stage)
+    _m02_apply_rest(model_root,stage,sink_phase)
     if stage in [2,3]:
         M02PreviewArt.animate_ambient(model_root,_m02_ambient_clock/2.4)
     faction_picker.visible=true
@@ -9377,11 +9395,12 @@ func _m02_rebuild(lod: int, stage: int) -> void:
 func _m02_play(kind: String) -> void:
     if _role!="missile_boat" or not M02PreviewArt.has_model(model_root) or kind not in ["move","attack","impact","sink"]:
         return
-    _m02_stop()
     var actor: Node3D=model_root
     var stage: int=4 if kind=="sink" else int(actor.get_meta("m02_damage",0))
     if stage==4 and kind!="sink":
         return
+    _m02_stop()
+    actor.set_meta("m02_studio_sink_phase",0.0)
     damage_picker.select(stage)
     M02PreviewArt.pose(actor,kind,0.0,stage)
     _m02_tween=create_tween()
@@ -9390,11 +9409,12 @@ func _m02_play(kind: String) -> void:
 
 func _m02_tick(progress: float, actor: Node3D, kind: String, stage: int) -> void:
     if _role=="missile_boat" and is_instance_valid(actor) and actor==model_root:
-        M02PreviewArt.pose(actor,kind,progress,stage)
+        if M02PreviewArt.pose(actor,kind,progress,stage) and kind=="sink":
+            actor.set_meta("m02_studio_sink_phase",clampf(progress,0.0,1.0))
 
 func _m02_done(actor: Node3D, kind: String, stage: int) -> void:
     if _role=="missile_boat" and is_instance_valid(actor) and actor==model_root:
-        M02PreviewArt.pose(actor,kind if kind=="sink" else "idle",1.0 if kind=="sink" else 0.0,stage)
+        _m02_apply_rest(actor,stage,1.0 if kind=="sink" else 0.0)
         _m02_tween=null
         _update_details()
 
@@ -9437,6 +9457,7 @@ func _m02_web_snapshot() -> Dictionary:
         "stage":int(model_root.get_meta("m02_damage",0)),"playing":_m02_tween!=null and _m02_tween.is_running(),
         "wake":wake.is_visible_in_tree(),"foam":foam.is_visible_in_tree(),"attack":flash.is_visible_in_tree(),
         "impact":impact.is_visible_in_tree(),"sink_y":body.position.y,
+        "sink_phase":float(model_root.get_meta("m02_studio_sink_phase",0.0)),
         "holder":holder_rect,"buttons":buttons,"scroll":scroll_rect,"tab":studio_active_tab}
 
 func _m02_web_tick(delta: float) -> void:
