@@ -86,8 +86,19 @@ class PixelDevice(FakeDevice):
                     return self.images.get('launch', self.images['home'])
             return self.images.get(self.phase, self.images[self.screen])
         if args[:3] == ('shell','input','tap'):
+            # The actual game reuses End Turn and Continue coordinates.
+            # Resolve the control against its expected stage, not a global
+            # coordinate-to-name dictionary that loses aliases.
+            control = {'launch':'home','battle-initial':'end_initial',
+                       'battle-first':'menu_after_first','command':'resume' if qa.MANUAL in self.files else 'save',
+                       'battle-resumed':'end_after_first','cold-home':'home_relaunch',
+                       'battle-cold':'end_relaunch'}[self.phase]
+            x,y = self.ref['points'][control]
+            physical = qa.ANDROID_2D_MENU if control == 'menu_after_first' else (round(2280*x),round(1080*y))
+            if args[3:5] != tuple(map(str,physical)):
+                raise AssertionError('Unexpected coordinate for '+control)
+            self.points[args[3:5]] = control
             result = super().adb(*args, timeout=timeout)
-            control = self.points[args[3:5]]
             self.phase = {'home':'battle-initial','end_initial':'battle-first',
                           'menu_after_first':'command','save':'command','resume':'battle-saved',
                           'end_after_first':'battle-second','home_relaunch':'battle-cold',
@@ -135,6 +146,9 @@ class EndToEndHostTests(unittest.TestCase):
 
     def exercise(self, mode, fault=None):
         ref = reference()
+        ref['points']['home_relaunch'] = ref['points']['home'][:]
+        for control in ('end_after_first','end_relaunch'):
+            ref['points'][control] = ref['points']['end_initial'][:]
         device = PixelDevice(ref, self.images, fault)
         clock = Clock()
         with tempfile.TemporaryDirectory() as temp:
