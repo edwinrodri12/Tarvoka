@@ -361,6 +361,23 @@ func _run()->void:
     wrong_lower=[]
     lower_bank=[]
     check(_identity(actor)==protected_identity and _identity(untouched)==untouched_identity and Body.part_evidence(actor)==inventory,"bad owner probes preserve all live resources")
+    # The one-owner limit cannot depend exclusively on an optional marker.
+    actor.remove_meta(Battle.GUARD_BODY_OWNER)
+    var orphan:Dictionary=Battle.sync_selected_guard_body(candidate,"guard_2",0)
+    check(orphan.get("accepted")==false and orphan.get("reason")=="orphaned_body_state" and orphan.get("active")=="guard_0" and not actor.has_meta(Battle.GUARD_BODY_OWNER),"lost owner marker blocks allocation")
+    check(Battle.sync_selected_guard_body(candidate,"",0).get("reason")=="orphaned_body_state","lost owner marker blocks clear")
+    for invalid_marker in [false,1,"true"]:
+        actor.set_meta(Battle.GUARD_BODY_OWNER,invalid_marker)
+        check(Battle.sync_selected_guard_body(candidate,"guard_2",0).get("reason")=="owner_marker_invalid" and actor.get_meta(Battle.GUARD_BODY_OWNER)==invalid_marker,"invalid owner marker preserved")
+    actor.set_meta(Battle.GUARD_BODY_OWNER,true)
+    # Even a bank with no active flags on a different actor must not be
+    # ignored while retiring the legitimate owner.
+    untouched.set_meta(Body.Toe.BANK,{})
+    check(Body.mask(untouched)==0 and Body.has_review_state(untouched),"orphan bank detectable without active flags")
+    var stray:Dictionary=Battle.sync_selected_guard_body(candidate,"",0)
+    check(stray.get("reason")=="orphaned_body_state" and stray.get("active")=="guard_2" and actor.has_meta(Battle.GUARD_BODY_OWNER) and untouched.has_meta(Body.Toe.BANK),"stray bank blocks retirement")
+    untouched.remove_meta(Body.Toe.BANK)
+    check(_identity(actor)==protected_identity and _identity(untouched)==untouched_identity and Body.part_evidence(actor)==inventory and not Body.has_review_state(untouched),"orphan probes preserve resources and valid owner")
     var saved_owner:Variant=actor.get_meta(Body.FLAG)
     actor.set_meta(Body.FLAG,{"actor":actor.get_instance_id()+1,"mask":0})
     var bad_owner:Dictionary=Battle.sync_selected_guard_body(candidate,"guard_0",0)

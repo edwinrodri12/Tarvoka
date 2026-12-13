@@ -124,6 +124,15 @@ static func cold_owner_bank_shape(actor:Node3D)->bool:
             if part==null or not contact.get("coat") is Material or part.mesh!=contact["mesh"] or part.material_override!=contact["coat"]:return false
     return true
 
+# The detached tactical selection owns these banks exclusively. If its
+# owner marker is missing, never mistake a live or warm bank for a clean actor.
+static func has_review_state(actor:Node3D)->bool:
+    if not is_instance_valid(actor):return false
+    if actor.has_meta(FLAG):return true
+    for key in FLAGS+BANKS:
+        if actor.has_meta(key):return true
+    return false
+
 # Human-readable status is derived from actual actor metadata, never the
 # last clicked button. Keep the saved combination separate from live state.
 static func layer_count(value:int)->int:
