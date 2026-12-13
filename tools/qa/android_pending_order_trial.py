@@ -43,11 +43,20 @@ def load_reference(path):
     qa.require(all(s["version"]==1 and s["faction"]==0 and s["winner"]==-1 for s in (before,a,b)),
                "Not active human-turn states")
     qa.require(set(u0)==set(u1)==set(u2)=={"A","B","X","Y"},"Unexpected training roster")
+    qa.require(all(len(s["units"])==4 and set(s)=={"version","faction","winner","units","terrain"}
+                   for s in (before,a,b)), "Unexpected classic training state shape")
+    qa.require(before["terrain"]==a["terrain"]==b["terrain"], "Unexpected terrain change")
     qa.require(u0["A"]["pos"]==[1,2] and u1["A"]["pos"]==[2,2] and u1["A"]["moved"] is True
                and u0["B"]["pos"]==[1,5] and u2["B"]["pos"]==[2,5] and u2["B"]["moved"] is True,
                "Reference lacks both legal moves")
     qa.require(all(u0[k]==u1[k] for k in ("B","X","Y")) and
                all(u1[k]==u2[k] for k in ("A","X","Y")),"Unexpected extra unit action")
+    def without_move(unit):
+        return {k:v for k,v in unit.items() if k not in ("pos","moved")}
+    qa.require(not u0["A"].get("moved",False) and not u0["B"].get("moved",False)
+               and without_move(u0["A"])==without_move(u1["A"])
+               and without_move(u1["B"])==without_move(u2["B"]),
+               "Movement modified other unit attributes")
     return ref
 
 

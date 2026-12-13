@@ -1,0 +1,27 @@
+name: TARVOKA pending order host QA
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/android-pending-order-host-qa.yml'
+      - 'tools/qa/test_android_pending_order_host.py'
+      - 'tools/qa/test_android_pending_order_audit.py'
+      - 'tools/qa/audit_android_pending_order.py'
+permissions:
+  contents: read
+jobs:
+  host-fixtures:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify control flow and independent archive mutations
+        run: |
+          set -euo pipefail
+          python -m pip install Pillow==11.3.0
+          python tools/qa/test_android_pending_order_host.py
+          python tools/qa/test_android_pending_order_audit.py

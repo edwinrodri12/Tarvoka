@@ -19,7 +19,7 @@ def write(path,value):
 
 
 def reference():
-    before=dict(version=1,faction=0,winner=-1,
+    before=dict(version=1,faction=0,winner=-1,terrain=[[0]],
                 units=[dict(id="A",pos=[1,2]),dict(id="B",pos=[1,5]),
                        dict(id="X",pos=[5,2]),dict(id="Y",pos=[5,5])])
     a=copy.deepcopy(before); a["units"][0].update(pos=[2,2],moved=True)
