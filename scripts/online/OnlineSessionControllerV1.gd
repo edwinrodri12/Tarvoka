@@ -7,7 +7,12 @@ const Protocol = preload("res://scripts/online/OnlineClientProtocolV1.gd")
 const Api = preload("res://scripts/online/OnlineApiClientV1.gd")
 const MatchState = preload("res://scripts/online/OnlineMatchStateV1.gd")
 const LobbyState = preload("res://scripts/online/OnlineLobbyStateV1.gd")
+const Workshop = preload("res://scripts/online/WorkshopClientStateV1.gd")
+const Downloads = preload("res://scripts/online/WorkshopOfflineLibraryV1.gd")
+const Maps = preload("res://scripts/online/CommunityMapV1.gd")
 const Journal = preload("res://scripts/online/OnlinePendingOrderJournalV1.gd")
+var _workshop = Workshop.new()
+var _downloads = Downloads.new()
 var _journal = Journal.new()
 var _journal_blocked := false
 var _api = Api.new()
@@ -43,6 +48,7 @@ func attach_session(origin: String, verified_actor: String, access_token: String
     if not Protocol.valid_origin(origin,local_qa) or not Protocol.valid_uuid(verified_actor) or not Protocol.valid_token(access_token):
         return false
     if _actor!=verified_actor or _origin!=origin:
+        _workshop.reset()
         _lobby.reset()
         _match.reset()
         _opponent={}
@@ -63,6 +69,7 @@ func logout() -> void:
     _actor=""
     _origin=""
     _journal_blocked=false
+    _workshop.reset()
     _lobby.reset()
     _match.reset()
     _opponent={}
@@ -91,6 +98,43 @@ func journal_blocked() -> bool:
 
 func can_order() -> bool:
     return has_session() and not busy() and not _journal_blocked and _match.can_order()
+
+# Workshop operations share the existing verified transport and one in-flight
+# request. Offline documents contain no account or session data.
+func workshop_items(kind: String) -> Array:
+    return _workshop.items(kind) if has_session() else []
+
+func refresh_workshop(kind: String, more: bool = false) -> bool:
+    var request: Dictionary=_workshop.request_page(kind,more)
+    return not request.is_empty() and _api.send("workshop_catalogue" if kind=="catalogue" else "workshop_own",request)
+
+func submit_workshop_map(id: String, document: Dictionary) -> bool:
+    var raw: String=Maps.encode(document)
+    return not raw.is_empty() and _api.send("workshop_submit",{"id":id,"document":raw})
+
+func workshop_status(id: String) -> bool:
+    return _api.send("workshop_status",{"id":id})
+
+func withdraw_workshop_map(id: String) -> bool:
+    return _api.send("workshop_withdraw",{"id":id})
+
+func download_workshop_map(id: String) -> bool:
+    return _api.send("workshop_download",{"id":id})
+
+func offline_maps() -> Array:
+    return _downloads.list_documents()
+
+func offline_map(id: String) -> Dictionary:
+    return _downloads.load_document(id)
+
+func start_offline_map(id: String, starter: int = 0) -> Dictionary:
+    return _downloads.start_offline(id,starter)
+
+func remove_offline_map(id: String) -> bool:
+    return _downloads.remove_document(id)
+
+func copy_offline_map_to_drafts(id: String, drafts: RefCounted) -> String:
+    return _downloads.copy_to_drafts(id,drafts)
 
 func refresh_profile() -> bool:
     return _api.send("profile")
@@ -210,6 +254,17 @@ func _completed(operation: String, context: Dictionary, result: Dictionary) -> v
     elif result.get("ok")==true:
         var valid := false
         match operation:
+            "workshop_catalogue","workshop_own":
+                valid=_workshop.accept_page("catalogue" if operation=="workshop_catalogue" else "own",context,result)
+            "workshop_submit","workshop_status","workshop_withdraw":
+                valid=Workshop.valid_receipt(operation,context,result)
+                if valid and operation!="workshop_status":
+                    _workshop.reset()
+            "workshop_download":
+                var local_id: String=_downloads.import_download(context.get("id",""),result)
+                valid=not local_id.is_empty()
+                if valid:
+                    reply={"ok":true,"id":result["id"],"map_id":local_id}
             "view":
                 valid=_match.accept_view(context,result)
             "profile","register":
@@ -227,6 +282,7 @@ func _completed(operation: String, context: Dictionary, result: Dictionary) -> v
     if reply.get("code")=="unauthorized":
         _match.mark_interrupted()
         _match.require_refresh()
+        _workshop.reset()
     changed.emit()
     operation_result.emit(operation,reply.duplicate(true))
 

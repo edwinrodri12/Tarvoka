@@ -1,6 +1,7 @@
 extends RefCounted
 # Public HTTP protocol only: never decode or persist a server-side SaveCodec.
 const MAX_BODY := 4096
+const MAX_MAP_BODY := 65536
 const MAX_RESPONSE := 262144
 const MAX_REVISION := 2147483647
 
@@ -98,6 +99,7 @@ static func build(operation: String, data: Dictionary = {}) -> Dictionary:
     var path := ""
     var method := "GET"
     var body: Dictionary = {}
+    var authored_map := ""
     match operation:
         "profile":
             if not data.is_empty(): return {}
@@ -130,6 +132,22 @@ static func build(operation: String, data: Dictionary = {}) -> Dictionary:
             else:
                 path="/v1/invitations/"+data["id"]+"/"+operation
                 method="POST"
+        "workshop_catalogue", "workshop_own":
+            if not exact(data,["after"]) or (data["after"]!=null and not valid_uuid(data["after"])): return {}
+            path="/v1/workshop/maps" if operation=="workshop_catalogue" else "/v1/workshop/submissions"
+            if data["after"]!=null: path+="/after/"+data["after"]
+        "workshop_status", "workshop_withdraw", "workshop_download":
+            if not exact(data,["id"]) or not valid_uuid(data["id"]): return {}
+            path=("/v1/workshop/maps/" if operation=="workshop_download" else "/v1/workshop/submissions/")+data["id"]
+            if operation=="workshop_withdraw":
+                path+="/withdraw"
+                method="POST"
+        "workshop_submit":
+            if not exact(data,["id","document"]) or not valid_uuid(data["id"]) or not data["document"] is String: return {}
+            authored_map=data["document"]
+            if authored_map.is_empty() or authored_map.to_utf8_buffer().size()>MAX_MAP_BODY: return {}
+            path="/v1/workshop/submissions/"+data["id"]
+            method="POST"
         "submit":
             if not exact(data,["id","request_id","order"]) or not valid_uuid(data["id"]) or not valid_uuid(data["request_id"]) or not data["order"] is Dictionary: return {}
             var order: Dictionary=data["order"]
@@ -147,8 +165,8 @@ static func build(operation: String, data: Dictionary = {}) -> Dictionary:
             body={"request_id":data["request_id"],"order":order}
         _:
             return {}
-    var raw := JSON.stringify(body,"",true) if method=="POST" else ""
-    if raw.to_utf8_buffer().size()>MAX_BODY:
+    var raw := authored_map if operation=="workshop_submit" else (JSON.stringify(body,"",true) if method=="POST" else "")
+    if raw.to_utf8_buffer().size()>(MAX_MAP_BODY if operation=="workshop_submit" else MAX_BODY):
         return {}
     return {"path":path,"method":method,"body":raw}
 
@@ -173,7 +191,8 @@ static func parse_response(status: int, raw: PackedByteArray) -> Dictionary:
             "not_found":[404],"invalid_request":[400,413],"invalid_order":[400],"illegal_order":[422],
             "stale_revision":[409],"not_available":[409],"request_id_conflict":[409],"ruleset_mismatch":[409],
             "invalid_transition":[503],"template_unavailable":[404],"invitation_conflict":[409],
-            "invitation_limit":[429],"handle_taken":[409],"handle_immutable":[409]}
+            "invitation_limit":[429],"handle_taken":[409],"handle_immutable":[409],
+            "invalid_map":[422],"submission_conflict":[409],"submission_limit":[429]}
         if statuses.has(code) and status in statuses[code]:
             var result := {"ok":false,"code":code}
             if whole(data.get("revision"),0,MAX_REVISION):
