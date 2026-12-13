@@ -1,0 +1,36 @@
+name: Online exclusive session renewal
+on:
+  push:
+    branches: ['fix/online-renewal-exclusive-20261213']
+    paths:
+      - 'scripts/online/OnlineApiClientV1.gd'
+      - 'scripts/online/OnlineSessionControllerV1.gd'
+      - 'scripts/online/SupabaseSessionProviderV1.gd'
+      - 'tests/test_supabase_session_provider.gd'
+      - '.github/workflows/online-exclusive-renewal.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  renewal:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify controlled provider fixture
+        run: python3 tests/online_provider_http_acceptance.py --self-test
+      - name: Download official Godot 4.3
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Verify native renewal and blocked cross-screen requests
+        run: |
+          set -euo pipefail
+          qa="$(mktemp -d)"
+          trap 'rm -rf "$qa"' EXIT
+          export XDG_DATA_HOME="$qa/data" XDG_CONFIG_HOME="$qa/config" XDG_CACHE_HOME="$qa/cache"
+          mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
+          python3 tests/online_provider_http_acceptance.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --root . | tee /tmp/exclusive-renewal.log
+          grep -Fx 'PASS auth fixture: seven real Godot HTTP requests; no redirect follow or credential persistence' /tmp/exclusive-renewal.log

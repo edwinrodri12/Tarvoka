@@ -33,7 +33,20 @@ func _run() -> void:
     assert(provider.has_session() and session.has_session() and session._actor==A)
     var previous: int=session.session_generation()
     assert(provider.renew())
+    # A provider refresh reserves the shared transport, including callers
+    # such as Workshop that use the controller directly rather than lobby.
+    assert(session.busy() and not session._api.busy())
+    assert(not session.can_order())
+    assert(not session.refresh_profile())
+    assert(not session.refresh_workshop("catalogue"))
+    assert(not session.download_workshop_map(A))
+    assert(not session.rate_workshop_map(A,4))
+    assert(not session.report_workshop_map(A,"other"))
+    assert(not session._api.send("profile"))
+    assert(not session.begin_session_renewal(previous))
+    assert(not session.finish_session_renewal(previous))
     result=await provider.completed
+    assert(not session.busy() and not session._api._suspended)
     assert(result=={"ok":true})
     assert(provider.has_session() and session.session_generation()>previous and session._actor==A)
     assert(session._api._token=="qa.token.two")
@@ -57,7 +70,21 @@ func _run() -> void:
     provider._process(0.0)
     assert(not provider.busy() and not provider.has_session() and session.has_session())
     assert(session._api._token=="qa.external.token")
+    var external_generation: int=session.session_generation()
+    assert(session.begin_session_renewal(external_generation))
+    assert(session.busy() and not session.refresh_profile())
+    # A separate owner may replace the session; its token must not remain
+    # suspended or be released/overwritten by the old renewal.
+    assert(session.attach_session(args[0],A,"qa.replacement.token",true))
+    assert(not session.busy() and not session._api._suspended)
+    assert(not session.replace_renewed_session(external_generation,args[0],A,"qa.stale.token",true))
+    assert(not session.finish_session_renewal(external_generation))
+    assert(session._api._token=="qa.replacement.token")
+    var replacement_generation: int=session.session_generation()
+    assert(session.begin_session_renewal(replacement_generation))
     session.logout()
+    assert(not session.busy() and not session._api._suspended)
+    assert(not session.finish_session_renewal(replacement_generation))
     # An owned session is cleared when its provider exits the tree.
     assert(session.attach_session(args[0],A,"qa.owned.token",true))
     provider._generation=session.session_generation()
