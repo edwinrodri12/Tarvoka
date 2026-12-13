@@ -1879,10 +1879,30 @@ func _carry_m07_refresh_wrecks(current: Dictionary) -> Array[Dictionary]:
                 wreck.free()
     return carried
 
+func _resume_m02_wrecks(entries: Array[Dictionary]) -> void:
+    if entries.is_empty():
+        return
+    var actions: Node=null
+    if is_instance_valid(_scene) and is_instance_valid(_live_board):
+        actions=_scene.get_node_or_null("M02_AccionesBatalla")
+        if actions==null:
+            actions=M02Actions.new()
+            actions.name="M02_AccionesBatalla"
+            _scene.add_child(actions)
+    for entry in entries:
+        var actor: Variant=entry.get("actor")
+        if is_instance_valid(actor) and (actions==null or not bool(actions.call("resume_wreck",entry))):
+            actor.free()
+
 func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
     if _live_board == null:
         return
     var board: Control = _live_board
+    var carried_m02: Array[Dictionary]=[]
+    if is_instance_valid(_scene):
+        var m02_controller:=_scene.get_node_or_null("M02_AccionesBatalla") as M02Actions
+        if m02_controller!=null:
+            carried_m02=m02_controller.take_wrecks(_state_snapshot,_current_state())
     var carried_m07: Array[Dictionary]=_carry_m07_refresh_wrecks(_current_state())
     var carried_m03:Array[Dictionary]=CorvetteReceipts.carry(_scene,_state_snapshot,_current_state())
     var carried_a08: Array[Dictionary]=_carry_a08_refresh_wrecks(_current_state())
@@ -1899,6 +1919,7 @@ func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
     # scene refresh; a completely new opening still uses the default.
     if not open_from_board(board,_ranges_visible):
         close_view()
+        _resume_m02_wrecks(carried_m02)
         _adopt_m07_wrecks(carried_m07)
         CorvetteReceipts.adopt(null,carried_m03,Terrain.CELL)
         _adopt_a08_public_wrecks(carried_a08)
@@ -1920,6 +1941,7 @@ func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
         _mouse_last = held_mouse_pos
     if _cells.has(selected_cell):
         inspect_cell(selected_cell,false)
+    _resume_m02_wrecks(carried_m02)
     _adopt_m07_wrecks(carried_m07)
     CorvetteReceipts.adopt(_scene,carried_m03,Terrain.CELL)
     _adopt_a08_public_wrecks(carried_a08)
