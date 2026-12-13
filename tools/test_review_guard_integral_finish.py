@@ -14,11 +14,12 @@ class IntegralAuditTests(unittest.TestCase):
         self.root = Path(tmp.name); self.source = 'a'*40
         self.r = {'source_commit': self.source, 'failures': 0, 'retired': 8, 'retained': 0, 'rows': []}
         for i in range(8):
-            self.r['rows'].append(dict(faction=i, body_textures=39, head_textures=8, parts=8, visible_meshes=67, base_triangles=5720, triangles=6200, prior_mask=0 if i%2==0 else 2048, exact_restore=True, warm_exact=True, head_bbox=[20,20,60,60]))
+            self.r['rows'].append(dict(faction=i, body_textures=39, head_textures=8, parts=8, visible_meshes=67, base_triangles=5720, triangles=6200, prior_mask=0 if i%2==0 else 2048, exact_restore=True, warm_exact=True, head_bbox=[20,20,60,60], closeup=dict(same_actor=True, same_resources=True, focus_active=True, body_camera_size=2.0, camera_size=0.5, head_bbox=[20,10,120,110])))
             a = Image.new('RGBA', (160,120), (30,40,50,255))
             for j in range(64): a.putpixel((j,0),(j,i,100,255))
             b = a.copy(); b.paste((220,20,30,255),(30,30,40,40))
-            for name in STATES: (b if name in ('integral','warm','closeup') else a).save(self.root/f'f{i}_{name}.png')
+            c = b.copy(); c.paste((30,180,70,255),(30,20,90,80))
+            for name in STATES: (c if name == 'closeup' else b if name in ('integral','warm') else a).save(self.root/f'f{i}_{name}.png')
         self.write()
     def write(self): (self.root/'receipt.json').write_text(json.dumps(self.r))
     def run_audit(self): return audit(self.root,self.source)
@@ -55,5 +56,50 @@ class IntegralAuditTests(unittest.TestCase):
     def test_wrong_source(self):
         self.r['source_commit']='b'*40;self.write()
         with self.assertRaisesRegex(ValueError,'source identity'):self.run_audit()
+
+    def test_closeup_alias(self):
+        shutil.copyfile(self.root/'f0_integral.png',self.root/'f0_closeup.png')
+        with self.assertRaisesRegex(ValueError,'distinct closeup'):self.run_audit()
+    def test_closeup_alias_original(self):
+        shutil.copyfile(self.root/'f0_body.png',self.root/'f0_closeup.png')
+        with self.assertRaisesRegex(ValueError,'distinct closeup'):self.run_audit()
+    def test_closeup_duplicate_faction(self):
+        shutil.copyfile(self.root/'f0_closeup.png',self.root/'f7_closeup.png')
+        with self.assertRaisesRegex(ValueError,'duplicate faction'):self.run_audit()
+    def test_closeup_wrong_viewport(self):
+        p=self.root/'f0_closeup.png'
+        with Image.open(p) as im: frame=im.resize((80,60))
+        frame.save(p)
+        with self.assertRaisesRegex(ValueError,'paired viewport'):self.run_audit()
+    def test_closeup_identity(self):
+        self.r['rows'][0]['closeup']['same_resources']=1;self.write()
+        with self.assertRaisesRegex(ValueError,'closeup runtime identity'):self.run_audit()
+    def test_closeup_missing_receipt(self):
+        del self.r['rows'][0]['closeup'];self.write()
+        with self.assertRaisesRegex(ValueError,'closeup runtime identity'):self.run_audit()
+    def test_closeup_camera(self):
+        self.r['rows'][0]['closeup']['camera_size']=2.0;self.write()
+        with self.assertRaisesRegex(ValueError,'camera magnification'):self.run_audit()
+    def test_closeup_enlargement(self):
+        self.r['rows'][0]['closeup']['head_bbox']=[20,20,60,60];self.write()
+        with self.assertRaisesRegex(ValueError,'projected head enlargement'):self.run_audit()
+    def test_boolean_counts(self):
+        self.r['retained']=False;self.write()
+        with self.assertRaisesRegex(ValueError,'native lifecycle'):self.run_audit()
+    def test_float_inventory(self):
+        self.r['rows'][0]['body_textures']=39.0;self.write()
+        with self.assertRaisesRegex(ValueError,'resource inventory'):self.run_audit()
+    def test_boolean_faction(self):
+        self.r['rows'][0]['faction']=False;self.write()
+        with self.assertRaisesRegex(ValueError,'eight factions'):self.run_audit()
+    def test_duplicate_receipt_key(self):
+        p=self.root/'receipt.json';p.write_text(p.read_text().replace('"failures": 0','"failures": 1, "failures": 0'))
+        with self.assertRaisesRegex(ValueError,'duplicate receipt key'):self.run_audit()
+    def test_animated_closeup(self):
+        p=self.root/'f0_closeup.png'
+        with Image.open(p) as im: first=im.copy()
+        second=first.copy();second.putpixel((5,5),(200,10,20,255))
+        first.save(p,save_all=True,append_images=[second],duration=100,loop=0)
+        with self.assertRaisesRegex(ValueError,'PNG frame'):self.run_audit()
 
 if __name__ == '__main__':unittest.main()
