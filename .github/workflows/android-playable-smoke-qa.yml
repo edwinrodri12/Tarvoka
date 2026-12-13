@@ -20,6 +20,8 @@ on:
       - 'tools/qa/android_qa_focus.py'
       - 'tools/qa/check_android_menu_tap.py'
       - 'tools/qa/test_android_lifecycle_trace_integrity.py'
+      - 'tools/qa/android_source_manifest.py'
+      - 'tools/qa/test_android_source_manifest.py'
       - 'tools/qa/test_android_qa_focus.py'
       - 'tools/qa/test_check_android_menu_tap.py'
       - 'scripts/ui/GameUiTheme.gd'
@@ -116,6 +118,7 @@ jobs:
           python3 tools/qa/test_android_repeated_host.py
           python3 tools/qa/test_audit_android_lifecycle_artifacts.py
           python3 tools/qa/test_android_lifecycle_trace_integrity.py
+          python3 tools/qa/test_android_source_manifest.py
           python3 tools/qa/test_android_qa_focus.py
           python3 tools/qa/test_check_android_menu_tap.py
           python3 tools/qa/test_check_android_menu_identity.py
@@ -137,77 +140,7 @@ jobs:
           set -euo pipefail
           mkdir -p build artifacts/android_playable
           git rev-parse HEAD > artifacts/android_playable/source_commit.txt
-          sha256sum \
-            project.godot \
-            scenes/Main.tscn \
-            scripts/ui/Main.gd \
-            scripts/ui/TouchBoard.gd \
-            scripts/ui/HomeMenu.gd \
-            scripts/ui/SettingsHomeScreen.gd \
-            scripts/core/SaveStore.gd \
-            tests/test_official_brand_menus.gd \
-            tests/test_android_pending_order_reference.gd \
-            tools/run_isolated_godot_qa.py \
-            tools/qa/android_battle_startup.py \
-            tools/qa/android_pending_order_trial.py \
-            tools/qa/audit_android_pending_order.py \
-            .github/workflows/android-playable-smoke-qa.yml \
-            tools/qa/android_playable_smoke.sh \
-            tools/qa/check_android_playable_frames.py \
-            tools/qa/test_check_android_playable_frames.py \
-            tools/qa/test_android_playable_host.py \
-            tools/qa/check_android_menu_transition.py \
-            tools/qa/test_check_android_menu_transition.py \
-            tools/qa/check_android_menu_identity.py \
-            tools/qa/test_check_android_menu_identity.py \
-            tools/qa/check_android_menu_hud_clear.py \
-            tools/qa/test_check_android_menu_hud_clear.py \
-            tools/qa/test_android_repeated_host.py \
-            tools/qa/audit_android_lifecycle_artifacts.py \
-            tools/qa/test_audit_android_lifecycle_artifacts.py \
-            tools/qa/android_lifecycle_trace_integrity.py \
-            tools/qa/android_qa_focus.py \
-            tools/qa/check_android_menu_tap.py \
-            tools/qa/test_android_lifecycle_trace_integrity.py \
-            tools/qa/test_android_qa_focus.py \
-            tools/qa/test_check_android_menu_tap.py \
-            scripts/ui/GameUiTheme.gd \
-            scripts/ui/VisualStyle.gd \
-            scripts/ui/CinematicHomeBackdrop.gd \
-            scripts/ui/GameUiBackdrop.gd \
-            scripts/ui/BattleMinimap.gd \
-            scripts/ui/TacticalAlertsData.gd \
-            scripts/ui/BattleTurnReadout.gd \
-            scripts/ui/FactionIdentity.gd \
-            scripts/ui/MoveRiskComparison.gd \
-            scripts/ui/CommanderIdentityStrip.gd \
-            assets/branding/tarvoka_emblem_fictional_planet_512.webp \
-            assets/branding/tarvoka_icon_fictional_planet_64.png \
-            tests/test_android_active_battle_reference.gd \
-            tools/qa/android_active_battle_lifecycle.py \
-            tools/qa/test_android_active_battle_host.py \
-            tools/qa/audit_android_active_battle.py \
-            tools/qa/test_audit_android_active_battle.py \
-            tools/qa/android_battle_network.py \
-            tools/qa/test_android_battle_network.py \
-            tools/qa/android_battle_focus.py \
-            tools/qa/test_android_battle_focus.py \
-            tools/qa/test_android_pending_order_host.py \
-            tools/qa/test_android_pending_order_audit.py \
-            scripts/ui/ImmersiveBattleHud.gd \
-            scripts/ui/CommandMenu.gd \
-            scripts/core/SaveCodec.gd \
-            scripts/core/BattleSession.gd \
-            scripts/ui/CreditsHomeScreen.gd \
-            scripts/ui/StoryChapterMenu.gd \
-            scripts/ui/SavedMatchesMenu.gd \
-            scripts/ui/SkirmishSetup.gd \
-            scripts/ui/FactionSelection.gd \
-            scripts/ui/ArsenalHomeScreen.gd \
-            scripts/ui/DisplayPreferences.gd \
-            tools/export_unit_atlas.gd \
-            tools/audit_android_studio_boundary.py \
-            tools/test_audit_android_studio_boundary.py > artifacts/android_playable/main-source.sha256
+          python3 tools/qa/android_source_manifest.py write artifacts/android_playable/main-source.sha256
           python3 - <<'PY'
           from pathlib import Path
           p = Path("export_presets.cfg")
@@ -260,7 +193,9 @@ jobs:
           APK=build/TARVOKA-playable-emulator-qa.apk
           timeout 300s "$ENGINE" --headless --path . --export-debug Android "$APK" 2>&1 | tee artifacts/android_playable/export.log
           if grep -E 'ERROR:|Assertion failed|Parse Error:' artifacts/android_playable/export.log; then exit 1; fi
-          sha256sum --check artifacts/android_playable/main-source.sha256
+          # Restore the tracked preset after the isolated x86_64 export.
+          git restore --source=HEAD --worktree -- export_presets.cfg
+          python3 tools/qa/android_source_manifest.py verify artifacts/android_playable/main-source.sha256
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$APK"
           "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$APK" > artifacts/android_playable/badging.txt
           grep -F "package: name='com.edwinrodri12.tarvoka.playableqa'" artifacts/android_playable/badging.txt
@@ -321,7 +256,7 @@ jobs:
           mkdir -p build artifacts/android_playable
           (cd lifecycle-input && sha256sum --check apk.sha256)
           test "$(cat lifecycle-input/source_commit.txt)" = "$(git rev-parse HEAD)"
-          sha256sum --check lifecycle-input/main-source.sha256
+          python3 tools/qa/android_source_manifest.py verify lifecycle-input/main-source.sha256
           cp lifecycle-input/TARVOKA-playable-emulator-qa.apk build/
           cp lifecycle-input/{apk.sha256,source_commit.txt,main-source.sha256} artifacts/android_playable/
           python3 -m pip install Pillow==11.3.0
@@ -415,7 +350,7 @@ jobs:
           test -s evidence/replay.json
           # Independently reproduce both visual gates from archived PNGs, not
           # just their reported PASS status. Compare all four source receipts.
-          sha256sum --check archive/apk/main-source.sha256
+          python3 tools/qa/android_source_manifest.py verify archive/apk/main-source.sha256
           for scope in build normal offline; do
             cmp archive/apk/main-source.sha256 "archive/$scope/main-source.sha256"
           done
@@ -465,7 +400,7 @@ jobs:
           mkdir -p artifacts/active_battle
           (cd lifecycle-input && sha256sum --check apk.sha256 && sha256sum --check battle-reference.sha256)
           test "$(cat lifecycle-input/source_commit.txt)" = "$(git rev-parse HEAD)"
-          sha256sum --check lifecycle-input/main-source.sha256
+          python3 tools/qa/android_source_manifest.py verify lifecycle-input/main-source.sha256
           cp lifecycle-input/{source_commit.txt,main-source.sha256,apk.sha256,battle-reference.sha256,battle-reference.json} artifacts/active_battle/
           python3 -m pip install Pillow==11.3.0
           test -e /dev/kvm
@@ -512,7 +447,7 @@ jobs:
           mkdir -p artifacts/pending_orders
           (cd lifecycle-input && sha256sum --check apk.sha256 && sha256sum --check pending-reference.sha256)
           test "$(cat lifecycle-input/source_commit.txt)" = "$(git rev-parse HEAD)"
-          sha256sum --check lifecycle-input/main-source.sha256
+          python3 tools/qa/android_source_manifest.py verify lifecycle-input/main-source.sha256
           cp lifecycle-input/{source_commit.txt,main-source.sha256,apk.sha256,pending-reference.sha256,pending-reference.json} artifacts/pending_orders/
           python3 -m pip install Pillow==11.3.0
           test -e /dev/kvm
