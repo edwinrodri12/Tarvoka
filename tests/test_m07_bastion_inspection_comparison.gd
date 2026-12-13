@@ -78,7 +78,7 @@ func _run()->void:
             model=Landing.build(0,13)
         else:
             model=Finish.build(0,13)
-            check(model.get_meta("m07_mechanism_finish_candidate","")=="1.6" and model.get_meta("m07_damage_finish_candidate","")=="1.6","exact mechanism and damage candidate")
+            check(model.get_meta("m07_mechanism_finish_candidate","")=="1.6" and model.get_meta("m07_damage_finish_candidate","")=="1.6" and model.get_meta("m07_uv_finish_candidate","")=="1.6","exact mechanism, damage and UV candidate")
         if model==null:
             continue
         view.add_child(model)
