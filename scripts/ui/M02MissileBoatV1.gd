@@ -1,7 +1,7 @@
 extends RefCounted
 ## M02 original fictional naval game model; all dimensions are artistic units.
 ## Independent candidate: no simulation rules or shared Studio changes.
-const REVISION: String = "1.2.2"
+const REVISION: String = "1.3.0"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const FLAG: String = "m02_art_revision"
 static var _meshes: Dictionary = {}
@@ -229,6 +229,38 @@ static func _orb(parent: Node3D, label: String, at: Vector3, extent: Vector3, ma
     n.scale = extent
     return n
 
+# Inspection-only sculpted surface finish. Every piece is a closed panel
+# projected onto the actual support, with a small intentional relief depth.
+# The two tactical LODs never allocate this geometry.
+static func _finish_panel(parent: Node3D,label: String,support: MeshInstance3D,side: int,bounds: Rect2,columns: int,rows: int,material: Material,offset: float=0.0) -> void:
+    var mesh:=_panel("finish-v130:"+label,support.mesh,side,bounds,columns,rows)
+    if mesh==null:
+        return
+    var outward: Vector3=Vector3.UP if side==2 else (Vector3.FORWARD if side==0 else Vector3(side,0,0))
+    var part:=_part(parent,label,mesh,material,outward*offset)
+    part.set_meta("m02_finish_surface",true)
+    part.set_meta("m02_finish_support",str(support.name))
+    part.set_meta("m02_finish_side",side)
+    part.set_meta("m02_finish_offset",offset)
+
+static func _apply_surface_finish(body: Node3D,cabin: Node3D,hull: MeshInstance3D,deck: MeshInstance3D,bridge: MeshInstance3D,roof: MeshInstance3D,dark: Material,steel: Material) -> void:
+    var hull_finish:=_node(body,"InspectionHullFinish")
+    var cabin_finish:=_node(cabin,"InspectionCabinFinish")
+    for side in [-1,1]:
+        _finish_panel(hull_finish,"Belt_%d"%side,hull,side,Rect2(-1.60,0.055,3.40,0.10),32,4,dark)
+        _finish_panel(hull_finish,"RubRail_%d"%side,hull,side,Rect2(-1.45,0.395,3.20,0.035),16,1,steel)
+        _finish_panel(hull_finish,"ServiceBase_%d"%side,hull,side,Rect2(1.30,0.22,0.44,0.14),3,2,dark)
+        _finish_panel(hull_finish,"ServiceInset_%d"%side,hull,side,Rect2(1.33,0.245,0.38,0.09),3,2,steel,0.008)
+        _finish_panel(cabin_finish,"SideSill_%d"%side,bridge,side,Rect2(-0.84,0.925,0.61,0.035),3,1,steel)
+        _finish_panel(cabin_finish,"SideHeader_%d"%side,bridge,side,Rect2(-0.84,1.14,0.61,0.03),3,1,steel)
+    _finish_panel(hull_finish,"BowHatch",deck,2,Rect2(-0.18,-1.92,0.36,0.44),2,2,dark)
+    _finish_panel(hull_finish,"BowLid",deck,2,Rect2(-0.145,-1.885,0.29,0.37),2,2,steel,0.008)
+    _finish_panel(hull_finish,"BowGrip",deck,2,Rect2(-0.10,-1.66,0.20,0.035),1,1,dark,0.013)
+    _finish_panel(cabin_finish,"RoofHatch",roof,2,Rect2(-0.22,-0.76,0.44,0.36),2,2,dark)
+    _finish_panel(cabin_finish,"RoofInset",roof,2,Rect2(-0.19,-0.73,0.38,0.30),2,2,steel,0.008)
+    _finish_panel(cabin_finish,"FrontSill",bridge,0,Rect2(-0.275,0.955,0.55,0.035),2,1,steel)
+    _finish_panel(cabin_finish,"FrontHeader",bridge,0,Rect2(-0.275,1.15,0.55,0.025),2,1,steel)
+
 static func build(faction: int = -1, detail: int = 13) -> Node3D:
     if faction < -1 or faction >= Style.FACTIONS.size():
         return null
@@ -255,7 +287,7 @@ static func build(faction: int = -1, detail: int = 13) -> Node3D:
     var deck_part := _part(body,"Deck",_loft("deck",[[-2.18,0.14,0.59,0.66],[-1.52,0.49,0.53,0.60],[-0.65,0.70,0.48,0.55],[1.85,0.59,0.44,0.49],[2.08,0.49,0.43,0.48]]),deck)
     var cabin := _node(body,"Bridge")
     var bridge := _part(cabin,"Superstructure",_loft("bridge",[[-1.25,0.30,0.50,0.93],[-0.92,0.48,0.50,1.25],[-0.13,0.49,0.50,1.27],[0.38,0.38,0.50,0.90]]),paint)
-    _part(cabin,"Roof",_loft("roof",[[-0.96,0.38,1.18,1.28],[-0.17,0.46,1.20,1.32],[0.23,0.34,1.11,1.21]]),steel)
+    var roof := _part(cabin,"Roof",_loft("roof",[[-0.96,0.38,1.18,1.28],[-0.17,0.46,1.20,1.32],[0.23,0.34,1.11,1.21]]),steel)
     _fitted_part(cabin,"FrontGlazing","front-glass",bridge.mesh,0,Rect2(-0.255,0.99,0.51,0.16),1,1,glass)
     for side in [-1,1]:
         _fitted_part(cabin,"SideGlazing_%d"%side,"side-glass:%d"%side,bridge.mesh,side,Rect2(-0.82,0.96,0.57,0.18),2,1,glass)
@@ -300,6 +332,8 @@ static func build(faction: int = -1, detail: int = 13) -> Node3D:
         for i in range(5):
             _box(body,"SternGrip_%d"%i,Vector3(0,0.61,1.66+i*0.075),Vector3(0.43,0.025,0.035),dark)
         _rod(sensor,"Antenna",Vector3(0.12,0.76,0.02),0.018,0.42,steel,lod)
+        _apply_surface_finish(body,cabin,hull,deck_part,bridge,roof,dark,steel)
+        root.set_meta("m02_finish_version","surface-v130")
     var damage := _node(body,"Damage")
     # D1 must read from either side, not just as a hidden deck mark.
     var scorch := _node(damage,"Scorch")

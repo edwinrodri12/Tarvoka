@@ -1,7 +1,7 @@
 name: TARVOKA M02 native missile boat candidate
 on:
   push:
-    branches: ['art/m02-missile-boat-v1-20261213']
+    branches: ['art/m02-missile-boat-v1-20261213', 'art/m02-surface-finish-v130-20261213']
     paths: ['scripts/ui/M02MissileBoatV1.gd','tests/test_m02_missile_boat_v1.gd','tests/test_m02_shared_studio.gd','tests/test_m02_tactical.gd','scripts/ui/M02BattleActionsV1.gd','scripts/ui/BattleTerrain3D.gd','scripts/ui/Battle3DMapView.gd','scripts/ui/UnitModels3D.gd','scripts/ui/BastionStudioAdapter.gd','.github/workflows/m02-native-v1.yml']
   workflow_dispatch:
 concurrency:
@@ -42,7 +42,7 @@ jobs:
           assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
           assert len(r['variants'])==27
           assert {(v['lod'],v['faction']) for v in r['variants']}=={(l,f) for l in (6,8,13) for f in range(-1,8)}
-          expected={f'faction_{f}.png' for f in range(-1,8)}|{f'view_{v}.png' for v in range(6)}|{f'damage_{d}.png' for d in range(1,5)}|{'sinking.png','action_move.png','action_attack.png','action_impact.png','reverse_damage_2.png','reverse_damage_3.png'}
+          expected={f'faction_{f}.png' for f in range(-1,8)}|{f'view_{v}.png' for v in range(6)}|{f'damage_{d}.png' for d in range(1,5)}|{'sinking.png','action_move.png','action_attack.png','action_impact.png','reverse_damage_2.png','reverse_damage_3.png','macro_bow.png','macro_bridge.png','macro_port.png','macro_starboard.png'}
           assert {f.name for f in p.glob('*.png')}==expected
           proof={}
           for name in sorted(expected):

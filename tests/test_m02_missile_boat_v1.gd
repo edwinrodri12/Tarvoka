@@ -112,6 +112,50 @@ func verify_deck_contact(actor: Node3D) -> void:
                 var contact: Vector3=Art._surface_point(deck,vertex.x,vertex.z,2)
                 check(contact.is_finite() and absf(vertex.y-contact.y)<=0.0161,"seam follows actual deck")
 
+func finish_depth(support: Mesh,point: Vector3,side: int) -> float:
+    var u: float=point.x if side in [0,2] else point.z
+    var v: float=point.z if side==2 else point.y
+    var contact: Vector3=Art._surface_point(support,u,v,side)
+    if not contact.is_finite():
+        return NAN
+    if side==2:
+        return point.y-contact.y
+    if side==0:
+        return contact.z-point.z
+    return float(side)*(point.x-contact.x)
+
+func verify_surface_finish(actor: Node3D) -> void:
+    var panels: int=0
+    for node in actor.find_children("*","MeshInstance3D",true,false):
+        var part:=node as MeshInstance3D
+        if not part.has_meta("m02_finish_surface"):
+            continue
+        panels+=1
+        verify_closed_panel(part)
+        var support:=actor.find_child(str(part.get_meta("m02_finish_support")),true,false) as MeshInstance3D
+        check(support!=null,"finish support "+str(part.name))
+        if support==null:
+            continue
+        var side: int=int(part.get_meta("m02_finish_side"))
+        var offset: float=float(part.get_meta("m02_finish_offset"))
+        var faces: PackedVector3Array=part.mesh.get_faces()
+        for i in range(0,faces.size(),3):
+            var points: Array[Vector3]=[faces[i]+part.position,faces[i+1]+part.position,faces[i+2]+part.position]
+            var front: bool=true
+            var back: bool=true
+            for point in points:
+                var depth: float=finish_depth(support.mesh,point,side)
+                check(is_finite(depth),"finite finish contact")
+                var is_front: bool=absf(depth-(0.012+offset))<0.0002
+                var is_back: bool=absf(depth-(-0.016+offset))<0.0002
+                check(is_front or is_back,"exact panel vertex relief")
+                front=front and is_front
+                back=back and is_back
+            if front or back:
+                var depth: float=finish_depth(support.mesh,(points[0]+points[1]+points[2])/3.0,side)
+                check(is_finite(depth) and (depth>0.0005 if front else depth< -0.0005),"continuous visible or embedded finish skin")
+    check(panels==19,"all nineteen inspection finish surfaces")
+
 func capture(label: String) -> void:
     await process_frame
     await RenderingServer.frame_post_draw
@@ -167,6 +211,14 @@ func _run() -> void:
             check(fitted==(3 if lod==6 else (7 if lod==8 else 16)),"complete fitted glazing and trim")
             if lod==13 and faction==-1:
                 verify_deck_contact(actor)
+                verify_surface_finish(actor)
+            check(actor.has_meta("m02_finish_version")==(lod==13),"no inspection allocation in tactical LODs")
+            if lod==6:
+                check(baseline==Vector2i(14,424),"unchanged LOD6 budget")
+            elif lod==8:
+                check(baseline==Vector2i(24,1200),"unchanged LOD8 budget")
+            else:
+                check(baseline==Vector2i(72,3960),"bounded exact hero finish budget")
             check(baseline.x>8 and baseline.y>100,"nonempty visible model")
             if faction==-1:
                 budgets.append(baseline)
@@ -215,6 +267,22 @@ func _run() -> void:
                         camera.position=view
                         camera.look_at(Vector3(0,0.3,0))
                         await capture("view_%d"%[ [Vector3(0,2,-8),Vector3(0,2,8),Vector3(8,2,0),Vector3(-8,2,0),Vector3(0,8,0.1),Vector3(0,-8,0.1)].find(view)])
+                    # Macro captures use the real actor, never a substituted
+                    # inspection asset or enlarged detached detail.
+                    camera.size=2.4
+                    camera.position=Vector3(3.5,3.1,-5.0)
+                    camera.look_at(Vector3(0,0.65,-1.55))
+                    await capture("macro_bow")
+                    camera.position=Vector3(-3.4,2.7,-4.0)
+                    camera.look_at(Vector3(0,1.05,-0.55))
+                    await capture("macro_bridge")
+                    camera.position=Vector3(-5.5,1.6,1.8)
+                    camera.look_at(Vector3(-0.55,0.45,1.15))
+                    await capture("macro_port")
+                    camera.position=Vector3(5.5,1.6,1.8)
+                    camera.look_at(Vector3(0.55,0.45,1.15))
+                    await capture("macro_starboard")
+                    camera.size=6.7
                     camera.position=Vector3(6,4.5,-7)
                     camera.look_at(Vector3(0,0.3,0))
                     Art.pose(actor,"move",0.25,0)
