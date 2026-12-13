@@ -1,0 +1,81 @@
+name: TARVOKA support persistent render benchmark
+on:
+  push:
+    branches: ['qa/support-render-benchmark-20261213']
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    if: github.ref == 'refs/heads/qa/support-render-benchmark-20261213'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install exact engine and Mesa software GL
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Measure actual renderer with repeated baseline and exact batches
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
+          out=build/qa/support-render-benchmark
+          mkdir -p "$out"
+          sha256sum scripts/ui/G15*.gd scripts/ui/G16*.gd scripts/ui/UnitModels3D.gd tests/diagnose_support_tactical_art.gd tests/diagnose_support_exact_instancing.gd tests/diagnose_support_render_benchmark.gd > "$out/source.sha256"
+          engine=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 180s "$engine" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          timeout 600s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 "$engine" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/diagnose_support_render_benchmark.gd 2>&1 | tee "$out/benchmark.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/benchmark.log"; then exit 1; fi
+          grep -Fxq 'PASS SUPPORT RENDER BENCHMARK: four workloads, 144 measured frames, 12 captures' "$out/benchmark.log"
+          sha256sum -c "$out/source.sha256"
+          /usr/bin/python3 - <<'PY'
+          import hashlib,json,math,os,statistics
+          from pathlib import Path
+          from PIL import Image,ImageChops
+          p=Path('build/qa/support-render-benchmark')
+          r=json.loads((p/'benchmark.json').read_text())
+          assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['diagnosis_only'] is True and r['failures']==0
+          expected={'single-g15':(1,132),'single-g16':(1,147),'mixed-four':(4,558),'mixed-eight':(8,1116)}
+          modes=('baseline-a','batched','baseline-b')
+          rows=r['records']
+          assert len(rows)==12 and {(x['workload'],x['mode']) for x in rows}=={(w,m) for w in expected for m in modes}
+          counters=('visible_draw_calls','visible_objects','visible_primitives','shadow_draw_calls','shadow_primitives','pose_us','elapsed_us')
+          summary={}
+          for workload,(count,saved) in expected.items():
+              group={x['mode']:x for x in rows if x['workload']==workload}
+              for mode,x in group.items():
+                  assert x['actor_count']==count and x['saved_render_nodes']==(saved if mode=='batched' else 0)
+                  assert len(x['samples'])==12 and x['batch_setup_us']>=0
+                  for sample in x['samples']:
+                      assert set(sample)==set(counters)
+                      assert all(isinstance(sample[k],(int,float)) and math.isfinite(sample[k]) and sample[k]>=0 for k in counters)
+                      assert sample['elapsed_us']>=sample['pose_us']
+                  assert x['image']==f'{workload}-{mode}.png'
+              images={m:Image.open(p/group[m]['image']).convert('RGB') for m in modes}
+              assert all(im.size==(960,720) and len(im.getcolors(maxcolors=960*720))>128 for im in images.values())
+              pairs={}
+              for m in ('batched','baseline-b'):
+                  pixels=list(ImageChops.difference(images['baseline-a'],images[m]).getdata())
+                  pairs[m]={'delta_gt_8_fraction':sum(max(rgb)>8 for rgb in pixels)/len(pixels),'mean_channel_error':sum(sum(rgb) for rgb in pixels)/(3*len(pixels)),'sha256':hashlib.sha256((p/group[m]['image']).read_bytes()).hexdigest()}
+              med={m:{k:statistics.median(s[k] for s in x['samples']) for k in counters} for m,x in group.items()}
+              measurable=all(s['visible_draw_calls']>0 for x in group.values() for s in x['samples'])
+              baseline=(med['baseline-a']['visible_draw_calls']+med['baseline-b']['visible_draw_calls'])/2
+              reduction=1-med['batched']['visible_draw_calls']/baseline if measurable else None
+              summary[workload]={'actor_count':count,'render_nodes_saved':saved,'median_counters':med,'draw_calls_measurable':measurable,'draw_call_reduction_fraction':reduction,'batch_setup_us':group['batched']['batch_setup_us'],'pairs':pairs,'visual_threshold_met':all(v['delta_gt_8_fraction']<=0.005 and v['mean_channel_error']<=0.5 for v in pairs.values())}
+          report={'source_commit':r['source_commit'],'diagnosis_only':True,'renderer':r['renderer'],'adapter':r['adapter'],'workloads':summary,'measured_frames':144,'mobile_certified':False}
+          (p/'benchmark-independent.json').write_text(json.dumps(report,indent=2)+'\n')
+          print(json.dumps(report,sort_keys=True))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: support-render-benchmark
+          path: build/qa/support-render-benchmark/
+          retention-days: 14
