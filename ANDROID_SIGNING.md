@@ -809,3 +809,75 @@ are absent. Keep these exact ARM64 APKs for a disposable genuine ARM64
 device/emulator only; they use the production package identifier and
 must never replace a player's installation. Consider x86_64 16 KiB
 emulation as additional, not equivalent ARM64, evidence.
+
+
+### Isolated x86_64 16 KiB native pair and runtime contract — 13 December 2026
+
+The independently validated ARM64 signed pair is retained on
+faro/android-16k-apk-pair-staged-20261213 at 2b4b7973 (and later API21
+record 18a48c0e). No ARM64 emulator/device available locally; do not
+equate x86_64 evidence with ARM64 certification. Android officially
+offers 16 KiB x86_64 system images; see
+https://developer.android.com/guide/practices/page-sizes.
+The new branch is independent; no production motor/game changes.
+
+Use the exact successful PR #1748 playable x86_64 QA export from
+artifact 16666120478/run 49086979345, checkout
+5c6281ada944bb04d1c0181554a73a926d2f6438. APK SHA
+e32af87f039b45fa780eea984407fe605b9890e637afe6a9015d45ff8b99f293,
+battle reference SHA 1f244a0e790bed5bdb35c74e99b5100269e8cba9d89425804efdf92504d290d5.
+Actual archived x86_64 Godot/libc++ have four/three 4096-aligned
+PT_LOADs, 37/0 JNI exports, exact dependencies checked with readelf.
+Local replay of the old pair as the candidate correctly rejects it
+before writing output. New candidate binaries will be obtained from
+a separate x86_64 build of exact Godot 4.3 source 77dcf97d with the
+same proven three-source NDK r28b adaptations, not from the ARM64
+artifact. New hashes are build-derived, not preexisting independent
+pins. No repeat ARM64 build.
+
+New helper 320a4a3c and tests 0704fb46 (blobs
+790dc285533160335b89bf33bc28f77084d31d9d and
+118324b5b7bff596711c51327f7e485ecdbaa528) preserve the original
+payload exactly, require 16 KiB native segments and same JNI and
+SONAME, pin the new pair, and verify final APK signatures and ZIP
+offsets. Five local unittest methods PASS in normal and -O Python.
+Synthetic fixtures for candidate binaries; old APK check was real.
+The x86_64 build/sign workflow 3aa9f8e82a11e2aaa45141a9d8789da53f7e8c67
+(blob 893489d95e9d0be00a4b9f7cb6d4de37505bcf04) run 49090110178
+queued, expected static pair only, not actual emulator execution.
+
+New read-only device contract 0b145585 and tests e3c57f8a
+(blobs c29dc64555341acccdaaa29ffead9dec2adf5f60 and
+edeb4fd1989d6477eda87424ccff510658ad4111) requires an explicitly
+selected fresh x86_64 emulator, API35 or 36, actual getconf PAGE_SIZE,
+native architecture, boot status and fingerprint. On 16 KiB it
+requires bionic.linker.16kb.app_compat.enabled=false and
+pm.16kb.app_compat.disabled=true, rejects missing properties.
+Refuses existing QA or production package even with -u. Checks
+installed base.apk SHA256 and primaryCpuAbi. No writes, rooting or
+device provisioning in the helper. Six tests PASS; total eleven
+new methods PASS in both ordinary and -O Python. Local Git blobs
+match all four published helper/test files.
+
+Existing active-battle harness on this branch only has opt-in
+page_trial support at ab736db3 (blob 840b10529414b74cf8f3dfaf86c55646fed24414):
+before install and after actual gameplay, verifies the device
+contract, exact installed APK and unchanged environment, records
+evidence before writing PASS; default API33 path remains unchanged.
+New CLI requires both --experimental-sdk and --experimental-page-size
+and explicit ANDROID_SERIAL plus a fresh evidence directory. This
+integration has not been run on a device. No adb or /dev/kvm locally.
+Next, after 49090110178 succeeds, independently verify the signed
+pair and launch a new isolated emulator workflow (do not rebuild the
+pair) with separate disposable x86_64 instances, 4 KiB control and
+backport, then 16 KiB backport with compatibility disabled, API
+and actual page size verified. Use the exact reference and 2280x1080
+viewport; do not relax visual/save gates if Android or UI differ.
+No change to production package or player's data.
+
+PR #1748 G11 native workflow 49086979358 SUCCESS. Sampled V33 archive
+16666236964 SHA 70e075b797b567b926f58abbae2e6c29ea94d4b945c329761ff0628fedbf70be
+verified CRC and six nonuniform 960x640 PNGs; not a new visual signoff.
+Five PR lifecycle scenarios and both EGL runtime variants remain
+queued; no merge before actual results. Godot 4.6.3 Android export
+49089569368 pending. Main remains 152393b8.
