@@ -58,7 +58,7 @@ static func _restore(actor:Node3D,snapshot:Dictionary)->void:
         if snapshot["meta"].has(key):actor.set_meta(key,snapshot["meta"][key])
         elif actor.has_meta(key):actor.remove_meta(key)
 
-static func _set(actor:Node3D,index:int,on:bool)->bool:
+static func _set_layer(actor:Node3D,index:int,on:bool)->bool:
     match index:
         0:return Lower.select(actor,on)
         1:return Panels.select(actor,on)
@@ -77,10 +77,10 @@ static func _apply(actor:Node3D,target:int)->bool:
     # Disable dependents before lower-body geometry; enable that geometry first.
     for i in range(FLAGS.size()-1,-1,-1):
         if (target&(1<<i))==0 and actor.has_meta(FLAGS[i]):
-            if not _set(actor,i,false):return false
+            if not _set_layer(actor,i,false):return false
     for i in range(FLAGS.size()):
         if (target&(1<<i))!=0:
-            if not _set(actor,i,true):return false
+            if not _set_layer(actor,i,true):return false
     return mask(actor)==target
 
 static func toggle(actor:Node3D)->bool:
