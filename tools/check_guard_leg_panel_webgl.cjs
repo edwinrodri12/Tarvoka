@@ -119,6 +119,10 @@ async function run(page,client,mobile,width,height){
     const active=i%2===1;
     let receipt=null,scrolls=0;
     if(i){({receipt,scrolls}=await toggle(page,canvas,client,mobile,'leg_panel',active));if(mobile&&i===1)assert.ok(scrolls>0);}
+    await page.waitForFunction(()=>{
+      const d=window.__tarvokaGuardControls?.leg_panel,body=window.__tarvokaGuardEntry?.lower_body_review;
+      return d?.parts?.length===4&&body?.parts?.length===5&&d.parts.every(p=>body.parts.some(q=>q.name===p.name&&q.mesh_id===p.mesh_id&&q.material_id===p.material_id));
+    },null,{timeout:15000});
     const e=await evidence(page,'mask',5496,67),snap=await snapshot(page);
     assert.deepEqual(independent(e),unchanged);assert.deepEqual(snap.face_camera,camera);
     const d=detail(snap.leg_panel,active,camera.actor),id=String(active);

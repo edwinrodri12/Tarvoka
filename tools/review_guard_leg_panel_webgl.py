@@ -26,7 +26,8 @@ def audit(folder,bundle,source,source_root):
         require(len(frames)==5,'five real frames')
         base=frames[0]['detail'];other=frames[0]['independent'];old_body=frames[0]['lower_body']
         require(old_body['active'] is True and len(old_body['parts'])==5,'beveled prerequisite')
-        check_independent({k:v for k,v in other.items() if k in LAYERS[:-2]},actor)
+        base_keys=('shell_review','head_review','helmet_panel','ear_panel','visor_laminate','chest_panel','mask_studio_mode','mask_surface_review','armor_finish','pack_finish')
+        check_independent({'lower_body_review':old_body,**{k:other[k] for k in base_keys}},actor)
         check_pack(other,actor);verify_panels(other['shoulder_panel'],True,actor)
         require(base['active'] is False,'initial state')
         images={};states={};last=None;serial=None;deltas=[]
