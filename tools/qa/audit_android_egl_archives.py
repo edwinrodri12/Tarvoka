@@ -57,7 +57,7 @@ def obj(z, name):
     return strict_receipt(read(z, name).decode('utf-8'))
 
 
-def audit(build_path, runtime_path, build_digest, runtime_digest, variant):
+def audit(build_path, runtime_path, build_digest, runtime_digest, variant, *, verify_visual=False):
     require(variant in ('control','patched'), 'Unknown EGL variant')
     with verified_zip(build_path, build_digest) as build, verified_zip(runtime_path, runtime_digest) as run:
         require(read(run,'variant.txt').decode().strip() == variant and read(run,'exit-code.txt').decode().strip() == '0',
@@ -132,7 +132,14 @@ def audit(build_path, runtime_path, build_digest, runtime_digest, variant):
         log = read(run,'android/final-logcat.txt',16*1024*1024).decode('utf-8',errors='replace').splitlines()
         errors = [i for i,line in enumerate(log) if re.search(r'W/GLThread\(\s*'+pid+r'\):.*EGL_BAD_SURFACE',line)]
         renewals = [i for i,line in enumerate(log) if re.search(r'I/TARVOKA_EGL_QA\(\s*'+pid+r'\): renew surface generation \d+',line)]
-        return dict(scope='Archived matched APK and receipt integrity; not pixel, signature, causal or hardware certification', variant=variant,
+        visual = dict(coverage='not_requested')
+        if verify_visual:
+            try:
+                from android_egl_visual_replay import replay
+            except ImportError as error:
+                raise ValueError("Visual replay requires Pillow and its replay module") from error
+            visual = replay(run, ref, pid, cold)
+        return dict(visual_replay=visual, scope='Archived matched APK and receipt integrity; not pixel, signature, causal or hardware certification', variant=variant,
                     apk_sha256=hashes, apk_entries=len(a), changed_entries=sorted(changed), other_dex=len(other_dex),
                     original_pid=pid,cold_pid=cold,offline_snapshots=len(snapshots),save_receipts=len(saves)+len(CHECKPOINTS),
                     frame_stages=len(FRAMES),frame_attempts=count,rejected_attempts=rejected,
@@ -145,9 +152,10 @@ def main():
     parser.add_argument('build'); parser.add_argument('runtime')
     parser.add_argument('--sha256',nargs=2,required=True)
     parser.add_argument('--variant',choices=('control','patched'),required=True)
+    parser.add_argument('--verify-visual',action='store_true',help='Recompute archived pixels and touch receipts (requires Pillow)')
     args=parser.parse_args()
     try:
-        print(json.dumps(audit(args.build,args.runtime,*args.sha256,args.variant),indent=2))
+        print(json.dumps(audit(args.build,args.runtime,*args.sha256,args.variant,verify_visual=args.verify_visual),indent=2))
     except (ValueError,OSError,KeyError,TypeError,BadZipFile,RuntimeError) as error:
         parser.exit(1,f'EGL archive audit failed: {error}\n')
 
