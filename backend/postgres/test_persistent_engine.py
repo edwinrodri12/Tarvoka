@@ -113,6 +113,29 @@ class PoolTests(unittest.TestCase):
             pool.view('ok', 0, 0)
         self.assertIsNone(pool.workers[0].folder)
 
+    def test_retirement_after_max_jobs(self):
+        pool = self.pool(size=1, max_jobs=2)
+        first = pool.view('one', 0, 0)
+        second = pool.view('two', 1, 1)
+        self.assertEqual(first['pid'], second['pid'])
+        self.assertIsNone(pool.workers[0].process)
+        third = pool.view('three', 0, 2)
+        self.assertNotEqual(third['pid'], first['pid'])
+        self.assertEqual(third['count'], 1)
+
+    def test_bounded_admission(self):
+        pool = self.pool(size=1, max_waiters=0)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+            job = executor.submit(pool.view, 'slow', 0, 0)
+            deadline = time.monotonic()+2
+            while not pool.available.empty() and time.monotonic()<deadline:
+                time.sleep(.005)
+            self.assertTrue(pool.available.empty())
+            with self.assertRaisesRegex(TimeoutError, 'pool admission full'):
+                pool.view('other', 1, 0)
+            job.result(3)
+        self.assertEqual(pool.view('next', 0, 0)['count'], 2)
+
     def test_input_limit(self):
         pool = self.pool(size=1)
         with self.assertRaisesRegex(ValueError, 'oversized'):
