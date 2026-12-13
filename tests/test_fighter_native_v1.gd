@@ -83,6 +83,42 @@ func _fracture_base_contact(effect: MeshInstance3D, fracture: Mesh) -> bool:
         contact=contact or (is_finite(surface) and point.y<=surface+0.001)
     return contact
 
+# Sample the actual sealed mesh in local coordinates, not its AABB.
+# A skew ray avoids regular ring edges; accept both face orientations.
+func _smoke_contains(vertices: PackedVector3Array, point: Vector3) -> bool:
+    var ray:=Vector3(1.0,0.123,0.067)
+    var hits: int=0
+    for i in range(0,vertices.size(),3):
+        var a: Vector3=vertices[i]
+        var e: Vector3=vertices[i+1]-a
+        var f: Vector3=vertices[i+2]-a
+        var v: Vector3=ray.cross(f)
+        var det: float=e.dot(v)
+        if absf(det)<0.0000001:
+            continue
+        var q: Vector3=point-a
+        var u: float=q.dot(v)/det
+        if u<0.0 or u>1.0:
+            continue
+        var w: Vector3=q.cross(e)
+        var b: float=ray.dot(w)/det
+        if b<0.0 or u+b>1.0:
+            continue
+        if f.dot(w)/det>0.0000001:
+            hits+=1
+    return hits%2==1
+
+func _smoke_shared_probes(first: MeshInstance3D, second: MeshInstance3D) -> int:
+    var faces: PackedVector3Array=first.mesh.get_faces()
+    var inv_a: Transform3D=first.transform.affine_inverse()
+    var inv_b: Transform3D=second.transform.affine_inverse()
+    var shared: int=0
+    for i in range(1,10):
+        var probe: Vector3=first.position.lerp(second.position,float(i)/10.0)
+        if _smoke_contains(faces,inv_a*probe) and _smoke_contains(faces,inv_b*probe):
+            shared+=1
+    return shared
+
 func _visible(rig: Node3D, name_: String) -> bool:
     var part := rig.get_node_or_null(name_) as Node3D
     return part!=null and part.visible
@@ -1358,6 +1394,14 @@ func _run() -> void:
                                     "animated D4 inner flame contacts actual fracture above underside")
                 else:
                     check(smoke.transform.is_equal_approx(smoke_rest),"nonwreck stages preserve intact effect anchor")
+                if faction==0 and lod>=8 and stage in [2,4]:
+                    for sample in range(121):
+                        Models.animate_fighter_damage(model,float(sample)*0.5)
+                        check(_smoke_shared_probes(smoke,lobe)>=8,
+                            "V3.28 base and middle smoke volumes remain deeply overlapped")
+                        if crown!=null:
+                            check(_smoke_shared_probes(lobe,crown)>=6,
+                                "V3.28 middle and crown remain connected through animation")
                 check(Models.animate_fighter_damage(model,0.3),"damage animation")
                 if stage>=2:
                     var moved: Transform3D=smoke.transform
@@ -1444,6 +1488,30 @@ func _run() -> void:
                         print("A07 D1 actual conformal scar pixels: ",scar_pixels)
                         check(scar_pixels>50,"D1 scar exceeds previous 37 sampled pixels at standard review distance")
                     if stage==2 and crown!=null:
+                        # Compare the real V3.27 plume at the identical D2 pose.
+                        var new_lobe: Transform3D=lobe.transform
+                        var new_crown: Transform3D=crown.transform
+                        var lobe_mat:=lobe.material_override as StandardMaterial3D
+                        var crown_mat:=crown.material_override as StandardMaterial3D
+                        var new_lobe_color: Color=lobe_mat.albedo_color
+                        var new_crown_color: Color=crown_mat.albedo_color
+                        const T: float=0.3
+                        lobe.position=Vector3(0.78,1.32,0.88)+Vector3(0.04*sin(T*2.4),0.035*sin(T*3.1),0.035*cos(T*2.0))
+                        lobe.rotation_degrees=Vector3(-70,0,-14)
+                        lobe.scale=Vector3(0.64,0.58,0.62)*(1.0+0.10*sin(T*2.7+1.1))
+                        lobe_mat.albedo_color=Color("#5d646a")
+                        crown.position=Vector3(0.90,1.54,1.03)+Vector3(0.04*sin(T*1.9+0.8),0.035*sin(T*2.5+0.4),0.04*sin(T*2.1))
+                        crown.rotation_degrees=Vector3(-60,0,18+6.0*sin(T*1.7))
+                        crown.scale=Vector3(0.57,0.52,0.55)*(1.0+0.10*sin(T*2.2+1.4))
+                        crown_mat.albedo_color=Color("#626970")
+                        var spaced_smoke: Image=await _render(vp,"a07-damage-d2-spaced-smoke")
+                        lobe.transform=new_lobe
+                        crown.transform=new_crown
+                        lobe_mat.albedo_color=new_lobe_color
+                        crown_mat.albedo_color=new_crown_color
+                        var cohesion_delta: int=_changed_pixels(current_damage,spaced_smoke)
+                        print("A07 cohesive smoke visual delta: ",cohesion_delta)
+                        check(cohesion_delta>20,"compact plume changes actual pixels at identical D2 pose")
                         crown.hide()
                         var without_crown: Image=await _render(vp,"a07-damage-d2-no-crown")
                         crown.show()
@@ -1527,7 +1595,7 @@ func _run() -> void:
     if legacy!=null:
         legacy.free()
     if render:
-        check(captures==88,"24 faction renders, 19 inspection views, 30 surface controls, 10 damage views and 5 actions")
+        check(captures==89,"24 faction renders, 19 inspection views, 30 surface controls, 11 damage views and 5 actions")
         vp.queue_free()
         await process_frame
     if failures==0:
