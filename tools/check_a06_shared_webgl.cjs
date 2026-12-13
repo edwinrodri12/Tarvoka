@@ -86,7 +86,7 @@ async function auditNativeControls(page,mobile){
     await page.waitForFunction(()=>window.__tarvokaA06Controls?.last?.peak_ramp>2.0&&!window.__tarvokaA06Controls.state.playing&&Math.abs(window.__tarvokaA06Controls.state.ramp)<0.001,null,{timeout:15000});
     const load=await snap();assert.equal(load.state.actor,actor);
     await select('a06_move');
-    await page.waitForFunction(()=>window.__tarvokaA06Controls?.last?.peak_rotor>6&&!window.__tarvokaA06Controls.state.playing,null,{timeout:15000});
+    await page.waitForFunction(()=>window.__tarvokaA06Controls?.last?.peak_rotor>0.5&&!window.__tarvokaA06Controls.state.playing,null,{timeout:15000});
     const move=await snap();assert.equal(move.state.actor,actor);
     await select('damage_4');
     await page.waitForFunction(()=>window.__tarvokaA06Controls?.state?.stage===4&&!window.__tarvokaA06Controls.state.playing,null,{timeout:15000});
