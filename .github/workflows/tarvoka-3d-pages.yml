@@ -538,6 +538,7 @@ jobs:
     outputs:
       studio_source: ${{ steps.studio_identity.outputs.source_commit }}
       studio_bundle: ${{ steps.studio_identity.outputs.bundle_sha256 }}
+      m02_replay_sha256: ${{ steps.m02_browser.outputs.replay_sha256 }}
       guard_navigation_sha256: ${{ steps.studio_identity.outputs.guard_navigation_sha256 }}
       a07_edition: ${{ steps.studio_identity.outputs.a07_edition }}
       a08_edition: ${{ steps.studio_identity.outputs.a08_edition }}
@@ -6131,6 +6132,7 @@ jobs:
           retention-days: 14
 
       - name: Verify M02 in the exact shared WebGL package before publication
+        id: m02_browser
         shell: bash
         env:
           EXPECTED_SOURCE: ${{ steps.studio_identity.outputs.source_commit }}
@@ -6145,6 +6147,9 @@ jobs:
           sha256sum -c /tmp/tarvoka-m02-browser/tools.sha256
           sha256sum -c /tmp/tarvoka-m02-browser/source.sha256
           node --check /tmp/tarvoka-m02-browser/check_m02_studio.cjs
+          export M02_MANIFEST="$PWD/build/web/studio-version.json"
+          export EXPECTED_M02_REVISION="$(python3 -c 'import json,os; print(json.load(open(os.environ["M02_MANIFEST"]))["m02_revision"])')"
+          export EXPECTED_M02_SOURCE="$(sha256sum scripts/ui/M02MissileBoatV1.gd | cut -d' ' -f1)"
           npm install --no-save playwright-core pngjs
           mkdir -p build/qa/m02-browser
           python3 -m http.server 8142 --bind 127.0.0.1 --directory build/web >/tmp/m02-http.log 2>&1 &
@@ -6155,6 +6160,20 @@ jobs:
           node /tmp/tarvoka-m02-browser/check_m02_studio.cjs | tee build/qa/m02-browser/browser.log
           grep -F 'PASS M02 REAL SHARED WEBGL' build/qa/m02-browser/browser.log
           test -s build/qa/m02-browser/receipt.json
+          mkdir -p build/qa/m02-replay
+          cp /tmp/tarvoka-m02-browser/check_m02_studio.cjs /tmp/tarvoka-m02-browser/check_a08_shared_webgl.cjs build/qa/m02-replay/
+          cp build/web/studio-version.json build/qa/m02-replay/
+          cp build/qa/m02-browser/receipt.json build/qa/m02-replay/
+          (cd build/qa/m02-replay && sha256sum check_m02_studio.cjs check_a08_shared_webgl.cjs studio-version.json receipt.json > SHA256SUMS)
+          echo "replay_sha256=$(sha256sum build/qa/m02-replay/SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Archive exact M02 browser auditor for public replay
+        if: steps.m02_browser.outputs.replay_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m02-webgl-replay
+          path: build/qa/m02-replay/
+          if-no-files-found: error
+          retention-days: 14
       - name: Archive M02 real shared viewer evidence
         uses: actions/upload-artifact@v4
         if: always()
@@ -6981,5 +7000,42 @@ jobs:
         with:
           name: tarvoka-m01-public-studio-confirmation
           path: /tmp/m01-public-evidence/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Retrieve exact tested M02 auditor and manifest
+        if: needs.build.outputs.m02_replay_sha256 != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-m02-webgl-replay
+          path: /tmp/m02-tested
+      - name: Confirm M02 in actual PUBLIC shared Godot Studio
+        id: m02_public
+        if: needs.build.outputs.m02_replay_sha256 != ''
+        shell: bash
+        env:
+          EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
+          EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
+          EXPECTED_REPLAY: ${{ needs.build.outputs.m02_replay_sha256 }}
+          M02_STUDIO_BASE: https://edwinrodri12.github.io/Tarvoka/
+          M02_MANIFEST: /tmp/m02-tested/studio-version.json
+          M02_EVIDENCE_DIR: /tmp/m02-public-evidence
+        run: |
+          set -euo pipefail
+          test "$(sha256sum /tmp/m02-tested/SHA256SUMS | cut -d' ' -f1)" = "$EXPECTED_REPLAY"
+          (cd /tmp/m02-tested && sha256sum -c SHA256SUMS)
+          export EXPECTED_M02_REVISION="$(python3 -c 'import json,os; print(json.load(open(os.environ["M02_MANIFEST"]))["m02_revision"])')"
+          export EXPECTED_M02_SOURCE="$(python3 -c 'import json,os; print(json.load(open(os.environ["M02_MANIFEST"]))["m02_source_sha256"])')"
+          npm install --no-save playwright-core pngjs
+          mkdir -p "$M02_EVIDENCE_DIR"
+          node /tmp/m02-tested/check_m02_studio.cjs | tee "$M02_EVIDENCE_DIR/browser.log"
+          grep -F 'PASS M02 REAL SHARED WEBGL' "$M02_EVIDENCE_DIR/browser.log"
+          test -s "$M02_EVIDENCE_DIR/receipt.json"
+      - name: Archive actual PUBLIC M02 desktop and touch evidence
+        if: always() && steps.m02_public.outcome != 'skipped' && needs.build.outputs.m02_replay_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m02-public-studio-confirmation
+          path: /tmp/m02-public-evidence/
           if-no-files-found: error
           retention-days: 14

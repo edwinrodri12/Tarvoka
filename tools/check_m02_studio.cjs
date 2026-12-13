@@ -11,24 +11,32 @@ const out=process.env.M02_EVIDENCE_DIR||'build/qa/m02-browser';
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const valid=r=>Array.isArray(r)&&r.length===4&&r.every(Number.isFinite)&&r[2]>r[0]&&r[3]>r[1];
 const center=(r,b)=>({x:b.x+(r[0]+r[2])*b.width/2,y:b.y+(r[1]+r[3])*b.height/2});
+const inside=r=>valid(r)&&r.every(v=>v>=-0.001&&v<=1.001);
+const clipped=r=>valid(r)?[Math.max(0,r[0]),Math.max(0,r[1]),Math.min(1,r[2]),Math.min(1,r[3])]:[];
 async function state(page){return page.evaluate(()=>window.__tarvokaM02Entry);}
 async function wait(page,predicate){await page.waitForFunction(predicate,null,{timeout:15000});return state(page);}
 async function tapNative(page,cdp,key,touch){
   for(let i=0;i<22;i++){
     const s=await state(page),r=s.buttons[key],b=await page.locator('#canvas').boundingBox();
     assert(r&&valid(r.full)&&b,'missing real control '+key);
-    if(valid(r.visible)&&(r.visible[3]-r.visible[1])*b.height>=22){
+    if(inside(r.visible)&&(r.visible[3]-r.visible[1])*b.height>=12&&(r.visible[2]-r.visible[0])*b.width>=12){
       const p=center(r.visible,b);
       if(touch) await page.touchscreen.tap(p.x,p.y); else await page.mouse.click(p.x,p.y);
       return;
     }
-    assert(valid(s.scroll),'missing native scroll area');
-    const dir=r.full[1]>=s.scroll[3]?1:-1;
-    const p=center(s.scroll,b);
+    const scroll=clipped(s.scroll);
+    assert(inside(scroll),'missing native scroll area');
+    const dir=(r.full[1]+r.full[3])>(scroll[1]+scroll[3])?1:-1;
+    const p=center(scroll,b);
     if(touch){
-      const startY=p.y+dir*45,endY=p.y-dir*85;
+      const half=Math.min(85,(scroll[3]-scroll[1])*b.height*0.35);
+      assert(half>=12,'native scroll area too small');
+      const startY=p.y+dir*half,endY=p.y-dir*half;
       await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:p.x,y:startY}]});
-      for(let j=1;j<=5;j++) await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:p.x,y:startY+(endY-startY)*j/5}]});
+      for(let j=1;j<=8;j++){
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:p.x,y:startY+(endY-startY)*j/8}]});
+        await page.waitForTimeout(35);
+      }
       await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
     }else{
       await page.mouse.move(p.x,p.y);await page.mouse.wheel(0,dir*170);
@@ -42,23 +50,36 @@ async function capture(page,name){
   assert(valid(s.holder)&&b);
   const png=PNG.sync.read(bytes),x0=Math.max(0,Math.ceil(b.x+b.width*s.holder[0])),x1=Math.min(png.width,Math.floor(b.x+b.width*s.holder[2])),y0=Math.max(0,Math.ceil(b.y+b.height*s.holder[1])),y1=Math.min(png.height,Math.floor(b.y+b.height*s.holder[3]));
   assert(x1-x0>=80&&y1-y0>=80);
-  const pixels=[],colors=new Set();
+  const pixels=[],colors=new Set();let warm=0;
   for(let y=y0;y<y1;y++){
     pixels.push(png.data.subarray((y*png.width+x0)*4,(y*png.width+x1)*4));
-    if(y%4===0)for(let x=x0;x<x1;x+=4){
-      const i=(y*png.width+x)*4;colors.add(png.data.readUInt32BE(i));
+    for(let x=x0;x<x1;x++){
+      const i=(y*png.width+x)*4,[r,g,b]=png.data.subarray(i,i+3);
+      if(r>130&&r>g+20&&g>b+10)warm++;
+      if(y%4===0&&x%4===0)colors.add(png.data.readUInt32BE(i));
     }
   }
   assert(colors.size>=12,'native viewport is blank or flat');
-  return {frame:hash(bytes),viewport:hash(Buffer.concat(pixels)),colors:colors.size};
+  return {frame:hash(bytes),viewport:hash(Buffer.concat(pixels)),colors:colors.size,warm};
 }
 (async()=>{
   fs.mkdirSync(out,{recursive:true});
-  const manifest=await (await fetch(new URL('studio-version.json',base),{cache:'no-store'})).json();
+  const manifestUrl=new URL('studio-version.json',base);
+  manifestUrl.searchParams.set('rev',process.env.EXPECTED_SOURCE||'');
+  const response=await fetch(manifestUrl,{headers:{'Cache-Control':'no-cache'}});
+  assert(response.ok,'manifest HTTP '+response.status);
+  const manifest=await response.json();
+  if(process.env.M02_MANIFEST){
+    const expected=JSON.parse(fs.readFileSync(process.env.M02_MANIFEST,'utf8'));
+    for(const key of ['source_commit','bundle_sha256','m02_revision','m02_source_sha256'])
+      assert.equal(manifest[key],expected[key],'served manifest '+key);
+  }
   assert.match(manifest.m02_revision,/^\d+\.\d+\.\d+$/);
   assert.match(manifest.m02_source_sha256,/^[a-f0-9]{64}$/);
   assert.equal(manifest.source_commit,process.env.EXPECTED_SOURCE);
   assert.equal(manifest.bundle_sha256,process.env.EXPECTED_BUNDLE);
+  assert.equal(manifest.m02_revision,process.env.EXPECTED_M02_REVISION);
+  assert.equal(manifest.m02_source_sha256,process.env.EXPECTED_M02_SOURCE);
   const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   const reports=[];
   try{
@@ -83,6 +104,10 @@ async function capture(page,name){
       await wait(page,()=>window.__tarvokaM02Entry?.wake===true);
       frames.move=await capture(page,alias+'-move');
       await wait(page,()=>window.__tarvokaM02Entry?.playing===false);
+      await tapNative(page,cdp,'m02_attack',touch);
+      await wait(page,()=>window.__tarvokaM02Entry?.attack===true);
+      frames.attack=await capture(page,alias+'-attack');
+      await wait(page,()=>window.__tarvokaM02Entry?.playing===false);
       await tapNative(page,cdp,'m02_impact',touch);
       await wait(page,()=>window.__tarvokaM02Entry?.foam===true);
       frames.impact=await capture(page,alias+'-impact');
@@ -93,6 +118,14 @@ async function capture(page,name){
       await tapNative(page,cdp,'m02_lod13',touch);
       const high=await wait(page,()=>window.__tarvokaM02Entry?.lod===13);
       assert.notEqual(high.actor,low.actor);
+      await tapNative(page,cdp,'damage_2',touch);
+      await wait(page,()=>window.__tarvokaM02Entry?.stage===2&&!window.__tarvokaM02Entry?.playing);
+      frames.damage2=await capture(page,alias+'-damage2');
+      await tapNative(page,cdp,'damage_3',touch);
+      await wait(page,()=>window.__tarvokaM02Entry?.stage===3&&!window.__tarvokaM02Entry?.playing);
+      frames.damage3=await capture(page,alias+'-damage3');
+      assert.notEqual(frames.damage2.viewport,frames.damage3.viewport,'D3 must alter real viewport pixels');
+      assert(frames.damage3.warm>frames.damage2.warm,'D3 must expose warm fire pixels');
       await tapNative(page,cdp,'damage_4',touch);
       const sink=await wait(page,()=>window.__tarvokaM02Entry?.stage===4&&window.__tarvokaM02Entry?.sink_y< -1.0);
       frames.sink=await capture(page,alias+'-sink');
