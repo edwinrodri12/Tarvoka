@@ -9404,7 +9404,14 @@ func _m02_web_snapshot() -> Dictionary:
             var last: Vector2=(tr*model_holder.size-viewport_rect.position)/viewport_rect.size
             holder_rect=[first.x,first.y,last.x,last.y]
     var buttons: Dictionary={}
+    var scroll_rect: Array[float]=[]
     if is_instance_valid(studio_animation_inventory):
+        var ancestor: Node=studio_animation_inventory.get_parent()
+        while ancestor!=null:
+            if ancestor is ScrollContainer:
+                scroll_rect=_guard_control_full_rect(ancestor as ScrollContainer)
+                break
+            ancestor=ancestor.get_parent()
         for node in studio_animation_inventory.find_children("*","Button",true,false):
             var button:=node as Button
             var action: String=str(button.get_meta("m02_native_action",""))
@@ -9422,7 +9429,7 @@ func _m02_web_snapshot() -> Dictionary:
         "stage":int(model_root.get_meta("m02_damage",0)),"playing":_m02_tween!=null and _m02_tween.is_running(),
         "wake":wake.is_visible_in_tree(),"foam":foam.is_visible_in_tree(),"attack":flash.is_visible_in_tree(),
         "impact":impact.is_visible_in_tree(),"sink_y":body.position.y,
-        "holder":holder_rect,"buttons":buttons,"tab":studio_active_tab}
+        "holder":holder_rect,"buttons":buttons,"scroll":scroll_rect,"tab":studio_active_tab}
 
 func _m02_web_tick(delta: float) -> void:
     if not OS.has_feature("web"):
