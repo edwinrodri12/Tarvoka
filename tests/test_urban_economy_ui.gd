@@ -6,6 +6,7 @@ const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
 const Store = preload("res://scripts/core/SaveStore.gd")
+const Readout = preload("res://scripts/ui/BattleTurnReadout.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -212,9 +213,105 @@ func _run() -> void:
     assert(not status.visible and not buy.visible)
     assert(Codec.decode(Codec.encode(board.state)) == board.state)
 
+    _check_confirmed_legacy_ledger(view)
+
     for path in [Store.DEFAULT_PATH,board.autosave_path]:
         for suffix in ["",".bak",".tmp"]:
             DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))
     view.queue_free()
     print("PASS urban economy UI: opt-in, factory selection, purchase, price, restore, income and classic isolation")
     quit(0)
+
+# Native legacy controls retire the catalogue when a ledger is malformed,
+# independently of whether the last visible purchase was enabled.
+func _check_confirmed_legacy_ledger(view: Control) -> void:
+    var board: Control = view.board
+    var old: Dictionary = board.state.duplicate(true)
+    var old_ai: bool = board.ai_enabled
+    board.ai_enabled = false
+    board.autosave_enabled = false
+    var cases: int = 0
+    var selections: int = 0
+    for side in [0,1]:
+        var base: Dictionary = Session.start([
+            Roles.make_unit("A",0,Vector2i(1,1),"line"),
+            Roles.make_unit("X",1,Vector2i(8,5),"line")
+        ],Scenarios.terrain(0),side,false,false,true)
+        base["economy"]["credits"] = [400,500]
+        var own_factory := Vector2i(-1,-1)
+        var rival_factory := Vector2i(-1,-1)
+        var own_city := Vector2i(-1,-1)
+        for site in base["economy"]["sites"]:
+            if site["owner"] == side and site["kind"] == "factory":
+                own_factory = site["pos"]
+            elif site["owner"] == 1-side and site["kind"] == "factory":
+                rival_factory = site["pos"]
+            elif site["owner"] == side and site["kind"] == "city":
+                own_city = site["pos"]
+        assert(own_factory.x>=0 and rival_factory.x>=0 and own_city.x>=0)
+        var canonical: Dictionary = Readout.legacy_economy(base,side,own_factory)
+        assert(canonical["valid"] and canonical["kind"] == "factory" and canonical["income"] == Economy.income_for(base["economy"],side))
+        assert(canonical["credits"] == Readout.strategic_header(base,false)["credits"])
+        for mode in range(10):
+            board.state = base.duplicate(true)
+            board.cancel_selection()
+            board.selected_factory_pos = own_factory
+            view._refresh_legacy_economy()
+            view._refresh_legacy_purchase(view._battle_summary_key())
+            assert(view.economy_status.visible and view.production_picker.item_count == 5 and not view.produce_button.disabled)
+            var state: Dictionary = base.duplicate(true)
+            match mode:
+                0: state["economy"]["credits"][side] = str(base["economy"]["credits"][side])
+                1: state["economy"]["credits"][side] = Economy.MAX_CREDITS+1
+                2: state["economy"]["credits"][1-side] = false
+                3: state["economy"]["modern"] = "false"
+                4: state["economy"]["sites"][0]["owner"] = str(state["economy"]["sites"][0]["owner"])
+                5: state["economy"]["sites"].append(state["economy"]["sites"][0].duplicate(true))
+                6: state["economy"]["sites"] = null
+                7: state["economy"]["turn"] = "0"
+                8: state["economy"] = []
+                9: state["economy"].erase("next_unit")
+            board.state = state
+            var frozen: Dictionary = state.duplicate(true)
+            # Force the previously enabled signal BEFORE its redraw.
+            view.produce_button.pressed.emit()
+            assert(board.state == frozen)
+            view._refresh_legacy_economy()
+            view._refresh_legacy_purchase(view._battle_summary_key())
+            var denied: Dictionary = Readout.legacy_economy(state,side,own_factory)
+            assert(not denied["valid"])
+            assert(not view.production_picker.visible and not view.produce_button.visible and view.produce_button.disabled)
+            assert(view.production_picker.item_count == 0 and view.factory_status.text.is_empty())
+            if mode == 8:
+                assert(not view.economy_status.visible and view.economy_status.text.is_empty())
+            else:
+                assert(view.economy_status.visible and view.economy_status.text.contains("economía sin confirmar"))
+                assert(not view.economy_status.text.contains("/turno"))
+                assert(view.economy_status.text.contains("— creditos" if mode in [0,1] else "%d creditos" % canonical["credits"]))
+            view.produce_button.pressed.emit()
+            assert(board.state == frozen)
+            board.state = base.duplicate(true)
+            view._refresh_legacy_economy()
+            view._refresh_legacy_purchase(view._battle_summary_key())
+            assert(view.production_picker.item_count == 5 and view.produce_button.visible and not view.produce_button.disabled)
+            assert(view.economy_status.text.contains("%d creditos" % canonical["credits"]))
+            assert(view.economy_status.text.contains("+%d/turno" % canonical["income"]))
+            cases += 1
+        for pos in [rival_factory,own_city,Vector2i(99,99)]:
+            board.selected_factory_pos = pos
+            view._refresh_legacy_economy()
+            view._refresh_legacy_purchase(view._battle_summary_key())
+            assert(view.production_picker.item_count == 0 and not view.produce_button.visible and view.produce_button.disabled)
+            assert(view.factory_status.text.begins_with("Toca una base propia"))
+            assert(board.state == base)
+            selections += 1
+        board.selected_factory_pos = own_factory
+        view._refresh_legacy_economy()
+        view._refresh_legacy_purchase(view._battle_summary_key())
+        assert(view.production_picker.item_count == 5 and not view.produce_button.disabled)
+    board.cancel_selection()
+    board.state = old
+    board.ai_enabled = old_ai
+    view._process(0.0)
+    assert(cases == 20 and selections == 6)
+    print("PASS legacy economy ledger: 20 malformed ledgers, six stale factory selections, native catalogue retirement and exact recoveries, no purchases")
