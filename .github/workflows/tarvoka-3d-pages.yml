@@ -84,6 +84,7 @@ on:
       - "tools/check_guard_body_preset_webgl.cjs"
       - "tools/check_guard_preset_entry_webgl.cjs"
       - "tools/test_guard_preset_entry_webgl.cjs"
+      - "scripts/ui/InfantryGuardIntegralReview.gd"
       - "tools/review_guard_body_preset_webgl.py"
       - "tools/test_review_guard_body_preset_webgl.py"
       - "scripts/ui/InfantryGuard*.gd"
@@ -450,6 +451,7 @@ on:
       - "tools/check_guard_body_preset_webgl.cjs"
       - "tools/check_guard_preset_entry_webgl.cjs"
       - "tools/test_guard_preset_entry_webgl.cjs"
+      - "scripts/ui/InfantryGuardIntegralReview.gd"
       - "tools/review_guard_body_preset_webgl.py"
       - "tools/test_review_guard_body_preset_webgl.py"
       - "scripts/ui/InfantryGuard*.gd"
@@ -4332,6 +4334,15 @@ jobs:
               assert info['guard_navigation_version'] == 3
               info['guard_preset_entry'] = '?unidad=g01&arte=cuerpo-completo'
               info['guard_preset_entry_sha256'] = hashlib.sha256(Path('tools/check_guard_preset_entry_webgl.cjs').read_bytes()).hexdigest()
+              if 'InfantryGuardIntegralReview.gd' in adapter_text:
+                  integral = 'scripts/ui/InfantryGuardIntegralReview.gd'
+                  assert adapter_text.count('preload("res://' + integral + '")') == 1
+                  assert '"acabado-integral":' in adapter_text
+                  info['guard_integral_sha256'] = info['guard_dependency_sha256'][integral]
+                  assert hashlib.sha256(Path(integral).read_bytes()).hexdigest() == info['guard_integral_sha256']
+                  info['guard_integral_entry'] = '?unidad=g01&arte=acabado-integral'
+              else:
+                  assert 'scripts/ui/InfantryGuardIntegralReview.gd' not in info['guard_dependency_sha256'], 'Unexpected integral dependency'
           (root / 'studio-version.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
           viewer = root / 'index.html'
           page = viewer.read_text(encoding='utf-8')
@@ -4355,6 +4366,7 @@ jobs:
               + (' · <a style="color:inherit" href="?unidad=logistico&amp;arte=v95" aria-label="Comparar candidato logístico V95 en el mismo visor">Logístico V95 · revisión</a>' if 'logistic_v95_revision' in info else '')
               + ' · <a style="color:inherit" href="?unidad=francotirador" aria-label="Revisar francotirador V97 en el mismo visor">Francotirador V97 · revisión</a>'
               + (' · <a style="color:inherit" href="?unidad=g01&amp;arte=cuerpo-completo" aria-label="Revisar Guardia con doce acabados corporales en el mismo visor">Guardia · cuerpo completo</a>' if 'guard_preset_entry' in info else '')
+              + (' · <a style="color:inherit" href="?unidad=g01&amp;arte=acabado-integral" aria-label="Revisar Guardia con casco integral en el mismo visor">Guardia · acabado integral (revisión)</a>' if 'guard_integral_entry' in info else '')
               + ' · <a style="color:inherit" href="studio-version.json">versión</a></div>'
           )
           # On A02 and destroyer inspection URLs the floating navigation obscures
@@ -5288,6 +5300,9 @@ jobs:
           mkdir -p build/qa/guard-preset-entry
           node tools/check_guard_preset_entry_webgl.cjs 2>&1 | tee build/qa/guard-preset-entry/browser.log
           grep -Fq 'PASS GUARD FULL BODY DIRECT MENU ENTRY' build/qa/guard-preset-entry/browser.log
+          if grep -Fq '"guard_integral_entry"' build/web/studio-version.json; then
+            grep -Fq 'PASS GUARD INTEGRAL DIRECT MENU ENTRY' build/qa/guard-preset-entry/browser.log
+          fi
           mkdir -p build/qa/guard-preset-entry-replay
           cp tools/check_guard_preset_entry_webgl.cjs build/web/studio-version.json build/qa/guard-preset-entry-replay/
           (cd build/qa/guard-preset-entry-replay && sha256sum check_guard_preset_entry_webgl.cjs studio-version.json > SHA256SUMS)
@@ -6582,6 +6597,9 @@ jobs:
           mkdir -p "$GUARD_ENTRY_EVIDENCE"
           node /tmp/guard-preset-entry-tested/check_guard_preset_entry_webgl.cjs 2>&1 | tee "$GUARD_ENTRY_EVIDENCE/browser.log"
           grep -Fq 'PASS GUARD FULL BODY DIRECT MENU ENTRY' "$GUARD_ENTRY_EVIDENCE/browser.log"
+          if grep -Fq '"guard_integral_entry"' "$GUARD_ENTRY_MANIFEST"; then
+            grep -Fq 'PASS GUARD INTEGRAL DIRECT MENU ENTRY' "$GUARD_ENTRY_EVIDENCE/browser.log"
+          fi
       - name: Archive public Guard full-body menu entry
         if: always() && steps.guard_preset_public.outcome != 'skipped' && needs.build.outputs.guard_preset_entry_sha256 != ''
         uses: actions/upload-artifact@v4
