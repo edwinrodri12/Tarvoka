@@ -4,6 +4,7 @@ const COATED_STUDIO_OUT:String="res://build/qa/a08-integral-coated-studio"
 
 func check_coated(proof:Dictionary)->void:
     check(proof.get("triangles_added")==1000 and proof.get("mesh_delta")==0 and proof.get("material_delta")==2 and proof.get("texture_delta")==6 and proof.get("decoded_texture_bytes_added")==524296 and proof.get("additional_shared_cache_bytes")==699048,"exact eight-layer active budget and cache")
+    check(proof.get("bay_end_clearance")=={"scale_z":Coated.DOOR_END_SCALE,"paths":Coated.DOOR_PATHS},"exact bay clearance proof")
     check_assembly(proof.get("assembly",{}))
     var coat:Dictionary=proof.get("coating",{})
     check(coat.get("paths")==Coated.Coating.PATHS and coat.get("triangles_added")==0 and coat.get("mesh_delta")==0 and coat.get("material_delta")==0 and coat.get("active_texture_delta")==0 and coat.get("active_decoded_bytes_delta")==0 and coat.get("additional_shared_cache_bytes")==699048 and coat.get("normal_unchanged")==true and coat.get("faction_repaint_preserved")==true,"exact coating proof")
@@ -15,6 +16,10 @@ func coated_matrix()->Array[Dictionary]:
             var actor:=Art.build(faction,lod,true,true,true,true,true,true,true,true,true,true,true,true,true,true)
             if lod==13:check(Stack.set_level(actor,6),"satin predecessor")
             var original:=resources(actor)
+            var doors:Dictionary={}
+            for path in Coated.DOOR_PATHS:
+                var door:=actor.get_node(path) as MeshInstance3D
+                doors[path]={"transform":door.transform,"mesh":door.mesh,"scale":door.scale}
             if lod<13:
                 check(not Coated.apply(actor) and Coated.clean(actor) and resources(actor)==original,"tactical rejection")
                 variants.append({"lod":lod,"faction":faction,"active":false})
@@ -35,9 +40,18 @@ func coated_matrix()->Array[Dictionary]:
                 continue
             var proof:=Coated.evidence(actor)
             check_coated(proof)
+            for path in Coated.DOOR_PATHS:
+                var door:=actor.get_node(path) as MeshInstance3D
+                var before:Vector3=doors[path]["scale"]
+                check(door.mesh==doors[path]["mesh"] and door.scale.is_equal_approx(Vector3(before.x,before.y,before.z*Coated.DOOR_END_SCALE)),"only door end clearance, shared mesh preserved")
             var changed:=resources(actor)
             check(not Coated.apply(actor) and not Coated.Coating.restore(actor) and not Assembly.restore(actor) and resources(actor)==changed,"ordered restoration")
             if faction==-1:
+                var door:=actor.get_node(Coated.DOOR_PATHS[0]) as MeshInstance3D
+                var cleared:Transform3D=door.transform
+                door.scale.z*=0.99
+                check(Coated.evidence(actor).is_empty() and not Coated.restore(actor) and actor.has_meta(Coated.BANK),"tampered clearance rejects partial restore")
+                door.transform=cleared
                 mat.albedo_texture=old_a
                 check(not Coated.restore(actor) and resources(actor)==changed and mat.roughness_texture==Coated.Coating.texture(true),"stale top layer rejects partial restore")
                 mat.albedo_texture=Coated.Coating.texture(false)
@@ -50,6 +64,9 @@ func coated_matrix()->Array[Dictionary]:
                 check(Art.pose(actor,action,0.35,0) and Coated.evidence(actor)==proof,"actions retain eight layers")
             check(Art.pose(actor,"idle",0.0,0),"repair")
             check(Coated.restore(actor) and Coated.clean(actor) and resources(actor)==original and mat.albedo_texture==old_a and mat.roughness_texture==old_r,"exact transaction restoration")
+            for path in Coated.DOOR_PATHS:
+                var door:=actor.get_node(path) as MeshInstance3D
+                check(door.transform==doors[path]["transform"] and door.mesh==doors[path]["mesh"],"exact door clearance rollback")
             check(not Coated.restore(actor),"duplicate restore rejected")
             variants.append({"lod":lod,"faction":faction,"active":true,"proof":proof})
             actor.free()
