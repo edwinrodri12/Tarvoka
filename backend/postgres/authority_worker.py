@@ -125,3 +125,6 @@ class PostgresStore:
 
     def act_invitation(self, *args):
         return self._call("SELECT tarvoka_online.act_invitation(%s::uuid,%s::uuid,%s)", args)
+
+    def list_inbox(self, actor_id, kind, after=None):
+        return self._call("SELECT tarvoka_online.list_inbox(%s::uuid,%s,%s::uuid)", (actor_id, kind, after))

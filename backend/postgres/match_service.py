@@ -12,6 +12,7 @@ MAX_BODY = 4096
 MAX_TOKEN = 8192
 ROUTE = re.compile(r"/v1/matches/([0-9a-f-]{36})(/orders)?", re.ASCII)
 INVITE_ROUTE = re.compile(r"/v1/invitations/([0-9a-f-]{36})/(join|cancel)", re.ASCII)
+INBOX_ROUTE = re.compile(r"/v1/inbox/(matches|invitations)(?:/after/([0-9a-f-]{36}))?", re.ASCII)
 BEARER = re.compile(r"Bearer ([A-Za-z0-9._~+/=-]+)", re.ASCII | re.IGNORECASE)
 
 
@@ -80,12 +81,13 @@ class MatchService:
     Never use decoded-but-unverified claims or a client-provided actor/ruleset.
     A future TLS HTTP adapter must cap headers/body BEFORE calling handle.
     """
-    def __init__(self, store, engine, authenticate, ruleset, admission=None, invitations=None):
+    def __init__(self, store, engine, authenticate, ruleset, admission=None, invitations=None, inbox=None):
         if not re.fullmatch(r"[a-z0-9._-]{1,80}", ruleset):
             raise ValueError("ruleset configuration")
         self.store, self.engine, self.authenticate = store, engine, authenticate
         self.ruleset = ruleset
         self.invitations = invitations
+        self.inbox = inbox
         self.admission = admission if admission is not None else Admission()
 
     def handle(self, method, target, authorization, body=b""):
@@ -94,14 +96,16 @@ class MatchService:
         route = ROUTE.fullmatch(target)
         invitation = INVITE_ROUTE.fullmatch(target) if self.invitations is not None else None
         create = self.invitations is not None and target == "/v1/invitations"
-        if not route and not invitation and not create:
+        inbox = INBOX_ROUTE.fullmatch(target) if self.inbox is not None else None
+        if not route and not invitation and not create and not inbox:
             return failure(404, "not_found")
         try:
             match = canonical_uuid(route[1]) if route else None
             invite = canonical_uuid(invitation[1]) if invitation else None
+            after = canonical_uuid(inbox[2]) if inbox and inbox[2] else None
         except ValueError:
             return failure(404, "not_found")
-        expected_method = "GET" if route and not route[2] else "POST"
+        expected_method = "GET" if inbox or (route and not route[2]) else "POST"
         if method != expected_method:
             return failure(405, "method_not_allowed")
         if type(body) is not bytes or len(body) > MAX_BODY:
@@ -125,8 +129,11 @@ class MatchService:
             if method == "GET":
                 if body:
                     return failure(400, "invalid_request")
-                result = view_match(self.store, self.engine, match_id=match,
-                                    actor_id=actor, ruleset=self.ruleset)
+                if inbox:
+                    result = self.inbox.list(actor, inbox[1], after)
+                else:
+                    result = view_match(self.store, self.engine, match_id=match,
+                                        actor_id=actor, ruleset=self.ruleset)
             else:
                 try:
                     data = json.loads(body.decode("utf-8"), object_pairs_hook=unique_object,
