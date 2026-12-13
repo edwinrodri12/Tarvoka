@@ -304,8 +304,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  audit-evidence:
-    needs: [build-once, lifecycle, active-battle, pending-orders]
+  audit-menu-evidence:
+    needs: [build-once, lifecycle]
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     steps:
@@ -331,23 +331,7 @@ jobs:
         with:
           name: playable-lifecycle-evidence-offline
           path: archive/offline
-      - uses: actions/download-artifact@v4
-        with:
-          name: playable-active-battle-evidence-normal
-          path: archive/active-normal
-      - uses: actions/download-artifact@v4
-        with:
-          name: playable-active-battle-evidence-offline
-          path: archive/active-offline
-      - uses: actions/download-artifact@v4
-        with:
-          name: playable-pending-order-evidence
-          path: archive/pending
-      - uses: actions/download-artifact@v4
-        with:
-          name: playable-pending-native-back-evidence
-          path: archive/pending-back
-      - name: Independently verify all evidence from this workflow run
+      - name: Independently verify normal and offline menu evidence
         run: |
           set -euo pipefail
           python -m pip install Pillow==11.3.0
@@ -371,6 +355,69 @@ jobs:
             python tools/qa/check_android_menu_tap.py "archive/$mode" > "evidence/$mode-menu-taps.json"
             cmp "evidence/$mode-menu-taps.json" "archive/$mode/menu-taps.json"
           done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playable-lifecycle-menu-audit
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
+
+  audit-evidence:
+    needs: [build-once, audit-menu-evidence, active-battle, pending-orders]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: playable-lifecycle-one-apk
+          path: archive/apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: playable-active-battle-evidence-normal
+          path: archive/active-normal
+      - uses: actions/download-artifact@v4
+        with:
+          name: playable-active-battle-evidence-offline
+          path: archive/active-offline
+      - uses: actions/download-artifact@v4
+        with:
+          name: playable-pending-order-evidence
+          path: archive/pending
+      - uses: actions/download-artifact@v4
+        with:
+          name: playable-pending-native-back-evidence
+          path: archive/pending-back
+      - uses: actions/download-artifact@v4
+        with:
+          name: playable-lifecycle-menu-audit
+          path: evidence
+      - name: Verify successful menu audit handoff and independently replay battle evidence
+        run: |
+          set -euo pipefail
+          python -m pip install Pillow==11.3.0
+          python - <<'PY'
+          import hashlib, json, subprocess
+          from pathlib import Path
+          root = Path("evidence")
+          expected = {"replay.json"} | {f"{mode}-menu-{kind}.json" for mode in ("normal", "offline") for kind in ("identity", "hud-clear", "taps")}
+          if {p.name for p in root.iterdir()} != expected:
+              raise SystemExit("Menu audit handoff inventory mismatch")
+          reports = {name: json.loads((root/name).read_text()) for name in expected}
+          if any(report.get("status") != "PASS" for report in reports.values()):
+              raise SystemExit("Unsuccessful menu audit handoff")
+          replay = reports["replay.json"]
+          apk = Path("archive/apk/TARVOKA-playable-emulator-qa.apk")
+          checkout = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          if replay["checkout"] != checkout or replay["apk_sha256"] != hashlib.sha256(apk.read_bytes()).hexdigest():
+              raise SystemExit("Menu audit handoff belongs to a different build")
+          PY
           for mode in normal offline; do
             python tools/qa/audit_android_active_battle.py "$(git rev-parse HEAD)" archive/apk "archive/active-$mode" --network-mode "$mode" | tee "evidence/active-battle-$mode.json"
           done
