@@ -1,0 +1,149 @@
+extends SceneTree
+const Art=preload("res://scripts/ui/M08SurfaceDroneV1.gd")
+const Style=preload("res://scripts/ui/VisualStyle.gd")
+const Arsenal=preload("res://scripts/core/ModernArsenal.gd")
+var failures:int=0
+
+func check(ok:bool,message:String)->void:
+    if not ok:
+        failures+=1
+        printerr("FAIL M08: "+message)
+
+func closed(mesh:Mesh,expected:int)->void:
+    var faces:PackedVector3Array=mesh.get_faces()
+    check(faces.size()==expected*3,"closed loft triangle count")
+    var edges:Dictionary={}
+    var volume:float=0
+    for i in range(0,faces.size(),3):
+        var a:Vector3=faces[i]
+        var b:Vector3=faces[i+1]
+        var c:Vector3=faces[i+2]
+        check((b-a).cross(c-a).length_squared()>1e-12,"nondegenerate loft face")
+        volume+=a.dot(b.cross(c))/6.0
+        for j in range(3):
+            var p:String=str(faces[i+j])
+            var q:String=str(faces[i+(j+1)%3])
+            var key:String=p+"|"+q if p<q else q+"|"+p
+            var entry:Vector2i=edges.get(key,Vector2i.ZERO)
+            edges[key]=entry+Vector2i(1,1 if p<q else -1)
+    for key in edges:
+        check(edges[key]==Vector2i(2,0),"closed oriented edge")
+    check(volume<0,"clockwise outward winding")
+
+func inventory(n:Node)->Vector2i:
+    var result:=Vector2i.ZERO
+    if n is MeshInstance3D:
+        var part:=n as MeshInstance3D
+        check(part.mesh!=null and part.material_override is StandardMaterial3D,"valid opaque mesh material")
+        if part.mesh!=null:
+            result=Vector2i(1,part.mesh.get_faces().size()/3)
+        if part.material_override is StandardMaterial3D:
+            var m:=part.material_override as StandardMaterial3D
+            check(m.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and is_equal_approx(m.albedo_color.a,1.0),"opaque material")
+    for child in n.get_children():
+        result+=inventory(child)
+    return result
+
+func snapshot(n:Node3D)->Dictionary:
+    var data:Dictionary={str(n.name):[n.transform,n.visible]}
+    for child in n.get_children():
+        if child is Node3D:
+            data[str(child.name)+"_children"]=snapshot(child)
+    return data
+
+func _initialize()->void:
+    call_deferred("run")
+
+func run()->void:
+    var profile:Dictionary=Arsenal.profile("usv")
+    check(profile.get("code")=="M08" and profile.get("domain")=="naval","existing catalog role")
+    var counts:Dictionary={}
+    var shared:Mesh
+    for faction in range(-1,8):
+        for lod in [6,8,13]:
+            var model:Node3D=Art.build(faction,lod)
+            root.add_child(model)
+            var hull:=model.get_node("Buque/Casco") as MeshInstance3D
+            if shared==null:
+                shared=hull.mesh
+                closed(shared,76)
+                closed((model.get_node("Buque/CubiertaCarenada") as MeshInstance3D).mesh,60)
+                closed((model.get_node("Buque/ModuloSensores") as MeshInstance3D).mesh,60)
+            check(hull.mesh==shared,"immutable hull reused")
+            var stats:Vector2i=inventory(model)
+            if not counts.has(lod):
+                counts[lod]=stats
+            check(counts[lod]==stats and stats.y<3500,"faction parity and allocated budget")
+            var panel:=model.get_node("Buque/Pigmento_1") as MeshInstance3D
+            check((panel.material_override as StandardMaterial3D).albedo_color.is_equal_approx(Style.faction_color(faction)),"official faction pigment")
+            var baseline:Dictionary=snapshot(model)
+            check(Art.pose(model,"move",.25) and model.get_node("Estela").visible,"navigation wake")
+            check(Art.pose(model,"scan",.25) and not model.get_node("Estela").visible,"sensor scan")
+            for stage in range(5):
+                check(Art.set_damage(model,stage,.5),"damage transition")
+                check(model.get_node("Buque/Dano/Humo").visible==(stage>=2),"smoke state")
+                check(model.get_node("Buque/Dano/Fuego").visible==(stage>=3),"fire state")
+                if stage in [2,3]:
+                    check(Art.animate_damage(model,.2),"damage animation")
+            check(Art.set_damage(model,4,1) and not model.get_node("Buque").visible,"complete destruction")
+            check(not Art.pose(model,"move",.5),"destroyed motion rejected")
+            check(Art.set_damage(model,0) and Art.pose_impact(model,.4),"impact")
+            check(Art.set_damage(model,0) and snapshot(model)==baseline,"exact pose repair")
+            check(not Art.pose(model,"unknown",.5) and not Art.pose(model,"move",NAN) and not Art.set_damage(model,5) and not Art.pose_impact(model,INF),"invalid input rejected")
+            model.free()
+    check(counts[6].y<counts[8].y and counts[8].y<counts[13].y,"progressive LOD budgets")
+    var view:=SubViewport.new()
+    view.size=Vector2i(1000,750)
+    view.own_world_3d=true
+    view.transparent_bg=false
+    view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+    root.add_child(view)
+    var env:=WorldEnvironment.new()
+    env.environment=Environment.new()
+    env.environment.background_mode=Environment.BG_COLOR
+    env.environment.background_color=Color("#172732")
+    env.environment.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
+    env.environment.ambient_light_color=Color("#a9c4d6")
+    env.environment.ambient_light_energy=.7
+    view.add_child(env)
+    var light:=DirectionalLight3D.new()
+    light.rotation_degrees=Vector3(-45,-35,0)
+    light.light_energy=1.3
+    view.add_child(light)
+    var camera:=Camera3D.new()
+    camera.projection=Camera3D.PROJECTION_ORTHOGONAL
+    camera.size=3.25
+    view.add_child(camera)
+    camera.current=true
+    var ship:Node3D=Art.build(2,13)
+    view.add_child(ship)
+    var folder:String="res://build/qa/m08-native"
+    check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(folder))==OK,"capture folder")
+    var poses:Array[Vector3]=[Vector3(3,2.1,-3),Vector3(-3,1.8,-2),Vector3(2.8,1.9,3),Vector3(0,4,1),Vector3(3,2.1,-3),Vector3(3,2.1,-3)]
+    var hashes:Dictionary={}
+    for i in range(poses.size()):
+        camera.position=poses[i]
+        camera.look_at(Vector3(0,.25,0),Vector3.UP)
+        Art.set_damage(ship,3 if i==4 else 0)
+        if i==5:
+            Art.pose(ship,"move",.25)
+        await process_frame
+        await RenderingServer.frame_post_draw
+        await process_frame
+        await RenderingServer.frame_post_draw
+        var image:Image=view.get_texture().get_image()
+        check(image!=null and not image.is_empty() and image.get_size()==Vector2i(1000,750),"native framebuffer")
+        if image!=null and not image.is_empty():
+            var file:String="m08-%d.png"%i
+            check(image.save_png(folder+"/"+file)==OK,"save native frame")
+            hashes[file]=FileAccess.get_sha256(folder+"/"+file)
+    var receipt:=FileAccess.open(folder+"/receipt.json",FileAccess.WRITE)
+    if receipt!=null:
+        receipt.store_string(JSON.stringify({"revision":"1.0","variants":27,"counts":{"6":counts[6].y,"8":counts[8].y,"13":counts[13].y},"frames":hashes,"failures":failures},"  "))
+        receipt.close()
+    else:
+        check(false,"receipt saved")
+    view.free()
+    if failures==0:
+        print("PASS M08 V1.0: 27 variants, six native frames, closed lofts and reversible visual lifecycle")
+    quit(0 if failures==0 else 1)
