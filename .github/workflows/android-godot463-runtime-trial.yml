@@ -1,0 +1,59 @@
+name: TARVOKA isolated Godot 4.6.3 Android battle trial
+on:
+  push:
+    branches: [faro/android-godot463-value-parity-staged-20261213]
+    paths:
+      - '.github/workflows/android-godot463-runtime-trial.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  historical-battle:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dd90a7a900d479edd3b2b74d5821e925603d869f
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Retrieve exact experimental APK and certified historical reference
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = dd90a7a900d479edd3b2b74d5821e925603d869f
+          mkdir -p candidate reference evidence
+          gh run download 49089569368 --repo "$GITHUB_REPOSITORY" --name godot463-android-experimental-apks-not-for-distribution --dir candidate
+          gh run download 49076426022 --repo "$GITHUB_REPOSITORY" --name playable-lifecycle-one-apk --dir reference
+          printf '%s\n' '53c5f4d2d75da999de6b126393ec50cf03c1b9dff9cca451e6f0e7a858610d57  candidate/x86_64-experimental.apk' '1f244a0e790bed5bdb35c74e99b5100269e8cba9d89425804efdf92504d290d5  reference/battle-reference.json' | sha256sum --check
+          git rev-parse HEAD > evidence/source-commit.txt
+          cp reference/battle-reference.json evidence/
+          sha256sum candidate/x86_64-experimental.apk reference/battle-reference.json > evidence/inputs.sha256
+          python -m pip install Pillow==11.3.0
+          test -c /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - name: Run historical real-touch battle on official 4.6.3 Android runtime
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash -c 'set -u; rc=0; python3 tools/qa/android_active_battle_lifecycle.py candidate/x86_64-experimental.apk reference/battle-reference.json evidence/android --network-mode normal || rc=$?; printf "%s\n" "$rc" > evidence/exit-code.txt; adb shell dumpsys SurfaceFlinger > evidence/final-surfaceflinger.txt || true; adb shell dumpsys activity activities > evidence/final-activities.txt || true; adb logcat -d -b events -v brief > evidence/final-events.txt || true; exit "$rc"'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: godot463-android-historical-battle-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
