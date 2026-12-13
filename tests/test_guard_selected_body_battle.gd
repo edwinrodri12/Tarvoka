@@ -91,7 +91,7 @@ func _body_public_map()->Dictionary:
 
 func _body_detached_view()->bool:
     var state:Dictionary=Context.make_state(0,Biomes.TEMPERATE)
-    state["units"]=[Roles.make_unit("qa_first",0,Vector2i(3,3),"line"),Roles.make_unit("qa_second",0,Vector2i(4,3),"line")]
+    state["units"]=[Roles.make_unit("qa_first",0,Vector2i(3,3),"line"),Roles.make_unit("qa_second",0,Vector2i(4,3),"line"),Roles.make_unit("qa_enemy",1,Vector2i(3,4),"line")]
     for y in range(2,5):
         for x in range(2,6):state["terrain"][y][x]="plain"
     var saved:Dictionary=state.duplicate(true)
@@ -113,6 +113,32 @@ func _body_detached_view()->bool:
     for key in Body.BANKS:check(not a.has_meta(key),"view old bank released")
     check(state==saved,"view read-only")
     check(not view.open_from_state({"terrain":[]},"",0,false,false) and view._scene==scene and view.guard_body_review_receipt().get("active")=="qa_second","invalid open preserves review")
+    check(not view.inspect_cell(Vector2i(-1,-1),false) and Body.mask(b)==Body.FULL,"invalid cell preserves active actor")
+    var hint:String=view._selected_hint_unit_id
+    var tracked:Array[WeakRef]=[]
+    var ids:Dictionary={}
+    for item in Body.part_evidence(b).get("parts",[]):
+        var part:MeshInstance3D=b.find_child(item["name"],true,false) as MeshInstance3D
+        var mat:StandardMaterial3D=part.material_override as StandardMaterial3D
+        for tex in [mat.albedo_texture,mat.roughness_texture,mat.normal_texture]:
+            if tex!=null and not ids.has(tex.get_instance_id()):
+                ids[tex.get_instance_id()]=true
+                tracked.append(weakref(tex))
+    check(tracked.size()==39,"detached active texture inventory")
+    check(view.inspect_cell(Vector2i(2,3),false) and view._scene==scene and Body.mask(a)==0 and Body.mask(b)==0 and view.guard_body_review_receipt().get("accepted")==true and view.guard_body_review_receipt().get("active")=="","empty inspection retires full body")
+    check(view._selected_hint_unit_id==hint,"empty art inspection preserves range hint")
+    for key in Body.BANKS:check(not b.has_meta(key),"empty inspection removes old bank")
+    await process_frame
+    await process_frame
+    for ref in tracked:check(ref.get_ref()==null,"empty inspection releases old texture")
+    view._refresh_ranges()
+    check(Body.mask(b)==0 and view.guard_body_review_receipt().get("active")=="","range refresh does not reactivate stale hint")
+    check(view.inspect_cell(Vector2i(3,3),false) and Body.mask(a)==Body.FULL,"friendly reselect after empty")
+    check(view.inspect_cell(Vector2i(3,4),false) and Body.mask(a)==0 and Body.mask(b)==0 and view.guard_body_review_receipt().get("active")=="","enemy inspection retires friendly owner")
+    var enemy:Node3D=scene.get_node_or_null("Unidad3D_qa_enemy") as Node3D
+    check(enemy!=null and Body.mask(enemy)==0,"public enemy stays unmodified")
+    for key in Body.BANKS:check(not a.has_meta(key),"enemy inspection removes old bank")
+    check(state==saved,"detached inspection read-only through empty and enemy cells")
     check(view.open_from_state(state,"qa_first",0,false),"default normal view")
     check(original.get_ref()==null and view.guard_body_review_receipt().is_empty(),"normal rebuild releases opt-in scene")
     var normal:Node3D=view._scene.get_node_or_null("Unidad3D_qa_first") as Node3D
