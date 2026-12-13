@@ -1,7 +1,7 @@
 extends RefCounted
 ## M02 original fictional naval game model; all dimensions are artistic units.
 ## Independent candidate: no simulation rules or shared Studio changes.
-const REVISION: String = "1.4.4"
+const REVISION: String = "1.4.5"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const FLAG: String = "m02_art_revision"
 static var _meshes: Dictionary = {}
@@ -308,6 +308,66 @@ static func _orb(parent: Node3D, label: String, at: Vector3, extent: Vector3, ma
     n.scale = extent
     return n
 
+# Opaque closed effects for inspection only. Art-space profiles are shared
+# across emitters, with fixed irregular contours rather than spherical beads.
+static func _smoke_normal(point: Vector3) -> Vector3:
+    return Vector3(point.x,point.y*0.85,point.z).normalized()
+
+static func _inspection_fx_mesh(sharp: bool) -> ArrayMesh:
+    var key: String="burst-v143" if sharp else "smoke-v145"
+    if _meshes.has(key):
+        return _meshes[key] as ArrayMesh
+    var profile: Array=[[-0.22,0.29],[0.0,0.50],[0.22,0.29]] if sharp else [[-0.34,0.29],[-0.10,0.46],[0.15,0.43],[0.34,0.26]]
+    var sides: int=12 if sharp else 10
+    var rings: Array=[]
+    for i in range(profile.size()):
+        var ring: Array[Vector3]=[]
+        for j in range(sides):
+            var angle: float=TAU*float(j)/sides
+            var irregular: float=1.0+0.14*sin(3.0*angle+0.7*i)+0.07*cos(5.0*angle-0.5*i)
+            if sharp:
+                irregular=(1.0 if j%2==0 else 0.59) if i==1 else (1.0 if j%2==0 else 0.86)
+            var radius: float=float(profile[i][1])*irregular
+            ring.append(Vector3(radius*cos(angle),float(profile[i][0]),radius*sin(angle)))
+        rings.append(ring)
+    var surface:=SurfaceTool.new()
+    surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+    for i in range(rings.size()-1):
+        for j in range(sides):
+            var k: int=(j+1)%sides
+            var a: Vector3=rings[i][j]
+            var b: Vector3=rings[i][k]
+            var c: Vector3=rings[i+1][k]
+            var d: Vector3=rings[i+1][j]
+            var out: Vector3=(a+b+c+d)*0.25
+            out.y=0.0
+            if sharp:
+                _tri(surface,a,b,c,out)
+                _tri(surface,a,c,d,out)
+            else:
+                _tri_smooth(surface,a,b,c,_smoke_normal(a),_smoke_normal(b),_smoke_normal(c),out)
+                _tri_smooth(surface,a,c,d,_smoke_normal(a),_smoke_normal(c),_smoke_normal(d),out)
+    for end in [0,rings.size()-1]:
+        var pole:=Vector3(0,-0.5 if end==0 else 0.5,0)
+        var out:=Vector3.DOWN if end==0 else Vector3.UP
+        for j in range(sides):
+            var a: Vector3=rings[end][j]
+            var b: Vector3=rings[end][(j+1)%sides]
+            if sharp:
+                _tri(surface,pole,a,b,out)
+            else:
+                _tri_smooth(surface,pole,a,b,_smoke_normal(pole),_smoke_normal(a),_smoke_normal(b),out)
+    var result:=surface.commit()
+    _meshes[key]=result
+    return result
+
+static func _fx_volume(parent: Node3D,label: String,at: Vector3,extent: Vector3,mat: Material,lod: int,sharp: bool=false) -> MeshInstance3D:
+    if lod!=13:
+        return _orb(parent,label,at,extent,mat,lod)
+    var part:=_part(parent,label,_inspection_fx_mesh(sharp),mat,at)
+    part.scale=extent
+    return part
+
 # Inspection-only sculpted surface finish. Every piece is a closed panel
 # projected onto the actual support, with a small intentional relief depth.
 # The two tactical LODs never allocate this geometry.
@@ -474,14 +534,14 @@ static func build(faction: int = -1, detail: int = 13) -> Node3D:
             _part(scorch,"HullMark_%d"%side,stain,dark)
     var smoke := _node(damage,"Smoke",Vector3(0,1.08,1.29))
     var smoke_mat := _mat(Color("#383c40"),0.0,1.0)
-    _orb(smoke,"PuffA",Vector3(0,0.21,0),Vector3(0.36,0.48,0.34),smoke_mat,lod)
-    _orb(smoke,"PuffB",Vector3(0.08,0.49,0.06),Vector3(0.43,0.48,0.40),smoke_mat,lod)
+    _fx_volume(smoke,"PuffA",Vector3(0,0.21,0),Vector3(0.36,0.48,0.34),smoke_mat,lod)
+    _fx_volume(smoke,"PuffB",Vector3(0.08,0.49,0.06),Vector3(0.43,0.48,0.40),smoke_mat,lod)
     # Extra overlapping smoke volumes are exclusive to the inspection model.
     if lod==13:
         var soot := _mat(Color("#292d31"),0.0,1.0)
         var ash := _mat(Color("#54595e"),0.0,1.0)
-        _orb(smoke,"PuffC",Vector3(-0.10,0.35,-0.07),Vector3(0.30,0.38,0.29),soot,lod)
-        _orb(smoke,"PuffD",Vector3(0.18,0.69,0.12),Vector3(0.37,0.40,0.35),ash,lod)
+        _fx_volume(smoke,"PuffC",Vector3(-0.10,0.35,-0.07),Vector3(0.30,0.38,0.29),soot,lod)
+        _fx_volume(smoke,"PuffD",Vector3(0.18,0.69,0.12),Vector3(0.37,0.40,0.35),ash,lod)
     # D3 flames sit above the fictional equipment, with smoke offset aft.
     # Two mirrored emitters keep the damaged state readable in 360 degrees.
     var fire := _node(damage,"Fire",Vector3(0,0.95,1.01))
@@ -506,7 +566,7 @@ static func build(faction: int = -1, detail: int = 13) -> Node3D:
     else:
         for side in [-1,1]:
             _orb(fire,"Flame_%d"%side,Vector3(side*0.34,0.20,0),Vector3(0.24,0.42,0.23),flame_mat,lod)
-    var flash := _orb(damage,"ActionFlash",Vector3(0,0.95,0.78),Vector3(0.18,0.18,0.18),flame_mat,lod)
+    var flash := _fx_volume(damage,"ActionFlash",Vector3(0,0.95,0.78),Vector3(0.18,0.18,0.18),flame_mat,lod,true)
     flash.visible = false
     # Water effects stay in actor space instead of inheriting hull roll or sinking.
     # Opaque low-profile foam meshes keep the Compatibility renderer path simple.
@@ -527,7 +587,7 @@ static func build(faction: int = -1, detail: int = 13) -> Node3D:
             _part(disturbance,"Foam_%d"%i,_inspection_foam(),foam if i%2==0 else ripple)
         else:
             _orb(disturbance,"Foam_%d"%i,Vector3.ZERO,Vector3(0.25,0.035,0.12),foam,lod)
-    var impact := _orb(damage,"ImpactFlash",Vector3(0.30,0.71,0.45),Vector3(0.40,0.34,0.40),_mat(Color("#f4c080"),0.0,0.90),lod)
+    var impact := _fx_volume(damage,"ImpactFlash",Vector3(0.30,0.71,0.45),Vector3(0.40,0.34,0.40),_mat(Color("#f4c080"),0.0,0.90),lod,true)
     var impact_mat := impact.material_override as StandardMaterial3D
     impact_mat.emission_enabled = true
     impact_mat.emission = Color("#ff8b43")
@@ -574,6 +634,9 @@ static func pose(root: Node3D, action: String, progress: float, stage: int = 0) 
     flash.scale = Vector3(0.18,0.18,0.18)
     impact.visible = false
     impact.scale = Vector3(0.40,0.34,0.40)
+    if inspection:
+        flash.rotation=Vector3.ZERO
+        impact.rotation=Vector3.ZERO
     wake.visible = false
     disturbance.visible = false
     # Reset all moving meshes on every pose: no accumulated transforms on scrubbing.
@@ -623,11 +686,17 @@ static func pose(root: Node3D, action: String, progress: float, stage: int = 0) 
             flash.visible = t>0.20 and t<0.42 and d<4
             var pulse := sin(clampf((t-0.20)/0.22,0.0,1.0)*PI)
             flash.scale *= 0.65+1.35*pulse
+            if inspection:
+                flash.scale *= 1.25
+                flash.rotation=Vector3(0.20,t*TAU,0.15)
             body.rotation.x = -sin(t*PI)*0.045
         "impact":
             impact.visible = t>0.08 and t<0.34
             var pulse := sin(clampf((t-0.08)/0.26,0.0,1.0)*PI)
             impact.scale *= 0.45+1.0*pulse
+            if inspection:
+                impact.scale *= 1.12
+                impact.rotation=Vector3(0.27,t*TAU,-0.16)
             body.rotation.z += sin(t*TAU)*0.12*(1.0-t)
             disturbance.visible = t>0.08 and t<0.70
         "sink":
@@ -669,10 +738,20 @@ static func _damage_motion(smoke: Node3D, fire: Node3D, phase: float) -> void:
             var puff_c := smoke.get_node("PuffC") as Node3D
             var puff_d := smoke.get_node("PuffD") as Node3D
             var secondary := sin(phase*TAU+2.1)
-            puff_c.position = Vector3(-0.10,0.35,-0.07)+Vector3(0.025*secondary,0.06*wave,0.03*secondary)
-            puff_c.scale = Vector3(0.30,0.38,0.29)*(1.0+0.09*secondary)
-            puff_d.position = Vector3(0.18,0.69,0.12)+Vector3(0.07*drift,0.08*secondary,0.04*wave)
-            puff_d.scale = Vector3(0.37,0.40,0.35)*(1.0+0.11*wave)
+            # Connected curved plume with the lowest pole embedded in the
+            # aft housing. Keep the two tactical smoke poses unchanged.
+            puff_a.position=Vector3(-0.21,0.09,0.02)+Vector3(0.02*wave,0.025*wave,0.02*wave)
+            puff_a.scale=Vector3(0.42,0.55,0.40)*(1.0+0.07*wave)
+            puff_b.position=Vector3(-0.10,0.35,0.10)+Vector3(0.035*drift,0.035*wave,0.025*wave)
+            puff_b.scale=Vector3(0.48,0.51,0.45)*(1.0+0.09*drift)
+            puff_c.position=Vector3(-0.25,0.25,-0.06)+Vector3(0.022*secondary,0.025*wave,0.02*secondary)
+            puff_c.scale=Vector3(0.36,0.42,0.35)*(1.0+0.08*secondary)
+            puff_d.position=Vector3(0.02,0.57,0.16)+Vector3(0.045*drift,0.05*secondary,0.025*wave)
+            puff_d.scale=Vector3(0.44,0.45,0.41)*(1.0+0.09*wave)
+            puff_a.rotation=Vector3(0.04*wave,0.18*wave,0.08*drift)
+            puff_b.rotation=Vector3(0.06*secondary,0.65+0.24*drift,-0.12*wave)
+            puff_c.rotation=Vector3(0.08*drift,1.30+0.20*secondary,0.12*wave)
+            puff_d.rotation=Vector3(0.10*wave,2.10+0.23*wave,-0.14*secondary)
     if fire.visible:
         fire.scale=Vector3(1.0,1.0+0.12*wave,1.0)
         if fire.has_node("Core_-1_-1"):
