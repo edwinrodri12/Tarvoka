@@ -5,7 +5,7 @@ on:
     paths: ['scripts/ui/M07InspectionSurfaceV16.gd','scripts/ui/M07InspectionMechanismsV16.gd','scripts/ui/M07InspectionDamageV16.gd','scripts/ui/M07InspectionFinishV16.gd','tests/diagnose_m07_inspection_finish_v16.gd','.github/workflows/m07-v16-inspection-finish.yml']
   pull_request:
     branches: [main]
-    paths: ['scripts/ui/M07Inspection*V16.gd','scripts/ui/M07StudioFrameV16.gd','scripts/publishing/M07InspectionV16.enabled','tests/diagnose_m07*V16.gd','tests/test_m07_bastion_inspection_comparison.gd','.github/workflows/m07-v16-*.yml']
+    paths: ['scripts/ui/M07Inspection*V16.gd','scripts/ui/M07StudioFrameV16.gd','scripts/publishing/M07InspectionV16.enabled','tests/diagnose_m07*_v16.gd','tests/test_m07_bastion_inspection_comparison.gd','.github/workflows/m07-v16-*.yml']
 permissions:
   contents: read
 jobs:
@@ -18,6 +18,13 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+      - name: Verify exact Studio overlay and offline evidence contracts
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          node tools/test_prepare_m07_v16_studio_overlay.cjs
+          node tools/check_m07_studio.cjs --self-test
+          PYTHONPATH=tools python3 -m unittest -v tools/test_prepare_m07_v16_web_lab.py tools/test_review_m07_v16_package.py tools/test_review_m07_v16_inspection_archives.py
       - name: Godot 4.3 native
         run: |
           curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
