@@ -14,6 +14,7 @@ on:
       - "scripts/ui/BattlefieldPreview.gd"
       - "scripts/core/SaveCodec.gd"
       - "tests/test_android_winter_biome_v19.gd"
+      - "tests/test_a08_production.gd"
       - ".github/workflows/android-winter-biome-v19.yml"
   workflow_dispatch:
 
@@ -30,6 +31,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          git rev-parse HEAD | tee /tmp/winter-source-sha.txt
+          if [[ "$GITHUB_EVENT_NAME" != "pull_request" ]]; then test "$(cat /tmp/winter-source-sha.txt)" = "$GITHUB_SHA"; fi
           base="https://github.com/godotengine/godot/releases/download/4.3-stable"
           curl -fsSL --retry 3 "$base/Godot_v4.3-stable_linux.x86_64.zip" -o /tmp/tarvoka-godot.zip
           unzip -q /tmp/tarvoka-godot.zip -d /tmp
@@ -77,6 +80,8 @@ jobs:
           name: TARVOKA-V19-Android-Winter-Live-Battle-Screenshots
           path: |
             artifacts/tarvoka_android_winter_v19_*.png
+            /tmp/winter-source-sha.txt
+            /tmp/winter-import.log
             /tmp/winter-gpu.log
             /tmp/winter-headless.log
           if-no-files-found: warn

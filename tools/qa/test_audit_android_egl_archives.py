@@ -1,0 +1,117 @@
+"""Synthetic matched EGL archives; no emulator or rendering claims."""
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from zipfile import ZipFile
+
+from audit_android_egl_archives import audit, sha, DEX, SIGNATURES, FRAMES, NETWORK, CHECKPOINTS
+
+
+def dump(value):
+    return json.dumps(value).encode()
+
+
+def pack(files):
+    buffer = io.BytesIO()
+    with ZipFile(buffer,'w') as z:
+        for name,data in files.items():
+            z.writestr(name,data)
+    return buffer.getvalue()
+
+
+class ArchiveTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+
+    def fixture(self):
+        a = {n:b'fixture' for n in SIGNATURES | {DEX,'classes.dex','classes3.dex','classes4.dex',
+             'AndroidManifest.xml','lib/x86_64/libgodot_android.so','assets/project.binary'}}
+        b = dict(a, **{DEX:b'changed'})
+        return self.build_runtime(a,b)
+
+    def build_runtime(self,a,b):
+        apks = {'control':pack(a),'patched':pack(b)}
+        hashes = {k:sha(v) for k,v in apks.items()}
+        ref = {k:{'turn':i} for i,k in enumerate(('after_first','after_second','after_third'),1)}
+        build = {k+'.apk':v for k,v in apks.items()}
+        build.update({'apks.sha256':('\n'.join(hashes[k]+'  '+k+'.apk' for k in ('control','patched'))+'\n').encode(),
+            'battle-reference.json':dump(ref),'variant-comparison.json':dump(dict(status='PASS',target_dex=DEX,unchanged_other_dex=3,**{k+'_sha256':v for k,v in hashes.items()})),
+            'class-splice.json':dump(dict(status='PASS',target_dex=DEX,unchanged_other_dex=3,control_target_sha256=sha(a[DEX]),patched_target_sha256=sha(b[DEX])))})
+        build['battle-reference.sha256'] = (sha(build['battle-reference.json'])+'  battle-reference.json\n').encode()
+        run = {n:v for n,v in build.items() if not n.endswith('.apk')}
+        run.update({'variant.txt':b'patched\n','exit-code.txt':b'0\n','android/network-mode.txt':b'offline\n',
+            'android/device-sdk.txt':b'33\n','android/device-qemu.txt':b'1\n','android/device-abis.txt':b'x86_64,x86\n',
+            'android/final-logcat.txt':b'W/GLThread( 100): eglSwapBuffers failed: EGL_BAD_SURFACE\nI/TARVOKA_EGL_QA( 100): renew surface generation 2\n'})
+        saves = {}
+        for key,name,state in (('first','first-auto','after_first'),('manual','first-manual','after_first'),('second','second-auto','after_second'),('third','third-auto','after_third')):
+            raw=dump(ref[state]);run['android/'+name+'.json']=raw;saves[key]=sha(raw)
+        checkpoints = {}
+        for key,source in CHECKPOINTS.items():
+            raw = next(v for n,v in run.items() if n.endswith('.json') and sha(v)==saves[source])
+            run['android/'+key+'.json']=raw;checkpoints[key]=sha(raw)
+        snapshots = {}
+        for name in NETWORK:
+            raw=dump(dict(airplane='enabled',wifi='0',connectivity='Active default network: none\n'))
+            run['android/network-'+name+'.json']=raw;snapshots[name]=sha(raw)
+        for stage in FRAMES:
+            rows=[]
+            for i in (1,2):
+                name=f'{stage}-attempt-{i:02d}.png';raw=(stage+str(i)).encode()
+                run['android/'+name]=raw
+                rows.append(dict(file=name,pid='200' if stage in FRAMES[-3:] else '100',status='READY',evidence=dict(sha256=sha(raw),width=2280,height=1080)))
+            run['android/'+stage+'.png']=raw;run['android/'+stage+'-trace.json']=dump(rows)
+        run['android/active-battle-receipt.json']=dump(dict(schema=3,status='PASS',physical_phone=False,apk_sha256=hashes['patched'],original_pid='100',cold_pid='200',saves=saves,checkpoints=checkpoints,network=dict(mode='offline',snapshots=snapshots)))
+        return build,run
+
+    def verify(self,build,run,digests=None,variant='patched'):
+        a,b=pack(build),pack(run);p,q=self.root/'build.zip',self.root/'run.zip';p.write_bytes(a);q.write_bytes(b)
+        return audit(p,q,*(digests or (sha(a),sha(b))),variant)
+
+    def test_valid(self):
+        result=self.verify(*self.fixture())
+        self.assertEqual((result['offline_snapshots'],result['frame_attempts'],result['save_receipts']),(47,20,10))
+        self.assertTrue(result['renewal_after_warning'])
+
+    def test_digest_variant_exit_and_receipts(self):
+        build,run=self.fixture()
+        with self.assertRaises(ValueError):self.verify(build,run,('0'*64,'0'*64))
+        with self.assertRaises(ValueError):self.verify(build,run,variant='control')
+        for name,value in (('exit-code.txt',b'1'),('class-splice.json',b'{}'),('apks.sha256',b'fake')):
+            with self.subTest(name=name),self.assertRaises(ValueError):self.verify(build,dict(run,**{name:value}))
+
+    def test_unexpected_apk_difference(self):
+        a={n:b'fixture' for n in SIGNATURES|{DEX,'classes.dex','classes3.dex','classes4.dex','AndroidManifest.xml','lib/x86_64/libgodot_android.so','assets/project.binary'}}
+        b=dict(a,**{DEX:b'changed','assets/project.binary':b'other'})
+        with self.assertRaisesRegex(ValueError,'Unexpected matched APK differences'):self.verify(*self.build_runtime(a,b))
+
+    def test_save_corruption(self):
+        for name in ('first-auto','cold-auto','third-manual'):
+            build,run=self.fixture();run['android/'+name+'.json']=b'{}'
+            with self.subTest(name=name),self.assertRaises(ValueError):self.verify(build,run)
+
+    def test_network_missing_and_connected(self):
+        build,run=self.fixture();key='android/network-final.json';del run[key]
+        with self.assertRaisesRegex(ValueError,'Network inventory'):self.verify(build,run)
+        build,run=self.fixture();raw=dump(dict(airplane='enabled',wifi='0',connectivity='Active default network: 1\n'));run[key]=raw
+        receipt=json.loads(run['android/active-battle-receipt.json']);receipt['network']['snapshots']['final']=sha(raw);run['android/active-battle-receipt.json']=dump(receipt)
+        with self.assertRaisesRegex(ValueError,'Invalid offline receipt'):self.verify(build,run)
+
+    def test_frame_hash_pid_and_final(self):
+        for name,value in (('android/battle-resumed-attempt-01.png',b'changed'),('android/battle-resumed.png',b'changed')):
+            build,run=self.fixture();run[name]=value
+            with self.subTest(name=name),self.assertRaises(ValueError):self.verify(build,run)
+        build,run=self.fixture();key='android/battle-resumed-trace.json';rows=json.loads(run[key]);rows[0]['pid']='999';run[key]=dump(rows)
+        with self.assertRaisesRegex(ValueError,'Frame identity'):self.verify(build,run)
+
+    def test_renewal_not_attributed_to_wrong_pid_or_order(self):
+        for log in (b'I/TARVOKA_EGL_QA( 999): renew surface generation 2\nW/GLThread( 100): EGL_BAD_SURFACE\n', b'I/TARVOKA_EGL_QA( 100): renew surface generation 2\nW/GLThread( 100): EGL_BAD_SURFACE\n'):
+            build,run=self.fixture();run['android/final-logcat.txt']=log
+            self.assertFalse(self.verify(build,run)['renewal_after_warning'])
+
+
+if __name__ == '__main__':
+    unittest.main()
