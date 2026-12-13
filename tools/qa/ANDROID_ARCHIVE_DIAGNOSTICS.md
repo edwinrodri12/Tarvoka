@@ -636,3 +636,38 @@ preserving A08 and other concurrent changes; require fresh combined
 tree certification before integration. x86/native and 4.6.3 trials
 remain intentional historical comparisons, not current main builds.
 PR comment 7669489609 records binary variability diagnosis.
+
+
+### Preserve the complete Godot install-time asset payload — 13 December 2026
+
+Godot 4.3 export_plugin.cpp at exact engine source 77dcf97d, blob
+5169b9417f6ac31928f094de73dabd7b6b1b0485, routes AAB project data
+to assetPacks/installTime/src/main/assets. The previous universal
+APK gate verified manifest and native libraries but could miss game
+asset loss. Strengthened tools/qa/audit_android_generated_universal.py
+(commit d82d3cf6e7b25a5a5b334435cdb3315e22fdd803, blob
+f3993dd3fda58191037b8fe151f43c782f047b13) to compare every asset
+byte from base and installTime against the flattened universal APK,
+rejecting duplicate merged paths, unknown asset modules, missing
+pack manifest, empty project entry point and missing compiled Main
+scene. Added per-asset SHA256 and module counts to the receipt.
+This is the pinned Godot 4.3 layout, not a generic asset-delivery
+validator; pack manifest presence alone does not certify delivery mode.
+Tests 45b860a535869e7dce0e0b315563f7578c18615a, blob
+1487333743922f4b478fa909ebc1ce695d46c6a1. Both published blobs match
+local Git hashes. All 27 commercial receipt/orchestration tests PASS
+ordinary and -O Python; three new asset methods. Real archived
+APK 16665752338 contributed 1234 assets, 6147559 bytes, copied into a
+synthetic installTime ZIP: exact comparison PASS, report SHA
+9388680205896be65a5e38da6d64e98faa42329a9d40de15eef0996445131720
+(sorted JSON), removal of hq_0.png.import rejected. No real AAB or
+SDK invocation in that local replay.
+
+Parallel isolated experimental API36 AAB branch
+faro/android-godot43-api36-aab-staged-20261213 starts from ARM64
+18a48c0e and uses the two exact previously built native libs, no
+production release engine/signing key. Actual build run 49092293532
+queued. Main independently advanced to 21e0b7f9 through four new
+lifecycle diagnostic files, with no overlap with the previous
+A08/Android combined candidate. Existing ten CI jobs were queued
+at initial inspection. No production edits by this session.
