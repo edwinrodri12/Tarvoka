@@ -1,0 +1,43 @@
+name: Online provider session acceptance
+on:
+  push:
+    branches: ['feat/online-provider-session-20261213']
+    paths:
+      - 'scripts/online/SupabaseSessionProviderV1.gd'
+      - 'tests/test_supabase_session_provider.gd'
+      - 'tests/online_provider_http_acceptance.py'
+      - '.github/workflows/online-provider-session.yml'
+  pull_request:
+    paths:
+      - 'scripts/online/SupabaseSessionProviderV1.gd'
+      - 'tests/test_supabase_session_provider.gd'
+      - 'tests/online_provider_http_acceptance.py'
+      - '.github/workflows/online-provider-session.yml'
+permissions:
+  contents: read
+concurrency:
+  group: provider-session-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  provider:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test controlled provider fixture
+        run: python3 tests/online_provider_http_acceptance.py --self-test
+      - name: Download Godot 4.3
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Verify native provider HTTP and identity lifecycle
+        run: |
+          set -euo pipefail
+          qa="$(mktemp -d)"
+          trap 'rm -rf "$qa"' EXIT
+          export XDG_DATA_HOME="$qa/data" XDG_CONFIG_HOME="$qa/config" XDG_CACHE_HOME="$qa/cache"
+          mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
+          python3 tests/online_provider_http_acceptance.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --root . | tee /tmp/provider.log
+          grep -Fx 'PASS auth fixture: seven real Godot HTTP requests; no redirect follow or credential persistence' /tmp/provider.log
