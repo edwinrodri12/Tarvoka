@@ -1,0 +1,64 @@
+name: TARVOKA M07 native Bastion finish comparison
+on:
+  push:
+    branches: [art/m07-v16-ramp-propulsion-20261213]
+    paths: ['tests/test_m07_bastion_inspection_comparison.gd','.github/workflows/m07-v16-bastion-comparison.yml','scripts/ui/M07InspectionFinishV16.gd','scripts/ui/M07InspectionDamageV16.gd','scripts/ui/M07InspectionMechanismsV16.gd']
+permissions:
+  contents: read
+jobs:
+  comparison:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Render actual M07 and Bastion models in Godot 4.3
+        run: |
+          set -euo pipefail
+          out=build/qa/m07-v16-bastion
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/checkout.txt"
+          sha256sum scripts/ui/M07LandingShipV1.gd scripts/ui/M07InspectionFinishV16.gd scripts/ui/M07InspectionDamageV16.gd scripts/ui/M07InspectionMechanismsV16.gd scripts/ui/UnitModels3D.gd scripts/ui/APC*.gd tests/test_m03_bastion_comparison.gd tests/test_m07_bastion_inspection_comparison.gd > "$out/source-sha256.txt"
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          timeout 240s xvfb-run -a -s '-screen 0 1280x900x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m07_bastion_inspection_comparison.gd 2>&1 | tee "$out/comparison.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' "$out/comparison.log"; then exit 1; fi
+          grep -F 'PASS M07 Bastion comparison: 18 native D0/D3 frames, three real models, equal projected framing' "$out/comparison.log"
+          PYTHONPATH=tools python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          from review_m07_cross_proof import opaque_rgb_sha
+          from review_m01_evidence import png_size
+          p=Path("build/qa/m07-v16-bastion")
+          report=json.loads((p/"comparison.json").read_text())
+          tags={f"{model}_D{stage}" for model in ("bastion","baseline","candidate") for stage in (0,3)}
+          names={f"{tag}_{angle}.png" for tag in tags for angle in range(3)}
+          assert report["failures"]==0 and set(report["models"])==tags
+          assert {f.name for f in p.glob("*.png")}==names
+          receipts={}
+          for tag,row in report["models"].items():
+              assert row["triangles"]>0 and row["visible_meshes"]>0
+              assert {frame["angle"] for frame in row["detail_frame"]}=={0,1,2}
+              assert all(abs(frame["coverage"]-0.8)<0.001 and frame["vertices"]>8 for frame in row["detail_frame"])
+              for angle in range(3):
+                  name=f"{tag}_{angle}.png"
+                  data=(p/name).read_bytes()
+                  assert png_size(data)==(1000,750)
+                  receipts[name]={"png_sha256":hashlib.sha256(data).hexdigest(),"rgb_sha256":opaque_rgb_sha(data)}
+          assert len({r["rgb_sha256"] for r in receipts.values()})==18
+          assert report["models"]["candidate_D0"]["visible_sprite_quads"]==0
+          assert report["models"]["candidate_D3"]["visible_sprite_quads"]==4
+          (p/"raster-receipts.json").write_text(json.dumps(receipts,indent=2,sort_keys=True)+"\n")
+          print("PASS independent M07 Bastion comparison raster and projected coverage audit")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m07-v16-bastion-comparison
+          path: build/qa/m07-v16-bastion/
+          if-no-files-found: warn
+          retention-days: 14
