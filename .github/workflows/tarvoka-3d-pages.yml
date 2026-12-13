@@ -34,6 +34,19 @@ on:
       - "scripts/ui/A08ForwardProfilePrototype.gd"
       - "tests/test_a08_rounded_profile_studio.gd"
       - "tools/check_a08_rounded_profile_webgl.cjs"
+      - "scripts/ui/A08NoseSeamPrototype.gd"
+      - "scripts/ui/A08ConformalFinPanelsPrototype.gd"
+      - "scripts/ui/A08CombinedAirframeSculpt.gd"
+      - "scripts/ui/A08FinPanelFinishPrototype.gd"
+      - "scripts/ui/A08MachinedAirframeReview.gd"
+      - "scripts/ui/A08CanopyOpticalFinishPrototype.gd"
+      - "scripts/ui/A08IntegralAirframeReview.gd"
+      - "tests/test_a08_combined_sculpt_studio.gd"
+      - "tests/test_a08_combined_machined_studio.gd"
+      - "tests/test_a08_integral_airframe_studio.gd"
+      - "tests/test_a08_seam_geometry_cache.gd"
+      - "tools/check_a08_combined_sculpt_webgl.cjs"
+      - "tools/check_a08_integral_webgl.cjs"
       - "tests/test_a08_ventral_studio.gd"
       - "tools/check_a08_ventral_webgl.cjs"
       - "tools/review_a08_pck.py"
@@ -348,6 +361,19 @@ on:
       - "scripts/ui/A08ForwardProfilePrototype.gd"
       - "tests/test_a08_rounded_profile_studio.gd"
       - "tools/check_a08_rounded_profile_webgl.cjs"
+      - "scripts/ui/A08NoseSeamPrototype.gd"
+      - "scripts/ui/A08ConformalFinPanelsPrototype.gd"
+      - "scripts/ui/A08CombinedAirframeSculpt.gd"
+      - "scripts/ui/A08FinPanelFinishPrototype.gd"
+      - "scripts/ui/A08MachinedAirframeReview.gd"
+      - "scripts/ui/A08CanopyOpticalFinishPrototype.gd"
+      - "scripts/ui/A08IntegralAirframeReview.gd"
+      - "tests/test_a08_combined_sculpt_studio.gd"
+      - "tests/test_a08_combined_machined_studio.gd"
+      - "tests/test_a08_integral_airframe_studio.gd"
+      - "tests/test_a08_seam_geometry_cache.gd"
+      - "tools/check_a08_combined_sculpt_webgl.cjs"
+      - "tools/check_a08_integral_webgl.cjs"
       - "tests/test_a08_ventral_studio.gd"
       - "tools/check_a08_ventral_webgl.cjs"
       - "tools/review_a08_pck.py"
@@ -485,6 +511,8 @@ jobs:
       a08_satin_review: ${{ steps.studio_identity.outputs.a08_satin_review }}
       a08_rounded_profile: ${{ steps.studio_identity.outputs.a08_rounded_profile }}
       a08_rounded_profile_source_sha256: ${{ steps.studio_identity.outputs.a08_rounded_profile_source_sha256 }}
+      a08_integral_airframe: ${{ steps.studio_identity.outputs.a08_integral_airframe }}
+      a08_integral_identity_sha256: ${{ steps.studio_identity.outputs.a08_integral_identity_sha256 }}
       a08_replay_sha256: ${{ steps.a08_browser.outputs.replay_sha256 }}
       a07_source_sha256: ${{ steps.studio_identity.outputs.a07_source_sha256 }}
       medic_revision: ${{ steps.studio_identity.outputs.medic_revision }}
@@ -723,6 +751,13 @@ jobs:
             fi
             if grep -Fq '_a08_profile_requested' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
               for layer_file in scripts/ui/A08ForwardProfilePrototype.gd tests/test_a08_rounded_profile_studio.gd; do
+                test -s "hq-android-v15/$layer_file"
+                cp "hq-android-v15/$layer_file" "$layer_file"
+                cmp -s "hq-android-v15/$layer_file" "$layer_file"
+              done
+            fi
+            if grep -Fq '_a08_integral_requested' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+              for layer_file in scripts/ui/A08NoseSeamPrototype.gd scripts/ui/A08ConformalFinPanelsPrototype.gd scripts/ui/A08CombinedAirframeSculpt.gd scripts/ui/A08FinPanelFinishPrototype.gd scripts/ui/A08MachinedAirframeReview.gd scripts/ui/A08CanopyOpticalFinishPrototype.gd scripts/ui/A08IntegralAirframeReview.gd tests/test_a08_combined_sculpt_studio.gd tests/test_a08_combined_machined_studio.gd tests/test_a08_integral_airframe_studio.gd tests/test_a08_seam_geometry_cache.gd; do
                 test -s "hq-android-v15/$layer_file"
                 cp "hq-android-v15/$layer_file" "$layer_file"
                 cmp -s "hq-android-v15/$layer_file" "$layer_file"
@@ -1219,6 +1254,10 @@ jobs:
             grep -Fq '_a08_profile_requested' scripts/ui/BastionStudioAdapter.gd
             printf '%s\n' 'rounded-v1' >/tmp/tarvoka-a08-required-profile
           fi
+          if grep -Fq '_a08_integral_requested' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+            grep -Fq '_a08_integral_requested' scripts/ui/BastionStudioAdapter.gd
+            printf '%s\n' 'integral-v1' >/tmp/tarvoka-a08-required-integral
+          fi
           if [[ "$GITHUB_REF" == "refs/heads/feat/weather-biomes-v21-20261202" || "$GITHUB_REF" == "refs/heads/integration/m07-v13-studio-20261202" || "$GITHUB_REF" == "refs/heads/fix/approved-buildings-retire-power-20261202" ]]; then
             test "$(cat /tmp/tarvoka-studio-source-sha)" = "$GITHUB_SHA"
           fi
@@ -1288,6 +1327,14 @@ jobs:
                 cmp -s "hq-android-v15/tools/$helper" "/tmp/tarvoka-a08-layered/$helper"
                 sha256sum "/tmp/tarvoka-a08-layered/$helper" >> /tmp/tarvoka-a08-auditor.sha256
               fi
+              if grep -Fq '_a08_integral_requested' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+                for helper in check_a08_combined_sculpt_webgl.cjs check_a08_integral_webgl.cjs; do
+                  test -s "hq-android-v15/tools/$helper"
+                  cp "hq-android-v15/tools/$helper" "/tmp/tarvoka-a08-layered/$helper"
+                  cmp -s "hq-android-v15/tools/$helper" "/tmp/tarvoka-a08-layered/$helper"
+                  sha256sum "/tmp/tarvoka-a08-layered/$helper" >> /tmp/tarvoka-a08-auditor.sha256
+                done
+              fi
             fi
             sha256sum scripts/ui/A08BomberV1.gd > /tmp/tarvoka-a08-model.sha256
             if grep -Fq "res://scripts/ui/A08InspectionFinishV110.gd" scripts/ui/A08BomberV1.gd; then
@@ -1329,6 +1376,9 @@ jobs:
             fi
             if grep -Fq '_a08_profile_requested' scripts/ui/BastionStudioAdapter.gd; then
               sha256sum scripts/ui/A08ForwardProfilePrototype.gd tests/test_a08_rounded_profile_studio.gd >> /tmp/tarvoka-a08-model.sha256
+            fi
+            if grep -Fq '_a08_integral_requested' scripts/ui/BastionStudioAdapter.gd; then
+              sha256sum scripts/ui/A08NoseSeamPrototype.gd scripts/ui/A08ConformalFinPanelsPrototype.gd scripts/ui/A08CombinedAirframeSculpt.gd scripts/ui/A08FinPanelFinishPrototype.gd scripts/ui/A08MachinedAirframeReview.gd scripts/ui/A08CanopyOpticalFinishPrototype.gd scripts/ui/A08IntegralAirframeReview.gd tests/test_a08_combined_sculpt_studio.gd tests/test_a08_combined_machined_studio.gd tests/test_a08_integral_airframe_studio.gd tests/test_a08_seam_geometry_cache.gd >> /tmp/tarvoka-a08-model.sha256
             fi
           fi
           # Preserve exact M01 proof sources alongside the other QA helper.
@@ -2394,6 +2444,18 @@ jobs:
             timeout 500s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_rounded_profile_studio.gd 2>&1 | tee /tmp/test_a08_rounded_profile_studio-pages.log
             if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/test_a08_rounded_profile_studio-pages.log; then exit 1; fi
             grep -F 'PASS A08 ROUNDED PROFILE STUDIO' /tmp/test_a08_rounded_profile_studio-pages.log
+          fi
+          if grep -Fq '_a08_integral_requested' scripts/ui/BastionStudioAdapter.gd; then
+            export TARVOKA_QA_SOURCE="$(cat /tmp/tarvoka-studio-source-sha)"
+            for script in test_a08_integral_airframe_studio test_a08_combined_machined_studio test_a08_seam_geometry_cache; do
+              test -s "tests/$script.gd"
+              timeout 500s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/$script.gd" 2>&1 | tee "/tmp/$script-pages.log"
+              if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "/tmp/$script-pages.log"; then exit 1; fi
+            done
+            grep -F 'PASS A08 INTEGRAL AIRFRAME STUDIO' /tmp/test_a08_integral_airframe_studio-pages.log
+            grep -F 'PASS A08 COMBINED MACHINED STUDIO' /tmp/test_a08_combined_machined_studio-pages.log
+            grep -F 'PASS A08 SEAM EXACT GEOMETRY CACHE' /tmp/test_a08_seam_geometry_cache-pages.log
+            grep -F 'PASS A08 COMBINED SCULPT STUDIO' /tmp/test_a08_seam_geometry_cache-pages.log
           fi
           # Test V21 after the editor import, before other shared Studio QA.
           if [ -s tests/test_weather_biome_studio.gd ]; then
@@ -3892,6 +3954,20 @@ jobs:
                                   assert all(marker in wing_adapter for marker in (b'res://scripts/ui/A08ForwardProfilePrototype.gd',b'_a08_profile_key',b'A08RoundedProfile.apply',b'"rounded_profile"')), 'Incomplete optional A08 profile integration'
                                   info['a08_rounded_profile']='rounded-v1'
                                   info['a08_rounded_profile_source_sha256']=hashlib.sha256(profile.read_bytes()).hexdigest()
+                                  if b'_a08_integral_requested' in wing_adapter:
+                                      assert all(marker in wing_adapter for marker in (b'res://scripts/ui/A08IntegralAirframeReview.gd',b'A08IntegralAirframe.apply',b'"integral_airframe"',b'A08CombinedSculpt.apply')), 'Incomplete A08 integral integration'
+                                      keys=[]
+                                      for stem,key,marker in [('A08NoseSeamPrototype','a08_seam_source_sha256',b'a08_nose_seam_prototype_bank'),('A08ConformalFinPanelsPrototype','a08_fin_source_sha256',b'a08_conformal_fin_panel_bank'),('A08CombinedAirframeSculpt','a08_sculpt_source_sha256',b'a08_combined_airframe_sculpt'),('A08FinPanelFinishPrototype','a08_fin_finish_source_sha256',b'a08_fin_panel_finish_bank'),('A08MachinedAirframeReview','a08_machined_source_sha256',b'a08_machined_airframe_bank'),('A08CanopyOpticalFinishPrototype','a08_optical_source_sha256',b'a08_canopy_optical_finish_bank'),('A08IntegralAirframeReview','a08_integral_source_sha256',b'a08_integral_airframe_bank')]:
+                                          part=Path('scripts/ui/'+stem+'.gd')
+                                          assert part.is_file() and marker in part.read_bytes(), 'Missing A08 integral dependency '+stem
+                                          info[key]=hashlib.sha256(part.read_bytes()).hexdigest()
+                                          keys.append(key)
+                                      seam=Path('scripts/ui/A08NoseSeamPrototype.gd')
+                                      assert all(marker in seam.read_bytes() for marker in (b'MAX_GEOMETRY_CACHE',b'_mesh_payload',b'_radial_builds')), 'Missing validated bounded seam cache'
+                                      info['a08_combined_sculpt']='sculpt-v1'
+                                      info['a08_integral_airframe']='integral-v1'
+                                      info['a08_seam_cache']='exact-v1'
+                                      info['a08_integral_identity_sha256']=hashlib.sha256(''.join(info[key] for key in keys).encode('ascii')).hexdigest()
           required_nine = Path('/tmp/tarvoka-a08-required-nine')
           if required_nine.is_file():
               assert info.get('a08_relief_review') == required_nine.read_text().strip(), 'Required A08 nine review lost during export'
@@ -3907,6 +3983,10 @@ jobs:
           required_profile = Path('/tmp/tarvoka-a08-required-profile')
           if required_profile.is_file():
               assert info.get('a08_rounded_profile') == required_profile.read_text().strip(), 'Required A08 rounded profile lost during export'
+          required_integral = Path('/tmp/tarvoka-a08-required-integral')
+          if required_integral.is_file():
+              assert info.get('a08_integral_airframe')==required_integral.read_text().strip(), 'Required A08 integral review lost during export'
+              assert info.get('a08_seam_cache')=='exact-v1' and re.fullmatch('[a-f0-9]{64}',info.get('a08_integral_identity_sha256',''))
           required_ventral = Path('/tmp/tarvoka-a08-required-ventral-review')
           if required_ventral.is_file():
               assert info.get('a08_ventral_review') == required_ventral.read_text().strip(), 'Required A08 ventral review lost during export'
@@ -4179,6 +4259,8 @@ jobs:
               output.write('a08_satin_review=' + info.get('a08_satin_review', '') + '\n')
               output.write('a08_rounded_profile=' + info.get('a08_rounded_profile', '') + '\n')
               output.write('a08_rounded_profile_source_sha256=' + info.get('a08_rounded_profile_source_sha256', '') + '\n')
+              output.write('a08_integral_airframe=' + info.get('a08_integral_airframe', '') + '\n')
+              output.write('a08_integral_identity_sha256=' + info.get('a08_integral_identity_sha256', '') + '\n')
               output.write('a07_source_sha256=' + info.get('a07_source_sha256', '') + '\n')
               output.write('medic_revision=' + info['medic_preview_revision'] + '\n')
               output.write('medic_sculpt_sha=' + info['medic_preview_sculpt_sha256'] + '\n')
