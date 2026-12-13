@@ -312,36 +312,66 @@ static func _deck_mat(detail:int)->StandardMaterial3D:
 
 # Inspection-only coating maps. All faction colors remain instance-local;
 # shared grayscale maps do not bake a faction into the geometry cache.
-static func _inspection_map(kind:String)->ImageTexture:
-    if _inspection_maps.has(kind):
-        return _inspection_maps[kind] as ImageTexture
-    var image:=Image.create(128,128,false,Image.FORMAT_RGB8)
-    for y in range(128):
-        for x in range(128):
-            var grain:float=float((x*37+y*19+x*y*7)%31)/31.0
-            var u:float=float(x)/128.0
-            var v:float=float(y)/128.0
-            var value:float=.88+.10*grain
-            if kind=="hull":
-                var joint:float=minf(absf(u-.25),absf(u-.75))
-                value-=.16*(1.0-smoothstep(.006,.019,joint))
-                value-=.07*(1.0-smoothstep(.025,.15,minf(v,1.0-v)))
-            elif kind=="deck":
-                var rim:float=minf(minf(u,1.0-u),minf(v,1.0-v))
-                value-=.20*(1.0-smoothstep(.018,.042,rim))
-                value-=.09*(1.0-smoothstep(.01,.028,absf(v-.5)))
-                value+=.06 if (x+2*y)%7==0 else 0.0
+# Periodic, deterministic surface finish maps for the inspection model.
+# Grayscale pigment, normal and roughness channels share the same height
+# field. No faction color is baked into the cached texture set.
+static func _finish_height(kind:String,u:float,v:float)->float:
+    u=fposmod(u,1.0)
+    v=fposmod(v,1.0)
+    var grain:float=.5+.25*sin(TAU*(13*u+7*v))+.25*cos(TAU*(29*u-19*v))
+    var joint:float=0.0
+    if kind=="deck":
+        var a:float=absf(sin(TAU*2*u))
+        var b:float=absf(sin(TAU*2*v))
+        joint=maxf(1.0-smoothstep(.025,.16,a),1.0-smoothstep(.025,.16,b))
+        var tread:float=pow(maxf(0.0,cos(TAU*12*u)*cos(TAU*9*v)),8.0)
+        return .48+.18*tread-.24*joint+.035*grain
+    if kind=="hull":
+        joint=1.0-smoothstep(.025,.15,absf(sin(TAU*2*u)))
+        var strake:float=1.0-smoothstep(.03,.16,absf(sin(TAU*v)))
+        return .54-.20*joint-.085*strake+.04*grain
+    if kind=="metal":
+        var brush:float=.5+.5*sin(TAU*(39*u+2*v))
+        return .5+.04*brush+.025*grain
+    joint=1.0-smoothstep(.02,.14,absf(sin(TAU*v)))
+    return .54-.16*joint+.03*grain
+
+static func _inspection_map(kind:String,channel:String="albedo")->ImageTexture:
+    var key:String=kind+":"+channel
+    if _inspection_maps.has(key):
+        return _inspection_maps[key] as ImageTexture
+    var image:=Image.create(256,256,false,Image.FORMAT_RGB8)
+    var step:float=1.0/256.0
+    for y in range(256):
+        for x in range(256):
+            var u:float=(float(x)+.5)*step
+            var v:float=(float(y)+.5)*step
+            var h:float=_finish_height(kind,u,v)
+            if channel=="normal":
+                var dx:float=_finish_height(kind,u+step,v)-_finish_height(kind,u-step,v)
+                var dy:float=_finish_height(kind,u,v+step)-_finish_height(kind,u,v-step)
+                var n:Vector3=Vector3(-dx*1.8,-dy*1.8,1.0).normalized()
+                image.set_pixel(x,y,Color(.5+.5*n.x,.5+.5*n.y,.5+.5*n.z))
+            elif channel=="roughness":
+                var rough:float=clampf(.90-.32*h+.045*cos(TAU*(5*u+3*v)),.52,.95)
+                if kind=="metal":
+                    rough=clampf(rough-.12,.4,.85)
+                image.set_pixel(x,y,Color(rough,rough,rough))
             else:
-                value-=.10*(1.0-smoothstep(.007,.021,absf(v-.5)))
-            value=clampf(value,.0,1.0)
-            image.set_pixel(x,y,Color(value,value,value))
+                var patina:float=.025*sin(TAU*(3*u+2*v))+.018*cos(TAU*(7*u-5*v))
+                var value:float=clampf(.68+.52*h+patina,.48,.99)
+                image.set_pixel(x,y,Color(value,value,value))
     image.generate_mipmaps()
     var texture:=ImageTexture.create_from_image(image)
-    _inspection_maps[kind]=texture
+    _inspection_maps[key]=texture
     return texture
 
 static func _inspection_coating(mat:StandardMaterial3D,kind:String,scale:Vector3)->void:
     mat.albedo_texture=_inspection_map(kind)
+    mat.normal_enabled=true
+    mat.normal_texture=_inspection_map(kind,"normal")
+    mat.normal_scale=.75 if kind=="deck" else .42
+    mat.roughness_texture=_inspection_map(kind,"roughness")
     mat.uv1_triplanar=true
     mat.uv1_scale=scale
 
@@ -452,6 +482,8 @@ static func _inspection_finish(ship:Node3D,faction:int)->void:
     hood.material_override=coated
     var steel:=_mat(Color("#73828a"),.69,.3)
     var graphite:=_mat(Color("#24343d"),.85,.12)
+    _inspection_coating(steel,"metal",Vector3(2,2,2))
+    _inspection_coating(graphite,"hood",Vector3(3,3,3))
     var optical:=_mat(Color("#326781"),.24,.38)
     var insignia_material:=_mat(Style.faction_color(faction),.65,.2)
     # Each fitted panel is sampled against the existing loft, and has
@@ -533,13 +565,13 @@ static func _inspection_finish(ship:Node3D,faction:int)->void:
     for i in range(2):
         var piece:=_box(wreck,"Fragmento_%d"%i,Vector3(-.04+.07*i,hatch_y+.016,.56+.045*i),Vector3(.047,.035,.058),exposed)
         piece.rotation.y=.35*float(i*2-1)
-    ship.set_meta("m08_inspection_finish","1.3")
+    ship.set_meta("m08_inspection_finish","1.4")
 
 static func build(faction:int=-1,detail:int=8)->Node3D:
     var lod:int=6 if detail<8 else (8 if detail<13 else 13)
     var root:=Node3D.new()
     root.name="Modelo3D_M08"
-    root.set_meta("m08_art_revision","1.3" if lod==13 else "1.2")
+    root.set_meta("m08_art_revision","1.4" if lod==13 else "1.2")
     root.set_meta("m08_lod",lod)
     var ship:Node3D=_group(root,"Buque")
     var hull_mat:=_mat(Color.WHITE,.79,.28)
