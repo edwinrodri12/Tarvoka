@@ -16,6 +16,7 @@ from PIL import Image
 
 from check_android_playable_frames import inspect
 from check_android_menu_transition import difference_fraction
+from check_android_battle_navigation import stage_identity, tap_identity
 
 PKG = "com.edwinrodri12.tarvoka.playableqa"
 AUTO = "tarvoka_autosave_v1.json"
@@ -166,6 +167,7 @@ def await_frame(out, stage, expected_pid, reference=None, changed=False):
             marks = surface_evidence(path)
             row["surface"] = marks
             require_surface(stage, marks)
+            stage_identity(path, stage)
             d = difference_fraction(reference, path) if reference else None
             require(not changed or (d is not None and d >= .15), "Still showing prior screen")
             if reference and not changed:
@@ -235,7 +237,10 @@ def run(apk, reference, out):
             physical = ANDROID_2D_MENU if name == "menu_after_first" else (round(2280*x), round(1080*y))
             # Desktop has an extra camera mode control. The archived real
             # Android 2D HUD shows menu as the rightmost top button.
-            (out / (name + "-before-tap.png")).write_bytes(adb("exec-out", "screencap", "-p"))
+            before = out / (name + "-before-tap.png")
+            before.write_bytes(adb("exec-out", "screencap", "-p"))
+            tap_identity(before, name)
+            focus(expected)
             (out / (name + "-tap.json")).write_text(json.dumps({"control": name,
                 "desktop_normalized": [x,y], "physical": list(physical), "pid": expected}))
             adb("shell", "input", "tap", *map(str,physical))

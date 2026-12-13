@@ -11,6 +11,7 @@ from unittest.mock import patch
 from PIL import Image, ImageDraw
 
 import android_active_battle_lifecycle as qa
+from check_android_battle_navigation import TAPS as NAVIGATION_TAPS
 
 
 def reference():
@@ -129,6 +130,19 @@ class FakeDevice:
         if args[:3] == ('shell', 'settings', 'put') or args == ('logcat', '-c'):
             return b''
         raise AssertionError('Unexpected adb: '+repr(args))
+
+    def validate_tap(self, path, name):
+        # Full fake-device exercises verify that the guard is called before
+        # any touch. Real masks are tested separately on PNG fixtures.
+        target = NAVIGATION_TAPS.get(name)
+        if target:
+            if self.fault == 'wrong-navigation' and name == 'save':
+                raise ValueError('Unexpected command header')
+            self.assert_navigation(path, target)
+
+    def assert_navigation(self, path, target):
+        if path.read_bytes() != b'fake-screen-' + target.encode():
+            raise ValueError('Unexpected simulated navigation screen')
 
     def frame(self, out, stage, expected_pid, reference=None, changed=False):
         qa.focus(expected_pid)
@@ -271,7 +285,8 @@ class ActiveHostTests(unittest.TestCase):
             root=Path(temp); path=root/'ref.json'; apk=root/'test.apk'; out=root/'out'
             path.write_text(json.dumps(ref)); apk.write_bytes(b'APK fixture, not an Android package')
             with patch.object(qa,'string',device.string), patch.object(qa,'adb',device.adb), \
-                 patch.object(qa,'await_frame',device.frame), patch.object(qa.time,'monotonic',clock.monotonic), \
+                 patch.object(qa,'await_frame',device.frame), patch.object(qa,'tap_identity',device.validate_tap), \
+                 patch.object(qa.time,'monotonic',clock.monotonic), \
                  patch.object(qa.time,'sleep',clock.sleep):
                 if fault:
                     with self.assertRaisesRegex(ValueError,message): qa.run(apk,path,out)
@@ -296,6 +311,10 @@ class ActiveHostTests(unittest.TestCase):
                                                          round(ref['points']['menu_after_first'][1]*1080)])
                     self.assertEqual((out/'menu_after_first-before-tap.png').read_bytes(),b'fake-screen-battle')
                     self.assertEqual((out/'menu_after_first-after-tap.png').read_bytes(),b'fake-screen-command')
+            if fault == 'wrong-navigation':
+                self.assertFalse((out/'save-tap.json').exists())
+                self.assertFalse((out/'first-manual.json').exists())
+                self.assertFalse(any(c[:3] == ('shell','input','tap') and device.points.get(c[3:5]) == 'save' for c in device.commands))
             if fault in ('physical','preinstalled'):
                 self.assertFalse(any(c[0]=='install' for c in device.commands))
             self.assertFalse(any(c[:3]==('shell','pm','clear') or c[0]=='uninstall' for c in device.commands))
@@ -309,6 +328,7 @@ class ActiveHostTests(unittest.TestCase):
     def test_cold_pid_reused(self): self.exercise('cold-pid','Cold relaunch retained previous PID')
     def test_cold_save_clobbered(self): self.exercise('cold-clobber','Cold launch changed checkpoint')
     def test_detects_anr(self): self.exercise('anr','Crash or ANR')
+    def test_refuses_wrong_navigation_before_save_touch(self): self.exercise('wrong-navigation','Unexpected command header')
 
 
 if __name__ == '__main__':

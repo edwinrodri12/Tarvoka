@@ -11,6 +11,20 @@ on:
       - 'tools/qa/test_check_android_menu_transition.py'
       - 'tools/qa/check_android_menu_identity.py'
       - 'tools/qa/test_check_android_menu_identity.py'
+      - 'scripts/ui/GameUiTheme.gd'
+      - 'scripts/ui/VisualStyle.gd'
+      - 'scripts/ui/CinematicHomeBackdrop.gd'
+      - 'scripts/ui/GameUiBackdrop.gd'
+      - 'scripts/ui/BattleMinimap.gd'
+      - 'scripts/ui/TacticalAlertsData.gd'
+      - 'scripts/ui/BattleTurnReadout.gd'
+      - 'scripts/ui/FactionIdentity.gd'
+      - 'scripts/ui/MoveRiskComparison.gd'
+      - 'scripts/ui/CommanderIdentityStrip.gd'
+      - 'assets/branding/tarvoka_emblem_fictional_planet_512.webp'
+      - 'assets/branding/tarvoka_icon_fictional_planet_64.png'
+      - 'tools/qa/check_android_battle_navigation.py'
+      - 'tools/qa/test_check_android_battle_navigation.py'
       - 'tools/qa/check_android_menu_hud_clear.py'
       - 'tools/qa/test_check_android_menu_hud_clear.py'
       - 'tools/qa/test_android_repeated_host.py'
@@ -88,6 +102,7 @@ jobs:
           python3 tools/qa/test_android_repeated_host.py
           python3 tools/qa/test_audit_android_lifecycle_artifacts.py
           python3 tools/qa/test_check_android_menu_identity.py
+          python3 tools/qa/test_check_android_battle_navigation.py
           python3 tools/qa/test_check_android_menu_hud_clear.py
           python3 tools/qa/test_android_active_battle_host.py
           python3 tools/qa/test_audit_android_active_battle.py
@@ -102,7 +117,41 @@ jobs:
           set -euo pipefail
           mkdir -p build artifacts/android_playable
           git rev-parse HEAD > artifacts/android_playable/source_commit.txt
-          sha256sum project.godot scenes/Main.tscn scripts/ui/Main.gd scripts/ui/TouchBoard.gd scripts/ui/HomeMenu.gd scripts/ui/SettingsHomeScreen.gd scripts/core/SaveStore.gd tests/test_official_brand_menus.gd tools/run_isolated_godot_qa.py > artifacts/android_playable/main-source.sha256
+          # Pin the menu, overlay, theme, branding and active-battle inputs.
+          sha256sum \
+            project.godot \
+            scenes/Main.tscn \
+            scripts/ui/Main.gd \
+            scripts/ui/TouchBoard.gd \
+            scripts/ui/HomeMenu.gd \
+            scripts/ui/SettingsHomeScreen.gd \
+            scripts/core/SaveStore.gd \
+            tests/test_official_brand_menus.gd \
+            tools/run_isolated_godot_qa.py \
+            scripts/ui/CreditsHomeScreen.gd \
+            scripts/ui/StoryChapterMenu.gd \
+            scripts/ui/SavedMatchesMenu.gd \
+            scripts/ui/SkirmishSetup.gd \
+            scripts/ui/FactionSelection.gd \
+            scripts/ui/ArsenalHomeScreen.gd \
+            scripts/ui/DisplayPreferences.gd \
+            scripts/ui/ImmersiveBattleHud.gd \
+            scripts/ui/CommandMenu.gd \
+            scripts/ui/GameUiTheme.gd \
+            scripts/ui/VisualStyle.gd \
+            scripts/ui/CinematicHomeBackdrop.gd \
+            scripts/ui/GameUiBackdrop.gd \
+            scripts/ui/BattleMinimap.gd \
+            scripts/ui/TacticalAlertsData.gd \
+            scripts/ui/BattleTurnReadout.gd \
+            scripts/ui/FactionIdentity.gd \
+            scripts/ui/MoveRiskComparison.gd \
+            scripts/ui/CommanderIdentityStrip.gd \
+            assets/branding/tarvoka_emblem_fictional_planet_512.webp \
+            assets/branding/tarvoka_icon_fictional_planet_64.png \
+            scripts/core/SaveCodec.gd \
+            scripts/core/BattleSession.gd \
+            tests/test_android_active_battle_reference.gd > artifacts/android_playable/main-source.sha256
           python3 - <<'PY'
           from pathlib import Path
           p = Path("export_presets.cfg")
@@ -300,6 +349,8 @@ jobs:
             cmp "evidence/$mode-menu-hud-clear.json" "archive/$mode/menu-hud-clear.json"
           done
           python tools/qa/audit_android_active_battle.py "$(git rev-parse HEAD)" archive/apk archive/active | tee evidence/active-battle.json
+          python tools/qa/check_android_battle_navigation.py archive/active/android > evidence/active-battle-navigation.json
+          cmp evidence/active-battle-navigation.json archive/active/navigation-identity.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -345,6 +396,10 @@ jobs:
           emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: python3 tools/qa/android_active_battle_lifecycle.py lifecycle-input/TARVOKA-playable-emulator-qa.apk lifecycle-input/battle-reference.json artifacts/active_battle/android
+      - name: Verify battle navigation identities before archiving
+        run: |
+          set -euo pipefail
+          python3 tools/qa/check_android_battle_navigation.py artifacts/active_battle/android > artifacts/active_battle/navigation-identity.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
