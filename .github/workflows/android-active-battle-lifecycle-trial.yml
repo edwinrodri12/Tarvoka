@@ -27,8 +27,12 @@ jobs:
           (cd archive && sha256sum --check apk.sha256)
           SOURCE=$(cat archive/source_commit.txt)
           test "$SOURCE" = 8be0b9bef6c7055d632726da582829484f63283e
-          git cat-file -e "$SOURCE^{commit}"
-          git diff --exit-code "$SOURCE" HEAD -- . \
+          # The synthetic pull-request merge commit is not necessarily fetched
+          # with normal branch history. Its verified tree equals the durable
+          # candidate head tree, so check the permanent object instead.
+          REFERENCE=cb59078f6bdce5a9cf73a248a76ff3e1a0e53241
+          test "$(git rev-parse "$REFERENCE^{tree}")" = 186c7e9d0cc82c640544f6519b9da60c36c8d61c
+          git diff --exit-code "$REFERENCE" HEAD -- . \
             ':!tests/test_android_active_battle_reference.gd' \
             ':!tools/qa/android_active_battle_lifecycle.py' \
             ':!.github/workflows/android-active-battle-lifecycle-trial.yml'
