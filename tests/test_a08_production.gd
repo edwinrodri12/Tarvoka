@@ -65,7 +65,14 @@ func actual_variants()->Array[Dictionary]:
             var expected:=visual_digest(reference)
             check(visual_digest(official)==expected,"exact accepted geometry and textures")
             if lod<13:
-                check(Art.batch_tactical(official)==Art.batch_tactical(reference) and visual_digest(official)==visual_digest(reference),"exact tactical batching")
+                var official_batches:int=Art.batch_tactical(official)
+                var reference_batches:int=Art.batch_tactical(reference)
+                var batched_digest:String=visual_digest(reference)
+                check(official_batches==reference_batches and official_batches>0 and visual_digest(official)==batched_digest,"exact nonzero tactical batching")
+                # Poses restore the actor in its current representation.
+                # Keep the accepted unbatched digest above, but compare the
+                # subsequent idle restoration to the actual batched rest.
+                expected=batched_digest
             for action in [["idle",0.0,1],["idle",0.0,2],["idle",0.0,3],["idle",0.0,4],["move",0.25,0],["attack",0.5,0],["impact",0.3,1],["destroy",1.0,4],["idle",0.0,0]]:
                 check(Art.pose(official,action[0],action[1],action[2]) and Art.pose(reference,action[0],action[1],action[2]),"actual pose")
                 var posed_digest:String=visual_digest(official)
