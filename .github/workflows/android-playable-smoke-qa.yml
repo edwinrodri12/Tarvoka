@@ -11,6 +11,8 @@ on:
       - 'tools/qa/test_check_android_menu_transition.py'
       - 'tools/qa/check_android_menu_identity.py'
       - 'tools/qa/test_check_android_menu_identity.py'
+      - 'tools/qa/check_android_menu_hud_clear.py'
+      - 'tools/qa/test_check_android_menu_hud_clear.py'
       - 'tools/qa/test_android_repeated_host.py'
       - 'scripts/ui/Main.gd'
       - 'scripts/ui/HomeMenu.gd'
@@ -73,6 +75,7 @@ jobs:
           python3 tools/qa/test_check_android_menu_transition.py
           python3 tools/qa/test_android_repeated_host.py
           python3 tools/qa/test_check_android_menu_identity.py
+          python3 tools/qa/test_check_android_menu_hud_clear.py
       - name: Export actual playable Main scene to isolated x86_64 package
         shell: bash
         env:
@@ -197,6 +200,10 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/qa/check_android_menu_identity.py artifacts/android_playable | tee artifacts/android_playable/menu-identity.json
+      - name: Reject historical tactical HUD overlap on opaque screens
+        run: |
+          set -euo pipefail
+          python3 tools/qa/check_android_menu_hud_clear.py artifacts/android_playable | tee artifacts/android_playable/menu-hud-clear.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
