@@ -62,7 +62,7 @@ def render(cue, p):
     material = MATERIAL_LAYERS.get(cue)
     rocket_layer = cue in ("rocket","rocket_pulse","rocket_salvo","missile")
     looped = bool(p[8])
-    environment = cue in ("rain", "snow_wind", "wind", "waves", "fire_loop")
+    environment = cue in ("rain", "snow_wind", "wind", "waves", "fire_loop", "forest_air", "urban_air", "desert_air")
     seam = int(0.055 * RATE) if looped else 0
     lead = [0.0] * seam
     low_freq = math.floor(p[1]*p[0]+0.5)/p[0] if looped else p[1]
@@ -99,6 +99,15 @@ def render(cue, p):
                 elif cue == "waves":
                     breaker = math.pow(0.5+0.5*math.sin(cycle-math.pi*0.5),1.7)
                     value = (0.08*raw+0.75*low+0.8*slow)*(0.18+0.82*breaker)+0.11*bright*breaker
+                elif cue == "forest_air":
+                    flutter = 0.58+0.22*math.sin(cycle*3.0)+0.16*math.sin(cycle*7.0+0.9)
+                    value = (0.08*raw+0.55*mid+0.42*low)*flutter+0.26*slow
+                elif cue == "urban_air":
+                    hum = 0.09*math.sin(math.tau*50.0*t)+0.035*math.sin(math.tau*100.0*t)
+                    value = (0.04*raw+0.40*low+0.80*slow)*(0.82+0.18*math.sin(cycle))+hum
+                elif cue == "desert_air":
+                    gust = 0.35+0.65*math.pow(0.5+0.5*math.sin(cycle*2.0+0.3),1.5)
+                    value = (0.06*raw+0.44*mid+0.54*low+0.34*slow)*gust
                 else:
                     value = (0.07*raw+0.72*low+0.72*slow)*swell
             else:

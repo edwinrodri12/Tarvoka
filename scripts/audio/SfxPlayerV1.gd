@@ -107,7 +107,7 @@ func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> Dictionary:
     voice.set_meta("priority",priority)
     voice.set_meta("serial",_voice_serial)
     voice.stream=stream
-    voice.bus=Mixer.AMBIENCE if cue in ["thunder","rain","snow_wind","wind","waves"] else Mixer.SFX
+    voice.bus=Mixer.AMBIENCE if cue in ["thunder","rain","snow_wind","wind","waves","forest_air","urban_air","desert_air"] else Mixer.SFX
     voice.volume_db=clampf(gain,-50.0,-6.0)
     voice.pitch_scale=1.0 if Bank.is_loop(cue) else _local_rng.randf_range(0.95,1.05)
     voice.play()
@@ -216,15 +216,27 @@ func play_receipt(effect: Dictionary, native_attack: bool=false, impact_delay: f
             if counter_wreck!=counter_hit:
                 enqueue(counter_wreck,impact_delay+0.42,-17.0)
 
-func play_move(role: String, weather: String, terrain: String="") -> void:
+static func movement_cue(role: String, weather: String, terrain: String="", biome: String="temperate") -> String:
     var move: String=Profiles.cue(role,"move")
+    if not move.begins_with("step_"):
+        return move
+    if weather=="snow" or (biome=="winter" and weather!="rain"):
+        return "step_snow"
+    if terrain=="road":
+        return "step_urban"
+    if weather=="rain":
+        return "step_mud"
+    if terrain=="mountain" or biome=="canyon":
+        return "step_gravel"
+    if biome=="desert":
+        return "step_sand"
+    if biome=="urban" and terrain!="forest":
+        return "step_urban"
+    return move
+
+func play_move(role: String, weather: String, terrain: String="", biome: String="temperate") -> void:
+    var move: String=movement_cue(role,weather,terrain,biome)
     if move.begins_with("step_"):
-        if weather=="snow":
-            move="step_snow"
-        elif terrain=="road":
-            move="step_urban"
-        elif weather=="rain":
-            move="step_mud"
         # Two contacts within the existing 0.32 s generic movement cue.
         var epoch: int=_scope_epoch
         play_cue(move,-20.0)
@@ -244,8 +256,11 @@ static func ambience_for(mode: String, biome: String) -> String:
         return "snow_wind"
     if biome=="coastal":
         return "waves"
-    if biome in ["canyon","desert"]:
-        return "wind"
+    match biome:
+        "canyon": return "wind"
+        "desert": return "desert_air"
+        "urban": return "urban_air"
+        "temperate": return "forest_air"
     return ""
 
 static func ambience_gain(cue: String) -> float:
@@ -254,6 +269,9 @@ static func ambience_gain(cue: String) -> float:
         "snow_wind": return -31.0
         "waves": return -30.0
         "wind": return -34.0
+        "forest_air": return -32.0
+        "urban_air": return -34.0
+        "desert_air": return -33.0
     return -60.0
 
 func set_weather(mode: String, active: bool, biome: String="temperate") -> void:
