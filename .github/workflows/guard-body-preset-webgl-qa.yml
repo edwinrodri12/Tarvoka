@@ -11,6 +11,7 @@ on:
       - 'tools/check_guard_lower_face_webgl.cjs'
       - '.github/workflows/guard-body-preset-webgl-qa.yml'
   workflow_dispatch:
+  workflow_call:
 concurrency:
   group: guard-body-preset-webgl-${{ github.ref }}
   cancel-in-progress: true
