@@ -17,6 +17,10 @@ BEGIN
        OR has_schema_privilege('authenticated','tarvoka_online','USAGE')
        OR has_function_privilege('anon','tarvoka_online.commit_accepted_order(uuid,uuid,uuid,text,bigint,text,text)','EXECUTE')
        OR has_function_privilege('authenticated','tarvoka_online.commit_accepted_order(uuid,uuid,uuid,text,bigint,text,text)','EXECUTE')
+       OR has_function_privilege('anon','tarvoka_online.prepare_order(uuid,uuid,uuid,text,bigint,text)','EXECUTE')
+       OR has_function_privilege('authenticated','tarvoka_online.load_match_for_actor(uuid,uuid)','EXECUTE')
+       OR NOT has_function_privilege('service_role','tarvoka_online.prepare_order(uuid,uuid,uuid,text,bigint,text)','EXECUTE')
+       OR has_table_privilege('service_role','tarvoka_online.matches','SELECT')
        OR has_table_privilege('service_role','tarvoka_online.matches','UPDATE')
        OR has_table_privilege('service_role','tarvoka_online.accepted_orders','INSERT')
        OR has_column_privilege('service_role','tarvoka_online.matches','revision','INSERT')
@@ -32,6 +36,22 @@ SET ROLE service_role;
 INSERT INTO tarvoka_online.matches(id,seat0,seat1,ruleset,snapshot) VALUES
 ('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000010',
  '00000000-0000-0000-0000-000000000011','godot-test-v1','{"version":1,"faction":0,"winner":-1}');
+
+-- Scoped read and preflight: raw snapshots are worker-only.
+SELECT public.tarvoka_test_expect(tarvoka_online.load_match_for_actor(
+ '00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000099'),
+ '{"ok":false,"code":"unavailable"}');
+SELECT public.tarvoka_test_expect(tarvoka_online.load_match_for_actor(
+ '00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000011'),
+ '{"ok":true,"code":"ready","revision":0,"ruleset":"godot-test-v1","seat":1,"snapshot":"{\"version\":1,\"faction\":0,\"winner\":-1}"}');
+SELECT public.tarvoka_test_expect(tarvoka_online.prepare_order(
+ '00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000010',
+ '00000000-0000-0000-0000-000000000100',repeat('a',64),0,'godot-test-v1'),
+ '{"ok":true,"code":"ready","revision":0,"seat":0,"snapshot":"{\"version\":1,\"faction\":0,\"winner\":-1}"}');
+SELECT public.tarvoka_test_expect(tarvoka_online.prepare_order(
+ '00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000011',
+ '00000000-0000-0000-0000-000000000100',repeat('a',64),0,'godot-test-v1'),
+ '{"ok":false,"code":"not_available","revision":0}');
 
 -- Unknown match and nonmember return same generic result.
 SELECT public.tarvoka_test_expect(tarvoka_online.commit_accepted_order(
@@ -75,6 +95,20 @@ SELECT public.tarvoka_test_expect(tarvoka_online.commit_accepted_order(
 SELECT public.tarvoka_test_expect(tarvoka_online.commit_accepted_order(
  '00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000010',
  '00000000-0000-0000-0000-000000000101',repeat('a',64),0,'godot-test-v1',NULL),
+ '{"ok":false,"code":"stale_revision","revision":1}');
+
+-- Preflight replay wins even though the actor's turn has ended.
+SELECT public.tarvoka_test_expect(tarvoka_online.prepare_order(
+ '00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000010',
+ '00000000-0000-0000-0000-000000000100',repeat('a',64),0,'godot-test-v1'),
+ '{"ok":true,"code":"accepted","revision":1}');
+SELECT public.tarvoka_test_expect(tarvoka_online.prepare_order(
+ '00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000010',
+ '00000000-0000-0000-0000-000000000100',repeat('b',64),0,'godot-test-v1'),
+ '{"ok":false,"code":"request_id_conflict"}');
+SELECT public.tarvoka_test_expect(tarvoka_online.prepare_order(
+ '00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000010',
+ '00000000-0000-0000-0000-000000000101',repeat('a',64),0,'godot-test-v1'),
  '{"ok":false,"code":"stale_revision","revision":1}');
 
 -- Transaction rollback must remove BOTH state and receipt.
