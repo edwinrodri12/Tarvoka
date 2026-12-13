@@ -27,3 +27,24 @@ test("failed/skipped/missing required job denies workflow success",()=>{for(cons
 test("old job attempt cannot certify retried workflow",()=>{assert.equal(verify(jobFixture([job],1)).details[0].reason,"missing_or_stale_job_evidence");assert.equal(verify(jobFixture([{...job,run_attempt:1}])).details[0].reason,"invalid_job_identity");});
 test("foreign and duplicated job receipts denied",()=>{assert.equal(verify(jobFixture([{...job,run_id:999}])).details[0].reason,"invalid_job_identity");assert.equal(verify(jobFixture([job,job])).details[0].reason,"invalid_job_identity");});
 test("two required runs must both pass",()=>{const r=verify(fixture({expected:[policy,{...policy,id:124}],runs:[run,{...run,id:124,status:"queued",conclusion:null}]}));assert.deepEqual(r.counts,{pass:1,pending:1,failed:0,blocked:0});assert.equal(r.all_required_ci_success,false);});
+
+const base="c".repeat(40),repo=789,headRef="qa/integration",baseRef="main";
+const context={repository_id:repo,pr_number:42,head_ref:headRef,base_ref:baseRef,expected_base:base,observed_base:base,observed_pr_head:head,observed_pr_base:base};
+const association={number:42,head:{ref:headRef,sha:head,repo:{id:repo}},base:{ref:baseRef,sha:base,repo:{id:repo}}};
+const strictPolicy={...policy,workflow_id:987,expected_attempt:2,required_jobs:["pending-orders"]};
+const strictRun={...run,workflow_id:987,repository:{id:repo},head_repository:{id:repo},head_branch:headRef,pull_requests:[association]};
+const strictJob={...job,head_sha:head,head_branch:headRef};
+const strictFixture=(changes={})=>fixture({integration:{...context},expected:[strictPolicy],runs:[strictRun],jobs_by_run:{"123":{run_attempt:2,jobs:[strictJob]}},...changes});
+const strictGate=changes=>verify(strictFixture({runs:[{...strictRun,...changes}]}));
+test("strict exact PR metadata and current base accepted",()=>{const r=verify(strictFixture());assert.equal(r.all_required_ci_success,true);assert.equal(r.strict_integration_matches,true);});
+test("base drift blocks even historically successful jobs",()=>{const r=verify(strictFixture({integration:{...context,observed_base:other}}));assert.equal(r.counts.pass,1);assert.equal(r.all_required_ci_success,false);assert.equal(r.integration_context.base_matches,false);});
+test("stale observed PR identity blocks promotion",()=>{for(const changes of [{observed_pr_head:other},{observed_pr_base:other}])assert.equal(verify(strictFixture({integration:{...context,...changes}})).all_required_ci_success,false);});
+test("missing or duplicate PR event metadata denied",()=>{assert.equal(strictGate({pull_requests:null}).details[0].reason,"missing_pr_event_context");for(const x of [[],[association,association]])assert.equal(strictGate({pull_requests:x}).details[0].reason,"missing_or_ambiguous_pr_event");});
+test("run PR base must match the required base even if current base matches",()=>assert.equal(strictGate({pull_requests:[{...association,base:{...association.base,sha:other}}]}).details[0].reason,"wrong_pr_event_base"));
+test("foreign PR head or base repository and ref rejected",()=>{for(const x of [{head:{...association.head,sha:other}},{head:{...association.head,ref:"other"}},{base:{...association.base,repo:{id:999}}}])assert.equal(strictGate({pull_requests:[{...association,...x}]}).details[0].reason,"wrong_pr_event_identity");});
+test("workflow ID and latest attempt required independently of name",()=>{assert.equal(strictGate({workflow_id:999}).details[0].reason,"wrong_workflow_id");assert.equal(strictGate({run_attempt:3}).details[0].reason,"wrong_expected_attempt");});
+test("run repository and branch bound",()=>{for(const x of [{repository:{id:999}},{head_repository:{id:999}},{head_branch:"other"}])assert.equal(strictGate(x).details[0].reason,"wrong_repository_or_branch");});
+test("strict jobs must have exact head and branch",()=>{for(const x of [{head_sha:other},{head_sha:null},{head_branch:"other"}])assert.equal(verify(strictFixture({jobs_by_run:{"123":{run_attempt:2,jobs:[{...strictJob,...x}]}}})).details[0].reason,"invalid_job_identity");});
+test("strict push focal workflow uses exact branch but no PR event association",()=>{const r=verify(strictFixture({expected:[{...strictPolicy,event:"push"}],runs:[{...strictRun,event:"push",pull_requests:[]}]}));assert.equal(r.all_required_ci_success,true);});
+test("strict policy rejects absent job requirements or duplicate workflow identity",()=>{for(const x of [{workflow_id:null},{expected_attempt:null},{required_jobs:[]},{event:"workflow_dispatch"}])assert.throws(()=>verify(strictFixture({expected:[{...strictPolicy,...x}]})),/Strict policy/);assert.throws(()=>verify(strictFixture({expected:[strictPolicy,{...strictPolicy,id:124}]})),/Duplicate strict workflow/);});
+test("malformed context cannot silently select legacy mode",()=>{for(const c of [null,{}, {...context,observed_base:"abcd"}])assert.throws(()=>verify(strictFixture({integration:c})),/Malformed strict integration/);});
