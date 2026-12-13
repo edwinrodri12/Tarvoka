@@ -19,6 +19,11 @@ function main(args){
   if(args.length!==4)throw Error('usage: node tools/stage_m08_studio_candidate.cjs SOURCE_ROOT M07_STAGED_ROOT NEW_OUTPUT_DIR SOURCE_COMMIT');
   const [src,stage,out]=args.slice(0,3).map(x=>path.resolve(x)),commit=args[3];
   if(!/^[a-f0-9]{40}$/.test(commit)||fs.existsSync(out))throw Error('invalid source commit or output exists');
+  const git=require('node:child_process').execFileSync;
+  const actual=git('git',['-C',src,'rev-parse','HEAD'],{encoding:'utf8'}).trim();
+  if(actual!==commit)throw Error('source checkout identity mismatch');
+  const tracked=[...new Set([...SOURCES.slice(0,4),...M07_SOURCES.filter(p=>p!==HOST),'scripts/publishing/CampUnifiedStudioAdapterV1.gd.txt','tools/prepare_m07_v16_studio_overlay.cjs','tools/prepare_m08_studio_overlay.cjs'])];
+  if(git('git',['-C',src,'status','--porcelain','--',...tracked],{encoding:'utf8'}).trim())throw Error('dirty staged source inputs');
   const read=(root,p)=>fs.readFileSync(path.join(root,p));
   const m07=require(path.join(src,'tools/prepare_m07_v16_studio_overlay.cjs'));
   const m08=require(path.join(src,'tools/prepare_m08_studio_overlay.cjs'));
