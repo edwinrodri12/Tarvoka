@@ -79,6 +79,9 @@ on:
       - "tools/check_guard_lower_face_webgl.cjs"
       - "tools/review_guard_pointer_evidence.py"
       - "tools/audit_guard_webgl_provenance.py"
+      - "tools/guard_pages_closure.py"
+      - "tools/test_guard_pages_closure.py"
+      - "scripts/ui/InfantryGuard*.gd"
       - "tests/test_a02_fpv_art_v1.gd"
       - "tests/test_a02_fpv_shared_studio_v16.gd"
       - "scripts/publishing/CampUnifiedStudioAdapterV1.gd.txt"
@@ -437,6 +440,9 @@ on:
       - "tools/check_guard_lower_face_webgl.cjs"
       - "tools/review_guard_pointer_evidence.py"
       - "tools/audit_guard_webgl_provenance.py"
+      - "tools/guard_pages_closure.py"
+      - "tools/test_guard_pages_closure.py"
+      - "scripts/ui/InfantryGuard*.gd"
       - "tests/test_a02_fpv_art_v1.gd"
       - "tests/test_a02_fpv_shared_studio_v16.gd"
       - ".github/workflows/tarvoka-3d-pages.yml"
@@ -677,6 +683,19 @@ jobs:
           copy_infantry_dependency InfantryGuardBootFinish.gd InfantryGuardShoulderReview.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardLod8Review.gd
           copy_infantry_dependency InfantryGuardShoulderReview.gd InfantryGuardGripReview.gd
+          # Copy the entire literal Guard dependency graph from the exact
+          # source, not the historical HQ overlay's incomplete helper list.
+          rm -f /tmp/tarvoka-guard-closure.py /tmp/tarvoka-guard-closure.json
+          if test -s hq-android-v15/tools/guard_pages_closure.py; then
+            cp hq-android-v15/tools/guard_pages_closure.py /tmp/tarvoka-guard-closure.py
+            cmp hq-android-v15/tools/guard_pages_closure.py /tmp/tarvoka-guard-closure.py
+            test -s hq-android-v15/tools/test_guard_pages_closure.py
+            python3 -m unittest discover -s hq-android-v15/tools -p test_guard_pages_closure.py -v
+            python3 /tmp/tarvoka-guard-closure.py capture --source hq-android-v15 --target . --commit "$(git -C hq-android-v15 rev-parse HEAD)" --receipt /tmp/tarvoka-guard-closure.json
+          elif grep -Fq 'res://scripts/ui/InfantryGuardBodyPreset.gd' scripts/ui/BastionStudioAdapter.gd; then
+            echo '::error::Missing exact Guard preset dependency copier' >&2
+            exit 1
+          fi
           copy_infantry_dependency Battle3DMapView.gd InfantryEngineerBattleIndexController.gd
           copy_infantry_dependency InfantryEngineerBattleIndexController.gd InfantryEngineerLod8IndexReview.gd
           # A08 must come from the identical source as its shared factory.
@@ -4238,6 +4257,15 @@ jobs:
                   info["guard_pointer_replay_sha256"] = hashlib.sha256(pointer_replay.read_bytes()).hexdigest()
           else:
               assert 'func _guard_entry_evidence()' not in adapter_text, 'Missing required Guard provenance receipt'
+          closure = Path('/tmp/tarvoka-guard-closure.json')
+          if closure.is_file():
+              import subprocess
+              info.update(json.loads(subprocess.check_output([
+                  'python3', '/tmp/tarvoka-guard-closure.py', 'verify',
+                  '--target', '.', '--commit', commit, '--receipt', str(closure)
+              ], text=True)))
+          else:
+              assert 'InfantryGuardBodyPreset.gd' not in adapter_text, 'Missing exact Guard closure receipt'
           (root / 'studio-version.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
           viewer = root / 'index.html'
           page = viewer.read_text(encoding='utf-8')
