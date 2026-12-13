@@ -6,6 +6,7 @@ on:
       - 'scripts/core/**'
       - 'tests/test_online_workshop_foundation.gd'
       - 'tests/test_online_loopback.gd'
+      - 'tests/online_process_acceptance.py'
       - 'tests/test_community_map_editor_screen.gd'
       - 'scenes/CommunityMapEditorPrototype.tscn'
       - '.github/workflows/online-workshop-foundation.yml'
@@ -16,16 +17,20 @@ on:
       - 'scripts/online/**'
       - 'tests/test_online_workshop_foundation.gd'
       - 'tests/test_online_loopback.gd'
+      - 'tests/online_process_acceptance.py'
       - 'tests/test_community_map_editor_screen.gd'
       - 'scenes/CommunityMapEditorPrototype.tscn'
       - '.github/workflows/online-workshop-foundation.yml'
   workflow_dispatch:
+concurrency:
+  group: online-workshop-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   headless:
     runs-on: ubuntu-22.04
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - name: Download official Godot 4.3
@@ -52,3 +57,9 @@ jobs:
           timeout --signal=TERM --kill-after=5s 70s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_community_map_editor_screen.gd 2>&1 | tee /tmp/workshop-editor.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/workshop-editor.log; then exit 1; fi
           grep -Fx 'PASS community map editor: screen, tile targeting, units and immutable drafts' /tmp/workshop-editor.log
+      - name: Verify independent host process and durable reconnect
+        run: |
+          set -euo pipefail
+          python3 -m py_compile tests/online_process_acceptance.py
+          timeout --signal=TERM --kill-after=5s 100s python3 tests/online_process_acceptance.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --root . 2>&1 | tee /tmp/online-process.log
+          grep -Fx 'PASS online independent processes: authenticated clients and durable restart' /tmp/online-process.log
