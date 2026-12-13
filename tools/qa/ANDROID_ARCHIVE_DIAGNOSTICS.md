@@ -329,3 +329,53 @@ No CI workflow or production path changed.
 
 The production branch was not changed by this checkpoint. The commercial
 wrapper and engine comparator remain on separate branches.
+
+
+### Independent completed-transaction verifier — 13 December 2026
+
+After a trusted execution of the preceding wrapper, independently
+check its output directory with the original candidate, bundletool
+and independently obtained upload certificate and version policy:
+
+```sh
+python tools/qa/verify_android_release_execution.py TARVOKA.aab \
+  --bundletool bundletool-all-1.18.3.jar \
+  --bundletool-sha256 "$BUNDLETOOL_SHA" \
+  --upload-certificate-sha256 "$EXPECTED_UPLOAD_CERT_SHA256" \
+  --previous-version-code "$PREVIOUS_VERSION_CODE" \
+  --output commercial-preflight-001
+```
+
+Requires exactly four regular nonsymlink receipt files, a complete
+PASS marker with exact schema, matching direct gate source digests
+against the trusted checkout, matching AAB/JAR and three receipt
+digests, and an independently recomputed binding identical in values
+and JSON types. Rechecks input and output digests at the end. Use an
+unchanged trusted checkout and private, stable output directory.
+The verifier cannot authenticate self-consistent fabricated receipts
+or defend against an adversarial concurrent filesystem. It does not
+rerun the signature or bundletool gate. Use the actual wrapper for
+that, not this verification alone.
+
+Verifier commit 68a40065f80d026efdc16af09f37c5f85a4e80e6,
+test commit b5ce7b3a56bf98528a3043d4e8018ee831523018.
+Published Git blobs e6942bd20f3e33b881bd6ec90759c6620f9865d6
+and bffb338b7108af6af7938e852104b4d5fc2b083b match local
+git hash-object. Six new methods PASS, 18/18 total in this commercial
+block in normal and -O Python. Tests use real binder/wrapper logic
+with mocked external static and Java gates, including receipt edits
+with regenerated marker digest, missing marker, extra files, symlink,
+duplicate JSON keys, changed jar/source and wrong independent pins.
+Separate reruns: six engine comparator, twelve native pair/linkage,
+six native loader tests PASS in both modes. Aggregate 42/42 per mode
+across these four local blocks. No actual commercial AAB or release
+key supplied or accessed, no new CI or production edits.
+
+Current main 152393b8; post-merge rules 49084188294 SUCCESS.
+Native backport 49084100411 SUCCESS, subsequent APK pair and API21
+stub gates 49087671028/49088186007 queued. EGL 49085897370
+in progress (Java template build succeeded, GL class splice stage
+running at last check). Migration 49087244657 and five #1748 jobs
+queued. Native branch ba341768 records exact ELF audit; do not
+duplicate pending work. Resume by retrieving signed-pair and EGL
+artifacts and inspecting the new migration/integration results.
