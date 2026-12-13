@@ -47,6 +47,22 @@ on:
       - "tests/test_a08_seam_geometry_cache.gd"
       - "tools/check_a08_combined_sculpt_webgl.cjs"
       - "tools/check_a08_integral_webgl.cjs"
+      - "scripts/ui/A08DorsalSpineFinishPrototype.gd"
+      - "scripts/ui/A08IntegralDorsalReview.gd"
+      - "tests/test_a08_integral_dorsal_studio.gd"
+      - "tools/check_a08_integral_dorsal_webgl.cjs"
+      - "scripts/ui/A08WingLatchGeometryPrototype.gd"
+      - "scripts/ui/A08IntegralLatchesReview.gd"
+      - "tests/test_a08_integral_latches_studio.gd"
+      - "tests/test_a08_wing_latch_geometry.gd"
+      - "tests/test_a08_integral_bastion_matrix.gd"
+      - "tests/test_a08_six_finish_bastion_matrix.gd"
+      - "tests/test_a08_accumulated_bastion_review.gd"
+      - "tests/test_a08_bastion_comparison.gd"
+      - "tools/review_a08_forward_profile.py"
+      - "tools/review_a08_wing_latch_geometry.py"
+      - "tools/review_a08_integral_latches_studio.py"
+      - "tools/check_a08_integral_latches_webgl.cjs"
       - "tests/test_a08_ventral_studio.gd"
       - "tools/check_a08_ventral_webgl.cjs"
       - "tools/review_a08_pck.py"
@@ -374,6 +390,22 @@ on:
       - "tests/test_a08_seam_geometry_cache.gd"
       - "tools/check_a08_combined_sculpt_webgl.cjs"
       - "tools/check_a08_integral_webgl.cjs"
+      - "scripts/ui/A08DorsalSpineFinishPrototype.gd"
+      - "scripts/ui/A08IntegralDorsalReview.gd"
+      - "tests/test_a08_integral_dorsal_studio.gd"
+      - "tools/check_a08_integral_dorsal_webgl.cjs"
+      - "scripts/ui/A08WingLatchGeometryPrototype.gd"
+      - "scripts/ui/A08IntegralLatchesReview.gd"
+      - "tests/test_a08_integral_latches_studio.gd"
+      - "tests/test_a08_wing_latch_geometry.gd"
+      - "tests/test_a08_integral_bastion_matrix.gd"
+      - "tests/test_a08_six_finish_bastion_matrix.gd"
+      - "tests/test_a08_accumulated_bastion_review.gd"
+      - "tests/test_a08_bastion_comparison.gd"
+      - "tools/review_a08_forward_profile.py"
+      - "tools/review_a08_wing_latch_geometry.py"
+      - "tools/review_a08_integral_latches_studio.py"
+      - "tools/check_a08_integral_latches_webgl.cjs"
       - "tests/test_a08_ventral_studio.gd"
       - "tools/check_a08_ventral_webgl.cjs"
       - "tools/review_a08_pck.py"
@@ -758,6 +790,20 @@ jobs:
             fi
             if grep -Fq '_a08_integral_requested' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
               for layer_file in scripts/ui/A08NoseSeamPrototype.gd scripts/ui/A08ConformalFinPanelsPrototype.gd scripts/ui/A08CombinedAirframeSculpt.gd scripts/ui/A08FinPanelFinishPrototype.gd scripts/ui/A08MachinedAirframeReview.gd scripts/ui/A08CanopyOpticalFinishPrototype.gd scripts/ui/A08IntegralAirframeReview.gd tests/test_a08_combined_sculpt_studio.gd tests/test_a08_combined_machined_studio.gd tests/test_a08_integral_airframe_studio.gd tests/test_a08_seam_geometry_cache.gd; do
+                test -s "hq-android-v15/$layer_file"
+                cp "hq-android-v15/$layer_file" "$layer_file"
+                cmp -s "hq-android-v15/$layer_file" "$layer_file"
+              done
+            fi
+            if grep -Fq '_a08_integral_dorsal_requested' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+              for layer_file in scripts/ui/A08DorsalSpineFinishPrototype.gd scripts/ui/A08IntegralDorsalReview.gd tests/test_a08_integral_dorsal_studio.gd; do
+                test -s "hq-android-v15/$layer_file"
+                cp "hq-android-v15/$layer_file" "$layer_file"
+                cmp -s "hq-android-v15/$layer_file" "$layer_file"
+              done
+            fi
+            if grep -Fq '_a08_integral_latches_requested' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+              for layer_file in scripts/ui/A08WingLatchGeometryPrototype.gd scripts/ui/A08IntegralLatchesReview.gd tests/test_a08_integral_latches_studio.gd tests/test_a08_wing_latch_geometry.gd tests/test_a08_integral_bastion_matrix.gd tests/test_a08_six_finish_bastion_matrix.gd tests/test_a08_accumulated_bastion_review.gd tests/test_a08_bastion_comparison.gd tools/review_a08_forward_profile.py tools/review_a08_wing_latch_geometry.py tools/review_a08_integral_latches_studio.py; do
                 test -s "hq-android-v15/$layer_file"
                 cp "hq-android-v15/$layer_file" "$layer_file"
                 cmp -s "hq-android-v15/$layer_file" "$layer_file"
@@ -1258,6 +1304,14 @@ jobs:
             grep -Fq '_a08_integral_requested' scripts/ui/BastionStudioAdapter.gd
             printf '%s\n' 'integral-v1' >/tmp/tarvoka-a08-required-integral
           fi
+          if grep -Fq '_a08_integral_dorsal_requested' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+            grep -Fq '_a08_integral_dorsal_requested' scripts/ui/BastionStudioAdapter.gd
+            printf '%s\n' 'dorsal-integral-v1' >/tmp/tarvoka-a08-required-integral-dorsal
+          fi
+          if grep -Fq '_a08_integral_latches_requested' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+            grep -Fq '_a08_integral_latches_requested' scripts/ui/BastionStudioAdapter.gd
+            printf '%s\n' 'latches-integral-v1' >/tmp/tarvoka-a08-required-integral-latches
+          fi
           if [[ "$GITHUB_REF" == "refs/heads/feat/weather-biomes-v21-20261202" || "$GITHUB_REF" == "refs/heads/integration/m07-v13-studio-20261202" || "$GITHUB_REF" == "refs/heads/fix/approved-buildings-retire-power-20261202" ]]; then
             test "$(cat /tmp/tarvoka-studio-source-sha)" = "$GITHUB_SHA"
           fi
@@ -1335,6 +1389,20 @@ jobs:
                   sha256sum "/tmp/tarvoka-a08-layered/$helper" >> /tmp/tarvoka-a08-auditor.sha256
                 done
               fi
+              if grep -Fq '_a08_integral_dorsal_requested' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+                helper=check_a08_integral_dorsal_webgl.cjs
+                test -s "hq-android-v15/tools/$helper"
+                cp "hq-android-v15/tools/$helper" "/tmp/tarvoka-a08-layered/$helper"
+                cmp -s "hq-android-v15/tools/$helper" "/tmp/tarvoka-a08-layered/$helper"
+                sha256sum "/tmp/tarvoka-a08-layered/$helper" >> /tmp/tarvoka-a08-auditor.sha256
+              fi
+              if grep -Fq '_a08_integral_latches_requested' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+                helper=check_a08_integral_latches_webgl.cjs
+                test -s "hq-android-v15/tools/$helper"
+                cp "hq-android-v15/tools/$helper" "/tmp/tarvoka-a08-layered/$helper"
+                cmp -s "hq-android-v15/tools/$helper" "/tmp/tarvoka-a08-layered/$helper"
+                sha256sum "/tmp/tarvoka-a08-layered/$helper" >> /tmp/tarvoka-a08-auditor.sha256
+              fi
             fi
             sha256sum scripts/ui/A08BomberV1.gd > /tmp/tarvoka-a08-model.sha256
             if grep -Fq "res://scripts/ui/A08InspectionFinishV110.gd" scripts/ui/A08BomberV1.gd; then
@@ -1379,6 +1447,12 @@ jobs:
             fi
             if grep -Fq '_a08_integral_requested' scripts/ui/BastionStudioAdapter.gd; then
               sha256sum scripts/ui/A08NoseSeamPrototype.gd scripts/ui/A08ConformalFinPanelsPrototype.gd scripts/ui/A08CombinedAirframeSculpt.gd scripts/ui/A08FinPanelFinishPrototype.gd scripts/ui/A08MachinedAirframeReview.gd scripts/ui/A08CanopyOpticalFinishPrototype.gd scripts/ui/A08IntegralAirframeReview.gd tests/test_a08_combined_sculpt_studio.gd tests/test_a08_combined_machined_studio.gd tests/test_a08_integral_airframe_studio.gd tests/test_a08_seam_geometry_cache.gd >> /tmp/tarvoka-a08-model.sha256
+            fi
+            if grep -Fq '_a08_integral_dorsal_requested' scripts/ui/BastionStudioAdapter.gd; then
+              sha256sum scripts/ui/A08DorsalSpineFinishPrototype.gd scripts/ui/A08IntegralDorsalReview.gd tests/test_a08_integral_dorsal_studio.gd >> /tmp/tarvoka-a08-model.sha256
+            fi
+            if grep -Fq '_a08_integral_latches_requested' scripts/ui/BastionStudioAdapter.gd; then
+              sha256sum scripts/ui/A08WingLatchGeometryPrototype.gd scripts/ui/A08IntegralLatchesReview.gd tests/test_a08_integral_latches_studio.gd tests/test_a08_wing_latch_geometry.gd tests/test_a08_integral_bastion_matrix.gd tests/test_a08_six_finish_bastion_matrix.gd tests/test_a08_accumulated_bastion_review.gd tests/test_a08_bastion_comparison.gd tools/review_a08_forward_profile.py tools/review_a08_wing_latch_geometry.py tools/review_a08_integral_latches_studio.py >> /tmp/tarvoka-a08-model.sha256
             fi
           fi
           # Preserve exact M01 proof sources alongside the other QA helper.
@@ -2456,6 +2530,34 @@ jobs:
             grep -F 'PASS A08 COMBINED MACHINED STUDIO' /tmp/test_a08_combined_machined_studio-pages.log
             grep -F 'PASS A08 SEAM EXACT GEOMETRY CACHE' /tmp/test_a08_seam_geometry_cache-pages.log
             grep -F 'PASS A08 COMBINED SCULPT STUDIO' /tmp/test_a08_seam_geometry_cache-pages.log
+          fi
+          if grep -Fq '_a08_integral_dorsal_requested' scripts/ui/BastionStudioAdapter.gd; then
+            export TARVOKA_QA_SOURCE="$(cat /tmp/tarvoka-studio-source-sha)"
+            test -s tests/test_a08_integral_dorsal_studio.gd
+            timeout 600s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_integral_dorsal_studio.gd 2>&1 | tee /tmp/test_a08_integral_dorsal_studio-pages.log
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/test_a08_integral_dorsal_studio-pages.log; then exit 1; fi
+            grep -F 'PASS A08 INTEGRAL DORSAL STUDIO' /tmp/test_a08_integral_dorsal_studio-pages.log
+          fi
+          if grep -Fq '_a08_integral_latches_requested' scripts/ui/BastionStudioAdapter.gd; then
+            export TARVOKA_QA_SOURCE="$(cat /tmp/tarvoka-studio-source-sha)"
+            test -s tests/test_a08_integral_latches_studio.gd
+            timeout 600s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_integral_latches_studio.gd 2>&1 | tee /tmp/test_a08_integral_latches_studio-pages.log
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/test_a08_integral_latches_studio-pages.log; then exit 1; fi
+            grep -F 'PASS A08 INTEGRAL LATCHES STUDIO' /tmp/test_a08_integral_latches_studio-pages.log
+          fi
+          if grep -Fq '_a08_integral_latches_requested' scripts/ui/BastionStudioAdapter.gd; then
+            export TARVOKA_QA_SOURCE="$(cat /tmp/tarvoka-studio-source-sha)"
+            test -s tests/test_a08_wing_latch_geometry.gd
+            timeout 600s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_wing_latch_geometry.gd 2>&1 | tee /tmp/test_a08_wing_latch_geometry-pages.log
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/test_a08_wing_latch_geometry-pages.log; then exit 1; fi
+            grep -F 'PASS A08 WING LATCH GEOMETRY' /tmp/test_a08_wing_latch_geometry-pages.log
+          fi
+          if grep -Fq '_a08_integral_latches_requested' scripts/ui/BastionStudioAdapter.gd; then
+            python3 -m venv /tmp/tarvoka-a08-native-audit
+            /tmp/tarvoka-a08-native-audit/bin/python -m pip install --disable-pip-version-check --only-binary=:all: Pillow==11.3.0
+            /tmp/tarvoka-a08-native-audit/bin/python tools/review_a08_wing_latch_geometry.py --self-test
+            /tmp/tarvoka-a08-native-audit/bin/python tools/review_a08_wing_latch_geometry.py
+            /tmp/tarvoka-a08-native-audit/bin/python tools/review_a08_integral_latches_studio.py
           fi
           # Test V21 after the editor import, before other shared Studio QA.
           if [ -s tests/test_weather_biome_studio.gd ]; then
@@ -4008,6 +4110,11 @@ jobs:
           if required_integral.is_file():
               assert info.get('a08_integral_airframe')==required_integral.read_text().strip(), 'Required A08 integral review lost during export'
               assert info.get('a08_seam_cache')=='exact-v1' and re.fullmatch('[a-f0-9]{64}',info.get('a08_integral_identity_sha256',''))
+          for suffix,key,identity in [('dorsal','a08_integral_dorsal','a08_integral_dorsal_identity_sha256'),('latches','a08_integral_latches','a08_integral_latches_identity_sha256')]:
+              required=Path('/tmp/tarvoka-a08-required-integral-'+suffix)
+              if required.is_file():
+                  assert info.get(key)==required.read_text().strip(), 'Required A08 seven-layer review lost: '+suffix
+                  assert re.fullmatch('[a-f0-9]{64}',info.get(identity,'')), 'Invalid required A08 chained identity: '+suffix
           required_ventral = Path('/tmp/tarvoka-a08-required-ventral-review')
           if required_ventral.is_file():
               assert info.get('a08_ventral_review') == required_ventral.read_text().strip(), 'Required A08 ventral review lost during export'
@@ -4508,6 +4615,12 @@ jobs:
           path: |
             build/qa/a08-browser/
             build/qa/a08-v1/a08-shared-studio.png
+            build/qa/a08-integral-dorsal-studio/
+            build/qa/a08-integral-latches-studio/
+            build/qa/a08-wing-latch-geometry/
+            /tmp/test_a08_integral_dorsal_studio-pages.log
+            /tmp/test_a08_integral_latches_studio-pages.log
+            /tmp/test_a08_wing_latch_geometry-pages.log
             /tmp/a08-studio-pages.log
           if-no-files-found: warn
       # Preserve failed candidates for exact replay; never label them tested.
