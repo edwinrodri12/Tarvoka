@@ -74,6 +74,39 @@ class RasterContract(unittest.TestCase):
         self.assertEqual(rear["samples"][1]["approved"], [17,238,9,255])
         self.assertNotEqual(rear["final_sha256"], rear["approved_sha256"])
 
+    def known_sample(self):
+        image = Image.new("RGBA", (966, 720), (40, 80, 120, 255))
+        for x in range(40):
+            image.putpixel((x, 0), (x, 80, 120, 255))
+        image.putpixel((506, 362), (107, 124, 139, 255))
+        for tag in ("final", "approved", "bastion"):
+            image.save(self.out / f"{tag}_right.png")
+        self.change("right", (506, 362), (75, 88, 99, 255))
+
+    def test_only_documented_opaque_sample_accepted(self):
+        self.known_sample()
+        result = self.run_audit()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("one documented opaque pixel exception", result.stdout)
+        self.assertEqual(self.diagnostics()["total_different_pixels"], 1)
+        r = json.loads((self.out / "raster.json").read_text())
+        self.assertEqual(len(r), 7)
+        self.assertIn("accepted_known_raster_sample", r["right"])
+        self.assertNotIn("exact_rgba", r["right"])
+
+    def test_known_sample_does_not_allow_other_changes(self):
+        for angle, xy, rgba in [("right", (506,362), (75,88,99,254)),
+                                ("right", (506,362), (76,88,99,255)),
+                                ("right", (505,362), (1,2,3,255)),
+                                ("front", (0,0), (1,2,3,255))]:
+            with self.subTest(angle=angle, xy=xy, rgba=rgba):
+                self.known_sample()
+                self.change(angle, xy, rgba)
+                result = self.run_audit()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Strict RGBA gate", result.stderr)
+                self.assertFalse((self.out / "raster.json").exists())
+
     def test_reject_wrong_clip_and_missing_clearance(self):
         path = self.out / "receipt.json"
         r = json.loads(path.read_text())
