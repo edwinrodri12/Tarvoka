@@ -1,0 +1,17 @@
+name: TARVOKA isolated M03 topology triage contract
+on:
+  push:
+    branches: [qa/m03-v139-triangle-topology-20261212]
+    paths: ['.github/workflows/m03-triangle-topology-contract.yml','tools/diagnose_m03_triangle_topology.py','tools/test_diagnose_m03_triangle_topology.py']
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate topology diagnostic positive and negative fixtures
+        run: python3 -B -m unittest discover -s tools -p 'test_diagnose_m03_triangle_topology.py' -v
