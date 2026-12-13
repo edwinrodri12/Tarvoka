@@ -63,6 +63,8 @@ def validate(doc):
     return True
 class SharedExportContract(unittest.TestCase):
     def setUp(self):self.doc=expanded(yaml.load(FILE.read_text(),Loader=yaml.BaseLoader))
+    def test_workflow_size_budget(self):
+        self.assertLess(FILE.stat().st_size,512000,"keep workflow below observed registration boundary")
     def test_delegated_gate_binding(self):
         doc=yaml.load(FILE.read_text(),Loader=yaml.BaseLoader)
         step,_=get(doc['jobs']['deploy']['steps'],PUBLIC)

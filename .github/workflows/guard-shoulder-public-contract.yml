@@ -6,6 +6,8 @@ on:
       - 'tools/audit_guard_webgl_provenance.py'
       - 'tools/test_audit_guard_webgl_provenance.py'
       - 'tools/test_guard_shoulder_shared_export_contract.py'
+      - 'tools/test_review_guard_shoulder_panel_webgl.py'
+      - 'tools/review_guard_shoulder_panel_webgl.py'
       - 'tools/run_guard_shoulder_shared.sh'
       - 'tools/run_guard_shoulder_public.sh'
       - '.github/workflows/tarvoka-3d-pages.yml'
