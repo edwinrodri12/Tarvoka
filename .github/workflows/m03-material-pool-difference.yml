@@ -1,0 +1,32 @@
+name: TARVOKA isolated M03 failed material pool raster difference diagnosis
+on:
+  push:
+    branches: [qa/m03-tactical-material-pool-difference-20261212]
+    paths: ['.github/workflows/m03-material-pool-difference.yml','tools/diagnose_m03_material_pool_difference.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Quantify differences in original rejected optimization rasters
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m03-material-pool-difference
+          python3 -B tools/download_m03_archive.py "$REPO" 16654688531 93478ac778acbcd0b4e7b097dd3c6799c33db43b5944d763f587f601ebb6ac4d /tmp/pool.zip
+          python3 -B tools/diagnose_m03_material_pool_difference.py /tmp/pool.zip --sha 93478ac778acbcd0b4e7b097dd3c6799c33db43b5944d763f587f601ebb6ac4d | tee build/qa/m03-material-pool-difference/report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-material-pool-rejected-raster-difference
+          path: build/qa/m03-material-pool-difference/
+          if-no-files-found: warn
+          retention-days: 14
