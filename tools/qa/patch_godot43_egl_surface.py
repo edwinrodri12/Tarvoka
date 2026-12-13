@@ -33,6 +33,8 @@ def blob(data): return hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data)
 
 def transform(source):
     """Only five exact, single-occurrence changes. Never add UI-thread waits."""
+    require("mSurfaceGeneration" not in source and "observedSurfaceGeneration" not in source,
+            "Source already contains experimental surface generation guard")
     changes=[
         ("\t\t\t\tRunnable finishDrawingRunnable = null;\n",
          "\t\t\t\tRunnable finishDrawingRunnable = null;\n"
