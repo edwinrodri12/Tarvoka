@@ -34,6 +34,27 @@ func _run() -> void:
         quit(1)
         return
     check(studio.get("faction_picker").visible and studio.get("damage_picker").visible,"native controls visible")
+    var entry: Dictionary=studio.call("_m02_web_snapshot")
+    check(entry.get("role")=="missile_boat" and entry.get("native_viewport")==true and entry.get("same_selector")==true,"native receipt from actual model")
+    check(entry.get("revision")==Art.REVISION and entry.get("lod")==13,"native receipt revision")
+    for key in ["m02_move","m02_attack","m02_impact","m02_sink","damage_0","damage_4","m02_lod6","m02_lod13","stop"]:
+        check(entry.get("buttons",{}).has(key),"real inventory control "+key)
+    studio.call("_studio_quick_action","move")
+    var quick_move:=studio.get("_m02_tween") as Tween
+    check(quick_move!=null,"quick navigation")
+    if quick_move!=null:
+        quick_move.pause()
+        quick_move.custom_step(0.30)
+        check(actor.get_node("WaterFX/Wake").visible,"quick navigation uses real M02 wake")
+    studio.call("_studio_quick_stop")
+    studio.call("_studio_quick_action","hit_bullet")
+    var quick_hit:=studio.get("_m02_tween") as Tween
+    check(quick_hit!=null,"quick hit routed")
+    if quick_hit!=null:
+        quick_hit.pause()
+        quick_hit.custom_step(0.23)
+        check(actor.get_node("Body/Damage/ImpactFlash").visible,"quick impact actual M02 FX")
+    studio.call("_studio_quick_stop")
     var actions: Array=studio.call("_studio_animation_specs","missile_boat")
     for key in ["m02_move","m02_attack","m02_impact","m02_sink","m02_lod6","m02_lod8","m02_lod13","damage_0","damage_4","stop"]:
         check(actions.any(func(row: Dictionary)->bool: return row.get("action","")==key),"action "+key)
@@ -86,6 +107,7 @@ func _run() -> void:
     await process_frame
     check(prior.get_ref()==null and studio.get("_m02_tween")==null,"role exit frees actor and tween")
     check(studio.get("preview")==preview and studio.get("camera")==camera,"no second studio")
+    check((studio.call("_m02_web_snapshot") as Dictionary).is_empty(),"no stale M02 receipt on another role")
     studio.free()
     if failures==0:
         print("PASS M02 SHARED STUDIO: catalog, LODs, factions, animations and isolation")
