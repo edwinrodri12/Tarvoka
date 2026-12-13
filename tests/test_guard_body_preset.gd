@@ -111,7 +111,13 @@ func _preset_animation_matrix(actor:Node3D,inventory:Dictionary)->Dictionary:
         for kind in ["idle","move","aim","attack","capture","damage"]:
             for phase in [0.0,.375,1.0]:
                 for heading in [Vector2i(0,-1),Vector2i(1,0)]:
+                    # "damage" may itself advance the visual damage stage.
+                    # Establish the intended D0/D2 before every sample;
+                    # do not accidentally test later motions as a corpse.
+                    check(Family.set_damage(actor,stage) and Family.damage_stage(actor)==stage,"pose fixture damage")
                     check(Models.pose_model("line",actor,kind,phase,heading),"full preset pose "+kind)
+                    var expected_stage:int=maxi(stage,clampi(ceili(phase*4.0),0,4)) if kind=="damage" else stage
+                    check(Family.damage_stage(actor)==expected_stage,"visual damage transition")
                     var contact:Dictionary=_error(actor)
                     var wrist:float=float(contact.get("wrist",1.0))
                     var elbow:float=float(contact.get("elbow",1.0))

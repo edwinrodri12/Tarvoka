@@ -156,6 +156,21 @@ func _run()->void:
     check(refs.size()==39,"track real texture lifetime")
     var same:Dictionary=Battle.sync_selected_guard_body(candidate,"guard_0",0)
     check(same.get("accepted")==true and Body.part_evidence(actor)==inventory,"same selection does not allocate")
+    # Exercise both actual model rigs in identical visual actions. The
+    # subsequent cold-bank retirement must keep the current pose and damage.
+    var soldier:Node3D=actor.find_child("Infanteria_3D",true,false) as Node3D
+    check(is_instance_valid(soldier),"actual soldier rig")
+    for model in [actor,prior]:
+        check(Family.set_damage(model,2) and Models.pose_model("line",model,"hit_bullet",.5),"nonlethal impact")
+        var rig:Node3D=model.find_child("Infanteria_3D",true,false) as Node3D
+        check(absf(rig.rotation_degrees.z)>5.0 and Family.damage_stage(model)==2,"transient hit roll")
+        check(Models.pose_model("line",model,"move",.375) and absf(rig.rotation_degrees.z)<.001 and Family.damage_stage(model)==2,"move clears impact roll without healing")
+        check(Models.pose_model("line",model,"damage",1.0) and Family.damage_stage(model)==4 and is_equal_approx(rig.rotation_degrees.z,-74.0) and is_equal_approx(rig.position.y,-.22),"same-frame destruction")
+        check(Models.pose_model("line",model,"idle",0.0) and is_equal_approx(rig.rotation_degrees.z,-74.0),"destroyed state remains fallen")
+        # Reset only this test fixture for a living mid-action transfer.
+        check(Family.set_damage(model,2) and Models.pose_model("line",model,"attack",.375) and absf(rig.rotation_degrees.z)<.001,"living fixture resumes exact attack")
+    var attack_pose:Transform3D=soldier.transform
+    var damage_before:int=Family.damage_stage(actor)
     # Negative control: corrupted active bank must block the next allocation.
     var bank:Variant=actor.get_meta(Body.Toe.BANK)
     actor.set_meta(Body.Toe.BANK,{"rows":[]})
@@ -166,6 +181,8 @@ func _run()->void:
     bank=null
     var transferred:Dictionary=Battle.sync_selected_guard_body(candidate,"guard_2",0)
     check(transferred.get("accepted")==true and transferred.get("active")=="guard_2" and Body.mask(actor)==0 and Body.mask(next)==Body.FULL,"transfer selected finish")
+    var soldier_pose_verified:bool=_snapshot(actor)==_snapshot(prior) and soldier.transform==attack_pose and Family.damage_stage(actor)==damage_before
+    check(soldier_pose_verified,"retirement preserves live animation and damage")
     for key in Body.BANKS:check(not actor.has_meta(key),"retired bank removed")
     await process_frame
     await process_frame
@@ -195,7 +212,7 @@ func _run()->void:
     var file:FileAccess=FileAccess.open(BODY_OUT+"/receipt.json",FileAccess.WRITE)
     if file==null:check(false,"receipt")
     else:
-        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"report":report,"map":map_proof,"detached_view":view_proof,"retired_textures":retained,"tracked_textures":refs.size(),"parts":inventory.get("parts",[]).size(),"textures":inventory.get("unique_textures",-1),"failures":failures},"  "))
+        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"report":report,"map":map_proof,"detached_view":view_proof,"retired_textures":retained,"tracked_textures":refs.size(),"pose_preserved":soldier_pose_verified,"parts":inventory.get("parts",[]).size(),"textures":inventory.get("unique_textures",-1),"failures":failures},"  "))
         file.close()
     if failures==0:print("PASS GUARD SELECTED BODY BATTLE")
     quit(0 if failures==0 else 1)
