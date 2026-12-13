@@ -26,9 +26,19 @@ static func public_actor(scene: Node3D, id: String) -> Node3D:
         return null
     return actor
 
-static func capture(scene: Node3D, prior: Dictionary, order: Dictionary, viewer: int) -> Dictionary:
+static func _unique(state: Dictionary,id: String) -> Dictionary:
+    var found: Dictionary={}
+    for unit in state.get("units",[]):
+        if not unit is Dictionary or str(unit.get("id",""))!=id:
+            continue
+        if not found.is_empty():
+            return {}
+        found=unit
+    return found
+
+static func capture(scene: Node3D, prior: Dictionary, order: Dictionary, viewer: int, observed: bool=false) -> Dictionary:
     var result: Dictionary = {}
-    if not is_instance_valid(scene) or int(scene.get_meta("viewer",-1))!=viewer:
+    if not is_instance_valid(scene) or viewer not in [0,1] or int(scene.get_meta("viewer",-1))!=viewer:
         return result
     var kind := str(order.get("kind",""))
     if kind not in ["move","attack"]:
@@ -36,6 +46,14 @@ static func capture(scene: Node3D, prior: Dictionary, order: Dictionary, viewer:
     var ids := [str(order.get("unit_id",""))]
     if kind=="attack":
         ids.append(str(order.get("target_id","")))
+    var side: int=1-viewer if observed else viewer
+    var source: Dictionary=_unique(prior,ids[0])
+    if source.get("faction")!=side or int(source.get("hp",0))<=0:
+        return result
+    if kind=="attack":
+        var target: Dictionary=_unique(prior,ids[1])
+        if target.get("faction")!=1-side or int(target.get("hp",0))<=0 or ids[0]==ids[1]:
+            return result
     var participants: Dictionary = {}
     for unit in prior.get("units",[]):
         if not unit is Dictionary or str(unit.get("role",""))!="missile_boat":
@@ -46,17 +64,73 @@ static func capture(scene: Node3D, prior: Dictionary, order: Dictionary, viewer:
         var actor := public_actor(scene,id)
         if actor==null or actor.get_meta("cell",null)!=unit.get("pos") or int(actor.get_meta("faction",-1))!=int(unit.get("faction",-2)):
             continue
-        if id==ids[0] and int(unit.get("faction",-1))!=viewer:
+        if _unique(prior,id).is_empty() or (id==ids[0] and int(unit.get("faction",-1))!=side):
             continue
         participants[id]={"actor":actor,"hp":int(unit["hp"]),"cell":unit["pos"],"faction":int(unit["faction"])}
     if not participants.is_empty():
-        result={"kind":kind,"command":ids[0],"target":order.get("cell"),"viewer":viewer,"participants":participants}
+        result={"kind":kind,"command":ids[0],"defender":ids[1] if kind=="attack" else "","target":order.get("cell"),"viewer":viewer,"participants":participants,"observed":observed,"side":side}
     return result
+
+# Seal only the exact observable detailed-AI event and public participants.
+# Store a reference to the committed state plus scalar validation facts.
+static func seal_ai(captured: Dictionary,event: Dictionary,current: Dictionary) -> Dictionary:
+    if captured.is_empty() or not bool(captured.get("observed",false)):
+        return {}
+    var result: Variant=event.get("result")
+    if not result is Dictionary or result.get("valid")!=true or not is_same(result.get("state"),current) or current.get("faction")!=captured["side"]:
+        return {}
+    var kind: String=captured["kind"]
+    var id: String=captured["command"]
+    if event.get("kind")!=kind or event.get("unit_id")!=id or result.get("action")!=kind:
+        return {}
+    var expected: Dictionary={}
+    if kind=="move":
+        if result.get("unit_id")!=id or result.get("destination")!=captured["target"] or not captured["target"] is Vector2i:
+            return {}
+        var old: Dictionary=captured["participants"].get(id,{})
+        if old.is_empty():
+            return {}
+        var target: Vector2i=captured["target"]
+        var origin: Vector2i=old["cell"]
+        if absi(target.x-origin.x)+absi(target.y-origin.y)!=1:
+            return {}
+        expected[id]={"cell":target,"hp":old["hp"],"faction":old["faction"]}
+    else:
+        if result.get("attacker_id")!=id or result.get("defender_id")!=captured["defender"]:
+            return {}
+        if not result.get("damage") is int or not result.get("counter_damage") is int or result["damage"]<0 or result["counter_damage"]<0:
+            return {}
+        for participant in captured["participants"]:
+            var old: Dictionary=captured["participants"][participant]
+            var loss: int=result["counter_damage"] if participant==id else result["damage"]
+            if loss>int(old["hp"]):
+                return {}
+            expected[participant]={"cell":old["cell"],"hp":int(old["hp"])-loss,"faction":old["faction"]}
+    if not _expected_matches(expected,current):
+        return {}
+    return {"after":current,"captured":captured,"expected":expected}
+
+static func _expected_matches(expected: Dictionary,current: Dictionary) -> bool:
+    if expected.is_empty():
+        return false
+    for id in expected:
+        var unit: Dictionary=_unique(current,id)
+        var item: Dictionary=expected[id]
+        if unit.get("role")!="missile_boat" or unit.get("pos")!=item["cell"] or unit.get("faction")!=item["faction"] or unit.get("hp")!=item["hp"]:
+            return false
+    return true
+
+static func consume_ai(receipt: Dictionary,current: Dictionary,scene: Node3D,enabled: bool) -> Dictionary:
+    var saved: Dictionary=receipt.duplicate(false)
+    receipt.clear()
+    if not enabled or saved.is_empty() or not is_same(saved.get("after"),current) or not _expected_matches(saved.get("expected",{}),current):
+        return {}
+    return collect(saved["captured"],current,scene)
 
 # Called only after the original order confirmation returns committed.
 # Dead actors are detached before the old public scene is destroyed.
 static func collect(captured: Dictionary, after: Dictionary, scene: Node3D) -> Dictionary:
-    var result: Dictionary = {"actions":[],"wrecks":[]}
+    var result: Dictionary = {"actions":[],"wrecks":[],"after":after}
     if captured.is_empty() or not is_instance_valid(scene) or int(scene.get_meta("viewer",-1))!=int(captured.get("viewer",-2)):
         return result
     for unit in after.get("units",[]):
@@ -67,7 +141,7 @@ static func collect(captured: Dictionary, after: Dictionary, scene: Node3D) -> D
         if old.is_empty() or int(unit.get("faction",-2))!=int(old["faction"]):
             continue
         var actor := public_actor(scene,id)
-        if actor==null or actor!=old["actor"]:
+        if actor==null or actor!=old["actor"] or _unique(after,id).is_empty():
             continue
         var hp := int(unit.get("hp",-1))
         var cell: Variant = unit.get("pos")
@@ -84,10 +158,12 @@ static func collect(captured: Dictionary, after: Dictionary, scene: Node3D) -> D
             var translate: bool = absi(heading.x)+absi(heading.y)==1
             for p in [origin,cell]:
                 translate = translate and public_cell(scene,p) and str(cells.get(p,{}).get("kind",""))=="water"
-            result["actions"].append({"id":id,"kind":"move","cell":cell,"faction":old["faction"],"origin":origin,"heading":heading,"translate":translate})
+            if bool(captured.get("observed",false)) and not translate:
+                continue
+            result["actions"].append({"id":id,"kind":"move","cell":cell,"faction":old["faction"],"origin":origin,"heading":heading,"translate":translate,"observed":captured.get("observed",false),"viewer":captured["viewer"]})
         elif captured["kind"]=="attack" and cell==old["cell"]:
             if id==captured["command"]:
-                result["actions"].append({"id":id,"kind":"attack","cell":cell,"faction":old["faction"]})
+                result["actions"].append({"id":id,"kind":"attack","cell":cell,"faction":old["faction"],"observed":captured.get("observed",false),"viewer":captured["viewer"]})
             if hp<int(old["hp"]):
                 result["actions"].append({"id":id,"kind":"impact","cell":cell,"faction":old["faction"]})
     return result
@@ -100,8 +176,16 @@ func play(action: Dictionary) -> bool:
         return false
     if actor.get_meta("cell",null)!=action.get("cell") or int(actor.get_meta("faction",-1))!=int(action.get("faction",-2)):
         return false
-    if kind!="impact" and int(actor.get_meta("faction",-1))!=int(scene.get_meta("viewer",-2)):
+    var viewer: int=int(scene.get_meta("viewer",-2))
+    if viewer not in [0,1]:
         return false
+    if kind!="impact":
+        var observed: bool=bool(action.get("observed",false))
+        var allowed: int=1-viewer if observed else viewer
+        if int(actor.get_meta("faction",-1))!=allowed or (observed and action.get("viewer")!=viewer):
+            return false
+        if observed and kind=="move" and (not bool(action.get("translate",false)) or not public_cell(scene,action.get("origin"))):
+            return false
     for existing in _effects:
         if existing["actor"]==actor and existing["kind"]==kind:
             return false
