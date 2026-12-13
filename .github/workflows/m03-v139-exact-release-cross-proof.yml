@@ -1,0 +1,49 @@
+name: TARVOKA isolated M03 V1.39 exact release cross proof
+on:
+  push:
+    branches: [qa/m03-v139-exact-release-cross-proof-20261212]
+    paths: ['.github/workflows/m03-v139-exact-release-cross-proof.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Replay four exact predeployment artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m03-v139-exact-release
+          python3 -B tools/download_m03_archive.py "$REPO" 16653445542 fbd8f301a1e0a3a4aa00419e04328453470db866b8357a6762e77d87559308c0 /tmp/m03-native.zip
+          python3 -B tools/download_m03_archive.py "$REPO" 16653973329 fcd4e7e194d0915fbddc519c2d5c3aafc9d4d4db4b6e6c681f6ad6e8073b79e5 /tmp/m03-browser.zip
+          python3 -B tools/download_m03_archive.py "$REPO" 16653913579 d120d94cdee84d15810ff72be7ab4be69b2819b2d33c3cb60723721fda418f21 /tmp/m03-review.zip
+          python3 -B tools/download_m03_archive.py "$REPO" 16654221732 03f8dfbd4afc028181dbab79383cd41c8b8d033748f4ef5b9a9f95c7b12eeb9b /tmp/m03-touch.zip
+          python3 -B tools/recover_m03_review_bundle.py --review /tmp/m03-review.zip --review-sha d120d94cdee84d15810ff72be7ab4be69b2819b2d33c3cb60723721fda418f21 --browser /tmp/m03-browser.zip --browser-sha fcd4e7e194d0915fbddc519c2d5c3aafc9d4d4db4b6e6c681f6ad6e8073b79e5 --touch /tmp/m03-touch.zip --touch-sha 03f8dfbd4afc028181dbab79383cd41c8b8d033748f4ef5b9a9f95c7b12eeb9b --output /tmp/m03-exact-pages-wrapper.zip | tee build/qa/m03-v139-exact-release/mobile.json
+          python3 -B tools/review_m03_cross_proof.py /tmp/m03-native.zip /tmp/m03-browser.zip --candidate 4946be7bcc3d5abde3c7bef9cb4ecc00e391e5cd --bundle /tmp/m03-exact-pages-wrapper.zip | tee build/qa/m03-v139-exact-release/cross-proof.json
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          p=Path('build/qa/m03-v139-exact-release')
+          m=json.loads((p/'mobile.json').read_text())
+          c=json.loads((p/'cross-proof.json').read_text())
+          assert m['source_commit']==c['candidate']==c['native_checkout']=='4946be7bcc3d5abde3c7bef9cb4ecc00e391e5cd'
+          assert m['revision']=='V1.39' and c['revision']=='1.39'
+          assert c['verified_bundle_sha256']==m['bundle_sha256']
+          assert c['native_states']==135 and c['native_frames']==24 and c['browser']['cases']==4
+          assert m['mobile']['frames']==14 and m['mobile']['input']['trusted_events']==40 and m['mobile']['exact_restorations']==6
+          print('PASS exact V1.39 release cross proof: actual native, WebGL, retained PCK and mobile action archive')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-v139-exact-release-cross-proof
+          path: build/qa/m03-v139-exact-release/
+          if-no-files-found: warn
+          retention-days: 14
