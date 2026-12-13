@@ -1,10 +1,11 @@
 extends RefCounted
 ## M02 original fictional naval game model; all dimensions are artistic units.
 ## Independent candidate: no simulation rules or shared Studio changes.
-const REVISION: String = "1.2.0"
+const REVISION: String = "1.2.1"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const FLAG: String = "m02_art_revision"
 static var _meshes: Dictionary = {}
+static var _contacts: Dictionary = {}
 
 static func lod_for(detail: int) -> int:
     return 13 if detail >= 13 else (8 if detail >= 8 else 6)
@@ -80,6 +81,9 @@ static func _loft(key: String, rows: Array) -> ArrayMesh:
 static func _surface_point(support: Mesh, u: float, v: float, side: int) -> Vector3:
     var start := Vector3(u,v,-3.0) if side==0 else Vector3(side*2.0,v,u)
     var direction := Vector3.BACK if side==0 else Vector3(-side,0,0)
+    if side==2:
+        start=Vector3(u,3.0,v)
+        direction=Vector3.DOWN
     var faces := support.get_faces()
     var best := INF
     var result := Vector3(INF,INF,INF)
@@ -97,6 +101,8 @@ static func _panel(key: String, support: Mesh, side: int, bounds: Rect2, columns
     if _meshes.has(key):
         return _meshes[key] as ArrayMesh
     var outward := Vector3.FORWARD if side==0 else Vector3(side,0,0)
+    if side==2:
+        outward=Vector3.UP
     var front: Array[Vector3] = []
     var back: Array[Vector3] = []
     for y in range(rows+1):
@@ -136,7 +142,7 @@ static func _panel(key: String, support: Mesh, side: int, bounds: Rect2, columns
         var b := perimeter[(i+1)%perimeter.size()]
         var rim := (front[b]-front[a]).cross(outward)
         # Front panels use x/y coordinates, side panels z/y; their winding differs.
-        if side==1 or side==0:
+        if side==1 or side==0 or side==2:
             rim = -rim
         _tri(s,front[a],back[a],back[b],rim)
         _tri(s,front[a],back[b],front[b],rim)
@@ -151,6 +157,27 @@ static func _fitted_part(parent: Node3D, label: String, key: String, support: Me
         return
     var part := _part(parent,label,mesh,mat)
     part.set_meta("m02_fitted_panel",true)
+
+# Contact is sampled around the entire circular post footprint, not just
+# its centre. Cached per artistic variant, so fleets never repeat ray work.
+static func _rail_foot(key: String,hull: Mesh,deck: Mesh,x: float,z: float) -> float:
+    if _contacts.has(key):
+        return float(_contacts[key])
+    var lowest:=INF
+    for offset in [Vector2.ZERO,Vector2(0.023,0),Vector2(-0.023,0),Vector2(0,0.023),Vector2(0,-0.023)]:
+        var hull_hit:=_surface_point(hull,x+offset.x,z+offset.y,2)
+        var deck_hit:=_surface_point(deck,x+offset.x,z+offset.y,2)
+        var top: float=-INF
+        if hull_hit.is_finite():
+            top=hull_hit.y
+        if deck_hit.is_finite():
+            top=maxf(top,deck_hit.y)
+        if not is_finite(top):
+            push_error("M02 unsupported rail post: "+key)
+            return NAN
+        lowest=minf(lowest,top)
+    _contacts[key]=lowest-0.008
+    return float(_contacts[key])
 
 static func _node(parent: Node3D, label: String, at: Vector3 = Vector3.ZERO) -> Node3D:
     var n := Node3D.new()
@@ -225,7 +252,7 @@ static func build(faction: int = -1, detail: int = 13) -> Node3D:
         hull_rows.insert(4,[0.03,0.83,-0.28,0.50])
         hull_rows.insert(hull_rows.size()-1,[2.03,0.62,-0.08,0.45])
     var hull := _part(body,"Hull",_loft("hull:%d"%lod,hull_rows),paint)
-    _part(body,"Deck",_loft("deck",[[-2.18,0.14,0.59,0.66],[-1.52,0.49,0.53,0.60],[-0.65,0.70,0.48,0.55],[1.85,0.59,0.44,0.49],[2.08,0.49,0.43,0.48]]),deck)
+    var deck_part := _part(body,"Deck",_loft("deck",[[-2.18,0.14,0.59,0.66],[-1.52,0.49,0.53,0.60],[-0.65,0.70,0.48,0.55],[1.85,0.59,0.44,0.49],[2.08,0.49,0.43,0.48]]),deck)
     var cabin := _node(body,"Bridge")
     var bridge := _part(cabin,"Superstructure",_loft("bridge",[[-1.25,0.30,0.50,0.93],[-0.92,0.48,0.50,1.25],[-0.13,0.49,0.50,1.27],[0.38,0.38,0.50,0.90]]),paint)
     _part(cabin,"Roof",_loft("roof",[[-0.96,0.38,1.18,1.28],[-0.17,0.46,1.20,1.32],[0.23,0.34,1.11,1.21]]),steel)
@@ -254,10 +281,17 @@ static func build(faction: int = -1, detail: int = 13) -> Node3D:
     if lod==13:
         for side in [-1,1]:
             for i in range(4):
-                _box(body,"DeckSeam_%d_%d"%[side,i],Vector3(side*0.50,0.555,-0.74+i*0.38),Vector3(0.12,0.025,0.025),steel)
+                var x: float=side*0.50
+                var z: float=-0.74+i*0.38
+                _fitted_part(body,"DeckSeam_%d_%d"%[side,i],"deck-seam:%d:%d"%[side,i],deck_part.mesh,2,Rect2(x-0.06,z-0.0125,0.12,0.025),2,1,steel)
             for i in range(3):
-                _rod(body,"RailPost_%d_%d"%[side,i],Vector3(side*0.56,0.67,1.32+i*0.25),0.023,0.27,steel,lod)
-            _box(body,"Rail_%d"%side,Vector3(side*0.56,0.80,1.57),Vector3(0.042,0.042,0.55),steel)
+                var x: float=side*0.50
+                var z: float=1.32+i*0.25
+                var foot: float=_rail_foot("rail:%d:%d"%[side,i],hull.mesh,deck_part.mesh,x,z)
+                if is_finite(foot):
+                    var top: float=0.805
+                    _rod(body,"RailPost_%d_%d"%[side,i],Vector3(x,(top+foot)*0.5,z),0.023,top-foot,steel,lod)
+            _box(body,"Rail_%d"%side,Vector3(side*0.50,0.80,1.57),Vector3(0.042,0.042,0.55),steel)
             for i in range(3):
                 _box(cabin,"VentSlat_%d_%d"%[side,i],Vector3(side*0.37,0.79+i*0.055,0.28),Vector3(0.04,0.028,0.19),dark)
         _fitted_part(cabin,"FrontDivider","front-divider",bridge.mesh,0,Rect2(-0.019,0.98,0.038,0.18),1,1,steel)
@@ -311,7 +345,7 @@ static func repaint(root: Node3D, faction: int) -> bool:
     return true
 
 static func pose(root: Node3D, action: String, progress: float, stage: int = 0) -> bool:
-    if not has_model(root) or not action in ["idle","move","attack","impact","sink"]:
+    if not has_model(root) or not is_finite(progress) or not action in ["idle","move","attack","impact","sink"]:
         return false
     var t := clampf(progress,0.0,1.0)
     var d := clampi(stage,0,4)
