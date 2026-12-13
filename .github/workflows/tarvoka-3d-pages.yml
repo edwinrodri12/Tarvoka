@@ -7,6 +7,10 @@ on:
       - "scripts/ui/A01Recon*.gd"
       - "tests/test_a01_recon_*.gd"
       - "scripts/ui/A02FpvArtV1.gd"
+      - "scripts/ui/M02MissileBoatV1.gd"
+      - "scripts/ui/M02BattleActionsV1.gd"
+      - "tests/test_m02_shared_studio.gd"
+      - "tools/check_m02_studio.cjs"
       - "scripts/ui/A08BomberV1.gd"
       - "scripts/ui/A08InspectionFinishV110.gd"
       - "scripts/ui/A08ExhaustInspectionReview.gd"
@@ -350,6 +354,10 @@ on:
       - "scripts/ui/A01Recon*.gd"
       - "tests/test_a01_recon_*.gd"
       - "scripts/ui/A02FpvArtV1.gd"
+      - "scripts/ui/M02MissileBoatV1.gd"
+      - "scripts/ui/M02BattleActionsV1.gd"
+      - "tests/test_m02_shared_studio.gd"
+      - "tools/check_m02_studio.cjs"
       - "scripts/ui/A08BomberV1.gd"
       - "scripts/ui/A08InspectionFinishV110.gd"
       - "scripts/ui/A08ExhaustInspectionReview.gd"
@@ -663,6 +671,17 @@ jobs:
           copy_infantry_dependency InfantryGuardShoulderReview.gd InfantryGuardGripReview.gd
           copy_infantry_dependency Battle3DMapView.gd InfantryEngineerBattleIndexController.gd
           copy_infantry_dependency InfantryEngineerBattleIndexController.gd InfantryEngineerLod8IndexReview.gd
+          # M02 must be copied with the same source as the shared factory and
+          # tactical terrain adapter; older snapshots have no M02 dependency.
+          if grep -Fq 'res://scripts/ui/M02MissileBoatV1.gd' scripts/ui/UnitModels3D.gd; then
+            for item in M02MissileBoatV1.gd M02BattleActionsV1.gd; do
+              test -s "hq-android-v15/scripts/ui/$item"
+              cp "hq-android-v15/scripts/ui/$item" "scripts/ui/$item"
+              cmp -s "hq-android-v15/scripts/ui/$item" "scripts/ui/$item"
+            done
+            test -s hq-android-v15/tools/check_m02_studio.cjs
+            test -s hq-android-v15/tools/check_a08_shared_webgl.cjs
+          fi
           # A08 must come from the identical source as its shared factory.
           if grep -Fq "res://scripts/ui/A08BomberV1.gd" scripts/ui/UnitModels3D.gd; then
             test -s hq-android-v15/scripts/ui/A08BomberV1.gd
@@ -4189,6 +4208,13 @@ jobs:
                   info["guard_pointer_replay_sha256"] = hashlib.sha256(pointer_replay.read_bytes()).hexdigest()
           else:
               assert 'func _guard_entry_evidence()' not in adapter_text, 'Missing required Guard provenance receipt'
+          m02_source = Path('scripts/ui/M02MissileBoatV1.gd')
+          if m02_source.is_file() and 'res://scripts/ui/M02MissileBoatV1.gd' in Path('scripts/ui/UnitModels3D.gd').read_text():
+              m02_revision = re.search(r'const REVISION: String = "([0-9.]+)"', m02_source.read_text())
+              assert m02_revision and 'func _m02_web_snapshot()' in Path('scripts/ui/BastionStudioAdapter.gd').read_text()
+              assert m02_source.read_bytes() == Path('hq-android-v15/scripts/ui/M02MissileBoatV1.gd').read_bytes()
+              info['m02_revision'] = m02_revision.group(1)
+              info['m02_source_sha256'] = hashlib.sha256(m02_source.read_bytes()).hexdigest()
           (root / 'studio-version.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
           viewer = root / 'index.html'
           page = viewer.read_text(encoding='utf-8')
@@ -4203,6 +4229,7 @@ jobs:
               + ' · <a style="color:inherit" href="?unidad=destroyer" aria-label="Revisar destructor naval en el mismo visor">Destructor</a>'
               + ' · <a style="color:inherit" href="?unidad=patrol" aria-label="Revisar patrullero naval en el mismo visor">M01 Patrullero V' + html.escape(patrol_revision) + '</a>'
               + (' · <a style="color:inherit" href="?unidad=m07" aria-label="Revisar M07 buque de desembarco en el mismo visor">M07 Desembarco ' + html.escape(info['m07']) + '</a>' if 'm07' in info else '')
+              + (' · <a style="color:inherit" href="?unidad=m02" aria-label="Revisar M02 lancha misilera en el mismo visor">M02 Lancha V' + html.escape(info['m02_revision']) + '</a>' if 'm02_revision' in info else '')
               + (' · <a style="color:inherit" href="?unidad=m03" aria-label="Revisar M03 corbeta en el mismo visor">M03 Corbeta ' + html.escape(info['m03']) + '</a>' if 'm03' in info else '')
               + (' · <a style="color:inherit" href="?unidad=a07" aria-label="Revisar A07 en el mismo visor">A07 ' + html.escape(info['a07']) + '</a>' if 'a07' in info else '')
               + (' · <a style="color:inherit" href="?unidad=a08" aria-label="Revisar A08 en el mismo visor">A08 ' + html.escape(info['a08']) + '</a>' if 'a08' in info else '')
@@ -6036,6 +6063,39 @@ jobs:
           name: tarvoka-m01-v121-webgl
           path: build/qa/patrol-browser/
           if-no-files-found: warn
+          retention-days: 14
+
+      - name: Verify M02 in the exact shared WebGL package before publication
+        shell: bash
+        env:
+          EXPECTED_SOURCE: ${{ steps.studio_identity.outputs.source_commit }}
+          EXPECTED_BUNDLE: ${{ steps.studio_identity.outputs.bundle_sha256 }}
+          M02_STUDIO_BASE: http://127.0.0.1:8142/
+        run: |
+          set -euo pipefail
+          if ! grep -Fq '"m02_revision"' build/web/studio-version.json; then
+            if grep -Fq 'res://scripts/ui/M02MissileBoatV1.gd' scripts/ui/UnitModels3D.gd; then exit 1; fi
+            exit 0
+          fi
+          test -s hq-android-v15/tools/check_m02_studio.cjs
+          node --check hq-android-v15/tools/check_m02_studio.cjs
+          npm install --no-save playwright-core pngjs
+          mkdir -p build/qa/m02-browser
+          python3 -m http.server 8142 --bind 127.0.0.1 --directory build/web >/tmp/m02-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 20); do curl -fsS http://127.0.0.1:8142/studio-version.json >/dev/null && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8142/studio-version.json >/dev/null
+          node hq-android-v15/tools/check_m02_studio.cjs | tee build/qa/m02-browser/browser.log
+          grep -F 'PASS M02 REAL SHARED WEBGL' build/qa/m02-browser/browser.log
+          test -s build/qa/m02-browser/receipt.json
+      - name: Archive M02 real shared viewer evidence
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-m02-shared-webgl
+          path: build/qa/m02-browser/
+          if-no-files-found: ignore
           retention-days: 14
 
       - name: Upload GitHub Pages web site
