@@ -8,6 +8,9 @@ on:
       - 'tests/test_guard_selected_body_battle.gd'
       - '.github/workflows/guard-selected-body-battle-qa.yml'
   workflow_dispatch:
+concurrency:
+  group: guard-selected-body-battle-${{ github.ref }}
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
@@ -20,7 +23,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip python3-pil
           curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
           unzip -q /tmp/godot.zip -d /tmp
           chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
@@ -38,12 +41,25 @@ jobs:
           sha256sum -c build/qa/guard-selected-body-battle/source.sha256
           python3 - <<'PY'
           import json, os
+          from PIL import Image,ImageChops
           from pathlib import Path
           p=Path('build/qa/guard-selected-body-battle')
           r=json.loads((p/'receipt.json').read_text())
           assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
           assert r['report']['guard_selected_body_count']==1 and r['report']['guard_selected_body_rejected']==0
           assert r['parts']==29 and r['textures']==39
+          proof=r['map']
+          assert proof['exact_restore'] is True and proof['outside_actor']==0 and proof['changed_pixels']>=64
+          a,b,c=[Image.open(p/n).convert('RGBA') for n in ('map_face.png','map_body.png','map_restored.png')]
+          assert a.size==b.size==c.size==(640,400) and a.tobytes()==c.tobytes()
+          delta=ImageChops.difference(a,b).split()
+          mask=delta[0]
+          for channel in delta[1:]:mask=ImageChops.lighter(mask,channel)
+          assert sum(mask.histogram()[1:])==proof['changed_pixels']
+          assert list(mask.getbbox())==proof['changed_bbox']
+          x0,y0,x1,y1=proof['actor_bbox']
+          x2,y2,x3,y3=mask.getbbox()
+          assert x0<=x2<x3<=x1 and y0<=y2<y3<=y1
           assert r['report']['detailed']==8 and r['report']['visible']==9 and r['report']['hidden_enemies']==1
           PY
       - uses: actions/upload-artifact@v4

@@ -2,6 +2,80 @@ extends "res://tests/test_guard_face_battle.gd"
 const Body=preload("res://scripts/ui/InfantryGuardBodyPreset.gd")
 const BODY_OUT="res://build/qa/guard-selected-body-battle"
 
+func _body_map_frame(view:SubViewport,label:String)->PackedByteArray:
+    for i in range(2):
+        await process_frame
+        await RenderingServer.frame_post_draw
+    var image:Image=view.get_texture().get_image()
+    if image==null or image.is_empty():return PackedByteArray()
+    image.convert(Image.FORMAT_RGBA8)
+    check(image.get_size()==Vector2i(640,400) and image.save_png(BODY_OUT+"/"+label+".png")==OK,"actual map capture "+label)
+    return image.get_data()
+
+func _body_public_map()->Dictionary:
+    var state:Dictionary=Context.make_state(0,Biomes.TEMPERATE)
+    state["units"]=[Roles.make_unit("guard_art",0,Vector2i(3,3),"line")]
+    for y in range(2,5):
+        for x in range(2,5):state["terrain"][y][x]="plain"
+    state["visual_factions"]={"0":Style.FACTIONS[5]["key"],"1":Style.FACTIONS[0]["key"]}
+    var saved:Dictionary=state.duplicate(true)
+    var baseline:Node3D=Battle.build(state,"guard_art",0,true,true,true,true,true)
+    var candidate:Node3D=Battle.build(state,"guard_art",0,true,true,true,true,true,true)
+    if baseline==null or candidate==null:
+        check(false,"public selected body map build")
+        if baseline!=null:baseline.free()
+        if candidate!=null:candidate.free()
+        return {}
+    var view:=SubViewport.new()
+    view.size=Vector2i(640,400)
+    view.own_world_3d=true
+    view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+    root.add_child(view)
+    var world:=WorldEnvironment.new()
+    var env:=Environment.new()
+    env.background_mode=Environment.BG_COLOR
+    env.background_color=Color("#263f50")
+    env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
+    env.ambient_light_color=Color("#dce8ef")
+    env.ambient_light_energy=.55
+    world.environment=env
+    view.add_child(world)
+    var light:=DirectionalLight3D.new()
+    light.rotation_degrees=Vector3(-56,-36,0)
+    light.light_energy=1.0
+    view.add_child(light)
+    var camera:=Camera3D.new()
+    camera.projection=Camera3D.PROJECTION_ORTHOGONAL
+    camera.size=4.2
+    view.add_child(camera)
+    var focus:Vector3=Battle.world_at(Vector2i(3,3))+Vector3(0,1,0)
+    camera.position=focus+Vector3(2,2.5,-5)
+    camera.look_at(focus)
+    camera.current=true
+    view.add_child(baseline)
+    view.add_child(candidate)
+    var a:Node3D=baseline.get_node_or_null("Unidad3D_guard_art") as Node3D
+    var b:Node3D=candidate.get_node_or_null("Unidad3D_guard_art") as Node3D
+    if a==null or b==null:
+        check(false,"actual public selected Guard");view.free();return {}
+    check(Body.mask(a)==0 and Body.mask(b)==Body.FULL and _geometry(b)==Vector2i(68,5720),"public factory forwards selected option")
+    candidate.hide()
+    var rect_a:Rect2i=_project_actor(a,camera,view.size)
+    var before:PackedByteArray=await _body_map_frame(view,"map_face")
+    baseline.hide()
+    candidate.show()
+    var rect_b:Rect2i=_project_actor(b,camera,view.size)
+    var after:PackedByteArray=await _body_map_frame(view,"map_body")
+    var proof:Dictionary=_map_raster(before,after,view.size,rect_a.merge(rect_b))
+    check(_map_gate(proof),"localized map raster "+str(proof))
+    check(Body.toggle(b) and Body.mask(b)==0,"public map restore")
+    var restored:PackedByteArray=await _body_map_frame(view,"map_restored")
+    check(before==restored and not restored.is_empty(),"public map exact RGBA restoration")
+    check(state==saved,"public map state read-only")
+    proof["exact_restore"]=before==restored and not restored.is_empty()
+    view.free()
+    return proof
+
 func _run()->void:
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(BODY_OUT))==OK,"output")
     var fixture:Dictionary=_fixture()
@@ -48,10 +122,11 @@ func _run()->void:
     check(no_face["guard_selected_body_count"]==0,"prerequisite preserved")
     parent.free()
     check(fixture==saved,"no simulation mutation")
+    var map_proof:Dictionary=await _body_public_map()
     var file:FileAccess=FileAccess.open(BODY_OUT+"/receipt.json",FileAccess.WRITE)
     if file==null:check(false,"receipt")
     else:
-        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"report":report,"parts":inventory.get("parts",[]).size(),"textures":inventory.get("unique_textures",-1),"failures":failures},"  "))
+        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"report":report,"map":map_proof,"parts":inventory.get("parts",[]).size(),"textures":inventory.get("unique_textures",-1),"failures":failures},"  "))
         file.close()
     if failures==0:print("PASS GUARD SELECTED BODY BATTLE")
     quit(0 if failures==0 else 1)
