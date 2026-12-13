@@ -41,6 +41,8 @@ const SPECS := {
     "step_urban":[0.22,150.0,0.40,0.40,680.0,16.0,1,0.0,false],
     "step_snow":[0.28,87.0,0.83,0.15,0.0,10.0,1,0.0,false],
     "step_mud":[0.30,67.0,0.65,0.30,0.0,9.0,1,0.0,false],
+    "step_sand":[0.29,74.0,0.78,0.16,0.0,13.0,1,0.0,false],
+    "step_gravel":[0.30,118.0,0.70,0.26,720.0,18.0,3,0.052,false],
     "engine_wheeled":[1.8,83.0,0.20,0.72,166.0,1.0,1,0.0,true],
     "engine_tracked":[1.8,52.0,0.34,0.85,208.0,1.0,1,0.0,true],
     "rotor_light":[1.8,28.0,0.37,0.75,112.0,1.0,1,0.0,true],
@@ -56,6 +58,9 @@ const SPECS := {
     "thunder":[3.3,31.0,0.70,0.85,67.0,1.25,3,0.39,false],
     "wind":[3.0,65.0,0.78,0.05,0.0,1.0,1,0.0,true],
     "waves":[3.0,45.0,0.78,0.07,0.0,1.0,1,0.0,true],
+    "forest_air":[5.0,80.0,0.85,0.02,0.0,1.0,1,0.0,true],
+    "urban_air":[5.0,50.0,0.80,0.02,0.0,1.0,1,0.0,true],
+    "desert_air":[5.0,60.0,0.85,0.02,0.0,1.0,1,0.0,true],
     "ramp":[0.74,74.0,0.34,0.42,370.0,4.0,2,0.32,false],
     "reload":[0.46,160.0,0.44,0.24,1050.0,18.0,3,0.13,false],
     "repair":[0.66,115.0,0.40,0.36,760.0,13.0,4,0.15,false],
@@ -133,7 +138,7 @@ static func clip(cue: String) -> AudioStreamWAV:
     var prev: float = 0.0
     var transient: float=0.0
     var looped: bool = bool(p[8])
-    var environmental: bool = cue in ["rain","snow_wind","wind","waves","fire_loop"]
+    var environmental: bool = cue in ["rain","snow_wind","wind","waves","fire_loop","forest_air","urban_air","desert_air"]
     # Extend the source past the loop boundary, then splice that continuation
     # into the start. No periodic fade-to-silence or motor speed fluctuation.
     var seam: int=int(0.055*RATE) if looped else 0
@@ -173,6 +178,17 @@ static func clip(cue: String) -> AudioStreamWAV:
                 elif cue=="waves":
                     var breaker: float=pow(0.5+0.5*sin(cycle-PI*0.5),1.7)
                     value=(0.08*raw+0.75*low+0.8*slow)*(0.18+0.82*breaker)+0.11*bright*breaker
+                elif cue=="forest_air":
+                    # Irregular foliage rustle, without artificial bird calls.
+                    var flutter: float=0.58+0.22*sin(cycle*3.0)+0.16*sin(cycle*7.0+0.9)
+                    value=(0.08*raw+0.55*mid+0.42*low)*flutter+0.26*slow
+                elif cue=="urban_air":
+                    # Distant non-identifying air/ventilation bed, no traffic events.
+                    var hum: float=0.09*sin(TAU*50.0*t)+0.035*sin(TAU*100.0*t)
+                    value=(0.04*raw+0.40*low+0.80*slow)*(0.82+0.18*sin(cycle))+hum
+                elif cue=="desert_air":
+                    var gust: float=0.35+0.65*pow(0.5+0.5*sin(cycle*2.0+0.3),1.5)
+                    value=(0.06*raw+0.44*mid+0.54*low+0.34*slow)*gust
                 else:
                     value=(0.07*raw+0.72*low+0.72*slow)*swell
             else:

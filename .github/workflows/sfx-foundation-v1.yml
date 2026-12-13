@@ -6,6 +6,7 @@ on:
       - 'scripts/ui/TouchBoard.gd'
       - 'tests/test_sfx_foundation_v1.gd'
       - 'tests/capture_sfx_native_studio.gd'
+      - 'tests/capture_sfx_native_wrecks.gd'
       - 'tests/test_sfx_native_controls.gd'
       - 'tests/test_sfx_live_battle.gd'
       - 'tests/test_sfx_native_wrecks.gd'
@@ -34,7 +35,7 @@ concurrency:
 jobs:
   sfx:
     runs-on: ubuntu-22.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         id: sfx_checkout
@@ -47,6 +48,12 @@ jobs:
           curl -fL --retry 3 -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
           unzip -q /tmp/godot.zip -d /tmp
           chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Install real renderer for tactical scene contracts
+        id: tactical_renderer
+        if: always() && steps.godot_download.outcome == 'success'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb libgl1-mesa-dri
       - name: Import project for native contracts
         id: godot_import
         if: always() && steps.godot_download.outcome == 'success'
@@ -69,19 +76,23 @@ jobs:
           grep -F 'SFX native controls: failures=0' /tmp/sfx-controls.log
           if grep -E 'SCRIPT ERROR:|ERROR:' /tmp/sfx-controls.log; then exit 1; fi
       - name: Public live battle ownership and native G11/G13 timing
-        if: always() && steps.godot_import.outcome == 'success'
+        if: always() && steps.godot_import.outcome == 'success' && steps.tactical_renderer.outcome == 'success'
         shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
         run: |
           set -euo pipefail
-          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_sfx_live_battle.gd 2>&1 | tee /tmp/sfx-live.log
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' /tmp/Godot_v4.3-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 960x540 --script res://tests/test_sfx_live_battle.gd 2>&1 | tee /tmp/sfx-live.log
           grep -F 'SFX live battle: failures=0' /tmp/sfx-live.log
           if grep -E 'SCRIPT ERROR:|ERROR:' /tmp/sfx-live.log; then exit 1; fi
       - name: Actual naval and aircraft wreck clocks
-        if: always() && steps.godot_import.outcome == 'success'
+        if: always() && steps.godot_import.outcome == 'success' && steps.tactical_renderer.outcome == 'success'
         shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
         run: |
           set -euo pipefail
-          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_sfx_native_wrecks.gd 2>&1 | tee /tmp/sfx-wrecks.log
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' /tmp/Godot_v4.3-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 960x540 --script res://tests/test_sfx_native_wrecks.gd 2>&1 | tee /tmp/sfx-wrecks.log
           grep -F 'SFX native wrecks: failures=0' /tmp/sfx-wrecks.log
           if grep -E 'SCRIPT ERROR:|ERROR:' /tmp/sfx-wrecks.log; then exit 1; fi
       - name: Compare native engine PCM to offline reference
@@ -159,6 +170,48 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: tarvoka-native-sfx-movies
+          path: |
+            qa_sfx_movies/*.mp4
+            qa_sfx_movies/*.log
+          if-no-files-found: warn
+
+  native-wreck-movies:
+    # Distinct tactical destruction captures, not Studio pose previews.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tactical capture renderer and Godot
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb ffmpeg libgl1-mesa-dri
+          curl -fL --retry 3 -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --editor --import --quit
+      - name: Capture actual tactical destruction clocks and mixer
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          set -euo pipefail
+          mkdir -p qa_sfx_movies
+          failures=0
+          for role in patrol corvette landing_ship fighter bomber; do
+            if bash tools/capture_sfx_clip.sh /tmp/Godot_v4.3-stable_linux.x86_64 "$role" tactical_wreck "${role}_tactical_wreck" res://tests/capture_sfx_native_wrecks.gd; then
+              echo "PASS tactical wreck clip $role"
+            else
+              echo "::error::Native wreck capture failed: $role"
+              failures=$((failures+1))
+            fi
+          done
+          test "$failures" -eq 0
+      - name: Upload tactical destruction audiovisual evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-native-sfx-tactical-wreck-movies
           path: |
             qa_sfx_movies/*.mp4
             qa_sfx_movies/*.log

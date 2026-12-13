@@ -146,6 +146,8 @@ func bind_confirmed_sfx(audio: Node, owner: Control) -> void:
 
 func _exit_tree() -> void:
     _sfx_lease.cancel()
+    for entry in _wrecks:
+        _cancel_wreck_audio(entry)
 
 func advance(delta: float) -> void:
     _sfx_lease.live()
@@ -238,9 +240,11 @@ func take_wrecks_for_refresh() -> Array[Dictionary]:
     for entry in _wrecks:
         var reference: Variant=entry.get("model")
         if not is_instance_valid(reference):
+            _cancel_wreck_audio(entry)
             continue
         var wreck: Node3D=reference as Node3D
         if wreck==null or wreck.is_queued_for_deletion() or wreck.get_parent()!=scene:
+            _cancel_wreck_audio(entry)
             continue
         scene.remove_child(wreck)
         carried.append(entry)
@@ -284,6 +288,10 @@ func resume_wreck(entry: Dictionary) -> bool:
 func wreck_count() -> int:
     return _wrecks.size()
 
+func _cancel_wreck_audio(entry: Dictionary) -> void:
+    if entry.has("sfx_wreck"):
+        entry["sfx_wreck"].cancel()
+
 func advance_wrecks(delta: float) -> void:
     if not is_finite(delta) or delta<0.0:
         return
@@ -291,10 +299,12 @@ func advance_wrecks(delta: float) -> void:
         var entry: Dictionary=_wrecks[i]
         var reference: Variant=entry["model"]
         if not is_instance_valid(reference):
+            _cancel_wreck_audio(entry)
             _wrecks.remove_at(i)
             continue
         var wreck: Node3D=reference as Node3D
         if wreck==null or wreck.is_queued_for_deletion():
+            _cancel_wreck_audio(entry)
             _wrecks.remove_at(i)
             continue
         var previous: float=float(entry["elapsed"])
@@ -306,9 +316,19 @@ func advance_wrecks(delta: float) -> void:
         Models.set_patrol_damage(wreck,4,phase)
         var cells: Dictionary=get_parent().get_meta("public_cells",{}) if get_parent()!=null else {}
         var public_cell: Dictionary=cells.get(entry["cell"],{})
-        if entry.has("sfx_wreck") and bool(public_cell.get("visible",false)) and int(get_parent().get_meta("viewer",-1))==int(entry["viewer"]):
-            entry["sfx_wreck"].once_at(phase,0.24,"sinking_hull",-15.0)
+        if entry.has("sfx_wreck"):
+            if get_parent()==null or not bool(public_cell.get("visible",false)) or int(get_parent().get_meta("viewer",-1))!=int(entry["viewer"]):
+                _cancel_wreck_audio(entry)
+            else:
+                # M01 retains visible D4 flames; limit crepitation to the
+                # exposed half of its existing sink, not the submerged hull.
+                if phase<0.5:
+                    entry["sfx_wreck"].fire_if_visible(wreck,NodePath("DanoPatrulla/Fuego"),SINK_TIME*0.5-elapsed)
+                else:
+                    entry["sfx_wreck"].stop_fire()
+                entry["sfx_wreck"].once_at(phase,0.24,"sinking_hull",-15.0)
         if phase>=1.0:
+            _cancel_wreck_audio(entry)
             # Remove from the scene immediately; no ghost/selection target
             # remains for subsequent orders. Queue destruction safely.
             if wreck.get_parent()!=null:

@@ -218,6 +218,48 @@ func _run() -> void:
     check(cues==["rocket_salvo"],"new scope accepts fresh public events")
     audio.stop_all()
     cues.clear()
+    # Real movement writer selects the public destination surface.
+    var move_before: Dictionary={"faction":0,"fog_enabled":false,"weather":"clear","visual_biome":"desert",
+        "terrain":[],"units":[{"id":"I","pos":Vector2i(0,0),"role":"line","faction":0,"hp":10,"vision":1}]}
+    for y in range(8):
+        move_before["terrain"].append(["plain","plain","plain","plain","plain","plain","plain","plain","plain","plain"])
+    var move_after: Dictionary=move_before.duplicate(true)
+    move_after["units"][0]["pos"]=Vector2i(1,0)
+    board._record_move_effect(move_before,move_after,"I")
+    board._flush_sfx_receipts()
+    audio._process(0.2)
+    check(cues==["step_sand","step_sand"],"public desert destination emits two sand contacts")
+    audio.stop_all()
+    cues.clear()
+    move_after["terrain"][0][1]="road"
+    board._record_move_effect(move_before,move_after,"I")
+    board._flush_sfx_receipts()
+    audio._process(0.2)
+    check(cues==["step_urban","step_urban"],"destination road overrides desert")
+    audio.stop_all()
+    cues.clear()
+    move_after["terrain"][0][1]="mountain"
+    board._record_move_effect(move_before,move_after,"I")
+    board._flush_sfx_receipts()
+    audio._process(0.2)
+    check(cues==["step_gravel","step_gravel"],"destination mountain uses rock contact")
+    audio.stop_all()
+    cues.clear()
+    move_after["visual_biome"]="winter"
+    board._record_move_effect(move_before,move_after,"I")
+    board._flush_sfx_receipts()
+    audio._process(0.2)
+    check(cues==["step_snow","step_snow"],"public winter surface even without snowfall")
+    audio.stop_all()
+    cues.clear()
+    move_before["fog_enabled"]=true
+    move_after["fog_enabled"]=true
+    move_before["units"][0]["faction"]=1
+    move_after["units"][0]["faction"]=1
+    board._record_move_effect(move_before,move_after,"I")
+    board._flush_sfx_receipts()
+    audio._process(0.2)
+    check(cues.is_empty() and audio._pending.is_empty(),"hidden enemy movement has no footsteps")
     # Actual 3D tactical models, not a fake audio-only controller.
     var state: Dictionary=Context.make_state(0,Biomes.TEMPERATE)
     state["units"].append(Roles.make_unit("G13-H",0,Vector2i(4,6),"mobile_aa"))

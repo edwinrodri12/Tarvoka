@@ -926,7 +926,7 @@ func claim_native_wreck(owner: Control, unit_id: String, role: String) -> Node:
 func _play_sfx_receipt(receipt: Dictionary) -> void:
     if receipt.get("kind")=="move":
         if not bool(receipt.get("native",false)):
-            _sfx.play_move(str(receipt["role"]),str(receipt["weather"]),str(receipt.get("terrain","")))
+            _sfx.play_move(str(receipt["role"]),str(receipt["weather"]),str(receipt.get("terrain","")),str(receipt.get("biome","temperate")))
     elif receipt.get("kind")=="attack":
         # Retain public target damage/counterfire; only the accepted native
         # launch replaces the generic weapon report.
@@ -979,7 +979,7 @@ func _record_move_effect(before: Dictionary, after: Dictionary, unit_id: String)
     var destination: Vector2i=current["pos"]
     var terrain: Array=after.get("terrain",[])
     var surface: String=str(terrain[destination.y][destination.x]) if not terrain.is_empty() and Rules.inside(destination,terrain) else ""
-    _route_sfx_receipt({"kind":"move","id":unit_id,"role":str(old.get("role","line")),"weather":Weather.from_state(after),"terrain":surface})
+    _route_sfx_receipt({"kind":"move","id":unit_id,"role":str(old.get("role","line")),"weather":Weather.from_state(after),"terrain":surface,"biome":Winter.from_state(after)})
     if not iso_enabled:
         return
     for i in range(motion_effects.size()-1,-1,-1):

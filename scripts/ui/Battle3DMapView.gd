@@ -1399,9 +1399,13 @@ func _resume_patrol_wrecks(carried: Array[Dictionary]) -> void:
     for entry in carried:
         var reference: Variant=entry.get("model")
         if not is_instance_valid(reference):
+            if entry.has("sfx_wreck"):
+                entry["sfx_wreck"].cancel()
             continue
         var wreck: Node3D=reference as Node3D
         if wreck!=null and (actions==null or not bool(actions.call("resume_wreck",entry))):
+            if entry.has("sfx_wreck"):
+                entry["sfx_wreck"].cancel()
             wreck.free()
 
 # Extract only participant losses from the authoritative before/after
@@ -1858,6 +1862,8 @@ func _carry_a08_refresh_wrecks(current:Dictionary) -> Array[Dictionary]:
         if A08Continuity.can_carry(record,_state_snapshot,current,_viewing_side,viewer):
             carried.append(record)
         else:
+            if record.has("sfx_wreck"):
+                record["sfx_wreck"].cancel()
             var actor:=record.get("model") as Node3D
             if is_instance_valid(actor) and actor.get_parent()==null:
                 actor.free()
@@ -1874,6 +1880,8 @@ func _adopt_a08_public_wrecks(wrecks: Array[Dictionary]) -> void:
     for record in wrecks:
         var aircraft:=record.get("model") as Node3D
         if not is_instance_valid(aircraft) or aircraft.get_parent()!=null:
+            if record.has("sfx_wreck"):
+                record["sfx_wreck"].cancel()
             continue
         var cell:Vector2i=record.get("cell",Vector2i(-1,-1))
         var first_adoption:bool=not bool(record.get("a08_adopted_once",false))
@@ -1881,6 +1889,8 @@ func _adopt_a08_public_wrecks(wrecks: Array[Dictionary]) -> void:
         # first adoption. This marker is only in the detached visual receipt.
         record["a08_adopted_once"]=true
         if not is_instance_valid(_scene) or not is_instance_valid(_live_board) or not _cells.has(cell) or not bool(_cells[cell].get("visible",false)) or not A08Continuity.can_carry(record,_state_snapshot,_current_state(),_viewing_side,_viewing_side):
+            if record.has("sfx_wreck"):
+                record["sfx_wreck"].cancel()
             aircraft.free()
             continue
         if driver==null:
@@ -1888,6 +1898,8 @@ func _adopt_a08_public_wrecks(wrecks: Array[Dictionary]) -> void:
             driver.name="A08_CrashEffects"
             _scene.add_child(driver)
         if not driver.adopt(record,Terrain.height_at(_cells,cell)+0.23):
+            if record.has("sfx_wreck"):
+                record["sfx_wreck"].cancel()
             aircraft.free()
             continue
         if first_adoption:
