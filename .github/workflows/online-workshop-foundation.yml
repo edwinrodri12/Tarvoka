@@ -6,6 +6,8 @@ on:
       - 'scripts/core/**'
       - 'tests/test_online_workshop_foundation.gd'
       - 'tests/test_online_loopback.gd'
+      - 'tests/test_community_map_editor_screen.gd'
+      - 'scenes/CommunityMapEditorPrototype.tscn'
       - '.github/workflows/online-workshop-foundation.yml'
   push:
     branches:
@@ -14,6 +16,8 @@ on:
       - 'scripts/online/**'
       - 'tests/test_online_workshop_foundation.gd'
       - 'tests/test_online_loopback.gd'
+      - 'tests/test_community_map_editor_screen.gd'
+      - 'scenes/CommunityMapEditorPrototype.tscn'
       - '.github/workflows/online-workshop-foundation.yml'
   workflow_dispatch:
 permissions:
@@ -42,3 +46,9 @@ jobs:
           timeout --signal=TERM --kill-after=5s 70s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_online_loopback.gd 2>&1 | tee /tmp/online-loopback.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/online-loopback.log; then exit 1; fi
           grep -Fx 'PASS online loopback: two seats, split frames, replay, reconnect and editor' /tmp/online-loopback.log
+      - name: Validate standalone Workshop editor scene and immutable drafts
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=5s 70s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_community_map_editor_screen.gd 2>&1 | tee /tmp/workshop-editor.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/workshop-editor.log; then exit 1; fi
+          grep -Fx 'PASS community map editor: screen, tile targeting, units and immutable drafts' /tmp/workshop-editor.log
