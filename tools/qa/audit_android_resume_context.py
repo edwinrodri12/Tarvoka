@@ -76,12 +76,41 @@ def audit(path):
                     post_resume_saves_verified=len(present), post_resume_saves_expected=len(after))
 
 
+def bind_apk_archive(result, apk_archive):
+    """Cross-check an evidence result against an independently archived signed APK."""
+    from audit_qa_apk_signatures import audit_archive
+
+    verified = audit_archive(apk_archive)
+    need(verified["apk_sha256"] == result["declared_apk_sha256"], "Evidence/APK digest mismatch")
+    refname = "pending-reference.json" if result["stage"] == "battle-resumed-pending" else "battle-reference.json"
+    with zipfile.ZipFile(apk_archive) as z:
+        def read(name):
+            member = z.getinfo(name)
+            need(member.file_size <= MAX_MEMBER, "Oversized APK context member: " + name)
+            return z.read(member)
+        source = read("source_commit.txt").decode("ascii").strip()
+        need(source == result["source_commit"], "Evidence/APK source mismatch")
+        reference = read(refname)
+        need(sha(reference) == result["reference_sha256"], "Evidence/APK reference mismatch")
+        need(digest_line(read(refname.replace(".json", ".sha256")), refname) == sha(reference),
+             "APK reference declaration mismatch")
+    return dict(result, verified_apk_sha256=verified["apk_sha256"],
+                verified_certificate_sha256=verified["v2"]["certificate_sha256"],
+                apk_archive_context_verified=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archives", type=Path, nargs="+")
+    parser.add_argument("--apk-archive", type=Path, help="Independently archived signed build shared by all evidence inputs")
     args = parser.parse_args()
     try:
-        rows = [dict(archive=p.name, **audit(p)) for p in args.archives]
+        rows = []
+        for p in args.archives:
+            result = audit(p)
+            if args.apk_archive is not None:
+                result = bind_apk_archive(result, args.apk_archive)
+            rows.append(dict(archive=p.name, **result))
         print(json.dumps(rows, indent=2))
     except (OSError, ValueError, KeyError, TypeError, IndexError, zipfile.BadZipFile) as exc:
         parser.exit(1, "Resume context audit failed: " + str(exc) + "\n")
