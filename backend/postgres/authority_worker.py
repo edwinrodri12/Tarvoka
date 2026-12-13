@@ -116,3 +116,6 @@ class PostgresStore:
 
     def commit(self, *args):
         return self._call("SELECT tarvoka_online.commit_accepted_order(%s::uuid,%s::uuid,%s::uuid,%s,%s::bigint,%s,%s)", args)
+
+    def load(self, match_id, actor_id):
+        return self._call("SELECT tarvoka_online.load_match_for_actor(%s::uuid,%s::uuid)", (match_id, actor_id))
