@@ -1016,6 +1016,56 @@ es PASS y la base/head siguen compatibles. Después preparar la
 integración de los diagnósticos limpios y el registro. No existe
 todavía una certificación ARM64 física ni firma persistente.
 
+### Contraste del recibo oficial CI preparado — 13 diciembre 2026
+
+Se amplió únicamente la rama limpia
+`faro/android-archive-diagnostics-clean-staged-20261213`:
+`8d7ae150` añade audit_android_ci_receipt.py,
+`522b550e` añade test_audit_android_ci_receipt.py y
+`7f1662d1` añade ANDROID_ARCHIVE_DIAGNOSTICS.md (head).
+Blobs de código/pruebas cotejados con git hash-object local:
+`e08a76163f3248b32949290ebd10d02d73d1e50c`,
+`438116c39ae20ae51173fb0ab27413b7af1417f3`.
+
+Se ejecutaron realmente los 41 tests anteriores y el auditor de los
+7 ZIP; PASS. Tras la ampliación, Python 3.13, Pillow 12.3.0 y
+cryptography 46.0.4: 48/48 métodos unittest, 7 nuevos. El verificador
+contrasta la estructura y contenido de los ocho informes esperados
+del job audit-evidence: replay de menús, cuatro informes de
+identidad/HUD, dos batallas y órdenes. Recalcula SHA de guardados
+y checkpoints, SHA final de PNG, deltas de menús, coteja inventarios,
+PID, referencias, modos, muestras y los cuatro recibos visuales byte
+por byte. Rechaza inventario incompleto, informes extra, JSON con
+claves duplicadas, constantes no finitas, cambio de tipo numérico,
+estado FAIL, hashes incorrectos o diferencia de informe.
+
+Preflight local de los siete ZIP reales del candidato: se pudieron
+derivar los ocho informes esperados, 21 snapshots offline de menú,
+48/50 focos de batalla, 70 focos y 15 checkpoints de órdenes.
+Se ejecutó integración local con un ZIP TEMPORAL SINTÉTICO generado
+a partir de esos valores (no es evidencia oficial): 8/8 informes
+comparados; al cambiar los checkpoints de órdenes 15→14, el
+verificador rechazó el ZIP. El archivo sintético se eliminó y no
+se publica como resultado de CI. La validación del ZIP oficial
+permanece pendiente porque audit-evidence aún está en cola. Si
+surge una diferencia de deltas, repetir con Pillow 11.3.0 de CI
+antes de atribuirla a una regresión.
+
+Compare main f359aea2..7f1662d1: 4 commits por delante, 0 detrás,
+13 archivos nuevos exclusivamente tools/qa (seis módulos, seis
+pruebas y runbook). No se tocó ningún script de producción ni
+workflow. No fusionar la rama histórica con cambios experimentales.
+No lanzar CI redundante mientras esté pendiente el gate #1741.
+
+Último corte: build y cinco emuladores PASS; audit-evidence
+150972651362 en cola; experimental EGL 150962765708 en cola.
+Reanudar en 7f1662d1, descargar playable-lifecycle-independent-audit
+cuando exista, ejecutar audit_android_ci_receipt.py con los siete
+ZIP originales y --ci ZIP oficial (comandos en el runbook).
+Confirmar también conclusión real de GitHub, head de #1741 y
+base vigente antes del merge. No confundir el preflight ni los
+48 tests host con certificación CI/ARM64, ni con una corrección EGL.
+
 ### Validación final de actualización en dispositivo (pendiente)
 
 La prueba debe hacerse con un perfil de QA o dispositivo de prueba, no con
