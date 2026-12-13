@@ -34,7 +34,7 @@ const INSPECTION_SOURCES=[
   'M07InspectionFinishV16','M07InspectionDamageV16','M07InspectionMechanismsV16',
   'M07InspectionSurfaceV16','M07StudioFrameV16'
 ].map(stem=>'scripts/ui/'+stem+'.gd');
-const INSPECTION_KEYS=['m07_inspection_revision','m07_inspection_status','m07_inspection_sources_sha256'];
+const INSPECTION_KEYS=['m07_inspection_revision','m07_inspection_status','m07_inspection_sources_sha256','m07_inspection_profile'];
 
 function inspectionIdentity(manifest,expectedRevision,readSource){
   const present=INSPECTION_KEYS.some(key=>Object.hasOwn(manifest,key));
@@ -58,8 +58,11 @@ function inspectionIdentity(manifest,expectedRevision,readSource){
   if(ordered[INSPECTION_SOURCES[0]]!==manifest.m07_source_sha256||
     ordered[INSPECTION_SOURCES[1]]!==manifest.m07_controls_sha256)
     throw Error('M07 inspection/base source disagreement');
+  const profile=manifest.m07_inspection_profile;
+  if(profile!==undefined&&profile!=='1.6-weather-glass')throw Error('M07 unknown inspection profile');
   return {m07_inspection_revision:manifest.m07_inspection_revision,
-    m07_inspection_status:manifest.m07_inspection_status,m07_inspection_sources_sha256:ordered};
+    m07_inspection_status:manifest.m07_inspection_status,m07_inspection_sources_sha256:ordered,
+    ...(profile?{m07_inspection_profile:profile}:{})};
 }
 
 function checkInspectionModel(info,inspection,stage){
@@ -68,6 +71,10 @@ function checkInspectionModel(info,inspection,stage){
     info.stage!==stage||info.lod!==13||info.unexpected_alpha!==0||
     info.intentional_visible_smoke_quads!==(stage===3?4:0))
     throw Error('M07 inspection model/FX identity mismatch: '+JSON.stringify(info));
+  if(inspection.m07_inspection_profile==='1.6-weather-glass'&&
+    (info.material_polish!=='1.6-weather-glass'||info.polished_glass!==7||
+      info.polished_scars!==2||info.polished_ladder!==6))
+    throw Error('M07 polished component inventory mismatch: '+JSON.stringify(info));
   const e=info.inspection_envelope;
   if(!e||e.valid!==true||!Number.isInteger(e.points)||e.points<=0||e.points!==info.frame_points||
     ![e.left,e.top,e.right,e.bottom,e.min_depth,e.max_depth,e.near,e.far].every(Number.isFinite)||
@@ -115,6 +122,13 @@ function selfTest(){
     frame_points:100,inspection_envelope:envelope};
   const damaged={...healthy,stage:3,intentional_visible_smoke_quads:4};
   checkInspectionModel(healthy,inspection,0);checkInspectionModel(damaged,inspection,3);
+  const polished=inspectionIdentity({...manifest,m07_inspection_profile:'1.6-weather-glass'},'V1.6');
+  const components={material_polish:'1.6-weather-glass',polished_glass:7,polished_scars:2,polished_ladder:6};
+  checkInspectionModel({...healthy,...components},polished,0);
+  checkInspectionModel({...damaged,...components},polished,3);
+  assert.throws(()=>inspectionIdentity({...manifest,m07_inspection_profile:'unknown'}),/unknown inspection profile/);
+  for(const bad of [{material_polish:''},{polished_glass:6},{polished_scars:1},{polished_ladder:5}])
+    assert.throws(()=>checkInspectionModel({...healthy,...components,...bad},polished,0),/polished component inventory/);
   for(const invalid of [{...damaged,inspection_finish:''},{...damaged,intentional_visible_smoke_quads:3},
     {...damaged,unexpected_alpha:1},{...damaged,lod:8},{...damaged,stage:0}])
     assert.throws(()=>checkInspectionModel(invalid,inspection,3),/inspection model\/FX/);
@@ -208,6 +222,8 @@ async function main(){
     if(process.env[env]&&process.env[env]!==manifest[key])throw Error('M07 expected identity mismatch: '+key);
   const inspection=inspectionIdentity(manifest,process.env.EXPECTED_M07_INSPECTION,
     p=>fs.readFileSync(path.join(process.env.M07_INSPECTION_SOURCE_ROOT||process.cwd(),p)));
+  if(process.env.EXPECTED_M07_PROFILE&&inspection?.m07_inspection_profile!==process.env.EXPECTED_M07_PROFILE)
+    throw Error('M07 expected inspection profile mismatch');
   const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',
     args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   const reports=[];
