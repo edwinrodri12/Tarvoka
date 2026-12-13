@@ -1848,7 +1848,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             if visual_faction<0:
                 visual_faction=faction
             var level: int=8 if corvette_lod8<MAX_DETAILED_UNITS else 6
-            model=CorvetteArt.build(visual_faction,level)
+            model=CorvetteArt.build_tactical(visual_faction,level)
             if model!=null:
                 corvette_visible+=1
                 if level==8:
