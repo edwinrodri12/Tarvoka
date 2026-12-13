@@ -26,7 +26,7 @@ jobs:
       - name: Validate Python authority, projection and signed identity boundary
         run: |
           cd backend/postgres
-          /tmp/tarvoka-auth-venv/bin/python -m unittest -v test_authority_worker test_godot_process_engine test_projection_worker test_projection_process test_match_service test_token_verifier test_http_adapter test_invitation_service test_invitation_routes test_player_inbox test_player_directory test_persistent_engine
+          /tmp/tarvoka-auth-venv/bin/python -m unittest -v test_authority_worker test_godot_process_engine test_projection_worker test_projection_process test_match_service test_token_verifier test_http_adapter test_invitation_service test_invitation_routes test_player_inbox test_player_directory test_directory_http test_persistent_engine
   joint:
     runs-on: ubuntu-22.04
     timeout-minutes: 12
