@@ -11,6 +11,7 @@ from unittest.mock import patch
 from PIL import Image, ImageDraw
 
 import android_active_battle_lifecycle as qa
+from android_battle_network import STAGES
 from check_android_battle_navigation import TAPS as NAVIGATION_TAPS
 
 
@@ -58,6 +59,12 @@ class FakeDevice:
                     'ro.build.version.sdk': '33'}[args[2]]
         if args[:4] == ('shell', 'pm', 'list', 'packages'):
             return 'package:'+qa.PKG if self.fault == 'preinstalled' else ''
+        if args == ('shell','cmd','connectivity','airplane-mode'):
+            return 'enabled'
+        if args == ('shell','settings','get','global','wifi_on'):
+            return '0'
+        if args == ('shell','dumpsys','connectivity'):
+            return 'Active default network: 123' if self.fault == 'reconnect-battle' and self.screen == 'battle' else 'Active default network: none'
         if args[0] == 'install':
             return 'Success'
         if args[:3] == ('shell', 'cmd', 'package'):
@@ -126,6 +133,9 @@ class FakeDevice:
             return b''
         if args[:3] == ('shell', 'am', 'force-stop'):
             self.screen = 'stopped'
+            return b''
+        if args in (('shell','cmd','connectivity','airplane-mode','enable'),
+                    ('shell','svc','wifi','disable'),('shell','svc','data','disable')):
             return b''
         if args[:3] == ('shell', 'settings', 'put') or args == ('logcat', '-c'):
             return b''
@@ -279,7 +289,7 @@ class ActiveHostTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"Missing battle HUD reference"):
                 qa.command_hud_clear(battle,command)
 
-    def exercise(self, fault=None, message=None):
+    def exercise(self, fault=None, message=None, network_mode='normal'):
         ref=reference(); device=FakeDevice(ref,fault); clock=Clock()
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp); path=root/'ref.json'; apk=root/'test.apk'; out=root/'out'
@@ -289,14 +299,16 @@ class ActiveHostTests(unittest.TestCase):
                  patch.object(qa.time,'monotonic',clock.monotonic), \
                  patch.object(qa.time,'sleep',clock.sleep):
                 if fault:
-                    with self.assertRaisesRegex(ValueError,message): qa.run(apk,path,out)
+                    with self.assertRaisesRegex(ValueError,message): qa.run(apk,path,out,network_mode)
                     self.assertFalse((out/'active-battle-receipt.json').exists())
                 else:
-                    qa.run(apk,path,out)
+                    qa.run(apk,path,out,network_mode)
                     receipt=json.loads((out/'active-battle-receipt.json').read_text())
                     self.assertEqual(receipt['original_pid'],'111')
                     self.assertEqual(receipt['cold_pid'],'333')
-                    self.assertEqual(receipt['schema'],2)
+                    self.assertEqual(receipt['schema'],3)
+                    self.assertEqual(receipt['network']['mode'],network_mode)
+                    self.assertEqual(tuple(receipt['network']['snapshots']),STAGES if network_mode=='offline' else ())
                     for name,key in (('resume-auto','after_first'),('resume-manual','after_first'),
                                      ('second-manual','after_first'),('cold-auto','after_second'),
                                      ('cold-manual','after_first'),('third-manual','after_first')):
@@ -317,9 +329,15 @@ class ActiveHostTests(unittest.TestCase):
                 self.assertFalse(any(c[:3] == ('shell','input','tap') and device.points.get(c[3:5]) == 'save' for c in device.commands))
             if fault in ('physical','preinstalled'):
                 self.assertFalse(any(c[0]=='install' for c in device.commands))
+            if fault in ('physical','preinstalled') or network_mode=='normal':
+                self.assertFalse(any(c[:3]==('shell','svc','wifi') or c[:3]==('shell','svc','data') or c[:3]==('shell','cmd','connectivity') for c in device.commands))
             self.assertFalse(any(c[:3]==('shell','pm','clear') or c[0]=='uninstall' for c in device.commands))
 
     def test_full_mock_success(self): self.exercise()
+    def test_full_mock_offline(self): self.exercise(network_mode='offline')
+    def test_reconnect_during_battle(self): self.exercise('reconnect-battle','Offline proof failed at after-tap-home','offline')
+    def test_offline_refuses_physical(self): self.exercise('physical','Refusing non-QA emulator','offline')
+    def test_offline_refuses_preinstalled(self): self.exercise('preinstalled','Refusing existing package','offline')
     def test_refuses_physical(self): self.exercise('physical','Refusing non-QA emulator')
     def test_refuses_existing_package(self): self.exercise('preinstalled','Refusing existing package')
     def test_stale_first_turn(self): self.exercise('stale-first','Expected actual on-device save never appeared')

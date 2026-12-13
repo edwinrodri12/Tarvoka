@@ -16,6 +16,7 @@ from PIL import Image
 
 from check_android_playable_frames import inspect
 from check_android_menu_transition import difference_fraction
+from android_battle_network import NetworkProof
 from check_android_battle_navigation import stage_identity, tap_identity
 
 PKG = "com.edwinrodri12.tarvoka.playableqa"
@@ -204,7 +205,8 @@ def load_reference(path):
     return ref
 
 
-def run(apk, reference, out):
+def run(apk, reference, out, network_mode="normal"):
+    require(network_mode in ("normal", "offline"), "Invalid battle network mode")
     ref = load_reference(reference)
     out.mkdir(parents=True, exist_ok=True)
     qemu = [string("shell", "getprop", p) for p in ("ro.kernel.qemu","ro.boot.qemu")]
@@ -226,12 +228,26 @@ def run(apk, reference, out):
         (out / "launcher.txt").write_text(component)
         require(component.startswith(PKG + "/"), "Launcher mismatch")
         adb("shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
+        network = NetworkProof(out, network_mode, string, adb, time.sleep)
+        network.start()
         adb("logcat", "-c")
-        def launch():
+        def launch(stage):
+            if stage != "initial": network.check("before-launch-" + stage)
             require("Status: ok" in string("shell", "am", "start", "-W", "-n", component), "Launch failed")
             time.sleep(3)
-            return pid()
+            current = pid()
+            network.check("after-launch-" + stage)
+            return current
+        def frame(stage, expected, reference=None, changed=False):
+            image = await_frame(out, stage, expected, reference, changed)
+            network.check("frame-" + stage)
+            return image
+        def saved(slot, state, stage, boundary):
+            raw = wait_save(slot, state, out, stage)
+            network.check("save-" + boundary)
+            return raw
         def tap(name, expected):
+            network.check("before-tap-" + name)
             focus(expected)
             x,y = ref["points"][name]
             physical = ANDROID_2D_MENU if name == "menu_after_first" else (round(2280*x), round(1080*y))
@@ -246,27 +262,30 @@ def run(apk, reference, out):
             adb("shell", "input", "tap", *map(str,physical))
             time.sleep(2)
             (out / (name + "-after-tap.png")).write_bytes(adb("exec-out", "screencap", "-p"))
+            network.check("after-tap-" + name)
         checkpoints = {}
         def preserve(name, slot, expected, failure):
             raw = snapshot(slot)
             require(raw == expected, failure)
             (out / (name + ".json")).write_bytes(raw)
             checkpoints[name] = hashlib.sha256(raw).hexdigest()
-        original = launch()
-        home = await_frame(out, "launch", original)
+            network.check("checkpoint-" + name)
+        original = launch("initial")
+        home = frame("launch", original)
         tap("home", original)
-        await_frame(out, "battle-initial", original, home, changed=True)
+        frame("battle-initial", original, home, changed=True)
         tap("end_initial", original)
-        first = wait_save(AUTO, ref["after_first"], out, "first-auto")
-        await_frame(out, "battle-first", original, home, changed=True)
+        first = saved(AUTO, ref["after_first"], "first-auto", "first")
+        frame("battle-first", original, home, changed=True)
         tap("menu_after_first", original)
-        await_frame(out, "command", original, out / "battle-first.png", changed=True)
+        frame("command", original, out / "battle-first.png", changed=True)
         tap("save", original)
-        manual = wait_save(MANUAL, ref["after_first"], out, "first-manual")
+        manual = saved(MANUAL, ref["after_first"], "first-manual", "manual")
         tap("resume", original)
-        battle = await_frame(out, "battle-saved", original, home, changed=True)
+        battle = frame("battle-saved", original, home, changed=True)
         # No restart or write/injection by the harness. Background the active
         # game and demand same-process surface plus unchanged save files.
+        network.check("before-background")
         adb("shell", "input", "keyevent", "KEYCODE_HOME")
         time.sleep(3)
         activity = string("shell", "dumpsys", "activity", "activities")
@@ -274,33 +293,37 @@ def run(apk, reference, out):
         require(not any(PKG + "/" in l and re.search(r"mResumedActivity|topResumedActivity|ResumedActivity:", l)
                         for l in activity.splitlines()), "Game never backgrounded")
         require(pid() == original, "Background killed process")
-        require(launch() == original, "Resume restarted game")
-        await_frame(out, "battle-resumed", original, battle)
+        network.check("background")
+        require(launch("resume") == original, "Resume restarted game")
+        frame("battle-resumed", original, battle)
         preserve("resume-auto", AUTO, first, "Background/resume changed saved data")
         preserve("resume-manual", MANUAL, manual, "Background/resume changed saved data")
         tap("end_after_first", original)
-        second = wait_save(AUTO, ref["after_second"], out, "second-auto")
+        second = saved(AUTO, ref["after_second"], "second-auto", "second")
         preserve("second-manual", MANUAL, manual, "Second turn changed manual slot")
-        await_frame(out, "battle-second", original, home, changed=True)
+        frame("battle-second", original, home, changed=True)
         # Force stop only the disposable QA package, preserving its files.
+        network.check("before-force-stop")
         adb("shell", "am", "force-stop", PKG)
-        cold = launch()
+        network.check("after-force-stop")
+        cold = launch("cold")
         require(cold != original, "Cold relaunch retained previous PID")
-        cold_home = await_frame(out, "cold-home", cold, home)
+        cold_home = frame("cold-home", cold, home)
         preserve("cold-auto", AUTO, second, "Cold launch changed checkpoint")
         preserve("cold-manual", MANUAL, manual, "Cold launch changed checkpoint")
         tap("home_relaunch", cold)
-        await_frame(out, "battle-cold", cold, cold_home, changed=True)
+        frame("battle-cold", cold, cold_home, changed=True)
         tap("end_relaunch", cold)
-        third = wait_save(AUTO, ref["after_third"], out, "third-auto")
+        third = saved(AUTO, ref["after_third"], "third-auto", "third")
         preserve("third-manual", MANUAL, manual, "Third turn changed manual slot")
-        await_frame(out, "battle-third", cold, cold_home, changed=True)
+        frame("battle-third", cold, cold_home, changed=True)
         events = string("logcat", "-d", "-b", "events", "-v", "brief")
         (out / "events.txt").write_text(events)
         require(not any(PKG in l and re.search(r"am_crash|am_anr", l) for l in events.splitlines()), "Crash or ANR")
         log = string("logcat", "-d", "-v", "brief")
         require(not re.search(r"SCRIPT ERROR:|Parse Error:|Assertion failed|FATAL EXCEPTION", log), "Runtime error in emulator log")
-        result = dict(schema=2, status="PASS", original_pid=original, cold_pid=cold,
+        result = dict(schema=3, status="PASS", original_pid=original, cold_pid=cold,
+                      network=network.finish(),
                       checkpoints=checkpoints,
                       apk_sha256=hashlib.sha256(apk.read_bytes()).hexdigest(),
                       saves={k: hashlib.sha256(v).hexdigest() for k,v in
@@ -320,9 +343,10 @@ def main():
     p.add_argument("apk", type=Path)
     p.add_argument("reference", type=Path)
     p.add_argument("out", type=Path)
+    p.add_argument("--network-mode", choices=("normal", "offline"), default="normal")
     args = p.parse_args()
     try:
-        run(args.apk, args.reference, args.out)
+        run(args.apk, args.reference, args.out, args.network_mode)
     except (ValueError, OSError, RuntimeError, subprocess.SubprocessError, KeyError, TypeError) as exc:
         p.exit(1, "Android active battle QA failed: " + str(exc) + "\n")
 
