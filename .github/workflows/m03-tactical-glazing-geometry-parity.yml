@@ -1,0 +1,48 @@
+name: TARVOKA M03 exact tactical glazing geometry parity
+on:
+  push:
+    branches: [qa/m03-tactical-glazing-geometry-parity-20261213]
+    paths: ['.github/workflows/m03-tactical-glazing-geometry-parity.yml','tests/diagnose_m03_glazing_geometry_parity.gd']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Godot 4.3
+        run: |
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Verify exact authored and combined geometry across 144 actual states
+        run: |
+          set -euo pipefail
+          out=build/qa/m03-tactical-glazing-geometry
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/checkout.txt"
+          sha256sum scripts/ui/M03CorvetteV1.gd tests/diagnose_m03_glazing_geometry_parity.gd > "$out/source-sha256.txt"
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/diagnose_m03_glazing_geometry_parity.gd 2>&1 | tee "$out/native.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' "$out/native.log"; then exit 1; fi
+          grep -F 'PASS M03 glazing exact geometry: 18 model pairs, 144 states, exact vertices and normals, one shared mesh and 18 local materials' "$out/native.log"
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          r=json.loads(Path("build/qa/m03-tactical-glazing-geometry/receipt.json").read_text())
+          assert r["failures"]==0 and r["model_pairs"]==18
+          assert r["shared_batch_meshes"]==1 and r["model_local_materials"]==18
+          assert len(r["states"])==144 and {(s["faction"],s["lod"],s["index"]) for s in r["states"]}=={(f,l,i) for f in range(-1,8) for l in (6,8) for i in range(8)}
+          assert all(s["triangles"]==60 and s["batch_vertices"]==180 and s["ship_visible"]==(s["index"]!=6) for s in r["states"])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-tactical-glazing-geometry-parity
+          path: build/qa/m03-tactical-glazing-geometry/
+          if-no-files-found: warn
+          retention-days: 14
