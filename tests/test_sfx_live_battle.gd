@@ -150,6 +150,56 @@ func _run() -> void:
     audio.stop_all()
     old_lease.cue("missile",-10.0)
     check(cues.is_empty() and not old_lease.live(),"old scope cannot emit after pause/reset")
+    # Exercise the actual public before/after receipt writer, not only
+    # manually constructed downstream dictionaries.
+    var receipt_before: Dictionary={"faction":0,"fog_enabled":false,"units":[
+        {"id":"P","pos":Vector2i(0,0),"role":"patrol","faction":0,"hp":5,"vision":1},
+        {"id":"T","pos":Vector2i(1,0),"role":"tank","faction":1,"hp":10,"vision":1}]}
+    var receipt_after: Dictionary=receipt_before.duplicate(true)
+    receipt_after["units"][0]["hp"]=0
+    receipt_after["units"][1]["hp"]=8
+    board._record_attack_effect(receipt_before,{"state":receipt_after,"counter_damage":9},"P","T")
+    var facts: Dictionary=board.combat_effects.back()
+    check(facts.get("counter_damage")==5 and facts.get("counter_destroyed")==true,"real receipt caps counter overkill and identifies casualty")
+    check(board.claim_native_wreck(owner,"P","patrol")==audio,"real receipt owns exact casualty")
+    board._flush_sfx_receipts()
+    audio.stop_all()
+    cues.clear()
+    receipt_after["units"][0]["hp"]=5
+    board._record_attack_effect(receipt_before,{"state":receipt_after,"counter_damage":9},"P","T")
+    facts=board.combat_effects.back()
+    check(facts.get("counter_damage")==0 and facts.get("counter_destroyed")==false,"no observed loss means no counter effect")
+    check(board.claim_native_hit(owner,"P","patrol").is_empty(),"no false native hit claim")
+    board._flush_sfx_receipts()
+    audio.stop_all()
+    cues.clear()
+    receipt_after["units"].remove_at(0)
+    board._record_attack_effect(receipt_before,{"state":receipt_after,"counter_damage":5,"consumed_unit_id":"P"},"P","T")
+    facts=board.combat_effects.back()
+    check(facts.get("consumed")==true and facts.get("counter_destroyed")==false,"consumed actor not a counter wreck")
+    check(board.claim_native_wreck(owner,"P","patrol")==null,"no duplicate consumed wreck")
+    board._flush_sfx_receipts()
+    audio.stop_all()
+    cues.clear()
+    # Real fog predicate: the human target sees only its radius-one diamond.
+    var fog_before: Dictionary={"faction":0,"fog_enabled":true,"terrain":[],
+        "units":[{"id":"P","pos":Vector2i(4,4),"role":"patrol","faction":1,"hp":5,"vision":1},
+                 {"id":"T","pos":Vector2i(0,0),"role":"tank","faction":0,"hp":10,"vision":1}]}
+    for y in range(5):
+        fog_before["terrain"].append(["plain","plain","plain","plain","plain"])
+    var fog_after: Dictionary=fog_before.duplicate(true)
+    fog_after["units"][0]["hp"]=0
+    fog_after["units"][1]["hp"]=8
+    var effect_count: int=board.combat_effects.size()
+    board._record_attack_effect(fog_before,{"state":fog_after,"counter_damage":5},"P","T")
+    check(board.combat_effects.size()==effect_count+1,"visible target gets a real fog-filtered receipt")
+    facts=board.combat_effects.back()
+    check(facts.get("origin")==Vector2i(-1,-1) and facts.get("attacker_role")=="" and facts.get("counter_damage")==0 and facts.get("counter_destroyed")==false,"real fog receipt strips hidden origin and reverse casualty")
+    board._flush_sfx_receipts()
+    audio._process(1.0)
+    check(cues==["impact_metal"],"real hidden receipt only emits target material")
+    audio.stop_all()
+    cues.clear()
     # Actual 3D tactical models, not a fake audio-only controller.
     var state: Dictionary=Context.make_state(0,Biomes.TEMPERATE)
     state["units"].append(Roles.make_unit("G13-H",0,Vector2i(4,6),"mobile_aa"))

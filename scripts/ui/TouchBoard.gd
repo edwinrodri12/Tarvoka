@@ -1019,7 +1019,9 @@ func _record_attack_effect(before: Dictionary, result: Dictionary, attacker_id: 
     var confirmed_damage: int = maxi(0,defender_before_hp-defender_after_hp)
     if shot_from.x >= 0:
         unit_headings[attacker_id] = target - shot_from
-    var counter_damage: int=maxi(0,int(result.get("counter_damage",0))) if shot_from.x>=0 else 0
+    # Use both the committed result and the actual public HP delta, just
+    # as with the primary target. No sound for a claimed loss without HP loss.
+    var counter_damage: int=mini(maxi(0,int(result.get("counter_damage",0))),maxi(0,attacker_before_hp-attacker_after_hp)) if shot_from.x>=0 else 0
     # A consumable disappearing is not a counterattack casualty. Only a
     # formerly living public attacker, with committed counter damage, qualifies.
     var counter_destroyed: bool=counter_damage>0 and attacker_before_hp>0 and attacker_after_hp==0 and str(result.get("consumed_unit_id",""))!=attacker_id
