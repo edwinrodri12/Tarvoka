@@ -1,0 +1,83 @@
+name: TARVOKA M02 native audio integration
+on:
+  push:
+    branches: ['audio/sfx-m02-integration-20261213']
+    paths:
+      - 'scripts/audio/**'
+      - 'scripts/ui/M02BattleActionsV1.gd'
+      - 'scripts/ui/M02MissileBoatV1.gd'
+      - 'scripts/ui/BastionStudioAdapter.gd'
+      - 'scripts/ui/Battle3DMapView.gd'
+      - 'scripts/ui/TouchBoard.gd'
+      - 'tests/test_sfx_m02_*.gd'
+      - '.github/workflows/sfx-m02-native.yml'
+permissions:
+  contents: read
+concurrency:
+  group: tarvoka-m02-audio-successor
+  cancel-in-progress: true
+jobs:
+  native-m02-audio:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 18
+    env:
+      LIBGL_ALWAYS_SOFTWARE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Preserve exact source identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m02-sfx
+          git rev-parse HEAD > build/qa/m02-sfx/source-commit.txt
+          sha256sum scripts/audio/*.gd scripts/ui/M02MissileBoatV1.gd scripts/ui/M02BattleActionsV1.gd scripts/ui/BastionStudioAdapter.gd scripts/ui/Battle3DMapView.gd scripts/ui/TouchBoard.gd tests/test_sfx_m02_*.gd > build/qa/m02-sfx/source-sha256.txt
+      - name: Install pinned Godot 4.3 and actual renderer
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb libgl1-mesa-dri unzip
+          curl -fL --retry 3 -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Import actual game and load original PCM resources
+        id: native_import
+        shell: bash
+        run: |
+          set -euo pipefail
+          G=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 300s "$G" --headless --path . --editor --import --quit 2>&1 | tee build/qa/m02-sfx/import.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Import failed' build/qa/m02-sfx/import.log; then exit 1; fi
+          timeout 180s "$G" --headless --path . --script res://tools/bake_sfx_bank.gd 2>&1 | tee build/qa/m02-sfx/bake.log
+          grep -F 'PASS SFX baked resources:' build/qa/m02-sfx/bake.log
+          timeout 90s "$G" --headless --path . --script res://tests/test_sfx_baked_bank.gd 2>&1 | tee build/qa/m02-sfx/load.log
+          grep -E 'SFX baked bank: .*failures=0' build/qa/m02-sfx/load.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|ObjectDB instances leaked' build/qa/m02-sfx/{bake,load}.log; then exit 1; fi
+          cp assets/generated/sfx_pcm_v32/*.json build/qa/m02-sfx/
+      - name: Actual M02 public receipts and visual action timing
+        if: always() && steps.native_import.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' /tmp/Godot_v4.3-stable_linux.x86_64 --verbose --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 --script res://tests/test_sfx_m02_tactical.gd 2>&1 | tee build/qa/m02-sfx/tactical.log
+          grep -F 'M02 SFX tactical: failures=0' build/qa/m02-sfx/tactical.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|ObjectDB instances leaked' build/qa/m02-sfx/tactical.log; then exit 1; fi
+      - name: Actual M02 shared selector and mixer teardown
+        if: always() && steps.native_import.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' /tmp/Godot_v4.3-stable_linux.x86_64 --verbose --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 --script res://tests/test_sfx_m02_studio.gd 2>&1 | tee build/qa/m02-sfx/studio.log
+          grep -F 'M02 SFX Studio: failures=0' build/qa/m02-sfx/studio.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|ObjectDB instances leaked' build/qa/m02-sfx/studio.log; then exit 1; fi
+      - name: Verify source untouched during test
+        if: always() && steps.native_import.outcome == 'success'
+        run: sha256sum -c build/qa/m02-sfx/source-sha256.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-m02-native-audio-evidence
+          path: build/qa/m02-sfx/
+          if-no-files-found: error
+          retention-days: 14
