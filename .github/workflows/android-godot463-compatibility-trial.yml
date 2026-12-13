@@ -1,0 +1,92 @@
+name: TARVOKA isolated Godot 4.6.3 compatibility trial
+on:
+  push:
+    branches: [faro/android-godot463-compatibility-staged-20261213]
+    paths:
+      - '.github/workflows/android-godot463-compatibility-trial.yml'
+      - 'tools/qa/compare_android_engine_references.py'
+      - 'tools/qa/test_compare_android_engine_references.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  headless-parity:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate comparator and retrieve certified Godot 4.3 references
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/candidate baseline
+          PYTHONPATH=tools/qa python3 -m unittest -v test_compare_android_engine_references 2>&1 | tee evidence/host-tests.log
+          gh run download 49076426022 --repo "$GITHUB_REPOSITORY" --name playable-lifecycle-one-apk --dir baseline
+          test "$(cat baseline/source_commit.txt)" = cef08e84cf20ccce8f844040545781ac9181d129
+          (cd baseline && sha256sum --check battle-reference.sha256 && sha256sum --check pending-reference.sha256 && sha256sum --check apk.sha256)
+          sha256sum --check baseline/main-source.sha256
+          cp baseline/{source_commit.txt,main-source.sha256,battle-reference.json,battle-reference.sha256,pending-reference.json,pending-reference.sha256} evidence/
+          git rev-parse HEAD > evidence/trial-checkout.txt
+      - name: Download exact official desktop engine only (no Android templates)
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.6.3-stable/Godot_v4.6.3-stable_linux.x86_64.zip -o "$RUNNER_TEMP/godot463.zip"
+          printf '%s  %s\n' d0bc2113065e481c9c2c2b2c37daa4e8be3fe9e27f0ab9ab0b6096e9a37907f3 "$RUNNER_TEMP/godot463.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/godot463.zip" -d "$RUNNER_TEMP/godot463"
+          ENGINE="$RUNNER_TEMP/godot463/Godot_v4.6.3-stable_linux.x86_64"
+          chmod +x "$ENGINE"
+          "$ENGINE" --headless --version | tee evidence/engine-version.txt
+          grep -E '^4[.]6[.]3[.]stable[.]official' evidence/engine-version.txt
+          echo "ENGINE=$ENGINE" >> "$GITHUB_ENV"
+      - name: Import project without committing any migration
+        run: |
+          set -euo pipefail
+          PROFILE="$RUNNER_TEMP/godot463-import-profile"
+          mkdir -p "$PROFILE"/{home,data,config,cache}
+          export HOME="$PROFILE/home" XDG_DATA_HOME="$PROFILE/data" XDG_CONFIG_HOME="$PROFILE/config" XDG_CACHE_HOME="$PROFILE/cache"
+          timeout 120s "$ENGINE" --headless --path . --script res://tools/export_unit_atlas.gd 2>&1 | tee evidence/atlas.log
+          timeout 300s "$ENGINE" --headless --editor --path . --import --quit 2>&1 | tee evidence/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' evidence/atlas.log evidence/import.log; then exit 1; fi
+      - name: Re-run certified native menu, battle and order contracts
+        run: |
+          set -euo pipefail
+          MENU=tests/test_official_brand_menus.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$ENGINE" --timeout 150 \
+            --require-receipt "$MENU" 'PASS opaque navigation visibility: eight full-screen menus suppress tactical layout, overlapping visibility and battle command routes preserved' \
+            --require-receipt "$MENU" 'PASS command center layering: tactical controls behind command, battle state/process preserved' \
+            --require-receipt "$MENU" 'PASS official menus profile isolation: production slots confined to temporary player data' \
+            --require-receipt "$MENU" 'PASS official brand home and save selection: fictional planet icon, functional routes, live scenario preview and safe slots' \
+            "$MENU" 2>&1 | tee evidence/menu.log
+          export TARVOKA_BATTLE_REFERENCE="$GITHUB_WORKSPACE/evidence/candidate/battle-reference.json"
+          python3 tools/run_isolated_godot_qa.py --godot "$ENGINE" --timeout 120 \
+            --require-receipt tests/test_android_active_battle_reference.gd \
+            'PASS active battle reference: real controls, three legal turns, manual and automatic save parity' \
+            tests/test_android_active_battle_reference.gd 2>&1 | tee evidence/battle.log
+          export TARVOKA_PENDING_REFERENCE="$GITHUB_WORKSPACE/evidence/candidate/pending-reference.json"
+          python3 tools/run_isolated_godot_qa.py --godot "$ENGINE" --timeout 100 \
+            --require-receipt tests/test_android_pending_order_reference.gd \
+            'PASS pending order reference: cancellation, two real moves, uncommitted cold reset and save parity' \
+            tests/test_android_pending_order_reference.gd 2>&1 | tee evidence/pending.log
+      - name: Compare certified game states and actual rounded touch coordinates
+        run: |
+          set -euo pipefail
+          python3 tools/qa/compare_android_engine_references.py baseline evidence/candidate | tee evidence/reference-parity.json
+          git diff --quiet -- project.godot scripts scenes
+      - name: Preserve tracked import changes even on failure
+        if: always()
+        run: |
+          mkdir -p evidence
+          git status --porcelain > evidence/checkout-status.txt
+          git diff --stat > evidence/tracked-changes.txt
+          git diff -- project.godot scripts scenes > evidence/production-source-changes.patch
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: godot463-isolated-headless-compatibility
+          path: evidence/
+          retention-days: 14
+          if-no-files-found: warn
