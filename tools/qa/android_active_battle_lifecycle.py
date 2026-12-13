@@ -21,6 +21,8 @@ PKG = "com.edwinrodri12.tarvoka.playableqa"
 AUTO = "tarvoka_autosave_v1.json"
 MANUAL = "tarvoka_battle_v1.json"
 ANDROID_2D_MENU = (2216, 60)  # actual 2280x1080 Android 2D HUD, not desktop/3D
+COMMAND_HUD_REGIONS = {"signal":(300,110,371,175),"attention":(377,110,471,175),
+                       "risk":(476,110,558,175),"alerts":(563,110,665,175)}
 POINTS = {"home", "end_initial", "menu_after_first", "save", "resume",
           "end_after_first", "home_relaunch", "end_relaunch"}
 
@@ -122,6 +124,30 @@ def require_surface(stage, marks):
                 "Home identity missing; command surface is not home")
 
 
+def command_hud_clear(battle_path, command_path):
+    """Compare the four distinctive HUD regions with the preceding real map.
+    Fixed 2280x1080 compact training HUD; no clean reference PNG needed.
+    A bright/chromatic mask avoids mistaking matching dark background for
+    a leaked control. Require a real marker in each preceding battle region.
+    """
+    with Image.open(battle_path) as im:
+        require(im.size == (2280,1080), "Invalid battle HUD reference viewport")
+        battle = im.convert("RGB")
+    with Image.open(command_path) as im:
+        require(im.size == (2280,1080), "Invalid command HUD viewport")
+        command = im.convert("RGB")
+    result = {}
+    for name,box in COMMAND_HUD_REGIONS.items():
+        a = list(battle.crop(box).getdata())
+        b = list(command.crop(box).getdata())
+        mask = [i for i,p in enumerate(a) if max(p) >= 100 and max(p)-min(p) >= 25]
+        require(len(mask) >= 64, "Missing battle HUD reference: " + name)
+        overlap = sum(max(abs(x-y) for x,y in zip(a[i],b[i])) <= 12 for i in mask) / len(mask)
+        result[name] = dict(reference_pixels=len(mask), retained_fraction=round(overlap,4))
+        require(overlap < .65, "Tactical HUD overlaps command center: " + name)
+    return result
+
+
 def await_frame(out, stage, expected_pid, reference=None, changed=False):
     """Require meaningful content twice, with focus/PID and bounded attempts."""
     end = time.monotonic() + 120
@@ -144,6 +170,8 @@ def await_frame(out, stage, expected_pid, reference=None, changed=False):
             require(not changed or (d is not None and d >= .15), "Still showing prior screen")
             if reference and not changed:
                 require(d <= .15, "Returned to a different screen")
+            if stage == "command":
+                row["hud_clear"] = command_hud_clear(reference,path)
             streak += 1
             row.update(status="READY", evidence=evidence, delta=d)
         except (ValueError, OSError, RuntimeError) as exc:

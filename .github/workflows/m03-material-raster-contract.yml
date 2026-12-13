@@ -15,6 +15,8 @@ on:
       - 'tools/prepare_m03_android_tactical.py'
       - 'tools/verify_m03_android_tactical.py'
       - 'tools/verify_m03_android_live_board.py'
+      - 'tools/prepare_m03_android_live_board.py'
+      - 'tools/test_prepare_m03_android_live_board.py'
       - 'tools/test_verify_m03_android_live_board.py'
       - 'tools/review_m03_live_board_archive.py'
       - 'tools/test_review_m03_live_board_archive.py'
@@ -63,6 +65,8 @@ on:
       - 'tools/prepare_m03_android_tactical.py'
       - 'tools/verify_m03_android_tactical.py'
       - 'tools/verify_m03_android_live_board.py'
+      - 'tools/prepare_m03_android_live_board.py'
+      - 'tools/test_prepare_m03_android_live_board.py'
       - 'tools/test_verify_m03_android_live_board.py'
       - 'tools/review_m03_live_board_archive.py'
       - 'tools/test_review_m03_live_board_archive.py'
@@ -144,3 +148,5 @@ jobs:
         run: python3 -B -m unittest discover -s tools -p 'test_diagnose_m03_service_contact.py' -v
       - name: Verify exact exterior depth archive provenance
         run: python3 -B -m unittest discover -s tools -p 'test_review_m03_service_contact_archive.py' -v
+      - name: Verify reusable real Android live board staging contract
+        run: python3 -B -m unittest discover -s tools -p 'test_prepare_m03_android_live_board.py' -v

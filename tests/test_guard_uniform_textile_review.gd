@@ -41,6 +41,7 @@ func _run()->void:
             check(false,"uniform active");actor.free();continue
         var combined:Dictionary=_state(actor)
         var maps:Dictionary={}
+        var atlases:Array[Texture2D]=[]
         var keys:Array[String]=[]
         for i in range(Uniform.PIECES.size()):
             var p:MeshInstance3D=actor.find_child(Uniform.PIECES[i],true,false) as MeshInstance3D
@@ -49,7 +50,9 @@ func _run()->void:
             var mat:StandardMaterial3D=p.material_override as StandardMaterial3D
             check(not _pack_maps(mat,materials[i]).is_empty(),"mipmapped textile PBR")
             maps["%d:%d:%d"%[mat.albedo_texture.get_instance_id(),mat.roughness_texture.get_instance_id(),mat.normal_texture.get_instance_id()]]=true
-        check(maps.size()==2,"two material atlases")
+            atlases.append(mat.albedo_texture)
+        check(maps.size()==2 and atlases[0]==atlases[1] and atlases[2]==atlases[3] and atlases[0]!=atlases[2],"two paired material atlases")
+        check(atlases[0].get_image().get_data()!=atlases[2].get_image().get_data(),"distinct thigh and calf pattern")
         var changed:int=0
         for key in legs_only:
             if legs_only[key]==combined[key]:continue

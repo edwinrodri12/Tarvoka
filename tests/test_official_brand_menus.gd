@@ -295,6 +295,29 @@ func _run() -> void:
     await process_frame
     screen._layout_compact_tactical_shortcuts()
     assert(screen.compact_tactical_shortcuts.is_visible_in_tree())
+    # Draw order must suppress the four tactical buttons that were
+    # visible over the command screen in Android archive 16652728937.
+    # Unlike opaque navigation, retain the real battle and its process.
+    var before_command: Dictionary = screen.board.state.duplicate(true)
+    screen.immersive_battle_hud.menu_button.pressed.emit()
+    assert(screen.command_menu.visible and screen.main_layout.visible)
+    assert(screen.board.is_visible_in_tree() and screen.board.state == before_command)
+    assert(screen.board.process_mode == board_mode and screen.board.is_processing() == board_processing)
+    for tactical: Control in [screen.compact_tactical_shortcuts, screen.compact_compare_button,
+            screen.compact_compare_panel, screen.building_info_panel, screen.unit_detail_panel]:
+        assert(screen.command_menu.z_index > tactical.z_index)
+    # Even an overlapping opaque sibling must retain foreground order.
+    slots.show()
+    assert(not screen.main_layout.visible and screen.command_menu.z_index == 0)
+    slots.hide()
+    assert(screen.main_layout.visible and screen.command_menu.z_index == screen.COMMAND_CENTER_DRAW_LAYER)
+    screen.command_menu.objectives_requested.emit()
+    assert(not screen.command_menu.visible and screen.objectives_panel.visible and screen.main_layout.visible)
+    screen._close_objectives_radar()
+    assert(screen.board.state == before_command)
+    screen._layout_compact_tactical_shortcuts()
+    assert(screen.compact_tactical_shortcuts.is_visible_in_tree())
+    print("PASS command center layering: tactical controls behind command, battle state/process preserved")
     screen.queue_free()
     await process_frame
     var cleaned: bool = ExternalProfile.finish() if external else LocalProfile.finish(PROFILE_SLOTS)

@@ -51,6 +51,9 @@ const MoveRiskData = preload("res://scripts/ui/MoveRiskComparison.gd")
 const MoveRiskCard = preload("res://scripts/ui/MoveRiskCard.gd")
 const DestinationComparison = preload("res://scripts/ui/DestinationComparison.gd")
 const DestinationComparisonPanel = preload("res://scripts/ui/DestinationComparisonPanel.gd")
+# Foreground draw order only: tactical shortcuts use z=5, detail cards
+# z=16/20. Keep the live board and its state underneath the command center.
+const COMMAND_CENTER_DRAW_LAYER := 24
 
 var board: Control
 var status_label: Label
@@ -2604,11 +2607,17 @@ func _opaque_navigation_screens() -> Array:
 func _sync_tactical_layout_visibility() -> void:
     if not is_instance_valid(main_layout):
         return
+    var opaque_visible := false
     for screen: Control in _opaque_navigation_screens():
         if is_instance_valid(screen) and screen.visible:
-            main_layout.hide()
-            return
-    main_layout.show()
+            opaque_visible = true
+            break
+    main_layout.visible = not opaque_visible
+    # Command remains a live-battle overlay, but its full panel must
+    # draw above high-z tactical shortcuts and inspectors. If a later
+    # opaque sibling is visible, restore normal sibling ordering.
+    if is_instance_valid(command_menu):
+        command_menu.z_index = 0 if opaque_visible else COMMAND_CENTER_DRAW_LAYER
 
 # Central navigation is an independent non-destructive overlay. It never
 # changes saved battle rules, campaign ownership, or confirmation semantics.

@@ -85,6 +85,8 @@ def verified_trace(root, stage, expected_pid, reference, changed):
         require(marks == row["surface"], "Surface evidence mismatch: " + stage)
         delta = difference_fraction(reference, path) if reference else None
         require(delta == row["delta"], "Image delta mismatch: " + stage)
+        if stage == "command":
+            require(qa.command_hud_clear(reference,path) == row["hud_clear"], "Command HUD evidence mismatch")
         if reference:
             require(delta >= .15 if changed else delta <= .15, "Wrong transition: " + stage)
     final = root / (stage + ".png")

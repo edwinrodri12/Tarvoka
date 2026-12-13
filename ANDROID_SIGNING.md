@@ -347,6 +347,172 @@ las 11 fixtures del candidato activo pasaron en CI. El modo offline
 no se ha ejecutado en Android. Reconciliar tras certificar recuperación.
 No cambiar Godot 4.3, renderer de entrega ni mecánicas por un fallo de QA.
 
+### Recuperación de menús y modo offline (integrados, 12 dic EST)
+
+El [PR #1664](https://github.com/edwinrodri12/Tarvoka/pull/1664) se integró
+en `0e11025b`. El candidato `2e5bd6c2` pasó 20/20 workflows de CI
+sobre la campaña actual; el tree de producción `f59b8731` coincide
+exactamente antes y después de integrar. El cambio oculta el tablero/HUD
+sólo bajo pantallas opacas, sin alterar el estado de batalla.
+
+El [PR #1674](https://github.com/edwinrodri12/Tarvoka/pull/1674) se integró
+en `0e89b5ae` tras 4/4 workflows. El tree integrado `186c7e9d`
+coincide con el head `cb59078f` y el merge de prueba `8be0b9be`.
+El [run 49048222073](https://github.com/edwinrodri12/Tarvoka/actions/runs/49048222073)
+ejecutó una sola APK de QA y tres jobs exitosos (build-once, normal y offline).
+
+| Modo | Resumes de mismo proceso (s) | Ajustes y retorno |
+| --- | --- | --- |
+| Normal | 11.152 / 10.376 / 11.397 | 3/3, delta retorno 0.0000 |
+| Offline | 12.118 / 11.716 / 10.861 | 3/3, delta retorno 0.0000 |
+
+Los logs confirman relanzamiento en frío, seis ciclos completos y
+comprobaciones de red desconectada en el modo offline. La prueba es
+Android API 33 x86_64 en emulador, no teléfono ARM64 físico.
+Los deltas son comparaciones de imágenes reducidas, no métricas de FPS.
+
+El [PR #1707](https://github.com/edwinrodri12/Tarvoka/pull/1707)
+certificó un auditor independiente sobre los cuatro artefactos reales
+del run anterior 48926469568: [replay 49048538516](https://github.com/edwinrodri12/Tarvoka/actions/runs/49048538516),
+artifact 16648373591, checkout `a1ece5c5`, APK SHA-256
+`50ab02ee95dc39b4ca0ae85191ce8ad85e4b06dfc20ccb78350c69ae466cb3a8`.
+Pasaron 2 métodos unittest (13 alteraciones negativas), seis ciclos,
+PID, SHA de capturas y 21 snapshots offline. El auditor no sustituye
+la inspección visual semántica ni acredita gameplay.
+
+### Auditoría independiente y batalla activa (continuidad)
+
+El segundo replay independiente de #1707, run
+[49049544442](https://github.com/edwinrodri12/Tarvoka/actions/runs/49049544442),
+aprobó checkout `8be0b9be`, APK SHA-256
+`be085ffad3fe09c7aa292f13b6a2bf681641a2b1f9d3a775c279c032a1eaf943`,
+artifact 16649325956. Seis ciclos, PID preservado durante resume,
+21 snapshots offline y retorno visual delta 0. El ensayo temporal
+se cerró sin merge; sus dos blobs se preservan en #1712.
+
+El gate permanente [#1712](https://github.com/edwinrodri12/Tarvoka/pull/1712)
+head `fe29580b` pasó 4/4 workflows y los cuatro jobs reales de
+[49049670135](https://github.com/edwinrodri12/Tarvoka/actions/runs/49049670135),
+incluido audit-evidence (checkout `4048401b`, APK SHA-256
+`58b60cd30b4450fefca9f250d6383e7ec6d1c38b71a50ff53d069d5460b3ada2`).
+Se reconciliaron exactamente sus tres archivos sobre main
+`ec8fa5c5`, preservando campaña/M03 sin solape, head `18004c8d`;
+el run 49059302218 terminó normal PASS y offline FAIL por un
+diálogo de ANR del lanzador Android, no de TARVOKA.
+Artifact 16654240688 (22 archivos, CRC válido):
+`mCurrentFocus=Window{f1982b2 u0 Application Not Responding:
+com.google.android.apps.nexuslauncher}`, mientras mFocusedApp era
+TARVOKA y PID 3843. El auditor se omitió por el fallo de infraestructura;
+no convertir este run en PASS ni descartar el diagnóstico.
+
+El [PR #1716](https://github.com/edwinrodri12/Tarvoka/pull/1716)
+consolidó #1711 y #1712 sin perder sus dos blobs exactos, sumando
+identidad de Inicio/Ajustes, rechazo de HUD superpuesto y manifiesto
+de nueve fuentes. Se integró en `51d47e0e` tras 4/4 workflows
+y 4/4 jobs de [49059233454](https://github.com/edwinrodri12/Tarvoka/actions/runs/49059233454);
+checkout `a68da54c`, APK SHA-256
+`87d80740fda65c96c5fbff9c5c8c89c4af1e4710bee48f87eedf6c21e7e57d77`.
+Seis ciclos y 21 comprobaciones offline, reproducción de ambos
+informes visuales y coincidencia de manifiestos. #1712 se cerró
+sin merge redundante, conservando sus pruebas y el FAIL histórico.
+
+El ensayo [#1710](https://github.com/edwinrodri12/Tarvoka/pull/1710)
+conserva dos fallos diagnósticos. El run 49049440564 falló antes
+del emulador por un objeto de merge temporal no descargado; se corrigió
+la comprobación con el tree durable idéntico. El run
+[49049584752](https://github.com/edwinrodri12/Tarvoka/actions/runs/49049584752)
+sí aprobó importación, referencia Godot, entrada al tablero y primer
+turno táctico real: autoguardado SHA-256
+`1a3e3a6b2a5bf09da052755575eab69977de9ee4b44ad766194a02e390caf471`.
+Falló al esperar el guardado manual. El ZIP real 16649231467
+(CRC correcto, 28 entradas) confirma que el tap desktop x2135/y61
+activó vista 3D en vez de Centro de mando (menú derecho en Android 2D).
+El cambio de cámara produjo un falso positivo de delta 0.919375;
+el archivo de guardado manual no existía. No atribuir este FAIL
+a pérdida de guardados de producción.
+
+Head `612626a8` corrige la posición Android 2D a x2216/y60,
+registra capturas y coordenadas de cada tap, rechaza texto de error
+de cat como JSON y exige huellas de HUD/mapa para rechazar ambos
+modos de batalla como Centro de mando. El
+[run 49059251980](https://github.com/edwinrodri12/Tarvoka/actions/runs/49059251980)
+pasó 4/4 workflows, job 150906677456 PASS, con la misma APK
+inmutable `be085ffad3fe09c7aa292f13b6a2bf681641a2b1f9d3a775c279c032a1eaf943`
+del candidato certificado previo.
+
+| Etapa Android real | Resultado |
+| --- | --- |
+| Primer turno + manual | Ambos SHA-256 `1a3e3a6b2a5bf09da052755575eab69977de9ee4b44ad766194a02e390caf471` |
+| HOME y reanudación | PID 3642 conservado, capturas pre/post idénticas |
+| Segundo turno | Auto SHA-256 `fedc1746e38e6ef9d3fbc7adc0c7aa8bd510e7e36bb38e00c7c5265344fbb712`, manual intacto |
+| Force-stop y relanzamiento | PID 7300 nuevo, portada idéntica, checkpoint restaurado |
+| Tercer turno | Auto SHA-256 `996cc7b38026758e4c0e84d68345d57d4673ff03dc9d955f9217d02a2e8fcd9c`, manual intacto |
+
+ZIP 16652728937, SHA-256
+`208adf2050a61fa49b9a5af58ebf8f4b86b3c83f2ad4f91ec25f8bdb3102282a`,
+82 entradas CRC íntegro. Inspección local independiente: 4 archivos
+de guardado exactos a la referencia Godot, 20 muestras aceptadas, diez
+capturas finales, ocho taps y 16 imágenes de antes/después. Capturas
+revisadas visualmente: Centro de mando auténtico, recuperación en el
+tablero y unidades/HP diferentes después de los turnos. Es un escenario
+clásico de entrenamiento, no certificación de toda la campaña o 3D.
+
+El [PR #1721](https://github.com/edwinrodri12/Tarvoka/pull/1721),
+head `9a0111ac`, prepara la suite permanente sobre #1716: tercera
+ejecución de emulador con la misma APK, seis checkpoints adicionales,
+auditor independiente de partida activa y fixtures negativos. Distingue
+Inicio/Centro de mando mediante el título y franja de reanudación;
+registra foco estable y clasifica explícitamente ANR del juego o del
+sistema, sin cerrar diálogos ni relanzar automáticamente. Ocho archivos
+QA, no cambios en las mecánicas. El build 49061746147 aprobó 96
+métodos, pero su inventario contenía `assets/lifecycle-input/battle-reference.json`.
+No integrar esa revisión aunque los tres emuladores y auditor pasen.
+El head `062a328b` trasladó la generación fuera de res:// antes de
+exportar, añadió el auditor de frontera y preservó los 24 cambios M03.
+
+El [run 49062245636](https://github.com/edwinrodri12/Tarvoka/actions/runs/49062245636)
+aprobó 101/101 métodos de prevalidación, recibos Godot, 5/5 jobs
+y 5/5 workflows; APK SHA-256
+`854846c77e613c9e1018580c69a61e427c7506daa0feeb1a4b07e56e21b4026e`.
+Checkout `1e3fcaea` y head `062a328b` comparten tree
+`da0523833aac4c83445aa1f7c516b4bc557eb3db`. Se integró #1721 en
+`d2bcb29b`; única diferencia respecto al candidato certificado:
+23 líneas documentales de M03, sin recursos ni scripts modificados.
+#1710 se cerró sin merge redundante.
+
+Artefactos descargados y verificados localmente, CRC y SHA-256
+exactos a sus recibos:
+- 16654970949, inventario: 1238 recursos, ninguna ruta de QA prohibida.
+- 16654577823, batalla: 93 entradas, PID 3434→7171, tres turnos.
+- 16654348891, auditoría: diez frames, ocho taps, seis checkpoints.
+- 16654776520, offline: 21/21 snapshots de red, validados además
+  por el nuevo lector de red.
+
+### Siguientes regresiones
+
+El [PR #1724](https://github.com/edwinrodri12/Tarvoka/pull/1724)
+head `3a862ea6` aborda la superposición de cuatro indicadores
+tácticos sobre el Centro de mando, observada en 16652728937.
+Mantiene el tablero vivo y su proceso, sitúa el comando por encima
+de capas z5/16/20 y restaura z0 ante pantallas opacas. Añade receipt
+headless y comprobación de las cuatro regiones en ambas imágenes
+aceptadas, reproducida por el auditor. Run 49063933909 pendiente.
+
+Rama dependiente `faro/android-offline-active-battle-staged-20261212`,
+head `f7f55b3d`: añade matriz de batalla normal/offline con la misma
+APK, 47 snapshots de red con SHA y orden exacto durante turnos, taps,
+guardados y restauración, rechazo de reconexión y auditoría de
+inventario. Los dos blobs del módulo de red coinciden byte a byte
+con los ejecutados localmente: 5/5 métodos aprobados. El lector
+también aceptó 21 snapshots reales de la suite anterior. No es
+certificación de batalla offline: requiere ejecución de Android,
+la suite de host completa y la integración previa de #1724.
+No abrir una segunda suite de emuladores antes de resolver #1724.
+
+Recuperación de batalla activa demostrada en el escenario exacto anterior;
+no certifica la firma persistente, ARM64 físico, actualización en teléfono
+real o el conjunto de mapas/unidades.
+
 ### Validación final de actualización en dispositivo (pendiente)
 
 La prueba debe hacerse con un perfil de QA o dispositivo de prueba, no con
