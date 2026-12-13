@@ -42,7 +42,7 @@ jobs:
       - name: Run isolated Python contract tests
         run: |
           cd backend/postgres
-          python3 -m unittest -v test_authority_worker test_godot_process_engine test_projection_worker
+          python3 -m unittest -v test_authority_worker test_godot_process_engine test_projection_worker test_projection_process
       - name: Initialize private PostgreSQL QA schema
         run: |
           set -euo pipefail
