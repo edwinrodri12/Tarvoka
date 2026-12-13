@@ -13,6 +13,21 @@ func _body_map_frame(view:SubViewport,label:String)->PackedByteArray:
     check(image.get_size()==Vector2i(640,400) and image.save_png(BODY_OUT+"/"+label+".png")==OK,"actual map capture "+label)
     return image.get_data()
 
+# Compare actual render mesh arrays, materials and rig transforms across the
+# two public factory builds after restoration, not their process-local RIDs.
+func _body_restored_structure(a:Node3D,b:Node3D)->Dictionary:
+    var left:Dictionary=_snapshot(a)
+    var right:Dictionary=_snapshot(b)
+    var differences:Array[String]=[]
+    for path in left:
+        if not right.has(path) or left[path]!=right[path]:
+            differences.append(str(path))
+    for path in right:
+        if not left.has(path):differences.append(str(path))
+    differences.sort()
+    var ground_equal:bool=a.get_meta("tarvoka_infantry_ground_contact",false)==true and b.get_meta("tarvoka_infantry_ground_contact",false)==true and a.get_meta("tarvoka_infantry_ground_offset",null)==b.get_meta("tarvoka_infantry_ground_offset",null)
+    return {"root_equal":a.global_transform==b.global_transform,"ground_equal":ground_equal,"node_differences":differences,"root_position_delta":str(a.global_position-b.global_position)}
+
 func _body_public_map()->Dictionary:
     var state:Dictionary=Context.make_state(0,Biomes.TEMPERATE)
     state["units"]=[Roles.make_unit("guard_art",0,Vector2i(3,3),"line")]
@@ -63,6 +78,7 @@ func _body_public_map()->Dictionary:
     candidate.hide()
     var rect_a:Rect2i=_project_actor(a,camera,view.size)
     var before:PackedByteArray=await _body_map_frame(view,"map_face")
+    var baseline_idle:PackedByteArray=await _body_map_frame(view,"map_face_repeated")
     baseline.hide()
     candidate.show()
     var rect_b:Rect2i=_project_actor(b,camera,view.size)
@@ -79,6 +95,9 @@ func _body_public_map()->Dictionary:
     proof["cross_build_restore_delta"]=_map_raster(before,restored,view.size,rect_a.merge(rect_b))
     proof["baseline_transform"]=str(a.transform)
     proof["candidate_transform"]=str(b.transform)
+    var structure:Dictionary=_body_restored_structure(a,b)
+    proof["restored_structure"]=structure
+    check(structure["root_equal"] and structure["ground_equal"] and structure["node_differences"].is_empty(),"public map restored structural equivalence "+str(structure))
     check(Body.toggle(b) and Body.mask(b)==Body.FULL,"same scene reactivation")
     var again:PackedByteArray=await _body_map_frame(view,"map_body_reactivated")
     check(Body.toggle(b) and Body.mask(b)==0,"same scene second restoration")
@@ -86,6 +105,25 @@ func _body_public_map()->Dictionary:
     proof["same_scene_exact"]=restored==restored_again and not restored_again.is_empty()
     proof["same_scene_body_exact"]=after==again and not again.is_empty()
     check(proof["same_scene_exact"] and proof["same_scene_body_exact"],"same scene exact raster replay")
+    # The public owner path releases the bank, unlike the direct warm
+    # comparison above. Validate a genuinely cold allocation on the same
+    # actor. Keep independent baseline replays to detect renderer drift.
+    check(Body.toggle(b) and Body.mask(b)==Body.FULL,"restore warm owner before public clear")
+    var cleared:Dictionary=Battle.sync_selected_guard_body(candidate,"",0)
+    check(cleared.get("accepted")==true and cleared.get("active")=="" and Body.mask(b)==0,"public cold clear")
+    for key in Body.BANKS:check(not b.has_meta(key),"public cold bank removed")
+    var cold_base:PackedByteArray=await _body_map_frame(view,"map_public_cleared")
+    var reactivated:Dictionary=Battle.sync_selected_guard_body(candidate,"guard_art",0)
+    check(reactivated.get("accepted")==true and reactivated.get("active")=="guard_art" and Body.mask(b)==Body.FULL,"public cold activation")
+    var cold_body:PackedByteArray=await _body_map_frame(view,"map_public_reactivated")
+    candidate.hide()
+    baseline.show()
+    var baseline_return:PackedByteArray=await _body_map_frame(view,"map_face_returned")
+    var region:Rect2i=rect_a.merge(rect_b)
+    proof["diagnostic_replay"]={"baseline_idle":_map_raster(before,baseline_idle,view.size,region),"baseline_return":_map_raster(before,baseline_return,view.size,region),"public_clear":_map_raster(restored,cold_base,view.size,region),"public_reactivate":_map_raster(after,cold_body,view.size,region)}
+    for key in proof["diagnostic_replay"]:
+        var delta:Dictionary=proof["diagnostic_replay"][key]
+        check(not delta.is_empty() and delta.get("changed_pixels",-1)==0,"exact diagnostic replay "+str(key)+" "+str(delta))
     view.free()
     return proof
 

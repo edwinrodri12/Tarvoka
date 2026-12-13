@@ -87,7 +87,7 @@ jobs:
           from pathlib import Path
           from zipfile import ZipFile, ZIP_DEFLATED
           p=Path('build/qa/guard-selected-body-battle')
-          names=('receipt.json','map_face.png','map_body.png','map_restored.png','map_body_reactivated.png','map_restored_again.png')
+          names=('receipt.json','map_face.png','map_body.png','map_restored.png','map_body_reactivated.png','map_restored_again.png','map_face_repeated.png','map_face_returned.png','map_public_cleared.png','map_public_reactivated.png')
           with ZipFile(p/'tactical-evidence.zip','w',compression=ZIP_DEFLATED) as z:
               for n in names:
                   if (p/n).is_file():

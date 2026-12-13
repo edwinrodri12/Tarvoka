@@ -13,6 +13,12 @@ from PIL import Image, ImageChops
 SIZE = (640, 400)
 EXTRA = ("map_body_reactivated.png", "map_restored_again.png")
 BASE = ("map_face.png", "map_body.png", "map_restored.png")
+REPLAY = {
+    "baseline_idle": ("map_face_repeated.png", 0),
+    "baseline_return": ("map_face_returned.png", 0),
+    "public_clear": ("map_public_cleared.png", 2),
+    "public_reactivate": ("map_public_reactivated.png", 1),
+}
 
 
 def require(condition, message):
@@ -91,11 +97,31 @@ def audit(path, source):
                 require(delta.get(key) == restored[key], f"cross-build receipt mismatch: {key}")
             if restored["changed_pixels"]:
                 require(delta.get("changed_bbox") == restored["changed_bbox"], "cross-build bbox mismatch")
+        replay = None
+        if "diagnostic_replay" in m or any(name in extra_names for name, _ in REPLAY.values()):
+            declared = m["diagnostic_replay"]
+            require(isinstance(declared, dict) and set(declared) == set(REPLAY), "diagnostic replay inventory")
+            replay = {}
+            for key, (name, index) in REPLAY.items():
+                measured = measure((a, b, c)[index], frame(z, folder, name), region)
+                claim = declared[key]
+                for field, value in measured.items():
+                    if field == "changed_bbox" and value is None:
+                        require(claim.get(field) in (None, [SIZE[0], SIZE[1], 0, 0]), f"diagnostic {key}: empty bbox mismatch")
+                    else:
+                        require(claim.get(field) == value, f"diagnostic {key}: {field} mismatch")
+                replay[key] = measured
+            structure = m["restored_structure"]
+            require(type(structure.get("root_equal")) is bool and type(structure.get("ground_equal")) is bool, "invalid structural receipt")
+            require(isinstance(structure.get("node_differences"), list) and all(isinstance(x, str) for x in structure["node_differences"]), "invalid node difference paths")
         passed = (r["failures"] == 0 and changed["changed_pixels"] >= 64 and changed["outside_actor"] == 0
-                  and restored["changed_pixels"] == 0 and (same is None or all(v["changed_pixels"] == 0 for v in same.values())))
+                  and restored["changed_pixels"] == 0 and (same is None or all(v["changed_pixels"] == 0 for v in same.values()))
+                  and (replay is None or (all(v["changed_pixels"] == 0 for v in replay.values())
+                       and structure["root_equal"] and structure["ground_equal"] and not structure["node_differences"])))
         return {"source_commit": source, "native_failures": r["failures"], "activation": changed,
                 "cross_build_restore": restored, "same_scene_replay": same, "passed": passed,
-                "frame_sha256": {n: hashlib.sha256(read_named(z, folder, n)).hexdigest() for n in BASE + (EXTRA if same is not None else ())}}
+                "diagnostic_replay": replay, "restored_structure": m.get("restored_structure"),
+                "frame_sha256": {n: hashlib.sha256(read_named(z, folder, n)).hexdigest() for n in BASE + (EXTRA if same is not None else ()) + (tuple(name for name, _ in REPLAY.values()) if replay is not None else ())}}
 
 
 def main(argv=None):
