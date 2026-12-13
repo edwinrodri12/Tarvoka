@@ -579,3 +579,35 @@ no extra CI build. At check, x86_64 49090110178, official 4.6.3 Android
 export 49089569368, both EGL runtime jobs and all five #1748 lifecycle
 jobs remain queued. Main stays 152393b8. Next: inspect these actual
 results and preserve each separately pinned APK.
+
+
+### Full declared ELF alignment — 13 December 2026
+
+Fixed an actual false-positive condition in the commercial branch's
+`tools/qa/audit_android_16k_pages.py`: previously a PT_LOAD with
+p_align greater than 16 KiB could be counted aligned even if offset
+and virtual address were congruent only modulo 16 KiB, not modulo
+its own declared p_align. Now requires full p_align congruence
+and rejects virtual address + memory size overflow. Implementation
+f581805662bff03eff6f4d214577f5059f4c3f65 (blob
+36c373263dfa6d7ab2ac6a05c6dd8f5fdedbe9a4), tests
+ed3743849dc47793fe16f77755bf474fe0d2dabc (blob
+0c2092b8f99ddd3edfdd0ec94eeb88680b01885b). GitHub and local blob
+IDs match. Two new regression methods test larger declared
+alignments 32/64/128 KiB, false 64 KiB ELF approval despite correct
+ZIP alignment, and 64-bit virtual address overflow.
+
+Eight alignment methods PASS ordinary Python and -O. Replayed exact
+real signed ARM64 APKs from 16666215999 against the strengthened
+auditor: control FAIL, backport PASS, complete reports exactly equal
+to original CI alignment receipts in 16665328005. The original
+experimental branch remains unchanged. Re-executed 73 local unittest
+methods in aggregate across commercial receipt/universal, engine
+comparator, native pair/linkage/loader, x86 device/pair, variability
+and alignment blocks; 73/73 in both Python modes. These are host
+tests (including synthetic fixtures); not additional Android CI.
+
+Production main unchanged, no new build, no signed commercial AAB,
+no runtime certification. The exact original APK hashes remain the
+basis of any subsequent device check. Existing queued workflows
+were not modified or restarted.
