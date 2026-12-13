@@ -162,6 +162,45 @@ func bounds_in(part:MeshInstance3D,ancestor:Node3D)->AABB:
         result=result.expand(xf*local.get_endpoint(i))
     return result
 
+# The native macro review showed an oversimplified radar and periodic
+# smoke grain. Require mounted, sealed components on the original pivot
+# and shared, soft alpha texture instead of relying on a screenshot alone.
+func check_review_corrections(candidate:Node3D)->void:
+    var ship:Node3D=candidate.get_node("Buque")
+    var radar:Node3D=ship.get_node("Radar")
+    var antenna:MeshInstance3D=radar.get_node("Antena")
+    var face:MeshInstance3D=radar.get_node("Panel")
+    closed(antenna)
+    closed(face)
+    var housing:AABB=bounds_in(antenna,radar)
+    var panel:AABB=bounds_in(face,radar)
+    var back:AABB=bounds_in(radar.get_node("DorsoRadarV16") as MeshInstance3D,radar)
+    var motor:AABB=bounds_in(radar.get_node("MotorRadarV16") as MeshInstance3D,radar)
+    check(housing.position.z<panel.end.z and panel.position.z<housing.position.z,"radar front sealed and exposed")
+    check(housing.end.z>back.position.z and back.end.z>housing.end.z,"radar backplate fitted")
+    check(motor.end.y>housing.position.y and motor.position.y<housing.position.y,"rotating motor joins housing")
+    var mast:AABB=bounds_in(ship.get_node("Mastil") as MeshInstance3D,ship)
+    var collar:AABB=bounds_in(ship.get_node("CollarRadarV16") as MeshInstance3D,ship)
+    var roof:AABB=bounds_in(ship.get_node("TechoPuente") as MeshInstance3D,ship)
+    check(collar.position.y<roof.end.y and collar.end.y>mast.position.y,"mast collar seated")
+    for side in [-1,1]:
+        for i in range(2):
+            var bolt:AABB=bounds_in(radar.get_node("FijacionRadarV16_%d_%d"%[side,i]) as MeshInstance3D,radar)
+            check(back.intersects(bolt) and bolt.end.z>back.end.z,"radar bolt seated on rear plate")
+        var radio:AABB=bounds_in(ship.get_node("AntenaRadio_%d"%side) as MeshInstance3D,ship)
+        var socket:AABB=bounds_in(ship.get_node("CollarRadioV16_%d"%side) as MeshInstance3D,ship)
+        var cap:AABB=bounds_in(ship.get_node("PuntaRadioV16_%d"%side) as MeshInstance3D,ship)
+        check(radio.intersects(socket) and radio.intersects(cap),"radio fittings attached")
+    var original:Transform3D=antenna.global_transform
+    check(Art.pose(candidate,"idle",0.25) and antenna.global_transform!=original,"radar still rotates with original pivot")
+    Art.pose(candidate,"idle",0.0)
+    check(antenna.global_transform.is_equal_approx(original),"radar exact rest pose")
+    var puff:Sprite3D=candidate.get_node("Buque/Dano/Humo/VolutaV16_0")
+    var im:Image=puff.texture.get_image()
+    check(im.get_pixel(64,64).a>0.65,"soft smoke has a dense center")
+    for i in range(128):
+        check(im.get_pixel(0,i).a==0.0 and im.get_pixel(127,i).a==0.0 and im.get_pixel(i,0).a==0.0 and im.get_pixel(i,127).a==0.0,"transparent smoke border")
+
 func check_fitted_parts(candidate:Node3D)->void:
     var ship:Node3D=candidate.get_node("Buque")
     var group:Node3D=ship.get_node("AcabadoInspeccionV16")
@@ -409,6 +448,7 @@ func _run()->void:
                 check(wreck.has_node("ChapaMotorV16") and wreck.has_node("FragmentoV16_0"),"preallocated structural damage")
                 check_mechanisms(candidate)
                 check_fitted_parts(candidate)
+                check_review_corrections(candidate)
                 var original_pose:Dictionary=complete_pose(candidate)
                 for stage in [1,2,3,4]:
                     check(Art.set_damage(candidate,stage,0.5 if stage==4 else 0.0),"damage state")
