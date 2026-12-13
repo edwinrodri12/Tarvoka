@@ -2,6 +2,21 @@ extends "res://tests/test_a08_integral_bastion_matrix.gd"
 const Production=preload("res://scripts/ui/A08ProductionArt.gd")
 const RELEASE_OUT:String="res://build/qa/a08-production"
 
+# Resolve ancestor motion/visibility without global_transform: these factory
+# variants are deliberately off-tree and no renderer is needed for the digest.
+func relative_state(actor:Node3D,part:MeshInstance3D)->Array:
+    var transform:Transform3D=Transform3D.IDENTITY
+    var visible:bool=true
+    var current:Node3D=part
+    while current!=actor:
+        if current==null:
+            check(false,"mesh outside actor hierarchy")
+            return []
+        transform=current.transform*transform
+        visible=visible and current.visible
+        current=current.get_parent() as Node3D
+    return [transform,visible]
+
 # Hash actual meshes, their geometry and material properties, including
 # complete texture pixels, independently of resource object identities.
 func visual_digest(actor:Node3D)->String:
@@ -32,7 +47,7 @@ func visual_digest(actor:Node3D)->String:
                     check(value==null,"unexpected production material object "+key)
                     properties[key]=null
                 else:properties[key]=value
-        check(h.update(var_to_bytes([str(actor.get_path_to(part)),part.transform,part.visible,arrays,properties]))==OK,"digest part")
+        check(h.update(var_to_bytes([str(actor.get_path_to(part)),part.transform,part.visible,relative_state(actor,part),arrays,properties]))==OK,"digest part and ancestor state")
     return h.finish().hex_encode()
 
 func actual_variants()->Array[Dictionary]:
@@ -52,7 +67,10 @@ func actual_variants()->Array[Dictionary]:
                 check(Art.batch_tactical(official)==Art.batch_tactical(reference) and visual_digest(official)==visual_digest(reference),"exact tactical batching")
             for action in [["idle",0.0,1],["idle",0.0,2],["idle",0.0,3],["idle",0.0,4],["move",0.25,0],["attack",0.5,0],["impact",0.3,1],["destroy",1.0,4],["idle",0.0,0]]:
                 check(Art.pose(official,action[0],action[1],action[2]) and Art.pose(reference,action[0],action[1],action[2]),"actual pose")
-                check(visual_digest(official)==visual_digest(reference),"exact production action "+str(action))
+                var posed_digest:String=visual_digest(official)
+                check(posed_digest==visual_digest(reference),"exact production action "+str(action))
+                var pristine:bool=action[0]=="idle" and action[2]==0
+                check((posed_digest==expected)==pristine,"pose changes actual visible geometry or ancestor transforms "+str(action))
                 check(Production.valid(official),"identity through damage")
             check(Art.repaint(official,(faction+2)%8) and Art.repaint(reference,(faction+2)%8) and visual_digest(official)==visual_digest(reference),"exact faction repaint")
             rows.append({"faction":faction,"lod":lod,"reference":expected,"production":Production.evidence(official)})
