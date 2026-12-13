@@ -22,16 +22,29 @@ def authored_revision(source):
     need(len(rows)==1,"one canonical M03 revision")
     return rows[0]
 
+EFFECT_PREFIXES=("Dano/Fuego/","Dano/Humo/","Impacto/","TorreProa/DestelloProa/")
+DAMAGE_EFFECTS={"Dano/Fuego/","Dano/Humo/"}
+
+def valid_path(path):
+    return isinstance(path,str) and all(p not in ("",".","..") for p in path.split("/")) and not any(ch in path for ch in ("\\","\x00"))
+
+def effect_kind(path):
+    return next((prefix for prefix in EFFECT_PREFIXES if path.startswith(prefix)),None)
+
+def count(value):
+    return type(value) is int and value>=0
+
 def audit(path,revision="1.39"):
     need(isinstance(revision,str) and re.fullmatch(r"[0-9]+\.[0-9]+",revision) is not None,"expected authored revision")
     doc=json.loads(path.read_text())
-    need(doc["schema"]==1 and doc["scope"]==SCOPE.format(revision),"matrix scope")
+    need(type(doc["schema"]) is int and doc["schema"]==1 and doc["scope"]==SCOPE.format(revision),"matrix scope")
     rows=doc["rows"]
     seen={}
     for r in rows:
-        need(type(r["compact"]) is bool and type(r["faction"]) is int and r["faction"] in range(-1,8) and (r["lod"],r["compact"]) in MODES and r["revision"]==revision,"model identity")
+        need(type(r["compact"]) is bool and type(r["faction"]) is int and r["faction"] in range(-1,8) and type(r["lod"]) is int and (r["lod"],r["compact"]) in MODES and r["revision"]==revision,"model identity")
         label=r["label"]
-        need(label in LABELS and (r["stage"],r["phase"])==LABELS[label],"damage stage/phase")
+        need(label in LABELS and type(r["stage"]) is int and type(r["phase"]) in (int,float) and (r["stage"],r["phase"])==LABELS[label],"damage stage/phase")
+        need(all(count(r[n]) for n in ("triangles","physical_meshes","visible")),"invalid state receipt counts")
         key=r["faction"],r["lod"],r["compact"],label
         need(key not in seen,"duplicate state")
         seen[key]=r
@@ -42,10 +55,13 @@ def audit(path,revision="1.39"):
     for key,payload in groups.items():
         need(hashlib.sha256(payload.encode()).hexdigest()==key,"exact geometry SHA")
         data=json.loads(payload)
-        need(data["included"]==len(data["parts"]) and data["visible"]==data["included"]+len(data["excluded"]),"visible coverage")
-        need(all(e["reason"]=="animated effect" for e in data["excluded"]),"physical exclusion")
+        need(all(count(data[n]) for n in ("included","visible","triangles")) and data["included"]==len(data["parts"]) and data["visible"]==data["included"]+len(data["excluded"]),"visible coverage")
         paths=[r["path"] for r in data["parts"]+data["excluded"]]
-        need(len(set(paths))==len(paths),"mesh paths")
+        need(all(valid_path(p) for p in paths) and len(set(paths))==len(paths),"mesh paths")
+        need(all(e["reason"]=="animated effect" and effect_kind(e["path"]) is not None for e in data["excluded"]),"physical exclusion")
+        need(all(effect_kind(p["path"]) is None and isinstance(p["type"],str) and bool(p["type"]) and type(p["box"]) is bool for p in data["parts"]),"physical mesh identity")
+        if data["included"]:
+            need({"Casco","Superestructura"}<={p["path"] for p in data["parts"]},"missing core physical mesh")
         findings=[]
         totals=dict.fromkeys(METRICS,0)
         for part in data["parts"]:
@@ -62,6 +78,8 @@ def audit(path,revision="1.39"):
     for r in rows:
         d=results[r["geometry_sha256"]]
         need(r["triangles"]==d["topology"]["triangles"] and r["physical_meshes"]==d["physical_meshes"] and r["visible"]==d["visible"],"state receipt counts")
+        effects={effect_kind(e["path"]) for e in d["excluded"]}
+        need(effects==(DAMAGE_EFFECTS if r["stage"] in (2,3) else set()),"actual stage effect coverage")
         if r["label"]=="D4-end":
             need(r["triangles"]==r["physical_meshes"]==r["visible"]==0,"fully sunk physical mesh omission")
         else:need(r["triangles"]>0 and r["physical_meshes"]>0,"nonempty physical model")
