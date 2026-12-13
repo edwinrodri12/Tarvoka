@@ -1,0 +1,107 @@
+name: TARVOKA Android pending tactical order trial
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/android-pending-order-trial.yml'
+      - 'tests/test_android_pending_order_reference.gd'
+      - 'tools/qa/android_pending_order_trial.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pending-orders:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify exact previously certified APK and isolate its native source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p archive evidence
+          gh run download 49062245636 --repo "$GITHUB_REPOSITORY" --name playable-lifecycle-one-apk --dir archive
+          (cd archive && sha256sum --check apk.sha256)
+          test "$(cat archive/source_commit.txt)" = 1e3fcaeac63e8e6e9f655f1f57efdc2c2889b821
+          test "$(cut -d' ' -f1 archive/apk.sha256)" = 854846c77e613c9e1018580c69a61e427c7506daa0feeb1a4b07e56e21b4026e
+          REFERENCE=062a328b780609abafed5ca84d4661750a0f1614
+          test "$(git rev-parse "$REFERENCE^{tree}")" = da0523833aac4c83445aa1f7c516b4bc557eb3db
+          git worktree add --detach "$RUNNER_TEMP/tarvoka-pending-source" "$REFERENCE"
+          cd "$RUNNER_TEMP/tarvoka-pending-source"
+          sha256sum --check "$GITHUB_WORKSPACE/archive/main-source.sha256"
+          cp "$GITHUB_WORKSPACE/tests/test_android_pending_order_reference.gd" tests/
+          cp "$GITHUB_WORKSPACE/tools/qa/android_pending_order_trial.py" tools/qa/
+          test -z "$(git diff --name-only)"
+          cd "$GITHUB_WORKSPACE"
+          cp archive/{source_commit.txt,apk.sha256,main-source.sha256} evidence/
+          printf '%s\n' "$REFERENCE" > evidence/reference-source.txt
+          sha256sum tests/test_android_pending_order_reference.gd tools/qa/android_pending_order_trial.py > evidence/trial-source.sha256
+      - name: Install Godot 4.3 and import exact source
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          ENGINE=/tmp/Godot_v4.3-stable_linux.x86_64
+          chmod +x "$ENGINE"
+          PROJECT="$RUNNER_TEMP/tarvoka-pending-source"
+          timeout 120s "$ENGINE" --headless --path "$PROJECT" --script res://tools/export_unit_atlas.gd
+          timeout 300s "$ENGINE" --headless --editor --path "$PROJECT" --import --quit 2>&1 | tee evidence/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' evidence/import.log; then exit 1; fi
+      - name: Native reference with exact committed movement states
+        run: |
+          set -euo pipefail
+          PROJECT="$RUNNER_TEMP/tarvoka-pending-source"
+          export TARVOKA_PENDING_REFERENCE="$PWD/evidence/pending-reference.json"
+          # Keep the exact native runner and source manifest intact. Preserve
+          # partial subprocess output if Godot exits no SceneTree on assertion.
+          python3 - "$PROJECT" 2>&1 <<'PY' | tee evidence/reference.log
+          import subprocess, sys
+          from pathlib import Path
+          project=Path(sys.argv[1])
+          sys.path.insert(0,str(project/"tools"))
+          import run_isolated_godot_qa as runner
+          execute=runner.execute
+          def traced(*args,**kwargs):
+              try:
+                  return execute(*args,**kwargs)
+              except subprocess.TimeoutExpired as error:
+                  for name,value in (("stdout",error.stdout),("stderr",error.stderr)):
+                      if value:
+                          print("QA timeout partial "+name+":",flush=True)
+                          print((value.decode("utf-8","replace") if isinstance(value,bytes) else str(value))[-65536:],flush=True)
+                  raise
+          runner.execute=traced
+          script="tests/test_android_pending_order_reference.gd"
+          sys.exit(runner.run(project,"/tmp/Godot_v4.3-stable_linux.x86_64",[script],timeout=75,
+              requirements=[(script,"PASS pending order reference: cancellation, two real moves, uncommitted cold reset and save parity")]))
+          PY
+          test -s "$TARVOKA_PENDING_REFERENCE"
+          python3 -m pip install Pillow==11.3.0
+          python3 -m py_compile "$PROJECT/tools/qa/android_pending_order_trial.py"
+          python3 -c 'import sys; from pathlib import Path; sys.path.insert(0,sys.argv[1]); import android_pending_order_trial as qa; qa.load_reference(Path(sys.argv[2]))' "$PROJECT/tools/qa" "$TARVOKA_PENDING_REFERENCE"
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - name: Real touch preview, cancel, confirm, background and cold restart
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: python3 "$RUNNER_TEMP/tarvoka-pending-source/tools/qa/android_pending_order_trial.py" archive/TARVOKA-playable-emulator-qa.apk evidence/pending-reference.json evidence/android
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pending-tactical-order-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
