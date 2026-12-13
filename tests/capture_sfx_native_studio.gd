@@ -120,6 +120,8 @@ func _run() -> void:
         if str(studio.get("_role"))!=role or not is_instance_valid(studio.get("model_root")):
             _fail("actual Studio role unavailable: "+role)
             return
+        if role=="missile_boat" and action=="m02_impact":
+            studio.call("_set_damage",3)
         if not _listen(studio.get("_studio_sfx_player") as Node):
             _fail("Studio sound player not attached")
             return
@@ -166,6 +168,15 @@ func _run() -> void:
         for voice in player.get("_voices"):
             if voice.get_meta("cue","")=="fire_loop" and voice.playing:
                 _fail("fire loop survives completed preview")
+                return
+    if role=="missile_boat":
+        var expected: Dictionary={"m02_move":["boat_light"],"m02_attack":["missile"],"m02_impact":["impact_metal","fire_loop"],"m02_sink":["fire_loop","sinking_hull"]}
+        if not expected.has(action) or played!=expected[action]:
+            _fail("M02 actual capture cue inventory: "+str(played))
+            return
+        for voice in studio.get("_studio_sfx_player").get("_voices"):
+            if voice.get_meta("cue","") in ["fire_loop","boat_light"] and voice.playing:
+                _fail("M02 loop survives completed preview")
                 return
     print("SFX_CAPTURE_EVENTS "+JSON.stringify(event_frames))
     if naval:
