@@ -5337,6 +5337,16 @@ jobs:
           path: build/qa/guard-shoulder-panel-webgl/
           if-no-files-found: ignore
           retention-days: 14
+      - name: Confirm sealed Guard programs before archiving
+        shell: bash
+        env:
+          EXPECTED_GUARD_PROGRAMS: ${{ steps.guard_gate_programs.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          cd /tmp/tarvoka-guard-gate-programs
+          test "$(sha256sum SHA256SUMS | cut -d' ' -f1)" = "$EXPECTED_GUARD_PROGRAMS"
+          test "$(wc -l < SHA256SUMS)" -eq 14
+          sha256sum -c SHA256SUMS
       - name: Archive exact independent Guard gate programs
         uses: actions/upload-artifact@v4
         with:
