@@ -41,6 +41,40 @@ func verify_closed_panel(part: MeshInstance3D) -> void:
     for count in edges.values():
         check(count==2,"watertight fitted panel")
 
+func verify_inspection_fx(actor: Node3D) -> void:
+    var smoke:=actor.get_node("Body/Damage/Smoke") as Node3D
+    var flash:=actor.get_node("Body/Damage/ActionFlash") as MeshInstance3D
+    var impact:=actor.get_node("Body/Damage/ImpactFlash") as MeshInstance3D
+    var puff:=smoke.get_node("PuffA") as MeshInstance3D
+    if int(actor.get_meta("m02_lod"))!=13:
+        check(puff.mesh is SphereMesh and flash.mesh is SphereMesh and impact.mesh is SphereMesh,"tactical FX untouched")
+        return
+    check(flash.mesh==impact.mesh and flash.mesh.get_faces().size()==216,"shared 72 triangle burst")
+    check(puff.mesh.get_faces().size()==240,"80 triangle smoke contour")
+    for node in smoke.get_children():
+        check((node as MeshInstance3D).mesh==puff.mesh,"shared smoke contour")
+    if int(actor.get_meta("m02_faction"))==-1:
+        verify_closed_panel(flash)
+        verify_closed_panel(puff)
+    Art.pose(actor,"attack",0.30,0)
+    var flash_mid:=flash.transform
+    Art.pose(actor,"impact",0.20,2)
+    var impact_mid:=impact.transform
+    Art.pose(actor,"attack",0.35,0)
+    check(not flash.transform.is_equal_approx(flash_mid),"burst evolves")
+    Art.pose(actor,"attack",0.30,0)
+    check(flash.transform.is_equal_approx(flash_mid),"burst deterministic")
+    Art.pose(actor,"impact",0.20,2)
+    check(impact.transform.is_equal_approx(impact_mid),"impact deterministic")
+    Art.pose(actor,"idle",0.25,2)
+    var smoke_mid:=puff.transform
+    Art.animate_ambient(actor,0.75)
+    check(not puff.transform.is_equal_approx(smoke_mid),"smoke contour tumbles")
+    Art.pose(actor,"idle",0.25,2)
+    check(puff.transform.is_equal_approx(smoke_mid),"smoke contour deterministic")
+    Art.pose(actor,"idle",0.0,0)
+    check(not flash.visible and not impact.visible and not smoke.visible and flash.rotation.is_equal_approx(Vector3.ZERO) and impact.rotation.is_equal_approx(Vector3.ZERO),"FX restored without stale rotation")
+
 func verify_naval_fx(actor: Node3D, baseline: Vector2i) -> void:
     var wake := actor.get_node("WaterFX/Wake") as Node3D
     var disturbance := actor.get_node("WaterFX/Disturbance") as Node3D
@@ -277,6 +311,7 @@ func _run() -> void:
             else:
                 check(baseline==budgets[-1],"faction topology parity")
             verify_naval_fx(actor,baseline)
+            verify_inspection_fx(actor)
             var body := actor.get_node("Body") as Node3D
             var baseline_transform := body.transform
             for stage in range(5):
