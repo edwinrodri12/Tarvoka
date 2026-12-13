@@ -149,3 +149,6 @@ Scope: all sound effects, no music. Dedicated branch; preserve APCWeaponAudioV8 
 
 ## Deterministic dispatch and cancellation hardening
 - Equal-time queued cues use an explicit enqueue serial, not unspecified sort stability. A stop/reset triggered during an accepted-request callback cancels the already extracted due batch, prevents old delayed combat/footstep events from being added, and prevents a stale playback handle after a started-cue callback. Reject nonfinite immediate inputs; defer clip synthesis until a voice slot is available. Added headless regression assertions for each case. No PCM, model or tactical changes; Godot validation remains queued.
+
+## Concurrent M07 V16 reconciliation
+- Main snapshot c912df61d8864227d70da8399719b1d2eb1cb3a4 contains the M07 V16 inspection publication. Full recursive tree comparison against 21e0b7f941c0a9cb4ee0db0898ac844d603df8ee: 22 main paths, 34 audio paths, only shared Pages workflow overlaps. Preserve all 21 independent main paths as exact Git blobs/modes; reapply the 24 additive audio lines through four unique source anchors on the current workflow, verifying every main line remains in order. Two-parent merge on audio branch only; no main write, no force. Native CI and listening remain pending.
