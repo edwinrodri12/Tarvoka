@@ -13,7 +13,10 @@ func mesh_key(n: MeshInstance3D) -> String:
         return ""
     if n.visibility_range_begin!=0.0 or n.visibility_range_end!=0.0 or n.lod_bias!=1.0:
         return ""
-    if n.mesh.surface_get_primitive_type(0)!=Mesh.PRIMITIVE_TRIANGLES:
+    # Godot 4.3 exposes surface_get_primitive_type only on ArrayMesh.
+    # Restrict this first experiment to built-in triangle primitives.
+    # Imported/custom ArrayMesh LODs and blend shapes are not equivalent.
+    if not n.mesh is PrimitiveMesh:
         return ""
     var hash:=HashingContext.new()
     if hash.start(HashingContext.HASH_SHA256)!=OK:
