@@ -119,6 +119,84 @@ func check_surface_finish(original:Node3D,candidate:Node3D)->void:
             shared_surface_meshes[label]=part.mesh.get_instance_id()
         check(shared_surface_meshes[label]==part.mesh.get_instance_id(),"immutable mapped mesh shared across factions "+label)
 
+# Derive fitted contact from the actual mesh bounds and transformed
+# corners, not from a copied expected center. All measurements are
+# in the ship or ramp's authored local coordinate system.
+func bounds_in(part:MeshInstance3D,ancestor:Node3D)->AABB:
+    var xf:Transform3D=ancestor.global_transform.affine_inverse()*part.global_transform
+    var local:AABB=part.get_aabb()
+    var result:=AABB(xf*local.get_endpoint(0),Vector3.ZERO)
+    for i in range(1,8):
+        result=result.expand(xf*local.get_endpoint(i))
+    return result
+
+func check_fitted_parts(candidate:Node3D)->void:
+    var ship:Node3D=candidate.get_node("Buque")
+    var group:Node3D=ship.get_node("AcabadoInspeccionV16")
+    var deck:AABB=bounds_in(ship.get_node("CubiertaCarga") as MeshInstance3D,ship)
+    var step:AABB=bounds_in(group.get_node("EscalonServicio") as MeshInstance3D,ship)
+    var block:AABB=bounds_in(ship.get_node("BloquePopa") as MeshInstance3D,ship)
+    check(deck.end.y-step.position.y>0.001 and deck.end.y-step.position.y<0.004,"service step is mounted, not floating")
+    check(step.end.z-block.position.z>0.005,"service step enters aft bulkhead")
+    var ramp:Node3D=ship.get_node("Rampa")
+    var plate:AABB=bounds_in(ramp.get_node("Plataforma") as MeshInstance3D,ramp)
+    var badge:AABB=bounds_in(ramp.get_node("IdentidadProa") as MeshInstance3D,ramp)
+    for side in [-1,1]:
+        var rail:AABB=bounds_in(ramp.get_node("RefuerzoExteriorV16_%d"%side) as MeshInstance3D,ramp)
+        check(rail.end.y-plate.position.y>0.001 and rail.end.y-plate.position.y<0.004,"longitudinal reinforcement bonded to ramp")
+        check(badge.position.y-rail.position.y>0.01,"longitudinal reinforcement visible beyond faction panel")
+        for i in range(3):
+            var cross:AABB=bounds_in(ramp.get_node("NervioExteriorV16_%d"%i) as MeshInstance3D,ramp)
+            check(cross.end.y-plate.position.y>0.001 and cross.end.y-plate.position.y<0.004,"transverse rib bonded to ramp")
+            check(badge.position.y-cross.position.y>0.01,"transverse rib visible beyond faction panel")
+            check(not cross.intersects(rail),"no coplanar overlapping reinforcement")
+        var cap:AABB=bounds_in(ship.get_node("RemateBorda_%d"%side) as MeshInstance3D,ship)
+        for i in range(1,6):
+            var post:AABB=bounds_in(group.get_node("Poste_%d_%d"%[side,i]) as MeshInstance3D,ship)
+            check(absf(post.position.y-cap.end.y)<0.001,"rail post on actual cap")
+            for z in [post.position.z,post.end.z]:
+                var outer:float=Art.side_outer(z)-0.010
+                var near:float=minf(absf(post.position.x),absf(post.end.x))
+                var far:float=maxf(absf(post.position.x),absf(post.end.x))
+                check(near>=outer-0.16 and far<=outer,"rail post fully over tapered cap")
+    var wreck:Node3D=ship.get_node("Dano/Restos")
+    for label in ["PanelCaido","FragmentoV16_0","FragmentoV16_1","FragmentoV16_2"]:
+        var fragment:AABB=bounds_in(wreck.get_node(label) as MeshInstance3D,ship)
+        check(deck.end.y-fragment.position.y>0.0004 and deck.end.y-fragment.position.y<0.002,"rotated debris rests on actual cargo deck "+label)
+        check(fragment.position.x>0.0 and fragment.end.x<0.49 and fragment.position.z>=deck.position.z and fragment.end.z<=deck.end.z,"debris clear of guide and side fittings "+label)
+    var scorch:AABB=bounds_in(wreck.get_node("QuemaduraMotorV16") as MeshInstance3D,ship)
+    var panel:AABB=bounds_in(group.get_node("PanelMotor_-1_1") as MeshInstance3D,ship)
+    check(scorch.position.y-panel.end.y>0.001,"scorch remains visible above vent")
+    check(scorch.position.x<block.position.x and scorch.end.x>block.position.x,"scorch attached to steel face")
+    var bent:AABB=bounds_in(wreck.get_node("ChapaMotorV16") as MeshInstance3D,ship)
+    check(bent.position.x<panel.position.x and bent.end.x>panel.position.x,"buckled plate anchored and exposed")
+    # Smoke is the only new deliberately translucent surface.
+    for item in candidate.find_children("*","MeshInstance3D",true,false):
+        var part:=item as MeshInstance3D
+        for surface in range(part.mesh.get_surface_count()):
+            var mat:=part.get_active_material(surface) as StandardMaterial3D
+            check(mat!=null and mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"opaque physical mesh "+str(candidate.get_path_to(part)))
+
+# Same-instance snapshot: include all parent transforms, visibility,
+# sprites and materials, not just the child mesh transforms.
+func complete_pose(model:Node3D)->Dictionary:
+    var result:Dictionary={}
+    for item in model.find_children("*","Node3D",true,false):
+        var part:=item as Node3D
+        var row:Array=[part.get_instance_id(),part.transform,part.visible,part.is_visible_in_tree()]
+        if part is MeshInstance3D:
+            var mesh_part:=part as MeshInstance3D
+            row.append(mesh_part.mesh.get_instance_id())
+            row.append(mesh_part.material_override.get_instance_id() if mesh_part.material_override!=null else 0)
+        elif part is Sprite3D:
+            var sprite:=part as Sprite3D
+            row.append(sprite.texture.get_instance_id() if sprite.texture!=null else 0)
+            row.append(sprite.modulate)
+            row.append(sprite.pixel_size)
+            row.append(sprite.billboard)
+        result[str(model.get_path_to(part))]=row
+    return result
+
 func check_mechanisms(candidate:Node3D)->void:
     check(candidate.get_meta("m07_mechanism_finish_candidate","")=="1.6","actual detailed mechanisms")
     var ship:Node3D=candidate.get_node("Buque")
@@ -253,20 +331,26 @@ func _run()->void:
                     check(flame.mesh.get_faces().size()==240 and arrays[Mesh.ARRAY_COLOR]!=null,"actual irregular colored flame")
                 check(wreck.has_node("ChapaMotorV16") and wreck.has_node("FragmentoV16_0"),"preallocated structural damage")
                 check_mechanisms(candidate)
-                var original_pose:Dictionary=inventory(candidate)
+                check_fitted_parts(candidate)
+                var original_pose:Dictionary=complete_pose(candidate)
                 for stage in [1,2,3,4]:
                     check(Art.set_damage(candidate,stage,0.5 if stage==4 else 0.0),"damage state")
                     check(smoke.visible==(stage in [2,3]) and fire.visible==(stage in [2,3]) and wreck.visible==(stage>=3),"exact existing FX stage visibility")
                     if stage in [2,3]:
                         check(Art.animate_damage(candidate,0.25),"damage motion")
                 check(Art.set_damage(candidate,4,1.0) and not (candidate.get_node("Buque") as Node3D).visible,"full sinking")
-                check(Art.set_damage(candidate,0) and inventory(candidate)==original_pose,"exact repaired geometry and transforms")
+                check(Art.set_damage(candidate,0) and complete_pose(candidate)==original_pose,"exact repaired geometry and transforms")
                 check(not smoke.visible and not fire.visible and not wreck.visible,"no residual damage after repair")
                 for phase in [0.0,0.5,1.0]:
                     check(Art.pose(candidate,"deploy",phase),"ramp movement")
                     var ramp:Node3D=candidate.get_node("Buque/Rampa")
                     check(ramp.has_node("NervioExteriorV16_0") and is_equal_approx(ramp.rotation.x,lerpf(PI*0.5,0.0,smoothstep(0.0,1.0,phase))),"stiffeners follow original pivot")
-                Art.pose(candidate,"idle",0.0)
+                check(Art.pose(candidate,"move",0.25) and Art.pose(candidate,"recover",0.5),"move and recover actions")
+                for kind in ["bullet","explosive"]:
+                    check(Art.pose_impact(candidate,kind,0.15,1),"existing preallocated impact "+kind)
+                    check((candidate.get_node("Buque/Impactos") as Node3D).visible,"impact visibility "+kind)
+                    check(Art.pose_impact(candidate,kind,1.0,1) and not (candidate.get_node("Buque/Impactos") as Node3D).visible,"impact expiration "+kind)
+                check(Art.set_damage(candidate,0) and complete_pose(candidate)==original_pose,"exact whole hierarchy restore after movement and impacts")
             rows.append({"faction":faction,"lod":lod,"original_triangles":before,"candidate_triangles":after})
             original.free()
             candidate.free()
