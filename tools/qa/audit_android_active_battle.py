@@ -13,6 +13,9 @@ from pathlib import Path
 from PIL import Image
 
 import android_active_battle_lifecycle as qa
+from android_battle_network import audit_network
+import android_battle_focus as focus_proof
+import android_battle_startup as startup_proof
 from check_android_playable_frames import inspect
 from check_android_menu_transition import difference_fraction
 
@@ -94,7 +97,7 @@ def verified_trace(root, stage, expected_pid, reference, changed):
     return dict(sha256=digest(final), samples=len(rows), delta=rows[-1]["delta"])
 
 
-def audit(checkout, apk_dir, active):
+def audit(checkout, apk_dir, active, network_mode="normal"):
     require(re.fullmatch(r"[0-9a-f]{40}",checkout), "Full checkout SHA required")
     for name in ("source_commit.txt","main-source.sha256","apk.sha256",
                  "battle-reference.sha256","battle-reference.json"):
@@ -109,9 +112,10 @@ def audit(checkout, apk_dir, active):
     ref = qa.load_reference(active / "battle-reference.json")
     root = active / "android"
     receipt = load(root / "active-battle-receipt.json")
-    require(receipt["schema"] == 2 and receipt["status"] == "PASS"
+    require(receipt["schema"] == 5 and receipt["status"] == "PASS"
             and receipt["physical_phone"] is False and receipt["apk_sha256"] == apk_sha,
             "Invalid active battle receipt")
+    network = audit_network(root, receipt["network"], network_mode)
     original, cold = receipt["original_pid"],receipt["cold_pid"]
     require(all(re.fullmatch(r"[1-9][0-9]*",p) for p in (original,cold))
             and original != cold, "Invalid process transition")
@@ -121,6 +125,10 @@ def audit(checkout, apk_dir, active):
     require("package:" + qa.PKG not in read(root / "initial-packages.txt").splitlines()
             and "Success" in read(root / "install.txt").splitlines()
             and read(root / "launcher.txt").startswith(qa.PKG + "/"), "Install/launcher evidence mismatch")
+    startup=root/"startup-preflight.json"
+    require(digest(startup)==receipt["startup_sha256"],"Startup evidence hash mismatch")
+    startup_proof.validate_startup(load(startup),qa.PKG)
+    startup_proof.validate_launches(root,original,cold)
     saved = {}
     for key,(filename,state) in SAVES.items():
         raw = (root / (filename + ".json")).read_bytes()
@@ -137,9 +145,14 @@ def audit(checkout, apk_dir, active):
     require({p.name for p in root.glob("*-trace.json")} ==
             {stage + "-trace.json" for stage in STAGES}, "Trace inventory mismatch")
     frames = {}
+    expected_focus = {}
     for stage,(reference,changed) in STAGES.items():
-        frames[stage] = verified_trace(root,stage,cold if stage in ("cold-home","battle-cold","battle-third") else original,
+        pid = cold if stage in ("cold-home","battle-cold","battle-third") else original
+        frames[stage] = verified_trace(root,stage,pid,
                                         root / (reference + ".png") if reference else None,changed)
+        for i in range(1,frames[stage]["samples"]+1):
+            expected_focus[f"focus-{stage}-attempt-{i:02d}.json"] = pid
+        expected_focus[f"focus-{stage}-accepted.json"] = pid
     require({p.name for p in root.glob("*-tap.json")} ==
             {name + "-tap.json" for name in qa.POINTS}, "Tap inventory mismatch")
     for name,point in ref["points"].items():
@@ -150,9 +163,11 @@ def audit(checkout, apk_dir, active):
                             pid=cold if name in ("home_relaunch","end_relaunch") else original),
                 "Tap identity mismatch: " + name)
         for suffix in ("before","after"):
+            expected_focus[f"focus-tap-{name}-{suffix}.json"] = tap["pid"]
             with Image.open(root / f"{name}-{suffix}-tap.png") as im:
                 require(im.format == "PNG" and im.size == (2280,1080), "Invalid tap image: " + name)
                 im.verify()
+    focus_count = focus_proof.audit(root,receipt["focus"],expected_focus,qa.PKG)
     require(not any(qa.PKG + "/" in line and re.search(r"mResumedActivity|topResumedActivity|ResumedActivity:",line)
                     for line in read(root / "background-activities.txt").splitlines()), "Background evidence invalid")
     require(not any(qa.PKG in line and re.search(r"am_crash|am_anr",line)
@@ -161,7 +176,7 @@ def audit(checkout, apk_dir, active):
                           read(root / "final-logcat.txt")), "Runtime error recorded")
     return dict(schema=1,status="PASS",checkout=checkout,apk_sha256=apk_sha,
                 reference_sha256=ref_sha,original_pid=original,cold_pid=cold,
-                saves=saved,checkpoints=checks,frames=frames,taps=len(qa.POINTS),
+                saves=saved,checkpoints=checks,frames=frames,taps=len(qa.POINTS),network=network,focus_samples=focus_count,
                 scope="Archived active battle consistency; Android x86_64 emulator only")
 
 
@@ -170,9 +185,10 @@ def main():
     parser.add_argument("checkout")
     parser.add_argument("apk_dir",type=Path)
     parser.add_argument("active",type=Path)
+    parser.add_argument("--network-mode", choices=("normal", "offline"), default="normal")
     args = parser.parse_args()
     try:
-        print(json.dumps(audit(args.checkout,args.apk_dir,args.active),indent=2))
+        print(json.dumps(audit(args.checkout,args.apk_dir,args.active,args.network_mode),indent=2))
     except (ValueError,OSError,KeyError,TypeError,IndexError) as exc:
         parser.exit(1,"Active battle evidence audit failed: " + str(exc) + "\n")
 

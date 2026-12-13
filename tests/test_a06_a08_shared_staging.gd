@@ -75,7 +75,7 @@ func _run()->void:
         studio.call("_studio_run_animation","a08_lod%d"%lod)
         actor=studio.get("model_root") as Node3D
         bomber_valid(studio,actor,lod)
-        var saved_bomber:=weakref(actor)
+        var saved_bomber:WeakRef=weakref(actor)
         actor=await select_role(studio,"transport_heli")
         transport_valid(studio,actor,13,0)
         await process_frame
@@ -93,7 +93,7 @@ func _run()->void:
         studio.call("_studio_run_animation","damage_0")
         studio.call("_studio_run_animation","a06_load")
         check(studio.get("_a06_tween")!=null,"active A06 load animation")
-        var saved_transport:=weakref(actor)
+        var saved_transport:WeakRef=weakref(actor)
         actor=await select_role(studio,"bomber")
         bomber_valid(studio,actor,lod)
         await process_frame

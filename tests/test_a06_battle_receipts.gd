@@ -139,7 +139,7 @@ func run_hit(hp:int)->void:
             check(wreck.position.y<start and not wreck.has_meta("cell"),"actual fall, no live metadata")
             var entries:=Bridge.carry(rebuilt,after,after)
             check(entries.size()==1,"one wreck survives scene refresh")
-            var old:=weakref(wreck)
+            var old:WeakRef=weakref(wreck)
             rebuilt.free()
             rebuilt=scene(after)
             check(Bridge.adopt(rebuilt,entries,Terrain.CELL)==1 and entries.is_empty(),"same wreck adopted once")
