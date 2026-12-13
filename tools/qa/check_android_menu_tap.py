@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Guard two fixed read-only menu touches in a disposable Android QA emulator.
+"""Guard fixed read-only menu navigation actions in a disposable Android QA emulator.
 
 The archived replay validates the actual pre-touch PNG, PID and focus dumps.
 It does not attest an untrusted runner or certify physical Android hardware.
@@ -53,18 +53,22 @@ def capture_focus(directory, prefix, expected, run):
     return validate_focus(directory, prefix, expected)
 
 
-def receipt(directory, target, expected):
+def receipt(directory, target, expected, system_back=False):
     prefix = f'pre-tap-{target}'
     path = directory / (prefix + '.png')
-    return {'target': target, 'pid': expected, 'physical': list(POINTS[target]),
+    report = {'target': target, 'pid': expected, 'physical': None if system_back else list(POINTS[target]),
             'sha256': digest(path), 'scores': check(path, target),
             'before': validate_focus(directory, prefix + '-before', expected),
             'after': validate_focus(directory, prefix + '-after', expected)}
+    if system_back:
+        report['method'] = 'KEYCODE_BACK'
+    return report
 
 
-def touch(directory, target, expected, run=adb):
+def touch(directory, target, expected, run=adb, *, system_back=False):
     directory = Path(directory)
     require(target in POINTS and valid_pid(expected), 'Invalid navigation target or PID')
+    require(not system_back or target == 'settings', 'System Back only permitted from Settings')
     qemu = [run('shell', 'getprop', key).decode().strip()
             for key in ('ro.kernel.qemu', 'ro.boot.qemu')]
     require('1' in qemu and 'x86_64' in run('shell', 'getprop', 'ro.product.cpu.abilist').decode().strip().split(',')
@@ -78,10 +82,13 @@ def touch(directory, target, expected, run=adb):
     path.write_bytes(run('exec-out', 'screencap', '-p'))
     check(path, target)
     capture_focus(directory, prefix + '-after', expected, run)
-    report = receipt(directory, target, expected)
+    report = receipt(directory, target, expected, system_back)
+    # Fixed read-only actions only. Publish the receipt after successful dispatch.
+    if system_back:
+        run('shell', 'input', 'keyevent', 'KEYCODE_BACK')
+    else:
+        run('shell', 'input', 'tap', *map(str, POINTS[target]))
     result.write_text(json.dumps(report, indent=2))
-    # Only the two fixed, read-only targets can be dispatched; no arbitrary coordinates.
-    run('shell', 'input', 'tap', *map(str, POINTS[target]))
     return report
 
 
@@ -101,20 +108,32 @@ def replay(directory):
     return {'status': 'PASS', 'pid': expected, 'touches': reports}
 
 
+def replay_system_back(directory, expected):
+    directory = Path(directory)
+    reports = {}
+    for target in POINTS:
+        result = receipt(directory, target, expected, target == 'settings')
+        path = directory / f'pre-tap-{target}.json'
+        require(json.loads(path.read_text()) == result, 'System Back pre-action receipt mismatch: ' + str(path))
+        reports[target] = result
+    return reports
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('directory', type=Path)
     p.add_argument('--target', choices=POINTS)
     p.add_argument('--pid')
+    p.add_argument('--system-back', action='store_true')
     args = p.parse_args()
     try:
         if args.target:
             if not args.pid:
                 p.error('--target requires --pid')
-            touch(args.directory, args.target, args.pid)
+            touch(args.directory, args.target, args.pid, system_back=args.system_back)
         else:
-            if args.pid:
-                p.error('--pid requires --target')
+            if args.pid or args.system_back:
+                p.error('--pid and --system-back require --target')
             print(json.dumps(replay(args.directory), indent=2))
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         p.exit(1, f'Menu touch guard failed: {error}\n')

@@ -214,7 +214,7 @@ for ((cycle=1; cycle<=CYCLES; cycle++)); do
     transition=tools/qa/check_android_menu_transition.py
     python3 "$transition" "$OUT" "$ROOT/launch.png" home "$PKG" "$ORIGINAL_PID"
     network_snapshot before-navigation
-    # Recheck a fresh semantic frame, PID and focus before each fixed touch.
+    # Fixed emulator geometry is checked by the home transition helper.
     # Read-only navigation: never press the setting toggles.
     python3 tools/qa/check_android_menu_tap.py "$OUT" --target home --pid "$ORIGINAL_PID"
     python3 "$transition" "$OUT" "$ROOT/launch.png" settings "$PKG" "$ORIGINAL_PID"
@@ -239,6 +239,46 @@ if [[ "$CYCLES" == 3 ]]; then
   # cycle-local receipts and identify this exact last-cycle copy.
   cp "$OUT/resume.png" "$ROOT/resume.png"
   printf '%s\n' 'cycle-03/resume.png' > "$ROOT/resume-last-cycle.txt"
+  # Independent actual Android Back trial after all three original touch
+  # cycles; it never substitutes Back for the existing return button test.
+  OUT="$ROOT/system-back"
+  mkdir -p "$OUT"
+  back_focus() {
+    local stage="$1"
+    foreground "$stage"
+    cmp "$ROOT/launch-pid.txt" "$OUT/$stage-pid.txt"
+    adb shell dumpsys window displays > "$OUT/$stage-displays.txt"
+    focus_dialog_guard "$OUT/$stage-displays.txt"
+    [[ "$(grep -Ec '^[[:space:]]*mCurrentFocus=' "$OUT/$stage-displays.txt")" == 1 ]]
+    grep -E '^[[:space:]]*mCurrentFocus=Window\{' "$OUT/$stage-displays.txt" | grep -F "$PKG/"
+  }
+  back_identity() {
+    python3 - "$1" "$2" <<'PY'
+import sys
+from pathlib import Path
+sys.path.insert(0, "tools/qa")
+from check_android_menu_identity import check
+check(Path(sys.argv[1]), sys.argv[2])
+PY
+  }
+  back_focus before
+  adb exec-out screencap -p > "$OUT/resume.png"
+  python3 "$transition" "$OUT" "$ROOT/launch.png" home "$PKG" "$ORIGINAL_PID"
+  back_identity "$OUT/resume.png" home
+  back_focus before
+  network_snapshot before-navigation
+  python3 tools/qa/check_android_menu_tap.py "$OUT" --target home --pid "$ORIGINAL_PID"
+  python3 "$transition" "$OUT" "$ROOT/launch.png" settings "$PKG" "$ORIGINAL_PID"
+  back_identity "$OUT/settings.png" settings
+  back_focus settings
+  network_snapshot settings
+  python3 tools/qa/check_android_menu_tap.py "$OUT" --target settings --pid "$ORIGINAL_PID" --system-back
+  printf '%s\n' 'KEYCODE_BACK' > "$OUT/return-method.txt"
+  python3 "$transition" "$OUT" "$ROOT/launch.png" return "$PKG" "$ORIGINAL_PID"
+  back_identity "$OUT/return.png" home
+  back_focus navigation
+  network_snapshot return
+  printf '%s\n' 'PASS Android system Back: Settings to Home, same process'
 fi
 OUT="$ROOT"
 adb shell am force-stop "$PKG"

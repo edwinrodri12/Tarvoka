@@ -194,7 +194,16 @@ jobs:
             tools/qa/test_android_battle_trace_integrity.py \
             tools/qa/android_qa_focus.py \
             tools/qa/test_android_qa_focus.py \
-            tools/qa/test_android_battle_end_to_end_host.py > artifacts/android_playable/main-source.sha256
+            tools/qa/test_android_battle_end_to_end_host.py \
+            tools/qa/check_android_menu_tap.py \
+            tools/qa/test_check_android_menu_tap.py \
+            tools/qa/android_playable_smoke.sh \
+            tools/qa/audit_android_lifecycle_artifacts.py \
+            tools/qa/test_android_repeated_host.py \
+            tools/qa/test_audit_android_lifecycle_artifacts.py \
+            tools/qa/check_android_menu_transition.py \
+            tools/qa/check_android_menu_identity.py \
+            tools/qa/check_android_playable_frames.py > artifacts/android_playable/main-source.sha256
           python3 - <<'PY'
           from pathlib import Path
           p = Path("export_presets.cfg")
@@ -221,6 +230,7 @@ jobs:
           python3 tools/run_isolated_godot_qa.py --godot "$ENGINE" --timeout 150 \
             --require-receipt "$MENU_TEST" 'PASS opaque navigation visibility: eight full-screen menus suppress tactical layout, overlapping visibility and battle command routes preserved' \
             --require-receipt "$MENU_TEST" 'PASS command center layering: tactical controls behind command, battle state/process preserved' \
+            --require-receipt "$MENU_TEST" 'PASS Android Back routing: one deferred navigation, cancel-only modals, unchanged battle and save bytes' \
             --require-receipt "$MENU_TEST" 'PASS official menus profile isolation: production slots confined to temporary player data' \
             --require-receipt "$MENU_TEST" 'PASS official brand home and save selection: fictional planet icon, functional routes, live scenario preview and safe slots' \
             "$MENU_TEST" 2>&1 | tee artifacts/android_playable/opaque-navigation-headless.log

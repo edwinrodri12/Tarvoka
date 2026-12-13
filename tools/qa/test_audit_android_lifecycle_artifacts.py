@@ -4,6 +4,8 @@ import unittest
 from pathlib import Path
 
 from PIL import Image
+from check_android_menu_identity import TEMPLATES, unpack_mask
+from check_android_menu_tap import receipt as action_receipt
 from audit_android_lifecycle_artifacts import APK, PACKAGE, audit, delta, digest, frame
 
 CHECKOUT = 'a' * 40
@@ -28,7 +30,16 @@ def fixture(root):
         im = Image.new('RGB', (80, 45))
         im.putdata([((x*19+y*13+offset)%256, (x*3+y*29+offset)%256, (x*31+y*7+offset)%256) for y in range(45) for x in range(80)])
         p = root / f'img-{offset}.png'
-        im.resize((2280, 1080), Image.Resampling.NEAREST).save(p)
+        im = im.resize((2280, 1080), Image.Resampling.NEAREST)
+        target = 'home' if offset == 0 else 'settings'
+        for _, box, color, size, encoded in TEMPLATES[target]:
+            im.paste((10,20,32),box)
+            mask = Image.new('L',size)
+            for xy in unpack_mask(encoded,size):
+                mask.putpixel(xy,255)
+            mask = mask.resize((box[2]-box[0],box[3]-box[1]),Image.Resampling.NEAREST)
+            im.paste((235,235,235) if color == 'white' else (240,195,40),box,mask)
+        im.save(p)
         images.append((p.read_bytes(), *frame(p)))
     home, settings = images
     fraction = delta(home[2], settings[2])
@@ -68,6 +79,27 @@ def fixture(root):
             if d.name == 'offline':
                 for s in ('resume','resume-after','before-navigation','settings','return'):
                     network(c,s)
+        back = d / 'system-back'
+        back.mkdir()
+        (back / 'resume.png').write_bytes(home[0])
+        stage(back,'settings','100',settings,True)
+        stage(back,'return','100',home,True)
+        write(back / 'return-method.txt','KEYCODE_BACK')
+        for s in ('before','settings','navigation'):
+            write(back / (s+'-pid.txt'),'100')
+            write(back / (s+'-activities.txt'),'topResumedActivity: '+PACKAGE+'/.Main')
+            write(back / (s+'-displays.txt'),'mCurrentFocus=Window{1 '+PACKAGE+'/.Main}')
+        for target, image in (('home',home),('settings',settings)):
+            prefix = 'pre-tap-' + target
+            (back/(prefix+'.png')).write_bytes(image[0])
+            for boundary in ('before','after'):
+                write(back/(prefix+'-'+boundary+'-pid.txt'),'100')
+                write(back/(prefix+'-'+boundary+'-activities.txt'),'topResumedActivity: '+PACKAGE+'/.Main')
+                write(back/(prefix+'-'+boundary+'-displays.txt'),'mCurrentFocus=Window{1 '+PACKAGE+'/.Main}')
+            write(back/(prefix+'.json'),json.dumps(action_receipt(back,target,'100',target=='settings')))
+        if d.name == 'offline':
+            for s in ('before-navigation','settings','return'):
+                network(back,s)
     return dirs
 
 
@@ -83,7 +115,9 @@ class AuditTests(unittest.TestCase):
 
     def test_valid(self):
         out = audit(CHECKOUT, *self.dirs)
-        self.assertEqual(out['offline']['offline_snapshots'], 21)
+        self.assertEqual(out['offline']['offline_snapshots'], 24)
+        self.assertEqual(out['normal']['system_back']['pid'], '100')
+        self.assertEqual(out['normal']['system_back']['return_delta'], 0)
         self.assertEqual(len(out['normal']['cycles']), 3)
 
     def check_mutation(self, path, data):
@@ -109,6 +143,10 @@ class AuditTests(unittest.TestCase):
                            (n/'launch-wifi.txt',b'0'), (n/'cycle-02/navigation-pid.txt',b'999'),
                            (o/'cycle-03/resume.png',b'not a PNG'), (n/'resume.png',b'tampered'),
                            (o/'events.txt',f'am_anr {PACKAGE}'.encode()),
+                           (n/'system-back/return-method.txt',b'TAP'), (o/'system-back/navigation-pid.txt',b'200'),
+                           (o/'system-back/settings-wifi.txt',b'1'), (n/'system-back/settings-displays.txt',b'mCurrentFocus=null'),
+                           (n/'system-back/pre-tap-settings.json',b'{}'),
+                           (o/'system-back/pre-tap-settings-after-pid.txt',b'999'),
                            (n/'cycle-01/background-resumed.txt',f'{PACKAGE}/.Main'.encode()),
                            (n/'cycle-01/settings-trace.json',b'{}')]:
             with self.subTest(path=path.name):
