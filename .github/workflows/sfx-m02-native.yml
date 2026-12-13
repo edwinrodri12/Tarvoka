@@ -1,4 +1,4 @@
-name: TARVOKA M02 native audio integration
+name: TARVOKA M02 and A08 native audio integration
 on:
   push:
     branches: ['audio/sfx-m02-integration-20261213']
@@ -17,6 +17,14 @@ on:
       - 'tests/test_sfx_m02_*.gd'
       - 'scripts/ui/A08PayloadImpact3D.gd'
       - 'tests/test_sfx_a08_payload.gd'
+      - 'tests/capture_sfx_a08_payload.gd'
+      - 'tests/capture_sfx_native_studio.gd'
+      - 'tests/capture_sfx_native_wrecks.gd'
+      - 'tools/capture_sfx_clip.sh'
+      - 'tools/audit_sfx_movies.py'
+      - 'tools/sfx_movie_contract.py'
+      - 'tools/test_audit_sfx_movies.py'
+      - 'tools/test_sfx_movie_contract.py'
       - '.github/workflows/sfx-m02-native.yml'
 permissions:
   contents: read
@@ -27,7 +35,7 @@ concurrency:
 jobs:
   native-m02-audio:
     runs-on: ubuntu-22.04
-    timeout-minutes: 18
+    timeout-minutes: 25
     env:
       LIBGL_ALWAYS_SOFTWARE: '1'
     steps:
@@ -41,12 +49,12 @@ jobs:
           mkdir -p build/qa/m02-sfx "$RUNNER_TEMP/tarvoka-m02-audio-user"
           echo "XDG_DATA_HOME=$RUNNER_TEMP/tarvoka-m02-audio-user" >> "$GITHUB_ENV"
           git rev-parse HEAD > build/qa/m02-sfx/source-commit.txt
-          sha256sum scripts/audio/*.gd scripts/ui/M02MissileBoatV1.gd scripts/ui/M02BattleActionsV1.gd scripts/ui/BastionStudioAdapter.gd scripts/ui/Battle3DMapView.gd scripts/ui/TouchBoard.gd scripts/ui/UnitArtStudioWeb.gd scripts/ui/A08PayloadImpact3D.gd tests/test_sfx_a08_payload.gd tests/test_sfx_m02_*.gd tests/test_sfx_baked_bank.gd tools/bake_sfx_bank.gd tools/audit_sfx_pack.py docs/sfx_pcm_v32_reference.json > build/qa/m02-sfx/source-sha256.txt
+          sha256sum scripts/audio/*.gd scripts/ui/M02MissileBoatV1.gd scripts/ui/M02BattleActionsV1.gd scripts/ui/BastionStudioAdapter.gd scripts/ui/Battle3DMapView.gd scripts/ui/TouchBoard.gd scripts/ui/UnitArtStudioWeb.gd scripts/ui/A08PayloadImpact3D.gd scripts/ui/A08PayloadAnchor.gd scripts/ui/A08PayloadFxArt.gd scripts/ui/A08BomberV1.gd scripts/ui/BattleTerrain3D.gd scripts/ui/UnitModels3D.gd tests/capture_sfx_a08_payload.gd tests/capture_sfx_native_studio.gd tests/capture_sfx_native_wrecks.gd tools/capture_sfx_clip.sh tools/audit_sfx_movies.py tools/sfx_movie_contract.py tools/test_audit_sfx_movies.py tools/test_sfx_movie_contract.py tests/test_sfx_a08_payload.gd tests/test_sfx_m02_*.gd tests/test_sfx_baked_bank.gd tools/bake_sfx_bank.gd tools/audit_sfx_pack.py docs/sfx_pcm_v32_reference.json > build/qa/m02-sfx/source-sha256.txt
       - name: Install pinned Godot 4.3 and actual renderer
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y xvfb libgl1-mesa-dri unzip
+          sudo apt-get install -y xvfb libgl1-mesa-dri unzip ffmpeg
           curl -fL --retry 3 -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
           unzip -q /tmp/godot.zip -d /tmp
           chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
@@ -99,6 +107,43 @@ jobs:
           timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' /tmp/Godot_v4.3-stable_linux.x86_64 --verbose --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1152x648 --script res://tests/test_sfx_a08_payload.gd 2>&1 | tee build/qa/m02-sfx/a08-payload.log
           grep -F 'A08 SFX payload: failures=0' build/qa/m02-sfx/a08-payload.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|ObjectDB instances leaked' build/qa/m02-sfx/a08-payload.log; then exit 1; fi
+      - name: Exact audiovisual contract regression fixtures
+        run: |
+          python3 tools/test_audit_sfx_movies.py
+          python3 tools/test_sfx_movie_contract.py
+      - name: Capture only the five new M02 sequences
+        if: always() && steps.native_import.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p qa_sfx_movies/m02
+          G=/tmp/Godot_v4.3-stable_linux.x86_64
+          for action in m02_move m02_attack m02_impact m02_sink; do
+            bash tools/capture_sfx_clip.sh "$G" missile_boat "$action" "m02/missile_boat_$action"
+          done
+          bash tools/capture_sfx_clip.sh "$G" missile_boat tactical_wreck m02/missile_boat_tactical_wreck res://tests/capture_sfx_native_wrecks.gd
+          python3 tools/audit_sfx_movies.py qa_sfx_movies/m02 --contract m02-delta --output build/qa/m02-sfx/m02-media-audit.json
+      - name: Capture only the two new A08 payload sequences
+        if: always() && steps.native_import.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p qa_sfx_movies/payload
+          for action in player_payload ai_payload; do
+            bash tools/capture_sfx_clip.sh /tmp/Godot_v4.3-stable_linux.x86_64 bomber "$action" "payload/bomber_$action" res://tests/capture_sfx_a08_payload.gd
+          done
+          python3 tools/audit_sfx_movies.py qa_sfx_movies/payload --contract a08-payload --output build/qa/m02-sfx/a08-media-audit.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-new-m02-a08-native-movies
+          path: |
+            qa_sfx_movies/m02/*.mp4
+            qa_sfx_movies/m02/*.log
+            qa_sfx_movies/payload/*.mp4
+            qa_sfx_movies/payload/*.log
+          if-no-files-found: warn
+          retention-days: 14
       - name: Verify source untouched during test
         if: always() && steps.native_import.outcome == 'success'
         run: sha256sum -c build/qa/m02-sfx/source-sha256.txt

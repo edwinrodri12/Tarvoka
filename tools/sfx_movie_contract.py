@@ -35,7 +35,10 @@ PAYLOAD = {
     "bomber_player_payload": ["explosion_light"],
     "bomber_ai_payload": ["explosion_light"],
 }
-CONTRACTS = {"studio": STUDIO, "wreck": WRECK, "a08-payload": PAYLOAD}
+# Focused successor runs reuse the same canonical rows, not a second list.
+M02_DELTA = {name: cues for name, cues in STUDIO.items() if name.startswith("missile_boat_")}
+M02_DELTA["missile_boat_tactical_wreck"] = WRECK["missile_boat_tactical_wreck"]
+CONTRACTS = {"studio": STUDIO, "wreck": WRECK, "a08-payload": PAYLOAD, "m02-delta": M02_DELTA}
 PREFIX = "PASS native SFX capture: "
 
 

@@ -20,7 +20,7 @@ def rows_for(contract):
 
 class NativeMovieContract(unittest.TestCase):
     def test_exact_inventories(self):
-        self.assertEqual([len(CONTRACTS[x]) for x in CONTRACTS], [18, 6, 2])
+        self.assertEqual([len(CONTRACTS[x]) for x in CONTRACTS], [18, 6, 2, 5])
         for contract in CONTRACTS:
             rows = rows_for(contract)
             self.assertEqual(validate(rows, contract), [])
