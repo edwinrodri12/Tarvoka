@@ -24,6 +24,7 @@ const A08Payload = preload("res://scripts/ui/A08PayloadImpact3D.gd")
 const A08MoveReceipt = preload("res://scripts/ui/A08AIMoveReceipt.gd")
 const G11ActionsV29 = preload("res://scripts/ui/G11BattleActionsV29.gd")
 const PatrolActions = preload("res://scripts/ui/PatrolBattleActionsV1.gd")
+const M02Actions = preload("res://scripts/ui/M02BattleActionsV1.gd")
 const Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
 const Climate = preload("res://scripts/ui/BattleWeather3D.gd")
 const WeatherRules = preload("res://scripts/core/Weather.gd")
@@ -1482,6 +1483,23 @@ func _play_m07_results(captured: Dictionary, effects: Dictionary) -> void:
     for hit in effects.get("hits",[]):
         actions.play_hit(str(hit["id"]),str(hit["kind"]))
 
+# Only confirmed public M02 participants are handed to this visual controller.
+func _play_m02_effects(effects: Dictionary) -> void:
+    var actions: Node=null
+    if is_instance_valid(_scene) and is_instance_valid(_live_board):
+        actions=_scene.get_node_or_null("M02_AccionesBatalla")
+        if actions==null and not effects.get("wrecks",[]).is_empty():
+            actions=M02Actions.new()
+            actions.name="M02_AccionesBatalla"
+            _scene.add_child(actions)
+    if actions!=null:
+        for action in effects.get("actions",[]):
+            actions.call("play",action)
+    for entry in effects.get("wrecks",[]):
+        var actor: Variant=entry.get("actor")
+        if is_instance_valid(actor) and (actions==null or not bool(actions.call("play_wreck",entry))):
+            actor.free()
+
 func _confirm_3d_order() -> void:
     if _live_board == null or _order_quote.is_empty():
         return
@@ -1496,6 +1514,8 @@ func _confirm_3d_order() -> void:
     var visual: Dictionary={}
     var order: Dictionary=_order_quote.get("order",{})
     var command_id: String=str(order.get("unit_id",""))
+    var m02_captured: Dictionary=M02Actions.capture(_scene,_order_quote.get("state",{}),order,_viewing_side)
+    var m02_effects: Dictionary={"actions":[],"wrecks":[]}
     var m07_captured: Dictionary=_capture_m07_order(order,_order_quote.get("state",{}))
     var m03_captured:Dictionary=CorvetteReceipts.capture(_scene,_order_quote.get("state",{}),order,_viewing_side,Terrain.CELL)
     var a07_pre_hp: Dictionary={}
@@ -1605,6 +1625,7 @@ func _confirm_3d_order() -> void:
         a08_wrecks.append_array(_take_a08_confirmed_wrecks(a08_public_models,a08_pre_hp))
         wrecks=_take_a07_confirmed_wrecks(a07_public_models,a07_pre_hp)
         var after: Dictionary=_current_state()
+        m02_effects=M02Actions.collect(m02_captured,after,before_scene)
         m07_effects=_collect_m07_results(m07_captured,before_scene,after)
         if m03_listening and m03_receipts.size()==1:
             m03_effects=CorvetteReceipts.collect(m03_receipts[0],before_scene,after,Terrain.CELL)
@@ -1622,6 +1643,7 @@ func _confirm_3d_order() -> void:
     _resume_patrol_wrecks(carried_patrol_wrecks)
     _adopt_m07_wrecks(m07_effects["wrecks"])
     _play_m03_effects(m03_effects)
+    _play_m02_effects(m02_effects)
     if _live_board == null:
         return
     if committed:
