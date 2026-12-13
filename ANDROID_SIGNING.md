@@ -631,3 +631,45 @@ upgrade and no new CI started. Next independent gate: prove actual
 4.3 save files load and resume on 4.6.3, then test Android API36/16 KiB
 export and runtime if appropriate; compare against native 4.3 backport.
 Do not assume all saved data or gameplay scenarios are equivalent.
+
+
+### Archived real-save migration trial — queued, 13 December 2026
+
+Independent test on the same isolated branch, no production source or
+motor change. Source archive 16662070648 from certified normal active
+battle run 49076426022, downloaded and independently verified:
+ZIP SHA f1d87d86ae3da1d25607d52b31fe5920a5413feae1598ed1542449e019787abc,
+147 entries, CRC intact. APK SHA
+c5d868feb0292c7bca5cd3fd1c8ba993784c3bc9af5ead8bc1dd1aedb9bd665d,
+source cef08e84cf20ccce8f844040545781ac9181d129.
+The three actual save bytes (first manual, second auto, third auto)
+match pinned hashes in the test and workflow.
+
+New test `tests/test_android_cross_engine_saved_match.gd`,
+commit 3c432026d1207cd864a621926fbef3f29689bf48, blob
+3199a08469f3ce01db4ec8cb73a37e603443cc55.
+It seeds a certified empty temporary profile from the old manual/auto
+files, boots actual Main, resumes through the Home button, ends a real
+turn against the independently archived third save, checks backup and
+manual hashes, recreates Main, cancels a manual load then confirms it,
+and exports the two new autosaves for independent exact-value replay.
+Original fixture hashes must remain unchanged.
+
+New workflow `.github/workflows/android-godot463-save-migration-trial.yml`,
+commit b16a1e9f556f05fcf75d60071dc536862be5f0c1, blob
+1962c4501bb1d65932e631271877f8ef273218c9. Retrieves the exact
+historical artifact, validates source manifest, pins official 4.6.3
+desktop binary, imports in a disposable profile, requires exact
+native PASS receipt and compares both output JSON states with strict
+Decimal values; raw hashes retained. No APK or Android templates.
+Run 49087244657 / job 150995492650 queued. The new native script and
+workflow have not executed yet (no local Godot binary). Do not claim
+cross-version save migration until actual run and artifact replay.
+
+Concurrent work: #1748 draft has both original ARM64 exports verified;
+its five integration workflows are queued. #1743 active-battle FAIL
+(artifact 16664537984, PR comment 7668933632): 25 black frames with
+EGL_BAD_SURFACE and both saves intact. Native 16KiB backport 49084100411
+is compiling; EGL trial 49085897370 queued; post-merge rules 49084188294
+in progress. Resume on these results; do not duplicate the same CI
+or bypass gates. Main remains 152393b8.
