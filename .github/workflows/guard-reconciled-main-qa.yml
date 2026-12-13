@@ -12,10 +12,11 @@ on:
       - 'tests/test_guard_m02_isolation.gd'
       - 'tools/check_guard_preset_entry_webgl.cjs'
       - 'tools/test_guard_preset_entry_webgl.cjs'
+      - 'tools/studio_shared_browser/*.cjs'
   workflow_dispatch:
 concurrency:
   group: guard-reconciled-main-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -40,6 +41,27 @@ jobs:
           git merge-base --is-ancestor 30b281e6d0069adcd54ec9e3dc5df831d3518bb2 HEAD
           git merge-base --is-ancestor a4798a102269172cc1943ab4bc83de95e4bb9a8e HEAD
           git diff --exit-code 30b281e6d0069adcd54ec9e3dc5df831d3518bb2 -- scripts/ui/UnitModels3D.gd scripts/ui/M02MissileBoatV1.gd scripts/ui/M02BattleActionsV1.gd scripts/ui/M07InspectionSurfaceV16.gd tests/test_m02_shared_studio.gd tests/test_m02_tactical.gd tools/check_m02_studio.cjs tools/test_a08_assembled_shared_identity.py
+      - name: Verify publisher size and exact extraction of infantry browser programs
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import pathlib,subprocess
+          path='.github/workflows/tarvoka-3d-pages.yml'
+          before=subprocess.check_output(['git','show','92272ca83265c857b9ee1ef980525d006f954b92:'+path]).decode('utf-8').splitlines()
+          after=pathlib.Path(path).read_bytes()
+          assert len(after)<480000, ('publisher size',len(after))
+          specs={'guard':'/tmp/guard-browser.cjs','medic':'build/qa/medic-browser/check-medic.cjs','sniper':'build/qa/sniper-browser/check-sniper.cjs'}
+          for name,target in specs.items():
+              marker="          cat > "+target+" <<'JS'"
+              assert before.count(marker)==1
+              start=before.index(marker)+1
+              end=before.index('          JS',start)
+              expected=('\n'.join(line[10:] for line in before[start:end])+'\n').encode('utf-8')
+              file=pathlib.Path('tools/studio_shared_browser',name+'.cjs')
+              assert file.read_bytes()==expected, name+' extracted source differs'
+              subprocess.run(['node','--check',str(file)],check=True)
+          print('PASS exact three browser program extractions; publisher bytes',len(after))
+          PY
       - name: Exercise provenance and body-entry negative controls
         run: |
           set -euo pipefail
