@@ -1,7 +1,7 @@
 name: Guard chest WebGL evidence negative controls
 on:
   push:
-    branches: ['qa/guard-chest-panel-webgl-20261210', 'staging/guard-chest-shared-export-20261210']
+    branches: ['qa/guard-chest-panel-webgl-20261210', 'staging/guard-chest-shared-export-20261210', 'integration/guard-legacy-gates-20261213']
     paths:
       - 'tools/test_guard_chest_shared_export_contract.py'
       - '.github/workflows/tarvoka-3d-pages.yml'
