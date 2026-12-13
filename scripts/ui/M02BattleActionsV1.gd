@@ -45,11 +45,12 @@ func advance_ambient(delta: float) -> void:
         if _ambient.is_empty():
             break
         var index:=posmod(_ambient_cursor,_ambient.size())
-        var actor:=_ambient[index]
-        if not _is_ambient(actor):
+        var reference: Variant=_ambient[index]
+        if not is_instance_valid(reference) or not _is_ambient(reference as Node3D):
             _ambient.remove_at(index)
             _ambient_cursor=index
             continue
+        var actor: Node3D=reference as Node3D
         _ambient_cursor=(index+1)%_ambient.size()
         var busy:=false
         for entry in _effects:
