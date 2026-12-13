@@ -122,4 +122,53 @@ class AndroidAuditTests(unittest.TestCase):
         self.apk.write_bytes(b'tampered')
         with self.assertRaisesRegex(ValueError,'APK identity'):self.run_audit()
 
+    def test_exact_faction_ids(self):
+        for i,value in ((0,False),(1,True),(2,2.0)):
+            with self.subTest(i=i,value=value):
+                self.report['rows'][i]['faction']=value;self.write()
+                with self.assertRaisesRegex(ValueError,'eight faction receipts'):self.run_audit()
+                self.report['rows'][i]['faction']=i
+    def test_exact_row_counts(self):
+        row=self.report['rows'][0]
+        for key in ('poses','damage','triangle_delta','parts','textures','texture_bytes','retained','tracked'):
+            with self.subTest(key=key):
+                original=row[key];row[key]=False if key=='retained' else float(original);self.write()
+                with self.assertRaisesRegex(ValueError,'native budget'):self.run_audit()
+                row[key]=original
+    def test_exact_group_counts(self):
+        group=self.report['group']
+        for key in ('actors','tracked','texture_bytes','retained'):
+            with self.subTest(key=key):
+                original=group[key];group[key]=False if key=='retained' else float(original);self.write()
+                with self.assertRaisesRegex(ValueError,'concurrent lifecycle'):self.run_audit()
+                group[key]=original
+    def test_engine_count_and_adapter(self):
+        self.report['engine']['major']=4.0;self.write()
+        with self.assertRaisesRegex(ValueError,'native engine'):self.run_audit()
+        self.report['engine']['major']=4;self.report['adapter']=' ';self.write()
+        with self.assertRaisesRegex(ValueError,'native engine'):self.run_audit()
+    def test_duplicate_json_key(self):
+        p=self.runtime/'receipt.json';p.write_text(p.read_text().replace('"platform": "Android"','"platform": "iOS", "platform": "Android"'))
+        with self.assertRaisesRegex(ValueError,'duplicate JSON receipt key'):self.run_audit()
+    def test_empty_apk_digest(self):
+        (self.p/'apk.sha256').write_text('')
+        with self.assertRaisesRegex(ValueError,'APK identity'):self.run_audit()
+    def test_blank_device_screenshot(self):
+        Image.new('RGBA',(400,300)).save(self.p/'device-screen.png')
+        with self.assertRaisesRegex(ValueError,'screenshot blank'):self.run_audit()
+    def make_apng(self,path):
+        with Image.open(path) as im:first=im.copy()
+        second=first.copy();second.putpixel((5,5),(234,56,78,255))
+        first.save(path,save_all=True,append_images=[second],duration=100,loop=0)
+        with Image.open(path) as im:self.assertEqual(im.n_frames,2)
+    def test_animated_art_evidence(self):
+        self.make_apng(self.runtime/'f0_original.png')
+        with self.assertRaisesRegex(ValueError,'actual viewport PNG'):self.run_audit()
+    def test_animated_tactical_evidence(self):
+        self.make_apng(self.runtime/'tactical/map_original.png')
+        with self.assertRaisesRegex(ValueError,'tactical viewport'):self.run_audit()
+    def test_animated_adb_evidence(self):
+        self.make_apng(self.p/'device-screen.png')
+        with self.assertRaisesRegex(ValueError,'ADB device screenshot'):self.run_audit()
+
 if __name__=='__main__':unittest.main()
