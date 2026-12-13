@@ -64,18 +64,20 @@ static func _plate_detail(kind:String,zone:int,x:int,y:int)->Vector2:
         return Vector2(0.036*wear,-0.045*wear)
     var seam:float=0.0
     var lip:float=0.0
-    var centers:Array[float]=[]
+    # Scalar evaluation avoids allocating a typed array for every texel.
     if zone==0:
         var stagger:float=0.035 if v>0.55 else 0.0
         if kind=="hull":
-            centers=[0.18+stagger,0.39+stagger,0.63+stagger,0.84+stagger]
+            seam=maxf(maxf(_ridge(u,0.18+stagger,0.017),_ridge(u,0.39+stagger,0.017)),
+                maxf(_ridge(u,0.63+stagger,0.017),_ridge(u,0.84+stagger,0.017)))
+            lip=maxf(maxf(_ridge(u,0.18+stagger-0.021,0.012),_ridge(u,0.39+stagger-0.021,0.012)),
+                maxf(_ridge(u,0.63+stagger-0.021,0.012),_ridge(u,0.84+stagger-0.021,0.012)))
         else:
-            centers=[0.29+stagger,0.71+stagger]
+            seam=maxf(_ridge(u,0.29+stagger,0.017),_ridge(u,0.71+stagger,0.017))
+            lip=maxf(_ridge(u,0.29+stagger-0.021,0.012),_ridge(u,0.71+stagger-0.021,0.012))
     elif zone==1:
-        centers=[0.33,0.67]
-    for center in centers:
-        seam=maxf(seam,_ridge(u,center,0.017))
-        lip=maxf(lip,_ridge(u,center-0.021,0.012))
+        seam=maxf(_ridge(u,0.33,0.017),_ridge(u,0.67,0.017))
+        lip=maxf(_ridge(u,0.33-0.021,0.012),_ridge(u,0.67-0.021,0.012))
     if zone==0 or zone==2:
         var center:float=0.55 if zone==0 else 0.50
         seam=maxf(seam,_ridge(v,center,0.017))
