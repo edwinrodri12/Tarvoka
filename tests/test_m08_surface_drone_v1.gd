@@ -99,7 +99,7 @@ func run()->void:
                         mounted(ship,child)
                         mounted_count+=1
                 mounted(ship,ship.get_node("Dano/Marca") as MeshInstance3D)
-                check(mounted_count==(6 if lod==6 else (14 if lod==8 else 30)),"mounted fixture inventory")
+                check(mounted_count==(6 if lod==6 else (14 if lod==8 else 38)),"mounted fixture inventory")
                 var duct:=ship.get_node("Propulsor_1/Carenado") as MeshInstance3D
                 closed(duct.mesh,192 if lod==13 else 144)
                 var rotor:=ship.get_node("Propulsor_1/Rotor") as Node3D
@@ -138,7 +138,10 @@ func run()->void:
                     for label in ["Casco","CubiertaCarenada","ModuloSensores"]:
                         var part:=ship.get_node(label) as MeshInstance3D
                         var material:=part.material_override as StandardMaterial3D
-                        check(material.albedo_texture!=null and material.albedo_texture.get_width()==128 and material.uv1_triplanar,"inspection coating "+label)
+                        check(material.albedo_texture!=null and material.albedo_texture.get_width()==256 and material.uv1_triplanar,"inspection coating "+label)
+                        check(material.normal_enabled and material.normal_texture!=null and material.normal_texture.get_width()==256 and material.roughness_texture!=null and material.roughness_texture.get_width()==256,"inspection material channels "+label)
+                        var normal_image:Image=material.normal_texture.get_image()
+                        check(normal_image.has_mipmaps() and normal_image.get_pixel(64,64).b>.85,"normal map mipmaps and positive normal Z")
                 else:
                     check(smoke.position==flame.position and not ship.has_meta("m08_inspection_finish"),"tactical FX unchanged")
                 for side in [-1,1]:
@@ -174,7 +177,7 @@ func run()->void:
             check(Art.set_damage(model,0) and snapshot(model)==baseline,"exact pose repair")
             check(not Art.pose(model,"unknown",.5) and not Art.pose(model,"move",NAN) and not Art.set_damage(model,5) and not Art.pose_impact(model,INF),"invalid input rejected")
             model.free()
-    check(counts[6].y==1096 and counts[8].y==1232 and counts[13].y==2072,"preserve validated tactical budgets, bound new inspection")
+    check(counts[6].y==1096 and counts[8].y==1232 and counts[13].y==2168,"preserve validated tactical budgets, bound new inspection")
     var view:=SubViewport.new()
     view.size=Vector2i(1000,750)
     view.own_world_3d=true
@@ -233,11 +236,11 @@ func run()->void:
             hashes[file]=FileAccess.get_sha256(folder+"/"+file)
     var receipt:=FileAccess.open(folder+"/receipt.json",FileAccess.WRITE)
     if receipt!=null:
-        receipt.store_string(JSON.stringify({"revision":"1.3","variants":27,"counts":{"6":counts[6].y,"8":counts[8].y,"13":counts[13].y},"frames":hashes,"failures":failures},"  "))
+        receipt.store_string(JSON.stringify({"revision":"1.4","variants":27,"counts":{"6":counts[6].y,"8":counts[8].y,"13":counts[13].y},"frames":hashes,"failures":failures},"  "))
         receipt.close()
     else:
         check(false,"receipt saved")
     view.free()
     if failures==0:
-        print("PASS M08 V1.3: 27 variants, ten native frames, closed lofts and reversible visual lifecycle")
+        print("PASS M08 V1.4: 27 variants, ten native frames, closed lofts and reversible visual lifecycle")
     quit(0 if failures==0 else 1)
