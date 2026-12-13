@@ -24,6 +24,10 @@ const SPECS := {
     "torpedo":[0.82,68.0,0.50,0.60,170.0,4.2,1,0.0,false],
     "bomb_release":[0.44,135.0,0.48,0.42,580.0,12.0,1,0.0,false],
     "impact_soft":[0.18,125.0,0.65,0.28,0.0,23.0,1,0.0,false],
+    "body_fall":[0.40,72.0,0.51,0.50,0.0,11.0,2,0.12,false],
+    "sinking_hull":[2.10,32.0,0.73,0.72,180.0,1.9,2,0.48,false],
+    "airframe_crash":[1.35,48.0,0.78,0.76,470.0,3.1,2,0.31,false],
+    "track_clank":[0.30,116.0,0.41,0.46,830.0,16.0,2,0.10,false],
     "impact_metal":[0.32,180.0,0.45,0.38,1450.0,13.0,1,0.0,false],
     "impact_airframe":[0.36,240.0,0.62,0.30,1050.0,11.0,1,0.0,false],
     "impact_water":[0.51,70.0,0.77,0.25,0.0,6.5,1,0.0,false],
@@ -100,7 +104,8 @@ static func clip(cue: String) -> AudioStreamWAV:
             if environmental:
                 var swell: float = 0.65+0.35*sin(TAU*t/float(p[0]))
                 if cue=="rain":
-                    value = 0.54*raw+0.26*bright+0.16*low
+                    # Distinct drop transients over a diffuse rain bed.
+                    value = 0.38*raw+0.16*bright+0.25*low+(0.35*raw if absf(raw)>0.965 else 0.0)
                 elif cue=="fire_loop":
                     value = 0.25*raw+0.24*low+(0.55*raw if absf(raw)>0.985 else 0.0)
                 else:
@@ -119,7 +124,7 @@ static func clip(cue: String) -> AudioStreamWAV:
                 var env: float = minf(1.0,age/0.003)*exp(-age*float(p[5]))
                 var bass: float = sin(TAU*float(p[1])*(age+0.018*(1.0-exp(-age*30.0))))
                 var metal: float = sin(TAU*float(p[4])*age)*exp(-age*24.0) if float(p[4])>0.0 else 0.0
-                var texture: float = noise if cue not in ["thunder","explosion_heavy","artillery","naval_cannon"] else 0.35*raw+1.1*low
+                var texture: float = noise if cue not in ["thunder","explosion_heavy","artillery","naval_cannon","sinking_hull","airframe_crash"] else 0.35*raw+1.1*low
                 value += env*(texture*float(p[2])+bass*float(p[3])+0.22*metal)
             value *= clampf(float(frames-1-i)/(0.035*RATE),0.0,1.0)
         # Soft saturation with headroom; no integer overflow or hard clipping.

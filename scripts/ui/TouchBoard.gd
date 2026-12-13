@@ -850,10 +850,10 @@ func _record_attack_effect(before: Dictionary, result: Dictionary, attacker_id: 
             continue
         if str(unit.get("id","")) == attacker_id:
             shot_from = unit["pos"]
-            attacker_role = str(unit.get("role",""))
+            attacker_role = str(unit.get("role","line"))
         elif str(unit.get("id","")) == defender_id:
             target = unit["pos"]
-            defender_role = str(unit.get("role",""))
+            defender_role = str(unit.get("role","line"))
             defender_before_hp = int(unit.get("hp",0))
             target_was_alive = defender_before_hp > 0
     if target.x < 0 or not target_was_alive:
@@ -921,7 +921,7 @@ func _record_camp_attack_effect(before:Dictionary,result:Dictionary,attacker_id:
         if unit["id"]==attacker_id:
             if not fog or sight.has(unit["pos"]):
                 origin=unit["pos"]
-                role=str(unit.get("role",""))
+                role=str(unit.get("role","line"))
                 unit_headings[attacker_id]=target-origin
             break
     var effect: Dictionary={"origin":origin,"target":target,"elapsed":0.0,

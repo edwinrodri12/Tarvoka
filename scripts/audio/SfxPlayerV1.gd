@@ -3,6 +3,7 @@ class_name TarvokaSfxPlayerV1
 
 const Bank=preload("res://scripts/audio/SfxBankV1.gd")
 const Profiles=preload("res://scripts/audio/SfxProfilesV1.gd")
+const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
 const MAX_VOICES := 8
 var enabled := true
 var _voices: Array[AudioStreamPlayer] = []
@@ -17,13 +18,16 @@ var _active := true
 
 func _ready() -> void:
     _local_rng.seed=19731
+    Mixer.ensure()
     for i in range(MAX_VOICES):
         var voice := AudioStreamPlayer.new()
         voice.max_polyphony=1
+        voice.bus=Mixer.SFX
         add_child(voice)
         _voices.append(voice)
     _weather=AudioStreamPlayer.new()
     _weather.volume_db=-60.0
+    _weather.bus=Mixer.AMBIENCE
     add_child(_weather)
 
 func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> void:
@@ -45,6 +49,7 @@ func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> void:
     var voice: AudioStreamPlayer=_voices[index]
     voice.stop()
     voice.stream=stream
+    voice.bus=Mixer.AMBIENCE if cue in ["thunder","rain","snow_wind","wind","waves"] else Mixer.SFX
     voice.volume_db=clampf(gain,-50.0,-6.0)
     voice.pitch_scale=_local_rng.randf_range(0.95,1.05)
     voice.play()
@@ -70,8 +75,9 @@ func play_receipt(effect: Dictionary) -> void:
     var origin: Vector2i=effect.get("origin",Vector2i(-1,-1))
     var attacker: String=str(effect.get("attacker_role",""))
     var defender: String=str(effect.get("defender_role",""))
+    var shot: String=""
     if origin.x>=0:
-        var shot: String=Profiles.cue(attacker,"attack")
+        shot=Profiles.cue(attacker,"attack")
         # APC's original rig keeps its own timed studio burst; this cue is
         # used by the generic board receipt only, not a second studio player.
         play_cue(shot,-10.0)
@@ -79,13 +85,24 @@ func play_receipt(effect: Dictionary) -> void:
         var hit: String="impact_structure" if bool(effect.get("structure",false)) else Profiles.cue(defender,"impact")
         if hit.is_empty():
             hit="impact_soft"
-        if bool(effect.get("destroyed",false)):
-            hit="explosion_heavy" if bool(effect.get("structure",false)) else Profiles.cue(defender,"destroy")
-            if hit.is_empty():
-                hit="explosion_light"
+        var destroyed: bool=bool(effect.get("destroyed",false))
+        var heavy: bool=shot in ["tank_cannon","artillery","naval_cannon"]
+        var explosive: bool=heavy or shot in ["rocket","rocket_salvo","missile","torpedo","bomb_release"] or (origin.x>=0 and bool(effect.get("consumed",false)))
+        # Only known firing sources may change the target effect to a weapon
+        # signature. Hidden-origin damage keeps the visible material cue.
+        if explosive:
+            hit="explosion_heavy" if heavy else "explosion_light"
+        if destroyed:
+            var wreck: String="explosion_heavy" if bool(effect.get("structure",false)) else Profiles.cue(defender,"destroy")
+            if wreck.is_empty(): wreck="body_fall"
+            if explosive and wreck!=hit:
+                enqueue(wreck,0.28,-17.0)
+            else:
+                hit=wreck
         enqueue(hit,0.16,-12.0)
     if origin.x>=0 and int(effect.get("counter_damage",0))>0:
         enqueue(Profiles.cue(defender,"attack"),0.32,-14.0)
+        enqueue(Profiles.cue(attacker,"impact"),0.46,-18.0)
 
 func play_move(role: String, weather: String) -> void:
     var move: String=Profiles.cue(role,"move")

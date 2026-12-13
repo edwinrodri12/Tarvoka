@@ -1,0 +1,73 @@
+extends RefCounted
+class_name TarvokaSfxMixerV1
+
+# Separate persistent SFX/ambience preferences. Never writes a battle save,
+# DisplayPreferences, Master volume, or a music bus.
+const PATH: String="user://tarvoka_sfx_v1.cfg"
+const SFX: String="TarvokaSFX"
+const AMBIENCE: String="TarvokaAmbience"
+const DEFAULTS: Dictionary={"effects":80,"ambience":65}
+static var _levels: Dictionary={}
+static var _ready_mixer:=false
+
+static func load_config(path: String=PATH) -> Dictionary:
+    var values: Dictionary=DEFAULTS.duplicate()
+    if not path.begins_with("user://"):
+        return values
+    var cfg:=ConfigFile.new()
+    if cfg.load(path)!=OK:
+        return values
+    if cfg.get_value("audio","version",-1)!=1:
+        return values
+    for key in DEFAULTS:
+        var value: Variant=cfg.get_value("audio",key,DEFAULTS[key])
+        if value is int and value>=0 and value<=100:
+            values[key]=value
+    return values
+
+static func save_config(values: Dictionary,path: String=PATH) -> bool:
+    if not path.begins_with("user://"):
+        return false
+    for key in DEFAULTS:
+        if not values.get(key) is int or int(values[key])<0 or int(values[key])>100:
+            return false
+    var cfg:=ConfigFile.new()
+    cfg.set_value("audio","version",1)
+    for key in DEFAULTS:
+        cfg.set_value("audio",key,values[key])
+    return cfg.save(path)==OK
+
+static func _bus(name: String) -> int:
+    var index: int=AudioServer.get_bus_index(name)
+    if index<0:
+        AudioServer.add_bus()
+        index=AudioServer.get_bus_count()-1
+        AudioServer.set_bus_name(index,name)
+        AudioServer.set_bus_send(index,"Master")
+    return index
+
+static func ensure() -> void:
+    if not _ready_mixer:
+        _levels=load_config()
+        _ready_mixer=true
+    if AudioServer.get_bus_index(SFX)<0 or AudioServer.get_bus_index(AMBIENCE)<0:
+        _apply()
+
+static func _apply() -> void:
+    for key in DEFAULTS:
+        var index: int=_bus(SFX if key=="effects" else AMBIENCE)
+        var volume: float=float(_levels[key])/100.0
+        AudioServer.set_bus_mute(index,volume<=0.0)
+        AudioServer.set_bus_volume_db(index,linear_to_db(maxf(volume,0.001)))
+
+static func level(key: String) -> int:
+    ensure()
+    return int(_levels.get(key,0))
+
+static func set_level(key: String,value: int) -> bool:
+    if not DEFAULTS.has(key):
+        return false
+    ensure()
+    _levels[key]=clampi(value,0,100)
+    _apply()
+    return save_config(_levels)

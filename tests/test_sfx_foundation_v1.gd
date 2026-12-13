@@ -7,6 +7,7 @@ const Models=preload("res://scripts/ui/UnitModels3D.gd")
 const Player=preload("res://scripts/audio/SfxPlayerV1.gd")
 const Clock=preload("res://scripts/audio/SfxRigClockV1.gd")
 const Salvo=preload("res://scripts/ui/G11SequentialSalvoV8.gd")
+const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
 var failures:=0
 
 func check(ok: bool, message: String) -> void:
@@ -19,12 +20,17 @@ func _initialize() -> void:
 
 func _run() -> void:
     var total:=0
+    var export_wavs: bool="--export-sfx" in OS.get_cmdline_user_args()
+    if export_wavs:
+        check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://qa_sfx_wavs"))==OK,"WAV output directory")
     for key in Bank.SPECS:
         var cue:=str(key)
         var stream: AudioStreamWAV=Bank.clip(cue)
         check(stream!=null,cue+" exists")
         if stream==null: continue
         check(stream==Bank.clip(cue),cue+" cached")
+        if export_wavs:
+            check(stream.save_to_wav("res://qa_sfx_wavs/"+cue+".wav")==OK,cue+" actual WAV exported")
         check(stream.mix_rate==22050 and not stream.stereo,cue+" mobile PCM")
         var data: PackedByteArray=stream.data
         check(data.size()>100 and data.size()%2==0,cue+" valid length")
@@ -64,6 +70,11 @@ func _run() -> void:
     check(Clock.markers("apc","attack").is_empty(),"do not duplicate existing synchronized APC burst")
     for event in Clock.markers("bomber","attack"):
         check(event["cue"]!="bomb_release","A08 bay preview does not pretend a bomb was released")
+    var config_path: String="user://tarvoka_sfx_contract_test.cfg"
+    check(Mixer.save_config({"effects":35,"ambience":0},config_path),"persist both independent levels")
+    check(Mixer.load_config(config_path)=={"effects":35,"ambience":0},"restore both levels")
+    check(not Mixer.save_config({"effects":-5,"ambience":0},config_path),"reject malformed levels")
+    DirAccess.remove_absolute(ProjectSettings.globalize_path(config_path))
     var player:=Player.new()
     root.add_child(player)
     check(player._voices.size()==Player.MAX_VOICES,"bounded voice pool")
@@ -71,6 +82,13 @@ func _run() -> void:
     check(player._pending.size()==1,"hidden origin emits only generic visible impact")
     player.stop_all()
     check(player._pending.is_empty(),"stop clears queued cues")
+    player.play_receipt({"origin":Vector2i(1,1),"attacker_role":"fpv","defender_role":"tank","damage":2,"consumed":true})
+    check(player._pending.size()==1 and player._pending[0]["cue"]=="explosion_light","consumable detonation even when target survives")
+    player.stop_all()
+    check(Profiles.cue("line","destroy")=="body_fall","infantry fall not generic explosion")
+    check(Profiles.cue("landing_ship","destroy")=="sinking_hull","naval sinking distinct")
+    check(Profiles.cue("bomber","destroy")=="airframe_crash","airframe crash distinct")
+    check(AudioServer.get_bus_index(Mixer.SFX)>=0 and AudioServer.get_bus_index(Mixer.AMBIENCE)>=0,"separate sound buses")
     player.queue_free()
     print("SFX bank: %d cues, %d profiles, %d PCM bytes, failures=%d" % [Bank.SPECS.size(),Profiles.PROFILES.size(),total,failures])
     quit(1 if failures>0 else 0)

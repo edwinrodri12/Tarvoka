@@ -26,6 +26,12 @@ jobs:
           set -euo pipefail
           G=/tmp/Godot_v4.3-stable_linux.x86_64
           "$G" --headless --path . --editor --import --quit
-          "$G" --headless --path . --script res://tests/test_sfx_foundation_v1.gd 2>&1 | tee /tmp/sfx.log
+          "$G" --headless --path . --script res://tests/test_sfx_foundation_v1.gd -- --export-sfx 2>&1 | tee /tmp/sfx.log
           grep -E 'SFX bank: .*failures=0' /tmp/sfx.log
           if grep -E 'SCRIPT ERROR:|ERROR:' /tmp/sfx.log; then exit 1; fi
+      - name: Upload actual WAV audition library
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-sfx-v1-wav-audition
+          path: qa_sfx_wavs/*.wav
+          if-no-files-found: error

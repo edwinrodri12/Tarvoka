@@ -250,7 +250,11 @@ static func cue(role: String, event: String) -> String:
         "attack": return str(p[1])
         "impact": return str(p[2])
         "special": return str(p[3]) if p.size()>3 else ""
-        "destroy": return "explosion_light" if p[2]=="impact_soft" else "explosion_heavy"
+        "destroy":
+            if p[2]=="impact_soft": return "body_fall"
+            if p[2]=="impact_airframe": return "airframe_crash"
+            if role in ["patrol","missile_boat","corvette","frigate","destroyer","submarine","landing_ship","usv"]: return "sinking_hull"
+            return "explosion_heavy"
         "capture": return "capture" if str(p[0]).begins_with("step_") else ""
         "fire_missiles": return "missile" if role=="attack_heli" else ""
         "reload": return "reload" if not str(p[1]).is_empty() else ""
