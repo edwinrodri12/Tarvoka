@@ -920,3 +920,37 @@ payloads byte-identical. Not the actual lost CI AAB. New run
 49129607831 queued. All original subsequent bundletool, manifest,
 asset, native, universal alignment gates retained. No commercial key
 or production edits. Next inspect real AAB/universal receipts.
+
+
+### Signed real API36 AAB reached native-byte gate — 13 December 2026
+
+Retry 49129607831/job 151129364387 FAIL after signature and
+bundletool validation, at native byte check for libgodot_android.so.
+Actual evidence archive 16682608352 SHA
+a806426903b15696ab9b06a6e36906fbf82ed24aec91230381a69cfe6da9c6fd,
+23 entries CRC intact. Real AAB SHA
+8633114c116e3a80b9f00d37c161bb251083650a1ea49b99f6a694f47fc7cc0e,
+independent Java signature receipt in CI PASS 1345 signed entries,
+certificate 89718cc7973f1a062aa9f70b92c0ac7155b83e264a83e6d41dde52b82a3877dd,
+DER hash independently checked. Actual dumped manifest confirms
+.bundleqa debug, compile/target36 min23 extractNativeLibs=false;
+installTime asset-pack, fusing true, unconditional install-time,
+manifest SHA b808877c6b88e40a2d81874cd950244e79d5d43eb097b1d870284d29d4bcba90.
+BundleConfig requests PAGE_ALIGNMENT_16K and uncompressed native
+libraries. Native preparation receipt still pins both expected libs,
+but final AAB hash differs for libgodot_android.so. Failed bundle
+was not retained in this run, so the precise byte change is unknown.
+No universal APK generated; no actual native or asset certification.
+Readelf on the actual pinned pair shows libc++ has debug sections
+and symtab, Godot has no debug sections or symtab but has .comment
+and section headers. Gradle stripping is a hypothesis, not a proven
+cause. Exact upstream config.gradle blob eb9ad9de059e25b625cf4ffc8bf04fe19b9557a9
+defines shouldNotStrip as isAndroidStudio or project.hasProperty("doNotStrip");
+upstream build.gradle conditional uses doNotStrip '**/*.so'.
+Workflow fix 698b00ff1b9df56fef9d58113c8d0273cc97eb2a (blob
+afc768c20c9f37322cf21a44fcc65e36e3166af6) sets
+ORG_GRADLE_PROJECT_doNotStrip=true in the disposable Gradle environment,
+logs actual native SHA/length on mismatch, retains failed experimental
+AAB as diagnostic only (not for distribution). Original byte gate,
+signature, bundletool and universal asset/16 KiB gates remain strict.
+New run 49131203942 queued. No production key or engine change.
