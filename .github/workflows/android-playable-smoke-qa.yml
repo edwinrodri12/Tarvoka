@@ -21,6 +21,8 @@ on:
       - 'tools/qa/test_android_active_battle_host.py'
       - 'tools/qa/audit_android_active_battle.py'
       - 'tools/qa/test_audit_android_active_battle.py'
+      - 'tools/qa/android_battle_network.py'
+      - 'tools/qa/test_android_battle_network.py'
       - 'scripts/ui/ImmersiveBattleHud.gd'
       - 'scripts/ui/CommandMenu.gd'
       - 'scripts/core/SaveCodec.gd'
@@ -91,6 +93,7 @@ jobs:
           python3 tools/qa/test_check_android_menu_hud_clear.py
           python3 tools/qa/test_android_active_battle_host.py
           python3 tools/qa/test_audit_android_active_battle.py
+          python3 tools/qa/test_android_battle_network.py
           python3 tools/test_audit_android_studio_boundary.py
       - name: Export actual playable Main scene to isolated x86_64 package
         shell: bash
@@ -275,8 +278,12 @@ jobs:
           path: archive/offline
       - uses: actions/download-artifact@v4
         with:
-          name: playable-active-battle-evidence
-          path: archive/active
+          name: playable-active-battle-evidence-normal
+          path: archive/active-normal
+      - uses: actions/download-artifact@v4
+        with:
+          name: playable-active-battle-evidence-offline
+          path: archive/active-offline
       - name: Independently verify all evidence from this workflow run
         run: |
           set -euo pipefail
@@ -299,7 +306,9 @@ jobs:
             cmp "evidence/$mode-menu-identity.json" "archive/$mode/menu-identity.json"
             cmp "evidence/$mode-menu-hud-clear.json" "archive/$mode/menu-hud-clear.json"
           done
-          python tools/qa/audit_android_active_battle.py "$(git rev-parse HEAD)" archive/apk archive/active | tee evidence/active-battle.json
+          for mode in normal offline; do
+            python tools/qa/audit_android_active_battle.py "$(git rev-parse HEAD)" archive/apk "archive/active-$mode" --network-mode "$mode" | tee "evidence/active-battle-$mode.json"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -312,6 +321,10 @@ jobs:
     needs: build-once
     runs-on: ubuntu-22.04
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [normal, offline]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -333,6 +346,8 @@ jobs:
           sudo chmod 666 /dev/kvm
       - name: Three real touch turns across active-battle resume and cold restore
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          TARVOKA_BATTLE_NETWORK_MODE: ${{ matrix.mode }}
         with:
           api-level: 33
           arch: x86_64
@@ -344,11 +359,11 @@ jobs:
           disk-size: 4096M
           emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: python3 tools/qa/android_active_battle_lifecycle.py lifecycle-input/TARVOKA-playable-emulator-qa.apk lifecycle-input/battle-reference.json artifacts/active_battle/android
+          script: python3 tools/qa/android_active_battle_lifecycle.py lifecycle-input/TARVOKA-playable-emulator-qa.apk lifecycle-input/battle-reference.json artifacts/active_battle/android --network-mode "$TARVOKA_BATTLE_NETWORK_MODE"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: playable-active-battle-evidence
+          name: playable-active-battle-evidence-${{ matrix.mode }}
           path: artifacts/active_battle/
           if-no-files-found: warn
           retention-days: 14
