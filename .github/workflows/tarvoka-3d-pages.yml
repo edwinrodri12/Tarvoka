@@ -681,6 +681,10 @@ jobs:
             done
             test -s hq-android-v15/tools/check_m02_studio.cjs
             test -s hq-android-v15/tools/check_a08_shared_webgl.cjs
+            mkdir -p /tmp/tarvoka-m02-browser
+            cp hq-android-v15/tools/check_m02_studio.cjs hq-android-v15/tools/check_a08_shared_webgl.cjs /tmp/tarvoka-m02-browser/
+            sha256sum /tmp/tarvoka-m02-browser/*.cjs > /tmp/tarvoka-m02-browser/tools.sha256
+            sha256sum scripts/ui/M02MissileBoatV1.gd scripts/ui/M02BattleActionsV1.gd > /tmp/tarvoka-m02-browser/source.sha256
           fi
           # A08 must come from the identical source as its shared factory.
           if grep -Fq "res://scripts/ui/A08BomberV1.gd" scripts/ui/UnitModels3D.gd; then
@@ -4212,7 +4216,10 @@ jobs:
           if m02_source.is_file() and 'res://scripts/ui/M02MissileBoatV1.gd' in Path('scripts/ui/UnitModels3D.gd').read_text():
               m02_revision = re.search(r'const REVISION: String = "([0-9.]+)"', m02_source.read_text())
               assert m02_revision and 'func _m02_web_snapshot()' in Path('scripts/ui/BastionStudioAdapter.gd').read_text()
-              assert m02_source.read_bytes() == Path('hq-android-v15/scripts/ui/M02MissileBoatV1.gd').read_bytes()
+              recorded = Path('/tmp/tarvoka-m02-browser/source.sha256').read_text().splitlines()
+              assert len(recorded) == 2
+              assert recorded[0].split()[0] == hashlib.sha256(m02_source.read_bytes()).hexdigest()
+              assert recorded[1].split()[0] == hashlib.sha256(Path('scripts/ui/M02BattleActionsV1.gd').read_bytes()).hexdigest()
               info['m02_revision'] = m02_revision.group(1)
               info['m02_source_sha256'] = hashlib.sha256(m02_source.read_bytes()).hexdigest()
           (root / 'studio-version.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
@@ -6077,8 +6084,9 @@ jobs:
             if grep -Fq 'res://scripts/ui/M02MissileBoatV1.gd' scripts/ui/UnitModels3D.gd; then exit 1; fi
             exit 0
           fi
-          test -s hq-android-v15/tools/check_m02_studio.cjs
-          node --check hq-android-v15/tools/check_m02_studio.cjs
+          sha256sum -c /tmp/tarvoka-m02-browser/tools.sha256
+          sha256sum -c /tmp/tarvoka-m02-browser/source.sha256
+          node --check /tmp/tarvoka-m02-browser/check_m02_studio.cjs
           npm install --no-save playwright-core pngjs
           mkdir -p build/qa/m02-browser
           python3 -m http.server 8142 --bind 127.0.0.1 --directory build/web >/tmp/m02-http.log 2>&1 &
@@ -6086,7 +6094,7 @@ jobs:
           trap 'kill "$server" 2>/dev/null || true' EXIT
           for attempt in $(seq 1 20); do curl -fsS http://127.0.0.1:8142/studio-version.json >/dev/null && break; sleep 1; done
           curl -fsS http://127.0.0.1:8142/studio-version.json >/dev/null
-          node hq-android-v15/tools/check_m02_studio.cjs | tee build/qa/m02-browser/browser.log
+          node /tmp/tarvoka-m02-browser/check_m02_studio.cjs | tee build/qa/m02-browser/browser.log
           grep -F 'PASS M02 REAL SHARED WEBGL' build/qa/m02-browser/browser.log
           test -s build/qa/m02-browser/receipt.json
       - name: Archive M02 real shared viewer evidence
