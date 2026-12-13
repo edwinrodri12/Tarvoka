@@ -78,7 +78,12 @@ UPDATE tarvoka_online.invitations SET created_at=clock_timestamp()-interval '2 d
 SET ROLE service_role;
 SELECT public.tarvoka_invite_qa(tarvoka_online.act_invitation(:'expired',:'b','join'),
     '{"ok":false,"code":"unavailable"}');
+SELECT public.tarvoka_invite_qa(tarvoka_online.create_invitation(:'expired',:'a',:'b','map-v1','rules-v1',:'snapshot'),
+    '{"ok":false,"code":"unavailable"}');
 RESET ROLE;
+SELECT public.tarvoka_invite_qa(
+    (SELECT jsonb_build_object('status',status,'released',snapshot IS NULL) FROM tarvoka_online.invitations WHERE id=:'expired'),
+    '{"status":"expired","released":true}');
 DO $$
 BEGIN
     IF (SELECT count(*) FROM tarvoka_online.matches WHERE id::text LIKE '10000000-%')<>1
