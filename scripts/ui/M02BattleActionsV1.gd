@@ -5,6 +5,7 @@ const FLAG := "m02_battle_action"
 const WRECK := "m02_battle_wreck"
 const MAX_EFFECTS := 3
 var _effects: Array[Dictionary] = []
+var cell_span: float = 2.40
 
 func _ready() -> void:
     set_process(false)
@@ -46,7 +47,7 @@ static func capture(scene: Node3D, prior: Dictionary, order: Dictionary, viewer:
             continue
         if id==ids[0] and int(unit.get("faction",-1))!=viewer:
             continue
-        participants[id]={"actor":actor,"hp":int(unit["hp"]),"cell":unit["pos"],"faction":int(unit["faction"]),"position":actor.position}
+        participants[id]={"actor":actor,"hp":int(unit["hp"]),"cell":unit["pos"],"faction":int(unit["faction"])}
     if not participants.is_empty():
         result={"kind":kind,"command":ids[0],"target":order.get("cell"),"viewer":viewer,"participants":participants}
     return result
@@ -55,7 +56,7 @@ static func capture(scene: Node3D, prior: Dictionary, order: Dictionary, viewer:
 # Dead actors are detached before the old public scene is destroyed.
 static func collect(captured: Dictionary, after: Dictionary, scene: Node3D) -> Dictionary:
     var result: Dictionary = {"actions":[],"wrecks":[]}
-    if captured.is_empty() or not is_instance_valid(scene):
+    if captured.is_empty() or not is_instance_valid(scene) or int(scene.get_meta("viewer",-1))!=int(captured.get("viewer",-2)):
         return result
     for unit in after.get("units",[]):
         if not unit is Dictionary or str(unit.get("role",""))!="missile_boat":
@@ -82,7 +83,7 @@ static func collect(captured: Dictionary, after: Dictionary, scene: Node3D) -> D
             var translate: bool = absi(heading.x)+absi(heading.y)==1
             for p in [origin,cell]:
                 translate = translate and public_cell(scene,p) and str(cells.get(p,{}).get("kind",""))=="water"
-            result["actions"].append({"id":id,"kind":"move","cell":cell,"faction":old["faction"],"start":old["position"],"origin":origin,"heading":heading,"translate":translate})
+            result["actions"].append({"id":id,"kind":"move","cell":cell,"faction":old["faction"],"origin":origin,"heading":heading,"translate":translate})
         elif captured["kind"]=="attack" and cell==old["cell"]:
             if id==captured["command"]:
                 result["actions"].append({"id":id,"kind":"attack","cell":cell,"faction":old["faction"]})
@@ -100,6 +101,9 @@ func play(action: Dictionary) -> bool:
         return false
     if kind!="impact" and int(actor.get_meta("faction",-1))!=int(scene.get_meta("viewer",-2)):
         return false
+    for existing in _effects:
+        if existing["actor"]==actor and existing["kind"]==kind:
+            return false
     var stage := int(actor.get_meta("m02_damage",4))
     if stage>=4:
         return false
@@ -107,12 +111,12 @@ func play(action: Dictionary) -> bool:
     var start := end
     var yaw := actor.rotation.y
     if kind=="move" and bool(action.get("translate",false)) and public_cell(scene,action.get("origin")):
-        var from: Variant = action.get("start")
         var origin: Vector2i = action["origin"]
         var target: Vector2i = action["cell"]
         var cells: Dictionary = scene.get_meta("public_cells",{})
-        if from is Vector3 and from.is_finite() and absi(target.x-origin.x)+absi(target.y-origin.y)==1 and str(cells.get(origin,{}).get("kind",""))=="water" and str(cells.get(target,{}).get("kind",""))=="water":
-            start=from
+        if absi(target.x-origin.x)+absi(target.y-origin.y)==1 and str(cells.get(origin,{}).get("kind",""))=="water" and str(cells.get(target,{}).get("kind",""))=="water":
+            # Derive canonical origin from rebuilt final cell; never reuse a transient old pose.
+            start=end+Vector3(float(origin.x-target.x)*cell_span,0.0,float(origin.y-target.y)*cell_span)
     var duration := 0.80 if kind=="move" else (0.95 if kind=="attack" else 0.55)
     _effects.append({"actor":actor,"kind":kind,"stage":stage,"elapsed":0.0,"duration":duration,"start":start,"end":end,"yaw":yaw,"heading":action.get("heading",Vector2i.ZERO),"shown":false})
     set_process(true)
@@ -130,7 +134,8 @@ func play_wreck(entry: Dictionary) -> bool:
         return false
     actor.name="EfectoHundimientoM02_"+str(actor.name).trim_prefix("Unidad3D_")
     for key in ["cell","faction","selected","visual_layer",FLAG]:
-        actor.remove_meta(key)
+        if actor.has_meta(key):
+            actor.remove_meta(key)
     actor.set_meta(WRECK,true)
     scene.add_child(actor)
     Art.pose(actor,"sink",0.0,4)
@@ -198,7 +203,8 @@ func _restore(actor: Node3D, entry: Dictionary) -> void:
     actor.position=entry["end"]
     actor.rotation.y=entry["yaw"]
     Art.pose(actor,"idle",0.0,int(actor.get_meta("m02_damage",entry["stage"])))
-    actor.remove_meta(FLAG)
+    if actor.has_meta(FLAG):
+        actor.remove_meta(FLAG)
 
 func _process(delta: float) -> void:
     advance(delta)
