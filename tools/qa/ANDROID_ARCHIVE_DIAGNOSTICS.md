@@ -879,3 +879,14 @@ Comments #1748 7675335129 and #1737 7675335572 document findings.
 Main unchanged at c912df61d8864227d70da8399719b1d2eb1cb3a4.
 Resume with five new runs; eight jobs total. No commercial AAB
 certification, no physical device, no production merge.
+
+
+Final coordination refresh: A08 retry 49129541452/job 151129147529
+started; setup-python 3.11 and the previously failing A08 host/source
+gate both SUCCESS, all four prior identity/native/resource/archive
+fixture groups SUCCESS, Java and SDK setup SUCCESS; official engine
+download in progress. No APK claim yet. Other seven new jobs queued.
+Main advanced independently to 759304672da78730c4ff12c2c45e05bfa601a523
+by a single changed path .github/workflows/tarvoka-3d-pages.yml
+(pinned Pillow dependency fix for Studio export). No overlap with
+Android/A08 integration or production write by this session.
