@@ -514,3 +514,68 @@ Engine migration 49087244657 SUCCESS, independently verified
 artifact 16665687358; both restored files exactly match originals.
 Engine branch 80b45062 records evidence and new official-template
 Android trial run 49089569368 queued. Production stays Godot 4.3.
+
+
+### Root cause classification of the two Godot 4.3 ARM64 exports — 13 December 2026
+
+The previously observed 558 changed ZIP entries are now all accounted
+for by independent binary inspection of the exact two signed APKs
+(artifact 16663979221 and 16665752338; original SHA pins in preceding
+sections). All 1,316 entry names are identical, 758 payload/metadata
+entries byte-identical. The changed entries consist exactly of:
+- 489 compressed GDScript tokenizer buffers: after Zstd decompression,
+  only the four bytes at offsets 12..15 of the decoded 20-byte header
+  differ. Every other byte, including the complete identifier, constant,
+  line/column and token buffers, is identical. Another 60 GDC files
+  were already byte-identical.
+- 51 binary PackedScene resources (50 campaign scenes and Main):
+  only the five-character suffix of the sole internal PackedScene
+  resource name differs. Both external script path and invalid UID
+  sentinel, resource offset and every other byte agree.
+- 14 texture import records: only their UID strings differ. Their
+  texture target paths and all remaining metadata are unchanged.
+- One UID cache: 14 paths unchanged, unique numeric IDs map to the
+  correct import UID text for each build (no ambiguous mappings).
+- Three JAR signature metadata entries. Both APK v2/v3 signatures and
+  their complete chunked content digests independently verified using
+  the existing narrow RSA verifier. Certificate pins match CI.
+
+Source-format verification used exact Godot source 77dcf97d:
+modules/gdscript/gdscript_tokenizer_buffer.cpp blob
+e53bc5bc41ae1526e571932c67da88948d543aaa (writer/reader use header
+offsets 0,4,8,16, not 12); resource_format_binary.cpp blob
+f71257fa76449ab3b704b06c68b19b3dbb8a26fa and .h blob
+222e633e589ca5a15872645c62033a9460f81e37; resource_uid.cpp blob
+c14121a53b3e92776b0280a9bdf069a17800847d (UID encoding and random
+ID generation). No engine source copied or changed. The differing
+unused header word is not evidence that executable token data changed;
+the exact origin of that word is not independently established.
+
+New narrow read-only auditor
+`tools/qa/audit_godot43_export_variability.py` commit
+93dea85f0f29fcdd39d2e99c5ec1dbdcc8270209, blob
+82712951fae1e9293308b45a06ee6cb6e8520497;
+`tools/qa/test_audit_godot43_export_variability.py` commit
+8f4ccc765d9ea19780fdb5941fb4b5dfc576d4be, blob
+8443d1061a0fddbd32594c0e1a48b8d32a25e614.
+Both remote Git blobs match the exact local files. Requires libzstd
+and existing cryptography-based signature verifier. Six synthetic
+unittest methods PASS in normal and -O Python, including changed
+token payload, scene body, UID/remap, texture bytes, manifest,
+duplicate/unsafe ZIP paths and unknown inventory. Real two-APK replay
+PASS in both modes; byte-identical JSON SHA256
+3e33c13dbebaaaff5b50a7b5db861f4bf6c85004a22b34eef6ff7606bb4a6afa.
+
+```sh
+python -m unittest discover -s tools/qa -p test_audit_godot43_export_variability.py -v
+python tools/qa/audit_godot43_export_variability.py original.apk fresh.apk > comparison.json
+```
+
+This diagnoses the specific two APKs, not general semantic equivalence,
+reproducible builds, absence of all security issues or an actual
+device execution PASS. Never normalize or replace APKs in the release
+or runtime gates; exact SHA pins remain mandatory. No production edits,
+no extra CI build. At check, x86_64 49090110178, official 4.6.3 Android
+export 49089569368, both EGL runtime jobs and all five #1748 lifecycle
+jobs remain queued. Main stays 152393b8. Next: inspect these actual
+results and preserve each separately pinned APK.
