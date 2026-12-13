@@ -1,11 +1,14 @@
+import json
 import time
 import unittest
+from unittest.mock import MagicMock
 
 import jwt
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 
 from token_verifier import TokenVerifier
+from match_service import MatchService
 
 ISSUER = "https://auth.example.invalid/auth/v1"
 ACTOR = "00000000-0000-0000-0000-000000000002"
@@ -80,6 +83,20 @@ class TokenTests(unittest.TestCase):
         self.reject(self.make({"sub": ACTOR.replace("-", "")}))
         for token in (None, "a.b", "x"*8193, "a.b.c\n"):
             self.reject(token)
+
+    def test_real_signature_bound_to_match_service(self):
+        store, engine = MagicMock(), MagicMock()
+        store.prepare.return_value = {"ok": True, "code": "accepted", "revision": 1}
+        service = MatchService(store, engine, self.verifier, "pinned-v1")
+        match = "00000000-0000-0000-0000-000000000001"
+        request = "00000000-0000-0000-0000-000000000003"
+        path = "/v1/matches/" + match + "/orders"
+        body = json.dumps({"request_id": request, "order": {"version": 1, "revision": 0, "kind": "end_turn", "args": {}}}).encode()
+        self.assertEqual(service.handle("POST", path, "Bearer " + self.make(key=self.foreign), body)[0], 401)
+        store.prepare.assert_not_called()
+        self.assertEqual(service.handle("POST", path, "Bearer " + self.make(), body)[0], 200)
+        self.assertEqual(store.prepare.call_args.args[:3], (match, ACTOR, request))
+        engine.apply.assert_not_called()
 
     def test_configuration_rejects_wrong_key_type(self):
         with self.assertRaises(ValueError):
