@@ -5,6 +5,7 @@ class_name TarvokaM07InspectionFinishV16
 # remain unchanged until this art has passed native and shared Studio QA.
 const Art=preload("res://scripts/ui/M07LandingShipV1.gd")
 const DamageFinish=preload("res://scripts/ui/M07InspectionDamageV16.gd")
+const MechanismFinish=preload("res://scripts/ui/M07InspectionMechanismsV16.gd")
 static var _mesh_cache:Dictionary={}
 static var _finish_cache:Dictionary={}
 
@@ -237,4 +238,5 @@ static func build(faction:int=-1,detail:int=13)->Node3D:
     Art._box(group,"MarcadorTecho",Vector3(0.13,1.359,0.86),Vector3(0.18,0.012,0.04),safety)
     root.set_meta("m07_finish_candidate","1.6-inspection")
     DamageFinish.apply(root)
+    MechanismFinish.apply(root)
     return root
