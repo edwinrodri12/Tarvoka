@@ -98,6 +98,22 @@ func _run()->void:
         var bad:Dictionary=_state(actor)
         check(not Panels.select(actor,false) and _state(actor)==bad,"reject late pad mutation atomically")
         pads[1].transform=original_transform
+        var bank:Dictionary=actor.get_meta(Panels.BANK)
+        for malformed in [{"rows":1},{"rows":[false,false],"hardware":bank["hardware"]},{"rows":[bank["rows"][1],bank["rows"][0]],"hardware":bank["hardware"]}]:
+            actor.set_meta(Panels.BANK,malformed)
+            check(not Panels.select(actor,true) and not Panels.select(actor,false) and _state(actor)==active,"malformed resource bank rejected")
+        actor.set_meta(Panels.BANK,bank)
+        actor.set_meta(Panels.FLAG,false)
+        check(not Panels.select(actor,false) and not Panels.select(actor,true) and _state(actor)==active,"false active marker rejected")
+        actor.set_meta(Panels.FLAG,true)
+        var coat:StandardMaterial3D=pads[1].material_override as StandardMaterial3D
+        coat.normal_scale=.5
+        check(not Panels.select(actor,false) and not Panels.select(actor,true) and _state(actor)==active,"altered normal strength rejected")
+        coat.normal_scale=1.0
+        var rough:Texture2D=coat.roughness_texture
+        coat.roughness_texture=coat.albedo_texture
+        check(not Panels.select(actor,false) and not Panels.select(actor,true) and _state(actor)==active,"substituted atlas rejected")
+        coat.roughness_texture=rough
         check(Panels.select(actor,false) and _state(actor)==base,"exact restore")
         check(Panels.select(actor,true) and _state(actor)==active,"warm resource reuse")
         var poses:int=0
@@ -112,7 +128,7 @@ func _run()->void:
             check(Family.set_damage(actor,stage),"damage")
             for i in range(pads.size()):
                 check(pads[i].mesh.get_instance_id()==active[keys[i]]["mesh"] and pads[i].material_override.get_instance_id()==active[keys[i]]["material"],"retain both panels during damage")
-        rows.append({"faction":faction,"poses":poses,"damage":5,"triangle_delta":0,"panels":2,"texture_sets":map_ids.size(),"materials":material_ids.size(),"texture_bytes":map_ids.size()*152915,"maps_ok":maps_ok})
+        rows.append({"faction":faction,"poses":poses,"damage":5,"triangle_delta":0,"panels":2,"texture_sets":map_ids.size(),"materials":material_ids.size(),"texture_bytes":map_ids.size()*152915,"maps_ok":maps_ok,"integrity_faults":6})
         actor.free()
     root.size=Vector2i(1280,720)
     var scene:PackedScene=load("res://scenes/UnitArtStudioWeb.tscn") as PackedScene

@@ -200,6 +200,7 @@ static func select(actor:Node3D,enabled:bool)->bool:
             var part:MeshInstance3D=actor.find_child(label,true,false) as MeshInstance3D
             if not part.mesh is ArrayMesh:return false
             var original:StandardMaterial3D=part.material_override as StandardMaterial3D
+            if original==null:return false
             var next:ArrayMesh=mesh_with_uv(part.mesh as ArrayMesh)
             var coat:StandardMaterial3D=coats.get(original.get_instance_id()) as StandardMaterial3D
             if coat==null:
@@ -208,13 +209,16 @@ static func select(actor:Node3D,enabled:bool)->bool:
                     coats[original.get_instance_id()]=coat
                     maps_by_roughness[original.roughness]=coat
             if next==null or coat==null:return false
-            rows.append({"id":part.get_instance_id(),"parent":part.get_parent().get_instance_id(),"transform":part.transform,"mesh":part.mesh,"material":original,"next":next,"coat":coat})
+            rows.append({"id":part.get_instance_id(),"parent":part.get_parent().get_instance_id(),"transform":part.transform,"mesh":part.mesh,"material":original,"next":next,"coat":coat,"source_roughness":original.roughness,"maps":[coat.albedo_texture,coat.roughness_texture,coat.normal_texture]})
         bank={"rows":rows,"hardware":hardware}
-    var rows:Array=bank.get("rows",[])
+    var stored_rows:Variant=bank.get("rows",[])
+    if not stored_rows is Array:return false
+    var rows:Array=stored_rows
     if rows.size()!=2 or bank.get("hardware")!=hardware:return false
     var pads:Array[MeshInstance3D]=[]
     for i in range(PIECES.size()):
         var part:MeshInstance3D=actor.find_child(PIECES[i],true,false) as MeshInstance3D
+        if not rows[i] is Dictionary:return false
         var row:Dictionary=rows[i]
         var original:ArrayMesh=row.get("mesh") as ArrayMesh
         var next:ArrayMesh=row.get("next") as ArrayMesh
@@ -222,6 +226,11 @@ static func select(actor:Node3D,enabled:bool)->bool:
         var coat:StandardMaterial3D=row.get("coat") as StandardMaterial3D
         if original==null or next==null or mat==null or coat==null or original==next or mat==coat or original.get_faces()!=next.get_faces() or original.get_aabb()!=next.get_aabb():return false
         if not coat.normal_enabled or coat.normal_texture==null or coat.albedo_texture==null or coat.roughness_texture==null or coat.albedo_color!=mat.albedo_color or coat.metallic!=mat.metallic or coat.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED:return false
+        if mat.roughness!=row.get("source_roughness") or mat.normal_enabled or mat.albedo_texture!=null or mat.roughness_texture!=null:return false
+        if coat.roughness!=1.0 or coat.normal_scale!=1.0 or coat.roughness_texture_channel!=BaseMaterial3D.TEXTURE_CHANNEL_RED:return false
+        if row.get("maps")!=[coat.albedo_texture,coat.roughness_texture,coat.normal_texture]:return false
+        for tex in [coat.albedo_texture,coat.roughness_texture,coat.normal_texture]:
+            if tex.get_width()!=SIZE.x or tex.get_height()!=SIZE.y:return false
         if part.get_instance_id()!=row.get("id") or part.get_parent().get_instance_id()!=row.get("parent") or part.transform!=row.get("transform") or part.mesh!=(next if active else original) or part.material_override!=(coat if active else mat):return false
         pads.append(part)
     if active==enabled:return true
