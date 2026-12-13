@@ -11,6 +11,7 @@ on:
       - "tools/test_audit_sfx_pack.py"
       - "tests/test_sfx_baked_bank.gd"
       - "tests/test_sfx_shared_naval_studio.gd"
+      - "tests/test_sfx_m02_studio.gd"
       - "docs/sfx_pcm_v32_reference.json"
       - "scripts/ui/UnitArtStudioWeb.gd"
       - "scripts/ui/A01Recon*.gd"
@@ -364,6 +365,7 @@ on:
       - "tools/test_audit_sfx_pack.py"
       - "tests/test_sfx_baked_bank.gd"
       - "tests/test_sfx_shared_naval_studio.gd"
+      - "tests/test_sfx_m02_studio.gd"
       - "docs/sfx_pcm_v32_reference.json"
       - "scripts/ui/UnitArtStudioWeb.gd"
       - "scripts/ui/BattleTerrain3D.gd"
@@ -1658,6 +1660,11 @@ jobs:
             if test -s hq-android-v15/tests/test_sfx_shared_naval_studio.gd; then
               cp hq-android-v15/tests/test_sfx_shared_naval_studio.gd /tmp/tarvoka-sfx-shared-naval.gd
             fi
+            if test -e hq-android-v15/tests/test_sfx_m02_studio.gd; then
+              test -s hq-android-v15/tests/test_sfx_m02_studio.gd
+              cp hq-android-v15/tests/test_sfx_m02_studio.gd /tmp/tarvoka-sfx-m02-studio.gd
+              sha256sum /tmp/tarvoka-sfx-m02-studio.gd > /tmp/tarvoka-sfx-evidence/m02-test-sha256.txt
+            fi
             # Only candidates carrying the new baked-bank contract need these.
             if test -s hq-android-v15/tools/bake_sfx_bank.gd; then
               mkdir -p /tmp/tarvoka-sfx-bake
@@ -2569,6 +2576,11 @@ jobs:
           if test -s /tmp/tarvoka-sfx-shared-naval.gd; then
             cp /tmp/tarvoka-sfx-shared-naval.gd tests/test_sfx_shared_naval_studio.gd
           fi
+          if test -s /tmp/tarvoka-sfx-m02-studio.gd; then
+            sha256sum -c /tmp/tarvoka-sfx-evidence/m02-test-sha256.txt
+            cp /tmp/tarvoka-sfx-m02-studio.gd tests/test_sfx_m02_studio.gd
+            cmp /tmp/tarvoka-sfx-m02-studio.gd tests/test_sfx_m02_studio.gd
+          fi
           /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/studio-pages-import.log
           if grep -E "SCRIPT ERROR:|ERROR:|Import failed" /tmp/studio-pages-import.log; then
             echo "Godot HQ V8 atlas import failed" >&2
@@ -2593,6 +2605,11 @@ jobs:
             timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m02_shared_studio.gd 2>&1 | tee build/qa/m02-browser/assembled-native-studio.log
             if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m02-browser/assembled-native-studio.log; then exit 1; fi
             grep -F 'PASS M02 SHARED STUDIO:' build/qa/m02-browser/assembled-native-studio.log
+            if test -s /tmp/tarvoka-sfx-m02-studio.gd; then
+              timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --verbose --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_sfx_m02_studio.gd 2>&1 | tee /tmp/studio-pages-sfx-m02.log
+              grep -F 'M02 SFX Studio: failures=0' /tmp/studio-pages-sfx-m02.log
+              if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|ObjectDB instances leaked' /tmp/studio-pages-sfx-m02.log; then exit 1; fi
+            fi
           fi
           if [ -s scripts/ui/A08BomberV1.gd ]; then
             timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_shared_studio.gd 2>&1 | tee /tmp/a08-studio-pages.log
