@@ -64,6 +64,31 @@ static func _readback_matches(expected:PackedVector3Array,actual:PackedVector3Ar
         else:counts[key]=count-1
     return counts.is_empty()
 
+# ArrayMesh surface arrays are the render source. Mesh.get_faces() instead
+# passes through TriangleMesh::create, which snaps positions to 0.0001 in Godot 4.3.
+static func _render_faces(mesh:ArrayMesh)->PackedVector3Array:
+    var faces:=PackedVector3Array()
+    for surface in range(mesh.get_surface_count()):
+        if mesh.surface_get_primitive_type(surface)!=Mesh.PRIMITIVE_TRIANGLES:return PackedVector3Array()
+        var arrays:Array=mesh.surface_get_arrays(surface)
+        var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+        if arrays[Mesh.ARRAY_INDEX]==null:
+            if vertices.size()%3!=0:return PackedVector3Array()
+            faces.append_array(vertices)
+        else:
+            var indices:PackedInt32Array=arrays[Mesh.ARRAY_INDEX]
+            if indices.size()%3!=0:return PackedVector3Array()
+            for index in indices:
+                if index<0 or index>=vertices.size():return PackedVector3Array()
+                faces.append(vertices[index])
+    return faces
+
+static func _proxy_faces(source:PackedVector3Array)->PackedVector3Array:
+    var faces:=PackedVector3Array()
+    for p in source:
+        faces.append(p.snapped(Vector3(0.0001,0.0001,0.0001)))
+    return faces
+
 static func _build(part:MeshInstance3D,support:MeshInstance3D)->Dictionary:
     if part==null or support==null:return _rejected("missing node")
     if not part.mesh is ArrayMesh or not support.mesh is ArrayMesh:return _rejected("source mesh type",{"part":str(part.mesh),"support":str(support.mesh)})
@@ -139,9 +164,11 @@ static func _build(part:MeshInstance3D,support:MeshInstance3D)->Dictionary:
     st.generate_normals()
     var mesh:=st.commit()
     if mesh==null:return _rejected("mesh commit")
-    var actual_faces:PackedVector3Array=mesh.get_faces()
-    if not _readback_matches(expected,actual_faces):return _rejected("render oriented face readback",{"actual":actual_faces.size(),"expected":expected.size()})
-    return {"mesh":mesh,"proof":{"triangles":TRIANGLES,"vertices":points.size(),"edges":edges.size(),"closed":true,"signed_volume":volume,"support_samples":samples,"support_error":max_error,"minimum_seat":min_seat,"minimum_floor":min_floor,"recess_depth":OFFSET[2]-OFFSET[4],"width":half.x*2.0,"length":half.y*2.0}}
+    var actual_faces:=_render_faces(mesh)
+    if not _readback_matches(expected,actual_faces):return _rejected("exact surface face readback",{"actual":actual_faces.size(),"expected":expected.size()})
+    var proxy:=mesh.get_faces()
+    if not _readback_matches(_proxy_faces(expected),proxy):return _rejected("quantized TriangleMesh face readback",{"actual":proxy.size(),"expected":expected.size()})
+    return {"mesh":mesh,"proof":{"triangles":TRIANGLES,"vertices":points.size(),"edges":edges.size(),"closed":true,"signed_volume":volume,"support_samples":samples,"render_faces_exact":true,"triangle_proxy_exact":true,"support_error":max_error,"minimum_seat":min_seat,"minimum_floor":min_floor,"recess_depth":OFFSET[2]-OFFSET[4],"width":half.x*2.0,"length":half.y*2.0}}
 
 static func apply(root:Node3D)->bool:
     last_rejection={}
