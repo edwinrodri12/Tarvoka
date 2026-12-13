@@ -355,7 +355,7 @@ func _run()->void:
     var terminal_rig:Node3D=direct_actor.find_child("Infanteria_3D",true,false) as Node3D
     var terminal_flash:Node3D=direct_actor.find_child("V2_DestelloDisparo3D",true,false) as Node3D
     check(Family.damage_stage(direct_actor)==4 and is_instance_valid(terminal_rig) and is_equal_approx(terminal_rig.rotation_degrees.z,-74.0) and is_instance_valid(terminal_flash) and not terminal_flash.visible,"real Studio D4 selection")
-    for action in ["move","attack","capture","hit_bullet"]:
+    for action in ["move","aim","attack","capture","hit_bullet"]:
         studio.call("_studio_run_animation",action)
         check(studio._infantry_tween==null and studio.status_label.text=="Guardia · D4 destruido · restaurar D0","blocked Studio action "+action)
         check(Grip._pose_snapshot(direct_actor)==terminal_state and _state(direct_actor)==terminal_parts and Preset.part_evidence(direct_actor)==terminal_inventory,"blocked action nonmutating "+action)
@@ -447,8 +447,29 @@ func _run()->void:
     check(Family.damage_stage(legacy_actor)==4,"legacy stop does not repair")
     studio.call("_stop_animation")
     check(Family.damage_stage(legacy_actor)==4,"legacy inherited stop does not repair")
+    # Switching revisions at D4 must preserve the fallen posture, not just
+    # the metadata. Neither the legacy V1 nor the non-contact V2 may fire.
+    for latest in [false,true,false]:
+        check(studio.call("_infantry_review_rebuild",latest,13 if latest else 8),"rebuild destroyed Guard comparison")
+        var comparison_actor:Node3D=studio.model_root
+        var comparison_rig:Node3D=comparison_actor.find_child("Infanteria_3D",true,false) as Node3D
+        check(Family.damage_stage(comparison_actor)==4 and is_instance_valid(comparison_rig) and is_equal_approx(comparison_rig.rotation_degrees.z,-74.0),"comparison retains fallen D4")
+        var dead_parts:Dictionary=_state(comparison_actor)
+        var dead_pose:Transform3D=comparison_rig.transform
+        for action in ["move","aim","attack","capture","hit_bullet"]:
+            studio.call("_studio_run_animation",action)
+            check(studio._infantry_tween==null and studio.status_label.text=="Guardia · D4 destruido · restaurar D0","comparison blocks "+action)
+        studio.call("_guard_pose_tick",.375,"attack",weakref(comparison_actor),studio._guard_motion_serial)
+        check(_state(comparison_actor)==dead_parts and comparison_rig.transform==dead_pose,"comparison D4 callback cannot move or fire")
+        await process_frame
+    legacy_actor=studio.model_root
     studio.call("_studio_run_animation","damage_0")
-    check(Family.damage_stage(legacy_actor)==0,"legacy explicit repair")
+    var repaired_rig:Node3D=legacy_actor.find_child("Infanteria_3D",true,false) as Node3D
+    check(Family.damage_stage(legacy_actor)==0 and is_instance_valid(repaired_rig) and is_zero_approx(repaired_rig.rotation_degrees.z),"legacy explicit repair stands up")
+    studio.call("_studio_run_animation","attack")
+    check(studio._infantry_tween!=null and studio._infantry_tween.is_valid(),"comparison attack available after repair")
+    studio.call("_studio_run_animation","stop")
+    check(studio.status_label.text=="Guardia · animación detenida · D0","stop label reflects actual state")
     studio.free()
     var file:FileAccess=FileAccess.open(PRESET_OUT+"/receipt.json",FileAccess.WRITE)
     if file==null:check(false,"receipt")

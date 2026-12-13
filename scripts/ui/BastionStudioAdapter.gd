@@ -2934,7 +2934,9 @@ func _studio_run_animation(action: String) -> void:
                 if _role=="line":
                     _guard_cancel_motion()
                 if InfantryV1.set_damage(model_root,selected_stage):
-                    if selected_stage==4:
+                    if _role=="line":
+                        _guard_settle_pose()
+                    elif selected_stage==4:
                         P06Models.pose_model(_role,model_root,"idle",1.0)
                     else:
                         P06Models.pose_model(_role,model_root,"idle",0.0)
@@ -4457,7 +4459,9 @@ func _infantry_review_rebuild(latest: bool, lod: int) -> bool:
     preview.add_child(model_root)
     model_root.rotation_degrees.y=_yaw
     InfantryV1.set_damage(model_root,previous_damage)
-    if latest:
+    if _role=="line":
+        _guard_settle_pose()
+    elif latest:
         P06Models.pose_model(_role,model_root,"idle",0.0,Vector2i(0,-1))
     infantry_review_v2=latest
     infantry_review_lod=lod
@@ -4563,6 +4567,10 @@ func _guard_cancel_motion()->void:
 # infantry restore clears damage; keep the current stage and settled pose.
 func _guard_stop_motion()->void:
     _guard_cancel_motion()
+    _guard_settle_pose()
+
+# Use the same settled pose on explicit damage changes and model rebuilds.
+func _guard_settle_pose()->void:
     if not is_instance_valid(model_root) or model_root.is_queued_for_deletion():return
     var stage:int=InfantryV1.damage_stage(model_root)
     if stage<0:return
@@ -4579,7 +4587,7 @@ func _guard_pose_tick(t:float,kind:String,owner:WeakRef,serial:int)->void:
     if serial!=_guard_motion_serial or _role!="line" or category_picker==null or category_picker.selected!=0:return
     var art:Node3D=owner.get_ref() as Node3D
     if not is_instance_valid(art) or art!=model_root or art.is_queued_for_deletion():return
-    if art.get_meta(GuardGripReview.FLAG,false)==true and InfantryV1.damage_stage(art)>=4:return
+    if InfantryV1.damage_stage(art)>=4:return
     P06Models.pose_model("line",art,kind,t,Vector2i(0,-1))
 
 func _infantry_pose_tick(t: float, kind: String) -> void:
@@ -4591,11 +4599,12 @@ func _infantry_play(kind: String) -> void:
         return
     if _role=="line":
         _guard_cancel_motion()
-        if model_root.get_meta(GuardGripReview.FLAG,false)==true and InfantryV1.damage_stage(model_root)>=4:
-            # The physical Guard rig treats D4 as terminal. Do not announce
-            # or schedule a living animation which the rig ignores.
+        if InfantryV1.damage_stage(model_root)>=4:
+            # D4 is terminal for every Guard revision. In particular the
+            # legacy V2 rig must not show attack effects on a fallen actor.
             if status_label!=null:status_label.text="Guardia · D4 destruido · restaurar D0"
             return
+        _guard_settle_pose()
     if _role=="infantry_medic":
         _medic_cancel_spin()
         _medic_cancel_service_animation()
@@ -5279,6 +5288,9 @@ func _studio_quick_stop() -> void:
             _engineer_v6_tween.kill()
         if _role=="line":
             _guard_stop_motion()
+            if status_label!=null and is_instance_valid(model_root):
+                var guard_stage:int=InfantryV1.damage_stage(model_root)
+                status_label.text=("Guardia · D4 destruido · restaurar D0" if guard_stage==4 else "Guardia · animación detenida · D%d"%guard_stage)
         else:
             if _infantry_tween!=null and _infantry_tween.is_running():
                 _infantry_tween.kill()
