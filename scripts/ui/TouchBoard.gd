@@ -1741,10 +1741,12 @@ func load_game(path: String = SaveStore.DEFAULT_PATH) -> bool:
     if restored.is_empty():
         message = "No se pudo cargar la partida."
         return false
-    # Selecting the autosave slot in the saved-games menu also abandons
-    # an uncommitted reset. Loading an independent manual slot does not.
-    if path == autosave_path:
-        _autosave_reset_pending = false
+    # A confirmed independent slot replaces the active battle. Keep its
+    # source untouched, but start a new autosave recovery lineage so a
+    # later corruption cannot restore the battle the player abandoned.
+    # Selecting the autosave itself instead continues its own history.
+    _autosave_reset_pending = path != autosave_path
+    autosave_warning = ""
     _reset_ai_presentation()
     _reset_battle_interaction()
     state = restored
