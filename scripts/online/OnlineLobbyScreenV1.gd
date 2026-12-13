@@ -1,0 +1,389 @@
+extends Control
+# Host injects an already configured provider/controller. Standalone scene
+# is deliberately disabled without trusted deployment configuration.
+signal back_requested
+signal workshop_requested
+signal match_ready(id: String)
+const Provider = preload("res://scripts/online/SupabaseSessionProviderV1.gd")
+const Controller = preload("res://scripts/online/OnlineSessionControllerV1.gd")
+const Protocol = preload("res://scripts/online/OnlineClientProtocolV1.gd")
+var _session
+var _provider
+var _templates: Array=[]
+var _generation := -1
+var _pending: Dictionary={}
+var _invite_retry: Dictionary={}
+var _selected: Dictionary={}
+var _kind := "invitations"
+var _profile_seen := false
+var _email: LineEdit
+var _password: LineEdit
+var _handle: LineEdit
+var _discoverable: CheckButton
+var _lookup: LineEdit
+var _template: OptionButton
+var _login: Button
+var _renew: Button
+var _logout: Button
+var _profile: Button
+var _register: Button
+var _find: Button
+var _invite: Button
+var _refresh: Button
+var _more: Button
+var _act: Button
+var _retry: Button
+var _resume: Button
+var _online: VBoxContainer
+var _opponent: Label
+var _summary: Label
+var _status: Label
+var _list: ItemList
+var _tabs: TabBar
+var _confirm: ConfirmationDialog
+
+func bind_runtime(session: Variant, provider: Variant, templates: Array) -> bool:
+    if is_inside_tree() or not session is Controller or not provider is Provider or not provider.configured_for(session) or templates.size()>8:
+        return false
+    var checked: Array=[]
+    for item in templates:
+        if not item is Dictionary or not Protocol.exact(item,["id","title"]) or not item["id"] is String or not Protocol._matches("^[a-z0-9._-]{1,64}$",item["id"]) or not item["title"] is String or item["title"].strip_edges().is_empty() or item["title"].length()>80:
+            return false
+        for prior in checked:
+            if prior["id"]==item["id"]:
+                return false
+        checked.append(item.duplicate(true))
+    _session=session
+    _provider=provider
+    _templates=checked
+    return true
+
+func _ready() -> void:
+    var bg := ColorRect.new()
+    bg.color=Color("111b25")
+    bg.mouse_filter=Control.MOUSE_FILTER_IGNORE
+    add_child(bg)
+    bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    var margin := MarginContainer.new()
+    add_child(margin)
+    margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    for side in ["top","bottom","left","right"]:
+        margin.add_theme_constant_override("margin_"+side,18)
+    var column := VBoxContainer.new()
+    column.add_theme_constant_override("separation",10)
+    margin.add_child(column)
+    var header := HBoxContainer.new()
+    column.add_child(header)
+    var title := _label(header,"TARVOKA / ONLINE",30)
+    title.modulate=Color("e3c481")
+    title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+    _button(header,"Workshop",func(): workshop_requested.emit())
+    _button(header,"Volver",_back)
+    var scroll := ScrollContainer.new()
+    scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
+    scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+    column.add_child(scroll)
+    var content := VBoxContainer.new()
+    content.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+    content.add_theme_constant_override("separation",10)
+    scroll.add_child(content)
+    var auth := HBoxContainer.new()
+    content.add_child(auth)
+    _email=_field(auth,"Correo",254)
+    _password=_field(auth,"Contraseña",1024)
+    _password.secret=true
+    _login=_button(auth,"Entrar",_sign_in)
+    _renew=_button(auth,"Renovar",_renew_session)
+    _logout=_button(auth,"Cerrar sesión",_sign_out)
+    _online=VBoxContainer.new()
+    _online.add_theme_constant_override("separation",10)
+    content.add_child(_online)
+    var profile_row := HBoxContainer.new()
+    _online.add_child(profile_row)
+    _handle=_field(profile_row,"Alias (a-z, 0-9, _)",24)
+    _discoverable=CheckButton.new()
+    _discoverable.text="Permitir búsqueda por alias"
+    profile_row.add_child(_discoverable)
+    _profile=_button(profile_row,"Consultar perfil",func(): _sent(_session.refresh_profile()))
+    _register=_button(profile_row,"Guardar perfil",_save_profile)
+    var search_row := HBoxContainer.new()
+    _online.add_child(search_row)
+    _lookup=_field(search_row,"Buscar jugador por alias",24)
+    _find=_button(search_row,"Buscar",_find_player)
+    _template=OptionButton.new()
+    _template.custom_minimum_size.y=48
+    search_row.add_child(_template)
+    for item in _templates:
+        _template.add_item(item["title"])
+        _template.set_item_metadata(_template.item_count-1,item["id"])
+    _invite=_button(search_row,"Invitar",func(): _ask("invite"))
+    _opponent=_label(_online,"",18)
+    _tabs=TabBar.new()
+    _tabs.add_tab("Invitaciones")
+    _tabs.add_tab("Partidas")
+    _online.add_child(_tabs)
+    _tabs.tab_changed.connect(_tab)
+    var tools := HBoxContainer.new()
+    _online.add_child(tools)
+    _refresh=_button(tools,"Actualizar",func(): _sent(_session.refresh_inbox(_kind)))
+    _more=_button(tools,"Más resultados",func(): _sent(_session.refresh_inbox(_kind,true)))
+    _act=_button(tools,"Seleccionar",_act_selected)
+    _list=ItemList.new()
+    _list.custom_minimum_size.y=190
+    _list.add_theme_font_size_override("font_size",20)
+    _list.add_theme_constant_override("v_separation",12)
+    _online.add_child(_list)
+    _list.item_selected.connect(_select)
+    _summary=_label(_online,"",18)
+    _summary.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+    var recovery := HBoxContainer.new()
+    _online.add_child(recovery)
+    _resume=_button(recovery,"Actualizar partida",func(): _sent(_session.refresh_match()))
+    _retry=_button(recovery,"Recuperar orden pendiente",func(): _ask("retry"))
+    _status=_label(column,"Acceso no configurado.",18)
+    _status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+    _confirm=ConfirmationDialog.new()
+    _confirm.title="Confirmar acción"
+    _confirm.confirmed.connect(_confirmed)
+    _confirm.canceled.connect(func(): _pending={})
+    add_child(_confirm)
+    if _configured():
+        _session.changed.connect(_changed)
+        _session.operation_result.connect(_result)
+        _provider.changed.connect(_changed)
+        _provider.completed.connect(_auth_result)
+        _status.text="Accede con una cuenta existente."
+    _changed()
+
+func _label(parent: Control, value: String, font_size: int) -> Label:
+    var node := Label.new()
+    node.text=value
+    node.add_theme_font_size_override("font_size",font_size)
+    parent.add_child(node)
+    return node
+
+func _field(parent: Control, placeholder: String, limit: int) -> LineEdit:
+    var node := LineEdit.new()
+    node.placeholder_text=placeholder
+    node.max_length=limit
+    node.custom_minimum_size.y=48
+    node.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+    parent.add_child(node)
+    node.text_changed.connect(func(_value: String): _actions())
+    return node
+
+func _button(parent: Control, label: String, action: Callable) -> Button:
+    var node := Button.new()
+    node.text=label
+    node.custom_minimum_size.y=48
+    node.add_theme_font_size_override("font_size",18)
+    node.pressed.connect(action)
+    parent.add_child(node)
+    return node
+
+func _configured() -> bool:
+    return is_instance_valid(_session) and is_instance_valid(_provider) and _provider.configured_for(_session)
+
+func _authenticated() -> bool:
+    return _configured() and _provider.has_session()
+
+func _idle() -> bool:
+    return _authenticated() and not _provider.busy() and not _session.busy()
+
+func _back() -> void:
+    _password.clear()
+    _pending={}
+    _confirm.hide()
+    back_requested.emit()
+
+func _sign_in() -> void:
+    if not _configured() or _login.disabled:
+        return
+    var accepted: bool=_provider.sign_in(_email.text,_password.text)
+    _password.clear()
+    _status.text="Verificando identidad…" if accepted else "No se pudo iniciar el acceso."
+    _actions()
+
+func _renew_session() -> void:
+    if _idle():
+        _status.text="Renovando sesión…" if _provider.renew() else "No se pudo renovar la sesión."
+
+func _sign_out() -> void:
+    if _configured():
+        _password.clear()
+        _email.clear()
+        _provider.logout_local()
+        _status.text="Sesión cerrada en este dispositivo."
+
+func _changed() -> void:
+    var gen: int=_session.session_generation() if _configured() else -1
+    if gen!=_generation or not _authenticated():
+        _generation=gen
+        _pending={}
+        _confirm.hide()
+        _invite_retry={}
+        _selected={}
+        _profile_seen=false
+        _handle.clear()
+        _lookup.clear()
+        _discoverable.button_pressed=false
+    _render()
+    _actions()
+
+func _render() -> void:
+    var active := _authenticated()
+    _online.visible=active
+    var profile: Dictionary=_session.profile() if active else {}
+    if not profile.is_empty() and not _profile_seen:
+        _handle.text=profile["handle"]
+        _discoverable.button_pressed=profile["discoverable"]
+        _profile_seen=true
+    _handle.editable=profile.is_empty()
+    var opponent: Dictionary=_session.selected_opponent() if active else {}
+    _opponent.text="Jugador encontrado: "+str(opponent["handle"]) if not opponent.is_empty() else "Busca un jugador por su alias público."
+    var previous: String=str(_selected.get("id",""))
+    _selected={}
+    _list.clear()
+    for item in (_session.inbox(_kind) if active else []):
+        var text_: String
+        if _kind=="matches":
+            text_="Partida "+item["id"].left(8)+" · turno "+str(int(item["revision"]))+" · "+("Finalizada" if int(item["winner"])>=0 else ("Tu turno" if item["seat"]==item["active_seat"] else "Turno rival"))
+        else:
+            text_=("Recibida" if item["direction"]=="incoming" else "Enviada")+" · "+item["template"]+" · "+item["id"].left(8)
+        _list.add_item(text_)
+        var index := _list.item_count-1
+        _list.set_item_metadata(index,item.duplicate(true))
+        if item["id"]==previous:
+            _selected=item.duplicate(true)
+            _list.select(index)
+    var view: Dictionary=_session.current_view() if active else {}
+    var pending: Dictionary=_session.pending_order() if active else {}
+    _summary.text="Sin partida seleccionada."
+    if not view.is_empty():
+        _summary.text="Partida consultada · revisión %d · %d unidades visibles." % [int(view["revision"]),view["units"].size()]
+    if not pending.is_empty():
+        _summary.text+="\nOrden pendiente: recupera el recibo original antes de enviar otra."
+    if active and _session.journal_blocked():
+        _summary.text+="\nDiario local bloqueado; no se enviarán órdenes nuevas."
+
+func _actions() -> void:
+    if _confirm==null:
+        return
+    var active := _authenticated()
+    var ready := _idle()
+    var configured := _configured()
+    _login.disabled=not configured or active or _provider.busy() or _session.has_session() or _email.text.is_empty() or _password.text.is_empty()
+    _email.editable=configured and not active and not _provider.busy()
+    _password.editable=_email.editable
+    _renew.disabled=not ready
+    _logout.disabled=not configured or (not active and not _provider.busy() and not _session.has_session())
+    _profile.disabled=not ready
+    _register.disabled=not ready or not Protocol.handle_valid(_handle.text)
+    _find.disabled=not ready or not Protocol.handle_valid(_lookup.text)
+    _invite.disabled=not ready or _template.selected<0 or _session.selected_opponent().is_empty()
+    _refresh.disabled=not ready
+    _more.disabled=not ready or not _session.inbox_has_more(_kind)
+    _act.disabled=not ready or _selected.is_empty() or (_kind=="matches" and (_session.journal_blocked() or not _session.pending_order().is_empty()))
+    _act.text="Consultar partida" if _kind=="matches" else ("Aceptar invitación" if _selected.get("direction")=="incoming" else "Cancelar invitación")
+    _resume.disabled=not ready or not _session.has_selected_match()
+    _retry.disabled=not ready or _session.journal_blocked() or _session.pending_order().is_empty()
+
+func _tab(index: int) -> void:
+    _pending={}
+    _confirm.hide()
+    _selected={}
+    _kind="invitations" if index==0 else "matches"
+    _render()
+    _actions()
+
+func _select(index: int) -> void:
+    _pending={}
+    _confirm.hide()
+    _selected=_list.get_item_metadata(index).duplicate(true)
+    _actions()
+
+func _save_profile() -> void:
+    if _idle() and Protocol.handle_valid(_handle.text):
+        _sent(_session.register_profile(_handle.text,_discoverable.button_pressed))
+
+func _find_player() -> void:
+    if _idle():
+        _sent(_session.lookup(_lookup.text))
+
+func _act_selected() -> void:
+    if not _idle() or _selected.is_empty():
+        return
+    if _kind=="matches":
+        _sent(_session.open_match(_selected["id"]))
+    else:
+        _ask("join" if _selected["direction"]=="incoming" else "cancel")
+
+func _ask(action: String) -> void:
+    if not _idle():
+        return
+    _pending={"action":action,"generation":_generation}
+    if action=="invite":
+        var opponent: Dictionary=_session.selected_opponent()
+        if opponent.is_empty() or _template.selected<0:
+            _pending={}
+            return
+        var template: String=_template.get_item_metadata(_template.selected)
+        _pending["opponent"]=opponent["player_id"]
+        _pending["template"]=template
+        _confirm.dialog_text="Invitar a "+opponent["handle"]+" al escenario "+_template.get_item_text(_template.selected)+"?"
+    elif action in ["join","cancel"] and not _selected.is_empty():
+        _pending["id"]=_selected["id"]
+        _confirm.dialog_text="Aceptar esta invitación?" if action=="join" else "Cancelar esta invitación?"
+    elif action=="retry" and not _session.pending_order().is_empty():
+        _pending["request"]=_session.pending_order()
+        _confirm.dialog_text="Recuperar el recibo de la misma orden. No se creará una orden nueva."
+    else:
+        _pending={}
+        return
+    _confirm.popup_centered(Vector2i(500,180))
+
+func _confirmed() -> void:
+    var pending := _pending
+    _pending={}
+    if pending.is_empty() or not _idle() or pending["generation"]!=_session.session_generation():
+        return
+    match pending["action"]:
+        "invite":
+            if _session.selected_opponent().get("player_id")!=pending["opponent"]:
+                return
+            var key := {"opponent":pending["opponent"],"template":pending["template"]}
+            if _invite_retry.get("key")!=key:
+                _invite_retry={"key":key,"id":Protocol.new_uuid()}
+            _sent(_session.invite_selected(_invite_retry["id"],pending["template"]))
+        "join","cancel":
+            if _selected.get("id")==pending["id"]:
+                _sent(_session.act_invitation(pending["id"],pending["action"]))
+        "retry":
+            if _session.pending_order()==pending["request"]:
+                _sent(_session.retry_order())
+
+func _sent(ok: bool) -> void:
+    _status.text="Consultando servidor…" if ok else "No se pudo iniciar la solicitud."
+    _actions()
+
+func _auth_result(result: Dictionary) -> void:
+    _status.text="Identidad verificada. Consulta tu perfil." if result.get("ok")==true else "Acceso no completado. Vuelve a iniciar sesión."
+    _changed()
+
+func _result(operation: String, reply: Dictionary) -> void:
+    if operation.begins_with("workshop_"):
+        return
+    if reply.get("ok")!=true:
+        _status.text="No se completó la operación: "+str(reply.get("code","unavailable"))
+    else:
+        if operation in ["profile","register"]:
+            _profile_seen=false
+        if operation=="invite":
+            _invite_retry={}
+        _status.text="Información actualizada." if operation not in ["invite","join","cancel"] else "Invitación actualizada. Actualiza los listados."
+        if operation=="view" and _authenticated():
+            var id: String=_session.selected_match_id()
+            if not id.is_empty():
+                match_ready.emit(id)
+    _render()
+    _actions()

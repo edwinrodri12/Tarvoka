@@ -186,6 +186,15 @@ func invite_selected(invitation_id: String, template: String) -> bool:
 func act_invitation(id: String, action: String) -> bool:
     return action in ["join","cancel"] and _api.send(action,{"id":id})
 
+func inbox_has_more(kind: String) -> bool:
+    return has_session() and not _lobby.next_request(kind).is_empty()
+
+func selected_match_id() -> String:
+    return str(_match.view_request().get("id","")) if has_session() else ""
+
+func has_selected_match() -> bool:
+    return not selected_match_id().is_empty()
+
 func refresh_inbox(kind: String, more: bool = false) -> bool:
     var request: Dictionary=_lobby.next_request(kind) if more else _lobby.refresh_request(kind)
     return not request.is_empty() and _api.send("inbox",request)

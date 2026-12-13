@@ -37,6 +37,9 @@ func configure(controller: Variant, auth_origin: String, game_origin: String, pu
     _local_qa=local_qa
     return true
 
+func configured_for(controller: Variant) -> bool:
+    return is_instance_valid(_controller) and _controller==controller and not _auth_origin.is_empty() and not _game_origin.is_empty()
+
 func busy() -> bool:
     return not _phase.is_empty()
 
