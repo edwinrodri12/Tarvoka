@@ -291,7 +291,7 @@ func _back_to_main() -> void:
     # Return to the chapter selector, not a misleading skirmish screen.
     # SceneTree metadata is transient UI routing, never saved battle state.
     get_tree().set_meta("tarvoka_return_to_story",2 if mission.get("status") == "completed" else 1)
-    get_tree().change_scene_to_file("res://scenes/Main.tscn")
+    get_tree().change_scene_to_file.call_deferred("res://scenes/Main.tscn")
 
 func _process(_delta: float) -> void:
     if board == null or mission.is_empty():
@@ -316,6 +316,10 @@ func _refresh() -> void:
     var stage: String = str(mission["status"])
     progress_label.text = ("Balizas aseguradas: %d/2 · %s" % [held,"resiste el turno rojo" if stage == "holding" else "ocupa ambas"]) if stage in ["active","holding"] else ("VICTORIA NARRATIVA · 01/50" if stage == "completed" else "OBJETIVO FALLIDO · REINTENTAR")
     battlefield_label.text = "Turno %s · %s" % ["Alianza Norte" if int(board.state.get("faction",0)) == 0 else "Pacto Escarlata",str(board.message)]
+    if stage == "completed":
+        battlefield_label.text = "Ejercicio superado · G01 desbloqueada"
+    elif stage == "failed":
+        battlefield_label.text = "Reinicia el ejercicio para volver a intentarlo."
     var locked: bool = board.campaign_locked or int(board.state.get("winner",-1)) != -1 or int(board.state.get("faction",0)) != 0
     end_button.disabled = locked or not board.pending_order.is_empty()
     confirm_button.disabled = locked or board.pending_order.is_empty()

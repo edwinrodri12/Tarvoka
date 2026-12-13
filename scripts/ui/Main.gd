@@ -972,7 +972,8 @@ func _ready() -> void:
     story_chapter_menu = StoryChapterMenu.new()
     add_child(story_chapter_menu)
     story_chapter_menu.back_requested.connect(_story_to_home)
-    story_chapter_menu.play_chapter_requested.connect(_launch_story_chapter)
+    # Finish dispatching the touch before replacing its source scene.
+    story_chapter_menu.play_chapter_requested.connect(_launch_story_chapter,CONNECT_DEFERRED)
 
     saved_matches_menu = SavedMatchesMenu.new()
     add_child(saved_matches_menu)
