@@ -14,6 +14,15 @@ for(const [key,file] of Object.entries({
   guard_preset_replay_sha256:__filename
 }))assert.equal(manifest[key],sha(fs.readFileSync(file)),key+' provenance');
 const FULL=4095,ARM=2048,PBR=2|4|8|16|32|64|128|512|2048;
+// Godot serializes ObjectID as signed int64; RefCounted resources have
+// the high bit set. Compare strings, not lossy JavaScript Number values.
+function resourceId(value){
+  if(typeof value!=='string'||!(/^-?[1-9][0-9]{0,18}$/).test(value)||value.trim()!==value)return false;
+  const n=BigInt(value);
+  return n>=-(1n<<63n)&&n<(1n<<63n);
+}
+for(const value of ['1','623592350645','-9223371395763788952','-9223372036854775808','9223372036854775807'])assert.ok(resourceId(value),value);
+for(const value of ['','0','-0','01','+1','1.0',' 1','1\n','9223372036854775808','-9223372036854775809',1])assert.ok(!resourceId(value),String(value));
 async function run(page,width,height,mobile){
   const errors=[];
   page.on('pageerror',e=>errors.push(String(e)));
@@ -29,7 +38,7 @@ async function run(page,width,height,mobile){
   const original=await evidence(page,'protection',5508);
   const start=await snapshot(page), holder=original.framing.holder_normalized;
   const owner=start.body_preset.actor,camera=start.face_camera;
-  assert.match(owner,/^[0-9]+$/);assert.equal(start.body_preset.mask,0);
+  assert.ok(resourceId(owner),'invalid actor identity');assert.equal(start.body_preset.mask,0);
   assert.equal(start.body_preset.active,false);assert.equal(start.body_preset.full_mask,FULL);
   assert.ok(camera?.available&&!camera.active);
   const armOriginal=start.arm_textile.parts;
@@ -70,8 +79,11 @@ async function run(page,width,height,mobile){
       const part=resources.parts[i],prior=originalParts[i];
       for(const k of ['name','owner_mask','id','color'])assert.deepEqual(part[k],prior[k]);
       assert.equal(part.opaque,true);
+      for(const k of ['id','mesh','material'])assert.ok(resourceId(part[k]),name+' '+part.name+' '+k+': '+part[k]);
+      assert.equal(part.maps.length,3);
+      assert.ok(part.maps.every(id=>id===''||resourceId(id)),name+' '+part.name+' invalid map identity');
       if(!(part.owner_mask&mask))assert.deepEqual(part,prior);
-      else if(part.owner_mask&mask&PBR){assert.notEqual(part.material,prior.material);assert.ok(part.maps.every(id=>/^[0-9]+$/.test(id)));assert.equal(part.normal_enabled,true);}
+      else if(part.owner_mask&mask&PBR){assert.notEqual(part.material,prior.material);assert.ok(part.maps.every(resourceId),name+' '+part.name+' missing PBR maps: '+JSON.stringify(part.maps));assert.equal(part.normal_enabled,true);}
       else {assert.notEqual(part.mesh,prior.mesh);assert.equal(part.material,prior.material);assert.deepEqual(part.maps,prior.maps);}
     }
     if(name==='full')warmResources=resources;
@@ -116,7 +128,7 @@ async function run(page,width,height,mobile){
       const page=await browser.newPage({viewport:{width:w,height:h},deviceScaleFactor:1,hasTouch:m});
       try{rows.push(await run(page,w,h,m));}
       catch(error){
-        fs.writeFileSync(path.join(out,w+'x'+h+'_failure.json'),JSON.stringify({error:String(error),controls:await snapshot(page).catch(()=>null)},null,2));
+        fs.writeFileSync(path.join(out,w+'x'+h+'_failure.json'),JSON.stringify({error:String(error),controls:await snapshot(page).catch(()=>null),resources:await page.evaluate(()=>window.__tarvokaGuardEntry?.body_preset_resources??null).catch(()=>null)},null,2));
         throw error;
       }finally{await page.close();}
     }
