@@ -31,10 +31,15 @@ static func _height(kind:String,zone:int,x:int,y:int)->float:
     if zone==0:
         # Longitudinal plating divisions. Slightly stagger upper/lower
         # seams rather than drawing a black checkerboard.
-        var shifts:Array[float]=[0.18,0.39,0.63,0.84] if kind=="hull" else [0.29,0.71]
-        for line in shifts:
-            var stagger:float=0.035 if v>0.55 else 0.0
-            seam=maxf(seam,_ridge(u,line+stagger,0.011))
+        # Godot 4.3 returns an untyped Array from the old ternary
+        # literal. Direct scalar operations preserve the intended height
+        # field without runtime type conversion or per-texel allocations.
+        var stagger:float=0.035 if v>0.55 else 0.0
+        if kind=="hull":
+            seam=maxf(maxf(_ridge(u,0.18+stagger,0.011),_ridge(u,0.39+stagger,0.011)),
+                maxf(_ridge(u,0.63+stagger,0.011),_ridge(u,0.84+stagger,0.011)))
+        else:
+            seam=maxf(_ridge(u,0.29+stagger,0.011),_ridge(u,0.71+stagger,0.011))
         seam=maxf(seam,_ridge(v,0.55,0.011))
     elif zone==1:
         seam=maxf(_ridge(u,0.33,0.013),_ridge(u,0.67,0.013))
