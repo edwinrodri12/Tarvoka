@@ -1,0 +1,100 @@
+name: TARVOKA repeated EGL archive and failure regression
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/android-egl-repeat-archive-host.yml'
+      - 'tools/qa/audit_android_egl_stress.py'
+      - 'tools/qa/test_audit_android_egl_stress.py'
+      - 'tools/qa/audit_android_egl_failure.py'
+      - 'tools/qa/test_audit_android_egl_failure.py'
+      - 'tools/qa/java/GodotEglTransitionReplay.java'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Run producer, archive binding, cycle and failure regression fixtures
+        run: |
+          set -euo pipefail
+          python -m pip install Pillow==11.3.0
+          for test in test_android_egl_resume_stress.py test_audit_android_current_egl.py test_audit_android_egl_stress.py test_audit_android_egl_failure.py; do
+            python -m unittest discover -s tools/qa -p "$test" -v
+          done
+          javac -d "$RUNNER_TEMP" tools/qa/java/GodotEglTransitionReplay.java
+          java -cp "$RUNNER_TEMP" GodotEglTransitionReplay
+      - name: Checkout exact native runtime and archive predicates
+        uses: actions/checkout@v4
+        with:
+          ref: f15e9b37d29f455e79b2dee6d50f13db14926a7a
+          path: qa-source
+          persist-credentials: false
+      - name: Download and verify completed immutable archive inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/egl-replay" evidence
+          cd "$RUNNER_TEMP/egl-replay"
+          for id in 16684171717 16700786949 16703456403 16685828694 16683773763 16685384536; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$id.zip"
+          done
+          sha256sum --check <<'SHA'
+          62a147e7570a3b9a565add1409907c0c9215a6047339f91ef4d9220689a297b6  16684171717.zip
+          4cda41168bff240b861c72c170e73be38c6ca4994e7ae5ea365864670a292999  16700786949.zip
+          da348bf997dbd5c218b3785da9092ed6a68cf6ae091ea866e38b422700ec960d  16703456403.zip
+          2ed606b79ee968a711fce07aa5aa8688606d7374959e9db76ef8d0c81eef0b81  16685828694.zip
+          4224f46b7ce149f567f69bb44cc87fc3ab7491a1c965aaa98cbe328f4998924b  16683773763.zip
+          ce6cd9db7fa22ab1a85d3671fb4f2ac0b7c5cfefa145d31440b5677ec220e6ff  16685384536.zip
+          SHA
+          test "$(git -C "$GITHUB_WORKSPACE/qa-source" rev-parse 'HEAD^{tree}')" = 35e30acc041b838b583369decfbbc505c183e1f3
+      - name: Replay completed control cycles and two distinct known failures
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/egl-replay"
+          python tools/qa/audit_android_egl_stress.py "$root/16684171717.zip" "$root/16700786949.zip" "$root/16703456403.zip" \
+            --sha256 62a147e7570a3b9a565add1409907c0c9215a6047339f91ef4d9220689a297b6 4cda41168bff240b861c72c170e73be38c6ca4994e7ae5ea365864670a292999 da348bf997dbd5c218b3785da9092ed6a68cf6ae091ea866e38b422700ec960d \
+            --checkout f15e9b37d29f455e79b2dee6d50f13db14926a7a --source-root qa-source --variant control --cycles 5 > evidence/control.json
+          python tools/qa/audit_android_egl_failure.py "$root/16684171717.zip" "$root/16685828694.zip" \
+            --sha256 62a147e7570a3b9a565add1409907c0c9215a6047339f91ef4d9220689a297b6 2ed606b79ee968a711fce07aa5aa8688606d7374959e9db76ef8d0c81eef0b81 \
+            --kind black-resume --checkout f15e9b37d29f455e79b2dee6d50f13db14926a7a > evidence/black-resume.json
+          python tools/qa/audit_android_egl_failure.py "$root/16683773763.zip" "$root/16685384536.zip" \
+            --sha256 4224f46b7ce149f567f69bb44cc87fc3ab7491a1c965aaa98cbe328f4998924b ce6cd9db7fa22ab1a85d3671fb4f2ac0b7c5cfefa145d31440b5677ec220e6ff \
+            --kind launcher-anr > evidence/launcher-anr.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          def check(condition, reason):
+              if not condition:
+                  raise SystemExit(reason)
+          def load(name):
+              return json.loads((Path('evidence')/(name+'.json')).read_text())
+          control=load('control'); stress=control['stress_audit']
+          check(control['status']==control['canonical_audit']['status']==stress['status']=='PASS' and control['variant']=='control' and stress['completed_cycles']==5, 'Incomplete control replay')
+          check(stress['capture_attempts']==10 and stress['focus_samples']==36 and stress['save_receipts']==10, 'Control archive counts changed')
+          check(all(c['delta']==0.0 and c['frame_sha256']==stress['reference_sha256'] for c in stress['cycles']), 'Recovered frame changed')
+          for name,signature,attempts in [('black-resume','SAME_PROCESS_BLACK_RESUME',25),('launcher-anr','LAUNCHER_ANR_BEFORE_FIRST_FRAME',0)]:
+              r=load(name)
+              check(r['classification_verified'] is True and r['runtime_status']=='FAIL' and r['classification']==signature and r['black_attempts']==attempts, 'Known failure incorrectly classified: '+name)
+          print('PASS archived regression: five control resumes; both known failures retained as FAIL')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: egl-repeat-control-and-failure-replay
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
