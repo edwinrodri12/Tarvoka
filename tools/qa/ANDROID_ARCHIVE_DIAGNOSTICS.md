@@ -192,3 +192,18 @@ runtime variants, x86 pair and 4.6.3 official Android export remain
 queued. Existing #1748 old-tree receipts cannot certify combined tree.
 Resume with new export results and fresh combined runtime certification;
 preserve all concurrent work.
+
+
+### A08 export runner dependency fix — 13 December 2026
+
+Run 49091360033/job 151008393639 failed before source gate/export:
+test_audit_android_a08_export reached hashlib.file_digest and the
+runner's default Python lacks it (AttributeError). This is an actual
+host dependency error, not evidence that A08 geometry or resources
+are broken. Commit 460665d42b31675e6c80c5ec12de7a1145946e9b
+pins actions/setup-python@v5 Python 3.11 before all host tests
+(workflow blob 87fefb388b78f53d5b24ca8d77b3b3dde921d4b5).
+No changes to the source audit, resource list or game. New run
+49129541452 queued. The existing 31 pinned sources and APK resource
+gate remain mandatory. Main still c912df61, combined candidate
+intentionally historical; no merge or combined-tree certification.
