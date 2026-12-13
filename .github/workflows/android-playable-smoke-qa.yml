@@ -38,6 +38,12 @@ on:
       - 'scripts/ui/Main.gd'
       - 'scripts/ui/HomeMenu.gd'
       - 'scripts/ui/SettingsHomeScreen.gd'
+      - 'scripts/audio/**'
+      - 'tools/bake_sfx_bank.gd'
+      - 'tools/audit_sfx_pack.py'
+      - 'tools/test_audit_sfx_pack.py'
+      - 'tests/test_sfx_baked_bank.gd'
+      - 'docs/sfx_pcm_v32_reference.json'
       - 'scenes/Main.tscn'
       - 'scripts/ui/TouchBoard.gd'
       - 'scripts/ui/CreditsHomeScreen.gd'
@@ -106,6 +112,7 @@ jobs:
           python3 tools/qa/test_android_pending_order_host.py
           python3 tools/qa/test_android_pending_order_audit.py
           python3 tools/test_audit_android_studio_boundary.py
+          python3 tools/test_audit_sfx_pack.py
       - name: Export actual playable Main scene to isolated x86_64 package
         shell: bash
         env:
@@ -135,9 +142,17 @@ jobs:
           PY
           keytool -genkeypair -keystore /tmp/tarvoka-playable-qa.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 30 -storepass android -keypass android -dname "CN=TARVOKA Playable QA" >/dev/null 2>&1
           ENGINE=/tmp/Godot_v4.3-stable_linux.x86_64
+          # Use the same exact baked resources as the distribution APK.
+          sha256sum scripts/audio/*.gd tools/bake_sfx_bank.gd tests/test_sfx_baked_bank.gd tools/audit_sfx_pack.py docs/sfx_pcm_v32_reference.json >> artifacts/android_playable/main-source.sha256
+          timeout 240s "$ENGINE" --headless --path . --script res://tools/bake_sfx_bank.gd 2>&1 | tee artifacts/android_playable/sfx-bake.log
+          grep -F "PASS SFX baked resources:" artifacts/android_playable/sfx-bake.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' artifacts/android_playable/sfx-bake.log; then exit 1; fi
           timeout 120s "$ENGINE" --headless --path . --script res://tools/export_unit_atlas.gd
           timeout 300s "$ENGINE" --headless --editor --path . --import --quit 2>&1 | tee artifacts/android_playable/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' artifacts/android_playable/import.log; then exit 1; fi
+          timeout 90s "$ENGINE" --headless --path . --script res://tests/test_sfx_baked_bank.gd 2>&1 | tee artifacts/android_playable/sfx-load.log
+          grep -E 'SFX baked bank: .*failures=0' artifacts/android_playable/sfx-load.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' artifacts/android_playable/sfx-load.log; then exit 1; fi
           # The native menu suite requires a disposable profile and exact stdout receipts.
           MENU_TEST=tests/test_official_brand_menus.gd
           python3 tools/run_isolated_godot_qa.py --godot "$ENGINE" --timeout 150 \
@@ -176,6 +191,8 @@ jobs:
           grep -Fx 'lib/x86_64/libgodot_android.so' artifacts/android_playable/entries.txt
           if grep -E '^lib/(arm64-v8a|armeabi-v7a|x86)/' artifacts/android_playable/entries.txt; then exit 1; fi
           python3 tools/audit_android_studio_boundary.py "$APK" --apk
+          python3 tools/audit_sfx_pack.py --generated assets/generated/sfx_pcm_v32 --apk "$APK" --reference docs/sfx_pcm_v32_reference.json --output artifacts/android_playable/sfx-pack.json
+          cp assets/generated/sfx_pcm_v32/manifest.json artifacts/android_playable/sfx-manifest.json
           mkdir -p lifecycle-input
           cp "$TARVOKA_BATTLE_REFERENCE" lifecycle-input/battle-reference.json
           cp "$TARVOKA_PENDING_REFERENCE" lifecycle-input/pending-reference.json

@@ -19,7 +19,8 @@ static func load_config(path: String=PATH) -> Dictionary:
     var cfg:=ConfigFile.new()
     if cfg.load(path)!=OK:
         return values
-    if cfg.get_value("audio","version",-1)!=1:
+    var version: Variant=cfg.get_value("audio","version",-1)
+    if not (version is int) or version!=1:
         return values
     for key in DEFAULTS:
         var value: Variant=cfg.get_value("audio",key,DEFAULTS[key])

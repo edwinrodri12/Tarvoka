@@ -42,6 +42,7 @@ on:
       - 'tools/audit_sfx_pack.py'
       - 'tools/test_audit_sfx_pack.py'
       - 'scripts/ui/SettingsHomeScreen.gd'
+      - 'tests/test_display_preferences.gd'
       - 'tests/test_landscape_command_results.gd'
       - 'scripts/ui/UnitArtStudioWeb.gd'
       - 'scripts/ui/M03StudioControlsV1.gd'
@@ -111,6 +112,15 @@ jobs:
       - name: Compare native WAV PCM against the independently baked manifest
         if: always() && steps.godot_import.outcome == 'success'
         run: python3 tools/audit_sfx_baked_pcm.py --wavs qa_sfx_wavs --manifest assets/generated/sfx_pcm_v32/manifest.json --reference docs/sfx_pcm_v32_reference.json --output qa_sfx_reference/baked-pcm-identity.json
+      - name: Real Settings audio sliders and persistence isolation
+        if: always() && steps.godot_import.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          G=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 150s "$G" --headless --path . --script res://tests/test_display_preferences.gd 2>&1 | tee /tmp/sfx-settings.log
+          grep -F 'PASS persistent audio preferences:' /tmp/sfx-settings.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/sfx-settings.log; then exit 1; fi
       - name: Native naval request timing and rejection contracts
         if: always() && steps.godot_import.outcome == 'success'
         shell: bash

@@ -41,6 +41,7 @@ func _run() -> void:
     audio.cue_started.connect(_on_started)
     check(Mixer.set_level("effects",80) and Mixer.set_level("ambience",65),"isolated profile saves")
     check(Mixer.load_config()=={"effects":80,"ambience":65},"isolated profile reload")
+    _check_config_schema()
     check(audio._voices.size()==Player.MAX_VOICES,"bounded native voice pool")
     var fx: int=AudioServer.get_bus_index(Mixer.SFX)
     var env: int=AudioServer.get_bus_index(Mixer.AMBIENCE)
@@ -266,3 +267,21 @@ func _check_active_owner_removal() -> void:
         await create_timer(0.35,true,false,true).timeout
         for playback in playbacks:
             check(playback.get_ref()==null,"native playback retired after owner removal "+str(cycle))
+
+func _check_config_schema() -> void:
+    const path: String="user://sfx_schema_fixture.cfg"
+    var cfg:=ConfigFile.new()
+    cfg.set_value("audio","effects",35)
+    cfg.set_value("audio","ambience",0)
+    for malformed in [true,1.0,"1",[1],{"version":1}]:
+        cfg.set_value("audio","version",malformed)
+        check(cfg.save(path)==OK,"write malformed version fixture")
+        check(Mixer.load_config(path)==Mixer.DEFAULTS,"malformed version restores safe defaults: "+var_to_str(malformed))
+    cfg.set_value("audio","version",1)
+    cfg.set_value("audio","effects","35")
+    check(cfg.save(path)==OK,"write malformed level fixture")
+    check(Mixer.load_config(path)=={"effects":80,"ambience":0},"invalid effect level does not discard valid ambience")
+    cfg.set_value("audio","effects",35)
+    check(cfg.save(path)==OK,"write valid version fixture")
+    check(Mixer.load_config(path)=={"effects":35,"ambience":0},"valid schema restores exact levels")
+    check(DirAccess.remove_absolute(ProjectSettings.globalize_path(path))==OK,"remove config fixture")
