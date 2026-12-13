@@ -14,7 +14,7 @@ class IntegralAuditTests(unittest.TestCase):
         self.root = Path(tmp.name); self.source = 'a'*40
         self.r = {'source_commit': self.source, 'failures': 0, 'retired': 8, 'retained': 0, 'rows': []}
         for i in range(8):
-            self.r['rows'].append(dict(faction=i, body_textures=39, head_textures=11, parts=11, visible_meshes=67, lower_triangles=512, lower_original_triangles=864, lower_textures=3, lower_contact=.005, front_bbox=[20,10,120,110], base_triangles=5720, triangles=6048, prior_mask=0 if i%2==0 else 2048, exact_restore=True, warm_exact=True, head_bbox=[20,20,60,60], closeup=dict(same_actor=True, same_resources=True, focus_active=True, body_camera_size=2.0, camera_size=0.5, head_bbox=[20,10,120,110])))
+            self.r['rows'].append(dict(faction=i, body_textures=39, head_textures=11, parts=11, visible_meshes=67, lower_triangles=512, lower_original_triangles=864, lower_textures=3, lower_contact=.005, front_bbox=[20,10,120,110], base_triangles=5720, triangles=6432, prior_mask=0 if i%2==0 else 2048, exact_restore=True, warm_exact=True, head_bbox=[20,20,60,60], closeup=dict(same_actor=True, same_resources=True, focus_active=True, body_camera_size=2.0, camera_size=0.5, head_bbox=[20,10,120,110])))
             a = Image.new('RGBA', (160,120), (30,40,50,255))
             for j in range(64): a.putpixel((j,0),(j,i,100,255))
             b = a.copy(); b.paste((220,20,30,255),(30,30,40,40))
@@ -110,7 +110,7 @@ class IntegralAuditTests(unittest.TestCase):
         self.r['rows'][0]['lower_contact']=.01;self.write()
         with self.assertRaisesRegex(ValueError,'visor contact'):self.run_audit()
     def test_wrong_triangle_delta(self):
-        self.r['rows'][0]['triangles']=6047;self.write()
+        self.r['rows'][0]['triangles']=6431;self.write()
         with self.assertRaisesRegex(ValueError,'exact lower armor'):self.run_audit()
     def test_front_alias(self):
         shutil.copyfile(self.root/'f0_closeup.png',self.root/'f0_front.png')

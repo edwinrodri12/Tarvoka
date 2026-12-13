@@ -52,9 +52,9 @@ jobs:
               assert (n['triangles'],n['vertices'],n['edges'])==(264,134,396) and n['minimum_face_dot']>=.84
               assert len(envelope['bounds'])==3 and all(v>0 for v in envelope['bounds'])
           for x in r['rows']:
-              assert x['poses']==36 and x['damage_stages']==5 and x['changed_parts']==2 and x['triangle_delta']==412
+              assert x['poses']==36 and x['damage_stages']==5 and x['changed_parts']==2 and x['triangle_delta']==796
               t,s=x['topology'],x['seating']
-              assert (t['triangles'],t['vertices'],t['edges'])==(512,258,768) and t['minimum_face_dot']>=.8
+              assert (t['triangles'],t['vertices'],t['edges'])==(896,450,1344) and t['minimum_face_dot']>=.8
               assert (s['triangles'],s['vertices'],s['edges'],s['front_samples'],s['rear_samples'])==(176,90,264,960,960)
               assert .003<s['front_min']<=s['front_max']<.022 and .003<s['rear_min']<=s['rear_max']<.022
               n=x['collar']
@@ -62,7 +62,7 @@ jobs:
               assert len(x['collar_bounds'])==3 and all(v>0 for v in x['collar_bounds'])
               assert type(x['collar_previous_triangles']) is int and x['collar_previous_triangles']>0
               assert x['collar_delta']==264-x['collar_previous_triangles']
-              for key,triangles in (('refit_original',100),('refit_rounded',512)):
+              for key,triangles in (('refit_original',100),('refit_rounded',896)):
                   fit=x[key]
                   assert fit['exact_arrays'] is True and fit['requests']==1965
                   assert fit['source_triangles']==triangles and fit['transformed_vertices']==3*triangles

@@ -11,13 +11,21 @@ const FLAG: String="tarvoka_guard_helmet_shell_review"
 const BAND: String="V3_IdentidadFrenteCascoMapa"
 const LEGACY: String="V2_FaccionCasco"
 const SEGMENTS: int=32
-const TRIANGLES: int=SEGMENTS*16
+const PROFILE_ROWS: int=14
+const TRIANGLES: int=SEGMENTS*PROFILE_ROWS*2
 const CORNERS: int=TRIANGLES*3
+# Monotone shape-preserving interpolation between the certified profile
+# rings, with all eight original rings and extrema retained. Six inserted
+# rings refine the longitudinal silhouette without moving the lower rim.
 const PROFILE: Array[Vector3]=[
     Vector3(0.22,0.16,0.21),Vector3(0.272,0.22,0.262),
-    Vector3(0.29,0.30,0.287),Vector3(0.29,0.42,0.30),
-    Vector3(0.263,0.505,0.277),Vector3(0.23,0.56,0.24),
-    Vector3(0.165,0.606,0.175),Vector3(0.08,0.626,0.09)]
+    Vector3(0.28467539,0.26,0.27753611),Vector3(0.29,0.30,0.287),
+    Vector3(0.29,0.36,0.29599403),Vector3(0.29,0.42,0.30),
+    Vector3(0.28101264,0.4625,0.29272941),Vector3(0.263,0.505,0.277),
+    Vector3(0.24944141,0.5325,0.26209667),Vector3(0.23,0.56,0.24),
+    Vector3(0.2056518,0.583,0.21525704),Vector3(0.165,0.606,0.175),
+    Vector3(0.12959855,0.616,0.13959855),Vector3(0.08,0.626,0.09)
+]
 
 static func _emit(st: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,na: Vector3,nb: Vector3,nc: Vector3,outward: Vector3)->void:
     st.set_normal(na)
@@ -38,6 +46,7 @@ static func build(bounds: AABB)->ArrayMesh:
         return null
     var center: Vector3=bounds.get_center()
     var half: Vector3=bounds.size*0.5
+    if PROFILE.size()!=PROFILE_ROWS:return null
     var profiles: Array[Vector3]=[]
     for p in PROFILE:
         profiles.append(Vector3(half.x*p.x/0.29,bounds.position.y+(p.y-0.16)*bounds.size.y/0.475,half.z*p.z/0.30))

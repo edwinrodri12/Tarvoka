@@ -1030,7 +1030,7 @@ func _guard_shell_comparison_evidence()->Dictionary:
         if not GuardHeadComparison._opaque(part,head) or not part.visible:
             return {}
         var count: int=int(part.mesh.get_faces().size()/3)
-        if i==0 and (not part.mesh is ArrayMesh or count!=(320 if active else 100)):
+        if i==0 and (not part.mesh is ArrayMesh or count!=(GuardShellComparison.Shell.TRIANGLES if active else 100)):
             return {}
         if i==1 and (not part.mesh is ArrayMesh or count!=176):
             return {}
