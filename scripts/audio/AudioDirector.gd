@@ -27,12 +27,14 @@ func _ready() -> void:
     music=AudioStreamPlayer.new()
     music.name="Music"
     music.bus=BUS_MUSIC
+    music.volume_db=-3.0
     add_child(music)
     for index in range(VOICES):
         var voice:=AudioStreamPlayer.new()
         voice.name="Effect%d"%index
         voice.bus=BUS_EFFECTS
         voice.max_polyphony=1
+        voice.volume_db=-6.0
         add_child(voice)
         effects.append(voice)
     _apply_mix()

@@ -25,7 +25,7 @@ func _ready() -> void:
         var slider:=HSlider.new()
         slider.min_value=0
         slider.max_value=100
-        slider.step=5
+        slider.step=1
         slider.custom_minimum_size.y=44
         slider.size_flags_horizontal=Control.SIZE_EXPAND_FILL
         row.add_child(slider)
