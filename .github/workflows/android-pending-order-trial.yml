@@ -33,12 +33,12 @@ jobs:
           cd "$RUNNER_TEMP/tarvoka-pending-source"
           sha256sum --check "$GITHUB_WORKSPACE/archive/main-source.sha256"
           cp "$GITHUB_WORKSPACE/tests/test_android_pending_order_reference.gd" tests/
-          cp "$GITHUB_WORKSPACE/tools/qa/android_pending_order_trial.py" tools/qa/
+          cp "$GITHUB_WORKSPACE/tools/qa/"{android_pending_order_trial.py,audit_android_pending_order.py} tools/qa/
           test -z "$(git diff --name-only)"
           cd "$GITHUB_WORKSPACE"
           cp archive/{source_commit.txt,apk.sha256,main-source.sha256} evidence/
           printf '%s\n' "$REFERENCE" > evidence/reference-source.txt
-          sha256sum tests/test_android_pending_order_reference.gd tools/qa/android_pending_order_trial.py > evidence/trial-source.sha256
+          sha256sum tests/test_android_pending_order_reference.gd tools/qa/android_pending_order_trial.py tools/qa/audit_android_pending_order.py > evidence/trial-source.sha256
       - name: Install Godot 4.3 and import exact source
         run: |
           set -euo pipefail
@@ -95,9 +95,13 @@ jobs:
           ram-size: 3072M
           heap-size: 512M
           disk-size: 4096M
-          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: python3 "$RUNNER_TEMP/tarvoka-pending-source/tools/qa/android_pending_order_trial.py" archive/TARVOKA-playable-emulator-qa.apk evidence/pending-reference.json evidence/android
+      - name: Independently replay every save, launch, frame and touch
+        run: |
+          set -euo pipefail
+          python3 "$RUNNER_TEMP/tarvoka-pending-source/tools/qa/audit_android_pending_order.py" archive/TARVOKA-playable-emulator-qa.apk evidence/pending-reference.json evidence/android | tee evidence/independent-pending-audit.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

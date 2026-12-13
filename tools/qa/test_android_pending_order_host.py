@@ -1,0 +1,193 @@
+"""Host-only pending order control-flow fixtures; not an Android execution."""
+import copy
+import io
+import json
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from PIL import Image
+import android_pending_order_trial as trial
+import audit_android_pending_order as audit
+from test_android_pending_order_audit import reference
+
+qa=trial.qa
+
+
+class Clock:
+    def __init__(self): self.now=0
+    def monotonic(self): return self.now
+    def sleep(self,n): self.now+=n
+
+
+class Device:
+    def __init__(self,ref,fault=None):
+        self.ref,self.fault=ref,fault
+        self.calls=[]
+        self.next_tap=0
+        self.selected=None
+        self.pending=None
+        self.state=None
+        self.screen="stopped"
+        self.process=""
+        self.launches=0
+        buffer=io.BytesIO()
+        Image.new("RGB",(2280,1080),(30,80,50)).save(buffer,format="PNG")
+        self.png=buffer.getvalue()
+
+    def string(self,*a):
+        self.calls.append(a)
+        if a[:2]==("shell","getprop"):
+            return {"ro.kernel.qemu":"0" if self.fault=="physical" else "1",
+                    "ro.boot.qemu":"0","ro.product.cpu.abilist":"x86_64,x86",
+                    "ro.build.version.sdk":"33", "sys.boot_completed":"0" if self.fault=="boot_unstable" else "1",
+                    "init.svc.bootanim":"stopped"}[a[2]]
+        if a[:4]==("shell","pm","list","packages"):
+            return "package:"+qa.PKG if self.fault=="installed" else ""
+        if a[0]=="install": return "Success"
+        if a[:3]==("shell","cmd","package"): return qa.PKG+"/.Game"
+        if a[:3]==("shell","am","start"):
+            self.launches+=1
+            if self.screen=="background":
+                self.screen="battle"
+                if self.fault=="resume_pid": self.process="222"
+                if self.fault=="lost_pending": self.pending=None
+            elif self.screen=="stopped":
+                self.process="111" if self.launches==1 else "333"
+                self.screen="home"
+            else:
+                raise AssertionError("Unexpected launch: "+self.screen)
+            return "Status: ok"
+        if a[:2]==("shell","pidof"): return self.process
+        if a[:3]==("shell","dumpsys","activity"):
+            return "mResumedActivity: launcher/.Home" if self.screen=="background" else "mResumedActivity: "+qa.PKG+"/.Game"
+        if a[:3]==("shell","dumpsys","window"):
+            return "mCurrentFocus=Window{ launcher/.Home}" if not self.process else "mCurrentFocus=Window{ "+qa.PKG+"/.Game}"
+        if a[:4]==("shell","run-as",qa.PKG,"ls"):
+            if self.fault=="missing_listing": return "ls: failed"
+            return qa.AUTO+("\n"+qa.MANUAL+".bak" if self.fault=="manual_slot" else "")
+        if a[:2]==("logcat","-d"):
+            return "am_anr "+qa.PKG if self.fault=="anr" and "-b" in a else ""
+        raise AssertionError(a)
+
+    def raw(self):
+        return json.dumps(self.ref[self.state],sort_keys=True).encode()
+
+    def adb(self,*a,**kwargs):
+        self.calls.append(a)
+        if a==("shell","am","wait-for-broadcast-idle"):
+            assert kwargs=={"timeout":60}
+            return b"not idle" if self.fault=="broadcasts_busy" else b"All broadcast queues are idle!\n"
+        if a==("exec-out","screencap","-p"): return self.png
+        if a[:4]==("exec-out","run-as",qa.PKG,"cat"):
+            assert a[4]=="files/"+qa.AUTO
+            return self.raw()
+        if a[:3]==("shell","settings","put") or a==("logcat","-c"): return b""
+        if a[:3]==("shell","input","keyevent"):
+            self.screen="background";return b""
+        if a[:3]==("shell","am","force-stop"):
+            if self.fault!="stop_failed":
+                self.screen="stopped";self.process=""
+                if self.fault!="cold_pending": self.selected=self.pending=None
+            return b""
+        if a[:3]==("shell","input","tap"):
+            name=trial.POINTS[self.next_tap];self.next_tap+=1
+            p=self.ref["points"][name]
+            assert a[3:5]==(str(round(2280*p[0])),str(round(1080*p[1]))),name
+            if name in ("home","home_cold"):
+                assert self.screen=="home";self.screen="battle"
+            elif name=="end_initial":
+                self.state="baseline"
+            elif name in ("select_a","select_b","select_b_cold"):
+                self.selected="A" if name=="select_a" else "B";self.pending=None
+            elif name=="cancel_a":
+                if self.fault!="ignored_cancel": self.pending=None
+            else:
+                # An unselected destination cannot create or commit an order.
+                if self.selected:
+                    if self.pending==self.selected or self.fault=="preview_commits":
+                        self.state="after_a" if self.selected=="A" else "after_b"
+                        self.pending=self.selected=None
+                    else: self.pending=self.selected
+            return b""
+        raise AssertionError(a)
+
+    def frame(self,out,stage,pid,reference=None,changed=False):
+        qa.focus(pid)
+        expected="home" if stage in ("launch","cold-home") else "battle"
+        assert self.screen==expected,(self.screen,stage)
+        p=out/(stage+".png");p.write_bytes(self.png);return p
+
+
+class PendingHostTests(unittest.TestCase):
+    def exercise(self,fault=None,message=None):
+        ref=reference();device=Device(ref,fault);clock=Clock()
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);path=root/"ref.json";apk=root/"test.apk";out=root/"out"
+            path.write_text(json.dumps(ref));apk.write_bytes(b"synthetic APK")
+            with patch.object(qa,"adb",device.adb),patch.object(qa,"string",device.string), \
+                 patch.object(qa,"await_frame",device.frame), \
+                 patch.object(trial.time,"monotonic",clock.monotonic),patch.object(trial.time,"sleep",clock.sleep):
+                if fault:
+                    with self.assertRaisesRegex(ValueError,message): trial.run(apk,path,out)
+                    self.assertFalse((out/"pending-order-receipt.json").exists())
+                else:
+                    trial.run(apk,path,out)
+                    receipt=json.loads((out/"pending-order-receipt.json").read_text())
+                    self.assertEqual(receipt["schema"],3)
+                    self.assertEqual(receipt["startup_sha256"],trial.sha((out/"startup-preflight.json").read_bytes()))
+                    trial.validate_startup(json.loads((out/"startup-preflight.json").read_text()))
+                    self.assertEqual(receipt["original_pid"],"111")
+                    self.assertEqual(receipt["cold_pid"],"333")
+                    self.assertEqual(receipt["taps"],14)
+                    self.assertEqual(set(receipt["checkpoints"]),set(audit.CHECKPOINTS))
+                    self.assertEqual(device.next_tap,14)
+                    self.assertEqual(device.launches,3)
+                    for name,state in audit.CHECKPOINTS.items():
+                        raw=(out/(name+".json")).read_bytes()
+                        self.assertEqual(json.loads(raw),ref[state])
+                        self.assertEqual(receipt["checkpoints"][name],trial.sha(raw))
+                        self.assertEqual((out/(name+"-files.txt")).read_text().strip(),qa.AUTO)
+            if fault in ("broadcasts_busy","boot_unstable"):
+                self.assertEqual(device.launches,0)
+                self.assertTrue((out/"startup-preflight.json").is_file())
+            if fault in ("physical","installed"):
+                self.assertFalse(any(a[0]=="install" for a in device.calls))
+            self.assertFalse(any(a[:3]==("shell","pm","clear") or a[0]=="uninstall"
+                                 or (a[:3]==("shell","run-as",qa.PKG) and a[3]!="ls")
+                                 for a in device.calls))
+
+    def test_success(self): self.exercise()
+    def test_refuses_physical(self): self.exercise("physical","Refusing non-QA emulator")
+    def test_refuses_existing(self): self.exercise("installed","Refusing existing package")
+    def test_broadcasts_busy(self): self.exercise("broadcasts_busy","Install broadcasts did not settle")
+    def test_boot_unstable(self): self.exercise("boot_unstable","Emulator startup did not stabilize")
+    def test_preview_autocommit(self): self.exercise("preview_commits","Uncommitted order changed autosave: preview-a")
+    def test_cancel_ignored(self): self.exercise("ignored_cancel","Uncommitted order changed autosave: restaged-a")
+    def test_resume_pid_changed(self): self.exercise("resume_pid","Resume restarted game")
+    def test_resume_lost_pending(self): self.exercise("lost_pending","Expected actual on-device save never appeared")
+    def test_force_stop_failed(self): self.exercise("stop_failed","Force-stop did not stop process")
+    def test_cold_pending_leak(self): self.exercise("cold_pending","Uncommitted order changed autosave: cold-unselected-destination")
+    def test_listing_failure(self): self.exercise("missing_listing","Missing autosave")
+    def test_manual_backup_created(self): self.exercise("manual_slot","Unexpected manual save")
+    def test_runtime_anr(self): self.exercise("anr","Crash/ANR")
+
+    def test_reference_mutations(self):
+        with tempfile.TemporaryDirectory() as temp:
+            p=Path(temp)/"ref.json"
+            ref=reference()
+            for change,error in (
+                (lambda x:x["after_a"]["units"].append(copy.deepcopy(x["after_a"]["units"][0])),"shape"),
+                (lambda x:x["after_b"].update(terrain=[[1]]),"terrain change"),
+                (lambda x:x["after_b"]["units"][1].update(hp=1),"other unit attributes"),
+                (lambda x:x["points"].update(select_a=[.99,.99]),"map anchor"),
+            ):
+                bad=copy.deepcopy(ref);change(bad);p.write_text(json.dumps(bad))
+                with self.assertRaisesRegex(ValueError,error): trial.load_reference(p)
+            p.write_text(json.dumps(ref));self.assertEqual(trial.load_reference(p),ref)
+
+
+if __name__=="__main__":
+    unittest.main()
