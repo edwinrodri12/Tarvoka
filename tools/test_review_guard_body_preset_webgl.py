@@ -130,6 +130,28 @@ class PresetAuditTest(unittest.TestCase):
         return self.report['rows'][0]['frames'][index]
 
     def test_valid(self): self.run_audit()
+    def rewrite_resource_ids(self, transform):
+        for row in self.report['rows']:
+            for frame in row['frames']:
+                for part in frame['resources']['parts']:
+                    for key in ('mesh', 'material'):
+                        part[key] = transform(part[key])
+                    part['maps'] = [transform(x) if x else x for x in part['maps']]
+
+    def test_signed_resource_ids(self):
+        # Actual Godot WebGL RefCounted IDs can use the signed high bit.
+        self.rewrite_resource_ids(lambda x: str(-(2**63)+int(x)))
+        self.run_audit()
+
+    def test_invalid_resource_ids(self):
+        original = copy.deepcopy(self.report)
+        for bad in ('0', '-0', '0300', '-0300', '+300', '3e2',
+                    '9223372036854775808', '-9223372036854775809'):
+            with self.subTest(bad=bad):
+                self.report = copy.deepcopy(original)
+                self.rewrite_resource_ids(lambda x: bad if x == '300' else x)
+                self.run_audit(False)
+
     def test_source_drift(self):
         (self.root/SOURCE['guard_arm_sha256']).write_text('modified'); self.run_audit(False)
     def test_bundle_drift(self):

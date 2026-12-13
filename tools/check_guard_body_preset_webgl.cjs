@@ -14,6 +14,13 @@ for(const [key,file] of Object.entries({
   guard_preset_replay_sha256:__filename
 }))assert.equal(manifest[key],sha(fs.readFileSync(file)),key+' provenance');
 const FULL=4095,ARM=2048,PBR=2|4|8|16|32|64|128|512|2048;
+// RefCounted ObjectIDs can appear negative in Godot WebGL. Keep exact
+// decimal strings; Number would silently lose low bits at this magnitude.
+function resourceId(value){
+  if(typeof value!=='string'||!/^\-?[1-9][0-9]{0,18}$/.test(value))return false;
+  const id=BigInt(value);
+  return id>=-(1n<<63n)&&id<(1n<<63n);
+}
 async function run(page,width,height,mobile){
   const errors=[];
   page.on('pageerror',e=>errors.push(String(e)));
@@ -29,7 +36,7 @@ async function run(page,width,height,mobile){
   const original=await evidence(page,'protection',5508);
   const start=await snapshot(page), holder=original.framing.holder_normalized;
   const owner=start.body_preset.actor,camera=start.face_camera;
-  assert.match(owner,/^[0-9]+$/);assert.equal(start.body_preset.mask,0);
+  assert.ok(resourceId(owner));assert.equal(start.body_preset.mask,0);
   assert.equal(start.body_preset.active,false);assert.equal(start.body_preset.full_mask,FULL);
   assert.ok(camera?.available&&!camera.active);
   const armOriginal=start.arm_textile.parts;
@@ -70,8 +77,10 @@ async function run(page,width,height,mobile){
       const part=resources.parts[i],prior=originalParts[i];
       for(const k of ['name','owner_mask','id','color'])assert.deepEqual(part[k],prior[k]);
       assert.equal(part.opaque,true);
+      assert.ok(['id','mesh','material'].every(k=>resourceId(part[k])),'invalid resource identity '+part.name);
+      assert.ok(part.maps.length===3&&part.maps.every(id=>id===''||resourceId(id)),'invalid map identity '+part.name);
       if(!(part.owner_mask&mask))assert.deepEqual(part,prior);
-      else if(part.owner_mask&mask&PBR){assert.notEqual(part.material,prior.material);assert.ok(part.maps.every(id=>/^[0-9]+$/.test(id)));assert.equal(part.normal_enabled,true);}
+      else if(part.owner_mask&mask&PBR){assert.notEqual(part.material,prior.material);assert.ok(part.maps.every(resourceId),'missing PBR maps '+part.name);assert.equal(part.normal_enabled,true);}
       else {assert.notEqual(part.mesh,prior.mesh);assert.equal(part.material,prior.material);assert.deepEqual(part.maps,prior.maps);}
     }
     if(name==='full')warmResources=resources;
@@ -116,7 +125,9 @@ async function run(page,width,height,mobile){
       const page=await browser.newPage({viewport:{width:w,height:h},deviceScaleFactor:1,hasTouch:m});
       try{rows.push(await run(page,w,h,m));}
       catch(error){
-        fs.writeFileSync(path.join(out,w+'x'+h+'_failure.json'),JSON.stringify({error:String(error),controls:await snapshot(page).catch(()=>null)},null,2));
+        const entry=await page.evaluate(()=>window.__tarvokaGuardEntry??null).catch(()=>null);
+        await page.locator('canvas').first().screenshot({path:path.join(out,w+'x'+h+'_failure.png'),timeout:5000}).catch(()=>null);
+        fs.writeFileSync(path.join(out,w+'x'+h+'_failure.json'),JSON.stringify({error:String(error),controls:await snapshot(page).catch(()=>null),entry},null,2));
         throw error;
       }finally{await page.close();}
     }

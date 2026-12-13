@@ -1,7 +1,7 @@
 name: TARVOKA Guard twelve-layer preset browser QA
 on:
   push:
-    branches: ['integration/guard-body-arm-20261213']
+    branches: ['integration/guard-body-arm-20261213', 'integration/guard-selected-battle-20261213']
     paths:
       - 'scripts/ui/InfantryGuard*.gd'
       - 'scripts/ui/BastionStudioAdapter.gd'
