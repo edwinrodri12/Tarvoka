@@ -1,0 +1,195 @@
+name: TARVOKA isolated Godot 4.6.3 Android export trial
+on:
+  push:
+    branches: [faro/android-godot463-value-parity-staged-20261213]
+    paths:
+      - '.github/workflows/android-godot463-export-trial.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  official-templates-export:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Bind official release metadata and verify exact editor and templates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/engine463-evidence" "$RUNNER_TEMP/engine463"
+          E="$RUNNER_TEMP/engine463-evidence"
+          git rev-parse HEAD > "$E/source-commit.txt"
+          gh api repos/godotengine/godot-builds/releases/tags/4.6.3-stable > "$E/official-release.json"
+          python3 - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          e=Path(os.environ['RUNNER_TEMP'])/'engine463-evidence'
+          data=json.loads((e/'official-release.json').read_text())
+          if data['tag_name']!='4.6.3-stable' or data['draft'] or data['prerelease']:
+              raise SystemExit('Wrong official release')
+          names=('Godot_v4.6.3-stable_linux.x86_64.zip','Godot_v4.6.3-stable_export_templates.tpz')
+          rows={}
+          for name in names:
+              assets=[a for a in data['assets'] if a['name']==name]
+              if len(assets)!=1: raise SystemExit('Ambiguous release asset '+name)
+              a=assets[0]
+              expected='https://github.com/godotengine/godot-builds/releases/download/4.6.3-stable/'+name
+              if a['browser_download_url']!=expected or not re.fullmatch(r'sha256:[0-9a-f]{64}',a.get('digest') or ''):
+                  raise SystemExit('Missing official SHA256 or URL mismatch: '+name)
+              rows[name]={'id':a['id'],'size':a['size'],'sha256':a['digest'][7:],'url':expected}
+          if rows[names[0]]['sha256']!='d0bc2113065e481c9c2c2b2c37daa4e8be3fe9e27f0ab9ab0b6096e9a37907f3':
+              raise SystemExit('Editor differs from desktop trial pin')
+          (e/'official-assets.json').write_text(json.dumps(rows,indent=2)+'\n')
+          (e/'official-assets.sha256').write_text(''.join(v['sha256']+'  '+n+'\n' for n,v in rows.items()))
+          PY
+          cd "$RUNNER_TEMP/engine463"
+          BASE=https://github.com/godotengine/godot-builds/releases/download/4.6.3-stable
+          for NAME in Godot_v4.6.3-stable_linux.x86_64.zip Godot_v4.6.3-stable_export_templates.tpz; do
+            curl -fL --retry 3 "$BASE/$NAME" -o "$NAME"
+          done
+          sha256sum --check "$E/official-assets.sha256"
+          unzip -q Godot_v4.6.3-stable_linux.x86_64.zip
+          ENGINE="$RUNNER_TEMP/engine463/Godot_v4.6.3-stable_linux.x86_64"
+          chmod +x "$ENGINE"
+          "$ENGINE" --headless --version | tee "$E/engine-version.txt"
+          grep -Fx '4.6.3.stable.official.7d41c59c4' "$E/engine-version.txt"
+          PROFILE="$RUNNER_TEMP/engine463-profile"
+          TEMPLATES="$PROFILE/data/godot/export_templates/4.6.3.stable"
+          mkdir -p "$TEMPLATES" "$PROFILE"/{home,config,cache}
+          unzip -p Godot_v4.6.3-stable_export_templates.tpz templates/android_debug.apk > "$TEMPLATES/android_debug.apk"
+          unzip -p Godot_v4.6.3-stable_export_templates.tpz templates/version.txt > "$TEMPLATES/version.txt"
+          test "$(cat "$TEMPLATES/version.txt")" = 4.6.3.stable
+          test -s "$TEMPLATES/android_debug.apk"
+          sha256sum "$TEMPLATES/android_debug.apk" > "$E/template.sha256"
+          echo "ENGINE=$ENGINE" >> "$GITHUB_ENV"
+          echo "PROFILE=$PROFILE" >> "$GITHUB_ENV"
+          echo "TEMPLATES=$TEMPLATES" >> "$GITHUB_ENV"
+      - name: Install Android SDK for prebuilt template export
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager)"; fi
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" --install 'platform-tools' 'platforms;android-35' 'build-tools;35.0.1'
+          test -x "$ANDROID_HOME/build-tools/35.0.1/apksigner"
+          test -x "$ANDROID_HOME/build-tools/35.0.1/zipalign"
+      - name: Export disposable ARM64 and x86_64 APKs without production migration
+        run: |
+          set -euo pipefail
+          E="$RUNNER_TEMP/engine463-evidence"
+          export HOME="$PROFILE/home" XDG_DATA_HOME="$PROFILE/data" XDG_CONFIG_HOME="$PROFILE/config" XDG_CACHE_HOME="$PROFILE/cache"
+          mkdir -p "$XDG_CONFIG_HOME/godot" "$RUNNER_TEMP/engine463-apks"
+          cat > "$XDG_CONFIG_HOME/godot/editor_settings-4.6.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          EOF
+          KEY="$RUNNER_TEMP/engine463-disposable.keystore"
+          cp export_presets.cfg "$RUNNER_TEMP/engine463-original-preset.cfg"
+          trap 'cp "$RUNNER_TEMP/engine463-original-preset.cfg" export_presets.cfg; rm -f "$KEY"' EXIT
+          keytool -genkeypair -keystore "$KEY" -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 30 -storepass android -keypass android -dname 'CN=TARVOKA engine463 isolated QA' >/dev/null 2>&1
+          keytool -exportcert -keystore "$KEY" -alias androiddebugkey -storepass android -file "$E/qa-cert.der" >/dev/null 2>&1
+          sha256sum "$E/qa-cert.der" > "$E/qa-cert.sha256"
+          export GODOT_ANDROID_KEYSTORE_DEBUG_PATH="$KEY" GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android
+          timeout 120s "$ENGINE" --headless --path . --script res://tools/export_unit_atlas.gd 2>&1 | tee "$E/atlas.log"
+          timeout 300s "$ENGINE" --headless --editor --path . --import --quit 2>&1 | tee "$E/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$E/"{atlas,import}.log; then exit 1; fi
+          for ABI in arm64-v8a x86_64; do
+            export ABI
+            python3 - <<'PY'
+          import os
+          from pathlib import Path
+          path=Path('export_presets.cfg')
+          text=(Path(os.environ['RUNNER_TEMP'])/'engine463-original-preset.cfg').read_text()
+          pairs=[('package/unique_name="com.edwinrodri12.tarvoka"','package/unique_name="com.edwinrodri12.tarvoka.playableqa"'),
+                 ('package/name="TARVOKA"','package/name="TARVOKA Engine 4.6.3 QA"')]
+          if os.environ['ABI']=='x86_64':
+              pairs.extend([('architectures/arm64-v8a=true','architectures/arm64-v8a=false'),('architectures/x86_64=false','architectures/x86_64=true')])
+          for a,b in pairs:
+              if text.count(a)!=1:raise SystemExit('Preset anchor mismatch '+a)
+              text=text.replace(a,b)
+          if 'gradle_build/use_gradle_build=false' not in text:raise SystemExit('Expected prebuilt template export')
+          path.write_text(text)
+          PY
+            git diff -- export_presets.cfg > "$E/$ABI-preset.patch"
+            APK="$RUNNER_TEMP/engine463-apks/$ABI-experimental.apk"
+            timeout 300s "$ENGINE" --headless --path . --export-debug Android "$APK" 2>&1 | tee "$E/$ABI-export.log"
+            if grep -E 'ERROR:|Assertion failed|Parse Error:' "$E/$ABI-export.log"; then exit 1; fi
+            python3 tools/audit_android_studio_boundary.py "$APK" --apk | tee "$E/$ABI-boundary.log"
+            TOOLS="$ANDROID_HOME/build-tools/35.0.1"
+            "$TOOLS/apksigner" verify --verbose --print-certs "$APK" | tee "$E/$ABI-signature.txt"
+            "$TOOLS/aapt" dump badging "$APK" > "$E/$ABI-badging.txt"
+            grep -F "package: name='com.edwinrodri12.tarvoka.playableqa'" "$E/$ABI-badging.txt"
+            "$TOOLS/zipalign" -c -P 16 -v 4 "$APK" > "$E/$ABI-zipalign.txt"
+          done
+          git diff --quiet -- project.godot scripts scenes
+      - name: Verify exported native libraries against official template and 16 KiB ELF
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, os, re, subprocess, tempfile, zipfile
+          from pathlib import Path
+          root=Path(os.environ['RUNNER_TEMP']); evidence=root/'engine463-evidence'
+          pin=hashlib.sha256((evidence/'qa-cert.der').read_bytes()).hexdigest()
+          rows={}
+          with zipfile.ZipFile(Path(os.environ['TEMPLATES'])/'android_debug.apk') as template, tempfile.TemporaryDirectory() as temp:
+              for abi,machine in [('arm64-v8a','AArch64'),('x86_64','Advanced Micro Devices X86-64')]:
+                  apk=root/'engine463-apks'/f'{abi}-experimental.apk'
+                  signature=(evidence/f'{abi}-signature.txt').read_text()
+                  if re.findall(r'^Signer #1 certificate SHA-256 digest: ([0-9a-f]{64})$',signature,re.M)!=[pin] or 'Number of signers: 1' not in signature or 'Verified using v2 scheme (APK Signature Scheme v2): true' not in signature:
+                      raise SystemExit('Wrong APK signer '+abi)
+                  with zipfile.ZipFile(apk) as z:
+                      names=z.namelist(); libs={n for n in names if n.startswith('lib/') and n.endswith('.so')}
+                      expected={f'lib/{abi}/{n}' for n in ('libgodot_android.so','libc++_shared.so')}
+                      if len(names)!=len(set(names)) or z.testzip() is not None or libs!=expected:
+                          raise SystemExit('Unexpected native inventory '+abi)
+                      native={}
+                      for name in sorted(libs):
+                          raw=z.read(name)
+                          if raw!=template.read(name):raise SystemExit('Native template bytes differ '+name)
+                          so=Path(temp)/Path(name).name;so.write_bytes(raw)
+                          hdr=subprocess.check_output(['readelf','-hW',str(so)],text=True)
+                          if not re.search(r'Machine:\s+'+re.escape(machine)+r'\s*$',hdr,re.M):raise SystemExit('Wrong ELF machine '+name)
+                          log=subprocess.check_output(['readelf','-lW',str(so)],text=True)
+                          (evidence/(abi+'-'+so.name+'.readelf.txt')).write_text(log)
+                          loads=[line.split() for line in log.splitlines() if line.strip().startswith('LOAD ')]
+                          if not loads:raise SystemExit('Missing PT_LOAD '+name)
+                          for load in loads:
+                              offset,addr,filesz,memsz,align=[int(load[i],16) for i in (1,2,4,5,-1)]
+                              if align<16384 or align&(align-1) or offset%align!=addr%align or filesz>memsz or offset+filesz>len(raw):raise SystemExit('Invalid ELF alignment '+name)
+                          native[name]={'sha256':hashlib.sha256(raw).hexdigest(),'bytes':len(raw),'alignments':[int(x[-1],16) for x in loads],'zip_storage':'stored' if z.getinfo(name).compress_type==0 else 'compressed'}
+                      rows[abi]={'apk_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'apk_bytes':apk.stat().st_size,'native':native}
+          print(json.dumps({'schema':1,'status':'PASS','qa_certificate_sha256':pin,'exports':rows,'scope':'Experimental debug APK export and static native alignment only; no API36, runtime or production migration claim'},indent=2))
+          (evidence/'export-receipt.json').write_text(json.dumps({'schema':1,'status':'PASS','qa_certificate_sha256':pin,'exports':rows},indent=2)+'\n')
+          PY
+      - name: Preserve checkout boundary and remove key
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine463-evidence"
+          rm -f "$RUNNER_TEMP/engine463-disposable.keystore"
+          git diff -- project.godot scripts scenes export_presets.cfg > "$RUNNER_TEMP/engine463-evidence/production-source-changes.patch"
+          git status --porcelain > "$RUNNER_TEMP/engine463-evidence/checkout-status.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: godot463-android-export-evidence
+          path: ${{ runner.temp }}/engine463-evidence/
+          retention-days: 14
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: godot463-android-experimental-apks-not-for-distribution
+          path: ${{ runner.temp }}/engine463-apks/
+          retention-days: 7
+          if-no-files-found: error
