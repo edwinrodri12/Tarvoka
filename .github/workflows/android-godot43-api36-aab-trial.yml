@@ -1,0 +1,242 @@
+name: TARVOKA isolated Godot 4.3 API36 debug AAB
+on:
+  push:
+    branches: [faro/android-godot43-api36-aab-staged-20261213]
+    paths:
+      - '.github/workflows/android-godot43-api36-aab-trial.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  debug-bundle:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 55
+    env:
+      LC_ALL: C.UTF-8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test template preparer and retrieve verified official release inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          E="$RUNNER_TEMP/api36-evidence"
+          W="$RUNNER_TEMP/api36-inputs"
+          mkdir -p "$E" "$W/native"
+          git rev-parse HEAD > "$E/source-commit.txt"
+          python -m pip install cryptography==46.0.4
+          PYTHONPATH=tools/qa python -m unittest -v test_prepare_godot43_api36_template test_audit_android_native_loader 2>&1 | tee "$E/host-tests.log"
+          cd "$W"
+          BASE=https://github.com/godotengine/godot/releases/download/4.3-stable
+          for NAME in SHA512-SUMS.txt Godot_v4.3-stable_linux.x86_64.zip Godot_v4.3-stable_export_templates.tpz; do
+            curl -fL --retry 3 "$BASE/$NAME" -o "$NAME"
+          done
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          lines=Path('SHA512-SUMS.txt').read_text().splitlines()
+          out=[]
+          for name in ('Godot_v4.3-stable_linux.x86_64.zip','Godot_v4.3-stable_export_templates.tpz'):
+              rows=[m[1] for line in lines if (m:=re.fullmatch(r'([0-9a-fA-F]{128})\s+\*?'+re.escape(name),line))]
+              if len(rows)!=1:raise SystemExit('Missing unique official checksum '+name)
+              out.append(rows[0]+'  '+name)
+          Path('selected.sha512').write_text('\n'.join(out)+'\n')
+          PY
+          sha512sum --check selected.sha512
+          cp SHA512-SUMS.txt selected.sha512 "$E/"
+          unzip -q Godot_v4.3-stable_linux.x86_64.zip
+          ENGINE="$W/Godot_v4.3-stable_linux.x86_64"
+          chmod +x "$ENGINE"
+          "$ENGINE" --headless --version | tee "$E/engine-version.txt"
+          grep -Fx '4.3.stable.official.77dcf97d8' "$E/engine-version.txt"
+          unzip -p Godot_v4.3-stable_export_templates.tpz templates/android_source.zip > official-android-source.zip
+          test -s official-android-source.zip
+          sha256sum official-android-source.zip > "$E/official-android-source.sha256"
+          gh run download 49084100411 --repo "$GITHUB_REPOSITORY" --name godot43-native-16k-arm64-experimental --dir "$W/native"
+          curl -fL --retry 3 https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar -o bundletool.jar
+          printf '%s\n' 'a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  bundletool.jar' | sha256sum --check
+          cd "$GITHUB_WORKSPACE"
+          python tools/qa/prepare_godot43_api36_template.py "$W/official-android-source.zip" "$W/native" "$W/experimental-source.zip" --template-sha256 "$(cut -d' ' -f1 "$E/official-android-source.sha256")" | tee "$E/template-preparation.json"
+          echo "ENGINE=$ENGINE" >> "$GITHUB_ENV"
+      - name: Install API36 SDK and pinned NDK
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager)"; fi
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" --install 'platform-tools' 'platforms;android-36' 'build-tools;35.0.0' 'build-tools;36.0.0' 'ndk;28.1.13356709'
+      - name: Build a disposable debug AAB using patched Godot template
+        run: |
+          set -euo pipefail
+          E="$RUNNER_TEMP/api36-evidence"
+          W="$RUNNER_TEMP/api36-inputs"
+          PROFILE="$RUNNER_TEMP/api36-profile"
+          export HOME="$PROFILE/home" XDG_DATA_HOME="$PROFILE/data" XDG_CONFIG_HOME="$PROFILE/config" XDG_CACHE_HOME="$PROFILE/cache" GRADLE_USER_HOME="$PROFILE/gradle"
+          mkdir -p "$HOME" "$XDG_CONFIG_HOME/godot" "$XDG_DATA_HOME/godot/export_templates/4.3.stable" "$XDG_CACHE_HOME" "$GRADLE_USER_HOME" "$RUNNER_TEMP/api36-results"
+          cat > "$XDG_CONFIG_HOME/godot/editor_settings-4.3.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          EOF
+          cp "$W/experimental-source.zip" "$XDG_DATA_HOME/godot/export_templates/4.3.stable/android_source.zip"
+          test ! -e android/build
+          cp export_presets.cfg "$W/original-preset.cfg"
+          KEY="$W/bundle-debug.keystore"
+          trap 'cp "$W/original-preset.cfg" export_presets.cfg; rm -f "$KEY"' EXIT
+          keytool -genkeypair -keystore "$KEY" -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 30 -storepass android -keypass android -dname 'CN=TARVOKA API36 bundle QA' >/dev/null 2>&1
+          keytool -exportcert -keystore "$KEY" -alias androiddebugkey -storepass android -file "$E/bundle-cert.der" >/dev/null 2>&1
+          sha256sum "$E/bundle-cert.der" > "$E/bundle-cert.sha256"
+          export GODOT_ANDROID_KEYSTORE_DEBUG_PATH="$KEY" GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android
+          python - <<'PY'
+          from pathlib import Path
+          path=Path('export_presets.cfg')
+          text=path.read_text()
+          pairs=[
+              ('gradle_build/use_gradle_build=false','gradle_build/use_gradle_build=true'),
+              ('gradle_build/export_format=0','gradle_build/export_format=1\ngradle_build/min_sdk="23"\ngradle_build/target_sdk="36"'),
+              ('package/unique_name="com.edwinrodri12.tarvoka"','package/unique_name="com.edwinrodri12.tarvoka.bundleqa"'),
+              ('package/name="TARVOKA"','package/name="TARVOKA API36 Bundle QA"'),
+              ('export_path="build/TARVOKA-debug.apk"','export_path="build/TARVOKA-api36-qa.aab"'),
+          ]
+          for a,b in pairs:
+              if text.count(a)!=1:raise SystemExit('Preset anchor mismatch '+a)
+              text=text.replace(a,b)
+          if 'architectures/arm64-v8a=true' not in text or any('architectures/'+abi+'=true' in text for abi in ('armeabi-v7a','x86','x86_64')) or 'gradle_build/compress_native_libraries=false' not in text:
+              raise SystemExit('Expected ARM64 and direct-map packaging')
+          path.write_text(text)
+          PY
+          git diff -- export_presets.cfg > "$E/disposable-preset.patch"
+          timeout 120s "$ENGINE" --headless --path . --script res://tools/export_unit_atlas.gd 2>&1 | tee "$E/atlas.log"
+          timeout 300s "$ENGINE" --headless --editor --path . --import --quit 2>&1 | tee "$E/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$E/"{atlas,import}.log; then exit 1; fi
+          AAB="$RUNNER_TEMP/api36-results/TARVOKA-api36-debug-qa.aab"
+          timeout 1800s "$ENGINE" --headless --path . --install-android-build-template --export-debug Android "$AAB" 2>&1 | tee "$E/export.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed|ERROR:' "$E/export.log"; then exit 1; fi
+          test -s "$AAB"
+          sha256sum "$AAB" > "$E/aab.sha256"
+          jarsigner -verify "$AAB" > "$E/aab-jarsigner.txt"
+          grep -F 'jar verified.' "$E/aab-jarsigner.txt"
+          git diff --quiet -- project.godot scripts scenes
+      - name: Validate actual AAB and install-time asset module with pinned bundletool
+        run: |
+          set -euo pipefail
+          E="$RUNNER_TEMP/api36-evidence"
+          JAR="$RUNNER_TEMP/api36-inputs/bundletool.jar"
+          AAB="$RUNNER_TEMP/api36-results/TARVOKA-api36-debug-qa.aab"
+          java -jar "$JAR" validate --bundle="$AAB" | tee "$E/bundletool-validate.txt"
+          java -jar "$JAR" dump manifest --bundle="$AAB" --module=base > "$E/base-manifest.xml"
+          java -jar "$JAR" dump manifest --bundle="$AAB" --module=installTime > "$E/installTime-manifest.xml"
+          java -jar "$JAR" dump config --bundle="$AAB" > "$E/bundle-config.json"
+          python - <<'PY'
+          import hashlib,json,os,xml.etree.ElementTree as ET,zipfile
+          from pathlib import Path
+          root=Path(os.environ['RUNNER_TEMP']);e=root/'api36-evidence'
+          android='{http://schemas.android.com/apk/res/android}';dist='{http://schemas.android.com/apk/distribution}'
+          manifest=ET.parse(e/'base-manifest.xml').getroot()
+          sdk=manifest.findall('uses-sdk');apps=manifest.findall('application')
+          if manifest.get('package')!='com.edwinrodri12.tarvoka.bundleqa' or len(sdk)!=1 or len(apps)!=1 or sdk[0].get(android+'targetSdkVersion')!='36' or sdk[0].get(android+'minSdkVersion')!='23' or apps[0].get(android+'debuggable')!='true':
+              raise SystemExit('Unexpected debug bundle identity')
+          pack=ET.parse(e/'installTime-manifest.xml').getroot()
+          module=pack.find(dist+'module')
+          if pack.get('split')!='installTime' or module is None or module.get(dist+'type')!='asset-pack' or module.find(dist+'delivery/'+dist+'install-time') is None:
+              raise SystemExit('Unexpected install-time asset pack delivery')
+          cfg=json.loads((e/'bundle-config.json').read_text())
+          if cfg.get('optimizations',{}).get('uncompressNativeLibraries',{}).get('alignment') not in ('PAGE_ALIGNMENT_16K','PAGE_ALIGNMENT_64K'):
+              raise SystemExit('AAB lacks 16 KiB packaging request')
+          with zipfile.ZipFile(root/'api36-results/TARVOKA-api36-debug-qa.aab') as z:
+              names=z.namelist()
+              expected={'base/lib/arm64-v8a/libgodot_android.so':'87909a92a5f320f6bf612901cc372307f9e5fb723c881065d86e0b5e57c616e8','base/lib/arm64-v8a/libc++_shared.so':'77a34d3f03b17709f3f6473f37cb7795314e51fa3e5e652b5c37d53cfd05c754'}
+              if len(names)!=len(set(names)) or z.testzip() is not None or {n for n in names if '/lib/' in n and n.endswith('.so')}!=set(expected):
+                  raise SystemExit('Unexpected AAB native inventory')
+              for n,pin in expected.items():
+                  if hashlib.sha256(z.read(n)).hexdigest()!=pin:raise SystemExit('AAB native bytes changed '+n)
+              if not {'installTime/assets/project.binary','installTime/assets/scenes/Main.tscn.remap'}<=set(names):
+                  raise SystemExit('Missing Godot entry point in install-time pack')
+          PY
+      - name: Build local universal APK with independent disposable signer
+        run: |
+          set -euo pipefail
+          E="$RUNNER_TEMP/api36-evidence"
+          W="$RUNNER_TEMP/api36-inputs"
+          R="$RUNNER_TEMP/api36-results"
+          KEY="$W/universal-debug.keystore"
+          trap 'rm -f "$KEY"' EXIT
+          keytool -genkeypair -keystore "$KEY" -alias trial -keyalg RSA -keysize 2048 -validity 30 -storepass android -keypass android -dname 'CN=TARVOKA API36 universal QA' >/dev/null 2>&1
+          keytool -exportcert -keystore "$KEY" -alias trial -storepass android -file "$E/universal-cert.der" >/dev/null 2>&1
+          sha256sum "$E/universal-cert.der" > "$E/universal-cert.sha256"
+          java -jar "$W/bundletool.jar" build-apks --bundle="$R/TARVOKA-api36-debug-qa.aab" --output="$R/TARVOKA-api36-universal-qa.apks" --mode=universal --ks="$KEY" --ks-key-alias=trial --ks-pass=pass:android --key-pass=pass:android 2>&1 | tee "$E/bundletool-build-apks.log"
+          unzip -p "$R/TARVOKA-api36-universal-qa.apks" universal.apk > "$R/universal.apk"
+          TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          "$TOOLS/apksigner" verify --verbose --print-certs "$R/universal.apk" > "$E/universal-signature.txt"
+          "$TOOLS/zipalign" -c -P 16 -v 4 "$R/universal.apk" > "$E/universal-zipalign.txt"
+          python tools/qa/audit_android_16k_pages.py "$R/universal.apk" > "$E/universal-alignment.json"
+          python tools/audit_android_studio_boundary.py "$R/universal.apk" --apk | tee "$E/universal-boundary.log"
+          python - <<'PY'
+          import hashlib,json,os,re,zipfile
+          from pathlib import Path
+          root=Path(os.environ['RUNNER_TEMP']);e=root/'api36-evidence';r=root/'api36-results'
+          def sha(raw):return hashlib.sha256(raw).hexdigest()
+          cert=sha((e/'universal-cert.der').read_bytes())
+          sig=(e/'universal-signature.txt').read_text()
+          if cert==sha((e/'bundle-cert.der').read_bytes()) or re.findall(r'^Signer #1 certificate SHA-256 digest: ([0-9a-f]{64})$',sig,re.M)!=[cert] or 'Number of signers: 1' not in sig or 'Verified using v2 scheme (APK Signature Scheme v2): true' not in sig:
+              raise SystemExit('Unexpected universal signer')
+          alignment=json.loads((e/'universal-alignment.json').read_text())
+          if alignment['status']!='PASS' or not all(x['zip_storage']=='stored' and x['zip_aligned'] is True for x in alignment['libraries'].values()):
+              raise SystemExit('Universal native mapping rejected')
+          def assets(z,bundle):
+              rows={}
+              names=z.namelist()
+              if len(names)!=len(set(names)) or z.testzip() is not None:raise SystemExit('Invalid ZIP')
+              for n in names:
+                  if n.endswith('/'):continue
+                  if bundle:
+                      p=n.split('/',2)
+                      if len(p)!=3 or p[1]!='assets':continue
+                      if p[0] not in ('base','installTime'):raise SystemExit('Unexpected asset module')
+                      key='assets/'+p[2]
+                  else:
+                      if not n.startswith('assets/'):continue
+                      key=n
+                  if key in rows:raise SystemExit('Ambiguous merged asset '+key)
+                  rows[key]=sha(z.read(n))
+              return rows
+          with zipfile.ZipFile(r/'TARVOKA-api36-debug-qa.aab') as a,zipfile.ZipFile(r/'universal.apk') as b:
+              old,new=assets(a,True),assets(b,False)
+              if not old or old!=new:raise SystemExit('Universal lost or changed AAB assets')
+              for n in alignment['libraries']:
+                  if sha(a.read('base/'+n))!=sha(b.read(n)):raise SystemExit('Universal native bytes differ '+n)
+          (e/'universal-asset-receipt.json').write_text(json.dumps({'status':'PASS','asset_entries':len(old),'asset_sha256':old,'apk_sha256':sha((r/'universal.apk').read_bytes()),'scope':'Disposable API36 ARM64 debug bundle and local universal APK; no device or Play certification'},indent=2)+'\n')
+          PY
+          git diff --quiet -- project.godot scripts scenes export_presets.cfg
+      - name: Preserve diagnostic evidence and erase disposable keys
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/api36-evidence"
+          rm -f "$RUNNER_TEMP/api36-inputs/"*.keystore
+          git diff -- project.godot scripts scenes export_presets.cfg > "$RUNNER_TEMP/api36-evidence/production-source-changes.patch"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: godot43-api36-debug-aab-evidence
+          path: ${{ runner.temp }}/api36-evidence/
+          retention-days: 14
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: godot43-api36-debug-bundle-not-for-distribution
+          path: ${{ runner.temp }}/api36-results/
+          retention-days: 7
+          if-no-files-found: error
