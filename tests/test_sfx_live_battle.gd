@@ -185,8 +185,8 @@ func _run() -> void:
     var fog_before: Dictionary={"faction":0,"fog_enabled":true,"terrain":[],
         "units":[{"id":"P","pos":Vector2i(4,4),"role":"patrol","faction":1,"hp":5,"vision":1},
                  {"id":"T","pos":Vector2i(0,0),"role":"tank","faction":0,"hp":10,"vision":1}]}
-    for y in range(5):
-        fog_before["terrain"].append(["plain","plain","plain","plain","plain"])
+    for y in range(8):
+        fog_before["terrain"].append(["plain","plain","plain","plain","plain","plain","plain","plain","plain","plain"])
     var fog_after: Dictionary=fog_before.duplicate(true)
     fog_after["units"][0]["hp"]=0
     fog_after["units"][1]["hp"]=8

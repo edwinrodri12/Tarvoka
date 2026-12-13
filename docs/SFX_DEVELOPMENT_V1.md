@@ -161,3 +161,5 @@ Scope: all sound effects, no music. Dedicated branch; preserve APCWeaponAudioV8 
 
 ## Authoritative public receipt regression and independent CI diagnostics
 - Cap reverse damage by both committed result and observed HP loss. Add direct `_record_attack_effect` tests for overkill, no loss, consumed unit and actual fog visibility with downstream native claims and mixer requests. Separate engine import from test execution so independent native suites continue after another suite fails; preserve individual logs and attempt PCM parity/listening packaging when WAVs exist. Overall job remains failed when any contract fails. Local portable subset audition: 12 V3.1 cues and three illustrative mixes; all 15 embedded WAV hashes/formats, ZIP integrity, JS syntax and Chromium mobile playback/search/filter/loop/stop passed. Not a Godot capture or acoustic approval. Native runs still queued.
+
+- Static follow-up: authoritative Rules only accepts 10x8, 24x18 or 40x30 maps, so the real fog fixture uses 10x8 instead of an invalid 5x5. Native engine download is also independent of the portable packaging step once checkout succeeds.
