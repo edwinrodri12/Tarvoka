@@ -3,6 +3,7 @@ import io
 import json
 from pathlib import Path
 import sys
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -37,6 +38,10 @@ with open(os.environ["TRACE"], "a") as stream:
     stream.write(json.dumps([script, str(profile), sys.argv[1:-1]]) + "\\n")
 mode = os.environ.get("MODE", "ok")
 if script.endswith("IsolatedProfileProbe.gd"):
+    if mode == "probe_timeout":
+        print("probe still initializing", flush=True)
+        print("probe diagnostic", file=sys.stderr, flush=True)
+        time.sleep(5)
     if mode == "probe_exit": sys.exit(2)
     if mode != "probe_missing": print("PASS isolated QA profile probe")
     if mode == "probe_error": print("SCRIPT ERROR: bad probe")
@@ -45,7 +50,11 @@ else:
     (Path(os.environ["XDG_DATA_HOME"]) / "tarvoka_autosave_v1.json").write_text("fixture")
     if mode == "test_exit": sys.exit(2)
     if mode == "test_error": print("SCRIPT ERROR: bad test")
-    if mode == "timeout": time.sleep(5)
+    if mode == "timeout":
+        print("last reached tactical stage", flush=True)
+        print("SCRIPT ERROR: failing pending reference", file=sys.stderr, flush=True)
+        print("PASS test_a complete", flush=True)
+        time.sleep(5)
     receipt = "PASS " + Path(script).stem + " complete"
     if mode == "receipt_prefix": print("prefix " + receipt)
     elif mode == "receipt_suffix": print(receipt + " suffix")
@@ -58,9 +67,11 @@ else:
         self.env = {"PATH": "/usr/bin:/bin", "XDG_DATA_HOME": str(self.original), "TRACE": str(self.trace)}
 
     def invoke(self, mode="ok", names=("tests/test_a.gd", "tests/test_b.gd"), timeout=3, renderer="headless", verbose=False, requirements=None):
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
             result = runner.run(self.project, self.engine, names, timeout, {**self.env, "MODE": mode},
                                 renderer=renderer, verbose=verbose, requirements=requirements)
+        self.stdout, self.stderr = stdout.getvalue(), stderr.getvalue()
         self.assertEqual(self.sentinel.read_text(), "player save")
         records = [json.loads(line) for line in self.trace.read_text().splitlines()] if self.trace.exists() else []
         self.assertTrue(all(not Path(record[1]).exists() for record in records))
@@ -89,6 +100,38 @@ else:
                 result, records = self.invoke(mode, timeout=1)
                 self.assertEqual(result, 1)
                 self.assertEqual(len(records), 2)
+
+    def test_timeout_retains_both_streams_and_never_accepts_receipt(self):
+        result, records = self.invoke("timeout", names=("tests/test_a.gd",), timeout=1,
+                                      requirements=[("tests/test_a.gd","PASS test_a complete")])
+        self.assertEqual(result,1)
+        self.assertEqual(len(records),2)
+        self.assertIn("QA timeout partial test stdout:",self.stdout)
+        self.assertIn("last reached tactical stage",self.stdout)
+        self.assertIn("PASS test_a complete",self.stdout)
+        self.assertIn("QA timeout partial test stderr:",self.stderr)
+        self.assertIn("SCRIPT ERROR: failing pending reference",self.stderr)
+        self.assertIn("test timed out",self.stderr)
+
+    def test_probe_timeout_retains_diagnostics_without_starting_test(self):
+        result, records = self.invoke("probe_timeout",timeout=1)
+        self.assertEqual(result,1)
+        self.assertEqual(len(records),1)
+        self.assertIn("QA timeout partial profile probe stdout:",self.stdout)
+        self.assertIn("probe still initializing",self.stdout)
+        self.assertIn("probe diagnostic",self.stderr)
+        self.assertIn("profile probe timed out",self.stderr)
+
+    def test_timeout_output_decodes_invalid_utf8_and_bounds_each_stream(self):
+        stdout,stderr=io.StringIO(),io.StringIO()
+        error=subprocess.TimeoutExpired(["fake"],1,output=b"x"*70000+b"END\xff",stderr=b"ERR\xfe")
+        with contextlib.redirect_stdout(stdout),contextlib.redirect_stderr(stderr):
+            runner.timeout_output(error,"test")
+        self.assertIn("characters omitted",stdout.getvalue())
+        self.assertIn("END\ufffd",stdout.getvalue())
+        self.assertLess(len(stdout.getvalue()),66000)
+        self.assertIn("ERR\ufffd",stderr.getvalue())
+        self.assertNotIn("characters omitted",stderr.getvalue())
 
     def test_paths_and_symlink_escape_rejected_before_engine(self):
         outside = self.root / "test_outside.gd"
