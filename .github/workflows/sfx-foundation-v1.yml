@@ -112,11 +112,13 @@ jobs:
           grep -F 'SFX native controls: failures=0' /tmp/sfx-controls.log
           if grep -E 'SCRIPT ERROR:|ERROR:' /tmp/sfx-controls.log; then exit 1; fi
       - name: Original Bastion six-shot audio and mobile lifecycle
-        if: always() && steps.godot_import.outcome == 'success'
+        if: always() && steps.godot_import.outcome == 'success' && steps.tactical_renderer.outcome == 'success'
         shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
         run: |
           set -euo pipefail
-          timeout 120s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_bastion_v8_audio.gd 2>&1 | tee /tmp/sfx-apc.log
+          timeout 120s xvfb-run -a -s '-screen 0 1280x720x24' /tmp/Godot_v4.3-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 960x540 --script res://tests/test_bastion_v8_audio.gd 2>&1 | tee /tmp/sfx-apc.log
           grep -F 'PASS P06 V8 AUDIO:' /tmp/sfx-apc.log
           if grep -E 'SCRIPT ERROR:|ERROR:' /tmp/sfx-apc.log; then exit 1; fi
       - name: Public live battle ownership and native G11/G13 timing
