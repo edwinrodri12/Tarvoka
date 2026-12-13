@@ -397,7 +397,24 @@ incluido audit-evidence (checkout `4048401b`, APK SHA-256
 `58b60cd30b4450fefca9f250d6383e7ec6d1c38b71a50ff53d069d5460b3ada2`).
 Se reconciliaron exactamente sus tres archivos sobre main
 `ec8fa5c5`, preservando campaña/M03 sin solape, head `18004c8d`;
-la nueva certificación 49059302218 sigue pendiente al corte.
+el run 49059302218 terminó normal PASS y offline FAIL por un
+diálogo de ANR del lanzador Android, no de TARVOKA.
+Artifact 16654240688 (22 archivos, CRC válido):
+`mCurrentFocus=Window{f1982b2 u0 Application Not Responding:
+com.google.android.apps.nexuslauncher}`, mientras mFocusedApp era
+TARVOKA y PID 3843. El auditor se omitió por el fallo de infraestructura;
+no convertir este run en PASS ni descartar el diagnóstico.
+
+El [PR #1716](https://github.com/edwinrodri12/Tarvoka/pull/1716)
+consolidó #1711 y #1712 sin perder sus dos blobs exactos, sumando
+identidad de Inicio/Ajustes, rechazo de HUD superpuesto y manifiesto
+de nueve fuentes. Se integró en `51d47e0e` tras 4/4 workflows
+y 4/4 jobs de [49059233454](https://github.com/edwinrodri12/Tarvoka/actions/runs/49059233454);
+checkout `a68da54c`, APK SHA-256
+`87d80740fda65c96c5fbff9c5c8c89c4af1e4710bee48f87eedf6c21e7e57d77`.
+Seis ciclos y 21 comprobaciones offline, reproducción de ambos
+informes visuales y coincidencia de manifiestos. #1712 se cerró
+sin merge redundante, conservando sus pruebas y el FAIL histórico.
 
 El ensayo [#1710](https://github.com/edwinrodri12/Tarvoka/pull/1710)
 conserva dos fallos diagnósticos. El run 49049440564 falló antes
@@ -417,13 +434,42 @@ a pérdida de guardados de producción.
 Head `612626a8` corrige la posición Android 2D a x2216/y60,
 registra capturas y coordenadas de cada tap, rechaza texto de error
 de cat como JSON y exige huellas de HUD/mapa para rechazar ambos
-modos de batalla como Centro de mando. Run 49059251980 pendiente.
-Rama permanente reconciliada `1954f4a5`: conserva cuatro archivos
-sobre #1712 y añade regresiones del falso positivo, coordenada
-real y errores de lectura. No fusionar hasta certificar ambas suites.
+modos de batalla como Centro de mando. El
+[run 49059251980](https://github.com/edwinrodri12/Tarvoka/actions/runs/49059251980)
+pasó 4/4 workflows, job 150906677456 PASS, con la misma APK
+inmutable `be085ffad3fe09c7aa292f13b6a2bf681641a2b1f9d3a775c279c032a1eaf943`
+del candidato certificado previo.
 
-No se declara resuelta la recuperación de una batalla activa ni se
-certifica la firma persistente o la actualización en teléfono físico.
+| Etapa Android real | Resultado |
+| --- | --- |
+| Primer turno + manual | Ambos SHA-256 `1a3e3a6b2a5bf09da052755575eab69977de9ee4b44ad766194a02e390caf471` |
+| HOME y reanudación | PID 3642 conservado, capturas pre/post idénticas |
+| Segundo turno | Auto SHA-256 `fedc1746e38e6ef9d3fbc7adc0c7aa8bd510e7e36bb38e00c7c5265344fbb712`, manual intacto |
+| Force-stop y relanzamiento | PID 7300 nuevo, portada idéntica, checkpoint restaurado |
+| Tercer turno | Auto SHA-256 `996cc7b38026758e4c0e84d68345d57d4673ff03dc9d955f9217d02a2e8fcd9c`, manual intacto |
+
+ZIP 16652728937, SHA-256
+`208adf2050a61fa49b9a5af58ebf8f4b86b3c83f2ad4f91ec25f8bdb3102282a`,
+82 entradas CRC íntegro. Inspección local independiente: 4 archivos
+de guardado exactos a la referencia Godot, 20 muestras aceptadas, diez
+capturas finales, ocho taps y 16 imágenes de antes/después. Capturas
+revisadas visualmente: Centro de mando auténtico, recuperación en el
+tablero y unidades/HP diferentes después de los turnos. Es un escenario
+clásico de entrenamiento, no certificación de toda la campaña o 3D.
+
+El [PR #1721](https://github.com/edwinrodri12/Tarvoka/pull/1721),
+head `9a0111ac`, prepara la suite permanente sobre #1716: tercera
+ejecución de emulador con la misma APK, seis checkpoints adicionales,
+auditor independiente de partida activa y fixtures negativos. Distingue
+Inicio/Centro de mando mediante el título y franja de reanudación;
+registra foco estable y clasifica explícitamente ANR del juego o del
+sistema, sin cerrar diálogos ni relanzar automáticamente. Ocho archivos
+QA, no cambios en las mecánicas. Run 49061746147 pendiente de validar.
+Mantener #1710 como evidencia histórica hasta certificar #1721.
+
+Recuperación de batalla activa demostrada en el escenario exacto anterior;
+no certifica la firma persistente, ARM64 físico, actualización en teléfono
+real o el conjunto de mapas/unidades.
 
 ### Validación final de actualización en dispositivo (pendiente)
 
