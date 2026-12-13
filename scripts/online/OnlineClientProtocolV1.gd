@@ -167,7 +167,14 @@ static func parse_response(status: int, raw: PackedByteArray) -> Dictionary:
     # Do not relay unexpected response fields or any server diagnostics.
     if status>=400 and status<=599 and data.get("ok") is bool and not data["ok"] and data.get("code") is String:
         var code: String=data["code"]
-        if code in ["unauthorized","unavailable","busy","rate_limited","not_found","invalid_request","invalid_order","illegal_order","stale_revision","not_available","request_id_conflict","ruleset_mismatch","invalid_transition","template_unavailable","invitation_conflict","invitation_limit","handle_taken","handle_immutable"]:
+        # A proxy/server 5xx must never masquerade as a definitive rejection
+        # and cause deletion of the durable pending request.
+        var statuses := {"unauthorized":[401],"unavailable":[404,503],"busy":[503],"rate_limited":[429],
+            "not_found":[404],"invalid_request":[400,413],"invalid_order":[400],"illegal_order":[422],
+            "stale_revision":[409],"not_available":[409],"request_id_conflict":[409],"ruleset_mismatch":[409],
+            "invalid_transition":[503],"template_unavailable":[404],"invitation_conflict":[409],
+            "invitation_limit":[429],"handle_taken":[409],"handle_immutable":[409]}
+        if statuses.has(code) and status in statuses[code]:
             var result := {"ok":false,"code":code}
             if whole(data.get("revision"),0,MAX_REVISION):
                 result["revision"]=int(data["revision"])
