@@ -36,6 +36,7 @@ def verify(candidate, jar, certificate, jar_pin, previous, output, source_dir=HE
     require(marker_sha == sha256(files['execution.json']) and hashes == {name: sha256(files[name]) for name in OUTPUTS[:3]}, 'Receipt changed during verification')
     return dict(schema=1, status='PASS', aab_sha256=bound['aab_sha256'], execution_sha256=marker_sha,
                 receipts=hashes, direct_gate_sources=expected_sources, version_code=bound['version_code'],
+                game_asset_entries=bound['game_asset_entries'], game_asset_inventory_sha256=bound['game_asset_inventory_sha256'],
                 scope='Local receipt consistency against trusted inputs only; no execution attestation or runtime approval')
 
 
