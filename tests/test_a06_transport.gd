@@ -1,0 +1,225 @@
+extends SceneTree
+const Art=preload("res://scripts/ui/A06TransportHelicopterV1.gd")
+const Models=preload("res://scripts/ui/UnitModels3D.gd")
+const OUT:String="res://build/qa/a06-transport"
+const ANGLES:Array[String]=["front","rear","left","right","top","bottom","three_quarter"]
+const DIRS:Array[Vector3]=[Vector3.FORWARD,Vector3.BACK,Vector3.LEFT,Vector3.RIGHT,Vector3.UP,Vector3.DOWN,Vector3(5.3,4.2,-6.3)]
+var failures:int=0
+
+func _initialize()->void:
+    _run.call_deferred()
+
+func check(ok:bool,label:String)->void:
+    if not ok:
+        failures+=1
+        push_error("A06 "+label)
+
+func snapshot(actor:Node3D)->Dictionary:
+    var r:Dictionary={}
+    for node in actor.find_children("*","Node3D",true,false):
+        var part:=node as Node3D
+        r[str(actor.get_path_to(part))]=[part.transform,part.visible]
+    return r
+
+func vkey(v:Vector3)->String:
+    return str(Vector3i(roundi(v.x*100000.0),roundi(v.y*100000.0),roundi(v.z*100000.0)))
+
+func closed(mesh:ArrayMesh)->bool:
+    var faces:PackedVector3Array=mesh.get_faces()
+    if faces.is_empty() or faces.size()%3!=0:return false
+    var edges:Dictionary={}
+    for i in range(0,faces.size(),3):
+        var a:Vector3=faces[i]
+        var b:Vector3=faces[i+1]
+        var c:Vector3=faces[i+2]
+        if not a.is_finite() or not b.is_finite() or not c.is_finite() or (b-a).cross(c-a).length_squared()<0.000000000001:return false
+        for j in range(3):
+            var x:String=vkey(faces[i+j])
+            var y:String=vkey(faces[i+(j+1)%3])
+            var key:String=x+"|"+y if x<y else y+"|"+x
+            edges[key]=int(edges.get(key,0))+1
+    for count in edges.values():
+        if count!=2:return false
+    return true
+
+func inventory(actor:Node3D,mesh_cache:Dictionary)->Dictionary:
+    var triangles:int=0
+    var meshes:int=0
+    var materials:Dictionary={}
+    for node in actor.find_children("*","MeshInstance3D",true,false):
+        var p:=node as MeshInstance3D
+        check(p.mesh!=null and p.material_override is StandardMaterial3D,"actual mesh and PBR")
+        if p.mesh==null or not p.material_override is StandardMaterial3D:continue
+        var m:=p.material_override as StandardMaterial3D
+        check(m.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"opaque material")
+        check(p.mesh.get_aabb().size.length_squared()>0.0,"nonempty extent")
+        if p.mesh is ArrayMesh and not mesh_cache.has(p.mesh):
+            check(closed(p.mesh as ArrayMesh),"watertight mesh "+str(actor.get_path_to(p)))
+            mesh_cache[p.mesh]=true
+        triangles+=p.mesh.get_faces().size()/3
+        meshes+=1
+        materials[m]=true
+    return {"triangles":triangles,"meshes":meshes,"materials":materials.size()}
+
+func matrix()->Array[Dictionary]:
+    var records:Array[Dictionary]=[]
+    var mesh_cache:Dictionary={}
+    var previous:int=0
+    for lod in [6,8,13]:
+        var baseline:Dictionary={}
+        for faction in range(-1,8):
+            var actor:=Models.build("transport_heli",faction,true,lod)
+            check(actor!=null,"factory variant")
+            if actor==null:continue
+            check(actor.has_meta(Art.FLAG) and actor.get_meta("a06_lod")==lod and actor.get_meta("a06_faction")==faction,"identity")
+            var stats:=inventory(actor,mesh_cache)
+            if baseline.is_empty():baseline=stats
+            check(stats==baseline,"same geometry budget across factions")
+            var saved:=snapshot(actor)
+            var ramp:=actor.get_node("Airframe/CargoRamp") as Node3D
+            var main:=actor.get_node("Airframe/MainRotor") as Node3D
+            var tail:=actor.get_node("Airframe/TailRotor") as Node3D
+            check(not Art.pose(actor,"attack",0.5,0) and not Art.pose(actor,"move",NAN,0) and snapshot(actor)==saved,"invalid visual action is atomic")
+            for action in ["move","hover","land","load","unload","impact"]:
+                check(Models.pose_model("transport_heli",actor,action,0.37),"factory action "+action)
+                check(snapshot(actor)!=saved,"actual visual movement "+action)
+                if action in ["load","unload"]:check(ramp.rotation.x>1.0,"real ramp hinge")
+                if action in ["move","hover","land"]:check(absf(main.rotation.y)>0.1 and absf(tail.rotation.x)>0.1,"both rotors")
+                Models.restore_model_pose("transport_heli",actor)
+                check(snapshot(actor)==saved,"exact idle restore "+action)
+            for stage in range(1,5):
+                check(Art.pose(actor,"idle",0.0,stage),"damage")
+                check(snapshot(actor)!=saved,"visible damage state")
+                check((actor.get_node("Airframe/Effects/Smoke") as Node3D).visible==(stage>=2),"smoke stage")
+                check((actor.get_node("Airframe/Effects/Fire") as Node3D).visible==(stage>=3),"fire stage")
+                check((main.get_node("Blade_2") as Node3D).visible==(stage<4),"wreck rotor")
+            check(Art.pose(actor,"destroy",0.5,4) and Art.pose(actor,"idle",0.0,0) and snapshot(actor)==saved,"exact repair")
+            var neighbor:=Models.build("transport_heli",faction,true,lod)
+            var paint:=actor.get_meta(Art.PAINT) as StandardMaterial3D
+            var other:=neighbor.get_meta(Art.PAINT) as StandardMaterial3D
+            var before:Color=other.albedo_color
+            check(paint!=other and (actor.get_node("Airframe/CargoMonocoque") as MeshInstance3D).mesh==(neighbor.get_node("Airframe/CargoMonocoque") as MeshInstance3D).mesh,"actor material isolation and shared mesh")
+            check(Models.apply_faction_palette(actor,(faction+2)%8)==1 and other.albedo_color==before,"isolated repaint")
+            check(not Art.repaint(actor,8),"invalid faction")
+            records.append({"lod":lod,"faction":faction,"budget":stats})
+            neighbor.free()
+            actor.free()
+        var count:int=int(baseline.get("triangles",0))
+        check(count>previous and count<={6:2500,8:3500,13:4500}[lod],"ascending bounded triangle budgets")
+        previous=count
+    check(records.size()==27,"complete matrix")
+    return records
+
+func view_corners(actor:Node3D)->PackedVector3Array:
+    var points:=PackedVector3Array()
+    for node in actor.find_children("*","MeshInstance3D",true,false):
+        var p:=node as MeshInstance3D
+        if not p.is_visible_in_tree():continue
+        for i in range(8):points.append(p.to_global(p.get_aabb().get_endpoint(i)))
+    return points
+
+func capture(studio:Control,actor:Node3D,tag:String,folder:String,direction:Vector3)->Dictionary:
+    var viewport:=studio.get("preview") as SubViewport
+    var camera:=studio.get("camera") as Camera3D
+    var points:=view_corners(actor)
+    check(not points.is_empty(),"visible bounds")
+    if points.is_empty():return {}
+    var bounds:=AABB(points[0],Vector3.ZERO)
+    for p in points:bounds=bounds.expand(p)
+    var center:Vector3=bounds.get_center()
+    var dir:Vector3=direction.normalized()
+    camera.projection=Camera3D.PROJECTION_ORTHOGONAL
+    camera.keep_aspect=Camera3D.KEEP_HEIGHT
+    camera.near=0.5
+    camera.far=24.0
+    camera.global_position=center+dir*10.0
+    camera.look_at(center,Vector3.FORWARD if absf(dir.y)>0.99 else Vector3.UP)
+    var aspect:float=float(viewport.size.x)/float(viewport.size.y)
+    var half_x:float=0.0
+    var half_y:float=0.0
+    for p in points:
+        var local:Vector3=camera.to_local(p)
+        half_x=maxf(half_x,absf(local.x))
+        half_y=maxf(half_y,absf(local.y))
+        check(-local.z>camera.near and -local.z<camera.far,"unclipped depth")
+    camera.size=2.0*maxf(half_y,half_x/aspect)*1.18
+    await process_frame
+    await process_frame
+    await RenderingServer.frame_post_draw
+    var image:Image=viewport.get_texture().get_image()
+    check(image!=null and not image.is_empty(),"actual framebuffer")
+    if image==null or image.is_empty():return {}
+    check(image.save_png(folder+"/"+tag+".png")==OK,"capture "+tag)
+    return {"width":image.get_width(),"height":image.get_height(),"camera":str(camera.global_transform),"size":camera.size}
+
+func choose(studio:Control,role:String)->void:
+    var picker:=studio.get("role_picker") as OptionButton
+    var idx:int=Models.ROLES.find(role)
+    check(idx>=0 and idx<picker.item_count,"shared selector "+role)
+    if idx<0 or idx>=picker.item_count:return
+    picker.select(idx)
+    picker.item_selected.emit(idx)
+    await process_frame
+
+func _run()->void:
+    var folder:String=ProjectSettings.globalize_path(OUT)
+    check(DirAccess.make_dir_recursive_absolute(folder)==OK,"output")
+    var records:=matrix()
+    root.size=Vector2i(1280,720)
+    var studio:=load("res://scenes/UnitArtStudioWeb.tscn").instantiate() as Control
+    root.add_child(studio)
+    await process_frame
+    await process_frame
+    check(studio.call("_studio_role_from_link_key","a06")=="transport_heli" and studio.call("_studio_role_from_link_key","helicoptero_transporte")=="transport_heli","fixed entry aliases")
+    await choose(studio,"transport_heli")
+    var actor:=studio.get("model_root") as Node3D
+    check(actor!=null and actor.has_meta(Art.FLAG) and actor.get_meta("a06_lod")==13,"shared hero")
+    if actor==null:
+        quit(1)
+        return
+    var picker:=studio.get("faction_picker") as OptionButton
+    var damage:=studio.get("damage_picker") as OptionButton
+    check(picker.visible and picker.item_count==8 and damage.visible and damage.item_count==5,"shared faction and damage controls")
+    for faction in range(8):
+        picker.select(faction)
+        picker.item_selected.emit(faction)
+        check(studio.get("model_root")==actor and actor.get_meta("a06_faction")==faction,"actual repaint")
+    picker.select(0)
+    picker.item_selected.emit(0)
+    var pristine:=snapshot(actor)
+    studio.call("_studio_run_animation","a06_load")
+    await create_timer(0.65).timeout
+    check((actor.get_node("Airframe/CargoRamp") as Node3D).rotation.x>0.5,"native tween opens actual ramp")
+    studio.call("_studio_run_animation","stop")
+    check(snapshot(actor)==pristine,"native stop restores")
+    for lod in [6,8,13]:
+        studio.call("_studio_run_animation","a06_lod%d"%lod)
+        actor=studio.get("model_root") as Node3D
+        check(actor.has_meta(Art.FLAG) and actor.get_meta("a06_lod")==lod and actor.get_meta("a06_faction")==0,"native LOD")
+    var frames:Dictionary={}
+    studio.set_process(false)
+    actor.rotation_degrees.y=0.0
+    for i in range(ANGLES.size()):
+        frames[ANGLES[i]]=await capture(studio,actor,ANGLES[i],folder,DIRS[i])
+    var poses:Dictionary={}
+    for entry in [["load",0.5,0],["move",0.37,0],["impact",0.37,1],["idle",0.0,2],["idle",0.0,3],["destroy",1.0,4]]:
+        check(Art.pose(actor,entry[0],entry[1],entry[2]),"render pose")
+        var key:String="%s_d%d"%[entry[0],entry[2]]
+        poses[key]=await capture(studio,actor,key,folder,Vector3(5.3,3.4,6.3))
+    check(Art.pose(actor,"idle",0.0,0),"repair rendered actor")
+    frames["repaired"]=await capture(studio,actor,"repaired",folder,DIRS[6])
+    studio.set_process(true)
+    await choose(studio,"apc")
+    var apc:=studio.get("model_root") as Node3D
+    check(apc!=null and not apc.has_meta(Art.FLAG),"neighbor role unaffected")
+    await choose(studio,"transport_heli")
+    check((studio.get("model_root") as Node3D).get_meta("a06_lod")==13,"clean reentry")
+    studio.queue_free()
+    await process_frame
+    var file:=FileAccess.open(folder+"/receipt.json",FileAccess.WRITE)
+    if file!=null:
+        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"variants":records,"frames":frames,"poses":poses,"failures":failures},"  "))
+        file.close()
+    else:check(false,"receipt")
+    if failures==0:print("PASS A06 TRANSPORT: 27 variants, closed meshes, actual shared Studio and 14 renders")
+    quit(0 if failures==0 else 1)
