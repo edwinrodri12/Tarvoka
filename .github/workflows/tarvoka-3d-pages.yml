@@ -3968,6 +3968,27 @@ jobs:
                                       info['a08_integral_airframe']='integral-v1'
                                       info['a08_seam_cache']='exact-v1'
                                       info['a08_integral_identity_sha256']=hashlib.sha256(''.join(info[key] for key in keys).encode('ascii')).hexdigest()
+                                      if b'_a08_integral_dorsal_requested' in wing_adapter:
+                                          assert os.environ.get('TARVOKA_A08_FOCAL_REVIEW')=='1', 'A08 dorsal/latches are review-only until full shared replay gate is implemented'
+                                          assert all(marker in wing_adapter for marker in (b'res://scripts/ui/A08IntegralDorsalReview.gd',b'A08IntegralDorsal.apply',b'"integral_dorsal"')), 'Incomplete A08 integral dorsal integration'
+                                          dorsal_keys=[]
+                                          for stem,key,marker in [('A08DorsalSpineFinishPrototype','a08_spine_source_sha256',b'a08_spine_finish_bank'),('A08IntegralDorsalReview','a08_integral_dorsal_source_sha256',b'a08_integral_dorsal_bank')]:
+                                              part=Path('scripts/ui/'+stem+'.gd')
+                                              assert part.is_file() and marker in part.read_bytes(), 'Missing A08 dorsal dependency '+stem
+                                              info[key]=hashlib.sha256(part.read_bytes()).hexdigest()
+                                              dorsal_keys.append(key)
+                                          info['a08_integral_dorsal']='dorsal-integral-v1'
+                                          info['a08_integral_dorsal_identity_sha256']=hashlib.sha256((info['a08_integral_identity_sha256']+''.join(info[key] for key in dorsal_keys)).encode('ascii')).hexdigest()
+                                          if b'_a08_integral_latches_requested' in wing_adapter:
+                                              assert all(marker in wing_adapter for marker in (b'res://scripts/ui/A08IntegralLatchesReview.gd',b'A08IntegralLatches.apply',b'"integral_latches"')), 'Incomplete A08 integral latch integration'
+                                              latch_keys=[]
+                                              for stem,key,marker in [('A08WingLatchGeometryPrototype','a08_latch_source_sha256',b'a08_wing_latch_geometry_bank'),('A08IntegralLatchesReview','a08_integral_latches_source_sha256',b'a08_integral_latches_bank')]:
+                                                  part=Path('scripts/ui/'+stem+'.gd')
+                                                  assert part.is_file() and marker in part.read_bytes(), 'Missing A08 latch dependency '+stem
+                                                  info[key]=hashlib.sha256(part.read_bytes()).hexdigest()
+                                                  latch_keys.append(key)
+                                              info['a08_integral_latches']='latches-integral-v1'
+                                              info['a08_integral_latches_identity_sha256']=hashlib.sha256((info['a08_integral_dorsal_identity_sha256']+''.join(info[key] for key in latch_keys)).encode('ascii')).hexdigest()
           required_nine = Path('/tmp/tarvoka-a08-required-nine')
           if required_nine.is_file():
               assert info.get('a08_relief_review') == required_nine.read_text().strip(), 'Required A08 nine review lost during export'
@@ -4149,6 +4170,12 @@ jobs:
                   if info.get('a08_integral_airframe')=='integral-v1' and info.get('a08_combined_sculpt')=='sculpt-v1' and info.get('a08_seam_cache')=='exact-v1' and any('data-a08-mode="revision-satinado"' in link for link in links) and all(re.fullmatch('[a-f0-9]{64}',info.get(key,'')) for key in integral_keys) and hashlib.sha256(''.join(info[key] for key in integral_keys).encode('ascii')).hexdigest()==info.get('a08_integral_identity_sha256'):
                       links.append('<a data-a08-sculpt="escultura" href="?unidad=a08&amp;arte=revision-satinado&amp;morro=escultura">Escultura aerodinámica · revisión</a>')
                       links.append('<a data-a08-integral="integral" href="?unidad=a08&amp;arte=revision-satinado&amp;morro=integral">Acabado integral · revisión</a>')
+                      dorsal_keys=('a08_spine_source_sha256','a08_integral_dorsal_source_sha256')
+                      if info.get('a08_integral_dorsal')=='dorsal-integral-v1' and all(re.fullmatch('[a-f0-9]{64}',info.get(key,'')) for key in dorsal_keys) and hashlib.sha256((info['a08_integral_identity_sha256']+''.join(info[key] for key in dorsal_keys)).encode('ascii')).hexdigest()==info.get('a08_integral_dorsal_identity_sha256'):
+                          links.append('<a data-a08-integral-dorsal="integral-dorsal" href="?unidad=a08&amp;arte=revision-satinado&amp;morro=integral-dorsal">Integral dorsal · revisión</a>')
+                          latch_keys=('a08_latch_source_sha256','a08_integral_latches_source_sha256')
+                          if info.get('a08_integral_latches')=='latches-integral-v1' and all(re.fullmatch('[a-f0-9]{64}',info.get(key,'')) for key in latch_keys) and hashlib.sha256((info['a08_integral_dorsal_identity_sha256']+''.join(info[key] for key in latch_keys)).encode('ascii')).hexdigest()==info.get('a08_integral_latches_identity_sha256'):
+                              links.append('<a data-a08-integral-latches="integral-latches" href="?unidad=a08&amp;arte=revision-satinado&amp;morro=integral-latches">Integral cierres · revisión</a>')
               a08_menu = '<section id="tarvoka-a08-review-menu" hidden aria-label="Acabados de A08"><strong>Acabados A08 · no finales</strong>' + ''.join(links) + '</section>'
           a02_menu = """<script>
           (() => {
@@ -4186,6 +4213,10 @@ jobs:
               const integralLink = a08ReviewMenu.querySelector('a[data-a08-integral="integral"]');
               const sculptActive = !!sculptLink && active === 'revision-satinado' && (query.get('morro') || '').trim().toLowerCase() === 'escultura';
               const integralActive = !!integralLink && active === 'revision-satinado' && (query.get('morro') || '').trim().toLowerCase() === 'integral';
+              const dorsalLink = a08ReviewMenu.querySelector('a[data-a08-integral-dorsal="integral-dorsal"]');
+              const latchesLink = a08ReviewMenu.querySelector('a[data-a08-integral-latches="integral-latches"]');
+              const dorsalActive = !!dorsalLink && active === 'revision-satinado' && (query.get('morro') || '').trim().toLowerCase() === 'integral-dorsal';
+              const latchesActive = !!latchesLink && active === 'revision-satinado' && (query.get('morro') || '').trim().toLowerCase() === 'integral-latches';
               const macroActive = !!macroLink && active === 'revision-motores' && (query.get('vista') || '').trim().toLowerCase() === 'motores';
               a08ReviewMenu.style.cssText = 'display:grid;gap:5px;padding:7px 0;border-top:1px solid #e1c275';
               for (const link of links) {
@@ -4194,7 +4225,7 @@ jobs:
                 if (mode) target.set('arte',mode);
                 link.href = '?' + target.toString();
                 link.style.cssText = 'display:block;padding:9px 8px;color:#ffe5a0;background:#111d2e;border:1px solid #e1c275;border-radius:4px;text-decoration:none;min-height:24px';
-                if (mode === active && !macroActive && !profileActive && !sculptActive && !integralActive) {
+                if (mode === active && !macroActive && !profileActive && !sculptActive && !integralActive && !dorsalActive && !latchesActive) {
                   link.setAttribute('aria-current','page');
                   link.style.fontWeight = '700';
                   link.style.background = '#394355';
@@ -4218,7 +4249,7 @@ jobs:
                   profileLink.style.background = '#394355';
                 }
               }
-              for (const [link,key,selected] of [[sculptLink,'escultura',sculptActive],[integralLink,'integral',integralActive]]) {
+              for (const [link,key,selected] of [[sculptLink,'escultura',sculptActive],[integralLink,'integral',integralActive],[dorsalLink,'integral-dorsal',dorsalActive],[latchesLink,'integral-latches',latchesActive]]) {
                 if (!link) continue;
                 link.href = '?' + new URLSearchParams({unidad:alias,arte:'revision-satinado',morro:key}).toString();
                 link.style.cssText = 'display:block;padding:9px 8px;color:#ffe5a0;background:#111d2e;border:1px solid #e1c275;border-radius:4px;text-decoration:none;min-height:24px';
