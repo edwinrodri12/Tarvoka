@@ -26,7 +26,7 @@ class Stage:
 def python_stages(root):
     backend = root / 'backend/postgres'
     groups = (
-        ('backend-contracts', ('test_authority_worker', 'test_projection_worker', 'test_match_service', 'test_invitation_service', 'test_invitation_routes', 'test_player_inbox', 'test_player_directory', 'test_order_wire'), 74),
+        ('backend-contracts', ('test_authority_worker', 'test_projection_worker', 'test_match_service', 'test_invitation_service', 'test_invitation_routes', 'test_player_inbox', 'test_player_directory', 'test_order_wire', 'test_psql_harness'), 77),
         ('backend-transport', ('test_token_verifier', 'test_http_adapter', 'test_directory_http', 'test_godot_process_engine', 'test_projection_process', 'test_boundary_hardening'), 36),
         ('backend-pool', ('test_persistent_engine',), 11),
     )
