@@ -60,6 +60,64 @@ def compare_payload(aab, apk):
     return old
 
 
+MAX_ASSET_TOTAL = 512 * 1024 * 1024
+GAME_PACK = 'installTime'
+
+
+def asset_hashes(z, bundle):
+    """Flatten base + Godot's install-time pack; reject ambiguous merging."""
+    names = inventory(z)
+    rows, owners = {}, {}
+    total = 0
+    for name in sorted(names):
+        if name.endswith('/'):
+            continue
+        if bundle:
+            parts = name.split('/', 2)
+            if len(parts) != 3 or parts[1] != 'assets':
+                continue
+            owner, _, relative = parts
+            require(owner in ('base', GAME_PACK), 'Unsupported AAB asset module: '+owner)
+            key = 'assets/'+relative
+        else:
+            if not name.startswith('assets/'):
+                continue
+            owner, key = 'universal', name
+        require(key not in rows, 'Ambiguous merged asset: '+key)
+        item = z.getinfo(name)
+        total += item.file_size
+        require(total <= MAX_ASSET_TOTAL, 'Asset inventory exceeds audit size limit')
+        with z.open(item) as stream:
+            rows[key] = hashlib.file_digest(stream, 'sha256').hexdigest()
+        owners[key] = owner
+    for key in ('assets/project.binary', 'assets/scenes/Main.tscn.remap'):
+        require(key in rows and rows[key] != hashlib.sha256(b'').hexdigest(), 'Missing or empty game asset: '+key)
+        if bundle:
+            require(owners[key] == GAME_PACK, 'Godot entry point outside install-time asset pack: '+key)
+    if bundle:
+        require(GAME_PACK+'/manifest/AndroidManifest.xml' in names and z.getinfo(GAME_PACK+'/manifest/AndroidManifest.xml').file_size > 0, 'Missing install-time module manifest')
+    prefix = owners['assets/scenes/Main.tscn.remap']+'/' if bundle else ''
+    remap = z.getinfo(prefix+'assets/scenes/Main.tscn.remap')
+    require(remap.file_size <= 4096, 'Oversized Main scene remap')
+    raw = z.read(remap)
+    match = re.fullmatch(rb'\[remap\]\n\npath="res://(\.godot/exported/[0-9]+/export-[a-f0-9]{32}-Main\.scn)"\n\x00?', raw)
+    require(match is not None, 'Unexpected Main scene remap')
+    target = 'assets/'+match[1].decode('ascii')
+    require(target in rows and rows[target] != hashlib.sha256(b'').hexdigest(), 'Missing or empty compiled Main scene')
+    if bundle:
+        require(owners[target] == GAME_PACK, 'Compiled Main scene outside install-time asset pack')
+    return rows, owners, total
+
+
+def compare_game_assets(aab, apk):
+    """Require every flattened asset, not just native code, to survive."""
+    with zipfile.ZipFile(aab) as a, zipfile.ZipFile(apk) as b:
+        old, owners, size = asset_hashes(a, True)
+        new, _, new_size = asset_hashes(b, False)
+    require(old == new and size == new_size, 'Universal APK asset inventory or bytes differ from AAB')
+    return dict(entries=len(old), bytes=size, module_counts={module:sum(v==module for v in owners.values()) for module in sorted(set(owners.values()))}, sha256=old)
+
+
 def signing_report(text, pin):
     require(fingerprint(pin), 'Invalid independent APK signer pin')
     rows = re.findall(r'^Signer #1 certificate SHA-256 digest: ([0-9a-f]{64})\s*$', text, re.M)
@@ -92,6 +150,7 @@ def audit(candidate, apks, jar, jar_pin, upload_pin, apk_pin, previous, prefligh
         extract_universal(apks, apk)
         apk_hash = sha256(apk)
         native = compare_payload(candidate, apk)
+        assets = compare_game_assets(candidate, apk)
         require({'base/'+n for n in native} == set(static['native_libraries']), 'Native receipts differ from actual bundle inventory')
         with zipfile.ZipFile(apk) as z:
             require('AndroidManifest.xml' in inventory(z) and z.getinfo('AndroidManifest.xml').file_size <= MAX_MANIFEST, 'Missing or oversized APK manifest')
@@ -109,7 +168,7 @@ def audit(candidate, apks, jar, jar_pin, upload_pin, apk_pin, previous, prefligh
     require(tool_hashes == {name:sha256(p) for name,p in tools.items()}, 'SDK tool changed during audit')
     return dict(schema=1,status='PASS',aab_sha256=bound['aab_sha256'],apks_sha256=set_hash,apk_sha256=apk_hash,
                 preflight_execution_sha256=bound['execution_sha256'],apk_qa_certificate_sha256=apk_pin,
-                manifest=manifest,native_sha256=native,alignment=report,sdk_tool_files_sha256=tool_hashes,
+                manifest=manifest,native_sha256=native,game_assets=assets,alignment=report,sdk_tool_files_sha256=tool_hashes,
                 scope='Local universal APK only; no APK-set provenance, Play split delivery or runtime approval')
 
 
