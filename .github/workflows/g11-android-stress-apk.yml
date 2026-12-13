@@ -2,11 +2,12 @@ name: TARVOKA G11 Android stress lab APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, faro/android-release-qa-integration-staged-20261213]
     paths:
       - '.github/workflows/g11-android-stress-apk.yml'
       - 'scripts/ui/G11AndroidPerfLab.gd'
       - 'scenes/G11AndroidStressLab.tscn'
+      - 'export_presets.cfg'
       - 'scripts/ui/G11MobileLOD.gd'
       - 'scripts/ui/UnitModels3D.gd'
   workflow_dispatch:
@@ -60,6 +61,14 @@ jobs:
           sed -i 's|package/unique_name="com.edwinrodri12.tarvoka"|package/unique_name="com.edwinrodri12.tarvoka.g11lab"|' export_presets.cfg
           sed -i 's|package/name="TARVOKA"|package/name="TARVOKA G11 Lab"|' export_presets.cfg
           grep -F 'package/unique_name="com.edwinrodri12.tarvoka.g11lab"' export_presets.cfg
+          # The production preset excludes the dedicated lab. Restore only
+          # its two resources in this disposable checkout, failing closed
+          # if the exclusion contract has changed.
+          grep -Fq ',scenes/G11AndroidStressLab.tscn,scripts/ui/G11AndroidPerfLab.gd"' export_presets.cfg
+          sed -i 's|,scenes/G11AndroidStressLab[.]tscn,scripts/ui/G11AndroidPerfLab[.]gd"$|"|' export_presets.cfg
+          if grep '^exclude_filter=' export_presets.cfg | grep -Eq 'G11Android(StressLab|PerfLab)'; then
+            echo "G11 lab remains excluded"; exit 1
+          fi
           test -s scenes/G11AndroidStressLab.tscn
           test -s scripts/ui/G11AndroidPerfLab.gd
       - name: Create disposable Android test signing key
@@ -95,6 +104,10 @@ jobs:
           unzip -tq build/TARVOKA-G11-Android-StressLab.apk >/dev/null
           unzip -Z1 build/TARVOKA-G11-Android-StressLab.apk > /tmp/g11-apk-filelist.txt
           grep -E '^lib/arm64-v8a/[^/]+[.]so$' /tmp/g11-apk-filelist.txt
+          grep -Fx 'assets/scenes/G11AndroidStressLab.tscn.remap' /tmp/g11-apk-filelist.txt
+          grep -Fx 'assets/scripts/ui/G11AndroidPerfLab.gd.remap' /tmp/g11-apk-filelist.txt
+          grep -Fx 'assets/scripts/ui/G11AndroidPerfLab.gdc' /tmp/g11-apk-filelist.txt
+          grep -E '^assets/[.]godot/exported/[^/]+/export-[0-9a-f]{32}-G11AndroidStressLab[.]scn$' /tmp/g11-apk-filelist.txt
           sha256sum build/TARVOKA-G11-Android-StressLab.apk
       - name: Upload installable G11 performance APK
         uses: actions/upload-artifact@v4
