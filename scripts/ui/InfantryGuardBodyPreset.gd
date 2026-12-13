@@ -1,0 +1,103 @@
+extends RefCounted
+class_name TarvokaInfantryGuardBodyPreset
+
+# Optional Studio-only body preset. No actor rebuild or tactical default changes.
+# Each existing layer remains independently reversible. A failed transaction
+# restores the exact prior mesh/material identities, transforms and bank metadata.
+const Grip=preload("res://scripts/ui/InfantryGuardGripReview.gd")
+const Face=preload("res://scripts/ui/InfantryGuardFaceFinish.gd")
+const Lower=preload("res://scripts/ui/InfantryGuardLowerBodyReview.gd")
+const Panels=preload("res://scripts/ui/InfantryGuardShoulderPanelReview.gd")
+const Soles=preload("res://scripts/ui/InfantryGuardSoleSurfaceReview.gd")
+const Exterior=preload("res://scripts/ui/InfantryGuardEquipmentShellReview.gd")
+const Chest=preload("res://scripts/ui/InfantryGuardChestPanelReview.gd")
+const Textile=preload("res://scripts/ui/InfantryGuardPackTextileReview.gd")
+const Legs=preload("res://scripts/ui/InfantryGuardLegPanelReview.gd")
+const Cloth=preload("res://scripts/ui/InfantryGuardUniformTextileReview.gd")
+const Knee=preload("res://scripts/ui/InfantryGuardKneeBadgeReview.gd")
+const Upper=preload("res://scripts/ui/InfantryGuardBootUpperReview.gd")
+const Toe=preload("res://scripts/ui/InfantryGuardToeCapReview.gd")
+const FLAG:String="tarvoka_guard_body_preset"
+const FLAGS:Array[String]=[Lower.FLAG,Panels.FLAG,Soles.FLAG,Exterior.FLAG,Chest.FLAG,Textile.FLAG,Legs.FLAG,Cloth.FLAG,Knee.FLAG,Upper.FLAG,Toe.FLAG]
+const BANKS:Array[String]=[Lower.BANK,Panels.BANK,Soles.BANK,Exterior.BANK,Chest.BANK,Textile.BANK,Legs.BANK,Cloth.BANK,Knee.BANK,Upper.BANK,Toe.BANK]
+const FULL:int=(1<<11)-1
+
+static func mask(actor:Node3D)->int:
+    if not is_instance_valid(actor) or actor.is_queued_for_deletion():return -1
+    var value:int=0
+    for i in range(FLAGS.size()):
+        if actor.has_meta(FLAGS[i]):
+            if actor.get_meta(FLAGS[i])!=true:return -1
+            value|=1<<i
+    # Legs PBR must be backed by the lower-body beveled mesh.
+    if (value&(1<<6))!=0 and (value&1)==0:return -1
+    return value
+
+static func _eligible(actor:Node3D)->bool:
+    return is_instance_valid(actor) and not actor.is_queued_for_deletion() and str(actor.get_meta("tarvoka_infantry_role",""))=="line" and int(actor.get_meta("tarvoka_infantry_lod",0))==8 and actor.get_meta(Grip.FLAG,false)==true and actor.get_meta(Face.FLAG,false)==true
+
+static func _snapshot(actor:Node3D)->Dictionary:
+    var rows:Array[Dictionary]=[]
+    for node in actor.find_children("*","MeshInstance3D",true,false):
+        var p:MeshInstance3D=node as MeshInstance3D
+        rows.append({"part":p,"mesh":p.mesh,"material":p.material_override,"transform":p.transform,"visible":p.visible})
+    var meta:Dictionary={}
+    for key in FLAGS+BANKS+[FLAG]:
+        if actor.has_meta(key):meta[key]=actor.get_meta(key)
+    return {"parts":rows,"meta":meta}
+
+static func _restore(actor:Node3D,snapshot:Dictionary)->void:
+    for row in snapshot["parts"]:
+        var p:MeshInstance3D=row["part"] as MeshInstance3D
+        if not is_instance_valid(p):continue
+        p.mesh=row["mesh"]
+        p.material_override=row["material"]
+        p.transform=row["transform"]
+        p.visible=row["visible"]
+    for key in FLAGS+BANKS+[FLAG]:
+        if snapshot["meta"].has(key):actor.set_meta(key,snapshot["meta"][key])
+        elif actor.has_meta(key):actor.remove_meta(key)
+
+static func _set(actor:Node3D,index:int,on:bool)->bool:
+    match index:
+        0:return Lower.select(actor,on)
+        1:return Panels.select(actor,on)
+        2:return Soles.select(actor,on)
+        3:return Exterior.select(actor,on)
+        4:return Chest.select(actor,on)
+        5:return Textile.select(actor,on)
+        6:return Legs.select(actor,on)
+        7:return Cloth.select(actor,on)
+        8:return Knee.select(actor,on)
+        9:return Upper.select(actor,on)
+        10:return Toe.select(actor,on)
+    return false
+
+static func _apply(actor:Node3D,target:int)->bool:
+    # Disable dependents before lower-body geometry; enable that geometry first.
+    for i in range(FLAGS.size()-1,-1,-1):
+        if (target&(1<<i))==0 and actor.has_meta(FLAGS[i]):
+            if not _set(actor,i,false):return false
+    for i in range(FLAGS.size()):
+        if (target&(1<<i))!=0:
+            if not _set(actor,i,true):return false
+    return mask(actor)==target
+
+static func toggle(actor:Node3D)->bool:
+    if not _eligible(actor):return false
+    var before:int=mask(actor)
+    if before<0:return false
+    var restore:bool=actor.has_meta(FLAG)
+    var target:int=FULL
+    if restore:
+        var saved:Variant=actor.get_meta(FLAG)
+        if not saved is Dictionary or saved.get("actor")!=actor.get_instance_id() or typeof(saved.get("mask"))!=TYPE_INT:return false
+        target=int(saved["mask"])
+        if target<0 or target>FULL or ((target&(1<<6))!=0 and (target&1)==0):return false
+    var snapshot:Dictionary=_snapshot(actor)
+    if not _apply(actor,target):
+        _restore(actor,snapshot)
+        return false
+    if restore:actor.remove_meta(FLAG)
+    else:actor.set_meta(FLAG,{"actor":actor.get_instance_id(),"mask":before})
+    return true
