@@ -1,0 +1,53 @@
+name: TARVOKA M03 V1.39 exact public deployment cross proof
+on:
+  push:
+    branches: [qa/m03-v139-public-exact-cross-proof-20261212]
+    paths: ['.github/workflows/m03-v139-public-exact-cross-proof.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify original native, predeploy browser, Pages and public confirmation archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          out=build/qa/m03-v139-public-cross-proof
+          mkdir -p "$out"
+          python3 -B tools/download_m03_archive.py "$REPO" 16654277693 e9c009bbaaa322e694306c53b3b2fae757595959f4426cd97c413064999442eb /tmp/m03-native.zip
+          python3 -B tools/download_m03_archive.py "$REPO" 16654824161 5f767a2f032b234bd93efd37d230dbb7607f62f06b8531e4e1e108cc7a3d08db /tmp/m03-browser.zip
+          python3 -B tools/download_m03_archive.py "$REPO" 16654794755 e03bf474bb3f262b0c60d2eae4b82f4c4dfe7243337bcaad680cf1e28cbb9d6a /tmp/m03-pages.zip
+          python3 -B tools/download_m03_archive.py "$REPO" 16656104880 fcc5aa5ac2084c956932afc58ff1f4f4885a0af11663dfd3861a22c28e4605d3 "$out/original-public.zip"
+          python3 -B tools/review_m03_cross_proof.py /tmp/m03-native.zip /tmp/m03-browser.zip --candidate 442d11b7351fccd2c618a1aa4eca316b0b5c008d --bundle /tmp/m03-pages.zip --public "$out/original-public.zip" | tee "$out/cross-proof.json"
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from zipfile import ZipFile
+          out=Path("build/qa/m03-v139-public-cross-proof")
+          r=json.loads((out/"cross-proof.json").read_text())
+          assert r["revision"]=="1.39" and r["native_checkout"]==r["candidate"]=="442d11b7351fccd2c618a1aa4eca316b0b5c008d"
+          assert r["mode"]=="public-cross-proof" and r["native_states"]==135
+          assert r["browser"]["cases"]==r["public"]["cases"]==4
+          assert r["verified_bundle_sha256"]=="ed5974721c1e0e17cb4b09b0ae079a9b8cb11299269c091c6db83a7705e62409"
+          with ZipFile("/tmp/m03-browser.zip") as z:
+              (out/"studio-version.json").write_bytes(z.read("studio-version.json"))
+          (out/"source-archives.json").write_text(json.dumps({"scope":"exact native and browser evidence, original main Pages and actual public confirmation; no reexport or physical Android certification","native":{"id":16654277693,"sha256":"e9c009bbaaa322e694306c53b3b2fae757595959f4426cd97c413064999442eb"},"browser":{"id":16654824161,"sha256":"5f767a2f032b234bd93efd37d230dbb7607f62f06b8531e4e1e108cc7a3d08db"},"pages":{"id":16654794755,"sha256":"e03bf474bb3f262b0c60d2eae4b82f4c4dfe7243337bcaad680cf1e28cbb9d6a"},"public":{"id":16656104880,"sha256":"fcc5aa5ac2084c956932afc58ff1f4f4885a0af11663dfd3861a22c28e4605d3"}},sort_keys=True,indent=2)+"\n")
+          print("PASS M03 V1.39 exact public deployment proof:",r["verified_bundle_sha256"])
+          PY
+          sha256sum tools/review_m03_cross_proof.py tools/download_m03_archive.py > "$out/auditor-source-sha256.txt"
+          git rev-parse HEAD > "$out/auditor-checkout.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-v139-public-exact-cross-proof
+          path: build/qa/m03-v139-public-cross-proof/
+          if-no-files-found: warn
+          retention-days: 14
