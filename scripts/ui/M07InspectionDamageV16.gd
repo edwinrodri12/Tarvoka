@@ -1,0 +1,137 @@
+extends RefCounted
+class_name TarvokaM07InspectionDamageV16
+
+# Candidate-only inspection effects. Existing damage timing and all tactical
+# LODs stay in M07LandingShipV1. No changes to game rules or receipt playback.
+const Art=preload("res://scripts/ui/M07LandingShipV1.gd")
+static var _smoke_texture:ImageTexture
+static var _flame_mesh:ArrayMesh
+
+static func _smoke()->ImageTexture:
+    if _smoke_texture!=null:
+        return _smoke_texture
+    var image:=Image.create(128,128,false,Image.FORMAT_RGBA8)
+    var lobes:Array[Vector3]=[Vector3(-0.26,-0.16,0.55),Vector3(0.25,-0.14,0.51),
+        Vector3(-0.19,0.26,0.52),Vector3(0.24,0.27,0.48),Vector3(0.0,0.03,0.64)]
+    for y in range(128):
+        for x in range(128):
+            var p:=Vector2((float(x)+0.5)/64.0-1.0,(float(y)+0.5)/64.0-1.0)
+            var density:float=0.0
+            for lobe in lobes:
+                var d:float=p.distance_to(Vector2(lobe.x,lobe.y))/lobe.z
+                density=maxf(density,1.0-smoothstep(0.43,1.0,d))
+            var edge:float=1.0-smoothstep(0.69,0.99,maxf(absf(p.x),absf(p.y)))
+            var grain:float=0.5+0.24*sin(p.x*22.0+p.y*8.0+sin(p.y*13.0))+0.14*cos(p.y*31.0-p.x*16.0)
+            var alpha:float=clampf(density*(0.63+grain*0.24)*edge,0.0,0.83)
+            var c:float=0.72+0.15*grain+0.08*(1.0-density)
+            image.set_pixel(x,y,Color(c,c*0.98,c*0.96,alpha))
+    image.generate_mipmaps()
+    _smoke_texture=ImageTexture.create_from_image(image)
+    return _smoke_texture
+
+static func _flame_vertex(tool:SurfaceTool,v:Vector3)->void:
+    var t:float=clampf((v.y+0.125)/0.25,0.0,1.0)
+    var color:Color=Color("#f4a53b").lerp(Color("#fff0a3"),smoothstep(0.0,0.30,t))
+    color=color.lerp(Color("#d94c22"),smoothstep(0.45,1.0,t))
+    tool.set_color(color)
+    tool.add_vertex(v)
+
+static func _flame_face(tool:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,out:Vector3)->void:
+    _flame_vertex(tool,a)
+    if (b-a).cross(c-a).dot(out)>0.0:
+        _flame_vertex(tool,c)
+        _flame_vertex(tool,b)
+    else:
+        _flame_vertex(tool,b)
+        _flame_vertex(tool,c)
+
+static func _flame()->ArrayMesh:
+    if _flame_mesh!=null:
+        return _flame_mesh
+    var rings:Array[PackedVector3Array]=[]
+    var centers:Array[Vector3]=[]
+    var heights:Array[float]=[-0.125,-0.080,-0.018,0.047,0.125]
+    var radii:Array[float]=[0.052,0.074,0.049,0.028,0.004]
+    for i in range(heights.size()):
+        var center:=Vector3(0.014*sin(float(i)*0.9),heights[i],0.009*float(i))
+        centers.append(center)
+        var ring:=PackedVector3Array()
+        for j in range(8):
+            var a:float=TAU*float(j)/8.0
+            var radius:float=radii[i]*(1.0+0.18*cos(3.0*a+float(i)))
+            ring.append(center+Vector3(radius*cos(a),0.0,radius*sin(a)))
+        rings.append(ring)
+    var tool:=SurfaceTool.new()
+    tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+    tool.set_smooth_group(0)
+    for i in range(rings.size()-1):
+        for j in range(8):
+            var k:int=(j+1)%8
+            var a:Vector3=rings[i][j]
+            var b:Vector3=rings[i][k]
+            var c:Vector3=rings[i+1][k]
+            var d:Vector3=rings[i+1][j]
+            var out:Vector3=(a+b+c+d-centers[i]*2.0-centers[i+1]*2.0)*0.25
+            _flame_face(tool,a,b,c,out)
+            _flame_face(tool,a,c,d,out)
+    for i in [0,rings.size()-1]:
+        for j in range(8):
+            _flame_face(tool,centers[i],rings[i][j],rings[i][(j+1)%8],Vector3.DOWN if i==0 else Vector3.UP)
+    tool.generate_normals()
+    _flame_mesh=tool.commit()
+    return _flame_mesh
+
+static func apply(root:Node3D)->void:
+    if root.get_meta("m07_finish_candidate","")!="1.6-inspection" or root.has_meta("m07_damage_finish_candidate"):
+        return
+    var damage:Node3D=root.get_node("Buque/Dano")
+    var smoke:Node3D=damage.get_node("Humo")
+    # Explicit translucent FX only. Remove the rigid opaque plume from the
+    # inspection candidate. Four preallocated soft lobes follow existing
+    # group visibility, severity, rocking, sinking and repair.
+    smoke.get_node("NubeContinua").free()
+    var sizes:Array[float]=[0.34,0.42,0.51,0.56]
+    for i in range(4):
+        var puff:=Sprite3D.new()
+        puff.name="VolutaV16_%d"%i
+        puff.texture=_smoke()
+        puff.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+        puff.shaded=false
+        puff.pixel_size=sizes[i]/128.0
+        puff.position=Vector3(0.045*float(i),0.15+0.19*float(i),0.06*float(i*i))
+        puff.modulate=Color("#454b4e").lerp(Color("#8f9699"),float(i)/3.0)
+        puff.no_depth_test=false
+        puff.render_priority=i
+        smoke.add_child(puff)
+    var fire:Node3D=damage.get_node("Fuego")
+    var ember:=Art._mat(Color.WHITE,0.86,0.0)
+    ember.vertex_color_use_as_albedo=true
+    ember.emission_enabled=true
+    ember.emission=Color("#f5a33a")
+    ember.emission_energy_multiplier=0.45
+    for child in fire.get_children():
+        var flame:=child as MeshInstance3D
+        flame.mesh=_flame()
+        flame.material_override=ember
+    # Real structural fragments and exposed surfaces in the existing D3/D4
+    # group. None blocks the primary cargo lane when repaired.
+    var wreck:Node3D=damage.get_node("Restos")
+    var soot:=Art._mat(Color("#33373a"),0.97,0.0)
+    var exposed:=Art._mat(Color("#77716a"),0.91,0.34)
+    var char:=Art._mat(Color("#4c423b"),0.95,0.05)
+    var old:MeshInstance3D=wreck.get_node("PanelCaido")
+    old.position=Vector3(0.43,0.575,0.24)
+    old.rotation=Vector3(0.08,0.35,0.18)
+    old.material_override=exposed
+    for i in range(3):
+        var z:float=0.04+0.085*i
+        var plate:=Art._box(wreck,"FragmentoV16_%d"%i,Vector3(0.56-0.04*i,0.555+0.012*i,z),
+            Vector3(0.08,0.025,0.06),exposed)
+        plate.rotation=Vector3(0.12*float(i),0.45*float(i-1),-0.18*float(i))
+    # Scorch and buckled material on the same port service face that
+    # carries the visible fire. Avoid coplanar paint-on-paint surfaces.
+    Art._box(wreck,"QuemaduraMotorV16",Vector3(-0.676,0.83,0.965),Vector3(0.012,0.15,0.19),char)
+    var bent:=Art._box(wreck,"ChapaMotorV16",Vector3(-0.703,0.78,0.90),Vector3(0.025,0.13,0.12),exposed)
+    bent.rotation.z=-0.28
+    Art._box(wreck,"ResiduosMotorV16",Vector3(-0.43,0.943,0.95),Vector3(0.16,0.012,0.23),soot)
+    root.set_meta("m07_damage_finish_candidate","1.6")
