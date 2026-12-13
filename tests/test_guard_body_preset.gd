@@ -78,6 +78,50 @@ func _preset_lifecycle(studio:Control,labels:Array[String])->Dictionary:
     check(role_ok,"specialist isolated after Guard selection")
     return {"head_steps":head_steps,"faction_reset":faction_ok,"lod_reset":lod_ok,"role_isolation":role_ok}
 
+# Preserve the complete finish during the actual animation dispatcher and
+# damage stages. Parent rig motion may change local transforms; resource
+# identity must not. Do not require a destroyed actor to keep every mesh visible.
+func _preset_animated_resources(actor:Node3D,inventory:Dictionary)->bool:
+    if Preset.mask(actor)!=Preset.FULL:return false
+    for item in inventory.get("parts",[]):
+        var part:MeshInstance3D=actor.find_child(item["name"],true,false) as MeshInstance3D
+        if not is_instance_valid(part) or part.mesh==null or not part.material_override is StandardMaterial3D:return false
+        var mat:StandardMaterial3D=part.material_override as StandardMaterial3D
+        if str(part.get_instance_id())!=item["id"] or str(part.mesh.get_instance_id())!=item["mesh"] or str(mat.get_instance_id())!=item["material"]:return false
+        var maps:Array[String]=[]
+        for tex in [mat.albedo_texture,mat.roughness_texture,mat.normal_texture]:
+            maps.append(str(tex.get_instance_id()) if is_instance_valid(tex) else "")
+        if maps!=item["maps"] or mat.normal_enabled!=item["normal_enabled"]:return false
+        if mat.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED or mat.albedo_color.a<.999:return false
+    return inventory.get("parts",[]).size()==29
+
+func _preset_animation_matrix(actor:Node3D,inventory:Dictionary)->Dictionary:
+    var poses:int=0
+    var damage_states:int=0
+    var max_wrist:float=0.0
+    var max_elbow:float=0.0
+    var start:int=failures
+    for stage in range(5):
+        check(Family.set_damage(actor,stage),"full preset damage "+str(stage))
+        check(_preset_animated_resources(actor,inventory),"full preset resources survive damage "+str(stage))
+        damage_states+=1
+        # At maximum damage inspect identity only: the destroyed pose does
+        # not promise live hand contact. Keep normal animation at D0 and D2.
+        if stage not in [0,2]:continue
+        for kind in ["idle","move","aim","attack","capture","damage"]:
+            for phase in [0.0,.375,1.0]:
+                for heading in [Vector2i(0,-1),Vector2i(1,0)]:
+                    check(Models.pose_model("line",actor,kind,phase,heading),"full preset pose "+kind)
+                    var contact:Dictionary=_error(actor)
+                    var wrist:float=float(contact.get("wrist",1.0))
+                    var elbow:float=float(contact.get("elbow",1.0))
+                    max_wrist=maxf(max_wrist,wrist)
+                    max_elbow=maxf(max_elbow,elbow)
+                    check(wrist<1e-5 and elbow<1e-5,"full preset grip "+kind)
+                    check(_preset_animated_resources(actor,inventory),"full preset resource identity "+kind)
+                    poses+=1
+    return {"poses":poses,"damage_states":damage_states,"max_wrist":max_wrist,"max_elbow":max_elbow,"passed":failures==start}
+
 func _preset_budget_valid(receipt:Dictionary)->bool:
     return not receipt.is_empty() and receipt.get("atlases",[]).size()==13 and receipt.get("textures",[]).size()==39 and receipt.get("bytes")==1987895
 
@@ -202,7 +246,9 @@ func _run()->void:
         check(Preset.status_text(actor).ends_with("restauración no válida"),"corrupt restore not advertised")
         actor.set_meta(Preset.FLAG,saved)
         check(Preset.toggle(actor) and _state(actor)==base,"recovery restore")
-        rows.append({"faction":faction,"mixed_mask":mixed_mask,"atomic_rollback":rollback_count==Preset.BANKS.size() and reverse_ok,"warm_exact":failures==row_start,"manual_edit_restored":failures==row_start,"rollback_banks":rollback_count,"reverse_rollback":reverse_ok,"texture_sets":budget.get("atlases",[]).size(),"texture_count":budget.get("textures",[]).size(),"texture_bytes":budget.get("bytes",-1),"warm_texture_reuse":reuse})
+        check(Preset.toggle(actor) and _state(actor)==full,"activate for animation matrix")
+        var animated:Dictionary=_preset_animation_matrix(actor,inventory)
+        rows.append({"faction":faction,"animation":animated,"mixed_mask":mixed_mask,"atomic_rollback":rollback_count==Preset.BANKS.size() and reverse_ok,"warm_exact":failures==row_start,"manual_edit_restored":failures==row_start,"rollback_banks":rollback_count,"reverse_rollback":reverse_ok,"texture_sets":budget.get("atlases",[]).size(),"texture_count":budget.get("textures",[]).size(),"texture_bytes":budget.get("bytes",-1),"warm_texture_reuse":reuse})
         actor.free()
     var paired:Dictionary=await _preset_paired_resources(labels)
     root.size=Vector2i(1280,720)
