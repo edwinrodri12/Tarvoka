@@ -14,6 +14,19 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  authenticated-boundary:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned authentication QA dependencies
+        run: |
+          python3 -m venv /tmp/tarvoka-auth-venv
+          /tmp/tarvoka-auth-venv/bin/pip install -r backend/postgres/requirements-auth-qa.txt
+      - name: Validate Python authority, projection and signed identity boundary
+        run: |
+          cd backend/postgres
+          /tmp/tarvoka-auth-venv/bin/python -m unittest -v test_authority_worker test_godot_process_engine test_projection_worker test_projection_process test_match_service test_token_verifier
   joint:
     runs-on: ubuntu-22.04
     timeout-minutes: 12
