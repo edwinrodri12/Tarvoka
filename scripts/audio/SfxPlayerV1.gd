@@ -421,7 +421,10 @@ func _notification(what: int) -> void:
     if what==NOTIFICATION_APPLICATION_PAUSED:
         _suspended=true
         stop_all()
-    elif what==NOTIFICATION_APPLICATION_RESUMED:
+    elif what==NOTIFICATION_APPLICATION_RESUMED and _suspended:
+        # Receipts can be produced by a deferred scene callback even while
+        # suspended. Invalidate that epoch too, before accepting new actions.
+        stop_all()
         _suspended=false
 
 func stop_all() -> void:

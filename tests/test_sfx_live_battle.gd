@@ -203,10 +203,19 @@ func _run() -> void:
     # Application pause invalidates deferred board receipts even if the
     # same view is visible again before the deferred call gets its turn.
     board._route_sfx_receipt({"kind":"attack","id":"G11-H","role":"mlrs","effect":effect})
-    audio.stop_all()
-    check(board.claim_native_sfx(owner,"G11-H","attack","mlrs")==null,"stale receipt after epoch reset cannot claim")
+    var active_epoch: int=audio.scope_epoch()
+    audio.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+    check(audio.scope_epoch()!=active_epoch and audio._suspended,"real pause invalidates active audio epoch")
+    check(board.claim_native_sfx(owner,"G11-H","attack","mlrs")==null,"stale receipt after pause cannot claim")
+    # Simulate a scene callback queued while suspended and delivered after
+    # resume. A second epoch invalidation prevents its playback.
+    board._route_sfx_receipt({"kind":"attack","id":"G11-H","role":"mlrs","effect":effect})
+    var suspended_epoch: int=audio.scope_epoch()
+    audio.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+    check(not audio._suspended and audio.scope_epoch()!=suspended_epoch,"resume rejects suspended epoch")
+    check(board.claim_native_sfx(owner,"G11-H","attack","mlrs")==null,"receipt produced while suspended cannot claim")
     board._flush_sfx_receipts()
-    check(cues.is_empty() and audio._pending.is_empty(),"stale deferred board receipt is dropped")
+    check(cues.is_empty() and audio._pending.is_empty(),"both stale deferred board receipts are dropped")
     board._route_sfx_receipt({"kind":"attack","id":"G11-H","role":"mlrs","effect":effect})
     board._route_sfx_receipt({"kind":"attack","id":"G11-H","role":"mlrs","effect":effect})
     audio.connect("cue_requested",func(_cue: String):audio.stop_all(),CONNECT_ONE_SHOT)
