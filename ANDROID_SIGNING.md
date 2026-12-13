@@ -887,3 +887,36 @@ do not weaken gates or claim commercial readiness. No real release
 AAB or API36 runtime. All ten previously pending jobs preserved.
 Next inspect 49092293532 and prior x86, EGL, 4.6.3 and combined A08
 runs; retrieve actual receipts and resolve first proven blocker.
+
+
+### First actual API36 debug AAB produced unsigned — 13 December 2026
+
+Run 49092293532/job 151011330812 FAIL after Godot export, not an
+observed Gradle compilation failure. Independent artifact 16672541252
+SHA e550586f3fe906d3d5bfce1831b6885c8700b687c8ae152ef161b736f248abc0,
+16 entries, CRC intact. Official release archive SHA512 checks,
+exact 4.3 editor, six source pins, template/native preparation,
+SDK install, atlas and import all completed. Export log ends normally
+and aab.sha256 proves an output existed:
+59a79f6b2ef2719c6aa33b39b81d0c34f024b063b7f7d5e478f94c5542b152ba.
+However aab-jarsigner.txt explicitly reads "no manifest." and
+"jar is unsigned." The actual unsigned AAB was not uploaded on the
+failed job, so cannot independently inspect it or assert API36,
+native alignment or assets of its final bundle. Production patch empty.
+
+Reused exact independent JAR verifier from commercial branch
+(commit 48d205869a44e314da2b0bc01cd3d698f8759b1c, original blob
+2a6d23496989d6867f1a36f63c48572bc7edd7d7). Workflow fix
+7b98a41352beb86c1b23b583777a65a94cf808c6 (blob
+953833d4d471d7d0d048f5182d09bfba6e97a36b) signs explicitly with
+existing disposable key only when jarsigner reports unsigned, records
+pre/post hashes and requires actual independently pinned certificate
+and verified signed entries. Now independently pins the previously
+observed official inner android_source.zip SHA
+492ed16bfca85c03125be370e29670e07b457085fce6e06e9bbbca5edb0b556a.
+Local disposable synthetic archive signing command verified:
+unsigned recognized, jarsigner signs and verifies, original three
+payloads byte-identical. Not the actual lost CI AAB. New run
+49129607831 queued. All original subsequent bundletool, manifest,
+asset, native, universal alignment gates retained. No commercial key
+or production edits. Next inspect real AAB/universal receipts.
