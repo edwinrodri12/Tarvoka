@@ -1,0 +1,43 @@
+name: Online Android client QA
+on:
+  pull_request:
+    paths:
+      - 'scripts/online/Online*.gd'
+      - 'tests/test_online_android*.gd'
+      - 'tests/online_android_http_acceptance.py'
+      - '.github/workflows/online-android-client.yml'
+  workflow_dispatch:
+concurrency:
+  group: online-android-client-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  python-fixture:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tests/online_android_http_acceptance.py --self-test
+  native-client:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download official Godot 4.3
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --output /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Verify client protocol and state
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=5s 70s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_online_android_client.gd 2>&1 | tee /tmp/android-online.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/android-online.log; then exit 1; fi
+          grep -Fx 'PASS Android online client: routes, privacy, pagination, revision, retry and session isolation' /tmp/android-online.log
+      - name: Verify real local HTTPRequest, session renewal and exact replay
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=5s 100s python3 tests/online_android_http_acceptance.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --root . 2>&1 | tee /tmp/android-online-http.log
+          grep -Fx 'PASS Android online HTTP fixture: eight requests, one committed order and exact replay' /tmp/android-online-http.log
