@@ -37,8 +37,29 @@ function audit(source){
   let best=0;for(const [a,b,c] of triangles){const v0=sub(b,a),v1=sub(c,a),v2=[0,y-a[1],z-a[2]],det=v0[1]*v1[2]-v0[2]*v1[1];if(Math.abs(det)<1e-8)continue;
    const u=(v2[1]*v1[2]-v2[2]*v1[1])/det,v=(v0[1]*v2[2]-v0[2]*v2[1])/det;if(u>=-1e-5&&v>=-1e-5&&u+v<=1.00001)best=Math.max(best,a[0]+u*v0[0]+v*v1[0]);}return best;
  }
+ const canopyMatch=source.match(/const CANOPY:Array\[Vector4\]=\[([\s\S]*?)\]/);
+ const dividerMatch=source.match(/const CANOPY_DIVIDER:Array\[Vector4\]=\[([\s\S]*?)\]/);
+ assert(canopyMatch&&dividerMatch&&source.includes("_loft(CANOPY_DIVIDER,4,0.60)"),"actual canopy and trim source");
+ const canopy=stations(canopyMatch[1]),divider=stations(dividerMatch[1]),dividerTris=loft(divider,4,.60,0);
+ watertight(dividerTris);
+ function intersectionsY(x,z,triangles){
+   const hits=[];
+   for(const [a,b,c] of triangles){const v0=sub(b,a),v1=sub(c,a),v2=[x-a[0],0,z-a[2]],det=v0[0]*v1[2]-v0[2]*v1[0];
+    if(Math.abs(det)<1e-10)continue;
+    const u=(v2[0]*v1[2]-v2[2]*v1[0])/det,v=(v0[0]*v2[2]-v0[2]*v2[0])/det;
+    if(u>=-1e-7&&v>=-1e-7&&u+v<=1.0000001)hits.push(a[1]+u*v0[1]+v*v1[1]);}
+   return hits.sort((a,b)=>a-b);
+ }
  const topology=[];
  for(const n of [8,12,16]){
+  const canopyTris=loft(canopy,n,.78,0);watertight(canopyTris);
+  let trimEmbed=Infinity,trimVisible=Infinity;
+  for(let i=1;i<=200;i++)for(const x of [-.012,.005,.012]){
+   const z=-1.55+(.83*i/201),g=intersectionsY(x,z,canopyTris),t=intersectionsY(x,z,dividerTris);
+   assert(g.length>=2&&t.length>=2,"closed glass and trim ray intersections");
+   trimEmbed=Math.min(trimEmbed,g.at(-1)-t[0]);trimVisible=Math.min(trimVisible,t.at(-1)-g.at(-1));
+  }
+  assert(trimEmbed>0&&trimVisible>0,"windshield frame embedded and visible");
   const hull=loft(H,n,.60,4);watertight(hull);
   let minOuter=Infinity,maxInner=-Infinity;
   for(const [y,z,h,w] of [[1,-.08,.26,.69],[1.3,-.34,.19,.26],[1.3,.05,.19,.26],[.79,-.06,.038,.59],[.77,.44,.16,.22]]){
@@ -52,7 +73,7 @@ function audit(source){
    watertight(tris);
   }
   assert(minOuter>0&&maxInner<0,"surface-fitted panels");
-  topology.push({sides:n,hull_triangles:hull.length,min_outer:minOuter,max_inner:maxInner});
+  topology.push({sides:n,hull_triangles:hull.length,min_outer:minOuter,max_inner:maxInner,trim_embed:trimEmbed,trim_visible:trimVisible});
  }
  for(const n of [8,12]){watertight(loft(L,n,1,2));assert(L[2][0]-L[4][0]===.055,"recessed engine geometry");}
  const angle=number("RAMP_ANGLE"),first=number("RAMP_FIRST_TRAVEL"),second=number("RAMP_SECOND_TRAVEL");

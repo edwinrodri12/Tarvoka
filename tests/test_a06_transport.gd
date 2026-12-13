@@ -117,7 +117,26 @@ func livery_contract(actor:Node3D,faction:int,lod:int)->void:
             var expected:=Vector2(0.5-float(side)*(verts[i].z+0.08)/0.69,0.5-(verts[i].y-1.0)/0.26)
             check(uv[i].distance_to(expected)<0.0001,"readable nonmirrored livery")
 
+func y_intersections(mesh:Mesh,x:float,z:float)->PackedFloat32Array:
+    var ys:=PackedFloat32Array()
+    var faces:PackedVector3Array=mesh.get_faces()
+    for i in range(0,faces.size(),3):
+        var hit:Variant=Geometry3D.ray_intersects_triangle(Vector3(x,4.0,z),Vector3.DOWN,faces[i],faces[i+1],faces[i+2])
+        if hit is Vector3:ys.append(hit.y)
+    ys.sort()
+    return ys
+
 func mechanical_contract(actor:Node3D,lod:int)->void:
+    var visor:=actor.get_node("Airframe/CockpitVisor") as MeshInstance3D
+    var divider:=actor.get_node("Airframe/CockpitDivider") as MeshInstance3D
+    for i in range(1,41):
+        var z:float=lerpf(-1.55,-0.72,float(i)/41.0)
+        for x in [-0.012,0.005,0.012]:
+            var glass:=y_intersections(visor.mesh,x,z)
+            var trim:=y_intersections(divider.mesh,x,z)
+            check(glass.size()>=2 and trim.size()>=2,"closed windshield and mullion sections")
+            if glass.size()>=2 and trim.size()>=2:
+                check(trim[0]<glass[-1] and trim[-1]>glass[-1],"mullion embedded in glass surface")
     for side in [-1,1]:
         for name in ["Intake_%d"%side,"Exhaust_%d"%side]:
             var path:String="Airframe/"+name

@@ -15,6 +15,13 @@ const HULL:Array[Vector4]=[
     Vector4(0.91,1.01,0.57,0.46),Vector4(1.07,1.01,0.48,0.42),
     Vector4(1.07,1.00,0.37,0.31),Vector4(0.43,1.00,0.37,0.31),
     Vector4(-0.32,1.00,0.37,0.31),Vector4(-0.53,1.00,0.35,0.29)]
+const CANOPY:Array[Vector4]=[
+    Vector4(-1.57,1.10,0.20,0.12),Vector4(-1.32,1.24,0.46,0.22),
+    Vector4(-1.00,1.32,0.55,0.23),Vector4(-0.70,1.39,0.49,0.17)]
+# Closed narrow mullion, following the actual crest of the windshield.
+const CANOPY_DIVIDER:Array[Vector4]=[
+    Vector4(-1.55,1.2432,0.026,0.017),Vector4(-1.32,1.464,0.026,0.017),
+    Vector4(-1.00,1.554,0.026,0.017),Vector4(-0.72,1.5633333333,0.026,0.017)]
 static var _meshes:Dictionary={}
 static var _skin_texture:ImageTexture
 static var _livery_textures:Dictionary={}
@@ -53,10 +60,10 @@ static func _livery(faction:int)->ImageTexture:
     var crop:Image
     if emblem is AtlasTexture:
         var atlas:=emblem as AtlasTexture
-        var image:Image=atlas.atlas.get_image()
-        if image==null or image.is_empty():return null
-        if image.is_compressed() and image.decompress()!=OK:return null
-        crop=image.get_region(Rect2i(atlas.region))
+        var atlas_image:Image=atlas.atlas.get_image()
+        if atlas_image==null or atlas_image.is_empty():return null
+        if atlas_image.is_compressed() and atlas_image.decompress()!=OK:return null
+        crop=atlas_image.get_region(Rect2i(atlas.region))
     else:
         crop=emblem.get_image()
     if crop==null or crop.is_empty():return null
@@ -308,11 +315,8 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     root.set_meta(LIVERY,livery)
     var body:=_group(root,"Airframe")
     _part(body,"CargoMonocoque",_loft(HULL,sides,0.60,4),skin)
-    _part(body,"CockpitVisor",_loft([
-        Vector4(-1.57,1.10,0.20,0.12),Vector4(-1.32,1.24,0.46,0.22),
-        Vector4(-1.00,1.32,0.55,0.23),Vector4(-0.70,1.39,0.49,0.17)
-    ],sides,0.78),glass)
-    _box(body,"CockpitDivider",Vector3(0.045,0.055,0.66),Vector3(0,1.47,-1.05),trim,Vector3(-25,0,0))
+    _part(body,"CockpitVisor",_loft(CANOPY,sides,0.78),glass)
+    _part(body,"CockpitDivider",_loft(CANOPY_DIVIDER,4,0.60),trim)
     _part(body,"TailBoom",_loft([
         Vector4(0.65,1.52,0.26,0.20),Vector4(1.14,1.52,0.23,0.17),
         Vector4(2.05,1.55,0.14,0.12),Vector4(2.49,1.64,0.12,0.11)
