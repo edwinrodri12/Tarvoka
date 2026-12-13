@@ -1,5 +1,14 @@
 """Real Godot + PostgreSQL Workshop lifecycle on a fresh isolated QA database."""
 import argparse
+import http.client
+import json
+import time
+from unittest.mock import MagicMock
+from wsgiref.simple_server import make_server, WSGIRequestHandler
+
+import jwt
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import threading
@@ -10,6 +19,10 @@ from authority_worker import PostgresStore
 from map_admission import NativeMapValidator, canonical_map
 from test_map_admission import sample, raw
 from workshop_service import WorkshopService, WorkshopStore
+from workshop_http import WorkshopHTTP
+from http_adapter import MatchWSGI
+from match_service import MatchService
+from token_verifier import TokenVerifier
 
 RULESET = "godot-4.3-workshop-qa-v1"
 
@@ -101,7 +114,70 @@ def run(binary, root):
     assert service.status(author, racing)["status"] == "withdrawn"
     assert service.download(racing)["ok"] is False
     assert review(racing, "approve")["ok"] is False
+    assert_signed_http(store, validator, reviewer)
     print("PASS Workshop joint: real Godot admission, PostgreSQL moderation, pagination and concurrent withdrawal")
+    print("PASS Workshop signed HTTP: large upload, private owner list, approval, download and withdrawal")
+
+
+class QuietHandler(WSGIRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+def assert_signed_http(store, validator, reviewer):
+    ruleset = RULESET + "-http"
+    private = ec.generate_private_key(ec.SECP256R1())
+    public = private.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+    issuer = "https://auth.example.invalid/auth/v1"
+    verifier = TokenVerifier(issuer=issuer, audience="authenticated", public_keys={"qa":("ES256",public)})
+    owner, stranger, ident = [str(uuid.uuid4()) for _ in range(3)]
+    service = WorkshopService(store, validator, ruleset)
+    app = MatchWSGI(MatchService(MagicMock(),MagicMock(),verifier,ruleset), WorkshopHTTP(service,verifier))
+    doc = canonical_map(raw(sample(40,30)))[0]
+    assert len(doc)>4096
+    sub = "/v1/workshop/submissions/"+ident
+    catalogue = "/v1/workshop/maps"
+    own = "/v1/workshop/submissions"
+
+    def credential(actor):
+        now = int(time.time())
+        return jwt.encode({"iss":issuer,"aud":"authenticated","sub":actor,"role":"authenticated","iat":now-1,"exp":now+120},
+                          private,algorithm="ES256",headers={"kid":"qa"})
+
+    with make_server("127.0.0.1",0,app,handler_class=QuietHandler) as server:
+        worker=threading.Thread(target=server.serve_forever,daemon=True)
+        worker.start()
+        def request(method,path,actor,body=b""):
+            client=http.client.HTTPConnection("127.0.0.1",server.server_port,timeout=25)
+            try:
+                client.request(method,path,body,{"Authorization":"Bearer "+credential(actor),"Content-Type":"application/json"})
+                response=client.getresponse()
+                assert response.getheader("Cache-Control")=="no-store"
+                return response.status,json.loads(response.read())
+            finally:
+                client.close()
+        try:
+            status, receipt = request("POST",sub,owner,doc)
+            assert status==200 and receipt["status"]=="pending", (status,receipt)
+            assert request("GET",sub,stranger)[0]==404
+            assert request("GET",own,stranger)==(200,{"ok":True,"items":[],"next":None})
+            status,page=request("GET",own,owner)
+            assert status==200 and page["items"][0]["status"]=="pending" and page["items"][0]["id"]==ident
+            assert request("GET",catalogue,stranger)==(200,{"ok":True,"items":[],"next":None})
+            assert request("GET",catalogue+"/"+ident,stranger)[0]==404
+            assert reviewer._call("SELECT tarvoka_online.review_workshop_map(%s::uuid,%s)",(ident,"approve"))["status"]=="approved"
+            status, page=request("GET",catalogue,stranger)
+            assert status==200 and page["items"][0]["id"]==ident
+            assert request("GET",catalogue+"/"+ident,stranger)==(200,{"ok":True,"id":ident,"map_id":receipt["map_id"],"document":doc.decode()})
+            assert request("POST",sub+"/withdraw",stranger,b"{}")[0]==404
+            assert request("POST",sub+"/withdraw",owner,b"{}")[1]["status"]=="withdrawn"
+            assert request("GET",own,owner)[1]["items"][0]["status"]=="withdrawn"
+            assert request("GET",catalogue+"/"+ident,stranger)[0]==404
+        finally:
+            server.shutdown()
+            worker.join(5)
+        assert not worker.is_alive()
+
 
 
 if __name__ == "__main__":
