@@ -27,6 +27,30 @@ func state(actor:Node3D)->Dictionary:
         if actor.has_meta(key):meta[key]=actor.get_meta(key)
     return {"rows":rows,"meta":meta}
 
+# Independently compare decoded tangents on duplicate crown vertices.
+# Ignore the separate flat underside island and singular pole.
+func crown_continuity(actor:Node3D)->bool:
+    var part:MeshInstance3D=actor.find_child(Integral.Shell.LABELS[0],true,false) as MeshInstance3D
+    if not is_instance_valid(part) or not part.mesh is ArrayMesh:return false
+    var arrays:Array=part.mesh.surface_get_arrays(0)
+    var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+    var tangents:PackedFloat32Array=arrays[Mesh.ARRAY_TANGENT]
+    var bounds:AABB=part.mesh.get_aabb()
+    if vertices.size()*4!=tangents.size():return false
+    var seen:Dictionary={}
+    var pairs:int=0
+    for i in range(vertices.size()):
+        var p:Vector3=vertices[i]
+        var q:Vector3=p-bounds.get_center()
+        if absf(p.y-bounds.position.y)<1e-5 or Vector2(q.x,q.z).length_squared()<=1e-12:continue
+        var t:=Vector4(tangents[4*i],tangents[4*i+1],tangents[4*i+2],tangents[4*i+3])
+        if seen.has(p):
+            var previous:Vector4=seen[p]
+            if Vector3(t.x,t.y,t.z).dot(Vector3(previous.x,previous.y,previous.z))<.9999 or t.w!=previous.w:return false
+            pairs+=1
+        else:seen[p]=t
+    return pairs>=100
+
 func capture(view:SubViewport,label:String)->PackedByteArray:
     for i in range(3):
         await process_frame
@@ -128,6 +152,7 @@ func _run()->void:
         check(studio.call("_studio_apply_guard_entry","acabado-integral"),"integral entry")
         var active:Dictionary=Integral.evidence(actor)
         var current:Dictionary=studio.call("_guard_entry_evidence")
+        check(crown_continuity(actor),"continuous decoded crown tangents across shared vertices")
         check(not active.is_empty() and active.get("head_textures",0)>=8 and current.get("visible_meshes")==base.get("visible_meshes")-1 and current.get("transparent_surfaces")==0,"actual integrated geometry and maps")
         check(studio.model_root==actor and studio.preview==view and camera.global_transform==camera_pose and camera.size==zoom and Body.part_evidence(actor)==body,"same actor camera and twelve body layers")
         var live:Dictionary=state(actor)
