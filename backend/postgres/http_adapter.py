@@ -14,8 +14,9 @@ LENGTH = re.compile(r"(?:0|[1-9][0-9]{0,9})", re.ASCII)
 
 
 class MatchWSGI:
-    def __init__(self, service):
+    def __init__(self, service, workshop=None):
         self.service = service
+        self.workshop = workshop
 
     def __call__(self, environ, start_response):
         try:
@@ -43,6 +44,9 @@ class MatchWSGI:
     def dispatch(self, environ):
         method = environ.get("REQUEST_METHOD", "")
         target = environ.get("PATH_INFO", "")
+        workshop = self.workshop if type(target) is str and target.startswith("/v1/workshop/") else None
+        service = workshop if workshop is not None else self.service
+        limit = workshop.body_limit(method, target) if workshop is not None else MAX_BODY
         if environ.get("QUERY_STRING"):
             return failure(404, "not_found")
         if environ.get("HTTP_TRANSFER_ENCODING") or environ.get("HTTP_CONTENT_ENCODING"):
@@ -56,7 +60,7 @@ class MatchWSGI:
             return failure(400, "invalid_request")
         else:
             length = int(raw_length)
-        if length > MAX_BODY:
+        if length > limit:
             return failure(413, "invalid_request")
         if method == "POST":
             media = environ.get("CONTENT_TYPE", "")
@@ -68,4 +72,4 @@ class MatchWSGI:
         body = environ["wsgi.input"].read(length) if length else b""
         if type(body) is not bytes or len(body) != length:
             return failure(400, "invalid_request")
-        return self.service.handle(method, target, environ.get("HTTP_AUTHORIZATION"), body)
+        return service.handle(method, target, environ.get("HTTP_AUTHORIZATION"), body)
