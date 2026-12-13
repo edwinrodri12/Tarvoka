@@ -230,12 +230,14 @@ static func build(faction:int=-1,detail:int=13)->Node3D:
     var ramp:Node3D=ship.get_node("Rampa")
     # The actuated panel carries its own physical stiffeners; all remain
     # within the existing width and travel with the original hinge pivot.
+    # Embed .0025 into the structural plate and project .013 past the
+    # faction panel. Longitudinal and transverse ribs remain disjoint.
     for side in [-1,1]:
         var s:float=float(side)
-        Art._box(ramp,"RefuerzoExteriorV16_%d"%side,Vector3(s*0.405,-0.048,-0.34),Vector3(0.035,0.020,0.54),hardware)
+        Art._box(ramp,"RefuerzoExteriorV16_%d"%side,Vector3(s*0.405,-0.054,-0.34),Vector3(0.035,0.028,0.54),hardware)
     for i in range(3):
-        Art._box(ramp,"NervioExteriorV16_%d"%i,Vector3(0,-0.048,-0.14-0.20*i),Vector3(0.69,0.018,0.032),hardware)
-    Art._box(group,"EscalonServicio",Vector3(-0.36,0.535,0.506),Vector3(0.29,0.04,0.08),hardware)
+        Art._box(ramp,"NervioExteriorV16_%d"%i,Vector3(0,-0.054,-0.14-0.20*i),Vector3(0.770,0.028,0.032),hardware)
+    Art._box(group,"EscalonServicio",Vector3(-0.36,0.525,0.515),Vector3(0.29,0.04,0.09),hardware)
     Art._box(group,"MarcadorTecho",Vector3(0.13,1.359,0.86),Vector3(0.18,0.012,0.04),safety)
     root.set_meta("m07_finish_candidate","1.6-inspection")
     DamageFinish.apply(root)
