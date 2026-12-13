@@ -14,6 +14,7 @@ printf '%s\n' "$CYCLES" > "$OUT/requested-cycles.txt"
 collect() {
   adb logcat -d -v brief > "$ROOT/final-logcat.txt" 2>/dev/null || true
   adb shell dumpsys activity activities > "$ROOT/final-activities.txt" 2>/dev/null || true
+  adb logcat -d -b events -v brief > "$ROOT/final-events.txt" 2>/dev/null || true
 }
 trap collect EXIT
 # Network changes below are permitted only in this disposable CI emulator.
@@ -73,6 +74,49 @@ if [[ "$NETWORK_MODE" == offline ]]; then
     exit 1
   fi
 fi
+# Distinguish a foreign system ANR from a game fault. Never dismiss
+# dialogs or restart an app to manufacture a passing lifecycle.
+focus_dialog_guard() {
+  local file="$1" line
+  line=$(grep -E '^[[:space:]]*mCurrentFocus=' "$file" || true)
+  case "$line" in
+    *"Application Not Responding:"*|*"Application Error:"*)
+      if [[ "$line" == *"$PKG"* ]]; then
+        echo "TARVOKA_RUNTIME_FAILURE: $line" >&2
+      else
+        echo "EMULATOR_INFRASTRUCTURE_FAILURE: $line" >&2
+      fi
+      return 1 ;;
+  esac
+}
+# After boot/network changes allow the launcher window to settle. Three
+# identical non-null focus samples, not a blind fixed-delay workaround.
+preflight_focus() {
+  local attempt file line previous="" streak=0
+  for attempt in $(seq 1 15); do
+    file="$ROOT/preflight-focus-$(printf '%02d' "$attempt").txt"
+    adb shell dumpsys window displays > "$file"
+    if ! focus_dialog_guard "$file"; then
+      adb exec-out screencap -p > "$ROOT/preflight-focus-failure.png" || true
+      return 1
+    fi
+    line=$(grep -E '^[[:space:]]*mCurrentFocus=Window\{' "$file" || true)
+    if [[ -n "$line" && "$line" == "$previous" ]]; then
+      streak=$((streak + 1))
+    elif [[ -n "$line" ]]; then
+      streak=1
+    else
+      streak=0
+    fi
+    previous="$line"
+    if [[ "$streak" == 3 ]]; then return 0; fi
+    sleep 2
+  done
+  echo 'Emulator preflight focus never stabilized' >&2
+  adb exec-out screencap -p > "$ROOT/preflight-focus-failure.png" || true
+  return 1
+}
+preflight_focus
 adb logcat -c
 foreground() {
   local stage="$1" pid
@@ -91,9 +135,28 @@ launch() {
   foreground "$stage"
   # Android 13 DisplayContent reports mCurrentFocus in the displays dump,
   # not the windows-only dump. Preserve both views for forensic evidence.
-  adb shell dumpsys window displays > "$OUT/$stage-displays.txt"
+  local attempt focus_ready=0 expected_pid
+  expected_pid=$(cat "$OUT/$stage-pid.txt")
+  for attempt in $(seq 1 15); do
+    adb shell dumpsys window displays > "$OUT/$stage-displays.txt"
+    cp "$OUT/$stage-displays.txt" "$OUT/$stage-focus-attempt-$(printf '%02d' "$attempt").txt"
+    if ! focus_dialog_guard "$OUT/$stage-displays.txt"; then
+      adb shell dumpsys window windows > "$OUT/$stage-windows.txt" || true
+      adb exec-out screencap -p > "$OUT/$stage-focus-failure.png" || true
+      return 1
+    fi
+    [[ "$(adb shell pidof "$PKG" | tr -d '\r')" == "$expected_pid" ]] || {
+      echo "Process changed during launch focus wait: $stage" >&2
+      return 1
+    }
+    if grep -E '^[[:space:]]*mCurrentFocus=Window\{' "$OUT/$stage-displays.txt" | grep -F "$PKG/"; then
+      focus_ready=1
+      break
+    fi
+    sleep 2
+  done
   adb shell dumpsys window windows > "$OUT/$stage-windows.txt"
-  if ! grep -E '^[[:space:]]*mCurrentFocus=Window\{' "$OUT/$stage-displays.txt" | grep -F "$PKG/"; then
+  if [[ "$focus_ready" != 1 ]]; then
     adb exec-out screencap -p > "$OUT/$stage-focus-failure.png" || true
     echo "Game window focus not confirmed: $stage" >&2
     return 1
