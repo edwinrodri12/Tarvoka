@@ -228,6 +228,10 @@ static func collect(captured: Dictionary, after: Dictionary, scene: Node3D) -> D
         var hp := int(unit.get("hp",-1))
         var cell: Variant = unit.get("pos")
         if hp==0 and captured["kind"]=="attack" and cell==old["cell"] and hp<int(old["hp"]):
+            var rest: Variant=actor.get_meta("m02_rest_position")
+            if not rest is Vector3 or not rest.is_finite():
+                continue
+            actor.position=rest
             scene.remove_child(actor)
             result["wrecks"].append({"actor":actor,"cell":cell,"viewer":captured["viewer"],"unit_id":id,"faction":old["faction"]})
             continue
@@ -313,7 +317,7 @@ func play_wreck(entry: Dictionary) -> bool:
     if scene.has_node(NodePath("EfectoHundimientoM02_"+id)):
         return false
     actor.name="EfectoHundimientoM02_"+id
-    for key in ["cell","faction","selected","visual_layer",FLAG]:
+    for key in ["cell","faction","selected","visual_layer","m02_rest_position",FLAG]:
         if actor.has_meta(key):
             actor.remove_meta(key)
     actor.set_meta(WRECK,true)

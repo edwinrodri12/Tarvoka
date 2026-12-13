@@ -144,7 +144,12 @@ func _run() -> void:
     var lethal_event: Dictionary={"kind":"attack","unit_id":"a","result":{"valid":true,"state":defeated,"attacker_id":"a","defender_id":"b","damage":3,"counter_damage":0}}
     player_receipt=Actions.seal(captured,lethal_event,defeated)
     check(not player_receipt.is_empty(),"verified fatal exchange")
+    # A new confirmed defeat can interrupt a prior movement animation.
+    # The wreck must start at its authoritative destination, not mid-cell.
+    var canonical_wreck: Vector3=enemy.get_meta("m02_rest_position")
+    enemy.position=canonical_wreck+Vector3(-0.8,0,0)
     effects=Actions.consume(player_receipt,defeated,scene)
+    check(enemy.position.is_equal_approx(canonical_wreck),"wreck anchored to canonical cell")
     check(effects.get("actions",[]).size()==1 and not effects["actions"][0].get("counter",false),"defeated target does not fire")
     check(effects["wrecks"].size()==1 and scene.get_node_or_null("Unidad3D_b")==null,"detached actual defeated model")
     scene.free()

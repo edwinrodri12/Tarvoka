@@ -36,13 +36,13 @@ jobs:
           python3 - <<'PY'
           import json,os,hashlib
           from pathlib import Path
-          from PIL import Image
+          from PIL import Image, ImageChops
           p=Path('build/qa/m02-v1')
           r=json.loads((p/'receipt.json').read_text())
           assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
           assert len(r['variants'])==27
           assert {(v['lod'],v['faction']) for v in r['variants']}=={(l,f) for l in (6,8,13) for f in range(-1,8)}
-          expected={f'faction_{f}.png' for f in range(-1,8)}|{f'view_{v}.png' for v in range(6)}|{f'damage_{d}.png' for d in range(1,5)}|{'sinking.png','action_move.png','action_attack.png','action_impact.png'}
+          expected={f'faction_{f}.png' for f in range(-1,8)}|{f'view_{v}.png' for v in range(6)}|{f'damage_{d}.png' for d in range(1,5)}|{'sinking.png','action_move.png','action_attack.png','action_impact.png','reverse_damage_2.png','reverse_damage_3.png'}
           assert {f.name for f in p.glob('*.png')}==expected
           proof={}
           for name in sorted(expected):
@@ -53,6 +53,22 @@ jobs:
                   assert len(rgb.resize((160,120)).quantize(colors=64).getcolors())>=8
                   assert max(sum(channel[1:]) for channel in rgb.getextrema())>0
               proof[name]=hashlib.sha256(path.read_bytes()).hexdigest()
+          # An enabled effect can be fully occluded. Check actual rendered
+          # changes, not only node visibility or nonblank screenshots.
+          def compare(a,b,min_changed=35,min_warm=0):
+              with Image.open(p/a) as first, Image.open(p/b) as second:
+                  x,y=first.convert('RGB'),second.convert('RGB')
+                  changed=sum(1 for px in ImageChops.difference(x,y).getdata() if max(px)>=12)
+                  warm=sum(1 for old,new in zip(x.getdata(),y.getdata()) if max(abs(o-n) for o,n in zip(old,new))>=12 and new[0]>130 and new[0]>new[1]+20 and new[1]>new[2]+10)
+                  assert changed>=min_changed and warm>=min_warm,(a,b,changed,warm)
+                  return {'changed_pixels':changed,'warm_changed_pixels':warm}
+          damage_proof={
+              'D1':compare('faction_0.png','damage_1.png'),
+              'D2':compare('damage_1.png','damage_2.png'),
+              'D3':compare('damage_2.png','damage_3.png',35,20),
+              'D3_reverse':compare('reverse_damage_2.png','reverse_damage_3.png',35,20),
+          }
+          (p/'damage-pixels.json').write_text(json.dumps(damage_proof,indent=2))
           (p/'frames.json').write_text(json.dumps(proof,indent=2))
           PY
       - name: Real shared native Studio

@@ -226,6 +226,14 @@ func _run() -> void:
                     for stage in range(1,5):
                         Art.pose(actor,"idle",0.0,stage)
                         await capture("damage_%d"%stage)
+                    # Opposite viewing angle must also distinguish smoke and fire.
+                    camera.position=Vector3(-6,4.5,7)
+                    camera.look_at(Vector3(0,0.3,0))
+                    for stage in [2,3]:
+                        Art.pose(actor,"idle",0.0,stage)
+                        await capture("reverse_damage_%d"%stage)
+                    camera.position=Vector3(6,4.5,-7)
+                    camera.look_at(Vector3(0,0.3,0))
                     Art.pose(actor,"sink",0.7,4)
                     await capture("sinking")
             actor.free()

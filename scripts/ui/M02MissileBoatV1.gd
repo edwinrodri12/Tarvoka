@@ -1,7 +1,7 @@
 extends RefCounted
 ## M02 original fictional naval game model; all dimensions are artistic units.
 ## Independent candidate: no simulation rules or shared Studio changes.
-const REVISION: String = "1.2.1"
+const REVISION: String = "1.2.2"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const FLAG: String = "m02_art_revision"
 static var _meshes: Dictionary = {}
@@ -301,15 +301,25 @@ static func build(faction: int = -1, detail: int = 13) -> Node3D:
             _box(body,"SternGrip_%d"%i,Vector3(0,0.61,1.66+i*0.075),Vector3(0.43,0.025,0.035),dark)
         _rod(sensor,"Antenna",Vector3(0.12,0.76,0.02),0.018,0.42,steel,lod)
     var damage := _node(body,"Damage")
-    _box(damage,"Scorch",Vector3(0.23,0.57,0.60),Vector3(0.31,0.045,0.40),dark)
-    var smoke := _node(damage,"Smoke",Vector3(0.27,0.81,0.70))
+    # D1 must read from either side, not just as a hidden deck mark.
+    var scorch := _node(damage,"Scorch")
+    _box(scorch,"DeckMark",Vector3(0.23,0.57,0.60),Vector3(0.31,0.045,0.40),dark)
+    for side in [-1,1]:
+        var stain := _panel("scorch:%d:%d"%[lod,side],hull.mesh,side,Rect2(-0.30,0.16,0.48,0.13),3,2)
+        if stain!=null:
+            _part(scorch,"HullMark_%d"%side,stain,dark)
+    var smoke := _node(damage,"Smoke",Vector3(0,1.08,1.29))
     var smoke_mat := _mat(Color("#383c40"),0.0,1.0)
     _orb(smoke,"PuffA",Vector3(0,0.21,0),Vector3(0.36,0.48,0.34),smoke_mat,lod)
     _orb(smoke,"PuffB",Vector3(0.08,0.49,0.06),Vector3(0.43,0.48,0.40),smoke_mat,lod)
-    var flame := _orb(damage,"Fire",Vector3(0.26,0.82,0.70),Vector3(0.24,0.38,0.23),_mat(Color("#f28b36"),0.0,0.95),lod)
-    var flame_mat := flame.material_override as StandardMaterial3D
+    # D3 flames sit above the fictional equipment, with smoke offset aft.
+    # Two mirrored emitters keep the damaged state readable in 360 degrees.
+    var fire := _node(damage,"Fire",Vector3(0,0.95,1.01))
+    var flame_mat := _mat(Color("#f28b36"),0.0,0.95)
     flame_mat.emission_enabled = true
     flame_mat.emission = Color("#e85d23")
+    for side in [-1,1]:
+        _orb(fire,"Flame_%d"%side,Vector3(side*0.34,0.20,0),Vector3(0.24,0.42,0.23),flame_mat,lod)
     var flash := _orb(damage,"ActionFlash",Vector3(0,0.95,0.78),Vector3(0.18,0.18,0.18),flame_mat,lod)
     flash.visible = false
     # Water effects stay in actor space instead of inheriting hull roll or sinking.
@@ -363,9 +373,9 @@ static func pose(root: Node3D, action: String, progress: float, stage: int = 0) 
     sensor.rotation.y = 0.0
     damage.get_node("Scorch").visible = d>=1
     smoke.visible = d>=2
-    smoke.position = Vector3(0.27,0.81,0.70)
+    smoke.position = Vector3(0,1.08,1.29)
     fire.visible = d>=3
-    fire.scale = Vector3(0.24,0.38,0.23)
+    fire.scale = Vector3.ONE
     flash.visible = false
     flash.scale = Vector3(0.18,0.18,0.18)
     impact.visible = false
@@ -451,7 +461,7 @@ static func _damage_motion(smoke: Node3D, fire: Node3D, phase: float) -> void:
         puff_a.scale=Vector3(0.36,0.48,0.34)*(1.0+0.10*wave)
         puff_b.scale=Vector3(0.43,0.48,0.40)*(1.0+0.12*drift)
     if fire.visible:
-        fire.scale=Vector3(0.24,0.38*(1.0+0.12*wave),0.23)
+        fire.scale=Vector3(1.0,1.0+0.12*wave,1.0)
 
 static func animate_ambient(root: Node3D, phase: float) -> bool:
     if not has_model(root) or not is_finite(phase):

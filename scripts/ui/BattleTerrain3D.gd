@@ -2006,6 +2006,8 @@ static func _make_units(parent: Node3D,state: Dictionary,
         if role=="missile_boat" and M02Art.has_model(model):
             altitude=-0.02
         model.position = world_at(cell)+Vector3(0,height_at(cells,cell)+altitude,0)
+        if role=="missile_boat" and M02Art.has_model(model):
+            model.set_meta("m02_rest_position",model.position)
         # Infantry boots are not centered vehicle proxies. Keep their
         # approved geometry and rig, but align the actual sole triangles
         # to this public terrain fan. Fallbacks and water stay unchanged.
