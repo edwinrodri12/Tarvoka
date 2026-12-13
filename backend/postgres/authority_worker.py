@@ -119,3 +119,9 @@ class PostgresStore:
 
     def load(self, match_id, actor_id):
         return self._call("SELECT tarvoka_online.load_match_for_actor(%s::uuid,%s::uuid)", (match_id, actor_id))
+
+    def create_invitation(self, *args):
+        return self._call("SELECT tarvoka_online.create_invitation(%s::uuid,%s::uuid,%s::uuid,%s,%s,%s)", args)
+
+    def act_invitation(self, *args):
+        return self._call("SELECT tarvoka_online.act_invitation(%s::uuid,%s::uuid,%s)", args)
