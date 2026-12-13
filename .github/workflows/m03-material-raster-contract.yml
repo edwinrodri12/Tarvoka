@@ -4,6 +4,8 @@ on:
     paths:
       - 'tools/review_m03_material_delta.py'
       - 'tools/diagnose_m03_nonbox_coplanar.py'
+      - 'tools/diagnose_m03_physical_lod_matrix.py'
+      - 'tools/test_diagnose_m03_physical_lod_matrix.py'
       - 'tools/diagnose_m03_triangle_topology.py'
       - 'tools/test_diagnose_m03_triangle_topology.py'
       - 'tools/diagnose_m03_service_contact.py'
@@ -54,6 +56,8 @@ on:
     paths:
       - 'tools/review_m03_material_delta.py'
       - 'tools/diagnose_m03_nonbox_coplanar.py'
+      - 'tools/diagnose_m03_physical_lod_matrix.py'
+      - 'tools/test_diagnose_m03_physical_lod_matrix.py'
       - 'tools/diagnose_m03_triangle_topology.py'
       - 'tools/test_diagnose_m03_triangle_topology.py'
       - 'tools/diagnose_m03_service_contact.py'
@@ -150,3 +154,5 @@ jobs:
         run: python3 -B -m unittest discover -s tools -p 'test_review_m03_service_contact_archive.py' -v
       - name: Verify reusable real Android live board staging contract
         run: python3 -B -m unittest discover -s tools -p 'test_prepare_m03_android_live_board.py' -v
+      - name: Verify complete 288-state physical inventory contract
+        run: python3 -B -m unittest discover -s tools -p 'test_diagnose_m03_physical_lod_matrix.py' -v
