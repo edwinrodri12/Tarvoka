@@ -41,6 +41,27 @@ func verify_closed_panel(part: MeshInstance3D) -> void:
     for count in edges.values():
         check(count==2,"watertight fitted panel")
 
+# Project actual transformed mesh vertices onto the water plane. The
+# tapered crest is convex in this projection; never infer contact from AABBs.
+func foam_footprint(part: MeshInstance3D) -> PackedVector2Array:
+    var points:=PackedVector2Array()
+    for vertex in part.mesh.get_faces():
+        var p: Vector3=part.transform*vertex
+        points.append(Vector2(p.x,p.z))
+    var hull: PackedVector2Array=Geometry2D.convex_hull(points)
+    if hull.size()>1 and hull[0].is_equal_approx(hull[-1]):
+        hull.remove_at(hull.size()-1)
+    return hull
+
+func foam_intersection(a: MeshInstance3D,b: MeshInstance3D) -> float:
+    var area: float=0.0
+    for polygon in Geometry2D.intersect_polygons(foam_footprint(a),foam_footprint(b)):
+        var twice: float=0.0
+        for i in range(polygon.size()):
+            twice+=polygon[i].cross(polygon[(i+1)%polygon.size()])
+        area+=absf(twice)*0.5
+    return area
+
 func verify_naval_fx(actor: Node3D, baseline: Vector2i) -> void:
     var wake := actor.get_node("WaterFX/Wake") as Node3D
     var disturbance := actor.get_node("WaterFX/Disturbance") as Node3D
@@ -81,6 +102,8 @@ func verify_naval_fx(actor: Node3D, baseline: Vector2i) -> void:
                     check(a.transform.is_finite() and b.transform.is_finite(),"finite foam pose")
                     check(a.position.distance_to(b.position)<0.52,"nearby foam crests")
                     check((a.scale.z+b.scale.z)*0.5>b.position.distance_to(a.position),"overlapping foam length")
+                    if int(actor.get_meta("m02_faction"))==-1:
+                        check(foam_intersection(a as MeshInstance3D,b as MeshInstance3D)>0.005,"positive actual mesh footprint overlap")
             check(counts(actor)==baseline+Vector2i(8,384),"bounded animated hero wake")
     Art.pose(actor,"move",0.25,4)
     check(not wake.visible,"no wake on disabled hull")
@@ -96,7 +119,7 @@ func verify_naval_fx(actor: Node3D, baseline: Vector2i) -> void:
             var angle: float=TAU*float(i)/8.0
             var tangent:=Vector3(-sin(angle),0.0,1.65*cos(angle)).normalized()
             check(part.transform.basis.z.normalized().dot(tangent)>0.999,"foam follows ellipse tangent")
-            check(part.position.y==0.025,"foam remains on water surface")
+            check(is_equal_approx(part.position.y,0.025),"foam remains on water surface")
     Art.pose(actor,"sink",1.0,4)
     check(not disturbance.visible and body.position.y < -2.0,"sink completion")
     Art.pose(actor,"idle",0.0,0)
