@@ -110,6 +110,13 @@ func run()->void:
                             var v:Vector3=child.transform*point
                             tip=maxf(tip,Vector2(v.x,v.y).length())
                 check(tip<.125*cos(PI/float(16 if lod==13 else 12)),"visible rotor clears faceted opening")
+                var smoke:=ship.get_node("Dano/Humo") as Node3D
+                var flame:=ship.get_node("Dano/Fuego") as Node3D
+                closed((smoke.get_node("Penacho") as MeshInstance3D).mesh,116 if lod==13 else 76)
+                closed((flame.get_node("Lengua") as MeshInstance3D).mesh,92 if lod==13 else 60)
+                check(smoke.position==flame.position and absf(smoke.position.y-Art.surface_height(ship,smoke.position.x,smoke.position.z)+.006)<.00001,"shared anchored damage pivot")
+                for side in [-1,1]:
+                    closed((model.get_node("Estela/Espuma_%d"%side) as MeshInstance3D).mesh,36)
                 var hatch:=ship.get_node("EscotillaPopa") as MeshInstance3D
                 if lod==13:
                     for side in [-1,1]:
@@ -124,6 +131,8 @@ func run()->void:
             check((panel.material_override as StandardMaterial3D).albedo_color.is_equal_approx(Style.faction_color(faction)),"official faction pigment")
             var baseline:Dictionary=snapshot(model)
             check(Art.pose(model,"move",.25) and model.get_node("Estela").visible,"navigation wake")
+            var foam:=model.get_node("Estela") as Node3D
+            check(absf(foam.position.z+foam.scale.z*1.18-1.18)<.00001,"wake attachment preserved during animation")
             check(Art.pose(model,"scan",.25) and not model.get_node("Estela").visible,"sensor scan")
             for stage in range(5):
                 check(Art.set_damage(model,stage,.5),"damage transition")
