@@ -19,6 +19,7 @@ const GuardFaceReview = preload("res://scripts/ui/InfantryGuardFaceFinish.gd")
 const RoadShore = preload("res://scripts/ui/TerrainStudioRoadShore3D.gd")
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
 const A06Motion = preload("res://scripts/ui/A06BattleMotion.gd")
+const A06Batch = preload("res://scripts/ui/A06TacticalBatch.gd")
 const InfantryBarracks = preload("res://scripts/ui/InfantryBarracksBattle3D.gd")
 const ArmoredWorkshop = preload("res://scripts/ui/ArmoredWorkshopBattle3D.gd")
 const ArmoredWorkshopLOD = preload("res://scripts/ui/ArmoredWorkshopBattleLOD.gd")
@@ -1768,6 +1769,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
     var bomber_visible := 0
     var transport_visible := 0
     var transport_lod8 := 0
+    var transport_batches := 0
     var hidden_enemies := 0
     var player: int = viewer
     for unit in state.get("units",[]):
@@ -1844,6 +1846,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 var transport_hp:int=int(unit.get("hp",0))
                 var transport_stage:int=0 if transport_hp>=7 else (1 if transport_hp>=5 else (2 if transport_hp>=3 else 3))
                 Models.A06Transport.pose(model,"idle",0.0,transport_stage)
+                transport_batches+=A06Batch.apply(model)
         elif role=="patrol":
             var patrol_faction: int = FactionIdentity.index_for(
                 FactionIdentity.key_for(state,faction))
@@ -2045,7 +2048,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
         "guard_array_reused":guard_arrays["hits"],
         "fighter_visible":fighter_visible,"fighter_lod8":fighter_lod8,
         "bomber_visible":bomber_visible,"bomber_lod8":bomber_lod8,
-        "a06_visible":transport_visible,"a06_lod8":transport_lod8,
+        "a06_visible":transport_visible,"a06_lod8":transport_lod8,"a06_draw_slots_saved":transport_batches,
         "hidden_enemies":hidden_enemies}
 
 # Build only from already-sanitized public cells. One conforming overlay

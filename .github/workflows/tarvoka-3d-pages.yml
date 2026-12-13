@@ -58,6 +58,7 @@ on:
       - "scripts/ui/A08ProductionArt.gd"
       - "scripts/ui/A06TransportHelicopterV1.gd"
       - "scripts/ui/A06BattleMotion.gd"
+      - "scripts/ui/A06TacticalBatch.gd"
       - "scripts/ui/A06BattleReceipts.gd"
       - "tests/test_a06_transport.gd"
       - "tools/test_a06_mechanical_contract.cjs"
@@ -412,6 +413,7 @@ on:
       - "scripts/ui/A08ProductionArt.gd"
       - "scripts/ui/A06TransportHelicopterV1.gd"
       - "scripts/ui/A06BattleMotion.gd"
+      - "scripts/ui/A06TacticalBatch.gd"
       - "scripts/ui/A06BattleReceipts.gd"
       - "tests/test_a06_transport.gd"
       - "tools/test_a06_mechanical_contract.cjs"
@@ -740,6 +742,8 @@ jobs:
           copy_infantry_dependency UnitModels3D.gd A06TransportHelicopterV1.gd
           copy_infantry_dependency BastionStudioAdapter.gd A06TransportHelicopterV1.gd
           copy_infantry_dependency BattleTerrain3D.gd A06BattleMotion.gd
+          copy_infantry_dependency BattleTerrain3D.gd A06TacticalBatch.gd
+          copy_infantry_dependency A06TacticalBatch.gd A06TransportHelicopterV1.gd
           copy_infantry_dependency Battle3DMapView.gd A06BattleReceipts.gd
           copy_infantry_dependency A06BattleReceipts.gd A06BattleMotion.gd
           copy_infantry_dependency A06BattleMotion.gd A06TransportHelicopterV1.gd
@@ -752,7 +756,7 @@ jobs:
             grep -Fq 'A06Transport.build' scripts/ui/UnitModels3D.gd
             grep -Fq 'A06PreviewArt' scripts/ui/BastionStudioAdapter.gd
             sha256sum scripts/ui/A06TransportHelicopterV1.gd tests/test_a06_transport.gd tools/test_a06_mechanical_contract.cjs > /tmp/tarvoka-a06-model.sha256
-            for file in scripts/ui/A06BattleMotion.gd scripts/ui/A06BattleReceipts.gd; do
+            for file in scripts/ui/A06BattleMotion.gd scripts/ui/A06BattleReceipts.gd scripts/ui/A06TacticalBatch.gd; do
               if test -s "$file"; then
                 cmp -s "hq-android-v15/$file" "$file"
                 sha256sum "$file" >> /tmp/tarvoka-a06-model.sha256

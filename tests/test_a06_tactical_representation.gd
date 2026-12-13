@@ -8,6 +8,7 @@ const Arsenal=preload("res://scripts/core/ModernArsenal.gd")
 const Identity=preload("res://scripts/ui/FactionIdentity.gd")
 const Art=preload("res://scripts/ui/A06TransportHelicopterV1.gd")
 const Motion=preload("res://scripts/ui/A06BattleMotion.gd")
+const Batch=preload("res://scripts/ui/A06TacticalBatch.gd")
 var failures:int=0
 
 func _initialize()->void:
@@ -52,6 +53,7 @@ func verify_actor(actor:Node3D,lod:int,hp:int,art_faction:int,cell:Vector2i,sele
     check(actor.get_meta("a06_faction")==art_faction and actor.get_meta("selected")==selected,"actor metadata")
     check(actor.get_meta("cell")==cell and actor.get_meta("visual_layer")=="air","real cell and air layer")
     check(actor.scale.is_equal_approx(Vector3.ONE*0.38),"bounded scale")
+    check(int(actor.get_meta(Batch.FLAG,0))>=15,"real rigid draw-slot reduction")
     var paint:=actor.get_meta(Art.PAINT) as StandardMaterial3D
     check(paint!=null and paint.albedo_color.is_equal_approx(Art._enamel(art_faction)),"actual enamel from selected faction")
     var livery:=actor.get_meta(Art.LIVERY) as StandardMaterial3D
@@ -98,6 +100,7 @@ func _run()->void:
     var stats:Dictionary=scene.get_meta("render_stats",{}).get("units",{})
     check(stats.get("a06_visible")==11 and stats.get("a06_lod8")==8,"eleven real helicopters and eight detail slots")
     check(read_model(scene,"dead")==null,"dead unit not rendered")
+    check(int(stats.get("a06_draw_slots_saved",0))>=11*15,"fleet rigid draw-slot reduction")
     for i in range(10):
         verify_actor(read_model(scene,"T%d"%i),8 if i<8 else 6,health[i],Identity.index_for("dominio_turquesa"),Vector2i(i,2),i==0)
     verify_actor(read_model(scene,"enemy"),6,9,Identity.index_for("confederacion_solar"),Vector2i(9,6),false)
