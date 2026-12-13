@@ -1,9 +1,9 @@
 name: TARVOKA A08 production release native and live battle
 on:
   push:
-    branches: ['release/a08-v1-11-0-20261212']
+    branches: ['release/a08-v1-11-0-20261212', 'release/a08-v1110-integration-20261212']
   pull_request:
-    paths: ['scripts/ui/A08ProductionArt.gd','scripts/ui/UnitModels3D.gd','scripts/ui/BastionStudioAdapter.gd','tests/test_a08_production.gd','.github/workflows/a08-production.yml']
+    paths: ['scripts/ui/A08ProductionArt.gd','scripts/ui/UnitModels3D.gd','scripts/ui/BastionStudioAdapter.gd','tests/test_a08_production.gd','tests/test_a08_live_battle_actions.gd','tools/review_a08_production.py','.github/workflows/a08-production.yml']
 permissions:
   contents: read
 jobs:
