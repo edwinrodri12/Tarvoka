@@ -1,0 +1,58 @@
+name: TARVOKA A08 integral physical latches Studio
+on:
+  push:
+    branches: ['art/a08-integral-latches-studio-20261212']
+    paths: ['scripts/ui/A08*.gd','scripts/ui/BastionStudioAdapter.gd','tests/test_a08*.gd','tools/review_a08*.py','.github/workflows/a08-integral-latches-studio.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Native opt-in, rollback and exact legacy regression
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
+          out=build/qa/a08-integral-latches-studio
+          mkdir -p "$out"
+          sha256sum scripts/ui/A08*.gd scripts/ui/BastionStudioAdapter.gd scripts/ui/UnitModels3D.gd scripts/ui/APCClosedTiresV25.gd scripts/ui/InfantryGuard*.gd scenes/UnitArtStudioWeb.tscn tests/test_a08*.gd tests/test_guard*.gd tools/review_a08*.py > "$out/source.sha256"
+          timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          for script in test_a08_integral_latches_studio test_a08_wing_latch_geometry test_a08_integral_dorsal_studio test_a08_integral_airframe_studio test_a08_twelve_native_studio test_guard_mask_studio_modes; do
+            timeout 600s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/$script.gd" 2>&1 | tee "$out/$script.log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/$script.log"; then exit 1; fi
+          done
+          grep -F 'PASS A08 INTEGRAL LATCHES STUDIO' "$out/test_a08_integral_latches_studio.log"
+          grep -F 'PASS A08 WING LATCH GEOMETRY' "$out/test_a08_wing_latch_geometry.log"
+          grep -F 'PASS A08 INTEGRAL DORSAL STUDIO' "$out/test_a08_integral_dorsal_studio.log"
+          grep -F 'PASS A08 INTEGRAL AIRFRAME STUDIO' "$out/test_a08_integral_airframe_studio.log"
+          grep -F 'PASS A08 TWELVE NATIVE STUDIO' "$out/test_a08_twelve_native_studio.log"
+          grep -F 'PASS GUARD MASK STUDIO MODES' "$out/test_guard_mask_studio_modes.log"
+          sha256sum -c "$out/source.sha256"
+          /usr/bin/python3 tools/review_a08_wing_latch_geometry.py --self-test
+          /usr/bin/python3 tools/review_a08_wing_latch_geometry.py
+          /usr/bin/python3 tools/review_a08_integral_latches_studio.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a08-integral-latches-studio
+          path: |
+            build/qa/a08-integral-latches-studio/
+            build/qa/a08-wing-latch-geometry/
+            build/qa/a08-integral-dorsal-studio/
+            build/qa/a08-integral-airframe-studio/
+            build/qa/a08-twelve-native-studio/
+            build/qa/guard-mask-studio-modes/
+          retention-days: 14
