@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import io
 import json
+import re
 from pathlib import Path
 import zipfile
 
@@ -20,6 +21,8 @@ def require(condition, message):
 
 
 def archive(path, expected_sha, source):
+    require(re.fullmatch(r'[0-9a-f]{64}', expected_sha) is not None, 'invalid expected archive SHA256')
+    require(re.fullmatch(r'[0-9a-f]{40}', source) is not None, 'invalid expected source commit')
     actual = hashlib.sha256(Path(path).read_bytes()).hexdigest()
     require(actual == expected_sha, 'archive SHA256 mismatch')
     with zipfile.ZipFile(path) as z:
@@ -29,6 +32,9 @@ def archive(path, expected_sha, source):
         prefix = matches[0].removesuffix('receipt.json')
         receipt = json.loads(z.read(matches[0]))
         require(receipt['source_commit'] == source and type(receipt['failures']) is int and receipt['failures'] == 0, 'receipt source or failure count')
+        require(all(type(v['lod']) is int and type(v['faction']) is int and
+                    isinstance(v['reference'], str) and re.fullmatch(r'[0-9a-f]{64}', v['reference'])
+                    for v in receipt['variants']), 'invalid variant key or geometry digest')
         rows = {(v['lod'], v['faction']): v for v in receipt['variants']}
         require(len(receipt['variants']) == 27 and set(rows) == KEYS, 'variant inventory')
         require(receipt['final'] == receipt['approved'], 'within-run camera/metric mismatch')
@@ -42,6 +48,7 @@ def archive(path, expected_sha, source):
                 with Image.open(io.BytesIO(z.read(n))) as img:
                     require(img.format == 'PNG' and img.size == (966, 720), 'unexpected raster format/size')
                     require(img.size == (views[angle]['width'], views[angle]['height']), 'raster/receipt size mismatch')
+                    require(img.mode == 'RGBA', 'unexpected native PNG channel format')
                     rgba = img.convert('RGBA')
                     require(rgba.getcolors(32) is None, 'blank or low-detail raster')
                     images[tag, angle] = rgba
@@ -92,6 +99,13 @@ def compare(baseline, candidate, *, report_only=False):
     return report
 
 
+def evidence_identity(archive_sha, bundle):
+    receipt, _, images = bundle
+    return {'archive_sha256': archive_sha, 'source_commit': receipt['source_commit'],
+            'rgba_sha256': {tag: {angle: hashlib.sha256(images[tag, angle].tobytes()).hexdigest()
+                                  for angle in ANGLES} for tag in ('final', 'approved', 'bastion')}}
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('baseline', type=Path)
@@ -103,6 +117,8 @@ def main():
     baseline = archive(a.baseline, BASE_SHA256, BASE_COMMIT)
     candidate = archive(a.candidate, a.candidate_sha256, a.candidate_commit)
     report = compare(baseline, candidate, report_only=True)
+    report['evidence'] = {'baseline': evidence_identity(BASE_SHA256, baseline),
+                          'candidate': evidence_identity(a.candidate_sha256, candidate)}
     a.output.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
     if not report['contract_passed']:
         p.exit(1, 'FAIL A08 cross-archive raster contract; full seven-angle report saved\n')
