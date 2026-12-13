@@ -671,3 +671,88 @@ queued. Main independently advanced to 21e0b7f9 through four new
 lifecycle diagnostic files, with no overlap with the previous
 A08/Android combined candidate. Existing ten CI jobs were queued
 at initial inspection. No production edits by this session.
+
+
+### Complete install-time delivery contract and real subprocess integration — 13 December 2026
+
+Strengthened the commercial gate itself, not just the later universal
+APK comparison. Android documents install-time asset delivery:
+https://developer.android.com/guide/playcore/asset-delivery
+and local testing:
+https://developer.android.com/guide/playcore/asset-delivery/test.
+TARVOKA's narrow Godot 4.3 policy expects exactly base and installTime
+module manifests, unconditional install-time delivery, no removable
+game pack or explicit exclusion from fusing, correct package identity,
+and all actual project entry assets. A new sorted canonical inventory
+SHA256 binds the exact flattened resource bytes and counts to the
+static AAB receipt, combined receipt and independent verifier, then
+to the generated universal APK. The static gate now obtains the
+installTime manifest through the same pinned bundletool invocation.
+An older receipt without game_delivery intentionally no longer
+qualifies; rerun the actual gate. Do not infer actual delivery from
+a receipt or substitute synthetic XML for real bundletool.
+
+Implementation and evidence:
+- 02437927 / 724d8a81: audit_android_bundle_delivery.py and five tests.
+  Exact blobs dd8643ecefeb71eee3781385b42eddf4aec1f090 and
+  78fed1fe910aa40943e0cfb0d2a015c6d047be52.
+- 4ceb8087 / 34982f68: static release candidate includes new delivery
+  policy and reuses existing strict JSON hooks. Final blob
+  62c1973028f0849f5aacf2fbcde7ff514d57f8d4; updated static tests
+  0237c2b5 blob 64b5553bed2ac273e0b709def7ffcf6b9d7c1f30.
+- 7af6575c / 262d9bed: typed delivery receipt requirements and tests.
+  Blobs 3ae2898c795685977ad873743942480dc3fabca7 and
+  a2e1114b5e5a03b5dfaf457aedc82d7a3e1aa99b.
+- 4e229b91 / 8f7a6e49: universal asset inventory cross-binding and
+  rejection of mismatch; blobs b41eff10bd11855274cde5dba29caff4f729357a
+  and 74664ceff65a49aa9c280da80b6dd9db8f380dbd.
+- 0d81e020: static ELF/ZIP check no longer imports cryptography via the
+  unrelated APK signature analyzer (blob 1e6275190e082004f2b93b1f4257d94365e6e3c8).
+  2fa16bd1 / be4c486a: preflight pins the relevant new source
+  dependencies and drops the now unused image/signature analyzers
+  (final blob c4642c6cbb620e328e528274cfa55d18890e0ebb).
+  Python standard library plus JDK17+ and pinned real bundletool
+  suffice for this specific release transaction; other QA tools can
+  still need Pillow/cryptography.
+- d0f3613f: independent execution verifier now propagates the game
+  asset digest required by the universal gate (blob
+  917ff4a26f10f7780ee042cb7677ed593ff3da6e).
+- 5039df7b: new three-method actual subprocess/signature integration
+  test, blob 5ac0e572a9c13c43ffc538d8be45dbba10d5df19.
+
+All 12 modified/new code and test blobs verified against exact local
+git hash-object, plus unchanged VerifyAabUploadSignature.java blob
+2a6d23496989d6867f1a36f63c48572bc7edd7d7. 52/52 local unittest
+methods PASS with python -S and python -S -O (standard-library-only
+environment), ten new methods versus the preceding 42 relevant
+static/alignment/receipt/universal methods. JDK21 local runtime,
+fixture jar compiled with --release 17. Real subprocess integration
+uses disposable RSA-2048 PKCS12 key, actual jarsigner, exact Java
+verification source and actual Python gate/binder/receipt verifier.
+Fixture bundletool is explicitly FAKE: it returns fixture XML/config,
+does not decode Android protobuf, cannot establish real AAB validity.
+A valid synthetic signed archive yields four complete receipts
+and nine verified signed payloads, four game assets. Signed on-demand
+pack, extra unsigned asset and wrong certificate fail, no output
+directory published. The integration found and fixed the missing
+asset digest propagation in the independent verifier.
+
+Replayed the actual historical ARM64 APK 16665752338: correct
+commercial FAIL (target34, debuggable, 4 KiB native, not AAB).
+All 1234 actual assets, 6147559 bytes in a synthetic installTime
+archive, produce identical canonical inventory digest to the APK:
+cef4d8a7259e7861260f1425012f9413e8acf01188895e63c5dd52e2cb98c489.
+This replay is not an actual bundletool conversion.
+
+Main concurrently advanced to c912df61d8864227d70da8399719b1d2eb1cb3a4
+(26 paths since 44745272 including four independent lifecycle
+diagnostic files and M07 V1.6 inspection Studio integration).
+File overlap with the 26bc33fe combined Android/A08 candidate
+is empty. No art edits or production merge by this session.
+All eleven pending CI jobs remain queued: 49092293532 (API36),
+49091360033 (A08 combined), 49090110178 (x86 pair), 49089569368
+(4.6.3 export), two 49085897370 EGL variants and five 49086979345
+lifecycle jobs. Preserve exact existing runs; no additional build
+triggered. Resume by inspecting actual artifacts and reconciling
+latest main after the old-tree certification. No real commercial
+AAB, SDK, Android device or release key available locally.
