@@ -55,8 +55,9 @@ def audit(root, source):
     hashes, reports = {}, []
     seen = {'body': set(), 'integral': set(), 'closeup': set()}
     for i, row in enumerate(rows):
-        need(exact_fields(row, {'body_textures': 39, 'parts': 8, 'visible_meshes': 67}) and type(row.get('head_textures')) is int and row['head_textures'] in (8, 11), 'resource inventory')
+        need(exact_fields(row, {'body_textures': 39, 'parts': 11, 'visible_meshes': 67, 'lower_triangles': 364}) and type(row.get('head_textures')) is int and row['head_textures'] in (8, 11), 'resource inventory')
         need(exact_fields(row, {'base_triangles': 5720}) and type(row.get('triangles')) is int and 5720 < row['triangles'] <= 6500, 'inspection triangle budget')
+        need(type(row.get('lower_original_triangles')) is int and row['lower_original_triangles'] > 284 and row['triangles'] == 6400-row['lower_original_triangles']+364, 'exact lower armor triangle delta')
         need(exact_fields(row, {'prior_mask': 0 if i % 2 == 0 else 2048}) and row.get('exact_restore') is True and row.get('warm_exact') is True, 'selection restoration')
         def load(name):
             file = root / f'f{i}_{name}.png'

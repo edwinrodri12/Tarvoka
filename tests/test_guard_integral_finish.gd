@@ -111,11 +111,11 @@ func _run()->void:
         if faction==0:
             # Manual composition is visually valid but has no integral owner.
             var manual_base:Dictionary=state(actor)
-            check(Integral.Head.select(actor,true) and Integral.Shell.select(actor,true) and Integral.Helmet.select(actor,true) and Integral.Ear.select(actor,true) and Integral.Lens.select(actor,true),"assemble independent complete head")
+            check(Integral.Head.select(actor,true) and Integral.Shell.select(actor,true) and Integral.Helmet.select(actor,true) and Integral.Ear.select(actor,true) and Integral.Lens.select(actor,true) and Integral.LowerArmor.select(actor,true),"assemble independent complete head")
             var manual:Dictionary=state(actor)
             check(not Integral.evidence(actor).is_empty() and not actor.has_meta(Integral.FLAG),"manual finish without owner")
             check(not Integral.apply(actor) and not Integral.restore(actor) and state(actor)==manual,"unowned finish rejected without mutation")
-            check(Integral.Lens.select(actor,false) and Integral.Ear.select(actor,false) and Integral.Helmet.select(actor,false) and Integral.Head.select(actor,false) and Integral.Shell.select(actor,false),"independent manual restore")
+            check(Integral.LowerArmor.select(actor,false) and Integral.Lens.select(actor,false) and Integral.Ear.select(actor,false) and Integral.Helmet.select(actor,false) and Integral.Head.select(actor,false) and Integral.Shell.select(actor,false),"independent manual restore")
             check(state(actor)["rows"]==manual_base["rows"] and actor.get_meta(Body.FLAG)==manual_base["meta"][Body.FLAG],"manual restoration preserves prior body owner")
             manual={};manual_base={}
         var body:Dictionary=Body.part_evidence(actor)
@@ -128,7 +128,7 @@ func _run()->void:
         check(studio.call("_studio_apply_guard_entry","acabado-integral"),"integral entry")
         var active:Dictionary=Integral.evidence(actor)
         var current:Dictionary=studio.call("_guard_entry_evidence")
-        check(current.get("visible_triangles")==6400 and base.get("visible_triangles")==5720,"crown32 exact 6400-triangle inspection budget")
+        check(active.get("lower_triangles")==364 and int(active.get("lower_original_triangles",0))>284 and current.get("visible_triangles")==6400-int(active.get("lower_original_triangles",0))+364 and int(current.get("visible_triangles",0))<=6500 and base.get("visible_triangles")==5720,"exact crown32 plus lower armor inspection budget")
         check(not active.is_empty() and active.get("head_textures",0)>=8 and current.get("visible_meshes")==base.get("visible_meshes")-1 and current.get("transparent_surfaces")==0,"actual integrated geometry and maps")
         check(studio.model_root==actor and studio.preview==view and camera.global_transform==camera_pose and camera.size==zoom and Body.part_evidence(actor)==body,"same actor camera and twelve body layers")
         var live:Dictionary=state(actor)
@@ -147,6 +147,14 @@ func _run()->void:
             check(not Integral.restore(actor) and state(actor)==malformed,"late restore rollback on substituted helmet")
             helmet.material_override=mat
             check(state(actor)==live,"negative controls leave original integral state")
+            malformed={}
+            var cheek:MeshInstance3D=actor.find_child(Integral.LowerArmor.LABELS[0],true,false) as MeshInstance3D
+            var coat:Material=cheek.material_override
+            cheek.material_override=coat.duplicate()
+            malformed=state(actor)
+            check(Integral.evidence(actor).is_empty() and not Integral.restore(actor) and state(actor)==malformed,"lower armor substituted coat rejected")
+            cheek.material_override=coat
+            check(state(actor)==live,"lower armor negative control leaves original state")
             malformed={}
         region=region.merge(head_region(actor,camera,view.size))
         check(region.has_area(),"projected head region")
@@ -169,7 +177,7 @@ func _run()->void:
         var close_region:Rect2i=head_region(actor,camera,view.size)
         var focus:Dictionary={"same_actor":studio.model_root==actor and studio.preview==view and studio.camera==camera,"same_resources":Integral.evidence(actor)==active and state(actor)["rows"]==live["rows"],"focus_active":bool(studio.get("_guard_face_focus")),"body_camera_size":zoom,"camera_size":camera.size,"head_bbox":[close_region.position.x,close_region.position.y,close_region.end.x,close_region.end.y]}
         check(focus["same_actor"] and focus["same_resources"] and focus["focus_active"] and camera.size>0.0 and camera.size<zoom and close_region.get_area()>region.get_area(),"real same-actor closeup magnification")
-        rows.append({"faction":faction,"body_textures":body.get("unique_textures"),"head_textures":active.get("head_textures"),"base_triangles":base.get("visible_triangles"),"triangles":current.get("visible_triangles"),"visible_meshes":current.get("visible_meshes"),"parts":active.get("parts",[]).size(),"prior_mask":prior_mask,"exact_restore":restored==original,"warm_exact":warm==candidate,"head_bbox":[region.position.x,region.position.y,region.end.x,region.end.y],"closeup":focus})
+        rows.append({"faction":faction,"body_textures":body.get("unique_textures"),"head_textures":active.get("head_textures"),"base_triangles":base.get("visible_triangles"),"triangles":current.get("visible_triangles"),"visible_meshes":current.get("visible_meshes"),"parts":active.get("parts",[]).size(),"lower_triangles":active.get("lower_triangles"),"lower_original_triangles":active.get("lower_original_triangles"),"prior_mask":prior_mask,"exact_restore":restored==original,"warm_exact":warm==candidate,"head_bbox":[region.position.x,region.position.y,region.end.x,region.end.y],"closeup":focus})
         studio.call("_infantry_review_focus",false)
         check(not bool(studio.get("_guard_face_focus")) and studio.model_root==actor and camera.global_transform.is_equal_approx(camera_pose) and is_equal_approx(camera.size,zoom) and is_equal_approx(actor.rotation_degrees.y,before_focus_yaw) and Integral.evidence(actor)==active,"closeup releases original camera and actor resources")
         before={};live={};retired.append(weakref(actor))

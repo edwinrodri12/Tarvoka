@@ -14,7 +14,7 @@ class IntegralAuditTests(unittest.TestCase):
         self.root = Path(tmp.name); self.source = 'a'*40
         self.r = {'source_commit': self.source, 'failures': 0, 'retired': 8, 'retained': 0, 'rows': []}
         for i in range(8):
-            self.r['rows'].append(dict(faction=i, body_textures=39, head_textures=8, parts=8, visible_meshes=67, base_triangles=5720, triangles=6200, prior_mask=0 if i%2==0 else 2048, exact_restore=True, warm_exact=True, head_bbox=[20,20,60,60], closeup=dict(same_actor=True, same_resources=True, focus_active=True, body_camera_size=2.0, camera_size=0.5, head_bbox=[20,10,120,110])))
+            self.r['rows'].append(dict(faction=i, body_textures=39, head_textures=8, parts=11, visible_meshes=67, lower_triangles=364, lower_original_triangles=480, base_triangles=5720, triangles=6284, prior_mask=0 if i%2==0 else 2048, exact_restore=True, warm_exact=True, head_bbox=[20,20,60,60], closeup=dict(same_actor=True, same_resources=True, focus_active=True, body_camera_size=2.0, camera_size=0.5, head_bbox=[20,10,120,110])))
             a = Image.new('RGBA', (160,120), (30,40,50,255))
             for j in range(64): a.putpixel((j,0),(j,i,100,255))
             b = a.copy(); b.paste((220,20,30,255),(30,30,40,40))

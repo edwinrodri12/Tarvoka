@@ -9,13 +9,14 @@ const Shell=preload("res://scripts/ui/InfantryGuardShellComparison.gd")
 const Helmet=preload("res://scripts/ui/InfantryGuardHelmetPanelReview.gd")
 const Ear=preload("res://scripts/ui/InfantryGuardEarPanelReview.gd")
 const Lens=preload("res://scripts/ui/InfantryGuardVisorLaminateReview.gd")
+const LowerArmor=preload("res://scripts/ui/InfantryGuardIntegralLowerArmorReview.gd")
 const Jaw=preload("res://scripts/ui/InfantryGuardJawReview.gd")
 const Mask=preload("res://scripts/ui/InfantryGuardLowerMaskReview.gd")
 const Modes=preload("res://scripts/ui/InfantryGuardMaskStudioModes.gd")
 # Only scalar ownership/selection metadata persists; no resource snapshots.
 const FLAG:String="tarvoka_guard_integral_selection"
-const HEAD_FLAGS:Array[String]=[Head.Curved.FLAG,Head.Ear.FLAG,Shell.Shell.FLAG,Shell.Collar.FLAG,Helmet.FLAG,Ear.FLAG,Lens.FLAG]
-const HEAD_BANKS:Array[String]=[Head.BANK,Shell.BANK,Helmet.BANK,Ear.BANK,Lens.BANK]
+const HEAD_FLAGS:Array[String]=[Head.Curved.FLAG,Head.Ear.FLAG,Shell.Shell.FLAG,Shell.Collar.FLAG,Helmet.FLAG,Ear.FLAG,Lens.FLAG,LowerArmor.FLAG]
+const HEAD_BANKS:Array[String]=[Head.BANK,Shell.BANK,Helmet.BANK,Ear.BANK,Lens.BANK,LowerArmor.BANK]
 
 static func eligible(actor:Node3D)->bool:
     return Body._eligible(actor) and not actor.has_meta(Jaw.FLAG) and not actor.has_meta(Mask.FLAG) and Modes.mode(actor)==0
@@ -61,11 +62,14 @@ static func evidence(actor:Node3D)->Dictionary:
             for tex in [mat.albedo_texture,mat.roughness_texture,mat.normal_texture]:
                 if tex!=null:textures[tex.get_instance_id()]=true
         rows.append({"name":names[i],"triangles":expected[i],"visible":part.visible,"mesh":str(part.mesh.get_instance_id()),"material":str(mat.get_instance_id())})
+    var lower:Dictionary=LowerArmor.evidence(actor)
+    if lower.is_empty():return {}
+    rows.append_array(lower["parts"])
     var body:Dictionary=Body.part_evidence(actor)
     if body.get("parts",[]).size()!=29 or body.get("unique_textures")!=39 or textures.size() not in [8,11]:return {}
     for row in body["parts"]:
         if row.get("opaque")!=true:return {}
-    return {"actor":str(actor.get_instance_id()),"body_mask":Body.FULL,"body_textures":39,"head_textures":textures.size(),"parts":rows}
+    return {"actor":str(actor.get_instance_id()),"body_mask":Body.FULL,"body_textures":39,"head_textures":textures.size(),"parts":rows,"lower_original_triangles":lower["original_triangles"],"lower_triangles":lower["triangles"]}
 
 static func _valid_mask(value:Variant)->bool:
     return typeof(value)==TYPE_INT and value>=0 and value<=Body.FULL and ((value&(1<<6))==0 or (value&1)!=0)
@@ -105,7 +109,8 @@ static func restore(actor:Node3D)->bool:
     var prior:Dictionary=Body._snapshot(actor)
     var head_meta:Dictionary=_head_snapshot(actor)
     var ok:bool=true
-    if actor.has_meta(Lens.FLAG):ok=Lens.select(actor,false)
+    if actor.has_meta(LowerArmor.FLAG):ok=LowerArmor.select(actor,false)
+    if ok and actor.has_meta(Lens.FLAG):ok=Lens.select(actor,false)
     if ok and actor.has_meta(Ear.FLAG):ok=Ear.select(actor,false)
     if ok and actor.has_meta(Helmet.FLAG):ok=Helmet.select(actor,false)
     if ok and Head.active(actor):ok=Head.select(actor,false)
@@ -148,6 +153,7 @@ static func apply(actor:Node3D)->bool:
     if ok:ok=Helmet.select(actor,true)
     if ok:ok=Ear.select(actor,true)
     if ok:ok=Lens.select(actor,true)
+    if ok:ok=LowerArmor.select(actor,true)
     if ok:ok=not evidence(actor).is_empty()
     if ok:
         actor.set_meta(FLAG,{"actor":actor.get_instance_id(),"mask":mask,"body":body_receipt})
