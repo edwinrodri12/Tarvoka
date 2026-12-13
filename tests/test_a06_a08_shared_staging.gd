@@ -43,6 +43,10 @@ func transport_valid(studio:Control,actor:Node3D,lod:int,damage:int)->void:
     var cam:=studio.get("camera") as Camera3D
     check(is_equal_approx(cam.near,0.5) and is_equal_approx(cam.far,24.0),"A06 clip range")
     owners(studio,true,false)
+    var entry:Dictionary=studio.call("_a06_entry_evidence")
+    check(entry.get("role")=="transport_heli" and entry.get("same_selector")==true and entry.get("candidate")==true,"real A06 entry evidence")
+    check(entry.get("lod")==lod and entry.get("stage")==damage and entry.get("transparent")==0 and entry.get("depth_ok")==true and entry.get("inside_frame")==true,"actual public visual facts")
+    check(entry.get("factions")==8 and entry.get("damage_states")==5 and int(entry.get("triangles",0))>0,"real inventory")
     var label:=studio.get("detail_label") as Label
     check(label.text.contains("A06 V1 EN REVISIÓN"),"A06 honest candidate label")
     var specs:Array=studio.call("_studio_animation_specs","transport_heli")
@@ -53,6 +57,7 @@ func bomber_valid(studio:Control,actor:Node3D,lod:int)->void:
     if not is_instance_valid(actor):return
     check(actor.get_meta("a08_lod")==lod and actor.has_meta(A08.FLAG)==(lod==13),"A08 correct art tier")
     check((studio.get("detail_label") as Label).text.contains("V"+A08.RELEASE+" FINAL"),"A08 final label preserved")
+    check((studio.call("_a06_entry_evidence") as Dictionary).is_empty() and (studio.call("_a06_web_controls_snapshot") as Dictionary).is_empty(),"no stale A06 receipt on A08")
     var e:Dictionary=studio.call("_a08_entry_evidence")
     check(e.get("production")==A08.evidence(actor) and not e.has("review"),"A08 production receipt")
     owners(studio,false,true)
@@ -91,8 +96,15 @@ func _run()->void:
         studio.call("_studio_run_animation","damage_2")
         transport_valid(studio,actor,lod,2)
         studio.call("_studio_run_animation","damage_0")
+        studio.call("_studio_select_tab",0)
+        await process_frame
+        var before:Dictionary=studio.call("_a06_web_controls_snapshot")
+        check(before.get("role")=="transport_heli" and before.get("buttons",{}).has("a06_load"),"actual native animation button receipt")
         studio.call("_studio_run_animation","a06_load")
         check(studio.get("_a06_tween")!=null,"active A06 load animation")
+        studio.call("_a06_tick",0.5,actor,"load",0)
+        var after:Dictionary=studio.call("_a06_web_controls_snapshot")
+        check(after["last"]["serial"]==before["last"]["serial"]+1 and after["last"]["action"]=="a06_load" and after["last"]["peak_ramp"]>2.0 and after["state"]["ramp"]>2.0,"native ramp telemetry")
         var saved_transport:=weakref(actor)
         actor=await select_role(studio,"bomber")
         bomber_valid(studio,actor,lod)

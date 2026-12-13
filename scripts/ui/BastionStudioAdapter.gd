@@ -11,6 +11,7 @@ var _a06_tween:Tween
 var _a06_camera_owned:bool=false
 var _a06_camera_saved:Dictionary={}
 var _a06_control_clock:float=0.0
+var _a06_entry_pending:bool=false
 var _a06_control_last:String=""
 var _a06_action_serial:int=0
 var _a06_last_action:String=""
@@ -9914,7 +9915,15 @@ func _a06_entry_evidence()->Dictionary:
         "model_holder":_guard_control_full_rect(model_holder)}
 
 func _a06_publish_entry()->void:
-    if OS.has_feature("web") and _a06_active_model():
+    if not OS.has_feature("web") or _a06_entry_pending:return
+    _a06_entry_pending=true
+    _a06_finish_entry.call_deferred()
+
+func _a06_finish_entry()->void:
+    await get_tree().process_frame
+    await get_tree().process_frame
+    _a06_entry_pending=false
+    if OS.has_feature("web"):
         JavaScriptBridge.eval("window.__tarvokaA06Entry="+JSON.stringify(_a06_entry_evidence()),true)
 
 func _a06_web_controls_snapshot()->Dictionary:
