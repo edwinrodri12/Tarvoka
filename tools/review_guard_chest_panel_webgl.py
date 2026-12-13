@@ -9,13 +9,13 @@ KEYS=('guard_chest_panel_sha256','guard_visor_laminate_sha256','guard_ear_panel_
 INDEPENDENT_KEYS={'lower_body_review','shell_review','head_review','helmet_panel','ear_panel','visor_laminate','mask_studio_mode','mask_surface_review','armor_finish','pack_finish'}
 def check_independent(o,actor):
     require(set(o)==INDEPENDENT_KEYS,'missing independent layer')
-    for key,counts in (('lower_body_review',[44]*5),('shell_review',[320,176,264]),('head_review',[112,112,160,160,12])):
+    for key,counts in (('lower_body_review',[44]*5),('shell_review',[896,176,264]),('head_review',[112,112,160,160,12])):
         layer=o[key];parts=layer['parts']
         require(layer['active'] is True and [p['triangles'] for p in parts]==counts and len({p['name'] for p in parts})==len(parts),'invalid independent '+key)
         require(all(resource(p['mesh_id']) and resource(p['material_id']) and p['opaque'] is True and p['visible'] is (key!='head_review' or j<4) for j,p in enumerate(parts)),'invalid independent resources '+key)
     hp=o['head_review']['parts'];shell=o['shell_review']['parts'][0];helmet=o['helmet_panel'];ears=o['ear_panel'];visor=o['visor_laminate']
     require(all(q['active'] is True and q['actor']==actor for q in (helmet,ears,visor)) and o['mask_studio_mode']['mode']=='original','layer prerequisites')
-    require(helmet['triangles']==320 and helmet['normal_map'] is True and helmet['mesh_id']==shell['mesh_id'] and helmet['material_id']==shell['material_id'],'helmet resource mismatch')
+    require(helmet['triangles']==896 and helmet['normal_map'] is True and helmet['mesh_id']==shell['mesh_id'] and helmet['material_id']==shell['material_id'],'helmet resource mismatch')
     require(len(ears['parts'])==2 and all(p['triangles']==160 and p['normal_map'] is True and p['mesh_id']==hp[j+2]['mesh_id'] and p['material_id']==hp[j+2]['material_id'] for j,p in enumerate(ears['parts'])),'ear resource mismatch')
     require(visor['triangles']==112 and all(visor[k] is True for k in ('albedo_map','roughness_map','reflection_hidden')) and visor['mesh_id']==hp[1]['mesh_id'] and visor['material_id']==hp[1]['material_id'],'visor resource mismatch')
     armor=o['armor_finish']['parts'];pack=o['pack_finish']
