@@ -95,6 +95,9 @@ func _run() -> void:
     check(not audio.play_cue("rifle").is_empty(),"fresh effect after resume")
     audio.stop_all()
     check(AudioServer.get_bus_count()>=3 and not AudioServer.is_bus_mute(fx) and not AudioServer.is_bus_mute(env),"independent buses survive")
+    # Separate native M02 counter-launch ownership must not alter the
+    # historical primary/target routes or unclaimed counter fallback.
+    _check_counter_receipts(audio)
     var folder: String=ProjectSettings.globalize_path("res://qa_sfx_wavs")
     check(DirAccess.make_dir_recursive_absolute(folder)==OK,"WAV proof output")
     var count: int=0
@@ -126,6 +129,57 @@ func _run() -> void:
     await _check_active_owner_removal()
     print("SFX isolated core: %d cues; failures=%d" % [count,failures])
     quit(1 if failures else 0)
+
+func _check_counter_receipts(audio: Player) -> void:
+    var reverse: Dictionary={"origin":Vector2i(1,1),"target":Vector2i(2,1),"attacker_role":"tank","defender_role":"missile_boat","damage":2,"counter_damage":3}
+    audio.stop_all()
+    requested.clear()
+    started.clear()
+    audio.play_receipt(reverse,false,0.16,false,false,false,false,true)
+    check(requested==["tank_cannon"],"separate counter claim preserves primary report")
+    audio._process(0.17)
+    check(requested==["tank_cannon","explosion_heavy"],"counter claim preserves primary impact")
+    audio._process(0.82)
+    check(requested.size()==2,"no early reverse damage or duplicate counter launch")
+    audio._process(0.02)
+    check(requested==["tank_cannon","explosion_heavy","explosion_light"],"unclaimed reverse impact remains after nominal native flash")
+    check(started==requested,"all counter fallback requests reach actual native mixer")
+    audio.stop_all()
+    requested.clear()
+    started.clear()
+    audio.play_receipt(reverse,true,0.40,true,false,false,true,true)
+    audio._process(2.0)
+    check(requested.is_empty(),"independent accepted native primary, primary hit, counter launch and reverse hit")
+    audio.stop_all()
+    requested.clear()
+    audio.play_receipt(reverse)
+    audio._process(1.0)
+    check(requested==["tank_cannon","explosion_heavy","missile","explosion_light"],"unclaimed M02 counter keeps original complete exchange")
+    audio.stop_all()
+    requested.clear()
+    var hidden: Dictionary=reverse.duplicate()
+    hidden["origin"]=Vector2i(-1,-1)
+    hidden["attacker_role"]=""
+    audio.play_receipt(hidden,false,0.16,false,false,false,false,true)
+    audio._process(2.0)
+    check(requested==["impact_metal"],"hidden origin never adds counter report or reverse impact")
+    audio.stop_all()
+    requested.clear()
+    var unsupported: Dictionary=reverse.duplicate()
+    unsupported["defender_role"]="corvette"
+    audio.play_receipt(unsupported,false,0.16,false,false,false,false,true)
+    audio._process(1.0)
+    check(requested==["tank_cannon","explosion_heavy","naval_cannon","explosion_heavy"],"counter flag does not suppress other roles")
+    audio.stop_all()
+    requested.clear()
+    var dead: Dictionary=reverse.duplicate()
+    dead["destroyed"]=true
+    audio.play_receipt(dead,false,0.16,false,false,false,false,true)
+    audio._process(1.0)
+    check(requested.has("missile"),"invalid claim cannot suppress generic fallback")
+    audio.stop_all()
+    requested.clear()
+    started.clear()
 
 # A real scene can disappear during an active burst, without explicitly
 # invoking stop_all. Prove native playback objects retire, not just nodes.
