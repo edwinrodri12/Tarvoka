@@ -125,7 +125,7 @@ static func apply(root:Node3D)->void:
         for i in range(5):
             var eye:MeshInstance3D=finish.get_node("AnclajePuente_%d_%d"%[side,i])
             eye.mesh=_eye()
-            eye.position.y=0.545
+            eye.position.y=0.544
             eye.material_override=steel
         # Twin fixed annular ducts surround, but do not touch, the original
         # rotor pivot or any blade at any phase. Real inner wall, no alpha.
