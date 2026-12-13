@@ -21,6 +21,8 @@ on:
       - 'tests/test_sfx_m02_studio.gd'
       - 'tests/test_sfx_a08_payload.gd'
       - 'tests/capture_sfx_a08_payload.gd'
+      - 'tools/sfx_movie_contract.py'
+      - 'tools/test_sfx_movie_contract.py'
       - 'scripts/ui/A08PayloadImpact3D.gd'
       - 'scripts/ui/G11BattleActionsV29.gd'
       - 'scripts/ui/G13BattleActionsV70.gd'
@@ -230,7 +232,9 @@ jobs:
           chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
           /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --editor --import --quit
       - name: Media audit positive and negative regression fixtures
-        run: python3 tools/test_audit_sfx_movies.py
+        run: |
+          python3 tools/test_audit_sfx_movies.py
+          python3 tools/test_sfx_movie_contract.py
       - name: Capture actual Studio frames and mixer
         shell: bash
         env:
@@ -255,7 +259,7 @@ jobs:
       - name: Audit decoded media and recorded marker windows
         run: |
           set -euo pipefail
-          python3 tools/audit_sfx_movies.py qa_sfx_movies --output qa_sfx_movies/media-audit.json
+          python3 tools/audit_sfx_movies.py qa_sfx_movies --output qa_sfx_movies/media-audit.json --contract studio
           python3 -c 'import json; d=json.load(open("qa_sfx_movies/media-audit.json")); assert d["clip_count"]==18, d["clip_count"]'
       - name: Upload native audiovisual review clips
         if: always()
@@ -303,7 +307,7 @@ jobs:
       - name: Audit decoded media and recorded marker windows
         run: |
           set -euo pipefail
-          python3 tools/audit_sfx_movies.py qa_sfx_movies --output qa_sfx_movies/media-audit.json
+          python3 tools/audit_sfx_movies.py qa_sfx_movies --output qa_sfx_movies/media-audit.json --contract wreck
           python3 -c 'import json; d=json.load(open("qa_sfx_movies/media-audit.json")); assert d["clip_count"]==6, d["clip_count"]'
       - name: Capture actual A08 player and AI payloads
         shell: bash
@@ -315,7 +319,7 @@ jobs:
           for action in player_payload ai_payload; do
             bash tools/capture_sfx_clip.sh /tmp/Godot_v4.3-stable_linux.x86_64 bomber "$action" "payload/bomber_$action" res://tests/capture_sfx_a08_payload.gd
           done
-          python3 tools/audit_sfx_movies.py qa_sfx_movies/payload --output qa_sfx_movies/payload/media-audit.json
+          python3 tools/audit_sfx_movies.py qa_sfx_movies/payload --output qa_sfx_movies/payload/media-audit.json --contract a08-payload
           python3 -c 'import json; d=json.load(open("qa_sfx_movies/payload/media-audit.json")); assert {r["name"] for r in d["clips"]}=={"bomber_player_payload","bomber_ai_payload"}; assert all([m["cue"] for m in r["markers"]]==["explosion_light"] for r in d["clips"])'
       - name: Upload actual A08 payload evidence
         if: always()

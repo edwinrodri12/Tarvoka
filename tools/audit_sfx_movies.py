@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+from sfx_movie_contract import CONTRACTS, validate
 
 THRESHOLD = 10 ** (-55 / 20)
 ONSET_TOLERANCE = 0.12  # 3.6 frames at 30fps, includes encoding/envelope
@@ -46,7 +47,9 @@ def audit(movie, log):
         raise ValueError('invalid decoded PCM')
     levels = [max(abs(v) for v in samples[i:i+channels]) for i in range(0, len(samples), channels)]
     active = [i for i, value in enumerate(levels) if value > THRESHOLD]
-    text = log.read_text(encoding='utf-8')
+    log_bytes = log.read_bytes()
+    text = log_bytes.decode('utf-8')
+    completion = re.findall(r'^PASS native SFX capture:.*$', text, re.M)
     markers = re.findall(r'^SFX_CAPTURE_EVENTS (\[.*\])$', text, re.M)
     events = json.loads(markers[0]) if len(markers) == 1 else []
     errors = []
@@ -90,7 +93,8 @@ def audit(movie, log):
             'first_audible_s': None if onset is None else round(onset, 4),
             'last_audible_s': None if end is None else round(end, 4),
             'first_marker_offset_ms': None if first_offset is None else round(first_offset*1000, 1),
-            'markers': checked, 'errors': errors}
+            'log_sha256': hashlib.sha256(log_bytes).hexdigest(),
+            'native_pass_lines': completion, 'markers': checked, 'errors': errors}
 
 
 def audit_zip(path):
@@ -125,6 +129,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('inputs', nargs='+', type=Path, help='artifact ZIP or directory with paired MP4/log files')
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--contract', choices=tuple(CONTRACTS), help='require exact native clip identities and cue order')
     args = parser.parse_args()
     rows = []
     for path in args.inputs:
@@ -134,13 +139,17 @@ def main():
             rows.extend(audit_zip(path))
     if not rows or len({row['name'] for row in rows}) != len(rows):
         raise ValueError('empty audit or duplicate clip names')
-    report = {'schema': 1, 'threshold_dbfs': -55, 'onset_tolerance_ms': 120,
-              'clip_count': len(rows), 'failed': sum(bool(r['errors']) for r in rows),
+    inventory_errors = validate(rows, args.contract) if args.contract else []
+    report = {'schema': 2, 'threshold_dbfs': -55, 'onset_tolerance_ms': 120,
+              'contract': args.contract, 'inventory_errors': inventory_errors,
+              'clip_count': len(rows), 'failed': sum(bool(r['errors']) for r in rows) + len(inventory_errors),
               'note': 'First onset is measured; overlapping marker windows cannot isolate cue identity. APC has no bank markers by design.',
               'clips': rows}
     args.output.write_text(json.dumps(report, indent=2)+'\n', encoding='utf-8')
     for r in rows:
         print(r['name'], r['peak_dbfs'], r['first_marker_offset_ms'], r['errors'])
+    for error in inventory_errors:
+        print(error)
     print(f"SFX movie audit: {len(rows)} clips; failures={report['failed']}")
     return bool(report['failed'])
 
