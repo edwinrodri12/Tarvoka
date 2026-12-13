@@ -81,6 +81,7 @@ var _mouse_dragged: bool = false
 var _live_board: Control = null
 var _m07_ai_receipt: Dictionary = {}
 var _m03_ai_receipt: Dictionary = {}
+var _m02_ai_receipt: Dictionary = {}
 var _a08_ai_receipt: Dictionary = {}
 var _a08_move_receipt: Dictionary = {}
 var _order_quote: Dictionary = {}
@@ -513,6 +514,30 @@ func _play_m03_effects(effects:Dictionary)->void:
                 _cursor.hide()
                 break
 
+func _disconnect_m02_ai_events() -> void:
+    _m02_ai_receipt.clear()
+    if is_instance_valid(_live_board) and _live_board.has_signal("tactical_action_committed") and _live_board.is_connected("tactical_action_committed",_record_m02_ai_action):
+        _live_board.disconnect("tactical_action_committed",_record_m02_ai_action)
+
+func _record_m02_ai_action(event: Dictionary) -> void:
+    _m02_ai_receipt.clear()
+    if not _m07_detailed_ai_active():
+        return
+    var result: Variant=event.get("result")
+    if not result is Dictionary or result.get("valid")!=true or not result.get("state") is Dictionary:
+        return
+    var after: Dictionary=result["state"]
+    var kind: String=str(event.get("kind",""))
+    if kind not in ["move","attack"] or not is_same(after,_current_state()) or after.get("terrain")!=_state_snapshot.get("terrain") or after.get("faction")!=1 or result.get("action")!=kind:
+        return
+    var order: Dictionary={"kind":kind,"unit_id":event.get("unit_id","")}
+    if kind=="move":
+        order["cell"]=result.get("destination")
+    else:
+        order["target_id"]=result.get("defender_id","")
+    var captured: Dictionary=M02Actions.capture(_scene,_state_snapshot,order,_viewing_side,true)
+    _m02_ai_receipt=M02Actions.seal_ai(captured,event,after)
+
 func _disconnect_m07_ai_events() -> void:
     _m07_ai_receipt={}
     if is_instance_valid(_live_board) and _live_board.has_signal("tactical_action_committed") and _live_board.is_connected("tactical_action_committed",_record_m07_ai_attack):
@@ -693,6 +718,7 @@ func sync_live_battle(sync_key: int) -> void:
             _a08_move_receipt.clear()
             _m07_ai_receipt={}
             _m03_ai_receipt={}
+            _m02_ai_receipt.clear()
             return
         if int(current.get("winner",-1)) != -1:
             close_view()
@@ -708,6 +734,7 @@ func sync_live_battle(sync_key: int) -> void:
             a08_pre_hp[id]=a08_ai[id]["hp"]
         var a08_wrecks:Array[Dictionary]=_take_a08_confirmed_wrecks(a08_ai,a08_pre_hp)
         var m03_effects:Dictionary=CorvetteReceipts.collect(_m03_ai_receipt,_scene,current,Terrain.CELL,_m07_detailed_ai_active())
+        var m02_effects:Dictionary=M02Actions.consume_ai(_m02_ai_receipt,current,_scene,_m07_detailed_ai_active())
         var m07_ai: Dictionary=_consume_m07_ai_attack(current)
         var effects: Dictionary={"hits":[],"wrecks":[]}
         if not m07_ai.is_empty():
@@ -720,6 +747,7 @@ func sync_live_battle(sync_key: int) -> void:
         if not m07_ai.is_empty():
             _play_m07_results(m07_ai,effects)
         _play_m03_effects(m03_effects)
+        _play_m02_effects(m02_effects)
         CampPlayback.play(_live_board,_scene,_viewing_side,camp_receipt)
         return
     _camp_ai_receipt={}
@@ -727,6 +755,7 @@ func sync_live_battle(sync_key: int) -> void:
     _a08_move_receipt.clear()
     _m07_ai_receipt={}
     _m03_ai_receipt={}
+    _m02_ai_receipt.clear()
     if refresh_controls:
         _update_order_ui()
     else:
@@ -951,6 +980,7 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     _disconnect_a08_ai_events()
     _disconnect_m07_ai_events()
     _disconnect_m03_ai_events()
+    _disconnect_m02_ai_events()
     _disconnect_camp_ai()
     _live_board = null
     _live_sync_key = null
@@ -1064,6 +1094,8 @@ func open_from_board(board: Control, show_ranges: bool = true) -> bool:
         board.connect("tactical_action_committed",_record_m07_ai_attack)
     if board.has_signal("tactical_action_committed") and not board.is_connected("tactical_action_committed",_record_m03_ai_action):
         board.connect("tactical_action_committed",_record_m03_ai_action)
+    if board.has_signal("tactical_action_committed") and not board.is_connected("tactical_action_committed",_record_m02_ai_action):
+        board.connect("tactical_action_committed",_record_m02_ai_action)
     if board.has_signal("tactical_action_committed") and not board.is_connected("tactical_action_committed",_on_camp_board_action):
         board.connect("tactical_action_committed",_on_camp_board_action)
     _live_sync_key = null
@@ -1486,7 +1518,8 @@ func _play_m07_results(captured: Dictionary, effects: Dictionary) -> void:
 # Only confirmed public M02 participants are handed to this visual controller.
 func _play_m02_effects(effects: Dictionary) -> void:
     var actions: Node=null
-    if is_instance_valid(_scene) and is_instance_valid(_live_board):
+    # A refresh may have closed or switched the live board.
+    if is_instance_valid(_scene) and is_instance_valid(_live_board) and is_same(effects.get("after"),_current_state()):
         actions=_scene.get_node_or_null("M02_AccionesBatalla")
         if actions==null and not effects.get("wrecks",[]).is_empty():
             actions=M02Actions.new()
@@ -2192,6 +2225,7 @@ func close_view(restore_map_focus: bool = true) -> void:
     _disconnect_a08_ai_events()
     _disconnect_m07_ai_events()
     _disconnect_m03_ai_events()
+    _disconnect_m02_ai_events()
     _disconnect_camp_ai()
     _drop_3d_quote()
     if unit_detail_panel != null:
