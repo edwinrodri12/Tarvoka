@@ -1,6 +1,7 @@
 extends SceneTree
 const Art=preload("res://scripts/ui/M07LandingShipV1.gd")
 const Finish=preload("res://scripts/ui/M07InspectionFinishV16.gd")
+const Surface=preload("res://scripts/ui/M07InspectionSurfaceV16.gd")
 const OUT:="res://build/qa/m07-v16-inspection/"
 var failures:int=0
 var rows:Array[Dictionary]=[]
@@ -64,6 +65,36 @@ func hull_skin_parity(original:MeshInstance3D,candidate:MeshInstance3D)->void:
             distinct=true
     check(distinct,"actual longitudinal shading beyond flat triangle normals")
 
+# Reconstruct the original uncached five-height sampling path once per
+# material family. Compare all actual texture bytes and mip levels,
+# not only selected relief pixels. Runs only in native QA.
+func check_uncached_atlas(kind:String,mat:StandardMaterial3D)->void:
+    var albedo:=Image.create(384,128,false,Image.FORMAT_RGB8)
+    var roughness:=Image.create(384,128,false,Image.FORMAT_RGB8)
+    var normal:=Image.create(384,128,false,Image.FORMAT_RGB8)
+    for zone in range(3):
+        for y in range(128):
+            for x in range(128):
+                var sx:int=clampi(x-4,0,119)
+                var sy:int=clampi(y-4,0,119)
+                var h:float=Surface._height(kind,zone,sx,sy)
+                var dx:float=(Surface._height(kind,zone,clampi(sx+1,0,119),sy)-Surface._height(kind,zone,clampi(sx-1,0,119),sy))*0.5
+                var dy:float=(Surface._height(kind,zone,sx,clampi(sy+1,0,119))-Surface._height(kind,zone,sx,clampi(sy-1,0,119)))*0.5
+                var n:=Vector3(-dx*2.5,dy*2.5,1.0).normalized()
+                var grain:float=float(posmod(sx*73+sy*151+sx*sy*17,251))/250.0
+                var shade:float=clampf(0.955+(grain-0.5)*0.035+(h-0.5)*0.37,0.78,1.0)
+                var rough:float=clampf((0.91 if kind=="deck" else 0.82)+(grain-0.5)*0.05-(h-0.5)*0.18,0.60,0.98)
+                var target:int=zone*128+x
+                albedo.set_pixel(target,y,Color(shade,shade,shade))
+                roughness.set_pixel(target,y,Color(rough,rough,rough))
+                normal.set_pixel(target,y,Color(n.x*0.5+0.5,n.y*0.5+0.5,n.z*0.5+0.5))
+    var expected:Array[Image]=[albedo,roughness,normal]
+    var actual:Array[Texture2D]=[mat.albedo_texture,mat.roughness_texture,mat.normal_texture]
+    for i in range(3):
+        expected[i].generate_mipmaps()
+        var received:Image=actual[i].get_image()
+        check(received!=null and received.get_format()==expected[i].get_format() and received.get_data()==expected[i].get_data(),"cached and direct actual full atlas bytes "+kind+"/"+str(i))
+
 func check_surface_finish(original:Node3D,candidate:Node3D)->void:
     check(candidate.get_meta("m07_uv_finish_candidate","")=="1.6","actual UV finish applied")
     var config:Dictionary={"CascoBiselado":"hull","BloquePopa":"armor","Puente":"armor","TechoPuente":"armor","CubiertaCarga":"deck","Rampa/Plataforma":"deck"}
@@ -113,6 +144,7 @@ func check_surface_finish(original:Node3D,candidate:Node3D)->void:
         check(max_x-min_x>0.04,"actual normal relief variation "+label)
         var kind:String=config[label]
         if not shared_surface_maps.has(kind):
+            check_uncached_atlas(kind,mat)
             shared_surface_maps[kind]=ids
         check(shared_surface_maps[kind]==ids,"shared atlas across parts and factions "+label)
         if not shared_surface_meshes.has(label):
