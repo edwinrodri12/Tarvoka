@@ -14,7 +14,7 @@ class AndroidAuditTests(unittest.TestCase):
         (self.p/'badging.txt').write_text("package: name='com.edwinrodri12.tarvoka.guardvisualqa'")
         (self.p/'device_abis.txt').write_text('x86_64')
         (self.p/'device_sdk.txt').write_text('33')
-        self.report={'source_commit':self.commit,'platform':'Android','architecture':'x86_64','failures':[], 'engine':{'major':4,'minor':3},'adapter':'fixture','viewport':[400,300],'scope':'synthetic','rows':[{'faction':i,'poses':36,'damage':5,'triangle_delta':212,'parts':29,'tracked':90,'textures':39,'texture_bytes':1987895,'exact_mixed':True,'retained':0,'exact_warm':True} for i in range(8)],'group':{'actors':8,'tracked':720,'retained':0,'texture_bytes':15903160,'exact_return':True,'base_frame_ms':[10]*30,'candidate_frame_ms':[12]*30}}
+        self.report={'source_commit':self.commit,'platform':'Android','architecture':'x86_64','failures':[], 'engine':{'major':4,'minor':3},'adapter':'fixture','viewport':[400,300],'scope':'synthetic','rows':[{'faction':i,'poses':36,'damage':5,'triangle_delta':212,'parts':29,'tracked':90,'textures':39,'texture_bytes':1987895,'exact_mixed':True,'retained':0,'exact_warm':True,'terminal':{'passed':True,'late_actions':33}} for i in range(8)],'group':{'actors':8,'tracked':720,'retained':0,'texture_bytes':15903160,'exact_return':True,'base_frame_ms':[10]*30,'candidate_frame_ms':[12]*30}}
         self.write()
         for i in range(9):
             original=Image.new('RGBA',(400,300))
@@ -34,7 +34,19 @@ class AndroidAuditTests(unittest.TestCase):
         (self.runtime/'receipt.json').write_text(json.dumps(self.report))
     def run_audit(self):return audit(self.p,self.commit,self.apk)
     def test_valid(self):
-        result=self.run_audit();self.assertEqual(result['frames'],75);self.assertEqual(len(result['hashes']),75)
+        result=self.run_audit();self.assertEqual(result['frames'],75);self.assertEqual(len(result['hashes']),75);self.assertEqual(result['terminal_late_actions'],264)
+    def test_terminal_missing(self):
+        del self.report['rows'][0]['terminal'];self.write()
+        with self.assertRaisesRegex(ValueError,'terminal D4 proof'):self.run_audit()
+    def test_terminal_failed(self):
+        self.report['rows'][3]['terminal']['passed']=False;self.write()
+        with self.assertRaisesRegex(ValueError,'terminal D4 proof'):self.run_audit()
+    def test_terminal_count(self):
+        self.report['rows'][7]['terminal']['late_actions']=32;self.write()
+        with self.assertRaisesRegex(ValueError,'terminal D4 proof'):self.run_audit()
+    def test_terminal_bool_count(self):
+        self.report['rows'][7]['terminal']['late_actions']=True;self.write()
+        with self.assertRaisesRegex(ValueError,'terminal D4 proof'):self.run_audit()
     def test_alias_full_to_arm(self):
         for state in ('candidate','warm','warm_again','mixed_full'):shutil.copyfile(self.runtime/'f3_arm.png',self.runtime/f'f3_{state}.png')
         with self.assertRaisesRegex(ValueError,'layer contribution'):self.run_audit()

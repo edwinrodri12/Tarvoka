@@ -41,15 +41,17 @@ func _inspect(model: Node3D)->Dictionary:
             var delta: float=(p.x-Shoulder._sleeve_x(sleeve,Vector2(p.y,p.z),side))*side
             min_offset=minf(min_offset,delta)
             max_offset=maxf(max_offset,delta)
-        check(vertices.size()==26 and absf(min_offset+0.007)<0.0001 and absf(max_offset-0.031)<0.0001,"sampled sleeve contact and bounded projection")
+        check(vertices.size()==26 and absf(min_offset+0.007)<0.0001 and absf(max_offset-.022)<0.0001,"sampled sleeve contact and bounded projection")
         # Check actual front triangles, not just the vertices of the bevel.
         var front_samples: int=0
         var front_min: float=INF
+        var dense_min:float=INF
+        var dense_samples:int=0
         for i in range(0,faces.size(),3):
             var front: bool=true
             for j in range(3):
                 var p: Vector3=faces[i+j]
-                front=front and (p.x-Shoulder._sleeve_x(sleeve,Vector2(p.y,p.z),side))*side>0.0308
+                front=front and (p.x-Shoulder._sleeve_x(sleeve,Vector2(p.y,p.z),side))*side>.0218
             if not front:
                 continue
             for q in [Vector3(0.5,0.25,0.25),Vector3(0.25,0.5,0.25),Vector3(0.25,0.25,0.5),Vector3(1.0/3,1.0/3,1.0/3)]:
@@ -57,8 +59,20 @@ func _inspect(model: Node3D)->Dictionary:
                 var delta: float=(p.x-Shoulder._sleeve_x(sleeve,Vector2(p.y,p.z),side))*side
                 front_min=minf(front_min,delta)
                 front_samples+=1
+            # Include edges and vertices, not only four interior samples.
+            # A thin front can look correct at the corners but clip the
+            # curved sleeve between them.
+            for a in range(17):
+                for b in range(17-a):
+                    var u:float=float(a)/16.0
+                    var v:float=float(b)/16.0
+                    var pos:Vector3=faces[i]*u+faces[i+1]*v+faces[i+2]*(1.0-u-v)
+                    var gap:float=(pos.x-Shoulder._sleeve_x(sleeve,Vector2(pos.y,pos.z),side))*side
+                    dense_min=minf(dense_min,gap)
+                    dense_samples+=1
         check(front_samples==32 and front_min>0.002,"front sampled above real sleeve")
-        result[str(side)]={"vertices":vertices.size(),"triangles":48,"min_offset":min_offset,"max_offset":max_offset,"front_samples":front_samples,"front_min":front_min,"material":material.get_instance_id()}
+        check(dense_samples==1224 and dense_min>.003,"dense front remains outside sleeve")
+        result[str(side)]={"vertices":vertices.size(),"triangles":48,"min_offset":min_offset,"max_offset":max_offset,"front_samples":front_samples,"front_min":front_min,"dense_front_samples":dense_samples,"dense_front_min":dense_min,"material":material.get_instance_id()}
     return result
 
 func _image(view: SubViewport,label: String)->PackedByteArray:
@@ -136,7 +150,15 @@ func _run()->void:
     var candidate: Node3D=Models.build("line",0,true,8)
     view.add_child(baseline)
     view.add_child(candidate)
-    check(Grip.apply(baseline) and Grip.apply(candidate) and Shoulder.apply(candidate),"visual models")
+    check(Grip.apply(baseline) and Grip.apply(candidate) and Shoulder.apply(baseline) and Shoulder.apply(candidate),"visual models")
+    # Compare against the preceding certified curved shell, not a box
+    # that was replaced months earlier. Preserve pose and faction paint.
+    for side in [-1,1]:
+        var sleeve:MeshInstance3D=baseline.find_child("V2_MangaCerrada_%d"%side,true,false) as MeshInstance3D
+        var patch:MeshInstance3D=baseline.find_child("V3_IdentidadMangaMapa_%d"%side,true,false) as MeshInstance3D
+        var previous:ArrayMesh=Shoulder._shell(sleeve,side,1.0,.031)
+        check(previous!=null and _closed(previous),"previous closed curved shoulder")
+        if previous!=null:patch.mesh=previous
     for side in [-1,1]:
         var target:=Vector3(0,0.92,0)
         cam.position=target+Vector3(side*5.0,0.9,-2.4)
@@ -152,7 +174,7 @@ func _run()->void:
     view.free()
     var file: FileAccess=FileAccess.open(SHOULDER_OUT+"/receipt.json",FileAccess.WRITE)
     if file!=null:
-        file.store_string(JSON.stringify({"schema":1,"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"failures":failures,"scope":"opt-in Guard shoulder art refinement; no default activation"},"  "))
+        file.store_string(JSON.stringify({"schema":1,"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"failures":failures,"scope":"isolated low-profile shoulder versus prior curved shell; no default activation"},"  "))
         file.close()
     else:
         check(false,"receipt")

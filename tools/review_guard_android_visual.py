@@ -28,6 +28,7 @@ def audit(root,commit,apk):
     rows=r['rows']
     need([x['faction'] for x in rows]==list(range(8)),'eight faction receipts')
     need(all(x['poses']==36 and x['damage']==5 and x['triangle_delta']==212 and x['parts']==29 and type(x['tracked']) is int and x['tracked']>=39 and x['textures']==39 and x['texture_bytes']==1987895 and x['exact_mixed'] is True and x['retained']==0 and x['exact_warm'] is True for x in rows),'complete native budget and pose proof')
+    need(all(isinstance(x.get('terminal'),dict) and x['terminal'].get('passed') is True and type(x['terminal'].get('late_actions')) is int and x['terminal']['late_actions']==33 for x in rows),'terminal D4 proof in every faction')
     expected={f'f{i}_{k}.png' for i in range(8) for k in STATES}|{'eight_original.png','eight_candidate.png','eight_restored.png'}
     need({x.name for x in runtime.glob('*.png')}==expected,'exact image inventory')
     hashes={}
@@ -66,7 +67,7 @@ def audit(root,commit,apk):
         stats[key]={'samples':len(v),'median_ms':statistics.median(v),'p95_ms':s[math.ceil(.95*len(s))-1],'maximum_ms':max(v)}
     with Image.open(p/'device-screen.png') as im:need(im.format=='PNG' and im.width>im.height,'ADB device screenshot')
     need(set(hashes)==expected,'complete independently decoded inventory')
-    return {'source_commit':commit,'apk_sha256':digest,'frames':len(expected),'distinct_faction_rasters':{k:len(v) for k,v in faction_pixels.items()},'exact_warm_returns':8,'exact_partial_returns':8,'exact_original_returns':9,'adapter':r['adapter'],'viewport':viewport,'rows':rows,'group':{k:v for k,v in g.items() if not k.endswith('_frame_ms')},'frame_wall_time':stats,'hashes':hashes,'scope':r['scope']}
+    return {'source_commit':commit,'apk_sha256':digest,'frames':len(expected),'distinct_faction_rasters':{k:len(v) for k,v in faction_pixels.items()},'terminal_late_actions':sum(x['terminal']['late_actions'] for x in rows),'exact_warm_returns':8,'exact_partial_returns':8,'exact_original_returns':9,'adapter':r['adapter'],'viewport':viewport,'rows':rows,'group':{k:v for k,v in g.items() if not k.endswith('_frame_ms')},'frame_wall_time':stats,'hashes':hashes,'scope':r['scope']}
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('root');p.add_argument('--commit',required=True);p.add_argument('--apk',required=True)
     a=p.parse_args();print(json.dumps(audit(a.root,a.commit,a.apk),indent=2))

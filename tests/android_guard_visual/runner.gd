@@ -99,6 +99,34 @@ func _contact(actor:Node3D)->bool:
         if arm.to_global(Grip.ELBOW).distance_to(forearm.to_global(Vector3(center.x,b.end.y,center.z)))>=1e-5:return false
     return true
 
+# Verify a destroyed rig with the full twelve-layer transaction active.
+# Late notifications must neither move it nor resurrect firing effects.
+func _terminal(actor:Node3D)->Dictionary:
+    var start:int=failures.size()
+    var rig:Node3D=actor.find_child("Infanteria_3D",true,false) as Node3D
+    var flash:Node3D=actor.find_child("V2_DestelloDisparo3D",true,false) as Node3D
+    var casing:Node3D=actor.find_child("V2_CasquilloFisico",true,false) as Node3D
+    if not check(rig!=null and flash!=null and casing!=null,"terminal rig nodes"):
+        return {"passed":false,"late_actions":0}
+    check(Family.set_damage(actor,2) and Models.pose_model("line",actor,"attack",.375) and flash.visible and casing.visible,"living attack effects")
+    check(Models.pose_model("line",actor,"damage",1.0,Vector2i(1,0)) and Family.damage_stage(actor)==4 and is_equal_approx(rig.rotation_degrees.z,-74.0) and is_equal_approx(rig.position.y,-.22) and not flash.visible and not casing.visible,"same-frame terminal rest")
+    var expected:Dictionary=Grip._pose_snapshot(actor)["nodes"]
+    for row in Grip._parts(actor).get("rows",[]):
+        for label in ["palm","forearm"]:
+            var part:Node3D=row[label]
+            expected[part]=[part.transform,part.visible]
+    var count:int=0
+    for kind in ["idle","move","aim","attack","capture","work","repair","damage","damaged","hit_bullet","hit_explosive"]:
+        for phase in [0.0,.375,1.0]:
+            check(Models.pose_model("line",actor,kind,phase,Vector2i(-1,0)),"late action "+kind)
+            var stable:bool=Family.damage_stage(actor)==4 and not flash.visible and not casing.visible
+            for node in expected:
+                stable=stable and is_instance_valid(node) and node.transform.is_equal_approx(expected[node][0]) and node.visible==expected[node][1]
+            check(stable and _contact(actor) and Body.mask(actor)==Body.FULL,"terminal stable full rig "+kind)
+            count+=1
+    check(Family.set_damage(actor,2) and Models.pose_model("line",actor,"attack",.375) and flash.visible and casing.visible and is_zero_approx(rig.rotation_degrees.z),"explicit fixture reset only")
+    return {"passed":failures.size()==start,"late_actions":count}
+
 func _frame(label:String)->PackedByteArray:
     for i in range(3):
         await get_tree().process_frame
@@ -179,7 +207,8 @@ func _run()->void:
         var resources:Dictionary=_resource_ids(actor,base)
         if not check(not resources.is_empty(),"resource inventory"):actor.free();continue
         var inventory:Dictionary=Body.part_evidence(actor)
-        check(_triangles(actor)==tri+FULL_DELTA and inventory.get("parts",[]).size()==29 and inventory.get("unique_textures")==FULL_TEXTURES and resources["resources"].size()>=FULL_TEXTURES and resources["textures"]==FULL_TEXTURES and resources["bytes"]==FULL_BYTES,"exact twelve-layer budget")
+        var triangle_delta:int=_triangles(actor)-tri
+        check(triangle_delta==FULL_DELTA and inventory.get("parts",[]).size()==29 and inventory.get("unique_textures")==FULL_TEXTURES and resources["resources"].size()>=FULL_TEXTURES and resources["textures"]==FULL_TEXTURES and resources["bytes"]==FULL_BYTES,"exact twelve-layer budget")
         var candidate:PackedByteArray=await _frame("f%d_candidate"%faction)
         check(not original.is_empty() and candidate!=original,"visible change")
         var poses:int=0
@@ -190,6 +219,7 @@ func _run()->void:
                     check(Models.pose_model("line",actor,kind,phase,heading) and _contact(actor),"pose contact")
                     check(Body.mask(actor)==Body.FULL,"animation retains full body")
                     poses+=1
+        var terminal:Dictionary=_terminal(actor)
         for damage in range(5):check(Family.set_damage(actor,damage),"damage")
         check(Family.set_damage(actor,0) and Models.pose_model("line",actor,"idle",0.0,Vector2i(0,-1)),"return idle")
         check(_set_all(actor,false),"restore layers")
@@ -227,7 +257,7 @@ func _run()->void:
         for id in refs:
             if refs[id].get_ref()!=null:retained+=1
         check(retained==0,"released native actor resources")
-        rows.append({"faction":faction,"poses":poses,"damage":5,"triangle_delta":FULL_DELTA,"parts":inventory.get("parts",[]).size(),"exact_mixed":mixed_restored==arm and mixed_full==candidate and final_frame==original,"tracked":refs.size(),"textures":resources["textures"],"texture_bytes":resources["bytes"],"retained":retained,"exact_warm":warm==warm_again and restored==original and candidate==warm and not warm.is_empty()})
+        rows.append({"faction":faction,"poses":poses,"damage":5,"triangle_delta":triangle_delta,"terminal":terminal,"parts":inventory.get("parts",[]).size(),"exact_mixed":mixed_restored==arm and mixed_full==candidate and final_frame==original,"tracked":refs.size(),"textures":resources["textures"],"texture_bytes":resources["bytes"],"retained":retained,"exact_warm":warm==warm_again and restored==original and candidate==warm and not warm.is_empty()})
     var actors:Array[Node3D]=[]
     var weak:Dictionary={}
     var decoded:int=0
@@ -258,6 +288,7 @@ func _run()->void:
         check(Models.pose_model("line",actor,"idle",0.0,Vector2i(0,-1)) and _set_all(actor,false),"group exact idle restoration")
     var restored_group:PackedByteArray=await _frame("eight_restored")
     check(restored_group==base_frame and not base_frame.is_empty(),"group exact rendered return")
+    var actual_actors:int=actors.size()
     for actor in actors:actor.free()
     actors.clear()
     await get_tree().process_frame
@@ -268,7 +299,7 @@ func _run()->void:
     check(retained==0,"all candidate resources released")
     # Keep the final actual group screenshot available through the Android
     # artifact; the scene remains in the disposable QA app, not production.
-    var receipt:Dictionary={"source_commit":SOURCE_COMMIT,"platform":OS.get_name(),"architecture":"x86_64" if OS.has_feature("x86_64") else "unknown","engine":Engine.get_version_info(),"adapter":RenderingServer.get_video_adapter_name(),"viewport":[view.size.x,view.size.y],"rows":rows,"group":{"actors":8,"tracked":weak.size(),"retained":retained,"texture_bytes":decoded,"exact_return":restored_group==base_frame and not base_frame.is_empty(),"base_frame_ms":base_times,"candidate_frame_ms":candidate_times},"failures":failures,"scope":"Android emulator, actual native GLES compatibility renderer, isolated art scene; wall-clock sample not physical ARM64 performance"}
+    var receipt:Dictionary={"source_commit":SOURCE_COMMIT,"platform":OS.get_name(),"architecture":"x86_64" if OS.has_feature("x86_64") else "unknown","engine":Engine.get_version_info(),"adapter":RenderingServer.get_video_adapter_name(),"viewport":[view.size.x,view.size.y],"rows":rows,"group":{"actors":actual_actors,"tracked":weak.size(),"retained":retained,"texture_bytes":decoded,"exact_return":restored_group==base_frame and not base_frame.is_empty(),"base_frame_ms":base_times,"candidate_frame_ms":candidate_times},"failures":failures,"scope":"Android emulator, actual native GLES compatibility renderer, isolated art scene; wall-clock sample not physical ARM64 performance"}
     var file:=FileAccess.open(OUT+"receipt.json",FileAccess.WRITE)
     if file!=null:
         file.store_string(JSON.stringify(receipt,"  "))

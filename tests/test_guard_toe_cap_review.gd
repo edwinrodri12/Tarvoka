@@ -12,6 +12,36 @@ func _toe_frame(view:SubViewport,label:String)->PackedByteArray:
     check(im.save_png(TOE_OUT+"/"+label+".png")==OK,"toe capture")
     return im.get_data()
 
+# Sample the visible toe in a true front orthographic projection of both
+# actual meshes. An upper surface in front of the toe hides that sample.
+func _toe_profile(actor:Node3D,part:MeshInstance3D)->Dictionary:
+    var original:Dictionary=ToeCap.canonical(actor,part)
+    if original.is_empty():return {}
+    var fit:Dictionary=ToeCap._fit(actor,part,original["mesh"],original["transform"])
+    if fit.is_empty():return {}
+    var side:int=-1 if str(part.name).ends_with("_-1") else 1
+    var upper:MeshInstance3D=actor.find_child("V2_BotaMoldeada_%d"%side,true,false) as MeshInstance3D
+    if not is_instance_valid(upper):return {}
+    var floor_y:float=fit["floor"]
+    var center:float=0.0
+    var highest:float=0.0
+    for column in range(-10,11):
+        var x:float=fit["width"]*float(column)/10.0
+        var exposed:float=0.0
+        for sample in range(108,-1,-1):
+            var y:float=floor_y+float(sample)*.001
+            var front:float=ToeCap._front(part.mesh,part.transform,y,x)
+            var boot:float=ToeCap._front(upper.mesh,upper.transform,y,x)
+            if is_finite(front) and front<boot-.00001:
+                exposed=y-floor_y
+                break
+        if column==0:center=exposed
+        highest=maxf(highest,exposed)
+    return {"center":center,"highest":highest,"side_peak":highest-center}
+
+func _profile_gate(proof:Dictionary)->bool:
+    return not proof.is_empty() and proof.get("center",0.0)>=.097 and proof.get("side_peak",1.0)<=.0071
+
 func _run()->void:
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(TOE_OUT))==OK,"output")
     var rows:Array[Dictionary]=[]
@@ -29,6 +59,7 @@ func _run()->void:
         var keys:Array[String]=[]
         var fits:Array[Dictionary]=[]
         var delta:int=0
+        var profiles:Dictionary={}
         for label in ToeCap.PIECES:
             var p:MeshInstance3D=actor.find_child(label,true,false) as MeshInstance3D
             var key:String=str(actor.get_path_to(p))
@@ -47,7 +78,19 @@ func _run()->void:
             changed+=1
             check(key in keys and base[key]["transform"]==active[key]["transform"] and base[key]["material"]==active[key]["material"],"only toe geometry")
         check(changed==2 and _visible_triangles(actor)==budget+delta and delta<=0,"non-increasing geometry budget")
+        if faction==0:
+            for label in ToeCap.PIECES:
+                var part:MeshInstance3D=actor.find_child(label,true,false) as MeshInstance3D
+                var proof:Dictionary=_toe_profile(actor,part)
+                check(_profile_gate(proof),"rounded upper continuous visible toe profile "+label+" "+str(proof))
+                profiles[label+"_rounded"]=proof
         check(BadgeSoles.select(actor,false) and UpperBoot.select(actor,false),"adjacent layers independently restored")
+        if faction==0:
+            for label in ToeCap.PIECES:
+                var part:MeshInstance3D=actor.find_child(label,true,false) as MeshInstance3D
+                var proof:Dictionary=_toe_profile(actor,part)
+                check(_profile_gate(proof),"original upper continuous visible toe profile "+label+" "+str(proof))
+                profiles[label+"_original"]=proof
         check(ToeCap.select(actor,false) and ToeCap.select(actor,true),"toe supported by original boot")
         check(UpperBoot.select(actor,true) and BadgeSoles.select(actor,true) and _state(actor)==active,"exact warm combined restore")
         check(ToeCap.select(actor,false) and _state(actor)==base,"exact toe restore")
@@ -65,7 +108,7 @@ func _run()->void:
             for key in keys:
                 var part:MeshInstance3D=actor.get_node(NodePath(key)) as MeshInstance3D
                 check(part.mesh.get_instance_id()==active[key]["mesh"] and part.material_override.get_instance_id()==active[key]["material"],"retained")
-        rows.append({"faction":faction,"parts":2,"poses":poses,"damage":5,"triangle_delta":delta,"fits":fits,"texture_bytes":0})
+        rows.append({"faction":faction,"parts":2,"poses":poses,"damage":5,"triangle_delta":delta,"fits":fits,"profiles":profiles,"texture_bytes":0})
         actor.free()
     root.size=Vector2i(1280,720)
     var scene:PackedScene=load("res://scenes/UnitArtStudioWeb.tscn") as PackedScene

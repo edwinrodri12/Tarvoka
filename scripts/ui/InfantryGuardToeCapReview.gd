@@ -13,10 +13,10 @@ const PIECES:Array[String]=["V2_PunteraProtegida_-1","V2_PunteraProtegida_1"]
 static func _eligible(actor:Node3D)->bool:
     return is_instance_valid(actor) and not actor.is_queued_for_deletion() and str(actor.get_meta("tarvoka_infantry_role",""))=="line" and int(actor.get_meta("tarvoka_infantry_lod",0))==8 and actor.get_meta(Boot.FLAG,false)==true
 
-static func _front(mesh:Mesh,t:Transform3D,y:float)->float:
+static func _front(mesh:Mesh,t:Transform3D,y:float,x:float=0.0)->float:
     var faces:PackedVector3Array=mesh.get_faces()
     if faces.size()<24 or faces.size()%3!=0:return INF
-    var p:=Vector2(0,y)
+    var p:=Vector2(x,y)
     var front:float=INF
     for i in range(0,faces.size(),3):
         var va:Vector3=t*faces[i]
@@ -72,7 +72,10 @@ static func molded(fit:Dictionary,original:Transform3D)->ArrayMesh:
     var width:float=fit["width"]
     var rows:Array[PackedVector3Array]=[]
     var centers:Array[Vector3]=[]
-    for spec in [[0.0,.67,.054],[.16,.92,.075],[.42,1.0,.092],[.73,.99,.103],[1.0,.84,.108]]:
+    # Raise the central vamp and taper the buried rear ring. The previous
+    # rear-peaked profile exposed two high side lobes around the boot upper.
+    # Retain the 5x16 ring topology, floor, width and maximum height .108.
+    for spec in [[0.0,.72,.080],[.16,.94,.098],[.42,1.0,.108],[.73,.97,.105],[1.0,.82,.096]]:
         var z:float=lerpf(fit["front"],fit["back"],spec[0])
         var half_y:float=spec[2]*.5
         var center:=Vector3(0,floor_y+half_y,z)
