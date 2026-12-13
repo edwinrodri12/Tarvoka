@@ -70,3 +70,11 @@ Twelve host tests pass, including substituted APK, mismatched checkout/manifest,
 ## Host CI
 
 The isolated android-lifecycle-diagnostics-host.yml workflow is scoped to its own scripts and workflow path. It compiles Python, runs all fixture tests and checks CLI help with Python 3.11; it does not install dependencies, download historical artifacts or start emulators. All its commands passed in the local Python 3.13.5 environment; YAML structure was parsed and permissions/path filters checked. GitHub Actions execution on Python 3.11 remains pending integration. Do not open overlapping PRs merely to rerun the large emulator matrix.
+
+## Network and source receipt classification
+
+The comparison now rejects offline labels without a complete, disconnected network receipt inventory: 21 historical boundaries, or 24 for archives containing the separate system Back trial. Every boundary must record airplane mode enabled, Wi-Fi disabled and exactly one disconnected default-network line. Normal archives must not contain offline receipts; this does not prove the normal device was continuously online. The system Back method receipt is checked when present, not a substitute for visual/native Back certification.
+
+The source manifest must contain unique, safe relative paths with SHA-256 digests and the seven core game/scene/save files. Historical manifests have 19 entries (#1743) and 13 (#1741). Exact coverage of the checkout remains the build auditor's responsibility.
+
+Local validation: 15/15 test methods passed, including missing/extra/connected network evidence, 24-boundary Back fixtures, malformed/duplicate/path-traversal manifest entries and omitted core files. Python compilation passed. Full comparison of six authentic historical ZIPs passed with all supplied archive digests, 42 real offline boundaries, 56 historical readiness attempts and both APK binaries. No change to main or the existing Android/EGL CI candidates.

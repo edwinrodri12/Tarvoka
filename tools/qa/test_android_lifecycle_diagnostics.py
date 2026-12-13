@@ -6,13 +6,23 @@ import warnings
 from pathlib import Path
 from zipfile import ZipFile
 
-from android_lifecycle_diagnostics import APK, PACKAGE, STAGES, compare, compare_revisions, sha256, summarize, verify_apk_archive
+from android_lifecycle_diagnostics import (APK, PACKAGE, STAGES, NETWORK_STAGES, BACK_NETWORK_STAGES,
+    MANIFEST_REQUIRED, compare, compare_revisions, sha256, summarize, verify_apk_archive)
+
+
+def add_network(files, stages):
+    for stage in stages:
+        files[stage+'-airplane.txt'] = 'enabled'
+        files[stage+'-wifi.txt'] = '0'
+        files[stage+'-connectivity.txt'] = 'NetworkProviders for:\n  Active default network: none\n'
 
 
 def fixture(mode):
     files = {'network-mode.txt': mode, 'requested-cycles.txt': '3', 'source_commit.txt': 'a'*40,
              'apk.sha256': 'b'*64+'  '+APK, 'device-qemu.txt': '1\n0', 'device-sdk.txt': '33',
-             'device-abis.txt': 'x86_64,x86', 'main-source.sha256': 'fixture manifest\n'}
+             'device-abis.txt': 'x86_64,x86', 'main-source.sha256': ''.join('a'*64+'  '+name+'\n' for name in sorted(MANIFEST_REQUIRED))}
+    if mode == 'offline':
+        add_network(files, NETWORK_STAGES)
     for i, stage in enumerate(STAGES):
         pid = '200' if i == 4 else '100'
         epoch = 2000 if i == 4 else 1000
@@ -66,6 +76,8 @@ class DiagnosticsTests(unittest.TestCase):
             self.assertEqual(row['stages'][1]['android_ui_interval'], dict(frames=1, janky_frames=0))
             self.assertNotIn('android_ui_interval', row['stages'][-1])
             self.assertEqual(len(row['archive_sha256']), 64)
+            self.assertEqual(row['source_manifest_entries'], len(MANIFEST_REQUIRED))
+            self.assertEqual(row['network']['offline_snapshots'], 21 if mode == 'offline' else 0)
 
     def test_revision_delta_uses_same_stage_and_mode(self):
         old = compare(self.archive(fixture('normal'), 'n'), self.archive(fixture('offline'), 'o'))
@@ -221,6 +233,49 @@ class DiagnosticsTests(unittest.TestCase):
         wrong = dict(files); del wrong[APK]
         with self.assertRaises(KeyError):
             verify_apk_archive(self.archive(wrong, 'apk'), pair)
+
+    def test_offline_requires_complete_disconnected_inventory(self):
+        for name, value in [('launch-airplane.txt', 'disabled'), ('cycle-02/resume-wifi.txt', '1'),
+                            ('final-connectivity.txt', 'Active default network: 101'),
+                            ('relaunch-connectivity.txt', 'Active default network: none\nActive default network: 12'),
+                            ('cycle-03/return-connectivity.txt', 'no active receipt'),
+                            ('cycle-01/return-wifi.txt', None), ('unrelated-airplane.txt', 'enabled')]:
+            files = fixture('offline')
+            if value is None:
+                del files[name]
+            else:
+                files[name] = value
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                summarize(self.archive(files))
+        files = fixture('normal'); files['launch-wifi.txt'] = '0'
+        with self.assertRaisesRegex(ValueError, 'network receipt inventory'):
+            summarize(self.archive(files))
+
+    def test_system_back_network_boundaries(self):
+        for mode in ('normal', 'offline'):
+            files = fixture(mode)
+            files['system-back/return-method.txt'] = 'KEYCODE_BACK'
+            if mode == 'offline':
+                add_network(files, BACK_NETWORK_STAGES)
+            result = summarize(self.archive(files))['network']
+            self.assertTrue(result['system_back_trial'])
+            self.assertEqual(result['offline_snapshots'], 24 if mode == 'offline' else 0)
+            files['system-back/return-method.txt'] = 'tap'
+            with self.assertRaisesRegex(ValueError, 'system Back method'):
+                summarize(self.archive(files))
+        files = fixture('offline'); files['system-back/return-method.txt'] = 'KEYCODE_BACK'
+        with self.assertRaisesRegex(ValueError, 'network receipt inventory'):
+            summarize(self.archive(files))
+
+    def test_manifest_structure_and_core_inventory(self):
+        original = fixture('normal')['main-source.sha256']
+        for altered in ('', original+'not a hash  bad.gd\n', original+original.splitlines()[0]+'\n',
+                        original+'a'*64+'  ../outside\n', original+'a'*64+'  /absolute\n',
+                        original+'a'*64+'  scripts/./file.gd\n',
+                        '\n'.join(line for line in original.splitlines() if not line.endswith('project.godot'))):
+            files = fixture('normal'); files['main-source.sha256'] = altered
+            with self.subTest(altered=altered), self.assertRaises(ValueError):
+                summarize(self.archive(files))
 
     def test_duplicate_or_missing_members(self):
         with self.assertRaisesRegex(ValueError, 'Duplicate'):

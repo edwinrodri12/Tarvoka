@@ -5,12 +5,19 @@ import hashlib
 import json
 import math
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from zipfile import ZipFile, BadZipFile
 
 PACKAGE = 'com.edwinrodri12.tarvoka.playableqa'
 APK = 'TARVOKA-playable-emulator-qa.apk'
 STAGES = ('launch', 'cycle-01/resume', 'cycle-02/resume', 'cycle-03/resume', 'relaunch')
+NETWORK_STAGES = ('before-launch', 'launch', 'launch-after', 'relaunch', 'relaunch-after', 'final') + tuple(
+    f'cycle-{i:02d}/{stage}' for i in range(1, 4)
+    for stage in ('resume', 'resume-after', 'before-navigation', 'settings', 'return'))
+BACK_NETWORK_STAGES = tuple('system-back/' + stage for stage in ('before-navigation', 'settings', 'return'))
+NETWORK_SUFFIXES = ('-airplane.txt', '-wifi.txt', '-connectivity.txt')
+MANIFEST_REQUIRED = {'project.godot', 'scenes/Main.tscn', 'scripts/ui/Main.gd', 'scripts/ui/TouchBoard.gd',
+                     'scripts/ui/HomeMenu.gd', 'scripts/ui/SettingsHomeScreen.gd', 'scripts/core/SaveStore.gd'}
 
 
 def require(ok, message):
@@ -96,6 +103,46 @@ def image_sha(z, name):
         return stream_sha256(stream)
 
 
+def source_manifest_info(z):
+    """Check receipt syntax; exact source coverage belongs to the build auditor."""
+    entry = z.getinfo('main-source.sha256')
+    require(0 < entry.file_size <= 1024 * 1024, 'Invalid source manifest size')
+    raw = z.read(entry)
+    paths = set()
+    for line in raw.decode('utf-8').splitlines():
+        found = re.fullmatch(r'([0-9a-f]{64})  ([A-Za-z0-9_./-]+)', line)
+        require(found is not None, 'Invalid source manifest entry')
+        name = found.group(2)
+        path = PurePosixPath(name)
+        require(not path.is_absolute() and path.as_posix() == name and '..' not in path.parts and
+                name != '.' and name not in paths, 'Unsafe or duplicate source manifest path: ' + name)
+        paths.add(name)
+    require(MANIFEST_REQUIRED <= paths, 'Missing core source manifest entries')
+    return hashlib.sha256(raw).hexdigest(), len(paths)
+
+
+def network_evidence(z, mode, read):
+    """Classify only the archived boundaries, not continuous connectivity."""
+    names = set(z.namelist())
+    has_back = any(name.startswith('system-back/') for name in names)
+    if has_back:
+        require(read('system-back/return-method.txt') == 'KEYCODE_BACK', 'Invalid system Back method')
+    stages = NETWORK_STAGES + (BACK_NETWORK_STAGES if has_back else ())
+    expected = {stage + suffix for stage in stages for suffix in NETWORK_SUFFIXES}
+    observed = {name for name in names if name.endswith(NETWORK_SUFFIXES)}
+    require(observed == (expected if mode == 'offline' else set()), 'Unexpected network receipt inventory')
+    if mode == 'offline':
+        for stage in stages:
+            require(read(stage + '-airplane.txt') == 'enabled', 'Airplane mode not enabled: ' + stage)
+            require(read(stage + '-wifi.txt') == '0', 'Wi-Fi not disabled: ' + stage)
+            active = [line.strip() for line in read(stage + '-connectivity.txt').splitlines()
+                      if line.strip().startswith('Active default network:')]
+            require(active == ['Active default network: none'], 'Default network not uniquely disconnected: ' + stage)
+    return dict(offline_snapshots=len(stages) if mode == 'offline' else 0,
+                system_back_trial=has_back,
+                scope='Archived offline boundaries only' if mode == 'offline' else 'Normal mode; connectivity not measured')
+
+
 def summarize(path, expected_sha256=None):
     with Path(path).open('rb') as source:
         actual = stream_sha256(source)
@@ -124,7 +171,8 @@ def summarize_zip(source, actual_sha256, verified):
         require(mode in ('normal', 'offline') and read('requested-cycles.txt') == '3', 'Wrong lifecycle mode/cycles')
         require(re.fullmatch(r'[0-9a-f]{40}', checkout) and len(apk) == 2 and
                 re.fullmatch(r'[0-9a-f]{64}', apk[0]) and apk[1] == APK, 'Invalid build provenance')
-        source_manifest = image_sha(z, 'main-source.sha256')
+        source_manifest, source_count = source_manifest_info(z)
+        network = network_evidence(z, mode, read)
         require('1' in read('device-qemu.txt').splitlines() and read('device-sdk.txt') == '33' and
                 'x86_64' in read('device-abis.txt').split(','), 'Not the pinned QA emulator')
         rows = []
@@ -157,7 +205,8 @@ def summarize_zip(source, actual_sha256, verified):
                 'Lifecycle PID continuity mismatch')
         resumes = rows[1:4]
         return dict(mode=mode, checkout=checkout, apk_sha256=apk[0], archive_sha256=actual_sha256,
-                    archive_sha256_verified=verified, source_manifest_sha256=source_manifest, stages=rows,
+                    archive_sha256_verified=verified, source_manifest_sha256=source_manifest,
+                    source_manifest_entries=source_count, network=network, stages=rows,
                     resume_pss_change_kib=resumes[-1]['pss_kib']-resumes[0]['pss_kib'],
                     resume_native_alloc_change_kib=resumes[-1]['native_heap_alloc_kib']-resumes[0]['native_heap_alloc_kib'],
                     resume_peak_swap_pss_kib=max(r['swap_pss_kib'] for r in resumes))
@@ -198,7 +247,8 @@ def verify_apk_archive(path, pair, expected_sha256=None):
                 return z.read(entry).decode('utf-8').strip()
             require(text('source_commit.txt') == mode['checkout'], 'APK archive checkout mismatch')
             require(text('apk.sha256').split() == [mode['apk_sha256'], APK], 'APK archive receipt mismatch')
-            require(image_sha(z, 'main-source.sha256') == mode['source_manifest_sha256'],
+            manifest, count = source_manifest_info(z)
+            require(manifest == mode['source_manifest_sha256'] and count == mode['source_manifest_entries'],
                     'APK archive source manifest mismatch')
             entry = z.getinfo(APK)
             require(0 < entry.file_size <= 1024 * 1024 * 1024, 'Invalid APK size')
@@ -210,7 +260,7 @@ def verify_apk_archive(path, pair, expected_sha256=None):
         require(stream_sha256(source) == archive_sha, 'APK archive changed during diagnostics')
     return dict(archive_sha256=archive_sha, archive_sha256_verified=expected_sha256 is not None,
                 apk_sha256=actual, apk_size_bytes=size, checkout=mode['checkout'],
-                source_manifest_sha256=mode['source_manifest_sha256'])
+                source_manifest_sha256=mode['source_manifest_sha256'], source_manifest_entries=count)
 
 
 def compare_revisions(reference, candidate):
