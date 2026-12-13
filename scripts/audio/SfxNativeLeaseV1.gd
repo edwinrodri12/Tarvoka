@@ -48,6 +48,15 @@ func fire_if_visible(model: Node3D, flame_path: NodePath, remaining: float) -> v
     _fire_started=true
     loop("fire_loop",-30.0,remaining)
 
+# Stop the owned fire voice without resetting the one-shot crash/sink marker.
+# A later refresh must not resurrect a flame whose audible window ended.
+func stop_fire() -> void:
+    if _fire_started:
+        var audio: Variant=_player.get_ref() if _player!=null else null
+        if is_instance_valid(audio):
+            audio.stop_cue(_loop)
+        _loop={}
+
 func once_at(progress: float,marker: float,name: String,gain: float) -> void:
     if not _fired and is_finite(progress) and progress>=marker and live():
         _fired=true

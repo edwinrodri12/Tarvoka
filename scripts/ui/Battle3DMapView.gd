@@ -1399,9 +1399,13 @@ func _resume_patrol_wrecks(carried: Array[Dictionary]) -> void:
     for entry in carried:
         var reference: Variant=entry.get("model")
         if not is_instance_valid(reference):
+            if entry.has("sfx_wreck"):
+                entry["sfx_wreck"].cancel()
             continue
         var wreck: Node3D=reference as Node3D
         if wreck!=null and (actions==null or not bool(actions.call("resume_wreck",entry))):
+            if entry.has("sfx_wreck"):
+                entry["sfx_wreck"].cancel()
             wreck.free()
 
 # Extract only participant losses from the authoritative before/after
