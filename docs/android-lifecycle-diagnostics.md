@@ -66,3 +66,7 @@ Both real APK ZIPs verified with independently retrieved GitHub digests:
 - #1741 artifact 16659569803 SHA-256 f9fb18d0d77421a60ff150d29d70326bbfffe448ce1d45e9639dbe373c75f25e; APK 33,983,038 bytes; source manifest digest 5bcc6751e0fa50f2549c4aebb344247f7fccf6876febeb36782d68647ca459e8.
 
 Twelve host tests pass, including substituted APK, mismatched checkout/manifest, missing/duplicate entries and incorrect archive digest. Full CLI reproduction passed with all six real ZIPs verified; all 56 historical readiness attempts bound to their archive, and separately all ten modern readiness traces from the host ADB simulation accepted with per-capture PID/digest fields. Simulated traces are not emulator execution.
+
+## Host CI
+
+The isolated android-lifecycle-diagnostics-host.yml workflow is scoped to its own scripts and workflow path. It compiles Python, runs all fixture tests and checks CLI help with Python 3.11; it does not install dependencies, download historical artifacts or start emulators. All its commands passed in the local Python 3.13.5 environment; YAML structure was parsed and permissions/path filters checked. GitHub Actions execution on Python 3.11 remains pending integration. Do not open overlapping PRs merely to rerun the large emulator matrix.
