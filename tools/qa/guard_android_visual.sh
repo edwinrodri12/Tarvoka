@@ -33,7 +33,7 @@ for i in $(seq 0 7); do
     test -s "$OUT/runtime/$name"
   done
 done
-for name in eight_original.png eight_candidate.png; do
+for name in eight_original.png eight_candidate.png eight_restored.png; do
   adb exec-out run-as "$PKG" cat "files/guard-android-visual/$name" > "$OUT/runtime/$name"
   test -s "$OUT/runtime/$name"
 done

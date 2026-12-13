@@ -235,12 +235,14 @@ func _run()->void:
     var weak:Dictionary={}
     var decoded:int=0
     for faction in range(8):
-        var actor:Node3D=_actor(faction,Vector3(float(faction%4-1.5)*1.25,0,float(faction/4)*1.55))
+        var actor:Node3D=_actor(faction,Vector3(float(faction%4-1.5)*1.25,0,float(floori(float(faction)/4.0))*1.55))
         if check(actor!=null,"concurrent actor"):actors.append(actor)
     _camera(Vector3(0,1.0,.78),5.1)
+    for actor in actors:check(Models.pose_model("line",actor,"idle",0.0,Vector2i(0,-1)) and _contact(actor),"group stable original pose")
     var base_frame:PackedByteArray=await _frame("eight_original")
     var base_times:Array[float]=await _frames(actors,true)
     for actor in actors:
+        check(Models.pose_model("line",actor,"idle",0.0,Vector2i(0,-1)) and _contact(actor),"same group pose before activation")
         var original:Dictionary=_state(actor)
         if not check(_set_all(actor,true),"concurrent all layers"):continue
         var res:Dictionary=_resource_ids(actor,original)
@@ -252,6 +254,10 @@ func _run()->void:
     var candidate_frame:PackedByteArray=await _frame("eight_candidate")
     var candidate_times:Array[float]=await _frames(actors,true)
     check(actors.size()==8 and weak.size()==576 and decoded==13456520 and base_frame!=candidate_frame,"eight live actors")
+    for actor in actors:
+        check(Models.pose_model("line",actor,"idle",0.0,Vector2i(0,-1)) and _set_all(actor,false),"group exact idle restoration")
+    var restored_group:PackedByteArray=await _frame("eight_restored")
+    check(restored_group==base_frame and not base_frame.is_empty(),"group exact rendered return")
     for actor in actors:actor.free()
     actors.clear()
     await get_tree().process_frame
@@ -262,7 +268,7 @@ func _run()->void:
     check(retained==0,"all 576 candidate resources released")
     # Keep the final actual group screenshot available through the Android
     # artifact; the scene remains in the disposable QA app, not production.
-    var receipt:Dictionary={"source_commit":SOURCE_COMMIT,"platform":OS.get_name(),"architecture":Engine.get_architecture_name(),"engine":Engine.get_version_info(),"adapter":RenderingServer.get_video_adapter_name(),"viewport":[view.size.x,view.size.y],"rows":rows,"group":{"actors":8,"tracked":weak.size(),"retained":retained,"texture_bytes":decoded,"base_frame_ms":base_times,"candidate_frame_ms":candidate_times},"failures":failures,"scope":"Android emulator, actual native GLES compatibility renderer, isolated art scene; wall-clock sample not physical ARM64 performance"}
+    var receipt:Dictionary={"source_commit":SOURCE_COMMIT,"platform":OS.get_name(),"architecture":"x86_64" if OS.has_feature("x86_64") else "unknown","engine":Engine.get_version_info(),"adapter":RenderingServer.get_video_adapter_name(),"viewport":[view.size.x,view.size.y],"rows":rows,"group":{"actors":8,"tracked":weak.size(),"retained":retained,"texture_bytes":decoded,"exact_return":true,"base_frame_ms":base_times,"candidate_frame_ms":candidate_times},"failures":failures,"scope":"Android emulator, actual native GLES compatibility renderer, isolated art scene; wall-clock sample not physical ARM64 performance"}
     var file:=FileAccess.open(OUT+"receipt.json",FileAccess.WRITE)
     if file!=null:
         file.store_string(JSON.stringify(receipt,"  "))

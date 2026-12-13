@@ -16,7 +16,7 @@ def audit(root,commit,apk):
     rows=r['rows']
     need([x['faction'] for x in rows]==list(range(8)),'eight faction receipts')
     need(all(x['poses']==36 and x['damage']==5 and x['triangle_delta']==52 and x['tracked']==72 and x['textures']==33 and x['texture_bytes']==1682065 and x['retained']==0 and x['exact_warm'] is True for x in rows),'complete native budget and pose proof')
-    expected={f'f{i}_{k}.png' for i in range(8) for k in ('original','candidate','warm','restored','warm_again')}|{'eight_original.png','eight_candidate.png'}
+    expected={f'f{i}_{k}.png' for i in range(8) for k in ('original','candidate','warm','restored','warm_again')}|{'eight_original.png','eight_candidate.png','eight_restored.png'}
     need({x.name for x in runtime.glob('*.png')}==expected,'exact image inventory')
     images={};hashes={}
     for name in sorted(expected):
@@ -29,9 +29,9 @@ def audit(root,commit,apk):
             images[name]=rgb.tobytes()
     for i in range(8):
         need(images[f'f{i}_original.png']!=images[f'f{i}_candidate.png'] and images[f'f{i}_warm.png']==images[f'f{i}_warm_again.png'] and images[f'f{i}_warm.png']!=images[f'f{i}_restored.png'],'real material change and warm exact return')
-    need(images['eight_original.png']!=images['eight_candidate.png'],'eight actual actors rendered')
+    need(images['eight_original.png']!=images['eight_candidate.png'] and images['eight_original.png']==images['eight_restored.png'],'eight actual actors rendered and exact returned')
     g=r['group']
-    need(g['actors']==8 and g['tracked']==576 and g['retained']==0 and g['texture_bytes']==13456520,'concurrent lifecycle')
+    need(g['actors']==8 and g['tracked']==576 and g['retained']==0 and g['texture_bytes']==13456520 and g['exact_return'] is True,'concurrent lifecycle')
     stats={}
     for key in ('base_frame_ms','candidate_frame_ms'):
         v=g[key]
@@ -39,7 +39,7 @@ def audit(root,commit,apk):
         s=sorted(v)
         stats[key]={'samples':len(v),'median_ms':statistics.median(v),'p95_ms':s[math.ceil(.95*len(s))-1],'maximum_ms':max(v)}
     with Image.open(p/'device-screen.png') as im:need(im.format=='PNG' and im.width>im.height,'ADB device screenshot')
-    return {'source_commit':commit,'apk_sha256':digest,'frames':len(expected),'exact_warm_returns':8,'adapter':r['adapter'],'viewport':r['viewport'],'rows':rows,'group':{k:v for k,v in g.items() if not k.endswith('_frame_ms')},'frame_wall_time':stats,'hashes':hashes,'scope':r['scope']}
+    return {'source_commit':commit,'apk_sha256':digest,'frames':len(expected),'exact_warm_returns':9,'adapter':r['adapter'],'viewport':r['viewport'],'rows':rows,'group':{k:v for k,v in g.items() if not k.endswith('_frame_ms')},'frame_wall_time':stats,'hashes':hashes,'scope':r['scope']}
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('root');p.add_argument('--commit',required=True);p.add_argument('--apk',required=True)
     a=p.parse_args();print(json.dumps(audit(a.root,a.commit,a.apk),indent=2))
