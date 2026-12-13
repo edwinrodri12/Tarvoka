@@ -22,6 +22,17 @@ func visible_points(model:Node3D)->PackedVector3Array:
         var xf:Transform3D=inverse*part.global_transform
         for v in part.mesh.get_faces():
             points.append(xf*v)
+    for item in model.find_children("*","Sprite3D",true,false):
+        var sprite:=item as Sprite3D
+        if not sprite.is_visible_in_tree() or sprite.texture==null:
+            continue
+        var xf:Transform3D=inverse*sprite.global_transform
+        var size:Vector2=Vector2(sprite.texture.get_size())*sprite.pixel_size
+        var radius:float=size.length()*.5*maxf(xf.basis.x.length(),maxf(xf.basis.y.length(),xf.basis.z.length()))
+        for x in [-1,1]:
+            for y in [-1,1]:
+                for z in [-1,1]:
+                    points.append(xf.origin+Vector3(x,y,z)*radius)
     return points
 
 func check_inside(camera:Camera3D,model:Node3D,view:SubViewport,points:PackedVector3Array,label:String)->void:
