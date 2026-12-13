@@ -5,6 +5,8 @@ on:
       - '.github/workflows/android-egl-generation-trial.yml'
       - 'tools/qa/patch_godot43_egl_surface.py'
       - 'tools/qa/test_patch_godot43_egl_surface.py'
+      - 'tools/qa/repack_godot43_egl_classes.py'
+      - 'tools/qa/test_repack_godot43_egl_classes.py'
 permissions:
   contents: read
   actions: read
@@ -22,7 +24,9 @@ jobs:
           distribution: temurin
           java-version: '17'
       - name: Verify source patch boundaries
-        run: python3 tools/qa/test_patch_godot43_egl_surface.py
+        run: |
+          python3 tools/qa/test_patch_godot43_egl_surface.py
+          python3 tools/qa/test_repack_godot43_egl_classes.py
       - name: Retrieve exact game source and historical reference
         env:
           GH_TOKEN: ${{ github.token }}
@@ -41,7 +45,7 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           cp archive/{source_commit.txt,apk.sha256,battle-reference.json,battle-reference.sha256,main-source.sha256} evidence/
           cp archive/{battle-reference.json,battle-reference.sha256} variants/
-          sha256sum tools/qa/patch_godot43_egl_surface.py tools/qa/test_patch_godot43_egl_surface.py > evidence/patch-tools.sha256
+          sha256sum tools/qa/patch_godot43_egl_surface.py tools/qa/test_patch_godot43_egl_surface.py tools/qa/repack_godot43_egl_classes.py tools/qa/test_repack_godot43_egl_classes.py > evidence/patch-tools.sha256
       - name: Install pinned Godot templates and Java SDK
         run: |
           set -euo pipefail
@@ -75,56 +79,43 @@ jobs:
           cp "$RUNNER_TEMP/patched.aar" "$AAR"
           ./gradlew --no-daemon clean assembleDebug -Pexport_enabled_abis=x86_64 -Pperform_signing=false -Pperform_zipalign=false 2>&1 | tee "$GITHUB_WORKSPACE/evidence/gradle-patched.log"
           cp build/outputs/apk/debug/android_debug.apk "$RUNNER_TEMP/patched-template.apk"
-      - name: Export TARVOKA once and transplant only matched experimental DEX
-        env:
-          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/tarvoka-egl-qa.keystore
-          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
-          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+      - name: Splice only GL classes into the immutable historical APK
         run: |
           set -euo pipefail
-          PROJECT="$RUNNER_TEMP/tarvoka-egl-project"
-          ENGINE=/tmp/Godot_v4.3-stable_linux.x86_64
+          mkdir -p "$RUNNER_TEMP/smali-tools"
+          cat > "$RUNNER_TEMP/smali-tools/build.gradle" <<'GRADLE'
+          plugins { id 'base' }
+          repositories { mavenCentral() }
+          configurations { spliceTools }
+          dependencies {
+              spliceTools 'org.smali:baksmali:2.5.2'
+              spliceTools 'org.smali:smali:2.5.2'
+          }
+          tasks.register('copyTools', Copy) {
+              from configurations.spliceTools
+              into "$buildDir/tools"
+          }
+          GRADLE
+          "$RUNNER_TEMP/template/gradlew" -p "$RUNNER_TEMP/smali-tools" --no-daemon copyTools 2>&1 | tee evidence/smali-dependencies.log
+          CP="$RUNNER_TEMP/smali-tools/build/tools/*"
+          sha256sum "$RUNNER_TEMP"/smali-tools/build/tools/*.jar > evidence/smali-dependencies.sha256
+          HIST=archive/TARVOKA-playable-emulator-qa.apk
+          python3 tools/qa/repack_godot43_egl_classes.py repack "$HIST" "$RUNNER_TEMP/control-template.apk" "$RUNNER_TEMP/patched-template.apk" "$CP" "$RUNNER_TEMP/control-unsigned.apk" "$RUNNER_TEMP/patched-unsigned.apk" | tee evidence/class-splice.json
           keytool -genkeypair -keystore /tmp/tarvoka-egl-qa.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 30 -storepass android -keypass android -dname "CN=TARVOKA EGL Experiment" >/dev/null 2>&1
-          cd "$PROJECT"
-          cp export_presets.cfg "$RUNNER_TEMP/original-export.cfg"
-          timeout 120s "$ENGINE" --headless --path . --script res://tools/export_unit_atlas.gd
-          timeout 300s "$ENGINE" --headless --editor --path . --import --quit 2>&1 | tee "$GITHUB_WORKSPACE/evidence/import.log"
-          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$GITHUB_WORKSPACE/evidence/import.log"; then exit 1; fi
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-          root=Path(os.environ["RUNNER_TEMP"])
-          s=(root/"original-export.cfg").read_text()
-          for a,b in [
-              ('custom_template/debug=""','custom_template/debug="'+str(root/"control-template.apk")+'"'),
-              ('architectures/x86_64=false','architectures/x86_64=true'),
-              ('architectures/arm64-v8a=true','architectures/arm64-v8a=false'),
-              ('package/unique_name="com.edwinrodri12.tarvoka"','package/unique_name="com.edwinrodri12.tarvoka.playableqa"'),
-              ('package/name="TARVOKA"','package/name="TARVOKA Playable QA"')]:
-              assert s.count(a)==1,a
-              s=s.replace(a,b)
-          Path("export_presets.cfg").write_text(s)
-          PY
-          APK="$GITHUB_WORKSPACE/variants/control.apk"
-          timeout 300s "$ENGINE" --headless --path . --export-debug Android "$APK" 2>&1 | tee "$GITHUB_WORKSPACE/evidence/export-control.log"
-          if grep -E 'ERROR:|Assertion failed|Parse Error:' "$GITHUB_WORKSPACE/evidence/export-control.log"; then exit 1; fi
-          python3 "$GITHUB_WORKSPACE/tools/qa/patch_godot43_egl_surface.py" transplant "$APK" "$RUNNER_TEMP/control-template.apk" "$RUNNER_TEMP/patched-template.apk" "$RUNNER_TEMP/patched-unsigned.apk" | tee "$GITHUB_WORKSPACE/evidence/transplant.json"
           BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
-          "$BUILD_TOOLS/zipalign" -f -p 4 "$RUNNER_TEMP/patched-unsigned.apk" "$RUNNER_TEMP/patched-aligned.apk"
-          "$BUILD_TOOLS/apksigner" sign --ks /tmp/tarvoka-egl-qa.keystore --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "$GITHUB_WORKSPACE/variants/patched.apk" "$RUNNER_TEMP/patched-aligned.apk"
           for mode in control patched; do
-            APK="$GITHUB_WORKSPACE/variants/$mode.apk"
-            "$BUILD_TOOLS/apksigner" verify --print-certs "$APK" > "$GITHUB_WORKSPACE/evidence/signing-$mode.txt"
+            "$BUILD_TOOLS/zipalign" -f -p 4 "$RUNNER_TEMP/$mode-unsigned.apk" "$RUNNER_TEMP/$mode-aligned.apk"
+            APK="variants/$mode.apk"
+            "$BUILD_TOOLS/apksigner" sign --ks /tmp/tarvoka-egl-qa.keystore --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "$APK" "$RUNNER_TEMP/$mode-aligned.apk"
+            "$BUILD_TOOLS/apksigner" verify --print-certs "$APK" > "evidence/signing-$mode.txt"
             "$BUILD_TOOLS/zipalign" -c -p 4 "$APK"
-            "$BUILD_TOOLS/aapt" dump badging "$APK" > "$GITHUB_WORKSPACE/evidence/badging-$mode.txt"
-            grep -F "package: name='com.edwinrodri12.tarvoka.playableqa'" "$GITHUB_WORKSPACE/evidence/badging-$mode.txt"
-            python3 tools/audit_android_studio_boundary.py "$APK" --apk
+            "$BUILD_TOOLS/aapt" dump badging "$APK" > "evidence/badging-$mode.txt"
+            grep -F "package: name='com.edwinrodri12.tarvoka.playableqa'" "evidence/badging-$mode.txt"
+            python3 "$RUNNER_TEMP/tarvoka-egl-project/tools/audit_android_studio_boundary.py" "$APK" --apk
           done
-          diff <(grep -F 'certificate SHA-256 digest:' "$GITHUB_WORKSPACE/evidence/signing-control.txt") <(grep -F 'certificate SHA-256 digest:' "$GITHUB_WORKSPACE/evidence/signing-patched.txt")
-          sha256sum --check "$GITHUB_WORKSPACE/archive/main-source.sha256"
-          cd "$GITHUB_WORKSPACE"
-          python3 tools/qa/patch_godot43_egl_surface.py compare variants/control.apk variants/patched.apk archive/TARVOKA-playable-emulator-qa.apk | tee evidence/variant-comparison.json
-          cp evidence/variant-comparison.json variants/
+          diff <(grep -F 'certificate SHA-256 digest:' evidence/signing-control.txt) <(grep -F 'certificate SHA-256 digest:' evidence/signing-patched.txt)
+          python3 tools/qa/repack_godot43_egl_classes.py compare "$HIST" variants/control.apk variants/patched.apk | tee evidence/variant-comparison.json
+          cp evidence/{variant-comparison.json,class-splice.json} variants/
           (cd variants && sha256sum control.apk patched.apk > apks.sha256)
       - uses: actions/upload-artifact@v4
         with:
@@ -164,7 +155,7 @@ jobs:
           test "$(git rev-parse "$SOURCE^{tree}")" = 6658197d90154e692df57d78dd10ad4bdb8fc470
           git worktree add --detach "$RUNNER_TEMP/tarvoka-egl-source" "$SOURCE"
           mkdir -p evidence
-          cp variants/{apks.sha256,battle-reference.sha256,battle-reference.json,variant-comparison.json} evidence/
+          cp variants/{apks.sha256,battle-reference.sha256,battle-reference.json,variant-comparison.json,class-splice.json} evidence/
           printf '%s\n' '${{ matrix.variant }}' > evidence/variant.txt
           python3 -m pip install Pillow==11.3.0
           test -e /dev/kvm
