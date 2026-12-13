@@ -12,12 +12,15 @@ import subprocess
 import time
 from pathlib import Path
 
+from PIL import Image
+
 from check_android_playable_frames import inspect
 from check_android_menu_transition import difference_fraction
 
 PKG = "com.edwinrodri12.tarvoka.playableqa"
 AUTO = "tarvoka_autosave_v1.json"
 MANUAL = "tarvoka_battle_v1.json"
+ANDROID_2D_MENU = (2216, 60)  # actual 2280x1080 Android 2D HUD, not desktop/3D
 POINTS = {"home", "end_initial", "menu_after_first", "save", "resume",
           "end_after_first", "home_relaunch", "end_relaunch"}
 
@@ -55,6 +58,9 @@ def focus(expected):
 def snapshot(name):
     data = adb("exec-out", "run-as", PKG, "cat", "files/" + name)
     require(0 < len(data) <= 262144, "Invalid save size")
+    # Some adb/run-as implementations return cat diagnostics on stdout.
+    # Never treat those bytes as a committed JSON save.
+    require(isinstance(json.loads(data), dict), "Invalid save object")
     return data
 
 
@@ -81,6 +87,36 @@ def wait_save(name, expected, out, stage, seconds=90):
     raise ValueError("Expected actual on-device save never appeared: " + stage)
 
 
+def surface_evidence(path):
+    """Reject a changed battle camera as evidence of the command screen.
+    Pixel predicates are deliberately conservative and scoped to the
+    fixed emulator, classic green training map and actual compact HUD.
+    Semantic success still requires the independent manual save.
+    """
+    with Image.open(path) as im:
+        require(im.size == (2280, 1080), "Unexpected physical viewport")
+        rgb = im.convert("RGB")
+    def fraction(rect, predicate):
+        pixels = rgb.crop(rect).resize((160, 90), Image.Resampling.BOX)
+        return sum(predicate(*p) for p in pixels.getdata()) / 14400
+    gold = lambda r,g,b: r > 150 and g > 105 and r > g and g > b+30
+    green = lambda r,g,b: g > r+8 and g > b+8 and g > 45
+    return {"map_green": fraction((350,100,1930,980), green),
+            "battle_title_gold": fraction((850,12,1430,85), gold),
+            "battle_end_gold": fraction((1940,930,2260,1050), gold),
+            "left_title_gold": fraction((15,12,740,85), gold)}
+
+
+def require_surface(stage, marks):
+    battle = marks["map_green"] >= .25 and marks["battle_title_gold"] >= .005
+    if stage.startswith("battle-"):
+        require(battle, "Expected actual battle HUD and training map")
+    elif stage == "command":
+        require(not battle and marks["map_green"] < .18 and
+                marks["left_title_gold"] >= .002,
+                "Command identity missing; changed camera is not command navigation")
+
+
 def await_frame(out, stage, expected_pid, reference=None, changed=False):
     """Require meaningful content twice, with focus/PID and bounded attempts."""
     end = time.monotonic() + 120
@@ -96,6 +132,9 @@ def await_frame(out, stage, expected_pid, reference=None, changed=False):
         try:
             evidence = inspect(path)
             require((evidence["width"], evidence["height"]) == (2280, 1080), "Unexpected physical viewport")
+            marks = surface_evidence(path)
+            row["surface"] = marks
+            require_surface(stage, marks)
             d = difference_fraction(reference, path) if reference else None
             require(not changed or (d is not None and d >= .15), "Still showing prior screen")
             if reference and not changed:
@@ -152,8 +191,15 @@ def run(apk, reference, out):
         def tap(name, expected):
             focus(expected)
             x,y = ref["points"][name]
-            adb("shell", "input", "tap", str(round(2280*x)), str(round(1080*y)))
+            physical = ANDROID_2D_MENU if name == "menu_after_first" else (round(2280*x), round(1080*y))
+            # Desktop has an extra camera mode control. The archived real
+            # Android 2D HUD shows menu as the rightmost top button.
+            (out / (name + "-before-tap.png")).write_bytes(adb("exec-out", "screencap", "-p"))
+            (out / (name + "-tap.json")).write_text(json.dumps({"control": name,
+                "desktop_normalized": [x,y], "physical": list(physical), "pid": expected}))
+            adb("shell", "input", "tap", *map(str,physical))
             time.sleep(2)
+            (out / (name + "-after-tap.png")).write_bytes(adb("exec-out", "screencap", "-p"))
         original = launch()
         home = await_frame(out, "launch", original)
         tap("home", original)
