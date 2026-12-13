@@ -1308,6 +1308,126 @@ prioritariamente plantilla 16 KiB / ARM64 / exportación comercial.
 No se ha corregido todavía el motor ni validado actualización
 persistente; nueva APK comercial no certificada.
 
+### Integración certificada #1741 y ensayos comerciales aislados — 13 diciembre 2026
+
+**Gate Android cerrado.** Run 49076426022, audit-evidence
+150972651362 terminó SUCCESS. Artifact oficial 16663357626
+(playable-lifecycle-independent-audit) SHA-256
+c9cc2ebbac4e6f8157d7601e65cf6e62ea93b338b046140f3b9ad81c7c54ea37.
+Se ejecutó realmente audit_android_ci_receipt.py @a9e191b7
+contra los 7 ZIP originales y este octavo ZIP oficial: PASS, 8/8
+informes coincidentes. Recibo local /tmp/tarvoka-ci-final-replay.json
+SHA-256 76909e0ef0b4c8785e267ad453ed8331751239b4ed1e615fa9ca95a5517f2135.
+Checkout cef08e84, APK c5d868fe, hashes de los 7 ZIP coinciden.
+Los 7 jobs de la matriz y los 5 workflows de #1741 completos SUCCESS.
+Se comparó fc0594315..main f359aea2: único archivo ajeno al PR
+docs/M03_CORVETTE_ART_V1.md. Head 95ae9540 verificado.
+Primer merge devolvió 405 por estado draft; se marcó ready y se
+repitieron las comprobaciones. Merge protegido por expected_head_sha,
+GitHub SUCCESS: `152393b8dd1d9369fa3798370fb965f15c036dbf`.
+Verificado PR merged=true, main en ese SHA, exactamente 17 archivos
+del candidato, y blob M03 7ea0a1f876819fe6a205dd9c92ea05b2013c0c7c
+idéntico antes/después. Post-merge push runs 49084188294 (Godot
+headless rules), 49084188225 (G15 native QA) en cola.
+Esto no corrige EGL universal ni certifica una APK comercial.
+
+**SDK comercial confirmado:** lectura local directa de AXML binario
+de ambos APK originales (sin aapt local, parseo ad hoc con límites de
+chunks y stack). ARM64 16659944199: manifest SHA
+85ae274b693756026f7fdc2c6b112aa9afd7ff3bc6b8aa0e5bc826225f5e1ab3,
+com.edwinrodri12.tarvoka; x86_64 16659569803 manifest SHA
+7a9e7d8fc548dbd16a72a80fc3e948c1be8b0714663258bd8ea720bdf009d344,
+com.edwinrodri12.tarvoka.playableqa. Ambos minSdk 21, targetSdk 34,
+debuggable=true, extractNativeLibs=true. Son builds de QA, no release.
+Google Play para nuevas apps de teléfono exige API 36 desde
+31 agosto 2026; 16 KiB por sí solo no basta:
+https://support.google.com/googleplay/android-developer/answer/11926878
+https://developer.android.com/guide/practices/page-sizes
+
+**Ruta A, backport nativo conservando 4.3:** se cotejaron upstream
+Godot PR #105611 (NDK/sysroot), #106152 (Gradle/SDK), #106358 (r28b)
+y sus archivos exactos en tag 4.3-stable commit 77dcf97d82cbfe4e4615475fa52ca03da645dbd8.
+Rama `faro/android-16k-native-backport-staged-20261213`
+@`365c981151960b33727c1aad43374db2d6f7b064` (parent a9e191b7).
+prepare_godot43_android16k.py verifica source HEAD, los tres blobs,
+clean tracked state y anchors únicos; cambia NDK 23.2→28.1.13356709,
+ruta libc++ LLVM sysroot Linux, flag max-page-size=16384 sólo ABI 64.
+No toca API SDK ni código TARVOKA. Es una adaptación experimental,
+no un cherry-pick completo ni un motor compilado. audit_godot43_native_16k.py
+verifica ambos ELF reales y rechaza librerías faltantes/extras.
+Blobs exactos probados:
+f5da578a3fe76e4635e4bc7e7665b410be246e28,
+e5936d6861388fe7b3934e80b017066d1b9af8a9,
+7f095941f12b5c10d0dccc052324b0b859148bf6,
+eaaded7236e561ee634825edf283357671a20468.
+7/7 unittest locales (5 preparación, 2 par ELF), cuatro anchors
+cotejados 1/1 cada uno contra fuentes oficiales. Compilación real
+de dos pares de pequeños ELF AArch64 con clang/LLD local:
+4 KiB 6/6 segmentos p_align=4096, auditor FAIL exit 1;
+16 KiB 6/6 p_align=16384, PASS exit 0. Son muestras de enlazado,
+NO Godot ni libc++ reales; no se publica como plantilla.
+Sin NDK/SCons ni acceso git público local. Workflow experimental
+android-godot43-native-16k-trial.yml con único push branch-scoped,
+preflight antes de descargar NDK, build SCons arm64 debug sin
+Gradle/APK, readelf y hashes de ambas bibliotecas, conserva logs.
+Run 49084100411 job 150985451206 queued. Sólo un workflow activado.
+
+**Reconciliación G11 y diagnósticos:** rama
+`faro/android-release-qa-integration-staged-20261213`
+@`7fd32cc68319e39795d14e9510e3dd523bf2b40e` (parent main
+152393b8, padres adicionales a9e191b7 y 9f4e2d1c).
+Compare confirmó 22 archivos esperados, 17 diagnósticos/doc,
+3 blobs exactos del fix G11, workflow G11 con push branch-scoped
+y Android debug workflow con push branch-scoped y 8 módulos host.
+Verificadas ausencias de solapes en tools/qa y blobs actuales
+de main equivalentes a la reconciliación previa. Repetidas
+localmente 61/61 diagnósticos y 8/8 boundary (los métodos de
+boundary desde su directorio tools; primer intento de discover
+desde directorio padre encontró 0 tests, corregido).
+Se activaron exactamente dos workflows por push, sin PR adicional:
+49084337401 Android debug (job 150986213277) y 49084337413 G11
+stress lab (150986213294), ambos queued. Validar ambas APK reales
+y el aislamiento antes de merge; no fusionar aún. No se incluyó
+ningún cambio experimental de EGL o motor.
+
+**Ruta B, alternativa oficial API 36:** fuentes tag 4.6.3-stable
+35e80b3a8822a9df9be390814b62f44c0a9c69e8 declaran compileSdk 36,
+targetSdk 36, buildTools 36.1.0, NDK 29.0.14206865; mínimo 24
+en esa versión vs 21 actual (impacto de compatibilidad a valorar).
+Se verificaron hashes de release oficial godotengine/godot-builds:
+desktop 71,806,687 bytes SHA256
+d0bc2113065e481c9c2c2b2c37daa4e8be3fe9e27f0ab9ab0b6096e9a37907f3;
+templates 1,255,918,323 bytes SHA256
+3fbe2c0e2dec9d537ab9ec97bcf8da91dcf23357fc51f67092dd068d839290a8.
+No se descargaron plantillas aún. Rama independiente
+`faro/android-godot463-compatibility-staged-20261213`
+@`1ff7575f61c8687f5bad3f49da4caa650072834f` parent 152393b8,
+sólo 3 archivos: compare_android_engine_references.py, test y
+workflow android-godot463-compatibility-trial.yml.
+3/3 pruebas locales, blobs 72a83839d36b674cf551772ed59414e4be0a4cf5
+y 85b2f6a426eb8b3f47a2d97cb97d046cbded63dd. Sobre las dos
+referencias 4.3 reales, auto-comparación 7 estados y 22 taps PASS;
+alteraciones de taps deliberadas FAIL. Esto prueba comparador,
+no ejecución de 4.6.3. El trial descarga sólo binario desktop
+oficial con SHA verificado, reimporta checkout desechable,
+ejecuta contratos con perfiles aislados, exige recibos exactos
+y compara estados y coordenadas físicas redondeadas con artifact
+certificado, guarda cambios de importación. Run 49084582833 queued,
+sólo un workflow. Si PASS, ensayar exportación API 36/16 KiB en
+rama separada; si FAIL, diagnosticar antes de migrar. No se cambia
+versión del motor en main ni se promete equivalencia visual.
+
+Corte de esta ejecución: 79 métodos unittest locales realmente
+aprobados (61+8+7+3, 10 nuevos); más 6/6 segmentos de cada par
+de muestras ELF con el resultado esperado. Main 152393b8,
+#1741 merged. EGL 49082137579 job 150979325233 queued.
+Nuevos gates 49084100411, 49084337401/413, 49084582833 queued.
+Reanudar con sus artefactos y resultados; no repetir builds
+ni añadir más matrices mientras estén pendientes. Conservadas
+ramas paralelas de otros agentes. La corrección 16 KiB/API36,
+exportación comercial AAB, ARM64 física y actualización con
+firma persistente siguen pendientes; no se han certificado.
+
 ### Validación final de actualización en dispositivo (pendiente)
 
 La prueba debe hacerse con un perfil de QA o dispositivo de prueba, no con
