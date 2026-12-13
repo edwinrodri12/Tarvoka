@@ -70,12 +70,14 @@ def smali_path(cls):
 
 
 def run_java(cp,main,*args):
+    print("QA smali command:",main,*map(str,args),flush=True,file=__import__("sys").stderr)
     subprocess.run(["java","-cp",cp,main,*map(str,args)],check=True,timeout=180)
 
 
 def disassemble(cp,dex,out):
-    run_java(cp,"org.jf.baksmali.Main","disassemble","--api",API,"--debug-info=false",
-             "--accessor-comments=false","--sequential-labels","-o",out,dex)
+    # JCommander 1.x takes separate tokens for explicit boolean arity.
+    run_java(cp,"org.jf.baksmali.Main","disassemble","-a",API,"--debug-info","false",
+             "--accessor-comments","false","--sequential-labels","-o",out,dex)
     require(out.is_dir() and any(out.rglob("*.smali")),"Disassembler emitted no class files")
 
 
@@ -195,6 +197,25 @@ def repack(historical,stock,patched,cp,control_out,patched_out):
                     scope="QA class splice; no production template or hardware certification")
 
 
+def preflight(historical,cp):
+    """Exercise the real historical target before compiling any new template."""
+    dex=dex_entries(inventory(historical.read_bytes()))
+    owners=class_inventory(dex)
+    target=owners[PREFIX+"$GLThread;"]
+    with tempfile.TemporaryDirectory(prefix="tarvoka-smali-preflight-") as tmp:
+        root=Path(tmp);original=root/"original.dex";original.write_bytes(dex[target])
+        disassemble(cp,original,root/"source")
+        result=root/"roundtrip.dex";assemble(cp,root/"source",result)
+        require(class_descriptors(result.read_bytes())==class_descriptors(dex[target]),"Preflight class inventory changed")
+        disassemble(cp,result,root/"verify")
+        a,b=listing(root/"source"),listing(root/"verify")
+        require(set(a)==set(b),"Preflight smali inventory changed")
+        mismatches=[n for n in a if a[n]!=b[n]]
+        require(not mismatches,"Historical round-trip differs: "+repr(mismatches[:10]))
+        return dict(schema=1,status="PASS",target_dex=target,classes=len(a),
+                    historical_sha256=sha(historical.read_bytes()),roundtrip_sha256=sha(result.read_bytes()))
+
+
 def compare(historical,control,patched):
     h,a,b=(inventory(p.read_bytes()) for p in (historical,control,patched))
     hd,ad,bd=map(dex_entries,(h,a,b))
@@ -217,11 +238,14 @@ def main():
     for name in ("historical","stock","patched"):a.add_argument(name,type=Path)
     a.add_argument("classpath")
     for name in ("control_out","patched_out"):a.add_argument(name,type=Path)
+    p0=s.add_parser("preflight");p0.add_argument("historical",type=Path);p0.add_argument("classpath")
     b=s.add_parser("compare")
     for name in ("historical","control","patched"):b.add_argument(name,type=Path)
     args=p.parse_args()
     try:
-        result=repack(args.historical,args.stock,args.patched,args.classpath,args.control_out,args.patched_out) if args.command=="repack" else compare(args.historical,args.control,args.patched)
+        if args.command=="preflight": result=preflight(args.historical,args.classpath)
+        elif args.command=="repack": result=repack(args.historical,args.stock,args.patched,args.classpath,args.control_out,args.patched_out)
+        else: result=compare(args.historical,args.control,args.patched)
         print(json.dumps(result,indent=2))
     except (ValueError,OSError,KeyError,struct.error,subprocess.SubprocessError,zipfile.BadZipFile) as e:
         p.exit(1,"Historical GL splice failed: "+str(e)+"\n")

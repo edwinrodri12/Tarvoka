@@ -65,21 +65,7 @@ jobs:
           unzip -q /tmp/templates/templates/android_source.zip -d "$RUNNER_TEMP/template"
           curl -fL --retry 3 https://raw.githubusercontent.com/godotengine/godot/77dcf97d82cbfe4e4615475fa52ca03da645dbd8/platform/android/java/lib/src/org/godotengine/godot/gl/GLSurfaceView.java -o "$RUNNER_TEMP/GLSurfaceView.java"
           sha256sum /tmp/templates/templates/android_source.zip "$RUNNER_TEMP/GLSurfaceView.java" > evidence/template-inputs.sha256
-      - name: Build matched stock and experimental Java-only debug templates
-        run: |
-          set -euo pipefail
-          TEMPLATE="$RUNNER_TEMP/template"
-          AAR="$TEMPLATE/libs/debug/godot-lib.template_debug.aar"
-          test -s "$AAR"
-          chmod +x "$TEMPLATE/gradlew"
-          python3 tools/qa/patch_godot43_egl_surface.py patch "$RUNNER_TEMP/GLSurfaceView.java" "$ANDROID_HOME/platforms/android-34/android.jar" "$AAR" "$RUNNER_TEMP/patched.aar" | tee evidence/patch.json
-          cd "$TEMPLATE"
-          ./gradlew --no-daemon assembleDebug -Pexport_enabled_abis=x86_64 -Pperform_signing=false -Pperform_zipalign=false 2>&1 | tee "$GITHUB_WORKSPACE/evidence/gradle-control.log"
-          cp build/outputs/apk/debug/android_debug.apk "$RUNNER_TEMP/control-template.apk"
-          cp "$RUNNER_TEMP/patched.aar" "$AAR"
-          ./gradlew --no-daemon clean assembleDebug -Pexport_enabled_abis=x86_64 -Pperform_signing=false -Pperform_zipalign=false 2>&1 | tee "$GITHUB_WORKSPACE/evidence/gradle-patched.log"
-          cp build/outputs/apk/debug/android_debug.apk "$RUNNER_TEMP/patched-template.apk"
-      - name: Splice only GL classes into the immutable historical APK
+      - name: Prove historical DEX round trip before building Java variants
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/smali-tools"
@@ -99,6 +85,26 @@ jobs:
           "$RUNNER_TEMP/template/gradlew" -p "$RUNNER_TEMP/smali-tools" --no-daemon copyTools 2>&1 | tee evidence/smali-dependencies.log
           CP="$RUNNER_TEMP/smali-tools/build/tools/*"
           sha256sum "$RUNNER_TEMP"/smali-tools/build/tools/*.jar > evidence/smali-dependencies.sha256
+          HIST=archive/TARVOKA-playable-emulator-qa.apk
+          python3 tools/qa/repack_godot43_egl_classes.py preflight "$HIST" "$CP" | tee evidence/smali-preflight.json
+      - name: Build matched stock and experimental Java-only debug templates
+        run: |
+          set -euo pipefail
+          TEMPLATE="$RUNNER_TEMP/template"
+          AAR="$TEMPLATE/libs/debug/godot-lib.template_debug.aar"
+          test -s "$AAR"
+          chmod +x "$TEMPLATE/gradlew"
+          python3 tools/qa/patch_godot43_egl_surface.py patch "$RUNNER_TEMP/GLSurfaceView.java" "$ANDROID_HOME/platforms/android-34/android.jar" "$AAR" "$RUNNER_TEMP/patched.aar" | tee evidence/patch.json
+          cd "$TEMPLATE"
+          ./gradlew --no-daemon assembleDebug -Pexport_enabled_abis=x86_64 -Pperform_signing=false -Pperform_zipalign=false 2>&1 | tee "$GITHUB_WORKSPACE/evidence/gradle-control.log"
+          cp build/outputs/apk/debug/android_debug.apk "$RUNNER_TEMP/control-template.apk"
+          cp "$RUNNER_TEMP/patched.aar" "$AAR"
+          ./gradlew --no-daemon clean assembleDebug -Pexport_enabled_abis=x86_64 -Pperform_signing=false -Pperform_zipalign=false 2>&1 | tee "$GITHUB_WORKSPACE/evidence/gradle-patched.log"
+          cp build/outputs/apk/debug/android_debug.apk "$RUNNER_TEMP/patched-template.apk"
+      - name: Splice only GL classes into the immutable historical APK
+        run: |
+          set -euo pipefail
+          CP="$RUNNER_TEMP/smali-tools/build/tools/*"
           HIST=archive/TARVOKA-playable-emulator-qa.apk
           python3 tools/qa/repack_godot43_egl_classes.py repack "$HIST" "$RUNNER_TEMP/control-template.apk" "$RUNNER_TEMP/patched-template.apk" "$CP" "$RUNNER_TEMP/control-unsigned.apk" "$RUNNER_TEMP/patched-unsigned.apk" | tee evidence/class-splice.json
           keytool -genkeypair -keystore /tmp/tarvoka-egl-qa.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 30 -storepass android -keypass android -dname "CN=TARVOKA EGL Experiment" >/dev/null 2>&1
