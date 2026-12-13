@@ -17,7 +17,7 @@ class AndroidAuditTests(unittest.TestCase):
         (self.p/'device_sdk.txt').write_text('33')
         self.report={'source_commit':self.commit,'platform':'Android','architecture':'x86_64','failures':[], 'engine':{'major':4,'minor':3},'adapter':'fixture','viewport':[400,300],'scope':'synthetic','rows':[{'faction':i,'poses':36,'damage':5,'triangle_delta':212,'parts':29,'tracked':90,'textures':39,'texture_bytes':1987895,'exact_mixed':True,'retained':0,'exact_warm':True,'terminal':{'passed':True,'late_actions':33,'exact_raster':True,'casing_absent':True}} for i in range(8)],'group':{'actors':8,'tracked':720,'retained':0,'texture_bytes':15903160,'exact_return':True,'base_frame_ms':[10]*30,'candidate_frame_ms':[12]*30}}
         self.report['tactical']={k:True for k in ('state_unchanged','same_resources','banks_released','exact_restore','peer_exact','selected_exact')}
-        self.report['tactical'].update(masks=[0,4095,0,4095,0,0,4095,0],textures=39,parts=29,texture_retirements=[39]*3,retained_textures=[0]*3,actor_bbox=[80,80,160,160],depth_clip={'near':.05,'far':48,'default_far':4000})
+        self.report['tactical'].update(masks=[0,4095,0,4095,0,0,4095,0],textures=39,parts=29,texture_retirements=[39]*3,retained_textures=[0]*3,activation_inventory=[{'parts':29,'textures':39,'contacts':True} for _ in range(3)],actor_bbox=[80,80,160,160],depth_clip={'near':.05,'far':48,'default_far':4000})
         tactical=self.runtime/'tactical';tactical.mkdir()
         base=Image.new('RGBA',(400,300),(20,30,40,255))
         for i in range(64):base.putpixel((i,0),(i,0,0,255))

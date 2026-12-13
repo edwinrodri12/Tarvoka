@@ -12,6 +12,10 @@ def need(ok, message):
         raise ValueError(message)
 
 
+def exact_counts(value, expected):
+    return isinstance(value, list) and all(type(x) is int for x in value) and value == expected
+
+
 def delta(a, b, box):
     channels = ImageChops.difference(a, b).split()
     mask = channels[0]
@@ -26,10 +30,13 @@ def audit_tactical(root, receipt, viewport):
     root = Path(root)
     need(isinstance(receipt, dict), 'tactical receipt missing')
     need(all(receipt.get(k) is True for k in ('state_unchanged', 'same_resources', 'banks_released', 'exact_restore', 'peer_exact', 'selected_exact')), 'tactical runtime proof')
-    need(receipt.get('masks') == [0, 4095, 0, 4095, 0, 0, 4095, 0], 'tactical owner masks')
-    need(receipt.get('textures') == 39 and receipt.get('parts') == 29, 'tactical resource inventory')
-    need(receipt.get('texture_retirements') == [39, 39, 39] and receipt.get('retained_textures') == [0, 0, 0], 'tactical texture retirement')
+    need(exact_counts(receipt.get('masks'), [0, 4095, 0, 4095, 0, 0, 4095, 0]), 'tactical owner masks')
+    need(type(receipt.get('textures')) is int and receipt['textures'] == 39 and type(receipt.get('parts')) is int and receipt['parts'] == 29, 'tactical resource inventory')
+    need(exact_counts(receipt.get('texture_retirements'), [39, 39, 39]) and exact_counts(receipt.get('retained_textures'), [0, 0, 0]), 'tactical texture retirement')
+    cycles = receipt.get('activation_inventory')
+    need(isinstance(cycles, list) and len(cycles) == 3 and all(isinstance(c, dict) and type(c.get('parts')) is int and c['parts'] == 29 and type(c.get('textures')) is int and c['textures'] == 39 and c.get('contacts') is True for c in cycles), 'tactical activation inventory')
     clip = receipt.get('depth_clip', {})
+    need(isinstance(clip, dict), 'tactical clip values')
     values = [clip.get(k) for k in ('near', 'far', 'default_far')]
     need(all(type(x) in (int, float) and math.isfinite(x) for x in values), 'tactical clip values')
     near, far, default = values
@@ -59,4 +66,4 @@ def audit_tactical(root, receipt, viewport):
         d = delta(reference, load(state), box)
         need(d['changed_pixels'] == 0, 'tactical exact replay ' + state)
         comparisons[state] = d
-    return {'frames': len(hashes), 'hashes': hashes, 'comparisons': comparisons, 'depth_clip': clip, 'actor_bbox': box}
+    return {'frames': len(hashes), 'hashes': hashes, 'comparisons': comparisons, 'depth_clip': clip, 'actor_bbox': box, 'activation_inventory': cycles}

@@ -10,7 +10,7 @@ class TacticalTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name); self.size = [400, 300]
         self.receipt = {k: True for k in ('state_unchanged','same_resources','banks_released','exact_restore','peer_exact','selected_exact')}
-        self.receipt.update(masks=[0,4095,0,4095,0,0,4095,0], textures=39, parts=29, texture_retirements=[39]*3, retained_textures=[0]*3, actor_bbox=[80,80,160,160], depth_clip={'near':.05,'far':48,'default_far':4000})
+        self.receipt.update(masks=[0,4095,0,4095,0,0,4095,0], textures=39, parts=29, texture_retirements=[39]*3, retained_textures=[0]*3, activation_inventory=[{'parts':29,'textures':39,'contacts':True} for _ in range(3)], actor_bbox=[80,80,160,160], depth_clip={'near':.05,'far':48,'default_far':4000})
         base=Image.new('RGBA',self.size,(20,30,40,255))
         for i in range(64): base.putpixel((i,0),(i,0,0,255))
         active=base.copy(); active.paste((255,0,0,255),(100,100,110,110))
@@ -63,4 +63,25 @@ class TacticalTests(unittest.TestCase):
     def test_no_visual_change(self):
         (self.root/'map_active.png').write_bytes((self.root/'map_original.png').read_bytes())
         with self.assertRaisesRegex(ValueError,'localized'):self.audit()
+    def test_boolean_zero_mask(self):
+        self.receipt['masks'][0]=False
+        with self.assertRaisesRegex(ValueError,'masks'):self.audit()
+    def test_boolean_zero_retained(self):
+        self.receipt['retained_textures'][1]=False
+        with self.assertRaisesRegex(ValueError,'texture retirement'):self.audit()
+    def test_float_inventory(self):
+        self.receipt['textures']=39.0
+        with self.assertRaisesRegex(ValueError,'resource inventory'):self.audit()
+    def test_missing_cycle(self):
+        self.receipt['activation_inventory'].pop()
+        with self.assertRaisesRegex(ValueError,'activation inventory'):self.audit()
+    def test_cycle_incorrect_parts(self):
+        self.receipt['activation_inventory'][1]['parts']=28
+        with self.assertRaisesRegex(ValueError,'activation inventory'):self.audit()
+    def test_cycle_contact(self):
+        self.receipt['activation_inventory'][2]['contacts']=1
+        with self.assertRaisesRegex(ValueError,'activation inventory'):self.audit()
+    def test_invalid_clip_object(self):
+        self.receipt['depth_clip']=None
+        with self.assertRaisesRegex(ValueError,'clip values'):self.audit()
 if __name__=='__main__':unittest.main()

@@ -233,6 +233,13 @@ func _tactical_retained(refs:Array[WeakRef])->int:
         if ref.get_ref()!=null:retained+=1
     return retained
 
+# Each activation must independently prove the complete budget and grip.
+func _tactical_activation_inventory(actor:Node3D)->Dictionary:
+    var inventory:Dictionary=Body.part_evidence(actor)
+    var row:Dictionary={"textures":int(inventory.get("unique_textures",-1)),"parts":inventory.get("parts",[]).size(),"contacts":_contact(actor)}
+    check(row["textures"]==39 and row["parts"]==29 and row["contacts"],"Android tactical activation resource and contact budget")
+    return row
+
 func _tactical_proof()->Dictionary:
     if not check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT+"tactical"))==OK,"tactical output"):return {}
     var state:Dictionary=Context.make_state(0,Biomes.TEMPERATE)
@@ -264,10 +271,9 @@ func _tactical_proof()->Dictionary:
     check(_tactical_owner_on(map,actor),"Android tactical first cold activation")
     masks.append(Body.mask(actor))
     region=region.merge(_tactical_project_actor(actor,cam,view.size))
-    var inventory:Dictionary=Body.part_evidence(actor)
-    var textures:int=int(inventory.get("unique_textures",-1))
-    var parts:int=inventory.get("parts",[]).size()
-    check(textures==39 and parts==29 and _contact(actor),"Android tactical resource and contact budget")
+    var activation_inventory:Array[Dictionary]=[_tactical_activation_inventory(actor)]
+    var textures:int=activation_inventory[0]["textures"]
+    var parts:int=activation_inventory[0]["parts"]
     var refs:Array[WeakRef]=_tactical_texture_refs(actor)
     var texture_retirements:Array[int]=[refs.size()]
     var retained_textures:Array[int]=[]
@@ -275,19 +281,26 @@ func _tactical_proof()->Dictionary:
     var released:bool=_tactical_owner_clear(map,actor)
     masks.append(Body.mask(actor))
     var same:bool=_state(actor)==resources and actor.global_transform==pose
-    var restored:PackedByteArray=await _frame("tactical/map_restored")
+    # Keep just two reference rasters and reuse one temporary buffer.
+    var frame:PackedByteArray=await _frame("tactical/map_restored")
+    var exact:bool=not original.is_empty() and original!=active and frame==original
+    frame=PackedByteArray()
     retained_textures.append(_tactical_retained(refs))
     check(_tactical_owner_on(map,actor),"Android tactical second cold activation")
     masks.append(Body.mask(actor))
     refs=_tactical_texture_refs(actor)
     texture_retirements.append(refs.size())
-    var again:PackedByteArray=await _frame("tactical/map_reactivated")
+    activation_inventory.append(_tactical_activation_inventory(actor))
+    frame=await _frame("tactical/map_reactivated")
+    exact=exact and frame==active
+    frame=PackedByteArray()
     released=_tactical_owner_clear(map,actor) and released
     masks.append(Body.mask(actor))
     same=same and _state(actor)==resources and actor.global_transform==pose
-    var final_frame:PackedByteArray=await _frame("tactical/map_final")
+    frame=await _frame("tactical/map_final")
+    exact=exact and frame==original
+    frame=PackedByteArray()
     retained_textures.append(_tactical_retained(refs))
-    var exact:bool=not original.is_empty() and original!=active and restored==original and final_frame==original and again==active
     check(exact and same and released,"Android exact same-actor tactical replay")
     map.free()
     map=_tactical_map(state,false)
@@ -296,8 +309,9 @@ func _tactical_proof()->Dictionary:
     actor=map.get_node_or_null("Unidad3D_guard_art") as Node3D
     if not check(actor!=null,"Android tactical independent actor"):map.free();return {}
     masks.append(Body.mask(actor))
-    var peer:PackedByteArray=await _frame("tactical/map_peer")
-    var peer_exact:bool=peer==original and not peer.is_empty() and not Body.has_review_state(actor)
+    frame=await _frame("tactical/map_peer")
+    var peer_exact:bool=frame==original and not frame.is_empty() and not Body.has_review_state(actor)
+    frame=PackedByteArray()
     check(peer_exact,"Android independent unmodified raster")
     map.free()
     map=_tactical_map(state,true)
@@ -309,19 +323,23 @@ func _tactical_proof()->Dictionary:
     region=region.merge(_tactical_project_actor(actor,cam,view.size))
     refs=_tactical_texture_refs(actor)
     texture_retirements.append(refs.size())
-    var selected:PackedByteArray=await _frame("tactical/map_selected")
+    activation_inventory.append(_tactical_activation_inventory(actor))
+    frame=await _frame("tactical/map_selected")
+    var selected_exact:bool=frame==active and not frame.is_empty()
+    frame=PackedByteArray()
     released=_tactical_owner_clear(map,actor) and released
     masks.append(Body.mask(actor))
-    var selected_restored:PackedByteArray=await _frame("tactical/map_selected_restored")
+    frame=await _frame("tactical/map_selected_restored")
+    selected_exact=selected_exact and frame==original
+    frame=PackedByteArray()
     retained_textures.append(_tactical_retained(refs))
-    var selected_exact:bool=selected==active and selected_restored==original and not selected.is_empty()
     check(selected_exact and released and region.has_area(),"Android exact selected-factory raster and clear")
     # Leave only the restored map visible for the host ADB screenshot.
     # All candidate banks and textures must already have been retired.
     check(texture_retirements==[39,39,39] and retained_textures==[0,0,0],"Android three tactical texture banks retired")
     check(state==saved,"Android tactical state unchanged")
     check(masks==[0,4095,0,4095,0,0,4095,0],"Android tactical mask sequence")
-    return {"state_unchanged":state==saved,"same_resources":same,"banks_released":released,"exact_restore":exact,"peer_exact":peer_exact,"selected_exact":selected_exact,"masks":masks,"textures":textures,"parts":parts,"texture_retirements":texture_retirements,"retained_textures":retained_textures,"depth_clip":depth,"actor_bbox":[region.position.x,region.position.y,region.end.x,region.end.y]}
+    return {"state_unchanged":state==saved,"same_resources":same,"banks_released":released,"exact_restore":exact,"peer_exact":peer_exact,"selected_exact":selected_exact,"masks":masks,"textures":textures,"parts":parts,"texture_retirements":texture_retirements,"retained_textures":retained_textures,"activation_inventory":activation_inventory,"depth_clip":depth,"actor_bbox":[region.position.x,region.position.y,region.end.x,region.end.y]}
 
 func _run()->void:
     check(OS.get_name()=="Android" and OS.has_feature("android"),"native Android runtime")
@@ -465,10 +483,14 @@ func _run()->void:
     for id in weak:
         if weak[id].get_ref()!=null:retained+=1
     check(retained==0,"all candidate resources released")
+    var group_exact:bool=restored_group==base_frame and not base_frame.is_empty()
+    base_frame=PackedByteArray()
+    candidate_frame=PackedByteArray()
+    restored_group=PackedByteArray()
     var tactical:Dictionary=await _tactical_proof()
     # Keep the restored tactical scene available for the host screenshot;
     # the disposable QA app never changes the production scene.
-    var receipt:Dictionary={"source_commit":SOURCE_COMMIT,"platform":OS.get_name(),"architecture":"x86_64" if OS.has_feature("x86_64") else "unknown","engine":Engine.get_version_info(),"adapter":RenderingServer.get_video_adapter_name(),"viewport":[view.size.x,view.size.y],"rows":rows,"group":{"actors":actual_actors,"tracked":weak.size(),"retained":retained,"texture_bytes":decoded,"exact_return":restored_group==base_frame and not base_frame.is_empty(),"base_frame_ms":base_times,"candidate_frame_ms":candidate_times},"tactical":tactical,"failures":failures,"scope":"Android emulator, actual native GLES compatibility renderer, isolated art and tactical factory scenes; wall-clock sample not physical ARM64 performance"}
+    var receipt:Dictionary={"source_commit":SOURCE_COMMIT,"platform":OS.get_name(),"architecture":"x86_64" if OS.has_feature("x86_64") else "unknown","engine":Engine.get_version_info(),"adapter":RenderingServer.get_video_adapter_name(),"viewport":[view.size.x,view.size.y],"rows":rows,"group":{"actors":actual_actors,"tracked":weak.size(),"retained":retained,"texture_bytes":decoded,"exact_return":group_exact,"base_frame_ms":base_times,"candidate_frame_ms":candidate_times},"tactical":tactical,"failures":failures,"scope":"Android emulator, actual native GLES compatibility renderer, isolated art and tactical factory scenes; wall-clock sample not physical ARM64 performance"}
     var file:=FileAccess.open(OUT+"receipt.json",FileAccess.WRITE)
     if file!=null:
         file.store_string(JSON.stringify(receipt,"  "))
