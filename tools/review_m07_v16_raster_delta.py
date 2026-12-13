@@ -42,6 +42,16 @@ def strict_json(raw):
     return json.loads(raw, object_pairs_hook=pairs, parse_constant=bad)
 
 
+def decode_opaque_frame(data, name):
+    with Image.open(io.BytesIO(data)) as im:
+        need(im.format == 'PNG' and im.size == (1200, 900) and im.mode in ('RGB', 'RGBA'), 'invalid PNG format: ' + name)
+        im.load()
+        # RGB PNG can carry a transparent color via tRNS without an alpha band.
+        if im.mode == 'RGBA' or 'transparency' in im.info:
+            need(im.convert('RGBA').getchannel('A').getextrema() == (255, 255), 'nonopaque frame: ' + name)
+        return im.convert('RGB')
+
+
 def read_archive(path, digest, commit):
     need(re.fullmatch('[a-f0-9]{64}', digest) and re.fullmatch('[a-f0-9]{40}', commit), 'invalid expected identity')
     with Path(path).open('rb') as f:
@@ -84,15 +94,10 @@ def read_archive(path, digest, commit):
             for name in sorted(NAMES):
                 data = z.read(name)
                 need(sha(data) == r['frames'][name], 'PNG hash mismatch: ' + name)
-                with Image.open(io.BytesIO(data)) as im:
-                    need(im.format == 'PNG' and im.size == (1200, 900) and im.mode in ('RGB', 'RGBA'), 'invalid PNG format: ' + name)
-                    im.load()
-                    if im.mode == 'RGBA':
-                        need(im.getchannel('A').getextrema() == (255, 255), 'nonopaque frame: ' + name)
-                    frame = im.convert('RGB')
-                    need(sha(frame.tobytes()) == rgb[name], 'RGB hash mismatch: ' + name)
-                    need(any(a != b for a, b in frame.getextrema()), 'uniform frame: ' + name)
-                    images[name] = frame
+                frame = decode_opaque_frame(data, name)
+                need(sha(frame.tobytes()) == rgb[name], 'RGB hash mismatch: ' + name)
+                need(any(a != b for a, b in frame.getextrema()), 'uniform frame: ' + name)
+                images[name] = frame
             for m in ('baseline', 'candidate'):
                 need(rgb[f'{m}-2.png'] == rgb[f'{m}-repair.png'], 'repair differs: ' + m)
                 need(len({rgb[f'{m}-{v}.png'] for v in VIEWS if v != 'repair'}) == 11, 'duplicate view: ' + m)
