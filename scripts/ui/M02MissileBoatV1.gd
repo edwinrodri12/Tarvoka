@@ -1,11 +1,13 @@
 extends RefCounted
 ## M02 original fictional naval game model; all dimensions are artistic units.
 ## Independent candidate: no simulation rules or shared Studio changes.
-const REVISION: String = "1.3.1"
+const REVISION: String = "1.4.0"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const FLAG: String = "m02_art_revision"
 static var _meshes: Dictionary = {}
 static var _contacts: Dictionary = {}
+static var _inspection_metal_texture: ImageTexture
+
 
 static func lod_for(detail: int) -> int:
     return 13 if detail >= 13 else (8 if detail >= 8 else 6)
@@ -19,6 +21,26 @@ static func _mat(color: Color, metal: float, rough: float) -> StandardMaterial3D
     m.metallic = metal
     m.roughness = rough
     return m
+
+# One opaque deterministic shared surface texture, allocated only for LOD13.
+# Triplanar sampling avoids UV seams on the closed lofted support meshes.
+static func _inspection_texture() -> ImageTexture:
+    if _inspection_metal_texture==null:
+        var image:=Image.create(64,64,false,Image.FORMAT_RGB8)
+        for y in range(64):
+            for x in range(64):
+                var fine: float=float((x*73+y*151+x*y*17)%31)/30.0
+                var coarse: float=0.5+0.5*cos(TAU*float(x)/32.0)*cos(TAU*float(y)/32.0)
+                var value: float=0.78+0.12*fine+0.10*coarse
+                image.set_pixel(x,y,Color(value,value,value))
+        image.generate_mipmaps()
+        _inspection_metal_texture=ImageTexture.create_from_image(image)
+    return _inspection_metal_texture
+
+static func _inspection_finish_material(material: StandardMaterial3D, scale: float) -> void:
+    material.albedo_texture=_inspection_texture()
+    material.uv1_triplanar=true
+    material.uv1_scale=Vector3.ONE*scale
 
 # Cross sections are convex and ordered around the transverse perimeter.
 # Explicit clockwise triangle winding, with outward flat normals.
@@ -260,6 +282,20 @@ static func _apply_surface_finish(body: Node3D,cabin: Node3D,hull: MeshInstance3
     _finish_panel(cabin_finish,"RoofInset",roof,2,Rect2(-0.19,-0.73,0.38,0.30),2,2,steel,0.008)
     _finish_panel(cabin_finish,"FrontSill",bridge,0,Rect2(-0.275,0.955,0.55,0.035),2,1,steel)
     _finish_panel(cabin_finish,"FrontHeader",bridge,0,Rect2(-0.275,1.15,0.55,0.025),2,1,steel)
+    # Narrow fitted inspection plates on the exposed forward walkway and hull.
+    for side in [-1,1]:
+        var x: float=-0.30 if side==-1 else 0.19
+        _finish_panel(hull_finish,"WalkPlate_%d"%side,deck,2,Rect2(x,-1.48,0.11,0.18),2,2,steel)
+        _finish_panel(hull_finish,"HullAccess_%d"%side,hull,side,Rect2(0.62,0.17,0.36,0.10),4,2,steel)
+
+# Local equipment supports follow the hull through all actions. The raised
+# pod bases intentionally penetrate the deck and housing, not float above it.
+static func _inspection_equipment(pod: Node3D,housing: MeshInstance3D,side: int,steel: Material,dark: Material) -> void:
+    for i in range(2):
+        _box(pod,"MountFoot_%d"%i,Vector3(0,-0.075,-0.26+0.53*i),Vector3(0.28,0.17,0.17),steel)
+    _finish_panel(pod,"PodForward_%d"%side,housing,2,Rect2(-0.11,-0.28,0.22,0.16),2,2,dark)
+    _finish_panel(pod,"PodAft_%d"%side,housing,2,Rect2(-0.13,0.18,0.26,0.21),2,2,dark)
+    _finish_panel(pod,"PodService_%d"%side,housing,side,Rect2(-0.19,0.16,0.38,0.08),3,2,dark)
 
 static func build(faction: int = -1, detail: int = 13) -> Node3D:
     if faction < -1 or faction >= Style.FACTIONS.size():
@@ -276,6 +312,18 @@ static func build(faction: int = -1, detail: int = 13) -> Node3D:
     var dark := _mat(Color("#20282e"),0.08,0.91)
     var glass := _mat(Color("#263d49"),0.30,0.28)
     var accent := _mat(Color("#b8a279"),0.08,0.66)
+    if lod==13:
+        steel.albedo_color=Color("#657278")
+        steel.metallic=0.55
+        steel.roughness=0.52
+        deck.albedo_color=Color("#4b5558")
+        deck.roughness=0.78
+        paint.roughness=0.64
+        glass.albedo_color=Color("#344d5c")
+        glass.roughness=0.22
+        _inspection_finish_material(steel,2.8)
+        _inspection_finish_material(deck,3.6)
+        _inspection_finish_material(paint,1.8)
     root.set_meta("m02_paint",paint)
     var body := _node(root,"Body")
     var hull_rows: Array = [[-2.46,0.08,0.18,0.70],[-1.66,0.58,-0.13,0.60],[-0.75,0.78,-0.27,0.51],[0.82,0.80,-0.26,0.49],[2.20,0.57,-0.04,0.43]]
@@ -298,10 +346,12 @@ static func build(faction: int = -1, detail: int = 13) -> Node3D:
     var equipment := _node(body,"Equipment",Vector3(0,0.48,0.89))
     for side in [-1,1]:
         var pod := _node(equipment,"Pod_%d"%side,Vector3(side*0.33,0.16,0.12))
-        _part(pod,"Housing",_loft("pod",[[-0.49,0.18,0.0,0.29],[-0.32,0.24,0.0,0.34],[0.43,0.24,0.0,0.32],[0.55,0.18,0.0,0.26]]),steel)
+        var housing := _part(pod,"Housing",_loft("pod",[[-0.49,0.18,0.0,0.29],[-0.32,0.24,0.0,0.34],[0.43,0.24,0.0,0.32],[0.55,0.18,0.0,0.26]]),steel)
         _box(pod,"Identification",Vector3(0,0.34,0.04),Vector3(0.30,0.035,0.17),accent)
         if lod>=8:
             _box(pod,"AccessCover",Vector3(0,0.17,0.55),Vector3(0.29,0.17,0.045),dark)
+        if lod==13:
+            _inspection_equipment(pod,housing,side,steel,dark)
     _box(body,"SternDeck",Vector3(0,0.54,1.83),Vector3(0.63,0.12,0.45),steel)
     if lod>=8:
         for side in [-1,1]:
@@ -333,7 +383,7 @@ static func build(faction: int = -1, detail: int = 13) -> Node3D:
             _box(body,"SternGrip_%d"%i,Vector3(0,0.61,1.66+i*0.075),Vector3(0.43,0.025,0.035),dark)
         _rod(sensor,"Antenna",Vector3(0.12,0.76,0.02),0.018,0.42,steel,lod)
         _apply_surface_finish(body,cabin,hull,deck_part,bridge,roof,dark,steel)
-        root.set_meta("m02_finish_version","surface-v130")
+        root.set_meta("m02_finish_version","surface-v140")
     var damage := _node(body,"Damage")
     # D1 must read from either side, not just as a hidden deck mark.
     var scorch := _node(damage,"Scorch")

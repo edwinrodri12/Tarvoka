@@ -154,7 +154,32 @@ func verify_surface_finish(actor: Node3D) -> void:
             if front or back:
                 var depth: float=finish_depth(support.mesh,(points[0]+points[1]+points[2])/3.0,side)
                 check(is_finite(depth) and (depth>0.0005 if front else depth< -0.0005),"continuous visible or embedded finish skin")
-    check(panels==19,"all nineteen inspection finish surfaces")
+    check(panels==29,"all twenty-nine inspection finish surfaces")
+
+func verify_inspection_equipment(actor: Node3D) -> void:
+    var deck: Mesh=actor.get_node("Body/Deck").mesh
+    for side in [-1,1]:
+        var pod:=actor.get_node("Body/Equipment/Pod_%d"%side) as Node3D
+        var housing:=pod.get_node("Housing") as MeshInstance3D
+        for i in range(2):
+            var foot:=pod.get_node("MountFoot_%d"%i) as MeshInstance3D
+            var box:=foot.mesh as BoxMesh
+            verify_closed_panel(foot)
+            var origin: Vector3=pod.position+(pod.get_parent() as Node3D).position+foot.position
+            for x in [-1,1]:
+                for z in [-1,1]:
+                    var point:=origin+Vector3(x*box.size.x*0.5,-box.size.y*0.5,z*box.size.z*0.5)
+                    var support:=Art._surface_point(deck,point.x,point.z,2)
+                    check(support.is_finite() and point.y<support.y and support.y-point.y<0.09,"equipment foot anchored to deck")
+            check(foot.position.y+box.size.y*0.5>0.0 and housing.mesh.get_aabb().position.y==0.0,"foot intersects housing")
+    var paint:=actor.get_meta("m02_paint") as StandardMaterial3D
+    var deck_mat:=actor.get_node("Body/Deck").material_override as StandardMaterial3D
+    var steel:=actor.get_node("Body/Bridge/Roof").material_override as StandardMaterial3D
+    check(paint.albedo_texture!=null and paint.albedo_texture==deck_mat.albedo_texture and paint.albedo_texture==steel.albedo_texture,"shared inspection texture")
+    check(paint.uv1_triplanar and deck_mat.uv1_triplanar and steel.uv1_triplanar,"triplanar material without UV seams")
+    var image:=paint.albedo_texture.get_image()
+    check(image.get_size()==Vector2i(64,64) and image.has_mipmaps() and image.get_format()==Image.FORMAT_RGB8,"bounded opaque inspection texture")
+    check(not image.get_pixel(0,0).is_equal_approx(image.get_pixel(1,0)),"real surface variation")
 
 func capture(label: String) -> void:
     await process_frame
@@ -212,13 +237,16 @@ func _run() -> void:
             if lod==13 and faction==-1:
                 verify_deck_contact(actor)
                 verify_surface_finish(actor)
+                verify_inspection_equipment(actor)
             check(actor.has_meta("m02_finish_version")==(lod==13),"no inspection allocation in tactical LODs")
+            if lod<13:
+                check((actor.get_meta("m02_paint") as StandardMaterial3D).albedo_texture==null and (actor.get_node("Body/Deck").material_override as StandardMaterial3D).albedo_texture==null,"tactical materials unchanged")
             if lod==6:
                 check(baseline==Vector2i(14,424),"unchanged LOD6 budget")
             elif lod==8:
                 check(baseline==Vector2i(24,1200),"unchanged LOD8 budget")
             else:
-                check(baseline==Vector2i(72,3960),"bounded exact hero finish budget")
+                check(baseline==Vector2i(86,4400),"bounded exact hero finish budget")
             check(baseline.x>8 and baseline.y>100,"nonempty visible model")
             if faction==-1:
                 budgets.append(baseline)
