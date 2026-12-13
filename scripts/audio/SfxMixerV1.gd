@@ -35,7 +35,25 @@ static func save_config(values: Dictionary,path: String=PATH) -> bool:
     cfg.set_value("audio","version",1)
     for key in DEFAULTS:
         cfg.set_value("audio",key,values[key])
-    return cfg.save(path)==OK
+    # Same-directory verified replacement preserves the old preferences if
+    # storage is full, unavailable, or the temporary path is obstructed.
+    var temporary: String=path+".tmp"
+    var temp_abs: String=ProjectSettings.globalize_path(temporary)
+    if DirAccess.dir_exists_absolute(temp_abs):
+        return false
+    if cfg.save(temporary)!=OK:
+        if FileAccess.file_exists(temporary):
+            DirAccess.remove_absolute(temp_abs)
+        return false
+    var verified:=ConfigFile.new()
+    var valid: bool=verified.load(temporary)==OK and verified.get_value("audio","version",-1)==1
+    for key in DEFAULTS:
+        valid=valid and verified.get_value("audio",key,-1)==values[key]
+    if not valid or DirAccess.rename_absolute(temp_abs,ProjectSettings.globalize_path(path))!=OK:
+        if FileAccess.file_exists(temporary):
+            DirAccess.remove_absolute(temp_abs)
+        return false
+    return true
 
 static func _bus(name: String) -> int:
     var index: int=AudioServer.get_bus_index(name)
@@ -50,7 +68,8 @@ static func ensure() -> void:
     if not _ready_mixer:
         _levels=load_config()
         _ready_mixer=true
-    if AudioServer.get_bus_index(SFX)<0 or AudioServer.get_bus_index(AMBIENCE)<0:
+        _apply()
+    elif AudioServer.get_bus_index(SFX)<0 or AudioServer.get_bus_index(AMBIENCE)<0:
         _apply()
 
 static func _apply() -> void:
@@ -59,6 +78,13 @@ static func _apply() -> void:
         var volume: float=float(_levels[key])/100.0
         AudioServer.set_bus_mute(index,volume<=0.0)
         AudioServer.set_bus_volume_db(index,linear_to_db(maxf(volume,0.001)))
+
+# Query the actual audio bus: Movie Maker may deliberately override
+# preferences for capture, and 0% must not allocate silent playback.
+static func bus_muted(name: String) -> bool:
+    ensure()
+    var index: int=AudioServer.get_bus_index(name)
+    return index<0 or AudioServer.is_bus_mute(index)
 
 static func level(key: String) -> int:
     ensure()

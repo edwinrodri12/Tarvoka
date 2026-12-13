@@ -3,7 +3,7 @@ class_name TarvokaSettingsHomeScreen
 
 # A standalone, read-only-until-tapped settings dashboard for Home.
 # All real changes use Main.gd's original saved preferences handlers.
-# No new settings file, combat rule or second source of truth.
+# Sound sliders own a separate versioned audio config, never a battle rule or save.
 signal close_requested
 signal setting_requested(key: String)
 
@@ -13,9 +13,11 @@ const Style = preload("res://scripts/ui/VisualStyle.gd")
 const SfxMixer = preload("res://scripts/audio/SfxMixerV1.gd")
 
 const TAB_NAMES := ["PANTALLA","RENDIMIENTO","CONTROLES","INFORMACIÓN","SONIDO"]
+const COMPACT_TAB_NAMES := ["PANTALLA","REND.","CONTROL","INFO","SONIDO"]
 var sound_panel: VBoxContainer
 var sound_levels: Dictionary={}
 var sound_labels: Dictionary={}
+var sound_save_notice: Label
 var category_buttons: Array[Button] = []
 var setting_buttons: Dictionary = {}
 var category_index := 0
@@ -82,6 +84,7 @@ func _ready() -> void:
     for index in range(TAB_NAMES.size()):
         var action := Button.new()
         action.text = TAB_NAMES[index]
+        action.tooltip_text = TAB_NAMES[index]
         action.custom_minimum_size.y = 46
         action.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         action.pressed.connect(_change_category.bind(index))
@@ -142,6 +145,8 @@ func _ready() -> void:
         sound_levels[key]=slider
         sound_labels[key]=label
         slider.value_changed.connect(_sound_level_changed.bind(key))
+    sound_save_notice=_label(sound_panel,"Volumen aplicado; no se pudo guardar. Intenta cambiarlo de nuevo.",12,Chrome.GOLD)
+    sound_save_notice.hide()
     info_panel = PanelContainer.new()
     info_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     info_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -203,7 +208,9 @@ func sync_from(board: Control, minimap_preference: bool) -> void:
     _refresh()
 
 func _sound_level_changed(value: float,key: String) -> void:
-    if not SfxMixer.set_level(key,int(value)):
+    var saved: bool=SfxMixer.set_level(key,int(value))
+    sound_save_notice.visible=not saved
+    if not saved:
         footer_note.text="No se pudo guardar el volumen."
     else:
         footer_note.text="LOS CAMBIOS SE GUARDAN AUTOMÁTICAMENTE"
@@ -221,6 +228,9 @@ func _change_category(index: int) -> void:
     category_index = index
     for i in range(category_buttons.size()):
         Chrome.emphasize(category_buttons[i],"primary" if i == index else "secondary")
+        # The theme helper sets its own font size; preserve compact sizing
+        # on every category switch rather than only after a viewport resize.
+        category_buttons[i].add_theme_font_size_override("font_size",12 if compact_landscape else 16)
     _refresh()
 
 func _refresh() -> void:
@@ -300,6 +310,7 @@ func reflow_for_size(viewport: Vector2) -> void:
     back_button.custom_minimum_size = (
         Vector2(90,44) if compact_landscape else Vector2(124,48))
     for i in range(category_buttons.size()):
+        category_buttons[i].text = COMPACT_TAB_NAMES[i] if viewport.x<720.0 else TAB_NAMES[i]
         category_buttons[i].custom_minimum_size.y = (
             44 if compact_landscape else 46)
         category_buttons[i].add_theme_font_size_override(

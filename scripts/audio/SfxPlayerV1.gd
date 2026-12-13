@@ -94,6 +94,9 @@ func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> Dictionary:
     cue_requested.emit(cue)
     if _scope_epoch!=epoch or not _active or not enabled or _suspended or not is_inside_tree() or DisplayServer.get_name()=="headless":
         return {}
+    var bus: String=Mixer.AMBIENCE if is_ambient_cue(cue) else Mixer.SFX
+    if Mixer.bus_muted(bus):
+        return {}
     var slots: Array[Dictionary]=[]
     for voice in _voices:
         slots.append({"playing":voice.playing,"priority":int(voice.get_meta("priority",0)),"serial":int(voice.get_meta("serial",0))})
@@ -113,7 +116,7 @@ func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> Dictionary:
     voice.set_meta("serial",_voice_serial)
     voice.set_meta("cue",cue)
     voice.stream=stream
-    voice.bus=Mixer.AMBIENCE if is_ambient_cue(cue) else Mixer.SFX
+    voice.bus=bus
     voice.volume_db=clampf(gain,-50.0,-6.0)
     voice.pitch_scale=1.0 if Bank.is_loop(cue) else (_weather_rng.randf_range(0.95,1.05) if is_ambient_cue(cue) else _local_rng.randf_range(0.95,1.05))
     voice.play()
@@ -141,8 +144,14 @@ func stop_cue(handle: Dictionary) -> void:
         voice.set_meta("sfx_remaining",-1.0)
 
 func _advance_voice_lifetimes(delta: float) -> void:
+    var effects_muted: bool=Mixer.bus_muted(Mixer.SFX)
+    var ambience_muted: bool=Mixer.bus_muted(Mixer.AMBIENCE)
     for voice in _voices:
         if not is_instance_valid(voice) or not voice.playing:
+            continue
+        if (voice.bus==Mixer.SFX and effects_muted) or (voice.bus==Mixer.AMBIENCE and ambience_muted):
+            voice.stop()
+            voice.set_meta("sfx_remaining",-1.0)
             continue
         var remaining: float=float(voice.get_meta("sfx_remaining",-1.0))
         if remaining<0.0:
@@ -314,6 +323,9 @@ func set_weather(mode: String, active: bool, biome: String="temperate") -> void:
     var cue: String=ambience_for(mode,biome)
     if DisplayServer.get_name()=="headless":
         return
+    if Mixer.bus_muted(Mixer.AMBIENCE):
+        _clear_ambience()
+        return
     if cue==_environment_pending and _environment_transition:
         return
     if cue==_environment_cue and (cue.is_empty() or _weather.playing):
@@ -329,12 +341,25 @@ func set_weather(mode: String, active: bool, biome: String="temperate") -> void:
     else:
         _start_pending_ambience()
 
+# Silence and release only the environmental channel. Combat leases and
+# pending receipts retain their own epoch and lifetime.
+func _clear_ambience() -> void:
+    if is_instance_valid(_weather) and (_weather.playing or _weather.stream!=null):
+        _weather.stop()
+        _weather.stream=null
+    _environment_cue=""
+    _environment_pending=""
+    _environment_transition=false
+    _weather_target=-60.0
+    _environment_gain=-60.0
+
 func _start_pending_ambience() -> void:
     _weather.stop()
+    _weather.stream=null
     _environment_cue=_environment_pending
     _environment_transition=false
     _weather_target=_environment_gain
-    if not _environment_cue.is_empty():
+    if not _environment_cue.is_empty() and not Mixer.bus_muted(Mixer.AMBIENCE):
         _weather.stream=Bank.clip(_environment_cue)
         _weather.volume_db=-60.0
         _weather.play()
@@ -363,15 +388,24 @@ func _process(delta: float) -> void:
         # have stopped/reset the mixer while dispatching the first cue.
         if _scope_epoch!=epoch:
             return
-    if prewarm_enabled and not _warm_queue.is_empty() and due.is_empty() and _pending.is_empty():
+    if prewarm_enabled and not _warm_queue.is_empty() and due.is_empty() and _pending.is_empty() and not (Mixer.bus_muted(Mixer.SFX) and Mixer.bus_muted(Mixer.AMBIENCE)):
         _warm_elapsed+=maxf(delta,0.0)
         if _warm_elapsed>=0.20:
             _warm_elapsed=0.0
-            while not _warm_queue.is_empty():
-                var next_cue: String=_warm_queue.pop_front()
-                if not Bank.is_cached(next_cue):
+            # Keep muted groups deferred rather than dropping their warm
+            # inventory or repeatedly attempting the same clip every frame.
+            for index in range(_warm_queue.size()):
+                var next_cue: String=_warm_queue[index]
+                var bus: String=Mixer.AMBIENCE if is_ambient_cue(next_cue) else Mixer.SFX
+                if Bank.is_cached(next_cue):
+                    _warm_queue.remove_at(index)
+                    break
+                if not Mixer.bus_muted(bus):
+                    _warm_queue.remove_at(index)
                     Bank.clip(next_cue)
                     break
+    if is_instance_valid(_weather) and _weather.playing and Mixer.bus_muted(Mixer.AMBIENCE):
+        _clear_ambience()
     if is_instance_valid(_weather) and _weather.playing:
         _weather.volume_db=move_toward(_weather.volume_db,_weather_target,delta*35.0)
         if _environment_transition and _weather.volume_db<=-59.9:
@@ -379,7 +413,7 @@ func _process(delta: float) -> void:
         if _weather_mode=="rain" and _environment_cue=="rain" and not _environment_transition:
             _thunder_clock-=delta
             if _thunder_clock<=0.0:
-                if Mixer.level("ambience")>0:
+                if not Mixer.bus_muted(Mixer.AMBIENCE):
                     play_cue("thunder",-24.0)
                 _thunder_clock=_weather_rng.randf_range(18.0,42.0)
 
@@ -396,11 +430,5 @@ func stop_all() -> void:
     for voice in _voices:
         voice.stop()
         voice.set_meta("sfx_remaining",-1.0)
-    if is_instance_valid(_weather):
-        _weather.stop()
+    _clear_ambience()
     _weather_mode=""
-    _environment_cue=""
-    _environment_pending=""
-    _environment_transition=false
-    _weather_target=-60.0
-    _environment_gain=-60.0

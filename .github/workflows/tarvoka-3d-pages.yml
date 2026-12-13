@@ -1606,6 +1606,14 @@ jobs:
             test -s hq-android-v15/tools/patch_studio_sfx_overlay.py
             cp hq-android-v15/tools/patch_studio_sfx_overlay.py /tmp/tarvoka-patch-studio-sfx.py
             cp hq-android-v15/scripts/ui/UnitArtStudioWeb.gd /tmp/tarvoka-sfx-source-inspector.gd
+            # Only candidates carrying the new baked-bank contract need these.
+            if test -s hq-android-v15/tools/bake_sfx_bank.gd; then
+              mkdir -p /tmp/tarvoka-sfx-bake
+              for part in tools/bake_sfx_bank.gd tools/audit_sfx_pack.py tools/test_audit_sfx_pack.py tests/test_sfx_baked_bank.gd; do
+                test -s "hq-android-v15/$part"
+                cp "hq-android-v15/$part" "/tmp/tarvoka-sfx-bake/$(basename "$part")"
+              done
+            fi
           fi
           rm -rf hq-android-v15
           test "$(find assets/buildings/hq_v15 -maxdepth 1 -name '*.png' | wc -l)" -eq 9
@@ -2472,12 +2480,26 @@ jobs:
             ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(studio): ship civilian city V16 unified buildings') }}
         run: |
           set -euo pipefail
+          if test -s /tmp/tarvoka-sfx-bake/bake_sfx_bank.gd; then
+            mkdir -p tools tests
+            cp /tmp/tarvoka-sfx-bake/bake_sfx_bank.gd tools/
+            cp /tmp/tarvoka-sfx-bake/test_sfx_baked_bank.gd tests/
+            python3 /tmp/tarvoka-sfx-bake/test_audit_sfx_pack.py
+            timeout 240s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tools/bake_sfx_bank.gd 2>&1 | tee /tmp/studio-pages-sfx-bake.log
+            grep -F 'PASS SFX baked resources:' /tmp/studio-pages-sfx-bake.log
+            if grep -E 'SCRIPT ERROR:|ERROR:' /tmp/studio-pages-sfx-bake.log; then exit 1; fi
+          fi
           /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/studio-pages-import.log
           if grep -E "SCRIPT ERROR:|ERROR:|Import failed" /tmp/studio-pages-import.log; then
             echo "Godot HQ V8 atlas import failed" >&2
             exit 1
           fi
           test -d .godot/imported
+          if test -s /tmp/tarvoka-sfx-bake/bake_sfx_bank.gd; then
+            timeout 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_sfx_baked_bank.gd 2>&1 | tee /tmp/studio-pages-sfx-load.log
+            grep -E 'SFX baked bank: .*failures=0' /tmp/studio-pages-sfx-load.log
+            if grep -E 'SCRIPT ERROR:|ERROR:' /tmp/studio-pages-sfx-load.log; then exit 1; fi
+          fi
           if [ -s scripts/ui/A08BomberV1.gd ]; then
             timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_shared_studio.gd 2>&1 | tee /tmp/a08-studio-pages.log
             if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-studio-pages.log; then exit 1; fi
@@ -3321,6 +3343,9 @@ jobs:
           test -s build/web/index.js
           test -s build/web/index.pck
           test -s build/web/index.wasm
+          if test -s /tmp/tarvoka-sfx-bake/audit_sfx_pack.py; then
+            python3 /tmp/tarvoka-sfx-bake/audit_sfx_pack.py --generated assets/generated/sfx_pcm_v32 --pck build/web/index.pck --output build/qa/sfx-web-pack.json
+          fi
           touch build/web/.nojekyll
 
       - name: Upload G13 V52 real Godot 360 inspection frames

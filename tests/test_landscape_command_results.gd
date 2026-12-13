@@ -248,6 +248,32 @@ func _check_sound_settings(settings: Control, board: Control, baseline: Dictiona
     assert(SfxMixer.load_config()=={"effects":next_fx,"ambience":next_env})
     assert(AudioServer.is_bus_mute(AudioServer.get_bus_index(SfxMixer.AMBIENCE))==(next_env==0))
     assert(board.state==baseline)
+    # Compact labels remain readable after clicking a category (the theme
+    # helper used to reset the font size). Keep 44px minimum touch heights.
+    settings.reflow_for_size(Vector2(560,280))
+    settings.category_buttons[0].pressed.emit()
+    settings.category_buttons[4].pressed.emit()
+    assert(settings.category_buttons[1].text=="REND.")
+    assert(settings.category_buttons[1].tooltip_text=="RENDIMIENTO")
+    assert(settings.category_buttons[4].text=="SONIDO")
+    for button in settings.category_buttons:
+        assert(button.get_theme_font_size("font_size")==12)
+        assert(button.custom_minimum_size.y>=44)
+    var persisted: PackedByteArray=FileAccess.get_file_as_bytes(path)
+    var blocked: String=ProjectSettings.globalize_path(path+".tmp")
+    assert(DirAccess.make_dir_absolute(blocked)==OK)
+    var failed_value: int=55 if next_fx!=55 else 60
+    fx.value=failed_value
+    assert(SfxMixer.level("effects")==failed_value)
+    assert(settings.sound_save_notice.is_visible_in_tree())
+    assert(FileAccess.get_file_as_bytes(path)==persisted)
+    assert(board.state==baseline)
+    assert(DirAccess.remove_absolute(blocked)==OK)
+    fx.value=next_fx
+    assert(not settings.sound_save_notice.visible)
+    assert(SfxMixer.load_config()["effects"]==next_fx)
+    settings.reflow_for_size(Vector2(1600,900))
+    assert(settings.category_buttons[1].text=="RENDIMIENTO")
     assert(SfxMixer.set_level("effects",effects))
     assert(SfxMixer.set_level("ambience",ambience))
     if had_file:

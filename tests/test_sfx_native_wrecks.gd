@@ -1,5 +1,6 @@
 extends SceneTree
 const Player=preload("res://scripts/audio/SfxPlayerV1.gd")
+const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
 const Models=preload("res://scripts/ui/UnitModels3D.gd")
 const M03=preload("res://scripts/ui/M03CorvetteV1.gd")
 const M07=preload("res://scripts/ui/M07LandingShipV1.gd")
@@ -264,6 +265,7 @@ func _run()->void:
     cues.clear()
     _check_surviving_naval_fire()
     _check_finite_voice_lifetime()
+    _check_muted_bus_lifecycle()
     audio.free()
     owner.free()
     print("SFX native wrecks: failures=%d"%failures)
@@ -356,3 +358,61 @@ func _check_finite_voice_lifetime() -> void:
     audio.stop_cue(next)
     check(not next_voice.playing,"explicit stop releases owned loop")
     audio.stop_all()
+
+func _check_muted_bus_lifecycle() -> void:
+    if DisplayServer.get_name()=="headless":
+        return
+    audio.stop_all()
+    var fx: int=AudioServer.get_bus_index(Mixer.SFX)
+    var env: int=AudioServer.get_bus_index(Mixer.AMBIENCE)
+    var prior_fx: bool=AudioServer.is_bus_mute(fx)
+    var prior_env: bool=AudioServer.is_bus_mute(env)
+    var original_warm: bool=audio.prewarm_enabled
+    var original_queue: Array[String]=audio._warm_queue.duplicate()
+    var actual: Array[String]=[]
+    var listener: Callable=func(cue: String):actual.append(cue)
+    audio.cue_started.connect(listener)
+    audio.prewarm_enabled=false
+    AudioServer.set_bus_mute(fx,true)
+    AudioServer.set_bus_mute(env,false)
+    cues.clear()
+    var epoch: int=audio.scope_epoch()
+    check(audio.play_cue("rifle").is_empty(),"muted SFX does not allocate a voice")
+    check(cues==["rifle"] and actual.is_empty(),"muted request diagnostic not actual playback")
+    audio.set_weather("clear",true,"temperate")
+    check(audio._weather.playing,"independent unmuted ambience still plays")
+    AudioServer.set_bus_mute(env,true)
+    audio._process(0.1)
+    check(not audio._weather.playing and audio._weather.stream==null,"muted ambience releases stream")
+    check(audio.scope_epoch()==epoch,"environment mute preserves combat receipt epoch")
+    AudioServer.set_bus_mute(fx,false)
+    var resumed: Dictionary=audio.play_cue("engine_wheeled",-20.0,0.32)
+    check(not resumed.is_empty(),"unmuted effects regain playback")
+    if not resumed.is_empty():
+        var voice: AudioStreamPlayer=audio.get("_voices")[resumed["index"]]
+        AudioServer.set_bus_mute(fx,true)
+        audio._process(0.01)
+        check(not voice.playing,"muting active effects releases finite voice")
+        AudioServer.set_bus_mute(fx,false)
+        audio._process(0.01)
+        check(not voice.playing,"unmute does not resurrect stale effect")
+    AudioServer.set_bus_mute(env,false)
+    audio.set_weather("clear",true,"temperate")
+    check(audio._weather.playing,"ambience resumes from same public state")
+    check(actual==["engine_wheeled"],"only actual unmuted combat cue reported")
+    audio.stop_all()
+    var muted_queue: Array[String]=["desert_air","pistol"]
+    audio._warm_queue=muted_queue
+    audio.prewarm_enabled=true
+    AudioServer.set_bus_mute(fx,true)
+    AudioServer.set_bus_mute(env,true)
+    audio._process(0.25)
+    check(audio._warm_queue==["desert_air","pistol"],"both muted buses defer prewarm")
+    AudioServer.set_bus_mute(fx,false)
+    audio._process(0.25)
+    check(audio._warm_queue==["desert_air"],"one unmuted prewarm does not synthesize muted ambience")
+    audio._warm_queue=original_queue
+    audio.prewarm_enabled=original_warm
+    audio.cue_started.disconnect(listener)
+    AudioServer.set_bus_mute(fx,prior_fx)
+    AudioServer.set_bus_mute(env,prior_env)
