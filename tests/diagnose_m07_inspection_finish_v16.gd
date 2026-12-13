@@ -170,6 +170,47 @@ func check_fitted_parts(candidate:Node3D)->void:
     var block:AABB=bounds_in(ship.get_node("BloquePopa") as MeshInstance3D,ship)
     check(deck.end.y-step.position.y>0.001 and deck.end.y-step.position.y<0.004,"service step is mounted, not floating")
     check(step.end.z-block.position.z>0.005,"service step enters aft bulkhead")
+    var hatch:MeshInstance3D=ship.get_node("EscotillaServicio")
+    var hatch_bounds:AABB=bounds_in(hatch,ship)
+    var lid:AABB=bounds_in(group.get_node("TapaEscotillaV16") as MeshInstance3D,ship)
+    var handle:AABB=bounds_in(group.get_node("AsaEscotillaV16") as MeshInstance3D,ship)
+    closed(hatch)
+    check(block.end.y-hatch_bounds.position.y>0.005,"service hatch mounted")
+    check(hatch_bounds.end.y-lid.position.y>0.003 and lid.end.y-handle.position.y>0.0005,"service hatch lid and handle fitted")
+    var bridge:AABB=bounds_in(ship.get_node("Puente") as MeshInstance3D,ship)
+    check(hatch_bounds.end.x<bridge.position.x-0.05,"service hatch clear of bridge")
+    var service_bounds:Array[AABB]=[hatch_bounds]
+    for n in range(2):
+        var vent:MeshInstance3D=ship.get_node("Ventilacion_%d"%n)
+        var housing:AABB=bounds_in(vent,ship)
+        closed(vent)
+        check(block.end.y-housing.position.y>0.003,"vent mounted on service deck")
+        check(housing.end.x<bridge.position.x-0.05,"vent clear of bridge")
+        for previous in service_bounds:
+            check(not previous.intersects(housing),"separate hatch and vent footprints")
+        service_bounds.append(housing)
+        var frame:AABB=bounds_in(group.get_node("MarcoVentilacionV16_%d"%n) as MeshInstance3D,ship)
+        check(housing.end.y-frame.position.y>0.002,"vent frame mounted")
+        var fins:Array[AABB]=[]
+        for i in range(4):
+            var fin:AABB=bounds_in(group.get_node("AletaSuperiorV16_%d_%d"%[n,i]) as MeshInstance3D,ship)
+            check(frame.end.y-fin.position.y>0.002,"vent fin mounted")
+            for previous in fins:
+                check(not fin.intersects(previous),"separate vent fins")
+            fins.append(fin)
+    # Top face is bevelled at the perimeter. Check each housing footprint
+    # against the actual top ring's octagonal boundary, not its full AABB.
+    for housing in service_bounds:
+        for x in [housing.position.x,housing.end.x]:
+            for z in [housing.position.z,housing.end.z]:
+                check(absf(x)<=0.65 and absf(z-1.01)<=0.435 and maxf(0.0,absf(x)-0.575)+maxf(0.0,absf(z-1.01)-0.36)<=0.075,"service housing over bevelled deck")
+    for side in [-1,1]:
+        var guide:AABB=bounds_in(ship.get_node("GuiaCarga_%d"%side) as MeshInstance3D,ship)
+        check(minf(absf(guide.position.x),absf(guide.end.x))>=0.45,"clear loading lane")
+        for i in range(5):
+            var socket:AABB=bounds_in(group.get_node("AnclajeBase_%d_%d"%[side,i]) as MeshInstance3D,ship)
+            check(not guide.intersects(socket),"anchor socket separated from guide")
+            check(socket.position.x>=deck.position.x-0.00001 and socket.end.x<=deck.end.x+0.00001,"anchor socket fully within deck")
     var ramp:Node3D=ship.get_node("Rampa")
     var plate:AABB=bounds_in(ramp.get_node("Plataforma") as MeshInstance3D,ramp)
     var badge:AABB=bounds_in(ramp.get_node("IdentidadProa") as MeshInstance3D,ramp)
@@ -195,7 +236,11 @@ func check_fitted_parts(candidate:Node3D)->void:
     for label in ["PanelCaido","FragmentoV16_0","FragmentoV16_1","FragmentoV16_2"]:
         var fragment:AABB=bounds_in(wreck.get_node(label) as MeshInstance3D,ship)
         check(deck.end.y-fragment.position.y>0.0004 and deck.end.y-fragment.position.y<0.002,"rotated debris rests on actual cargo deck "+label)
-        check(fragment.position.x>0.0 and fragment.end.x<0.49 and fragment.position.z>=deck.position.z and fragment.end.z<=deck.end.z,"debris clear of guide and side fittings "+label)
+        check(fragment.position.x>0.0 and fragment.end.x<0.45 and fragment.position.z>=deck.position.z and fragment.end.z<=deck.end.z,"debris clear of guide and side fittings "+label)
+    var soot:AABB=bounds_in(wreck.get_node("ResiduosMotorV16") as MeshInstance3D,ship)
+    check(block.end.y-soot.position.y>0.0004,"soot mounted on service deck")
+    for housing in service_bounds:
+        check(not soot.intersects(housing),"soot visible between separate housings")
     var scorch:AABB=bounds_in(wreck.get_node("QuemaduraMotorV16") as MeshInstance3D,ship)
     var panel:AABB=bounds_in(group.get_node("PanelMotor_-1_1") as MeshInstance3D,ship)
     check(scorch.position.y-panel.end.y>0.001,"scorch remains visible above vent")
