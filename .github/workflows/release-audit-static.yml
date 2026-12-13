@@ -1,0 +1,72 @@
+name: TARVOKA isolated release audit static contracts
+on:
+  push:
+    branches: ['audit/release-readiness-20261213']
+    paths:
+      - 'tools/audit_release_source_inventory.cjs'
+      - 'tools/test_audit_release_source_inventory.cjs'
+      - 'tools/audit_release_gate_snapshot.cjs'
+      - 'tools/test_audit_release_gate_snapshot.cjs'
+      - '.github/workflows/release-audit-static.yml'
+permissions:
+  contents: read
+concurrency:
+  group: release-audit-static-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/audit/release-readiness-20261213'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fetch exact immutable audit fixtures
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin 152393b8dd1d9369fa3798370fb965f15c036dbf f749383e6b3fe61baf46afcb920b2a4646d4a3fc
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git cat-file -e 152393b8dd1d9369fa3798370fb965f15c036dbf^{commit}
+          git cat-file -e f749383e6b3fe61baf46afcb920b2a4646d4a3fc^{commit}
+      - name: Native Node regression suites and exact source inventories
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/release-audit"
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/auditor-commit.txt"
+          node --test tools/test_audit_release_source_inventory.cjs tools/test_audit_release_gate_snapshot.cjs | tee "$out/tests.tap"
+          node tools/audit_release_source_inventory.cjs 152393b8dd1d9369fa3798370fb965f15c036dbf > "$out/baseline.json"
+          node tools/audit_release_source_inventory.cjs f749383e6b3fe61baf46afcb920b2a4646d4a3fc > "$out/current-pinned.json"
+          python3 - "$out" <<'PY'
+          import json,sys
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          for name,sha,count in [
+              ('baseline.json','152393b8dd1d9369fa3798370fb965f15c036dbf',1830),
+              ('current-pinned.json','f749383e6b3fe61baf46afcb920b2a4646d4a3fc',1945)]:
+              d=json.loads((root/name).read_text())
+              assert d['source_commit']==sha and d['tracked_paths']==count
+              assert d['scope']=='static_source_inventory_only_not_runtime_or_art_approval'
+              assert d['active_families']==23 and d['logical_roles']==32 and len(d['all_roles'])==32
+              assert sum(x['profile_id']!='base' for x in d['all_roles'])==9
+              c=d['campaign']; s=c['source_coverage']
+              assert c['scene_ids']==list(range(1,51)) and not c['missing']
+              assert c['common_catalog_ids']==list(range(14,51)) and not c['common_catalog_missing']
+              assert s['operation_ids']==list(range(30,51))
+              assert sum(x['orders'] for x in s['operation_routes'])==284
+              assert not s['missing_operation_sources'] and not s['missing_operation_routes']
+              assert s['workflow_invokes_journey'] and s['workflow_requires_journey_receipt']
+              assert s['runtime_certified'] is False
+          print('PASS independent static release audit: two exact snapshots; no runtime approval')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-audit-static-evidence
+          path: ${{ runner.temp }}/release-audit
+          retention-days: 14
