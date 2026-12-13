@@ -15,11 +15,13 @@ BEGIN
     END IF;
     IF p_kind='matches' THEN
         WITH selected AS (
-            SELECT id,seat1 AS opponent,ruleset,revision,0 AS seat,snapshot
+            (SELECT id,seat1 AS opponent,ruleset,revision,0 AS seat,snapshot
               FROM tarvoka_online.matches WHERE seat0=p_actor AND (p_after IS NULL OR id>p_after)
+              ORDER BY id LIMIT 33)
             UNION ALL
-            SELECT id,seat0 AS opponent,ruleset,revision,1 AS seat,snapshot
+            (SELECT id,seat0 AS opponent,ruleset,revision,1 AS seat,snapshot
               FROM tarvoka_online.matches WHERE seat1=p_actor AND (p_after IS NULL OR id>p_after)
+              ORDER BY id LIMIT 33)
             ORDER BY id LIMIT 33
         ), numbered AS (
             SELECT *,row_number() OVER (ORDER BY id) AS n FROM selected
@@ -34,13 +36,15 @@ BEGIN
           INTO result_ FROM numbered;
     ELSE
         WITH selected AS (
-            SELECT id,invitee AS opponent,ruleset,template,expires_at,'outgoing' AS direction
+            (SELECT id,invitee AS opponent,ruleset,template,expires_at,'outgoing' AS direction
               FROM tarvoka_online.invitations WHERE creator=p_actor AND status='pending'
               AND expires_at>statement_timestamp() AND (p_after IS NULL OR id>p_after)
+              ORDER BY id LIMIT 33)
             UNION ALL
-            SELECT id,creator AS opponent,ruleset,template,expires_at,'incoming' AS direction
+            (SELECT id,creator AS opponent,ruleset,template,expires_at,'incoming' AS direction
               FROM tarvoka_online.invitations WHERE invitee=p_actor AND status='pending'
               AND expires_at>statement_timestamp() AND (p_after IS NULL OR id>p_after)
+              ORDER BY id LIMIT 33)
             ORDER BY id LIMIT 33
         ), numbered AS (
             SELECT *,row_number() OVER (ORDER BY id) AS n FROM selected
