@@ -143,6 +143,10 @@ class AuditTests(unittest.TestCase):
         sample=focus_sample("333")
         (c/"launcher.txt").write_text(qa.foreground_component(sample["activities"],sample["windows"]))
         write(c/"focus-final.json",sample)
+        for trace in c.glob("*-trace.json"):
+            rows=json.loads(trace.read_text())
+            for row in rows: row["capture_sha256"]=audit.digest(c/row["file"])
+            write(trace,rows)
         d.update(schema=6,terminal_evidence=qa.terminal_receipt(c),focus=focus_proof.manifest(c))
         write(receipt,d)
 
@@ -196,6 +200,39 @@ class AuditTests(unittest.TestCase):
                 self.assertEqual(result["focus_samples"],47)
                 self.assertEqual(result["network"]["offline_snapshots"],47 if mode=="offline" else 0)
                 self.assertEqual(len(result["checkpoints"]),6)
+
+    def test_full_trace_replays_rejected_attempt_and_detects_tampering(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp)
+            stage="launch"; source=self.template/"home.png"
+            Image.new("RGB",(2280,1080),(0,0,0)).save(root/"launch-attempt-01.png")
+            rows=[dict(file="launch-attempt-01.png",pid="111",status="REJECT",reason="black",
+                       capture_sha256=audit.digest(root/"launch-attempt-01.png"))]
+            for i in (2,3):
+                file=f"launch-attempt-{i:02d}.png";shutil.copyfile(source,root/file)
+                rows.append(dict(file=file,pid="111",status="READY",surface=qa.surface_evidence(root/file),
+                                 evidence=inspect(root/file),delta=None,capture_sha256=audit.digest(root/file)))
+            shutil.copyfile(source,root/"launch.png")
+            trace=root/"launch-trace.json";write(trace,rows)
+            def replay(): return audit.verified_trace(root,stage,"111",None,False,require_hashes=True)
+            self.assertEqual(replay()["samples"],3)
+            rejected=root/rows[0]["file"]; original=rejected.read_bytes()
+            shutil.copyfile(source,rejected)
+            with self.assertRaisesRegex(ValueError,"Trace capture digest mismatch"): replay()
+            rows[0]["capture_sha256"]=audit.digest(rejected);write(trace,rows)
+            with self.assertRaisesRegex(ValueError,"Rejected frame passed replay"): replay()
+            rejected.write_bytes(original);rows[0]["capture_sha256"]=audit.digest(rejected);write(trace,rows)
+            extra=root/"launch-attempt-99.png";shutil.copyfile(source,extra)
+            with self.assertRaisesRegex(ValueError,"Trace capture inventory mismatch"): replay()
+            extra.unlink()
+            rejected.unlink()
+            with self.assertRaisesRegex(ValueError,"Trace capture inventory mismatch"): replay()
+            rejected.write_bytes(original)
+            rows[0].pop("capture_sha256");write(trace,rows)
+            with self.assertRaisesRegex(ValueError,"Trace capture digest mismatch"): replay()
+            rows[0]=dict(rows[1],file="launch-attempt-01.png")
+            shutil.copyfile(source,rejected);write(trace,rows)
+            with self.assertRaisesRegex(ValueError,"Trace continued after acceptance"): replay()
 
     def test_bad_launch_pid(self):
         self.case(lambda a,b,c:(c/"resume-pid.txt").write_text("222"),"Launch evidence mismatch")

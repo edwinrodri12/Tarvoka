@@ -426,8 +426,8 @@ jobs:
             cmp "archive/apk/$name" "archive/pending/$name"
             cmp "archive/apk/$name" "archive/pending-back/$name"
           done
-          python tools/qa/audit_android_pending_order.py archive/apk/TARVOKA-playable-emulator-qa.apk archive/apk/pending-reference.json archive/pending/android | tee evidence/pending-orders.json
-          python tools/qa/audit_android_pending_order.py archive/apk/TARVOKA-playable-emulator-qa.apk archive/apk/pending-reference.json archive/pending-back/android --cancel-with-back | tee evidence/pending-native-back.json
+          python tools/qa/audit_android_pending_order.py archive/apk/TARVOKA-playable-emulator-qa.apk archive/apk/pending-reference.json archive/pending/android --require-trace | tee evidence/pending-orders.json
+          python tools/qa/audit_android_pending_order.py archive/apk/TARVOKA-playable-emulator-qa.apk archive/apk/pending-reference.json archive/pending-back/android --cancel-with-back --require-trace | tee evidence/pending-native-back.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

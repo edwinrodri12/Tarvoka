@@ -11,8 +11,7 @@ import android_pending_order_trial as trial
 import android_battle_focus as focus_proof
 import android_battle_startup as startup_proof
 import android_pending_back_action as back_action
-from check_android_playable_frames import inspect
-from check_android_menu_transition import difference_fraction
+from audit_android_active_battle import verified_trace
 
 CHECKPOINTS={
     "baseline-stable":"baseline", "selected-a":"baseline", "preview-a":"baseline",
@@ -51,32 +50,8 @@ def digest(path):
     return trial.sha(path.read_bytes())
 
 
-def verify_trace(root,stage,pid,ref,changed):
-    rows=load(root/(stage+"-trace.json"))
-    require(isinstance(rows,list) and 2<=len(rows)<=25,"Invalid trace length: "+stage)
-    for i,row in enumerate(rows,1):
-        require(row["file"]==f"{stage}-attempt-{i:02d}.png" and row["pid"]==pid,
-                "Trace file/PID mismatch: "+stage)
-        require(row["status"] in ("READY","REJECT"),"Invalid frame status: "+stage)
-    require(all(row["status"]=="READY" for row in rows[-2:]),"Missing consecutive frames: "+stage)
-    for row in rows[-2:]:
-        path=root/row["file"]
-        ev=inspect(path)
-        require((ev["width"],ev["height"])==(2280,1080) and ev==row["evidence"],
-                "Frame evidence mismatch: "+stage)
-        marks=qa.surface_evidence(path)
-        qa.require_surface(stage,marks)
-        require(marks==row["surface"],"Surface evidence mismatch: "+stage)
-        delta=difference_fraction(ref,path) if ref else None
-        require(delta==row["delta"],"Frame delta mismatch: "+stage)
-        if ref:
-            require(delta>=.15 if changed else delta<=.15,"Wrong transition: "+stage)
-    path=root/(stage+".png")
-    require(digest(path)==rows[-1]["evidence"]["sha256"],"Final frame mismatch: "+stage)
-    return {"sha256":digest(path),"samples":len(rows),"delta":rows[-1]["delta"]}
 
-
-def audit(apk,reference,root,*,cancel_with_back=False):
+def audit(apk,reference,root,*,cancel_with_back=False,require_trace=False):
     reference=Path(reference); root=Path(root)
     ref=trial.load_reference(reference)
     receipt=load(root/"pending-order-receipt.json")
@@ -117,7 +92,8 @@ def audit(apk,reference,root,*,cancel_with_back=False):
     expected_focus={}
     for stage,(previous,changed) in STAGES.items():
         pid=cold if stage in COLD_STAGES else original
-        frames[stage]=verify_trace(root,stage,pid,root/(previous+".png") if previous else None,changed)
+        frames[stage]=verified_trace(root,stage,pid,root/(previous+".png") if previous else None,changed,
+                                     require_hashes=require_trace)
         for i in range(1,frames[stage]["samples"]+1):
             expected_focus[f"focus-{stage}-attempt-{i:02d}.json"]=pid
         expected_focus[f"focus-{stage}-accepted.json"]=pid
@@ -162,9 +138,10 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("apk",type=Path);p.add_argument("reference",type=Path);p.add_argument("root",type=Path)
     p.add_argument("--cancel-with-back",action="store_true",help="Require native Back cancellation evidence, not legacy touch evidence")
+    p.add_argument("--require-trace",action="store_true",help="Require per-attempt capture hashes in new runs")
     args=p.parse_args()
     try:
-        print(json.dumps(audit(args.apk,args.reference,args.root,cancel_with_back=args.cancel_with_back),indent=2))
+        print(json.dumps(audit(args.apk,args.reference,args.root,cancel_with_back=args.cancel_with_back,require_trace=args.require_trace),indent=2))
     except (OSError,ValueError,KeyError,TypeError,IndexError) as exc:
         p.exit(1,"Pending-order evidence audit failed: "+str(exc)+"\n")
 

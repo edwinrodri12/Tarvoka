@@ -70,29 +70,49 @@ def load(path):
     return json.loads(read(path))
 
 
-def verified_trace(root, stage, expected_pid, reference, changed):
+def verified_trace(root, stage, expected_pid, reference, changed, *, require_hashes=False):
     rows = load(root / (stage + "-trace.json"))
     require(isinstance(rows, list) and 2 <= len(rows) <= 25, "Bad trace length: " + stage)
-    require(all(row["file"] == f"{stage}-attempt-{i:02d}.png" and row["pid"] == expected_pid
-                for i, row in enumerate(rows, 1)), "Trace filename/PID mismatch: " + stage)
-    require(all(row["status"] in ("READY","REJECT") for row in rows)
-            and all(row["status"] == "READY" for row in rows[-2:]), "Missing two accepted frames: " + stage)
-    # Independently decode/recompute both accepted images, never just trust
-    # the stage name, recorded delta or PASS field.
-    for row in rows[-2:]:
+    require(all(isinstance(row, dict) and row.get("file") == f"{stage}-attempt-{i:02d}.png"
+                and row.get("pid") == expected_pid for i, row in enumerate(rows, 1)),
+            "Trace filename/PID mismatch: " + stage)
+    require({p.name for p in root.glob(stage + "-attempt-*.png")} == {r["file"] for r in rows},
+            "Trace capture inventory mismatch: " + stage)
+    modern = require_hashes or any("capture_sha256" in row for row in rows)
+    streak = 0
+    for i, row in enumerate(rows, 1):
         path = root / row["file"]
-        evidence = inspect(path)
-        require((evidence["width"], evidence["height"]) == (2280,1080)
-                and evidence == row["evidence"], "Frame evidence mismatch: " + stage)
-        marks = qa.surface_evidence(path)
-        qa.require_surface(stage, marks)
-        require(marks == row["surface"], "Surface evidence mismatch: " + stage)
-        delta = difference_fraction(reference, path) if reference else None
-        require(delta == row["delta"], "Image delta mismatch: " + stage)
-        if stage == "command":
-            require(qa.command_hud_clear(reference,path) == row["hud_clear"], "Command HUD evidence mismatch")
-        if reference:
-            require(delta >= .15 if changed else delta <= .15, "Wrong transition: " + stage)
+        if modern:
+            require(row.get("capture_sha256") == digest(path), "Trace capture digest mismatch: " + stage)
+        require(row.get("status") in ("READY", "REJECT"), "Invalid frame status: " + stage)
+        # Replay every attempt, including rejected captures. A corrupt PNG
+        # may legitimately be rejected; its bytes must still be archived.
+        try:
+            evidence = inspect(path)
+            require((evidence["width"], evidence["height"]) == (2280,1080), "Unexpected physical viewport")
+            marks = qa.surface_evidence(path)
+            qa.require_surface(stage, marks)
+            delta = difference_fraction(reference, path) if reference else None
+            if reference:
+                require(delta >= .15 if changed else delta <= .15, "Wrong transition: " + stage)
+            hud = qa.command_hud_clear(reference,path) if stage == "command" else None
+        except (ValueError, OSError, RuntimeError) as exc:
+            require(row["status"] == "REJECT", "Accepted frame failed replay: " + str(exc))
+            require(isinstance(row.get("reason"), str) and bool(row["reason"].strip())
+                    and not {"evidence", "delta", "hud_clear"}.intersection(row),
+                    "Invalid rejected frame receipt: " + stage)
+            streak = 0
+        else:
+            require(row["status"] == "READY" and "reason" not in row,
+                    "Rejected frame passed replay: " + stage)
+            require(evidence == row.get("evidence"), "Frame evidence mismatch: " + stage)
+            require(marks == row.get("surface"), "Surface evidence mismatch: " + stage)
+            require(delta == row.get("delta"), "Image delta mismatch: " + stage)
+            if stage == "command":
+                require(hud == row.get("hud_clear"), "Command HUD evidence mismatch")
+            streak += 1
+            require(streak < 2 or i == len(rows), "Trace continued after acceptance: " + stage)
+    require(streak == 2, "Missing two accepted frames: " + stage)
     final = root / (stage + ".png")
     require(digest(final) == rows[-1]["evidence"]["sha256"], "Final frame does not match trace: " + stage)
     return dict(sha256=digest(final), samples=len(rows), delta=rows[-1]["delta"])
@@ -153,7 +173,8 @@ def audit(checkout, apk_dir, active, network_mode="normal", *, require_terminal=
     for stage,(reference,changed) in STAGES.items():
         pid = cold if stage in ("cold-home","battle-cold","battle-third") else original
         frames[stage] = verified_trace(root,stage,pid,
-                                        root / (reference + ".png") if reference else None,changed)
+                                        root / (reference + ".png") if reference else None,changed,
+                                        require_hashes=(schema == 6))
         for i in range(1,frames[stage]["samples"]+1):
             expected_focus[f"focus-{stage}-attempt-{i:02d}.json"] = pid
         expected_focus[f"focus-{stage}-accepted.json"] = pid

@@ -164,7 +164,8 @@ def await_frame(out, stage, expected_pid, reference=None, changed=False):
         focus(expected_pid, out / f"focus-{stage}-attempt-{i:02d}.json")
         path = out / f"{stage}-attempt-{i:02d}.png"
         path.write_bytes(adb("exec-out", "screencap", "-p"))
-        row = {"file": path.name, "pid": expected_pid}
+        row = {"file": path.name, "pid": expected_pid,
+               "capture_sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
         try:
             evidence = inspect(path)
             require((evidence["width"], evidence["height"]) == (2280, 1080), "Unexpected physical viewport")

@@ -242,7 +242,7 @@ class PendingHostTests(unittest.TestCase):
                     with patch.object(qa,"adb",device.adb),patch.object(qa,"string",device.string), \
                          patch.object(trial.time,"monotonic",clock.monotonic),patch.object(trial.time,"sleep",clock.sleep):
                         trial.run(apk,path,out,cancel_with_back=back)
-                    result=audit.audit(apk,path,out,cancel_with_back=back)
+                    result=audit.audit(apk,path,out,cancel_with_back=back,require_trace=True)
                     self.assertEqual(result["checkpoints"],15)
                     self.assertEqual(len(result["frames"]),12)
                     self.assertEqual(result["focus_samples"],78 if back else 64)

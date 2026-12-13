@@ -104,6 +104,11 @@ class AuditFixtures(unittest.TestCase):
                 self.assertEqual(result["focus_samples"],78 if cancel_with_back else 64)
 
     def test_valid_archive(self): self.case()
+    def test_legacy_trace_cannot_certify_new_run(self):
+        def mutate(a,r):
+            with self.assertRaisesRegex(ValueError,"Trace capture digest mismatch"):
+                audit.audit(a/"test.apk",a/"reference.json",r,require_trace=True)
+        self.case(mutate)
     @staticmethod
     def back_receipts(p,r):
         q=r/"pending-order-receipt.json";receipt=json.loads(q.read_text())
@@ -183,7 +188,7 @@ class AuditFixtures(unittest.TestCase):
             f=r/"confirm_b-tap.json";v=json.loads(f.read_text());v["pid"]="111";write(f,v)
         self.case(mutate,"Tap evidence mismatch")
     def test_wrong_frame(self):
-        self.case(lambda p,r:shutil.copyfile(r/"launch.png",r/"battle-resumed-pending.png"),"Final frame mismatch")
+        self.case(lambda p,r:shutil.copyfile(r/"launch.png",r/"battle-resumed-pending.png"),"Final frame does not match trace")
     def test_reference_extra_move(self):
         def mutate(p,r):
             f=p/"reference.json";v=json.loads(f.read_text());v["after_a"]["units"][2]["pos"]=[4,2];write(f,v)
