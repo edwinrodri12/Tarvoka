@@ -1,4 +1,4 @@
--- Isolated QA only, after migrations 001-006 and QA reviewer role creation.
+-- Isolated QA only, after migrations 001-007 and QA reviewer role creation.
 \set ON_ERROR_STOP on
 DO $$
 BEGIN
@@ -6,6 +6,9 @@ BEGIN
        OR has_table_privilege('tarvoka_workshop_reviewer','tarvoka_online.workshop_submissions','UPDATE')
        OR has_function_privilege('authenticated','tarvoka_online.download_workshop_map(text,uuid)','EXECUTE')
        OR has_function_privilege('anon','tarvoka_online.list_workshop_maps(text,uuid)','EXECUTE')
+       OR has_function_privilege('authenticated','tarvoka_online.list_own_workshop_submissions(uuid,text,uuid)','EXECUTE')
+       OR has_function_privilege('tarvoka_workshop_reviewer','tarvoka_online.list_own_workshop_submissions(uuid,text,uuid)','EXECUTE')
+       OR NOT has_function_privilege('service_role','tarvoka_online.list_own_workshop_submissions(uuid,text,uuid)','EXECUTE')
        OR has_function_privilege('service_role','tarvoka_online.review_workshop_map(uuid,text)','EXECUTE')
        OR has_function_privilege('service_role','tarvoka_online.list_workshop_review(uuid)','EXECUTE')
        OR has_function_privilege('tarvoka_workshop_reviewer','tarvoka_online.submit_workshop_map(uuid,uuid,text,text,text)','EXECUTE')
@@ -76,6 +79,14 @@ SET LOCAL ROLE tarvoka_workshop_reviewer;
 SELECT public.workshop_assert(tarvoka_online.review_workshop_map(:'id','approve'),'{"ok":false,"code":"unavailable"}');
 SELECT public.workshop_assert(tarvoka_online.review_workshop_map(:'id2','reject'),
     jsonb_build_object('ok',true,'id',:'id2','map_id',:'digest','status','rejected'));
+RESET ROLE;
+SET LOCAL ROLE service_role;
+SELECT public.workshop_assert(tarvoka_online.list_own_workshop_submissions(:'a','qa-v1',NULL),
+    jsonb_build_object('ok',true,'items',jsonb_build_array(jsonb_build_object(
+    'id',:'id','map_id',:'digest','title','Mapa QA','width',10,'height',8,'status','withdrawn')),'next',NULL));
+SELECT public.workshop_assert(tarvoka_online.list_own_workshop_submissions(:'b','qa-v1',NULL)->'items'->0->'status','"rejected"');
+SELECT public.workshop_assert(tarvoka_online.list_own_workshop_submissions(:'a','qa-v2',NULL),'{"ok":true,"items":[],"next":null}');
+SELECT public.workshop_assert(tarvoka_online.list_own_workshop_submissions(:'a','qa-v1',:'id'),'{"ok":true,"items":[],"next":null}');
 RESET ROLE;
 SELECT public.workshop_assert((SELECT to_jsonb(count(*)) FROM tarvoka_online.workshop_submissions WHERE document IS NOT NULL),'0'::jsonb);
 -- Distinct owner, eight pending slots; repeated submission must bypass quota.
