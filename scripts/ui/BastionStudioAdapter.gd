@@ -7,6 +7,8 @@ const P06Models = preload("res://scripts/ui/UnitModels3D.gd")
 const M02PreviewArt = preload("res://scripts/ui/M02MissileBoatV1.gd")
 var _m02_tween: Tween
 var _m02_lod: int = 13
+var _m02_web_elapsed: float = 0.0
+var _m02_web_active: bool = false
 const A02PreviewArt = preload("res://scripts/ui/A02FpvArtV1.gd")
 const InfantryV1 = preload("res://scripts/ui/InfantryFamilyV1.gd")
 const GuardGripReview = preload("res://scripts/ui/InfantryGuardGripReview.gd")
@@ -427,7 +429,9 @@ func _ready() -> void:
         role_picker.set_item_text(recon_index,
             "A01 · Dron de reconocimiento · V30 FINAL")
     var m02_index: int=P06Models.ROLES.find("missile_boat")
-    if m02_index>=0:
+    if m02_index>=0 and role_picker!=null:
+        while role_picker.item_count<=m02_index:
+            role_picker.add_item(P06Models.ROLES[role_picker.item_count])
         role_picker.set_item_text(m02_index,"M02 · Lancha misilera · V%s EN REVISIÓN"%M02PreviewArt.REVISION)
     var bomber_index: int=P06Models.ROLES.find("bomber")
     if bomber_index>=0 and role_picker!=null:
@@ -2370,6 +2374,8 @@ func _studio_rebuild_animation_catalog() -> void:
         button.tooltip_text=title
         if _role=="bomber":
             button.set_meta("a08_native_action",action)
+        elif _role=="missile_boat":
+            button.set_meta("m02_native_action",action)
 
 func _studio_run_animation(action: String) -> void:
     if model_root==null or category_picker==null or category_picker.selected!=0:
@@ -4230,6 +4236,13 @@ func _studio_quick_action(kind: String) -> void:
     if model_root==null or category_picker==null or category_picker.selected!=0:
         return
     match _role:
+        "missile_boat":
+            if kind=="move":
+                _m02_play("move")
+            elif kind in ["attack","attack_air","attack_ground"]:
+                _m02_play("attack")
+            elif kind in ["hit","hit_bullet","hit_explosive"]:
+                _m02_play("impact")
         "bomber":
             if kind in ["attack_air","attack_ground","attack"]:
                 _a08_play("attack")
@@ -8160,6 +8173,7 @@ func _process(delta: float) -> void:
     super._process(delta)
     _guard_web_control_tick(delta)
     _a08_web_control_tick(delta)
+    _m02_web_tick(delta)
     if _role=="fighter" and is_instance_valid(model_root) and P06Models.fighter_damage_stage(model_root)>=2:
         _effect_time+=maxf(0.0,delta)
         P06Models.animate_fighter_damage(model_root,_effect_time)
@@ -9375,3 +9389,54 @@ func _m02_done(actor: Node3D, kind: String, stage: int) -> void:
         M02PreviewArt.pose(actor,kind if kind=="sink" else "idle",1.0 if kind=="sink" else 0.0,stage)
         _m02_tween=null
         _update_details()
+
+# Read-only native evidence used by the real WebGL smoke test. No web-side
+# action API, model substitution, private gameplay data or arbitrary JS.
+func _m02_web_snapshot() -> Dictionary:
+    if _role!="missile_boat" or category_picker==null or category_picker.selected!=0 or not M02PreviewArt.has_model(model_root):
+        return {}
+    var holder_rect: Array[float]=[]
+    if is_instance_valid(model_holder):
+        var viewport_rect: Rect2=get_viewport().get_visible_rect()
+        if viewport_rect.size.x>0.0 and viewport_rect.size.y>0.0:
+            var tr: Transform2D=model_holder.get_global_transform_with_canvas()
+            var first: Vector2=(tr*Vector2.ZERO-viewport_rect.position)/viewport_rect.size
+            var last: Vector2=(tr*model_holder.size-viewport_rect.position)/viewport_rect.size
+            holder_rect=[first.x,first.y,last.x,last.y]
+    var buttons: Dictionary={}
+    if is_instance_valid(studio_animation_inventory):
+        for node in studio_animation_inventory.find_children("*","Button",true,false):
+            var button:=node as Button
+            var action: String=str(button.get_meta("m02_native_action",""))
+            if not action.is_empty():
+                buttons[action]={"visible":_logistic_control_rect(button),"full":_guard_control_full_rect(button)}
+    var body:=model_root.get_node("Body") as Node3D
+    var wake:=model_root.get_node("WaterFX/Wake") as Node3D
+    var foam:=model_root.get_node("WaterFX/Disturbance") as Node3D
+    var flash:=model_root.get_node("Body/Damage/ActionFlash") as Node3D
+    var impact:=model_root.get_node("Body/Damage/ImpactFlash") as Node3D
+    return {"role":_role,"revision":M02PreviewArt.REVISION,
+        "actor":str(model_root.get_instance_id()),"native_viewport":model_root.get_parent()==preview,
+        "selector":role_picker.selected,"same_selector":role_picker.selected==P06Models.ROLES.find("missile_boat"),
+        "lod":int(model_root.get_meta("m02_lod",0)),"faction":int(model_root.get_meta("m02_faction",-1)),
+        "stage":int(model_root.get_meta("m02_damage",0)),"playing":_m02_tween!=null and _m02_tween.is_running(),
+        "wake":wake.is_visible_in_tree(),"foam":foam.is_visible_in_tree(),"attack":flash.is_visible_in_tree(),
+        "impact":impact.is_visible_in_tree(),"sink_y":body.position.y,
+        "holder":holder_rect,"buttons":buttons,"tab":studio_active_tab}
+
+func _m02_web_tick(delta: float) -> void:
+    if not OS.has_feature("web"):
+        return
+    var active: bool=_role=="missile_boat" and category_picker!=null and category_picker.selected==0 and M02PreviewArt.has_model(model_root)
+    if not active:
+        if _m02_web_active:
+            JavaScriptBridge.eval("delete window.__tarvokaM02Entry",true)
+        _m02_web_active=false
+        _m02_web_elapsed=0.0
+        return
+    _m02_web_elapsed+=maxf(0.0,delta)
+    if _m02_web_active and _m02_web_elapsed<0.08:
+        return
+    _m02_web_active=true
+    _m02_web_elapsed=0.0
+    JavaScriptBridge.eval("window.__tarvokaM02Entry="+JSON.stringify(_m02_web_snapshot()),true)
