@@ -401,7 +401,8 @@ func _check_muted_bus_lifecycle() -> void:
     check(audio._weather.playing,"ambience resumes from same public state")
     check(actual==["engine_wheeled"],"only actual unmuted combat cue reported")
     audio.stop_all()
-    audio._warm_queue=["desert_air","pistol"]
+    var muted_queue: Array[String]=["desert_air","pistol"]
+    audio._warm_queue=muted_queue
     audio.prewarm_enabled=true
     AudioServer.set_bus_mute(fx,true)
     AudioServer.set_bus_mute(env,true)
