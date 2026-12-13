@@ -1,7 +1,7 @@
 name: TARVOKA Guard atomic full body preset
 on:
   push:
-    branches: ['art/guard-body-preset-20261213']
+    branches: ['integration/guard-body-arm-20261213']
   workflow_dispatch:
 permissions:
   contents: read

@@ -17,10 +17,11 @@ const Cloth=preload("res://scripts/ui/InfantryGuardUniformTextileReview.gd")
 const Knee=preload("res://scripts/ui/InfantryGuardKneeBadgeReview.gd")
 const Upper=preload("res://scripts/ui/InfantryGuardBootUpperReview.gd")
 const Toe=preload("res://scripts/ui/InfantryGuardToeCapReview.gd")
+const Arm=preload("res://scripts/ui/InfantryGuardArmTextileReview.gd")
 const FLAG:String="tarvoka_guard_body_preset"
-const FLAGS:Array[String]=[Lower.FLAG,Panels.FLAG,Soles.FLAG,Exterior.FLAG,Chest.FLAG,Textile.FLAG,Legs.FLAG,Cloth.FLAG,Knee.FLAG,Upper.FLAG,Toe.FLAG]
-const BANKS:Array[String]=[Lower.BANK,Panels.BANK,Soles.BANK,Exterior.BANK,Chest.BANK,Textile.BANK,Legs.BANK,Cloth.BANK,Knee.BANK,Upper.BANK,Toe.BANK]
-const FULL:int=(1<<11)-1
+const FLAGS:Array[String]=[Lower.FLAG,Panels.FLAG,Soles.FLAG,Exterior.FLAG,Chest.FLAG,Textile.FLAG,Legs.FLAG,Cloth.FLAG,Knee.FLAG,Upper.FLAG,Toe.FLAG,Arm.FLAG]
+const BANKS:Array[String]=[Lower.BANK,Panels.BANK,Soles.BANK,Exterior.BANK,Chest.BANK,Textile.BANK,Legs.BANK,Cloth.BANK,Knee.BANK,Upper.BANK,Toe.BANK,Arm.BANK]
+const FULL:int=(1<<12)-1
 
 static func mask(actor:Node3D)->int:
     if not is_instance_valid(actor) or actor.is_queued_for_deletion():return -1
@@ -71,6 +72,7 @@ static func _set_layer(actor:Node3D,index:int,on:bool)->bool:
         8:return Knee.select(actor,on)
         9:return Upper.select(actor,on)
         10:return Toe.select(actor,on)
+        11:return Arm.select(actor,on)
     return false
 
 static func _apply(actor:Node3D,target:int)->bool:
