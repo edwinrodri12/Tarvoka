@@ -266,7 +266,7 @@ static func build(faction:int=-1,detail:int=13)->Node3D:
     antenna.material_override=_coated(steel,"steel",Vector3(3.0,3.0,3.0))
     var panel:MeshInstance3D=radar.get_node("Panel")
     panel.position.z=-0.054
-    panel.mesh=_beveled(Vector3(0.32,0.046,0.016),0.005,0.003)
+    panel.mesh=_beveled(Vector3(0.32,0.046,0.016),0.0035,0.003)
     var sensor:=Art._mat(Color("#3b505c"),0.46,0.25)
     panel.material_override=sensor
     Art._box(radar,"DorsoRadarV16",Vector3(0,0,0.051),Vector3(0.27,0.042,0.012),dark)
