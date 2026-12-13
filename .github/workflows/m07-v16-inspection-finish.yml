@@ -1,0 +1,63 @@
+name: TARVOKA M07 V1.6 Bastion-level inspection candidate
+on:
+  push:
+    branches: [art/m07-v16-bastion-inspection-finish-20261213]
+    paths: ['scripts/ui/M07InspectionFinishV16.gd','tests/diagnose_m07_inspection_finish_v16.gd','.github/workflows/m07-v16-inspection-finish.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Godot 4.3 native
+        run: |
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Compare actual V1.5 and new V1.6 geometry and raster
+        run: |
+          set -euo pipefail
+          out=build/qa/m07-v16-inspection
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/checkout.txt"
+          sha256sum scripts/ui/M07LandingShipV1.gd scripts/ui/M07InspectionFinishV16.gd tests/diagnose_m07_inspection_finish_v16.gd > "$out/source-sha256.txt"
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          timeout 180s xvfb-run -a -s '-screen 0 1440x1000x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/diagnose_m07_inspection_finish_v16.gd 2>&1 | tee "$out/native.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' "$out/native.log"; then exit 1; fi
+          grep -F 'PASS M07 V1.6 inspection: 27 variants, 16 native frames, closed bevels, unchanged tactical geometry and exact repair' "$out/native.log"
+          test "$(find "$out" -name '*.png' | wc -l)" -eq 16
+          PYTHONPATH=tools python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          from review_m07_cross_proof import opaque_rgb_sha
+          from review_m01_evidence import png_size
+          p=Path("build/qa/m07-v16-inspection")
+          r=json.loads((p/"receipt.json").read_text())
+          assert r["failures"]==0 and len(r["states"])==27
+          assert {(s["faction"],s["lod"]) for s in r["states"]}=={(f,l) for f in range(-1,8) for l in (6,8,13)}
+          assert all(s["original_triangles"]==s["candidate_triangles"] if s["lod"]<13 else s["original_triangles"]<s["candidate_triangles"]<6500 for s in r["states"])
+          assert set(r["frames"])=={x.name for x in p.glob("*.png")}
+          rgb={}
+          for name,digest in r["frames"].items():
+              data=(p/name).read_bytes()
+              assert hashlib.sha256(data).hexdigest()==digest and png_size(data)==(1200,900)
+              rgb[name]=opaque_rgb_sha(data)
+          for mode in ("baseline","candidate"):
+              assert rgb[f"{mode}-2.png"]==rgb[f"{mode}-repair.png"]
+              assert len({rgb[f"{mode}-{i}.png"] for i in range(5)})==5
+          assert all(rgb[f"baseline-{i}.png"]!=rgb[f"candidate-{i}.png"] for i in range(5))
+          (p/"rgb-audit.json").write_text(json.dumps(rgb,indent=2)+"\n")
+          print("PASS independent M07 V1.6 native raster and budget audit")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m07-v16-inspection-native
+          path: build/qa/m07-v16-inspection/
+          if-no-files-found: warn
+          retention-days: 14
