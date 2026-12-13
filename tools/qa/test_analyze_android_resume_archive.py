@@ -62,6 +62,38 @@ class ResumeArchiveTests(unittest.TestCase):
     def test_wrong_final(self):
         self.case(False, lambda e: e.update({"battle-resumed.png": self.png(True)}), "Final PNG")
 
+    def test_unlisted_sample(self):
+        self.case(True, lambda e: e.update({"battle-resumed-attempt-03.png": self.png(False)}), "inventory mismatch")
+
+    def test_missing_sample(self):
+        self.case(True, lambda e: e.pop("battle-resumed-attempt-02.png"), "inventory mismatch")
+
+    def test_final_without_accepted_pair(self):
+        self.case(True, lambda e: e.update({"battle-resumed.png": self.png(False)}), "without accepted pair")
+
+    def test_trace_continues_after_pair(self):
+        def mutate(e):
+            name = "battle-resumed-attempt-03.png"
+            e[name] = e["battle-resumed-attempt-02.png"]
+            rows = json.loads(e["battle-resumed-trace.json"])
+            rows.append(dict(rows[-1], file=name))
+            e["battle-resumed-trace.json"] = json.dumps(rows)
+        self.case(False, mutate, "continues after accepted pair")
+
+    def test_missing_final_is_incomplete(self):
+        result = self.case(False, lambda e: e.pop("battle-resumed.png"))
+        self.assertEqual(result["visual_outcome"], "other_or_incomplete")
+        self.assertFalse(result["final_present"])
+
+    def test_individual_sample_evidence(self):
+        result = self.case(True)
+        self.assertEqual(len(result["sample_evidence"]), 2)
+        for i, sample in enumerate(result["sample_evidence"], 1):
+            self.assertEqual(sample["file"], f"battle-resumed-attempt-{i:02d}.png")
+            self.assertEqual(sample["sha256"], sha(self.png(True)))
+            self.assertTrue(sample["all_black"])
+            self.assertEqual(sample["status"], "REJECT")
+
     def test_extra_lifecycle_not_assumed(self):
         with self.assertRaisesRegex(ValueError, "exactly one"):
             log_order(self.log() + b"V/Godot ( 123): OnResume: extra\n", "123")
