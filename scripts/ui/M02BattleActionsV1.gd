@@ -377,7 +377,8 @@ func _advance_audio(entry: Dictionary,actor: Node3D,phase: float,remaining: floa
             var flash:=actor.get_node_or_null("Body/Damage/ImpactFlash") as Node3D
             if flash!=null and flash.is_visible_in_tree():
                 lease.once_at(phase,0.20,str(entry["sfx_cue"]),-12.0)
-            lease.fire_if_visible(actor,NodePath("Body/Damage/Fire"),remaining)
+            if phase>=0.20:
+                lease.fire_if_visible(actor,NodePath("Body/Damage/Fire"),remaining)
         "sink":
             lease.fire_if_visible(actor,NodePath("Body/Damage/Fire"),remaining)
             # Native wreck forces a visible midpoint even on a dropped frame.
