@@ -6,6 +6,7 @@ class_name TarvokaM07InspectionFinishV16
 const Art=preload("res://scripts/ui/M07LandingShipV1.gd")
 const DamageFinish=preload("res://scripts/ui/M07InspectionDamageV16.gd")
 const MechanismFinish=preload("res://scripts/ui/M07InspectionMechanismsV16.gd")
+const SurfaceFinish=preload("res://scripts/ui/M07InspectionSurfaceV16.gd")
 static var _mesh_cache:Dictionary={}
 static var _finish_cache:Dictionary={}
 
@@ -239,4 +240,5 @@ static func build(faction:int=-1,detail:int=13)->Node3D:
     root.set_meta("m07_finish_candidate","1.6-inspection")
     DamageFinish.apply(root)
     MechanismFinish.apply(root)
+    SurfaceFinish.apply(root)
     return root
