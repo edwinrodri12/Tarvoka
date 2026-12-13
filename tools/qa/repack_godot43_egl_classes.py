@@ -74,11 +74,14 @@ def run_java(cp,main,*args):
 
 
 def disassemble(cp,dex,out):
-    run_java(cp,"org.jf.baksmali.Main","disassemble","--api",API,"--no-debug-info","-o",out,dex)
+    run_java(cp,"org.jf.baksmali.Main","disassemble","--api",API,"--debug-info=false",
+             "--accessor-comments=false","--sequential-labels","-o",out,dex)
+    require(out.is_dir() and any(out.rglob("*.smali")),"Disassembler emitted no class files")
 
 
 def assemble(cp,root,out):
     run_java(cp,"org.jf.smali.Main","assemble","--api",API,"-o",out,root)
+    require(out.is_file() and out.stat().st_size>=112,"Assembler emitted no DEX")
 
 
 def listing(root):
@@ -109,7 +112,8 @@ def verify_group(original,stock,patched,group):
     require(expected and expected<=set(original) and expected<=set(stock) and expected<=set(patched),
             "Incomplete historical/stock/patched GL class group")
     for name in sorted(expected):
-        require(abi(original[name])==abi(stock[name])==abi(patched[name]),"GL class ABI mismatch: "+name)
+        orig,old,new=map(abi,(original[name],stock[name],patched[name]))
+        require(orig==old==new,"GL class ABI mismatch: "+name+" historical-only="+repr(sorted(orig-old))+" rebuilt-only="+repr(sorted(old-orig))+" patch-delta="+repr(sorted(old^new)))
     require(any(stock[n]!=patched[n] for n in expected),"No patched GL bytecode")
     require(not any(MARKER in original[n] or MARKER in stock[n] for n in expected)
             and any(MARKER in patched[n] for n in expected),"Experimental marker mismatch")
