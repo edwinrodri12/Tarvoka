@@ -893,6 +893,8 @@ func claim_native_counter_sfx(owner: Control, unit_id: String, role: String) -> 
             continue
         if bool(effect.get("structure",false)) or bool(effect.get("destroyed",false)) or bool(effect.get("consumed",false)) or int(effect.get("counter_damage",0))<=0:
             continue
+        if str(effect.get("attacker_role","")).is_empty() or receipt.get("role")!=effect.get("attacker_role"):
+            continue
         if receipt.get("target_id")==unit_id and effect.get("defender_role")==role and not bool(receipt.get("native_counter_attack",false)):
             receipt["native_counter_attack"]=true
             return _sfx
