@@ -7,6 +7,26 @@ const Art=preload("res://scripts/ui/M07LandingShipV1.gd")
 static var _smoke_texture:ImageTexture
 static var _flame_mesh:ArrayMesh
 
+# Deterministic aperiodic value noise; replace the visible intersecting
+# sine-wave lattice identified in the native D3 render. No random state.
+static func _hash_noise(x:int,y:int,seed:int)->float:
+    var n:int=(x*374761393)^(y*668265263)^(seed*69069)
+    n=(n^(n>>13))&0x7fffffff
+    n=(n*1274126177)&0x7fffffff
+    n=(n^(n>>16))&0x7fffffff
+    return float(n)/2147483647.0
+
+static func _noise(p:Vector2,seed:int)->float:
+    var x:int=floori(p.x)
+    var y:int=floori(p.y)
+    var f:Vector2=p-Vector2(x,y)
+    f=f*f*(Vector2(3.0,3.0)-2.0*f)
+    return lerpf(lerpf(_hash_noise(x,y,seed),_hash_noise(x+1,y,seed),f.x),
+        lerpf(_hash_noise(x,y+1,seed),_hash_noise(x+1,y+1,seed),f.x),f.y)
+
+static func _turbulence(p:Vector2,seed:int)->float:
+    return 0.59*_noise(p*2.7+Vector2(9.4,12.7),seed)+0.28*_noise(p*5.8+Vector2(21.2,6.3),seed+17)+0.13*_noise(p*13.1+Vector2(17.9,33.4),seed+43)
+
 static func _smoke()->ImageTexture:
     if _smoke_texture!=null:
         return _smoke_texture
@@ -16,14 +36,18 @@ static func _smoke()->ImageTexture:
     for y in range(128):
         for x in range(128):
             var p:=Vector2((float(x)+0.5)/64.0-1.0,(float(y)+0.5)/64.0-1.0)
+            var grain:float=_turbulence(p,37)
+            var warp:=Vector2(_noise(p*3.1+Vector2(8,13),91)-0.5,
+                _noise(p*3.1+Vector2(19,7),113)-0.5)*0.27
             var density:float=0.0
             for lobe in lobes:
-                var d:float=p.distance_to(Vector2(lobe.x,lobe.y))/lobe.z
-                density=maxf(density,1.0-smoothstep(0.43,1.0,d))
-            var edge:float=1.0-smoothstep(0.69,0.99,maxf(absf(p.x),absf(p.y)))
-            var grain:float=0.5+0.24*sin(p.x*22.0+p.y*8.0+sin(p.y*13.0))+0.14*cos(p.y*31.0-p.x*16.0)
-            var alpha:float=clampf(density*(0.63+grain*0.24)*edge,0.0,0.83)
-            var c:float=0.72+0.15*grain+0.08*(1.0-density)
+                var d:float=(p+warp).distance_to(Vector2(lobe.x,lobe.y))/lobe.z
+                var local:float=1.0-smoothstep(0.24,1.03,d)
+                # Smooth optical union, without hard maximum boundaries.
+                density=1.0-(1.0-density)*(1.0-local*0.82)
+            var edge:float=1.0-smoothstep(0.73,0.99,maxf(absf(p.x),absf(p.y)))
+            var alpha:float=clampf(density*(0.73+grain*0.22)*edge,0.0,0.88)
+            var c:float=0.66+0.13*grain+0.11*(1.0-density)
             image.set_pixel(x,y,Color(c,c*0.98,c*0.96,alpha))
     image.generate_mipmaps()
     _smoke_texture=ImageTexture.create_from_image(image)
