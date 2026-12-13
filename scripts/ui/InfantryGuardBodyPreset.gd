@@ -64,6 +64,43 @@ static func part_evidence(actor:Node3D)->Dictionary:
 static func _eligible(actor:Node3D)->bool:
     return is_instance_valid(actor) and not actor.is_queued_for_deletion() and str(actor.get_meta("tarvoka_infantry_role",""))=="line" and int(actor.get_meta("tarvoka_infantry_lod",0))==8 and actor.get_meta(Grip.FLAG,false)==true and actor.get_meta(Face.FLAG,false)==true
 
+# Cheap read-only structural guard for the selected battle owner's fast path.
+# This is not a substitute for each layer's full validation when retiring.
+# Do not touch textures, geometry, transforms or flags during a repeated click.
+static func _owner_row_shape(actor:Node3D,row:Variant,old_key:String,new_key:String)->bool:
+    if not row is Dictionary or typeof(row.get("id"))!=TYPE_INT or int(row["id"])<=0:return false
+    var part:Variant=instance_from_id(int(row["id"]))
+    if not is_instance_valid(part) or not part is MeshInstance3D or not actor.is_ancestor_of(part):return false
+    return row.get(old_key) is Mesh and row.get(new_key) is Mesh and row.get("material") is Material
+
+static func cold_owner_bank_shape(actor:Node3D)->bool:
+    if not _eligible(actor) or mask(actor)!=FULL:return false
+    var saved:Variant=actor.get_meta(FLAG,{})
+    if not saved is Dictionary or typeof(saved.get("actor"))!=TYPE_INT or saved.get("actor")!=actor.get_instance_id() or typeof(saved.get("mask"))!=TYPE_INT or saved.get("mask")!=0:return false
+    var sizes:Array[int]=[Lower.PIECES.size(),Panels.PIECES.size(),Soles.PIECES.size(),Exterior.PIECES.size(),1,1,Legs.PIECES.size(),Cloth.PIECES.size(),Knee.PIECES.size(),Upper.PIECES.size(),Toe.PIECES.size(),Arm.PIECES.size()]
+    for i in range(BANKS.size()):
+        if not actor.has_meta(BANKS[i]):return false
+        var bank:Variant=actor.get_meta(BANKS[i])
+        var rows:Variant
+        if i==0:
+            rows=bank
+        elif not bank is Dictionary:
+            return false
+        elif i in [4,5]:
+            rows=[bank]
+        else:
+            rows=bank.get("rows")
+        if not rows is Array or rows.size()!=sizes[i]:return false
+        var seen:Dictionary={}
+        for row in rows:
+            if not _owner_row_shape(actor,row,"original" if i==0 else "mesh","candidate" if i==0 else "next"):return false
+            if seen.has(row["id"]):return false
+            seen[row["id"]]=true
+        if i==3:
+            var contact:Variant=bank.get("contact")
+            if not _owner_row_shape(actor,contact,"mesh","mesh") or not contact.get("coat") is Material:return false
+    return true
+
 # Human-readable status is derived from actual actor metadata, never the
 # last clicked button. Keep the saved combination separate from live state.
 static func layer_count(value:int)->int:

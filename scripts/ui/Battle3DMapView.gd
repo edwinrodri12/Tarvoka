@@ -1918,6 +1918,10 @@ func inspect_cell(cell: Vector2i, recenter: bool = true) -> bool:
     if not selected_friendly.is_empty():
         _selected_hint_unit_id = selected_friendly
         _refresh_ranges()
+    elif _guard_body_review_enabled:
+        # Detached art follows the inspected cell, not the retained order/range
+        # hint. Clear an old PBR owner on an empty or nonfriendly cell.
+        _sync_guard_body_inspection()
     var tile: Dictionary = _cells[cell]
     var kind: String = str(tile.get("kind","unknown"))
     var label_text: String = "No explorada" if kind=="unknown" else kind.capitalize()
@@ -1961,9 +1965,12 @@ func _friendly_unit_at(cell: Vector2i) -> String:
 func guard_body_review_receipt()->Dictionary:
     return _guard_body_review_receipt.duplicate(true)
 
-func _refresh_ranges() -> void:
+func _sync_guard_body_inspection()->void:
     if _guard_body_review_enabled and is_instance_valid(_scene) and _live_board==null:
-        _guard_body_review_receipt=Terrain.sync_selected_guard_body(_scene,_selected_hint_unit_id,_viewing_side)
+        _guard_body_review_receipt=Terrain.sync_selected_guard_body(_scene,_friendly_unit_at(_selected_cell),_viewing_side)
+
+func _refresh_ranges() -> void:
+    _sync_guard_body_inspection()
     if _ranges_node != null:
         _ranges_node.get_parent().remove_child(_ranges_node)
         _ranges_node.queue_free()

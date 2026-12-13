@@ -13,6 +13,67 @@ func _body_map_frame(view:SubViewport,label:String)->PackedByteArray:
     check(image.get_size()==Vector2i(640,400) and image.save_png(BODY_OUT+"/"+label+".png")==OK,"actual map capture "+label)
     return image.get_data()
 
+# Compare actual render mesh arrays, materials and rig transforms across the
+# two public factory builds after restoration, not their process-local RIDs.
+func _body_restored_structure(a:Node3D,b:Node3D)->Dictionary:
+    var left:Dictionary=_snapshot(a)
+    var right:Dictionary=_snapshot(b)
+    var differences:Array[String]=[]
+    for path in left:
+        if not right.has(path) or left[path]!=right[path]:
+            differences.append(str(path))
+    for path in right:
+        if not left.has(path):differences.append(str(path))
+    differences.sort()
+    var ground_equal:bool=a.get_meta("tarvoka_infantry_ground_contact",false)==true and b.get_meta("tarvoka_infantry_ground_contact",false)==true and a.has_meta("tarvoka_infantry_ground_offset") and b.has_meta("tarvoka_infantry_ground_offset") and a.get_meta("tarvoka_infantry_ground_offset")==b.get_meta("tarvoka_infantry_ground_offset")
+    return {"root_equal":a.global_transform==b.global_transform,"ground_equal":ground_equal,"node_differences":differences,"root_position_delta":str(a.global_position-b.global_position)}
+
+# Diagnose the actual nearest mesh surfaces at a discrepant raster pixel.
+# This is a geometric ray probe, not a claim to reproduce shader sampling.
+# Ignore the visibility of the other map's root, but respect actor-local flags.
+func _body_ray_hits(actor:Node3D,camera:Camera3D,pixel:Vector2i)->Array[Dictionary]:
+    var screen:=Vector2(pixel)+Vector2(.5,.5)
+    var origin:Vector3=camera.project_ray_origin(screen)
+    var direction:Vector3=camera.project_ray_normal(screen).normalized()
+    var hits:Array[Dictionary]=[]
+    for item in actor.find_children("*","MeshInstance3D",true,false):
+        var part:MeshInstance3D=item as MeshInstance3D
+        if part.mesh==null:continue
+        var cursor:Node=part
+        var shown:bool=true
+        while cursor!=actor:
+            if not cursor is Node3D or not (cursor as Node3D).visible:
+                shown=false
+                break
+            cursor=cursor.get_parent()
+        if not shown:continue
+        var local_origin:Vector3=part.to_local(origin)
+        var local_direction:Vector3=part.to_local(origin+direction)-local_origin
+        if local_direction.length_squared()<1e-12:continue
+        local_direction=local_direction.normalized()
+        var faces:PackedVector3Array=part.mesh.get_faces()
+        for i in range(0,faces.size(),3):
+            var hit:Variant=Geometry3D.ray_intersects_triangle(local_origin,local_direction,faces[i],faces[i+1],faces[i+2])
+            if not hit is Vector3:continue
+            var distance:float=(part.to_global(hit)-origin).dot(direction)
+            if not is_finite(distance) or distance<0.0:continue
+            var material:StandardMaterial3D=part.get_active_material(0) as StandardMaterial3D
+            hits.append({"part":str(actor.get_path_to(part)),"triangle":int(i/3),"distance":distance,"albedo":str(material.albedo_color) if material!=null else ""})
+    hits.sort_custom(func(a:Dictionary,b:Dictionary)->bool:return float(a["distance"])<float(b["distance"]))
+    return hits.slice(0,mini(6,hits.size()))
+
+func _body_ray_samples(a:Node3D,b:Node3D,before:PackedByteArray,restored:PackedByteArray,camera:Camera3D,size:Vector2i)->Array[Dictionary]:
+    var rows:Array[Dictionary]=[]
+    if before.size()!=size.x*size.y*4 or restored.size()!=before.size():return rows
+    for y in range(size.y):
+        for x in range(size.x):
+            var i:int=(y*size.x+x)*4
+            if before[i]==restored[i] and before[i+1]==restored[i+1] and before[i+2]==restored[i+2] and before[i+3]==restored[i+3]:continue
+            var point:=Vector2i(x,y)
+            rows.append({"pixel":[x,y],"baseline_rgba":[before[i],before[i+1],before[i+2],before[i+3]],"restored_rgba":[restored[i],restored[i+1],restored[i+2],restored[i+3]],"baseline_hits":_body_ray_hits(a,camera,point),"restored_hits":_body_ray_hits(b,camera,point)})
+            if rows.size()>=16:return rows
+    return rows
+
 func _body_public_map()->Dictionary:
     var state:Dictionary=Context.make_state(0,Biomes.TEMPERATE)
     state["units"]=[Roles.make_unit("guard_art",0,Vector2i(3,3),"line")]
@@ -22,10 +83,12 @@ func _body_public_map()->Dictionary:
     var saved:Dictionary=state.duplicate(true)
     var baseline:Node3D=Battle.build(state,"guard_art",0,true,true,true,true,true)
     var candidate:Node3D=Battle.build(state,"guard_art",0,true,true,true,true,true,true)
-    if baseline==null or candidate==null:
+    var peer:Node3D=Battle.build(state,"guard_art",0,true,true,true,true,true)
+    if baseline==null or candidate==null or peer==null:
         check(false,"public selected body map build")
         if baseline!=null:baseline.free()
         if candidate!=null:candidate.free()
+        if peer!=null:peer.free()
         return {}
     var view:=SubViewport.new()
     view.size=Vector2i(640,400)
@@ -55,15 +118,40 @@ func _body_public_map()->Dictionary:
     camera.current=true
     view.add_child(baseline)
     view.add_child(candidate)
+    view.add_child(peer)
+    peer.hide()
     var a:Node3D=baseline.get_node_or_null("Unidad3D_guard_art") as Node3D
     var b:Node3D=candidate.get_node_or_null("Unidad3D_guard_art") as Node3D
-    if a==null or b==null:
+    var peer_actor:Node3D=peer.get_node_or_null("Unidad3D_guard_art") as Node3D
+    if a==null or b==null or peer_actor==null:
         check(false,"actual public selected Guard");view.free();return {}
     check(Body.mask(a)==0 and Body.mask(b)==Body.FULL and _geometry(b)==Vector2i(68,5720),"public factory forwards selected option")
     candidate.hide()
     var rect_a:Rect2i=_project_actor(a,camera,view.size)
     var before:PackedByteArray=await _body_map_frame(view,"map_face")
+    var baseline_idle:PackedByteArray=await _body_map_frame(view,"map_face_repeated")
+    # First activation on this exact actor, before any review bank exists.
+    var initial_identity:Dictionary=_identity(a)
+    var initial_root:Transform3D=a.global_transform
+    var initial_on:Dictionary=Battle.sync_selected_guard_body(baseline,"guard_art",0)
+    check(initial_on.get("accepted")==true and initial_on.get("active")=="guard_art" and Body.mask(a)==Body.FULL,"initial cold public activation")
+    rect_a=rect_a.merge(_project_actor(a,camera,view.size))
+    var initial_active:PackedByteArray=await _body_map_frame(view,"map_initial_active")
+    var initial_off:Dictionary=Battle.sync_selected_guard_body(baseline,"",0)
+    check(initial_off.get("accepted")==true and initial_off.get("active")=="" and Body.mask(a)==0,"initial cold public clear")
+    var initial_return:PackedByteArray=await _body_map_frame(view,"map_initial_return")
+    var initial_same:bool=_identity(a)==initial_identity
+    var initial_root_equal:bool=a.global_transform==initial_root
+    var initial_banks_released:bool=true
+    for key in Body.BANKS:initial_banks_released=initial_banks_released and not a.has_meta(key)
+    check(initial_same and initial_root_equal and initial_banks_released and before==initial_return and not before.is_empty(),"first actual same-actor exact restoration")
+    # Independent control was never touched by any PBR transaction.
     baseline.hide()
+    peer.show()
+    var peer_frame:PackedByteArray=await _body_map_frame(view,"map_unmodified_peer")
+    var peer_structure:Dictionary=_body_restored_structure(a,peer_actor)
+    check(Body.mask(peer_actor)==0 and peer_structure["root_equal"] and peer_structure["ground_equal"] and peer_structure["node_differences"].is_empty(),"independent unmodified peer structure")
+    peer.free()
     candidate.show()
     var rect_b:Rect2i=_project_actor(b,camera,view.size)
     var after:PackedByteArray=await _body_map_frame(view,"map_body")
@@ -79,6 +167,14 @@ func _body_public_map()->Dictionary:
     proof["cross_build_restore_delta"]=_map_raster(before,restored,view.size,rect_a.merge(rect_b))
     proof["baseline_transform"]=str(a.transform)
     proof["candidate_transform"]=str(b.transform)
+    var initial_region:Rect2i=rect_a.merge(rect_b)
+    var initial_delta:Dictionary=_map_raster(before,initial_active,view.size,initial_region)
+    check(_map_gate(initial_delta),"first localized activation")
+    proof["initial_transaction"]={"activation":initial_delta,"restoration":_map_raster(before,initial_return,view.size,initial_region),"unmodified_peer":_map_raster(before,peer_frame,view.size,initial_region),"same_resources":initial_same,"root_equal":initial_root_equal,"banks_released":initial_banks_released,"exact_restore":before==initial_return and not before.is_empty()}
+    proof["ray_samples"]=_body_ray_samples(a,b,before,restored,camera,view.size)
+    var structure:Dictionary=_body_restored_structure(a,b)
+    proof["restored_structure"]=structure
+    check(structure["root_equal"] and structure["ground_equal"] and structure["node_differences"].is_empty(),"public map restored structural equivalence "+str(structure))
     check(Body.toggle(b) and Body.mask(b)==Body.FULL,"same scene reactivation")
     var again:PackedByteArray=await _body_map_frame(view,"map_body_reactivated")
     check(Body.toggle(b) and Body.mask(b)==0,"same scene second restoration")
@@ -86,12 +182,31 @@ func _body_public_map()->Dictionary:
     proof["same_scene_exact"]=restored==restored_again and not restored_again.is_empty()
     proof["same_scene_body_exact"]=after==again and not again.is_empty()
     check(proof["same_scene_exact"] and proof["same_scene_body_exact"],"same scene exact raster replay")
+    # The public owner path releases the bank, unlike the direct warm
+    # comparison above. Validate a genuinely cold allocation on the same
+    # actor. Keep independent baseline replays to detect renderer drift.
+    check(Body.toggle(b) and Body.mask(b)==Body.FULL,"restore warm owner before public clear")
+    var cleared:Dictionary=Battle.sync_selected_guard_body(candidate,"",0)
+    check(cleared.get("accepted")==true and cleared.get("active")=="" and Body.mask(b)==0,"public cold clear")
+    for key in Body.BANKS:check(not b.has_meta(key),"public cold bank removed")
+    var cold_base:PackedByteArray=await _body_map_frame(view,"map_public_cleared")
+    var reactivated:Dictionary=Battle.sync_selected_guard_body(candidate,"guard_art",0)
+    check(reactivated.get("accepted")==true and reactivated.get("active")=="guard_art" and Body.mask(b)==Body.FULL,"public cold activation")
+    var cold_body:PackedByteArray=await _body_map_frame(view,"map_public_reactivated")
+    candidate.hide()
+    baseline.show()
+    var baseline_return:PackedByteArray=await _body_map_frame(view,"map_face_returned")
+    var region:Rect2i=rect_a.merge(rect_b)
+    proof["diagnostic_replay"]={"baseline_idle":_map_raster(before,baseline_idle,view.size,region),"baseline_return":_map_raster(before,baseline_return,view.size,region),"public_clear":_map_raster(restored,cold_base,view.size,region),"public_reactivate":_map_raster(after,cold_body,view.size,region)}
+    for key in proof["diagnostic_replay"]:
+        var delta:Dictionary=proof["diagnostic_replay"][key]
+        check(not delta.is_empty() and delta.get("changed_pixels",-1)==0,"exact diagnostic replay "+str(key)+" "+str(delta))
     view.free()
     return proof
 
 func _body_detached_view()->bool:
     var state:Dictionary=Context.make_state(0,Biomes.TEMPERATE)
-    state["units"]=[Roles.make_unit("qa_first",0,Vector2i(3,3),"line"),Roles.make_unit("qa_second",0,Vector2i(4,3),"line")]
+    state["units"]=[Roles.make_unit("qa_first",0,Vector2i(3,3),"line"),Roles.make_unit("qa_second",0,Vector2i(4,3),"line"),Roles.make_unit("qa_enemy",1,Vector2i(3,4),"line")]
     for y in range(2,5):
         for x in range(2,6):state["terrain"][y][x]="plain"
     var saved:Dictionary=state.duplicate(true)
@@ -113,6 +228,32 @@ func _body_detached_view()->bool:
     for key in Body.BANKS:check(not a.has_meta(key),"view old bank released")
     check(state==saved,"view read-only")
     check(not view.open_from_state({"terrain":[]},"",0,false,false) and view._scene==scene and view.guard_body_review_receipt().get("active")=="qa_second","invalid open preserves review")
+    check(not view.inspect_cell(Vector2i(-1,-1),false) and Body.mask(b)==Body.FULL,"invalid cell preserves active actor")
+    var hint:String=view._selected_hint_unit_id
+    var tracked:Array[WeakRef]=[]
+    var ids:Dictionary={}
+    for item in Body.part_evidence(b).get("parts",[]):
+        var part:MeshInstance3D=b.find_child(item["name"],true,false) as MeshInstance3D
+        var mat:StandardMaterial3D=part.material_override as StandardMaterial3D
+        for tex in [mat.albedo_texture,mat.roughness_texture,mat.normal_texture]:
+            if tex!=null and not ids.has(tex.get_instance_id()):
+                ids[tex.get_instance_id()]=true
+                tracked.append(weakref(tex))
+    check(tracked.size()==39,"detached active texture inventory")
+    check(view.inspect_cell(Vector2i(2,3),false) and view._scene==scene and Body.mask(a)==0 and Body.mask(b)==0 and view.guard_body_review_receipt().get("accepted")==true and view.guard_body_review_receipt().get("active")=="","empty inspection retires full body")
+    check(view._selected_hint_unit_id==hint,"empty art inspection preserves range hint")
+    for key in Body.BANKS:check(not b.has_meta(key),"empty inspection removes old bank")
+    await process_frame
+    await process_frame
+    for ref in tracked:check(ref.get_ref()==null,"empty inspection releases old texture")
+    view._refresh_ranges()
+    check(Body.mask(b)==0 and view.guard_body_review_receipt().get("active")=="","range refresh does not reactivate stale hint")
+    check(view.inspect_cell(Vector2i(3,3),false) and Body.mask(a)==Body.FULL,"friendly reselect after empty")
+    check(view.inspect_cell(Vector2i(3,4),false) and Body.mask(a)==0 and Body.mask(b)==0 and view.guard_body_review_receipt().get("active")=="","enemy inspection retires friendly owner")
+    var enemy:Node3D=scene.get_node_or_null("Unidad3D_qa_enemy") as Node3D
+    check(enemy!=null and Body.mask(enemy)==0,"public enemy stays unmodified")
+    for key in Body.BANKS:check(not a.has_meta(key),"enemy inspection removes old bank")
+    check(state==saved,"detached inspection read-only through empty and enemy cells")
     check(view.open_from_state(state,"qa_first",0,false),"default normal view")
     check(original.get_ref()==null and view.guard_body_review_receipt().is_empty(),"normal rebuild releases opt-in scene")
     var normal:Node3D=view._scene.get_node_or_null("Unidad3D_qa_first") as Node3D
@@ -168,6 +309,22 @@ func _run()->void:
     check(refs.size()==39,"track real texture lifetime")
     var same:Dictionary=Battle.sync_selected_guard_body(candidate,"guard_0",0)
     check(same.get("accepted")==true and Body.part_evidence(actor)==inventory,"same selection does not allocate")
+    check(Body.cold_owner_bank_shape(actor),"valid cold owner structure")
+    # Each missing bank must fail the same-owner fast path without altering
+    # the actor, the current pose or any other layer. Restore only the
+    # deliberately damaged fixture before testing the next bank.
+    for key in Body.BANKS:
+        var saved_bank:Variant=actor.get_meta(key)
+        actor.remove_meta(key)
+        var bad:Dictionary=Battle.sync_selected_guard_body(candidate,"guard_0",0)
+        check(bad.get("accepted")==false and bad.get("reason")=="owner_bank_invalid" and bad.get("active")=="guard_0" and not actor.has_meta(key) and Body.part_evidence(actor)==inventory,"missing bank rejected without allocation "+key)
+        actor.set_meta(key,saved_bank)
+    var saved_owner:Variant=actor.get_meta(Body.FLAG)
+    actor.set_meta(Body.FLAG,{"actor":actor.get_instance_id()+1,"mask":0})
+    var bad_owner:Dictionary=Battle.sync_selected_guard_body(candidate,"guard_0",0)
+    check(bad_owner.get("accepted")==false and bad_owner.get("reason")=="owner_bank_invalid" and Body.part_evidence(actor)==inventory,"wrong owner receipt rejected")
+    actor.set_meta(Body.FLAG,saved_owner)
+    check(Battle.sync_selected_guard_body(candidate,"guard_0",0).get("accepted")==true and Body.part_evidence(actor)==inventory,"same valid owner resumes without rebuild")
     # Exercise both actual model rigs in identical visual actions. The
     # subsequent cold-bank retirement must keep the current pose and damage.
     var soldier:Node3D=actor.find_child("Infanteria_3D",true,false) as Node3D
@@ -186,6 +343,8 @@ func _run()->void:
     # Negative control: corrupted active bank must block the next allocation.
     var bank:Variant=actor.get_meta(Body.Toe.BANK)
     actor.set_meta(Body.Toe.BANK,{"rows":[]})
+    var bad_same:Dictionary=Battle.sync_selected_guard_body(candidate,"guard_0",0)
+    check(bad_same.get("accepted")==false and bad_same.get("reason")=="owner_bank_invalid" and Body.mask(actor)==Body.FULL,"malformed same-owner bank rejected")
     var rejected:Dictionary=Battle.sync_selected_guard_body(candidate,"guard_2",0)
     var next:Node3D=candidate.get_node("Unidad3D_guard_2") as Node3D
     check(rejected.get("accepted")==false and rejected.get("active")=="guard_0" and Body.mask(next)==0 and Body.mask(actor)==Body.FULL,"fail closed on retirement")

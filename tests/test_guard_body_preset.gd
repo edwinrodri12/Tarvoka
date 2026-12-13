@@ -126,7 +126,13 @@ func _preset_animation_matrix(actor:Node3D,inventory:Dictionary)->Dictionary:
                     check(wrist<1e-5 and elbow<1e-5,"full preset grip "+kind)
                     check(_preset_animated_resources(actor,inventory),"full preset resource identity "+kind)
                     poses+=1
-    return {"poses":poses,"damage_states":damage_states,"max_wrist":max_wrist,"max_elbow":max_elbow,"passed":failures==start}
+    # The complete PBR actor must also stay fallen when late visual
+    # notifications arrive. Exercise the inherited real rig contract,
+    # then verify that all twelve layers and all their resources survive.
+    var terminal:Dictionary=_terminal_damage_contract(actor)
+    check(terminal.get("passed")==true and terminal.get("late_actions")==33 and terminal.get("casing_absent")==true,"full preset terminal contract")
+    check(Preset.mask(actor)==Preset.FULL and _preset_animated_resources(actor,inventory),"terminal keeps full resource identity")
+    return {"poses":poses,"damage_states":damage_states,"terminal":terminal,"max_wrist":max_wrist,"max_elbow":max_elbow,"passed":failures==start}
 
 func _preset_budget_valid(receipt:Dictionary)->bool:
     return not receipt.is_empty() and receipt.get("atlases",[]).size()==13 and receipt.get("textures",[]).size()==39 and receipt.get("bytes")==1987895

@@ -1,0 +1,109 @@
+name: TARVOKA Guard twelve-layer native Android emulator visual QA
+on:
+  # Deliberate dispatch only; do not add redundant queued runs.
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Enable emulator acceleration and install Godot
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager)"; fi
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          BASE=https://github.com/godotengine/godot/releases/download/4.3-stable
+          curl -fL --retry 3 "$BASE/Godot_v4.3-stable_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          curl -fL --retry 3 "$BASE/Godot_v4.3-stable_export_templates.tpz" -o /tmp/templates.tpz
+          mkdir -p /tmp/templates "$HOME/.local/share/godot/export_templates/4.3.stable"
+          unzip -q /tmp/templates.tpz -d /tmp/templates
+          cp /tmp/templates/templates/android_debug.apk "$HOME/.local/share/godot/export_templates/4.3.stable/"
+          printf '%s\n' 4.3.stable > "$HOME/.local/share/godot/export_templates/4.3.stable/version.txt"
+          python3 -m pip install Pillow==11.3.0
+          bash -n tools/qa/guard_android_visual.sh
+          python3 -m unittest discover -s tools -p test_review_guard_android_visual.py -v
+          python3 -m unittest discover -s tools -p test_guard_android_visual_host.py -v
+      - name: Export exact isolated Android visual QA package
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/guard-visual-qa.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          set -euo pipefail
+          out=artifacts/android_guard_visual
+          mkdir -p build "$out" qa_android_guard_visual
+          git rev-parse HEAD > "$out/source_commit.txt"
+          test "$(cat "$out/source_commit.txt")" = "$GITHUB_SHA"
+          sha256sum tests/android_guard_visual/* scripts/ui/InfantryGuard*.gd scripts/ui/UnitModels3D.gd scripts/ui/InfantryFamilyV1.gd scripts/ui/InfantrySculptFinishV2.gd tools/qa/guard_android_visual.sh tools/review_guard_android_visual.py tools/test_review_guard_android_visual.py tools/test_guard_android_visual_host.py > "$out/source.sha256"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          def replace(text,old,new):
+              assert text.count(old)==1,old
+              return text.replace(old,new)
+          p=Path('tests/android_guard_visual')
+          q=Path('qa_android_guard_visual')
+          q.joinpath('runner.gd').write_text(replace(p.joinpath('runner.gd').read_text(),'EXACT_SOURCE_SHA',os.environ['GITHUB_SHA']))
+          q.joinpath('runner.tscn').write_text(replace(p.joinpath('runner.tscn').read_text(),'res://tests/android_guard_visual/runner.gd','res://qa_android_guard_visual/runner.gd'))
+          for path,pairs in [('project.godot',[('run/main_scene="res://scenes/Main.tscn"','run/main_scene="res://qa_android_guard_visual/runner.tscn"')]),('export_presets.cfg',[('architectures/x86_64=false','architectures/x86_64=true'),('architectures/arm64-v8a=true','architectures/arm64-v8a=false'),('package/unique_name="com.edwinrodri12.tarvoka"','package/unique_name="com.edwinrodri12.tarvoka.guardvisualqa"'),('package/name="TARVOKA"','package/name="TARVOKA Guard Visual QA"')])]:
+              p=Path(path)
+              s=p.read_text()
+              for a,b in pairs:s=replace(s,a,b)
+              p.write_text(s)
+          PY
+          sha256sum qa_android_guard_visual/* > "$out/generated.sha256"
+          keytool -genkeypair -keystore /tmp/guard-visual-qa.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 30 -storepass android -keypass android -dname "CN=TARVOKA disposable Guard visual QA" >/dev/null 2>&1
+          ENGINE=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 120s "$ENGINE" --headless --path . --script res://tools/export_unit_atlas.gd
+          timeout 300s "$ENGINE" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          timeout 300s "$ENGINE" --headless --path . --export-debug Android build/TARVOKA-guard-visual-qa.apk 2>&1 | tee "$out/export.log"
+          if grep -E 'ERROR:|Assertion failed|Parse Error:' "$out/export.log"; then exit 1; fi
+          sha256sum -c "$out/source.sha256"
+          sha256sum -c "$out/generated.sha256"
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs build/TARVOKA-guard-visual-qa.apk > "$out/signing.txt"
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging build/TARVOKA-guard-visual-qa.apk > "$out/badging.txt"
+          grep -F "package: name='com.edwinrodri12.tarvoka.guardvisualqa'" "$out/badging.txt"
+          unzip -Z1 build/TARVOKA-guard-visual-qa.apk > "$out/entries.txt"
+          grep -E '^lib/x86_64/libgodot_android[.]so$' "$out/entries.txt"
+          if grep -E '^lib/(arm64-v8a|armeabi-v7a|x86)/' "$out/entries.txt"; then exit 1; fi
+          sha256sum build/TARVOKA-guard-visual-qa.apk > "$out/apk.sha256"
+          # Keep the disposable APK for exact offline evidence verification.
+          cp build/TARVOKA-guard-visual-qa.apk "$out/guard-visual-qa.apk"
+      - name: Run actual native Android visual test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash tools/qa/guard_android_visual.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guard-native-android-visual
+          path: artifacts/android_guard_visual/
+          if-no-files-found: warn
+      - name: Erase disposable key
+        if: always()
+        run: rm -f /tmp/guard-visual-qa.keystore

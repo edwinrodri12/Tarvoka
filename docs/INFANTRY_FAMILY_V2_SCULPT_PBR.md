@@ -269,3 +269,31 @@ Corrección de ambos comprobadores: aceptar únicamente cadenas decimales canón
 - Táctico 49086930673 / job 150995496271, fuente 2729ee0: FAIL sólo restauración cross-build. Artefacto 16665278255, SHA256 c8722f100317a304b4c223b6cb7618cbbae40b028a08cfddfef9e41e853e7485, CRC correcto. Activación 4.120 píxeles, cero externos; 4 discrepancias con coordenadas y RGBA exactamente iguales a d3aed29, pese a cambio de puntera. Transformaciones raíz impresas iguales; replay del cuerpo y restaurado en mismo escenario: cero diferencias, hashes idénticos. 39 texturas retiradas sin retención, pose/detached/deferred correctos. Auditor local mantiene exit 1. Rama táctica candidata 6212d5cea74284af48b0a54adc89bb864794437f añade primer ciclo frío sobre actor antes de activación, tercer mapa no modificado y sondas de geometría en los píxeles discrepantes, más las correcciones de selección/propietario de la rama previa. 26/26 pruebas locales, hashes a9262b8d01a9714e3e77c48a57706421d2186d88 y 9c94dc60779fc481434bb672855a8392df947b5c. No se rebaja el gate de cross-build. Nuevo run táctico exclusivo 49089863357; sin duplicar WebGL.
 - Android: commits 703b29203485ae56b6fd318eafb83c412cb671ef, 462eaee26ee1d140a8fa40680d6980db7bbc09ce y bde6d4ff8314a85d527f5c7349a0fc2205fd9b78. 107 PNG previstos (32 adicionales D4: ataque, caída, ataque tardío y recuperación explícita de fixture, no resurrección jugable); exige 16 pares de igualdad RGBA y 264 acciones tardías en ocho facciones. Corrige contrato de casquillo LOD8. SHA por bloques, reducción de referencias de imagen, captura ADB íntegra y límite global de 360 s en extracción. 33/33 pruebas locales, auditor 23 y host 10; blobs 9585c19aaa16758c402a8016b5b4a1c0b5fedae3, 4bc33efbb776315d96bf0b4505b5a81e213812ef, 6a969d12a44c35c999783d65e495e9cb0b068e11, af718a036d02a05d52ba4a2fdbceabfd591f2ba3. Sin ejecución de emulador/APK. 67/67 pruebas locales en total (26 táctico,33 Android,8 hombro). SHA de los cuatro archivos Android y dos auditores tácticos cotejado antes de mover ramas. No se mezclan versiones de producción.
 - Estado al corte [{"run":49089540962,"jobs":[{"id":151002683422,"status":"queued","conclusion":null}]},{"run":49089863357,"jobs":[{"id":151003695633,"status":"queued","conclusion":null}]}]. Reanudar con las dos ejecuciones nuevas: si pasa el contrato D4, reconciliar las mejoras certificadas; si falla, inspeccionar transformaciones/FX. En táctica leer primer retorno, control sin PBR, estructura y sondas para resolver las superficies reales, no ocultar diferencia. No modificar main ni desplegar hasta gate correspondiente. Visor público anterior permanece https://edwinrodri12.github.io/Tarvoka/.
+
+### Composición aislada de las tres candidaturas Guard
+
+Rama qa/guard-consolidated-20261213. Se combina la integración 6035ca2fc6a0c0baef34eaa1fdc719b183ad1f08 con arte 8846dfadbaaf1cf49f8af3a9c152df51b865a04f, táctica 6212d5cea74284af48b0a54adc89bb864794437f y Android bde6d4ff8314a85d527f5c7349a0fc2205fd9b78, preservando sus cuatro historias como padres. Comparación de árboles completos: 9 archivos arte, 7 táctico y 7 Android, sin solapamiento entre cambios seleccionados y sin cambios concurrentes en base respecto de ancestros. Se usa arte más reciente para los cuatro archivos compartidos con Android; no se reintroduce el fixture de casquillo anterior. Se conserva este registro central y los registros de origen quedan accesibles en los padres. No se crea despliegue, no se fusiona main, ni se afirma certificación de la combinación. Los workflows Guard específicos siguen filtrados a las ramas originales; Android por dispatch. Ejecutar la composición sólo tras resultados 49089540962 y 49089863357 y después de incorporar las correcciones que dichos resultados exijan. Inventario exacto de blobs:
+
+- .github/workflows/guard-final-art-terminal-qa.yml 4af198ff756ecd8bb195b0aa68c242d8397ad997
+- .github/workflows/guard-shoulder-review-qa.yml 83eda49b0bdaa5f965879bd730b5a773d24f513d
+- scripts/ui/InfantryGuardGripReview.gd 8d03d648e497cfdceef306164f119181af19a72a
+- scripts/ui/InfantryGuardShoulderReview.gd 83f6fbfa35b97cc8569ed2297ee34f3e42255fd9
+- tests/test_guard_body_preset.gd f923664d2173dceda7309c24bdee47cc9b1bf6f1
+- tests/test_guard_grip_review.gd e89931a7cd7d7012cf8aa3a68b7e7c70285edaf9
+- tests/test_guard_shoulder_review.gd 1874336f8c2c3b28399f533ed5b98fc14d0a6614
+- tools/audit_guard_shoulder_raster.py d4120d4772550e7f0e62b174c8478efb9b0d7ac4
+- tools/test_audit_guard_shoulder_raster.py e4538c89b4c2a75eae161acbeda5c7a0cc6b363a
+- .github/workflows/guard-selected-body-battle-qa.yml 8713ecc13d28557cb20762327c16ff81c5d0e364
+- scripts/ui/Battle3DMapView.gd 997935c266a95415bb33dd6a2ede57230ae94e31
+- scripts/ui/BattleTerrain3D.gd a862d2b7efce1f5bd813300d4d7b817e869f333d
+- scripts/ui/InfantryGuardBodyPreset.gd 82e62ecbc3431dd692fc427ad848b73c41391fac
+- tests/test_guard_selected_body_battle.gd dd4a7de1b68140659993a3bf53219c19b7d23426
+- tools/audit_guard_tactical_raster.py a9262b8d01a9714e3e77c48a57706421d2186d88
+- tools/test_audit_guard_tactical_raster.py 9c94dc60779fc481434bb672855a8392df947b5c
+- .github/workflows/guard-native-android-visual-qa.yml 1e1cb210d24428349ef6a07e2b5abf03639f9b0c
+- tests/android_guard_visual/runner.gd d0340a11339bdaa8dd6e4dfa6afd544f0c549613
+- tests/android_guard_visual/runner.tscn e030569b63040843dd200374fe8afed9b9c7da71
+- tools/qa/guard_android_visual.sh 6a969d12a44c35c999783d65e495e9cb0b068e11
+- tools/review_guard_android_visual.py 9585c19aaa16758c402a8016b5b4a1c0b5fedae3
+- tools/test_guard_android_visual_host.py af718a036d02a05d52ba4a2fdbceabfd591f2ba3
+- tools/test_review_guard_android_visual.py 4bc33efbb776315d96bf0b4505b5a81e213812ef

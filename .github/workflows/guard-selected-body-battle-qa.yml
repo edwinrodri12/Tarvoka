@@ -1,7 +1,7 @@
 name: TARVOKA optional selected Guard full body battle QA
 on:
   push:
-    branches: ['integration/guard-selected-battle-20261213']
+    branches: ['integration/guard-selected-battle-20261213', 'qa/guard-tactical-independent-20261213']
     paths:
       - 'scripts/ui/BattleTerrain3D.gd'
       - 'scripts/ui/Battle3DMapView.gd'
@@ -32,15 +32,23 @@ jobs:
           curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
           unzip -q /tmp/godot.zip -d /tmp
           chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
-      - name: Validate real geometry, materials, pose and terrain contact
+      - name: Import exact sources and check independent auditor
+        id: source_import
         run: |
           set -euo pipefail
           mkdir -p build/qa/guard-selected-body-battle
           export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
           test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
-          sha256sum scripts/ui/InfantryGuard*.gd scripts/ui/BattleTerrain3D.gd scripts/ui/Battle3DMapView.gd scripts/ui/BastionStudioAdapter.gd scripts/ui/InfantryFamilyV1.gd scripts/ui/InfantrySculptFinishV2.gd scripts/ui/InfantryGroundContact.gd scripts/ui/UnitModels3D.gd tests/test_guard*.gd > build/qa/guard-selected-body-battle/source.sha256
+          python3 -m unittest discover -s tools -p test_audit_guard_tactical_raster.py -v 2>&1 | tee build/qa/guard-selected-body-battle/auditor-unittest.log
+          sha256sum tools/audit_guard_tactical_raster.py tools/test_audit_guard_tactical_raster.py scripts/ui/InfantryGuard*.gd scripts/ui/BattleTerrain3D.gd scripts/ui/Battle3DMapView.gd scripts/ui/BastionStudioAdapter.gd scripts/ui/InfantryFamilyV1.gd scripts/ui/InfantrySculptFinishV2.gd scripts/ui/InfantryGroundContact.gd scripts/ui/UnitModels3D.gd tests/test_guard*.gd > build/qa/guard-selected-body-battle/source.sha256
           timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/guard-selected-body-battle/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/guard-selected-body-battle/import.log; then exit 1; fi
+      - name: Validate real geometry, materials, pose and terrain contact
+        id: tactical
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$TARVOKA_QA_SOURCE"
           timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_guard_selected_body_battle.gd 2>&1 | tee build/qa/guard-selected-body-battle/native.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/guard-selected-body-battle/native.log; then exit 1; fi
           grep -Fq 'PASS GUARD SELECTED BODY BATTLE' build/qa/guard-selected-body-battle/native.log
@@ -69,7 +77,25 @@ jobs:
           assert x0<=x2<x3<=x1 and y0<=y2<y3<=y1
           assert r['report']['detailed']==8 and r['report']['visible']==9 and r['report']['hidden_enemies']==1
           PY
+      - name: Independently audit tactical captures even after failure
+        if: ${{ !cancelled() && steps.source_import.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          out=build/qa/guard-selected-body-battle
+          sha256sum -c "$out/source.sha256"
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_DEFLATED
+          p=Path('build/qa/guard-selected-body-battle')
+          names=('receipt.json','map_face.png','map_body.png','map_restored.png','map_body_reactivated.png','map_restored_again.png','map_face_repeated.png','map_face_returned.png','map_public_cleared.png','map_public_reactivated.png','map_initial_active.png','map_initial_return.png','map_unmodified_peer.png')
+          with ZipFile(p/'tactical-evidence.zip','w',compression=ZIP_DEFLATED) as z:
+              for n in names:
+                  if (p/n).is_file():
+                      z.write(p/n,n)
+          PY
+          python3 tools/audit_guard_tactical_raster.py "$out/tactical-evidence.zip" --source "$GITHUB_SHA" 2>&1 | tee "$out/independent-raster.json"
       - name: Certify same-commit Studio preset, eight factions, animation and resource budget
+        if: ${{ !cancelled() && steps.source_import.outcome == 'success' }}
         run: |
           set -euo pipefail
           export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"

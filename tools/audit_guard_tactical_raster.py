@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import io
 import json
+import math
 import re
 import sys
 from pathlib import PurePosixPath
@@ -13,6 +14,13 @@ from PIL import Image, ImageChops
 SIZE = (640, 400)
 EXTRA = ("map_body_reactivated.png", "map_restored_again.png")
 BASE = ("map_face.png", "map_body.png", "map_restored.png")
+FIRST = ("map_initial_active.png", "map_initial_return.png", "map_unmodified_peer.png")
+REPLAY = {
+    "baseline_idle": ("map_face_repeated.png", 0),
+    "baseline_return": ("map_face_returned.png", 0),
+    "public_clear": ("map_public_cleared.png", 2),
+    "public_reactivate": ("map_public_reactivated.png", 1),
+}
 
 
 def require(condition, message):
@@ -91,11 +99,64 @@ def audit(path, source):
                 require(delta.get(key) == restored[key], f"cross-build receipt mismatch: {key}")
             if restored["changed_pixels"]:
                 require(delta.get("changed_bbox") == restored["changed_bbox"], "cross-build bbox mismatch")
+        replay = None
+        if "diagnostic_replay" in m or any(name in extra_names for name, _ in REPLAY.values()):
+            declared = m["diagnostic_replay"]
+            require(isinstance(declared, dict) and set(declared) == set(REPLAY), "diagnostic replay inventory")
+            replay = {}
+            for key, (name, index) in REPLAY.items():
+                measured = measure((a, b, c)[index], frame(z, folder, name), region)
+                claim = declared[key]
+                for field, value in measured.items():
+                    if field == "changed_bbox" and value is None:
+                        require(claim.get(field) in (None, [SIZE[0], SIZE[1], 0, 0]), f"diagnostic {key}: empty bbox mismatch")
+                    else:
+                        require(claim.get(field) == value, f"diagnostic {key}: {field} mismatch")
+                replay[key] = measured
+            structure = m["restored_structure"]
+            require(type(structure.get("root_equal")) is bool and type(structure.get("ground_equal")) is bool, "invalid structural receipt")
+            require(isinstance(structure.get("node_differences"), list) and all(isinstance(x, str) for x in structure["node_differences"]), "invalid node difference paths")
+        first = None
+        initial_passed = None
+        if "initial_transaction" in m or any(n in extra_names for n in FIRST):
+            active, returned, peer = [frame(z, folder, n) for n in FIRST]
+            first = {"activation": measure(a, active, region), "restoration": measure(a, returned, region), "unmodified_peer": measure(a, peer, region)}
+            claim = m["initial_transaction"]
+            for key, measured in first.items():
+                for field, value in measured.items():
+                    actual = claim[key].get(field)
+                    require(actual == value or (field == "changed_bbox" and value is None and actual == [SIZE[0], SIZE[1], 0, 0]), f"initial {key}: {field} mismatch")
+            for key in ("same_resources", "root_equal", "banks_released"):
+                require(type(claim.get(key)) is bool, f"invalid initial {key}")
+            initial_passed = (first["activation"]["changed_pixels"] >= 64 and first["activation"]["outside_actor"] == 0
+                              and first["restoration"]["changed_pixels"] == 0 and all(claim[key] for key in ("same_resources", "root_equal", "banks_released")))
+            require(type(claim.get("exact_restore")) is bool and claim["exact_restore"] == (first["restoration"]["changed_pixels"] == 0), "initial exact restoration claim mismatch")
+            # Independently match every reported ray sample to the decoded pixel.
+            # Hit names/distances are native diagnostics, not a renderer proof.
+            samples = m["ray_samples"]
+            expected = [(x, y) for y in range(SIZE[1]) for x in range(SIZE[0]) if a.getpixel((x, y)) != c.getpixel((x, y))][:16]
+            require(isinstance(samples, list) and len(samples) == len(expected), "ray sample count mismatch")
+            for sample, xy in zip(samples, expected):
+                require(sample.get("pixel") == list(xy) and sample.get("baseline_rgba") == list(a.getpixel(xy)) and sample.get("restored_rgba") == list(c.getpixel(xy)), "ray pixel receipt mismatch")
+                for key in ("baseline_hits", "restored_hits"):
+                    hits = sample.get(key)
+                    require(isinstance(hits, list) and len(hits) <= 6, "invalid ray hit inventory")
+                    distances = []
+                    for hit in hits:
+                        distance = hit.get("distance")
+                        require(isinstance(hit.get("part"), str) and hit["part"] and type(distance) in (int, float) and math.isfinite(distance) and distance >= 0, "invalid ray hit")
+                        distances.append(distance)
+                    require(distances == sorted(distances), "unsorted ray hits")
         passed = (r["failures"] == 0 and changed["changed_pixels"] >= 64 and changed["outside_actor"] == 0
-                  and restored["changed_pixels"] == 0 and (same is None or all(v["changed_pixels"] == 0 for v in same.values())))
+                  and restored["changed_pixels"] == 0 and (same is None or all(v["changed_pixels"] == 0 for v in same.values()))
+                  and (replay is None or (all(v["changed_pixels"] == 0 for v in replay.values())
+                       and structure["root_equal"] and structure["ground_equal"] and not structure["node_differences"]))
+                  and (first is None or initial_passed))
         return {"source_commit": source, "native_failures": r["failures"], "activation": changed,
                 "cross_build_restore": restored, "same_scene_replay": same, "passed": passed,
-                "frame_sha256": {n: hashlib.sha256(read_named(z, folder, n)).hexdigest() for n in BASE + (EXTRA if same is not None else ())}}
+                "diagnostic_replay": replay, "restored_structure": m.get("restored_structure"),
+                "initial_transaction": first, "initial_transaction_passed": initial_passed, "ray_samples": m.get("ray_samples"),
+                "frame_sha256": {n: hashlib.sha256(read_named(z, folder, n)).hexdigest() for n in BASE + (EXTRA if same is not None else ()) + (tuple(name for name, _ in REPLAY.values()) if replay is not None else ()) + (FIRST if first is not None else ())}}
 
 
 def main(argv=None):

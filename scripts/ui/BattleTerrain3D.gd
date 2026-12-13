@@ -1773,6 +1773,8 @@ static func sync_selected_guard_body(parent:Node3D,selected_id:String,viewer:int
         if not selected_id.is_empty() and str(child.name)=="Unidad3D_"+selected_id and int(child.get_meta("faction",-1))==viewer and child.has_meta(GuardFaceReview.FLAG):
             target=child
     if previous!=null and previous==target and GuardBodyReview.mask(previous)==GuardBodyReview.FULL:
+        if not GuardBodyReview.cold_owner_bank_shape(previous):
+            return {"accepted":false,"active":selected_id,"reason":"owner_bank_invalid"}
         return {"accepted":true,"active":selected_id}
     if previous!=null and not _retire_selected_guard_body(previous):
         return {"accepted":false,"active":str(previous.name).trim_prefix("Unidad3D_"),"reason":"retirement_failed"}
