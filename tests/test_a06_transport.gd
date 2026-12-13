@@ -91,6 +91,32 @@ func panel_contract(actor:Node3D,lod:int)->void:
                     check(clearance<0.0,"inner panel triangle intersects hull")
             check(inside>0 and outside>0,"closed embedded panel")
 
+func livery_contract(actor:Node3D,faction:int,lod:int)->void:
+    var paint:=actor.get_meta(Art.PAINT) as StandardMaterial3D
+    var livery:=actor.get_meta(Art.LIVERY) as StandardMaterial3D
+    check(paint!=null and livery!=null,"actual faction materials")
+    if paint==null or livery==null:return
+    check(paint.albedo_color.is_equal_approx(Art._enamel(faction)) and paint.albedo_texture==null,"consistent military enamel")
+    check((paint==livery)==(lod==6),"lightweight tactical material")
+    if faction>=0 and lod>=8:
+        check(livery.albedo_texture!=null,"approved emblem atlas available")
+        if livery.albedo_texture!=null:
+            var image:Image=livery.albedo_texture.get_image()
+            check(image!=null and image.get_size()==Vector2i(128,48),"actual livery dimensions")
+            if image!=null:
+                check(image.detect_alpha()==Image.ALPHA_NONE,"opaque composite")
+    else:check(livery.albedo_texture==null,"neutral or lightweight livery")
+    for side in [-1,1]:
+        var p:=actor.get_node("Airframe/FactionPanel_%d"%side) as MeshInstance3D
+        check(p.material_override==livery,"shared side panel livery")
+        var arrays:Array=p.mesh.surface_get_arrays(0)
+        var verts:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+        var uv:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
+        check(verts.size()==uv.size(),"actual side panel UVs")
+        for i in range(verts.size()):
+            var expected:=Vector2(0.5-float(side)*(verts[i].z+0.08)/0.69,0.5-(verts[i].y-1.0)/0.26)
+            check(uv[i].distance_to(expected)<0.0001,"readable nonmirrored livery")
+
 func mechanical_contract(actor:Node3D,lod:int)->void:
     for side in [-1,1]:
         for name in ["Intake_%d"%side,"Exhaust_%d"%side]:
@@ -152,6 +178,7 @@ func matrix()->Array[Dictionary]:
             check(actor!=null,"factory variant")
             if actor==null:continue
             check(actor.has_meta(Art.FLAG) and actor.get_meta("a06_lod")==lod and actor.get_meta("a06_faction")==faction,"identity")
+            livery_contract(actor,faction,lod)
             var stats:=inventory(actor,mesh_cache)
             if baseline.is_empty():
                 baseline=stats
@@ -182,8 +209,12 @@ func matrix()->Array[Dictionary]:
             var paint:=actor.get_meta(Art.PAINT) as StandardMaterial3D
             var other:=neighbor.get_meta(Art.PAINT) as StandardMaterial3D
             var before:Color=other.albedo_color
+            var other_livery:=neighbor.get_meta(Art.LIVERY) as StandardMaterial3D
+            var previous_texture:Texture2D=other_livery.albedo_texture
             check(paint!=other and (actor.get_node("Airframe/CargoMonocoque") as MeshInstance3D).mesh==(neighbor.get_node("Airframe/CargoMonocoque") as MeshInstance3D).mesh,"actor material isolation and shared mesh")
             check(Models.apply_faction_palette(actor,(faction+2)%8)==1 and other.albedo_color==before,"isolated repaint")
+            check(other_livery.albedo_texture==previous_texture,"neighbor emblem unchanged")
+            livery_contract(actor,(faction+2)%8,lod)
             check(not Art.repaint(actor,8),"invalid faction")
             records.append({"lod":lod,"faction":faction,"budget":stats})
             neighbor.free()

@@ -4,6 +4,7 @@ extends RefCounted
 const Style=preload("res://scripts/ui/VisualStyle.gd")
 const FLAG:String="tarvoka_a06_transport_v1"
 const PAINT:String="a06_faction_material"
+const LIVERY:String="a06_livery_material"
 const RAMP_ANGLE:float=2.1866913763561473
 const RAMP_FIRST_TRAVEL:float=0.34
 const RAMP_SECOND_TRAVEL:float=0.67
@@ -16,6 +17,7 @@ const HULL:Array[Vector4]=[
     Vector4(-0.32,1.00,0.37,0.31),Vector4(-0.53,1.00,0.35,0.29)]
 static var _meshes:Dictionary={}
 static var _skin_texture:ImageTexture
+static var _livery_textures:Dictionary={}
 
 static func _material(color:Color,metal:float,rough:float)->StandardMaterial3D:
     var m:=StandardMaterial3D.new()
@@ -36,6 +38,43 @@ static func _skin()->ImageTexture:
     img.generate_mipmaps()
     _skin_texture=ImageTexture.create_from_image(img)
     return _skin_texture
+
+static func _enamel(faction:int)->Color:
+    return Color("#75848c") if faction<0 else Color("#364955").lerp(Style.faction_color(faction),0.86)
+
+## Approved atlas crop composited on solid enamel: no alpha-blended surface,
+## no floating emblem quad, and no duplication of the source atlas in VRAM.
+static func _livery(faction:int)->ImageTexture:
+    if faction<0 or faction>=8:return null
+    var cached:=_livery_textures.get(faction) as ImageTexture
+    if cached!=null:return cached
+    var emblem:Texture2D=Style.emblem_texture(faction)
+    if emblem==null:return null
+    var crop:Image
+    if emblem is AtlasTexture:
+        var atlas:=emblem as AtlasTexture
+        var image:Image=atlas.atlas.get_image()
+        if image==null or image.is_empty():return null
+        if image.is_compressed() and image.decompress()!=OK:return null
+        crop=image.get_region(Rect2i(atlas.region))
+    else:
+        crop=emblem.get_image()
+    if crop==null or crop.is_empty():return null
+    if crop.is_compressed() and crop.decompress()!=OK:return null
+    crop.convert(Image.FORMAT_RGBA8)
+    crop.resize(40,40,Image.INTERPOLATE_LANCZOS)
+    var image:=Image.create(128,48,false,Image.FORMAT_RGBA8)
+    image.fill(_enamel(faction))
+    var stripe:Color=_enamel(faction).darkened(0.25)
+    image.fill_rect(Rect2i(0,0,128,3),stripe)
+    image.fill_rect(Rect2i(0,45,128,3),stripe)
+    image.blend_rect(crop,Rect2i(0,0,40,40),Vector2i(44,4))
+    # Guarantee opacity even if source alpha or blending changes.
+    image.convert(Image.FORMAT_RGB8)
+    image.generate_mipmaps()
+    var texture:=ImageTexture.create_from_image(image)
+    _livery_textures[faction]=texture
+    return texture
 
 static func _group(parent:Node3D,label:String,pos:Vector3=Vector3.ZERO)->Node3D:
     var n:=Node3D.new()
@@ -162,6 +201,14 @@ static func hull_x(y:float,z:float,sides:int)->float:
             best=maxf(best,a.x+u*(b.x-a.x)+v*(c.x-a.x))
     return best
 
+static func _panel_face(st:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,outward:Vector3,rect:Vector4,side:int)->void:
+    var verts:Array[Vector3]=[a,b,c]
+    if (b-a).cross(c-a).dot(outward)>0.0:verts=[a,c,b]
+    for p in verts:
+        # Correct handedness from each side, V down as in an image.
+        st.set_uv(Vector2(0.5-float(side)*(p.z-rect.y)/rect.w,0.5-(p.y-rect.x)/rect.z))
+        st.add_vertex(p)
+
 static func _panel(side:int,y:float,z:float,h:float,w:float,sides:int)->ArrayMesh:
     # Sixteen surface samples on each side; inward wall anchors the closed
     # panel even across the low-LOD polygon facets.
@@ -182,16 +229,17 @@ static func _panel(side:int,y:float,z:float,h:float,w:float,sides:int)->ArrayMes
     st.begin(Mesh.PRIMITIVE_TRIANGLES)
     st.set_smooth_group(0)
     var normal:=Vector3(float(side),0,0)
+    var rect:=Vector4(y,z,h,w)
     for row in range(n-1):
         for col in range(n-1):
             var i:int=row*n+col
             var j:int=i+1
             var k:int=i+n+1
             var l:int=i+n
-            _face(st,outer[i],outer[j],outer[k],normal)
-            _face(st,outer[i],outer[k],outer[l],normal)
-            _face(st,inner[i],inner[j],inner[k],-normal)
-            _face(st,inner[i],inner[k],inner[l],-normal)
+            _panel_face(st,outer[i],outer[j],outer[k],normal,rect,side)
+            _panel_face(st,outer[i],outer[k],outer[l],normal,rect,side)
+            _panel_face(st,inner[i],inner[j],inner[k],-normal,rect,side)
+            _panel_face(st,inner[i],inner[k],inner[l],-normal,rect,side)
     st.set_smooth_group(-1)
     var border:=PackedInt32Array([0,1,2,3,7,11,15,14,13,12,8,4])
     for index in range(border.size()):
@@ -199,8 +247,8 @@ static func _panel(side:int,y:float,z:float,h:float,w:float,sides:int)->ArrayMes
         var b:int=border[(index+1)%border.size()]
         var mid:Vector3=(outer[a]+outer[b])*0.5
         var outward:=Vector3(0,mid.y-y,mid.z-z)
-        _face(st,outer[a],outer[b],inner[b],outward)
-        _face(st,outer[a],inner[b],inner[a],outward)
+        _panel_face(st,outer[a],outer[b],inner[b],outward,rect,side)
+        _panel_face(st,outer[a],inner[b],inner[a],outward,rect,side)
     st.generate_normals()
     var mesh:ArrayMesh=st.commit()
     _meshes[key]=mesh
@@ -249,13 +297,15 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var glass:=_material(Color("#254b60"),0.21,0.19)
     var steel:=_material(Color("#a4b0b7"),0.63,0.40)
     var rubber:=_material(Color("#20272c"),0.05,0.91)
-    var paint:=_material(Color("#75848c") if faction<0 else Style.faction_color(faction),0.23,0.56)
+    var paint:=_material(_enamel(faction),0.23,0.56)
+    var livery:=_material(_enamel(faction),0.23,0.56) if lod>=8 else paint
     var smoke:=_material(Color("#41474a"),0.0,1.0)
     var heat:=_material(Color("#f48328"),0.0,0.71)
     heat.emission_enabled=true
     heat.emission=Color("#ff6c23")
     heat.emission_energy_multiplier=1.3
     root.set_meta(PAINT,paint)
+    root.set_meta(LIVERY,livery)
     var body:=_group(root,"Airframe")
     _part(body,"CargoMonocoque",_loft(HULL,sides,0.60,4),skin)
     _part(body,"CockpitVisor",_loft([
@@ -315,7 +365,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         ],sides),skin,Vector3(s*0.35,0,0))
         _engine_port(body,"Intake_%d"%side,Vector3(s*0.35,1.55,-0.45),true,steel,trim,lod,sides)
         _engine_port(body,"Exhaust_%d"%side,Vector3(s*0.35,1.60,0.90),false,steel,trim,lod,sides)
-        _part(body,"FactionPanel_%d"%side,_panel(side,1.00,-0.08,0.26,0.69,sides),paint)
+        _part(body,"FactionPanel_%d"%side,_panel(side,1.00,-0.08,0.26,0.69,sides),livery)
         for j in range(2):
             _part(body,"CabinWindow_%d_%d"%[side,j],_panel(side,1.30,-0.34+float(j)*0.39,0.19,0.26,sides),glass)
         _part(body,"WheelSponson_%d"%side,_loft([
@@ -381,7 +431,12 @@ static func repaint(root:Node3D,faction:int)->bool:
     if not is_instance_valid(root) or not root.has_meta(FLAG) or faction< -1 or faction>=8:return false
     var paint:=root.get_meta(PAINT,null) as StandardMaterial3D
     if paint==null:return false
-    paint.albedo_color=Color("#75848c") if faction<0 else Style.faction_color(faction)
+    var livery:=root.get_meta(LIVERY,null) as StandardMaterial3D
+    if livery==null:return false
+    paint.albedo_color=_enamel(faction)
+    if livery!=paint:
+        livery.albedo_texture=_livery(faction)
+        livery.albedo_color=Color.WHITE if livery.albedo_texture!=null else _enamel(faction)
     root.set_meta("a06_faction",faction)
     return true
 
