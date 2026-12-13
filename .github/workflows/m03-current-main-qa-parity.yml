@@ -1,0 +1,23 @@
+name: TARVOKA isolated M03 combined current-main QA parity
+on:
+  push:
+    branches: [qa/m03-v139-merged-qa-parity-20261212]
+    paths: ['.github/workflows/m03-current-main-qa-parity.yml']
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Combined material, archive, WebGL and mobile contracts
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s tools -p 'test_review_m03*.py' -v
+          python3 -B -m unittest discover -s tools -p 'test_verify_m03*.py' -v
+          python3 -B -m unittest discover -s tools -p 'test_download_m03_archive.py' -v
+          node --check tools/check_m03_studio.cjs
+          node --check tools/check_m03_mobile_touch.cjs
