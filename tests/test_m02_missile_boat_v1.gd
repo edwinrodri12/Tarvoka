@@ -237,6 +237,23 @@ func _run() -> void:
                 check(actor.get_node("Body/Damage/Smoke").visible==(stage>=2),"smoke state")
                 check(actor.get_node("Body/Damage/Fire").visible==(stage>=3),"fire state")
             Art.pose(actor,"idle",0.0,3)
+            var smoke_group := actor.get_node("Body/Damage/Smoke") as Node3D
+            var fire_group := actor.get_node("Body/Damage/Fire") as Node3D
+            check(smoke_group.get_child_count()==(4 if lod==13 else 2),"inspection smoke only")
+            check(fire_group.get_child_count()==(6 if lod==13 else 2),"inspection flame layers only")
+            if lod==13:
+                for side in [-1,1]:
+                    verify_closed_panel(fire_group.get_node("Flame_%d"%side) as MeshInstance3D)
+                var extra := smoke_group.get_node("PuffD") as Node3D
+                var tongue := fire_group.get_node("Flame_-1") as Node3D
+                Art.animate_ambient(actor,0.25)
+                var extra_mid := extra.transform
+                var tongue_mid := tongue.transform
+                Art.animate_ambient(actor,0.75)
+                check(not extra.transform.is_equal_approx(extra_mid) and not tongue.transform.is_equal_approx(tongue_mid),"inspection FX animate")
+                Art.pose(actor,"idle",0.25,3)
+                check(extra.transform.is_equal_approx(extra_mid) and tongue.transform.is_equal_approx(tongue_mid),"inspection FX deterministic scrubbing")
+                Art.pose(actor,"idle",0.0,3)
             var smoke_puff:=actor.get_node("Body/Damage/Smoke/PuffA") as Node3D
             var fire_mesh:=actor.get_node("Body/Damage/Fire") as Node3D
             var idle_body:=body.transform

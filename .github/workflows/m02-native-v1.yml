@@ -1,7 +1,7 @@
 name: TARVOKA M02 native missile boat candidate
 on:
   push:
-    branches: ['art/m02-missile-boat-v1-20261213', 'art/m02-surface-finish-v130-20261213']
+    branches: ['art/m02-missile-boat-v1-20261213', 'art/m02-surface-finish-v130-20261213', 'art/m02-damage-fx-v131-20261213']
     paths: ['scripts/ui/M02MissileBoatV1.gd','tests/test_m02_missile_boat_v1.gd','tests/test_m02_shared_studio.gd','tests/test_m02_tactical.gd','scripts/ui/M02BattleActionsV1.gd','scripts/ui/BattleTerrain3D.gd','scripts/ui/Battle3DMapView.gd','scripts/ui/UnitModels3D.gd','scripts/ui/BastionStudioAdapter.gd','tools/review_m02_native_evidence.py','tools/test_review_m02_native_evidence.py','.github/workflows/m02-native-v1.yml']
   workflow_dispatch:
 concurrency:

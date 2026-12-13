@@ -1,7 +1,7 @@
 extends RefCounted
 ## M02 original fictional naval game model; all dimensions are artistic units.
 ## Independent candidate: no simulation rules or shared Studio changes.
-const REVISION: String = "1.3.0"
+const REVISION: String = "1.3.1"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const FLAG: String = "m02_art_revision"
 static var _meshes: Dictionary = {}
@@ -346,14 +346,36 @@ static func build(faction: int = -1, detail: int = 13) -> Node3D:
     var smoke_mat := _mat(Color("#383c40"),0.0,1.0)
     _orb(smoke,"PuffA",Vector3(0,0.21,0),Vector3(0.36,0.48,0.34),smoke_mat,lod)
     _orb(smoke,"PuffB",Vector3(0.08,0.49,0.06),Vector3(0.43,0.48,0.40),smoke_mat,lod)
+    # Extra overlapping smoke volumes are exclusive to the inspection model.
+    if lod==13:
+        var soot := _mat(Color("#292d31"),0.0,1.0)
+        var ash := _mat(Color("#54595e"),0.0,1.0)
+        _orb(smoke,"PuffC",Vector3(-0.10,0.35,-0.07),Vector3(0.30,0.38,0.29),soot,lod)
+        _orb(smoke,"PuffD",Vector3(0.18,0.69,0.12),Vector3(0.37,0.40,0.35),ash,lod)
     # D3 flames sit above the fictional equipment, with smoke offset aft.
     # Two mirrored emitters keep the damaged state readable in 360 degrees.
     var fire := _node(damage,"Fire",Vector3(0,0.95,1.01))
     var flame_mat := _mat(Color("#f28b36"),0.0,0.95)
     flame_mat.emission_enabled = true
     flame_mat.emission = Color("#e85d23")
-    for side in [-1,1]:
-        _orb(fire,"Flame_%d"%side,Vector3(side*0.34,0.20,0),Vector3(0.24,0.42,0.23),flame_mat,lod)
+    if lod==13:
+        # Closed tapered silhouette, shared by both emitters; no alpha sorting.
+        var flame_shape := _loft("inspection_flame",[
+            [-0.19,0.070,-0.065,0.065],
+            [-0.09,0.135,-0.110,0.110],
+            [0.08,0.100,-0.075,0.085],
+            [0.25,0.018,-0.018,0.018]])
+        var core := _mat(Color("#ffd27b"),0.0,0.9)
+        core.emission_enabled = true
+        core.emission = Color("#ffbc52")
+        for side in [-1,1]:
+            var tongue := _part(fire,"Flame_%d"%side,flame_shape,flame_mat,Vector3(side*0.34,0.20,0))
+            tongue.rotation.x = -PI*0.5
+            for face in [-1,1]:
+                _orb(fire,"Core_%d_%d"%[side,face],Vector3(side*0.34,0.14,face*0.10),Vector3(0.13,0.21,0.10),core,lod)
+    else:
+        for side in [-1,1]:
+            _orb(fire,"Flame_%d"%side,Vector3(side*0.34,0.20,0),Vector3(0.24,0.42,0.23),flame_mat,lod)
     var flash := _orb(damage,"ActionFlash",Vector3(0,0.95,0.78),Vector3(0.18,0.18,0.18),flame_mat,lod)
     flash.visible = false
     # Water effects stay in actor space instead of inheriting hull roll or sinking.
@@ -494,8 +516,25 @@ static func _damage_motion(smoke: Node3D, fire: Node3D, phase: float) -> void:
         puff_b.position=Vector3(0.08,0.49,0.06)+Vector3(0.065*drift,0.10*wave,0.05*wave)
         puff_a.scale=Vector3(0.36,0.48,0.34)*(1.0+0.10*wave)
         puff_b.scale=Vector3(0.43,0.48,0.40)*(1.0+0.12*drift)
+        if smoke.has_node("PuffC"):
+            var puff_c := smoke.get_node("PuffC") as Node3D
+            var puff_d := smoke.get_node("PuffD") as Node3D
+            var secondary := sin(phase*TAU+2.1)
+            puff_c.position = Vector3(-0.10,0.35,-0.07)+Vector3(0.025*secondary,0.06*wave,0.03*secondary)
+            puff_c.scale = Vector3(0.30,0.38,0.29)*(1.0+0.09*secondary)
+            puff_d.position = Vector3(0.18,0.69,0.12)+Vector3(0.07*drift,0.08*secondary,0.04*wave)
+            puff_d.scale = Vector3(0.37,0.40,0.35)*(1.0+0.11*wave)
     if fire.visible:
         fire.scale=Vector3(1.0,1.0+0.12*wave,1.0)
+        if fire.has_node("Core_-1_-1"):
+            for side in [-1,1]:
+                var pulse := sin(phase*TAU+side*0.9)
+                var tongue := fire.get_node("Flame_%d"%side) as Node3D
+                tongue.rotation.z = 0.12*pulse
+                tongue.scale = Vector3(1.0+0.07*pulse,1.0,1.0+0.08*pulse)
+                for face in [-1,1]:
+                    var core := fire.get_node("Core_%d_%d"%[side,face]) as Node3D
+                    core.scale = Vector3(0.13,0.21,0.10)*(1.0+0.10*pulse)
 
 static func animate_ambient(root: Node3D, phase: float) -> bool:
     if not has_model(root) or not is_finite(phase):

@@ -20,6 +20,7 @@ BUDGETS = {
     '1.2.1': {6: (14, 424), 8: (24, 1200), 13: (53, 1916)},
     '1.2.2': {6: (14, 424), 8: (24, 1200), 13: (53, 1916)},
     '1.3.0': {6: (14, 424), 8: (24, 1200), 13: (72, 3960)},
+    '1.3.1': {6: (14, 424), 8: (24, 1200), 13: (72, 3960)},
 }
 LOGS = {'import.log': 'Godot Engine v4.3.', 'native.log': 'PASS M02 NATIVE V1:',
         'studio.log': 'PASS M02 SHARED STUDIO:', 'tactical.log': 'PASS M02 TACTICAL:'}
@@ -82,7 +83,7 @@ def audit(blob, revision, source, archive_sha=None, historical=False):
     if archive_sha is not None:
         require(re.fullmatch(r'[a-f0-9]{64}', archive_sha), 'invalid expected archive SHA')
         require(archive_digest == archive_sha, 'archive SHA256 mismatch')
-    frames = BASE_FRAMES | (REVERSE if revision != '1.2.1' else set()) | (MACROS if revision == '1.3.0' else set())
+    frames = BASE_FRAMES | (REVERSE if revision != '1.2.1' else set()) | (MACROS if revision in ('1.3.0', '1.3.1') else set())
     expected = frames | set(LOGS) | {'receipt.json', 'frames.json'} | ({'damage-pixels.json'} if revision != '1.2.1' else set())
     with zipfile.ZipFile(io.BytesIO(blob)) as z:
         entries = z.infolist()
