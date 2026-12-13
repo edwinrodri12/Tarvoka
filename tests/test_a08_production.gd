@@ -24,7 +24,9 @@ func visual_digest(actor:Node3D)->String:
                 if value is Texture2D:
                     if not textures.has(value):
                         var image:Image=value.get_image()
-                        textures[value]=[image.get_size(),image.get_format(),image.has_mipmaps(),image.get_data().sha256_text()]
+                        var image_hash:=HashingContext.new()
+                        check(image_hash.start(HashingContext.HASH_SHA256)==OK and image_hash.update(image.get_data())==OK,"texture digest")
+                        textures[value]=[image.get_size(),image.get_format(),image.has_mipmaps(),image_hash.finish().hex_encode()]
                     properties[key]=textures[value]
                 elif typeof(value)==TYPE_OBJECT:
                     check(value==null,"unexpected production material object "+key)
