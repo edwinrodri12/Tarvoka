@@ -41,6 +41,38 @@ func verify_closed_panel(part: MeshInstance3D) -> void:
     for count in edges.values():
         check(count==2,"watertight fitted panel")
 
+func verify_naval_fx(actor: Node3D, baseline: Vector2i) -> void:
+    var wake := actor.get_node("WaterFX/Wake") as Node3D
+    var disturbance := actor.get_node("WaterFX/Disturbance") as Node3D
+    var attack := actor.get_node("Body/Damage/ActionFlash") as Node3D
+    var impact := actor.get_node("Body/Damage/ImpactFlash") as Node3D
+    var body := actor.get_node("Body") as Node3D
+    var trail := wake.get_child(0) as Node3D
+    check(wake.get_parent().get_parent()==actor,"water FX independent of hull")
+    Art.pose(actor,"move",0.0,0)
+    var start := trail.transform
+    Art.pose(actor,"move",0.25,0)
+    check(wake.visible and not disturbance.visible and not trail.transform.is_equal_approx(start),"animated wake")
+    var mid := trail.transform
+    Art.pose(actor,"move",0.75,0)
+    Art.pose(actor,"move",0.25,0)
+    check(trail.transform.is_equal_approx(mid),"wake deterministic on scrub")
+    Art.pose(actor,"move",1.0,0)
+    check(trail.transform.is_equal_approx(start),"wake phase wraps")
+    Art.pose(actor,"move",0.25,4)
+    check(not wake.visible,"no wake on disabled hull")
+    Art.pose(actor,"attack",0.30,0)
+    check(attack.visible and not impact.visible and not wake.visible,"distinct attack flash")
+    Art.pose(actor,"impact",0.20,2)
+    check(impact.visible and not attack.visible and disturbance.visible,"distinct impact and foam")
+    Art.pose(actor,"sink",0.50,4)
+    check(disturbance.visible and not wake.visible and body.position.y < -1.0,"sinking and surface foam")
+    Art.pose(actor,"sink",1.0,4)
+    check(not disturbance.visible and body.position.y < -2.0,"sink completion")
+    Art.pose(actor,"idle",0.0,0)
+    check(not wake.visible and not disturbance.visible and not attack.visible and not impact.visible,"all action FX reset")
+    check(body.transform.is_equal_approx(Transform3D.IDENTITY) and counts(actor)==baseline,"FX restore visible budget")
+    
 func capture(label: String) -> void:
     await process_frame
     await RenderingServer.frame_post_draw
@@ -99,6 +131,7 @@ func _run() -> void:
                 budgets.append(baseline)
             else:
                 check(baseline==budgets[-1],"faction topology parity")
+            verify_naval_fx(actor,baseline)
             var body := actor.get_node("Body") as Node3D
             var baseline_transform := body.transform
             for stage in range(5):
@@ -127,6 +160,12 @@ func _run() -> void:
                         await capture("view_%d"%[ [Vector3(0,2,-8),Vector3(0,2,8),Vector3(8,2,0),Vector3(-8,2,0),Vector3(0,8,0.1),Vector3(0,-8,0.1)].find(view)])
                     camera.position=Vector3(6,4.5,-7)
                     camera.look_at(Vector3(0,0.3,0))
+                    Art.pose(actor,"move",0.25,0)
+                    await capture("action_move")
+                    Art.pose(actor,"attack",0.30,0)
+                    await capture("action_attack")
+                    Art.pose(actor,"impact",0.20,2)
+                    await capture("action_impact")
                     for stage in range(1,5):
                         Art.pose(actor,"idle",0.0,stage)
                         await capture("damage_%d"%stage)
