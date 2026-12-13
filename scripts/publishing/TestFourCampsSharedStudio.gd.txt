@@ -17,6 +17,29 @@ func _check(value: bool, what: String) -> void:
         issues += 1
         push_error("CAMP SHARED STUDIO: " + what)
 
+# Assert the display contract independently of the host's label helper.
+# The base art remains V1.5; only inspection LOD13 has the V1.6 finish.
+func _check_m07_revision_labels(studio: Control, units: OptionButton, index: int, expected_lod: int) -> void:
+    var landing: Node3D=studio.get("model_root") as Node3D
+    _check(landing!=null and int(landing.get_meta("m07_lod",-1))==expected_lod,"M07 revision label uses selected LOD")
+    if landing==null:
+        return
+    _check(str(landing.get_meta("m07_art_revision",""))=="1.5","M07 exact base art revision")
+    var landing_revision: String="V1.5"
+    if studio.has_method("_m07_review_label"):
+        if expected_lod==13:
+            _check(str(landing.get_meta("m07_uv_finish_candidate",""))=="1.6" and str(landing.get_meta("m07_damage_finish_candidate",""))=="1.6" and str(landing.get_meta("m07_mechanism_finish_candidate",""))=="1.6","M07 inspection revision actually loaded")
+            _check(str(landing.get_meta("m07_material_polish",""))=="1.6-weather-glass","M07 exact polished inspection profile")
+            landing_revision="V1.6 · inspección"
+        else:
+            _check(not landing.has_meta("m07_finish_candidate") and not landing.has_meta("m07_uv_finish_candidate"),"M07 original tactical LOD has no inspection finish")
+            landing_revision="V1.5 · LOD original"
+    var landing_status: Label=studio.get("status_label") as Label
+    var landing_overview: Label=studio.get("studio_overview_label") as Label
+    _check(landing_status!=null and landing_status.text.begins_with("Modelo nativo "+landing_revision+" ·"),"M07 status uses loaded model revision")
+    _check(landing_overview!=null and landing_revision+" en revisión" in landing_overview.text,"M07 overview uses loaded model revision")
+    _check(landing_revision+" EN REVISIÓN" in units.get_item_text(index),"M07 selector uses loaded model revision")
+
 func _check_m07_frame(studio: Control, label: String) -> void:
     var info: Dictionary=studio.call("_m07_entry_evidence")
     var w: float=float(info.get("width_ratio",0.0))
@@ -888,12 +911,19 @@ func _run() -> void:
         _check(studio.get("preview")==original_viewport and studio.get("camera")==original_camera,"M07 uses original viewport and camera")
         _check(destroyer_water!=null and destroyer_water.visible,"M07 shared inspection water")
         if landing!=null and landing.has_meta("m07_art_revision"):
-            var landing_revision: String="V"+str(landing.get_meta("m07_art_revision"))
-            var landing_status: Label=studio.get("status_label") as Label
-            var landing_overview: Label=studio.get("studio_overview_label") as Label
-            _check(landing_status!=null and landing_status.text.begins_with("Modelo nativo "+landing_revision+" ·"),"M07 status uses loaded model revision")
-            _check(landing_overview!=null and landing_revision+" en revisión" in landing_overview.text,"M07 overview uses loaded model revision")
-            _check(landing_revision+" EN REVISIÓN" in units.get_item_text(landing_index),"M07 selector uses loaded model revision")
+            _check_m07_revision_labels(studio,units,landing_index,13)
+            if studio.has_method("_m07_review_label"):
+                var landing_review_lods: OptionButton=landing_panel.get("lod_picker") as OptionButton
+                _check(landing_review_lods!=null and landing_review_lods.item_count==3,"M07 inspection and tactical LOD selector")
+                if landing_review_lods!=null and landing_review_lods.item_count==3:
+                    var review_levels: Array[int]=[6,8,13]
+                    for review_index in range(review_levels.size()):
+                        landing_review_lods.select(review_index)
+                        landing_review_lods.item_selected.emit(review_index)
+                        await _frames(3)
+                        _check_m07_revision_labels(studio,units,landing_index,review_levels[review_index])
+                        _check_m07_frame(studio,"revision label LOD "+str(review_levels[review_index]))
+                    landing=studio.get("model_root") as Node3D
             _check_m07_frame(studio,"healthy")
             studio.call("_m07_rebuild",999,13)
             studio.call("_m07_rebuild",0,999)
