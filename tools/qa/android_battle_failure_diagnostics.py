@@ -94,9 +94,9 @@ def collect(out, failure, execute):
         pid = (root / "pid.txt").read_text(errors="replace").strip()
         if re.fullmatch(r"[1-9][0-9]*", pid):
             capture("process-logcat.txt", ("logcat", "-d", "--pid=" + pid, "-v", "brief"))
-    report = {"status": "FAILURE_DIAGNOSTICS", "original_failure": str(failure)[:1000],
+    report = {"schema": 1, "status": "FAILURE_DIAGNOSTICS", "original_failure": str(failure)[:1000],
               "commands": records, "physical_phone": False,
               "save_comparison": compare_saves(out, root, records),
-              "classification": classify(out)}
+              "classification": classify(out, diagnostic_only=True)}
     (root / "receipt.json").write_text(json.dumps(report, indent=2))
     return report

@@ -21,8 +21,11 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def read_log(root):
-    for path in (root/'failure-diagnostics/logcat.txt', root/'final-logcat.txt'):
+def read_log(root, diagnostic_only=False):
+    paths = [root/'failure-diagnostics/logcat.txt']
+    if not diagnostic_only:
+        paths.append(root/'final-logcat.txt')
+    for path in paths:
         if path.is_file():
             return path, path.read_text(errors='replace').splitlines()
     return None, []
@@ -104,9 +107,9 @@ def black_resume(root):
     return {'pid_recorded': pid, 'pre_background_sha256': sha(saved), 'black_frames': frames}
 
 
-def classify(root):
+def classify(root, *, diagnostic_only=False):
     root = Path(root)
-    log, lines = read_log(root)
+    log, lines = read_log(root, diagnostic_only)
     report = {'classification': 'INCOMPLETE_OR_OTHER_FAILURE', 'certifies_recovery': False,
               'log_sha256': sha(log) if log else None,
               'launch_frame_present': (root/'launch.png').is_file(),
