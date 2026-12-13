@@ -13,7 +13,7 @@ for(const [key,file] of Object.entries({
   guard_pointer_replay_sha256:'tools/check_guard_lower_face_webgl.cjs',
   guard_preset_replay_sha256:__filename
 }))assert.equal(manifest[key],sha(fs.readFileSync(file)),key+' provenance');
-const FULL=4095,ARM=2048;
+const FULL=4095,ARM=2048,PBR=2|4|8|16|32|64|128|512|2048;
 async function run(page,width,height,mobile){
   const errors=[];
   page.on('pageerror',e=>errors.push(String(e)));
@@ -34,7 +34,10 @@ async function run(page,width,height,mobile){
   assert.ok(camera?.available&&!camera.active);
   const armOriginal=start.arm_textile.parts;
   assert.equal(armOriginal.length,4);
-  const frames=[];let baseline,warm,armOnly;
+  const originalParts=original.body_preset_resources.parts;
+  assert.equal(originalParts.length,29);
+  assert.equal(original.body_preset_resources.unique_textures,0);
+  const frames=[];let baseline,warm,armOnly,warmResources,armResources;
   const steps=[
     ['original',null,0,false],['full','body_preset',FULL,true],
     ['restored','body_preset',0,false],['arm','arm_textile',ARM,false],
@@ -60,6 +63,21 @@ async function run(page,width,height,mobile){
     }
     await page.waitForFunction(({mask,presetActive})=>window.__tarvokaGuardControls?.body_preset?.mask===mask&&window.__tarvokaGuardControls?.body_preset?.active===presetActive,{mask,presetActive},{timeout:30000});
     const e=await evidence(page,'protection',5508+(mask===FULL?212:0));
+    const resources=await page.waitForFunction(({mask,owner})=>{const r=window.__tarvokaGuardEntry?.body_preset_resources;return r?.mask===mask&&r.actor===owner?r:false;},{mask,owner},{timeout:30000}).then(h=>h.jsonValue());
+    assert.equal(resources.parts.length,29);
+    assert.equal(resources.unique_textures,mask===FULL?39:mask===ARM?6:0);
+    for(let i=0;i<29;i++){
+      const part=resources.parts[i],prior=originalParts[i];
+      for(const k of ['name','owner_mask','id','color'])assert.deepEqual(part[k],prior[k]);
+      assert.equal(part.opaque,true);
+      if(!(part.owner_mask&mask))assert.deepEqual(part,prior);
+      else if(part.owner_mask&mask&PBR){assert.notEqual(part.material,prior.material);assert.ok(part.maps.every(id=>/^[0-9]+$/.test(id)));assert.equal(part.normal_enabled,true);}
+      else {assert.notEqual(part.mesh,prior.mesh);assert.equal(part.material,prior.material);assert.deepEqual(part.maps,prior.maps);}
+    }
+    if(name==='full')warmResources=resources;
+    if(name==='mixed_full')assert.deepEqual(resources,warmResources);
+    if(name==='arm')armResources=resources;
+    if(name==='mixed_restored')assert.deepEqual(resources,armResources);
     const current=await snapshot(page);
     assert.equal(current.body_preset.actor,owner);assert.deepEqual(current.face_camera,camera);
     assert.deepEqual(e.framing.holder_normalized,holder);
@@ -82,7 +100,7 @@ async function run(page,width,height,mobile){
     if(name==='mixed_full')assert.equal(rgbaDelta(warm,png,holder),0,'warm full raster changed');
     if(name==='arm')armOnly=png;
     if(name==='mixed_restored')assert.equal(rgbaDelta(armOnly,png,holder),0,'prior arm-only raster not restored');
-    frames.push({name,file,sha256:sha(raw),mask,preset_active:presetActive,receipt,scrolls,changed,triangles:e.visible_triangles,parts});
+    frames.push({name,file,sha256:sha(raw),mask,preset_active:presetActive,receipt,scrolls,changed,triangles:e.visible_triangles,parts,resources});
   }
   const input=await page.evaluate(()=>window.__guardPointerLog);
   assert.ok(input.filter(e=>e.kind===(mobile?'touchstart':'pointerdown')&&e.trusted&&e.target==='CANVAS').length>=6);

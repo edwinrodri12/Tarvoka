@@ -35,6 +35,32 @@ static func mask(actor:Node3D)->int:
     if (value&(1<<6))!=0 and (value&1)==0:return -1
     return value
 
+# Read-only exact resource inventory for the on-demand Studio entry report.
+# Overlapping geometry/PBR ownership is represented by a bit mask, not
+# duplicate rows. Godot 64-bit resource identities travel as strings.
+static func part_evidence(actor:Node3D)->Dictionary:
+    if not _eligible(actor):return {}
+    var groups:Array=[Lower.PIECES.keys(),Panels.PIECES,Soles.PIECES,Exterior.PIECES+[Exterior.CONTACT],[Chest.PLATE],[Textile.BODY],Legs.PIECES,Cloth.PIECES,Knee.PIECES,Upper.PIECES,Toe.PIECES,Arm.PIECES]
+    var owners:Dictionary={}
+    for i in range(groups.size()):
+        for label in groups[i]:owners[label]=int(owners.get(label,0))|(1<<i)
+    var names:Array=owners.keys()
+    names.sort()
+    var rows:Array[Dictionary]=[]
+    var textures:Dictionary={}
+    for label in names:
+        var part:MeshInstance3D=actor.find_child(label,true,false) as MeshInstance3D
+        if not is_instance_valid(part) or part.mesh==null or not part.visible or not part.material_override is StandardMaterial3D:return {}
+        var mat:StandardMaterial3D=part.material_override as StandardMaterial3D
+        var maps:Array[String]=[]
+        for tex in [mat.albedo_texture,mat.roughness_texture,mat.normal_texture]:
+            var identity:String=str(tex.get_instance_id()) if is_instance_valid(tex) else ""
+            maps.append(identity)
+            if not identity.is_empty():textures[identity]=true
+        var bounds:AABB=part.mesh.get_aabb()
+        rows.append({"name":label,"owner_mask":owners[label],"id":str(part.get_instance_id()),"mesh":str(part.mesh.get_instance_id()),"material":str(mat.get_instance_id()),"maps":maps,"normal_enabled":mat.normal_enabled,"opaque":mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and mat.albedo_color.a>=.999,"triangles":int(part.mesh.get_faces().size()/3),"position":[part.position.x,part.position.y,part.position.z],"size":[bounds.size.x,bounds.size.y,bounds.size.z],"color":[mat.albedo_color.r,mat.albedo_color.g,mat.albedo_color.b,mat.albedo_color.a]})
+    return {"actor":str(actor.get_instance_id()),"mask":mask(actor),"parts":rows,"unique_textures":textures.size()}
+
 static func _eligible(actor:Node3D)->bool:
     return is_instance_valid(actor) and not actor.is_queued_for_deletion() and str(actor.get_meta("tarvoka_infantry_role",""))=="line" and int(actor.get_meta("tarvoka_infantry_lod",0))==8 and actor.get_meta(Grip.FLAG,false)==true and actor.get_meta(Face.FLAG,false)==true
 

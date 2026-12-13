@@ -146,6 +146,8 @@ func _run()->void:
         actor.remove_meta(Toe.BANK)
         check(Preset.mask(actor)==0 and Preset.toggle(actor) and Preset.mask(actor)==Preset.FULL,"cold full body")
         var full:Dictionary=_state(actor)
+        var inventory:Dictionary=Preset.part_evidence(actor)
+        check(inventory.get("mask")==Preset.FULL and inventory.get("parts",[]).size()==29 and inventory.get("unique_textures")==39,"real full preset resource inventory")
         var budget:Dictionary=_budget(actor,labels,base)
         check(_preset_budget_valid(budget),"exact full preset PBR payload")
         check(_visible_triangles(actor)==tris+212-256+Exterior.EXTRA_TRIANGLES+32*Lower.PIECES.size(),"full budget including lower bevel")
@@ -182,7 +184,7 @@ func _run()->void:
         check(Preset.toggle(actor) and _state(actor)==full,"recover")
         var warm_budget:Dictionary=_budget(actor,labels,base)
         var reuse:bool=_preset_budget_valid(budget) and _preset_budget_valid(warm_budget) and warm_budget.get("textures")==budget.get("textures") and warm_budget.get("atlases")==budget.get("atlases")
-        check(reuse,"exact PBR resource reuse after failed transactions")
+        check(reuse and Preset.part_evidence(actor)==inventory,"exact PBR resource reuse after failed transactions")
         # A failure late in reverse order must restore all already removed layers.
         var lower_bank:Variant=actor.get_meta(Lower.BANK)
         actor.set_meta(Lower.BANK,{"rows":[]})
