@@ -5,6 +5,11 @@ class_name TarvokaBastionStudioAdapter
 # prototype. Other HQ / Airbase / G09 studio categories remain unchanged.
 const P06Models = preload("res://scripts/ui/UnitModels3D.gd")
 const A02PreviewArt = preload("res://scripts/ui/A02FpvArtV1.gd")
+const A06PreviewArt = preload("res://scripts/ui/A06TransportHelicopterV1.gd")
+var _a06_lod:int=13
+var _a06_tween:Tween
+var _a06_camera_owned:bool=false
+var _a06_camera_saved:Dictionary={}
 const InfantryV1 = preload("res://scripts/ui/InfantryFamilyV1.gd")
 const GuardGripReview = preload("res://scripts/ui/InfantryGuardGripReview.gd")
 const GuardShoulderReview = preload("res://scripts/ui/InfantryGuardShoulderReview.gd")
@@ -383,6 +388,11 @@ func _ready() -> void:
             role_picker.add_item(P06Models.ROLES[role_picker.item_count])
         role_picker.set_item_text(recon_index,
             "A01 · Dron de reconocimiento · V30 FINAL")
+    var transport_index:int=P06Models.ROLES.find("transport_heli")
+    if transport_index>=0 and role_picker!=null:
+        while role_picker.item_count<=transport_index:
+            role_picker.add_item(P06Models.ROLES[role_picker.item_count])
+        role_picker.set_item_text(transport_index,"A06 · Helicóptero de transporte · V1 EN REVISIÓN")
     var bomber_index: int=P06Models.ROLES.find("bomber")
     if bomber_index>=0 and role_picker!=null:
         role_picker.set_item_text(bomber_index,"A08 · Bombardero táctico · V%s EN REVISIÓN"%A08PreviewArt.REVISION)
@@ -1490,6 +1500,8 @@ func _studio_role_from_link_key(value:String) -> String:
             return "uav_recon"
         "a02", "fpv":
             return "fpv"
+        "a06", "transport_heli", "helicoptero_transporte":
+            return "transport_heli"
         "a07", "fighter", "caza":
             return "fighter"
         "a08", "bomber", "bombardero":
@@ -1963,6 +1975,24 @@ func _studio_jump_details() -> void:
 # supported by the current native rig. Camera angles, LOD, material audits
 # and former revision buttons stay available on the separate Details tab.
 func _studio_animation_specs(role: String) -> Array[Dictionary]:
+    if role=="transport_heli":
+        return [
+            {"group":"A06 · TRANSPORTE AÉREO · ARTE EN REVISIÓN"},
+            {"title":"Vuelo y rotores","action":"a06_move"},
+            {"title":"Vuelo estacionario","action":"a06_hover"},
+            {"title":"Aterrizaje","action":"a06_land"},
+            {"title":"Carga · abrir rampa","action":"a06_load"},
+            {"title":"Descarga · abrir rampa","action":"a06_unload"},
+            {"title":"Reacción a impacto","action":"a06_impact"},
+            {"title":"LOD6 · flota","action":"a06_lod6"},
+            {"title":"LOD8 · Android","action":"a06_lod8"},
+            {"title":"LOD13 · detalle","action":"a06_lod13"},
+            {"title":"D0 · reparar","action":"damage_0"},
+            {"title":"D1 · marcas","action":"damage_1"},
+            {"title":"D2 · humo","action":"damage_2"},
+            {"title":"D3 · fuego","action":"damage_3"},
+            {"title":"D4 · destrucción","action":"damage_4"},
+            {"title":"Detener","action":"stop"}]
     if InfantryV1.supports(role):
         var actions: Array[Dictionary] = [
             {"group":"INFANTERÍA V2 · MOVIMIENTO Y POSTURAS"},
@@ -2288,6 +2318,10 @@ func _studio_run_animation(action: String) -> void:
             func(entry: Dictionary)->bool: return str(entry.get("action",""))==action):
         return
     match action:
+        "a06_move","a06_hover","a06_land","a06_load","a06_unload","a06_impact":
+            _a06_play(action.trim_prefix("a06_"))
+        "a06_lod6","a06_lod8","a06_lod13":
+            _a06_rebuild(int(action.trim_prefix("a06_lod")),int(model_root.get_meta("a06_damage",0)))
         "a08_move","a08_attack","a08_impact":
             _a08_play(action.trim_prefix("a08_"))
         "a08_lod6","a08_lod8","a08_lod13":
@@ -3773,6 +3807,8 @@ func _fighter_fit_full_view(aspect: float, bounds: Rect2) -> float:
     return maxf(1.0,height*(safe_aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else 1.0))
 
 func _fighter_viewport_resized() -> void:
+    if _role=="transport_heli":
+        _a06_fit_camera()
     if _role=="bomber":
         _a08_camera_update()
     if _role=="fighter" and is_instance_valid(model_root):
@@ -4127,8 +4163,93 @@ func _fighter_preview_lod(lod: int) -> void:
         _update_camera()
         _update_details()
 
+# Keep the shared camera isolated. A fixed yaw-independent flight envelope
+# covers the whole rotor disk, open ramp and wreck even on a narrow viewport.
+func _a06_acquire_camera()->void:
+    if _a06_camera_owned or not is_instance_valid(camera):return
+    _a06_camera_saved={"transform":camera.transform,"size":camera.size,"near":camera.near,"far":camera.far,"keep":camera.keep_aspect}
+    _a06_camera_owned=true
+
+func _a06_release_camera()->void:
+    if not _a06_camera_owned:return
+    if is_instance_valid(camera):
+        camera.transform=_a06_camera_saved["transform"]
+        camera.size=_a06_camera_saved["size"]
+        camera.near=_a06_camera_saved["near"]
+        camera.far=_a06_camera_saved["far"]
+        camera.keep_aspect=_a06_camera_saved["keep"]
+    _a06_camera_saved.clear()
+    _a06_camera_owned=false
+
+func _a06_fit_camera()->void:
+    if not _a06_camera_owned or _role!="transport_heli" or not is_instance_valid(camera) or not is_instance_valid(preview):return
+    if preview.size.x<=0 or preview.size.y<=0:return
+    var center:=Vector3(0,1.25,0)
+    camera.position=center+Vector3(5.3,4.2,6.3).normalized()*9.0
+    camera.look_at(center,Vector3.UP)
+    camera.near=0.5
+    camera.far=24.0
+    camera.keep_aspect=Camera3D.KEEP_HEIGHT
+    var aspect:float=float(preview.size.x)/float(preview.size.y)
+    var y_axis:Vector3=camera.global_transform.basis.y.normalized()
+    var vertical:float=3.10*Vector2(y_axis.x,y_axis.z).length()+1.45*absf(y_axis.y)
+    camera.size=2.0*maxf(3.10/maxf(aspect,0.10),vertical)*1.10/maxf(0.65,_zoom)
+
+func _a06_stop()->void:
+    if _a06_tween!=null:
+        _a06_tween.kill()
+        _a06_tween=null
+    if _role=="transport_heli" and is_instance_valid(model_root):
+        A06PreviewArt.pose(model_root,"idle",0.0,int(model_root.get_meta("a06_damage",0)))
+
+func _a06_tick(t:float,actor:Node3D,kind:String,stage:int)->void:
+    if _role=="transport_heli" and is_instance_valid(actor) and actor==model_root:
+        A06PreviewArt.pose(actor,kind,t,stage)
+
+func _a06_done(actor:Node3D)->void:
+    _a06_tween=null
+    if _role=="transport_heli" and is_instance_valid(actor) and actor==model_root:
+        A06PreviewArt.pose(actor,"idle",0.0,int(actor.get_meta("a06_damage",0)))
+        _update_details()
+
+func _a06_play(kind:String)->void:
+    if _role!="transport_heli" or not is_instance_valid(model_root) or not A06PreviewArt.ACTIONS.has(kind) or kind=="idle":return
+    var stage:int=int(model_root.get_meta("a06_damage",0))
+    if stage==4 and kind!="destroy":return
+    _a06_stop()
+    var actor:Node3D=model_root
+    _a06_tween=create_tween()
+    _a06_tween.tween_method(Callable(self,"_a06_tick").bind(actor,kind,stage),0.0,1.0,1.8 if kind in ["load","unload"] else 1.2)
+    _a06_tween.tween_callback(Callable(self,"_a06_done").bind(actor))
+
+func _a06_rebuild(lod:int,stage:int)->void:
+    if _role!="transport_heli" or lod not in [6,8,13]:return
+    _a06_stop()
+    var actor:=P06Models.build("transport_heli",_faction,true,lod)
+    if actor==null:return
+    if is_instance_valid(model_root):
+        preview.remove_child(model_root)
+        model_root.queue_free()
+    model_root=actor
+    _a06_lod=lod
+    preview.add_child(actor)
+    actor.rotation_degrees.y=_yaw
+    A06PreviewArt.pose(actor,"idle",0.0,stage)
+    faction_picker.visible=true
+    faction_picker.select(_faction)
+    damage_picker.visible=true
+    damage_picker.select(stage)
+    _update_camera()
+    _update_details()
+
 func _studio_quick_action(kind: String) -> void:
     if model_root==null or category_picker==null or category_picker.selected!=0:
+        return
+    if _role=="transport_heli":
+        if kind in ["attack","attack_air","attack_ground"]:
+            status_label.text="A06 · transporte sin armamento."
+        else:
+            _a06_play("impact" if kind in ["hit","hit_bullet","hit_explosive"] else kind)
         return
     match _role:
         "bomber":
@@ -4182,6 +4303,9 @@ func _studio_quick_action(kind: String) -> void:
             status_label.text="Este modelo no tiene animación propia implementada."
 
 func _studio_quick_stop() -> void:
+    if _role=="transport_heli":
+        _a06_stop()
+        return
     if _role=="bomber":
         _a08_stop()
         return
@@ -4265,6 +4389,7 @@ func _refresh_unified_studio_navigation() -> void:
             "attack_heli": label="A01 · Helicóptero HAT-29 · V14"
             "uav_recon": label="A01 · Dron de reconocimiento · V30 FINAL"
             "fpv": label="A02 · Dron FPV · V31 EN REVISIÓN"
+            "transport_heli": label="A06 · Helicóptero de transporte · V1 EN REVISIÓN"
             "bomber": label="A08 · Bombardero táctico · V%s EN REVISIÓN"%A08PreviewArt.REVISION
             "fighter": label=("A07 · Caza multifunción · V%s EN REVISIÓN"%P06Models.FIGHTER_CANDIDATE_REVISION)
             "logistics_mobile": label="G16 · Logística blindada 6×6 · V6 PBR y suministros articulados"
@@ -6757,6 +6882,9 @@ func _show_p06_fleet(count: int) -> void:
 
 func _update_camera() -> void:
     super._update_camera()
+    if _role=="transport_heli":
+        _a06_fit_camera()
+        return
     if _role=="line" and _guard_inspection_frame and infantry_review_lod==8:
         _guard_review_camera_fit()
     if _role=="bomber":
@@ -6946,6 +7074,10 @@ func _stage_p06() -> int:
         "tarvoka_apc_v3_damage_stage",0)),0,4)
 
 func _display_role(role: String) -> void:
+    _a06_stop()
+    if role!="transport_heli":
+        _a06_release_camera()
+        _a06_lod=13
     # Role selection unconditionally replaces the preview model.
     _guard_face_cache_clear(_guard_face_cache_owner_id)
     _guard_inspection_frame=false
@@ -7046,7 +7178,10 @@ func _display_role(role: String) -> void:
         _heli_focus_local=Vector3.ZERO
     if not _g13_reflection_saved_v53.is_empty():
         _g13_v53_set_reflections(false)
+    if role=="transport_heli":_a06_acquire_camera()
     super._display_role(role)
+    if role=="transport_heli":
+        _a06_rebuild(_a06_lod,0)
     if role=="bomber":
         _a08_rebuild(_a08_lod,0)
     if role=="fighter":
@@ -7300,6 +7435,8 @@ func _display_role(role: String) -> void:
     _fighter_queue_web_report()
 
 func _switch_category(index: int) -> void:
+    _a06_stop()
+    if index!=0:_a06_release_camera()
     if index!=0:
         _logistic_v95_requested=false
     if _role=="infantry_logistic":
@@ -7340,6 +7477,12 @@ func _switch_category(index: int) -> void:
     _fighter_queue_web_report()
 
 func _on_faction(index: int) -> void:
+    if _role=="transport_heli":
+        if A06PreviewArt.repaint(model_root,index):
+            _faction=index
+            faction_picker.select(index)
+            _update_details()
+        return
     if _role=="bomber":
         if A08PreviewArt.repaint(model_root,index):
             _faction=index
@@ -7492,6 +7635,13 @@ func _on_damage(index: int) -> void:
     _set_damage(index)
 
 func _set_damage(stage: int) -> void:
+    if _role=="transport_heli":
+        _a06_stop()
+        if A06PreviewArt.pose(model_root,"idle",0.0,stage):
+            damage_picker.select(stage)
+            _update_details()
+            if stage==4:_a06_play("destroy")
+        return
     if _role=="infantry_sniper":
         _sniper_cancel_pose()
     if _role=="bomber":
@@ -7973,6 +8123,9 @@ func _play(kind: String) -> void:
         P06Audio.play(model_root)
 
 func _stop_animation() -> void:
+    if _role=="transport_heli":
+        _a06_stop()
+        return
     if _role=="infantry_logistic":
         _logistic_cancel_motion()
     if _role=="bomber":
@@ -8000,6 +8153,9 @@ func _stop_animation() -> void:
 
 func _process(delta: float) -> void:
     super._process(delta)
+    if _role=="transport_heli" and is_instance_valid(model_root) and int(model_root.get_meta("a06_damage",0))>=2 and (_a06_tween==null or not _a06_tween.is_running()):
+        _effect_time+=maxf(delta,0.0)
+        A06PreviewArt.animate_damage(model_root,_effect_time)
     _guard_web_control_tick(delta)
     if _role=="fighter" and is_instance_valid(model_root) and P06Models.fighter_damage_stage(model_root)>=2:
         _effect_time+=maxf(0.0,delta)
@@ -8106,6 +8262,10 @@ func _process(delta: float) -> void:
         _update_details()
 
 func _update_details() -> void:
+    if _role=="transport_heli" and is_instance_valid(model_root) and detail_label!=null and status_label!=null:
+        detail_label.text="A06 V1 EN REVISIÓN · LOD%d · %d mallas · D%d/4"%[int(model_root.get_meta("a06_lod",8)),P06Models.inspect_meshes(model_root),int(model_root.get_meta("a06_damage",0))]
+        status_label.text="Transporte sin armamento · rampa y rotores · solo arte 3D"
+        return
     if _role=="bomber" and A08PreviewArt.has_model(model_root) and detail_label!=null and status_label!=null:
         detail_label.text="A08 V%s EN REVISIÓN · LOD%d · %d mallas · D%d/4"%[A08PreviewArt.REVISION,int(model_root.get_meta("a08_lod")),P06Models.inspect_meshes(model_root),A08PreviewArt.stage(model_root)]
         status_label.text="A08 · %s · modelo y acciones visuales"%str(Factions.FACTIONS[_faction]["name"])
