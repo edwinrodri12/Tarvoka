@@ -136,6 +136,19 @@ func capture(view:SubViewport,camera:Camera3D,model:Node3D,label:String,angle:in
         hashes[label+".png"]=FileAccess.get_sha256(OUT+label+".png")
     return image
 
+func macro_capture(view:SubViewport,camera:Camera3D,label:String,focus:Vector3,offset:Vector3,size:float)->void:
+    camera.size=size
+    camera.position=focus+offset
+    camera.look_at(focus)
+    await process_frame
+    await process_frame
+    await RenderingServer.frame_post_draw
+    var image:Image=view.get_texture().get_image()
+    check(image!=null and image.get_size()==Vector2i(1200,900),"actual close-up "+label)
+    if image!=null:
+        check(image.save_png(OUT+label+".png")==OK,"save actual close-up "+label)
+        hashes[label+".png"]=FileAccess.get_sha256(OUT+label+".png")
+
 func _run()->void:
     var folder:String=ProjectSettings.globalize_path(OUT)
     check(DirAccess.dir_exists_absolute(folder) or DirAccess.make_dir_recursive_absolute(folder)==OK,"output")
@@ -229,6 +242,7 @@ func _run()->void:
     for mode in ["baseline","candidate"]:
         var model:Node3D=Art.build(2,13) if mode=="baseline" else Finish.build(2,13)
         view.add_child(model)
+        cam.size=4.5
         for angle in range(5):
             images[mode+"-"+str(angle)]=await capture(view,cam,model,mode+"-"+str(angle),angle)
         Art.pose(model,"deploy",1.0)
@@ -239,6 +253,11 @@ func _run()->void:
         Art.set_damage(model,0)
         var repaired:Image=await capture(view,cam,model,mode+"-repair",2)
         check(repaired.get_data()==(images[mode+"-2"] as Image).get_data(),"exact repaired raster "+mode)
+        await macro_capture(view,cam,mode+"-bridge-macro",Vector3(0.13,1.12,1.01),Vector3(4,2,-5),1.45)
+        await macro_capture(view,cam,mode+"-stern-macro",Vector3(0,0.22,1.57),Vector3(2,0.8,5),1.35)
+        await macro_capture(view,cam,mode+"-deck-macro",Vector3(0,0.62,-0.42),Vector3(0,5,0.02),2.75)
+        Art.pose(model,"deploy",1.0)
+        await macro_capture(view,cam,mode+"-ramp-macro",Vector3(0,0.51,-1.72),Vector3(3,2,-5),1.50)
         model.free()
     for angle in range(5):
         check((images["baseline-"+str(angle)] as Image).get_data()!=(images["candidate-"+str(angle)] as Image).get_data(),"visible improvement candidate differs "+str(angle))
@@ -248,5 +267,5 @@ func _run()->void:
         report.close()
     view.free()
     if failures==0:
-        print("PASS M07 V1.6 inspection: 27 variants, 16 native frames, closed bevels, unchanged tactical geometry and exact repair")
+        print("PASS M07 V1.6 inspection: 27 variants, 24 native frames, closed mechanisms, unchanged tactical geometry and exact repair")
     quit(0 if failures==0 else 1)
