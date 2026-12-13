@@ -27,7 +27,7 @@ func _ready()->void:
     _refresh()
 
 func active()->bool:
-    return is_instance_valid(_actor) and not _actor.is_queued_for_deletion()
+    return is_instance_valid(_actor) and _actor.get_parent()==get_parent() and not _actor.is_queued_for_deletion()
 
 func _refresh()->void:
     set_process(active() or not _damaged.is_empty() or not _hits.is_empty() or not _wrecks.is_empty())
@@ -56,12 +56,17 @@ func play_move(id:String,origin:Vector2i,world:Vector3,observed:bool=false)->boo
     if observed and absi(step.x)+absi(step.y)!=1:return false
     if not play(id,"move",world,step):return false
     if observed:_duration=0.50
+    elif absi(step.x)+absi(step.y)>1:
+        # Endpoints are confirmed, not a route. For longer friendly moves
+        # show the flight pose at the destination, not an invented transit.
+        _origin=_destination
+        advance(0.0)
     return true
 
 func play(id:String,kind:String,origin:Vector3,heading:Vector2i)->bool:
     if kind!="move" or not origin.is_finite() or heading==Vector2i.ZERO or not is_finite(cell_span) or cell_span<=0.0 or active():return false
     var actor:=_public(id)
-    if actor==null:return false
+    if actor==null or _hits.has(id):return false
     var cell:Variant=actor.get_meta("cell",null)
     if not cell is Vector2i:return false
     var target:Vector2i=cell
@@ -112,7 +117,10 @@ func advance(delta:float)->void:
         if phase>0.10 and phase<0.75:entry["shown"]=true
         entry["phase"]=phase
         Art.pose(target,"impact",phase,int(target.get_meta("a06_damage",0)))
+        var flash:=target.get_node("Airframe/Effects/Impact") as Node3D
+        flash.scale=Vector3.ONE*(1.0+0.65*sin(PI*phase)) if entry["kind"]=="explosive" else Vector3.ONE
         if phase>=1.0:
+            flash.scale=Vector3.ONE
             Art.pose(target,"idle",0.0,int(target.get_meta("a06_damage",0)))
             _hits.erase(id)
     for i in range(_wrecks.size()-1,-1,-1):
@@ -125,8 +133,10 @@ func advance(delta:float)->void:
             wreck.queue_free()
             _wrecks.remove_at(i)
             continue
-        entry["elapsed"]=minf(CRASH_TIME,float(entry["elapsed"])+delta)
-        var phase:float=float(entry["elapsed"])/CRASH_TIME
+        var elapsed:float=minf(CRASH_TIME,float(entry["elapsed"])+delta)
+        if entry["elapsed"]==0.0 and elapsed>=CRASH_TIME:elapsed=CRASH_TIME*0.5
+        entry["elapsed"]=elapsed
+        var phase:float=elapsed/CRASH_TIME
         wreck.position=entry["start"]+Vector3(0,-2.30*smoothstep(0.0,1.0,phase),0)
         Art.pose(wreck,"destroy",phase,4)
         if phase>=1.0:
@@ -147,10 +157,10 @@ func advance(delta:float)->void:
 func _process(delta:float)->void:
     advance(delta)
 
-func play_hit(id:String,_kind:String)->bool:
+func play_hit(id:String,kind:String)->bool:
     var actor:=_public(id)
-    if actor==null or actor==_actor or _hits.has(id) or _hits.size()>=4:return false
-    _hits[id]={"model":actor,"phase":0.0,"shown":false}
+    if kind not in ["bullet","explosive"] or actor==null or actor==_actor or _hits.has(id) or _hits.size()>=4:return false
+    _hits[id]={"model":actor,"phase":0.0,"shown":false,"kind":kind}
     _refresh()
     return true
 
