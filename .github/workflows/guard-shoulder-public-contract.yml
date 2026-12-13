@@ -1,7 +1,7 @@
 name: Guard shoulder panel shared publication contracts
 on:
   push:
-    branches: ['staging/guard-shoulder-public-contract-20261212']
+    branches: ['staging/guard-shoulder-public-contract-20261212', 'qa/guard-shoulder-gate-integrity-20261212']
     paths:
       - 'tools/audit_guard_webgl_provenance.py'
       - 'tools/test_audit_guard_webgl_provenance.py'

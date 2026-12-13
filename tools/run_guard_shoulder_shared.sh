@@ -21,7 +21,7 @@ import hashlib,json
 from pathlib import Path
 m=json.loads(Path('build/web/studio-version.json').read_text())
 root=Path('/tmp/tarvoka-guard-shoulder-panel-replay')
-for file,key in (('check_guard_shoulder_panel_webgl.cjs','guard_shoulder_panel_replay_sha256'),('review_guard_shoulder_panel_webgl.py','guard_shoulder_panel_audit_sha256'),('review_guard_mask_studio_modes.py','guard_mask_mode_audit_sha256'),('review_guard_visor_laminate_webgl.py','guard_visor_laminate_audit_sha256'),('review_guard_chest_panel_webgl.py','guard_chest_panel_audit_sha256'),('review_guard_pack_textile_webgl.py','guard_pack_textile_audit_sha256')):
+for file,key in (('check_guard_shoulder_panel_webgl.cjs','guard_shoulder_panel_replay_sha256'),('review_guard_shoulder_panel_webgl.py','guard_shoulder_panel_audit_sha256'),('review_guard_mask_studio_modes.py','guard_mask_mode_audit_sha256'),('review_guard_visor_laminate_webgl.py','guard_visor_laminate_audit_sha256'),('review_guard_chest_panel_webgl.py','guard_chest_panel_audit_sha256'),('review_guard_pack_textile_webgl.py','guard_pack_textile_audit_sha256'),('run_guard_shoulder_shared.sh','guard_shoulder_shared_gate_sha256'),('run_guard_shoulder_public.sh','guard_shoulder_public_gate_sha256')):
     assert hashlib.sha256((root/file).read_bytes()).hexdigest()==m[key]
 PY
 python3 -m http.server 8139 --bind 127.0.0.1 --directory build/web >/tmp/guard-panel-http.log 2>&1 &

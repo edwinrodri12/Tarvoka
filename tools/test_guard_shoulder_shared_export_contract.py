@@ -1,5 +1,5 @@
 """Static deployment contract: do not equate this with a real browser run."""
-import ast, copy, re, subprocess, unittest
+import ast, copy, hashlib, json, re, shlex, subprocess, tempfile, unittest
 from pathlib import Path
 import yaml
 ROOT=Path(__file__).resolve().parents[1]
@@ -23,7 +23,11 @@ def expanded(doc):
         step,_=get(doc['jobs'][job]['steps'],name)
         require('bash ' in step['run'] and file in step['run'],'missing delegated gate')
         require('sha256sum -c SHA256SUMS' in step['run'],'missing delegated checksum')
-        if job=='deploy':require('guard_shoulder_public_gate_sha256' in step['run'] and 'guard-public-evidence/studio-version.json' in step['run'],'missing public executable binding')
+        key='guard_shoulder_'+('shared' if job=='build' else 'public')+'_gate_sha256'
+        manifest='build/web/studio-version.json' if job=='build' else '/tmp/guard-public-evidence/studio-version.json'
+        lines=step['run'].splitlines()
+        commands=[line for line in lines if line.startswith('python3 -c ') and key in line]
+        require(len(commands)==1 and manifest in commands[0] and file in commands[0] and lines.index(commands[0])<next(i for i,line in enumerate(lines) if line.startswith('bash ') and file in line),'missing '+('shared' if job=='build' else 'public')+' executable binding')
         script=(ROOT/'tools'/file).read_text()
         require(script.startswith('#!/usr/bin/env bash\nset -euo pipefail'),'unsafe delegated script')
         step['run']=script.split('\n',1)[1]
@@ -70,6 +74,27 @@ class SharedExportContract(unittest.TestCase):
         step,_=get(doc['jobs']['deploy']['steps'],PUBLIC)
         step['run']=step['run'].replace('guard_shoulder_public_gate_sha256','unbound')
         with self.assertRaisesRegex(ValueError,'public executable binding'):expanded(doc)
+    def test_shared_gate_binding(self):
+        doc=yaml.load(FILE.read_text(),Loader=yaml.BaseLoader)
+        step,_=get(doc['jobs']['build']['steps'],SHARED)
+        step['run']=step['run'].replace('guard_shoulder_shared_gate_sha256','unbound')
+        with self.assertRaisesRegex(ValueError,'shared executable binding'):expanded(doc)
+    def test_executable_digest_real_subprocess(self):
+        doc=yaml.load(FILE.read_text(),Loader=yaml.BaseLoader)
+        for job,name,key in (('build',SHARED,'guard_shoulder_shared_gate_sha256'),('deploy',PUBLIC,'guard_shoulder_public_gate_sha256')):
+            step,_=get(doc['jobs'][job]['steps'],name)
+            line=next(l for l in step['run'].splitlines() if l.startswith('python3 -c ') and key in l)
+            command=shlex.split(line)[:3]
+            with self.subTest(job=job),tempfile.TemporaryDirectory() as d:
+                p=Path(d)/'gate.sh';m=Path(d)/'manifest.json'
+                p.write_bytes(b'original gate')
+                m.write_text(json.dumps({key:hashlib.sha256(p.read_bytes()).hexdigest()}))
+                args=command+[str(p),str(m),key]
+                self.assertEqual(subprocess.run(args,capture_output=True).returncode,0)
+                p.write_bytes(b'changed gate')
+                self.assertNotEqual(subprocess.run(args,capture_output=True).returncode,0)
+                p.write_bytes(b'original gate');m.write_text('{}')
+                self.assertNotEqual(subprocess.run(args,capture_output=True).returncode,0)
     def test_actual_workflow(self):self.assertTrue(validate(self.doc))
     def test_missing_gate(self):
         self.doc['jobs']['build']['steps']=[s for s in self.doc['jobs']['build']['steps'] if s.get('name')!=SHARED]

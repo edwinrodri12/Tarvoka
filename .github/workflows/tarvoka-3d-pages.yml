@@ -5274,6 +5274,7 @@ jobs:
           fi
           panel=/tmp/tarvoka-guard-shoulder-panel-replay
           (cd "$panel" && sha256sum -c SHA256SUMS)
+          python3 -c 'import hashlib,json,sys; from pathlib import Path; p,m,k=sys.argv[1:]; assert hashlib.sha256(Path(p).read_bytes()).hexdigest()==json.loads(Path(m).read_text())[k], "gate digest mismatch"' "$panel/run_guard_shoulder_shared.sh" build/web/studio-version.json guard_shoulder_shared_gate_sha256
           bash "$panel/run_guard_shoulder_shared.sh"
       - name: Preserve exact tested Guard shoulder panel replay for public confirmation
         if: steps.studio_identity.outputs.guard_shoulder_panel_sha256 != ''
@@ -6887,7 +6888,7 @@ jobs:
           set -euo pipefail
           root=/tmp/guard-shoulder-panel-tested
           (cd "$root" && sha256sum -c SHA256SUMS)
-          python3 -c 'import hashlib,json; from pathlib import Path; p=Path("/tmp/guard-shoulder-panel-tested"); m=json.loads(Path("/tmp/guard-public-evidence/studio-version.json").read_text()); assert hashlib.sha256((p/"run_guard_shoulder_public.sh").read_bytes()).hexdigest()==m["guard_shoulder_public_gate_sha256"]'
+          python3 -c 'import hashlib,json,sys; from pathlib import Path; p,m,k=sys.argv[1:]; assert hashlib.sha256(Path(p).read_bytes()).hexdigest()==json.loads(Path(m).read_text())[k], "gate digest mismatch"' "$root/run_guard_shoulder_public.sh" /tmp/guard-public-evidence/studio-version.json guard_shoulder_public_gate_sha256
           bash "$root/run_guard_shoulder_public.sh"
       - name: Archive public Guard shoulder panel confirmation
         if: always() && steps.guard_shoulder_panel_public.outcome != 'skipped' && needs.build.outputs.guard_shoulder_panel_sha256 != ''
