@@ -1,0 +1,109 @@
+extends RefCounted
+
+# Exercise the same validated routes as the individual playable tests in
+# one isolated profile. Preserve the bridge, then take the C24 loss.
+const Access = preload("res://scripts/core/CampaignAccess.gd")
+const Battle = preload("res://scripts/core/BattleSession.gd")
+const First = preload("res://scripts/core/CampaignMission.gd")
+const Bridge = preload("res://scripts/core/CampaignBridgeMission.gd")
+const Rear = preload("res://scripts/core/CampaignRearGuardMission.gd")
+const Sea = preload("res://scripts/core/CampaignMissingConvoyMission.gd")
+const Orders = preload("res://scripts/core/CampaignDividedOrdersMission.gd")
+const SearchRoute = preload("res://tests/test_campaign_missing_convoy.gd")
+const RelayRoute = preload("res://tests/test_campaign_divided_orders.gd")
+const C03 = preload("res://tests/test_playable_campaign_c03.gd")
+const C04 = preload("res://tests/test_playable_campaign_c04.gd")
+const C05 = preload("res://tests/test_playable_campaign_c05.gd")
+const C06 = preload("res://tests/test_playable_campaign_c06.gd")
+const C07 = preload("res://tests/test_playable_campaign_c07.gd")
+const C08 = preload("res://tests/test_playable_campaign_c08.gd")
+const C09 = preload("res://tests/test_playable_campaign_c09.gd")
+const C10 = preload("res://tests/test_playable_campaign_c10.gd")
+const C11 = preload("res://tests/test_playable_campaign_c11.gd")
+const C13 = preload("res://tests/test_playable_campaign_c13.gd")
+const C14 = preload("res://tests/test_playable_campaign_c14.gd")
+const C15 = preload("res://tests/test_playable_campaign_c15.gd")
+const C16 = preload("res://tests/test_playable_campaign_c16.gd")
+const C17 = preload("res://tests/test_playable_campaign_c17.gd")
+const C18 = preload("res://tests/test_playable_campaign_c18.gd")
+const C19 = preload("res://tests/test_playable_campaign_c19.gd")
+const C20 = preload("res://tests/test_playable_campaign_c20.gd")
+const C21 = preload("res://tests/test_playable_campaign_c21.gd")
+const C22 = preload("res://tests/test_playable_campaign_c22.gd")
+const C23 = preload("res://tests/test_playable_campaign_c23.gd")
+const C24 = preload("res://tests/test_playable_campaign_c24.gd")
+const C26 = preload("res://tests/test_playable_campaign_c26.gd")
+const C27 = preload("res://tests/test_playable_campaign_c27.gd")
+
+static func exercise() -> Dictionary:
+    var mission := First.start_c01()
+    for destinations in [[Vector2i(3,3),Vector2i(4,4)],[Vector2i(4,2),Vector2i(5,5)]]:
+        var battle: Dictionary = mission["battle"]
+        for index in range(2):
+            var move := Battle.move(battle,"C01_N%d" % (index+1),destinations[index])
+            assert(move["valid"])
+            battle = move["state"]
+        for side in [0,1]:
+            var phase := Battle.end_turn(battle)
+            assert(phase["valid"])
+            battle = phase["state"]
+            mission = First.after_phase(mission,battle,side)
+    return mission
+
+static func _route(rules: GDScript, path: Array) -> Dictionary:
+    var state: Dictionary = rules.start()
+    for order in path:
+        var result: Dictionary = rules.act(state,order)
+        assert(result["valid"],order)
+        state = result["state"]
+    return state
+
+static func through_orders() -> void:
+    assert(Access.remember_c01(exercise()))
+    assert(Access.can_start_c02() and Access.remember_c02(C03._complete_recon()))
+    assert(Access.can_start_c03() and Access.remember_c03(C04._complete_c03()))
+    assert(Access.can_start_c04() and Access.remember_c04(C05._complete_c04()))
+    assert(Access.can_start_c05() and Access.remember_c05(C06._complete_c05()))
+    assert(Access.can_start_c06() and Access.remember_c06(C07._completed_supply()))
+    assert(Access.can_start_c07())
+    C08._earn_c07()
+    assert(Access.can_start_c08())
+    C09._earn_c08()
+    assert(Access.can_start_c09())
+    C10._earn_c09()
+    assert(Access.can_start_c10())
+    C11._earn_c10()
+    assert(Access.can_start_c11())
+    var crossing := _route(Bridge,["embark:G","embark:R","move:A:4:3","unload:5:3","hold","end"])
+    assert(Access.remember_c11(crossing))
+    assert(Access.can_start_c12())
+    C13._earn_c12()
+    assert(Access.can_start_c13())
+    C14._earn_c13()
+    var actions := [
+        C15._earn_c14,
+        C16._earn_c15,
+        C17._earn_c16,
+        C18._earn_c17,
+        C19._earn_c18,
+        C20._earn_c19,
+        C21._earn_c20,
+        C22._earn_c21,
+        C23._earn_c22,
+        C24._earn_c23
+    ]
+    for index in range(actions.size()):
+        assert(Access.can_start_scenario(index+14))
+        actions[index].call()
+    assert(Access.can_start_scenario(24))
+    var loss := _route(Rear,["move:R:4:5","end","move:R:2:5","end","withdraw:R"])
+    assert(loss["status"] == "lost" and Access.remember_scenario(24,loss))
+    assert(Access.can_start_scenario(25))
+    C26._earn_c25()
+    assert(Access.can_start_scenario(26))
+    C27._earn_c26()
+    assert(Access.can_start_scenario(27))
+    assert(Access.remember_scenario(27,_route(Sea,SearchRoute.WINNING)))
+    assert(Access.can_start_scenario(28))
+    assert(Access.remember_scenario(28,_route(Orders,RelayRoute.RELAY)))
+    assert(Access.can_start_scenario(29))

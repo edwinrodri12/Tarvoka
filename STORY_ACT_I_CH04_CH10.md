@@ -9,8 +9,16 @@
 
 - `main` en `19fa1011`: C01–C05 con escena y desbloqueo. C06 tiene núcleo y pruebas de logística en `cfa91445` (#1003).
 - `campaign/meridian-integration-20261211`: reconciliación del candidato C06 `aaa30a1b` (#1007) sobre `main`, con escena y tablero de logística, rutas del menú, archivo G16 y registro narrativo C01–C06. El candidato anterior pasó sus 24 flujos. Este corte requiere su propia ejecución en CI.
-- QA del nuevo corte: Lanzador aislado de TESTS.md para C05/C06, pruebas de combustible y carga, persistencia, archivo narrativo y OpenGL en dos resoluciones. QA física Android pendiente.
-- Reanudar en C07 «Un puerto cerrado» después de certificar C06. C07–C50 pendientes de implementación jugable.
+- C06 `974ab5a4` (#1665) pasó la misión jugable en Godot 4.3 y su render en dos resoluciones (48924641160), logística y guardado (48924640963), archivo narrativo (48924641027), contrato de 50 capítulos (48924641011) y exportación Android de depuración (48924640960). QA física Android pendiente.
+- C07 «Un puerto cerrado»: mapa litoral, dos patrulleras M01, inspección de ayuda y del contacto armado, decisión de inspección o escolta, intercepción, derrota por puerto/plazo/patrullas. Escena y tablero jugables, guardado verificable por reproducción de órdenes y archivo narrativo. Las dos rutas humanitarias y la intercepción no letal pasan la prueba pura en Godot 4.3; CI de escena, OpenGL y Android de este corte pendiente.
+- C06 fusionado en `58a18c1d` (#1665), 25/25 flujos. C07 publicado en `9c6a15f8` (#1671).
+- C08 «La orden»: mapa montañoso con dos accesos, defensa combinada, decisión en ronda 3, retirada, derrota por control/plazo y archivo G06. El nuevo tablero terrestre, escena, menú y guardado se conectan al flujo C07→C08. Godot 4.3 pasó ambas rutas, derrotas, retirada y persistencia determinista en la prueba pura. CI de escena y OpenGL pendiente.
+- C08 publicado en `dd92e48b` (#1673). La escena con guardado y OpenGL pasó (48926239505).
+- C09 «Setenta y dos horas»: escenario de defensa del depósito, opción de replegarse bajo fuego defensivo o usar el Lanzador, previsualización de alcance, guardado y archivo G11. Las dos victorias y las derrotas por pérdida del depósito o por retirada incompleta pasaron en Godot 4.3. CI de escena y OpenGL pendiente.
+- C09 publicado en `10b8a72f` (#1675).
+- C10 «El primer disparo oficial»: conquista del puesto y protección del vehículo logístico, cruce por dos rutas y epílogo según las acciones reales. Conserva el resultado de C09 en la apertura. La prueba táctica de Godot 4.3 cubre victoria sin disparar y con combate, control sostenido y derrota sin transporte en posición. CI de escena y OpenGL pendiente.
+- C07 fusionado en `2e3684c4` (#1671), 26/26 flujos. C09 pasó escena, alcance y OpenGL (48926642382). C10 publicado en `80e10d9b` (#1676).
+- El Acto II comienza en C11 «Un puente para nadie». El estado del acto y el punto de reanudación continúan en [la biblia narrativa](CAMPAIGN_STORY_50.md#registro-de-implementación).
 
 ## Estructura de drama a lo largo de C04–C10
 
