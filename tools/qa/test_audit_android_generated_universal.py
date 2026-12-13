@@ -114,9 +114,12 @@ class UniversalTests(unittest.TestCase):
         for name in ('apksigner','zipalign'):(tools/name).write_bytes(b'fixture tool')
         pre=self.root/'pre';pre.mkdir(exist_ok=True)
         manifest={'package':'com.edwinrodri12.tarvoka','version_code':2,'min_sdk':24,'target_sdk':36,'debuggable':False,'test_only':False,'issues':[]}
-        static=dict(schema=1,status='PASS',manifest=manifest,native_libraries={'base/'+n:{} for n in NAMES})
+        assets=qa.compare_game_assets(self.aab,self.apk)
+        delivery=dict(asset_entries=assets['entries'],asset_bytes=assets['bytes'],module_counts=assets['module_counts'],asset_inventory_sha256=assets['inventory_sha256'])
+        if fail=='delivery':delivery['asset_inventory_sha256']='0'*64
+        static=dict(schema=1,status='PASS',manifest=manifest,game_delivery=delivery,native_libraries={'base/'+n:{} for n in NAMES})
         (pre/'release-preflight.json').write_text(json.dumps(static));(pre/'execution.json').write_bytes(b'fixture marker')
-        bound=dict(aab_sha256=qa.sha256(self.aab),execution_sha256=qa.sha256(pre/'execution.json'),receipts={'release-preflight.json':qa.sha256(pre/'release-preflight.json')})
+        bound=dict(aab_sha256=qa.sha256(self.aab),game_asset_inventory_sha256=assets['inventory_sha256'],execution_sha256=qa.sha256(pre/'execution.json'),receipts={'release-preflight.json':qa.sha256(pre/'release-preflight.json')})
         report=dict(status='PASS',apk_sha256=qa.sha256(self.apk),libraries={n:{'zip_storage':'stored','zip_aligned':True} for n in NAMES})
         if fail=='alignment':report['status']='FAIL'
         mods={'verify_android_release_execution':types.SimpleNamespace(verify=lambda *a:bound),
@@ -133,7 +136,7 @@ class UniversalTests(unittest.TestCase):
 
     def test_orchestration_success_and_failures(self):
         row=self.execute_fixture();self.assertEqual(row['status'],'PASS');self.assertEqual(row['game_assets']['entries'],len(self.assets))
-        for failure in ('alignment','manifest','same_cert','mutation','tool'):
+        for failure in ('alignment','manifest','same_cert','mutation','tool','delivery'):
             self.make_set()
             with self.subTest(failure=failure),self.assertRaises((ValueError,qa.subprocess.CalledProcessError)):
                 self.execute_fixture(failure)
