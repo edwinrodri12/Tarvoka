@@ -114,12 +114,50 @@ func _run() -> void:
     audio.cue_started.disconnect(_on_started)
     check(not audio.cue_requested.is_connected(_mute_during_request),"one-shot callback disconnected")
     for voice in audio._voices:
-        check(not voice.playing,"voice stopped at teardown")
+        check(not voice.playing and voice.stream==null,"voice stopped and stream released at teardown")
     check(not audio._weather.playing and audio._weather.stream==null,"ambience released at teardown")
-    await process_frame
+    # AudioServer does asynchronous fade-out/deletion even after stop().
+    # A process-frame-only wait is not a real audio mix interval on CI.
+    await create_timer(0.35,true,false,true).timeout
     owner.queue_free()
     await process_frame
     await process_frame
     check(not is_instance_valid(owner) and not is_instance_valid(audio),"all owner nodes freed")
+    await _check_active_owner_removal()
     print("SFX isolated core: %d cues; failures=%d" % [count,failures])
     quit(1 if failures else 0)
+
+# A real scene can disappear during an active burst, without explicitly
+# invoking stop_all. Prove native playback objects retire, not just nodes.
+func _check_active_owner_removal() -> void:
+    for cycle in range(3):
+        var owner:=Control.new()
+        root.add_child(owner)
+        var audio:=Player.new()
+        owner.add_child(audio)
+        audio.set_process(false)
+        audio.prewarm_enabled=false
+        var playbacks: Array[WeakRef]=[]
+        for i in range(Player.MAX_VOICES):
+            var handle: Dictionary=audio.play_cue("engine_wheeled",-20.0,-1.0)
+            check(not handle.is_empty(),"active teardown fills voice "+str(i))
+            if not handle.is_empty():
+                var voice: AudioStreamPlayer=audio._voices[handle["index"]]
+                check(voice.has_stream_playback(),"voice has native playback")
+                if voice.has_stream_playback():
+                    playbacks.append(weakref(voice.get_stream_playback()))
+        audio.set_weather("rain",true,"coastal")
+        check(audio._weather.has_stream_playback(),"active teardown has ambient playback")
+        if audio._weather.has_stream_playback():
+            playbacks.append(weakref(audio._weather.get_stream_playback()))
+        check(playbacks.size()==Player.MAX_VOICES+1,"complete native playback inventory")
+        # Let the active streams reach the real audio server, then remove
+        # the owner without a test-side stop_all.
+        await create_timer(0.08,true,false,true).timeout
+        owner.queue_free()
+        await process_frame
+        await process_frame
+        check(not is_instance_valid(owner) and not is_instance_valid(audio),"active owner removed "+str(cycle))
+        await create_timer(0.35,true,false,true).timeout
+        for playback in playbacks:
+            check(playback.get_ref()==null,"native playback retired after owner removal "+str(cycle))
