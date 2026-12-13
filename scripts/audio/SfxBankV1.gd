@@ -83,8 +83,10 @@ static func clip(cue: String) -> AudioStreamWAV:
     var frames: int = int(float(p[0])*RATE)
     var pcm := PackedByteArray()
     pcm.resize(frames*2)
-    var rng := RandomNumberGenerator.new()
-    rng.seed = absi(cue.hash())+19731
+    # Portable 32-bit seed and noise: offline audition uses the same equations.
+    var seed: int=19731
+    for j in range(cue.length()):
+        seed=(seed*31+cue.unicode_at(j))&0xffffffff
     var low: float = 0.0
     var slow: float = 0.0
     var prev: float = 0.0
@@ -93,7 +95,8 @@ static func clip(cue: String) -> AudioStreamWAV:
     var seam: int = int(0.055*RATE)
     for i in range(frames):
         var t: float = float(i)/RATE
-        var raw: float = rng.randf_range(-1.0,1.0)
+        seed=(seed*1664525+1013904223)&0xffffffff
+        var raw: float=float(seed)/2147483647.5-1.0
         low = lerpf(low,raw,0.045)
         slow = lerpf(slow,raw,0.002)
         var bright: float = raw-prev

@@ -81,6 +81,12 @@ func _run() -> void:
         for action in ["move","attack","hit","destroy","work","repair","scan","jam","resupply"]:
             for event in Clock.markers(role,action):
                 check(Bank.SPECS.has(event["cue"]),str(role)+" "+action+" known sound")
+    var ground: Array[Dictionary]=Clock.markers("aa_mobile","attack_ground")
+    var air: Array[Dictionary]=Clock.markers("aa_mobile","attack_air")
+    check(ground.size()>0 and air.size()>ground.size(),"G13 separate native ground/air pulse patterns")
+    for event in air+ground:
+        check(float(event["at"])>0.08 and float(event["at"])<0.94,"G13 no sound outside visible pulse range")
+    check(Clock.markers("aa_mobile","aim").is_empty(),"G13 aim has no firing sound")
     var config_path: String="user://tarvoka_sfx_contract_test.cfg"
     check(Mixer.save_config({"effects":35,"ambience":0},config_path),"persist both independent levels")
     check(Mixer.load_config(config_path)=={"effects":35,"ambience":0},"restore both levels")

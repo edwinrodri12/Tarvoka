@@ -57,7 +57,8 @@ func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> void:
     # Generation token prevents an old movement timer killing a reused voice.
     var generation: int=int(voice.get_meta("generation",0))+1
     voice.set_meta("generation",generation)
-    if Bank.is_loop(cue):
+    # Negative duration is explicitly owned by a continuous preview controller.
+    if Bank.is_loop(cue) and seconds>=0.0:
         _schedule_stop(voice,generation,seconds if seconds>0.0 else 0.32)
 
 func _schedule_stop(voice: AudioStreamPlayer, generation: int, seconds: float) -> void:

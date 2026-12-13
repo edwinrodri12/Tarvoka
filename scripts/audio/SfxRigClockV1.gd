@@ -3,6 +3,7 @@ class_name TarvokaSfxRigClockV1
 
 const Profiles=preload("res://scripts/audio/SfxProfilesV1.gd")
 const Salvo=preload("res://scripts/ui/G11SequentialSalvoV8.gd")
+const G13=preload("res://scripts/ui/G13GroundAirFinishV4.gd")
 var _events: Array[Dictionary]=[]
 var _next:=0
 var _last: float=-1.0
@@ -57,6 +58,16 @@ static func markers(role: String, action: String) -> Array[Dictionary]:
             "cooldown": out=[{"at":0.0,"cue":"bay_servo","gain":-21.0}]
             "hit_bullet","bullet": out=[{"at":0.0,"cue":"impact_metal","gain":-13.0}]
             "hit_explosive","explosive","damaged": out=[{"at":0.0,"cue":"explosion_heavy","gain":-12.0}]
+    elif role in ["aa_mobile","mobile_aa"]:
+        match action:
+            "attack","attack_ground","attack_air":
+                var shots: int=G13.GROUND_SHOTS if action=="attack_ground" else (G13.AIR_SHOTS if action=="attack_air" else 12)
+                for phase in range(shots):
+                    var at: float=maxf(0.08,float(phase)/float(shots))+0.0001
+                    if phase%3!=2 and at<minf(0.94,float(phase+1)/float(shots)):
+                        out.append({"at":at,"cue":"autocannon_pulse","gain":-19.0})
+            "move": out=[{"at":0.0,"cue":"engine_wheeled","gain":-20.0,"loop":true}]
+            "scan": out=[{"at":0.12,"cue":"radar","gain":-25.0}]
     elif role=="fighter":
         match action:
             "move","hover": out=[{"at":0.0,"cue":"jet_light","gain":-20.0,"loop":true}]

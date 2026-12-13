@@ -2660,6 +2660,7 @@ func _studio_g13_animated_pose(kind: String) -> void:
         _g13_v4_tween.kill()
     var art: Node3D=model_root
     P06Models.restore_model_pose("aa_mobile",art)
+    _sfx_preview_begin(_role,kind,1.75 if kind=="scan" else 1.25)
     _g13_v4_tick(0.01,art,kind)
     _g13_v4_tween=art.create_tween()
     _g13_v4_tween.tween_method(
@@ -3601,6 +3602,10 @@ func _engineer_v6_run(opening: bool) -> void:
     if absf(end-start)<0.0001:
         _engineer_v6_tick(end,model_root)
     else:
+        # Physical hinge moves in either direction, only sound on real travel.
+        _sfx_preview_cancel()
+        if is_instance_valid(_studio_sfx_player):
+            _studio_sfx_player.play_cue("bay_servo",-21.0)
         _engineer_v6_tween=create_tween()
         _engineer_v6_tween.tween_method(
             Callable(self,"_engineer_v6_tick").bind(model_root),
@@ -6134,6 +6139,7 @@ func _g13_v29_rear_attack(kind:String)->void:
         _g13_v4_tween.kill()
     var art:Node3D=model_root
     P06Models.restore_model_pose("aa_mobile",art)
+    _sfx_preview_begin(_role,kind,1.72)
     _g13_v29_rear_tick(0.02,art,kind)
     _g13_v4_tween=art.create_tween()
     _g13_v4_tween.tween_method(
@@ -6149,6 +6155,8 @@ func _g13_v29_rear_attack(kind:String)->void:
 func _g13_v29_rear_tick(progress:float,art:Node3D,kind:String)->void:
     if is_instance_valid(art):
         P06Models.pose_model("aa_mobile",art,kind,progress,Vector2i(0,1))
+        if art==model_root and _role=="aa_mobile":
+            _sfx_preview_tick(progress)
 
 func _g13_v23_show_lights(show_v22:bool) -> void:
     if _role!="aa_mobile" or model_root==null:
@@ -6233,6 +6241,7 @@ func _g13_attack_v4(kind: String) -> void:
     # Apply the first firing pose immediately. Under llvmpipe/WebGL load,
     # the first Tween tick can arrive late and briefly show the idle 12°
     # cannon instead of the requested low 7°/high 42° firing elevation.
+    _sfx_preview_begin(_role,kind,1.60)
     _g13_v4_tick(0.01,art,kind)
     _g13_v4_tween=art.create_tween()
     _g13_v4_tween.tween_method(
@@ -6247,6 +6256,8 @@ func _g13_attack_v4(kind: String) -> void:
 func _g13_v4_tick(progress: float,art: Node3D,kind: String) -> void:
     if is_instance_valid(art):
         P06Models.pose_model("aa_mobile",art,kind,progress)
+        if art==model_root and _role=="aa_mobile":
+            _sfx_preview_tick(progress)
 
 func _g13_v4_done(art: Node3D) -> void:
     if is_instance_valid(art):
