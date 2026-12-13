@@ -5,7 +5,7 @@ import json
 import unittest
 from pathlib import Path
 from PIL import Image
-from check_android_menu_hud_clear import CLEAN, REGIONS, SIZE, VIEWPORT, accepted_samples, check, compare, decode
+from check_android_menu_hud_clear import CLEAN, REGIONS, SIZE, VIEWPORT, accepted_samples, audit, check, compare, decode
 
 # Actual overlapping HUD from artifacts 16593415225 (Home resume) and
 # 16595495168 (Settings cycle-01). Only 4 x 12x8 RGB samples are retained.
@@ -22,18 +22,34 @@ class HudClearTests(unittest.TestCase):
             self.assertTrue(all(r['clear'] for r in compare(ref, ref).values()))
 
     def test_historical_overlap(self):
-        for target in CLEAN:
+        for target in DIRTY:
             with self.subTest(target=target):
                 result = compare(decode(DIRTY[target]), decode(CLEAN[target]))
                 self.assertTrue(all(not row['clear'] for row in result.values()), result)
 
     def test_individual_indicator(self):
-        for target in CLEAN:
+        for target in DIRTY:
             clean, dirty = decode(CLEAN[target]), decode(DIRTY[target])
             for name in REGIONS:
                 with self.subTest(target=target, region=name):
                     actual = dict(clean, **{name: dirty[name]})
                     self.assertEqual([k for k,v in compare(actual, clean).items() if not v['clear']], [name])
+
+    def test_audio_layout_historical_overlap_and_individual_indicators(self):
+        clean, dirty = decode(CLEAN['settings_audio_v1']), decode(DIRTY['settings'])
+        result = compare(dirty, clean)
+        self.assertTrue(all(not row['clear'] for row in result.values()), result)
+        for name in REGIONS:
+            with self.subTest(region=name):
+                actual = dict(clean, **{name: dirty[name]})
+                self.assertEqual([k for k,v in compare(actual, clean).items() if not v['clear']], [name])
+
+    def test_layouts_are_not_interchangeable(self):
+        legacy, audio = decode(CLEAN['settings']), decode(CLEAN['settings_audio_v1'])
+        for actual, expected in [(legacy,audio),(audio,legacy)]:
+            self.assertTrue(any(not v['clear'] for v in compare(actual, expected).values()))
+        with self.assertRaisesRegex(ValueError, 'Unknown Settings layout'):
+            audit(Path('unused'), 'automatic')
 
     def test_small_rgb_variation(self):
         for target in CLEAN:

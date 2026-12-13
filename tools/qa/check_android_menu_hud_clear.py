@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Reject recurrence of the tactical HUD overlapping the opaque Android menus.
+"""Reject historical tactical HUD overlap on opaque Android menus.
 
-The four fixed regions cover the signal, attention, risk and alert indicators.
-References are 12x8 RGB samples from certified offline run 49048222073,
-artifact 16648442957, cycle-01/resume.png and cycle-01/settings.png.
-This is a fixed-viewport regression gate, not a general HUD detector.
-Reviewed layout or palette changes require regenerating the references.
+Fixed 2280x1080 viewport and four original HUD regions. Legacy reference:
+run 49048222073 artifact 16648442957, cycle-01/resume.png and settings.png.
+Audio-v1 reference: earlier audio run 49137552667 artifact 16687374194,
+cycle-01/settings.png SHA256 72920a1541bb440eaf297385fb1e0af9110113094171eab38852f92ee419f84c.
+The five-tab layout is explicit, never selected from the screenshot. Neither
+reference is a general HUD detector. Thresholds and regions are unchanged.
 """
 import argparse
 import base64
@@ -15,7 +16,7 @@ import zlib
 from pathlib import Path
 
 from PIL import Image
-from check_android_menu_identity import check as check_identity
+from check_android_menu_identity import check as check_identity, SETTINGS_LAYOUTS
 
 VIEWPORT = (2280, 1080)
 SIZE = (12, 8)
@@ -31,6 +32,7 @@ CHANNEL_DELTA = 20
 CLEAN = {
     'home': 'eNoLD9JNidFPitJnE5YXkVPil1IEMkL8dRwdNdPjDIAoLFAXKEI3JKZvRxBxymgTRA6uRlqm+jZORma2hnoWBioG+rzyOq6exmJqunYuRnI6eoZWBtVFVlaORtGRZiU5lgGBJvExZqKqulWFVkFBJrbORn4BJpOabFNiDOztNf19dIL8dJqKTb09tKNC9KysNegZJrQIH2AgEFTTWmnNJUtAzUCFA63Dh1oIw4UK2BD91JAVPjrYEHXUAABaFoWD',
     'settings': 'eNrzteTzpQYqSnYEkunhRnASiIpTnZHVbF43J8FPY9bESiB71sQKIFmW4b5j86KiFEe4mhhvlbrCoEmd+SVprj2NqVW5vj2NaVEeCk1lEb5Ucioc9ZZowFFfiSYyF46obukQQgQDZ4SHDzBY8IQMGGnW5Bjw6zoqJdRLmrjjQtWZukLmvvIhBfRQk6UrZOFHuZqabD1BY0+FyDI8ary8DHkVDBSz+5Wze5WzkFB2H5wNADlBC8Y=',
+    'settings_audio_v1': 'eJzzteTzHamot0QDjvpKNJG5cIRHe1eespaBpnx6Fx41VQmy5lY69FNjratAsZrGNAVDMx2FzB5cgQPktpaYCCtqidqHS5q4j1iknN0HQlm9eBAt7JWz9I7Kqzb2iQnJLLMNSdZyDrEMTAhMK0ZWo+4YNGnB8sKmnriiuvzG7saJs/Iaugw8o5DVKNn6+SYVxBXVxhbWOkWkJ5c1hmSUJpY0UC18cAULUqABAByNC8U=',
 }
 
 
@@ -98,12 +100,15 @@ def accepted_samples(directory, stage):
     return accepted
 
 
-def audit(directory):
+def audit(directory, settings_layout='legacy'):
+    if settings_layout not in SETTINGS_LAYOUTS:
+        raise ValueError('Unknown Settings layout: ' + str(settings_layout))
+    settings_target = SETTINGS_LAYOUTS[settings_layout]
     directory = Path(directory)
     frames = [(directory, 'launch', 'home'), (directory, 'relaunch', 'home')]
     for i in range(1, 4):
         frames.extend((directory/f'cycle-{i:02d}', stage, target) for stage, target in
-                      [('resume', 'home'), ('settings', 'settings'), ('return', 'home')])
+                      [('resume', 'home'), ('settings', settings_target), ('return', 'home')])
     result = {}
     for root, stage, target in frames:
         name = (root/(stage+'.png')).relative_to(directory).as_posix()
@@ -111,15 +116,22 @@ def audit(directory):
                         'accepted': [{'file': path.relative_to(directory).as_posix(), 'sha256': digest,
                                       'identity': check_identity(path, target), 'regions': check(path, target)}
                                      for path, digest in accepted_samples(root, stage)]}
-    return {'status': 'PASS', 'viewport': list(VIEWPORT), 'sample': list(SIZE), 'frames': result}
+    # Preserve the old receipt shape for the default legacy profile. The new
+    # profile is explicit in both the command and its machine-readable receipt.
+    receipt = {'status': 'PASS', 'viewport': list(VIEWPORT), 'sample': list(SIZE), 'frames': result}
+    if settings_layout != 'legacy':
+        receipt['settings_layout'] = settings_layout
+    return receipt
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)
+    parser.add_argument('--settings-layout', choices=SETTINGS_LAYOUTS, default='legacy',
+                        help='Expected fixed layout, no automatic fallback')
     args = parser.parse_args()
     try:
-        print(json.dumps(audit(args.directory), indent=2))
+        print(json.dumps(audit(args.directory, args.settings_layout), indent=2))
     except (OSError, ValueError) as error:
         parser.exit(1, f'HUD clearance failed: {error}\n')
 
