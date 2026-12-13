@@ -65,13 +65,16 @@ func _terminal_damage_contract(model:Node3D)->Dictionary:
     var rig:Node3D=model.find_child("Infanteria_3D",true,false) as Node3D
     var flash:Node3D=model.find_child("V2_DestelloDisparo3D",true,false) as Node3D
     var casing:Node3D=model.find_child("V2_CasquilloFisico",true,false) as Node3D
-    if rig==null or flash==null or casing==null:
-        check(false,"terminal rig missing")
-        return {"passed":false,"late_actions":0}
+    # LOD8 deliberately omits the hero-only brass casing. Enforce the
+    # actual tactical FX budget rather than requiring a LOD13 node.
+    var casing_absent:bool=casing==null and not model.get_meta("tarvoka_infantry_v2_hero",true) and int(model.get_meta("tarvoka_infantry_lod",0))==8
+    if rig==null or flash==null or not casing_absent:
+        check(false,"terminal tactical rig or LOD effect contract")
+        return {"passed":false,"late_actions":0,"casing_absent":casing_absent}
     check(Family.set_damage(model,2) and Models.pose_model("line",model,"attack",.375),"living attack fixture")
-    check(flash.visible and casing.visible and Family.damage_stage(model)==2,"living attack effects retained")
+    check(flash.visible and Family.damage_stage(model)==2,"living attack effects retained")
     check(Models.pose_model("line",model,"damage",1.0,Vector2i(1,0)),"terminal damage transition")
-    check(Family.damage_stage(model)==4 and is_equal_approx(rig.rotation_degrees.z,-74.0) and is_equal_approx(rig.position.y,-.22) and not flash.visible and not casing.visible,"same frame fallen and effects cleared")
+    check(Family.damage_stage(model)==4 and is_equal_approx(rig.rotation_degrees.z,-74.0) and is_equal_approx(rig.position.y,-.22) and not flash.visible,"same frame fallen and effects cleared")
     var expected:Dictionary=Grip._pose_snapshot(model)["nodes"]
     for row in Grip._parts(model)["rows"]:
         for label in ["palm","forearm"]:
@@ -81,13 +84,14 @@ func _terminal_damage_contract(model:Node3D)->Dictionary:
     for kind in ["idle","move","aim","attack","capture","work","repair","damage","damaged","hit_bullet","hit_explosive"]:
         for phase in [.0,.375,1.0]:
             check(Models.pose_model("line",model,kind,phase,Vector2i(-1,0)),"late terminal animation "+kind)
-            check(_fallen_pose_equal(model,expected) and not flash.visible and not casing.visible,"terminal state unchanged "+kind)
+            check(_fallen_pose_equal(model,expected) and not flash.visible,"terminal state unchanged "+kind)
             var e:Dictionary=_error(model)
             check(e.get("wrist",1.0)<1e-5 and e.get("elbow",1.0)<1e-5,"terminal grip retained")
             count+=1
     check(not Grip.pose(model,"unknown",.375) and _fallen_pose_equal(model,expected),"invalid terminal action is nonmutating")
-    check(Family.set_damage(model,2) and Models.pose_model("line",model,"attack",.375) and flash.visible and casing.visible and is_zero_approx(rig.rotation_degrees.z),"explicit fixture reset re-enables living effects")
-    return {"passed":failures==start,"late_actions":count}
+    check(Family.set_damage(model,2) and Models.pose_model("line",model,"attack",.375) and flash.visible and is_zero_approx(rig.rotation_degrees.z),"explicit fixture reset re-enables living effects")
+    check(model.find_child("V2_CasquilloFisico",true,false)==null,"no hero FX allocation during terminal transition")
+    return {"passed":failures==start,"late_actions":count,"casing_absent":casing_absent}
 
 func _run()->void:
     var rows: Array[Dictionary]=[]
@@ -122,6 +126,7 @@ func _run()->void:
         model.free()
     var hero: Node3D=Models.build("line",0,true,13)
     check(not Grip.apply(hero),"hero excluded")
+    check(hero.find_child("V2_CasquilloFisico",true,false)!=null,"hero-only casing exists in LOD13")
     hero.free()
     var other: Node3D=Models.build("infantry_engineer",0,true,8)
     check(not Grip.apply(other),"engineer excluded")

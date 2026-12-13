@@ -88,7 +88,7 @@ jobs:
                   assert im.format=='PNG'
                   return im.convert('RGBA').size,im.convert('RGBA').tobytes()
           grip=receipt('guard-grip-review')
-          assert all(x['poses']==60 and x['terminal']['passed'] is True and x['terminal']['late_actions']==33 and 0<=x['max_wrist_error']<1e-5 and 0<=x['max_elbow_error']<1e-5 for x in grip['rows'])
+          assert all(x['poses']==60 and x['terminal']['passed'] is True and x['terminal']['late_actions']==33 and x['terminal']['casing_absent'] is True and 0<=x['max_wrist_error']<1e-5 and 0<=x['max_elbow_error']<1e-5 for x in grip['rows'])
           shoulder=receipt('guard-shoulder-review')
           for row in shoulder['rows']:
               assert row['poses']==36 and set(row['shells'])=={'-1','1'}
@@ -102,7 +102,7 @@ jobs:
           assert body['native_button'] is True
           for row in body['rows']:
               a=row['animation']
-              assert a['passed'] is True and a['poses']==72 and a['damage_states']==5 and a['terminal']['passed'] is True and a['terminal']['late_actions']==33
+              assert a['passed'] is True and a['poses']==72 and a['damage_states']==5 and a['terminal']['passed'] is True and a['terminal']['late_actions']==33 and a['terminal']['casing_absent'] is True
               assert 0<=a['max_wrist']<1e-5 and 0<=a['max_elbow']<1e-5
               assert row['atomic_rollback'] and row['warm_exact'] and row['manual_edit_restored'] and row['rollback_banks']==12 and row['reverse_rollback'] is True
               assert row['texture_sets']==13 and row['texture_count']==39 and row['texture_bytes']==1987895 and row['warm_texture_reuse'] is True
