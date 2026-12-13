@@ -67,17 +67,19 @@ static func _eligible(actor:Node3D)->bool:
 # Cheap read-only structural guard for the selected battle owner's fast path.
 # This is not a substitute for each layer's full validation when retiring.
 # Do not touch textures, geometry, transforms or flags during a repeated click.
-static func _owner_row_shape(actor:Node3D,row:Variant,old_key:String,new_key:String)->bool:
-    if not row is Dictionary or typeof(row.get("id"))!=TYPE_INT or int(row["id"])<=0:return false
-    var part:Variant=instance_from_id(int(row["id"]))
-    if not is_instance_valid(part) or not part is MeshInstance3D or not actor.is_ancestor_of(part):return false
-    return row.get(old_key) is Mesh and row.get(new_key) is Mesh and row.get("material") is Material
+static func _owner_part(actor:Node3D,row:Variant,old_key:String,new_key:String,label:String)->MeshInstance3D:
+    if not row is Dictionary or typeof(row.get("id"))!=TYPE_INT or int(row["id"])<=0:return null
+    var part:MeshInstance3D=instance_from_id(int(row["id"])) as MeshInstance3D
+    if not is_instance_valid(part) or part.is_queued_for_deletion() or not actor.is_ancestor_of(part) or str(part.name)!=label or not part.visible:return null
+    if not row.get(old_key) is Mesh or not row.get(new_key) is Mesh or not row.get("material") is Material:return null
+    return part
 
 static func cold_owner_bank_shape(actor:Node3D)->bool:
-    if not _eligible(actor) or mask(actor)!=FULL:return false
-    var saved:Variant=actor.get_meta(FLAG,{})
+    if not _eligible(actor) or mask(actor)!=FULL or not actor.has_meta(FLAG):return false
+    var saved:Variant=actor.get_meta(FLAG)
     if not saved is Dictionary or typeof(saved.get("actor"))!=TYPE_INT or saved.get("actor")!=actor.get_instance_id() or typeof(saved.get("mask"))!=TYPE_INT or saved.get("mask")!=0:return false
-    var sizes:Array[int]=[Lower.PIECES.size(),Panels.PIECES.size(),Soles.PIECES.size(),Exterior.PIECES.size(),1,1,Legs.PIECES.size(),Cloth.PIECES.size(),Knee.PIECES.size(),Upper.PIECES.size(),Toe.PIECES.size(),Arm.PIECES.size()]
+    var groups:Array=[Lower.PIECES.keys(),Panels.PIECES,Soles.PIECES,Exterior.PIECES,[Chest.PLATE],[Textile.BODY],Legs.PIECES,Cloth.PIECES,Knee.PIECES,Upper.PIECES,Toe.PIECES,Arm.PIECES]
+    var lower_rows:Dictionary={}
     for i in range(BANKS.size()):
         if not actor.has_meta(BANKS[i]):return false
         var bank:Variant=actor.get_meta(BANKS[i])
@@ -90,15 +92,36 @@ static func cold_owner_bank_shape(actor:Node3D)->bool:
             rows=[bank]
         else:
             rows=bank.get("rows")
-        if not rows is Array or rows.size()!=sizes[i]:return false
+        if not rows is Array or rows.size()!=groups[i].size():return false
         var seen:Dictionary={}
-        for row in rows:
-            if not _owner_row_shape(actor,row,"original" if i==0 else "mesh","candidate" if i==0 else "next"):return false
-            if seen.has(row["id"]):return false
-            seen[row["id"]]=true
+        for j in range(rows.size()):
+            var row:Variant=rows[j]
+            if not row is Dictionary:return false
+            var label:String=str(row.get("label","")) if i==0 else str(groups[i][j])
+            if not groups[i].has(label) or seen.has(label):return false
+            seen[label]=true
+            var part:MeshInstance3D=_owner_part(actor,row,"original" if i==0 else "mesh","candidate" if i==0 else "next",label)
+            if part==null:return false
+            if i==0:
+                lower_rows[label]=row
+                # Leg panels cover four lower meshes; their source must
+                # still be the exact bevel and original material in this bank.
+                if Legs.PIECES.has(label):continue
+                if part.mesh!=row["candidate"] or part.material_override!=row["material"]:return false
+            else:
+                if part.mesh!=row["next"]:return false
+                if i in [8,10]:
+                    if part.material_override!=row["material"]:return false
+                else:
+                    if not row.get("coat") is Material or part.material_override!=row["coat"]:return false
+                if i==6:
+                    if not lower_rows.has(label):return false
+                    var lower:Dictionary=lower_rows[label]
+                    if row["mesh"]!=lower["candidate"] or row["material"]!=lower["material"]:return false
         if i==3:
             var contact:Variant=bank.get("contact")
-            if not _owner_row_shape(actor,contact,"mesh","mesh") or not contact.get("coat") is Material:return false
+            var part:MeshInstance3D=_owner_part(actor,contact,"mesh","mesh",Exterior.CONTACT)
+            if part==null or not contact.get("coat") is Material or part.mesh!=contact["mesh"] or part.material_override!=contact["coat"]:return false
     return true
 
 # Human-readable status is derived from actual actor metadata, never the

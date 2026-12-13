@@ -1746,8 +1746,9 @@ static func _activate_selected_guard_body(actor:Node3D)->bool:
 
 static func _retire_selected_guard_body(actor:Node3D)->bool:
     if not is_instance_valid(actor) or actor.is_queued_for_deletion() or actor.get_meta(GUARD_BODY_OWNER,false)!=true:return false
-    var saved:Variant=actor.get_meta(GuardBodyReview.FLAG,{})
-    if not saved is Dictionary or saved.get("actor")!=actor.get_instance_id() or saved.get("mask")!=0:return false
+    # This owner was activated cold with all layers. A missing flag can
+    # otherwise make toggle skip a still-applied layer and orphan its bank.
+    if not GuardBodyReview.cold_owner_bank_shape(actor):return false
     if not GuardBodyReview.toggle(actor) or GuardBodyReview.mask(actor)!=0:return false
     for key in GuardBodyReview.BANKS:
         actor.remove_meta(key)
@@ -1772,7 +1773,7 @@ static func sync_selected_guard_body(parent:Node3D,selected_id:String,viewer:int
         if child.is_queued_for_deletion() or not child.visible:continue
         if not selected_id.is_empty() and str(child.name)=="Unidad3D_"+selected_id and int(child.get_meta("faction",-1))==viewer and child.has_meta(GuardFaceReview.FLAG):
             target=child
-    if previous!=null and previous==target and GuardBodyReview.mask(previous)==GuardBodyReview.FULL:
+    if previous!=null and previous==target:
         if not GuardBodyReview.cold_owner_bank_shape(previous):
             return {"accepted":false,"active":selected_id,"reason":"owner_bank_invalid"}
         return {"accepted":true,"active":selected_id}

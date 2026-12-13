@@ -319,6 +319,48 @@ func _run()->void:
         var bad:Dictionary=Battle.sync_selected_guard_body(candidate,"guard_0",0)
         check(bad.get("accepted")==false and bad.get("reason")=="owner_bank_invalid" and bad.get("active")=="guard_0" and not actor.has_meta(key) and Body.part_evidence(actor)==inventory,"missing bank rejected without allocation "+key)
         actor.set_meta(key,saved_bank)
+    # A missing active flag must not leave an applied mesh untracked.
+    # Exercise every layer, including the two dependent lower/leg layers.
+    var protected_identity:Dictionary=_identity(actor)
+    var untouched:Node3D=candidate.get_node("Unidad3D_guard_2") as Node3D
+    var untouched_identity:Dictionary=_identity(untouched)
+    for flag in Body.FLAGS:
+        actor.remove_meta(flag)
+        var bad_repeat:Dictionary=Battle.sync_selected_guard_body(candidate,"guard_0",0)
+        var bad_transfer:Dictionary=Battle.sync_selected_guard_body(candidate,"guard_2",0)
+        var bad_clear:Dictionary=Battle.sync_selected_guard_body(candidate,"",0)
+        check(bad_repeat.get("accepted")==false and bad_repeat.get("reason")=="owner_bank_invalid" and bad_repeat.get("active")=="guard_0","missing flag same-owner rejection "+flag)
+        check(bad_transfer.get("accepted")==false and bad_transfer.get("reason")=="retirement_failed" and bad_transfer.get("active")=="guard_0" and bad_clear.get("accepted")==false,"missing flag blocks retirement "+flag)
+        check(not actor.has_meta(flag) and actor.has_meta(Body.FLAG) and actor.has_meta(Battle.GUARD_BODY_OWNER) and _identity(actor)==protected_identity and _identity(untouched)==untouched_identity and Body.mask(untouched)==0,"no lost resources or new owner "+flag)
+        for key in Body.BANKS:check(actor.has_meta(key),"corrupt flag retains recovery bank "+key)
+        actor.set_meta(flag,true)
+    # Reject structurally plausible but misbound resources on the fast path
+    # and retirement, rather than trusting a valid descendant ID alone.
+    var toe_bank:Dictionary=actor.get_meta(Body.Toe.BANK)
+    var foreign:Dictionary=toe_bank.duplicate(true)
+    foreign["rows"][0]["id"]=actor.find_child("FaccionCinturon",true,false).get_instance_id()
+    actor.set_meta(Body.Toe.BANK,foreign)
+    check(Battle.sync_selected_guard_body(candidate,"guard_0",0).get("reason")=="owner_bank_invalid" and Battle.sync_selected_guard_body(candidate,"guard_2",0).get("reason")=="retirement_failed","wrong local part rejected")
+    actor.set_meta(Body.Toe.BANK,toe_bank)
+    foreign=toe_bank.duplicate(true)
+    foreign["rows"][0]["next"]=foreign["rows"][0]["mesh"]
+    actor.set_meta(Body.Toe.BANK,foreign)
+    check(Battle.sync_selected_guard_body(candidate,"guard_0",0).get("reason")=="owner_bank_invalid" and Battle.sync_selected_guard_body(candidate,"",0).get("reason")=="retirement_failed","wrong live mesh rejected")
+    actor.set_meta(Body.Toe.BANK,toe_bank)
+    foreign={}
+    toe_bank={}
+    var lower_bank:Array=actor.get_meta(Body.Lower.BANK)
+    var wrong_lower:Array=lower_bank.duplicate(true)
+    for row in wrong_lower:
+        if Body.Legs.PIECES.has(row["label"]):
+            row["candidate"]=row["original"]
+            break
+    actor.set_meta(Body.Lower.BANK,wrong_lower)
+    check(Battle.sync_selected_guard_body(candidate,"guard_0",0).get("reason")=="owner_bank_invalid","lower/leg source linkage required")
+    actor.set_meta(Body.Lower.BANK,lower_bank)
+    wrong_lower=[]
+    lower_bank=[]
+    check(_identity(actor)==protected_identity and _identity(untouched)==untouched_identity and Body.part_evidence(actor)==inventory,"bad owner probes preserve all live resources")
     var saved_owner:Variant=actor.get_meta(Body.FLAG)
     actor.set_meta(Body.FLAG,{"actor":actor.get_instance_id()+1,"mask":0})
     var bad_owner:Dictionary=Battle.sync_selected_guard_body(candidate,"guard_0",0)
