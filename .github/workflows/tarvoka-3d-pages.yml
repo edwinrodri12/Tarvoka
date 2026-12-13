@@ -2543,7 +2543,11 @@ jobs:
             timeout 700s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_production.gd 2>&1 | tee /tmp/test_a08_production-pages.log
             if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/test_a08_production-pages.log; then exit 1; fi
             grep -F 'PASS A08 PRODUCTION DEFAULT' /tmp/test_a08_production-pages.log
-            /usr/bin/python3 tools/review_a08_production.py
+            # The production raster audit imports PIL; use the same pinned
+            # isolated Pillow environment as the other A08 image audits.
+            python3 -m venv /tmp/tarvoka-a08-native-audit
+            /tmp/tarvoka-a08-native-audit/bin/python -m pip install --disable-pip-version-check --only-binary=:all: Pillow==11.3.0
+            /tmp/tarvoka-a08-native-audit/bin/python tools/review_a08_production.py
           fi
           if grep -Fq '_a08_integral_latches_requested' scripts/ui/BastionStudioAdapter.gd; then
             export TARVOKA_QA_SOURCE="$(cat /tmp/tarvoka-studio-source-sha)"
