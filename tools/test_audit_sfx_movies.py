@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -53,6 +54,41 @@ class MovieAudit(unittest.TestCase):
                             '-af', 'volume=30', '-c:v', 'copy', str(loud)],
                            check=True, timeout=30)
             self.assertIn('decoded samples at or above full scale', audit(loud, log)['errors'])
+
+
+    def test_strict_cli_and_log_identity(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            movie = root / "bomber_player_payload.mp4"
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+                            "color=c=black:s=160x90:r=30:d=2", "-f", "lavfi", "-i",
+                            "sine=f=440:r=48000:d=0.5", "-af", "adelay=500,apad",
+                            "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                            "-c:a", "aac", str(movie)], check=True, timeout=30)
+            (root / "bomber_ai_payload.mp4").write_bytes(movie.read_bytes())
+            for action in ("player_payload", "ai_payload"):
+                (root / ("bomber_" + action + ".log")).write_text(
+                    'SFX_CAPTURE_EVENTS [{"cue":"explosion_light","frame":15}]\n'
+                    'PASS native SFX capture: bomber ' + action + ' ["explosion_light"]\n')
+            report = root / "report.json"
+            command = [sys.executable, str(Path(__file__).with_name("audit_sfx_movies.py")),
+                       str(root), "--contract", "a08-payload", "--output", str(report)]
+            self.assertEqual(subprocess.run(command, capture_output=True, timeout=30).returncode, 0)
+            result = json.loads(report.read_text())
+            self.assertEqual(result["schema"], 2)
+            self.assertEqual(result["failed"], 0)
+            self.assertEqual(result["clip_count"], 2)
+            self.assertTrue(all(len(r["log_sha256"]) == 64 for r in result["clips"]))
+            log = root / "bomber_ai_payload.log"
+            log.write_text(log.read_text().replace("bomber ai_payload", "bomber player_payload"))
+            self.assertEqual(subprocess.run(command, capture_output=True, timeout=30).returncode, 1)
+            result = json.loads(report.read_text())
+            self.assertEqual(result["failed"], 1)
+            self.assertTrue(any("role/action differs" in e for r in result["clips"] for e in r["errors"]))
+            (root / "bomber_ai_payload.mp4").unlink()
+            self.assertEqual(subprocess.run(command, capture_output=True, timeout=30).returncode, 1)
+            result = json.loads(report.read_text())
+            self.assertIn("missing native clips: bomber_ai_payload", result["inventory_errors"])
 
 
 if __name__ == '__main__':
