@@ -44,7 +44,24 @@ func _run() -> void:
     result=await provider.completed
     assert(not result["ok"] and not session.has_session())
     assert(not provider.busy() and provider._refresh.is_empty())
+    # Controlled state-only race regression: the external session changes
+    # while a provider verification is pending. Do not revoke the new session.
+    provider._generation=session.session_generation()
+    provider._phase="verify"
+    assert(session.attach_session(args[0],A,"qa.external.token",true))
+    provider._process(0.0)
+    assert(not provider.busy() and not provider.has_session() and session.has_session())
+    assert(session._api._token=="qa.external.token")
+    session.logout()
+    # An owned session is cleared when its provider exits the tree.
+    assert(session.attach_session(args[0],A,"qa.owned.token",true))
+    provider._generation=session.session_generation()
+    provider._actor=A
+    provider._refresh="qa_memory_only"
+    provider._expires_at=Time.get_ticks_msec()+60000
     provider.queue_free()
+    await process_frame
+    assert(not session.has_session())
     session.queue_free()
     await process_frame
     print("PASS Supabase session adapter: verified identity, rotating renewal, logout, mismatch and redirect rejection")

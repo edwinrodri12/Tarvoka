@@ -75,11 +75,14 @@ func renew() -> bool:
     return sent
 
 func logout_local() -> void:
+    var was_busy := busy()
     var owns: bool=is_instance_valid(_controller) and _controller.session_generation()==_generation
     _clear()
     if owns:
         _controller.logout()
     changed.emit()
+    if was_busy:
+        completed.emit({"ok":false,"code":"interrupted"})
 
 func _clear() -> void:
     _epoch+=1
@@ -95,12 +98,24 @@ func _clear() -> void:
     _phase=""
     _generation=-1
 
+func _invalidate_external() -> void:
+    var was_busy := busy()
+    _clear()
+    changed.emit()
+    if was_busy:
+        completed.emit({"ok":false,"code":"session_changed"})
+
+func _exit_tree() -> void:
+    var owns: bool=is_instance_valid(_controller) and _controller.is_inside_tree() and not _controller.is_queued_for_deletion() and _controller.session_generation()==_generation
+    _clear()
+    if owns:
+        _controller.logout()
+
 func _process(_delta: float) -> void:
     if _generation<0:
         return
     if not is_instance_valid(_controller) or _controller.session_generation()!=_generation:
-        _clear()
-        changed.emit()
+        _invalidate_external()
     elif not _actor.is_empty() and Time.get_ticks_msec()>=_expires_at:
         _fail("session_expired")
 
@@ -165,8 +180,7 @@ func _done(result: int, status: int, _headers: PackedStringArray, body: PackedBy
     _request=null
     node.queue_free()
     if not is_instance_valid(_controller) or _controller.session_generation()!=_generation:
-        _clear()
-        changed.emit()
+        _invalidate_external()
         return
     if result!=HTTPRequest.RESULT_SUCCESS or status!=200:
         _fail("unauthorized" if result==HTTPRequest.RESULT_SUCCESS and status in [400,401,403] else "transport_error")
@@ -192,10 +206,16 @@ func _done(result: int, status: int, _headers: PackedStringArray, body: PackedBy
         _fail("invalid_response")
         return
     var verified := _candidate
+    var expected_generation := _generation+1
     if not _controller.attach_session(_game_origin,verified["actor"],verified["access"],_local_qa):
         _fail("session_rejected")
         return
-    _generation=_controller.session_generation()
+    # Attach emits changed synchronously. A listener may switch or close
+    # the session during that signal; never claim ownership of its new token.
+    if _controller.session_generation()!=expected_generation or not _controller.has_session():
+        _invalidate_external()
+        return
+    _generation=expected_generation
     _actor=verified["actor"]
     _refresh=verified["refresh"]
     _expires_at=verified["expires_at"]
