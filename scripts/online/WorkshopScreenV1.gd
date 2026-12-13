@@ -28,6 +28,13 @@ var _starter: OptionButton
 var _confirm: ConfirmationDialog
 var _refresh_button: Button
 var _more: Button
+var _rating_label: Label
+var _rating_choice: OptionButton
+var _reason_choice: OptionButton
+var _rating_refresh: Button
+var _rate: Button
+var _report: Button
+var _feedback: Dictionary={}
 var _download: Button
 var _withdraw: Button
 var _submit: Button
@@ -132,6 +139,22 @@ func _ready() -> void:
     _canvas.custom_minimum_size=Vector2(240,220)
     detail.add_child(_canvas)
     _download=_button(detail,"Descargar mapa",_download_selected)
+    _rating_label=_label(detail,"Consulta la valoración del mapa.",18)
+    _rating_refresh=_button(detail,"Consultar valoración",_fetch_rating)
+    _rating_choice=OptionButton.new()
+    for score in range(1,6):
+        _rating_choice.add_item("%d / 5" % score,score)
+    _rating_choice.select(4)
+    _rating_choice.custom_minimum_size.y=44
+    detail.add_child(_rating_choice)
+    _rate=_button(detail,"Guardar valoración",func(): _ask("rate"))
+    _reason_choice=OptionButton.new()
+    for reason in ["Título inapropiado","Contenido copiado","Mapa injugable","Otros motivos"]:
+        _reason_choice.add_item(reason)
+    _reason_choice.select(0)
+    _reason_choice.custom_minimum_size.y=44
+    detail.add_child(_reason_choice)
+    _report=_button(detail,"Reportar mapa",func(): _ask("report"))
     _withdraw=_button(detail,"Retirar publicación",func(): _ask("withdraw"))
     _starter=OptionButton.new()
     _starter.add_item("Inicia jugador 1",0)
@@ -199,6 +222,7 @@ func _tab_changed(index: int) -> void:
     _pending={}
     _confirm.hide()
     _kind=KINDS[index]
+    _feedback={}
     _selected={}
     _search.clear()
     _refresh_drafts()
@@ -214,6 +238,7 @@ func _session_changed() -> void:
         _last_draft=""
         _last_submission=""
         _last_draft_generation=-1
+        _feedback={}
     _render_list()
 
 func _render_list(reload: bool = true) -> void:
@@ -236,6 +261,8 @@ func _render_list(reload: bool = true) -> void:
         if str(item.get("map_id" if _kind=="offline" else "id",""))==previous:
             _list.select(index)
             _selected=item.duplicate(true)
+    if _kind!="catalogue" or _feedback.get("id")!=_selected.get("id"):
+        _feedback={}
     _empty.text="" if _list.item_count>0 else ("No hay descargas que mostrar." if _kind=="offline" else ("No hay resultados cargados." if _session.has_session() else "Inicia sesión desde el menú del juego."))
     _session_label.text="Sesión activa" if _session.has_session() else "Modo local"
     _show_selection()
@@ -258,6 +285,9 @@ func _draft_id() -> String:
     return str(_draft_choice.get_item_metadata(_draft_choice.selected)) if _draft_choice.selected>=0 else ""
 
 func _select(index: int) -> void:
+    _pending={}
+    _confirm.hide()
+    _feedback={}
     _selected=_list.get_item_metadata(index).duplicate(true)
     _show_selection()
     _update_actions()
@@ -285,6 +315,23 @@ func _update_actions() -> void:
     _more.disabled=not online or not _session.workshop_has_more(_kind)
     _download.visible=_kind=="catalogue"
     _download.disabled=not online or not chosen
+    var show_feedback := _kind=="catalogue" and chosen
+    var allowed: bool=show_feedback and _feedback.get("id")==_selected.get("id") and _feedback.get("can_rate")==true
+    for control in [_rating_label,_rating_refresh,_rating_choice,_rate,_reason_choice,_report]:
+        control.visible=show_feedback
+    _rating_refresh.disabled=not online or not show_feedback
+    _rating_choice.disabled=not online or not allowed
+    _reason_choice.disabled=not online or not allowed
+    _rate.disabled=not online or not allowed
+    _report.disabled=not online or not allowed
+    if _feedback.is_empty():
+        _rating_label.text="Consulta la valoración del mapa."
+    elif int(_feedback["count"])==0:
+        _rating_label.text="Sin valoraciones todavía."
+    else:
+        _rating_label.text="%.1f / 5 · %d votos" % [float(_feedback["total"])/float(_feedback["count"]),int(_feedback["count"])]
+    if not _feedback.is_empty() and not allowed:
+        _rating_label.text+=" · No puedes valorar este mapa."
     _withdraw.visible=_kind=="own"
     _withdraw.disabled=not online or not chosen or _selected.get("status","") not in ["pending","approved"]
     _starter.visible=_kind=="offline"
@@ -313,6 +360,10 @@ func _sent(ok: bool) -> void:
 func _download_selected() -> void:
     if _kind=="catalogue" and not _selected.is_empty():
         _sent(_session.download_workshop_map(_selected["id"]))
+
+func _fetch_rating() -> void:
+    if _kind=="catalogue" and not _selected.is_empty() and not _rating_refresh.disabled:
+        _sent(_session.workshop_rating(_selected["id"]))
 
 func _prepare_battle() -> void:
     if _kind!="offline" or _selected.is_empty():
@@ -346,6 +397,16 @@ func _ask(action: String) -> void:
             return
         _pending={"action":action,"id":_selected["id"],"generation":_generation}
         _confirm.dialog_text="Retirar esta publicación del catálogo. Las copias ya descargadas pueden seguir existiendo."
+    elif action=="rate" or action=="report":
+        if _selected.is_empty() or (action=="rate" and _rate.disabled) or (action=="report" and _report.disabled):
+            return
+        _pending={"action":action,"id":_selected["id"],"generation":_generation}
+        if action=="rate":
+            _pending["rating"]=_rating_choice.get_selected_id()
+            _confirm.dialog_text="Guardar tu valoración de %d / 5. Puedes modificarla después." % _pending["rating"]
+        else:
+            _pending["reason"]=["inappropriate_title","copied_content","unplayable","other"][_reason_choice.selected]
+            _confirm.dialog_text="Enviar un reporte privado a moderación. No se retirará automáticamente el mapa."
     elif action=="remove":
         if _remove.disabled or _selected.is_empty():
             return
@@ -376,6 +437,13 @@ func _confirm_action() -> void:
             _sent(not _last_submission.is_empty() and _session.submit_workshop_map(_last_submission,document))
         "withdraw":
             _sent(_session.withdraw_workshop_map(id))
+        "rate","report":
+            if _kind!="catalogue" or _selected.get("id")!=id or _feedback.get("id")!=id or _feedback.get("can_rate")!=true or not _session.has_session() or _session.busy():
+                return
+            if pending["action"]=="rate":
+                _sent(_session.rate_workshop_map(id,int(pending["rating"])))
+            else:
+                _sent(_session.report_workshop_map(id,pending["reason"]))
         "remove":
             var removed: bool=_session.remove_offline_map(id)
             _status.text="Descarga eliminada." if removed else "No se pudo eliminar la descarga."
@@ -385,7 +453,9 @@ func _result(operation: String, reply: Dictionary) -> void:
     if not operation.begins_with("workshop_"):
         return
     if reply.get("ok")!=true:
-        var messages := {"unauthorized":"Sesión caducada. Vuelve a iniciar sesión.","rate_limited":"Demasiadas solicitudes. Inténtalo más tarde.","submission_limit":"Límite de envíos alcanzado.","invalid_map":"El mapa no supera la validación.","submission_conflict":"El identificador del envío ya se utilizó.","invalid_response":"Respuesta o almacenamiento no válido.","unavailable":"Contenido no disponible.","busy":"Servidor ocupado.","transport_error":"Conexión interrumpida. Consulta tus publicaciones antes de repetir un envío."}
+        if operation in ["workshop_rating","workshop_rate"]:
+            _feedback={}
+        var messages := {"unauthorized":"Sesión caducada. Vuelve a iniciar sesión.","rate_limited":"Demasiadas solicitudes. Inténtalo más tarde.","submission_limit":"Límite de envíos alcanzado.","feedback_limit":"Límite de valoraciones o reportes alcanzado.","invalid_map":"El mapa no supera la validación.","submission_conflict":"El identificador del envío ya se utilizó.","invalid_response":"Respuesta o almacenamiento no válido.","unavailable":"Contenido no disponible.","busy":"Servidor ocupado.","transport_error":"Conexión interrumpida. Consulta tus publicaciones antes de repetir un envío."}
         _status.text=messages.get(reply.get("code",""),"No se pudo completar la operación.")
     else:
         match operation:
@@ -395,6 +465,16 @@ func _result(operation: String, reply: Dictionary) -> void:
                 _status.text="Envío registrado: "+STATES.get(reply["status"],"")+". Actualiza tus publicaciones."
             "workshop_withdraw":
                 _status.text="Publicación retirada. Actualiza el listado."
+            "workshop_rating","workshop_rate":
+                if _kind=="catalogue" and reply.get("id")==_selected.get("id"):
+                    _feedback=reply.duplicate(true)
+                    if reply["own_rating"]!=null:
+                        _rating_choice.select(int(reply["own_rating"])-1)
+                    else:
+                        _rating_choice.select(4)
+                    _status.text="Valoración guardada." if operation=="workshop_rate" else "Valoración actualizada."
+            "workshop_report":
+                _status.text="Reporte recibido por moderación."
             "workshop_download":
                 _status.text="Mapa verificado y guardado en Descargas offline."
             _:
