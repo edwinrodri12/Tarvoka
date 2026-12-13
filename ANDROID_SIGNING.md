@@ -586,3 +586,48 @@ La compatibilidad de metadatos, el éxito del pipeline y la verificación de
 firma no prueban por sí solos que Android acepte la actualización ni que
 se conserven los datos. No marcar estos requisitos como aprobados hasta
 contar con evidencia física.
+
+
+### Godot 4.6.3 isolated value parity — 13 December 2026
+
+Original trial 1ff7575f, run 49084582833, job 150987003056:
+official desktop engine 4.6.3.stable.official.7d41c59c4 imported the
+checkout successfully; native menu, active battle (three legal turns),
+and pending orders (two moves, cancellation, cold reset) all passed.
+The original comparator correctly reported unequal JSON serialization
+and the workflow remains FAIL. No Android templates were downloaded.
+
+Artifact 16664471734 (20 entries, CRC intact) independently downloaded,
+ZIP SHA-256 7de61b29d781ba4b0d623cd84cb0e677b01afdf1d80a36f4de615a85f6f17c51
+matches CI. Source baseline cef08e84cf20ccce8f844040545781ac9181d129;
+trial checkout 1ff7575f61c8687f5bad3f49da4caa650072834f.
+Tracked-change report and production-source patch both empty.
+Raw baseline/candidate SHA-256:
+- battle: 1f244a0e790bed5bdb35c74e99b5100269e8cba9d89425804efdf92504d290d5 /
+  5e126a963b41c81b53554c74813fa37749a1c42249a0c4ca22ccffc9f9ab3aae
+- pending: a56c4180388b739c6bec6ad6b128095cc390fcfe3da37e0e173df6c55b4e67f6 /
+  144519290f49a3096843f9a7335703487cb1bc6b9f184f3c2f55204f417bb37f
+
+Independent recursive Decimal comparison of all fields found exactly
+248 integer-to-decimal spelling differences (143 battle, 105 pending),
+689 unchanged scalar values and zero other differences. All 22 normalized
+and rounded physical touch coordinates unchanged. No numeric tolerance
+or boolean/string coercion. The new comparator in this isolated branch
+reports schema 2, explicit conversion counts per state, raw hashes,
+and exact_bytes=false. It accepts only forward int-to-Decimal equality
+for integers with absolute value < 2^53 and rejects negative-zero
+conversion, unsafe integers, fractional drift and changed structure.
+Six unittest methods (three new) pass in Python and Python -O.
+The local artifact replay passes all seven game-state values and 22 taps:
+battle counts 38/35/35/35; pending 35/35/35. No claim of byte-identical
+saves or cross-engine save migration.
+
+Code commit 6a36ccf6ec3a805e6fc0fab2ba2475b559d9ddd6 and test commit
+8e58c79f9a2be80ae9769ce8eb1a4648c13d6f52. Local git blob hashes
+3c12ef94fd98e574452843ba2e1bf7d3cf1813ea and
+6dbc84cc7546abf68c2a3cb76ac7d95bac635560.
+Original trial branch and CI failure preserved. No production engine
+upgrade and no new CI started. Next independent gate: prove actual
+4.3 save files load and resume on 4.6.3, then test Android API36/16 KiB
+export and runtime if appropriate; compare against native 4.3 backport.
+Do not assume all saved data or gameplay scenarios are equivalent.
