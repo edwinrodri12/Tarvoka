@@ -13,6 +13,21 @@ on:
       - 'scripts/ui/Main.gd'
       - 'scripts/ui/HomeMenu.gd'
       - 'scripts/ui/SettingsHomeScreen.gd'
+      - 'scenes/Main.tscn'
+      - 'scripts/ui/TouchBoard.gd'
+      - 'scripts/ui/CreditsHomeScreen.gd'
+      - 'scripts/ui/StoryChapterMenu.gd'
+      - 'scripts/ui/SavedMatchesMenu.gd'
+      - 'scripts/ui/SkirmishSetup.gd'
+      - 'scripts/ui/FactionSelection.gd'
+      - 'scripts/ui/ArsenalHomeScreen.gd'
+      - 'scripts/ui/DisplayPreferences.gd'
+      - 'scripts/core/SaveStore.gd'
+      - 'tests/test_official_brand_menus.gd'
+      - 'tests/helpers/**'
+      - 'tools/run_isolated_godot_qa.py'
+      - 'tools/export_unit_atlas.gd'
+      - 'tools/audit_android_studio_boundary.py'
       - 'project.godot'
       - 'export_presets.cfg'
   workflow_dispatch:
@@ -65,7 +80,7 @@ jobs:
           set -euo pipefail
           mkdir -p build artifacts/android_playable
           git rev-parse HEAD > artifacts/android_playable/source_commit.txt
-          sha256sum project.godot scenes/Main.tscn scripts/ui/Main.gd > artifacts/android_playable/main-source.sha256
+          sha256sum project.godot scenes/Main.tscn scripts/ui/Main.gd scripts/ui/TouchBoard.gd scripts/ui/HomeMenu.gd scripts/ui/SettingsHomeScreen.gd scripts/core/SaveStore.gd tests/test_official_brand_menus.gd tools/run_isolated_godot_qa.py > artifacts/android_playable/main-source.sha256
           python3 - <<'PY'
           from pathlib import Path
           p = Path("export_presets.cfg")
@@ -87,6 +102,13 @@ jobs:
           timeout 120s "$ENGINE" --headless --path . --script res://tools/export_unit_atlas.gd
           timeout 300s "$ENGINE" --headless --editor --path . --import --quit 2>&1 | tee artifacts/android_playable/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' artifacts/android_playable/import.log; then exit 1; fi
+          # The native menu suite requires a disposable profile and exact stdout receipts.
+          MENU_TEST=tests/test_official_brand_menus.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$ENGINE" --timeout 150 \
+            --require-receipt "$MENU_TEST" 'PASS opaque navigation visibility: eight full-screen menus suppress tactical layout, overlapping visibility and battle command routes preserved' \
+            --require-receipt "$MENU_TEST" 'PASS official menus profile isolation: production slots confined to temporary player data' \
+            --require-receipt "$MENU_TEST" 'PASS official brand home and save selection: fictional planet icon, functional routes, live scenario preview and safe slots' \
+            "$MENU_TEST" 2>&1 | tee artifacts/android_playable/opaque-navigation-headless.log
           APK=build/TARVOKA-playable-emulator-qa.apk
           timeout 300s "$ENGINE" --headless --path . --export-debug Android "$APK" 2>&1 | tee artifacts/android_playable/export.log
           if grep -E 'ERROR:|Assertion failed|Parse Error:' artifacts/android_playable/export.log; then exit 1; fi
@@ -104,7 +126,7 @@ jobs:
           set -euo pipefail
           mkdir -p lifecycle-input
           cp build/TARVOKA-playable-emulator-qa.apk lifecycle-input/
-          cp artifacts/android_playable/source_commit.txt lifecycle-input/
+          cp artifacts/android_playable/{source_commit.txt,main-source.sha256} lifecycle-input/
           (cd lifecycle-input && sha256sum TARVOKA-playable-emulator-qa.apk > apk.sha256)
       - uses: actions/upload-artifact@v4
         with:
@@ -145,8 +167,9 @@ jobs:
           mkdir -p build artifacts/android_playable
           (cd lifecycle-input && sha256sum --check apk.sha256)
           test "$(cat lifecycle-input/source_commit.txt)" = "$(git rev-parse HEAD)"
+          sha256sum --check lifecycle-input/main-source.sha256
           cp lifecycle-input/TARVOKA-playable-emulator-qa.apk build/
-          cp lifecycle-input/{apk.sha256,source_commit.txt} artifacts/android_playable/
+          cp lifecycle-input/{apk.sha256,source_commit.txt,main-source.sha256} artifacts/android_playable/
           python3 -m pip install Pillow==11.3.0
           test -e /dev/kvm
           sudo chmod 666 /dev/kvm
