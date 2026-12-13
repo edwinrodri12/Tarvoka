@@ -4,6 +4,19 @@ const LATCH_OUT:String="res://build/qa/a08-wing-latch-geometry"
 const LATCH_PATHS:Array[String]=["Airframe/Wing_-1/V110_AccessCatchFront","Airframe/Wing_-1/V110_AccessCatchRear","Airframe/Wing_1/V110_AccessCatchFront","Airframe/Wing_1/V110_AccessCatchRear"]
 const LATCH_MACROS:Array[String]=["left_front","left_rear","right_front","right_rear"]
 
+func readback_fixtures()->void:
+    var a:=Vector3(0,0,0)
+    var b:=Vector3(1,0,0)
+    var c:=Vector3(0,1,0)
+    var d:=Vector3(0,0,1)
+    var source:=PackedVector3Array([a,b,c,a,c,d])
+    check(Latch._readback_matches(source,source),"exact face readback")
+    check(Latch._readback_matches(source,PackedVector3Array([c,d,a,b,c,a])),"reordered cyclic faces")
+    check(not Latch._readback_matches(source,PackedVector3Array([a,c,b,a,c,d])),"reversed winding rejected")
+    check(not Latch._readback_matches(source,PackedVector3Array([a,b,c,a,b,c])),"duplicate replacing face rejected")
+    check(not Latch._readback_matches(source,PackedVector3Array([a,b,c])),"missing face rejected")
+    check(not Latch._readback_matches(source,PackedVector3Array([a,b,c,a,c,d+Vector3(0.0001,0,0)])),"altered position rejected")
+
 func latch_proof(p:Dictionary)->void:
     check(p.get("triangles_added")==256 and p.get("mesh_delta")==0 and p.get("material_delta")==0 and p.get("texture_delta")==0,"exact geometry only")
     var rows:Array=p.get("latches",[])
@@ -131,6 +144,7 @@ func latch_macros(studio:Control,model:Node3D,tag:String,folder:String)->Diction
 func _run()->void:
     var folder:String=ProjectSettings.globalize_path(LATCH_OUT)
     check(DirAccess.make_dir_recursive_absolute(folder)==OK,"output")
+    readback_fixtures()
     var variants:=latch_variants()
     check(variants.size()==27,"all variants")
     root.size=Vector2i(1280,720)
