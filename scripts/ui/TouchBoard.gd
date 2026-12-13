@@ -25,6 +25,7 @@ const Weather = preload("res://scripts/core/Weather.gd")
 const WeatherPainter = preload("res://scripts/ui/WeatherPainter.gd")
 const BattleVFX = preload("res://scripts/ui/BattleVFX.gd")
 const SfxPlayer = preload("res://scripts/audio/SfxPlayerV1.gd")
+const SfxMixer = preload("res://scripts/audio/SfxMixerV1.gd")
 var _sfx: Node
 # One audio owner for the live board and its optional 3D presentation.
 var _sfx_3d_owner: WeakRef
@@ -835,26 +836,31 @@ func release_sfx_3d_owner(owner: Control) -> void:
 func _route_sfx_receipt(receipt: Dictionary) -> void:
     if _ai_running and not ai_detailed:
         return
-    if not is_instance_valid(_sfx):
+    if not is_instance_valid(_sfx) or SfxMixer.bus_muted(SfxMixer.SFX):
         return
     if _sfx_live_3d():
         # Only same-turn confirmed, already public receipts can be claimed.
         # Stamp the mixer scope so a pause/resume before deferred delivery
         # cannot resurrect events from the old view or local-player turn.
         var epoch: int=_sfx.scope_epoch()
+        var generation: int=SfxMixer.mute_generation(SfxMixer.SFX)
         var owner: Variant=_sfx_3d_owner.get_ref()
         if _sfx_3d_receipts.size()>=24:
             _flush_sfx_receipts()
-        if not _sfx_live_3d() or _sfx_3d_owner.get_ref()!=owner or _sfx.scope_epoch()!=epoch:
+        if not _sfx_live_3d() or _sfx_3d_owner.get_ref()!=owner or _sfx.scope_epoch()!=epoch or SfxMixer.bus_muted(SfxMixer.SFX) or SfxMixer.mute_generation(SfxMixer.SFX)!=generation:
             return
         var public_receipt: Dictionary=receipt.duplicate()
         public_receipt["sfx_epoch"]=epoch
+        public_receipt["sfx_generation"]=generation
         _sfx_3d_receipts.append(public_receipt)
         if not _sfx_flush_scheduled:
             _sfx_flush_scheduled=true
             _flush_sfx_receipts.call_deferred()
     elif is_visible_in_tree():
         _play_sfx_receipt(receipt)
+
+func _sfx_receipt_current(receipt: Dictionary) -> bool:
+    return is_instance_valid(_sfx) and int(receipt.get("sfx_epoch",-1))==_sfx.scope_epoch() and not SfxMixer.bus_muted(SfxMixer.SFX) and int(receipt.get("sfx_generation",-1))==SfxMixer.mute_generation(SfxMixer.SFX)
 
 func claim_native_sfx(owner: Control, unit_id: String, kind: String, role: String, payload_impact: bool=false) -> Node:
     if not _sfx_live_3d() or _sfx_3d_owner.get_ref()!=owner or not is_instance_valid(_sfx):
@@ -865,7 +871,7 @@ func claim_native_sfx(owner: Control, unit_id: String, kind: String, role: Strin
         return null
     for i in range(_sfx_3d_receipts.size()-1,-1,-1):
         var receipt: Dictionary=_sfx_3d_receipts[i]
-        if int(receipt.get("sfx_epoch",-1))!=_sfx.scope_epoch():
+        if not _sfx_receipt_current(receipt):
             continue
         if receipt.get("id")==unit_id and receipt.get("kind")==kind and receipt.get("role")==role and not bool(receipt.get("native",false)):
             receipt["native"]=true
@@ -884,7 +890,7 @@ func claim_native_counter_sfx(owner: Control, unit_id: String, role: String) -> 
         return null
     for i in range(_sfx_3d_receipts.size()-1,-1,-1):
         var receipt: Dictionary=_sfx_3d_receipts[i]
-        if int(receipt.get("sfx_epoch",-1))!=_sfx.scope_epoch() or receipt.get("kind")!="attack":
+        if not _sfx_receipt_current(receipt) or receipt.get("kind")!="attack":
             continue
         var effect: Dictionary=receipt["effect"]
         var origin: Vector2i=effect.get("origin",Vector2i(-1,-1))
@@ -909,7 +915,7 @@ func claim_native_hit(owner: Control, unit_id: String, role: String) -> Dictiona
         return {}
     for i in range(_sfx_3d_receipts.size()-1,-1,-1):
         var receipt: Dictionary=_sfx_3d_receipts[i]
-        if int(receipt.get("sfx_epoch",-1))!=_sfx.scope_epoch():
+        if not _sfx_receipt_current(receipt):
             continue
         if receipt.get("kind")!="attack":
             continue
@@ -934,7 +940,7 @@ func claim_native_wreck(owner: Control, unit_id: String, role: String) -> Node:
         return null
     for i in range(_sfx_3d_receipts.size()-1,-1,-1):
         var receipt: Dictionary=_sfx_3d_receipts[i]
-        if int(receipt.get("sfx_epoch",-1))!=_sfx.scope_epoch():
+        if not _sfx_receipt_current(receipt):
             continue
         if receipt.get("kind")!="attack":
             continue
@@ -978,7 +984,7 @@ func _flush_sfx_receipts() -> void:
     for receipt in batch:
         if not _sfx_live_3d() or _sfx_3d_owner.get_ref()!=owner or _sfx.scope_epoch()!=epoch:
             return
-        if int(receipt.get("sfx_epoch",-1))==epoch:
+        if _sfx_receipt_current(receipt):
             _play_sfx_receipt(receipt)
 
 func _record_move_effect(before: Dictionary, after: Dictionary, unit_id: String) -> void:

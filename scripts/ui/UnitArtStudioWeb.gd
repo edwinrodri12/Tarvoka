@@ -12,9 +12,11 @@ const TankRig = preload("res://scripts/ui/TankVisualRig3D.gd")
 const StudioSfxPlayer = preload("res://scripts/audio/SfxPlayerV1.gd")
 const StudioSfxClock = preload("res://scripts/audio/SfxRigClockV1.gd")
 const StudioSfxLease = preload("res://scripts/audio/SfxNativeLeaseV1.gd")
+const StudioSfxMixer = preload("res://scripts/audio/SfxMixerV1.gd")
 var _studio_sfx_player: Node
 var _studio_sfx_clock := StudioSfxClock.new()
 var _studio_sfx_epoch: int=-1
+var _studio_sfx_generation: int=-1
 var _studio_fire_lease:=StudioSfxLease.new()
 var _studio_fire_path:=NodePath()
 var _studio_fire_model: WeakRef
@@ -57,28 +59,37 @@ func _sfx_preview_begin(role: String, kind: String, seconds: float) -> void:
     _sfx_preview_clear_fire()
     _studio_sfx_player.stop_all()
     _studio_sfx_epoch=_studio_sfx_player.scope_epoch()
+    _studio_sfx_generation=StudioSfxMixer.mute_generation(StudioSfxMixer.SFX)
+    _studio_sfx_clock.cancel()
+    if StudioSfxMixer.bus_muted(StudioSfxMixer.SFX):
+        _studio_sfx_generation=-1
+        return
     _studio_sfx_clock.begin(role,kind,seconds)
     _sfx_preview_tick(0.0)
 
 func _sfx_preview_tick(progress: float) -> void:
     if not is_instance_valid(_studio_sfx_player):
         return
-    if not is_visible_in_tree() or _studio_sfx_player.scope_epoch()!=_studio_sfx_epoch:
+    if not _sfx_preview_scope_current():
         _studio_sfx_clock.cancel()
         _sfx_preview_clear_fire()
         return
     var epoch: int=_studio_sfx_epoch
+    var generation: int=_studio_sfx_generation
     for event in _studio_sfx_clock.advance(progress):
         _studio_sfx_player.play_cue(str(event["cue"]),float(event["gain"]),float(event.get("seconds",0.0)))
-        if not is_instance_valid(_studio_sfx_player) or _studio_sfx_epoch!=epoch or _studio_sfx_player.scope_epoch()!=epoch or not is_visible_in_tree():
+        if _studio_sfx_epoch!=epoch or _studio_sfx_generation!=generation or not _sfx_preview_scope_current():
             return
     _sfx_preview_fire_tick(progress)
+
+func _sfx_preview_scope_current() -> bool:
+    return is_instance_valid(_studio_sfx_player) and is_visible_in_tree() and _studio_sfx_player.scope_epoch()==_studio_sfx_epoch and not StudioSfxMixer.bus_muted(StudioSfxMixer.SFX) and StudioSfxMixer.mute_generation(StudioSfxMixer.SFX)==_studio_sfx_generation
 
 # Cache the exact flame node once per action, not a recursive scan per frame.
 # Use the same lease as tactical destruction; role/model changes invalidate it.
 func _sfx_preview_bind_fire(flame_name: String,first_phase: float) -> void:
     _sfx_preview_clear_fire()
-    if not is_instance_valid(model_root) or not is_instance_valid(_studio_sfx_player):
+    if not is_instance_valid(model_root) or not _sfx_preview_scope_current():
         return
     var flame:=model_root.find_child(flame_name,true,false) as Node3D
     if flame==null or not _studio_fire_lease.bind(_studio_sfx_player,self):
@@ -105,6 +116,7 @@ func _sfx_preview_clear_fire() -> void:
 func _sfx_preview_cancel() -> void:
     _sfx_preview_clear_fire()
     _studio_sfx_epoch=-1
+    _studio_sfx_generation=-1
     _studio_sfx_clock.cancel()
     if is_instance_valid(_studio_sfx_player):
         _studio_sfx_player.stop_all()

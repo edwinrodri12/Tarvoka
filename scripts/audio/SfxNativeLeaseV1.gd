@@ -1,29 +1,33 @@
 extends RefCounted
 class_name TarvokaSfxNativeLeaseV1
 
+const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
+
 # One action's temporary reference to the board-owned mixer. Never creates
 # another player, reads hidden state or lets one controller stop all voices.
 var _player: WeakRef
 var _owner: WeakRef
 var _loop: Dictionary={}
 var _epoch: int=-1
+var _effects_generation: int=-1
 var _fired:=false
 var _fire_started:=false
 var _revision: int=0
 
 func bind(audio: Node, owner: Control) -> bool:
     cancel()
-    if not is_instance_valid(audio) or not is_instance_valid(owner) or not owner.is_visible_in_tree():
+    if not is_instance_valid(audio) or not is_instance_valid(owner) or not owner.is_visible_in_tree() or Mixer.bus_muted(Mixer.SFX):
         return false
     _player=weakref(audio)
     _owner=weakref(owner)
     _epoch=audio.scope_epoch()
+    _effects_generation=Mixer.mute_generation(Mixer.SFX)
     return true
 
 func live() -> bool:
     var audio: Variant=_player.get_ref() if _player!=null else null
     var owner: Variant=_owner.get_ref() if _owner!=null else null
-    if not is_instance_valid(audio) or not is_instance_valid(owner) or not owner.is_visible_in_tree() or audio.scope_epoch()!=_epoch:
+    if not is_instance_valid(audio) or not is_instance_valid(owner) or not owner.is_visible_in_tree() or audio.scope_epoch()!=_epoch or Mixer.bus_muted(Mixer.SFX) or Mixer.mute_generation(Mixer.SFX)!=_effects_generation:
         cancel()
         return false
     return true
@@ -92,6 +96,7 @@ func cancel() -> void:
     _player=null
     _owner=null
     _epoch=-1
+    _effects_generation=-1
     _fired=false
     _fire_started=false
 
