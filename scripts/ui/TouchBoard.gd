@@ -873,6 +873,31 @@ func claim_native_sfx(owner: Control, unit_id: String, kind: String, role: Strin
             return _sfx
     return null
 
+# A counter-launch belongs to the defender, not the primary attacker.
+# Only an exact same-epoch public exchange with confirmed reverse HP loss
+# may suppress the existing generic counter report. M02 is the first rig
+# to claim its separate visual counter action.
+func claim_native_counter_sfx(owner: Control, unit_id: String, role: String) -> Node:
+    if not _sfx_live_3d() or _sfx_3d_owner.get_ref()!=owner or not is_instance_valid(_sfx):
+        return null
+    if unit_id.is_empty() or role!="missile_boat":
+        return null
+    for i in range(_sfx_3d_receipts.size()-1,-1,-1):
+        var receipt: Dictionary=_sfx_3d_receipts[i]
+        if int(receipt.get("sfx_epoch",-1))!=_sfx.scope_epoch() or receipt.get("kind")!="attack":
+            continue
+        var effect: Dictionary=receipt["effect"]
+        var origin: Vector2i=effect.get("origin",Vector2i(-1,-1))
+        var target: Vector2i=effect.get("target",Vector2i(-1,-1))
+        if origin.x<0 or origin.y<0 or target.x<0 or target.y<0 or origin==target or str(receipt.get("id","")).is_empty() or receipt.get("id")==unit_id:
+            continue
+        if bool(effect.get("structure",false)) or bool(effect.get("destroyed",false)) or bool(effect.get("consumed",false)) or int(effect.get("counter_damage",0))<=0:
+            continue
+        if receipt.get("target_id")==unit_id and effect.get("defender_role")==role and not bool(receipt.get("native_counter_attack",false)):
+            receipt["native_counter_attack"]=true
+            return _sfx
+    return null
+
 # Native surviving hits own only their exact public participant's impact.
 # A08's primary payload remains separate; counter reactions are independent.
 func claim_native_hit(owner: Control, unit_id: String, role: String) -> Dictionary:
@@ -933,7 +958,7 @@ func _play_sfx_receipt(receipt: Dictionary) -> void:
         var native: bool=bool(receipt.get("native",false))
         var payload: bool=bool(receipt.get("payload_impact",false))
         var impact_delay: float=0.55 if payload else (0.40 if native and receipt.get("role")=="missile_boat" else (0.38 if native and receipt.get("role")=="mlrs" else (0.28 if native and receipt.get("role") in ["fighter","corvette"] else 0.16)))
-        _sfx.play_receipt(receipt["effect"],native,impact_delay,payload or bool(receipt.get("native_target",false)),bool(receipt.get("native_wreck",false)),bool(receipt.get("native_counter_wreck",false)),bool(receipt.get("native_counter_hit",false)))
+        _sfx.play_receipt(receipt["effect"],native,impact_delay,payload or bool(receipt.get("native_target",false)),bool(receipt.get("native_wreck",false)),bool(receipt.get("native_counter_wreck",false)),bool(receipt.get("native_counter_hit",false)),bool(receipt.get("native_counter_attack",false)))
 
 func _play_public_action_sfx(cue: String) -> void:
     # Only call after an actual successful human action, not preview or rejection.

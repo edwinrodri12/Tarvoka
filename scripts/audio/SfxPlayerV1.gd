@@ -233,7 +233,7 @@ static func public_impact_cue(effect: Dictionary) -> String:
 
 # Only already visibility-filtered presentation records may reach here.
 # Hidden origins never reveal weapon type, identity, counterfire or position.
-func play_receipt(effect: Dictionary, native_attack: bool=false, impact_delay: float=0.16, native_impact: bool=false, native_wreck: bool=false, native_counter_wreck: bool=false, native_counter_hit: bool=false) -> void:
+func play_receipt(effect: Dictionary, native_attack: bool=false, impact_delay: float=0.16, native_impact: bool=false, native_wreck: bool=false, native_counter_wreck: bool=false, native_counter_hit: bool=false, native_counter_attack: bool=false) -> void:
     var origin: Vector2i=effect.get("origin",Vector2i(-1,-1))
     var epoch: int=_scope_epoch
     var attacker: String=str(effect.get("attacker_role",""))
@@ -261,17 +261,25 @@ func play_receipt(effect: Dictionary, native_attack: bool=false, impact_delay: f
         if not native_impact:
             enqueue(hit,impact_delay,-12.0)
     if origin.x>=0 and int(effect.get("counter_damage",0))>0:
-        enqueue(Profiles.cue(defender,"attack"),impact_delay+0.16,-14.0)
+        # Only M02 has a separately claimed native counter-launch. Its
+        # impact animation (0.55s) precedes the counter flash (0.30*0.95s).
+        # Keep unclaimed reverse damage audible after the nominal flash.
+        var native_reverse: bool=native_counter_attack and defender=="missile_boat" and not bool(effect.get("destroyed",false)) and not bool(effect.get("consumed",false)) and not bool(effect.get("structure",false))
+        var reverse_hit_delay: float=impact_delay+0.30
+        if native_reverse:
+            reverse_hit_delay=maxf(reverse_hit_delay,1.0)
+        else:
+            enqueue(Profiles.cue(defender,"attack"),impact_delay+0.16,-14.0)
         # Both endpoints are public here; reverse the roles for material/weapon
         # selection. Native wreck ownership replaces only the destruction tail.
         var counter_hit: String=public_impact_cue({"origin":origin,"attacker_role":defender,"defender_role":attacker})
         if not native_counter_hit:
-            enqueue(counter_hit,impact_delay+0.30,-18.0)
+            enqueue(counter_hit,reverse_hit_delay,-18.0)
         if bool(effect.get("counter_destroyed",false)) and not bool(effect.get("consumed",false)) and not native_counter_wreck:
             var counter_wreck: String=Profiles.cue(attacker,"destroy")
             if counter_wreck.is_empty(): counter_wreck="body_fall"
             if counter_wreck!=counter_hit:
-                enqueue(counter_wreck,impact_delay+0.42,-17.0)
+                enqueue(counter_wreck,reverse_hit_delay+0.12,-17.0)
 
 static func movement_cue(role: String, weather: String, terrain: String="", biome: String="temperate") -> String:
     var move: String=Profiles.cue(role,"move")

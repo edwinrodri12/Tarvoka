@@ -1600,9 +1600,12 @@ func _play_m02_effects(effects: Dictionary) -> void:
             var kind: String=str(action.get("kind",""))
             if kind=="impact":
                 _claim_target_audio(actions,id,"missile_boat")
-            # Generic public counterfire remains authoritative until its own
-            # separate native receipt exists. Never claim the primary twice.
-            elif not bool(action.get("counter",false)) and _live_board.has_method("claim_native_sfx"):
+            elif bool(action.get("counter",false)):
+                if _live_board.has_method("claim_native_counter_sfx"):
+                    var counter_audio: Node=_live_board.call("claim_native_counter_sfx",self,id,"missile_boat") as Node
+                    if is_instance_valid(counter_audio):
+                        actions.call("bind_confirmed_sfx",id,kind,counter_audio,self)
+            elif _live_board.has_method("claim_native_sfx"):
                 var audio: Node=_live_board.call("claim_native_sfx",self,id,kind,"missile_boat") as Node
                 if is_instance_valid(audio):
                     actions.call("bind_confirmed_sfx",id,kind,audio,self)
