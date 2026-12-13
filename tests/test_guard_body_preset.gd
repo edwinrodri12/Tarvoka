@@ -25,6 +25,59 @@ func _preset_pbr_labels()->Array[String]:
         for label in group:labels.append(label)
     return labels
 
+func _preset_body_state(actor:Node3D,labels:Array[String])->Dictionary:
+    var names:Array[String]=labels.duplicate()
+    for group in [Lower.PIECES.keys(),Knee.PIECES,Toe.PIECES]:
+        for label in group:
+            if not names.has(label):names.append(label)
+    var all_parts:Dictionary=_state(actor)
+    var result:Dictionary={}
+    for label in names:
+        var p:MeshInstance3D=actor.find_child(label,true,false) as MeshInstance3D
+        if not is_instance_valid(p):return {}
+        var path:String=str(actor.get_path_to(p))
+        if not all_parts.has(path):return {}
+        result[path]=all_parts[path]
+    return result
+
+func _preset_lifecycle(studio:Control,labels:Array[String])->Dictionary:
+    var actor:Node3D=studio.model_root
+    var id:int=actor.get_instance_id()
+    check(_press_equipment(studio,"Cuerpo completo · acabado") and Preset.mask(actor)==Preset.FULL,"lifecycle preset on")
+    var body:Dictionary=_preset_body_state(actor,labels)
+    var metadata:Dictionary=_meta(actor)
+    var head_steps:int=0
+    for variant in [0,1,2]:
+        var changed:bool=studio.call("_guard_grip_compare",true,true,true,true,true,true,variant)
+        var exact:bool=changed and studio.model_root==actor and Preset.mask(actor)==Preset.FULL and not body.is_empty() and _preset_body_state(actor,labels)==body and _meta(actor)==metadata
+        check(exact,"facial variant preserves body bank "+str(variant))
+        if exact:head_steps+=1
+    var active_receipt:Dictionary=studio.call("_guard_web_controls_snapshot").get("last_body_preset_selection",{})
+    check(active_receipt.get("actor")==str(id) and active_receipt.get("accepted")==true,"active receipt owner")
+    # A real faction selection rebuilds the inspection model. Old banks must
+    # not migrate to a different palette or imply the preset is still active.
+    var faction:int=(int(studio.get("_faction"))+1)%8
+    studio.call("_on_faction",faction)
+    var replacement:Node3D=studio.model_root
+    var snap:Dictionary=studio.call("_guard_web_controls_snapshot")
+    var faction_ok:bool=replacement.get_instance_id()!=id and Preset.mask(replacement)==0 and _meta(replacement).is_empty() and snap.get("last_body_preset_selection",{}).is_empty() and snap.get("last_arm_textile_selection",{}).is_empty() and snap.get("body_preset",{}).get("actor")==str(replacement.get_instance_id())
+    check(faction_ok,"new faction has no stale preset bank or receipt")
+    var new_base:Dictionary=_state(replacement)
+    check(_press_equipment(studio,"Cuerpo completo · acabado") and Preset.mask(replacement)==Preset.FULL,"new faction preset")
+    var fresh:Dictionary=studio.call("_guard_web_controls_snapshot").get("last_body_preset_selection",{})
+    check(fresh.get("actor")==str(replacement.get_instance_id()) and int(fresh.get("serial",-1))>int(active_receipt.get("serial",-1)),"new owner, monotonic receipt")
+    check(_press_equipment(studio,"Cuerpo completo · acabado") and _state(replacement)==new_base,"new faction exact restore")
+    check(_press_equipment(studio,"Cuerpo completo · acabado"),"activate before LOD change")
+    studio.call("_infantry_review_lod",13)
+    var detail:Node3D=studio.model_root
+    snap=studio.call("_guard_web_controls_snapshot")
+    var lod_ok:bool=detail!=replacement and Preset.mask(detail)==0 and _meta(detail).is_empty() and not Preset.toggle(detail) and snap.get("last_body_preset_selection",{}).is_empty() and snap.get("body_preset",{}).get("available")==false
+    check(lod_ok,"LOD13 excludes inspection preset and clears receipt")
+    studio.call("_display_role","infantry_engineer")
+    var role_ok:bool=studio.call("_guard_web_controls_snapshot").is_empty() and not Preset.toggle(studio.model_root)
+    check(role_ok,"specialist isolated after Guard selection")
+    return {"head_steps":head_steps,"faction_reset":faction_ok,"lod_reset":lod_ok,"role_isolation":role_ok}
+
 func _preset_budget_valid(receipt:Dictionary)->bool:
     return not receipt.is_empty() and receipt.get("atlases",[]).size()==13 and receipt.get("textures",[]).size()==39 and receipt.get("bytes")==1987895
 
@@ -184,11 +237,16 @@ func _run()->void:
     check(studio.call("_guard_web_controls_snapshot").get("buttons",{}).get("body_preset",{}).get("label_fits")==true,"mobile label")
     check(_press_equipment(studio,"Cuerpo completo · acabado") and Preset.mask(actor)==Preset.FULL,"mobile full preset")
     check(_press_equipment(studio,"Cuerpo completo · acabado") and Preset.mask(actor)==0,"mobile restore")
+    root.size=Vector2i(1280,720)
+    await process_frame
+    await process_frame
+    studio.set_process(false)
+    var lifecycle:Dictionary=_preset_lifecycle(studio,labels)
     studio.free()
     var file:FileAccess=FileAccess.open(PRESET_OUT+"/receipt.json",FileAccess.WRITE)
     if file==null:check(false,"receipt")
     else:
-        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"paired":paired,"failures":failures,"native_button":true},"  "))
+        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"paired":paired,"lifecycle":lifecycle,"failures":failures,"native_button":true},"  "))
         file.close()
     if failures==0:print("PASS GUARD BODY PRESET")
     quit(0 if failures==0 else 1)

@@ -1089,7 +1089,7 @@ func _guard_web_controls_snapshot()->Dictionary:
     result["arm_textile"]=_guard_lower_extra_evidence(GuardArmTextileReview.PIECES,GuardArmTextileReview.FLAG)
     result["last_arm_textile_selection"]=_guard_arm_textile_click_receipt
     result["last_body_preset_selection"]=_guard_body_preset_click_receipt
-    result["body_preset"]={"mask":GuardBodyPreset.mask(model_root),"full_mask":GuardBodyPreset.FULL,"active":is_instance_valid(model_root) and model_root.has_meta(GuardBodyPreset.FLAG)}
+    result["body_preset"]={"actor":str(model_root.get_instance_id()) if is_instance_valid(model_root) else "","mask":GuardBodyPreset.mask(model_root),"full_mask":GuardBodyPreset.FULL,"active":is_instance_valid(model_root) and model_root.has_meta(GuardBodyPreset.FLAG),"available":_guard_face_focus_available()}
     var ancestor: Node=_guard_grip_panel.get_parent()
     while ancestor!=null:
         if ancestor is ScrollContainer:
@@ -3764,7 +3764,7 @@ func _guard_body_preset_button()->void:
     var viewport:int=preview.get_instance_id()
     var accepted:bool=GuardBodyPreset.toggle(model_root)
     _guard_body_preset_click_serial+=1
-    _guard_body_preset_click_receipt={"serial":_guard_body_preset_click_serial,"requested":not restoring,"accepted":accepted,"active":model_root.has_meta(GuardBodyPreset.FLAG),"before_mask":before,"after_mask":GuardBodyPreset.mask(model_root),"same_actor":model_root.get_instance_id()==id,"same_camera":camera.global_transform==pose and camera.size==zoom,"same_viewport":preview.get_instance_id()==viewport}
+    _guard_body_preset_click_receipt={"actor":str(id),"serial":_guard_body_preset_click_serial,"requested":not restoring,"accepted":accepted,"active":model_root.has_meta(GuardBodyPreset.FLAG),"before_mask":before,"after_mask":GuardBodyPreset.mask(model_root),"same_actor":model_root.get_instance_id()==id,"same_camera":camera.global_transform==pose and camera.size==zoom,"same_viewport":preview.get_instance_id()==viewport}
     if status_label!=null:
         status_label.text=("Guardia · combinación anterior restaurada" if restoring else "Guardia · acabado corporal completo") if accepted else "Guardia · no se pudo aplicar el acabado; estado anterior conservado"
     if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()
@@ -3778,7 +3778,7 @@ func _guard_arm_textile_button()->void:
     var enabled:bool=not model_root.has_meta(GuardArmTextileReview.FLAG)
     var accepted:bool=GuardArmTextileReview.select(model_root,enabled)
     _guard_arm_textile_click_serial+=1
-    _guard_arm_textile_click_receipt={"serial":_guard_arm_textile_click_serial,"requested":enabled,"accepted":accepted,"active":model_root.has_meta(GuardArmTextileReview.FLAG),"same_actor":model_root.get_instance_id()==id,"same_camera":camera.global_transform==pose and camera.size==zoom,"same_viewport":preview.get_instance_id()==viewport}
+    _guard_arm_textile_click_receipt={"actor":str(id),"serial":_guard_arm_textile_click_serial,"requested":enabled,"accepted":accepted,"active":model_root.has_meta(GuardArmTextileReview.FLAG),"same_actor":model_root.get_instance_id()==id,"same_camera":camera.global_transform==pose and camera.size==zoom,"same_viewport":preview.get_instance_id()==viewport}
     if status_label!=null:
         status_label.text=("Guardia · mangas y antebrazos PBR" if enabled else "Guardia · mangas originales") if accepted else "Guardia · activa primero protección y agarre"
     if accepted and OS.has_feature("web"):_guard_web_entry_report.call_deferred()

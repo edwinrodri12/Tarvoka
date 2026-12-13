@@ -44,6 +44,8 @@ jobs:
           assert [x['faction'] for x in r['rows']]==list(range(8))
           assert all(x['atomic_rollback'] and x['warm_exact'] and x['manual_edit_restored'] and x['rollback_banks']==12 and x['reverse_rollback'] is True for x in r['rows'])
           assert all(x['texture_sets']==13 and x['texture_count']==39 and x['texture_bytes']==1987895 and x['warm_texture_reuse'] is True for x in r['rows'])
+          lifecycle=r['lifecycle']
+          assert lifecycle['head_steps']==3 and all(lifecycle[k] is True for k in ('faction_reset','lod_reset','role_isolation'))
           pair=r['paired']
           assert pair['shared_textures']==pair['first_retained']==pair['peer_retained']==0
           assert pair['peer_live']==pair['peer_tracked'] and pair['peer_tracked']>=39 and pair['combined_payload_bytes']==3975790
