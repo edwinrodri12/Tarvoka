@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 from review_m03_cross_proof import action_rgb, action_delta, need
 from review_m01_evidence import png_size
@@ -11,9 +12,10 @@ CELLS=[[2,2],[3,2],[-1,-1],[3,2],[3,2],[4,2],[4,2]]
 FRAMES={"initial","preview","canceled","moved","defeated"}
 SCOPE="ADB taps on actual immersive battle map and cancel HUD; natural animation clock; independent Session references only"
 
-def audit(root):
+def audit(root, revision="1.39"):
+    need(isinstance(revision,str) and re.fullmatch(r"[0-9]+\.[0-9]+",revision) is not None,"expected authored revision")
     r=json.loads((root/"runtime/receipt.json").read_text())
-    need(r["schema"]==1 and r["revision"]=="1.39" and r["runtime_os"]=="Android" and r["android_feature"] is True and r["physical_phone"] is False and r["failures"]==[] and r["scope"]==SCOPE,"actual Android live input scope")
+    need(r["schema"]==1 and r["revision"]==revision and r["runtime_os"]=="Android" and r["android_feature"] is True and r["physical_phone"] is False and r["failures"]==[] and r["scope"]==SCOPE,"actual Android live input scope")
     rows=r["touches"]
     taps=[tuple(map(int,x.split())) for x in (root/"adb-taps.txt").read_text().splitlines()]
     need(len(rows)==len(taps)==7,"seven actual taps")
@@ -42,7 +44,7 @@ def audit(root):
                 need(g["pressed"] is e["pressed"] and g["index"]==e["index"] and g["canceled"] is False and g["cell"]==CELLS[i],"actual GUI picked expected cell")
                 need(abs((g["x"]-vx)*sx-row["x"])<=2 and abs((g["y"]-vy)*sy-row["y"])<=2,"GUI event physical mapping")
         state=row["after"]
-        need(state["hidden_omitted"] is True and state["revision"]=="1.39","actual public M03 identity")
+        need(state["hidden_omitted"] is True and state["revision"]==revision,"actual public M03 identity")
         if i==0:
             need(state["baseline"] is True and state["selected"]=="a" and state["pending"]=="","selection only")
         elif i in (1,3):
@@ -57,7 +59,7 @@ def audit(root):
             need(state["combat"] is True and state["pending"]=="" and state["attacks"]==1 and state["wrecks"]==1 and state["wreck_node"] is True and state["target_visible"] is False,"exact combat commit and separate wreck")
     obs=r["observations"]
     final=obs["final"]
-    need(obs["move_completed"] is True and obs["combat_completed"] is True and obs["disconnected"] is True and final["combat"] is True and final["target_visible"] is False and final["wreck_node"] is False and final["wrecks"]==0,"natural completion and disconnect")
+    need(obs["move_completed"] is True and obs["combat_completed"] is True and obs["disconnected"] is True and final["combat"] is True and final["target_visible"] is False and final["wreck_node"] is False and final["wrecks"]==0 and final["moves"]==0 and final["attacks"]==0 and final["pending"]=="" and final["hidden_omitted"] is True and final["revision"]==revision,"natural completion and disconnect")
     expected={n+".png" for n in FRAMES}
     need(set(r["frames"])==expected=={p.name for p in (root/"runtime").glob("*.png")},"raster inventory")
     rgb={}
@@ -72,11 +74,12 @@ def audit(root):
     need(len(set(sizes))==1,"unchanged actual viewport dimensions")
     changes={n:action_delta(rgb[a],rgb[b]) for n,a,b in (("preview","initial","preview"),("move","canceled","moved"),("defeat","moved","defeated"))}
     need(all(n>0 for n in changes.values()),"distinct actual map rasters")
-    return dict(revision="1.39",physical_phone=False,scope=SCOPE,taps=7,native_events=14,gui_events=12,cancel_signals=1,frames=5,pixel_deltas=changes,observations=obs)
+    return dict(revision=revision,physical_phone=False,scope=SCOPE,taps=7,native_events=14,gui_events=12,cancel_signals=1,frames=5,pixel_deltas=changes,observations=obs)
 
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     p.add_argument("root",type=Path)
+    p.add_argument("--revision",default="1.39",help="expected revision independently derived from source")
     a=p.parse_args()
-    print(json.dumps(audit(a.root),sort_keys=True))
+    print(json.dumps(audit(a.root,a.revision),sort_keys=True))
     print("PASS M03 actual Android immersive board: seven ADB taps, preview/cancel, exact move/combat and natural wreck completion")
