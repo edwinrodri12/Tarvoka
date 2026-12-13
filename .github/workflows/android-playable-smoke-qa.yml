@@ -28,6 +28,20 @@ on:
       - 'scripts/ui/FactionSelection.gd'
       - 'scripts/ui/ArsenalHomeScreen.gd'
       - 'scripts/ui/DisplayPreferences.gd'
+      - 'scripts/ui/ImmersiveBattleHud.gd'
+      - 'scripts/ui/CommandMenu.gd'
+      - 'scripts/ui/GameUiTheme.gd'
+      - 'scripts/ui/VisualStyle.gd'
+      - 'scripts/ui/CinematicHomeBackdrop.gd'
+      - 'scripts/ui/GameUiBackdrop.gd'
+      - 'scripts/ui/BattleMinimap.gd'
+      - 'scripts/ui/TacticalAlertsData.gd'
+      - 'scripts/ui/BattleTurnReadout.gd'
+      - 'scripts/ui/FactionIdentity.gd'
+      - 'scripts/ui/MoveRiskComparison.gd'
+      - 'scripts/ui/CommanderIdentityStrip.gd'
+      - 'assets/branding/tarvoka_emblem_fictional_planet_512.webp'
+      - 'assets/branding/tarvoka_icon_fictional_planet_64.png'
       - 'scripts/core/SaveStore.gd'
       - 'tests/test_official_brand_menus.gd'
       - 'tests/helpers/**'
@@ -89,7 +103,39 @@ jobs:
           set -euo pipefail
           mkdir -p build artifacts/android_playable
           git rev-parse HEAD > artifacts/android_playable/source_commit.txt
-          sha256sum project.godot scenes/Main.tscn scripts/ui/Main.gd scripts/ui/TouchBoard.gd scripts/ui/HomeMenu.gd scripts/ui/SettingsHomeScreen.gd scripts/core/SaveStore.gd tests/test_official_brand_menus.gd tools/run_isolated_godot_qa.py > artifacts/android_playable/main-source.sha256
+          # Pin the menu, overlay, theme and branding inputs in addition to Main.
+          # export_presets.cfg is deliberately excluded from this unchanged-input receipt.
+          sha256sum \
+            project.godot \
+            scenes/Main.tscn \
+            scripts/ui/Main.gd \
+            scripts/ui/TouchBoard.gd \
+            scripts/ui/HomeMenu.gd \
+            scripts/ui/SettingsHomeScreen.gd \
+            scripts/core/SaveStore.gd \
+            tests/test_official_brand_menus.gd \
+            tools/run_isolated_godot_qa.py \
+            scripts/ui/CreditsHomeScreen.gd \
+            scripts/ui/StoryChapterMenu.gd \
+            scripts/ui/SavedMatchesMenu.gd \
+            scripts/ui/SkirmishSetup.gd \
+            scripts/ui/FactionSelection.gd \
+            scripts/ui/ArsenalHomeScreen.gd \
+            scripts/ui/DisplayPreferences.gd \
+            scripts/ui/ImmersiveBattleHud.gd \
+            scripts/ui/CommandMenu.gd \
+            scripts/ui/GameUiTheme.gd \
+            scripts/ui/VisualStyle.gd \
+            scripts/ui/CinematicHomeBackdrop.gd \
+            scripts/ui/GameUiBackdrop.gd \
+            scripts/ui/BattleMinimap.gd \
+            scripts/ui/TacticalAlertsData.gd \
+            scripts/ui/BattleTurnReadout.gd \
+            scripts/ui/FactionIdentity.gd \
+            scripts/ui/MoveRiskComparison.gd \
+            scripts/ui/CommanderIdentityStrip.gd \
+            assets/branding/tarvoka_emblem_fictional_planet_512.webp \
+            assets/branding/tarvoka_icon_fictional_planet_64.png > artifacts/android_playable/main-source.sha256
           python3 - <<'PY'
           from pathlib import Path
           p = Path("export_presets.cfg")
