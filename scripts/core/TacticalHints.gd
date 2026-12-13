@@ -51,12 +51,22 @@ static func movement_for_units(state: Dictionary, unit_ids: Array[String]) -> Di
 # cell-keyed moves/attacks schema and its established default target.
 # Sorting IDs makes the choice list independent of serialized army order.
 static func attack_options(state:Dictionary,unit_id:String,cell:Vector2i)->Dictionary:
+    return _ordered_attack_options(state,unit_id,cell)
+
+# Only attackable, currently observed identity fields leave this helper.
+# The caller never gets the observed roster, opposing stock or order flags.
+static func attack_options_with_public_targets(state:Dictionary,unit_id:String,cell:Vector2i)->Dictionary:
+    var targets:Dictionary={}
+    var options:Dictionary=_ordered_attack_options(state,unit_id,cell,targets)
+    return {"options":options,"targets":targets}
+
+static func _ordered_attack_options(state:Dictionary,unit_id:String,cell:Vector2i,public_targets:Variant=null)->Dictionary:
     if unit_id.is_empty() or not _valid_order_phase(state):
         return {}
     var faction:int=state["faction"]
     var fogged:bool=Visibility.enabled(state)
     var visible:Dictionary=Visibility.visible_cells(state,faction) if fogged else {}
-    var options:Dictionary=_unit_hints(state,unit_id,faction,fogged,visible,true,cell)["attacks"]
+    var options:Dictionary=_unit_hints(state,unit_id,faction,fogged,visible,true,cell,public_targets)["attacks"]
     var keys:Array=options.keys()
     keys.sort()
     var ordered:Dictionary={}
@@ -67,7 +77,7 @@ static func attack_options(state:Dictionary,unit_id:String,cell:Vector2i)->Dicti
 # Private synchronous helper: only callers with a validated phase and a
 # fresh sight dictionary from this exact state may reuse it. The coverage
 # overlay needs endpoints, not damage/counterattack previews.
-static func _unit_hints(state:Dictionary,unit_id:String,faction:int,fogged:bool,visible:Dictionary,include_attacks:bool,target_cell:Variant=null) -> Dictionary:
+static func _unit_hints(state:Dictionary,unit_id:String,faction:int,fogged:bool,visible:Dictionary,include_attacks:bool,target_cell:Variant=null,public_targets:Variant=null) -> Dictionary:
     var empty:Dictionary={"moves":{},"attacks":{}}
     var units:Array=state["units"]
     # Nonempty sight proves the board valid. Otherwise validate explicitly,
@@ -152,9 +162,21 @@ static func _unit_hints(state:Dictionary,unit_id:String,faction:int,fogged:bool,
             # Malformed public objectives still deny all combat previews.
             if observed.is_empty():
                 return {"moves":moves,"attacks":attacks}
+        var public_identity:Dictionary={}
+        if public_targets is Dictionary:
+            for contact in observed["units"]:
+                if contact is Dictionary and contact.get("id") is String and contact["id"]==enemy["id"] and contact.get("faction") is int and contact["faction"]==1-faction and contact.get("hp") is int and contact["hp"]>0 and contact.get("pos") is Vector2i and contact["pos"]==enemy_pos and (not contact.has("role") or (contact["role"] is String and Roles.valid(contact["role"]))):
+                    public_identity={"id":contact["id"],"faction":contact["faction"],"hp":contact["hp"],"pos":contact["pos"],"domain":Domains.domain(contact)}
+                    if contact.has("role"):
+                        public_identity["role"]=contact["role"]
+                    break
+            if public_identity.is_empty():
+                continue
         var result: Dictionary = BattleActions.public_preview_exchange(unit, enemy, state["terrain"],state.get("economy",{}),observed["units"],observed.get("camps",[]))
         if result.get("valid", false):
             var key:Variant=enemy_pos if target_cell==null else enemy["id"]
+            if public_targets is Dictionary:
+                public_targets[key]=public_identity
             attacks[key] = {
                 "id": str(enemy["id"]), "damage": int(result["damage"]),
                 "counter_damage": int(result["counter_damage"]),
