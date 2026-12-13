@@ -28,7 +28,9 @@ static func public_actor(scene: Node3D, id: String) -> Node3D:
 
 static func _unique(state: Dictionary,id: String) -> Dictionary:
     var found: Dictionary={}
-    for unit in state.get("units",[]):
+    if id.is_empty() or not state.get("units") is Array:
+        return found
+    for unit in state["units"]:
         if not unit is Dictionary or str(unit.get("id",""))!=id:
             continue
         if not found.is_empty():
@@ -123,7 +125,7 @@ static func _expected_matches(expected: Dictionary,current: Dictionary) -> bool:
 static func consume_ai(receipt: Dictionary,current: Dictionary,scene: Node3D,enabled: bool) -> Dictionary:
     var saved: Dictionary=receipt.duplicate(false)
     receipt.clear()
-    if not enabled or saved.is_empty() or not is_same(saved.get("after"),current) or not _expected_matches(saved.get("expected",{}),current):
+    if not enabled or saved.is_empty() or not is_same(saved.get("after"),current) or not _expected_matches(saved.get("expected",{}),current) or current.get("faction")!=saved["captured"]["side"]:
         return {}
     return collect(saved["captured"],current,scene)
 
@@ -151,7 +153,7 @@ static func collect(captured: Dictionary, after: Dictionary, scene: Node3D) -> D
             continue
         if hp<=0:
             continue
-        if captured["kind"]=="move" and id==captured["command"] and cell==captured["target"] and cell is Vector2i:
+        if captured["kind"]=="move" and id==captured["command"] and cell==captured["target"] and cell is Vector2i and cell!=old["cell"] and hp==int(old["hp"]):
             var origin: Vector2i = old["cell"]
             var heading: Vector2i = cell-origin
             var cells: Dictionary = scene.get_meta("public_cells",{})
@@ -202,6 +204,8 @@ func play(action: Dictionary) -> bool:
         if absi(target.x-origin.x)+absi(target.y-origin.y)==1 and str(cells.get(origin,{}).get("kind",""))=="water" and str(cells.get(target,{}).get("kind",""))=="water":
             # Derive canonical origin from rebuilt final cell; never reuse a transient old pose.
             start=end+Vector3(float(origin.x-target.x)*cell_span,0.0,float(origin.y-target.y)*cell_span)
+    if kind=="move" and bool(action.get("observed",false)) and start==end:
+        return false
     var duration := 0.80 if kind=="move" else (0.95 if kind=="attack" else 0.55)
     _effects.append({"actor":actor,"kind":kind,"stage":stage,"elapsed":0.0,"duration":duration,"start":start,"end":end,"yaw":yaw,"heading":action.get("heading",Vector2i.ZERO),"shown":false})
     set_process(true)
