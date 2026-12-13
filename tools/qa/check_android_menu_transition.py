@@ -1,5 +1,6 @@
 """Bounded visual navigation check, not OCR or a gameplay assertion."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -40,7 +41,8 @@ def wait_view(directory, name, reference, expected_pid, capture, current_pid,
             path = directory / f"{name}-attempt-{attempt:02d}.png"
             capture(path)
             require(current_pid() == expected_pid, "Process changed during navigation capture")
-            row = {"file": path.name, "elapsed_seconds": round(monotonic() - start, 3)}
+            row = {"file": path.name, "elapsed_seconds": round(monotonic() - start, 3),
+                   "pid": expected_pid, "capture_sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
             try:
                 evidence = inspect(path)
                 fraction = difference_fraction(reference, path)

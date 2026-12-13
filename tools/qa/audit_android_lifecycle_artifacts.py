@@ -13,6 +13,7 @@ from PIL import Image, ImageChops, ImageStat
 from check_android_menu_identity import check as menu_identity
 from check_android_menu_tap import replay_system_back
 from android_qa_focus import foreground_component
+from android_lifecycle_trace_integrity import verify_attempts
 
 APK = 'TARVOKA-playable-emulator-qa.apk'
 PACKAGE = 'com.edwinrodri12.tarvoka.playableqa'
@@ -70,20 +71,9 @@ def trace(directory, stage, pid, reference=None):
     times = [r['elapsed_seconds'] for r in rows]
     require(all(type(t) in (int, float) and math.isfinite(t) and 0 <= t <= limit for t in times)
             and times == sorted(times), 'Invalid sample timing')
-    require(all(r['file'] == f'{stage}-attempt-{i:02d}.png' for i, r in enumerate(rows, 1)),
-            'Unexpected sample file identity')
-    status = 'MATCH' if nav else 'READY'
-    require([r['consecutive'] for r in rows[-2:]] == [1, 2]
-            and all(r['status'] == status for r in rows[-2:]), 'Missing consecutive successful frames')
-    for row in rows[-2:]:
-        sha, sample = frame(directory / row['file'])
-        require(row['evidence']['sha256'] == sha, 'Sample SHA mismatch')
-        if nav:
-            d = delta(reference, sample)
-            require(abs(d - row['fraction']) <= .000051 and (d >= .20 if stage == 'settings' else d <= .08),
-                    'Navigation delta mismatch')
+    accepted_sha = verify_attempts(directory, stage, pid, rows, frame, delta, reference)
     sha, sample = frame(directory / (stage + '.png'))
-    require(sha == rows[-1]['evidence']['sha256'], 'Accepted frame differs from trace')
+    require(sha == accepted_sha, 'Accepted frame differs from trace')
     return sha, sample
 
 

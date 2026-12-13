@@ -79,7 +79,8 @@ def await_surface(directory, stage, expected_pid, capture, current_pid,
             capture(path)
             require(current_pid() == str(expected_pid), "Process changed during capture: " + stage)
             elapsed = round(monotonic() - start, 3)
-            row = {"attempt": attempt, "elapsed_seconds": elapsed, "file": path.name}
+            row = {"attempt": attempt, "elapsed_seconds": elapsed, "file": path.name,
+                   "pid": str(expected_pid), "capture_sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
             try:
                 evidence = inspect(path)
             except (OSError, ValueError, RuntimeError) as error:

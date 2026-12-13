@@ -32,6 +32,8 @@ on:
       - 'tools/qa/test_android_repeated_host.py'
       - 'tools/qa/audit_android_lifecycle_artifacts.py'
       - 'tools/qa/test_audit_android_lifecycle_artifacts.py'
+      - 'tools/qa/android_lifecycle_trace_integrity.py'
+      - 'tools/qa/test_android_lifecycle_trace_integrity.py'
       - 'tests/test_android_active_battle_reference.gd'
       - 'tools/qa/android_active_battle_lifecycle.py'
       - 'tools/qa/test_android_active_battle_host.py'
@@ -118,6 +120,7 @@ jobs:
           python3 tools/qa/test_check_android_menu_transition.py
           python3 tools/qa/test_android_repeated_host.py
           python3 tools/qa/test_audit_android_lifecycle_artifacts.py
+          python3 tools/qa/test_android_lifecycle_trace_integrity.py
           python3 tools/qa/test_check_android_menu_identity.py
           python3 tools/qa/test_check_android_battle_navigation.py
           python3 tools/qa/test_check_android_menu_tap.py
@@ -201,6 +204,8 @@ jobs:
             tools/qa/audit_android_lifecycle_artifacts.py \
             tools/qa/test_android_repeated_host.py \
             tools/qa/test_audit_android_lifecycle_artifacts.py \
+            tools/qa/android_lifecycle_trace_integrity.py \
+            tools/qa/test_android_lifecycle_trace_integrity.py \
             tools/qa/check_android_menu_transition.py \
             tools/qa/check_android_menu_identity.py \
             tools/qa/check_android_playable_frames.py > artifacts/android_playable/main-source.sha256

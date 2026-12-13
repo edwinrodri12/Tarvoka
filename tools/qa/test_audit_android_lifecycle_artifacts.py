@@ -46,12 +46,18 @@ def fixture(root):
     def stage(d, s, pid, image, nav=False):
         d.mkdir(parents=True, exist_ok=True)
         rows = []
-        for i in (1, 2):
+        for i in range(1, 4 if nav else 3):
             name = f'{s}-attempt-{i:02d}.png'
-            (d / name).write_bytes(image[0])
-            row = dict(file=name, elapsed_seconds=i, status='MATCH' if nav else 'READY', consecutive=i, evidence={'sha256':image[1]})
+            rejected = nav and i == 1
+            selected = (home if s == 'settings' else settings) if rejected else image
+            (d / name).write_bytes(selected[0])
+            row = dict(file=name, elapsed_seconds=i, pid=pid, capture_sha256=selected[1],
+                       status='REJECT' if rejected else ('MATCH' if nav else 'READY'),
+                       consecutive=i-1 if nav else i, evidence={'sha256':selected[1]})
             if nav:
-                row['fraction'] = round(fraction if s == 'settings' else 0, 4)
+                row['fraction'] = round(delta(home[2], selected[2]), 4)
+            else:
+                row['attempt'] = i
             rows.append(row)
         (d / (s + '.png')).write_bytes(image[0])
         write(d / (s + ('-trace.json' if nav else '-readiness.json')), json.dumps(dict(stage=s, status='PASS', expected_pid=pid, samples=rows)))
@@ -148,7 +154,8 @@ class AuditTests(unittest.TestCase):
                            (n/'system-back/pre-tap-settings.json',b'{}'),
                            (o/'system-back/pre-tap-settings-after-pid.txt',b'999'),
                            (n/'cycle-01/background-resumed.txt',f'{PACKAGE}/.Main'.encode()),
-                           (n/'cycle-01/settings-trace.json',b'{}')]:
+                           (n/'cycle-01/settings-trace.json',b'{}'),
+                           (n/'system-back/settings-attempt-01.png',b'tampered rejected PNG')]:
             with self.subTest(path=path.name):
                 if path.name == 'settings-trace.json':
                     old = path.read_bytes()
