@@ -1,0 +1,60 @@
+name: TARVOKA A08 exact focal additional viewport matrix
+on:
+  push:
+    branches: ['qa/a08-exact-focal-viewport-matrix-20261212']
+    paths: ['tools/check_a08_exact_focal_viewports.cjs','.github/workflows/a08-exact-focal-viewports.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  viewport:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Retrieve exact previously certified WebGL package
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-a08-integral-latches-focal-package
+          run-id: 49059929876
+          github-token: ${{ github.token }}
+          repository: edwinrodri12/Tarvoka
+          path: build/web
+      - name: Verify every downloaded file and run extra real viewport tests
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/a08-exact-focal-viewports
+          (
+            cd build/web
+            test "$(find . -type f | wc -l)" -eq 9
+            sha256sum -c <<'SHA'
+          71669b19875d193d2b877e751841862650ca7edc1773e72035c721239ec55344  index.apple-touch-icon.png
+          e345e3ecdd90dfae73bd7e0c61ebf3586668b53d5dcc9cf6a010f11ca02460f4  index.html
+          5b476a9c9ce642c0ee4256436d1bc31d9c38f868aca0f9a8e2a57c18d2dec2a3  index.audio.worklet.js
+          60a55039807cd12eb3220921a6f6a134bc89f15741e5937e7db2ebf7d25f1e7d  index.icon.png
+          8b649683883a8be172e229a0479503d50cd5245ebf87aa71fda70bf720824075  index.js
+          3025c2616a36843778f9bc935d27905fdbf9709bcb76e3f4e2335ef61f8dd50d  index.pck
+          3cb4495c0b98dfbe4b663cbf2b6836473572339beb66d902367893162a70be0e  index.png
+          fe5cebc590758c10bc4469be5a591e28edbde5ec8f458f21baeb83db50d028b9  index.wasm
+          aca286503b3c576402d77588b39c56dc916b995596407ee367452e7c38af4596  studio-version.json
+          SHA
+          )
+          node --check tools/check_a08_exact_focal_viewports.cjs
+          npm install --no-save playwright-core pngjs
+          python3 -m http.server 8129 --directory build/web >/tmp/a08-extra-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8129/studio-version.json -o /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8129/studio-version.json -o /dev/null
+          node tools/check_a08_exact_focal_viewports.cjs 2>&1 | tee build/qa/a08-exact-focal-viewports/browser.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a08-exact-focal-viewports
+          path: build/qa/a08-exact-focal-viewports/
+          retention-days: 14
