@@ -42,7 +42,7 @@ jobs:
           r=json.loads((p/'receipt.json').read_text())
           assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0 and r['native_button'] is True
           assert [x['faction'] for x in r['rows']]==list(range(8))
-          assert all(x['atomic_rollback'] and x['warm_exact'] and x['manual_edit_restored'] for x in r['rows'])
+          assert all(x['atomic_rollback'] and x['warm_exact'] and x['manual_edit_restored'] and x['rollback_banks']==12 and x['reverse_rollback'] is True for x in r['rows'])
           a,b,c=[Image.open(p/f'body_{k}.png').convert('RGBA') for k in ('original','candidate','restored')]
           assert a.tobytes()==c.tobytes() and a.tobytes()!=b.tobytes()
           print('PASS independent full body raster and eight faction rollback receipts')

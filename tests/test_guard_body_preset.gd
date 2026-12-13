@@ -27,6 +27,7 @@ func _run()->void:
         check(not Preset.toggle(actor),"tactical default excluded")
         if not Grip.apply(actor) or not Shoulder.apply(actor) or not Equipment.apply(actor) or not Face.apply(actor):
             check(false,"certified base");actor.free();continue
+        var row_start:int=failures
         var base:Dictionary=_state(actor)
         var tris:int=_visible_triangles(actor)
         actor.set_meta(Toe.BANK,{"rows":[]})
@@ -52,21 +53,35 @@ func _run()->void:
         var cloth_only:Dictionary=_state(actor)
         check(Preset.toggle(actor) and _state(actor)==full and Preset.toggle(actor) and _state(actor)==cloth_only,"uniform-first preset compatibility")
         check(ClothPBR.select(actor,false) and _state(actor)==base,"restore uniform-only")
-        # Corrupt the final bank after the first successful cycle. Earlier
-        # layer toggles must roll back, including any allocated metadata.
-        var bank:Variant=actor.get_meta(Toe.BANK)
-        actor.set_meta(Toe.BANK,{"rows":[]})
-        var bad:Dictionary=_meta(actor)
-        check(not Preset.toggle(actor) and _meta(actor)==bad and _state(actor)==base and Preset.mask(actor)==0,"atomic failed activation")
-        actor.set_meta(Toe.BANK,bank)
+        # Every warm bank must reject corruption and roll back all prior edits.
+        var rollback_count:int=0
+        for key in Preset.BANKS:
+            var bank:Variant=actor.get_meta(key)
+            actor.set_meta(key,{"rows":[]})
+            var bad:Dictionary=_meta(actor)
+            var rolled_back:bool=not Preset.toggle(actor) and _meta(actor)==bad and _state(actor)==base and Preset.mask(actor)==0
+            check(rolled_back,"atomic failed activation "+key)
+            if rolled_back:rollback_count+=1
+            actor.set_meta(key,bank)
+        actor.set_meta(Preset.FLAGS[0],1)
+        var invalid_flag:Dictionary=_meta(actor)
+        check(Preset.mask(actor)==-1 and not Preset.toggle(actor) and _meta(actor)==invalid_flag and _state(actor)==base,"nonboolean layer flag rejected")
+        actor.remove_meta(Preset.FLAGS[0])
         check(Preset.toggle(actor) and _state(actor)==full,"recover")
+        # A failure late in reverse order must restore all already removed layers.
+        var lower_bank:Variant=actor.get_meta(Lower.BANK)
+        actor.set_meta(Lower.BANK,{"rows":[]})
+        var reverse_bad:Dictionary=_meta(actor)
+        var reverse_ok:bool=not Preset.toggle(actor) and _meta(actor)==reverse_bad and _state(actor)==full and Preset.mask(actor)==Preset.FULL
+        check(reverse_ok,"atomic failed restoration")
+        actor.set_meta(Lower.BANK,lower_bank)
         var saved:Variant=actor.get_meta(Preset.FLAG)
         actor.set_meta(Preset.FLAG,{"actor":actor.get_instance_id(),"mask":-1})
         var invalid:Dictionary=_meta(actor)
         check(not Preset.toggle(actor) and _state(actor)==full and _meta(actor)==invalid,"malformed restore rejected")
         actor.set_meta(Preset.FLAG,saved)
         check(Preset.toggle(actor) and _state(actor)==base,"recovery restore")
-        rows.append({"faction":faction,"mixed_mask":mixed_mask,"atomic_rollback":true,"warm_exact":true,"manual_edit_restored":true})
+        rows.append({"faction":faction,"mixed_mask":mixed_mask,"atomic_rollback":rollback_count==Preset.BANKS.size() and reverse_ok,"warm_exact":failures==row_start,"manual_edit_restored":failures==row_start,"rollback_banks":rollback_count,"reverse_rollback":reverse_ok})
         actor.free()
     root.size=Vector2i(1280,720)
     var scene:PackedScene=load("res://scenes/UnitArtStudioWeb.tscn") as PackedScene

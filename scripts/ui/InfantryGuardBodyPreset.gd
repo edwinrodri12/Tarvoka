@@ -28,7 +28,8 @@ static func mask(actor:Node3D)->int:
     var value:int=0
     for i in range(FLAGS.size()):
         if actor.has_meta(FLAGS[i]):
-            if actor.get_meta(FLAGS[i])!=true:return -1
+            var flag:Variant=actor.get_meta(FLAGS[i])
+            if typeof(flag)!=TYPE_BOOL or not flag:return -1
             value|=1<<i
     # Legs PBR must be backed by the lower-body beveled mesh.
     if (value&(1<<6))!=0 and (value&1)==0:return -1
@@ -76,6 +77,12 @@ static func _set_layer(actor:Node3D,index:int,on:bool)->bool:
     return false
 
 static func _apply(actor:Node3D,target:int)->bool:
+    # Leg PBR owns the four beveled pocket/knee meshes and their materials.
+    # Uncover the underlying bevel before revalidating Lower.select(), even
+    # when the target retains both layers. The outer transaction restores
+    # the snapshot if either the detach or subsequent reattachment fails.
+    if actor.has_meta(Legs.FLAG) and (target&1)!=0:
+        if not Legs.select(actor,false):return false
     # Disable dependents before lower-body geometry; enable that geometry first.
     for i in range(FLAGS.size()-1,-1,-1):
         if (target&(1<<i))==0 and actor.has_meta(FLAGS[i]):
@@ -93,7 +100,7 @@ static func toggle(actor:Node3D)->bool:
     var target:int=FULL
     if restore:
         var saved:Variant=actor.get_meta(FLAG)
-        if not saved is Dictionary or saved.get("actor")!=actor.get_instance_id() or typeof(saved.get("mask"))!=TYPE_INT:return false
+        if not saved is Dictionary or typeof(saved.get("actor"))!=TYPE_INT or saved.get("actor")!=actor.get_instance_id() or typeof(saved.get("mask"))!=TYPE_INT:return false
         target=int(saved["mask"])
         if target<0 or target>FULL or ((target&(1<<6))!=0 and (target&1)==0):return false
     var snapshot:Dictionary=_snapshot(actor)

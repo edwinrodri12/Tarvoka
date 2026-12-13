@@ -5,6 +5,9 @@ on:
     paths:
       - 'scripts/ui/InfantryGuardArmTextileReview.gd'
       - 'scripts/ui/InfantryGuardLegPanelReview.gd'
+      - 'scripts/ui/InfantryGuardLowerBodyReview.gd'
+      - 'scripts/ui/InfantryGuardShoulderPanelReview.gd'
+      - 'scripts/ui/InfantryGuardBodyPreset.gd'
       - 'tests/test_guard_arm_textile_review.gd'
       - 'scripts/ui/BastionStudioAdapter.gd'
       - '.github/workflows/guard-arm-textile-qa.yml'
