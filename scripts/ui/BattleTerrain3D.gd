@@ -1732,6 +1732,50 @@ static func _share_patrol_primitives(model: Node3D,pool: Dictionary) -> Vector2i
             pool[key]=part.mesh
     return Vector2i(instances,reused)
 
+# Only the optional map review owns these cold banks. Studio presets and
+# independently installed finishes are never retired by the map controller.
+const GUARD_BODY_OWNER:String="tarvoka_guard_selected_body_owner"
+
+static func _activate_selected_guard_body(actor:Node3D)->bool:
+    if not is_instance_valid(actor) or actor.is_queued_for_deletion() or not actor.has_meta(GuardFaceReview.FLAG) or GuardBodyReview.mask(actor)!=0 or actor.has_meta(GuardBodyReview.FLAG) or actor.has_meta(GUARD_BODY_OWNER):return false
+    for key in GuardBodyReview.BANKS:
+        if actor.has_meta(key):return false
+    if not GuardBodyReview.toggle(actor):return false
+    actor.set_meta(GUARD_BODY_OWNER,true)
+    return true
+
+static func _retire_selected_guard_body(actor:Node3D)->bool:
+    if not is_instance_valid(actor) or actor.is_queued_for_deletion() or actor.get_meta(GUARD_BODY_OWNER,false)!=true:return false
+    var saved:Variant=actor.get_meta(GuardBodyReview.FLAG,{})
+    if not saved is Dictionary or saved.get("actor")!=actor.get_instance_id() or saved.get("mask")!=0:return false
+    if not GuardBodyReview.toggle(actor) or GuardBodyReview.mask(actor)!=0:return false
+    for key in GuardBodyReview.BANKS:
+        actor.remove_meta(key)
+    actor.remove_meta(GUARD_BODY_OWNER)
+    return true
+
+# Explicit opt-in callers may transfer the visual selection without rebuilding
+# terrain. A failed retirement blocks allocation for the next actor. Never
+# resolve a hidden or dead unit from simulation data: only public scene roots.
+static func sync_selected_guard_body(parent:Node3D,selected_id:String,viewer:int)->Dictionary:
+    if not is_instance_valid(parent) or parent.is_queued_for_deletion():return {"accepted":false,"active":""}
+    var previous:Node3D=null
+    var target:Node3D=null
+    for child in parent.get_children():
+        if not child is Node3D or child.is_queued_for_deletion():continue
+        if child.get_meta(GUARD_BODY_OWNER,false)==true:
+            if previous!=null:return {"accepted":false,"active":"","reason":"multiple_owners"}
+            previous=child
+        if not selected_id.is_empty() and str(child.name)=="Unidad3D_"+selected_id and int(child.get_meta("faction",-1))==viewer and child.has_meta(GuardFaceReview.FLAG):
+            target=child
+    if previous!=null and previous==target and GuardBodyReview.mask(previous)==GuardBodyReview.FULL:
+        return {"accepted":true,"active":selected_id}
+    if previous!=null and not _retire_selected_guard_body(previous):
+        return {"accepted":false,"active":str(previous.name).trim_prefix("Unidad3D_"),"reason":"retirement_failed"}
+    if target==null:return {"accepted":true,"active":""}
+    if not _activate_selected_guard_body(target):return {"accepted":false,"active":"","reason":"activation_failed"}
+    return {"accepted":true,"active":selected_id}
+
 static func _make_units(parent: Node3D,state: Dictionary,
         cells: Dictionary, selected_id: String, viewer: int = 0,
         share_guard_primitives: bool = true, guard_sculpt: bool = false, guard_grip: bool = false, guard_finish: bool = false, guard_equipment: bool = false, guard_face: bool = false, guard_selected_body: bool = false) -> Dictionary:
@@ -1980,8 +2024,8 @@ static func _make_units(parent: Node3D,state: Dictionary,
         # or array sharing pools after their reversible banks are allocated.
         # An explicit review enables at most the selected detailed Guard;
         # all other units retain their existing tactical cost and art.
-        if guard_selected_body and guard_selected_body_count==0 and role=="line" and str(unit["id"])==selected_id and model.has_meta(GuardFaceReview.FLAG):
-            if GuardBodyReview.toggle(model):
+        if guard_selected_body and guard_selected_body_count==0 and role=="line" and faction==viewer and str(unit["id"])==selected_id and model.has_meta(GuardFaceReview.FLAG):
+            if _activate_selected_guard_body(model):
                 guard_selected_body_count+=1
             else:
                 guard_selected_body_rejected+=1

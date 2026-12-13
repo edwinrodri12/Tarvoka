@@ -108,9 +108,43 @@ func _run()->void:
     check(_snapshot(actor)==_snapshot(prior),"exact previous tactical appearance")
     check(Body.toggle(actor) and Body.mask(actor)==Body.FULL,"warm selected activation")
     check(Body.part_evidence(actor)==inventory,"warm identities")
+    # Switching releases the old cold bank, not just its visible materials.
+    # Track actual texture weak references, not a predicted memory figure.
+    var refs:Array[WeakRef]=[]
+    var seen:Dictionary={}
+    for item in inventory.get("parts",[]):
+        var part:MeshInstance3D=actor.find_child(item["name"],true,false) as MeshInstance3D
+        var mat:StandardMaterial3D=part.material_override as StandardMaterial3D
+        for tex in [mat.albedo_texture,mat.roughness_texture,mat.normal_texture]:
+            if tex!=null and not seen.has(tex.get_instance_id()):
+                seen[tex.get_instance_id()]=true
+                refs.append(weakref(tex))
+    check(refs.size()==39,"track real texture lifetime")
+    var same:Dictionary=Battle.sync_selected_guard_body(candidate,"guard_0",0)
+    check(same.get("accepted")==true and Body.part_evidence(actor)==inventory,"same selection does not allocate")
+    # Negative control: corrupted active bank must block the next allocation.
+    var bank:Variant=actor.get_meta(Body.Toe.BANK)
+    actor.set_meta(Body.Toe.BANK,{"rows":[]})
+    var rejected:Dictionary=Battle.sync_selected_guard_body(candidate,"guard_2",0)
+    var next:Node3D=candidate.get_node("Unidad3D_guard_2") as Node3D
+    check(rejected.get("accepted")==false and rejected.get("active")=="guard_0" and Body.mask(next)==0 and Body.mask(actor)==Body.FULL,"fail closed on retirement")
+    actor.set_meta(Body.Toe.BANK,bank)
+    bank=null
+    var transferred:Dictionary=Battle.sync_selected_guard_body(candidate,"guard_2",0)
+    check(transferred.get("accepted")==true and transferred.get("active")=="guard_2" and Body.mask(actor)==0 and Body.mask(next)==Body.FULL,"transfer selected finish")
+    for key in Body.BANKS:check(not actor.has_meta(key),"retired bank removed")
+    await process_frame
+    await process_frame
+    var retained:int=0
+    for ref in refs:
+        if ref.get_ref()!=null:retained+=1
+    check(retained==0,"old selected texture resources retired")
+    var clear:Dictionary=Battle.sync_selected_guard_body(candidate,"guard_1",0)
+    check(clear.get("accepted")==true and clear.get("active")=="" and Body.mask(next)==0,"enemy selection cannot allocate")
+    for key in Body.BANKS:check(not next.has_meta(key),"cleared bank removed")
     baseline.free()
     candidate.free()
-    for selected in ["","hidden","dead","guard_8"]:
+    for selected in ["","hidden","dead","guard_8","guard_1"]:
         var parent:=Node3D.new()
         root.add_child(parent)
         var result:Dictionary=Battle._make_units(parent,state,cells,selected,0,true,true,true,true,true,true,true)
@@ -126,7 +160,7 @@ func _run()->void:
     var file:FileAccess=FileAccess.open(BODY_OUT+"/receipt.json",FileAccess.WRITE)
     if file==null:check(false,"receipt")
     else:
-        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"report":report,"map":map_proof,"parts":inventory.get("parts",[]).size(),"textures":inventory.get("unique_textures",-1),"failures":failures},"  "))
+        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"report":report,"map":map_proof,"retired_textures":retained,"tracked_textures":refs.size(),"parts":inventory.get("parts",[]).size(),"textures":inventory.get("unique_textures",-1),"failures":failures},"  "))
         file.close()
     if failures==0:print("PASS GUARD SELECTED BODY BATTLE")
     quit(0 if failures==0 else 1)
