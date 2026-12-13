@@ -12,6 +12,7 @@ STUDIO_SOURCES = {
     "HeadquartersFinishV8", "HeadquartersReadabilityV9", "HeadquartersSurfaceV10",
     "HeadquartersRefinementV11", "HeadquartersSilhouetteV12",
 }
+G11_LAB_SOURCES = {"G11AndroidStressLab", "G11AndroidPerfLab"}
 
 
 def require(ok, message):
@@ -43,20 +44,28 @@ def resource_names(names, apk):
 def forbidden_resource(name):
     parts = PurePosixPath(name).parts
     leaf = parts[-1]
-    if any(leaf == stem or leaf.startswith(stem + ".") for stem in STUDIO_SOURCES):
+    if any(leaf == stem or leaf.startswith(stem + ".") for stem in STUDIO_SOURCES | G11_LAB_SOURCES):
         return True
     # Accept both res://tests and an assets/tests project directory. The latter
     # is distinct from the Android assets/ container prefix.
     if parts[0] == "tests" or parts[:2] == ("assets", "tests"):
         return True
     # Disposable lifecycle reference/receipts are never game assets.
-    if parts[0] in ("lifecycle-input", "artifacts") or leaf in ("battle-reference.json", "battle-reference.sha256"):
+    if parts[0] in ("lifecycle-input", "artifacts") or leaf in (
+            "battle-reference.json", "battle-reference.sha256",
+            "pending-reference.json", "pending-reference.sha256"):
         return True
     if any(part.startswith("qa_android_") for part in parts):
         return True
     # Excluded studio scenes must not be resurrected through .tscn.remap.
     if parts[0] == "scenes" and re.fullmatch(r".*Studio.*\.tscn(?:\.remap)?", leaf):
         return True
+    # Godot 4.3 exports scenes as compiled .scn files under .godot/exported.
+    # Reject the compiled payload too, even if its source remap is absent.
+    if parts[:2] == (".godot", "exported"):
+        compiled = re.fullmatch(r"export-[0-9a-f]{32}-(.*)\.scn", leaf)
+        if compiled and ("Studio" in compiled[1] or compiled[1] in G11_LAB_SOURCES):
+            return True
     return False
 
 

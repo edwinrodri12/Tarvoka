@@ -57,6 +57,23 @@ class BoundaryFixtures(unittest.TestCase):
                 with self.subTest(apk=apk, name=name), self.assertRaisesRegex(ValueError, "leaked"):
                     inspect(self.archive(self.pack(apk) + [prefix + name]), apk)
 
+    def test_dedicated_lab_compiled_scenes_and_pending_reference(self):
+        exported = ".godot/exported/133200997/export-" + "a" * 32 + "-"
+        bad = ("scenes/G11AndroidStressLab.tscn", "scenes/G11AndroidStressLab.tscn.remap",
+               "scripts/ui/G11AndroidPerfLab.gd", "scripts/ui/G11AndroidPerfLab.gdc",
+               "scripts/ui/G11AndroidPerfLab.gd.remap", exported + "G11AndroidStressLab.scn",
+               exported + "UnitArtStudio.scn", "pending-reference.json",
+               "pending-reference.sha256")
+        allowed = (exported + "Main.scn", exported + "CampaignChapter50.scn",
+                   "scripts/ui/G11MobileLOD.gdc", "scripts/ui/G11FinalAuditV33.gdc")
+        for apk in (False, True):
+            prefix = "assets/" if apk else "res://"
+            good = self.pack(apk) + [prefix + n for n in allowed]
+            self.assertTrue(inspect(self.archive(good), apk))
+            for name in bad:
+                with self.subTest(apk=apk, name=name), self.assertRaisesRegex(ValueError, "leaked"):
+                    inspect(self.archive(good + [prefix + name]), apk)
+
     def test_missing_playable_scene_and_sprites(self):
         for token, error in (("scenes/Main", "Missing playable scene"),
                              ("hq_neutral", "Missing baked HQ sprite"),
