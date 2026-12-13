@@ -4,6 +4,8 @@ const Authority = preload("res://scripts/online/MatchAuthorityV1.gd")
 const Maps = preload("res://scripts/online/CommunityMapV1.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Vision = preload("res://scripts/core/Visibility.gd")
 
 func order(revision: int, kind: String, args: Dictionary = {}) -> String:
     return JSON.stringify({"version": 1, "revision": revision, "kind": kind, "args": args})
@@ -95,5 +97,54 @@ func _initialize() -> void:
     var view := resumed.view_for(0)
     view["units"][0]["hp"] = -999
     assert(resumed.view_for(0)["units"][0]["hp"] > 0)
+    _check_paid_orders()
     print("PASS online workshop: map edits, JSON, authority, fog, revision, resume")
     quit(0)
+
+func _parity(state: Dictionary, kind: String, args: Dictionary, expected: Dictionary) -> void:
+    assert(expected["valid"])
+    var host := Authority.new()
+    assert(host.restore(Codec.encode(state)))
+    assert(host.submit(state["faction"],order(0,kind,args))["ok"])
+    assert(host.checkpoint()["revision"]==1)
+    assert(host.checkpoint()["snapshot"]==Codec.encode(expected["state"]))
+
+func _check_paid_orders() -> void:
+    var terrain: Array = Maps.blank(Vector2i(10,8))["terrain"]
+    for side in [0,1]:
+        for fog in [false,true]:
+            var x: int = 0 if side==0 else 9
+            var factory := Vector2i(x,3)
+            var state: Dictionary = Session.start([
+                Roles.make_unit("tank",side,Vector2i(x,1),"tank"),
+                Roles.make_unit("enemy",1-side,Vector2i(5,5),"line"),
+                Roles.make_unit("air",side,Vector2i(4,2),"fighter")
+            ],terrain,side,fog,true,true,true)
+            state["units"][0]["ammo"]-=1
+            state["units"][0]["fuel"]-=2
+            _parity(state,"purchase",{"role":"line","x":factory.x,"y":factory.y},
+                Session.purchase(state,factory,"line"))
+            _parity(state,"resupply",{"unit":"tank"},Session.resupply(state,"tank"))
+    var camp_state: Dictionary = Session.start([
+        Roles.make_unit("eng",0,Vector2i(3,2),"engineer"),
+        Roles.make_unit("foe",1,Vector2i(4,2),"tank"),
+        Roles.make_unit("guard",0,Vector2i(1,6),"line")
+    ],terrain,0,true,false,true,true)
+    # Explicit scenario fixture only, not an approved global price.
+    var config: Dictionary = Session.configure_camps(camp_state,{"construction":{
+        "defensivo":{"cost":80,"hp":5},"reconocimiento":{"cost":70,"hp":5,"vision":2},
+        "suministros":{"cost":90,"hp":5},"medico":{"cost":60,"hp":5}},
+        "medical":{"medical_hp":2,"medical_cost":40}})
+    assert(config["valid"])
+    camp_state = config["state"]
+    _parity(camp_state,"deploy_camp",{"unit":"eng","kind":"defensivo"},
+        Session.deploy_camp(camp_state,"eng","defensivo"))
+    var attack_state: Dictionary = Session.start([
+        Roles.make_unit("guard",0,Vector2i(3,2),"line"),
+        Roles.make_unit("foe",1,Vector2i(4,2),"engineer"),
+        Roles.make_unit("other",1,Vector2i(8,7),"line")
+    ],terrain,0,true,false,true,true)
+    attack_state["camps"]=[{"kind":"defensivo","pos":Vector2i(4,2),"owner":1,"hp":7,"max_hp":7,"vision":0}]
+    attack_state=Vision.update_exploration(attack_state)
+    _parity(attack_state,"attack_camp",{"attacker":"guard","x":4,"y":2},
+        Session.attack_camp(attack_state,"guard",Vector2i(4,2)))
