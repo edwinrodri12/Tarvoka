@@ -65,7 +65,9 @@ case "$*" in
     elif [[ "$QA_MODE" == wrong_pre_back && "$count" == 4 && "$view" == settings && "$captures" == 3 && $(grep -c "shell input tap 2160 60" "$QA_STATE/trace") == 3 ]]; then cat "$QA_IMAGE"
     elif [[ "$view" == settings ]]; then cat "$QA_SETTINGS"
     else cat "$QA_IMAGE"; fi ;;
-  'logcat '*) if [[ "$QA_MODE" == anr && "$*" == *events* ]]; then echo "am_anr: $pkg"; fi ;;
+  'logcat '*)
+    if [[ "$QA_MODE" == anr && "$*" == *events* ]]; then echo "am_anr: $pkg"; fi
+    if [[ "$QA_MODE" == back_runtime_error && "$*" == *--pid=* ]] && grep -q 'shell input keyevent KEYCODE_BACK' "$QA_STATE/trace"; then echo 'SCRIPT ERROR: after Back'; fi ;;
   *) echo "Unexpected mocked ADB command: $*" >&2; exit 88 ;;
 esac
 '''
@@ -161,6 +163,11 @@ class RepeatedHostFixtures(unittest.TestCase):
 
     def test_back_ignored_never_certifies(self):
         trace = self.run_case("back_ignored", 3, "Navigation target did not render: return")
+        self.assertIn("shell input keyevent KEYCODE_BACK", trace)
+        self.assertNotIn("shell am force-stop", trace)
+
+    def test_back_runtime_error_never_certifies(self):
+        trace = self.run_case("back_runtime_error", 3, "Runtime error after system Back")
         self.assertIn("shell input keyevent KEYCODE_BACK", trace)
         self.assertNotIn("shell am force-stop", trace)
 

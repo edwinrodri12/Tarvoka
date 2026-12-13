@@ -14,9 +14,11 @@ from check_android_menu_identity import check as menu_identity
 from check_android_menu_tap import replay_system_back
 from android_qa_focus import foreground_component
 from android_lifecycle_trace_integrity import verify_attempts
+from check_android_playable_frames import QA_VIEWPORT, check_frames
 
 APK = 'TARVOKA-playable-emulator-qa.apk'
 PACKAGE = 'com.edwinrodri12.tarvoka.playableqa'
+RUNTIME_ERROR = re.compile(r'FATAL EXCEPTION|SCRIPT ERROR:|Parse Error:|Assertion failed|Failed to load script|SceneShaderGLES3: Program linking failed|shader failed to compile', re.I)
 
 
 def require(condition, message):
@@ -74,6 +76,11 @@ def trace(directory, stage, pid, reference=None):
     accepted_sha = verify_attempts(directory, stage, pid, rows, frame, delta, reference)
     sha, sample = frame(directory / (stage + '.png'))
     require(sha == accepted_sha, 'Accepted frame differs from trace')
+    target = 'settings' if stage == 'settings' else 'home'
+    # A visually different frame is not necessarily Settings. The final two
+    # accepted frames must independently contain the expected menu markers.
+    for row in rows[-2:]:
+        menu_identity(directory / row['file'], target)
     return sha, sample
 
 
@@ -83,6 +90,22 @@ def offline(directory, stage):
     lines = [s.strip() for s in read(directory / (stage + '-connectivity.txt')).splitlines()
              if s.strip().startswith('Active default network:')]
     require(lines == ['Active default network: none'], 'Default network not uniquely disconnected')
+
+
+def audit_boundary(directory, stage, ready=False, runtime=True):
+    component = foreground_component(read(directory / (stage + '-activities.txt')),
+                                     read(directory / (stage + '-displays.txt')))
+    if ready:
+        after = foreground_component(read(directory / (stage + '-ready-activities.txt')),
+                                     read(directory / (stage + '-ready-displays.txt')))
+        require(after == component, 'Activity changed during readiness: ' + stage)
+        for suffix in ('-windows.txt', '-ready-windows.txt'):
+            require(not re.search(r'Window\{[^}]*ImmersiveModeConfirmation', read(directory / (stage + suffix))),
+                    'Immersive confirmation obstructed surface: ' + stage)
+    if runtime:
+        require(not RUNTIME_ERROR.search(read(directory / (stage + '-process-logcat.txt'))),
+                'Runtime error in archived stage: ' + stage)
+    return component
 
 
 def audit_mode(root, mode, checkout, apk_sha):
@@ -95,6 +118,8 @@ def audit_mode(root, mode, checkout, apk_sha):
     require(PACKAGE + '/' in read(root / 'launcher.txt').splitlines()[-1], 'Launcher mismatch')
     pid, cold = [read(root / (stage + '-pid.txt')) for stage in ('launch', 'relaunch')]
     require(all(re.fullmatch(r'[1-9][0-9]*', p) for p in (pid, cold)) and pid != cold, 'Invalid PID transition')
+    audit_boundary(root, 'launch', ready=True)
+    audit_boundary(root, 'relaunch', ready=True)
     home_sha, home = trace(root, 'launch', pid)
     cold_sha, _ = trace(root, 'relaunch', cold)
     stages = [(root, s) for s in ('before-launch', 'launch', 'launch-after', 'relaunch', 'relaunch-after', 'final')]
@@ -103,6 +128,8 @@ def audit_mode(root, mode, checkout, apk_sha):
         d = root / f'cycle-{i:02d}'
         require(all(read(d / (s + '-pid.txt')) == pid for s in ('resume', 'navigation')), 'Same-process resume failed')
         require(PACKAGE + '/' not in read(d / 'background-resumed.txt'), 'Background transition failed')
+        audit_boundary(d, 'resume', ready=True)
+        audit_boundary(d, 'navigation')
         resume_sha, resume = trace(d, 'resume', pid)
         settings_sha, settings = trace(d, 'settings', pid, home)
         return_sha, returned = trace(d, 'return', pid, home)
@@ -114,7 +141,7 @@ def audit_mode(root, mode, checkout, apk_sha):
     require(read(back / 'return-method.txt') == 'KEYCODE_BACK', 'Missing actual system Back method')
     for stage in ('before', 'settings', 'navigation'):
         require(read(back / (stage + '-pid.txt')) == pid, 'System Back changed process')
-        foreground_component(read(back / (stage + '-activities.txt')), read(back / (stage + '-displays.txt')))
+        audit_boundary(back, stage, runtime=stage == 'navigation')
     back_actions = replay_system_back(back, pid)
     back_home_sha, back_home = frame(back / 'resume.png')
     require(delta(home, back_home) <= .08, 'System Back precondition is not Home')
@@ -122,17 +149,13 @@ def audit_mode(root, mode, checkout, apk_sha):
     back_return_sha, back_return = trace(back, 'return', pid, home)
     for name, target in (('resume','home'),('settings','settings'),('return','home')):
         menu_identity(back / (name + '.png'), target)
-    for stage, target in (('settings','settings'),('return','home')):
-        samples = json.loads(read(back / (stage + '-trace.json')))['samples']
-        for row in samples[-2:]:
-            menu_identity(back / row['file'], target)
     stages.extend((back, s) for s in ('before-navigation','settings','return'))
     back_report = dict(pid=pid, before=back_home_sha, settings=back_settings_sha,
                        returned=back_return_sha, return_delta=delta(home,back_return), actions=back_actions)
     require(read(root / 'resume-last-cycle.txt') == 'cycle-03/resume.png'
             and digest(root / 'resume.png') == cycles[-1]['resume'], 'Root resume copy mismatch')
     report = json.loads(read(root / 'frame-receipt.json'))
-    require(report['status'] == 'PASS' and report['physical_phone'] is False, 'Invalid frame receipt')
+    require(report == check_frames(root, QA_VIEWPORT), 'Root frame receipt differs from reconstructed evidence')
     for stage, sha in [('launch', home_sha), ('resume', cycles[-1]['resume']), ('relaunch', cold_sha)]:
         require(report['frames'][stage]['sha256'] == sha, 'Root frame receipt SHA mismatch')
     expected = {d / (s + suffix) for d, s in stages for suffix in ('-airplane.txt', '-wifi.txt', '-connectivity.txt')}

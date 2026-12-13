@@ -180,6 +180,7 @@ launch() {
     adb logcat -d --pid="$(cat "$OUT/$stage-pid.txt")" -v brief > "$OUT/$stage-process-logcat.txt" || true
     return 1
   fi
+  adb shell dumpsys activity activities > "$OUT/$stage-ready-activities.txt"
   adb shell dumpsys window displays > "$OUT/$stage-ready-displays.txt"
   grep -E '^[[:space:]]*mCurrentFocus=Window\{' "$OUT/$stage-ready-displays.txt" | grep -F "$PKG/"
   adb shell dumpsys window windows > "$OUT/$stage-ready-windows.txt"
@@ -284,6 +285,11 @@ PY
   python3 "$transition" "$OUT" "$ROOT/launch.png" return "$PKG" "$ORIGINAL_PID"
   back_identity "$OUT/return.png" home
   back_focus navigation
+  adb logcat -d --pid="$ORIGINAL_PID" -v brief > "$OUT/navigation-process-logcat.txt"
+  if grep -Ei 'FATAL EXCEPTION|SCRIPT ERROR:|Parse Error:|Assertion failed|Failed to load script|SceneShaderGLES3: Program linking failed|shader failed to compile' "$OUT/navigation-process-logcat.txt"; then
+    echo 'Runtime error after system Back' >&2
+    exit 1
+  fi
   network_snapshot return
   printf '%s\n' 'PASS Android system Back: Settings to Home, same process'
 fi

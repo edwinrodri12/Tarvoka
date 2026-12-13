@@ -6,7 +6,8 @@ from pathlib import Path
 from PIL import Image
 from check_android_menu_identity import TEMPLATES, unpack_mask
 from check_android_menu_tap import receipt as action_receipt
-from audit_android_lifecycle_artifacts import APK, PACKAGE, audit, delta, digest, frame
+from audit_android_lifecycle_artifacts import APK, PACKAGE, audit, delta, digest, frame, audit_boundary, trace
+from check_android_playable_frames import QA_VIEWPORT, check_frames
 
 CHECKOUT = 'a' * 40
 
@@ -61,6 +62,14 @@ def fixture(root):
             rows.append(row)
         (d / (s + '.png')).write_bytes(image[0])
         write(d / (s + ('-trace.json' if nav else '-readiness.json')), json.dumps(dict(stage=s, status='PASS', expected_pid=pid, samples=rows)))
+    def write_boundary(d, s, ready=False, runtime=True):
+        for name in (s, s+'-ready') if ready else (s,):
+            write(d / (name+'-activities.txt'), 'topResumedActivity: '+PACKAGE+'/.Main')
+            write(d / (name+'-displays.txt'), 'mCurrentFocus=Window{1 '+PACKAGE+'/.Main}')
+            if ready:
+                write(d / (name+'-windows.txt'), 'Window{1 '+PACKAGE+'/.Main}')
+        if runtime:
+            write(d / (s+'-process-logcat.txt'), '')
     def network(d, s):
         for suffix, v in [('airplane', 'enabled'), ('wifi', '0'), ('connectivity', 'Active default network: none')]:
             write(d / f'{s}-{suffix}.txt', v)
@@ -69,8 +78,10 @@ def fixture(root):
             write(d / (name + '.txt'), value)
         stage(d, 'launch', '100', home)
         stage(d, 'relaunch', '200', home)
+        write_boundary(d, 'launch', ready=True)
+        write_boundary(d, 'relaunch', ready=True)
         (d / 'resume.png').write_bytes(home[0])
-        write(d / 'frame-receipt.json', json.dumps(dict(status='PASS', physical_phone=False, frames={s:{'sha256':home[1]} for s in ('launch','resume','relaunch')})))
+        write(d / 'frame-receipt.json', json.dumps(check_frames(d, QA_VIEWPORT)))
         if d.name == 'offline':
             for s in ('before-launch','launch','launch-after','relaunch','relaunch-after','final'):
                 network(d,s)
@@ -79,6 +90,8 @@ def fixture(root):
             stage(c,'resume','100',home)
             stage(c,'settings','100',settings,True)
             stage(c,'return','100',home,True)
+            write_boundary(c, 'resume', ready=True)
+            write_boundary(c, 'navigation')
             for s in ('resume','navigation'):
                 write(c / (s+'-pid.txt'), '100')
             write(c / 'background-resumed.txt','launcher/.Home')
@@ -93,8 +106,7 @@ def fixture(root):
         write(back / 'return-method.txt','KEYCODE_BACK')
         for s in ('before','settings','navigation'):
             write(back / (s+'-pid.txt'),'100')
-            write(back / (s+'-activities.txt'),'topResumedActivity: '+PACKAGE+'/.Main')
-            write(back / (s+'-displays.txt'),'mCurrentFocus=Window{1 '+PACKAGE+'/.Main}')
+            write_boundary(back, s, runtime=s=='navigation')
         for target, image in (('home',home),('settings',settings)):
             prefix = 'pre-tap-' + target
             (back/(prefix+'.png')).write_bytes(image[0])
@@ -140,6 +152,60 @@ class AuditTests(unittest.TestCase):
                 path.unlink(missing_ok=True)
             else:
                 path.write_bytes(old)
+
+    def test_archived_boundaries_reject_runtime_and_focus_failures(self):
+        _, _, n, o = self.dirs
+        cases = [(n, 'launch', True, 'launch-ready-activities.txt', b'topResumedActivity: launcher/.Home'),
+                 (n, 'launch', True, 'launch-ready-windows.txt', b'Window{2 ImmersiveModeConfirmation}'),
+                 (o/'cycle-01', 'resume', True, 'resume-ready-displays.txt', b'mCurrentFocus=null'),
+                 (o/'cycle-02', 'navigation', False, 'navigation-process-logcat.txt', b'SCRIPT ERROR: fixture'),
+                 (n/'system-back', 'navigation', False, 'navigation-process-logcat.txt', b'FATAL EXCEPTION: fixture'),
+                 (o, 'relaunch', True, 'relaunch-process-logcat.txt', None)]
+        for directory, stage, ready, name, data in cases:
+            with self.subTest(name=name):
+                path = directory / name
+                original = path.read_bytes()
+                try:
+                    if data is None:
+                        path.unlink()
+                    else:
+                        path.write_bytes(data)
+                    with self.assertRaises((ValueError, OSError)):
+                        audit_boundary(directory, stage, ready=ready)
+                finally:
+                    path.write_bytes(original)
+
+    def test_first_accepted_settings_frame_requires_semantic_identity(self):
+        _, _, n, _ = self.dirs
+        cycle = n/'cycle-01'
+        path = cycle/'settings-attempt-02.png'
+        trace_path = cycle/'settings-trace.json'
+        original, original_trace = path.read_bytes(), trace_path.read_bytes()
+        try:
+            with Image.open(path) as source:
+                wrong = source.convert('RGB')
+            for _, box, _, _, _ in TEMPLATES['settings']:
+                wrong.paste((10,20,32), box)
+            wrong.save(path)
+            sha, sample = frame(path)
+            _, home = frame(n/'launch.png')
+            fraction = delta(home, sample)
+            self.assertGreaterEqual(fraction, .20)
+            data = json.loads(original_trace)
+            data['samples'][1].update(capture_sha256=sha, evidence={'sha256':sha}, fraction=round(fraction,4))
+            trace_path.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, 'Unexpected settings header'):
+                trace(cycle, 'settings', '100', home)
+        finally:
+            path.write_bytes(original)
+            trace_path.write_bytes(original_trace)
+
+    def test_root_frame_receipt_recomputed(self):
+        _, _, n, _ = self.dirs
+        path = n/'frame-receipt.json'
+        data = json.loads(path.read_text())
+        data['frames']['launch']['width'] = 960
+        self.check_mutation(path, json.dumps(data).encode())
 
     def test_reject_mutations(self):
         a,b,n,o = self.dirs
