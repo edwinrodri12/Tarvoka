@@ -270,8 +270,13 @@ func _run()->void:
     _check_native_pause_resume()
     _check_muted_pending_generation()
     _check_shared_naval_studio_poses()
-    audio.free()
-    owner.free()
+    audio.stop_all()
+    await create_timer(0.35,true,false,true).timeout
+    audio.queue_free()
+    owner.queue_free()
+    await process_frame
+    await process_frame
+    check(not is_instance_valid(audio) and not is_instance_valid(owner),"wreck suite audio scope released")
     print("SFX native wrecks: failures=%d"%failures)
     quit(1 if failures else 0)
 
