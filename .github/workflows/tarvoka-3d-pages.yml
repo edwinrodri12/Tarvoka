@@ -82,6 +82,8 @@ on:
       - "tools/guard_pages_closure.py"
       - "tools/test_guard_pages_closure.py"
       - "tools/check_guard_body_preset_webgl.cjs"
+      - "tools/check_guard_preset_entry_webgl.cjs"
+      - "tools/test_guard_preset_entry_webgl.cjs"
       - "tools/review_guard_body_preset_webgl.py"
       - "tools/test_review_guard_body_preset_webgl.py"
       - "scripts/ui/InfantryGuard*.gd"
@@ -446,6 +448,8 @@ on:
       - "tools/guard_pages_closure.py"
       - "tools/test_guard_pages_closure.py"
       - "tools/check_guard_body_preset_webgl.cjs"
+      - "tools/check_guard_preset_entry_webgl.cjs"
+      - "tools/test_guard_preset_entry_webgl.cjs"
       - "tools/review_guard_body_preset_webgl.py"
       - "tools/test_review_guard_body_preset_webgl.py"
       - "scripts/ui/InfantryGuard*.gd"
@@ -543,6 +547,7 @@ jobs:
       studio_source: ${{ steps.studio_identity.outputs.source_commit }}
       studio_bundle: ${{ steps.studio_identity.outputs.bundle_sha256 }}
       guard_navigation_sha256: ${{ steps.studio_identity.outputs.guard_navigation_sha256 }}
+      guard_preset_entry_sha256: ${{ steps.studio_identity.outputs.guard_preset_entry_sha256 }}
       a07_edition: ${{ steps.studio_identity.outputs.a07_edition }}
       a08_edition: ${{ steps.studio_identity.outputs.a08_edition }}
       a08_source_sha256: ${{ steps.studio_identity.outputs.a08_source_sha256 }}
@@ -1607,14 +1612,16 @@ jobs:
           # just the branch-local Web Studio package. Preserve exact tools.
           if grep -Fq 'res://scripts/ui/InfantryGuardBodyPreset.gd' scripts/ui/BastionStudioAdapter.gd; then
             mkdir -p tools
-            for item in check_guard_body_preset_webgl.cjs review_guard_body_preset_webgl.py test_review_guard_body_preset_webgl.py check_guard_lower_face_webgl.cjs; do
+            for item in check_guard_body_preset_webgl.cjs review_guard_body_preset_webgl.py test_review_guard_body_preset_webgl.py check_guard_lower_face_webgl.cjs check_guard_preset_entry_webgl.cjs test_guard_preset_entry_webgl.cjs; do
               test -s "hq-android-v15/tools/$item"
               cp "hq-android-v15/tools/$item" "tools/$item"
               cmp "hq-android-v15/tools/$item" "tools/$item"
             done
             cmp tools/check_guard_lower_face_webgl.cjs /tmp/tarvoka-guard-lower-face-webgl.cjs
             node --check tools/check_guard_body_preset_webgl.cjs
-            sha256sum tools/check_guard_body_preset_webgl.cjs tools/review_guard_body_preset_webgl.py tools/test_review_guard_body_preset_webgl.py tools/check_guard_lower_face_webgl.cjs > /tmp/tarvoka-guard-preset-tools.sha256
+            node --check tools/check_guard_preset_entry_webgl.cjs
+            node --test tools/test_guard_preset_entry_webgl.cjs
+            sha256sum tools/check_guard_body_preset_webgl.cjs tools/review_guard_body_preset_webgl.py tools/test_review_guard_body_preset_webgl.py tools/check_guard_lower_face_webgl.cjs tools/check_guard_preset_entry_webgl.cjs tools/test_guard_preset_entry_webgl.cjs > /tmp/tarvoka-guard-preset-tools.sha256
           fi
           # Preserve the exact candidate mobile verifier before source overlay cleanup.
           # Only the M03 integration review consumes this isolated helper set.
@@ -4295,6 +4302,9 @@ jobs:
                                     ('review_guard_body_preset_webgl.py', 'guard_preset_audit_sha256')):
                   info[key] = hashlib.sha256(Path('tools', filename).read_bytes()).hexdigest()
               assert hashlib.sha256(Path('tools/check_guard_lower_face_webgl.cjs').read_bytes()).hexdigest() == info['guard_pointer_replay_sha256']
+              assert info['guard_navigation_version'] == 3
+              info['guard_preset_entry'] = '?unidad=g01&arte=cuerpo-completo'
+              info['guard_preset_entry_sha256'] = hashlib.sha256(Path('tools/check_guard_preset_entry_webgl.cjs').read_bytes()).hexdigest()
           (root / 'studio-version.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
           viewer = root / 'index.html'
           page = viewer.read_text(encoding='utf-8')
@@ -4317,6 +4327,7 @@ jobs:
               + ' · <a style="color:inherit" href="?unidad=logistico" aria-label="Revisar logístico a pie en el mismo visor">Logístico V94.5</a>'
               + (' · <a style="color:inherit" href="?unidad=logistico&amp;arte=v95" aria-label="Comparar candidato logístico V95 en el mismo visor">Logístico V95 · revisión</a>' if 'logistic_v95_revision' in info else '')
               + ' · <a style="color:inherit" href="?unidad=francotirador" aria-label="Revisar francotirador V97 en el mismo visor">Francotirador V97 · revisión</a>'
+              + (' · <a style="color:inherit" href="?unidad=g01&amp;arte=cuerpo-completo" aria-label="Revisar Guardia con doce acabados corporales en el mismo visor">Guardia · cuerpo completo</a>' if 'guard_preset_entry' in info else '')
               + ' · <a style="color:inherit" href="studio-version.json">versión</a></div>'
           )
           # On A02 and destroyer inspection URLs the floating navigation obscures
@@ -4497,6 +4508,7 @@ jobs:
               output.write('m03_controls_sha256=' + info.get('m03_controls_sha256', '') + '\n')
               output.write('m03_frame_sha256=' + info.get('m03_frame_sha256', '') + '\n')
               output.write('guard_navigation_sha256=' + info.get('guard_navigation_sha256', '') + '\n')
+              output.write('guard_preset_entry_sha256=' + info.get('guard_preset_entry_sha256', '') + '\n')
               output.write('a07_edition=' + info.get('a07', '') + '\n')
               output.write('a08_edition=' + info.get('a08', '') + '\n')
               output.write('a08_source_sha256=' + info.get('a08_source_sha256', '') + '\n')
@@ -5246,6 +5258,26 @@ jobs:
           cmp "$out/index.pck" build/web/index.pck
           cmp "$out/studio-version.json" build/web/studio-version.json
           cp /tmp/tarvoka-guard-preset-tools.sha256 "$out/"
+          mkdir -p build/qa/guard-preset-entry
+          node tools/check_guard_preset_entry_webgl.cjs 2>&1 | tee build/qa/guard-preset-entry/browser.log
+          grep -Fq 'PASS GUARD FULL BODY DIRECT MENU ENTRY' build/qa/guard-preset-entry/browser.log
+          mkdir -p build/qa/guard-preset-entry-replay
+          cp tools/check_guard_preset_entry_webgl.cjs build/web/studio-version.json build/qa/guard-preset-entry-replay/
+          (cd build/qa/guard-preset-entry-replay && sha256sum check_guard_preset_entry_webgl.cjs studio-version.json > SHA256SUMS)
+      - name: Preserve tested Guard full-body menu entry
+        if: steps.studio_identity.outputs.guard_preset_entry_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-preset-entry-replay
+          path: build/qa/guard-preset-entry-replay/
+          if-no-files-found: error
+      - name: Archive actual Guard full-body menu entry evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-preset-entry
+          path: build/qa/guard-preset-entry/
+          if-no-files-found: ignore
       - name: Archive exact combined Guard body preset evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -6499,6 +6531,37 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Retrieve exact tested Guard full-body menu entry
+        if: needs.build.outputs.guard_preset_entry_sha256 != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-guard-preset-entry-replay
+          path: /tmp/guard-preset-entry-tested
+      - name: Confirm public Guard full-body menu on desktop and mobile
+        if: needs.build.outputs.guard_preset_entry_sha256 != ''
+        id: guard_preset_public
+        shell: bash
+        env:
+          GUARD_ENTRY_BASE: https://edwinrodri12.github.io/Tarvoka/
+          GUARD_ENTRY_MANIFEST: /tmp/guard-preset-entry-tested/studio-version.json
+          GUARD_ENTRY_PCK: /tmp/guard-public-index.pck
+          GUARD_ENTRY_EVIDENCE: /tmp/guard-preset-entry-public
+          EXPECTED_ENTRY_SHA: ${{ needs.build.outputs.guard_preset_entry_sha256 }}
+        run: |
+          set -euo pipefail
+          (cd /tmp/guard-preset-entry-tested && sha256sum -c SHA256SUMS)
+          test "$(sha256sum /tmp/guard-preset-entry-tested/check_guard_preset_entry_webgl.cjs | cut -d' ' -f1)" = "$EXPECTED_ENTRY_SHA"
+          cmp "$GUARD_ENTRY_MANIFEST" /tmp/guard-tested/studio-version.json
+          mkdir -p "$GUARD_ENTRY_EVIDENCE"
+          node /tmp/guard-preset-entry-tested/check_guard_preset_entry_webgl.cjs 2>&1 | tee "$GUARD_ENTRY_EVIDENCE/browser.log"
+          grep -Fq 'PASS GUARD FULL BODY DIRECT MENU ENTRY' "$GUARD_ENTRY_EVIDENCE/browser.log"
+      - name: Archive public Guard full-body menu entry
+        if: always() && steps.guard_preset_public.outcome != 'skipped' && needs.build.outputs.guard_preset_entry_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-preset-entry-public
+          path: /tmp/guard-preset-entry-public/
+          if-no-files-found: error
       - name: Retrieve the exact medical WebGL test used before deployment
         uses: actions/download-artifact@v4
         with:
