@@ -85,6 +85,9 @@ static func choose_voice(slots: Array[Dictionary], incoming: int) -> int:
 static func is_ambient_cue(cue: String) -> bool:
     return cue in ["thunder","rain","snow_wind","wind","waves","forest_air","urban_air","desert_air"]
 
+static func cue_bus(cue: String) -> String:
+    return Mixer.AMBIENCE if is_ambient_cue(cue) else Mixer.SFX
+
 func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> Dictionary:
     if not enabled or not _active or _suspended or cue.is_empty() or _voices.is_empty():
         return {}
@@ -94,7 +97,7 @@ func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> Dictionary:
     cue_requested.emit(cue)
     if _scope_epoch!=epoch or not _active or not enabled or _suspended or not is_inside_tree() or DisplayServer.get_name()=="headless":
         return {}
-    var bus: String=Mixer.AMBIENCE if is_ambient_cue(cue) else Mixer.SFX
+    var bus: String=cue_bus(cue)
     if Mixer.bus_muted(bus):
         return {}
     var slots: Array[Dictionary]=[]
@@ -117,6 +120,7 @@ func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> Dictionary:
     voice.set_meta("cue",cue)
     voice.stream=stream
     voice.bus=bus
+    voice.set_meta("mute_generation",Mixer.mute_generation(bus))
     voice.volume_db=clampf(gain,-50.0,-6.0)
     voice.pitch_scale=1.0 if Bank.is_loop(cue) else (_weather_rng.randf_range(0.95,1.05) if is_ambient_cue(cue) else _local_rng.randf_range(0.95,1.05))
     voice.play()
@@ -146,10 +150,13 @@ func stop_cue(handle: Dictionary) -> void:
 func _advance_voice_lifetimes(delta: float) -> void:
     var effects_muted: bool=Mixer.bus_muted(Mixer.SFX)
     var ambience_muted: bool=Mixer.bus_muted(Mixer.AMBIENCE)
+    var fx_generation: int=Mixer.mute_generation(Mixer.SFX)
+    var env_generation: int=Mixer.mute_generation(Mixer.AMBIENCE)
     for voice in _voices:
         if not is_instance_valid(voice) or not voice.playing:
             continue
-        if (voice.bus==Mixer.SFX and effects_muted) or (voice.bus==Mixer.AMBIENCE and ambience_muted):
+        var generation: int=fx_generation if voice.bus==Mixer.SFX else env_generation
+        if (voice.bus==Mixer.SFX and effects_muted) or (voice.bus==Mixer.AMBIENCE and ambience_muted) or int(voice.get_meta("mute_generation",-1))!=generation:
             voice.stop()
             voice.set_meta("sfx_remaining",-1.0)
             continue
@@ -165,6 +172,10 @@ func _advance_voice_lifetimes(delta: float) -> void:
 func enqueue(cue: String, delay: float, gain: float=-14.0) -> void:
     if not Bank.SPECS.has(cue) or not enabled or not _active or _suspended or not is_finite(delay) or not is_finite(gain):
         return
+    var bus: String=cue_bus(cue)
+    if Mixer.bus_muted(bus):
+        return
+    _discard_silenced_pending()
     # Keep the same bounded memory budget, but a pending footstep must not
     # cause a confirmed destruction to be discarded during a burst.
     if _pending.size()>=MAX_PENDING:
@@ -183,7 +194,16 @@ func enqueue(cue: String, delay: float, gain: float=-14.0) -> void:
             return
         _pending.remove_at(victim)
     _pending_serial+=1
-    _pending.append({"cue":cue,"delay":maxf(0.0,delay),"gain":gain,"serial":_pending_serial})
+    _pending.append({"cue":cue,"delay":maxf(0.0,delay),"gain":gain,"serial":_pending_serial,"bus":bus,"mute_generation":Mixer.mute_generation(bus)})
+
+func _pending_audible(event: Dictionary) -> bool:
+    var bus: String=str(event.get("bus",cue_bus(str(event.get("cue","")))))
+    return not Mixer.bus_muted(bus) and int(event.get("mute_generation",-1))==Mixer.mute_generation(bus)
+
+func _discard_silenced_pending() -> void:
+    for i in range(_pending.size()-1,-1,-1):
+        if not _pending_audible(_pending[i]):
+            _pending.remove_at(i)
 
 # The exact same public cue is used by fallback and accepted native hits.
 # Never derive the weapon from an unseen source, severity or private model.
@@ -368,6 +388,7 @@ func _process(delta: float) -> void:
     if not _active or not enabled or _suspended or not is_finite(delta) or delta<0.0:
         return
     _advance_voice_lifetimes(delta)
+    _discard_silenced_pending()
     # Preserve chronological order if one frame crosses multiple events.
     for event in _pending:
         event["delay"]=float(event["delay"])-delta
@@ -383,6 +404,8 @@ func _process(delta: float) -> void:
     )
     var epoch: int=_scope_epoch
     for event in due:
+        if not _pending_audible(event):
+            continue
         play_cue(str(event["cue"]),float(event["gain"]))
         # The batch was extracted from _pending. A synchronous listener may
         # have stopped/reset the mixer while dispatching the first cue.
@@ -396,7 +419,7 @@ func _process(delta: float) -> void:
             # inventory or repeatedly attempting the same clip every frame.
             for index in range(_warm_queue.size()):
                 var next_cue: String=_warm_queue[index]
-                var bus: String=Mixer.AMBIENCE if is_ambient_cue(next_cue) else Mixer.SFX
+                var bus: String=cue_bus(next_cue)
                 if Bank.is_cached(next_cue):
                     _warm_queue.remove_at(index)
                     break

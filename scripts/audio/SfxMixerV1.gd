@@ -9,6 +9,8 @@ const AMBIENCE: String="TarvokaAmbience"
 const DEFAULTS: Dictionary={"effects":80,"ambience":65}
 static var _levels: Dictionary={}
 static var _ready_mixer:=false
+static var _mute_generations: Dictionary={}
+static var _observed_mute: Dictionary={}
 
 static func load_config(path: String=PATH) -> Dictionary:
     var values: Dictionary=DEFAULTS.duplicate()
@@ -78,13 +80,27 @@ static func _apply() -> void:
         var volume: float=float(_levels[key])/100.0
         AudioServer.set_bus_mute(index,volume<=0.0)
         AudioServer.set_bus_volume_db(index,linear_to_db(maxf(volume,0.001)))
+        _observe_mute(SFX if key=="effects" else AMBIENCE,volume<=0.0)
 
 # Query the actual audio bus: Movie Maker may deliberately override
 # preferences for capture, and 0% must not allocate silent playback.
+static func _observe_mute(name: String,muted: bool) -> void:
+    if muted and not bool(_observed_mute.get(name,false)):
+        _mute_generations[name]=int(_mute_generations.get(name,0))+1
+    _observed_mute[name]=muted
+
 static func bus_muted(name: String) -> bool:
     ensure()
     var index: int=AudioServer.get_bus_index(name)
-    return index<0 or AudioServer.is_bus_mute(index)
+    var muted: bool=index<0 or AudioServer.is_bus_mute(index)
+    _observe_mute(name,muted)
+    return muted
+
+# Each transition to silence invalidates previously queued/playing audio on
+# just that bus, even if the user re-enables it before the next process tick.
+static func mute_generation(name: String) -> int:
+    bus_muted(name)
+    return int(_mute_generations.get(name,0))
 
 static func level(key: String) -> int:
     ensure()
