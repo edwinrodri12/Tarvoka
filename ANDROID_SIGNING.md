@@ -496,18 +496,71 @@ tácticos sobre el Centro de mando, observada en 16652728937.
 Mantiene el tablero vivo y su proceso, sitúa el comando por encima
 de capas z5/16/20 y restaura z0 ante pantallas opacas. Añade receipt
 headless y comprobación de las cuatro regiones en ambas imágenes
-aceptadas, reproducida por el auditor. Run 49063933909 pendiente.
+aceptadas, reproducida por el auditor.
 
-Rama dependiente `faro/android-offline-active-battle-staged-20261212`,
-head `f7f55b3d`: añade matriz de batalla normal/offline con la misma
-APK, 47 snapshots de red con SHA y orden exacto durante turnos, taps,
-guardados y restauración, rechazo de reconexión y auditoría de
-inventario. Los dos blobs del módulo de red coinciden byte a byte
-con los ejecutados localmente: 5/5 métodos aprobados. El lector
-también aceptó 21 snapshots reales de la suite anterior. No es
-certificación de batalla offline: requiere ejecución de Android,
-la suite de host completa y la integración previa de #1724.
-No abrir una segunda suite de emuladores antes de resolver #1724.
+El [run 49063933909](https://github.com/edwinrodri12/Tarvoka/actions/runs/49063933909)
+aprobó 102/102 métodos de prevalidación, 21/21 workflows y 5/5 jobs,
+incluido el auditor independiente. El head `3a862ea6` y checkout
+`4ee33018` tienen tree idéntico `196f1c150225fb7aa4cbd180e9328b7fa4369b27`,
+conservado en merge `52dc924c`. APK SHA-256
+`9da743f32ea6ec0958debcab1baf11b7cee682f73feb7506c81f96ef4b4e6785`,
+1238 recursos limpios, PID 3467→7081, guardados exactos.
+Artifact 16654823420, 94 entradas CRC íntegro, SHA-256
+`cd10d542c256b48013efb73995928cb6136bec1cb474cea8660e2914bc837be4`.
+Artifact auditor 16656010092, 6 entradas, SHA-256
+`bfe56f40adf2bb014750c2c9f5c02b146cfe08f5b412f366e0e3f7cf139114b4`.
+Ambos descargados y comprobados localmente.
+
+| Región HUD | Retención anterior | Retención corregida |
+| --- | ---: | ---: |
+| Siguiente unidad | 89.04% | 1.97% |
+| Atención | 100% | 0% |
+| Riesgo | 98.69% | 0.41% |
+| Alertas | 96.23% | 0.74% |
+
+Recalculado localmente sobre las dos imágenes aceptadas de cada ZIP
+16654577823 y 16654823420; retención cromática de píxeles distintivos,
+no porcentaje de calidad visual. Inspección visual confirma que ya
+no se dibujan los cuatro botones encima del Centro de mando.
+
+El [PR #1729](https://github.com/edwinrodri12/Tarvoka/pull/1729),
+head `295a8b6b`, integra candidato offline sobre #1724 y preserva
+nueve archivos M03 del merge #1725. Matriz de batalla normal/offline
+con una APK, 47 snapshots de red con SHA y orden exacto durante
+turnos, taps, guardados y restauración, rechazo de reconexión y auditoría
+de inventario. Los dos blobs del módulo de red coinciden byte a byte
+con los ejecutados localmente (5/5), y el lector aceptó 21 snapshots
+reales de la suite anterior. [Run 49065028896](https://github.com/edwinrodri12/Tarvoka/actions/runs/49065028896):
+111/111 métodos de prevalidación, importación, referencia Godot y
+exportación limpia de 1238 recursos aprobados; cuatro emuladores y
+auditor pendientes al corte. No es certificación de batalla offline.
+
+El ensayo temporal [#1727](https://github.com/edwinrodri12/Tarvoka/pull/1727)
+head `9e7dbbe7` recupera la APK inmutable del run 49062245636,
+usa worktree exacto `062a328b` y añade referencia nativa independiente:
+14 taps, dos movimientos, 15 checkpoints de autosave, cancelar preview,
+confirmar tras HOME sin cambiar PID y descartar orden B no confirmada
+tras force-stop. Run 49064895142: fuente e importación aprobadas, pero
+referencia nativa excedió 150 s antes del emulador. ZIP 16656115263
+(7 entradas, CRC/SHA exactos) sólo conserva probe de aislamiento,
+no el stdout parcial del proceso bloqueado. No atribuir a fallo de
+producción ni afirmar que se ha ejecutado movimiento real.
+Head `03ae93df` añade trazas de fase, watchdog de 45 s y recuperación
+de stdout/stderr parcial en wrapper sin modificar el runner histórico;
+run 49065356665 pendiente. Rama dependiente
+`faro/android-pending-order-audit-staged-20261212` @`5ff795e2`
+añade auditor de guardados, taps, 12 etapas, PID y listados de archivos
+de app; rechaza texto de error de ls como ausencia del slot manual,
+diez fixtures pendientes de ejecutar. No promover hasta resolver
+la referencia y confirmar ejecución Android.
+
+El [PR #1730](https://github.com/edwinrodri12/Tarvoka/pull/1730)
+head `2db63409` corrige el runner común para conservar hasta
+65536 caracteres de cada stream cuando vence timeout, identificar
+fase y rechazar cualquier PASS parcial. Run 49065312245: 15/15
+unittest (incluidos tres nuevos), cuatro suites Godot reales y
+siete archivos simulados de jugador sin cambios. Otros workflows
+pendientes de validación.
 
 Recuperación de batalla activa demostrada en el escenario exacto anterior;
 no certifica la firma persistente, ARM64 físico, actualización en teléfono
