@@ -67,3 +67,8 @@ jobs:
           set -euo pipefail
           psql -X -At -v ON_ERROR_STOP=1 -f backend/postgres/test_private_invitations.sql | tee /tmp/invites.log
           grep -Fx 'PASS private invitations: permissions, identity, replay, rollback, cancellation and expiry' /tmp/invites.log
+      - name: Verify concurrent invitation transactions
+        run: |
+          set -euo pipefail
+          python3 backend/postgres/test_invitation_race.py | tee /tmp/invite-race.log
+          grep -Fx 'PASS private invitation races: duplicate join and join versus cancellation' /tmp/invite-race.log
