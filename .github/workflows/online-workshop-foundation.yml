@@ -44,36 +44,42 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Download official Godot 4.3
+        id: godot_setup
         run: |
           set -euo pipefail
           curl --fail --location --retry 3 --output /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
           unzip -q /tmp/godot.zip -d /tmp
           chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
       - name: Validate isolated foundation
+        if: ${{ !cancelled() && steps.godot_setup.outcome == 'success' }}
         run: |
           set -euo pipefail
           timeout --signal=TERM --kill-after=5s 70s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_online_workshop_foundation.gd 2>&1 | tee /tmp/online-workshop.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/online-workshop.log; then exit 1; fi
           grep -Fx 'PASS online workshop: map edits, JSON, authority, fog, revision, resume' /tmp/online-workshop.log
       - name: Exercise actual loopback sockets and editor history
+        if: ${{ !cancelled() && steps.godot_setup.outcome == 'success' }}
         run: |
           set -euo pipefail
           timeout --signal=TERM --kill-after=5s 70s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_online_loopback.gd 2>&1 | tee /tmp/online-loopback.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/online-loopback.log; then exit 1; fi
           grep -Fx 'PASS online loopback: two seats, split frames, replay, reconnect and editor' /tmp/online-loopback.log
       - name: Validate standalone Workshop editor scene and immutable drafts
+        if: ${{ !cancelled() && steps.godot_setup.outcome == 'success' }}
         run: |
           set -euo pipefail
           timeout --signal=TERM --kill-after=5s 70s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_community_map_editor_screen.gd 2>&1 | tee /tmp/workshop-editor.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/workshop-editor.log; then exit 1; fi
           grep -Fx 'PASS community map editor: screen, tile targeting, units and immutable drafts' /tmp/workshop-editor.log
       - name: Verify independent host process and durable reconnect
+        if: ${{ !cancelled() && steps.godot_setup.outcome == 'success' }}
         run: |
           set -euo pipefail
           python3 -m py_compile tests/online_process_acceptance.py
           timeout --signal=TERM --kill-after=5s 100s python3 tests/online_process_acceptance.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --root . 2>&1 | tee /tmp/online-process.log
           grep -Fx 'PASS online independent processes: authenticated clients and durable restart' /tmp/online-process.log
       - name: Verify trusted one-shot Godot worker
+        if: ${{ !cancelled() && steps.godot_setup.outcome == 'success' }}
         run: |
           set -euo pipefail
           python3 -m py_compile tests/online_trusted_worker_acceptance.py
