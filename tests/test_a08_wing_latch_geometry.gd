@@ -17,6 +17,24 @@ func readback_fixtures()->void:
     check(not Latch._readback_matches(source,PackedVector3Array([a,b,c])),"missing face rejected")
     check(not Latch._readback_matches(source,PackedVector3Array([a,b,c,a,c,d+Vector3(0.0001,0,0)])),"altered position rejected")
 
+    # Exercise the real ArrayMesh API with off-grid coordinates, not a mock.
+    var off_grid:=PackedVector3Array([a+Vector3(0.000037,0,0),b,c])
+    var st:=SurfaceTool.new()
+    st.begin(Mesh.PRIMITIVE_TRIANGLES)
+    for p in off_grid:st.add_vertex(p)
+    st.generate_normals()
+    var mesh:=st.commit()
+    check(Latch._readback_matches(off_grid,Latch._render_faces(mesh)),"actual exact surface vertices")
+    check(not Latch._readback_matches(off_grid,mesh.get_faces()),"auxiliary mesh snaps off-grid coordinates")
+    check(Latch._readback_matches(Latch._proxy_faces(off_grid),mesh.get_faces()),"actual snapped proxy correspondence")
+    var arrays:Array=[]
+    arrays.resize(Mesh.ARRAY_MAX)
+    arrays[Mesh.ARRAY_VERTEX]=PackedVector3Array([a,b,c,d])
+    arrays[Mesh.ARRAY_INDEX]=PackedInt32Array([0,1,2,0,2,3])
+    var indexed:=ArrayMesh.new()
+    indexed.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+    check(Latch._readback_matches(source,Latch._render_faces(indexed)),"actual indexed surface expansion")
+
 func latch_proof(p:Dictionary)->void:
     check(p.get("triangles_added")==256 and p.get("mesh_delta")==0 and p.get("material_delta")==0 and p.get("texture_delta")==0,"exact geometry only")
     var rows:Array=p.get("latches",[])
@@ -24,6 +42,7 @@ func latch_proof(p:Dictionary)->void:
     for i in range(rows.size()):
         var row:Dictionary=rows[i]
         check(row.get("path")==LATCH_PATHS[i] and row.get("triangles")==76 and row.get("vertices")==40 and row.get("edges")==114 and row.get("closed")==true,"closed oriented manifold")
+        check(row.get("render_faces_exact")==true and row.get("triangle_proxy_exact")==true,"both native representations verified")
         check(row.get("signed_volume",0.0)< -0.000001 and row.get("support_samples")==532 and row.get("support_error",INF)<=0.001,"every surface sampled")
         check(row.get("minimum_seat",-INF)>=0.002 and row.get("minimum_floor",-INF)>=0.005 and is_equal_approx(row.get("recess_depth",0.0),0.012),"seated with actual physical recess")
 
