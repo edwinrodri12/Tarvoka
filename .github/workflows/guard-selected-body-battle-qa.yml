@@ -49,7 +49,7 @@ jobs:
           assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
           assert r['report']['guard_selected_body_count']==1 and r['report']['guard_selected_body_rejected']==0
           assert r['parts']==29 and r['textures']==39 and r['tracked_textures']==39 and r['retired_textures']==0
-          assert r['detached_view'] is True and r['pose_preserved'] is True
+          assert r['detached_view'] is True and r['pose_preserved'] is True and r['deferred_owner_safe'] is True
           proof=r['map']
           assert proof['exact_restore'] is True and proof['outside_actor']==0 and proof['changed_pixels']>=64
           a,b,c=[Image.open(p/n).convert('RGBA') for n in ('map_face.png','map_body.png','map_restored.png')]

@@ -1762,10 +1762,14 @@ static func sync_selected_guard_body(parent:Node3D,selected_id:String,viewer:int
     var previous:Node3D=null
     var target:Node3D=null
     for child in parent.get_children():
-        if not child is Node3D or child.is_queued_for_deletion():continue
+        if not child is Node3D:continue
         if child.get_meta(GUARD_BODY_OWNER,false)==true:
             if previous!=null:return {"accepted":false,"active":"","reason":"multiple_owners"}
+            # queue_free is deferred: its cold bank may still own textures.
+            # Refuse a second allocation until the retiring actor is gone.
+            if child.is_queued_for_deletion():return {"accepted":false,"active":str(child.name).trim_prefix("Unidad3D_"),"reason":"owner_queued_for_deletion"}
             previous=child
+        if child.is_queued_for_deletion() or not child.visible:continue
         if not selected_id.is_empty() and str(child.name)=="Unidad3D_"+selected_id and int(child.get_meta("faction",-1))==viewer and child.has_meta(GuardFaceReview.FLAG):
             target=child
     if previous!=null and previous==target and GuardBodyReview.mask(previous)==GuardBodyReview.FULL:

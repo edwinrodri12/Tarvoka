@@ -193,6 +193,21 @@ func _run()->void:
     var clear:Dictionary=Battle.sync_selected_guard_body(candidate,"guard_1",0)
     check(clear.get("accepted")==true and clear.get("active")=="" and Body.mask(next)==0,"enemy selection cannot allocate")
     for key in Body.BANKS:check(not next.has_meta(key),"cleared bank removed")
+    # A public root hidden by a visual transition is not a new target.
+    next.hide()
+    var hidden_target:Dictionary=Battle.sync_selected_guard_body(candidate,"guard_2",0)
+    check(hidden_target.get("accepted")==true and hidden_target.get("active")=="" and Body.mask(next)==0,"hidden root cannot allocate")
+    next.show()
+    check(Battle.sync_selected_guard_body(candidate,"guard_0",0).get("active")=="guard_0","allocate before deferred removal")
+    var retiring:WeakRef=weakref(actor)
+    actor.queue_free()
+    var deferred:Dictionary=Battle.sync_selected_guard_body(candidate,"guard_2",0)
+    var deferred_safe:bool=deferred.get("accepted")==false and deferred.get("reason")=="owner_queued_for_deletion" and Body.mask(next)==0
+    check(deferred_safe,"queued owner blocks allocation in same frame")
+    await process_frame
+    await process_frame
+    check(retiring.get_ref()==null and Battle.sync_selected_guard_body(candidate,"guard_2",0).get("active")=="guard_2" and Body.mask(next)==Body.FULL,"new owner only after deletion")
+    check(Battle.sync_selected_guard_body(candidate,"",0).get("accepted")==true and Body.mask(next)==0,"final clear")
     baseline.free()
     candidate.free()
     for selected in ["","hidden","dead","guard_8","guard_1"]:
@@ -212,7 +227,7 @@ func _run()->void:
     var file:FileAccess=FileAccess.open(BODY_OUT+"/receipt.json",FileAccess.WRITE)
     if file==null:check(false,"receipt")
     else:
-        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"report":report,"map":map_proof,"detached_view":view_proof,"retired_textures":retained,"tracked_textures":refs.size(),"pose_preserved":soldier_pose_verified,"parts":inventory.get("parts",[]).size(),"textures":inventory.get("unique_textures",-1),"failures":failures},"  "))
+        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"report":report,"map":map_proof,"detached_view":view_proof,"retired_textures":retained,"tracked_textures":refs.size(),"pose_preserved":soldier_pose_verified,"deferred_owner_safe":deferred_safe,"parts":inventory.get("parts",[]).size(),"textures":inventory.get("unique_textures",-1),"failures":failures},"  "))
         file.close()
     if failures==0:print("PASS GUARD SELECTED BODY BATTLE")
     quit(0 if failures==0 else 1)
