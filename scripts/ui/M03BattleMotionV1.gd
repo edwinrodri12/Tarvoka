@@ -316,6 +316,8 @@ func _process(delta:float)->void:
             e["shown"]=true
         e["phase"]=phase
         Art.pose_impact(e["model"],e["kind"],phase)
+        if bool(e["shown"]) and e.has("sfx") and phase<end:
+            e["sfx"].fire_if_visible(e["model"],NodePath("Buque/Dano/Fuego"),HIT_TIME*(end-phase))
         if phase>=end:
             Art.pose_impact(e["model"],e["kind"],1.0)
             _cancel_sfx(e)

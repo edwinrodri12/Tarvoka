@@ -214,6 +214,8 @@ class LandingActions extends Node:
 
     func _exit_tree() -> void:
         _sfx_lease.cancel()
+        for entry in _hits:
+            SfxLease.cancel_record(entry)
 
     func stop_move() -> void:
         _sfx_lease.cancel()
@@ -286,6 +288,7 @@ class LandingActions extends Node:
             stop_move()
         for i in range(_hits.size()-1,-1,-1):
             if _hits[i].get("model")==model:
+                SfxLease.cancel_record(_hits[i])
                 _hits.remove_at(i)
         _ambient.erase(model)
         _cursor=posmod(_cursor,maxi(1,_ambient.size()))
@@ -443,6 +446,7 @@ class LandingActions extends Node:
             var entry: Dictionary=_hits[index]
             var reference: Variant=entry["model"]
             if not is_instance_valid(reference):
+                SfxLease.cancel_record(entry)
                 _hits.remove_at(index)
                 continue
             var model: Node3D=reference as Node3D
@@ -453,12 +457,12 @@ class LandingActions extends Node:
             if live and not bool(entry.get("started",false)):
                 if entry.has("sfx"):
                     entry["sfx"].cue(str(entry["cue"]),-12.0)
-                    entry["sfx"].cancel()
                 entry["started"]=true
                 if elapsed>=HIT_TIME*0.35:
                     elapsed=HIT_TIME*0.10
             if not live or elapsed>=HIT_TIME:
-                if model.get_parent()==get_parent():
+                SfxLease.cancel_record(entry)
+                if is_instance_valid(model) and model.get_parent()==get_parent():
                     Art.pose_impact(model,str(entry["kind"]),1.0,int(entry["side"]))
                     model.remove_meta(HIT_FLAG)
                 _hits.remove_at(index)
@@ -466,6 +470,8 @@ class LandingActions extends Node:
             entry["elapsed"]=elapsed
             _hits[index]=entry
             Art.pose_impact(model,str(entry["kind"]),elapsed/HIT_TIME,int(entry["side"]))
+            if bool(entry["started"]) and entry.has("sfx"):
+                entry["sfx"].fire_if_visible(model,NodePath("Buque/Dano/Fuego"),HIT_TIME-elapsed)
         advance_wrecks(delta)
         advance_ambient(delta)
         _refresh_processing()
@@ -599,6 +605,8 @@ class BomberActions extends Node:
 
     func _exit_tree() -> void:
         _sfx_lease.cancel()
+        for hit in _hits.values():
+            SfxLease.cancel_record(hit)
 
     func _finish() -> void:
         _sfx_lease.cancel()
@@ -641,12 +649,16 @@ class BomberActions extends Node:
         for key in _hits.keys():
             var hit: Dictionary=_hits[key]
             if not is_instance_valid(hit.get("actor")):
+                SfxLease.cancel_record(hit)
                 _hits.erase(key)
                 continue
             var actor: Node3D=hit["actor"]
             if actor.is_queued_for_deletion():
+                SfxLease.cancel_record(hit)
                 _hits.erase(key)
                 continue
+            if not SfxLease.public_actor(actor,get_parent()) or Art.stage(actor)>=4:
+                SfxLease.cancel_record(hit)
             var step: float=delta
             if int(key)==primary_id:
                 if active():
@@ -660,6 +672,7 @@ class BomberActions extends Node:
             if elapsed>=0.0 and hit.has("sfx"):
                 hit["sfx"].once_at(elapsed,0.0,str(hit["cue"]),-15.0)
             if elapsed>=hit_duration:
+                SfxLease.cancel_record(hit)
                 Art.pose(actor,"idle",0.0,Art.stage(actor))
                 actor.remove_meta("tarvoka_a08_live_hit")
                 _hits.erase(key)
@@ -668,6 +681,8 @@ class BomberActions extends Node:
                 var phase:float=maxf(0.01,elapsed/hit_duration)
                 Art.pose(actor,"impact",phase,Art.stage(actor))
                 Art.emphasize_tactical_impact(actor,phase)
+                if hit.has("sfx"):
+                    hit["sfx"].fire_if_visible(actor,NodePath("Effects/Fire"),hit_duration-elapsed)
         _refresh()
 
     func _process(delta: float) -> void:
@@ -762,9 +777,13 @@ class BomberWrecks extends Node3D:
                 continue
             var before: float=float(record["elapsed"])
             record["elapsed"]=before+delta
-            if record.has("sfx_wreck") and record["sfx_wreck"].live() and before<DELAY+FALL and float(record["elapsed"])>=LIFE:
-                record["elapsed"]=DELAY+FALL
             if float(record["elapsed"])>=LIFE:
+                # Preserve the approved absolute visual lifetime. A late frame
+                # may cross contact and expiry together; finish the contact pose
+                # and its one-shot without keeping an expired wreck or fire.
+                if before<DELAY+FALL and record.has("sfx_wreck") and record["sfx_wreck"].live():
+                    record["elapsed"]=LIFE
+                    _apply(record)
                 _cancel_wreck_audio(record)
                 actor.queue_free()
                 _entries.remove_at(i)
@@ -910,6 +929,8 @@ class FighterActions extends Node:
 
     func _exit_tree() -> void:
         _sfx_lease.cancel()
+        for entry in _impacts.values():
+            SfxLease.cancel_record(entry)
 
     func _finish_primary() -> void:
         _sfx_lease.cancel()
@@ -955,12 +976,16 @@ class FighterActions extends Node:
             var entry: Dictionary=_impacts[key]
             var reference: Variant=entry["aircraft"]
             if not is_instance_valid(reference):
+                SfxLease.cancel_record(entry)
                 _impacts.erase(key)
                 continue
             var aircraft:=reference as Node3D
             if aircraft==null or aircraft.is_queued_for_deletion():
+                SfxLease.cancel_record(entry)
                 _impacts.erase(key)
                 continue
+            if not SfxLease.public_actor(aircraft,get_parent()) or Art.fighter_damage_stage(aircraft)>=4:
+                SfxLease.cancel_record(entry)
             var impact_step: float=step
             if int(key)==primary_id:
                 if active():
@@ -975,12 +1000,15 @@ class FighterActions extends Node:
             if elapsed/HIT_TIME>0.04 and entry.has("sfx"):
                 entry["sfx"].once_at(elapsed,0.0,str(entry["cue"]),-15.0)
             if elapsed>=HIT_TIME:
+                SfxLease.cancel_record(entry)
                 Art.restore_model_pose("fighter",aircraft)
                 aircraft.remove_meta(HIT_FLAG)
                 _impacts.erase(key)
             else:
                 aircraft.set_meta(HIT_FLAG,entry["kind"])
                 Art.pose_model("fighter",aircraft,str(entry["kind"]),elapsed/HIT_TIME)
+                if elapsed/HIT_TIME>0.04 and entry.has("sfx"):
+                    entry["sfx"].fire_if_visible(aircraft,NodePath("FighterAirframe/FighterDamageFlame"),HIT_TIME-elapsed)
         _refresh_processing()
 
     func advance_ambient(delta: float) -> void:
@@ -1013,6 +1041,7 @@ class FighterActions extends Node:
     func stop() -> void:
         _finish_primary()
         for entry in _impacts.values():
+            SfxLease.cancel_record(entry)
             var reference: Variant=entry["aircraft"]
             if not is_instance_valid(reference):
                 continue
@@ -1094,12 +1123,13 @@ class FighterWrecks extends Node3D:
                 continue
             var before: float=float(entry["elapsed"])
             var elapsed: float=before+delta
-            if entry.has("sfx_wreck") and entry["sfx_wreck"].live() and before<FALL_TIME and elapsed>=FALL_TIME+HOLD_TIME:
-                elapsed=FALL_TIME
             entry["elapsed"]=elapsed
             if elapsed<0.0:
                 continue
-            if elapsed>=FALL_TIME+HOLD_TIME:
+            var expired: bool=elapsed>=FALL_TIME+HOLD_TIME
+            # Complete a crossed ground-contact marker but never extend the
+            # approved visual lifetime to accommodate the audio callback.
+            if expired and not (before<FALL_TIME and entry.has("sfx_wreck") and entry["sfx_wreck"].live()):
                 _cancel_wreck_audio(entry)
                 aircraft.queue_free()
                 _entries.remove_at(i)
@@ -1114,6 +1144,10 @@ class FighterWrecks extends Node3D:
                 entry["sfx_wreck"].fire_if_visible(aircraft,NodePath("FighterAirframe/FighterDamageFlame"),maxf(0.0,FALL_TIME+HOLD_TIME-elapsed))
                 entry["sfx_wreck"].once_at(t,1.0,"airframe_crash",-14.0)
             Art.animate_fighter_damage(aircraft,elapsed)
+            if expired:
+                _cancel_wreck_audio(entry)
+                aircraft.queue_free()
+                _entries.remove_at(i)
         if _entries.is_empty():
             set_process(false)
             queue_free()

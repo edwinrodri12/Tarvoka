@@ -140,10 +140,14 @@ func advance(progress: float) -> Array[Dictionary]:
     _last=t
     while _next<_events.size() and float(_events[_next]["at"])<=t:
         var event: Dictionary=_events[_next].duplicate()
+        _next+=1
         if bool(event.get("loop",false)):
+            # A frame arriving after completion must not restart an expired
+            # engine/rotor loop. Preserve crossed one-shot reports below.
+            if t>=1.0:
+                continue
             event["seconds"]=maxf(0.05,duration*(1.0-t))
         out.append(event)
-        _next+=1
     if t>=1.0:
         _running=false
     return out

@@ -9,6 +9,7 @@ var _loop: Dictionary={}
 var _epoch: int=-1
 var _fired:=false
 var _fire_started:=false
+var _revision: int=0
 
 func bind(audio: Node, owner: Control) -> bool:
     cancel()
@@ -28,22 +29,41 @@ func live() -> bool:
     return true
 
 func cue(name: String, gain: float) -> void:
-    if live():
-        _player.get_ref().play_cue(name,gain)
+    if not live():
+        return
+    var audio: Node=_player.get_ref() as Node
+    var revision: int=_revision
+    var handle: Dictionary=audio.play_cue(name,gain)
+    # Signal listeners can invalidate/rebind the lease synchronously.
+    if is_instance_valid(audio) and (_revision!=revision or not live()):
+        audio.stop_cue(handle)
 
 func loop(name: String, gain: float, seconds: float) -> void:
-    if live():
-        var audio: Node=_player.get_ref() as Node
-        audio.stop_cue(_loop)
-        _loop=audio.play_cue(name,gain,seconds)
+    if not live():
+        return
+    var audio: Node=_player.get_ref() as Node
+    _revision+=1
+    var revision: int=_revision
+    audio.stop_cue(_loop)
+    _loop={}
+    var handle: Dictionary=audio.play_cue(name,gain,seconds)
+    if not is_instance_valid(audio):
+        return
+    if _revision!=revision or not live():
+        audio.stop_cue(handle)
+        return
+    _loop=handle
 
 # One quiet, finite loop only if the actual native flame is visible.
 # The flag travels with the lease when a public wreck is carried across a rebuild.
 func fire_if_visible(model: Node3D, flame_path: NodePath, remaining: float) -> void:
-    if not live() or _fire_started or not is_finite(remaining) or remaining<=0.0 or not is_instance_valid(model):
+    if not live():
         return
-    var flame:=model.get_node_or_null(flame_path) as Node3D
-    if flame==null or not flame.is_visible_in_tree():
+    var flame: Node3D=model.get_node_or_null(flame_path) as Node3D if is_instance_valid(model) else null
+    if not is_finite(remaining) or remaining<=0.0 or flame==null or not flame.is_visible_in_tree():
+        stop_fire()
+        return
+    if _fire_started:
         return
     _fire_started=true
     loop("fire_loop",-30.0,remaining)
@@ -52,6 +72,7 @@ func fire_if_visible(model: Node3D, flame_path: NodePath, remaining: float) -> v
 # A later refresh must not resurrect a flame whose audible window ended.
 func stop_fire() -> void:
     if _fire_started:
+        _revision+=1
         var audio: Variant=_player.get_ref() if _player!=null else null
         if is_instance_valid(audio):
             audio.stop_cue(_loop)
@@ -63,6 +84,7 @@ func once_at(progress: float,marker: float,name: String,gain: float) -> void:
         cue(name,gain)
 
 func cancel() -> void:
+    _revision+=1
     var audio: Variant=_player.get_ref() if _player!=null else null
     if is_instance_valid(audio):
         audio.stop_cue(_loop)
@@ -72,3 +94,22 @@ func cancel() -> void:
     _epoch=-1
     _fired=false
     _fire_started=false
+
+# Cleanup even when the model is already gone.
+static func cancel_record(entry: Dictionary,key: String="sfx") -> void:
+    if entry.has(key):
+        entry[key].cancel()
+
+# Only already presented tactical models may retain delayed hit audio.
+# Never infer visibility from HP or query authoritative/private battle state.
+static func public_actor(model: Node3D,scene: Node) -> bool:
+    if not is_instance_valid(model) or not is_instance_valid(scene) or model.get_parent()!=scene or model.is_queued_for_deletion() or not model.is_visible_in_tree():
+        return false
+    if not bool(scene.get_meta("visual_only",false)) or int(scene.get_meta("viewer",-1)) not in [0,1]:
+        return false
+    var cell: Variant=model.get_meta("cell",null)
+    if not cell is Vector2i:
+        return false
+    var cells: Dictionary=scene.get_meta("public_cells",{})
+    var tile: Dictionary=cells.get(cell,{})
+    return bool(tile.get("visible",false)) and bool(tile.get("seen",false))

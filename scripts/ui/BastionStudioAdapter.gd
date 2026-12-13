@@ -5114,6 +5114,8 @@ func _heli_play(kind: String,speed: float=1.0) -> void:
     _heli_time=0.0
     var seconds: float=HeliV13.DESTROY_DURATION if kind=="destroy" else (HeliV1.MOVE_DURATION if kind=="move" else (HeliV1.ATTACK_DURATION if kind in ["attack","fire_missiles"] else HeliV1.HIT_DURATION))
     _sfx_preview_begin(_role,kind,seconds/_heli_playback_speed)
+    if kind=="destroy" and HeliV13.has_model(model_root):
+        _sfx_preview_bind_fire(HeliV13.FIRE,0.29)
     var native_kind: String="hover" if kind=="fire_missiles" else kind
     if HeliV13.has_model(model_root):
         HeliV13.pose(model_root,native_kind,0.0)
@@ -5124,6 +5126,7 @@ func _heli_play(kind: String,speed: float=1.0) -> void:
     _update_details()
 
 func _heli_stop(force_restore: bool=false) -> void:
+    _sfx_preview_clear_fire()
     _heli_animation=""
     _heli_time=0.0
     _heli_playback_speed=1.0
@@ -8540,6 +8543,8 @@ func _g16_v4_destroy() -> void:
     else:
         G16SculptV4.set_damage(art,0)
     _sfx_preview_begin(_role,"destroy",2.80)
+    if G16MaterialsV5.has_model(art):
+        _sfx_preview_bind_fire(G16MaterialsV5.FLAMES,0.80)
     _g16_tween=art.create_tween()
     _g16_tween.tween_method(Callable(self,"_g16_v4_tick").bind(art),
         0.0,1.0,2.80)
@@ -8558,6 +8563,8 @@ func _g16_v4_tick(t:float,art:Node3D)->void:
             _sfx_preview_tick(t)
 
 func _g16_v4_done(art:Node3D)->void:
+    if art==model_root and _role=="logistics_mobile":
+        _sfx_preview_clear_fire()
     if not is_instance_valid(art):
         return
     art.rotation_degrees.z=0
