@@ -44,6 +44,7 @@ var stats_label: Label
 var _scene: Node3D
 var _guard_body_review_enabled:bool=false
 var _guard_body_review_receipt:Dictionary={}
+var _guard_camera_default_far:float=4000.0
 # Android visual-only optimization. Web and desktop default to the existing path.
 var _engineer_index = EngineerIndexController.new()
 var _engineer_index_enabled: bool = OS.has_feature("android")
@@ -145,6 +146,7 @@ func _ready() -> void:
     camera = Camera3D.new()
     camera.name = "CamaraBatalla3D"
     camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+    _guard_camera_default_far=camera.far
     preview.add_child(camera)
     camera.current = true
 
@@ -864,6 +866,18 @@ func engineer_index_receipt() -> Dictionary:
 func _exit_tree() -> void:
     _engineer_index.close()
 
+# Orthographic depth resolution depends on the near/far interval. Scope a
+# tighter far plane to the detached Guard review; never change live gameplay.
+# The enclosing sphere includes every cell plus margin for raised scenery,
+# and accounts for panning away from the board. Fall back on invalid input.
+static func guard_review_far(eye:Vector3,dims:Vector2i,default_far:float)->float:
+    if dims.x<=0 or dims.y<=0 or not eye.is_finite() or not is_finite(default_far) or default_far<=0.0:
+        return default_far
+    var extent:=Vector3(float(dims.x)*Terrain.CELL*0.5,16.0,float(dims.y)*Terrain.CELL*0.5)
+    var center:=Vector3(extent.x-Terrain.CELL*0.5,0.0,extent.z-Terrain.CELL*0.5)
+    var bound:float=eye.distance_to(center)+extent.length()+2.0*Terrain.CELL
+    return minf(default_far,maxf(32.0,ceilf(bound)))
+
 func _refresh_camera() -> void:
     if camera == null:
         return
@@ -871,6 +885,7 @@ func _refresh_camera() -> void:
     var direction := Vector3(sin(_yaw),0,cos(_yaw))
     camera.position = _look_at+direction*_camera_size*0.64+Vector3.UP*_camera_size*0.83
     camera.look_at(_look_at,Vector3.UP)
+    camera.far=guard_review_far(camera.position,_dims,_guard_camera_default_far) if _guard_body_review_enabled else _guard_camera_default_far
     _sync_3d_radar_footprint()
 
 # Project the actual viewport corners onto the public reference ground
@@ -2189,6 +2204,7 @@ func close_view(restore_map_focus: bool = true) -> void:
     _selected_hint_unit_id = ""
     _guard_body_review_enabled=false
     _guard_body_review_receipt={}
+    if is_instance_valid(camera):camera.far=_guard_camera_default_far
     _reset_gesture()
     if restore_map_focus and _selected_cell.x >= 0:
         focus_requested.emit(_selected_cell)

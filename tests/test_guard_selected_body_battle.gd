@@ -115,6 +115,10 @@ func _body_public_map()->Dictionary:
     var focus:Vector3=Battle.world_at(Vector2i(3,3))+Vector3(0,1,0)
     camera.position=focus+Vector3(2,2.5,-5)
     camera.look_at(focus)
+    var default_far:float=camera.far
+    var board_dims:Vector2i=baseline.get_meta("board_size")
+    camera.far=ReviewView.guard_review_far(camera.position,board_dims,default_far)
+    check(camera.far>camera.near and camera.far<default_far,"detached map camera depth precision")
     camera.current=true
     view.add_child(baseline)
     view.add_child(candidate)
@@ -165,6 +169,7 @@ func _body_public_map()->Dictionary:
     # Separate a cross-build discrepancy from reversibility in one live scene.
     # The independent baseline gate above remains mandatory.
     proof["cross_build_restore_delta"]=_map_raster(before,restored,view.size,rect_a.merge(rect_b))
+    proof["depth_clip"]={"near":camera.near,"far":camera.far,"default_far":default_far,"board_dims":[board_dims.x,board_dims.y]}
     proof["baseline_transform"]=str(a.transform)
     proof["candidate_transform"]=str(b.transform)
     var initial_region:Rect2i=rect_a.merge(rect_b)
@@ -222,6 +227,18 @@ func _body_detached_view()->bool:
         check(false,"real detached public actors");view.free();return false
     var start:int=failures
     check(Body.mask(a)==Body.FULL and Body.mask(b)==0 and view.guard_body_review_receipt().get("active")=="qa_first","initial detached selection")
+    var camera_default:float=view._guard_camera_default_far
+    check(view.camera.far==ReviewView.guard_review_far(view.camera.position,view._dims,camera_default) and view.camera.far<camera_default,"real review camera precision")
+    # Verify coverage of the full board envelope, including when the user
+    # pans far from its center. The helper never shortens the default beyond
+    # the conservative bounding sphere, unless the original plane did so.
+    for eye in [Vector3(0,8,0),Vector3(-70,90,120),Vector3(300,4,-200)]:
+        var clip:float=ReviewView.guard_review_far(eye,view._dims,camera_default)
+        for x in [-Battle.CELL*.5,(float(view._dims.x)-.5)*Battle.CELL]:
+            for z in [-Battle.CELL*.5,(float(view._dims.y)-.5)*Battle.CELL]:
+                for y in [-16.0,16.0]:
+                    check(clip>=minf(camera_default,eye.distance_to(Vector3(x,y,z))),"review clip covers board corner")
+    check(ReviewView.guard_review_far(Vector3.ZERO,Vector2i.ZERO,camera_default)==camera_default,"invalid dimensions use default clip")
     var original:WeakRef=weakref(scene)
     check(view.inspect_cell(Vector2i(4,3),false),"detached cell selection")
     check(view._scene==scene and Body.mask(a)==0 and Body.mask(b)==Body.FULL and view.guard_body_review_receipt().get("active")=="qa_second","same scene transfer through real view")
@@ -256,6 +273,7 @@ func _body_detached_view()->bool:
     check(state==saved,"detached inspection read-only through empty and enemy cells")
     check(view.open_from_state(state,"qa_first",0,false),"default normal view")
     check(original.get_ref()==null and view.guard_body_review_receipt().is_empty(),"normal rebuild releases opt-in scene")
+    check(view.camera.far==camera_default,"normal map restores original far plane")
     var normal:Node3D=view._scene.get_node_or_null("Unidad3D_qa_first") as Node3D
     check(normal!=null and Body.mask(normal)==0 and not normal.has_meta(Body.FLAG),"normal path unchanged")
     view.close_view(false)

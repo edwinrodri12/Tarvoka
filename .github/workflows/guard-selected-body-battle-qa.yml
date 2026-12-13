@@ -1,7 +1,7 @@
 name: TARVOKA optional selected Guard full body battle QA
 on:
   push:
-    branches: ['integration/guard-selected-battle-20261213', 'qa/guard-tactical-independent-20261213']
+    branches: ['integration/guard-selected-battle-20261213', 'qa/guard-tactical-independent-20261213', 'qa/guard-consolidated-20261213']
     paths:
       - 'scripts/ui/BattleTerrain3D.gd'
       - 'scripts/ui/Battle3DMapView.gd'
