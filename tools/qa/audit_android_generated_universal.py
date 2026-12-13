@@ -115,7 +115,10 @@ def compare_game_assets(aab, apk):
         old, owners, size = asset_hashes(a, True)
         new, _, new_size = asset_hashes(b, False)
     require(old == new and size == new_size, 'Universal APK asset inventory or bytes differ from AAB')
-    return dict(entries=len(old), bytes=size, module_counts={module:sum(v==module for v in owners.values()) for module in sorted(set(owners.values()))}, sha256=old)
+    from audit_android_bundle_delivery import asset_summary
+    summary = asset_summary(old, owners, size)
+    return dict(entries=len(old), bytes=size, module_counts=summary['module_counts'],
+                inventory_sha256=summary['asset_inventory_sha256'], sha256=old)
 
 
 def signing_report(text, pin):
@@ -151,6 +154,10 @@ def audit(candidate, apks, jar, jar_pin, upload_pin, apk_pin, previous, prefligh
         apk_hash = sha256(apk)
         native = compare_payload(candidate, apk)
         assets = compare_game_assets(candidate, apk)
+        delivery = static['game_delivery']
+        require(assets['entries'] == delivery['asset_entries'] and assets['bytes'] == delivery['asset_bytes']
+                and assets['module_counts'] == delivery['module_counts'] and assets['inventory_sha256'] == delivery['asset_inventory_sha256']
+                and assets['inventory_sha256'] == bound['game_asset_inventory_sha256'], 'Universal assets differ from trusted preflight')
         require({'base/'+n for n in native} == set(static['native_libraries']), 'Native receipts differ from actual bundle inventory')
         with zipfile.ZipFile(apk) as z:
             require('AndroidManifest.xml' in inventory(z) and z.getinfo('AndroidManifest.xml').file_size <= MAX_MANIFEST, 'Missing or oversized APK manifest')
