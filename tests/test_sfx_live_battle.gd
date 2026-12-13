@@ -209,7 +209,7 @@ func _run() -> void:
     check(cues.is_empty() and audio._pending.is_empty(),"stale deferred board receipt is dropped")
     board._route_sfx_receipt({"kind":"attack","id":"G11-H","role":"mlrs","effect":effect})
     board._route_sfx_receipt({"kind":"attack","id":"G11-H","role":"mlrs","effect":effect})
-    audio.cue_requested.connect(func(_cue: String):audio.stop_all(),CONNECT_ONE_SHOT)
+    audio.connect("cue_requested",func(_cue: String):audio.stop_all(),CONNECT_ONE_SHOT)
     board._flush_sfx_receipts()
     check(cues==["rocket_salvo"] and audio._pending.is_empty(),"reset during board batch cancels remaining receipts and delayed hits")
     cues.clear()
