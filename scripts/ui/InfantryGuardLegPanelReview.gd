@@ -124,7 +124,7 @@ static func pocket_seat(actor:Node3D,part:MeshInstance3D,original:Transform3D,me
     var gap:float=side*target.origin.x+half-outer
     var overlap:float=section-(side*target.origin.x-half)
     if shift<.005 or shift>.035 or gap<.01999 or overlap<.015:return {}
-    return {"target":target,"shift":shift,"clearance":gap,"overlap":overlap,"thigh_id":thigh.get_instance_id(),"thigh_mesh":thigh.mesh,"thigh_transform":thigh.transform}
+    return {"target":target,"shift":shift,"clearance":gap,"overlap":overlap,"thigh_id":thigh.get_instance_id(),"thigh_faces":faces,"thigh_transform":thigh.transform}
 
 static func select(actor:Node3D,enabled:bool)->bool:
     if not is_instance_valid(actor) or actor.is_queued_for_deletion() or str(actor.get_meta("tarvoka_infantry_role",""))!="line" or int(actor.get_meta("tarvoka_infantry_lod",0))!=8 or actor.get_meta(Lower.FLAG,false)!=true:return false
