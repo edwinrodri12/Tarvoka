@@ -80,3 +80,17 @@ func cancel() -> void:
 static func cancel_record(entry: Dictionary,key: String="sfx") -> void:
     if entry.has(key):
         entry[key].cancel()
+
+# Only already presented tactical models may retain delayed hit audio.
+# Never infer visibility from HP or query authoritative/private battle state.
+static func public_actor(model: Node3D,scene: Node) -> bool:
+    if not is_instance_valid(model) or not is_instance_valid(scene) or model.get_parent()!=scene or model.is_queued_for_deletion() or not model.is_visible_in_tree():
+        return false
+    if not bool(scene.get_meta("visual_only",false)) or int(scene.get_meta("viewer",-1)) not in [0,1]:
+        return false
+    var cell: Variant=model.get_meta("cell",null)
+    if not cell is Vector2i:
+        return false
+    var cells: Dictionary=scene.get_meta("public_cells",{})
+    var tile: Dictionary=cells.get(cell,{})
+    return bool(tile.get("visible",false)) and bool(tile.get("seen",false))

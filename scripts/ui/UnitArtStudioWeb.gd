@@ -67,8 +67,11 @@ func _sfx_preview_tick(progress: float) -> void:
         _studio_sfx_clock.cancel()
         _sfx_preview_clear_fire()
         return
+    var epoch: int=_studio_sfx_epoch
     for event in _studio_sfx_clock.advance(progress):
         _studio_sfx_player.play_cue(str(event["cue"]),float(event["gain"]),float(event.get("seconds",0.0)))
+        if not is_instance_valid(_studio_sfx_player) or _studio_sfx_epoch!=epoch or _studio_sfx_player.scope_epoch()!=epoch or not is_visible_in_tree():
+            return
     _sfx_preview_fire_tick(progress)
 
 # Cache the exact flame node once per action, not a recursive scan per frame.
