@@ -16,6 +16,24 @@ on:
       - 'tools/qa/test_android_repeated_host.py'
       - 'tools/qa/audit_android_lifecycle_artifacts.py'
       - 'tools/qa/test_audit_android_lifecycle_artifacts.py'
+      - 'tools/qa/android_lifecycle_trace_integrity.py'
+      - 'tools/qa/android_qa_focus.py'
+      - 'tools/qa/check_android_menu_tap.py'
+      - 'tools/qa/test_android_lifecycle_trace_integrity.py'
+      - 'tools/qa/test_android_qa_focus.py'
+      - 'tools/qa/test_check_android_menu_tap.py'
+      - 'scripts/ui/GameUiTheme.gd'
+      - 'scripts/ui/VisualStyle.gd'
+      - 'scripts/ui/CinematicHomeBackdrop.gd'
+      - 'scripts/ui/GameUiBackdrop.gd'
+      - 'scripts/ui/BattleMinimap.gd'
+      - 'scripts/ui/TacticalAlertsData.gd'
+      - 'scripts/ui/BattleTurnReadout.gd'
+      - 'scripts/ui/FactionIdentity.gd'
+      - 'scripts/ui/MoveRiskComparison.gd'
+      - 'scripts/ui/CommanderIdentityStrip.gd'
+      - 'assets/branding/tarvoka_emblem_fictional_planet_512.webp'
+      - 'assets/branding/tarvoka_icon_fictional_planet_64.png'
       - 'tests/test_android_active_battle_reference.gd'
       - 'tools/qa/android_active_battle_lifecycle.py'
       - 'tools/qa/test_android_active_battle_host.py'
@@ -97,6 +115,9 @@ jobs:
           python3 tools/qa/test_check_android_menu_transition.py
           python3 tools/qa/test_android_repeated_host.py
           python3 tools/qa/test_audit_android_lifecycle_artifacts.py
+          python3 tools/qa/test_android_lifecycle_trace_integrity.py
+          python3 tools/qa/test_android_qa_focus.py
+          python3 tools/qa/test_check_android_menu_tap.py
           python3 tools/qa/test_check_android_menu_identity.py
           python3 tools/qa/test_check_android_menu_hud_clear.py
           python3 tools/qa/test_android_active_battle_host.py
@@ -116,7 +137,77 @@ jobs:
           set -euo pipefail
           mkdir -p build artifacts/android_playable
           git rev-parse HEAD > artifacts/android_playable/source_commit.txt
-          sha256sum project.godot scenes/Main.tscn scripts/ui/Main.gd scripts/ui/TouchBoard.gd scripts/ui/HomeMenu.gd scripts/ui/SettingsHomeScreen.gd scripts/core/SaveStore.gd tests/test_official_brand_menus.gd tests/test_android_pending_order_reference.gd tools/run_isolated_godot_qa.py tools/qa/android_battle_startup.py tools/qa/android_pending_order_trial.py tools/qa/audit_android_pending_order.py > artifacts/android_playable/main-source.sha256
+          sha256sum \
+            project.godot \
+            scenes/Main.tscn \
+            scripts/ui/Main.gd \
+            scripts/ui/TouchBoard.gd \
+            scripts/ui/HomeMenu.gd \
+            scripts/ui/SettingsHomeScreen.gd \
+            scripts/core/SaveStore.gd \
+            tests/test_official_brand_menus.gd \
+            tests/test_android_pending_order_reference.gd \
+            tools/run_isolated_godot_qa.py \
+            tools/qa/android_battle_startup.py \
+            tools/qa/android_pending_order_trial.py \
+            tools/qa/audit_android_pending_order.py \
+            .github/workflows/android-playable-smoke-qa.yml \
+            tools/qa/android_playable_smoke.sh \
+            tools/qa/check_android_playable_frames.py \
+            tools/qa/test_check_android_playable_frames.py \
+            tools/qa/test_android_playable_host.py \
+            tools/qa/check_android_menu_transition.py \
+            tools/qa/test_check_android_menu_transition.py \
+            tools/qa/check_android_menu_identity.py \
+            tools/qa/test_check_android_menu_identity.py \
+            tools/qa/check_android_menu_hud_clear.py \
+            tools/qa/test_check_android_menu_hud_clear.py \
+            tools/qa/test_android_repeated_host.py \
+            tools/qa/audit_android_lifecycle_artifacts.py \
+            tools/qa/test_audit_android_lifecycle_artifacts.py \
+            tools/qa/android_lifecycle_trace_integrity.py \
+            tools/qa/android_qa_focus.py \
+            tools/qa/check_android_menu_tap.py \
+            tools/qa/test_android_lifecycle_trace_integrity.py \
+            tools/qa/test_android_qa_focus.py \
+            tools/qa/test_check_android_menu_tap.py \
+            scripts/ui/GameUiTheme.gd \
+            scripts/ui/VisualStyle.gd \
+            scripts/ui/CinematicHomeBackdrop.gd \
+            scripts/ui/GameUiBackdrop.gd \
+            scripts/ui/BattleMinimap.gd \
+            scripts/ui/TacticalAlertsData.gd \
+            scripts/ui/BattleTurnReadout.gd \
+            scripts/ui/FactionIdentity.gd \
+            scripts/ui/MoveRiskComparison.gd \
+            scripts/ui/CommanderIdentityStrip.gd \
+            assets/branding/tarvoka_emblem_fictional_planet_512.webp \
+            assets/branding/tarvoka_icon_fictional_planet_64.png \
+            tests/test_android_active_battle_reference.gd \
+            tools/qa/android_active_battle_lifecycle.py \
+            tools/qa/test_android_active_battle_host.py \
+            tools/qa/audit_android_active_battle.py \
+            tools/qa/test_audit_android_active_battle.py \
+            tools/qa/android_battle_network.py \
+            tools/qa/test_android_battle_network.py \
+            tools/qa/android_battle_focus.py \
+            tools/qa/test_android_battle_focus.py \
+            tools/qa/test_android_pending_order_host.py \
+            tools/qa/test_android_pending_order_audit.py \
+            scripts/ui/ImmersiveBattleHud.gd \
+            scripts/ui/CommandMenu.gd \
+            scripts/core/SaveCodec.gd \
+            scripts/core/BattleSession.gd \
+            scripts/ui/CreditsHomeScreen.gd \
+            scripts/ui/StoryChapterMenu.gd \
+            scripts/ui/SavedMatchesMenu.gd \
+            scripts/ui/SkirmishSetup.gd \
+            scripts/ui/FactionSelection.gd \
+            scripts/ui/ArsenalHomeScreen.gd \
+            scripts/ui/DisplayPreferences.gd \
+            tools/export_unit_atlas.gd \
+            tools/audit_android_studio_boundary.py \
+            tools/test_audit_android_studio_boundary.py > artifacts/android_playable/main-source.sha256
           python3 - <<'PY'
           from pathlib import Path
           p = Path("export_presets.cfg")
@@ -145,6 +236,7 @@ jobs:
             --require-receipt "$MENU_TEST" 'PASS command center layering: tactical controls behind command, battle state/process preserved' \
             --require-receipt "$MENU_TEST" 'PASS official menus profile isolation: production slots confined to temporary player data' \
             --require-receipt "$MENU_TEST" 'PASS official brand home and save selection: fictional planet icon, functional routes, live scenario preview and safe slots' \
+            --require-receipt "$MENU_TEST" 'PASS Android Back routing: one deferred navigation, cancel-only modals, unchanged battle and save bytes' \
             "$MENU_TEST" 2>&1 | tee artifacts/android_playable/opaque-navigation-headless.log
           # Generate reference with real Main and isolated user data after
           # importing the exact checkout; no instrumentation in the APK.
@@ -260,6 +352,10 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/qa/check_android_menu_hud_clear.py artifacts/android_playable | tee artifacts/android_playable/menu-hud-clear.json
+      - name: Replay pre-touch menu identities and focus receipts
+        run: |
+          set -euo pipefail
+          python3 tools/qa/check_android_menu_tap.py artifacts/android_playable > artifacts/android_playable/menu-taps.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -328,6 +424,8 @@ jobs:
             python tools/qa/check_android_menu_hud_clear.py "archive/$mode" > "evidence/$mode-menu-hud-clear.json"
             cmp "evidence/$mode-menu-identity.json" "archive/$mode/menu-identity.json"
             cmp "evidence/$mode-menu-hud-clear.json" "archive/$mode/menu-hud-clear.json"
+            python tools/qa/check_android_menu_tap.py "archive/$mode" > "evidence/$mode-menu-taps.json"
+            cmp "evidence/$mode-menu-taps.json" "archive/$mode/menu-taps.json"
           done
           for mode in normal offline; do
             python tools/qa/audit_android_active_battle.py "$(git rev-parse HEAD)" archive/apk "archive/active-$mode" --network-mode "$mode" | tee "evidence/active-battle-$mode.json"

@@ -18,8 +18,8 @@ pkg=com.edwinrodri12.tarvoka.playableqa
 case "$*" in
   'shell getprop ro.kernel.qemu') [[ "$QA_MODE" != physical ]] && echo 1 || echo 0 ;;
   'shell getprop ro.boot.qemu') echo 0 ;;
-  'shell getprop ro.product.cpu.abilist') echo x86_64 ;;
-  'shell getprop ro.build.version.sdk') echo 33 ;;
+  'shell getprop ro.product.cpu.abilist') if [[ "$QA_MODE" == wrong_abi ]]; then echo not_x86_64; else echo x86_64; fi ;;
+  'shell getprop ro.build.version.sdk') if [[ "$QA_MODE" == wrong_sdk ]]; then echo 34; else echo 33; fi ;;
   'shell pm list packages '*) if [[ "$QA_MODE" == preinstalled ]]; then echo "package:$pkg"; fi ;;
   'install '*) echo Success ;;
   'shell cmd package resolve-activity '*)
@@ -108,12 +108,12 @@ exec "$QA_PYTHON" -c 'import runpy, sys, time; time.sleep=lambda seconds: None; 
         tools = self.root / "tools/qa"
         tools.mkdir(parents=True)
         shutil.copyfile(HERE / "check_android_playable_frames.py", tools / "check_android_playable_frames.py")
-        image = Image.new("RGB", (960, 540), (12, 20, 28))
+        image = Image.new("RGB", (2280, 1080), (12, 20, 28))
         draw = ImageDraw.Draw(image)
-        for y in range(0, 540, 16):
-            for x in range(0, 960, 24):
+        for y in range(0, 1080, 32):
+            for x in range(0, 2280, 48):
                 shade = 25 + (x * 7 + y * 3) % 160
-                draw.rectangle((x, y, x + 14, y + 11), fill=(shade, shade // 2, 180 - shade // 2))
+                draw.rectangle((x, y, x + 28, y + 22), fill=(shade, shade // 2, 180 - shade // 2))
         good = self.root / "pattern.png"
         blank = self.root / "blank.png"
         image.save(good)
@@ -148,6 +148,29 @@ exec "$QA_PYTHON" -c 'import runpy, sys, time; time.sleep=lambda seconds: None; 
         trace = self.run_case("physical")
         self.assertNotIn("airplane-mode enable", trace)
         self.assertNotIn("install ", trace)
+
+    def test_wrong_sdk_refused_before_install(self):
+        trace = self.run_case("wrong_sdk", "Refusing non-API-33")
+        self.assertNotIn("install ", trace)
+        self.assertNotIn("airplane-mode enable", trace)
+        self.assertNotIn("logcat", trace)
+
+    def test_wrong_abi_refused_before_install(self):
+        trace = self.run_case("wrong_abi", "Refusing non-x86_64")
+        self.assertNotIn("install ", trace)
+        self.assertNotIn("airplane-mode enable", trace)
+        self.assertNotIn("logcat", trace)
+
+    def test_stale_evidence_refused_before_adb(self):
+        self.out.mkdir(parents=True)
+        (self.out / "launch.png").write_bytes(b"previous attempt")
+        result = subprocess.run(["bash", str(HERE / "android_playable_smoke.sh")],
+                                cwd=self.root, env=dict(self.env, QA_MODE="ok"),
+                                capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Refusing nonempty lifecycle evidence directory", result.stderr)
+        self.assertFalse(self.trace.exists())
+        self.assertEqual((self.out / "launch.png").read_bytes(), b"previous attempt")
 
     def test_preinstalled(self):
         self.run_case("preinstalled", "Refusing a previously installed")

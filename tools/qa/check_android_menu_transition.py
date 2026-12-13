@@ -1,5 +1,6 @@
 """Bounded visual navigation check, not OCR or a gameplay assertion."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -7,7 +8,7 @@ import subprocess
 import time
 
 from PIL import Image, ImageChops
-from check_android_playable_frames import adb_capture, adb_pid, inspect
+from check_android_playable_frames import QA_VIEWPORT, adb_capture, adb_pid, inspect
 
 
 def require(ok, message):
@@ -24,10 +25,10 @@ def difference_fraction(reference, candidate):
 
 
 def wait_view(directory, name, reference, expected_pid, capture, current_pid,
-              sleep=time.sleep, monotonic=time.monotonic, timeout=45, interval=3):
+              sleep=time.sleep, monotonic=time.monotonic, timeout=45, interval=3, expected_size=None):
     require(name in ("settings", "return"), "Unknown navigation target")
     require(timeout > 0 and interval > 0, "Invalid navigation bounds")
-    inspect(reference)
+    inspect(reference, expected_size)
     result = directory / (name + ".png")
     result.unlink(missing_ok=True)
     rows, streak = [], 0
@@ -40,9 +41,10 @@ def wait_view(directory, name, reference, expected_pid, capture, current_pid,
             path = directory / f"{name}-attempt-{attempt:02d}.png"
             capture(path)
             require(current_pid() == expected_pid, "Process changed during navigation capture")
-            row = {"file": path.name, "elapsed_seconds": round(monotonic() - start, 3)}
+            row = {"file": path.name, "elapsed_seconds": round(monotonic() - start, 3),
+                   "pid": expected_pid, "capture_sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
             try:
-                evidence = inspect(path)
+                evidence = inspect(path, expected_size)
                 fraction = difference_fraction(reference, path)
                 matches = fraction >= 0.20 if name == "settings" else fraction <= 0.08
                 streak = streak + 1 if matches else 0
@@ -79,14 +81,14 @@ def main():
     try:
         if args.name == "home":
             image = args.directory / "resume.png"
-            inspect(image)
+            inspect(image, QA_VIEWPORT)
             require(difference_fraction(args.reference, image) <= 0.08, "Recovered frame does not match initial menu")
             with Image.open(image) as im:
                 require(im.size == (2280, 1080), "Tap coordinates require 2280x1080 pinned emulator")
             require(adb_pid(args.package) == args.pid, "Process changed before home interaction")
         else:
             wait_view(args.directory, args.name, args.reference, args.pid, adb_capture,
-                      lambda: adb_pid(args.package))
+                      lambda: adb_pid(args.package), expected_size=QA_VIEWPORT)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         parser.exit(1, "Android navigation evidence failed: " + str(error) + "\n")
 

@@ -10,6 +10,10 @@ import re
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageStat
+from check_android_menu_identity import check as menu_identity
+from check_android_menu_tap import replay_system_back
+from android_qa_focus import foreground_component
+from android_lifecycle_trace_integrity import verify_attempts
 
 APK = 'TARVOKA-playable-emulator-qa.apk'
 PACKAGE = 'com.edwinrodri12.tarvoka.playableqa'
@@ -67,20 +71,9 @@ def trace(directory, stage, pid, reference=None):
     times = [r['elapsed_seconds'] for r in rows]
     require(all(type(t) in (int, float) and math.isfinite(t) and 0 <= t <= limit for t in times)
             and times == sorted(times), 'Invalid sample timing')
-    require(all(r['file'] == f'{stage}-attempt-{i:02d}.png' for i, r in enumerate(rows, 1)),
-            'Unexpected sample file identity')
-    status = 'MATCH' if nav else 'READY'
-    require([r['consecutive'] for r in rows[-2:]] == [1, 2]
-            and all(r['status'] == status for r in rows[-2:]), 'Missing consecutive successful frames')
-    for row in rows[-2:]:
-        sha, sample = frame(directory / row['file'])
-        require(row['evidence']['sha256'] == sha, 'Sample SHA mismatch')
-        if nav:
-            d = delta(reference, sample)
-            require(abs(d - row['fraction']) <= .000051 and (d >= .20 if stage == 'settings' else d <= .08),
-                    'Navigation delta mismatch')
+    accepted_sha = verify_attempts(directory, stage, pid, rows, frame, delta, reference)
     sha, sample = frame(directory / (stage + '.png'))
-    require(sha == rows[-1]['evidence']['sha256'], 'Accepted frame differs from trace')
+    require(sha == accepted_sha, 'Accepted frame differs from trace')
     return sha, sample
 
 
@@ -117,6 +110,25 @@ def audit_mode(root, mode, checkout, apk_sha):
         cycles.append(dict(resume=resume_sha, settings=settings_sha, returned=return_sha,
                            settings_delta=delta(home, settings), return_delta=delta(home, returned)))
         stages.extend((d, s) for s in ('resume', 'resume-after', 'before-navigation', 'settings', 'return'))
+    back = root / 'system-back'
+    require(read(back / 'return-method.txt') == 'KEYCODE_BACK', 'Missing actual system Back method')
+    for stage in ('before', 'settings', 'navigation'):
+        require(read(back / (stage + '-pid.txt')) == pid, 'System Back changed process')
+        foreground_component(read(back / (stage + '-activities.txt')), read(back / (stage + '-displays.txt')))
+    back_actions = replay_system_back(back, pid)
+    back_home_sha, back_home = frame(back / 'resume.png')
+    require(delta(home, back_home) <= .08, 'System Back precondition is not Home')
+    back_settings_sha, back_settings = trace(back, 'settings', pid, home)
+    back_return_sha, back_return = trace(back, 'return', pid, home)
+    for name, target in (('resume','home'),('settings','settings'),('return','home')):
+        menu_identity(back / (name + '.png'), target)
+    for stage, target in (('settings','settings'),('return','home')):
+        samples = json.loads(read(back / (stage + '-trace.json')))['samples']
+        for row in samples[-2:]:
+            menu_identity(back / row['file'], target)
+    stages.extend((back, s) for s in ('before-navigation','settings','return'))
+    back_report = dict(pid=pid, before=back_home_sha, settings=back_settings_sha,
+                       returned=back_return_sha, return_delta=delta(home,back_return), actions=back_actions)
     require(read(root / 'resume-last-cycle.txt') == 'cycle-03/resume.png'
             and digest(root / 'resume.png') == cycles[-1]['resume'], 'Root resume copy mismatch')
     report = json.loads(read(root / 'frame-receipt.json'))
@@ -130,7 +142,7 @@ def audit_mode(root, mode, checkout, apk_sha):
         for d, s in stages:
             offline(d, s)
     require(not any(PACKAGE in line and re.search(r'am_crash|am_anr', line) for line in read(root / 'events.txt').splitlines()), 'Crash or ANR recorded')
-    return dict(pid=pid, relaunch_pid=cold, cycles=cycles, offline_snapshots=len(stages) if mode == 'offline' else 0)
+    return dict(pid=pid, relaunch_pid=cold, cycles=cycles, system_back=back_report, offline_snapshots=len(stages) if mode == 'offline' else 0)
 
 
 def audit(checkout, apk_dir, build, normal, disconnected):

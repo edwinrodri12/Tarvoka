@@ -8,6 +8,8 @@ import tempfile
 import unittest
 
 from PIL import Image, ImageDraw
+from check_android_menu_identity import TEMPLATES, unpack_mask
+from check_android_menu_tap import replay, replay_system_back
 
 HERE = Path(__file__).resolve().parent
 MOCK = r'''#!/usr/bin/env bash
@@ -38,18 +40,30 @@ case "$*" in
     if [[ "$pid" == 0 || ( "$QA_MODE" == restart_on_resume && "$count" == 1 ) ]]; then
       echo "$((100 + count))" > "$QA_STATE/pid"
     fi
-    echo "$((count + 1))" > "$QA_STATE/count"; echo 1 > "$QA_STATE/foreground"; echo 'Status: ok' ;;
+    echo "$((count + 1))" > "$QA_STATE/count"; echo 0 > "$QA_STATE/captures"; echo 1 > "$QA_STATE/foreground"; echo 'Status: ok' ;;
   'shell input keyevent KEYCODE_HOME') if [[ "$QA_MODE" != no_background ]]; then echo 0 > "$QA_STATE/foreground"; fi ;;
+  'shell input keyevent KEYCODE_BACK')
+    if [[ "$QA_MODE" == back_exits ]]; then
+      echo 0 > "$QA_STATE/pid"; echo 0 > "$QA_STATE/foreground"
+    elif [[ "$QA_MODE" != back_ignored ]]; then
+      echo home > "$QA_STATE/view"
+    fi ;;
   'shell am force-stop '*) echo 0 > "$QA_STATE/pid"; echo 0 > "$QA_STATE/foreground"; echo home > "$QA_STATE/view" ;;
   'shell dumpsys activity activities')
     if [[ $(cat "$QA_STATE/foreground") == 1 ]]; then echo "mResumedActivity: ActivityRecord $pkg/GodotApp"; else echo 'mResumedActivity: ActivityRecord com.android.launcher/.Home'; fi ;;
   'shell pidof '*) pid=$(cat "$QA_STATE/pid"); if [[ "$pid" == 0 ]]; then exit 1; fi; echo "$pid" ;;
-  'shell input tap 456 750') if [[ "$QA_MODE" != stuck_home ]]; then echo settings > "$QA_STATE/view"; fi ;;
-  'shell input tap 2160 60') if [[ "$QA_MODE" != stuck_settings ]]; then echo home > "$QA_STATE/view"; fi ;;
+  'shell input tap 456 750') echo 0 > "$QA_STATE/captures"; if [[ "$QA_MODE" != stuck_home ]]; then echo settings > "$QA_STATE/view"; fi ;;
+  'shell input tap 2160 60') echo 0 > "$QA_STATE/captures"; if [[ "$QA_MODE" != stuck_settings ]]; then echo home > "$QA_STATE/view"; fi ;;
   'exec-out screencap -p')
     count=$(cat "$QA_STATE/count")
+    captures=$(cat "$QA_STATE/captures")
+    captures=$((captures + 1)); echo "$captures" > "$QA_STATE/captures"
+    view=$(cat "$QA_STATE/view")
     if [[ "$QA_MODE" == black_second_resume && "$count" == 3 ]]; then cat "$QA_BLANK"
-    elif [[ $(cat "$QA_STATE/view") == settings ]]; then cat "$QA_SETTINGS"
+    elif [[ "$QA_MODE" == wrong_pre_settings && "$count" == 2 && "$view" == home && "$captures" == 3 ]]; then cat "$QA_SETTINGS"
+    elif [[ "$QA_MODE" == wrong_pre_return && "$view" == settings && "$captures" == 3 ]]; then cat "$QA_IMAGE"
+    elif [[ "$QA_MODE" == wrong_pre_back && "$count" == 4 && "$view" == settings && "$captures" == 3 && $(grep -c "shell input tap 2160 60" "$QA_STATE/trace") == 3 ]]; then cat "$QA_IMAGE"
+    elif [[ "$view" == settings ]]; then cat "$QA_SETTINGS"
     else cat "$QA_IMAGE"; fi ;;
   'logcat '*) if [[ "$QA_MODE" == anr && "$*" == *events* ]]; then echo "am_anr: $pkg"; fi ;;
   *) echo "Unexpected mocked ADB command: $*" >&2; exit 88 ;;
@@ -68,7 +82,8 @@ class RepeatedHostFixtures(unittest.TestCase):
         self.root = Path(self.temp.name)
         tools = self.root / "tools/qa"
         tools.mkdir(parents=True)
-        for name in ("check_android_menu_transition.py", "check_android_playable_frames.py", "android_playable_smoke.sh"):
+        for name in ("check_android_menu_transition.py", "check_android_playable_frames.py", "check_android_menu_identity.py", "android_playable_smoke.sh",
+                     "check_android_menu_tap.py", "android_qa_focus.py"):
             shutil.copyfile(HERE / name, tools / name)
         self.host = tools / "android_playable_smoke.sh"
         binary = self.root / "bin"
@@ -79,7 +94,7 @@ class RepeatedHostFixtures(unittest.TestCase):
             path.chmod(0o755)
         state = self.root / "state"
         state.mkdir()
-        for name in ("pid", "count", "foreground"):
+        for name in ("pid", "count", "foreground", "captures"):
             (state / name).write_text("0\n")
         (state / "view").write_text("home\n")
         self.trace = state / "trace"
@@ -91,6 +106,13 @@ class RepeatedHostFixtures(unittest.TestCase):
                     shade = 50 + (x * 7 + y * 3) % 140
                     color = (shade, 25, 200) if variant else (25, shade, 45)
                     draw.rectangle((x, y, x + 39, y + 27), fill=color)
+            for _, box, color, size, encoded in TEMPLATES[name]:
+                image.paste((10,20,32), box)
+                mask = Image.new("L", size)
+                for xy in unpack_mask(encoded, size):
+                    mask.putpixel(xy, 255)
+                mask = mask.resize((box[2]-box[0],box[3]-box[1]),Image.Resampling.NEAREST)
+                image.paste((235,235,235) if color == "white" else (240,195,40),box,mask)
             image.save(self.root / (name + ".png"))
         Image.new("RGB", (2280, 1080), "black").save(self.root / "black.png")
         self.env = dict(os.environ, PATH=str(binary) + os.pathsep + os.environ["PATH"],
@@ -115,20 +137,37 @@ class RepeatedHostFixtures(unittest.TestCase):
 
     def test_three_cycles_complete(self):
         trace = self.run_case("ok", 3)
-        self.assertEqual(trace.count("shell input tap 456 750\n"), 3)
+        self.assertEqual(trace.count("shell input tap 456 750\n"), 4)
+        self.assertEqual(trace.count("shell input keyevent KEYCODE_BACK\n"), 1)
         self.assertEqual(trace.count("shell input tap 2160 60\n"), 3)
         self.assertNotIn("airplane-mode", trace)
         self.assertNotIn("dumpsys connectivity", trace)
+        out = self.root / "artifacts/android_playable"
+        self.assertEqual(len(replay(out)["touches"]), 6)
+        self.assertEqual(replay_system_back(out/"system-back", "100")["settings"]["method"], "KEYCODE_BACK")
 
     def test_three_cycles_offline(self):
         trace = self.run_case("ok", 3, network="offline")
-        self.assertEqual(trace.count("shell dumpsys connectivity\n"), 21)
+        self.assertEqual(trace.count("shell dumpsys connectivity\n"), 24)
+        self.assertEqual(trace.count("shell input keyevent KEYCODE_BACK\n"), 1)
         out = self.root / "artifacts/android_playable"
+        self.assertEqual(len(replay(out)["touches"]), 6)
+        self.assertEqual(replay_system_back(out/"system-back", "100")["settings"]["method"], "KEYCODE_BACK")
         self.assertEqual((out / "resume.png").read_bytes(), (out / "cycle-03/resume.png").read_bytes())
         self.assertEqual((out / "resume-last-cycle.txt").read_text().strip(), "cycle-03/resume.png")
         for cycle in ("01", "02", "03"):
             self.assertTrue((out / f"cycle-{cycle}/settings-connectivity.txt").exists())
             self.assertTrue((out / f"cycle-{cycle}/return-connectivity.txt").exists())
+
+    def test_back_ignored_never_certifies(self):
+        trace = self.run_case("back_ignored", 3, "Navigation target did not render: return")
+        self.assertIn("shell input keyevent KEYCODE_BACK", trace)
+        self.assertNotIn("shell am force-stop", trace)
+
+    def test_back_exits_never_certifies(self):
+        trace = self.run_case("back_exits", 3)
+        self.assertIn("shell input keyevent KEYCODE_BACK", trace)
+        self.assertNotIn("shell am force-stop", trace)
 
     def test_network_reconnect_during_navigation(self):
         trace = self.run_case("reconnect_in_settings", 0, network="offline")
@@ -143,6 +182,20 @@ class RepeatedHostFixtures(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("Invalid", result.stderr)
         self.assertFalse(self.trace.exists())
+
+    def test_wrong_screen_before_settings_touch(self):
+        trace = self.run_case("wrong_pre_settings", 0, "Unexpected home header")
+        self.assertNotIn("shell input tap", trace)
+
+    def test_wrong_screen_before_return_touch(self):
+        trace = self.run_case("wrong_pre_return", 0, "Unexpected settings header")
+        self.assertEqual(trace.count("shell input tap 456 750\n"), 1)
+        self.assertNotIn("shell input tap 2160 60", trace)
+
+    def test_wrong_screen_before_system_back(self):
+        trace = self.run_case("wrong_pre_back", 3, "Unexpected settings header")
+        self.assertNotIn("shell input keyevent KEYCODE_BACK", trace)
+        self.assertNotIn("shell am force-stop", trace)
 
     def test_unresponsive_home(self):
         self.run_case("stuck_home", 0, "Navigation target did not render: settings")
