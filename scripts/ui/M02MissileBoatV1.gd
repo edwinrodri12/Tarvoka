@@ -1,7 +1,7 @@
 extends RefCounted
 ## M02 original fictional naval game model; all dimensions are artistic units.
 ## Independent candidate: no simulation rules or shared Studio changes.
-const REVISION: String = "1.1.0"
+const REVISION: String = "1.2.0"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const FLAG: String = "m02_art_revision"
 static var _meshes: Dictionary = {}
@@ -278,6 +278,22 @@ static func build(faction: int = -1, detail: int = 13) -> Node3D:
     flame_mat.emission = Color("#e85d23")
     var flash := _orb(damage,"ActionFlash",Vector3(0,0.95,0.78),Vector3(0.18,0.18,0.18),flame_mat,lod)
     flash.visible = false
+    # Water effects stay in actor space instead of inheriting hull roll or sinking.
+    # Opaque low-profile foam meshes keep the Compatibility renderer path simple.
+    var water := _node(root,"WaterFX")
+    var wake := _node(water,"Wake")
+    var foam := _mat(Color("#a8c5cd"),0.0,0.97)
+    var ripple := _mat(Color("#71949f"),0.0,0.94)
+    for side in [-1,1]:
+        for i in range(3 if lod==13 else 2):
+            _orb(wake,"Trail_%d_%d"%[side,i],Vector3(side*(0.55+0.19*i),0.025,1.86+0.41*i),Vector3(0.16,0.035,0.54),foam if i==0 else ripple,lod)
+    var disturbance := _node(water,"Disturbance")
+    for i in range(6 if lod==13 else 4):
+        _orb(disturbance,"Foam_%d"%i,Vector3.ZERO,Vector3(0.25,0.035,0.12),foam,lod)
+    var impact := _orb(damage,"ImpactFlash",Vector3(0.30,0.71,0.45),Vector3(0.40,0.34,0.40),_mat(Color("#f4c080"),0.0,0.90),lod)
+    var impact_mat := impact.material_override as StandardMaterial3D
+    impact_mat.emission_enabled = true
+    impact_mat.emission = Color("#ff8b43")
     pose(root,"idle",0.0,0)
     return root
 
@@ -305,6 +321,9 @@ static func pose(root: Node3D, action: String, progress: float, stage: int = 0) 
     var smoke := damage.get_node("Smoke") as Node3D
     var fire := damage.get_node("Fire") as Node3D
     var flash := damage.get_node("ActionFlash") as Node3D
+    var impact := damage.get_node("ImpactFlash") as Node3D
+    var wake := root.get_node("WaterFX/Wake") as Node3D
+    var disturbance := root.get_node("WaterFX/Disturbance") as Node3D
     body.position = Vector3.ZERO
     body.rotation = Vector3.ZERO
     sensor.rotation.y = 0.0
@@ -314,6 +333,30 @@ static func pose(root: Node3D, action: String, progress: float, stage: int = 0) 
     fire.visible = d>=3
     fire.scale = Vector3(0.24,0.38,0.23)
     flash.visible = false
+    flash.scale = Vector3(0.18,0.18,0.18)
+    impact.visible = false
+    impact.scale = Vector3(0.40,0.34,0.40)
+    wake.visible = false
+    disturbance.visible = false
+    # Reset all moving meshes on every pose: no accumulated transforms on scrubbing.
+    var puff_a := smoke.get_node("PuffA") as Node3D
+    var puff_b := smoke.get_node("PuffB") as Node3D
+    puff_a.position = Vector3(0,0.21,0)
+    puff_b.position = Vector3(0.08,0.49,0.06)
+    puff_a.scale = Vector3(0.36,0.48,0.34)
+    puff_b.scale = Vector3(0.43,0.48,0.40)
+    for trail in wake.get_children():
+        var part := trail as MeshInstance3D
+        var index := int(str(part.name).get_slice("_",2))
+        var side := int(str(part.name).get_slice("_",1))
+        part.position = Vector3(side*(0.55+0.19*index),0.025,1.86+0.41*index)
+        part.scale = Vector3(0.16,0.035,0.54)
+        part.rotation.y = 0.0
+    for foam_part in disturbance.get_children():
+        var part := foam_part as MeshInstance3D
+        part.position = Vector3.ZERO
+        part.rotation = Vector3.ZERO
+        part.scale = Vector3(0.25,0.035,0.12)
     if d>=4:
         body.rotation.z = 0.15
         body.position.y = -0.28
@@ -322,17 +365,47 @@ static func pose(root: Node3D, action: String, progress: float, stage: int = 0) 
             body.rotation.z += sin(t*TAU)*0.09
             body.position.y += sin(t*TAU)*0.06
             sensor.rotation.y = t*TAU
+            wake.visible = d<4
+            for trail in wake.get_children():
+                var part := trail as MeshInstance3D
+                var index := int(str(part.name).get_slice("_",2))
+                var side := int(str(part.name).get_slice("_",1))
+                var wave := sin(t*TAU-index*1.3)
+                part.position.x += side*0.06*wave
+                part.position.z += 0.10*wave
+                part.scale.x *= 1.0+0.18*wave
+                part.rotation.y = side*0.28
         "attack":
             flash.visible = t>0.20 and t<0.42 and d<4
+            var pulse := sin(clampf((t-0.20)/0.22,0.0,1.0)*PI)
+            flash.scale *= 0.65+1.35*pulse
             body.rotation.x = -sin(t*PI)*0.045
         "impact":
-            flash.visible = t>0.08 and t<0.28
+            impact.visible = t>0.08 and t<0.34
+            var pulse := sin(clampf((t-0.08)/0.26,0.0,1.0)*PI)
+            impact.scale *= 0.45+1.0*pulse
             body.rotation.z += sin(t*TAU)*0.12*(1.0-t)
+            disturbance.visible = t>0.08 and t<0.70
         "sink":
-            body.position.y -= 1.45*t
+            body.position.y -= 1.75*t
             body.rotation.z += 0.55*t
+            disturbance.visible = t>0.05 and t<0.95
+    if disturbance.visible:
+        var amount := disturbance.get_child_count()
+        var expansion := 0.75+0.80*t
+        var envelope := maxf(0.08,sin(t*PI))
+        for i in range(amount):
+            var part := disturbance.get_child(i) as MeshInstance3D
+            var angle := TAU*float(i)/float(amount)
+            part.position = Vector3(cos(angle)*expansion,0.025,sin(angle)*expansion*1.65)
+            part.rotation.y = -angle-PI*0.5
+            part.scale *= envelope
     if smoke.visible:
-        smoke.position.y += 0.10*sin(t*TAU)
+        var wave := sin(t*TAU)
+        puff_a.position += Vector3(0.035*wave,0.05*wave,0.025*wave)
+        puff_b.position += Vector3(0.065*sin(t*TAU+0.8),0.10*wave,0.05*wave)
+        puff_a.scale *= 1.0+0.10*wave
+        puff_b.scale *= 1.0+0.12*sin(t*TAU+0.8)
     if fire.visible:
         fire.scale.y *= 1.0+0.12*sin(t*TAU)
     root.set_meta("m02_damage",d)
