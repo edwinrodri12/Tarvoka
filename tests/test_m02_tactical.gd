@@ -52,6 +52,27 @@ func _run() -> void:
             check(int(actor.get_meta("m02_damage"))==(0 if i==0 else 3),"living damage")
             check(actor.scale.is_equal_approx(Vector3.ONE*0.46),"cell-safe scale")
     check(scene.get_node_or_null("Unidad3D_hidden")==null and scene.get_node_or_null("Unidad3D_dead")==null,"no hidden/dead allocation")
+    var fleet_controller:=scene.get_node("M02_AccionesBatalla") as Actions
+    var first_damaged:=Actions.public_actor(scene,"boat1")
+    var last_damaged:=Actions.public_actor(scene,"boat9")
+    var first_smoke:=first_damaged.get_node("Body/Damage/Smoke/PuffA") as Node3D
+    var last_smoke:=last_damaged.get_node("Body/Damage/Smoke/PuffA") as Node3D
+    var first_rest:=first_smoke.transform
+    var last_rest:=last_smoke.transform
+    fleet_controller.advance_ambient(0.125)
+    check(not first_smoke.transform.is_equal_approx(first_rest) and last_smoke.transform.is_equal_approx(last_rest),"ambient batch capped at eight")
+    fleet_controller.advance_ambient(0.125)
+    check(not last_smoke.transform.is_equal_approx(last_rest),"round robin reaches ninth damaged boat")
+    var ambient_action: Dictionary={"id":"boat1","kind":"attack","cell":Vector2i(1,0),"faction":0}
+    check(fleet_controller.play(ambient_action),"active actor owns its smoke phase")
+    fleet_controller.advance(0.30)
+    var action_smoke:=first_smoke.transform
+    fleet_controller.advance_ambient(0.125)
+    fleet_controller.advance_ambient(0.125)
+    check(first_smoke.transform.is_equal_approx(action_smoke),"ambient never overwrites action phase")
+    first_damaged.free()
+    fleet_controller.advance_ambient(0.125)
+    fleet_controller.advance(0.5)
     scene.free()
 
     var before: Dictionary={"units":[unit("a",Vector2i(0,0),8),unit("b",Vector2i(2,0),8,1),unit("hidden",Vector2i(13,1),8,1)]}
