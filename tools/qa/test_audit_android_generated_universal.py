@@ -25,6 +25,11 @@ class UniversalTests(unittest.TestCase):
         self.native={n:n.encode() for n in NAMES}
         self.aab_rows={'base/'+n:v for n,v in self.native.items()}
         self.apk_rows=dict(self.native, **{'AndroidManifest.xml':b'manifest fixture'})
+        self.main_target='assets/.godot/exported/123/export-'+'a'*32+'-Main.scn'
+        self.assets={'assets/project.binary':b'project', 'assets/scenes/Main.tscn.remap':('[remap]\n\npath="res://'+self.main_target[7:]+'"\n').encode(), self.main_target:b'scene', 'assets/game.dat':b'game', 'assets/sdk.txt':b'sdk'}
+        self.aab_rows.update({('base/' if n.endswith('sdk.txt') else 'installTime/')+n:v for n,v in self.assets.items()})
+        self.aab_rows['installTime/manifest/AndroidManifest.xml']=b'asset pack manifest fixture'
+        self.apk_rows.update(self.assets)
         self.write(self.aab,self.aab_rows); self.write(self.apk,self.apk_rows)
         self.make_set()
 
@@ -66,6 +71,36 @@ class UniversalTests(unittest.TestCase):
         self.make_set(**{'splits/base.apk':b'split'})
         with self.assertRaisesRegex(ValueError,'single universal'):qa.extract_universal(self.apks,self.root/'out.apk')
 
+    def test_all_assets_survive_flattening(self):
+        row=qa.compare_game_assets(self.aab,self.apk)
+        self.assertEqual(row['entries'],len(self.assets))
+        self.assertEqual(row['module_counts'],{'base':1,'installTime':4})
+        for key in ('assets/game.dat','assets/sdk.txt'):
+            self.write(self.apk,{n:v for n,v in self.apk_rows.items() if n!=key})
+            with self.assertRaisesRegex(ValueError,'asset inventory'):qa.compare_game_assets(self.aab,self.apk)
+            self.write(self.apk,dict(self.apk_rows,**{key:b'changed'}))
+            with self.assertRaisesRegex(ValueError,'asset inventory'):qa.compare_game_assets(self.aab,self.apk)
+        self.write(self.apk,dict(self.apk_rows,**{'assets/extra':b'x'}))
+        with self.assertRaisesRegex(ValueError,'asset inventory'):qa.compare_game_assets(self.aab,self.apk)
+
+    def test_install_time_pack_and_ambiguous_assets(self):
+        for extra in ('base/assets/game.dat','other/assets/game.dat'):
+            self.write(self.aab,dict(self.aab_rows,**{extra:b'game'}))
+            with self.assertRaises(ValueError):qa.compare_game_assets(self.aab,self.apk)
+        for key in ('installTime/manifest/AndroidManifest.xml','installTime/assets/project.binary'):
+            self.write(self.aab,{n:v for n,v in self.aab_rows.items() if n!=key})
+            with self.assertRaises(ValueError):qa.compare_game_assets(self.aab,self.apk)
+        rows=dict(self.aab_rows);rows['base/assets/project.binary']=rows.pop('installTime/assets/project.binary')
+        self.write(self.aab,rows)
+        with self.assertRaisesRegex(ValueError,'outside install-time'):qa.compare_game_assets(self.aab,self.apk)
+
+    def test_main_target_must_exist_and_be_nonempty(self):
+        for key,value in (('assets/project.binary',b''),(self.main_target,b''),('assets/scenes/Main.tscn.remap',b'wrong')):
+            self.write(self.apk,dict(self.apk_rows,**{key:value}))
+            with self.assertRaises(ValueError):qa.compare_game_assets(self.aab,self.apk)
+        self.write(self.apk,{n:v for n,v in self.apk_rows.items() if n!=self.main_target})
+        with self.assertRaisesRegex(ValueError,'compiled Main'):qa.compare_game_assets(self.aab,self.apk)
+
     def test_signature_policy(self):
         self.assertEqual(qa.signing_report(SIGN,PIN),PIN)
         for text in (SIGN.replace('true','false'),SIGN.replace('signers: 1','signers: 2'),SIGN.replace(PIN,'b'*64),SIGN+SIGN,''):
@@ -97,7 +132,7 @@ class UniversalTests(unittest.TestCase):
             return row
 
     def test_orchestration_success_and_failures(self):
-        self.assertEqual(self.execute_fixture()['status'],'PASS')
+        row=self.execute_fixture();self.assertEqual(row['status'],'PASS');self.assertEqual(row['game_assets']['entries'],len(self.assets))
         for failure in ('alignment','manifest','same_cert','mutation','tool'):
             self.make_set()
             with self.subTest(failure=failure),self.assertRaises((ValueError,qa.subprocess.CalledProcessError)):
