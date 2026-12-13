@@ -1,7 +1,7 @@
 extends RefCounted
 ## M02 original fictional naval game model; all dimensions are artistic units.
 ## Independent candidate: no simulation rules or shared Studio changes.
-const REVISION: String = "1.4.0"
+const REVISION: String = "1.4.1"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const FLAG: String = "m02_art_revision"
 static var _meshes: Dictionary = {}
@@ -345,6 +345,22 @@ static func _inspection_equipment(pod: Node3D,housing: MeshInstance3D,side: int,
     _finish_panel(pod,"PodAft_%d"%side,housing,2,Rect2(-0.13,0.18,0.26,0.21),2,2,dark)
     _finish_panel(pod,"PodService_%d"%side,housing,side,Rect2(-0.19,0.16,0.38,0.08),3,2,dark)
 
+# Low, closed tapered foam crests instead of detached oval volumes.
+# The tactical effects are deliberately left byte-for-byte equivalent.
+static func _inspection_foam() -> ArrayMesh:
+    return _loft("inspection_foam_v141",[
+        [-0.50,0.10,-0.22,0.08],[-0.28,0.46,-0.32,0.50],
+        [0.13,0.37,-0.24,0.32],[0.50,0.055,-0.08,0.025]])
+
+static func _wake_rest(part: MeshInstance3D,side: int,index: int,inspection: bool) -> void:
+    if inspection:
+        part.position=Vector3(side*(0.49+0.17*index),0.025,1.93+0.38*index)
+        part.scale=Vector3(0.24-0.025*index,0.035-0.004*index,0.70-0.035*index)
+    else:
+        part.position=Vector3(side*(0.55+0.19*index),0.025,1.86+0.41*index)
+        part.scale=Vector3(0.16,0.035,0.54)
+    part.rotation.y=0.0
+
 static func build(faction: int = -1, detail: int = 13) -> Node3D:
     if faction < -1 or faction >= Style.FACTIONS.size():
         return null
@@ -483,11 +499,18 @@ static func build(faction: int = -1, detail: int = 13) -> Node3D:
     var foam := _mat(Color("#a8c5cd"),0.0,0.97)
     var ripple := _mat(Color("#71949f"),0.0,0.94)
     for side in [-1,1]:
-        for i in range(3 if lod==13 else 2):
-            _orb(wake,"Trail_%d_%d"%[side,i],Vector3(side*(0.55+0.19*i),0.025,1.86+0.41*i),Vector3(0.16,0.035,0.54),foam if i==0 else ripple,lod)
+        for i in range(4 if lod==13 else 2):
+            if lod==13:
+                var crest:=_part(wake,"Trail_%d_%d"%[side,i],_inspection_foam(),foam if i<2 else ripple)
+                _wake_rest(crest,side,i,true)
+            else:
+                _orb(wake,"Trail_%d_%d"%[side,i],Vector3(side*(0.55+0.19*i),0.025,1.86+0.41*i),Vector3(0.16,0.035,0.54),foam if i==0 else ripple,lod)
     var disturbance := _node(water,"Disturbance")
-    for i in range(6 if lod==13 else 4):
-        _orb(disturbance,"Foam_%d"%i,Vector3.ZERO,Vector3(0.25,0.035,0.12),foam,lod)
+    for i in range(8 if lod==13 else 4):
+        if lod==13:
+            _part(disturbance,"Foam_%d"%i,_inspection_foam(),foam if i%2==0 else ripple)
+        else:
+            _orb(disturbance,"Foam_%d"%i,Vector3.ZERO,Vector3(0.25,0.035,0.12),foam,lod)
     var impact := _orb(damage,"ImpactFlash",Vector3(0.30,0.71,0.45),Vector3(0.40,0.34,0.40),_mat(Color("#f4c080"),0.0,0.90),lod)
     var impact_mat := impact.material_override as StandardMaterial3D
     impact_mat.emission_enabled = true
@@ -513,6 +536,7 @@ static func pose(root: Node3D, action: String, progress: float, stage: int = 0) 
         return false
     var t := clampf(progress,0.0,1.0)
     var d := clampi(stage,0,4)
+    var inspection: bool=int(root.get_meta("m02_lod"))==13
     var body := root.get_node("Body") as Node3D
     var sensor := root.get_node("Body/Sensor") as Node3D
     var damage := root.get_node("Body/Damage") as Node3D
@@ -547,14 +571,12 @@ static func pose(root: Node3D, action: String, progress: float, stage: int = 0) 
         var part := trail as MeshInstance3D
         var index := int(str(part.name).get_slice("_",2))
         var side := int(str(part.name).get_slice("_",1))
-        part.position = Vector3(side*(0.55+0.19*index),0.025,1.86+0.41*index)
-        part.scale = Vector3(0.16,0.035,0.54)
-        part.rotation.y = 0.0
+        _wake_rest(part,side,index,inspection)
     for foam_part in disturbance.get_children():
         var part := foam_part as MeshInstance3D
         part.position = Vector3.ZERO
         part.rotation = Vector3.ZERO
-        part.scale = Vector3(0.25,0.035,0.12)
+        part.scale = Vector3(0.18,0.035,0.58) if inspection else Vector3(0.25,0.035,0.12)
     if d>=4:
         body.rotation.z = 0.15
         body.position.y = -0.28
@@ -569,10 +591,18 @@ static func pose(root: Node3D, action: String, progress: float, stage: int = 0) 
                 var index := int(str(part.name).get_slice("_",2))
                 var side := int(str(part.name).get_slice("_",1))
                 var wave := sin(t*TAU-index*1.3)
-                part.position.x += side*0.06*wave
-                part.position.z += 0.10*wave
-                part.scale.x *= 1.0+0.18*wave
-                part.rotation.y = side*0.28
+                if inspection:
+                    # Shared drift keeps neighboring crests connected.
+                    var drift: float=sin(t*TAU)
+                    part.position.x += side*(0.025*wave+0.025*drift)
+                    part.position.z += 0.035*wave+0.045*drift
+                    part.scale.x *= 1.0+0.12*wave
+                    part.rotation.y=side*(0.42+0.035*wave)
+                else:
+                    part.position.x += side*0.06*wave
+                    part.position.z += 0.10*wave
+                    part.scale.x *= 1.0+0.18*wave
+                    part.rotation.y = side*0.28
         "attack":
             flash.visible = t>0.20 and t<0.42 and d<4
             var pulse := sin(clampf((t-0.20)/0.22,0.0,1.0)*PI)
@@ -596,7 +626,12 @@ static func pose(root: Node3D, action: String, progress: float, stage: int = 0) 
             var part := disturbance.get_child(i) as MeshInstance3D
             var angle := TAU*float(i)/float(amount)
             part.position = Vector3(cos(angle)*expansion,0.025,sin(angle)*expansion*1.65)
-            part.rotation.y = -angle-PI*0.5
+            if inspection:
+                # Tangent to the expanding ellipse, with staggered lengths.
+                part.rotation.y=atan2(-sin(angle),1.65*cos(angle))
+                part.scale.z *= 1.0+0.15*float(i%2)
+            else:
+                part.rotation.y = -angle-PI*0.5
             part.scale *= envelope
     _damage_motion(smoke,fire,t)
     root.set_meta("m02_damage",d)

@@ -49,6 +49,16 @@ func verify_naval_fx(actor: Node3D, baseline: Vector2i) -> void:
     var body := actor.get_node("Body") as Node3D
     var trail := wake.get_child(0) as Node3D
     check(wake.get_parent().get_parent()==actor,"water FX independent of hull")
+    var inspection: bool=int(actor.get_meta("m02_lod"))==13
+    check(wake.get_child_count()==(8 if inspection else 4),"wake detail isolation")
+    check(disturbance.get_child_count()==(8 if inspection else 4),"disturbance detail isolation")
+    if inspection:
+        var shared_mesh: Mesh=(trail as MeshInstance3D).mesh
+        check(shared_mesh.get_faces().size()==144,"closed foam crest triangle budget")
+        verify_closed_panel(trail as MeshInstance3D)
+        for group in [wake,disturbance]:
+            for node in group.get_children():
+                check((node as MeshInstance3D).mesh==shared_mesh,"shared foam geometry")
     Art.pose(actor,"move",0.0,0)
     var start := trail.transform
     Art.pose(actor,"move",0.25,0)
@@ -59,6 +69,19 @@ func verify_naval_fx(actor: Node3D, baseline: Vector2i) -> void:
     check(trail.transform.is_equal_approx(mid),"wake deterministic on scrub")
     Art.pose(actor,"move",1.0,0)
     check(trail.transform.is_equal_approx(start),"wake phase wraps")
+    if inspection:
+        # Scrub every phase and both sides; bound center distances and
+        # longitudinal overlap without assuming a fixed camera.
+        for step in range(33):
+            Art.pose(actor,"move",float(step)/32.0,0)
+            for side in [-1,1]:
+                for i in range(3):
+                    var a:=wake.get_node("Trail_%d_%d"%[side,i]) as Node3D
+                    var b:=wake.get_node("Trail_%d_%d"%[side,i+1]) as Node3D
+                    check(a.transform.is_finite() and b.transform.is_finite(),"finite foam pose")
+                    check(a.position.distance_to(b.position)<0.52,"nearby foam crests")
+                    check((a.scale.z+b.scale.z)*0.5>b.position.distance_to(a.position),"overlapping foam length")
+            check(counts(actor)==baseline+Vector2i(8,384),"bounded animated hero wake")
     Art.pose(actor,"move",0.25,4)
     check(not wake.visible,"no wake on disabled hull")
     Art.pose(actor,"attack",0.30,0)
@@ -67,6 +90,13 @@ func verify_naval_fx(actor: Node3D, baseline: Vector2i) -> void:
     check(impact.visible and not attack.visible and disturbance.visible,"distinct impact and foam")
     Art.pose(actor,"sink",0.50,4)
     check(disturbance.visible and not wake.visible and body.position.y < -1.0,"sinking and surface foam")
+    if inspection:
+        for i in range(8):
+            var part:=disturbance.get_child(i) as Node3D
+            var angle: float=TAU*float(i)/8.0
+            var tangent:=Vector3(-sin(angle),0.0,1.65*cos(angle)).normalized()
+            check(part.transform.basis.z.normalized().dot(tangent)>0.999,"foam follows ellipse tangent")
+            check(part.position.y==0.025,"foam remains on water surface")
     Art.pose(actor,"sink",1.0,4)
     check(not disturbance.visible and body.position.y < -2.0,"sink completion")
     Art.pose(actor,"idle",0.0,0)
