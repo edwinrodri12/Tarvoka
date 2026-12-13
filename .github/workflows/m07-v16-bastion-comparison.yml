@@ -1,8 +1,8 @@
-name: TARVOKA M07 native Bastion finish comparison
+name: TARVOKA M07 full UV finish vs Bastion
 on:
   push:
-    branches: [art/m07-v16-ramp-propulsion-20261213]
-    paths: ['tests/test_m07_bastion_inspection_comparison.gd','.github/workflows/m07-v16-bastion-comparison.yml','scripts/ui/M07InspectionFinishV16.gd','scripts/ui/M07InspectionDamageV16.gd','scripts/ui/M07InspectionMechanismsV16.gd']
+    branches: [art/m07-v16-uv-surface-finish-20261213]
+    paths: ['tests/test_m07_bastion_inspection_comparison.gd','.github/workflows/m07-v16-bastion-comparison.yml','scripts/ui/M07InspectionFinishV16.gd','scripts/ui/M07InspectionDamageV16.gd','scripts/ui/M07InspectionMechanismsV16.gd','scripts/ui/M07InspectionSurfaceV16.gd']
 permissions:
   contents: read
 jobs:
@@ -19,7 +19,7 @@ jobs:
           out=build/qa/m07-v16-bastion
           mkdir -p "$out"
           git rev-parse HEAD > "$out/checkout.txt"
-          sha256sum scripts/ui/M07LandingShipV1.gd scripts/ui/M07InspectionFinishV16.gd scripts/ui/M07InspectionDamageV16.gd scripts/ui/M07InspectionMechanismsV16.gd scripts/ui/UnitModels3D.gd scripts/ui/APC*.gd tests/test_m03_bastion_comparison.gd tests/test_m07_bastion_inspection_comparison.gd > "$out/source-sha256.txt"
+          sha256sum scripts/ui/M07LandingShipV1.gd scripts/ui/M07InspectionSurfaceV16.gd scripts/ui/M07InspectionFinishV16.gd scripts/ui/M07InspectionDamageV16.gd scripts/ui/M07InspectionMechanismsV16.gd scripts/ui/UnitModels3D.gd scripts/ui/APC*.gd tests/test_m03_bastion_comparison.gd tests/test_m07_bastion_inspection_comparison.gd > "$out/source-sha256.txt"
           curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
           unzip -q /tmp/godot.zip -d /tmp
           chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
@@ -50,6 +50,7 @@ jobs:
                   assert png_size(data)==(1000,750)
                   receipts[name]={"png_sha256":hashlib.sha256(data).hexdigest(),"rgb_sha256":opaque_rgb_sha(data)}
           assert len({r["rgb_sha256"] for r in receipts.values()})==18
+          assert report["models"]["candidate_D0"]["normal_mapped_meshes"]>=6 and report["models"]["candidate_D3"]["normal_mapped_meshes"]>=6
           assert report["models"]["candidate_D0"]["visible_sprite_quads"]==0
           assert report["models"]["candidate_D3"]["visible_sprite_quads"]==4
           (p/"raster-receipts.json").write_text(json.dumps(receipts,indent=2,sort_keys=True)+"\n")
@@ -58,7 +59,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: m07-v16-bastion-comparison
+          name: m07-v16-full-uv-bastion-comparison
           path: build/qa/m07-v16-bastion/
           if-no-files-found: warn
           retention-days: 14
