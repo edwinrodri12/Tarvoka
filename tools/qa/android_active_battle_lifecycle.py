@@ -19,6 +19,7 @@ from check_android_menu_transition import difference_fraction
 from android_battle_network import NetworkProof
 import android_battle_focus as focus_proof
 import android_battle_startup as startup_proof
+from android_qa_focus import background_component, foreground_component
 
 PKG = "com.edwinrodri12.tarvoka.playableqa"
 AUTO = "tarvoka_autosave_v1.json"
@@ -206,10 +207,19 @@ def load_reference(path):
     return ref
 
 
+TERMINAL_FILES = ("launcher.txt", "background-activities.txt", "background-pid.txt",
+                  "stopped-pid.txt", "stopped-pid-status.txt", "events.txt", "final-logcat.txt")
+
+
+def terminal_receipt(root):
+    return {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in TERMINAL_FILES}
+
+
 def run(apk, reference, out, network_mode="normal"):
     require(network_mode in ("normal", "offline"), "Invalid battle network mode")
     ref = load_reference(reference)
-    out.mkdir(parents=True, exist_ok=True)
+    require(not out.exists(), "Refusing existing active-battle evidence directory")
+    out.mkdir(parents=True, exist_ok=False)
     qemu = [string("shell", "getprop", p) for p in ("ro.kernel.qemu","ro.boot.qemu")]
     abis = string("shell", "getprop", "ro.product.cpu.abilist")
     sdk = string("shell", "getprop", "ro.build.version.sdk")
@@ -261,6 +271,7 @@ def run(apk, reference, out, network_mode="normal"):
             (out / (name + "-before-tap.png")).write_bytes(adb("exec-out", "screencap", "-p"))
             (out / (name + "-tap.json")).write_text(json.dumps({"control": name,
                 "desktop_normalized": [x,y], "physical": list(physical), "pid": expected}))
+            require(pid() == expected, "Process changed immediately before battle input")
             adb("shell", "input", "tap", *map(str,physical))
             time.sleep(2)
             (out / (name + "-after-tap.png")).write_bytes(adb("exec-out", "screencap", "-p"))
@@ -293,9 +304,10 @@ def run(apk, reference, out, network_mode="normal"):
         time.sleep(3)
         activity = string("shell", "dumpsys", "activity", "activities")
         (out / "background-activities.txt").write_text(activity)
-        require(not any(PKG + "/" in l and re.search(r"mResumedActivity|topResumedActivity|ResumedActivity:", l)
-                        for l in activity.splitlines()), "Game never backgrounded")
-        require(pid() == original, "Background killed process")
+        background_component(activity)
+        background_pid = pid()
+        (out / "background-pid.txt").write_text(background_pid + "\n")
+        require(background_pid == original, "Background killed process")
         network.check("background")
         require(launch("resume") == original, "Resume restarted game")
         frame("battle-resumed", original, battle)
@@ -308,6 +320,15 @@ def run(apk, reference, out, network_mode="normal"):
         # Force stop only the disposable QA package, preserving its files.
         network.check("before-force-stop")
         adb("shell", "am", "force-stop", PKG)
+        stop_status = 0
+        try:
+            stopped = string("shell", "pidof", PKG).encode()
+        except subprocess.CalledProcessError as exc:
+            stop_status = exc.returncode
+            stopped = exc.stdout or b""
+        (out / "stopped-pid.txt").write_bytes(stopped)
+        (out / "stopped-pid-status.txt").write_text(str(stop_status) + "\n")
+        require(stop_status == 1 and not stopped, "Force-stop absence not confirmed")
         network.check("after-force-stop")
         cold = launch("cold")
         require(cold != original, "Cold relaunch retained previous PID")
@@ -320,15 +341,22 @@ def run(apk, reference, out, network_mode="normal"):
         third = saved(AUTO, ref["after_third"], "third-auto", "third")
         preserve("third-manual", MANUAL, manual, "Third turn changed manual slot")
         frame("battle-third", cold, cold_home, changed=True)
+        network_receipt = network.finish()
+        final = focus(cold, out / "focus-final.json")
+        require(foreground_component(final["activities"], final["windows"]) == component,
+                "Final battle foreground activity changed")
         events = string("logcat", "-d", "-b", "events", "-v", "brief")
         (out / "events.txt").write_text(events)
         require(not any(PKG in l and re.search(r"am_crash|am_anr", l) for l in events.splitlines()), "Crash or ANR")
         log = string("logcat", "-d", "-v", "brief")
+        (out / "final-logcat.txt").write_text(log)
         require(not re.search(r"SCRIPT ERROR:|Parse Error:|Assertion failed|FATAL EXCEPTION", log), "Runtime error in emulator log")
-        result = dict(schema=5, status="PASS", original_pid=original, cold_pid=cold,
+        require(pid() == cold, "Final battle process changed")
+        result = dict(schema=6, status="PASS", original_pid=original, cold_pid=cold,
                       startup_sha256=startup,
                       focus=focus_proof.manifest(out),
-                      network=network.finish(),
+                      terminal_evidence=terminal_receipt(out),
+                      network=network_receipt,
                       checkpoints=checkpoints,
                       apk_sha256=hashlib.sha256(apk.read_bytes()).hexdigest(),
                       saves={k: hashlib.sha256(v).hexdigest() for k,v in
@@ -337,10 +365,11 @@ def run(apk, reference, out, network_mode="normal"):
         (out / "active-battle-receipt.json").write_text(json.dumps(result, indent=2))
         print("PASS Android active battle: real touch turns, same PID resume, cold restoration, manual slot unchanged")
     finally:
-        try:
-            (out / "final-logcat.txt").write_text(string("logcat", "-d", "-v", "brief"))
-        except subprocess.SubprocessError:
-            pass
+        if not (out / "final-logcat.txt").exists():
+            try:
+                (out / "final-logcat.txt").write_text(string("logcat", "-d", "-v", "brief"))
+            except subprocess.SubprocessError:
+                pass
 
 
 def main():

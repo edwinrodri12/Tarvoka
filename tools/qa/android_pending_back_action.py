@@ -1,7 +1,7 @@
 """Explicit native Back variant of the disposable pending-order QA trial."""
 import hashlib
 import re
-from android_qa_focus import ACTIVITY, PACKAGE, foreground_component
+from android_qa_focus import background_component, foreground_component
 
 CANCEL = 'cancel_a'
 BACK = 'KEYCODE_BACK'
@@ -43,14 +43,6 @@ def dispatch(action, adb, current_pid):
 def require_foreground(sample, component):
     require(foreground_component(sample['activities'], sample['windows']) == component,
             'Pending-order foreground activity changed')
-
-
-def background_component(raw):
-    rows = [m.group(1) for line in raw.splitlines() if (m := ACTIVITY.match(line))]
-    components = [re.findall(r'(?<![\w.])([\w.]+)/([\w.$]+)(?![\w.$])', row) for row in rows]
-    require(components and all(len(c) == 1 and c[0][0] != PACKAGE for c in components) and
-            len({c[0] for c in components}) == 1, 'Missing or ambiguous foreign background activity')
-    return '/'.join(components[0][0])
 
 
 TERMINAL_FILES = ('launcher.txt', 'background-activities.txt', 'background-pid.txt',

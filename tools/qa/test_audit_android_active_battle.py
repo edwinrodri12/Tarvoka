@@ -14,7 +14,7 @@ import audit_android_active_battle as audit
 import android_active_battle_lifecycle as qa
 from check_android_playable_frames import inspect
 from check_android_menu_transition import difference_fraction
-from test_android_active_battle_host import reference, encoded
+from test_android_active_battle_host import reference, encoded, FakeDevice, Clock
 from test_android_battle_focus import sample as focus_sample
 import android_battle_focus as focus_proof
 
@@ -116,7 +116,7 @@ class AuditTests(unittest.TestCase):
         receipt["focus"]=focus_proof.manifest(root)
         write(root/"active-battle-receipt.json",receipt)
 
-    def case(self,mutation=None,error=None):
+    def case(self,mutation=None,error=None,*,require_terminal=False):
         with tempfile.TemporaryDirectory() as temp:
             target=Path(temp)/"copy"
             shutil.copytree(self.template,target)
@@ -124,16 +124,79 @@ class AuditTests(unittest.TestCase):
             if mutation: mutation(apk,active,root)
             if error:
                 with self.assertRaisesRegex(ValueError,error):
-                    audit.audit(SHA,apk,active)
+                    audit.audit(SHA,apk,active,require_terminal=require_terminal)
             else:
-                result=audit.audit(SHA,apk,active)
+                result=audit.audit(SHA,apk,active,require_terminal=require_terminal)
                 self.assertEqual(result["status"],"PASS")
                 self.assertEqual(len(result["frames"]),10)
                 self.assertEqual(result["taps"],8)
                 self.assertEqual(len(result["checkpoints"]),6)
-                self.assertEqual(result["focus_samples"],46)
+                self.assertEqual(result["focus_samples"],47 if require_terminal else 46)
 
     def test_valid_archive(self): self.case()
+    @staticmethod
+    def terminal_receipts(a,b,c):
+        receipt=c/"active-battle-receipt.json";d=json.loads(receipt.read_text())
+        (c/"background-pid.txt").write_text("111")
+        (c/"stopped-pid.txt").write_bytes(b"")
+        (c/"stopped-pid-status.txt").write_text("1")
+        sample=focus_sample("333")
+        (c/"launcher.txt").write_text(qa.foreground_component(sample["activities"],sample["windows"]))
+        write(c/"focus-final.json",sample)
+        d.update(schema=6,terminal_evidence=qa.terminal_receipt(c),focus=focus_proof.manifest(c))
+        write(receipt,d)
+
+    def test_valid_terminal_archive(self):
+        self.case(self.terminal_receipts,require_terminal=True)
+
+    def test_legacy_not_new_certification(self):
+        self.case(error="Required active battle terminal evidence missing",require_terminal=True)
+
+    def test_rehashed_bad_terminal_evidence(self):
+        for name,value,error in (("background-pid.txt","999","Background PID mismatch"),
+                                 ("background-activities.txt","","foreign background activity"),
+                                 ("stopped-pid-status.txt","2","Force-stop absence not confirmed"),
+                                 ("stopped-pid.txt","111","Force-stop absence not confirmed"),
+                                 ("events.txt","am_anr: "+qa.PKG,"Game crash/ANR"),
+                                 ("final-logcat.txt","SCRIPT ERROR: late","Runtime error recorded"),
+                                 ("launcher.txt",qa.PKG+"/.Other","Final battle foreground activity changed")):
+            def mutate(a,b,c):
+                self.terminal_receipts(a,b,c);(c/name).write_text(value)
+                p=c/"active-battle-receipt.json";d=json.loads(p.read_text())
+                d["terminal_evidence"]=qa.terminal_receipt(c);write(p,d)
+            with self.subTest(name=name):
+                self.case(mutate,error,require_terminal=True)
+
+    def test_terminal_digest_mismatch(self):
+        def mutate(a,b,c):
+            self.terminal_receipts(a,b,c);(c/"final-logcat.txt").write_text("changed")
+        self.case(mutate,"Terminal evidence digest mismatch",require_terminal=True)
+
+    def test_full_producer_to_terminal_audit_both_modes(self):
+        class VisualDevice(FakeDevice):
+            def adb(self, *args, **kwargs):
+                if args == ("exec-out", "screencap", "-p"):
+                    self.commands.append(args)
+                    return images[self.screen]
+                return super().adb(*args, **kwargs)
+        images={mode:(self.template/(mode+".png")).read_bytes() for mode in ("home","command","battle")}
+        apk=self.template/"apk"
+        ref=json.loads((apk/"battle-reference.json").read_text())
+        for mode in ("normal","offline"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temp:
+                active=Path(temp)/"active";active.mkdir()
+                for p in apk.iterdir():
+                    if p.name!=audit.APK: shutil.copyfile(p,active/p.name)
+                device=VisualDevice(ref);clock=Clock()
+                with patch.object(qa,"string",device.string), patch.object(qa,"adb",device.adb), \
+                     patch.object(qa.time,"monotonic",clock.monotonic), patch.object(qa.time,"sleep",clock.sleep):
+                    qa.run(apk/audit.APK,apk/"battle-reference.json",active/"android",mode)
+                result=audit.audit(SHA,apk,active,mode,require_terminal=True)
+                self.assertEqual(len(result["frames"]),10)
+                self.assertEqual(result["focus_samples"],47)
+                self.assertEqual(result["network"]["offline_snapshots"],47 if mode=="offline" else 0)
+                self.assertEqual(len(result["checkpoints"]),6)
+
     def test_bad_launch_pid(self):
         self.case(lambda a,b,c:(c/"resume-pid.txt").write_text("222"),"Launch evidence mismatch")
     def test_wrong_apk(self):

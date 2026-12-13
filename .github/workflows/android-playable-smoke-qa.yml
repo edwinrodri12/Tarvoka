@@ -419,7 +419,7 @@ jobs:
               raise SystemExit("Menu audit handoff belongs to a different build")
           PY
           for mode in normal offline; do
-            python tools/qa/audit_android_active_battle.py "$(git rev-parse HEAD)" archive/apk "archive/active-$mode" --network-mode "$mode" | tee "evidence/active-battle-$mode.json"
+            python tools/qa/audit_android_active_battle.py "$(git rev-parse HEAD)" archive/apk "archive/active-$mode" --network-mode "$mode" --require-terminal | tee "evidence/active-battle-$mode.json"
           done
           (cd archive/apk && sha256sum --check pending-reference.sha256)
           for name in source_commit.txt main-source.sha256 apk.sha256 pending-reference.sha256 pending-reference.json; do

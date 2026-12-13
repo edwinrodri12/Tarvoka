@@ -25,3 +25,12 @@ def foreground_component(activities, displays):
             or BLOCKED.search(current[0]) or COMPONENT.findall(current[0]) != [component]):
         raise ValueError('Game not focused: ambiguous, blocked or foreign window')
     return PACKAGE + '/' + component
+
+
+def background_component(raw):
+    rows = [m.group(1) for line in raw.splitlines() if (m := ACTIVITY.match(line))]
+    components = [re.findall(r'(?<![\w.])([\w.]+)/([\w.$]+)(?![\w.$])', row) for row in rows]
+    if not (components and all(len(c) == 1 and c[0][0] != PACKAGE for c in components) and
+            len({c[0] for c in components}) == 1):
+        raise ValueError('Missing or ambiguous foreign background activity')
+    return '/'.join(components[0][0])

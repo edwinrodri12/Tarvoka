@@ -16,6 +16,7 @@ import android_active_battle_lifecycle as qa
 from android_battle_network import audit_network
 import android_battle_focus as focus_proof
 import android_battle_startup as startup_proof
+from android_qa_focus import background_component, foreground_component
 from check_android_playable_frames import inspect
 from check_android_menu_transition import difference_fraction
 
@@ -97,7 +98,7 @@ def verified_trace(root, stage, expected_pid, reference, changed):
     return dict(sha256=digest(final), samples=len(rows), delta=rows[-1]["delta"])
 
 
-def audit(checkout, apk_dir, active, network_mode="normal"):
+def audit(checkout, apk_dir, active, network_mode="normal", *, require_terminal=False):
     require(re.fullmatch(r"[0-9a-f]{40}",checkout), "Full checkout SHA required")
     for name in ("source_commit.txt","main-source.sha256","apk.sha256",
                  "battle-reference.sha256","battle-reference.json"):
@@ -112,7 +113,10 @@ def audit(checkout, apk_dir, active, network_mode="normal"):
     ref = qa.load_reference(active / "battle-reference.json")
     root = active / "android"
     receipt = load(root / "active-battle-receipt.json")
-    require(receipt["schema"] == 5 and receipt["status"] == "PASS"
+    schema = receipt["schema"]
+    require(type(schema) is int and schema in (5,6) and (schema == 6 or not require_terminal),
+            "Required active battle terminal evidence missing")
+    require(receipt["status"] == "PASS"
             and receipt["physical_phone"] is False and receipt["apk_sha256"] == apk_sha,
             "Invalid active battle receipt")
     network = audit_network(root, receipt["network"], network_mode)
@@ -167,9 +171,18 @@ def audit(checkout, apk_dir, active, network_mode="normal"):
             with Image.open(root / f"{name}-{suffix}-tap.png") as im:
                 require(im.format == "PNG" and im.size == (2280,1080), "Invalid tap image: " + name)
                 im.verify()
+    if schema == 6:
+        expected_focus["focus-final.json"] = cold
     focus_count = focus_proof.audit(root,receipt["focus"],expected_focus,qa.PKG)
-    require(not any(qa.PKG + "/" in line and re.search(r"mResumedActivity|topResumedActivity|ResumedActivity:",line)
-                    for line in read(root / "background-activities.txt").splitlines()), "Background evidence invalid")
+    background_component(read(root / "background-activities.txt"))
+    if schema == 6:
+        require(receipt["terminal_evidence"] == qa.terminal_receipt(root), "Terminal evidence digest mismatch")
+        require(read(root / "background-pid.txt") == original, "Background PID mismatch")
+        require(read(root / "stopped-pid-status.txt") == "1" and not (root / "stopped-pid.txt").read_bytes(),
+                "Force-stop absence not confirmed")
+        final = load(root / "focus-final.json")
+        require(foreground_component(final["activities"], final["windows"]) == read(root / "launcher.txt"),
+                "Final battle foreground activity changed")
     require(not any(qa.PKG in line and re.search(r"am_crash|am_anr",line)
                     for line in read(root / "events.txt").splitlines()), "Game crash/ANR recorded")
     require(not re.search(r"SCRIPT ERROR:|Parse Error:|Assertion failed|FATAL EXCEPTION",
@@ -186,9 +199,11 @@ def main():
     parser.add_argument("apk_dir",type=Path)
     parser.add_argument("active",type=Path)
     parser.add_argument("--network-mode", choices=("normal", "offline"), default="normal")
+    parser.add_argument("--require-terminal", action="store_true", help="Require new schema 6; reject historical receipts")
     args = parser.parse_args()
     try:
-        print(json.dumps(audit(args.checkout,args.apk_dir,args.active,args.network_mode),indent=2))
+        print(json.dumps(audit(args.checkout,args.apk_dir,args.active,args.network_mode,
+                               require_terminal=args.require_terminal),indent=2))
     except (ValueError,OSError,KeyError,TypeError,IndexError) as exc:
         parser.exit(1,"Active battle evidence audit failed: " + str(exc) + "\n")
 
