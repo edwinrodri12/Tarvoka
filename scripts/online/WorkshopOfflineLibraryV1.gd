@@ -105,9 +105,9 @@ func remove_document(id: String) -> bool:
             return false
     return true
 
-func copy_to_drafts(id: String, drafts: RefCounted) -> String:
+func copy_to_drafts(id: String, drafts: Variant) -> String:
     var document := load_document(id)
-    if document.is_empty() or drafts==null:
+    if document.is_empty() or not drafts is Drafts:
         return ""
     return drafts.save_document(document)
 

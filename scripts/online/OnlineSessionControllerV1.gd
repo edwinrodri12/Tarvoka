@@ -133,8 +133,15 @@ func start_offline_map(id: String, starter: int = 0) -> Dictionary:
 func remove_offline_map(id: String) -> bool:
     return _downloads.remove_document(id)
 
-func copy_offline_map_to_drafts(id: String, drafts: RefCounted) -> String:
+func copy_offline_map_to_drafts(id: String, drafts: Variant) -> String:
     return _downloads.copy_to_drafts(id,drafts)
+
+# Debug-only isolated library for native QA. No path is accepted from HTTP.
+func configure_test_downloads(directory: String) -> bool:
+    if not OS.is_debug_build() or not _actor.is_empty() or directory.is_empty():
+        return false
+    _downloads=Downloads.new(directory)
+    return true
 
 func refresh_profile() -> bool:
     return _api.send("profile")
