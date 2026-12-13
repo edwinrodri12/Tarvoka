@@ -18,9 +18,15 @@ func _run() -> void:
     var rows: Dictionary={}
     var bytes: int=0
     var loop_count: int=0
+    var synth_total_us: int=0
+    var timings: Dictionary={}
     for key in Bank.SPECS:
         var cue: String=str(key)
+        var start: int=Time.get_ticks_usec()
         var original: AudioStreamWAV=Bank.synthesize(cue)
+        var synth_us: int=Time.get_ticks_usec()-start
+        synth_total_us+=synth_us
+        timings[cue]={"synthesize_us":synth_us}
         if not Bank.matches_spec(cue,original):
             _fail("invalid synthesized cue "+cue)
             return
@@ -67,6 +73,18 @@ func _run() -> void:
     manifest.close()
     if result!=OK:
         _fail("manifest write")
+        return
+    # Observational timing only: no machine-specific pass threshold.
+    var timing:=FileAccess.open(Bank.BAKED_DIR.path_join("bake-timing.json"),FileAccess.WRITE)
+    if timing==null:
+        _fail("bake timing receipt")
+        return
+    timing.store_string(JSON.stringify({"schema":1,"platform":OS.get_name(),"scope":"build host synthesis, not Android frame time","total_synthesize_us":synth_total_us,"cues":timings},"  ")+"\n")
+    timing.flush()
+    var timing_result: Error=timing.get_error()
+    timing.close()
+    if timing_result!=OK:
+        _fail("bake timing write")
         return
     print("PASS SFX baked resources: %d cues, %d loops, %d PCM bytes" % [rows.size(),loop_count,bytes])
     quit(0)

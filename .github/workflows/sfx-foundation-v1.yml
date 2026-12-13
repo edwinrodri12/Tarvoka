@@ -151,6 +151,8 @@ jobs:
           name: tarvoka-sfx-baked-inventory
           path: |
             assets/generated/sfx_pcm_v32/manifest.json
+            assets/generated/sfx_pcm_v32/bake-timing.json
+            assets/generated/sfx_pcm_v32/load-timing.json
             qa_sfx_reference/baked-pcm-identity.json
           if-no-files-found: warn
       - name: Upload actual WAV audition library
