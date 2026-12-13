@@ -4,6 +4,10 @@ on:
   pull_request:
     paths:
       - "export_presets.cfg"
+      - "tools/bake_sfx_bank.gd"
+      - "tools/audit_sfx_pack.py"
+      - "tools/test_audit_sfx_pack.py"
+      - "tests/test_sfx_baked_bank.gd"
       - ".github/workflows/android-debug-apk.yml"
       - "project.godot"
       - "scripts/**"
@@ -150,11 +154,19 @@ jobs:
           set -euo pipefail
           mkdir -p build
           git rev-parse HEAD
+          python3 tools/test_audit_sfx_pack.py
+          timeout 240s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tools/bake_sfx_bank.gd 2>&1 | tee /tmp/tarvoka-android-sfx-bake.log
+          grep -F 'PASS SFX baked resources:' /tmp/tarvoka-android-sfx-bake.log
+          if grep -E 'SCRIPT ERROR:|ERROR:' /tmp/tarvoka-android-sfx-bake.log; then exit 1; fi
           timeout 300s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/tarvoka-android-import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/tarvoka-android-import.log; then exit 1; fi
+          timeout 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_sfx_baked_bank.gd 2>&1 | tee /tmp/tarvoka-android-sfx-load.log
+          grep -E 'SFX baked bank: .*failures=0' /tmp/tarvoka-android-sfx-load.log
+          if grep -E 'SCRIPT ERROR:|ERROR:' /tmp/tarvoka-android-sfx-load.log; then exit 1; fi
           timeout 300s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --export-debug Android build/TARVOKA-debug.apk 2>&1 | tee /tmp/tarvoka-android-export.log
           if grep -E 'ERROR:|Assertion failed|Parse Error:|Failed to convert resized icon' /tmp/tarvoka-android-export.log; then exit 1; fi
           test -s build/TARVOKA-debug.apk
+          python3 tools/audit_sfx_pack.py --generated assets/generated/sfx_pcm_v32 --apk build/TARVOKA-debug.apk --output build/TARVOKA-debug.sfx.json
           file build/TARVOKA-debug.apk
           sha256sum build/TARVOKA-debug.apk
 
@@ -210,7 +222,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: TARVOKA-Android-debug-identity
-          path: build/TARVOKA-debug.identity.json
+          path: |
+            build/TARVOKA-debug.identity.json
+            build/TARVOKA-debug.sfx.json
           if-no-files-found: error
           retention-days: 14
 
