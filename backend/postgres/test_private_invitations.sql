@@ -82,9 +82,42 @@ RESET ROLE;
 DO $$
 BEGIN
     IF (SELECT count(*) FROM tarvoka_online.matches WHERE id::text LIKE '10000000-%')<>1
-       OR (SELECT count(*) FROM tarvoka_online.invitations WHERE status IN ('joined','cancelled') AND snapshot IS NOT NULL)<>0 THEN
+       OR (SELECT count(*) FROM tarvoka_online.invitations WHERE status IN ('joined','cancelled','expired') AND snapshot IS NOT NULL)<>0 THEN
         RAISE EXCEPTION 'inconsistent invitation state';
     END IF;
+END;
+$$;
+-- Quota checks: 16 outstanding, 64 creations per rolling day, and
+-- replay of an existing ID must remain possible even at the limit.
+DO $$
+DECLARE
+    creator_ uuid:='20000000-0000-0000-0000-000000000001';
+    invitee_ uuid:='20000000-0000-0000-0000-000000000002';
+    id_ uuid;
+    result_ jsonb;
+    state_ text:='{"version":1,"faction":0,"winner":-1}';
+BEGIN
+    FOR i IN 1..64 LOOP
+        id_:=('20000000-0000-0000-0001-'||lpad(i::text,12,'0'))::uuid;
+        result_:=tarvoka_online.create_invitation(id_,creator_,invitee_,'map-v1','rules-v1',state_);
+        IF result_->>'code'<>'pending' THEN
+            RAISE EXCEPTION 'creation unexpectedly rejected at %',i;
+        END IF;
+        IF i=16 THEN
+            PERFORM public.tarvoka_invite_qa(
+                tarvoka_online.create_invitation('20000000-0000-0000-0002-000000000001',creator_,invitee_,'map-v1','rules-v1',state_),
+                '{"ok":false,"code":"invitation_limit"}');
+            PERFORM public.tarvoka_invite_qa(
+                tarvoka_online.create_invitation(id_,creator_,invitee_,'map-v1','rules-v1',state_),
+                jsonb_build_object('ok',true,'code','pending','invitation_id',id_));
+            UPDATE tarvoka_online.invitations SET status='cancelled',snapshot=NULL WHERE creator=creator_;
+        ELSIF i>16 THEN
+            PERFORM tarvoka_online.act_invitation(id_,creator_,'cancel');
+        END IF;
+    END LOOP;
+    PERFORM public.tarvoka_invite_qa(
+        tarvoka_online.create_invitation('20000000-0000-0000-0002-000000000002',creator_,invitee_,'map-v1','rules-v1',state_),
+        '{"ok":false,"code":"invitation_limit"}');
 END;
 $$;
 DROP FUNCTION public.tarvoka_invite_qa(jsonb,jsonb);
