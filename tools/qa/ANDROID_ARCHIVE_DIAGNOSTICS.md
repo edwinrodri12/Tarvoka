@@ -835,3 +835,47 @@ actual split generation with trusted tools, separately from commercial
 receipt policy (debug package intentionally fails commercial gate).
 Continue the existing EGL and combined-tree runtime gates as results
 become available.
+
+
+### Pending CI results resolved; focused follow-ups — 13 December 2026
+
+Previous eleven jobs completed: eight PASS, three FAIL. API36
+49092293532 actually exported a debug AAB but jarsigner reported
+unsigned; fixed explicit disposable signing and reused exact Java
+verifier, new run 49129607831. A08 49091360033 failed before export
+because default Python lacked hashlib.file_digest; fixed explicit
+3.11, run 49129541452. x86_64 pair 49090110178 and official 4.6.3
+exports 49089569368 PASS, independently verified downloaded APK
+hashes, ZIP/ELF and native receipts. New x86 genuine page runtime
+matrix 49129818261 and official 4.6.3 runtime 49130007259 reuse
+existing exact APKs; no duplicate builds.
+
+EGL 49085897370 matched offline control and patched variants both
+PASS. Verified artifacts 16667918347 (148 entries) and 16667699138
+(149 entries) SHA
+6dff0e9da49cfb61ed5dd40356e428c78d097306e68d0a275885464e396ec56f /
+44407800a721873564b36c02eb331370c9902ff28190053ca3b2adc59bf6e647.
+Both CRC intact, ten actual final 2280x1080 PNG/trace hashes and all
+four save hashes verified per variant, exact historical reference.
+Both recovered same resumed PNG
+252d7ad2ec847fb09b82a106a96acc635475e1b34703be970b3a269ca4309b07.
+Both log EGL_BAD_SURFACE, patched logs renew surface generation 3.
+Offline comparison does not distinguish efficacy. New matched
+normal follow-up 49129877791 reuses APKs and historical harness,
+commit ada451be99a60f87368d4c2a3565167fa2ac5ef4, no rebuild.
+
+#1748 lifecycle 49086979345 four of five runtime scenarios PASS;
+normal active battle 151001598303 FAIL. Independently verified
+artifact 16668397746 SHA
+ef0ac14008e4803b2aa78a37485c3e1ce588d96e0ba067fc29c364ece6170b9f,
+136 entries CRC intact. 25/25 resume frames rejected, all decoded
+RGB entirely black, same PNG SHA
+ae1de107dc9ca678fef66280fe4b7b0d235a4c746875f2e12c4cb15f9c2333ec.
+PID4976 preserved, activity top-resumed, first auto/manual files
+unchanged (SHA 1a3e3a6b2a5bf09da052755575eab69977de9ee4b44ad766194a02e390caf471).
+BufferQueue abandoned and EGL_BAD_SURFACE logged. Independent CI
+suite audit skipped. Keep PR draft; no relaxing pixel or save gates.
+Comments #1748 7675335129 and #1737 7675335572 document findings.
+Main unchanged at c912df61d8864227d70da8399719b1d2eb1cb3a4.
+Resume with five new runs; eight jobs total. No commercial AAB
+certification, no physical device, no production merge.
