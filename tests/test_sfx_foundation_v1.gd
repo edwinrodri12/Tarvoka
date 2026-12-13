@@ -123,6 +123,16 @@ func _run() -> void:
     player.play_receipt({"origin":Vector2i(1,1),"attacker_role":"fpv","defender_role":"tank","damage":2,"consumed":true})
     check(player._pending.size()==1 and player._pending[0]["cue"]=="explosion_light","consumable detonation even when target survives")
     player.stop_all()
+    check(Bank.WEAPON_LAYERS.size()==18,"18 original layered V3 designs")
+    for cue in Bank.WEAPON_LAYERS:
+        check(Bank.SPECS.has(cue) and not Bank.is_loop(cue),"layered impulse schema "+str(cue))
+    var slots: Array[Dictionary]=[{"playing":true,"priority":3,"serial":1},{"playing":true,"priority":1,"serial":4},{"playing":true,"priority":1,"serial":2}]
+    check(Player.choose_voice(slots,0)==-1,"footstep never interrupts gunfire or explosion")
+    check(Player.choose_voice(slots,1)==2,"burst reuses oldest equal-priority voice")
+    check(Player.choose_voice(slots,3)==2,"explosion prefers lower priority")
+    slots[1]["playing"]=false
+    check(Player.choose_voice(slots,0)==1,"free voice always preferred")
+    check(Player.cue_priority("explosion_heavy")>Player.cue_priority("rocket_pulse"),"destruction priority above burst")
     var requests: Array[String]=[]
     player.cue_requested.connect(func(cue: String):requests.append(cue))
     player.play_receipt({"origin":Vector2i(1,1),"attacker_role":"mlrs","defender_role":"tank","damage":2,"counter_damage":0},true,0.38)

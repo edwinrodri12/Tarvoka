@@ -12,6 +12,7 @@ signal cue_requested(cue: String)
 var enabled := true
 var _voices: Array[AudioStreamPlayer] = []
 var _next := 0
+var _voice_serial:=0
 var _weather: AudioStreamPlayer
 var _weather_mode := ""
 var _weather_target := -60.0
@@ -46,6 +47,33 @@ func _ready() -> void:
             if str(cue) not in _warm_queue:
                 _warm_queue.append(str(cue))
 
+# Preserve important short transients and destruction tails when the pool
+# is full. Never allocate a ninth effect voice or evict a higher priority.
+static func cue_priority(cue: String) -> int:
+    if cue in ["explosion_heavy","explosion_light","airframe_crash","sinking_hull","body_fall","impact_structure"]:
+        return 3
+    if cue in ["tank_cannon","artillery","naval_cannon","missile","rocket","rocket_salvo","impact_metal","impact_airframe","impact_water","impact_soft"]:
+        return 2
+    if Bank.is_loop(cue) or cue.begins_with("step_") or cue.begins_with("ui_"):
+        return 0
+    return 1
+
+static func choose_voice(slots: Array[Dictionary], incoming: int) -> int:
+    var victim: int=-1
+    var lowest: int=100
+    var oldest: int=0
+    for i in range(slots.size()):
+        var slot: Dictionary=slots[i]
+        if not bool(slot.get("playing",false)):
+            return i
+        var priority: int=int(slot.get("priority",0))
+        var serial: int=int(slot.get("serial",0))
+        if priority<=incoming and (priority<lowest or (priority==lowest and serial<oldest)):
+            victim=i
+            lowest=priority
+            oldest=serial
+    return victim
+
 func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> Dictionary:
     if not enabled or not _active or _suspended or cue.is_empty() or _voices.is_empty():
         return {}
@@ -57,25 +85,28 @@ func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> Dictionary:
     var stream: AudioStreamWAV=Bank.clip(cue)
     if stream==null:
         return {}
-    var index: int=-1
-    for i in range(_voices.size()):
-        if not _voices[i].playing:
-            index=i
-            break
+    var slots: Array[Dictionary]=[]
+    for voice in _voices:
+        slots.append({"playing":voice.playing,"priority":int(voice.get_meta("priority",0)),"serial":int(voice.get_meta("serial",0))})
+    var priority: int=cue_priority(cue)
+    var index: int=choose_voice(slots,priority)
     if index<0:
-        index=_next
+        return {}
     _next=(index+1)%MAX_VOICES
     var voice: AudioStreamPlayer=_voices[index]
     voice.stop()
+    _voice_serial+=1
+    voice.set_meta("priority",priority)
+    voice.set_meta("serial",_voice_serial)
     voice.stream=stream
     voice.bus=Mixer.AMBIENCE if cue in ["thunder","rain","snow_wind","wind","waves"] else Mixer.SFX
     voice.volume_db=clampf(gain,-50.0,-6.0)
-    voice.pitch_scale=_local_rng.randf_range(0.95,1.05)
+    voice.pitch_scale=1.0 if Bank.is_loop(cue) else _local_rng.randf_range(0.95,1.05)
     voice.play()
-    cue_started.emit(cue)
     # Generation token prevents an old movement timer killing a reused voice.
     var generation: int=int(voice.get_meta("generation",0))+1
     voice.set_meta("generation",generation)
+    cue_started.emit(cue)
     # Negative duration is explicitly owned by a continuous preview controller.
     if Bank.is_loop(cue) and seconds>=0.0:
         _schedule_stop(voice,generation,seconds if seconds>0.0 else 0.32)

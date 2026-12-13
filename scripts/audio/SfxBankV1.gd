@@ -69,6 +69,28 @@ const SPECS := {
     "ui_confirm":[0.20,440.0,0.06,0.28,880.0,17.0,1,0.0,false],
     "ui_error":[0.22,105.0,0.12,0.34,210.0,13.0,1,0.0,false]
 }
+# V3 original layered impulse model: crack gain/decay, pressure gain/decay,
+# diffuse tail gain/decay. Keep all previous cue identities and durations.
+const WEAPON_LAYERS := {
+    "pistol":[0.92,135,0.22,42,0.14,17],
+    "rifle":[1.02,150,0.34,34,0.19,13],
+    "rifle_single":[1.02,150,0.34,34,0.19,13],
+    "sniper":[1.14,115,0.56,23,0.26,7.5],
+    "mounted_mg":[0.87,105,0.7,32,0.2,15],
+    "autocannon":[0.83,84,0.92,22,0.28,10],
+    "autocannon_pulse":[0.83,84,0.92,34,0.21,19],
+    "tank_cannon":[0.65,72,1.35,8,0.55,3.9],
+    "artillery":[0.58,58,1.4,6,0.62,3],
+    "naval_cannon":[0.7,65,1.38,7,0.63,3.4],
+    "explosion_light":[0.6,64,0.97,10,0.45,5],
+    "explosion_heavy":[0.49,48,1.48,4.7,0.78,2.2],
+    "thunder":[0.24,27,1,2.2,0.84,1.1],
+    "airframe_crash":[0.72,65,1.03,8,0.56,3.4],
+    "rocket":[0.74,86,0.47,16,0.32,5.6],
+    "rocket_pulse":[0.73,100,0.48,27,0.18,24],
+    "rocket_salvo":[0.74,86,0.47,16,0.32,7],
+    "missile":[0.66,75,0.44,13,0.36,4.7]
+}
 static var _cache: Dictionary = {}
 
 static func is_cached(cue: String) -> bool:
@@ -83,6 +105,9 @@ static func clip(cue: String) -> AudioStreamWAV:
     if _cache.has(cue):
         return _cache[cue] as AudioStreamWAV
     var p: Array = SPECS[cue]
+    var layers: Array=WEAPON_LAYERS.get(cue,[])
+    var rocket_layer: bool=cue in ["rocket","rocket_pulse","rocket_salvo","missile"]
+    var mid: float=0.0
     var frames: int = int(float(p[0])*RATE)
     var pcm := PackedByteArray()
     pcm.resize(frames*2)
@@ -109,6 +134,7 @@ static func clip(cue: String) -> AudioStreamWAV:
         var raw: float=float(seed)/2147483647.5-1.0
         low = lerpf(low,raw,0.045)
         slow = lerpf(slow,raw,0.002)
+        mid=lerpf(mid,raw,0.24)
         var bright: float = raw-prev
         prev = raw
         var body: float = sin(TAU*low_freq*t)
@@ -138,6 +164,24 @@ static func clip(cue: String) -> AudioStreamWAV:
                     value=(0.07*raw+0.72*low+0.72*slow)*swell
             else:
                 value=(noise*float(p[2])+body*float(p[3])+0.12*harmonic)*(0.67+0.33*body)
+        elif not layers.is_empty():
+            for shot in range(int(p[6])):
+                var age: float=t-float(shot)*float(p[7])
+                if age<0.0:
+                    continue
+                var onset: float=minf(1.0,age/0.0012)
+                var crack: float=(0.48*bright+0.52*(raw-mid))*float(layers[0])*exp(-age*float(layers[1]))
+                var phase: float=TAU*float(p[1])*(0.65*age+0.014*(1.0-exp(-age*42.0)))
+                var pressure: float=(0.54*sin(phase)+0.46*low)*float(layers[2])*exp(-age*float(layers[3]))
+                var tail: float=(0.20*raw+0.65*low+0.85*slow)*float(layers[4])*exp(-age*float(layers[5]))
+                var ring: float=0.12*sin(TAU*float(p[4])*age)*exp(-age*35.0)
+                if rocket_layer:
+                    tail+=0.32*(mid-low)*exp(-age*float(layers[5]))*(0.5+0.5*sin(TAU*(58.0*age+15.0*age*age)))
+                value+=onset*(crack+pressure+tail+ring)
+                var echo: float=age-0.041
+                if echo>0.0:
+                    value+=0.12*minf(1.0,echo/0.006)*(mid+0.35*low)*exp(-echo*16.0)
+            value*=clampf(float(frames-1-i)/(0.035*RATE),0.0,1.0)
         else:
             for shot in range(int(p[6])):
                 var age: float = t-float(shot)*float(p[7])

@@ -27,13 +27,27 @@ def specs():
         raise ValueError("Invalid bank schema")
     return result
 
+def weapon_layers():
+    source = BANK.read_text(encoding="utf-8")
+    match = re.search(r"const WEAPON_LAYERS := \{(.*?)\n\}", source, re.S)
+    if not match:
+        raise ValueError("Bank WEAPON_LAYERS not found")
+    result = json.loads("{" + match.group(1) + "}")
+    if any(len(v) != 6 for v in result.values()):
+        raise ValueError("Invalid weapon layer schema")
+    return result
+
+WEAPON_LAYERS = weapon_layers()
+
 def render(cue, p):
     frames = int(float(p[0]) * RATE)
     pcm = array.array("h", [0]) * frames
     seed = 19731
     for char in cue:
         seed = (seed * 31 + ord(char)) & 0xffffffff
-    low = slow = prev = transient = 0.0
+    low = slow = prev = transient = mid = 0.0
+    layers = WEAPON_LAYERS.get(cue)
+    rocket_layer = cue in ("rocket","rocket_pulse","rocket_salvo","missile")
     looped = bool(p[8])
     environment = cue in ("rain", "snow_wind", "wind", "waves", "fire_loop")
     seam = int(0.055 * RATE) if looped else 0
@@ -46,6 +60,7 @@ def render(cue, p):
         raw = seed / 2147483647.5 - 1.0
         low += (raw - low) * 0.045
         slow += (raw - slow) * 0.002
+        mid += (raw-mid)*0.24
         bright = raw - prev
         prev = raw
         body = math.sin(math.tau * low_freq * t)
@@ -75,6 +90,24 @@ def render(cue, p):
                     value = (0.07*raw+0.72*low+0.72*slow)*swell
             else:
                 value = (noise*p[2]+body*p[3]+0.12*harmonic)*(0.67+0.33*body)
+        elif layers:
+            for shot in range(int(p[6])):
+                age = t-shot*p[7]
+                if age < 0:
+                    continue
+                onset = min(1.0,age/0.0012)
+                crack = (0.48*bright+0.52*(raw-mid))*layers[0]*math.exp(-age*layers[1])
+                phase = math.tau*p[1]*(0.65*age+0.014*(1.0-math.exp(-age*42.0)))
+                pressure = (0.54*math.sin(phase)+0.46*low)*layers[2]*math.exp(-age*layers[3])
+                tail = (0.20*raw+0.65*low+0.85*slow)*layers[4]*math.exp(-age*layers[5])
+                ring = 0.12*math.sin(math.tau*p[4]*age)*math.exp(-age*35.0)
+                if rocket_layer:
+                    tail += 0.32*(mid-low)*math.exp(-age*layers[5])*(0.5+0.5*math.sin(math.tau*(58.0*age+15.0*age*age)))
+                value += onset*(crack+pressure+tail+ring)
+                echo=age-0.041
+                if echo>0:
+                    value+=0.12*min(1.0,echo/0.006)*(mid+0.35*low)*math.exp(-echo*16.0)
+            value*=max(0.0,min(1.0,(frames-1-i)/(0.035*RATE)))
         else:
             for shot in range(int(p[6])):
                 age = t - shot * p[7]
