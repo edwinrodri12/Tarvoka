@@ -36,6 +36,7 @@ jobs:
           python3 -m pip install Pillow==11.3.0
           bash -n tools/qa/guard_android_visual.sh
           python3 -m unittest discover -s tools -p test_review_guard_android_visual.py -v
+          python3 -m unittest discover -s tools -p test_guard_android_visual_host.py -v
       - name: Export exact isolated Android visual QA package
         env:
           GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/guard-visual-qa.keystore
@@ -47,7 +48,7 @@ jobs:
           mkdir -p build "$out" qa_android_guard_visual
           git rev-parse HEAD > "$out/source_commit.txt"
           test "$(cat "$out/source_commit.txt")" = "$GITHUB_SHA"
-          sha256sum tests/android_guard_visual/* scripts/ui/InfantryGuard*.gd scripts/ui/UnitModels3D.gd scripts/ui/InfantryFamilyV1.gd scripts/ui/InfantrySculptFinishV2.gd tools/qa/guard_android_visual.sh tools/review_guard_android_visual.py tools/test_review_guard_android_visual.py > "$out/source.sha256"
+          sha256sum tests/android_guard_visual/* scripts/ui/InfantryGuard*.gd scripts/ui/UnitModels3D.gd scripts/ui/InfantryFamilyV1.gd scripts/ui/InfantrySculptFinishV2.gd tools/qa/guard_android_visual.sh tools/review_guard_android_visual.py tools/test_review_guard_android_visual.py tools/test_guard_android_visual_host.py > "$out/source.sha256"
           python3 - <<'PY'
           import os
           from pathlib import Path
