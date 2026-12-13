@@ -5,6 +5,11 @@ Masks are downsampled text-color silhouettes from run 49048222073, offline
 artifact 16648442957, cycle-01/resume.png and cycle-01/settings.png.
 This is a visual regression gate, not OCR, gameplay or device certification.
 An intentional branding/layout change requires reviewed replacement masks.
+Audio V1 is an explicit opt-in profile, not automatic fallback. Its reviewed
+reference is run 49137552667, normal artifact 16687374194, cycle-01/settings.png
+(checkout 6b63ac26661f824fc50d2997b85350bcdeb5dc99). The five-tab layout retains
+the legacy title and translated PANTALLA silhouette; four additional masks
+require all remaining tabs. The offline artifact 16687688941 is a holdout.
 """
 import argparse
 import base64
@@ -26,6 +31,17 @@ TEMPLATES = {
         ('screen_tab', (229, 128, 354, 153), 'white', (31, 6), 'YkcAAOz+2RHd6bJzO9fk5N2p72AAAAAA'),
     ),
 }
+# Same original PANTALLA mask, shifted 57 physical pixels for five equal tabs.
+_title, _screen = TEMPLATES['settings']
+TEMPLATES['settings_audio_v1'] = (
+    _title,
+    ('screen_tab', (172, 128, 297, 153), *_screen[2:]),
+    ('performance_tab', (592, 128, 786, 153), 'white', (48, 6), 'CYWARo5AHfX+/t7wHf0+/tWQFT1//PWwF+XdfrTgAAAAAAAA'),
+    ('controls_tab', (1060, 128, 1223, 153), 'white', (41, 6), 'CIDIQMgf7f/0/Ayft852BmrapTGB3W1u/4AAAAAAAA=='),
+    ('information_tab', (1484, 128, 1694, 153), 'white', (52, 6), 'AARMgBCAAHv+7bddsAf/Lv9HfwB/ku/8V/AHuer89dsAAAAAAAAA'),
+    ('audio_tab', (1998, 128, 2090, 153), 'white', (23, 6), 'EBggJfrw69dh167G+9cAAAAA'),
+)
+SETTINGS_LAYOUTS = {'legacy': 'settings', 'audio-v1': 'settings_audio_v1'}
 
 
 def unpack_mask(encoded, size):
@@ -75,13 +91,17 @@ def check(path, target):
     return values
 
 
-def audit(directory):
+def audit(directory, settings_layout='legacy'):
+    if settings_layout not in SETTINGS_LAYOUTS:
+        raise ValueError(f'Unknown Settings layout: {settings_layout}')
+    settings_target = SETTINGS_LAYOUTS[settings_layout]
     directory = Path(directory)
     frames = [('launch.png', 'home'), ('relaunch.png', 'home')]
     for cycle in range(1, 4):
         frames.extend((f'cycle-{cycle:02d}/{stage}.png', target)
-                      for stage, target in (('resume', 'home'), ('settings', 'settings'), ('return', 'home')))
+                      for stage, target in (('resume', 'home'), ('settings', settings_target), ('return', 'home')))
     return {'status': 'PASS', 'viewport': list(VIEWPORT), 'minimum_dice': MIN_DICE,
+            'settings_layout': settings_layout,
             'frames': {name: {'target': target, 'scores': check(directory / name, target)}
                        for name, target in frames}}
 
@@ -89,9 +109,11 @@ def audit(directory):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)
+    parser.add_argument('--settings-layout', choices=SETTINGS_LAYOUTS, default='legacy',
+                        help='Explicit expected Settings layout; never auto-detect')
     args = parser.parse_args()
     try:
-        print(json.dumps(audit(args.directory), indent=2))
+        print(json.dumps(audit(args.directory, args.settings_layout), indent=2))
     except (OSError, ValueError) as error:
         parser.exit(1, f'Menu identity failed: {error}\n')
 
