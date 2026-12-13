@@ -331,6 +331,23 @@ func _run()->void:
     # Exercise the real Studio actions on the same opt-in actor. A late
     # animation must not create a tween or announce a successful attack.
     check(_press_equipment(studio,"Cuerpo completo · acabado") and Preset.mask(direct_actor)==Preset.FULL,"studio terminal full preset")
+    # Stopping is not repairing. Exercise both real stop entry points at
+    # every persistent damage stage before the existing terminal checks.
+    var guard_flash:Node3D=direct_actor.find_child("V2_DestelloDisparo3D",true,false) as Node3D
+    var guard_rig:Node3D=direct_actor.find_child("Infanteria_3D",true,false) as Node3D
+    var damage_inventory:Dictionary=Preset.part_evidence(direct_actor)
+    for damage in range(5):
+        for stop_route in ["catalog","inherited"]:
+            studio.call("_studio_run_animation","damage_%d"%damage)
+            if damage<4:
+                studio.call("_studio_run_animation","attack")
+                studio.call("_guard_pose_tick",.35,"attack",weakref(direct_actor),studio._guard_motion_serial)
+            if stop_route=="catalog":studio.call("_studio_run_animation","stop")
+            else:studio.call("_stop_animation")
+            check(Family.damage_stage(direct_actor)==damage and studio._infantry_tween==null,"stop preserves D%d %s"%[damage,stop_route])
+            check(_preset_animated_resources(direct_actor,damage_inventory) and is_instance_valid(guard_flash) and not guard_flash.visible,"stop preserves finish and clears flash D%d %s"%[damage,stop_route])
+            if damage==4:
+                check(is_instance_valid(guard_rig) and is_equal_approx(guard_rig.rotation_degrees.z,-74.0),"stop leaves terminal pose "+stop_route)
     studio.call("_studio_run_animation","damage_4")
     var terminal_inventory:Dictionary=Preset.part_evidence(direct_actor)
     var terminal_state:Dictionary=Grip._pose_snapshot(direct_actor)
@@ -418,6 +435,20 @@ func _run()->void:
         var replacement_before:Dictionary=_state(category_replacement)
         studio.call("_guard_pose_tick",.375,"attack",category_owner,category_serial)
         check(_state(category_replacement)==replacement_before,"stale Guard callback cannot animate category "+str(target))
+        await process_frame
+    # The legacy comparison has no physical grip flag but must also retain
+    # damage when the user stops instead of selecting explicit repair.
+    studio.call("_studio_jump_category",0)
+    studio.call("_display_role","line")
+    check(studio.call("_infantry_review_rebuild",false,8),"legacy Guard comparison")
+    var legacy_actor:Node3D=studio.model_root
+    studio.call("_studio_run_animation","damage_4")
+    studio.call("_studio_run_animation","stop")
+    check(Family.damage_stage(legacy_actor)==4,"legacy stop does not repair")
+    studio.call("_stop_animation")
+    check(Family.damage_stage(legacy_actor)==4,"legacy inherited stop does not repair")
+    studio.call("_studio_run_animation","damage_0")
+    check(Family.damage_stage(legacy_actor)==0,"legacy explicit repair")
     studio.free()
     var file:FileAccess=FileAccess.open(PRESET_OUT+"/receipt.json",FileAccess.WRITE)
     if file==null:check(false,"receipt")

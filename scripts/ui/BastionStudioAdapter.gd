@@ -4559,6 +4559,22 @@ func _guard_cancel_motion()->void:
         _infantry_tween.kill()
     _infantry_tween=null
 
+# Stopping a preview is not the explicit D0 repair command. The generic
+# infantry restore clears damage; keep the current stage and settled pose.
+func _guard_stop_motion()->void:
+    _guard_cancel_motion()
+    if not is_instance_valid(model_root) or model_root.is_queued_for_deletion():return
+    var stage:int=InfantryV1.damage_stage(model_root)
+    if stage<0:return
+    if model_root.get_meta(GuardGripReview.FLAG,false)==true:
+        P06Models.pose_model("line",model_root,"idle",0.0,Vector2i(0,-1))
+        return
+    # The older preview has no physical contact solver. Reset its transient
+    # roll and weapon transforms, then reapply the previous damage stage.
+    P06Models.restore_model_pose("line",model_root)
+    InfantryV1.set_damage(model_root,stage)
+    P06Models.pose_model("line",model_root,"idle",0.0,Vector2i(0,-1))
+
 func _guard_pose_tick(t:float,kind:String,owner:WeakRef,serial:int)->void:
     if serial!=_guard_motion_serial or _role!="line" or category_picker==null or category_picker.selected!=0:return
     var art:Node3D=owner.get_ref() as Node3D
@@ -5262,11 +5278,12 @@ func _studio_quick_stop() -> void:
         if _engineer_v6_tween!=null and _engineer_v6_tween.is_running():
             _engineer_v6_tween.kill()
         if _role=="line":
-            _guard_cancel_motion()
-        elif _infantry_tween!=null and _infantry_tween.is_running():
-            _infantry_tween.kill()
-        if model_root!=null:
-            P06Models.restore_model_pose(_role,model_root)
+            _guard_stop_motion()
+        else:
+            if _infantry_tween!=null and _infantry_tween.is_running():
+                _infantry_tween.kill()
+            if model_root!=null:
+                P06Models.restore_model_pose(_role,model_root)
         if _role in ["infantry_medic","infantry_sniper","infantry_logistic"]:
             _update_camera()
             _medic_web_entry_report.call_deferred()
@@ -9063,9 +9080,7 @@ func _stop_animation() -> void:
     # The inherited unit/building navigation also calls this stop path.
     # Do not let a paused Guard tween outlive the actor it belongs to.
     if _role=="line":
-        _guard_cancel_motion()
-        if is_instance_valid(model_root) and not model_root.is_queued_for_deletion():
-            P06Models.restore_model_pose("line",model_root)
+        _guard_stop_motion()
         super._stop_animation()
         return
     if _role=="infantry_logistic":
