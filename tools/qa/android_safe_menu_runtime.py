@@ -177,8 +177,16 @@ def record_action(folder,pid,component,screen,target,destination,reset=False):
     (folder/"before.log").write_text(raw+"\n")
     (folder/"before.png").write_bytes(qa.adb("exec-out","screencap","-p"))
     (folder/"action.json").write_text(json.dumps({"screen":screen,"target":target,"destination":expected,**action}))
+    # Screenshot capture is not the last authority check. Require the
+    # current allocated rectangle and foreground immediately before input.
+    dispatch_log,dispatch_row=await_row(pid,screen)
+    dispatch_focus=focus_at(pid,component,folder/"dispatch-focus.json")
+    (folder/"dispatch.log").write_text(dispatch_log+"\n")
+    require(dispatch_row==row,"Menu layout changed before input dispatch")
+    require(nav.bars(dispatch_focus["windows"])==nav.bars(before["windows"]),"Menu bars changed before input dispatch")
+    require(action==(reset_action(dispatch_row,dispatch_focus["windows"]) if reset else next_action(dispatch_row,dispatch_focus["windows"],target)),"Menu target changed before dispatch")
     require(qa.pid()==pid,"Menu process changed before dispatch")
-    dispatch(action,before["windows"])
+    dispatch(action,dispatch_focus["windows"])
     time.sleep(1.4)
     raw_after,after_row=await_row(pid,expected,row)
     after=focus_at(pid,component,folder/"after-focus.json")
@@ -228,8 +236,11 @@ def capture_entry(root,name,pid,focus,action):
 def audit(root):
     from PIL import Image,ImageChops
     folder=root/"safe-menu";receipt=unique_json((root/"pending-order-receipt.json").read_bytes())
+    require(receipt["schema"]==7 and receipt["status"]=="PASS" and receipt["physical_phone"] is False,
+            "Canonical pending runtime not approved")
     manifest=unique_json((folder/"routes.json").read_bytes())
     pid=receipt["original_pid"];component=(root/"launcher.txt").read_text().strip()
+    require(pid!=receipt["cold_pid"],"Menu original and cold PID must differ")
     require(manifest["pid"]==pid and manifest["route_taps"]==len(ROUTES) and
             type(manifest["actions"]) is int and 14<=manifest["actions"]<=76,"Wrong menu route manifest")
     expected={f"{i:02d}" for i in range(manifest["actions"])}|{"slots-before.json","slots-after.json","routes.json","home-entry.log","home_cold-entry.log","ready-focus.json","ready.log"}
@@ -243,16 +254,29 @@ def audit(root):
     require(ready_row["screen"]=="home","Initial readiness not home")
     geometry(ready_row,ready_focus["windows"])
     def hist(log):return [l for l in log.splitlines() if NATIVE.fullmatch(l) or MENU.fullmatch(l)]
-    route=0;scroll_count=0;reset_count=0;previous=hist(ready_log);minimum=1080
+    terminal={}
+    for line in hist((root/"final-logcat.txt").read_text()):
+        match=NATIVE.fullmatch(line) or MENU.fullmatch(line)
+        terminal.setdefault(match.group(1),[]).append(line)
+    require(set(terminal)=={pid,receipt["cold_pid"]},"Unexpected terminal menu geometry PID")
+    def prefix(log,pid):
+        seq=hist(log)
+        require(seq and seq==terminal[pid][:len(seq)],"Menu log not a prefix of terminal same-PID history")
+        return seq
+    route=0;scroll_count=0;reset_count=0;previous=prefix(ready_log,pid);minimum=1080
     for i in range(manifest["actions"]):
         d=folder/f"{i:02d}"
-        require({p.name for p in d.iterdir()}=={"before-focus.json","after-focus.json","before.log","after.log","before.png","after.png","action.json"},"Wrong menu action evidence")
-        f1=unique_json((d/"before-focus.json").read_bytes());f2=unique_json((d/"after-focus.json").read_bytes())
-        for f in (f1,f2):focus_proof.validate(f,pid,qa.PKG);back.require_foreground(f,component)
-        before=(d/"before.log").read_text();after=(d/"after.log").read_text()
-        row=latest(before,pid);end=latest(after,pid)
-        h1,h2=hist(before),hist(after)
-        require(h2[:len(h1)]==h1 and (previous is None or h1[:len(previous)]==previous),"Nonmonotonic menu log history")
+        require({p.name for p in d.iterdir()}=={"before-focus.json","dispatch-focus.json","after-focus.json","before.log","dispatch.log","after.log","before.png","after.png","action.json"},"Wrong menu action evidence")
+        f1=unique_json((d/"before-focus.json").read_bytes())
+        fd=unique_json((d/"dispatch-focus.json").read_bytes())
+        f2=unique_json((d/"after-focus.json").read_bytes())
+        for f in (f1,fd,f2):focus_proof.validate(f,pid,qa.PKG);back.require_foreground(f,component)
+        require(nav.bars(f1["windows"])==nav.bars(fd["windows"])==nav.bars(f2["windows"]),"Menu bar geometry changed across action")
+        before=(d/"before.log").read_text();sent=(d/"dispatch.log").read_text();after=(d/"after.log").read_text()
+        row=latest(before,pid);dispatched=latest(sent,pid);end=latest(after,pid)
+        require(row==dispatched,"Menu layout changed before input dispatch")
+        h1,hd,h2=prefix(before,pid),prefix(sent,pid),prefix(after,pid)
+        require(hd[:len(h1)]==h1 and h2[:len(hd)]==hd and h1[:len(previous)]==previous,"Nonmonotonic menu log history")
         previous=h2
         require(row!=end,"Menu action did not change geometry/route")
         if route<len(ROUTES):
@@ -268,10 +292,11 @@ def audit(root):
         require(end["screen"]==want,"Wrong actual menu route destination")
         actual=unique_json((d/"action.json").read_bytes())
         require(actual=={"screen":screen,"target":target,"destination":want,**action},"Menu action differs from measured geometry")
+        require(action==(reset_action(dispatched,fd["windows"]) if target=="reset" else next_action(dispatched,fd["windows"],target)),"Menu action differs from dispatch geometry")
         geometry(end,f2["windows"])
         p=action["points"]
         for point in ([p] if action["kind"]=="tap" else [p[:2],p[2:4]]):
-            for f in (f1,f2):
+            for f in (f1,fd,f2):
                 bar=nav.check(f["windows"],{"physical":point})["navigationBars"]["rect"]
                 minimum=min(minimum,bar[1]-point[1])
         with Image.open(d/"before.png") as a,Image.open(d/"after.png") as b:
@@ -280,7 +305,9 @@ def audit(root):
             require(ImageChops.difference(a.convert("RGB").crop((0,0,2280,top)),b.convert("RGB").crop((0,0,2280,top))).getbbox() is not None,"No decoded menu visual change")
     require(route==len(ROUTES) and end["screen"]=="home" and end["scroll_y"]==0,"Incomplete menu route/reset")
     for name,pid in (("home",receipt["original_pid"]),("home_cold",receipt["cold_pid"])):
-        row=latest((folder/f"{name}-entry.log").read_text(),pid)
+        entry=(folder/f"{name}-entry.log").read_text()
+        prefix(entry,pid)
+        row=latest(entry,pid)
         focus=unique_json((root/f"focus-tap-{name}-dispatch.json").read_bytes())
         action=unique_json((root/f"{name}-tap.json").read_bytes())
         require(row["screen"]=="home" and focus["pid"]==action["pid"]==pid,"Wrong menu entry identity")
@@ -289,6 +316,7 @@ def audit(root):
         require(not c["disabled"] and contains(c["hit"],[x,y,x,y]),"Actual Continue tap outside safe button")
     return {"status":"PASS","scope":"sampled actual eight-menu route on disposable emulator","route_taps":route,
             "scroll_actions":manifest["actions"]-route,"home_entries":2,"unchanged_slots":True,
+            "verified_focus_phases":3*manifest["actions"],"terminal_log_prefixes_verified":True,
             "minimum_action_margin_px":minimum,"continuous_ui_certified":False,"native_dialogs_certified":False,
             "physical_arm64_certified":False,"production_approved":False}
 
