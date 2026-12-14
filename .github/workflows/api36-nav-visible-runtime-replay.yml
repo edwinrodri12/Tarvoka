@@ -1,0 +1,41 @@
+name: TARVOKA API36 successful game gesture independent archive replay
+on:
+  push:
+    branches: [qa/api36-nav-visible-runtime-replay-20261214]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Retrieve pinned exact successful runtime and APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 -m pip install Pillow==11.3.0
+          python3 -m py_compile tools/qa/audit_api36_nav_visible_runtime_archive.py
+          for pair in '16786394066 build a6cead51c1bb781de4283c8681b20e98056203fae2e6cff17de03b222de20172' '16786474973 runtime 57a0292c86144be83084947ac10dd4c6f0ba156827f9691731110c2b46065053'; do
+            read -r id name hash <<< "$pair"
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$RUNNER_TEMP/$name.zip"
+            printf '%s  %s\n' "$hash" "$RUNNER_TEMP/$name.zip" | sha256sum -c -
+          done
+      - name: Replay raw successful trial, all save and focus boundaries and decoded game pixels
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python3 tools/qa/audit_api36_nav_visible_runtime_archive.py --build "$RUNNER_TEMP/build.zip" --runtime "$RUNNER_TEMP/runtime.zip" | tee evidence/independent-runtime.json
+          python3 -m json.tool evidence/independent-runtime.json >/dev/null
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api36-nav-visible-independent-runtime
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
