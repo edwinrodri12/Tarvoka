@@ -1,0 +1,75 @@
+name: TARVOKA tactical audio view retirement
+on:
+  push:
+    branches: ['qa/sfx-view-retirement-20261214']
+    paths:
+      - 'scripts/ui/TouchBoard.gd'
+      - 'tests/test_sfx_live_battle.gd'
+      - '.github/workflows/sfx-view-retirement.yml'
+permissions:
+  contents: read
+concurrency:
+  group: tarvoka-audio-view-retirement
+  cancel-in-progress: false
+jobs:
+  tactical:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    env:
+      LIBGL_ALWAYS_SOFTWARE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Record exact source identity and install Godot
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/sfx-view-retirement
+          git rev-parse HEAD > build/qa/sfx-view-retirement/source-commit.txt
+          sha256sum scripts/audio/*.gd scripts/ui/TouchBoard.gd tests/test_sfx_live_battle.gd tests/test_sfx_m02_tactical.gd tests/test_sfx_a08_payload.gd > build/qa/sfx-view-retirement/source.sha256
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb libgl1-mesa-dri
+          curl -fL --retry 3 -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Import actual game and bake production audio
+        shell: bash
+        run: |
+          set -euo pipefail
+          d=build/qa/sfx-view-retirement
+          g=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 240s "$g" --headless --path . --editor --import --quit 2>&1 | tee "$d/import.log"
+          timeout 180s "$g" --headless --path . --script res://tools/bake_sfx_bank.gd 2>&1 | tee "$d/bake.log"
+          grep -F 'PASS SFX baked resources:' "$d/bake.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Import failed' "$d/"*.log; then exit 1; fi
+      - name: Native public receipt and view lifecycle regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          d=build/qa/sfx-view-retirement
+          g=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' "$g" --verbose --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 960x540 --script res://tests/test_sfx_live_battle.gd 2>&1 | tee "$d/live.log"
+          grep -F 'SFX live battle: failures=0' "$d/live.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|ObjectDB instances leaked' "$d/live.log"; then exit 1; fi
+      - name: M02 and A08 native public receipt compatibility
+        shell: bash
+        run: |
+          set -euo pipefail
+          d=build/qa/sfx-view-retirement
+          g=/tmp/Godot_v4.3-stable_linux.x86_64
+          for suite in m02_tactical a08_payload; do
+            timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' "$g" --verbose --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 --script "res://tests/test_sfx_$suite.gd" 2>&1 | tee "$d/$suite.log"
+            grep -E '(M02 SFX tactical|A08 SFX payload): failures=0' "$d/$suite.log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|ObjectDB instances leaked' "$d/$suite.log"; then exit 1; fi
+          done
+      - name: Verify source identity
+        if: always()
+        run: sha256sum -c build/qa/sfx-view-retirement/source.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-sfx-view-retirement-receipts
+          path: build/qa/sfx-view-retirement/
+          if-no-files-found: warn
+          retention-days: 14
