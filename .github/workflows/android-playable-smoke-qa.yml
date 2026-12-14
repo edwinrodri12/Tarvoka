@@ -70,12 +70,13 @@ on:
   # Explicit audio candidate preview only. Do not start the full PR suite
   # just to validate an Android package and settings regression.
   push:
-    branches: ['audio/sfx-m02-integration-20261213', 'qa/sfx-owner-retirement-20261214']
+    branches: ['audio/sfx-m02-integration-20261213', 'qa/sfx-owner-retirement-20261214', 'qa/sfx-view-retirement-20261214']
     paths:
       - '.github/workflows/android-playable-smoke-qa.yml'
       - 'scripts/audio/SfxMixerV1.gd'
       - 'scripts/audio/SfxPlayerV1.gd'
       - 'scripts/audio/SfxNativeLeaseV1.gd'
+      - 'scripts/ui/TouchBoard.gd'
   workflow_dispatch:
 permissions:
   contents: read
