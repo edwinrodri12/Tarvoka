@@ -101,7 +101,9 @@ def trial(immersive):
         before = logs(p)
         save(name + "-before-log.txt", before)
         expected = "ready immersive=" + str(immersive).lower()
-        require(messages(before, p) == [expected], "Unexpected control baseline")
+        baseline = messages(before, p)
+        require(baseline and all(x == expected for x in baseline), "Unexpected control baseline")
+        result["ready_records"] = len(baseline)
         screen(name + "-before.png")
         displays = focus(name + "-before")
         result["right_region"] = right_region(displays)
@@ -115,8 +117,8 @@ def trial(immersive):
         focus(name + "-after")
         require(pid() == p, "PID changed after swipe")
         all_msgs = messages(after, p)
-        require(all_msgs[:1] == [expected], "Baseline log lost")
-        observed = all_msgs[1:]
+        require(all_msgs[:len(baseline)] == baseline, "Baseline log lost")
+        observed = all_msgs[len(baseline):]
         allowed = {"started edge=1", "started edge=0", "progress", "cancelled", "committed"}
         require(all(x in allowed for x in observed), "Unexpected callback message")
         result.update(valid=True, events=observed,
@@ -148,7 +150,27 @@ def main():
     save("install.txt", installed)
     require("Success" in installed.splitlines(), "Lab install failed")
     normal = trial(False)
-    immersive = trial(True)
+    # A prior archived isolated control showed the first-run Android
+    # ImmersiveModeConfirmation taking focus after the swipe. Test an
+    # explicitly pre-acknowledged condition on this disposable emulator only.
+    key = "immersive_mode_confirmations"
+    original = adb("shell", "settings", "get", "secure", key).strip()
+    require(original in ("null", "", "confirmed"), "Unexpected immersive education setting")
+    save("immersive-education-before.txt", original + "\n")
+    try:
+        adb("shell", "settings", "put", "secure", key, "confirmed")
+        actual = adb("shell", "settings", "get", "secure", key).strip()
+        save("immersive-education-controlled.txt", actual + "\n")
+        require(actual == "confirmed", "Immersive education precondition not established")
+        immersive = trial(True)
+    finally:
+        if original == "confirmed":
+            adb("shell", "settings", "put", "secure", key, original)
+        else:
+            adb("shell", "settings", "delete", "secure", key)
+        restored = adb("shell", "settings", "get", "secure", key).strip()
+        save("immersive-education-restored.txt", restored + "\n")
+        require(restored == original or (original == "" and restored == "null"), "Immersive education setting restoration failed")
     # Classification is diagnostic only; never promote this to game approval.
     if not normal["valid"] or not immersive["valid"]:
         verdict = "INVALID_CONTROL"
@@ -160,6 +182,7 @@ def main():
         verdict = "BOTH_PLATFORM_CALLBACKS_DELIVERED"
     receipt = {"schema": 1, "game_installed": False, "game_certified": False,
                "hardware_certified": False, "verdict": verdict,
+               "immersive_education_preacknowledged": True,
                "normal": normal, "immersive": immersive}
     save("result.json", json.dumps(receipt, indent=2) + "\n")
     print(json.dumps(receipt, indent=2))
