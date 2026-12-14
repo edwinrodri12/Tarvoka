@@ -1,0 +1,120 @@
+name: TARVOKA API36 native platform edge control (no game)
+on:
+  push:
+    branches: [qa/api36-platform-edge-control-20261214]
+permissions:
+  contents: read
+jobs:
+  control:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build disposable platform callback control only
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          mkdir -p lab/classes lab/dex evidence
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          jar="$ANDROID_HOME/platforms/android-36/android.jar"
+          cat > lab/AndroidManifest.xml <<'XML'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.tarvoka.qa.edgecontrol">
+            <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="36"/>
+            <application android:label="Edge Control QA" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:enableOnBackInvokedCallback="true">
+              <activity android:name=".ControlActivity" android:exported="true" android:screenOrientation="landscape" android:enableOnBackInvokedCallback="true"/>
+            </application>
+          </manifest>
+          XML
+          cat > lab/ControlActivity.java <<'JAVA'
+          package com.tarvoka.qa.edgecontrol;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.util.Log;
+          import android.view.WindowInsets;
+          import android.view.WindowInsetsController;
+          import android.widget.TextView;
+          import android.window.BackEvent;
+          import android.window.OnBackAnimationCallback;
+          import android.window.OnBackInvokedDispatcher;
+          public final class ControlActivity extends Activity {
+              private static final String TAG = "TARVOKA_EDGE_CONTROL";
+              private boolean progress;
+              private OnBackAnimationCallback callback;
+              @Override public void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  final boolean immersive = getIntent().getBooleanExtra("immersive", false);
+                  final TextView view = new TextView(this);
+                  view.setTextSize(28);
+                  view.setText(immersive ? "IMMERSIVE PLATFORM CONTROL" : "NORMAL PLATFORM CONTROL");
+                  setContentView(view);
+                  callback = new OnBackAnimationCallback() {
+                      @Override public void onBackStarted(BackEvent event) {
+                          progress = false;
+                          Log.i(TAG, "started edge=" + event.getSwipeEdge());
+                      }
+                      @Override public void onBackProgressed(BackEvent event) {
+                          if (!progress) { progress = true; Log.i(TAG, "progress"); }
+                      }
+                      @Override public void onBackCancelled() { Log.i(TAG, "cancelled"); }
+                      @Override public void onBackInvoked() {
+                          Log.i(TAG, "committed");
+                          view.setText("PLATFORM BACK COMMITTED");
+                      }
+                  };
+                  getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback);
+                  view.post(() -> {
+                      WindowInsetsController c = getWindow().getInsetsController();
+                      if (c == null) { Log.e(TAG, "missing controller"); return; }
+                      c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                      if (immersive) c.hide(WindowInsets.Type.systemBars());
+                      else c.show(WindowInsets.Type.systemBars());
+                      Log.i(TAG, "ready immersive=" + immersive);
+                  });
+              }
+              @Override protected void onDestroy() {
+                  if (callback != null) getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(callback);
+                  super.onDestroy();
+              }
+          }
+          JAVA
+          "$bt/aapt2" link -I "$jar" --manifest lab/AndroidManifest.xml -o lab/unsigned.apk
+          javac -source 8 -target 8 -bootclasspath "$jar" -d lab/classes lab/ControlActivity.java
+          mapfile -t classes < <(find lab/classes -name '*.class' | sort)
+          "$bt/d8" --lib "$jar" --min-api 34 --output lab/dex "${classes[@]}"
+          (cd lab/dex && zip -q ../unsigned.apk classes.dex)
+          "$bt/zipalign" -f 4 lab/unsigned.apk lab/aligned.apk
+          keytool -genkeypair -keystore "$RUNNER_TEMP/control.jks" -storepass android -keypass android -alias control -keyalg RSA -keysize 2048 -validity 30 -dname 'CN=Disposable Edge Control'
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/control.jks" --ks-pass pass:android --key-pass pass:android --out lab/control.apk lab/aligned.apk
+          rm -f "$RUNNER_TEMP/control.jks"
+          "$bt/apksigner" verify --verbose lab/control.apk
+          sha256sum lab/control.apk lab/AndroidManifest.xml lab/ControlActivity.java > evidence/source.sha256
+          cp lab/AndroidManifest.xml lab/ControlActivity.java evidence/
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - name: Compare native normal and immersive callbacks using identical input
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: python3 tools/qa/api36_platform_edge_control.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-api36-platform-edge-control
+          path: evidence/
+          retention-days: 14
