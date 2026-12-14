@@ -93,8 +93,21 @@ static func is_ambient_cue(cue: String) -> bool:
 static func cue_bus(cue: String) -> String:
     return Mixer.AMBIENCE if is_ambient_cue(cue) else Mixer.SFX
 
+# queue_free() retires a subtree only at frame end. Do not start a new
+# stream or delayed receipt during that interval, including when an
+# ancestor (rather than the mixer itself) is the queued node.
+static func tree_accepts_audio(node: Node) -> bool:
+    if not is_instance_valid(node) or not node.is_inside_tree():
+        return false
+    var cursor: Node=node
+    while cursor!=null:
+        if cursor.is_queued_for_deletion():
+            return false
+        cursor=cursor.get_parent()
+    return true
+
 func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> Dictionary:
-    if not enabled or not _active or _suspended or cue.is_empty() or _voices.is_empty():
+    if not tree_accepts_audio(self) or not enabled or not _active or _suspended or cue.is_empty() or _voices.is_empty():
         return {}
     if not Bank.SPECS.has(cue) or not is_finite(gain) or not is_finite(seconds):
         return {}
@@ -103,7 +116,10 @@ func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> Dictionary:
     var was_muted: bool=Mixer.bus_muted(bus)
     var mute_generation: int=Mixer.mute_generation(bus)
     cue_requested.emit(cue)
-    if _scope_epoch!=epoch or not _active or not enabled or _suspended or not is_inside_tree() or DisplayServer.get_name()=="headless":
+    if not tree_accepts_audio(self):
+        stop_all()
+        return {}
+    if _scope_epoch!=epoch or not _active or not enabled or _suspended or DisplayServer.get_name()=="headless":
         return {}
     if was_muted or Mixer.bus_muted(bus) or Mixer.mute_generation(bus)!=mute_generation:
         return {}
@@ -144,7 +160,10 @@ func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> Dictionary:
         remaining=seconds if seconds>0.0 else 0.32
     voice.set_meta("sfx_remaining",remaining)
     cue_started.emit(cue)
-    if _scope_epoch!=epoch or not is_inside_tree():
+    if not tree_accepts_audio(self):
+        stop_all()
+        return {}
+    if _scope_epoch!=epoch:
         return {}
     return {"index":index,"generation":generation}
 
@@ -153,7 +172,7 @@ func stop_cue(handle: Dictionary) -> void:
     if index<0 or index>=_voices.size():
         return
     var voice: AudioStreamPlayer=_voices[index]
-    if int(voice.get_meta("generation",-1))==int(handle.get("generation",-2)):
+    if is_instance_valid(voice) and int(voice.get_meta("generation",-1))==int(handle.get("generation",-2)):
         voice.stop()
         voice.set_meta("sfx_remaining",-1.0)
 
@@ -180,7 +199,7 @@ func _advance_voice_lifetimes(delta: float) -> void:
             voice.set_meta("sfx_remaining",-1.0)
 
 func enqueue(cue: String, delay: float, gain: float=-14.0) -> void:
-    if not Bank.SPECS.has(cue) or not enabled or not _active or _suspended or not is_finite(delay) or not is_finite(gain):
+    if not tree_accepts_audio(self) or not Bank.SPECS.has(cue) or not enabled or not _active or _suspended or not is_finite(delay) or not is_finite(gain):
         return
     var bus: String=cue_bus(cue)
     if Mixer.bus_muted(bus):
@@ -284,7 +303,7 @@ func play_receipt(effect: Dictionary, native_attack: bool=false, impact_delay: f
                 enqueue(counter_wreck,reverse_hit_delay+0.12,-17.0)
 
 func _effects_scope_current(epoch: int,generation: int) -> bool:
-    return _scope_epoch==epoch and not Mixer.bus_muted(Mixer.SFX) and Mixer.mute_generation(Mixer.SFX)==generation
+    return tree_accepts_audio(self) and _scope_epoch==epoch and not Mixer.bus_muted(Mixer.SFX) and Mixer.mute_generation(Mixer.SFX)==generation
 
 static func movement_cue(role: String, weather: String, terrain: String="", biome: String="temperate") -> String:
     var move: String=Profiles.cue(role,"move")
@@ -347,6 +366,9 @@ static func ambience_gain(cue: String) -> float:
     return -60.0
 
 func set_weather(mode: String, active: bool, biome: String="temperate") -> void:
+    if not tree_accepts_audio(self):
+        stop_all()
+        return
     var was_active: bool=_active
     _active=active
     if _weather==null:
@@ -414,6 +436,9 @@ func _start_pending_ambience() -> void:
         _weather.play()
 
 func _process(delta: float) -> void:
+    if not tree_accepts_audio(self):
+        stop_all()
+        return
     if not _active or not enabled or _suspended or not is_finite(delta) or delta<0.0:
         return
     _advance_voice_lifetimes(delta)
