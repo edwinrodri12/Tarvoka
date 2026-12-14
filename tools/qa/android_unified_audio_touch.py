@@ -48,9 +48,14 @@ def load_reference(path):
         require(type(box) is list and len(box) == 4 and all(type(n) in (int, float) and math.isfinite(n) for n in box), 'Invalid rectangle: '+name)
         x0, y0, x1, y1 = box
         require(0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1, 'Offscreen control: '+name)
-        require((x1-x0)*CANVAS[0] >= (100 if name.endswith('_slider') else 20) and
-                (y1-y0)*CANVAS[1] >= (44 if name.endswith('_slider') or name in ('settings','sound','back','apply') else 12),
-                'Control too small: '+name)
+        # Godot serializes normalized float coordinates; reconstruct dimensions
+        # with a bounded subpixel allowance for serialization, not layout.
+        width, height = (x1-x0)*CANVAS[0], (y1-y0)*CANVAS[1]
+        min_width = 100 if name.endswith('_slider') else 20
+        min_height = 44 if name.endswith('_slider') or name in ('settings','sound','back','apply') else 12
+        epsilon = 0.001
+        require(width + epsilon >= min_width and height + epsilon >= min_height,
+                f'Control too small: {name} ({width:.9f} x {height:.9f}; minimum {min_width} x {min_height})')
     for name, xy in {'settings':(456,750), 'sound':(2043,140), 'back':(2160,60)}.items():
         box = rects[name]
         center = ((box[0]+box[2])*PHYSICAL[0]/2, (box[1]+box[3])*PHYSICAL[1]/2)

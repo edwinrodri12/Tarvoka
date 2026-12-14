@@ -58,6 +58,10 @@ func _run() -> void:
         rects[key+"_slider"]=_rect(slider)
         rects[key+"_label"]=_rect(label)
     assert(primary_bounds.encloses(panel.apply_button.get_global_rect()))
+    # Check actual pixel dimensions before normalized JSON serialization.
+    assert(panel.apply_button.size.x>=20 and panel.apply_button.size.y>=44,
+        "Actual Apply is smaller than the 20x44 minimum: %s" % panel.apply_button.size)
+    print("Native Apply actual size: ",panel.apply_button.size)
     rects["apply"]=_rect(panel.apply_button)
     for path in [Prefs.PATH,Prefs.LEGACY_AUDIO,Prefs.LEGACY_SFX]:
         assert(not FileAccess.file_exists(path))

@@ -32,6 +32,17 @@ class UnifiedSoundTouchContract(unittest.TestCase):
             self.assertGreater(high[0]-low[0],600)
         self.assertGreater(point(rects,'apply')[1],point(rects,'ambience_high')[1])
 
+    def test_exact_minimum_serialization_and_undersize(self):
+        # Six decimal normalized coordinates can reconstruct 44px as 43.99992px.
+        self.rects['apply'] = [.02, .63, .48, round(.63 + 44/720, 6)]
+        self.load()
+        self.rects['apply'][3] = round(.63 + 43.99/720, 6)
+        with self.assertRaisesRegex(ValueError, 'Control too small: apply'):
+            self.load()
+        self.rects['apply'][3] = round(.63 + 43/720, 6)
+        with self.assertRaisesRegex(ValueError, 'Control too small: apply'):
+            self.load()
+
     def test_malformed_geometry(self):
         for key,bad in [('music_slider',self.rects['master_slider']),('apply',[.02,.3,.48,.37]),
                         ('effects_label',[.15,.43,.22,.49]),('back',[.1,.015,.19,.095]),
