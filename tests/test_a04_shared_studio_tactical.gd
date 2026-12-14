@@ -45,6 +45,7 @@ func framing(studio:Control,actor:Node3D)->void:
     var old_stretch:bool=holder.stretch
     var old_size:Vector2i=view.size
     var old_yaw:float=studio.get("_yaw")
+    check(is_equal_approx(old_yaw,200.0),"A04 opens at forward-quarter yaw")
     var old_zoom:float=studio.get("_zoom")
     var old_rotation:Vector3=actor.rotation_degrees
     var was_processing:bool=studio.is_processing()
@@ -62,7 +63,7 @@ func framing(studio:Control,actor:Node3D)->void:
         var expected:float=maxf(5.5,6.7/maxf(0.1,aspect))*(aspect if cam.keep_aspect==Camera3D.KEEP_WIDTH else 1.0)
         check(is_equal_approx(cam.size,expected),"actual resize reframe")
         var fixed_size:float=cam.size
-        for yaw in [-32.0,0.0,45.0,90.0,135.0,180.0,225.0,270.0,315.0]:
+        for yaw in [old_yaw,-32.0,0.0,45.0,90.0,135.0,180.0,225.0,270.0,315.0]:
             actor.rotation_degrees.y=yaw
             for pose in [["idle",0.0,0],["move",0.65,0],["attack",0.65,0],["impact",0.65,0],["idle",0.8,3],["wreck",0.9,4]]:
                 check(Art.pose(actor,pose[0],pose[1],pose[2]),"framing pose")
@@ -71,9 +72,9 @@ func framing(studio:Control,actor:Node3D)->void:
                 check(bounds.position.is_finite() and bounds.size.is_finite(),"finite camera projection")
                 check(bounds.position.x>=area.x*0.02 and bounds.position.y>=area.y*0.02 and bounds.end.x<=area.x*0.98 and bounds.end.y<=area.y*0.98,"unclipped %s %s %s bounds %s"%[dimensions,yaw,pose[0],bounds])
                 check(is_equal_approx(cam.size,fixed_size),"no zoom jitter")
-                if yaw==-32.0 and pose[0]=="idle" and pose[2]==0 and dimensions.x>dimensions.y:
-                    check(bounds.size.x>=area.x*0.48,"readable landscape coverage")
-        actor.rotation_degrees.y=-32.0
+                if yaw==old_yaw and pose[0]=="idle" and pose[2]==0 and dimensions.x>dimensions.y:
+                    check(bounds.size.x>=area.x*0.48,"readable landscape coverage %s: %.3f"%[dimensions,bounds.size.x/area.x])
+        actor.rotation_degrees.y=old_yaw
         Art.pose(actor,"idle",0.0,0)
         await capture(view,folder+"%dx%d_rest.png"%[dimensions.x,dimensions.y])
         Art.pose(actor,"idle",0.6,3)
@@ -239,6 +240,10 @@ func _run()->void:
         return
     check(actor.get_meta("a04_lod")==13,"hero default")
     await framing(studio,actor)
+    studio.call("_rotate",75.0)
+    studio.call("_change_zoom",1)
+    studio.call("_reset_camera")
+    check(is_equal_approx(float(studio.get("_yaw")),200.0) and is_equal_approx(actor.rotation_degrees.y,200.0) and is_equal_approx(float(studio.get("_zoom")),1.0),"A04 reset restores forward-quarter view")
     var controller=studio.get("_a04_control")
     var inventory:Control=studio.get("studio_animation_inventory")
     for action in ["a04_move","a04_attack","a04_impact","a04_lod6","a04_lod8","a04_lod13","damage_0","damage_1","damage_2","damage_3","damage_4","stop"]:
