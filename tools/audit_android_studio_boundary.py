@@ -6,6 +6,7 @@ from pathlib import PurePosixPath
 
 STUDIO_SOURCES = {
     "CombinedArtStudioWeb", "UnitArtStudioWeb", "BastionStudioAdapter",
+    "M04StudioControlsV1", "M04StudioFrameV1",
     "Headquarters3D", "HeadquartersProductionV13", "HeadquartersSpriteStudioV16",
     "HeadquartersCityBatch3D", "HeadquartersEmblems3D", "HeadquartersFinish3D",
     "HeadquartersDetail3D", "HeadquartersHero4", "HeadquartersArchitectureV7",
