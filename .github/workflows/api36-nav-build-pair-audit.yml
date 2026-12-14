@@ -1,0 +1,76 @@
+name: TARVOKA exact API36 navigation build pair audit
+on:
+  push:
+    branches: ['audit/release-readiness-20261213']
+    paths:
+      - 'tools/audit_api36_nav_build_pair.py'
+      - '.github/workflows/api36-nav-build-pair-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Authenticate and compare archived game build pair
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/nav-build-pair"
+          mkdir -p "$out/input" "$out/evidence"
+          git rev-parse HEAD > "$out/evidence/auditor-commit.txt"
+          sha256sum tools/audit_api36_nav_build_pair.py .github/workflows/api36-nav-build-pair-audit.yml > "$out/evidence/source.sha256"
+          fetch() {
+            curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$1/zip" -o "$out/input/$2.zip"
+            printf '%s  %s\n' "$3" "$out/input/$2.zip" | sha256sum -c -
+            unzip -tq "$out/input/$2.zip"
+          }
+          fetch 16717616937 old-apk bb9a37733197ce8b7a228c13d66d9bfc7aac3227fa76beab80dbe2ea2a02f0bf
+          fetch 16786394066 new-apk a6cead51c1bb781de4283c8681b20e98056203fae2e6cff17de03b222de20172
+          fetch 16717756356 old-build a4a5f4b60493bc76b48c850350106cd9d31b330e7348a597292d4a5072254433
+          fetch 16785829769 new-build 1c5f42b58b55d85941d390d1d5b443a1d19f021f51799cd77b7a935ebcad2fe5
+          python3 -m py_compile tools/audit_api36_nav_build_pair.py
+          python3 tools/audit_api36_nav_build_pair.py "$out/input/old-apk.zip" "$out/input/new-apk.zip" "$out/input/old-build.zip" "$out/input/new-build.zip" | tee "$out/evidence/nav-build-pair.json"
+          python3 - "$out" <<'PY' | tee "$out/evidence/negatives.txt"
+          import json,sys,struct,zipfile
+          from pathlib import Path
+          sys.path.insert(0,'tools')
+          import audit_api36_nav_build_pair as a
+          root=Path(sys.argv[1]); p=root/'input'
+          report=json.loads((root/'evidence/nav-build-pair.json').read_text())
+          assert report['apk_entries_each']==1445 and report['apk_changed_entries']==594
+          assert report['packaged_arguments']==[['--xr_mode_regular','--use_immersive'],['--xr_mode_regular']]
+          assert len(report['native_identical'])==2 and len(report['core_identical'])==5
+          assert all(report[k] is False for k in ('all_game_asset_bytes_identical','runtime_certified','hardware_certified','production_approved'))
+          paths=[p/(n+'.zip') for n in ('old-apk','new-apk','old-build','new-build')]
+          def reject(name,fn):
+              try: fn()
+              except ValueError as e: print('PASS reject',name,str(e))
+              else: raise AssertionError(name)
+          reject('APK swap',lambda:a.audit([paths[1],paths[0],*paths[2:]]))
+          reject('build swap',lambda:a.audit([*paths[:2],paths[3],paths[2]]))
+          bad=p/'mutated.zip'; bad.write_bytes(paths[1].read_bytes()+b'x')
+          reject('archive mutation',lambda:a.audit([paths[0],bad,*paths[2:]]))
+          with zipfile.ZipFile(paths[1]) as z, zipfile.ZipFile(__import__('io').BytesIO(z.read(a.APK))) as apk:
+              raw=apk.read('assets/_cl_')
+          reject('truncated argument',lambda:a.args(raw[:-1]))
+          reject('trailing argument data',lambda:a.args(raw+b'x'))
+          reject('count overflow',lambda:a.args(struct.pack('<I',33)))
+          print('PASS exact build-pair parity, six negative controls; runtime not certified')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nav-build-pair-audit
+          path: ${{ runner.temp }}/nav-build-pair/evidence
+          if-no-files-found: error
+          retention-days: 14
