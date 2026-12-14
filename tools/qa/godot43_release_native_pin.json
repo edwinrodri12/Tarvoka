@@ -1,0 +1,7 @@
+{
+  "native_artifact_id": 16718311941,
+  "native_archive_sha256": "0dc5ef2ab44a3380a4e0a48e636df27f61b99d0a7abcdb575bfcdc1e042326be",
+  "evidence_artifact_id": 16718371793,
+  "evidence_archive_sha256": "46f205d2fe2afec90df91777031c596aee684828a45eb8ed84efccd1b573180c",
+  "godot_sha256": "c2c8243baf79e1e247c004108f90372317c5e392b9d1414814b58524b3c904d0"
+}
