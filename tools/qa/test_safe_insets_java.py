@@ -119,6 +119,48 @@ public class SafeInsetsHostTest {
         third.drain(); check(p.requestSnapshot().equals(VALID),"third activity recovers"); third.drain();
         a=third;
         System.out.println("PASS activity replacement before and during capture does not leak stale geometry");
+
+        // Recreate while the old Activity has an outstanding Runnable that
+        // may never execute. The replacement must schedule and publish now,
+        // without waiting for the orphaned queue.
+        p.requestSnapshot(); check(a.queue.size()==1,"old capture pending");
+        Activity replacement=new Activity(); SurfaceView resized=new SurfaceView(); resized.width=1800;
+        replacement.window.decor.children.add(resized); godot.activity=replacement;
+        check(p.requestSnapshot().isEmpty() && replacement.queue.size()==1,"new activity schedules despite orphaned queue");
+        replacement.drain();
+        String resizedSample="1,0,0,1800,1080,0,0,2280,1014";
+        check(p.requestSnapshot().equals(resizedSample) && replacement.queue.size()==1,"new activity publishes before old queue drains");
+        a.drain(); // The old finally must not release the newer request.
+        for(int i=0;i<20;i++)check(p.requestSnapshot().equals(resizedSample),"obsolete callback invalidated new sample");
+        check(replacement.queue.size()==1,"obsolete callback released newer lease");
+        replacement.drain();
+        System.out.println("PASS orphaned UI queue cannot block or release replacement Activity capture");
+
+        // Capture fails after switching owner from inside the real read.
+        Activity latest=new Activity(); latest.window.decor.children.add(new SurfaceView());
+        replacement.window.decor.insets.broken=true;
+        replacement.window.decor.insets.duringRead=()->{
+            godot.activity=latest;
+            p.requestSnapshot(); latest.drain();
+        };
+        int previousWarnings=Log.warnings;
+        p.requestSnapshot(); replacement.drain();
+        check(p.requestSnapshot().equals(VALID),"obsolete failure erased newer snapshot");
+        check(Log.warnings==previousWarnings,"obsolete failure emitted warning");
+        latest.drain();
+        System.out.println("PASS obsolete capture exception cannot invalidate replacement sample");
+
+        // A pending task revoked by an inactive-state query must not be
+        // revived by the same Activity becoming active before it executes.
+        p.requestSnapshot(); latest.destroyed=true;
+        check(p.requestSnapshot().isEmpty(),"destroyed activity revokes cached lease");
+        latest.destroyed=false;
+        check(p.requestSnapshot().isEmpty() && latest.queue.size()==2,"recovered activity schedules independent lease");
+        latest.queue.remove().run();
+        check(p.requestSnapshot().isEmpty() && latest.queue.size()==1,"revoked task published or released replacement lease");
+        latest.drain(); check(p.requestSnapshot().equals(VALID),"same activity recovers after lease invalidation"); latest.drain();
+        a=latest;
+        System.out.println("PASS inactive query revokes pending capture before same-owner recovery");
         Build.VERSION.SDK_INT=35; check(p.requestSnapshot().isEmpty() && a.queue.isEmpty(),"older API no work");
         Build.VERSION.SDK_INT=36; a.destroyed=true; check(p.requestSnapshot().isEmpty() && a.queue.isEmpty(),"destroyed activity no work");
         a.destroyed=false; godot.activity=null; check(p.requestSnapshot().isEmpty(),"missing activity no work");
