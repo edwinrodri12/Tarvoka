@@ -1,0 +1,36 @@
+name: TARVOKA isolated Android audio contract reconciliation
+on:
+  push:
+    branches: ['qa/release-android-audio-contract-20261213']
+permissions:
+  contents: read
+jobs:
+  host-contract:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify pinned tree and host regression suites
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python -m pip install Pillow==11.3.0
+          bash -n tools/qa/android_playable_smoke.sh
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/source_commit.txt
+          for name in test_check_android_menu_identity test_check_android_menu_tap test_check_android_menu_hud_clear test_audit_android_lifecycle_artifacts test_android_repeated_host test_android_playable_host test_android_source_manifest test_release_audio_lifecycle_contract; do
+            python "tools/qa/$name.py" 2>&1 | tee "evidence/$name.log"
+          done
+          python tools/qa/android_source_manifest.py write evidence/sources.sha256
+          python tools/qa/android_source_manifest.py verify evidence/sources.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-audio-contract-host
+          path: evidence/
+          retention-days: 14

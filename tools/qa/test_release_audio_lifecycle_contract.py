@@ -7,7 +7,6 @@ Not an emulator or runtime test.
 from pathlib import Path
 import fnmatch
 import re
-import shlex
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -54,27 +53,24 @@ class IntegrationContract(unittest.TestCase):
         self.assertIn('cmp "evidence/$mode-menu-hud-clear.json" "archive/$mode/menu-hud-clear.json"', self.lines)
 
     def test_receipt_pins_all_integrated_sources(self):
-        receipt = [line for line in self.lines if line.startswith("sha256sum ")
-                   and line.endswith("artifacts/android_playable/main-source.sha256")
-                   and " >" in line]
-        self.assertEqual(len(receipt), 2)
-        self.assertIn(" > ", receipt[0])
-        self.assertIn(" >> ", receipt[1])
-        paths = []
-        for line in receipt:
-            tokens = shlex.split(line)
-            for pattern in tokens[1:-2]:
-                matches = sorted(ROOT.glob(pattern))
-                self.assertTrue(matches, pattern)
-                self.assertTrue(all(p.is_file() for p in matches), pattern)
-                paths.extend(p.relative_to(ROOT).as_posix() for p in matches)
-        self.assertEqual(len(paths), len(set(paths)), "duplicate source receipt entry")
+        from android_source_manifest import expected_paths, manifest
+        paths = expected_paths(ROOT)
+        self.assertEqual(len(paths), len(set(paths)))
         self.assertTrue(EXACT.issubset(paths), EXACT - set(paths))
         self.assertEqual({Path(p).stem for p in paths if p.startswith("assets/audio/v1/")}, WAVS)
         self.assertEqual({Path(p).stem for p in paths if p.startswith("scripts/audio/")}, SCRIPTS)
-        self.assertIn("sha256sum --check artifacts/android_playable/main-source.sha256", self.lines)
-        self.assertIn("sha256sum --check archive/apk/main-source.sha256", self.lines)
+        self.assertEqual(len(manifest(ROOT).splitlines()), len(paths))
+        self.assertIn("python3 tools/qa/android_source_manifest.py write artifacts/android_playable/main-source.sha256", self.lines)
+        self.assertIn("python3 tools/qa/android_source_manifest.py verify artifacts/android_playable/main-source.sha256", self.lines)
+        self.assertIn("python3 tools/qa/android_source_manifest.py verify archive/apk/main-source.sha256", self.lines)
         self.assertIn('cmp archive/apk/main-source.sha256 "archive/$scope/main-source.sha256"', self.lines)
+
+    def test_explicit_profile_reaches_capture_and_all_replays(self):
+        self.assertIn("TARVOKA_QA_SETTINGS_LAYOUT: audio-v1", self.lines)
+        self.assertIn("python3 tools/qa/check_android_menu_tap.py artifacts/android_playable --settings-layout audio-v1 > artifacts/android_playable/menu-taps.json", self.lines)
+        self.assertIn('python tools/qa/check_android_menu_tap.py "archive/$mode" --settings-layout audio-v1 > "evidence/$mode-menu-taps.json"', self.lines)
+        self.assertIn("archive/apk archive/build archive/normal archive/offline --settings-layout audio-v1 \\", self.lines)
+        self.assertIn('cmp "evidence/$mode-menu-taps.json" "archive/$mode/menu-taps.json"', self.lines)
 
     def test_changes_trigger_the_workflow(self):
         section = self.source.split("    paths:\n", 1)[1].split("  workflow_dispatch:", 1)[0]

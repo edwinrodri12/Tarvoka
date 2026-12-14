@@ -11,18 +11,31 @@ on:
       - 'tools/qa/test_check_android_menu_transition.py'
       - 'tools/qa/check_android_menu_identity.py'
       - 'tools/qa/test_check_android_menu_identity.py'
-      - 'tools/qa/test_release_audio_lifecycle_contract.py'
-      - 'scripts/audio/**'
-      - 'assets/audio/v1/**'
-      - 'scripts/ui/EngineLegalNotices.gd'
-      - 'tests/test_engine_legal_notices.gd'
-      - 'tests/test_audio_foundation_v1.gd'
-      - 'tests/test_campaign_audio_v2.gd'
       - 'tools/qa/check_android_menu_hud_clear.py'
       - 'tools/qa/test_check_android_menu_hud_clear.py'
       - 'tools/qa/test_android_repeated_host.py'
       - 'tools/qa/audit_android_lifecycle_artifacts.py'
       - 'tools/qa/test_audit_android_lifecycle_artifacts.py'
+      - 'tools/qa/android_lifecycle_trace_integrity.py'
+      - 'tools/qa/android_qa_focus.py'
+      - 'tools/qa/check_android_menu_tap.py'
+      - 'tools/qa/test_android_lifecycle_trace_integrity.py'
+      - 'tools/qa/android_source_manifest.py'
+      - 'tools/qa/test_android_source_manifest.py'
+      - 'tools/qa/test_android_qa_focus.py'
+      - 'tools/qa/test_check_android_menu_tap.py'
+      - 'scripts/ui/GameUiTheme.gd'
+      - 'scripts/ui/VisualStyle.gd'
+      - 'scripts/ui/CinematicHomeBackdrop.gd'
+      - 'scripts/ui/GameUiBackdrop.gd'
+      - 'scripts/ui/BattleMinimap.gd'
+      - 'scripts/ui/TacticalAlertsData.gd'
+      - 'scripts/ui/BattleTurnReadout.gd'
+      - 'scripts/ui/FactionIdentity.gd'
+      - 'scripts/ui/MoveRiskComparison.gd'
+      - 'scripts/ui/CommanderIdentityStrip.gd'
+      - 'assets/branding/tarvoka_emblem_fictional_planet_512.webp'
+      - 'assets/branding/tarvoka_icon_fictional_planet_64.png'
       - 'tests/test_android_active_battle_reference.gd'
       - 'tools/qa/android_active_battle_lifecycle.py'
       - 'tools/qa/test_android_active_battle_host.py'
@@ -35,6 +48,8 @@ on:
       - 'tools/qa/android_battle_startup.py'
       - 'tests/test_android_pending_order_reference.gd'
       - 'tools/qa/android_pending_order_trial.py'
+      - 'tools/qa/android_pending_back_action.py'
+      - 'tools/qa/test_android_pending_back_action.py'
       - 'tools/qa/audit_android_pending_order.py'
       - 'tools/qa/test_android_pending_order_host.py'
       - 'tools/qa/test_android_pending_order_audit.py'
@@ -57,6 +72,28 @@ on:
       - 'scripts/core/SaveStore.gd'
       - 'tests/test_official_brand_menus.gd'
       - 'tests/helpers/**'
+      - 'assets/audio/v1/attack.wav'
+      - 'assets/audio/v1/battle_loop.wav'
+      - 'assets/audio/v1/campaign_loop.wav'
+      - 'assets/audio/v1/defeat.wav'
+      - 'assets/audio/v1/impact.wav'
+      - 'assets/audio/v1/menu_loop.wav'
+      - 'assets/audio/v1/move.wav'
+      - 'assets/audio/v1/turn.wav'
+      - 'assets/audio/v1/ui_accept.wav'
+      - 'assets/audio/v1/ui_cancel.wav'
+      - 'assets/audio/v1/ui_denied.wav'
+      - 'assets/audio/v1/victory.wav'
+      - 'scripts/audio/AudioDirector.gd'
+      - 'scripts/audio/AudioPreferences.gd'
+      - 'scripts/audio/AudioSettingsPanel.gd'
+      - 'scripts/audio/CampaignAudioRouter.gd'
+      - 'scripts/audio/MainAudioBridge.gd'
+      - 'scripts/ui/EngineLegalNotices.gd'
+      - 'tests/test_engine_legal_notices.gd'
+      - 'tests/test_audio_foundation_v1.gd'
+      - 'tests/test_campaign_audio_v2.gd'
+      - 'tools/qa/test_release_audio_lifecycle_contract.py'
       - 'tools/run_isolated_godot_qa.py'
       - 'tools/export_unit_atlas.gd'
       - 'tools/audit_android_studio_boundary.py'
@@ -104,13 +141,18 @@ jobs:
           python3 tools/qa/test_check_android_menu_transition.py
           python3 tools/qa/test_android_repeated_host.py
           python3 tools/qa/test_audit_android_lifecycle_artifacts.py
+          python3 tools/qa/test_android_lifecycle_trace_integrity.py
+          python3 tools/qa/test_android_source_manifest.py
+          python3 tools/qa/test_android_qa_focus.py
+          python3 tools/qa/test_check_android_menu_tap.py
           python3 tools/qa/test_check_android_menu_identity.py
-          python3 tools/qa/test_release_audio_lifecycle_contract.py
           python3 tools/qa/test_check_android_menu_hud_clear.py
+          python3 tools/qa/test_release_audio_lifecycle_contract.py
           python3 tools/qa/test_android_active_battle_host.py
           python3 tools/qa/test_audit_android_active_battle.py
           python3 tools/qa/test_android_battle_network.py
           python3 tools/qa/test_android_battle_focus.py
+          python3 tools/qa/test_android_pending_back_action.py
           python3 tools/qa/test_android_pending_order_host.py
           python3 tools/qa/test_android_pending_order_audit.py
           python3 tools/test_audit_android_studio_boundary.py
@@ -124,9 +166,7 @@ jobs:
           set -euo pipefail
           mkdir -p build artifacts/android_playable
           git rev-parse HEAD > artifacts/android_playable/source_commit.txt
-          sha256sum project.godot scenes/Main.tscn scripts/ui/Main.gd scripts/ui/TouchBoard.gd scripts/ui/HomeMenu.gd scripts/ui/SettingsHomeScreen.gd scripts/core/SaveStore.gd tests/test_official_brand_menus.gd tests/test_android_pending_order_reference.gd tools/run_isolated_godot_qa.py tools/qa/android_battle_startup.py tools/qa/android_pending_order_trial.py tools/qa/audit_android_pending_order.py > artifacts/android_playable/main-source.sha256
-          # Pin the complete new audio/credits surface and both replay programs.
-          sha256sum scripts/audio/*.gd assets/audio/v1/*.wav scripts/ui/CreditsHomeScreen.gd scripts/ui/EngineLegalNotices.gd tests/test_audio_foundation_v1.gd tests/test_campaign_audio_v2.gd tests/test_engine_legal_notices.gd tools/qa/check_android_menu_identity.py tools/qa/test_check_android_menu_identity.py tools/qa/check_android_menu_hud_clear.py tools/qa/test_check_android_menu_hud_clear.py tools/qa/test_release_audio_lifecycle_contract.py .github/workflows/android-playable-smoke-qa.yml >> artifacts/android_playable/main-source.sha256
+          python3 tools/qa/android_source_manifest.py write artifacts/android_playable/main-source.sha256
           python3 - <<'PY'
           from pathlib import Path
           p = Path("export_presets.cfg")
@@ -155,6 +195,7 @@ jobs:
             --require-receipt "$MENU_TEST" 'PASS command center layering: tactical controls behind command, battle state/process preserved' \
             --require-receipt "$MENU_TEST" 'PASS official menus profile isolation: production slots confined to temporary player data' \
             --require-receipt "$MENU_TEST" 'PASS official brand home and save selection: fictional planet icon, functional routes, live scenario preview and safe slots' \
+            --require-receipt "$MENU_TEST" 'PASS Android Back routing: one deferred navigation, cancel-only modals, unchanged battle and save bytes' \
             "$MENU_TEST" 2>&1 | tee artifacts/android_playable/opaque-navigation-headless.log
           # Generate reference with real Main and isolated user data after
           # importing the exact checkout; no instrumentation in the APK.
@@ -172,13 +213,17 @@ jobs:
           python3 tools/run_isolated_godot_qa.py --godot "$ENGINE" --timeout 100 \
             --require-receipt tests/test_android_pending_order_reference.gd \
             'PASS pending order reference: cancellation, two real moves, uncommitted cold reset and save parity' \
+            --require-receipt tests/test_android_pending_order_reference.gd \
+            'PASS native Back legal order: single cancel, selection preserved, all save bytes unchanged' \
             tests/test_android_pending_order_reference.gd | tee artifacts/android_playable/pending-reference.log
           test -s "$TARVOKA_PENDING_REFERENCE"
           python3 -c 'import sys; from pathlib import Path; sys.path.insert(0,"tools/qa"); import android_pending_order_trial as qa; qa.load_reference(Path(sys.argv[1]))' "$TARVOKA_PENDING_REFERENCE"
           APK=build/TARVOKA-playable-emulator-qa.apk
           timeout 300s "$ENGINE" --headless --path . --export-debug Android "$APK" 2>&1 | tee artifacts/android_playable/export.log
           if grep -E 'ERROR:|Assertion failed|Parse Error:' artifacts/android_playable/export.log; then exit 1; fi
-          sha256sum --check artifacts/android_playable/main-source.sha256
+          # Restore the tracked preset after the isolated x86_64 export.
+          git restore --source=HEAD --worktree -- export_presets.cfg
+          python3 tools/qa/android_source_manifest.py verify artifacts/android_playable/main-source.sha256
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$APK"
           "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$APK" > artifacts/android_playable/badging.txt
           grep -F "package: name='com.edwinrodri12.tarvoka.playableqa'" artifacts/android_playable/badging.txt
@@ -239,7 +284,7 @@ jobs:
           mkdir -p build artifacts/android_playable
           (cd lifecycle-input && sha256sum --check apk.sha256)
           test "$(cat lifecycle-input/source_commit.txt)" = "$(git rev-parse HEAD)"
-          sha256sum --check lifecycle-input/main-source.sha256
+          python3 tools/qa/android_source_manifest.py verify lifecycle-input/main-source.sha256
           cp lifecycle-input/TARVOKA-playable-emulator-qa.apk build/
           cp lifecycle-input/{apk.sha256,source_commit.txt,main-source.sha256} artifacts/android_playable/
           python3 -m pip install Pillow==11.3.0
@@ -250,6 +295,7 @@ jobs:
         env:
           TARVOKA_QA_NETWORK_MODE: ${{ matrix.mode }}
           TARVOKA_QA_CYCLES: '3'
+          TARVOKA_QA_SETTINGS_LAYOUT: audio-v1
         with:
           api-level: 33
           arch: x86_64
@@ -270,6 +316,10 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/qa/check_android_menu_hud_clear.py artifacts/android_playable --settings-layout audio-v1 | tee artifacts/android_playable/menu-hud-clear.json
+      - name: Replay pre-touch menu identities and focus receipts
+        run: |
+          set -euo pipefail
+          python3 tools/qa/check_android_menu_tap.py artifacts/android_playable --settings-layout audio-v1 > artifacts/android_playable/menu-taps.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -278,8 +328,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  audit-evidence:
-    needs: [build-once, lifecycle, active-battle, pending-orders]
+  audit-menu-evidence:
+    needs: [build-once, lifecycle]
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     steps:
@@ -305,6 +355,53 @@ jobs:
         with:
           name: playable-lifecycle-evidence-offline
           path: archive/offline
+      - name: Independently verify normal and offline menu evidence
+        run: |
+          set -euo pipefail
+          python -m pip install Pillow==11.3.0
+          mkdir -p evidence
+          python tools/qa/audit_android_lifecycle_artifacts.py \
+            "$(git rev-parse HEAD)" \
+            archive/apk archive/build archive/normal archive/offline --settings-layout audio-v1 \
+            | tee evidence/replay.json
+          test -s evidence/replay.json
+          # Independently reproduce both visual gates from archived PNGs, not
+          # just their reported PASS status. Compare all four source receipts.
+          python3 tools/qa/android_source_manifest.py verify archive/apk/main-source.sha256
+          for scope in build normal offline; do
+            cmp archive/apk/main-source.sha256 "archive/$scope/main-source.sha256"
+          done
+          for mode in normal offline; do
+            python tools/qa/check_android_menu_identity.py "archive/$mode" --settings-layout audio-v1 > "evidence/$mode-menu-identity.json"
+            python tools/qa/check_android_menu_hud_clear.py "archive/$mode" --settings-layout audio-v1 > "evidence/$mode-menu-hud-clear.json"
+            cmp "evidence/$mode-menu-identity.json" "archive/$mode/menu-identity.json"
+            cmp "evidence/$mode-menu-hud-clear.json" "archive/$mode/menu-hud-clear.json"
+            python tools/qa/check_android_menu_tap.py "archive/$mode" --settings-layout audio-v1 > "evidence/$mode-menu-taps.json"
+            cmp "evidence/$mode-menu-taps.json" "archive/$mode/menu-taps.json"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playable-lifecycle-menu-audit
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
+
+  audit-evidence:
+    needs: [build-once, audit-menu-evidence, active-battle, pending-orders]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: playable-lifecycle-one-apk
+          path: archive/apk
       - uses: actions/download-artifact@v4
         with:
           name: playable-active-battle-evidence-normal
@@ -317,36 +414,44 @@ jobs:
         with:
           name: playable-pending-order-evidence
           path: archive/pending
-      - name: Independently verify all evidence from this workflow run
+      - uses: actions/download-artifact@v4
+        with:
+          name: playable-pending-native-back-evidence
+          path: archive/pending-back
+      - uses: actions/download-artifact@v4
+        with:
+          name: playable-lifecycle-menu-audit
+          path: evidence
+      - name: Verify successful menu audit handoff and independently replay battle evidence
         run: |
           set -euo pipefail
           python -m pip install Pillow==11.3.0
-          mkdir -p evidence
-          python tools/qa/audit_android_lifecycle_artifacts.py \
-            "$(git rev-parse HEAD)" \
-            archive/apk archive/build archive/normal archive/offline \
-            | tee evidence/replay.json
-          test -s evidence/replay.json
-          # Independently reproduce both visual gates from archived PNGs, not
-          # just their reported PASS status. Compare all four source receipts.
-          sha256sum --check archive/apk/main-source.sha256
-          for scope in build normal offline; do
-            cmp archive/apk/main-source.sha256 "archive/$scope/main-source.sha256"
-          done
+          python - <<'PY'
+          import hashlib, json, subprocess
+          from pathlib import Path
+          root = Path("evidence")
+          expected = {"replay.json"} | {f"{mode}-menu-{kind}.json" for mode in ("normal", "offline") for kind in ("identity", "hud-clear", "taps")}
+          if {p.name for p in root.iterdir()} != expected:
+              raise SystemExit("Menu audit handoff inventory mismatch")
+          reports = {name: json.loads((root/name).read_text()) for name in expected}
+          if any(report.get("status") != "PASS" for report in reports.values()):
+              raise SystemExit("Unsuccessful menu audit handoff")
+          replay = reports["replay.json"]
+          apk = Path("archive/apk/TARVOKA-playable-emulator-qa.apk")
+          checkout = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          if replay["checkout"] != checkout or replay["apk_sha256"] != hashlib.sha256(apk.read_bytes()).hexdigest():
+              raise SystemExit("Menu audit handoff belongs to a different build")
+          PY
           for mode in normal offline; do
-            python tools/qa/check_android_menu_identity.py "archive/$mode" --settings-layout audio-v1 > "evidence/$mode-menu-identity.json"
-            python tools/qa/check_android_menu_hud_clear.py "archive/$mode" --settings-layout audio-v1 > "evidence/$mode-menu-hud-clear.json"
-            cmp "evidence/$mode-menu-identity.json" "archive/$mode/menu-identity.json"
-            cmp "evidence/$mode-menu-hud-clear.json" "archive/$mode/menu-hud-clear.json"
-          done
-          for mode in normal offline; do
-            python tools/qa/audit_android_active_battle.py "$(git rev-parse HEAD)" archive/apk "archive/active-$mode" --network-mode "$mode" | tee "evidence/active-battle-$mode.json"
+            python tools/qa/audit_android_active_battle.py "$(git rev-parse HEAD)" archive/apk "archive/active-$mode" --network-mode "$mode" --require-terminal | tee "evidence/active-battle-$mode.json"
           done
           (cd archive/apk && sha256sum --check pending-reference.sha256)
           for name in source_commit.txt main-source.sha256 apk.sha256 pending-reference.sha256 pending-reference.json; do
             cmp "archive/apk/$name" "archive/pending/$name"
+            cmp "archive/apk/$name" "archive/pending-back/$name"
           done
-          python tools/qa/audit_android_pending_order.py archive/apk/TARVOKA-playable-emulator-qa.apk archive/apk/pending-reference.json archive/pending/android | tee evidence/pending-orders.json
+          python tools/qa/audit_android_pending_order.py archive/apk/TARVOKA-playable-emulator-qa.apk archive/apk/pending-reference.json archive/pending/android --require-trace | tee evidence/pending-orders.json
+          python tools/qa/audit_android_pending_order.py archive/apk/TARVOKA-playable-emulator-qa.apk archive/apk/pending-reference.json archive/pending-back/android --cancel-with-back --require-trace | tee evidence/pending-native-back.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -377,7 +482,7 @@ jobs:
           mkdir -p artifacts/active_battle
           (cd lifecycle-input && sha256sum --check apk.sha256 && sha256sum --check battle-reference.sha256)
           test "$(cat lifecycle-input/source_commit.txt)" = "$(git rev-parse HEAD)"
-          sha256sum --check lifecycle-input/main-source.sha256
+          python3 tools/qa/android_source_manifest.py verify lifecycle-input/main-source.sha256
           cp lifecycle-input/{source_commit.txt,main-source.sha256,apk.sha256,battle-reference.sha256,battle-reference.json} artifacts/active_battle/
           python3 -m pip install Pillow==11.3.0
           test -e /dev/kvm
@@ -410,6 +515,16 @@ jobs:
     needs: build-once
     runs-on: ubuntu-22.04
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: touch
+            artifact: playable-pending-order-evidence
+            flag: ''
+          - mode: native-back
+            artifact: playable-pending-native-back-evidence
+            flag: '--cancel-with-back'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -424,12 +539,12 @@ jobs:
           mkdir -p artifacts/pending_orders
           (cd lifecycle-input && sha256sum --check apk.sha256 && sha256sum --check pending-reference.sha256)
           test "$(cat lifecycle-input/source_commit.txt)" = "$(git rev-parse HEAD)"
-          sha256sum --check lifecycle-input/main-source.sha256
+          python3 tools/qa/android_source_manifest.py verify lifecycle-input/main-source.sha256
           cp lifecycle-input/{source_commit.txt,main-source.sha256,apk.sha256,pending-reference.sha256,pending-reference.json} artifacts/pending_orders/
           python3 -m pip install Pillow==11.3.0
           test -e /dev/kvm
           sudo chmod 666 /dev/kvm
-      - name: Actual moves, cancel, same PID resume and uncommitted cold discard
+      - name: Actual moves, cancel, same PID resume and uncommitted cold discard (${{ matrix.mode }})
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 33
@@ -442,11 +557,11 @@ jobs:
           disk-size: 4096M
           emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: python3 tools/qa/android_pending_order_trial.py lifecycle-input/TARVOKA-playable-emulator-qa.apk lifecycle-input/pending-reference.json artifacts/pending_orders/android
+          script: python3 tools/qa/android_pending_order_trial.py lifecycle-input/TARVOKA-playable-emulator-qa.apk lifecycle-input/pending-reference.json artifacts/pending_orders/android ${{ matrix.flag }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: playable-pending-order-evidence
+          name: ${{ matrix.artifact }}
           path: artifacts/pending_orders/
           if-no-files-found: warn
           retention-days: 14
