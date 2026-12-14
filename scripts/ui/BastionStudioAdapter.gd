@@ -5,6 +5,19 @@ class_name TarvokaBastionStudioAdapter
 # prototype. Other HQ / Airbase / G09 studio categories remain unchanged.
 const P06Models = preload("res://scripts/ui/UnitModels3D.gd")
 const M02PreviewArt = preload("res://scripts/ui/M02MissileBoatV1.gd")
+const M06PreviewArt = preload("res://scripts/ui/M06SubmarineV1.gd")
+var _m06_tween: Tween
+var _m06_lod: int = 13
+var _m06_clock: float = 0.0
+var _m06_web_elapsed: float = 0.0
+var _m06_web_active: bool = false
+var _m06_serial: int = 0
+var _m06_last: String = ""
+var _m06_kind: String = "idle"
+var _m06_phase: float = 0.0
+var _m06_playback_id: int = 0
+var _m06_completed_id: int = 0
+var _m06_resumes: int = 0
 var _m02_tween: Tween
 var _m02_lod: int = 13
 var _m02_web_elapsed: float = 0.0
@@ -12,6 +25,11 @@ var _m02_web_active: bool = false
 var _m02_ambient_clock: float = 0.0
 var _m02_action_serial: int = 0
 var _m02_last_action: String = ""
+var _m02_kind: String = "idle"
+var _m02_phase: float = 0.0
+var _m02_playback_id: int = 0
+var _m02_completed_id: int = 0
+var _m02_resumes: int = 0
 const A02PreviewArt = preload("res://scripts/ui/A02FpvArtV1.gd")
 const InfantryV1 = preload("res://scripts/ui/InfantryFamilyV1.gd")
 const GuardGripReview = preload("res://scripts/ui/InfantryGuardGripReview.gd")
@@ -436,6 +454,11 @@ func _ready() -> void:
         while role_picker.item_count<=m02_index:
             role_picker.add_item(P06Models.ROLES[role_picker.item_count])
         role_picker.set_item_text(m02_index,"M02 · Lancha misilera · V%s EN REVISIÓN"%M02PreviewArt.REVISION)
+    var m06_index: int=P06Models.ROLES.find("submarine")
+    if m06_index>=0 and role_picker!=null:
+        while role_picker.item_count<=m06_index:
+            role_picker.add_item(P06Models.ROLES[role_picker.item_count])
+        role_picker.set_item_text(m06_index,"M06 · Submarino · V%s EN REVISIÓN"%M06PreviewArt.REVISION)
     var bomber_index: int=P06Models.ROLES.find("bomber")
     if bomber_index>=0 and role_picker!=null:
         role_picker.set_item_text(bomber_index,"A08 · Bombardero táctico · V%s"%A08Production.RELEASE)
@@ -1573,6 +1596,8 @@ func _studio_role_from_link_key(value:String) -> String:
             return "bomber"
         "m02", "missile_boat", "lancha_misilera":
             return "missile_boat"
+        "m06", "submarine", "submarino":
+            return "submarine"
         "g01", "guardia", "line", "infanteria", "infantería":
             return "line"
         "comando", "fs24", "fs-24", "infantry_commando":
@@ -2076,9 +2101,27 @@ func _studio_animation_specs(role: String) -> Array[Dictionary]:
         ])
         return actions
     match role:
+        "submarine":
+            return [
+                {"group":"M06 · ACCIONES · REPITE PARA PAUSAR"},
+                {"title":"Navegar","action":"m06_move"},
+                {"title":"Inmersión","action":"m06_dive"},
+                {"title":"Emerger","action":"m06_surface"},
+                {"title":"Ataque visual","action":"m06_attack"},
+                {"title":"Impacto","action":"m06_impact"},
+                {"title":"Hundimiento","action":"m06_sink"},
+                {"title":"LOD6 · flota","action":"m06_lod6"},
+                {"title":"LOD8 · Android","action":"m06_lod8"},
+                {"title":"LOD13 · detalle","action":"m06_lod13"},
+                {"title":"D0 · intacto","action":"damage_0"},
+                {"title":"D1 · marcas","action":"damage_1"},
+                {"title":"D2 · humo","action":"damage_2"},
+                {"title":"D3 · incendio","action":"damage_3"},
+                {"title":"D4 · destrucción","action":"damage_4"},
+                {"title":"Detener","action":"stop"}]
         "missile_boat":
             return [
-                {"group":"M02 · NAVEGACIÓN Y ACCIONES VISUALES"},
+                {"group":"M02 · ACCIONES · REPITE PARA PAUSAR"},
                 {"title":"Navegar","action":"m02_move"},
                 {"title":"Ataque visual","action":"m02_attack"},
                 {"title":"Impacto","action":"m02_impact"},
@@ -2379,6 +2422,12 @@ func _studio_rebuild_animation_catalog() -> void:
             button.set_meta("a08_native_action",action)
         elif _role=="missile_boat":
             button.set_meta("m02_native_action",action)
+            if action in ["m02_move","m02_attack","m02_impact"]:
+                button.tooltip_text=title+" · Pulsa de nuevo para pausar o continuar"
+        elif _role=="submarine":
+            button.set_meta("m06_native_action",action)
+            if action in ["m06_move","m06_attack","m06_impact"]:
+                button.tooltip_text=title+" · Pulsa de nuevo para pausar o continuar"
 
 func _studio_run_animation(action: String) -> void:
     if model_root==null or category_picker==null or category_picker.selected!=0:
@@ -2393,7 +2442,15 @@ func _studio_run_animation(action: String) -> void:
     elif _role=="missile_boat":
         _m02_action_serial+=1
         _m02_last_action=action
+    elif _role=="submarine":
+        _m06_serial+=1
+        _m06_last=action
     match action:
+        "m06_move","m06_dive","m06_surface","m06_attack","m06_impact","m06_sink":
+            _m06_play(action.trim_prefix("m06_"))
+        "m06_lod6","m06_lod8","m06_lod13":
+            if M06PreviewArt.has_model(model_root):
+                _m06_rebuild(int(action.trim_prefix("m06_lod")),int(model_root.get_meta("m06_damage",0)))
         "m02_move","m02_attack","m02_impact","m02_sink":
             _m02_play(action.trim_prefix("m02_"))
         "m02_lod6","m02_lod8","m02_lod13":
@@ -4242,6 +4299,13 @@ func _studio_quick_action(kind: String) -> void:
     if model_root==null or category_picker==null or category_picker.selected!=0:
         return
     match _role:
+        "submarine":
+            if kind=="move":
+                _m06_play("move")
+            elif kind in ["attack","attack_air","attack_ground","attack_naval"]:
+                _m06_play("attack")
+            elif kind in ["hit","hit_bullet","hit_explosive"]:
+                _m06_play("impact")
         "missile_boat":
             if kind=="move":
                 _m02_play("move")
@@ -4300,6 +4364,9 @@ func _studio_quick_action(kind: String) -> void:
             status_label.text="Este modelo no tiene animación propia implementada."
 
 func _studio_quick_stop() -> void:
+    if _role=="submarine":
+        _m06_stop()
+        return
     if _role=="missile_boat":
         _m02_stop()
         return
@@ -4386,6 +4453,7 @@ func _refresh_unified_studio_navigation() -> void:
             "attack_heli": label="A01 · Helicóptero HAT-29 · V14"
             "uav_recon": label="A01 · Dron de reconocimiento · V30 FINAL"
             "fpv": label="A02 · Dron FPV · V31 EN REVISIÓN"
+            "submarine": label="M06 · Submarino · V%s EN REVISIÓN"%M06PreviewArt.REVISION
             "missile_boat": label="M02 · Lancha misilera · V%s EN REVISIÓN"%M02PreviewArt.REVISION
             "bomber": label="A08 · Bombardero táctico · V%s"%A08Production.RELEASE
             "fighter": label=("A07 · Caza multifunción · V%s EN REVISIÓN"%P06Models.FIGHTER_CANDIDATE_REVISION)
@@ -6879,6 +6947,12 @@ func _show_p06_fleet(count: int) -> void:
 
 func _update_camera() -> void:
     super._update_camera()
+    if _role=="submarine" and is_instance_valid(camera) and is_instance_valid(preview):
+        var aspect_m06 := float(preview.size.x)/maxf(1.0,float(preview.size.y))
+        # Stable inspection envelope, independent of active animation.
+        # Keep both dimensions safe on narrow displays; preserve user zoom.
+        var width_envelope:float=lerpf(7.8,6.8,smoothstep(0.65,1.0,aspect_m06))
+        camera.size=maxf(5.8,width_envelope/maxf(0.1,aspect_m06))/maxf(0.65,_zoom)
     if _role=="missile_boat" and is_instance_valid(camera) and is_instance_valid(preview):
         var aspect := float(preview.size.x)/maxf(1.0,float(preview.size.y))
         camera.size=5.9/maxf(0.1,minf(1.0,aspect))/maxf(0.65,_zoom)
@@ -7071,6 +7145,9 @@ func _stage_p06() -> int:
         "tarvoka_apc_v3_damage_stage",0)),0,4)
 
 func _display_role(role: String) -> void:
+    _m06_stop()
+    if role!="submarine":
+        _m06_lod=13
     _m02_stop()
     if role!="missile_boat":
         _m02_lod=13
@@ -7188,6 +7265,8 @@ func _display_role(role: String) -> void:
     if not _g13_reflection_saved_v53.is_empty():
         _g13_v53_set_reflections(false)
     super._display_role(role)
+    if role=="submarine":
+        _m06_rebuild(_m06_lod,0)
     if role=="missile_boat":
         _m02_rebuild(_m02_lod,0)
     if role=="bomber":
@@ -7443,6 +7522,7 @@ func _display_role(role: String) -> void:
     _fighter_queue_web_report()
 
 func _switch_category(index: int) -> void:
+    _m06_stop()
     _m02_stop()
     if index!=0:
         _logistic_v95_requested=false
@@ -7500,6 +7580,12 @@ func _switch_category(index: int) -> void:
     _fighter_queue_web_report()
 
 func _on_faction(index: int) -> void:
+    if _role=="submarine":
+        if M06PreviewArt.repaint(model_root,index):
+            _faction=index
+            faction_picker.select(index)
+            _update_details()
+        return
     if _role=="missile_boat":
         if M02PreviewArt.repaint(model_root,index):
             _faction=index
@@ -7658,6 +7744,19 @@ func _on_damage(index: int) -> void:
     _set_damage(index)
 
 func _set_damage(stage: int) -> void:
+    if _role=="submarine":
+        if not M06PreviewArt.has_model(model_root):
+            return
+        _m06_stop()
+        stage=clampi(stage,0,4)
+        model_root.set_meta("m06_studio_depth",0.0)
+        model_root.set_meta("m06_studio_sink_phase",0.0)
+        M06PreviewArt.pose(model_root,"idle",0.0,stage)
+        damage_picker.select(stage)
+        if stage==4:
+            _m06_play("sink")
+        _update_details()
+        return
     if _role=="missile_boat":
         _m02_stop()
         if M02PreviewArt.pose(model_root,"idle",0.0,stage):
@@ -8148,6 +8247,9 @@ func _play(kind: String) -> void:
         P06Audio.play(model_root)
 
 func _stop_animation() -> void:
+    if _role=="submarine":
+        _m06_stop()
+        return
     if _role=="missile_boat":
         _m02_stop()
         return
@@ -8181,6 +8283,12 @@ func _process(delta: float) -> void:
     _guard_web_control_tick(delta)
     _a08_web_control_tick(delta)
     _m02_web_tick(delta)
+    _m06_web_tick(delta)
+    if _role=="submarine" and _m06_tween==null and M06PreviewArt.has_model(model_root):
+        var stage_m06: int=int(model_root.get_meta("m06_damage",0))
+        if stage_m06 in [2,3] and float(model_root.get_meta("m06_studio_depth",0.0))<=0.0 and is_finite(delta):
+            _m06_clock=fposmod(_m06_clock+maxf(0.0,delta),2.4)
+            M06PreviewArt.pose(model_root,"idle",_m06_clock/2.4,stage_m06)
     if _role=="missile_boat" and _m02_tween==null and M02PreviewArt.has_model(model_root):
         var stage: int=int(model_root.get_meta("m02_damage",0))
         if stage in [2,3] and is_finite(delta):
@@ -8291,9 +8399,15 @@ func _process(delta: float) -> void:
         _update_details()
 
 func _update_details() -> void:
+    if _role=="submarine" and M06PreviewArt.has_model(model_root) and detail_label!=null and status_label!=null:
+        detail_label.text="M06 V%s EN REVISIÓN · LOD%d · D%d/4"%[M06PreviewArt.REVISION,int(model_root.get_meta("m06_lod")),int(model_root.get_meta("m06_damage",0))]
+        var held:bool=_m06_tween!=null and _m06_tween.is_valid() and not _m06_tween.is_running()
+        status_label.text="M06 · pausa de inspección" if held else "M06 · repite acción para pausar/continuar"
+        return
     if _role=="missile_boat" and M02PreviewArt.has_model(model_root) and detail_label!=null and status_label!=null:
         detail_label.text="M02 V%s EN REVISIÓN · LOD%d · %d mallas · D%d/4"%[M02PreviewArt.REVISION,int(model_root.get_meta("m02_lod")),P06Models.inspect_meshes(model_root),int(model_root.get_meta("m02_damage",0))]
-        status_label.text="M02 · modelo candidato y acciones visuales"
+        var held:bool=_m02_tween!=null and _m02_tween.is_valid() and not _m02_tween.is_running()
+        status_label.text="M02 · pausa de inspección" if held else "M02 · repite acción para pausar/continuar"
         return
     if _role=="bomber" and A08PreviewArt.has_model(model_root) and detail_label!=null and status_label!=null:
         var edition:String="V%s FINAL"%A08Production.RELEASE if _a08_production_requested and A08Production.valid(model_root) else "V%s EN REVISIÓN"%A08PreviewArt.REVISION
@@ -9365,6 +9479,8 @@ func _m02_stop() -> void:
     if _m02_tween!=null and _m02_tween.is_valid():
         _m02_tween.kill()
     _m02_tween=null
+    _m02_kind="idle"
+    _m02_phase=0.0
     if _role=="missile_boat" and M02PreviewArt.has_model(model_root):
         _m02_apply_rest(model_root,int(model_root.get_meta("m02_damage",0)),float(model_root.get_meta("m02_studio_sink_phase",0.0)))
 
@@ -9400,27 +9516,51 @@ func _m02_rebuild(lod: int, stage: int) -> void:
 func _m02_play(kind: String) -> void:
     if _role!="missile_boat" or not M02PreviewArt.has_model(model_root) or kind not in ["move","attack","impact","sink"]:
         return
+    if kind in ["move","attack","impact"] and kind==_m02_kind and _m02_tween!=null and _m02_tween.is_valid():
+        if _m02_tween.is_running():
+            _m02_tween.pause()
+        else:
+            _m02_tween.play()
+            _m02_resumes+=1
+        _update_details()
+        return
     var actor: Node3D=model_root
     var stage: int=4 if kind=="sink" else int(actor.get_meta("m02_damage",0))
     if stage==4 and kind!="sink":
         return
     _m02_stop()
+    _m02_kind=kind
+    _m02_playback_id+=1
     actor.set_meta("m02_studio_sink_phase",0.0)
     damage_picker.select(stage)
     M02PreviewArt.pose(actor,kind,0.0,stage)
     _m02_tween=create_tween()
-    _m02_tween.tween_method(Callable(self,"_m02_tick").bind(actor,kind,stage),0.0,1.0,2.0 if kind=="sink" else 1.15)
+    var tick:Callable=Callable(self,"_m02_tick").bind(actor,kind,stage)
+    # Inspection playback, not battle timing. Hold short authored flash
+    # windows at their natural peak so mobile users can examine them.
+    if kind in ["attack","impact"]:
+        var peak:float=0.31 if kind=="attack" else 0.21
+        _m02_tween.tween_method(tick,0.0,peak,1.0)
+        _m02_tween.tween_interval(1.8)
+        _m02_tween.tween_method(tick,peak,1.0,1.8)
+    else:
+        _m02_tween.tween_method(tick,0.0,1.0,2.0 if kind=="sink" else 3.6)
     _m02_tween.tween_callback(Callable(self,"_m02_done").bind(actor,kind,stage))
 
 func _m02_tick(progress: float, actor: Node3D, kind: String, stage: int) -> void:
     if _role=="missile_boat" and is_instance_valid(actor) and actor==model_root:
-        if M02PreviewArt.pose(actor,kind,progress,stage) and kind=="sink":
-            actor.set_meta("m02_studio_sink_phase",clampf(progress,0.0,1.0))
+        if M02PreviewArt.pose(actor,kind,progress,stage):
+            _m02_phase=clampf(progress,0.0,1.0)
+            if kind=="sink":
+                actor.set_meta("m02_studio_sink_phase",_m02_phase)
 
 func _m02_done(actor: Node3D, kind: String, stage: int) -> void:
     if _role=="missile_boat" and is_instance_valid(actor) and actor==model_root:
         _m02_apply_rest(actor,stage,1.0 if kind=="sink" else 0.0)
+        _m02_completed_id=_m02_playback_id
         _m02_tween=null
+        _m02_kind="idle"
+        _m02_phase=0.0
         _update_details()
 
 # Read-only native evidence used by the real WebGL smoke test. No web-side
@@ -9438,11 +9578,16 @@ func _m02_web_snapshot() -> Dictionary:
             holder_rect=[first.x,first.y,last.x,last.y]
     var buttons: Dictionary={}
     var scroll_rect: Array[float]=[]
+    var scrollbar: Dictionary={}
     if is_instance_valid(studio_animation_inventory):
         var ancestor: Node=studio_animation_inventory.get_parent()
         while ancestor!=null:
             if ancestor is ScrollContainer:
-                scroll_rect=_guard_control_full_rect(ancestor as ScrollContainer)
+                var scroll:=ancestor as ScrollContainer
+                scroll_rect=_guard_control_full_rect(scroll)
+                var bar:VScrollBar=scroll.get_v_scroll_bar()
+                if is_instance_valid(bar) and bar.is_visible_in_tree():
+                    scrollbar={"rect":_guard_control_full_rect(bar),"value":bar.value,"min":bar.min_value,"max":bar.max_value,"page":bar.page}
                 break
             ancestor=ancestor.get_parent()
         for node in studio_animation_inventory.find_children("*","Button",true,false):
@@ -9460,10 +9605,12 @@ func _m02_web_snapshot() -> Dictionary:
         "selector":role_picker.selected,"same_selector":role_picker.selected==P06Models.ROLES.find("missile_boat"),
         "lod":int(model_root.get_meta("m02_lod",0)),"faction":int(model_root.get_meta("m02_faction",-1)),
         "stage":int(model_root.get_meta("m02_damage",0)),"playing":_m02_tween!=null and _m02_tween.is_running(),
+        "paused":_m02_tween!=null and _m02_tween.is_valid() and not _m02_tween.is_running(),"phase":_m02_phase,"active_kind":_m02_kind,
+        "playback_id":_m02_playback_id,"completed_id":_m02_completed_id,"resumes":_m02_resumes,
         "wake":wake.is_visible_in_tree(),"foam":foam.is_visible_in_tree(),"attack":flash.is_visible_in_tree(),
         "impact":impact.is_visible_in_tree(),"sink_y":body.position.y,
         "sink_phase":float(model_root.get_meta("m02_studio_sink_phase",0.0)),
-        "holder":holder_rect,"buttons":buttons,"scroll":scroll_rect,"tab":studio_active_tab,
+        "holder":holder_rect,"buttons":buttons,"scroll":scroll_rect,"scrollbar":scrollbar,"tab":studio_active_tab,
         "last":{"serial":_m02_action_serial,"action":_m02_last_action}}
 
 func _m02_web_tick(delta: float) -> void:
@@ -9482,3 +9629,182 @@ func _m02_web_tick(delta: float) -> void:
     _m02_web_active=true
     _m02_web_elapsed=0.0
     JavaScriptBridge.eval("window.__tarvokaM02Entry="+JSON.stringify(_m02_web_snapshot()),true)
+
+# M06 visual state belongs to the native preview actor only.
+func _m06_rest(actor: Node3D, stage: int, depth: float, sink: float) -> void:
+    if not M06PreviewArt.has_model(actor):
+        return
+    depth=clampf(depth,0.0,1.0)
+    sink=clampf(sink,0.0,1.0)
+    actor.set_meta("m06_studio_depth",depth if stage<4 else 0.0)
+    actor.set_meta("m06_studio_sink_phase",sink if stage==4 else 0.0)
+    if stage==4:
+        M06PreviewArt.pose(actor,"sink",sink,4)
+    elif depth>0.0:
+        M06PreviewArt.pose(actor,"dive",depth,stage)
+    else:
+        M06PreviewArt.pose(actor,"idle",0.0,stage)
+    for key in ["Wake","Disturbance","Bubbles"]:
+        actor.get_node("WaterFX/"+key).visible=false
+
+func _m06_stop() -> void:
+    if _m06_tween!=null and _m06_tween.is_valid():
+        _m06_tween.kill()
+    _m06_tween=null
+    _m06_kind="idle"
+    _m06_phase=0.0
+    if _role=="submarine" and M06PreviewArt.has_model(model_root):
+        _m06_rest(model_root,int(model_root.get_meta("m06_damage",0)),float(model_root.get_meta("m06_studio_depth",0.0)),float(model_root.get_meta("m06_studio_sink_phase",1.0)))
+
+func _m06_rebuild(lod: int,stage: int) -> void:
+    if _role!="submarine" or lod not in [6,8,13]:
+        return
+    var replacement:=P06Models.build("submarine",_faction,true,lod)
+    if not M06PreviewArt.has_model(replacement):
+        if is_instance_valid(replacement):
+            replacement.free()
+        return
+    _m06_stop()
+    var depth: float=0.0
+    var sink: float=1.0
+    if M06PreviewArt.has_model(model_root):
+        depth=float(model_root.get_meta("m06_studio_depth",0.0))
+        sink=float(model_root.get_meta("m06_studio_sink_phase",1.0))
+    if is_instance_valid(model_root):
+        preview.remove_child(model_root)
+        model_root.queue_free()
+    model_root=replacement
+    preview.add_child(model_root)
+    model_root.rotation_degrees.y=_yaw
+    _m06_lod=lod
+    _m06_rest(model_root,stage,depth,sink)
+    faction_picker.visible=true
+    faction_picker.select(_faction)
+    damage_picker.visible=true
+    damage_picker.select(clampi(stage,0,4))
+    _update_camera()
+    _update_details()
+
+func _m06_play(kind: String) -> void:
+    if _role!="submarine" or not M06PreviewArt.has_model(model_root) or kind not in ["move","dive","surface","attack","impact","sink"]:
+        return
+    # An animation button is also its pause/resume control, avoiding a
+    # second button outside the visible mobile scroll area.
+    if kind in ["move","attack","impact"] and kind==_m06_kind and _m06_tween!=null and _m06_tween.is_valid():
+        if _m06_tween.is_running():
+            _m06_tween.pause()
+        else:
+            _m06_tween.play()
+            _m06_resumes+=1
+        _update_details()
+        return
+    var actor: Node3D=model_root
+    var stage: int=int(actor.get_meta("m06_damage",0))
+    if stage==4 and kind!="sink":
+        return
+    var depth: float=float(actor.get_meta("m06_studio_depth",0.0))
+    # Preview-only behavior: avoid visually teleporting a submerged actor.
+    if depth>0.0 and kind not in ["dive","surface","sink"]:
+        return
+    _m06_stop()
+    _m06_kind=kind
+    _m06_playback_id+=1
+    if kind=="sink":
+        stage=4
+        actor.set_meta("m06_studio_depth",0.0)
+        actor.set_meta("m06_studio_sink_phase",0.0)
+    damage_picker.select(stage)
+    var begin: float=depth if kind=="dive" else (1.0-depth if kind=="surface" else 0.0)
+    _m06_tick(begin,actor,kind,stage)
+    _m06_tween=create_tween()
+    # Longer inspection-only timing for the three short visual effects.
+    # Tactical battle playback and dive/surface timing remain unchanged.
+    var duration:float=3.6 if kind in ["move","attack","impact"] else (2.0 if kind=="sink" else 1.15)
+    _m06_tween.tween_method(Callable(self,"_m06_tick").bind(actor,kind,stage),begin,1.0,duration)
+    _m06_tween.tween_callback(Callable(self,"_m06_done").bind(actor,kind,stage))
+
+func _m06_tick(progress: float,actor: Node3D,kind: String,stage: int) -> void:
+    if _role!="submarine" or not is_instance_valid(actor) or actor!=model_root:
+        return
+    if M06PreviewArt.pose(actor,kind,progress,stage):
+        _m06_phase=clampf(progress,0.0,1.0)
+        if kind=="sink":
+            actor.set_meta("m06_studio_sink_phase",clampf(progress,0.0,1.0))
+        elif kind in ["dive","surface"]:
+            actor.set_meta("m06_studio_depth",clampf(progress if kind=="dive" else 1.0-progress,0.0,1.0))
+
+func _m06_done(actor: Node3D,kind: String,stage: int) -> void:
+    if _role=="submarine" and is_instance_valid(actor) and actor==model_root:
+        _m06_rest(actor,stage,float(actor.get_meta("m06_studio_depth",0.0)),1.0 if kind=="sink" else 0.0)
+        _m06_completed_id=_m06_playback_id
+        _m06_tween=null
+        _m06_kind="idle"
+        _m06_phase=0.0
+        _update_details()
+
+func _m06_web_snapshot() -> Dictionary:
+    if _role!="submarine" or category_picker==null or category_picker.selected!=0 or not M06PreviewArt.has_model(model_root):
+        return {}
+    var holder_rect: Array[float]=[]
+    if is_instance_valid(model_holder):
+        var viewport_rect: Rect2=get_viewport().get_visible_rect()
+        if viewport_rect.size.x>0.0 and viewport_rect.size.y>0.0:
+            var tr: Transform2D=model_holder.get_global_transform_with_canvas()
+            var first: Vector2=(tr*Vector2.ZERO-viewport_rect.position)/viewport_rect.size
+            var last: Vector2=(tr*model_holder.size-viewport_rect.position)/viewport_rect.size
+            holder_rect=[first.x,first.y,last.x,last.y]
+    var buttons: Dictionary={}
+    var scroll_rect: Array[float]=[]
+    var scrollbar: Dictionary={}
+    if is_instance_valid(studio_animation_inventory):
+        var ancestor: Node=studio_animation_inventory.get_parent()
+        while ancestor!=null:
+            if ancestor is ScrollContainer:
+                var scroll:=ancestor as ScrollContainer
+                scroll_rect=_guard_control_full_rect(scroll)
+                var bar:VScrollBar=scroll.get_v_scroll_bar()
+                if is_instance_valid(bar) and bar.is_visible_in_tree():
+                    scrollbar={"rect":_guard_control_full_rect(bar),"value":bar.value,"min":bar.min_value,"max":bar.max_value,"page":bar.page}
+                break
+            ancestor=ancestor.get_parent()
+        for node in studio_animation_inventory.find_children("*","Button",true,false):
+            var button:=node as Button
+            var action: String=str(button.get_meta("m06_native_action",""))
+            if not action.is_empty():
+                buttons[action]={"visible":_logistic_control_rect(button),"full":_guard_control_full_rect(button)}
+    var body:=model_root.get_node("Body") as Node3D
+    var wake:=model_root.get_node("WaterFX/Wake") as Node3D
+    var foam:=model_root.get_node("WaterFX/Disturbance") as Node3D
+    var impact:=model_root.get_node("Body/Damage/Impact") as Node3D
+    var smoke:=model_root.get_node("Body/Damage/Smoke") as Node3D
+    var fire:=model_root.get_node("Body/Damage/Fire") as Node3D
+    return {"role":_role,"revision":M06PreviewArt.REVISION,
+        "actor":str(model_root.get_instance_id()),"native_viewport":model_root.get_parent()==preview,
+        "selector":role_picker.selected,"same_selector":role_picker.selected==P06Models.ROLES.find("submarine"),
+        "lod":int(model_root.get_meta("m06_lod",0)),"faction":int(model_root.get_meta("m06_faction",-1)),
+        "stage":int(model_root.get_meta("m06_damage",0)),"playing":_m06_tween!=null and _m06_tween.is_running(),
+        "paused":_m06_tween!=null and _m06_tween.is_valid() and not _m06_tween.is_running(),"phase":_m06_phase,"active_kind":_m06_kind,
+        "playback_id":_m06_playback_id,"completed_id":_m06_completed_id,"resumes":_m06_resumes,
+        "wake":wake.is_visible_in_tree(),"foam":foam.is_visible_in_tree(),"attack":_m06_kind=="attack" and foam.is_visible_in_tree(),
+        "impact":impact.is_visible_in_tree(),"sink_y":body.position.y,
+        "depth":float(model_root.get_meta("m06_studio_depth",0.0)),"smoke":smoke.is_visible_in_tree(),"fire":fire.is_visible_in_tree(),
+        "sink_phase":float(model_root.get_meta("m06_studio_sink_phase",0.0)),
+        "holder":holder_rect,"buttons":buttons,"scroll":scroll_rect,"scrollbar":scrollbar,"tab":studio_active_tab,
+        "last":{"serial":_m06_serial,"action":_m06_last}}
+
+func _m06_web_tick(delta: float) -> void:
+    if not OS.has_feature("web"):
+        return
+    var active: bool=_role=="submarine" and category_picker!=null and category_picker.selected==0 and M06PreviewArt.has_model(model_root)
+    if not active:
+        if _m06_web_active:
+            JavaScriptBridge.eval("delete window.__tarvokaM06Entry",true)
+        _m06_web_active=false
+        _m06_web_elapsed=0.0
+        return
+    _m06_web_elapsed+=maxf(0.0,delta)
+    if _m06_web_active and _m06_web_elapsed<0.08:
+        return
+    _m06_web_active=true
+    _m06_web_elapsed=0.0
+    JavaScriptBridge.eval("window.__tarvokaM06Entry="+JSON.stringify(_m06_web_snapshot()),true)
