@@ -17,7 +17,7 @@ case "${1:-}" in
       grep -F 'PASS SFX baked resources:' /tmp/studio-pages-sfx-bake.log
       if grep -E 'SCRIPT ERROR:|ERROR:' /tmp/studio-pages-sfx-bake.log; then exit 1; fi
     fi
-    for f in test_sfx_{shared_naval,service}_studio.gd; do
+    for f in test_sfx_{shared_naval,service}_studio.gd test_sfx_naval_studio_pause.gd; do
       if test -s "/tmp/$f"; then cp "/tmp/$f" tests/; cmp "/tmp/$f" "tests/$f"; fi
     done
     if test -s /tmp/tarvoka-sfx-m02-studio.gd; then
@@ -63,6 +63,13 @@ case "${1:-}" in
       timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m06_shared_studio.gd 2>&1 | tee build/qa/m06-browser/assembled-native-studio.log
       if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m06-browser/assembled-native-studio.log; then exit 1; fi
       grep -F 'PASS M06 SHARED STUDIO' build/qa/m06-browser/assembled-native-studio.log
+    fi
+    if grep -Fq 'func _sfx_preview_pause()' scripts/ui/UnitArtStudioWeb.gd; then
+      sha256sum -c /tmp/tarvoka-sfx-evidence/naval-pause-test.sha256
+      cmp /tmp/test_sfx_naval_studio_pause.gd tests/test_sfx_naval_studio_pause.gd
+      timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_sfx_naval_studio_pause.gd 2>&1 | tee /tmp/studio-pages-sfx-naval-pause.log
+      grep -E 'Naval Studio pause SFX: checks=[1-9][0-9]* failures=0' /tmp/studio-pages-sfx-naval-pause.log
+      if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|ObjectDB instances leaked' /tmp/studio-pages-sfx-naval-pause.log; then exit 1; fi
     fi
     ;;
   pack)

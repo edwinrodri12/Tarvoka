@@ -12,6 +12,7 @@ on:
       - "tests/test_sfx_baked_bank.gd"
       - "tests/test_sfx_shared_naval_studio.gd"
       - "tests/test_sfx_m02_studio.gd"
+      - "tests/test_sfx_naval_studio_pause.gd"
       - "docs/sfx_pcm_v32_reference.json"
       - "scripts/ui/UnitArtStudioWeb.gd"
       - "scripts/ui/A01Recon*.gd"
@@ -376,6 +377,7 @@ on:
       - "tests/test_sfx_baked_bank.gd"
       - "tests/test_sfx_shared_naval_studio.gd"
       - "tests/test_sfx_m02_studio.gd"
+      - "tests/test_sfx_naval_studio_pause.gd"
       - "docs/sfx_pcm_v32_reference.json"
       - "scripts/ui/UnitArtStudioWeb.gd"
       - "scripts/ui/BattleTerrain3D.gd"
@@ -1690,10 +1692,14 @@ jobs:
             test -s hq-android-v15/tools/patch_studio_sfx_overlay.py
             cp hq-android-v15/tools/patch_studio_sfx_overlay.py /tmp/tarvoka-patch-studio-sfx.py
             cp hq-android-v15/scripts/ui/UnitArtStudioWeb.gd /tmp/tarvoka-sfx-source-inspector.gd
-            for f in test_sfx_{shared_naval,service}_studio.gd; do
+            for f in test_sfx_{shared_naval,service}_studio.gd test_sfx_naval_studio_pause.gd; do
               a=hq-android-v15/tests/$f
               if test -e "$a"; then test -s "$a"; cp "$a" "/tmp/$f"; cmp "$a" "/tmp/$f"; fi
             done
+            if grep -Fq 'func _sfx_preview_pause()' /tmp/tarvoka-sfx-source-inspector.gd; then
+              test -s /tmp/test_sfx_naval_studio_pause.gd
+              sha256sum /tmp/test_sfx_naval_studio_pause.gd > /tmp/tarvoka-sfx-evidence/naval-pause-test.sha256
+            fi
             if test -e hq-android-v15/tests/test_sfx_m02_studio.gd; then
               test -s hq-android-v15/tests/test_sfx_m02_studio.gd
               cp hq-android-v15/tests/test_sfx_m02_studio.gd /tmp/tarvoka-sfx-m02-studio.gd

@@ -17,6 +17,12 @@ def patch(base, source):
     helpers = source[source.index("func _sfx_preview_begin"):source.index("func _title")]
     if not all(name in declarations + helpers for name in ("_studio_sfx_clock", "_sfx_preview_begin", "_sfx_preview_tick", "_sfx_preview_cancel")):
         raise ValueError("Source SFX contract incomplete")
+    # New naval pause/resume requires a complete additive contract; old
+    # historical art snapshots without this feature remain supported.
+    pause_contract = ("var _studio_sfx_paused", "func _sfx_preview_pause(", "func _sfx_preview_resume(")
+    if any(name in source for name in pause_contract):
+        if not all(name in declarations + helpers for name in pause_contract):
+            raise ValueError("Source naval pause/resume SFX contract incomplete")
     anchor = 'const TankRig = preload("res://scripts/ui/TankVisualRig3D.gd")'
     base = replace_once(base, anchor, anchor + "\n" + declarations.rstrip())
     anchor = '    _construct()\n    _display_role("tank")'
