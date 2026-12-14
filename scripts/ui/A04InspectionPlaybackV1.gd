@@ -112,7 +112,7 @@ func advance(delta:float)->bool:
     # Clamp before adding: no overflow even for an unusually long frame.
     var next:float=_elapsed+minf(delta,duration-_elapsed)
     if next>=duration:
-        if not Art.pose(_actor,_rest_kind(),0.0,_stage):
+        if not _pose(_actor,_rest_kind(),_rest_phase(),_stage):
             return false
         _completed_id=_playback_id
         _kind=_rest_kind()
