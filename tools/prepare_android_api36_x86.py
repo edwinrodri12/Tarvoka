@@ -70,8 +70,8 @@ def bridge_activity(raw):
 		}''')
     need(text.count("GodotApp.super.onBackPressed();")==1 and
          text.count("super.onCreate(savedInstanceState);")==1,"Unexpected bridge dispatch count")
-    # Focus-bound Android 16 policy. The runtime guard checks actual insets,
-    # not this request. Do not change dispatch or layout, and never poll.
+    # Isolated layout experiment: preserve the successful Back policy, and
+    # constrain the content root using live system/cutout insets. No polling.
     need(text.rstrip().endswith("}") and "onWindowFocusChanged(" not in text,
          "Unexpected activity focus implementation")
     focus_override = '''
@@ -88,12 +88,89 @@ def bridge_activity(raw):
                     controller.hide(android.view.WindowInsets.Type.statusBars());
                     controller.show(android.view.WindowInsets.Type.navigationBars());
                     Log.i("TARVOKA_NAV_VISIBLE_LAB", "requested status-hidden navigation-visible");
+                    attachSafeContentLab();
                 }
             });
         }
     }
 '''
-    text = text.rstrip()[:-1] + focus_override + "}\n"
+    safe_content = '''
+    private android.view.ViewGroup labRoot;
+    private int labLeft, labTop, labRight, labBottom;
+    private String labLastReceipt = "";
+    private final android.view.ViewTreeObserver.OnGlobalLayoutListener labLayout =
+            new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+                @Override public void onGlobalLayout() { updateSafeContentLab(); }
+            };
+
+    private void attachSafeContentLab() {
+        android.view.View candidate = findViewById(android.R.id.content);
+        if (!(candidate instanceof android.view.ViewGroup)) {
+            Log.e("TARVOKA_SAFE_CONTENT_LAB", "missing content root");
+            return;
+        }
+        if (labRoot != candidate) {
+            detachSafeContentLab();
+            labRoot = (android.view.ViewGroup) candidate;
+            labLeft = labRoot.getPaddingLeft();
+            labTop = labRoot.getPaddingTop();
+            labRight = labRoot.getPaddingRight();
+            labBottom = labRoot.getPaddingBottom();
+            labRoot.getViewTreeObserver().addOnGlobalLayoutListener(labLayout);
+        }
+        labRoot.requestApplyInsets();
+        updateSafeContentLab();
+    }
+
+    private void updateSafeContentLab() {
+        if (Build.VERSION.SDK_INT < 36 || labRoot == null || isFinishing() || isDestroyed()) return;
+        android.view.WindowInsets insets = labRoot.getRootWindowInsets();
+        if (insets == null || !insets.isVisible(android.view.WindowInsets.Type.navigationBars())) return;
+        if (labRoot.getWidth() <= 0 || labRoot.getHeight() <= 0) return;
+        android.graphics.Insets reserved = insets.getInsets(
+                android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
+        android.graphics.Rect bounds = getWindowManager().getCurrentWindowMetrics().getBounds();
+        int[] at = new int[2];
+        labRoot.getLocationOnScreen(at);
+        int left = Math.max(labLeft, bounds.left + reserved.left - at[0]);
+        int top = Math.max(labTop, bounds.top + reserved.top - at[1]);
+        int right = Math.max(labRight, at[0] + labRoot.getWidth() - bounds.right + reserved.right);
+        int bottom = Math.max(labBottom, at[1] + labRoot.getHeight() - bounds.bottom + reserved.bottom);
+        if (left + right >= labRoot.getWidth() || top + bottom >= labRoot.getHeight()) {
+            Log.e("TARVOKA_SAFE_CONTENT_LAB", "invalid content geometry");
+            return;
+        }
+        if (labRoot.getPaddingLeft()!=left || labRoot.getPaddingTop()!=top ||
+                labRoot.getPaddingRight()!=right || labRoot.getPaddingBottom()!=bottom) {
+            labRoot.setPadding(left,top,right,bottom);
+            labRoot.setClipToPadding(true);
+        }
+        String value = "root=" + at[0] + "," + at[1] + "," + labRoot.getWidth() + "," + labRoot.getHeight() +
+                " insets=" + reserved.left + "," + reserved.top + "," + reserved.right + "," + reserved.bottom +
+                " padding=" + left + "," + top + "," + right + "," + bottom +
+                " children=" + labRoot.getChildCount();
+        if (!value.equals(labLastReceipt)) {
+            labLastReceipt=value;
+            Log.i("TARVOKA_SAFE_CONTENT_LAB", value);
+        }
+    }
+
+    private void detachSafeContentLab() {
+        if (labRoot != null && labRoot.getViewTreeObserver().isAlive()) {
+            labRoot.getViewTreeObserver().removeOnGlobalLayoutListener(labLayout);
+        }
+        labRoot = null;
+        labLastReceipt = "";
+    }
+
+    @Override protected void onDestroy() {
+        detachSafeContentLab();
+        super.onDestroy();
+    }
+'''
+    need("onDestroy(" not in text and "TARVOKA_SAFE_CONTENT_LAB" not in text,
+         "Unexpected existing content lifecycle")
+    text = text.rstrip()[:-1] + focus_override + safe_content + "}\n"
     need(text.count("GodotApp.super.onBackPressed();")==1 and
          text.count("controller.show(android.view.WindowInsets.Type.navigationBars());")==1,
          "Unexpected navigation bridge count")
@@ -153,6 +230,7 @@ def prepare(project, template):
     return {"scope": "api36_x86_behavior_only", "package": PACKAGE, "target_sdk": 36,
             "native": native, "activity_back_dispatcher_bridge": True,
             "navigation_visibility_experiment": "api36_status_hidden_navigation_visible",
+            "safe_content_experiment": "dynamic_window_insets_root_padding",
             "activity_original_sha256":sha(raw_activity),"activity_patched_sha256":sha(activity.read_bytes()), "arm64_certified": False, "production_approved": False}
 
 
