@@ -82,7 +82,7 @@ def education_button(xml):
             "Education button outside expected screen")
     return [(l+r)//2,(t+b)//2]
 
-def settle_immersive_education(p):
+def settle_immersive_education(p, hide_status, hide_navigation, prefix):
     """Acknowledge a visible system education dialog on this disposable emulator.
     No setting overrides, coordinate guessing, foreign dialogs or Back fallback.
     """
@@ -92,19 +92,19 @@ def settle_immersive_education(p):
         if overlay_focused(displays):
             require(pid() == p, "Control PID changed before education")
             result["observed"] = True
-            save("education-before-displays.txt", displays)
-            screen("education-before.png")
+            save(prefix + "-before-displays.txt", displays)
+            screen(prefix + "-before.png")
             remote = "/data/local/tmp/tarvoka-edge-education.xml"
             adb("shell", "uiautomator", "dump", remote)
             xml = adb("shell", "cat", remote)
-            save("education.xml", xml)
+            save(prefix + "-xml", xml)
             adb("shell", "rm", "-f", remote)
             point = education_button(xml)
             require(overlay_focused(adb("shell", "dumpsys", "window", "displays")) and pid() == p,
                     "Education focus or PID changed before touch")
             adb("shell", "input", "tap", *map(str,point))
             result.update(tap_count=1, point=point)
-            save("education-action.json", json.dumps(result, indent=2) + "\n")
+            save(prefix + "-action.json", json.dumps(result, indent=2) + "\n")
             break
         try:
             verify_focus(adb("shell", "dumpsys", "activity", "activities"), displays)
@@ -114,7 +114,7 @@ def settle_immersive_education(p):
             if overlay_focused(again):
                 continue
             verify_focus(adb("shell", "dumpsys", "activity", "activities"), again)
-            verify_bars(again, True)
+            verify_bars(again, hide_status, hide_navigation)
             require(pid() == p, "Control PID changed")
             return result
         except RuntimeError:
@@ -123,10 +123,10 @@ def settle_immersive_education(p):
     for attempt in range(10):
         time.sleep(1)
         try:
-            after = focus("education-after")
-            verify_bars(after, True)
+            after = focus(prefix + "-after")
+            verify_bars(after, hide_status, hide_navigation)
             require(pid() == p, "Control PID changed after education")
-            screen("education-after.png")
+            screen(prefix + "-after.png")
             return result
         except RuntimeError:
             continue
@@ -142,11 +142,13 @@ def right_region(w):
             "Exact right-edge swipe not in system gesture region")
     return [l, t, r, b]
 
-def verify_bars(w, immersive):
+def verify_bars(w, hide_status, hide_navigation=None):
+    if hide_navigation is None:
+        hide_navigation = hide_status
     states = {}
-    for kind in ("statusBars", "navigationBars"):
+    for kind, hidden in (("statusBars", hide_status), ("navigationBars", hide_navigation)):
         values = set(re.findall(r"type=" + kind + r"\b[^\n]*?visible=(true|false)\b", w))
-        require(values == {"false" if immersive else "true"},
+        require(values == {"false" if hidden else "true"},
                 "Missing, ambiguous or unexpected system bar visibility: " + kind)
         states[kind] = next(iter(values))
     return states
@@ -163,28 +165,36 @@ def messages(log, p):
     prefix = re.compile(r"^I/" + TAG + r"\s*\(\s*" + p + r"\):\s*(.*)$")
     return [m.group(1) for row in log.splitlines() if (m := prefix.fullmatch(row))]
 
-def trial(immersive):
-    name = "immersive" if immersive else "normal"
+MODES = {
+    "normal": (False, False),
+    "status-hidden": (True, False),
+    "navigation-hidden": (False, True),
+    "immersive": (True, True),
+}
+
+
+def trial(name):
+    hide_status, hide_navigation = MODES[name]
     p = None
     result = {"mode": name, "swipe": list(map(int, SWIPE)), "valid": False}
     try:
         save(name + "-launch.txt", adb("shell", "am", "start", "-W", "-S",
-             "-n", COMPONENT, "--ez", "immersive", str(immersive).lower()))
+             "-n", COMPONENT, "--es", "bar_mode", name))
         time.sleep(3)
         p = pid()
         result["pid"] = p
-        if immersive:
-            result["education"] = settle_immersive_education(p)
+        if hide_status or hide_navigation:
+            result["education"] = settle_immersive_education(p, hide_status, hide_navigation, name + "-education")
         before = logs(p)
         save(name + "-before-log.txt", before)
-        expected = "ready immersive=" + str(immersive).lower()
+        expected = "ready mode=" + name
         baseline = messages(before, p)
         require(baseline and all(x == expected for x in baseline), "Unexpected control baseline")
         result["ready_records"] = len(baseline)
         before_sha = screen(name + "-before.png")
         displays = focus(name + "-before")
         result["right_region"] = right_region(displays)
-        result["bars"] = verify_bars(displays, immersive)
+        result["bars"] = verify_bars(displays, hide_status, hide_navigation)
         require(pid() == p, "PID changed before swipe")
         adb("shell", "input", "touchscreen", "swipe", *SWIPE)
         time.sleep(2)
@@ -229,24 +239,22 @@ def main():
     installed = adb("install", "lab/control.apk")
     save("install.txt", installed)
     require("Success" in installed.splitlines(), "Lab install failed")
-    normal = trial(False)
-    immersive = trial(True)
-    # Classification is diagnostic only; never promote this to game approval.
-    if not normal["valid"] or not immersive["valid"]:
-        verdict = "INVALID_CONTROL"
-    elif not normal["exact_sequence"]:
-        verdict = "NORMAL_CONTROL_NOT_DELIVERED"
-    elif not immersive["exact_sequence"]:
-        verdict = "IMMERSIVE_CONTROL_NOT_DELIVERED"
-    else:
-        verdict = "BOTH_PLATFORM_CALLBACKS_DELIVERED"
-    receipt = {"schema": 1, "game_installed": False, "game_certified": False,
-               "hardware_certified": False, "verdict": verdict,
+    trials = {name: trial(name) for name in MODES}
+    # This is a diagnostic matrix, not a release gate. A missing or ambiguous
+    # observation is INVALID, and no delivery is NEVER classified as delivery.
+    states = {name: ("INVALID" if not row["valid"] else
+                     "DELIVERED" if row["exact_sequence"] else
+                     "NOT_DELIVERED" if not row["events"] else "PARTIAL_OR_UNEXPECTED")
+              for name, row in trials.items()}
+    valid_matrix = all(v in ("DELIVERED", "NOT_DELIVERED") for v in states.values()) and states["normal"] == "DELIVERED"
+    receipt = {"schema": 2, "scope": "native_bar_visibility_diagnostic_only",
+               "game_installed": False, "game_certified": False,
+               "hardware_certified": False, "matrix_valid": valid_matrix,
                "immersive_education_method": "visible_system_dialog_only",
-               "normal": normal, "immersive": immersive}
+               "delivery_by_mode": states, "trials": trials}
     save("result.json", json.dumps(receipt, indent=2) + "\n")
     print(json.dumps(receipt, indent=2))
-    return 0 if verdict == "BOTH_PLATFORM_CALLBACKS_DELIVERED" else 1
+    return 0 if valid_matrix else 1
 
 def self_test():
     # Exact structure observed in archived API36 game focus receipts.
@@ -289,7 +297,13 @@ def self_test():
     rejected(lambda: education_button(xml.replace("clickable=\"true\"", "clickable=\"false\"")))
     rejected(lambda: education_button(xml.replace("[1566,455][1760,588]", "[0,0][2300,1100]")))
     rejected(lambda: education_button(xml.replace("</hierarchy>", xml[11:-12] + "</hierarchy>")))
-    print("PASS strict focus, inset, bar and education fixtures")
+    for name, (status_hidden, navigation_hidden) in MODES.items():
+        b = ("type=statusBars frame=[0,0][2280,66] visible=" + str(not status_hidden).lower() + "\n"
+             "type=navigationBars frame=[0,1014][2280,1080] visible=" + str(not navigation_hidden).lower() + "\n")
+        verify_bars(b, status_hidden, navigation_hidden)
+        rejected(lambda: verify_bars(b, not status_hidden, navigation_hidden))
+        rejected(lambda: verify_bars(b, status_hidden, not navigation_hidden))
+    print("PASS strict focus, inset, four bar modes and education fixtures")
 
 if __name__ == "__main__":
     raise SystemExit(main())
