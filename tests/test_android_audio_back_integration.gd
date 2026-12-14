@@ -3,7 +3,7 @@ extends SceneTree
 const Profile=preload("res://tests/helpers/ExternalQaProfile.gd")
 const Prefs=preload("res://scripts/audio/AudioPreferences.gd")
 const Director=preload("res://scripts/audio/AudioDirector.gd")
-const Panel=preload("res://scripts/audio/AudioSettingsPanel.gd")
+const AudioPanelScript=preload("res://scripts/audio/AudioSettingsPanel.gd")
 const Hints=preload("res://scripts/core/TacticalHints.gd")
 const Codec=preload("res://scripts/core/SaveCodec.gd")
 const Session=preload("res://scripts/core/BattleSession.gd")
@@ -63,7 +63,7 @@ func _run() -> void:
         return
     settings.category_buttons[4].pressed.emit()
     await settle()
-    var panel: Panel=settings.audio_panel as Panel
+    var panel: AudioPanelScript=settings.audio_panel as AudioPanelScript
     if panel==null or not panel.is_visible_in_tree():
         push_error("Live audio panel missing")
         quit(1)
