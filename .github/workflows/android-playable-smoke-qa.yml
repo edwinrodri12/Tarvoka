@@ -21,6 +21,8 @@ on:
       - 'tools/qa/check_android_menu_tap.py'
       - 'tools/qa/test_android_lifecycle_trace_integrity.py'
       - 'tools/qa/android_source_manifest.py'
+      - 'tools/qa/android_partial_audit.sh'
+      - 'tools/qa/test_android_partial_audit_host.py'
       - 'tools/qa/test_android_source_manifest.py'
       - 'tools/qa/test_android_qa_focus.py'
       - 'tools/qa/test_check_android_menu_tap.py'
@@ -162,6 +164,8 @@ jobs:
           python3 tools/qa/test_check_android_menu_identity.py
           python3 tools/qa/test_check_android_menu_hud_clear.py
           python3 tools/qa/test_release_audio_lifecycle_contract.py
+          bash -n tools/qa/android_partial_audit.sh
+          python3 tools/qa/test_android_partial_audit_host.py
           python3 tools/qa/test_android_active_battle_host.py
           python3 tools/qa/test_audit_android_active_battle.py
           python3 tools/qa/test_android_battle_network.py
@@ -408,6 +412,7 @@ jobs:
 
   audit-evidence:
     needs: [build-once, audit-menu-evidence, active-battle, pending-orders]
+    if: ${{ always() && needs.build-once.result == 'success' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     steps:
@@ -422,55 +427,39 @@ jobs:
           name: playable-lifecycle-one-apk
           path: archive/apk
       - uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           name: playable-active-battle-evidence-normal
           path: archive/active-normal
       - uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           name: playable-active-battle-evidence-offline
           path: archive/active-offline
       - uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           name: playable-pending-order-evidence
           path: archive/pending
       - uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           name: playable-pending-native-back-evidence
           path: archive/pending-back
       - uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           name: playable-lifecycle-menu-audit
-          path: evidence
-      - name: Verify successful menu audit handoff and independently replay battle evidence
-        run: |
-          set -euo pipefail
-          python -m pip install Pillow==11.3.0
-          python - <<'PY'
-          import hashlib, json, subprocess
-          from pathlib import Path
-          root = Path("evidence")
-          expected = {"replay.json"} | {f"{mode}-menu-{kind}.json" for mode in ("normal", "offline") for kind in ("identity", "hud-clear", "taps")}
-          if {p.name for p in root.iterdir()} != expected:
-              raise SystemExit("Menu audit handoff inventory mismatch")
-          reports = {name: json.loads((root/name).read_text()) for name in expected}
-          if any(report.get("status") != "PASS" for report in reports.values()):
-              raise SystemExit("Unsuccessful menu audit handoff")
-          replay = reports["replay.json"]
-          apk = Path("archive/apk/TARVOKA-playable-emulator-qa.apk")
-          checkout = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-          if replay["checkout"] != checkout or replay["apk_sha256"] != hashlib.sha256(apk.read_bytes()).hexdigest():
-              raise SystemExit("Menu audit handoff belongs to a different build")
-          PY
-          for mode in normal offline; do
-            python tools/qa/audit_android_active_battle.py "$(git rev-parse HEAD)" archive/apk "archive/active-$mode" --network-mode "$mode" --require-terminal | tee "evidence/active-battle-$mode.json"
-          done
-          (cd archive/apk && sha256sum --check pending-reference.sha256)
-          for name in source_commit.txt main-source.sha256 apk.sha256 pending-reference.sha256 pending-reference.json; do
-            cmp "archive/apk/$name" "archive/pending/$name"
-            cmp "archive/apk/$name" "archive/pending-back/$name"
-          done
-          python tools/qa/audit_android_pending_order.py archive/apk/TARVOKA-playable-emulator-qa.apk archive/apk/pending-reference.json archive/pending/android --require-trace | tee evidence/pending-orders.json
-          python tools/qa/audit_android_pending_order.py archive/apk/TARVOKA-playable-emulator-qa.apk archive/apk/pending-reference.json archive/pending-back/android --cancel-with-back --require-trace | tee evidence/pending-native-back.json
+          path: archive/menu-audit
+      - name: Independently audit all available evidence without passing failed runtime jobs
+        shell: bash
+        env:
+          TARVOKA_QA_SETTINGS_LAYOUT: audio-v1
+          BUILD_RESULT: ${{ needs.build-once.result }}
+          MENU_RESULT: ${{ needs.audit-menu-evidence.result }}
+          ACTIVE_RESULT: ${{ needs.active-battle.result }}
+          PENDING_RESULT: ${{ needs.pending-orders.result }}
+        run: bash tools/qa/android_partial_audit.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

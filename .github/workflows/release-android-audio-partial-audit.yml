@@ -1,0 +1,35 @@
+name: TARVOKA partial archive audit audio profile compatibility
+on:
+  push:
+    branches: ['qa/release-android-audio-partial-audit-20261213']
+permissions:
+  contents: read
+jobs:
+  partial-audit-host:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test partial evidence replay contracts without another emulator
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir evidence
+          git rev-parse HEAD > evidence/source_commit.txt
+          bash -n tools/qa/android_partial_audit.sh
+          python3 tools/qa/test_android_partial_audit_host.py 2>&1 | tee evidence/partial-audit.log
+          python3 tools/qa/test_release_audio_lifecycle_contract.py 2>&1 | tee evidence/audio-contract.log
+          python3 tools/qa/test_android_source_manifest.py 2>&1 | tee evidence/source-contract.log
+          python3 tools/qa/android_source_manifest.py write evidence/sources.sha256
+          python3 tools/qa/android_source_manifest.py verify evidence/sources.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: partial-archive-audio-contract-evidence
+          path: evidence/
+          retention-days: 14

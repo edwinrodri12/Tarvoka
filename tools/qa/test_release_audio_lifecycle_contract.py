@@ -26,7 +26,8 @@ EXACT = {
     "tools/qa/test_check_android_menu_identity.py",
     "tools/qa/check_android_menu_hud_clear.py",
     "tools/qa/test_check_android_menu_hud_clear.py",
-    "tools/qa/test_release_audio_lifecycle_contract.py", WORKFLOW,
+    "tools/qa/test_release_audio_lifecycle_contract.py",
+    "tools/qa/android_partial_audit.sh", "tools/qa/test_android_partial_audit_host.py", WORKFLOW,
 }
 
 
@@ -88,6 +89,15 @@ class IntegrationContract(unittest.TestCase):
         self.assertEqual(self.lines.count(assignment), 1)
         self.assertIn(receipt, self.lines)
         self.assertLess(self.source.index(assignment), self.source.index("--export-debug Android"))
+
+    def test_partial_audit_preserves_runtime_failure_and_audio_profile(self):
+        block = self.source.split("  audit-evidence:", 1)[1].split("\n  active-battle:", 1)[0]
+        self.assertIn("always() && needs.build-once.result == 'success'", block)
+        self.assertIn("TARVOKA_QA_SETTINGS_LAYOUT: audio-v1", block)
+        self.assertIn("ACTIVE_RESULT: ${{ needs.active-battle.result }}", block)
+        self.assertIn("PENDING_RESULT: ${{ needs.pending-orders.result }}", block)
+        self.assertIn("run: bash tools/qa/android_partial_audit.sh", block)
+        self.assertIn("python3 tools/qa/test_android_partial_audit_host.py", self.lines)
 
     def test_fixture_runs_before_apk_export(self):
         check = "python3 tools/qa/test_release_audio_lifecycle_contract.py"
