@@ -94,12 +94,18 @@ def settle_install(out,expected_sdk='33'):
     return startup_proof.settle_install(out,qa.PKG,qa.adb,qa.string,time.sleep,expected_sdk)
 
 
-def run(apk,reference,out,*,cancel_with_back=False,edge=False,expected_sdk="33",safe_layout_proof=False):
+def run(apk,reference,out,*,cancel_with_back=False,edge=False,expected_sdk="33",safe_layout_proof=False,home_visual_reference=None):
     qa.require(not safe_layout_proof or (edge and cancel_with_back and expected_sdk=="36"),"Safe layout proof requires explicit API36 edge mode")
     qa.require(expected_sdk in ("33","36"),"Invalid expected QA SDK")
     qa.require(not edge or expected_sdk=="36","Edge trial requires exact API36 opt-in")
     action_contract=back_action.contract(len(POINTS),cancel_with_back,edge=edge)
     ref=load_reference(reference)
+    home_guard=None
+    home_visual=None
+    if home_visual_reference is not None:
+        qa.require(edge and expected_sdk=="36" and safe_layout_proof,"Safe home proof requires exact API36 safe-layout edge trial")
+        import android_safe_home_visual as home_guard
+        home_visual=home_guard.reference(home_visual_reference)
     out.mkdir(parents=True,exist_ok=False)
     qemu=[qa.string("shell","getprop",p) for p in ("ro.kernel.qemu","ro.boot.qemu")]
     abis=qa.string("shell","getprop","ro.product.cpu.abilist")
@@ -149,6 +155,9 @@ def run(apk,reference,out,*,cancel_with_back=False,edge=False,expected_sdk="33",
             (out/(name+"-before.png")).write_bytes(qa.adb("exec-out","screencap","-p"))
             with Image.open(out/(name+"-before.png")) as im:
                 qa.require(im.size==(2280,1080),"Unexpected tap viewport")
+            if home_guard is not None and name in home_guard.NAMES:
+                home_guard.capture(out,name,home_visual,(out/(name+"-before.png")).read_bytes(),
+                                   observed_bars["navigationBars"]["rect"][1],action["physical"])
             if cancel_with_back:
                 dispatch_focus=qa.focus(pid,out/f"focus-tap-{name}-dispatch.json")
                 back_action.require_foreground(dispatch_focus,component)
@@ -281,9 +290,10 @@ def main():
     mode.add_argument("--cancel-with-edge",action="store_true",help="One exact system edge swipe on isolated API36 emulator")
     p.add_argument("--expected-sdk",choices=("33","36"),default="33")
     p.add_argument("--safe-layout-proof",action="store_true",help="Require sampled real HUD geometry at tactical action boundaries")
+    p.add_argument("--home-visual-reference",type=Path,help="Pinned original home archive for opt-in actual visual gate")
     args=p.parse_args()
     try:
-        run(args.apk,args.reference,args.out,cancel_with_back=args.cancel_with_back or args.cancel_with_edge,edge=args.cancel_with_edge,expected_sdk=args.expected_sdk,safe_layout_proof=args.safe_layout_proof)
+        run(args.apk,args.reference,args.out,cancel_with_back=args.cancel_with_back or args.cancel_with_edge,edge=args.cancel_with_edge,expected_sdk=args.expected_sdk,safe_layout_proof=args.safe_layout_proof,home_visual_reference=args.home_visual_reference)
     except (OSError,ValueError,RuntimeError,subprocess.SubprocessError,KeyError,TypeError) as exc:
         p.exit(1,"Pending-order trial failed: "+str(exc)+"\n")
 
