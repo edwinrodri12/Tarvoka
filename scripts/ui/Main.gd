@@ -944,6 +944,7 @@ func _ready() -> void:
     objectives_panel = ObjectivesPanel.new()
     add_child(objectives_panel)
     objectives_panel.close_requested.connect(_close_objectives_radar)
+    objectives_panel.visibility_changed.connect(_on_safe_partial_visibility)
     objectives_panel.locate_site_requested.connect(_locate_objective_site)
     objectives_panel.locate_unit_requested.connect(_locate_objective_unit)
 
@@ -956,6 +957,7 @@ func _ready() -> void:
     results_panel = ResultsPanel.new()
     add_child(results_panel)
     results_panel.map_requested.connect(_close_results_screen)
+    results_panel.visibility_changed.connect(_on_safe_partial_visibility)
     results_panel.new_battle_requested.connect(_results_new_battle)
     results_panel.home_requested.connect(_results_to_home)
 
@@ -1854,7 +1856,7 @@ func _battle_summary_key()->int:
 func _process(_delta: float) -> void:
     if board == null or status_label == null or unit_label == null:
         return
-    if OS.has_feature("android") and is_instance_valid(main_layout) and (not main_layout.visible or (is_instance_valid(command_menu) and command_menu.is_visible_in_tree())):
+    if OS.has_feature("android") and is_instance_valid(main_layout) and (not main_layout.visible or (is_instance_valid(command_menu) and command_menu.is_visible_in_tree()) or _has_visible_safe_partial()):
         _menu_safe_poll_remaining -= _delta
         if _menu_safe_poll_remaining <= 0.0:
             _menu_safe_poll_remaining = 0.25
@@ -2654,6 +2656,24 @@ func _on_safe_command_visibility() -> void:
     if _menu_safe_viewport.has_area():
         call_deferred("_apply_cached_safe_menus")
 
+func _safe_partial_screens() -> Array:
+    return [objectives_panel,results_panel]
+
+func _has_visible_safe_partial() -> bool:
+    if not is_instance_valid(main_layout) or not main_layout.visible:
+        return false
+    for panel in _safe_partial_screens():
+        if is_instance_valid(panel) and panel.is_visible_in_tree():
+            return true
+    return false
+
+func _on_safe_partial_visibility() -> void:
+    if not _has_visible_safe_partial():
+        return
+    _menu_safe_poll_remaining = 0.0
+    if _menu_safe_viewport.has_area():
+        call_deferred("_apply_cached_safe_menus")
+
 func _safe_content_screens() -> Array:
     var screens: Array = _opaque_navigation_screens()
     # Do not classify command center as an opaque navigation screen:
@@ -2672,6 +2692,12 @@ func _apply_cached_safe_menus() -> bool:
             found = true
             if not MenuSafeLayout.apply(screen,_menu_safe_viewport):
                 valid = false
+    if is_instance_valid(main_layout) and main_layout.visible:
+        for panel in _safe_partial_screens():
+            if is_instance_valid(panel) and panel.is_visible_in_tree():
+                found = true
+                if not panel.apply_safe_viewport_rect(_menu_safe_viewport):
+                    valid = false
     return found and valid
 
 func clear_safe_menu_viewport_rect() -> void:
@@ -2681,6 +2707,9 @@ func clear_safe_menu_viewport_rect() -> void:
             MenuSafeLayout.clear(screen)
     if is_instance_valid(command_menu):
         MenuSafeLayout.clear(command_menu)
+    for panel in _safe_partial_screens():
+        if is_instance_valid(panel):
+            panel.clear_safe_viewport_rect()
 
 func _sync_tactical_layout_visibility() -> void:
     if not is_instance_valid(main_layout):
