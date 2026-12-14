@@ -10,6 +10,7 @@ from pathlib import Path
 from PIL import Image, ImageStat
 
 STAGES = ("launch", "resume", "relaunch")
+QA_VIEWPORT = (2280, 1080)
 
 
 def require(ok, message):
@@ -17,9 +18,11 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def inspect(path):
+def inspect(path, expected_size=None):
     with Image.open(path) as image:
         require(image.format == "PNG", "Expected PNG capture: " + path.name)
+        require(expected_size is None or image.size == expected_size,
+                "Unexpected pinned QA viewport: " + path.name)
         rgb = image.convert("RGB")
     width, height = rgb.size
     require(width > height and width >= 640 and height >= 360,
@@ -55,7 +58,7 @@ def inspect(path):
 
 def await_surface(directory, stage, expected_pid, capture, current_pid,
                   sleep=time.sleep, monotonic=time.monotonic,
-                  timeout=120, interval=5, consecutive=2):
+                  timeout=120, interval=5, consecutive=2, expected_size=None):
     """Bounded evidence collection; never restart or accept splash/black frames."""
     require(stage in STAGES, "Unknown lifecycle stage")
     require(str(expected_pid).isdigit(), "Invalid expected PID")
@@ -79,9 +82,10 @@ def await_surface(directory, stage, expected_pid, capture, current_pid,
             capture(path)
             require(current_pid() == str(expected_pid), "Process changed during capture: " + stage)
             elapsed = round(monotonic() - start, 3)
-            row = {"attempt": attempt, "elapsed_seconds": elapsed, "file": path.name}
+            row = {"attempt": attempt, "elapsed_seconds": elapsed, "file": path.name,
+                   "pid": str(expected_pid), "capture_sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
             try:
-                evidence = inspect(path)
+                evidence = inspect(path, expected_size)
             except (OSError, ValueError, RuntimeError) as error:
                 streak = 0
                 previous_size = None
@@ -119,8 +123,8 @@ def adb_pid(package):
                                    text=True, timeout=10).strip()
 
 
-def check_frames(directory):
-    frames = {stage: inspect(directory / (stage + ".png")) for stage in STAGES}
+def check_frames(directory, expected_size=None):
+    frames = {stage: inspect(directory / (stage + ".png"), expected_size) for stage in STAGES}
     sizes = {(row["width"], row["height"]) for row in frames.values()}
     require(len(sizes) == 1, "Unexpected viewport change during lifecycle")
     return {"schema": 1, "status": "PASS", "frames": frames,
@@ -140,14 +144,14 @@ def main():
             parser.error("--wait-stage requires --package and --pid")
         try:
             await_surface(args.directory, args.wait_stage, args.pid, adb_capture,
-                          lambda: adb_pid(args.package))
+                          lambda: adb_pid(args.package), expected_size=QA_VIEWPORT)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
             parser.exit(1, "Android surface readiness failed: " + str(error) + "\n")
         return
     report = args.directory / "frame-receipt.json"
     report.unlink(missing_ok=True)
     try:
-        receipt = check_frames(args.directory)
+        receipt = check_frames(args.directory, QA_VIEWPORT)
         report.write_text(json.dumps(receipt, indent=2) + "\n")
     except (OSError, ValueError, RuntimeError) as error:
         parser.exit(1, "Android frame evidence failed: " + str(error) + "\n")

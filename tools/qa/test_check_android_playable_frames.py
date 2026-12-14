@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 from PIL import Image, ImageDraw
-from check_android_playable_frames import STAGES, await_surface, check_frames, inspect
+from check_android_playable_frames import QA_VIEWPORT, STAGES, await_surface, check_frames, inspect
 
 
 class FrameFixtures(unittest.TestCase):
@@ -94,7 +94,7 @@ class FrameFixtures(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "edges or mostly black"):
             inspect(path)
 
-    def readiness(self, images, pids=None, timeout=20):
+    def readiness(self, images, pids=None, timeout=20, expected_size=None):
         clock = [0.0]
         frames = iter(images)
         calls = iter(pids) if pids is not None else None
@@ -109,7 +109,8 @@ class FrameFixtures(unittest.TestCase):
             clock[0] += seconds
 
         await_surface(self.root, "resume", "42", capture, pid,
-                      sleep=sleep, monotonic=lambda: clock[0], timeout=timeout)
+                      sleep=sleep, monotonic=lambda: clock[0], timeout=timeout,
+                      expected_size=expected_size)
 
     def test_waits_for_two_consecutive_full_frames(self):
         black = Image.new("RGB", (960, 540), "black")
@@ -141,6 +142,26 @@ class FrameFixtures(unittest.TestCase):
         import json
         trace = json.loads((self.root / "resume-readiness.json").read_text())
         self.assertEqual([r["consecutive"] for r in trace["samples"]], [1, 1, 2])
+
+    def test_pinned_viewport_rejects_otherwise_ready_wrong_size(self):
+        import json
+        wrong = self.patterned()
+        good = self.patterned(QA_VIEWPORT)
+        self.readiness([wrong, good, wrong, good, good], expected_size=QA_VIEWPORT)
+        rows = json.loads((self.root / "resume-readiness.json").read_text())["samples"]
+        self.assertEqual([r["status"] for r in rows], ["REJECT", "READY", "REJECT", "READY", "READY"])
+        self.assertIn("pinned QA viewport", rows[0]["reason"])
+        self.assertEqual(rows[-1]["evidence"]["width"], QA_VIEWPORT[0])
+        self.assertEqual(rows[-1]["evidence"]["height"], QA_VIEWPORT[1])
+
+    def test_pinned_viewport_never_accepts_stable_wrong_size(self):
+        with self.assertRaisesRegex(ValueError, "within bound"):
+            self.readiness([self.patterned()] * 5, expected_size=QA_VIEWPORT)
+        self.assertFalse((self.root / "resume.png").exists())
+        for stage in STAGES:
+            self.patterned().save(self.root / (stage + ".png"))
+        with self.assertRaisesRegex(ValueError, "pinned QA viewport"):
+            check_frames(self.root, QA_VIEWPORT)
 
     def test_portrait_and_small(self):
         for size in ((540, 960), (320, 180)):

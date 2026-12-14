@@ -18,8 +18,8 @@ pkg=com.edwinrodri12.tarvoka.playableqa
 case "$*" in
   'shell getprop ro.kernel.qemu') [[ "$QA_MODE" != physical ]] && echo 1 || echo 0 ;;
   'shell getprop ro.boot.qemu') echo 0 ;;
-  'shell getprop ro.product.cpu.abilist') echo x86_64 ;;
-  'shell getprop ro.build.version.sdk') echo 33 ;;
+  'shell getprop ro.product.cpu.abilist') if [[ "$QA_MODE" == wrong_abi ]]; then echo not_x86_64; else echo x86_64; fi ;;
+  'shell getprop ro.build.version.sdk') if [[ "$QA_MODE" == wrong_sdk ]]; then echo 34; else echo 33; fi ;;
   'shell pm list packages '*) if [[ "$QA_MODE" == preinstalled ]]; then echo "package:$pkg"; fi ;;
   'install '*) echo Success ;;
   'shell cmd package resolve-activity '*)
@@ -69,7 +69,10 @@ case "$*" in
   'shell am force-stop '*) echo 0 > "$QA_STATE/pid"; echo 0 > "$QA_STATE/foreground" ;;
   'shell dumpsys activity activities')
     if [[ $(cat "$QA_STATE/foreground") == 1 ]]; then echo "mResumedActivity: ActivityRecord $pkg/GodotApp"; else echo 'mResumedActivity: ActivityRecord com.android.launcher/.Home'; fi ;;
-  'shell pidof '*) pid=$(cat "$QA_STATE/pid"); if [[ "$pid" == 0 ]]; then exit 1; fi; echo "$pid" ;;
+  'shell pidof '*) pid=$(cat "$QA_STATE/pid"); if [[ "$pid" == 0 ]]; then
+    if [[ "$QA_MODE" == stop_adb_failure ]]; then exit 2; fi
+    if [[ "$QA_MODE" == stop_adb_stderr ]]; then echo "error: device offline" >&2; exit 1; fi
+    exit 1; fi; echo "$pid" ;;
   'exec-out screencap -p')
     captures=$(cat "$QA_STATE/captures"); echo "$((captures + 1))" > "$QA_STATE/captures"
     if [[ "$QA_MODE" == pid_during_capture ]]; then echo 999 > "$QA_STATE/pid"; fi
@@ -77,7 +80,16 @@ case "$*" in
   'shell dumpsys meminfo '*|'shell dumpsys gfxinfo '*) echo 'mock diagnostics' ;;
   'logcat '*)
     if [[ "$QA_MODE" == runtime_error && "$*" == *--pid=* ]]; then echo 'SCRIPT ERROR: fixture'; fi
-    if [[ "$QA_MODE" == anr && "$*" == *events* ]]; then echo "am_anr: $pkg"; fi ;;
+    if [[ "$QA_MODE" == anr && "$*" == *events* ]]; then echo "am_anr: $pkg"; fi
+    if [[ "$*" == *events* ]]; then
+      if [[ "$QA_MODE" == late_anr && $(grep -c 'logcat -d -b events' "$QA_STATE/trace") == 2 ]]; then echo "am_anr: $pkg"; fi
+      if [[ "$QA_MODE" == final_events_failure && $(grep -c 'logcat -d -b events' "$QA_STATE/trace") == 2 ]]; then exit 2; fi
+    fi
+    if [[ "$*" == *--pid=* ]]; then
+      count=$(grep -c "logcat -d --pid=$(cat "$QA_STATE/pid") -v brief" "$QA_STATE/trace" || true)
+      if [[ "$QA_MODE" == late_runtime && $(cat "$QA_STATE/count") == 3 && "$count" == 2 ]]; then echo 'SCRIPT ERROR: final'; fi
+      if [[ "$QA_MODE" == pre_stop_runtime && $(cat "$QA_STATE/count") == 2 && "$count" == 3 ]]; then echo 'SCRIPT ERROR: pre-stop'; fi
+    fi ;;
   *) echo "Unexpected mocked ADB command: $*" >&2; exit 88 ;;
 esac
 '''
@@ -93,6 +105,7 @@ class HostFixtures(unittest.TestCase):
         # Accelerate only this simulated subprocess, not production readiness.
         # The real Python helper/CLI still runs, with its attempt count bound.
         fast_python = """#!/bin/sh
+if [ "$1" = "-" ]; then exec "$QA_PYTHON" "$@"; fi
 exec "$QA_PYTHON" -c 'import runpy, sys, time; time.sleep=lambda seconds: None; sys.argv=sys.argv[1:]; runpy.run_path(sys.argv[0], run_name="__main__")' "$@"
 """
         for name, content in (("adb", MOCK), ("sleep", "#!/bin/sh\nexit 0\n"), ("python3", fast_python)):
@@ -107,13 +120,14 @@ exec "$QA_PYTHON" -c 'import runpy, sys, time; time.sleep=lambda seconds: None; 
         self.out = self.root / "artifacts/android_playable"
         tools = self.root / "tools/qa"
         tools.mkdir(parents=True)
-        shutil.copyfile(HERE / "check_android_playable_frames.py", tools / "check_android_playable_frames.py")
-        image = Image.new("RGB", (960, 540), (12, 20, 28))
+        for name in ("check_android_playable_frames.py", "android_qa_focus.py"):
+            shutil.copyfile(HERE / name, tools / name)
+        image = Image.new("RGB", (2280, 1080), (12, 20, 28))
         draw = ImageDraw.Draw(image)
-        for y in range(0, 540, 16):
-            for x in range(0, 960, 24):
+        for y in range(0, 1080, 32):
+            for x in range(0, 2280, 48):
                 shade = 25 + (x * 7 + y * 3) % 160
-                draw.rectangle((x, y, x + 14, y + 11), fill=(shade, shade // 2, 180 - shade // 2))
+                draw.rectangle((x, y, x + 28, y + 22), fill=(shade, shade // 2, 180 - shade // 2))
         good = self.root / "pattern.png"
         blank = self.root / "blank.png"
         image.save(good)
@@ -143,11 +157,39 @@ exec "$QA_PYTHON" -c 'import runpy, sys, time; time.sleep=lambda seconds: None; 
             self.assertIn("mock diagnostics", (self.out / f"{stage}-meminfo.txt").read_text())
             self.assertIn("mock diagnostics", (self.out / f"{stage}-gfxinfo.txt").read_text())
         self.assertTrue((self.out / "frame-receipt.json").exists())
+        self.assertEqual((self.out / "stopped-pid-status.txt").read_text().strip(), "1")
+        self.assertEqual((self.out / "final-pid.txt").read_bytes(), (self.out / "relaunch-pid.txt").read_bytes())
+        self.assertEqual(trace.count("logcat -d -b events -v brief\n"), 2)
+        for name in ("final-logcat.txt", "final-events.txt", "final-process-logcat.txt", "pre-stop-process-logcat.txt"):
+            self.assertTrue((self.out / name).is_file())
 
     def test_physical_refused_before_network_changes(self):
         trace = self.run_case("physical")
         self.assertNotIn("airplane-mode enable", trace)
         self.assertNotIn("install ", trace)
+
+    def test_wrong_sdk_refused_before_install(self):
+        trace = self.run_case("wrong_sdk", "Refusing non-API-33")
+        self.assertNotIn("install ", trace)
+        self.assertNotIn("airplane-mode enable", trace)
+        self.assertNotIn("logcat", trace)
+
+    def test_wrong_abi_refused_before_install(self):
+        trace = self.run_case("wrong_abi", "Refusing non-x86_64")
+        self.assertNotIn("install ", trace)
+        self.assertNotIn("airplane-mode enable", trace)
+        self.assertNotIn("logcat", trace)
+
+    def test_stale_evidence_refused_before_adb(self):
+        self.out.mkdir(parents=True)
+        (self.out / "launch.png").write_bytes(b"previous attempt")
+        result = subprocess.run(["bash", str(HERE / "android_playable_smoke.sh")],
+                                cwd=self.root, env=dict(self.env, QA_MODE="ok"),
+                                capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Refusing nonempty lifecycle evidence directory", result.stderr)
+        self.assertFalse(self.trace.exists())
+        self.assertEqual((self.out / "launch.png").read_bytes(), b"previous attempt")
 
     def test_preinstalled(self):
         self.run_case("preinstalled", "Refusing a previously installed")
@@ -238,6 +280,31 @@ exec "$QA_PYTHON" -c 'import runpy, sys, time; time.sleep=lambda seconds: None; 
 
     def test_anr(self):
         self.run_case("anr", "Android reported crash or ANR")
+
+    def test_late_anr(self):
+        self.run_case("late_anr", "Android reported crash or ANR at final boundary")
+        self.assertIn("am_anr", (self.out / "final-events.txt").read_text())
+
+    def test_final_events_failure(self):
+        self.run_case("final_events_failure")
+        self.assertTrue((self.out / "final-events.txt").exists())
+
+    def test_late_runtime(self):
+        self.run_case("late_runtime", "Runtime error at final boundary")
+
+    def test_pre_stop_runtime(self):
+        self.run_case("pre_stop_runtime", "Runtime error before cold stop")
+
+    def test_stop_adb_failure(self):
+        trace = self.run_case("stop_adb_failure", "Force-stop absence not confirmed")
+        self.assertEqual(trace.count("shell am start "), 2)
+        self.assertEqual((self.out / "stopped-pid-status.txt").read_text().strip(), "2")
+
+    def test_stop_adb_stderr(self):
+        trace = self.run_case("stop_adb_stderr", "Force-stop absence not confirmed")
+        self.assertEqual(trace.count("shell am start "), 2)
+        self.assertEqual((self.out / "stopped-pid-status.txt").read_text().strip(), "1")
+        self.assertIn("device offline", (self.out / "stopped-pid-stderr.txt").read_text())
 
 
 if __name__ == "__main__":

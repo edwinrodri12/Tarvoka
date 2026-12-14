@@ -86,22 +86,37 @@ class FakeDevice:
                 raise AssertionError('Unexpected launch: '+self.screen)
             return 'Status: ok'
         if args[:2] == ('shell', 'pidof'):
+            if self.screen == 'stopped':
+                if self.fault == 'stop-still-running': return self.pid
+                if self.fault == 'stop-adb-error': raise subprocess.CalledProcessError(2,args)
+                if self.fault == 'stop-empty-success': return ''
+                if self.fault == 'stop-error-output': raise subprocess.CalledProcessError(1,args,output=b'error')
+                if self.fault == 'stop-error-stderr': raise subprocess.CalledProcessError(1,args,stderr=b'error: device offline')
+                raise subprocess.CalledProcessError(1,args,output=b'')
             return '' if self.screen=='not-running' else self.pid
         if args[:3] == ('shell', 'dumpsys', 'activity'):
+            if self.screen == 'background' and self.fault == 'empty-background': return ''
             return ('mResumedActivity: com.android.launcher/.Home' if self.screen == 'background'
                     else 'mResumedActivity: '+qa.PKG+'/.Game')
         if args[:3] == ('shell', 'dumpsys', 'window'):
             return 'mCurrentFocus=Window{ launcher/.Home}' if self.screen=='not-running' else 'mCurrentFocus=Window{ '+qa.PKG+'/.Game}'
         if args[:2] == ('logcat', '-d'):
+            if '-b' not in args and self.fault == 'runtime': return 'SCRIPT ERROR: fixture'
+            if '-b' not in args and self.fault == 'log-failure': raise subprocess.CalledProcessError(2,args)
             return 'am_anr '+qa.PKG if self.fault == 'anr' and '-b' in args else ''
         raise AssertionError('Unexpected string: '+repr(args))
 
     def adb(self, *args, **kwargs):
         self.commands.append(args)
         if args==('shell','am','wait-for-broadcast-idle'):
-            assert kwargs=={'timeout':60}
+            assert kwargs=={'timeout':qa.startup_proof.BROADCAST_TIMEOUT_SECONDS}
+            if self.fault=='broadcast-timeout':
+                raise subprocess.TimeoutExpired(args,kwargs['timeout'],output=b'Waiting for queue background',stderr=b'partial stderr')
+            if self.fault=='broadcast-error':
+                raise subprocess.CalledProcessError(1,args,output=b'busy',stderr=b'device offline')
             return b'not idle' if self.fault=='broadcast-busy' else b'All broadcast queues are idle!\n'
         if args == ('exec-out', 'screencap', '-p'):
+            if self.fault == 'pid-before-input': self.pid='999'
             return b'fake-screen-' + self.screen.encode()
         if args[:4] == ('exec-out', 'run-as', qa.PKG, 'cat'):
             name = args[4].split('/')[-1]
@@ -186,6 +201,19 @@ class ActiveHostTests(unittest.TestCase):
             self.assertTrue(path.exists())
             trace=json.loads((root/'stage-trace.json').read_text())
             self.assertEqual([x['status'] for x in trace], ['READY','REJECT','READY','READY'])
+
+    def test_capture_pid_change_cannot_certify_even_first_sample(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);clock=Clock();device=FakeDevice(reference(),"pid-before-input")
+            device.screen="home"
+            with patch.object(qa,"adb",device.adb),patch.object(qa,"string",device.string), \
+                 patch.object(qa.time,"monotonic",clock.monotonic),patch.object(qa.time,"sleep",clock.sleep):
+                with self.assertRaisesRegex(ValueError,"process identity"):
+                    qa.await_frame(root,"launch","111")
+            self.assertTrue((root/"launch-attempt-01.png").exists())
+            self.assertTrue((root/"focus-launch-attempt-01-after.json").exists())
+            self.assertFalse((root/"launch.png").exists())
+            self.assertFalse((root/"launch-trace.json").exists())
 
     def test_wrong_viewport_never_passes(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -287,16 +315,21 @@ class ActiveHostTests(unittest.TestCase):
                  patch.object(qa,'await_frame',device.frame), patch.object(qa.time,'monotonic',clock.monotonic), \
                  patch.object(qa.time,'sleep',clock.sleep):
                 if fault:
-                    with self.assertRaisesRegex(ValueError,message): qa.run(apk,path,out,network_mode)
+                    error = subprocess.CalledProcessError if fault == 'log-failure' else ValueError
+                    with self.assertRaisesRegex(error,message): qa.run(apk,path,out,network_mode)
                     self.assertFalse((out/'active-battle-receipt.json').exists())
                 else:
                     qa.run(apk,path,out,network_mode)
                     receipt=json.loads((out/'active-battle-receipt.json').read_text())
                     self.assertEqual(receipt['original_pid'],'111')
                     self.assertEqual(receipt['cold_pid'],'333')
-                    self.assertEqual(receipt['schema'],5)
+                    self.assertEqual(receipt['schema'],6)
+                    self.assertEqual(receipt['terminal_evidence'],qa.terminal_receipt(out))
+                    self.assertEqual((out/'stopped-pid-status.txt').read_text().strip(),'1')
+                    self.assertEqual((out/'stopped-pid.txt').read_bytes(),b'')
+                    self.assertEqual(json.loads((out/'focus-final.json').read_text())['pid'],'333')
                     self.assertEqual(receipt['startup_sha256'],hashlib.sha256((out/'startup-preflight.json').read_bytes()).hexdigest())
-                    self.assertEqual(len(receipt['focus']),16)
+                    self.assertEqual(len(receipt['focus']),17)
                     self.assertTrue(all((out/name).is_file() for name in receipt['focus']))
                     self.assertEqual(receipt['network']['mode'],network_mode)
                     self.assertEqual(tuple(receipt['network']['snapshots']),STAGES if network_mode=='offline' else ())
@@ -314,6 +347,15 @@ class ActiveHostTests(unittest.TestCase):
                                                          round(ref['points']['menu_after_first'][1]*1080)])
                     self.assertEqual((out/'menu_after_first-before-tap.png').read_bytes(),b'fake-screen-battle')
                     self.assertEqual((out/'menu_after_first-after-tap.png').read_bytes(),b'fake-screen-command')
+            if fault in ('broadcast-timeout','broadcast-error'):
+                self.assertFalse(any(c[:3]==('shell','am','start') for c in device.commands))
+                self.assertEqual(device.commands.count(('shell','am','wait-for-broadcast-idle')),1)
+                failure=json.loads((out/'startup-broadcast-failure.json').read_text())
+                self.assertEqual(failure['limit_seconds'],180)
+                self.assertEqual(failure['kind'],'timeout' if fault=='broadcast-timeout' else 'command_error')
+                self.assertEqual(failure['stdout'],'Waiting for queue background' if fault=='broadcast-timeout' else 'busy')
+                self.assertEqual(failure['stderr'],'partial stderr' if fault=='broadcast-timeout' else 'device offline')
+                self.assertEqual(json.loads((out/'startup-preflight.json').read_text())['samples'],[])
             if fault in ('physical','preinstalled'):
                 self.assertFalse(any(c[0]=='install' for c in device.commands))
             if fault in ('physical','preinstalled') or network_mode=='normal':
@@ -327,6 +369,8 @@ class ActiveHostTests(unittest.TestCase):
     def test_offline_refuses_preinstalled(self): self.exercise('preinstalled','Refusing existing package','offline')
     def test_refuses_physical(self): self.exercise('physical','Refusing non-QA emulator')
     def test_broadcast_busy(self): self.exercise('broadcast-busy','Install broadcasts did not settle')
+    def test_broadcast_timeout(self): self.exercise('broadcast-timeout','Install broadcast synchronization failed: timeout')
+    def test_broadcast_error(self): self.exercise('broadcast-error','Install broadcast synchronization failed: command_error')
     def test_boot_unstable(self): self.exercise('boot-unstable','Emulator startup did not stabilize')
     def test_refuses_existing_package(self): self.exercise('preinstalled','Refusing existing package')
     def test_stale_first_turn(self): self.exercise('stale-first','Expected actual on-device save never appeared')
@@ -335,6 +379,25 @@ class ActiveHostTests(unittest.TestCase):
     def test_cold_pid_reused(self): self.exercise('cold-pid','Cold relaunch retained previous PID')
     def test_cold_save_clobbered(self): self.exercise('cold-clobber','Cold launch changed checkpoint')
     def test_detects_anr(self): self.exercise('anr','Crash or ANR')
+    def test_missing_background(self): self.exercise('empty-background','foreign background activity')
+    def test_stop_still_running(self): self.exercise('stop-still-running','Force-stop absence not confirmed')
+    def test_stop_adb_error(self): self.exercise('stop-adb-error','Force-stop absence not confirmed')
+    def test_stop_empty_success(self): self.exercise('stop-empty-success','Force-stop absence not confirmed')
+    def test_stop_error_output(self): self.exercise('stop-error-output','Force-stop absence not confirmed')
+    def test_stop_error_stderr(self): self.exercise('stop-error-stderr','Force-stop absence not confirmed')
+    def test_final_runtime_error(self): self.exercise('runtime','Runtime error in emulator log')
+    def test_final_log_failure(self): self.exercise('log-failure','non-zero exit status 2')
+    def test_pid_before_input(self): self.exercise('pid-before-input','Process changed immediately before battle input')
+    def test_refuses_reused_evidence(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp); path=root/'ref.json'; out=root/'out'; out.mkdir()
+            path.write_text(json.dumps(reference()))
+            old=out/'active-battle-receipt.json'; old.write_text('historical')
+            with patch.object(qa,'adb') as adb, patch.object(qa,'string') as string:
+                with self.assertRaisesRegex(ValueError,'Refusing existing active-battle evidence directory'):
+                    qa.run(root/'apk',path,out)
+                adb.assert_not_called(); string.assert_not_called()
+            self.assertEqual(old.read_text(),'historical')
 
 
 if __name__ == '__main__':

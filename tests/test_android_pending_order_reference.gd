@@ -88,6 +88,13 @@ func _assert_save(screen: Control, expected: Dictionary, raw: String) -> void:
     assert(FileAccess.get_file_as_string(AUTO)==raw)
     assert(not FileAccess.file_exists(MANUAL))
 
+func _slot_bytes() -> Dictionary:
+    var snapshot := {}
+    for path in [AUTO,AUTO+".bak",AUTO+".tmp",MANUAL,MANUAL+".bak",MANUAL+".tmp",PREFS]:
+        snapshot[path] = {"exists":FileAccess.file_exists(path),
+            "bytes":FileAccess.get_file_as_bytes(path) if FileAccess.file_exists(path) else PackedByteArray()}
+    return snapshot
+
 func _pending(screen: Control, id: String, dest: Vector2i) -> void:
     assert(screen.board.selected_id==id)
     assert(screen.board.pending_order=={"unit_id":id,"cell":dest,"kind":"move","target_id":""})
@@ -144,6 +151,29 @@ func _run() -> void:
     await _settle()
     assert(screen.board.selected_id=="A" and screen.board.pending_order.is_empty())
     _assert_save(screen,baseline,baseline_bytes)
+    # Exercise native Back with a real legal order as well as the legacy
+    # on-screen cancel. Keep the exported touch reference schema unchanged.
+    _stage("native-back-a")
+    var slots_before: Dictionary = _slot_bytes()
+    _touch(screen,AD)
+    await _settle()
+    _pending(screen,"A",AD)
+    _assert_save(screen,baseline,baseline_bytes)
+    var prior_quit: bool = quit_on_go_back
+    screen._acquire_system_back()
+    assert(not quit_on_go_back)
+    screen.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+    screen.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+    await _settle()
+    assert(not screen._system_back_queued)
+    assert(screen.board.selected_id=="A" and screen.board.pending_order.is_empty())
+    assert(not screen.immersive_battle_hud.order_panel.is_visible_in_tree())
+    assert(screen.board.is_visible_in_tree() and not screen.command_menu.visible)
+    _assert_save(screen,baseline,baseline_bytes)
+    assert(_slot_bytes()==slots_before,"Native Back changed a save or preference file")
+    screen._release_system_back()
+    assert(quit_on_go_back==prior_quit)
+    print("PASS native Back legal order: single cancel, selection preserved, all save bytes unchanged")
     _stage("restage-a")
     points["restage_a"]=_touch(screen,AD)
     await _settle()

@@ -4,6 +4,7 @@ import unittest
 
 from PIL import Image, ImageDraw
 from check_android_menu_transition import difference_fraction, wait_view
+from check_android_playable_frames import QA_VIEWPORT
 
 
 class TransitionFixtures(unittest.TestCase):
@@ -26,7 +27,7 @@ class TransitionFixtures(unittest.TestCase):
                 draw.rectangle((x, y, x + 19, y + 13), fill=color)
         return im
 
-    def run_view(self, target, frames, pids=None):
+    def run_view(self, target, frames, pids=None, expected_size=None):
         seq = iter(frames)
         clock = [0.0]
         pid_seq = iter(pids) if pids else None
@@ -36,7 +37,7 @@ class TransitionFixtures(unittest.TestCase):
             clock[0] += seconds
         wait_view(self.root, target, self.reference, "42", capture,
                   lambda: next(pid_seq) if pid_seq else "42", sleep=sleep,
-                  monotonic=lambda: clock[0], timeout=12)
+                  monotonic=lambda: clock[0], timeout=12, expected_size=expected_size)
 
     def test_changed_screen_requires_two_frames(self):
         self.run_view("settings", [self.home, self.settings, self.home, self.settings, self.settings])
@@ -62,6 +63,20 @@ class TransitionFixtures(unittest.TestCase):
     def test_wrong_size_rejected(self):
         with self.assertRaisesRegex(ValueError, "did not render"):
             self.run_view("return", [self.home.resize((1280, 720))] * 5)
+
+    def test_pinned_reference_is_required(self):
+        with self.assertRaisesRegex(ValueError, "pinned QA viewport"):
+            self.run_view("settings", [], expected_size=QA_VIEWPORT)
+        self.assertFalse((self.root / "settings.png").exists())
+
+    def test_pinned_navigation_rejects_wrong_capture_and_recovers(self):
+        import json
+        self.home.resize(QA_VIEWPORT).save(self.reference)
+        good = self.settings.resize(QA_VIEWPORT)
+        self.run_view("settings", [self.settings, good, good], expected_size=QA_VIEWPORT)
+        rows = json.loads((self.root / "settings-trace.json").read_text())["samples"]
+        self.assertEqual([r["status"] for r in rows], ["REJECT", "MATCH", "MATCH"])
+        self.assertIn("pinned QA viewport", rows[0]["reason"])
 
     def test_return_cannot_remain_in_settings(self):
         with self.assertRaisesRegex(ValueError, "did not render"):
