@@ -117,6 +117,7 @@ on:
       - "scripts/ui/M04*.gd"
       - "scripts/publishing/M04InspectionV13.enabled"
       - "tools/*m04*studio*.cjs"
+      - "tools/test_m04_staging.cjs"
       - "tests/test_m04_shared_studio_v13.gd"
       - "scripts/ui/M03CorvetteV1.gd"
       - "scripts/ui/M03StudioControlsV1.gd"
@@ -306,6 +307,7 @@ on:
       - "scripts/ui/M04*.gd"
       - "scripts/publishing/M04InspectionV13.enabled"
       - "tools/*m04*studio*.cjs"
+      - "tools/test_m04_staging.cjs"
       - "tests/test_m04_shared_studio_v13.gd"
       - "scripts/ui/M03CorvetteV1.gd"
       - "scripts/ui/M03StudioControlsV1.gd"
@@ -389,6 +391,7 @@ on:
       - "scripts/ui/M04*.gd"
       - "scripts/publishing/M04InspectionV13.enabled"
       - "tools/*m04*studio*.cjs"
+      - "tools/test_m04_staging.cjs"
       - "tests/test_m04_shared_studio_v13.gd"
       - "scripts/ui/M03CorvetteV1.gd"
       - "scripts/ui/M03StudioControlsV1.gd"
@@ -1300,6 +1303,7 @@ jobs:
             fi
             if test -f hq-android-v15/scripts/publishing/M04InspectionV13.enabled; then
               (cd hq-android-v15 && node tools/test_m04_studio_overlay.cjs)
+              (cd hq-android-v15 && node tools/test_m04_staging.cjs)
               node hq-android-v15/tools/stage_m04_studio_candidate.cjs hq-android-v15 . /tmp/tarvoka-m08-composed/m08-assembly-receipt.json /tmp/tarvoka-m04-composed "$source_commit"
               for stem in M04FrigateV1 M04StudioControlsV1 M04StudioFrameV1 CampUnifiedStudioAdapterV1; do
                 cp "/tmp/tarvoka-m04-composed/scripts/ui/$stem.gd" scripts/ui/
