@@ -4,6 +4,8 @@ on:
     branches: ['audit/release-readiness-20261213']
     paths:
       - 'tools/audit_api36_home_faction_row.py'
+      - 'tools/audit_api36_safe_content_geometry.py'
+      - 'tools/test_audit_api36_safe_content_geometry.py'
       - '.github/workflows/api36-home-faction-row-audit.yml'
   workflow_dispatch:
 permissions:
@@ -28,7 +30,7 @@ jobs:
           out="$RUNNER_TEMP/home-faction-row"
           mkdir -p "$out/input" "$out/evidence"
           git rev-parse HEAD > "$out/evidence/auditor-commit.txt"
-          sha256sum tools/audit_api36_home_faction_row.py .github/workflows/api36-home-faction-row-audit.yml > "$out/evidence/source.sha256"
+          sha256sum tools/audit_api36_home_faction_row.py tools/audit_api36_safe_content_geometry.py tools/test_audit_api36_safe_content_geometry.py .github/workflows/api36-home-faction-row-audit.yml > "$out/evidence/source.sha256"
           python3 -m pip install opencv-python-headless==4.13.0.92 numpy==2.3.5 Pillow==12.3.0
           fetch() {
             curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$1/zip" -o "$out/input/$2.zip"
@@ -50,6 +52,7 @@ jobs:
           PY
           if python3 tools/audit_api36_home_faction_row.py "$out/input/clipped.zip" --clipped "$out/input/original.zip" > "$out/evidence/negative-swap.txt" 2>&1; then exit 1; fi
           grep -F 'Archive SHA mismatch' "$out/evidence/negative-swap.txt"
+          python3 tools/test_audit_api36_safe_content_geometry.py "$out/input/original.zip" | tee "$out/evidence/geometry-host-fixtures.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
