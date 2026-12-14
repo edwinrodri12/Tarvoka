@@ -76,10 +76,12 @@ func _run()->void:
                 hull=current
             check(current==hull,"cached hull")
             if lod==13:
-                var skin_parts:=model.find_children("FactionHullPanel*","MeshInstance3D",true,false)
-                # Node names may be disambiguated by Godot. Use all direct mesh children and prefix/metadata-independent inventory below.
-                check(skin_parts.size()>=1,"hero side panels")
-                closed((skin_parts[0] as MeshInstance3D).mesh,"hero flank panel")
+                for prefix in ["UpperRim","FactionHullPanel","LowerHullPanel"]:
+                    var skin_parts:=model.find_children(prefix+"*","MeshInstance3D",true,false)
+                    check(skin_parts.size()==10,"ten unique hero panels "+prefix)
+                    if faction==-1:
+                        for part in skin_parts:
+                            closed((part as MeshInstance3D).mesh,"hero flank panel")
                 var sprites:=model.find_children("*","Sprite3D",true,false)
                 check(sprites.size()==4,"intentional smoke billboards")
                 if sprites.size()==4:
