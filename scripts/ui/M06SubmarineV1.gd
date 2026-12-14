@@ -1,7 +1,7 @@
 extends RefCounted
 ## Original fictional M06 art candidate, not a tactical unit implementation.
 ## All dimensions are art-space units, with no real vessel specifications.
-const REVISION: String = "1.5.5"
+const REVISION: String = "1.5.6"
 const FLAG: String = "m06_art_revision"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 static var _meshes: Dictionary = {}
@@ -880,8 +880,18 @@ static func build(faction: int=-1,detail: int=13) -> Node3D:
         rows=_inspection_profile(rows)
     var hull:=_part(body,"Hull",_loft("hull:%d"%lod,rows,24 if lod==13 else sides,lod==13),hull_paint)
     # The raised sail intersects the upper hull, with a sculpted taper.
-    var sail:=_part(body,"Sail",_loft("sail:%d"%lod,[[-0.96,0.12,0.13,0.91],[-0.62,0.28,0.42,1.14],[0.19,0.29,0.43,1.14],[0.67,0.13,0.18,0.94]],sides),dark)
-    var cap:=_part(body,"SailCap",_loft("cap:%d"%lod,[[-0.65,0.12,0.028,1.51],[-0.45,0.23,0.065,1.55],[0.10,0.23,0.065,1.55],[0.26,0.12,0.028,1.51]],sides),steel)
+    var sail_rows:Array=[[-0.96,0.12,0.13,0.91],[-0.62,0.28,0.42,1.14],[0.19,0.29,0.43,1.14],[0.67,0.13,0.18,0.94]]
+    if lod==13:
+        sail_rows=_inspection_profile(sail_rows)
+    var sail:=_part(body,"Sail",_loft("sail:%d"%lod,sail_rows,24 if lod==13 else sides),dark)
+    var cap:MeshInstance3D
+    if lod==13:
+        # Follow the true crown of the sculpted sail instead of crossing it
+        # with a second independent loft. Both the top and perimeter are closed.
+        _relief(body,"SailCap",sail,2,Rect2(-0.21,-0.55,0.42,0.73),12,10,lod,steel,0.034,0.026,true)
+        cap=body.get_node("SailCap") as MeshInstance3D
+    else:
+        cap=_part(body,"SailCap",_loft("cap:%d"%lod,[[-0.65,0.12,0.028,1.51],[-0.45,0.23,0.065,1.55],[0.10,0.23,0.065,1.55],[0.26,0.12,0.028,1.51]],sides),steel)
     var mast:=_node(body,"Mast",Vector3(0,1.59,-0.22))
     _rod(mast,"Stem",Vector3(0,0.15,0),0.045,0.34,sides,steel)
     if lod==13:
@@ -936,7 +946,7 @@ static func build(faction: int=-1,detail: int=13) -> Node3D:
             _relief(body,"ServiceInset_%d"%side,hull,side,Rect2(0.01,0.65,0.20,0.105),5,3,lod,service,0.012,0.026,true,true)
             _relief(body,"Identity_%d"%side,hull,side,Rect2(-1.30,0.65,0.66,0.10),6,3,lod,identity,0.013,0.024,true,true)
             _relief(body,"AftTrim_%d"%side,hull,side,Rect2(0.98,0.64,0.42,0.085),5,3,lod,trim,0.014,0.024,true)
-        _box(body,"SailAccent",Vector3(0,1.60,-0.40),Vector3(0.24,0.045,0.10),accent)
+        _relief(body,"SailAccent",cap,2,Rect2(-0.085,-0.49,0.17,0.12),4,3,lod,accent,0.015,0.018,true)
         for side in [-1,1]:
             _relief(body,"SailTrim_%d"%side,sail,side,Rect2(-0.40,1.025,0.52,0.065),5,2,lod,steel,0.012,0.022)
             _relief(body,"SailAft_%d"%side,sail,side,Rect2(0.19,1.11,0.12,0.12),3,3,lod,steel,0.012,0.022)

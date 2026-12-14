@@ -131,10 +131,40 @@ func hardware(actor: Node3D,lod: int) -> void:
             check(point.is_finite() and (absf(depth-depths.x)<0.0002 or absf(depth-depths.y)<0.0002),"actual fitted stud vertex")
     check(batches==(8 if lod==13 else 0) and count==(40 if lod==13 else 0),"inspection-only stud allocations")
     if lod==13:
+        var sail:=actor.get_node("Body/Sail") as MeshInstance3D
+        var cap:=actor.get_node("Body/SailCap") as MeshInstance3D
+        var accent:=actor.get_node("Body/SailAccent") as MeshInstance3D
+        check(sail.mesh.get_faces().size()==1008 and cap.mesh.get_faces().size()==1704 and accent.mesh.get_faces().size()==228,"bounded crown and sail topology")
+        check(str(cap.get_meta("m06_relief_support"))=="Sail" and str(accent.get_meta("m06_relief_support"))=="SailCap","nested actual crown projections")
+        for pair in [[cap,sail],[accent,cap]]:
+            var skin:MeshInstance3D=pair[0]
+            var support:MeshInstance3D=pair[1]
+            var faces:PackedVector3Array=skin.mesh.get_faces()
+            var raised:float=skin.get_meta("m06_relief_depths").x
+            var surface_faces:int=0
+            for i in range(0,faces.size(),3):
+                var top:bool=true
+                for j in range(3):
+                    var p:Vector3=faces[i+j]
+                    var hit:Vector3=Art._surface(support.mesh,p.x,p.z,2)
+                    top=top and hit.is_finite() and absf(p.y-hit.y-raised)<0.0002
+                if not top:
+                    continue
+                surface_faces+=1
+                # A vertex-only fit can miss penetration between adjacent
+                # support triangles. Test interior of the actual visible face.
+                for point in [(faces[i]+faces[i+1]+faces[i+2])/3.0,(faces[i]+faces[i+1])*0.5,(faces[i+1]+faces[i+2])*0.5,(faces[i+2]+faces[i])*0.5]:
+                    var hit:Vector3=Art._surface(support.mesh,point.x,point.z,2)
+                    check(hit.is_finite() and point.y-hit.y>0.003,"crown front surface above actual support")
+            check(surface_faces>0,"real crown front faces")
         var mast:=actor.get_node("Body/Mast") as Node3D
         var head:=mast.get_node("Head") as MeshInstance3D
         closed(head.mesh)
         check(mast.has_node("Collar") and mast.has_node("HeadAccent"),"sculpted mast detail")
+        var crown:Vector3=Art._surface(cap.mesh,mast.position.x,mast.position.z,2)
+        var collar:=mast.get_node("Collar") as MeshInstance3D
+        var collar_bounds:AABB=collar.mesh.get_aabb()
+        check(crown.is_finite() and mast.position.y+collar.position.y+collar_bounds.position.y<crown.y and mast.position.y+collar.position.y+collar_bounds.end.y>crown.y,"mast collar seated in actual crown")
 
 func combat_finish(actor: Node3D,lod: int) -> void:
     var impact:=actor.get_node("Body/Damage/Impact") as MeshInstance3D
@@ -437,7 +467,7 @@ func _run() -> void:
             identity_finish(actor,lod)
             if faction==-1:
                 hardware(actor,lod)
-            check(budget==(Vector2i(10,572) if lod==6 else (Vector2i(13,924) if lod==8 else Vector2i(44,5072))),"exact consolidated D0 budget")
+            check(budget==(Vector2i(10,572) if lod==6 else (Vector2i(13,924) if lod==8 else Vector2i(44,5784))),"exact consolidated D0 budget")
             if faction==-1:
                 baseline=budget
                 check(budget.x>0 and budget.y>previous.y,"LOD progression")
