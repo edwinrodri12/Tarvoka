@@ -69,6 +69,22 @@ function audit(receipt,manifest,read){
     assert.deepEqual(Object.keys(r.audio),actions,'wrong audio window inventory/order');
     assert.deepEqual(Object.keys(r.audio_hashes),actions,'wrong raw digest inventory/order');
     const confirmed=receipt.tapTrace.filter(t=>t.alias===alias&&t.result==='confirmed');
+    const scrolls=receipt.tapTrace.filter(t=>t.alias===alias&&t.result==='scroll');
+    if(touch)assert(scrolls.length>0,'touch test lacks observed native scrollbar traversal');
+    for(const s of scrolls){
+      assert(s.touch===true&&[-1,1].includes(s.dir)&&s.before_serial===s.after_serial,'invalid scroll receipt');
+      assert(s.before.length===4&&s.after.length===4&&s.before.every(Number.isFinite)&&s.after.every(Number.isFinite)&&s.dir*(s.before[1]-s.after[1])>.002,'native control did not move with scrollbar');
+      assert(s.hits.length===2&&s.hits.every(h=>h.canvas===true),'scroll hit outside canvas');
+      const bytes=read(s.filename);assert.equal(digest(bytes),s.frame,'scroll frame digest mismatch');
+      const png=PNG.sync.read(bytes),t=s.thumb,d=s.drag;
+      assert.equal(png.width,width);assert.equal(png.height,height);
+      assert(t.x===Math.floor(s.canvas.x+s.canvas.width*s.scroll[2])-4&&d.x===t.x&&d.start===(t.lo+t.hi-1)/2&&t.hi-t.lo>=20&&t.lo>=t.top&&t.hi<=t.bottom,'invalid rendered scrollbar bounds');
+      assert(s.dir*(d.end-d.start)>=8&&d.end>=t.top&&d.end<t.bottom,'invalid scrollbar travel');
+      for(let y=t.lo;y<t.hi;y++)for(let x=t.x-1;x<=t.x+1;x++){
+        const i=(y*png.width+x)*4,v=[png.data[i],png.data[i+1],png.data[i+2]];
+        assert(Math.min(...v)>=75&&Math.max(...v)-Math.min(...v)<=18,'scroll thumb not visible in actual frame');
+      }
+    }
     assert.deepEqual(confirmed.map(t=>t.key),keys,'wrong native action sequence');
     for(const t of confirmed){assert.equal(t.touch,touch);assert.equal(t.after.serial,t.before+1);assert.equal(t.after.action,t.key);assert.equal(t.selected.canvas,true);}
     for(const action of actions){
@@ -120,6 +136,16 @@ function selfTest(){
         }
       }
     }
+    if(touch){
+      const image=new PNG({width,height});image.data.fill(23);
+      for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+        const i=(y*width+x)*4;if(x>=width-8&&y>=10&&y<110)image.data[i]=image.data[i+1]=image.data[i+2]=116;
+        image.data[i+3]=255;
+      }
+      const frame=PNG.sync.write(image),filename=alias+'-scroll-fixture.png';
+      files.set(filename,frame);
+      receipt.tapTrace.push({alias,touch:true,key:'m02_move',result:'scroll',dir:1,before_serial:0,after_serial:0,before:[.6,.93,.99,1.04],after:[.6,.5,.99,.61],hits:[{canvas:true},{canvas:true}],filename,frame:digest(frame),canvas:{x:0,y:0,width,height},scroll:[.6,0,1,1],thumb:{x:width-4,top:0,bottom:height,lo:10,hi:110},drag:{x:width-4,start:59.5,end:119.5}});
+    }
     keys.forEach((key,before)=>receipt.tapTrace.push({alias,touch,key,result:'confirmed',before,after:{serial:before+1,action:key},selected:{canvas:true},stage:0,lod:13,dispatch_ms:(before+1)*100,ack_ms:(before+1)*100+5}));receipt.reports.push(r);
   }
   const read=name=>{assert(files.has(name),'missing '+name);return files.get(name);};
@@ -156,7 +182,11 @@ function selfTest(){
   altered(v=>v.history.rows[0].serial=2,/lacks observed phase/);
   altered(v=>v.history.rows[0].actor='other',/invalid native phase scope/);
   altered(v=>v.history.rows.pop(),/lacks observed phase/);
-  console.log('PASS focused Web evidence replay: 23 contract cases (synthetic fixtures only)');
+  mutate(r=>r.tapTrace=r.tapTrace.filter(t=>t.result!=='scroll'),/lacks observed native scrollbar/);
+  mutate(r=>{const s=r.tapTrace.find(t=>t.result==='scroll');s.after=s.before;},/did not move/);
+  mutate(r=>{r.tapTrace.find(t=>t.result==='scroll').after_serial=1;},/invalid scroll receipt/);
+  mutate(r=>{r.tapTrace.find(t=>t.result==='scroll').frame='0'.repeat(64);},/scroll frame digest/);
+  console.log('PASS focused Web evidence replay: 27 contract cases (synthetic fixtures only)');
 }
 if(require.main===module){
   if(process.argv.includes('--self-test'))selfTest();
