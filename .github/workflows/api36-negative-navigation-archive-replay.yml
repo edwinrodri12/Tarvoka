@@ -41,9 +41,11 @@ jobs:
           fetch 16719299960 right 15528a938f149f99ebb985dde3fa003a4d70a0cc77fdbe893989e89743664c42
           fetch 16776326405 platform 6062b0c895d82ce2cf74ece9ac653bdc533f43035bb14f410c1e8aa68152611b
           fetch 16776806688 platform-normal eeffa210a9bf549da3265575e5d199f04b209b3e4c240e9df624aa29b40fb64f
+          fetch 16781820726 platform-pair 689fa7f11d101139d774053cf2590698e5d34a7b245a132a73a5d3f5fdeea755
           python3 tools/audit_api36_failed_edge_archive.py "$out/input/left.zip" "$out/input/right.zip" > "$out/evidence/game-failed.json"
           python3 tools/audit_api36_platform_control_archive.py "$out/input/platform.zip" > "$out/evidence/platform-invalid.json"
           python3 tools/audit_api36_platform_control_archive.py "$out/input/platform-normal.zip" > "$out/evidence/platform-normal.json"
+          python3 tools/audit_api36_platform_control_archive.py "$out/input/platform-pair.zip" > "$out/evidence/platform-pair.json"
           python3 - "$out" <<'PY'
           import json, sys
           from pathlib import Path
@@ -51,6 +53,7 @@ jobs:
           game = json.loads((root/'evidence/game-failed.json').read_text())
           platform = json.loads((root/'evidence/platform-invalid.json').read_text())
           normal = json.loads((root/'evidence/platform-normal.json').read_text())
+          pair = json.loads((root/'evidence/platform-pair.json').read_text())
           assert game['navigation_certified'] is False
           assert [r['callback_records'] for r in game['trials']] == [0, 0]
           assert [r['restage_observed'] for r in game['trials']] == [True, False]
@@ -59,13 +62,16 @@ jobs:
           assert normal['normal_control_valid'] is True
           assert normal['normal_platform_callbacks'] == ['started edge=1','progress','committed']
           assert normal['immersive_swipe_observed'] is False and normal['control_valid'] is False
-          for receipt in (platform, normal):
+          assert pair['scope'] == 'native_negative_pair_only' and pair['immersive_callback_delivered'] is False
+          assert [pair['observations'][mode]['system_dispatch_records'] for mode in ('normal','immersive')] == [1,0]
+          assert all(row['callback_registered'] is True and row['valid_control'] is True for row in pair['observations'].values())
+          for receipt in (platform, normal, pair):
               assert receipt['game_certified'] is False and receipt['hardware_certified'] is False
-          print('PASS four exact archive receipts; normal native control only; game navigation remains uncertified')
+          print('PASS five exact archive receipts; valid native fullscreen negative retained; game navigation remains uncertified')
           PY
           # Negatives must be rejected, never treated as successful navigation.
           if python3 tools/audit_api36_failed_edge_archive.py "$out/input/right.zip" "$out/input/left.zip" > "$out/evidence/negative-swap.txt" 2>&1; then exit 1; fi
-          cp "$out/input/platform-normal.zip" "$out/input/mutated.zip"
+          cp "$out/input/platform-pair.zip" "$out/input/mutated.zip"
           printf x >> "$out/input/mutated.zip"
           if python3 tools/audit_api36_platform_control_archive.py "$out/input/mutated.zip" > "$out/evidence/negative-mutation.txt" 2>&1; then exit 1; fi
           grep -F 'Archive SHA mismatch' "$out/evidence/negative-swap.txt"
