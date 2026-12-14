@@ -57,3 +57,33 @@ static func decode_android_snapshot(raw: String, viewport_logical: Rect2) -> Dic
     if not projected.has_area():
         return {}
     return {"surface":surface,"physical_safe":physical_safe,"logical_safe":projected}
+
+# Provisional layout only, not a new Android measurement. Preserve the last
+# accepted logical edge exclusions proportionally when the canvas expands or
+# contracts, instead of treating an old absolute end coordinate as a new bar.
+# Do not reuse the estimate across an orientation change or unsupported size.
+static func rebase_logical(safe: Rect2, previous: Rect2, current: Rect2) -> Rect2:
+    if not _valid(safe) or not _valid(previous) or not _valid(current):
+        return Rect2()
+    if not previous.grow(0.001).encloses(safe):
+        return Rect2()
+    if (previous.size.x >= previous.size.y) != (current.size.x >= current.size.y):
+        return Rect2()
+    var relative: Rect2 = previous.intersection(safe)
+    var ratio: Vector2 = current.size / previous.size
+    var projected := Rect2(current.position + (relative.position - previous.position) * ratio, relative.size * ratio)
+    return projected if _valid(projected) and current.grow(0.001).encloses(projected) else Rect2()
+
+
+# TARVOKA uses canvas_items / expand. A stale landscape SurfaceView snapshot
+# must not be interpreted as a measurement for an incompatible new canvas.
+# Allow small rounding differences between physical and logical pixel sizes.
+static func decode_canvas_snapshot(raw: String, viewport_logical: Rect2) -> Dictionary:
+    var decoded: Dictionary = decode_android_snapshot(raw,viewport_logical)
+    if decoded.is_empty():
+        return {}
+    var surface: Rect2 = decoded["surface"]
+    var scale: Vector2 = surface.size / viewport_logical.size
+    if absf(scale.x - scale.y) > maxf(scale.x,scale.y) * 0.02:
+        return {}
+    return decoded
