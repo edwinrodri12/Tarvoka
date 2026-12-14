@@ -1,0 +1,33 @@
+name: TARVOKA actual failed menu transition archive replay
+on:
+  push:
+    branches: [qa/api36-menu-transient-archive-20261214]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Replay exact historical Factions transition against current stable gate
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 -m pip install Pillow==11.3.0
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16803198951/zip" -o "$RUNNER_TEMP/failed.zip"
+          printf '%s  %s\n' ef1b4731514474d9a78fd6c076c93717b1f388ad122ec557115358a476f8e7cd "$RUNNER_TEMP/failed.zip" | sha256sum -c -
+          mkdir -p evidence
+          python3 tools/qa/audit_api36_menu_transient_archive.py "$RUNNER_TEMP/failed.zip" | tee evidence/failed-transition.json
+          python3 -c 'import json; from pathlib import Path; r=json.loads(Path("evidence/failed-transition.json").read_text()); assert r["status"]=="PASS" and r["runtime_status"]=="FAILED" and r["completed_route_taps"]==3 and r["new_apk_runtime_verified"] is False'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api36-menu-transient-archive
+          path: evidence/
+          retention-days: 14
