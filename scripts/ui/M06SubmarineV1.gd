@@ -1,10 +1,11 @@
 extends RefCounted
 ## Original fictional M06 art candidate, not a tactical unit implementation.
 ## All dimensions are art-space units, with no real vessel specifications.
-const REVISION: String = "1.1.0"
+const REVISION: String = "1.2.0"
 const FLAG: String = "m06_art_revision"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 static var _meshes: Dictionary = {}
+static var _textures: Dictionary = {}
 
 static func lod_for(detail: int) -> int:
     return 13 if detail>=13 else (8 if detail>=8 else 6)
@@ -15,6 +16,41 @@ static func _mat(color: Color, metal: float, rough: float) -> StandardMaterial3D
     material.metallic=metal
     material.roughness=rough
     return material
+
+# Low-contrast periodic opaque textures. The three treatments are shared
+# across all inspection actors, never allocated for the tactical LODs.
+static func _texture(kind: String) -> ImageTexture:
+    if not _textures.has(kind):
+        var image:=Image.create(64,64,false,Image.FORMAT_RGB8)
+        for y in range(64):
+            for x in range(64):
+                var u: float=float(x)/64.0
+                var v: float=float(y)/64.0
+                var fine: float=0.5+0.5*sin(TAU*(11.0*u+5.0*v))*cos(TAU*(7.0*u-9.0*v))
+                var broad: float=0.5+0.5*cos(TAU*2.0*u)*cos(TAU*2.0*v)
+                var value: float=0.88+0.05*fine+0.07*broad
+                if kind=="steel":
+                    var brush: float=0.5+0.5*cos(TAU*(20.0*v+0.10*sin(TAU*2.0*u)))
+                    value=0.83+0.11*brush+0.04*broad+0.02*fine
+                elif kind=="dark":
+                    var rib: float=0.5+0.5*cos(TAU*8.0*u)*cos(TAU*8.0*v)
+                    value=0.83+0.09*rib+0.05*broad+0.03*fine
+                image.set_pixel(x,y,Color(value,value,value))
+        image.generate_mipmaps()
+        _textures[kind]=ImageTexture.create_from_image(image)
+    return _textures[kind] as ImageTexture
+
+static func _finish(material: StandardMaterial3D,kind: String,scale: float) -> void:
+    material.albedo_texture=_texture(kind)
+    material.uv1_triplanar=true
+    material.uv1_scale=Vector3.ONE*scale
+
+# Broad two-tone sculptural treatment, not physical vessel specifications.
+# Continuous across the hull rings and independent of faction paint.
+static func _hull_tint(point: Vector3) -> Color:
+    var upper: float=smoothstep(0.08,0.50,point.y)
+    var value: float=lerpf(0.36,1.0,upper)
+    return Color(value,value,value,1.0)
 
 static func _paint(faction: int) -> Color:
     return Color("#455767").lerp(Style.faction_color(faction),0.72) if faction>=0 else Color("#455767")
@@ -37,7 +73,7 @@ static func _part(parent: Node3D,label: String,mesh: Mesh,material: Material,pos
 
 # Closed elliptical sections, with analytic smooth normals on the shell.
 # End caps are independently shaded; no zero-width rings or open ends.
-static func _triangle(surface: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,na: Vector3,nb: Vector3,nc: Vector3,outward: Vector3) -> void:
+static func _triangle(surface: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,na: Vector3,nb: Vector3,nc: Vector3,outward: Vector3,tinted: bool=false) -> void:
     if (c-a).cross(b-a).dot(outward)<0.0:
         var swap:=b
         b=c
@@ -45,15 +81,21 @@ static func _triangle(surface: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,na: 
         swap=nb
         nb=nc
         nc=swap
+    if tinted:
+        surface.set_color(_hull_tint(a))
     surface.set_normal(na)
     surface.add_vertex(a)
+    if tinted:
+        surface.set_color(_hull_tint(b))
     surface.set_normal(nb)
     surface.add_vertex(b)
+    if tinted:
+        surface.set_color(_hull_tint(c))
     surface.set_normal(nc)
     surface.add_vertex(c)
 
 # Each row: z, half width, half height, center y.
-static func _loft(key: String,rows: Array,sides: int) -> ArrayMesh:
+static func _loft(key: String,rows: Array,sides: int,tinted: bool=false) -> ArrayMesh:
     if _meshes.has(key):
         return _meshes[key] as ArrayMesh
     var rings: Array=[]
@@ -92,13 +134,13 @@ static func _loft(key: String,rows: Array,sides: int) -> ArrayMesh:
             var nc: Vector3=normals[i+1][k]
             var nd: Vector3=normals[i+1][j]
             var out: Vector3=(na+nb+nc+nd).normalized()
-            _triangle(surface,a,b,c,na,nb,nc,out)
-            _triangle(surface,a,c,d,na,nc,nd,out)
+            _triangle(surface,a,b,c,na,nb,nc,out,tinted)
+            _triangle(surface,a,c,d,na,nc,nd,out,tinted)
     for i in [0,rings.size()-1]:
         var pole:=Vector3(0,float(rows[i][3]),float(rows[i][0]))
         var out:=Vector3.FORWARD if i==0 else Vector3.BACK
         for j in range(sides):
-            _triangle(surface,pole,rings[i][j],rings[i][(j+1)%sides],out,out,out,out)
+            _triangle(surface,pole,rings[i][j],rings[i][(j+1)%sides],out,out,out,out,tinted)
     var result:=surface.commit()
     _meshes[key]=result
     return result
@@ -147,7 +189,7 @@ static func _flat(surface: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,out: Vec
         n=-n
     _triangle(surface,a,b,c,n,n,n,out)
 
-static func _relief(parent: Node3D,label: String,hull: MeshInstance3D,side: int,bounds: Rect2,columns: int,rows: int,lod: int,material: Material) -> void:
+static func _relief(parent: Node3D,label: String,hull: MeshInstance3D,side: int,bounds: Rect2,columns: int,rows: int,lod: int,material: Material,raised: float=0.023,buried: float=0.032) -> void:
     var key: String="relief:%d:%s"%[lod,label]
     if not _meshes.has(key):
         var outward:=Vector3.UP if side==2 else Vector3(side,0,0)
@@ -160,8 +202,8 @@ static func _relief(parent: Node3D,label: String,hull: MeshInstance3D,side: int,
                 if not p.is_finite():
                     push_error("M06 relief projection failed: "+label)
                     return
-                front.append(p+outward*0.023)
-                back.append(p-outward*0.032)
+                front.append(p+outward*raised)
+                back.append(p-outward*buried)
         var s:=SurfaceTool.new()
         s.begin(Mesh.PRIMITIVE_TRIANGLES)
         for y in range(rows):
@@ -198,6 +240,8 @@ static func _relief(parent: Node3D,label: String,hull: MeshInstance3D,side: int,
     var part:=_part(parent,label,_meshes[key],material)
     part.set_meta("m06_relief_side",side)
     part.set_meta("m06_relief_bounds",bounds)
+    part.set_meta("m06_relief_support",str(hull.name))
+    part.set_meta("m06_relief_depths",Vector2(raised,buried))
 
 static func build(faction: int=-1,detail: int=13) -> Node3D:
     if faction< -1 or faction>=Style.FACTIONS.size():
@@ -213,15 +257,23 @@ static func build(faction: int=-1,detail: int=13) -> Node3D:
     var dark:=_mat(Color("#222e39"),0.28,0.78)
     var steel:=_mat(Color("#677681"),0.50,0.52)
     var accent:=_mat(Color("#c0b293"),0.15,0.68)
+    var hull_paint: StandardMaterial3D=paint
+    if lod==13:
+        hull_paint=paint.duplicate() as StandardMaterial3D
+        hull_paint.vertex_color_use_as_albedo=true
+        _finish(hull_paint,"paint",1.9)
+        _finish(paint,"paint",1.9)
+        _finish(dark,"dark",3.1)
+        _finish(steel,"steel",3.5)
     var body:=_node(root,"Body")
     var rows: Array=[[-2.72,0.07,0.07,0.32],[-2.30,0.48,0.43,0.32],[-1.48,0.72,0.59,0.32],[0.95,0.72,0.59,0.32],[2.08,0.37,0.32,0.32],[2.55,0.10,0.10,0.32]]
     if lod==13:
         rows.insert(1,[-2.54,0.25,0.23,0.32])
         rows.insert(3,[-1.93,0.62,0.53,0.32])
         rows.insert(rows.size()-1,[2.34,0.21,0.19,0.32])
-    var hull:=_part(body,"Hull",_loft("hull:%d"%lod,rows,sides),paint)
+    var hull:=_part(body,"Hull",_loft("hull:%d"%lod,rows,sides,lod==13),hull_paint)
     # The raised sail intersects the upper hull, with a sculpted taper.
-    _part(body,"Sail",_loft("sail:%d"%lod,[[-0.96,0.12,0.13,0.91],[-0.62,0.28,0.42,1.14],[0.19,0.29,0.43,1.14],[0.67,0.13,0.18,0.94]],sides),dark)
+    var sail:=_part(body,"Sail",_loft("sail:%d"%lod,[[-0.96,0.12,0.13,0.91],[-0.62,0.28,0.42,1.14],[0.19,0.29,0.43,1.14],[0.67,0.13,0.18,0.94]],sides),dark)
     _part(body,"SailCap",_loft("cap:%d"%lod,[[-0.65,0.12,0.028,1.51],[-0.45,0.23,0.065,1.55],[0.10,0.23,0.065,1.55],[0.26,0.12,0.028,1.51]],sides),steel)
     var mast:=_node(body,"Mast",Vector3(0,1.59,-0.22))
     _rod(mast,"Stem",Vector3(0,0.15,0),0.045,0.34,sides,steel)
@@ -236,7 +288,10 @@ static func build(faction: int=-1,detail: int=13) -> Node3D:
     _part(drive,"Fairing",_loft("drive:%d"%lod,[[-0.08,0.14,0.14,0.0],[0.09,0.19,0.19,0.0],[0.23,0.12,0.12,0.0]],sides),steel)
     if lod>=8:
         for side in [-1,1]:
-            _box(body,"SailMark_%d"%side,Vector3(side*0.272,1.20,-0.12),Vector3(0.035,0.13,0.27),paint)
+            if lod==13:
+                _relief(body,"SailMark_%d"%side,sail,side,Rect2(-0.36,1.15,0.42,0.15),5,3,lod,paint,0.014,0.021)
+            else:
+                _box(body,"SailMark_%d"%side,Vector3(side*0.272,1.20,-0.12),Vector3(0.035,0.13,0.27),paint)
         _rod(mast,"Secondary",Vector3(0.11,0.10,0.12),0.028,0.24,sides,steel)
     if lod==13:
         for i in range(3):
@@ -247,7 +302,9 @@ static func build(faction: int=-1,detail: int=13) -> Node3D:
             _relief(body,"AftPlate_%d"%side,hull,side,Rect2(0.78,0.45,0.43,0.13),4,4,lod,steel)
         _box(body,"SailAccent",Vector3(0,1.60,-0.40),Vector3(0.24,0.045,0.10),accent)
         for side in [-1,1]:
-            _box(body,"SailTrim_%d"%side,Vector3(side*0.274,1.05,-0.06),Vector3(0.034,0.055,0.40),steel)
+            _relief(body,"SailTrim_%d"%side,sail,side,Rect2(-0.40,1.025,0.52,0.065),5,2,lod,steel,0.012,0.022)
+            _relief(body,"SailAft_%d"%side,sail,side,Rect2(0.19,1.11,0.12,0.12),3,3,lod,steel,0.012,0.022)
+            _relief(body,"BowShoulder_%d"%side,hull,side,Rect2(-2.10,0.37,0.47,0.17),5,3,lod,steel,0.014,0.025)
     var fx:=_node(body,"Damage")
     var scorch:=_node(fx,"Scorch")
     var severe:=_node(fx,"Severe")

@@ -42,7 +42,6 @@ func counts(actor: Node3D) -> Vector2i:
     return result
 
 func fitted(actor: Node3D) -> void:
-    var hull:=actor.get_node("Body/Hull") as MeshInstance3D
     var previous: Array[MeshInstance3D]=[]
     for node in actor.find_children("*","MeshInstance3D",true,false):
         var part:=node as MeshInstance3D
@@ -50,8 +49,10 @@ func fitted(actor: Node3D) -> void:
             continue
         var side: int=int(part.get_meta("m06_relief_side"))
         var bounds: Rect2=part.get_meta("m06_relief_bounds")
+        var hull:=actor.get_node("Body/"+str(part.get_meta("m06_relief_support"))) as MeshInstance3D
+        var depths: Vector2=part.get_meta("m06_relief_depths")
         for prior in previous:
-            if int(prior.get_meta("m06_relief_side"))==side:
+            if int(prior.get_meta("m06_relief_side"))==side and prior.get_meta("m06_relief_support")==part.get_meta("m06_relief_support"):
                 var other: Rect2=prior.get_meta("m06_relief_bounds")
                 check(not bounds.intersects(other),"no coplanar overlapping reliefs")
         previous.append(part)
@@ -60,8 +61,37 @@ func fitted(actor: Node3D) -> void:
             var uv:=Vector2(vertex.x,vertex.z) if side==2 else Vector2(vertex.z,vertex.y)
             var support:=Art._surface(hull.mesh,uv.x,uv.y,side)
             var depth: float=(vertex-support).dot(outward)
-            check(support.is_finite() and (absf(depth-0.023)<0.0002 or absf(depth+0.032)<0.0002),"relief fitted vertex")
+            check(support.is_finite() and (absf(depth-depths.x)<0.0002 or absf(depth+depths.y)<0.0002),"relief fitted vertex")
         closed(part.mesh)
+
+func materials(actor: Node3D,lod: int) -> void:
+    var hull:=actor.get_node("Body/Hull") as MeshInstance3D
+    var sail:=actor.get_node("Body/Sail") as MeshInstance3D
+    var cap:=actor.get_node("Body/SailCap") as MeshInstance3D
+    var paint:=hull.material_override as StandardMaterial3D
+    var dark:=sail.material_override as StandardMaterial3D
+    var steel:=cap.material_override as StandardMaterial3D
+    if lod!=13:
+        check(paint.albedo_texture==null and dark.albedo_texture==null and steel.albedo_texture==null and not paint.vertex_color_use_as_albedo,"tactical materials unchanged")
+        return
+    check(paint.vertex_color_use_as_albedo,"two-tone hull material")
+    var data: Array=hull.mesh.surface_get_arrays(0)
+    var points: PackedVector3Array=data[Mesh.ARRAY_VERTEX]
+    var colors: PackedColorArray=data[Mesh.ARRAY_COLOR]
+    check(points.size()==colors.size(),"every hull vertex tinted")
+    var low: float=1.0
+    var high: float=0.0
+    for i in range(points.size()):
+        check(colors[i].is_equal_approx(Art._hull_tint(points[i])),"deterministic tint")
+        low=minf(low,colors[i].r)
+        high=maxf(high,colors[i].r)
+    check(low<0.4 and high>0.99,"distinct upper and lower hull")
+    check(paint.albedo_texture!=dark.albedo_texture and dark.albedo_texture!=steel.albedo_texture and steel.albedo_texture!=paint.albedo_texture,"different material treatments")
+    for material in [paint,dark,steel]:
+        check(material.albedo_texture!=null and material.uv1_triplanar,"real triplanar texture")
+        var image: Image=material.albedo_texture.get_image()
+        check(image.get_size()==Vector2i(64,64) and image.has_mipmaps() and image.get_format()==Image.FORMAT_RGB8,"opaque mipmapped texture")
+    check(paint.albedo_texture==Art._texture("paint") and dark.albedo_texture==Art._texture("dark") and steel.albedo_texture==Art._texture("steel"),"cached shared texture")
 
 func capture(label: String) -> void:
     await process_frame
@@ -108,6 +138,9 @@ func _run() -> void:
             check(Art.has_model(actor),"identity")
             scene.add_child(actor)
             var budget:=counts(actor)
+            materials(actor,lod)
+            if lod<13:
+                check(budget== (Vector2i(10,572) if lod==6 else Vector2i(13,924)),"unchanged tactical D0 budget")
             if faction==-1:
                 baseline=budget
                 check(budget.x>0 and budget.y>previous.y,"LOD progression")
@@ -138,6 +171,12 @@ func _run() -> void:
         camera.position=angles[i]
         camera.look_at(Vector3(0,0.32,0))
         await capture("view_%d"%i)
+    camera.size=3.3
+    for entry in [["macro_sail",Vector3(3,2.6,-3),Vector3(0,1.05,-0.15)],["macro_bow",Vector3(3,2.1,-4.8),Vector3(0,0.45,-1.70)],["macro_aft",Vector3(-3,2.2,4.6),Vector3(0,0.32,1.70)]]:
+        camera.position=entry[1]
+        camera.look_at(entry[2])
+        await capture(entry[0])
+    camera.size=6.9
     camera.position=angles[0]
     camera.look_at(Vector3(0,0.0,0))
     for action in ["move","dive","surface","impact","sink"]:
