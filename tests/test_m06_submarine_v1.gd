@@ -81,10 +81,20 @@ func materials(actor: Node3D,lod: int) -> void:
     check(points.size()==colors.size(),"every hull vertex tinted")
     var low: float=1.0
     var high: float=0.0
+    # ArrayMesh stores vertex colors at RGBA8 precision. A full floating
+    # point equality check incorrectly rejects the packed representation.
+    var maximum_error: float=0.0
     for i in range(points.size()):
-        check(colors[i].is_equal_approx(Art._hull_tint(points[i])),"deterministic tint")
-        low=minf(low,colors[i].r)
-        high=maxf(high,colors[i].r)
+        var expected: Color=Art._hull_tint(points[i])
+        var actual: Color=colors[i]
+        var error: float=maxf(absf(actual.r-expected.r),maxf(absf(actual.g-expected.g),absf(actual.b-expected.b)))
+        maximum_error=maxf(maximum_error,error)
+        check(error<=1.0/255.0+0.00002 and is_equal_approx(actual.a,1.0),"deterministic RGBA8 tint")
+        check(is_equal_approx(actual.r,actual.g) and is_equal_approx(actual.g,actual.b),"neutral vertex tint")
+        low=minf(low,actual.r)
+        high=maxf(high,actual.r)
+    if int(actor.get_meta("m06_faction"))==-1:
+        print("M06 RGBA8 max tint error: ",maximum_error)
     check(low<0.4 and high>0.99,"distinct upper and lower hull")
     check(paint.albedo_texture!=dark.albedo_texture and dark.albedo_texture!=steel.albedo_texture and steel.albedo_texture!=paint.albedo_texture,"different material treatments")
     for material in [paint,dark,steel]:
