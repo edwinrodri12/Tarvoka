@@ -1,0 +1,53 @@
+name: TARVOKA SFX preference transaction UI
+on:
+  push:
+    branches: ['qa/sfx-preference-transaction-20261214']
+    paths:
+      - 'scripts/audio/SfxMixerV1.gd'
+      - 'scripts/ui/SettingsHomeScreen.gd'
+      - 'tests/test_display_preferences.gd'
+      - '.github/workflows/sfx-preference-ui-qa.yml'
+permissions:
+  contents: read
+concurrency:
+  group: tarvoka-sfx-preference-ui-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  native-settings:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install exact Godot 4.3
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Verify real settings and protected battle data
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          export XDG_DATA_HOME="$RUNNER_TEMP/sfx-pref-ui-user"
+          mkdir -p "$XDG_DATA_HOME"
+          git rev-parse HEAD > evidence/source-commit.txt
+          sha256sum scripts/audio/SfxMixerV1.gd scripts/ui/SettingsHomeScreen.gd tests/test_display_preferences.gd > evidence/source.sha256
+          g=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 240s "$g" --headless --path . --editor --import --quit 2>&1 | tee evidence/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' evidence/import.log; then exit 1; fi
+          timeout 150s "$g" --headless --path . --script res://tests/test_display_preferences.gd 2>&1 | tee evidence/settings.log
+          grep -F 'PASS persistent audio preferences:' evidence/settings.log
+          grep -F 'PASS persistent display preferences:' evidence/settings.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' evidence/settings.log; then exit 1; fi
+          sha256sum -c evidence/source.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-sfx-preference-ui-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
