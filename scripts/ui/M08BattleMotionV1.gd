@@ -134,14 +134,35 @@ func adopt_retired(entry:Dictionary)->bool:
             return false
     if not is_finite(cell_span) or cell_span<=0 or not model.position.is_finite() or not Vector2(model.position.x,model.position.z).is_equal_approx(Vector2(cell)*cell_span):
         return false
+    var raw_elapsed:Variant=entry.get("elapsed",0.0)
+    if not (raw_elapsed is float or raw_elapsed is int) or not is_finite(float(raw_elapsed)) or float(raw_elapsed)<0.0 or float(raw_elapsed)>=RETIRE_TIME:
+        return false
     scene.add_child(model)
     # Consumed drone: only a short retirement at its original public cell,
     # not a fabricated incoming hit or trajectory. Defeat: authored sinking.
+    var elapsed:float=float(entry.get("elapsed",0.0))
     if not entry["consumed"]:
-        Art.set_damage(model,4,0.0)
-    _retired.append({"model":model,"cell":cell,"consumed":entry["consumed"],"elapsed":0.0})
+        Art.set_damage(model,4,elapsed/RETIRE_TIME)
+    _retired.append({"model":model,"id":id,"cell":cell,"faction":entry["faction"],"viewer":entry["viewer"],"consumed":entry["consumed"],"elapsed":elapsed})
     _refresh()
     return true
+
+# A normal scene refresh may occur while an already confirmed cosmetic
+# retirement is playing. Transfer only the same public node and phase.
+func take_retired_for_refresh()->Array[Dictionary]:
+    var result:Array[Dictionary]=[]
+    for e in _retired:
+        var model:Variant=e["model"]
+        if not _owned(model):
+            continue
+        _scene().remove_child(model)
+        if visible_water(_scene(),e["cell"]):
+            result.append(e.duplicate())
+        else:
+            model.free()
+    _retired.clear()
+    _refresh()
+    return result
 
 func cancel_all()->void:
     for id in _active.keys():
