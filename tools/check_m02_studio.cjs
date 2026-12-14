@@ -67,7 +67,7 @@ function classifyClick(before,after,key){
   assert.equal(after.action,key,'wrong native action');
   return 'confirmed';
 }
-async function tapNative(page,cdp,key,touch){
+async function tapNative(page,cdp,key,touch,beforeDispatch=()=>{}){
   for(let i=0;i<35;i++){
     const s=await state(page),r=s?.buttons?.[key],b=await page.locator('#canvas').boundingBox();
     assert(r&&valid(r.full)&&b&&Number.isSafeInteger(s.last?.serial),'missing real control '+key);
@@ -83,6 +83,7 @@ async function tapNative(page,cdp,key,touch){
       if(p){
         const before=stable.last.serial;
         row.dispatch_ms=Date.now();
+        beforeDispatch(row.dispatch_ms);
         if(touch) await page.touchscreen.tap(p.x,p.y); else await page.mouse.click(p.x,p.y);
         try{await page.waitForFunction(n=>window.__tarvokaM02Entry?.last?.serial>n,before,{timeout:1800});}
         catch(e){if(e.name!=='TimeoutError')throw e;}
@@ -175,17 +176,23 @@ function selectActionFrame(candidates,baseline,dispatch,completed){
 async function captureAction(page,cdp,alias,action,key,touch,predicate){
   const baseline=rasterEvidence.get(alias+'-idle');assert(baseline,'missing idle raster');
   const s=await state(page),b=await page.locator('#canvas').boundingBox();
-  const candidates=[];const faults=[];let overflow=false;
+  const candidates=[];const faults=[];let overflow=false,dispatch=null;
   const receive=event=>{
     cdp.send('Page.screencastFrameAck',{sessionId:event.sessionId}).catch(e=>faults.push(String(e)));
+    const ms=event.metadata?.timestamp*1000;
+    // Scrolling and retries may emit frames before the actual gesture. Never
+    // spend the action budget on those frames or accept a stale compositor frame.
+    if(dispatch===null||!Number.isFinite(ms)||ms<dispatch)return;
     if(candidates.length>=120){overflow=true;return;}
-    candidates.push({ms:event.metadata.timestamp*1000,bytes:Buffer.from(event.data,'base64')});
+    candidates.push({ms,bytes:Buffer.from(event.data,'base64')});
   };
   cdp.on('Page.screencastFrame',receive);
   let tap,completed;
   try{
     await cdp.send('Page.startScreencast',{format:'png',everyNthFrame:1});
-    tap=await tapNative(page,cdp,key,touch);
+    tap=await tapNative(page,cdp,key,touch,ms=>{
+      dispatch=ms;candidates.length=0;overflow=false;
+    });
     await wait(page,predicate);
     await wait(page,()=>window.__tarvokaM02Entry?.playing===false);
     completed=Date.now();
@@ -317,16 +324,24 @@ else (async()=>{
         audio[label]=audible?AudioProbe.requireSignal(report):AudioProbe.requireQuiet(report,{requireActive:label==='move-completed'});
       }
       await audioBegin();await page.waitForTimeout(450);await audioEnd('idle',false);
-      await audioBegin();
-      frames.move=await captureAction(page,cdp,alias,'move','m02_move',touch,()=>window.__tarvokaM02Entry?.wake===true);
-      await page.waitForTimeout(250);await audioEnd('move',true);
+      // Keep both independent diagnostics even if one fails. A failed action
+      // still fails the gate; partial audio evidence cannot certify the action.
+      async function measureAction(label,key,predicate){
+        await audioBegin();
+        const failures=[];
+        try{frames[label]=await captureAction(page,cdp,alias,label,key,touch,predicate);}
+        catch(error){failures.push('visual: '+String(error));}
+        try{await page.waitForTimeout(250);await audioEnd(label,true);}
+        catch(error){failures.push('audio: '+String(error));}
+        if(failures.length){
+          fs.writeFileSync(path.join(out,alias+'-'+label+'-gate-failure.json'),JSON.stringify({label,key,failures,tapTrace},null,2));
+          throw Error(label+' evidence gate failed: '+failures.join(' | '));
+        }
+      }
+      await measureAction('move','m02_move',()=>window.__tarvokaM02Entry?.wake===true);
       await page.waitForTimeout(400);await audioBegin();await page.waitForTimeout(450);await audioEnd('move-completed',false);
-      await audioBegin();
-      frames.attack=await captureAction(page,cdp,alias,'attack','m02_attack',touch,()=>window.__tarvokaM02Entry?.attack===true);
-      await page.waitForTimeout(250);await audioEnd('attack',true);
-      await audioBegin();
-      frames.impact=await captureAction(page,cdp,alias,'impact','m02_impact',touch,()=>window.__tarvokaM02Entry?.foam===true&&window.__tarvokaM02Entry?.impact===true);
-      await page.waitForTimeout(250);await audioEnd('impact',true);
+      await measureAction('attack','m02_attack',()=>window.__tarvokaM02Entry?.attack===true);
+      await measureAction('impact','m02_impact',()=>window.__tarvokaM02Entry?.foam===true&&window.__tarvokaM02Entry?.impact===true);
       if(audioOnly){
         // Certify the same native rendered actions and exact bundle before
         // unrelated long-running art checks. Never substitute this receipt
