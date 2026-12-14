@@ -64,6 +64,34 @@ func fitted(actor: Node3D) -> void:
             check(support.is_finite() and (absf(depth-depths.x)<0.0002 or absf(depth+depths.y)<0.0002),"relief fitted vertex")
         closed(part.mesh)
 
+func hardware(actor: Node3D,lod: int) -> void:
+    var count: int=0
+    var batches: int=0
+    for node in actor.find_children("*","MeshInstance3D",true,false):
+        var part:=node as MeshInstance3D
+        if not part.has_meta("m06_stud_count"):
+            continue
+        batches+=1
+        var n: int=int(part.get_meta("m06_stud_count"))
+        count+=n
+        check(part.mesh.get_faces().size()==n*72,"stud batch triangle budget")
+        closed(part.mesh)
+        var support:=actor.get_node("Body/"+str(part.get_meta("m06_stud_support"))) as MeshInstance3D
+        var side: int=int(part.get_meta("m06_stud_side"))
+        var depths: Vector2=part.get_meta("m06_stud_depths")
+        var outward:=Vector3.UP if side==2 else Vector3(side,0,0)
+        for vertex in part.mesh.get_faces():
+            var uv:=Vector2(vertex.x,vertex.z) if side==2 else Vector2(vertex.z,vertex.y)
+            var point:=Art._surface(support.mesh,uv.x,uv.y,side)
+            var depth: float=(vertex-point).dot(outward)
+            check(point.is_finite() and (absf(depth-depths.x)<0.0002 or absf(depth-depths.y)<0.0002),"actual fitted stud vertex")
+    check(batches==(6 if lod==13 else 0) and count==(32 if lod==13 else 0),"inspection-only stud allocations")
+    if lod==13:
+        var mast:=actor.get_node("Body/Mast") as Node3D
+        var head:=mast.get_node("Head") as MeshInstance3D
+        closed(head.mesh)
+        check(mast.has_node("Collar") and mast.has_node("HeadAccent"),"sculpted mast detail")
+
 func materials(actor: Node3D,lod: int) -> void:
     var hull:=actor.get_node("Body/Hull") as MeshInstance3D
     var sail:=actor.get_node("Body/Sail") as MeshInstance3D
@@ -192,7 +220,9 @@ func _run() -> void:
             scene.add_child(actor)
             var budget:=counts(actor)
             materials(actor,lod)
-            check(budget==(Vector2i(10,572) if lod==6 else (Vector2i(13,924) if lod==8 else Vector2i(27,2664))),"exact consolidated D0 budget")
+            if faction==-1:
+                hardware(actor,lod)
+            check(budget==(Vector2i(10,572) if lod==6 else (Vector2i(13,924) if lod==8 else Vector2i(35,3584))),"exact consolidated D0 budget")
             if faction==-1:
                 baseline=budget
                 check(budget.x>0 and budget.y>previous.y,"LOD progression")

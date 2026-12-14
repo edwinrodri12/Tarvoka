@@ -1,7 +1,7 @@
 extends RefCounted
 ## Original fictional M06 art candidate, not a tactical unit implementation.
 ## All dimensions are art-space units, with no real vessel specifications.
-const REVISION: String = "1.4.0"
+const REVISION: String = "1.4.1"
 const FLAG: String = "m06_art_revision"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 static var _meshes: Dictionary = {}
@@ -346,6 +346,46 @@ static func _pose_water(root: Node3D,action: String,t: float,d: int) -> void:
         part.position=Vector3((0.58+0.20*phase)*cos(angle),WATER_Y-0.68+0.69*phase,center_z+0.85*sin(angle))
         part.scale=Vector3(size,size*1.25,size)
 
+# Closed, batched decorative studs projected directly onto the art surface.
+# Only the inspection LOD uses these. No functional mechanical component.
+static func _studs(parent: Node3D,label: String,support: MeshInstance3D,side: int,centers: Array,radius: float,base: float,top: float,material: Material) -> void:
+    var key: String="studs:"+label
+    if not _meshes.has(key):
+        var surface:=SurfaceTool.new()
+        surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+        var outward:=Vector3.UP if side==2 else Vector3(side,0,0)
+        for center in centers:
+            var uv: Vector2=center
+            var lo: Array[Vector3]=[]
+            var hi: Array[Vector3]=[]
+            for j in range(6):
+                var a: float=TAU*float(j)/6.0
+                var direction:=Vector2(cos(a),sin(a))
+                var p:=uv+direction*radius
+                var q:=uv+direction*radius*0.78
+                var lower:=_surface(support.mesh,p.x,p.y,side)
+                var upper:=_surface(support.mesh,q.x,q.y,side)
+                if not lower.is_finite() or not upper.is_finite():
+                    push_error("M06 stud projection: "+label)
+                    return
+                lo.append(lower+outward*base)
+                hi.append(upper+outward*top)
+            var middle:=_surface(support.mesh,uv.x,uv.y,side)
+            for j in range(6):
+                var k: int=(j+1)%6
+                var radial: Vector3=(lo[j]+lo[k])*0.5-middle
+                radial-=outward*radial.dot(outward)
+                _flat(surface,lo[j],lo[k],hi[k],radial)
+                _flat(surface,lo[j],hi[k],hi[j],radial)
+                _flat(surface,middle+outward*base,lo[j],lo[k],-outward)
+                _flat(surface,middle+outward*top,hi[j],hi[k],outward)
+        _meshes[key]=surface.commit()
+    var part:=_part(parent,label,_meshes[key],material)
+    part.set_meta("m06_stud_support",str(support.name))
+    part.set_meta("m06_stud_side",side)
+    part.set_meta("m06_stud_depths",Vector2(base,top))
+    part.set_meta("m06_stud_count",centers.size())
+
 static func build(faction: int=-1,detail: int=13) -> Node3D:
     if faction< -1 or faction>=Style.FACTIONS.size():
         return null
@@ -377,10 +417,15 @@ static func build(faction: int=-1,detail: int=13) -> Node3D:
     var hull:=_part(body,"Hull",_loft("hull:%d"%lod,rows,sides,lod==13),hull_paint)
     # The raised sail intersects the upper hull, with a sculpted taper.
     var sail:=_part(body,"Sail",_loft("sail:%d"%lod,[[-0.96,0.12,0.13,0.91],[-0.62,0.28,0.42,1.14],[0.19,0.29,0.43,1.14],[0.67,0.13,0.18,0.94]],sides),dark)
-    _part(body,"SailCap",_loft("cap:%d"%lod,[[-0.65,0.12,0.028,1.51],[-0.45,0.23,0.065,1.55],[0.10,0.23,0.065,1.55],[0.26,0.12,0.028,1.51]],sides),steel)
+    var cap:=_part(body,"SailCap",_loft("cap:%d"%lod,[[-0.65,0.12,0.028,1.51],[-0.45,0.23,0.065,1.55],[0.10,0.23,0.065,1.55],[0.26,0.12,0.028,1.51]],sides),steel)
     var mast:=_node(body,"Mast",Vector3(0,1.59,-0.22))
     _rod(mast,"Stem",Vector3(0,0.15,0),0.045,0.34,sides,steel)
-    _box(mast,"Head",Vector3(0,0.32,-0.045),Vector3(0.13,0.09,0.19),dark)
+    if lod==13:
+        _rod(mast,"Collar",Vector3(0,0.025,0),0.071,0.10,12,steel)
+        _part(mast,"Head",_loft("mast-head",[[ -0.10,0.047,0.030,0.32],[-0.075,0.080,0.048,0.32],[0.075,0.080,0.048,0.32],[0.10,0.047,0.030,0.32]],8),dark,Vector3(0,0,-0.045))
+        _box(mast,"HeadAccent",Vector3(0,0.366,-0.050),Vector3(0.086,0.018,0.11),steel)
+    else:
+        _box(mast,"Head",Vector3(0,0.32,-0.045),Vector3(0.13,0.09,0.19),dark)
     # Fictional fins, integrated into hull for a readable silhouette.
     for side in [-1,1]:
         var plane:=_part(body,"SideFin_%d"%side,_loft("sidefin:%d"%lod,[[-0.48,0.10,0.035,0.34],[-0.23,0.49,0.075,0.34],[0.34,0.37,0.055,0.34],[0.55,0.07,0.022,0.34]],sides),dark,Vector3(side*0.65,0,1.28))
@@ -397,6 +442,14 @@ static func build(faction: int=-1,detail: int=13) -> Node3D:
                 _box(body,"SailMark_%d"%side,Vector3(side*0.272,1.20,-0.12),Vector3(0.035,0.13,0.27),paint)
         _rod(mast,"Secondary",Vector3(0.11,0.10,0.12),0.028,0.24,sides,steel)
     if lod==13:
+        var hardware:=_mat(Color("#adb8c0"),0.42,0.55)
+        var fasteners: Array=[]
+        for i in range(3):
+            var z: float=-1.87+i*0.32
+            for x in [-0.095,0.095]:
+                for dz in [0.055,0.165]:
+                    fasteners.append(Vector2(x,z+dz))
+        _studs(body,"DeckStuds",hull,2,fasteners,0.015,0.014,0.040,hardware)
         for i in range(3):
             var z: float=-1.87+i*0.32
             _relief(body,"DeckPlate_%d"%i,hull,2,Rect2(-0.14,z,0.28,0.22),4,4,lod,steel)
@@ -408,6 +461,9 @@ static func build(faction: int=-1,detail: int=13) -> Node3D:
             _relief(body,"SailTrim_%d"%side,sail,side,Rect2(-0.40,1.025,0.52,0.065),5,2,lod,steel,0.012,0.022)
             _relief(body,"SailAft_%d"%side,sail,side,Rect2(0.19,1.11,0.12,0.12),3,3,lod,steel,0.012,0.022)
             _relief(body,"BowShoulder_%d"%side,hull,side,Rect2(-2.10,0.37,0.47,0.17),5,3,lod,steel,0.014,0.025)
+            _studs(body,"SailStuds_%d"%side,sail,side,[Vector2(-0.31,1.19),Vector2(0.01,1.19),Vector2(-0.31,1.26),Vector2(0.01,1.26)],0.012,0.007,0.030,hardware)
+            _studs(body,"AftStuds_%d"%side,hull,side,[Vector2(0.85,0.49),Vector2(1.14,0.49),Vector2(0.85,0.54),Vector2(1.14,0.54)],0.013,0.014,0.039,hardware)
+        _studs(body,"CapStuds",cap,2,[Vector2(-0.10,-0.35),Vector2(0.10,-0.35),Vector2(-0.10,0.02),Vector2(0.10,0.02)],0.012,-0.012,0.018,hardware)
     var fx:=_node(body,"Damage")
     var scorch:=_node(fx,"Scorch")
     var severe:=_node(fx,"Severe")
