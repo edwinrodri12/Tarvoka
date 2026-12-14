@@ -1498,7 +1498,7 @@ jobs:
           # branch, but Bastion P06 is overlaid from this main revision.
           # Show the deployed revision, not the misleading older HQ SHA.
           printf 'TARVOKA Estudio 3D · A01 V30 FINAL / Bastión P06 V25 · revisión %s\n' "${GITHUB_SHA:0:12}" > assets/art_studio_revision.txt
-          test "$(git branch --show-current)" = "feat/infantry-barracks-v5-final-corner-clearance-20261116" || test "$(git rev-parse HEAD)" = "$(git rev-parse origin/feat/infantry-barracks-v5-final-corner-clearance-20261116)"
+          test "$(git rev-parse HEAD)" = "b38d723922ebcb6f044eab3d1e9ac39066631fb5"
           test -s scripts/ui/HeadquartersFinishV8.gd
           test -s scripts/ui/HeadquartersArchitectureV7.gd
           test -s scripts/ui/HeadquartersEmblems3D.gd
