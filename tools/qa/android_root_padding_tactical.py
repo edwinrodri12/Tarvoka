@@ -82,6 +82,39 @@ def map_guard(raw,oldraw,point):
     return {"map":broad,"target":local}
 
 
+def scaled_card(raw,card_detector):
+    """Preserve original detector; add a strict complete connected border
+    for this measured downscaled raster (one qualifying bottom row)."""
+    with Image.open(io.BytesIO(raw)) as im:
+        try:
+            return card_detector.inspect(im,1014)
+        except ValueError as exc:
+            require("Missing or ambiguous complete unit-card outline" in str(exc),
+                    "Original unit-card rejection: "+str(exc))
+    im=rgb(raw)[600:1080,:750].astype(np.int16)
+    r,g,b=im.transpose(2,0,1)
+    mask=((r>=220)&(g>=140)&(g<=235)&(b<=150)&(r-g>=10)&(g-b>=60)).astype(np.uint8)
+    _,labels,stats,_=cv2.connectedComponentsWithStats(mask)
+    candidates=[(i,tuple(map(int,row))) for i,row in enumerate(stats)
+                if i and 320<=row[2]<=650 and 85<=row[3]<=210 and row[4]>=800]
+    require(len(candidates)==1,"Missing or ambiguous connected unit-card border")
+    i,(x,y,w,h,area)=candidates[0]
+    bbox=[x,y+600,x+w,y+h+600]
+    require(all(abs(v-e)<=2 for v,e in zip(bbox,[26,858,479,985])),
+            "Scaled card differs from measured complete outline")
+    m=labels[y:y+h,x:x+w]==i
+    sides={"top":float(m[:8,14:-14].any(axis=0).mean()),
+           "bottom":float(m[-8:,14:-14].any(axis=0).mean()),
+           "left":float(m[14:-14,:8].any(axis=1).mean()),
+           "right":float(m[14:-14,-8:].any(axis=1).mean())}
+    require(min(sides.values())>=.98 and 1014-bbox[3]>=8,
+            "Scaled card lacks complete sides or navigation clearance")
+    return {"scope":"measured_scaled_unit_card_connected_outline_only",
+            "visible_outline_bbox":bbox,"side_coverage":sides,
+            "outline_clearance_px":1014-bbox[3],"gold_pixels":area,
+            "hitbox_certified":False,"full_ui_certified":False,"hardware_certified":False}
+
+
 def guard_frame(name,raw,oldraw,point,end_detector,card_detector):
     if name in ("home","home_cold"):
         require(point==HOME,"Wrong home point")
@@ -93,14 +126,14 @@ def guard_frame(name,raw,oldraw,point,end_detector,card_detector):
         require(outline["visible_outline_bbox"]==[1980,899,2253,985],"End Turn extent differs from measured candidate")
         return dict(map_guard(raw,oldraw,POINTS["select_a"]),end_turn=outline)
     if name=="cancel_a":
-        with Image.open(io.BytesIO(raw)) as im:card=card_detector.inspect(im,1014)
+        card=scaled_card(raw,card_detector)
         # Swipe does not use a game point. The pending-A tile and complete
         # selected card must still match the original phase before dispatch.
         return dict(map_guard(raw,oldraw,POINTS["preview_a"]),unit_card=card)
     require(point==POINTS[name],"Wrong calibrated action point")
     result=map_guard(raw,oldraw,point)
     if name in ("confirm_a","confirm_b","preview_a","preview_b","restage_a","restage_b"):
-        with Image.open(io.BytesIO(raw)) as im:result["unit_card"]=card_detector.inspect(im,1014)
+        result["unit_card"]=scaled_card(raw,card_detector)
     return result
 
 
