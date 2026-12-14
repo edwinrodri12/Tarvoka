@@ -55,6 +55,7 @@ def config(text):
     for key, old, new in (
         ("androidGradlePlugin", "'8.2.0'", "'8.10.1'"),
         ("compileSdk", "34", "36"),
+        ("kotlinVersion", "'1.9.20'", "'2.2.20'"),
         ("targetSdk", "34", "36"),
         ("buildTools", "'34.0.0'", "'36.0.0'"),
         ("ndkVersion", "'23.2.8568313'", "'28.1.13356709'"),
@@ -140,7 +141,7 @@ def prepare(project, template, native_dir):
     evidence = replace_aar(aar, native)
     p.write_text(patched)
     return {"scope": "debug_aab_api36_lab_not_release", "package": LAB_ID, "min_sdk": 21,
-            "target_sdk": 36, "agp": "8.10.1", "gradle": "8.11.1", "ndk": "28.1.13356709",
+            "target_sdk": 36, "agp": "8.10.1", "kotlin": "2.2.20", "gradle": "8.11.1", "ndk": "28.1.13356709",
             "aar": evidence, "native_sha256": NATIVE, "production_approved": False}
 
 

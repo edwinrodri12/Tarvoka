@@ -10,6 +10,7 @@ CONFIG = """ext.versions = [
     compileSdk         : 34,
     minSdk             : 21,
     targetSdk          : 34,
+    kotlinVersion      : '1.9.20',
     buildTools         : '34.0.0',
     ndkVersion         : '23.2.8568313',
     javaVersion        : JavaVersion.VERSION_17
@@ -33,7 +34,7 @@ architectures/x86_64=false
 class Api36LabTests(unittest.TestCase):
     def test_config_exact_upstream_anchors(self):
         s = config(CONFIG)
-        for token in ("'8.10.1'", "compileSdk: 36", "targetSdk: 36", "'36.0.0'", "'28.1.13356709'"):
+        for token in ("'8.10.1'", "'2.2.20'", "compileSdk: 36", "targetSdk: 36", "'36.0.0'", "'28.1.13356709'"):
             self.assertIn(token, s)
         self.assertIn("minSdk             : 21", s)
         with self.assertRaises(ValueError):
