@@ -5,8 +5,9 @@ const Bank=preload("res://scripts/audio/SfxBankV1.gd")
 const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
 const Player=preload("res://scripts/audio/SfxPlayerV1.gd")
 const OTHER: String="QA_existing_bus"
-const ACTIONS: Array[String]=["start_fx","mute_fx","restore_fx","start_env","mute_env","restore_env","stop","start_other"]
+const ACTIONS: Array[String]=["start_fx","mute_fx","restore_fx","start_env","mute_env","restore_env","stop","start_other","burst8","burst16","burst_staggered"]
 var audio: Player
+var second: Player
 var other: AudioStreamPlayer
 var serial: int=0
 var started: Array[String]=[]
@@ -15,6 +16,9 @@ var initial_count: int=0
 var master_db: float=0.0
 var master_mute: bool=false
 var last_handle: bool=false
+var burst_count:int=0
+var burst_epoch:int=0
+var burst_complete:int=0
 var label: Label
 
 func _ready() -> void:
@@ -29,6 +33,10 @@ func _ready() -> void:
     audio.prewarm_enabled=false
     add_child(audio)
     audio.cue_started.connect(func(cue: String) -> void: started.append(cue))
+    second=Player.new()
+    second.prewarm_enabled=false
+    add_child(second)
+    second.cue_started.connect(func(cue: String) -> void: started.append(cue))
     other=AudioStreamPlayer.new()
     other.bus=OTHER
     other.volume_db=-12.0
@@ -67,13 +75,42 @@ func _action(key: String) -> void:
         "restore_env":
             ok=Mixer.set_level("ambience",65)
         "stop":
+            burst_epoch+=1
             audio.stop_all()
+            second.stop_all()
             other.stop()
         "start_other":
             other.stream=Bank.clip("engine_wheeled")
             other.play()
+        "burst8","burst16","burst_staggered":
+            audio.stop_all()
+            second.stop_all()
+            other.stop()
+            ok=Mixer.set_level("effects",100)
+            burst_epoch+=1
+            burst_count=0
+            burst_complete=0
+            if key=="burst_staggered":
+                _stagger_burst(burst_epoch,serial)
+            else:
+                for i in range(8 if key=="burst8" else 16):
+                    var player: Player=audio if i<8 else second
+                    if not player.play_cue("tank_cannon",-10.0).is_empty():
+                        burst_count+=1
+                burst_complete=serial
     label.text="TARVOKA · "+key+" #"+str(serial)
     _publish(key,ok)
+
+func _stagger_burst(epoch:int,action_serial:int)->void:
+    for i in range(8):
+        if epoch!=burst_epoch or serial!=action_serial:
+            return
+        if not audio.play_cue("explosion_heavy",-10.0).is_empty():
+            burst_count+=1
+        await get_tree().create_timer(0.025).timeout
+    if epoch==burst_epoch and serial==action_serial:
+        burst_complete=serial
+        _publish("burst_staggered",true)
 
 func _publish(key: String,ok: bool) -> void:
     var fx: int=AudioServer.get_bus_index(Mixer.SFX)
@@ -81,7 +118,8 @@ func _publish(key: String,ok: bool) -> void:
     var prior: int=AudioServer.get_bus_index(OTHER)
     var state: Dictionary={
         "serial":serial,"action":key,"ok":ok,"handle":last_handle,"controls":controls,
-        "started":started.duplicate(),"master_index":AudioServer.get_bus_index("Master"),
+        "started":started.duplicate(),"burst_count":burst_count,"burst_complete":burst_complete,
+        "managed_count":Mixer.managed_voice_count(),"master_index":AudioServer.get_bus_index("Master"),
         "master_unchanged":is_equal_approx(AudioServer.get_bus_volume_db(0),master_db) and AudioServer.is_bus_mute(0)==master_mute,
         "count":AudioServer.get_bus_count(),"initial":initial_count,"prior":prior,"effects":fx,"ambience":env,
         "prior_unchanged":prior==initial_count and AudioServer.get_bus_send(prior)=="Master" and is_equal_approx(AudioServer.get_bus_volume_db(prior),-17.0) and not AudioServer.is_bus_mute(prior),
