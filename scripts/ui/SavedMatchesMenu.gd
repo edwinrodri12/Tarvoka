@@ -352,6 +352,15 @@ func _clear_pending() -> void:
     if confirmation_panel != null:
         confirmation_panel.hide()
 
+# Keep the load confirmation's own cancellation and status logic.
+func request_system_back() -> void:
+    if not is_visible_in_tree():
+        return
+    if confirmation_panel.visible:
+        _cancel_loading()
+    else:
+        back_requested.emit()
+
 func _cancel_loading() -> void:
     _clear_pending()
     status_label.text = "Carga cancelada. La batalla actual no ha cambiado."
