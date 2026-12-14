@@ -11,6 +11,7 @@ import android.view.WindowInsets;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import org.godotengine.godot.Godot;
 import org.godotengine.godot.plugin.GodotPlugin;
 import org.godotengine.godot.plugin.UsedByGodot;
@@ -22,7 +23,14 @@ import org.godotengine.godot.plugin.UsedByGodot;
  */
 public final class TarvokaSafeInsets extends GodotPlugin {
     private static final String TAG = "TARVOKA_SAFE_INSETS";
-    private final AtomicBoolean pending = new AtomicBoolean(false);
+    // A request belongs to a particular Activity, not to the plugin lifetime.
+    // A stale Activity's UI queue may never drain after recreation.
+    private static final class Request {
+        final WeakReference<Activity> owner;
+        Request(Activity activity) { owner = new WeakReference<>(activity); }
+    }
+    private final AtomicReference<Request> pending = new AtomicReference<>();
+    private final Object publicationLock = new Object();
     private final AtomicBoolean failureReported = new AtomicBoolean(false);
     private static final class Snapshot {
         final WeakReference<Activity> owner;
@@ -43,50 +51,66 @@ public final class TarvokaSafeInsets extends GodotPlugin {
 
     @Override public String getPluginName() { return "TarvokaSafeInsets"; }
 
-    private void invalidateAfterFailure(RuntimeException error) {
-        snapshot = new Snapshot(null, "");
-        // A failing view can be polled four times per second. Log once per
-        // failure episode, and permit the next request to recover normally.
-        if (failureReported.compareAndSet(false, true)) {
-            Log.w(TAG, "snapshot unavailable", error);
+    // Only the active lease may publish, invalidate or release its sample.
+    // The lock serializes lease replacement and publication; never hold it
+    // while scheduling work or reading Android views on the UI thread.
+    private boolean owns(Request request, Activity activity) {
+        return pending.get() == request && request.owner.get() == activity &&
+                getActivity() == activity;
+    }
+
+    private void invalidateAfterFailure(Request request, Activity activity, RuntimeException error) {
+        synchronized (publicationLock) {
+            if (!owns(request, activity)) return;
+            snapshot = new Snapshot(null, "");
+            if (failureReported.compareAndSet(false, true)) {
+                Log.w(TAG, "snapshot unavailable", error);
+            }
         }
     }
 
     @UsedByGodot
     public String requestSnapshot() {
         final Activity activity = getActivity();
-        if (Build.VERSION.SDK_INT < 36 || activity == null || activity.isFinishing() || activity.isDestroyed()) {
-            snapshot = new Snapshot(null, "");
-            return "";
+        final Request request;
+        synchronized (publicationLock) {
+            if (getActivity() != activity) return "";
+            if (Build.VERSION.SDK_INT < 36 || activity == null || activity.isFinishing() || activity.isDestroyed()) {
+                pending.set(null);
+                snapshot = new Snapshot(null, "");
+                return "";
+            }
+            final Request current = pending.get();
+            if (current != null && current.owner.get() == activity) {
+                return snapshotFor(activity);
+            }
+            request = new Request(activity);
+            pending.set(request);
         }
-        if (pending.compareAndSet(false, true)) {
-            try {
-                activity.runOnUiThread(() -> {
-                    try {
-                        if (getActivity() != activity) return;
-                        final String next = capture(activity);
-                        // An obsolete queued task cannot publish geometry for
-                        // a recreated Activity, even if the old view is alive.
-                        if (getActivity() != activity || activity.isFinishing() || activity.isDestroyed()) return;
+        try {
+            activity.runOnUiThread(() -> {
+                try {
+                    if (!owns(request, activity)) return;
+                    final String next = capture(activity);
+                    synchronized (publicationLock) {
+                        if (!owns(request, activity) || activity.isFinishing() || activity.isDestroyed()) return;
                         if (!next.equals(snapshotFor(activity))) {
                             snapshot = new Snapshot(activity, next);
                             if (!next.isEmpty()) Log.i(TAG, next);
                         }
                         if (!next.isEmpty()) failureReported.set(false);
-                    } catch (RuntimeException error) {
-                        // The outer catch cannot intercept an exception from
-                        // a Runnable that runs asynchronously on the UI thread.
-                        invalidateAfterFailure(error);
-                    } finally {
-                        pending.set(false);
                     }
-                });
-            } catch (RuntimeException error) {
-                try {
-                    invalidateAfterFailure(error);
+                } catch (RuntimeException error) {
+                    invalidateAfterFailure(request, activity, error);
                 } finally {
-                    pending.set(false);
+                    pending.compareAndSet(request, null);
                 }
+            });
+        } catch (RuntimeException error) {
+            try {
+                invalidateAfterFailure(request, activity, error);
+            } finally {
+                pending.compareAndSet(request, null);
             }
         }
         return getActivity() == activity ? snapshotFor(activity) : "";
