@@ -93,6 +93,26 @@ func _run() -> void:
         assert(not hud.end_turn_button.get_global_rect().intersects(hud.supply_button.get_global_rect()))
         assert(not hud.radar_panel.get_global_rect().intersects(hud.order_panel.get_global_rect()))
         assert(board.state==original_state)
+    # Same native insets, different actual order visibility: a new receipt
+    # must be observable without requiring a resize or another JNI update.
+    var raw := "1,0,0,2280,1080,0,0,2280,1014"
+    hud.order_panel.hide()
+    await _settle()
+    var idle: Dictionary = hud._safe_geometry_payload(raw,logical,projected)
+    assert(not idle["controls"].has("order_cancel"))
+    hud.order_panel.show()
+    hud.order_cancel.show()
+    await _settle()
+    var pending: Dictionary = hud._safe_geometry_payload(raw,logical,projected)
+    assert(pending["controls"].has("order_cancel") and idle["snapshot"]==pending["snapshot"])
+    assert(idle["safe"]==pending["safe"] and idle!=pending)
+    var rect: Array = pending["controls"]["order_cancel"]
+    assert(projected.grow(0.01).encloses(Rect2(rect[0],rect[1],rect[2],rect[3])))
+    hud.order_panel.hide()
+    await _settle()
+    assert(hud._safe_geometry_payload(raw,logical,projected)==idle)
+    assert(board.state==original_state)
+    print("PASS safe HUD receipt follows visible cancel control without inset changes or rule mutations")
     var retained: Rect2 = hud.get_global_rect()
     assert(not hud.apply_safe_viewport_rect(Rect2(0,0,200,100)))
     assert(hud.get_global_rect().is_equal_approx(retained))
