@@ -1,0 +1,71 @@
+name: TARVOKA M04 confirmed battle motion QA
+on:
+  push:
+    branches: [integration/m04-confirmed-motion-20261214]
+    paths:
+      - 'scripts/ui/M04*.gd'
+      - 'scripts/ui/BattleTerrain3D.gd'
+      - 'tests/test_m04_confirmed_motion_v1.gd'
+      - 'tests/test_m04_live_map_v1.gd'
+      - 'scripts/ui/Battle3DMapView.gd'
+      - '.github/workflows/m04-confirmed-motion-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  motion:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Godot 4.3
+        run: |
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Verify actual committed battle presentation
+        run: |
+          set -euo pipefail
+          out=build/qa/m04-confirmed-motion
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/checkout.txt"
+          sha256sum scripts/ui/M04Battle*.gd scripts/ui/M04FrigateV1.gd scripts/ui/BattleTerrain3D.gd scripts/ui/Battle3DMapView.gd tests/test_m04_confirmed_motion_v1.gd tests/test_m04_live_map_v1.gd > "$out/source-sha256.txt"
+          godot=/tmp/Godot_v4.3-stable_linux.x86_64
+          "$godot" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          timeout 180s xvfb-run -a -s '-screen 0 1280x960x24' env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m04_confirmed_motion_v1.gd 2>&1 | tee "$out/native.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/native.log"; then exit 1; fi
+          grep -F 'PASS M04 confirmed motion:' "$out/native.log"
+          timeout 240s xvfb-run -a -s '-screen 0 1280x960x24' env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m04_live_map_v1.gd 2>&1 | tee "$out/live.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/live.log"; then exit 1; fi
+          grep -F 'PASS M04 live map:' "$out/live.log"
+          timeout 240s xvfb-run -a -s '-screen 0 1280x960x24' env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m08_live_map_v1.gd 2>&1 | tee "$out/m08-regression.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|FAIL M08' "$out/m08-regression.log"; then exit 1; fi
+          grep -F 'PASS M08 live map:' "$out/m08-regression.log"
+          PYTHONPATH=tools python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          from review_m07_cross_proof import opaque_rgb_sha
+          from review_m01_evidence import png_size
+          p=Path('build/qa/m04-live')
+          expected={'live-move.png','live-settled.png','live-sinking.png','live-ai-sinking.png'}
+          assert {f.name for f in p.glob('*.png')}==expected
+          result={}
+          for name in sorted(expected):
+              data=(p/name).read_bytes()
+              assert png_size(data)==(900,650)
+              result[name]={'png':hashlib.sha256(data).hexdigest(),'rgb':opaque_rgb_sha(data)}
+          assert len({v['rgb'] for v in result.values()})==4
+          (p/'rgb-audit.json').write_text(json.dumps(result,indent=2)+'\n')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-m04-confirmed-motion
+          path: |
+            build/qa/m04-confirmed-motion/
+            build/qa/m04-live/
+          if-no-files-found: error
+          retention-days: 14
