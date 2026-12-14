@@ -110,6 +110,30 @@ static func unbind_combined_mix(owner: Node) -> void:
     # Tactical receipts in SfxPlayer remain the only tactical cue authority.
     # UI and turn/result stingers retain the music director's four voices.
     d = replace(d, '["ui_accept","ui_cancel","ui_denied","move","attack","impact","turn","victory","defeat"]', '["ui_accept","ui_cancel","ui_denied","turn","victory","defeat"]')
+    # Ownership must be checked before any profile I/O, global bus mutation
+    # or callback. A competing scene director is inert, even on pause/resume.
+    m = replace(m, 'static func bind_combined_mix(owner: Node,parent_bus: String) -> bool:', '''static func combined_available_for(owner: Node) -> bool:
+    return is_instance_valid(owner) and owner.is_inside_tree() and (_combined_owner==null or not is_instance_valid(_combined_owner.get_ref()) or _combined_owned_by(owner))
+
+static func bind_combined_mix(owner: Node,parent_bus: String) -> bool:
+    if _combined_owned_by(owner):
+        return _combined_bus==parent_bus
+    if not combined_available_for(owner):
+        return false''')
+    d = replace(d, '    process_mode=Node.PROCESS_MODE_ALWAYS\n    _bus(BUS_MASTER,&"Master")', '    process_mode=Node.PROCESS_MODE_ALWAYS\n    if not Mixer.combined_available_for(self):\n        profile_status="owner_busy"\n        return\n    _bus(BUS_MASTER,&"Master")')
+    d = replace(d, '''    var loaded: Dictionary=Prefs.open_or_migrate(config_path,legacy_audio_path,legacy_sfx_path)
+    profile_status=str(loaded["status"])
+    _values=loaded["values"].duplicate()
+    if not Mixer.bind_combined_mix(self,str(BUS_MASTER)):
+        push_error("Cannot bind combined audio session")
+        return''', '''    if not Mixer.bind_combined_mix(self,str(BUS_MASTER)):
+        profile_status="owner_busy"
+        return
+    var loaded: Dictionary=Prefs.open_or_migrate(config_path,legacy_audio_path,legacy_sfx_path)
+    profile_status=str(loaded["status"])
+    _values=loaded["values"].duplicate()''')
+    d = replace(d, 'func _apply_mix() -> void:\n    _gain(BUS_MASTER', 'func _apply_mix() -> void:\n    if not Mixer._combined_owned_by(self):\n        return\n    _gain(BUS_MASTER')
+    d = replace(d, '    if cue not in EFFECTS or _paused', '    if not Mixer._combined_owned_by(self) or cue not in EFFECTS or _paused')
     mp.write_text(m)
     dp.write_text(d)
     print("PASS exact joint reference overlay; original source checkout untouched")
