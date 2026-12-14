@@ -413,7 +413,7 @@ else (async()=>{
       const frames={idle:await capture(page,alias+'-idle')};
       const audio={},audio_hashes={};
       async function audioBegin(){await page.evaluate(()=>window.__tarvokaAudioProbe.begin());}
-      async function audioEnd(label,audible){
+      async function audioEnd(label,audible,requireActive=label==='move-completed'){
         const deadline=Date.now()+12000;
         let report;
         do{
@@ -426,7 +426,7 @@ else (async()=>{
         fs.writeFileSync(path.join(out,alias+'-audio-'+label+'.json'),raw);
         audio_hashes[label]=hash(raw);
         if(label!=='idle')assert.equal(report.mode,'worklet','game action requires actual audio-thread observation');
-        audio[label]=audible?AudioProbe.requireSignal(report):AudioProbe.requireQuiet(report,{requireActive:label==='move-completed'});
+        audio[label]=audible?AudioProbe.requireSignal(report):AudioProbe.requireQuiet(report,{requireActive});
       }
       await audioBegin();await page.waitForTimeout(450);await audioEnd('idle',false);
       // Keep both independent diagnostics even if one fails. A failed action
@@ -470,25 +470,30 @@ else (async()=>{
       const high=await wait(page,()=>window.__tarvokaM02Entry?.lod===13);
       assert.notEqual(high.actor,low.actor);
       await tapNative(page,cdp,'damage_2',touch);
-      await wait(page,()=>window.__tarvokaM02Entry?.stage===2&&!window.__tarvokaM02Entry?.playing);
+      const damage2=await wait(page,()=>window.__tarvokaM02Entry?.stage===2&&!window.__tarvokaM02Entry?.playing);
+      assert.equal(damage2.lod,13);assert.equal(damage2.sink_phase,0);
       frames.damage2=await capture(page,alias+'-damage2');
       await tapNative(page,cdp,'damage_3',touch);
-      await wait(page,()=>window.__tarvokaM02Entry?.stage===3&&!window.__tarvokaM02Entry?.playing);
+      const damage3=await wait(page,()=>window.__tarvokaM02Entry?.stage===3&&!window.__tarvokaM02Entry?.playing);
+      assert.equal(damage3.lod,13);assert.equal(damage3.sink_phase,0);
       frames.damage3=await capture(page,alias+'-damage3');
       assert.notEqual(frames.damage2.viewport,frames.damage3.viewport,'D3 must alter real viewport pixels');
       assert(frames.damage3.warm>frames.damage2.warm,'D3 must expose warm fire pixels');
+      await audioBegin();
       await tapNative(page,cdp,'damage_4',touch);
       const sink=await wait(page,()=>window.__tarvokaM02Entry?.stage===4&&window.__tarvokaM02Entry?.sink_y< -1.0);
       frames.sink=await capture(page,alias+'-sink');
       const settled=await wait(page,()=>window.__tarvokaM02Entry?.stage===4&&window.__tarvokaM02Entry?.sink_phase===1&&!window.__tarvokaM02Entry?.playing);
       assert(settled.sink_y< -2.0,'complete native sink');
+      await page.waitForTimeout(250);await audioEnd('sink',true);
       await tapNative(page,cdp,'stop',touch);
       await page.waitForTimeout(250);
       const stopped=await state(page);
       assert.equal(stopped.sink_phase,1);assert.equal(stopped.sink_y,settled.sink_y);
       assert.equal(stopped.foam,false);
+      await audioBegin();
       await tapNative(page,cdp,'m02_attack',touch);
-      await page.waitForTimeout(250);
+      await page.waitForTimeout(450);await audioEnd('wreck-blocked-attack',false,true);
       const blocked=await state(page);
       assert.equal(blocked.playing,false);assert.equal(blocked.attack,false);
       assert.equal(blocked.sink_phase,1);assert.equal(blocked.sink_y,settled.sink_y);
@@ -502,6 +507,7 @@ else (async()=>{
       const repaired=await wait(page,()=>window.__tarvokaM02Entry?.stage===0&&!window.__tarvokaM02Entry?.playing);
       assert.equal(repaired.sink_phase,0);assert.equal(repaired.wake,false);assert.equal(repaired.foam,false);assert.equal(repaired.sink_y,0);
       frames.restored=await capture(page,alias+'-restored');
+      await audioBegin();await page.waitForTimeout(450);await audioEnd('restored-idle',false,true);
       assert.notEqual(frames.idle.viewport,frames.sink.viewport,'sinking must alter real model pixels');
       const pixelProof={};
       for(const [action,first,second] of [
@@ -515,7 +521,7 @@ else (async()=>{
       }
       rasterEvidence.clear();
       assert.deepEqual(errors,[]);
-      reports.push({alias,width,height,touch,entry,render,transfer,low,high,sink,settled,stopped,blocked,wreckLow,wreckHigh,repaired,frames,pixelProof,audio,audio_hashes,catalog_link:target});
+      reports.push({alias,width,height,touch,entry,render,transfer,low,high,damage2,damage3,sink,settled,stopped,blocked,wreckLow,wreckHigh,repaired,frames,pixelProof,audio,audio_hashes,catalog_link:target});
       await cdp.detach();await page.close();
       }catch(error){
         await saveFailure(page,'assertion',JSON.stringify({error:String(error),errors}));
