@@ -83,7 +83,7 @@ jobs:
           timeout 90s "$g" --headless --path "$p" --editor --import --quit 2>&1 | tee "$p/receipts/import.log"
           timeout 180s "$g" --headless --path "$p" --script res://tools/bake_sfx_bank.gd 2>&1 | tee "$p/receipts/bake.log"
           grep -F 'PASS SFX baked resources:' "$p/receipts/bake.log"
-          timeout 90s "$g" --headless --path "$p" --script res://tests/test_sfx_unified_settings_panel.gd 2>&1 | tee "$p/receipts/panel.log"
+          timeout 90s "$g" --headless --verbose --path "$p" --script res://tests/test_sfx_unified_settings_panel.gd 2>&1 | tee "$p/receipts/panel.log"
           grep -E 'Unified audio panel: checks=[1-9][0-9]* failures=0' "$p/receipts/panel.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|ObjectDB instances leaked' "$p"/receipts/*.log; then exit 1; fi
           (cd "$p" && sha256sum -c receipts/source.sha256)
