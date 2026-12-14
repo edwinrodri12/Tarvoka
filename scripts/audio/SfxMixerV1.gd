@@ -12,6 +12,68 @@ static var _ready_mixer:=false
 static var _mute_generations: Dictionary={}
 static var _observed_mute: Dictionary={}
 
+# The certified bank peaks below 0.8 full scale. Keep the sum of nominal
+# voice gains <= 1.0 across ALL production SFX players, at maximum settings.
+# This gives the PCM mix headroom without changing buses, samples or cues.
+# Do not apply this budget to legacy/music players that are not registered.
+const MIX_GAIN_BUDGET: float=1.0
+static var _mix_voices: Dictionary={}
+
+static func _prune_mix_voices() -> void:
+    for id in _mix_voices.keys():
+        var ref: WeakRef=_mix_voices[id]["voice"]
+        var voice:=ref.get_ref() as AudioStreamPlayer
+        if not is_instance_valid(voice) or not voice.is_inside_tree() or not voice.playing or voice.is_queued_for_deletion():
+            _mix_voices.erase(id)
+
+static func _apply_mix_headroom() -> void:
+    var total: float=0.0
+    for entry in _mix_voices.values():
+        total+=float(entry["gain"])
+    var scale: float=minf(1.0,MIX_GAIN_BUDGET/maxf(total,0.000001))
+    for entry in _mix_voices.values():
+        var ref: WeakRef=entry["voice"]
+        var voice:=ref.get_ref() as AudioStreamPlayer
+        if is_instance_valid(voice):
+            var db: float=linear_to_db(maxf(float(entry["gain"])*scale,0.000001))
+            if not is_equal_approx(voice.volume_db,db):
+                voice.volume_db=db
+
+# Reserve before play(), including the new voice even though it is not yet
+# playing. Prune any stopped/finished slots from other owners first.
+static func reserve_voice(voice: AudioStreamPlayer,desired_db: float) -> void:
+    if not is_instance_valid(voice) or not is_finite(desired_db):
+        return
+    _prune_mix_voices()
+    _mix_voices[voice.get_instance_id()]={"voice":weakref(voice),"gain":db_to_linear(desired_db)}
+    _apply_mix_headroom()
+
+static func update_voice_gain(voice: AudioStreamPlayer,desired_db: float) -> void:
+    if not is_instance_valid(voice) or not is_finite(desired_db):
+        return
+    var id: int=voice.get_instance_id()
+    if not _mix_voices.has(id):
+        return
+    var gain: float=db_to_linear(desired_db)
+    if is_equal_approx(float(_mix_voices[id]["gain"]),gain):
+        return
+    _prune_mix_voices()
+    if _mix_voices.has(id):
+        _mix_voices[id]["gain"]=gain
+    _apply_mix_headroom()
+
+static func release_voice(voice: AudioStreamPlayer) -> void:
+    if is_instance_valid(voice):
+        _mix_voices.erase(voice.get_instance_id())
+    _prune_mix_voices()
+    _apply_mix_headroom()
+
+static func managed_voice_count() -> int:
+    _prune_mix_voices()
+    _apply_mix_headroom()
+    return _mix_voices.size()
+
+
 static func load_config(path: String=PATH) -> Dictionary:
     var values: Dictionary=DEFAULTS.duplicate()
     if not path.begins_with("user://"):
