@@ -1,0 +1,72 @@
+name: TARVOKA combined Surface archive replay
+on:
+  push:
+    branches: ['audit/release-readiness-20261213']
+    paths:
+      - 'tools/audit_combined_surface_pair.py'
+      - '.github/workflows/combined-surface-archive-replay.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    if: github.ref == 'refs/heads/audit/release-readiness-20261213'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Replay both exact archives without changing release verdict
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          python -m pip install Pillow==11.3.0
+          out="$RUNNER_TEMP/combined-surface-replay"
+          mkdir -p "$out/input" "$out/evidence"
+          git rev-parse HEAD > "$out/evidence/auditor-commit.txt"
+          sha256sum tools/audit_combined_surface_pair.py .github/workflows/combined-surface-archive-replay.yml > "$out/evidence/source.sha256"
+          fetch() {
+            local id="$1" name="$2" sha="$3"
+            curl --fail --silent --show-error --location --retry 2 \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H 'Accept: application/vnd.github+json' \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$out/input/$name.zip"
+            printf '%s  %s\n' "$sha" "$out/input/$name.zip" | sha256sum -c -
+            unzip -tq "$out/input/$name.zip"
+          }
+          fetch 16713030913 normal 828cf978887b4822a3dde65fe0525067e087860346fc7d5af692a2e5289f3185
+          fetch 16712353406 offline c2f54229a61c11096df7b9b9d4f0d776570a87d724d2972fbfd80b59b828c689
+          python tools/audit_combined_surface_pair.py "$out/input/normal.zip" "$out/input/offline.zip" > "$out/evidence/receipt.json"
+          python - "$out" <<'PY'
+          import json, sys
+          from pathlib import Path
+          d = json.loads((Path(sys.argv[1])/'evidence/receipt.json').read_text())
+          assert d['normal']['runtime_pass'] is False and d['offline']['runtime_pass'] is True
+          assert len(d['normal']['frames']) == 25 and all(x['all_black'] for x in d['normal']['frames'])
+          assert len(d['offline']['frames']) == 2 and not any(x['all_black'] for x in d['offline']['frames'])
+          assert d['offline']['focus_hashes_verified'] == 51
+          assert d['offline']['checkpoint_hashes_verified'] == 6
+          assert d['offline']['network_snapshots_verified'] == 47
+          assert d['matching_egl_diagnostic_counts'] is True
+          assert d['network_causality_proven'] is False and d['release_certified'] is False and d['physical_certified'] is False
+          print('PASS exact combined Surface replay; normal still FAIL, offline historical PASS only')
+          PY
+          if python tools/audit_combined_surface_pair.py "$out/input/offline.zip" "$out/input/normal.zip" > "$out/evidence/negative-swap.txt" 2>&1; then exit 1; fi
+          cp "$out/input/normal.zip" "$out/input/mutated.zip"
+          printf x >> "$out/input/mutated.zip"
+          if python tools/audit_combined_surface_pair.py "$out/input/mutated.zip" "$out/input/offline.zip" > "$out/evidence/negative-mutation.txt" 2>&1; then exit 1; fi
+          grep -F 'Archive SHA mismatch' "$out/evidence/negative-swap.txt"
+          grep -F 'Archive SHA mismatch' "$out/evidence/negative-mutation.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: combined-surface-archive-replay
+          path: ${{ runner.temp }}/combined-surface-replay/evidence
+          if-no-files-found: error
+          retention-days: 14
