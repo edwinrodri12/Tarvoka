@@ -45,9 +45,17 @@ func _quiet(label:String)->void:
     check(not bool(studio.get("_studio_sfx_clock").get("_running")),label+" clears marker clock")
 
 func _retired(tween:Tween,property:String,label:String)->void:
-    check(tween!=null and not tween.is_valid(),label+" kills paused tween")
+    check(tween!=null and not tween.is_running(),label+" immediately stops paused tween")
     check(studio.get(property)==null,label+" clears tween reference")
     _quiet(label)
+    var count:int=started.size()
+    # Godot's Tween.kill marks the Tween dead immediately; SceneTree
+    # removes/invalidate it on its processing pass, not inside the callback.
+    await process_frame
+    await process_frame
+    check(tween!=null and not tween.is_valid(),label+" removes paused tween after SceneTree processing")
+    check(started.size()==count,label+" no stale marker in subsequent frames")
+    _quiet(label+" after processing")
 
 func _run()->void:
     if DisplayServer.get_name()=="headless":
@@ -81,17 +89,17 @@ func _run()->void:
         tween.custom_step(0.75)
         check(started==["supply"],"first native service cue only")
     studio.call("_g16_review_look",0.0,"suministros")
-    _retired(tween,"_g16_tween","static service closeup")
+    await _retired(tween,"_g16_tween","static service closeup")
     check(float(actor.get_meta("tarvoka_g16_v6_service_extension",0.0))>0.95,"closeup preserves actual fully extended hose")
     check(started==["supply"],"static service closeup emits no synthetic supply cue")
     tween=_play("g16_move","_g16_tween")
     check(started==["engine_wheeled"],"fresh G16 move starts engine")
     studio.call("_studio_run_animation","g16_damage_2")
-    _retired(tween,"_g16_tween","G16 static damage")
+    await _retired(tween,"_g16_tween","G16 static damage")
     check(started==["engine_wheeled"],"static damage emits no fake impact")
     tween=_play("g16_move","_g16_tween")
     studio.call("_g16_play","idle")
-    _retired(tween,"_g16_tween","G16 idle")
+    await _retired(tween,"_g16_tween","G16 idle")
     tween=_play("g16_move","_g16_tween")
     if tween!=null:
         tween.custom_step(1.40)
@@ -99,19 +107,19 @@ func _run()->void:
         _quiet("natural G16 motion")
     tween=_play("g16_move","_g16_tween")
     studio.call("_studio_run_animation","stop")
-    _retired(tween,"_g16_tween","G16 stop")
+    await _retired(tween,"_g16_tween","G16 stop")
     await _select("ew_mobile")
     tween=_play("move","_g15_tween")
     check(started==["engine_wheeled"],"fresh G15 motor")
     studio.call("_studio_run_animation","g15_damage_2")
-    _retired(tween,"_g15_tween","G15 static damage")
+    await _retired(tween,"_g15_tween","G15 static damage")
     check(started==["engine_wheeled"],"G15 static damage emits no fake impact")
     tween=_play("move","_g15_tween")
     studio.call("_g15_play","idle")
-    _retired(tween,"_g15_tween","G15 idle")
+    await _retired(tween,"_g15_tween","G15 idle")
     tween=_play("move","_g15_tween")
     studio.call("_studio_run_animation","stop")
-    _retired(tween,"_g15_tween","G15 stop")
+    await _retired(tween,"_g15_tween","G15 stop")
     tween=_play("move","_g15_tween")
     await _select("logistics_mobile")
     check(tween!=null and not tween.is_valid(),"role switch retires paused G15 tween")
