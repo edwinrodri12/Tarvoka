@@ -1,0 +1,44 @@
+name: TARVOKA independent three-naval artifact audit
+on:
+  push:
+    branches: [qa/m04-m06-m08-studio-reconciliation-20261214]
+    paths:
+      - 'tools/review_three_naval_evidence.py'
+      - '.github/workflows/three-naval-evidence-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download exact immutable evidence archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/three-naval-audit
+          for id in 16790425890 16788659812 16791535426; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "/tmp/$id.zip"
+          done
+          python -m pip install Pillow==11.3.0
+          python -O tools/review_three_naval_evidence.py \
+            --web /tmp/16788659812.zip --web-sha256 d366606d05f097b71c1270e77630cb95c88b826a042fd4f79fc20be3926fc1c0 \
+            --evidence /tmp/16790425890.zip --evidence-sha256 8e0c133cb3bf7f893e6a05b7c98ff6f211f8e3a035bf6aa91801afff2c7bbad9 \
+            --roundtrip /tmp/16791535426.zip --roundtrip-sha256 5d1100146bc9d5aa903d0597147bd816e2dd0f07dfbce19b35e354534cff3c9c \
+            --source c5f2e742b235210ac3ba2639ccec06016767b3f3 \
+            --out build/qa/three-naval-audit/report.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-three-naval-independent-audit
+          path: build/qa/three-naval-audit/
+          if-no-files-found: error
+          retention-days: 14
