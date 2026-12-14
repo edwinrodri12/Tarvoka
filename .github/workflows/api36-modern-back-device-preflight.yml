@@ -1,0 +1,45 @@
+name: TARVOKA exact API36 ARM64 read-only device preflight
+on:
+  push:
+    branches: ['qa/api36-modern-back-device-preflight-20261213']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  host:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test strict device eligibility and pin actual APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          git rev-parse HEAD > evidence/source_commit.txt
+          python3 tools/test_android_api36_device_preflight.py 2>&1 | tee evidence/tests.log
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16718830134/zip" -o "$RUNNER_TEMP/release.zip"
+          printf '%s  %s\n' b54ce65f8aa4412d9431b4a5bad5c171cdcdda8eee2ccc2574cc732d6b44c93f "$RUNNER_TEMP/release.zip" | sha256sum -c -
+          unzip -tq "$RUNNER_TEMP/release.zip"
+          unzip -p "$RUNNER_TEMP/release.zip" source_commit.txt | grep -Fx 081de3e744a595692efd05018f44920886e4c38c
+          unzip -p "$RUNNER_TEMP/release.zip" TARVOKA-api36-release-qa-universal.apk > "$RUNNER_TEMP/lab.apk"
+          PYTHONPATH=tools python3 - "$RUNNER_TEMP/lab.apk" <<'PY'
+          import sys,json
+          from pathlib import Path
+          from android_api36_device_preflight import validate_apk,APK_SHA,APK_BYTES,CANDIDATE_COMMIT
+          validate_apk(Path(sys.argv[1]))
+          Path("evidence/exact-apk.json").write_text(json.dumps({"apk_sha256":APK_SHA,"apk_bytes":APK_BYTES,"candidate_commit":CANDIDATE_COMMIT,"device_connected":False,"runtime_certified":False},indent=2)+"\n")
+          PY
+          sha256sum tools/android_api36_device_preflight.py tools/test_android_api36_device_preflight.py tools/android_16k_device_preflight.py .github/workflows/api36-modern-back-device-preflight.yml > evidence/source.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api36-modern-back-device-preflight
+          path: evidence/
+          retention-days: 14
