@@ -1,7 +1,7 @@
 name: TARVOKA isolated native audio core
 on:
   push:
-    branches: ['audio/sfx-pcm-proof-20261213', 'audio/sfx-m02-integration-20261213', 'qa/sfx-web-observation-contract-20261213', 'qa/sfx-owner-retirement-20261214', 'qa/sfx-mix-headroom-20261214', 'qa/sfx-preference-transaction-20261214']
+    branches: ['audio/sfx-pcm-proof-20261213', 'audio/sfx-m02-integration-20261213', 'qa/sfx-web-observation-contract-20261213', 'qa/sfx-owner-retirement-20261214', 'qa/sfx-mix-headroom-20261214', 'qa/sfx-preference-transaction-20261214', 'qa/sfx-started-mute-retirement-20261214']
     paths:
       - 'scripts/audio/**'
       - 'tests/test_sfx_isolated_core.gd'
