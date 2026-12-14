@@ -140,6 +140,7 @@ def run(apk,reference,out,*,cancel_with_back=False,edge=False):
                 back_action.require_foreground(dispatch_focus,component)
             if edge and name==back_action.CANCEL:
                 qa.require(qa.string("shell","settings","get","secure","navigation_mode")=="2","Navigation mode changed")
+                region=back_action.edge_precheck(out,pid,dispatch_focus["windows"],qa.string("logcat","-d","--pid="+pid,"-v","brief"))
             back_action.dispatch(action,qa.adb,qa.pid)
             time.sleep(2)
             (out/(name+"-after.png")).write_bytes(qa.adb("exec-out","screencap","-p"))
@@ -148,6 +149,10 @@ def run(apk,reference,out,*,cancel_with_back=False,edge=False):
                 back_action.require_foreground(after,component)
                 action["captures"]=back_action.capture_receipt(out,name)
             (out/(name+"-tap.json")).write_text(json.dumps(action))
+            if edge and name==back_action.CANCEL:
+                proof=back_action.edge_aftercheck(out,pid,qa.string("logcat","-d","--pid="+pid,"-v","brief"))
+                action["edge_dispatch"]={"region":region,**proof}
+                (out/(name+"-tap.json")).write_text(json.dumps(action))
         def frame(stage,pid,reference=None,changed=False):
             return qa.await_frame(out,stage,pid,reference,changed)
         checkpoints={}

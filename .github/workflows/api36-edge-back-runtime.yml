@@ -1,4 +1,4 @@
-name: TARVOKA API36 AndroidX edge gesture pending order
+name: TARVOKA API36 AndroidX right-edge gesture pending order
 on:
   push:
     branches: [qa/api36-edge-back-runtime-20261213]
@@ -50,7 +50,7 @@ jobs:
           python3 -m pip install Pillow==11.3.0
           test -e /dev/kvm
           sudo chmod 666 /dev/kvm
-      - name: One system edge swipe on actual pending order
+      - name: One right system edge swipe with immediate callback guard on actual pending order
         uses: reactivecircus/android-emulator-runner@v2
         env:
           TARVOKA_QA_EXPECTED_SDK: '36'
@@ -79,7 +79,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tarvoka-api36-edge-back-evidence
+          name: tarvoka-api36-right-edge-back-evidence
           path: |
             artifacts/pending_orders/
             artifacts/api36-device/

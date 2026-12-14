@@ -1,7 +1,9 @@
 import unittest
 from unittest.mock import Mock
+import tempfile
+from pathlib import Path
 
-from android_pending_back_action import BACK, EDGE, SWIPE, action_record, contract, dispatch, validate_contract, verify_edge_callback
+from android_pending_back_action import BACK, EDGE, SWIPE, action_record, contract, dispatch, validate_contract, verify_edge_callback, verify_right_edge_region, edge_precheck, edge_aftercheck, replay_edge_dispatch
 
 
 class BackActionTests(unittest.TestCase):
@@ -35,15 +37,36 @@ class BackActionTests(unittest.TestCase):
         a=action_record("cancel_a",[.5,.5],"111",True,edge=True)
         self.assertEqual(a,dict(name="cancel_a",physical=None,pid="111",method=EDGE,swipe=list(SWIPE)))
         adb=Mock();dispatch(a,adb,lambda:"111")
-        adb.assert_called_once_with("shell","input","touchscreen","swipe","1","540","340","540","450")
-        self.assertEqual(contract(14,True,edge=True),dict(schema=6,taps=13,back_events=1,cancel_method=EDGE))
-        for bad in (dict(a,swipe=[1,540,340,540,451]),dict(a,name="confirm_a"),dict(a,method=BACK)):
+        adb.assert_called_once_with("shell","input","touchscreen","swipe","2240","540","1940","540","450")
+        self.assertEqual(contract(14,True,edge=True),dict(schema=7,taps=13,back_events=1,cancel_method=EDGE))
+        for bad in (dict(a,swipe=[2240,540,1940,540,451]),dict(a,swipe=[1,540,340,540,450]),dict(a,name="confirm_a"),dict(a,method=BACK)):
             adb=Mock()
             with self.assertRaises(ValueError):dispatch(bad,adb,lambda:"111")
             adb.assert_not_called()
         with self.assertRaises(ValueError):validate_contract(contract(14,True),14,True,edge=True)
         with self.assertRaises(ValueError):contract(14,False,edge=True)
 
+    def test_right_geometry_and_early_callback_gate(self):
+        windows=("mSystemGestureExclusion=SkRegion()\n"
+                 "InsetsSource id=b15b0024 type=systemGestures frame=[2198,0][2280,1080] visible=true flags= sideHint=RIGHT boundingRects=null\n"
+                 "mSource=InsetsSource id=b15b0024 type=systemGestures frame=[2198,0][2280,1080] visible=true flags= sideHint=RIGHT boundingRects=null")
+        self.assertEqual(verify_right_edge_region(windows),[2198,0,2280,1080])
+        for bad in (windows.replace("visible=true","visible=false"),windows.replace("2198","2250"),
+                    windows.replace("SkRegion()","SkRegion((1,2,3,4))"),windows+"\n"+windows.replace("2198","2199")):
+            with self.assertRaises(ValueError):verify_right_edge_region(bad)
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            (root/"cancel_a-before.png").write_bytes(b"before")
+            (root/"cancel_a-after.png").write_bytes(b"after")
+            row="I/TARVOKA_BACK_BRIDGE( 111): committed"
+            with self.assertRaises(ValueError):edge_precheck(root,"111",windows,row)
+            region=edge_precheck(root,"111",windows,"no callback")
+            with self.assertRaises(ValueError):edge_aftercheck(root,"111","no callback")
+            self.assertEqual((root/"edge-after-log.txt").read_text(),"no callback\n")
+            proof=edge_aftercheck(root,"111",row)
+            self.assertEqual(replay_edge_dispatch(root,"111",windows),{"region":region,**proof})
+            (root/"cancel_a-after.png").write_bytes(b"before")
+            with self.assertRaises(ValueError):edge_aftercheck(root,"111",row)
     def test_edge_callback_exact(self):
         row="I/TARVOKA_BACK_BRIDGE( 111): committed"
         self.assertEqual(verify_edge_callback(row,"111"),1)
