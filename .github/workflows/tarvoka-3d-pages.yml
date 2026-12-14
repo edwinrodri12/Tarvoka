@@ -725,7 +725,7 @@ jobs:
             mkdir -p /tmp/tarvoka-m02-browser
             sha256sum tests/test_m02_shared_studio.gd > /tmp/tarvoka-m02-browser/native-test.sha256
             cp hq-android-v15/tools/check_m02_studio.cjs hq-android-v15/tools/check_a08_shared_webgl.cjs /tmp/tarvoka-m02-browser/
-            for helper in studio_sfx_web_probe.cjs test_studio_sfx_web_probe.cjs test_studio_sfx_web_browser.cjs audit_sfx_web_evidence.cjs run_sfx_web_preview.sh; do
+            for helper in studio_sfx_web_probe.cjs test_studio_sfx_web_probe.cjs test_studio_sfx_web_browser.cjs studio_sfx_web_worklet.cjs test_studio_sfx_web_worklet.cjs audit_sfx_web_evidence.cjs run_sfx_web_preview.sh; do
               if test -f "hq-android-v15/tools/$helper"; then
                 cp "hq-android-v15/tools/$helper" /tmp/tarvoka-m02-browser/
                 cmp "hq-android-v15/tools/$helper" "/tmp/tarvoka-m02-browser/$helper"
