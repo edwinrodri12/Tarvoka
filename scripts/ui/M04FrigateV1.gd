@@ -4,12 +4,14 @@ class_name TarvokaM04FrigateV1
 # Fictional escort hull. Bow -Z, stern +Z. Presentation only.
 const Style=preload("res://scripts/ui/VisualStyle.gd")
 const REVISION:="1.2"
+const INSPECTION_REVISION:="1.3"
 const STEEL:=Color("#77858d")
 const DECK:=Color("#485a62")
 const DARK:=Color("#283842")
 const GLASS:=Color("#244857")
 static var _meshes:Dictionary={}
 static var _finish_maps:Dictionary={}
+static var _smoke_texture:ImageTexture
 
 static func _mat(color:Color, roughness:float=0.72,metallic:float=0.18)->StandardMaterial3D:
     var m:=StandardMaterial3D.new()
@@ -23,6 +25,8 @@ static func _finish(kind:String)->Array[ImageTexture]:
     if _finish_maps.has(kind):
         return _finish_maps[kind]
     const SIZE:int=128
+    var hero:bool=kind.begins_with("hero_")
+    var is_deck:bool=kind.ends_with("deck")
     var albedo:=Image.create(SIZE,SIZE,false,Image.FORMAT_RGB8)
     var rough:=Image.create(SIZE,SIZE,false,Image.FORMAT_RGB8)
     var normal:=Image.create(SIZE,SIZE,false,Image.FORMAT_RGB8)
@@ -38,6 +42,11 @@ static func _finish(kind:String)->Array[ImageTexture]:
             var n:=Vector3(nx,ny,1.0).normalized()
             albedo.set_pixel(x,y,Color(tint,tint,tint))
             var rv:float=clampf((0.76 if kind=="deck" else 0.62)+grain*0.13+seam*0.07,0.0,1.0)
+            if hero:
+                var weather:float=0.5+0.16*sin(u*3.0+cos(v*4.0))+0.13*cos(v*7.0-u*5.0)+0.07*sin(u*17.0+v*13.0)
+                tint=clampf(0.87+weather*0.12,0.0,1.0)
+                rv=clampf((0.78 if is_deck else 0.56)+weather*0.16,0.0,1.0)
+                albedo.set_pixel(x,y,Color(tint,tint,tint))
             rough.set_pixel(x,y,Color(rv,rv,rv))
             normal.set_pixel(x,y,Color(n.x*0.5+0.5,n.y*0.5+0.5,n.z*0.5+0.5))
     var result:Array[ImageTexture]=[]
@@ -53,8 +62,8 @@ static func _apply_finish(mat:StandardMaterial3D,kind:String)->void:
     mat.roughness_texture=maps[1]
     mat.normal_enabled=true
     mat.normal_texture=maps[2]
-    mat.normal_scale=0.45
-    mat.uv1_scale=Vector3(2.0,2.0,2.0)
+    mat.normal_scale=0.22 if kind.begins_with("hero_") else 0.45
+    mat.uv1_scale=Vector3(1.25,1.25,1.25) if kind.begins_with("hero_") else Vector3(2.0,2.0,2.0)
 
 static func _part(parent:Node3D,label:String,mesh:Mesh,material:Material,pos:Vector3)->MeshInstance3D:
     var n:=MeshInstance3D.new()
@@ -196,12 +205,129 @@ static func _deck_height(sections:Array,z:float)->float:
             return lerpf(float(a[2]),float(b[2]),inverse_lerp(float(a[0]),float(b[0]),z))+0.025
     return float(sections[0][2] if z<float(sections[0][0]) else sections[-1][2])+0.025
 
+# Local upper-flank sample. The upper hull from deck to chine is vertical.
+static func _upper_sample(sections:Array,z:float)->Vector2:
+    for i in range(sections.size()-1):
+        var a:Array=sections[i]
+        var b:Array=sections[i+1]
+        if z>=float(a[0]) and z<=float(b[0]):
+            var f:float=inverse_lerp(float(a[0]),float(b[0]),z)
+            return Vector2(lerpf(float(a[1]),float(b[1]),f),lerpf(float(a[2]),float(b[2]),f))
+    return Vector2.ZERO
+
+# Individual closed inset/raised side plates follow the actual authored
+# flank. No plane is coplanar with the hull; attachment is intentional.
+static func _skin(parent:Node3D,label:String,sections:Array,side:int,z0:float,z1:float,top:float,bottom:float,mat:Material)->void:
+    var key:String="skin:"+str([side,z0,z1,top,bottom])
+    var mesh:ArrayMesh=_meshes.get(key) as ArrayMesh
+    if mesh==null:
+        var a:Vector2=_upper_sample(sections,z0)
+        var b:Vector2=_upper_sample(sections,z1)
+        var p:=PackedVector3Array()
+        for depth in [-0.004,0.009]:
+            p.append(Vector3(side*(a.x+depth),a.y-top,z0))
+            p.append(Vector3(side*(b.x+depth),b.y-top,z1))
+            p.append(Vector3(side*(b.x+depth),b.y-bottom,z1))
+            p.append(Vector3(side*(a.x+depth),a.y-bottom,z0))
+        var t:=SurfaceTool.new()
+        t.begin(Mesh.PRIMITIVE_TRIANGLES)
+        t.set_smooth_group(-1)
+        var center:=Vector3.ZERO
+        for v in p:
+            center+=v*0.125
+        for face in [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]]:
+            var q:Vector3=(p[face[0]]+p[face[1]]+p[face[2]]+p[face[3]])*0.25-center
+            _face(t,p[face[0]],p[face[1]],p[face[2]],q)
+            _face(t,p[face[0]],p[face[2]],p[face[3]],q)
+        t.generate_normals()
+        t.generate_tangents()
+        mesh=t.commit()
+        _meshes[key]=mesh
+    _part(parent,label,mesh,mat,Vector3.ZERO)
+
+static func _beam(parent:Node3D,label:String,a:Vector3,b:Vector3,width:float,mat:Material)->void:
+    var d:Vector3=b-a
+    var part:=_box(parent,label,(a+b)*0.5,Vector3(width,d.length(),width),mat)
+    part.quaternion=Quaternion(Vector3.UP,d.normalized())
+
+static func _cloud_texture()->ImageTexture:
+    if _smoke_texture!=null:
+        return _smoke_texture
+    const SIZE:int=128
+    var image:=Image.create(SIZE,SIZE,false,Image.FORMAT_RGBA8)
+    for y in range(SIZE):
+        for x in range(SIZE):
+            var p:=Vector2(float(x)/float(SIZE-1),float(y)/float(SIZE-1))*2.0-Vector2.ONE
+            var r:float=p.length()
+            var cloud:float=0.56+0.15*sin(p.x*12.0+cos(p.y*8.0))+0.11*cos(p.y*15.0-p.x*4.0)+0.07*sin((p.x+p.y)*23.0)
+            var edge:float=1.0-smoothstep(0.38,0.99,r)
+            var alpha:float=clampf(edge*cloud*0.88,0.0,0.8)
+            var shade:float=clampf(0.31+cloud*0.19,0.0,1.0)
+            image.set_pixel(x,y,Color(shade,shade*1.015,shade*1.03,alpha))
+    image.generate_mipmaps()
+    _smoke_texture=ImageTexture.create_from_image(image)
+    return _smoke_texture
+
+static func _cloud(parent:Node3D,label:String,pos:Vector3,size:float)->void:
+    var node:=Sprite3D.new()
+    node.name=label
+    node.texture=_cloud_texture()
+    node.pixel_size=size/128.0
+    node.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+    node.shaded=false
+    node.position=pos
+    parent.add_child(node)
+
+static func _inspection_details(body:Node3D,sections:Array,steel:StandardMaterial3D,dark:StandardMaterial3D,deck:StandardMaterial3D,team:Color)->void:
+    var trim:=_mat(team.darkened(0.17),0.58,0.24)
+    var edge:=_mat(Color("#8d9ca3"),0.58,0.35)
+    var lower:=_mat(Color("#344751"),0.77,0.22)
+    _apply_finish(trim,"hero_steel")
+    _apply_finish(edge,"hero_steel")
+    _apply_finish(lower,"hero_steel")
+    for side in [-1,1]:
+        for pair in [[-1.46,-0.94],[-0.90,-0.32],[-0.28,0.80],[0.84,1.44],[1.47,1.63]]:
+            _skin(body,"UpperRim",sections,side,pair[0],pair[1],0.026,0.046,edge)
+            _skin(body,"FactionHullPanel",sections,side,pair[0],pair[1],0.066,0.135,trim)
+            _skin(body,"LowerHullPanel",sections,side,pair[0],pair[1],0.17,0.205,lower)
+        # Roof and deck fittings are attached to the existing surfaces.
+        _beam(body,"MastBrace",Vector3(side*0.18,0.815,0.04),Vector3(side*0.034,1.23,-0.08),0.036,steel)
+        _beam(body,"MastRearBrace",Vector3(side*0.15,0.82,-0.27),Vector3(side*0.032,1.19,-0.08),0.028,dark)
+        _box(body,"BridgeSideDoor",Vector3(side*0.313,0.46,0.03),Vector3(0.028,0.16,0.13),dark)
+        _box(body,"BridgeDoorInset",Vector3(side*0.329,0.46,0.03),Vector3(0.012,0.13,0.10),steel)
+        for i in range(4):
+            _box(body,"VentLouvre",Vector3(side*0.323,0.56,0.63+i*0.075),Vector3(0.026,0.025,0.057),edge)
+        for z in [1.12,1.42]:
+            var y:float=_deck_height(sections,z)
+            _box(body,"AftWalkwayBase",Vector3(side*0.305,y+0.008,z),Vector3(0.065,0.035,0.11),dark)
+        _beam(body,"AftWalkwayRail",Vector3(side*0.305,_deck_height(sections,1.12)+0.035,1.12),Vector3(side*0.305,_deck_height(sections,1.42)+0.035,1.42),0.025,edge)
+        _box(body,"ExhaustCollar",Vector3(side*0.13,0.679,0.73),Vector3(0.18,0.035,0.17),edge)
+        _round(body,"ExhaustLip",Vector3(side*0.13,0.788,0.73),0.084,0.025,10,steel,0.95)
+        _round(body,"ExhaustRecess",Vector3(side*0.13,0.802,0.73),0.058,0.009,10,dark)
+    _box(body,"AftServiceDoor",Vector3(0,0.46,1.087),Vector3(0.42,0.20,0.025),dark)
+    for i in range(5):
+        _box(body,"ServiceDoorRib",Vector3(0,0.383+i*0.036,1.103),Vector3(0.37,0.015,0.018),edge)
+    _box(body,"BridgeRoofHatch",Vector3(0.17,0.846,-0.34),Vector3(0.17,0.039,0.19),steel)
+    _box(body,"BridgeRoofHatchInset",Vector3(0.17,0.867,-0.34),Vector3(0.13,0.009,0.15),dark)
+    var sensor:=body.get_node("Sensor") as Node3D
+    for i in range(4):
+        _box(sensor,"ArrayDivision",Vector3(-0.132+i*0.088,0,-0.054),Vector3(0.012,0.055,0.012),edge)
+    _box(sensor,"ArrayBackPlate",Vector3(0,0,0.044),Vector3(0.35,0.06,0.025),dark)
+    # Original stylized forward game-space fixture, not a functional design.
+    var mount:=_group(body,"ForwardDetail",Vector3(0,0.47,-1.15))
+    var housing:=_loft("m04_hero_forward", [[-0.17,0.074,0.105,-0.025,0.84],[-0.09,0.13,0.15,-0.025,0.90],[0.14,0.12,0.12,-0.025,0.90]])
+    _part(mount,"FacetedHousing",housing,steel,Vector3.ZERO)
+    var barrel:=_round(mount,"VisualExtension",Vector3(0,0.065,-0.235),0.027,0.17,8,dark,0.85)
+    barrel.rotation.x=-PI*0.5
+    var cap:=_round(mount,"EndCollar",Vector3(0,0.065,-0.323),0.034,0.026,8,steel)
+    cap.rotation.x=-PI*0.5
+
 static func build(faction:int,lod:int=8)->Node3D:
     if faction< -1 or faction>=Style.FACTIONS.size() or lod not in [6,8,13]:
         return null
     var root:=Node3D.new()
     root.name="M04_Fragata"
-    root.set_meta("m04_art_revision",REVISION)
+    root.set_meta("m04_art_revision",INSPECTION_REVISION if lod==13 else REVISION)
     root.set_meta("m04_lod",lod)
     root.set_meta("m04_faction",faction)
     root.set_meta("m04_damage",0)
@@ -215,10 +341,16 @@ static func build(faction:int,lod:int=8)->Node3D:
     var light:=_mat(Color("#d2e3de"))
     var red:=_mat(Color("#c45e40"))
     if lod>=8:
-        _apply_finish(steel,"steel")
-        _apply_finish(deck,"deck")
-        _apply_finish(dark,"steel")
-        _apply_finish(team_mat,"steel")
+        var prefix:String="hero_" if lod==13 else ""
+        _apply_finish(steel,prefix+"steel")
+        _apply_finish(deck,prefix+"deck")
+        _apply_finish(dark,prefix+"steel")
+        _apply_finish(team_mat,prefix+"steel")
+        if lod==13:
+            steel.albedo_color=STEEL.darkened(0.09)
+            deck.albedo_color=DECK.darkened(0.10)
+            glass.roughness=0.22
+            light.albedo_color=Color("#b5c1bd")
     var hull_sections:Array=[
         [-1.84,0.035,0.38,0.02,0.42],[-1.48,0.22,0.34,-0.10,0.65],
         [-0.92,0.43,0.29,-0.17,0.72],[-0.30,0.48,0.28,-0.18,0.76],
@@ -277,6 +409,8 @@ static func build(faction:int,lod:int=8)->Node3D:
             _box(body,"AftCleatBase",Vector3(side*0.29,_deck_height(hull_sections,z)+0.01,z),Vector3(0.09,0.03,0.11),steel)
             _box(body,"AftCleat",Vector3(side*0.29,_deck_height(hull_sections,z)+0.035,z),Vector3(0.11,0.03,0.045),dark)
             _box(body,"RoofServiceCover",Vector3(side*0.17,0.832,-0.22),Vector3(0.105,0.026,0.16),dark)
+    if lod==13:
+        _inspection_details(body,hull_sections,steel,dark,deck,team)
     var damage:=_group(body,"Damage")
     var soot:=_mat(Color("#24282a"),0.99,0.0)
     _box(damage,"Scorch",Vector3(0,0.834,-0.08),Vector3(0.30,0.019,0.27),soot)
@@ -286,7 +420,7 @@ static func build(faction:int,lod:int=8)->Node3D:
     _box(fragments,"SideChar",Vector3(0.319,0.62,-0.10),Vector3(0.024,0.13,0.18),soot)
     var flame:=_group(damage,"Flame",Vector3(0.12,0.823,0.10))
     var smoke:=_group(damage,"Smoke",Vector3(0.12,0.97,0.10))
-    var sides:int=8 if lod==13 else 6
+    var sides:int=12 if lod==13 else 6
     var flame_mesh:=_plume("m04_flame_"+str(sides),[[0.0,0.045,0.0,0.0],[0.065,0.082,0.008,0.0],[0.15,0.047,-0.012,0.008],[0.23,0.008,0.022,-0.006]],sides)
     var smoke_mesh:=_plume("m04_smoke_"+str(sides),[[0.0,0.05,0.0,0.0],[0.10,0.115,0.014,0.012],[0.22,0.14,-0.015,0.02],[0.32,0.05,0.02,0.03]],sides)
     _part(flame,"Outer",flame_mesh,_mat(Color("#e6782c"),0.82,0.0),Vector3.ZERO)
@@ -294,8 +428,12 @@ static func build(faction:int,lod:int=8)->Node3D:
     core.scale=Vector3(0.58,0.69,0.58)
     _part(smoke,"Lower",smoke_mesh,_mat(Color("#444b50"),1.0,0.0),Vector3.ZERO)
     if lod==13:
-        var top:=_part(smoke,"Upper",smoke_mesh,_mat(Color("#62696d"),1.0,0.0),Vector3(-0.035,0.21,0.04))
-        top.scale=Vector3(1.12,1.05,1.12)
+        var lower_smoke:=smoke.get_node("Lower") as MeshInstance3D
+        lower_smoke.scale=Vector3.ONE*0.42
+        _cloud(smoke,"PuffA",Vector3(0.0,0.15,0.0),0.39)
+        _cloud(smoke,"PuffB",Vector3(-0.045,0.31,0.025),0.47)
+        _cloud(smoke,"PuffC",Vector3(0.035,0.47,0.055),0.49)
+        _cloud(smoke,"PuffD",Vector3(-0.05,0.57,0.07),0.38)
         var side_flame:=_part(flame,"Side",flame_mesh,_mat(Color("#f3a548"),0.82,0.0),Vector3(-0.09,0,0.02))
         side_flame.scale=Vector3(0.65,0.74,0.65)
     var wake:=_group(root,"Wake",Vector3(0,0.01,1.49))
@@ -313,7 +451,7 @@ static func build(faction:int,lod:int=8)->Node3D:
     return root
 
 static func _valid(root:Node3D)->bool:
-    return is_instance_valid(root) and root.get_meta("m04_art_revision","")==REVISION and root.has_node("Buque/Damage")
+    return is_instance_valid(root) and root.get_meta("m04_art_revision","") in [REVISION,INSPECTION_REVISION] and root.has_node("Buque/Damage")
 
 static func set_damage(root:Node3D,stage:int)->bool:
     if not _valid(root) or stage<0 or stage>4:
