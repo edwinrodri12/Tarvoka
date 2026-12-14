@@ -1,14 +1,15 @@
 name: TARVOKA API36 x86 behavior experiment
 on:
   push:
-    branches: ['qa/api36-x86-behavior-20261213']
+    branches: ['qa/api36-legacy-back-compat-20261213']
     paths:
       - 'tools/prepare_android_api36_x86.py'
+      - 'tools/test_api36_legacy_back.py'
       - '.github/workflows/api36-x86-behavior.yml'
 permissions:
   contents: read
 concurrency:
-  group: api36-x86-behavior
+  group: api36-legacy-back-compat
   cancel-in-progress: true
 jobs:
   build-once:
@@ -93,6 +94,7 @@ jobs:
           git rev-parse HEAD > artifacts/android_playable/source_commit.txt
           python3 tools/qa/android_source_manifest.py write artifacts/android_playable/main-source.sha256
           sha256sum tools/prepare_android_api36_x86.py .github/workflows/api36-x86-behavior.yml /tmp/api36-x86-input/prepare_android_api36_lab.py > "$RUNNER_TEMP/api36-lab-source.sha256"
+          PYTHONPATH=/tmp/api36-x86-input python3 tools/test_api36_legacy_back.py
           PYTHONPATH=/tmp/api36-x86-input python3 tools/prepare_android_api36_x86.py prepare --project "$GITHUB_WORKSPACE" --template /tmp/api36-x86-input/android_source.zip --out "$RUNNER_TEMP/api36-preparation.json"
           cp export_presets.cfg "$RUNNER_TEMP/api36-export-presets.cfg"
           cp android/build/config.gradle "$RUNNER_TEMP/api36-config.gradle"
@@ -162,6 +164,7 @@ jobs:
           grep -Fx 'application-debuggable' artifacts/android_playable/badging.txt
           if grep -E '^uses-permission' artifacts/android_playable/badging.txt; then exit 1; fi
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree "$APK" AndroidManifest.xml > artifacts/android_playable/api36-manifest.txt
+          PYTHONPATH=/tmp/api36-x86-input python3 tools/prepare_android_api36_x86.py verify-back-tree --manifest artifacts/android_playable/api36-manifest.txt
           printf '%s\n' 'x86_64 stock native, API36 behavior only; no ARM64/16KiB or release certification' > artifacts/android_playable/api36-limits.txt
           unzip -Z1 "$APK" > artifacts/android_playable/entries.txt
           grep -Fx 'lib/x86_64/libgodot_android.so' artifacts/android_playable/entries.txt
@@ -232,6 +235,7 @@ jobs:
           TARVOKA_QA_NETWORK_MODE: ${{ matrix.mode }}
           TARVOKA_QA_CYCLES: '3'
           TARVOKA_QA_SETTINGS_LAYOUT: audio-v1
+          TARVOKA_QA_EXPECTED_SDK: '36'
         with:
           api-level: 36
           arch: x86_64
@@ -325,7 +329,7 @@ jobs:
             adb shell getprop ro.product.cpu.abilist > artifacts/api36-device/abi.txt
             adb shell getconf PAGE_SIZE > artifacts/api36-device/page-size.txt
             adb shell settings get secure navigation_mode > artifacts/api36-device/navigation-mode.txt
-            python3 tools/qa/android_pending_order_trial.py lifecycle-input/TARVOKA-playable-emulator-qa.apk lifecycle-input/pending-reference.json artifacts/pending_orders/android --cancel-with-back
+            python3 tools/qa/android_pending_order_trial.py lifecycle-input/TARVOKA-playable-emulator-qa.apk lifecycle-input/pending-reference.json artifacts/pending_orders/android --cancel-with-back --expected-sdk 36
       - uses: actions/upload-artifact@v4
         if: always()
         with:

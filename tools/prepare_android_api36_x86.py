@@ -28,6 +28,44 @@ def x86_preset(original):
     return s
 
 
+def legacy_back_manifest(raw):
+    """Opt out only on the Godot activity, not globally; API36 temporary compatibility."""
+    import re
+    import xml.etree.ElementTree as ET
+    a="{http://schemas.android.com/apk/res/android}"
+    text=raw.decode("utf-8")
+    root=ET.fromstring(text)
+    app=root.find("application")
+    need(app is not None and not any(a+"enableOnBackInvokedCallback" in e.attrib for e in root.iter()),
+         "Unexpected existing Back override")
+    acts=[e for e in app.findall("activity") if e.get(a+"name")==".GodotApp"]
+    need(len(acts)==1,"Unexpected Godot activity")
+    patched,n=re.subn(r'(?m)^([ \t]*)android:name="\.GodotApp"[ \t]*$',r'\1android:name=".GodotApp"\n\1android:enableOnBackInvokedCallback="false"',text)
+    need(n==1,"Exact Godot activity anchor missing")
+    acts[0].set(a+"enableOnBackInvokedCallback","false")
+    def canon(e):return (e.tag,sorted(e.attrib.items()),(e.text or "").strip(),[canon(x) for x in e])
+    need(canon(root)==canon(ET.fromstring(patched)),"Unexpected manifest changes")
+    return patched.encode("utf-8")
+
+
+def verify_back_tree(raw):
+    """Require a single binary attribute on the intended launcher activity."""
+    import re
+    lines=raw.splitlines()
+    hits=[i for i,l in enumerate(lines) if "A: android:enableOnBackInvokedCallback" in l]
+    need(len(hits)==1,"Missing or duplicate Back override in packaged APK")
+    i=hits[0]
+    need(re.fullmatch(r"\s*A: android:enableOnBackInvokedCallback\(0x[0-9a-fA-F]+\)=\(type 0x12\)0x0",lines[i]),
+         "Back override is not false")
+    depth=len(lines[i])-len(lines[i].lstrip())
+    begin=next((j for j in range(i-1,-1,-1) if lines[j].lstrip().startswith("E: ") and len(lines[j])-len(lines[j].lstrip())<depth),None)
+    need(begin is not None and lines[begin].lstrip().startswith("E: activity "),"Override is not on activity")
+    end=next((j for j in range(begin+1,len(lines)) if lines[j].lstrip().startswith("E: ")),len(lines))
+    need(any(re.fullmatch(r'\s*A: android:name\(0x[0-9a-fA-F]+\)="com.godot.game.GodotApp"(?: \(Raw: "[^"]*"\))?',l) for l in lines[begin+1:end]),
+         "Wrong activity for Back override")
+    return True
+
+
 def prepare(project, template):
     b = project / "android" / "build"
     need(not b.parent.exists(), "Refusing existing Android project")
@@ -44,6 +82,8 @@ def prepare(project, template):
     for n, fn in (("config.gradle", config), ("gradle/wrapper/gradle-wrapper.properties", wrapper)):
         q = b / n
         q.write_text(fn(q.read_text()))
+    manifest=b/"AndroidManifest.xml"
+    manifest.write_bytes(legacy_back_manifest(manifest.read_bytes()))
     (b / "gradlew").chmod(0o755)
     (b / ".gdignore").write_text("")
     (b.parent / ".build_version").write_text("4.3.stable\n")
@@ -55,7 +95,7 @@ def prepare(project, template):
         native = {"lib/" + n.removeprefix("jni/"): sha(z.read(n)) for n in sorted(expected)}
     p.write_text(s)
     return {"scope": "api36_x86_behavior_only", "package": PACKAGE, "target_sdk": 36,
-            "native": native, "arm64_certified": False, "production_approved": False}
+            "native": native, "activity_predictive_back_opt_out": True, "arm64_certified": False, "production_approved": False}
 
 
 def verify(apk, receipt):
@@ -82,6 +122,8 @@ def main():
     a = sub.add_parser("verify")
     a.add_argument("--apk", required=True, type=Path)
     a.add_argument("--receipt", required=True, type=Path)
+    a = sub.add_parser("verify-back-tree")
+    a.add_argument("--manifest",required=True,type=Path)
     a = p.parse_args()
     try:
         if a.cmd == "prepare":
@@ -90,8 +132,11 @@ def main():
             with a.out.open("x", encoding="utf-8") as f:
                 json.dump(result, f, indent=2)
                 f.write("\n")
-        else:
+        elif a.cmd=="verify":
             verify(a.apk, a.receipt)
+        else:
+            verify_back_tree(a.manifest.read_text())
+            print("PASS exact launcher-only legacy Back override")
     except (OSError, ValueError, zipfile.BadZipFile) as e:
         p.exit(1, "API36 x86 behavior experiment failed: " + str(e) + "\n")
 
