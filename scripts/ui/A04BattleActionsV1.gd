@@ -263,7 +263,10 @@ func play(action:Dictionary)->bool:
                 start=origin_position
     if kind=="move" and action.get("observed",false) and start==end:
         return false
-    _effects.append({"actor":actor,"kind":kind,"stage":stage,"elapsed":0.0,"duration":0.80 if kind=="move" else (0.95 if kind=="attack" else 0.55),"start":start,"end":end,"cell":action["cell"],"shown":false})
+    # An observed movement must remain public at BOTH endpoints throughout
+    # playback, including a visibility update without rebuilding the scene.
+    var public_origin:Variant=action.get("origin") if kind=="move" and action.get("observed",false) else null
+    _effects.append({"actor":actor,"kind":kind,"stage":stage,"elapsed":0.0,"duration":0.80 if kind=="move" else (0.95 if kind=="attack" else 0.55),"start":start,"end":end,"cell":action["cell"],"public_origin":public_origin,"shown":false})
     _sync_processing()
     return true
 
@@ -353,7 +356,8 @@ func advance(delta:float)->void:
         if actor.is_queued_for_deletion() or actor.get_parent()!=scene:
             continue
         var kind:String=entry["kind"]
-        if not public_cell(scene,entry["cell"]):
+        var origin:Variant=entry.get("public_origin")
+        if not public_cell(scene,entry["cell"]) or (origin!=null and not public_cell(scene,origin)):
             if kind=="wreck":
                 scene.remove_child(actor)
                 actor.queue_free()
