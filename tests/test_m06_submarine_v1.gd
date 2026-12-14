@@ -306,7 +306,7 @@ func materials(actor: Node3D,lod: int) -> void:
                     var value:float=map_image.get_pixel(x,y).r
                     lo=minf(lo,value)
                     hi=maxf(hi,value)
-            check(hi-lo>0.035,"actual non-flat PBR texture "+kind)
+            check(hi-lo>0.035,"actual non-flat PBR texture "+kind+(" normal" if normal else " roughness")+" contrast="+str(hi-lo))
             # Independent scalar checks of the optimized shared map bake.
             var width:int=map_image.get_width()
             var height:int=map_image.get_height()

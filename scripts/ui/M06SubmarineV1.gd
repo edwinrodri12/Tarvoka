@@ -165,7 +165,7 @@ static func _relief_height(kind:String,u:float,v:float)->float:
         var micro:float=0.006*sin(TAU*(39.0*u+21.0*v))*cos(TAU*(31.0*u-17.0*v))
         return micro-0.075*seam*upper-0.036*band*dash*upper
     if kind=="steel":
-        return grain*0.35+0.020*sin(TAU*(19.0*v+0.035*sin(TAU*u)))
+        return grain*0.82+0.020*sin(TAU*(19.0*v+0.035*sin(TAU*u)))
     if kind=="dark":
         return grain*0.8+0.010*sin(TAU*(19.0*u+13.0*v))*cos(TAU*(17.0*u-11.0*v))
     return grain*0.65
