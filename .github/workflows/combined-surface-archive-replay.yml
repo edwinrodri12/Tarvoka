@@ -5,6 +5,7 @@ on:
     paths:
       - 'tools/audit_combined_surface_pair.py'
       - 'tools/audit_surface_lifecycle_order.py'
+      - 'tools/audit_surface_cross_build.py'
       - '.github/workflows/combined-surface-archive-replay.yml'
   workflow_dispatch:
 permissions:
@@ -31,7 +32,7 @@ jobs:
           out="$RUNNER_TEMP/combined-surface-replay"
           mkdir -p "$out/input" "$out/evidence"
           git rev-parse HEAD > "$out/evidence/auditor-commit.txt"
-          sha256sum tools/audit_combined_surface_pair.py tools/audit_surface_lifecycle_order.py .github/workflows/combined-surface-archive-replay.yml > "$out/evidence/source.sha256"
+          sha256sum tools/audit_combined_surface_pair.py tools/audit_surface_lifecycle_order.py tools/audit_surface_cross_build.py .github/workflows/combined-surface-archive-replay.yml > "$out/evidence/source.sha256"
           fetch() {
             local id="$1" name="$2" sha="$3"
             curl --fail --silent --show-error --location --retry 2 \
@@ -106,6 +107,47 @@ jobs:
           rejected('swapped archives', lambda: compare(offline, normal))
           rejected('mutated archive', lambda: compare(root/'input/mutated.zip', offline))
           print('PASS archived lifecycle differential and 6 rejection fixtures; no causal claim')
+          PY
+          fetch 16662037594 prior-apk e7b2fe235aabcfddd702827d412879be574b5eca7940eb3f7ba9389455d54abb
+          fetch 16712711681 combined-apk b18367a3cca45c2783bb086583f901a4c969b6852ce2e5c19672db96dc11e660
+          fetch 16664537984 prior-failure 7f1bcda76f4a68ae82e14ce5ae789bfaac5dcb47e869dc726ac4abd780efe4a9
+          python -m py_compile tools/audit_surface_cross_build.py
+          python tools/audit_surface_cross_build.py "$out/input/prior-apk.zip" "$out/input/combined-apk.zip" "$out/input/prior-failure.zip" "$out/input/normal.zip" "$out/input/offline.zip" > "$out/evidence/cross-build.json"
+          python - "$out" <<'PY' | tee "$out/evidence/cross-build-fixtures.txt"
+          import json, sys
+          from pathlib import Path
+          sys.path.insert(0, 'tools')
+          from audit_surface_cross_build import binary, trial
+          root = Path(sys.argv[1])
+          d = json.loads((root/'evidence/cross-build.json').read_text())
+          assert [b['apk_bytes'] for b in d['builds']] == [33983038,37101532]
+          assert [b['apk_zip_entries'] for b in d['builds']] == [1320,1420]
+          assert [r['historical_pass'] for r in d['trials']] == [False,False,True]
+          assert [r['black_frames'] for r in d['trials']] == [25,25,0]
+          assert [r['visible_frames'] for r in d['trials']] == [0,0,2]
+          assert [r['timeline']['surface_phase_relative_to_final_resume'] for r in d['trials']] == ['after','after','before']
+          assert len({r['save_sha256'] for r in d['trials']}) == 1
+          assert len({r['pre_resume_frame_sha256'] for r in d['trials']}) == 1
+          assert d['trials'][0]['resume_frame_sha256'] == d['trials'][1]['resume_frame_sha256']
+          diag = d['trials'][0]['failure_diagnostics']
+          assert diag['commands_verified'] == 14 and diag['blast_buffer'] == ['0','0','0','Unknown/None']
+          assert diag['activity_buffer'][:2] == ['2280','1080'] and diag['crash_log_empty'] is True
+          assert all(d[k] is False for k in ('network_causality_proven','root_cause_proven','release_certified','physical_certified'))
+          cases = [
+              ('wrong prior APK', lambda: binary(root/'input/combined-apk.zip','prior')),
+              ('wrong combined APK', lambda: binary(root/'input/prior-apk.zip','combined')),
+              ('wrong trial', lambda: trial(root/'input/offline.zip','combined-normal',{})),
+              ('modified archive', lambda: trial(root/'input/mutated.zip','combined-normal',{})),
+          ]
+          for label, fn in cases:
+              try:
+                  fn()
+              except ValueError as e:
+                  assert str(e) == 'Archive SHA mismatch'
+                  print('PASS reject', label, e)
+              else:
+                  raise AssertionError('Accepted invalid archive: ' + label)
+          print('PASS cross-build binding, 52 resume images, 14 diagnostic receipts and four rejection fixtures')
           PY
       - uses: actions/upload-artifact@v4
         if: always()
