@@ -85,9 +85,18 @@ func identity_finish(actor: Node3D,lod: int) -> void:
         for i in range(uv.size()):
             var expected_uv: Vector2=(Vector2(points[i].z,points[i].y)-bounds.position)/bounds.size
             expected_uv.y=1.0-expected_uv.y
-            if side==-1:
+            if side==1:
                 expected_uv.x=1.0-expected_uv.x
             check(uv[i].is_equal_approx(expected_uv),"label orientation follows actual mesh")
+        var right: Vector3=Vector3(-side,0,0).cross(Vector3.UP).normalized()
+        var left_index: int=0
+        var right_index: int=0
+        for i in range(points.size()):
+            if points[i].dot(right)<points[left_index].dot(right):
+                left_index=i
+            if points[i].dot(right)>points[right_index].dot(right):
+                right_index=i
+        check(uv[left_index].x<uv[right_index].x,"label reads left to right from actual side camera")
         var image:=material.albedo_texture.get_image()
         check(image.get_size()==Vector2i(128,48) and image.get_format()==Image.FORMAT_RGB8 and image.has_mipmaps(),"bounded opaque unit label")
         check(image.get_pixel(30,10).r<0.20 and image.get_pixel(14,15).r>0.60,"visible glyph contrast")
@@ -328,10 +337,15 @@ func _run() -> void:
         camera.look_at(Vector3(0,0.32,0))
         await capture("view_%d"%i)
     camera.size=3.3
-    for entry in [["macro_sail",Vector3(3,2.6,-3),Vector3(0,1.05,-0.15)],["macro_bow",Vector3(3,2.1,-4.8),Vector3(0,0.45,-1.70)],["macro_aft",Vector3(-3,2.2,4.6),Vector3(0,0.32,1.70)],["macro_end",Vector3(1.5,1.1,5.2),Vector3(0,0.32,2.30)],["macro_identity",Vector3(3,1.6,-1.7),Vector3(0,0.64,-0.97)]]:
+    for entry in [["macro_sail",Vector3(3,2.6,-3),Vector3(0,1.05,-0.15)],["macro_bow",Vector3(3,2.1,-4.8),Vector3(0,0.45,-1.70)],["macro_aft",Vector3(-3,2.2,4.6),Vector3(0,0.32,1.70)],["macro_end",Vector3(1.5,1.1,5.2),Vector3(0,0.32,2.30)]]:
         camera.position=entry[1]
         camera.look_at(entry[2])
         await capture(entry[0])
+    camera.size=1.35
+    for side in [-1,1]:
+        camera.position=Vector3(side*3.0,1.2,-0.97)
+        camera.look_at(Vector3(0,0.64,-0.97))
+        await capture("macro_identity_%d"%side)
     camera.size=6.9
     camera.position=angles[0]
     camera.look_at(Vector3(0,0.0,0))

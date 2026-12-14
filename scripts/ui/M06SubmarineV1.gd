@@ -243,7 +243,7 @@ static func _relief_face(surface: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,o
         var uv: Vector2=(Vector2(p.x,p.z) if side==2 else Vector2(p.z,p.y))
         uv=(uv-bounds.position)/bounds.size
         uv.y=1.0-uv.y
-        if side==-1:
+        if side==1:
             uv.x=1.0-uv.x
         surface.set_uv(uv)
         surface.set_normal(normal)
