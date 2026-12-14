@@ -195,13 +195,17 @@ func _run()->void:
         var m04:Node=scene.get_node_or_null(Bridge.DRIVER)
         var m06:Node=scene.get_node_or_null(SUB_DRIVER)
         var m08:Node=scene.get_node_or_null(Drone.DRIVER)
-        check(m04!=null and m06!=null and m08!=null,"all three independent drivers "+label)
-        if m04==null or m06==null or m08==null:
+        # M08 lazily allocates its driver only for an actual committed
+        # action. A public spectator need not own an empty controller.
+        check(m04!=null and m06!=null and (actor_role!="usv" or m08!=null),"participants own their independent drivers "+label)
+        if m04==null or m06==null or (actor_role=="usv" and m08==null):
             view.close_view()
             continue
         spectator=scene.get_node_or_null("Unidad3D_spare") as Node3D
         check(spectator!=null and spectator.transform.is_equal_approx(rest),"unrelated unit stays at its cell "+label)
         check(not scene.has_node("Unidad3D_hidden"),"no hidden effects "+label)
+        check(not scene.has_node(wreck_name(spectator_role,"spare")),"no spectator wreck "+label)
+        var idle08:bool=m08==null or (m08.get("_active").is_empty() and m08.get("_retired").is_empty())
         var target:Node3D=scene.get_node_or_null(wreck_name(target_role,"b")) as Node3D
         check(target!=null and not scene.has_node("Unidad3D_b"),"only confirmed defeated target retires "+label)
         if target==null:
@@ -213,9 +217,9 @@ func _run()->void:
             check(drone!=null and not scene.has_node("Unidad3D_a"),"consumed actor independent of target "+label)
             check(effect_count(m06,"sink")==1 and m08.get("_retired").size()==1 and m04.get("_active").is_empty() and m04.get("_retired").is_empty() and m04.get("_fires").is_empty(),"independent dual retirement and uninvolved M04 "+label)
         elif actor_role=="submarine":
-            check(effect_count(m06,"attack")==1 and m04.get("_retired").size()==1 and m08.get("_active").is_empty() and m08.get("_retired").is_empty(),"M06 attack, M04 wreck, uninvolved M08 "+label)
+            check(effect_count(m06,"attack")==1 and m04.get("_retired").size()==1 and idle08,"M06 attack, M04 wreck, uninvolved M08 "+label)
         else:
-            check(m04.get("_fires").has("a") and effect_count(m06,"sink")==1 and m08.get("_active").is_empty() and m08.get("_retired").is_empty(),"M04 attack, M06 wreck, uninvolved M08 "+label)
+            check(m04.get("_fires").has("a") and effect_count(m06,"sink")==1 and idle08,"M04 attack, M06 wreck, uninvolved M08 "+label)
         advance_all(scene,.31)
         await capture_live(view,board,"mixed-"+label,Terrain.world_at(Vector2i(3,2)))
         var target_id:int=target.get_instance_id()
