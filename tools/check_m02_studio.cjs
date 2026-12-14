@@ -265,7 +265,7 @@ async function captureAction(page,cdp,alias,action,key,touch){
   cdp.on('Page.screencastFrame',receive);
   let tap,completed;
   try{
-    await cdp.send('Page.startScreencast',{format:'png',everyNthFrame:1});
+    await cdp.send('Page.startScreencast',{format:'png',everyNthFrame:3});
     tap=await tapNative(page,cdp,key,touch,ms=>{
       dispatch=ms;candidates.length=0;overflow=false;
     });

@@ -1,0 +1,36 @@
+name: TARVOKA Web naval pause audio contract self-tests
+on:
+  push:
+    branches: ['qa/sfx-web-reconcile-20261214']
+    paths:
+      - 'tools/**'
+      - '.github/workflows/sfx-web-naval-contract.yml'
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Independent observer and both native browser proof contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/source-commit.txt
+          for script in tools/{check_m02_studio,check_m02_studio_pause,check_m06_studio,naval_pause_audio}.cjs; do
+            node --check "$script"
+            node "$script" --self-test 2>&1 | tee "evidence/$(basename "$script").log"
+          done
+          node --test tools/test_studio_sfx_web_probe.cjs tools/test_studio_sfx_web_worklet.cjs 2>&1 | tee evidence/probe.log
+          sha256sum tools/{check_m02_studio,check_m02_studio_pause,check_m06_studio,naval_pause_audio,studio_sfx_web_probe,studio_sfx_web_worklet}.cjs > evidence/source.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-naval-web-contract-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 14
