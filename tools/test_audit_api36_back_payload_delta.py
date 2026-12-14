@@ -1,7 +1,8 @@
 import unittest
+import struct
 from copy import deepcopy
 import audit_android_audio_package as audio_package
-from audit_api36_back_payload_delta import compare, compare_audio, OUTSIDE, GAME
+from audit_api36_back_payload_delta import compare, compare_audio, compare_serialization, normalized_sample, normalized_import, OUTSIDE, GAME
 
 class Tests(unittest.TestCase):
     def setUp(self):
@@ -60,4 +61,24 @@ class Tests(unittest.TestCase):
         a,b=self.audio_pair()
         b["clips"]["move"]["resource_sha256"]=a["clips"]["move"]["resource_sha256"]
         with self.assertRaisesRegex(ValueError,"regenerated audio count"):compare_audio(a,b)
+    def test_normalized_sample_id_only(self):
+        x=b"local://AudioStreamWAV_abcd\x00"; y=b"local://AudioStreamWAV_efgh\x00"
+        sample=lambda ident: b"RSRC"+struct.pack("<I",len(ident))+ident+b"pcm"
+        self.assertEqual(normalized_sample(sample(x)),normalized_sample(sample(y)))
+        self.assertNotEqual(normalized_sample(sample(x)),normalized_sample(sample(y)+b"x"))
+        for raw in (b"missing",sample(x)+sample(y),b"RSRC"+b"\0"*4+x):
+            with self.assertRaises(ValueError):normalized_sample(raw)
+    def test_normalized_import_uid_only(self):
+        a=b'[remap]\nuid="uid://abc"\npath="res://move.sample"\n'
+        b=a.replace(b"uid://abc",b"uid://longer")
+        self.assertEqual(normalized_import(a),normalized_import(b))
+        self.assertNotEqual(normalized_import(a),normalized_import(b.replace(b"move.sample",b"other.sample")))
+        for raw in (b"missing",a+b):
+            with self.assertRaises(ValueError):normalized_import(raw)
+    def test_serialization_exact_except_ids(self):
+        a={n:{"sample":"s","import":"i"} for n in audio_package.EXPECTED}
+        b=deepcopy(a)
+        self.assertEqual(compare_serialization(a,b)["resources_normalized_identical"],12)
+        b["move"]["sample"]="changed"
+        with self.assertRaisesRegex(ValueError,"outside generated identifiers"):compare_serialization(a,b)
 if __name__=="__main__":unittest.main(verbosity=2)
