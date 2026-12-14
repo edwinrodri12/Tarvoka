@@ -2,6 +2,7 @@ extends RefCounted
 class_name TarvokaSfxNativeLeaseV1
 
 const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
+const Player=preload("res://scripts/audio/SfxPlayerV1.gd")
 
 # One action's temporary reference to the board-owned mixer. Never creates
 # another player, reads hidden state or lets one controller stop all voices.
@@ -16,7 +17,7 @@ var _revision: int=0
 
 func bind(audio: Node, owner: Control) -> bool:
     cancel()
-    if not is_instance_valid(audio) or not is_instance_valid(owner) or not owner.is_visible_in_tree() or Mixer.bus_muted(Mixer.SFX):
+    if not Player.tree_accepts_audio(audio) or not Player.tree_accepts_audio(owner) or not owner.is_visible_in_tree() or Mixer.bus_muted(Mixer.SFX):
         return false
     _player=weakref(audio)
     _owner=weakref(owner)
@@ -27,7 +28,7 @@ func bind(audio: Node, owner: Control) -> bool:
 func live() -> bool:
     var audio: Variant=_player.get_ref() if _player!=null else null
     var owner: Variant=_owner.get_ref() if _owner!=null else null
-    if not is_instance_valid(audio) or not is_instance_valid(owner) or not owner.is_visible_in_tree() or audio.scope_epoch()!=_epoch or Mixer.bus_muted(Mixer.SFX) or Mixer.mute_generation(Mixer.SFX)!=_effects_generation:
+    if not Player.tree_accepts_audio(audio) or not Player.tree_accepts_audio(owner) or not owner.is_visible_in_tree() or audio.scope_epoch()!=_epoch or Mixer.bus_muted(Mixer.SFX) or Mixer.mute_generation(Mixer.SFX)!=_effects_generation:
         cancel()
         return false
     return true
@@ -108,7 +109,7 @@ static func cancel_record(entry: Dictionary,key: String="sfx") -> void:
 # Only already presented tactical models may retain delayed hit audio.
 # Never infer visibility from HP or query authoritative/private battle state.
 static func public_actor(model: Node3D,scene: Node) -> bool:
-    if not is_instance_valid(model) or not is_instance_valid(scene) or model.get_parent()!=scene or model.is_queued_for_deletion() or not model.is_visible_in_tree():
+    if not Player.tree_accepts_audio(model) or not Player.tree_accepts_audio(scene) or model.get_parent()!=scene or not model.is_visible_in_tree():
         return false
     if not bool(scene.get_meta("visual_only",false)) or int(scene.get_meta("viewer",-1)) not in [0,1]:
         return false
