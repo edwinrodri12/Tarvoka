@@ -1,0 +1,151 @@
+name: TARVOKA immutable failed-matrix partial replay
+on:
+  push:
+    branches: ['qa/release-android-audio-archived-replay-20261213']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  historical-replay:
+    if: github.ref == 'refs/heads/qa/release-android-audio-archived-replay-20261213'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 69b67a91624d9cb1e112685f7ff27e694ed876c7
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Recover the exact eight archives from failed matrix 49201714051
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 69b67a91624d9cb1e112685f7ff27e694ed876c7
+          mkdir archive replay-meta offline-replay
+          printf '%s\n' "$GITHUB_SHA" > replay-meta/workflow_commit.txt
+          git rev-parse HEAD > replay-meta/source_commit.txt
+          while read -r scope id sha; do
+            file="$RUNNER_TEMP/$scope.zip"
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$file"
+            printf '%s  %s\n' "$sha" "$file" | sha256sum -c -
+            python3 - "$file" "archive/$scope" <<'PY'
+          import pathlib,stat,sys,zipfile
+          source,root=map(pathlib.Path,sys.argv[1:])
+          root.mkdir()
+          with zipfile.ZipFile(source) as z:
+              entries=z.infolist()
+              names=[i.filename for i in entries]
+              assert 0<len(entries)<=2000 and len(names)==len(set(names))
+              assert sum(i.file_size for i in entries)<1024*1024*1024
+              for i in entries:
+                  n=i.filename.rstrip("/")
+                  assert n and not n.startswith("/") and "\\" not in n and all(x not in ("",".","..") for x in n.split("/"))
+                  assert not stat.S_ISLNK(i.external_attr>>16) and not i.flag_bits&1
+              assert z.testzip() is None
+              z.extractall(root)
+          PY
+            printf '%s %s %s\n' "$scope" "$id" "$sha" >> replay-meta/artifacts.txt
+          done <<'INPUTS'
+          apk 16712967191 1d814b8bca1762dbb8f81dd278849f9c12c033c4f85e7abd29ebd67b8f68f045
+          build 16713735033 4ede62659acbef2955836ee8fc18cebd9d6ea4d2906ea1fc39106db9eccd22d3
+          normal 16712904237 16e8e20b094ed40925db2b11707ce0ec7614e8673753eb28b9ece277c1aad23c
+          offline 16712449839 703d7eb1adaa7c757d65f05c7a3e0b672ac7b474ff0418451a60a8e672fd744d
+          active-normal 16712798380 b180cdc58adcb6718a55856d5c0b05265e9356c0193fad3c960bae40451aa3f2
+          active-offline 16712788583 fee3355ab329ce4d249780e4b71f77bc1a571edadbf11556e179b0b6a25b92a7
+          pending 16713278627 8b17b10e12c9b9441f0bcca37620eed06388968583d0748c87a00db8e27e26fd
+          pending-back 16713885965 6199618a3f6d5fe867c4fec08e00d773ca2ad1918f75d43b8d5a0c6afc222f9e
+          INPUTS
+      - name: Replay successful offline menu and preserve failed normal surface evidence
+        run: |
+          set -euo pipefail
+          python3 -m pip install Pillow==11.3.0
+          python3 tools/qa/android_source_manifest.py verify archive/apk/main-source.sha256
+          for scope in build normal offline active-normal active-offline pending pending-back; do
+            cmp archive/apk/source_commit.txt "archive/$scope/source_commit.txt"
+            cmp archive/apk/main-source.sha256 "archive/$scope/main-source.sha256"
+          done
+          PYTHONPATH=tools/qa python3 - <<'PY'
+          import hashlib,io,json,re
+          from pathlib import Path
+          from PIL import Image
+          from audit_android_lifecycle_artifacts import audit_mode
+          from android_qa_focus import foreground_component
+          root=Path("archive")
+          head=(root/"apk/source_commit.txt").read_text().strip()
+          apk_sha=hashlib.sha256((root/"apk/TARVOKA-playable-emulator-qa.apk").read_bytes()).hexdigest()
+          assert apk_sha=="4efa0c5389677e228a606a603e4061951116f3a9e261ce1904879f2b2a4dc2c0"
+          report=audit_mode(root/"offline","offline",head,apk_sha,settings_layout="audio-v1")
+          (Path("offline-replay")/"lifecycle.json").write_text(json.dumps(report,indent=2)+"\n")
+          bad=root/"normal/cycle-03"
+          trace=json.loads((bad/"resume-readiness.json").read_text())
+          assert trace["status"]=="FAIL" and trace["stage"]=="resume" and trace["timeout_seconds"]==120
+          pid=trace["expected_pid"]
+          assert pid==(root/"normal/launch-pid.txt").read_text().strip()==(bad/"background-pid.txt").read_text().strip()==(bad/"resume-pid.txt").read_text().strip()
+          rows=trace["samples"]
+          assert len(rows)==23
+          hashes=set()
+          for i,row in enumerate(rows,1):
+              assert row["file"]==f"resume-attempt-{i:02d}.png" and row["pid"]==pid and row["status"]=="REJECT"
+              data=(bad/row["file"]).read_bytes()
+              digest=hashlib.sha256(data).hexdigest()
+              assert digest==row["capture_sha256"]
+              hashes.add(digest)
+              with Image.open(io.BytesIO(data)) as image:
+                  assert image.format=="PNG" and image.size==(2280,1080)
+                  small=image.convert("RGB").resize((80,45),Image.Resampling.BOX)
+                  assert all(max(pixel)<8 for pixel in small.getdata())
+          assert hashes=={"ae1de107dc9ca678fef66280fe4b7b0d235a4c746875f2e12c4cb15f9c2333ec"}
+          focus=foreground_component((bad/"resume-activities.txt").read_text(),(bad/"resume-displays.txt").read_text())
+          log=(bad/"resume-process-logcat.txt").read_text()
+          assert "EGL_BAD_SURFACE" in log and "BufferQueue has been abandoned" in log
+          fail={"scope":"historical_failed_runtime_preserved","status":"FAIL","head":head,"apk_sha256":apk_sha,"stage":"cycle-03/resume","pid":pid,"component":focus,"rejected_black_frames":len(rows),"unique_frame_hashes":sorted(hashes),"egl_bad_surface_observed":True}
+          (Path("replay-meta")/"normal-failure.json").write_text(json.dumps(fail,indent=2)+"\n")
+          print("PASS independent evidence replay: offline menu preserved, normal failure remains FAIL")
+          PY
+          for kind in identity hud-clear tap; do
+            case "$kind" in
+              identity) script=check_android_menu_identity.py; receipt=menu-identity.json;;
+              hud-clear) script=check_android_menu_hud_clear.py; receipt=menu-hud-clear.json;;
+              tap) script=check_android_menu_tap.py; receipt=menu-taps.json;;
+            esac
+            python3 "tools/qa/$script" archive/offline --settings-layout audio-v1 > "offline-replay/$receipt"
+            cmp "offline-replay/$receipt" "archive/offline/$receipt"
+          done
+      - name: Run partial auditor on original checkout and assert historical failure is not promoted
+        env:
+          TARVOKA_QA_SETTINGS_LAYOUT: audio-v1
+          BUILD_RESULT: success
+          MENU_RESULT: skipped
+          ACTIVE_RESULT: success
+          PENDING_RESULT: success
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin 54e8933c14da15c081b302acb7a934d28aaae484
+          git show 54e8933c14da15c081b302acb7a934d28aaae484:tools/qa/android_partial_audit.sh > "$RUNNER_TEMP/partial-audit.sh"
+          test "$(git hash-object "$RUNNER_TEMP/partial-audit.sh")" = 72ab691220c3c2556466450066a772ff17934461
+          set +e
+          bash "$RUNNER_TEMP/partial-audit.sh" > replay-meta/partial-audit.log 2>&1
+          code=$?
+          set -e
+          cat replay-meta/partial-audit.log
+          test "$code" -eq 1
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          r=json.loads(Path("evidence/audit-status.json").read_text())
+          assert r["status"]=="FAIL" and r["upstream"]["menu"]=="skipped"
+          assert r["archive_audits"]=={"menu-handoff":"FAIL","active-battle-normal":"PASS","active-battle-offline":"PASS","pending-orders":"PASS","pending-native-back":"PASS"}
+          print("PASS archived regression: four independent runtime receipts preserved; failed matrix remains FAIL")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-failed-matrix-partial-replay
+          path: |
+            replay-meta/
+            offline-replay/
+            evidence/
+          retention-days: 14
