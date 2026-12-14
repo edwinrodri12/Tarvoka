@@ -159,7 +159,7 @@ class PendingHostTests(unittest.TestCase):
             with patch.object(qa,"adb",device.adb),patch.object(qa,"string",device.string), \
                  patch.object(qa,"await_frame",device.frame), \
                  patch.object(trial.time,"monotonic",clock.monotonic),patch.object(trial.time,"sleep",clock.sleep):
-                if fault:
+                if message is not None:
                     error=subprocess.CalledProcessError if fault=="log_failure" else ValueError
                     with self.assertRaisesRegex(error,message): trial.run(apk,path,out,cancel_with_back=cancel_with_back,expected_sdk=expected_sdk)
                     self.assertFalse((out/"pending-order-receipt.json").exists())
