@@ -4,6 +4,7 @@ on:
     branches: ['audit/release-readiness-20261213']
     paths:
       - 'tools/audit_api36_prolonged_lifecycle_archive.py'
+      - 'tools/audit_api36_prolonged_focus.py'
       - '.github/workflows/api36-prolonged-lifecycle-replay.yml'
 permissions:
   contents: read
@@ -19,7 +20,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Replay pinned prolonged and normal archives without rebuilding APK
+      - name: Replay three pinned archives without rebuilding APK
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -27,17 +28,19 @@ jobs:
           mkdir evidence
           git rev-parse HEAD > evidence/source_commit.txt
           python3 -m pip install Pillow==12.3.0
-          for row in 'prolonged 16805552436' 'normal 16803009875'; do
+          for row in 'prolonged 16805552436' 'normal 16803009875' 'history 16802265852'; do
             read -r name id <<< "$row"
             curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$RUNNER_TEMP/$name.zip"
           done
-          python3 -m py_compile tools/audit_api36_prolonged_lifecycle_archive.py
+          python3 -m py_compile tools/audit_api36_prolonged_lifecycle_archive.py tools/audit_api36_prolonged_focus.py
           python3 tools/audit_api36_prolonged_lifecycle_archive.py "$RUNNER_TEMP/prolonged.zip" "$RUNNER_TEMP/normal.zip" > evidence/replay.json
           cat evidence/replay.json
           PYTHONPATH=tools python3 - "$RUNNER_TEMP" <<'PY' | tee evidence/negative-tests.txt
           import copy,sys
           from pathlib import Path
           import audit_api36_prolonged_lifecycle_archive as a
+          import audit_api36_prolonged_focus as f
+          import json
           p=Path(sys.argv[1])
           def reject(name,fn):
               try: fn()
@@ -56,8 +59,24 @@ jobs:
                   ("incorrect equality claim",lambda x:x["cycles"][0].update(frame_byte_identical=not x["cycles"][0]["frame_byte_identical"]))):
                   changed=copy.deepcopy(r);mutate(changed)
                   reject(label,lambda:a.audit_receipt(z,n,changed))
+          with a.archive(p/"prolonged.zip",a.PROLONGED) as z,a.archive(p/"normal.zip",a.NORMAL) as n,a.archive(p/"history.zip","343b2bdcf5d31c4c7b2200ee583f7958243a2f101e089cf68f90a55ccd0469c3") as h:
+              r=a.receipt(z,"unified-lifecycle-receipt")
+              result=f.audit_focus(z,n,h,r)
+              assert result["focus_samples"]==109 and result["action_bar_phases"]==24 and result["reference_controls"]==8
+              Path("evidence/focus-replay.json").write_text(json.dumps(result,indent=2)+"\n")
+              sample=json.loads(z.read("android/focus-home-dispatch.json"))
+              for label,change in (
+                  ("wrong focus PID",lambda x:x.update(pid="1")),
+                  ("foreign window",lambda x:x.update(windows=x["windows"].replace(f.COMPONENT,"foreign/.Activity"))),
+                  ("hidden nav",lambda x:x.update(windows=x["windows"].replace("frame=[0,1014][2280,1080] visible=true","frame=[0,1014][2280,1080] visible=false"))),
+                  ("shifted nav",lambda x:x.update(windows=x["windows"].replace("frame=[0,1014][2280,1080]","frame=[0,1000][2280,1080]")))):
+                  changed=copy.deepcopy(sample);change(changed)
+                  reject(label,lambda:f.focus(changed,r["original_pid"],[2096,76]))
+              changed=copy.deepcopy(r);changed["actions"]["save"]["reference_frame_sha256"]="0"*64
+              reject("wrong external template digest",lambda:f.audit_focus(z,n,h,changed))
           PY
-          sha256sum tools/audit_api36_prolonged_lifecycle_archive.py .github/workflows/api36-prolonged-lifecycle-replay.yml > evidence/source.sha256
+          cat evidence/focus-replay.json
+          sha256sum tools/audit_api36_prolonged_lifecycle_archive.py tools/audit_api36_prolonged_focus.py .github/workflows/api36-prolonged-lifecycle-replay.yml > evidence/source.sha256
       - uses: actions/upload-artifact@v4
         if: always()
         with:
