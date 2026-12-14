@@ -1,0 +1,43 @@
+name: TARVOKA offline engine notices QA
+on:
+  push:
+    branches: ['feat/credits-engine-notices-20261213', 'qa/release-audio-credits-integration-20261213']
+permissions:
+  contents: read
+jobs:
+  notices:
+    if: github.ref == 'refs/heads/feat/credits-engine-notices-20261213' || github.ref == 'refs/heads/qa/release-audio-credits-integration-20261213'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Validate actual credits and legacy menu integration
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/credits-notices"
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/commit.txt"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sha256sum scripts/ui/CreditsHomeScreen.gd scripts/ui/EngineLegalNotices.gd scenes/Main.tscn scripts/ui/Main.gd tests/test_engine_legal_notices.gd tests/test_official_brand_menus.gd tools/run_isolated_godot_qa.py .github/workflows/credits-engine-notices.yml > "$out/source.sha256"
+          godot=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 180s "$godot" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          python3 tools/run_isolated_godot_qa.py --godot "$godot" --timeout 120 \
+            --require-receipt tests/test_engine_legal_notices.gd 'PASS engine notices: exact embedded licenses, component attribution, lazy offline credits and compact navigation' \
+            --require-receipt tests/test_official_brand_menus.gd 'PASS official brand home and save selection: fictional planet icon, functional routes, live scenario preview and safe slots' \
+            tests/test_engine_legal_notices.gd tests/test_official_brand_menus.gd 2>&1 | tee "$out/tests.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/tests.log"; then exit 1; fi
+          sha256sum -c "$out/source.sha256"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-engine-notices-qa
+          path: ${{ runner.temp }}/credits-notices
+          retention-days: 14

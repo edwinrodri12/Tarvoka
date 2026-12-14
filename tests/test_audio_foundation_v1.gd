@@ -1,0 +1,164 @@
+extends SceneTree
+
+const Prefs=preload("res://scripts/audio/AudioPreferences.gd")
+const Director=preload("res://scripts/audio/AudioDirector.gd")
+const AudioPanelScript=preload("res://scripts/audio/AudioSettingsPanel.gd")
+const Hints=preload("res://scripts/core/TacticalHints.gd")
+const QA_PATH="user://tarvoka_audio_qa_v1.cfg"
+var failures: int=0
+
+func _initialize() -> void:
+    call_deferred("_run")
+
+func check(value: bool,label: String) -> void:
+    if not value:
+        failures+=1
+        push_error("Audio V1: "+label)
+
+func _run() -> void:
+    check(Prefs.valid(Prefs.defaults()),"valid default")
+    check(not Prefs.valid({"master":1,"music":2,"effects":101}),"reject out of range")
+    check(not Prefs.valid({"master":true,"music":2,"effects":3}),"reject wrong type")
+    check(not Prefs.valid({"master":1,"music":2,"effects":3,"extra":1}),"reject unknown field")
+    for path in ["res://bad.cfg","user://../bad.cfg","user://folder/bad.cfg","user://bad.txt"]:
+        check(not Prefs.valid_path(path),"reject outside profile")
+    var initial: Dictionary={"master":73,"music":42,"effects":81}
+    check(Prefs.write(initial,QA_PATH),"write config")
+    check(Prefs.read(QA_PATH)==initial,"roundtrip")
+    var before: PackedByteArray=FileAccess.get_file_as_bytes(QA_PATH)
+    check(not Prefs.write({"master":-1,"music":0,"effects":0},QA_PATH) and FileAccess.get_file_as_bytes(QA_PATH)==before,"invalid write preserves bytes")
+    var bad:=ConfigFile.new()
+    bad.set_value("audio","version",99)
+    bad.set_value("audio","master",0)
+    check(bad.save(QA_PATH)==OK and Prefs.read(QA_PATH)==Prefs.defaults(),"unknown version defaults")
+    bad.set_value("audio","version",1)
+    bad.set_value("audio","music","invalid")
+    check(bad.save(QA_PATH)==OK and Prefs.read(QA_PATH)=={"master":0,"music":45,"effects":70},"field isolation")
+    check(Prefs.write(initial,QA_PATH),"replace config")
+
+    var global_volume: float=AudioServer.get_bus_volume_db(0)
+    var director:=Director.new()
+    director.config_path=QA_PATH
+    root.add_child(director)
+    check(director.preferences()==initial,"director restores values")
+    check(director.effects.size()==Director.VOICES,"bounded pool")
+    var master: int=AudioServer.get_bus_index(Director.BUS_MASTER)
+    var music: int=AudioServer.get_bus_index(Director.BUS_MUSIC)
+    var effects: int=AudioServer.get_bus_index(Director.BUS_EFFECTS)
+    check(master>0 and music>master and effects>master,"dedicated buses")
+    check(AudioServer.get_bus_send(master)==&"Master" and AudioServer.get_bus_send(music)==Director.BUS_MASTER and AudioServer.get_bus_send(effects)==Director.BUS_MASTER,"route")
+    check(is_equal_approx(AudioServer.get_bus_volume_db(0),global_volume),"engine master unchanged")
+    check(is_equal_approx(AudioServer.get_bus_volume_db(music),linear_to_db(0.42)),"linear gain")
+    check(director.set_context("menu"),"load menu music")
+    var menu: AudioStreamWAV=director.music.stream as AudioStreamWAV
+    check(menu!=null and menu.mix_rate==22050 and menu.loop_mode==AudioStreamWAV.LOOP_FORWARD and menu.loop_end==352800,"actual imported menu loop")
+    check(director.set_context("menu") and director.music.stream==menu,"same context shares resource")
+    check(director.set_context("battle") and director.music.stream!=menu,"distinct battle loop")
+    check(not director.set_context("unknown") and director.context=="battle","unknown context rejected")
+    for cue in Director.EFFECTS:
+        var clip: AudioStreamWAV=director._clip(cue,false)
+        check(clip!=null and clip.loop_mode==AudioStreamWAV.LOOP_DISABLED and clip.mix_rate==22050 and not clip.stereo,"actual imported cue "+cue)
+        check(director._clip(cue,false)==clip,"cached cue "+cue)
+    check(not director.play_effect("hidden_enemy"),"unknown effect rejected")
+    for i in range(Director.VOICES):
+        check(director.play_effect("victory"),"pooled voice %d"%i)
+    check(not director.play_effect("victory") and director.effects_started==Director.VOICES,"overflow rejected")
+    director.set_suspended(true)
+    check(director.music.stream_paused and not director.play_effect("turn"),"suspend playback")
+    director.set_suspended(false)
+    check(not director.music.stream_paused,"resume music")
+    check(director.set_preferences({"master":0,"music":100,"effects":100}),"persist mute")
+    check(AudioServer.is_bus_mute(master) and director.music.stream_paused and not director.play_effect("turn"),"master mute")
+    check(director.set_preferences({"master":100,"music":0,"effects":100}),"music mute")
+    check(AudioServer.is_bus_mute(music) and not AudioServer.is_bus_mute(effects) and director.play_effect("turn"),"independent music mute")
+    check(director.set_preferences({"master":100,"music":100,"effects":0}),"effects mute")
+    check(AudioServer.is_bus_mute(effects) and not AudioServer.is_bus_mute(music) and not director.play_effect("turn"),"independent effects mute")
+    check(director.set_preferences(initial),"restore mix")
+    director.free()
+
+    # The real Main scene attaches only when it is the active scene. Detached
+    # native menu/board fixtures keep the four historical settings categories.
+    var packed: PackedScene=load("res://scenes/Main.tscn") as PackedScene
+    var host: Control=packed.instantiate() as Control
+    root.add_child(host)
+    current_scene=host
+    await process_frame
+    await process_frame
+    var bridge: Node=host.get_node("AudioBridge")
+    var live: Director=bridge.get("director") as Director
+    if live==null:
+        check(false,"real scene attached")
+        host.free()
+        quit(1)
+        return
+    host.call("_show_home_menu")
+    await process_frame
+    check(live.context=="menu","home music")
+    host.call("_open_settings_from_home")
+    await process_frame
+    var settings: Control=host.get("home_settings_menu") as Control
+    check(settings.category_buttons.size()==5,"real audio category")
+    settings.category_buttons[4].pressed.emit()
+    await process_frame
+    var panel: AudioPanelScript=settings.audio_panel as AudioPanelScript
+    check(panel!=null and panel.visible and panel.sliders.size()==3,"real audio sliders")
+    if panel!=null:
+        panel.sliders["master"].value=63
+        panel.sliders["music"].value=24
+        panel.sliders["effects"].value=80
+        panel.apply_button.pressed.emit()
+        check(live.preferences()=={"master":63,"music":24,"effects":80} and Prefs.read()==live.preferences(),"actual UI apply persists")
+        var played: int=live.effects_started
+        panel.preview_button.pressed.emit()
+        check(live.effects_started==played+1,"actual UI preview")
+        panel._restore_defaults()
+        check(live.preferences()["master"]==63,"draft reset is not committed")
+    host.call("_close_settings_from_home")
+    host.call("_open_settings_from_home")
+    settings.category_buttons[4].pressed.emit()
+    await process_frame
+    if panel!=null:
+        check(int(panel.sliders["master"].value)==63 and int(panel.sliders["music"].value)==24,"reopen discards unapplied draft")
+    host.call("_close_settings_from_home")
+    host.call("_continue_from_home")
+    await process_frame
+    await process_frame
+    check(live.context=="battle","battle music")
+    var board: Control=host.get("board") as Control
+    board.autosave_enabled=false
+    board.ai_enabled=false
+    board.new_game()
+    board.selected_id="A"
+    var raw_moves: Variant=Hints.for_unit(board.state,"A").get("moves",[])
+    var moves: Array=raw_moves.keys() if raw_moves is Dictionary else (raw_moves if raw_moves is Array else [])
+    # Use the actual order preview and commit methods, not a fabricated receipt.
+    if moves.is_empty():
+        check(false,"valid move available")
+    else:
+        live.set_suspended(true)
+        live.set_suspended(false)
+        var count: int=live.effects_started
+        board._request_order(moves[0],{})
+        check(not board.pending_order.is_empty() and live.effects_started==count,"preview silent")
+        board.cancel_prepared_order()
+        check(live.effects_started==count,"cancel silent")
+        board._request_order(moves[0],{})
+        check(board.confirm_pending_order() and live.effects_started==count+1,"actual committed move audible")
+        check(not board.confirm_pending_order() and live.effects_started==count+1,"duplicate confirm silent")
+        board.finish_turn()
+        check(live.effects_started==count+2,"human turn audible")
+        # A synthetic negative signal on the real board models hidden AI
+        # authority; no audio even if its result is marked valid.
+        board.ai_enabled=true
+        check(board.state.get("faction")==1,"AI side fixture")
+        board.tactical_action_committed.emit({"kind":"attack","result":{"valid":true}})
+        board.tactical_phase_completed.emit(1)
+        check(live.effects_started==count+2,"AI signals silent")
+    host.free()
+    current_scene=null
+    DirAccess.remove_absolute(ProjectSettings.globalize_path(QA_PATH))
+    if failures>0:
+        quit(1)
+        return
+    print("PASS AUDIO V1: preferences, buses, eleven imported clips, bounded voices, real Main settings and committed human orders")
+    quit(0)

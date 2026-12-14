@@ -3,7 +3,7 @@ class_name TarvokaSettingsHomeScreen
 
 # A standalone, read-only-until-tapped settings dashboard for Home.
 # All real changes use Main.gd's original saved preferences handlers.
-# No new settings file, combat rule or second source of truth.
+# Audio uses its own scene-owned director and separate versioned preferences.
 signal close_requested
 signal setting_requested(key: String)
 
@@ -12,6 +12,10 @@ const Backdrop = preload("res://scripts/ui/GameUiBackdrop.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 
 const TAB_NAMES := ["PANTALLA","RENDIMIENTO","CONTROLES","INFORMACIÓN"]
+const AudioPanel=preload("res://scripts/audio/AudioSettingsPanel.gd")
+const AudioDirector=preload("res://scripts/audio/AudioDirector.gd")
+var audio_panel: AudioPanel
+var tabs_row: HBoxContainer
 var category_buttons: Array[Button] = []
 var setting_buttons: Dictionary = {}
 var category_index := 0
@@ -73,6 +77,7 @@ func _ready() -> void:
 
     var tabs := HBoxContainer.new()
     tabs.name = "SeccionesAjustes"
+    tabs_row=tabs
     tabs.add_theme_constant_override("separation",7)
     frame.add_child(tabs)
     for index in range(TAB_NAMES.size()):
@@ -168,6 +173,8 @@ func _label(parent: Node, value: String, font_size: int, tint: Color) -> Label:
 
 func open_for(board: Control, minimap_preference: bool) -> void:
     sync_from(board,minimap_preference)
+    if audio_panel!=null:
+        audio_panel.reload()
     _change_category(0)
     show()
     _reflow()
@@ -187,8 +194,26 @@ func _press_setting(key: String) -> void:
     setting_requested.emit(key)
     # Host Main.gd applies the real persisted preference and calls sync_from.
 
+# The original four categories remain unchanged for detached/legacy screens.
+func bind_audio(director: AudioDirector) -> void:
+    if director==null or audio_panel!=null or tabs_row==null:
+        return
+    var button:=Button.new()
+    button.text="AUDIO"
+    button.custom_minimum_size.y=46
+    button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+    button.pressed.connect(_change_category.bind(category_buttons.size()))
+    tabs_row.add_child(button)
+    category_buttons.append(button)
+    audio_panel=AudioPanel.new()
+    audio_panel.bind_audio(director)
+    primary.add_child(audio_panel)
+    audio_panel.hide()
+    _refresh()
+    _reflow()
+
 func _change_category(index: int) -> void:
-    if index < 0 or index >= TAB_NAMES.size():
+    if index < 0 or index >= category_buttons.size():
         return
     category_index = index
     for i in range(category_buttons.size()):
@@ -198,15 +223,19 @@ func _change_category(index: int) -> void:
 func _refresh() -> void:
     if section_heading == null or setting_buttons.is_empty():
         return
-    var titles := ["VISUALIZACIÓN TÁCTICA","RENDIMIENTO","CONTROLES","ACERCA DEL JUEGO"]
+    var titles := ["VISUALIZACIÓN TÁCTICA","RENDIMIENTO","CONTROLES","ACERCA DEL JUEGO","AUDIO"]
     var subtitles := [
         "Dos ajustes reales que se conservan al reiniciar TARVOKA.",
         "Reduce el consumo sin modificar turnos ni reglas.",
         "Resumen de controles disponibles en batalla.",
-        "Información del estado actual del proyecto."
+        "Información del estado actual del proyecto.",
+        "Ajusta por separado música y efectos."
     ]
     section_heading.text = titles[category_index]
     section_caption.text = subtitles[category_index]
+    if audio_panel!=null:
+        audio_panel.visible=category_index==4
+    footer_note.text="PULSA APLICAR PARA GUARDAR" if category_index==4 else "LOS CAMBIOS SE GUARDAN AUTOMÁTICAMENTE"
     var display: bool = category_index == 0
     var power: bool = category_index == 1
     setting_buttons["isometric"].visible = display
@@ -241,6 +270,10 @@ func _refresh() -> void:
             + "Las órdenes requieren confirmación antes de ejecutarse.\n\n"
             + "Usa los controles del mapa para acercar, alejar y centrar la cámara.")
         secondary_badges.text = "Personalización de controles: aún no disponible"
+    elif category_index==4:
+        detail_heading.text="MEZCLA INDEPENDIENTE"
+        detail_copy.text="General, música y efectos. Cero silencia el canal. Los cambios no afectan las reglas de batalla."
+        secondary_badges.text="Audio original V1 · en revisión"
     else:
         detail_heading.text = "TARVOKA · DESARROLLO"
         detail_copy.text = ("Juego original de estrategia militar por turnos.\n"
