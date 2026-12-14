@@ -16,7 +16,8 @@ permissions:
 jobs:
   native:
     runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    # Independent gates can each reach their script timeout; leave room for import and upload.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Install Godot 4.3 and Mesa
@@ -132,6 +133,15 @@ jobs:
           }
           for name,labels in groups.items():
               sheet([(label,image(label)) for label in labels],review/(name+'.png'),4 if name=='factions' else 3)
+          # Persist the verified native evidence BEFORE checking Studio.
+          # Missing Studio frames still fail the job, but do not erase this
+          # independent receipt or label unverified Studio evidence as valid.
+          r['png_sha256']=frames
+          r['native_raster_verified']=True
+          r['studio_raster_verified']=False
+          r['review_png_sha256']={name:hashlib.sha256((review/name).read_bytes()).hexdigest() for name in ['angles.png','actions_damage.png','factions.png']}
+          (p/'receipt.json').write_text(json.dumps(r,indent=2)+'\n')
+          print('PASS A04 native raster evidence:',len(frames),'PNG')
           studio=p/'studio'
           studio_frames={}
           for w,h in [(960,720),(530,390),(350,600)]:
@@ -154,7 +164,7 @@ jobs:
           sheet(studio_entries,review/'studio.png')
           r['review_png_sha256']={name:hashlib.sha256((review/name).read_bytes()).hexdigest() for name in ['angles.png','actions_damage.png','factions.png','studio.png']}
           r['studio_png_sha256']=studio_frames
-          r['png_sha256']=frames
+          r['studio_raster_verified']=True
           (p/'receipt.json').write_text(json.dumps(r,indent=2)+'\n')
           print('PASS A04 real raster evidence:',len(frames),'PNG')
           PY
