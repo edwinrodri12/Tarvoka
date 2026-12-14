@@ -22,7 +22,7 @@ async function main(){
  const o=m.m08_motion_observer;
  assert.ok(o&&o.scope==='isolated-qa-not-deployable');
  assert.equal(m.source_commit,process.env.EXPECTED_SOURCE);
- assert.equal(m.m08_polish_candidate,'1.6');
+ assert.equal(m.m08_polish_candidate,'1.7');
  assert.match(process.env.EXPECTED_ART_SHA||'',/^[a-f0-9]{64}$/);
  assert.equal(m.m08_sources_sha256['scripts/ui/M08SurfaceDroneV1.gd'],process.env.EXPECTED_ART_SHA);
  assert.equal(m.m08_sources_sha256['scripts/ui/M08StudioControlsV1.gd'],'6b1f59f4b655ad4ceb3bc89664064d19d94267bb5a5bcf3f027841bdc6711961');
