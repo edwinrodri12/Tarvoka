@@ -1,0 +1,68 @@
+name: TARVOKA 2D atlas bounded pose overlays
+on:
+  push:
+    branches: ['fix/atlas-pose-overlay-coordinates-20261214']
+    paths:
+      - scripts/ui/UnitSpriteAtlas.gd
+      - tests/test_atlas_pose_overlay_bounds.gd
+      - .github/workflows/atlas-pose-overlay-coordinates.yml
+permissions:
+  contents: read
+concurrency:
+  group: atlas-pose-overlay-coordinates
+  cancel-in-progress: true
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify localized candidate and install exact Godot 4.3
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/atlas-evidence"
+          mkdir -p "$d"
+          git rev-parse HEAD > "$d/source_commit.txt"
+          git diff --name-only 66acf4a7a2bd46bf085473af66abae6e07bab840 HEAD | sort > "$d/paths.txt"
+          printf '%s\n' .github/workflows/atlas-pose-overlay-coordinates.yml scripts/ui/UnitSpriteAtlas.gd tests/test_atlas_pose_overlay_bounds.gd | sort | diff - "$d/paths.txt"
+          test "$(git hash-object scripts/ui/UnitSpriteAtlas.gd)" = 4a476b9e2c36409543aab8ce413303bbbac9b573
+          cd "$RUNNER_TEMP"
+          base=https://github.com/godotengine/godot-builds/releases/download/4.3-stable
+          curl -fsSL --retry 3 "$base/SHA512-SUMS.txt" -o SHA512-SUMS.txt
+          name=Godot_v4.3-stable_linux.x86_64.zip
+          curl -fsSL --retry 3 "$base/$name" -o "$name"
+          awk -v n="$name" '$2==n || $2=="*"n {print $1"  "n}' SHA512-SUMS.txt | sha512sum -c -
+          unzip -q "$name"
+          chmod +x Godot_v4.3-stable_linux.x86_64
+          ./Godot_v4.3-stable_linux.x86_64 --headless --version | grep -F 4.3.stable.official.77dcf97d8
+      - name: Run native raster and negative baseline regression
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/atlas-evidence"
+          engine="$RUNNER_TEMP/Godot_v4.3-stable_linux.x86_64"
+          t=tests/test_atlas_pose_overlay_bounds.gd
+          timeout 300 "$engine" --headless --editor --path . --import --quit 2>&1 | tee "$d/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$d/import.log"; then exit 1; fi
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 120 --require-receipt "$t" 'PASS 128 atlas cells preserve exact source raster and 96 visible bounded pose overlays' "$t" | tee "$d/candidate.log"
+          trap 'git restore --source=HEAD --worktree -- scripts/ui/UnitSpriteAtlas.gd' EXIT
+          git show 66acf4a7a2bd46bf085473af66abae6e07bab840:scripts/ui/UnitSpriteAtlas.gd > scripts/ui/UnitSpriteAtlas.gd
+          test "$(git hash-object scripts/ui/UnitSpriteAtlas.gd)" = 69a0f58da3d9524405bbd494f5a41b16fd8d3fbb
+          set +e
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 120 "$t" 2>&1 | tee "$d/baseline.log"
+          code=${PIPESTATUS[0]}
+          set -e
+          test "$code" -ne 0
+          grep -F 'Missing bounded overlay: line/idle' "$d/baseline.log"
+          git restore --source=HEAD --worktree -- scripts/ui/UnitSpriteAtlas.gd
+          trap - EXIT
+          git diff --exit-code
+          printf '%s\n' 'PASS prior unbounded overlay rejected by native test; no 3D model or rule change' | tee "$d/negative-receipt.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: atlas-pose-overlay-evidence
+          path: ${{ runner.temp }}/atlas-evidence/
+          retention-days: 14
