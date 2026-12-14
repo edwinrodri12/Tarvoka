@@ -1,7 +1,7 @@
 name: TARVOKA M06 native submarine candidate
 on:
   push:
-    branches: ['art/m06-submarine-v1-20261213', 'art/m06-surface-v120-20261213', 'art/m06-water-v130-20261213', 'art/m06-consolidated-v140-20261213', 'art/m06-hardware-v141-20261213', 'art/m06-combat-v142-20261213', 'art/m06-consolidated-v143-20261213', 'art/m06-identity-v144-20261213', 'art/m06-label-v145-20261213', 'art/m06-hullpaint-v146-20261213', 'art/m06-consolidated-v147-20261213']
+    branches: ['art/m06-submarine-v1-20261213', 'art/m06-surface-v120-20261213', 'art/m06-water-v130-20261213', 'art/m06-consolidated-v140-20261213', 'art/m06-hardware-v141-20261213', 'art/m06-combat-v142-20261213', 'art/m06-consolidated-v143-20261213', 'art/m06-identity-v144-20261213', 'art/m06-label-v145-20261213', 'art/m06-hullpaint-v146-20261213', 'art/m06-consolidated-v147-20261213', 'qa/m06-tactical-readability-20261213']
     paths: ['scripts/ui/M06SubmarineV1.gd','tests/test_m06_submarine_v1.gd','.github/workflows/m06-native-v1.yml']
   workflow_dispatch:
 concurrency:
@@ -47,13 +47,16 @@ jobs:
           assert len(r['variants'])==27
           assert {(v['lod'],v['faction']) for v in r['variants']}=={(l,f) for l in (6,8,13) for f in range(-1,8)}
           expected={f'faction_{f}.png' for f in range(-1,8)}|{f'view_{v}.png' for v in range(6)}|{f'damage_{d}.png' for d in range(1,5)}|{f'action_{a}.png' for a in ('move','dive','surface','impact','sink')}|{'restored.png'}|{f'reverse_damage_{d}.png' for d in (1,2,3)}|{'macro_sail.png','macro_bow.png','macro_aft.png','macro_end.png','macro_identity_-1.png','macro_identity_1.png','settled_sink.png','water_settled.png'}|{f'water_{a}.png' for a in ('move','dive','surface','impact','sink')}
+          tactical={f'tactical_{l}_f{f}.png' for l in (6,8) for f in range(-1,8)}|{f'tactical_{l}_{a}.png' for l in (6,8) for a in ('d2','move','restored')}|{'tactical_empty.png'}
+          expected|=tactical
           assert {f.name for f in p.glob('*.png')}==expected
           frames={}
           for name in sorted(expected):
               path=p/name
               with Image.open(path) as im:
                   assert im.format=='PNG' and im.size==(960,720)
-                  assert len(im.convert('RGB').resize((160,120)).quantize(colors=64).getcolors())>=8
+                  if name!='tactical_empty.png':
+                      assert len(im.convert('RGB').resize((160,120)).quantize(colors=64).getcolors())>=8
               frames[name]=hashlib.sha256(path.read_bytes()).hexdigest()
           with Image.open(p/'restored.png') as im:
               rest=im.convert('RGB')
@@ -73,7 +76,39 @@ jobs:
                   count=sum(max(px)>=12 for px in ImageChops.difference(a.convert('RGB'),b.convert('RGB')).getdata())
               assert count>=35,(name,count)
               changes['water_move -> '+name]=count
-          (p/'audit.json').write_text(json.dumps({'frames':frames,'changed_pixels':changes,'pass':True,'release_approved':False},indent=2))
+          # Compare every tactical frame against its actual empty background.
+          # Require visible silhouette, safe framing, distinct colors, effects,
+          # and byte-equivalent decoded restoration; never infer in-game scale.
+          def rgb(name):
+              with Image.open(p/name) as im:
+                  return im.convert('RGB')
+          def delta(a,b):
+              return sum(max(px)>=12 for px in ImageChops.difference(a,b).getdata())
+          empty=rgb('tactical_empty.png')
+          tactical_report={}
+          for lod in (6,8):
+              variants={f:rgb(f'tactical_{lod}_f{f}.png') for f in range(-1,8)}
+              silhouette={}
+              for f,im in variants.items():
+                  diff=ImageChops.difference(empty,im)
+                  mask=diff.point(lambda v:255 if v>=12 else 0)
+                  bounds=mask.getbbox()
+                  visible=delta(empty,im)
+                  assert bounds and visible>=200,(lod,f,visible)
+                  assert bounds[0]>=20 and bounds[1]>=20 and bounds[2]<=940 and bounds[3]<=700,(lod,f,bounds)
+                  silhouette[str(f)]={'bounds':bounds,'pixels':visible}
+              pairs={}
+              for a in range(-1,8):
+                  for b in range(a+1,8):
+                      n=delta(variants[a],variants[b])
+                      assert n>=5,(lod,a,b,n)
+                      pairs[f'{a}:{b}']=n
+              d2=delta(variants[-1],rgb(f'tactical_{lod}_d2.png'))
+              move=delta(variants[-1],rgb(f'tactical_{lod}_move.png'))
+              restored=ImageChops.difference(variants[-1],rgb(f'tactical_{lod}_restored.png')).getbbox()
+              assert d2>=4 and move>=35 and restored is None,(lod,d2,move,restored)
+              tactical_report[str(lod)]={'silhouette':silhouette,'faction_pairs':pairs,'d2_pixels':d2,'move_pixels':move,'restored_exact':True}
+          (p/'audit.json').write_text(json.dumps({'frames':frames,'changed_pixels':changes,'tactical':tactical_report,'pass':True,'release_approved':False},indent=2))
           PY
       - uses: actions/upload-artifact@v4
         if: always()
