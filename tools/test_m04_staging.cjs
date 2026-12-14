@@ -42,6 +42,9 @@ try{
   for(const group of ['m07_inspection_sources_sha256','m08_sources_sha256']){
     for(const p of Object.keys(old[group]).filter(p=>p!==HOST))assert.equal(info[group][p],old[group][p]);
   }
+  const manifestTest=spawnSync('python3',[path.join(src,'tools/test_m04_pages_manifest.py'),stage,out],{encoding:'utf8'});
+  assert.equal(manifestTest.status,0,manifestTest.stdout+manifestTest.stderr);
+  console.log(manifestTest.stdout.trim());
   let rejected=0;
   function reject(label,mutate,restore,pattern){
     mutate();

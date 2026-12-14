@@ -7,7 +7,7 @@ import unittest
 import warnings
 import zipfile
 
-from audit_android_studio_boundary import inspect, resource_names
+from audit_android_studio_boundary import M04_COMPILED, inspect, resource_names
 
 
 class BoundaryFixtures(unittest.TestCase):
@@ -24,12 +24,12 @@ class BoundaryFixtures(unittest.TestCase):
             return ["AndroidManifest.xml", "lib/arm64-v8a/libgodot_android.so"] + ["assets/" + n for n in names]
         return ["res://" + n for n in names]
 
-    def archive(self, names):
+    def archive(self, names, payloads=None):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", UserWarning)
             with zipfile.ZipFile(self.path, "w", compression=zipfile.ZIP_DEFLATED) as output:
                 for name in names:
-                    output.writestr(name, b"fixture")
+                    output.writestr(name, (payloads or {}).get(name, b"fixture"))
         return self.path
 
     def test_valid_export_pack_and_apk(self):
@@ -79,6 +79,46 @@ class BoundaryFixtures(unittest.TestCase):
                      "assets/scenes/./Main.tscn", "assets/qa_android_update\\runner.gdc"):
             with self.subTest(path=path), self.assertRaisesRegex(ValueError, "Ambiguous"):
                 inspect(self.archive(names + [path]), True)
+
+    def naval_payloads(self):
+        result = {}
+        for stem in M04_COMPILED:
+            path = "scripts/ui/" + stem
+            result["assets/" + path + ".gdc"] = b"GDSC" + bytes(16)
+            result["assets/" + path + ".gd.remap"] = (
+                '[remap]\n\npath="res://' + path + '.gdc"\n').encode()
+        return result
+
+    def test_m04_required_compiled_modules(self):
+        payloads = self.naval_payloads()
+        names = self.pack(True) + list(payloads)
+        self.assertIn("scripts/ui/M04BattleMotionV1.gdc",
+                      inspect(self.archive(names, payloads), True, True))
+        for missing in payloads:
+            with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, "Missing compiled naval module"):
+                inspect(self.archive([n for n in names if n != missing], payloads), True, True)
+        for name in payloads:
+            for broken in (b"GDSC", b"wrong" + bytes(16)) if name.endswith(".gdc") else (b"", b'[remap]\npath="res://wrong.gdc"\n'):
+                with self.subTest(name=name, broken=broken), self.assertRaisesRegex(ValueError, "Invalid"):
+                    inspect(self.archive(names, dict(payloads, **{name:broken})), True, True)
+        with self.assertRaisesRegex(ValueError, "requires APK"):
+            inspect(self.archive(self.pack(False)), False, True)
+
+    def test_m04_flag_fails_closed_with_optimized_python(self):
+        script = Path(__file__).with_name("audit_android_studio_boundary.py")
+        payloads = self.naval_payloads()
+        for names, expected in ((self.pack(True) + list(payloads), 0),
+                                (self.pack(True), 1)):
+            self.archive(names, payloads)
+            result = subprocess.run([sys.executable, "-O", str(script), str(self.path),
+                                     "--apk", "--require-m04-motion"],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, expected, result.stderr)
+            if expected:
+                self.assertNotIn("PASS", result.stdout)
+                self.assertIn("Missing compiled naval module", result.stderr)
+            else:
+                self.assertIn("8 GDSC/remap pairs", result.stdout)
 
     def test_cli_failure_even_with_optimized_python(self):
         script = Path(__file__).with_name("audit_android_studio_boundary.py")

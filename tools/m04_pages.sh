@@ -9,6 +9,16 @@ case "${1:-}" in
       cp "$src/scripts/ui/M04FrigateV1.gd" scripts/ui/
       cmp -s "$src/scripts/ui/M04FrigateV1.gd" scripts/ui/M04FrigateV1.gd
     fi
+    # Legacy showroom map stays unchanged. Copy only a dependency that its
+    # own factory actually preloads; playable battle exports use their full
+    # source checkout, including both M04 motion files.
+    if grep -Fq 'res://scripts/ui/M04BattleReceiptsV1.gd' scripts/ui/Battle3DMapView.gd; then
+      for stem in M04BattleReceiptsV1 M04BattleMotionV1; do
+        test -s "$src/scripts/ui/$stem.gd"
+        cp "$src/scripts/ui/$stem.gd" scripts/ui/
+        cmp -s "$src/scripts/ui/$stem.gd" "scripts/ui/$stem.gd"
+      done
+    fi
     if ! test -f "$src/scripts/publishing/M04InspectionV13.enabled"; then exit 0; fi
     test "$(cat "$src/scripts/publishing/M04InspectionV13.enabled")" = 1.3
     test -s /tmp/tarvoka-m08-composed/m08-assembly-receipt.json

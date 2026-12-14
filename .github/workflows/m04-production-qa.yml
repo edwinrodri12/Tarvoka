@@ -1,16 +1,37 @@
-name: TARVOKA M04 V1.3 production candidate QA
+name: TARVOKA M04 permanent native and mixed naval regression
 on:
   push:
-    branches: [integration/m04-v13-production-20261214]
+    branches: [main]
     paths:
       - 'scripts/ui/M04*.gd'
+      - 'scripts/ui/M08*.gd'
       - 'scripts/ui/BattleTerrain3D.gd'
+      - 'scripts/ui/Battle3DMapView.gd'
+      - 'scripts/core/**'
       - 'tests/test_m04*.gd'
-      - 'tools/*m04*studio*.cjs'
-      - 'tools/test_m04_staging.cjs'
-      - 'tools/m04_pages*'
-      - '.github/workflows/tarvoka-3d-pages.yml'
+      - 'tests/test_m08*.gd'
+      - 'tools/*m04*'
+      - 'tools/test_m08_production_menu.cjs'
+      - 'tools/*guard_webgl_evidence.py'
+      - 'tools/*audit_android_studio_boundary.py'
       - 'scripts/publishing/M04InspectionV13.enabled'
+      - '.github/workflows/tarvoka-3d-pages.yml'
+      - '.github/workflows/m04-production-qa.yml'
+  pull_request:
+    paths:
+      - 'scripts/ui/M04*.gd'
+      - 'scripts/ui/M08*.gd'
+      - 'scripts/ui/BattleTerrain3D.gd'
+      - 'scripts/ui/Battle3DMapView.gd'
+      - 'scripts/core/**'
+      - 'tests/test_m04*.gd'
+      - 'tests/test_m08*.gd'
+      - 'tools/*m04*'
+      - 'tools/test_m08_production_menu.cjs'
+      - 'tools/*guard_webgl_evidence.py'
+      - 'tools/*audit_android_studio_boundary.py'
+      - 'scripts/publishing/M04InspectionV13.enabled'
+      - '.github/workflows/tarvoka-3d-pages.yml'
       - '.github/workflows/m04-production-qa.yml'
   workflow_dispatch:
 permissions:
@@ -29,6 +50,9 @@ jobs:
           test "$(git hash-object scripts/ui/M08SurfaceDroneV1.gd)" = 56fff4eb2db0370338f29f61388a3694c786d04d
           node tools/test_m04_studio_overlay.cjs
           node tools/test_m04_staging.cjs
+          node tools/test_m08_production_menu.cjs
+          python3 -m pip install --disable-pip-version-check Pillow==11.3.0
+          python3 -m unittest discover -s tools -p 'test_review_guard_webgl_evidence.py'
           node tools/check_m04_studio.cjs --self-test
           python3 tools/test_audit_android_studio_boundary.py
           python3 -m py_compile tools/m04_pages_manifest.py
@@ -55,13 +79,16 @@ jobs:
           godot=/tmp/Godot_v4.3-stable_linux.x86_64
           "$godot" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Import failed' "$out/import.log"; then exit 1; fi
-          for item in m04_frigate_v1 m04_studio_v1 m04_tactical_model_v1 m08_tactical_model_v1 m08_live_map_v1; do
+          for item in m04_frigate_v1 m04_studio_v1 m04_tactical_model_v1 m04_confirmed_motion_v1 m04_live_map_v1 m04_m08_mixed_live m08_tactical_model_v1 m08_live_map_v1; do
             timeout 240s xvfb-run -a -s '-screen 0 1280x960x24' env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/test_${item}.gd" 2>&1 | tee "$out/${item}.log"
             if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|FAIL M0[48]' "$out/${item}.log"; then exit 1; fi
           done
           grep -F 'PASS M04 V1.3: 27 variants, exact tactical budgets' "$out/m04_frigate_v1.log"
           grep -F 'PASS M04 studio: 54 camera fits, 486 animated poses' "$out/m04_studio_v1.log"
           grep -F 'PASS M04 tactical map:' "$out/m04_tactical_model_v1.log"
+          grep -F 'PASS M04 confirmed motion:' "$out/m04_confirmed_motion_v1.log"
+          grep -F 'PASS M04 live map:' "$out/m04_live_map_v1.log"
+          grep -F 'PASS M04/M08 mixed live combat:' "$out/m04_m08_mixed_live.log"
           grep -F 'PASS M08 tactical map:' "$out/m08_tactical_model_v1.log"
           grep -F 'PASS M08 live map:' "$out/m08_live_map_v1.log"
           PYTHONPATH=tools python3 - <<'PY'
@@ -77,6 +104,17 @@ jobs:
               assert png_size(data)==(900,650)
               audit[unit]={'png':hashlib.sha256(data).hexdigest(),'rgb':opaque_rgb_sha(data)}
           assert audit['m04']['rgb']=='9a7d7019f2e8ec73eccf5e408b1a3e6d3a02513a41ab47c2d1b9afd039c813e4','M04 tactical RGB changed from validated V1.2'
+          for folder, expected in (
+              ('m04-live', {'live-move.png','live-settled.png','live-sinking.png','live-ai-sinking.png'}),
+              ('m04-mixed', {'mixed-double_retire.png','mixed-survivor.png','mixed-return_fire.png'})):
+              assert {p.name for p in (root/folder).glob('*.png')}==expected
+              frames={}
+              for name in sorted(expected):
+                  data=(root/folder/name).read_bytes()
+                  assert png_size(data)==(900,650)
+                  frames[name]={'png':hashlib.sha256(data).hexdigest(),'rgb':opaque_rgb_sha(data)}
+              assert len({v['rgb'] for v in frames.values()})==len(expected)
+              audit[folder]=frames
           (root/'m04-combined'/'rgb-audit.json').write_text(json.dumps(audit,indent=2)+'\n')
           print('PASS M04 V1.3 combined: exact V1.2 tactical raster, native camera and preserved M08')
           PY
@@ -87,6 +125,8 @@ jobs:
           path: |
             build/qa/m04-combined/
             build/qa/m04-tactical/
+            build/qa/m04-live/
+            build/qa/m04-mixed/
             build/qa/m08-tactical/
             build/qa/m08-live/
           if-no-files-found: error
