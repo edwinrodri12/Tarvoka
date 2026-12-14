@@ -24,6 +24,11 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.SFX_SOURCE }}
+          path: sfx-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
           ref: ${{ env.MUSIC_SOURCE }}
           path: music-source
           persist-credentials: false
@@ -34,8 +39,9 @@ jobs:
           p="$RUNNER_TEMP/joint-audio"
           mkdir -p "$p"/{scripts/audio,tests,tools,assets/audio,receipts}
           test "$(git -C music-source rev-parse HEAD)" = "$MUSIC_SOURCE"
+          test "$(git -C sfx-source rev-parse HEAD)" = "$SFX_SOURCE"
           for f in SfxBankV1 SfxProfilesV1 SfxMixerV1 SfxPlayerV1 SfxNativeLeaseV1; do
-            git show "$SFX_SOURCE:scripts/audio/$f.gd" > "$p/scripts/audio/$f.gd"
+            cp "sfx-source/scripts/audio/$f.gd" "$p/scripts/audio/$f.gd"
             cmp "scripts/audio/$f.gd" "$p/scripts/audio/$f.gd"
           done
           for f in AudioDirector AudioPreferences; do
