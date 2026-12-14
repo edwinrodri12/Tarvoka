@@ -181,6 +181,11 @@ func _fog_regression()->void:
             cells[target]["visible"]=false
             d.advance(0.1)
             check(count(d,"move")==0 and not actor.visible and not actor.has_meta(Actions.FLAG) and Actions.public_actor(fresh,"enemy_a04")==null,"hidden destination retires and hides enemy")
+            cells[target]["visible"]=true
+            check(Actions.public_actor(fresh,"enemy_a04")==null and not d.play(entries[0]),"hidden actor cannot replay until projection rebuild")
+        fresh.free()
+        fresh=fixture(current,cells)
+        check(Actions.public_actor(fresh,"enemy_a04")!=null,"public projection rebuild restores enemy representation")
         fresh.free()
     check(current==original,"public presentation does not alter state")
 
