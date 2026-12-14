@@ -32,6 +32,18 @@ function classifyClick(before,after,key){
   assert.equal(after.action,key,'wrong native action');
   return 'confirmed';
 }
+// Touch the actual Godot scroll thumb, rather than dragging dropdowns
+// or buttons in the panel body. Same native mechanism used by A08.
+function scrollbarDrag(bar,b,dir){
+  assert(bar&&inside(bar.rect)&&[bar.value,bar.min,bar.max,bar.page].every(Number.isFinite)&&[-1,1].includes(dir),'missing native M02 scrollbar');
+  const range=bar.max-bar.min,travel=range-bar.page;
+  assert(bar.page>0&&travel>0,'native sidebar has no scrollable range');
+  const h=(bar.rect[3]-bar.rect[1])*b.height,top=b.y+bar.rect[1]*b.height,thumb=h*Math.min(1,bar.page/range);
+  const fraction=Math.max(0,Math.min(1,(bar.value-bar.min)/travel));
+  const start=top+thumb/2+(h-thumb)*fraction,end=Math.max(top+thumb/2,Math.min(top+h-thumb/2,start+dir*Math.max(18,(h-thumb)*0.28)));
+  assert(Math.abs(end-start)>2,'native scroll limit reached');
+  return {x:center(bar.rect,b).x,start,end};
+}
 async function tapNative(page,cdp,key,touch){
   for(let i=0;i<35;i++){
     const s=await state(page),r=s?.buttons?.[key],b=await page.locator('#canvas').boundingBox();
@@ -41,6 +53,8 @@ async function tapNative(page,cdp,key,touch){
       const stable=await state(page),r2=stable?.buttons?.[key],b2=await page.locator('#canvas').boundingBox();
       if(!r2||!tappable(r2,b2)||!sameRect(r.full,r2.full)||!sameRect(r.visible,r2.visible)||stable.last.serial!==s.last.serial)continue;
       const p=center(r2.full,b2),before=stable.last.serial;
+      const target=await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.id||'',p);
+      assert.equal(target,'canvas','native control covered by HTML: '+key);
       if(touch) await page.touchscreen.tap(p.x,p.y); else await page.mouse.click(p.x,p.y);
       try{await page.waitForFunction(n=>window.__tarvokaM02Entry?.last?.serial>n,before,{timeout:1800});}catch(e){if(e.name!=='TimeoutError')throw e;}
       const after=await state(page),result=classifyClick(before,after?.last,key);
@@ -53,21 +67,31 @@ async function tapNative(page,cdp,key,touch){
     const dir=(r.full[1]+r.full[3])>(scroll[1]+scroll[3])?1:-1;
     const p=center(scroll,b);
     if(touch){
-      const half=Math.min(65,(scroll[3]-scroll[1])*b.height*0.28);
-      assert(half>=12,'native scroll area too small');
-      const startY=p.y+dir*half,endY=p.y-dir*half;
-      await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:p.x,y:startY}]});
-      for(let j=1;j<=10;j++){
-        await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:p.x,y:startY+(endY-startY)*j/10}]});
-        await page.waitForTimeout(45);
-      }
-      await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      const bar=s.scrollbar,{x,start,end}=scrollbarDrag(bar,b,dir),before=bar.value;
+      const hit=await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.id||'',{x,y:start});
+      assert.equal(hit,'canvas','HTML covers native scrollbar');
+      const gesture=(type,y)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x,y,radiusX:3,radiusY:3,force:1,id:0}]});
+      await gesture('touchStart',start);
+      try{for(let j=1;j<=16;j++){await gesture('touchMove',start+(end-start)*j/16);await page.waitForTimeout(20);}}
+      finally{await gesture('touchEnd',end);}
+      await page.waitForFunction(({before,dir})=>dir*(window.__tarvokaM02Entry?.scrollbar?.value-before)>0.1,{before,dir},{timeout:5000});
+      const after=await state(page);
+      assert(dir*(r.full[1]-after.buttons[key].full[1])>0,'native scrollbar moved without moving control');
+      assert.equal(after.last.serial,s.last.serial,'scroll must not activate any action');
+      trace.push({key,touch,attempt:i,result:'scroll',before,after:after.scrollbar.value,direction:dir});
     }else{
       await page.mouse.move(p.x,p.y);await page.mouse.wheel(0,dir*90);
     }
     await page.waitForTimeout(touch?650:400);
   }
   throw Error('native control never acknowledged: '+key);
+}
+function verifyResumed(held,after){
+  assert(Number.isSafeInteger(held.playback_id)&&held.playback_id>0,'missing playback id');
+  assert.equal(after.playback_id,held.playback_id,'resume restarted playback');
+  assert.equal(after.resumes,held.resumes+1,'resume transition was not recorded');
+  assert.equal(after.paused,false,'native playback remained paused');
+  assert(after.playing===true||after.completed_id===held.playback_id,'resume neither active nor completed');
 }
 function rasterChange(a,b){
   assert(a&&b&&a.width===b.width&&a.height===b.height,'native viewport dimensions changed between captures');
@@ -135,6 +159,17 @@ function rasterSelfTest(){
   check('actual native receipt',()=>assert.equal(classifyClick(3,{serial:4,action:'damage_2'},'damage_2'),'confirmed'));
   check('wrong action rejected',()=>assert.throws(()=>classifyClick(3,{serial:4,action:'damage_1'},'damage_2'),/wrong native action/));
   check('duplicate action rejected',()=>assert.throws(()=>classifyClick(3,{serial:5,action:'damage_2'},'damage_2'),/unexpected number/));
+  const bar={rect:[.99,0,1,1],value:0,min:0,max:1040,page:390},canvas={x:0,y:0,width:844,height:390};
+  check('touch scroll starts on native thumb',()=>{const p=scrollbarDrag(bar,canvas,1);assert(p.x>835&&p.start>0&&p.end>p.start);});
+  check('touch scroll returns upward',()=>{const p=scrollbarDrag({...bar,value:650},canvas,-1);assert(p.end<p.start);});
+  check('scroll end limit rejected',()=>assert.throws(()=>scrollbarDrag({...bar,value:650},canvas,1),/limit/));
+  check('invalid native scrollbar rejected',()=>assert.throws(()=>scrollbarDrag({...bar,page:1040},canvas,1),/range/));
+  const held={playback_id:9,resumes:2,paused:true};
+  check('resume still active',()=>verifyResumed(held,{playback_id:9,resumes:3,paused:false,playing:true,completed_id:8}));
+  check('resume already naturally completed',()=>verifyResumed(held,{playback_id:9,resumes:3,paused:false,playing:false,completed_id:9}));
+  check('resume restart rejected',()=>assert.throws(()=>verifyResumed(held,{playback_id:10,resumes:3,paused:false,playing:true}),/restarted/));
+  check('false completion rejected',()=>assert.throws(()=>verifyResumed(held,{playback_id:9,resumes:3,paused:false,playing:false,completed_id:8}),/neither/));
+  check('no resume receipt rejected',()=>assert.throws(()=>verifyResumed(held,{playback_id:9,resumes:2,paused:false,playing:true}),/recorded/));
   console.log('PASS M02 raster and control self-test: '+passed+' cases');
 }
 if(process.argv.includes('--self-test')) rasterSelfTest();
@@ -185,18 +220,32 @@ else (async()=>{
       assert.equal(entry.lod,13);assert.equal(entry.stage,0);assert.equal(entry.same_selector,true);
       const transfer=await requireA08Package(transfers,0);
       const frames={idle:await capture(page,alias+'-idle')};
-      await tapNative(page,cdp,'m02_move',touch);
-      await wait(page,()=>window.__tarvokaM02Entry?.wake===true);
-      frames.move=await capture(page,alias+'-move');
-      await wait(page,()=>window.__tarvokaM02Entry?.playing===false);
-      await tapNative(page,cdp,'m02_attack',touch);
-      await wait(page,()=>window.__tarvokaM02Entry?.attack===true);
-      frames.attack=await capture(page,alias+'-attack');
-      await wait(page,()=>window.__tarvokaM02Entry?.playing===false);
-      await tapNative(page,cdp,'m02_impact',touch);
-      await wait(page,()=>window.__tarvokaM02Entry?.foam===true&&window.__tarvokaM02Entry?.impact===true);
-      frames.impact=await capture(page,alias+'-impact');
-      await wait(page,()=>window.__tarvokaM02Entry?.playing===false);
+      const heldPhases={};
+      for(const key of ['move','attack','impact']){
+        const action='m02_'+key,flag=key==='move'?'wake':key;
+        await tapNative(page,cdp,action,touch);
+        await page.waitForFunction(({key,flag})=>{
+          const s=window.__tarvokaM02Entry;
+          return s?.playing===true&&s.active_kind===key&&s[flag]===true&&(key!=='impact'||s.foam===true)&&s.phase>=0.15&&s.phase<0.72;
+        },{key,flag},{timeout:15000});
+        await tapNative(page,cdp,action,touch);
+        const held=await wait(page,()=>window.__tarvokaM02Entry?.paused===true);
+        assert.equal(held.active_kind,key);assert.equal(held[flag],true);
+        assert(held.phase>0.08&&held.phase<0.97,'pause missed active interval '+key);
+        if(key==='impact')assert.equal(held.foam,true);
+        const draws=await page.evaluate(()=>window.__a08CanvasAudit.draws);
+        await page.waitForFunction(n=>window.__a08CanvasAudit.draws>=n+64,draws,{timeout:30000});
+        frames[key]=await capture(page,alias+'-'+key);
+        const frozen=await state(page);
+        assert.equal(frozen.paused,true);assert.equal(frozen.phase,held.phase);assert.equal(frozen.playback_id,held.playback_id);assert.equal(frozen[flag],true);
+        const proof=rasterChange(rasterEvidence.get(alias+'-idle'),rasterEvidence.get(alias+'-'+key));
+        assert(proof.changed_pixels>=35,'insufficient paused actual raster change '+key+' '+JSON.stringify(proof));
+        await tapNative(page,cdp,action,touch);
+        const resumed=await state(page);
+        verifyResumed(held,resumed);
+        await page.waitForFunction(id=>{const s=window.__tarvokaM02Entry;return s?.completed_id===id&&s.playback_id===id&&!s.playing&&!s.paused;},held.playback_id,{timeout:15000});
+        heldPhases[key]={phase:held.phase,draws_before:draws,receipt:held,resumed,completed:await state(page)};
+      }
       await tapNative(page,cdp,'m02_lod6',touch);
       const low=await wait(page,()=>window.__tarvokaM02Entry?.lod===6);
       assert.notEqual(low.actor,entry.actor);
@@ -249,7 +298,7 @@ else (async()=>{
       }
       rasterEvidence.clear();
       assert.deepEqual(errors,[]);
-      reports.push({alias,width,height,touch,entry,render,transfer,low,high,sink,settled,stopped,blocked,wreckLow,wreckHigh,repaired,frames,pixelProof,catalog_link:target});
+      reports.push({alias,width,height,touch,entry,render,transfer,low,high,sink,settled,stopped,blocked,wreckLow,wreckHigh,repaired,heldPhases,frames,pixelProof,catalog_link:target});
       await cdp.detach();await page.close();
       }catch(error){
         const snapshot=await state(page).catch(()=>null);

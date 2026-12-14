@@ -15,6 +15,9 @@ var _m06_serial: int = 0
 var _m06_last: String = ""
 var _m06_kind: String = "idle"
 var _m06_phase: float = 0.0
+var _m06_playback_id: int = 0
+var _m06_completed_id: int = 0
+var _m06_resumes: int = 0
 var _m02_tween: Tween
 var _m02_lod: int = 13
 var _m02_web_elapsed: float = 0.0
@@ -22,6 +25,11 @@ var _m02_web_active: bool = false
 var _m02_ambient_clock: float = 0.0
 var _m02_action_serial: int = 0
 var _m02_last_action: String = ""
+var _m02_kind: String = "idle"
+var _m02_phase: float = 0.0
+var _m02_playback_id: int = 0
+var _m02_completed_id: int = 0
+var _m02_resumes: int = 0
 const A02PreviewArt = preload("res://scripts/ui/A02FpvArtV1.gd")
 const InfantryV1 = preload("res://scripts/ui/InfantryFamilyV1.gd")
 const GuardGripReview = preload("res://scripts/ui/InfantryGuardGripReview.gd")
@@ -2113,7 +2121,7 @@ func _studio_animation_specs(role: String) -> Array[Dictionary]:
                 {"title":"Detener","action":"stop"}]
         "missile_boat":
             return [
-                {"group":"M02 · NAVEGACIÓN Y ACCIONES VISUALES"},
+                {"group":"M02 · ACCIONES · REPITE PARA PAUSAR"},
                 {"title":"Navegar","action":"m02_move"},
                 {"title":"Ataque visual","action":"m02_attack"},
                 {"title":"Impacto","action":"m02_impact"},
@@ -2414,6 +2422,8 @@ func _studio_rebuild_animation_catalog() -> void:
             button.set_meta("a08_native_action",action)
         elif _role=="missile_boat":
             button.set_meta("m02_native_action",action)
+            if action in ["m02_move","m02_attack","m02_impact"]:
+                button.tooltip_text=title+" · Pulsa de nuevo para pausar o continuar"
         elif _role=="submarine":
             button.set_meta("m06_native_action",action)
             if action in ["m06_move","m06_attack","m06_impact"]:
@@ -8396,7 +8406,8 @@ func _update_details() -> void:
         return
     if _role=="missile_boat" and M02PreviewArt.has_model(model_root) and detail_label!=null and status_label!=null:
         detail_label.text="M02 V%s EN REVISIÓN · LOD%d · %d mallas · D%d/4"%[M02PreviewArt.REVISION,int(model_root.get_meta("m02_lod")),P06Models.inspect_meshes(model_root),int(model_root.get_meta("m02_damage",0))]
-        status_label.text="M02 · modelo candidato y acciones visuales"
+        var held:bool=_m02_tween!=null and _m02_tween.is_valid() and not _m02_tween.is_running()
+        status_label.text="M02 · pausa de inspección" if held else "M02 · repite acción para pausar/continuar"
         return
     if _role=="bomber" and A08PreviewArt.has_model(model_root) and detail_label!=null and status_label!=null:
         var edition:String="V%s FINAL"%A08Production.RELEASE if _a08_production_requested and A08Production.valid(model_root) else "V%s EN REVISIÓN"%A08PreviewArt.REVISION
@@ -9468,6 +9479,8 @@ func _m02_stop() -> void:
     if _m02_tween!=null and _m02_tween.is_valid():
         _m02_tween.kill()
     _m02_tween=null
+    _m02_kind="idle"
+    _m02_phase=0.0
     if _role=="missile_boat" and M02PreviewArt.has_model(model_root):
         _m02_apply_rest(model_root,int(model_root.get_meta("m02_damage",0)),float(model_root.get_meta("m02_studio_sink_phase",0.0)))
 
@@ -9503,27 +9516,51 @@ func _m02_rebuild(lod: int, stage: int) -> void:
 func _m02_play(kind: String) -> void:
     if _role!="missile_boat" or not M02PreviewArt.has_model(model_root) or kind not in ["move","attack","impact","sink"]:
         return
+    if kind in ["move","attack","impact"] and kind==_m02_kind and _m02_tween!=null and _m02_tween.is_valid():
+        if _m02_tween.is_running():
+            _m02_tween.pause()
+        else:
+            _m02_tween.play()
+            _m02_resumes+=1
+        _update_details()
+        return
     var actor: Node3D=model_root
     var stage: int=4 if kind=="sink" else int(actor.get_meta("m02_damage",0))
     if stage==4 and kind!="sink":
         return
     _m02_stop()
+    _m02_kind=kind
+    _m02_playback_id+=1
     actor.set_meta("m02_studio_sink_phase",0.0)
     damage_picker.select(stage)
     M02PreviewArt.pose(actor,kind,0.0,stage)
     _m02_tween=create_tween()
-    _m02_tween.tween_method(Callable(self,"_m02_tick").bind(actor,kind,stage),0.0,1.0,2.0 if kind=="sink" else 1.15)
+    var tick:Callable=Callable(self,"_m02_tick").bind(actor,kind,stage)
+    # Inspection playback, not battle timing. Hold short authored flash
+    # windows at their natural peak so mobile users can examine them.
+    if kind in ["attack","impact"]:
+        var peak:float=0.31 if kind=="attack" else 0.21
+        _m02_tween.tween_method(tick,0.0,peak,1.0)
+        _m02_tween.tween_interval(1.8)
+        _m02_tween.tween_method(tick,peak,1.0,1.8)
+    else:
+        _m02_tween.tween_method(tick,0.0,1.0,2.0 if kind=="sink" else 3.6)
     _m02_tween.tween_callback(Callable(self,"_m02_done").bind(actor,kind,stage))
 
 func _m02_tick(progress: float, actor: Node3D, kind: String, stage: int) -> void:
     if _role=="missile_boat" and is_instance_valid(actor) and actor==model_root:
-        if M02PreviewArt.pose(actor,kind,progress,stage) and kind=="sink":
-            actor.set_meta("m02_studio_sink_phase",clampf(progress,0.0,1.0))
+        if M02PreviewArt.pose(actor,kind,progress,stage):
+            _m02_phase=clampf(progress,0.0,1.0)
+            if kind=="sink":
+                actor.set_meta("m02_studio_sink_phase",_m02_phase)
 
 func _m02_done(actor: Node3D, kind: String, stage: int) -> void:
     if _role=="missile_boat" and is_instance_valid(actor) and actor==model_root:
         _m02_apply_rest(actor,stage,1.0 if kind=="sink" else 0.0)
+        _m02_completed_id=_m02_playback_id
         _m02_tween=null
+        _m02_kind="idle"
+        _m02_phase=0.0
         _update_details()
 
 # Read-only native evidence used by the real WebGL smoke test. No web-side
@@ -9541,11 +9578,16 @@ func _m02_web_snapshot() -> Dictionary:
             holder_rect=[first.x,first.y,last.x,last.y]
     var buttons: Dictionary={}
     var scroll_rect: Array[float]=[]
+    var scrollbar: Dictionary={}
     if is_instance_valid(studio_animation_inventory):
         var ancestor: Node=studio_animation_inventory.get_parent()
         while ancestor!=null:
             if ancestor is ScrollContainer:
-                scroll_rect=_guard_control_full_rect(ancestor as ScrollContainer)
+                var scroll:=ancestor as ScrollContainer
+                scroll_rect=_guard_control_full_rect(scroll)
+                var bar:VScrollBar=scroll.get_v_scroll_bar()
+                if is_instance_valid(bar) and bar.is_visible_in_tree():
+                    scrollbar={"rect":_guard_control_full_rect(bar),"value":bar.value,"min":bar.min_value,"max":bar.max_value,"page":bar.page}
                 break
             ancestor=ancestor.get_parent()
         for node in studio_animation_inventory.find_children("*","Button",true,false):
@@ -9563,10 +9605,12 @@ func _m02_web_snapshot() -> Dictionary:
         "selector":role_picker.selected,"same_selector":role_picker.selected==P06Models.ROLES.find("missile_boat"),
         "lod":int(model_root.get_meta("m02_lod",0)),"faction":int(model_root.get_meta("m02_faction",-1)),
         "stage":int(model_root.get_meta("m02_damage",0)),"playing":_m02_tween!=null and _m02_tween.is_running(),
+        "paused":_m02_tween!=null and _m02_tween.is_valid() and not _m02_tween.is_running(),"phase":_m02_phase,"active_kind":_m02_kind,
+        "playback_id":_m02_playback_id,"completed_id":_m02_completed_id,"resumes":_m02_resumes,
         "wake":wake.is_visible_in_tree(),"foam":foam.is_visible_in_tree(),"attack":flash.is_visible_in_tree(),
         "impact":impact.is_visible_in_tree(),"sink_y":body.position.y,
         "sink_phase":float(model_root.get_meta("m02_studio_sink_phase",0.0)),
-        "holder":holder_rect,"buttons":buttons,"scroll":scroll_rect,"tab":studio_active_tab,
+        "holder":holder_rect,"buttons":buttons,"scroll":scroll_rect,"scrollbar":scrollbar,"tab":studio_active_tab,
         "last":{"serial":_m02_action_serial,"action":_m02_last_action}}
 
 func _m02_web_tick(delta: float) -> void:
@@ -9651,6 +9695,7 @@ func _m06_play(kind: String) -> void:
             _m06_tween.pause()
         else:
             _m06_tween.play()
+            _m06_resumes+=1
         _update_details()
         return
     var actor: Node3D=model_root
@@ -9663,6 +9708,7 @@ func _m06_play(kind: String) -> void:
         return
     _m06_stop()
     _m06_kind=kind
+    _m06_playback_id+=1
     if kind=="sink":
         stage=4
         actor.set_meta("m06_studio_depth",0.0)
@@ -9690,6 +9736,7 @@ func _m06_tick(progress: float,actor: Node3D,kind: String,stage: int) -> void:
 func _m06_done(actor: Node3D,kind: String,stage: int) -> void:
     if _role=="submarine" and is_instance_valid(actor) and actor==model_root:
         _m06_rest(actor,stage,float(actor.get_meta("m06_studio_depth",0.0)),1.0 if kind=="sink" else 0.0)
+        _m06_completed_id=_m06_playback_id
         _m06_tween=null
         _m06_kind="idle"
         _m06_phase=0.0
@@ -9737,6 +9784,7 @@ func _m06_web_snapshot() -> Dictionary:
         "lod":int(model_root.get_meta("m06_lod",0)),"faction":int(model_root.get_meta("m06_faction",-1)),
         "stage":int(model_root.get_meta("m06_damage",0)),"playing":_m06_tween!=null and _m06_tween.is_running(),
         "paused":_m06_tween!=null and _m06_tween.is_valid() and not _m06_tween.is_running(),"phase":_m06_phase,"active_kind":_m06_kind,
+        "playback_id":_m06_playback_id,"completed_id":_m06_completed_id,"resumes":_m06_resumes,
         "wake":wake.is_visible_in_tree(),"foam":foam.is_visible_in_tree(),"attack":_m06_kind=="attack" and foam.is_visible_in_tree(),
         "impact":impact.is_visible_in_tree(),"sink_y":body.position.y,
         "depth":float(model_root.get_meta("m06_studio_depth",0.0)),"smoke":smoke.is_visible_in_tree(),"fire":fire.is_visible_in_tree(),
