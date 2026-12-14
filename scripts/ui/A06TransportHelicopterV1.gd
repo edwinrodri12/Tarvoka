@@ -25,6 +25,7 @@ const CANOPY_DIVIDER:Array[Vector4]=[
 static var _meshes:Dictionary={}
 static var _skin_texture:ImageTexture
 static var _skin_roughness_texture:ImageTexture
+static var _service_texture:ImageTexture
 const HERO_SKIN_COLOR:Color=Color("#627079")
 static var _livery_textures:Dictionary={}
 
@@ -51,10 +52,10 @@ static func _prepare_skin()->void:
             var dy:int=mini(py,64-py)
             var seam:int=mini(dx,dy)
             var grain:float=sin(float(x)*1.83+float(y)*0.69)*0.010+cos(float(y)*1.29)*0.006
-            var tone:float=0.94+float(posmod(panel+row*3,4)-1)*0.018+grain
+            var tone:float=0.92+float(posmod(panel+row*3,4)-1)*0.035+grain
             var rough:float=0.59+float(posmod(panel*3+row,4))*0.026+grain
             if seam==0:
-                tone-=0.16
+                tone-=0.22
                 rough+=0.10
             elif seam==1:
                 tone+=0.035
@@ -80,6 +81,26 @@ static func _skin()->ImageTexture:
 static func _skin_roughness()->ImageTexture:
     _prepare_skin()
     return _skin_roughness_texture
+
+## A shared opaque service-hatch finish: recessed-looking border, latch,
+## wear on the lower edge, and four fasteners. The mesh carries real depth.
+static func _service_finish()->ImageTexture:
+    if _service_texture!=null:return _service_texture
+    var image:=Image.create(128,64,false,Image.FORMAT_RGB8)
+    image.fill(Color("#46545d"))
+    image.fill_rect(Rect2i(3,3,122,58),Color("#26343c"))
+    image.fill_rect(Rect2i(7,7,114,50),Color("#65747d"))
+    image.fill_rect(Rect2i(8,8,112,2),Color("#89959a"))
+    image.fill_rect(Rect2i(8,53,112,3),Color("#394952"))
+    image.fill_rect(Rect2i(88,27,20,10),Color("#2a383e"))
+    image.fill_rect(Rect2i(91,29,14,4),Color("#a1adb2"))
+    for x in [13,114]:
+        for y in [13,50]:
+            image.fill_rect(Rect2i(x-2,y-2,5,5),Color("#334148"))
+            image.fill_rect(Rect2i(x-1,y-1,2,2),Color("#b6bfc1"))
+    image.generate_mipmaps()
+    _service_texture=ImageTexture.create_from_image(image)
+    return _service_texture
 
 static func _enamel(faction:int)->Color:
     return Color("#75848c") if faction<0 else Color("#364955").lerp(Style.faction_color(faction),0.86)
@@ -356,6 +377,18 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     _part(body,"CargoMonocoque",_loft(HULL,sides,0.60,4),skin)
     _part(body,"CockpitVisor",_loft(CANOPY,sides,0.78),glass)
     _part(body,"CockpitDivider",_loft(CANOPY_DIVIDER,4,0.60),trim)
+    if lod==13:
+        # Rounded lower radome transitions into the monocoque, never into
+        # the rotor or cargo aperture. The aft station is inside the hull.
+        _part(body,"NoseRadome",_loft([
+            Vector4(-1.69,0.87,0.12,0.11),Vector4(-1.61,0.89,0.23,0.17),
+            Vector4(-1.46,0.93,0.33,0.22),Vector4(-1.38,0.94,0.34,0.22)
+        ],12,0.78),trim)
+        var service:=_material(Color.WHITE,0.28,0.65)
+        service.albedo_texture=_service_finish()
+        for side in [-1,1]:
+            _part(body,"AftServiceHatch_%d"%side,_panel(side,1.02,0.66,0.23,0.24,sides),service)
+            _part(body,"ForwardServiceHatch_%d"%side,_panel(side,0.91,-0.86,0.18,0.23,sides),service)
     _part(body,"TailBoom",_loft([
         Vector4(0.65,1.52,0.26,0.20),Vector4(1.14,1.52,0.23,0.17),
         Vector4(2.05,1.55,0.14,0.12),Vector4(2.70,1.64,0.12,0.11)
@@ -372,7 +405,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         Vector4(0.61,0.0,0.07,0.025)
     ],sides,0.78),skin,Vector3(0,1.48,2.01),Vector3(0,90,0))
     var ramp:=_group(body,"CargoRamp",Vector3(0,0.69,1.10))
-    _box(ramp,"RampShell",Vector3(0.76,0.62,0.08),Vector3(0,0.31,0),paint)
+    _box(ramp,"RampShell",Vector3(0.76,0.62,0.08),Vector3(0,0.31,0),skin if lod==13 else paint)
     _box(ramp,"RampTread",Vector3(0.66,0.52,0.025),Vector3(0,0.31,-0.047),trim)
     # Nested rigid stages extend after the door swings clear. Their
     # different widths/depths provide a visible guide and continuous path.
@@ -382,6 +415,14 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         _box(ramp,"Guide_%d"%side,Vector3(0.045,0.60,0.065),Vector3(float(side)*0.35,0.31,-0.045),steel)
         _cyl(body,"RampHinge_%d"%side,0.052,0.13,Vector3(float(side)*0.32,0.69,1.075),steel,sides,Vector3(0,0,90))
     if lod==13:
+        # Exterior ribs remain attached to the moving door, and do not
+        # project into the telescoping tread on the opposite side.
+        for side in [-1,1]:
+            var s:float=float(side)
+            _box(ramp,"OuterRib_%d"%side,Vector3(0.045,0.51,0.035),Vector3(s*0.29,0.31,0.045),trim)
+            _box(ramp,"LiveryStrip_%d"%side,Vector3(0.062,0.44,0.016),Vector3(s*0.20,0.31,0.044),paint)
+        _box(ramp,"LatchHousing",Vector3(0.19,0.07,0.045),Vector3(0,0.53,0.047),trim)
+        _box(ramp,"LatchHandle",Vector3(0.10,0.025,0.022),Vector3(0,0.53,0.073),steel)
         for i in range(3):
             _box(ramp,"GuideStop_%d"%i,Vector3(0.027,0.032,0.025),Vector3(0.35,0.16+float(i)*0.14,-0.087),trim)
     # One continuous cargo floor from the rear lip to a closed forward
@@ -466,6 +507,16 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     _part(fx,"Fire",_loft([Vector4(-0.14,0,0.10,0.09),Vector4(0,0.12,0.17,0.13),Vector4(0.25,0.26,0.035,0.04)],8),heat,Vector3(0.38,1.72,0.52))
     _part(fx,"Scorch",_panel(1,0.77,0.44,0.16,0.22,sides),rubber)
     _part(fx,"Impact",_loft([Vector4(-0.1,0,0.07,0.07),Vector4(0,0,0.16,0.14),Vector4(0.1,0,0.06,0.06)],8),heat,Vector3(-0.70,1.02,0.23))
+    if lod==13:
+        # Closed, overlapping plume lobes, attached to the existing damage
+        # channel: visibility, scale and repair are inherited, not duplicated.
+        var plume:=fx.get_node("Smoke") as Node3D
+        _part(plume,"PlumeLobeA",_loft([
+            Vector4(-0.09,0,0.055,0.055),Vector4(0,0.06,0.12,0.11),Vector4(0.12,0.12,0.055,0.055)
+        ],8),smoke,Vector3(-0.10,0.11,0.08))
+        _part(plume,"PlumeLobeB",_loft([
+            Vector4(-0.08,0,0.05,0.05),Vector4(0,0.05,0.11,0.09),Vector4(0.10,0.10,0.05,0.05)
+        ],8),smoke,Vector3(0.09,0.15,0.13))
     repaint(root,faction)
     pose(root,"idle",0.0,0)
     return root

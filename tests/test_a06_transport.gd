@@ -227,7 +227,30 @@ func hero_finish_contract(actor:Node3D,lod:int)->void:
     var skin:= (body.get_node("CargoMonocoque") as MeshInstance3D).material_override as StandardMaterial3D
     if lod!=13:
         check(skin.albedo_texture==null and skin.roughness_texture==null and is_equal_approx(skin.roughness,0.59),"unchanged tactical skin")
+        check(not body.has_node("NoseRadome") and not body.has_node("AftServiceHatch_1"),"hero details excluded from tactical LODs")
         return
+    var radome:=body.get_node("NoseRadome") as MeshInstance3D
+    check(radome.get_aabb().position.z< -1.65 and radome.get_aabb().end.z> -1.40,"rounded nose overlaps original hull")
+    for side in [-1,1]:
+        for label in ["AftServiceHatch_%d"%side,"ForwardServiceHatch_%d"%side]:
+            var hatch:=body.get_node(label) as MeshInstance3D
+            var material:=hatch.material_override as StandardMaterial3D
+            var image:Image=material.albedo_texture.get_image()
+            check(image.get_size()==Vector2i(128,64) and image.has_mipmaps() and image.detect_alpha()==Image.ALPHA_NONE,"opaque shared service finish")
+            for point in hatch.mesh.get_faces():
+                var offset:float=absf(point.x)-Art.hull_x(point.y,point.z,16)
+                check(absf(offset-0.022)<0.0002 or absf(offset+0.050)<0.0002,"seated physical hatch vertex")
+    var ramp:=body.get_node("CargoRamp") as Node3D
+    check((ramp.get_node("RampShell") as MeshInstance3D).material_override==skin,"hero ramp neutral metal")
+    for i in range(101):
+        check(Art.pose(actor,"load",float(i)/100.0,0),"hero ramp travel")
+        for node in ramp.find_children("*","MeshInstance3D",true,false):
+            var part:=node as MeshInstance3D
+            for corner in range(8):
+                var p:Vector3=ramp.transform*(part.transform*part.get_aabb().get_endpoint(corner))
+                check(p.y>=-0.001,"all hero ramp hardware above ground")
+    Art.pose(actor,"idle",0.0,0)
+    check(body.has_node("Effects/Smoke/PlumeLobeA") and body.has_node("Effects/Smoke/PlumeLobeB"),"physical plume lobes")
     check(skin.albedo_texture!=null and skin.roughness_texture!=null,"hero independent PBR textures")
     if skin.albedo_texture==null or skin.roughness_texture==null:return
     var albedo:Image=skin.albedo_texture.get_image()
@@ -309,7 +332,7 @@ func matrix()->Array[Dictionary]:
             neighbor.free()
             actor.free()
         var count:int=int(baseline.get("triangles",0))
-        check(count>previous and count<={6:2700,8:3800,13:5000}[lod],"ascending bounded triangle budgets")
+        check(count>previous and count<={6:2700,8:3800,13:5800}[lod],"ascending bounded triangle budgets")
         previous=count
     check(records.size()==27,"complete matrix")
     return records
