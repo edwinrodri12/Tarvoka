@@ -13,12 +13,21 @@ from PIL import Image
 from review_m07_v16_package import inventory, compiled_receipts, unique_json
 
 MODELS=("M04FrigateV1","M04StudioControlsV1","M04StudioFrameV1",
-        "M06SubmarineV1","M06BattleActionsV1","M08SurfaceDroneV1",
+        "M02MissileBoatV1","M02BattleActionsV1","M06SubmarineV1","M06BattleActionsV1","M08SurfaceDroneV1",
         "M08StudioControlsV1","M08StudioFrameV1","M07StudioFrameV16",
         "BastionStudioAdapter","CampUnifiedStudioAdapterV1","UnitModels3D")
 SIZES={(1280,720),(844,390)}
 ROUTE=["m04_frigate","submarine","m08_usv","m04_frigate"]
 M06_FRAMES={"idle","move","attack","impact","surface","d2","d3","restored"}
+M02_FRAMES={"idle","move","attack","impact","damage2","damage3","sink","restored"}
+CASES={
+    "m06": (M06_FRAMES,{(1280,720,"m06",False),(844,390,"submarino",True)},
+            (("move","idle","move"),("attack","idle","attack"),("impact","attack","impact"),
+             ("fire","d2","d3"),("repair","d3","restored")),"fire",10),
+    "m02": (M02_FRAMES,{(1280,720,"m02",False),(844,390,"lancha_misilera",True)},
+            (("move","idle","move"),("attack","idle","attack"),("impact","idle","impact"),
+             ("damage3","damage2","damage3"),("sink","damage3","sink"),("restoration","sink","restored")),"damage3",20)
+}
 ROUND_FRAMES={"m04-D3","m06-D0","m08-return","m04-D0"}
 
 def require(ok,message):
@@ -69,7 +78,8 @@ def verify(web,evidence,roundtrip,source):
     m=unique_json(web.read("studio-version.json"))
     require(m==unique_json(evidence.read("m08-shared/studio-version.json"))==unique_json(roundtrip.read("studio-version.json")),"manifest mismatch across artifacts")
     require(m["source_commit"]==source and m["status"]=="isolated-preview-not-deployed","unexpected checkout or publication scope")
-    require((m["m04_revision"],m["m06_revision"],m["m08_revision"])==("V1.3","1.5.3","V1.5"),"model revision mismatch")
+    require((m["m04_revision"],m["m06_revision"],m["m08_revision"])==("V1.3","1.5.8","V1.5"),"model revision mismatch")
+    require(m["m02_revision"]=="1.4.6","M02 revision mismatch")
     pack=web.read("index.pck")
     require(sha(pack)==m["bundle_sha256"],"PCK SHA256 differs")
     entries=inventory(pack)
@@ -95,20 +105,47 @@ def verify(web,evidence,roundtrip,source):
             for stage in (0,3):
                 name=f"{role}-shared/{role}-{width}-D{stage}.png"
                 expected.add(name); frame(evidence,name)
-    sub=unique_json(evidence.read("m06-browser/receipt.json"))
-    require(sub["manifest"]==m,"M06 receipt manifest differs")
-    require(len(sub["reports"])==2 and {(x["width"],x["height"],x["alias"],x["touch"]) for x in sub["reports"]}=={(1280,720,"m06",False),(844,390,"submarino",True)},"M06 coverage differs")
-    for row in sub["reports"]:
-        require(row["render"]["lost"]==0 and row["render"]["contexts"]==1 and row["transfer"]["sha256"]==m["bundle_sha256"] and row["transfer"]["bytes"]==len(pack),"M06 actual transfer/context differs")
-        require(set(row["frames"])==M06_FRAMES,"M06 frame inventory differs")
-        for label,f in row["frames"].items():
-            name=f'm06-browser/{row["alias"]}-{label}.png'
-            expected.add(name)
-            raw,im=frame(evidence,name,(row["width"],row["height"]))
-            x0,y0,x1,y1=f["crop"]
-            require(0<=x0<x1<=im.width and 0<=y0<y1<=im.height,"invalid viewport crop")
-            require(sha(raw)==f["frame"] and sha(im.crop((x0,y0,x1,y1)).tobytes())==f["viewport"],"M06 raster hash differs "+name)
-            matched+=1
+    for role,(frames,case_set,pairs,warm_key,warm_min) in CASES.items():
+        receipt=unique_json(evidence.read(role+"-browser/receipt.json"))
+        require(receipt["manifest"]==m,role+" receipt manifest differs")
+        require(len(receipt["reports"])==2 and {(x["width"],x["height"],x["alias"],x["touch"]) for x in receipt["reports"]}==case_set,role+" coverage differs")
+        require(all(t["result"] in ("confirmed","scroll") for t in receipt["trace"]),role+" missed or inconsistent input")
+        require(any(t["result"]=="scroll" for t in receipt["trace"]),role+" no native scroll")
+        for row in receipt["reports"]:
+            require(row["render"]["lost"]==0 and row["render"]["contexts"]==1 and row["transfer"]["sha256"]==m["bundle_sha256"] and row["transfer"]["bytes"]==len(pack),role+" actual transfer/context differs")
+            require(set(row["frames"])==frames,role+" frame inventory differs")
+            rasters={}
+            for label,f in row["frames"].items():
+                name=f'{role}-browser/{row["alias"]}-{label}.png'
+                expected.add(name)
+                raw,im=frame(evidence,name,(row["width"],row["height"]))
+                x0,y0,x1,y1=f["crop"]
+                require(all(type(x) is int for x in f["crop"]) and 0<=x0<x1<=im.width and 0<=y0<y1<=im.height and x1-x0>=80 and y1-y0>=80,"invalid viewport crop")
+                cropped=im.crop((x0,y0,x1,y1))
+                require(sha(raw)==f["frame"] and sha(cropped.tobytes())==f["viewport"],role+" raster hash differs "+name)
+                rasters[label]=(tuple(f["crop"]),cropped.convert("RGB").tobytes())
+                matched+=1
+            require(set(row["heldPhases"])=={"move","attack","impact"},role+" held-phase coverage differs")
+            for action,phase in row["heldPhases"].items():
+                h,res,done=(phase[k] for k in ("receipt","resumed","completed"))
+                ident=h["playback_id"]
+                require(type(ident) is int and ident>0 and h["paused"] is True,role+" invalid held playback")
+                require(res["playback_id"]==ident and res["resumes"]==h["resumes"]+1 and res["paused"] is False,role+" resume did not preserve playback")
+                require(done["playback_id"]==done["completed_id"]==ident and done["playing"] is False and done["paused"] is False,role+" invalid natural completion")
+            require(set(row["pixelProof"])=={key for key,_,_ in pairs},role+" raster comparison coverage differs")
+            for key,first,second in pairs:
+                c0,a=rasters[first]
+                c1,b=rasters[second]
+                require(c0==c1 and len(a)==len(b),role+" crop moved")
+                changed=warm=0
+                for i in range(0,len(a),3):
+                    red,green,blue=b[i:i+3]
+                    if max(abs(a[i]-red),abs(a[i+1]-green),abs(a[i+2]-blue))>=12:
+                        changed+=1
+                        if red>130 and red>green+20 and green>blue+10:
+                            warm+=1
+                require(row["pixelProof"][key]=={"changed_pixels":changed,"warm_changed_pixels":warm},role+" pixel comparison differs "+key)
+                require(changed>=35 and (key!=warm_key or warm>=warm_min),role+" actual raster threshold failed "+key)
     require({n for n in evidence.namelist() if n.endswith(".png")}==expected,"unexpected/missing native or browser frames")
     rows=array_json(roundtrip.read("report.json"))
     require(len(rows)==2 and {(r["width"],r["height"]) for r in rows}==SIZES,"roundtrip coverage differs")
@@ -150,6 +187,6 @@ def main():
     with archive(args.web,args.web_sha256) as web, archive(args.evidence,args.evidence_sha256) as evidence, archive(args.roundtrip,args.roundtrip_sha256) as roundtrip:
         result=verify(web,evidence,roundtrip,args.source)
     args.out.write_text(json.dumps(result,indent=2)+"\n")
-    print("PASS exact three-naval artifact audit:",json.dumps(result))
+    print("PASS exact four-naval artifact audit:",json.dumps(result))
 if __name__=="__main__":
     main()

@@ -1,10 +1,10 @@
-name: TARVOKA independent three-naval artifact audit
+name: TARVOKA independent V158 four-naval artifact audit
+# Start only after both immutable QA runs are successful. A later update to the
+# existing M06 ledger triggers this check; no runner is held waiting for exports.
 on:
   push:
-    branches: [qa/m04-m06-m08-studio-reconciliation-20261214]
-    paths:
-      - 'tools/review_three_naval_evidence.py'
-      - '.github/workflows/three-naval-evidence-qa.yml'
+    branches: [qa/m06-v158-triple-naval-reconciliation-20261214]
+    paths: ['docs/M06_SUBMARINE_ART_V1.md']
   workflow_dispatch:
 permissions:
   contents: read
@@ -12,7 +12,9 @@ permissions:
 jobs:
   audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -20,25 +22,41 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Download exact immutable evidence archives
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Require exact successful preview and roundtrip runs
+        run: |
+          set -euo pipefail
+          test "$(gh run view 49356796764 --repo "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = 25309be675b0d3ca39c6aa652de25d55cf0ecd13
+          test "$(gh run view 49357009489 --repo "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = 07c32a7c8e92b594f9e7e3bd42a49af22beea0b9
+          for run in 49356796764 49357009489; do
+            test "$(gh run view "$run" --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)" = success
+          done
+      - name: Download immutable evidence and independently recheck pixels
         run: |
           set -euo pipefail
           mkdir -p build/qa/three-naval-audit
-          for id in 16790425890 16788659812 16791535426; do
-            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "/tmp/$id.zip"
-          done
+          fetch_artifact() {
+            local run="$1" name="$2" target="$3" result id digest
+            result="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq "[.artifacts[] | select(.name==\"$name\" and .expired==false)]")"
+            test "$(jq length <<<"$result")" = 1
+            id="$(jq -r '.[0].id' <<<"$result")"
+            digest="$(jq -r '.[0].digest' <<<"$result")"
+            [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$target"
+            printf '%s\n' "${digest#sha256:}"
+          }
+          web_sha="$(fetch_artifact 49356796764 tarvoka-three-naval-isolated-web-preview /tmp/naval-web.zip)"
+          evidence_sha="$(fetch_artifact 49356796764 tarvoka-three-naval-isolated-shared-evidence /tmp/naval-evidence.zip)"
+          roundtrip_sha="$(fetch_artifact 49357009489 tarvoka-three-naval-roundtrip-browser-evidence /tmp/naval-roundtrip.zip)"
           python -m pip install Pillow==11.3.0
           python -O tools/review_three_naval_evidence.py \
-            --web /tmp/16788659812.zip --web-sha256 d366606d05f097b71c1270e77630cb95c88b826a042fd4f79fc20be3926fc1c0 \
-            --evidence /tmp/16790425890.zip --evidence-sha256 8e0c133cb3bf7f893e6a05b7c98ff6f211f8e3a035bf6aa91801afff2c7bbad9 \
-            --roundtrip /tmp/16791535426.zip --roundtrip-sha256 5d1100146bc9d5aa903d0597147bd816e2dd0f07dfbce19b35e354534cff3c9c \
-            --source c5f2e742b235210ac3ba2639ccec06016767b3f3 \
+            --web /tmp/naval-web.zip --web-sha256 "$web_sha" \
+            --evidence /tmp/naval-evidence.zip --evidence-sha256 "$evidence_sha" \
+            --roundtrip /tmp/naval-roundtrip.zip --roundtrip-sha256 "$roundtrip_sha" \
+            --source 25309be675b0d3ca39c6aa652de25d55cf0ecd13 \
             --out build/qa/three-naval-audit/report.json
       - uses: actions/upload-artifact@v4
         with:
-          name: tarvoka-three-naval-independent-audit
+          name: tarvoka-v158-four-naval-independent-audit
           path: build/qa/three-naval-audit/
           if-no-files-found: error
           retention-days: 14
