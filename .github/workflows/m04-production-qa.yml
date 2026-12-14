@@ -1,0 +1,82 @@
+name: TARVOKA M04 V1.3 production candidate QA
+on:
+  push:
+    branches: [integration/m04-v13-production-20261214]
+    paths:
+      - 'scripts/ui/M04*.gd'
+      - 'scripts/ui/BattleTerrain3D.gd'
+      - 'tests/test_m04*.gd'
+      - 'tools/*m04*studio*.cjs'
+      - 'tools/test_m04_staging.cjs'
+      - 'scripts/publishing/M04InspectionV13.enabled'
+      - '.github/workflows/m04-production-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  combined:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exact model and shared host overlay contract
+        run: |
+          test "$(git hash-object scripts/ui/M04FrigateV1.gd)" = d08edc7c6340da1df503a37d29f2e719d3fa3328
+          test "$(git hash-object scripts/ui/M08SurfaceDroneV1.gd)" = 56fff4eb2db0370338f29f61388a3694c786d04d
+          node tools/test_m04_studio_overlay.cjs
+          node tools/test_m04_staging.cjs
+          node tools/check_m04_studio.cjs --self-test
+          python3 tools/test_audit_android_studio_boundary.py
+      - name: Godot 4.3
+        run: |
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Exact combined native tests and tactical parity
+        run: |
+          set -euo pipefail
+          out=build/qa/m04-combined
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/checkout.txt"
+          sha256sum scripts/ui/M04*.gd scripts/ui/M08*.gd scripts/ui/BattleTerrain3D.gd scripts/ui/Battle3DMapView.gd tests/test_m04*.gd tools/*m04*studio*.cjs > "$out/source-sha256.txt"
+          godot=/tmp/Godot_v4.3-stable_linux.x86_64
+          "$godot" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Import failed' "$out/import.log"; then exit 1; fi
+          for item in m04_frigate_v1 m04_studio_v1 m04_tactical_model_v1 m08_tactical_model_v1 m08_live_map_v1; do
+            timeout 240s xvfb-run -a -s '-screen 0 1280x960x24' env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/test_${item}.gd" 2>&1 | tee "$out/${item}.log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|FAIL M0[48]' "$out/${item}.log"; then exit 1; fi
+          done
+          grep -F 'PASS M04 V1.3: 27 variants, exact tactical budgets' "$out/m04_frigate_v1.log"
+          grep -F 'PASS M04 studio: 54 camera fits, 486 animated poses' "$out/m04_studio_v1.log"
+          grep -F 'PASS M04 tactical map:' "$out/m04_tactical_model_v1.log"
+          grep -F 'PASS M08 tactical map:' "$out/m08_tactical_model_v1.log"
+          grep -F 'PASS M08 live map:' "$out/m08_live_map_v1.log"
+          PYTHONPATH=tools python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          from review_m07_cross_proof import opaque_rgb_sha
+          from review_m01_evidence import png_size
+          root=Path('build/qa')
+          audit={}
+          for unit in ['m04','m08']:
+              p=root/(unit+'-tactical')/(unit+'-battle-fleet.png')
+              data=p.read_bytes()
+              assert png_size(data)==(900,650)
+              audit[unit]={'png':hashlib.sha256(data).hexdigest(),'rgb':opaque_rgb_sha(data)}
+          assert audit['m04']['rgb']=='9a7d7019f2e8ec73eccf5e408b1a3e6d3a02513a41ab47c2d1b9afd039c813e4','M04 tactical RGB changed from validated V1.2'
+          (root/'m04-combined'/'rgb-audit.json').write_text(json.dumps(audit,indent=2)+'\n')
+          print('PASS M04 V1.3 combined: exact V1.2 tactical raster, native camera and preserved M08')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-m04-v13-production-native
+          path: |
+            build/qa/m04-combined/
+            build/qa/m04-tactical/
+            build/qa/m08-tactical/
+            build/qa/m08-live/
+          if-no-files-found: error
+          retention-days: 14
