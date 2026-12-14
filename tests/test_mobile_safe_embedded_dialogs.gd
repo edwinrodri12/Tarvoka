@@ -57,6 +57,8 @@ func _run() -> void:
     await _settle()
     var seen:=0
     for dialog in main._safe_dialogs():
+        if dialog==main.home_menu._exit_dialog:
+            continue
         assert(is_instance_valid(dialog))
         if dialog==main.faction_gallery:
             dialog.popup_centered_ratio(0.85)
@@ -86,6 +88,18 @@ func _run() -> void:
     assert(seen==4)
     print("PASS four actual embedded dialogs fit measured regions, retain minimum controls and restore on cancellation")
     main._close_command_menu()
+    main._show_home_menu()
+    main.home_menu.request_system_back()
+    await _settle()
+    var home_exit: Window=main.home_menu._exit_dialog
+    assert(home_exit.visible)
+    assert(Dialogs.apply(home_exit,cutout))
+    await _settle()
+    _verify(home_exit,cutout)
+    main._route_system_back()
+    await _settle()
+    assert(not home_exit.visible and main.home_menu.visible and main.board.state==state)
+    print("PASS fifth embedded Home exit dialog fits safe area and system Back cancels without quitting")
     main.queue_free()
     await _settle()
     assert(Storage.finish(["user://tarvoka_autosave_v1.json","user://tarvoka_battle_v1.json","user://tarvoka_display_preferences_v1.cfg"]))
