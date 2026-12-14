@@ -1,0 +1,33 @@
+name: TARVOKA exact combined audio main ancestry and full tree guard
+on:
+  push:
+    branches: ['qa/sfx-web-reconcile-20261214']
+    paths:
+      - 'qa/audio-main-tree-reconciliation.json'
+      - 'tools/audit_audio_main_reconciliation.py'
+      - '.github/workflows/sfx-audio-main-tree-guard.yml'
+permissions:
+  contents: read
+jobs:
+  tree:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify immutable source union, exact exceptions and both parents
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python3 tools/audit_audio_main_reconciliation.py qa/audio-main-tree-reconciliation.json --output evidence/tree.json
+          cp qa/audio-main-tree-reconciliation.json evidence/
+          sha256sum tools/audit_audio_main_reconciliation.py qa/audio-main-tree-reconciliation.json > evidence/source.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-audio-main-full-tree-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 14
