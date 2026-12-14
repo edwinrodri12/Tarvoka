@@ -25,3 +25,30 @@ jobs:
           python -m py_compile tools/qa/prepare_godot43_api36_release_template.py tools/qa/test_prepare_godot43_api36_release_template.py
           python -m unittest -v test_prepare_godot43_api36_release_template test_prepare_godot43_api36_template test_audit_android_native_loader
           python -O -m unittest -v test_prepare_godot43_api36_release_template test_prepare_godot43_api36_template test_audit_android_native_loader
+      - name: Validate gated release AAB workflow without compiling or accessing keys
+        run: |
+          set -euo pipefail
+          python -m pip install PyYAML==6.0.2
+          python - <<'PY'
+          import re,subprocess
+          from pathlib import Path
+          import yaml
+          path=Path('.github/workflows/android-godot43-api36-release-aab-trial.yml')
+          row=yaml.load(path.read_text(),Loader=yaml.BaseLoader)
+          if row['on']['push']['paths']!=['tools/qa/godot43_release_native_pin.json']:
+              raise SystemExit('Release export must be gated on verified native pin')
+          steps=row['jobs']['release-bundle']['steps']
+          if not any(x.get('with',{}).get('ref')=='bbb9f3f1e2249ecdd347947f918170fbe6601302' and x.get('with',{}).get('path')=='game' for x in steps):
+              raise SystemExit('Missing exact game candidate checkout')
+          shell=python=0
+          for step in steps:
+              script=step.get('run')
+              if script is None:continue
+              subprocess.run(['bash','-n'],input=script,text=True,check=True);shell+=1
+              for block in re.findall(r"<<'PY'\n(.*?)^PY$",script,re.M|re.S):
+                  compile(block,str(path),'exec');python+=1
+          if shell<6 or python<5:raise SystemExit('Missing workflow script coverage')
+          if 'secrets.' in path.read_text() or '--export-debug' in path.read_text() or '--export-release Android' not in path.read_text():
+              raise SystemExit('Unexpected signing or export mode')
+          print(f'PASS release workflow: {shell} shell blocks, {python} embedded Python blocks; no actual release build')
+          PY
