@@ -286,10 +286,13 @@ static func _inspection_details(body:Node3D,sections:Array,steel:StandardMateria
     _apply_finish(edge,"hero_steel")
     _apply_finish(lower,"hero_steel")
     for side in [-1,1]:
-        for pair in [[-1.46,-0.94],[-0.90,-0.32],[-0.28,0.80],[0.84,1.44],[1.47,1.63]]:
-            _skin(body,"UpperRim",sections,side,pair[0],pair[1],0.026,0.046,edge)
-            _skin(body,"FactionHullPanel",sections,side,pair[0],pair[1],0.066,0.135,trim)
-            _skin(body,"LowerHullPanel",sections,side,pair[0],pair[1],0.17,0.205,lower)
+        var spans:Array=[[-1.46,-0.94],[-0.90,-0.32],[-0.28,0.80],[0.84,1.44],[1.47,1.63]]
+        for i in range(spans.size()):
+            var pair:Array=spans[i]
+            var suffix:String="_%d_%d"%[side,i]
+            _skin(body,"UpperRim"+suffix,sections,side,pair[0],pair[1],0.026,0.046,edge)
+            _skin(body,"FactionHullPanel"+suffix,sections,side,pair[0],pair[1],0.066,0.135,trim)
+            _skin(body,"LowerHullPanel"+suffix,sections,side,pair[0],pair[1],0.17,0.205,lower)
         # Roof and deck fittings are attached to the existing surfaces.
         _beam(body,"MastBrace",Vector3(side*0.18,0.815,0.04),Vector3(side*0.034,1.23,-0.08),0.036,steel)
         _beam(body,"MastRearBrace",Vector3(side*0.15,0.82,-0.27),Vector3(side*0.032,1.19,-0.08),0.028,dark)
