@@ -1,0 +1,42 @@
+name: TARVOKA actual release runtime outcome replay
+on:
+  push:
+    branches: [faro/android-16k-x86-runtime-staged-20261213]
+    paths: ['.github/workflows/android-api36-release-outcome-replay.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify original archive bytes and replay exact outcomes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python -m pip install Pillow==11.3.0
+          W="$RUNNER_TEMP/release-outcomes"; mkdir "$W"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16778871208/zip" > "$W/4k.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16778105839/zip" > "$W/16k.zip"
+          printf '%s  %s\n' e535e4e308af3e1a2c07bdde6b224f5316e8703068a4b32d2d989a503e0651ed "$W/4k.zip" 215682baa1d410673b1eb7515fd8a4290f5eb572cda75bb1a309c7c47234cca4 "$W/16k.zip" | sha256sum -c
+          export PYTHONPATH=tools/qa TARVOKA_RELEASE_4K_ARCHIVE="$W/4k.zip" TARVOKA_RELEASE_16K_ARCHIVE="$W/16k.zip"
+          python -m unittest -v test_audit_release_runtime_archive
+          python -O -m unittest -v test_audit_release_runtime_archive
+          for scenario in 4k 16k; do
+            python tools/qa/audit_release_runtime_archive.py "$W/$scenario.zip" "$scenario" > "$W/$scenario-receipt.json"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: api36-release-outcome-receipts
+          path: ${{ runner.temp }}/release-outcomes/*-receipt.json
+          if-no-files-found: error
+          retention-days: 14
