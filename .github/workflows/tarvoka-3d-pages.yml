@@ -6209,58 +6209,6 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Verify M02 in the exact shared WebGL package before publication
-        id: m02_browser
-        shell: bash
-        env:
-          EXPECTED_SOURCE: ${{ steps.studio_identity.outputs.source_commit }}
-          EXPECTED_BUNDLE: ${{ steps.studio_identity.outputs.bundle_sha256 }}
-          M02_STUDIO_BASE: http://127.0.0.1:8142/
-        run: |
-          set -euo pipefail
-          if ! grep -Fq '"m02_revision"' build/web/studio-version.json; then
-            if grep -Fq 'res://scripts/ui/M02MissileBoatV1.gd' scripts/ui/UnitModels3D.gd; then exit 1; fi
-            exit 0
-          fi
-          sha256sum -c /tmp/tarvoka-m02-browser/tools.sha256
-          sha256sum -c /tmp/tarvoka-m02-browser/source.sha256
-          node --check /tmp/tarvoka-m02-browser/check_m02_studio.cjs
-          export M02_MANIFEST="$PWD/build/web/studio-version.json"
-          export EXPECTED_M02_REVISION="$(python3 -c 'import json,os; print(json.load(open(os.environ["M02_MANIFEST"]))["m02_revision"])')"
-          export EXPECTED_M02_SOURCE="$(sha256sum scripts/ui/M02MissileBoatV1.gd | cut -d' ' -f1)"
-          npm install --no-save playwright-core pngjs
-          mkdir -p build/qa/m02-browser
-          python3 -m http.server 8142 --bind 127.0.0.1 --directory build/web >/tmp/m02-http.log 2>&1 &
-          server=$!
-          trap 'kill "$server" 2>/dev/null || true' EXIT
-          for attempt in $(seq 1 20); do curl -fsS http://127.0.0.1:8142/studio-version.json >/dev/null && break; sleep 1; done
-          curl -fsS http://127.0.0.1:8142/studio-version.json >/dev/null
-          node /tmp/tarvoka-m02-browser/check_m02_studio.cjs | tee build/qa/m02-browser/browser.log
-          grep -F 'PASS M02 REAL SHARED WEBGL' build/qa/m02-browser/browser.log
-          test -s build/qa/m02-browser/receipt.json
-          mkdir -p build/qa/m02-replay
-          cp /tmp/tarvoka-m02-browser/check_m02_studio.cjs /tmp/tarvoka-m02-browser/check_a08_shared_webgl.cjs build/qa/m02-replay/
-          cp build/web/studio-version.json build/qa/m02-replay/
-          cp build/qa/m02-browser/receipt.json build/qa/m02-replay/
-          (cd build/qa/m02-replay && sha256sum check_m02_studio.cjs check_a08_shared_webgl.cjs studio-version.json receipt.json > SHA256SUMS)
-          echo "replay_sha256=$(sha256sum build/qa/m02-replay/SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-      - name: Archive exact M02 browser auditor for public replay
-        if: steps.m02_browser.outputs.replay_sha256 != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: tarvoka-m02-webgl-replay
-          path: build/qa/m02-replay/
-          if-no-files-found: error
-          retention-days: 14
-      - name: Archive M02 real shared viewer evidence
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: tarvoka-m02-shared-webgl
-          path: build/qa/m02-browser/
-          if-no-files-found: ignore
-          retention-days: 14
-
       - name: Verify M06 in the exact shared WebGL package before publication
         id: m06_browser
         shell: bash
@@ -6310,6 +6258,58 @@ jobs:
         with:
           name: tarvoka-m06-shared-webgl
           path: build/qa/m06-browser/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Verify M02 in the exact shared WebGL package before publication
+        id: m02_browser
+        shell: bash
+        env:
+          EXPECTED_SOURCE: ${{ steps.studio_identity.outputs.source_commit }}
+          EXPECTED_BUNDLE: ${{ steps.studio_identity.outputs.bundle_sha256 }}
+          M02_STUDIO_BASE: http://127.0.0.1:8142/
+        run: |
+          set -euo pipefail
+          if ! grep -Fq '"m02_revision"' build/web/studio-version.json; then
+            if grep -Fq 'res://scripts/ui/M02MissileBoatV1.gd' scripts/ui/UnitModels3D.gd; then exit 1; fi
+            exit 0
+          fi
+          sha256sum -c /tmp/tarvoka-m02-browser/tools.sha256
+          sha256sum -c /tmp/tarvoka-m02-browser/source.sha256
+          node --check /tmp/tarvoka-m02-browser/check_m02_studio.cjs
+          export M02_MANIFEST="$PWD/build/web/studio-version.json"
+          export EXPECTED_M02_REVISION="$(python3 -c 'import json,os; print(json.load(open(os.environ["M02_MANIFEST"]))["m02_revision"])')"
+          export EXPECTED_M02_SOURCE="$(sha256sum scripts/ui/M02MissileBoatV1.gd | cut -d' ' -f1)"
+          npm install --no-save playwright-core pngjs
+          mkdir -p build/qa/m02-browser
+          python3 -m http.server 8142 --bind 127.0.0.1 --directory build/web >/tmp/m02-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 20); do curl -fsS http://127.0.0.1:8142/studio-version.json >/dev/null && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8142/studio-version.json >/dev/null
+          node /tmp/tarvoka-m02-browser/check_m02_studio.cjs | tee build/qa/m02-browser/browser.log
+          grep -F 'PASS M02 REAL SHARED WEBGL' build/qa/m02-browser/browser.log
+          test -s build/qa/m02-browser/receipt.json
+          mkdir -p build/qa/m02-replay
+          cp /tmp/tarvoka-m02-browser/check_m02_studio.cjs /tmp/tarvoka-m02-browser/check_a08_shared_webgl.cjs build/qa/m02-replay/
+          cp build/web/studio-version.json build/qa/m02-replay/
+          cp build/qa/m02-browser/receipt.json build/qa/m02-replay/
+          (cd build/qa/m02-replay && sha256sum check_m02_studio.cjs check_a08_shared_webgl.cjs studio-version.json receipt.json > SHA256SUMS)
+          echo "replay_sha256=$(sha256sum build/qa/m02-replay/SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Archive exact M02 browser auditor for public replay
+        if: steps.m02_browser.outputs.replay_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m02-webgl-replay
+          path: build/qa/m02-replay/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Archive M02 real shared viewer evidence
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-m02-shared-webgl
+          path: build/qa/m02-browser/
           if-no-files-found: ignore
           retention-days: 14
 
