@@ -4,6 +4,7 @@ on:
     branches: ['audit/release-readiness-20261213']
     paths:
       - 'tools/audit_api36_nav_runtime_split.py'
+      - 'tools/audit_api36_unit_card_outline.py'
       - '.github/workflows/api36-nav-runtime-split-audit.yml'
   workflow_dispatch:
 permissions:
@@ -35,7 +36,7 @@ jobs:
           git rev-parse HEAD > "$out/evidence/auditor-commit.txt"
           git -C candidate rev-parse HEAD > "$out/evidence/candidate-commit.txt"
           grep -Fx a39d334f05751d4851506e8470b582a8e8795e47 "$out/evidence/candidate-commit.txt"
-          sha256sum tools/audit_api36_nav_runtime_split.py tools/audit_api36_end_turn_outline.py .github/workflows/api36-nav-runtime-split-audit.yml > "$out/evidence/source.sha256"
+          sha256sum tools/audit_api36_nav_runtime_split.py tools/audit_api36_end_turn_outline.py tools/audit_api36_unit_card_outline.py .github/workflows/api36-nav-runtime-split-audit.yml > "$out/evidence/source.sha256"
           fetch() {
             curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$1/zip" -o "$out/input/$2.zip"
             printf '%s  %s\n' "$3" "$out/input/$2.zip" | sha256sum -c -
@@ -58,6 +59,12 @@ jobs:
             exit 1
           fi
           grep -F 'Missing or ambiguous complete gold outline' "$out/evidence/outline-rejection.txt"
+          python3 tools/audit_api36_unit_card_outline.py --self-test "$out/input/original.zip" "$out/input/runtime.zip" > "$out/evidence/unit-card-fixtures.json"
+          if python3 tools/audit_api36_unit_card_outline.py --candidate "$root" > "$out/evidence/unit-card-rejection.txt" 2>&1; then
+            echo 'Historical unit-card clipping unexpectedly passed' >&2
+            exit 1
+          fi
+          grep -F 'Missing or ambiguous complete unit-card outline' "$out/evidence/unit-card-rejection.txt"
           python3 - "$out" <<'PY' | tee "$out/evidence/negative-tests.txt"
           import json,sys
           from pathlib import Path
