@@ -41,6 +41,91 @@ func verify_closed_panel(part: MeshInstance3D) -> void:
     for count in edges.values():
         check(count==2,"watertight fitted panel")
 
+# Project actual transformed mesh vertices onto the water plane. The
+# tapered crest is convex in this projection; never infer contact from AABBs.
+func foam_footprint(part: MeshInstance3D) -> PackedVector2Array:
+    var points:=PackedVector2Array()
+    for vertex in part.mesh.get_faces():
+        var p: Vector3=part.transform*vertex
+        points.append(Vector2(p.x,p.z))
+    var hull: PackedVector2Array=Geometry2D.convex_hull(points)
+    if hull.size()>1 and hull[0].is_equal_approx(hull[-1]):
+        hull.remove_at(hull.size()-1)
+    return hull
+
+func foam_intersection(a: MeshInstance3D,b: MeshInstance3D) -> float:
+    var area: float=0.0
+    for polygon in Geometry2D.intersect_polygons(foam_footprint(a),foam_footprint(b)):
+        var twice: float=0.0
+        for i in range(polygon.size()):
+            twice+=polygon[i].cross(polygon[(i+1)%polygon.size()])
+        area+=absf(twice)*0.5
+    return area
+
+func verify_smoke_surface(actor: Node3D,puff: MeshInstance3D) -> void:
+    var arrays: Array=puff.mesh.surface_get_arrays(0)
+    var points: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+    var normals: PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+    check(points.size()==normals.size() and points.size()==240,"smoke normals match vertices")
+    var duplicates: int=0
+    for i in range(points.size()):
+        check(normals[i].is_finite() and is_equal_approx(normals[i].length(),1.0),"unit smoke normal")
+        for j in range(i+1,points.size()):
+            if points[i].is_equal_approx(points[j]):
+                duplicates+=1
+                check(normals[i].is_equal_approx(normals[j]),"continuous smoke shading")
+    check(duplicates>0,"shared smooth smoke corners")
+    var smoke:=puff.get_parent() as Node3D
+    var pod:=actor.get_node("Body/Equipment/Pod_-1") as Node3D
+    var housing:=pod.get_node("Housing") as MeshInstance3D
+    for step in range(33):
+        Art.pose(actor,"idle",float(step)/32.0,2)
+        var point: Vector3=smoke.position+puff.transform*Vector3(0,-0.5,0)-pod.position-(pod.get_parent() as Node3D).position
+        var top: Vector3=Art._surface_point(housing.mesh,point.x,point.z,2)
+        check(top.is_finite() and point.y<top.y and point.y>housing.mesh.get_aabb().position.y,"smoke pole inside actual housing")
+        for pair in [["PuffA","PuffB"],["PuffA","PuffC"],["PuffB","PuffD"]]:
+            var first:=smoke.get_node(pair[0]) as MeshInstance3D
+            var second:=smoke.get_node(pair[1]) as MeshInstance3D
+            var box_a: AABB=first.transform*first.mesh.get_aabb()
+            var box_b: AABB=second.transform*second.mesh.get_aabb()
+            check(box_a.intersects(box_b),"neighboring smoke volume bounds overlap")
+    Art.pose(actor,"idle",0.0,0)
+
+func verify_inspection_fx(actor: Node3D) -> void:
+    var smoke:=actor.get_node("Body/Damage/Smoke") as Node3D
+    var flash:=actor.get_node("Body/Damage/ActionFlash") as MeshInstance3D
+    var impact:=actor.get_node("Body/Damage/ImpactFlash") as MeshInstance3D
+    var puff:=smoke.get_node("PuffA") as MeshInstance3D
+    if int(actor.get_meta("m02_lod"))!=13:
+        check(puff.mesh is SphereMesh and flash.mesh is SphereMesh and impact.mesh is SphereMesh,"tactical FX untouched")
+        return
+    check(flash.mesh==impact.mesh and flash.mesh.get_faces().size()==216,"shared 72 triangle burst")
+    check(puff.mesh.get_faces().size()==240,"80 triangle smoke contour")
+    for node in smoke.get_children():
+        check((node as MeshInstance3D).mesh==puff.mesh,"shared smoke contour")
+    if int(actor.get_meta("m02_faction"))==-1:
+        verify_closed_panel(flash)
+        verify_closed_panel(puff)
+        verify_smoke_surface(actor,puff)
+    Art.pose(actor,"attack",0.30,0)
+    var flash_mid:=flash.transform
+    Art.pose(actor,"impact",0.20,2)
+    var impact_mid:=impact.transform
+    Art.pose(actor,"attack",0.35,0)
+    check(not flash.transform.is_equal_approx(flash_mid),"burst evolves")
+    Art.pose(actor,"attack",0.30,0)
+    check(flash.transform.is_equal_approx(flash_mid),"burst deterministic")
+    Art.pose(actor,"impact",0.20,2)
+    check(impact.transform.is_equal_approx(impact_mid),"impact deterministic")
+    Art.pose(actor,"idle",0.25,2)
+    var smoke_mid:=puff.transform
+    Art.animate_ambient(actor,0.75)
+    check(not puff.transform.is_equal_approx(smoke_mid),"smoke contour tumbles")
+    Art.pose(actor,"idle",0.25,2)
+    check(puff.transform.is_equal_approx(smoke_mid),"smoke contour deterministic")
+    Art.pose(actor,"idle",0.0,0)
+    check(not flash.visible and not impact.visible and not smoke.visible and flash.rotation.is_equal_approx(Vector3.ZERO) and impact.rotation.is_equal_approx(Vector3.ZERO),"FX restored without stale rotation")
+
 func verify_naval_fx(actor: Node3D, baseline: Vector2i) -> void:
     var wake := actor.get_node("WaterFX/Wake") as Node3D
     var disturbance := actor.get_node("WaterFX/Disturbance") as Node3D
@@ -49,6 +134,16 @@ func verify_naval_fx(actor: Node3D, baseline: Vector2i) -> void:
     var body := actor.get_node("Body") as Node3D
     var trail := wake.get_child(0) as Node3D
     check(wake.get_parent().get_parent()==actor,"water FX independent of hull")
+    var inspection: bool=int(actor.get_meta("m02_lod"))==13
+    check(wake.get_child_count()==(8 if inspection else 4),"wake detail isolation")
+    check(disturbance.get_child_count()==(8 if inspection else 4),"disturbance detail isolation")
+    if inspection:
+        var shared_mesh: Mesh=(trail as MeshInstance3D).mesh
+        check(shared_mesh.get_faces().size()==144,"closed foam crest triangle budget")
+        verify_closed_panel(trail as MeshInstance3D)
+        for group in [wake,disturbance]:
+            for node in group.get_children():
+                check((node as MeshInstance3D).mesh==shared_mesh,"shared foam geometry")
     Art.pose(actor,"move",0.0,0)
     var start := trail.transform
     Art.pose(actor,"move",0.25,0)
@@ -59,6 +154,21 @@ func verify_naval_fx(actor: Node3D, baseline: Vector2i) -> void:
     check(trail.transform.is_equal_approx(mid),"wake deterministic on scrub")
     Art.pose(actor,"move",1.0,0)
     check(trail.transform.is_equal_approx(start),"wake phase wraps")
+    if inspection:
+        # Scrub every phase and both sides; bound center distances and
+        # longitudinal overlap without assuming a fixed camera.
+        for step in range(33):
+            Art.pose(actor,"move",float(step)/32.0,0)
+            for side in [-1,1]:
+                for i in range(3):
+                    var a:=wake.get_node("Trail_%d_%d"%[side,i]) as Node3D
+                    var b:=wake.get_node("Trail_%d_%d"%[side,i+1]) as Node3D
+                    check(a.transform.is_finite() and b.transform.is_finite(),"finite foam pose")
+                    check(a.position.distance_to(b.position)<0.52,"nearby foam crests")
+                    check((a.scale.z+b.scale.z)*0.5>b.position.distance_to(a.position),"overlapping foam length")
+                    if int(actor.get_meta("m02_faction"))==-1:
+                        check(foam_intersection(a as MeshInstance3D,b as MeshInstance3D)>0.005,"positive actual mesh footprint overlap")
+            check(counts(actor)==baseline+Vector2i(8,384),"bounded animated hero wake")
     Art.pose(actor,"move",0.25,4)
     check(not wake.visible,"no wake on disabled hull")
     Art.pose(actor,"attack",0.30,0)
@@ -67,6 +177,13 @@ func verify_naval_fx(actor: Node3D, baseline: Vector2i) -> void:
     check(impact.visible and not attack.visible and disturbance.visible,"distinct impact and foam")
     Art.pose(actor,"sink",0.50,4)
     check(disturbance.visible and not wake.visible and body.position.y < -1.0,"sinking and surface foam")
+    if inspection:
+        for i in range(8):
+            var part:=disturbance.get_child(i) as Node3D
+            var angle: float=TAU*float(i)/8.0
+            var tangent:=Vector3(-sin(angle),0.0,1.65*cos(angle)).normalized()
+            check(part.transform.basis.z.normalized().dot(tangent)>0.999,"foam follows ellipse tangent")
+            check(is_equal_approx(part.position.y,0.025),"foam remains on water surface")
     Art.pose(actor,"sink",1.0,4)
     check(not disturbance.visible and body.position.y < -2.0,"sink completion")
     Art.pose(actor,"idle",0.0,0)
@@ -154,7 +271,107 @@ func verify_surface_finish(actor: Node3D) -> void:
             if front or back:
                 var depth: float=finish_depth(support.mesh,(points[0]+points[1]+points[2])/3.0,side)
                 check(is_finite(depth) and (depth>0.0005 if front else depth< -0.0005),"continuous visible or embedded finish skin")
-    check(panels==19,"all nineteen inspection finish surfaces")
+    check(panels==36,"all thirty-six inspection finish surfaces")
+
+func verify_inspection_hardware(actor: Node3D) -> void:
+    var batches: int=0
+    var fasteners: int=0
+    for node in actor.find_children("*","MeshInstance3D",true,false):
+        var part:=node as MeshInstance3D
+        if not part.has_meta("m02_hardware"):
+            continue
+        batches+=1
+        var amount: int=int(part.get_meta("m02_hardware_count"))
+        fasteners+=amount
+        check(part.mesh.get_faces().size()==amount*72,"batched fastener triangles")
+        verify_closed_panel(part)
+        var support:=actor.find_child(str(part.get_meta("m02_hardware_support")),true,false) as MeshInstance3D
+        check(support!=null,"fastener support")
+        if support==null:
+            continue
+        var side: int=int(part.get_meta("m02_hardware_side"))
+        var depths: Vector2=part.get_meta("m02_hardware_depths")
+        for vertex in part.mesh.get_faces():
+            var depth: float=finish_depth(support.mesh,vertex,side)
+            check(is_finite(depth) and (absf(depth-depths.x)<0.0002 or absf(depth-depths.y)<0.0002),"hardware exact fitted vertex")
+    var hero: bool=int(actor.get_meta("m02_lod"))==13
+    check(batches==(8 if hero else 0) and fasteners==(24 if hero else 0),"all inspection hardware, no tactical allocation")
+    if not hero:
+        check(not actor.has_node("Body/Sensor/MastCollar"),"no tactical collar")
+        return
+    var sensor:=actor.get_node("Body/Sensor") as Node3D
+    var collar:=sensor.get_node("MastCollar") as MeshInstance3D
+    var scanner:=sensor.get_node("Scanner") as MeshInstance3D
+    var roof: Mesh=actor.get_node("Body/Bridge/Roof").mesh
+    var cylinder:=collar.mesh as CylinderMesh
+    check(cylinder!=null,"mast collar")
+    if cylinder!=null:
+        for step in range(12):
+            var angle: float=TAU*float(step)/12.0
+            var foot: Vector3=sensor.position+collar.position+Vector3(cylinder.bottom_radius*cos(angle),-cylinder.height*0.5,cylinder.bottom_radius*sin(angle))
+            var top: Vector3=Art._surface_point(roof,foot.x,foot.z,2)
+            check(top.is_finite() and foot.y<top.y and foot.y+cylinder.height>top.y,"collar embedded in roof")
+    verify_closed_panel(scanner)
+    for side in [-1,1]:
+        var lens:=actor.get_node("Body/NavLamp_%d"%side) as MeshInstance3D
+        var seat:=actor.get_node("Body/NavLampSeat_%d"%side) as MeshInstance3D
+        verify_closed_panel(lens)
+        var bridge: Mesh=actor.get_node("Body/Bridge/Superstructure").mesh
+        var contact:=Art._surface_point(bridge,seat.position.z,seat.position.y,side)
+        var seat_box:=seat.mesh as BoxMesh
+        check(contact.is_finite() and absf(seat.position.x-contact.x)<seat_box.size.x*0.5,"lamp seat intersects cabin")
+        check((lens.transform*lens.mesh.get_aabb()).intersects(seat.transform*seat.mesh.get_aabb()),"lamp seated")
+
+func verify_hull_normals(actor: Node3D) -> void:
+    var hull: Mesh=actor.get_node("Body/Hull").mesh
+    var arrays: Array=hull.surface_get_arrays(0)
+    var points: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+    var normals: PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+    check(points.size()==normals.size() and points.size()==288,"exact hero hull vertex budget")
+    # At the same interior section, longitudinal normals match within
+    # a strip while adjacent transverse strips retain different normals.
+    var shared: int=0
+    var creases: int=0
+    for i in range(points.size()):
+        check(normals[i].is_finite() and is_equal_approx(normals[i].length(),1.0),"finite unit hull normal")
+        if not is_equal_approx(points[i].z,-0.75):
+            continue
+        for j in range(i+1,points.size()):
+            if not points[i].is_equal_approx(points[j]):
+                continue
+            if normals[i].dot(normals[j])>0.99999:
+                shared+=1
+            elif normals[i].dot(normals[j])<0.95:
+                creases+=1
+    check(shared>0 and creases>0,"smooth longitudinal joins and preserved transverse chines")
+
+func verify_inspection_equipment(actor: Node3D) -> void:
+    var deck: Mesh=actor.get_node("Body/Deck").mesh
+    for side in [-1,1]:
+        var pod:=actor.get_node("Body/Equipment/Pod_%d"%side) as Node3D
+        var housing:=pod.get_node("Housing") as MeshInstance3D
+        for i in range(2):
+            var foot:=pod.get_node("MountFoot_%d"%i) as MeshInstance3D
+            var box:=foot.mesh as BoxMesh
+            verify_closed_panel(foot)
+            var origin: Vector3=pod.position+(pod.get_parent() as Node3D).position+foot.position
+            for x in [-1,1]:
+                for z in [-1,1]:
+                    var point:=origin+Vector3(x*box.size.x*0.5,-box.size.y*0.5,z*box.size.z*0.5)
+                    var support:=Art._surface_point(deck,point.x,point.z,2)
+                    check(support.is_finite() and point.y<support.y and support.y-point.y<0.09,"equipment foot anchored to deck")
+            check(foot.position.y+box.size.y*0.5>0.0 and housing.mesh.get_aabb().position.y==0.0,"foot intersects housing")
+    var paint:=actor.get_meta("m02_paint") as StandardMaterial3D
+    var deck_mat:=actor.get_node("Body/Deck").material_override as StandardMaterial3D
+    var steel:=actor.get_node("Body/Bridge/Roof").material_override as StandardMaterial3D
+    check(paint.albedo_texture!=null and deck_mat.albedo_texture!=null and steel.albedo_texture!=null,"all inspection textures present")
+    check(paint.albedo_texture!=deck_mat.albedo_texture and paint.albedo_texture!=steel.albedo_texture and deck_mat.albedo_texture!=steel.albedo_texture,"distinct material treatment textures")
+    check(paint.uv1_triplanar and deck_mat.uv1_triplanar and steel.uv1_triplanar,"triplanar material without UV seams")
+    for material in [paint,deck_mat,steel]:
+        var image: Image=material.albedo_texture.get_image()
+        check(image.get_size()==Vector2i(64,64) and image.has_mipmaps() and image.get_format()==Image.FORMAT_RGB8,"bounded opaque inspection texture")
+        check(not image.get_pixel(0,0).is_equal_approx(image.get_pixel(8,8)),"real surface variation")
+    check(paint.albedo_texture==Art._inspection_texture("paint") and deck_mat.albedo_texture==Art._inspection_texture("deck") and steel.albedo_texture==Art._inspection_texture("steel"),"textures shared across inspection actors")
 
 func capture(label: String) -> void:
     await process_frame
@@ -212,19 +429,27 @@ func _run() -> void:
             if lod==13 and faction==-1:
                 verify_deck_contact(actor)
                 verify_surface_finish(actor)
+                verify_inspection_equipment(actor)
+                verify_hull_normals(actor)
+                verify_inspection_hardware(actor)
             check(actor.has_meta("m02_finish_version")==(lod==13),"no inspection allocation in tactical LODs")
+            if lod<13:
+                if faction==-1:
+                    verify_inspection_hardware(actor)
+                check((actor.get_meta("m02_paint") as StandardMaterial3D).albedo_texture==null and (actor.get_node("Body/Deck").material_override as StandardMaterial3D).albedo_texture==null,"tactical materials unchanged")
             if lod==6:
                 check(baseline==Vector2i(14,424),"unchanged LOD6 budget")
             elif lod==8:
                 check(baseline==Vector2i(24,1200),"unchanged LOD8 budget")
             else:
-                check(baseline==Vector2i(72,3960),"bounded exact hero finish budget")
+                check(baseline==Vector2i(105,5416),"bounded exact hero finish budget")
             check(baseline.x>8 and baseline.y>100,"nonempty visible model")
             if faction==-1:
                 budgets.append(baseline)
             else:
                 check(baseline==budgets[-1],"faction topology parity")
             verify_naval_fx(actor,baseline)
+            verify_inspection_fx(actor)
             var body := actor.get_node("Body") as Node3D
             var baseline_transform := body.transform
             for stage in range(5):
