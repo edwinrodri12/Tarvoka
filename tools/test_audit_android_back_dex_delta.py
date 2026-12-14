@@ -1,6 +1,6 @@
 import copy
 import unittest
-from audit_android_back_dex_delta import compare, create_flow, APP, CALLBACK, CREATE, FIELD, ACCESS, CTOR, HANDLE, IDS, DECL
+from audit_android_back_dex_delta import compare, create_flow, APP, CALLBACK, CREATE, FIELD, ACCESS, CTOR, HANDLE, IDS, DECL, X86_OLD_MARKER, X86_ONLY_STRINGS
 
 def create_fixture(reg=5):
     # Independent explicit observed instruction tuples, with symbolic operands.
@@ -38,6 +38,8 @@ def fixture():
     for r in (a,b):
         r["classes"][b"Lother;"]=(1,None,(),None)
         r["method_defs"][unrelated]=1;r["code"][unrelated]=("same",)
+    old['strings'].add(X86_OLD_MARKER)
+    new['strings'].update(X86_ONLY_STRINGS)
     return a,b,old,new,unrelated
 
 class BackDeltaTests(unittest.TestCase):
@@ -67,6 +69,16 @@ class BackDeltaTests(unittest.TestCase):
     def test_reject_unexpected_id(self):
         a,b,c,d,_=fixture();b["strings"].add(b"unexpected")
         with self.assertRaisesRegex(ValueError,"ARM64 strings"):compare(a,b,c,d)
+    def test_only_exact_debug_strings_exempt(self):
+        a,b,c,d,_=fixture()
+        d["strings"].add(b"another-debug-name")
+        with self.assertRaisesRegex(ValueError,"ARM64 strings"):compare(a,b,c,d)
+        a,b,c,d,_=fixture()
+        d["strings"].remove(b"arg0")
+        with self.assertRaisesRegex(ValueError,"compiler/debug"):compare(a,b,c,d)
+        a,b,c,d,_=fixture()
+        b["strings"].add(b"x0")
+        with self.assertRaisesRegex(ValueError,"compiler/debug"):compare(a,b,c,d)
     def test_existing_id_reused(self):
         a,b,c,d,_=fixture();a["strings"].add(b"committed")
         self.assertEqual(compare(a,b,c,d)["inventory"]["strings"]["added"],0)

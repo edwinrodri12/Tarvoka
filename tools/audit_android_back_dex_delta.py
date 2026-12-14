@@ -25,6 +25,9 @@ FIELD=(CALLBACK,b"this$0",APP)
 ADDED_METHODS={ACCESS,CTOR,HANDLE}
 DECL={"classes":{CALLBACK},"field_defs":{FIELD},"method_defs":ADDED_METHODS,"code":ADDED_METHODS}
 IDS=("strings","types","protos","fields","methods")
+X86_OLD_MARKER=b'~~~{"Lcom/godot/game/GodotApp;":"919f55fb"}'
+X86_NEW_MARKER=b'~~~{"Lcom/godot/game/GodotApp$1;":"fb3b68e4","Lcom/godot/game/GodotApp;":"f4e11e34"}'
+X86_ONLY_STRINGS={b"arg0",b"x0",X86_NEW_MARKER}
 OLD_X86="0d740a1e47688f71c273ff2403644180a893a341aa4069ab8456350df07c8d70"
 NEW_X86="d8c536e94e56bbd713f10607e30d6cd9b424c119954f2cab6bf032c347d598de"
 OLD_ARM="4ac73d924bdd8288aff5a05fc76c3cb8e6a54a76b30262149a8ed9f7a8944a8e"
@@ -107,8 +110,14 @@ def compare(old_arm,new_arm,old_x86,new_x86):
     # The x86 compiler used a separate application DEX. New symbolic IDs
     # already present in the release DEX are not additions.
     for k in IDS:
-        need(set(old_x86[k])<=set(new_x86[k]),"Unexpected removed x86 ID: "+k)
-        additions=(set(new_x86[k])-set(old_x86[k]))-set(old_arm[k])
+        removed=set(old_x86[k])-set(new_x86[k])
+        added=set(new_x86[k])-set(old_x86[k])
+        need(removed==({X86_OLD_MARKER} if k=="strings" else set()),"Unexpected removed x86 ID: "+k)
+        if k=="strings":
+            need(X86_ONLY_STRINGS<=added and not (X86_ONLY_STRINGS&set(new_arm[k])),
+                 "Unexpected compiler/debug string inventory")
+            added-=X86_ONLY_STRINGS
+        additions=added-set(old_arm[k])
         report[k]=delta(old_arm[k],new_arm[k],additions,set(),"ARM64 "+k)
     for k,added in DECL.items():
         changed={CREATE} if k=="code" else set()
@@ -120,6 +129,7 @@ def compare(old_arm,new_arm,old_x86,new_x86):
     need(new_arm["method_defs"][HANDLE]==1 and new_arm["method_defs"][ACCESS]==4104,"Unexpected callback method flags")
     return {"scope":"DEX035_reference_normalized_declarations_code_and_catches",
             "inventory":report,"unchanged_existing_code_items":len(old_arm["code"])-1,
+            "exact_x86_only_debug_strings":3,"exact_replaced_x86_compiler_marker":True,
             "callback_code_exact_x86_reference":True,"onCreate_control_flow_exact_reference":True,
             "onCreate_register_allocation":{"arm64":new_arm["code"][CREATE][0],"x86":new_x86["code"][CREATE][0]},
             "expected_changed_method":"GodotApp.onCreate","new_methods":["GodotApp.access$001","GodotApp$1.<init>","GodotApp$1.handleOnBackPressed"],
