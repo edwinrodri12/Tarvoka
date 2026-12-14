@@ -1,0 +1,59 @@
+name: TARVOKA home faction row visual audit
+on:
+  push:
+    branches: ['audit/release-readiness-20261213']
+    paths:
+      - 'tools/audit_api36_home_faction_row.py'
+      - '.github/workflows/api36-home-faction-row-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  visual:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Replay original and actual clipped home, test positive and negative fixtures
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/home-faction-row"
+          mkdir -p "$out/input" "$out/evidence"
+          git rev-parse HEAD > "$out/evidence/auditor-commit.txt"
+          sha256sum tools/audit_api36_home_faction_row.py .github/workflows/api36-home-faction-row-audit.yml > "$out/evidence/source.sha256"
+          python3 -m pip install opencv-python-headless==4.13.0.92 numpy==2.3.5 Pillow==12.3.0
+          fetch() {
+            curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$1/zip" -o "$out/input/$2.zip"
+            printf '%s  %s\n' "$3" "$out/input/$2.zip" | sha256sum -c -
+            unzip -tq "$out/input/$2.zip"
+          }
+          fetch 16719299960 original 15528a938f149f99ebb985dde3fa003a4d70a0cc77fdbe893989e89743664c42
+          fetch 16786474973 clipped 57a0292c86144be83084947ac10dd4c6f0ba156827f9691731110c2b46065053
+          python3 tools/audit_api36_home_faction_row.py "$out/input/original.zip" --clipped "$out/input/clipped.zip" > "$out/evidence/home-faction-row-fixtures.json"
+          python3 - "$out" <<'PY' | tee "$out/evidence/result.txt"
+          import json,sys
+          from pathlib import Path
+          report=json.loads((Path(sys.argv[1])/'evidence/home-faction-row-fixtures.json').read_text())
+          assert report['tests']==6
+          assert all(report[k]['faction_row_pass'] for k in ('original','synthetic_shifted','synthetic_uniform_fit'))
+          assert not any(report[k]['faction_row_pass'] for k in ('clipped','synthetic_missing','synthetic_substitution'))
+          assert not any(report[k] for k in ('candidate_checked','full_ui_certified','production_approved'))
+          print('PASS six visual cases; original full row accepted, real clipped row rejected, candidate not certified')
+          PY
+          if python3 tools/audit_api36_home_faction_row.py "$out/input/clipped.zip" --clipped "$out/input/original.zip" > "$out/evidence/negative-swap.txt" 2>&1; then exit 1; fi
+          grep -F 'Archive SHA mismatch' "$out/evidence/negative-swap.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: home-faction-row-audit
+          path: ${{ runner.temp }}/home-faction-row/evidence
+          if-no-files-found: error
+          retention-days: 14
