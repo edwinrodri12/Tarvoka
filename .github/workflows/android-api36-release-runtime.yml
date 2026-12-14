@@ -1,0 +1,149 @@
+name: TARVOKA actual nondebuggable API36 release battle runtime
+on:
+  push:
+    branches: [faro/android-16k-x86-runtime-staged-20261213]
+    paths: ['tools/qa/godot43_x86_release_runtime_pin.json']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  battle:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [release-4k, release-16k]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 0018baa5ffedac747db851b2c88236d0b3e1a17a
+          path: static-qa
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Retrieve exact exported release and original lifecycle reference
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python -m pip install Pillow==11.3.0 cryptography==46.0.4
+          PYTHONPATH=tools/qa python -m unittest -v test_android_x86_page_device test_run_android_x86_page_scenario test_android_page_resume_probe test_android_release_save_observer.ReleaseObserverTests
+          W="$RUNNER_TEMP/release-input"; E="$RUNNER_TEMP/release-runtime"
+          mkdir "$W" "$E"
+          cp tools/qa/godot43_x86_release_runtime_pin.json "$E/runtime-pin.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49328996554" > "$E/export-run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49328996554/artifacts" > "$E/export-artifacts.json"
+          python - "$W" "$E" <<'PY'
+          import json,re,sys
+          from pathlib import Path
+          w,e=map(Path,sys.argv[1:]);pin=json.loads((e/'runtime-pin.json').read_text());run=json.loads((e/'export-run.json').read_text())
+          if set(pin)!={'bundle_artifact_id','bundle_archive_sha256','evidence_artifact_id','evidence_archive_sha256','aab_sha256','apk_sha256','certificate_sha256'}:
+              raise SystemExit('Wrong release pin schema')
+          if not all(type(pin[k]) is int and pin[k]>0 for k in ('bundle_artifact_id','evidence_artifact_id')) or not all(isinstance(pin[k],str) and re.fullmatch(r'[0-9a-f]{64}',pin[k]) for k in set(pin)-{'bundle_artifact_id','evidence_artifact_id'}):
+              raise SystemExit('Invalid release pin')
+          if run['id']!=49328996554 or run['head_sha']!='0018baa5ffedac747db851b2c88236d0b3e1a17a' or run['conclusion']!='success' or run['status']!='completed' or run['repository']['id']!=1450879714 or run['head_repository']['id']!=1450879714:
+              raise SystemExit('Wrong release export provenance')
+          rows=json.loads((e/'export-artifacts.json').read_text())['artifacts']
+          for role,name in [('bundle','godot43-api36-x86-releaseqa-bundle-not-for-distribution'),('evidence','godot43-api36-x86-releaseqa-aab-evidence')]:
+              candidates=[r for r in rows if r['name']==name]
+              if len(candidates)!=1:raise SystemExit('Missing or ambiguous release artifact')
+              a=candidates[0]
+              if a['id']!=pin[role+'_artifact_id'] or a['digest']!='sha256:'+pin[role+'_archive_sha256'] or a['expired'] is not False or a['workflow_run']['id']!=run['id'] or a['workflow_run']['head_sha']!=run['head_sha']:
+                  raise SystemExit('Wrong exact release archive')
+              (w/(role+'-id.txt')).write_text(str(a['id'])+'\n')
+          PY
+          for role in bundle evidence; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$(cat "$W/$role-id.txt")/zip" > "$W/$role.zip"
+          done
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16715240036/zip" > "$W/reference.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16719345629/zip" > "$W/arm-release.zip"
+          printf '%s  %s\n' d072e8b2e9db7c671a793ce41206ea2a5c312fcb40f6992a3ea1077529f65b45 "$W/reference.zip" b41f632213fd801ea54fe022dddbfe025a5f0b92f52d6df1c6baefdaadecdc70 "$W/arm-release.zip" | sha256sum -c
+          PYTHONPATH=static-qa/tools/qa python - "$W" "$E" <<'PY'
+          import hashlib,json,sys,zipfile
+          from pathlib import Path
+          from audit_qa_apk_verity import audit_apk_verity
+          from audit_api36_profile_delivery import compare_release_assets
+          from audit_api36_dex_delivery import identity,delivery,compare
+          from audit_release_game_inventory import audit,collect,TREE
+          w,e=map(Path,sys.argv[1:]);pin=json.loads((e/'runtime-pin.json').read_text())
+          def sha(raw):return hashlib.sha256(raw).hexdigest()
+          def need(ok,msg):
+              if not ok:raise ValueError(msg)
+          for role in ('bundle','evidence'):
+              need(sha((w/(role+'.zip')).read_bytes())==pin[role+'_archive_sha256'],'Wrong archive')
+          with zipfile.ZipFile(w/'bundle.zip') as z,zipfile.ZipFile(w/'evidence.zip') as q,zipfile.ZipFile(w/'reference.zip') as r,zipfile.ZipFile(w/'arm-release.zip') as arm:
+              for a in (z,q,r,arm):need(len(a.namelist())==len(set(a.namelist())) and a.testzip() is None,'Invalid archive')
+              aab=z.read('TARVOKA-api36-release-qa.aab');apk=z.read('universal.apk')
+              need(sha(aab)==pin['aab_sha256'] and sha(apk)==pin['apk_sha256'] and sha(q.read('universal-cert.der'))==pin['certificate_sha256'],'Wrong exact release bytes')
+              need(q.read('source-commit.txt').decode().strip()=='bbb9f3f1e2249ecdd347947f918170fbe6601302','Wrong source')
+              need(r.read('source_commit.txt').decode().strip()=='9a6e76a4b98d5a7b5d55e8291d9cf5bc6e15bbe1','Wrong reference source')
+              ref=r.read('battle-reference.json');need(sha(ref)=='1f244a0e790bed5bdb35c74e99b5100269e8cba9d89425804efdf92504d290d5','Wrong battle reference')
+              other=arm.read('TARVOKA-api36-release-qa.aab');need(sha(other)=='112b9222cbd11dc81450ab5d7e133677e91652fd0b8a8fa03fe63cda2a4a5542','Wrong ARM bundle')
+              for name,raw in [('release.aab',aab),('universal.apk',apk),('battle-reference.json',ref),('arm.aab',other)]:(w/name).write_bytes(raw)
+              for name in ('base-manifest.xml','universal-manifest.xml','installTime-manifest.xml','bundle-config.json','universal-alignment.json'):(e/name).write_bytes(q.read(name))
+          crypto=audit_apk_verity(apk);need(crypto['v2']['certificate_sha256']==crypto['v3']['certificate_sha256']==pin['certificate_sha256'],'Wrong signer')
+          assets=compare_release_assets(w/'release.aab',w/'universal.apk')
+          dex=compare(w/'release.aab',w/'universal.apk')
+          need(identity((e/'base-manifest.xml').read_bytes(),'release')==identity((e/'universal-manifest.xml').read_bytes(),'release'),'Manifest differs')
+          pack=delivery((e/'installTime-manifest.xml').read_bytes(),json.loads((e/'bundle-config.json').read_text()),'release')
+          topology=audit(w/'reference.zip',w/'release.aab',pin['aab_sha256'],TREE)
+          with zipfile.ZipFile(w/'arm.aab') as a,zipfile.ZipFile(w/'release.aab') as b:
+              old,links=collect(a,True);new,other_links=collect(b,True)
+              need(old.keys()==new.keys() and links==other_links,'Cross ABI resource topology differs')
+              changed=sorted(k for k in old if old[k]!=new[k])
+              expected={'lib/x86_64/libgodot_android.so':'f22f6706d2a84ad1af22b157c2e412015f2be78bdd3ccc9b8d98354f2e774461','lib/x86_64/libc++_shared.so':'d5446923ff5c999142173c72ce4e3ac685d7cd41c63bf7341f44e8ca679ab10f'}
+              need({n for n in b.namelist() if '/lib/' in n and n.endswith('.so')}=={'base/'+n for n in expected},'Wrong x86 AAB libraries')
+              with zipfile.ZipFile(w/'universal.apk') as z:
+                  need({n for n in z.namelist() if n.startswith('lib/') and n.endswith('.so')}==set(expected),'Wrong APK ABI')
+                  for n,h in expected.items():need(sha(b.read('base/'+n))==sha(z.read(n))==h,'Wrong native bytes')
+          (e/'input-proof.json').write_text(json.dumps(dict(status='PASS',crypto=crypto,assets=assets,dex=dex,delivery=pack,topology=topology,cross_abi_resource_hash_changes=changed,native=expected),indent=2)+'\n')
+          PY
+      - name: Install SDK verifier and same emulator dependencies
+        run: |
+          set -euo pipefail
+          W="$RUNNER_TEMP/release-input"; E="$RUNNER_TEMP/release-runtime"
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDK" --licenses >/dev/null || true
+          "$SDK" --install platform-tools emulator 'build-tools;35.0.0'
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpulse0
+          ldconfig -p > "$E/host-library-cache.txt"
+          grep -F libpulse.so.0 "$E/host-library-cache.txt"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$W/universal.apk" > "$E/sdk-signature.txt"
+          CERT="$(python -c 'import json,sys;print(json.load(open(sys.argv[1]))["certificate_sha256"])' "$E/runtime-pin.json")"
+          grep -Fx "Signer #1 certificate SHA-256 digest: $CERT" "$E/sdk-signature.txt"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 -v 4 "$W/universal.apk" > "$E/sdk-zipalign.txt"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "$W/universal.apk" > "$E/sdk-manifest.xml"
+          PYTHONPATH=static-qa/tools/qa python - "$E" <<'PY'
+          from pathlib import Path
+          import sys
+          from audit_api36_dex_delivery import identity
+          e=Path(sys.argv[1])
+          if identity((e/'sdk-manifest.xml').read_bytes(),'release')!=identity((e/'universal-manifest.xml').read_bytes(),'release'):
+              raise SystemExit('Actual manifest differs')
+          PY
+      - name: Run exact nondebuggable release candidate on fresh native page-size emulator
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+          TARVOKA_QA_BACKGROUND_DWELL: '3'
+        run: |
+          set -euo pipefail
+          W="$RUNNER_TEMP/release-input"; E="$RUNNER_TEMP/release-runtime"
+          PIN="$(python -c 'import json,sys;print(json.load(open(sys.argv[1]))["apk_sha256"])' "$E/runtime-pin.json")"
+          git rev-parse HEAD > "$E/harness-commit.txt"
+          bash tools/qa/run_android_x86_page_scenario.sh "$SCENARIO" "$W/universal.apk" "$W/battle-reference.json" "$PIN" "$E/scenario"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api36-nondebuggable-runtime-${{ matrix.scenario }}-evidence
+          path: ${{ runner.temp }}/release-runtime/
+          if-no-files-found: warn
+          retention-days: 14
