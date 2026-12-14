@@ -1,0 +1,60 @@
+name: TARVOKA independent safe-insets APK DEX and registration replay
+on:
+  push:
+    branches: [qa/api36-safe-insets-dex-replay-20261214]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Retrieve immutable previous and native-adapter APKs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          for pair in '16786394066 old a6cead51c1bb781de4283c8681b20e98056203fae2e6cff17de03b222de20172' '16793166146 new 785d5555ff3c10728e91ce53cd7575057f294ada7aea0abb617c36a65d1c791e' '16792253195 evidence 64e52e526f596f951951a9a94577ff4e94ed1d57f81203bab02fd675ee7d14b0'; do
+            read -r id name hash <<< "$pair"
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$RUNNER_TEMP/$name.zip"
+            printf '%s  %s\n' "$hash" "$RUNNER_TEMP/$name.zip" | sha256sum -c -
+          done
+      - name: Verify exact DEX method signatures and runtime annotation
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python3 -m py_compile tools/qa/audit_api36_safe_insets_dex.py
+          python3 tools/qa/audit_api36_safe_insets_dex.py --old "$RUNNER_TEMP/old.zip" --new "$RUNNER_TEMP/new.zip" --evidence "$RUNNER_TEMP/evidence.zip" --out "$RUNNER_TEMP/apks" | tee evidence/dex-replay.json
+          python3 -m json.tool evidence/dex-replay.json >/dev/null
+      - name: Independent APK signatures and actual manifest registration
+        run: |
+          set -euo pipefail
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          if [ ! -x "$bt/apksigner" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
+          fi
+          for role in old new; do
+            apk="$RUNNER_TEMP/apks/$role.apk"
+            "$bt/apksigner" verify --verbose --print-certs "$apk" > "evidence/$role-signature.txt"
+            "$bt/aapt" dump badging "$apk" > "evidence/$role-badging.txt"
+            "$bt/aapt" dump xmltree "$apk" AndroidManifest.xml > "evidence/$role-manifest.txt"
+            grep -F "package: name='com.edwinrodri12.tarvoka.playableqa'" "evidence/$role-badging.txt"
+            grep -Fx "targetSdkVersion:'36'" "evidence/$role-badging.txt"
+            if grep -E '^uses-permission' "evidence/$role-badging.txt"; then exit 1; fi
+            python3 tools/audit_android_studio_boundary.py "$apk" --apk
+          done
+          test "$(grep -Fc 'org.godotengine.plugin.v2.TarvokaSafeInsets' evidence/new-manifest.txt)" = 1
+          test "$(grep -Fc 'com.godot.game.TarvokaSafeInsets' evidence/new-manifest.txt)" = 1
+          if grep -F 'TarvokaSafeInsets' evidence/old-manifest.txt; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api36-safe-insets-dex-replay
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
