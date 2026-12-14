@@ -1,12 +1,40 @@
 name: TARVOKA M06 confirmed combat live board QA
 on:
   push:
-    branches: ['qa/m06-live-board-20261213','integration/m06-consolidated-v151-20261213','integration/m06-consolidated-v153-20261214']
+    branches: [main, 'integration/m06-*', 'art/m06-*', 'qa/m06-persistent-release-gates-20261214']
     paths:
+      - 'scripts/ui/M02*.gd'
       - 'scripts/ui/M06*.gd'
-      - 'scripts/ui/Battle3DMapView.gd'
+      - 'scripts/ui/UnitModels3D.gd'
+      - 'scripts/ui/BastionStudioAdapter.gd'
       - 'scripts/ui/BattleTerrain3D.gd'
-      - 'tests/test_m06_live_board.gd'
+      - 'scripts/ui/Battle3DMapView.gd'
+      - 'scripts/ui/TouchBoard.gd'
+      - 'scripts/core/Battle*.gd'
+      - 'scripts/core/UnitRoles.gd'
+      - 'scripts/core/ModernArsenal.gd'
+      - 'scripts/core/*Visibility*.gd'
+      - 'scripts/core/BasicAI.gd'
+      - 'tests/test_m06*.gd'
+      - 'project.godot'
+      - '.github/workflows/m06-live-board-qa.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/ui/M02*.gd'
+      - 'scripts/ui/M06*.gd'
+      - 'scripts/ui/UnitModels3D.gd'
+      - 'scripts/ui/BastionStudioAdapter.gd'
+      - 'scripts/ui/BattleTerrain3D.gd'
+      - 'scripts/ui/Battle3DMapView.gd'
+      - 'scripts/ui/TouchBoard.gd'
+      - 'scripts/core/Battle*.gd'
+      - 'scripts/core/UnitRoles.gd'
+      - 'scripts/core/ModernArsenal.gd'
+      - 'scripts/core/*Visibility*.gd'
+      - 'scripts/core/BasicAI.gd'
+      - 'tests/test_m06*.gd'
+      - 'project.godot'
       - '.github/workflows/m06-live-board-qa.yml'
   workflow_dispatch:
 permissions:
