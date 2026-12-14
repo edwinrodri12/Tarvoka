@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import zipfile
+import warnings
 
 import prepare_arm64_safe_ui_template as prep
 from install_android_safe_insets_lab import install
@@ -64,7 +65,7 @@ class PreparationTests(unittest.TestCase):
         self.receipt={"status":"PASS","native_pins":dict(self.pins),"prepared_sha256":prep.digest(self.template)}
 
     def prepare(self, installer=install):
-        with patch.object(prep,"GODOT_PIN",self.pins["libgodot_android.so"]):
+        with patch.object(prep,"GODOT_PIN",self.pins["libgodot_android.so"]), patch.object(prep,"LIBC_PIN",self.pins["libc++_shared.so"]):
             return prep.prepare(self.project,self.template,self.receipt,self.out,installer)
 
     def test_exact_patch_and_aar_preservation(self):
@@ -95,9 +96,52 @@ class PreparationTests(unittest.TestCase):
         self.assertFalse((self.project/"android").exists())
 
     def test_native_byte_change_rolls_back(self):
-        self.receipt["native_pins"]["libc++_shared.so"]="0"*64
+        self.members[prep.RELEASE]=self.aar_with_libc(b"modified libc")
+        self.rewrite()
         with self.assertRaisesRegex(ValueError,"native bytes differ"):
             self.prepare()
+        self.assertFalse((self.project/"android").exists())
+
+    def aar_with_libc(self, libc, duplicate=False):
+        buf=io.BytesIO()
+        with zipfile.ZipFile(buf,"w") as aar:
+            aar.writestr("jni/arm64-v8a/libgodot_android.so",LIBS["libgodot_android.so"])
+            if duplicate:
+                aar.writestr("jni/arm64-v8a/libc++_shared.so",b"shadowed native")
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore",UserWarning)
+                aar.writestr("jni/arm64-v8a/libc++_shared.so",libc)
+        return buf.getvalue()
+
+    def test_forged_matching_libc_pin_rejected(self):
+        changed=b"foreign libc"
+        self.members[prep.RELEASE]=self.aar_with_libc(changed)
+        self.rewrite()
+        self.receipt["native_pins"]["libc++_shared.so"]=sha(changed)
+        with self.assertRaisesRegex(ValueError,"Wrong independently"):
+            self.prepare()
+        self.assertFalse((self.project/"android").exists())
+
+    def test_duplicate_native_member_rejected(self):
+        self.members[prep.RELEASE]=self.aar_with_libc(LIBS["libc++_shared.so"],duplicate=True)
+        self.rewrite()
+        with self.assertRaisesRegex(ValueError,"Duplicate or invalid ZIP inventory"):
+            self.prepare()
+        self.assertFalse((self.project/"android").exists())
+
+    def test_dangling_receipt_symlink_rejected_before_extraction(self):
+        link=self.out/"safe-insets.json"
+        link.symlink_to(self.out/"nonexistent")
+        with self.assertRaisesRegex(ValueError,"existing adapter"):
+            self.prepare()
+        self.assertTrue(link.is_symlink())
+        self.assertFalse((self.project/"android").exists())
+
+    def test_malformed_receipt_rejected(self):
+        for malformed in (None,[],{"status":"PASS"}):
+            self.receipt=malformed
+            with self.assertRaisesRegex(ValueError,"Wrong prepared"):
+                self.prepare()
         self.assertFalse((self.project/"android").exists())
 
     def test_unsafe_zip_member_rejected(self):
