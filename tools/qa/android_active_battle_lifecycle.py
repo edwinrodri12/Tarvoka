@@ -231,6 +231,11 @@ def run(apk, reference, out, *, page_trial=None):
         if page_trial is not None:
             installed_before = page_trial.verify_installed(string, hashlib.sha256(apk.read_bytes()).hexdigest())
             (out / "page-installed-before.json").write_text(json.dumps(installed_before, indent=2))
+            from android_x86_page_device import settle_after_install
+            settle_after_install(string,
+                lambda: adb("shell", "am", "wait-for-broadcast-idle", timeout=180).decode("utf-8", errors="replace").strip(),
+                out, time.sleep)
+            (out / "page-prelaunch-logcat.txt").write_text(string("logcat", "-d", "-v", "brief"))
         component = string("shell", "cmd", "package", "resolve-activity", "--brief", "-a",
                            "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", PKG).splitlines()[-1]
         (out / "launcher.txt").write_text(component)
@@ -323,6 +328,18 @@ def run(apk, reference, out, *, page_trial=None):
         (out / "active-battle-receipt.json").write_text(json.dumps(result, indent=2))
         print("PASS Android active battle: real touch turns, same PID resume, cold restoration, manual slot unchanged")
     finally:
+        if page_trial is not None:
+            for filename, args in (
+                ("page-final-windows.txt", ("shell", "dumpsys", "window", "displays")),
+                ("page-final-activities.txt", ("shell", "dumpsys", "activity", "activities")),
+                ("page-final-exit-info.txt", ("shell", "dumpsys", "activity", "exit-info", PKG)),
+                ("page-final-meminfo.txt", ("shell", "cat", "/proc/meminfo")),
+                ("page-final-events.txt", ("logcat", "-d", "-b", "events", "-v", "brief")),
+            ):
+                try:
+                    (out / filename).write_text(string(*args))
+                except (OSError, subprocess.SubprocessError) as exc:
+                    (out / (filename + ".error")).write_text(str(exc))
         try:
             (out / "final-logcat.txt").write_text(string("logcat", "-d", "-v", "brief"))
         except subprocess.SubprocessError:
