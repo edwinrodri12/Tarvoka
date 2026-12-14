@@ -24,6 +24,9 @@ jobs:
           ref: 8eba019f802b48f0da1a0a11f351af0604b67e7b
           path: auditor
           persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Authenticate existing APK, measured calibration and exact historic phase images
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
