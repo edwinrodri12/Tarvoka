@@ -1,7 +1,6 @@
 extends "res://tests/test_a08_integral_bastion_matrix.gd"
 const Production=preload("res://scripts/ui/A08ProductionArt.gd")
 const RELEASE_OUT:String="res://build/qa/a08-production"
-const StudioAdapter=preload("res://scripts/ui/BastionStudioAdapter.gd")
 
 # Resolve ancestor motion/visibility without global_transform: these factory
 # variants are deliberately off-tree and no renderer is needed for the digest.
@@ -96,7 +95,20 @@ func actual_role(studio:Control,role:String)->void:
 
 func _run()->void:
     # Certify the actual A08 Studio depth range, not an artificial 100-unit frustum.
-    _matrix_clip_override=Vector2(StudioAdapter.A08_REVIEW_NEAR,StudioAdapter.A08_REVIEW_FAR)
+    # Gameplay-only import workflows intentionally exclude the Studio
+    # adapter. Resolve it only when this real Studio test is executed;
+    # missing adapter or constants still fail this test, never skip it.
+    var studio_adapter:Script=load("res://scripts/ui/BastionStudioAdapter.gd") as Script
+    if studio_adapter==null:
+        check(false,"required Studio adapter")
+        quit(1)
+        return
+    var constants:Dictionary=studio_adapter.get_script_constant_map()
+    if not constants.has("A08_REVIEW_NEAR") or not constants.has("A08_REVIEW_FAR"):
+        check(false,"required actual Studio clipping constants")
+        quit(1)
+        return
+    _matrix_clip_override=Vector2(float(constants["A08_REVIEW_NEAR"]),float(constants["A08_REVIEW_FAR"]))
     check(_matrix_clip_override==Vector2(0.5,24.0),"certified actual Studio clipping planes")
     var folder:String=ProjectSettings.globalize_path(RELEASE_OUT)
     check(DirAccess.make_dir_recursive_absolute(folder)==OK,"output")
