@@ -47,6 +47,12 @@ def uid_cache(raw):
     return result
 
 
+def removed_uid_path(path, removed):
+    # Godot stores original resource paths in UID cache but imported PNGs
+    # are represented by .import descriptors in PCK inventories.
+    return path.startswith(QA_PREFIXES) and any(path+suffix in removed for suffix in ('', '.import', '.remap'))
+
+
 def compare(before,after):
     h=hygiene(before); clean=hygiene(after)
     expected={n for group in h['groups'].values() for n in group['paths']}
@@ -61,8 +67,8 @@ def compare(before,after):
         if n==UID:
             x,y=uid_cache(a),uid_cache(b)
             need(all(k in x and x[k]==p for k,p in y.items()), 'UID mapping added or changed')
-            need(all(x[k] in removed for k in x.keys()-y.keys()), 'non-QA UID mapping removed')
-            stale=sum(p in removed for p in y.values())
+            need(all(removed_uid_path(x[k],removed) for k in x.keys()-y.keys()), 'non-QA UID mapping removed')
+            stale=sum(removed_uid_path(p,removed) for p in y.values())
         elif a!=b:
             need(n.endswith('.gdc') and normalize(a,lib)==normalize(b,lib),'retained resource changed: '+n)
             normalized.append(n)
@@ -86,7 +92,18 @@ def self_test():
         except ValueError: rejected+=1
         else: raise AssertionError('bad preset accepted')
     need(rejected==6,'negative fixture count')
-    return 8
+    def cache(rows):
+        return struct.pack('<I',len(rows))+b''.join(struct.pack('<QI',uid,len(path.encode()))+path.encode() for uid,path in rows)
+    png='res://build/qa/frame.png'
+    asset='res://assets/model.res'
+    baseline={**pack,png+'.import':b'[remap]\n',UID:cache([(1,png),(2,asset)])}
+    candidate={**clean,UID:cache([(2,asset)])}
+    need(compare(baseline,candidate)['stale_qa_uid_metadata']==0,'excluded imported UID')
+    need(compare(baseline,{**candidate,UID:baseline[UID]})['stale_qa_uid_metadata']==1,'retained imported QA UID reported')
+    try: compare(baseline,{**candidate,UID:cache([(1,png)])})
+    except ValueError: pass
+    else: raise AssertionError('runtime UID removal accepted')
+    return 11
 
 
 def main():
