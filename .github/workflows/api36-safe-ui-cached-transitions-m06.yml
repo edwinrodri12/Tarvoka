@@ -1,0 +1,54 @@
+name: TARVOKA cached safe UI transitions and cancel authority on M06
+on:
+  push:
+    branches: [qa/api36-safe-ui-cached-transitions-m06-20261214]
+permissions:
+  contents: read
+jobs:
+  geometry:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify exact inherited production source and QA-only delta
+        run: |
+          set -euo pipefail
+          git diff --name-only 571731d9b510ff972616cd3faa3f224f6c58d314 HEAD | sort > "$RUNNER_TEMP/actual"
+          printf '%s\n' .github/workflows/api36-safe-ui-cached-transitions-m06.yml tests/test_mobile_safe_cached_transitions.gd | sort | cmp - "$RUNNER_TEMP/actual"
+          test "$(git hash-object tests/test_mobile_safe_cached_transitions.gd)" = 78c7a1f76a719ee45b3a96c6ac79d437b5d4157a
+          git diff --exit-code 571731d9b510ff972616cd3faa3f224f6c58d314 HEAD -- scripts scenes assets project.godot export_presets.cfg
+      - name: Download exact Godot 4.3
+        run: |
+          set -euo pipefail
+          base=https://github.com/godotengine/godot-builds/releases/download/4.3-stable
+          mkdir -p "$RUNNER_TEMP/godot"
+          cd "$RUNNER_TEMP/godot"
+          curl -fsSL --retry 3 "$base/SHA512-SUMS.txt" -o SHA512-SUMS.txt
+          name=Godot_v4.3-stable_linux.x86_64.zip
+          curl -fsSL --retry 3 "$base/$name" -o "$name"
+          awk -v n="$name" '$2==n || $2=="*"n {print $1"  "n}' SHA512-SUMS.txt | sha512sum -c -
+          unzip -q "$name"
+          chmod +x Godot_v4.3-stable_linux.x86_64
+          ./Godot_v4.3-stable_linux.x86_64 --headless --version | grep -F '4.3.stable.official.77dcf97d8'
+      - name: Native cached sample transfer and modal authority
+        run: |
+          set -euo pipefail
+          engine="$RUNNER_TEMP/godot/Godot_v4.3-stable_linux.x86_64"
+          mkdir -p "$RUNNER_TEMP/cache-evidence"
+          git rev-parse HEAD > "$RUNNER_TEMP/cache-evidence/source_commit.txt"
+          printf '%s\n' 571731d9b510ff972616cd3faa3f224f6c58d314 > "$RUNNER_TEMP/cache-evidence/production_parent.txt"
+          timeout 600s "$engine" --headless --path . --editor --import --quit 2>&1 | tee "$RUNNER_TEMP/cache-evidence/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$RUNNER_TEMP/cache-evidence/import.log"; then exit 1; fi
+          t=tests/test_mobile_safe_cached_transitions.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 120 --require-receipt "$t" 'PASS cached safe bounds transfer across Home Command and both exit dialogs; Back cancels stale consent and preserves battle' "$t" 2>&1 | tee "$RUNNER_TEMP/cache-evidence/cached-transitions.log"
+          sha256sum "$t" scripts/ui/Main.gd scripts/ui/CommandMenu.gd scripts/ui/HomeMenu.gd scripts/ui/MenuSafeLayout.gd scripts/ui/EmbeddedDialogSafeLayout.gd > "$RUNNER_TEMP/cache-evidence/source.sha256"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api36-safe-ui-cached-transitions-m06
+          path: ${{ runner.temp }}/cache-evidence/
+          if-no-files-found: warn
+          retention-days: 14
