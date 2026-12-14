@@ -115,16 +115,25 @@ def read_log(pid):
     return qa.string("logcat","-d","--pid="+pid,"-v","brief")
 
 
-def await_row(pid,screen,changed=None):
-    for _ in range(32):
+def await_row(pid,screen,changed=None,*,timeout=35):
+    # Game process creation and am start -W are not scene readiness.
+    # The initial frame gate precedes this function; transitions can also
+    # be expensive (e.g. Arsenal). Wait by a bounded monotonic deadline.
+    require(0<timeout<=120,"Invalid menu readiness timeout")
+    deadline=time.monotonic()+timeout
+    reason="No samples"
+    while time.monotonic()<deadline:
+        require(qa.pid()==pid,"Menu PID changed during readiness")
         raw=read_log(pid)
+        require(not re.search(r"SCRIPT ERROR:|Parse Error:|Assertion failed|FATAL EXCEPTION",raw),"Runtime error during menu readiness")
         try:
             row=latest(raw,pid)
             if row["screen"]==screen and (changed is None or row!=changed):
                 return raw,row
-        except (ValueError,KeyError):pass
-        time.sleep(.25)
-    raise ValueError("Timed out waiting for actual menu geometry: "+screen)
+            reason="Observed screen "+str(row["screen"])+"; expected changed "+screen
+        except (ValueError,KeyError) as exc:reason=str(exc)
+        time.sleep(.5)
+    raise ValueError("Timed out waiting for actual menu geometry: "+screen+"; "+reason)
 
 
 def slots():
@@ -181,6 +190,12 @@ def record_action(folder,pid,component,screen,target,destination,reset=False):
 
 def run_routes(root,pid,component):
     folder=root/"safe-menu";folder.mkdir()
+    # First geometry must be from the same focused, rendered home
+    # process, not an empty log immediately after am start returns.
+    raw,row=await_row(pid,"home",timeout=120)
+    f=focus_at(pid,component,folder/"ready-focus.json")
+    geometry(row,f["windows"])
+    (folder/"ready.log").write_text(raw+"\n")
     (folder/"slots-before.json").write_text(json.dumps(slots()))
     index=0
     for screen,target,destination in ROUTES:
@@ -217,12 +232,18 @@ def audit(root):
     pid=receipt["original_pid"];component=(root/"launcher.txt").read_text().strip()
     require(manifest["pid"]==pid and manifest["route_taps"]==len(ROUTES) and
             type(manifest["actions"]) is int and 14<=manifest["actions"]<=76,"Wrong menu route manifest")
-    expected={f"{i:02d}" for i in range(manifest["actions"])}|{"slots-before.json","slots-after.json","routes.json","home-entry.log","home_cold-entry.log"}
+    expected={f"{i:02d}" for i in range(manifest["actions"])}|{"slots-before.json","slots-after.json","routes.json","home-entry.log","home_cold-entry.log","ready-focus.json","ready.log"}
     require({p.name for p in folder.iterdir()}==expected,"Unexpected menu evidence inventory")
     sb=unique_json((folder/"slots-before.json").read_bytes());sa=unique_json((folder/"slots-after.json").read_bytes())
     validate_slots(sb);validate_slots(sa);require(sb==sa,"Menu slot bytes changed")
-    route=0;scroll_count=0;reset_count=0;previous=None;minimum=1080
+    ready_focus=unique_json((folder/"ready-focus.json").read_bytes())
+    focus_proof.validate(ready_focus,pid,qa.PKG);back.require_foreground(ready_focus,component)
+    ready_log=(folder/"ready.log").read_text()
+    ready_row=latest(ready_log,pid)
+    require(ready_row["screen"]=="home","Initial readiness not home")
+    geometry(ready_row,ready_focus["windows"])
     def hist(log):return [l for l in log.splitlines() if NATIVE.fullmatch(l) or MENU.fullmatch(l)]
+    route=0;scroll_count=0;reset_count=0;previous=hist(ready_log);minimum=1080
     for i in range(manifest["actions"]):
         d=folder/f"{i:02d}"
         require({p.name for p in d.iterdir()}=={"before-focus.json","after-focus.json","before.log","after.log","before.png","after.png","action.json"},"Wrong menu action evidence")
