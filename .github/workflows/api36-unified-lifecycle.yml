@@ -33,7 +33,9 @@ jobs:
           }
           fetch 16800910305 apk 6a761c620fba7fe41aa50af38d9cee2ffd6b29380d509c54a0bdc44107ce3a2e
           fetch 16802265852 history 343b2bdcf5d31c4c7b2200ee583f7958243a2f101e089cf68f90a55ccd0469c3
-          fetch 16712353406 command c2f54229a61c11096df7b9b9d4f0d776570a87d724d2972fbfd80b59b828c689
+          fetch 16803009875 command c52e388d0538f452ddf61353b38d7c2367abf5f36acb32a3f995ce33197eb1da
+          fetch 16804802185 rejected b5df9a9388a0f0da0ff0af36d7b370af92bc353c8f8849a24f791e02b82f5e17
+          fetch 16712353406 legacy-command c2f54229a61c11096df7b9b9d4f0d776570a87d724d2972fbfd80b59b828c689
           unzip -q "$RUNNER_TEMP/apk.zip" -d lifecycle-input
           (cd lifecycle-input && sha256sum -c apk.sha256 && sha256sum -c battle-reference.sha256 && sha256sum -c pending-reference.sha256)
           test "$(cat lifecycle-input/source_commit.txt)" = d1424add7fed7a0fb797458dbc6b39fd85157a3f
@@ -72,6 +74,14 @@ jobs:
               buf=io.BytesIO();im.save(buf,format="PNG")
               reject("changed control",lambda:a.guard_frame(buf.getvalue(),"home",t,1014))
               reject("home instead of save",lambda:a.guard_frame(home,"save",t,1014))
+              with zipfile.ZipFile(p/"rejected.zip") as z:
+                  actual=z.read("android/save-before.png")
+                  assert a.guard_frame(actual,"save",t,1014)["exact_template"]
+                  receipt=__import__("json").loads(z.read("android/unified-lifecycle-receipt.json"))
+                  assert list(receipt["actions"])==["home","end_initial","menu_after_first"]
+              with zipfile.ZipFile(p/"legacy-command.zip") as z:
+                  reject("obsolete API33 save raster",lambda:a.guard_frame(z.read("android/save-before-tap.png"),"save",t,1014))
+              print("PASS actual same-APK save frame previously rejected; no threshold relaxation")
           PY
           test -e /dev/kvm
           sudo chmod 666 /dev/kvm
