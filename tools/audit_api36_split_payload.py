@@ -11,7 +11,10 @@ from collections import Counter
 from audit_api36_bundle_payload import inventory, check_native
 from prepare_android_api36_lab import checked_entries, need, NATIVE, LAB_ID
 
-BUNDLE_SHA = "a0c22b173504f851f736fd141ba412224b450417dcd9ddc6f1660e28e7439a89"
+BUNDLE_SHA = "d15f06f7e8953507f73468bfd56d5cde5779ec04cb2bbb89a556ce991f1bf1da"
+RELEASE_ID = "com.edwinrodri12.tarvoka.api36releaseqa"
+RELEASE_NATIVE = {"libgodot_android.so":"c2c8243baf79e1e247c004108f90372317c5e392b9d1414814b58524b3c904d0",
+                  "libc++_shared.so":"77a34d3f03b17709f3f6473f37cb7795314e51fa3e5e652b5c37d53cfd05c754"}
 PROFILE_PREFIX = "BUNDLE-METADATA/com.android.tools.build.profiles/"
 PROFILES = ("baseline.prof", "baseline.profm")
 
@@ -76,9 +79,9 @@ def inspect(bundle, apks, selection):
             rows[p.name]=inventory(z)
             need(z.testzip() is None,"Selected APK CRC mismatch")
         provenance.append({"name":p.name,"archive_path":available[digest],"sha256":digest,"bytes":p.stat().st_size})
-    result=compare(original,rows)
+    result=compare(original,rows,RELEASE_NATIVE)
     return {"scope":"local_bundletool_device_split_payload_only",
-            "package":LAB_ID,"bundle_sha256":BUNDLE_SHA,"apks_sha256":sha(apks),
+            "package":RELEASE_ID,"bundle_sha256":BUNDLE_SHA,"apks_sha256":sha(apks),
             "selection":provenance,**result,"runtime_certified":False,"production_approved":False,
             "limits":["No device installation; manifest/signature/zipalign checked separately by CI.",
                       "No equivalence claim for Play-generated or Play-signed split sets.",

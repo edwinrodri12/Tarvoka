@@ -1,7 +1,7 @@
-name: TARVOKA API36 immutable device split package audit
+name: TARVOKA API36 non-debug release device split audit
 on:
   push:
-    branches: [qa/api36-device-split-audit-20261213]
+    branches: [qa/api36-release-device-split-audit-20261213]
     paths:
       - 'tools/audit_api36_split_payload.py'
       - 'tools/test_audit_api36_split_payload.py'
@@ -10,7 +10,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: api36-device-split-audit
+  group: api36-release-device-split-audit
   cancel-in-progress: true
 jobs:
   audit:
@@ -35,12 +35,12 @@ jobs:
           git rev-parse HEAD > "$out/source_commit.txt"
           sha256sum tools/audit_api36_split_payload.py tools/test_audit_api36_split_payload.py .github/workflows/api36-device-split-audit.yml > "$out/source.sha256"
           python3 tools/test_audit_api36_split_payload.py 2>&1 | tee "$out/tests.log"
-          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16713500972/zip" -o "$input/lab.zip"
-          printf '%s  %s\n' 01be53e6613bd83b33b4ef9eff657bab42ce6adb2c80553376e7ae27c0be9181 "$input/lab.zip" | sha256sum -c -
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16716103707/zip" -o "$input/lab.zip"
+          printf '%s  %s\n' 791dc85358322a53053fc1f21736c44827e819a37d16e2b83bb093f6709ca073 "$input/lab.zip" | sha256sum -c -
           unzip -tq "$input/lab.zip"
-          unzip -p "$input/lab.zip" source_commit.txt | grep -Fx 3511a6809193cc6b8f57a8337776ef6498859328
-          unzip -p "$input/lab.zip" TARVOKA-api36-lab.aab > "$input/lab.aab"
-          printf '%s  %s\n' a0c22b173504f851f736fd141ba412224b450417dcd9ddc6f1660e28e7439a89 "$input/lab.aab" | sha256sum -c -
+          unzip -p "$input/lab.zip" source_commit.txt | grep -Fx 01a197a2d6bd7fb959036d6a7aeee0c135fbf6c9
+          unzip -p "$input/lab.zip" TARVOKA-api36-release-qa.aab > "$input/lab.aab"
+          printf '%s  %s\n' d15f06f7e8953507f73468bfd56d5cde5779ec04cb2bbb89a556ce991f1bf1da "$input/lab.aab" | sha256sum -c -
           curl -fsSL --retry 3 https://github.com/google/bundletool/releases/download/1.18.2/bundletool-all-1.18.2.jar -o "$input/bundletool.jar"
           printf '%s  %s\n' 378b5434cd1378bef6b2bc527b8c7f0ff2584b273830335bce54d6d0813c8584 "$input/bundletool.jar" | sha256sum -c -
           if [ ! -x "$ANDROID_HOME/build-tools/36.0.0/aapt" ]; then
@@ -80,7 +80,8 @@ jobs:
               "$sdk/apksigner" verify --min-sdk-version "$api" --verbose --print-certs "$apk" > "$profile/$name-signature.txt"
               test "$(grep -E '^Signer #[0-9]+ certificate SHA-256 digest:' "$profile/$name-signature.txt" | awk '{print $NF}')" = "$cert"
               "$sdk/aapt" dump badging "$apk" > "$profile/$name-badging.txt"
-              grep -E "^package: name='com.edwinrodri12.tarvoka.api36lab' " "$profile/$name-badging.txt"
+              grep -E "^package: name='com.edwinrodri12.tarvoka.api36releaseqa' " "$profile/$name-badging.txt"
+              if grep -Eq '^application-debuggable|^application-testOnly' "$profile/$name-badging.txt"; then exit 1; fi
               "$sdk/zipalign" -c -P 16 4 "$apk" > "$profile/$name-zipalign.txt"
             done < <(find "$profile/selected" -type f -name '*.apk' -print0)
             java -jar "$input/bundletool.jar" get-size total --apks="$out/lab.apks" --device-spec="$profile/device.json" > "$profile/size-estimate.csv"
@@ -94,7 +95,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tarvoka-api36-device-split-audit
+          name: tarvoka-api36-release-device-split-audit
           path: ${{ runner.temp }}/device-split/
           if-no-files-found: error
           retention-days: 14
