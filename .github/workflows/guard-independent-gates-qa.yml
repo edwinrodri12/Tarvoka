@@ -1,7 +1,7 @@
 name: TARVOKA Guard independent publication gate contracts
 on:
   push:
-    branches: ['integration/guard-independent-gates-20261213']
+    branches: ['integration/guard-independent-gates-20261213', 'integration/guard-integral-web-preview-20261213']
     paths:
       - '.github/workflows/guard-independent-gates-qa.yml'
       - '.github/workflows/tarvoka-3d-pages.yml'
@@ -39,7 +39,7 @@ jobs:
           for pattern in test_guard_independent_gate_programs.py test_guard_chest_shared_export_contract.py test_guard_pack_shared_export_contract.py test_guard_shoulder_shared_export_contract.py test_a08_assembled_shared_identity.py; do
             python -m unittest discover -s tools -p "$pattern" -v 2>&1 | tee "build/qa/guard-independent-gates/$pattern.log"
           done
-          sha256sum .github/workflows/tarvoka-3d-pages.yml tools/studio_shared_browser/*.sh tools/studio_shared_browser/independent-manifest.py > build/qa/guard-independent-gates/source.sha256
+          sha256sum .github/workflows/tarvoka-3d-pages.yml tools/studio_shared_browser/*.sh tools/studio_shared_browser/independent-manifest.py tools/studio_shared_browser/studio-identity.py > build/qa/guard-independent-gates/source.sha256
       - uses: actions/upload-artifact@v4
         if: always()
         with:

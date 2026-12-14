@@ -75,7 +75,11 @@ def validate(doc):
     need(prior<shi<fi and public_prior<spi,'shoulder gate order')
     need(f'bash {DIR}/source-prep.sh' in prepare['run'],'missing replay preparation')
     identity,_=get(bs,'Verify and expose exact Engineer web build identity')
-    need(f"program=Path('{DIR}/independent-manifest.py')" in identity['run'] and "exec(compile(program.read_bytes(),str(program),'exec'),globals())" in identity['run'],'manifest program missing')
+    program=PROGRAMS/'studio-identity.py'
+    need('sha256sum -c /tmp/tarvoka-studio-identity.sha256' in identity['run'] and 'python3 /tmp/tarvoka-studio-browser-helpers/studio-identity.py' in identity['run'],'identity program unbound')
+    need('tools/studio_shared_browser/studio-identity.py' in checkout['with']['sparse-checkout'].splitlines() and 'sha256sum "$dest" > /tmp/tarvoka-studio-identity.sha256' in seal['run'],'identity program not sealed')
+    body=program.read_text()
+    need(f"program=Path('{DIR}/independent-manifest.py')" in body and "exec(compile(program.read_bytes(),str(program),'exec'),globals())" in body,'manifest program missing')
     return True
 class IndependentGateTests(unittest.TestCase):
     def setUp(self):self.doc=read()
@@ -143,4 +147,18 @@ class IndependentGateTests(unittest.TestCase):
         start=lines.index('              if "guard_mask_studio_modes_sha256" in info:')
         end=lines.index('          else:',start)
         self.assertEqual((PROGRAMS/'independent-manifest.py').read_text(),'\n'.join(s[14:] for s in lines[start:end])+'\n')
+    def test_exact_identity_extraction(self):
+        if os.environ.get('TARVOKA_VERIFY_GATE_HISTORY')!='1':self.skipTest('history checkout not requested')
+        historical=subprocess.check_output(['git','show','4e03d45f4f19cab33a9ad5013c8f0e75fe1c581d:.github/workflows/tarvoka-3d-pages.yml'],cwd=ROOT).decode().splitlines()
+        i=historical.index('      - name: Verify and expose exact Engineer web build identity')
+        start=historical.index("          python3 - <<'PY'",i)+1
+        end=historical.index('          PY',start)
+        expected='\n'.join(s[10:] for s in historical[start:end])+'\n'
+        actual=(PROGRAMS/'studio-identity.py').read_text()
+        self.assertEqual(actual,expected)
+        ast.parse(actual)
+    def test_identity_checksum_required(self):
+        step,_=get(self.doc['jobs']['build']['steps'],'Verify and expose exact Engineer web build identity')
+        step['run']=step['run'].replace('sha256sum -c /tmp/tarvoka-studio-identity.sha256','true')
+        with self.assertRaisesRegex(ValueError,'identity program unbound'):validate(self.doc)
 if __name__=='__main__':unittest.main()
