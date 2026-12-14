@@ -134,6 +134,31 @@ class UnifiedTouchReplay(unittest.TestCase):
         self.assertFalse(result['physical_device'])
         self.assertFalse(result['audio_output_tested'])
 
+    def test_alternate_exact_candidate_and_package_name(self):
+        original=self.apk/audit.APK_NAME
+        combined=self.apk/audit.COMBINED_APK_NAME
+        sources=[self.apk/'source-commit.txt',self.reference/'source-commit.txt']
+        digest=self.apk/'apk.sha256'
+        saved=[p.read_bytes() for p in sources+[digest]]
+        source='c'*40
+        try:
+            combined.write_bytes(original.read_bytes())
+            for p in sources:
+                p.write_text(source+'\n')
+            digest.write_text(audit.sha(combined)+'  '+combined.name+'\n')
+            result=audit.replay(self.apk,self.reference,self.trial,source=source,apk_name=combined.name)
+            self.assertEqual(result['source_commit'],source)
+            with self.assertRaisesRegex(ValueError,'wrong source'):
+                audit.replay(self.apk,self.reference,self.trial,source='d'*40,apk_name=combined.name)
+            with self.assertRaisesRegex(ValueError,'invalid APK name'):
+                audit.replay(self.apk,self.reference,self.trial,source=source,apk_name='../other.apk')
+            with self.assertRaisesRegex(ValueError,'APK receipt mismatch'):
+                audit.replay(self.apk,self.reference,self.trial,source=source,apk_name=original.name)
+        finally:
+            for p,data in zip(sources+[digest],saved):
+                p.write_bytes(data)
+            combined.unlink(missing_ok=True)
+
     def test_draft_bytes_must_match_previous_commit(self):
         self.replace_and_reject('music_high-draft.cfg',b'altered bytes','draft changed previous committed bytes')
 

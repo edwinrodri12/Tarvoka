@@ -14,6 +14,8 @@ from android_battle_startup import validate_startup
 
 PKG = 'com.edwinrodri12.tarvoka.playableqa'
 SOURCE = 'b30e03c0fb6d9a85ef1bc30c33ca6fc166f22743'
+APK_NAME = 'TARVOKA-unified-audio-emulator.apk'
+COMBINED_APK_NAME = 'TARVOKA-combined-audio-x86_64.apk'
 EXPECTED_TAPS = [
     ('initial-settings','settings'), ('initial-sound','sound'),
     *[(stage,control) for name,_ in STEPS for stage,control in [(name+'-draft',name),(name+'-apply','apply')]], ('back-before-cold','back'),
@@ -49,17 +51,19 @@ def delta(a,b,box):
         return sum(max(rgb)>=24 for rgb in diff.getdata())/(diff.width*diff.height)
 
 
-def replay(apk_root, reference, trial, receipt=None):
+def replay(apk_root, reference, trial, receipt=None, *, source=SOURCE, apk_name=APK_NAME):
+    require(isinstance(source,str) and re.fullmatch('[0-9a-f]{40}',source),'invalid source identity')
+    require(apk_name in (APK_NAME,COMBINED_APK_NAME),'invalid APK name')
     receipt=read(trial,'receipt.json') if receipt is None else receipt
     ref=reference/'reference.json'
-    apk=apk_root/'TARVOKA-unified-audio-emulator.apk'
-    require((apk_root/'source-commit.txt').read_text().strip()==SOURCE and
-            (reference/'source-commit.txt').read_text().strip()==SOURCE,'wrong source')
+    apk=apk_root/apk_name
+    require((apk_root/'source-commit.txt').read_text().strip()==source and
+            (reference/'source-commit.txt').read_text().strip()==source,'wrong source')
     require(receipt['status']=='PASS' and receipt['physical_device'] is False and
             receipt['audio_output_tested'] is False,'incorrect scope')
     require(receipt['apk_sha256']==sha(apk) and receipt['reference_sha256']==sha(ref),'wrong immutable input')
-    require((apk_root/'apk.sha256').read_text().split()[0]==sha(apk),'APK receipt mismatch')
-    require((reference/'reference.sha256').read_text().split()[0]==sha(ref),'reference receipt mismatch')
+    require((apk_root/'apk.sha256').read_text().split()==[sha(apk),apk_name],'APK receipt mismatch')
+    require((reference/'reference.sha256').read_text().split()==[sha(ref),'reference.json'],'reference receipt mismatch')
     rects=load_reference(ref)
     original,cold=receipt['original_pid'],receipt['cold_pid']
     require(all(isinstance(x,str) and re.fullmatch(r'[1-9][0-9]*',x) for x in (original,cold)) and original!=cold,'wrong restart identity')
@@ -146,7 +150,7 @@ def replay(apk_root, reference, trial, receipt=None):
     require(not any(PKG in line and re.search(r'am_crash|am_anr',line) for line in events.splitlines()),'runtime event failure')
     for pid in [original,cold]:
         require(not re.search(r'FATAL EXCEPTION|SCRIPT ERROR:|Parse Error:|Assertion failed|Failed to load script',(trial/f'logcat-{pid}.txt').read_text(),re.I),'runtime log failure')
-    return {'status':'PASS_IMMUTABLE_ANDROID_TOUCH_ONLY','source_commit':SOURCE,'apk_sha256':sha(apk),'reference_sha256':sha(ref),
+    return {'status':'PASS_IMMUTABLE_ANDROID_TOUCH_ONLY','source_commit':source,'apk_sha256':sha(apk),'reference_sha256':sha(ref),
             'taps':len(EXPECTED_TAPS),'validated_focus_samples':focus_count+12,'persisted_steps':len(STEPS),'draft_proofs':len(draft_hashes),
             'protected_paths':len(PROTECTED),'cold_visual_delta':observed,'startup_samples':len(read(trial,'startup-preflight.json')['samples']),
             'physical_device':False,'audio_output_tested':False}
@@ -155,8 +159,11 @@ def replay(apk_root, reference, trial, receipt=None):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('apk',type=Path);p.add_argument('reference',type=Path);p.add_argument('trial',type=Path)
+    p.add_argument('--source-commit',default=SOURCE)
+    p.add_argument('--apk-name',default=APK_NAME,choices=[APK_NAME,COMBINED_APK_NAME])
     a=p.parse_args()
-    result=replay(a.apk,a.reference,a.trial)
+    identity=dict(source=a.source_commit,apk_name=a.apk_name)
+    result=replay(a.apk,a.reference,a.trial,**identity)
     original=read(a.trial,'receipt.json')
     mutations={'apk_sha256':'0'*64,'reference_sha256':'0'*64,'startup_sha256':'0'*64,
                'physical_device':True,'audio_output_tested':True,'cold_pid':original['original_pid'],
@@ -166,7 +173,7 @@ def main():
         changed=copy.deepcopy(original)
         changed[key]=value
         try:
-            replay(a.apk,a.reference,a.trial,changed)
+            replay(a.apk,a.reference,a.trial,changed,**identity)
         except (ValueError,KeyError):
             rejected+=1
         else:

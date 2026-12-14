@@ -1,0 +1,33 @@
+name: TARVOKA combined Android immutable replay host contract
+on:
+  push:
+    branches: ['qa/combined-audio-android-touch-20261214']
+    paths:
+      - 'tools/qa/**'
+      - '.github/workflows/combined-audio-android-host.yml'
+      - '.github/workflows/combined-audio-android-touch.yml'
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          python3 -m pip install Pillow==11.3.0 PyYAML==6.0.2
+          python3 -m py_compile tools/qa/{audit_unified_audio_touch,verify_combined_audio_touch_launch}.py
+          python3 tools/qa/test_android_unified_audio_touch.py
+          python3 tools/qa/test_audit_unified_audio_touch.py
+          python3 - <<'PY'
+          import yaml
+          from pathlib import Path
+          w=yaml.load(Path('.github/workflows/combined-audio-android-touch.yml').read_text(),Loader=yaml.BaseLoader)
+          assert w['jobs']['touch']['needs']=='reference'
+          assert w['on']['push']['paths']==['qa/combined-audio-touch-launch.json']
+          assert 'tarvoka-combined-android-reference' in str(w['jobs']['touch'])
+          print('PASS combined two-job immutable touch launch contract')
+          PY
