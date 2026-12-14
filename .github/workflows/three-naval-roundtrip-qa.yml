@@ -8,6 +8,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   contract:
     runs-on: ubuntu-latest
@@ -46,3 +47,56 @@ jobs:
           node tools/test_m08_production_menu.cjs m08-only-contract/.github/workflows/tarvoka-3d-pages.yml
           node tools/test_m08_production_menu.cjs m04-m08-contract/.github/workflows/tarvoka-3d-pages.yml
           echo 'PASS actual publisher contracts with M08 only, M04/M08 and all three naval units'
+
+  actual-browser:
+    needs: contract
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require the exact successful isolated three-unit export
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh run view 49346343295 --repo "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = c5f2e742b235210ac3ba2639ccec06016767b3f3
+          timeout 1800s gh run watch 49346343295 --repo "$GITHUB_REPOSITORY" --exit-status --interval 20
+          test "$(gh run view 49346343295 --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)" = success
+      - name: Download only the exact previously exported web package
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-three-naval-isolated-web-preview
+          path: build/web
+          repository: ${{ github.repository }}
+          run-id: 49346343295
+          github-token: ${{ github.token }}
+      - name: Switch all three models in one actual native selector
+        env:
+          EXPECTED_SOURCE: c5f2e742b235210ac3ba2639ccec06016767b3f3
+        run: |
+          set -euo pipefail
+          test -s build/web/index.pck
+          test -s build/web/studio-version.json
+          npm install --no-save playwright-core pngjs
+          mkdir -p build/qa/three-naval-roundtrip
+          python3 -m http.server 8127 --bind 127.0.0.1 --directory build/web > /tmp/three-naval-roundtrip-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for n in {1..30}; do
+            if curl -fsS http://127.0.0.1:8127/studio-version.json >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8127/studio-version.json >/dev/null
+          node tools/check_three_naval_roundtrip.cjs | tee build/qa/three-naval-roundtrip/browser.log
+          grep -F 'PASS three naval native selector roundtrip:' build/qa/three-naval-roundtrip/browser.log
+          cp build/web/studio-version.json build/qa/three-naval-roundtrip/
+          test -s build/qa/three-naval-roundtrip/report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-three-naval-roundtrip-browser-evidence
+          path: build/qa/three-naval-roundtrip/
+          if-no-files-found: warn
+          retention-days: 14
