@@ -1,0 +1,56 @@
+name: TARVOKA isolated full ARM64 import audit
+on:
+  push:
+    branches: ['qa/godot43-16k-symbol-audit-20261213']
+    paths:
+      - 'tools/audit_android_full_imports.py'
+      - 'tools/test_audit_android_full_imports.py'
+      - '.github/workflows/godot43-16k-full-import-audit.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: godot43-16k-full-import-audit
+  cancel-in-progress: true
+jobs:
+  audit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run regression tests and fetch immutable signed APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/full-import-audit"
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/source_commit.txt"
+          sha256sum tools/audit_android_native_symbols.py tools/audit_android_min_api_symbols.py tools/audit_android_full_imports.py tools/test_audit_android_full_imports.py .github/workflows/godot43-16k-full-import-audit.yml > "$out/source.sha256"
+          python3 tools/test_audit_android_full_imports.py 2>&1 | tee "$out/tests.log"
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16703968203/zip" -o "$RUNNER_TEMP/full-import-apk.zip"
+          printf '%s  %s\n' e72f01dff654b35e3529d36e946c32235e6eb32c5dc6457ee3d4b8db4d74e8b2 "$RUNNER_TEMP/full-import-apk.zip" | sha256sum -c -
+          unzip -p "$RUNNER_TEMP/full-import-apk.zip" TARVOKA-16KiB-lab-debug.apk > "$RUNNER_TEMP/full-import.apk"
+      - name: Compare all imports with NDK r28b stubs
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/full-import-audit"
+          ndk="$ANDROID_HOME/ndk/28.1.13356709"
+          if [ ! -f "$ndk/source.properties" ]; then
+            sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+            if [ ! -x "$sdkmanager" ]; then sdkmanager="$(command -v sdkmanager)"; fi
+            yes | "$sdkmanager" --licenses >/dev/null || true
+            "$sdkmanager" --install 'ndk;28.1.13356709'
+          fi
+          cp "$ndk/source.properties" "$out/ndk-source.properties"
+          sha256sum -c "$out/source.sha256"
+          python3 tools/audit_android_full_imports.py --apk "$RUNNER_TEMP/full-import.apk" --ndk "$ndk" --out "$out/full-imports.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-16k-full-import-audit
+          path: ${{ runner.temp }}/full-import-audit/
+          if-no-files-found: error
+          retention-days: 14
