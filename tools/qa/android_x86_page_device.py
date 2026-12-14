@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 PACKAGE = 'com.edwinrodri12.tarvoka.playableqa'
 PRODUCTION = 'com.edwinrodri12.tarvoka'
+RELEASE = 'com.edwinrodri12.tarvoka.releaseqa'
 
 
 def require(ok, message):
@@ -20,8 +21,10 @@ class DeviceContract:
     serial: str
     sdk: int
     page_size: int
+    package: str = PACKAGE
 
     def __post_init__(self):
+        require(self.package in (PACKAGE,RELEASE), 'Only known isolated QA packages permitted')
         require(isinstance(self.serial, str) and re.fullmatch(r'emulator-[0-9]+', self.serial), 'Expected explicitly selected local emulator')
         require(type(self.sdk) is int and self.sdk in (35, 36), 'Expected API 35 or 36')
         require(type(self.page_size) is int and self.page_size in (4096, 16384), 'Expected 4 or 16 KiB kernel pages')
@@ -49,19 +52,19 @@ class DeviceContract:
     def ensure_clean(self, query):
         # Include previously uninstalled packages so old player data cannot be reused.
         packages = set(query('shell', 'pm', 'list', 'packages', '-u').splitlines())
-        require(not {'package:'+PACKAGE, 'package:'+PRODUCTION} & packages, 'Refusing existing QA or production package')
+        require(not {'package:'+PACKAGE, 'package:'+RELEASE, 'package:'+PRODUCTION} & packages, 'Refusing existing QA or production package')
 
     def verify_installed(self, query, apk_sha256):
         require(isinstance(apk_sha256,str) and re.fullmatch(r'[0-9a-f]{64}',apk_sha256), 'Invalid APK digest')
-        paths=query('shell','pm','path',PACKAGE).splitlines()
+        paths=query('shell','pm','path',self.package).splitlines()
         require(len(paths)==1 and re.fullmatch(r'package:/data/app/[A-Za-z0-9_~./=+-]+/base\.apk',paths[0]), 'Expected one installed QA base APK')
         path=paths[0][len('package:'):]
         require(all(x not in ('.','..') for x in path.split('/')[1:]), 'Unsafe installed APK path')
-        dump=query('shell','dumpsys','package',PACKAGE)
+        dump=query('shell','dumpsys','package',self.package)
         require(re.findall(r'^\s*primaryCpuAbi=(\S+)\s*$',dump,re.M)==['x86_64'], 'Installed primary ABI is not x86_64')
         digest=query('shell','sha256sum',path).split()
         require(digest==[apk_sha256,path], 'Installed APK bytes differ from candidate')
-        return dict(package=PACKAGE,primary_abi='x86_64',installed_apk_path=path,installed_apk_sha256=apk_sha256)
+        return dict(package=self.package,primary_abi='x86_64',installed_apk_path=path,installed_apk_sha256=apk_sha256)
 
 
 def normalize_component(value):
