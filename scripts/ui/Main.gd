@@ -49,6 +49,7 @@ const BattleView3D = preload("res://scripts/ui/Battle3DMapView.gd")
 const ImmersiveHud = preload("res://scripts/ui/ImmersiveBattleHud.gd")
 const MenuSafeLayout = preload("res://scripts/ui/MenuSafeLayout.gd")
 const MenuSafeRect = preload("res://scripts/ui/MobileSafeRect.gd")
+const SafeDialogs = preload("res://scripts/ui/EmbeddedDialogSafeLayout.gd")
 const MoveRiskData = preload("res://scripts/ui/MoveRiskComparison.gd")
 const MoveRiskCard = preload("res://scripts/ui/MoveRiskCard.gd")
 const DestinationComparison = preload("res://scripts/ui/DestinationComparison.gd")
@@ -497,6 +498,7 @@ func _ready() -> void:
     panel.add_child(faction_gallery_button)
     faction_gallery = FactionGallery.new()
     add_child(faction_gallery)
+    faction_gallery.visibility_changed.connect(_on_safe_dialog_visibility.bind(faction_gallery))
     unit_art_gallery_button = Button.new()
     unit_art_gallery_button.text = "Vista previa: 32 unidades"
     unit_art_gallery_button.custom_minimum_size.y = 46
@@ -915,11 +917,14 @@ func _ready() -> void:
     new_game_dialog.confirmed.connect(_confirm_new_game)
     new_game_dialog.canceled.connect(func(): _pending_visual_factions.clear())
     add_child(new_game_dialog)
+    new_game_dialog.visibility_changed.connect(_on_safe_dialog_visibility.bind(new_game_dialog))
 
     command_menu = CommandMenu.new()
     add_child(command_menu)
     command_menu.close_requested.connect(_close_command_menu)
     command_menu.visibility_changed.connect(_on_safe_command_visibility)
+    for dialog in [command_menu.command_confirm_exit,command_menu.production_confirm_dialog]:
+        dialog.visibility_changed.connect(_on_safe_dialog_visibility.bind(dialog))
     command_menu.save_requested.connect(func(): _save_game(); command_menu.refresh())
     command_menu.load_requested.connect(func(): _load_game(); command_menu.refresh())
     command_menu.new_battle_requested.connect(_prepare_skirmish)
@@ -1856,7 +1861,7 @@ func _battle_summary_key()->int:
 func _process(_delta: float) -> void:
     if board == null or status_label == null or unit_label == null:
         return
-    if OS.has_feature("android") and is_instance_valid(main_layout) and (not main_layout.visible or (is_instance_valid(command_menu) and command_menu.is_visible_in_tree()) or _has_visible_safe_partial()):
+    if OS.has_feature("android") and is_instance_valid(main_layout) and (not main_layout.visible or (is_instance_valid(command_menu) and command_menu.is_visible_in_tree()) or _has_visible_safe_partial() or _has_visible_safe_dialog()):
         _menu_safe_poll_remaining -= _delta
         if _menu_safe_poll_remaining <= 0.0:
             _menu_safe_poll_remaining = 0.25
@@ -2656,6 +2661,29 @@ func _on_safe_command_visibility() -> void:
     if _menu_safe_viewport.has_area():
         call_deferred("_apply_cached_safe_menus")
 
+func _safe_dialogs() -> Array:
+    var dialogs: Array=[faction_gallery,new_game_dialog]
+    if is_instance_valid(command_menu):
+        dialogs.append(command_menu.command_confirm_exit)
+        dialogs.append(command_menu.production_confirm_dialog)
+    return dialogs
+
+func _has_visible_safe_dialog() -> bool:
+    for dialog in _safe_dialogs():
+        if is_instance_valid(dialog) and dialog.visible and dialog.is_embedded():
+            return true
+    return false
+
+func _on_safe_dialog_visibility(dialog: Window) -> void:
+    if not is_instance_valid(dialog):
+        return
+    if not dialog.visible:
+        SafeDialogs.clear(dialog)
+        return
+    _menu_safe_poll_remaining=0.0
+    if _menu_safe_viewport.has_area():
+        call_deferred("_apply_cached_safe_menus")
+
 func _safe_partial_screens() -> Array:
     return [objectives_panel,results_panel]
 
@@ -2698,6 +2726,11 @@ func _apply_cached_safe_menus() -> bool:
                 found = true
                 if not panel.apply_safe_viewport_rect(_menu_safe_viewport):
                     valid = false
+    for dialog in _safe_dialogs():
+        if is_instance_valid(dialog) and dialog.visible and dialog.is_embedded():
+            found=true
+            if not SafeDialogs.apply(dialog,_menu_safe_viewport):
+                valid=false
     return found and valid
 
 func clear_safe_menu_viewport_rect() -> void:
@@ -2710,6 +2743,9 @@ func clear_safe_menu_viewport_rect() -> void:
     for panel in _safe_partial_screens():
         if is_instance_valid(panel):
             panel.clear_safe_viewport_rect()
+    for dialog in _safe_dialogs():
+        if is_instance_valid(dialog):
+            SafeDialogs.clear(dialog)
 
 func _sync_tactical_layout_visibility() -> void:
     if not is_instance_valid(main_layout):
