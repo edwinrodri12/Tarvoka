@@ -35,7 +35,7 @@ func _pose(actor:Node3D,kind:String,phase:float,stage:int)->bool:
     if kind=="wreck":
         var body:=actor.get_node("Airframe") as Node3D
         var settled:float=smoothstep(0.0,1.0,phase)
-        body.position.y+=0.32*(1.0-settled)
+        body.position.y=-0.52+0.32*(1.0-settled)
         body.rotation.z*=lerpf(0.65,1.0,settled)
         body.rotation.x*=lerpf(0.65,1.0,settled)
     return true
