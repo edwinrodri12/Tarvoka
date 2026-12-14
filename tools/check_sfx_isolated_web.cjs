@@ -85,6 +85,31 @@ function buses(s){
           rows.push({action:c.action,expected_signal:c.sound,state,filename,sha256:hash(bytes),summary});
           console.log('PASS isolated Web '+name+' '+i+' '+c.action+' signal='+c.sound);
         }
+        // Capture before the native click: an observation starting after
+        // acknowledgement could miss an overloaded initial transient.
+        for(const [action,voices] of [['burst8',8],['burst16',16],['burst_staggered',8]]){
+          const before=state.started.length;
+          await begin();await tap(action);
+          const serial=state.serial;
+          await p.waitForFunction(n=>window.__tarvokaCoreAudio?.burst_complete===n,serial,{timeout:10000});
+          state=await p.evaluate(()=>window.__tarvokaCoreAudio);
+          assert.equal(state.serial,serial);assert.equal(state.burst_count,voices);
+          assert.equal(state.started.length-before,voices);assert.equal(state.managed_count,voices);
+          await p.waitForTimeout(1800);
+          const data=await report(),filename=name+'-'+action+'-headroom.json';
+          const bytes=Buffer.from(JSON.stringify(data,null,2));fs.writeFileSync(path.join(root,filename),bytes);
+          assert.equal(data.mode,'worklet');const summary=probe.requireSignal(data);
+          assert.equal(summary.observed_samples,summary.sample_count,'headroom observation interrupted');
+          assert(summary.peak<=0.90,'actual destination peak exceeds headroom: '+summary.peak);
+          rows.push({action,expected_signal:true,state,filename,sha256:hash(bytes),summary});
+          console.log('PASS isolated Web '+name+' '+action+' peak='+summary.peak);
+          await tap('stop');assert.equal(state.managed_count,0,'old reservations after stop');
+          await p.waitForTimeout(350);await begin();await p.waitForTimeout(500);
+          const quiet=await report(),quietName=name+'-'+action+'-stopped.json',raw=Buffer.from(JSON.stringify(quiet,null,2));
+          fs.writeFileSync(path.join(root,quietName),raw);assert.equal(quiet.mode,'worklet');
+          const silence=probe.requireQuiet(quiet,{requireActive:true});assert.equal(silence.peak,0,'residual mix after stop');
+          rows.push({action:'stop-after-'+action,expected_signal:false,state,filename:quietName,sha256:hash(raw),summary:silence});
+        }
         assert.deepEqual(errors,[]);reports.push({name,width,height,touch,rows});
       }catch(error){
         fs.writeFileSync(path.join(root,name+'-failure.json'),JSON.stringify({error:String(error),state,errors,rows},null,2));
@@ -93,5 +118,5 @@ function buses(s){
     }
   }finally{await browser.close();}
   fs.writeFileSync(path.join(root,'receipt.json'),JSON.stringify({status:'PASS',scope:'isolated production audio modules, not shared studio',source_commit:process.env.EXPECTED_SOURCE,bundle_sha256:process.env.EXPECTED_BUNDLE,reports},null,2));
-  console.log('PASS isolated Web native mixer: 26 real desktop/touch signal and silence windows');
+  console.log('PASS isolated Web native mixer: 38 real desktop/touch signal, silence and headroom windows');
 })().catch(e=>{console.error(e);process.exitCode=1;});
