@@ -1,6 +1,8 @@
 extends PanelContainer
 class_name TarvokaCreditsHomeScreen
 
+const SafeMenuExtent = preload("res://scripts/ui/MenuSafeLayout.gd")
+
 signal close_requested
 
 # Read-only official credits and project information. This screen does not
@@ -379,7 +381,7 @@ func _change_tab(index: int) -> void:
             "primary" if index == 1 and n == selected_faction else "secondary")
 
 func _reflow() -> void:
-    reflow_for_size(get_viewport_rect().size)
+    reflow_for_size(SafeMenuExtent.extent(self))
 
 func reflow_for_size(viewport: Vector2) -> void:
     if content_rail == null:

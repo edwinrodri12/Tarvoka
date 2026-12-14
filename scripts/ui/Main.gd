@@ -47,6 +47,8 @@ const Weather = preload("res://scripts/core/Weather.gd")
 const Winter = preload("res://scripts/ui/WinterBattleBiome.gd")
 const BattleView3D = preload("res://scripts/ui/Battle3DMapView.gd")
 const ImmersiveHud = preload("res://scripts/ui/ImmersiveBattleHud.gd")
+const MenuSafeLayout = preload("res://scripts/ui/MenuSafeLayout.gd")
+const MenuSafeRect = preload("res://scripts/ui/MobileSafeRect.gd")
 const MoveRiskData = preload("res://scripts/ui/MoveRiskComparison.gd")
 const MoveRiskCard = preload("res://scripts/ui/MoveRiskCard.gd")
 const DestinationComparison = preload("res://scripts/ui/DestinationComparison.gd")
@@ -100,6 +102,9 @@ var sidebar_compare_panel: Control
 var compact_compare_panel: Control
 var _destination_comparison_snapshot: Dictionary = {}
 var home_menu: Control
+var _menu_safe_viewport := Rect2()
+var _menu_safe_poll_remaining := 0.0
+var _menu_safe_plugin: Object
 var home_credits_menu: Control
 var home_settings_menu: Control
 var story_chapter_menu: Control
@@ -1938,6 +1943,11 @@ func _battle_summary_key()->int:
 func _process(_delta: float) -> void:
     if board == null or status_label == null or unit_label == null:
         return
+    if OS.has_feature("android") and is_instance_valid(main_layout) and not main_layout.visible:
+        _menu_safe_poll_remaining -= _delta
+        if _menu_safe_poll_remaining <= 0.0:
+            _menu_safe_poll_remaining = 0.25
+            _poll_menu_safe_area()
     # The previous implementation recalculated Dijkstra movement ranges on
     # every rendered frame (~60 times/second), even with no player input.
     # A battle-state snapshot hash updates the tactical summary only on change.
@@ -2705,6 +2715,45 @@ func _opaque_navigation_screens() -> Array:
     return [home_menu,home_settings_menu,home_credits_menu,story_chapter_menu,
         saved_matches_menu,skirmish_setup,faction_selector,unit_art_gallery]
 
+# Menus remain full-screen opaque siblings. Only their PanelContainer
+# content margins are changed; board/map geometry and modal routing stay intact.
+func _poll_menu_safe_area() -> void:
+    if not is_instance_valid(_menu_safe_plugin):
+        if not Engine.has_singleton("TarvokaSafeInsets"):
+            return
+        _menu_safe_plugin = Engine.get_singleton("TarvokaSafeInsets")
+    var raw: String = str(_menu_safe_plugin.call("requestSnapshot"))
+    var decoded: Dictionary = MenuSafeRect.decode_android_snapshot(raw,get_viewport_rect())
+    if not decoded.is_empty():
+        apply_safe_menu_viewport_rect(decoded["logical_safe"])
+
+func apply_safe_menu_viewport_rect(safe: Rect2) -> bool:
+    if not safe.position.is_finite() or not safe.size.is_finite() or not safe.has_area():
+        return false
+    var viewport: Rect2 = get_viewport_rect()
+    if not viewport.grow(0.01).encloses(safe) or safe.size.x < 560.0 or safe.size.y < 280.0:
+        return false
+    _menu_safe_viewport = safe
+    return _apply_cached_safe_menus()
+
+func _apply_cached_safe_menus() -> bool:
+    if not _menu_safe_viewport.has_area():
+        return false
+    var found := false
+    var valid := true
+    for screen in _opaque_navigation_screens():
+        if is_instance_valid(screen) and screen.is_visible_in_tree():
+            found = true
+            if not MenuSafeLayout.apply(screen,_menu_safe_viewport):
+                valid = false
+    return found and valid
+
+func clear_safe_menu_viewport_rect() -> void:
+    _menu_safe_viewport = Rect2()
+    for screen in _opaque_navigation_screens():
+        if is_instance_valid(screen):
+            MenuSafeLayout.clear(screen)
+
 func _sync_tactical_layout_visibility() -> void:
     if not is_instance_valid(main_layout):
         return
@@ -2714,6 +2763,10 @@ func _sync_tactical_layout_visibility() -> void:
             opaque_visible = true
             break
     main_layout.visible = not opaque_visible
+    if opaque_visible and _menu_safe_viewport.has_area():
+        call_deferred("_apply_cached_safe_menus")
+    if opaque_visible:
+        _menu_safe_poll_remaining = 0.0
     # Command remains a live-battle overlay, but its full panel must
     # draw above high-z tactical shortcuts and inspectors. If a later
     # opaque sibling is visible, restore normal sibling ordering.
