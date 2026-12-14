@@ -1,0 +1,44 @@
+name: TARVOKA menu readiness host and historical failure replay
+on:
+  push:
+    branches: [qa/api36-safe-menu-readiness-host-20261214]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  host:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Test exact corrected readiness and legacy host fixtures
+        run: |
+          set -euo pipefail
+          python3 -m pip install Pillow==11.3.0
+          python3 -m py_compile tools/qa/android_safe_menu_runtime.py tools/qa/test_android_safe_menu_runtime.py tools/qa/audit_api36_menu_startup_timeout.py
+          python3 tools/qa/test_android_safe_menu_runtime.py
+          python3 tools/qa/test_android_pending_order_host.py
+          python3 tools/qa/test_android_safe_hud_phase_proof.py
+          git diff --name-only f927ffaf9a8fea61e2a6d2f1c3cca0b5a41ba5dd HEAD | sort > "$RUNNER_TEMP/actual"
+          printf '%s\n' .github/workflows/api36-safe-menu-readiness-host.yml tools/qa/audit_api36_menu_startup_timeout.py tools/qa/test_android_safe_menu_runtime.py | sort > "$RUNNER_TEMP/expected"
+          cmp "$RUNNER_TEMP/actual" "$RUNNER_TEMP/expected"
+      - name: Read exact failed runtime archive without promoting it
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16801904254/zip" -o "$RUNNER_TEMP/failed.zip"
+          printf '%s  %s\n' 28d3e6bca98c8ecb412e9cb97e1272859543b0c2f062ac1b018f0d653a2bc8b8 "$RUNNER_TEMP/failed.zip" | sha256sum -c -
+          mkdir -p evidence
+          python3 tools/qa/audit_api36_menu_startup_timeout.py "$RUNNER_TEMP/failed.zip" | tee evidence/historical-startup.json
+          python3 -c 'import json; from pathlib import Path; r=json.loads(Path("evidence/historical-startup.json").read_text()); assert r["status"]=="PASS" and r["runtime_status"]=="FAILED" and r["root_cause_proven"] is False and r["production_approved"] is False'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api36-menu-startup-failure-replay
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
