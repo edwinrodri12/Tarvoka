@@ -5,6 +5,7 @@ on:
     paths:
       - 'tools/audit_api36_failed_edge_archive.py'
       - 'tools/audit_api36_platform_control_archive.py'
+      - 'tools/audit_api36_bar_matrix_archive.py'
       - '.github/workflows/api36-negative-navigation-archive-replay.yml'
   workflow_dispatch:
 permissions:
@@ -19,15 +20,19 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Verify and replay immutable diagnostic archives
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          python3 -m pip install Pillow==11.3.0
           out="$RUNNER_TEMP/api36-navigation-replay"
           mkdir -p "$out/input" "$out/evidence"
           git rev-parse HEAD > "$out/evidence/auditor-commit.txt"
-          sha256sum tools/audit_api36_failed_edge_archive.py tools/audit_api36_platform_control_archive.py .github/workflows/api36-negative-navigation-archive-replay.yml > "$out/evidence/source.sha256"
+          sha256sum tools/audit_api36_failed_edge_archive.py tools/audit_api36_platform_control_archive.py tools/audit_api36_bar_matrix_archive.py .github/workflows/api36-negative-navigation-archive-replay.yml > "$out/evidence/source.sha256"
           fetch() {
             local id="$1" name="$2" sha="$3"
             curl --fail --silent --show-error --location --retry 2 \
@@ -42,10 +47,12 @@ jobs:
           fetch 16776326405 platform 6062b0c895d82ce2cf74ece9ac653bdc533f43035bb14f410c1e8aa68152611b
           fetch 16776806688 platform-normal eeffa210a9bf549da3265575e5d199f04b209b3e4c240e9df624aa29b40fb64f
           fetch 16781820726 platform-pair 689fa7f11d101139d774053cf2590698e5d34a7b245a132a73a5d3f5fdeea755
+          fetch 16779718615 bar-matrix 36c4fd661c70486028ad1de21c9cbde6d6d0d8cd3c3c99a5c3440ae4fe6bab3a
           python3 tools/audit_api36_failed_edge_archive.py "$out/input/left.zip" "$out/input/right.zip" > "$out/evidence/game-failed.json"
           python3 tools/audit_api36_platform_control_archive.py "$out/input/platform.zip" > "$out/evidence/platform-invalid.json"
           python3 tools/audit_api36_platform_control_archive.py "$out/input/platform-normal.zip" > "$out/evidence/platform-normal.json"
           python3 tools/audit_api36_platform_control_archive.py "$out/input/platform-pair.zip" > "$out/evidence/platform-pair.json"
+          python3 tools/audit_api36_bar_matrix_archive.py "$out/input/bar-matrix.zip" > "$out/evidence/bar-matrix.json"
           python3 - "$out" <<'PY'
           import json, sys
           from pathlib import Path
@@ -65,9 +72,14 @@ jobs:
           assert pair['scope'] == 'native_negative_pair_only' and pair['immersive_callback_delivered'] is False
           assert [pair['observations'][mode]['system_dispatch_records'] for mode in ('normal','immersive')] == [1,0]
           assert all(row['callback_registered'] is True and row['valid_control'] is True for row in pair['observations'].values())
-          for receipt in (platform, normal, pair):
+          matrix = json.loads((root/'evidence/bar-matrix.json').read_text())
+          assert matrix['matrix_valid'] is False and matrix['bar_causality_proven'] is False and matrix['apk_crc_verified'] is True
+          modes = ['normal','status-hidden','navigation-hidden','immersive']
+          assert [matrix['observations'][m]['dispatches'] for m in modes] == [0,1,0,0]
+          assert [matrix['observations'][m]['relaunches'] for m in modes] == [1,0,0,0]
+          for receipt in (platform, normal, pair, matrix):
               assert receipt['game_certified'] is False and receipt['hardware_certified'] is False
-          print('PASS five exact archive receipts; valid native fullscreen negative retained; game navigation remains uncertified')
+          print('PASS six exact archive receipts; first bar matrix positive-control failure retained; game navigation remains uncertified')
           PY
           # Negatives must be rejected, never treated as successful navigation.
           if python3 tools/audit_api36_failed_edge_archive.py "$out/input/right.zip" "$out/input/left.zip" > "$out/evidence/negative-swap.txt" 2>&1; then exit 1; fi
@@ -76,6 +88,12 @@ jobs:
           if python3 tools/audit_api36_platform_control_archive.py "$out/input/mutated.zip" > "$out/evidence/negative-mutation.txt" 2>&1; then exit 1; fi
           grep -F 'Archive SHA mismatch' "$out/evidence/negative-swap.txt"
           grep -F 'Archive SHA mismatch' "$out/evidence/negative-mutation.txt"
+          if python3 tools/audit_api36_bar_matrix_archive.py "$out/input/platform-pair.zip" > "$out/evidence/negative-matrix-foreign.txt" 2>&1; then exit 1; fi
+          cp "$out/input/bar-matrix.zip" "$out/input/matrix-mutated.zip"
+          printf x >> "$out/input/matrix-mutated.zip"
+          if python3 tools/audit_api36_bar_matrix_archive.py "$out/input/matrix-mutated.zip" > "$out/evidence/negative-matrix-mutation.txt" 2>&1; then exit 1; fi
+          grep -F 'Archive SHA mismatch' "$out/evidence/negative-matrix-foreign.txt"
+          grep -F 'Archive SHA mismatch' "$out/evidence/negative-matrix-mutation.txt"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
