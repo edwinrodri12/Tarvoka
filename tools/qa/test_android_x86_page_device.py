@@ -1,5 +1,8 @@
 import unittest
-from android_x86_page_device import DeviceContract, PACKAGE, PRODUCTION
+from android_x86_page_device import DeviceContract, PACKAGE, PRODUCTION, normalize_component, home_sample_valid, settle_after_install
+import tempfile
+import json
+from pathlib import Path
 
 
 class DeviceContractTests(unittest.TestCase):
@@ -59,6 +62,58 @@ class DeviceContractTests(unittest.TestCase):
     def test_reject_invalid_contract(self):
         for args in [('usb-123',36,16384),('emulator-5554',33,16384),('emulator-5554',36,8192),('emulator-5554','36',16384)]:
             with self.assertRaises(ValueError):DeviceContract(*args)
+
+
+class StartupTests(unittest.TestCase):
+    HOME='com.android.launcher/com.android.launcher.Home'
+    def row(self):
+        return dict(windows='mCurrentFocus=Window{abc u0 com.android.launcher/.Home}',
+                    bootanim='stopped',provisioned='1',user_setup='1',
+                    meminfo='MemTotal: 3900000 kB\nMemAvailable: 1900000 kB')
+    def test_home_requires_setup_memory_and_focus(self):
+        self.assertEqual(normalize_component('com.android.launcher/.Home'),self.HOME)
+        self.assertTrue(home_sample_valid(self.row(),self.HOME))
+        for key,bad in [('bootanim','running'),('provisioned','0'),('user_setup','0'),
+                        ('meminfo','MemTotal: 2500000 kB'),('windows','mCurrentFocus=Window{abc u0 com.google.android.gms/.Welcome}'),
+                        ('windows','mCurrentFocus=Window{abc u0 Application Not Responding: com.android.launcher/.Home}'),
+                        ('windows',self.row()['windows']+'\n'+self.row()['windows'])]:
+            with self.subTest(key=key):
+                row=self.row();row[key]=bad
+                self.assertFalse(home_sample_valid(row,self.HOME))
+    def test_requires_three_consecutive_samples(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            calls=[]
+            seq=iter([True,False,True,True,True])
+            def query(*args):
+                if args[1:3]==('cmd','package'):return 'priority=0\ncom.android.launcher/.Home'
+                if args[1:3]==('dumpsys','window'):
+                    good=next(seq);calls.append(good)
+                    return self.row()['windows'] if good else 'mCurrentFocus=Window{abc u0 com.google.android.gms/.Welcome}'
+                if args[1]=='getprop':return 'stopped'
+                if args[1]=='settings':return '1'
+                if args[1]=='cat':return self.row()['meminfo']
+                self.fail(str(args))
+            settle_after_install(query,lambda:'All broadcast queues are idle!',tmp,lambda _:None)
+            receipt=json.loads((Path(tmp)/'page-startup-preflight.json').read_text())
+            self.assertEqual(receipt['status'],'PASS')
+            self.assertEqual(len(calls),5)
+    def test_failed_broadcast_and_unstable_home_preserved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(ValueError,'broadcast'):
+                settle_after_install(lambda *a:self.fail('queried too early'),lambda:'not idle',tmp,lambda _:None)
+            self.assertEqual(json.loads((Path(tmp)/'page-startup-preflight.json').read_text())['status'],'FAIL')
+        with tempfile.TemporaryDirectory() as tmp:
+            def query(*args):
+                if args[1]=='cmd':return 'com.android.launcher/.Home'
+                if args[1]=='dumpsys':return 'mCurrentFocus=Window{abc u0 com.google.android.gms/.Welcome}'
+                if args[1]=='getprop':return 'stopped'
+                if args[1]=='settings':return '1'
+                return self.row()['meminfo']
+            with self.assertRaisesRegex(ValueError,'did not stabilize'):
+                settle_after_install(query,lambda:'All broadcast queues are idle!',tmp,lambda _:None)
+            receipt=json.loads((Path(tmp)/'page-startup-preflight.json').read_text())
+            self.assertEqual(receipt['status'],'FAIL')
+            self.assertEqual(len(receipt['samples']),30)
 
 
 if __name__=='__main__':unittest.main()
