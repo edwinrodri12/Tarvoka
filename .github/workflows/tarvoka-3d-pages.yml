@@ -114,6 +114,8 @@ on:
       - "tools/stage_m08_studio_candidate.cjs"
       - "tools/check_m08_studio.cjs"
       - "tests/test_m08_shared_studio_v15.gd"
+      - "**/*M04*"
+      - "**/*m04*"
       - "scripts/ui/M03CorvetteV1.gd"
       - "scripts/ui/M03StudioControlsV1.gd"
       - "scripts/ui/M03StudioFrameV1.gd"
@@ -299,6 +301,8 @@ on:
       - "tools/stage_m08_studio_candidate.cjs"
       - "tools/check_m08_studio.cjs"
       - "tests/test_m08_shared_studio_v15.gd"
+      - "**/*M04*"
+      - "**/*m04*"
       - "scripts/ui/M03CorvetteV1.gd"
       - "scripts/ui/M03StudioControlsV1.gd"
       - "scripts/ui/M03StudioFrameV1.gd"
@@ -378,6 +382,8 @@ on:
       - "tools/stage_m08_studio_candidate.cjs"
       - "tools/check_m08_studio.cjs"
       - "tests/test_m08_shared_studio_v15.gd"
+      - "**/*M04*"
+      - "**/*m04*"
       - "scripts/ui/M03CorvetteV1.gd"
       - "scripts/ui/M03StudioControlsV1.gd"
       - "scripts/ui/M03StudioFrameV1.gd"
@@ -1276,6 +1282,7 @@ jobs:
               mkdir -p /tmp/tarvoka-m08-tools
               cp hq-android-v15/tools/check_m08_studio.cjs hq-android-v15/tools/check_m07_studio.cjs /tmp/tarvoka-m08-tools/
             fi
+            if test -f hq-android-v15/tools/m04_pages.sh; then bash hq-android-v15/tools/m04_pages.sh stage; fi
             cp hq-android-v15/tools/review_m07_v16_package.py /tmp/tarvoka-m07-v16-package.py
             python3 /tmp/tarvoka-m07-v16-package.py identity . > /tmp/tarvoka-m07-v16-source-identity.json
             printf '%s\n' '1.6-weather-glass' > /tmp/tarvoka-m07-v16-profile
@@ -2548,6 +2555,7 @@ jobs:
             if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m08-shared/native.log; then exit 1; fi
             grep -F 'PASS M08 SHARED NATIVE:' build/qa/m08-shared/native.log
           fi
+          if test -f /tmp/tarvoka-m04-pages.sh; then bash /tmp/tarvoka-m04-pages.sh native; fi
           # Test the FINAL assembled shared scene, after historical overlays
           # and all building/naval/weather adapter inheritance changes.
           if grep -Fq 'res://scripts/ui/M02MissileBoatV1.gd' scripts/ui/UnitModels3D.gd; then
@@ -4327,6 +4335,8 @@ jobs:
               for key in ('m08_revision','m08_tactical_revision','m08_entry','m08_sources_sha256'):
                   info[key] = m08[key]
               info['m08_status'] = 'EN REVISION'
+              if 'm04_revision' in m08:
+                  exec(Path('/tmp/tarvoka-m04-manifest.py').read_text())
           else:
               assert 'res://scripts/ui/M08StudioControlsV1.gd' not in landing_adapter, 'Unattested M08 host'
           canteen = Path('scripts/ui/LogisticStudioCanteenReview.gd')
@@ -4389,6 +4399,7 @@ jobs:
               + ' · <a style="color:inherit" href="?unidad=patrol" aria-label="Revisar patrullero naval en el mismo visor">M01 Patrullero V' + html.escape(patrol_revision) + '</a>'
               + (' · <a style="color:inherit" href="?unidad=m07" aria-label="Revisar M07 buque de desembarco en el mismo visor">M07 Desembarco ' + html.escape(info.get('m07_inspection_revision', info['m07'])) + '</a>' if 'm07' in info else '')
               + (' · <a style="color:inherit" href="?unidad=m08" aria-label="Revisar M08 dron naval en el mismo visor">M08 Dron naval ' + html.escape(info['m08_revision']) + '</a>' if 'm08_revision' in info else '')
+              + (' · <a style="color:inherit" href="?unidad=m04">M04 Fragata V1.3</a>' if 'm04_revision' in info else '')
               + (' · <a style="color:inherit" href="?unidad=m02" aria-label="Revisar M02 lancha misilera en el mismo visor">M02 Lancha V' + html.escape(info['m02_revision']) + '</a>' if 'm02_revision' in info else '')
               + (' · <a style="color:inherit" href="?unidad=m03" aria-label="Revisar M03 corbeta en el mismo visor">M03 Corbeta ' + html.escape(info['m03']) + '</a>' if 'm03' in info else '')
               + (' · <a style="color:inherit" href="?unidad=a07" aria-label="Revisar A07 en el mismo visor">A07 ' + html.escape(info['a07']) + '</a>' if 'a07' in info else '')
@@ -4473,7 +4484,7 @@ jobs:
           a02_menu = """<script>
           (() => {
             const alias = (new URLSearchParams(location.search).get('unidad') || '').trim().toLowerCase();
-            if (!['a02','fpv','destroyer','patrol','a07','fighter','caza','a08','bomber','bombardero','medico','infantry_medic','logistico','infantry_logistic','m01','m07','landing_ship','m08','usv','m03','corvette','corbeta','francotirador','sniper','infantry_sniper','g05','ingeniero','infantry_engineer'].includes(alias)) return;
+            if (!['a02','fpv','destroyer','patrol','a07','fighter','caza','a08','bomber','bombardero','medico','infantry_medic','logistico','infantry_logistic','m01','m07','landing_ship','m08','usv','m04','frigate','fragata','m03','corvette','corbeta','francotirador','sniper','infantry_sniper','g05','ingeniero','infantry_engineer'].includes(alias)) return;
             const navs = [...document.querySelectorAll('nav[aria-label="Navegacion TARVOKA Estudio 3D"]')];
             const badge = document.getElementById('tarvoka-engineer-build');
             if (!badge || !navs.length) return;
@@ -5041,7 +5052,10 @@ jobs:
             html=html.replace(loader,'').replace(config,'');
             const proof=[];
             for(const [width,height,mobile] of [[1280,720,false],[844,390,true]]){
-              for(const alias of ['francotirador','sniper','a08','medico','logistico','g05','m07','m08','usv','g01','guardia']){
+              const aliases=['francotirador','sniper','a08','medico','logistico','g05','m07','g01','guardia'];
+              if(manifest.m08_revision)aliases.push('m08','usv');
+              if(manifest.m04_revision)aliases.push('m04','frigate','fragata');
+              for(const alias of aliases){
                 const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,isMobile:mobile,hasTouch:mobile});
                 try{
                   await page.goto('about:blank?unidad='+alias);
@@ -5905,6 +5919,7 @@ jobs:
           done
           M08_REQUIRE_PUBLIC_MENU=1 node build/qa/m08-replay/check_m08_studio.cjs
           test -s build/qa/m08-browser/report.json
+          if test -f /tmp/tarvoka-m04-pages.sh; then bash /tmp/tarvoka-m04-pages.sh replay; fi
       - name: Archive exact M08 replay sources and shared native/WebGL proof
         if: steps.studio_identity.outputs.m08_edition != ''
         uses: actions/upload-artifact@v4
@@ -5921,6 +5936,8 @@ jobs:
           path: |
             build/qa/m08-shared/
             build/qa/m08-browser/
+            build/qa/m04-shared/
+            build/qa/m04-browser/
           if-no-files-found: error
           retention-days: 14
 
@@ -6863,6 +6880,7 @@ jobs:
           set -euo pipefail
           npm install --no-save playwright-core pngjs
           node /tmp/m08-tested/check_m08_studio.cjs
+          if grep -Fq '"m04_revision"' /tmp/m08-tested/studio-version.json; then bash /tmp/m08-tested/m04_pages.sh public; fi
       - name: Archive actual PUBLIC M08 desktop and mobile evidence
         if: always() && needs.build.outputs.m08_edition != ''
         uses: actions/upload-artifact@v4

@@ -6,6 +6,7 @@ from pathlib import PurePosixPath
 
 STUDIO_SOURCES = {
     "CombinedArtStudioWeb", "UnitArtStudioWeb", "BastionStudioAdapter",
+    "M04StudioControlsV1", "M04StudioFrameV1",
     "Headquarters3D", "HeadquartersProductionV13", "HeadquartersSpriteStudioV16",
     "HeadquartersCityBatch3D", "HeadquartersEmblems3D", "HeadquartersFinish3D",
     "HeadquartersDetail3D", "HeadquartersHero4", "HeadquartersArchitectureV7",
@@ -60,7 +61,30 @@ def forbidden_resource(name):
     return False
 
 
-def inspect(path, apk=False):
+M04_COMPILED = (
+    "M04FrigateV1", "M04BattleMotionV1", "M04BattleReceiptsV1",
+    "BattleTerrain3D", "Battle3DMapView",
+    "M08SurfaceDroneV1", "M08BattleMotionV1", "M08BattleReceiptsV1",
+)
+
+
+def require_m04_compiled(archive, names):
+    for stem in M04_COMPILED:
+        path = "scripts/ui/" + stem
+        compiled = path + ".gdc"
+        remap = path + ".gd.remap"
+        require(compiled in names and remap in names,
+                "Missing compiled naval module: " + stem)
+        bytecode = archive.read("assets/" + compiled)
+        require(len(bytecode) > 12 and bytecode[:4] == b"GDSC",
+                "Invalid compiled naval module: " + stem)
+        expected = ('[remap]\n\npath="res://' + compiled + '"\n').encode("utf-8")
+        require(archive.read("assets/" + remap) == expected,
+                "Invalid naval remap: " + stem)
+
+
+def inspect(path, apk=False, require_m04_motion=False):
+    require(not require_m04_motion or apk, "M04 compiled check requires APK")
     with zipfile.ZipFile(path) as archive:
         require(archive.testzip() is None, "Corrupted export")
         all_names = archive.namelist()
@@ -80,6 +104,9 @@ def inspect(path, apk=False):
         if apk:
             require("AndroidManifest.xml" in all_names, "Missing APK manifest")
             require("project.binary" in names, "Missing compiled Godot project configuration")
+            if require_m04_motion:
+                require_m04_compiled(archive, names)
+                print("PASS Android M04/M08 compiled module boundary: 8 GDSC/remap pairs")
             print(f"PASS Android playable APK boundary: {len(names)} resources; Main scene; 9 baked HQ sprites; no studio/QA source")
         else:
             print(f"PASS Android studio boundary: {len(names)} entries; 9 baked HQ sprites; no studio/QA source")
@@ -90,8 +117,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive")
     parser.add_argument("--apk", action="store_true", help="Audit actual APK assets/ rather than project-data ZIP")
+    parser.add_argument("--require-m04-motion", action="store_true",
+                        help="Require M04/M08 and map compiled modules in a playable APK")
     args = parser.parse_args()
     try:
-        inspect(args.archive, args.apk)
+        inspect(args.archive, args.apk, args.require_m04_motion)
     except (OSError, ValueError, RuntimeError, zipfile.BadZipFile) as error:
         parser.exit(1, "Android playable resource audit failed: " + str(error) + "\n")
