@@ -21,6 +21,7 @@ on:
       - "scripts/ui/M02BattleActionsV1.gd"
       - "tests/test_m02_shared_studio.gd"
       - "tools/check_m02_studio.cjs"
+      - "tools/studio_sfx_web_probe.cjs"
       - "scripts/ui/A08BomberV1.gd"
       - "scripts/ui/A08InspectionFinishV110.gd"
       - "scripts/ui/A08ExhaustInspectionReview.gd"
@@ -393,6 +394,7 @@ on:
       - "scripts/ui/M02BattleActionsV1.gd"
       - "tests/test_m02_shared_studio.gd"
       - "tools/check_m02_studio.cjs"
+      - "tools/studio_sfx_web_probe.cjs"
       - "scripts/ui/A08BomberV1.gd"
       - "scripts/ui/A08InspectionFinishV110.gd"
       - "scripts/ui/A08ExhaustInspectionReview.gd"
@@ -4702,6 +4704,66 @@ jobs:
               output.write('sniper_kit_sha=' + info['sniper_preview_kit_sha256'] + '\n')
           print('Verified shared Studio export source:', info['engineer'], commit, 'A07:', info.get('a07', 'not included'))
           PY
+
+      - name: Preserve immutable audio preview inputs before unrelated browser gates
+        if: github.ref == 'refs/heads/audio/sfx-m02-integration-20261213'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/sfx-web-candidate/site build/qa/sfx-web-candidate/tools
+          find build/web -maxdepth 1 -type f -exec cp -p {} build/qa/sfx-web-candidate/site/ \;
+          for f in index.html index.js index.wasm index.pck studio-version.json; do
+            test -s "build/qa/sfx-web-candidate/site/$f"
+            cmp "build/web/$f" "build/qa/sfx-web-candidate/site/$f"
+          done
+          sha256sum -c /tmp/tarvoka-m02-browser/tools.sha256
+          sha256sum -c /tmp/tarvoka-m02-browser/source.sha256
+          cp /tmp/tarvoka-m02-browser/*.cjs build/qa/sfx-web-candidate/tools/
+          cp /tmp/tarvoka-sfx-evidence/source-commit.txt build/qa/sfx-web-candidate/
+          cp build/qa/sfx-web-pack.json build/qa/sfx-web-candidate/
+          (cd build/qa/sfx-web-candidate && find site tools -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - name: Archive exact audio preview before browser certification
+        if: github.ref == 'refs/heads/audio/sfx-m02-integration-20261213'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-exact-audio-web-candidate
+          path: build/qa/sfx-web-candidate/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Certify Web Audio signal on actual shared native M02 controls
+        if: github.ref == 'refs/heads/audio/sfx-m02-integration-20261213'
+        shell: bash
+        env:
+          EXPECTED_SOURCE: ${{ steps.studio_identity.outputs.source_commit }}
+          EXPECTED_BUNDLE: ${{ steps.studio_identity.outputs.bundle_sha256 }}
+          M02_STUDIO_BASE: http://127.0.0.1:8142/
+          M02_EVIDENCE_DIR: build/qa/sfx-web-audio
+        run: |
+          set -euo pipefail
+          (cd build/qa/sfx-web-candidate && sha256sum -c SHA256SUMS)
+          test -s build/qa/sfx-web-candidate/tools/studio_sfx_web_probe.cjs
+          export M02_MANIFEST="$PWD/build/qa/sfx-web-candidate/site/studio-version.json"
+          export EXPECTED_M02_REVISION="$(python3 -c 'import json,os; print(json.load(open(os.environ["M02_MANIFEST"]))["m02_revision"])')"
+          export EXPECTED_M02_SOURCE="$(sha256sum scripts/ui/M02MissileBoatV1.gd | cut -d' ' -f1)"
+          npm install --no-save playwright-core pngjs
+          node build/qa/sfx-web-candidate/tools/check_m02_studio.cjs --self-test
+          mkdir -p "$M02_EVIDENCE_DIR"
+          python3 -m http.server 8142 --bind 127.0.0.1 --directory build/qa/sfx-web-candidate/site >/tmp/sfx-web-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 20); do curl -fsS http://127.0.0.1:8142/studio-version.json >/dev/null && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8142/studio-version.json >/dev/null
+          node build/qa/sfx-web-candidate/tools/check_m02_studio.cjs --audio-only 2>&1 | tee "$M02_EVIDENCE_DIR/browser.log"
+          grep -F 'PASS M02 WEB AUDIO:' "$M02_EVIDENCE_DIR/browser.log"
+          test -s "$M02_EVIDENCE_DIR/receipt.json"
+      - name: Archive focused Web Audio signal and real action evidence
+        if: always() && github.ref == 'refs/heads/audio/sfx-m02-integration-20261213'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-real-web-audio-evidence
+          path: build/qa/sfx-web-audio/
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Verify A08 in the same native WebGL Studio
         id: a08_browser

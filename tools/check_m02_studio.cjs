@@ -8,6 +8,7 @@ const {createHash}=require('node:crypto');
 let chromium,PNG,observeA08Canvas,awaitA08Render,watchA08Packages,requireA08Package;
 const base=process.env.M02_STUDIO_BASE||'http://127.0.0.1:8142/';
 const out=process.env.M02_EVIDENCE_DIR||'build/qa/m02-browser';
+const audioOnly=process.argv.includes('--audio-only');
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const valid=r=>Array.isArray(r)&&r.length===4&&r.every(Number.isFinite)&&r[2]>r[0]&&r[3]>r[1];
 const center=(r,b)=>({x:b.x+(r[0]+r[2])*b.width/2,y:b.y+(r[1]+r[3])*b.height/2});
@@ -237,6 +238,22 @@ else (async()=>{
       frames.impact=await capture(page,alias+'-impact');
       await wait(page,()=>window.__tarvokaM02Entry?.playing===false);
       await page.waitForTimeout(250);await audioEnd('impact',true);
+      if(audioOnly){
+        // Certify the same native rendered actions and exact bundle before
+        // unrelated long-running art checks. Never substitute this receipt
+        // for the full damage/LOD/wreck contract.
+        const pixelProof={};
+        for(const action of ['move','attack','impact']){
+          const proof=rasterChange(rasterEvidence.get(alias+'-idle'),rasterEvidence.get(alias+'-'+action));
+          assert(proof.changed_pixels>=35,action+' lacks actual rendered viewport change');
+          pixelProof[action]=proof;
+        }
+        assert.deepEqual(errors,[]);
+        reports.push({alias,width,height,touch,entry,render,transfer,frames,pixelProof,audio,catalog_link:target});
+        rasterEvidence.clear();
+        await cdp.detach();await page.close();
+        continue;
+      }
       await tapNative(page,cdp,'m02_lod6',touch);
       const low=await wait(page,()=>window.__tarvokaM02Entry?.lod===6);
       assert.notEqual(low.actor,entry.actor);
@@ -293,6 +310,6 @@ else (async()=>{
       await cdp.detach();await page.close();
     }
   }finally{await browser.close();}
-  fs.writeFileSync(path.join(out,'receipt.json'),JSON.stringify({manifest,reports,tapTrace},null,2));
-  console.log('PASS M02 REAL SHARED WEBGL: exact bundle, native desktop/touch controls, reversible naval FX');
+  fs.writeFileSync(path.join(out,'receipt.json'),JSON.stringify({manifest,reports,tapTrace,audioOnly},null,2));
+  console.log(audioOnly?'PASS M02 WEB AUDIO: exact shared bundle, native desktop/touch actions, nonzero destination signal and motor silence':'PASS M02 REAL SHARED WEBGL: exact bundle, native desktop/touch controls, reversible naval FX');
 })().catch(e=>{console.error(e);process.exitCode=1;});
