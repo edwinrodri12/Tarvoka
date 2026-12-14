@@ -62,6 +62,7 @@ jobs:
           sha256sum -c inputs/reference/qa-source.sha256
           python3 -m pip install Pillow==11.3.0
           python3 tools/qa/test_android_unified_audio_touch.py
+          python3 tools/qa/test_audit_unified_audio_touch.py
           python3 tools/qa/android_unified_audio_touch.py inputs/reference/reference.json --validate-reference
           test -e /dev/kvm
           sudo chmod 666 /dev/kvm
@@ -94,7 +95,7 @@ jobs:
           assert r['physical_device'] is False and r['audio_output_tested'] is False
           PY
           git rev-parse HEAD > evidence/qa-commit.txt
-          sha256sum tools/qa/android_unified_audio_touch.py tools/qa/audit_unified_audio_touch.py tools/qa/android_battle_focus.py tools/qa/android_battle_startup.py > evidence/qa-source.sha256
+          sha256sum tools/qa/android_unified_audio_touch.py tools/qa/audit_unified_audio_touch.py tools/qa/test_audit_unified_audio_touch.py tools/qa/android_battle_focus.py tools/qa/android_battle_startup.py > evidence/qa-source.sha256
       - uses: actions/upload-artifact@v4
         if: always()
         with:
