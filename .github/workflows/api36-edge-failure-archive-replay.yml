@@ -1,0 +1,48 @@
+name: TARVOKA API36 historical game edge failure archive replay
+on:
+  push:
+    branches: [qa/api36-edge-failure-archive-replay-20261214]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: api36-edge-failure-archive-replay
+  cancel-in-progress: false
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify Python and fail-closed fixtures
+        run: |
+          set -euo pipefail
+          python3 -m pip install Pillow==11.3.0
+          python3 -m py_compile tools/qa/audit_api36_historical_edge_failure.py
+          python3 tools/qa/audit_api36_historical_edge_failure.py --self-test
+      - name: Retrieve exact failed runtime and original APK archive
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          for pair in '16719299960 runtime 15528a938f149f99ebb985dde3fa003a4d70a0cc77fdbe893989e89743664c42' '16717616937 build bb9a37733197ce8b7a228c13d66d9bfc7aac3227fa76beab80dbe2ea2a02f0bf'; do
+            read -r id name hash <<< "$pair"
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$RUNNER_TEMP/$name.zip"
+            printf '%s  %s\n' "$hash" "$RUNNER_TEMP/$name.zip" | sha256sum -c -
+          done
+          git worktree add --detach "$RUNNER_TEMP/edge-original" de497a6266027be60e29aaee766c40cb16189fda
+      - name: Replay actual prefix and characterize failure without promotion
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python3 tools/qa/audit_api36_historical_edge_failure.py --runtime "$RUNNER_TEMP/runtime.zip" --build "$RUNNER_TEMP/build.zip" --original "$RUNNER_TEMP/edge-original" --checkout . | tee evidence/historical-edge-failure.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api36-historical-edge-failure-replay
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
