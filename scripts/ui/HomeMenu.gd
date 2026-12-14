@@ -250,7 +250,7 @@ func _ready() -> void:
 
     _exit_dialog = ConfirmationDialog.new()
     _exit_dialog.title = "Salir de TARVOKA"
-    _exit_dialog.dialog_text = "¿Quieres cerrar el juego? Tus partidas guardadas permanecerán disponibles."
+    _exit_dialog.dialog_text = "¿Quieres cerrar el juego? Tus partidas guardadas permanecerán disponibles. El progreso sin guardar puede perderse."
     _exit_dialog.ok_button_text = "Salir"
     _exit_dialog.confirmed.connect(func(): get_tree().quit())
     add_child(_exit_dialog)
@@ -301,8 +301,19 @@ func _reflow() -> void:
     _hero_subtitle.visible = bounds.y > 600.0
     home_scroll.custom_minimum_size.x = 280 if vertical else 310
 
+func is_exit_confirmation_open() -> bool:
+    return is_instance_valid(_exit_dialog) and _exit_dialog.visible
+
+func request_system_back() -> void:
+    if is_exit_confirmation_open():
+        _exit_dialog.hide()
+    elif is_visible_in_tree():
+        _ask_exit()
+
 func _ask_exit() -> void:
-    _exit_dialog.popup_centered()
+    if not is_exit_confirmation_open():
+        _exit_dialog.popup_centered()
+        _exit_dialog.get_cancel_button().grab_focus()
 
 func _open_credits() -> void:
     credits_requested.emit()

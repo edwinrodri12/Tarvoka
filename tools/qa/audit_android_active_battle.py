@@ -16,6 +16,7 @@ import android_active_battle_lifecycle as qa
 from android_battle_network import audit_network
 import android_battle_focus as focus_proof
 import android_battle_startup as startup_proof
+from android_qa_focus import background_component, foreground_component
 from check_android_playable_frames import inspect
 from check_android_menu_transition import difference_fraction
 
@@ -69,35 +70,66 @@ def load(path):
     return json.loads(read(path))
 
 
-def verified_trace(root, stage, expected_pid, reference, changed):
+def verified_trace(root, stage, expected_pid, reference, changed, *, require_hashes=False):
     rows = load(root / (stage + "-trace.json"))
     require(isinstance(rows, list) and 2 <= len(rows) <= 25, "Bad trace length: " + stage)
-    require(all(row["file"] == f"{stage}-attempt-{i:02d}.png" and row["pid"] == expected_pid
-                for i, row in enumerate(rows, 1)), "Trace filename/PID mismatch: " + stage)
-    require(all(row["status"] in ("READY","REJECT") for row in rows)
-            and all(row["status"] == "READY" for row in rows[-2:]), "Missing two accepted frames: " + stage)
-    # Independently decode/recompute both accepted images, never just trust
-    # the stage name, recorded delta or PASS field.
-    for row in rows[-2:]:
+    require(all(isinstance(row, dict) and row.get("file") == f"{stage}-attempt-{i:02d}.png"
+                and row.get("pid") == expected_pid for i, row in enumerate(rows, 1)),
+            "Trace filename/PID mismatch: " + stage)
+    require({p.name for p in root.glob(stage + "-attempt-*.png")} == {r["file"] for r in rows},
+            "Trace capture inventory mismatch: " + stage)
+    modern = require_hashes or any("capture_sha256" in row for row in rows)
+    streak = 0
+    for i, row in enumerate(rows, 1):
         path = root / row["file"]
-        evidence = inspect(path)
-        require((evidence["width"], evidence["height"]) == (2280,1080)
-                and evidence == row["evidence"], "Frame evidence mismatch: " + stage)
-        marks = qa.surface_evidence(path)
-        qa.require_surface(stage, marks)
-        require(marks == row["surface"], "Surface evidence mismatch: " + stage)
-        delta = difference_fraction(reference, path) if reference else None
-        require(delta == row["delta"], "Image delta mismatch: " + stage)
-        if stage == "command":
-            require(qa.command_hud_clear(reference,path) == row["hud_clear"], "Command HUD evidence mismatch")
-        if reference:
-            require(delta >= .15 if changed else delta <= .15, "Wrong transition: " + stage)
+        if modern:
+            require(row.get("capture_sha256") == digest(path), "Trace capture digest mismatch: " + stage)
+        require(row.get("status") in ("READY", "REJECT"), "Invalid frame status: " + stage)
+        # Replay every attempt, including rejected captures. A corrupt PNG
+        # may legitimately be rejected; its bytes must still be archived.
+        try:
+            evidence = inspect(path)
+            require((evidence["width"], evidence["height"]) == (2280,1080), "Unexpected physical viewport")
+            marks = qa.surface_evidence(path)
+            qa.require_surface(stage, marks)
+            delta = difference_fraction(reference, path) if reference else None
+            if reference:
+                require(delta >= .15 if changed else delta <= .15, "Wrong transition: " + stage)
+            hud = qa.command_hud_clear(reference,path) if stage == "command" else None
+        except (ValueError, OSError, RuntimeError) as exc:
+            require(row["status"] == "REJECT", "Accepted frame failed replay: " + str(exc))
+            require(isinstance(row.get("reason"), str) and bool(row["reason"].strip())
+                    and not {"evidence", "delta", "hud_clear"}.intersection(row),
+                    "Invalid rejected frame receipt: " + stage)
+            streak = 0
+        else:
+            require(row["status"] == "READY" and "reason" not in row,
+                    "Rejected frame passed replay: " + stage)
+            require(evidence == row.get("evidence"), "Frame evidence mismatch: " + stage)
+            require(marks == row.get("surface"), "Surface evidence mismatch: " + stage)
+            require(delta == row.get("delta"), "Image delta mismatch: " + stage)
+            if stage == "command":
+                require(hud == row.get("hud_clear"), "Command HUD evidence mismatch")
+            streak += 1
+            require(streak < 2 or i == len(rows), "Trace continued after acceptance: " + stage)
+    require(streak == 2, "Missing two accepted frames: " + stage)
     final = root / (stage + ".png")
     require(digest(final) == rows[-1]["evidence"]["sha256"], "Final frame does not match trace: " + stage)
     return dict(sha256=digest(final), samples=len(rows), delta=rows[-1]["delta"])
 
 
-def audit(checkout, apk_dir, active, network_mode="normal"):
+def expect_frame_focus(expected, root, stage, samples, pid, *, require_after=False):
+    # New captures require both sampled boundaries. Historical reports have
+    # only the before and accepted records and retain their original counts.
+    after = require_after or bool(list(root.glob(f"focus-{stage}-attempt-*-after.json")))
+    for i in range(1, samples+1):
+        expected[f"focus-{stage}-attempt-{i:02d}.json"] = pid
+        if after:
+            expected[f"focus-{stage}-attempt-{i:02d}-after.json"] = pid
+    expected[f"focus-{stage}-accepted.json"] = pid
+
+
+def audit(checkout, apk_dir, active, network_mode="normal", *, require_terminal=False):
     require(re.fullmatch(r"[0-9a-f]{40}",checkout), "Full checkout SHA required")
     for name in ("source_commit.txt","main-source.sha256","apk.sha256",
                  "battle-reference.sha256","battle-reference.json"):
@@ -112,7 +144,10 @@ def audit(checkout, apk_dir, active, network_mode="normal"):
     ref = qa.load_reference(active / "battle-reference.json")
     root = active / "android"
     receipt = load(root / "active-battle-receipt.json")
-    require(receipt["schema"] == 5 and receipt["status"] == "PASS"
+    schema = receipt["schema"]
+    require(type(schema) is int and schema in (5,6) and (schema == 6 or not require_terminal),
+            "Required active battle terminal evidence missing")
+    require(receipt["status"] == "PASS"
             and receipt["physical_phone"] is False and receipt["apk_sha256"] == apk_sha,
             "Invalid active battle receipt")
     network = audit_network(root, receipt["network"], network_mode)
@@ -125,6 +160,7 @@ def audit(checkout, apk_dir, active, network_mode="normal"):
     require("package:" + qa.PKG not in read(root / "initial-packages.txt").splitlines()
             and "Success" in read(root / "install.txt").splitlines()
             and read(root / "launcher.txt").startswith(qa.PKG + "/"), "Install/launcher evidence mismatch")
+    require(not (root/"startup-broadcast-failure.json").exists(),"Startup broadcast failure evidence present")
     startup=root/"startup-preflight.json"
     require(digest(startup)==receipt["startup_sha256"],"Startup evidence hash mismatch")
     startup_proof.validate_startup(load(startup),qa.PKG)
@@ -149,10 +185,10 @@ def audit(checkout, apk_dir, active, network_mode="normal"):
     for stage,(reference,changed) in STAGES.items():
         pid = cold if stage in ("cold-home","battle-cold","battle-third") else original
         frames[stage] = verified_trace(root,stage,pid,
-                                        root / (reference + ".png") if reference else None,changed)
-        for i in range(1,frames[stage]["samples"]+1):
-            expected_focus[f"focus-{stage}-attempt-{i:02d}.json"] = pid
-        expected_focus[f"focus-{stage}-accepted.json"] = pid
+                                        root / (reference + ".png") if reference else None,changed,
+                                        require_hashes=(schema == 6))
+        expect_frame_focus(expected_focus,root,stage,frames[stage]["samples"],pid,
+                           require_after=(schema == 6))
     require({p.name for p in root.glob("*-tap.json")} ==
             {name + "-tap.json" for name in qa.POINTS}, "Tap inventory mismatch")
     for name,point in ref["points"].items():
@@ -167,9 +203,17 @@ def audit(checkout, apk_dir, active, network_mode="normal"):
             with Image.open(root / f"{name}-{suffix}-tap.png") as im:
                 require(im.format == "PNG" and im.size == (2280,1080), "Invalid tap image: " + name)
                 im.verify()
+    if schema == 6:
+        expected_focus["focus-final.json"] = cold
     focus_count = focus_proof.audit(root,receipt["focus"],expected_focus,qa.PKG)
-    require(not any(qa.PKG + "/" in line and re.search(r"mResumedActivity|topResumedActivity|ResumedActivity:",line)
-                    for line in read(root / "background-activities.txt").splitlines()), "Background evidence invalid")
+    background_component(read(root / "background-activities.txt"))
+    if schema == 6:
+        require(receipt["terminal_evidence"] == qa.terminal_receipt(root), "Terminal evidence digest mismatch")
+        require(read(root / "background-pid.txt") == original, "Background PID mismatch")
+        qa.validate_stopped(root)
+        final = load(root / "focus-final.json")
+        require(foreground_component(final["activities"], final["windows"]) == read(root / "launcher.txt"),
+                "Final battle foreground activity changed")
     require(not any(qa.PKG in line and re.search(r"am_crash|am_anr",line)
                     for line in read(root / "events.txt").splitlines()), "Game crash/ANR recorded")
     require(not re.search(r"SCRIPT ERROR:|Parse Error:|Assertion failed|FATAL EXCEPTION",
@@ -186,9 +230,11 @@ def main():
     parser.add_argument("apk_dir",type=Path)
     parser.add_argument("active",type=Path)
     parser.add_argument("--network-mode", choices=("normal", "offline"), default="normal")
+    parser.add_argument("--require-terminal", action="store_true", help="Require new schema 6; reject historical receipts")
     args = parser.parse_args()
     try:
-        print(json.dumps(audit(args.checkout,args.apk_dir,args.active,args.network_mode),indent=2))
+        print(json.dumps(audit(args.checkout,args.apk_dir,args.active,args.network_mode,
+                               require_terminal=args.require_terminal),indent=2))
     except (ValueError,OSError,KeyError,TypeError,IndexError) as exc:
         parser.exit(1,"Active battle evidence audit failed: " + str(exc) + "\n")
 

@@ -9,21 +9,29 @@ CYCLES="$(printenv TARVOKA_QA_CYCLES || echo 1)"
 case "$NETWORK_MODE" in normal|offline) ;; *) echo 'Invalid network mode' >&2; exit 1;; esac
 case "$CYCLES" in 1|3) ;; *) echo 'Invalid lifecycle cycle count' >&2; exit 1;; esac
 mkdir -p "$OUT"
+# The workflow pre-populates only these immutable build receipts. Never reuse
+# a lifecycle evidence directory from a previous or partial run.
+if [[ -n "$(find "$OUT" -mindepth 1 -maxdepth 1 ! -name apk.sha256 ! -name source_commit.txt ! -name main-source.sha256 -print -quit)" ]]; then
+  echo 'Refusing nonempty lifecycle evidence directory' >&2
+  exit 1
+fi
 printf '%s\n' "$NETWORK_MODE" > "$OUT/network-mode.txt"
 printf '%s\n' "$CYCLES" > "$OUT/requested-cycles.txt"
 collect() {
-  adb logcat -d -v brief > "$ROOT/final-logcat.txt" 2>/dev/null || true
-  adb shell dumpsys activity activities > "$ROOT/final-activities.txt" 2>/dev/null || true
-  adb logcat -d -b events -v brief > "$ROOT/final-events.txt" 2>/dev/null || true
+  # Failure diagnostics must not replace already-checked evidence.
+  [[ -e "$ROOT/final-logcat.txt" ]] || adb logcat -d -v brief > "$ROOT/final-logcat.txt" 2>/dev/null || true
+  [[ -e "$ROOT/final-activities.txt" ]] || adb shell dumpsys activity activities > "$ROOT/final-activities.txt" 2>/dev/null || true
+  [[ -e "$ROOT/final-events.txt" ]] || adb logcat -d -b events -v brief > "$ROOT/final-events.txt" 2>/dev/null || true
 }
-trap collect EXIT
 # Network changes below are permitted only in this disposable CI emulator.
 adb shell getprop ro.kernel.qemu > "$OUT/device-qemu.txt"
 adb shell getprop ro.boot.qemu >> "$OUT/device-qemu.txt"
 grep -Eq '^1[[:space:]]*$' "$OUT/device-qemu.txt"
 adb shell getprop ro.product.cpu.abilist > "$OUT/device-abis.txt"
-grep -F x86_64 "$OUT/device-abis.txt"
+grep -Eq '(^|,)x86_64(,|[[:space:]]*$)' "$OUT/device-abis.txt" || { echo 'Refusing non-x86_64 QA emulator' >&2; exit 1; }
 adb shell getprop ro.build.version.sdk > "$OUT/device-sdk.txt"
+grep -Eq '^33[[:space:]]*$' "$OUT/device-sdk.txt" || { echo 'Refusing non-API-33 QA emulator' >&2; exit 1; }
+trap collect EXIT
 adb shell pm list packages "$PKG" > "$OUT/initial-packages.txt"
 if grep -Fxq "package:$PKG" "$OUT/initial-packages.txt"; then
   echo 'Refusing a previously installed isolated QA package' >&2
@@ -173,6 +181,7 @@ launch() {
     adb logcat -d --pid="$(cat "$OUT/$stage-pid.txt")" -v brief > "$OUT/$stage-process-logcat.txt" || true
     return 1
   fi
+  adb shell dumpsys activity activities > "$OUT/$stage-ready-activities.txt"
   adb shell dumpsys window displays > "$OUT/$stage-ready-displays.txt"
   grep -E '^[[:space:]]*mCurrentFocus=Window\{' "$OUT/$stage-ready-displays.txt" | grep -F "$PKG/"
   adb shell dumpsys window windows > "$OUT/$stage-ready-windows.txt"
@@ -207,7 +216,8 @@ for ((cycle=1; cycle<=CYCLES; cycle++)); do
     echo 'Home key did not move game to background' >&2
     exit 1
   fi
-  [[ "$(adb shell pidof "$PKG" | tr -d '\r')" == "$ORIGINAL_PID" ]]
+  adb shell pidof "$PKG" | tr -d '\r' > "$OUT/background-pid.txt"
+  cmp "$ROOT/launch-pid.txt" "$OUT/background-pid.txt"
   launch resume
   cmp "$ROOT/launch-pid.txt" "$OUT/resume-pid.txt"
   if [[ "$CYCLES" == 3 ]]; then
@@ -216,10 +226,10 @@ for ((cycle=1; cycle<=CYCLES; cycle++)); do
     network_snapshot before-navigation
     # Fixed emulator geometry is checked by the home transition helper.
     # Read-only navigation: never press the setting toggles.
-    adb shell input tap 456 750
+    python3 tools/qa/check_android_menu_tap.py "$OUT" --target home --pid "$ORIGINAL_PID"
     python3 "$transition" "$OUT" "$ROOT/launch.png" settings "$PKG" "$ORIGINAL_PID"
     network_snapshot settings
-    adb shell input tap 2160 60
+    python3 tools/qa/check_android_menu_tap.py "$OUT" --target settings --pid "$ORIGINAL_PID"
     python3 "$transition" "$OUT" "$ROOT/launch.png" return "$PKG" "$ORIGINAL_PID"
     network_snapshot return
     foreground navigation
@@ -239,10 +249,68 @@ if [[ "$CYCLES" == 3 ]]; then
   # cycle-local receipts and identify this exact last-cycle copy.
   cp "$OUT/resume.png" "$ROOT/resume.png"
   printf '%s\n' 'cycle-03/resume.png' > "$ROOT/resume-last-cycle.txt"
+  # Independent actual Android Back trial after all three original touch
+  # cycles; it never substitutes Back for the existing return button test.
+  OUT="$ROOT/system-back"
+  mkdir -p "$OUT"
+  back_focus() {
+    local stage="$1"
+    foreground "$stage"
+    cmp "$ROOT/launch-pid.txt" "$OUT/$stage-pid.txt"
+    adb shell dumpsys window displays > "$OUT/$stage-displays.txt"
+    focus_dialog_guard "$OUT/$stage-displays.txt"
+    [[ "$(grep -Ec '^[[:space:]]*mCurrentFocus=' "$OUT/$stage-displays.txt")" == 1 ]]
+    grep -E '^[[:space:]]*mCurrentFocus=Window\{' "$OUT/$stage-displays.txt" | grep -F "$PKG/"
+  }
+  back_identity() {
+    python3 - "$1" "$2" <<'PY'
+import sys
+from pathlib import Path
+sys.path.insert(0, "tools/qa")
+from check_android_menu_identity import check
+check(Path(sys.argv[1]), sys.argv[2])
+PY
+  }
+  back_focus before
+  adb exec-out screencap -p > "$OUT/resume.png"
+  python3 "$transition" "$OUT" "$ROOT/launch.png" home "$PKG" "$ORIGINAL_PID"
+  back_identity "$OUT/resume.png" home
+  back_focus before
+  network_snapshot before-navigation
+  python3 tools/qa/check_android_menu_tap.py "$OUT" --target home --pid "$ORIGINAL_PID"
+  python3 "$transition" "$OUT" "$ROOT/launch.png" settings "$PKG" "$ORIGINAL_PID"
+  back_identity "$OUT/settings.png" settings
+  back_focus settings
+  network_snapshot settings
+  python3 tools/qa/check_android_menu_tap.py "$OUT" --target settings --pid "$ORIGINAL_PID" --system-back
+  printf '%s\n' 'KEYCODE_BACK' > "$OUT/return-method.txt"
+  python3 "$transition" "$OUT" "$ROOT/launch.png" return "$PKG" "$ORIGINAL_PID"
+  back_identity "$OUT/return.png" home
+  back_focus navigation
+  adb logcat -d --pid="$ORIGINAL_PID" -v brief > "$OUT/navigation-process-logcat.txt"
+  if grep -Ei 'FATAL EXCEPTION|SCRIPT ERROR:|Parse Error:|Assertion failed|Failed to load script|SceneShaderGLES3: Program linking failed|shader failed to compile' "$OUT/navigation-process-logcat.txt"; then
+    echo 'Runtime error after system Back' >&2
+    exit 1
+  fi
+  network_snapshot return
+  printf '%s\n' 'PASS Android system Back: Settings to Home, same process'
 fi
 OUT="$ROOT"
+# Close the original process only after checking its final runtime log.
+adb logcat -d --pid="$ORIGINAL_PID" -v brief > "$OUT/pre-stop-process-logcat.txt"
+if grep -Ei 'FATAL EXCEPTION|SCRIPT ERROR:|Parse Error:|Assertion failed|Failed to load script|SceneShaderGLES3: Program linking failed|shader failed to compile' "$OUT/pre-stop-process-logcat.txt"; then
+  echo 'Runtime error before cold stop' >&2
+  exit 1
+fi
+[[ "$(adb shell pidof "$PKG" | tr -d '\r')" == "$ORIGINAL_PID" ]]
 adb shell am force-stop "$PKG"
-test -z "$(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r' || true)"
+stop_status=0
+adb shell pidof "$PKG" > "$OUT/stopped-pid.txt" 2> "$OUT/stopped-pid-stderr.txt" || stop_status=$?
+printf '%s\n' "$stop_status" > "$OUT/stopped-pid-status.txt"
+if [[ "$stop_status" != 1 || -s "$OUT/stopped-pid.txt" || -s "$OUT/stopped-pid-stderr.txt" ]]; then
+  echo 'Force-stop absence not confirmed' >&2
+  exit 1
+fi
 launch relaunch
 if cmp -s "$OUT/launch-pid.txt" "$OUT/relaunch-pid.txt"; then
   echo 'Expected independent cold relaunch' >&2
@@ -255,6 +323,33 @@ if grep -E 'am_crash|am_anr' "$OUT/events.txt" | grep -F "$PKG"; then
 fi
 network_snapshot final
 python3 tools/qa/check_android_playable_frames.py "$OUT"
+# Terminal evidence is mandatory, not a best-effort EXIT trap after PASS.
+foreground final
+cmp "$OUT/relaunch-pid.txt" "$OUT/final-pid.txt"
+adb shell dumpsys window displays > "$OUT/final-displays.txt"
+python3 - "$OUT" "$COMPONENT" <<'PYFOCUS'
+import sys
+from pathlib import Path
+sys.path.insert(0, 'tools/qa')
+from android_qa_focus import foreground_component
+root = Path(sys.argv[1])
+if foreground_component((root/'final-activities.txt').read_text(),
+                        (root/'final-displays.txt').read_text()) != sys.argv[2]:
+    raise SystemExit('Final foreground activity changed')
+PYFOCUS
+adb logcat -d --pid="$(cat "$OUT/final-pid.txt")" -v brief > "$OUT/final-process-logcat.txt"
+if grep -Ei 'FATAL EXCEPTION|SCRIPT ERROR:|Parse Error:|Assertion failed|Failed to load script|SceneShaderGLES3: Program linking failed|shader failed to compile' "$OUT/final-process-logcat.txt"; then
+  echo 'Runtime error at final boundary' >&2
+  exit 1
+fi
+adb logcat -d -v brief > "$OUT/final-logcat.txt"
+adb logcat -d -b events -v brief > "$OUT/final-events.txt"
+if grep -E 'am_crash|am_anr' "$OUT/final-events.txt" | grep -F "$PKG"; then
+  echo 'Android reported crash or ANR at final boundary' >&2
+  exit 1
+fi
+[[ "$(adb shell pidof "$PKG" | tr -d '\r')" == "$(cat "$OUT/final-pid.txt")" ]]
+trap - EXIT
 if [[ "$NETWORK_MODE" == offline ]]; then
   printf '%s\n' 'PASS Android offline lifecycle: airplane mode enabled, Wi-Fi disabled and no active default network at every launch boundary'
 fi
