@@ -1,0 +1,55 @@
+name: TARVOKA exact M06 consolidated APK resource delta
+on:
+  push:
+    branches: ['qa/api36-arm64-template-identity-20261214']
+    paths:
+      - '.github/workflows/api36-m06-resize-payload-audit.yml'
+      - 'tools/qa/audit_m06_resize_payload.py'
+      - 'tools/qa/test_audit_m06_resize_payload.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Retrieve exact existing APKs and receipts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/m06-payload"
+          mkdir -p "$d/evidence"
+          for row in '16813166205 old e60643d9365753537f35715f44d72a62dd3b3f5a19575bb19e733c81ea43f875' '16825620655 new b5afdde92cf21aee994e9e01536e4f0f7a61a17c1a4766c6892aaffb036fa27c' '16823444656 build 430853da2d5ecff3d7aebe0fbc29091b9ebfc1ef32037e04f563ced03aa74438'; do
+            read -r id role digest <<< "$row"
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$d/$role.zip"
+            printf '%s  %s\n' "$digest" "$d/$role.zip" | sha256sum -c -
+          done
+          test "$(git rev-parse 8018697ab61ee8b5cc7d11a36e2c2024245f623a^{tree})" = 2047e8239b6fac5887e4aba87a63d4a8cc97a232
+          test "$(git rev-parse 7a7ad67dc21abfbe5dbdb742b3f58a8aaaf5b131^{tree})" = 0928c3b96ab19ddc81765ff31877d5029f116d51
+          test "$(git hash-object tools/qa/audit_m06_resize_payload.py)" = 51351a3a70b17cf367585922041a85fe8700bde4
+          test "$(git hash-object tools/qa/test_audit_m06_resize_payload.py)" = 7dabe097085b4305ba9c826161bd020f1fa415af
+      - name: Classify every actual APK member without rebuilding
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/m06-payload"
+          python3 tools/qa/audit_m06_resize_payload.py "$d/old.zip" "$d/new.zip" "$d/build.zip" | tee "$d/evidence/payload-delta.json"
+          python3 tools/qa/test_audit_m06_resize_payload.py "$d/old.zip" "$d/new.zip" "$d/build.zip" 2>&1 | tee "$d/evidence/normal.log"
+          python3 -O tools/qa/test_audit_m06_resize_payload.py "$d/old.zip" "$d/new.zip" "$d/build.zip" 2>&1 | tee "$d/evidence/optimized.log"
+          grep -F 'Ran 7 tests' "$d/evidence/normal.log"
+          grep -F 'Ran 7 tests' "$d/evidence/optimized.log"
+          grep -Fx 'OK' "$d/evidence/normal.log"
+          grep -Fx 'OK' "$d/evidence/optimized.log"
+          git rev-parse HEAD > "$d/evidence/audit_commit.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m06-resize-payload-delta-evidence
+          path: ${{ runner.temp }}/m06-payload/evidence/
+          if-no-files-found: error
+          retention-days: 14
