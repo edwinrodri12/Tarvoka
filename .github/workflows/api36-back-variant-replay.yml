@@ -41,6 +41,7 @@ jobs:
             curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$path"
             printf '%s  %s\n' "$digest" "$path" | sha256sum -c -
             unzip -tq "$path"
+            mkdir -p "$input/$variant/$name"
             unzip -q "$path" -d "$input/$variant/$name"
           done
           PYTHONPATH="$RUNNER_TEMP/auditors/tools/qa" python3 tools/audit_api36_back_variants.py --root "$input" --out "$out/back-replay.json"
