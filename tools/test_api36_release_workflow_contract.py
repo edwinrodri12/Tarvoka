@@ -11,7 +11,7 @@ class ReleaseWorkflowContract(unittest.TestCase):
 
     def test_armed_only_by_exact_native_input(self):
         block=self.s.split("on:\n",1)[1].split("permissions:",1)[0]
-        self.assertIn("branches: ['qa/godot43-api36-release-packaging-fix-20261213']",block)
+        self.assertIn("branches: ['qa/godot43-api36-release-manifest-hardening-20261213']",block)
         self.assertIn("- 'tools/api36_release_inputs.json'",block)
         self.assertIn("- 'tools/audit_android_release_bundle.py'",block)
         self.assertNotIn("workflow_dispatch",block)
@@ -24,6 +24,12 @@ class ReleaseWorkflowContract(unittest.TestCase):
         self.assertNotIn("--export-debug Android",self.s)
         self.assertNotIn("GODOT_ANDROID_KEYSTORE_RELEASE",self.s)
         self.assertIn("api36releaseqa",self.s)
+
+    def test_profileable_removal_and_packaged_check_required(self):
+        self.assertLess(self.s.index("python3 tools/harden_android_profileable.py --manifest"),self.s.index("--export-release Android"))
+        self.assertIn("--profile release-lab --out",self.s)
+        self.assertIn("res/xml/godot_provider_paths.xml",self.s)
+        self.assertIn("tools/test_harden_android_profileable.py",self.s)
 
     def test_signed_payload_and_actual_package_checks(self):
         for token in ("tools/audit_android_release_bundle.py","VerifyAabUploadSignature.java","zipalign",

@@ -1,22 +1,25 @@
 name: TARVOKA isolated non-debug API36 release template experiment
 on:
   push:
-    branches: ['qa/godot43-api36-release-packaging-fix-20261213']
+    branches: ['qa/godot43-api36-release-manifest-hardening-20261213']
     paths:
       # Do not start a build until the successful release-native artifact has been pinned.
       - 'tools/api36_release_inputs.json'
       - 'tools/audit_android_release_bundle.py'
+      - 'tools/harden_android_profileable.py'
+      - 'tools/test_harden_android_profileable.py'
+      - 'tools/audit_api36_manifest.py'
       - 'tools/prepare_android_api36_release_lab.py'
       - '.github/workflows/godot43-api36-release-lab.yml'
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: godot43-api36-release-packaging-fix
+  group: godot43-api36-release-manifest-hardening
   cancel-in-progress: true
 jobs:
   build:
-    if: github.ref == 'refs/heads/qa/godot43-api36-release-packaging-fix-20261213'
+    if: github.ref == 'refs/heads/qa/godot43-api36-release-manifest-hardening-20261213'
     runs-on: ubuntu-22.04
     timeout-minutes: 40
     steps:
@@ -33,13 +36,14 @@ jobs:
           out="$RUNNER_TEMP/api36-release-evidence"
           mkdir -p "$out"
           git rev-parse HEAD > "$out/source_commit.txt"
-          sha256sum tools/prepare_android_api36_lab.py tools/test_prepare_android_api36_lab.py tools/audit_api36_bundle_payload.py tools/test_audit_api36_bundle_payload.py tools/prepare_android_api36_release_lab.py tools/test_prepare_android_api36_release_lab.py tools/audit_android_release_imports.py tools/test_audit_android_release_imports.py tools/audit_android_release_bundle.py tools/test_audit_android_release_bundle.py tools/audit_android_full_imports.py tools/audit_android_native_symbols.py tools/audit_android_min_api_symbols.py tools/api36_release_inputs.json .github/workflows/godot43-api36-release-lab.yml export_presets.cfg > "$out/original-source.sha256"
+          sha256sum tools/prepare_android_api36_lab.py tools/test_prepare_android_api36_lab.py tools/audit_api36_bundle_payload.py tools/test_audit_api36_bundle_payload.py tools/prepare_android_api36_release_lab.py tools/test_prepare_android_api36_release_lab.py tools/audit_android_release_imports.py tools/test_audit_android_release_imports.py tools/audit_android_release_bundle.py tools/test_audit_android_release_bundle.py tools/audit_android_full_imports.py tools/audit_android_native_symbols.py tools/audit_android_min_api_symbols.py tools/api36_release_inputs.json tools/harden_android_profileable.py tools/test_harden_android_profileable.py tools/audit_api36_manifest.py .github/workflows/godot43-api36-release-lab.yml export_presets.cfg > "$out/original-source.sha256"
           python3 tools/test_prepare_android_api36_lab.py 2>&1 | tee "$out/host-tests.log"
           python3 tools/test_audit_api36_bundle_payload.py 2>&1 | tee "$out/payload-tests.log"
           python3 tools/test_prepare_android_api36_release_lab.py 2>&1 | tee "$out/release-preparation-tests.log"
           python3 tools/test_audit_android_release_imports.py 2>&1 | tee "$out/release-import-tests.log"
           python3 tools/test_audit_android_release_bundle.py 2>&1 | tee "$out/release-bundle-tests.log"
           python3 tools/test_api36_release_workflow_contract.py
+          python3 tools/test_harden_android_profileable.py 2>&1 | tee "$out/profileable-tests.log"
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           if [ ! -x "$sdkmanager" ]; then sdkmanager="$(command -v sdkmanager)"; fi
           yes | "$sdkmanager" --licenses >/dev/null || true
@@ -131,6 +135,8 @@ jobs:
           read -r native_id native_sha receipt_sha < "$input/pins.txt"
           python3 tools/audit_android_release_imports.py --native-dir "$input/native/native/arm64-v8a" --ndk "$ANDROID_HOME/ndk/28.1.13356709" --receipt "$input/native/release-native-contract.json" --receipt-sha "$receipt_sha" --commit-path "$input/native/source_commit.txt" --out "$out/release-imports.json"
           python3 tools/prepare_android_api36_release_lab.py --project "$GITHUB_WORKSPACE" --template "$input/android_source.zip" --native-dir "$input/native/native/arm64-v8a" --receipt "$input/native/release-native-contract.json" --receipt-sha "$receipt_sha" --commit-path "$input/native/source_commit.txt" --out "$out/preparation.json"
+          python3 tools/harden_android_profileable.py --manifest android/build/AndroidManifest.xml --out "$out/profileable-preparation.json"
+          cp android/build/AndroidManifest.xml "$out/lab-template-manifest.xml"
           cp export_presets.cfg "$out/lab-export-presets.cfg"
           cp android/build/config.gradle "$out/lab-config.gradle"
           cp android/build/gradle/wrapper/gradle-wrapper.properties "$out/lab-wrapper.properties"
@@ -186,6 +192,8 @@ jobs:
           "$sdk/apksigner" verify --verbose --print-certs "$apk" > "$out/apk-signature.txt"
           "$sdk/aapt" dump badging "$apk" > "$out/apk-badging.txt"
           "$sdk/aapt" dump xmltree "$apk" AndroidManifest.xml > "$out/apk-manifest.txt"
+          "$sdk/aapt" dump xmltree "$apk" res/xml/godot_provider_paths.xml > "$out/provider-tree.txt"
+          python3 tools/audit_api36_manifest.py --base "$out/bundle-manifest.xml" --pack "$out/install-time-manifest.xml" --apk-tree "$out/apk-manifest.txt" --provider-tree "$out/provider-tree.txt" --profile release-lab --out "$out/manifest-security.json"
           "$sdk/zipalign" -c -P 16 4 "$apk" > "$out/apk-zipalign.txt"
           python3 - "$out" <<'PY'
           from pathlib import Path
