@@ -90,6 +90,37 @@ jobs:
           for a,b in [('impact','impact_late'),('damage_3','damage_3_late'),('damage_4','wreck_late')]:
               assert sum(max(v)>=12 for v in ImageChops.difference(image(a),image(b)).getdata())>=35,(a,b)
           assert len({frames[f'faction_{f}'] for f in range(8)})==8
+          from itertools import combinations
+          from PIL import ImageDraw
+          factions=[image(f'faction_{f}') for f in range(8)]
+          pairs={}
+          for a,b in combinations(range(8),2):
+              count=sum(max(v)>=12 for v in ImageChops.difference(factions[a],factions[b]).getdata())
+              assert count>=35,f'factions {a}/{b}: only {count} visibly different pixels'
+              pairs[f'{a}-{b}']=count
+          r['faction_pair_changed_pixels']=pairs
+          def sheet(entries, output, cols=3):
+              tw,th=320,240
+              label_h=22
+              rows=(len(entries)+cols-1)//cols
+              canvas=Image.new('RGB',(cols*tw,rows*(th+label_h)),(25,32,40))
+              draw=ImageDraw.Draw(canvas)
+              for i,(label,im) in enumerate(entries):
+                  tile=im.copy()
+                  tile.thumbnail((tw,th),Image.Resampling.LANCZOS)
+                  x,y=(i%cols)*tw,(i//cols)*(th+label_h)
+                  canvas.paste(tile,(x+(tw-tile.width)//2,y+(th-tile.height)//2))
+                  draw.text((x+8,y+th+4),label,fill=(240,240,240))
+              canvas.save(output)
+          review=p/'review'
+          review.mkdir(exist_ok=True)
+          groups={
+              'angles':['front_quarter','rear_quarter','port','starboard','top','bottom'],
+              'actions_damage':['front_quarter','move','attack','impact','impact_late','damage_1','damage_2','damage_3','damage_3_late','damage_4','wreck_late','restored'],
+              'factions':[f'faction_{f}' for f in range(8)],
+          }
+          for name,labels in groups.items():
+              sheet([(label,image(label)) for label in labels],review/(name+'.png'),4 if name=='factions' else 3)
           studio=p/'studio'
           studio_frames={}
           for w,h in [(960,720),(530,390),(350,600)]:
@@ -105,6 +136,12 @@ jobs:
                   studio_frames[name]=hashlib.sha256(file.read_bytes()).hexdigest()
               assert sum(max(v)>=12 for v in ImageChops.difference(*rasters).getdata())>=35,(w,h)
           assert set(studio_frames)=={x.name for x in studio.glob('*.png')}
+          studio_entries=[]
+          for name in sorted(studio_frames):
+              with Image.open(studio/name) as im:
+                  studio_entries.append((name,im.convert('RGB')))
+          sheet(studio_entries,review/'studio.png')
+          r['review_png_sha256']={name:hashlib.sha256((review/name).read_bytes()).hexdigest() for name in ['angles.png','actions_damage.png','factions.png','studio.png']}
           r['studio_png_sha256']=studio_frames
           r['png_sha256']=frames
           (p/'receipt.json').write_text(json.dumps(r,indent=2)+'\n')
