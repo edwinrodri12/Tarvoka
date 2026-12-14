@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Independently replay exact archived Back-composition AAB/APK payloads.
+
+Comparisons are content hashes, not semantic equivalence of regenerated
+Godot resources, DEX, baseline profiles, signatures or runtime behavior.
+"""
+import argparse
+import hashlib
+import io
+import json
+from pathlib import Path
+import zipfile
+
+from audit_api36_bundle_payload import audit, inventory
+from audit_android_release_bundle import universal_asset_parity, PROFILE_PREFIX, PROFILE_NAMES
+from prepare_api36_release_back import compare_manifest, PATCHED, verify_back_tree
+from prepare_android_api36_lab import checked_entries, need
+
+PINS={
+    "previous":{"zip":"618d95eb0bce2ec3de73898a20d7cab0eee8c7d169958855ccb221d5d0b09862",
+                "head":"aca0065234e6157bb7e2f3067e2c7e8b034aed56",
+                "unsigned":"fee870ce551b2573796b8fcccf027835f487d911393537c8115e3e4f589b09f9",
+                "signed":"4ac73d924bdd8288aff5a05fc76c3cb8e6a54a76b30262149a8ed9f7a8944a8e",
+                "apk":"a180225939a76e40135ee64d7de0b475634a7a97f33bbcb6c9011a7030c012e2"},
+    "back":{"zip":"b54ce65f8aa4412d9431b4a5bad5c171cdcdda8eee2ccc2574cc732d6b44c93f",
+            "head":"081de3e744a595692efd05018f44920886e4c38c",
+            "unsigned":"674557819acc5e3fb68f5a4987e337ba134e5af8b7da5d38d04b315669258bc9",
+            "signed":"0096dfc56c36f69c644a3331d8a919f60c78dfd8f12370755f48eb476d26ca86",
+            "apk":"f4bb8d4309e07d7a1450604fdeb661fb7ab3d14f97b1af34808f6b4b08ab6733"}
+}
+NATIVE={"libgodot_android.so":"c2c8243baf79e1e247c004108f90372317c5e392b9d1414814b58524b3c904d0",
+        "libc++_shared.so":"77a34d3f03b17709f3f6473f37cb7795314e51fa3e5e652b5c37d53cfd05c754"}
+OUTSIDE={"base/dex/classes.dex","base/manifest/AndroidManifest.xml",*(PROFILE_PREFIX+n for n in PROFILE_NAMES)}
+GAME="installTime/assets/"
+NAMES={"unsigned":"TARVOKA-api36-release-qa-unsigned.aab","signed":"TARVOKA-api36-release-qa.aab",
+       "apk":"TARVOKA-api36-release-qa-universal.apk"}
+
+def sha(data):return hashlib.sha256(data).hexdigest()
+
+def compare(before,after):
+    need(set(before)==set(after),"Unexpected AAB path addition or removal")
+    changes=sorted(n for n in before if before[n]!=after[n])
+    outside={n for n in changes if not n.startswith(GAME)}
+    need(outside==OUTSIDE,"Unexpected external payload delta: "+repr(sorted(outside)))
+    game=[n for n in after if n.startswith(GAME)]
+    audio=[n for n in game if "/audio/" in n and n.endswith(".wav")]
+    need(audio and all(before[n]==after[n] for n in audio),"Audio changed or absent")
+    return {"paths":len(after),"game_assets":len(game),"game_assets_regenerated":len(changes)-len(outside),
+            "game_assets_byte_identical":len(game)-len(changes)+len(outside),
+            "audio_wav_paths":len(audio),"changed_non_game":{n:{"previous":before[n],"back":after[n]} for n in sorted(outside)},
+            "unchanged_non_game":len(after)-len(game)-len(outside)}
+
+def read_archive(path,role):
+    with path.open("rb") as f:need(hashlib.file_digest(f,"sha256").hexdigest()==PINS[role]["zip"],"Wrong outer archive")
+    with zipfile.ZipFile(path) as z:
+        checked_entries(z)
+        need(z.testzip() is None,"Outer CRC failure")
+        need(z.read("source_commit.txt").decode().strip()==PINS[role]["head"],"Wrong build commit")
+        data={k:z.read(n) for k,n in NAMES.items()}
+        for k,b in data.items():need(sha(b)==PINS[role][k],"Wrong nested "+k+" SHA")
+        manifest=z.read("bundle-manifest.xml")
+        if role=="back":
+            need(sha(z.read("back-bridge.java"))==PATCHED,"Wrong Java bridge")
+            verify_back_tree(z.read("apk-manifest.txt").decode())
+        for b in data.values():
+            with zipfile.ZipFile(io.BytesIO(b)) as inner:
+                checked_entries(inner);need(inner.testzip() is None,"Nested CRC failure")
+    return data,manifest
+
+def inspect(previous,back):
+    a,old_manifest=read_archive(previous,"previous")
+    b,new_manifest=read_archive(back,"back")
+    compare_manifest(old_manifest,new_manifest)
+    with zipfile.ZipFile(io.BytesIO(a["unsigned"])) as old,zipfile.ZipFile(io.BytesIO(b["unsigned"])) as new:
+        delta=compare(inventory(old),inventory(new))
+    need(delta["paths"]==1439 and delta["game_assets"]==1326 and delta["game_assets_regenerated"]==600,
+         "Unexpected exact archived counts")
+    results={}
+    for role,data in (("previous",a),("back",b)):
+        streams={k:io.BytesIO(v) for k,v in data.items()}
+        result=audit(streams["unsigned"],streams["signed"],streams["apk"],NATIVE)
+        parity=universal_asset_parity(streams["unsigned"],streams["apk"])
+        need(parity["universal_assets_verified"]==1328 and not parity["ci_receipt_present"],"Wrong universal content")
+        need(len(parity["baseline_profile_relocations"])==2,"Unexpected baseline profile relocation")
+        results[role]={"payload":result,"universal":parity}
+    return {"scope":"exact_archived_back_composition_payload_delta_only","input_pins":PINS,"delta":delta,
+            "archive_replay":results,"launcher_manifest_only_delta":True,"java_source_sha256":PATCHED,
+            "runtime_certified":False,"production_approved":False,
+            "limits":["Regenerated resources and baseline profiles are not proven semantically equivalent.",
+                      "DEX code comparison and cryptographic signature verification are separate gates."]}
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    for n in ("previous","back","out"):p.add_argument("--"+n,type=Path,required=True)
+    a=p.parse_args()
+    try:
+        result=inspect(a.previous,a.back)
+        with a.out.open("x",encoding="utf-8") as f:json.dump(result,f,indent=2);f.write("\n")
+        print("PASS exact previous/Back payload delta, signing coverage and universal profile relocation")
+    except (OSError,ValueError,KeyError,zipfile.BadZipFile) as e:p.exit(1,"Archived payload audit blocked: "+str(e)+"\n")
+if __name__=="__main__":main()
