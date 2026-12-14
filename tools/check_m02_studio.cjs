@@ -250,7 +250,7 @@ else (async()=>{
       async function audioEnd(label,audible){
         const report=await page.evaluate(()=>window.__tarvokaAudioProbe.report());
         fs.writeFileSync(path.join(out,alias+'-audio-'+label+'.json'),JSON.stringify(report,null,2));
-        audio[label]=(audible?AudioProbe.requireSignal:AudioProbe.requireQuiet)(report);
+        audio[label]=audible?AudioProbe.requireSignal(report):AudioProbe.requireQuiet(report,{requireActive:label==='move-completed'});
       }
       await audioBegin();await page.waitForTimeout(450);await audioEnd('idle',false);
       await audioBegin();
