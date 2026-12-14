@@ -919,6 +919,7 @@ func _ready() -> void:
     command_menu = CommandMenu.new()
     add_child(command_menu)
     command_menu.close_requested.connect(_close_command_menu)
+    command_menu.visibility_changed.connect(_on_safe_command_visibility)
     command_menu.save_requested.connect(func(): _save_game(); command_menu.refresh())
     command_menu.load_requested.connect(func(): _load_game(); command_menu.refresh())
     command_menu.new_battle_requested.connect(_prepare_skirmish)
@@ -1853,7 +1854,7 @@ func _battle_summary_key()->int:
 func _process(_delta: float) -> void:
     if board == null or status_label == null or unit_label == null:
         return
-    if OS.has_feature("android") and is_instance_valid(main_layout) and not main_layout.visible:
+    if OS.has_feature("android") and is_instance_valid(main_layout) and (not main_layout.visible or (is_instance_valid(command_menu) and command_menu.is_visible_in_tree())):
         _menu_safe_poll_remaining -= _delta
         if _menu_safe_poll_remaining <= 0.0:
             _menu_safe_poll_remaining = 0.25
@@ -2646,12 +2647,27 @@ func apply_safe_menu_viewport_rect(safe: Rect2) -> bool:
     _menu_safe_viewport = safe
     return _apply_cached_safe_menus()
 
+func _on_safe_command_visibility() -> void:
+    if not is_instance_valid(command_menu) or not command_menu.is_visible_in_tree():
+        return
+    _menu_safe_poll_remaining = 0.0
+    if _menu_safe_viewport.has_area():
+        call_deferred("_apply_cached_safe_menus")
+
+func _safe_content_screens() -> Array:
+    var screens: Array = _opaque_navigation_screens()
+    # Do not classify command center as an opaque navigation screen:
+    # the live tactical board and pending order authority must remain.
+    if is_instance_valid(main_layout) and main_layout.visible and is_instance_valid(command_menu):
+        screens.append(command_menu)
+    return screens
+
 func _apply_cached_safe_menus() -> bool:
     if not _menu_safe_viewport.has_area():
         return false
     var found := false
     var valid := true
-    for screen in _opaque_navigation_screens():
+    for screen in _safe_content_screens():
         if is_instance_valid(screen) and screen.is_visible_in_tree():
             found = true
             if not MenuSafeLayout.apply(screen,_menu_safe_viewport):
@@ -2663,6 +2679,8 @@ func clear_safe_menu_viewport_rect() -> void:
     for screen in _opaque_navigation_screens():
         if is_instance_valid(screen):
             MenuSafeLayout.clear(screen)
+    if is_instance_valid(command_menu):
+        MenuSafeLayout.clear(command_menu)
 
 func _sync_tactical_layout_visibility() -> void:
     if not is_instance_valid(main_layout):
