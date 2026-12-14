@@ -1,0 +1,136 @@
+"""Disposable emulator-only platform Back control. Never installs TARVOKA."""
+import json
+import re
+import struct
+import subprocess
+import time
+from pathlib import Path
+
+ROOT = Path("evidence")
+PACKAGE = "com.tarvoka.qa.edgecontrol"
+COMPONENT = PACKAGE + "/.ControlActivity"
+TAG = "TARVOKA_EDGE_CONTROL"
+SWIPE = ("2240", "540", "1940", "540", "450")
+
+def adb(*args, binary=False):
+    return subprocess.check_output(["adb", "-s", "emulator-5554", *args],
+                                   timeout=40, text=not binary)
+
+def require(ok, msg):
+    if not ok:
+        raise RuntimeError(msg)
+
+def save(name, data):
+    path = ROOT / name
+    if isinstance(data, bytes):
+        path.write_bytes(data)
+    else:
+        path.write_text(data)
+
+def screen(name):
+    data = adb("exec-out", "screencap", "-p", binary=True)
+    save(name, data)
+    require(data[:8] == b"\x89PNG\r\n\x1a\n" and
+            struct.unpack(">II", data[16:24]) == (2280, 1080),
+            "Control screen geometry differs from game trial")
+
+def focus(name):
+    w = adb("shell", "dumpsys", "window", "windows")
+    save(name, w)
+    rows = [x for x in w.splitlines() if "mCurrentFocus=" in x]
+    require(len(rows) == 1 and COMPONENT in rows[0], "Control not focused")
+    return w
+
+def right_region(w):
+    rects = set(re.findall(r"type=systemGestures frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\] visible=true[^\n]*sideHint=RIGHT\b", w))
+    require(len(rects) == 1, "Missing or ambiguous right gesture region")
+    l, t, r, b = map(int, next(iter(rects)))
+    require(0 <= l < 2240 < r == 2280 and t <= 540 < b and 1940 < l,
+            "Exact right-edge swipe not in system gesture region")
+    return [l, t, r, b]
+
+def pid():
+    s = adb("shell", "pidof", PACKAGE).strip()
+    require(re.fullmatch(r"[1-9][0-9]*", s), "Missing/ambiguous control PID")
+    return s
+
+def logs(p):
+    return adb("logcat", "-d", "--pid=" + p, "-v", "brief", "-s", TAG + ":I", "*:S")
+
+def messages(log, p):
+    prefix = re.compile(r"^I/" + TAG + r"\s*\(\s*" + p + r"\):\s*(.*)$")
+    return [m.group(1) for row in log.splitlines() if (m := prefix.fullmatch(row))]
+
+def trial(immersive):
+    name = "immersive" if immersive else "normal"
+    p = None
+    result = {"mode": name, "swipe": list(map(int, SWIPE)), "valid": False}
+    try:
+        save(name + "-launch.txt", adb("shell", "am", "start", "-W", "-S",
+             "-n", COMPONENT, "--ez", "immersive", str(immersive).lower()))
+        time.sleep(3)
+        p = pid()
+        result["pid"] = p
+        before = logs(p)
+        save(name + "-before-log.txt", before)
+        expected = "ready immersive=" + str(immersive).lower()
+        require(messages(before, p) == [expected], "Unexpected control baseline")
+        screen(name + "-before.png")
+        result["right_region"] = right_region(focus(name + "-before-window.txt"))
+        require(pid() == p, "PID changed before swipe")
+        adb("shell", "input", "touchscreen", "swipe", *SWIPE)
+        time.sleep(2)
+        after = logs(p)
+        save(name + "-after-log.txt", after)
+        screen(name + "-after.png")
+        focus(name + "-after-window.txt")
+        require(pid() == p, "PID changed after swipe")
+        all_msgs = messages(after, p)
+        require(all_msgs[:1] == [expected], "Baseline log lost")
+        observed = all_msgs[1:]
+        allowed = {"started edge=1", "started edge=0", "progress", "cancelled", "committed"}
+        require(all(x in allowed for x in observed), "Unexpected callback message")
+        result.update(valid=True, events=observed,
+                      committed=observed.count("committed"),
+                      started=sum(x.startswith("started ") for x in observed),
+                      progress=observed.count("progress"),
+                      cancelled=observed.count("cancelled"))
+    except (RuntimeError, subprocess.SubprocessError, ValueError) as e:
+        result["error"] = str(e)
+    finally:
+        try:
+            save(name + "-system-log.txt", adb("logcat", "-d", "-v", "brief"))
+        except subprocess.SubprocessError:
+            pass
+    return result
+
+def main():
+    ROOT.mkdir(exist_ok=True)
+    require(adb("shell", "getprop", "ro.kernel.qemu").strip() == "1", "Emulator required")
+    require(adb("shell", "getprop", "ro.build.version.sdk").strip() == "36", "API36 required")
+    require(adb("shell", "settings", "get", "secure", "navigation_mode").strip() == "2",
+            "Gesture navigation required")
+    save("device.txt", adb("shell", "getprop", "ro.product.cpu.abilist") +
+         adb("shell", "getconf", "PAGE_SIZE"))
+    require(not adb("shell", "pm", "path", PACKAGE).strip(), "Lab package already present")
+    save("install.txt", adb("install", "lab/control.apk"))
+    normal = trial(False)
+    immersive = trial(True)
+    # Classification is diagnostic only; never promote this to game approval.
+    if not normal["valid"] or not immersive["valid"]:
+        verdict = "INVALID_CONTROL"
+    elif normal["committed"] != 1:
+        verdict = "NORMAL_CONTROL_NOT_DELIVERED"
+    elif immersive["committed"] != 1:
+        verdict = "IMMERSIVE_CONTROL_NOT_DELIVERED"
+    else:
+        verdict = "BOTH_PLATFORM_CALLBACKS_DELIVERED"
+    receipt = {"schema": 1, "game_installed": False, "game_certified": False,
+               "hardware_certified": False, "verdict": verdict,
+               "normal": normal, "immersive": immersive}
+    save("result.json", json.dumps(receipt, indent=2) + "\n")
+    print(json.dumps(receipt, indent=2))
+    return 0 if verdict == "BOTH_PLATFORM_CALLBACKS_DELIVERED" else 1
+
+if __name__ == "__main__":
+    raise SystemExit(main())
