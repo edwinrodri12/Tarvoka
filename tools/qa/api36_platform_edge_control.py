@@ -49,6 +49,15 @@ def right_region(w):
             "Exact right-edge swipe not in system gesture region")
     return [l, t, r, b]
 
+def verify_bars(w, immersive):
+    states = {}
+    for kind in ("statusBars", "navigationBars"):
+        values = set(re.findall(r"type=" + kind + r"\b[^\n]*?visible=(true|false)\b", w))
+        require(values == {"false" if immersive else "true"},
+                "Missing, ambiguous or unexpected system bar visibility: " + kind)
+        states[kind] = next(iter(values))
+    return states
+
 def pid():
     s = adb("shell", "pidof", PACKAGE).strip()
     require(re.fullmatch(r"[1-9][0-9]*", s), "Missing/ambiguous control PID")
@@ -77,6 +86,9 @@ def trial(immersive):
         require(messages(before, p) == [expected], "Unexpected control baseline")
         screen(name + "-before.png")
         result["right_region"] = right_region(focus(name + "-before-window.txt"))
+        displays = adb("shell", "dumpsys", "window", "displays")
+        save(name + "-before-displays.txt", displays)
+        result["bars"] = verify_bars(displays, immersive)
         require(pid() == p, "PID changed before swipe")
         adb("shell", "input", "touchscreen", "swipe", *SWIPE)
         time.sleep(2)
