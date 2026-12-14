@@ -112,25 +112,29 @@ static func _triangle(surface: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,na: 
         nc=swap
     if tinted:
         var uv: Array[Vector2]=[_hull_uv(a),_hull_uv(b),_hull_uv(c)]
-        var low: float=minf(uv[0].y,minf(uv[1].y,uv[2].y))
-        var high: float=maxf(uv[0].y,maxf(uv[1].y,uv[2].y))
-        if high-low>0.5:
-            for i in range(uv.size()):
-                if uv[i].y<0.5:
-                    uv[i].y+=1.0
-        # Cap centers have undefined azimuth. Give them the midpoint of
-        # their two rim vertices so the tiny closing triangles stay local.
         var vertices: Array[Vector3]=[a,b,c]
+        var pole: int=-1
         for i in range(3):
             if absf(vertices[i].x)<0.00001 and absf(vertices[i].y-0.32)<0.00001:
-                var p: float=uv[(i+1)%3].y
-                var q: float=uv[(i+2)%3].y
-                if absf(p-q)>0.5:
-                    if p<q:
-                        p+=1.0
-                    else:
-                        q+=1.0
-                uv[i].y=(p+q)*0.5
+                pole=i
+        # Unwrap only defined rim azimuths. A cap center must never
+        # participate in detecting a seam, even at Float32 roundoff.
+        if pole>=0:
+            var j: int=(pole+1)%3
+            var k: int=(pole+2)%3
+            if absf(uv[j].y-uv[k].y)>0.5:
+                if uv[j].y<uv[k].y:
+                    uv[j].y+=1.0
+                else:
+                    uv[k].y+=1.0
+            uv[pole].y=(uv[j].y+uv[k].y)*0.5
+        else:
+            var low: float=minf(uv[0].y,minf(uv[1].y,uv[2].y))
+            var high: float=maxf(uv[0].y,maxf(uv[1].y,uv[2].y))
+            if high-low>0.5:
+                for i in range(uv.size()):
+                    if uv[i].y<0.5:
+                        uv[i].y+=1.0
         for i in range(3):
             surface.set_uv(uv[i])
             surface.set_color(_hull_tint(vertices[i]))
