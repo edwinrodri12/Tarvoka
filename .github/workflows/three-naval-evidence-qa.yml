@@ -1,6 +1,6 @@
 name: TARVOKA independent V158 four-naval artifact audit
-# Start only after both immutable QA runs are successful. A later update to the
-# existing M06 ledger triggers this check; no runner is held waiting for exports.
+# Both pinned preview and roundtrip runs are now successful. Always execute
+# the full audit after fixtures; verify exact source/run identity before download.
 on:
   push:
     branches: [qa/m06-v158-triple-naval-reconciliation-20261214]
@@ -53,7 +53,6 @@ jobs:
           retention-days: 14
   audit:
     needs: fixture
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.modified, 'docs/M06_SUBMARINE_ART_V1.md')
     runs-on: ubuntu-latest
     timeout-minutes: 12
     env:
