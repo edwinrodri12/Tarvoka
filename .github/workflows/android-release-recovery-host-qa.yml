@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Test process-loss safety and independent archive proof
+      - name: Test corrected exit-reason parser and independent recovery archive proof
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
