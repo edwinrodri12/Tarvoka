@@ -1,0 +1,203 @@
+name: TARVOKA isolated Android studio boundary V2
+
+on:
+  push:
+    branches: [qa/android-studio-boundary-v2-20261213]
+
+permissions:
+  contents: read
+
+jobs:
+  export-android-debug:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    env:
+      GODOT_VERSION: "4.3"
+      GODOT_STATUS: "stable"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Independently review source references before exporting
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin ed42ec043c847ba549457c1f63a0393458eef3be
+          git show FETCH_HEAD:tools/audit_offline_source_capabilities.py > "$RUNNER_TEMP/studio-review.py"
+          test "$(git hash-object "$RUNNER_TEMP/studio-review.py")" = 68257d1b805885e52306c28c4ecddfe93d9a2136
+          python3 "$RUNNER_TEMP/studio-review.py" --project . --out "$RUNNER_TEMP/studio-boundary-review.json"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          data = json.loads((Path(os.environ["RUNNER_TEMP"])/"studio-boundary-review.json").read_text())
+          review = data["preview_exclusion_review"]
+          expected = ["scripts/ui/M03StudioControlsV1.gd","scripts/ui/M03StudioFrameV1.gd","scripts/ui/M07StudioControlsV1.gd","scripts/ui/M07StudioFrameV16.gd","scripts/ui/G13InspectionStudio.gd","scripts/ui/AttackHelicopterNightStudioV144.gd"]
+          if not data["complete_scan"] or not review["all_text_reference_checks_clear"] or review["unparsed_binary_resource_paths"]:
+              raise SystemExit("Unresolved source references")
+          if sorted(x["path"] for x in review["candidates"]) != sorted(expected):
+              raise SystemExit("Unexpected exclusion candidates")
+          print("PASS exact six preview candidates; actual export required")
+          PY
+
+      - name: Verify public Android identity parser fixtures
+        run: python3 tools/test_verify_android_debug_identity.py
+
+      - name: Verify Android native ELF parser fixtures
+        run: python3 tools/test_verify_android_native_elf.py
+
+      - name: Verify playable resource audit fixtures
+        run: python3 tools/test_audit_android_studio_boundary.py
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Ensure Android SDK tools are present
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "ANDROID_HOME=${ANDROID_HOME}"
+          test -d "${ANDROID_HOME}"
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(command -v sdkmanager)"
+          fi
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          test -f "${ANDROID_HOME}/platforms/android-34/android.jar"
+          test -x "${ANDROID_HOME}/build-tools/34.0.0/apksigner"
+
+      - name: Download official Godot 4.3 and matching export templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="https://github.com/godotengine/godot/releases/download/4.3-stable"
+          curl -fL --retry 3 "$BASE/Godot_v4.3-stable_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --version
+          curl -fL --retry 3 "$BASE/Godot_v4.3-stable_export_templates.tpz" -o /tmp/godot-templates.tpz
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable"
+          mkdir -p /tmp/godot-template-extract
+          unzip -q /tmp/godot-templates.tpz -d /tmp/godot-template-extract
+          cp /tmp/godot-template-extract/templates/android_debug.apk "$HOME/.local/share/godot/export_templates/4.3.stable/"
+          cp /tmp/godot-template-extract/templates/android_release.apk "$HOME/.local/share/godot/export_templates/4.3.stable/"
+          printf '%s\n' '4.3.stable' > "$HOME/.local/share/godot/export_templates/4.3.stable/version.txt"
+
+      - name: Prepare disposable debug key only
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          keytool -genkeypair -keystore /tmp/tarvoka-debug.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 1000 -storepass android -keypass android -dname "CN=Android Debug,O=TARVOKA QA,C=US" >/dev/null 2>&1
+          keytool -exportcert -keystore /tmp/tarvoka-debug.keystore -alias androiddebugkey -storepass android -file /tmp/tarvoka-prepared-cert.der >/dev/null 2>&1
+          echo "TARVOKA_SIGNING_MODE=ephemeral" >> "$GITHUB_ENV"
+
+      - name: Generate production sprite atlas (32 roles x 4 poses)
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tools/export_unit_atlas.gd
+          test -s assets/generated/tarvoka_units_32x4.png
+          test -s assets/generated/tarvoka_units_32x4.json
+
+      - name: Import and export debug APK with Godot
+        shell: bash
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/tarvoka-debug.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          git rev-parse HEAD
+          timeout 300s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/tarvoka-android-import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/tarvoka-android-import.log; then exit 1; fi
+          timeout 300s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --export-debug Android build/TARVOKA-debug.apk 2>&1 | tee /tmp/tarvoka-android-export.log
+          if grep -E 'ERROR:|Assertion failed|Parse Error:|Failed to convert resized icon' /tmp/tarvoka-android-export.log; then exit 1; fi
+          test -s build/TARVOKA-debug.apk
+          file build/TARVOKA-debug.apk
+          sha256sum build/TARVOKA-debug.apk
+
+      - name: Verify actual APK launcher identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 60s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_android_debug_launcher.gd 2>&1 | tee /tmp/tarvoka-android-icon.log
+          if grep -E 'ERROR:|Assertion failed|Parse Error:|Loaded resource as image file' /tmp/tarvoka-android-icon.log; then exit 1; fi
+          grep -Fxq 'PASS Android debug launcher: 12 packaged PNGs, six densities and exact approved-emblem pixels' /tmp/tarvoka-android-icon.log
+
+      - name: Verify APK is signed
+        shell: bash
+        run: |
+          set -euo pipefail
+          "${ANDROID_HOME}/build-tools/34.0.0/apksigner" verify --verbose build/TARVOKA-debug.apk
+          unzip -tq build/TARVOKA-debug.apk > /dev/null
+          # Fail closed if export silently changes to a non-ARM64 package.
+          unzip -Z1 build/TARVOKA-debug.apk | grep -Eq "^lib/arm64-v8a/[^/]+\\.so$"
+          # Record all APK signer fingerprint rows, never key material or signer names.
+          # The receipt validator rejects extra signers instead of hiding them.
+          "${ANDROID_HOME}/build-tools/34.0.0/apksigner" verify --print-certs build/TARVOKA-debug.apk | grep -E "^Signer #[0-9]+ certificate SHA-256 digest:" | tee /tmp/tarvoka-cert.txt
+          echo "Debug signing identity mode: ${TARVOKA_SIGNING_MODE}"
+
+      - name: Verify real APK native ELF headers
+        run: python3 tools/verify_android_native_elf.py build/TARVOKA-debug.apk
+
+      - name: Audit actual playable APK resource boundary
+        run: python3 tools/audit_android_studio_boundary.py build/TARVOKA-debug.apk --apk
+
+      - name: Verify manifest identity and create public build receipt
+        shell: bash
+        run: |
+          set -euo pipefail
+          "${ANDROID_HOME}/build-tools/34.0.0/aapt" dump badging build/TARVOKA-debug.apk > /tmp/tarvoka-badging.txt
+          "${ANDROID_HOME}/build-tools/34.0.0/aapt" dump xmltree build/TARVOKA-debug.apk AndroidManifest.xml > /tmp/tarvoka-xmltree.txt
+          python3 tools/verify_android_debug_identity.py \
+            --apk build/TARVOKA-debug.apk --preset export_presets.cfg \
+            --badging /tmp/tarvoka-badging.txt --xmltree /tmp/tarvoka-xmltree.txt \
+            --certificate /tmp/tarvoka-cert.txt \
+            --expected-certificate-der /tmp/tarvoka-prepared-cert.der --output build/TARVOKA-debug.identity.json
+          test -s build/TARVOKA-debug.identity.json
+
+      - name: Upload source review receipt
+        uses: actions/upload-artifact@v4
+        with:
+          name: studio-boundary-source-review
+          path: ${{ runner.temp }}/studio-boundary-review.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TARVOKA-Android-debug-arm64
+          path: build/TARVOKA-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload public APK build identity
+        uses: actions/upload-artifact@v4
+        with:
+          name: TARVOKA-Android-debug-identity
+          path: build/TARVOKA-debug.identity.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload reusable sprite atlas and frame manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: TARVOKA-Sprites-32-units-4-states
+          path: |
+            assets/generated/tarvoka_units_32x4.png
+            assets/generated/tarvoka_units_32x4.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Erase debug keystore from runner
+        if: always()
+        shell: bash
+        run: |
+          rm -f /tmp/tarvoka-debug.keystore /tmp/tarvoka-prepared-cert.der

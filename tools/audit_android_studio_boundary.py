@@ -5,6 +5,12 @@ import zipfile
 from pathlib import PurePosixPath
 
 STUDIO_SOURCES = {
+    "M03StudioControlsV1",
+    "M03StudioFrameV1",
+    "M07StudioControlsV1",
+    "M07StudioFrameV16",
+    "G13InspectionStudio",
+    "AttackHelicopterNightStudioV144",
     "CombinedArtStudioWeb", "UnitArtStudioWeb", "BastionStudioAdapter",
     "Headquarters3D", "HeadquartersProductionV13", "HeadquartersSpriteStudioV16",
     "HeadquartersCityBatch3D", "HeadquartersEmblems3D", "HeadquartersFinish3D",
