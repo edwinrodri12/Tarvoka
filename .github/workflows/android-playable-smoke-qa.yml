@@ -73,6 +73,7 @@ on:
     branches: ['audio/sfx-m02-integration-20261213']
     paths:
       - '.github/workflows/android-playable-smoke-qa.yml'
+      - 'scripts/audio/SfxMixerV1.gd'
   workflow_dispatch:
 permissions:
   contents: read
