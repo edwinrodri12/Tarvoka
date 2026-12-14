@@ -1,0 +1,91 @@
+name: TARVOKA exact safe-content battle entry calibration
+on:
+  push:
+    branches: ['qa/api36-safe-content-battle-entry-20261214']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  entry:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: f6a2745f1fee8a1300eb21067c293535a59fa144
+          path: candidate
+          persist-credentials: false
+      - name: Pin existing APK and actual corrected home; exercise anchor rejection
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/safe_battle lifecycle-input
+          fetch() {
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$1/zip" -o "$RUNNER_TEMP/$2.zip"
+            printf '%s  %s\n' "$3" "$RUNNER_TEMP/$2.zip" | sha256sum -c -
+            unzip -tq "$RUNNER_TEMP/$2.zip"
+          }
+          fetch 16792945973 safe-apk 4d48e1726b64c7b96207e99faa917303649b9f7e35cf884f6d16a8308468447d
+          fetch 16792527895 safe-geometry 1e0d807ec2217356810719ab1c90c7a6da4f5f9288439762f89d08f16b1f92f1
+          unzip -q "$RUNNER_TEMP/safe-apk.zip" -d lifecycle-input
+          (cd lifecycle-input && sha256sum -c apk.sha256 && sha256sum -c battle-reference.sha256 && sha256sum -c pending-reference.sha256)
+          test "$(cat lifecycle-input/source_commit.txt)" = f6a2745f1fee8a1300eb21067c293535a59fa144
+          python3 candidate/tools/qa/android_source_manifest.py verify lifecycle-input/main-source.sha256 --root candidate
+          git diff --name-only f6a2745f1fee8a1300eb21067c293535a59fa144 HEAD > artifacts/safe_battle/harness-delta.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          actual=set(Path("artifacts/safe_battle/harness-delta.txt").read_text().splitlines())
+          assert actual=={"tools/qa/android_safe_content_battle_entry.py",".github/workflows/api36-safe-content-battle-entry.yml"},actual
+          PY
+          cp lifecycle-input/{source_commit.txt,main-source.sha256,apk.sha256,battle-reference.sha256} artifacts/safe_battle/
+          git rev-parse HEAD > artifacts/safe_battle/harness-commit.txt
+          sha256sum tools/qa/android_safe_content_battle_entry.py > artifacts/safe_battle/harness.sha256
+          python3 -m pip install Pillow==11.3.0
+          python3 -m py_compile tools/qa/android_safe_content_battle_entry.py
+          PYTHONPATH=tools/qa python3 - "$RUNNER_TEMP/safe-geometry.zip" <<'PY' | tee artifacts/safe_battle/anchor-tests.txt
+          import io,sys,zipfile
+          from PIL import Image
+          import android_safe_content_battle_entry as a
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              raw=z.read("android/initial.png")
+              assert a.home_anchor(raw,1014,[2107,72])["outline_clearance_px"]==53
+              assert a.home_anchor(z.read("android/resume.png"),1014,[2107,72])["rgb_sha256"]==a.HOME_RGB
+          def reject(name,fn):
+              try:fn()
+              except ValueError as e:print("PASS reject",name,str(e))
+              else:raise AssertionError(name)
+          reject("old coordinate",lambda:a.home_anchor(raw,1014,[2096,76]))
+          reject("wrong bar",lambda:a.home_anchor(raw,1000,[2107,72]))
+          im=Image.open(io.BytesIO(raw)).convert("RGB")
+          im.putpixel((2107,72),(0,0,0))
+          buf=io.BytesIO();im.save(buf,format="PNG")
+          reject("changed home",lambda:a.home_anchor(buf.getvalue(),1014,[2107,72]))
+          print("PASS exact corrected home anchor; no tactical coordinates")
+          PY
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - name: One measured Continue action, capture real battle and same-process resume
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: python3 tools/qa/android_safe_content_battle_entry.py lifecycle-input/TARVOKA-playable-emulator-qa.apk lifecycle-input/battle-reference.json artifacts/safe_battle/android
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api36-safe-content-battle-calibration
+          path: artifacts/safe_battle/
+          if-no-files-found: error
+          retention-days: 14
