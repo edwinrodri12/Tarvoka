@@ -1,7 +1,7 @@
-name: TARVOKA exact archived ARM64 Back payload and decoded audio PCM
+name: TARVOKA exact archived ARM64 Godot export equivalence
 on:
   push:
-    branches: ['audit/api36-back-payload-pcm-replay-20261214']
+    branches: ['audit/api36-back-export-equivalence-20261214']
 permissions:
   contents: read
   actions: read
@@ -25,6 +25,7 @@ jobs:
           git rev-parse HEAD > evidence/source_commit.txt
           python3 -m py_compile tools/audit_api36_back_payload_delta.py tools/audit_android_audio_package.py
           python3 tools/test_audit_api36_back_payload_delta.py 2>&1 | tee evidence/tests.log
+          python3 tools/test_audit_api36_godot_export_equivalence.py 2>&1 | tee evidence/export-tests.log
           for row in 'previous 16717013273' 'back 16718830134'; do
             read -r name id <<< "$row"
             curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$RUNNER_TEMP/$name.zip"
@@ -41,10 +42,19 @@ jobs:
           assert result["runtime_certified"] is False and result["production_approved"] is False
           print("PASS decoded PCM and exact identifier-only serialization parity in final receipt")
           PY
-          sha256sum tools/audit_api36_back_payload_delta.py tools/test_audit_api36_back_payload_delta.py tools/audit_android_audio_package.py .github/workflows/api36-back-payload-replay.yml tools/audit_api36_bundle_payload.py tools/audit_android_release_bundle.py tools/prepare_api36_release_back.py tools/prepare_android_api36_x86.py tools/prepare_android_api36_lab.py > evidence/source.sha256
+          python3 tools/audit_api36_godot_export_equivalence.py --previous "$RUNNER_TEMP/previous.zip" --back "$RUNNER_TEMP/back.zip" --out evidence/export-equivalence.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          r=json.loads(Path("evidence/export-equivalence.json").read_text())
+          assert (r["game_assets"],r["classified_regenerated_assets"],r["unchanged_game_assets"])==(1326,600,726)
+          assert (r["gdc_total"],r["gdc_regenerated"],r["scene_count"],r["imports"],r["uid_cache_entries"],r["sample_count"])==(582,509,52,26,26,12)
+          assert r["unclassified_game_asset_changes"]==0 and r["runtime_certified"] is False and r["production_approved"] is False
+          PY
+          sha256sum tools/audit_api36_godot_export_equivalence.py tools/test_audit_api36_godot_export_equivalence.py tools/audit_api36_back_payload_delta.py tools/test_audit_api36_back_payload_delta.py tools/audit_android_audio_package.py .github/workflows/api36-back-payload-replay.yml tools/audit_api36_bundle_payload.py tools/audit_android_release_bundle.py tools/prepare_api36_release_back.py tools/prepare_android_api36_x86.py tools/prepare_android_api36_lab.py > evidence/source.sha256
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: api36-exact-back-payload-replay
+          name: api36-exact-godot-export-equivalence
           path: evidence/
           retention-days: 14
