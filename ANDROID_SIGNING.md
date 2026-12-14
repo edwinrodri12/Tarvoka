@@ -767,3 +767,8 @@ uses exact dd90a7a9 checkout and exported x86_64 APK, exact certified
 battle reference from 49076426022, API33 normal-network emulator.
 Run 49130007259 queued. No repeated export, no production migration
 or API36/physical device claim. Production stays Godot 4.3.
+
+
+### Official Godot 4.6.3 historical battle Android runtime PASS — 13 December 2026 EST
+
+Previously queued historical API33 normal-network emulator run49130007259/job151130643066 completed SUCCESS. Actual artifact16684166460 SHA8da60905b0f4deaf3f1c87f75a25367183baed51e5ef20acb88cb2ba1c825ff6, 153 entries CRC intact independently downloaded. Original x86 APK53c5f4d2d75da999de6b126393ec50cf03c1b9dff9cca451e6f0e7a858610d57, original PID5048, cold7403. Local verification of all 50 focus hash receipts and ten save/checkpoint hashes against actual bytes passed. Historical classic tactical battle preserved original save hashes. This is not current main, not API36, not genuine 16KiB runtime, no physical device or broad engine migration certification. Separately experimental Godot4.3 native backport passed genuine API36 x86_64 16KiB battle in run49210264249; 4KiB variants both failed resume with EGL_BAD_SURFACE. Keep stock 4.3 production, consider controlled API36 4.6.3 trial only with verified exact inputs and explicit comparison. No engine decision based on single historical scenario.
