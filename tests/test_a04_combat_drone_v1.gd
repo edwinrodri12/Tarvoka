@@ -112,7 +112,7 @@ func _run()->void:
                 check(shell.albedo_texture!=null,"hero atlas")
                 if atlas==null:
                     atlas=shell.albedo_texture
-                    check(atlas.get_size()==Vector2i(256,256) and atlas.get_image().has_mipmaps(),"bounded mipmapped atlas")
+                    check(atlas.get_width()==256 and atlas.get_height()==256 and atlas.get_image().has_mipmaps(),"bounded mipmapped atlas")
                 check(shell.albedo_texture==atlas,"one shared hero atlas")
             else:
                 check(shell.albedo_texture==null,"no tactical texture")

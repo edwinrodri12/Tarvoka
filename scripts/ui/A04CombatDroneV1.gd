@@ -47,13 +47,16 @@ static func _mat(color:Color,metal:float,rough:float)->StandardMaterial3D:
 
 # Use Godot's clockwise front winding with an explicitly outward normal.
 static func _tri(t:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,outward:Vector3,
-        normals:Array[Vector3]=[],uvs:Array[Vector2]=[])->void:
+        normals:Array=[],uvs:Array=[])->void:
     var normal:Vector3=(b-a).cross(c-a).normalized()
     var reverse:bool=normal.dot(outward)>0.0
     if not reverse:
         normal=-normal
     var points:Array[Vector3]=[a,b,c]
-    var order:Array[int]=[0,2,1] if reverse else [0,1,2]
+    var order:Array[int]=[0,1,2]
+    if reverse:
+        order[1]=2
+        order[2]=1
     for index in order:
         t.set_normal(normals[index] if normals.size()==3 else normal)
         t.set_uv(uvs[index] if uvs.size()==3 else Vector2(0.5,0.5))
