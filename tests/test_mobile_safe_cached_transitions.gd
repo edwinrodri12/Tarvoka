@@ -25,7 +25,7 @@ func _style(screen: Control, safe: Rect2, viewport: Rect2, original: StyleBox) -
     for side in [SIDE_LEFT,SIDE_TOP,SIDE_RIGHT,SIDE_BOTTOM]:
         assert(is_equal_approx(style.get_margin(side),original.get_margin(side)+extra[side]),"Duplicated or stale safe margin")
 
-func _dialog(dialog: Window,safe: Rect2) -> void:
+func _dialog(dialog: ConfirmationDialog,safe: Rect2) -> void:
     assert(dialog.visible and dialog.is_embedded())
     var title: int=0 if dialog.borderless else maxi(0,dialog.get_theme_constant("title_height"))
     var outer:=Rect2(Vector2(dialog.position)-Vector2(8,8+title),Vector2(dialog.size)+Vector2(16,16+title))
