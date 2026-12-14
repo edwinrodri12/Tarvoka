@@ -238,18 +238,38 @@ def terminal_receipt(root):
     return {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in TERMINAL_FILES}
 
 
-def run(apk, reference, out, network_mode="normal"):
+def physical_point(name,point,expected_sdk="33"):
+    if expected_sdk=="36":
+        from android_unified_active_visual import POINTS as safe_points
+        return tuple(safe_points[name])
+    require(expected_sdk=="33","Unexpected QA SDK")
+    return ANDROID_2D_MENU if name=="menu_after_first" else (round(2280*point[0]),round(1080*point[1]))
+
+
+def run(apk, reference, out, network_mode="normal", *, expected_sdk="33", visual_guard=None):
+    require(expected_sdk in ("33","36") and (visual_guard is not None)==(expected_sdk=="36"),"Exact API36 visual opt-in required")
+    if expected_sdk=="36":
+        from android_unified_active_visual import APK, REF
+        require(hashlib.sha256(apk.read_bytes()).hexdigest()==APK,"Wrong exact unified APK")
+        require(hashlib.sha256(reference.read_bytes()).hexdigest()==REF,"Wrong unchanged battle reference")
     require(network_mode in ("normal", "offline"), "Invalid battle network mode")
     ref = load_reference(reference)
     require(not out.exists(), "Refusing existing active-battle evidence directory")
     out.mkdir(parents=True, exist_ok=False)
+    if visual_guard is not None:
+        visual_dir=out.parent/"visual-dispatch"
+        visual_dir.mkdir(exist_ok=False)
     qemu = [string("shell", "getprop", p) for p in ("ro.kernel.qemu","ro.boot.qemu")]
     abis = string("shell", "getprop", "ro.product.cpu.abilist")
     sdk = string("shell", "getprop", "ro.build.version.sdk")
     (out / "device-qemu.txt").write_text("\n".join(qemu))
     (out / "device-abis.txt").write_text(abis)
     (out / "device-sdk.txt").write_text(sdk)
-    require("1" in qemu and "x86_64" in abis.split(",") and sdk == "33", "Refusing non-QA emulator")
+    require("1" in qemu and "x86_64" in abis.split(",") and sdk == expected_sdk, "Refusing non-QA emulator")
+    if expected_sdk=="36":
+        mode=string("shell","settings","get","secure","navigation_mode")
+        (out/"navigation-mode.txt").write_text(mode+"\n")
+        require(mode=="2","Refusing non-gesture navigation mode")
     initial_packages = string("shell", "pm", "list", "packages", PKG)
     (out / "initial-packages.txt").write_text(initial_packages)
     require("package:" + PKG not in initial_packages.splitlines(), "Refusing existing package")
@@ -261,11 +281,12 @@ def run(apk, reference, out, network_mode="normal"):
                            "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", PKG).splitlines()[-1]
         (out / "launcher.txt").write_text(component)
         require(component.startswith(PKG + "/"), "Launcher mismatch")
-        adb("shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
+        if expected_sdk=="33":
+            adb("shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
         network = NetworkProof(out, network_mode, string, adb, time.sleep)
         network.start()
         adb("logcat", "-c")
-        startup = startup_proof.settle_install(out,PKG,adb,string,time.sleep)
+        startup = startup_proof.settle_install(out,PKG,adb,string,time.sleep,expected_sdk)
         def launch(stage):
             if stage != "initial": network.check("before-launch-" + stage)
             raw=string("shell", "am", "start", "-W", "-n", component)
@@ -286,19 +307,31 @@ def run(apk, reference, out, network_mode="normal"):
             return raw
         def tap(name, expected):
             network.check("before-tap-" + name)
-            focus(expected, out / f"focus-tap-{name}-before.json")
+            before=focus(expected, out / f"focus-tap-{name}-before.json")
             x,y = ref["points"][name]
-            physical = ANDROID_2D_MENU if name == "menu_after_first" else (round(2280*x), round(1080*y))
+            physical = physical_point(name,(x,y),expected_sdk)
             # Desktop has an extra camera mode control. The archived real
             # Android 2D HUD shows menu as the rightmost top button.
-            (out / (name + "-before-tap.png")).write_bytes(adb("exec-out", "screencap", "-p"))
+            raw=adb("exec-out","screencap","-p")
+            (out / (name + "-before-tap.png")).write_bytes(raw)
+            if visual_guard is not None:
+                dispatch=focus(expected)
+                evidence=visual_dir/(name+"-focus.json")
+                focus_proof.save(evidence,dispatch,expected,PKG)
+                verified=visual_guard.inspect(name,raw,dispatch["windows"],list(physical))
+                import android_nav_visible_guard as nav
+                require(nav.check(before["windows"],{"physical":list(physical)})==verified["bars"],"Pre-dispatch navigation changed")
+                require(foreground_component(before["activities"],before["windows"])==foreground_component(dispatch["activities"],dispatch["windows"])==component,"Pre-dispatch activity changed")
+                (visual_dir/(name+"-dispatch.json")).write_text(json.dumps({"visual":verified,"dispatch_focus_sha256":hashlib.sha256(evidence.read_bytes()).hexdigest()},indent=2))
             (out / (name + "-tap.json")).write_text(json.dumps({"control": name,
                 "desktop_normalized": [x,y], "physical": list(physical), "pid": expected}))
             require(pid() == expected, "Process changed immediately before battle input")
             adb("shell", "input", "tap", *map(str,physical))
             time.sleep(2)
             (out / (name + "-after-tap.png")).write_bytes(adb("exec-out", "screencap", "-p"))
-            focus(expected, out / f"focus-tap-{name}-after.json")
+            after=focus(expected, out / f"focus-tap-{name}-after.json")
+            if visual_guard is not None:
+                require(nav.check(after["windows"],{"physical":list(physical)})==verified["bars"],"Post-dispatch navigation changed")
             network.check("after-tap-" + name)
         checkpoints = {}
         def preserve(name, slot, expected, failure):
@@ -393,9 +426,15 @@ def main():
     p.add_argument("reference", type=Path)
     p.add_argument("out", type=Path)
     p.add_argument("--network-mode", choices=("normal", "offline"), default="normal")
+    p.add_argument("--expected-sdk", choices=("33","36"),default="33")
+    p.add_argument("--visual-archives",nargs=3,type=Path,metavar=("UNIFIED","HISTORY","ORIGINAL"))
     args = p.parse_args()
     try:
-        run(args.apk, args.reference, args.out, args.network_mode)
+        guard=None
+        if args.visual_archives:
+            from android_unified_active_visual import Guard
+            guard=Guard(*args.visual_archives)
+        run(args.apk, args.reference, args.out, args.network_mode,expected_sdk=args.expected_sdk,visual_guard=guard)
     except (ValueError, OSError, RuntimeError, subprocess.SubprocessError, KeyError, TypeError) as exc:
         p.exit(1, "Android active battle QA failed: " + str(exc) + "\n")
 
