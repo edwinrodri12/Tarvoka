@@ -1,15 +1,16 @@
-name: TARVOKA exact SFX plus music compatibility diagnostic
+name: TARVOKA unified four-field live audio reference
 on:
   push:
-    branches: ['qa/sfx-joint-transaction-20261214']
+    branches: ['qa/sfx-unified-live-mix-20261214']
     paths:
       - 'tests/test_sfx_music_joint_contract.gd'
       - 'tools/patch_joint_audio_contract.py'
+      - 'scripts/audio/AudioPreferencesV2.gd'
       - '.github/workflows/sfx-music-joint-contract.yml'
 permissions:
   contents: read
 concurrency:
-  group: tarvoka-joint-audio-transaction
+  group: tarvoka-unified-live-mix
   cancel-in-progress: false
 jobs:
   joint:
@@ -18,7 +19,7 @@ jobs:
     env:
       LIBGL_ALWAYS_SOFTWARE: '1'
       MUSIC_SOURCE: '178135f3d583a4ee2fd8af66cc1629b800cc222e'
-      SFX_SOURCE: 'c81230902afa67f40d55a4e1535d8f104c9cc7f4'
+      SFX_SOURCE: '8e5366e8ee8a6bb8ca5c829dd505d44f86112f3c'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,6 +50,9 @@ jobs:
             cp "music-source/scripts/audio/$f.gd" "$p/scripts/audio/$f.gd"
             cmp "music-source/scripts/audio/$f.gd" "$p/scripts/audio/$f.gd"
           done
+          test "$(git hash-object scripts/audio/AudioPreferencesV2.gd)" = 84df9a8bd605b70763f61afe728ce857ccee38c0
+          cp scripts/audio/AudioPreferencesV2.gd "$p/scripts/audio/"
+          cmp scripts/audio/AudioPreferencesV2.gd "$p/scripts/audio/AudioPreferencesV2.gd"
           cp -r music-source/assets/audio/v1 "$p/assets/audio/"
           diff -qr music-source/assets/audio/v1 "$p/assets/audio/v1"
           cp tools/bake_sfx_bank.gd "$p/tools/"
@@ -91,7 +95,7 @@ jobs:
           p=Path(os.environ['RUNNER_TEMP'])/'joint-audio/receipts'
           m=json.loads((p/'joint.json').read_text())
           assert m['failures']==0
-          expected=['idle','music_only','music_and_combat','stress_menu','stress_battle','stress_campaign','failed_profile_retains_mix','profile_retry_silent','candidate_master_zero','music_effects_zero','candidate_effects_zero','ambience_independent','ambience_master_zero','restore_no_stale','fresh_after_restore','both_systems_muted']
+          expected=['idle','music_only','music_and_combat','stress_menu','stress_battle','stress_campaign','failed_profile_retains_mix','profile_retry_silent','candidate_master_zero','music_effects_zero','candidate_effects_zero','ambience_independent','ambience_master_zero','restore_no_stale','fresh_after_restore','both_systems_muted','unified_recreated_silent']
           assert [x['name'] for x in m['windows']]==expected
           defects=[]
           for row in m['windows']:
@@ -108,7 +112,7 @@ jobs:
               assert over==row['overrange']
               assert row['quiet']==(peak<=.0001)
               row['sha256']=hashlib.sha256(raw).hexdigest()
-              if row['expected_quiet'] and peak>.0001: defects.append(row['name']+': residual signal')
+              if row['expected_quiet'] and peak!=0.0: defects.append(row['name']+': residual signal')
               if not row['expected_quiet'] and peak<.01: defects.append(row['name']+': missing signal')
               if over: defects.append(row['name']+': overrange')
           result={'status':'FAIL_COMPATIBILITY' if defects else 'PASS_COMPATIBILITY','capture_integrity':'PASS','defects':defects,'windows':m['windows'],'routes':m['routes']}
