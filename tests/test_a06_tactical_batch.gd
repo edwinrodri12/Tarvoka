@@ -24,19 +24,62 @@ func inventory(actor:Node3D)->Dictionary:
         var id:int=material.get_instance_id()
         var tr:Transform3D=inverse*p.global_transform
         if not result.has(id):result[id]=[]
-        for v in p.mesh.get_faces():
-            var w:Vector3=tr*v
-            result[id].append(Vector3i(roundi(w.x*10000),roundi(w.y*10000),roundi(w.z*10000)))
-    for id in result:result[id].sort_custom(func(a:Vector3i,b:Vector3i)->bool:return a.x<b.x if a.x!=b.x else (a.y<b.y if a.y!=b.y else a.z<b.z))
+        var faces:PackedVector3Array=p.mesh.get_faces()
+        for i in range(0,faces.size(),3):
+            result[id].append(PackedVector3Array([tr*faces[i],tr*faces[i+1],tr*faces[i+2]]))
     return result
+func triangle_key(tri:PackedVector3Array)->Vector3i:
+    var c:Vector3=(tri[0]+tri[1]+tri[2])/3.0
+    return Vector3i(roundi(c.x*10000),roundi(c.y*10000),roundi(c.z*10000))
+func same_triangle(a:PackedVector3Array,b:PackedVector3Array)->bool:
+    for shift in range(3):
+        var matched:bool=true
+        for i in range(3):
+            if a[i].distance_squared_to(b[(i+shift)%3])>0.00000001:
+                matched=false
+                break
+        if matched:return true
+    return false
+func consume_triangle(tri:PackedVector3Array,buckets:Dictionary)->bool:
+    var key:=triangle_key(tri)
+    for x in range(-1,2):
+        for y in range(-1,2):
+            for z in range(-1,2):
+                var near_key:=key+Vector3i(x,y,z)
+                if not buckets.has(near_key):continue
+                var candidates:Array=buckets[near_key]
+                for i in range(candidates.size()):
+                    if same_triangle(tri,candidates[i]):
+                        candidates.remove_at(i)
+                        if candidates.is_empty():buckets.erase(near_key)
+                        return true
+    return false
 func same_geometry(before:Dictionary,after:Dictionary)->bool:
     if before.size()!=after.size():return false
     for id in before:
         if not after.has(id) or before[id].size()!=after[id].size():return false
-        for i in range(before[id].size()):
-            var d:Vector3i=before[id][i]-after[id][i]
-            if absi(d.x)>1 or absi(d.y)>1 or absi(d.z)>1:return false
+        var buckets:Dictionary={}
+        for tri:PackedVector3Array in after[id]:
+            var key:=triangle_key(tri)
+            if not buckets.has(key):buckets[key]=[]
+            buckets[key].append(tri)
+        for tri:PackedVector3Array in before[id]:
+            if not consume_triangle(tri,buckets):return false
+        if not buckets.is_empty():return false
     return true
+func matching_contract()->void:
+    var a:=PackedVector3Array([Vector3.ZERO,Vector3.RIGHT,Vector3.UP])
+    var b:=PackedVector3Array([Vector3.ONE,Vector3.ONE+Vector3.RIGHT,Vector3.ONE+Vector3.UP])
+    var cycle:=PackedVector3Array([a[1],a[2],a[0]])
+    var reversed:=PackedVector3Array([a[0],a[2],a[1]])
+    var displaced:=PackedVector3Array([a[0]+Vector3(0.001,0,0),a[1],a[2]])
+    var tiny:=PackedVector3Array([a[0]+Vector3(0.00001,0,0),a[1],a[2]])
+    check(same_geometry({1:[a,b]},{1:[b,cycle]}),"order independent; cyclic winding preserved")
+    check(same_geometry({1:[a]},{1:[tiny]}),"sub-tolerance numerical noise")
+    check(not same_geometry({1:[a]},{1:[reversed]}),"reversed winding rejected")
+    check(not same_geometry({1:[a]},{1:[displaced]}),"displacement rejected")
+    check(not same_geometry({1:[a,a]},{1:[a,b]}),"triangle multiplicity preserved")
+    check(not same_geometry({1:[a]},{2:[a]}),"material identity preserved")
 func dynamic_contract(actor:Node3D)->void:
     var body:=actor.get_node("Airframe") as Node3D
     for path in ["MainRotor","TailRotor","CargoRamp","Effects"]:
@@ -54,6 +97,7 @@ func dynamic_contract(actor:Node3D)->void:
     check(Art.pose(actor,"destroy",0.6,4) and not (rotor.get_node("Blade_2") as Node3D).visible,"destruction hides actual blade")
     check(Art.pose(actor,"idle",0.0,0) and is_zero_approx(ramp.rotation.x) and not smoke.visible,"exact channel restoration")
 func _run()->void:
+    matching_contract()
     for lod in [6,8]:
         var shared:Dictionary={}
         for faction in range(-1,8):

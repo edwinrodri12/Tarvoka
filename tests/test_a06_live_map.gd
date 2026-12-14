@@ -158,6 +158,8 @@ func ai_flight(board:Control,view:Control)->void:
     for detailed in [true,false]:
         var observer:=Roles.make_unit("observer",0,Vector2i(4,3),"line")
         var heli:=Roles.make_unit("fly-ai",1,Vector2i(2,3),"transport_heli")
+        # Limit only this fixture to one step; production movement stays unchanged.
+        heli["move_points"]=1
         var prior:Dictionary=Session.start([observer,heli],plain(),1)
         var expected:Dictionary=AI.step(prior)
         check(expected.get("valid",false) and expected.get("action")=="move" and expected.get("unit_id")=="fly-ai","actual unarmed AI relocation")
