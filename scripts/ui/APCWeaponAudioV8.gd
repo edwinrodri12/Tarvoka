@@ -7,6 +7,8 @@ class_name TarvokaAPCWeaponAudioV8
 # subscriptions, microphone access, per-frame synthesis or extra combat hits.
 const Burst = preload("res://scripts/ui/APCMachineGunV7.gd")
 const Mixer = preload("res://scripts/audio/SfxMixerV1.gd")
+const Player = preload("res://scripts/audio/SfxPlayerV1.gd")
+const BURST_GAIN_DB: float=-7.0
 const FLAG := "tarvoka_apc_weapon_audio_v8"
 const PLAYER_NAME := "P06V8_SonidoMetralladora"
 const STREAM_KEY := "tarvoka_apc_audio_player_v8"
@@ -29,24 +31,27 @@ class BurstVoice extends AudioStreamPlayer:
 
     func start_burst() -> bool:
         stop_burst()
-        if _suspended or not is_inside_tree() or Mixer.bus_muted(Mixer.SFX):
+        if _suspended or not Player.tree_accepts_audio(self) or Mixer.bus_muted(Mixer.SFX):
             return false
         _generation=Mixer.mute_generation(Mixer.SFX)
+        Mixer.reserve_voice(self,BURST_GAIN_DB)
         play()
         set_process(true)
         return true
 
     func stop_burst() -> void:
         stop()
+        Mixer.release_voice(self)
         _generation=-1
         set_process(false)
 
     func _finish_burst() -> void:
+        Mixer.release_voice(self)
         _generation=-1
         set_process(false)
 
     func _process(_delta: float) -> void:
-        if not playing or Mixer.bus_muted(Mixer.SFX) or Mixer.mute_generation(Mixer.SFX)!=_generation:
+        if not Player.tree_accepts_audio(self) or not playing or Mixer.bus_muted(Mixer.SFX) or Mixer.mute_generation(Mixer.SFX)!=_generation:
             stop_burst()
 
     func _notification(what: int) -> void:
@@ -106,7 +111,7 @@ static func prepare(model: Node3D) -> bool:
     player.stream=_wave()
     Mixer.ensure()
     player.bus=Mixer.SFX
-    player.volume_db=-7.0
+    player.volume_db=BURST_GAIN_DB
     player.max_polyphony=1
     player.autoplay=false
     gun.add_child(player)
