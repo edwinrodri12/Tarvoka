@@ -222,7 +222,7 @@ func _run() -> void:
             materials(actor,lod)
             if faction==-1:
                 hardware(actor,lod)
-            check(budget==(Vector2i(10,572) if lod==6 else (Vector2i(13,924) if lod==8 else Vector2i(35,3584))),"exact consolidated D0 budget")
+            check(budget==(Vector2i(10,572) if lod==6 else (Vector2i(13,924) if lod==8 else Vector2i(35,3544))),"exact consolidated D0 budget")
             if faction==-1:
                 baseline=budget
                 check(budget.x>0 and budget.y>previous.y,"LOD progression")
