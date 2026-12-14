@@ -1,12 +1,12 @@
-name: TARVOKA API36 game visible navigation experiment
+name: TARVOKA API36 safe content geometry experiment
 on:
   push:
-    branches: ['qa/api36-game-nav-visible-exact-20261214']
+    branches: ['qa/api36-nav-safe-content-20261214']
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: api36-game-nav-visible-exact
+  group: api36-nav-safe-content
   cancel-in-progress: false
 jobs:
   build-once:
@@ -43,11 +43,11 @@ jobs:
                      'tools/prepare_android_api36_x86.py','tools/test_api36_legacy_back.py',
                      'tools/qa/android_pending_back_action.py','tools/qa/android_pending_order_trial.py',
                      'tools/qa/audit_android_pending_order.py','tools/qa/test_android_pending_back_action.py',
-                     'tools/qa/android_nav_visible_guard.py'}
+                     'tools/qa/android_nav_visible_guard.py','tools/qa/android_safe_content_probe.py'}
           actual = set(Path('artifacts/android_playable/nav-source-delta.txt').read_text().splitlines())
           if actual != allowed:
               raise SystemExit('Unexpected source delta: '+str(actual ^ allowed))
-          print('PASS exact original game tree; only eight QA/build paths changed')
+          print('PASS exact original game tree; only nine QA/build paths changed')
           PY
           cp "$RUNNER_TEMP/nav-baseline/source_commit.txt" artifacts/android_playable/nav-original-commit.txt
       - name: Install Godot 4.3 and Android SDK
@@ -107,6 +107,7 @@ jobs:
           python3 tools/qa/test_android_battle_focus.py
           python3 tools/qa/test_android_pending_back_action.py
           python3 tools/qa/android_nav_visible_guard.py --self-test
+          python3 -m py_compile tools/qa/android_safe_content_probe.py
           python3 tools/qa/test_android_pending_order_host.py
           python3 tools/qa/test_android_pending_order_audit.py
           python3 tools/test_audit_android_studio_boundary.py
@@ -220,14 +221,14 @@ jobs:
           (cd lifecycle-input && sha256sum TARVOKA-playable-emulator-qa.apk > apk.sha256)
       - uses: actions/upload-artifact@v4
         with:
-          name: nav-visible-game-apk
+          name: nav-safe-content-apk
           path: lifecycle-input/
           if-no-files-found: error
           retention-days: 14
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: nav-visible-build-evidence
+          name: nav-safe-content-build-evidence
           path: artifacts/android_playable/
           if-no-files-found: warn
           retention-days: 14
@@ -235,36 +236,32 @@ jobs:
         if: always()
         run: rm -f /tmp/tarvoka-playable-qa.keystore
 
-  edge-game:
+  geometry:
     needs: build-once
     runs-on: ubuntu-22.04
-    timeout-minutes: 40
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: nav-visible-game-apk
+          name: nav-safe-content-apk
           path: lifecycle-input
-      - name: Verify exact candidate APK, source and reference
+      - name: Verify exact geometry candidate APK and original source
         run: |
           set -euo pipefail
-          mkdir -p artifacts/pending_orders artifacts/api36-device
+          mkdir -p artifacts/safe_content
           (cd lifecycle-input && sha256sum -c apk.sha256 && sha256sum -c pending-reference.sha256)
           test "$(cat lifecycle-input/source_commit.txt)" = "$(git rev-parse HEAD)"
           python3 tools/qa/android_source_manifest.py verify lifecycle-input/main-source.sha256
-          cp lifecycle-input/{source_commit.txt,main-source.sha256,apk.sha256,pending-reference.sha256,pending-reference.json} artifacts/pending_orders/
-          git rev-parse HEAD > artifacts/pending_orders/harness_commit.txt
-          sha256sum tools/qa/android_pending_back_action.py tools/qa/android_pending_order_trial.py tools/qa/audit_android_pending_order.py tools/qa/android_nav_visible_guard.py > artifacts/pending_orders/harness.sha256
+          cp lifecycle-input/{source_commit.txt,main-source.sha256,apk.sha256,pending-reference.sha256} artifacts/safe_content/
+          sha256sum tools/qa/android_safe_content_probe.py > artifacts/safe_content/harness.sha256
           python3 -m pip install Pillow==11.3.0
-          python3 tools/qa/android_nav_visible_guard.py --self-test
           test -e /dev/kvm
           sudo chmod 666 /dev/kvm
-      - name: Real pending order and edge gesture with visible navigation bar
+      - name: Measure content geometry and capture initial and same-process resumed home without game input
         uses: reactivecircus/android-emulator-runner@v2
-        env:
-          TARVOKA_QA_EXPECTED_SDK: '36'
         with:
           api-level: 36
           arch: x86_64
@@ -276,23 +273,10 @@ jobs:
           disk-size: 4096M
           emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: |
-            set -e
-            adb shell getprop ro.build.version.sdk | tr -d '\r' | tee artifacts/api36-device/sdk.txt | grep -Fx 36
-            adb shell settings get secure navigation_mode | tr -d '\r' | tee artifacts/api36-device/navigation-mode.txt | grep -Fx 2
-            adb shell getprop ro.product.cpu.abilist > artifacts/api36-device/abi.txt
-            adb shell getconf PAGE_SIZE > artifacts/api36-device/page-size.txt
-            python3 tools/qa/android_pending_order_trial.py lifecycle-input/TARVOKA-playable-emulator-qa.apk lifecycle-input/pending-reference.json artifacts/pending_orders/android --cancel-with-edge --expected-sdk 36
-      - name: Independently replay original game contract and 42 live bar observations
-        run: |
-          set -euo pipefail
-          python3 tools/qa/audit_android_pending_order.py lifecycle-input/TARVOKA-playable-emulator-qa.apk lifecycle-input/pending-reference.json artifacts/pending_orders/android --cancel-with-edge --require-trace --expected-sdk 36 | tee artifacts/pending_orders/archive-replay.json
-          python3 tools/qa/android_nav_visible_guard.py --replay artifacts/pending_orders/android | tee artifacts/pending_orders/nav-visible-replay.json
+          script: python3 tools/qa/android_safe_content_probe.py lifecycle-input/TARVOKA-playable-emulator-qa.apk artifacts/safe_content/android
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: nav-visible-game-runtime-evidence
-          path: |
-            artifacts/pending_orders/
-            artifacts/api36-device/
+          name: nav-safe-content-geometry-evidence
+          path: artifacts/safe_content/
           retention-days: 14
