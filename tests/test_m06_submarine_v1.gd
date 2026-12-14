@@ -43,11 +43,18 @@ func counts(actor: Node3D) -> Vector2i:
 
 func fitted(actor: Node3D) -> void:
     var hull:=actor.get_node("Body/Hull") as MeshInstance3D
+    var previous: Array[MeshInstance3D]=[]
     for node in actor.find_children("*","MeshInstance3D",true,false):
         var part:=node as MeshInstance3D
         if not part.has_meta("m06_relief_side"):
             continue
         var side: int=int(part.get_meta("m06_relief_side"))
+        var bounds: Rect2=part.get_meta("m06_relief_bounds")
+        for prior in previous:
+            if int(prior.get_meta("m06_relief_side"))==side:
+                var other: Rect2=prior.get_meta("m06_relief_bounds")
+                check(not bounds.intersects(other),"no coplanar overlapping reliefs")
+        previous.append(part)
         var outward:=Vector3.UP if side==2 else Vector3(side,0,0)
         for vertex in part.mesh.get_faces():
             var uv:=Vector2(vertex.x,vertex.z) if side==2 else Vector2(vertex.z,vertex.y)

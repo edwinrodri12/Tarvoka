@@ -197,6 +197,7 @@ static func _relief(parent: Node3D,label: String,hull: MeshInstance3D,side: int,
         _meshes[key]=s.commit()
     var part:=_part(parent,label,_meshes[key],material)
     part.set_meta("m06_relief_side",side)
+    part.set_meta("m06_relief_bounds",bounds)
 
 static func build(faction: int=-1,detail: int=13) -> Node3D:
     if faction< -1 or faction>=Style.FACTIONS.size():
@@ -242,7 +243,7 @@ static func build(faction: int=-1,detail: int=13) -> Node3D:
             var z: float=-1.87+i*0.32
             _relief(body,"DeckPlate_%d"%i,hull,2,Rect2(-0.14,z,0.28,0.22),4,4,lod,steel)
         for side in [-1,1]:
-            _relief(body,"FlankBand_%d"%side,hull,side,Rect2(-1.32,0.49,2.02,0.10),10,2,lod,dark)
+            _relief(body,"FlankBand_%d"%side,hull,side,Rect2(-1.32,0.16,2.02,0.10),10,2,lod,dark)
             _relief(body,"AftPlate_%d"%side,hull,side,Rect2(0.78,0.45,0.43,0.13),4,4,lod,steel)
         _box(body,"SailAccent",Vector3(0,1.60,-0.40),Vector3(0.24,0.045,0.10),accent)
         for side in [-1,1]:
