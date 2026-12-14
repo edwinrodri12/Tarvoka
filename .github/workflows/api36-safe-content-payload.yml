@@ -1,0 +1,57 @@
+name: TARVOKA exact safe-content APK payload parity
+on:
+  push:
+    branches: ['audit/api36-safe-content-payload-parity-20261214']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Replay exact APKs and build archives without recompilation
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          git rev-parse HEAD > evidence/source_commit.txt
+          python3 -m py_compile tools/audit_api36_safe_content_payload.py
+          python3 tools/test_audit_api36_back_payload_delta.py 2>&1 | tee evidence/audio-tests.log
+          python3 tools/test_audit_api36_godot_export_equivalence.py 2>&1 | tee evidence/export-tests.log
+          for row in 'visible 16786394066' 'visible-build 16785829769' 'safe 16792945973' 'safe-build 16791508813'; do
+            read -r name id <<< "$row"
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$RUNNER_TEMP/$name.zip"
+          done
+          python3 tools/audit_api36_safe_content_payload.py --visible "$RUNNER_TEMP/visible.zip" --visible-build "$RUNNER_TEMP/visible-build.zip" --safe "$RUNNER_TEMP/safe.zip" --safe-build "$RUNNER_TEMP/safe-build.zip" --out evidence/safe-content-payload.json
+          PYTHONPATH=tools python3 - "$RUNNER_TEMP" <<'PY' | tee evidence/negative-tests.txt
+          import sys,json
+          from pathlib import Path
+          import audit_api36_safe_content_payload as a
+          p=Path(sys.argv[1]); r=json.loads(Path("evidence/safe-content-payload.json").read_text())
+          assert (r["changed_entries"],r["regenerated_assets"],r["normalized_resource_count"],r["uid_cache_entries"])==(601,597,678,26)
+          assert r["unclassified_asset_changes"]==0 and r["geometry_certified"] is False and r["production_approved"] is False
+          def reject(name,fn):
+              try:fn()
+              except ValueError as e:print("PASS reject",name,str(e))
+              else:raise AssertionError(name)
+          reject("wrong APK",lambda:a.open_pair(p/"safe.zip",p/"visible-build.zip","visible"))
+          reject("wrong build",lambda:a.open_pair(p/"visible.zip",p/"safe-build.zip","visible"))
+          bad=p/"mutated.zip";bad.write_bytes((p/"safe.zip").read_bytes()+b"x")
+          reject("mutated archive",lambda:a.open_pair(bad,p/"safe-build.zip","safe"))
+          print("PASS archived comparison; geometry and runtime still require separate gates")
+          PY
+          sha256sum tools/audit_api36_safe_content_payload.py tools/audit_api36_godot_export_equivalence.py tools/audit_api36_back_payload_delta.py .github/workflows/api36-safe-content-payload.yml > evidence/source.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api36-safe-content-payload-parity
+          path: evidence/
+          retention-days: 14
