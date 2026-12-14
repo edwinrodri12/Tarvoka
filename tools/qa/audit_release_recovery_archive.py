@@ -4,10 +4,12 @@ No claims about physical ARM64 or spontaneous LMK immunity.
 """
 import argparse
 import json
+import io
 import re
 import zipfile
 from pathlib import Path
-from audit_android_page_probe_archive import need,sha,png,SAVES
+from audit_android_page_probe_archive import need,sha,png,SAVES,PHASES,COMMANDS
+from check_android_menu_transition import difference_fraction
 from audit_release_runtime_archive import PACKAGE,APK,PREFIX,PASS_STAGES
 from android_release_process_recovery import MODES,package_processes,requested_exit
 
@@ -23,7 +25,7 @@ def audit(path,pin,mode):
         def raw(name):return z.read(PREFIX+name)
         def obj(name):return json.loads(raw(name))
         row=obj('active-battle-receipt.json')
-        need(row['status']=='PASS' and row['release_mode']==mode and row['apk_sha256']==APK and row['physical_phone'] is False,'Missing exact mode PASS')
+        need(row['status']=='PASS' and row.get('release_mode')==mode and row['apk_sha256']==APK and row['physical_phone'] is False,'Missing exact mode PASS')
         original,cold=row['original_pid'],row['cold_pid']
         need(all(re.fullmatch(r'[1-9]\d*',p) for p in (original,cold)) and original!=cold,'Invalid PID transition')
         device=obj('page-device-before.json');installed=obj('page-installed-before.json')
@@ -72,6 +74,14 @@ def audit(path,pin,mode):
                     need(sha(raw('release-memory-'+stage+'-'+command+'.txt'))==value['sha256'],'Memory hash mismatch')
                     memory_hashes+=1
                 else:need(value['status']=='ERROR' and 'error' in value,'Invalid memory receipt')
+        phases=PHASES if mode=='headroom' else ('before_home','before_resume','after_frame')
+        diagnostic_hashes=0
+        for phase in phases:
+            receipt=obj('probe-'+phase+'.json')
+            need(set(receipt)==set(COMMANDS),'Incomplete phase diagnostic inventory')
+            for command,item in receipt.items():
+                need(item['status']=='OK' and sha(raw('probe-'+phase+'-'+command+'.txt'))==item['sha256'],'Phase diagnostic hash differs')
+                diagnostic_hashes+=1
         frames={};count=0
         for stage in stages:
             pid=cold if stage in ('cold-home','battle-cold','battle-third') else active if stage in ('loss-home','battle-restored-after-process-loss','battle-second') else original
@@ -85,7 +95,9 @@ def audit(path,pin,mode):
             frames[stage]=frame['sha256']
         restored='battle-restored-after-process-loss' if mode=='process-loss' else 'battle-resumed'
         if loss is not None:need(loss['restored_frame_sha256']==frames[restored],'Restored frame receipt mismatch')
-        result=dict(status='PASS',mode=mode,archive_sha256=pin,original_pid=original,resumed_pid=active,cold_pid=cold,save_hashes=len(expected),memory_hashes=memory_hashes,frame_attempts=count,guest_memtotal_kib=int(total[0]),frames=frames,exact_restored_frame=frames[restored]==frames['battle-saved'],scope='Independent 6GiB x86_64 release emulator evidence; not physical ARM64 or ordinary 4GiB LMK proof')
+        delta=difference_fraction(io.BytesIO(raw('battle-saved.png')),io.BytesIO(raw(restored+'.png')))
+        need(delta<=.15,'Restored battle image differs')
+        result=dict(status='PASS',mode=mode,restored_delta=delta,diagnostic_hashes=diagnostic_hashes,archive_sha256=pin,original_pid=original,resumed_pid=active,cold_pid=cold,save_hashes=len(expected),memory_hashes=memory_hashes,frame_attempts=count,guest_memtotal_kib=int(total[0]),frames=frames,exact_restored_frame=frames[restored]==frames['battle-saved'],scope='Independent 6GiB x86_64 release emulator evidence; not physical ARM64 or ordinary 4GiB LMK proof')
         if loss is not None:result['requested_exit']=exit_reason
         return result
 
