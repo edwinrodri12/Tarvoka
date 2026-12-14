@@ -1,0 +1,104 @@
+name: TARVOKA unified audio immutable Android touch
+on:
+  push:
+    branches: ['qa/unified-audio-android-touch-20261214']
+    paths: ['qa/unified-audio-touch-launch.json']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  touch:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_COMMIT: 'b30e03c0fb6d9a85ef1bc30c33ca6fc166f22743'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read launch manifest only after both exact input gates pass
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p inputs/{apk,reference} evidence
+          python3 - <<'PY'
+          from pathlib import Path
+          import json,re,os,subprocess,hashlib,zipfile
+          from pathlib import PurePosixPath
+          launch=json.loads(Path('qa/unified-audio-touch-launch.json').read_text())
+          assert set(launch)=={'source_commit','apk','reference'}
+          assert launch['source_commit']==os.environ['SOURCE_COMMIT']
+          for name,expected in [('apk','tarvoka-unified-audio-immutable-apk'),('reference','tarvoka-unified-android-audio-reference')]:
+              row=launch[name]
+              assert set(row)=={'run_id','artifact_id','head_sha','zip_sha256'}
+              assert type(row['run_id']) is int and type(row['artifact_id']) is int and row['run_id']>0 and row['artifact_id']>0
+              assert re.fullmatch('[0-9a-f]{40}',row['head_sha']) and re.fullmatch('[0-9a-f]{64}',row['zip_sha256'])
+              if name=='apk':
+                  assert row['head_sha']==os.environ['SOURCE_COMMIT'] and row['run_id']==49385854308
+              base='repos/edwinrodri12/Tarvoka/actions'
+              run=json.loads(subprocess.check_output(['gh','api',base+'/runs/'+str(row['run_id'])]))
+              assert run['status']=='completed' and run['conclusion']=='success' and run['head_sha']==row['head_sha']
+              artifact=json.loads(subprocess.check_output(['gh','api',base+'/artifacts/'+str(row['artifact_id'])]))
+              assert artifact['name']==expected and not artifact['expired']
+              assert artifact['workflow_run']['id']==row['run_id']
+              assert artifact['digest']=='sha256:'+row['zip_sha256']
+              path=Path('inputs')/(name+'.zip')
+              with path.open('wb') as file:
+                  subprocess.run(['gh','api',base+'/artifacts/'+str(row['artifact_id'])+'/zip'],stdout=file,check=True)
+              assert hashlib.sha256(path.read_bytes()).hexdigest()==row['zip_sha256']
+              with zipfile.ZipFile(path) as z:
+                  names=z.namelist()
+                  assert len(names)==len(set(names))
+                  assert all(not PurePosixPath(p).is_absolute() and '..' not in PurePosixPath(p).parts for p in names)
+                  assert z.testzip() is None
+                  z.extractall(Path('inputs')/name)
+          Path('evidence/launch.json').write_text(json.dumps(launch,indent=2))
+          PY
+          test "$(cat inputs/apk/source-commit.txt)" = "$SOURCE_COMMIT"
+          cmp inputs/apk/source-commit.txt inputs/reference/source-commit.txt
+          (cd inputs/apk && sha256sum -c apk.sha256)
+          (cd inputs/reference && sha256sum -c reference.sha256)
+          sha256sum -c inputs/reference/qa-source.sha256
+          python3 -m pip install Pillow==11.3.0
+          python3 tools/qa/test_android_unified_audio_touch.py
+          python3 tools/qa/android_unified_audio_touch.py inputs/reference/reference.json --validate-reference
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - name: Actual four-slider touch, eight Apply commits and cold process restart
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: python3 tools/qa/android_unified_audio_touch.py inputs/reference/reference.json --apk inputs/apk/TARVOKA-unified-audio-emulator.apk --out evidence/trial
+      - name: Independently replay actual persisted bytes and visual/focus evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/qa/audit_unified_audio_touch.py inputs/apk inputs/reference evidence/trial | tee evidence/replay.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          r=json.loads(Path('evidence/replay.json').read_text())
+          assert r['status']=='PASS_IMMUTABLE_ANDROID_TOUCH_ONLY'
+          assert r['taps']==23 and r['persisted_steps']==8 and r['draft_proofs']==8
+          assert r['protected_paths']==15 and r['rejected_mutations']==11
+          assert r['physical_device'] is False and r['audio_output_tested'] is False
+          PY
+          git rev-parse HEAD > evidence/qa-commit.txt
+          sha256sum tools/qa/android_unified_audio_touch.py tools/qa/audit_unified_audio_touch.py tools/qa/android_battle_focus.py tools/qa/android_battle_startup.py > evidence/qa-source.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-unified-android-touch-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
