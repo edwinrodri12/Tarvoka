@@ -5,6 +5,8 @@ on:
     paths:
       - 'tools/prepare_android_api36_lab.py'
       - 'tools/test_prepare_android_api36_lab.py'
+      - 'tools/audit_api36_bundle_payload.py'
+      - 'tools/test_audit_api36_bundle_payload.py'
       - '.github/workflows/godot43-api36-aab-lab.yml'
 permissions:
   contents: read
@@ -31,8 +33,9 @@ jobs:
           out="$RUNNER_TEMP/api36-evidence"
           mkdir -p "$out"
           git rev-parse HEAD > "$out/source_commit.txt"
-          sha256sum tools/prepare_android_api36_lab.py tools/test_prepare_android_api36_lab.py .github/workflows/godot43-api36-aab-lab.yml export_presets.cfg > "$out/original-source.sha256"
+          sha256sum tools/prepare_android_api36_lab.py tools/test_prepare_android_api36_lab.py tools/audit_api36_bundle_payload.py tools/test_audit_api36_bundle_payload.py .github/workflows/godot43-api36-aab-lab.yml export_presets.cfg > "$out/original-source.sha256"
           python3 tools/test_prepare_android_api36_lab.py 2>&1 | tee "$out/host-tests.log"
+          python3 tools/test_audit_api36_bundle_payload.py 2>&1 | tee "$out/payload-tests.log"
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           if [ ! -x "$sdkmanager" ]; then sdkmanager="$(command -v sdkmanager)"; fi
           yes | "$sdkmanager" --licenses >/dev/null || true
@@ -107,19 +110,27 @@ jobs:
           timeout 900s "$godot" --headless --path . --export-debug Android build/TARVOKA-api36-lab.aab 2>&1 | tee "$out/export.log"
           test -s build/TARVOKA-api36-lab.aab
           if grep -E 'SCRIPT ERROR:|Parse Error:|BUILD FAILED|ERROR:' "$out/export.log"; then exit 1; fi
-          cp build/TARVOKA-api36-lab.aab "$out/"
-          sha256sum "$out/TARVOKA-api36-lab.aab" > "$out/aab.sha256"
+          cp build/TARVOKA-api36-lab.aab "$out/TARVOKA-api36-lab-unsigned.aab"
+          sha256sum "$out/TARVOKA-api36-lab-unsigned.aab" > "$out/unsigned-aab.sha256"
       - name: Validate bundle and generate signed universal APK without installing
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/api36-evidence"
           jar="$RUNNER_TEMP/api36-input/bundletool.jar"
           aab="$out/TARVOKA-api36-lab.aab"
+          unsigned="$out/TARVOKA-api36-lab-unsigned.aab"
+          # Godot/Gradle produced an unsigned bundle in the first trial.
+          # Use a new output and a disposable JAR signature explicitly.
+          jarsigner -keystore "$RUNNER_TEMP/api36-lab.jks" -storepass android -keypass android -sigfile TARVOKA -digestalg SHA-256 -sigalg SHA256withRSA -signedjar "$aab" "$unsigned" androiddebugkey | tee "$out/aab-sign.log"
+          python3 tools/audit_api36_bundle_payload.py --unsigned "$unsigned" --signed "$aab" --out "$out/bundle-payload.json"
           java -jar "$jar" validate --bundle="$aab" | tee "$out/bundle-validation.txt"
+          sha256sum "$aab" > "$out/aab.sha256"
           java -jar "$jar" dump manifest --bundle="$aab" --module=base > "$out/bundle-manifest.xml"
           java -jar "$jar" dump config --bundle="$aab" > "$out/bundle-config.json"
+          java -jar "$jar" dump manifest --bundle="$aab" --module=installTime > "$out/install-time-manifest.xml"
           jarsigner -verify -verbose "$aab" > "$out/aab-signature.txt"
-          grep -F 'jar verified.' "$out/aab-signature.txt"
+          grep -Fx 'jar verified.' "$out/aab-signature.txt"
+          if grep -Ei 'unsigned entries|jar is unsigned|jar is treated as unsigned' "$out/aab-signature.txt"; then exit 1; fi
           keytool -printcert -jarfile "$aab" > "$out/aab-certificate.txt"
           java -jar "$jar" build-apks --bundle="$aab" --output="$RUNNER_TEMP/api36-lab.apks" --mode=universal --ks="$RUNNER_TEMP/api36-lab.jks" --ks-pass=pass:android --ks-key-alias=androiddebugkey --key-pass=pass:android
           apk="$out/TARVOKA-api36-lab-universal.apk"
@@ -149,6 +160,7 @@ jobs:
           assert re.findall(r'(?m)^\s*SHA256:\s*([A-Fa-f0-9:]+)\s*$',aab)==[":".join(cert[i:i+2] for i in range(0,64,2)).upper()]
           PY
           sha256sum "$apk" > "$out/apk.sha256"
+          python3 tools/audit_api36_bundle_payload.py --unsigned "$unsigned" --signed "$aab" --apk "$apk" --out "$out/universal-payload.json"
       - name: Replay native alignment and actual packaged campaign/audio checks
         run: |
           set -euo pipefail
