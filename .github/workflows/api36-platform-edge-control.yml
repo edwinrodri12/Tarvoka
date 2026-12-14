@@ -20,7 +20,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          python3 -m py_compile tools/qa/api36_platform_edge_control.py
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$sdkmanager" ]; then sdkmanager="$(command -v sdkmanager)"; fi
+          yes | "$sdkmanager" --licenses >/dev/null || true
+          "$sdkmanager" --install 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0'
           mkdir -p lab/classes lab/dex evidence
           bt="$ANDROID_HOME/build-tools/36.0.0"
           jar="$ANDROID_HOME/platforms/android-36/android.jar"
