@@ -1,0 +1,45 @@
+name: M08 native GUI routing diagnostic
+on:
+  push:
+    branches: [qa/m08-native-input-routing-20261214]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-input:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify original approved art and control sources
+        run: |
+          set -euo pipefail
+          echo '406a575b7578c67d663230bacaa02e517ef2c33576e24faba0b88c59d0a41803  scripts/ui/M08SurfaceDroneV1.gd' | sha256sum -c -
+          echo '6b1f59f4b655ad4ceb3bc89664064d19d94267bb5a5bcf3f027841bdc6711961  scripts/ui/M08StudioControlsV1.gd' | sha256sum -c -
+          test -s tests/test_m08_native_gui_input_v15.gd
+      - name: Godot 4.3
+        run: |
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Test actual GUI event routing without calling animation methods
+        run: |
+          set -euo pipefail
+          out=build/qa/m08-native-input
+          mkdir -p "$out"
+          godot=/tmp/Godot_v4.3-stable_linux.x86_64
+          "$godot" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          timeout 180s xvfb-run -a -s '-screen 0 1280x960x24' env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m08_native_gui_input_v15.gd 2>&1 | tee "$out/native.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed|FAIL M08 GUI:' "$out/native.log"; then exit 1; fi
+          grep -F 'PASS M08 NATIVE GUI INPUT:' "$out/native.log"
+          test -s "$out/receipt.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-m08-native-gui-routing-evidence
+          path: build/qa/m08-native-input/
+          if-no-files-found: warn
+          retention-days: 14
