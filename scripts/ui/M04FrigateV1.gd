@@ -3,7 +3,7 @@ class_name TarvokaM04FrigateV1
 
 # Fictional escort hull. Bow -Z, stern +Z. Presentation only.
 const Style=preload("res://scripts/ui/VisualStyle.gd")
-const REVISION:="1.1"
+const REVISION:="1.2"
 const STEEL:=Color("#77858d")
 const DECK:=Color("#485a62")
 const DARK:=Color("#283842")
@@ -141,6 +141,50 @@ static func _loft(key:String,sections:Array)->ArrayMesh:
     _meshes[key]=mesh
     return mesh
 
+# Closed, asymmetric vertical volumes. Used only for cosmetic FX; no hitboxes.
+static func _plume(key:String,rings:Array,sides:int)->ArrayMesh:
+    if _meshes.has(key):
+        return _meshes[key] as ArrayMesh
+    var rows:Array[PackedVector3Array]=[]
+    for i in range(rings.size()):
+        var row:=PackedVector3Array()
+        var spec:Array=rings[i]
+        for j in range(sides):
+            var angle:float=TAU*float(j)/float(sides)
+            var radius:float=float(spec[1])*(1.0+0.12*sin(angle*3.0+float(i)*0.9))
+            row.append(Vector3(float(spec[2])+radius*cos(angle),float(spec[0]),float(spec[3])+radius*sin(angle)))
+        rows.append(row)
+    var t:=SurfaceTool.new()
+    t.begin(Mesh.PRIMITIVE_TRIANGLES)
+    t.set_smooth_group(-1)
+    for i in range(rows.size()-1):
+        var a:=rows[i]
+        var b:=rows[i+1]
+        var center:=Vector3((float(rings[i][2])+float(rings[i+1][2]))*0.5,0,(float(rings[i][3])+float(rings[i+1][3]))*0.5)
+        for j in range(sides):
+            var n:=(j+1)%sides
+            var out:Vector3=(a[j]+a[n]+b[j]+b[n])*0.25-center
+            out.y=0.0
+            _face(t,a[j],a[n],b[n],out)
+            _face(t,a[j],b[n],b[j],out)
+    for end in [0,rows.size()-1]:
+        var spec:Array=rings[end]
+        var center:=Vector3(float(spec[2]),float(spec[0]),float(spec[3]))
+        var normal:=Vector3.DOWN if end==0 else Vector3.UP
+        for j in range(sides):
+            _face(t,center,rows[end][j],rows[end][(j+1)%sides],normal)
+    t.generate_normals()
+    var mesh:=t.commit()
+    _meshes[key]=mesh
+    return mesh
+
+static func _group(parent:Node3D,label:String,pos:Vector3=Vector3.ZERO)->Node3D:
+    var n:=Node3D.new()
+    n.name=label
+    n.position=pos
+    parent.add_child(n)
+    return n
+
 static func _deck_height(sections:Array,z:float)->float:
     for i in range(sections.size()-1):
         var a:Array=sections[i]
@@ -158,6 +202,7 @@ static func build(faction:int,lod:int=8)->Node3D:
     root.set_meta("m04_lod",lod)
     root.set_meta("m04_faction",faction)
     root.set_meta("m04_damage",0)
+    var body:=_group(root,"Buque")
     var team:=Style.faction_color(faction) if faction>=0 else Color("#9da7ad")
     var steel:=_mat(STEEL)
     var dark:=_mat(DARK)
@@ -179,79 +224,157 @@ static func build(faction:int,lod:int=8)->Node3D:
     var deck_sections:Array=[]
     for s in hull_sections:
         deck_sections.append([s[0],float(s[1])*0.94,float(s[2])+0.025,float(s[2])-0.012,0.98])
-    _part(root,"ClosedHull",_loft("m04_hull",hull_sections),steel,Vector3.ZERO)
-    _part(root,"ContinuousDeck",_loft("m04_deck",deck_sections),deck,Vector3.ZERO)
+    _part(body,"ClosedHull",_loft("m04_hull",hull_sections),steel,Vector3.ZERO)
+    _part(body,"ContinuousDeck",_loft("m04_deck",deck_sections),deck,Vector3.ZERO)
     # Original stepped, raked bridge and aft service block.
-    _part(root,"Bridge",_loft("m04_bridge",[[-0.80,0.20,0.64,0.29,0.98],[-0.48,0.31,0.83,0.29,0.97],[0.12,0.31,0.83,0.29,0.97],[0.36,0.25,0.70,0.29,0.98]]),steel,Vector3.ZERO)
-    _part(root,"AftServiceBlock",_loft("m04_aft",[[0.35,0.24,0.62,0.29,0.98],[0.58,0.31,0.68,0.29,0.98],[0.98,0.30,0.67,0.29,0.98],[1.08,0.25,0.60,0.29,0.98]]),steel,Vector3.ZERO)
-    var front_window:=_box(root,"BridgeBand",Vector3(0,0.751,-0.624),Vector3(0.41,0.11,0.028),glass)
+    _part(body,"Bridge",_loft("m04_bridge",[[-0.80,0.20,0.64,0.29,0.98],[-0.48,0.31,0.83,0.29,0.97],[0.12,0.31,0.83,0.29,0.97],[0.36,0.25,0.70,0.29,0.98]]),steel,Vector3.ZERO)
+    _part(body,"AftServiceBlock",_loft("m04_aft",[[0.35,0.24,0.62,0.29,0.98],[0.58,0.31,0.68,0.29,0.98],[0.98,0.30,0.67,0.29,0.98],[1.08,0.25,0.60,0.29,0.98]]),steel,Vector3.ZERO)
+    var front_window:=_box(body,"BridgeBand",Vector3(0,0.751,-0.624),Vector3(0.41,0.11,0.028),glass)
     front_window.rotation.x=atan2(1.0,0.19/0.32)
     for side in [-1,1]:
-        _box(root,"SideWindow",Vector3(side*0.313,0.746,-0.16),Vector3(0.025,0.093,0.51),glass)
-        _box(root,"FactionBridge",Vector3(side*0.314,0.59,-0.14),Vector3(0.026,0.075,0.47),team_mat)
-        _box(root,"FactionService",Vector3(side*0.302,0.49,0.79),Vector3(0.025,0.085,0.32),team_mat)
-    _box(root,"MastBase",Vector3(0,0.91,-0.08),Vector3(0.21,0.22,0.24),dark)
-    _round(root,"Mast",Vector3(0,1.12,-0.08),0.053,0.35,8,dark,0.65)
+        _box(body,"SideWindow",Vector3(side*0.313,0.746,-0.16),Vector3(0.025,0.093,0.51),glass)
+        _box(body,"FactionBridge",Vector3(side*0.314,0.59,-0.14),Vector3(0.026,0.075,0.47),team_mat)
+        _box(body,"FactionService",Vector3(side*0.302,0.49,0.79),Vector3(0.025,0.085,0.32),team_mat)
+    _box(body,"MastBase",Vector3(0,0.91,-0.08),Vector3(0.21,0.22,0.24),dark)
+    _round(body,"Mast",Vector3(0,1.12,-0.08),0.053,0.35,8,dark,0.65)
     var sensor:=Node3D.new()
     sensor.name="Sensor"
     sensor.position=Vector3(0,1.31,-0.08)
-    root.add_child(sensor)
+    body.add_child(sensor)
     _box(sensor,"Array",Vector3.ZERO,Vector3(0.43,0.085,0.075),steel)
     _box(sensor,"ArrayFace",Vector3(0,0,-0.042),Vector3(0.37,0.06,0.018),dark)
-    _round(root,"ForwardFixture",Vector3(0,0.39,-1.13),0.13,0.13,8,dark,0.85)
-    _box(root,"ForwardHousing",Vector3(0,0.48,-1.15),Vector3(0.20,0.10,0.23),steel)
-    _box(root,"AftDeckMark",Vector3(0,0.308,1.33),Vector3(0.44,0.020,0.36),light)
-    _box(root,"AftDeckInset",Vector3(0,0.319,1.33),Vector3(0.39,0.008,0.31),deck)
-    _box(root,"AftDeckStripe",Vector3(0,0.325,1.33),Vector3(0.035,0.008,0.28),team_mat)
+    _round(body,"ForwardFixture",Vector3(0,0.39,-1.13),0.13,0.13,8,dark,0.85)
+    _box(body,"ForwardHousing",Vector3(0,0.48,-1.15),Vector3(0.20,0.10,0.23),steel)
+    _box(body,"AftDeckMark",Vector3(0,0.308,1.33),Vector3(0.44,0.020,0.36),light)
+    _box(body,"AftDeckInset",Vector3(0,0.319,1.33),Vector3(0.39,0.008,0.31),deck)
+    _box(body,"AftDeckStripe",Vector3(0,0.325,1.33),Vector3(0.035,0.008,0.28),team_mat)
     if lod>=8:
         for side in [-1,1]:
             for i in range(4):
-                _box(root,"BridgeWindowMullion",Vector3(side*0.329,0.747,-0.37+i*0.135),Vector3(0.018,0.10,0.018),steel)
-            _box(root,"ServicePod",Vector3(side*0.36,0.38,0.57),Vector3(0.12,0.15,0.35),dark)
-            _round(root,"Vent",Vector3(side*0.13,0.72,0.73),0.075,0.12,8,dark)
-            _box(root,"DeckLight",Vector3(side*0.24,0.34,1.48),Vector3(0.055,0.05,0.065),light if side==1 else red)
+                _box(body,"BridgeWindowMullion",Vector3(side*0.329,0.747,-0.37+i*0.135),Vector3(0.018,0.10,0.018),steel)
+            _box(body,"ServicePod",Vector3(side*0.36,0.38,0.57),Vector3(0.12,0.15,0.35),dark)
+            _round(body,"Vent",Vector3(side*0.13,0.72,0.73),0.075,0.12,8,dark)
+            _box(body,"DeckLight",Vector3(side*0.24,0.34,1.48),Vector3(0.055,0.05,0.065),light if side==1 else red)
     if lod==13:
         for side in [-1,1]:
             for i in range(7):
                 var z:float=-0.72+i*0.22
                 var y:float=_deck_height(hull_sections,z)
-                _box(root,"DeckFastener",Vector3(side*0.34,y+0.006,z),Vector3(0.045,0.025,0.045),steel)
+                _box(body,"DeckFastener",Vector3(side*0.34,y+0.006,z),Vector3(0.045,0.025,0.045),steel)
             for i in range(3):
-                _box(root,"ServiceVent",Vector3(side*0.316,0.56,0.63+i*0.10),Vector3(0.023,0.08,0.045),dark)
-            _round(root,"AuxAntenna",Vector3(side*0.16,0.97,0.04),0.015,0.30,6,steel,0.65)
-        for i in range(3):
-            var z:float=-0.84+i*0.15
-            _box(root,"DeckAccessPanel",Vector3(0,_deck_height(hull_sections,z)+0.008,z),Vector3(0.13,0.032,0.10),dark)
+                _box(body,"ServiceVent",Vector3(side*0.316,0.56,0.63+i*0.10),Vector3(0.023,0.08,0.045),dark)
+            _round(body,"AuxAntenna",Vector3(side*0.16,0.97,0.04),0.015,0.30,6,steel,0.65)
+        # Keep access panels in the exposed side walkways, not under the bridge.
+        for side in [-1,1]:
+            for z in [-0.52,0.04]:
+                _box(body,"DeckAccessPanel",Vector3(side*0.375,_deck_height(hull_sections,z)+0.008,z),Vector3(0.07,0.032,0.10),dark)
         # Distinct low-profile service details; attached to deck, not floating.
         for side in [-1,1]:
             var z:float=1.13
-            _box(root,"AftCleatBase",Vector3(side*0.29,_deck_height(hull_sections,z)+0.01,z),Vector3(0.09,0.03,0.11),steel)
-            _box(root,"AftCleat",Vector3(side*0.29,_deck_height(hull_sections,z)+0.035,z),Vector3(0.11,0.03,0.045),dark)
-            _box(root,"RoofServiceCover",Vector3(side*0.17,0.832,-0.22),Vector3(0.105,0.026,0.16),dark)
-    var damage:=Node3D.new()
-    damage.name="Damage"
-    root.add_child(damage)
-    _box(damage,"Scorch",Vector3(0,0.834,-0.08),Vector3(0.30,0.019,0.27),_mat(Color("#24282a"),0.99,0.0))
-    _round(damage,"Flame",Vector3(0.12,0.89,0.12),0.09,0.17,7,_mat(Color("#f5a13a"),0.8,0.0),0.18)
-    _round(damage,"Smoke",Vector3(0.10,1.10,0.15),0.11,0.28,8,_mat(Color("#53585a"),1.0,0.0),1.55)
-    damage.visible=false
+            _box(body,"AftCleatBase",Vector3(side*0.29,_deck_height(hull_sections,z)+0.01,z),Vector3(0.09,0.03,0.11),steel)
+            _box(body,"AftCleat",Vector3(side*0.29,_deck_height(hull_sections,z)+0.035,z),Vector3(0.11,0.03,0.045),dark)
+            _box(body,"RoofServiceCover",Vector3(side*0.17,0.832,-0.22),Vector3(0.105,0.026,0.16),dark)
+    var damage:=_group(body,"Damage")
+    var soot:=_mat(Color("#24282a"),0.99,0.0)
+    _box(damage,"Scorch",Vector3(0,0.834,-0.08),Vector3(0.30,0.019,0.27),soot)
+    var fragments:=_group(damage,"Fragments")
+    var fragment:=_box(fragments,"BentCover",Vector3(-0.16,0.841,-0.22),Vector3(0.12,0.035,0.17),soot)
+    fragment.rotation.z=-0.20
+    _box(fragments,"SideChar",Vector3(0.319,0.62,-0.10),Vector3(0.024,0.13,0.18),soot)
+    var flame:=_group(damage,"Flame",Vector3(0.12,0.823,0.10))
+    var smoke:=_group(damage,"Smoke",Vector3(0.12,0.97,0.10))
+    var sides:int=8 if lod==13 else 6
+    var flame_mesh:=_plume("m04_flame_"+str(sides),[[0.0,0.045,0.0,0.0],[0.065,0.082,0.008,0.0],[0.15,0.047,-0.012,0.008],[0.23,0.008,0.022,-0.006]],sides)
+    var smoke_mesh:=_plume("m04_smoke_"+str(sides),[[0.0,0.05,0.0,0.0],[0.10,0.115,0.014,0.012],[0.22,0.14,-0.015,0.02],[0.32,0.05,0.02,0.03]],sides)
+    _part(flame,"Outer",flame_mesh,_mat(Color("#e6782c"),0.82,0.0),Vector3.ZERO)
+    var core:=_part(flame,"Core",flame_mesh,_mat(Color("#f9cd65"),0.82,0.0),Vector3(0.015,0,-0.02))
+    core.scale=Vector3(0.58,0.69,0.58)
+    _part(smoke,"Lower",smoke_mesh,_mat(Color("#444b50"),1.0,0.0),Vector3.ZERO)
+    if lod==13:
+        var top:=_part(smoke,"Upper",smoke_mesh,_mat(Color("#62696d"),1.0,0.0),Vector3(-0.035,0.21,0.04))
+        top.scale=Vector3(1.12,1.05,1.12)
+        var side_flame:=_part(flame,"Side",flame_mesh,_mat(Color("#f3a548"),0.82,0.0),Vector3(-0.09,0,0.02))
+        side_flame.scale=Vector3(0.65,0.74,0.65)
+    var wake:=_group(root,"Wake",Vector3(0,0.01,1.49))
+    var foam:=_mat(Color("#a6c9ce"),0.91,0.0)
+    var ribbon:=_loft("m04_wake",[[0.0,0.035,0.018,0.0,0.9],[0.24,0.065,0.016,0.0,0.9],[0.95,0.025,0.010,0.0,0.9]])
+    for side in [-1,1]:
+        var trail:=_part(wake,"Trail",ribbon,foam,Vector3(side*0.20,0,0))
+        trail.rotation.y=side*0.15
+    var impact:=_group(body,"Impact",Vector3(0.0,0.81,-0.10))
+    _part(impact,"Flash",flame_mesh,_mat(Color("#ffdf92"),0.8,0.0),Vector3.ZERO)
+    _part(impact,"Puff",smoke_mesh,_mat(Color("#70777b"),1.0,0.0),Vector3.ZERO)
+    wake.visible=false
+    impact.visible=false
+    set_damage(root,0)
     return root
 
+static func _valid(root:Node3D)->bool:
+    return is_instance_valid(root) and root.get_meta("m04_art_revision","")==REVISION and root.has_node("Buque/Damage")
+
 static func set_damage(root:Node3D,stage:int)->bool:
-    if not is_instance_valid(root) or root.get_meta("m04_art_revision","")!=REVISION or stage<0 or stage>4:
+    if not _valid(root) or stage<0 or stage>4:
         return false
     root.set_meta("m04_damage",stage)
-    var fx:=root.get_node("Damage") as Node3D
-    fx.visible=stage>=2
-    (fx.get_node("Flame") as Node3D).visible=stage>=3
-    (fx.get_node("Smoke") as Node3D).visible=stage>=3
-    root.rotation.z=0.18 if stage==4 else 0.0
-    root.position.y=-0.28 if stage==4 else 0.0
+    var body:=root.get_node("Buque") as Node3D
+    var fx:=body.get_node("Damage") as Node3D
+    fx.visible=stage>=1
+    (fx.get_node("Fragments") as Node3D).visible=stage>=2
+    var flame:=fx.get_node("Flame") as Node3D
+    var smoke:=fx.get_node("Smoke") as Node3D
+    flame.visible=stage>=3
+    smoke.visible=stage>=3
+    flame.scale=Vector3.ONE
+    smoke.scale=Vector3.ONE
+    flame.rotation=Vector3.ZERO
+    smoke.rotation=Vector3.ZERO
+    # The public root transform belongs to the battle map, never to FX.
+    body.rotation.z=0.25 if stage==4 else 0.0
+    body.position.y=-0.36 if stage==4 else 0.0
+    (body.get_node("Sensor") as Node3D).rotation.y=0.0
+    (body.get_node("Impact") as Node3D).visible=false
+    var wake:=root.get_node("Wake") as Node3D
+    wake.visible=false
+    wake.scale=Vector3.ONE
     return true
 
 static func animate(root:Node3D,time:float)->bool:
-    if not is_instance_valid(root) or root.get_meta("m04_art_revision","")!=REVISION or not is_finite(time):
+    if not _valid(root) or not is_finite(time):
         return false
-    var sensor:=root.get_node("Sensor") as Node3D
-    sensor.rotation.y=fposmod(time*0.8,TAU) if int(root.get_meta("m04_damage",0))<4 else 0.0
+    var stage:int=root.get_meta("m04_damage",0)
+    var sensor:=root.get_node("Buque/Sensor") as Node3D
+    var phase:float=fposmod(time,TAU)
+    sensor.rotation.y=phase if stage<4 else 0.0
+    if stage>=3:
+        var flame:=root.get_node("Buque/Damage/Flame") as Node3D
+        var smoke:=root.get_node("Buque/Damage/Smoke") as Node3D
+        flame.scale=Vector3(1.0+0.09*sin(phase*4.0),1.0+0.14*cos(phase*3.0),1.0+0.07*cos(phase*4.0))
+        smoke.scale=Vector3(1.0+0.09*cos(phase*2.0),1.0+0.10*sin(phase*2.0),1.0+0.08*sin(phase*3.0))
+        smoke.rotation.y=0.15*sin(phase)
+    return true
+
+static func animate_motion(root:Node3D,time:float,active:bool)->bool:
+    if not _valid(root) or not is_finite(time):
+        return false
+    var wake:=root.get_node("Wake") as Node3D
+    wake.visible=active and int(root.get_meta("m04_damage",0))<4
+    wake.scale=Vector3(1.0,1.0,0.85+0.15*cos(fposmod(time,TAU))) if wake.visible else Vector3.ONE
+    return true
+
+# Normalized presentation time supplied by the host. No gameplay effects.
+static func animate_impact(root:Node3D,progress:float,heavy:bool)->bool:
+    if not _valid(root) or not is_finite(progress) or progress<0.0 or progress>1.0:
+        return false
+    var fx:=root.get_node("Buque/Impact") as Node3D
+    fx.visible=progress<1.0 and int(root.get_meta("m04_damage",0))<4
+    var flash:=fx.get_node("Flash") as Node3D
+    var puff:=fx.get_node("Puff") as Node3D
+    flash.visible=fx.visible and progress<0.4
+    puff.visible=fx.visible and progress>=0.15
+    var amplitude:float=1.0 if heavy else 0.43
+    flash.scale=Vector3.ONE*amplitude*(0.35+sin(PI*progress))
+    puff.scale=Vector3.ONE*amplitude*(0.45+progress*0.75)
+    if not fx.visible:
+        flash.scale=Vector3.ONE
+        puff.scale=Vector3.ONE
     return true
