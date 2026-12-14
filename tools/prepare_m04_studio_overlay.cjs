@@ -145,13 +145,96 @@ func _m04_select_from_url()->void:
     await get_tree().process_frame
     if _role==M04_STUDIO_ROLE and is_instance_valid(model_root):
         _update_camera()
-        if bool(JavaScriptBridge.eval("new URLSearchParams(location.search).get('m04_qa')==='1' && /^[a-f0-9]{40}$/.test(new URLSearchParams(location.search).get('rev') || '')",true)):
+        if _m04_qa_enabled():
             JavaScriptBridge.eval("window.__tarvokaM04Entry = "+JSON.stringify(_m04_entry_evidence()),true)
+            var menu:PopupMenu=role_picker.get_popup()
+            if not menu.visibility_changed.is_connected(_m04_selector_report):
+                menu.visibility_changed.connect(_m04_selector_report)
+                menu.id_focused.connect(_m04_selector_focus)
+                role_picker.item_selected.connect(_m04_selector_focus)
+            _m04_selector_report()
+
+func _m04_qa_enabled()->bool:
+    return OS.has_feature("web") and bool(JavaScriptBridge.eval("new URLSearchParams(location.search).get('m04_qa')==='1' && /^[a-f0-9]{40}$/.test(new URLSearchParams(location.search).get('rev') || '')",true))
+
+func _m04_selector_focus(_index:int)->void:
+    _m04_selector_report.call_deferred()
+
+func _m04_selector_report()->void:
+    if not _m04_qa_enabled() or not is_instance_valid(role_picker) or not is_instance_valid(preview) or not is_instance_valid(model_root):
+        return
+    var menu:PopupMenu=role_picker.get_popup()
+    var screen:Rect2=get_viewport().get_visible_rect()
+    var bounds:Rect2=role_picker.get_global_rect()
+    if not screen.has_area() or not bounds.has_area():
+        return
+    var center:Vector2=(bounds.get_center()-screen.position)/screen.size
+    var bastion_index:int=-1
+    for i in range(role_picker.item_count):
+        if role_picker.get_item_text(i).begins_with("Bastión P06"):
+            bastion_index=i
+            break
+    var info:Dictionary={"role":_role,"selected":role_picker.selected,"frigate_index":_m04_index,"bastion_index":bastion_index,"items":role_picker.item_count,"menu_open":menu.visible,"focused":menu.get_focused_item(),"picker_x":center.x,"picker_y":center.y,"model_id":str(model_root.get_instance_id()),"viewport_id":str(preview.get_instance_id()),"same_viewport":model_root.get_parent()==preview,"frigate":model_root.has_meta("m04_studio_faction")}
+    if not menu.visible and _role==M04_STUDIO_ROLE and bool(info["frigate"]):
+        info["model"]=_m04_entry_evidence()
+    JavaScriptBridge.eval("window.__tarvokaM04Selector = "+JSON.stringify(info),true)
 
 func _m04_entry_evidence()->Dictionary:
     if _role!=M04_STUDIO_ROLE or not is_instance_valid(model_root) or not model_root.has_meta("m04_studio_faction"):
         return {}
-    return {"role":_role,"revision":str(model_root.get_meta("m04_art_revision")),"lod":int(model_root.get_meta("m04_lod")),"stage":int(model_root.get_meta("m04_damage")),"same_selector":role_picker.selected==_m04_index,"same_viewport":model_root.get_parent()==preview,"factions":m04_controls.faction_picker.item_count,"lod_states":m04_controls.lod_picker.item_count,"damage_states":m04_controls.damage_picker.item_count,"controls_visible":m04_controls.is_visible_in_tree(),"frame_points":_m04_points.size(),"viewport_width":preview.size.x,"viewport_height":preview.size.y}
+    var info:Dictionary={"role":_role,"revision":str(model_root.get_meta("m04_art_revision")),"lod":int(model_root.get_meta("m04_lod")),"stage":int(model_root.get_meta("m04_damage")),"same_selector":role_picker.selected==_m04_index,"same_viewport":model_root.get_parent()==preview,"factions":m04_controls.faction_picker.item_count,"lod_states":m04_controls.lod_picker.item_count,"damage_states":m04_controls.damage_picker.item_count,"controls_visible":m04_controls.is_visible_in_tree(),"frame_points":_m04_points.size(),"viewport_width":preview.size.x,"viewport_height":preview.size.y}
+    var mapped:int=0
+    var meshes:int=0
+    var alpha:int=0
+    for item in model_root.find_children("*","MeshInstance3D",true,false):
+        var part:=item as MeshInstance3D
+        if not part.is_visible_in_tree() or part.mesh==null:
+            continue
+        meshes+=1
+        var mat:=part.material_override as StandardMaterial3D
+        if mat==null or mat.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED:
+            alpha+=1
+        elif mat.normal_enabled and mat.normal_texture!=null:
+            mapped+=1
+    var sprites:int=0
+    for item in model_root.find_children("*","Sprite3D",true,false):
+        if (item as Sprite3D).is_visible_in_tree():
+            sprites+=1
+    var smoke:=model_root.get_node("Buque/Damage/Smoke") as Node3D
+    var flame:=model_root.get_node("Buque/Damage/Flame") as Node3D
+    info["visible_smoke"]=smoke.is_visible_in_tree()
+    info["visible_fire"]=flame.is_visible_in_tree()
+    info["visible_sprites"]=sprites
+    info["normal_mapped_meshes"]=mapped
+    info["visible_meshes"]=meshes
+    info["unexpected_alpha"]=alpha
+    var lo:=Vector2(INF,INF)
+    var hi:=Vector2(-INF,-INF)
+    var depths:=Vector2(INF,-INF)
+    for p in _m04_points:
+        var world:Vector3=model_root.to_global(p)
+        var pixel:Vector2=camera.unproject_position(world)
+        var depth:float=-camera.to_local(world).z
+        lo=lo.min(pixel)
+        hi=hi.max(pixel)
+        depths.x=minf(depths.x,depth)
+        depths.y=maxf(depths.y,depth)
+    var dim:Vector2=Vector2(preview.size)
+    info["envelope"]={"left":lo.x/dim.x,"top":lo.y/dim.y,"right":hi.x/dim.x,"bottom":hi.y/dim.y,"min_depth":depths.x,"max_depth":depths.y,"near":camera.near,"far":camera.far}
+    info["controls_in_quick_panel"]=m04_controls.get_parent()==studio_quick_panel
+    info["generic_animation_hidden"]=not studio_animation_panel.visible
+    info["generic_faction_hidden"]=not faction_picker.visible
+    info["water_visible"]=is_instance_valid(_destroyer_water) and _destroyer_water.visible
+    var min_touch:float=INF
+    var actions:int=0
+    for item in m04_controls.find_children("*","BaseButton",true,false):
+        var button:=item as BaseButton
+        if button.is_visible_in_tree():
+            min_touch=minf(min_touch,button.size.y)
+            actions+=1
+    info["min_touch_height"]=min_touch if actions>0 else 0.0
+    info["visible_actions"]=actions
+    return info
 
 `;
 function changes(hasM08){
