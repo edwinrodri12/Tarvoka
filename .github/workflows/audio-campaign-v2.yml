@@ -1,0 +1,83 @@
+name: TARVOKA campaign audio V2
+on:
+  push:
+    branches: ['feat/audio-campaign-v2-20261213']
+permissions:
+  contents: read
+concurrency:
+  group: campaign-audio-v2-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native:
+    if: github.ref == 'refs/heads/feat/audio-campaign-v2-20261213'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - name: Verify all original assets and preserved V1 bytes
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p build/qa/audio-campaign
+          node tools/generate_audio_v1.cjs --verify | tee build/qa/audio-campaign/generator.json
+          python3 - <<'PY'
+          import hashlib,json,struct,wave
+          from pathlib import Path
+          p=Path('assets/audio/v1')
+          expected={'menu_loop':352800,'battle_loop':352800,'campaign_loop':705600,'ui_accept':3528,'ui_cancel':3969,'ui_denied':5513,'move':6174,'attack':7938,'impact':10584,'turn':9482,'victory':35280,'defeat':35280}
+          baseline={'menu_loop':'2ec63dc60ccc43fcfbd4ca327f3fb1478995d378','battle_loop':'dbca5e752e8f4a1c165041be3e1018c0be6e3b4b','ui_accept':'0749ba5057c3686c4ca7f75e6ead3cd30d127425','ui_cancel':'66a965ad75e01cb91a99057ba751a1dcc77f6d0b','ui_denied':'69597e3247d0c78fc95d75e4a7ee6139eab5d9dc','move':'2beeff7f7a3e6f591bb3e12e4cd2fbae502f2abf','attack':'07cc867dec32c253624de6514f69a3ad8c796cea','impact':'be10ae390c4e4fde66e0b72c720e9ebdf5ed3af0','turn':'1219ab0c82d6d4db4cee081fee71ea39c06e43cd','victory':'3c01f31078e177000923ec167a1cace350f854de','defeat':'47e092f065d9edc2f0cc70af2660040f0b4a6a00'}
+          assert {f.stem for f in p.glob('*.wav')}==set(expected)
+          receipt={}
+          for f in sorted(p.glob('*.wav')):
+              raw=f.read_bytes()
+              git_blob=hashlib.sha1(('blob %d\0'%len(raw)).encode()+raw).hexdigest()
+              if f.stem in baseline:
+                  assert git_blob==baseline[f.stem]
+              with wave.open(str(f),'rb') as w:
+                  assert (w.getnchannels(),w.getsampwidth(),w.getframerate(),w.getnframes())==(1,2,22050,expected[f.stem])
+                  samples=struct.unpack('<'+'h'*w.getnframes(),w.readframes(w.getnframes()))
+              peak=max(map(abs,samples))
+              assert samples[0]==samples[-1]==0 and 1000<peak<30000
+              receipt[f.stem]={'bytes':len(raw),'git_blob':git_blob,'sha256':hashlib.sha256(raw).hexdigest(),'frames':len(samples),'peak':peak}
+          bound=max(v['peak'] for k,v in receipt.items() if k.endswith('_loop'))/32767*10**(-3/20)+4*max(v['peak'] for k,v in receipt.items() if not k.endswith('_loop'))/32767*10**(-6/20)
+          assert bound<1
+          Path('build/qa/audio-campaign/waves.json').write_text(json.dumps({'clips':receipt,'peak_bound':bound},indent=2)+'\n')
+          print('PASS 12 independent PCM records, 11 exact V1 blobs')
+          PY
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/audio-godot.zip
+          unzip -q /tmp/audio-godot.zip -d /tmp
+      - name: Test actual scene transitions and preserve V1 behavior
+        run: |
+          set -euo pipefail
+          out=build/qa/audio-campaign
+          profile="$(mktemp -d /tmp/tarvoka-audio-campaign.XXXXXXXX)"
+          trap 'rm -rf -- "$profile"' EXIT
+          export HOME="$profile/home" XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache" XDG_STATE_HOME="$profile/state"
+          mkdir -p "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME"
+          engine=/tmp/Godot_v4.3-stable_linux.x86_64
+          sha256sum project.godot scripts/audio/*.gd scenes/Main.tscn scenes/CampaignChapter*.tscn assets/audio/v1/*.wav tests/test_audio_foundation_v1.gd tests/test_campaign_audio_v2.gd > "$out/source.sha256"
+          timeout 180s "$engine" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          timeout 180s "$engine" --headless --audio-driver Dummy --path . --script res://tests/test_campaign_audio_v2.gd 2>&1 | tee "$out/campaign.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/campaign.log"; then exit 1; fi
+          grep -F 'PASS CAMPAIGN AUDIO V2:' "$out/campaign.log"
+          rm -f "$XDG_DATA_HOME/godot/app_userdata/TARVOKA/tarvoka_audio_v1.cfg"
+          timeout 180s "$engine" --headless --audio-driver Dummy --path . --script res://tests/test_audio_foundation_v1.gd 2>&1 | tee "$out/v1.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/v1.log"; then exit 1; fi
+          grep -F 'PASS AUDIO V1:' "$out/v1.log"
+          sha256sum -c "$out/source.sha256"
+          printf '%s\n' "$GITHUB_SHA" > "$out/source_commit.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-campaign-audio-v2-evidence
+          path: build/qa/audio-campaign/
+          retention-days: 14
