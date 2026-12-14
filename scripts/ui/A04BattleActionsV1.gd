@@ -357,7 +357,8 @@ func advance(delta:float)->void:
             continue
         var kind:String=entry["kind"]
         var visibility_origin:Variant=entry.get("public_origin")
-        if not public_cell(scene,entry["cell"]) or (visibility_origin!=null and not public_cell(scene,visibility_origin)):
+        var destination_public:bool=public_cell(scene,entry["cell"])
+        if not destination_public or (visibility_origin!=null and not public_cell(scene,visibility_origin)):
             if kind=="wreck":
                 scene.remove_child(actor)
                 actor.queue_free()
@@ -366,6 +367,10 @@ func advance(delta:float)->void:
                 Art.pose(actor,"idle",0.0,entry["stage"])
                 if actor.has_meta(FLAG):
                     actor.remove_meta(FLAG)
+                # A projection refresh normally replaces this scene. If
+                # visibility changes in place, fail closed until that rebuild.
+                if not destination_public and actor.get_meta("faction",-1)!=scene.get_meta("viewer",-2):
+                    actor.hide()
             continue
         var instance:int=actor.get_instance_id()
         if busy.has(instance):
@@ -414,7 +419,14 @@ func advance_ambient(delta:float)->void:
             break
         var index:int=posmod(_cursor,_ambient.size())
         var reference:Variant=_ambient[index]
-        if not is_instance_valid(reference) or reference.is_queued_for_deletion() or reference.get_parent()!=get_parent() or not public_cell(get_parent() as Node3D,reference.get_meta("cell",null)):
+        if not is_instance_valid(reference) or reference.is_queued_for_deletion() or reference.get_parent()!=get_parent():
+            _ambient.remove_at(index)
+            _cursor=index
+            continue
+        var scene:=get_parent() as Node3D
+        if not public_cell(scene,reference.get_meta("cell",null)):
+            if reference.get_meta("faction",-1)!=scene.get_meta("viewer",-2):
+                reference.hide()
             _ambient.remove_at(index)
             _cursor=index
             continue
