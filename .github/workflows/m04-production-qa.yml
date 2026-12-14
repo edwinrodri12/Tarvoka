@@ -8,6 +8,8 @@ on:
       - 'tests/test_m04*.gd'
       - 'tools/*m04*studio*.cjs'
       - 'tools/test_m04_staging.cjs'
+      - 'tools/publish_studio_identity.py'
+      - '.github/workflows/tarvoka-3d-pages.yml'
       - 'scripts/publishing/M04InspectionV13.enabled'
       - '.github/workflows/m04-production-qa.yml'
   workflow_dispatch:
@@ -29,6 +31,14 @@ jobs:
           node tools/test_m04_staging.cjs
           node tools/check_m04_studio.cjs --self-test
           python3 tools/test_audit_android_studio_boundary.py
+          python3 -m py_compile tools/publish_studio_identity.py
+          python3 - <<'PY'
+          from pathlib import Path
+          workflow=Path('.github/workflows/tarvoka-3d-pages.yml')
+          size=workflow.stat().st_size
+          if size>=512000: raise SystemExit(f'Pages workflow exceeds size limit: {size}')
+          print(f'PASS Pages workflow UTF-8 budget: {size} bytes')
+          PY
       - name: Godot 4.3
         run: |
           curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
