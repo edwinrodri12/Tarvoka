@@ -33,11 +33,28 @@ class LabReplayTests(unittest.TestCase):
     def test_valid_full_replay(self):
         self.fixture()
         result = audit(self.root)
-        self.assertEqual(result["files_verified"], 42)
-        self.assertEqual(result["boundaries_verified"], 11)
+        self.assertEqual(result["files_verified"], 51)
+        self.assertEqual(result["boundaries_verified"], 14)
         self.assertTrue(result["evidence_pass"])
         self.assertFalse(result["runtime_certified"])
         self.assertEqual(result["distinct_screenshot_hashes"], 1)
+
+    def test_lost_focus_after_capture_blocks_home(self):
+        d = FakeDevice()
+        def run(*args):
+            value = d.run(*args)
+            if args[:2] == ("logcat", "-d"):
+                d.foreign_focus = True
+            return value
+        with self.assertRaisesRegex(ValueError, "did not settle"):
+            collect(run, d.capture, self.root, pause=lambda _:None)
+        self.assertEqual(d.homes, 0)
+
+    def test_pre_home_boundary_required(self):
+        self.fixture()
+        (self.root/"pre-home-2-pid.txt").unlink()
+        with self.assertRaisesRegex(ValueError, "Missing or unsafe evidence file"):
+            audit(self.root)
 
     def test_png_tampering(self):
         self.fixture()

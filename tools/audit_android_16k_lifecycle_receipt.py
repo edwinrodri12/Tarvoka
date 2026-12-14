@@ -36,7 +36,7 @@ def audit(root):
         return path.read_bytes()
 
     receipt = json.loads(read("receipt.json", 1024 * 1024))
-    exact_keys(receipt, ("scope", "schema", "device", "stages", "backgrounds",
+    exact_keys(receipt, ("scope", "schema", "device", "stages", "backgrounds", "pre_home",
                         "same_pid_three_resumes", "no_fatal_patterns_observed",
                         "visual_review_required", "linker_mode_certified",
                         "runtime_certified", "serial_sha256"), "receipt")
@@ -54,8 +54,9 @@ def audit(root):
     component = canonical_component(device["component"])
     stages = receipt["stages"]
     backgrounds = receipt["backgrounds"]
+    pre_home = receipt["pre_home"]
     require(isinstance(stages, list) and len(stages) == 4 and isinstance(backgrounds, list)
-            and len(backgrounds) == 3, "Incorrect lifecycle evidence matrix")
+            and len(backgrounds) == 3 and isinstance(pre_home, list) and len(pre_home) == 3, "Incorrect lifecycle evidence matrix")
     require(isinstance(stages[0], dict), "Invalid initial stage")
     expected_pid = stages[0].get("pid")
     require(isinstance(expected_pid, str) and re.fullmatch(r"[1-9][0-9]*", expected_pid),
@@ -93,6 +94,8 @@ def audit(root):
         require(row["fatal_pattern_observed"] is fatal, "Fatal status mismatch: " + name)
         if fatal:
             fatal_stages.append(name)
+    for i, row in enumerate(pre_home, 1):
+        boundary("pre-home-" + str(i), row, True)
     for i, row in enumerate(backgrounds, 1):
         boundary("background-" + str(i), row, False)
     require(receipt["same_pid_three_resumes"] is True
@@ -102,7 +105,7 @@ def audit(root):
             "Unsupported certification claim or inconsistent summary")
     require({p.name for p in root.iterdir()} == consumed, "Unexpected evidence inventory")
     return {"scope": "archived_lab_evidence_consistency_only", "receipt_sha256": digest(read("receipt.json", 1024 * 1024)),
-            "files_verified": len(consumed), "stages_verified": 4, "boundaries_verified": 11,
+            "files_verified": len(consumed), "stages_verified": 4, "boundaries_verified": 14,
             "same_pid_three_resumes": True, "fatal_stages": fatal_stages,
             "evidence_pass": not fatal_stages, "distinct_screenshot_hashes": len(set(hashes)),
             "visual_review_required": True, "linker_mode_certified": False, "runtime_certified": False}

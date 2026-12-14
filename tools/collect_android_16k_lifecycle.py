@@ -173,8 +173,12 @@ def collect(run, screencap, out, pause=time.sleep):
     wait_state(run, True, initial, pause, component=device["component"])
     stages = [capture(run, screencap, out, "cold-launch", initial, device["component"])]
     backgrounds = []
+    pre_home = []
     for i in range(1, 4):
         require(run("shell", "am", "get-current-user") == device["user"], "Android user changed")
+        require(installed_identity(run, device["user"]) == device["apk_sha256"], "APK identity changed before HOME")
+        pre_home.append(write_boundary(out, "pre-home-" + str(i), wait_state(run, True, initial, pause, attempts=1, component=device["component"])))
+        require(run("shell", "am", "get-current-user") == device["user"], "Android user changed before HOME")
         run("shell", "input", "keyevent", "KEYCODE_HOME")
         backgrounds.append(write_boundary(out, "background-" + str(i), wait_state(run, False, initial, pause)))
         pause(2)
@@ -184,7 +188,7 @@ def collect(run, screencap, out, pause=time.sleep):
     require(installed_identity(run, device["user"]) == device["apk_sha256"], "Final installed APK changed")
     require(run("shell", "getconf", "PAGE_SIZE") == "16384", "Final page size changed")
     require(run("shell", "am", "get-current-user") == device["user"], "Final Android user changed")
-    return {"scope": "lab_start_resume_evidence_only", "schema": 2, "device": device, "stages": stages, "backgrounds": backgrounds,
+    return {"scope": "lab_start_resume_evidence_only", "schema": 2, "device": device, "stages": stages, "backgrounds": backgrounds, "pre_home": pre_home,
             "same_pid_three_resumes": True, "no_fatal_patterns_observed": not any(x["fatal_pattern_observed"] for x in stages),
             "visual_review_required": True, "linker_mode_certified": False, "runtime_certified": False}
 
