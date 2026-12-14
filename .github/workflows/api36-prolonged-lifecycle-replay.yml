@@ -1,0 +1,66 @@
+name: TARVOKA independent prolonged API36 lifecycle replay
+on:
+  push:
+    branches: ['audit/release-readiness-20261213']
+    paths:
+      - 'tools/audit_api36_prolonged_lifecycle_archive.py'
+      - '.github/workflows/api36-prolonged-lifecycle-replay.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Replay pinned prolonged and normal archives without rebuilding APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          git rev-parse HEAD > evidence/source_commit.txt
+          python3 -m pip install Pillow==12.3.0
+          for row in 'prolonged 16805552436' 'normal 16803009875'; do
+            read -r name id <<< "$row"
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$RUNNER_TEMP/$name.zip"
+          done
+          python3 -m py_compile tools/audit_api36_prolonged_lifecycle_archive.py
+          python3 tools/audit_api36_prolonged_lifecycle_archive.py "$RUNNER_TEMP/prolonged.zip" "$RUNNER_TEMP/normal.zip" > evidence/replay.json
+          cat evidence/replay.json
+          PYTHONPATH=tools python3 - "$RUNNER_TEMP" <<'PY' | tee evidence/negative-tests.txt
+          import copy,sys
+          from pathlib import Path
+          import audit_api36_prolonged_lifecycle_archive as a
+          p=Path(sys.argv[1])
+          def reject(name,fn):
+              try: fn()
+              except ValueError as e: print("PASS reject",name,str(e))
+              else: raise AssertionError(name)
+          reject("swapped archive",lambda:a.archive(p/"normal.zip",a.PROLONGED))
+          bad=p/"mutated.zip";bad.write_bytes((p/"prolonged.zip").read_bytes()+b"x")
+          reject("mutated archive",lambda:a.archive(bad,a.PROLONGED))
+          with a.archive(p/"prolonged.zip",a.PROLONGED) as z,a.archive(p/"normal.zip",a.NORMAL) as n:
+              r=a.receipt(z,"unified-lifecycle-receipt")
+              for label,mutate in (
+                  ("same cold PID",lambda x:x.update(cold_pid=x["original_pid"])),
+                  ("wrong duration",lambda x:x["cycles"][2].update(background_seconds=15)),
+                  ("missing checkpoint",lambda x:x["checkpoints"].pop("cold-manual")),
+                  ("wrong frame digest",lambda x:x["frames"]["battle-resumed-3"].update(sha256="0"*64)),
+                  ("incorrect equality claim",lambda x:x["cycles"][0].update(frame_byte_identical=not x["cycles"][0]["frame_byte_identical"]))):
+                  changed=copy.deepcopy(r);mutate(changed)
+                  reject(label,lambda:a.audit_receipt(z,n,changed))
+          PY
+          sha256sum tools/audit_api36_prolonged_lifecycle_archive.py .github/workflows/api36-prolonged-lifecycle-replay.yml > evidence/source.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prolonged-lifecycle-independent-replay
+          path: evidence/
+          retention-days: 14
