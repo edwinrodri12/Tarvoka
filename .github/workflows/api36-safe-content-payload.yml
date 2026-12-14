@@ -38,6 +38,10 @@ jobs:
           p=Path(sys.argv[1]); r=json.loads(Path("evidence/safe-content-payload.json").read_text())
           assert (r["changed_entries"],r["regenerated_assets"],r["normalized_resource_count"],r["uid_cache_entries"])==(601,597,678,26)
           assert r["unclassified_asset_changes"]==0 and r["geometry_certified"] is False and r["production_approved"] is False
+          d=r["dex_symbolic_delta"]
+          assert d["unchanged_existing_code_items"]==6 and d["added_fields"]==8 and len(d["added_methods"])==8
+          assert d["back_registration_unchanged"] and d["committed_callback_unchanged"] and d["focus_override_unchanged"]
+          assert d["metadata_and_runtime_certified"] is False
           def reject(name,fn):
               try:fn()
               except ValueError as e:print("PASS reject",name,str(e))
@@ -48,7 +52,7 @@ jobs:
           reject("mutated archive",lambda:a.open_pair(bad,p/"safe-build.zip","safe"))
           print("PASS archived comparison; geometry and runtime still require separate gates")
           PY
-          sha256sum tools/audit_api36_safe_content_payload.py tools/audit_api36_godot_export_equivalence.py tools/audit_api36_back_payload_delta.py .github/workflows/api36-safe-content-payload.yml > evidence/source.sha256
+          sha256sum tools/audit_android_dex_delta.py tools/audit_api36_safe_content_payload.py tools/audit_api36_godot_export_equivalence.py tools/audit_api36_back_payload_delta.py .github/workflows/api36-safe-content-payload.yml > evidence/source.sha256
       - uses: actions/upload-artifact@v4
         if: always()
         with:
