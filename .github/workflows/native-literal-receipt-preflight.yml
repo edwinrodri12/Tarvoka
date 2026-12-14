@@ -1,0 +1,61 @@
+name: TARVOKA literal receipt source preflight
+on:
+  push:
+    branches: [qa/native-literal-receipt-preflight-20261214]
+permissions:
+  contents: read
+jobs:
+  source-contract:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify local-tested tool and actual historical source contracts
+        run: |
+          set -euo pipefail
+          p=tools/qa/check_native_literal_receipts.py
+          test "$(git hash-object "$p")" = afde9e1fcad3a92f1c0d848a83ca6efac234fc7d
+          python3 "$p" --self-test
+          python3 -O "$p" --self-test
+          python3 - <<'PY'
+          import importlib.util, subprocess, tempfile
+          from pathlib import Path
+          path=Path("tools/qa/check_native_literal_receipts.py")
+          spec=importlib.util.spec_from_file_location("receipt_preflight",path)
+          mod=importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(mod)
+          cases=[
+            ("571731d9b510ff972616cd3faa3f224f6c58d314","api36-safe-ui-back-main-m06",True),
+            ("2582e89308c4a4c6b407f2299ba0141e46572a7a","api36-safe-menu-main-m06",False),
+            ("c0a0b8ce6233d5e57a571915c88fbc44e1907609","api36-safe-command-content",False),
+            ("4e4a04d9a6484e9ed6eda9e075b0683258473809","api36-safe-embedded-dialogs",False),
+          ]
+          def read(ref,path):
+              return subprocess.check_output(["git","show",ref+":"+path])
+          for ref,name,positive in cases:
+              with tempfile.TemporaryDirectory() as tmp:
+                  root=Path(tmp)
+                  workflow=root/"workflow.yml"
+                  workflow.write_bytes(read(ref,".github/workflows/"+name+".yml"))
+                  for script in {s for s,_ in mod.requirements(workflow.read_text())}:
+                      target=root/script
+                      target.parent.mkdir(parents=True,exist_ok=True)
+                      target.write_bytes(read(ref,script))
+                  if positive:
+                      suites,count=mod.verify(root,workflow)
+                      if suites!=6 or count<6: raise RuntimeError("unexpected source contract size")
+                      print("Literal declarations verified",ref,suites,count)
+                  else:
+                      try:
+                          mod.verify(root,workflow)
+                      except ValueError as exc:
+                          if "missing direct literal print declarations" not in str(exc) or "PASS Android Back routing:" not in str(exc):
+                              raise
+                          print("Historical missing Back declaration rejected before engine import",ref)
+                      else:
+                          raise RuntimeError("historical invalid source contract accepted")
+          print("Source preflight only; actual Godot stdout requirements remain mandatory")
+          PY
