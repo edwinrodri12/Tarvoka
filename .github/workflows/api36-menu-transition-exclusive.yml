@@ -1,0 +1,60 @@
+name: TARVOKA stable menu transition and exclusive screen geometry
+on:
+  push:
+    branches: [qa/api36-menu-transition-exclusive-20261214]
+permissions:
+  contents: read
+jobs:
+  geometry:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download exact Godot 4.3
+        run: |
+          set -euo pipefail
+          base=https://github.com/godotengine/godot-builds/releases/download/4.3-stable
+          mkdir -p "$RUNNER_TEMP/godot"
+          cd "$RUNNER_TEMP/godot"
+          curl -fsSL --retry 3 "$base/SHA512-SUMS.txt" -o SHA512-SUMS.txt
+          name=Godot_v4.3-stable_linux.x86_64.zip
+          curl -fsSL --retry 3 "$base/$name" -o "$name"
+          awk -v n="$name" '$2==n || $2=="*"n {print $1"  "n}' SHA512-SUMS.txt | sha512sum -c -
+          unzip -q "$name"
+          chmod +x Godot_v4.3-stable_linux.x86_64
+          ./Godot_v4.3-stable_linux.x86_64 --headless --version | grep -F '4.3.stable.official.77dcf97d8'
+      - name: Native actual menu geometry and original routing regressions
+        run: |
+          set -euo pipefail
+          engine="$RUNNER_TEMP/godot/Godot_v4.3-stable_linux.x86_64"
+          mkdir -p "$RUNNER_TEMP/menu-evidence"
+          timeout 600s "$engine" --headless --path . --editor --import --quit 2>&1 | tee "$RUNNER_TEMP/menu-evidence/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$RUNNER_TEMP/menu-evidence/import.log"; then exit 1; fi
+          t=tests/test_mobile_safe_menu_content.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 120 \
+            --require-receipt "$t" 'PASS eight opaque menus retain full viewport and safe fixed/scroll control geometry at bottom and asymmetric cutouts' \
+            --require-receipt "$t" 'PASS safe menu geometry is idempotent, rejects invalid bounds, restores styles and leaves battle authority unchanged' \
+            --require-receipt "$t" 'PASS stable viewport margins ignore all six transient root allocations' \
+            --require-receipt "$t" 'PASS actual Home Skirmish Factions transition retains stable safe viewport' \
+            --require-receipt "$t" 'PASS real safe menu transitions retain exactly one opaque screen' \
+            "$t" 2>&1 | tee "$RUNNER_TEMP/menu-evidence/safe-menu.log"
+          t=tests/test_official_brand_menus.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 150 \
+            --require-receipt "$t" 'PASS opaque navigation visibility: eight full-screen menus suppress tactical layout, overlapping visibility and battle command routes preserved' \
+            --require-receipt "$t" 'PASS command center layering: tactical controls behind command, battle state/process preserved' \
+            --require-receipt "$t" 'PASS Android Back routing: one deferred navigation, cancel-only modals, unchanged battle and save bytes' \
+            "$t" 2>&1 | tee "$RUNNER_TEMP/menu-evidence/original-menu.log"
+          t=tests/test_mobile_menu_polish.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 120 \
+            --require-receipt "$t" 'PASS mobile menu polish: compact home, authentic commander cards and adaptive faction dossier' \
+            "$t" 2>&1 | tee "$RUNNER_TEMP/menu-evidence/mobile-menu.log"
+          git rev-parse HEAD > "$RUNNER_TEMP/menu-evidence/source_commit.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api36-menu-transition-exclusive
+          path: ${{ runner.temp }}/menu-evidence/
+          if-no-files-found: warn
+          retention-days: 14

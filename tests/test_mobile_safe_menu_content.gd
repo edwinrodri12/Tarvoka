@@ -48,6 +48,11 @@ func _verify_menu(menu: Control,safe: Rect2,viewport: Rect2) -> void:
             assert(safe.grow(0.05).encloses(bounds),"Unsafe fixed menu control "+str(menu.name)+" "+str(button.name)+" "+str(bounds))
     print("SAFE_MENU "+str(menu.name)+" controls="+str(buttons.size())+" area="+str(safe))
 
+func _verify_exclusive(menus: Array, expected: Control) -> void:
+    for menu in menus:
+        assert(menu.is_visible_in_tree()==(menu==expected),
+            "Unexpected opaque menu visibility: "+str(menu.name))
+
 func _verify_no_margin_feedback(safe: Rect2, viewport: Rect2) -> void:
     # Actual Godot control deliberately receives the oversize allocations
     # observed in the failed API36 Factions route. The inset is always
@@ -121,29 +126,39 @@ func _run() -> void:
     print("PASS eight opaque menus retain full viewport and safe fixed/scroll control geometry at bottom and asymmetric cutouts")
     # Exercise the actual navigation path that exposed transient oversized
     # roots on Android, applying the same viewport at every transition frame.
+    # The preceding direct visibility fixture deliberately left the
+    # Arsenal visible. Clear those synthetic states before real navigation.
+    for menu in menus:
+        menu.hide()
     main._show_home_menu()
     await _settle()
+    _verify_exclusive(menus,main.home_menu)
     assert(main.apply_safe_menu_viewport_rect(safe_bottom))
     main._prepare_skirmish()
     for i in range(10):
         main.apply_safe_menu_viewport_rect(safe_bottom)
         await process_frame
+    _verify_exclusive(menus,main.skirmish_setup)
     _verify_menu(main.skirmish_setup,safe_bottom,viewport)
     main._open_faction_selection()
     for i in range(10):
         main.apply_safe_menu_viewport_rect(safe_bottom)
         await process_frame
+    _verify_exclusive(menus,main.faction_selector)
     _verify_menu(main.faction_selector,safe_bottom,viewport)
     main._cancel_faction_selection()
     for i in range(10):
         main.apply_safe_menu_viewport_rect(safe_bottom)
         await process_frame
+    _verify_exclusive(menus,main.skirmish_setup)
     _verify_menu(main.skirmish_setup,safe_bottom,viewport)
     main._back_from_skirmish()
     await _settle()
+    _verify_exclusive(menus,main.home_menu)
     _verify_menu(main.home_menu,safe_bottom,viewport)
     assert(main.board.state==baseline)
     print("PASS actual Home Skirmish Factions transition retains stable safe viewport")
+    print("PASS real safe menu transitions retain exactly one opaque screen")
     main.clear_safe_menu_viewport_rect()
     for menu in menus:
         menu.hide()
