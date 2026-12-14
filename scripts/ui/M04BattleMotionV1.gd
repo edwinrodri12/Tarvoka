@@ -199,7 +199,7 @@ func adopt_retired(entry:Dictionary)->bool:
     scene.add_child(model)
     var elapsed:float=float(entry.get("elapsed",0.0))
     _sink(model,elapsed/RETIRE_TIME)
-    _retired.append({"model":model,"id":id,"cell":cell,"faction":entry["faction"],"viewer":viewer,"elapsed":elapsed})
+    _retired.append({"model":model,"id":id,"cell":cell,"faction":entry["faction"],"viewer":entry["viewer"],"elapsed":elapsed})
     _refresh()
     return true
 
