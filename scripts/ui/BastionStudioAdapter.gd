@@ -8,6 +8,8 @@ const M02PreviewArt = preload("res://scripts/ui/M02MissileBoatV1.gd")
 const M06PreviewArt = preload("res://scripts/ui/M06SubmarineV1.gd")
 const A04PreviewArt = preload("res://scripts/ui/A04CombatDroneV1.gd")
 const A04Playback = preload("res://scripts/ui/A04InspectionPlaybackV1.gd")
+# Show the broad forward quarter instead of the tank-oriented oblique angle.
+const A04_DEFAULT_YAW:float=200.0
 var _a04_control = A04Playback.new()
 var _a04_lod:int=13
 var _a04_ambient:float=0.0
@@ -6992,6 +6994,16 @@ func _show_p06_fleet(count: int) -> void:
     _refresh_p06_fleet_quality()
     _update_details()
 
+func _reset_camera() -> void:
+    if _role!="ucav":
+        super._reset_camera()
+        return
+    _yaw=A04_DEFAULT_YAW
+    _zoom=1.0
+    if is_instance_valid(model_root):
+        model_root.rotation_degrees.y=_yaw
+    _update_camera()
+
 func _update_camera() -> void:
     super._update_camera()
     if _role=="ucav" and is_instance_valid(camera) and is_instance_valid(preview):
@@ -7327,6 +7339,7 @@ func _display_role(role: String) -> void:
         _g13_v53_set_reflections(false)
     super._display_role(role)
     if role=="ucav":
+        _yaw=A04_DEFAULT_YAW
         _a04_rebuild(_a04_lod)
     if role=="submarine":
         _m06_rebuild(_m06_lod,0)
