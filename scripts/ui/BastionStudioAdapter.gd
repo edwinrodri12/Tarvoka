@@ -13,6 +13,8 @@ const A04_DEFAULT_YAW:float=200.0
 var _a04_control = A04Playback.new()
 var _a04_lod:int=13
 var _a04_ambient:float=0.0
+var _a04_web_active:bool=false
+var _a04_web_elapsed:float=0.0
 var _m06_tween: Tween
 var _m06_lod: int = 13
 var _m06_clock: float = 0.0
@@ -8390,6 +8392,7 @@ func _process(delta: float) -> void:
     _a08_web_control_tick(delta)
     _m02_web_tick(delta)
     _m06_web_tick(delta)
+    _a04_web_tick(delta)
     if _role=="submarine" and _m06_tween==null and M06PreviewArt.has_model(model_root):
         var stage_m06: int=int(model_root.get_meta("m06_damage",0))
         if stage_m06 in [2,3] and float(model_root.get_meta("m06_studio_depth",0.0))<=0.0 and is_finite(delta):
@@ -9943,3 +9946,58 @@ func _a04_rebuild(lod:int)->void:
     damage_picker.select(int(model_root.get_meta("a04_damage",0)))
     _update_camera()
     _update_details()
+
+# Read-only browser QA receipt from the SAME native inspection viewport.
+# No browser command may invoke actions, mutate state or select resources.
+func _a04_web_snapshot()->Dictionary:
+    if _role!="ucav" or category_picker==null or category_picker.selected!=0 or not A04PreviewArt.has_model(model_root):
+        return {}
+    var playback:Dictionary=_a04_control.snapshot()
+    playback["actor_id"]=str(playback["actor_id"])
+    var buttons:Dictionary={}
+    var scroll_rect:Array[float]=[]
+    if is_instance_valid(studio_animation_inventory):
+        var ancestor:Node=studio_animation_inventory.get_parent()
+        while ancestor!=null:
+            if ancestor is ScrollContainer:
+                scroll_rect=_guard_control_full_rect(ancestor as ScrollContainer)
+                break
+            ancestor=ancestor.get_parent()
+        for node in studio_animation_inventory.find_children("*","Button",true,false):
+            var button:=node as Button
+            var action:String=str(button.get_meta("a04_native_action",""))
+            if not action.is_empty():
+                buttons[action]={"visible":_logistic_control_rect(button),"full":_guard_control_full_rect(button)}
+    var effects:=model_root.get_node("Airframe/Effects") as Node3D
+    var airframe:=model_root.get_node("Airframe") as Node3D
+    var smoke:int=0
+    for child in effects.get_children():
+        if str(child.name).begins_with("Puff") and child is Node3D and child.visible:
+            smoke+=1
+    return {"role":"ucav","revision":A04PreviewArt.REVISION,
+        "actor":str(model_root.get_instance_id()),"native_viewport":model_root.get_parent()==preview,
+        "selector":role_picker.selected,"same_selector":role_picker.selected==P06Models.ROLES.find("ucav"),
+        "lod":int(model_root.get_meta("a04_lod",0)),"faction":int(model_root.get_meta("a04_faction",-1)),
+        "playback":playback,"yaw":_yaw,"zoom":_zoom,"camera_size":camera.size,
+        "pose":[airframe.position.x,airframe.position.y,airframe.position.z,airframe.rotation.x,airframe.rotation.y,airframe.rotation.z],
+        "flash":(effects.get_node("Flash") as Node3D).visible,
+        "flame":(effects.get_node("Flame") as Node3D).visible,"smoke":smoke,
+        "holder":_guard_control_full_rect(model_holder),"buttons":buttons,"scroll":scroll_rect,"tab":studio_active_tab}
+
+func _a04_web_tick(delta:float)->void:
+    if not OS.has_feature("web"):
+        return
+    var active:bool=_role=="ucav" and category_picker!=null and category_picker.selected==0 and A04PreviewArt.has_model(model_root)
+    if not active:
+        if _a04_web_active:
+            JavaScriptBridge.eval("delete window.__tarvokaA04Entry",true)
+        _a04_web_active=false
+        _a04_web_elapsed=0.0
+        return
+    if is_finite(delta):
+        _a04_web_elapsed+=maxf(0.0,delta)
+    if _a04_web_active and _a04_web_elapsed<0.10:
+        return
+    _a04_web_active=true
+    _a04_web_elapsed=0.0
+    JavaScriptBridge.eval("window.__tarvokaA04Entry="+JSON.stringify(_a04_web_snapshot()),true)
