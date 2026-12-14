@@ -11,6 +11,8 @@ on:
       - 'scripts/ui/SettingsHomeScreen.gd'
       - 'tests/test_sfx_unified_actual_main.gd'
       - 'tools/audit_unified_audio_apk.py'
+      - 'tools/audit_combined_audio_cross_abi.py'
+      - 'tools/test_audit_combined_audio_cross_abi.py'
 permissions:
   contents: read
 concurrency:
@@ -44,7 +46,8 @@ jobs:
           test "$(git hash-object scripts/ui/M06BattleActionsV1.gd)" = 5b8fc1d48753734c761fc92cc4fd31687a99512a
           test "$(git hash-object scripts/ui/BattleTerrain3D.gd)" = 89917331622a868c6e972ad20992934539f95ed0
           test "$(git hash-object scripts/ui/Battle3DMapView.gd)" = 90e949edca218abb88ec8dd9590b634721357d64
-          sha256sum project.godot scenes/Main.tscn scripts/ui/{Main,TouchBoard,SettingsHomeScreen,M06SubmarineV1,M06BattleActionsV1,Battle3DMapView,BattleTerrain3D,UnitModels3D}.gd scripts/audio/*.gd assets/audio/v1/*.wav tests/test_sfx_unified_actual_main.gd tools/{audit_unified_audio_apk.py,bake_sfx_bank.gd,audit_sfx_pack.py} > "$d/source.sha256"
+          sha256sum project.godot scenes/Main.tscn scripts/ui/{Main,TouchBoard,SettingsHomeScreen,M06SubmarineV1,M06BattleActionsV1,Battle3DMapView,BattleTerrain3D,UnitModels3D}.gd scripts/audio/*.gd assets/audio/v1/*.wav tests/test_sfx_unified_actual_main.gd tools/{audit_unified_audio_apk.py,audit_combined_audio_cross_abi.py,test_audit_combined_audio_cross_abi.py,bake_sfx_bank.gd,audit_sfx_pack.py} > "$d/source.sha256"
+          python3 tools/test_audit_combined_audio_cross_abi.py | tee "$d/cross-abi-self-test.log"
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager)"; fi
           yes | "$SDKMANAGER" --licenses > /dev/null || true
@@ -132,28 +135,17 @@ jobs:
           done
           cmp "$root/x86_64/source-commit.txt" "$root/arm64-v8a/source-commit.txt"
           cmp "$root/x86_64/source.sha256" "$root/arm64-v8a/source.sha256"
-          ROOT="$root" EVIDENCE="$d" python3 - <<'PY'
-          import hashlib,json,os,zipfile
-          from pathlib import Path
-          root=Path(os.environ['ROOT']); d=Path(os.environ['EVIDENCE'])
-          data={}
-          for abi in ('x86_64','arm64-v8a'):
-              p=root/abi/f'TARVOKA-combined-audio-{abi}.apk'
-              with zipfile.ZipFile(p) as z:
-                  names=z.namelist()
-                  assert len(names)==len(set(names)) and z.testzip() is None
-                  assets={n:hashlib.sha256(z.read(n)).hexdigest() for n in sorted(names) if n.startswith('assets/') and not n.endswith('/')}
-                  assert assets and any('M06SubmarineV1' in n for n in assets) and any('M06BattleActionsV1' in n for n in assets), 'missing actual naval resources'
-                  data[abi]={'apk_sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'asset_count':len(assets),'assets':assets}
-          a,b=data.values()
-          assert a['assets']==b['assets'], 'ABI exports differ in game data'
-          receipt={'status':'PASS_EXACT_CROSS_ABI_GAME_ASSETS','source_commit':(d/'source-commit.txt').read_text().strip(),'assets':a['asset_count'],'apks':{k:{x:v[x] for x in ('apk_sha256','asset_count')} for k,v in data.items()},'physical_device':False,'audio_output_tested':False,'qa_signed':True}
-          (d/'cross-abi.json').write_text(json.dumps(receipt,indent=2)+'\n')
-          print(json.dumps(receipt,indent=2))
-          PY
+          python3 tools/audit_combined_audio_cross_abi.py "$root" "$d/source-commit.txt" "$d/cross-abi.json"
           cp "$d/original-export-presets.cfg" export_presets.cfg
           cmp "$d/original-export-presets.cfg" export_presets.cfg
           sha256sum -c "$d/source.sha256"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: tarvoka-combined-apk-diagnostic-not-approved
+          path: ${{ runner.temp }}/combined-apks/
+          if-no-files-found: ignore
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
           name: tarvoka-combined-audio-x86_64-immutable
