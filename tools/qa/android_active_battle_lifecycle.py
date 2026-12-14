@@ -119,7 +119,7 @@ def require_surface(stage, marks):
         require(not battle and marks["map_green"] < .18 and
                 marks["left_title_gold"] >= .06 and marks["command_resume_gold"] >= .015,
                 "Command identity missing; changed camera is not command navigation")
-    elif stage in ("launch", "cold-home"):
+    elif stage in ("launch", "cold-home", "loss-home"):
         require(not battle and marks["map_green"] < .18 and
                 .005 <= marks["left_title_gold"] < .055 and marks["command_resume_gold"] < .015,
                 "Home identity missing; command surface is not home")
@@ -203,9 +203,12 @@ def load_reference(path):
     return ref
 
 
-def run(apk, reference, out, *, page_trial=None):
+def run(apk, reference, out, *, page_trial=None, release_mode=None):
     from android_page_resume_probe import dwell_value, capture
     from android_x86_page_device import PACKAGE, RELEASE
+    if release_mode is not None:
+        from android_release_process_recovery import validate_mode, memory, kill_background
+        validate_mode(release_mode,page_trial)
     package = page_trial.package if page_trial is not None else PACKAGE
     release = package == RELEASE
     reader = snapshot
@@ -260,18 +263,19 @@ def run(apk, reference, out, *, page_trial=None):
             require("Status: ok" in string("shell", "am", "start", "-W", "-n", component), "Launch failed")
             time.sleep(3)
             return pid(package)
-        def tap(name, expected):
+        def tap(name, expected, record_name=None):
             focus(expected, package)
             x,y = ref["points"][name]
             physical = ANDROID_2D_MENU if name == "menu_after_first" else (round(2280*x), round(1080*y))
             # Desktop has an extra camera mode control. The archived real
             # Android 2D HUD shows menu as the rightmost top button.
-            (out / (name + "-before-tap.png")).write_bytes(adb("exec-out", "screencap", "-p"))
-            (out / (name + "-tap.json")).write_text(json.dumps({"control": name,
+            record_name = name if record_name is None else record_name
+            (out / (record_name + "-before-tap.png")).write_bytes(adb("exec-out", "screencap", "-p"))
+            (out / (record_name + "-tap.json")).write_text(json.dumps({"control": name,
                 "desktop_normalized": [x,y], "physical": list(physical), "pid": expected}))
             adb("shell", "input", "tap", *map(str,physical))
             time.sleep(2)
-            (out / (name + "-after-tap.png")).write_bytes(adb("exec-out", "screencap", "-p"))
+            (out / (record_name + "-after-tap.png")).write_bytes(adb("exec-out", "screencap", "-p"))
         checkpoints = {}
         def preserve(name, slot, expected, failure):
             raw = reader(slot)
@@ -293,6 +297,7 @@ def run(apk, reference, out, *, page_trial=None):
         battle = frame(out, "battle-saved", original, home, changed=True)
         # No restart or write/injection by the harness. Background the active
         # game and demand same-process surface plus unchanged save files.
+        if release_mode is not None: memory(out,"before_home",string,original)
         if probe_dwell is not None:
             capture(out, "before_home", string)
         adb("shell", "input", "keyevent", "KEYCODE_HOME")
@@ -302,43 +307,64 @@ def run(apk, reference, out, *, page_trial=None):
         (out / "background-activities.txt").write_text(activity)
         require(not any(package + "/" in l and re.search(r"mResumedActivity|topResumedActivity|ResumedActivity:", l)
                         for l in activity.splitlines()), "Game never backgrounded")
-        require(pid(package) == original, "Background killed process")
-        if probe_dwell is not None:
-            capture(out, "before_resume", string)
-            elapsed = time.monotonic() - background_started
-            require(elapsed >= probe_dwell, "Background dwell shorter than requested")
-            (out / "probe-dwell.json").write_text(json.dumps(dict(requested_seconds=probe_dwell,
-                observed_minimum_seconds=round(elapsed,3),original_pid=original),indent=2))
-        require(launch() == original, "Resume restarted game")
-        if probe_dwell is not None:
-            capture(out, "after_resume", string)
+        active = original
+        loss = None
         try:
-            frame(out, "battle-resumed", original, battle)
-        except Exception:
+            require(pid(package) == original, "Background killed process before resume request")
             if probe_dwell is not None:
-                # Evidence only: preserve actual post-failure save bytes without writing to the device.
+                capture(out, "before_resume", string)
+                elapsed = time.monotonic() - background_started
+                require(elapsed >= probe_dwell, "Background dwell shorter than requested")
+                (out / "probe-dwell.json").write_text(json.dumps(dict(requested_seconds=probe_dwell,
+                    observed_minimum_seconds=round(elapsed,3),original_pid=original),indent=2))
+            if release_mode is not None: memory(out,"before_resume",string,original)
+            if release_mode == 'process-loss':
+                loss=kill_background(out,page_trial,string,string,original)
+                memory(out,"after_loss",string)
+                preserve("loss-dead-auto",AUTO,first,"Process loss changed autosave")
+                preserve("loss-dead-manual",MANUAL,manual,"Process loss changed manual save")
+                active=launch()
+                require(active!=original,"Process loss retained previous PID")
+                memory(out,"after_resume",string,active)
+                restored_home=frame(out,"loss-home",active,home)
+                preserve("loss-home-auto",AUTO,first,"Relaunch changed autosave")
+                preserve("loss-home-manual",MANUAL,manual,"Relaunch changed manual save")
+                tap("home_relaunch",active,record_name="process-loss-home")
+                frame(out,"battle-restored-after-process-loss",active,battle)
+                loss.update(restarted_pid=active,restored_frame_sha256=hashlib.sha256((out/"battle-restored-after-process-loss.png").read_bytes()).hexdigest())
+            else:
+                resumed=launch()
+                if release_mode is not None:
+                    (out/"release-resume-pids.json").write_text(json.dumps(dict(original=original,resumed=resumed),indent=2))
+                    memory(out,"after_resume",string,resumed)
+                if probe_dwell is not None: capture(out,"after_resume",string)
+                require(resumed==original,"Resume restarted game")
+                frame(out,"battle-resumed",original,battle)
+        except Exception:
+            if probe_dwell is not None or release_mode is not None:
+                # Evidence only, including early process death, never overwrite the failure.
                 for label,slot,expected in (("auto",AUTO,first),("manual",MANUAL,manual)):
                     try:
-                        raw = reader(slot)
-                        (out / ("probe-failure-"+label+".json")).write_bytes(raw)
-                        (out / ("probe-failure-"+label+"-receipt.json")).write_text(json.dumps(dict(
+                        raw=reader(slot)
+                        (out/("probe-failure-"+label+".json")).write_bytes(raw)
+                        (out/("probe-failure-"+label+"-receipt.json")).write_text(json.dumps(dict(
                             sha256=hashlib.sha256(raw).hexdigest(),unchanged=raw==expected)))
-                    except (ValueError, OSError, subprocess.SubprocessError) as exc:
-                        (out / ("probe-failure-"+label+".error")).write_text(str(exc))
+                    except (ValueError,OSError,subprocess.SubprocessError) as exc:
+                        (out/("probe-failure-"+label+".error")).write_text(str(exc))
             raise
         finally:
-            if probe_dwell is not None:
-                capture(out, "after_frame", string)
+            if probe_dwell is not None: capture(out,"after_frame",string)
+            if release_mode is not None: memory(out,"after_frame",string,active)
         preserve("resume-auto", AUTO, first, "Background/resume changed saved data")
         preserve("resume-manual", MANUAL, manual, "Background/resume changed saved data")
-        tap("end_after_first", original)
+        tap("end_after_first", active)
         second = wait_save(AUTO, ref["after_second"], out, "second-auto", reader=reader)
         preserve("second-manual", MANUAL, manual, "Second turn changed manual slot")
-        frame(out, "battle-second", original, home, changed=True)
+        frame(out, "battle-second", active, home, changed=True)
         # Force stop only the disposable QA package, preserving its files.
         adb("shell", "am", "force-stop", package)
         cold = launch()
-        require(cold != original, "Cold relaunch retained previous PID")
+        require(cold != active and cold != original, "Cold relaunch retained previous PID")
         cold_home = frame(out, "cold-home", cold, home)
         preserve("cold-auto", AUTO, second, "Cold launch changed checkpoint")
         preserve("cold-manual", MANUAL, manual, "Cold launch changed checkpoint")
@@ -359,6 +385,11 @@ def run(apk, reference, out, *, page_trial=None):
                       saves={k: hashlib.sha256(v).hexdigest() for k,v in
                              (("first",first),("manual",manual),("second",second),("third",third))},
                       physical_phone=False, scope="actual touch turns, active-battle resume and cold restore")
+        if release_mode is not None:
+            result["release_mode"]=release_mode
+        if loss is not None:
+            result["process_loss_trial"]=loss
+            result["scope"]="actual touch turns, deliberately requested background process loss, save recovery and cold restore; not same-PID or natural LMK proof"
         if probe_dwell is not None:
             result["background_probe"] = json.loads((out / "probe-dwell.json").read_text())
         if observer is not None:
@@ -372,7 +403,7 @@ def run(apk, reference, out, *, page_trial=None):
             (out / "page-installed-after.json").write_text(json.dumps(installed_after, indent=2))
             result["page_size_trial"] = {"before": device_before, "after": device_after, "installed": installed_after}
         (out / "active-battle-receipt.json").write_text(json.dumps(result, indent=2))
-        print("PASS Android active battle: real touch turns, same PID resume, cold restoration, manual slot unchanged")
+        print("PASS Android active battle: deliberate process-loss recovery" if loss is not None else "PASS Android active battle: real touch turns, same PID resume, cold restoration, manual slot unchanged")
     finally:
         if page_trial is not None:
             for filename, args in (
@@ -400,6 +431,7 @@ def main():
     p.add_argument("--experimental-sdk", type=int, choices=(35, 36))
     p.add_argument("--experimental-page-size", type=int, choices=(4096, 16384))
     p.add_argument('--release-emulator', action='store_true')
+    p.add_argument('--release-recovery-mode', choices=('headroom','process-loss'))
     args = p.parse_args()
     try:
         require(not args.release_emulator or (args.experimental_sdk == 36 and args.experimental_page_size is not None), 'Release mode requires explicit API36 page trial')
@@ -409,7 +441,7 @@ def main():
             require(args.experimental_sdk is not None and args.experimental_page_size is not None, "Both experimental options are required")
             trial = DeviceContract(os.environ.get("ANDROID_SERIAL"), args.experimental_sdk, args.experimental_page_size, RELEASE if args.release_emulator else PACKAGE)
             require(not args.out.exists(), "Experimental evidence directory must be new")
-        run(args.apk, args.reference, args.out, page_trial=trial)
+        run(args.apk, args.reference, args.out, page_trial=trial, release_mode=args.release_recovery_mode)
     except (ValueError, OSError, RuntimeError, subprocess.SubprocessError, KeyError, TypeError) as exc:
         p.exit(1, "Android active battle QA failed: " + str(exc) + "\n")
 
