@@ -1,7 +1,7 @@
 extends RefCounted
 ## Original fictional M06 art candidate, not a tactical unit implementation.
 ## All dimensions are art-space units, with no real vessel specifications.
-const REVISION: String = "1.5.2"
+const REVISION: String = "1.5.3"
 const FLAG: String = "m06_art_revision"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 static var _meshes: Dictionary = {}
@@ -104,6 +104,14 @@ static func _hull_art_texture() -> ImageTexture:
                 var panel: float=0.5+0.5*cos(TAU*(2.0*u+0.08*sin(TAU*v)))
                 tone+=0.065*panel*upper
                 tone-=0.19*accent*upper
+                # Sparse broken decorative seams and restrained finish wear.
+                var seam:float=0.0
+                for band in [0.16,0.35]:
+                    seam=maxf(seam,1.0-smoothstep(0.002,0.012,absf(v-float(band))))
+                var dashed:float=smoothstep(0.20,0.36,fposmod(u*7.0,1.0))*(1.0-smoothstep(0.76,0.90,fposmod(u*7.0,1.0)))
+                var wear:float=0.5+0.5*sin(TAU*(27.0*u+9.0*v))*cos(TAU*(19.0*u-11.0*v))
+                tone-=0.12*seam*dashed*upper
+                tone+=0.035*(wear-0.5)*upper
                 tone=clampf(tone,0.55,1.0)
                 image.set_pixel(x,y,Color(tone,tone,tone))
         image.generate_mipmaps()
@@ -114,10 +122,67 @@ static func _hull_uv(point: Vector3) -> Vector2:
     var angle: float=fposmod(atan2(point.y-0.32,point.x),TAU)
     return Vector2((point.z+2.72)/5.27,angle/TAU)
 
+# Periodic art-space microrelief; never generated for tactical actors.
+static func _relief_height(kind:String,u:float,v:float)->float:
+    u=fposmod(u,1.0)
+    v=fposmod(v,1.0)
+    var grain:float=0.024*sin(TAU*(13.0*u+7.0*v))*cos(TAU*(11.0*u-9.0*v))
+    if kind=="hull":
+        var seam:float=0.0
+        for stripe in [0.23,0.42,0.63,0.79]:
+            seam=maxf(seam,1.0-smoothstep(0.002,0.018,absf(u-float(stripe))))
+        var band:float=0.0
+        for stripe in [0.16,0.35]:
+            band=maxf(band,1.0-smoothstep(0.002,0.013,absf(v-float(stripe))))
+        var dashed:float=smoothstep(0.20,0.36,fposmod(u*7.0,1.0))*(1.0-smoothstep(0.76,0.90,fposmod(u*7.0,1.0)))
+        var upper:float=smoothstep(0.02,0.12,v)*(1.0-smoothstep(0.39,0.49,v))
+        return grain-0.13*seam*upper-0.08*band*dashed*upper
+    if kind=="steel":
+        return grain*0.4+0.025*sin(TAU*(18.0*v+0.1*sin(TAU*u)))
+    if kind=="dark":
+        return grain*0.55+0.024*cos(TAU*8.0*u)*cos(TAU*8.0*v)
+    return grain*0.75
+
+static func _surface_map(kind:String,normal:bool)->ImageTexture:
+    var key:String="finish-v153:"+kind+(":normal" if normal else ":roughness")
+    if not _textures.has(key):
+        var width:int=256 if kind=="hull" else 64
+        var height:int=128 if kind=="hull" else 64
+        var image:=Image.create(width,height,false,Image.FORMAT_RGB8)
+        var du:float=1.0/float(width)
+        var dv:float=1.0/float(height)
+        for y in range(height):
+            for x in range(width):
+                var u:float=float(x)*du
+                var v:float=float(y)*dv
+                if normal:
+                    var dx:float=(_relief_height(kind,u+du,v)-_relief_height(kind,u-du,v))*3.4
+                    var dy:float=(_relief_height(kind,u,v+dv)-_relief_height(kind,u,v-dv))*3.4
+                    var n:Vector3=Vector3(-dx,-dy,1.0).normalized()*0.5+Vector3.ONE*0.5
+                    image.set_pixel(x,y,Color(n.x,n.y,n.z))
+                else:
+                    var base:float=0.52 if kind=="steel" else (0.77 if kind=="dark" else 0.64)
+                    var pattern:float=0.065*sin(TAU*(5.0*u+3.0*v))*cos(TAU*(7.0*u-4.0*v))
+                    var wear:float=0.055*cos(TAU*(11.0*u+9.0*v))
+                    var rough:float=clampf(base+pattern+wear-0.30*_relief_height(kind,u,v),0.38,0.92)
+                    image.set_pixel(x,y,Color(rough,rough,rough))
+        image.generate_mipmaps()
+        _textures[key]=ImageTexture.create_from_image(image)
+    return _textures[key] as ImageTexture
+
+static func _pbr_finish(material:StandardMaterial3D,kind:String)->void:
+    material.roughness=1.0
+    material.roughness_texture=_surface_map(kind,false)
+    material.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
+    material.normal_enabled=true
+    material.normal_texture=_surface_map(kind,true)
+    material.normal_scale=0.42 if kind=="hull" else 0.28
+
 static func _finish(material: StandardMaterial3D,kind: String,scale: float) -> void:
     material.albedo_texture=_texture(kind)
     material.uv1_triplanar=true
     material.uv1_scale=Vector3.ONE*scale
+    _pbr_finish(material,kind)
 
 # Broad two-tone sculptural treatment, not physical vessel specifications.
 # Continuous across the hull rings and independent of faction paint.
@@ -240,6 +305,8 @@ static func _loft(key: String,rows: Array,sides: int,tinted: bool=false) -> Arra
         var out:=Vector3.FORWARD if i==0 else Vector3.BACK
         for j in range(sides):
             _triangle(surface,pole,rings[i][j],rings[i][(j+1)%sides],out,out,out,out,tinted)
+    if tinted:
+        surface.generate_tangents()
     var result:=surface.commit()
     _meshes[key]=result
     return result
@@ -706,6 +773,7 @@ static func build(faction: int=-1,detail: int=13) -> Node3D:
         hull_paint.vertex_color_use_as_albedo=true
         hull_paint.albedo_texture=_hull_art_texture()
         hull_paint.uv1_triplanar=false
+        _pbr_finish(hull_paint,"hull")
         _finish(paint,"paint",1.9)
         _finish(dark,"dark",3.1)
         _finish(steel,"steel",3.5)

@@ -181,6 +181,8 @@ func materials(actor: Node3D,lod: int) -> void:
     var steel:=cap.material_override as StandardMaterial3D
     if lod!=13:
         check(paint.albedo_texture==null and dark.albedo_texture==null and steel.albedo_texture==null and not paint.vertex_color_use_as_albedo,"tactical materials unchanged")
+        for material in [paint,dark,steel]:
+            check(not material.normal_enabled and material.normal_texture==null and material.roughness_texture==null,"no tactical microrelief allocation")
         return
     check(paint.vertex_color_use_as_albedo,"two-tone hull material")
     var data: Array=hull.mesh.surface_get_arrays(0)
@@ -225,6 +227,27 @@ func materials(actor: Node3D,lod: int) -> void:
         var high_v: float=maxf(uv[i].y,maxf(uv[i+1].y,uv[i+2].y))
         check(high_v-low_v<0.126,"no texture interpolation across wrap")
     check(hull.mesh.get_faces().size()==864,"original hull topology preserved")
+    var tangents:PackedFloat32Array=data[Mesh.ARRAY_TANGENT]
+    check(tangents.size()==points.size()*4,"hull has tangent basis")
+    for value in tangents:
+        check(is_finite(value),"finite hull tangent")
+    for index in range(3):
+        var material:StandardMaterial3D=[paint,dark,steel][index]
+        var kind:String=["hull","dark","steel"][index]
+        check(material.normal_enabled and material.normal_texture==Art._surface_map(kind,true) and material.roughness_texture==Art._surface_map(kind,false),"cached native PBR "+kind)
+        check(material.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"opaque hull and hardware")
+        for normal in [false,true]:
+            var tex:ImageTexture=Art._surface_map(kind,normal)
+            var map_image:Image=tex.get_image()
+            check(map_image.get_size()==(Vector2i(256,128) if kind=="hull" else Vector2i(64,64)) and map_image.has_mipmaps() and map_image.get_format()==Image.FORMAT_RGB8,"bounded opaque PBR texture")
+            var lo:float=1.0
+            var hi:float=0.0
+            for y in range(0,map_image.get_height(),4):
+                for x in range(0,map_image.get_width(),4):
+                    var value:float=map_image.get_pixel(x,y).r
+                    lo=minf(lo,value)
+                    hi=maxf(hi,value)
+            check(hi-lo>0.035,"actual non-flat PBR texture "+kind)
 
 func water_poses(actor: Node3D,lod: int,baseline: Vector2i) -> void:
     var water:=actor.get_node("WaterFX") as Node3D
