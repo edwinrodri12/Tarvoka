@@ -57,8 +57,8 @@ for(const [name,change] of [
 
 function integralFixture(){
   const {entry,controls}=fixture();
-  entry.visible_meshes=67;entry.visible_triangles=6048;controls.integral_preset={available:true,owned:true};
-  const names=[['V2_CascoEsferoideCerrado',512],['V3_IdentidadFrenteCascoMapa',176],['CuelloProtegido',264],['V2_BordeFrontalCasco',112],['V2_VisorOpacoPBR',112],['V2_OrejeraMoldeada_-1',160],['V2_OrejeraMoldeada_1',160],['V2_ReflejoCristalFisico',12],['V2_Mejilla_-1',160],['V2_Mejilla_1',160],['V2_ProteccionBarbilla',192]];
+  entry.visible_meshes=67;entry.visible_triangles=6432;controls.integral_preset={available:true,owned:true};
+  const names=[['V2_CascoEsferoideCerrado',896],['V3_IdentidadFrenteCascoMapa',176],['CuelloProtegido',264],['V2_BordeFrontalCasco',112],['V2_VisorOpacoPBR',112],['V2_OrejeraMoldeada_-1',160],['V2_OrejeraMoldeada_1',160],['V2_ReflejoCristalFisico',12],['V2_Mejilla_-1',160],['V2_Mejilla_1',160],['V2_ProteccionBarbilla',192]];
   const parts=names.map(([name,triangles],i)=>({name,triangles,visible:i!==7,mesh:String(3000+i),material:String(4000+i)}));
   entry.integral_review={actor:'42',body_mask:4095,body_textures:39,head_textures:11,parts,lower_original_triangles:864,lower_triangles:512,lower_contact:.0062,lower_textures:['5000','5001','5002']};
   entry.shell_review={active:true,parts:parts.slice(0,3).map(p=>({name:p.name,triangles:p.triangles,mesh_id:p.mesh,material_id:p.material}))};

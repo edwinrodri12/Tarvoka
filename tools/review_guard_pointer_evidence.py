@@ -410,7 +410,7 @@ def audit_head(source,commit,bundle=None):
                 and json.loads(data["guard-head-pointer-independent.json"])=={**result,"strict":True,"bundle_checked":True},"archived combined receipt mismatch")
     return result
 
-SHELL_PARTS={"V2_CascoEsferoideCerrado":(100,512),"V3_IdentidadFrenteCascoMapa":(176,176),"CuelloProtegido":(None,264)}
+SHELL_PARTS={"V2_CascoEsferoideCerrado":(100,896),"V3_IdentidadFrenteCascoMapa":(176,176),"CuelloProtegido":(None,264)}
 SHELL_KEYS=HEAD_KEYS+("guard_shell_comparison_sha256","guard_helmet_shell_sha256","guard_neck_collar_sha256","guard_trim_sha256")
 SHELL_ARCHIVE={"guard-shell-pointer-independent.json","tarvoka-guard-pointer-audit.py"}
 
@@ -482,7 +482,7 @@ def audit_shell(source,commit,bundle=None):
         frames=row["frames"]
         require(isinstance(frames,list) and len(frames)==5,"wrong shell frame inventory")
         candidate=None; images=[]
-        delta=412+264-original_shell["CuelloProtegido"][2]
+        delta=796+264-original_shell["CuelloProtegido"][2]
         for i,frame in enumerate(frames):
             active=bool(i%2)
             require(frame["active"] is active and frame["triangles"]==5792+(delta if active else 0)
@@ -614,7 +614,7 @@ def audit_mask(source,commit,bundle=None):
         frames=row["frames"]
         require(isinstance(frames,list) and len(frames)==5,"wrong mask frame inventory")
         candidate=None; images=[]
-        total=4848+160+124+412+264-original_shell["CuelloProtegido"][2]
+        total=4848+160+124+796+264-original_shell["CuelloProtegido"][2]
         for i,frame in enumerate(frames):
             active=bool(i%2)
             require(frame["active"] is active and frame["triangles"]==total and frame["meshes"]==67 and frame["camera"]==close_cam

@@ -21,7 +21,7 @@ function resourceId(value){
 function validate(entry,controls,integral=false){
   assert.equal(entry.role,'line');assert.equal(entry.physical,true);
   assert.equal(entry.lod,8);assert.equal(entry.damage_stage,0);
-  assert.equal(entry.visible_meshes,integral?67:68);assert.equal(entry.visible_triangles,integral?6048:5720);
+  assert.equal(entry.visible_meshes,integral?67:68);assert.equal(entry.visible_triangles,integral?6432:5720);
   assert.equal(entry.transparent_surfaces,0);assert.equal(entry.face_finish.parts.length,4);
   assert.equal(entry.contacts.length,2);
   for(const c of entry.contacts){
@@ -59,7 +59,7 @@ function validate(entry,controls,integral=false){
   assert.deepEqual(controls.integral_preset,{available:true,owned:true});
   assert.equal(h.actor,b.actor);assert.equal(h.body_mask,4095);assert.equal(h.body_textures,39);assert.equal(h.head_textures,11);
   const expected=[
-    ['V2_CascoEsferoideCerrado',512],['V3_IdentidadFrenteCascoMapa',176],['CuelloProtegido',264],
+    ['V2_CascoEsferoideCerrado',896],['V3_IdentidadFrenteCascoMapa',176],['CuelloProtegido',264],
     ['V2_BordeFrontalCasco',112],['V2_VisorOpacoPBR',112],['V2_OrejeraMoldeada_-1',160],['V2_OrejeraMoldeada_1',160],
     ['V2_ReflejoCristalFisico',12],['V2_Mejilla_-1',160],['V2_Mejilla_1',160],['V2_ProteccionBarbilla',192]
   ];
