@@ -1,0 +1,26 @@
+name: TARVOKA safe menu runtime geometry negative fixtures
+on:
+  push:
+    branches: [qa/api36-safe-menu-runtime-host-20261214]
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Validate exact runtime proof without exporting a second APK
+        run: |
+          set -euo pipefail
+          python3 -m pip install Pillow==11.3.0
+          python3 -m py_compile tools/qa/android_safe_menu_runtime.py tools/qa/test_android_safe_menu_runtime.py
+          python3 tools/qa/test_android_safe_menu_runtime.py
+          python3 tools/qa/test_android_pending_order_host.py
+          python3 tools/qa/test_android_safe_hud_phase_proof.py
+          git diff --name-only 3a9e47bac8aec1e591817ea6f87860874d9163e7 HEAD | sort > "$RUNNER_TEMP/actual"
+          printf '%s\n' .github/workflows/api36-safe-menu-runtime-host.yml tools/qa/test_android_safe_menu_runtime.py | sort > "$RUNNER_TEMP/expected"
+          cmp "$RUNNER_TEMP/actual" "$RUNNER_TEMP/expected"
