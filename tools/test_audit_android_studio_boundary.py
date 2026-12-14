@@ -43,6 +43,8 @@ class BoundaryFixtures(unittest.TestCase):
     def test_forbidden_authoring_and_qa_resources(self):
         bad = ("scripts/ui/CombinedArtStudioWeb.gdc",
                "scripts/ui/Headquarters3D.gd.remap",
+               "scripts/ui/M04StudioControlsV1.gdc",
+               "scripts/ui/M04StudioFrameV1.gd.remap",
                "scenes/UnitArtStudio.tscn.remap",
                "tests/android_update_persistence/runner.gdc",
                "assets/tests/legacy.gdc",
