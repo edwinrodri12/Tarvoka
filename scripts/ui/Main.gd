@@ -2744,10 +2744,10 @@ func _poll_menu_safe_area() -> void:
     var raw: String = str(_menu_safe_plugin.call("requestSnapshot"))
     var decoded: Dictionary = MenuSafeRect.decode_canvas_snapshot(raw,get_viewport_rect())
     if not decoded.is_empty() and apply_safe_menu_viewport_rect(decoded["logical_safe"]):
-        call_deferred("_emit_safe_menu_geometry",raw)
+        call_deferred("_emit_safe_menu_geometry",raw,get_viewport_rect())
 
-func _emit_safe_menu_geometry(raw: String) -> void:
-    if not _menu_safe_viewport.has_area() or main_layout.visible or _menu_safe_canvas != get_viewport_rect():
+func _emit_safe_menu_geometry(raw: String, measured_canvas: Rect2) -> void:
+    if not _menu_safe_viewport.has_area() or main_layout.visible or measured_canvas != get_viewport_rect() or _menu_safe_canvas != measured_canvas:
         return
     # A deferred receipt may run after a newer sample or viewport resize.
     # Never label provisional/rebased or superseded geometry as measured.
