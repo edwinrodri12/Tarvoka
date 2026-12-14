@@ -7,6 +7,8 @@ on:
       - 'tools/test_audit_release_source_inventory.cjs'
       - 'tools/audit_release_gate_snapshot.cjs'
       - 'tools/test_audit_release_gate_snapshot.cjs'
+      - 'tools/audit_release_tree_reconciliation.cjs'
+      - 'tools/test_audit_release_tree_reconciliation.cjs'
       - '.github/workflows/release-audit-static.yml'
 permissions:
   contents: read
@@ -39,7 +41,7 @@ jobs:
           out="$RUNNER_TEMP/release-audit"
           mkdir -p "$out"
           git rev-parse HEAD > "$out/auditor-commit.txt"
-          node --test tools/test_audit_release_source_inventory.cjs tools/test_audit_release_gate_snapshot.cjs | tee "$out/tests.tap"
+          node --test tools/test_audit_release_source_inventory.cjs tools/test_audit_release_gate_snapshot.cjs tools/test_audit_release_tree_reconciliation.cjs | tee "$out/tests.tap"
           node tools/audit_release_source_inventory.cjs 152393b8dd1d9369fa3798370fb965f15c036dbf > "$out/baseline.json"
           node tools/audit_release_source_inventory.cjs f749383e6b3fe61baf46afcb920b2a4646d4a3fc > "$out/current-pinned.json"
           python3 - "$out" <<'PY'
@@ -63,6 +65,40 @@ jobs:
               assert s['workflow_invokes_journey'] and s['workflow_requires_journey_receipt']
               assert s['runtime_certified'] is False
           print('PASS independent static release audit: two exact snapshots; no runtime approval')
+          PY
+      - name: Exact historical Android integration conflict replay
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/release-audit"
+          git fetch --no-tags --depth=1 origin 759304672da78730c4ff12c2c45e05bfa601a523 91364551a7e960608e63728b5e4d1c779bbf620b 0c3537dd485d816f7c5317bc55ae6bde68399f8a
+          python3 - "$out" <<'PY'
+          import json,subprocess,sys
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          for name,commit in [('android-base','759304672da78730c4ff12c2c45e05bfa601a523'),('combined','91364551a7e960608e63728b5e4d1c779bbf620b'),('android','0c3537dd485d816f7c5317bc55ae6bde68399f8a')]:
+              tree=subprocess.check_output(['git','rev-parse',commit+'^{tree}'],text=True).strip()
+              data=subprocess.check_output(['git','ls-tree','-r','-t','-z',tree])
+              entries=[]
+              for line in data.split(b'\x00'):
+                  if not line: continue
+                  meta,path=line.split(b'\t',1)
+                  mode,kind,sha=meta.decode('ascii').split()
+                  entries.append(dict(mode=mode,type=kind,sha=sha,path=path.decode('utf-8')))
+              (root/(name+'.tree.json')).write_text(json.dumps(dict(sha=tree,truncated=False,tree=entries)))
+          PY
+          rc=0
+          node tools/audit_release_tree_reconciliation.cjs "$out/android-base.tree.json" "$out/combined.tree.json" "$out/android.tree.json" > "$out/android-conflicts.json" || rc=$?
+          test "$rc" = 1
+          python3 - "$out/android-conflicts.json" <<'PY'
+          import json,sys
+          d=json.load(open(sys.argv[1]))
+          assert d['clean'] is False and d['counts']['structural_conflicts']==0
+          assert [d['counts'][k] for k in ('base','left','right')]==[1945,1988,1956]
+          assert {x['path'] for x in d['conflicts']}=={
+              '.github/workflows/android-playable-smoke-qa.yml',
+              'tools/qa/check_android_menu_identity.py',
+              'tools/qa/test_check_android_menu_identity.py'}
+          print('PASS historical conflict replay: all three actual conflicts retained')
           PY
       - uses: actions/upload-artifact@v4
         if: always()
