@@ -1,0 +1,46 @@
+name: TARVOKA exact DEX provider and Studio composition audit
+on:
+  push:
+    branches: ['qa/api36-dex-provider-composition-audit-20261213']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Replay exact signed artifacts without compiling or signing
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir evidence "$RUNNER_TEMP/dex-input"
+          input="$RUNNER_TEMP/dex-input"
+          git rev-parse HEAD > evidence/source_commit.txt
+          python3 tools/test_audit_android_dex_delta.py 2>&1 | tee evidence/tests.log
+          while read -r name id sha commit; do
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$input/$name.zip"
+            printf '%s  %s\n' "$sha" "$input/$name.zip" | sha256sum -c -
+            unzip -tq "$input/$name.zip"
+            unzip -p "$input/$name.zip" source_commit.txt | grep -Fx "$commit"
+            unzip -p "$input/$name.zip" TARVOKA-api36-release-qa.aab > "$input/$name.aab"
+          done <<'INPUT'
+          profile-only 16716703625 94c0d96ddca406794ca19ad1a808ef6e0362f08a42065d9c4e6d4d6f441ec4dc 5411506e4571a70d542e09bc37824a2cd630f2e2
+          restricted 16717640501 54208a5b8c93c7f1428970dc6bd007bcc143458b90cc9ee7b957fe03d32db232 3191e6b3f9ae4b86aafefaed584ce5640741bb32
+          composed 16717013273 618d95eb0bce2ec3de73898a20d7cab0eee8c7d169958855ccb221d5d0b09862 aca0065234e6157bb7e2f3067e2c7e8b034aed56
+          INPUT
+          python3 tools/audit_android_dex_delta.py --profile-only "$input/profile-only.aab" --restricted "$input/restricted.aab" --composed "$input/composed.aab" --out evidence/dex-delta.json
+          sha256sum tools/audit_android_dex_delta.py tools/test_audit_android_dex_delta.py .github/workflows/api36-dex-provider-composition-audit.yml > evidence/source.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api36-exact-dex-delta
+          path: evidence/
+          retention-days: 14
