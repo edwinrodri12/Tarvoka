@@ -251,6 +251,11 @@ def trial(apk, reference, out):
             current = read_file(AUDIO) if AUDIO in listing() else None
             require(current == previous, 'Draft changed persisted profile before Apply')
             draft_hashes[control] = None if current is None else sha(current)
+            # Persist independently replayable read-only evidence before Apply.
+            (out/(control+'-draft-profile.json')).write_text(json.dumps({'present':current is not None,'sha256':draft_hashes[control]}))
+            if current is not None:
+                (out/(control+'-draft.cfg')).write_bytes(current)
+            qa.focus(original,out/f'focus-{control}-draft-config.json')
             require(protected(control+'-draft') == baseline, 'Draft changed protected files')
             tap('apply',control+'-apply',original)
             raw = expect_config(control,values,original)
