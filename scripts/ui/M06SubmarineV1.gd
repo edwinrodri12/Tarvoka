@@ -1,7 +1,7 @@
 extends RefCounted
 ## Original fictional M06 art candidate, not a tactical unit implementation.
 ## All dimensions are art-space units, with no real vessel specifications.
-const REVISION: String = "1.4.4"
+const REVISION: String = "1.4.6"
 const FLAG: String = "m06_art_revision"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 static var _meshes: Dictionary = {}
@@ -39,6 +39,35 @@ static func _texture(kind: String) -> ImageTexture:
         image.generate_mipmaps()
         _textures[kind]=ImageTexture.create_from_image(image)
     return _textures[kind] as ImageTexture
+
+# Original decorative tonal pattern in normalized artwork coordinates.
+# This is a cosmetic paint map, not functional hull construction.
+static func _hull_art_texture() -> ImageTexture:
+    if not _textures.has("hull-art-v146"):
+        var image:=Image.create(256,128,false,Image.FORMAT_RGB8)
+        for y in range(128):
+            for x in range(256):
+                var u: float=float(x)/256.0
+                var v: float=float(y)/128.0
+                var upper: float=smoothstep(0.02,0.12,v)*(1.0-smoothstep(0.39,0.49,v))
+                var grain: float=0.5+0.5*sin(TAU*(11.0*u+7.0*v))*cos(TAU*(13.0*u-9.0*v))
+                var tone: float=0.87+0.04*grain+0.03*cos(TAU*3.0*u)*cos(TAU*2.0*v)
+                var accent: float=0.0
+                for line in [0.23,0.42,0.63,0.79]:
+                    var delta: float=u-float(line)
+                    accent=maxf(accent,1.0-smoothstep(0.002,0.012,absf(delta)))
+                var panel: float=0.5+0.5*cos(TAU*(2.0*u+0.08*sin(TAU*v)))
+                tone+=0.065*panel*upper
+                tone-=0.19*accent*upper
+                tone=clampf(tone,0.55,1.0)
+                image.set_pixel(x,y,Color(tone,tone,tone))
+        image.generate_mipmaps()
+        _textures["hull-art-v146"]=ImageTexture.create_from_image(image)
+    return _textures["hull-art-v146"] as ImageTexture
+
+static func _hull_uv(point: Vector3) -> Vector2:
+    var angle: float=fposmod(atan2(point.y-0.32,point.x),TAU)
+    return Vector2((point.z+2.72)/5.27,angle/TAU)
 
 static func _finish(material: StandardMaterial3D,kind: String,scale: float) -> void:
     material.albedo_texture=_texture(kind)
@@ -82,15 +111,36 @@ static func _triangle(surface: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,na: 
         nb=nc
         nc=swap
     if tinted:
-        surface.set_color(_hull_tint(a))
+        var uv: Array[Vector2]=[_hull_uv(a),_hull_uv(b),_hull_uv(c)]
+        var low: float=minf(uv[0].y,minf(uv[1].y,uv[2].y))
+        var high: float=maxf(uv[0].y,maxf(uv[1].y,uv[2].y))
+        if high-low>0.5:
+            for i in range(uv.size()):
+                if uv[i].y<0.5:
+                    uv[i].y+=1.0
+        # Cap centers have undefined azimuth. Give them the midpoint of
+        # their two rim vertices so the tiny closing triangles stay local.
+        var vertices: Array[Vector3]=[a,b,c]
+        for i in range(3):
+            if absf(vertices[i].x)<0.00001 and absf(vertices[i].y-0.32)<0.00001:
+                var p: float=uv[(i+1)%3].y
+                var q: float=uv[(i+2)%3].y
+                if absf(p-q)>0.5:
+                    if p<q:
+                        p+=1.0
+                    else:
+                        q+=1.0
+                uv[i].y=(p+q)*0.5
+        for i in range(3):
+            surface.set_uv(uv[i])
+            surface.set_color(_hull_tint(vertices[i]))
+            surface.set_normal([na,nb,nc][i])
+            surface.add_vertex(vertices[i])
+        return
     surface.set_normal(na)
     surface.add_vertex(a)
-    if tinted:
-        surface.set_color(_hull_tint(b))
     surface.set_normal(nb)
     surface.add_vertex(b)
-    if tinted:
-        surface.set_color(_hull_tint(c))
     surface.set_normal(nc)
     surface.add_vertex(c)
 
@@ -485,7 +535,8 @@ static func build(faction: int=-1,detail: int=13) -> Node3D:
     if lod==13:
         hull_paint=paint.duplicate() as StandardMaterial3D
         hull_paint.vertex_color_use_as_albedo=true
-        _finish(hull_paint,"paint",1.9)
+        hull_paint.albedo_texture=_hull_art_texture()
+        hull_paint.uv1_triplanar=false
         _finish(paint,"paint",1.9)
         _finish(dark,"dark",3.1)
         _finish(steel,"steel",3.5)
