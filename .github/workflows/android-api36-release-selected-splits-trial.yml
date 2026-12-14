@@ -65,6 +65,11 @@ jobs:
           CERT="$(python -c 'import json,sys;print(json.load(open(sys.argv[1]))["certificate_sha256"])' "$E/bundle-pin.json")"
           printf '%s  %s\n' "$PIN" "$AAB" | sha256sum -c
           java tools/qa/VerifyAabUploadSignature.java "$AAB" "$CERT" | tee "$E/source-signature.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16715240036/zip" > "$W/lifecycle-reference.zip"
+          gh api "repos/$GITHUB_REPOSITORY/git/commits/bbb9f3f1e2249ecdd347947f918170fbe6601302" > "$E/release-source-tree.json"
+          gh api "repos/$GITHUB_REPOSITORY/git/commits/9a6e76a4b98d5a7b5d55e8291d9cf5bc6e15bbe1" > "$E/lifecycle-source-tree.json"
+          SOURCE_TREE="$(python -c 'import json,sys; a,b=(json.load(open(p)) for p in sys.argv[1:]); print(a["tree"]["sha"] if a["tree"]["sha"]==b["tree"]["sha"] else "MISMATCH")' "$E/release-source-tree.json" "$E/lifecycle-source-tree.json")"
+          python tools/qa/audit_release_game_inventory.py "$W/lifecycle-reference.zip" "$AAB" --aab-sha256 "$PIN" --source-tree "$SOURCE_TREE" | tee "$E/game-inventory-receipt.json"
           curl -fL --retry 3 https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar -o "$W/bundletool.jar"
           printf '%s  %s\n' a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29 "$W/bundletool.jar" | sha256sum -c
           java -jar "$W/bundletool.jar" validate --bundle="$AAB" | tee "$E/bundletool-validate.txt"
