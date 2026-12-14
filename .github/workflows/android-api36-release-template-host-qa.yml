@@ -1,0 +1,27 @@
+name: TARVOKA API36 release template host contract
+on:
+  push:
+    branches: [faro/android-godot43-api36-aab-staged-20261213]
+    paths: ['.github/workflows/android-api36-release-template-host-qa.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test release-only AAR preparation and prior debug contracts
+        run: |
+          set -euo pipefail
+          python -m pip install cryptography==46.0.4
+          export PYTHONPATH=tools/qa
+          python -m py_compile tools/qa/prepare_godot43_api36_release_template.py tools/qa/test_prepare_godot43_api36_release_template.py
+          python -m unittest -v test_prepare_godot43_api36_release_template test_prepare_godot43_api36_template test_audit_android_native_loader
+          python -O -m unittest -v test_prepare_godot43_api36_release_template test_prepare_godot43_api36_template test_audit_android_native_loader
