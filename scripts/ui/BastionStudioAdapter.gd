@@ -2499,8 +2499,8 @@ func _studio_run_animation(action: String) -> void:
                 _g16_v4_destroy()
         "g16_damage_0","g16_damage_1","g16_damage_2","g16_damage_3","g16_damage_4":
             if _role=="logistics_mobile" and model_root!=null and G16MechanicsV3.has_model(model_root):
-                if _g16_tween!=null and _g16_tween.is_running():
-                    _g16_tween.kill()
+                _g16_retire_tween()
+                _sfx_preview_cancel()
                 P06Models.restore_model_pose("logistics_mobile",model_root)
                 G16ExteriorV2.show_finish(model_root,true)
                 G16MechanicsV3.show_finish(model_root,true)
@@ -2628,8 +2628,8 @@ func _studio_run_animation(action: String) -> void:
                         if current_v5 else "G15 V4: comparación sin microdetalles")
         "g15_damage_0","g15_damage_1","g15_damage_2","g15_damage_3","g15_damage_4":
             if _role=="ew_mobile" and model_root!=null:
-                if _g15_tween!=null and _g15_tween.is_running():
-                    _g15_tween.kill()
+                _g15_retire_tween()
+                _sfx_preview_cancel()
                 G15AntennaV4.show_finish(model_root,true)
                 G15FinishV5.show_finish(model_root,true)
                 P06Models.restore_model_pose("ew_mobile",model_root)
@@ -2976,8 +2976,10 @@ func _g16_review_look(yaw: float, focus: String) -> void:
     _yaw=yaw
     model_root.rotation_degrees.y=yaw
     if _g16_review_focus=="suministros":
-        if _g16_tween!=null and _g16_tween.is_running():
-            _g16_tween.kill()
+        # A static camera inspection replaces the service animation. Stop
+        # its audio and retire paused as well as running native tweens.
+        _g16_retire_tween()
+        _sfx_preview_cancel()
         G16ServiceV6.show_finish(model_root,true)
         P06Models.restore_model_pose("logistics_mobile",model_root)
         P06Models.pose_model("logistics_mobile",model_root,"resupply",1.0)
@@ -4376,13 +4378,11 @@ func _studio_quick_stop() -> void:
             _update_camera()
             _medic_web_entry_report.call_deferred()
     elif _role=="logistics_mobile":
-        if _g16_tween!=null and _g16_tween.is_running():
-            _g16_tween.kill()
+        _g16_retire_tween()
         if model_root!=null:
             P06Models.restore_model_pose("logistics_mobile",model_root)
     elif _role=="ew_mobile":
-        if _g15_tween!=null and _g15_tween.is_running():
-            _g15_tween.kill()
+        _g15_retire_tween()
         if model_root!=null:
             P06Models.restore_model_pose("ew_mobile",model_root)
     elif _role=="attack_heli":
@@ -7231,10 +7231,8 @@ func _display_role(role: String) -> void:
         _g11_turn_tween.kill()
     if _g13_v4_tween!=null and _g13_v4_tween.is_running():
         _g13_v4_tween.kill()
-    if _g15_tween!=null and _g15_tween.is_running():
-        _g15_tween.kill()
-    if _g16_tween!=null and _g16_tween.is_running():
-        _g16_tween.kill()
+    _g15_retire_tween()
+    _g16_retire_tween()
     if _infantry_tween!=null and _infantry_tween.is_running():
         _infantry_tween.kill()
     if _engineer_v6_tween!=null and _engineer_v6_tween.is_running():
@@ -8552,16 +8550,26 @@ func _update_details() -> void:
 
 # G15 visual-only rig: same shared native 3D viewport as all other units.
 # No BattleSession ability is invoked by these previews.
+func _g15_retire_tween() -> void:
+    if _g15_tween!=null and _g15_tween.is_valid():
+        _g15_tween.kill()
+    _g15_tween=null
+
+func _g16_retire_tween() -> void:
+    if _g16_tween!=null and _g16_tween.is_valid():
+        _g16_tween.kill()
+    _g16_tween=null
+
 func _g15_play(kind: String) -> void:
     if _role!="ew_mobile" or model_root==null or not G15EW.has_model(model_root):
         return
     if kind not in ["move","deploy","scan","jam","damage","idle"]:
         return
-    if _g15_tween!=null and _g15_tween.is_running():
-        _g15_tween.kill()
+    _g15_retire_tween()
     var art:Node3D=model_root
     P06Models.restore_model_pose("ew_mobile",art)
     if kind=="idle":
+        _sfx_preview_cancel()
         return
     _sfx_preview_begin(_role,kind,1.9 if kind in ["deploy","scan"] else 1.2)
     _g15_tick(0.0,art,kind)
@@ -8588,11 +8596,11 @@ func _g16_play(kind: String) -> void:
         return
     if kind not in G16Logistics.VALID_POSES:
         return
-    if _g16_tween!=null and _g16_tween.is_running():
-        _g16_tween.kill()
+    _g16_retire_tween()
     var art:Node3D=model_root
     P06Models.restore_model_pose("logistics_mobile",art)
     if kind=="idle":
+        _sfx_preview_cancel()
         return
     _sfx_preview_begin(_role,kind,2.10 if kind in ["camp","unload","resupply"] else 1.30)
     P06Models.pose_model("logistics_mobile",art,kind,0.02)
@@ -8612,6 +8620,8 @@ func _g16_tick(t:float,art:Node3D,kind:String)->void:
 func _g16_done(art:Node3D,kind:String)->void:
     if not is_instance_valid(art):
         return
+    if art==model_root and _role=="logistics_mobile":
+        _sfx_preview_tick(1.0)
     # The deployed hose/crane used to disappear after 2.1 seconds, making
     # 360-degree visual review impossible. Keep service and unload poses
     # fully open until the actual Stop/Pack action is requested.
@@ -8627,8 +8637,7 @@ func _g16_done(art:Node3D,kind:String)->void:
 func _g16_v4_destroy() -> void:
     if _role!="logistics_mobile" or model_root==null or not G16SculptV4.has_model(model_root):
         return
-    if _g16_tween!=null and _g16_tween.is_running():
-        _g16_tween.kill()
+    _g16_retire_tween()
     var art:Node3D=model_root
     P06Models.restore_model_pose("logistics_mobile",art)
     G16ExteriorV2.show_finish(art,true)
