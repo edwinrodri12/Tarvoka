@@ -808,32 +808,60 @@ func _process(delta: float) -> void:
         queue_redraw()
 
 func _sfx_live_3d() -> bool:
-    if _sfx_3d_owner==null:
+    if _sfx_3d_owner==null or not SfxPlayer.tree_accepts_audio(self):
         return false
     var owner: Variant=_sfx_3d_owner.get_ref()
-    return is_instance_valid(owner) and owner is Control and owner.is_visible_in_tree()
+    return owner is Control and SfxPlayer.tree_accepts_audio(owner) and owner.is_visible_in_tree()
+
+func _discard_sfx_3d_scope() -> void:
+    _sfx_3d_receipts.clear()
+    if is_instance_valid(_sfx):
+        _sfx.stop_all()
+
+func _detach_sfx_3d_owner() -> void:
+    var owner: Variant=_sfx_3d_owner.get_ref() if _sfx_3d_owner!=null else null
+    if is_instance_valid(owner):
+        if owner.visibility_changed.is_connected(_on_sfx_3d_owner_visibility):
+            owner.visibility_changed.disconnect(_on_sfx_3d_owner_visibility)
+        if owner.tree_exiting.is_connected(_on_sfx_3d_owner_exit):
+            owner.tree_exiting.disconnect(_on_sfx_3d_owner_exit)
+    _sfx_3d_owner=null
+
+func _on_sfx_3d_owner_visibility() -> void:
+    # A hide/show pair can occur before the deferred receipt flush.
+    # Retain the registered view but invalidate the old audio scope now.
+    if not _sfx_live_3d():
+        _discard_sfx_3d_scope()
+
+func _on_sfx_3d_owner_exit() -> void:
+    _detach_sfx_3d_owner()
+    _discard_sfx_3d_scope()
 
 func set_sfx_3d_owner(owner: Control) -> void:
-    if not is_instance_valid(owner):
+    if not SfxPlayer.tree_accepts_audio(self) or not SfxPlayer.tree_accepts_audio(owner):
         return
     if _sfx_3d_owner!=null and _sfx_3d_owner.get_ref()==owner:
         return
-    _sfx_3d_receipts.clear()
+    _detach_sfx_3d_owner()
+    _discard_sfx_3d_scope()
     _sfx_3d_owner=weakref(owner)
-    if is_instance_valid(_sfx):
-        _sfx.stop_all()
-        if not state.is_empty():
-            _sfx.set_weather(Weather.from_state(state),true,Winter.from_state(state))
+    owner.visibility_changed.connect(_on_sfx_3d_owner_visibility)
+    owner.tree_exiting.connect(_on_sfx_3d_owner_exit)
+    if is_instance_valid(_sfx) and not state.is_empty() and (is_visible_in_tree() or _sfx_live_3d()):
+        _sfx.set_weather(Weather.from_state(state),true,Winter.from_state(state))
 
 func release_sfx_3d_owner(owner: Control) -> void:
     if _sfx_3d_owner==null or _sfx_3d_owner.get_ref()!=owner:
         return
-    _sfx_3d_owner=null
-    _sfx_3d_receipts.clear()
-    if is_instance_valid(_sfx):
-        _sfx.stop_all()
+    _detach_sfx_3d_owner()
+    _discard_sfx_3d_scope()
+
+func _exit_tree() -> void:
+    _detach_sfx_3d_owner()
 
 func _route_sfx_receipt(receipt: Dictionary) -> void:
+    if not SfxPlayer.tree_accepts_audio(self):
+        return
     if _ai_running and not ai_detailed:
         return
     if not is_instance_valid(_sfx) or SfxMixer.bus_muted(SfxMixer.SFX):
@@ -970,7 +998,7 @@ func _play_sfx_receipt(receipt: Dictionary) -> void:
 
 func _play_public_action_sfx(cue: String) -> void:
     # Only call after an actual successful human action, not preview or rejection.
-    if is_instance_valid(_sfx) and (is_visible_in_tree() or _sfx_live_3d()):
+    if SfxPlayer.tree_accepts_audio(self) and is_instance_valid(_sfx) and (is_visible_in_tree() or _sfx_live_3d()):
         _sfx.play_cue(cue,-17.0)
 
 func _flush_sfx_receipts() -> void:
