@@ -41,6 +41,21 @@ func counts(actor: Node3D) -> Vector2i:
             result.y+=part.mesh.get_faces().size()/3
     return result
 
+func fitted(actor: Node3D) -> void:
+    var hull:=actor.get_node("Body/Hull") as MeshInstance3D
+    for node in actor.find_children("*","MeshInstance3D",true,false):
+        var part:=node as MeshInstance3D
+        if not part.has_meta("m06_relief_side"):
+            continue
+        var side: int=int(part.get_meta("m06_relief_side"))
+        var outward:=Vector3.UP if side==2 else Vector3(side,0,0)
+        for vertex in part.mesh.get_faces():
+            var uv:=Vector2(vertex.x,vertex.z) if side==2 else Vector2(vertex.z,vertex.y)
+            var support:=Art._surface(hull.mesh,uv.x,uv.y,side)
+            var depth: float=(vertex-support).dot(outward)
+            check(support.is_finite() and (absf(depth-0.023)<0.0002 or absf(depth+0.032)<0.0002),"relief fitted vertex")
+        closed(part.mesh)
+
 func capture(label: String) -> void:
     await process_frame
     await RenderingServer.frame_post_draw
@@ -90,6 +105,7 @@ func _run() -> void:
                 baseline=budget
                 check(budget.x>0 and budget.y>previous.y,"LOD progression")
                 previous=budget
+                fitted(actor)
                 for part in actor.find_children("*","MeshInstance3D",true,false):
                     if (part as MeshInstance3D).mesh is ArrayMesh:
                         closed(part.mesh)
@@ -123,6 +139,13 @@ func _run() -> void:
     for stage in range(1,5):
         Art.pose(hero,"idle",0.0,stage)
         await capture("damage_%d"%stage)
+    camera.position=angles[1]
+    camera.look_at(Vector3(0,0.0,0))
+    for stage in [1,2,3]:
+        Art.pose(hero,"idle",0.0,stage)
+        await capture("reverse_damage_%d"%stage)
+    camera.position=angles[0]
+    camera.look_at(Vector3(0,0.0,0))
     Art.pose(hero,"idle",0.0,0)
     await capture("restored")
     var receipt:=FileAccess.open(OUT+"receipt.json",FileAccess.WRITE)

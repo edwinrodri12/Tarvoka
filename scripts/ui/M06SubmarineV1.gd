@@ -1,7 +1,7 @@
 extends RefCounted
 ## Original fictional M06 art candidate, not a tactical unit implementation.
 ## All dimensions are art-space units, with no real vessel specifications.
-const REVISION: String = "1.0.0"
+const REVISION: String = "1.1.0"
 const FLAG: String = "m06_art_revision"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 static var _meshes: Dictionary = {}
@@ -123,6 +123,81 @@ static func _rod(parent: Node3D,label: String,position: Vector3,radius: float,he
         _meshes[key]=mesh
     return _part(parent,label,_meshes[key],material,position)
 
+# Art relief skins are projected onto actual triangles of the closed hull.
+# Each skin is opaque, with a buried back and closed perimeter.
+static func _surface(mesh: Mesh,u: float,v: float,side: int) -> Vector3:
+    var origin:=Vector3(u,3.0,v) if side==2 else Vector3(side*2.0,v,u)
+    var direction:=Vector3.DOWN if side==2 else Vector3(-side,0,0)
+    var best: float=INF
+    var result:=Vector3(INF,INF,INF)
+    var faces: PackedVector3Array=mesh.get_faces()
+    for i in range(0,faces.size(),3):
+        var hit: Variant=Geometry3D.ray_intersects_triangle(origin,direction,faces[i],faces[i+1],faces[i+2])
+        if hit is Vector3:
+            var point: Vector3=hit
+            var distance: float=origin.distance_squared_to(point)
+            if distance<best:
+                best=distance
+                result=point
+    return result
+
+static func _flat(surface: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,out: Vector3) -> void:
+    var n: Vector3=(c-a).cross(b-a).normalized()
+    if n.dot(out)<0.0:
+        n=-n
+    _triangle(surface,a,b,c,n,n,n,out)
+
+static func _relief(parent: Node3D,label: String,hull: MeshInstance3D,side: int,bounds: Rect2,columns: int,rows: int,lod: int,material: Material) -> void:
+    var key: String="relief:%d:%s"%[lod,label]
+    if not _meshes.has(key):
+        var outward:=Vector3.UP if side==2 else Vector3(side,0,0)
+        var front: Array[Vector3]=[]
+        var back: Array[Vector3]=[]
+        for y in range(rows+1):
+            for x in range(columns+1):
+                var uv:=bounds.position+bounds.size*Vector2(float(x)/columns,float(y)/rows)
+                var p:=_surface(hull.mesh,uv.x,uv.y,side)
+                if not p.is_finite():
+                    push_error("M06 relief projection failed: "+label)
+                    return
+                front.append(p+outward*0.023)
+                back.append(p-outward*0.032)
+        var s:=SurfaceTool.new()
+        s.begin(Mesh.PRIMITIVE_TRIANGLES)
+        for y in range(rows):
+            for x in range(columns):
+                var a: int=y*(columns+1)+x
+                var b: int=a+1
+                var d: int=a+columns+1
+                var c: int=d+1
+                _flat(s,front[a],front[b],front[c],outward)
+                _flat(s,front[a],front[c],front[d],outward)
+                _flat(s,back[a],back[c],back[b],-outward)
+                _flat(s,back[a],back[d],back[c],-outward)
+        var border: Array[int]=[]
+        for x in range(columns+1):
+            border.append(x)
+        for y in range(1,rows+1):
+            border.append(y*(columns+1)+columns)
+        for x in range(columns-1,-1,-1):
+            border.append(rows*(columns+1)+x)
+        for y in range(rows-1,0,-1):
+            border.append(y*(columns+1))
+        var center:=Vector3.ZERO
+        for p in front:
+            center+=p
+        center/=float(front.size())
+        for i in range(border.size()):
+            var a: int=border[i]
+            var b: int=border[(i+1)%border.size()]
+            var direction: Vector3=(front[a]+front[b])*0.5-center
+            direction-=outward*direction.dot(outward)
+            _flat(s,front[a],back[a],back[b],direction)
+            _flat(s,front[a],back[b],front[b],direction)
+        _meshes[key]=s.commit()
+    var part:=_part(parent,label,_meshes[key],material)
+    part.set_meta("m06_relief_side",side)
+
 static func build(faction: int=-1,detail: int=13) -> Node3D:
     if faction< -1 or faction>=Style.FACTIONS.size():
         return null
@@ -143,7 +218,7 @@ static func build(faction: int=-1,detail: int=13) -> Node3D:
         rows.insert(1,[-2.54,0.25,0.23,0.32])
         rows.insert(3,[-1.93,0.62,0.53,0.32])
         rows.insert(rows.size()-1,[2.34,0.21,0.19,0.32])
-    _part(body,"Hull",_loft("hull:%d"%lod,rows,sides),paint)
+    var hull:=_part(body,"Hull",_loft("hull:%d"%lod,rows,sides),paint)
     # The raised sail intersects the upper hull, with a sculpted taper.
     _part(body,"Sail",_loft("sail:%d"%lod,[[-0.96,0.12,0.13,0.91],[-0.62,0.28,0.42,1.14],[0.19,0.29,0.43,1.14],[0.67,0.13,0.18,0.94]],sides),dark)
     _part(body,"SailCap",_loft("cap:%d"%lod,[[-0.65,0.12,0.028,1.51],[-0.45,0.23,0.065,1.55],[0.10,0.23,0.065,1.55],[0.26,0.12,0.028,1.51]],sides),steel)
@@ -164,16 +239,24 @@ static func build(faction: int=-1,detail: int=13) -> Node3D:
         _rod(mast,"Secondary",Vector3(0.11,0.10,0.12),0.028,0.24,sides,steel)
     if lod==13:
         for i in range(3):
-            var z: float=-1.75+i*0.47
-            var top: float=0.83 if i==0 else 0.895
-            _part(body,"DeckPlate_%d"%i,_loft("plate:%d"%i,[[-0.13,0.12,0.018,0.0],[-0.09,0.19,0.026,0.0],[0.09,0.19,0.026,0.0],[0.13,0.12,0.018,0.0]],12),steel,Vector3(0,top,z))
+            var z: float=-1.87+i*0.32
+            _relief(body,"DeckPlate_%d"%i,hull,2,Rect2(-0.14,z,0.28,0.22),4,4,lod,steel)
+        for side in [-1,1]:
+            _relief(body,"FlankBand_%d"%side,hull,side,Rect2(-1.32,0.49,2.02,0.10),10,2,lod,dark)
+            _relief(body,"AftPlate_%d"%side,hull,side,Rect2(0.78,0.45,0.43,0.13),4,4,lod,steel)
         _box(body,"SailAccent",Vector3(0,1.60,-0.40),Vector3(0.24,0.045,0.10),accent)
         for side in [-1,1]:
             _box(body,"SailTrim_%d"%side,Vector3(side*0.274,1.05,-0.06),Vector3(0.034,0.055,0.40),steel)
-    var fx:=_node(body,"Damage",Vector3(0,0.65,0.65))
-    _part(fx,"Scorch",_loft("scorch",[[-0.25,0.17,0.065,0.0],[0,0.27,0.10,0.0],[0.25,0.16,0.06,0.0]],12),_mat(Color("#171e24"),0.03,0.95),Vector3(0,0.20,0))
-    _part(fx,"Impact",_loft("impact",[[-0.15,0.10,0.10,0.0],[0,0.24,0.24,0.0],[0.15,0.10,0.10,0.0]],12),_mat(Color("#e9b775"),0.0,0.8),Vector3(0.52,0.05,0))
-    _part(fx,"Critical",_loft("critical",[[-0.12,0.10,0.07,0.0],[0,0.19,0.14,0.0],[0.12,0.09,0.06,0.0]],12),_mat(Color("#b76c35"),0.0,0.86),Vector3(0.0,0.30,0))
+    var fx:=_node(body,"Damage")
+    var scorch:=_node(fx,"Scorch")
+    var severe:=_node(fx,"Severe")
+    var mark:=_mat(Color("#242a31"),0.03,0.95)
+    var heat:=_mat(Color("#b76c35"),0.0,0.86)
+    for side in [-1,1]:
+        _relief(scorch,"Scorch_%d"%side,hull,side,Rect2(-0.38,0.52,0.22,0.12),3,3,lod,mark)
+        _relief(severe,"Severe_%d"%side,hull,side,Rect2(0.25,0.42,0.44,0.21),5,4,lod,mark)
+    _part(fx,"Impact",_loft("impact",[[-0.15,0.10,0.10,0.0],[0,0.24,0.24,0.0],[0.15,0.10,0.10,0.0]],12),_mat(Color("#e9b775"),0.0,0.8),Vector3(0.66,0.70,0.65))
+    _relief(fx,"Critical",hull,2,Rect2(-0.18,0.74,0.36,0.27),4,4,lod,heat)
     pose(root,"idle",0.0,0)
     return root
 
@@ -193,7 +276,8 @@ static func pose(root: Node3D,action: String,progress: float,stage: int) -> bool
     body.transform=Transform3D.IDENTITY
     mast.position=Vector3(0,1.59,-0.22)
     fx.get_node("Scorch").visible=d>=1
-    fx.get_node("Critical").visible=d==3
+    fx.get_node("Severe").visible=d>=2
+    fx.get_node("Critical").visible=d>=3
     var impact:=fx.get_node("Impact") as MeshInstance3D
     impact.visible=false
     impact.scale=Vector3.ONE
