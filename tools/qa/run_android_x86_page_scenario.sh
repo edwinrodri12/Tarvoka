@@ -38,7 +38,8 @@ cp "$ANDROID_HOME/system-images/android-36/$tag/x86_64/source.properties" "$out/
 printf 'no\n' | "$avdmanager" create avd -n tarvoka_page_trial --package "$image" --device pixel_4 > "$out/avd-create.log" 2>&1
 "$adb" devices > "$out/devices-prelaunch.txt"
 [[ $(sed '1d;/^[[:space:]]*$/d' "$out/devices-prelaunch.txt" | wc -l) == 0 ]] || fail 'device appeared before launch'
-"$emulator" -port 5554 -avd tarvoka_page_trial -accel on -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim > "$out/emulator.log" 2>&1 &
+free -m > "$out/host-memory-before.txt"
+"$emulator" -port 5554 -avd tarvoka_page_trial -memory 4096 -accel on -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim > "$out/emulator.log" 2>&1 &
 emulator_pid=$!
 cleanup() {
   if kill -0 "$emulator_pid" 2>/dev/null; then kill "$emulator_pid" || true; fi
@@ -85,6 +86,7 @@ for scale in window_animation_scale transition_animation_scale animator_duration
 "${A[@]}" shell wm size > "$out/display-size.txt"
 grep -Fx 'Physical size: 1080x2280' "$out/display-size.txt" || fail 'unexpected emulator viewport'
 "${A[@]}" shell wm density > "$out/display-density.txt"
+"${A[@]}" shell cat /proc/meminfo > "$out/guest-memory-before.txt"
 "${A[@]}" shell input keyevent 82
 # Existing battle harness retains its visual/save checks and verifies installed SHA.
 python3 "$root/tools/qa/android_active_battle_lifecycle.py" "$apk" "$reference" "$out/battle" --experimental-sdk 36 --experimental-page-size "$page" 2>&1 | tee "$out/battle.log"
