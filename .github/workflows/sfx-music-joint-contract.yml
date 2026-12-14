@@ -1,0 +1,115 @@
+name: TARVOKA exact SFX plus music compatibility diagnostic
+on:
+  push:
+    branches: ['qa/sfx-music-joint-contract-20261214']
+    paths:
+      - 'tests/test_sfx_music_joint_contract.gd'
+      - '.github/workflows/sfx-music-joint-contract.yml'
+permissions:
+  contents: read
+concurrency:
+  group: tarvoka-joint-audio-diagnostic
+  cancel-in-progress: false
+jobs:
+  joint:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    env:
+      LIBGL_ALWAYS_SOFTWARE: '1'
+      MUSIC_SOURCE: '178135f3d583a4ee2fd8af66cc1629b800cc222e'
+      SFX_SOURCE: 'c8405c50351d66f5401c51c9936565d42bbace8f'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.MUSIC_SOURCE }}
+          path: music-source
+          persist-credentials: false
+      - name: Assemble exact independent candidates without source modifications
+        shell: bash
+        run: |
+          set -euo pipefail
+          p="$RUNNER_TEMP/joint-audio"
+          mkdir -p "$p"/{scripts/audio,tests,tools,assets/audio,receipts}
+          test "$(git -C music-source rev-parse HEAD)" = "$MUSIC_SOURCE"
+          for f in SfxBankV1 SfxProfilesV1 SfxMixerV1 SfxPlayerV1 SfxNativeLeaseV1; do
+            git show "$SFX_SOURCE:scripts/audio/$f.gd" > "$p/scripts/audio/$f.gd"
+            cmp "scripts/audio/$f.gd" "$p/scripts/audio/$f.gd"
+          done
+          for f in AudioDirector AudioPreferences; do
+            cp "music-source/scripts/audio/$f.gd" "$p/scripts/audio/$f.gd"
+            cmp "music-source/scripts/audio/$f.gd" "$p/scripts/audio/$f.gd"
+          done
+          cp -r music-source/assets/audio/v1 "$p/assets/audio/"
+          diff -qr music-source/assets/audio/v1 "$p/assets/audio/v1"
+          cp tools/bake_sfx_bank.gd "$p/tools/"
+          cp tests/test_sfx_music_joint_contract.gd "$p/tests/"
+          cmp tests/test_sfx_music_joint_contract.gd "$p/tests/test_sfx_music_joint_contract.gd"
+          printf '%s\n' 'config_version=5' '[application]' 'config/name="TARVOKA joint audio QA"' '[rendering]' 'renderer/rendering_method="gl_compatibility"' > "$p/project.godot"
+          printf '%s\n' "$SFX_SOURCE" > "$p/receipts/sfx-source.txt"
+          printf '%s\n' "$MUSIC_SOURCE" > "$p/receipts/music-source.txt"
+          git rev-parse HEAD > "$p/receipts/qa-source.txt"
+          (cd "$p" && sha256sum scripts/audio/*.gd assets/audio/v1/*.wav tests/*.gd tools/*.gd > receipts/source.sha256)
+      - name: Native actual mixed audio capture
+        shell: bash
+        run: |
+          set -euo pipefail
+          p="$RUNNER_TEMP/joint-audio"
+          export XDG_DATA_HOME="$RUNNER_TEMP/joint-user"
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb libgl1-mesa-dri
+          curl -fL --retry 3 -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          g=/tmp/Godot_v4.3-stable_linux.x86_64
+          chmod +x "$g"
+          timeout 90s "$g" --headless --path "$p" --editor --import --quit 2>&1 | tee "$p/receipts/import.log"
+          timeout 180s "$g" --headless --path "$p" --script res://tools/bake_sfx_bank.gd 2>&1 | tee "$p/receipts/bake.log"
+          grep -F 'PASS SFX baked resources:' "$p/receipts/bake.log"
+          timeout 120s xvfb-run -a -s '-screen 0 640x480x24' "$g" --verbose --path "$p" --rendering-method gl_compatibility --audio-driver Dummy --resolution 640x480 --script res://tests/test_sfx_music_joint_contract.gd 2>&1 | tee "$p/receipts/joint.log"
+          grep -F 'Joint audio capture: failures=0' "$p/receipts/joint.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|ObjectDB instances leaked' "$p"/receipts/*.log; then exit 1; fi
+          (cd "$p" && sha256sum -c receipts/source.sha256)
+      - name: Independently replay actual captured samples and enforce combined contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,json,math,os,struct
+          from pathlib import Path
+          p=Path(os.environ['RUNNER_TEMP'])/'joint-audio/receipts'
+          m=json.loads((p/'joint.json').read_text())
+          assert m['failures']==0
+          expected=['idle','music_only','music_and_combat','candidate_master_zero','candidate_effects_zero','both_systems_muted']
+          assert [x['name'] for x in m['windows']]==expected
+          defects=[]
+          for row in m['windows']:
+              raw=(p/('joint_'+row['name']+'.f32le')).read_bytes()
+              assert len(raw)==row['frames']*8 and row['frames']>0
+              data=list(struct.iter_unpack('<ff',raw))
+              assert all(math.isfinite(v) for pair in data for v in pair)
+              peaks=[max(abs(l),abs(r)) for l,r in data]
+              peak=max(peaks)
+              rms=math.sqrt(math.fsum(v*v for pair in data for v in pair)/(2*len(data)))
+              over=sum(v>1 for v in peaks)
+              assert math.isclose(peak,row['peak'],rel_tol=1e-6,abs_tol=1e-8)
+              assert math.isclose(rms,row['rms'],rel_tol=1e-6,abs_tol=1e-8)
+              assert over==row['overrange']
+              assert row['quiet']==(peak<=.0001)
+              row['sha256']=hashlib.sha256(raw).hexdigest()
+              if row['expected_quiet'] and peak>.0001: defects.append(row['name']+': residual signal')
+              if not row['expected_quiet'] and peak<.01: defects.append(row['name']+': missing signal')
+              if over: defects.append(row['name']+': overrange')
+          result={'status':'FAIL_COMPATIBILITY' if defects else 'PASS_COMPATIBILITY','capture_integrity':'PASS','defects':defects,'windows':m['windows'],'routes':m['routes']}
+          (p/'independent-joint.json').write_text(json.dumps(result,indent=2)+'\n')
+          print(json.dumps(result,indent=2))
+          if defects: raise SystemExit(1)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-joint-audio-exact-candidate-evidence
+          path: ${{ runner.temp }}/joint-audio/receipts/
+          if-no-files-found: warn
+          retention-days: 14
