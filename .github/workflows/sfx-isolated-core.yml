@@ -77,7 +77,6 @@ jobs:
           cp "$P"/assets/generated/sfx_pcm_v32/*.json "$P/receipts/"
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|ObjectDB instances leaked' "$P"/receipts/*.log; then exit 1; fi
       - name: Native lifecycle with explicit shutdown diagnostics
-        if: github.ref != 'refs/heads/qa/sfx-mix-headroom-20261214'
         shell: bash
         run: |
           set -euo pipefail
@@ -98,7 +97,7 @@ jobs:
           timeout 120s xvfb-run -a -s '-screen 0 640x480x24' "$G" --verbose --path "$P" --rendering-method gl_compatibility --audio-driver Dummy --resolution 640x480 --script res://tests/test_sfx_mix_headroom.gd 2>&1 | tee "$P/receipts/headroom.log"
           grep -F 'SFX headroom: failures=0' "$P/receipts/headroom.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|ObjectDB instances leaked' "$P/receipts/headroom.log"; then exit 1; fi
-          python3 tools/audit_sfx_mix_headroom.py "$P/receipts"
+          python3 tools/audit_sfx_mix_headroom.py "$P/receipts" --require-headroom
       - name: Independently certify native exported PCM against pinned baseline
         if: always()
         shell: bash
