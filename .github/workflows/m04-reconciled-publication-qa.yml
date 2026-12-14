@@ -2,6 +2,14 @@ name: M04 and M08 reconciled publication contract
 on:
   push:
     branches: [qa/m04-naval-publication-20261214]
+    paths:
+      - '.github/workflows/m04-reconciled-publication-qa.yml'
+      - '.github/workflows/tarvoka-3d-pages.yml'
+      - 'tools/*m04*'
+      - 'tools/test_m08_production_menu.cjs'
+      - 'tools/*guard_webgl_evidence.py'
+      - 'scripts/ui/M04*.gd'
+      - 'scripts/ui/M08*.gd'
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,5 +35,19 @@ jobs:
           node tools/test_m04_staging.cjs
           node tools/check_m04_studio.cjs --self-test
           node tools/test_m08_production_menu.cjs
+      - name: Verify same exact fixture against the M08-only dependency
+        uses: actions/checkout@v4
+        with:
+          ref: 61c9a13b32b2383bdc2dc48a95d3770239c5a4b6
+          path: m08-only-contract
+          sparse-checkout: .github/workflows/tarvoka-3d-pages.yml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Validate actual M08-only and combined menu sources
+        run: |
+          set -euo pipefail
+          test "$(git -C m08-only-contract rev-parse HEAD)" = 61c9a13b32b2383bdc2dc48a95d3770239c5a4b6
+          node tools/test_m08_production_menu.cjs m08-only-contract/.github/workflows/tarvoka-3d-pages.yml
+          rm -rf m08-only-contract
           python -m unittest discover -s tools -p 'test_review_guard_webgl_evidence.py'
           python -c "from pathlib import Path; p=Path('.github/workflows/tarvoka-3d-pages.yml'); assert p.stat().st_size < 512000; print('PASS Pages bytes:',p.stat().st_size)"

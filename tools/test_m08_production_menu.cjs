@@ -70,7 +70,7 @@ function check(workflow){
     for(const alias of ['m04','frigate','fragata'])assert.equal(exercise(script,alias).menu,undefined,'unpublished M04 not advertised');
   }
   assert.ok(workflow.includes('Confirm actual public M08 desktop and mobile WebGL'),'public gate intact');
-  return {aliases:aliases.length,negativeCases:7,source:'actual publisher compact menu JS',scope:'structural DOM fixture, not browser'};
+  return {aliases:aliases.length+(m04Marker.length?5:0),negativeCases:7+(m04Marker.length?0:3),manifestScopes:4,source:'actual publisher compact menu JS',scope:'structural DOM fixture, not browser'};
 }
 if(require.main===module)console.log(JSON.stringify(check(fs.readFileSync(process.argv[2]||path.join(__dirname,'../.github/workflows/tarvoka-3d-pages.yml'),'utf8'))));
 module.exports={check};
