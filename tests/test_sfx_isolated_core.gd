@@ -130,6 +130,7 @@ func _run() -> void:
     await process_frame
     check(not is_instance_valid(owner) and not is_instance_valid(audio),"all owner nodes freed")
     await _check_active_owner_removal()
+    await _check_queued_owner_retirement()
     print("SFX isolated core: %d cues; failures=%d" % [count,failures])
     quit(1 if failures else 0)
 
@@ -288,6 +289,84 @@ func _check_active_owner_removal() -> void:
         await create_timer(0.35,true,false,true).timeout
         for playback in playbacks:
             check(playback.get_ref()==null,"native playback retired after owner removal "+str(cycle))
+
+# A queued ancestor stays inside the tree until frame end. Cover retirement
+# before a request, inside both synchronous signal callbacks, and when only
+# an action owner (not the shared mixer) is being removed.
+func _check_queued_owner_retirement() -> void:
+    for phase in range(3):
+        var scope:=Control.new()
+        root.add_child(scope)
+        var owner:=Control.new()
+        scope.add_child(owner)
+        var audio:=Player.new()
+        owner.add_child(audio)
+        audio.set_process(false)
+        audio.prewarm_enabled=false
+        audio.cue_requested.connect(_on_requested)
+        audio.cue_started.connect(_on_started)
+        requested.clear()
+        started.clear()
+        var lease:=Lease.new()
+        check(lease.bind(audio,owner),"retirement fixture lease "+str(phase))
+        lease.loop("engine_wheeled",-20.0,-1.0)
+        audio.set_weather("rain",true,"coastal")
+        audio.enqueue("explosion_heavy",0.4)
+        check(not lease._loop.is_empty() and audio._weather.playing and audio._pending.size()==1,"retirement fixture active "+str(phase))
+        requested.clear()
+        started.clear()
+        if phase==0:
+            scope.queue_free()
+            check(audio.is_inside_tree() and not audio.is_queued_for_deletion() and not owner.is_queued_for_deletion(),"ancestor queued before children leave tree")
+            check(audio.play_cue("rifle").is_empty(),"queued ancestor rejects new playback")
+            audio.enqueue("rifle",0.1)
+            check(requested.is_empty() and started.is_empty() and audio._pending.size()==1,"queued ancestor rejects new receipt")
+            audio._process(1.0)
+        elif phase==1:
+            audio.cue_requested.connect(func(_name: String) -> void: scope.queue_free(),CONNECT_ONE_SHOT)
+            audio.play_move("line","clear")
+            check(requested==["step_grass"] and started.is_empty(),"request callback retires owner before playback")
+        else:
+            audio.cue_started.connect(func(_name: String) -> void: scope.queue_free(),CONNECT_ONE_SHOT)
+            check(audio.play_cue("rifle").is_empty() and requested==["rifle"] and started==["rifle"],"started callback retires owner and returned handle")
+        check(not Player.tree_accepts_audio(audio) and not lease.live(),"queued ancestry invalidates native lease "+str(phase))
+        check(not lease.bind(audio,owner),"cannot rearm retired owner "+str(phase))
+        check(audio._pending.is_empty() and not audio._weather.playing and audio._weather.stream==null,"retirement clears deferred and ambient audio "+str(phase))
+        for voice in audio._voices:
+            check(not voice.playing and voice.stream==null,"retirement releases voice "+str(phase))
+        audio.set_weather("rain",true,"coastal")
+        check(not audio._weather.playing,"retired owner cannot restart ambience")
+        await process_frame
+        await process_frame
+        check(not is_instance_valid(scope) and not is_instance_valid(audio),"retired hierarchy freed "+str(phase))
+        await create_timer(0.35,true,false,true).timeout
+    var board:=Control.new()
+    root.add_child(board)
+    var shared:=Player.new()
+    board.add_child(shared)
+    shared.set_process(false)
+    shared.prewarm_enabled=false
+    var branch:=Control.new()
+    board.add_child(branch)
+    var action_owner:=Control.new()
+    branch.add_child(action_owner)
+    var owned:=Lease.new()
+    check(owned.bind(shared,action_owner),"independent action lease")
+    owned.loop("boat_light",-20.0,-1.0)
+    var independent: Dictionary=shared.play_cue("engine_tracked",-20.0,-1.0)
+    check(not owned._loop.is_empty() and not independent.is_empty(),"independent shared voices started")
+    branch.queue_free()
+    check(not owned.live() and owned._loop.is_empty() and not owned.bind(shared,action_owner),"queued action ancestor retires only owned loop")
+    if not independent.is_empty():
+        check(shared._voices[independent["index"]].playing,"unrelated mixer voice remains active")
+    check(Player.tree_accepts_audio(shared),"shared board remains live")
+    await process_frame
+    shared.stop_all()
+    board.queue_free()
+    await process_frame
+    await create_timer(0.35,true,false,true).timeout
+    requested.clear()
+    started.clear()
 
 func _check_config_schema() -> void:
     const path: String="user://sfx_schema_fixture.cfg"
