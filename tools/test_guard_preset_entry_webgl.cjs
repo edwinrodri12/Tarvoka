@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict');
 const {test}=require('node:test');
-const {validate,ENTRY,packageReceipt}=require('./check_guard_preset_entry_webgl.cjs');
+const {validate,ENTRY,INTEGRAL_ENTRY,packageReceipt}=require('./check_guard_preset_entry_webgl.cjs');
 const crypto=require('node:crypto');
 function fixture(){
   const names=[['FaccionCinturon',1],['V2_CorazaPectoralHermetica',16],['V2_MochilaOrganica',32],['ReceptorFusil',8],['CulataFusil',8],['OpticaFusil',8],['V2_GuardamanosFusil',8]];
@@ -54,3 +54,31 @@ for(const [name,change] of [
   const f=packageFixture();change(f);
   assert.throws(()=>packageReceipt(f.response,f.bytes,f.expected,f.cached));
 });
+
+function integralFixture(){
+  const {entry,controls}=fixture();
+  entry.visible_meshes=67;entry.visible_triangles=6048;controls.integral_preset={available:true,owned:true};
+  const names=[['V2_CascoEsferoideCerrado',512],['V3_IdentidadFrenteCascoMapa',176],['CuelloProtegido',264],['V2_BordeFrontalCasco',112],['V2_VisorOpacoPBR',112],['V2_OrejeraMoldeada_-1',160],['V2_OrejeraMoldeada_1',160],['V2_ReflejoCristalFisico',12],['V2_Mejilla_-1',160],['V2_Mejilla_1',160],['V2_ProteccionBarbilla',192]];
+  const parts=names.map(([name,triangles],i)=>({name,triangles,visible:i!==7,mesh:String(3000+i),material:String(4000+i)}));
+  entry.integral_review={actor:'42',body_mask:4095,body_textures:39,head_textures:11,parts,lower_original_triangles:864,lower_triangles:512,lower_contact:.0062,lower_textures:['5000','5001','5002']};
+  entry.shell_review={active:true,parts:parts.slice(0,3).map(p=>({name:p.name,triangles:p.triangles,mesh_id:p.mesh,material_id:p.material}))};
+  entry.helmet_panel={active:true,actor:'42',mesh_id:parts[0].mesh,material_id:parts[0].material,normal_map:true};
+  entry.visor_laminate={active:true,actor:'42',mesh_id:parts[4].mesh,material_id:parts[4].material,albedo_map:true,roughness_map:true};
+  return {entry,controls};
+}
+test('exact integral entry',()=>{const {entry,controls}=integralFixture();assert.equal(INTEGRAL_ENTRY,'?unidad=g01&arte=acabado-integral');assert.equal(validate(entry,controls,true).head_parts,11);});
+for(const [name,change] of [
+  ['wrong total',e=>e.visible_triangles=5900],
+  ['wrong crown',e=>e.integral_review.parts[0].triangles=320],
+  ['missing head piece',e=>e.integral_review.parts.pop()],
+  ['visible reflection',e=>e.integral_review.parts[7].visible=true],
+  ['wrong actor',e=>e.integral_review.actor='43'],
+  ['missing integral owner',(e,c)=>c.integral_preset.owned=false],
+  ['lower contact gap',e=>e.integral_review.lower_contact=.001],
+  ['lower contact excess',e=>e.integral_review.lower_contact=.01],
+  ['lower texture alias',e=>e.integral_review.lower_textures=['5000','5000','5001']],
+  ['body texture reused',e=>e.integral_review.lower_textures[0]=e.body_preset_resources.parts[0].maps[0]],
+  ['stale shell resource',e=>e.shell_review.parts[0].mesh_id='9999'],
+  ['stale visor resource',e=>e.visor_laminate.mesh_id='9999']
+])test('reject integral '+name,()=>{const {entry,controls}=integralFixture();change(entry,controls);assert.throws(()=>validate(entry,controls,true));});
+test('ordinary entry cannot silently activate integral',()=>{const {entry,controls}=fixture();entry.integral_review={actor:'42'};assert.throws(()=>validate(entry,controls));});

@@ -4502,6 +4502,9 @@ jobs:
                   info[key] = hashlib.sha256(Path('tools', filename).read_bytes()).hexdigest()
               assert hashlib.sha256(Path('tools/check_guard_lower_face_webgl.cjs').read_bytes()).hexdigest() == info['guard_pointer_replay_sha256']
               assert info['guard_navigation_version'] == 3
+              if 'InfantryGuardIntegralReview.gd' in adapter_text:
+                  info['guard_integral_entry']='?unidad=g01&arte=acabado-integral'
+                  info['guard_integral_sha256']=hashlib.sha256(Path('scripts/ui/InfantryGuardIntegralReview.gd').read_bytes()).hexdigest()
               info['guard_preset_entry'] = '?unidad=g01&arte=cuerpo-completo'
               info['guard_preset_entry_sha256'] = hashlib.sha256(Path('tools/check_guard_preset_entry_webgl.cjs').read_bytes()).hexdigest()
           (root / 'studio-version.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
@@ -4528,6 +4531,7 @@ jobs:
               + (' · <a style="color:inherit" href="?unidad=logistico&amp;arte=v95" aria-label="Comparar candidato logístico V95 en el mismo visor">Logístico V95 · revisión</a>' if 'logistic_v95_revision' in info else '')
               + ' · <a style="color:inherit" href="?unidad=francotirador" aria-label="Revisar francotirador V97 en el mismo visor">Francotirador V97 · revisión</a>'
               + (' · <a style="color:inherit" href="?unidad=g01&amp;arte=cuerpo-completo" aria-label="Revisar Guardia con doce acabados corporales en el mismo visor">Guardia · cuerpo completo</a>' if 'guard_preset_entry' in info else '')
+              + (' · <a href="?unidad=g01&amp;arte=acabado-integral">Guardia · integral</a>' if 'guard_integral_entry' in info else '')
               + ' · <a style="color:inherit" href="studio-version.json">versión</a></div>'
           )
           # On A02 and destroyer inspection URLs the floating navigation obscures
