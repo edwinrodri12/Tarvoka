@@ -101,6 +101,12 @@ def collect(aab, apks, selected, manifests, *, pin=PIN, mode='debug'):
     need(digest(aab.read_bytes()) == pin, 'Wrong experimental AAB digest')
     need(mode != 'release' or pin != PIN, 'Debug AAB pin not valid for release')
     expected_assets, expected_libs = expected_payload(aab)
+    expected_profiles = {}
+    if mode == 'release':
+        from audit_api36_profile_delivery import profiles
+        with zipfile.ZipFile(aab) as z: expected_profiles = profiles(z)
+        need(not (expected_assets.keys() & expected_profiles.keys()), 'Profile path collides with game asset')
+        expected_assets.update({n:('base',h) for n,h in expected_profiles.items()})
     members = {}
     with zipfile.ZipFile(apks) as z:
         names = inventory(z)
@@ -129,6 +135,7 @@ def collect(aab, apks, selected, manifests, *, pin=PIN, mode='debug'):
                     continue
                 if n.startswith('assets/'):
                     need(n not in assets, 'Duplicate selected asset')
+                    if n in expected_profiles: need(not split, 'Baseline profile outside base master split')
                     assets[n] = (owner,digest(z.read(n)))
                 elif n.startswith('lib/') and n.endswith('.so'):
                     need(owner == 'base' and n in LIBS and n not in libs, 'Unexpected selected native')
@@ -142,7 +149,8 @@ def collect(aab, apks, selected, manifests, *, pin=PIN, mode='debug'):
     if mode == 'release':
         from audit_api36_dex_delivery import compare
         extra = compare(aab,base_apk,[p for p in paths if p != base_apk])
-    return dict(status='PASS',scope=f'Static disposable {mode} split payload; not Play or device certification',**extra,aab_sha256=pin,apks_sha256=digest(apks.read_bytes()),splits=splits,asset_entries=len(assets),asset_inventory_sha256=digest(json.dumps(assets,sort_keys=True,separators=(',',':')).encode()),native_sha256=libs,native_alignment=native_receipts)
+        extra.update(generated_profile_entries=len(expected_profiles),generated_profile_sha256=expected_profiles)
+    return dict(status='PASS',scope=f'Static disposable {mode} split payload; not Play or device certification',**extra,aab_sha256=pin,apks_sha256=digest(apks.read_bytes()),splits=splits,asset_entries=len(assets)-len(expected_profiles),asset_inventory_sha256=digest(json.dumps(assets,sort_keys=True,separators=(',',':')).encode()),native_sha256=libs,native_alignment=native_receipts)
 
 
 def main():
