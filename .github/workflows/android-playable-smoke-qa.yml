@@ -71,6 +71,7 @@ on:
   # just to validate an Android package and settings regression.
   push:
     branches: ['audio/sfx-m02-integration-20261213', 'qa/sfx-owner-retirement-20261214', 'qa/sfx-view-retirement-20261214']
+    # Consolidated managed SFX mix: build and test a single immutable APK.
     paths:
       - '.github/workflows/android-playable-smoke-qa.yml'
       - 'scripts/audio/SfxMixerV1.gd'
