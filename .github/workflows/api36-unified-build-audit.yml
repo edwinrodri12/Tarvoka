@@ -1,0 +1,74 @@
+name: TARVOKA exact unified build and preflight boundary audit
+on:
+  push:
+    branches: ['audit/release-readiness-20261213']
+    paths:
+      - 'tools/audit_api36_unified_build.py'
+      - '.github/workflows/api36-unified-build-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Authenticate exact builds, verify preserved runtime boundary
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/unified-build-audit"
+          mkdir -p "$out/input" "$out/evidence"
+          git rev-parse HEAD > "$out/evidence/auditor-commit.txt"
+          sha256sum tools/audit_api36_unified_build.py .github/workflows/api36-unified-build-audit.yml > "$out/evidence/source.sha256"
+          fetch() {
+            curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$1/zip" -o "$out/input/$2.zip"
+            printf '%s  %s\n' "$3" "$out/input/$2.zip" | sha256sum -c -
+            unzip -tq "$out/input/$2.zip"
+          }
+          fetch 16794374058 old-apk e8f080990e6caeffc29e697d27ae1a862914c0a382f0ea6db49b841e01abc2d0
+          fetch 16800910305 new-apk 6a761c620fba7fe41aa50af38d9cee2ffd6b29380d509c54a0bdc44107ce3a2e
+          fetch 16795638281 old-build bf30d36574e26690d60daa6a564a1a397e4b51d6adb115bed8abe021e8de3f62
+          fetch 16800200655 new-build ea02ee4e4026791b003b0002f86276c3b71b4c0050d377dcb5848629d75a4fa9
+          fetch 16797699425 preflight d74d92ccd32ebbae15bb24a8c0d06c56b354c4483c79a673c9135c6386ce429c
+          python3 -m py_compile tools/audit_api36_unified_build.py
+          python3 tools/audit_api36_unified_build.py "$out/input/old-apk.zip" "$out/input/new-apk.zip" "$out/input/old-build.zip" "$out/input/new-build.zip" "$out/input/preflight.zip" > "$out/evidence/unified-build.json"
+          python3 - "$out" <<'PY' | tee "$out/evidence/negatives.txt"
+          import json,sys
+          from pathlib import Path
+          sys.path.insert(0,"tools")
+          import audit_api36_unified_build as a
+          root=Path(sys.argv[1]);p=root/"input"
+          r=json.loads((root/"evidence/unified-build.json").read_text())
+          assert r["apk_members_each"]==1447 and r["apk_changed_members"]==607 and len(r["identical_core_members"])==9
+          assert len(r["declared_changed_paths"])==2 and r["preflight_files"]==7
+          assert all(r[k] is False for k in ("runtime_receipt_present","emulator_execution_certified","all_asset_bytes_identical","full_ui_certified","hardware_certified","production_approved"))
+          paths=[p/(n+".zip") for n in ("old-apk","new-apk","old-build","new-build","preflight")]
+          def reject(name,seq):
+              try:a.audit(seq)
+              except ValueError as exc:
+                  assert "Archive SHA mismatch" in str(exc)
+                  print("PASS reject",name)
+              else:raise AssertionError(name)
+          reject("swapped APKs",[paths[1],paths[0],*paths[2:]])
+          reject("swapped build receipts",[*paths[:2],paths[3],paths[2],paths[4]])
+          bad=p/"mutated-preflight.zip";bad.write_bytes(paths[4].read_bytes()+b"x")
+          reject("mutated preflight",[*paths[:4],bad])
+          reject("build substituted for runtime",[*paths[:4],paths[3]])
+          print("PASS immutable unified build; runtime not yet exercised in this archived run")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unified-build-audit
+          path: ${{ runner.temp }}/unified-build-audit/evidence
+          if-no-files-found: error
+          retention-days: 14
