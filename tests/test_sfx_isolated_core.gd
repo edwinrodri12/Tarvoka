@@ -102,6 +102,7 @@ func _run() -> void:
     # historical primary/target routes or unclaimed counter fallback.
     _check_counter_receipts(audio)
     _check_native_mute_generation(audio,owner)
+    _check_started_mute_retirement(audio)
     var folder: String=ProjectSettings.globalize_path("res://qa_sfx_wavs")
     check(DirAccess.make_dir_recursive_absolute(folder)==OK,"WAV proof output")
     var count: int=0
@@ -489,3 +490,42 @@ func _check_failed_live_preferences(audio: Player) -> void:
     requested.clear()
     started.clear()
     print("SFX preference transaction: failed effects/ambience/gain, retry and retirement checked")
+
+# The first actual start notification can synchronously alter settings.
+# Invalidate old handles immediately, even before a process tick, and
+# preserve a fresh nested playback that reuses the same voice slot.
+var _fresh_nested_handle: Dictionary={}
+func _replace_started_after_mute(cue: String,audio: Player) -> void:
+    if cue!="engine_wheeled":
+        return
+    check(Mixer.set_level("effects",0) and Mixer.set_level("effects",80),"started callback changes mute generation")
+    _fresh_nested_handle=audio.play_cue("engine_tracked",-20.0,-1.0)
+
+func _check_started_mute_retirement(audio: Player) -> void:
+    audio.stop_all()
+    requested.clear()
+    started.clear()
+    audio.cue_started.connect(_mute_during_request,CONNECT_ONE_SHOT)
+    var invalidated: Dictionary=audio.play_cue("engine_wheeled",-20.0,-1.0)
+    check(invalidated.is_empty(),"started callback cannot return invalidated handle")
+    check(requested==["engine_wheeled"] and started==["engine_wheeled"],"actual start observed before reentrant retirement")
+    for voice in audio._voices:
+        check(not voice.playing,"started invalidation stops before any process tick")
+    check(Mixer.managed_voice_count()==0,"started invalidation releases reservation immediately")
+    audio.stop_all()
+    requested.clear()
+    started.clear()
+    _fresh_nested_handle={}
+    audio.cue_started.connect(_replace_started_after_mute.bind(audio),CONNECT_ONE_SHOT)
+    invalidated=audio.play_cue("engine_wheeled",-20.0,-1.0)
+    check(invalidated.is_empty() and not _fresh_nested_handle.is_empty(),"old handle rejected, nested fresh handle returned")
+    check(requested==["engine_wheeled","engine_tracked"] and started==requested,"only original and fresh start observed")
+    if not _fresh_nested_handle.is_empty():
+        var voice: AudioStreamPlayer=audio._voices[_fresh_nested_handle["index"]]
+        check(voice.playing and voice.get_meta("cue")=="engine_tracked" and voice.get_meta("generation")==_fresh_nested_handle["generation"],"fresh replacement is not stopped by old handle")
+    check(Mixer.managed_voice_count()==1,"only replacement retains gain reservation")
+    audio.stop_all()
+    _fresh_nested_handle={}
+    requested.clear()
+    started.clear()
+    print("SFX started reentrancy: invalidated handles retired immediately; fresh replacement preserved")
