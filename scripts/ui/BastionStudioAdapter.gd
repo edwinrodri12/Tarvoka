@@ -8513,7 +8513,14 @@ func _update_details() -> void:
     if _role=="ucav" and A04PreviewArt.has_model(model_root) and detail_label!=null and status_label!=null:
         var receipt:Dictionary=_a04_control.snapshot()
         detail_label.text="A04 V%s EN REVISIÓN · LOD%d · D%d/4"%[A04PreviewArt.REVISION,int(model_root.get_meta("a04_lod")),int(model_root.get_meta("a04_damage",0))]
-        status_label.text="A04 · pausa de inspección" if receipt.get("paused",false) else ("A04 · destruido; restaura D0" if int(receipt.get("damage",0))==4 else "A04 · repite acción para pausar/continuar")
+        if receipt.get("paused",false):
+            status_label.text="A04 · pausa de inspección"
+        elif receipt.get("playing",false) and receipt.get("action")=="wreck":
+            status_label.text="A04 · caída en reproducción; repite para pausar"
+        elif int(receipt.get("damage",0))==4:
+            status_label.text="A04 · destruido; reproduce caída o restaura D0"
+        else:
+            status_label.text="A04 · repite acción para pausar/continuar"
         return
     if _role=="submarine" and M06PreviewArt.has_model(model_root) and detail_label!=null and status_label!=null:
         detail_label.text="M06 V%s EN REVISIÓN · LOD%d · D%d/4"%[M06PreviewArt.REVISION,int(model_root.get_meta("m06_lod")),int(model_root.get_meta("m06_damage",0))]
