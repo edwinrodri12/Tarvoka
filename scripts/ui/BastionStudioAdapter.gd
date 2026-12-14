@@ -2131,6 +2131,7 @@ func _studio_animation_specs(role: String) -> Array[Dictionary]:
                 {"title":"D2 · humo","action":"damage_2"},
                 {"title":"D3 · incendio","action":"damage_3"},
                 {"title":"D4 · destrucción","action":"damage_4"},
+                {"title":"Reproducir caída","action":"a04_wreck"},
                 {"title":"Detener","action":"stop"}]
         "submarine":
             return [
@@ -2451,7 +2452,7 @@ func _studio_rebuild_animation_catalog() -> void:
         button.tooltip_text=title
         if _role=="ucav":
             button.set_meta("a04_native_action",action)
-            if action in ["a04_move","a04_attack","a04_impact"]:
+            if action in ["a04_move","a04_attack","a04_impact","a04_wreck"]:
                 button.tooltip_text=title+" · Pulsa de nuevo para pausar o continuar"
         elif _role=="bomber":
             button.set_meta("a08_native_action",action)
@@ -2481,8 +2482,9 @@ func _studio_run_animation(action: String) -> void:
         _m06_serial+=1
         _m06_last=action
     match action:
-        "a04_move","a04_attack","a04_impact":
+        "a04_move","a04_attack","a04_impact","a04_wreck":
             if _role=="ucav" and _a04_control.trigger(action.trim_prefix("a04_")):
+                damage_picker.select(int(model_root.get_meta("a04_damage",0)))
                 _update_details()
         "a04_lod6","a04_lod8","a04_lod13":
             _a04_rebuild(int(action.trim_prefix("a04_lod")))
