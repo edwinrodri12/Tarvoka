@@ -203,3 +203,32 @@ static func play(effects:Dictionary,scene:Node3D,current:Dictionary,span:float)-
 static func discard(effects:Dictionary)->void:
     _dispose(effects.get("retired",[]))
     effects.clear()
+
+# Transfer an in-progress retirement only within the same battle and
+# viewer. A fresh actor, changed terrain or unknown tile discards it.
+static func carry(scene:Node3D,prior:Dictionary,current:Dictionary)->Array[Dictionary]:
+    var kept:Array[Dictionary]=[]
+    if not is_instance_valid(scene):
+        return kept
+    var driver:=scene.get_node_or_null(DRIVER) as Motion
+    if driver==null:
+        return kept
+    for e in driver.take_retired_for_refresh():
+        var id:String=e["id"]
+        var a:Dictionary=_unit(prior,id)
+        var b:Dictionary=_unit(current,id)
+        var record:Dictionary={"role":"usv","faction":e["faction"]}
+        if prior.get("terrain")==current.get("terrain") and _matches(a,record,0,e["cell"]) and _matches(b,record,0,e["cell"]):
+            kept.append(e)
+        else:
+            _dispose([e])
+    return kept
+
+static func adopt_carried(scene:Node3D,entries:Array,span:float)->void:
+    if entries.is_empty():
+        return
+    var driver:Motion=ensure(scene,span)
+    for e in entries:
+        if driver==null or not driver.adopt_retired(e):
+            _dispose([e])
+    entries.clear()
