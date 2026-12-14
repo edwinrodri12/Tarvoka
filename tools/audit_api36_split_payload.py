@@ -11,7 +11,7 @@ from collections import Counter
 from audit_api36_bundle_payload import inventory, check_native
 from prepare_android_api36_lab import checked_entries, need, NATIVE, LAB_ID
 
-BUNDLE_SHA = "ba9603399965176fad46b5e990db26de0d28635a51d7ae0df1c280111936c46d"
+BUNDLE_SHA = "4ac73d924bdd8288aff5a05fc76c3cb8e6a54a76b30262149a8ed9f7a8944a8e"
 RELEASE_ID = "com.edwinrodri12.tarvoka.api36releaseqa"
 RELEASE_NATIVE = {"libgodot_android.so":"c2c8243baf79e1e247c004108f90372317c5e392b9d1414814b58524b3c904d0",
                   "libc++_shared.so":"77a34d3f03b17709f3f6473f37cb7795314e51fa3e5e652b5c37d53cfd05c754"}
@@ -80,6 +80,7 @@ def inspect(bundle, apks, selection):
             need(z.testzip() is None,"Selected APK CRC mismatch")
         provenance.append({"name":p.name,"archive_path":available[digest],"sha256":digest,"bytes":p.stat().st_size})
     result=compare(original,rows,RELEASE_NATIVE)
+    need(result['asset_count']==1328 and result['native_count']==2,'Unexpected composed package payload count')
     return {"scope":"local_bundletool_device_split_payload_only",
             "package":RELEASE_ID,"bundle_sha256":BUNDLE_SHA,"apks_sha256":sha(apks),
             "selection":provenance,**result,"runtime_certified":False,"production_approved":False,
