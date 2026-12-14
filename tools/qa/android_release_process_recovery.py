@@ -25,7 +25,7 @@ def package_processes(raw):
     require(bool(lines) and lines[0].split()==['PID','NAME'],'Missing process inventory')
     result=[]
     for line in lines[1:]:
-        fields=line.split()
+        fields=line.split(maxsplit=1)
         require(len(fields)==2 and re.fullmatch(r'[1-9]\d*',fields[0]),'Malformed process inventory')
         if fields[1]==RELEASE or fields[1].startswith(RELEASE+':'):
             result.append(fields[0])
@@ -34,7 +34,8 @@ def package_processes(raw):
 
 
 def background(activities):
-    return not any(RELEASE+'/' in line and re.search(r'mResumedActivity|topResumedActivity|ResumedActivity:',line) for line in activities.splitlines())
+    resumed=[line for line in activities.splitlines() if re.search(r'mResumedActivity|topResumedActivity|ResumedActivity:',line)]
+    return bool(resumed) and all(RELEASE+'/' not in line for line in resumed) and 'type=home' in activities
 
 
 def memory(out,stage,query,pid=None):
