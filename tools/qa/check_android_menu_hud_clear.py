@@ -2,8 +2,12 @@
 """Reject recurrence of the tactical HUD overlapping the opaque Android menus.
 
 The four fixed regions cover the signal, attention, risk and alert indicators.
-References are 12x8 RGB samples from certified offline run 49048222073,
-artifact 16648442957, cycle-01/resume.png and cycle-01/settings.png.
+Home reference: certified offline run 49048222073, artifact 16648442957.
+Settings reference: reviewed five-tab layout, offline run 49181034904,
+artifact 16704567392, cycle-01/settings.png, SHA256
+91c4e9418093e8ffb528a58fba0cad01aad282219c7a23e057e52d2305eadd88.
+All accepted Settings samples in normal and offline runs match these pixels.
+The same four regions and rejection thresholds are retained.
 This is a fixed-viewport regression gate, not a general HUD detector.
 Reviewed layout or palette changes require regenerating the references.
 """
@@ -30,7 +34,7 @@ MAX_CHANGED = .18
 CHANNEL_DELTA = 20
 CLEAN = {
     'home': 'eNoLD9JNidFPitJnE5YXkVPil1IEMkL8dRwdNdPjDIAoLFAXKEI3JKZvRxBxymgTRA6uRlqm+jZORma2hnoWBioG+rzyOq6exmJqunYuRnI6eoZWBtVFVlaORtGRZiU5lgGBJvExZqKqulWFVkFBJrbORn4BJpOabFNiDOztNf19dIL8dJqKTb09tKNC9KysNegZJrQIH2AgEFTTWmnNJUtAzUCFA63Dh1oIw4UK2BD91JAVPjrYEHXUAABaFoWD',
-    'settings': 'eNrzteTzpQYqSnYEkunhRnASiIpTnZHVbF43J8FPY9bESiB71sQKIFmW4b5j86KiFEe4mhhvlbrCoEmd+SVprj2NqVW5vj2NaVEeCk1lEb5Ucioc9ZZowFFfiSYyF46obukQQgQDZ4SHDzBY8IQMGGnW5Bjw6zoqJdRLmrjjQtWZukLmvvIhBfRQk6UrZOFHuZqabD1BY0+FyDI8ary8DHkVDBSz+5Wze5WzkFB2H5wNADlBC8Y=',
+    'settings': 'eJzzteTzHamot0QDjvpKNJG5cIRHe1eespaBpnx6Fx41VQmy5lY69FNjratAsZrGNAVDMx2FzB5cgQPktpaYCCtqidqHS5q4j1iknN0HQlm9eBAt7JWz9I7Kqzb2iQnJLLMNSdZyDrEMTAhMK0ZWo+4YNGnB8sKmnriiuvzG7saJs/Iaugw8o5DVKNn6+SYVxBXVxhbWOkWkJ5c1hmSUJpY0UC18cAULUqABAByNC8U=',
 }
 
 
