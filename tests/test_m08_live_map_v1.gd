@@ -168,8 +168,8 @@ func _run()->void:
         var enemy_spare:Dictionary=Roles.make_unit("enemy-spare",1,Vector2i(9,7),"patrol")
         var initial:Dictionary=Session.start([own,enemy,spare,enemy_spare],water(),1)
         var reference:Dictionary=AI.step(initial)
-        check(reference.get("valid",false) and reference.get("action")=="attack" and reference.get("unit_id")=="enemy","deterministic AI fixture "+mode)
-        if not reference.get("valid",false) or reference.get("action")!="attack" or reference.get("unit_id")!="enemy":
+        check(reference.get("valid",false) and reference.get("action")=="attack" and reference.get("attacker_id")=="enemy","deterministic AI fixture %s (valid=%s action=%s attacker=%s)"%[mode,str(reference.get("valid")),str(reference.get("action")),str(reference.get("attacker_id"))])
+        if not reference.get("valid",false) or reference.get("action")!="attack" or reference.get("attacker_id")!="enemy":
             continue
         board.state=initial.duplicate(true)
         board.selected_id=""
