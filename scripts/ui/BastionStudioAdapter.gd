@@ -10,6 +10,8 @@ var _m02_lod: int = 13
 var _m02_web_elapsed: float = 0.0
 var _m02_web_active: bool = false
 var _m02_ambient_clock: float = 0.0
+var _m02_action_serial: int = 0
+var _m02_last_action: String = ""
 const A02PreviewArt = preload("res://scripts/ui/A02FpvArtV1.gd")
 const InfantryV1 = preload("res://scripts/ui/InfantryFamilyV1.gd")
 const GuardGripReview = preload("res://scripts/ui/InfantryGuardGripReview.gd")
@@ -2388,6 +2390,9 @@ func _studio_run_animation(action: String) -> void:
         _a08_action_serial+=1
         _a08_last_action=action
         _a08_action_peak=0.0
+    elif _role=="missile_boat":
+        _m02_action_serial+=1
+        _m02_last_action=action
     match action:
         "m02_move","m02_attack","m02_impact","m02_sink":
             _m02_play(action.trim_prefix("m02_"))
@@ -9458,7 +9463,8 @@ func _m02_web_snapshot() -> Dictionary:
         "wake":wake.is_visible_in_tree(),"foam":foam.is_visible_in_tree(),"attack":flash.is_visible_in_tree(),
         "impact":impact.is_visible_in_tree(),"sink_y":body.position.y,
         "sink_phase":float(model_root.get_meta("m02_studio_sink_phase",0.0)),
-        "holder":holder_rect,"buttons":buttons,"scroll":scroll_rect,"tab":studio_active_tab}
+        "holder":holder_rect,"buttons":buttons,"scroll":scroll_rect,"tab":studio_active_tab,
+        "last":{"serial":_m02_action_serial,"action":_m02_last_action}}
 
 func _m02_web_tick(delta: float) -> void:
     if not OS.has_feature("web"):
