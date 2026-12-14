@@ -1,0 +1,62 @@
+name: TARVOKA native safe HUD actual visual replay
+on:
+  push:
+    branches: ['audit/release-readiness-20261213']
+    paths:
+      - 'tools/audit_api36_native_adapter_visual.py'
+      - '.github/workflows/api36-native-adapter-visual.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify actual sampled battle controls, saves and still-clipped home
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/source_commit.txt
+          python3 -m pip install Pillow==12.3.0
+          for row in 'old 16786474973' 'new 16794826492' 'build 16793166146'; do
+            read -r name id <<< "$row"
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$RUNNER_TEMP/$name.zip"
+          done
+          python3 -m py_compile tools/audit_api36_native_adapter_visual.py
+          python3 tools/audit_api36_native_adapter_visual.py "$RUNNER_TEMP/old.zip" "$RUNNER_TEMP/new.zip" "$RUNNER_TEMP/build.zip" > evidence/adapter-visual.json
+          PYTHONPATH=tools python3 - "$RUNNER_TEMP" <<'PY' | tee evidence/negative-tests.txt
+          import json,sys
+          from pathlib import Path
+          import audit_api36_native_adapter_visual as a
+          p=Path(sys.argv[1])
+          r=json.loads(Path("evidence/adapter-visual.json").read_text())
+          assert len(r["end_turn_gold_frames"])==9 and len(r["unit_card_frames"])==10
+          assert r["minimum_sampled_outline_clearance_px"]==26 and r["save_checkpoints_byte_identical"]==15
+          assert r["sampled_battle_controls_pass"] and not r["home_footer_pass"]
+          assert not r["full_ui_certified"] and not r["production_approved"]
+          def reject(name,fn):
+              try:fn()
+              except ValueError as e:print("PASS reject",name,str(e))
+              else:raise AssertionError(name)
+          reject("swapped runtime archives",lambda:a.audit(p/"new.zip",p/"old.zip",p/"build.zip"))
+          reject("wrong build",lambda:a.audit(p/"old.zip",p/"new.zip",p/"old.zip"))
+          bad=p/"mutated.zip";bad.write_bytes((p/"new.zip").read_bytes()+b"x")
+          reject("mutated archive",lambda:a.audit(p/"old.zip",bad,p/"build.zip"))
+          print("PASS sampled battle controls; clipped home stays rejected")
+          PY
+          sha256sum tools/audit_api36_native_adapter_visual.py tools/audit_api36_end_turn_outline.py tools/audit_api36_unit_card_outline.py tools/audit_api36_home_footer_outline.py .github/workflows/api36-native-adapter-visual.yml > evidence/source.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-adapter-visual
+          path: evidence/
+          retention-days: 14
