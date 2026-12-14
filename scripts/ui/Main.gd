@@ -1682,6 +1682,12 @@ func _fit_inspection_card(panel: Control, width_fraction: float,
         preferred_top: float, preferred_bottom: float, align_bottom: bool) -> void:
     if battle_hud_overlay == null:
         return
+    if is_instance_valid(immersive_battle_hud):
+        var safe: Rect2 = immersive_battle_hud.safe_parent_rect()
+        if safe.has_area():
+            InspectionLayout.fit_in_rect(panel,safe,width_fraction,min_width,max_width,
+                max_height,preferred_top,preferred_bottom,align_bottom)
+            return
     InspectionLayout.fit(panel,battle_hud_overlay.size,width_fraction,min_width,max_width,
         max_height,preferred_top,preferred_bottom,align_bottom)
 
@@ -1707,6 +1713,11 @@ func _install_unit_detail_panel() -> void:
     battle_hud_overlay.resized.connect(_layout_unit_detail)
     unit_detail_panel.minimum_size_changed.connect(_layout_unit_detail)
     unit_detail_panel.hide()
+    immersive_battle_hud.safe_layout_changed.connect(_relayout_safe_inspection_cards,CONNECT_DEFERRED)
+    _layout_unit_detail()
+
+func _relayout_safe_inspection_cards() -> void:
+    _layout_building_info()
     _layout_unit_detail()
 
 func _layout_unit_detail() -> void:

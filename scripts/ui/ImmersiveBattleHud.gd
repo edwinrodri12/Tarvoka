@@ -17,6 +17,7 @@ signal zoom_requested(step: int)
 signal center_requested
 signal resupply_requested
 signal unit_details_requested(unit_id: String)
+signal safe_layout_changed
 
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Factions = preload("res://scripts/ui/VisualStyle.gd")
@@ -737,6 +738,7 @@ func apply_safe_viewport_rect(safe_viewport: Rect2) -> bool:
     var usable: Rect2 = available.intersection(Rect2(local_start,local_end-local_start))
     if usable.size.x < 560.0 or usable.size.y < 280.0:
         return false
+    var previous: Rect2 = safe_parent_rect()
     _safe_hud_layout = true
     _safe_requested_viewport = safe_viewport
     # Absolute top-left anchors prevent a growing parent from expanding an
@@ -745,7 +747,12 @@ func apply_safe_viewport_rect(safe_viewport: Rect2) -> bool:
     position = usable.position
     size = usable.size
     reflow_for_size(usable.size)
+    if not previous.is_equal_approx(get_rect()):
+        safe_layout_changed.emit()
     return true
+
+func safe_parent_rect() -> Rect2:
+    return get_rect() if _safe_hud_layout else Rect2()
 
 func _on_safe_parent_rect_changed() -> void:
     if not _safe_hud_layout or _safe_parent_reflow_queued:
@@ -762,12 +769,15 @@ func _reflow_safe_parent_rect() -> void:
         apply_safe_viewport_rect(_safe_requested_viewport)
 
 func clear_safe_viewport_rect() -> void:
+    var was_active: bool = _safe_hud_layout
     _safe_hud_layout = false
     _safe_requested_viewport = Rect2()
     _last_safe_signature = ""
     _last_safe_geometry_receipt = ""
     set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     reflow_for_size(size)
+    if was_active:
+        safe_layout_changed.emit()
 
 func reflow_for_size(viewport: Vector2) -> void:
     if top_bar == null:
