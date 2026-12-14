@@ -97,7 +97,40 @@ def crop_delta(first, second, box):
         return sum(max(p) >= 24 for p in delta.getdata()) / (delta.width*delta.height)
 
 
-from android_sound_touch_trial import settle_sound_install
+def settle_sound_install(out, package, adb, string, sleep, settle):
+    """Allow a longer read-only broadcast wait; never skip the startup gate."""
+    waits = []
+    evidence_path = out / 'sound-startup-wait.json'
+
+    def observed_adb(*args, **kwargs):
+        if args != ('shell', 'am', 'wait-for-broadcast-idle'):
+            return adb(*args, **kwargs)
+        require(not waits, 'Repeated broadcast wait is not permitted')
+        requested = kwargs.get('timeout')
+        require(requested == 60, 'Unexpected shared startup timeout contract')
+        kwargs['timeout'] = 120
+        row = {'requested_seconds': requested, 'actual_seconds': 120, 'status': 'pending'}
+        waits.append(row)
+        evidence_path.write_text(json.dumps(waits, indent=2))
+        try:
+            result = adb(*args, **kwargs)
+        except subprocess.TimeoutExpired:
+            row['status'] = 'timeout'
+            raise
+        except Exception:
+            row['status'] = 'error'
+            raise
+        else:
+            row['status'] = 'returned'
+            row['stdout'] = result.decode('utf-8', errors='replace').strip()
+            return result
+        finally:
+            evidence_path.write_text(json.dumps(waits, indent=2))
+
+    digest = settle(out, package, observed_adb, string, sleep)
+    require(len(waits) == 1 and waits[0]['status'] == 'returned', 'Missing startup wait receipt')
+    require(digest == sha((out / 'startup-preflight.json').read_bytes()), 'Startup receipt digest mismatch')
+    return digest
 
 
 def trial(apk, reference, out):
