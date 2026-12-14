@@ -6,6 +6,7 @@ on:
       - 'tools/audit_api36_nav_runtime_split.py'
       - 'tools/audit_api36_unit_card_outline.py'
       - 'tools/audit_api36_home_footer_outline.py'
+      - 'tools/audit_api36_visible_offline_pair.py'
       - '.github/workflows/api36-nav-runtime-split-audit.yml'
   workflow_dispatch:
 permissions:
@@ -37,7 +38,7 @@ jobs:
           git rev-parse HEAD > "$out/evidence/auditor-commit.txt"
           git -C candidate rev-parse HEAD > "$out/evidence/candidate-commit.txt"
           grep -Fx a39d334f05751d4851506e8470b582a8e8795e47 "$out/evidence/candidate-commit.txt"
-          sha256sum tools/audit_api36_nav_runtime_split.py tools/audit_api36_end_turn_outline.py tools/audit_api36_unit_card_outline.py tools/audit_api36_home_footer_outline.py .github/workflows/api36-nav-runtime-split-audit.yml > "$out/evidence/source.sha256"
+          sha256sum tools/audit_api36_nav_runtime_split.py tools/audit_api36_end_turn_outline.py tools/audit_api36_unit_card_outline.py tools/audit_api36_home_footer_outline.py tools/audit_api36_visible_offline_pair.py .github/workflows/api36-nav-runtime-split-audit.yml > "$out/evidence/source.sha256"
           fetch() {
             curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$1/zip" -o "$out/input/$2.zip"
             printf '%s  %s\n' "$3" "$out/input/$2.zip" | sha256sum -c -
@@ -45,6 +46,7 @@ jobs:
           }
           fetch 16786474973 runtime 57a0292c86144be83084947ac10dd4c6f0ba156827f9691731110c2b46065053
           fetch 16719299960 original 15528a938f149f99ebb985dde3fa003a4d70a0cc77fdbe893989e89743664c42
+          fetch 16790817893 offline 362004c824cd776cce71769793f5a006df3c7b92e6ed252100a28450a4d7de32
           fetch 16786394066 apk a6cead51c1bb781de4283c8681b20e98056203fae2e6cff17de03b222de20172
           unzip -q "$out/input/runtime.zip" -d "$out/runtime"
           unzip -q "$out/input/apk.zip" -d "$out/apk"
@@ -67,6 +69,7 @@ jobs:
           fi
           grep -F 'Missing or ambiguous complete unit-card outline' "$out/evidence/unit-card-rejection.txt"
           python3 tools/audit_api36_home_footer_outline.py --self-test "$out/input/original.zip" "$out/input/runtime.zip" > "$out/evidence/home-footer-fixtures.json"
+          python3 tools/audit_api36_visible_offline_pair.py "$out/input/runtime.zip" "$out/input/offline.zip" > "$out/evidence/normal-offline-pair.json"
           python3 - "$out" <<'PY' | tee "$out/evidence/negative-tests.txt"
           import json,sys
           from pathlib import Path
@@ -83,6 +86,22 @@ jobs:
           reject('swapped archives',lambda:a.audit(p/'original.zip',p/'runtime.zip'))
           bad=p/'mutated.zip';bad.write_bytes((p/'runtime.zip').read_bytes()+b'x')
           reject('mutated archive',lambda:a.audit(bad,p/'original.zip'))
+          import zipfile
+          import audit_api36_visible_offline_pair as pair
+          result=json.loads((root/'evidence/normal-offline-pair.json').read_text())
+          assert result['save_checkpoints_identical']==15 and result['offline_network_boundaries']==68
+          assert result['gesture_runtime_pass_both'] is True and result['production_approved'] is False
+          assert result['continuous_network_attestation'] is False
+          reject('swapped runtime pair',lambda:pair.audit(p/'offline.zip',p/'runtime.zip'))
+          reject('mutated runtime pair',lambda:pair.audit(bad,p/'offline.zip'))
+          with zipfile.ZipFile(p/'offline.zip') as z:
+              sample=json.loads(z.read(pair.P+'offline-network/before-install.json'))
+          for key,value in [('airplane','disabled'),('wifi','1'),
+                            ('connectivity',sample['connectivity'].replace('Active default network: none','Active default network: 10')),
+                            ('connectivity',sample['connectivity']+'\nActive default network: none\n'),
+                            ('connectivity',sample['connectivity'].replace('Current Networks:\n','Current Networks:\n  connected\n'))]:
+              altered=dict(sample);altered[key]=value
+              reject('invalid network '+key,lambda:pair.network(json.dumps(altered).encode()))
           print('PASS independently replayed functional success; historical visual failure preserved')
           PY
       - uses: actions/upload-artifact@v4
