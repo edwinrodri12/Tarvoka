@@ -3,6 +3,12 @@ extends SceneTree
 const Player=preload("res://scripts/audio/SfxPlayerV1.gd")
 const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
 const Director=preload("res://scripts/audio/AudioDirector.gd")
+const Legacy=preload("res://scripts/audio/AudioPreferences.gd")
+const Prefs=preload("res://scripts/audio/AudioPreferencesV2.gd")
+const V2_PATH: String="user://joint_profile_v2_qa.cfg"
+const LEGACY_MUSIC_PATH: String="user://joint_music_qa.cfg"
+var legacy_music_bytes: PackedByteArray
+var legacy_sfx_bytes: PackedByteArray
 var sfx:Player
 var director:Director
 var capture:AudioEffectCapture
@@ -63,10 +69,21 @@ func _run()->void:
     AudioServer.set_bus_send(other_index,"Master")
     AudioServer.set_bus_volume_db(other_index,-17.0)
     director=Director.new()
-    director.config_path="user://joint_music_qa.cfg"
+    check(Legacy.write({"master":55,"music":35,"effects":20},LEGACY_MUSIC_PATH),"seed legacy music profile")
+    legacy_music_bytes=FileAccess.get_file_as_bytes(LEGACY_MUSIC_PATH)
+    legacy_sfx_bytes=FileAccess.get_file_as_bytes(Mixer.PATH)
+    director.config_path=V2_PATH
+    director.legacy_audio_path=LEGACY_MUSIC_PATH
     root.add_child(director)
-    check(director.set_preferences({"master":100,"music":100,"effects":100}),"isolated combined settings")
-    check(Mixer.level("effects")==100 and not Mixer.set_level("effects",50),"one effects authority in combined session")
+    check(director.profile_status=="migrated" and director.preferences()=={"master":55,"music":35,"effects":73,"ambience":100},"actual startup migrates both legacy profiles")
+    check(Prefs.open_or_migrate(V2_PATH,LEGACY_MUSIC_PATH,Mixer.PATH)["values"]==director.preferences(),"actual migrated V2 is persisted")
+    check(Mixer.level("effects")==73 and Mixer.level("ambience")==100,"migration applied to both live managed buses")
+    check(director.set_preferences({"master":100,"music":100,"effects":100,"ambience":100}),"isolated combined settings")
+    check(Mixer.level("effects")==100 and not Mixer.set_level("effects",50) and not Mixer.set_level("ambience",50),"one authority for both managed groups")
+    var before_tactical: int=director.effects_started
+    for cue in ["move","attack","impact"]:
+        check(not director.play_effect(cue),"generic tactical duplicate denied "+cue)
+    check(director.effects_started==before_tactical,"generic tactical duplicate does not allocate a voice")
     check(Mixer.load_config()["effects"]==73,"standalone persisted value preserved")
     check(AudioServer.get_bus_send(AudioServer.get_bus_index(Mixer.SFX))=="TarvokaMaster" and AudioServer.get_bus_send(AudioServer.get_bus_index(Mixer.AMBIENCE))=="TarvokaMaster","managed groups route through combined master")
     capture=AudioEffectCapture.new()
@@ -82,7 +99,7 @@ func _run()->void:
     capture.clear_buffer()
     for i in range(8):
         check(not sfx.play_cue("tank_cannon",-6.0).is_empty(),"native SFX voice")
-    for cue in ["ui_accept","turn","victory","impact"]:
+    for cue in ["ui_accept","turn","victory","ui_cancel"]:
         check(director.play_effect(cue),"music candidate effect "+cue)
     await _observe("music_and_combat",1.8)
     await _stress_simultaneous_groups()
@@ -90,15 +107,15 @@ func _run()->void:
     sfx.stop_all()
     await _settle()
     check(not sfx.play_cue("engine_wheeled",-12.0,-1.0).is_empty(),"continuous native motor")
-    check(director.set_preferences({"master":0,"music":100,"effects":100}),"set candidate master zero")
+    check(director.set_preferences({"master":0,"music":100,"effects":100,"ambience":100}),"set candidate master zero")
     await _settle()
     await _observe("candidate_master_zero",0.6,true)
     check(sfx.play_cue("engine_wheeled",-12.0,-1.0).is_empty(),"master mute rejects fresh SFX")
-    check(director.set_preferences({"master":100,"music":100,"effects":0}),"effects zero preserves music")
+    check(director.set_preferences({"master":100,"music":100,"effects":0,"ambience":100}),"effects zero preserves music")
     await _settle()
     await _observe("music_effects_zero",0.6)
     check(Mixer.managed_voice_count()==0,"old motor does not resurrect")
-    check(director.set_preferences({"master":100,"music":0,"effects":0}),"set candidate music/effects zero")
+    check(director.set_preferences({"master":100,"music":0,"effects":0,"ambience":100}),"set candidate music/effects zero")
     await _settle()
     await _observe("candidate_effects_zero",0.6,true)
     check(sfx.play_cue("engine_wheeled",-12.0,-1.0).is_empty(),"effects mute rejects fresh SFX")
@@ -106,10 +123,10 @@ func _run()->void:
     await create_timer(1.4,true,false,true).timeout
     capture.clear_buffer()
     await _observe("ambience_independent",0.6)
-    check(director.set_preferences({"master":0,"music":0,"effects":0}),"master mutes ambience too")
+    check(director.set_preferences({"master":0,"music":0,"effects":0,"ambience":100}),"master mutes ambience too")
     await _settle()
     await _observe("ambience_master_zero",0.6,true)
-    check(director.set_preferences({"master":100,"music":0,"effects":100}),"restore combined master and effects")
+    check(director.set_preferences({"master":100,"music":0,"effects":100,"ambience":100}),"restore combined master and effects")
     await _settle()
     await _observe("restore_no_stale",0.6,true)
     check(Mixer.managed_voice_count()==0,"no old weather or motor reservation")
@@ -117,7 +134,7 @@ func _run()->void:
     await _settle()
     await _observe("fresh_after_restore",0.6)
     sfx.stop_all()
-    check(director.set_preferences({"master":100,"music":0,"effects":0}) and Mixer.set_level("ambience",0),"all combined groups muted")
+    check(director.set_preferences({"master":100,"music":0,"effects":0,"ambience":0}),"all combined groups muted in one commit")
     await _settle()
     await _observe("both_systems_muted",0.6,true)
     sfx.stop_all()
@@ -127,13 +144,26 @@ func _run()->void:
         var index:int=AudioServer.get_bus_index(name)
         if index>=0:
             routes[name]={"index":index,"send":AudioServer.get_bus_send(index) if index>0 else "output","muted":AudioServer.is_bus_mute(index),"db":AudioServer.get_bus_volume_db(index)}
-    AudioServer.remove_bus_effect(0,AudioServer.get_bus_effect_count(0)-1)
     director.queue_free()
     await process_frame
     await process_frame
     check(Mixer.level("effects")==73 and Mixer.load_config()["effects"]==73,"unbind restores original local preference")
     check(AudioServer.get_bus_send(AudioServer.get_bus_index(Mixer.SFX))=="Master" and AudioServer.get_bus_send(AudioServer.get_bus_index(Mixer.AMBIENCE))=="Master","unbind restores native routes")
     check(AudioServer.get_bus_index("QA_unrelated")==other_index and AudioServer.get_bus_send(other_index)=="Master" and is_equal_approx(AudioServer.get_bus_volume_db(other_index),-17.0),"unrelated bus unchanged")
+    check(FileAccess.get_file_as_bytes(LEGACY_MUSIC_PATH)==legacy_music_bytes and FileAccess.get_file_as_bytes(Mixer.PATH)==legacy_sfx_bytes,"legacy bytes untouched after complete session")
+    director=Director.new()
+    director.config_path=V2_PATH
+    director.legacy_audio_path=LEGACY_MUSIC_PATH
+    root.add_child(director)
+    check(director.profile_status=="existing" and director.preferences()=={"master":100,"music":0,"effects":0,"ambience":0},"recreated director uses committed V2 not legacy")
+    check(Mixer.level("effects")==0 and Mixer.level("ambience")==0,"recreated session restores both managed mutes")
+    check(director.set_context("battle"),"recreated actual music context")
+    sfx.set_weather("rain",true,"coastal")
+    check(sfx.play_cue("engine_wheeled",-12.0,-1.0).is_empty(),"recreated profile rejects motor")
+    await _settle()
+    await _observe("unified_recreated_silent",0.6,true)
+    AudioServer.remove_bus_effect(0,AudioServer.get_bus_effect_count(0)-1)
+    director.queue_free()
     sfx.queue_free()
     await process_frame
     await process_frame
@@ -141,7 +171,7 @@ func _run()->void:
     var out:=FileAccess.open("res://receipts/joint.json",FileAccess.WRITE)
     check(out!=null,"joint receipt")
     if out!=null:
-        out.store_string(JSON.stringify({"schema":1,"scope":"isolated reference overlay on exact pinned SFX and music candidates; not final UI or profile migration","failures":failures,"windows":rows,"routes":routes},"  "))
+        out.store_string(JSON.stringify({"schema":1,"scope":"isolated unified V2 live reference on exact pinned SFX and music candidates; not final UI","failures":failures,"windows":rows,"routes":routes},"  "))
         out.close()
     print("Joint audio capture: failures=%d"%failures)
     quit(1 if failures else 0)
@@ -159,8 +189,8 @@ func _stress_simultaneous_groups() -> void:
         secondary.stop_all()
         director._stop_effects()
         check(director.set_context(context_name),"stress original loop "+context_name)
-        check(director.set_preferences({"master":100,"music":100,"effects":100}),"stress all gains "+context_name)
-        check(Mixer.set_level("ambience",100),"stress environment gain")
+        check(director.set_preferences({"master":100,"music":100,"effects":100,"ambience":100}),"stress all gains "+context_name)
+        check(Mixer.level("ambience")==100,"stress environment gain comes from V2")
         sfx.set_weather("rain",true,"coastal")
         await create_timer(1.4,true,false,true).timeout
         check(sfx._weather.playing and director.music.playing,"stress weather and music active "+context_name)
@@ -188,42 +218,39 @@ func _stress_simultaneous_groups() -> void:
     check(director.set_context("battle"),"restore original compatibility context")
     await _settle()
 
-# Exercise the exact new SFX transaction while the reference director owns
-# both managed routes. Fail both storage paths while sound is already active.
+# One actual profile commit governs all four live levels. A failed write
+# must preserve the previous sound, both old files, and mute generations.
 func _failed_combined_preferences() -> void:
-    check(director.set_preferences({"master":100,"music":100,"effects":100}),"joint transaction initial director values")
-    check(Mixer.set_level("ambience",100),"joint transaction initial ambience")
-    var music_bytes: PackedByteArray=FileAccess.get_file_as_bytes(director.config_path)
-    var sfx_bytes: PackedByteArray=FileAccess.get_file_as_bytes(Mixer.PATH)
-    check(not music_bytes.is_empty() and not sfx_bytes.is_empty(),"joint transaction persisted profiles")
-    var music_blocked: String=ProjectSettings.globalize_path(director.config_path+".tmp")
-    var sfx_blocked: String=ProjectSettings.globalize_path(Mixer.PATH+".tmp")
+    var full: Dictionary={"master":100,"music":100,"effects":100,"ambience":100}
+    check(director.set_preferences(full),"unified transaction initial values")
+    var profile_bytes: PackedByteArray=FileAccess.get_file_as_bytes(V2_PATH)
+    check(not profile_bytes.is_empty(),"unified persisted profile")
+    var blocked: String=ProjectSettings.globalize_path(V2_PATH+".tmp")
     var h: Dictionary=sfx.play_cue("engine_wheeled",-12.0,-1.0)
     sfx.set_weather("rain",true,"coastal")
     await create_timer(1.4,true,false,true).timeout
-    check(not h.is_empty() and sfx._weather.playing and director.music.playing,"joint transaction active streams")
+    check(not h.is_empty() and sfx._weather.playing and director.music.playing,"unified transaction active streams")
     var fx_generation: int=Mixer.mute_generation(Mixer.SFX)
     var env_generation: int=Mixer.mute_generation(Mixer.AMBIENCE)
-    check(DirAccess.make_dir_absolute(music_blocked)==OK,"joint transaction obstruct music write")
-    check(DirAccess.make_dir_absolute(sfx_blocked)==OK,"joint transaction obstruct SFX write")
-    check(not director.set_preferences({"master":0,"music":0,"effects":0}),"joint transaction failed director commit")
-    check(not Mixer.set_level("ambience",0),"joint transaction failed ambience commit")
-    check(not Mixer.set_level("effects",0),"standalone effect authority stays blocked")
-    check(director.preferences()=={"master":100,"music":100,"effects":100} and Mixer.level("effects")==100 and Mixer.level("ambience")==100,"joint transaction retained effective preferences")
-    check(FileAccess.get_file_as_bytes(director.config_path)==music_bytes and FileAccess.get_file_as_bytes(Mixer.PATH)==sfx_bytes,"joint transaction retained exact profile bytes")
-    check(not Mixer.bus_muted(Mixer.SFX) and not Mixer.bus_muted(Mixer.AMBIENCE) and Mixer.mute_generation(Mixer.SFX)==fx_generation and Mixer.mute_generation(Mixer.AMBIENCE)==env_generation,"joint transaction retained live buses and generations")
-    check(not director.music.stream_paused,"joint transaction keeps music unpaused")
+    check(DirAccess.make_dir_absolute(blocked)==OK,"obstruct sole unified commit")
+    var zero: Dictionary={"master":0,"music":0,"effects":0,"ambience":0}
+    check(not director.set_preferences(zero),"failed unified four-field commit")
+    check(not Mixer.set_level("effects",0) and not Mixer.set_level("ambience",0),"standalone writers rejected")
+    check(director.preferences()==full and Mixer.level("effects")==100 and Mixer.level("ambience")==100,"retained effective values")
+    check(FileAccess.get_file_as_bytes(V2_PATH)==profile_bytes,"retained exact V2 bytes")
+    check(FileAccess.get_file_as_bytes(LEGACY_MUSIC_PATH)==legacy_music_bytes and FileAccess.get_file_as_bytes(Mixer.PATH)==legacy_sfx_bytes,"retained legacy bytes")
+    check(not Mixer.bus_muted(Mixer.SFX) and not Mixer.bus_muted(Mixer.AMBIENCE) and Mixer.mute_generation(Mixer.SFX)==fx_generation and Mixer.mute_generation(Mixer.AMBIENCE)==env_generation,"retained live buses and generations")
+    check(not director.music.stream_paused,"music unpaused after failed write")
     if not h.is_empty():
-        check(sfx._voices[h["index"]].playing,"joint transaction keeps motor playing")
-    check(sfx._weather.playing,"joint transaction keeps ambient stream")
+        check(sfx._voices[h["index"]].playing,"motor active after failed write")
+    check(sfx._weather.playing,"weather active after failed write")
     capture.clear_buffer()
     await _observe("failed_profile_retains_mix",0.6)
-    check(DirAccess.remove_absolute(music_blocked)==OK,"joint transaction unblock director")
-    check(DirAccess.remove_absolute(sfx_blocked)==OK,"joint transaction unblock SFX")
-    check(director.set_preferences({"master":0,"music":0,"effects":0}),"joint transaction successful director retry")
-    check(Mixer.set_level("ambience",0),"joint transaction successful ambient retry")
+    check(DirAccess.remove_absolute(blocked)==OK,"unblock unified commit")
+    check(director.set_preferences(zero),"successful single four-field retry")
+    check(Prefs.open_or_migrate(V2_PATH,LEGACY_MUSIC_PATH,Mixer.PATH)["values"]==zero,"zeroes committed together")
     await _settle()
     await _observe("profile_retry_silent",0.6,true)
-    check(Mixer.managed_voice_count()==0,"joint transaction successful retry retires streams")
-    check(director.set_preferences({"master":100,"music":100,"effects":100}) and Mixer.set_level("ambience",100),"joint transaction restore previous levels")
+    check(Mixer.managed_voice_count()==0,"successful retry retires streams")
+    check(director.set_preferences(full),"restore previous four levels")
     await _settle()
