@@ -52,6 +52,7 @@ def prepare(project, template, receipt, out, installer):
         need(required <= names, "Missing prepared template member")
         # Exclusively claim the disposable directory before any writes.
         android.mkdir()
+        adapter = None
         try:
             build.mkdir()
             for item in entries:
@@ -88,7 +89,8 @@ def prepare(project, template, receipt, out, installer):
         except BaseException:
             # Only remove the exclusively claimed disposable directory.
             shutil.rmtree(android)
-            (out/"safe-insets.json").unlink(missing_ok=True)
+            if adapter is not None:
+                (out/"safe-insets.json").unlink(missing_ok=True)
             raise
 
 
