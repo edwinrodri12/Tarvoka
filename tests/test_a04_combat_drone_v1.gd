@@ -78,6 +78,7 @@ func _run()->void:
     var atlas:ImageTexture
     var roughness:Texture2D
     var labels:Texture2D
+    var panel_atlas:Texture2D
     var seen_panels:Dictionary={}
     for lod in [6,8,13]:
         for faction in range(-1,8):
@@ -107,6 +108,10 @@ func _run()->void:
                 for i in range(part.mesh.get_surface_count()):
                     var mat:=part.get_surface_override_material(i) as StandardMaterial3D
                     check(mat!=null and mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and mat.albedo_color.a==1.0,"opaque material")
+                if str(part.name) in ["left","right"]:
+                    var accent_indices:PackedInt32Array=part.mesh.surface_get_arrays(1)[Mesh.ARRAY_INDEX]
+                    var wing_segments:int=12 if lod==13 else (10 if lod==8 else 8)
+                    check(accent_indices.size()==15*wing_segments,"faction region visible at every LOD")
                 triangles+=int(part.mesh.get_faces().size()/3)
                 parts+=1
             check(parts==6 and triangles>0 and triangles<2500,"bounded main model")
@@ -138,6 +143,12 @@ func _run()->void:
                     if labels==null:
                         labels=paint.albedo_texture
                     check(paint.albedo_texture==labels,"one shared identity texture")
+                if str(panel.name) in ["ShoulderLeft","ShoulderRight","RearHatch","InnerRight","InnerLeft","RearRight","RearLeft","BellyHatch"]:
+                    check(paint.albedo_texture!=null,"inspection detail atlas")
+                    if panel_atlas==null:
+                        panel_atlas=paint.albedo_texture
+                        check(panel_atlas.get_width()==128 and panel_atlas.get_height()==128 and panel_atlas.get_image().has_mipmaps(),"bounded panel atlas")
+                    check(paint.albedo_texture==panel_atlas,"shared panel atlas")
                 if not seen_panels.has(panel.mesh):
                     seen_panels[panel.mesh]=true
                     closed(panel.mesh)
@@ -159,7 +170,7 @@ func _run()->void:
                             var surface:Vector3=Art._surface(support.mesh,midpoint.x,midpoint.z,side)
                             var clearance:float=(midpoint.y-surface.y)*float(side)
                             check(surface.is_finite() and (clearance>0.006 if top else clearance< -0.01),"no visible intersection or floating back")
-            check(panel_count==(7 if lod==13 else 0) and panel_triangles==(912 if lod==13 else 0),"hero-only panel budget")
+            check(panel_count==(12 if lod==13 else 0) and panel_triangles==(1392 if lod==13 else 0),"hero-only panel budget")
             var other:=Art.build(faction,lod)
             var other_mat:=other.get_node("Airframe/body").get_surface_override_material(0) as StandardMaterial3D
             var color:Color=shell.albedo_color
@@ -196,7 +207,7 @@ func _run()->void:
             variants.append({"lod":lod,"faction":faction,"triangles":triangles,"parts":parts,"detail_triangles":panel_triangles,"detail_parts":panel_count})
             model.free()
     check(totals[6]<totals[8] and totals[8]<totals[13],"increasing real LOD budgets")
-    check(seen.size()==18 and seen_panels.size()==7,"shared main and fitted meshes across all factions")
+    check(seen.size()==18 and seen_panels.size()==12,"shared main and fitted meshes across all factions")
     actor=Art.build(-1,13)
     scene.add_child(actor)
     for item in [

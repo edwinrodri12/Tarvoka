@@ -1,13 +1,14 @@
 extends RefCounted
 ## Original fictional A04 reusable combat drone. Art-space geometry only:
 ## no tactical statistics, real engineering dimensions or gameplay authority.
-const REVISION: String = "1.3.0"
+const REVISION: String = "1.4.0"
 const FLAG: String = "a04_art_revision"
 const Style=preload("res://scripts/ui/VisualStyle.gd")
 static var _meshes: Dictionary={}
 static var _shell_atlas: ImageTexture
 static var _roughness_atlas: ImageTexture
 static var _identity_atlas: ImageTexture
+static var _panel_atlas: ImageTexture
 static var _puff_meshes: Dictionary={}
 
 # Shared, opaque stylized puff geometry; no particles or per-frame allocation.
@@ -44,9 +45,9 @@ static func _atlas()->ImageTexture:
             var v:float=float(y)/256.0
             var tone:float=0.87-grain+0.075*sin(TAU*u)
             if (y%64)==0 or (y%64)==63:
-                tone-=0.15
+                tone-=0.23
             if (x%64)==0 and y%64>7 and y%64<57:
-                tone-=0.09
+                tone-=0.14
             if x%64 in [4,5] and y%64 in [4,5,58,59]:
                 tone-=0.23
             if v>0.53 and v<0.72 and u>0.10 and u<0.22:
@@ -93,6 +94,28 @@ static func _identity_texture()->ImageTexture:
     image.generate_mipmaps()
     _identity_atlas=ImageTexture.create_from_image(image)
     return _identity_atlas
+
+# Shared inspection surface accents; no textures added to tactical LODs.
+static func _panel_texture()->ImageTexture:
+    if _panel_atlas!=null:
+        return _panel_atlas
+    var image:=Image.create(128,128,false,Image.FORMAT_RGB8)
+    for y in range(128):
+        for x in range(128):
+            var edge:int=mini(mini(x,127-x),mini(y,127-y))
+            var tone:float=0.80+0.035*cos(TAU*float(y)/128.0)-float((x*19+y*11)%7)/255.0
+            if edge<3:
+                tone=0.28
+            elif edge<6:
+                tone=0.93
+            elif y in [38,39,89,90] and x>12 and x<115:
+                tone=0.39
+            elif x in [11,12,115,116] and y in [11,12,115,116]:
+                tone=0.22
+            image.set_pixel(x,y,Color(tone,tone,tone))
+    image.generate_mipmaps()
+    _panel_atlas=ImageTexture.create_from_image(image)
+    return _panel_atlas
 
 static func _mat(color:Color,metal:float,rough:float)->StandardMaterial3D:
     var m:=StandardMaterial3D.new()
@@ -160,7 +183,7 @@ static func _loft(stations:Array,segments:int,axis:int,tip:bool=false)->ArrayMes
     for j in range(rings.size()-1):
         var a:PackedVector3Array=rings[j]
         var b:PackedVector3Array=rings[j+1]
-        var out:SurfaceTool=trim if tip and j==rings.size()-2 else shell
+        var out:SurfaceTool=trim if tip and j>=rings.size()-3 else shell
         var middle:Vector3=(centers[j]+centers[j+1])*0.5
         for i in range(segments):
             var k:int=(i+1)%segments
@@ -363,13 +386,13 @@ static func build(faction:int,detail:int)->Node3D:
     var body:=Node3D.new()
     body.name="Airframe"
     actor.add_child(body)
-    var shell:=_mat(Color("#78868f"),0.28,0.60)
+    var shell:=_mat(Color("#657681"),0.15,0.67)
     if lod==13:
         shell.albedo_texture=_atlas()
         shell.roughness=1.0
         shell.roughness_texture=_roughness_atlas
         shell.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
-    var accent:=_mat(Style.faction_color(faction) if faction>=0 else Color("#89a8b5"),0.25,0.44)
+    var accent:=_mat(Style.faction_color(faction) if faction>=0 else Color("#89a8b5"),0.16,0.62)
     var graphite:=_mat(Color("#28353d"),0.15,0.77)
     var optical:=_mat(Color("#355d69"),0.28,0.28)
     _part(body,"body",lod,shell)
@@ -379,8 +402,11 @@ static func build(faction:int,detail:int)->Node3D:
     _part(body,"sensor",lod,optical)
     _part(body,"aft",lod,graphite)
     if lod==13:
-        var plates:=_mat(Color("#a6b1b6"),0.47,0.50)
-        var identity:=_mat(Style.faction_color(faction) if faction>=0 else Color("#89a8b5"),0.25,0.49)
+        var plates:=_mat(Color("#788993"),0.20,0.70)
+        plates.albedo_texture=_panel_texture()
+        var insets:=_mat(Color("#495962"),0.13,0.76)
+        insets.albedo_texture=_panel_texture()
+        var identity:=_mat(Style.faction_color(faction) if faction>=0 else Color("#89a8b5"),0.18,0.64)
         identity.albedo_texture=_identity_texture()
         var hull:=body.get_node("body") as MeshInstance3D
         var left:=body.get_node("left") as MeshInstance3D
@@ -392,6 +418,11 @@ static func build(faction:int,detail:int)->Node3D:
         _panel(hull,"RearHatch",Rect2(-0.17,0.98,0.34,0.19),1,4,4,plates)
         _panel(left,"BellyLeft",Rect2(-1.88,0.12,0.50,0.28),-1,6,4,graphite)
         _panel(right,"BellyRight",Rect2(1.38,0.12,0.50,0.28),-1,6,4,graphite)
+        _panel(right,"InnerRight",Rect2(0.98,-0.24,0.26,0.30),1,4,4,insets)
+        _panel(left,"InnerLeft",Rect2(-1.24,-0.24,0.26,0.30),1,4,4,insets)
+        _panel(right,"RearRight",Rect2(1.48,0.55,0.34,0.18),1,4,4,insets)
+        _panel(left,"RearLeft",Rect2(-1.82,0.55,0.34,0.18),1,4,4,insets)
+        _panel(hull,"BellyHatch",Rect2(-0.17,0.48,0.34,0.30),-1,4,4,insets)
     var effects:=Node3D.new()
     effects.name="Effects"
     body.add_child(effects)
