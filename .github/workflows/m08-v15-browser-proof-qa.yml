@@ -68,3 +68,45 @@ jobs:
           path: build/qa/m08-archive/verification.json
           if-no-files-found: error
           retention-days: 14
+  mobile-touch:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Recover immutable three-naval WebGL archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m08-touch/{web,evidence}
+          curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/16788659812/zip" -o build/qa/m08-touch/web.zip
+          echo 'd366606d05f097b71c1270e77630cb95c88b826a042fd4f79fc20be3926fc1c0  build/qa/m08-touch/web.zip' | sha256sum -c -
+          unzip -tq build/qa/m08-touch/web.zip
+          unzip -q build/qa/m08-touch/web.zip -d build/qa/m08-touch/web
+          echo 'fa0bcd3165898e2820356da29d4638791abc0c7663ba8dad3267d265b4fa16f1  build/qa/m08-touch/web/index.pck' | sha256sum -c -
+      - name: Verify real touch input against unmodified archived WebGL
+        run: |
+          set -euo pipefail
+          npm install --no-save --ignore-scripts playwright-core@1.56.1 pngjs@7.0.0
+          node --check tools/check_m08_mobile_touch.cjs
+          python3 -m http.server 8127 --bind 127.0.0.1 --directory build/qa/m08-touch/web >/tmp/m08-touch-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for n in {1..30}; do
+            if curl -fsS http://127.0.0.1:8127/studio-version.json >/dev/null; then break; fi
+            sleep 1
+          done
+          node tools/check_m08_mobile_touch.cjs build/qa/m08-touch/web build/qa/m08-touch/evidence 2>&1 | tee build/qa/m08-touch/evidence/browser.log
+          test -s build/qa/m08-touch/evidence/receipt.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-m08-mobile-touch-evidence
+          path: build/qa/m08-touch/evidence/
+          if-no-files-found: warn
+          retention-days: 14
