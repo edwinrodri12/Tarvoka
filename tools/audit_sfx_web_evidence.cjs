@@ -231,7 +231,7 @@ function selfTest(){
       const before=i+3,t={alias,touch,key,result:'confirmed',before,after:{serial:before+1,action:key},selected:{canvas:true},stage:0,lod:13,dispatch_ms:(before+1)*100,ack_ms:(before+1)*100+5};
       complete.tapTrace.push(t);confirmed.push(t);
     });
-    const state=(stage,lod,actor,i,y=0,phase=0)=>({...r.entry,stage,lod,actor,playing:false,sink_y:y,sink_phase:phase,wake:false,attack:false,impact:false,foam:false,last:confirmed[i].after});
+    const state=(stage,lod,actor,i,y=0,phase=0)=>({...r.entry,stage,lod,actor,playing:false,sink_y:y,sink_phase:phase,wake:false,attack:false,impact:false,foam:false,last:{...confirmed[i].after}});
     r.low=state(0,6,'low',3);r.high=state(0,13,'high',4);r.damage2=state(2,13,'high',5);r.damage3=state(3,13,'high',6);
     r.sink=state(4,13,'high',7,-1.5,.7);r.settled=state(4,13,'high',7,-2.1,1);r.stopped=state(4,13,'high',8,-2.1,1);
     r.blocked=state(4,13,'high',9,-2.1,1);r.wreckLow=state(4,6,'wreck-low',10,-2.1,1);r.wreckHigh=state(4,13,'wreck-high',11,-2.1,1);r.repaired=state(0,13,'wreck-high',12);
