@@ -1,0 +1,31 @@
+name: M04 and M08 reconciled publication contract
+on:
+  push:
+    branches: [qa/m04-naval-publication-20261214]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install Pillow==11.3.0
+      - run: |
+          set -euo pipefail
+          bash -n tools/m04_pages.sh
+          python -m py_compile tools/m04_pages_manifest.py tools/test_m04_pages_manifest.py
+          test "$(git hash-object scripts/ui/M04FrigateV1.gd)" = d08edc7c6340da1df503a37d29f2e719d3fa3328
+          test "$(git hash-object scripts/ui/M08SurfaceDroneV1.gd)" = 56fff4eb2db0370338f29f61388a3694c786d04d
+          node tools/test_m04_studio_overlay.cjs
+          node tools/test_m04_staging.cjs
+          node tools/check_m04_studio.cjs --self-test
+          node tools/test_m08_production_menu.cjs
+          python -m unittest discover -s tools -p 'test_review_guard_webgl_evidence.py'
+          python -c "from pathlib import Path; p=Path('.github/workflows/tarvoka-3d-pages.yml'); assert p.stat().st_size < 512000; print('PASS Pages bytes:',p.stat().st_size)"
