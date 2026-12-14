@@ -55,7 +55,7 @@ def boolean(e, key, default=None):
     return v == "true"
 
 
-def aapt_tree(data):
+def aapt_tree(data, *, allow_distribution=False):
     """Strict subset of aapt dump xmltree; keep references opaque."""
     stack, root = [], None
     for line in data.decode("utf-8").splitlines():
@@ -64,13 +64,18 @@ def aapt_tree(data):
         n = len(line) - len(line.lstrip(" "))
         s = line.strip()
         if s.startswith("N: "):
-            need(s == "N: android=http://schemas.android.com/apk/res/android",
-                 "Unexpected binary XML namespace")
+            allowed={"N: android=http://schemas.android.com/apk/res/android"}
+            if allow_distribution:allowed.add("N: dist=http://schemas.android.com/apk/distribution")
+            need(s in allowed,"Unexpected binary XML namespace")
             continue
         if s.startswith("E: "):
-            m = re.fullmatch(r"E: ([A-Za-z0-9_.-]+) \(line=\d+\)", s)
+            m = re.fullmatch(r"E: ([A-Za-z0-9_.:-]+) \(line=\d+\)", s)
             need(m is not None, "Unsupported binary XML element")
-            e = ET.Element(m[1])
+            tag=m[1]
+            if ":" in tag:
+                need(allow_distribution and tag.startswith("dist:") and tag.count(":")==1,"Unexpected element namespace")
+                tag=DIST+tag.removeprefix("dist:")
+            e = ET.Element(tag)
             while stack and stack[-1][0] >= n:
                 stack.pop()
             if stack:
@@ -82,7 +87,12 @@ def aapt_tree(data):
             continue
         m = re.fullmatch(r"A: ([\w:.-]+)(?:\(0x[0-9a-fA-F]+\))?=(.*)", s)
         need(m is not None and stack and stack[-1][0] < n, "Unsupported binary XML line: " + s)
-        key = m[1].replace("android:", ANDROID, 1) if m[1].startswith("android:") else m[1]
+        key = m[1]
+        if key.startswith("android:"):key=ANDROID+key.removeprefix("android:")
+        elif key.startswith("dist:"):
+            need(allow_distribution,"Unexpected distribution attribute")
+            key=DIST+key.removeprefix("dist:")
+        else:need(":" not in key,"Unexpected attribute namespace")
         raw = m[2]
         if raw.startswith('"'):
             q = re.fullmatch(r'"([^"]*)"(?: \(Raw: "[^"]*"\))?', raw)

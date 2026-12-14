@@ -6,13 +6,13 @@ import json
 from pathlib import Path
 import re
 
-from audit_api36_manifest import aapt_tree, attr, boolean, need, paths
+from audit_api36_manifest import aapt_tree, attr, boolean, need, paths, DIST
 
 PACKAGE="com.edwinrodri12.tarvoka.api36releaseqa"
 
 
 def manifest(raw):
-    root=aapt_tree(raw)
+    root=aapt_tree(raw,allow_distribution=True)
     need(root.tag=="manifest" and root.get("package")==PACKAGE,"Wrong selected package")
     need(not list(root.iter("profileable")),"Unexpected profileable declaration")
     need(not any(x.tag.startswith("uses-permission") or x.tag in ("permission","permission-group","permission-tree")
@@ -34,6 +34,17 @@ def manifest(raw):
         need(len(providers)==1 and boolean(providers[0],"exported") is False
              and boolean(providers[0],"grantUriPermissions") is True
              and attr(providers[0],"authorities")==PACKAGE+".fileprovider","Wrong base provider policy")
+    else:
+        need(len(apps)==1 and not list(apps[0]) and boolean(apps[0],"hasCode",False) is False,"Unexpected executable component in non-base split")
+        if split=="installTime":
+            modules=root.findall(DIST+"module")
+            need(len(modules)==1 and modules[0].get(DIST+"type")=="asset-pack","Wrong install-time module")
+            m=modules[0];f=m.findall(DIST+"fusing");d=m.findall(DIST+"delivery")
+            need(len(m)==2 and len(f)==len(d)==1 and f[0].get(DIST+"include")=="true"
+                 and len(d[0])==1 and d[0][0].tag==DIST+"install-time","Wrong asset-pack delivery")
+            need({x.tag for x in root}=={DIST+"module","application"},"Unexpected asset pack manifest entries")
+        else:
+            need(split.startswith("config.") and len(root)==1 and root[0].tag=="application","Unexpected configuration split")
     return {"split":split,"version_code":int(version),"manifest_sha256":hashlib.sha256(raw).hexdigest()}
 
 

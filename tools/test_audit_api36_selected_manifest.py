@@ -1,5 +1,6 @@
 import unittest
 from audit_api36_selected_manifest import identify, provider, PACKAGE
+from audit_api36_manifest import aapt_tree
 
 def fixture(split=None,extra="",version=1):
     base=("  E: uses-sdk (line=2)\n"
@@ -42,6 +43,15 @@ class Tests(unittest.TestCase):
             identify({"base":fixture().replace(b"0x12)0x0",b"0x12)0xffffffff")})
         self.assertEqual(provider(PROVIDER)[0]["path"],"exports/")
         with self.assertRaises(ValueError):provider(PROVIDER.replace(b"exports/",b"/"))
+    def test_distribution_namespace_only_for_install_time(self):
+        raw=fixture("installTime").replace(b"  E: application (line=3)\n",
+            b'  E: dist:module (line=2)\n    A: dist:type="asset-pack"\n    E: dist:fusing (line=3)\n      A: dist:include=(type 0x12)0xffffffff\n    E: dist:delivery (line=3)\n      E: dist:install-time (line=4)\n  E: application (line=3)\n')
+        raw=b"N: dist=http://schemas.android.com/apk/distribution\n"+raw
+        with self.assertRaises(ValueError):aapt_tree(raw)
+        self.assertEqual(identify({"base":fixture(),"pack":raw})[0],"base")
+        for bad in (raw.replace(b"install-time",b"on-demand"),raw.replace(b"asset-pack",b"feature"),raw.replace(b"installTime",b"config.bad")):
+            with self.assertRaises(ValueError):identify({"base":fixture(),"pack":bad})
+
     def test_wrong_package(self):
         with self.assertRaises(ValueError):
             identify({"base":fixture(),"split":fixture("config.es").replace(PACKAGE.encode(),b"other")})
