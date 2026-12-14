@@ -99,8 +99,11 @@ func _ai_turn_regression()->void:
                         check(wreck!=null and not wreck.has_meta("cell") and not scene_of(view).has_node("Unidad3D_ai_victim"),"real AI nonselectable native wreck")
                         if wreck!=null:
                             saw_wreck=true
+                            var start:Vector3=wreck.position
                             live.advance(2.0)
-                            check(count(live,"wreck")==0,"real AI wreck expires")
+                            check(count(live,"wreck")==1 and wreck.position.y<start.y,"slow frame still presents interior fall")
+                            live.advance(2.0)
+                            check(count(live,"wreck")==0,"real AI wreck expires after presented phase")
                 check((view.get("_a04_ai_receipt") as Dictionary).is_empty(),"receipt consumed once by live sync")
             check(ticks<32 and not bool(board.get("_ai_running")),"bounded detailed turn completes")
             check(saw_wreck,"observable AI destruction rendered")
