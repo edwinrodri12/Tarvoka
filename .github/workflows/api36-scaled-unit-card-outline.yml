@@ -1,0 +1,51 @@
+name: TARVOKA actual scaled selected-unit outline regression
+on:
+  push:
+    branches: ['audit/release-readiness-20261213']
+    paths:
+      - 'tools/audit_api36_unit_card_outline.py'
+      - 'tools/test_api36_scaled_unit_card_outline.py'
+      - '.github/workflows/api36-scaled-unit-card-outline.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Replay actual rescaled card and preserve all historical rejections
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          git rev-parse HEAD > evidence/source_commit.txt
+          python3 -m pip install Pillow==12.3.0
+          for row in 'old 16719299960' 'bad 16786474973' 'root 16800907903' 'adapter 16794826492'; do
+            read -r name id <<< "$row"
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$RUNNER_TEMP/$name.zip"
+          done
+          python3 -m py_compile tools/audit_api36_unit_card_outline.py tools/test_api36_scaled_unit_card_outline.py
+          python3 tools/test_api36_scaled_unit_card_outline.py "$RUNNER_TEMP/old.zip" "$RUNNER_TEMP/bad.zip" "$RUNNER_TEMP/root.zip" "$RUNNER_TEMP/adapter.zip" > evidence/scaled-card.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          r=json.loads(Path("evidence/scaled-card.json").read_text())
+          assert r["legacy"]["tests"]==6 and r["adapter_frames"]==10
+          assert len(r["negative_rejections"])==3 and r["actual_scaled_outline"]["outline_clearance_px"]==29
+          assert not r["preview_action_completed"] and not r["runtime_certified"] and not r["production_approved"]
+          PY
+          sha256sum tools/audit_api36_unit_card_outline.py tools/test_api36_scaled_unit_card_outline.py .github/workflows/api36-scaled-unit-card-outline.yml > evidence/source.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scaled-unit-card-outline
+          path: evidence/
+          retention-days: 14
