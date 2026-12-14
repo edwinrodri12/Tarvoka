@@ -22,7 +22,7 @@ def blob(path):
 def patch(root):
     mp = root / "scripts/audio/SfxMixerV1.gd"
     dp = root / "scripts/audio/AudioDirector.gd"
-    if blob(mp) != "e4c7d639e9e5da824b4406640fe24fa0364d96e2" or blob(dp) != "07c277a55456d43d98704b125da8afe86887183f":
+    if blob(mp) != "de38ece92330cfc92b36898c826492d7a87fe85c" or blob(dp) != "07c277a55456d43d98704b125da8afe86887183f":
         raise ValueError("unexpected exact joint input blobs")
     m = mp.read_text()
     d = dp.read_text()
@@ -85,7 +85,7 @@ static func unbind_combined_mix(owner: Node) -> void:
         AudioServer.set_bus_volume_db(index,linear_to_db(maxf(volume,0.001)))
         _observe_mute(SFX if key=="effects" else AMBIENCE,muted)""")
     m = replace(m, '    return int(_levels.get(key,0))', '    return _combined_effects if key=="effects" and not _combined_bus.is_empty() else int(_levels.get(key,0))')
-    m = replace(m, '    if not DEFAULTS.has(key):\n        return false\n    ensure()\n    _levels[key]', '    if not DEFAULTS.has(key) or (key=="effects" and not _combined_bus.is_empty()):\n        return false\n    ensure()\n    _levels[key]')
+    m = replace(m, '    if not DEFAULTS.has(key):\n        return false\n    ensure()\n    # Commit the profile', '    if not DEFAULTS.has(key) or (key=="effects" and not _combined_bus.is_empty()):\n        return false\n    ensure()\n    # Commit the profile')
     d = replace(d, 'const Prefs=preload("res://scripts/audio/AudioPreferences.gd")', 'const Prefs=preload("res://scripts/audio/AudioPreferences.gd")\nconst Mixer=preload("res://scripts/audio/SfxMixerV1.gd")')
     d = replace(d, '    _values=Prefs.read(config_path)\n    music=AudioStreamPlayer.new()', '    _values=Prefs.read(config_path)\n    if not Mixer.bind_combined_mix(self,str(BUS_MASTER)):\n        push_error("Cannot bind combined audio session")\n        return\n    music=AudioStreamPlayer.new()')
     d = replace(d, '        AudioServer.add_bus()\n        index=AudioServer.bus_count-1', '        index=AudioServer.get_bus_count()\n        AudioServer.set_bus_count(index+1)')
