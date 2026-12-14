@@ -1,7 +1,7 @@
-name: TARVOKA API36 native platform edge control (no game)
+name: TARVOKA API36 native bar visibility matrix (no game)
 on:
   push:
-    branches: [qa/api36-platform-edge-control-20261214]
+    branches: [qa/api36-platform-bar-visibility-matrix-20261214]
 permissions:
   contents: read
 jobs:
@@ -53,10 +53,16 @@ jobs:
               private OnBackAnimationCallback callback;
               @Override public void onCreate(Bundle state) {
                   super.onCreate(state);
-                  final boolean immersive = getIntent().getBooleanExtra("immersive", false);
+                  final String mode = getIntent().getStringExtra("bar_mode");
+                  if (!"normal".equals(mode) && !"status-hidden".equals(mode) &&
+                      !"navigation-hidden".equals(mode) && !"immersive".equals(mode)) {
+                      throw new IllegalArgumentException("Unknown lab bar mode");
+                  }
+                  final boolean hideStatus = "status-hidden".equals(mode) || "immersive".equals(mode);
+                  final boolean hideNavigation = "navigation-hidden".equals(mode) || "immersive".equals(mode);
                   final TextView view = new TextView(this);
                   view.setTextSize(28);
-                  view.setText(immersive ? "IMMERSIVE PLATFORM CONTROL" : "NORMAL PLATFORM CONTROL");
+                  view.setText("PLATFORM CONTROL: " + mode);
                   setContentView(view);
                   callback = new OnBackAnimationCallback() {
                       @Override public void onBackStarted(BackEvent event) {
@@ -77,9 +83,12 @@ jobs:
                       WindowInsetsController c = getWindow().getInsetsController();
                       if (c == null) { Log.e(TAG, "missing controller"); return; }
                       c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-                      if (immersive) c.hide(WindowInsets.Type.systemBars());
-                      else c.show(WindowInsets.Type.systemBars());
-                      Log.i(TAG, "ready immersive=" + immersive);
+                      c.show(WindowInsets.Type.systemBars());
+                      int hidden = 0;
+                      if (hideStatus) hidden |= WindowInsets.Type.statusBars();
+                      if (hideNavigation) hidden |= WindowInsets.Type.navigationBars();
+                      if (hidden != 0) c.hide(hidden);
+                      Log.i(TAG, "ready mode=" + mode);
                   }});
               }
               @Override protected void onDestroy() {
@@ -99,10 +108,12 @@ jobs:
           rm -f "$RUNNER_TEMP/control.jks"
           "$bt/apksigner" verify --verbose lab/control.apk
           sha256sum lab/control.apk lab/AndroidManifest.xml lab/ControlActivity.java > evidence/source.sha256
-          cp lab/AndroidManifest.xml lab/ControlActivity.java evidence/
+          cp lab/AndroidManifest.xml lab/ControlActivity.java lab/control.apk evidence/
+          git rev-parse HEAD > evidence/harness_commit.txt
+          sha256sum tools/qa/api36_platform_edge_control.py .github/workflows/api36-platform-edge-control.yml > evidence/harness.sha256
           test -e /dev/kvm
           sudo chmod 666 /dev/kvm
-      - name: Compare native normal and immersive callbacks using identical input
+      - name: Compare all four actual bar visibility states using identical input
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
@@ -119,6 +130,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tarvoka-api36-platform-edge-control
+          name: tarvoka-api36-platform-bar-visibility-matrix
           path: evidence/
           retention-days: 14
