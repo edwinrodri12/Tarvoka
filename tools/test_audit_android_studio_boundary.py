@@ -43,6 +43,18 @@ class BoundaryFixtures(unittest.TestCase):
     def test_forbidden_authoring_and_qa_resources(self):
         bad = ("scripts/ui/CombinedArtStudioWeb.gdc",
                "scripts/ui/Headquarters3D.gd.remap",
+               "scripts/ui/M03StudioControlsV1.gdc",
+               "scripts/ui/M03StudioControlsV1.gd.remap",
+               "scripts/ui/M03StudioFrameV1.gdc",
+               "scripts/ui/M03StudioFrameV1.gd.remap",
+               "scripts/ui/M07StudioControlsV1.gdc",
+               "scripts/ui/M07StudioControlsV1.gd.remap",
+               "scripts/ui/M07StudioFrameV16.gdc",
+               "scripts/ui/M07StudioFrameV16.gd.remap",
+               "scripts/ui/G13InspectionStudio.gdc",
+               "scripts/ui/G13InspectionStudio.gd.remap",
+               "scripts/ui/AttackHelicopterNightStudioV144.gdc",
+               "scripts/ui/AttackHelicopterNightStudioV144.gd.remap",
                "scenes/UnitArtStudio.tscn.remap",
                "tests/android_update_persistence/runner.gdc",
                "assets/tests/legacy.gdc",
@@ -58,6 +70,15 @@ class BoundaryFixtures(unittest.TestCase):
                 prefix = "assets/" if apk else "res://"
                 with self.subTest(apk=apk, name=name), self.assertRaisesRegex(ValueError, "leaked"):
                     inspect(self.archive(self.pack(apk) + [prefix + name]), apk)
+
+    def test_shared_terrain_not_excluded(self):
+        for apk in (False, True):
+            prefix = "assets/" if apk else "res://"
+            keep = [prefix + "scripts/ui/" + stem + ".gdc" for stem in
+                    ("TerrainStudioRoadShore3D", "TerrainStudioSnowPaletteV15")]
+            names = inspect(self.archive(self.pack(apk) + keep), apk)
+            for name in keep:
+                self.assertIn(name[len(prefix):], names)
 
     def test_missing_playable_scene_and_sprites(self):
         for token, error in (("scenes/Main", "Missing playable scene"),

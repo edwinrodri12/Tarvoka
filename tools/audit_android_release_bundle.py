@@ -15,6 +15,12 @@ from prepare_android_api36_lab import need, NATIVE
 from prepare_android_api36_release_lab import pinned_release, RELEASE_ID, RELEASE_HEAD, CI_RECEIPT
 
 ANDROID="{http://schemas.android.com/apk/res/android}"
+STUDIO_EXCLUSIONS = frozenset("installTime/assets/scripts/ui/"+name+suffix
+    for name in ("M03StudioControlsV1","M03StudioFrameV1","M07StudioControlsV1","M07StudioFrameV16","G13InspectionStudio","AttackHelicopterNightStudioV144")
+    for suffix in (".gdc",".gd.remap"))
+RETAINED_TERRAIN = frozenset("installTime/assets/scripts/ui/"+name+suffix
+    for name in ("TerrainStudioRoadShore3D","TerrainStudioSnowPaletteV15")
+    for suffix in (".gdc",".gd.remap"))
 
 
 def manifest_contract(bundle_manifest, apk_badging, bundle_config):
@@ -41,7 +47,7 @@ def manifest_contract(bundle_manifest, apk_badging, bundle_config):
             "abi":"arm64-v8a","alignment_policy":alignment,"extract_native_libs":True}
 
 
-def asset_parity(release_bundle, debug_bundle, expected_debug_sha):
+def asset_parity(release_bundle, debug_bundle, expected_debug_sha, *, studio_clean=False):
     from audit_android_native_symbols import sha
     need(re.fullmatch(r"[0-9a-f]{64}",expected_debug_sha) and sha(debug_bundle)==expected_debug_sha,
          "Wrong debug reference bundle")
@@ -53,13 +59,20 @@ def asset_parity(release_bundle, debug_bundle, expected_debug_sha):
     a={k:v for k,v in old.items() if k.startswith(prefix)}
     b={k:v for k,v in new.items() if k.startswith(prefix)}
     need(prefix+CI_RECEIPT not in a and prefix+CI_RECEIPT not in b,"CI input receipt leaked into game assets")
-    need(a and set(a)==set(b),"Release asset inventory differs from debug reference")
+    removed=set(a)-set(b)
+    added=set(b)-set(a)
+    expected=STUDIO_EXCLUSIONS if studio_clean else frozenset()
+    need(a and b and removed==expected and not added,"Release asset inventory differs from debug reference: "+repr({"removed":sorted(removed),"added":sorted(added)}))
+    if studio_clean:
+        need(RETAINED_TERRAIN<=set(b),"Runtime terrain helpers missing")
     # Release GDScript bytecode and imported resource metadata can differ.
     # Report those differences, but don't presume byte equality of all assets.
-    changed=sorted(k for k in a if a[k]!=b[k])
+    changed=sorted(k for k in b if a[k]!=b[k])
     audio=[k for k in a if "/audio/" in k and k.endswith(".wav")]
     need(all(a[k]==b[k] for k in audio),"Release audio PCM changed")
-    return {"same_inventory":True,"entries":len(a),"identical_bytes":len(a)-len(changed),
+    return {"same_inventory":not removed,"entries":len(b),"identical_bytes":len(b)-len(changed),
+            "reference_entries":len(a),"removed_paths":sorted(removed),"added_paths":sorted(added),
+            "studio_clean":studio_clean,
             "changed_paths":changed,"debug_reference_sha256":expected_debug_sha}
 
 
@@ -99,7 +112,7 @@ def universal_asset_parity(unsigned, apk):
             "ci_receipt_present":"assets/"+CI_RECEIPT in game}
 
 
-def inspect(unsigned,signed,apk,debug_bundle,debug_sha,pins,bundle_manifest,apk_badging,bundle_config):
+def inspect(unsigned,signed,apk,debug_bundle,debug_sha,pins,bundle_manifest,apk_badging,bundle_config,*,studio_clean=False):
     need(set(pins)==set(NATIVE) and pins["libgodot_android.so"]!=NATIVE["libgodot_android.so"] and
          pins["libc++_shared.so"]==NATIVE["libc++_shared.so"],"Wrong release native pins")
     payload=audit(unsigned,signed,apk,pins)
@@ -107,7 +120,7 @@ def inspect(unsigned,signed,apk,debug_bundle,debug_sha,pins,bundle_manifest,apk_
     need(not universal["ci_receipt_present"],"CI input receipt leaked into game assets")
     return {"scope":"nondebug_api36_bundle_static_contract_only",
             "native_release_commit":RELEASE_HEAD,"manifest":manifest_contract(bundle_manifest,apk_badging,bundle_config),
-            "payload":payload,"debug_asset_parity":asset_parity(unsigned,debug_bundle,debug_sha),
+            "payload":payload,"debug_asset_parity":asset_parity(unsigned,debug_bundle,debug_sha,studio_clean=studio_clean),
             **universal,"runtime_certified":False,"production_approved":False}
 
 
@@ -117,12 +130,13 @@ def main():
                  "bundle-manifest","apk-badging","bundle-config","out"):
         p.add_argument("--"+name,type=Path,required=True)
     p.add_argument("--receipt-sha",required=True);p.add_argument("--debug-sha",required=True)
+    p.add_argument("--studio-clean",action="store_true",help="Require exactly the 12 approved authoring-only exclusions")
     a=p.parse_args()
     try:
         need(not a.out.exists() and not a.out.is_symlink(),"Output must be new")
         pins=pinned_release(a.native_dir,a.receipt,a.receipt_sha,a.commit_path)
         report=inspect(a.unsigned,a.signed,a.apk,a.debug_bundle,a.debug_sha,pins,
-                       a.bundle_manifest.read_text(),a.apk_badging.read_text(),json.loads(a.bundle_config.read_text()))
+                       a.bundle_manifest.read_text(),a.apk_badging.read_text(),json.loads(a.bundle_config.read_text()),studio_clean=a.studio_clean)
         with a.out.open("x",encoding="utf-8") as f:
             json.dump(report,f,indent=2);f.write("\n")
         print("PASS non-debug API36 manifest, native payload and universal assets; no production claim")

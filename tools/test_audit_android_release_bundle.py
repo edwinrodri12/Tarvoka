@@ -5,7 +5,7 @@ import tempfile
 import unittest
 import zipfile
 
-from audit_android_release_bundle import manifest_contract, asset_parity, universal_asset_parity, PROFILE_PREFIX, PROFILE_NAMES, RELEASE_ID
+from audit_android_release_bundle import manifest_contract, asset_parity, universal_asset_parity, PROFILE_PREFIX, PROFILE_NAMES, RELEASE_ID, STUDIO_EXCLUSIONS, RETAINED_TERRAIN
 
 MANIFEST = '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="'+RELEASE_ID+'"><uses-sdk android:minSdkVersion="21" android:targetSdkVersion="36"/><application android:extractNativeLibs="true"/></manifest>'
 BADGING = "package: name='"+RELEASE_ID+"' versionCode='1'\nsdkVersion:'21'\ntargetSdkVersion:'36'\nnative-code: 'arm64-v8a'\n"
@@ -69,6 +69,30 @@ class ReleaseBundleTests(unittest.TestCase):
                     z.writestr("installTime/assets/tools/api36_release_inputs.json",b"receipt")
             with self.assertRaisesRegex(ValueError,"CI input receipt leaked"):
                 asset_parity(b,a,hashlib.sha256(a.read_bytes()).hexdigest())
+
+    def test_exact_studio_exclusions_are_required_not_optional(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            a=Path(tmp)/"debug.aab"; b=Path(tmp)/"release.aab"
+            def write(p,files):
+                with zipfile.ZipFile(p,"w") as z:
+                    for n,v in files.items():z.writestr(n,v)
+            retained={n:b"terrain" for n in RETAINED_TERRAIN}
+            retained["installTime/assets/audio/move.wav"]=b"pcm"
+            original={**retained,**{n:b"studio" for n in STUDIO_EXCLUSIONS}}
+            write(a,original);pin=hashlib.sha256(a.read_bytes()).hexdigest()
+            write(b,retained)
+            out=asset_parity(b,a,pin,studio_clean=True)
+            self.assertEqual(out["removed_paths"],sorted(STUDIO_EXCLUSIONS))
+            self.assertEqual(out["entries"],len(retained))
+            self.assertFalse(out["same_inventory"])
+            with self.assertRaises(ValueError):asset_parity(b,a,pin)
+            for bad in (original, {**retained,next(iter(STUDIO_EXCLUSIONS)):b"studio"},
+                        {**retained,"installTime/assets/extra":b"extra"},
+                        {k:v for k,v in retained.items() if k not in RETAINED_TERRAIN}):
+                write(b,bad)
+                with self.assertRaises(ValueError):asset_parity(b,a,pin,studio_clean=True)
+            write(b,{**retained,"installTime/assets/audio/move.wav":b"changed"})
+            with self.assertRaisesRegex(ValueError,"audio PCM"):asset_parity(b,a,pin,studio_clean=True)
 
     def test_asset_inventory_same_paths_report_changed(self):
         with tempfile.TemporaryDirectory() as t:
