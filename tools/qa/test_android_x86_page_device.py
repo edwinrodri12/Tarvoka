@@ -68,7 +68,7 @@ class StartupTests(unittest.TestCase):
     HOME='com.android.launcher/com.android.launcher.Home'
     def row(self):
         return dict(windows='mCurrentFocus=Window{abc u0 com.android.launcher/.Home}',
-                    bootanim='stopped',provisioned='1',user_setup='1',
+                    bootanim='stopped',boot_completed='1',provisioned='1',user_setup='1',
                     meminfo='MemTotal: 3900000 kB\nMemAvailable: 1900000 kB')
     def test_home_requires_setup_memory_and_focus(self):
         self.assertEqual(normalize_component('com.android.launcher/.Home'),self.HOME)
@@ -80,6 +80,39 @@ class StartupTests(unittest.TestCase):
             with self.subTest(key=key):
                 row=self.row();row[key]=bad
                 self.assertFalse(home_sample_valid(row,self.HOME))
+    def test_no_animation_requires_positive_disable_and_live_inventory(self):
+        row=self.row()
+        row.update(bootanim='',bootanim_disabled=['1',''],process_names='NAME\ninit\nsystem_server\nsurfaceflinger')
+        self.assertTrue(home_sample_valid(row,self.HOME))
+        for key,value in [('boot_completed','0'),('bootanim_disabled',['','']),
+                          ('bootanim_disabled',['1','0']),('bootanim','running'),
+                          ('process_names',''),('process_names','NAME\nsystem_server'),
+                          ('process_names','NAME\nsystem_server\nsurfaceflinger\n/system/bin/bootanimation'),
+                          ('process_names','NAME\nsystem_server\nsurfaceflinger\nbootanim')]:
+            with self.subTest(key=key,value=value):
+                self.assertFalse(home_sample_valid(dict(row,**{key:value}),self.HOME))
+        self.assertFalse(home_sample_valid(dict(self.row(),boot_completed=''),self.HOME))
+
+    def test_no_animation_reads_actual_properties_and_inventory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            calls=[]
+            def query(*args):
+                calls.append(args)
+                if args[1]=='cmd':return 'com.android.launcher/.Home'
+                if args[1]=='dumpsys':return self.row()['windows']
+                if args[1]=='settings':return '1'
+                if args[1]=='cat':return self.row()['meminfo']
+                if args[1]=='ps':return 'NAME\nsystem_server\nsurfaceflinger'
+                if args[1]=='getprop':
+                    return {'init.svc.bootanim':'','sys.boot_completed':'1',
+                            'ro.boot.debug.sf.nobootanimation':'1','debug.sf.nobootanimation':''}[args[2]]
+                self.fail(str(args))
+            settle_after_install(query,lambda:'All broadcast queues are idle!',tmp,lambda _:None)
+            receipt=json.loads((Path(tmp)/'page-startup-preflight.json').read_text())
+            self.assertEqual(receipt['status'],'PASS')
+            self.assertEqual(len(receipt['samples']),3)
+            self.assertEqual(calls.count(('shell','ps','-A','-o','NAME')),3)
+
     def test_requires_three_consecutive_samples(self):
         with tempfile.TemporaryDirectory() as tmp:
             calls=[]
@@ -89,7 +122,7 @@ class StartupTests(unittest.TestCase):
                 if args[1:3]==('dumpsys','window'):
                     good=next(seq);calls.append(good)
                     return self.row()['windows'] if good else 'mCurrentFocus=Window{abc u0 com.google.android.gms/.Welcome}'
-                if args[1]=='getprop':return 'stopped'
+                if args[1]=='getprop':return '1' if args[2]=='sys.boot_completed' else 'stopped'
                 if args[1]=='settings':return '1'
                 if args[1]=='cat':return self.row()['meminfo']
                 self.fail(str(args))
@@ -106,7 +139,7 @@ class StartupTests(unittest.TestCase):
             def query(*args):
                 if args[1]=='cmd':return 'com.android.launcher/.Home'
                 if args[1]=='dumpsys':return 'mCurrentFocus=Window{abc u0 com.google.android.gms/.Welcome}'
-                if args[1]=='getprop':return 'stopped'
+                if args[1]=='getprop':return '1' if args[2]=='sys.boot_completed' else 'stopped'
                 if args[1]=='settings':return '1'
                 return self.row()['meminfo']
             with self.assertRaisesRegex(ValueError,'did not stabilize'):
