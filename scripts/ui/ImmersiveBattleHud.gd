@@ -79,6 +79,7 @@ var _safe_hud_layout := false
 var _platform_safe_plugin: Object
 var _safe_poll_remaining := 0.0
 var _last_safe_signature := ""
+var _last_safe_geometry_receipt := ""
 
 func _ready() -> void:
     name = "HUDDeBatallaSinMenus"
@@ -383,6 +384,7 @@ func _sync_autosave_processing() -> void:
     # Only a visible HUD polls this single presentation string. The battle
     # summary hash deliberately does not include a disk failure.
     set_process(is_visible_in_tree())
+    _last_safe_geometry_receipt = ""
     if is_visible_in_tree():
         _refresh_autosave_notice()
         _safe_poll_remaining = 0.0
@@ -413,12 +415,13 @@ func _poll_platform_safe_rect() -> void:
     if decoded.is_empty():
         return # Retain last valid geometry through a transient missing sample.
     var signature: String = raw+"|"+str(logical)+"|"+str(parent_control.get_global_rect())
-    if signature == _last_safe_signature:
-        return
     var safe: Rect2 = decoded["logical_safe"]
-    if not apply_safe_viewport_rect(safe):
-        return
-    _last_safe_signature = signature
+    if signature != _last_safe_signature or not _safe_hud_layout:
+        if not apply_safe_viewport_rect(safe):
+            return
+        _last_safe_signature = signature
+    # Visibility and allocated rectangles can change without any inset change.
+    # Sample at the existing 4 Hz rate and emit only a changed actual receipt.
     call_deferred("_emit_platform_safe_geometry",raw,logical,safe,signature)
 
 func _rect_array(rect: Rect2) -> Array:
@@ -427,9 +430,13 @@ func _rect_array(rect: Rect2) -> Array:
 func _emit_platform_safe_geometry(raw: String, logical: Rect2, safe: Rect2, signature: String) -> void:
     if not is_visible_in_tree() or signature != _last_safe_signature:
         return
-    # A layout receipt, not a gameplay event. Log only when valid geometry
-    # changed. The runtime auditor binds the physical native snapshot, actual
-    # allocated control bounds and the same PID to original focus evidence.
+    var encoded: String = JSON.stringify(_safe_geometry_payload(raw,logical,safe))
+    if encoded != _last_safe_geometry_receipt:
+        _last_safe_geometry_receipt = encoded
+        print("TARVOKA_SAFE_HUD "+encoded)
+
+func _safe_geometry_payload(raw: String, logical: Rect2, safe: Rect2) -> Dictionary:
+    # Actual visible Controls; the receipt is read-only, no gameplay authority.
     var controls := {}
     for key in ["end_turn_button","menu_button","objective_button","battle_3d_button","supply_button","order_cancel"]:
         var button: Control = get(key)
@@ -439,7 +446,7 @@ func _emit_platform_safe_geometry(raw: String, logical: Rect2, safe: Rect2, sign
         var camera_button: Control = camera_buttons.get_child(index)
         if camera_button.is_visible_in_tree():
             controls["camera_"+str(index)] = _rect_array(camera_button.get_global_rect())
-    print("TARVOKA_SAFE_HUD "+JSON.stringify({"snapshot":raw,"viewport":_rect_array(logical),"safe":_rect_array(safe),"hud":_rect_array(get_global_rect()),"controls":controls}))
+    return {"snapshot":raw,"viewport":_rect_array(logical),"safe":_rect_array(safe),"hud":_rect_array(get_global_rect()),"controls":controls}
 
 func _refresh_autosave_notice() -> void:
     if autosave_notice == null:
@@ -736,6 +743,8 @@ func apply_safe_viewport_rect(safe_viewport: Rect2) -> bool:
 
 func clear_safe_viewport_rect() -> void:
     _safe_hud_layout = false
+    _last_safe_signature = ""
+    _last_safe_geometry_receipt = ""
     set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     reflow_for_size(size)
 

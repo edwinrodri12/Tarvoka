@@ -15,6 +15,7 @@ import android_battle_startup as startup_proof
 import android_battle_focus as focus_proof
 import android_nav_visible_guard as nav_visible
 import android_pending_back_action as back_action
+import android_safe_hud_phase_proof as safe_phase
 
 POINTS = ("home","end_initial","select_a","preview_a","cancel_a","restage_a",
           "confirm_a","select_b","preview_b","home_cold","unselected_b_dest",
@@ -93,7 +94,8 @@ def settle_install(out,expected_sdk='33'):
     return startup_proof.settle_install(out,qa.PKG,qa.adb,qa.string,time.sleep,expected_sdk)
 
 
-def run(apk,reference,out,*,cancel_with_back=False,edge=False,expected_sdk="33"):
+def run(apk,reference,out,*,cancel_with_back=False,edge=False,expected_sdk="33",safe_layout_proof=False):
+    qa.require(not safe_layout_proof or (edge and cancel_with_back and expected_sdk=="36"),"Safe layout proof requires explicit API36 edge mode")
     qa.require(expected_sdk in ("33","36"),"Invalid expected QA SDK")
     qa.require(not edge or expected_sdk=="36","Edge trial requires exact API36 opt-in")
     action_contract=back_action.contract(len(POINTS),cancel_with_back,edge=edge)
@@ -132,6 +134,11 @@ def run(apk,reference,out,*,cancel_with_back=False,edge=False,expected_sdk="33")
             result=qa.pid()
             (out/(stage+"-pid.txt")).write_text(result+"\n")
             return result
+        def capture_safe_phase(name,phase,pid,focus,action):
+            if not safe_layout_proof or name not in safe_phase.ACTIONS:
+                return
+            log=qa.string("logcat","-d","--pid="+pid,"-v","brief")
+            safe_phase.capture(out,name,phase,pid,focus,action,log)
         def tap(name,pid):
             before=qa.focus(pid,out/f"focus-tap-{name}-before.json")
             if cancel_with_back:
@@ -151,6 +158,8 @@ def run(apk,reference,out,*,cancel_with_back=False,edge=False,expected_sdk="33")
             if edge and name==back_action.CANCEL:
                 qa.require(qa.string("shell","settings","get","secure","navigation_mode")=="2","Navigation mode changed")
                 region=back_action.edge_precheck(out,pid,dispatch_focus["windows"],qa.string("logcat","-d","--pid="+pid,"-v","brief"))
+            if safe_layout_proof:
+                capture_safe_phase(name,"dispatch",pid,dispatch_focus,action)
             back_action.dispatch(action,qa.adb,qa.pid)
             time.sleep(2)
             (out/(name+"-after.png")).write_bytes(qa.adb("exec-out","screencap","-p"))
@@ -158,6 +167,8 @@ def run(apk,reference,out,*,cancel_with_back=False,edge=False,expected_sdk="33")
             if edge:
                 qa.require(nav_visible.check(after["windows"],action)==observed_bars,
                            "Visible bar geometry changed after dispatch")
+            if safe_layout_proof:
+                capture_safe_phase(name,"after",pid,after,action)
             if cancel_with_back:
                 back_action.require_foreground(after,component)
                 action["captures"]=back_action.capture_receipt(out,name)
@@ -269,9 +280,10 @@ def main():
     mode.add_argument("--cancel-with-back",action="store_true",help="Replace only the cancellation touch with KEYCODE_BACK")
     mode.add_argument("--cancel-with-edge",action="store_true",help="One exact system edge swipe on isolated API36 emulator")
     p.add_argument("--expected-sdk",choices=("33","36"),default="33")
+    p.add_argument("--safe-layout-proof",action="store_true",help="Require sampled real HUD geometry at tactical action boundaries")
     args=p.parse_args()
     try:
-        run(args.apk,args.reference,args.out,cancel_with_back=args.cancel_with_back or args.cancel_with_edge,edge=args.cancel_with_edge,expected_sdk=args.expected_sdk)
+        run(args.apk,args.reference,args.out,cancel_with_back=args.cancel_with_back or args.cancel_with_edge,edge=args.cancel_with_edge,expected_sdk=args.expected_sdk,safe_layout_proof=args.safe_layout_proof)
     except (OSError,ValueError,RuntimeError,subprocess.SubprocessError,KeyError,TypeError) as exc:
         p.exit(1,"Pending-order trial failed: "+str(exc)+"\n")
 
