@@ -3977,6 +3977,8 @@ func _fighter_fit_full_view(aspect: float, bounds: Rect2) -> float:
     return maxf(1.0,height*(safe_aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else 1.0))
 
 func _fighter_viewport_resized() -> void:
+    if _role=="ucav" and A04PreviewArt.has_model(model_root):
+        _update_camera()
     if _role=="bomber":
         _a08_camera_update()
     if _role=="fighter" and is_instance_valid(model_root):
@@ -6994,7 +6996,8 @@ func _update_camera() -> void:
     super._update_camera()
     if _role=="ucav" and is_instance_valid(camera) and is_instance_valid(preview):
         var aspect_a04:float=float(preview.size.x)/maxf(1.0,float(preview.size.y))
-        camera.size=maxf(5.5,6.7/maxf(0.1,aspect_a04))/maxf(0.65,_zoom)
+        var height_a04:float=maxf(5.5,6.7/maxf(0.1,aspect_a04))
+        camera.size=height_a04*(aspect_a04 if camera.keep_aspect==Camera3D.KEEP_WIDTH else 1.0)/maxf(0.65,_zoom)
     if _role=="submarine" and is_instance_valid(camera) and is_instance_valid(preview):
         var aspect_m06 := float(preview.size.x)/maxf(1.0,float(preview.size.y))
         # Stable inspection envelope, independent of active animation.

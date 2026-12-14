@@ -16,6 +16,78 @@ func click(studio:Control,action:String)->void:
             node.pressed.emit()
             return
     check(false,"missing button "+action)
+# All bounds come from actual mesh vertices projected by the common camera.
+func projected(actor:Node3D,cam:Camera3D)->Rect2:
+    var low:=Vector2(INF,INF)
+    var high:=Vector2(-INF,-INF)
+    for node in actor.find_children("*","MeshInstance3D",true,false):
+        var mesh_node:=node as MeshInstance3D
+        if not mesh_node.is_visible_in_tree() or mesh_node.mesh==null:
+            continue
+        for point in mesh_node.mesh.get_faces():
+            var pixel:Vector2=cam.unproject_position(mesh_node.to_global(point))
+            low=low.min(pixel)
+            high=high.max(pixel)
+    return Rect2(low,high-low)
+func capture(view:SubViewport,path:String)->void:
+    await process_frame
+    await process_frame
+    await RenderingServer.frame_post_draw
+    var frame:Image=view.get_texture().get_image()
+    check(frame!=null and not frame.is_empty() and frame.get_size()==view.size,"actual viewport raster "+path)
+    if frame!=null and not frame.is_empty():
+        check(frame.save_png(path)==OK,"write actual viewport PNG")
+func framing(studio:Control,actor:Node3D)->void:
+    var cam:Camera3D=studio.get("camera")
+    var view:SubViewport=studio.get("preview")
+    var holder:SubViewportContainer=studio.get("model_holder")
+    var old_stretch:bool=holder.stretch
+    var old_size:Vector2i=view.size
+    var old_yaw:float=studio.get("_yaw")
+    var old_zoom:float=studio.get("_zoom")
+    var old_rotation:Vector3=actor.rotation_degrees
+    var was_processing:bool=studio.is_processing()
+    studio.set_process(false)
+    holder.stretch=false
+    studio.set("_zoom",1.0)
+    var folder:String="res://build/qa/a04-v1/studio/"
+    check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(folder))==OK,"shared raster folder")
+    for dimensions in [Vector2i(960,720),Vector2i(530,390),Vector2i(350,600)]:
+        view.size=dimensions
+        await process_frame
+        await process_frame
+        # Resize signal owns the update; do not call a private camera fix.
+        var aspect:float=float(dimensions.x)/float(dimensions.y)
+        var expected:float=maxf(5.5,6.7/maxf(0.1,aspect))*(aspect if cam.keep_aspect==Camera3D.KEEP_WIDTH else 1.0)
+        check(is_equal_approx(cam.size,expected),"actual resize reframe")
+        var fixed_size:float=cam.size
+        for yaw in [-32.0,0.0,45.0,90.0,135.0,180.0,225.0,270.0,315.0]:
+            actor.rotation_degrees.y=yaw
+            for pose in [["idle",0.0,0],["move",0.65,0],["attack",0.65,0],["impact",0.65,0],["idle",0.8,3],["wreck",0.9,4]]:
+                check(Art.pose(actor,pose[0],pose[1],pose[2]),"framing pose")
+                var bounds:Rect2=projected(actor,cam)
+                var area:=Vector2(dimensions)
+                check(bounds.position.is_finite() and bounds.size.is_finite(),"finite camera projection")
+                check(bounds.position.x>=area.x*0.02 and bounds.position.y>=area.y*0.02 and bounds.end.x<=area.x*0.98 and bounds.end.y<=area.y*0.98,"unclipped %s %s %s bounds %s"%[dimensions,yaw,pose[0],bounds])
+                check(is_equal_approx(cam.size,fixed_size),"no zoom jitter")
+                if yaw==-32.0 and pose[0]=="idle" and pose[2]==0 and dimensions.x>dimensions.y:
+                    check(bounds.size.x>=area.x*0.48,"readable landscape coverage")
+        actor.rotation_degrees.y=-32.0
+        Art.pose(actor,"idle",0.0,0)
+        await capture(view,folder+"%dx%d_rest.png"%[dimensions.x,dimensions.y])
+        Art.pose(actor,"idle",0.6,3)
+        await capture(view,folder+"%dx%d_damage.png"%[dimensions.x,dimensions.y])
+    Art.pose(actor,"idle",0.0,0)
+    actor.rotation_degrees=old_rotation
+    studio.set("_yaw",old_yaw)
+    studio.set("_zoom",old_zoom)
+    holder.stretch=old_stretch
+    if not old_stretch:
+        view.size=old_size
+    await process_frame
+    studio.call("_update_camera")
+    studio.set_process(was_processing)
+
 func unit(id:String,cell:Vector2i,hp:int,faction:int=0)->Dictionary:
     return {"id":id,"role":"ucav","domain":"air","target_domains":["ground","naval"],"pos":cell,"hp":hp,"faction":faction}
 func _run()->void:
@@ -80,6 +152,7 @@ func _run()->void:
         quit(1)
         return
     check(actor.get_meta("a04_lod")==13,"hero default")
+    await framing(studio,actor)
     var controller=studio.get("_a04_control")
     var inventory:Control=studio.get("studio_animation_inventory")
     for action in ["a04_move","a04_attack","a04_impact","a04_lod6","a04_lod8","a04_lod13","damage_0","damage_1","damage_2","damage_3","damage_4","stop"]:

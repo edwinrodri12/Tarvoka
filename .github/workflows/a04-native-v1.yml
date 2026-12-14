@@ -90,6 +90,22 @@ jobs:
           for a,b in [('impact','impact_late'),('damage_3','damage_3_late'),('damage_4','wreck_late')]:
               assert sum(max(v)>=12 for v in ImageChops.difference(image(a),image(b)).getdata())>=35,(a,b)
           assert len({frames[f'faction_{f}'] for f in range(8)})==8
+          studio=p/'studio'
+          studio_frames={}
+          for w,h in [(960,720),(530,390),(350,600)]:
+              rasters=[]
+              for pose in ('rest','damage'):
+                  name=f'{w}x{h}_{pose}.png'
+                  file=studio/name
+                  with Image.open(file) as im:
+                      assert im.format=='PNG' and im.size==(w,h)
+                      rgb=im.convert('RGB')
+                      assert len(rgb.resize((160,120)).quantize(colors=64).getcolors())>=8
+                      rasters.append(rgb)
+                  studio_frames[name]=hashlib.sha256(file.read_bytes()).hexdigest()
+              assert sum(max(v)>=12 for v in ImageChops.difference(*rasters).getdata())>=35,(w,h)
+          assert set(studio_frames)=={x.name for x in studio.glob('*.png')}
+          r['studio_png_sha256']=studio_frames
           r['png_sha256']=frames
           (p/'receipt.json').write_text(json.dumps(r,indent=2)+'\n')
           print('PASS A04 real raster evidence:',len(frames),'PNG')
