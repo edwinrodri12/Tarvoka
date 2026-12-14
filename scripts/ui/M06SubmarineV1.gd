@@ -1,11 +1,12 @@
 extends RefCounted
 ## Original fictional M06 art candidate, not a tactical unit implementation.
 ## All dimensions are art-space units, with no real vessel specifications.
-const REVISION: String = "1.5.1"
+const REVISION: String = "1.5.3"
 const FLAG: String = "m06_art_revision"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 static var _meshes: Dictionary = {}
 static var _textures: Dictionary = {}
+static var _fx_shaders: Dictionary = {}
 
 static func lod_for(detail: int) -> int:
     return 13 if detail>=13 else (8 if detail>=8 else 6)
@@ -15,6 +16,50 @@ static func _mat(color: Color, metal: float, rough: float) -> StandardMaterial3D
     material.albedo_color=color
     material.metallic=metal
     material.roughness=rough
+    return material
+
+# The only deliberately translucent surfaces are the inspection smoke and
+# flame volumes. Meshes remain closed, and tactical LODs stay opaque.
+# No TIME uniform: replay and repair are deterministic across renderers.
+static func _soft_fx(kind: String,seed: float,opacity: float) -> ShaderMaterial:
+    if not _fx_shaders.has(kind):
+        var shader:=Shader.new()
+        if kind=="smoke":
+            shader.code="""shader_type spatial;
+render_mode unshaded, cull_back, depth_draw_never, blend_mix;
+uniform float seed=0.0;
+uniform float opacity=0.75;
+varying vec3 art_point;
+void vertex(){ art_point=VERTEX; }
+void fragment(){
+    float edge=smoothstep(0.02,0.84,abs(dot(normalize(NORMAL),normalize(VIEW))));
+    float cap=smoothstep(-0.52,-0.25,art_point.z)*(1.0-smoothstep(0.26,0.53,art_point.z));
+    float n=0.5+0.5*sin(15.0*art_point.x+seed+3.0*cos(12.0*art_point.z))*cos(13.0*art_point.y-9.0*art_point.z+seed);
+    float broad=0.5+0.5*cos(7.0*art_point.x-6.0*art_point.y+5.0*art_point.z+seed);
+    ALBEDO=mix(vec3(0.17,0.20,0.23),vec3(0.44,0.47,0.49),clamp(0.30*n+0.65*broad,0.0,1.0));
+    ALPHA=opacity*edge*cap*(0.62+0.38*n);
+}"""
+        else:
+            shader.code="""shader_type spatial;
+render_mode unshaded, cull_back, depth_draw_never, blend_mix;
+uniform float seed=0.0;
+uniform float opacity=0.95;
+varying vec3 art_point;
+void vertex(){ art_point=VERTEX; }
+void fragment(){
+    float height=clamp(art_point.z+0.5,0.0,1.0);
+    float edge=smoothstep(0.03,0.70,abs(dot(normalize(NORMAL),normalize(VIEW))));
+    float bands=0.5+0.5*sin(12.0*art_point.x+9.0*art_point.y-18.0*height+seed);
+    vec3 base=mix(vec3(1.0,0.56,0.09),vec3(1.0,0.88,0.37),0.25+0.48*seed+0.18*bands);
+    vec3 tip=vec3(0.93,0.22,0.035);
+    ALBEDO=mix(base,tip,smoothstep(0.25,0.96,height));
+    ALPHA=opacity*edge*(1.0-smoothstep(0.77,1.0,height))*(0.85+0.15*bands);
+}"""
+        _fx_shaders[kind]=shader
+    var material:=ShaderMaterial.new()
+    material.shader=_fx_shaders[kind] as Shader
+    material.set_shader_parameter("seed",seed)
+    material.set_shader_parameter("opacity",opacity)
     return material
 
 # Low-contrast periodic opaque textures. The three treatments are shared
@@ -59,6 +104,14 @@ static func _hull_art_texture() -> ImageTexture:
                 var panel: float=0.5+0.5*cos(TAU*(2.0*u+0.08*sin(TAU*v)))
                 tone+=0.065*panel*upper
                 tone-=0.19*accent*upper
+                # Sparse broken decorative seams and restrained finish wear.
+                var seam:float=0.0
+                for band in [0.16,0.35]:
+                    seam=maxf(seam,1.0-smoothstep(0.002,0.012,absf(v-float(band))))
+                var dashed:float=smoothstep(0.20,0.36,fposmod(u*7.0,1.0))*(1.0-smoothstep(0.76,0.90,fposmod(u*7.0,1.0)))
+                var wear:float=0.5+0.5*sin(TAU*(27.0*u+9.0*v))*cos(TAU*(19.0*u-11.0*v))
+                tone-=0.12*seam*dashed*upper
+                tone+=0.035*(wear-0.5)*upper
                 tone=clampf(tone,0.55,1.0)
                 image.set_pixel(x,y,Color(tone,tone,tone))
         image.generate_mipmaps()
@@ -69,10 +122,67 @@ static func _hull_uv(point: Vector3) -> Vector2:
     var angle: float=fposmod(atan2(point.y-0.32,point.x),TAU)
     return Vector2((point.z+2.72)/5.27,angle/TAU)
 
+# Periodic art-space microrelief; never generated for tactical actors.
+static func _relief_height(kind:String,u:float,v:float)->float:
+    u=fposmod(u,1.0)
+    v=fposmod(v,1.0)
+    var grain:float=0.024*sin(TAU*(13.0*u+7.0*v))*cos(TAU*(11.0*u-9.0*v))
+    if kind=="hull":
+        var seam:float=0.0
+        for stripe in [0.23,0.42,0.63,0.79]:
+            seam=maxf(seam,1.0-smoothstep(0.002,0.018,absf(u-float(stripe))))
+        var band:float=0.0
+        for stripe in [0.16,0.35]:
+            band=maxf(band,1.0-smoothstep(0.002,0.013,absf(v-float(stripe))))
+        var dashed:float=smoothstep(0.20,0.36,fposmod(u*7.0,1.0))*(1.0-smoothstep(0.76,0.90,fposmod(u*7.0,1.0)))
+        var upper:float=smoothstep(0.02,0.12,v)*(1.0-smoothstep(0.39,0.49,v))
+        return grain-0.13*seam*upper-0.08*band*dashed*upper
+    if kind=="steel":
+        return grain*0.4+0.025*sin(TAU*(18.0*v+0.1*sin(TAU*u)))
+    if kind=="dark":
+        return grain*0.55+0.024*cos(TAU*8.0*u)*cos(TAU*8.0*v)
+    return grain*0.75
+
+static func _surface_map(kind:String,normal:bool)->ImageTexture:
+    var key:String="finish-v153:"+kind+(":normal" if normal else ":roughness")
+    if not _textures.has(key):
+        var width:int=256 if kind=="hull" else 64
+        var height:int=128 if kind=="hull" else 64
+        var image:=Image.create(width,height,false,Image.FORMAT_RGB8)
+        var du:float=1.0/float(width)
+        var dv:float=1.0/float(height)
+        for y in range(height):
+            for x in range(width):
+                var u:float=float(x)*du
+                var v:float=float(y)*dv
+                if normal:
+                    var dx:float=(_relief_height(kind,u+du,v)-_relief_height(kind,u-du,v))*3.4
+                    var dy:float=(_relief_height(kind,u,v+dv)-_relief_height(kind,u,v-dv))*3.4
+                    var n:Vector3=Vector3(-dx,-dy,1.0).normalized()*0.5+Vector3.ONE*0.5
+                    image.set_pixel(x,y,Color(n.x,n.y,n.z))
+                else:
+                    var base:float=0.52 if kind=="steel" else (0.77 if kind=="dark" else 0.64)
+                    var pattern:float=0.065*sin(TAU*(5.0*u+3.0*v))*cos(TAU*(7.0*u-4.0*v))
+                    var wear:float=0.055*cos(TAU*(11.0*u+9.0*v))
+                    var rough:float=clampf(base+pattern+wear-0.30*_relief_height(kind,u,v),0.38,0.92)
+                    image.set_pixel(x,y,Color(rough,rough,rough))
+        image.generate_mipmaps()
+        _textures[key]=ImageTexture.create_from_image(image)
+    return _textures[key] as ImageTexture
+
+static func _pbr_finish(material:StandardMaterial3D,kind:String)->void:
+    material.roughness=1.0
+    material.roughness_texture=_surface_map(kind,false)
+    material.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
+    material.normal_enabled=true
+    material.normal_texture=_surface_map(kind,true)
+    material.normal_scale=0.42 if kind=="hull" else 0.28
+
 static func _finish(material: StandardMaterial3D,kind: String,scale: float) -> void:
     material.albedo_texture=_texture(kind)
     material.uv1_triplanar=true
     material.uv1_scale=Vector3.ONE*scale
+    _pbr_finish(material,kind)
 
 # Broad two-tone sculptural treatment, not physical vessel specifications.
 # Continuous across the hull rings and independent of faction paint.
@@ -195,6 +305,8 @@ static func _loft(key: String,rows: Array,sides: int,tinted: bool=false) -> Arra
         var out:=Vector3.FORWARD if i==0 else Vector3.BACK
         for j in range(sides):
             _triangle(surface,pole,rings[i][j],rings[i][(j+1)%sides],out,out,out,out,tinted)
+    if tinted:
+        surface.generate_tangents()
     var result:=surface.commit()
     _meshes[key]=result
     return result
@@ -579,9 +691,9 @@ static func _build_damage_ambient(fx: Node3D,lod: int) -> void:
     var smoke_mesh:=_loft("ambient-smoke-v150",[[-0.46,0.08,0.08,0.0],[-0.24,0.37,0.32,0.0],[0.10,0.46,0.40,0.0],[0.36,0.27,0.28,0.0],[0.48,0.06,0.06,0.0]],8)
     var flame_mesh:=_loft("ambient-flame-v150",[[-0.5,0.08,0.08,0.0],[-0.25,0.29,0.22,0.0],[0.08,0.20,0.16,0.0],[0.34,0.10,0.08,0.0],[0.50,0.025,0.025,0.0]],8)
     if lod==13:
-        # Inspection-only soft sculpt, still opaque, closed and shared.
-        smoke_mesh=_loft("ambient-smoke-v151",[[-0.50,0.05,0.05,0.0],[-0.40,0.25,0.23,0.0],[-0.20,0.40,0.35,0.0],[0.05,0.46,0.42,0.0],[0.27,0.40,0.37,0.0],[0.44,0.23,0.22,0.0],[0.52,0.05,0.05,0.0]],14)
-        flame_mesh=_loft("ambient-flame-v151",[[-0.50,0.045,0.045,0.0],[-0.34,0.19,0.15,0.0],[-0.15,0.28,0.21,0.0],[0.08,0.21,0.15,0.0],[0.25,0.12,0.10,0.0],[0.41,0.06,0.05,0.0],[0.50,0.012,0.012,0.0]],12)
+        # Closed shared volumes, with art-directed translucency in inspection only.
+        smoke_mesh=_loft("ambient-smoke-v152",[[-0.52,0.04,0.04,0.0],[-0.40,0.26,0.24,-0.025],[-0.22,0.40,0.36,0.035],[0.03,0.48,0.40,0.08],[0.22,0.41,0.42,0.02],[0.40,0.24,0.26,-0.04],[0.53,0.035,0.035,-0.07]],18)
+        flame_mesh=_loft("ambient-flame-v152",[[-0.50,0.10,0.09,0.0],[-0.36,0.23,0.19,0.015],[-0.15,0.30,0.24,0.065],[0.04,0.22,0.18,0.02],[0.19,0.16,0.14,-0.075],[0.33,0.09,0.075,-0.16],[0.50,0.018,0.018,-0.22]],16)
     var soot:=_mat(Color("#3b4045"),0.0,0.98)
     var ash:=_mat(Color("#5b6267"),0.0,0.98)
     var ember:=_mat(Color("#de682a"),0.0,0.88)
@@ -593,10 +705,11 @@ static func _build_damage_ambient(fx: Node3D,lod: int) -> void:
     core.emission=Color("#ffd077")
     core.emission_energy_multiplier=0.55
     for i in range(3 if lod==13 else 2):
-        _part(smoke,"Puff_%d"%i,smoke_mesh,soot if i==0 else ash)
-    _part(fire,"Outer",flame_mesh,ember)
+        var surface: Material=_soft_fx("smoke",float(i)*1.81,0.90-0.12*i) if lod==13 else (soot if i==0 else ash)
+        _part(smoke,"Puff_%d"%i,smoke_mesh,surface)
+    _part(fire,"Outer",flame_mesh,_soft_fx("flame",0.0,0.98) if lod==13 else ember)
     if lod==13:
-        _part(fire,"Inner",flame_mesh,core)
+        _part(fire,"Inner",flame_mesh,_soft_fx("flame",1.0,0.96))
 
 static func _pose_damage_ambient(fx: Node3D,action: String,t: float,d: int) -> void:
     var smoke:=fx.get_node("Smoke") as Node3D
@@ -622,9 +735,10 @@ static func _pose_damage_ambient(fx: Node3D,action: String,t: float,d: int) -> v
         if hero:
             # Slight overlap and a continuous rising plume, rather than
             # detached spheres. Source is on the aft deck, away from the sail.
-            size=(0.40+0.10*i)*(1.0+0.065*sin(phase))
-            part.position=Vector3(0.10+0.07*i+0.035*sin(phase),base_height+0.29*i+0.035*cos(phase),0.93+0.10*i)
-            part.scale=Vector3(size,size*0.90,size*1.25)
+            size=(0.45+0.15*i)*(1.0+0.085*sin(phase))
+            part.position=Vector3(0.07+0.095*i+0.045*sin(phase),base_height+0.22*i+0.035*cos(phase),0.94+0.10*i)
+            part.rotation=Vector3(-PI*0.5+0.12*cos(phase),0.28*i,0.12*sin(phase))
+            part.scale=Vector3(size,size*0.95,size*1.30)
     if fire.visible:
         for i in range(fire.get_child_count()):
             var part:=fire.get_child(i) as Node3D
@@ -633,11 +747,11 @@ static func _pose_damage_ambient(fx: Node3D,action: String,t: float,d: int) -> v
             part.rotation=Vector3(-PI*0.5,0.0,0.08*sin(TAU*t))
             part.scale=Vector3(0.35-0.14*i,0.28-0.10*i,(0.68-0.24*i)*pulse)
             if hero:
-                # Two offset licks of warm light; the second remains visible
-                # rather than being completely enclosed by the first.
-                part.position=Vector3(-0.10+0.27*i,1.10-0.06*i,0.88+0.15*i)
-                part.rotation=Vector3(-PI*0.5,0.0,0.10*sin(TAU*t+float(i)))
-                part.scale=Vector3(0.63-0.18*i,0.53-0.12*i,(0.92-0.22*i)*pulse)
+                # Overlapping curved licks share a base; fade near the
+                # tips and vary gradient without independent time clocks.
+                part.position=Vector3(-0.08+0.15*i,1.08-0.10*i,0.96+0.08*i)
+                part.rotation=Vector3(-PI*0.5,0.40+2.1*i,0.16*sin(TAU*t+float(i)))
+                part.scale=Vector3(0.87-0.22*i,0.78-0.20*i,(1.13-0.26*i)*pulse)
 
 static func build(faction: int=-1,detail: int=13) -> Node3D:
     if faction< -1 or faction>=Style.FACTIONS.size():
@@ -659,6 +773,7 @@ static func build(faction: int=-1,detail: int=13) -> Node3D:
         hull_paint.vertex_color_use_as_albedo=true
         hull_paint.albedo_texture=_hull_art_texture()
         hull_paint.uv1_triplanar=false
+        _pbr_finish(hull_paint,"hull")
         _finish(paint,"paint",1.9)
         _finish(dark,"dark",3.1)
         _finish(steel,"steel",3.5)
